@@ -87,8 +87,7 @@ end t.main
 fn static_init_reading_atomic_agrees() {
     for (name, src) in [("constinit_atomic_may", ATOMIC_MAY), ("constinit_atomic_never", ATOMIC_NEVER)] {
         let (out, _, code) = three_way(name, src);
-        assert_eq!((out.as_str(), code), ("ok
-", Some(0)), "{}", name);
+        assert_eq!((out.as_str(), code), ("ok\n", Some(0)), "{}", name);
     }
 }
 
@@ -100,8 +99,7 @@ fn const_init_reading_atomic_is_refused() {
         let src = src.replace("static t.SNAP", "const t.SNAP");
         let t = Tmp::new(name, &src);
         let tree = run(&["run", "--engine=tree"], &t.0);
-        assert_eq!((text(&tree.stdout), tree.status.code()), ("ok
-".to_string(), Some(0)), "{}: 木走査", name);
+        assert_eq!((text(&tree.stdout), tree.status.code()), ("ok\n".to_string(), Some(0)), "{}: 木走査", name);
         let vm = run(&["run", "--engine=vm"], &t.0);
         let vm_err = text(&vm.stderr);
         assert!(vm_err.contains("vm engine skipped") && vm_err.contains("定数 t.SNAP の初期化式が関数を呼び"), "{}: {}", name, vm_err);

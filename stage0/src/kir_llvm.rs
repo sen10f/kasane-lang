@@ -901,7 +901,11 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         funcs.push('\n');
         let io_native = !(f.key.starts_with("ksn.io.") || f.key.starts_with("ksn.mt.")) || io_reactor_target(target);
         let sess_native = f.key != "ksn.task.session" || sysrt_target(target);
-        if let Some(text) = thread_override(&f.key, m).filter(|_| io_native && sess_native) {
+        // 単一スレッドの wasm32 では、大域のロックと待ちとアトミック (static の 1 度だけの初期化が使う) は協調実行の本体 (VM と同じ。
+        // 無操作・保留の実行・素の読み書き) のまま。差し替えると pthread の宣言が入る。spawn・チャネル・Mutex は自分の差し替えが
+        // pthread を呼ぶので、`wasm_unsupported` がそちらで理由を出す。
+        let lock_native = sysrt_target(target) || !(matches!(f.key.as_str(), "ksn.thr.lock" | "ksn.thr.unlock" | "ksn.thr.wait" | "ksn.thr.ent") || f.key.starts_with("ksn.atm."));
+        if let Some(text) = thread_override(&f.key, m).filter(|_| io_native && sess_native && lock_native) {
             if f.key.starts_with("ksn.io.") {
                 cx.decl("declare i32 @ksn_rt_sys_io_park(i32, i32)");
                 cx.decl("declare i32 @ksn_rt_sys_io_poll(i32)");
