@@ -292,6 +292,10 @@ impl<'a> Lw<'a> {
         let line = nline(e);
         let shared = st(&f[0]) == "&";
         let operand = &f[1];
+        // `&t.S` / `&t.S.f`: static の大域の場所 (意味の基準 V2。何度とっても同じ番地で、`&'static` で返せる)。
+        if let Some(r) = super::static_lower::addr(self, operand, self.ty_of(e).ok(), shared, line)? {
+            return Ok(Some(r));
+        }
         // 所有物を持つ要素の `&v[i]`: `elem_prep` が作った借用 (Vec / String はヘッダのアドレス、構造体などは共有参照)
         if nname(operand) == "Index" {
             if let Some(s) = super::coll::local_slot(self, operand) {

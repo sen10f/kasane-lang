@@ -81,14 +81,27 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-/// 初期化式が static のアトミックを読む定数: 木走査は最初に使うときの値を覚える (`ok`)。下ろしは使うたびに
-/// 評価し直して食い違うので、VM は理由を出して下ろさず、ネイティブは E9040 にする (panics may / never の両方)。
+/// 初期化式が static のアトミックを読む static は、最初に使うとき 1 度だけ評価される (static は 1 つの場所。意味の基準 V2)。
+/// 木走査・VM・ネイティブがそろう (panics may / never の両方)。
 #[test]
-fn static_init_reading_atomic_is_refused() {
+fn static_init_reading_atomic_agrees() {
     for (name, src) in [("constinit_atomic_may", ATOMIC_MAY), ("constinit_atomic_never", ATOMIC_NEVER)] {
-        let t = Tmp::new(name, src);
+        let (out, _, code) = three_way(name, src);
+        assert_eq!((out.as_str(), code), ("ok
+", Some(0)), "{}", name);
+    }
+}
+
+/// 同じ形の const は使うたびに評価する値の置き換えなので、木走査 (1 度だけ評価して覚える) と食い違いうる。
+/// VM は理由を出して下ろさず、ネイティブは E9040 にする (V5 で検査が拒むまで)。
+#[test]
+fn const_init_reading_atomic_is_refused() {
+    for (name, src) in [("constinit_atomic_cmay", ATOMIC_MAY), ("constinit_atomic_cnever", ATOMIC_NEVER)] {
+        let src = src.replace("static t.SNAP", "const t.SNAP");
+        let t = Tmp::new(name, &src);
         let tree = run(&["run", "--engine=tree"], &t.0);
-        assert_eq!((text(&tree.stdout), tree.status.code()), ("ok\n".to_string(), Some(0)), "{}: 木走査", name);
+        assert_eq!((text(&tree.stdout), tree.status.code()), ("ok
+".to_string(), Some(0)), "{}: 木走査", name);
         let vm = run(&["run", "--engine=vm"], &t.0);
         let vm_err = text(&vm.stderr);
         assert!(vm_err.contains("vm engine skipped") && vm_err.contains("定数 t.SNAP の初期化式が関数を呼び"), "{}: {}", name, vm_err);

@@ -1,0 +1,287 @@
+//! `static` の場所 (意味の基準 V2: static はプログラムに 1 つの場所を持つ)。
+//!
+//! `kir_lower.rs` の子モジュール。Atomic・Mutex・RwLock そのものの static (`kir_lower_sync.rs`) 以外の static は、
+//! 大域領域 `global.bytes ksn.static.<名前>` に置く。`+0` が初期化の旗 (0 まだ・1 初期化中・2 済み)、`+16` が値。
+//! 配列は値 (`fat` = {ptr, len}) を `+16` に、要素を `+32` から置き、`fat` の ptr は `+32` を指す。
+//!
+//! 初期化は関数 `ksn.static.<名前>` (戻り値は値の番地 `ptr`) が最初に呼ばれたとき 1 度だけ行う。旗が 2 なら大域のロックを取らずに
+//! 番地を返す。0 なら大域のロックの下で 1 にしてからロックを外して初期化式を評価し (初期化式が別の static を使っても
+//! ロックを二重に取らない)、値を書いてから旗を 2 にする。1 (別のスレッドが初期化中) なら `ksn.thr.wait` で待つ。
+//! VM とネイティブは同じ KIR を使う。const は値の置き換えなので、今のまま使うたびに評価する (`const_val`)。
+
+use super::thread_lower::{rt_call, LOCK, UNLOCK, WAIT};
+use super::{coll, Lw, LR};
+use crate::check::{nf, nname, st};
+use crate::kir::{self, Cc, Op, Pointee, Term, Ty, VId};
+use crate::parser::V;
+use crate::program::Target as Tgt;
+use crate::types::{from_v, Ty as Src};
+use std::collections::HashSet;
+
+/// 値の置き場所 (旗の後ろ)。
+const VAL: u32 = 16;
+/// 配列の要素の置き場所 (`fat` の後ろ)。
+const ELEMS: u32 = 32;
+/// 配列の static の要素を写す命令は要素ごとに並べる。
+/// shortcut: 要素の数に上限を置く (大きな配列の static が要るようになったら繰り返しの命令で写す)。
+const MAX_ELEMS: u128 = 256;
+
+/// `p + off` の番地 (集成体は参照にして `load` / `store` で読み書きする。VM の `mem.load` / `mem.store` はスカラーと Option だけ)。
+fn agg_ref(lw: &mut Lw, p: VId, off: u32, ai: u32) -> VId {
+    let q = if off == 0 {
+        p
+    } else {
+        let o = lw.emit(Ty::Usize, Op::Const(off as i128));
+        lw.emit(Ty::Ptr, Op::PtrAdd { p, off: o })
+    };
+    lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: q })
+}
+
+fn load_at(lw: &mut Lw, p: VId, off: u32, ty: Ty) -> VId {
+    match ty {
+        Ty::Agg(ai) => {
+            let r = agg_ref(lw, p, off, ai);
+            lw.emit(ty, Op::Load(r))
+        }
+        _ => lw.emit(ty, Op::MemLoad { p, off }),
+    }
+}
+
+fn store_at(lw: &mut Lw, p: VId, off: u32, v: VId) {
+    match lw.vty(v) {
+        Ty::Agg(ai) => {
+            let r = agg_ref(lw, p, off, ai);
+            lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+        }
+        ty => {
+            lw.emit(Ty::Unit, Op::MemStore { ty, p, off, v });
+        }
+    }
+}
+
+/// static の値の型 (宣言の型から)。
+fn decl_ty(lw: &Lw, di: usize) -> Option<Ty> {
+    // 配列の値は `fat` (式の型と同じ。宣言の型からは集成体の配列になる)。
+    if is_array(lw, di) {
+        return Some(lw.fat_ty());
+    }
+    let src = from_v(&lw.p.defs[di].ret, &HashSet::new());
+    coll::value_ty(lw, &src).or_else(|| lw.conv_t(&src))
+}
+
+/// 下ろしている `ksn.static.<名前>` の static の番号 (`static_ptr` は `p.defs` の要素で `Lw` を作る)。
+fn def_index(lw: &Lw) -> usize {
+    lw.p.defs.iter().position(|x| std::ptr::eq(x, lw.def)).expect("static の定義は p.defs にある")
+}
+
+/// 宣言の型が配列か (値の `fat` は `&str` と同じ型なので、型ではなく宣言で見分ける)。
+fn is_array(lw: &Lw, di: usize) -> bool {
+    matches!(from_v(&lw.p.defs[di].ret, &HashSet::new()), Src::Array(..))
+}
+
+/// 配列の static なら (要素の型, 要素の数)。
+fn array_shape(lw: &Lw, di: usize) -> Option<(Ty, u32)> {
+    match from_v(&lw.p.defs[di].ret, &HashSet::new()) {
+        Src::Array(el, Some(n)) => Some((lw.conv_t(&el)?, u32::try_from(n).ok()?)),
+        _ => None,
+    }
+}
+
+/// この static を大域の場所に置くか (Atomic・Mutex・RwLock そのものの static は `kir_lower_sync.rs` の領域)。
+pub(super) fn is_place_static(lw: &Lw, di: usize) -> bool {
+    let d = &lw.p.defs[di];
+    if d.kw != "static" {
+        return false;
+    }
+    !matches!(from_v(&d.ret, &HashSet::new()), Src::Named(n, _, _) if n.starts_with("core.sync.Atomic") || n == "std.sync.Mutex" || n == "std.sync.RwLock")
+}
+
+/// `ksn.static.<名前>` を (まだなら) 下ろし、呼んで値の番地 (`ptr`) を得る。
+pub(super) fn static_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<VId> {
+    let prog = lw.p;
+    let c = &prog.defs[di];
+    let key = format!("{}{}", kir::STATIC_FN, c.name);
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        lw.tys.ensure(lw.p, c);
+        let mut sub = Lw::new(lw.p, lw.tys, lw.aggs, c);
+        sub.inst_key = Some(key.clone());
+        let fs = sub.lower().map_err(|m| format!("行 {}: static {} の初期化を下ろせない ({})", line, c.name, m))?;
+        lw.coll.extra.extend(fs);
+    }
+    lw.callees.insert(key.clone());
+    Ok(lw.emit(Ty::Ptr, Op::Call { callee: key, args: vec![] }))
+}
+
+/// `ksn.static.<名前>` の本体の前半: 旗を見て、初期化する枝 (`cur`) と、済んだ後の合流 `done` を作る。(大域領域, done)。
+pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
+    let d = lw.def;
+    let di = def_index(lw);
+    let Some(ty) = decl_ty(lw, di) else {
+        return Err(format!("static {} の型は段階 1 の対象外", d.name));
+    };
+    let size = match ty {
+        _ if is_array(lw, di) => {
+            let Some((el, n)) = array_shape(lw, di) else { return Err(format!("static {} の配列の形が決まらない", d.name)) };
+            if n as u128 > MAX_ELEMS || coll::owns(lw, el) || el == lw.fat_ty() {
+                return Err(format!("static {} の配列は段階 1 の対象外 (要素が所有物・配列か、要素が {} 個より多い)", d.name, MAX_ELEMS));
+            }
+            ELEMS + n * kir::size_of(&lw.aggs.borrow().defs, el)
+        }
+        _ => VAL + kir::size_of(&lw.aggs.borrow().defs, ty),
+    };
+    let name = format!("{}{}", kir::STATIC_FN, d.name);
+    let g = lw.emit(Ty::Ptr, Op::GlobalBytes { name, size: size.div_ceil(16) * 16 });
+    let f0 = rt_call(lw, "ksn.atm.load.u8", vec![g], Ty::U8);
+    let two = lw.emit(Ty::U8, Op::Const(2));
+    let ready = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: f0, b: two });
+    let (slow, _) = lw.new_block(&[]);
+    let (done, _) = lw.new_block(&[]);
+    lw.branch(ready, (done, vec![]), (slow, vec![]));
+    lw.cur = Some(slow);
+    rt_call(lw, LOCK, vec![], Ty::Unit);
+    let (lp, _) = lw.new_block(&[]);
+    lw.goto(lp, vec![]);
+    lw.cur = Some(lp);
+    let f = lw.emit(Ty::U8, Op::MemLoad { p: g, off: 0 });
+    let two = lw.emit(Ty::U8, Op::Const(2));
+    let is2 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: f, b: two });
+    let (unl, _) = lw.new_block(&[]);
+    let (chk, _) = lw.new_block(&[]);
+    lw.branch(is2, (unl, vec![]), (chk, vec![]));
+    lw.cur = Some(unl);
+    rt_call(lw, UNLOCK, vec![], Ty::Unit);
+    lw.goto(done, vec![]);
+    lw.cur = Some(chk);
+    let one = lw.emit(Ty::U8, Op::Const(1));
+    let is1 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: f, b: one });
+    let (wait, _) = lw.new_block(&[]);
+    let (run, _) = lw.new_block(&[]);
+    lw.branch(is1, (wait, vec![]), (run, vec![]));
+    lw.cur = Some(wait);
+    rt_call(lw, WAIT, vec![], Ty::Unit);
+    lw.goto(lp, vec![]);
+    lw.cur = Some(run);
+    let one = lw.emit(Ty::U8, Op::Const(1));
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: g, off: 0, v: one });
+    rt_call(lw, UNLOCK, vec![], Ty::Unit);
+    Ok((g, done))
+}
+
+/// 本体の後半: 初期化式の値 `v` を場所に書いて旗を 2 にし、`done` で値の番地を返す。`v` が `None` (初期化式が戻らない) でも `done` は閉じる。
+pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()> {
+    if let Some(v) = v {
+        let t = lw.vty(v);
+        if is_array(lw, def_index(lw)) {
+            let Some((el, n)) = array_shape(lw, def_index(lw)) else { return Err("static の配列の形が決まらない".into()) };
+            let esz = kir::size_of(&lw.aggs.borrow().defs, el);
+            let src = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+            for k in 0..n {
+                let x = load_at(lw, src, k * esz, el);
+                store_at(lw, g, ELEMS + k * esz, x);
+            }
+            let off = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
+            let ep = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
+            let len = lw.emit(Ty::Usize, Op::Const(n as i128));
+            let fat = lw.emit(t, Op::Make { variant: None, fields: vec![ep, len] });
+            store_at(lw, g, VAL, fat);
+        } else {
+            store_at(lw, g, VAL, v);
+        }
+        rt_call(lw, LOCK, vec![], Ty::Unit);
+        let two = lw.emit(Ty::U8, Op::Const(2));
+        rt_call(lw, "ksn.atm.store.u8", vec![g, two], Ty::Unit);
+        rt_call(lw, UNLOCK, vec![], Ty::Unit);
+        lw.goto(done, vec![]);
+    }
+    lw.cur = Some(done);
+    let off = lw.emit(Ty::Usize, Op::Const(VAL as i128));
+    let p = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
+    lw.terminate(Term::Ret(p));
+    Ok(())
+}
+
+/// static `di` の値を読む (`t.S` を値として使う)。配列は枠へ写し (V1)、所有物を持つ型は取り出さない (V4)。
+pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
+    if coll::owns(lw, ty) {
+        return lw.err(line, format!("Copy でない static {} の値を取り出す形は下ろさない (static は 1 つの場所で、取り出すと 2 つの持ち主ができる。& で借りるか .clone() を使う)", lw.p.defs[di].name));
+    }
+    let p = static_ptr(lw, di, line)?;
+    if is_array(lw, di) {
+        let Some((el, n)) = array_shape(lw, di) else { return lw.err(line, "static の配列の形が決まらない") };
+        let esz = kir::size_of(&lw.aggs.borrow().defs, el);
+        let fat = load_at(lw, p, 0, ty);
+        let src = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+        let buf = lw.emit(Ty::Ptr, Op::FrameBytes { size: (n * esz).max(1) });
+        for k in 0..n {
+            let x = load_at(lw, src, k * esz, el);
+            store_at(lw, buf, k * esz, x);
+        }
+        let len = lw.emit(Ty::Usize, Op::Const(n as i128));
+        return Ok(lw.emit(ty, Op::Make { variant: None, fields: vec![buf, len] }));
+    }
+    Ok(load_at(lw, p, 0, ty))
+}
+
+/// 式 `v` (`t.S` / `t.S.f.g`) の根が static なら (static の番号, 欄の名前の並び)。根が局所の名前なら `None`。
+pub(super) fn static_root(lw: &Lw, v: &V) -> Option<(usize, Vec<String>)> {
+    match nname(v) {
+        "Path" => {
+            let r = lw.path_res(v)?;
+            let Tgt::Const(di) = r.target else { return None };
+            (lw.p.defs[di].kw == "static").then(|| (di, r.rest.clone()))
+        }
+        "Field" => {
+            let (di, mut rest) = static_root(lw, &nf(v)[0])?;
+            rest.push(st(&nf(v)[1]));
+            Some((di, rest))
+        }
+        _ => None,
+    }
+}
+
+/// `&t.S` / `&t.S.f.g` の参照 (型 `want`)。根が static でなければ `None`。
+pub(super) fn addr(lw: &mut Lw, operand: &V, want: Option<Ty>, shared: bool, line: usize) -> LR<Option<VId>> {
+    let Some((di, rest)) = static_root(lw, operand) else { return Ok(None) };
+    let name = lw.p.defs[di].name.clone();
+    if !shared {
+        return lw.err(line, format!("static {} の可変の参照 (&mut) は段階 1 の対象外", name));
+    }
+    let Some(ty) = decl_ty(lw, di) else { return lw.err(line, format!("static {} の型は段階 1 の対象外", name)) };
+    let base = if is_place_static(lw, di) {
+        static_ptr(lw, di, line)?
+    } else if let Some(p) = super::sync_lower::static_atomic_ptr(lw, di, line)? {
+        p
+    } else {
+        return lw.err(line, format!("static {} (Mutex・RwLock) の参照は段階 1 の対象外 (lock() で使う)", name));
+    };
+    // 配列そのもの: 求められた形 (`&[T; N]` の ptr、`ref<fat>`、スライスの `fat`) にする。
+    if rest.is_empty() && is_array(lw, di) {
+        return Ok(Some(match want {
+            Some(Ty::Ptr) => {
+                let fat = load_at(lw, base, 0, ty);
+                lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
+            }
+            Some(t) if t == ty => load_at(lw, base, 0, ty),
+            Some(Ty::Ref(_, Pointee::Agg(fi))) if Ty::Agg(fi) == ty => {
+                let r = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr, a: base });
+                lw.ref_value(r, Pointee::Agg(fi), true)
+            }
+            _ => return lw.err(line, format!("static {} の配列の参照の形は段階 1 の対象外", name)),
+        }));
+    }
+    // Vec / String の参照はヘッダの番地そのもの。
+    if rest.is_empty() && want == Some(Ty::Ptr) {
+        return Ok(Some(base));
+    }
+    let Some(p) = Pointee::of(ty) else { return lw.err(line, format!("static {} の型への参照は段階 1 の対象外", name)) };
+    let mut cur = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: base });
+    for f in &rest {
+        cur = lw.field_addr(cur, f, line)?;
+    }
+    let Ty::Ref(_, q) = lw.vty(cur) else { return lw.err(line, "static の欄の番地が参照でない") };
+    let r = lw.ref_value(cur, q, true);
+    if want.is_some_and(|w| w != lw.vty(r)) {
+        return lw.err(line, format!("static {} の参照の型が合わない", name));
+    }
+    Ok(Some(r))
+}

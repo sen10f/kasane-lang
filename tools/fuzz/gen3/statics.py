@@ -6,6 +6,9 @@
 - const fn (while・if・match・wrapping_*) とその呼び出しを const の初期化式に置き、同じ呼び出しを実行時にもして
   両方を出す。const fn で作る構造体の const。配列・タプルの const。
 - static の連鎖 (他の static・const を読む)。
+- static の場所 (static は 1 つの場所): タプル・配列・欄に Atomic を持つ構造体の static を `&'static` で返す関数から
+  読み、別の呼び出しで枠を使った後も値が変わらないこと。欄の Atomic を `&t.S`・返した参照・`&t.S` を受ける関数の
+  どれから fetch_add しても同じセルに届くこと (状態を持つ static なので sync の型だけで出す)。
 - static の std.sync.Mutex / RwLock (整数、まれに引数なし const fn で作る構造体 + Vec)、core.sync.Atomic*。
   ガードの取り方 (ブロックの終わり・core.mem.drop・関数の終わり・早い return)、2 つのロックを同時に持って
   順を変えて離す、読みガード 2 つの同時保持、アトミックの fetch_add / swap / store / compare_exchange。
@@ -315,6 +318,61 @@ class Snip:
         self.body.append("if %s {" % tb)
         self.show("tb", "1u64", ind="    ")
         self.body.append("}")
+
+    # ---- 共通: static の場所 (`&'static` で返す・欄の Atomic) ----
+    def static_place(self):
+        k = self.n
+        self.n += 1
+        ty = "t.%sH%d" % (self.T, k)
+        mk, geth, gett, geta, bump, clob = ("t.%s_%s%d" % (self.uid, p, k) for p in ("mkh", "geth", "gett", "geta", "bump", "clob"))
+        h, tp, sa = ("t.%s_%s%d" % (self.U, p, k) for p in ("H", "TP", "SA"))
+        a0, c0 = self.r.randint(0, 1000), self.r.randint(0, 1000)
+        x, y = self.r.randint(0, 2**40), self.r.randint(0, 2**31)
+        n = self.r.randint(1, 5)
+        vals = [self.r.randint(0, 2**40) for _ in range(n)]
+        self.defs.append("type %s\n    a: u64\n    c: core.sync.AtomicU64\nend %s" % (ty, ty))
+        self.defs.append("\n".join([
+            "fn %s() -> %s const uses [] panics never" % (mk, ty),
+            "    %s {" % ty,
+            "        a: %s" % lit(a0, "u64"),
+            "        c: core.sync.AtomicU64.new(%s)" % lit(c0, "u64"),
+            "    }",
+            "end %s" % mk]))
+        self.defs.append("static %s: %s = %s()" % (h, ty, mk))
+        self.defs.append("static %s: (u64, u32) = (%s, %s)" % (tp, lit(x, "u64"), lit(y, "u32")))
+        self.defs.append("static %s: [u64; %d] = [%s]" % (sa, n, ", ".join(lit(v, "u64") for v in vals)))
+        self.defs.append("fn %s() -> &'static %s uses [] panics never\n    &%s\nend %s" % (geth, ty, h, geth))
+        self.defs.append("fn %s() -> &'static (u64, u32) uses [] panics never\n    &%s\nend %s" % (gett, tp, gett))
+        self.defs.append("fn %s() -> &'static [u64; %d] uses [] panics never\n    &%s\nend %s" % (geta, n, sa, geta))
+        self.defs.append("fn %s(h: &%s, d: u64) -> u64 uses [] panics never\n"
+                         "    h.c.fetch_add(d, core.sync.Ordering.SeqCst)\nend %s" % (bump, ty, bump))
+        # 枠を使う呼び出し (以前の、使うたびに作り直す下ろしでは、返した参照の指す一時の値を上書きした)
+        self.defs.append("fn %s(v: u64) -> u64 uses [] panics may\n"
+                         "    let z = [v, v, v, v, v, v, v, v, v, v, v, v]\n"
+                         "    z[0usize].wrapping_add(z[11usize])\nend %s" % (clob, clob))
+        rt, ra, rh = self.local("rt"), self.local("ra"), self.local("rh")
+        self.body.append("let %s = %s()" % (rt, gett))
+        self.body.append("let %s = %s()" % (ra, geta))
+        self.body.append("let %s = %s()" % (rh, geth))
+        self.show("clob", "%s(%s)" % (clob, lit(self.r.randint(0, 1000), "u64")))
+        tx, ty_ = self.local("tx"), self.local("ty")
+        self.body.append("let (%s, %s) = *%s" % (tx, ty_, rt))
+        self.show("tx", tx)
+        self.show("ty", ty_, "u32")
+        self.show("sa", "%s[%dusize]" % (ra, self.r.randint(0, n - 1)))
+        self.show("ha", "%s.a" % rh)
+        for _ in range(self.r.randint(1, 4)):
+            d = lit(self.r.randint(0, 50), "u64")
+            form = self.r.randint(0, 2)
+            if form == 0:
+                self.show("old", "%s.c.fetch_add(%s, core.sync.Ordering.SeqCst)" % (rh, d))
+            elif form == 1:
+                self.show("old", "%s().c.fetch_add(%s, core.sync.Ordering.SeqCst)" % (geth, d))
+            else:
+                self.show("old", "%s(&%s, %s)" % (bump, h, d))
+        r2 = self.local("r")
+        self.body.append("let %s = &%s" % (r2, h))
+        self.show("c", "%s.c.load(core.sync.Ordering.SeqCst)" % r2)
 
     # ---- sync: 履歴のアトミック ----
     def ensure_log(self):
@@ -673,7 +731,7 @@ def gen(rng, uid):
         if calls:
             parts += [s.const_fn, s.struct_const]
     else:
-        parts = [lambda: s.chain("const", False), lambda: s.chain("static", False), s.agg_const,
+        parts = [lambda: s.chain("const", False), lambda: s.chain("static", False), s.agg_const, s.static_place,
                  s.mutex_int, s.mutex_int, s.rwlock_int, s.atomics, s.atomics, s.eval_order]
     for p in rng.sample(parts, rng.randint(2, min(4, len(parts)))):
         p()
