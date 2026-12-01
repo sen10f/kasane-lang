@@ -468,6 +468,17 @@ impl<'a> Lw<'a> {
     }
 
     /// `*r` を読む。
+    /// `*r` の型 (型表が未確定なら、被演算子の参照の型から)。
+    pub(super) fn deref_src(&self, e: &V) -> Option<Src> {
+        match self.src_ty(e) {
+            Ok(t) => Some(t),
+            Err(_) => match self.src_ty(&nf(e)[1]) {
+                Ok(Src::Ref(_, inner, _)) => Some(*inner),
+                _ => None,
+            },
+        }
+    }
+
     pub(super) fn deref(&mut self, e: &V) -> LR<Option<VId>> {
         let f = nf(e);
         let line = nline(e);
