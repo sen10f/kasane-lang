@@ -813,6 +813,7 @@ impl<'a> Lw<'a> {
             self.cur = Some(test);
             self.slots = saved.clone();
             self.scopes.push(vec![]);
+            let at = self.coll.owned.len();
             // 腕の束縛の型を、対象の型 (`scrut_src`) をパターンに沿って分解して決める (判定の間だけ持つ)。
             let mut binds = vec![];
             if let Some((_, ss)) = self.coll.scrut_src.clone() {
@@ -840,7 +841,7 @@ impl<'a> Lw<'a> {
                 test = nb;
             }
             self.cur = Some(bb);
-            super::coll::scrut_arm(self, &sc, i, pat, s)?;
+            super::coll::scrut_arm(self, &sc, i, pat, s, at)?;
             // 腕の束縛の所有 (線形な値の義務・move の注釈)。腕の本体に入ったときだけ義務が生じる (判定の経路には置かない)。
             for (name, src) in &arm_binds {
                 if let Some(bs) = self.lookup(name) {
