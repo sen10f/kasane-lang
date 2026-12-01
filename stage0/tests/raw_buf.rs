@@ -1,5 +1,5 @@
 //! `alloc.raw.Buf<T, A>` (仕様 8.3、修正プラン 3-3) の実行テスト。
-//! 木走査 (`ksn run --engine=tree`)、VM 指定 (`--engine=vm`。KIR に下ろせないときは木走査へ退避する)、
+//! 木走査 (`ksn run --engine=tree`)、VM 指定 (`--engine=vm`。KIR に下ろせないときは退避せず、理由を出して失敗する)、
 //! `ksn build` で作った実行体の出力が一致することを見る。
 
 #[path = "common/scratch.rs"]

@@ -153,7 +153,7 @@ const PTR_TAGS: &[(&str, &str)] = &[
     ("bool", "*bool"),
 ];
 
-fn ptr_tag(elem: &str) -> Option<&'static str> {
+pub(crate) fn ptr_tag(elem: &str) -> Option<&'static str> {
     PTR_TAGS.iter().find(|(e, _)| *e == elem).map(|(_, t)| *t)
 }
 

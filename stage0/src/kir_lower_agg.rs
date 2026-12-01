@@ -98,6 +98,8 @@ pub struct AggTab {
     pub drop_need: std::collections::BTreeSet<u32>,
     /// 手書きの `impl core.ops.Drop` を持つ型 (添字) → その `drop` 関数の FQN (`<型>.drop`)。所有物として扱い、破棄の点で呼ぶ。
     pub user_drop: HashMap<u32, String>,
+    /// 構造体の `()` のフィールド (添字, 名前)。配置に置かず、読みは `()`、代入・リテラルは値を評価して捨てる。
+    pub unit_fields: HashSet<(u32, String)>,
 }
 
 /// `Box<dyn Tr>` の vtable の登録 (設計_KIR.md 21 章)。vtable の「番地」は、登録順の番号 (`usize`)。
@@ -200,7 +202,7 @@ fn canon_default_alloc(t: &Src) -> Src {
 impl AggTab {
     /// `user` は利用者のパッケージの定義の添字 (`lower_user` の引数と同じ)。
     pub fn new(user: &[usize]) -> AggTab {
-        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new() }
+        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new() }
     }
 
     /// 推論済みの型 `t` を段階 1 の型にする。`file` は名前を解決するファイル。対象外なら理由付きで `Err`。
@@ -694,7 +696,11 @@ impl AggTab {
     /// `Option<&T>` / `Option<&mut T>` を番地 1 つの `bref` にする型か: 所有物を持つ型、集成体 (名前・タプル)、`&mut` のスカラー。
     /// `&str` と `&[T]` (fat) と共有のスカラーは値のまま (`Option<&スカラー>` の決まり、設計_KIR.md 10.10)。
     fn bref_ref(&mut self, p: &Program, file: &str, m: bool, inner: &Src) -> bool {
-        self.owning_src(p, file, inner) || matches!(inner, Src::Named(..) | Src::Tuple(_)) || (m && matches!(inner, Src::Prim(s) if s != "str"))
+        self.owning_src(p, file, inner)
+            || matches!(inner, Src::Named(..) | Src::Tuple(_))
+            || (m && matches!(inner, Src::Prim(s) if s != "str"))
+            // `&&str` (`Arena<&str>.get` など): `&str` の値 (`fat`) の番地を持つ。
+            || matches!(inner, Src::Ref(_, i, _) if matches!(&**i, Src::Prim(s) if s == "str"))
     }
 
     /// `Option` / `Result` のペイロードの型。スカラー・unit・集成体・入れ子は `Pay` になる (128 ビット整数・参照は拒否)。
@@ -846,10 +852,17 @@ impl AggTab {
         let d = &p.defs[di];
         let tn: HashSet<String> = bind.keys().cloned().collect();
         let sub = |v: &V| super::mono::subst_ty(&from_v(v, &tn), bind);
+        let mut units = vec![];
         let (size, align, kind) = if d.kw == "type" {
             let mut fs = vec![];
             for (fname, fv, _) in &d.fields {
-                let t = self.field_ty(p, &d.file, &sub(fv))?;
+                let sv = sub(fv);
+                // `()` のフィールドは幅 0 なので配置に置かない (`unit_fields`)。欄を並べて表示する derive は従来どおり対象外。
+                if matches!(sv, Src::Unit) && !d.derive.iter().any(|x| x == "Debug" || x == "Hash") {
+                    units.push(fname.clone());
+                    continue;
+                }
+                let t = self.field_ty(p, &d.file, &sv)?;
                 fs.push((fname.clone(), t));
             }
             if p.impls.contains(&("core.ops.Drop".to_string(), d.name.clone())) && !d.derive.iter().any(|x| x == "Drop") {
@@ -871,10 +884,14 @@ impl AggTab {
         };
         if let Some(i) = reserved {
             self.defs[i as usize] = AggDef { name: name.clone(), size, align, kind };
+            self.unit_fields.extend(units.into_iter().map(|f| (i, f)));
             return Ok(Ty::Agg(i));
         }
         let has_user_drop = p.impls.contains(&("core.ops.Drop".to_string(), d.name.clone())) && !d.derive.iter().any(|x| x == "Drop");
         let t = self.push(name, size, align, kind);
+        if let Ty::Agg(i) = t {
+            self.unit_fields.extend(units.into_iter().map(|f| (i, f)));
+        }
         if has_user_drop {
             if let Ty::Agg(i) = t {
                 // 総称型の `drop` は破棄の点で型引数ごとに単相化する (`GENERIC_DROP`)。
@@ -895,6 +912,12 @@ impl<'a> Lw<'a> {
     /// `conv_t` と同じ。対象外の理由 (`std.io.Error は未対応` など) も返す。
     pub(super) fn conv_t_why(&self, t: &Src) -> Result<Ty, String> {
         self.aggs.borrow_mut().lower_ty(self.p, &self.def.file, t)
+    }
+
+    /// `v` (構造体の値か、それへの参照) の `name` が配置から外した `()` のフィールドか (`unit_fields`)。
+    pub(super) fn is_unit_field(&self, v: VId, name: &str) -> bool {
+        let (Ty::Agg(ai) | Ty::Ref(_, Pointee::Agg(ai))) = self.vty(v) else { return false };
+        self.aggs.borrow().unit_fields.contains(&(ai, name.to_string()))
     }
 
     pub(super) fn agg_def(&self, ai: u32) -> AggDef {
@@ -988,6 +1011,15 @@ impl<'a> Lw<'a> {
                 return self.err(line, "構造体リテラルの形が不正");
             };
             let fname = st(&xs[0]);
+            // 配置から外した `()` のフィールド: 値は評価だけして捨てる (書かれた順の評価を保つ)。
+            if self.aggs.borrow().unit_fields.contains(&(ai, fname.clone())) {
+                if self.expr(&xs[1])?.is_none() {
+                    let held: Vec<VId> = vals.iter().flatten().copied().collect();
+                    super::coll::tmp_release(self, &held);
+                    return Ok(None);
+                }
+                continue;
+            }
             let Some(k) = decl.iter().position(|x| x.name == fname) else {
                 return self.err(line, format!("フィールド {} がない (型 {} の欄: {:?})", fname, d.name, decl.iter().map(|x| x.name.clone()).collect::<Vec<_>>()));
             };
@@ -1073,6 +1105,9 @@ impl<'a> Lw<'a> {
 
     /// 構造体のフィールドの読み出し (`field`)。
     pub(super) fn field_of(&mut self, base: VId, name: &str, line: usize) -> LR<VId> {
+        if self.is_unit_field(base, name) {
+            return Ok(self.emit(Ty::Unit, Op::Const(0)));
+        }
         // 参照を通した読み出し `r.f`: フィールドのアドレスを取って読む。
         if let Ty::Ref(_, Pointee::Agg(_)) = self.vty(base) {
             // 参照型のフィールド (`r: &'a mut u32`): 番地の中身は ptr (8 バイト)。読んで参照に戻す。
@@ -1310,6 +1345,9 @@ impl<'a> Lw<'a> {
             for name in &segs[1..segs.len() - 1] {
                 cur = self.field_addr(cur, name, line)?;
             }
+            if self.is_unit_field(cur, &segs[segs.len() - 1]) {
+                return Ok(St::Unit);
+            }
             // 最後の欄が参照型: 番地の ptr に参照を ptr として書く (参照は所有物を持たないので古い値の解放はない)。
             if let Some((addr, fty)) = self.ref_field_ptr(cur, &segs[segs.len() - 1], line)? {
                 if fty != self.vty(v) {
@@ -1340,6 +1378,9 @@ impl<'a> Lw<'a> {
             let p = *chain.last().expect("鎖");
             let nv = self.field_of(p, name, line)?;
             chain.push(nv);
+        }
+        if self.is_unit_field(*chain.last().expect("鎖"), &segs[segs.len() - 1]) {
+            return Ok(St::Unit);
         }
         // 所有物のフィールドは、古い値を解放してから書き換える。
         let last_old = {
@@ -1574,7 +1615,7 @@ impl<'a> Lw<'a> {
                 }
             }
             // `match r { V(a, b) => .. }` (r は列挙型への参照): 名前はペイロードへの参照 (既定の参照の束縛)。
-            // 木走査と同じく、スカラーのペイロードは指す先の番地で持つ。Vec / String のペイロードはまだ対象外。
+            // 木走査と同じく、スカラーのペイロードは指す先の番地で持つ。Vec / String のペイロードは借用のヘッダ。
             "PVariant" | "PPath" if matches!(ty, Ty::Ref(_, Pointee::Agg(ai)) if matches!(self.agg_def(ai).kind, AggKind::Enum(_))) => {
                 let Ty::Ref(m, Pointee::Agg(ai)) = ty else { unreachable!() };
                 let segs = strs(&nf(p)[0]);
@@ -1598,6 +1639,9 @@ impl<'a> Lw<'a> {
                     let base = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: val });
                     let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
                     let pa = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off: k });
+                    if self.bind_vec_payload(sp, pa, fd.ty) {
+                        continue;
+                    }
                     let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr, a: pa });
                     out.push((name, addr, Ty::Ref(m, fp)));
                 }
@@ -1712,6 +1756,22 @@ impl<'a> Lw<'a> {
             }
             other => self.err(line, format!("パターン {} は集成体の型に対して段階 1 の対象外", other)),
         }
+    }
+
+    /// 参照越しの列挙子の Vec / String のペイロード (番地 `pa`、型 `fty`) を、借用のヘッダとして名前のパターン `sp` に束縛する
+    /// (参照越しのタプルのフィールドと同じ束縛)。種類は束縛の型から決める。Vec / String でなければ何もせず `false`。
+    pub(super) fn bind_vec_payload(&mut self, sp: &V, pa: VId, fty: Ty) -> bool {
+        let Ty::Agg(fi) = fty else { return false };
+        if !is_vec_name(&self.agg_def(fi).name) {
+            return false;
+        }
+        let Some(kind @ (super::coll::Kind::Vec(_) | super::coll::Kind::String)) = super::coll::pbind_kind(self, sp) else { return false };
+        let name = st(&nf(sp)[0]);
+        self.bind(&name, pa, Ty::Ptr);
+        let sl = self.lookup(&name).expect("直前に束縛した名前");
+        self.coll.kinds.insert(sl, kind);
+        self.coll.borrowed.insert(sl);
+        true
     }
 
     /// `match e { p => body ... }`。腕は順に試し、最初に当たった腕の値が結果になる。

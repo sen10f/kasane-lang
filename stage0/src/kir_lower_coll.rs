@@ -181,7 +181,7 @@ pub(super) fn table_ty(lw: &Lw, e: &V) -> Option<Src> {
     if id == 0 {
         return None;
     }
-    lw.tys.get(&(lw.def.name.clone(), id)).map(|x| if lw.subst.is_empty() { x } else { super::mono::subst_ty(&x, &lw.subst) })
+    lw.tys.get(&(lw.const_scope.clone().unwrap_or_else(|| lw.def.name.clone()), id)).map(|x| if lw.subst.is_empty() { x } else { super::mono::subst_ty(&x, &lw.subst) })
 }
 
 fn strip_ref(t: &Src) -> &Src {
@@ -429,16 +429,20 @@ pub(crate) fn elem_kind(lw: &Lw, src: Option<&Src>, elem: Ty) -> Option<Kind> {
 /// 型が引けないときの `String` の推測は旧い経路 (`KSN_S5_KIND_OLD=1`) と同じで、新しい経路では計器 `kind.guess` に数える。
 fn bound_kind(lw: &Lw, pat: &V, name: &str) -> Kind {
     if !kind_old() && nname(pat) == "PBind" && st(&nf(pat)[0]) == name {
-        let scope = lw.const_scope.clone().unwrap_or_else(|| lw.def.name.clone());
-        if let Some((t, _)) = lw.tys.bind(&(scope, nid(pat))) {
-            let t = if lw.subst.is_empty() { t.clone() } else { super::mono::subst_ty(&t, &lw.subst) };
-            if let Some(k) = kind_of(lw, &t) {
-                return k;
-            }
+        if let Some(k) = pbind_kind(lw, pat) {
+            return k;
         }
     }
     crate::s5_meter::count_active("kind.guess");
     Kind::String
+}
+
+/// 名前のパターン `pat` (`PBind`) の束縛の型 (TAST の `PatInfo::bind`) からの種類。
+pub(super) fn pbind_kind(lw: &Lw, pat: &V) -> Option<Kind> {
+    let scope = lw.const_scope.clone().unwrap_or_else(|| lw.def.name.clone());
+    let (t, _) = lw.tys.bind(&(scope, nid(pat)))?;
+    let t = if lw.subst.is_empty() { t.clone() } else { super::mono::subst_ty(&t, &lw.subst) };
+    kind_of(lw, &t)
 }
 
 /// 受け手の種類。局所変数はスロットの種類、それ以外は型表の型から決める。
@@ -1709,6 +1713,13 @@ fn mem_drop(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
                     release_guard(lw, m, flag);
                     return Ok(Some(lw.unit()));
                 }
+                // ガードを `move` で取り込んだクロージャの `drop(c)`: 取り込んだガードを外す (本体が外していれば印が落ちている)。
+                if let Some(Kind::Closure { caps, .. }) = lw.coll.kinds.get(&s).cloned() {
+                    let gs: Vec<(VId, VId)> = lw.coll.guard_slots.values().copied().filter(|(_, f)| caps.contains(f)).collect();
+                    for (m, flag) in gs {
+                        release_guard(lw, m, flag);
+                    }
+                }
             }
         }
     }
@@ -2184,7 +2195,7 @@ fn lower_instance(
     child.ret = if is_nil(&cd.ret) { Some(Ty::Unit) } else { sig_ty(child, &sub(&from_v(&cd.ret, tnames), &child.subst)) }
         .ok_or_else(|| format!("呼び先 {} の戻り値の型は段階 1 の対象外", cd.name))?;
     let body = cd.body.as_ref().expect("候補は本体を持つ");
-    child.rf.begin(body);
+    child.rf.begin(body, child.p);
     if let Some(v) = child.expr(body)? {
         if child.vty(v) != child.ret {
             return child.err(nline(body), "本体の値の型が戻り値の型と合わない");
@@ -2659,7 +2670,7 @@ pub(crate) fn callable(lw: &mut Lw, f: &V) -> LR<(String, Vec<Ty>, Ty)> {
     lw.err(line, "呼べるものは捕獲のないクロージャか関数の項目だけ段階 1 の対象")
 }
 
-/// `s.sub(a, b)` (要素がスカラーのスライス): `a <= b <= len` なら `Some(s[a..b])`、外なら `None` (panic しない。木走査の `sub` と同じ)。
+/// `s.sub(a, b)` (要素はスカラーか集成体。部分の値を作るだけで要素は動かさない): `a <= b <= len` なら `Some(s[a..b])`、外なら `None` (panic しない。木走査の `sub` と同じ)。
 /// 結果は `Option<&[T]>` で、部分スライスの値 `fat` (`{ptr, len}`) をペイロードに持つ (設計_KIR.md 11.6)。
 pub(super) fn slice_sub(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<Option<VId>> {
     let (seq, elem) = match kind {
@@ -2667,9 +2678,14 @@ pub(super) fn slice_sub(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V
         Kind::Vec(Some(e)) => (Seq::Hdr(h), *e),
         _ => return lw.err(line, "sub の対象は要素型の分かるスライスか Vec だけ段階 1 の対象"),
     };
-    let Some(sz) = size_of(elem) else {
+    let Some(sz) = elem_size(lw, elem) else {
         return lw.err(line, format!("sub の要素の型 {} は段階 1 の対象外", elem.name()));
     };
+    // 要素が配列 `[U; M]` のとき、局所の配列は要素を fat で並べ、Vec は詰めて並べ、部分の型は fat の幅で読む。
+    // 置き場ごとに幅が食い違うので下ろさない (木走査へ退避)。
+    if matches!(elem, Ty::Agg(ai) if matches!(lw.agg_def(ai).kind, AggKind::Array(..))) {
+        return lw.err(line, format!("sub の要素が配列 ({}) のものは段階 1 の対象外 (要素の幅が置き場で食い違う)", elem.name()));
+    }
     if args.len() != 2 {
         return lw.err(line, "sub の引数は 2 つのはず");
     }
@@ -3024,6 +3040,12 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
             if let Some(fat) = lw.expr(e)? {
                 return Ok((Seq::Fat(fat), Ty::U8));
             }
+        }
+    }
+    // 配列リテラルへの直接の添字 (`[1u32, 2u32][1usize]`、定数の初期化式など): 値 `{ptr, len}` をそのまま使う。
+    if nname(e) == "ArrayE" && !items(&nf(e)[0]).is_empty() {
+        if let Some((fat, elem)) = lw.array_lit(e)? {
+            return Ok((Seq::Fat(fat), elem));
         }
     }
     lw.err(line, "添字・for の対象は要素型の分かる Vec・スライスの変数だけ段階 1 の対象")
@@ -3857,7 +3879,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let (b0, pv) = child.new_block(&ptys);
     debug_assert_eq!(b0, 0);
     child.cur = Some(0);
-    child.rf.begin(&f[3]);
+    child.rf.begin(&f[3], child.p);
     // 値で取り込んだ名前を本体が書き換える (または `&mut` で渡す) と、呼び出しをまたいで状態が残る必要がある。
     // 取り込みは呼び出しごとに値で渡すので、その形は未対応にする。
     let mut assigned = vec![];
@@ -3901,6 +3923,15 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
                 child.bind_let(n, v, p.ty());
                 let sl = child.lookup(n).expect("直前に束縛した名前");
                 child.coll.borrowed.insert(sl);
+            }
+            // ガード: 本体の `drop(g)` で外す。FnOnce の本体は呼ばれると環境を消費するので、終わりでも外す。
+            CapHow::Guard => {
+                child.bind_let(n, vs[0], t);
+                let sl = child.lookup(n).expect("直前に束縛した名前");
+                child.coll.guard_slots.insert(sl, (vs[1], vs[2]));
+                if fn_once {
+                    child.coll.owned.push((0, Owned::Unlock { m: vs[1], flag: vs[2] }));
+                }
             }
             // クロージャの値: 取り込みの値を引き継ぎ、本体の引数の位置に置き直す。
             CapHow::Closure(k) => {
@@ -3974,6 +4005,8 @@ enum CapHow {
     Closure(Kind),
     /// `capture [&x]` のスカラー `x`: 呼び出し側は `&x` を渡し、本体は入口で 1 度読んだ値を `x` として使う (共有の借用の間は変わらない)。
     SharedScalar,
+    /// `capture [move g]` のロックのガード: 値・mutex・印の 3 つ (印は取り込み側と共有)。
+    Guard,
 }
 
 /// `capture [...]` の各項目を、クロージャを作る位置で評価する。戻り値: (項目, 値で取り込んだ名前)。
@@ -4015,7 +4048,8 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                 }
                 // ヘッダのアドレス (借用の変数も同じ)
                 _ if borrowed || kind != "move" => {
-                    let h = lw.slots[s].0;
+                    // 借用の変数はヘッダのアドレスを値に持つ (`capture [&r]` でスタックに置かれていれば読む)。
+                    let h = if borrowed { lw.read_slot(s) } else { lw.slots[s].0 };
                     out.push(CapItem { name, vals: vec![h], tys: vec![lw.vty(h)], how: CapHow::Borrow(k.clone()) });
                 }
                 _ => {
@@ -4033,6 +4067,12 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             continue;
         }
         let t = lw.slots[s].1;
+        // ロックのガードの `move` は下ろさない。木走査は閉包の値を捨ててもガードを外さない (呼ばれずにスコープを出た閉包・
+        // `drop(c)` の後も持ち続けて、取り直すと deadlock) ので、外す時点を木走査に合わせられる形がない。
+        // shortcut: 下の CapHow::Guard の取り込み (本体の drop(g)・drop(c)・スコープの終わりで外す) は使っていない。木走査を直すか消したら戻す。
+        if kind == "move" && lw.coll.guard_slots.contains_key(&s) {
+            return lw.err(line, format!("ロックのガード {} を move で取り込むクロージャは段階 1 の対象外 (木走査はクロージャを捨ててもガードを外さないので、外す時点を合わせられない)", name));
+        }
         // チャネルの端の `move` は取り込める (取り込み値を引き継いだ側が落とす。呼び出し元の印は `path_read` が下ろす)。
         let chan_move = kind == "move" && lw.coll.spawn_arg && lw.aggs.borrow().chan_kind(t).is_some();
         // 手書きの `Drop` を持つ値 (を含む構造体) の `move`: spawn のクロージャと FnOnce のクロージャは、本体が所有して終わりで破棄する。

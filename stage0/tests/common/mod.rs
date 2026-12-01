@@ -2160,9 +2160,15 @@ pub fn llvm_build_and_run(t: &Tmp) -> Option<(Output, Output)> {
     Some((run(&["run"], &t.0), n))
 }
 
+/// `ksn run` の stderr から、ksn 自身が出す「VM に下ろせず木走査で走らせた」旨の 1 行 (`vm engine skipped: ...`) を除いたもの
+/// (プログラムが書いた stderr だけ)。ネイティブの実行ファイルと比べるときに使う。
+pub fn program_stderr(o: &Output) -> String {
+    text(&o.stderr).split_inclusive('\n').filter(|l| !l.starts_with("vm engine skipped: ")).collect()
+}
+
 pub fn same_output(r: &Output, n: &Output) {
     assert_eq!(text(&n.stdout), text(&r.stdout), "stdout");
-    assert_eq!(text(&n.stderr), text(&r.stderr), "stderr");
+    assert_eq!(text(&n.stderr), program_stderr(r), "stderr");
     assert_eq!(n.status.code(), r.status.code(), "終了コード");
 }
 

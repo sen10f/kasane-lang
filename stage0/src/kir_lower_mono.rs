@@ -2,11 +2,11 @@
 //!
 //! 呼び出しごとに型引数を決め (`::<..>` の明示、なければ引数と結果の型からの推論)、`fqn<型引数,..>` を鍵とする
 //! 別の KIR 関数として下ろす。インスタンスの本体は、型パラメータを具体的な型で置き換えて (`Lw::subst`) 下ろす。
-//! 効果 (`uses` / `panics`) や定数のパラメータを持つ宣言は対象外 (理由付きで拒否)。
+//! 効果 (`uses` / `panics`) のパラメータは消す。定数のパラメータを持つ宣言は対象外 (理由付きで拒否)。
 
 use std::collections::{HashMap, HashSet};
 
-use crate::check::{is_nil, items, nf, nlineno as nline};
+use crate::check::{items, nf, nlineno as nline};
 use crate::parser::V;
 use crate::program::Def;
 use crate::types::{from_v, Ty as Src};
@@ -98,7 +98,9 @@ impl<'a> Lw<'a> {
     pub(super) fn mono_targs(&self, e: &V, di: usize, args: &[V], skip: usize, targs: &V, recv: Option<Src>) -> LR<HashMap<String, Src>> {
         let line = nline(e);
         let cd = &self.p.defs[di];
-        if let Some(g) = cd.generics.iter().find(|g| g.0 != "life" && g.0 != "type" && (!matches!(g.0.as_str(), "uses" | "panics") || !is_nil(targs))) {
+        // 効果 (`uses` / `panics`) は値の形を変えないので、明示されていても消す (インスタンスの鍵にも入れない)。
+        // shortcut: 定数のパラメータは対象外のまま。木走査が `[x; M]` の M を解決できない (unresolved name) ので、VM だけ通すと食い違う。
+        if let Some(g) = cd.generics.iter().find(|g| !matches!(g.0.as_str(), "life" | "type" | "uses" | "panics")) {
             return self.err(line, format!("{} は {} のパラメータ ({}) を持つので、単相化は対象外", cd.name, g.0, g.1));
         }
         let names: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect();
@@ -106,11 +108,14 @@ impl<'a> Lw<'a> {
         let mut bind: HashMap<String, Src> = HashMap::new();
         let explicit = items(targs);
         if !explicit.is_empty() {
-            if explicit.len() != names.len() {
-                return self.err(line, format!("{} の型引数の個数が違う (宣言 {} 個、明示 {} 個)", cd.name, names.len(), explicit.len()));
-            }
-            for (n, t) in names.iter().zip(explicit) {
-                bind.insert(n.clone(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
+            // 明示の型引数は、効果の位置も含めて宣言のジェネリクスと順に対応させる (`t.run::<u32, []>`)。
+            let want = cd.generics.iter().filter(|g| g.0 != "life").count();
+            let got = explicit.iter().filter(|a| crate::check::targ_kind(a) != "life").count();
+            let Some(pairs) = crate::check::align_targs(&cd.generics, explicit).filter(|_| want == got) else {
+                return self.err(line, format!("{} の型引数の個数が違う (宣言 {} 個、明示 {} 個)", cd.name, want, got));
+            };
+            for (n, _, t) in pairs.into_iter().filter(|p| p.1 == "type") {
+                bind.insert(n.to_string(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
             }
         }
         // メソッドの受け手の型 (`self: &Kvec<T, A>` に対する `Kvec<u32, System>`)。参照の段数は両側から剥がして突き合わせる。

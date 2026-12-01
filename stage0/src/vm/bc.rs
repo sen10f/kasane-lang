@@ -276,6 +276,10 @@ pub enum Ins {
     HeapRealloc { d: S, p: S, n: S },
     HeapFree { p: S },
     IndexCheck { i: S, len: S },
+    /// `core.ptr.read` / `write` の前: `p` が null か、ピンの値の幅 (`PtrPin`) を越えて `w` バイトを読み書きするなら panic (木走査と同じ文言)。
+    PtrCheck { p: S, w: S, write: bool },
+    /// `core.ptr.from_mut` / `from_ref`: 番地 `p` から `n` バイトの値を指すピンとして覚える。
+    PtrPin { p: S, n: S },
     Utf8Valid { d: S, p: S, len: S },
 
     // ---- 入出力・panic

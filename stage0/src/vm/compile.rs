@@ -621,6 +621,12 @@ impl<'a> Fc<'a> {
             Op::BitCount { k, src, a } => Ins::BitCount { d, a: self.s(*a), k: *k, src: self.ty_of(*src) },
             Op::Checked { op, a, b } => Ins::Checked { d, a: self.s(*a), b: self.s(*b), op: *op, ty: self.ty_of(ty) },
             Op::Call { callee, args } => {
+                use crate::kir_lower::{PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN};
+                if args.len() == 2 && [PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN].contains(&callee.as_str()) {
+                    let (p, n) = (self.s(args[0]), self.s(args[1]));
+                    self.push(if callee == PTR_PIN { Ins::PtrPin { p, n } } else { Ins::PtrCheck { p, w: n, write: callee == PTR_CHECK_WRITE } });
+                    return Ok(());
+                }
                 if let Some((op, n)) = Rt::of(callee) {
                     if n == args.len() {
                         let at = |i: usize| -> S { args.get(i).map_or(0, |v| self.s(*v)) };

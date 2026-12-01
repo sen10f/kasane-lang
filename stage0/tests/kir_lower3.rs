@@ -2039,7 +2039,7 @@ fn kir_generic_functions_and_methods_are_monomorphized() {
 }
 
 #[test]
-fn kir_generic_with_effect_parameter_is_rejected_with_a_reason() {
+fn kir_generic_with_effect_parameter_is_monomorphized_with_effects_erased() {
     let src = "fn t.eff[E: uses](x: u32) -> u32 uses [E] panics never
     x
 end t.eff
@@ -2050,8 +2050,9 @@ end t.w
 ";
     let t = Tmp::new("kir_mono_eff", src);
     let k = run(&["kir", "t.w", "--run"], &t.0);
-    assert_ne!(k.status.code(), Some(0));
-    assert!(text(&k.stderr).contains("uses のパラメータ (E) を持つので、単相化は対象外"), "{}", text(&k.stderr));
+    // 効果のパラメータは値の形を変えないので消す (`t.eff<>` の 1 つのインスタンス)。
+    assert_eq!(k.status.code(), Some(0), "kir: {}", text(&k.stderr));
+    assert_eq!(text(&k.stdout).trim(), "3");
 }
 
 

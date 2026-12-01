@@ -567,6 +567,10 @@ pub(super) fn bind_struct_pat(lw: &mut Lw, line: usize, pat: &V, r: VId, src: Op
                 } else if coll::owns(lw, fd.ty) {
                     let p = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(fa), a: fa });
                     bind_elem_ref(lw, line, &name, p, fd.ty, fsrc.as_ref(), false)?;
+                } else if matches!(lw.vty(fa), Ty::Ref(true, _)) {
+                    // `&mut` 越しのスカラーの欄は番地で持つ (`*px = ..` が元の構造体に書く)。
+                    let rt = lw.vty(fa);
+                    lw.bind(&name, fa, rt);
                 } else {
                     let v = lw.emit(fd.ty, Op::Load(fa));
                     lw.bind(&name, v, fd.ty);

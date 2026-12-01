@@ -915,6 +915,9 @@ impl<'a> Lw<'a> {
                         let base = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: v });
                         let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
                         let pa = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off: k });
+                        if self.bind_vec_payload(sp, pa, fd.ty) {
+                            continue;
+                        }
                         let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr, a: pa });
                         self.bind(&name, addr, Ty::Ref(m, fp));
                     }

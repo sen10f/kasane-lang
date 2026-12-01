@@ -51,12 +51,19 @@ impl<'a> Lw<'a> {
             Ty::Ref(_, Pointee::Agg(i)) if Ty::Agg(i) == fat => lw.emit(fat, Op::Load(v)),
             _ => v,
         };
-        let (a, b) = (unref(self, a), unref(self, b));
+        let (a0, b) = (unref(self, a), unref(self, b));
+        // 片側だけがスカラーへの参照 (`&u32` と `u32`): 参照先を読んでそろえる (木走査は参照を外して比べる)。
+        let (a, b) = self.load_scalar_ref_pair(a0, b);
         let (ta, tb) = (self.vty(a), self.vty(b));
         if ta != tb {
             return self.err(line, "core.check.eq の両辺の型が違う");
         }
-        let sa = self.src_ty(&args[0])?;
+        let mut sa = self.src_ty(&args[0])?;
+        if a != a0 {
+            if let Src::Ref(_, inner, _) = &sa {
+                sa = (**inner).clone();
+            }
+        }
         let file = self.def.file.clone();
         // 参照越しのスカラー (&T / &mut T) は参照先を読んでスカラーどうしにする。
         // `&u8` だけでなく整数・bool・char・浮動小数への参照も同様。

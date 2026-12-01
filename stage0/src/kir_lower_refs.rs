@@ -18,13 +18,16 @@ use super::{path1, path_base, Lw, St, LR};
 use crate::check::{nf, nlineno as nline, nname, st, strs};
 use crate::kir::{Inst, Op, Pointee, Ty, VId};
 use crate::parser::V;
-use crate::types::Ty as Src;
+use crate::program::{Def, Program};
+use crate::types::{from_v, Ty as Src};
 
 /// 参照の下ろしの状態。`Lw` が 1 つ持つ。
 #[derive(Default)]
 pub(super) struct RefCx {
     /// この関数の中で `&x` / `&mut x` と書かれた名前。
     addr: BTreeSet<String>,
+    /// `&mut self` で参照を返すメソッドの受け手の名前。値で持つ局所 (集成体・スカラー) のときだけスロットに置く。
+    recv: BTreeSet<String>,
     /// スタックスロットの値番号 (`alloca` の結果)。ここに入る変数は `load` / `store` で読み書きする。
     mem: BTreeSet<VId>,
     /// 入口ブロックに置く `alloca` 命令。`flush_allocas` で先頭に入れる。
@@ -33,15 +36,26 @@ pub(super) struct RefCx {
 
 impl RefCx {
     /// 関数の本体から、アドレスを取られる名前を集める。
-    pub(super) fn begin(&mut self, body: &V) {
+    pub(super) fn begin(&mut self, body: &V, p: &Program) {
         let mut names = BTreeSet::new();
         addr_names(body, &mut names);
+        let mut recvs = vec![];
+        mcall_recvs(body, &mut recvs);
+        // `&mut self` で参照を返すメソッド (`c.get_mut()`) の受け手の局所もスロットに置く。SSA の局所を一時に写して呼ぶと、
+        // 返った参照を通した書き込みが元の局所に届かない。名前だけで見る (同名の別メソッドなら余分にスロットに置くだけ)。
+        self.recv.clear();
+        for (m, n) in recvs {
+            if !names.contains(&n) && p.defs.iter().any(|d| d.kw == "fn" && d.name.rsplit('.').next() == Some(m.as_str()) && mut_self_ref_ret(d)) {
+                self.recv.insert(n);
+            }
+        }
         self.addr = names;
     }
 
-    /// `&x` / `&mut x` (または `capture [&x]`) と書かれた名前か。
+    /// `&x` / `&mut x` (または `capture [&x]`) と書かれた名前か。`&mut self` で参照を返すメソッドの受け手 (`recv`) も
+    /// 番地を取られるので含める (move で取り込んだ名前なら、返った参照を通した書き込みが呼び出しをまたいで残る必要がある)。
     pub(super) fn is_addr_name(&self, n: &str) -> bool {
-        self.addr.contains(n)
+        self.addr.contains(n) || self.recv.contains(n)
     }
 
     /// 値番号 `v` がスタックスロットなら true。
@@ -85,6 +99,35 @@ fn addr_names(v: &V, out: &mut BTreeSet<String>) {
     }
 }
 
+/// 木の中の `x.m(..)` (`x` は名前で始まる場所) の (メソッド名, x) を集める。名前の受け手の `x.m(..)` は
+/// 構文上 `Call(Path [x, .., m])` になる (モジュールの関数の呼び出しも拾うが、局所でない名前は使われない)。
+fn mcall_recvs(v: &V, out: &mut Vec<(String, String)>) {
+    match v {
+        V::Node(n, fs, _, _) => {
+            if *n == "MCall" && fs.len() >= 2 {
+                if let Some(name) = path_base(&fs[0]) {
+                    out.push((st(&fs[1]), name));
+                }
+            }
+            if *n == "Call" && !fs.is_empty() && nname(&fs[0]) == "Path" {
+                let segs = strs(&nf(&fs[0])[0]);
+                if segs.len() >= 2 {
+                    out.push((segs[segs.len() - 1].clone(), segs[0].clone()));
+                }
+            }
+            fs.iter().for_each(|f| mcall_recvs(f, out));
+        }
+        V::L(xs) => xs.iter().for_each(|x| mcall_recvs(x, out)),
+        _ => {}
+    }
+}
+
+/// `self: &mut T` を取り、参照を返すメソッドか。
+fn mut_self_ref_ret(d: &Def) -> bool {
+    let gn = super::mono::tnames(d);
+    d.params.first().is_some_and(|(n, t)| n == "self" && matches!(from_v(t, &gn), Src::Ref(true, ..))) && matches!(from_v(&d.ret, &gn), Src::Ref(..))
+}
+
 /// 型 `&T` / `&mut T` を段階 1 の型へ写す。指す先がスカラーのときだけ (集成体への参照は `AggTab::lower_ty`)。
 pub(super) fn conv_ref(m: bool, inner: &Src) -> Option<Ty> {
     match inner {
@@ -103,7 +146,7 @@ impl<'a> Lw<'a> {
     /// 局所変数 (let と引数) を束縛する。アドレスを取られる変数はスタックスロットに置く。
     pub(super) fn bind_let(&mut self, name: &str, v: VId, t: Ty) {
         match Pointee::of(t) {
-            Some(p) if self.rf.addr.contains(name) => {
+            Some(p) if self.rf.addr.contains(name) || (self.rf.recv.contains(name) && !matches!(t, Ty::Ptr | Ty::Ref(..)) && !super::coll::owns(self, t)) => {
                 let ptr = self.alloca(p);
                 self.emit(Ty::Unit, Op::Store { ptr, val: v });
                 self.rf.mem.insert(ptr);
@@ -462,9 +505,19 @@ impl<'a> Lw<'a> {
             return self.err(line, "代入先は名前か *参照 だけ段階 1 の対象");
         }
         let Some(v) = self.expr(rhs)? else { return Ok(St::Div) };
-        let Some(r) = self.expr(&tf[1])? else {
+        let Some(mut r) = self.expr(&tf[1])? else {
             return Ok(St::Div);
         };
+        // 借用のヘッダの番地 (Ptr) で束縛した Vec / String (`match ev { E.V(s) => *s = .. }`、ev: &mut E) は、
+        // ヘッダへの可変参照として下の腕で扱う (古いヘッダを解放してから書く)。
+        if let (Ty::Ptr, Ty::Agg(vi)) = (self.vty(r), self.vty(v)) {
+            let slot = super::coll::local_slot(self, &tf[1]);
+            if super::agg::is_vec_name(&self.agg_def(vi).name)
+                && slot.is_some_and(|s| self.coll.borrowed.contains(&s) && matches!(self.coll.kinds.get(&s), Some(super::coll::Kind::Vec(_) | super::coll::Kind::String)))
+            {
+                r = self.emit(Ty::Ref(true, Pointee::Agg(vi)), Op::Bitcast { src: Ty::Ptr, a: r });
+            }
+        }
         match self.vty(r) {
             Ty::Ref(true, p) if p.ty() == self.vty(v) => {
                 // 所有物 (手書きの Drop・Vec・Box ほか) の古い値は、新しい値を評価したあと、書く前に解放する。

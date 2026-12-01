@@ -438,7 +438,7 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console,
 | `ksn fix` | Apply suggested fixes and format |
 | `ksn fmt [--check]` | Format into the canonical form |
 | `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (`--release`; debug falls back to the bundle with the interpreter). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
-| `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` shows the reason for the fallback) |
+| `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker and the reason is written to stderr. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` does not fall back: it prints the reason and fails) |
 | `ksn debug [--json] [-- args]` / `ksn test --debug <test FQN>` | Debugger (on the interpreter). One command per line on standard input. `--json` gives one event per line |
 | `ksn dap` | Debug Adapter Protocol server (from VS Code and others) |
 | `ksn context <FQN>` | Shows only the definition and the signatures it refers to (passes a small context). An LLM finds the FQN with `ksn index` and reads this output or `ksn get <FQN>` |
