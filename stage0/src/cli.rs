@@ -665,18 +665,24 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
             })
         })
         .collect();
-    let mut diags = {
+    let (diags, call_res) = {
         let mut ck = Checker::new(&prog, checked.clone());
         ck.unsafe_modules = unsafe_pairs.clone();
         ck.integration_files = l.pkg.sources.iter().filter(|s| s.is_test).map(|s| s.path.clone()).collect();
         ck.run();
         crate::vm::tick("checker");
-        ck.diags
+        (ck.diags, ck.call_res.clone())
     };
     // 新しい検査 (TAST、tast_check.rs) の差し込み口: 検査器は 1 つ (`KSN_CHECKER=old|new|shadow` は非推奨で無視)。
     let mut diags = crate::tast_check::select(&prog, &checked, &unsafe_pairs, diags);
     // 他の診断が無いときだけ、`const` / `static` の初期化式を評価して、評価中の panic を E4024 にする (4.1)。
-    let (prog, const_diags) = if diags.is_empty() { eval_const_inits(prog, &user) } else { (prog, vec![]) };
+    // 初期化式が状態を持つ static に触れる形 (E4026) は評価しない (評価の値が実行時の状態と違いうる)。
+    let (prog, const_diags) = if diags.is_empty() {
+        let st = stateful_inits(&prog, &call_res);
+        if st.is_empty() { eval_const_inits(prog, &user) } else { (prog, st) }
+    } else {
+        (prog, vec![])
+    };
     diags.extend(const_diags);
     // 隠しの切り替え (試験用。配布の release ビルドでは効かない: debug か feature `test-hooks` のときだけ): 借用・線形の診断 (E30xx) を外して実行する。検査器の穴を実行時の検査 (解放済みの値の読み) で確かめる。
     let diags: Vec<_> = if cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var_os("KSN_SKIP_BORROW_DIAGS").is_some() {
@@ -803,6 +809,196 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
         Ok(p) => (p, out),
         Err(_) => unreachable!("the interpreter is dropped before the program is taken back"),
     }
+}
+
+/// 意味の基準 V5 (E4026): `const` / `static` の初期化式は、状態を持つ `static` (型が内部可変、`types::interior_mut`) を読み書きしない。
+/// 初期化式から届きうる定義を保守側に辿り (評価しない枝も見る。検査時の評価は通った枝しか見ず、木走査とネイティブで値が違う式
+/// (`size_of` など) で枝が分かれうるため)、どこかで状態を持つ `static` に言及していれば拒む。辺は、名前 (関数・関数値・他の
+/// `const` / `static`)、メソッド呼び出し (利用者の定義は型検査が解決した先 `call_res`。解決の無い標準ライブラリの本体は同じ名前の
+/// トレイトの実装、依存パッケージの本体は同じ名前のメソッドすべて)、暗の呼び出し (`for` の `next`・演算子のトレイトの実装・
+/// 型を名指しで作る値の `Drop`)。依存パッケージの初期化式も見る。初期化式の値として番地を置くだけ (`&t.S` が初期化式の根から
+/// 配列・タプル・構造体の構築だけを通る位置にある) は読み書きしないので触れたことにしない。同じ位置の関数値は呼ばない。
+fn stateful_inits(prog: &Program, call_res: &HashMap<(usize, u32), Option<Vec<usize>>>) -> Vec<crate::check::Diag> {
+    use crate::check::{children, nf, nname, st, strs};
+    use crate::program::Target;
+    struct Cx<'a> {
+        p: &'a Program,
+        call_res: &'a HashMap<(usize, u32), Option<Vec<usize>>>,
+        stateful: HashMap<usize, String>,
+        /// 型の FQN -> 利用者の `Drop` の実装。
+        drops: HashMap<String, usize>,
+    }
+    impl Cx<'_> {
+        /// 名前 `name` のメソッドの候補。`trait_only` ならトレイトの実装 (`impls`) だけ。
+        fn by_name(&self, name: &str, trait_only: bool, calls: &mut Vec<usize>) {
+            let c = self.p.method_idx.get(name).into_iter().flatten();
+            calls.extend(c.filter(|&&j| !trait_only || self.p.defs[j].has_impls));
+        }
+        fn ty_drop(&self, ty: &str, calls: &mut Vec<usize>) {
+            calls.extend(self.drops.get(ty));
+        }
+        /// 定義 `di` の式 `v` が直接触れる状態の static (`hits`) と、届きうる定義 (`calls`)。
+        /// `ctx`: 0 = ふつう、1 = 初期化式の根から構築だけを通る値の位置、2 = その位置の `&` の直下。
+        /// `kind`: 0 = 利用者 (メソッドは `call_res`)、1 = 依存、2 = 標準ライブラリ。
+        fn scan(&self, di: usize, kind: u8, v: &crate::parser::V, ctx: u8, hits: &mut Vec<usize>, calls: &mut Vec<usize>) {
+            let p = self.p;
+            let file = &p.defs[di].file;
+            match nname(v) {
+                "Path" => {
+                    if let Some(r) = p.resolve(&strs(&nf(v)[0]), file) {
+                        match r.target {
+                            Target::Const(j) if self.stateful.contains_key(&j) => {
+                                if ctx != 2 {
+                                    hits.push(j);
+                                }
+                            }
+                            Target::Const(j) => calls.push(j),
+                            Target::Fn(j) | Target::Sig(j) if ctx == 0 || !r.rest.is_empty() => {
+                                calls.push(j);
+                                // 本体の無い宣言 (トレイトのメソッド) は、同じ名前のトレイトの実装を候補にする。
+                                if p.defs[j].body.is_none() {
+                                    self.by_name(p.defs[j].name.rsplit('.').next().unwrap_or(""), true, calls);
+                                }
+                                // 関数が返す値の型の Drop (`t.mk()` が Drop の値を返す)。
+                                self.ty_drop(&st(&p.defs[j].ret), calls);
+                            }
+                            Target::Variant(en, _) => self.ty_drop(&en, calls),
+                            _ => {}
+                        }
+                    }
+                    return;
+                }
+                "MCall" => {
+                    let name = st(&nf(v)[1]);
+                    match self.call_res.get(&(di, crate::parser::nid(v))) {
+                        Some(Some(cs)) if kind == 0 && !cs.is_empty() => {
+                            for &j in cs {
+                                calls.push(j);
+                                if p.defs[j].body.is_none() {
+                                    self.by_name(&name, true, calls);
+                                }
+                            }
+                        }
+                        _ => self.by_name(&name, kind == 2, calls),
+                    }
+                }
+                "StructLit" => self.ty_drop(&st(&nf(v)[0]), calls),
+                "For" => {
+                    self.by_name("next", true, calls);
+                    self.by_name("into_iter", true, calls);
+                }
+                "Bin" | "Unary" => {
+                    let names: &[&str] = match st(&nf(v)[0]).as_str() {
+                        "==" | "!=" => &["eq", "ne"],
+                        "<" | "<=" | ">" | ">=" => &["partial_cmp", "cmp", "lt", "le", "gt", "ge"],
+                        "+" => &["add"],
+                        "-" => &["sub", "neg"],
+                        "*" => &["mul", "deref"],
+                        "/" => &["div"],
+                        "%" => &["rem"],
+                        "!" => &["not"],
+                        _ => &[],
+                    };
+                    for n in names {
+                        self.by_name(n, true, calls);
+                    }
+                }
+                "Index" => {
+                    self.by_name("index", true, calls);
+                    self.by_name("index_mut", true, calls);
+                }
+                _ => {}
+            }
+            let sub = match nname(v) {
+                "ArrayE" | "TupleE" | "StructLit" if ctx >= 1 => 1,
+                "Unary" if ctx >= 1 && st(&nf(v)[0]) == "&" => 2,
+                _ => 0,
+            };
+            for c in children(v) {
+                self.scan(di, kind, c, sub, hits, calls);
+            }
+        }
+    }
+    let top = |d: &Def| d.module.split('.').next().unwrap_or("").to_string();
+    let is_std = |d: &Def| matches!(top(d).as_str(), "core" | "alloc" | "std");
+    let stateful: HashMap<usize, String> = prog
+        .defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.kw == "static" && !is_std(d))
+        .filter_map(|(i, d)| crate::types::interior_mut(prog, &crate::types::from_v(&d.ret, &d.gnames()), &mut Vec::new()).map(|m| (i, m)))
+        .collect();
+    if stateful.is_empty() {
+        return vec![];
+    }
+    let drops: HashMap<String, usize> = prog
+        .defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.has_impls && d.impls_trait.ends_with("Drop") && d.name.ends_with(".drop") && !is_std(d))
+        .map(|(i, d)| (d.name.trim_end_matches(".drop").to_string(), i))
+        .collect();
+    let cx = Cx { p: prog, call_res, stateful, drops };
+    // 利用者の定義は `call_res` の鍵 (定義の添字) を持つ。依存か利用者かはモジュールの先頭 (パッケージの名前) で分ける。
+    let user_top: std::collections::HashSet<String> = call_res.keys().map(|(d, _)| top(&prog.defs[*d])).collect();
+    let kind = |d: &Def| if is_std(d) { 2 } else if user_top.contains(&top(d)) { 0 } else { 1 };
+    // 定義ごとの辺と、状態に触れる定義 (触れる static, 次に辿る定義) を、呼ぶ側へ広げる。
+    let mut callers: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut touch: HashMap<usize, (usize, Option<usize>)> = HashMap::new();
+    let mut queue = vec![];
+    for (i, d) in prog.defs.iter().enumerate() {
+        let Some(body) = d.body.as_ref().or(d.init.as_ref()) else { continue };
+        let (mut hits, mut calls) = (vec![], vec![]);
+        cx.scan(i, kind(d), body, 0, &mut hits, &mut calls);
+        for c in calls {
+            callers.entry(c).or_default().push(i);
+        }
+        if let Some(&s) = hits.first() {
+            touch.insert(i, (s, None));
+            queue.push(i);
+        }
+    }
+    while let Some(u) = queue.pop() {
+        let s = touch[&u].0;
+        for &c in callers.get(&u).into_iter().flatten() {
+            if !touch.contains_key(&c) {
+                touch.insert(c, (s, Some(u)));
+                queue.push(c);
+            }
+        }
+    }
+    let mut out = vec![];
+    for (i, d) in prog.defs.iter().enumerate().filter(|(_, d)| matches!(d.kw.as_str(), "const" | "static") && !is_std(d)) {
+        let Some(init) = d.init.as_ref() else { continue };
+        let (mut hits, mut calls) = (vec![], vec![]);
+        cx.scan(i, kind(d), init, 1, &mut hits, &mut calls);
+        let found = hits.first().map(|&s| (s, None)).or_else(|| calls.iter().find_map(|c| touch.get(c).map(|&(s, _)| (s, Some(*c)))));
+        let Some((s, via)) = found else { continue };
+        let sd = &prog.defs[s];
+        let path = match via {
+            None => String::new(),
+            Some(mut c) => {
+                let mut names = vec![prog.defs[c].name.clone()];
+                while let Some(&(_, Some(n))) = touch.get(&c) {
+                    names.push(prog.defs[n].name.clone());
+                    c = n;
+                }
+                format!(" through `{}`", names.join("` -> `"))
+            }
+        };
+        out.push(crate::check::Diag {
+            file: d.file.clone(),
+            code: "E4026".into(),
+            fqn: d.name.clone(),
+            line: d.line,
+            col: 0,
+            msg: format!(
+                "the initializer of `{}` may read or write the stateful static `{}` (its type contains `{}`){}: initializers must be pure (4.1), because the value would depend on when and how often the initializer runs; compute the value without `{}`, or read it at run time in a function",
+                d.name, sd.name, cx.stateful[&s], path, sd.name
+            ),
+        });
+    }
+    out
 }
 
 /// `const` / `static` の初期化式が直接参照する `const` / `static` の辺から循環を探す (4.1)。

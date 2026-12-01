@@ -1,0 +1,13 @@
+static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.K: u64 = t.peek()
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.check.eq(t.K, 0u64)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+
+fn t.peek() -> u64 const uses [] panics never
+    t.HITS.load(core.sync.Ordering.SeqCst)
+end t.peek

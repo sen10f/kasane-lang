@@ -35,6 +35,7 @@
 | 可変性 (旧側) | E3031 | `types.rs` (`need_mut`) | 型決め中の判断。TAST 版 `mutability.rs` と併存 |
 | ぶら下がり | E3030 | `types.rs::check_dangling` | 型の位置に依る旧い判断 |
 | const の型 | E2075 | `types.rs::check_def` (`interior_mut`) | 内部可変の型 (Atomic・Mutex・RwLock とそれを欄・要素に持つ型) の const を拒む (意味の基準 V3)。static の E2031 と同じ場所で宣言の型だけを見る |
+| 初期化式の純粋さ | E4026 | `cli.rs::stateful_inits` | 初期化式から届きうる定義 (名前・関数値・const/static・メソッド (利用者のコードは `call_res` の解決先、標準ライブラリと依存の本体は同じ名前の実装)・`for` の next・演算子のトレイトの実装・名指しで作る値の Drop、評価しない枝も) を辿り、状態を持つ static (内部可変の型、`types.rs::interior_mut`) への言及を拒む (意味の基準 V5)。依存パッケージの初期化式も見る。値の位置の `&t.S` と関数値は除く |
 | 宣言・トレイト・impl | E1021〜E1126 E2031〜E2043 E2047〜E2051 | `check.rs` (`check_declarations`・`check_impls`・`check_derive`・`check_dyn_types`・`check_static*`・`visit`) | 定義の構造だけを見る検査で TAST 不要 |
 | 線形の消費義務 | E2032 E3001 E3004 E3005 E3021 | `check.rs` (`check_linear`・`tc_stmt`・`visit`・`count_lifetime`) | 文の並びの走査に結び付く。移動の規則 (`moves.rs`) とは別に残る |
 | 参照は二級 | E3060 | `check.rs::typeck`、`refs_check.rs` | 型の宣言と使用の位置の字句検査 |

@@ -588,7 +588,7 @@ pub struct Checker<'a> {
     /// 型表 (`TypeCk::tytab`) の写し。`tc_fn` より前に作り、注釈のない `let` の型を引くのに使う (4.1)。
     mv_types: BTreeMap<(String, u32), crate::types::ExprTy>,
     /// 型検査が解決したメソッド呼び出し先 (`TypeCk::call_res`)。借用検査が名前でなく解決先で引く。
-    call_res: std::rc::Rc<HashMap<(usize, u32), Option<Vec<usize>>>>,
+    pub(crate) call_res: std::rc::Rc<HashMap<(usize, u32), Option<Vec<usize>>>>,
     /// 型検査が中断点と決めた呼び出し (`TypeCk::susp_lines`)。
     susp_lines: std::rc::Rc<HashSet<(usize, usize)>>,
     final_env: HashMap<String, V>,
