@@ -31,6 +31,7 @@ TOML_UNSAFE = '\n[unsafe]\nmodules = ["t"]\n'
 # 手書き Drop があるのに KIR に下ろせないとき、tree も vm も KIR で走らせられず rc=1 で断る。
 KIR_REFUSAL = "which only the KIR engine runs"
 DIAG_RE = re.compile(r"\b([EW]\d{4})\b")
+ORACLE_BAD = re.compile(r"(?m)_oracle\d+=0$")
 
 # ワーカーごとの設定 (initializer で埋める)
 CFG = {}
@@ -186,6 +187,10 @@ def judge(eng):
                   if f(eng[a]) != f(eng[b])]
         if fields:
             diffs.append([a, b, fields])
+    # 生成器が Rust の意味で真になるはずと出した条件 (`..._oracle<n>=0`): 実行系が揃って誤っても見つける。
+    for e in ran:
+        if eng[e]["rc"] is not None and ORACLE_BAD.search(eng[e]["stdout"]):
+            diffs.append([e, "oracle", ["stdout"]])
     return {"kind": "divergence" if diffs else "ok", "diffs": diffs}
 
 
@@ -205,6 +210,10 @@ def self_test():
     assert judge({"tree": e(101, "", "panic: at 0x7f01"), "vm": e(101, "", "panic: at 0x6e"),
                   "native": e(101, "", "panic: at 0xA")})["kind"] == "ok"  # panic 行以外の stderr は見ない
     assert judge({"tree": ok, "vm": ok, "native": e(None, build_error=True)})["kind"] == "divergence"
+    bad = e(0, "a_oracle3=0\n")
+    assert judge({"tree": bad, "vm": bad, "native": bad})["diffs"] == [[x, "oracle", ["stdout"]] for x in ENGINES]
+    good = e(0, "a_oracle3=1\n")
+    assert judge({"tree": good, "vm": good, "native": good})["kind"] == "ok"
     kir = e(1, "", "ksn: ... " + KIR_REFUSAL + " ...", refused=True)
     assert judge({"tree": kir, "vm": kir, "native": ok})["kind"] == "ok"  # 木走査が断ったら比べる相手がない
     print("self-test ok")
