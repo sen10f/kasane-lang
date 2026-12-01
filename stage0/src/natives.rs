@@ -540,7 +540,7 @@ fn new_vec(allocator: Val, cap: usize) -> Val {
     Val::Struct(Rc::new(StructV { ty: VEC_TY.into(), f: RefCell::new(vec![("buf".into(), buf)]) }))
 }
 
-fn deep(v: &Val) -> Val {
+pub(crate) fn deep(v: &Val) -> Val {
     match v {
         Val::Struct(s) => Val::Struct(Rc::new(StructV {
             ty: s.ty.clone(),

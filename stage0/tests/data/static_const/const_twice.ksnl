@@ -1,0 +1,44 @@
+const t.R: t.Reg = t.mk()
+
+const t.V: std.vec.Vec<u64> = std.vec.Vec.new()
+
+type t.Reg
+    names: std.vec.Vec<u64>
+    count: u64
+end t.Reg
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut v = t.V
+    core.mem.drop(v.push(1u64))
+    let w = t.V
+    t.show("wlen", u64.from_usize(w.len()))
+    let mut k = t.R
+    k.count = 9u64
+    core.mem.drop(k.names.push(5u64))
+    let k2 = t.R
+    t.show("k2count", k2.count)
+    t.show("k2len", u64.from_usize(k2.names.len()))
+    let mut i = 0u64
+    while i < 3u64 {
+        let mut x = t.V
+        core.mem.drop(x.push(i))
+        t.show("loop", u64.from_usize(x.len()))
+        i = i + 1u64
+    }
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Reg const uses [] panics never
+    t.Reg {
+        names: std.vec.Vec.new()
+        count: 3u64
+    }
+end t.mk
+
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(k))
+    core.mem.drop(s.push_str("="))
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show

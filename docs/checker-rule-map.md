@@ -13,7 +13,7 @@
 
 | ファイル | 出す診断 |
 |---|---|
-| `moves.rs` | E3002 E3003 E3006 E3040 E3041 E3042 (移動・線形・`with`。Copy でない static からの move も E3002、意味の基準 V4) |
+| `moves.rs` | E3002 E3003 E3005 E3006 E3040 E3041 E3042 (移動・線形・`with`。Copy でない static からの move も E3002 (`t.S.m()` の `self` を値で受けるメソッドも)、static の受け手への `&mut self` のメソッドは E3005、意味の基準 V4) |
 | `borrows.rs` | E2074 E3010 E3050 (借用の重なり・スレッド越し) |
 | `lifetimes.rs` | E2037 E3010 E3020 E3030 E3043 (領域・持ち出し) |
 | `mutability.rs` | E3031 |

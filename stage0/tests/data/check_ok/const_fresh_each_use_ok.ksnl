@@ -1,0 +1,47 @@
+static t.A: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+static t.N: u64 = 5u64
+
+const t.T: std.string.String = std.string.String.new()
+
+const t.V: std.vec.Vec<u64> = std.vec.Vec.new()
+
+type t.Reg
+    names: std.vec.Vec<u64>
+    count: u64
+end t.Reg
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    t.show("s", t.N)
+    core.mem.drop(t.A.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    core.mem.drop(t.A.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    t.show("a", t.A.load(core.sync.Ordering.SeqCst))
+    let mut i = 0u64
+    while i < 3u64 {
+        let mut v = t.V
+        core.mem.drop(v.push(i))
+        t.show("v", u64.from_usize(v.len()))
+        let mut s = t.T
+        t.show("t", u64.from_usize(s.len()))
+        core.mem.drop(s.push_str("ab"))
+        i = i + 1u64
+    }
+    let w = t.V
+    t.show("w", u64.from_usize(w.len()))
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Reg const uses [] panics never
+    t.Reg {
+        names: std.vec.Vec.new()
+        count: 3u64
+    }
+end t.mk
+
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(k))
+    core.mem.drop(s.push_str("="))
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show

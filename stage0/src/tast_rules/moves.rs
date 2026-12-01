@@ -603,7 +603,7 @@ impl<'a> W<'a> {
         let Some(root) = &pr.root else {
             // V4: Copy でない static (の欄) からは値を取り出せない。
             if cx == Cx::Value && !pr.via && !self.copy(ty) && self.is_static(&pr.text) {
-                self.static_move(&pr.text, line);
+                self.static_move(&pr.text, ty, line);
                 return;
             }
             // 一時値の欄: 参照の先からは取り出せない。
@@ -659,11 +659,39 @@ impl<'a> W<'a> {
     /// 経路の文字列 (`t.S`・`t.S.names`) が `static` (の欄) を指すか。
     fn is_static(&self, text: &str) -> bool {
         let segs: Vec<String> = text.split('.').map(String::from).collect();
-        matches!(self.p.resolve(&segs, &self.p.defs[self.di].file), Some(r) if matches!(r.target, crate::program::Target::Const(i) if self.p.defs[i].kw == "static"))
+        self.static_of(&segs).is_some()
     }
 
-    fn static_move(&mut self, text: &str, line: usize) {
-        self.diag("E3002", format!("cannot move out of static `{}`: its type is not Copy; borrow it with `&{}` or call `.clone()`", text, text), line);
+    /// 経路が `static` (の欄) を指すなら、その定義と欄の連なり。
+    fn static_of(&self, segs: &[String]) -> Option<(usize, Vec<String>)> {
+        let r = self.p.resolve(segs, &self.p.defs[self.di].file)?;
+        match r.target {
+            crate::program::Target::Const(i) if self.p.defs[i].kw == "static" => Some((i, r.rest)),
+            _ => None,
+        }
+    }
+
+    /// `.clone()` を呼べる型か (案内の文面だけに使う。分からなければ呼べないとみなす)。
+    fn clonable(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Named(n, args, _) => {
+                let n = match n.as_str() {
+                    "Option" => "core.option.Option",
+                    "Result" => "core.result.Result",
+                    x => x,
+                };
+                let own = self.p.impls.contains(&("core.ops.Clone".to_string(), n.to_string())) || self.p.types.get(n).map_or(false, |&i| self.p.defs[i].derive.iter().any(|x| x == "Clone"));
+                own && args.iter().all(|a| self.copy(a) || self.clonable(a))
+            }
+            Ty::Tuple(xs) => xs.iter().all(|x| self.copy(x) || self.clonable(x)),
+            _ => false,
+        }
+    }
+
+    fn static_move(&mut self, text: &str, ty: &Ty, line: usize) {
+        // `.clone()` は型が Clone を実装しているときだけ案内する (String や導出していない型には無い)。
+        let hint = if self.clonable(ty) { format!("borrow it with `&{}` or call `{}.clone()`", text, text) } else { format!("borrow it with `&{}`", text) };
+        self.diag("E3002", format!("cannot move out of static `{}`: its type is not Copy; {}", text, hint), line);
     }
 
     fn drop_owner_in_place(&self, root: &Root, path: &[String]) -> Option<String> {
@@ -1029,6 +1057,32 @@ impl<'a> W<'a> {
             self.args(args, d, 1);
             self.linear_targs(e, d);
             return;
+        }
+        // `t.S.m(..)` の経路形: 受け手が static (の欄) なら、`self` を値で受けるのは move (E3002)、`&mut self` は不変の static の書き換え (E3005)。
+        if segs.len() >= 2 {
+            if let Some((si, path)) = self.static_of(&segs[..segs.len() - 1]) {
+                let sd = &self.p.defs[si];
+                let (rt, via) = self.walk_fields(from_v(&sd.ret, &sd.gnames()), &path);
+                let rt = rt.unwrap_or(Ty::Unknown);
+                let text = segs[..segs.len() - 1].join(".");
+                let d = self.method_def(e);
+                let name = segs.last().cloned().unwrap_or_default();
+                if let Some(md) = d.filter(|d| d.is_method()) {
+                    let st = from_v(&md.params[0].1, &md.gnames());
+                    if matches!(st, Ty::Ref(true, ..)) && !via && !matches!(rt, Ty::Ref(true, ..)) {
+                        self.diag(
+                            "E3005",
+                            format!("cannot borrow static `{}` as mutable: `{}` takes `&mut self`, but a static is immutable (3.1); use an atomic or `std.sync.Mutex` for shared mutable state", text, name),
+                            e.line,
+                        );
+                    } else if !matches!(st, Ty::Ref(..)) && !via && !self.copy(&rt) {
+                        self.static_move(&text, &rt, e.line);
+                    }
+                }
+                self.args(args, d, 1);
+                self.linear_targs(e, d);
+                return;
+            }
         }
         if matches!(e.res, Some(Callee::Variant(..))) {
             for a in args {
@@ -1485,13 +1539,13 @@ impl<'a> W<'a> {
             self.drop_destructure(q, q.line);
         }
         match scr {
-            Scr::Place(pr, _) if pr.root.is_none() && self.is_static(&pr.text) => {
+            Scr::Place(pr, sty) if pr.root.is_none() && self.is_static(&pr.text) => {
                 let mut moves = vec![];
                 if by_value {
                     self.pat_moves(q, &mut vec![], &mut moves);
                 }
                 if !moves.is_empty() {
-                    self.static_move(&pr.text, line);
+                    self.static_move(&pr.text, sty, line);
                 }
             }
             Scr::Place(pr, ty) => {

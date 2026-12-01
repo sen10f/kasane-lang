@@ -1,15 +1,25 @@
+static t.O: Option<t.Reg> = Some(t.mk())
+
 static t.S: t.Reg = t.mk()
+
+type t.Box
+    r: t.Reg
+end t.Box
 
 type t.Reg
     names: std.vec.Vec<u64>
     count: u64
 end t.Reg
 
-type t.Box
-    r: t.Reg
-end t.Box
+fn t.Reg.bump(self: &mut t.Reg) -> () uses [] panics never
+    self.count = 50u64
+end t.Reg.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
+fn t.Reg.eat(self: t.Reg) -> u64 uses [] panics never
+    self.count
+end t.Reg.eat
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics may
     t.take(t.S)
     let b = t.Box {
         r: t.S
@@ -20,12 +30,11 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
         count: _
     } = t.S
     core.mem.drop(nm)
+    core.mem.drop(t.S.eat())
+    core.mem.drop(t.O.unwrap())
+    t.S.bump()
     Ok(())
 end t.main
-
-fn t.take(r: t.Reg) -> () uses [] panics never
-    core.mem.drop(r)
-end t.take
 
 fn t.mk() -> t.Reg const uses [] panics never
     t.Reg {
@@ -33,3 +42,7 @@ fn t.mk() -> t.Reg const uses [] panics never
         count: 3u64
     }
 end t.mk
+
+fn t.take(r: t.Reg) -> () uses [] panics never
+    core.mem.drop(r)
+end t.take
