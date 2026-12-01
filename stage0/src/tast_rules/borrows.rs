@@ -256,7 +256,7 @@ fn holds2(p: &Program, t: &Ty, static_is_no_borrow: bool) -> bool {
 }
 
 /// 型の中に参照があるか。
-fn has_ref(t: &Ty) -> bool {
+pub(crate) fn has_ref(t: &Ty) -> bool {
     match t {
         Ty::Ref(..) => true,
         Ty::Named(_, a, _) | Ty::Tuple(a) => a.iter().any(has_ref),

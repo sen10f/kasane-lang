@@ -13,5 +13,6 @@ bench/work/
 perf/results/
 tools/fuzz/found/
 tools/fuzz/found_borrow/
+tools/fuzz/found3/
 dist/
 stage0/target_hooks/
