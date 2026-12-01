@@ -261,16 +261,18 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-/// Copy でない static を値で取り出す形 (V4 で検査が拒む予定) は、2 つの持ち主ができるので KIR は理由を出して下ろさない。
+/// Copy でない static を値で取り出す形は、2 つの持ち主ができるので検査が E3002 で拒む (意味の基準 V4)。
 #[test]
-fn static_move_out_is_refused() {
-    let t = Tmp::new("static_move", &format!("{}{}", MOVE_OUT, SHOW));
-    let vm = run(&["run", "--engine=vm"], &t.0);
-    let vm_err = text(&vm.stderr);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains("Copy でない static t.S の値を取り出す形は下ろさない"), "{}", vm_err);
-    let nat = run(&["build", "--release"], &t.0);
-    let out = text(&nat.stdout) + &text(&nat.stderr);
-    assert!(!nat.status.success() && out.contains("E9040") && out.contains("Copy でない static t.S"), "{}", out);
+fn static_move_out_is_rejected() {
+    rejected("static_move", &format!("{}{}", MOVE_OUT, SHOW), "E3002");
+}
+
+/// `ksn check` が診断 `code` で拒む。
+fn rejected(name: &str, src: &str, code: &str) {
+    let t = Tmp::new(name, src);
+    let chk = run(&["check"], &t.0);
+    let out = text(&chk.stdout) + &text(&chk.stderr);
+    assert!(!chk.status.success() && out.contains(code), "{}: {}", name, out);
 }
 
 const MOVE_OUT: &str = r#"static t.S: t.Reg = t.mk_s()
@@ -296,21 +298,6 @@ fn t.mk_s() -> t.Reg const uses [] panics never
 end t.mk_s
 "#;
 
-/// VM とネイティブ (release) の (標準出力, 終了コード) をそろえて返す (木走査は比べない)。
-fn vm_and_native(name: &str, src: &str) -> (String, Option<i32>) {
-    let t = Tmp::new(name, src);
-    let chk = run(&["check"], &t.0);
-    assert!(chk.status.success(), "{}: ksn check が通らない: {}{}", name, text(&chk.stdout), text(&chk.stderr));
-    let vm = run(&["run", "--engine=vm"], &t.0);
-    let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が下ろせない: {}", name, vm_err);
-    let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
-    let exe = exe.unwrap_or_else(|| panic!("{}: ネイティブの実行ファイルがない: {}", name, out));
-    let nat = Command::new(&exe).current_dir(&bt.0).output().unwrap();
-    assert_eq!((text(&nat.stdout), nat.status.code()), (text(&vm.stdout), vm.status.code()), "{}: ネイティブと VM が違う", name);
-    (text(&vm.stdout), vm.status.code())
-}
-
 /// VM が理由 `why` を出して下ろさず、`ksn build --release` は E9040 で止まる。
 fn refused(name: &str, src: &str, why: &str) {
     let t = Tmp::new(name, src);
@@ -323,11 +310,10 @@ fn refused(name: &str, src: &str, why: &str) {
 }
 
 /// 配列の static を値で読むと写し (意味の基準 V1): `let mut a = t.A` を書き換えても `t.A` は変わらず、ループの中で読むたびに
-/// もとの値になる。木走査は写さずに static そのものを書き換える (V1 の既知の誤り。木走査の廃止で解消) ので、VM とネイティブを
-/// 意味の基準の値と比べる。
+/// もとの値になる。木走査・VM・ネイティブを意味の基準の値と比べる。
 #[test]
 fn static_array_value_is_a_copy() {
-    let (out, code) = vm_and_native("static_arr_value", &format!("{}{}", ARR_VALUE, SHOW));
+    let (out, _, code) = three_way("static_arr_value", &format!("{}{}", ARR_VALUE, SHOW));
     assert_eq!(out, "k=18\na1=50\nb1=2\nr1=2\ntot=318\n");
     assert_eq!(code, Some(0));
 }
@@ -435,7 +421,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
         t.inner().y
     }
     t.show("fy", f())
-    let s = t.S
+    let s = &t.S
     t.show("sk", s.k)
     t.show("six", s.inner.x)
     Ok(())
@@ -521,14 +507,12 @@ fn t.worker(k: u64) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, 
 end t.worker
 "#;
 
-/// 内部可変の値 (欄の Atomic) を持つ const は使うたびに新しい値 (意味の基準 V3) で、木走査 (1 度だけ評価して覚える) と結果が
-/// 違う。`&t.K` を通した書き込み・`let k = t.K` の写し・ループの中の `&t.K` のどれも、VM は理由を出して下ろさず、
-/// --release は E9040 にする (以前は VM とネイティブが黙って n=0 になった。検査器が拒むまでの断り)。
+/// 内部可変の値 (欄の Atomic) を持つ const は使うたびに新しい値 (意味の基準 V3) なので書き込みが残らない。`&t.K` を通した
+/// 書き込み・`let k = t.K` の写し・ループの中の `&t.K` のどれも、検査が E2075 で拒む (以前は VM とネイティブが黙って n=0 になった)。
 #[test]
-fn const_with_interior_is_refused() {
-    let why = "定数 t.K の型が内部可変の値";
-    refused("const_interior_ref", &format!("{}{}", CONST_INTERIOR, SHOW), why);
-    refused("const_interior_copy", &format!("{}{}", CONST_INTERIOR_COPY, SHOW), why);
+fn const_with_interior_is_rejected() {
+    rejected("const_interior_ref", &format!("{}{}", CONST_INTERIOR, SHOW), "E2075");
+    rejected("const_interior_copy", &format!("{}{}", CONST_INTERIOR_COPY, SHOW), "E2075");
 }
 
 const CONST_INTERIOR: &str = r#"const t.K: t.Holder = t.mk_k()

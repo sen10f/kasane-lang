@@ -2065,8 +2065,8 @@ loop=1
 #[test]
 fn a_const_is_a_fresh_value_at_each_use_on_all_engines() {
     let src = include_str!("data/check_ok/const_fresh_each_use_ok.ksnl");
+    // 状態を持つ static (Atomic) を置くと、関数を呼ぶ const の初期化式は V5 の検査が入るまで下ろさないので置かない。
     let want = "s=5
-a=2
 v=1
 t=0
 v=1

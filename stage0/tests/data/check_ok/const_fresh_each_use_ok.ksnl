@@ -1,5 +1,3 @@
-static t.A: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
-
 static t.N: u64 = 5u64
 
 const t.T: std.string.String = std.string.String.new()
@@ -13,9 +11,6 @@ end t.Reg
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
     t.show("s", t.N)
-    core.mem.drop(t.A.fetch_add(1u64, core.sync.Ordering.SeqCst))
-    core.mem.drop(t.A.fetch_add(1u64, core.sync.Ordering.SeqCst))
-    t.show("a", t.A.load(core.sync.Ordering.SeqCst))
     let mut i = 0u64
     while i < 3u64 {
         let mut v = t.V
