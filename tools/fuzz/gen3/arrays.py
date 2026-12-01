@@ -585,6 +585,46 @@ class G:
         self.dump(b, t[0])
         self.dump(c, t[0])
 
+    def f_alias(self):
+        """配列は値 (意味の基準 V1): let・代入・for・capture [move]・構造体の欄で写してから、元か写しを書き換えて両方を出す。"""
+        t = self.ity()
+        n = self.r.randint(1, 5)
+        a, b = self.fresh("ala"), self.fresh("alb")
+        self.arr("let mut " + a, self.lits(t, n))
+        k = self.r.randrange(6)
+        if k == 0:  # let で写す
+            self.emit("let mut %s = %s" % (b, a))
+        elif k == 1:  # 代入で写す
+            self.emit("let mut %s = [%s; %d]" % (b, self.lit(t), n), "%s = %s" % (b, a))
+        elif k == 2:  # 構造体の欄へ入れて取り出す
+            st = "t.%sAl%d" % (self.cap, self.n)
+            self.defs.append("type %s derive [Clone, Copy]\n    xs: [%s; %d]\nend %s" % (st, t[0], n, st))
+            s = self.fresh("als")
+            self.emit("let mut %s = %s { xs: %s }" % (s, st, a), "let mut %s = %s.xs" % (b, s))
+            self.emit("%s.xs[%dusize] = %s" % (s, self.r.randrange(n), self.lit(t)))
+            self.dump(s + ".xs", t[0])
+        elif k == 3:  # for v in a は写しを回す
+            v = self.fresh("alv")
+            self.emit("let mut %s = %s" % (b, a))
+            self.emit("for %s in %s {" % (v, a), "    %s[%dusize] = %s" % (a, self.r.randrange(n), self.lit(t)),
+                      "    " + self.pr(t[0], v), "}")
+        elif k == 4:  # capture [move a] は写しを持つ
+            c = self.fresh("alc")
+            j = self.r.randrange(n)
+            self.emit("let %s = fn() -> %s capture [move %s] {" % (c, t[0], a), "    %s[%dusize]" % (a, j), "}")
+            self.emit("let mut %s = %s" % (b, a))
+            self.emit("%s[%dusize] = %s" % (a, j, self.lit(t)), self.pr(t[0], "%s()" % c))
+        else:  # ループの中の写し (周ごとに前の周の値が見える)
+            i = self.fresh("ali")
+            self.emit("let mut %s = %s" % (b, a))
+            self.emit("for %s in core.iter.range(0usize, %dusize) {" % (i, n), "    let p = %s" % a,
+                      "    %s[%s] = %s" % (a, i, self.lit(t)), "    " + self.pr(t[0], "p[%s]" % i), "}")
+        # 元と写しを両方書き換える (順は乱数。`let mut` が使われないと検査で落ちるので両方)
+        for w in self.r.sample([a, b], 2):
+            self.emit("%s[%dusize] = %s" % (w, self.r.randrange(n), self.lit(t)))
+        self.dump(a, t[0])
+        self.dump(b, t[0])
+
     def f_field(self):
         """構造体の欄の配列を、欄の添字・get_mut・&mut self のメソッドで書き換える。"""
         t = self.ity()
@@ -646,7 +686,7 @@ class G:
 
 FEATS = [("f_get", 3), ("f_mut", 3), ("f_sub", 3), ("f_sort", 3), ("f_struct", 2), ("f_strings", 2),
          ("f_strs", 2), ("f_nested", 1), ("f_vec", 2), ("f_slicefn", 2), ("f_drop", 2),
-         ("f_copy", 2), ("f_field", 2), ("f_stable", 2)]
+         ("f_copy", 2), ("f_field", 2), ("f_stable", 2), ("f_alias", 3)]
 
 
 def gen(rng, uid):
