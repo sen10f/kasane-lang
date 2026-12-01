@@ -65,6 +65,7 @@ Kasane 簡易仕様書 v0.10.45（2026-11-26）の 8 章「各項目の方針」
 
 **オーナー決定（AGENTS.md）：**
 - 2026-11-25（pending_spec 10）：`std.thread.spawn` の失敗は閉包を返す（`Err(SpawnError<F>)`、署名変更）。エラー扱いの一環。
+- 2026-12-02：上の pending_spec 10 を取り消す。`spawn` の失敗は全実行系で panic（101）にし、`spawn` は `JoinHandle` をそのまま返す（`docs/design/設計_意味の基準.md` の T2）。
 - 2026-11-25（pending_spec 8）：`panics never` はコードの panic の約束。デッドロック・資源枯渇・深さ上限（102）は約束の外。
 
 **未解決の問い：**
@@ -93,10 +94,10 @@ Kasane 簡易仕様書 v0.10.45（2026-11-26）の 8 章「各項目の方針」
 - 2026-11-20 夕方：非同期実行器の 2 段目はタスクを全スレッドで分け合う形（tokio 型、仕事の横取り。`Send` を求める）。
 - 2026-11-24 夕方：`Send`/`Sync` の手動 `impl` は型を定義したモジュールだけ。標準の型への手書き `impl` は標準ライブラリの外では禁止。H5（総称の Send/Sync 境界を呼ぶ側で確かめない）はすぐ誤り。
 - 2026-11-25（pending_spec 10）：`spawn` の失敗は `Err(SpawnError<F>)`。
+- 2026-12-02：pending_spec 10 を取り消し、`spawn` の失敗は panic（101）、戻り値は `JoinHandle`（`設計_意味の基準.md` の T2）。
 
 **未解決の問い：**
 - 「非同期はv1後に再検討」とあるが、`suspend` は既に実装済みで `std.task` / `block_on_threads` もある。v1 でどこまで非同期を取り込むか（`std.net`/`std.fs` の `suspend` 版等）。
-- `spawn` の `Err(SpawnError<F>)` 移行は木走査・VM・ネイティブで一貫するか（現在は木走査のみ）。
 
 **選択肢と帰結：**
 - A. 「スレッド＋チャネル＋`suspend`（非 `async`/`await`）」で「確定」とする。→ 実装と一致。「非同期はv1後に再検討」は v1 以降の話として残す。
