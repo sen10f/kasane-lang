@@ -129,6 +129,9 @@ pub(crate) struct CollCx {
     pub(crate) close_err: Option<String>,
     /// 取り込んだ値 (`FnOnce` のクロージャの環境) → 取り込み側が持つ環境の印。その値を渡す呼び出しの前に印を落とす。
     pub(crate) once_flags: std::collections::HashMap<VId, VId>,
+    /// クロージャの取り込みの値 → 取り込み側のスコープが持つ、`move` した手書きの `Drop` を含む値の場所。
+    /// クロージャの値を手放した時点 (`core.mem.drop(c)`・値で渡した呼び出しの後) で破棄する (D2)。
+    pub(crate) cap_holds: std::collections::HashMap<VId, Owned>,
     /// 関数の入口で確保する `alloca` (ブロック 0 の先頭に置く)。
     pub(crate) allocas: Vec<Inst>,
     /// 借用の (`&Vec` などの) 変数のスロット。所有しないので、移動の検査と解放の対象にしない。
@@ -1021,6 +1024,34 @@ pub(crate) fn bind_guard(lw: &mut Lw, name: &str, v: VId) {
     lw.coll.guard_slots.insert(s, (m, flag));
 }
 
+/// クロージャの取り込みの値 `caps` のうち、取り込み側が持つ手書きの `Drop` を含む値を破棄する (印で二度は破棄しない)。
+fn drop_closure_caps(lw: &mut Lw, caps: &[VId]) {
+    let held: Vec<Owned> = caps.iter().filter_map(|c| lw.coll.cap_holds.get(c).copied()).collect();
+    for o in held {
+        drop_owned(lw, o);
+    }
+}
+
+/// 式 `e` が束縛済みのガードの変数 (`g`) なら、その (mutex の番地, 印)。
+pub(crate) fn guard_of_path(lw: &Lw, e: &V) -> Option<(VId, VId)> {
+    if nname(e) != "Path" {
+        return None;
+    }
+    match strs(&nf(e)[0]).as_slice() {
+        [n] => lw.lookup(n).and_then(|s| lw.coll.guard_slots.get(&s).copied()),
+        _ => None,
+    }
+}
+
+/// `let h = g` (ガードの move): 移った先の変数のスコープの終わりで外す (D1)。元のスコープの登録は残すが、印で二度は外さない。
+pub(crate) fn move_guard(lw: &mut Lw, name: &str, moved: Option<(VId, VId)>) {
+    let Some((m, flag)) = moved else { return };
+    let s = lw.lookup(name).expect("直前に束縛した名前");
+    lw.coll.guard_slots.insert(s, (m, flag));
+    let scope = lw.scopes.len() - 1;
+    lw.coll.owned.push((scope, Owned::Unlock { m, flag }));
+}
+
 /// `with` の本体の前に呼ぶ: 後始末式を現在のスコープ (束縛を置いたスコープ) に登録する。
 pub(crate) fn register_close(lw: &mut Lw, expr: V, own: Option<(String, usize)>) {
     let scope = lw.scopes.len() - 1;
@@ -1753,12 +1784,15 @@ fn mem_drop(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
                     release_guard(lw, m, flag);
                     return Ok(Some(lw.unit()));
                 }
-                // ガードを `move` で取り込んだクロージャの `drop(c)`: 取り込んだガードを外す (本体が外していれば印が落ちている)。
+                // `core.mem.drop(c)` (c はクロージャ): `move` で取り込んだガードを外し (本体が外していれば印が落ちている)、
+                // 取り込んだ値をその場で破棄する (D2)。
                 if let Some(Kind::Closure { caps, .. }) = lw.coll.kinds.get(&s).cloned() {
                     let gs: Vec<(VId, VId)> = lw.coll.guard_slots.values().copied().filter(|(_, f)| caps.contains(f)).collect();
                     for (m, flag) in gs {
                         release_guard(lw, m, flag);
                     }
+                    drop_closure_caps(lw, &caps);
+                    return Ok(Some(lw.unit()));
                 }
             }
         }
@@ -2060,12 +2094,26 @@ pub(crate) fn generic_call_with(lw: &mut Lw, e: &V, di: usize, recv: Option<(VId
     let mut bound: BTreeMap<String, Kind> = BTreeMap::new();
     let mut vals = vec![];
     let mut ptys = vec![];
+    // 値で渡したクロージャの取り込み: 呼び先が所有するので、呼び出しの後で破棄する (D2)。
+    let mut by_val_caps: Vec<VId> = vec![];
     for (k, (pn, pt)) in cd.params.iter().enumerate() {
         if let Some(g) = cparam(pt, pn, &tnames, &cps) {
             let a = strip_addr(&argv[k - off]);
             let Some(kd) = closure_arg_kind(lw, a)? else {
                 return lw.err(line, "型引数に渡せるのは捕獲のないクロージャ (段階 1) だけ");
             };
+            if let Kind::Closure { caps, .. } = &kd {
+                let held: Vec<VId> = caps.iter().copied().filter(|c| lw.coll.cap_holds.contains_key(c) && !lw.coll.once_flags.contains_key(c)).collect();
+                if !held.is_empty() && !matches!(from_v(pt, &tnames), Src::Ref(..)) {
+                    // FnOnce の境界なら、呼び先の `f()` の終わりで捨てるのが基準。呼び出しの後では遅いので断る。
+                    // 戻り値がクロージャを含みうるなら、呼び出しの後では早すぎるので断る。
+                    let once = cd.generics.iter().any(|x| x.1 == g && format!("{:?}", x.2).contains("core.ops.FnOnce"));
+                    if once || format!("{:?}", cd.ret).contains(&format!("\"{}\"", g)) {
+                        return lw.err(line, format!("手書きの Drop を含む値を取り込んだクロージャを {} へ値で渡す形 (FnOnce の境界・戻り値に含む) は段階 1 の対象外", cd.name));
+                    }
+                    by_val_caps.extend(held);
+                }
+            }
             bound.insert(g, kd);
             continue;
         }
@@ -2126,7 +2174,9 @@ pub(crate) fn generic_call_with(lw: &mut Lw, e: &V, di: usize, recv: Option<(VId
         let nested = std::mem::take(&mut child.coll.extra);
         lw.coll.extra.extend(nested);
     }
-    Ok(Some(lw.emit(ret, Op::Call { callee: key, args: vals })))
+    let r = lw.emit(ret, Op::Call { callee: key, args: vals });
+    drop_closure_caps(lw, &by_val_caps);
+    Ok(Some(r))
 }
 
 /// 関数の項目 (`t.loud` のような名前) の、クロージャとしての種類。取り込みはなく、鍵は関数の名前。
@@ -4188,8 +4238,9 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             let buf = emit_alloca(lw, size);
             let ptr = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: buf });
             lw.emit(Ty::Unit, Op::Store { ptr, val: v });
-            hold_slot(lw, ptr, t, true);
+            let flag = hold_slot(lw, ptr, t, true);
             let r = lw.ref_value(ptr, pt, false);
+            lw.coll.cap_holds.insert(r, Owned::TmpSlot { ptr, t, flag, scoped: true });
             out.push(CapItem { name, vals: vec![r], tys: vec![lw.vty(r)], how: CapHow::Plain });
             continue;
         }
@@ -4203,6 +4254,7 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             lw.emit(Ty::Unit, Op::Store { ptr, val: v });
             let flag = hold_slot(lw, ptr, t, true);
             lw.coll.once_flags.insert(v, flag);
+            lw.coll.cap_holds.insert(v, Owned::TmpSlot { ptr, t, flag, scoped: true });
             out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how: CapHow::Plain });
             continue;
         }

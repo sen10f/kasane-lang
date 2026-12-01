@@ -252,6 +252,10 @@ pub fn has_chan(v: &Val, depth: u32) -> bool {
     }
     match v {
         Val::Chan(_) => true,
+        // ロックのガードも move で元の変数を空にする (残すと、移った先が手放してもロックが外れない。D1)。
+        Val::Struct(s) if matches!(s.ty.as_str(), "std.sync.MutexGuard" | "std.sync.RwLockReadGuard" | "std.sync.RwLockWriteGuard") => true,
+        // ガードなどを move で取り込んだクロージャも、move で元の変数を空にする (D2)。
+        Val::Closure(c) => c.caps.iter().any(|(k, n)| k == "move" && c.scope.borrow().vars.get(n).map_or(false, |x| has_chan(x, depth + 1))),
         Val::Tuple(t) => t.iter().any(|x| has_chan(x, depth + 1)),
         Val::Enum(e) => e.pl.iter().any(|x| has_chan(x, depth + 1)),
         Val::Struct(s) => s.f.borrow().iter().any(|x| has_chan(&x.1, depth + 1)),

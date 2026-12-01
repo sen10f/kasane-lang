@@ -2142,8 +2142,10 @@ impl<'a> Lw<'a> {
                     v
                 };
                 let t = self.vty(v);
+                let moved = coll::guard_of_path(self, &f[3]);
                 coll::bind_owned(self, &name, v, t);
                 coll::bind_guard(self, &name, v);
+                coll::move_guard(self, &name, moved);
                 coll::after_let(self, &name, &f[3])?;
                 // `let mut g = t.f`: 代入されうる関数値は、静的な種類ではなくアドレスを持つ局所にする。
                 if matches!(f.get(1), Some(V::B(true))) && t == Ty::Ptr && coll::is_fn_item(self, &f[3]) {
