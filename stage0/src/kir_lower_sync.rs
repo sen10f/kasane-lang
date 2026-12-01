@@ -242,6 +242,20 @@ fn atomic_name_of(lw: &Lw, t: Ty) -> Option<String> {
     is_atomic_name(&n).then_some(n)
 }
 
+/// 型 `t` が内部可変の値 (Atomic・Mutex・RwLock) をどこかに持つか (欄・要素・ペイロードをたどる)。
+pub(super) fn has_interior(lw: &Lw, t: Ty) -> bool {
+    let Ty::Agg(ai) = t else { return false };
+    let d = lw.agg_def(ai);
+    if is_atomic_name(&d.name) || d.name.starts_with("std.sync.Mutex") || d.name.starts_with("std.sync.RwLock") {
+        return true;
+    }
+    match &d.kind {
+        crate::kir::AggKind::Struct(fs) | crate::kir::AggKind::Tuple(fs) => fs.iter().any(|f| has_interior(lw, f.ty)),
+        crate::kir::AggKind::Array(e, _) => has_interior(lw, *e),
+        crate::kir::AggKind::Enum(vs) => vs.iter().any(|v| v.fields.iter().any(|f| has_interior(lw, f.ty))),
+    }
+}
+
 /// 引数の値をセルの型へ (bool は u8 に変換)。
 fn atomic_cell_arg(lw: &mut Lw, cell: Ty, a: &V, line: usize) -> LR<Option<VId>> {
     let Some(v) = lw.expr(a)? else { return Ok(None) };

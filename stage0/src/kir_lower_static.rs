@@ -79,6 +79,16 @@ fn is_array(lw: &Lw, di: usize) -> bool {
     matches!(from_v(&lw.p.defs[di].ret, &HashSet::new()), Src::Array(..))
 }
 
+/// 型の中 (参照の先・タプルの要素) に配列があるか (`top` は宣言の型そのもの。配列そのものの static は扱える)。
+fn array_inside(t: &Src, top: bool) -> bool {
+    match t {
+        Src::Array(..) => !top,
+        Src::Ref(_, i, _) => array_inside(i, false),
+        Src::Tuple(xs) => xs.iter().any(|x| array_inside(x, false)),
+        _ => false,
+    }
+}
+
 /// 配列の static なら (要素の型, 要素の数)。
 fn array_shape(lw: &Lw, di: usize) -> Option<(Ty, u32)> {
     match from_v(&lw.p.defs[di].ret, &HashSet::new()) {
@@ -116,14 +126,21 @@ pub(super) fn static_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<VId> {
 pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
     let d = lw.def;
     let di = def_index(lw);
+    if array_inside(&from_v(&d.ret, &HashSet::new()), true) {
+        return Err(format!("static {} の型は段階 1 の対象外 (配列への参照・配列を要素に持つタプルの static)", d.name));
+    }
     let Some(ty) = decl_ty(lw, di) else {
         return Err(format!("static {} の型は段階 1 の対象外", d.name));
     };
     let size = match ty {
         _ if is_array(lw, di) => {
             let Some((el, n)) = array_shape(lw, di) else { return Err(format!("static {} の配列の形が決まらない", d.name)) };
-            if n as u128 > MAX_ELEMS || coll::owns(lw, el) || el == lw.fat_ty() {
-                return Err(format!("static {} の配列は段階 1 の対象外 (要素が所有物・配列か、要素が {} 個より多い)", d.name, MAX_ELEMS));
+            // 配列の値の要素の配列は `fat` で並ぶ (`arr_elem_ty`) ので、集成体で置く場所と形が合わない。`&str` の要素は大域の文字列を指すので写してよい。
+            if matches!(from_v(&d.ret, &HashSet::new()), Src::Array(e, _) if matches!(*e, Src::Array(..))) {
+                return Err(format!("static {} の配列は段階 1 の対象外 (要素が配列)", d.name));
+            }
+            if n as u128 > MAX_ELEMS || coll::owns(lw, el) {
+                return Err(format!("static {} の配列は段階 1 の対象外 (要素が所有物か、要素が {} 個より多い)", d.name, MAX_ELEMS));
             }
             ELEMS + n * kir::size_of(&lw.aggs.borrow().defs, el)
         }
@@ -209,6 +226,8 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
     if is_array(lw, di) {
         let Some((el, n)) = array_shape(lw, di) else { return lw.err(line, "static の配列の形が決まらない") };
         let esz = kir::size_of(&lw.aggs.borrow().defs, el);
+        // 式の型 (型表) は配列の集成体だが、配列の値は `fat` (`array_lit` と同じ) で作る。
+        let ty = lw.fat_ty();
         let fat = load_at(lw, p, 0, ty);
         let src = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
         let buf = lw.emit(Ty::Ptr, Op::FrameBytes { size: (n * esz).max(1) });

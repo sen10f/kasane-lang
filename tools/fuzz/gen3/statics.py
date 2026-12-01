@@ -8,7 +8,8 @@
 - static の連鎖 (他の static・const を読む)。
 - static の場所 (static は 1 つの場所): タプル・配列・欄に Atomic を持つ構造体の static を `&'static` で返す関数から
   読み、別の呼び出しで枠を使った後も値が変わらないこと。欄の Atomic を `&t.S`・返した参照・`&t.S` を受ける関数の
-  どれから fetch_add しても同じセルに届くこと (状態を持つ static なので sync の型だけで出す)。
+  どれから fetch_add しても同じセルに届くこと、ループの中で毎回とる参照も同じ場所であること (状態を持つ static なので
+  sync の型だけで出す)。
 - static の std.sync.Mutex / RwLock (整数、まれに引数なし const fn で作る構造体 + Vec)、core.sync.Atomic*。
   ガードの取り方 (ブロックの終わり・core.mem.drop・関数の終わり・早い return)、2 つのロックを同時に持って
   順を変えて離す、読みガード 2 つの同時保持、アトミックの fetch_add / swap / store / compare_exchange。
@@ -370,6 +371,12 @@ class Snip:
                 self.show("old", "%s().c.fetch_add(%s, core.sync.Ordering.SeqCst)" % (geth, d))
             else:
                 self.show("old", "%s(&%s, %s)" % (bump, h, d))
+        # ループの中で毎回とる `&t.SA` と、返した参照を通した欄の Atomic (どの回も同じ場所)
+        li, q = self.local("i"), self.local("q")
+        self.body.append("for %s in core.iter.range(0usize, %dusize) {" % (li, n))
+        self.body.append("    let %s = &%s" % (q, sa))
+        self.body.append("    core.mem.drop(%s().c.fetch_add(%s[%s], core.sync.Ordering.SeqCst))" % (geth, q, li))
+        self.body.append("}")
         r2 = self.local("r")
         self.body.append("let %s = &%s" % (r2, h))
         self.show("c", "%s.c.load(core.sync.Ordering.SeqCst)" % r2)

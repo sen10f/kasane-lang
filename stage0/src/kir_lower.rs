@@ -1151,6 +1151,11 @@ impl<'a> Lw<'a> {
         } else {
             self.ty_of(e)?
         };
+        // const は使うたびに新しい値 (意味の基準 V3) なので、内部可変の値への書き込みは残らない。木走査は 1 度だけ評価して覚えるので
+        // 結果が食い違う。検査器が拒むまで、理由を出して下ろさない。
+        if c.kw != "static" && sync_lower::has_interior(self, ty) {
+            return self.err(nline(e), format!("定数 {} の型が内部可変の値 (Atomic・Mutex) を持つ (const は使うたびに新しい値で書き込みが残らない。static にする)", c.name));
+        }
         match c.init.as_ref() {
             Some(init) if nname(init) == "Lit" && st(&nf(init)[0]) == "int" && ty.is_int() => {
                 let v = parse_int(&nf(init)[1]).ok_or_else(|| "定数の値が扱えない".to_string())?;

@@ -206,6 +206,39 @@ fn usize_wraps_at_the_target_width() {
     assert_eq!(wasm.status.code(), Some(0));
 }
 
+/// static の場所 (意味の基準 V2) の 1 度だけの初期化は大域のロックとアトミックを使うが、単一スレッドの wasm32 では協調実行の本体
+/// (VM と同じ) になる。スレッドを使わないプログラムの `&t.S` と Atomic の static が、スレッドの理由で拒まれずに作れる。
+#[test]
+fn static_place_builds_without_threads() {
+    if !wasm_ready() {
+        eprintln!("skipped: node / wasm-ld-20 / clang のどれかがない");
+        return;
+    }
+    let src = r#"static t.N: u64 = 5u64
+
+static t.P: (u64, u64) = (7u64, 8u64)
+
+static t.C: core.sync.AtomicU64 = core.sync.AtomicU64.new(3u64)
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    core.mem.drop(t.C.fetch_add(2u64, core.sync.Ordering.SeqCst))
+    let r = &t.N
+    let rp = &t.P
+    let (a, b) = *rp
+    if *r == 5u64 && a == 7u64 && b == 8u64 && t.C.load(core.sync.Ordering.SeqCst) == 5u64 {
+        std.io.print_line("ok")?
+    }
+    Ok(())
+end t.main
+"#;
+    let t = Tmp::new("wasm_static_place", src);
+    let nat = run_native(&build_host(&t.0));
+    let wasm = run_wasm(&build_wasm(&t.0));
+    assert_eq!(text(&nat.stdout), "ok\n", "{}", both(&nat));
+    assert_eq!(text(&wasm.stdout), "ok\n", "{}", both(&wasm));
+    assert_eq!(wasm.status.code(), Some(0));
+}
+
 /// 入口の終了の規約 (WASM ABI): panic は 101 と `panic:` の文言、`Err` は 1 と `Error: <表示>`、呼び出しの深さ上限は 102。
 #[test]
 fn exit_codes_and_messages_match_native() {
