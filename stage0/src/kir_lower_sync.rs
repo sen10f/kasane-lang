@@ -8,7 +8,7 @@
 //!   `&mut T` を返す。この `&mut T` が `MutexGuard` の値 (`get()` は共有に、`get_mut()` はそのまま)。木走査の `lock` は無操作
 //!   (各スレッドは最後まで走る) なのでロック・アンロックは出さない。
 
-use crate::check::{items, nf, nlineno as nline, nname, strs};
+use crate::check::{items, nf, nlineno as nline, nname, st, strs};
 use crate::kir::{Aop, BoolOp, Cc, Func, Mode, Op, Pointee, Term, Ty, VId};
 use std::collections::BTreeSet;
 use crate::parser::V;
@@ -96,6 +96,11 @@ pub(super) fn sync_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         let tname = format!("core.sync.{}", segs[2]);
         return Some(atomic_path_call(lw, e, &tname, &segs[3], &args, line));
     }
+    if segs.len() >= 3 {
+        if let Some(r) = atomic_field_call(lw, e, &segs, &args, line) {
+            return Some(r);
+        }
+    }
     if segs.len() >= 2 {
         let meth = segs[segs.len() - 1].as_str();
         if let (Some(s), 2) = (lw.lookup(&segs[0]), segs.len()) {
@@ -135,6 +140,67 @@ pub(super) fn sync_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         }
     }
     None
+}
+
+/// 集成体 `t` の欄の並び `names` をたどった型。構造体でない・欄がなければ `None`。
+fn field_chain_ty(lw: &Lw, mut t: Ty, names: &[String]) -> Option<Ty> {
+    for n in names {
+        let Ty::Agg(ai) = t else { return None };
+        let crate::kir::AggKind::Struct(fs) = lw.agg_def(ai).kind else { return None };
+        t = fs.iter().find(|x| &x.name == n)?.ty;
+    }
+    Some(t)
+}
+
+/// `r.f.g.m(..)` (`r` は集成体の参照・番地を取られた局所。`let r = &t.S` など) の、欄の Atomic のメソッド。
+/// 欄が Atomic でなければ `None` (命令は置かない)。
+fn atomic_field_call(lw: &mut Lw, e: &V, segs: &[String], args: &[V], line: usize) -> Option<LR<Option<VId>>> {
+    let meth = segs[segs.len() - 1].as_str();
+    let base = lw.slots[lw.lookup(&segs[0])?].0;
+    let root_ty = match lw.vty(base) {
+        Ty::Ref(_, Pointee::Agg(ai)) => Ty::Agg(ai),
+        t if lw.is_mem_val(base) => t,
+        _ => return None,
+    };
+    let fields = &segs[1..segs.len() - 1];
+    let name = atomic_name_of(lw, field_chain_ty(lw, root_ty, fields)?)?;
+    let (cell, sfx) = atomic_kind(&name)?;
+    let mut cur = base;
+    for n in fields {
+        cur = match lw.field_addr(cur, n, line) {
+            Ok(c) => c,
+            Err(m) => return Some(Err(m)),
+        };
+    }
+    let addr = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(cur), a: cur });
+    Some(atomic_method(lw, e, &addr, cell, sfx, meth, args, line))
+}
+
+/// `x.f.m(..)` のメソッド呼び出しの形 (`t.get().n.fetch_add(..)`。`x` は集成体の参照の式) で、欄 `f` が Atomic のもの。
+pub(super) fn atomic_mcall(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
+    let f = nf(e);
+    let recv = &f[0];
+    if nname(recv) != "Field" {
+        return None;
+    }
+    let rf = nf(recv);
+    let Ok(Ty::Ref(_, Pointee::Agg(ai))) = lw.ty_of(&rf[0]) else { return None };
+    let fname = st(&rf[1]);
+    let name = atomic_name_of(lw, field_chain_ty(lw, Ty::Agg(ai), std::slice::from_ref(&fname))?)?;
+    let (cell, sfx) = atomic_kind(&name)?;
+    let (meth, args, line) = (st(&f[1]), items(&f[2]).to_vec(), nline(e));
+    let Some(base) = (match lw.expr(&rf[0]) {
+        Ok(b) => b,
+        Err(m) => return Some(Err(m)),
+    }) else {
+        return Some(Ok(None));
+    };
+    let a = match lw.field_addr(base, &fname, line) {
+        Ok(a) => a,
+        Err(m) => return Some(Err(m)),
+    };
+    let addr = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(a), a });
+    Some(atomic_method(lw, e, &addr, cell, sfx, &meth, &args, line))
 }
 
 /// `core.sync.Atomic*` の型名か。
@@ -494,9 +560,17 @@ fn static_atomic_kind(lw: &Lw, di: usize) -> Option<String> {
 /// `static` のアトミックのメソッド呼び出し (`NAME.fetch_add(..)` など)。大域領域は `+0` が初期化の旗、`+8` がセル。
 /// 初期化 (`core.sync.AtomicX.new(リテラル)`) は旗が 0 のとき大域のロックの下で 1 度だけ行う。
 fn static_atomic_call(lw: &mut Lw, e: &V, di: usize, meth: &str, args: &[V], line: usize) -> LR<Option<VId>> {
-    let name = lw.p.defs[di].name.clone();
     let Some(tn) = static_atomic_kind(lw, di) else { return lw.err(line, "static の型が Atomic でない") };
     let Some((cell, sfx)) = atomic_kind(&tn) else { return lw.err(line, "static の型が Atomic でない") };
+    let Some(addr) = static_atomic_ptr(lw, di, line)? else { return lw.err(line, "static の型が Atomic でない") };
+    atomic_method(lw, e, &addr, cell, sfx, meth, args, line)
+}
+
+/// `static` のアトミックのセルの番地 (`+8`。`&NAME` の参照もここを指す)。初めてなら初期化する。Atomic の static でなければ `None`。
+pub(super) fn static_atomic_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<Option<VId>> {
+    let name = lw.p.defs[di].name.clone();
+    let Some(tn) = static_atomic_kind(lw, di) else { return Ok(None) };
+    let Some((cell, _)) = atomic_kind(&tn) else { return Ok(None) };
     let init = match &lw.p.defs[di].init {
         Some(v) if nname(v) == "Call" && items(&nf(v)[1]).len() == 1 && strs(&nf(&nf(v)[0])[0]).last().map(|s| s.as_str()) == Some("new") => items(&nf(v)[1])[0].clone(),
         _ => return lw.err(line, format!("static {} の初期化が Atomic.new(値) の形でない", name)),
@@ -536,8 +610,7 @@ fn static_atomic_call(lw: &mut Lw, e: &V, di: usize, meth: &str, args: &[V], lin
     lw.goto(cont, vec![]);
     lw.cur = Some(cont);
     let off = lw.emit(Ty::Usize, Op::Const(8));
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
-    atomic_method(lw, e, &addr, cell, sfx, meth, args, line)
+    Ok(Some(lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off })))
 }
 
 /// `static` の `Mutex<T>` の `lock()`。値の場所を指す `&mut T` を返す。

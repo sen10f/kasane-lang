@@ -51,6 +51,8 @@ mod thread_lower;
 mod task_lower;
 #[path = "kir_lower_sync.rs"]
 mod sync_lower;
+#[path = "kir_lower_static.rs"]
+mod static_lower;
 #[path = "kir_lower_chan.rs"]
 mod chan_lower;
 // 型引数付きの関数・メソッドの単相化 (子モジュール)。
@@ -740,7 +742,11 @@ impl<'a> Lw<'a> {
         }
         // `-> !` は戻らない関数。KIR の戻り値は unit にして、本体の末尾は到達しないものとして扱う。
         let never_ret = !is_nil(&d.ret) && matches!(self.decl_ty(&d.ret), Src::Never);
-        let ret = if is_nil(&d.ret) || never_ret {
+        // `ksn.static.<名前>`: static の場所を (最初の 1 度だけ) 初期化して、値の番地を返す (kir_lower_static.rs)。
+        let static_fn = self.inst_key.as_deref().is_some_and(|k| k.starts_with(kir::STATIC_FN));
+        let ret = if static_fn {
+            Ty::Ptr
+        } else if is_nil(&d.ret) || never_ret {
             Ty::Unit
         } else {
             let st = self.decl_ty(&d.ret);
@@ -781,11 +787,26 @@ impl<'a> Lw<'a> {
                 self.coll.arr_len.insert(s, n);
             }
         }
-        if let Some(v) = self.expr(body)? {
+        if static_fn {
+            let (g, done) = static_lower::begin(&mut self)?;
+            let v = self.expr(body)?;
+            if v.is_some() {
+                coll::drop_from(&mut self, 0);
+            }
+            static_lower::finish(&mut self, g, done, v)?;
+        } else if let Some(v) = self.expr(body)? {
             if never_ret {
                 // 検査を通った `-> !` の本体は末尾に届かない (exit・発散する呼び出し・無限ループで終わる)。届くなら下ろせない。
                 return Err(format!("! を返す関数 {} の本体が戻りうる (発散しない形は段階 1 の対象外)", d.name));
             }
+            // `&[T; N]` を返す (`&t.A`。値は `ref<fat>`、戻り値の型は要素の先頭の ptr): 引数の `coerce_args` と同じく先頭の ptr にする。
+            let v = match self.vty(v) {
+                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr && Ty::Agg(ai) == self.fat_ty() => {
+                    let fat = self.emit(Ty::Agg(ai), Op::Load(v));
+                    self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
+                }
+                _ => v,
+            };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
             }
@@ -1183,6 +1204,8 @@ impl<'a> Lw<'a> {
             }
             // それ以外 (配列・タプル・非整数の欄の構造体など): 定数の式を使う場所で下ろす。
             // 定数はコンパイル時の値なので、式を複製しても意味は変わらない (`const` は値の置き換え)。
+            // static は 1 つの場所 (意味の基準 V2): 大域の場所を最初に使うとき 1 度だけ初期化し、そこから読む。
+            Some(_) if static_lower::is_place_static(self, ci) => static_lower::read(self, ci, ty, nline(e)),
             Some(init) => {
                 // 木走査は初期化式を最初に使うとき 1 度だけ評価して覚えるが、下ろしは使う場所ごとに評価する。
                 // 呼び出しが static のアトミック・Mutex など (スカラー・&str 以外の static) を読み書きしうるなら値が食い違うので下ろさない
@@ -1930,6 +1953,9 @@ impl<'a> Lw<'a> {
                 let args = items(&f[2]).to_vec();
                 return sync_lower::time_mcall(self, a, &st(&f[1]), &args, line);
             }
+        }
+        if let Some(r) = sync_lower::atomic_mcall(self, e) {
+            return r;
         }
         if let Some(r) = self.trait_side_mcall(e) {
             return r;

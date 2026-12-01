@@ -1653,6 +1653,14 @@ pub(crate) fn after_let(lw: &mut Lw, name: &str, init: &V) -> LR<()> {
                 lw.coll.borrowed.insert(slot);
             }
         }
+        // `let r = t.get()` (`&[T; N]` を返す呼び出し。値は要素の先頭の ptr): 長さ N は型から分かる。
+        if let Src::Ref(_, i, _) = &t {
+            if let (Src::Array(_, Some(n)), Ty::Ptr) = (&**i, lw.vty(lw.slots[slot].0)) {
+                if let Ok(n) = u32::try_from(*n) {
+                    lw.coll.arr_len.insert(slot, n);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -2987,7 +2995,8 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
             Some(Kind::Vec(Some(elem))) => return Ok((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let Some(&n) = lw.coll.arr_len.get(&s) else { return lw.err(line, "長さの分からない配列の番地の添字は段階 1 の対象外") };
+                // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
+                let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(e), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 return Ok((Seq::Ptr(slot_ptr, n), elem));
             }
             // スロットが fat への参照なら、ロードして fat 値を得る。
@@ -3333,7 +3342,8 @@ fn for_expr_in(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let Some(&n) = lw.coll.arr_len.get(&s) else { return lw.err(line, "長さの分からない配列の番地の反復は段階 1 の対象外") };
+                // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
+                let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(it), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 Some((Seq::Ptr(slot_ptr, n), elem))
             }
             // スロットが fat への参照なら、ロードして fat 値を得る。
@@ -3585,7 +3595,8 @@ pub(crate) fn iter_source(lw: &mut Lw, it: &V) -> LR<Option<(Seq, Ty)>> {
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let Some(&n) = lw.coll.arr_len.get(&s) else { return Ok(None) };
+                // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
+                let Some(n) = arr_len_of(lw, s) else { return Ok(None) };
                 Some((Seq::Ptr(slot_ptr, n), elem))
             }
             Some(Kind::Slice(Some(elem))) => {
