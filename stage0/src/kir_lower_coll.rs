@@ -3184,6 +3184,23 @@ pub(crate) fn assign_index(lw: &mut Lw, s: &V) -> LR<St> {
         return Ok(St::Unit);
     }
     lw.emit(Ty::Unit, Op::MemStore { ty: elem, p: addr, off: 0, v });
+    // `s.arr[i] = x` で `s` が値のまま (番地を持たない) 局所なら、`array_field_place` は欄の写しへ書いたので、写しを欄へ書き戻す。
+    if let (Seq::Ptr(buf, _), Some(segs)) = (seq, super::agg::field_segs(&tf[0])) {
+        if let Some(s) = lw.lookup(&segs[0]).filter(|_| segs.len() >= 2) {
+            let base = lw.slots[s].0;
+            if matches!(lw.vty(base), Ty::Agg(_)) && !lw.is_mem_val(base) {
+                let mut cur = base;
+                for name in &segs[1..] {
+                    cur = lw.field_of(cur, name, line)?;
+                }
+                let at = lw.vty(cur);
+                let Ty::Agg(ai) = at else { return lw.err(line, "配列の欄の型が集成体でない") };
+                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: buf });
+                let nv = lw.emit(at, Op::Load(r));
+                return lw.store_segs(s, &segs, nv, line, false);
+            }
+        }
+    }
     Ok(St::Unit)
 }
 
@@ -3331,8 +3348,19 @@ fn for_expr_in(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             }
             _ => None,
         };
+        // `for v in x` (x は局所の配列の値): 写しを回す (意味の基準 V1。本体で `x` を変えても回る値は変わらない)。
+        // 本体が `x` を変えないなら写しと元は同じ値なので写さない (写しの手間と、長さの分からない配列の断りを避ける)。
+        let arr_val = !by_ref && matches!(seq, Some((Seq::Fat(_), _))) && matches!(lw.src_ty(it), Ok(Src::Array(..)));
+        let mutated = arr_val && path1_name(it).is_some_and(|n| body_mutates(&f[2], &n) || assigns_elem(&f[2], &n));
+        let seq = match seq {
+            Some((Seq::Fat(fat), elem)) if mutated => {
+                let t = lw.src_ty(it)?;
+                Some((Seq::Fat(lw.array_copy(fat, &t, line)?), elem))
+            }
+            s => s,
+        };
         let nm = if call_iter { Some(strs(&nf(&nf(it)[0])[0])[0].clone()) } else { path1_name(it) };
-        if let (Some(_), Some(n)) = (&seq, nm) {
+        if let (Some(_), Some(n), false) = (&seq, nm, arr_val) {
             // 反復中に `v` を変える (`push` で再確保される、`&mut v` を渡す、代入する) と、反復が読む先頭と長さが古くなって
             // 解放後のバッファを読む。`ksn check` はこの形を通すので KIR では拒む (設計_KIR.md 17.6)。
             if body_mutates(&f[2], &n) {
@@ -3594,6 +3622,29 @@ fn path1_name(e: &V) -> Option<String> {
     }
     let segs = strs(&nf(e)[0]);
     (segs.len() == 1).then(|| segs[0].clone())
+}
+
+/// 木 `v` に、局所 `name` の要素への代入 (`name[i] = e`・`name[i].f = e`、`&mut name[i]`) があるか。`body_mutates` は
+/// 要素の書き込みを数えない (Vec の再確保は起きないので)。配列の `for` の写しの要否に使う。
+fn assigns_elem(v: &V, name: &str) -> bool {
+    fn root(mut e: &V) -> Option<String> {
+        while matches!(nname(e), "Index" | "Field") {
+            e = &nf(e)[0];
+        }
+        super::path_base(e)
+    }
+    match v {
+        V::Node(n, fs, _, _) => {
+            let hit = match *n {
+                "Assign" => fs.first().is_some_and(|l| nname(l) != "Path" && root(l).as_deref() == Some(name)),
+                "Unary" => fs.len() == 2 && st(&fs[0]) == "&mut" && root(&fs[1]).as_deref() == Some(name),
+                _ => false,
+            };
+            hit || fs.iter().any(|f| assigns_elem(f, name))
+        }
+        V::L(xs) => xs.iter().any(|x| assigns_elem(x, name)),
+        _ => false,
+    }
 }
 
 /// 木 `v` の中で、名前 `name` の局所を変えうる形があるか: 代入、`&mut name`、読むだけとは限らないメソッド呼び出し。
@@ -4014,7 +4065,6 @@ enum CapHow {
 /// `move` なら FnOnce のクロージャは値 (本体が所有)、それ以外は取り込み側の所有に移してヘッダのアドレスを借用として渡す。
 /// クロージャの変数は、その取り込みの値を引き継ぐ。
 fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -> LR<(Vec<CapItem>, Vec<String>)> {
-    let _ = body;
     let (mut out, mut moved) = (vec![], vec![]);
     for c in items(caps) {
         let kv = items(c);
@@ -4043,7 +4093,14 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                     out.push(CapItem { name, vals: caps.clone(), tys: cap_tys.clone(), how: CapHow::Closure(k.clone()) });
                 }
                 Kind::Str | Kind::Slice(_) => {
-                    let v = lw.read_slot(s);
+                    let mut v = lw.read_slot(s);
+                    // `move x` (x は局所の配列の値): クロージャは写しを持つ (意味の基準 V1)。写し先は評価ごとに取る
+                    // (ループで作ったクロージャがそれぞれの写しを持つように。回数だけ領域が増える)。
+                    if kind == "move" {
+                        if let Some(t @ Src::Array(..)) = cap_src(lw, body, &name) {
+                            v = lw.array_copy_fresh(v, &t, line)?;
+                        }
+                    }
                     out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how: CapHow::Borrow(k.clone()) });
                 }
                 // ヘッダのアドレス (借用の変数も同じ)
@@ -4137,6 +4194,17 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
         out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how });
     }
     Ok((out, moved))
+}
+
+/// 取り込んだ名前 `name` の型: 本体の中の、その名前だけの経路の式の型 (取り込みの項目は式でないので型表に載らない)。
+/// shortcut: 本体で同じ名前を別の型で束縛し直すと、その型を拾う。拾い違いが問題になったら束縛ごとの型の表を持つ。
+fn cap_src(lw: &Lw, body: &V, name: &str) -> Option<Src> {
+    match body {
+        V::Node("Path", fs, _, _) if strs(&fs[0]).len() == 1 && strs(&fs[0])[0] == name => lw.src_ty(body).ok(),
+        V::Node(_, fs, _, _) => fs.iter().find_map(|f| cap_src(lw, f, name)),
+        V::L(xs) => xs.iter().find_map(|x| cap_src(lw, x, name)),
+        _ => None,
+    }
 }
 
 /// `&str` の値 (fat) か、その番地 (`&&str`) か。
