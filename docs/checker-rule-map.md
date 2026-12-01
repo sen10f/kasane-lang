@@ -23,7 +23,7 @@
 | `exhaustive.rs` | E2021 E2052 |
 | `bounds.rs` | E2030 |
 | `discard.rs` | E2042 |
-| `oneway.rs` | E2055〜E2073 (書き方は 1 通り系) |
+| `oneway.rs` | E2055〜E2073 (書き方は 1 通り系。E2056 は破棄の見える所有物 (利用者の `Drop`・`derive [Drop]`・ロックのガード) を `_名前` で受ける束縛 (D6)) |
 | `unsafe_calls.rs` | E5001 E5003 |
 
 ## 旧いパスに残る規則 (`check.rs` / `types.rs` / `infer.rs`)

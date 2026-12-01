@@ -478,6 +478,63 @@ fn shapes(p: &Program, e: &TExpr, found: &mut Vec<(usize, usize, &'static str, S
     }
 }
 
+/// E2056: 破棄が目に見える所有物 (利用者の型で `Drop` を手書き・`derive [Drop]` したもの、ロックのガード) を
+/// (欄・タプル・型引数の中に) 値で持つ型か。参照は持たない。標準ライブラリの `Vec` などはメモリを返すだけなので対象外。
+fn owns_visible_drop(p: &Program, t: &Ty) -> bool {
+    fn go(p: &Program, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Tuple(a) => a.iter().any(|x| go(p, x, seen)),
+            Ty::Array(x, _) => go(p, x, seen),
+            Ty::Named(n, a, _) => {
+                if matches!(n.as_str(), "std.sync.MutexGuard" | "std.sync.RwLockReadGuard" | "std.sync.RwLockWriteGuard") {
+                    return true;
+                }
+                // 標準ライブラリの型は、型引数を値で持つと分かっている入れ物だけ中を見る (`Arena` の `Handle<T>` などは T を持たない)。
+                let std_ty = ["core.", "alloc.", "std."].iter().any(|s| n.starts_with(s));
+                let owner = matches!(n.as_str(), "core.option.Option" | "core.result.Result" | "alloc.boxed.Box" | "alloc.vec.Vec");
+                if (!std_ty || owner) && a.iter().any(|x| go(p, x, seen)) {
+                    return true;
+                }
+                if seen.contains(n) || std_ty {
+                    return false;
+                }
+                seen.push(n.clone());
+                let Some(&i) = p.types.get(n) else { return false };
+                let d = &p.defs[i];
+                if p.impls.contains(&("core.ops.Drop".to_string(), n.clone())) || d.derive.iter().any(|x| x == "Drop") {
+                    return true;
+                }
+                let gn = d.gnames();
+                d.fields.iter().any(|f| go(p, &crate::types::from_v(&f.1, &gn), seen)) || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &crate::types::from_v(x, &gn), seen)))
+            }
+            _ => false,
+        }
+    }
+    go(p, t, &mut vec![])
+}
+
+/// `_名前` (下線で始まる 2 文字以上の名前)。
+fn underscore_name(n: &str) -> bool {
+    n.len() > 1 && n.starts_with('_')
+}
+
+/// E2056: パターンの中の `_名前` の値の束縛で、型が破棄の見える所有物のもの。`top` は束縛がパターン全体か (直せるのは入れ子だけ)。
+fn underscore_drop_pats(p: &Program, pat: &TPat, top: bool, found: &mut Vec<(usize, usize, &'static str, String)>) {
+    if let Some(PatInfo { bind: Some((n, ty, BindMode::Move)), .. }) = &pat.info {
+        if pat.kind == "PBind" && underscore_name(n) && owns_visible_drop(p, ty) {
+            found.push((pat.line, 0, "E2056", underscore_msg(n, ty, !top)));
+        }
+    }
+    for c in &pat.children {
+        underscore_drop_pats(p, c, false, found);
+    }
+}
+
+fn underscore_msg(n: &str, ty: &Ty, fixable: bool) -> String {
+    let how = if fixable { "write `_` (does not bind, does not move)".to_string() } else { format!("write a name that is used (e.g. drop it with `core.mem.drop({})` where it should end)", &n[1..]) };
+    format!("`{n}` binds and moves a value of `{}` whose drop is observable: {how}", ty.show())
+}
+
 pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
     let mut out: Vec<Diag> = vec![];
     for &di in user {
@@ -490,7 +547,20 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         // 同じ行に複数の `::<` があるとき、E2067 の修正対象をどの `::<` か特定するため、
         // 歩行の順序 (= ソース順) でその行に現れた `::<` 付き呼び出しを数える。
         let mut turbo_seen: HashMap<usize, usize> = HashMap::new();
+        for q in &b.params {
+            if underscore_name(&q.name) && owns_visible_drop(p, &q.ty) {
+                found.push((d.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)));
+            }
+        }
         super::impl_sig::walk(&b.body, &mut |e| {
+            // E2056: 束縛の所 (let・match の腕 (if let も)・for / with・閉包の引数)。
+            match &e.kind {
+                TKind::Block(ss) => ss.iter().for_each(|s| if let TStmt::Let { pat, .. } = s { underscore_drop_pats(p, pat, true, &mut found) }),
+                TKind::Match { arms, .. } => arms.iter().for_each(|a| underscore_drop_pats(p, &a.pat, false, &mut found)),
+                TKind::Closure { params, .. } => params.iter().filter(|q| underscore_name(&q.name) && owns_visible_drop(p, &q.ty)).for_each(|q| found.push((e.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)))),
+                _ => {}
+            }
+            e.pats.iter().for_each(|pt| underscore_drop_pats(p, pt, true, &mut found));
             if let Some(m) = identity(e) {
                 found.push((e.line, 0, "E2062", m));
             }
