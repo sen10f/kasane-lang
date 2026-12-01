@@ -1,0 +1,17 @@
+const t.A: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.M: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
+
+const t.W: t.Wrap = t.Wrap {
+    n: core.sync.AtomicBool.new(false)
+}
+
+const t.L: std.vec.Vec<std.sync.RwLock<u8>> = std.vec.Vec.new()
+
+type t.Wrap
+    n: core.sync.AtomicBool
+end t.Wrap
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

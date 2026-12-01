@@ -1,0 +1,35 @@
+static t.S: t.Reg = t.mk()
+
+type t.Reg
+    names: std.vec.Vec<u64>
+    count: u64
+end t.Reg
+
+type t.Box
+    r: t.Reg
+end t.Box
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    t.take(t.S)
+    let b = t.Box {
+        r: t.S
+    }
+    core.mem.drop(b)
+    let t.Reg {
+        names: nm
+        count: _
+    } = t.S
+    core.mem.drop(nm)
+    Ok(())
+end t.main
+
+fn t.take(r: t.Reg) -> () uses [] panics never
+    core.mem.drop(r)
+end t.take
+
+fn t.mk() -> t.Reg const uses [] panics never
+    t.Reg {
+        names: std.vec.Vec.new()
+        count: 3u64
+    }
+end t.mk
