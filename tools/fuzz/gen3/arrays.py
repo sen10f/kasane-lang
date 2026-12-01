@@ -585,13 +585,21 @@ class G:
         self.dump(b, t[0])
         self.dump(c, t[0])
 
+    def oracle(self, cond):
+        """Rust の意味で真になるはずの条件 cond を `<uid>_oracle<n>=1` で出す (偽なら =0)。fuzz3 は =0 を食い違いとして数える
+        (3 実行系が揃って誤るとき、比べ合わせだけでは見つからないため)。"""
+        ok = self.fresh("ok")
+        self.emit("let %s = if %s {" % (ok, cond), "    1u64", "} else {", "    0u64", "}",
+                  't.%s_pu("%s_oracle%d", %s)' % (self.u, self.u, self.n, ok))
+
     def f_alias(self):
-        """配列は値 (意味の基準 V1): let・代入・for・capture [move]・構造体の欄で写してから、元か写しを書き換えて両方を出す。"""
+        """配列は値 (意味の基準 V1): let・代入・for・capture [move]・構造体の欄・`*r` で写してから、元か写しを書き換えて両方を出す。
+        写しが元と記憶を共有しないことを、比べ合わせと Rust の意味の条件 (oracle) の両方で見る。"""
         t = self.ity()
         n = self.r.randint(1, 5)
         a, b = self.fresh("ala"), self.fresh("alb")
         self.arr("let mut " + a, self.lits(t, n))
-        k = self.r.randrange(6)
+        k = self.r.randrange(8)
         if k == 0:  # let で写す
             self.emit("let mut %s = %s" % (b, a))
         elif k == 1:  # 代入で写す
@@ -614,14 +622,41 @@ class G:
             self.emit("let %s = fn() -> %s capture [move %s] {" % (c, t[0], a), "    %s[%dusize]" % (a, j), "}")
             self.emit("let mut %s = %s" % (b, a))
             self.emit("%s[%dusize] = %s" % (a, j, self.lit(t)), self.pr(t[0], "%s()" % c))
-        else:  # ループの中の写し (周ごとに前の周の値が見える)
+        elif k == 5:  # ループの中の写し (周ごとに前の周の値が見える)
             i = self.fresh("ali")
             self.emit("let mut %s = %s" % (b, a))
             self.emit("for %s in core.iter.range(0usize, %dusize) {" % (i, n), "    let p = %s" % a,
                       "    %s[%s] = %s" % (a, i, self.lit(t)), "    " + self.pr(t[0], "p[%s]" % i), "}")
-        # 元と写しを両方書き換える (順は乱数。`let mut` が使われないと検査で落ちるので両方)
-        for w in self.r.sample([a, b], 2):
-            self.emit("%s[%dusize] = %s" % (w, self.r.randrange(n), self.lit(t)))
+        elif k == 6:  # 参照外し `*r` で写す
+            r = self.fresh("alr")
+            self.emit("let %s = &%s" % (r, a), "let mut %s = *%s" % (b, r))
+        else:  # 入れ子の欄の配列: 添字の連なりと &mut self のメソッドで書き換える (書き込みが写しへ行かない)
+            si, so = "t.%sAlI%d" % (self.cap, self.n), "t.%sAlO%d" % (self.cap, self.n)
+            self.defs.append("type %s derive [Clone, Copy]\n    xs: [%s; %d]\nend %s" % (si, t[0], n, si))
+            self.defs.append("type %s derive [Clone, Copy]\n    inner: %s\nend %s" % (so, si, so))
+            self.defs.append("fn %s.put(self: &mut %s, i: usize, v: %s) -> () uses [] panics may\n"
+                             "    self.inner.xs[i] = v\nend %s.put" % (so, so, t[0], so))
+            os_, j = self.fresh("alos"), self.r.randrange(n)
+            l1, l2 = self.fresh("all"), self.fresh("all")
+            self.emit("let %s = %s" % (l1, self.lit(t)), "let %s = %s" % (l2, self.lit(t)))
+            self.emit("let mut %s = [" % os_, *["    %s { inner: %s { xs: %s } }," % (so, si, a)] * 2, "]")
+            self.emit("%s[1usize].inner.xs[%dusize] = %s" % (os_, j, l1))
+            self.oracle("%s[1usize].inner.xs[%dusize] == %s" % (os_, j, l1))
+            self.oracle("%s[0usize].inner.xs[%dusize] == %s[%dusize]" % (os_, j, a, j))
+            self.emit("%s[0usize].put(%dusize, %s)" % (os_, j, l2))
+            self.oracle("%s[0usize].inner.xs[%dusize] == %s" % (os_, j, l2))
+            if self.r.random() < 0.5:
+                self.emit("%s[1usize].inner.xs.reverse()" % os_)
+                self.oracle("%s[1usize].inner.xs[%dusize] == %s" % (os_, n - 1 - j, l1))
+            self.emit("let mut %s = %s[0usize].inner.xs" % (b, os_))
+            self.dump(os_ + "[1usize].inner.xs", t[0])
+        # 元と写しを両方書き換え (順は乱数。`let mut` が使われないと検査で落ちるので両方)、書いていない方が変わらないことを見る
+        j = self.r.randrange(n)
+        for w, o in self.r.sample([(a, b), (b, a)], 2):
+            keep, l = self.fresh("alk"), self.fresh("all")
+            self.emit("let %s = %s[%dusize]" % (keep, o, j), "let %s = %s" % (l, self.lit(t)), "%s[%dusize] = %s" % (w, j, l))
+            self.oracle("%s[%dusize] == %s" % (w, j, l))
+            self.oracle("%s[%dusize] == %s" % (o, j, keep))
         self.dump(a, t[0])
         self.dump(b, t[0])
 
