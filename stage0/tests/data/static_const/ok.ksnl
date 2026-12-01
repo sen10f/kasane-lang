@@ -1,0 +1,61 @@
+static t.S: t.Reg = t.mk()
+static t.N: u64 = 5u64
+static t.M: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
+static t.A: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+static t.E: t.Mode = t.Mode.Fast
+static t.T: std.string.String = std.string.String.new()
+const t.V: std.vec.Vec<u64> = std.vec.Vec.new()
+const t.R: t.Reg = t.mk()
+
+type t.Reg
+    names: std.vec.Vec<u64>
+    count: u64
+end t.Reg
+
+enum t.Mode
+    Fast
+    Slow(std.vec.Vec<u64>)
+end t.Mode
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+    let n = t.N
+    let r = &t.S
+    let l = r.names.len()
+    let tl = t.T.len()
+    let mut g = t.M.lock()
+    *g.get_mut() = 3u64
+    core.mem.drop(g)
+    core.mem.drop(t.A.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    let mut v = t.V
+    core.mem.drop(v.push(1u64))
+    let mut k = t.R
+    k.count = 1u64
+    let t.Reg {
+        count: cn
+        names: _
+    } = t.S
+    let x = match t.E {
+        t.Mode.Fast => 1u64
+        t.Mode.Slow(_) => 2u64
+    }
+    let y = match &t.E {
+        t.Mode.Fast => 0usize
+        t.Mode.Slow(z) => z.len()
+    }
+    let s1 = n + r.count + u64.from_usize(l) + u64.from_usize(tl) + u64.from_usize(v.len())
+    t.show(s1 + k.count + cn + x + u64.from_usize(y))
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Reg const uses [] panics never
+    t.Reg {
+        names: std.vec.Vec.new()
+        count: 3u64
+    }
+end t.mk
+
+fn t.show(v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show

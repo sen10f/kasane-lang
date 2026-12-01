@@ -940,6 +940,31 @@ impl<'a> TypeCk<'a> {
         elide_sig(&ps, &from_v(&d.ret, gn))
     }
 
+    /// 型の中にある内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock`) の名前。欄・変種・型引数・参照の先も見る。
+    fn interior_mut(&self, t: &Ty, seen: &mut Vec<String>) -> Option<String> {
+        match t {
+            Ty::Named(n, args, _) => {
+                let short = n.rsplit('.').next().unwrap_or("");
+                if short.starts_with("Atomic") && n.contains(".sync.") || matches!(n.as_str(), "std.sync.Mutex" | "std.sync.RwLock") {
+                    return Some(n.clone());
+                }
+                if let Some(m) = args.iter().find_map(|a| self.interior_mut(a, seen)) {
+                    return Some(m);
+                }
+                if seen.contains(n) {
+                    return None;
+                }
+                seen.push(n.clone());
+                let d = &self.p.defs[*self.p.types.get(n)?];
+                let gn = d.gnames();
+                d.fields.iter().map(|f| &f.1).chain(d.variants.iter().flat_map(|v| v.1.iter())).find_map(|v| self.interior_mut(&from_v(v, &gn), seen))
+            }
+            Ty::Tuple(a) => a.iter().find_map(|x| self.interior_mut(x, seen)),
+            Ty::Ref(_, x, _) | Ty::Array(x, _) | Ty::Slice(x) => self.interior_mut(x, seen),
+            _ => None,
+        }
+    }
+
     pub fn check_def(&mut self, di: usize) {
         if self.p.defs[di].kw == "static" {
             // 3.1: `static` の型は `core.marker.Sync` (`spawn` の取り込みと同じ自動導出。型引数の中も見る)。
@@ -950,6 +975,16 @@ impl<'a> TypeCk<'a> {
             let name = d.name.clone();
             if self.auto_marker(&t, true, &mut Vec::new()) != Some(true) {
                 self.diag("E2031", format!("static {} must have a core.marker.Sync type (3.1)", name), 0);
+            }
+        }
+        if self.p.defs[di].kw == "const" {
+            // V3: const は使うたびに新しい値なので、内部可変の型 (Atomic・Mutex・RwLock とそれらを欄・要素に持つ型) は置けない。
+            let d = &self.p.defs[di];
+            let t = from_v(&d.ret, &d.gnames());
+            if let Some(m) = self.interior_mut(&t, &mut Vec::new()) {
+                self.cur = di;
+                let name = d.name.clone();
+                self.diag("E2075", format!("const {} must not have an interior-mutable type (it contains `{}`): a const is a new value at each use, so writes through it are lost; declare it as `static` instead (3.1)", name, m), 0);
             }
         }
         let d = &self.p.defs[di];

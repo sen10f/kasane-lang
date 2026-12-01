@@ -601,6 +601,11 @@ impl<'a> W<'a> {
     /// 場所の使用。move 済みと重なれば E3002、値として取り出す (Copy でない) なら move を記録 (参照の先・添字の先からは E3002)。
     fn apply(&mut self, pr: &PR, ty: &Ty, cx: Cx, line: usize) {
         let Some(root) = &pr.root else {
+            // V4: Copy でない static (の欄) からは値を取り出せない。
+            if cx == Cx::Value && !pr.via && !self.copy(ty) && self.is_static(&pr.text) {
+                self.static_move(&pr.text, line);
+                return;
+            }
             // 一時値の欄: 参照の先からは取り出せない。
             if cx == Cx::Value && pr.via && !self.copy(ty) {
                 self.diag(
@@ -649,6 +654,16 @@ impl<'a> W<'a> {
             let root = root.clone();
             self.record_move(&root, &pr.path.clone(), line);
         }
+    }
+
+    /// 経路の文字列 (`t.S`・`t.S.names`) が `static` (の欄) を指すか。
+    fn is_static(&self, text: &str) -> bool {
+        let segs: Vec<String> = text.split('.').map(String::from).collect();
+        matches!(self.p.resolve(&segs, &self.p.defs[self.di].file), Some(r) if matches!(r.target, crate::program::Target::Const(i) if self.p.defs[i].kw == "static"))
+    }
+
+    fn static_move(&mut self, text: &str, line: usize) {
+        self.diag("E3002", format!("cannot move out of static `{}`: its type is not Copy; borrow it with `&{}` or call `.clone()`", text, text), line);
     }
 
     fn drop_owner_in_place(&self, root: &Root, path: &[String]) -> Option<String> {
@@ -1304,6 +1319,12 @@ impl<'a> W<'a> {
 
     /// 走査対象 (`match` の被検査式・`let` の初期化式) を評価する。場所なら使用の検査だけで move は記録しない (パターンが決める)。
     fn scrut_pre(&mut self, scrut: &TExpr) -> Scr {
+        // static は場所: パターンが Copy でない部分を値で束縛するときだけ move になる (`bind_pat` が拒む)。
+        if let TKind::Path(segs) = &scrut.kind {
+            if scrut.place.is_none() && self.is_static(&segs.join(".")) {
+                return Scr::Place(PR { root: None, path: vec![], via: false, text: segs.join(".") }, scrut.ty.clone());
+            }
+        }
         if self.is_place(scrut) {
             let pr = self.place_of(scrut);
             let mut ok = true;
@@ -1464,6 +1485,15 @@ impl<'a> W<'a> {
             self.drop_destructure(q, q.line);
         }
         match scr {
+            Scr::Place(pr, _) if pr.root.is_none() && self.is_static(&pr.text) => {
+                let mut moves = vec![];
+                if by_value {
+                    self.pat_moves(q, &mut vec![], &mut moves);
+                }
+                if !moves.is_empty() {
+                    self.static_move(&pr.text, line);
+                }
+            }
             Scr::Place(pr, ty) => {
                 if let Some(root) = &pr.root {
                     let mut moves = vec![];

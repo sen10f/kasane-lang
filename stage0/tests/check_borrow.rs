@@ -2016,3 +2016,35 @@ fn elided_self_static_field_copy_is_accepted() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     assert!(codes(&text(&o.stdout)).is_empty(), "{}", text(&o.stdout));
 }
+
+// ---- 意味の基準 V3・V4 (const の内部可変・static からの move) ----
+
+/// Copy の static の読み出し・`&t.S`・`&self` のメソッド・static の Mutex の `lock()`・Atomic の `fetch_add`・
+/// Copy の部分だけを束縛するパターン・Copy でない普通の値の const は通る (誤検出しない)。
+#[test]
+fn static_reads_borrows_and_plain_consts_are_accepted() {
+    let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksnl"));
+    let o = run(&["check", "--json"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    let r = run(&["run", "--engine=tree"], &t.0);
+    assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
+}
+
+/// V4: Copy でない static から値で取り出す (関数に値で渡す・構造体に入れる・Copy でない欄を束縛するパターン) は E3002。
+#[test]
+fn moving_out_of_a_non_copy_static_is_rejected() {
+    let t = Tmp::new("v4_ng", include_str!("data/static_const/ng_move.ksnl"));
+    let o = run(&["check", "--json"], &t.0);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert_eq!(out.matches("cannot move out of static `t.S`").count(), 3, "{}", out);
+}
+
+/// V3: 内部可変の型 (Atomic・Mutex・それを欄に持つ型・RwLock を要素に持つ Vec) の const は E2075。
+#[test]
+fn interior_mutable_consts_are_rejected() {
+    let t = Tmp::new("v3_ng", include_str!("data/static_const/ng_const.ksnl"));
+    let o = run(&["check", "--json"], &t.0);
+    let got = codes(&text(&o.stdout));
+    assert_eq!(got.iter().filter(|c| *c == "E2075").count(), 4, "{}", text(&o.stdout));
+}

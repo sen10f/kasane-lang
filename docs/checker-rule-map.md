@@ -13,7 +13,7 @@
 
 | ファイル | 出す診断 |
 |---|---|
-| `moves.rs` | E3002 E3003 E3006 E3040 E3041 E3042 (移動・線形・`with`) |
+| `moves.rs` | E3002 E3003 E3006 E3040 E3041 E3042 (移動・線形・`with`。Copy でない static からの move も E3002、意味の基準 V4) |
 | `borrows.rs` | E2074 E3010 E3050 (借用の重なり・スレッド越し) |
 | `lifetimes.rs` | E2037 E3010 E3020 E3030 E3043 (領域・持ち出し) |
 | `mutability.rs` | E3031 |
@@ -34,6 +34,7 @@
 | 型の一致・境界 (旧側) | E2020 E2023 E2024 E2030 E2037 | `types.rs` | TAST の規則と二重。型決め中の報告が残る (TAST 版が主) |
 | 可変性 (旧側) | E3031 | `types.rs` (`need_mut`) | 型決め中の判断。TAST 版 `mutability.rs` と併存 |
 | ぶら下がり | E3030 | `types.rs::check_dangling` | 型の位置に依る旧い判断 |
+| const の型 | E2075 | `types.rs::check_def` (`interior_mut`) | 内部可変の型 (Atomic・Mutex・RwLock とそれを欄・要素に持つ型) の const を拒む (意味の基準 V3)。static の E2031 と同じ場所で宣言の型だけを見る |
 | 宣言・トレイト・impl | E1021〜E1126 E2031〜E2043 E2047〜E2051 | `check.rs` (`check_declarations`・`check_impls`・`check_derive`・`check_dyn_types`・`check_static*`・`visit`) | 定義の構造だけを見る検査で TAST 不要 |
 | 線形の消費義務 | E2032 E3001 E3004 E3005 E3021 | `check.rs` (`check_linear`・`tc_stmt`・`visit`・`count_lifetime`) | 文の並びの走査に結び付く。移動の規則 (`moves.rs`) とは別に残る |
 | 参照は二級 | E3060 | `check.rs::typeck`、`refs_check.rs` | 型の宣言と使用の位置の字句検査 |

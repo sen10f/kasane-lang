@@ -1,0 +1,6 @@
+const t.K: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    core.mem.drop(t.K.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    Ok(())
+end t.main

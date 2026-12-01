@@ -1,0 +1,20 @@
+static t.S: t.Reg = t.mk()
+
+type t.Reg
+    names: std.vec.Vec<u64>
+    count: u64
+end t.Reg
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let mut v = t.S
+    v.count = 9u64
+    core.mem.drop(v)
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Reg const uses [] panics never
+    t.Reg {
+        names: std.vec.Vec.new()
+        count: 3u64
+    }
+end t.mk
