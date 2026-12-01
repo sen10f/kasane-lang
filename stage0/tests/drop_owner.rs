@@ -28,6 +28,8 @@ impl Tmp {
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
         fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        // 定義の並びなどは ksn fmt に任せる (前置きと本体を連ねて作るので)。
+        run(&["fmt"], &d);
         Tmp(d)
     }
 }
@@ -84,6 +86,40 @@ fn closure_with_drop_capture_to_fnonce_bound_is_refused() {
 #[test]
 fn guard_moved_to_inner_binding_unlocks_at_its_scope_end() {
     all_ok("guard_move", P3, &["--engine=tree", "--engine=vm"], true);
+}
+
+/// FnOnce のクロージャを、一度も呼ばない FnOnce の境界へ値で渡すと、取り込みは呼び先の終わりで捨てる (7 1 8)。
+#[test]
+fn fnonce_closure_never_called_drops_at_callee_end() {
+    all_ok("never_called", &format!("{}{}", PRE, P7), &["--engine=vm"], true);
+}
+
+/// 値で受けたクロージャを呼び先がさらに値で渡す形 (転送)・FnOnce を呼ぶとは限らない形は、
+/// 呼び出しの後で捨てると時点が合わないので、黙って違う順にせず断る (木走査も手書きの Drop を走らせないので止まる)。
+#[test]
+fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
+    let fwd = P8.to_string();
+    let fwd_fn = P8.replace("core.ops.FnOnce", "core.ops.Fn");
+    let maybe = P7.replace("(_f: F)", "(f: F)").replace("    t.p(7u64)\n", "    if t.yes() {\n        f()\n    }\n    t.p(7u64)\n");
+    for (n, p, why) in [("fwd", fwd, "呼ぶ以外に使う"), ("fwd_fn", fwd_fn, "呼ぶ以外に使う"), ("maybe", maybe, "必ず呼ぶとは限らない")] {
+        let t = Tmp::new(n, &format!("{}{}", PRE, p));
+        for args in [&["run", "--engine=vm"][..], &["build", "--release"][..]] {
+            let o = run(args, &t.0);
+            let out = text(&o.stdout) + &text(&o.stderr);
+            assert_ne!(o.status.code(), Some(0), "{} {:?}: {}", n, args, out);
+            assert!(out.contains(why), "{} {:?}: {}", n, args, out);
+        }
+    }
+}
+
+/// 木走査: ガードを move で取り込んだクロージャは、その束縛 (移った先を含む) のスコープの終わりで離す。
+#[test]
+fn tree_walker_releases_captured_guard_at_closure_scope_end() {
+    for (n, p) in [("guard_cap_scope", P9.to_string()), ("guard_cap_moved", P9.replace("        c()\n", "        let d = c\n        d()\n"))] {
+        let t = Tmp::new(n, &p);
+        let o = run(&["run", "--engine=tree"], &t.0);
+        assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", n, text(&o.stderr));
+    }
 }
 
 /// 木走査 (VM が下ろせないときの退避先): ガードを値で渡した先・ガードを取り込んだクロージャの `core.mem.drop(c)` で離す。
@@ -252,6 +288,91 @@ fn t.main() -> () uses [io.console, thread] panics never
     }
     c()
     core.mem.drop(c)
+    let g2 = t.S.lock()
+    core.mem.drop(g2)
+    core.mem.drop(std.io.print_line("ok"))
+end t.main
+"#;
+
+/// 手書きの Drop の値 (捨てると番号を LOG に足す) と結果の確かめ。
+const PRE: &str = r#"static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
+
+type t.D
+    id: u64
+end t.D
+
+impl core.ops.Drop for t.D
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.p(self.id)
+end t.D.drop
+
+fn t.p(n: u64) -> () uses [] panics never
+    let old = t.LOG.load(core.sync.Ordering.SeqCst)
+    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
+end t.p
+
+fn t.yes() -> bool uses [] panics never
+    t.LOG.load(core.sync.Ordering.SeqCst) < 1_000_000_000_000u64
+end t.yes
+
+fn t.fin(want: u64) -> () uses [io.console] panics may
+    let v = t.LOG.load(core.sync.Ordering.SeqCst)
+    core.check.eq(v, want)
+    core.mem.drop(std.io.print_line("ok"))
+end t.fin
+
+"#;
+
+const P7: &str = r#"fn t.ignore[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](_f: F) -> () uses [E] panics P
+    t.p(7u64)
+end t.ignore
+
+fn t.main() -> () uses [io.console] panics may
+    let a = t.D {
+        id: 1u64
+    }
+    let c = fn() -> () capture [move a] {
+        core.mem.drop(a)
+    }
+    t.ignore(c)
+    t.p(8u64)
+    t.fin(718u64)
+end t.main
+"#;
+
+const P8: &str = r#"fn t.inner[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E] panics P
+    f()
+    t.p(7u64)
+end t.inner
+
+fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E] panics P
+    t.inner(f)
+    t.p(8u64)
+end t.outer
+
+fn t.main() -> () uses [io.console] panics may
+    let a = t.D {
+        id: 1u64
+    }
+    let c = fn() -> () capture [move a] {
+        t.p(a.id.wrapping_add(2u64))
+    }
+    t.outer(c)
+    t.p(9u64)
+    t.fin(31789u64)
+end t.main
+"#;
+
+const P9: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
+
+fn t.main() -> () uses [io.console, thread] panics never
+    let g = t.S.lock()
+    {
+        let c = fn() -> () capture [move g] {
+            core.mem.drop(*g.get())
+        }
+        c()
+    }
     let g2 = t.S.lock()
     core.mem.drop(g2)
     core.mem.drop(std.io.print_line("ok"))

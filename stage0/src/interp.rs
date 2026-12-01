@@ -646,6 +646,7 @@ impl Interp {
                 Err(e) => {
                     if !matches!(e, Ctl::Panic(_) | Ctl::Exit(_)) {
                         Self::kill_bindings(&dying, sc);
+                        Self::drop_holding_closures(sc);
                     }
                     return Err(e);
                 }
@@ -656,7 +657,19 @@ impl Interp {
         }
         // 末尾の式の値が束縛そのものを返す形は、印を付ける側が (借用の文脈でない使い方として) 除いている。
         Self::kill_bindings(&dying, sc);
+        Self::drop_holding_closures(sc);
         Ok(v)
+    }
+
+    /// スコープの終わりで、ガードやチャネルの端を move で取り込んだクロージャの束縛を外す (D2)。
+    /// クロージャのスコープが親 (このスコープ) を指す循環で値が残り、ロックが外れなかった。
+    fn drop_holding_closures(sc: &Scope) {
+        let gone: Vec<Val> = {
+            let mut b = sc.borrow_mut();
+            let names: Vec<String> = b.vars.iter().filter(|(_, v)| matches!(v, Val::Closure(_)) && has_chan(v, 0)).map(|(k, _)| k.clone()).collect();
+            names.iter().filter_map(|n| b.vars.remove(n)).collect()
+        };
+        drop(gone);
     }
 
     fn kill_bindings(names: &[String], sc: &Scope) {
