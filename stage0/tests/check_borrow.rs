@@ -2037,7 +2037,51 @@ fn moving_out_of_a_non_copy_static_is_rejected() {
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}", out);
-    assert_eq!(out.matches("cannot move out of static `t.S`").count(), 3, "{}", out);
+    // 値で渡す・構造体に入れる・パターン・`self` を値で受けるメソッド (`t.S.eat()`)。
+    assert_eq!(out.matches("cannot move out of static `t.S`").count(), 4, "{}", out);
+    // `t.O.unwrap()` (標準の `self` を値で受けるメソッド)。中身の t.Reg が Clone でないので `.clone()` は案内しない。
+    assert_eq!(out.matches("cannot move out of static `t.O`").count(), 1, "{}", out);
+    assert!(!out.contains(".clone()"), "{}", out);
+    // `t.S.bump()` (`&mut self`) は不変の static の書き換え。
+    assert_eq!(out.matches("cannot borrow static `t.S` as mutable").count(), 1, "{}", out);
+    assert_eq!(codes(&out).iter().filter(|c| *c == "E3005").count(), 1, "{}", out);
+}
+
+/// V3: Copy でない普通の値の const は使うたびに新しい値。取り出して書き換えても、次の使用 (ループの次の周回も) は元の値 (木走査が 1 度評価した値を共有していた)。
+#[test]
+fn a_const_is_a_fresh_value_at_each_use_in_the_tree_walker() {
+    let t = Tmp::new("v3_twice", include_str!("data/static_const/const_twice.ksnl"));
+    let r = run(&["run", "--engine=tree"], &t.0);
+    assert_eq!(text(&r.stdout), "wlen=0
+k2count=3
+k2len=0
+loop=1
+loop=1
+loop=1
+", "{}", text(&r.stderr));
+}
+
+/// V3: 同じ const を何度も使う形を、木走査・VM (退避しない)・ネイティブで比べる。
+#[test]
+fn a_const_is_a_fresh_value_at_each_use_on_all_engines() {
+    let src = include_str!("data/check_ok/const_fresh_each_use_ok.ksnl");
+    let want = "s=5
+a=2
+v=1
+t=0
+v=1
+t=0
+v=1
+t=0
+w=0
+";
+    let t = Tmp::new("v3_all_tree", src);
+    let r = run(&["run", "--engine=tree"], &t.0);
+    assert_eq!(text(&r.stdout), want, "{}", text(&r.stderr));
+    let v = run(&["run", "--engine=vm"], &t.0);
+    assert_eq!(v.status.code(), Some(0), "{}", text(&v.stderr));
+    assert_eq!(text(&v.stdout), want, "{}", text(&v.stderr));
+    assert_eq!(agree_with_interpreter("v3_all", src), want);
 }
 
 /// V3: 内部可変の型 (Atomic・Mutex・それを欄に持つ型・RwLock を要素に持つ Vec) の const は E2075。

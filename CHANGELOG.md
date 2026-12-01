@@ -25,6 +25,7 @@
 
 ### 実装計画 2.10系（新しい順）
 
+- 意味の基準 V3・V4 (docs/design/設計_意味の基準.md): 内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock` とそれらを持つ型) の `const` は E2075。Copy でない `static` から値で取り出す形 (`let v = t.S`・値渡し・構造体に入れる・`self` を値で受けるメソッド `t.S.m()`) は E3002、`&mut self` のメソッドを static に呼ぶのは E3005。木走査は `const` を使うたびに新しい値にする (1 度評価した値を共有して、書き換えが次の使用に残っていた)
 - 2.10dl テスト本体の `?` が Err / None を返したら、そのテストを失敗にする (理由は `returned Err(..)` / `returned None`。木走査・VM・`--both` と `--json` で同じ)。仕様 3.2 に追記。以前は黙って成功だった (`apps/notes` の 3 件が実は失敗)
 - 2.10dl `[native]` は `[unsafe] native = true` で認める (無ければ E9024。依存も同じ)。`ksn unsafe` が `[native]` を列挙し、`[native] static` のアーカイブをパッケージの hash に含める (O-10、`check/native-needs-unsafe-2`)
 - 2.10dl `std.thread.spawn` / `spawn_deep` の失敗は閉包を返す: `Err(std.thread.SpawnError<F>)` (`code: i32`・`closure: F`)。線形の値を取り込んだ閉包を失敗で捨てて消費の義務が消える穴 (O-08) を塞ぐ。`Err(_)` で捨てると E3003。呼び出し側の `Err` の腕は `closure` を取り出して消費する (署名の変更)。試験用の旗 `KSN_TEST_SPAWN_FAIL` は木走査だけ。

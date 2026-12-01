@@ -433,8 +433,10 @@ impl Interp {
     // ------------------------------------------------------------ 定数
     pub fn const_value(&mut self, di: usize) -> Res {
         let d = self.def(di);
+        // const は使うたびに新しい値 (意味の基準 V3): 覚えた値を深く写して渡し、使った側の書き換えを次の使用に残さない。static は 1 つの場所なのでそのまま共有する。
+        let fresh = d.kw == "const";
         if let Some(v) = self.const_cache.get(&d.name) {
-            return Ok(v.clone());
+            return Ok(if fresh { crate::natives::deep(v) } else { v.clone() });
         }
         // 評価中の定数に戻ってきたら循環 (`static A = B` / `static B = A`、関数越しの読み戻し)。無限に再帰せず panic にする。
         if self.const_busy.iter().any(|n| *n == d.name) {
@@ -451,7 +453,7 @@ impl Interp {
         self.const_busy.pop();
         let v = self.coerce(r?, &d.ret);
         self.const_cache.insert(d.name.clone(), v.clone());
-        Ok(v)
+        Ok(if fresh { crate::natives::deep(&v) } else { v })
     }
 
     // ------------------------------------------------------------ 呼び出し
