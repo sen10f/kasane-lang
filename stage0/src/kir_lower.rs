@@ -27,6 +27,7 @@ use refs::RefCx;
 // `unsafe` ブロック、`extern` の呼び出し、`core.ptr.*` の下ろし。
 #[path = "kir_lower_ffi.rs"]
 mod ffi_lower;
+pub(crate) use ffi_lower::{CHECK_READ as PTR_CHECK_READ, CHECK_WRITE as PTR_CHECK_WRITE, PIN as PTR_PIN};
 // 組み込みの Option / Result の下ろし (子モジュール。親の非公開の項目を使う)。
 #[path = "kir_lower_enum.rs"]
 mod enum_lower;
@@ -201,7 +202,7 @@ impl TyIdx {
         if !self.inner.borrow_mut().done.insert(di) {
             return;
         }
-        if !((def.kw == "fn" && def.body.is_some()) || (def.kw == "test" && def.body.is_some()) || (def.kw == "const" && def.init.is_some())) {
+        if !((def.kw == "fn" && def.body.is_some()) || (def.kw == "test" && def.body.is_some()) || (matches!(def.kw.as_str(), "const" | "static") && def.init.is_some())) {
             return;
         }
         let mut g = self.tk.borrow_mut();
@@ -261,7 +262,7 @@ fn type_table(p: &Program, user: &[usize], test_def: Option<usize>) -> TyIdx {
     for &i in user {
         let d = &p.defs[i];
         // 定数の初期化式も検査する (下ろしが定数の式を使う場所で下ろすため、式の型が要る)。
-        if (d.kw == "fn" && d.body.is_some()) || (d.kw == "const" && d.init.is_some()) || test_def == Some(i) {
+        if (d.kw == "fn" && d.body.is_some()) || (matches!(d.kw.as_str(), "const" | "static") && d.init.is_some()) || test_def == Some(i) {
             tk.check_def(i);
             checked.push(i);
         }
@@ -449,7 +450,7 @@ impl<'a> Lw<'a> {
     /// 経路節点 `v` の解決先を TAST から引く (S5-4)。
     pub(super) fn path_res(&self, v: &V) -> Option<crate::tast::PathRes> {
         let V::Node(_, _, _, id) = v else { return None };
-        self.tys.path(&(self.def.name.clone(), *id))
+        self.tys.path(&(self.const_scope.clone().unwrap_or_else(|| self.def.name.clone()), *id))
     }
 
     fn new(p: &'a Program, tys: &'a TyIdx, aggs: &'a RefCell<agg::AggTab>, def: &'a Def) -> Lw<'a> {
@@ -603,6 +604,10 @@ impl<'a> Lw<'a> {
 
     /// `match` の振り分け: 対象が `Option` / `Result` なら `match_` (タグの判定)、それ以外は `match_e` (集成体・スカラーの腕)。
     fn match_any(&mut self, e: &V) -> LR<Option<VId>> {
+        // 腕の値のクロージャは `block` と同じ理由で下ろせない。
+        if items(&nf(e)[1]).iter().any(|a| items(a).last().map_or(false, |b| nname(b) == "Closure")) {
+            return self.err(nline(e), "match の腕の値になるクロージャは段階 1 の対象外");
+        }
         let scrut = nf(e)[0].clone();
         if let Some(r) = own::match_get_mut(self, e) {
             return r;
@@ -721,7 +726,8 @@ impl<'a> Lw<'a> {
 
     fn lower(mut self) -> LR<Vec<(Func, BTreeSet<String>)>> {
         let d = self.def;
-        let body = d.body.as_ref().expect("候補は本体を持つ");
+        // 定数・static は初期化式を本体として下ろす (`const_fn`)。
+        let body = d.body.as_ref().or(d.init.as_ref()).expect("候補は本体を持つ");
         let rewritten = ufcs_rewrite(body, self.p, self.tys, &d.name);
         let body = rewritten.as_ref().unwrap_or(body);
         let mut params = vec![];
@@ -761,7 +767,7 @@ impl<'a> Lw<'a> {
         let (b0, pv) = self.new_block(&params);
         debug_assert_eq!(b0, 0);
         self.cur = Some(0);
-        self.rf.begin(body);
+        self.rf.begin(body, self.p);
         self.scopes.push(vec![]);
         for ((name, pt), (v, t)) in d.params.iter().zip(pv.iter().zip(params.iter())) {
             let pst = self.decl_ty(pt);
@@ -786,7 +792,8 @@ impl<'a> Lw<'a> {
             coll::drop_from(&mut self, 0);
             self.terminate(Term::Ret(v));
         }
-        let mut uses = d.uses.clone();
+        // 効果の型引数 (`uses [E]`) は単相化で消すので、関数の `uses` には具体的な効果だけを残す。
+        let mut uses: Vec<String> = d.uses.iter().filter(|u| !d.generics.iter().any(|g| g.1 == **u)).cloned().collect();
         // `test` は下ろしの入口 (`lower_test`) としてだけ下ろされる (`is_candidate` は `fn` だけ)。
         if d.kw == "test" {
             uses.extend(ALL_EFFECTS.iter().map(|s| s.to_string()));
@@ -1173,7 +1180,28 @@ impl<'a> Lw<'a> {
             // それ以外 (配列・タプル・非整数の欄の構造体など): 定数の式を使う場所で下ろす。
             // 定数はコンパイル時の値なので、式を複製しても意味は変わらない (`const` は値の置き換え)。
             Some(init) => {
+                // 木走査は初期化式を最初に使うとき 1 度だけ評価して覚えるが、下ろしは使う場所ごとに評価する。
+                // 呼び出しが static のアトミック・Mutex など (スカラー・&str 以外の static) を読み書きしうるなら値が食い違うので下ろさない
+                // (検査の評価 E4024 も実行時の状態と違いうるので、`ksn.const.*` の検証の免除もこの形には使わない)。
+                if has_call(init) && self.p.defs.iter().any(|d| d.kw == "static" && !matches!(self.conv_t(&from_v(&d.ret, &HashSet::new())), Some(t) if t.is_int() || t.is_float() || t == Ty::Bool || t == self.fat_ty())) {
+                    return self.err(nline(e), format!("定数 {} の初期化式が関数を呼び、プログラムに状態を持ちうる static がある (木走査は 1 度だけ評価して覚えるが、下ろしは使うたびに評価するので値が食い違いうる)", c.name));
+                }
                 self.tys.ensure(self.p, c);
+                // panics never の関数では、初期化式を関数 `ksn.const.<名前>` (panics may) に下ろして呼ぶ。
+                // 初期化式は検査で評価済み (panic なら E4024) なので、KIR の検証はこの呼び出しを免除する。
+                // 値はスカラーだけ (ptr・配列の {ptr, len} は呼び先のフレームを指しうる)。それ以外は従来どおり使う場所に式を下ろす。
+                if !self.def.panics.as_deref().map_or(true, |p| p == "may") && (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
+                    let key = format!("{}{}", kir::CONST_FN, c.name);
+                    let mut lw = Lw::new(self.p, self.tys, self.aggs, c);
+                    lw.inst_key = Some(key.clone());
+                    if let Ok(fs) = lw.lower() {
+                        if fs[0].0.ret == ty {
+                            self.coll.extra.extend(fs);
+                            self.callees.insert(key.clone());
+                            return Ok(self.emit(ty, Op::Call { callee: key, args: vec![] }));
+                        }
+                    }
+                }
                 let saved = self.const_scope.replace(c.name.clone());
                 let r = self.expr(&init.clone());
                 self.const_scope = saved;
@@ -1948,6 +1976,10 @@ impl<'a> Lw<'a> {
     /// `{ 文... 末尾の式 }`。末尾が式文なら、その値が block の値になる。
     fn block(&mut self, e: &V) -> LR<Option<VId>> {
         let stmts = items(&nf(e)[0]);
+        // クロージャの値は unit で、取り込みと本体は `let` の束縛が式の節から引く。ブロック (if の枝) の値にすると失われる。
+        if let Some(s) = stmts.last().filter(|s| nname(s) == "ExprStmt" && nname(&nf(s)[0]) == "Closure") {
+            return self.err(nline(s), "ブロック・if の値になるクロージャは段階 1 の対象外");
+        }
         self.scopes.push(vec![]);
         let mut out: Option<VId> = None;
         let mut diverged = false;
@@ -2367,6 +2399,15 @@ impl<'a> Lw<'a> {
 }
 
 /// 整数リテラルの字句 (接尾辞は取り除かれている。`-` と `0x` を扱う)。
+/// 式の中に関数・メソッドの呼び出しがあるか (定数の初期化式が状態を読みうるかの判定に使う)。
+fn has_call(v: &V) -> bool {
+    match v {
+        V::Node(k, xs, _, _) => matches!(*k, "Call" | "MCall") || xs.iter().any(has_call),
+        V::L(xs) => xs.iter().any(has_call),
+        _ => false,
+    }
+}
+
 fn parse_int(v: &V) -> Option<i128> {
     let s = match v {
         V::N(s) | V::S(s) => s.replace('_', ""),
@@ -2641,6 +2682,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     thread_lower::finish(&mut ok);
     sync_lower::finish(&mut ok);
     chan_lower::finish(&mut ok);
+    ffi_lower::finish(&mut ok);
     // `std.task` の実行器 (使われたときだけ)。閉包の表は、この後の変換 (`kir_suspend::transform`) が `.poll` を作る。
     task_lower::finish(&mut ok);
     // `extern` 宣言を KIR の関数宣言 (本体なし) にする。リンク名は `Func.link` に持つ。

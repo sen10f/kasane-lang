@@ -148,6 +148,10 @@ pub struct Vm<'a> {
     panic_base: usize,
     /// `std.net` の読み・書きの期限 (記述子 → (読み, 書き))。
     deadlines: std::collections::HashMap<i128, (Option<std::time::Instant>, Option<std::time::Instant>)>,
+    /// `core.ptr.from_mut` / `from_ref` が指した値 (番地, バイト数)。`Ins::PtrCheck` が値の幅を越える読み書きを止める。
+    /// 番地でしか引けないので、ピンが 2 つ以上できうるパッケージは、利用者の `extern` を持たなければ VM で走らせない (`vm::unsafe_reason`)。
+    /// shortcut: 消さない (フレームが返って番地が使い回されても残り、判定が分かれれば `PtrCheck` が内部エラーで止まる)。誤って止まるなら寿命を付ける。
+    pins: Vec<(u64, u64)>,
 }
 
 enum NetSock {
@@ -258,7 +262,7 @@ impl<'a> Vm<'a> {
         // C の関数を呼ぶプログラムは、C が返す番地も読むので、領域の外も通す (FFI は `[unsafe]` の許可の内側)。
         // 標準ライブラリ (`std.` / `core.`) の extern は数えない (安全なプログラムで網を切らない)。
         super::arena::set_permissive(prog.ext.iter().any(|f| !(f.fqn.starts_with("std.") || f.fqn.starts_with("core."))));
-        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default() }
+        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
     }
 
     /// 最後の panic の位置 (`in <関数> at <ファイル>:<行>`。デバッガと同じ形)。行表がない関数では `None`。
@@ -1188,6 +1192,35 @@ impl<'a> Vm<'a> {
                     let (ix, n) = (r!(*i), r!(*len));
                     if ix >= n {
                         panic_out!(format!("index out of bounds: the len is {} but the index is {}", n, ix));
+                    }
+                }
+                Ins::PtrCheck { p, w, write } => {
+                    // 木走査 (`interp.rs` の `ptr_native`・`ffi_interp.rs` の `pin_check`) と同じ検査と文言。
+                    let (a, w) = (r!(*p), r!(*w));
+                    let name = if *write { "core.ptr.write" } else { "core.ptr.read" };
+                    if a == 0 {
+                        panic_out!(format!("{}: null pointer dereference", name));
+                    }
+                    // 木走査のピンは値ごとに別の写しのバッファ (値の幅を 8 バイトに切り上げ、さらに 16 バイトの余白) で、ポインタは
+                    // 来たピンのバッファの中を指す。VM は実の番地しか持たないので、番地を余白まで含めて覆うピンを全部見る。
+                    // どれで見ても同じ判定なら木走査と同じ。分かれる (重なる・隣り合うピン) なら、どのピンから来たか分からないので止める。
+                    let mut cands = self.pins.iter().filter(|&&(s, n)| a >= s && a < s + n.div_ceil(8) * 8 + 16).map(|&(s, n)| (a + w > s + n, s, n));
+                    if let Some((past, s, n)) = cands.next() {
+                        if cands.any(|c| c.0 != past) {
+                            return Err(format!("{}: {:#x} は重なる・隣り合う core.ptr.from_mut / from_ref の値のどれから来たか VM では分からない (木走査と同じ検査ができない。--engine=tree で走らせる)", name, a));
+                        }
+                        if past {
+                            panic_out!(format!("{}: a {}-byte element at {:#x} runs past the {}-byte value passed to C (from {:#x})", name, w, a, n, s));
+                        }
+                    }
+                }
+                Ins::PtrPin { p, n } => {
+                    // 同じ番地のピンは最新の幅で置き換える (伸びる Vec を毎回ピンし直す形)。同じ番地を違う幅で同時に持つ
+                    // 形 (`a` と `a[0]`) は、利用者の extern が無ければ下ろす前に断ってある (`unsafe_reason`)。
+                    let (a, w) = (r!(*p), r!(*n));
+                    match self.pins.iter_mut().find(|e| e.0 == a) {
+                        Some(e) => e.1 = w,
+                        None => self.pins.push((a, w)),
                     }
                 }
                 Ins::Utf8Valid { d, p, len } => {

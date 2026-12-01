@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_KSN = os.path.join(ROOT, 'stage0', 'target', 'release', 'ksn')
 TOML = '[package]\nname = "vmready"\nversion = "0.1.0"\nedition = 1\nentry = "{entry}"\n\n[dependencies]\n'
 ERR_CODE = re.compile(r'\bE\d{4}\b')
-SKIP_RE = re.compile(r'vm engine skipped: (.*?); falling back')
+SKIP_RE = re.compile(r'vm engine skipped: (.*?); (?:not )?falling back')
 TEST_RE = re.compile(r'^test (.+?) \.\.\. (ok|FAILED)')
 DISAGREE_RE = re.compile(r'FAILED: (.*?) disagree:')
 REASON_RE = re.compile(r'\bvm skipped: (.*)\)$')  # 「llvm skipped」の末尾の vm に当てない
@@ -86,7 +86,7 @@ def strip_skip(err):
 
 def compare_run(exe, pkgdir, timeout=120):
     """`ksn run` と `ksn run --engine=vm` を比べる。status: VM / 退避 / 不一致 / 検査 / 時間切れ。"""
-    t = ksn(exe, ['run'], pkgdir, timeout)
+    t = ksn(exe, ['run', '--engine=tree'], pkgdir, timeout)
     v = ksn(exe, ['run', '--engine=vm'], pkgdir, timeout)
     d = {'status': None, 'reason': None, 'detail': ''}
     if t['timeout'] or v['timeout']:
@@ -96,6 +96,10 @@ def compare_run(exe, pkgdir, timeout=120):
         d['status'] = '検査'
         return d
     d['reason'] = first_reason(v['err'])
+    # `--engine=vm` は退避せず、理由を出して失敗する (走らせていないので出力は比べられない)。
+    if d['reason']:
+        d['status'] = '退避'
+        return d
     if (v['code'], v['out']) != (t['code'], t['out']):
         d['status'] = '不一致'
         d['detail'] = f"終了コード tree={t['code']} vm={v['code']}; 標準出力の一致={t['out'] == v['out']}"
@@ -103,7 +107,7 @@ def compare_run(exe, pkgdir, timeout=120):
         d['status'] = '不一致'
         d['detail'] = 'stderr が違う'
     else:
-        d['status'] = '退避' if d['reason'] else 'VM'
+        d['status'] = 'VM'
     return d
 
 

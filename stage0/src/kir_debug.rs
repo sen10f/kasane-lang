@@ -1189,7 +1189,9 @@ impl<'a> Gen<'a> {
         let gn = HashSet::new();
         match &def.kind {
             AggKind::Struct(fs) => {
-                let fl: Vec<(Src, Ty, u32)> = d.fields.iter().zip(fs).map(|((_, fv, _), f)| (from_v(fv, &gn), f.ty, f.off)).collect();
+                // 配置から外した `()` の欄 (`unit_fields`) は常に等しいので、組にする前に除く。
+                let uf = self.aggs.borrow().unit_fields.clone();
+                let fl: Vec<(Src, Ty, u32)> = d.fields.iter().filter(|(n, _, _)| !uf.contains(&(i, n.clone()))).zip(fs).map(|((_, fv, _), f)| (from_v(fv, &gn), f.ty, f.off)).collect();
                 self.field_eq(&mut b, &fl, fail, &mut callees, file)?;
                 let t = b.c(Ty::Bool, 1);
                 b.term(Term::Ret(t));

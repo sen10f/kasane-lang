@@ -109,7 +109,7 @@ ksn build --release
 
 ## 6. 既知の制限（アルファ時点）
 
-- `ksn run` / `ksn test` の既定の実行系は VM（KIR → バイトコード）です。VM に下ろせない形は黙って木走査へ退避します。出力がおかしいときは `--engine=tree`（または `KSN_ENGINE=tree`）と比べて知らせてください。`--watch` は木走査です。VM は起動時に大きな仮想領域を予約するので、`ulimit -v` を付けるなら 8 GB 以上にしてください（それより小さいと、大きな入出力で `AllocError` の panic や木走査への退避になります）。標準出力は木走査・VM・ネイティブのどれも、1 行ごとに書き出します（大量に出すときは文字列にまとめてから 1 回で出すと速い）。
+- `ksn run` / `ksn test` の既定の実行系は VM（KIR → バイトコード）です。VM に下ろせない形は木走査へ退避し、そのときは stderr に `vm engine skipped: <理由>; falling back to the tree walker` を 1 行出します（`--engine=vm` / `KSN_ENGINE=vm` を指定したときは退避せず、理由を出して失敗します）。出力がおかしいときは `--engine=tree`（または `KSN_ENGINE=tree`）と比べて知らせてください。`--watch` は木走査です。VM は起動時に大きな仮想領域を予約するので、`ulimit -v` を付けるなら 8 GB 以上にしてください（それより小さいと、大きな入出力で `AllocError` の panic や木走査への退避になります）。標準出力は木走査・VM・ネイティブのどれも、1 行ごとに書き出します（大量に出すときは文字列にまとめてから 1 回で出すと速い）。
 - macOS でのホスト実行・ビルドは未対応。Windows ホストでの開発も未対応（Linux からのクロスビルドは可能）。
 - 配布物は x86_64 Linux（Arch、Debian 12 以降）だけです。ライセンスは MIT または Apache-2.0（`LICENSE-MIT` / `LICENSE-APACHE`、同梱の LLVM などは `THIRD_PARTY_LICENSES`）。
 - 検査器（`ksn check`）は、通ってはいけないコードを拒むことを目指していますが、穴探しでまだ穴が見つかり続けています（直したものは `stage0/tests/data/unsound/` にあります）。安全性が要るコードでは、ネイティブのビルドを ASan などでも確かめてください。おかしな受理を見つけたら、ぜひ知らせてください。

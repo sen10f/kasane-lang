@@ -1,6 +1,6 @@
 //! `core.slice` の整列・検索 (`sort` `sort_by` `sort_unstable` `binary_search` `reverse`) と `alloc.vec.Vec` の
 //! `extend_from_slice` `append` `dedup` `contains` (仕様 8.3。本体は Kasane、`spec/stdlib/core/slice.ksnl` / `alloc/vec.ksnl`) の実行テスト。
-//! 木走査 (`ksn run --engine=tree`)、VM 指定 (`--engine=vm`。KIR に下ろせないときは木走査へ退避する)、
+//! 木走査 (`ksn run --engine=tree`)、VM 指定 (`--engine=vm`。KIR に下ろせないときは退避せず、理由を出して失敗する)、
 //! `ksn build` で作った実行体の出力が一致することを見る。
 //! 要素の型 `T` を取る総称関数は KIR (ネイティブ) の単相化が未対応 (型引数はクロージャだけ) なので、
 //! `build` はインタプリタ同梱の実行体へ退避する。退避は許すが、出力が一致することは確かめる。

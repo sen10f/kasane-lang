@@ -93,6 +93,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
                 return lw.err(line, "core.ptr.read の引数はポインタのはず");
             }
             let ty = lw.ty_of(e)?;
+            ptr_check(lw, CHECK_READ, p, ty);
             if let Ty::Agg(ai) = ty {
                 // 集成体 (`layout c` の構造体など) は、番地を参照にして読む (配置は型表のとおり)。
                 let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: p });
@@ -113,6 +114,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             }
             let Some(v) = lw.expr(&args[1])? else { return Ok(None) };
             let ty = lw.vty(v);
+            ptr_check(lw, CHECK_WRITE, p, ty);
             if let Ty::Agg(ai) = ty {
                 let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: p });
                 return Ok(Some(lw.emit(Ty::Unit, Op::Store { ptr: r, val: v })));
@@ -156,25 +158,35 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             // `&mut T` / `&T` (スカラー・集成体への参照): ref → ptr のビットキャスト。
             // ただし、配列への参照は fat ポインタとして格納され、そのアドレスが ref になる
             // ため、中身をロードして ptr フィールドを取る必要がある。
-            if let Some(p) = pointee_of(rt) {
-                let m = matches!(rt, Ty::Ref(true, _));
-                if let Pointee::Agg(ai) = p {
-                    let aggs = &lw.aggs.borrow().defs;
-                    if aggs[ai as usize].name == "fat" {
-                        let loaded = lw.emit(Ty::Agg(ai), Op::Load(r));
-                        return Ok(Some(lw.emit(Ty::Ptr, Op::Field { a: loaded, off: 0 })));
+            let is_fat = |lw: &Lw, ai: u32| lw.aggs.borrow().defs[ai as usize].name == "fat";
+            let fat = match (pointee_of(rt), rt) {
+                (Some(Pointee::Agg(ai)), _) if is_fat(lw, ai) => Some(lw.emit(Ty::Agg(ai), Op::Load(r))),
+                (Some(p), _) => {
+                    let m = matches!(rt, Ty::Ref(true, _));
+                    let q = lw.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, p), a: r });
+                    let sz = kir::size_of(&lw.aggs.borrow().defs, p.ty()) as i128;
+                    let n = lw.emit(Ty::Usize, Op::Const(sz));
+                    super::thread_lower::rt_call(lw, PIN, vec![q, n], Ty::Unit);
+                    return Ok(Some(q));
+                }
+                // `{ptr, len}` の fat ポインタ (スライス参照): 先頭の ptr フィールドを取る。
+                (None, Ty::Agg(ai)) if is_fat(lw, ai) => Some(r),
+                _ => None,
+            };
+            let Some(fat) = fat else { return lw.err(line, "core.ptr.from_mut/from_ref の引数は参照のはず") };
+            let q = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+            // 配列・スライスのピンは要素の数 × 要素の幅 (木走査のピンと同じ)。
+            if let Ok(Src::Ref(_, inner, _)) = lw.src_ty(&args[0]) {
+                if let Src::Array(et, _) | Src::Slice(et) = *inner {
+                    if let Some(et) = lw.conv_t(&et) {
+                        let len = lw.emit(Ty::Usize, Op::Field { a: fat, off: 8 });
+                        let w = lw.emit(Ty::Usize, Op::Const(kir::size_of(&lw.aggs.borrow().defs, et) as i128));
+                        let n = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: w });
+                        super::thread_lower::rt_call(lw, PIN, vec![q, n], Ty::Unit);
                     }
                 }
-                return Ok(Some(lw.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, p), a: r })));
             }
-            // `{ptr, len}` の fat ポインタ (スライス参照): 先頭の ptr フィールドを取る。
-            if let Ty::Agg(ai) = rt {
-                let aggs = &lw.aggs.borrow().defs;
-                if aggs[ai as usize].name == "fat" {
-                    return Ok(Some(lw.emit(Ty::Ptr, Op::Field { a: r, off: 0 })));
-                }
-            }
-            return lw.err(line, "core.ptr.from_mut/from_ref の引数は参照のはず");
+            Ok(Some(q))
         }
         "cast" | "cast_const" | "as_const" | "as_mut" => {
             if args.len() != 1 {
@@ -187,6 +199,31 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             Ok(Some(p))
         }
         _ => lw.err(line, format!("core.ptr.{} は段階 1 の対象外", name)),
+    }
+}
+
+// 生ポインタの検査の補助 (`(ptr, usize) -> unit`)。KIR の本体は何もしない (ネイティブは検査しない。null は SIGSEGV のまま)。
+// VM はこの呼び出しを命令に置き換え、木走査と同じ null 参照・ピン (`from_mut` / `from_ref` の値) の範囲の検査をする。
+pub(crate) const CHECK_READ: &str = "ksn.ptr.check_read";
+pub(crate) const CHECK_WRITE: &str = "ksn.ptr.check_write";
+pub(crate) const PIN: &str = "ksn.ptr.pin";
+
+/// `core.ptr.read` / `write` の前の検査: 番地 `p` から型 `ty` の幅を読み書きする。
+fn ptr_check(lw: &mut Lw, which: &str, p: VId, ty: Ty) {
+    let w = kir::size_of(&lw.aggs.borrow().defs, ty) as i128;
+    let w = lw.emit(Ty::Usize, Op::Const(w));
+    super::thread_lower::rt_call(lw, which, vec![p, w], Ty::Unit);
+}
+
+/// 全関数を下ろした後に、呼ばれた検査の補助 (何もしない本体) を足す。
+pub(super) fn finish(ok: &mut Vec<(Func, std::collections::BTreeSet<String>)>) {
+    for name in [CHECK_READ, CHECK_WRITE, PIN] {
+        if ok.iter().any(|(_, cs)| cs.contains(name)) {
+            let mut b = super::fb::Fb::new(&[Ty::Ptr, Ty::Usize]);
+            let u = b.emit(Ty::Unit, Op::Const(0));
+            b.term(Term::Ret(u));
+            ok.push((b.build(name, &[], Ty::Unit), Default::default()));
+        }
     }
 }
 

@@ -32,7 +32,7 @@ By convention, code that must not pass is placed in `stage0/tests/data/unsound/`
 
 ## Support per execution engine
 
-Support per feature is summarized in the [engine support matrix](../engine-matrix.md). The key points: `ksn run` / `ksn test` default to the VM, `ksn build` uses LLVM, a form that cannot be lowered falls back to the debug bundle, and a release build fails with E9040.
+Support per feature is summarized in the [engine support matrix](../engine-matrix.md). The key points: `ksn run` / `ksn test` default to the VM (a form that cannot be lowered to the VM falls back to the tree walker with the reason on stderr, and `--engine=vm` fails instead of falling back), `ksn build` uses LLVM, a form that cannot be lowered falls back to the debug bundle, and a release build fails with E9040.
 
 ## Fallback to the interpreter
 

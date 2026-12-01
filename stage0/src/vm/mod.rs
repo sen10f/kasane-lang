@@ -1,7 +1,8 @@
-//! レジスタ型バイトコード VM (設計_KIR.md 4 章、段階 2 の第 1 段)。`ksn run --engine=vm` / `ksn test --engine=vm` でだけ使う。
+//! レジスタ型バイトコード VM (設計_KIR.md 4 章)。`ksn run` / `ksn test` の既定の実行系。
 //!
 //! - `bc.rs`: 命令とスロット、`compile.rs`: KIR → バイトコード、`run.rs`: 実行ループと明示フレーム。
-//! - 入口から届く関数のどれかが KIR に下ろせない (または VM が扱えない命令を含む) ときは、理由を返して呼び出し側が木走査へ退避する。
+//! - 入口から届く関数のどれかが KIR に下ろせない (または VM が扱えない命令を含む) ときは、実行を始める前に理由を返す。
+//!   呼び出し側 (`cli.rs`) は、既定ではその理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する。
 
 pub mod arena;
 pub mod bc;
@@ -74,8 +75,8 @@ fn prepare(lo: &Lowered, entry: &str) -> Result<bc::Prog, String> {
 
 /// `ksn run --engine=vm`: 入口を VM で実行して終了コードを返す。実行を始める前に分かる理由 (下ろせない・VM が扱えない) は `Err`。
 pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], watch: Option<Box<dyn FnOnce() -> reload::Reload + '_>>) -> Result<i32, String> {
-    if has_unsafe_block(prog) {
-        return Err(UNSAFE_REASON.into());
+    if let Some(r) = unsafe_reason(prog, &|n| n == entry) {
+        return Err(r.into());
     }
     let lo = kir_lower::lower_program_lazy(prog, user, entry);
     tick("lower");
@@ -145,31 +146,111 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
     })
 }
 
-/// `ksn test --engine=vm`: テスト `ti` を VM で実行する。結果は木走査と同じ形 (`None` = 成功、`Some(文言)` = 失敗)。
-/// 下ろせない・VM が扱えないときは `Err(理由)` (呼び出し側が木走査で実行する)。
-fn has_unsafe(v: &crate::parser::V) -> bool {
+/// 利用者のコードの `core.ptr.*` の呼び出しの数え上げ (`unsafe_reason` が使う)。
+#[derive(Default)]
+struct PtrUses {
+    /// 型引数のない `cast` / `cast_const`。
+    untyped_cast: bool,
+    /// 指す先の型を変える `cast::<T, U>` (`T` と `U` が字面で違う) と、そのうち `U` がスカラーでないもの。
+    retype_cast: bool,
+    retype_agg: bool,
+    /// `from_mut` / `from_ref` の結果をそのまま、スカラーへの `cast` に渡している (木走査で番地を引くポインタが残らない)。
+    pin_into_cast: bool,
+    /// `from_mut` / `from_ref` の呼び出しの場所の数と、そのうち何度も走りうる所 (ループ・閉包の中) にあるか。
+    pins: usize,
+    pin_repeats: bool,
+    /// 呼び出し式の Path の最後の名前 (根の関数が呼ばれているかを見る)。
+    called: std::collections::HashSet<String>,
+}
+
+fn ptr_uses(v: &crate::parser::V, rep: bool, u: &mut PtrUses) {
+    use crate::check::{items, nf, nname, same_v, st, strs, tag, tel};
+    use crate::parser::V;
     match v {
-        crate::parser::V::Node(n, fs, _, _) => (*n == "Unsafe" && { let d = v.dump(); ["core ptr null", "core ptr cast", "core ptr add"].iter().any(|k| d.contains(k)) }) || fs.iter().any(has_unsafe),
-        crate::parser::V::L(xs) => xs.iter().any(has_unsafe),
-        _ => false,
+        V::Node(n, fs, _, _) => {
+            if *n == "Path" {
+                if let Some(last) = fs.first().map(strs).and_then(|s| s.last().cloned()) {
+                    u.called.insert(last);
+                }
+            }
+            // 型引数は呼び出し式の Path の 2 つ目の成分 (木走査の `ptr_targs` と同じ所を見る)。名前は最後の成分で見る (別名の import も数える)。
+            if *n == "Call" {
+                if let Some(p @ V::Node("Path", ..)) = fs.first() {
+                    let pf = nf(p);
+                    let path = strs(&pf[0]);
+                    let targs = pf.get(1).map(items).unwrap_or(&[]);
+                    // 木走査は、要素型がスカラーのポインタだけ値に型を載せ (`ptr_tag`)、それ以外は番地で覚える。
+                    let scalar = |t: &V| tag(t) == "prim" && crate::interp::ptr_tag(&st(tel(t, 1))).is_some();
+                    let is_pin = |c: &V| nname(c) == "Call" && nname(&nf(c)[0]) == "Path" && strs(&nf(&nf(c)[0])[0]).last().is_some_and(|l| l == "from_mut" || l == "from_ref");
+                    match path.last().map(String::as_str) {
+                        Some("cast" | "cast_const") if path.len() > 1 => match targs {
+                            [a, b] => {
+                                let retype = !same_v(a, b);
+                                u.retype_cast |= retype;
+                                u.retype_agg |= retype && !scalar(b);
+                                u.pin_into_cast |= scalar(b) && fs.get(1).map(items).and_then(|a| a.first()).is_some_and(is_pin);
+                            }
+                            _ => u.untyped_cast = true,
+                        },
+                        Some("from_mut" | "from_ref") if path.len() > 1 => {
+                            u.pins += 1;
+                            u.pin_repeats |= rep;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let rep = rep || matches!(*n, "Loop" | "While" | "For" | "Closure");
+            fs.iter().for_each(|f| ptr_uses(f, rep, u));
+        }
+        V::L(xs) => xs.iter().for_each(|x| ptr_uses(x, rep, u)),
+        _ => {}
     }
 }
 
-/// 利用者 (依存を含む) の `unsafe` ブロックがあるか。生ポインタの境界・null の検査は木走査が持つので、そのパッケージは木走査で走らせる。
-/// 利用者の `extern` (C の関数) を持つパッケージは VM で走らせる: C が返す番地を読むため VM は許容モード (領域の外を通す。`Vm::new`) になるが、
-/// 標準ライブラリの外の `extern` が無ければ許容モードにならず、領域の範囲検査と解放後の使用の検出が効く。
-fn has_unsafe_block(prog: &Program) -> bool {
-    if prog.defs.iter().any(|d| !d.link.is_empty() && !crate::project::is_stdlib_file(&d.file)) {
-        return false;
+/// 利用者 (依存を含む) のコードの生ポインタの使い方のうち、VM が木走査と同じ結果を出せないものの理由。`root` は 1 度だけ
+/// 走る入口 (`ksn run` の入口・試験の関数)。
+/// - 型引数のない `core.ptr.cast`: 木走査は指す先の型を型引数でしか知らないので panic するが、VM は静的な型で先へ進む。
+/// - `from_mut` / `from_ref` のピンが 2 つ以上できうる: 木走査のピンは値ごとに別の写しのバッファ (重ならない) なので、
+///   ポインタがどのピンから来たかで検査する。VM は実の番地しか持たず、重なる・隣り合うピン (`a` と `a[1]` など) の
+///   どれから来たかを区別できない (`Ins::PtrCheck`)。ピンの場所が 1 つで、入口の中で 1 度だけ走るときだけ VM で走らせる。
+/// - ピンと、指す先の型を変える `cast` が両方ある: 木走査は `from_mut` の番地の要素型を番地で覚える (`ptr_elem`) ので、
+///   同じ番地を別の型で束縛すると元のポインタの `read` / `add` の幅まで変わる (木走査の不具合。VM とネイティブは静的な型のまま)。
+///   ピンの結果をそのままスカラーへの `cast` に渡し、型を変える `cast` の先がどれもスカラーなら、番地で引くポインタが残らないので通す。
+fn unsafe_reason(prog: &Program, root: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    let mut all = PtrUses::default();
+    let mut pin_def = None;
+    for d in prog.defs.iter().filter(|d| !crate::project::is_stdlib_file(&d.file)) {
+        let Some(b) = &d.body else { continue };
+        let before = all.pins;
+        ptr_uses(b, false, &mut all);
+        if all.pins > before {
+            pin_def = Some(d.name.as_str());
+        }
     }
-    prog.defs.iter().any(|d| !crate::project::is_stdlib_file(&d.file) && d.body.as_ref().is_some_and(has_unsafe))
+    if all.untyped_cast {
+        return Some(UNTYPED_CAST_REASON);
+    }
+    // 利用者の `extern` (C の関数) を持つパッケージは、この検査の前から VM で走らせている (`examples/ffi` など)。ピンの判定が
+    // 分かれたら `Ins::PtrCheck` が内部エラーで止まる (黙って違う結果にはしない)。
+    let ext = prog.defs.iter().any(|d| !d.link.is_empty() && !crate::project::is_stdlib_file(&d.file));
+    if all.pins == 0 || ext {
+        return None;
+    }
+    let once = pin_def.is_some_and(|n| root(n) && !all.called.contains(n.rsplit('.').next().unwrap_or(n)));
+    if all.pins > 1 || all.pin_repeats || !once {
+        return Some(PINS_REASON);
+    }
+    (all.retype_cast && (all.retype_agg || !all.pin_into_cast)).then_some(RETYPE_REASON)
 }
 
-const UNSAFE_REASON: &str = "unsafe ブロックを含むパッケージは木走査で走らせる (null・cast・add の生ポインタの検査)";
+const UNTYPED_CAST_REASON: &str = "型引数のない core.ptr.cast は木走査で走らせる (木走査は指す先の型が分からず panic する)";
+const PINS_REASON: &str = "core.ptr.from_mut / from_ref のピンが 2 つ以上できうるパッケージは木走査で走らせる (VM は番地でしかピンを引けず、重なる・隣り合うピンの検査が木走査と違う)";
+const RETYPE_REASON: &str = "core.ptr.from_mut / from_ref と指す先の型を変える core.ptr.cast を両方持つパッケージは木走査で走らせる (木走査は要素型を番地で覚えるので、元のポインタの幅が変わる)";
 
 /// 全テストを 1 回だけ下ろし、(複数スレッドの実行器を含まなければ) バイトコードも 1 回だけ作る。
 pub struct Suite {
-    unsafe_pkg: bool,
+    unsafe_pkg: Option<&'static str>,
     lo: Lowered,
     shared: Option<Result<bc::Prog, String>>,
     /// コンパイル直後の確保領域 (試験ごとに戻す。`static` の状態・回収されない確保を持ち越さない)。
@@ -183,30 +264,42 @@ pub fn lower_tests(prog: &Program, user: &[usize], tests: &[usize]) -> Suite {
     roots.push(kir_lower::debug::ENTRY_DEBUG);
     let m = lo.module.reachable_from(&roots);
     let special = m.find("ksn.task.mt_begin").is_some() || m.funcs.iter().any(|f| f.key.starts_with("std.net.") && f.key.contains("_async"));
-    let shared = if names.is_empty() || special || !crate::kir::verify_module(&m).is_empty() { None } else { Some(compile::compile(&m, &lo.lines)) };
+    let mut shared = if names.is_empty() || special || !crate::kir::verify_module(&m).is_empty() { None } else { Some(compile::compile(&m, &lo.lines)) };
+    // 試験用: 共有のバイトコードの失敗 (どれかの試験から届く関数を VM が扱えない) を起こす。共有のコンパイルは済ませて
+    // 確保領域を使った後で `Err` にするので、試験ごとに作り直す経路の確保領域の扱いを確かめられる。配布ビルドでは効かない。
+    if cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var_os("KSN_TEST_VM_SHARED_FAIL").is_some() && shared.is_some() {
+        shared = Some(Err("KSN_TEST_VM_SHARED_FAIL".into()));
+    }
     let snap = arena::snapshot();
-    Suite { unsafe_pkg: has_unsafe_block(prog), lo, shared, snap }
+    let unsafe_pkg = unsafe_reason(prog, &|n| tests.iter().any(|&t| prog.defs[t].name == n));
+    Suite { unsafe_pkg, lo, shared, snap }
 }
 
+/// `ksn test` (VM): テスト `ti` を VM で実行する。結果は木走査と同じ形 (`None` = 成功、`Some(文言)` = 失敗)。
+/// 実行を始める前に分かる理由 (下ろせない・VM が扱えない) だけが `Err(理由)`。実行中の内部エラーは試験の失敗 (`Some`)。
 pub fn run_test(prog: &Program, suite: &Suite, ti: usize) -> Result<Option<String>, String> {
-    if suite.unsafe_pkg {
-        return Err(UNSAFE_REASON.into());
+    if let Some(r) = suite.unsafe_pkg {
+        return Err(r.into());
     }
     let name = prog.defs[ti].name.clone();
     let lo = &suite.lo;
     let own;
-    let bc = match &suite.shared {
-        Some(r) if lo.module.find(&name).is_some() => match r {
-            Ok(b) => b,
-            Err(e) => return Err(e.clone()),
-        },
+    // 共有のバイトコードが作れなかった (どれか 1 つの試験から届く関数が VM で扱えない) ときは、試験ごとに作り直す。
+    // 共有の失敗で全試験を木走査へ回すと、その関数に届かない試験まで VM で走らなくなる。
+    let (bc, shared) = match &suite.shared {
+        Some(Ok(b)) if lo.module.find(&name).is_some() => (b, true),
         _ => {
             own = prepare(lo, &name)?;
-            &own
+            (&own, false)
         }
     };
-    if let Some(sn) = &suite.snap {
-        arena::restore(sn);
+    // 共有のバイトコードは、写しの後に試験が残した確保だけを捨てる。試験ごとに作ったバイトコードは、文字列リテラル
+    // (`StaticBytes`) と `static` (`GlobalBytes`) を写しより上に確保しているので、ここで戻すと消えてしまう。
+    // 前の試験の確保は、その試験の終わりに写しへ戻してあるので、この場合は戻さない。
+    if shared {
+        if let Some(sn) = &suite.snap {
+            arena::restore(sn);
+        }
     }
     let mut vm = run::Vm::new(bc);
     vm.capture = Some(vec![]);
@@ -245,7 +338,9 @@ pub fn run_test(prog: &Program, suite: &Suite, ti: usize) -> Result<Option<Strin
             eprintln!("stack overflow");
             Some("exit(102)".to_string())
         }
-        Err(e) => return Err(format!("実行中の内部エラー: {}", e)),
+        // 実行を始めた後の内部エラーは試験の失敗にする (`ksn run` の終了コード 3 と同じ扱い)。退避すると木走査が
+        // 最初からやり直し、試験の副作用と出力が 2 回起き、VM の不具合も隠れる。
+        Err(e) => Some(format!("ksn: vm: 内部エラー: {}", e)),
     })
 }
 
@@ -259,8 +354,12 @@ pub enum DebugTarget {
 /// `ksn debug` (VM 版): デバッグ用にコンパイルしたバイトコードを、デバッガをつけて走らせる。
 pub fn debug(prog: &Program, user: &[usize], target: DebugTarget, args: &[String], json: bool, user_files: std::collections::HashSet<String>, dap: Option<run::dbg::DapSt>) -> Result<i32, String> {
     use std::collections::{BTreeSet, HashMap, HashSet};
-    if has_unsafe_block(prog) {
-        return Err(UNSAFE_REASON.into());
+    let root = match &target {
+        DebugTarget::Entry(e) => e.clone(),
+        DebugTarget::Test(ti) => prog.defs[*ti].name.clone(),
+    };
+    if let Some(r) = unsafe_reason(prog, &|n| n == root) {
+        return Err(r.into());
     }
     kir_lower::set_debug_vars(true);
     compile::set_debug(true);

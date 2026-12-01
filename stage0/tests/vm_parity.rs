@@ -1,7 +1,7 @@
-//! `ksn run --engine=vm` / `ksn test --engine=vm` が、木走査 (既定) と出力・終了コードで一致することの確認 (設計_KIR.md 5 章 段階 2)。
+//! `ksn run --engine=vm` / `ksn test --engine=vm` が、木走査 (`--engine=tree`) と出力・終了コードで一致することの確認 (設計_KIR.md 5 章 段階 2)。
 //!
 //! - `perf/*` と、KIR に下ろせる examples (demo・native・realtime・json・more_coll・more_str) は、VM で実際に走る (退避しない) ことも確かめる。
-//! - 他の examples は、退避しても出力が一致することだけを確かめる。
+//! - 他の examples は、VM に下ろせない (`--engine=vm` が理由を出して失敗する) ものを除き、出力が一致することを確かめる。
 //! - `tests/*.rs` (旧 `cli.rs`) の中の `fn t.main` を持つ完全なプログラム (`kir_*` 系の入力を含む) を取り出して、同じ比較をする。
 
 #[allow(dead_code, unused_imports)]
@@ -91,8 +91,11 @@ enum Kind {
 
 /// 木走査と VM の結果を比べる。違いがあれば説明を返す。`strict` なら退避を不一致とみなす。
 fn compare(label: &str, args: &[&str], cwd: &Path, strict: bool, secs: u64) -> (Option<String>, Kind) {
+    // 基準は木走査を明示する (既定は VM なので、明示しないと VM どうしを比べることになる)。
+    let mut t: Vec<&str> = args.to_vec();
+    t.push("--engine=tree");
+    let tree = ksn(&t, cwd, secs);
     let mut a: Vec<&str> = args.to_vec();
-    let tree = ksn(&a, cwd, secs);
     a.push("--engine=vm");
     let vm = ksn(&a, cwd, secs);
     // 検査で止まった (VM まで届かない) 場合も「VM で走っていない」に数える。
@@ -101,6 +104,10 @@ fn compare(label: &str, args: &[&str], cwd: &Path, strict: bool, secs: u64) -> (
     let skip = if kind == Kind::Vm { None } else { Some(skipped(&vm).unwrap_or_else(|| "検査で止まった".to_string())) };
     if tree.code.is_none() {
         return (None, Kind::Timeout); // 木走査が時間切れ (比べられない)
+    }
+    // `--engine=vm` は退避しない (下ろせなければ理由を出して失敗する) ので、VM が走らなかったものは出力を比べられない。
+    if kind == Kind::Fallback {
+        return (if strict { Some(format!("{}: VM が退避した: {}", label, skip.unwrap())) } else { None }, kind);
     }
     if vm.code != tree.code {
         return (Some(format!("{}: 終了コードが違う tree={:?} vm={:?}\n  vm stderr: {}", label, tree.code, vm.code, vm.err.lines().take(3).collect::<Vec<_>>().join(" | "))), kind);

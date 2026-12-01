@@ -1104,6 +1104,11 @@ pub struct Block {
     pub term: Term,
 }
 
+/// 定数・static の初期化式を下ろした関数の鍵の接頭辞 (`ksn.const.<名前>`)。初期化式は検査で評価済み
+/// (panic なら E4024) なので、panics never の関数からの呼び出しを検証で免除する。状態を読みうる初期化式
+/// (呼び出しを含み、スカラー・&str 以外の static がある) は `const_val` が下ろさないので、検査の評価は実行時と同じ。
+pub const CONST_FN: &str = "ksn.const.";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Func {
     /// 定義の FQN。
@@ -3265,7 +3270,7 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         let thr = callee.starts_with("ksn.thr.") || callee.starts_with("ksn.chan.") || callee.starts_with("ksn.atm.");
                         // 中断の枠の関数 (`ksn.task.*`、`F.new` / `F.poll`) も、呼び出し元の宣言で効果を検査済みとして見ない (設計_KIR.md 26 章)。
                         let thr = thr || crate::kir_suspend::exempt_uses(callee);
-                        if g.may_panic && !f.may_panic && !thr && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
+                        if g.may_panic && !f.may_panic && !thr && !callee.starts_with(CONST_FN) && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {

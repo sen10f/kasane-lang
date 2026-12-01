@@ -1805,13 +1805,25 @@ fn unknown_flag(args: &[String], known: &[&str], sep_after_ok: bool) -> Option<S
     None
 }
 
-/// `ksn run` / `ksn test` の既定の実行系 (出荷の既定をここ 1 か所で決める)。`true` = VM (KIR → バイトコード。下ろせない入口は黙って木走査へ退避)、
+/// `ksn run` / `ksn test` の既定の実行系 (出荷の既定をここ 1 か所で決める)。`true` = VM (KIR → バイトコード。下ろせない入口は理由を出して木走査へ退避)、
 /// `false` = 木走査。`--engine=` と `KSN_ENGINE` はこの既定より優先する。アルファから VM が既定 (`--engine=tree` / `KSN_ENGINE=tree` で戻す)。
 const DEFAULT_ENGINE_VM: bool = true;
 
+/// 既定の実行で VM が下ろせず木走査へ退避するときに stderr へ出す 1 行 (黙って実行系を替えない)。
+/// 書式 `vm engine skipped: <理由>; falling back to the tree walker` は `tests/engine_compare.py`・`perf/vm_readiness.py` が読む。
+fn vm_fallback_msg(why: &str) -> String {
+    format!("vm engine skipped: {}; falling back to the tree walker", first_line(why))
+}
+
+/// `--engine=vm` / `KSN_ENGINE=vm` で VM が下ろせないときの文言 (退避せずに失敗する)。
+fn vm_strict_msg(why: &str) -> String {
+    format!("vm engine skipped: {}; not falling back because the VM engine was requested (--engine=vm / KSN_ENGINE=vm)", first_line(why))
+}
+
 /// `--engine=vm|tree|both` を取り除く。返す値は (VM を使うか, `both` か, 明示したか, 残りの引数)。
-/// 既定は VM (KIR → バイトコード。下ろせない・VM が扱えない入口は黙って木走査へ退避する)。`KSN_ENGINE=tree|vm` でも選べる (引数が優先)。
-/// `both` (`ksn test` だけ) は木走査と VM の両方で走らせて結果を比べる。`vm` を明示したときだけ、退避の理由を stderr に出す。
+/// 既定は VM。下ろせない・VM が扱えない入口は、理由を stderr に出して木走査へ退避する。`KSN_ENGINE=tree|vm` でも選べる (引数が優先)。
+/// `vm` を明示したときは退避せず、理由を出して失敗する。`both` (`ksn test` だけ) は木走査と VM の両方で走らせて結果を比べる
+/// (VM が下ろせないテストは木走査だけで走らせ、`vm skipped` として数える)。
 fn take_engine(args: &[String]) -> Result<(bool, bool, bool, Vec<String>), String> {
     let mut vm = DEFAULT_ENGINE_VM;
     let mut explicit = false;
@@ -1949,11 +1961,11 @@ fn cmd_run(args: &[String]) -> i32 {
                 eprintln!("ksn: this package has a hand-written `core.ops.Drop`, which only the KIR engine runs (the tree walker does not track ownership), but the program does not lower to KIR: {}", first_line(&why));
                 return 1;
             }
-            Err(why) => {
-                if explicit {
-                    eprintln!("vm engine skipped: {}; falling back to the tree walker", first_line(&why));
-                }
+            Err(why) if explicit => {
+                eprintln!("{}", vm_strict_msg(&why));
+                return 1;
             }
+            Err(why) => eprintln!("{}", vm_fallback_msg(&why)),
         }
     }
     let prog = Rc::new(prog);
@@ -2217,10 +2229,18 @@ fn cmd_test(args: &[String]) -> i32 {
                     outcomes.push(TestResult { name: name.clone(), ok: false, failure: Some(msg) });
                     continue;
                 }
-                Err(why) => {
-                    if explicit {
-                        eprintln!("test {}: vm engine skipped: {}; falling back to the tree walker", name, first_line(&why));
+                // `--engine=vm` (比べる `both` を除く) は退避しない: そのテストを失敗にする。
+                Err(why) if explicit && !cmp => {
+                    failed += 1;
+                    let msg = vm_strict_msg(&why);
+                    if !json {
+                        println!("test {} ... FAILED: {}", name, msg);
                     }
+                    outcomes.push(TestResult { name: name.clone(), ok: false, failure: Some(msg) });
+                    continue;
+                }
+                Err(why) => {
+                    eprintln!("test {}: {}", name, vm_fallback_msg(&why));
                     vm_note = format!("vm skipped: {}", first_line(&why));
                     None
                 }

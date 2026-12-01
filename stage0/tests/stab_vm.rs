@@ -54,11 +54,19 @@ fn s09_char_debug_same_in_all_engines() {
 #[test]
 fn s01_huge_array_is_a_panic_not_an_abort() {
     let d = pkg("S-01", false);
-    for e in ["tree", "vm"] {
-        let (c, _o, err) = run_engine(&d, e, &[]);
-        assert_eq!(c, Some(101), "{}: {}", e, err);
-        assert!(err.contains("memory allocation failed"), "{}: {}", e, err);
-    }
+    let (c, _o, err) = run_engine(&d, "tree", &[]);
+    assert_eq!(c, Some(101), "tree: {}", err);
+    assert!(err.contains("memory allocation failed"), "tree: {}", err);
+    // 大きすぎる配列は VM に下ろせない。既定の `ksn run` は理由を出して木走査で走らせ、同じく panic (101) になる。
+    let o = common::run_with_env(&["run"], &d, &[("KSN_CACHE_DIR", d.join("cache").to_str().unwrap())]);
+    let err = common::text(&o.stderr);
+    assert_eq!(o.status.code(), Some(101), "default: {}", err);
+    assert!(err.contains("memory allocation failed"), "default: {}", err);
+    assert!(err.contains("vm engine skipped") && err.contains("配列が大きすぎる"), "default: {}", err);
+    // `--engine=vm` は退避しない (abort ではなく、理由を出して終了コード 1)。
+    let (c, _o, err) = run_engine(&d, "vm", &[]);
+    assert_eq!(c, Some(1), "vm: {}", err);
+    assert!(err.contains("not falling back"), "vm: {}", err);
 }
 
 #[test]
