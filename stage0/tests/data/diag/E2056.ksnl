@@ -1,0 +1,17 @@
+type t.D pub
+    n: u32
+end t.D
+
+impl core.ops.Drop for t.D
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    ()
+end t.D.drop
+
+fn t.main() -> () uses [] panics never
+    let o = Some(t.D {
+        n: 1u32
+    })
+    if let Some(_d) = o {
+        ()
+    }
+end t.main

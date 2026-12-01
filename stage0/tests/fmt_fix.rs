@@ -1390,3 +1390,43 @@ fn ksn_fix_splits_a_one_line_closure_body() {
     let all = format!("{}{}", text(&c.stdout), text(&c.stderr));
     assert!(!all.contains("E0056") && !all.contains("E0052"), "{}", all);
 }
+
+/// D6 / E2056 の型の部分: 手書きの `Drop` を持つ型。
+const D6_TYPES: &str = "type t.D pub\n    n: u32\nend t.D\n\nimpl core.ops.Drop for t.D\nfn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.D.drop\n\n";
+
+/// D6 (E2056): `if let` の腕の `Some(_d)` (破棄の見える所有物) は `ksn fix` が `Some(_)` (束縛せず動かさない) に直す。
+#[test]
+fn oneway_underscore_name_of_drop_value_in_if_let_becomes_wildcard() {
+    let src = format!("{D6_TYPES}fn t.main() -> () uses [] panics never\n    let o = Some(t.D {{\n        n: 1u32\n    }})\n    if let Some(_d) = o {{\n        ()\n    }}\nend t.main\n");
+    oneway_round_trip("oneway_underscore_drop_if_let", &src, "E2056", "if let Some(_) = o {");
+}
+
+/// D6 (E2056): `let`・関数と閉包の引数・ロックのガードの `_名前` は、直すと破棄の時が変わるので直さず誤りにする。
+/// 基本型・参照越しの束縛の `_名前` は対象外。使う名前にして `core.mem.drop` で落とせば通る。
+#[test]
+fn underscore_name_of_drop_value_or_guard_is_rejected_and_named_form_passes() {
+    let bad = format!(
+        "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)\n\n{D6_TYPES}\
+fn t.take(_d: t.D) -> () uses [] panics never\n    ()\nend t.take\n\n\
+fn t.main() -> () uses [thread] panics never\n    let _g = t.M.lock()\n    let _z = t.D {{\n        n: 3u32\n    }}\n    let f = fn(_c: t.D) -> () capture [] {{\n        ()\n    }}\n    f(t.D {{\n        n: 7u32\n    }})\n    t.take(t.D {{\n        n: 4u32\n    }})\n    let n = Some(5u32)\n    if let Some(_k) = n {{\n        ()\n    }}\nend t.main\n"
+    );
+    let t = Tmp::new_raw("underscore_drop_bad", &bad);
+    let o = run(&["check", "--json"], &t.0);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    let mut names: Vec<&str> = out.lines().filter(|l| l.contains("\"E2056\"")).filter_map(|l| l.split("binds and moves").next()?.rsplit('`').nth(1)).collect();
+    names.sort();
+    assert_eq!(names, ["_c", "_d", "_g", "_z"], "{out}");
+    // 直さない形は `ksn fix` が触らない。
+    run(&["fix"], &t.0);
+    assert!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap().contains("let _g = t.M.lock()"));
+    let good = format!(
+        "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)\n\n{D6_TYPES}\
+fn t.take(d: t.D) -> () uses [] panics never\n    core.mem.drop(d)\nend t.take\n\n\
+fn t.main() -> () uses [thread] panics never\n    let g = t.M.lock()\n    t.take(t.D {{\n        n: 4u32\n    }})\n    core.mem.drop(g)\nend t.main\n"
+    );
+    let t = Tmp::new_raw("underscore_drop_good", &good);
+    run(&["fmt"], &t.0);
+    let o = run(&["check", "--json"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+}

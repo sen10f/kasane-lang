@@ -453,7 +453,7 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             }
             vec![span(file, line, text, indent, text.len(), format!("core.mem.drop({})", expr))]
         }
-        "E2055" | "E2057" | "E2058" | "E2059" | "E2060" | "E2061" | "E2062" | "E2063" | "E2064" | "E2065" | "E2066" | "E2067" | "E2068" | "E2069" | "E2070" | "E2071" | "E2072" | "E2073" => oneway_fix(code, msg, file, line, col, lines),
+        "E2055" | "E2056" | "E2057" | "E2058" | "E2059" | "E2060" | "E2061" | "E2062" | "E2063" | "E2064" | "E2065" | "E2066" | "E2067" | "E2068" | "E2069" | "E2070" | "E2071" | "E2072" | "E2073" => oneway_fix(code, msg, file, line, col, lines),
         "E2042" => {
             let Some(text) = get(line) else { return vec![] };
             let indent = text.len() - text.trim_start().len();
@@ -1278,6 +1278,19 @@ fn oneway_fix(code: &str, msg: &str, file: &str, line: usize, col: usize, lines:
             vec![span(file, line, text, at + 4, at + 8, String::new())]
         }
         "E2073" => closure_fix(file, line, lines),
+        "E2056" => {
+            // 直せると書いた診断 (入れ子・腕の `_名前`) だけ。行に単語として 1 回だけ現れる `_名前` を `_` にする。
+            let Some(name) = msg.strip_prefix('`').and_then(|r| r.split('`').next()) else { return vec![] };
+            if !msg.contains("write `_`") {
+                return vec![];
+            }
+            let re = Regex::new(&format!(r"\b{}\b", regex::escape(name))).unwrap();
+            let ms: Vec<_> = re.find_iter(text).collect();
+            if ms.len() != 1 {
+                return vec![];
+            }
+            vec![span(file, line, text, ms[0].start(), ms[0].end(), "_".into())]
+        }
         "E2068" | "E2069" => match_fix(code, file, line, lines),
         "E2070" => while_fix(file, line, msg, lines),
         "E2071" => some_lit_fix(file, line, msg, text),
