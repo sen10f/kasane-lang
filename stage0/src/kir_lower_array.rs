@@ -6,10 +6,14 @@
 //! `[e; N]` (`ArrayRep`) は、長さ N が整数リテラルで、要素がスカラーのときだけ下ろす。N 回の書き込みは
 //! 小さなループ (ブロック 2 つ) にする (N を展開しない)。
 //! 配列の引数・戻り値・フィールドは対象外 (KIR に型がないので、理由付きで未対応にする)。
-//! フレームの領域は式の評価ごとに確保する (ループの中で評価すると、領域はループの回数だけ増える)。
+//! リテラルのフレームの領域は式の評価ごとに確保する (ループの中で評価すると、領域はループの回数だけ増える)。
+//! 配列は Copy の値 (意味の基準 V1): 局所の配列を値として読む所 (`let`・代入・`for v in x`・`capture [move x]`・欄へ入れる) は
+//! `array_copy` で写す。写し先は関数の入口で読む式の場所ごとに 1 回取るので、ループで回しても増えない
+//! (`capture [move x]` だけは評価ごとに取る: ループで作ったクロージャがそれぞれの写しを持つため)。
 
-use crate::check::{items, nf, nlineno as nline};
-use crate::kir::{Aop, Cc, Mode, Op, Ty, VId};
+use crate::check::{items, nf, nlineno as nline, nname};
+use crate::kir::{Aop, AggKind, Cc, Mode, Op, Pointee, Ty, VId};
+use crate::types::Ty as Src;
 use crate::parser::V;
 
 use super::coll::{elem_size, owns_heap_pub, store_elem};
@@ -72,6 +76,63 @@ impl<'a> Lw<'a> {
         let n = self.emit(Ty::Usize, Op::Const(vs.len() as i128));
         let fat = self.fat_ty();
         Ok(Some((self.emit(fat, Op::Make { variant: None, fields: vec![base, n] }), et)))
+    }
+
+    /// 配列の値 `fat` (`{ptr, len}`、型 `src` は `[T; N]`) の写し (意味の基準 V1: 配列は Copy の値)。値として読む所 (`let`・代入・
+    /// 取り込み・`for v in x`) で呼ぶ。写し先は関数の入口で 1 回取る領域 (読む式の場所ごとに 1 つ) なので、ループで回しても増えない。
+    /// 同じ場所の写しは前の周の写しを上書きするが、前の周の写しを持つ束縛はその周で終わっている (`let` は周ごとに新しく、代入は同じ束縛へ入る)。
+    pub(super) fn array_copy(&mut self, fat: VId, src: &Src, line: usize) -> LR<VId> {
+        self.array_copy_in(fat, src, line, false)
+    }
+
+    /// `array_copy` の、写し先を評価ごとに取る版 (`capture [move x]`: ループで作ったクロージャがそれぞれの写しを持つ)。
+    pub(super) fn array_copy_fresh(&mut self, fat: VId, src: &Src, line: usize) -> LR<VId> {
+        self.array_copy_in(fat, src, line, true)
+    }
+
+    fn array_copy_in(&mut self, fat: VId, src: &Src, line: usize, fresh: bool) -> LR<VId> {
+        let ai = match self.conv_t(src) {
+            Some(Ty::Agg(ai)) if matches!(self.agg_def(ai).kind, AggKind::Array(..)) => ai,
+            _ => return self.err(line, "長さか要素の型が分からない配列の写しは段階 1 の対象外"),
+        };
+        let d = self.agg_def(ai);
+        let AggKind::Array(et, n) = d.kind else { unreachable!() };
+        // 局所の配列の配列は要素を `{ptr, len}` で並べる (集成体 `[[T; M]; N]` の詰めた形と幅が違う)。
+        // 要素の番地を写すだけでは中の配列を共有してしまうので下ろさない。
+        if matches!(et, Ty::Agg(ei) if matches!(self.agg_def(ei).kind, AggKind::Array(..))) {
+            return self.err(line, "配列の配列の写しは段階 1 の対象外 (局所の配列は要素を {ptr, len} で並べ、写すと中の配列を共有する)");
+        }
+        let base = self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
+        let v = self.emit(Ty::Agg(ai), Op::Load(r));
+        let dst = if fresh { self.emit(Ty::Ptr, Op::FrameBytes { size: d.size.max(1) }) } else { super::coll::emit_alloca(self, d.size.max(1)) };
+        store_elem(self, dst, Ty::Agg(ai), v);
+        let len = self.emit(Ty::Usize, Op::Const(n as i128));
+        let fat_t = self.fat_ty();
+        Ok(self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] }))
+    }
+
+    /// 配列の集成体の値 `v` (構造体の欄 `s.arr` の読み) を、局所の配列の形 (`{ptr, len}`) にする。値を関数の入口で取る領域へ置く
+    /// (欄の読みが既に写しなので、置き場は `array_copy` と同じく式の場所ごとに 1 つ)。配列の集成体でなければ `v` のまま。
+    /// 式 `e` が欄の読み (`s.arr`・`self.arr`) のときだけ。配列の配列の要素 (`let r = aa[1]`) は、局所の配列が要素を `{ptr, len}` で
+    /// 並べるのに添字の読みが `[T; M]` の値として読むので、ここで包むと番地を値として読んでしまう (従来どおり下ろしの検査で断る)。
+    pub(super) fn array_to_fat(&mut self, e: &V, v: VId) -> VId {
+        let field = nname(e) == "Field" || (nname(e) == "Path" && crate::check::strs(&nf(e)[0]).len() > 1);
+        let Ty::Agg(ai) = self.vty(v) else { return v };
+        if !field {
+            return v;
+        }
+        let d = self.agg_def(ai);
+        let AggKind::Array(et, n) = d.kind else { return v };
+        // 欄の配列の配列 (`s.grid`) は要素を詰めて持つので、要素を `{ptr, len}` で並べる局所の形にはできない (下ろしの検査で断る)。
+        if matches!(et, Ty::Agg(ei) if matches!(self.agg_def(ei).kind, AggKind::Array(..))) {
+            return v;
+        }
+        let dst = super::coll::emit_alloca(self, d.size.max(1));
+        store_elem(self, dst, Ty::Agg(ai), v);
+        let len = self.emit(Ty::Usize, Op::Const(n as i128));
+        let fat_t = self.fat_ty();
+        self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] })
     }
 
     /// `[e; N]` の値 (`{ptr, len}`)。N は整数リテラル、要素 `e` はスカラー (整数・浮動小数・bool・ptr)。

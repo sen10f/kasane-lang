@@ -1715,7 +1715,8 @@ impl Interp {
                 }
                 return Ok(ok(Val::Unit));
             }
-            "as_slice" | "as_mut_slice" => return Ok(v.clone()),
+            // 配列の借用は見え方 (`View`) で返す (裸の配列は値として渡すと写る。意味の基準 V1)。
+            "as_slice" | "as_mut_slice" => return Ok(Val::View(list, base, base + len)),
             _ => {}
         }
         if let Val::Vec(l) = v {
@@ -1766,7 +1767,11 @@ impl Interp {
         }
         // 本体が Kasane の `core.slice.<name>` (spec/stdlib/core/slice.ksnl): 受け手をそのまま第 1 引数に渡す。
         if let Some(wi) = self.p.funcs.get(&format!("core.slice.{}", name)).copied() {
-            let mut all = vec![v.clone()];
+            // `&mut self` の本体へは場所として渡す (裸の配列で渡すと、本体が `self` を値として渡し直すときに写される。意味の基準 V1)。
+            let selfty = &self.p.defs[wi].params[0].1;
+            let by_mut = tag(selfty) == "ref" && matches!(tel(selfty, 1), V::B(true));
+            let recv = if by_mut && !matches!(v, Val::Ref(_)) { Val::Ref(Rc::new(CellPlace(RefCell::new(v.clone())))) } else { v.clone() };
+            let mut all = vec![recv];
             all.extend(args);
             return self.call_def(wi, all);
         }

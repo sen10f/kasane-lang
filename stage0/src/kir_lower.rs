@@ -1061,11 +1061,15 @@ impl<'a> Lw<'a> {
         }
         if segs.len() == 1 {
             if let Some(s) = self.lookup(&segs[0]) {
-                let v = coll::path_read(self, s);
+                let mut v = coll::path_read(self, s);
                 // Copy でない局所変数の値渡し (move) の注釈 (借用・move の検査用。設計_KIR.md 24 章)。
                 if let Ok(t) = self.src_ty(e) {
                     if !self.src_is_copy(&t) {
                         self.own_emit(&segs[0], s, kir::OwnKind::Consume);
+                    }
+                    // 局所の配列 (`{ptr, len}`) を値として読む: 写す (意味の基準 V1)。添字・`&`・`for` は別の経路で写さない。
+                    if matches!(t, Src::Array(..)) && self.vty(v) == self.fat_ty() {
+                        v = self.array_copy(v, &t, line)?;
                     }
                 }
                 return Ok(v);
@@ -2081,6 +2085,8 @@ impl<'a> Lw<'a> {
                     return self.err(line, "core.iter.range の範囲は同じ整数の型だけ段階 1 の対象");
                 }
                 let Some(v) = self.expr(&f[3])? else { return Ok(St::Div) };
+                // `let a = s.arr`: 局所の配列は `{ptr, len}` で持つ。
+                let v = self.array_to_fat(&f[3], v);
                 // `let h: &dyn Tr = &a`: 宣言の型が `&dyn` なら (番地, vtable の番号) の組にする。
                 let v = if matches!(from_v(&f[2], &Default::default()), Src::Ref(_, ref i, _) if matches!(**i, Src::Dyn(..))) {
                     match self.conv_t(&from_v(&f[2], &Default::default())) {
@@ -2136,6 +2142,7 @@ impl<'a> Lw<'a> {
                 };
                 coll::check_assign(self, s_idx, line)?;
                 let Some(v) = self.expr(&f[1])? else { return Ok(St::Div) };
+                let v = self.array_to_fat(&f[1], v);
                 coll::assign_checked(self, s_idx, v, line)?;
                 // 再代入: move 済みが解け、線形なら新しい値の義務を負う。
                 let linear = self.coll.own_ids.contains_key(&(name.clone(), s_idx)) && self.src_ty(&f[1]).map_or(false, |t| self.src_is_linear(&t, &mut HashSet::new()));

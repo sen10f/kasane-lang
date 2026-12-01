@@ -1361,6 +1361,8 @@ impl<'a> Lw<'a> {
             let Ty::Ref(_, p) = self.vty(last) else {
                 return self.err(line, "フィールドのアドレスが参照でない");
             };
+            // 配列の欄へ局所の配列 (`{ptr, len}`) を入れる: 欄の値へ写す (意味の基準 V1)。
+            let v = self.fat_to_array(v, p.ty());
             if p.ty() != self.vty(v) {
                 return self.err(line, "フィールドへの代入の型が違う");
             }
@@ -1412,6 +1414,8 @@ impl<'a> Lw<'a> {
         let Some(fd) = fs.iter().find(|x| x.name == name) else {
             return self.err(line, format!("フィールド {} がない", name));
         };
+        // 配列の欄へ局所の配列 (`{ptr, len}`) を入れる: 欄の値へ写す (意味の基準 V1)。
+        let newv = self.fat_to_array(newv, fd.ty);
         if self.vty(newv) != fd.ty {
             return self.err(line, format!("フィールド {} への代入の型が違う", name));
         }

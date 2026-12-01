@@ -412,6 +412,10 @@ impl Interp {
                 return self.mk_struct(s.ty.clone(), f);
             }
         }
+        // 配列は値 (意味の基準 V1): 値として読むたびに写す。`&mut` は `Val::Ref` なので写らない。
+        if let Val::Arr(l) = &v {
+            return Val::Arr(crate::value::new_list(l.borrow().iter().map(|x| self.cp(x.clone())).collect()));
+        }
         v
     }
 
@@ -878,6 +882,8 @@ impl Interp {
             }
             "For" => {
                 let it = self.eval(&f[1], sc)?;
+                // `for v in x` (配列の値) は写しを回す (意味の基準 V1)。`&x` / `&mut x` は写さない。
+                let it = if nname(&f[1]) == "Unary" { it } else { self.cp(it) };
                 let it = self.to_iter(&it)?;
                 loop {
                     let o = self.iter_next(&it)?;
@@ -944,7 +950,7 @@ impl Interp {
                 panic(format!("no field {}", name))
             }
             "Index" => {
-                let b = dr(&self.eval(&f[0], sc)?);
+                let b = dr(&self.eval_base(&f[0], sc)?);
                 check_alive(&b)?;
                 let i = match dr(&self.eval(&f[1], sc)?) {
                     Val::Int(x, _) => x,
@@ -959,7 +965,20 @@ impl Interp {
             }
             "Call" => self.e_call(e, sc),
             "MCall" => {
-                let recv = self.eval(&f[0], sc)?;
+                // 受け手が欄の配列 (`self.buf.sub_mut(..)`) なら写さない (値として読むと配列を写し、`&mut self` の書き込みが写しへ行く)。
+                // 受け手は名前と欄だけの経路 (`s.arr`・`self.buf`) のときだけ見る (副作用がないので、場所にできなければ値で読み直してよい)。
+                fn pure_field(e: &V) -> bool {
+                    match nname(e) {
+                        "Path" => strs(&nf(e)[0]).len() > 1,
+                        "Field" => matches!(nname(&nf(e)[0]), "Path" | "Field") && (nname(&nf(e)[0]) == "Path" || pure_field(&nf(e)[0])),
+                        _ => false,
+                    }
+                }
+                let placed = if pure_field(&f[0]) { self.eval_base(&f[0], sc).ok().filter(|b| matches!(b, Val::Arr(_))) } else { None };
+                let recv = match placed {
+                    Some(b) => b,
+                    None => self.eval(&f[0], sc)?,
+                };
                 let name = st(&f[1]);
                 let mut args = vec![];
                 for a in items(&f[2]) {
@@ -1006,6 +1025,8 @@ impl Interp {
         let op = st(&f[0]);
         match op.as_str() {
             "&mut" => return self.eval_place(&f[1], sc),
+            // `&*r` は借り直し: 指す先を写さない (`*r` の値の読みは配列を写す)。
+            "&" if nname(&f[1]) == "Unary" && st(&nf(&f[1])[0]) == "*" => return Ok(dr(&self.eval(&nf(&f[1])[1], sc)?)),
             "&" => return self.eval(&f[1], sc),
             "*" => {
                 let v = self.eval(&f[1], sc)?;
@@ -1292,6 +1313,20 @@ impl Interp {
     }
 
     // ------------------------------------------------------------ 場所・代入
+    /// 添字の対象 (`s.arr[i]` の `s.arr`) を写さずに読む (値として読むと配列を写すので、書き込みが写しへ行き、読みも遅くなる)。
+    fn eval_base(&mut self, e: &V, sc: &Scope) -> Res {
+        if matches!(nname(e), "Path" | "Field" | "Index") {
+            // 場所にできない形 (配列・Vec・構造体の欄でない) は値で読む。
+            // shortcut: 読み直しで添字の式を 2 度評価しうる (`m[f()][0]` で m が配列でないとき)。困ったら場所にできるかを先に型で見る。
+            match self.eval_place(e, sc) {
+                Ok(v) => return Ok(dr(&v)),
+                Err(Ctl::Panic(m)) if m == "bad place" => {}
+                Err(x) => return Err(x),
+            }
+        }
+        self.eval(e, sc)
+    }
+
     pub fn eval_place(&mut self, e: &V, sc: &Scope) -> Res {
         let f = nf(e);
         match nname(e) {
@@ -1328,7 +1363,7 @@ impl Interp {
                 }
             }
             "Index" => {
-                let b = as_raw(&dr(&self.eval(&f[0], sc)?));
+                let b = as_raw(&dr(&self.eval_base(&f[0], sc)?));
                 let i = match dr(&self.eval(&f[1], sc)?) {
                     Val::Int(x, _) => x,
                     _ => return panic("bad index"),
