@@ -131,6 +131,13 @@ fn user_drop_deref_field_index_assignment_drops_the_old_value() {
     all_engines("deref_assign");
 }
 
+/// 一時値の寿命 (D3・D4): `t.mk().id` の一時値は文の終わりまで、`match`・`if let` の対象の一時値 (束縛しなかった部分を含む) は
+/// match の終わり (else の腕・`return`・`break` を含む) まで持つ。腕の束縛は対象の残りより先に捨てる。
+#[test]
+fn user_drop_temporaries_live_to_the_end_of_the_statement_and_the_match() {
+    all_engines("temp_life");
+}
+
 /// `ksn test` も同じ (VM で走る)。
 #[test]
 fn user_drop_ksn_test_runs_the_drop() {

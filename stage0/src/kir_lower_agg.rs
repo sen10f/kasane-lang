@@ -980,8 +980,16 @@ impl<'a> Lw<'a> {
                     return self.err(nline(e), "一時の値のフィールドからの所有物の移動は段階 1 の対象外");
                 }
                 if super::coll::owns(self, self.vty(b)) && super::coll::val_slot(self, &f[0]).is_none() {
+                    // 一時値 (`t.mk().id` の `t.mk()`) は、それを含む文の終わりまで持つ (D3)。
                     let bt = self.vty(b);
-                    super::coll::drop_value(self, b, bt);
+                    match Pointee::of(bt) {
+                        Some(p) => {
+                            let ptr = self.alloca(p);
+                            self.emit(Ty::Unit, Op::Store { ptr, val: b });
+                            super::coll::hold_ref_temp(self, ptr, bt);
+                        }
+                        None => super::coll::drop_value(self, b, bt),
+                    }
                 }
                 Ok(Some(v))
             }
@@ -1824,6 +1832,7 @@ impl<'a> Lw<'a> {
             self.slots = saved.clone();
             // 腕の束縛の入れ物は、判定の前に作る (参照越しの構造体パターンは `pat` の中でこの腕の名前を直接束縛する)。
             self.scopes.push(vec![]);
+            let at = self.coll.owned.len();
             let binds = self.pat(pat, sv, sty, Some(next))?;
             let mut srcs = std::collections::BTreeMap::new();
             if let Some(ss) = &scrut_src {
@@ -1834,7 +1843,7 @@ impl<'a> Lw<'a> {
                 super::coll::bind_owned(self, &n, v, t);
                 self.coll.hint = None;
             }
-            super::coll::scrut_arm(self, &sc, i, pat, sv)?;
+            super::coll::scrut_arm(self, &sc, i, pat, sv, at)?;
             if let Some((n, s)) = &scrut_local {
                 if srcs.values().any(|src| !self.src_is_copy(src)) || (scrut_linear && nname(pat) != "PWild") {
                     self.own_emit(n, *s, crate::kir::OwnKind::Consume);

@@ -158,6 +158,8 @@ pub(crate) struct CollCx {
     pub(crate) hdr_ty: BTreeMap<VId, Ty>,
     /// 構造体のフィールド (場所) を `match` の対象として読んだ直後か (`scrut_begin` が読んで下ろす)。値は移していない。
     pub(crate) peek_field: bool,
+    /// `scrut_arm` の間だけ `Some`: 腕の束縛より前の、所有の登録の位置 (束縛しなかった対象の部分をここへ入れて腕の終わりまで持つ)。
+    scrut_defer: Option<usize>,
     /// 下ろしたクロージャの式 ID → (取り込みの値, その型)。`closure_kind_from_table` が読む。
     pub(crate) caps: BTreeMap<u32, (Vec<VId>, Vec<Ty>)>,
     /// 添字式 `v[i]` (所有物を持つ要素の Vec) の木の番地 → 要素の借用を持つスロット。`elem_prep` が作り、
@@ -1313,18 +1315,38 @@ pub(crate) fn pat_moves_owned(lw: &Lw, p: &V, t: Ty) -> LR<bool> {
     Ok(pat_cover(lw, p, t)? == Cover::All)
 }
 
-/// 腕 `i` の頭 (パターンが当たった後): 所有していて、この腕が所有物を束縛しないなら、対象の値を丸ごと解放する。
-pub(crate) fn scrut_arm(lw: &mut Lw, sc: &Option<Scrut>, i: usize, pat: &V, sv: VId) -> LR<()> {
+/// 腕 `i` の頭 (パターンが当たった後): 所有していて、この腕が所有物を束縛しないなら対象の値を丸ごと、束縛するなら束縛しなかった部分を、
+/// 腕の終わり (= match の終わり) まで持つ (D4)。`at` は腕のスコープを開いたときの所有の登録の数 (腕の束縛より前に入れ、束縛の後に捨てる)。
+pub(crate) fn scrut_arm(lw: &mut Lw, sc: &Option<Scrut>, i: usize, pat: &V, sv: VId, at: usize) -> LR<()> {
     if let Some(sc) = sc {
         if sc.owned {
-            if sc.covers[i] == Cover::No {
-                drop_value(lw, sv, sc.t);
+            lw.coll.scrut_defer = Some(at);
+            let r = if sc.covers[i] == Cover::No {
+                drop_or_defer(lw, sv, sc.t);
+                Ok(())
             } else {
-                drop_unbound(lw, pat, sv, sc.t)?;
-            }
+                drop_unbound(lw, pat, sv, sc.t)
+            };
+            lw.coll.scrut_defer = None;
+            r?;
         }
     }
     Ok(())
+}
+
+/// `scrut_arm` の間は、捨てる値 `v` を腕のスコープに (腕の束縛より前に) 登録して腕の終わりに捨てる。それ以外はその場で捨てる。
+fn drop_or_defer(lw: &mut Lw, v: VId, t: Ty) {
+    let (Some(at), Some(_)) = (lw.coll.scrut_defer, lw.cur) else {
+        return drop_value(lw, v, t);
+    };
+    if !owns_heap(lw, t) {
+        return;
+    }
+    // 腕の中の経路 (腕の終わり・腕の中からの脱出) は、どれも腕の頭のこの値の後なので、印なしの値のまま持てる。
+    let scope = lw.scopes.len() - 1;
+    lw.coll.owned.insert(at, (scope, Owned::Tmp(v)));
+    // 後から入れたものを後ろに置く (後入れ先出しで、先に入れたものほど後に捨てる)。
+    lw.coll.scrut_defer = Some(at + 1);
 }
 
 /// パターン `p` が当たった所有物を持つ値 `v` (型 `t`) のうち、パターンが名前に束縛しなかった所有物を解放する
@@ -1336,7 +1358,7 @@ pub(crate) fn drop_unbound(lw: &mut Lw, p: &V, v: VId, t: Ty) -> LR<()> {
     let line = nline(p);
     match nname(p) {
         "PBind" => {}
-        "PWild" | "PLit" | "PPath" => drop_value(lw, v, t),
+        "PWild" | "PLit" | "PPath" => drop_or_defer(lw, v, t),
         "PTuple" | "PStruct" => {
             let Ty::Agg(i) = t else { return lw.err(line, "パターンの対象が集成体でない") };
             let d = lw.aggs.borrow().defs[i as usize].clone();
@@ -1370,7 +1392,7 @@ pub(crate) fn drop_unbound(lw: &mut Lw, p: &V, v: VId, t: Ty) -> LR<()> {
                 let fv = lw.emit(f.ty, Op::Field { a: v, off: f.off });
                 match sp {
                     Some(sp) => drop_unbound(lw, sp, fv, f.ty)?,
-                    None => drop_value(lw, fv, f.ty),
+                    None => drop_or_defer(lw, fv, f.ty),
                 }
             }
         }
