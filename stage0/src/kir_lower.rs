@@ -1377,7 +1377,26 @@ impl<'a> Lw<'a> {
                 Ok(Some(self.emit(Ty::Bool, Op::Not(a))))
             }
             "&" | "&mut" => self.addr_of(e),
-            "*" => self.deref(e),
+            "*" => {
+                let Some(v) = self.deref(e)? else { return Ok(None) };
+                // 配列の参照外し (`*r`) を値として読む: 写す (意味の基準 V1。`&*r`・`(*r)[i]` はこの経路を通らない)。
+                if let Some(t @ Src::Array(_, Some(n))) = self.deref_src(e) {
+                    let fat = if self.vty(v) == self.fat_ty() {
+                        Some(v)
+                    } else if self.vty(v) == Ty::Ptr {
+                        // `&[T; N]` の引数は番地だけで持つ: 長さを足して `{ptr, len}` にする。
+                        let len = self.emit(Ty::Usize, Op::Const(n as i128));
+                        let ft = self.fat_ty();
+                        Some(self.emit(ft, Op::Make { variant: None, fields: vec![v, len] }))
+                    } else {
+                        None
+                    };
+                    if let Some(fat) = fat {
+                        return Ok(Some(self.array_copy(fat, &t, line)?));
+                    }
+                }
+                Ok(Some(v))
+            }
             other => self.err(line, format!("単項演算子 {} は段階 1 の対象外", other)),
         }
     }

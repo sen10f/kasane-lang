@@ -40,6 +40,14 @@ If you use a feature that cannot be lowered to a native executable, or the requi
 
 `ksn test --both` also uses the bundle when the comparison through LLVM is not possible. In that case, the comparison target is the runtime bundled with the interpreter, not native machine code.
 
+## Copying arrays
+
+An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v in x`, `*r`, and moving it into or out of a struct field all make a copy (the same in all three engines). Remaining limitations:
+
+- A whole copy of a local array of arrays (`let bb = aa` with `aa: [[u64; 2]; 2]`) cannot be lowered to KIR. `ksn run` prints the reason and runs it on the tree walker, and `ksn build --release` fails with E9040 (even when nothing is modified).
+- Arrays placed in tuples, Option, arguments, return values, `Vec.push` or `clone`, and writes to an array field of a struct inside an array (`os[i].inner.arr[j] = v`) cannot be lowered to KIR either, with the same tree-walker fallback and E9040.
+- Creating a `capture [move x]` closure inside a loop grows the copy area by one per iteration (it is not returned until the function exits).
+
 ## spawn failure
 
 When `std.thread.spawn` fails because a thread cannot be created, native and the VM do not return `Err(SpawnError)`; they stop the program with a `spawn failed: ...` panic (exit code 101). Only the tree walker (`--engine=tree`) can return the closure.

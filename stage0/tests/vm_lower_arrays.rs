@@ -356,3 +356,187 @@ end t.main
     let out = text(&b.stdout) + &text(&b.stderr);
     assert!(!b.status.success() && out.contains("E9040"), "ネイティブが E9040 にならない: {}", out);
 }
+
+/// 参照外し `*r` で読む配列も写しになる (`let a = *r`・`y = *r`・`capture [&x]` の中の `*x`・`&[T; N]` の引数の `*p`)。
+/// 以前は VM・ネイティブで元と記憶を共有し (`a[0] = 9` で `x[0]` も 9)、`&[T; N]` の引数の `*p` は下ろしの内部 panic だった。
+#[test]
+fn array_copy_through_deref() {
+    copy_case(
+        "arr_copy_deref",
+        r#"fn t.median(p: &[u64; 3]) -> u64 uses [] panics may
+    let mut c = *p
+    c[0usize] = 0u64
+    c[0usize] + c[1usize]
+end t.median
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut x = [1u64, 2u64, 3u64]
+    let r = &x
+    let mut a = *r
+    a[0usize] = 9u64
+    t.show("a0", a[0usize])
+    t.show("x0", x[0usize])
+    let pm = &mut x
+    let mut b = *pm
+    b[1usize] = 8u64
+    t.show("x1", x[1usize])
+    t.show("b1", b[1usize])
+    let r2 = &x
+    let mut y = [0u64, 0u64, 0u64]
+    y = *r2
+    y[0usize] = 5u64
+    t.show("x0", x[0usize])
+    let c = fn() -> u64 capture [&x] {
+        let mut q = *x
+        q[1usize] = 70u64
+        q[1usize] + x[1usize]
+    }
+    t.show("c", c())
+    t.show("x1", x[1usize])
+    let m = [9u64, 1u64, 5u64]
+    t.show("med", t.median(&m))
+    t.show("m0", m[0usize])
+    Ok(())
+end t.main
+"#,
+        "a0=9 x0=1 x1=2 b1=8 x0=1 c=72 x1=2 med=1 m0=9",
+    );
+}
+
+/// 大きな配列の写し (要素 20 万個)。以前は集成体として丸ごと読み書きしたので、VM はスロットの上限で退避し、
+/// ネイティブ (release) は不正な LLVM IR で E9040 になっていた。いまは小さなループで写す。
+#[test]
+fn large_array_copy() {
+    copy_case(
+        "arr_copy_large",
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut x = [0u64; 200000]
+    let mut i = 0u64
+    let mut s = 0u64
+    while i < 3u64 {
+        let mut c = x
+        c[1usize] = i
+        x[0usize] = x[0usize] + 1u64
+        s = s + c[0usize] + c[1usize] + c[199999usize]
+        i = i + 1u64
+    }
+    t.show("s", s)
+    t.show("x1", x[1usize])
+    Ok(())
+end t.main
+"#,
+        "s=6 x1=0",
+    );
+}
+
+/// 入れ子の欄の配列への書き込み (`o.inner.arr[i] = v`・`&mut self` のメソッドの中の `self.inner.arr[i] = v`・`r.inner.arr[i]`)。
+#[test]
+fn array_nested_field_writes() {
+    copy_case(
+        "arr_nested_field_writes",
+        r#"type t.S derive [Clone, Copy]
+    arr: [u64; 3]
+    k: u64
+end t.S
+
+type t.O derive [Clone, Copy]
+    inner: t.S
+end t.O
+
+fn t.S.set0(self: &mut t.S) -> () uses [] panics may
+    self.arr[0usize] = 60u64
+end t.S.set0
+
+fn t.O.set1(self: &mut t.O) -> () uses [] panics may
+    self.inner.arr[1usize] = 61u64
+    self.inner.k = 9u64
+end t.O.set1
+
+fn t.put(r: &mut t.O) -> () uses [] panics may
+    r.inner.arr[2usize] = 62u64
+end t.put
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut s = t.S { arr: [1u64, 2u64, 3u64], k: 0u64 }
+    s.set0()
+    t.show("s0", s.arr[0usize])
+    let mut o = t.O { inner: s }
+    let r = &mut o
+    r.inner.arr[0usize] = 50u64
+    t.show("o0", o.inner.arr[0usize])
+    t.put(&mut o)
+    t.show("o2", o.inner.arr[2usize])
+    o.set1()
+    t.show("o1", o.inner.arr[1usize])
+    t.show("k", o.inner.k)
+    o.inner.arr[2usize] = 5u64
+    t.show("o2", o.inner.arr[2usize])
+    t.show("s2", s.arr[2usize])
+    Ok(())
+end t.main
+"#,
+        "s0=60 o0=50 o2=62 o1=61 k=9 o2=5 s2=3",
+    );
+}
+
+/// 木走査の出力が Rust の意味の値 `want` になることを見る (VM・ネイティブが下ろせない形。既定の `ksn run` もこの木走査へ退避する)。
+fn tree_case(name: &str, body: &str, want: &str) {
+    let src = format!("{}{}", body, SHOW);
+    let t = Tmp::new(name, &src);
+    for args in [&["run", "--engine=tree"][..], &["run"][..]] {
+        let o = run(args, &t.0);
+        assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", args, text(&o.stdout), text(&o.stderr));
+        assert_eq!(text(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "), want, "{}: {:?}", name, args);
+    }
+}
+
+/// 木走査: 配列の中の構造体の欄の配列への書き込み (`os[1].inner.arr[0] = v`)、`&mut self` のメソッドの中の
+/// `self.inner.arr[1] = v` と `self.inner.arr.sort()`、添字を通る受け手のメソッド (`ss[0].arr.reverse()`)。
+/// 配列を値として読むと写すようにしたとき、場所の土台まで値として読んで写しへ書き、黙って消えていた。
+#[test]
+fn tree_nested_field_array_places() {
+    tree_case(
+        "tree_nested_field_places",
+        r#"type t.I derive [Clone, Copy]
+    arr: [u64; 3]
+end t.I
+
+type t.O derive [Clone, Copy]
+    inner: t.I
+    k: u64
+end t.O
+
+fn t.O.bump(self: &mut t.O) -> () uses [] panics may
+    self.inner.arr[1usize] = 60u64
+end t.O.bump
+
+fn t.O.srt(self: &mut t.O) -> () uses [] panics never
+    self.inner.arr.sort()
+end t.O.srt
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut o = t.O { inner: t.I { arr: [3u64, 2u64, 1u64] }, k: 0u64 }
+    let mut a = o.inner.arr
+    a[0usize] = 9u64
+    t.show("o0", o.inner.arr[0usize])
+    o.srt()
+    t.show("srt", o.inner.arr[0usize])
+    let mut os = [o, o]
+    let mut d = os[0usize].inner.arr
+    d[0usize] = 4u64
+    t.show("os00", os[0usize].inner.arr[0usize])
+    os[1usize].inner.arr[0usize] = 5u64
+    t.show("os10", os[1usize].inner.arr[0usize])
+    t.show("os00", os[0usize].inner.arr[0usize])
+    o.bump()
+    t.show("ob1", o.inner.arr[1usize])
+    let mut ss = [o.inner, o.inner]
+    ss[0usize].arr.reverse()
+    t.show("ss00", ss[0usize].arr[0usize])
+    t.show("ss10", ss[1usize].arr[0usize])
+    Ok(())
+end t.main
+"#,
+        "o0=3 srt=1 os00=1 os10=5 os00=1 ob1=60 ss00=3 ss10=1",
+    );
+}

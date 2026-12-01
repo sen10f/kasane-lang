@@ -24,6 +24,9 @@ fn elem_ok(lw: &Lw, t: Ty) -> bool {
     t.is_int() || t.is_float() || matches!(t, Ty::Bool | Ty::Ptr) || (matches!(t, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..)) && !owns_heap_pub(lw, t))
 }
 
+/// これ以下の大きさ (バイト) の配列の写しは集成体として 1 回で読み書きする (それより大きいものはループで写す)。
+const SMALL_COPY: u32 = 64;
+
 /// 要素 `size` バイトを `n` 個並べた領域の大きさ。`FrameBytes` の幅 (u32) に入らないときは `None` (溢れで panic させない)。
 fn frame_bytes(size: u32, n: u64) -> Option<u32> {
     u32::try_from(n.checked_mul(size as u64)?).ok()
@@ -103,10 +106,46 @@ impl<'a> Lw<'a> {
             return self.err(line, "配列の配列の写しは段階 1 の対象外 (局所の配列は要素を {ptr, len} で並べ、写すと中の配列を共有する)");
         }
         let base = self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
-        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
-        let v = self.emit(Ty::Agg(ai), Op::Load(r));
         let dst = if fresh { self.emit(Ty::Ptr, Op::FrameBytes { size: d.size.max(1) }) } else { super::coll::emit_alloca(self, d.size.max(1)) };
-        store_elem(self, dst, Ty::Agg(ai), v);
+        if d.size <= SMALL_COPY {
+            let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
+            let v = self.emit(Ty::Agg(ai), Op::Load(r));
+            store_elem(self, dst, Ty::Agg(ai), v);
+        } else {
+            // 大きな配列は集成体として丸ごと読まない (VM は要素ごとのスロットを取って上限を超え、LLVM は幅 N の整数を読む)。
+            // スカラーの要素はその幅で、集成体の要素はバイトで、小さなループで写す。
+            let w = match (et, elem_size(self, et)) {
+                (Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..), _) | (_, None) => 1,
+                (_, Some(s)) => s,
+            };
+            let ut = match w {
+                8 => Ty::U64,
+                4 => Ty::U32,
+                2 => Ty::U16,
+                _ => Ty::U8,
+            };
+            let w = if ut == Ty::U8 { 1 } else { w };
+            let count = self.emit(Ty::Usize, Op::Const((d.size / w) as i128));
+            let zero = self.emit(Ty::Usize, Op::Const(0));
+            let (hb, hp) = self.new_block(&[Ty::Usize]);
+            let (bb, _) = self.new_block(&[]);
+            let (xb, _) = self.new_block(&[]);
+            self.goto(hb, vec![zero]);
+            self.cur = Some(hb);
+            let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: hp[0], b: count });
+            self.branch(c, (bb, vec![]), (xb, vec![]));
+            self.cur = Some(bb);
+            let k = self.emit(Ty::Usize, Op::Const(w as i128));
+            let off = self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hp[0], b: k });
+            let sp = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+            let x = self.emit(ut, Op::MemLoad { p: sp, off: 0 });
+            let dp = self.emit(Ty::Ptr, Op::PtrAdd { p: dst, off });
+            self.emit(Ty::Unit, Op::MemStore { ty: ut, p: dp, off: 0, v: x });
+            let one = self.emit(Ty::Usize, Op::Const(1));
+            let next = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: hp[0], b: one });
+            self.goto(hb, vec![next]);
+            self.cur = Some(xb);
+        }
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
         let fat_t = self.fat_ty();
         Ok(self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] }))

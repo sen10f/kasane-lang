@@ -2987,7 +2987,7 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
             Some(Kind::Vec(Some(elem))) => return Ok((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let n = lw.coll.arr_len[&s];
+                let Some(&n) = lw.coll.arr_len.get(&s) else { return lw.err(line, "長さの分からない配列の番地の添字は段階 1 の対象外") };
                 return Ok((Seq::Ptr(slot_ptr, n), elem));
             }
             // スロットが fat への参照なら、ロードして fat 値を得る。
@@ -3333,7 +3333,7 @@ fn for_expr_in(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let n = lw.coll.arr_len[&s];
+                let Some(&n) = lw.coll.arr_len.get(&s) else { return lw.err(line, "長さの分からない配列の番地の反復は段階 1 の対象外") };
                 Some((Seq::Ptr(slot_ptr, n), elem))
             }
             // スロットが fat への参照なら、ロードして fat 値を得る。
@@ -3585,7 +3585,7 @@ pub(crate) fn iter_source(lw: &mut Lw, it: &V) -> LR<Option<(Seq, Ty)>> {
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
-                let n = lw.coll.arr_len[&s];
+                let Some(&n) = lw.coll.arr_len.get(&s) else { return Ok(None) };
                 Some((Seq::Ptr(slot_ptr, n), elem))
             }
             Some(Kind::Slice(Some(elem))) => {

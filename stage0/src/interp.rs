@@ -966,11 +966,20 @@ impl Interp {
             "Call" => self.e_call(e, sc),
             "MCall" => {
                 // 受け手が欄の配列 (`self.buf.sub_mut(..)`) なら写さない (値として読むと配列を写し、`&mut self` の書き込みが写しへ行く)。
-                // 受け手は名前と欄だけの経路 (`s.arr`・`self.buf`) のときだけ見る (副作用がないので、場所にできなければ値で読み直してよい)。
+                // 受け手は名前・欄・添字 (リテラルか名前) だけの経路 (`s.arr`・`self.buf`・`ss[0].arr`) のときだけ見る
+                // (副作用がないので、場所にできなければ値で読み直してよい)。
                 fn pure_field(e: &V) -> bool {
+                    fn pure(e: &V) -> bool {
+                        match nname(e) {
+                            "Path" => true,
+                            "Field" => pure(&nf(e)[0]),
+                            "Index" => pure(&nf(e)[0]) && matches!(nname(&nf(e)[1]), "Lit" | "Path"),
+                            _ => false,
+                        }
+                    }
                     match nname(e) {
                         "Path" => strs(&nf(e)[0]).len() > 1,
-                        "Field" => matches!(nname(&nf(e)[0]), "Path" | "Field") && (nname(&nf(e)[0]) == "Path" || pure_field(&nf(e)[0])),
+                        "Field" | "Index" => pure(e),
                         _ => false,
                     }
                 }
@@ -1356,7 +1365,8 @@ impl Interp {
                 Ok(Val::Ref(Rc::new(CellPlace(RefCell::new(v)))))
             }
             "Field" => {
-                let b = dr(&self.eval(&f[0], sc)?);
+                // 土台も場所として辿る (値として読むと Copy の構造体と中の配列を写し、書き込みが写しへ行く。意味の基準 V1)。
+                let b = dr(&self.eval_base(&f[0], sc)?);
                 match b {
                     Val::Struct(x) => Ok(Val::Ref(Rc::new(FieldPlace(x, st(&f[1]))))),
                     _ => panic("bad place"),
