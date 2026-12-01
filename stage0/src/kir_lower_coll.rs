@@ -2103,15 +2103,33 @@ pub(crate) fn generic_call_with(lw: &mut Lw, e: &V, di: usize, recv: Option<(VId
                 return lw.err(line, "型引数に渡せるのは捕獲のないクロージャ (段階 1) だけ");
             };
             if let Kind::Closure { caps, .. } = &kd {
-                let held: Vec<VId> = caps.iter().copied().filter(|c| lw.coll.cap_holds.contains_key(c) && !lw.coll.once_flags.contains_key(c)).collect();
+                let held: Vec<VId> = caps.iter().copied().filter(|c| lw.coll.cap_holds.contains_key(c)).collect();
                 if !held.is_empty() && !matches!(from_v(pt, &tnames), Src::Ref(..)) {
-                    // FnOnce の境界なら、呼び先の `f()` の終わりで捨てるのが基準。呼び出しの後では遅いので断る。
-                    // 戻り値がクロージャを含みうるなら、呼び出しの後では早すぎるので断る。
-                    let once = cd.generics.iter().any(|x| x.1 == g && format!("{:?}", x.2).contains("core.ops.FnOnce"));
-                    if once || format!("{:?}", cd.ret).contains(&format!("\"{}\"", g)) {
-                        return lw.err(line, format!("手書きの Drop を含む値を取り込んだクロージャを {} へ値で渡す形 (FnOnce の境界・戻り値に含む) は段階 1 の対象外", cd.name));
+                    let (other, calls, sure) = cd.body.as_ref().map_or((true, 0, false), |b| closure_param_uses(b, pn));
+                    // 呼び先がさらに値で渡す (転送する)・取り込むと、捨てる時点は転送先が決めるので、呼び出しの後では合わない。
+                    if other {
+                        return lw.err(line, format!("手書きの Drop を含む値を取り込んだクロージャを値で受けた {} が、呼ぶ以外に使う (転送・取り込み) 形は段階 1 の対象外", cd.name));
                     }
-                    by_val_caps.extend(held);
+                    if held.iter().any(|c| lw.coll.once_flags.contains_key(c)) {
+                        // FnOnce のクロージャ: 必ず呼ぶなら本体が取り込みを消費する (呼ぶ直前に印を落とす従来の経路)。
+                        // 一度も呼ばないなら呼び先の終わりに捨てる (印を落とさず呼び出しの後に捨てる)。呼ぶとは限らないなら断る。
+                        if calls == 0 {
+                            for c in &held {
+                                lw.coll.once_flags.remove(c);
+                            }
+                            by_val_caps.extend(held);
+                        } else if !sure {
+                            return lw.err(line, format!("手書きの Drop を含む値を取り込んだ FnOnce のクロージャを、必ず呼ぶとは限らない {} へ値で渡す形は段階 1 の対象外", cd.name));
+                        }
+                    } else {
+                        // FnOnce の境界なら、呼び先の `f()` の終わりで捨てるのが基準。呼び出しの後では遅いので断る。
+                        // 戻り値がクロージャを含みうるなら、呼び出しの後では早すぎるので断る。
+                        let once = cd.generics.iter().any(|x| x.1 == g && format!("{:?}", x.2).contains("core.ops.FnOnce"));
+                        if (once && calls > 0) || format!("{:?}", cd.ret).contains(&format!("\"{}\"", g)) {
+                            return lw.err(line, format!("手書きの Drop を含む値を取り込んだクロージャを {} へ値で渡す形 (FnOnce の境界・戻り値に含む) は段階 1 の対象外", cd.name));
+                        }
+                        by_val_caps.extend(held);
+                    }
                 }
             }
             bound.insert(g, kd);
@@ -2177,6 +2195,53 @@ pub(crate) fn generic_call_with(lw: &mut Lw, e: &V, di: usize, recv: Option<(VId
     let r = lw.emit(ret, Op::Call { callee: key, args: vals });
     drop_closure_caps(lw, &by_val_caps);
     Ok(Some(r))
+}
+
+/// 呼び先の本体 `body` での、値で受けたクロージャの引数 `pn` の使われ方: (呼ぶ以外の使用があるか, 呼ぶ所の数,
+/// 本体の一番外側の文で必ず呼ぶか)。`return`・`?` があれば必ず呼ぶとはみなさない。名前の隠しは見ない (保守側)。
+fn closure_param_uses(body: &V, pn: &str) -> (bool, usize, bool) {
+    fn is_pn(e: &V, pn: &str) -> bool {
+        nname(e) == "Path" && strs(&nf(e)[0]).as_slice() == [pn]
+    }
+    fn mentions(e: &V, pn: &str) -> bool {
+        match e {
+            V::S(s) => s == pn,
+            V::L(xs) | V::Node(_, xs, ..) => xs.iter().any(|x| mentions(x, pn)),
+            _ => false,
+        }
+    }
+    fn walk(e: &V, pn: &str, st: &mut (bool, usize, bool)) {
+        match e {
+            V::Node(k, f, ..) => {
+                match *k {
+                    "Return" | "Try" => st.2 = true,
+                    "Path" if is_pn(e, pn) => st.0 = true,
+                    "Call" if is_pn(&f[0], pn) => {
+                        st.1 += 1;
+                        f[1..].iter().for_each(|x| walk(x, pn, st));
+                        return;
+                    }
+                    "Closure" if mentions(e, pn) => st.0 = true,
+                    _ => {}
+                }
+                f.iter().for_each(|x| walk(x, pn, st));
+            }
+            V::L(xs) => xs.iter().for_each(|x| walk(x, pn, st)),
+            _ => {}
+        }
+    }
+    let mut s = (false, 0, false);
+    walk(body, pn, &mut s);
+    let top = nname(body) == "Block"
+        && items(&nf(body)[0]).iter().any(|x| match nname(x) {
+            "ExprStmt" => is_pn_call(&nf(x)[0], pn),
+            "Let" => nf(x).get(3).map_or(false, |i| is_pn_call(i, pn)),
+            _ => false,
+        });
+    fn is_pn_call(e: &V, pn: &str) -> bool {
+        nname(e) == "Call" && is_pn(&nf(e)[0], pn)
+    }
+    (s.0, s.1, top && !s.2)
 }
 
 /// 関数の項目 (`t.loud` のような名前) の、クロージャとしての種類。取り込みはなく、鍵は関数の名前。
