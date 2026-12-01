@@ -73,3 +73,40 @@ FZB_MSG=1 ...   # 診断コードにメッセージ (90 字) を付ける
   `stage0/tests/data/unsound/` に (横の `.expect` に `expect: Exxxx` を書いて) 足し、`stage0/tests/check_diag.rs` の `KNOWN_HOLES` へ載せる。
 - タグの `A1` / `A2` は修正プランの既知の穴 (ヘッダ照合・セッタ)。新しい穴の判定からは除く。
 - 並列度は 8 まで。
+
+## fuzz3 (木走査・VM・ネイティブの差分)
+
+`fuzz3.py` は分野ごとの生成器 `gen3/<area>.py` が出す断片を 1〜3 個まとめて `t.main` にし、
+`ksn fix` → `ksn fmt` → `ksn check` を通ったものを 3 つの実行系で走らせて比べる。基準は木走査。
+
+```sh
+# WSL で
+python3 -I tools/fuzz/fuzz3.py --ksn ~/ksn-target/<worktree>/release/ksn --seed 1 --count 200 --jobs 8 --keep-going
+python3 -I tools/fuzz/fuzz3.py ... --areas droporder,closures   # 分野を絞る
+python3 -I tools/fuzz/fuzz3.py ... --seed 1 --start 17 --count 1  # (seed, 番号) の 1 本を再現 (分野の集合も同じにする)
+python3 -I tools/fuzz/fuzz3.py --self-test                       # 判定の自己確認
+```
+
+- 実行系: `ksn run --engine=tree`・`ksn run --engine=vm`・`ksn build --release` で作った `target/release/t`。
+- 比べるもの: 終了コード・stdout・stderr の `panic:` / `Error:` で始まる行。走った実行系どうしの違いはすべて食い違い。
+  ネイティブのビルドが E9040 以外で失敗したものも食い違い (`build_error`) に数える。
+- 断りは食い違いではない: VM は stderr に `vm engine skipped` (終了コード 1)、ネイティブはビルド出力に E9040。
+- 木走査だけが時間切れ (`--timeout`、既定 30 秒) で VM とネイティブが終わったものは `tree_timeout` (既知の木走査の停止) として別に数える。
+- `ksn check` に通らないものは分野ごとの `check_fail` (生成器の質) で、最初の診断コードを数える。
+- 食い違いは `--out` (既定 `tools/fuzz/found3/`、gitignore) の `<seed>-<番号>/` に `program.ksnl`・`kasane.toml`・`result.json`
+  (各実行系の rc・stdout・stderr の末尾、断片そのもの) を書き、縮小した `min.ksnl` と `min.json` を足す。
+  縮小は断片 → 本体の 1 行 → 最上位定義 1 つの順に消し、最初の食い違い (同じ 2 者・同じ欄) が残る消し方だけ採る (`--min-tries` 回まで)。
+- `--keep-going` が無いと最初の食い違いで止める。
+
+### 生成器の約束 (`gen3/<area>.py`)
+
+```python
+def gen(rng, uid):  # rng: random.Random、uid: 'a3' のような短い一意の文字列
+    return {'defs': str, 'body': [str, ...], 'unsafe': bool}
+```
+
+- `defs`: 最上位の定義 (空行 1 つで区切る)。名前はすべて `t.<uid>_` で始める。型・enum・trait・const・static の
+  `t.a3_P` は命名規則に通らないので、ドライバが `t.A3P` に書き換える (関数 `t.a3_sum` はそのまま)。
+- `body`: `t.main` の本体の文を 1 行ずつ (字下げなし)。値・Drop やロックの順序は `std.io.print_line(..)?` で出す。局所変数も `<uid>_` で始める。
+- `unsafe`: unsafe ブロックを使うなら True (`kasane.toml` に `[unsafe] modules = ["t"]` を足す)。
+- 読み込みに失敗した分野は報告して飛ばし、`gen` の例外は `generr` に数える。

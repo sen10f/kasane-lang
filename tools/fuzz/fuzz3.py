@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""fuzz3: 木走査・VM・ネイティブの 3 つの実行系を比べる差分ファジング。
+
+生成器は tools/fuzz/gen3/<area>.py に置き、gen(rng, uid) -> {'defs', 'body', 'unsafe'} を定義する。
+1〜3 個の断片を t.main にまとめ、ksn fix → ksn fmt → ksn check を通ったものを
+`ksn run --engine=tree` / `ksn run --engine=vm` / `ksn build --release` の実行ファイルで走らせ、
+終了コード・stdout・stderr の panic 行 ('panic:' / 'Error:') を比べる。基準は木走査。
+標準ライブラリのみ (python3 -I で動く)。
+"""
+import argparse
+import importlib.util
+import itertools
+import json
+import multiprocessing
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GEN_DIR = os.path.join(HERE, "gen3")
+# CPU 10/11 は不安定なので避ける (fuzz.py と同じ)。taskset が無い環境ではそのまま起動する。
+TASKSET = ["taskset", "-c", "0-9,12-31"] if shutil.which("taskset") else []
+ENGINES = ("tree", "vm", "native")
+TOML = '[package]\nname = "t"\nversion = "0.1.0"\nedition = 1\nentry = "t.main"\n'
+TOML_UNSAFE = '\n[unsafe]\nmodules = ["t"]\n'
+# 手書き Drop があるのに KIR に下ろせないとき、tree も vm も KIR で走らせられず rc=1 で断る。
+KIR_REFUSAL = "which only the KIR engine runs"
+DIAG_RE = re.compile(r"\b([EW]\d{4})\b")
+
+# ワーカーごとの設定 (initializer で埋める)
+CFG = {}
+GENS = {}
+
+
+def load_generators(gen_dir, want=None):
+    """gen3/*.py を 1 本ずつ読み込む。1 本の失敗で他を止めない。(gens, errors) を返す。"""
+    gens, errors = {}, {}
+    if not os.path.isdir(gen_dir):
+        return gens, errors
+    for fn in sorted(os.listdir(gen_dir)):
+        if not fn.endswith(".py") or fn.startswith("_"):
+            continue
+        area = fn[:-3]
+        if want and area not in want:
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("gen3_" + area, os.path.join(gen_dir, fn))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if not callable(getattr(mod, "gen", None)):
+                raise AttributeError("gen(rng, uid) がない")
+            gens[area] = mod.gen
+        except Exception as e:  # 作りかけの生成器もある
+            errors[area] = "%s: %s" % (type(e).__name__, e)
+    return gens, errors
+
+
+def sh(cmd, cwd, timeout):
+    """(rc, stdout, stderr) を返す。時間切れは rc=None。"""
+    try:
+        p = subprocess.run(TASKSET + cmd, cwd=cwd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        return None, (e.stdout or b"").decode(errors="replace"), (e.stderr or b"").decode(errors="replace")
+    return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
+
+
+# ---- 断片 → プログラム ----
+
+def split_defs(defs):
+    """defs を空行で区切った最上位定義の並びにする。"""
+    return [d.strip("\n") for d in re.split(r"\n\s*\n", defs or "") if d.strip()]
+
+
+def make_snippets(seed, idx, areas):
+    """(seed, idx) から断片を決める。断片ごとに別の乱数を使い、縮小で断片を消しても他は変わらない。"""
+    rng = random.Random("%d-%d" % (seed, idx))
+    snips = []
+    for j in range(rng.randint(1, 3)):
+        area = rng.choice(areas)
+        uid = "%s%d" % ("abc"[j], idx % 1000)
+        try:
+            s = GENS[area](random.Random("%d-%d-%d" % (seed, idx, j)), uid)
+            snips.append({"area": area, "uid": uid, "defs": split_defs(s.get("defs", "")),
+                          "body": [l for l in s.get("body", []) if l.strip()],
+                          "unsafe": bool(s.get("unsafe"))})
+        except Exception:
+            snips.append({"area": area, "gen_error": traceback.format_exc(limit=3)})
+    return snips
+
+
+def render(snips):
+    parts = [d for s in snips for d in s["defs"]]
+    body = ["    " + l for s in snips for l in s["body"]]
+    main = ("fn t.main() -> Result<(), std.io.Error> uses [] panics may\n"
+            + "".join(l + "\n" for l in body) + "    Ok(())\nend t.main\n")
+    src = "\n\n".join(parts + [main])
+    # 型・enum・trait・const・static の名前 t.a3_P は命名規則 (E0010) に通らないので t.A3P に直す。
+    # uid は「英小文字 1 字 + 数字」なので、大文字にすると UpperCamelCase にも SCREAMING_SNAKE_CASE にもなる。
+    for s in snips:
+        src = re.sub(r"\bt\.%s_(?=[A-Z])" % s["uid"], "t." + s["uid"].upper(), src)
+    toml = TOML + (TOML_UNSAFE if any(s["unsafe"] for s in snips) else "")
+    return src, toml
+
+
+# ---- 実行 ----
+
+def panic_lines(err):
+    # 番地 (0x...) は実行系ごと・実行ごとに違うので伏せて比べる
+    return [re.sub(r"0x[0-9a-fA-F]+", "0x_", l.strip()) for l in err.splitlines()
+            if l.strip().startswith(("panic:", "Error:"))]
+
+
+def tail(s, n=40):
+    return "\n".join(s.splitlines()[-n:])
+
+
+def run_program(snips):
+    """断片から作ったパッケージを検査し 3 実行系で走らせる。結果の dict を返す。"""
+    ksn, to = CFG["ksn"], CFG["timeout"]
+    src, toml = render(snips)
+    root = tempfile.mkdtemp(prefix="fuzz3-", dir="/tmp" if os.path.isdir("/tmp") else None)
+    try:
+        os.makedirs(os.path.join(root, "src"))
+        with open(os.path.join(root, "kasane.toml"), "w") as f:
+            f.write(toml)
+        with open(os.path.join(root, "kasane.lock"), "w") as f:
+            f.write("version = 1\n")
+        path = os.path.join(root, "src", "t.ksnl")
+        with open(path, "w") as f:
+            f.write(src)
+        for _ in range(4):  # fix は連鎖するので変化が無くなるまで繰り返す
+            rc, out, err = sh([ksn, "fix"], root, to)
+            sh([ksn, "fmt"], root, to)
+            if "applied" not in out + err or "applied 0 " in out + err:
+                break
+        with open(path) as f:
+            fixed = f.read()
+        res = {"src": fixed, "toml": toml}
+        rc, out, err = sh([ksn, "check"], root, to)
+        if rc != 0:
+            m = DIAG_RE.search(out + err)
+            res["check_fail"] = m.group(1) if m else ("timeout" if rc is None else "rc=%s" % rc)
+            res["check_out"] = tail(out + err, 20)
+            return res
+        eng = {}
+        rc, out, err = sh([ksn, "run", "--engine=tree"], root, to)
+        eng["tree"] = {"rc": rc, "stdout": out, "stderr": err, "refused": rc == 1 and KIR_REFUSAL in err}
+        rc, out, err = sh([ksn, "run", "--engine=vm"], root, to)
+        eng["vm"] = {"rc": rc, "stdout": out, "stderr": err,
+                     "refused": rc == 1 and ("vm engine skipped" in err or KIR_REFUSAL in err)}
+        brc, bout, berr = sh([ksn, "build", "--release"], root, to * 4)
+        if brc != 0:
+            eng["native"] = {"rc": None, "stdout": "", "stderr": "",
+                             "build_rc": brc, "build_out": tail(bout + berr),
+                             "refused": "E9040" in bout + berr, "build_error": "E9040" not in bout + berr}
+        else:
+            rc, out, err = sh([os.path.join(root, "target", "release", "t")], root, to)
+            eng["native"] = {"rc": rc, "stdout": out, "stderr": err}
+        res["engines"] = eng
+        res["verdict"] = judge(eng)
+        return res
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def judge(eng):
+    """{'kind': ..., 'diffs': [(a, b, [欄...])]} を返す。kind は ok / tree_timeout / all_timeout / divergence。"""
+    ran = [e for e in ENGINES if not eng[e].get("refused") and not eng[e].get("build_error")]
+    if eng["native"].get("build_error") and not eng["tree"].get("refused"):
+        return {"kind": "divergence", "diffs": [["tree", "native", ["build_error"]]]}
+    timed = [e for e in ran if eng[e]["rc"] is None]
+    if "tree" in timed:
+        others = [e for e in ran if e != "tree"]
+        if others and all(eng[e]["rc"] is not None for e in others):
+            return {"kind": "tree_timeout", "diffs": []}
+        return {"kind": "all_timeout", "diffs": []}
+    diffs = []
+    for a, b in itertools.combinations(ran, 2):
+        fields = [k for k, f in (("rc", lambda x: x["rc"]), ("stdout", lambda x: x["stdout"]),
+                                 ("panic", lambda x: panic_lines(x["stderr"])))
+                  if f(eng[a]) != f(eng[b])]
+        if fields:
+            diffs.append([a, b, fields])
+    return {"kind": "divergence" if diffs else "ok", "diffs": diffs}
+
+
+def self_test():
+    """judge の判定の確かめ (python3 -I fuzz3.py --self-test)。"""
+    def e(rc, out="", err="", **kw):
+        return dict(rc=rc, stdout=out, stderr=err, **kw)
+    ok = e(0, "1\n")
+    assert judge({"tree": ok, "vm": ok, "native": ok})["kind"] == "ok"
+    assert judge({"tree": ok, "vm": e(1, "", "vm engine skipped: x", refused=True),
+                  "native": e(None, refused=True)})["kind"] == "ok"
+    assert judge({"tree": e(None), "vm": ok, "native": ok})["kind"] == "tree_timeout"
+    assert judge({"tree": e(None), "vm": e(None), "native": e(None, refused=True)})["kind"] == "all_timeout"
+    v = judge({"tree": e(101, "", "panic: a\nnoise"), "vm": e(101, "", "panic: b"), "native": e(101, "", "panic: a")})
+    assert v["diffs"] == [["tree", "vm", ["panic"]], ["vm", "native", ["panic"]]], v
+    assert judge({"tree": ok, "vm": e(0, "1\n", "warn"), "native": ok})["kind"] == "ok"
+    assert judge({"tree": e(101, "", "panic: at 0x7f01"), "vm": e(101, "", "panic: at 0x6e"),
+                  "native": e(101, "", "panic: at 0xA")})["kind"] == "ok"  # panic 行以外の stderr は見ない
+    assert judge({"tree": ok, "vm": ok, "native": e(None, build_error=True)})["kind"] == "divergence"
+    kir = e(1, "", "ksn: ... " + KIR_REFUSAL + " ...", refused=True)
+    assert judge({"tree": kir, "vm": kir, "native": ok})["kind"] == "ok"  # 木走査が断ったら比べる相手がない
+    print("self-test ok")
+
+
+def describe(v):
+    return "; ".join("%s≠%s(%s)" % (a, b, ",".join(f)) for a, b, f in v["diffs"])
+
+
+# ---- 縮小 ----
+
+def same_divergence(res, key):
+    v = res.get("verdict")
+    return bool(v) and v["kind"] == "divergence" and key in v["diffs"]
+
+
+def minimize(snips, key):
+    """断片 → 本体の行 → 最上位定義の順に 1 つずつ消し、同じ 2 者の同じ食い違いが残る消し方だけ採る。"""
+    best = snips
+    tries = 0
+
+    def attempt(cand):
+        nonlocal best, tries
+        tries += 1
+        if tries > CFG["min_tries"] or not any(s["body"] or s["defs"] for s in cand):
+            return False
+        if same_divergence(run_program(cand), key):
+            best = cand
+            return True
+        return False
+
+    i = 0
+    while len(best) > 1 and i < len(best):
+        if not attempt(best[:i] + best[i + 1:]):
+            i += 1
+    changed = True
+    while changed and tries <= CFG["min_tries"]:
+        changed = False
+        for field in ("body", "defs"):
+            si = 0
+            while si < len(best):
+                li = len(best[si][field]) - 1
+                while li >= 0:  # 後ろから消すと前の行に依存する行を先に落とせる
+                    s = dict(best[si])
+                    s[field] = s[field][:li] + s[field][li + 1:]
+                    if attempt(best[:si] + [s] + best[si + 1:]):
+                        changed = True
+                    li -= 1
+                si += 1
+    return best, tries
+
+
+# ---- 1 本の処理 ----
+
+def save(dirname, res, extra):
+    os.makedirs(dirname, exist_ok=True)
+    with open(os.path.join(dirname, "program.ksnl"), "w") as f:
+        f.write(res["src"])
+    with open(os.path.join(dirname, "kasane.toml"), "w") as f:
+        f.write(res["toml"])
+    eng = {k: {kk: (tail(vv) if isinstance(vv, str) else vv) for kk, vv in v.items()}
+           for k, v in res["engines"].items()}
+    with open(os.path.join(dirname, "result.json"), "w") as f:
+        json.dump(dict(extra, engines=eng, verdict=res["verdict"]), f, ensure_ascii=False, indent=1)
+
+
+def process(idx):
+    seed = CFG["seed"]
+    snips = make_snippets(seed, idx, CFG["areas"])
+    out = {"idx": idx, "areas": [s["area"] for s in snips],
+           "gen_errors": [(s["area"], s["gen_error"]) for s in snips if "gen_error" in s]}
+    snips = [s for s in snips if "gen_error" not in s]
+    if not snips:
+        out["status"] = "gen_error"
+        return out
+    out["areas"] = [s["area"] for s in snips]
+    res = run_program(snips)
+    if "check_fail" in res:
+        out.update(status="check_fail", code=res["check_fail"], check_out=res["check_out"])
+        return out
+    eng = res["engines"]
+    out["tree_refused"] = bool(eng["tree"].get("refused"))
+    out["vm_refused"] = bool(eng["vm"].get("refused"))
+    out["native_refused"] = bool(eng["native"].get("refused"))
+    v = res["verdict"]
+    out["status"] = v["kind"]
+    if v["kind"] == "divergence":
+        d = os.path.join(CFG["out"], "%d-%d" % (seed, idx))
+        out["dir"] = d
+        out["desc"] = describe(v)
+        save(d, res, {"seed": seed, "idx": idx, "areas": out["areas"], "snippets": snips})
+        key = v["diffs"][0]
+        small, tries = minimize(snips, key)
+        r2 = run_program(small)
+        if same_divergence(r2, key):
+            with open(os.path.join(d, "min.ksnl"), "w") as f:
+                f.write(r2["src"])
+            with open(os.path.join(d, "min.json"), "w") as f:
+                json.dump({"key": key, "tries": tries, "snippets": small, "verdict": r2["verdict"]},
+                          f, ensure_ascii=False, indent=1)
+            out["min_lines"] = r2["src"].count("\n")
+    return out
+
+
+def init_worker(cfg):
+    CFG.update(cfg)
+    GENS.update(load_generators(cfg["gen_dir"], set(cfg["areas"]))[0])
+
+
+def main():
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ksn", required=True)
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--count", type=int, required=True)
+    ap.add_argument("--start", type=int, default=0, help="最初の番号 (1 本を再現するときは --start i --count 1)")
+    ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--areas", default="")
+    ap.add_argument("--out", default=os.path.join(HERE, "found3"))
+    ap.add_argument("--gen-dir", default=GEN_DIR, help="生成器の置き場 (試験用)")
+    ap.add_argument("--timeout", type=int, default=30)
+    ap.add_argument("--min-tries", type=int, default=300, help="縮小で試す回数の上限")
+    ap.add_argument("--keep-going", action="store_true", help="食い違いが出ても止めない")
+    a = ap.parse_args()
+    ksn = os.path.abspath(a.ksn)
+    if not os.access(ksn, os.X_OK):
+        sys.exit("fuzz3: ksn が実行できない: " + ksn)
+    want = set(x for x in a.areas.split(",") if x)
+    gens, errors = load_generators(a.gen_dir, want or None)
+    for area, e in sorted(errors.items()):
+        print("[import 失敗] %s: %s" % (area, e))
+    for area in sorted(want - set(gens) - set(errors)):
+        print("[見つからない] %s" % area)
+    if not gens:
+        sys.exit("fuzz3: 使える生成器がない (%s)" % a.gen_dir)
+    cfg = {"ksn": ksn, "seed": a.seed, "timeout": a.timeout, "out": os.path.abspath(a.out),
+           "areas": sorted(gens), "gen_dir": a.gen_dir, "min_tries": a.min_tries}
+    print("areas: %s / seed %d / %d 本 (%d から) / jobs %d" % (",".join(cfg["areas"]), a.seed, a.count,
+                                                            a.start, a.jobs))
+    stats = {ar: dict.fromkeys(("generated", "gen_error", "check_fail", "tree_refused", "vm_refused", "native_refused",
+                                "ran_all_three", "tree_timeout", "divergences"), 0) for ar in gens}
+    codes = {ar: {} for ar in gens}
+    divs, tree_to, gen_err_samples = [], [], []
+    pool = multiprocessing.Pool(a.jobs, initializer=init_worker, initargs=(cfg,))
+    try:
+        for r in pool.imap_unordered(process, range(a.start, a.start + a.count)):
+            for ar in set(r["areas"]):
+                st = stats[ar]
+                st["generated"] += 1
+                s = r["status"]
+                if s == "check_fail":
+                    st["check_fail"] += 1
+                    codes[ar][r["code"]] = codes[ar].get(r["code"], 0) + 1
+                    continue
+                if s == "gen_error":
+                    continue
+                st["tree_refused"] += r["tree_refused"]
+                st["vm_refused"] += r["vm_refused"]
+                st["native_refused"] += r["native_refused"]
+                st["ran_all_three"] += not (r["tree_refused"] or r["vm_refused"] or r["native_refused"])
+                st["tree_timeout"] += s == "tree_timeout"
+                st["divergences"] += s == "divergence"
+            for ar, e in r["gen_errors"]:
+                stats[ar]["gen_error"] += 1
+                gen_err_samples.append((r["idx"], ar, e.strip().splitlines()[-1]))
+            if r["status"] == "tree_timeout":
+                tree_to.append(r["idx"])
+            if r["status"] == "divergence":
+                divs.append(r)
+                print("[食い違い] %s: %s (%s)" % (r["dir"], r["desc"], ",".join(r["areas"])), flush=True)
+                if not a.keep_going:
+                    print("最初の食い違いで止める (--keep-going で続ける)")
+                    pool.terminate()
+                    break
+    finally:
+        pool.close()
+        pool.join()
+
+    print("\n%-14s %5s %5s %6s %6s %6s %6s %6s %6s %5s  %s" % (
+        "area", "gen", "generr", "chkfail", "treref", "vmref", "natref", "all3", "treeto", "div", "check_fail の診断"))
+    for ar in sorted(stats):
+        st = stats[ar]
+        top = ", ".join("%s×%d" % kv for kv in sorted(codes[ar].items(), key=lambda kv: -kv[1])[:4])
+        print("%-14s %5d %5d %6d %6d %6d %6d %6d %6d %5d  %s" % (
+            ar, st["generated"], st["gen_error"], st["check_fail"], st["tree_refused"], st["vm_refused"], st["native_refused"],
+            st["ran_all_three"], st["tree_timeout"], st["divergences"], top))
+    for idx, ar, e in gen_err_samples[:5]:
+        print("[gen 例外] idx %d %s: %s" % (idx, ar, e))
+    if tree_to:
+        print("tree_timeout (木走査だけ時間切れ、既知): idx %s" % ", ".join(map(str, sorted(tree_to))))
+    print("食い違い: %d 件" % len(divs))
+    for r in divs:
+        print("  %s  %s  [%s]%s" % (r["dir"], r["desc"], ",".join(r["areas"]),
+                                    "  min %d 行" % r["min_lines"] if "min_lines" in r else "  (縮小できず)"))
+    sys.exit(1 if divs else 0)
+
+
+if __name__ == "__main__":
+    main()

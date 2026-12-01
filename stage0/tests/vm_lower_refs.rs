@@ -86,3 +86,42 @@ end t.main
     assert_eq!(nat.status.code(), Some(1), "{}{}", text(&nat.stdout), err);
     assert!(err.contains("E9040") && err.contains("move で取り込んだ c"), "{}", err);
 }
+
+/// `&mut self` のメソッドが返す `Option<&mut u32>` (`Some(&mut self.a)`) を通した書き込みが、受け手の局所に届く
+/// (fuzz3 で見つかった食い違い。以前は受け手を一時に写して呼び、VM とネイティブで書き込みが消えていた)。
+#[test]
+fn option_mut_field_from_mut_self_method_writes_back() {
+    assert_eq!(three_way("vlr_opt_mut_field", OPT_MUT_FIELD), "30\n");
+}
+
+const OPT_MUT_FIELD: &str = r#"type t.P
+    a: u32
+    q: t.Q
+end t.P
+
+type t.Q
+    b: u32
+end t.Q
+
+fn t.P.pk(self: &mut t.P) -> Option<&mut u32> uses [] panics never
+    Some(&mut self.a)
+end t.P.pk
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    let mut p = t.P {
+        a: 1u32
+        q: t.Q {
+            b: 15u32
+        }
+    }
+    if let Some(x) = p.pk() {
+        *x = 30u32
+    }
+    if p.a == 30u32 {
+        std.io.print_line("30")?
+    } else {
+        std.io.print_line("other")?
+    }
+    Ok(())
+end t.main
+"#;

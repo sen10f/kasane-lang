@@ -122,10 +122,10 @@ fn mcall_recvs(v: &V, out: &mut Vec<(String, String)>) {
     }
 }
 
-/// `self: &mut T` を取り、参照を返すメソッドか。
+/// `self: &mut T` を取り、参照を運ぶ値 (`&T`・`Option<&mut T>`・タプルの中の参照など) を返すメソッドか。
 fn mut_self_ref_ret(d: &Def) -> bool {
     let gn = super::mono::tnames(d);
-    d.params.first().is_some_and(|(n, t)| n == "self" && matches!(from_v(t, &gn), Src::Ref(true, ..))) && matches!(from_v(&d.ret, &gn), Src::Ref(..))
+    d.params.first().is_some_and(|(n, t)| n == "self" && matches!(from_v(t, &gn), Src::Ref(true, ..))) && crate::tast_rules::borrows::has_ref(&from_v(&d.ret, &gn))
 }
 
 /// 型 `&T` / `&mut T` を段階 1 の型へ写す。指す先がスカラーのときだけ (集成体への参照は `AggTab::lower_ty`)。

@@ -76,6 +76,29 @@ if r.returncode == 0:
         if ln.startswith('note: '):
             print('     ' + ln)
 
+# 10a. 木走査と VM の一致と、VM から木走査への退避の上限 (tests/vm_fallback_floor.json)。退避が増えたら・新しい理由で
+#      退避したら失敗 (意味の一本化。黙って退避が増えるのを止める)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'engine_compare.py'), '--ksn', _ksn, '--jobs', '8',
+                    '--floor', os.path.join(ROOT, 'tests', 'vm_fallback_floor.json')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('tests/engine_compare.py --floor (tree == vm, fallback floor)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+for ln in r.stdout.splitlines():
+    if ln.startswith('note: '):
+        print('     ' + ln)
+
+# 10a'. 木走査・VM・ネイティブの差分ファジング (tools/fuzz/fuzz3.py) を種を固定して 80 本。食い違いがあれば失敗。
+#      shortcut: rawptr の領域は外す (総称の `*mut T` で木走査が落ちる・ネイティブがピンの幅を検査しない、の既知の差がある)。
+#      その 2 つを直すか仕様で決めたら足す。
+_fz = tempfile.mkdtemp(prefix='fuzz3_smoke_')
+try:
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--seed', '7', '--count', '80',
+                        '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz,
+                        '--areas', 'arrays,closures,droporder,generics,payloads,refs,statics'],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+finally:
+    shutil.rmtree(_fz, ignore_errors=True)
+step('tools/fuzz/fuzz3.py (tree == vm == native, 80 programs)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+
 # 10b. 属性の差分試験 (最適化の約束を全部外した版と出力が同じか。数百本、3 分以内)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'attr_diff.py'), '--fast'],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
