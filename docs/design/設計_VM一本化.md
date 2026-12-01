@@ -15,7 +15,7 @@
 | 5 | `ksn test --both` のバンドル退避 | 下ろせない形は木走査同梱のバンドルで走らせる | 下ろす (理由の解消後は退避なし)。その後 `--both` は VM と LLVM | M5 | `kir_native.rs` の `--both` 系、`tooling.rs` |
 | 6 | `ksn build` の下ろし失敗時のインタプリタ同梱バンドル (`run_in_bundle` 近辺、デバッグのみ) | LLVM に下ろせない形の退避 | 当面は VM を同梱するバンドルに差し替える (木走査は載せない)。LLVM へ下ろせない形を塞ぎ切ったら退避ごと捨て、E9040 で止める | M6 | `bundle_copy.rs`、`build_reasons.rs`、`cache_incremental.rs` |
 | 7 | `interp_parity` 系の試験 (interp == native) | 木走査が基準 | 基準を VM に替える (VM == native)。`run_interp.rs` は `run_vm.rs` 相当に改名 | M3 から段階的 | 置き換え前後で件数が減らないこと (削除行を見る) |
-| 8 | `KSN_TEST_SPAWN_FAIL` (`natives.rs:818`、`threads.rs:1189`) | 木走査だけ。VM・ネイティブは失敗で panic | 仕様を VM に合わせる (spawn の失敗は `Err(SpawnError<F>)` で閉包を返す、ピン留め済みの決定 (10))。VM とネイティブにも旗を実装し、同じ試験を `--engine=vm` で回す | M4 | `threads.rs` の spawn 失敗の試験 (VM 版) |
+| 8 | `KSN_TEST_SPAWN_FAIL` (`natives.rs:818`、`threads.rs:1189`) | 木走査だけ。VM・ネイティブは失敗で panic | 捨てる。spawn の失敗は全実行系で panic (101) にし、`spawn` は `JoinHandle` をそのまま返す (`設計_意味の基準.md` の T2 が決定 (10) を置き換えた、2026-12-02)。旗と `SpawnError` を取り除く | M4 | `threads.rs` の spawn 失敗の試験を panic の期待に直す |
 | 9 | `std.task.block_on_threads` | 木走査は ok、VM は要確認、KIR は `kir_lower_task.rs` で実装済み | VM を確かめて足りなければ移す。取り消しは次の中断点で止まる (仕様直し済み) | M4 | `task` 系の試験を VM でも (`threads.rs`、`async` 系) |
 | 10 | `std.tls` (`net.rs`) | 木走査は実 fd。VM・KIR は要確認 | 確かめて、足りなければ VM の native 表に載せる。wasm は未対応のまま | M4 | `net` 系の試験 |
 | 11 | 構造体を値で受け渡す extern (`vm/compile.rs:625` ほか) | VM 未対応、`ffi_interp.rs` が木走査側 | 移す。VM に構造体の値渡し (ABI 分類を LLVM と共有) を足す。難しければ ffi 経路だけ LLVM へ回す (診断で案内) | M5 | `ffi_native.rs`、`ffi_userdata.rs` を VM でも |
@@ -45,7 +45,7 @@
 - 仕様 8 章: 「インタプリタ (木走査) == ネイティブ」の同一性を「VM == ネイティブ」に替える。
 - 仕様 3.2 (`ksn test` の `?`): VM・ネイティブで同一。
 - `ksn run`/`test` の `--engine`: 値は `vm` / `llvm` / `both` だけにする。`tree` は廃止を告げる (M-last)。
-- spawn の失敗 (決定 (10)) を VM・ネイティブでも `Err(SpawnError<F>)` にそろえる。現在の「panic」は仕様の誤差で、M4 で直す。
+- spawn の失敗は全実行系で panic (101) にし、`spawn` は `JoinHandle` を返す (`設計_意味の基準.md` の T2、決定 (10) を取り消し)。木走査の `Err(SpawnError<F>)` と旗は M4 で取り除く。
 - 手書き Drop: 実行系は VM と LLVM のどちらでも走る。E9031 は M1 で廃止する (`explain` と `tests/data/diag/E9031.*` も整理)。
 - `docs/engine-matrix.md` から木・バンドル・デバッガの列を消す (M-last)。
 
