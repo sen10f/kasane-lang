@@ -277,6 +277,30 @@ pub(crate) const INTS: &[&str] = &["i8", "i16", "i32", "i64", "i128", "isize", "
 const FLOATS: &[&str] = &["f32", "f64"];
 
 /// 型の構文木 (V) を `Ty` にする。`params` に含まれる名前は型パラメータ。
+/// 型の中にある内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock`) の名前。欄・変種・型引数・参照の先も見る。
+pub fn interior_mut(p: &Program, t: &Ty, seen: &mut Vec<String>) -> Option<String> {
+    match t {
+        Ty::Named(n, args, _) => {
+            if n.starts_with("core.sync.Atomic") || matches!(n.as_str(), "std.sync.Mutex" | "std.sync.RwLock") {
+                return Some(n.clone());
+            }
+            if let Some(m) = args.iter().find_map(|a| interior_mut(p, a, seen)) {
+                return Some(m);
+            }
+            if seen.contains(n) {
+                return None;
+            }
+            seen.push(n.clone());
+            let d = &p.defs[*p.types.get(n)?];
+            let gn = d.gnames();
+            d.fields.iter().map(|f| &f.1).chain(d.variants.iter().flat_map(|v| v.1.iter())).find_map(|v| interior_mut(p, &from_v(v, &gn), seen))
+        }
+        Ty::Tuple(a) => a.iter().find_map(|x| interior_mut(p, x, seen)),
+        Ty::Ref(_, x, _) | Ty::Array(x, _) | Ty::Slice(x) => interior_mut(p, x, seen),
+        _ => None,
+    }
+}
+
 pub fn from_v(v: &V, params: &HashSet<String>) -> Ty {
     crate::s5_meter::count_active("from_v");
     if is_nil(v) {
@@ -940,31 +964,6 @@ impl<'a> TypeCk<'a> {
         elide_sig(&ps, &from_v(&d.ret, gn))
     }
 
-    /// 型の中にある内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock`) の名前。欄・変種・型引数・参照の先も見る。
-    fn interior_mut(&self, t: &Ty, seen: &mut Vec<String>) -> Option<String> {
-        match t {
-            Ty::Named(n, args, _) => {
-                let short = n.rsplit('.').next().unwrap_or("");
-                if short.starts_with("Atomic") && n.contains(".sync.") || matches!(n.as_str(), "std.sync.Mutex" | "std.sync.RwLock") {
-                    return Some(n.clone());
-                }
-                if let Some(m) = args.iter().find_map(|a| self.interior_mut(a, seen)) {
-                    return Some(m);
-                }
-                if seen.contains(n) {
-                    return None;
-                }
-                seen.push(n.clone());
-                let d = &self.p.defs[*self.p.types.get(n)?];
-                let gn = d.gnames();
-                d.fields.iter().map(|f| &f.1).chain(d.variants.iter().flat_map(|v| v.1.iter())).find_map(|v| self.interior_mut(&from_v(v, &gn), seen))
-            }
-            Ty::Tuple(a) => a.iter().find_map(|x| self.interior_mut(x, seen)),
-            Ty::Ref(_, x, _) | Ty::Array(x, _) | Ty::Slice(x) => self.interior_mut(x, seen),
-            _ => None,
-        }
-    }
-
     pub fn check_def(&mut self, di: usize) {
         if self.p.defs[di].kw == "static" {
             // 3.1: `static` の型は `core.marker.Sync` (`spawn` の取り込みと同じ自動導出。型引数の中も見る)。
@@ -981,7 +980,7 @@ impl<'a> TypeCk<'a> {
             // V3: const は使うたびに新しい値なので、内部可変の型 (Atomic・Mutex・RwLock とそれらを欄・要素に持つ型) は置けない。
             let d = &self.p.defs[di];
             let t = from_v(&d.ret, &d.gnames());
-            if let Some(m) = self.interior_mut(&t, &mut Vec::new()) {
+            if let Some(m) = interior_mut(self.p, &t, &mut Vec::new()) {
                 self.cur = di;
                 let name = d.name.clone();
                 self.diag("E2075", format!("const {} must not have an interior-mutable type (it contains `{}`): a const is a new value at each use, so writes through it are lost; declare it as `static` instead (3.1)", name, m), 0);

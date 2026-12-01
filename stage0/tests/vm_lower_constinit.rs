@@ -81,42 +81,303 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-/// 初期化式が static のアトミックを読む static は、最初に使うとき 1 度だけ評価される (static は 1 つの場所。意味の基準 V2)。
-/// 木走査・VM・ネイティブがそろう (panics may / never の両方)。
+/// 初期化式は純粋 (意味の基準 V5): static・const の初期化式が状態を持つ static (Atomic) を、直接・const fn 越し・メソッド越しに
+/// 読み書きすると、検査が E4026 で拒む (評価の回数と時点で値が変わるため)。panics may / never のどちらから使っても同じ。
 #[test]
-fn static_init_reading_atomic_agrees() {
+fn init_touching_stateful_static_is_rejected() {
     for (name, src) in [("constinit_atomic_may", ATOMIC_MAY), ("constinit_atomic_never", ATOMIC_NEVER)] {
-        let (out, _, code) = three_way(name, src);
-        assert_eq!((out.as_str(), code), ("ok\n", Some(0)), "{}", name);
+        for kw in ["static", "const"] {
+            let src = src.replace("static t.SNAP", &format!("{} t.SNAP", kw));
+            for (how, init) in [
+                ("direct", "t.HITS.load(core.sync.Ordering.SeqCst)"),
+                ("const_fn", "t.peek()"),
+                ("method", "t.mk().peek()"),
+                ("write", "t.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst)"),
+            ] {
+                let src = src.replace("t.HITS.load(core.sync.Ordering.SeqCst)\n", &format!("{}\n", init)) + PEEK;
+                let t = Tmp::new(&format!("{}_{}_{}", name, kw, how), &src);
+                let r = run(&["check"], &t.0);
+                let out = text(&r.stdout) + &text(&r.stderr);
+                assert!(!r.status.success() && out.contains("E4026") && out.contains("t.HITS"), "{} {} {}: {}", name, kw, how, out);
+            }
+        }
     }
 }
 
-/// 同じ形の const は使うたびに評価する値の置き換えなので、木走査 (1 度だけ評価して覚える) と食い違いうる。
-/// VM は理由を出して下ろさず、ネイティブは E9040 にする (V5 で検査が拒むまで)。
+/// 純粋な初期化式 (関数を呼ぶ const・static) は、状態を持つ static が同じプログラムにあっても KIR に下り、3 実行系がそろう
+/// (V5 の検査が入るまでは、プログラムに状態を持ちうる static があると関数を呼ぶ const の初期化式を下ろさなかった)。
 #[test]
-fn const_init_reading_atomic_is_refused() {
-    for (name, src) in [("constinit_atomic_cmay", ATOMIC_MAY), ("constinit_atomic_cnever", ATOMIC_NEVER)] {
-        let src = src.replace("static t.SNAP", "const t.SNAP");
-        let t = Tmp::new(name, &src);
-        let tree = run(&["run", "--engine=tree"], &t.0);
-        assert_eq!((text(&tree.stdout), tree.status.code()), ("ok\n".to_string(), Some(0)), "{}: 木走査", name);
-        let vm = run(&["run", "--engine=vm"], &t.0);
-        let vm_err = text(&vm.stderr);
-        assert!(vm_err.contains("vm engine skipped") && vm_err.contains("定数 t.SNAP の初期化式が関数を呼び"), "{}: {}", name, vm_err);
-        assert_eq!(vm.status.code(), Some(1), "{}", name);
-        let nat = run(&["build", "--release"], &t.0);
-        let out = text(&nat.stdout) + &text(&nat.stderr);
-        assert!(!nat.status.success() && out.contains("E9040") && out.contains("定数 t.SNAP の初期化式が関数を呼び"), "{}: {}", name, out);
+fn pure_init_beside_stateful_static_agrees() {
+    let (out, _, code) = three_way("constinit_pure_beside_atomic", PURE_BESIDE_ATOMIC);
+    assert_eq!((out.as_str(), code), ("ok\n", Some(0)));
+}
+
+/// 検査は評価しない枝も見る (検査時に通らない枝で状態を読むと、実行時に通る枝が変われば値が変わる。木走査と
+/// ネイティブで値の違う式 (`size_of` など) でも枝は分かれうる)。
+#[test]
+fn untaken_branch_touching_stateful_static_is_rejected() {
+    let t = Tmp::new("constinit_untaken", UNTAKEN);
+    let r = run(&["check"], &t.0);
+    let out = text(&r.stdout) + &text(&r.stderr);
+    assert!(!r.status.success() && out.contains("E4026") && out.contains("through `t.peek`"), "{}", out);
+}
+
+const UNTAKEN: &str = r#"const t.K: u64 = t.peek()
+
+static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+static t.ON: bool = false
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.check.eq(t.K, 0u64)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+
+fn t.peek() -> u64 const uses [] panics never
+    if t.ON {
+        t.HITS.load(core.sync.Ordering.SeqCst)
+    } else {
+        0u64
+    }
+end t.peek
+"#;
+
+/// 依存パッケージの初期化式も見る (検査時の評価は利用者の定義だけなので、依存の `const` が状態を読むと
+/// VM・ネイティブで使うたびに値が変わっていた)。
+#[test]
+fn dep_init_touching_stateful_static_is_rejected() {
+    let t = Tmp::new_raw("constinit_dep", DEP_APP);
+    let toml = t.0.join("kasane.toml");
+    let m = std::fs::read_to_string(&toml).unwrap() + "d = { path = \"d\" }\n";
+    std::fs::write(&toml, m).unwrap();
+    std::fs::create_dir_all(t.0.join("d/src")).unwrap();
+    std::fs::write(t.0.join("d/kasane.toml"), "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+    std::fs::write(t.0.join("d/src/d.ksnl"), DEP_LIB).unwrap();
+    let u = run(&["update"], &t.0);
+    assert!(u.status.success(), "ksn update: {}", text(&u.stderr));
+    let r = run(&["check"], &t.0);
+    let out = text(&r.stdout) + &text(&r.stderr);
+    assert!(!r.status.success() && out.contains("E4026") && out.contains("d.HITS"), "{}", out);
+}
+
+const DEP_APP: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.check.eq(d.K, 0u64)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+"#;
+
+const DEP_LIB: &str = r#"static d.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
+
+const d.K: u64 = d.bump() pub
+
+fn d.bump() -> u64 const uses [] panics never
+    d.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst)
+end d.bump
+"#;
+
+/// 初期化式の値として状態を持つ static の番地を置くだけ (`&t.C`) と、状態を読む関数を値として持つだけ (呼ばない) は通る。
+#[test]
+fn address_and_fn_value_of_stateful_static_are_allowed() {
+    let t = Tmp::new("constinit_addr", ADDR_ONLY);
+    let r = run(&["run", "--engine=tree"], &t.0);
+    assert_eq!((text(&r.stdout), r.status.code()), ("ok\n".to_string(), Some(0)), "{}", text(&r.stderr));
+}
+
+const ADDR_ONLY: &str = r#"static t.C: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.F: fn() -> u64 uses [] panics never = t.peek
+
+static t.R: &core.sync.AtomicU64 = &t.C
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.mem.drop(t.R.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    core.check.eq(t.C.load(core.sync.Ordering.SeqCst), 1u64)
+    let f = t.F
+    core.check.eq(f(), 1u64)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+
+fn t.peek() -> u64 uses [] panics never
+    t.C.load(core.sync.Ordering.SeqCst)
+end t.peek
+"#;
+
+/// 構文木に呼び出しとして現れない暗の呼び出し (`for` の `Iterator.next`・`==` の `PartialEq.eq`・値を捨てるときの `Drop`) も辿る。
+#[test]
+fn implicit_calls_touching_stateful_static_are_rejected() {
+    for (name, src, via) in [("constinit_for", IMPL_FOR, "t.Up.next"), ("constinit_eq", IMPL_EQ, "t.W.eq"), ("constinit_drop", IMPL_DROP, "t.G.drop")] {
+        let t = Tmp::new(name, src);
+        let r = run(&["check"], &t.0);
+        let out = text(&r.stdout) + &text(&r.stderr);
+        assert!(!r.status.success() && out.contains("E4026") && out.contains(via), "{}: {}", name, out);
     }
 }
+
+/// 利用者の定義のメソッド呼び出しは型検査が解決した先だけを辿る (同じ名前の無関係なメソッド `t.A.len` が状態を読んでも、
+/// `"abcd".len()` の初期化式は通る)。
+#[test]
+fn same_name_method_elsewhere_is_not_followed() {
+    let t = Tmp::new("constinit_same_name", SAME_NAME);
+    let r = run(&["run", "--engine=tree"], &t.0);
+    assert_eq!((text(&r.stdout), r.status.code()), ("ok\n".to_string(), Some(0)), "{}", text(&r.stderr));
+}
+
+const IMPL_FOR: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.K: u64 = t.f()
+
+type t.Up
+    cur: u64
+end t.Up
+
+impl core.iter.Iterator<u64, [], never> for t.Up
+fn t.Up.next(self: &mut t.Up) -> Option<u64> uses [] panics never impls core.iter.Iterator<u64, [], never>
+    if self.cur >= 1u64 {
+        return None
+    }
+    self.cur = self.cur.wrapping_add(1u64)
+    Some(t.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst))
+end t.Up.next
+
+fn t.f() -> u64 const uses [] panics never
+    let mut s = 0u64
+    let it = t.Up {
+        cur: 0u64
+    }
+    for x in it {
+        s = s.wrapping_add(x)
+    }
+    s
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    t.show("a", t.K)
+    t.show("b", t.K)
+    t.show("c", t.K)
+    t.show("h", t.HITS.load(core.sync.Ordering.SeqCst))
+    Ok(())
+end t.main
+
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(k))
+    core.mem.drop(s.push_str("="))
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show
+"#;
+
+const IMPL_EQ: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.K: u64 = t.f()
+
+type t.W
+    z: u8
+end t.W
+
+impl core.cmp.PartialEq<t.W> for t.W
+fn t.W.eq(self: &t.W, other: &t.W) -> bool uses [] panics never impls core.cmp.PartialEq<t.W>
+    t.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst) == u64.from_u8(other.z)
+end t.W.eq
+
+fn t.f() -> u64 const uses [] panics never
+    let a = t.W {
+        z: 0u8
+    }
+    if a == a {
+        1u64
+    } else {
+        0u64
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    t.show("a", t.K)
+    t.show("b", t.K)
+    t.show("c", t.K)
+    t.show("h", t.HITS.load(core.sync.Ordering.SeqCst))
+    Ok(())
+end t.main
+
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(k))
+    core.mem.drop(s.push_str("="))
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show
+"#;
+
+const IMPL_DROP: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.K: u64 = t.f()
+
+type t.G
+    z: u8
+end t.G
+
+impl core.ops.Drop for t.G
+fn t.G.drop(self: &mut t.G) -> () uses [] panics never impls core.ops.Drop
+    core.mem.drop(t.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst))
+end t.G.drop
+
+fn t.f() -> u64 const uses [] panics never
+    let g = t.G {
+        z: 7u8
+    }
+    core.mem.drop(g)
+    7u64
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    t.show("a", t.K)
+    t.show("b", t.K)
+    t.show("c", t.K)
+    t.show("h", t.HITS.load(core.sync.Ordering.SeqCst))
+    Ok(())
+end t.main
+
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(k))
+    core.mem.drop(s.push_str("="))
+    core.mem.drop(s.push_u64(v))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show
+"#;
+
+const SAME_NAME: &str = r#"static t.C: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+const t.N: usize = "abcd".len()
+
+type t.A
+    x: u64
+end t.A
+
+fn t.A.len(self: &t.A) -> u64 uses [] panics never
+    t.C.load(core.sync.Ordering.SeqCst).wrapping_add(self.x)
+end t.A.len
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.mem.drop(t.C.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    let a = t.A {
+        x: 1u64
+    }
+    core.check.eq(a.len(), 2u64)
+    core.check.eq(t.N, 4usize)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+"#;
 
 const ATOMIC_MAY: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
 
 static t.SNAP: u64 = t.HITS.load(core.sync.Ordering.SeqCst)
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
-    core.check.eq(t.SNAP, 0u64)
-    core.mem.drop(t.HITS.fetch_add(5u64, core.sync.Ordering.SeqCst))
     core.check.eq(t.SNAP, 0u64)
     std.io.print_line("ok")?
     Ok(())
@@ -133,9 +394,53 @@ end t.calm
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     core.check.eq(t.calm(), 0u64)
-    core.mem.drop(t.HITS.fetch_add(5u64, core.sync.Ordering.SeqCst))
-    core.check.eq(t.calm(), 0u64)
     std.io.print_line("ok")?
     Ok(())
 end t.main
+"#;
+
+const PURE_BESIDE_ATOMIC: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+static t.M: std.sync.Mutex<u64> = std.sync.Mutex.new(14u64)
+
+static t.S: u64 = t.f(2u64)
+
+const t.K: u64 = t.f(3u64)
+
+fn t.calm() -> u64 uses [] panics never
+    t.K
+end t.calm
+
+fn t.f(x: u64) -> u64 const uses [] panics may
+    x * 7u64
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console, thread] panics may
+    core.mem.drop(t.HITS.fetch_add(t.K, core.sync.Ordering.SeqCst))
+    core.check.eq(t.HITS.load(core.sync.Ordering.SeqCst), 21u64)
+    core.check.eq(t.calm(), 21u64)
+    let g = t.M.lock()
+    core.check.eq(*g.get(), t.S)
+    core.mem.drop(g)
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+"#;
+
+const PEEK: &str = r#"
+type t.W
+    x: u8
+end t.W
+
+fn t.W.peek(self: &t.W) -> u64 uses [] panics never
+    t.HITS.load(core.sync.Ordering.SeqCst)
+end t.W.peek
+
+fn t.mk() -> t.W const uses [] panics never
+    t.W { x: 0u8 }
+end t.mk
+
+fn t.peek() -> u64 const uses [] panics never
+    t.HITS.load(core.sync.Ordering.SeqCst)
+end t.peek
 "#;

@@ -52,7 +52,14 @@ An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v
 
 When `std.thread.spawn` fails because a thread cannot be created, native and the VM do not return `Err(SpawnError)`; they stop the program with a `spawn failed: ...` panic (exit code 101). Only the tree walker (`--engine=tree`) can return the closure.
 
-## Initializers of static and const (awaiting checks)
+## Initializer purity (E4026)
 
-- The initializer of a `static` is evaluated once, on first use (semantics baseline V2). When the initializer reads a stateful `static` (an Atomic, for example), the value depends on the run-time state and can differ from the value the checker evaluated. So a run-time panic in the initializer (division by zero, for example) can happen even inside a `panics never` function. The tree walker, the VM, and native code agree on the result. Initializers that touch state will be rejected once the V5 check lands.
+A `const` / `static` initializer that can reach a stateful `static` (a type that contains an Atomic, Mutex, or RwLock) is rejected, even inside a branch that is not evaluated (the check is conservative). Placing the address of a stateful `static` as a value is accepted only where the path from the initializer's root goes through array, tuple, and struct construction only (`static t.R: &core.sync.AtomicU64 = &t.C`). It is rejected inside an enum constructor such as `Some(&t.C)` or through a function that returns `&t.C`. Method calls inside a dependency's function bodies count every method of the same name as a candidate, so a dependency that has a same-named method that reads state can cause a rejection.
+
+## Array statics
+
 - Reading an array `static` by value, `let a = t.A`, makes a copy: changing `a` does not change `t.A` (V1). All three engines agree. A `static` of an array reference (`&[T; N]`), a `static` tuple with an array element, a `static` array of arrays, and the forms `t.A[i]` and `for x in t.A` are refused with a reason (going through `let r = &t.A` lowers).
+
+## Initializer evaluation and `size_of`
+
+The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, types with an `Option` field, `String`, and others, so an initializer that depends on `size_of` can get a different value on the VM and native code than the one the checker saw. An integer `const` used from a `panics never` function is exempt from the run-time panic check because the checker already evaluated it, so the VM and native code can panic there (the tree walker does not).

@@ -16,10 +16,8 @@
 - 副作用の順: アトミックの履歴 (log * 10 + d) に、引数の評価順・&& の短絡・ガードの操作の順を書いて出す。
 
 下ろしの制限で外したもの (検査は通るが VM / native が下ろさないか、木走査と食い違うのを避けるもの):
-- 状態を持ちうる static (Mutex / RwLock / Atomic) があるとき、const / static の初期化式で関数 (メソッドを含む)
-  を呼ぶと、VM と native はプログラム全体を下ろさない。そこで片方の「型」だけを選ぶ:
-  pure (関数呼び出しのある初期化式、状態 static なし) と sync (演算子だけの初期化式 + 状態 static)。
-  別の生成器の断片と組み合わさったときは、VM / native の拒否になるだけ。
+- 初期化式から状態を持つ static (Mutex / RwLock / Atomic) を読み書きする形 (検査が E4026 で拒む。意味の基準 V5)。
+  関数呼び出しのある初期化式と状態を持つ static は同じプログラムに混ぜて出す。
 - Mutex の初期値は整数・bool のリテラルか引数なしの const fn だけ。
 - const の配列の添字・for・len は直接書かず、型注釈付きの局所に写してから使う。
 - ガードを値で関数へ渡す形は入れない (木走査が関数の終わりで離さず deadlock になる。VM / native は拒否)。
@@ -730,19 +728,14 @@ class Snip:
 
 def gen(rng, uid):
     s = Snip(rng, uid)
-    # pure の関数呼び出しは、状態 static のある断片と組み合わさると VM / native の拒否になるので控えめに
-    pure = rng.random() < 0.25
-    if pure:
-        calls = rng.random() < 0.6
-        parts = [lambda: s.chain("const", calls), lambda: s.chain("static", calls), s.agg_const]
-        if calls:
-            parts += [s.const_fn, s.struct_const]
-    else:
-        parts = [lambda: s.chain("const", False), lambda: s.chain("static", False), s.agg_const, s.static_place,
-                 s.mutex_int, s.mutex_int, s.rwlock_int, s.atomics, s.atomics, s.eval_order]
+    calls = rng.random() < 0.6
+    parts = [lambda: s.chain("const", calls), lambda: s.chain("static", calls), s.agg_const, s.static_place,
+             s.mutex_int, s.mutex_int, s.rwlock_int, s.atomics, s.atomics, s.eval_order]
+    if calls:
+        parts += [s.const_fn, s.struct_const]
     for p in rng.sample(parts, rng.randint(2, min(4, len(parts)))):
         p()
-    if not pure and rng.random() < 0.08:
+    if rng.random() < 0.08:
         s.agg_lock()
     return s.finish()
 

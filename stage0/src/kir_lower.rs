@@ -1212,12 +1212,7 @@ impl<'a> Lw<'a> {
             // static は 1 つの場所 (意味の基準 V2): 大域の場所を最初に使うとき 1 度だけ初期化し、そこから読む。
             Some(_) if static_lower::is_place_static(self, ci) => static_lower::read(self, ci, ty, nline(e)),
             Some(init) => {
-                // 木走査は初期化式を最初に使うとき 1 度だけ評価して覚えるが、下ろしは使う場所ごとに評価する。
-                // 呼び出しが static のアトミック・Mutex など (スカラー・&str 以外の static) を読み書きしうるなら値が食い違うので下ろさない
-                // (検査の評価 E4024 も実行時の状態と違いうるので、`ksn.const.*` の検証の免除もこの形には使わない)。
-                if has_call(init) && self.p.defs.iter().any(|d| d.kw == "static" && !matches!(self.conv_t(&from_v(&d.ret, &HashSet::new())), Some(t) if t.is_int() || t.is_float() || t == Ty::Bool || t == self.fat_ty())) {
-                    return self.err(nline(e), format!("定数 {} の初期化式が関数を呼び、プログラムに状態を持ちうる static がある (木走査は 1 度だけ評価して覚えるが、下ろしは使うたびに評価するので値が食い違いうる)", c.name));
-                }
+                // 初期化式は純粋 (意味の基準 V5、状態を持つ static に触れれば検査が E4026 で拒む) なので、使う場所ごとに評価しても木走査の 1 度だけの評価と同じ値になる。
                 self.tys.ensure(self.p, c);
                 // panics never の関数では、初期化式を関数 `ksn.const.<名前>` (panics may) に下ろして呼ぶ。
                 // 初期化式は検査で評価済み (panic なら E4024) なので、KIR の検証はこの呼び出しを免除する。
@@ -2456,15 +2451,6 @@ impl<'a> Lw<'a> {
 }
 
 /// 整数リテラルの字句 (接尾辞は取り除かれている。`-` と `0x` を扱う)。
-/// 式の中に関数・メソッドの呼び出しがあるか (定数の初期化式が状態を読みうるかの判定に使う)。
-fn has_call(v: &V) -> bool {
-    match v {
-        V::Node(k, xs, _, _) => matches!(*k, "Call" | "MCall") || xs.iter().any(has_call),
-        V::L(xs) => xs.iter().any(has_call),
-        _ => false,
-    }
-}
-
 fn parse_int(v: &V) -> Option<i128> {
     let s = match v {
         V::N(s) | V::S(s) => s.replace('_', ""),

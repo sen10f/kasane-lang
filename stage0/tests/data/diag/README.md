@@ -1,6 +1,6 @@
 # 診断コードの網羅 (2026-11-15 点検)
 
-`stage0/src/` が出す診断コード (143 件) の点検表。
+`stage0/src/` が出す診断コード (144 件) の点検表。
 
 - **explain**: `ksn explain <コード>` が説明を返すこと (全件 ○)。
 - **diag**: `stage0/tests/data/diag/<コード>.ksnl` のケース。`check_diag.rs` の `diagnostics_each_case_reports_its_code` が、各ファイルを一時パッケージの `src/t.ksnl` に置いて `ksn check --json` がそのコードで失敗することを確かめる。
@@ -153,6 +153,7 @@
 | E4013 | ○ | ○ | ○ |  |
 | E4020 | ○ | ○ (追加) | ○ | 2026-11-15 に追加 |
 | E4021 | ○ | ○ | ○ |  |
+| E4026 | ○ | ○ (追加) | × | 2026-12-02 に追加。初期化式が状態を持つ static に触れる (意味の基準 V5) |
 
 ## E5xxx — FFI・unsafe (check)
 
