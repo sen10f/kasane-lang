@@ -1,0 +1,33 @@
+fn t.bits_at(v: &[f64], i: usize) -> u64 uses [] panics may
+    match v.get(i) {
+        Some(x) => (*x).to_bits()
+        None => core.panic.panic("index")
+    }
+end t.bits_at
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let nan = 0.0f64 / 0.0f64
+    let mut v = std.vec.Vec.new()
+    core.mem.drop(v.push(2.5f64))
+    core.mem.drop(v.push(nan))
+    core.mem.drop(v.push(-1.0f64))
+    core.mem.drop(v.push(0.0f64))
+    core.mem.drop(v.push(-0.0f64))
+    core.mem.drop(v.push(1.0f64))
+    v.sort_by(fn(a: &f64, b: &f64) -> core.cmp.Ordering capture [] {
+        a.total_cmp(b)
+    })
+    let s = v.as_slice()
+    core.check.eq(t.bits_at(s, 0usize), -1.0f64.to_bits())
+    core.check.eq(t.bits_at(s, 1usize), -0.0f64.to_bits())
+    core.check.eq(t.bits_at(s, 2usize), 0.0f64.to_bits())
+    core.check.eq(t.bits_at(s, 3usize), 1.0f64.to_bits())
+    core.check.eq(t.bits_at(s, 4usize), 2.5f64.to_bits())
+    core.check.eq(t.bits_at(s, 5usize), nan.to_bits())
+    let a = 1.0f32
+    core.check.eq(a.total_cmp(&2.0f32), core.cmp.Ordering.Less)
+    core.check.eq(-0.0f32.total_cmp(&0.0f32), core.cmp.Ordering.Less)
+    core.check.eq(2.0f64.total_cmp(&2.0f64), core.cmp.Ordering.Equal)
+    std.io.print_line("total_cmp ok")?
+    Ok(())
+end t.main

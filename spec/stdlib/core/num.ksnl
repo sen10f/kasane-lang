@@ -1,0 +1,33 @@
+fn core.num.f32.total_cmp(self: &f32, other: &f32) -> core.cmp.Ordering uses [] panics never pub
+    let top = 2_147_483_648u32
+    let x = self.to_bits()
+    let y = other.to_bits()
+    let kx = if x >= top {
+        x ^ 4_294_967_295u32
+    } else {
+        x | top
+    }
+    let ky = if y >= top {
+        y ^ 4_294_967_295u32
+    } else {
+        y | top
+    }
+    kx.cmp(&ky)
+end core.num.f32.total_cmp
+
+fn core.num.f64.total_cmp(self: &f64, other: &f64) -> core.cmp.Ordering uses [] panics never pub
+    let top = 9_223_372_036_854_775_808u64
+    let x = self.to_bits()
+    let y = other.to_bits()
+    let kx = if x >= top {
+        x ^ 18_446_744_073_709_551_615u64
+    } else {
+        x | top
+    }
+    let ky = if y >= top {
+        y ^ 18_446_744_073_709_551_615u64
+    } else {
+        y | top
+    }
+    kx.cmp(&ky)
+end core.num.f64.total_cmp

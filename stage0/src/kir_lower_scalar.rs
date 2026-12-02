@@ -44,6 +44,16 @@ enum Plan {
     LenUtf8,
 }
 
+/// `total_cmp` (`num_plan` の表の外で、`num_method` が下ろす)。
+fn is_total_cmp(rt: Ty, name: &str, n: usize) -> bool {
+    name == "total_cmp" && rt.is_float() && n == 1
+}
+
+/// 数値のメソッドとして下ろせるか (`num_plan` の表か `total_cmp`)。
+fn has_num(rt: Ty, name: &str, n: usize) -> bool {
+    num_plan(rt, name, n).is_some() || is_total_cmp(rt, name, n)
+}
+
 /// 数値のメソッドの対応表。対象外なら `None` (引数の個数は一致している必要がある)。
 fn num_plan(rt: Ty, name: &str, n: usize) -> Option<Plan> {
     let int = rt.is_int();
@@ -181,14 +191,39 @@ impl<'a> Lw<'a> {
     /// 対象外の名前や個数は、命令を置く前に `None` を返す。
     /// 評価済みの数値の受け手 `recv` (参照は外してある) の数値メソッド。数値の計画に無ければ `None`。
     pub(super) fn num_call_on(&mut self, e: &V, recv: VId, rt: Ty, name: &str, args: &[V]) -> LR<Option<Option<VId>>> {
-        if num_plan(rt, name, args.len()).is_none() {
+        if !has_num(rt, name, args.len()) {
             return Ok(None);
         }
         let Ok(res) = self.ty_of(e) else { return Ok(None) };
         self.num_method(nline(e), recv, rt, res, name, args)
     }
 
+    /// 浮動小数 `x` (型 `rt`) の `total_cmp` の鍵 (同じ幅の符号なし整数)。`bits ^ (負なら全ビット、正なら符号ビット)`。
+    fn total_key(&mut self, x: VId, rt: Ty) -> VId {
+        let (u, w) = if rt == Ty::F64 { (Ty::U64, 63) } else { (Ty::U32, 31) };
+        let bits = self.emit(u, Op::Bitcast { src: rt, a: x });
+        let topv = self.emit(u, Op::Const(1i128 << w));
+        let wv = self.emit(Ty::U32, Op::Const(w as i128));
+        // 符号ビット (0 か 1)。符号なしの右シフトは論理シフト。
+        let one = self.emit(u, Op::Shift { left: false, a: bits, n: wv });
+        let zero = self.emit(u, Op::Const(0));
+        let all = self.emit(u, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: zero, b: one });
+        let mask = self.emit(u, Op::Bool(BoolOp::Or, all, topv));
+        self.emit(u, Op::Bool(BoolOp::Xor, bits, mask))
+    }
+
     fn num_method(&mut self, line: usize, recv: VId, rt: Ty, res: Ty, name: &str, args: &[V]) -> LR<Option<Option<VId>>> {
+        // `x.total_cmp(&y)` (意味の基準 N4): 浮動小数のビット列を全順序の鍵 (負は全ビット反転、正は符号ビットを立てる) にして整数で比べる。
+        // `spec/stdlib/core/num.ksnl` の Kasane 版 (木走査が使う) と同じ順。
+        if is_total_cmp(rt, name, args.len()) {
+            let Some(b) = self.expr(&args[0])? else { return Ok(Some(None)) };
+            let b = match self.vty(b) {
+                Ty::Ref(_, p) => self.emit(p.ty(), Op::Load(b)),
+                _ => b,
+            };
+            let (ka, kb) = (self.total_key(recv, rt), self.total_key(b, rt));
+            return Ok(Some(self.int_cmp_named("cmp", ka, kb, line)?));
+        }
         let Some(plan) = num_plan(rt, name, args.len()) else { return Ok(None) };
         let out = match plan {
             Plan::BitCount(_) => Ty::U32,
@@ -412,7 +447,7 @@ impl<'a> Lw<'a> {
             Ty::Ref(_, p) if p.ty().is_int() || p.ty().is_float() => (p.ty(), true),
             t => (t, false),
         };
-        if num_plan(rt, &name, args.len()).is_none() {
+        if !has_num(rt, &name, args.len()) {
             return Ok(None);
         }
         let Ok(res) = self.ty_of(e) else { return Ok(None) };
@@ -441,7 +476,7 @@ impl<'a> Lw<'a> {
             } else if let Some((first, rest)) = args.split_first() {
                 let Some(rt) = Ty::parse(&ty) else { return Ok(None) };
                 let Ok(res) = self.ty_of(e) else { return Ok(None) };
-                if num_plan(rt, &name, rest.len()).is_none() {
+                if !has_num(rt, &name, rest.len()) {
                     return Ok(None);
                 }
                 let Some(recv) = self.expr(first)? else { return Ok(Some(None)) };
@@ -471,7 +506,7 @@ impl<'a> Lw<'a> {
                 Ty::Ref(_, p) if p.ty().is_int() || p.ty().is_float() => (p.ty(), true),
                 t => (t, false),
             };
-            if num_plan(rt, &segs[1], args.len()).is_none() {
+            if !has_num(rt, &segs[1], args.len()) {
                 return Ok(None);
             }
             let mut recv = self.read_slot(s);

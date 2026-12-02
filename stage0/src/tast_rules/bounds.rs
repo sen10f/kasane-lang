@@ -124,7 +124,16 @@ impl<'a> B<'a> {
                 };
                 if let Some(leaf) = found {
                     let mut msg = format!("the trait bound `{}: {}` of {} is not satisfied by {}", g.1, tr, callee.name, t.show());
-                    if let Ty::Param(pn) = &leaf {
+                    let float = matches!(&leaf, Ty::Prim(f) if f == "f32" || f == "f64");
+                    if float && tr == "core.cmp.Ord" {
+                        // 意味の基準 N4: 浮動小数は NaN があるので Ord を持たない。全順序は `total_cmp` で比べる。
+                        msg.push_str(": floating-point types are not `Ord` (NaN is unordered); compare floats with `a.total_cmp(b)`");
+                        let sort = callee.name.rsplit('.').next().map_or(false, |m| m.starts_with("sort"));
+                        if sort && leaf == *t {
+                            let f = leaf.show();
+                            msg.push_str(&format!(", e.g. `v.sort_by(fn(a: &{f}, b: &{f}) -> core.cmp.Ordering capture [] {{` with `a.total_cmp(b)` on the next line and `}})` after it"));
+                        }
+                    } else if let Ty::Param(pn) = &leaf {
                         let short = tr.rsplit('.').next().unwrap_or(&tr);
                         msg.push_str(&format!(
                             ": `{}` has no bound `{}` in {}; add `{}: {}` to the type parameters of the caller",
@@ -159,31 +168,25 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, tk: &crate::types::TypeCk
         let ck = B { tk, p, caller: d, caller_idx: di };
         let mut found: Vec<(String, usize)> = vec![];
         super::impl_sig::walk(&b.body, &mut |e| {
-            if let (TKind::Call { .. } | TKind::MCall { .. }, Some(Callee::Def(ci))) = (&e.kind, &e.res) {
+            // 候補が同じ名前の定義だけのメソッド (`v.sort()` は `slice.sig` の宣言と `slice.ksnl` の本体の両方の
+            // `core.slice.sort` に届く) も 1 つに決まる。
+            let one = match &e.res {
+                Some(Callee::Def(ci)) => Some(*ci),
+                Some(Callee::Methods(ds)) if !ds.is_empty() && ds.iter().all(|d| p.defs[*d].name == p.defs[ds[0]].name) => Some(ds[0]),
+                _ => None,
+            };
+            if let (TKind::Call { .. } | TKind::MCall { .. }, Some(ci)) = (&e.kind, one) {
                 if !e.targs.is_empty() {
-                    ck.call(&p.defs[*ci], &e.targs, e.line, &mut found);
+                    ck.call(&p.defs[ci], &e.targs, e.line, &mut found);
                 }
             }
         });
-        // 構造体リテラルの型引数が、型宣言の `Send` / `Sync` の境界 (`type S[T: core.marker.Send]`) を満たすこと (5.5)。
+        // 構造体リテラルの型引数が、型宣言の境界 (`type S[T: core.marker.Send]`・`T: core.cmp.Ord` など) を満たすこと。
         super::impl_sig::walk(&b.body, &mut |e| {
             let TKind::StructLit { .. } = &e.kind else { return };
             let Ty::Named(n, args, _) = e.ty.strip() else { return };
             let Some(&ti) = p.types.get(n) else { return };
-            let td = &p.defs[ti];
-            let gens: Vec<&(String, String, V)> = td.generics.iter().filter(|g| g.0 == "type" || g.0 == "const").collect();
-            for (g, a) in gens.iter().zip(args) {
-                if g.0 != "type" {
-                    continue;
-                }
-                for bd in items(&g.2) {
-                    let V::L(bx) = bd else { continue };
-                    let tr = st(&bx[0]);
-                    if (tr == "core.marker.Send" || tr == "core.marker.Sync") && tk.marker_in(di, a, tr == "core.marker.Sync") != Some(true) {
-                        found.push((format!("the trait bound `{}: {}` of {} is not satisfied by {} (5.5)", g.1, tr, td.name, a.show()), e.line));
-                    }
-                }
-            }
+            ck.call(&p.defs[ti], args, e.line, &mut found);
         });
         // 比較演算子の被演算子が型パラメータのとき、境界が比較のトレイトを (スーパートレイトまで辿って) 含むこと。
         super::impl_sig::walk(&b.body, &mut |e| {

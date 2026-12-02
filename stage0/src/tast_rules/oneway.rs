@@ -1,7 +1,7 @@
 //! 規則 O: 書き方は 1 通り (設計_書き方は1通り.md 12 章、2026-11-21 の決定)。TAST の型と呼び出し先だけで決める。
 //! - E2055: `Option` / `Result` の判定メソッド (`is_some` `is_none` `is_ok` `is_err`) は `式 is Some(_)` 等と書く。
 //! - E2055: `Option` と `None` の比較 `x == None` / `x != None` は `x is Some(_)` と書く。
-//! - E2057: `core.panic.todo()` は廃止。`core.panic.panic("..")` と書く。
+//! - E2057: `core.panic.todo()`・`core.panic.unreachable()` は廃止。`core.panic.panic("..")` と書く。
 //! - E2058: `sort_unstable` / `sort_unstable_by` は廃止。`sort` / `sort_by` と書く。
 //! - E2059: `core.check.is_true(a == b)` は `core.check.eq(a, b)` と書く。
 
@@ -577,6 +577,13 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 found.push((e.line, 0, "E2062", m));
             }
             shapes(p, e, &mut found);
+            // `todo`・`unreachable` は廃止 (意味の基準 P5。KIR に下ろせず木走査だけが動いていた)。呼ぶ形も値として使う形も拒む。
+            if let TKind::Path(pth) = &e.kind {
+                if pth.len() == 3 && pth[0] == "core" && pth[1] == "panic" && (pth[2] == "todo" || pth[2] == "unreachable") {
+                    let msg = if pth[2] == "todo" { "`core.panic.todo` is removed: write `core.panic.panic(\"...\")`" } else { "`core.panic.unreachable` is removed: write `core.panic.panic(\"unreachable\")`" };
+                    found.push((e.line, 0, "E2057", msg.into()));
+                }
+            }
             match &e.kind {
             TKind::MCall { recv, name, args } => {
                 if args.is_empty() && matches!(name.as_str(), "is_some" | "is_none" | "is_ok" | "is_err") && is_named(&recv.ty, &["core.option.Option", "core.result.Result"]) {
@@ -709,9 +716,6 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 }
                 if let TKind::Path(pth) = &callee.kind {
                     let s: Vec<&str> = pth.iter().map(String::as_str).collect();
-                    if s == ["core", "panic", "todo"] && args.is_empty() {
-                        found.push((e.line, 0, "E2057", "`core.panic.todo` is removed: write `core.panic.panic(\"...\")`".into()));
-                    }
                     if matches!(s.as_slice(), [.., "sort_unstable"] | [.., "sort_unstable_by"]) {
                         let last = *s.last().unwrap();
                         found.push((e.line, 0, "E2058", format!("`{last}` is removed: use `{}`", last.replacen("sort_unstable", "sort", 1))));

@@ -1,0 +1,14 @@
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let mut v = std.vec.Vec.new()
+    core.mem.drop(v.push(2.0f64))
+    core.mem.drop(v.push(1.0f64))
+    v.sort()
+    let mut a = [3.0f64, 1.0f64]
+    a.sort()
+    let s: &mut [f64] = &mut a
+    s.sort()
+    core.mem.drop(v.binary_search(&1.0f64))
+    core.mem.drop(1.0f64.max(2.0f64))
+    std.io.print_line("n4")?
+    Ok(())
+end t.main

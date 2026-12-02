@@ -1061,12 +1061,13 @@ fn oneway_fix(code: &str, msg: &str, file: &str, line: usize, col: usize, lines:
     };
     match code {
         "E2057" => {
-            let call = "core.panic.todo()";
-            if text.matches(call).count() != 1 {
+            let word = if msg.contains("`core.panic.unreachable`") { "unreachable" } else { "todo" };
+            let call = format!("core.panic.{word}()");
+            if text.matches(&call).count() != 1 {
                 return vec![];
             }
-            let at = text.find(call).unwrap();
-            vec![span(file, line, text, at, at + call.len(), "core.panic.panic(\"todo\")".into())]
+            let at = text.find(&call).unwrap();
+            vec![span(file, line, text, at, at + call.len(), format!("core.panic.panic(\"{word}\")"))]
         }
         "E2058" => {
             let Some(old) = ["sort_unstable_by", "sort_unstable"].into_iter().find(|n| msg.contains(&format!("`{n}`"))) else { return vec![] };
