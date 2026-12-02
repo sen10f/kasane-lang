@@ -480,19 +480,24 @@ fn shapes(p: &Program, e: &TExpr, found: &mut Vec<(usize, usize, &'static str, S
 
 /// E2056: 破棄が目に見える所有物 (利用者の型で `Drop` を手書き・`derive [Drop]` したもの、ロックのガード) を
 /// (欄・タプル・型引数の中に) 値で持つ型か。参照は持たない。標準ライブラリの `Vec` などはメモリを返すだけなので対象外。
-fn owns_visible_drop(p: &Program, t: &Ty) -> bool {
-    fn go(p: &Program, t: &Ty, seen: &mut Vec<String>) -> bool {
+/// `params`: 型引数 (`T`) も破棄の見える型になりうるとみなすか (match の腕だけ。腕の `_名前` は `ksn fmt` が 1 行の腕でだけ `_` に
+/// 書き換え、if let では残すので、総称の関数でも形によって破棄の時が食い違う。let・引数の `_名前` はどの形でも束縛して動かす)。
+fn owns_visible_drop(p: &Program, t: &Ty, params: bool) -> bool {
+    fn go(p: &Program, t: &Ty, params: bool, seen: &mut Vec<String>) -> bool {
         match t {
-            Ty::Tuple(a) => a.iter().any(|x| go(p, x, seen)),
-            Ty::Array(x, _) => go(p, x, seen),
+            Ty::Tuple(a) => a.iter().any(|x| go(p, x, params, seen)),
+            Ty::Array(x, _) => go(p, x, params, seen),
             Ty::Named(n, a, _) => {
                 if matches!(n.as_str(), "std.sync.MutexGuard" | "std.sync.RwLockReadGuard" | "std.sync.RwLockWriteGuard") {
                     return true;
                 }
-                // 標準ライブラリの型は、型引数を値で持つと分かっている入れ物だけ中を見る (`Arena` の `Handle<T>` などは T を持たない)。
+                // 標準ライブラリの型は型引数の中を見る (`HashMap<K, V>`・`Mutex<T>` などは値で持つ)。値を持たないと分かっている型
+                // (`Arena` の `Handle<T>`・イテレータ・チャネルの端・タスク・スレッドの取っ手) だけ見ない。
                 let std_ty = ["core.", "alloc.", "std."].iter().any(|s| n.starts_with(s));
-                let owner = matches!(n.as_str(), "core.option.Option" | "core.result.Result" | "alloc.boxed.Box" | "alloc.vec.Vec");
-                if (!std_ty || owner) && a.iter().any(|x| go(p, x, seen)) {
+                let not_owner = std_ty
+                    && (n.ends_with("Iter")
+                        || matches!(n.as_str(), "alloc.arena.Handle" | "std.sync.Sender" | "std.sync.Receiver" | "std.task.Task" | "std.thread.JoinHandle"));
+                if !not_owner && a.iter().any(|x| go(p, x, params, seen)) {
                     return true;
                 }
                 if seen.contains(n) || std_ty {
@@ -504,13 +509,19 @@ fn owns_visible_drop(p: &Program, t: &Ty) -> bool {
                 if p.impls.contains(&("core.ops.Drop".to_string(), n.clone())) || d.derive.iter().any(|x| x == "Drop") {
                     return true;
                 }
+                // 欄の型の型パラメータは、この型の型引数に置き換えてから見る (`t.G<u32>` の `v: T` は u32)。
                 let gn = d.gnames();
-                d.fields.iter().any(|f| go(p, &crate::types::from_v(&f.1, &gn), seen)) || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &crate::types::from_v(x, &gn), seen)))
+                let tps: Vec<&String> = d.generics.iter().map(|g| &g.0).filter(|g| !g.starts_with('\'')).collect();
+                let bind: HashMap<String, Ty> = tps.into_iter().cloned().zip(a.iter().cloned()).collect();
+                let field = |v: &crate::parser::V| crate::types::subst(&crate::types::from_v(v, &gn), &bind);
+                d.fields.iter().any(|f| go(p, &field(&f.1), params, seen)) || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &field(x), params, seen)))
             }
+            // 型引数は単相化で破棄の見える型になりうる (拒む側に倒す)。
+            Ty::Param(..) => params,
             _ => false,
         }
     }
-    go(p, t, &mut vec![])
+    go(p, t, params, &mut vec![])
 }
 
 /// `_名前` (下線で始まる 2 文字以上の名前)。
@@ -518,15 +529,16 @@ fn underscore_name(n: &str) -> bool {
     n.len() > 1 && n.starts_with('_')
 }
 
-/// E2056: パターンの中の `_名前` の値の束縛で、型が破棄の見える所有物のもの。`top` は束縛がパターン全体か (直せるのは入れ子だけ)。
-fn underscore_drop_pats(p: &Program, pat: &TPat, top: bool, found: &mut Vec<(usize, usize, &'static str, String)>) {
+/// E2056: パターンの中の `_名前` の値の束縛で、型が破棄の見える所有物のもの。`fixable` は `_` に直してよいか
+/// (match の腕 (if let も) だけ。let・for / with は入れ子でも、直すと値が元の持ち主に残り破棄の時が変わる)。
+fn underscore_drop_pats(p: &Program, pat: &TPat, fixable: bool, found: &mut Vec<(usize, usize, &'static str, String)>) {
     if let Some(PatInfo { bind: Some((n, ty, BindMode::Move)), .. }) = &pat.info {
-        if pat.kind == "PBind" && underscore_name(n) && owns_visible_drop(p, ty) {
-            found.push((pat.line, 0, "E2056", underscore_msg(n, ty, !top)));
+        if pat.kind == "PBind" && underscore_name(n) && owns_visible_drop(p, ty, fixable) {
+            found.push((pat.line, 0, "E2056", underscore_msg(n, ty, fixable)));
         }
     }
     for c in &pat.children {
-        underscore_drop_pats(p, c, false, found);
+        underscore_drop_pats(p, c, fixable, found);
     }
 }
 
@@ -548,19 +560,19 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         // 歩行の順序 (= ソース順) でその行に現れた `::<` 付き呼び出しを数える。
         let mut turbo_seen: HashMap<usize, usize> = HashMap::new();
         for q in &b.params {
-            if underscore_name(&q.name) && owns_visible_drop(p, &q.ty) {
+            if underscore_name(&q.name) && owns_visible_drop(p, &q.ty, false) {
                 found.push((d.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)));
             }
         }
         super::impl_sig::walk(&b.body, &mut |e| {
             // E2056: 束縛の所 (let・match の腕 (if let も)・for / with・閉包の引数)。
             match &e.kind {
-                TKind::Block(ss) => ss.iter().for_each(|s| if let TStmt::Let { pat, .. } = s { underscore_drop_pats(p, pat, true, &mut found) }),
-                TKind::Match { arms, .. } => arms.iter().for_each(|a| underscore_drop_pats(p, &a.pat, false, &mut found)),
-                TKind::Closure { params, .. } => params.iter().filter(|q| underscore_name(&q.name) && owns_visible_drop(p, &q.ty)).for_each(|q| found.push((e.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)))),
+                TKind::Block(ss) => ss.iter().for_each(|s| if let TStmt::Let { pat, .. } = s { underscore_drop_pats(p, pat, false, &mut found) }),
+                TKind::Match { arms, .. } => arms.iter().for_each(|a| underscore_drop_pats(p, &a.pat, true, &mut found)),
+                TKind::Closure { params, .. } => params.iter().filter(|q| underscore_name(&q.name) && owns_visible_drop(p, &q.ty, false)).for_each(|q| found.push((e.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)))),
                 _ => {}
             }
-            e.pats.iter().for_each(|pt| underscore_drop_pats(p, pt, true, &mut found));
+            e.pats.iter().for_each(|pt| underscore_drop_pats(p, pt, false, &mut found));
             if let Some(m) = identity(e) {
                 found.push((e.line, 0, "E2062", m));
             }

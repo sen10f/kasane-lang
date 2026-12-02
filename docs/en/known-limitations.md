@@ -61,6 +61,7 @@ A `const` / `static` initializer that can reach a stateful `static` (a type that
 - Passing a lock guard by value to a function, and a closure that captures a guard, cannot be lowered to KIR (the VM falls back to the tree walker; `--release` stops with E9040). The tree walker releases the lock when the guard is given up. Moving a guard into an outer binding by assignment (`h = g`) keeps the lock until the end of the original binding's scope.
 - When a callee takes by value a closure that captured a value with a hand-written `Drop`, and then passes, captures, or returns that closure, the program is refused with a reason. So is passing an `FnOnce` closure to a callee that does not always call it.
 - The unbound part of `let (a, _) = t.two()` is dropped when the pattern is destructured, not at the end of the statement.
+- `ksn fmt` rewrites `_name` in a one-line match arm to `_` without looking at the type (the same direction as the E2056 fix: the value is not moved and is dropped with its original owner). The standard library's channel ends, `Vec`, and `String` themselves are not covered by E2056.
 
 ## Array statics
 

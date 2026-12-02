@@ -51,14 +51,16 @@ fn t.mk(id: u64) -> t.D uses [] panics never
 end t.mk
 
 fn t.s_gen() -> () uses [] panics never
-    let _a = t.G {
+    let a = t.G {
         v: 5u32
         tag: 7u64
     }
-    let _b = t.G {
+    core.mem.drop(&a)
+    let b = t.G {
         v: t.mk(1u64)
         tag: 8u64
     }
+    core.mem.drop(&b)
 end t.s_gen
 
 fn t.take() -> u64 uses [] panics never
