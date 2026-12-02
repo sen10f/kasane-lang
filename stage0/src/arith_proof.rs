@@ -582,7 +582,7 @@ pub fn prove(d: &Def) -> HashMap<u32, Site> {
     let Some(body) = &d.body else { return HashMap::new() };
     let mut poison = HashSet::new();
     poisoned(body, &mut poison);
-    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never: d.panics.as_deref() == Some("never") };
+    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never: crate::check::never_like(d.panics.as_deref()) };
     let mut f = Facts::default();
     for (n, _) in &d.params {
         f.locals.insert(n.clone());

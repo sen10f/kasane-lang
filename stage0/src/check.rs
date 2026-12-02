@@ -392,6 +392,17 @@ pub(crate) fn is_panic_var(p: &str) -> bool {
     is_effect_var(p)
 }
 
+/// 本体を `panics never` と同じ規則で見る宣言か。`panics P` の関数は P が `never` で実体化されうるので、
+/// 本体で panic してよいのは P で実体化される呼び出しだけ (添字・整数の演算子・`panics may` の呼び出しは不可)。
+pub(crate) fn never_like(p: Option<&str>) -> bool {
+    matches!(p, Some(x) if x != "may")
+}
+
+/// 診断に出す宣言の名前。`Fn` 境界の効果を省いた `panics never` は `P$F` に読み替えてあるので `never` と言う。
+pub(crate) fn panics_shown(p: &str) -> String {
+    if p.starts_with("P$") || p == "never" { "`panics never`".into() } else { format!("`panics {}` (`{}` may be instantiated as `never`)", p, p) }
+}
+
 pub(crate) fn covers(caller: &[String], eff: &str) -> bool {
     if eff.chars().next().map_or(false, |c| c.is_uppercase()) {
         return true;
@@ -2750,10 +2761,10 @@ impl<'a> Checker<'a> {
             "Index" => {
                 self.visit(&f[0], locals, di, free);
                 self.visit(&f[1], locals, di, free);
-                if !free && self.cur_panics == "never" {
+                if !free && never_like(Some(&self.cur_panics)) {
                     self.diag(
                         "E4003",
-                        "indexing may panic; use .get() in a `panics never` function".into(),
+                        format!("indexing may panic; use .get() in a {} function", panics_shown(&self.cur_panics)),
                         di,
                         nline(e),
                     );
@@ -3382,7 +3393,7 @@ impl<'a> Checker<'a> {
 
     /// 整数の算術演算子はオーバーフローで panic する。`panics never` の関数では使えない (4.1)。
     fn int_op_may_panic(&mut self, what: &str, line: usize) {
-        if self.def(self.d).panics.as_deref() == Some("never") {
+        if never_like(self.def(self.d).panics.as_deref()) {
             let name = match what {
                 s if s.contains("`+`") => "add",
                 s if s.contains("`-`") && s.starts_with("unary") => "neg",
@@ -3918,7 +3929,7 @@ impl<'a> Checker<'a> {
         let d = self.def(di);
         self.d = di;
         // 証明できる `wrapping_*` を `ksn fix` が直せるよう、`panics never` の関数は先に証明を回す。
-        if d.panics.as_deref() == Some("never") {
+        if never_like(d.panics.as_deref()) {
             self.arith_ensure(di);
         }
         self.names = d.gnames();

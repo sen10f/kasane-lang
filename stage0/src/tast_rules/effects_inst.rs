@@ -38,7 +38,7 @@ fn violation(c: &Caller, name: &str, uses: &[String], panics: Option<&str>) -> O
         Some(pv) if is_panic_var(pv) && c.panics != pv => {
             Some(("E4002", format!("{} may panic (panic variable `{}`) but the caller does not declare `panics {}`", name, pv, pv)))
         }
-        Some("may") if c.panics == "never" => Some(("E4002", format!("{} may panic but the caller declares `panics never`", name))),
+        Some("may") if crate::check::never_like(Some(&c.panics)) => Some(("E4002", format!("{} may panic but the caller declares {}", name, crate::check::panics_shown(&c.panics)))),
         _ => None,
     }
 }

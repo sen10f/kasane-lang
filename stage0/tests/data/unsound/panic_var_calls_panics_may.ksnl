@@ -1,0 +1,16 @@
+fn t.boom(x: u32) -> u32 uses [] panics may
+    core.check.eq(x, 0u32)
+    x
+end t.boom
+
+fn t.keep(x: u32) -> u32 uses [] panics never
+    x
+end t.keep
+
+fn t.main() -> () uses [] panics never
+    core.mem.drop(t.pick(t.keep, 1u32))
+end t.main
+
+fn t.pick[F: core.ops.Fn<(u32,), u32, E, P>, E: uses, P: panics](f: F, x: u32) -> u32 uses [E] panics P
+    f(t.boom(x))
+end t.pick
