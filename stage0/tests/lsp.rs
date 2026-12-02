@@ -277,7 +277,9 @@ fn initialize_and_shutdown() {
 #[test]
 fn diagnostics_with_utf16_range_and_clearing_on_change() {
     // `;` は Rust 風の書き方 (E0040)。その手前に "あ😀" があるので、列の変換が効いていないと位置がずれる。
-    let semi = SRC_GOOD.replace("    t.add(1u32, 2u32)\nend t.main", "    let n = \"あ😀\";\n    t.add(1u32, 2u32)\nend t.main");
+    // 入口は `()` を返す (E4016)。他の試験は SRC_GOOD の位置を使うので、この試験の中だけで直す。
+    let good = SRC_GOOD.replace("fn t.main() -> u32", "fn t.main() -> ()").replace("    t.add(1u32, 2u32)\nend t.main", "    core.mem.drop(t.add(1u32, 2u32))\nend t.main");
+    let semi = good.replace("    core.mem.drop(t.add(", "    let n = \"あ😀\";\n    core.mem.drop(t.add(");
     let t = Tmp::new("diag", &semi);
     // `ksn fmt` は行末の `;` を消すので、`;` の入ったままの `.ksnh` を置き直す (診断はエディタの内容から出る)。
     fs::write(t.file("src/t.ksnh"), &semi).unwrap();
@@ -297,7 +299,7 @@ fn diagnostics_with_utf16_range_and_clearing_on_change() {
     assert_eq!(d["range"]["end"], json!({"line": 7, "character": utf16 + 1}));
 
     // 保存せずに直す (didChange): 診断が消える。
-    c.notify("textDocument/didChange", json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": SRC_GOOD}]}));
+    c.notify("textDocument/didChange", json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": good}]}));
     let ds = c.diagnostics_until(&uri, |d| d.is_empty());
     assert!(ds.is_empty());
     // ディスクは壊れたまま。

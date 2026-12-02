@@ -91,7 +91,7 @@ fn s1_dependency_with_its_own_unsafe_modules_is_accepted() {
     let w = Work::new("s1ok");
     two(
         &w,
-        "fn a.main() -> i32 uses [] panics never\n    dep.pid()\nend a.main\n",
+        "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.pid())\nend a.main\n",
         "extern dep.getpid() -> i32 link \"getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n",
     );
     w.put("dep/kasane.toml", &format!("{}\n[unsafe]\nmodules = [\"dep\"]\n", DEP_TOML.trim_end_matches('\n')));

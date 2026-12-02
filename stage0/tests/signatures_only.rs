@@ -10,7 +10,7 @@ use common::*;
 use std::fs;
 
 const GEO_HEADER_ONLY: &str = "fn t.geo.area(n: i64) -> i64 uses [] panics never pub\nend t.geo.area\n";
-const MAIN_USES_GEO: &str = "import t.geo\n\nfn t.main() -> i64 uses [] panics never\n    t.geo.area(2i64)\nend t.main\n";
+const MAIN_USES_GEO: &str = "import t.geo\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.geo.area(2i64))\nend t.main\n";
 
 fn both(out: &std::process::Output) -> String {
     format!("{}{}", text(&out.stdout), text(&out.stderr))

@@ -375,12 +375,12 @@ fn kir_lower_values_match_tree_walker() {
 #[test]
 fn kir_with_match_tree_walker() {
     // `with` を普通に抜ける / `return` で抜けるケース。
-    // `ksn run` (木走査) と `ksn kir t.main --run` (KIR) の結果が一致すること。
-    let body = "fn t.main() -> u32 uses [] panics may\n    let n1 = with s = 5u32 close core.mem.drop(s) {\n        42u32\n    }\n    core.check.eq(n1, 42u32)\n    with s = 5u32 close core.mem.drop(s) {\n        return 9u32\n    }\n    0u32\nend t.main\n";
+    // `ksn run` (木走査) と `ksn kir t.f --run` (KIR) の結果が一致すること。
+    let body = "fn t.main() -> () uses [] panics may\n    core.check.eq(t.f(), 9u32)\nend t.main\n\nfn t.f() -> u32 uses [] panics may\n    let n1 = with s = 5u32 close core.mem.drop(s) {\n        42u32\n    }\n    core.check.eq(n1, 42u32)\n    with s = 5u32 close core.mem.drop(s) {\n        return 9u32\n    }\n    0u32\nend t.f\n";
     let t = Tmp::new("t.with", body);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "tree-walker\n{}", text(&o.stderr));
-    let k = kir_run(&["kir", "t.main", "--run"], &t.0);
+    let k = kir_run(&["kir", "t.f", "--run"], &t.0);
     assert_eq!(k.status.code(), Some(0), "kir\n{}", text(&k.stderr));
     assert_eq!(text(&k.stdout).trim(), "9", "kir value");
 }
@@ -454,10 +454,14 @@ end t.main
 fn kir_fs_create_open_read_remove_match_tree_walker() {
     // `std.fs.create` / `open` / `close` / `sync` / `flush` / `remove_file` / `exists` を
     // 一時ディレクトリ上で使い、`ksn run` と `ksn kir --run` と `--native` の結果が一致すること。
-    let tmp = Tmp::new("kir_fs_tmp", "fn t.main() -> u32 uses [] panics never\n    0u32\nend t.main\n");
+    let tmp = Tmp::new("kir_fs_tmp", "fn t.main() -> () uses [] panics never\n    core.mem.drop(0u32)\nend t.main\n");
     let path_str = tmp.0.join("fs_test.bin").to_string_lossy().replace('\\', "/");
     let src = format!(r#"
-fn t.main() -> u32 uses [io.fs] panics may
+fn t.main() -> () uses [io.fs] panics may
+    core.check.eq(t.f(), 0u32)
+end t.main
+
+fn t.f() -> u32 uses [io.fs] panics may
     match std.fs.exists("{path_str}") {{
         true => {{
             core.check.eq(1u8, 2u8)
@@ -512,12 +516,12 @@ fn t.main() -> u32 uses [io.fs] panics may
         }}
     }}
     0u32
-end t.main
+end t.f
 "#);
     let t = Tmp::new("kir_fs_create_open_read_remove", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", text(&o.stdout), text(&o.stderr));
-    let k = kir_run(&["kir", "t.main", "--run"], &t.0);
+    let k = kir_run(&["kir", "t.f", "--run"], &t.0);
     assert_eq!(k.status.code(), Some(0), "kir: {}\n{}", text(&k.stdout), text(&k.stderr));
 }
 
@@ -527,7 +531,7 @@ fn kir_fs_read_to_end_matches_tree_walker() {
     // 既存の要素 (3 バイト) の後ろへ足す。空・小さい・初期の伸び (4096) ちょうど・再確保が何度も起きる大きさで、
     // 木走査・`--run`・`--native` (ASan 込み) が同じ総数と同じバイト列 (重み付きの合計) を返すこと。
     // 読めない (ディレクトリ) ときは Err を返し、この呼び出しで足したバイトは残さないこと。
-    let tmp = Tmp::new("kir_read_to_end_tmp", "fn t.main() -> u32 uses [] panics never\n    0u32\nend t.main\n");
+    let tmp = Tmp::new("kir_read_to_end_tmp", "fn t.main() -> () uses [] panics never\n    core.mem.drop(0u32)\nend t.main\n");
     for (label, n) in [("empty", 0usize), ("small", 5), ("chunk", 4096), ("grow", 10_000), ("big", 300_000)] {
         let file = tmp.0.join(format!("read_{label}.bin"));
         let bytes: Vec<u8> = (0..n).map(|i| ((i * 37 + 11) % 251) as u8).collect();
@@ -539,7 +543,11 @@ fn kir_fs_read_to_end_matches_tree_walker() {
         let total = n + 3;
         let src = format!(
             r#"
-fn t.main() -> u32 uses [alloc, io.fs] panics may
+fn t.main() -> () uses [alloc, io.fs] panics may
+    core.check.eq(t.f(), 0u32)
+end t.main
+
+fn t.f() -> u32 uses [alloc, io.fs] panics may
     let mut data = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(data.push(1u8))
     core.mem.drop(data.push(2u8))
@@ -564,20 +572,24 @@ fn t.main() -> u32 uses [alloc, io.fs] panics may
     }}
     core.check.eq(acc, {want}u8)
     0u32
-end t.main
+end t.f
 "#
         );
         let t = Tmp::new(&format!("kir_read_to_end_{label}"), &src);
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{label}: tree-walker: {}\n{}", text(&o.stdout), text(&o.stderr));
-        let k = kir_run(&["kir", "t.main", "--run"], &t.0);
+        let k = kir_run(&["kir", "t.f", "--run"], &t.0);
         assert_eq!(k.status.code(), Some(0), "{label}: kir: {}\n{}", text(&k.stdout), text(&k.stderr));
     }
     // 読めない: ディレクトリは開けても読めない (EISDIR)。Err を返し、足したバイトは残らない。
     let dir_str = tmp.0.to_string_lossy().replace('\\', "/");
     let src = format!(
         r#"
-fn t.main() -> u32 uses [alloc, io.fs] panics may
+fn t.main() -> () uses [alloc, io.fs] panics may
+    core.check.eq(t.f(), 0u32)
+end t.main
+
+fn t.f() -> u32 uses [alloc, io.fs] panics may
     let mut data = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(data.push(1u8))
     core.mem.drop(data.push(2u8))
@@ -596,13 +608,13 @@ fn t.main() -> u32 uses [alloc, io.fs] panics may
     }}
     core.check.eq(data.len(), 3usize)
     0u32
-end t.main
+end t.f
 "#
     );
     let t = Tmp::new("kir_read_to_end_dir", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "dir: tree-walker: {}\n{}", text(&o.stdout), text(&o.stderr));
-    let k = kir_run(&["kir", "t.main", "--run"], &t.0);
+    let k = kir_run(&["kir", "t.f", "--run"], &t.0);
     assert_eq!(k.status.code(), Some(0), "dir: kir: {}\n{}", text(&k.stdout), text(&k.stderr));
 }
 

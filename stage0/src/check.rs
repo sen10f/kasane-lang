@@ -5475,6 +5475,19 @@ impl<'a> Checker<'a> {
                     self.tdiag("E4015", format!("`depth {}` is out of range (1..={})", m, crate::kir_exec::MAX_DEPTH_LIMIT), 0);
                 }
             }
+            // 意味の基準 P3: 入口の戻り値は `()` か `Result<(), E>` だけ (それ以外の値は黙って捨てて 0 で終わっていた)。
+            if self.p.entry.as_deref() == Some(n.as_str()) {
+                let rt = crate::types::from_v(&d.ret, &d.gnames());
+                let ok = match rt.strip() {
+                    // `!` (戻らない入口) は値を捨てないので通す。
+                    crate::types::Ty::Unit | crate::types::Ty::Never => true,
+                    crate::types::Ty::Named(r, a, _) => (r == "Result" || r == "core.result.Result") && a.first().map_or(false, |x| matches!(x.strip(), crate::types::Ty::Unit)),
+                    _ => false,
+                };
+                if !ok {
+                    self.tdiag("E4016", format!("the entry {} returns `{}`: the entry must return `()` (exit code 0) or `Result<(), E>` (`Err(e)` prints `Error: <e>` and exits with 1); print the value with `std.io.print_line`, or set the exit code with `std.process.exit(n)`", n, rt.show()), 0);
+                }
+            }
             if d.stack.is_some() && !(rec && never) {
                 self.tdiag("E4011", format!("`stack` is only allowed on recursive `panics never` functions ({})", n), 0);
             }

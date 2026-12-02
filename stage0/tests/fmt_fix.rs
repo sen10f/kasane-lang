@@ -1386,7 +1386,7 @@ fn ksn_fix_unused_let_mut_with_later_assignment_is_left_alone() {
 
 #[test]
 fn ksn_fix_writes_bare_std_type_names_with_full_paths() {
-    let src = "fn t.main() -> usize uses [alloc] panics never\n    let mut v: Vec<u32> = Vec.new()\n    let s = String.new()\n    v.len() + s.len()\nend t.main\n";
+    let src = "fn t.main() -> () uses [alloc] panics never\n    let mut v: Vec<u32> = Vec.new()\n    let s = String.new()\n    core.mem.drop(v.len() + s.len())\nend t.main\n";
     let t = Tmp::new("fix_bare_std", src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -1398,7 +1398,7 @@ fn ksn_fix_writes_bare_std_type_names_with_full_paths() {
 
 #[test]
 fn ksn_fix_splits_a_one_line_closure_body() {
-    let src = "fn t.main() -> u32 uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    v.push(1u32)\n    v.sort_by(fn(a: &u32, b: &u32) -> core.cmp.Ordering capture [] { b.cmp(a) })\n    0u32\nend t.main\n";
+    let src = "fn t.main() -> () uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    v.push(1u32)\n    v.sort_by(fn(a: &u32, b: &u32) -> core.cmp.Ordering capture [] { b.cmp(a) })\nend t.main\n";
     let t = Tmp::new("fix_closure_inline", src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));

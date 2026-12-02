@@ -49,6 +49,10 @@ const GROW: &str = "fn t.work(n: usize) -> usize uses [alloc] panics never pub
     }
     s.len()
 end t.work
+
+fn t.main() -> () uses [alloc] panics never
+    core.mem.drop(t.work(3usize))
+end t.main
 ";
 
 fn exe() -> &'static str {
@@ -107,7 +111,7 @@ fn string_kasane_push_family_matches_in_tree_and_native_paths() {
 
 #[test]
 fn string_kasane_push_str_is_a_kasane_instance_natively() {
-    let t = Tmp::new("grow", "t.work", GROW);
+    let t = Tmp::new("grow", "t.main", GROW);
     let kir = run(&["kir", "t.work"], &t.0);
     let s = text(&kir.stdout);
     assert!(kir.status.success(), "{}{}", s, text(&kir.stderr));

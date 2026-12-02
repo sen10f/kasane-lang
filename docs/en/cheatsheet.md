@@ -314,6 +314,7 @@ end app.Bus.register
 - Struct literals and struct patterns always have one field per line (separated by line breaks, no `,`. The `}` is indented like the line of `{`). `let p = t.P {` / `    x: 1u32` / `    y: 2u32` / `}`. `ksn fmt` fixes the one-line form.
 - A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + `Cons(i64, std.boxed.Box<t.L>)`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
 - A type that implements `Drop` (by hand or via `derive`) cannot be destructured by a pattern that binds its fields by owned value (E3002. Match through a reference, as in `match &p { t.Q { v: v, kid: _k } => *v }`, or pass it whole to `core.mem.drop(p)`).
+- The entry returns only `()` or `Result<(), E>` (`Err(e)` prints `Error: <e>` to stderr and exits with 1; any other type is E4016). To choose the exit code, use `std.process.exit(n)`.
 - The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.
 - A recursive `panics never` function gets `stack <bytes>` right after `panics never` in its header:
 
@@ -776,8 +777,8 @@ Sources are `src/<module>.ksnl` (`t.util` is `src/t/util.ksnl`). Gather `import 
 ```ksnl fragment
 import t.util
 
-fn t.main() -> u32 uses [] panics never
-    util.double(21u32)
+fn t.main() -> () uses [] panics never
+    core.mem.drop(util.double(21u32))
 end t.main
 ```
 `src/t/util.ksnl` is `fn t.util.double(n: u32) -> u32 uses [] panics never pub ... end t.util.double`.
