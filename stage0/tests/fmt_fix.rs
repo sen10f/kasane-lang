@@ -1430,3 +1430,31 @@ fn t.main() -> () uses [thread] panics never\n    let g = t.M.lock()\n    t.take
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
 }
+
+/// D6 (E2056) の対象の広さ: 総称の関数の腕の `Some(_d)` (T は単相化で Drop を持ちうる) と、標準の入れ物 (`HashMap`) に
+/// Drop の値を持つ型の腕は拒む。総称の引数 `_f: F` (腕ではない) と、型引数に u32 を入れた利用者の総称型 (`t.G<u32>`) は拒まない。
+/// let の入れ子 (`let (_a, b) = ..`) は `ksn fix` が直さない (直すと値が元の持ち主に残り、破棄の時が変わる)。
+#[test]
+fn underscore_name_reaches_generic_arms_and_std_containers_but_not_generic_params() {
+    let bad = format!(
+        "{D6_TYPES}\
+fn t.gi[T](o: Option<T>) -> () uses [] panics never\n    if let Some(_d) = o {{\n        ()\n    }}\nend t.gi\n\n\
+fn t.hm(o: Option<std.collections.HashMap<u32, t.D>>) -> () uses [] panics never\n    if let Some(_m) = o {{\n        ()\n    }}\nend t.hm\n\n\
+fn t.main() -> () uses [] panics never\n    let (_a, b) = (t.D {{\n        n: 1u32\n    }}, 2u32)\n    core.mem.drop(b)\nend t.main\n"
+    );
+    let t = Tmp::new_raw("underscore_drop_wide", &bad);
+    let o = run(&["check", "--json"], &t.0);
+    let out = text(&o.stdout);
+    let mut names: Vec<&str> = out.lines().filter(|l| l.contains("\"E2056\"")).filter_map(|l| l.split("binds and moves").next()?.rsplit('`').nth(1)).collect();
+    names.sort();
+    assert_eq!(names, ["_a", "_d", "_m"], "{out}");
+    run(&["fix"], &t.0);
+    assert!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap().contains("let (_a, b) = "));
+    let good = "type t.G[T] pub\n    v: T\nend t.G\n\n\
+fn t.take[F](_f: F) -> () uses [] panics never\n    ()\nend t.take\n\n\
+fn t.main() -> () uses [] panics never\n    let o = Some(t.G {\n        v: 5u32\n    })\n    if let Some(_g) = o {\n        ()\n    }\n    t.take(3u32)\nend t.main\n";
+    let t = Tmp::new_raw("underscore_drop_wide_good", good);
+    run(&["fmt"], &t.0);
+    let o = run(&["check", "--json"], &t.0);
+    assert!(!text(&o.stdout).contains("E2056"), "{}", text(&o.stdout));
+}

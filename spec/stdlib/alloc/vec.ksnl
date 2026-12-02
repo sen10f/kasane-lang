@@ -114,7 +114,7 @@ fn alloc.vec.Vec.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.vec.Vec<T,
             }
             match self.buf.insert_within_cap(index, back) {
                 Ok(_) => Ok(())
-                Err(_lost) => Err(alloc.vec.InsertError.Alloc(alloc.alloc.AllocError {
+                Err(_) => Err(alloc.vec.InsertError.Alloc(alloc.alloc.AllocError {
                     code: 1u32
                 }))
             }
