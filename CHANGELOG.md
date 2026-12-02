@@ -4,6 +4,10 @@
 
 ## [0.1.0-alpha.1] - 未リリース
 
+### 信頼の変換 段 −1 (G4: panic 変数の関数の本体)
+
+- panic 変数の関数 (`panics P`、および `Fn` 境界の効果を省いた `panics never` を読み替えた `P$F`) の本体を `panics never` と同じ規則で検査する。P は `never` で実体化されうるので、本体で panic してよいのは P で実体化される呼び出しだけである。以前は添字 (E4003)・整数の演算子 (E4004)・`panics may` の関数や閉包の呼び出し (E4002) が `ksn check` を通り、`panics never` の入口から呼ぶと KIR に下ろせず木走査に退避して実行時に 101 で止まっていた。標準ライブラリの `core.slice.symmerge_by` の `/ 2usize` は `wrapping_shr(1u32)` にした。回帰試験は `stage0/tests/data/unsound/` の `panic_var_*`・`fn_bound_never_index_in_body`。
+
 ### 意味の一本化 (実行系を黙って切り替えない)
 
 - `ksn run` / `ksn test` の既定 (VM) が下ろせずに木走査で走らせるときは、必ず stderr に `vm engine skipped: <理由>; falling back to the tree walker` を 1 行出す (以前は `--engine=vm` を付けたときだけ)。

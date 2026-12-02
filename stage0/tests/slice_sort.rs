@@ -349,7 +349,9 @@ fn t.insertion_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses,
                             match s.swap(j, j.wrapping_sub(1usize)) {
                                 Ok(_done) => {
                                 }
-                                Err(_err) => core.panic.panic("swap")
+                                Err(_err) => {
+                                    break
+                                }
                             }
                             j = j.wrapping_sub(1usize)
                         }

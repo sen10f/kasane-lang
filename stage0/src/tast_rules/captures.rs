@@ -109,8 +109,8 @@ fn effects(p: &Program, di: DefId, params: &[TBinding], body: &TExpr, out: &mut 
                         found.push(("E4001", format!("{} uses effect `{}` not declared by the caller", segs.join("."), x), e.line));
                     }
                     // 旧い検査は 1 つの呼び出しにつき最初の違反だけを報告する (uses が先)。
-                    if !uses_bad && info.may == Some(true) && d.panics.as_deref() == Some("never") {
-                        found.push(("E4002", format!("{} may panic but the caller declares `panics never`", segs.join(".")), e.line));
+                    if !uses_bad && info.may == Some(true) && crate::check::never_like(d.panics.as_deref()) {
+                        found.push(("E4002", format!("{} may panic but the caller declares {}", segs.join("."), crate::check::panics_shown(d.panics.as_deref().unwrap_or("never"))), e.line));
                     }
                 }
             }

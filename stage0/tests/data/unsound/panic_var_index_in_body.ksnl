@@ -1,0 +1,12 @@
+fn t.keep(x: u32) -> u32 uses [] panics never
+    x
+end t.keep
+
+fn t.main() -> () uses [] panics never
+    let a = [1u32, 2u32]
+    core.mem.drop(t.pick(t.keep, &a))
+end t.main
+
+fn t.pick[F: core.ops.Fn<(u32,), u32, E, P>, E: uses, P: panics](f: F, v: &[u32]) -> u32 uses [E] panics P
+    f(v[5usize])
+end t.pick

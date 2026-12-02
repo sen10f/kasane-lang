@@ -313,7 +313,7 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
         let mut i = m
         let mut j = b
         while i < j {
-            let h = i.wrapping_add(j.wrapping_sub(i) / 2usize)
+            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32))
             if core.slice.less_at(&*s, f, h, a) {
                 i = h.wrapping_add(1usize)
             } else {
@@ -327,7 +327,7 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
         let mut i = a
         let mut j = m
         while i < j {
-            let h = i.wrapping_add(j.wrapping_sub(i) / 2usize)
+            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32))
             if core.slice.less_at(&*s, f, m, h) {
                 j = h
             } else {
@@ -337,7 +337,7 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
         core.slice.rotate_range(s, i, m, b)
         return
     }
-    let mid = a.wrapping_add(b) / 2usize
+    let mid = a.wrapping_add(b).wrapping_shr(1u32)
     let n = mid.wrapping_add(m)
     let mut start = 0usize
     let mut r = 0usize
@@ -350,7 +350,7 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
     }
     let p = n.wrapping_sub(1usize)
     while start < r {
-        let c = start.wrapping_add(r.wrapping_sub(start) / 2usize)
+        let c = start.wrapping_add(r.wrapping_sub(start).wrapping_shr(1u32))
         if core.slice.less_at(&*s, f, p.wrapping_sub(c), c) {
             r = c
         } else {

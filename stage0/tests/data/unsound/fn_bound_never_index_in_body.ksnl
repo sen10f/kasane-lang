@@ -1,0 +1,12 @@
+fn t.app[F: core.ops.Fn<(u32,), u32>](f: F, v: &[u32]) -> u32 uses [] panics never
+    f(v[5usize])
+end t.app
+
+fn t.keep(x: u32) -> u32 uses [] panics never
+    x
+end t.keep
+
+fn t.main() -> () uses [] panics never
+    let a = [1u32, 2u32]
+    core.mem.drop(t.app(t.keep, &a))
+end t.main

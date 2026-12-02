@@ -1,0 +1,11 @@
+fn t.keep(x: u32) -> u32 uses [] panics never
+    x
+end t.keep
+
+fn t.main() -> () uses [] panics never
+    core.mem.drop(t.pick(t.keep, 1_000_000_000u32))
+end t.main
+
+fn t.pick[F: core.ops.Fn<(u32,), u32, E, P>, E: uses, P: panics](f: F, x: u32) -> u32 uses [E] panics P
+    f(x + 4_000_000_000u32)
+end t.pick
