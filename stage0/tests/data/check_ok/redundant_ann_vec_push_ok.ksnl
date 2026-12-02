@@ -1,6 +1,7 @@
-fn t.main() -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let mut buf: std.vec.Vec<u32> = std.vec.Vec.new()
     buf.push(1u32)?
     let n = buf.len()
-    Ok(n)
+    core.mem.drop(n)
+    Ok(())
 end t.main

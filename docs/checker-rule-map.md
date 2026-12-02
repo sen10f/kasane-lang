@@ -39,7 +39,7 @@
 | 宣言・トレイト・impl | E1021〜E1126 E2031〜E2043 E2047〜E2051 | `check.rs` (`check_declarations`・`check_impls`・`check_derive`・`check_dyn_types`・`check_static*`・`visit`) | 定義の構造だけを見る検査で TAST 不要 |
 | 線形の消費義務 | E2032 E3001 E3004 E3005 E3021 | `check.rs` (`check_linear`・`tc_stmt`・`visit`・`count_lifetime`) | 文の並びの走査に結び付く。移動の規則 (`moves.rs`) とは別に残る |
 | 参照は二級 | E3060 | `check.rs::typeck`、`refs_check.rs` | 型の宣言と使用の位置の字句検査 |
-| 効果・再帰 | E4003 E4004 E4010〜E4015 E4022 E4023 | `check.rs` (`app`・`visit`・`check_declarations`・`check_nested_block_on`) | 呼び出し図の走査 (効果の宣言と `stack N`)。厳密版は `effects_exact.rs` |
+| 効果・再帰 | E4003 E4004 E4010〜E4016 E4022 E4023 | `check.rs` (`app`・`visit`・`check_declarations`・`check_nested_block_on`) | 呼び出し図の走査 (効果の宣言と `stack N`)。厳密版は `effects_exact.rs` |
 | unsafe・FFI・Send | E5001〜E5011 | `check.rs` (`check_unsafe_surface`・`check_extern_sig`・`check_callback_args`・`check_layout_c`・`check_send_sync_site`) | 宣言・署名の形の検査 |
 | 呼び出しの引数 | E2040 E2041 E2048 | `check.rs::visit`、`types.rs::check_spawn_captures` | 式の形の走査 |
 

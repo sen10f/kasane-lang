@@ -1,0 +1,3 @@
+fn t.main() -> ! uses [process] panics never
+    std.process.exit(3i32)
+end t.main

@@ -7,7 +7,7 @@ os.makedirs(out + "/src/syn", exist_ok=True)
 open(out + "/kasane.toml", "w").write('[package]\nname = "syn"\nversion = "0.1.0"\nedition = 1\nentry = "syn.main"\n')
 open(out + "/kasane.lock", "w").write("version = 1\n")
 imports = f"import syn.m{nmod-1}\n"
-open(out + "/src/syn.ksnl", "w").write(imports + "\nfn syn.main() -> i32 uses [] panics never pub\n    syn.m%d.f0(1i32)\nend syn.main\n" % (nmod - 1))
+open(out + "/src/syn.ksnl", "w").write(imports + "\nfn syn.main() -> () uses [] panics never pub\n    core.mem.drop(syn.m%d.f0(1i32))\nend syn.main\n" % (nmod - 1))
 for i in range(nmod):
     s = ""
     if i > 0:

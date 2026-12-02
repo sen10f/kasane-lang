@@ -7,9 +7,8 @@ fn t.id[F: core.ops.Fn<(), u32, E, P>, E: uses, P: panics](f: F) -> u32 uses [E]
     f.call(())
 end t.id
 
-fn t.main() -> u32 uses [] panics never
+fn t.main() -> () uses [] panics never
     core.mem.drop(t.forward(t.quiet, t.quiet))
-    0u32
 end t.main
 
 fn t.quiet() -> u32 uses [] panics never

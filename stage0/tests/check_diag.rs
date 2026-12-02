@@ -5492,8 +5492,8 @@ end t.V
 
 impl[T: core.marker.Send] core.marker.Send for t.V<(T, u8)>
 
-fn t.main() -> i32 uses [] panics never
-    0i32
+fn t.main() -> () uses [] panics never
+    core.mem.drop(0i32)
 end t.main
 ";
     let t = Tmp::new("send_nested_ok", src);

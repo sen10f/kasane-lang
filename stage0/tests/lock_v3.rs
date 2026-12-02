@@ -254,7 +254,7 @@ fn path_dependencies_are_not_recorded() {
     let w = Work::new("path");
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }\n"));
-    write(&app.join("src/app.ksnl"), "fn app.main() -> u32 uses [] panics never pub\n    pl.one()\nend app.main\n");
+    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub\n    core.mem.drop(pl.one())\nend app.main\n");
     make_pl_pkg(&w);
     let o = w.ksn(&["update"], &app);
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));

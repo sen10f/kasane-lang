@@ -3,7 +3,7 @@ type t.P derive [Clone, Copy]
     y: u32
 end t.P
 
-fn t.main() -> bool uses [] panics never
+fn t.main() -> () uses [] panics never
     let p = t.P {
         x: 1u32
         y: 2u32
@@ -21,7 +21,7 @@ fn t.main() -> bool uses [] panics never
         Some(w) => w.x
         None => 0u32
     }
-    g() == h() && q.x == r.x && a.y == b.y && v == 1u32
+    core.mem.drop(g() == h() && q.x == r.x && a.y == b.y && v == 1u32)
 end t.main
 
 fn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never

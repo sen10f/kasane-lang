@@ -1,9 +1,10 @@
-fn t.main() -> u32 uses [] panics never
+fn t.main() -> () uses [] panics never
     let o: Option<u32> = None
     let r: Result<u32, u8> = Ok(1u32)
     let v = o.unwrap_or(2u32)
-    match r {
+    let s = match r {
         Ok(x) => x.wrapping_add(v)
         Err(_) => v
     }
+    core.mem.drop(s)
 end t.main

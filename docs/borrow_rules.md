@@ -764,10 +764,11 @@ E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [un
 ```ksnl fragment
 extern t.getpid() -> i32 link "getpid"
 
-fn t.main() -> i32 uses [] panics never
-    unsafe "getpid" "example" {
+fn t.main() -> () uses [] panics never
+    let pid = unsafe "getpid" "example" {
         t.getpid()
     }
+    core.mem.drop(pid)
 end t.main
 ```
 
