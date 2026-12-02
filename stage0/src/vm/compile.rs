@@ -175,6 +175,8 @@ struct Fc<'a> {
     /// 命令を出さずに、`load` / `store` のオフセットに畳み込む。
     folded: HashMap<VId, (VId, u32)>,
     pending: HashMap<VId, (VId, u32)>,
+    /// 単調時計 `ksn.time.mono` の本体か (その中の `TimeNowNs` は壁時計でなく単調時計を読む。LLVM の `ksn_rt_sys_now_ns` と同じ)。
+    mono: bool,
 }
 
 fn compile_func(m: &Module, index: &HashMap<&str, usize>, prog: &mut Prog, f: &Func, fl: Option<&crate::kir_lower::FnLines>) -> Result<VFunc, String> {
@@ -310,7 +312,7 @@ fn compile_func(m: &Module, index: &HashMap<&str, usize>, prog: &mut Prog, f: &F
         }
     }
     let hoisted_set: std::collections::HashSet<VId> = hoisted.iter().copied().collect();
-    let mut fc = Fc { debug, m, index, prog, fl, marks: vec![], last_mark_line: 0, slot, cv, skip_const, hoisted: hoisted_set, vty, uses, nslots: next, temps: 0, code: vec![], pool: vec![], last_cmp: None, last_pa: None, folded: HashMap::new(), pending: HashMap::new() };
+    let mut fc = Fc { debug, m, index, prog, fl, marks: vec![], last_mark_line: 0, slot, cv, skip_const, hoisted: hoisted_set, vty, uses, nslots: next, temps: 0, code: vec![], pool: vec![], last_cmp: None, last_pa: None, folded: HashMap::new(), pending: HashMap::new(), mono: f.key == "ksn.time.mono" };
     for (s, v) in prologue {
         let d = s as S;
         match i64::try_from(v) {
@@ -878,7 +880,7 @@ impl<'a> Fc<'a> {
             Op::EnvArgCount => Ins::EnvArgCount { d },
             Op::EnvArg { index } => Ins::EnvArg { d, i: self.s(*index) },
             Op::EnvVar { name } => Ins::EnvVar { d, name: self.s(*name) },
-            Op::TimeNowNs => Ins::TimeNowNs { d },
+            Op::TimeNowNs => Ins::TimeNowNs { d, mono: self.mono },
             Op::NetListen { addr } => Ins::NetListen { d, addr: self.s(*addr) },
             Op::NetConnect { addr } => Ins::NetConnect { d, addr: self.s(*addr) },
             Op::NetAccept { sock } => Ins::NetAccept { d, sock: self.s(*sock) },

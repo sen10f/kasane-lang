@@ -279,51 +279,70 @@ impl<'a> Vm<'a> {
 
     /// ためた stdout を流す。
     pub fn flush(&mut self) {
+        let _ = self.try_flush();
+    }
+
+    /// ためた stdout を流す。書けなければ (読み手が閉じた管の EPIPE、起動時に閉じていた記述子の EBADF) その誤り。ためたものは捨てる。
+    fn try_flush(&mut self) -> std::io::Result<()> {
         use std::io::Write;
-        if !self.out.is_empty() {
-            if let Some(h) = &mut self.out_hook {
+        if let Some(h) = &mut self.out_hook {
+            if !self.out.is_empty() {
                 h(1, &self.out);
                 self.out.clear();
-                return;
             }
-            let mut o = std::io::stdout().lock();
-            let _ = o.write_all(&self.out);
-            let _ = o.flush();
-            self.out.clear();
+            return Ok(());
         }
+        // 長さ 0 の書き込みも、閉じていた記述子なら EBADF (ネイティブの write(1, p, 0) と同じ)。
+        if stdio_closed(1) {
+            self.out.clear();
+            return Err(std::io::Error::from_raw_os_error(9));
+        }
+        if self.out.is_empty() {
+            return Ok(());
+        }
+        let mut o = std::io::stdout().lock();
+        let r = o.write_all(&self.out).and_then(|_| o.flush());
+        self.out.clear();
+        r
     }
 
     /// stderr へ書く (stdout を先に流す。`capture` があればためる)。
     pub fn err_write(&mut self, bytes: &[u8]) {
+        let _ = self.try_err_write(bytes);
+    }
+
+    fn try_err_write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         if self.out_hook.is_some() {
             self.flush();
             if let Some(h) = &mut self.out_hook {
                 h(2, bytes);
             }
-            return;
+            return Ok(());
         }
         if let Some(c) = &mut self.capture {
             c.extend_from_slice(bytes);
-            return;
+            return Ok(());
         }
         self.flush();
-        let _ = kir_exec::write_fd(2, bytes);
+        if stdio_closed(2) {
+            return Err(std::io::Error::from_raw_os_error(9));
+        }
+        kir_exec::write_fd(2, bytes)
     }
 
-    fn out_write(&mut self, fd: i128, bytes: &[u8]) -> std::io::Result<()> {
+    /// 利用者の stdout / stderr への書き込み (`print_line`・`Stdout.write`・`write_stderr`)。失敗は Err で返す (意味の基準 P1)。
+    /// `now` なら stdout をためずにすぐ流す (`Stdout.write`。ネイティブは利用者側の溜めを持たず、失敗をその呼び出しで返す)。
+    fn out_write(&mut self, fd: i128, bytes: &[u8], now: bool) -> std::io::Result<()> {
         match fd {
             1 => {
                 self.out.extend_from_slice(bytes);
                 // ネイティブは 1 行ごとに書くので、同じく改行で終わる書き込みのたびに流す (SIGTERM で出力を失わない。S-11)。
-                if self.out.len() >= 1 << 16 || bytes.last() == Some(&b'\n') {
-                    self.flush();
+                if now || self.out.len() >= 1 << 16 || bytes.last() == Some(&b'\n') {
+                    return self.try_flush();
                 }
                 Ok(())
             }
-            2 => {
-                self.err_write(bytes);
-                Ok(())
-            }
+            2 => self.try_err_write(bytes),
             _ => Err(std::io::Error::from_raw_os_error(9)),
         }
     }
@@ -1257,7 +1276,7 @@ impl<'a> Vm<'a> {
                     } else {
                         bytes
                     };
-                    match self.out_write(r!(*fd) as i32 as i128, bytes) {
+                    match self.out_write(r!(*fd) as i32 as i128, bytes, false) {
                         Ok(()) => w!(*d, 0),
                         Err(e) => {
                             let b = io_error_bytes(&prog.aggs, crate::natives::io_kind_name(&e), e.raw_os_error().unwrap_or(0))?;
@@ -1304,9 +1323,14 @@ impl<'a> Vm<'a> {
                         cosched::Res::After => switch!(st, pc + 1),
                     },
                 },
-                Ins::TimeNowNs { d } => {
-                    // 実時刻 (UNIX 時刻からのナノ秒)。`i64` の bit 列で書く。失敗したら 0。
-                    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_nanos() as i64).unwrap_or(0);
+                Ins::TimeNowNs { d, mono } => {
+                    // 実時刻 (UNIX 時刻からのナノ秒)。`i64` の bit 列で書く。失敗したら 0。`mono` は単調時計 (起点は実行体ごとの最初の読み)。
+                    let ns = if *mono {
+                        static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                        T0.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
+                    } else {
+                        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_nanos() as i64).unwrap_or(0)
+                    };
                     w!(*d, ns as u64);
                 }
                 Ins::EnvArg { d, i } => {
@@ -1581,10 +1605,14 @@ impl<'a> Vm<'a> {
                         // 記述子 0 は標準入力 (出力を先に流す。kir_exec と同じ)。
                         self.flush();
                         let mut tmp = vec![0u8; n];
-                        let res = loop {
-                            match std::io::stdin().lock().read(&mut tmp) {
-                                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                                r => break r,
+                        let res = if stdio_closed(0) {
+                            Err(std::io::Error::from_raw_os_error(9))
+                        } else {
+                            loop {
+                                match std::io::stdin().lock().read(&mut tmp) {
+                                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                                    r => break r,
+                                }
                             }
                         };
                         match res {
@@ -1624,14 +1652,14 @@ impl<'a> Vm<'a> {
                     let (fd, p, n) = (r!(*fd) as i32 as i128, r!(*buf), r!(*len) as usize);
                     let bytes: &[u8] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(addr(p, n)? as *const u8, n) } };
                     // 記述子 2 は標準エラー (`std.io.write_stderr`、kir_exec と同じ)。それ以外は開いているファイルだけ。
-                    if fd == 1 {
-                        let _ = self.out_write(1, bytes);
-                        w!(*d, 0);
-                        w!(*d + 1, n as u64);
-                    } else if fd == 2 {
-                        self.err_write(bytes);
-                        w!(*d, 0);
-                        w!(*d + 1, n as u64);
+                    if fd == 1 || fd == 2 {
+                        match self.out_write(fd, bytes, true) {
+                            Ok(()) => {
+                                w!(*d, 0);
+                                w!(*d + 1, n as u64);
+                            }
+                            Err(e) => fs_err(rp, &prog.aggs, *d, &e)?,
+                        }
                     } else {
                         let Some(f) = self.files.get_mut(&fd) else { return Err(format!("書き込みできるのはファイル記述子だけ: {}", fd)) };
                         match f.write_all(bytes) {
@@ -1677,6 +1705,30 @@ impl<'a> Vm<'a> {
 #[allow(dead_code)]
 fn _unused() -> i128 {
     0
+}
+
+/// 起動時に閉じていた標準の記述子 (bit i が記述子 i)。Rust の実行時は main の前に閉じた 0〜2 を /dev/null で開き直すので、
+/// それより先に走る `.init_array` で見ておき、利用者の読み書きは開き直さず EBADF にする (ネイティブと同じ。意味の基準 P1)。
+static CLOSED_STDIO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(target_os = "linux")]
+#[used]
+#[link_section = ".init_array"]
+static PROBE_STDIO: extern "C" fn() = {
+    extern "C" fn probe() {
+        let mut m = 0u8;
+        for fd in 0..3 {
+            if unsafe { libc::fcntl(fd, libc::F_GETFD) } == -1 {
+                m |= 1 << fd;
+            }
+        }
+        CLOSED_STDIO.store(m, std::sync::atomic::Ordering::Relaxed);
+    }
+    probe
+};
+
+fn stdio_closed(fd: u8) -> bool {
+    CLOSED_STDIO.load(std::sync::atomic::Ordering::Relaxed) & (1 << fd) != 0
 }
 
 /// `std.io.Error` を結果 (`Result<..., std.io.Error>`) の Err として `d` に書く (タグ 1、エラーの値は `d + 1` から)。

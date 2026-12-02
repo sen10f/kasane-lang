@@ -294,7 +294,7 @@ pub enum Ins {
     EnvArgCount { d: S },
     EnvArg { d: S, i: S },
     EnvVar { d: S, name: S },
-    TimeNowNs { d: S },
+    TimeNowNs { d: S, mono: bool },
     /// 実行器の実行時の核 (`ksn.mt.*` / `ksn.io.*` / `ksn.task.session`。`run/rtsys.rs`)。引数は `a` `b` のスロット。
     Rt { d: S, op: Rt, a: S, b: S },
     /// 協調ワーカー (`run/cosched.rs`) の切り替え点。直後の `Call` を実行する前に走り、切り替え・飛ばしを決める。

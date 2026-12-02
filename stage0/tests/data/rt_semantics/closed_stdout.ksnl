@@ -1,0 +1,13 @@
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    match std.io.print_line("x") {
+        Ok(_) => core.panic.panic("print_line on a closed stdout succeeded")
+        Err(e) => core.check.eq(e.code, 9i32)
+    }
+    let mut out = std.io.stdout()
+    match out.write("y".as_bytes()) {
+        Ok(_) => core.panic.panic("Stdout.write on a closed stdout succeeded")
+        Err(e) => core.check.eq(e.code, 9i32)
+    }
+    core.mem.drop(std.io.write_stderr("badf ok\n".as_bytes()))
+    Ok(())
+end t.main

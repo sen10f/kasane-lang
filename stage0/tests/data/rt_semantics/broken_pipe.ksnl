@@ -1,0 +1,12 @@
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    loop {
+        match std.io.print_line("line") {
+            Ok(_) => continue
+            Err(e) => {
+                core.check.eq(e.kind, std.io.ErrorKind.BrokenPipe)
+                core.mem.drop(std.io.write_stderr("broken pipe\n".as_bytes()))
+                return Ok(())
+            }
+        }
+    }
+end t.main

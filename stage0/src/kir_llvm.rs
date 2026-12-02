@@ -1024,7 +1024,15 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
             ));
         }
     }
-    let main = if program { emit_program_main(&mut cx, m, ef)? } else { emit_main(&mut cx, &m.aggs, ef)? };
+    let mut main = if program { emit_program_main(&mut cx, m, ef)? } else { emit_main(&mut cx, &m.aggs, ef)? };
+    if !is_wasm(target) && !is_windows(target) {
+        // SIGPIPE は無視する (読み手が閉じた管への書き込みは 141 で落ちず `Err(BrokenPipe)`。VM の Rust の実行時と同じ。意味の基準 P1)。
+        // 利用者が FFI で `signal` を別の型で宣言していれば、その宣言のまま呼ぶ (同じ名前の宣言が 2 つあると IR が通らない)。
+        if !cx.decls.iter().any(|d| d.contains("@signal(")) {
+            cx.decl("declare ptr @signal(i32, ptr)");
+        }
+        main = main.replacen("entry:\n", "entry:\n  %sigpipe = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))\n", 1);
+    }
     let main = if is_wasm(target) { main } else { on_big_stack(&mut cx, main, m.depth, target) };
     let mut math = String::new();
     for mf in cx.math.clone() {

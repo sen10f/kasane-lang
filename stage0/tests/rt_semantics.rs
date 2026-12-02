@@ -1,0 +1,106 @@
+//! 意味の基準の 4 番 (実行時): VM (`ksn run`) とネイティブ (`ksn build`) が同じに振る舞う。
+//! U1 null の生ポインタの読み書きは panic (101)、P1 標準入出力の OS エラーは Err (SIGPIPE で落ちない・閉じた記述子を開き直さない)、
+//! T3 join したスレッドの表の項目は使い回す (VM で通算 1024 本を超えて spawn できる)。
+
+#![allow(dead_code, unused_imports)]
+
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use common::*;
+
+fn pkg(name: &str) -> Tmp {
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_semantics").join(format!("{}.ksnl", name))).unwrap();
+    let t = Tmp::new_raw(&format!("rtsem_{}", name), &src);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    t.fmt();
+    t.effects();
+    t
+}
+
+/// ネイティブの実行ファイル (debug)。下ろせなければ理由つきの退避 (ランチャー) を返す。
+fn build(t: &Tmp) -> PathBuf {
+    let cache = scratch::Scratch::at(format!("ksn_cache_rtsem_{}_{}", std::process::id(), t.0.file_name().unwrap().to_string_lossy()));
+    let o = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
+    assert_native_or_reasoned_skip(&(text(&o.stdout) + &text(&o.stderr)));
+    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
+    let p = native_or_launcher(p, &(text(&o.stdout) + &text(&o.stderr)));
+    let _ = fs::remove_dir_all(&cache);
+    p
+}
+
+/// VM とネイティブのコマンド (同じ `t` の中で走らせる)。
+fn both(t: &Tmp) -> Vec<Command> {
+    let mut vm = Command::new(exe());
+    vm.arg("run").current_dir(&t.0);
+    let mut out = vec![vm];
+    if !cfg!(windows) {
+        let mut n = Command::new(build(t));
+        n.current_dir(&t.0);
+        out.push(n);
+    }
+    out
+}
+
+#[test]
+fn null_pointer_read_and_write_panic_in_vm_and_native() {
+    for (name, what) in [("null_read", "core.ptr.read"), ("null_write", "core.ptr.write")] {
+        let t = pkg(name);
+        // `panics never` の関数の中の読み (null_read の t.get) も、VM で退避せずネイティブの実体に下ろせる。
+        if !cfg!(windows) {
+            let o = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).output().unwrap();
+            assert!(text(&o.stdout).contains("(native)") && !text(&o.stderr).contains("skipped"), "{}{}", text(&o.stdout), text(&o.stderr));
+        }
+        for mut c in both(&t) {
+            let r = c.output().unwrap();
+            assert!(!text(&r.stderr).contains("skipped"), "{}", text(&r.stderr));
+            assert_eq!(r.status.code(), Some(101), "{}: {}{}", name, text(&r.stdout), text(&r.stderr));
+            assert_eq!(text(&r.stdout), "start\n");
+            assert!(text(&r.stderr).contains(&format!("panic: {}: null pointer dereference", what)), "{}", text(&r.stderr));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn stdout_to_a_closed_pipe_returns_broken_pipe_instead_of_dying() {
+    // 読み手が先に閉じた管へ print_line し続ける。SIGPIPE (141) で落ちず、Err(BrokenPipe) を受けて 0 で終わる。
+    let t = pkg("broken_pipe");
+    for mut c in both(&t) {
+        let mut ch = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(ch.stdout.take());
+        let r = ch.wait_with_output().unwrap();
+        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+        assert!(text(&r.stderr).contains("broken pipe"), "{}", text(&r.stderr));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_is_not_reopened_and_writes_fail_with_ebadf() {
+    // 記述子 1 を閉じて起動する。print_line・Stdout.write は /dev/null へ黙って書かず EBADF (9) の Err。
+    let t = pkg("closed_stdout");
+    for c in both(&t) {
+        let prog = c.get_program().to_owned();
+        let args: Vec<_> = c.get_args().map(|a| a.to_owned()).collect();
+        let r = Command::new("sh").arg("-c").arg("exec \"$0\" \"$@\" >&-").arg(prog).args(args).current_dir(&t.0).output().unwrap();
+        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+        assert!(text(&r.stderr).contains("badf ok"), "{}", text(&r.stderr));
+    }
+}
+
+#[test]
+fn joined_threads_free_their_table_entries() {
+    // spawn と join を 3000 回 (VM の表は 1024 項目)。join した項目を使い回すので満杯にならない。
+    let t = pkg("thread_reuse");
+    for mut c in both(&t) {
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+        assert_eq!(text(&r.stdout), "threads ok\n");
+    }
+}

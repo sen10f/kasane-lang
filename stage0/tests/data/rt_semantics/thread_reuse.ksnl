@@ -1,0 +1,22 @@
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+    let mut sum = 0u64
+    let mut i = 0u64
+    while i < 3000u64 {
+        let k = i
+        let spawned = std.thread.spawn(
+            std.alloc.SYSTEM,
+            fn() -> u64 capture [move k] {
+                k
+            },
+        )
+        let h = match spawned {
+            Ok(h) => h
+            Err(_e) => core.panic.panic("spawn failed")
+        }
+        sum = sum + h.join()
+        i = i + 1u64
+    }
+    core.check.eq(sum, 4498500u64)
+    std.io.print_line("threads ok")?
+    Ok(())
+end t.main
