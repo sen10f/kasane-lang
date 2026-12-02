@@ -1,4 +1,4 @@
-//! 意味の基準の 4 番 (実行時): VM (`ksn run`) とネイティブ (`ksn build`) が同じに振る舞う。
+//! 意味の基準の 4 番 (実行時) と 5 番の N4 (浮動小数の順序): VM (`ksn run`) とネイティブ (`ksn build`) が同じに振る舞う。
 //! U1 null の生ポインタの読み書きは panic (101)、P1 標準入出力の OS エラーは Err (SIGPIPE で落ちない・閉じた記述子を開き直さない)、
 //! T3 join したスレッドの表の項目は使い回す (VM で通算 1024 本を超えて spawn できる)。
 
@@ -102,5 +102,27 @@ fn joined_threads_free_their_table_entries() {
         let r = c.output().unwrap();
         assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
         assert_eq!(text(&r.stdout), "threads ok\n");
+    }
+}
+
+#[test]
+fn float_sort_is_rejected_and_points_to_total_cmp() {
+    // 意味の基準 N4: 浮動小数は Ord を持たない。`v.sort()`・配列・スライスの sort と binary_search を E2030 で拒み、total_cmp を案内する。
+    let t = pkg("float_sort");
+    let o = run(&["check"], &t.0);
+    let out = text(&o.stdout) + &text(&o.stderr);
+    assert_eq!(out.matches("E2030").count(), 4, "{}", out);
+    assert!(out.contains("a.total_cmp(b)"), "{}", out);
+}
+
+#[test]
+fn total_cmp_orders_floats_totally_in_vm_and_native() {
+    // -1 < -0 < +0 < 1 < 2.5 < NaN。VM は退避せず、ネイティブも同じ順。
+    let t = pkg("total_cmp");
+    for mut c in both(&t) {
+        let r = c.output().unwrap();
+        assert!(!text(&r.stderr).contains("skipped"), "{}", text(&r.stderr));
+        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+        assert_eq!(text(&r.stdout), "total_cmp ok\n");
     }
 }

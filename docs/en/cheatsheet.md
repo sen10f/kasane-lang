@@ -143,7 +143,7 @@ end app.add.test_basic
 The effects of a callee must be included in the caller's declaration (E4001 / E4002).
 
 `uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them). A function in `impls` must match the effects promised on the `impl` line.
-For unimplemented places, use `core.panic.panic("todo")` (`core.panic.todo` was removed on 2026-11-21. E2057, fixed by `ksn fix`).
+For unimplemented places, use `core.panic.panic("todo")`, and for unreachable places `core.panic.panic("unreachable")` (`core.panic.todo` was removed on 2026-11-21 and `core.panic.unreachable` on 2026-12-02. E2057, fixed by `ksn fix`).
 
 ## Integers
 
@@ -213,7 +213,7 @@ end app.fill
 ```
 - Instead of indexing, use `a.get(i)` (`Option`). For ranges, use `a.sub(i, j)`.
 - `a.get(i)` is `Option<&T>`. To compare, write `a.get(i) == Some(&x)` (a reference inside a type argument cannot be dereferenced. If you need the value, use `match` and `Some(*x)`).
-- Sorting and searching (`core.slice`, `panics never`, no allocation): `s.sort()` (`T: Ord`, stable), `s.sort_by(fn(a: &T, b: &T) -> core.cmp.Ordering capture [] { a.cmp(b) })` (stable), `s.sort_unstable()` / `s.sort_unstable_by(..)` (heap sort, unstable), `s.binary_search(&x)` → `Result<usize, usize>` (`Ok(position)` / `Err(insertion position)`; sorted input only), `s.reverse()`, `s.contains(&x)`. From a `Vec`, use `v.as_mut_slice().sort()` (`v.sort()` also works).
+- Sorting and searching (`core.slice`, `panics never`, no allocation): `s.sort()` (`T: Ord`, stable), `s.sort_by(fn(a: &T, b: &T) -> core.cmp.Ordering capture [] { a.cmp(b) })` (stable), `s.sort_unstable()` / `s.sort_unstable_by(..)` (heap sort, unstable), `s.binary_search(&x)` → `Result<usize, usize>` (`Ok(position)` / `Err(insertion position)`; sorted input only); floats are not `Ord`, so return `a.total_cmp(b)` from the `sort_by` closure (`sort()` gives E2030), `s.reverse()`, `s.contains(&x)`. From a `Vec`, use `v.as_mut_slice().sort()` (`v.sort()` also works).
 
 ## Collections and strings (pass an allocator)
 

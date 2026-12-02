@@ -840,6 +840,22 @@ fn oneway_todo_becomes_panic_with_message() {
 }
 
 #[test]
+fn oneway_unreachable_becomes_panic_with_message() {
+    // 意味の基準 P5: `unreachable()` も `todo()` と同じく廃止し、`ksn fix` が `panic("unreachable")` に直す。
+    let src = "fn t.a() -> () uses [] panics may\n    core.panic.unreachable()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_unreachable", src, "E2057", "core.panic.panic(\"unreachable\")");
+}
+
+#[test]
+fn oneway_unreachable_as_a_value_is_rejected() {
+    // 呼ばずに値として使う形も E2057 (以前はすり抜けて木走査だけで動いた)。
+    let src = "fn t.main() -> () uses [] panics may\n    let f = core.panic.unreachable\n    f()\nend t.main\n";
+    let t = Tmp::new_raw("oneway_unreachable_value", src);
+    let o = run(&["check"], &t.0);
+    assert!(text(&o.stdout).contains("E2057") || text(&o.stderr).contains("E2057"), "{}{}", text(&o.stdout), text(&o.stderr));
+}
+
+#[test]
 fn oneway_sort_unstable_becomes_sort() {
     let src = "fn t.a(v: &mut [u32]) -> () uses [] panics never\n    v.sort_unstable()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_sort", src, "E2058", "v.sort()");
