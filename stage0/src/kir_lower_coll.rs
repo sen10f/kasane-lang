@@ -1260,6 +1260,8 @@ pub(crate) struct Scrut {
     owned: bool,
     t: Ty,
     covers: Vec<Cover>,
+    /// 対象が局所変数のとき、移したときの印。束縛しない腕では印を戻して変数が持ち続ける (Rust は束縛しない腕で移さない)。
+    flag: Option<VId>,
 }
 
 /// `match` の対象の値 `sv` (所有物を持つ型) について、所有を決める。持たない型なら `None`。
@@ -1277,7 +1279,7 @@ pub(crate) fn scrut_begin(lw: &mut Lw, scrut: &V, sv: VId, pats: &[&V]) -> LR<Op
     // 束縛する腕があるなら、フィールドから移し出す (部分的な移動。元のフィールドは空になり、`match` が値を所有する)。
     if peeked {
         if !moves {
-            return Ok(Some(Scrut { owned: false, t, covers }));
+            return Ok(Some(Scrut { owned: false, t, covers, flag: None }));
         }
         let line = nline(scrut);
         let Some((s, names)) = super::own::chain_of(lw, scrut) else {
@@ -1290,15 +1292,14 @@ pub(crate) fn scrut_begin(lw: &mut Lw, scrut: &V, sv: VId, pats: &[&V]) -> LR<Op
             lw.own_emit(&root, s, crate::kir::OwnKind::Part);
         }
         field_clear(lw, s, &names, sv, line)?;
-        return Ok(Some(Scrut { owned: true, t, covers }));
+        return Ok(Some(Scrut { owned: true, t, covers, flag: None }));
     }
     let slot = val_slot(lw, scrut);
-    if let (Some(s), true) = (slot, moves) {
-        if let Some(flag) = val_flag(lw, s) {
-            set_flag(lw, flag, false);
-        }
+    let flag = slot.filter(|_| moves).and_then(|s| val_flag(lw, s));
+    if let Some(flag) = flag {
+        set_flag(lw, flag, false);
     }
-    Ok(Some(Scrut { owned: slot.is_none() || moves, t, covers }))
+    Ok(Some(Scrut { owned: slot.is_none() || moves, t, covers, flag }))
 }
 
 /// `x.f.g` の根の局所変数の名前 (`x`)。根が名前でなければ `None`。
@@ -1322,7 +1323,11 @@ pub(crate) fn scrut_arm(lw: &mut Lw, sc: &Option<Scrut>, i: usize, pat: &V, sv: 
         if sc.owned {
             lw.coll.scrut_defer = Some(at);
             let r = if sc.covers[i] == Cover::No {
-                drop_or_defer(lw, sv, sc.t);
+                match sc.flag {
+                    // 局所変数は移さずに戻す: 腕の中で移し直しても、変数のスコープの終わりでも、捨てるのは 1 回だけ。
+                    Some(flag) => set_flag(lw, flag, true),
+                    None => drop_or_defer(lw, sv, sc.t),
+                }
                 Ok(())
             } else {
                 drop_unbound(lw, pat, sv, sc.t)
@@ -1361,6 +1366,11 @@ pub(crate) fn drop_unbound(lw: &mut Lw, p: &V, v: VId, t: Ty) -> LR<()> {
         "PWild" | "PLit" | "PPath" => drop_or_defer(lw, v, t),
         "PTuple" | "PStruct" => {
             let Ty::Agg(i) = t else { return lw.err(line, "パターンの対象が集成体でない") };
+            // 手書きの Drop を持つ型からは移し出せない (検査が拒む) ので、部分パターンは何も束縛しない。値を丸ごと捨てる。
+            if lw.aggs.borrow().user_drop.contains_key(&i) {
+                drop_or_defer(lw, v, t);
+                return Ok(());
+            }
             let d = lw.aggs.borrow().defs[i as usize].clone();
             let fs = match &d.kind {
                 AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.clone(),
