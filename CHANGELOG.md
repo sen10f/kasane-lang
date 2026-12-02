@@ -27,6 +27,13 @@
 
 - `const` / `static` の初期化式が状態を持つ `static` (型が内部可変: Atomic・Mutex・RwLock とそれを欄・要素に持つ型) を読み書きする形を、新しい診断 E4026 で拒む。直接 (`t.HITS.load(..)`・`fetch_add`) でも、`const fn` やメソッドを通しても同じ。初期化式から届きうる関数 (名前・関数値・他の `const` / `static`・型検査が解決したメソッド (解決の無い標準ライブラリ・依存の本体は同じ名前の実装)・`for` の `next`・演算子のトレイトの実装・名指しで作る値の `Drop`) を辿り (評価しない枝も、依存パッケージの初期化式も見る。検査時の評価は通った枝しか見ず、木走査の `size_of` がネイティブと違うと枝が分かれるため)、状態を持つ `static` への言及を拒む。初期化式の値として番地 (`&t.C`) を置くだけと、関数を値として持つだけは通す。内部可変の型の判定は `core.sync.Atomic` で始まる名前だけにした (利用者の `t.sync.AtomicPlan` を誤って内部可変と見て E2075 にしていた)。以前は `const fn` 越し・メソッド越し・直接の `fetch_add` が検査を通り、木走査 (1 度だけ評価) と VM・ネイティブ (使うたびに評価) で値が分かれうるので、KIR はプログラムに状態を持ちうる `static` があるだけで関数を呼ぶ `const` の初期化式を下ろさなかった。この断りを外したので、`static` の Atomic・Mutex と関数を呼ぶ `const` を同じプログラムに置いても VM・ネイティブに下りる。fuzz3 の statics も 2 つを混ぜて出す。
 
+### 意味の基準 4 (実行時 U1・P1・P2・T3)
+
+- null の生ポインタの `core.ptr.read`・`write` は、ネイティブでも SIGSEGV (139) で落ちず、VM・木走査と同じ `panic: core.ptr.read: null pointer dereference` (101) で止まる (U1)。
+- 標準入出力の失敗を Err で返す (P1): ネイティブは入口で SIGPIPE を無視し (以前は `std.net` を使ったときだけ)、読み手が閉じた管への `print_line` などは 141 で落ちず `Err(BrokenPipe)`。VM は `print_line`・`Stdout.write`・`write_stderr` の失敗を捨てて Ok を返していたのを Err にし、`Stdout.write` は溜めずにその呼び出しで書く。起動時に閉じていた fd 0〜2 は /dev/null で開き直さず EBADF (Linux の VM・ネイティブ)。木走査の `print_line`・`Stdout.write` も失敗を Err で返す。
+- VM の `std.time.Instant` を壁時計から単調時計にした (P2。ネイティブ・木走査はもとから単調時計)。
+- VM・参照実行器のスレッドの表は、join した項目を解放して使い回す (T3)。以前は join 済みも含めて通算 1024 本目の spawn で `thread table full` の panic だった。
+
 ### 意味の基準 3 (Drop の規則 D1〜D4・D6)
 
 - 一時値の寿命 (D3・D4): 一時値の欄を読む形 (`t.mk().id`) の一時値を文の終わりまで持つ。match・`if let` の対象の一時値と、束縛する腕で束縛しなかった部分は、腕の束縛の後、match の終わり (else の腕・腕の中からの return・break を含む) に捨てる (以前は VM・ネイティブが欄を読んだ直後や腕の本体の前に捨てていた)。局所の値を対象にした match の束縛しない腕で局所を使い直すと二重に捨てていた (VM はメモリ違反、ネイティブは double free) のを直し、手書き Drop の型をリテラルの部分パターンで当てたときに Drop が走らなかったのを直した。回帰試験は tests/data/user_drop/temp_life.ksnl。

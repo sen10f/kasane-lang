@@ -24,8 +24,10 @@ use super::{coll, Lw, LR};
 
 /// 表の大域領域の名前。
 pub(super) const TABLE: &str = "ksn.thr";
-/// 表の項目の数 (満杯なら spawn が panic)。
+/// 表の項目の数 (満杯なら spawn が panic)。join して解放した項目は、表の末尾から続く分だけ縮めて使い回す (意味の基準 T3)。
 const CAP: u32 = 1024;
+/// 項目の `state` のうち、join 済みで解放したもの (`release`)。`run_one` は保留 (0) だけを走らせるので飛ばす。
+const FREED: i128 = 3;
 /// 項目の取り込み値の領域・結果の領域の大きさ (バイト)。
 const CAPB: u32 = 64;
 const RESB: u32 = 64;
@@ -386,7 +388,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     }
     // 補助の関数 (協調実行の本体。LLVM は pthread の本体に差し替える。kir_llvm.rs の `thread_override`)。
     let none = || BTreeSet::new();
-    // new(): 表の次の項目の番号。満杯なら panic。
+    // new(): 表の次の項目の番号。満杯なら panic。使い回す項目もあるので、状態 (保留) と予備の語を 0 に戻す。
     {
         let mut b = Fb::new(&[]);
         let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
@@ -397,14 +399,60 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let (good, _) = b.block(&[]);
         b.br_if(full, bad, good);
         b.at(bad);
-        b.emit(Ty::Unit, Op::Panic { msg: format!("thread table full (at most {} threads can be spawned in the KIR interpreters; native code has no limit)", CAP), arg: None });
+        b.emit(Ty::Unit, Op::Panic { msg: format!("thread table full (at most {} threads that are not yet joined can exist at once in the KIR interpreters; native code has no limit)", CAP), arg: None });
         b.term(Term::Unreachable);
         b.at(good);
         let one = b.c(Ty::Usize, 1);
         let next = b.add(idx, one);
         b.store(Ty::Usize, g, 0, next);
+        let esz = b.c(Ty::Usize, ESZ as i128);
+        let o = b.mul(idx, esz);
+        let base = b.c(Ty::Usize, 8);
+        let o = b.add(o, base);
+        let ent = b.padd(g, o);
+        let z = b.c(Ty::Usize, 0);
+        b.store(Ty::Usize, ent, 0, z);
+        b.store(Ty::Usize, ent, 16, z);
         b.term(Term::Ret(idx));
         ok.push((mk(b.build(TNEW, &[], Ty::Usize)), none()));
+    }
+    // release(i): join 済みの項目を解放し、表の末尾から続く解放済みの項目の分だけ `count` を縮める (生成順は変えない)。
+    {
+        let mut b = Fb::new(&[Ty::Usize]);
+        let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
+        let esz = b.c(Ty::Usize, ESZ as i128);
+        let base = b.c(Ty::Usize, 8);
+        let freed = b.c(Ty::Usize, FREED);
+        let o = b.mul(0, esz);
+        let o = b.add(o, base);
+        let ent = b.padd(g, o);
+        b.store(Ty::Usize, ent, 0, freed);
+        let (lp, _) = b.block(&[]);
+        let (chk, _) = b.block(&[]);
+        let (pop, _) = b.block(&[]);
+        let (fin, _) = b.block(&[]);
+        b.goto(lp, vec![]);
+        b.at(lp);
+        let n = b.load(Ty::Usize, g, 0);
+        let z = b.c(Ty::Usize, 0);
+        let empty = b.cmp(Cc::Eq, n, z);
+        b.br_if(empty, fin, chk);
+        b.at(chk);
+        let one = b.c(Ty::Usize, 1);
+        let last = b.sub(n, one);
+        let o = b.mul(last, esz);
+        let o = b.add(o, base);
+        let e = b.padd(g, o);
+        let st = b.load(Ty::Usize, e, 0);
+        let is_freed = b.cmp(Cc::Eq, st, freed);
+        b.br_if(is_freed, pop, fin);
+        b.at(pop);
+        b.store(Ty::Usize, g, 0, last);
+        b.goto(lp, vec![]);
+        b.at(fin);
+        let u = b.emit(Ty::Unit, Op::Const(0));
+        b.term(Term::Ret(u));
+        ok.push((mk(b.build(TREL, &[], Ty::Unit)), none()));
     }
     // ent(i): 項目の番地。
     {
@@ -425,7 +473,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.term(Term::Ret(z));
         ok.push((mk(b.build(TSTART, &[], Ty::U8)), none()));
     }
-    for (name, params) in [(TREL, vec![Ty::Usize]), (LOCK, vec![]), (UNLOCK, vec![]), (MINIT, vec![Ty::Ptr])] {
+    for (name, params) in [(LOCK, vec![]), (UNLOCK, vec![]), (MINIT, vec![Ty::Ptr])] {
         let mut b = Fb::new(&params);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));

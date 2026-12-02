@@ -71,7 +71,8 @@ impl<'a> Vm<'a> {
     }
 
     fn co_done(&self, idx: usize) -> Option<bool> {
-        self.cos.iter().find(|c| c.idx == idx && c.idx != usize::MAX).map(|c| matches!(c.st, CoSt::Done))
+        // 項目の番号は join・release の後に使い回すので、同じ番号の一番新しいワーカーを見る。
+        self.cos.iter().rfind(|c| c.idx == idx && c.idx != usize::MAX).map(|c| matches!(c.st, CoSt::Done))
     }
 
     fn ent_tag(&self, idx: usize) -> Option<u64> {

@@ -63,6 +63,11 @@ A `const` / `static` initializer that can reach a stateful `static` (a type that
 - The unbound part of `let (a, _) = t.two()` is dropped when the pattern is destructured, not at the end of the statement.
 - `ksn fmt` rewrites `_name` in a one-line match arm to `_` without looking at the type (the same direction as the E2056 fix: the value is not moved and is dropped with its original owner). The standard library's channel ends, `Vec`, and `String` themselves are not covered by E2056.
 
+## Remaining runtime gaps (semantics baseline U1, P1, P2, T3)
+
+- The VM's thread table has 1024 entries. Joined entries are reused only while they form a run at the end of the table, so 1024 threads that are not joined (or not-yet-joined threads spawned after them) still panic with `thread table full`. Native code has no limit.
+- Reads and writes on a standard descriptor (fd 0-2) that was closed at startup return an EBADF error in the VM and native code, but the tree walker (`--engine=tree`) writes to the /dev/null that the Rust runtime reopened and returns Ok.
+
 ## Array statics
 
 - Reading an array `static` by value, `let a = t.A`, makes a copy: changing `a` does not change `t.A` (V1). All three engines agree. A `static` of an array reference (`&[T; N]`), a `static` tuple with an array element, a `static` array of arrays, and the forms `t.A[i]` and `for x in t.A` are refused with a reason (going through `let r = &t.A` lowers).

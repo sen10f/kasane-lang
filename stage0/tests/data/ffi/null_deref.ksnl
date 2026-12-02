@@ -3,8 +3,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let p: *mut i32 = unsafe "ptr" "make or convert a raw pointer" {
         core.ptr.null_mut()
     }
-    let v = unsafe "ptr" "null dereference (must crash, not exit 102)" {
-        core.ptr.read(p)
+    let v = unsafe "ptr" "invalid non-null dereference (must crash, not exit 102)" {
+        core.ptr.read(core.ptr.add(p, 2usize))
     }
     core.check.eq(v, 0i32)
     core.mem.drop(std.io.print_line("unreachable"))

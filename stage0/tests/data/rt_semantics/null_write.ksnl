@@ -1,0 +1,7 @@
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    std.io.print_line("start")?
+    unsafe "libc" "write null" {
+        core.ptr.write(core.ptr.null_mut::<i32>(), 5i32)
+    }
+    Ok(())
+end t.main

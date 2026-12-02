@@ -662,11 +662,12 @@ impl Interp {
             }
             "std.io.print_line" => {
                 let s = self.display_str(&a0)?;
-                self.write_out(&s);
-                self.write_out("\n");
-                // ネイティブと同じく 1 行ごとに流す (SIGTERM で出力を失わない。S-11)。
-                let _ = std::io::Write::flush(&mut self.out);
-                Ok(ok(Val::Unit))
+                // ネイティブと同じく 1 行ごとに流す (SIGTERM で出力を失わない。S-11)。書けなければ Err (意味の基準 P1)。
+                let r = std::io::Write::write_all(&mut self.out, format!("{}\n", s).as_bytes()).and_then(|_| std::io::Write::flush(&mut self.out));
+                match r {
+                    Ok(()) => Ok(ok(Val::Unit)),
+                    Err(e) => Ok(err(io_error(&e))),
+                }
             }
             // 標準エラーへ書く (1 回の書き込みで書いた長さ)。KIR の `FsWrite` (fd 2) と同じ結果。
             "std.io.write_stderr" => {
@@ -2182,9 +2183,12 @@ impl Interp {
         let a0 = args.first().cloned().unwrap_or(Val::Unit);
         match (s.ty.as_str(), name) {
             ("std.io.Stdout", "write") => {
+                // VM・ネイティブと同じく溜めずに書き、失敗は Err (意味の基準 P1)。
                 let data = bytes_of(&a0);
-                let _ = self.out.write_all(&data);
-                Ok(ok(usz(data.len())))
+                Ok(match self.out.write_all(&data).and_then(|_| self.out.flush()) {
+                    Ok(()) => ok(usz(data.len())),
+                    Err(e) => err(io_error(&e)),
+                })
             }
             ("std.io.Stdout", "flush") => Ok(match self.out.flush() {
                 Ok(()) => ok(Val::Unit),

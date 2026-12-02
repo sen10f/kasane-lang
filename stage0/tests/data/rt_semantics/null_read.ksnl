@@ -1,0 +1,14 @@
+fn t.get(p: *mut i32) -> i32 uses [] panics never
+    unsafe "libc" "read through a raw pointer" {
+        core.ptr.read(p)
+    }
+end t.get
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    std.io.print_line("start")?
+    let p: *mut i32 = unsafe "ptr" "make a null pointer" {
+        core.ptr.null_mut::<i32>()
+    }
+    core.check.eq(t.get(p), 0i32)
+    Ok(())
+end t.main

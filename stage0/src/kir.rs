@@ -3273,7 +3273,10 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         let thr = callee.starts_with("ksn.thr.") || callee.starts_with("ksn.chan.") || callee.starts_with("ksn.atm.");
                         // 中断の枠の関数 (`ksn.task.*`、`F.new` / `F.poll`) も、呼び出し元の宣言で効果を検査済みとして見ない (設計_KIR.md 26 章)。
                         let thr = thr || crate::kir_suspend::exempt_uses(callee);
-                        if g.may_panic && !f.may_panic && !thr && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
+                        // 生ポインタの null の検査 (`ksn.ptr.check_*`) は `core.ptr.read` / `write` の意味の一部 (意味の基準 U1)。`panics never` の
+                        // 関数でも使えるのは、VM・木走査がもとから null で panic するのと同じ。
+                        let ptr_check = callee.starts_with("ksn.ptr.check_");
+                        if g.may_panic && !f.may_panic && !thr && !ptr_check && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {

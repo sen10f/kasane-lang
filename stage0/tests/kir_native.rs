@@ -909,6 +909,7 @@ fn ffi_a_real_null_dereference_still_crashes_natively_instead_of_reporting_a_sta
     let (out, n) = ffi_native(&t, "ffi_null");
     let n = n.unwrap_or_else(|| panic!("no native executable: {}", out));
     // スタック溢れ以外の fault は既定の動作のまま: SIGSEGV で落ちる (終了コード 102 でも 101 でもない)。
+    // null そのものは読む前に検査して 101 で止まる (意味の基準 U1) ので、null の近くの番地 8 を読む。
     // LLVM では null の読み出しが未定義動作として消えないよう、関数に `null_pointer_is_valid` を付けている。
     assert_eq!(n.status.signal(), Some(11), "code={:?} stderr={}", n.status.code(), text(&n.stderr));
     assert!(!text(&n.stderr).contains("stack overflow"), "{}", text(&n.stderr));

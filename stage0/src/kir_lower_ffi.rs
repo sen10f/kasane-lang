@@ -202,7 +202,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
     }
 }
 
-// 生ポインタの検査の補助 (`(ptr, usize) -> unit`)。KIR の本体は何もしない (ネイティブは検査しない。null は SIGSEGV のまま)。
+// 生ポインタの検査の補助 (`(ptr, usize) -> unit`)。KIR の本体は null だけを見て木走査と同じ文言で panic する (ネイティブ)。
 // VM はこの呼び出しを命令に置き換え、木走査と同じ null 参照・ピン (`from_mut` / `from_ref` の値) の範囲の検査をする。
 pub(crate) const CHECK_READ: &str = "ksn.ptr.check_read";
 pub(crate) const CHECK_WRITE: &str = "ksn.ptr.check_write";
@@ -220,9 +220,24 @@ pub(super) fn finish(ok: &mut Vec<(Func, std::collections::BTreeSet<String>)>) {
     for name in [CHECK_READ, CHECK_WRITE, PIN] {
         if ok.iter().any(|(_, cs)| cs.contains(name)) {
             let mut b = super::fb::Fb::new(&[Ty::Ptr, Ty::Usize]);
+            let check = name != PIN;
+            if check {
+                let z = b.emit(Ty::Ptr, Op::Const(0));
+                let isnull = b.emit(Ty::Bool, Op::Cmp { cc: kir::Cc::Eq, ty: Ty::Ptr, a: 0, b: z });
+                let (bad, _) = b.block(&[]);
+                let (good, _) = b.block(&[]);
+                b.br_if(isnull, bad, good);
+                b.at(bad);
+                let what = if name == CHECK_WRITE { "core.ptr.write" } else { "core.ptr.read" };
+                b.emit(Ty::Unit, Op::Panic { msg: format!("{}: null pointer dereference", what), arg: None });
+                b.term(Term::Unreachable);
+                b.at(good);
+            }
             let u = b.emit(Ty::Unit, Op::Const(0));
             b.term(Term::Ret(u));
-            ok.push((b.build(name, &[], Ty::Unit), Default::default()));
+            let mut f = b.build(name, &[], Ty::Unit);
+            f.may_panic = check;
+            ok.push((f, Default::default()));
         }
     }
 }
