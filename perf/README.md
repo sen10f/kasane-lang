@@ -140,6 +140,31 @@ KSN_TIMING の `ll_fns` と壁時計 (新旧を交互に 5 回、中央値、ms�
 - `ksn run` の小さいワークロード (perf/) は単相インスタンスが少なく、差は揺れの中。
 - 確かめ: `KSN_DUMP_KIR=1 ksn check`・`ksn check --native`・`ksn test` の出力が selfhost・apps・ui・examples・perf の
   全 62 パッケージで新旧一致。
+## 文面の検査の並列化 (2026-12-03)
+
+`full_check` の、ファイルごとの文面の検査 (改行・文法・正規形・lint・字句の規則。`KSN_TIMING=1` の `lint` 段) は、
+根と依存の全ソースを 1 本ずつ順に処理していた。ファイルどうしは独立なので、ファイルが 3 本以上のときは
+取り合いの添字でスレッドに分け (大きいファイルから取る)、診断は元のファイルの順に積む (`stage0/src/cli/check_text.rs`)。
+この段の時間は全ファイルの合計から、最も重いファイルの時間に近づく。1〜2 本のパッケージ (LLM ベンチの答案など) は変わらない。
+
+前後の数値 (`ksn check`、各 5 回の中央値、ms。WSL Ubuntu 24.04・32 スレッド、別の作業で負荷平均 5〜10。
+nocache は `KSN_CHECK_CACHE=0`、cached は 2 回目以降):
+
+| パッケージ | 条件 | lint 段 前 → 後 | 全体 前 → 後 |
+| --- | --- | ---: | ---: |
+| selfhost/lower (依存込み) | nocache | 2231 → 574 | 4633 → 3010 |
+| selfhost/emit | nocache | 515 → 275 | 872 → 634 |
+| apps/wiki | nocache | 465 → 106 | 832 → 472 |
+| selfhost/parse | nocache | 413 → 99 | 696 → 380 |
+| apps/todo | nocache | 286 → 94 | 636 → 445 |
+| ui/kasane | nocache | 353 → 83 | 572 → 305 |
+| examples/demo | nocache | 7 → 7 | 42 → 42 |
+| 上の各パッケージ | cached | 1〜8 → 1〜3 | 変わらない (揺れの範囲) |
+
+- selfhost/emit は 1781 行の `emit/inst.ksnl` 1 本が、selfhost/lower は `lower/tyk.ksnh` が残りの時間を決める。
+- 確かめ: 新旧の実行体で `ksn check --json` の出力 (stdout・stderr・終了コード) がバイト一致することを、全パッケージ・
+  `stage0/tests/data` の各置き場 (全部まとめたものと 8 本ずつの組)・bench の参照解の 396 パッケージで、
+  `KSN_CHECK_CACHE=0` と `1` (冷えた・温まった) の 1188 回で確かめた (差 0)。
 
 ## 気付いた点
 
