@@ -296,6 +296,7 @@ fn is_sha256(s: &str) -> bool {
 
 /// 根の `[trusted]`: 依存名 → 項目 (unsafe・link・native) → 面の hash。`m` には根の manifest だけを渡す
 /// (依存の kasane.toml の `[trusted]` は効かせない)。validate_manifest を通った manifest を前提にする。
+/// hash の無い承認待ちの項目 (`unsafe = {}`) は承認ではないので載せない。
 #[allow(dead_code)] // T3 (unsafe の面) 以降で使う。
 pub fn trusted_of(m: &toml::Value) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
     let Some(t) = m.get("trusted").and_then(|t| t.as_table()) else { return Default::default() };
@@ -517,7 +518,7 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
         errs.push(e("E9024", "[native] libraries are declared but not acknowledged: add `native = true` to the [unsafe] table in kasane.toml".into()));
     }
     // [trusted] 依存名 = { unsafe|link|native = { hash = "sha256:…" } } (信頼の変換 3.1、決定 K23)。
-    // 効くのは根の manifest だけ (trusted_of)。承認前の `{}` は受けず hash を必須にする (S5)。
+    // 効くのは根の manifest だけ (trusted_of)。hash の無い `{}` の項目は承認待ちとして受ける (S5、decisions/README.md)。
     if let Some(tr) = m.get("trusted") {
         match tr.as_table() {
             None => errs.push(e("E9012", "[trusted] must be a table".into())),
@@ -539,7 +540,7 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
                             continue;
                         }
                         let Some(it) = iv.as_table() else {
-                            errs.push(e("E9012", format!("trusted.{}.{} must be {{ hash = \"sha256:…\" }}", dn, item)));
+                            errs.push(e("E9012", format!("trusted.{}.{} must be {{ hash = \"sha256:…\" }} (or {{}} while awaiting approval)", dn, item)));
                             continue;
                         };
                         for (k, hv) in it {
@@ -551,7 +552,7 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
                                 _ => errs.push(e("E9007", format!("unknown key trusted.{}.{}.{}", dn, item, k))),
                             }
                         }
-                        if !it.contains_key("hash") {
+                        if !it.is_empty() && !it.contains_key("hash") {
                             errs.push(e("E9012", format!("trusted.{}.{} requires hash", dn, item)));
                         }
                     }
