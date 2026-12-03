@@ -433,6 +433,10 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     check_lock(&l.pkg, &l.deps, rep);
     // check_lock の外に置く: 増分検査 (analyze_slice) は check_lock を足し直すが kasane.toml の前回の診断も残すので、中に置くと E9024 が重なる。
     native_grants(&l.pkg, &l.deps, rep);
+    // G4: 枠に `approvals = "root"` があるとき、門に掛かる承認は root の持ち物の承認の記録でしか効かない (approvals.rs)。
+    for m in crate::approvals::check(&l.pkg, &l.deps, &old_lock(&l.pkg.root)) {
+        rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
+    }
     // 本体の無い `fn` (ヘッダの直後に `end`): `ksn check --signatures-only` だけが本体なしの宣言として受ける。`ksn build` / `run` / `test` は E0067 で止める。
     // `ksn check` (フラグの無い) は従来どおり: 本体が空の `-> ()` の関数は正しい無動作の関数なので通す (既存の試験の入力もこれに頼る)。
     let sigs_only = SIGNATURES_ONLY.with(|c| c.get());
@@ -1472,10 +1476,12 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     let kir_own = bc_mode == "kir,own" || kir_only;
     let mut marks = None;
     let mut approvals = None;
+    let mut g4_off = None;
     match find_root().and_then(|r| {
         full_check(&r, &mut rep, false).map(|(l, prog, user)| {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
             approvals = crate::policy::approvals(&l.pkg, &l.deps, json);
+            g4_off = crate::approvals::off_note(&l.pkg).filter(|_| !json);
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             if native {
@@ -1500,6 +1506,10 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     }
     // 承認が人 (`[trusted]`) か枠 (G3、と枠の hash) か。枠が承認したときだけ出す。
     if let Some(s) = approvals {
+        println!("{}", s);
+    }
+    // G4 が無効で人の承認があるとき、その承認は AI の手で偽れることを 1 行で示す。
+    if let Some(s) = g4_off {
         println!("{}", s);
     }
     if rep.fatal() { 1 } else { 0 }
@@ -3911,33 +3921,6 @@ fn write_lock_v2(
     fs::write(root.join("kasane.lock"), text).map_err(|e| ProjectError { code: "E9019".into(), msg: format!("cannot write kasane.lock: {}", e) })
 }
 
-/// G1: lock の記録 (`unsafe_modules`・`extern:` の鍵・`native_libs` と `deps`) から求めた前の全権の印 (理由, 経由)。
-/// キーは足さない (決定 23)。記録は宣言の面なので、根の `[trusted]` の承認で効く今の印 (unsafe_report::full_power) より広めになる。
-fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::collections::BTreeMap<String, (Vec<&'static str>, Vec<String>)> {
-    let why: std::collections::BTreeMap<&str, Vec<&'static str>> = old
-        .iter()
-        .map(|(n, e)| {
-            let (api, uns, nat) = crate::lockapi::read_api(e).unwrap_or_default();
-            let w = [("unsafe", !uns.is_empty()), ("link", api.iter().any(|(k, _)| k.starts_with("extern:"))), ("native", !nat.is_empty())];
-            (n.as_str(), w.iter().filter(|(_, b)| *b).map(|(k, _)| *k).collect())
-        })
-        .collect();
-    let deps_of = |n: &str| -> Vec<String> { old.get(n).and_then(|e| e.get("deps")).and_then(|d| d.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
-    why.iter()
-        .map(|(n, w)| {
-            let mut seen: std::collections::BTreeSet<String> = Default::default();
-            let mut stack = deps_of(n);
-            while let Some(d) = stack.pop() {
-                if d != *n && seen.insert(d.clone()) {
-                    stack.extend(deps_of(&d));
-                }
-            }
-            let via = seen.into_iter().filter(|d| why.get(d.as_str()).is_some_and(|w| !w.is_empty())).collect();
-            (n.to_string(), (w.clone(), via))
-        })
-        .collect()
-}
-
 /// `ksn lock --accept <依存>[@<トークン>]... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 2/3) を扱う。
 /// `--accept` は今の公開のヘッダを記録し直す (差分を出す)。`--diff` は書かずに差分と依存ごとのトークン `依存@<8桁>` を出す。
 /// `--upgrade` は版 1/2 のロックを 3 に上げる (記録の無い git 依存に今の署名を書く。既存の記録は保つ)。
@@ -3945,6 +3928,11 @@ fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::coll
 /// 今の差分のトークンを添えた `--accept 依存@<トークン>` でしか承認できない (名前だけと `--all` は拒み、何も書かない)。
 /// E9061・E9062 だけの依存は名前だけで通る。
 fn cmd_lock(args: &[String]) -> i32 {
+    cmd_lock_as(args, false)
+}
+
+/// `by_root`: `sudo ksn approve` からの呼び出し (G4。門に掛かる承認を通す)。
+fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let fail = |e: ProjectError| {
         eprintln!("ksn: {}: {}", e.code, e.msg);
         2
@@ -3994,8 +3982,12 @@ fn cmd_lock(args: &[String]) -> i32 {
     }
     let targets: Vec<String> = if all || (diff && names.is_empty()) { deps.iter().map(|d| d.name.clone()).collect() } else { names };
     let trusted = crate::project::trusted_of(&pkg.manifest);
-    let was = lock_marks(&old);
+    let was = crate::lockapi::lock_marks(&old);
     let now_marks = crate::unsafe_report::full_power(&pkg, &deps);
+    // G4: 記録の承認済みの状態から今の lock と `[trusted]` への門に掛かる差も、トークンの差分に入れる (記録の無い依存で枠が承認するものは除く)。
+    let g4 = crate::approvals::enabled();
+    let rec = if g4 { crate::approvals::read(&root) } else { None };
+    let free = if g4 { crate::approvals::by_policy(&pkg, &deps) } else { Default::default() };
     let mut changed = false;
     let mut refused: Vec<String> = vec![];
     let mut writes: Vec<(String, String, String)> = vec![];
@@ -4027,6 +4019,9 @@ fn cmd_lock(args: &[String]) -> i32 {
                 lines.push(("E9060".into(), format!("{}: newly depends on full-power packages: {}", dp.name, more.join(", "))));
             }
         }
+        if g4 && (rec.is_some_and(|r| r.deps.contains_key(&dp.name)) || !free.contains(&dp.name)) {
+            lines.extend(crate::approvals::gate(rec, &dp.name, &old, &trusted).into_iter().map(|m| ("E9064".to_string(), m)));
+        }
         if lines.is_empty() {
             if let Some(t) = given.get(&dp.name) {
                 refused.push(format!("{}: the token {} does not match the current diff (there is no diff to accept)", dp.name, t));
@@ -4045,14 +4040,16 @@ fn cmd_lock(args: &[String]) -> i32 {
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
         h.update(format!("{:?}", cur).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
-        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063" || c == "pending");
+        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
-            println!("{}@{}: to accept ({}): `ksn lock --accept {}@{}`", dp.name, token, why, dp.name, token);
+            let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };
+            println!("{}@{}: to accept ({}): `{} {}@{}`", dp.name, token, why, how, dp.name, token);
         }
         match given.get(&dp.name) {
             Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
             None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            Some(_) if accept_flag && gated && g4 && !by_root => refused.push(format!("{}: G4 is on (/etc/ksn/policy.toml has approvals = \"root\"), so a gated change counts only when a person approves it as root: `sudo ksn approve {}@{}`", dp.name, dp.name, token)),
             // G2: トークンでの承認は、人が書いた `[trusted]` の項目 (失効・承認待ち) に今の面の hash を書く。名前と項目は足さない。
             Some(_) if accept_flag => {
                 for (item, h) in &cur {
@@ -4069,7 +4066,8 @@ fn cmd_lock(args: &[String]) -> i32 {
         for r in &refused {
             eprintln!("ksn: lock: {}", r);
         }
-        eprintln!("ksn: lock: nothing was written; a person reviews `ksn lock --diff` and accepts each dependency with the token it prints, e.g. `ksn lock --accept <dep>@<token>`");
+        let how = if g4 { "sudo ksn approve" } else { "ksn lock --accept" };
+        eprintln!("ksn: lock: nothing was written; a person reviews `ksn lock --diff` and accepts each dependency with the token it prints, e.g. `{} <dep>@<token>`", how);
         return 2;
     }
     if diff && !accept_flag && !upgrade {
@@ -4107,6 +4105,60 @@ fn write_trusted(root: &Path, writes: &[(String, String, String)]) -> Result<(),
         let _ = fs::remove_file(&tmp);
         bad(format!("cannot write kasane.toml: {}", e))
     })
+}
+
+/// `sudo ksn approve <依存>@<トークン>... | --baseline` (G4): 実効 uid が root でなければ終了コード 2 で拒む。トークンの門は
+/// `ksn lock --accept` と同じ判定で、通れば lock と `[trusted]` を書いたうえで、承認した依存の今の状態を root の持ち物の
+/// 承認の記録 (approvals.rs) に書く。`--baseline` は lock と `[trusted]` の今の状態を全部記録し直す (人が今の状態を見たうえで打つ)。
+fn cmd_approve(args: &[String]) -> i32 {
+    let baseline = args.len() == 1 && args[0] == "--baseline";
+    if args.is_empty() || (!baseline && args.iter().any(|a| a.starts_with("--") || !a.contains('@'))) {
+        eprintln!("ksn: usage: sudo ksn approve <dep>@<token>... | sudo ksn approve --baseline");
+        return 2;
+    }
+    if let Err(e) = crate::approvals::may_approve_now() {
+        eprintln!("ksn: approve: {}", e);
+        return 2;
+    }
+    let root = match find_root() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("ksn: {}: {}", e.code, e.msg);
+            return 2;
+        }
+    };
+    if !baseline {
+        let mut a = vec!["--accept".to_string()];
+        a.extend(args.iter().cloned());
+        let rc = cmd_lock_as(&a, true);
+        crate::approvals::give_back(&root);
+        if rc != 0 {
+            return rc;
+        }
+    }
+    // lock と `[trusted]` は書いた後のものを読み直す。
+    let pkg = match load_package(&root) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("ksn: {}: {}", e.code, e.msg);
+            return 2;
+        }
+    };
+    let lock = old_lock(&root);
+    let trusted = crate::project::trusted_of(&pkg.manifest);
+    let mut names: Vec<String> = if baseline { lock.keys().chain(trusted.keys()).cloned().collect() } else { args.iter().map(|a| a.split('@').next().unwrap_or("").to_string()).collect() };
+    names.sort();
+    names.dedup();
+    match crate::approvals::record(&root, &trusted, &lock, &names, baseline) {
+        Ok(path) => {
+            println!("approved{}: {}\nwrote the approval record {}", if baseline { " (baseline)" } else { "" }, names.join(", "), path.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("ksn: approve: {}", e);
+            2
+        }
+    }
 }
 
 /// `ksn vendor`: git 依存 (推移的なものを含む) を取得元から取り直し、`vendor/<名前>/` に複製する。
@@ -6111,6 +6163,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "build" => cmd_build(&rest, None),
         "update" => cmd_update(&rest),
         "lock" => cmd_lock(&rest),
+        "approve" => cmd_approve(&rest),
         "vendor" => cmd_vendor(),
         "git" => cmd_git(&rest),
         "registry" => cmd_registry(&rest),

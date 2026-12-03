@@ -219,3 +219,30 @@ pub fn render_api(api: &Api, uns: &[String], nat: &[String]) -> Vec<String> {
     }
     l
 }
+
+/// G1: lock の記録 (`unsafe_modules`・`extern:` の鍵・`native_libs` と `deps`) から求めた前の全権の印 (理由, 経由)。
+/// キーは足さない (決定 23)。記録は宣言の面なので、根の `[trusted]` の承認で効く今の印 (unsafe_report::full_power) より広めになる。
+pub fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::collections::BTreeMap<String, (Vec<&'static str>, Vec<String>)> {
+    let why: std::collections::BTreeMap<&str, Vec<&'static str>> = old
+        .iter()
+        .map(|(n, e)| {
+            let (api, uns, nat) = read_api(e).unwrap_or_default();
+            let w = [("unsafe", !uns.is_empty()), ("link", api.iter().any(|(k, _)| k.starts_with("extern:"))), ("native", !nat.is_empty())];
+            (n.as_str(), w.iter().filter(|(_, b)| *b).map(|(k, _)| *k).collect())
+        })
+        .collect();
+    let deps_of = |n: &str| -> Vec<String> { old.get(n).and_then(|e| e.get("deps")).and_then(|d| d.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    why.iter()
+        .map(|(n, w)| {
+            let mut seen: std::collections::BTreeSet<String> = Default::default();
+            let mut stack = deps_of(n);
+            while let Some(d) = stack.pop() {
+                if d != *n && seen.insert(d.clone()) {
+                    stack.extend(deps_of(&d));
+                }
+            }
+            let via = seen.into_iter().filter(|d| why.get(d.as_str()).is_some_and(|w| !w.is_empty())).collect();
+            (n.to_string(), (w.clone(), via))
+        })
+        .collect()
+}
