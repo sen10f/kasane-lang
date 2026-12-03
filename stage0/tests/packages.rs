@@ -348,7 +348,8 @@ fn path_and_git_dependencies_work_end_to_end() {
     let pk = lock["package"].as_array().unwrap();
     let find = |n: &str| pk.iter().find(|p| p["name"].as_str() == Some(n)).unwrap();
     assert_eq!(find("pl")["source"].as_str(), Some("path+../pl"));
-    assert!(find("pl").get("hash").is_none(), "path dependencies have no hash");
+    // L2: path 依存も hash を記録する (同じ算出式)。
+    assert_eq!(find("pl")["hash"].as_str(), Some(spec_hash(&w.path("pl")).as_str()));
     assert_eq!(find("gl")["source"].as_str(), Some(format!("git+{}#{}", url, rev).as_str()));
     // 8.1 の算出式をテスト側で独立に再計算して一致を確かめる。
     let expect = spec_hash(&gl_repo);

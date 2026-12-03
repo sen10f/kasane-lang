@@ -621,7 +621,7 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
 }
 
 /// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` (unsafe) か extern のヘッダ (link) と今の値。
-/// shortcut: path・registry の依存は lock に記録が無い (L2 から)。面のファイルの差分は `ksn lock --diff` の G1 で出す。
+/// 面のファイルの差分は `ksn lock --diff` の G1 で出す。
 fn lock_surface_diff(l: &Loaded, dp: &Package, item: &str) -> String {
     let externs = |api: crate::lockapi::Api| -> Vec<String> { api.into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect() };
     let text = crate::project::read_text(&norm(&l.pkg.root.join("kasane.lock"))).unwrap_or_default();
@@ -3778,8 +3778,8 @@ fn cmd_update(args: &[String]) -> i32 {
 
 /// `kasane.lock` を `lock_version` (2 または 3) で書く。`hash` は `fresh_hash` 以外 (`only` 指定で対象外) は既存を保つ。
 /// `api` / `unsafe_modules` は、既存の記録があれば書き換えない (承認の前に黙って新しくしない)。
-/// `accept` に挙げた依存と、記録の無い git 依存 (初めての記録・版 1 からの移行) は今の署名を書く。
-/// 版 3 では git 依存に `version` (manifest の `package.version`) を記録する。
+/// `accept` に挙げた依存と、記録の無い依存 (初めての記録・版 1 からの移行) は今の署名を書く。git・registry・path の 3 種とも。
+/// 版 3 では git・registry 依存に `version` (manifest の `package.version`) を記録する。
 fn write_lock_v2(
     root: &Path,
     deps: &[Package],
@@ -3798,35 +3798,33 @@ fn write_lock_v2(
         let mut dn: Vec<String> =
             dp.manifest.get("dependencies").and_then(|d| d.as_table()).map(|t| t.keys().cloned().collect()).unwrap_or_default();
         dn.sort();
-        if dp.source.starts_with("git+") || dp.source.starts_with("registry+") {
-            // 版 3: `version` は `hash` の前に書く (emit_lock と同じキー順)。レジストリ依存は `source` の直後に `registry` を書く。
-            if lock_version == 3 {
-                if dp.source.starts_with("registry+") {
-                    let index = dp.source.strip_prefix("registry+").and_then(|s| s.rsplit_once('#')).map(|(i, _)| i).unwrap_or("");
-                    lines.push(format!("registry = {}", toml_str(index)));
-                    if let Some(repository) = &dp.repository {
-                        lines.push(format!("repository = {}", toml_str(repository)));
-                    }
+        // L2: hash と api の記録は git・registry・path の 3 種とも (path の依存も同じ作業ツリーにあることを信頼の理由にしない。決定 12)。
+        // 版 3: `version` は `hash` の前に書く (emit_lock と同じキー順)。レジストリ依存は `source` の直後に `registry` を書く。
+        // path 依存は版を記録しない (取り出す版が無い)。
+        if lock_version == 3 && !dp.source.starts_with("path+") {
+            if dp.source.starts_with("registry+") {
+                let index = dp.source.strip_prefix("registry+").and_then(|s| s.rsplit_once('#')).map(|(i, _)| i).unwrap_or("");
+                lines.push(format!("registry = {}", toml_str(index)));
+                if let Some(repository) = &dp.repository {
+                    lines.push(format!("repository = {}", toml_str(repository)));
                 }
-                let ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
-                lines.push(format!("version = {}", toml_str(ver)));
             }
-            let kept = only.filter(|o| *o != dp.name).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
-            let hash = match kept {
-                Some(h) => h,
-                None => try_package_hash(&dp.root)?,
-            };
-            lines.push(format!("hash = {}", toml_str(&hash)));
+            let ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
+            lines.push(format!("version = {}", toml_str(ver)));
         }
+        let kept = only.filter(|o| *o != dp.name).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
+        let hash = match kept {
+            Some(h) => h,
+            None => try_package_hash(&dp.root)?,
+        };
+        lines.push(format!("hash = {}", toml_str(&hash)));
         lines.push(format!("deps = [{}]", dn.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ")));
-        if dp.source.starts_with("git+") {
-            let recorded = old.get(&dp.name).and_then(crate::lockapi::read_api);
-            let (api, uns, nat) = match recorded {
-                Some(r) if !accept.contains(&dp.name) => r,
-                _ => (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp)),
-            };
-            lines.extend(crate::lockapi::render_api(&api, &uns, &nat));
-        }
+        let recorded = old.get(&dp.name).and_then(crate::lockapi::read_api);
+        let (api, uns, nat) = match recorded {
+            Some(r) if !accept.contains(&dp.name) => r,
+            _ => (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp)),
+        };
+        lines.extend(crate::lockapi::render_api(&api, &uns, &nat));
         lines.push(String::new());
     }
     let text = lines.join("\n").trim_end().to_string() + "\n";
@@ -3873,13 +3871,10 @@ fn cmd_lock(args: &[String]) -> i32 {
     for n in &names {
         match deps.iter().find(|d| d.name == *n) {
             None => return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", n, pkg.name) }),
-            Some(d) if !d.source.starts_with("git+") => {
-                return fail(ProjectError { code: "E9017".into(), msg: format!("{} is a path dependency; its api is not recorded", n) })
-            }
             _ => {}
         }
     }
-    let targets: Vec<String> = if all || (diff && names.is_empty()) { deps.iter().filter(|d| d.source.starts_with("git+")).map(|d| d.name.clone()).collect() } else { names };
+    let targets: Vec<String> = if all || (diff && names.is_empty()) { deps.iter().map(|d| d.name.clone()).collect() } else { names };
     let mut changed = false;
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));

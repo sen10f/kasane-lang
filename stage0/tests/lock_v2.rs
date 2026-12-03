@@ -267,22 +267,33 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
 }
 
 #[test]
-fn accept_requires_a_dependency_and_path_dependencies_are_not_recorded() {
+fn accept_requires_a_dependency_and_path_dependencies_are_recorded() {
     let f = setup("accept_args");
     assert_eq!(f.w.ksn(&["lock", "--accept"], &f.app).status.code(), Some(2));
     assert_eq!(f.w.ksn(&["lock", "--accept", "nope"], &f.app).status.code(), Some(2));
-    // path 依存は記録しない (編集のたびに落ちない)。
+    // L2: path 依存も記録して比べる (同じ作業ツリーにあることを信頼の理由にしない)。
     let pl = f.w.path("pl");
     write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
+    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub
+    1u32
+end pl.one
+");
     let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
-    write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}\n", toml));
+    write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}
+", toml));
     assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
     let lock = f.lock();
-    assert!(!lock.contains("fqn = \"pl.one\""), "{}", lock);
-    assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(2));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    1u32\nend pl.one\n");
-    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    assert!(lock.contains("fqn = \"pl.one\""), "{}", lock);
+    assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(0));
+    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
+    core.mem.drop(std.io.print_line(\"x\"))
+    core.check.is_true(true)
+    1u32
+end pl.one
+");
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9022"), "{}", all(&o));
 }
 
 #[test]

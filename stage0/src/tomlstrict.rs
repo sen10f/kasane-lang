@@ -338,10 +338,7 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
     let mut api_idx = 0usize; // 現在の [[package]] の中の api の項の番号
     let mut prev: Option<(String, usize, bool)> = None; // (名前, ヘッダの行, deps があったか)。L6 の検査用
     let mut dep_line: HashMap<String, usize> = HashMap::new();
-    let mut hash_line: HashMap<String, usize> = HashMap::new();
-    let mut uns_line: HashMap<String, usize> = HashMap::new();
     let mut nat_line: HashMap<String, usize> = HashMap::new();
-    let mut api_line: HashMap<String, usize> = HashMap::new();
     for (i, line) in raw.split('\n').enumerate() {
         let ln = i + 1;
         let t = line.trim();
@@ -358,7 +355,6 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 // 版 2: 公開の署名の記録 1 つ。前のコメントはこの項の先頭に置く。
                 in_api = true;
                 let n = name_of(idx.wrapping_sub(1));
-                api_line.insert(n.clone(), ln);
                 flush(&mut a, &mut pending, &format!("package:{}.api.{}", n, api_idx));
                 api_idx += 1;
                 continue;
@@ -421,12 +417,6 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                     }
                     dep_line.insert(n.clone(), ln);
                 }
-                if k == "hash" {
-                    hash_line.insert(n.clone(), ln);
-                }
-                if k == "unsafe_modules" {
-                    uns_line.insert(n.clone(), ln);
-                }
                 if k == "native_libs" {
                     nat_line.insert(n.clone(), ln);
                 }
@@ -446,7 +436,7 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
     if let Some((n, h, sd)) = prev.take() {
         close_entry(findings, n, h, sd);
     }
-    // L2 / L3: deps の中身と、path 依存の hash。位置は生の文面の行。
+    // L2 / L3: deps の中身と native_libs の形。位置は生の文面の行。
     for e in &entries {
         let Some(n) = e.get("name").and_then(|x| x.as_str()) else { continue };
         match e.get("deps").map(|d| d.as_array()) {
@@ -468,26 +458,7 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 }
             }
         }
-        let src = e.get("source").and_then(|s| s.as_str()).unwrap_or("");
-        if e.get("hash").is_some() && !src.starts_with("git+") && !src.starts_with("registry+") {
-            findings.push(Finding {
-                code: "E9021",
-                line: *hash_line.get(n).unwrap_or(&1),
-                col: 1,
-                msg: format!("hash of {} is recorded but {} is not a git or registry dependency", n, n),
-            });
-        }
-        // 版 2 の記録 (`unsafe_modules` / `native_libs` / `[[package.api]]`) も git 依存だけ。
-        if (e.get("unsafe_modules").is_some() || e.get("api").is_some() || e.get("native_libs").is_some())
-            && !e.get("source").and_then(|s| s.as_str()).unwrap_or("").starts_with("git+")
-        {
-            findings.push(Finding {
-                code: "E9021",
-                line: *api_line.get(n).or_else(|| uns_line.get(n)).or_else(|| nat_line.get(n)).unwrap_or(&1),
-                col: 1,
-                msg: format!("the api record of {} is present but {} is not a git dependency", n, n),
-            });
-        }
+        // L2 (段 1a): `hash` と版 2 の記録 (`unsafe_modules` / `native_libs` / `[[package.api]]`) は git・registry・path の 3 種とも持つ。
         // `native_libs` は文字列の配列 (L2 と同じ扱い)。
         if let Some(arr) = e.get("native_libs").map(|x| x.as_array()) {
             let bad = matches!(arr, None) || arr.is_some_and(|a| a.iter().any(|x| x.as_str().is_none()));
@@ -530,7 +501,6 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
         put(&mut lines, a, &label);
         lines.push("[[package]]".into());
         let source = e.get("source").and_then(|s| s.as_str()).unwrap_or("");
-        let is_git = source.starts_with("git+");
         let is_registry = source.starts_with("registry+");
         // 版 3 は `version` (git/registry 依存は必須) と `registry`/`repository` (registry 依存) を記録する。
         // 順序は name, source, [registry], [repository], [version], [hash], deps, [unsafe_modules], [native_libs], [[package.api]]。
@@ -540,7 +510,7 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
             if is_registry { keys.push("repository"); }
             keys.push("version");
         }
-        if is_git || is_registry { keys.push("hash"); }
+        keys.push("hash");
         keys.push("deps");
         for k in keys {
             if let Some(val) = e.get(k) {
@@ -556,29 +526,27 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
                 lines.push(format!("{} = {}", k, s));
             }
         }
-        // 版 2 の記録。`ksn update` (render_api) と同じ形と直し方で書く (git 依存だけ)。
-        if e.get("source").and_then(|s| s.as_str()).unwrap_or("").starts_with("git+") {
-            let q = |s: &str| Value::String(s.to_string()).to_string();
-            if let Some(u) = e.get("unsafe_modules") {
-                put(&mut lines, a, &format!("{}.unsafe_modules", label));
-                let items: Vec<String> = u.as_array().map(|x| x.iter().map(|y| q(y.as_str().unwrap_or(""))).collect()).unwrap_or_default();
-                lines.push(format!("unsafe_modules = [{}]", items.join(", ")));
-            }
-            // `[native]` の C のライブラリ。`ksn update` がバイト順で書くので、正規形もその順にする。
-            if let Some(nl) = e.get("native_libs") {
-                put(&mut lines, a, &format!("{}.native_libs", label));
-                let mut items: Vec<String> = nl.as_array().map(|x| x.iter().map(|y| q(y.as_str().unwrap_or(""))).collect()).unwrap_or_default();
-                items.sort();
-                lines.push(format!("native_libs = [{}]", items.join(", ")));
-            }
-            if let Some(apis) = e.get("api").and_then(|x| x.as_array()) {
-                for (i, ap) in apis.iter().enumerate() {
-                    put(&mut lines, a, &format!("{}.api.{}", label, i));
-                    lines.push("[[package.api]]".into());
-                    put(&mut lines, a, &format!("{}.api.{}k", label, i));
-                    lines.push(format!("fqn = {}", q(ap.get("fqn").and_then(|x| x.as_str()).unwrap_or(""))));
-                    lines.push(format!("sig = {}", q(ap.get("sig").and_then(|x| x.as_str()).unwrap_or(""))));
-                }
+        // 版 2 の記録。`ksn update` (render_api) と同じ形と直し方で書く (git・registry・path の 3 種とも)。
+        let q = |s: &str| Value::String(s.to_string()).to_string();
+        if let Some(u) = e.get("unsafe_modules") {
+            put(&mut lines, a, &format!("{}.unsafe_modules", label));
+            let items: Vec<String> = u.as_array().map(|x| x.iter().map(|y| q(y.as_str().unwrap_or(""))).collect()).unwrap_or_default();
+            lines.push(format!("unsafe_modules = [{}]", items.join(", ")));
+        }
+        // `[native]` の C のライブラリ。`ksn update` がバイト順で書くので、正規形もその順にする。
+        if let Some(nl) = e.get("native_libs") {
+            put(&mut lines, a, &format!("{}.native_libs", label));
+            let mut items: Vec<String> = nl.as_array().map(|x| x.iter().map(|y| q(y.as_str().unwrap_or(""))).collect()).unwrap_or_default();
+            items.sort();
+            lines.push(format!("native_libs = [{}]", items.join(", ")));
+        }
+        if let Some(apis) = e.get("api").and_then(|x| x.as_array()) {
+            for (i, ap) in apis.iter().enumerate() {
+                put(&mut lines, a, &format!("{}.api.{}", label, i));
+                lines.push("[[package.api]]".into());
+                put(&mut lines, a, &format!("{}.api.{}k", label, i));
+                lines.push(format!("fqn = {}", q(ap.get("fqn").and_then(|x| x.as_str()).unwrap_or(""))));
+                lines.push(format!("sig = {}", q(ap.get("sig").and_then(|x| x.as_str()).unwrap_or(""))));
             }
         }
     }
@@ -635,9 +603,11 @@ mod tests {
         let again = analyze(Kind::Lock, &canon);
         assert!(again.findings.is_empty(), "{:?}", again.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
         assert_eq!(again.canon.as_deref(), Some(canon.as_str()));
-        // path 依存に記録があれば E9021 (整形しない)。
-        let an = analyze(Kind::Lock, "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\ndeps = []\nunsafe_modules = []\n");
-        assert!(find(&an, "E9021") && an.canon.is_none(), "{:?}", an.findings);
+        // L2: path 依存も hash と記録を持てる (`ksn update` が書く形のまま正規形)。
+        let p = "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\nhash = \"sha256:00\"\ndeps = []\nunsafe_modules = []\n[[package.api]]\nfqn = \"p.one\"\nsig = \"fn p.one() -> u32 uses [] panics never pub\"\n";
+        let an = analyze(Kind::Lock, p);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert_eq!(an.canon.as_deref(), Some(p));
     }
 
     /// T1: `[trusted]` の受理と正規形 (節は native と dependencies の間、項目の値はインラインの表)。
@@ -724,8 +694,10 @@ mod tests {
             "version = 2\n\n[[package]]\nname = \"gl\"\nsource = \"git+https://x#abc\"\nhash = \"sha256:00\"\ndeps = []\nnative_libs = [\"libz.a\", \"SDL3\"]\nunsafe_modules = [\"gl.mem\"]\n",
         );
         assert!(find(&an, "E0020"), "{:?}", an.findings);
-        // git 依存でなければ E9021。
-        let an = analyze(Kind::Lock, "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\ndeps = []\nnative_libs = [\"m\"]\n");
+        // L2: path 依存も持てる。文字列の配列でなければ E9021。
+        let an = analyze(Kind::Lock, "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\nhash = \"sha256:00\"\ndeps = []\nunsafe_modules = []\nnative_libs = [\"m\"]\n");
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        let an = analyze(Kind::Lock, "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\ndeps = []\nnative_libs = [1]\n");
         assert!(find(&an, "E9021") && an.canon.is_none(), "{:?}", an.findings);
     }
 
@@ -773,17 +745,12 @@ mod tests {
 
     #[test]
     fn lock_structure_errors_block_fmt() {
-        // 知らないキー・deps の省略・非文字列・path 依存の hash。
+        // 知らないキー・deps の省略・非文字列。
         let an = analyze(Kind::Lock, "version = 1\nextra = 2\n");
         assert!(find(&an, "E9007") && an.canon.is_none());
         let an = analyze(Kind::Lock, "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"path+../x\"\n");
         assert!(find(&an, "E9021") && an.canon.is_none());
         let an = analyze(Kind::Lock, "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"path+../x\"\ndeps = [1]\n");
-        assert!(find(&an, "E9021") && an.canon.is_none());
-        let an = analyze(
-            Kind::Lock,
-            "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"path+../x\"\nhash = \"sha256:00\"\ndeps = []\n",
-        );
         assert!(find(&an, "E9021") && an.canon.is_none());
     }
 }

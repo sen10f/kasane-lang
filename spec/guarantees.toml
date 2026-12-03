@@ -171,17 +171,21 @@ id = "G9"
 name = "供給網の固定"
 scope = "根と全部の依存 (path の依存を含む)"
 not_guaranteed = "lock に載った版の中身が悪意を持たないこと"
-strength = { now = "前段 (取り出しの段。path の依存は lock に載らない)", stage3 = "前段", stage5 = "前段", stage6 = "前段" }
+strength = { now = "前段 (取り出しの段)", stage3 = "前段", stage5 = "前段", stage6 = "前段" }
 tests = [
   "deps_registry.rs::hash_mismatch_is_e9022",
+  "deps_registry.rs::registry_dependency_api_is_recorded_and_widening_is_e9060",
   "deps_vendor.rs::a_tampered_vendor_copy_fails_with_the_dependency_and_both_hashes",
   "deps_vendor.rs::lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it",
   "lock_v3.rs::version_3_lock_is_canonical_fixpoint",
+  "lock_v3.rs::path_dependencies_are_recorded_and_compared",
+  "lock_v2.rs::accept_requires_a_dependency_and_path_dependencies_are_recorded",
+  "toml_strict.rs::lock_hash_of_path_deps_is_checked",
   "sec_deps.rs::s4_lock_v1_downgrade_with_git_dependency_is_rejected",
   "sec2_stdlib_dir.rs::planted_stdlib_in_cwd_has_no_side_effects",
 ]
 status = "一部"
-reason = "path の依存は今 lock に記録されない (lock_v3.rs::path_dependencies_are_not_recorded。段 1a で載せる)。検査した ksn と標準ライブラリの版が lock と一致することの試験は無い"
+reason = "git・registry・path の依存は lock に hash と公開の署名・効果を記録して照らす (段 1a の L2。path の依存の本体の編集は E9022、効果の広がりは E9060)。検査した ksn と標準ライブラリの版が lock と一致することの試験は無い"
 
 [[guarantee]]
 id = "G10"

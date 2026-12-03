@@ -248,20 +248,51 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
     assert!(all(&o).contains("E9062"), "{}", all(&o));
 }
 
-/// path 依存は `api` を記録しない。
+/// L2: path 依存も `hash` と `api` を記録して比べる (G9・決定 12)。本体だけの編集は E9022 (`ksn update` で記録し直す)、
+/// 効果の広がりは `ksn update` の後も E9060 で止まり、`ksn lock --accept` で通る。
 #[test]
-fn path_dependencies_are_not_recorded() {
+fn path_dependencies_are_recorded_and_compared() {
     let w = Work::new("path");
     let app = w.path("app");
-    write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }\n"));
-    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub\n    core.mem.drop(pl.one())\nend app.main\n");
+    write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }
+"));
+    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub
+    core.mem.drop(pl.one())
+end app.main
+");
     make_pl_pkg(&w);
     let o = w.ksn(&["update"], &app);
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
-    assert!(lock.starts_with("version = 2\n"), "path だけの依存は版 2 のまま: {}", lock);
-    assert!(!lock.contains("[[package.api]]"), "path 依存は api を記録しない: {}", lock);
-    assert_eq!(w.ksn(&["check"], &app).status.code(), Some(0), "{}", all(&w.ksn(&["check"], &app)));
+    assert!(lock.starts_with("version = 2
+"), "path だけの依存は版 2 のまま: {}", lock);
+    assert!(lock.contains("hash = \"sha256:") && lock.contains("fqn = \"pl.one\""), "path 依存も hash と api を記録する: {}", lock);
+    let check = || w.ksn(&["check"], &app);
+    assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
+    // 本体だけの編集: hash が変わるので E9022。`ksn update` で記録し直すと通る (api は同じ)。
+    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub
+    2u32
+end pl.one
+");
+    let out = all(&check());
+    assert!(out.contains("E9022") && out.contains("ksn update"), "{}", out);
+    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
+    // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
+    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
+    core.mem.drop(std.io.print_line(\"x\"))
+    core.check.is_true(true)
+    1u32
+end pl.one
+");
+    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    let o = check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9060") && all(&o).contains("pl.one"), "{}", all(&o));
+    assert_eq!(w.ksn(&["lock", "--accept", "pl"], &app).status.code(), Some(0));
+    // 承認の後は門を通る (app.main の uses [] が pl.one の io.console を呼ぶ型の誤りは残る)。
+    let out = all(&check());
+    assert!(!out.contains("E9060") && !out.contains("E9022"), "{}", out);
 }
 
 /// `ksn lock --accept` は差分 token なしでは受け付けない (E906x 門)。

@@ -1,6 +1,120 @@
-version = 1
+version = 2
 
 [[package]]
 name = "ui_layout"
 source = "path+../../../../../ui/kasane/layout"
+hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
 deps = []
+unsafe_modules = []
+[[package.api]]
+fqn = "ui.layout.AlignItems"
+sig = """
+enum ui.layout.AlignItems derive [Debug, Clone, Copy, PartialEq] pub
+    Start
+    End
+    Center
+    Stretch
+end ui.layout.AlignItems"""
+[[package.api]]
+fqn = "ui.layout.FlexDirection"
+sig = """
+enum ui.layout.FlexDirection derive [Debug, Clone, Copy, PartialEq] pub
+    Row
+    Column
+end ui.layout.FlexDirection"""
+[[package.api]]
+fqn = "ui.layout.JustifyContent"
+sig = """
+enum ui.layout.JustifyContent derive [Debug, Clone, Copy, PartialEq] pub
+    Start
+    End
+    Center
+    SpaceBetween
+end ui.layout.JustifyContent"""
+[[package.api]]
+fqn = "ui.layout.Node"
+sig = """
+type ui.layout.Node derive [Debug, Clone, Copy] pub
+    style: ui.layout.Style
+    rect: ui.layout.Rect
+end ui.layout.Node"""
+[[package.api]]
+fqn = "ui.layout.Rect"
+sig = """
+type ui.layout.Rect derive [Debug, Clone, Copy, PartialEq] pub
+    x: f32 pub
+    y: f32 pub
+    width: f32 pub
+    height: f32 pub
+end ui.layout.Rect"""
+[[package.api]]
+fqn = "ui.layout.Size"
+sig = """
+type ui.layout.Size derive [Debug, Clone, Copy] pub
+    w: Option<f32> pub
+    h: Option<f32> pub
+    mnw: Option<f32> pub
+    mxw: Option<f32> pub
+    mnh: Option<f32> pub
+    mxh: Option<f32> pub
+end ui.layout.Size"""
+[[package.api]]
+fqn = "ui.layout.Size.default"
+sig = "fn ui.layout.Size.default() -> ui.layout.Size uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Space"
+sig = """
+type ui.layout.Space derive [Debug, Clone, Copy] pub
+    pad: f32 pub
+    mar: f32 pub
+    gap: f32 pub
+end ui.layout.Space"""
+[[package.api]]
+fqn = "ui.layout.Space.default"
+sig = "fn ui.layout.Space.default() -> ui.layout.Space uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Style"
+sig = """
+type ui.layout.Style derive [Debug, Clone, Copy] pub
+    dir: ui.layout.FlexDirection pub
+    jus: ui.layout.JustifyContent pub
+    ali: ui.layout.AlignItems pub
+    gr: f32 pub
+    sr: f32 pub
+    size: ui.layout.Size pub
+    space: ui.layout.Space pub
+end ui.layout.Style"""
+[[package.api]]
+fqn = "ui.layout.Style.default"
+sig = "fn ui.layout.Style.default() -> ui.layout.Style uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Tree"
+sig = """
+type ui.layout.Tree pub
+    nodes: std.vec.Vec<ui.layout.Node>
+    kids: std.vec.Vec<std.vec.Vec<usize>>
+end ui.layout.Tree"""
+[[package.api]]
+fqn = "ui.layout.Tree.child_at"
+sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Tree.child_count"
+sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Tree.layout"
+sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Tree.layout_at"
+sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
+[[package.api]]
+fqn = "ui.layout.Tree.new"
+sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
+[[package.api]]
+fqn = "ui.layout.Tree.push_child"
+sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "ui.layout.Tree.push_node"
+sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "ui.layout.Tree.rect"
+sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"

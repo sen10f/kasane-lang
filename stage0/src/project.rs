@@ -1163,11 +1163,11 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         if lock_source != dp.source {
             errs.push(bad(format!("source of {} is {} in kasane.toml but {} in the lock", dp.name, dp.source, lock_source)));
         }
-        // 版 1 は api の記録を持たない。git・レジストリの依存があるのに版 1 へ落とすと、承認の関門 (E9060〜E9062) が
-        // 黙って無効になるので拒む (path 依存だけの lock は版 1 でよい)。
-        if version == Some(1) && (dp.source.starts_with("git+") || dp.source.starts_with("registry+")) {
+        // 版 1 は api の記録を持たない。依存があるのに版 1 へ落とすと、承認の関門 (E9060〜E9062) が
+        // 黙って無効になるので拒む (L2 から path 依存も同じ)。
+        if version == Some(1) {
             errs.push(bad(format!(
-                "{} is a git or registry dependency but the lock is version 1, which records no api; the approval gate (E9060-E9062) would be disabled",
+                "{} is a dependency but the lock is version 1, which records no api; the approval gate (E9060-E9062) would be disabled",
                 dp.name
             )));
         }
@@ -1182,87 +1182,62 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         if want != have {
             errs.push(bad(format!("deps of {} are {:?} but the lock says {:?}", dp.name, want, have)));
         }
-        if dp.source.starts_with("git+") {
-            match try_package_hash(&dp.root) {
-                Err(e) => errs.push((e.code, e.msg)),
-                Ok(actual) => match e.get("hash").and_then(|h| h.as_str()) {
-                    None => errs.push(bad(format!("git dependency {} has no hash", dp.name))),
-                    Some(h) if h != actual => errs.push((
-                        "E9022".into(),
-                        format!(
+        // L2: hash・版・公開の署名と効果の記録は git・registry・path の 3 種とも比べる (G9・決定 12)。
+        let is_path = dp.source.starts_with("path+");
+        let kind = if is_path { "path" } else if dp.source.starts_with("registry+") { "registry" } else { "git" };
+        match try_package_hash(&dp.root) {
+            Err(e) => errs.push((e.code, e.msg)),
+            Ok(actual) => match e.get("hash").and_then(|h| h.as_str()) {
+                None => errs.push(bad(format!("{} dependency {} has no hash", kind, dp.name))),
+                Some(h) if h != actual => errs.push((
+                    "E9022".into(),
+                    match kind {
+                        "path" => format!(
+                            "hash mismatch for {}: kasane.lock says {} but {} has {}; the path dependency was edited after the lock was written: run `ksn update` to record its source (a change to its public api, effects, unsafe modules or native libraries then stops with E9060-E9062 until `ksn lock --accept {}`)",
+                            dp.name,
+                            h,
+                            norm(&dp.root),
+                            actual,
+                            dp.name
+                        ),
+                        "registry" => format!(
+                            "hash mismatch for {}: kasane.lock says {} but the fetched source has {}; run `ksn update` to restore it",
+                            dp.name, h, actual
+                        ),
+                        _ => format!(
                             "hash mismatch for {}: kasane.lock says {} but {} has {}; the vendored copy or cache was modified (run `ksn vendor` to restore it)",
                             dp.name,
                             h,
                             norm(&dp.root),
                             actual
                         ),
-                    )),
-                    _ => {}
-                },
-            }
-            // 版 3: `version` は manifest の `package.version` と一致する必要がある。
-            if version == Some(3) {
-                let lock_ver = e.get("version").and_then(|v| v.as_str()).unwrap_or("");
-                let actual_ver = dp
-                    .manifest
-                    .get("package")
-                    .and_then(|p| p.get("version"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if lock_ver != actual_ver {
-                    errs.push(bad(format!(
-                        "version of {} is {} in kasane.toml but {} in the lock",
-                        dp.name, actual_ver, lock_ver
-                    )));
-                }
-            }
-            // 版 2・3: 公開の署名と効果の記録と比べる (`path` 依存は記録しない)。
-            if version == Some(2) || version == Some(3) {
-                match crate::lockapi::read_api(e) {
-                    None => errs.push(bad(format!("git dependency {} has no recorded api; run `ksn lock --accept {}`", dp.name, dp.name))),
-                    Some((old, old_uns, old_nat)) => {
-                        errs.extend(crate::lockapi::compare(
-                            &dp.name,
-                            &old,
-                            &old_uns,
-                            &crate::lockapi::api_of(dp),
-                            &crate::lockapi::unsafe_of(dp),
-                            &old_nat,
-                            &crate::lockapi::native_of(dp),
-                        ));
-                    }
-                }
+                    },
+                )),
+                _ => {}
+            },
+        }
+        // 版 3: git・registry の `version` は manifest の `package.version` と一致する必要がある (path 依存は版を記録しない)。
+        if version == Some(3) && !is_path {
+            let lock_ver = e.get("version").and_then(|v| v.as_str()).unwrap_or("");
+            let actual_ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
+            if lock_ver != actual_ver {
+                errs.push(bad(format!("version of {} is {} in kasane.toml but {} in the lock", dp.name, actual_ver, lock_ver)));
             }
         }
-        if dp.source.starts_with("registry+") {
-            match try_package_hash(&dp.root) {
-                Err(e) => errs.push((e.code, e.msg)),
-                Ok(actual) => match e.get("hash").and_then(|h| h.as_str()) {
-                    None => errs.push(bad(format!("registry dependency {} has no hash", dp.name))),
-                    Some(h) if h != actual => errs.push((
-                        "E9022".into(),
-                        format!(
-                            "hash mismatch for {}: kasane.lock says {} but the fetched source has {}; run `ksn update` to restore it",
-                            dp.name, h, actual
-                        ),
-                    )),
-                    _ => {}
-                },
-            }
-            // 版 3: `version` は manifest の `package.version` と一致する必要がある。
-            if version == Some(3) {
-                let lock_ver = e.get("version").and_then(|v| v.as_str()).unwrap_or("");
-                let actual_ver = dp
-                    .manifest
-                    .get("package")
-                    .and_then(|p| p.get("version"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if lock_ver != actual_ver {
-                    errs.push(bad(format!(
-                        "version of {} is {} in kasane.toml but {} in the lock",
-                        dp.name, actual_ver, lock_ver
-                    )));
+        // 版 2・3: 公開の署名と効果の記録と比べる。
+        if version == Some(2) || version == Some(3) {
+            match crate::lockapi::read_api(e) {
+                None => errs.push(bad(format!("{} dependency {} has no recorded api; run `ksn lock --accept {}`", kind, dp.name, dp.name))),
+                Some((old, old_uns, old_nat)) => {
+                    errs.extend(crate::lockapi::compare(
+                        &dp.name,
+                        &old,
+                        &old_uns,
+                        &crate::lockapi::api_of(dp),
+                        &crate::lockapi::unsafe_of(dp),
+                        &old_nat,
+                        &crate::lockapi::native_of(dp),
+                    ));
                 }
             }
         }

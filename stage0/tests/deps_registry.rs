@@ -179,13 +179,17 @@ fn make_registry(w: &Work, name: &str, body: &str) {
 /// 出版可能な foo パッケージを `w.dir/<dir>` に作る。origin は `https://example.org/<dir>.git`
 ///（insteadOf で `<repos>/<dir>.git` へ向く）とし、`v<version>` を HEAD にタグする。
 fn make_pkg(w: &Work, dir: &str, version: &str) -> PathBuf {
+    make_pkg_src(w, dir, version, PKG_SRC)
+}
+
+fn make_pkg_src(w: &Work, dir: &str, version: &str, src: &str) -> PathBuf {
     let pkg = w.dir.join(dir);
     fs::create_dir_all(pkg.join("src")).unwrap();
     let toml = format!(
         "[package]\nname = \"foo\"\nversion = \"{version}\"\nedition = 1\nentry = \"foo.main\"\n\n[dependencies]\n",
     );
     fs::write(pkg.join("kasane.toml"), &toml).unwrap();
-    fs::write(pkg.join("src").join("foo.ksnl"), PKG_SRC).unwrap();
+    fs::write(pkg.join("src").join("foo.ksnl"), src).unwrap();
     let o = Command::new(exe()).arg("fmt").current_dir(&pkg).output().expect("spawn ksn");
     assert!(o.status.success(), "pkg fmt failed: {}", text(&o.stderr));
     git(&pkg, &["init", "--quiet", "-b", "main"]);
@@ -415,4 +419,41 @@ fn hash_mismatch_is_e9022() {
     assert!(all(&out).contains("hash mismatch"), "{}", all(&out));
     // 更新に失敗したので lock は書かれていない。
     assert!(!w.app().join("kasane.lock").exists());
+}
+
+/// L2: registry 依存も公開の署名と効果を lock に記録し、版上げで効果が広がれば E9060 で止める (git と同じ門)。
+#[test]
+fn registry_dependency_api_is_recorded_and_widening_is_e9060() {
+    let w = Work::new("regsig");
+    make_registry(&w, "foo", "[]");
+    let f = "fn foo.f() -> u32 uses [] panics never pub
+    1u32
+end foo.f
+";
+    let pkg1 = make_pkg_src(&w, "pkg-100", "1.0.0", &format!("{}
+{}", PKG_SRC, f));
+    publish(&pkg1, "1.0.0", &w);
+    let wide = "fn foo.f() -> u32 uses [io.console] panics may pub
+    core.mem.drop(std.io.print_line(\"x\"))
+    core.check.is_true(true)
+    1u32
+end foo.f
+";
+    let pkg2 = make_pkg_src(&w, "pkg-110", "1.1.0", &format!("{}
+{}", PKG_SRC, wide));
+    write_app(&w, ">=1.0.0, <1.1.0");
+    let out = w.ksn(&["update"], &w.app());
+    assert_eq!(out.status.code(), Some(0), "update failed: {}", all(&out));
+    assert!(lock_text(&w).contains("fqn = \"foo.f\""), "{}", lock_text(&w));
+    assert_eq!(w.ksn(&["check"], &w.app()).status.code(), Some(0), "{}", all(&w.ksn(&["check"], &w.app())));
+    publish(&pkg2, "1.1.0", &w);
+    write_app(&w, ">=1.0.0, <2.0.0");
+    let out = w.ksn(&["update", "foo"], &w.app());
+    assert_eq!(out.status.code(), Some(0), "update foo failed: {}", all(&out));
+    assert!(lock_text(&w).contains("version = \"1.1.0\""), "{}", lock_text(&w));
+    let out = w.ksn(&["check"], &w.app());
+    assert_eq!(out.status.code(), Some(1), "{}", all(&out));
+    assert!(all(&out).contains("E9060") && all(&out).contains("foo.f"), "{}", all(&out));
+    assert_eq!(w.ksn(&["lock", "--accept", "foo"], &w.app()).status.code(), Some(0));
+    assert_eq!(w.ksn(&["check"], &w.app()).status.code(), Some(0), "{}", all(&w.ksn(&["check"], &w.app())));
 }

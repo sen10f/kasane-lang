@@ -530,7 +530,7 @@ The real package is in `examples/tutorial_ui/` (it uses the three packages in `u
 
 ```text
 examples/tutorial_ui/
-├── kasane.lock   (version = 1、path 依存を [[package]] で記録)
+├── kasane.lock   (version = 2, records the path dependencies as [[package]])
 ├── kasane.toml   ([dependencies] に ui_layout / ui_tree / ui_event)
 └── src/
     └── tutorial_ui.ksnl
@@ -545,7 +545,7 @@ ui_tree   = { path = "../../ui/kasane/tree" }
 ui_event  = { path = "../../ui/kasane/event" }
 ```
 
-`ksn update` writes `[[package]]` entries to `kasane.lock` (still `version = 1`, in the `source = "path+..."` form).
+`ksn update` writes `[[package]]` entries to `kasane.lock` (`version = 2`, in the `source = "path+..."` form. A path dependency also has its `hash` and public definition headers recorded, so after editing `ui/`, record it again with `ksn update`).
 
 ### Source (main parts)
 
