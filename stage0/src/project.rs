@@ -296,13 +296,12 @@ fn is_sha256(s: &str) -> bool {
 
 /// 根の `[trusted]`: 依存名 → 項目 (unsafe・link・native) → 面の hash。`m` には根の manifest だけを渡す
 /// (依存の kasane.toml の `[trusted]` は効かせない)。validate_manifest を通った manifest を前提にする。
-/// hash の無い承認待ちの項目 (`unsafe = {}`) は承認ではないので載せない。
-#[allow(dead_code)] // T3 (unsafe の面) 以降で使う。
-pub fn trusted_of(m: &toml::Value) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
+/// hash の無い承認待ちの項目 (`unsafe = {}`) は `None` (承認ではないが、診断で「承認待ち」と言い分けるために載せる)。
+pub fn trusted_of(m: &toml::Value) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<String>>> {
     let Some(t) = m.get("trusted").and_then(|t| t.as_table()) else { return Default::default() };
     t.iter()
         .map(|(dn, dv)| {
-            let items = dv.as_table().into_iter().flatten().filter_map(|(item, iv)| Some((item.clone(), iv.get("hash")?.as_str()?.to_string())));
+            let items = dv.as_table().into_iter().flatten().map(|(item, iv)| (item.clone(), iv.get("hash").and_then(|h| h.as_str()).map(String::from)));
             (dn.clone(), items.collect())
         })
         .collect()
@@ -1063,7 +1062,6 @@ const NATIVE_SURFACE_EXTS: &[&str] = &["c", "h", "cc", "cpp", "cxx", "hh", "hpp"
 ///   (NATIVE_SURFACE_EXTS の拡張子と Makefile・CMakeLists.txt。build.sh の取ってくる URL もアーカイブの中身を決める)。
 ///   アーカイブのバイト列は入れない: ビルドの生成物で git に無く機械ごとに変わるので、面がそれを覆うと承認が機械ごとに切れる。
 ///   面は C のソースまで覆う (利用者の決定 S3)。
-#[allow(dead_code)] // T3 (unsafe)・T4 (link)・T5 (native) で使う。
 pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String, String>, ProjectError> {
     let root = &dp.root;
     let base = norm(root);

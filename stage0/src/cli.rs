@@ -653,18 +653,7 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     let checked: Vec<usize> = dep_idx.iter().chain(user.iter()).copied().collect();
     crate::vm::tick("build_prog");
-    // `[unsafe] modules` はパッケージごと。各パッケージは自分の名前の下のモジュールだけを列挙できる (他の名前は無視)。
-    let unsafe_pairs: Vec<(String, String)> = std::iter::once(&l.pkg)
-        .chain(l.deps.iter())
-        .flat_map(|p| {
-            let root = norm(&p.root);
-            let ms = crate::project::unsafe_modules(&p.manifest);
-            ["src", "tests"].into_iter().flat_map(move |sub| {
-                let dir = format!("{}/{}/", root, sub);
-                ms.clone().into_iter().map(move |m| (dir.clone(), m))
-            })
-        })
-        .collect();
+    let (unsafe_pairs, unapproved) = unsafe_grants(&l, rep);
     let (diags, call_res) = {
         let mut ck = Checker::new(&prog, checked.clone());
         ck.unsafe_modules = unsafe_pairs.clone();
@@ -675,6 +664,12 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     // 新しい検査 (TAST、tast_check.rs) の差し込み口: 検査器は 1 つ (`KSN_CHECKER=old|new|shadow` は非推奨で無視)。
     let mut diags = crate::tast_check::select(&prog, &checked, &unsafe_pairs, diags);
+    // 依存が自分の `[unsafe] modules` に挙げたモジュールの E5001 は、根の承認が無いことを言う (4 か所の文面をここで分ける)。
+    for d in diags.iter_mut().filter(|d| d.code == "E5001") {
+        if let Some((_, _, note)) = unapproved.iter().find(|(src, own, _)| d.file.starts_with(src.as_str()) && crate::check::module_allows_unsafe(own, &crate::project::module_of(&d.file, src), &d.file)) {
+            d.msg = format!("{}: {}", d.msg, note);
+        }
+    }
     // 他の診断が無いときだけ、`const` / `static` の初期化式を評価して、評価中の panic を E4024 にする (4.1)。
     // 初期化式が状態を持つ static に触れる形 (E4026) は評価しない (評価の値が実行時の状態と違いうる)。
     let (prog, const_diags) = if diags.is_empty() {
@@ -708,6 +703,71 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
         });
     }
     Ok((l, Some(prog), user))
+}
+
+/// 依存の承認が無い unsafe のモジュール: (依存の `src/` の道, 依存自身の許可の組, E5001 に足す文面)。
+type Unapproved = Vec<(String, Vec<(String, String)>, String)>;
+
+/// `[unsafe] modules` の許可の組 (パッケージの道, モジュール) と、効かなかった依存の許可 (信頼の変換 3.1、T3)。
+/// 根の許可は自分の `src/`・`tests/` に効く。依存の許可は、根の `[trusted]` の `unsafe` の hash が今の面の hash
+/// (project::surface_hashes) と一致するときだけ、依存の `src/` に効く (依存の tests/ は読まれない)。
+/// hash が食い違えば承認の失効 (E9063)。承認待ちの `{}` と行の無いものは承認なしとして E5001 の文面で言い分ける。
+fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unapproved) {
+    let root = norm(&l.pkg.root);
+    let root = root.as_str();
+    let ms = crate::project::unsafe_modules(&l.pkg.manifest);
+    let mut pairs: Vec<(String, String)> = ["src", "tests"].iter().flat_map(|sub| ms.iter().map(move |m| (format!("{}/{}/", root, sub), m.clone()))).collect();
+    let trusted = crate::project::trusted_of(&l.pkg.manifest);
+    let toml_text = crate::project::read_text(&norm(&l.pkg.root.join("kasane.toml"))).unwrap_or_default();
+    let mut unapproved: Unapproved = vec![];
+    for dp in &l.deps {
+        let ms = crate::project::unsafe_modules(&dp.manifest);
+        if ms.is_empty() {
+            continue;
+        }
+        let src = format!("{}/src/", norm(&dp.root));
+        let own: Vec<(String, String)> = ms.iter().map(|m| (src.clone(), m.clone())).collect();
+        let cur = match crate::project::surface_hashes(dp) {
+            Ok(s) => s.get("unsafe").cloned().unwrap_or_default(),
+            Err(e) => format!("(cannot be hashed: {}: {})", e.code, e.msg),
+        };
+        let line = format!("{} = {{ unsafe = {{ hash = \"{}\" }} }}", dp.name, cur);
+        let note = match trusted.get(&dp.name).and_then(|t| t.get("unsafe")) {
+            Some(Some(h)) if *h == cur => {
+                pairs.extend(own);
+                continue;
+            }
+            Some(Some(h)) => {
+                let at = toml_text.lines().enumerate().skip_while(|(_, t)| *t != "[trusted]").find(|(_, t)| t.starts_with(&format!("{} = ", dp.name))).map_or(1, |(i, _)| i + 1);
+                rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its unsafe surface in the root [trusted] changed\n   unsafe {} -> {}{}\n   = review the surface with `ksn lock --diff`, then a person rewrites the hash in [trusted] (`ksn fix` does not write it)", dp.name, h, cur, lock_unsafe_diff(l, dp)), Some("kasane.toml"), at, 1, true);
+                format!("the approval of dependency `{}` in the root kasane.toml [trusted] expired (E9063)", dp.name)
+            }
+            Some(None) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`unsafe = {{}}`): review its unsafe surface with `ksn lock --diff`, then a person approves it as `{}`", dp.name, line),
+            None => format!("dependency `{}` is not in the root kasane.toml [trusted]: its own [unsafe] modules take effect only when a person approves the unsafe surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it). Safer alternative: check whether a safe API of `core` / `alloc` / `std` already does the same", dp.name, line),
+        };
+        unapproved.push((src, own, note));
+    }
+    (pairs, unapproved)
+}
+
+/// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` と今の `[unsafe] modules`。
+/// shortcut: path・registry の依存は lock に記録が無い (L2 から)。面のファイルの差分は `ksn lock --diff` の G1 で出す。
+fn lock_unsafe_diff(l: &Loaded, dp: &Package) -> String {
+    let text = crate::project::read_text(&norm(&l.pkg.root.join("kasane.lock"))).unwrap_or_default();
+    let rec = text.parse::<toml::Value>().ok().and_then(|v| {
+        let e = v.get("package")?.as_array()?.iter().find(|e| e.get("name").and_then(|n| n.as_str()) == Some(dp.name.as_str()))?.clone();
+        crate::lockapi::read_api(&e).map(|(_, uns, _)| uns)
+    });
+    let Some(old) = rec else { return "\n   (kasane.lock has no record of its [unsafe] modules)".into() };
+    let new = crate::lockapi::unsafe_of(dp);
+    let mut out = String::new();
+    for m in old.iter().filter(|m| !new.contains(m)) {
+        out += &format!("\n   - unsafe module {}", m);
+    }
+    for m in new.iter().filter(|m| !old.contains(m)) {
+        out += &format!("\n   + unsafe module {}", m);
+    }
+    out
 }
 
 /// パッケージのソースが置ける名前の規則 (S2/S3・R1): 定義の FQN もモジュールも、先頭が `core` / `alloc` / `std`

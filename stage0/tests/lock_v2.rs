@@ -103,7 +103,8 @@ impl Fx {
         git(&self.repo, &["add", "-A"]);
         git(&self.repo, &["commit", "--quiet", "-m", "v2"]);
         let rev = git(&self.repo, &["rev-parse", "HEAD"]);
-        write(&self.app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", self.url, rev)));
+        let m = manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", self.url, rev));
+        write(&self.app.join("kasane.toml"), &m.replace("[dependencies]", &format!("{}[dependencies]", self.trusted())));
         let o = self.w.ksn(&["update", "gl"], &self.app);
         assert_eq!(o.status.code(), Some(0), "update gl: {}", all(&o));
     }
@@ -111,6 +112,20 @@ impl Fx {
     fn allow_unsafe(&self) {
         let m = manifest("gl", false, "").replace("\n[dependencies]", "\n[unsafe]\nmodules = [\"gl\"]\n\n[dependencies]");
         write(&self.repo.join("kasane.toml"), &m);
+    }
+    /// 根の `[trusted]` の節 (無ければ空)。`bump` が根の kasane.toml を書き直しても承認を保つ。
+    fn trusted(&self) -> String {
+        let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
+        t.find("[trusted]\n").map_or(String::new(), |i| format!("{}\n\n", t[i..].split("\n\n").next().unwrap()))
+    }
+    /// T3: gl の unsafe の面を根の `[trusted]` で承認する (人が書く行。hash は E9063 の新しい値か E5001 が示す値)。
+    fn trust(&self) {
+        let out = all(&self.check());
+        let at = out.find("-> sha256:").map(|i| i + 3).or_else(|| out.find("hash = \"sha256:").map(|i| i + 8)).unwrap_or_else(|| panic!("no hash:\n{}", out));
+        let line = format!("[trusted]\ngl = {{ unsafe = {{ hash = \"{}\" }} }}\n\n", &out[at..at + 71]);
+        let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
+        let t = if self.trusted().is_empty() { t.replacen("[dependencies]", &format!("{}[dependencies]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
+        write(&self.app.join("kasane.toml"), &t);
     }
     fn check(&self) -> Output {
         self.w.ksn(&["check"], &self.app)
@@ -176,6 +191,8 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
     assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
     assert_eq!(g.w.ksn(&["lock", "--accept", "gl"], &g.app).status.code(), Some(0));
     assert!(g.lock().contains("fqn = \"extern:gl.c_abs\""), "{}", g.lock());
+    // 依存の `[unsafe] modules` は根の `[trusted]` の承認が要る (T3)。
+    g.trust();
     assert_eq!(g.check().status.code(), Some(0), "{}", all(&g.check()));
 }
 
@@ -188,6 +205,7 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     f.allow_unsafe();
     f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
     assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    f.trust();
     // 旧い記録 (公開の extern を FQN の鍵で持つ) は `extern:` の鍵に読み替える。
     write(&f.app.join("kasane.lock"), &f.lock().replace("fqn = \"extern:gl.c_abs\"", "fqn = \"gl.c_abs\""));
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
@@ -202,6 +220,9 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     assert!(out.contains("E9062") && out.contains("extern gl.c_abs was removed"), "{}", out);
     assert!(!out.contains("E9060") && !out.contains("E9061"), "{}", out);
     assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // extern を消すと unsafe の面も変わるので、承認が失効する (E9063)。承認し直すと通る。
+    assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
+    f.trust();
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 

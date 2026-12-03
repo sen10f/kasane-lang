@@ -1,0 +1,3 @@
+fn app.main() -> () uses [] panics never
+    dep.quiet()
+end app.main

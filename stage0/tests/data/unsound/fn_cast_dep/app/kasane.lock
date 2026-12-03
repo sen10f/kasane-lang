@@ -1,0 +1,6 @@
+version = 2
+
+[[package]]
+name = "dep"
+source = "path+../dep"
+deps = []

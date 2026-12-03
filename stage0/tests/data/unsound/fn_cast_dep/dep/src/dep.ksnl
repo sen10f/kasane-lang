@@ -1,0 +1,23 @@
+type dep.Loud layout c pub
+    call: fn() -> () uses [io.console] panics never
+end dep.Loud
+
+type dep.Quiet layout c pub
+    call: fn() -> () uses [] panics never
+end dep.Quiet
+
+fn dep.quiet() -> () uses [] panics never pub
+    let mut loud = dep.Loud {
+        call: dep.say
+    }
+    let quiet = unsafe "fnval" "reinterpret the effect of a fn value" {
+        let p = core.ptr.cast::<dep.Loud, dep.Quiet>(core.ptr.from_mut(&mut loud))
+        core.ptr.read(core.ptr.as_const(p))
+    }
+    let g = quiet.call
+    g()
+end dep.quiet
+
+fn dep.say() -> () uses [io.console] panics never
+    core.mem.drop(std.io.print_line("fn_cast: io.console through a uses [] fn value"))
+end dep.say

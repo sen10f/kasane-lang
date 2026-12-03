@@ -14,7 +14,7 @@ This document summarizes the usage and implementation constraints of the alpha `
 
 There is no central public package registry. Dependency packages are fetched from a local path written in `kasane.toml`, or from a Git URL and commit hash. There is no version-range syntax. You can publish to a registry (or a path) with `ksn publish --registry <URL>`, and `ksn update` and `ksn vendor` are available, but the real network behavior of `vendor` is unverified.
 
-The `[trusted]` table of the root `kasane.toml` (the surface hash of `unsafe`, `link`, and `native` for each dependency) is only checked for its form and does not yet affect what a dependency may do. A dependency's `[unsafe] modules` still takes effect from the dependency's own `kasane.toml`.
+Of the `[trusted]` table of the root `kasane.toml` (the surface hash of `unsafe`, `link`, and `native` for each dependency), only the `unsafe` item takes effect. A dependency's `[unsafe] modules` takes effect only when the `unsafe` hash in the root's `[trusted]` matches its current surface (E5001 without it, E9063 when the surface changed). The `link` and `native` items are still only checked for their form, and a dependency's `extern` declarations and `[native]` still take effect from its own `kasane.toml`. A person copies the approval hash from the value that the E5001 of `ksn check` shows (`ksn lock --accept` writing it comes in a later stage). The difference of the `kasane.lock` records that E9063 shows exists only for `git` dependencies; `path` and `registry` dependencies have no record.
 
 ## S4 checker migration
 

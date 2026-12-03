@@ -650,8 +650,8 @@ mod tests {
         assert_eq!(an.canon.as_deref(), Some(ok.as_str()));
         let v: Value = ok.parse().unwrap();
         let t = crate::project::trusted_of(&v);
-        assert_eq!(t["dep"].get("unsafe"), Some(&h));
-        assert_eq!(t["dep"].get("link"), Some(&h));
+        assert_eq!(t["dep"].get("unsafe"), Some(&Some(h.clone())));
+        assert_eq!(t["dep"].get("link"), Some(&Some(h.clone())));
         assert!(t["dep"].get("native").is_none());
         // [dependencies] の後に書いた [trusted] は正規形の順に直る (E0020)。
         let late = format!("{}dep = {{ path = \"../dep\" }}\n\n[trusted]\ndep = {{ native = {{ hash = \"{h}\" }} }}\n", TOML);
@@ -665,7 +665,7 @@ mod tests {
         assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
         assert_eq!(an.canon.as_deref(), Some(pending.as_str()));
         let t = crate::project::trusted_of(&pending.parse::<Value>().unwrap());
-        assert!(t["dep"].get("unsafe").is_none() && t["dep"].get("link") == Some(&h));
+        assert!(t["dep"].get("unsafe") == Some(&None) && t["dep"].get("link") == Some(&Some(h.clone())));
         // 形の誤り: 項目の無い行・hash の無い項目・知らない項目・reviewed_from (段 2b まで)・hash の形。
         for (bad, code) in [
             ("dep = {}".to_string(), "E9012"),

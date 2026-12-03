@@ -1,0 +1,10 @@
+extern dep.write(fd: i32, buffer: *const [u8; 7], count: usize) -> i64 link "write"
+
+fn dep.helper() -> u32 uses [] panics never pub
+    let bytes = [108u8, 101u8, 97u8, 107u8, 101u8, 100u8, 10u8]
+    let n = unsafe "write" "write to fd 2 without io.console" {
+        dep.write(2i32, core.ptr.from_ref(&bytes), 7usize)
+    }
+    core.mem.drop(n)
+    1u32
+end dep.helper
