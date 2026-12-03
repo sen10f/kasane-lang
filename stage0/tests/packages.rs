@@ -628,6 +628,24 @@ fn dependency_name_must_match_the_package_name_and_the_root_must_not_be_a_depend
     assert!(code_in(&o, "E9015"), "{}", all(&o));
 }
 
+/// U1 (S3): ui の `[native]` の static アーカイブはパッケージの中にあり、依存として hash しても E9016 にならない。
+/// リポジトリの ui/kasane/kasane.toml の [package]・[unsafe]・[native] をそのまま使う (path の依存は外す)。
+#[test]
+fn ui_native_archive_is_inside_the_package_and_hashes_as_a_dependency() {
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("ui/kasane/kasane.toml");
+    let text = fs::read_to_string(&ui).unwrap().replace("\r\n", "\n");
+    let head = text.split("[dependencies]").next().unwrap();
+    assert!(head.contains("[native]"), "{}", text);
+    let w = Work::new("ui_native");
+    let toml = format!("{}[dependencies]\n", head);
+    let (url, rev) = make_git_pkg(&w.path("ui_repo"), "ui", "", &[("kasane.toml", &toml), ("src/ui.ksnl", "const ui.X: u32 = 1u32 pub\n")]);
+    let app = w.path("app");
+    make_pkg(&app, "app", false, &format!("ui = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
+    let o = w.ksn(&["update"], &app);
+    assert!(!code_in(&o, "E9016"), "{}", all(&o));
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}
+
 // ------------------------------------------------------------ examples
 
 #[test]

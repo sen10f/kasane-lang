@@ -698,7 +698,7 @@ test ui.render.GpuCtx.test_batch_shadow
 end ui.render.GpuCtx.test_batch_shadow
 
 test ui.render.GpuCtx.test_render_borders
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/native/libksnui.so または .a が見つかりません）"
+    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
     if !ui.platform_test.libksnui_available() {
         core.mem.drop(std.io.print_line(lib_skip_msg))
     } else {
@@ -717,7 +717,7 @@ test ui.render.GpuCtx.test_render_borders
 end ui.render.GpuCtx.test_render_borders
 
 test ui.render.GpuCtx.test_render_clip
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/native/libksnui.so または .a が見つかりません）"
+    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
     if !ui.platform_test.libksnui_available() {
         core.mem.drop(std.io.print_line(lib_skip_msg))
     } else {
@@ -736,7 +736,7 @@ test ui.render.GpuCtx.test_render_clip
 end ui.render.GpuCtx.test_render_clip
 
 test ui.render.GpuCtx.test_render_rects
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/native/libksnui.so または .a が見つかりません）"
+    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
     if !ui.platform_test.libksnui_available() {
         core.mem.drop(std.io.print_line(lib_skip_msg))
     } else {
@@ -755,7 +755,7 @@ test ui.render.GpuCtx.test_render_rects
 end ui.render.GpuCtx.test_render_rects
 
 test ui.render.GpuCtx.test_render_shadow
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/native/libksnui.so または .a が見つかりません）"
+    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
     if !ui.platform_test.libksnui_available() {
         core.mem.drop(std.io.print_line(lib_skip_msg))
     } else {
