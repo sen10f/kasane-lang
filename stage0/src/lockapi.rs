@@ -86,7 +86,13 @@ fn link_of(h: &str) -> Option<&str> {
     h[i..].find('"').map(|j| &h[i..i + j])
 }
 
-fn covered(e: &str, by: &[String]) -> bool {
+/// ヘッダの `uses [..]` の効果の名前 (無ければ空)。枠 (policy.rs) の効果の上限と照らす。
+pub fn uses_of(h: &str) -> Vec<String> {
+    split_effects(h).map(|(_, u, _)| u).unwrap_or_default()
+}
+
+/// `e` が `by` のどれかと同じか、その下の効果 (`io.fs` は `io` の下)。
+pub fn covered(e: &str, by: &[String]) -> bool {
     by.iter().any(|o| e == o || (e.len() > o.len() && e.starts_with(o.as_str()) && e.as_bytes()[o.len()] == b'.'))
 }
 

@@ -134,7 +134,8 @@ pub struct Mark {
 /// 同じ照らし方)。根は `[native]` が空でなければ native (起動時に C のコードが走りうる)。std・core・alloc は除く。
 /// 印は表示 (と後の G1 の門) にだけ使い、check の合否は変えない。
 pub fn full_power(root: &Package, deps: &[Package]) -> Vec<Mark> {
-    let trusted = crate::project::trusted_of(&root.manifest);
+    // 人の `[trusted]` に枠 (G3) の承認を足した表で照らす。
+    let trusted = crate::policy::trusted(root, deps);
     let why_of = |p: &Package, is_root: bool| -> Vec<&'static str> {
         let mut w = vec![];
         if matches!(p.name.as_str(), "std" | "core" | "alloc") {

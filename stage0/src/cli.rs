@@ -554,12 +554,13 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
 /// 承認の無い・承認待ちの・失効した (E9063) 依存は E9024 で止める。依存の `[native]` はリンクされない (根の manifest だけ) が、
 /// 承認なしに受理して lock に載せる形を閉じる。全体検査 (full_check_loaded) で照らし、増分検査は前回の結果を使う (unsafe_grants と同じ)。
 fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
-    let trusted = crate::project::trusted_of(&pkg.manifest);
+    let trusted = crate::policy::trusted(pkg, deps);
+    let outside = crate::policy::note(pkg, deps);
     let toml_text = crate::project::read_text(&norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
     for dp in deps.iter().filter(|dp| !crate::project::native_libs(&dp.manifest).is_empty()) {
         let cur = surface_of(dp);
         let line = trust_line(dp, &cur);
-        let ctx = TrustCtx { root: pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line };
+        let ctx = TrustCtx { root: pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
         if let Some(note) = trust_note(&ctx, "native", cur.get("native").map_or("", |s| s.as_str()), rep) {
             rep.add("E9024", &format!("the [native] C libraries of dependency `{}` are not accepted: {}", dp.name, note), Some("kasane.toml"), 1, 1, true);
         }
@@ -593,7 +594,8 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
     let root = root.as_str();
     let ms = crate::project::unsafe_modules(&l.pkg.manifest);
     let mut pairs: Vec<(String, String)> = ["src", "tests"].iter().flat_map(|sub| ms.iter().map(move |m| (format!("{}/{}/", root, sub), m.clone()))).collect();
-    let trusted = crate::project::trusted_of(&l.pkg.manifest);
+    let trusted = crate::policy::trusted(&l.pkg, &l.deps);
+    let outside = crate::policy::note(&l.pkg, &l.deps);
     let toml_text = crate::project::read_text(&norm(&l.pkg.root.join("kasane.toml"))).unwrap_or_default();
     let mut unapproved: Unapproved = vec![];
     let mut unlinked = vec![];
@@ -610,7 +612,7 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
             cur.remove("native");
         }
         let line = trust_line(dp, &cur);
-        let ctx = TrustCtx { root: &l.pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line };
+        let ctx = TrustCtx { root: &l.pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
         match trust_note(&ctx, "unsafe", cur.get("unsafe").map_or("", |s| s.as_str()), rep) {
             None => pairs.extend(own),
             Some(note) => unapproved.push((src.clone(), own, note)),
@@ -630,6 +632,8 @@ struct TrustCtx<'a> {
     trusted: &'a std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<String>>>,
     toml_text: &'a str,
     line: &'a str,
+    /// 根の `[trusted]` に無い依存に添える、枠 (/etc/ksn/policy.toml) が承認しない理由 (G3。枠が無ければ空)。
+    outside: &'a str,
 }
 
 /// 根の `[trusted]` の依存の項目 `item` (`unsafe`・`link`・`native`) の承認を今の面の hash `cur` と照らす。一致なら `None`、
@@ -651,7 +655,7 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
         }
         Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): a person reviews its {} surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>` writes the hash: `{}`)", dn, item, item, dn, line),
         Some(None) => format!("the root kasane.toml [trusted] entry of dependency `{}` has no `{}` approval: {} only when a person approves the {} surface, e.g. `{}` (`ksn fix` does not write it). {}", dn, item, what, item, line, safer),
-        None => format!("dependency `{}` is not in the root kasane.toml [trusted]: {} only when a person approves the {} surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it). {}", dn, what, item, line, safer),
+        None => format!("dependency `{}` is not in the root kasane.toml [trusted]: {} only when a person approves the {} surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it).{} {}", dn, what, item, line, c.outside, safer),
     })
 }
 
@@ -1457,9 +1461,11 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     let kir_bc = bc_mode == "kir" || bc_mode == "kir,own" || kir_only;
     let kir_own = bc_mode == "kir,own" || kir_only;
     let mut marks = None;
+    let mut approvals = None;
     match find_root().and_then(|r| {
         full_check(&r, &mut rep, false).map(|(l, prog, user)| {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
+            approvals = crate::policy::approvals(&l.pkg, &l.deps, json);
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             if native {
@@ -1480,6 +1486,10 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     rep.flush();
     // 全権の印 (M1) の 1 行の要約。表示だけで合否は変えない。
     if let Some(s) = marks {
+        println!("{}", s);
+    }
+    // 承認が人 (`[trusted]`) か枠 (G3、と枠の hash) か。枠が承認したときだけ出す。
+    if let Some(s) = approvals {
         println!("{}", s);
     }
     if rep.fatal() { 1 } else { 0 }
@@ -4053,6 +4063,9 @@ fn cmd_lock(args: &[String]) -> i32 {
         return 2;
     }
     if diff && !accept_flag && !upgrade {
+        if let Some(s) = crate::policy::approvals(&pkg, &deps, false) {
+            println!("{}", s);
+        }
         return if changed { 1 } else { 0 };
     }
     let accept: Vec<String> = if upgrade && !accept_flag { vec![] } else { targets };

@@ -51,6 +51,7 @@ mod grammar;
 mod lint;
 mod lockapi;
 mod lsp;
+mod policy;
 mod project;
 mod refactor;
 mod interp;
