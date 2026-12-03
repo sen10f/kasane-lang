@@ -189,10 +189,12 @@ fn g3_widening_from_a_person_approval_is_gated_even_inside_the_policy() {
     assert_eq!(w.check().1, 0);
     w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
     let _ = w.ksn(&["update"]);
-    let _ = w.ksn(&["lock", "--accept", "dep"]);
+    // 関数の追加 (E9061) は名前で承認でき、lock の記録 (人の承認) になる。
+    let o = w.ksn(&["lock", "--accept", "dep"]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
     w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console, io.fs] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
     let _ = w.ksn(&["update"]);
     let (out, rc) = w.out(&["check"]);
     assert_ne!(rc, 0, "{}", out);
-    assert!(has(&out, "E9060"), "{}", out);
+    assert!(has(&out, "E9060") && out.contains("io.fs"), "{}", out);
 }
