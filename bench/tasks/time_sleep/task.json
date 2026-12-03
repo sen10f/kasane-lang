@@ -1,0 +1,8 @@
+{
+  "id": "time_sleep",
+  "title": "眠った時間を単調時計で測る",
+  "spec": "std.time.Instant.now() で今の時刻を取り、std.thread.sleep(ms) で ms ミリ秒眠り、眠る前の時刻からの経過時間 (elapsed) を測る。経過時間が ms ミリ秒以上なら true、足りなければ false を返す。ミリ秒をナノ秒にするときに桁あふれさせない。",
+  "decl": "fn bench.sleep_at_least(ms: u64) -> bool",
+  "level": "basic",
+  "order": 24
+}

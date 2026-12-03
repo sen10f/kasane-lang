@@ -7,6 +7,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -32,6 +33,14 @@ def check(name, ok, detail=''):
 
 def ref(task_id):
     return open(os.path.join(ROOT, 'bench', 'tasks', task_id, 'reference.ksnl'), encoding='utf-8').read()
+
+
+def rust_file(task_id, name):
+    p = os.path.join(ROOT, 'bench', 'tasks', task_id, 'rust', name)
+    return open(p, encoding='utf-8').read() if os.path.exists(p) else None
+
+
+RUST_DECL = {t['id']: rust_file(t['id'], 'decl.rs').rstrip('\n') for t in TASKS if rust_file(t['id'], 'decl.rs')}
 
 
 def fence(code):
@@ -69,7 +78,7 @@ class Mock(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         prompt = body['messages'][1]['content']
-        tid = next(t['id'] for t in TASKS if t['decl'] in prompt)
+        tid = next(t['id'] for t in TASKS if t['decl'] in prompt or RUST_DECL.get(t['id'], '\0') in prompt)
         with Mock.lock:
             n = Mock.counts.get(tid, 0)
             Mock.counts[tid] = n + 1
@@ -204,6 +213,22 @@ def main():
         check('in-order reference: pass, canonical true',
               res.get('final') == 'pass' and res['attempts'][0].get('canonical') is True
               and (s['first_answers'], s['first_canonical']) == (1, 1), res)
+
+        # 7. --lang rust: 同じ課題を Rust で解かせる。誤答 (rustc が通らない) のあと参照解で pass。rustc が無ければ飛ばす。
+        if shutil.which(os.environ.get('KSN_BENCH_RUSTC') or 'rustc') or os.environ.get('KSN_BENCH_RUST_EXEC'):
+            SCENARIOS['distinct'] = [ok('```rust\nfn broken\n```'),
+                                     ok('```rust\n' + rust_file('distinct', 'reference.rs') + '```')]
+            Mock.counts.pop('distinct', None)
+            out7 = os.path.join(td, 'r7')
+            r, s = run(['--base', base, '--lang', 'rust', '--tasks', 'distinct', '--repairs', '1'], out7)
+            res = s['results'][0] if s else {}
+            check('rust: wrong answer (check) then reference: pass at attempt 2',
+                  res.get('final') == 'pass' and [x['stage'] for x in res['attempts']] == ['check', 'pass']
+                  and s['lang'] == 'rust' and (s['pass_at_1'], s['pass_at_n']) == (0, 1) and r.returncode == 0,
+                  r.stdout + r.stderr)
+            check('rust: answers saved as .rs', bool(glob.glob(os.path.join(out7, '*', 'distinct-2.rs'))))
+        else:
+            print('skip rust: rustc not found')
     srv.shutdown()
     print('ALL HARNESS TESTS PASSED' if not failures else f'FAILED: {failures}')
     sys.exit(1 if failures else 0)

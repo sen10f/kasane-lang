@@ -42,13 +42,17 @@
 
 ### 穴 (開いたもの)
 
-- H1 孤児: 許可モジュールなら、自分のものでない型 (別モジュール・別パッケージ・標準の型) にも `Send` / `Sync` を付けられる。許可の責任が型の持ち主の外へ漏れる。
-- H2 標準の型: 許可モジュールを持つ利用者パッケージが `core.*` / `std.*` の型の `Send` / `Sync` を上書きできる (自動導出・標準の手動 impl との重複も E が出ない)。
-- H3 境界なしの総称: `impl[T] Send for W<T>` が通る。`T` が `Send` でなくても `W<T>` が `Send` になる (Rc 型の持ち出しの典型)。標準は `impl[T: Send] ...` と書くが、強制はされない。
-- H4 重複: 同じ型への二重の impl、自動導出が成り立つ型への手動の impl に診断が無い。
-- H5 境界の未検査: 利用者の総称関数の `T: Send` / `Sync` の境界を呼び出し側が検査しない (spawn だけが見ている)。`Send` の入り口が spawn の捕捉に偏る。
-- H6 (未確認・調べる): `fnptr` で C へ渡す生ポインタ入りのコールバック、`extern` が返す生ポインタ、`Arena` の `Handle<T>` 経由で `T` を持ち出す形は未試験。
-- H7 見える化: どの許可モジュールにいくつ手動 `Send/Sync` があるか、一覧を出す道具が無い (レビューは `grep impl` に頼る)。
+2026-12-03 に確かめ直した。H1〜H7 はすべて済である。根拠のコミットと試験を各行に書く。上の「試した結果」の表の F・H・I・J の「通る」は起草の時点の結果で、今はどれも止まる。
+
+- H1 孤児 (済): 許可モジュールなら、自分のものでない型 (別モジュール・別パッケージ・標準の型) にも `Send` / `Sync` を付けられる。許可の責任が型の持ち主の外へ漏れる。→ `24becf3d` で E5010 (型を定義したモジュールでだけ書ける)。試験は `check_diag.rs::send_sync_impl_site_rules`。
+- H2 標準の型 (済): 許可モジュールを持つ利用者パッケージが `core.*` / `std.*` の型の `Send` / `Sync` を上書きできる (自動導出・標準の手動 impl との重複も E が出ない)。→ `24becf3d` で E5010 (標準の型への impl も同じ規則で止まる)。試験は同上。
+- H3 境界なしの総称 (済): `impl[T] Send for W<T>` が通る。`T` が `Send` でなくても `W<T>` が `Send` になる (Rc 型の持ち出しの典型)。標準は `impl[T: Send] ...` と書くが、強制はされない。→ `09a6a245` で E5008、入れ子の型引数は `02a36afe`。試験は `unsound/send_impl_unbounded_generic`・`send_impl_nested_*` と `check_diag.rs::manual_send_impl_with_nested_bound_is_accepted`。
+- H4 重複 (済): 同じ型への二重の impl、自動導出が成り立つ型への手動の impl に診断が無い。→ `24becf3d` で二重は E1114、冗長は E5011。試験は `check_diag.rs::send_sync_impl_site_rules`。
+- H5 境界の未検査 (済): 利用者の総称関数の `T: Send` / `Sync` の境界を呼び出し側が検査しない (spawn だけが見ている)。`Send` の入り口が spawn の捕捉に偏る。→ `3d4842c9` で呼び出し側・構造体リテラルを E2030、`6d1d6786` で関数値を E2040、`02a36afe` で総称の受け手のメソッドの境界。試験は `unsound/sendbound_*` (11 本) と `send_method_bound_generic_recv`。
+- H6 未試験の形 (済): `fnptr` で C へ渡す生ポインタ入りのコールバック、`extern` が返す生ポインタ、`Arena` の `Handle<T>` 経由で `T` を持ち出す形は未試験。→ `97253f30` で 3 形を試し、どれも止まることを `unsound/sendsync_ffi_callback_user_to_thread`・`sendsync_extern_ptr_struct_spawn`・`sendsync_arena_nonsend_across_threads` に置いた。
+- H7 見える化 (済): どの許可モジュールにいくつ手動 `Send/Sync` があるか、一覧を出す道具が無い (レビューは `grep impl` に頼る)。→ `7806c811` で `ksn unsafe [--json]`。手動の `Send` / `Sync` の impl も一覧に載る。試験は `unsafe_report.rs::text_report_lists_dependency_unsafe_items_in_order`・`json_report_has_kinds_and_is_stable`。
+
+第 3 波の 3 番目 (依存の手動 `Send/Sync` の増加を E9060 に数えるか) は 4 章の質問 3 のまま決まっていない。穴ではなく方針の未決である。
 
 ## 3. 4 波の計画
 

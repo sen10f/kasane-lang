@@ -49,6 +49,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'verify_re
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('bench/verify_reference.py', r.returncode == 0, (r.stdout + r.stderr)[-800:])
 
+# 3a. E1 の Rust の基準線の参照解 (bench/tasks/*/rust/reference.rs) が rustc で通ること (信頼の変換 段 0)
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'verify_rust_reference.py')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('bench/verify_rust_reference.py', r.returncode == 0, (r.stdout + r.stderr)[-800:])
+
 # 3b. LLM ベンチのハーネス (モック API でリトライ・採点・invalid 判定を検査。外部には接続しない)
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'test_harness.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -65,6 +70,11 @@ try:
 finally:
     shutil.rmtree(_cache3c, ignore_errors=True)
 step('docs: ksn check on doc examples', r.returncode == 0, (r.stdout + r.stderr)[-1500:])
+
+# 9b. D5 の決まらない件数が理由ごとに tests/uncertain_floor.json を超えない (信頼の変換 段 0、改修計画 A2)
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'uncertain_floor.py')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('uncertain floor: D5 の決まらない件数が tests/uncertain_floor.json を超えない', r.returncode == 0, r.stdout + r.stderr)
 
 # 10. ネイティブになった割合 (速い段。cargo test より先に回す、2026-11-23)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'native_ratio.py')],

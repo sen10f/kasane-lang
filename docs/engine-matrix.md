@@ -23,7 +23,7 @@
 | 大きな配列 | ok | ok (領域の余白あり、`ulimit -v` で縮む) | ok | ok | 部分集合 | ok | ok | ok |
 | `char` の Debug | ok | ok | ok | ok | — | ok | ok | ok |
 | NaN | 木・VM・KIR・LLVM で同じ表現 (メモリの NaN のビットは保証しない。仕様) | 同左 | 同左 | 同左 | — | 浮動小数の書式化は未対応 (`kir_llvm.rs:582`) | 同左 | 同左 |
-| 呼び出し深さ 102 | ok (`MAX_DEPTH` = 100000) | ok (`vm/run.rs`) | ok (`kir_exec.rs:145`) | 要確認 (OS のスタック。`stack N`) | — | 要確認 | ok | ok |
+| 呼び出し深さ 102 | ok (`MAX_DEPTH` = 100000) | ok (`vm/run.rs`) | ok (`kir_exec.rs:145`) | ok (`kir_llvm.rs` の深さと残りのスタックの検査。退避を許さない試験は `stage0/tests/depth_limit.rs` の `depth_limit_holds_in_native_code_without_bundle`) | — | 要確認 | ok | ok |
 | 標準出力のフラッシュ | ok | ok (行ごと。`vm/run.rs:248`) | 要確認 | ok | — | 標準出力のみ | ok | ok |
 | ホットリロード | 要確認 | ok (`vm/reload.rs`、`ksn run --watch` 相当) | 未対応 | 未対応 | 未対応 | 未対応 | 未対応 | 未対応 |
 | デバッガ (`ksn debug` / `dap`) | ok | 未対応 (木走査) | 未対応 | 未対応 | 未対応 | 未対応 | 未対応 | — |

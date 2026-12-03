@@ -1,0 +1,22 @@
+type t.Fake
+    k: u8
+end t.Fake
+
+fn t.Fake.is_empty(self: &t.Fake) -> bool uses [] panics never
+    false
+end t.Fake.is_empty
+
+fn t.Fake.len(self: &t.Fake) -> usize uses [] panics never
+    0usize
+end t.Fake.len
+
+fn t.f(v: &t.Fake) -> usize uses [] panics never
+    if v.is_empty() {
+        return 0usize
+    }
+    v.len() - 1usize
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

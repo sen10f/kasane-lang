@@ -1,0 +1,6 @@
+fn bench.sleep_at_least(ms: u64) -> bool uses [thread, time] panics never
+    let start = std.time.Instant.now()
+    std.thread.sleep(ms)
+    let waited = start.elapsed()
+    waited.as_nanos() >= ms.saturating_mul(1_000_000u64)
+end bench.sleep_at_least

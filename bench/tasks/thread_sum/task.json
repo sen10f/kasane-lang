@@ -1,0 +1,8 @@
+{
+  "id": "thread_sum",
+  "title": "別スレッドで和を計算する",
+  "spec": "std.thread.spawn(std.alloc.SYSTEM, 閉包) で新しいスレッドを 1 本作り、その中で 1 から n までの和(n が 0 なら 0)を u64 で計算させる。join で結果を受け取って返す。スレッドを作れなかったら 0 を返す。",
+  "decl": "fn bench.sum_in_thread(n: u64) -> u64",
+  "level": "hard",
+  "order": 23
+}

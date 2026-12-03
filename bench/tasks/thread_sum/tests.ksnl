@@ -1,0 +1,6 @@
+test bench.sum_in_thread.test_basic
+    core.check.eq(bench.sum_in_thread(0u64), 0u64)
+    core.check.eq(bench.sum_in_thread(1u64), 1u64)
+    core.check.eq(bench.sum_in_thread(10u64), 55u64)
+    core.check.eq(bench.sum_in_thread(1000u64), 500500u64)
+end bench.sum_in_thread.test_basic

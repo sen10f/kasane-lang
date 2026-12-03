@@ -1,0 +1,35 @@
+{
+  "stdlib": {
+    "ambiguous-methods": 2,
+    "callee-unresolved": 23,
+    "effect-var-callee": 5,
+    "effect-var-callee-type-param": 5,
+    "extern": 22,
+    "functions": 50
+  },
+  "apps": {
+    "ambiguous-methods": 1,
+    "effect-var-callee": 14,
+    "effect-var-callee-fn-value": 14,
+    "extern": 16,
+    "functions": 31
+  },
+  "ui": {
+    "dyn-method-missing": 2,
+    "extern": 46,
+    "functions": 48
+  },
+  "selfhost": {
+    "functions": 0
+  },
+  "examples": {
+    "callee-unresolved": 1,
+    "dyn-effect-var": 1,
+    "dyn-method-missing": 1,
+    "dyn-panic-var": 1,
+    "effect-var-callee": 6,
+    "effect-var-callee-fn-value": 6,
+    "extern": 38,
+    "functions": 47
+  }
+}

@@ -1,0 +1,36 @@
+fn bench.test_put(path: &str, text: &str) -> () uses [io.fs] panics may
+    match std.fs.create(path) {
+        Ok(f) => {
+            let mut g = f
+            core.mem.drop(g.write(text.as_bytes()))
+            core.mem.drop(g.close())
+        }
+        Err(_) => core.check.is_true(false)
+    }
+end bench.test_put
+
+test bench.count_lines.test_basic
+    bench.test_put("bench_lines_a.txt", "a\nb\nc\n")
+    match bench.count_lines("bench_lines_a.txt") {
+        Ok(n) => core.check.eq(n, 3u32)
+        Err(_) => core.check.is_true(false)
+    }
+    bench.test_put("bench_lines_a.txt", "a\n\nlast")
+    match bench.count_lines("bench_lines_a.txt") {
+        Ok(n) => core.check.eq(n, 3u32)
+        Err(_) => core.check.is_true(false)
+    }
+    bench.test_put("bench_lines_a.txt", "")
+    match bench.count_lines("bench_lines_a.txt") {
+        Ok(n) => core.check.eq(n, 0u32)
+        Err(_) => core.check.is_true(false)
+    }
+    core.mem.drop(std.fs.remove_file("bench_lines_a.txt"))
+end bench.count_lines.test_basic
+
+test bench.count_lines.test_missing
+    match bench.count_lines("bench_lines_missing.txt") {
+        Ok(_) => core.check.is_true(false)
+        Err(_) => core.check.is_true(true)
+    }
+end bench.count_lines.test_missing

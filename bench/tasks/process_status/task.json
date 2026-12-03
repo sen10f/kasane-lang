@@ -1,0 +1,8 @@
+{
+  "id": "process_status",
+  "title": "子プロセスの終了コード",
+  "spec": "std.process.Command.new(program) で引数なしのコマンドを作り、標準入力・標準出力・標準エラーをすべて捨てる設定(stdin_null・stdout_null・stderr_null)にして spawn し、wait で終わるのを待って終了コード (ExitStatus の code) を返す。spawn か wait が失敗したら -1 を返す。",
+  "decl": "fn bench.exit_code(program: &str) -> i32",
+  "level": "basic",
+  "order": 25
+}

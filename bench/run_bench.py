@@ -28,6 +28,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'bench'))
 
 EXE = os.environ.get('KSN_BENCH_EXE') or os.path.join(ROOT, 'stage0', 'target', 'release', 'ksn' + ('.exe' if os.name == 'nt' else ''))  # KSN_BENCH_EXE はテスト用の差し替え
+# Rust の基準線 (--lang rust)。KSN_BENCH_RUSTC は rustc、KSN_BENCH_RUST_EXEC は rustc と試験の実行体の前に付ける包み
+# (例: WSL の rustc を Windows の Python から呼ぶ `wsl.exe -d Ubuntu-24.04 --cd "%CD%" --exec %*` の .cmd)。
+RUSTC = os.environ.get('KSN_BENCH_RUSTC') or 'rustc'
+RUST_EXEC = [os.environ['KSN_BENCH_RUST_EXEC']] if os.environ.get('KSN_BENCH_RUST_EXEC') else []
+LANG = 'kasane'
 TOML = ('[package]\nname = "bench"\nversion = "0.1.0"\nedition = 1\n\n[dependencies]\n')
 
 INTRO = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似ているが別の言語で、規則が異なる。
@@ -39,6 +44,13 @@ INTRO = """あなたは Kasane というプログラミング言語のコード�
 INTRO_NONE = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似た言語だが、資料は与えない。
 出力は、`src/bench.ksnl` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
 パッケージ名は bench なので、定義はすべて bench. で始まる完全修飾名で書く。"""
+
+
+INTRO_RUST = """あなたは Rust のコードを書く。標準ライブラリだけを使い、外部クレートは使えない。
+出力は、`src/lib.rs` の完全な内容を ```rust コードブロック1つだけで返す。テストは書かない(評価側が同じファイルに mod bench_tests として追記する)。
+課題文の名前は Kasane という別の言語の書き方のことがある。bench.X は X、core.panic.panic は panic!、std.vec.Vec は Vec、
+std.string.String は String、core.iter.fold と core.iter.range は Iterator::fold と範囲 0..n のように、Rust の対応するものに読み替える。
+宣言の名前と型はそのまま守る。"""
 
 
 PROVIDERS = {
@@ -177,7 +189,7 @@ def evaluate_full(code, tests):
     失敗したときは False、infra のときは None。
     書き方は 1 通り (E0020) だが、LLM の作業の流れでは道具が先に `ksn fmt` を通す (人がエディタで保存するときと同じ)。
     だから採点は整形後の形で行い、整形の前後の差は記録だけする。"""
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:  # Windows では WSL の ksn が消す時点でまだ掴んでいることがある
         os.makedirs(os.path.join(td, 'src'))
         open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(TOML)
         open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
@@ -254,6 +266,35 @@ def evaluate(code, tests):
     return stage, out, codes
 
 
+def run_cmd(argv, cwd, timeout=120):
+    try:
+        r = subprocess.run(RUST_EXEC + argv, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, f'{argv[0]} が {timeout} 秒でタイムアウトした'
+    return r.returncode, (r.stdout + r.stderr)
+
+
+def evaluate_rust(code, tests):
+    """Rust の答案に試験 (mod bench_tests) を足して rustc --test で組み立て、走らせる。evaluate_full と同じ 4 つ組を返す。
+    段階: pass / check (rustc が通らない) / test (試験が落ちた・時間切れ) / infra (rustc がシグナルで落ちた)。
+    Rust には fmt / fix の道具を当てないので、正規形かは記録しない (None)。"""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:  # Windows では WSL の ksn が消す時点でまだ掴んでいることがある
+        nl = chr(10)
+        src = code.rstrip(nl) + nl + (nl + tests.rstrip(nl) + nl if tests else '')
+        open(os.path.join(td, 'lib.rs'), 'w', newline='\n', encoding='utf-8').write(src)
+        exe = 'bench_test' + ('.exe' if os.name == 'nt' and not RUST_EXEC else '')
+        rc, out = run_cmd([RUSTC, '--edition', '2021', '--test', '-A', 'warnings', '-o', exe, 'lib.rs'], td)
+        if rc < 0:
+            return 'infra', f'rustc がシグナル {-rc} で落ちた', [], None
+        if rc != 0:
+            return 'check', out.strip(), re.findall(r'\b(E\d{4})\b', out), None
+        rc, out = run_cmd(['./' + exe if RUST_EXEC else os.path.join(td, exe)], td)
+        if rc != 0:
+            return 'test', out.strip(), [], None
+        return 'pass', '', [], None
+
+
 def build_docs(mode):
     if mode == 'none':
         return INTRO_NONE
@@ -263,7 +304,22 @@ def build_docs(mode):
             + example + '```\n')
 
 
+def rust_tasks(tasks):
+    """bench/tasks/<id>/rust/ のある課題を、decl と tests を Rust 版 (decl.rs・tests.rs) に差し替えて返す。spec はそのまま。"""
+    out = []
+    for t in tasks:
+        d = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'rust')
+        if os.path.isdir(d):
+            rd = lambda n: open(os.path.join(d, n), encoding='utf-8').read()  # noqa: E731
+            out.append(dict(t, decl=rd('decl.rs').rstrip('\n'), tests=rd('tests.rs')))
+    return out
+
+
 def task_prompt(task):
+    if LANG == 'rust':
+        return (f"課題: {task['title']}\n\n{task['spec']}\n\n"
+                f"次の宣言(名前と型)で実装すること:\n```rust\n{task['decl']}\n```\n"
+                "試験は同じファイルに追記され、use super::*; で定義を参照する。")
     return (f"課題: {task['title']}\n\n{task['spec']}\n\n"
             f"次の宣言(名前と型)で実装すること。ヘッダの uses / panics は自分で正しく決める:\n```\n{task['decl']}\n```\n"
             "関数は pub にしなくてよい(テストは同じファイルに追記される)。")
@@ -281,13 +337,16 @@ def run_dir(a):
 def dump_attempt(a, task_id, n, code, stage, out, canonical=None):
     nl = chr(10)
     d = run_dir(a)
-    open(os.path.join(d, f'{task_id}-{n}.ksnl'), 'w', encoding='utf-8', newline=nl).write(code)
+    ext = 'rs' if LANG == 'rust' else 'ksnl'
+    open(os.path.join(d, f'{task_id}-{n}.{ext}'), 'w', encoding='utf-8', newline=nl).write(code)
     note = f'// stage: {stage}{nl}// canonical: {canonical}{nl}' + ''.join(f'// {l}{nl}' for l in out.splitlines()[:20])
     open(os.path.join(d, f'{task_id}-{n}.log'), 'w', encoding='utf-8', newline=nl).write(note)
 
 
 def run_task(a, task, system, api_key, lock):
     msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': task_prompt(task)}]
+    rust = LANG == 'rust'
+    fence, file = ('rust', 'src/lib.rs') if rust else ('kasane', 'src/bench.ksnl')
     attempts = []
     final = 'fail'
 
@@ -311,9 +370,9 @@ def run_task(a, task, system, api_key, lock):
             rec.update(stage='no-code', detail=content[:300])
             attempts.append(rec)
             msgs.append({'role': 'assistant', 'content': content or '(empty)'})
-            msgs.append({'role': 'user', 'content': '```kasane コードブロックで src/bench.ksnl の完全な内容を返してください。'})
+            msgs.append({'role': 'user', 'content': f'```{fence} コードブロックで {file} の完全な内容を返してください。'})
             continue
-        stage, out, codes, canonical = evaluate_full(code, task['tests'])
+        stage, out, codes, canonical = (evaluate_rust if rust else evaluate_full)(code, task['tests'])
         rec.update(stage=stage, codes=codes, canonical=canonical, detail=out[:600], code=code)
         attempts.append(rec)
         dump_attempt(a, task['id'], k + 1, code, stage, out, canonical)
@@ -325,9 +384,10 @@ def run_task(a, task, system, api_key, lock):
             break
         if stage == 'infra':
             break
-        msgs.append({'role': 'assistant', 'content': '```kasane\n' + code + '```'})
-        what = 'ksn check の診断' if stage == 'check' else 'ksn test の結果(テストは評価側が追記したもの)'
-        msgs.append({'role': 'user', 'content': f'{what}:\n```\n{out[:1800]}\n```\n修正した src/bench.ksnl の完全な内容を返してください。'})
+        msgs.append({'role': 'assistant', 'content': f'```{fence}\n' + code + '```'})
+        tool = ('rustc', 'rustc --test') if rust else ('ksn check', 'ksn test')
+        what = f'{tool[0]} の診断' if stage == 'check' else f'{tool[1]} の結果(テストは評価側が追記したもの)'
+        msgs.append({'role': 'user', 'content': f'{what}:\n```\n{out[:1800]}\n```\n修正した {file} の完全な内容を返してください。'})
     # インフラの失敗 (API エラー / ksn の異常終了) で結論が出なかった課題は、モデルの失敗に数えず invalid とする。
     if final != 'pass' and any(x.get('stage') in ('api-error', 'infra') for x in attempts):
         final = 'invalid'
@@ -353,9 +413,16 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--no-tools', action='store_true', help='fmt / fix を当てずに採点する (道具の効き目の比較用)')
     ap.add_argument('--large', action='store_true', help='bench/tasks_large の大規模課題を対象にする')
+    ap.add_argument('--lang', default='kasane', choices=['kasane', 'rust'],
+                    help='rust は同じ課題を Rust で解かせる基準線 (bench/tasks/<id>/rust/ のある課題だけ。--docs は効かない)')
     a = ap.parse_args()
-    global NO_TOOLS
+    global NO_TOOLS, LANG
     NO_TOOLS = a.no_tools
+    LANG = a.lang
+    if a.lang == 'rust':
+        if a.large:
+            sys.exit('--lang rust は --large に対応していない')
+        a.tag = 'rust' + ('-' + a.tag if a.tag else '')
     sys.stdout.reconfigure(encoding='utf-8')
 
     # 大規模課題か通常課題かで TASKS を切り替える
@@ -363,6 +430,8 @@ def main():
         from tasks_large import TASKS_LARGE as TASKS  # noqa: E402
     else:
         from tasks import TASKS  # noqa: E402
+    if a.lang == 'rust':
+        TASKS = rust_tasks(TASKS)
 
     p = PROVIDERS[a.provider]
     a.base = (a.base or p['base']).rstrip('/')
@@ -377,13 +446,13 @@ def main():
     a.api_key_env = key_env  # 結果に残すのは変数名だけ
 
     # 資料の例が実際に通ることを確認する。
-    if a.docs == 'full':
+    if a.docs == 'full' and a.lang == 'kasane':
         ex = open(os.path.join(ROOT, 'bench', 'example.ksnl'), encoding='utf-8').read()
         st, out, _ = evaluate(ex, '')
         assert st == 'pass', f'example.ksnl does not pass: {st}\n{out}'
 
     want = set(a.tasks.split(',')) if a.tasks else None
-    system = build_docs(a.docs)
+    system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs)
     tasks = [t for t in TASKS if not want or t['id'] in want]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
@@ -395,7 +464,7 @@ def main():
     # 1 回目の答案 (コードブロックのあるもの) のうち、`ksn fmt` を通す前から正規形だった数。
     first = [r['attempts'][0] for r in results if r['attempts'] and isinstance(r['attempts'][0].get('canonical'), bool)]
     summary = {
-        'model': a.model, 'provider': a.provider, 'base': a.base, 'api_key_env': a.api_key_env,
+        'lang': a.lang, 'model': a.model, 'provider': a.provider, 'base': a.base, 'api_key_env': a.api_key_env,
         'docs': a.docs, 'repairs': a.repairs, 'jobs': a.jobs, 'elapsed_s': round(time.time() - t0),
         'tasks': len(results),
         'valid_tasks': len(valid),

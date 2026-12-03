@@ -1,0 +1,9 @@
+test bench.loopback_len.test_basic
+    core.check.eq(bench.loopback_len("hello"), 5usize)
+    core.check.eq(bench.loopback_len(""), 0usize)
+end bench.loopback_len.test_basic
+
+test bench.loopback_len.test_long
+    let msg = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+    core.check.eq(bench.loopback_len(msg), 100usize)
+end bench.loopback_len.test_long

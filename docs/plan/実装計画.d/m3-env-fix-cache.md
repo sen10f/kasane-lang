@@ -19,6 +19,7 @@ E1: KSN_BORROWCK / --borrowck の全モードを上位集合に (AST の診断�
 | KSN_S5_KIND_OLD / _PAT_OLD / _TYIDX_TAB | KIR の下ろしの旧い経路 (出力の比較用)。AST の検査は残る | 安全 (拒否は変わらず) |
 | KSN_S5_METER, KSN_TIMING, KSN_TIME, KSN_PANIC_LOC | 計測・表示 | 安全 |
 | KSN_EXP | 効果推論の不確かさを stderr に出すだけ | 安全 |
+| KSN_D5_STATS | D5 が決まらないで黙った関数を理由ごとに stderr に出すだけ (tests/uncertain_floor.py が使う) | 安全 |
 | KSN_FIX_ONLY | `ksn fix` が当てる直しの絞り込み。check には効かない | 安全 |
 | KSN_STRICT_TYPES | 廃止済み (=0 は終了 2) | 安全 |
 | KSN_SKIP_BORROW_DIAGS | debug / test-hooks のみ (release では無効) | 安全 |

@@ -1,0 +1,22 @@
+fn t.cancel_it(program: &str) -> () uses [process] panics never
+    let command = std.process.Command.new(program)
+    command.cancel()
+end t.cancel_it
+
+fn t.exit_code(program: &str) -> i32 uses [process] panics never
+    let mut command = std.process.Command.new(program)
+    command.stdout_null()
+    match command.spawn() {
+        Ok(child) => match child.wait() {
+            Ok(status) => status.code
+            Err(_) => -1i32
+        }
+        Err(_) => -1i32
+    }
+end t.exit_code
+
+fn t.main() -> Result<(), std.io.Error> uses [process] panics never
+    t.cancel_it("/bin/true")
+    core.mem.drop(t.exit_code("/bin/true"))
+    Ok(())
+end t.main

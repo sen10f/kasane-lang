@@ -1557,6 +1557,10 @@ impl<'a> Lw<'a> {
                     let meth = segs[segs.len() - 1].clone();
                     let args = items(&f[1]).to_vec();
                     if let Some(r) = proc_method(self, &meth, recv, rt, &args, line)? {
+                        // 値の受け手 (`self`) のメソッドは move (spawn・output・cancel・wait。std/process.sig)。
+                        if matches!(meth.as_str(), "spawn" | "output" | "cancel" | "wait") {
+                            self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
+                        }
                         return Ok(Some(r));
                     }
                 }

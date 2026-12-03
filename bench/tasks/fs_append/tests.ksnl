@@ -1,0 +1,23 @@
+test bench.append_and_size.test_basic
+    core.mem.drop(std.fs.remove_file("bench_append.txt"))
+    match bench.append_and_size("bench_append.txt", "ab") {
+        Ok(n) => core.check.eq(n, 2usize)
+        Err(_) => core.check.is_true(false)
+    }
+    match bench.append_and_size("bench_append.txt", "cde") {
+        Ok(n) => core.check.eq(n, 5usize)
+        Err(_) => core.check.is_true(false)
+    }
+    match bench.append_and_size("bench_append.txt", "") {
+        Ok(n) => core.check.eq(n, 5usize)
+        Err(_) => core.check.is_true(false)
+    }
+    core.mem.drop(std.fs.remove_file("bench_append.txt"))
+end bench.append_and_size.test_basic
+
+test bench.append_and_size.test_missing_dir
+    match bench.append_and_size("bench_no_such_dir/a.txt", "a") {
+        Ok(_) => core.check.is_true(false)
+        Err(_) => core.check.is_true(true)
+    }
+end bench.append_and_size.test_missing_dir
