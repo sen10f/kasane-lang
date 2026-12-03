@@ -155,8 +155,8 @@ fn finish(lines: Vec<String>) -> String {
 
 /// コメントの割り当て。既知のキーの行だけを拾い、ほかの行のコメントは次のキー (または末尾) に回す。
 fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
-    let deps: HashSet<&str> =
-        v.get("dependencies").and_then(|d| d.as_table()).map(|t| t.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
+    let keys_of = |t: &str| -> HashSet<&str> { v.get(t).and_then(|d| d.as_table()).map(|t| t.keys().map(|k| k.as_str()).collect()).unwrap_or_default() };
+    let (deps, trusted) = (keys_of("dependencies"), keys_of("trusted"));
     let mut a: Anchors = HashMap::new();
     let mut pending: Vec<String> = vec![];
     let mut section = "";
@@ -171,7 +171,7 @@ fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
         }
         if t.starts_with('[') {
             let name = t.trim_matches(|c| c == '[' || c == ']').trim();
-            if matches!(name, "package" | "unsafe" | "native" | "dependencies") {
+            if matches!(name, "package" | "unsafe" | "native" | "trusted" | "dependencies") {
                 section = name;
                 flush(&mut a, &mut pending, name);
             }
@@ -183,6 +183,7 @@ fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
                 "unsafe" => matches!(k, "modules" | "native"),
                 "native" => matches!(k, "static" | "dynamic" | "search"),
                 "dependencies" => deps.contains(k),
+                "trusted" => trusted.contains(k),
                 _ => false,
             };
             if known {
@@ -230,6 +231,16 @@ fn emit_manifest(v: &Value, a: &Anchors) -> String {
             }
         }
     }
+    // 節の順は package, unsafe, native, trusted, dependencies。
+    if let Some(d) = v.get("trusted").and_then(|x| x.as_table()) {
+        blank(&mut lines);
+        put(&mut lines, a, "trusted");
+        lines.push("[trusted]".into());
+        for (dn, dv) in d {
+            put(&mut lines, a, &format!("trusted.{}", dn));
+            lines.push(format!("{} = {}", dn, emit_inline_table(dv)));
+        }
+    }
     if let Some(d) = v.get("dependencies").and_then(|x| x.as_table()) {
         blank(&mut lines);
         put(&mut lines, a, "dependencies");
@@ -247,6 +258,8 @@ fn emit_value(v: &Value) -> String {
     match v {
         Value::String(s) => canon_str(s),
         Value::Integer(i) => i.to_string(),
+        // `[trusted]` の項目の値 (`{ hash = "…" }`)。
+        Value::Table(_) => emit_inline_table(v),
         // 検査が通る形には現れない (読み込み側が弾く)。
         other => other.to_string(),
     }
@@ -624,6 +637,43 @@ mod tests {
         // path 依存に記録があれば E9021 (整形しない)。
         let an = analyze(Kind::Lock, "version = 2\n\n[[package]]\nname = \"p\"\nsource = \"path+../p\"\ndeps = []\nunsafe_modules = []\n");
         assert!(find(&an, "E9021") && an.canon.is_none(), "{:?}", an.findings);
+    }
+
+    /// T1: `[trusted]` の受理と正規形 (節は native と dependencies の間、項目の値はインラインの表)。
+    #[test]
+    fn t1_trusted_table_is_accepted_and_canonical() {
+        let h = format!("sha256:{}", "ab".repeat(32));
+        let ok = format!("{}\n[trusted]\ndep = {{ link = {{ hash = \"{h}\" }}, unsafe = {{ hash = \"{h}\" }} }}\n\n[dependencies]\ndep = {{ path = \"../dep\" }}\n", &TOML[..TOML.len() - "\n[dependencies]\n".len()]);
+        let an = analyze(Kind::Manifest, &ok);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert_eq!(an.canon.as_deref(), Some(ok.as_str()));
+        let v: Value = ok.parse().unwrap();
+        let t = crate::project::trusted_of(&v);
+        assert_eq!(t["dep"].get("unsafe"), Some(&h));
+        assert_eq!(t["dep"].get("link"), Some(&h));
+        assert!(t["dep"].get("native").is_none());
+        // [dependencies] の後に書いた [trusted] は正規形の順に直る (E0020)。
+        let late = format!("{}dep = {{ path = \"../dep\" }}\n\n[trusted]\ndep = {{ native = {{ hash = \"{h}\" }} }}\n", TOML);
+        let an = analyze(Kind::Manifest, &late);
+        assert!(find(&an, "E0020"), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert!(an.canon.unwrap().contains("[trusted]\ndep = { native = { hash = "));
+        // 形の誤り: 承認前の `{}` (S5)・hash の無い項目・知らない項目・reviewed_from (段 2b まで)・hash の形。
+        for (bad, code) in [
+            ("dep = {}".to_string(), "E9012"),
+            ("dep = { unsafe = {} }".into(), "E9012"),
+            ("dep = { unsafe = true }".into(), "E9012"),
+            (format!("dep = {{ io = {{ hash = \"{h}\" }} }}"), "E9007"),
+            (format!("dep = {{ unsafe = {{ hash = \"{h}\", reviewed_from = \"{h}\" }} }}"), "E9012"),
+            (format!("dep = {{ unsafe = {{ hash = \"{h}\", by = \"me\" }} }}"), "E9007"),
+            ("dep = { unsafe = { hash = \"sha256:00\" } }".into(), "E9012"),
+            (format!("dep = {{ unsafe = {{ hash = \"{}\" }} }}", h.to_uppercase()), "E9012"),
+        ] {
+            let m: Value = format!("{}\n[trusted]\n{}\n", TOML, bad).parse().unwrap();
+            let errs = crate::project::validate_manifest(&m);
+            assert!(errs.iter().any(|(c, _)| c == code), "{}: {:?}", bad, errs);
+        }
+        let m: Value = format!("trusted = 1\n{}", TOML).parse().unwrap();
+        assert!(crate::project::validate_manifest(&m).iter().any(|(c, _)| c == "E9012"));
     }
 
     /// `[native]` の正規形: 節の順は `package, unsafe, native, dependencies`、キーの順は `static, dynamic, search`。

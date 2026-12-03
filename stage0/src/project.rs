@@ -287,6 +287,26 @@ pub fn native_libs(m: &toml::Value) -> NativeLibs {
     NativeLibs { archives: get("static"), dynamic: get("dynamic"), search: get("search") }
 }
 
+/// `[trusted]` の項目 (面) の名前。
+const TRUSTED_ITEMS: &[&str] = &["unsafe", "link", "native"];
+
+fn is_sha256(s: &str) -> bool {
+    s.strip_prefix("sha256:").map_or(false, |h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// 根の `[trusted]`: 依存名 → 項目 (unsafe・link・native) → 面の hash。`m` には根の manifest だけを渡す
+/// (依存の kasane.toml の `[trusted]` は効かせない)。validate_manifest を通った manifest を前提にする。
+#[allow(dead_code)] // T3 (unsafe の面) 以降で使う。
+pub fn trusted_of(m: &toml::Value) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
+    let Some(t) = m.get("trusted").and_then(|t| t.as_table()) else { return Default::default() };
+    t.iter()
+        .map(|(dn, dv)| {
+            let items = dv.as_table().into_iter().flatten().filter_map(|(item, iv)| Some((item.clone(), iv.get("hash")?.as_str()?.to_string())));
+            (dn.clone(), items.collect())
+        })
+        .collect()
+}
+
 /// `[unsafe] native = true` があるか。
 pub fn native_acknowledged(m: &toml::Value) -> bool {
     m.get("unsafe").and_then(|u| u.get("native")).and_then(|b| b.as_bool()) == Some(true)
@@ -496,9 +516,52 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
     if !native_libs(m).is_empty() && !native_acknowledged(m) {
         errs.push(e("E9024", "[native] libraries are declared but not acknowledged: add `native = true` to the [unsafe] table in kasane.toml".into()));
     }
+    // [trusted] 依存名 = { unsafe|link|native = { hash = "sha256:…" } } (信頼の変換 3.1、決定 K23)。
+    // 効くのは根の manifest だけ (trusted_of)。承認前の `{}` は受けず hash を必須にする (S5)。
+    if let Some(tr) = m.get("trusted") {
+        match tr.as_table() {
+            None => errs.push(e("E9012", "[trusted] must be a table".into())),
+            Some(t) => {
+                for (dn, dv) in t {
+                    if !is_name(dn) {
+                        errs.push(e("E9003", format!("trusted: dependency name '{}' must match [a-z][a-z0-9_]*", dn)));
+                    }
+                    let items = match dv.as_table() {
+                        Some(it) if !it.is_empty() => it,
+                        _ => {
+                            errs.push(e("E9012", format!("trusted.{} must be a table of unsafe, link, or native", dn)));
+                            continue;
+                        }
+                    };
+                    for (item, iv) in items {
+                        if !TRUSTED_ITEMS.contains(&item.as_str()) {
+                            errs.push(e("E9007", format!("unknown key trusted.{}.{}", dn, item)));
+                            continue;
+                        }
+                        let Some(it) = iv.as_table() else {
+                            errs.push(e("E9012", format!("trusted.{}.{} must be {{ hash = \"sha256:…\" }}", dn, item)));
+                            continue;
+                        };
+                        for (k, hv) in it {
+                            match k.as_str() {
+                                "hash" if hv.as_str().map_or(false, is_sha256) => {}
+                                "hash" => errs.push(e("E9012", format!("trusted.{}.{}.hash must be \"sha256:\" and 64 lowercase hexadecimal digits", dn, item))),
+                                // 差分を見た承認の記録は段 2b (`ksn lock --diff` が書く) まで受けない。
+                                "reviewed_from" => errs.push(e("E9012", format!("trusted.{}.{}.reviewed_from is not accepted yet", dn, item))),
+                                _ => errs.push(e("E9007", format!("unknown key trusted.{}.{}.{}", dn, item, k))),
+                            }
+                        }
+                        if !it.contains_key("hash") {
+                            errs.push(e("E9012", format!("trusted.{}.{} requires hash", dn, item)));
+                        }
+                    }
+                }
+            }
+        }
+    }
     if let Some(t) = m.as_table() {
         for k in t.keys() {
-            if k != "package" && k != "dependencies" && k != "unsafe" && k != "native" {
+            if !["package", "dependencies", "unsafe", "native", "trusted"].contains(&k.as_str()) {
                 errs.push(e("E9007", format!("unknown table {}", k)));
             }
         }
