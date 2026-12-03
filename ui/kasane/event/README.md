@@ -95,8 +95,9 @@ Implement `on_event` to handle events per view and return an `Action`.
 ## Building
 
 This package depends on `ui_tree` (path `../tree`), which transitively depends
-on `ui_layout`. `kasane.lock` is pinned to `version = 1`; do not run `ksn update`
-on this package (it would regenerate the lock to version 2).
+on `ui_layout`. `kasane.lock` is version 2 and records the hash and public API of
+each path dependency (including the transitive `ui_layout`). After editing `../tree`
+or `../layout`, `ksn check` reports E9022; run `ksn update` here to re-record them.
 
 Tests are in `src/ui/event_test.ksnh` and cover hit testing (leaf, parent/child,
 nested, topmost, outside), capture during drag, focus tab order and wrap, IME
