@@ -5,6 +5,7 @@
 //! (根の `[trusted]` と同じ形の `[trusted]`)。根と依存の効果・使う全権の依存の面の hash がすべて枠の中なら、根の `[trusted]` に
 //! 項目の無い依存を承認済みと扱う。判定は検査のたびに計算し直す。人が `[trusted]` に書いた依存 (失効・承認待ちを含む) には
 //! 枠を効かせない (人の承認からの広がりは枠の中でも門 (E9063・lock の E9060) に掛ける)。
+//! `approvals = "root"` は G4 (root の持ち物の承認の記録、approvals.rs) を有効にする。
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -20,6 +21,8 @@ pub struct Policy {
     pub hash: String,
     effects: Vec<String>,
     trusted: Trusted,
+    /// `approvals = "root"`: 門に掛かる承認を root の持ち物の承認の記録でしか効かせない (G4、approvals.rs)。
+    pub approvals_root: bool,
 }
 
 /// 枠 (無い・読めない・守りが足りないなら `None`。最後の 2 つは警告を 1 回だけ出す)。
@@ -37,8 +40,6 @@ pub fn get() -> Option<&'static Policy> {
 
 #[cfg(target_os = "linux")]
 fn load() -> Result<Option<Policy>, String> {
-    use std::io::Read;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     use std::path::Path;
     // 隠しの切り替え (試験用。配布の release ビルドでは効かない: debug か feature `test-hooks` のときだけ): 枠の場所を差し替え、
     // 持ち主を root ではなく今の利用者、確かめる親をファイルの親だけにする (試験の中では root の持ち物を作れない)。
@@ -47,8 +48,25 @@ fn load() -> Result<Option<Policy>, String> {
         Some(p) => (Path::new(p).to_path_buf(), unsafe { libc::getuid() }, 1),
         None => (Path::new(PATH).to_path_buf(), 0, 2),
     };
-    // シンボリックリンクは辿らない (指す先の持ち主と親を確かめられない)。開いた fd の持ち主と権を見て、同じ fd から読む。
-    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&path) {
+    match read_guarded(&path, owner, depth)? {
+        Some(text) => parse(&text).map(Some),
+        None => Ok(None),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn load() -> Result<Option<Policy>, String> {
+    Ok(None)
+}
+
+/// 持ち主が `owner` で group と other が書けないファイル (と親のディレクトリ `depth` 段) の本文。無ければ `None`。
+/// シンボリックリンクは辿らない (指す先の持ち主と親を確かめられない)。開いた fd の持ち主と権を見て、同じ fd から読む。
+/// 枠 (G3) と承認の記録 (G4) が使う。
+#[cfg(target_os = "linux")]
+pub fn read_guarded(path: &std::path::Path, owner: u32, depth: usize) -> Result<Option<String>, String> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("cannot open it: {}", e)),
@@ -65,12 +83,7 @@ fn load() -> Result<Option<Policy>, String> {
     unguarded(&chain, owner).map_or(Ok(()), Err)?;
     let mut text = String::new();
     f.read_to_string(&mut text).map_err(|e| format!("cannot read it: {}", e))?;
-    parse(&text).map(Some)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn load() -> Result<Option<Policy>, String> {
-    Ok(None)
+    Ok(Some(text))
 }
 
 /// 枠のファイルと親のディレクトリ (道, 持ち主の uid, mode) のうち、守りが足りないもの (持ち主が `owner` でない・group か
@@ -95,9 +108,14 @@ pub fn parse(text: &str) -> Result<Policy, String> {
     }
     let v: toml::Value = text.parse().map_err(|e| format!("invalid TOML: {}", e))?;
     let t = v.as_table().ok_or("not a table")?;
-    if let Some(k) = t.keys().find(|k| !matches!(k.as_str(), "effects" | "trusted")) {
-        return Err(format!("unknown key `{}` (only `effects` and `[trusted]`)", k));
+    if let Some(k) = t.keys().find(|k| !matches!(k.as_str(), "effects" | "trusted" | "approvals")) {
+        return Err(format!("unknown key `{}` (only `effects`, `approvals` and `[trusted]`)", k));
     }
+    let approvals_root = match t.get("approvals") {
+        None => false,
+        Some(a) if a.as_str() == Some("root") => true,
+        Some(_) => return Err("`approvals` must be \"root\"".into()),
+    };
     let effects: Vec<String> = match t.get("effects") {
         None => vec![],
         Some(e) => e.as_array().and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect()).ok_or("`effects` must be an array of effect names")?,
@@ -116,7 +134,7 @@ pub fn parse(text: &str) -> Result<Policy, String> {
         use sha2::{Digest, Sha256};
         format!("sha256:{}", Sha256::digest(text.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect::<String>())
     };
-    Ok(Policy { hash, effects, trusted: crate::project::trusted_of(&v) })
+    Ok(Policy { hash, effects, trusted: crate::project::trusted_of(&v), approvals_root })
 }
 
 /// 根の `[trusted]` に項目の無い依存のうち、全権の面 (unsafe・link・native) を持つもの: (名前, 今の面の hash)。

@@ -1,4 +1,6 @@
 //! G3 (信頼の変換 段 1a): 枠 (人が置く全体の許可、`/etc/ksn/policy.toml`) による承認。
+//! G4: 枠の `approvals = "root"` で有効になる root の持ち物の承認の記録 (`/etc/ksn/approvals/`、`sudo ksn approve`)。
+//! 置き場の差し替え `KSN_TEST_APPROVALS` も隠しの切り替えで、持ち主と `ksn approve` に要る実効 uid を今の利用者にする。
 //! 枠の場所の差し替え `KSN_TEST_POLICY` は隠しの切り替えで、配布ビルドでは効かない:
 //! `cargo test --release --features test-hooks --test trust_policy` で回す。差し替えの下では持ち主を今の利用者とし、
 //! 確かめる親をファイルの親だけにする (root の持ち物の確かめは policy.rs の単体試験)。
@@ -42,12 +44,20 @@ impl Work {
         fs::set_permissions(self.policy(), fs::Permissions::from_mode(0o644)).unwrap();
         fs::set_permissions(self.dir.join("etc_ksn"), fs::Permissions::from_mode(0o755)).unwrap();
     }
+    fn approvals(&self) -> PathBuf {
+        self.dir.join("etc_ksn/approvals")
+    }
+    /// 承認の記録のファイル (置き場に 1 つだけ)。
+    fn record(&self) -> PathBuf {
+        fs::read_dir(self.approvals()).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "toml")).expect("no approval record")
+    }
     fn ksn(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ksn"))
             .args(args)
             .current_dir(self.dir.join("a"))
             .env("KSN_CACHE_DIR", self.dir.join("cache"))
             .env("KSN_TEST_POLICY", self.policy())
+            .env("KSN_TEST_APPROVALS", self.approvals())
             .output()
             .expect("spawn ksn")
     }
@@ -197,4 +207,105 @@ fn g3_widening_from_a_person_approval_is_gated_even_inside_the_policy() {
     let (out, rc) = w.out(&["check"]);
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9060") && out.contains("io.fs"), "{}", out);
+}
+
+const G4_ON: &str = "approvals = \"root\"
+effects = []
+";
+
+/// 根の `[trusted]` で dep を人が承認した状態 (G4 は無効) を作る。
+fn approved(name: &str) -> Work {
+    let w = setup(name);
+    let line = trust_line(&w.check().0);
+    w.put("a/kasane.toml", &ROOT_TOML.replacen("
+[dependencies]", &format!("
+[trusted]
+{}
+
+[dependencies]", line), 1));
+    let (out, rc) = w.check();
+    assert_eq!(rc, 0, "{}", out);
+    w
+}
+
+/// G4 が有効なとき: 記録が無ければ人の承認も E9064 で止まり、`approve --baseline` で通る。門に掛かる承認は `ksn lock --accept`
+/// では拒まれ (何も書かない)、root (試験では今の利用者) の `ksn approve 依存@トークン` で通る。root でなければ approve は拒む。
+/// 無効なときは今どおりで、check の要約が人の承認は偽れることを示す。
+#[test]
+fn g4_gated_approval_needs_root_approve() {
+    let w = approved("g4_root");
+    let (out, _) = w.out(&["check"]);
+    assert!(out.contains("G4 is off"), "{}", out);
+    w.set_policy(G4_ON);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("sudo ksn approve --baseline") && !out.contains("G4 is off"), "{}", out);
+    let (out, rc) = w.out(&["approve", "--baseline"]);
+    assert_eq!(rc, 0, "{}", out);
+    assert!(out.contains("approved (baseline): dep"), "{}", out);
+    let (out, rc) = w.out(&["check"]);
+    assert_eq!(rc, 0, "{}", out);
+    // 面を変える (E9063)。トークンは `sudo ksn approve` で案内する。
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    let at = out.find("`sudo ksn approve dep@").unwrap_or_else(|| panic!("{}", out)) + "`sudo ksn approve ".len();
+    let tok = out[at..at + "dep@".len() + 8].to_string();
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    let (out, rc) = w.out(&["lock", "--accept", &tok]);
+    assert_eq!(rc, 2, "{}", out);
+    assert!(out.contains("G4 is on") && out.contains(&format!("sudo ksn approve {}", tok)), "{}", out);
+    assert_eq!(fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap(), toml);
+    // 実効 uid が root でなければ拒む (置き場の差し替えが無い製品の形)。
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["approve", &tok]).current_dir(w.dir.join("a")).env("KSN_TEST_POLICY", w.policy()).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("must run as root"));
+    let (out, rc) = w.out(&["approve", &tok]);
+    assert_eq!(rc, 0, "{}", out);
+    assert_ne!(fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap(), toml);
+    let (out, rc) = w.out(&["check"]);
+    assert_eq!(rc, 0, "{}", out);
+}
+
+/// AI の手で書いた広がり (G4 が無効な間の `ksn lock --accept` での lock と `[trusted]` の書き換え) は、有効にすると E9064 で止まる。
+/// 書ける記録は無視され、警告を 1 行出す。
+#[test]
+fn g4_widening_written_by_hand_is_stopped_and_writable_record_is_ignored() {
+    let w = approved("g4_hand");
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console] panics never pub
+    core.mem.drop(std.io.print_line(\"x\"))
+end dep.say
+");
+    let _ = w.ksn(&["update"]);
+    assert_eq!(w.ksn(&["lock", "--accept", "dep"]).status.code(), Some(0));
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert_eq!(w.out(&["check"]).1, 0);
+    // G4 を外した間に、効果の広がりと面の変化をトークンで承認する (AI も打てる。本体より広い uses の E4025 はここでは見ない)。
+    w.set_policy("effects = []
+");
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console, io.fs] panics never pub
+    core.mem.drop(std.io.print_line(\"x\"))
+end dep.say
+");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let d = w.ksn(&["lock", "--diff"]);
+    let tok = lock_token::token(&String::from_utf8_lossy(&d.stdout), "dep").unwrap();
+    assert_eq!(w.ksn(&["lock", "--accept", &tok]).status.code(), Some(0));
+    let (out, _) = w.out(&["check"]);
+    assert!(!has(&out, "E9060") && !has(&out, "E9063") && !has(&out, "E9064"), "{}", out);
+    w.set_policy(G4_ON);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("effects widened") && out.contains("in the root [trusted] is not in the record"), "{}", out);
+    // 書ける記録は無いものとして扱う。
+    let w = approved("g4_writable");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert_eq!(w.out(&["check"]).1, 0);
+    fs::set_permissions(w.record(), fs::Permissions::from_mode(0o666)).unwrap();
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("approval record") && out.contains("is ignored: ") && has(&out, "E9064"), "{}", out);
 }
