@@ -349,3 +349,19 @@ fn g4_dependency_added_after_the_baseline_needs_a_record() {
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9064") && out.contains("effects widened"), "{}", out);
 }
+
+/// `sudo ksn approve` は root で走るので、git もネットワークも使わない (依存は vendor とキャッシュからだけ読む)。
+/// 取得されていない git 依存は E9010 で止まり、取得を試みない (試みれば git のキャッシュの置き場を作り E9018 になる)。
+#[test]
+fn g4_approve_never_fetches_dependencies() {
+    let w = approved("g4_offline");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    let url = w.dir.join("no_such_repo");
+    w.put("a/kasane.toml", &toml.replacen("[dependencies]\n", &format!("[dependencies]\ngd = {{ git = \"{}\", rev = \"{}\" }}\n", url.display(), "0".repeat(40)), 1));
+    let (out, rc) = w.out(&["approve", "gd@00000000"]);
+    assert_eq!(rc, 2, "{}", out);
+    assert!(has(&out, "E9010") && !has(&out, "E9018"), "{}", out);
+    assert!(!w.dir.join("cache/git").exists());
+}
