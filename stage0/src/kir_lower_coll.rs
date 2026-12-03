@@ -2407,6 +2407,7 @@ fn lower_instance(
         stack: cd.stack,
         ret: child.ret,
         link: None,
+        origin: super::origin_of(&cd.file),
         blocks,
     };
     Ok((func, std::mem::take(&mut child.callees)))
@@ -4187,6 +4188,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         stack: None,
         ret: rt,
         link: None,
+        origin: super::origin_of(&lw.def.file),
         blocks,
     };
     lw.coll.extra.push((func, child.callees));
@@ -4680,6 +4682,7 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             stack: None,
             ret,
             link: None,
+            origin: super::origin_of(&lw.def.file),
             blocks,
         };
         lw.coll.extra.push((func, child.callees));
