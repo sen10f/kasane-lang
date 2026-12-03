@@ -1,6 +1,7 @@
 //! `kasane.lock` 版 2: 依存の公開の署名と効果の記録・比較 (設計_ksnhとロック.md 3 章)。
-//! 記録は公開の定義の正規のヘッダの全文 (`pub` の定義・`impl` 行・トレイトの `impls` の関数)。
-//! 比べて違えば止める: 効果が広がった E9060、署名が変わった・消えた E9061、狭まった・増えた E9062。
+//! 記録は公開の定義の正規のヘッダの全文 (`pub` の定義・`impl` 行・トレイトの `impls` の関数) と、`pub` に関係なく全ての extern (鍵 `extern:<FQN>`、link 名つきのヘッダ)。
+//! 比べて違えば止める: 効果が広がった・extern が増えた・link 名が変わった E9060、署名が変わった・消えた E9061、
+//! 狭まった・増えた・extern が消えた E9062。
 
 use std::collections::BTreeMap;
 
@@ -20,7 +21,9 @@ pub fn api_of(dp: &Package) -> Api {
         for d in &s.defs {
             let (key, sig) = match d.kw.as_str() {
                 "impl" => (format!("impl:{}", d.header.trim()), d.header.trim().to_string()),
-                "fn" | "type" | "enum" | "trait" | "const" | "static" | "extern" => {
+                // C の関数の入口は `pub` に関係なく記録する (非公開でも同じパッケージの公開の関数から呼べる)。link 名はヘッダに含まれる。
+                "extern" => (format!("extern:{}", d.name), d.header.trim().to_string()),
+                "fn" | "type" | "enum" | "trait" | "const" | "static" => {
                     // トレイトの実装のメソッドは `impl` 行の約束と同じ重さなので、`pub` でなくても記録する。
                     if !(is_pub_header(&d.header) || d.has_impls) {
                         continue;
@@ -75,6 +78,12 @@ fn split_effects(sig: &str) -> Option<(String, Vec<String>, String)> {
     };
     let stripped = format!("{}{}", &first[..u], tail);
     Some((stripped, uses, pn.to_string()))
+}
+
+/// extern のヘッダの `link "<名>"` (無ければ `None` = リンク時に解決)。
+fn link_of(h: &str) -> Option<&str> {
+    let i = h.find(" link \"")? + " link \"".len();
+    h[i..].find('"').map(|j| &h[i..i + j])
 }
 
 fn covered(e: &str, by: &[String]) -> bool {
@@ -137,9 +146,12 @@ pub fn compare(
     }
     for (k, ov) in &o {
         match n.get(k) {
+            None if k.starts_with("extern:") => out.push(("E9062".into(), format!("{}: extern {} was removed{}\n{}", pkg, &k[7..], hint, indent(ov, "-")))),
             None => out.push(("E9061".into(), format!("{}: public definition {} was removed{}\n{}", pkg, k, hint, indent(ov, "-")))),
             Some(nv) if nv != ov => {
                 let (code, what) = match effect_change(ov, nv) {
+                    // 呼ぶ C の関数が替わるのは入口が増えるのと同じ重さ。
+                    _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => ("E9060", "link name changed"),
                     Some(Eff::Wider) => ("E9060", "effects widened"),
                     Some(Eff::Narrower) => ("E9062", "effects narrowed"),
                     Some(Eff::Same) | None => ("E9061", "signature changed"),
@@ -152,8 +164,11 @@ pub fn compare(
     for (k, nv) in &n {
         if !o.contains_key(k) {
             // C の関数を呼ぶ入口が増えるのは効果の広がりと同じ重さ。
-            let code = if nv.starts_with("extern ") { "E9060" } else { "E9062" };
-            out.push((code.into(), format!("{}: public definition {} was added{}\n{}", pkg, k, hint, indent(nv, "+"))));
+            if let Some(f) = k.strip_prefix("extern:") {
+                out.push(("E9060".into(), format!("{}: extern {} was added{}\n{}", pkg, f, hint, indent(nv, "+"))));
+            } else {
+                out.push(("E9062".into(), format!("{}: public definition {} was added{}\n{}", pkg, k, hint, indent(nv, "+"))));
+            }
         }
     }
     out
@@ -168,7 +183,16 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
         return None;
     }
     let api = arr
-        .map(|a| a.iter().filter_map(|i| Some((i.get("fqn")?.as_str()?.to_string(), i.get("sig")?.as_str()?.to_string()))).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| {
+                    let (f, s) = (i.get("fqn")?.as_str()?, i.get("sig")?.as_str()?);
+                    // 旧い記録は公開の extern を FQN の鍵で持っていた。`extern:` の鍵に読み替え、消えた + 増えたに見せない。
+                    let f = if s.starts_with("extern ") && !f.starts_with("extern:") { format!("extern:{}", f) } else { f.to_string() };
+                    Some((f, s.to_string()))
+                })
+                .collect()
+        })
         .unwrap_or_default();
     Some((api, uns, nat))
 }

@@ -695,7 +695,7 @@ extern app.alert(text_ptr: *const u8, text_len: usize) -> () link "env:alert"
 
 ## Dependency locking (`kasane.lock` version 2)
 
-- For a `git` dependency, in addition to `hash`, the full text of the headers of public definitions (including `uses` / `panics`) is recorded. If you raise the dependency's version and its public effects or signatures change, it stops: effects widened is E9060, a signature changed or removed is E9061, narrowed or added is E9062 (all fatal. They show the old `-` and the new `+` headers).
+- For a `git` dependency, in addition to `hash`, the full text of the headers of public definitions (including `uses` / `panics`) and the headers of all `extern`s, `pub` or not (with their `link` names), are recorded. If you raise the dependency's version and its public effects or signatures change, it stops: effects widened, an `extern` added, or a `link` name changed is E9060, a signature changed or removed is E9061, narrowed, added, or an `extern` removed is E9062 (all fatal. They show the old `-` and the new `+` headers).
 - `ksn lock --diff` (show the difference without writing) → review → `ksn lock --accept <dependency>` (`--accept --all`). `ksn update` does not rewrite recorded signatures. For version 1, use `ksn lock --upgrade`. `path` dependencies are not recorded.
 
 ## Addendum: briefly verified forms
