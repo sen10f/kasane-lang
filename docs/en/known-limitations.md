@@ -42,6 +42,8 @@ By convention, code that must not pass is placed in `stage0/tests/data/unsound/`
 
 Support per feature is summarized in the [engine support matrix](../engine-matrix.md). The key points: `ksn run` / `ksn test` default to the VM (a form that cannot be lowered to the VM falls back to the tree walker with the reason on stderr, and `--engine=vm` fails instead of falling back), `ksn build` uses LLVM, a form that cannot be lowered falls back to the debug bundle, and a release build fails with E9040.
 
+Rooted file operations (`std.fs.Dir.open_file_beneath`, and `create_beneath` / `append_beneath` of the writing Dir `std.fs.WriteDir`) are Unix only and return `Err` (Unsupported / ENOSYS) on Windows and wasm. `WriteDir` has no remove, rename, or make-directory operations yet.
+
 ## Fallback to the interpreter
 
 If you use a feature that cannot be lowered to a native executable, or the required compiler is missing, `ksn build` may fall back to a bundle that includes the interpreter, and it prints the reason. An ordinary debug build allows this fallback, but a release build fails with E9040. To explicitly allow the fallback in a release build, pass `--release --allow-bundle`.

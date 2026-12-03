@@ -1,10 +1,11 @@
-//! `std.fs.Dir` (ディレクトリの取っ手) と `open_file_beneath` の本体。
+//! `std.fs.Dir` (ディレクトリの取っ手) と `open_file_beneath`、書きの Dir `std.fs.WriteDir` の `create_beneath`・`append_beneath` の本体。
 //! 参照実行器・木走査の実行器・バイトコードの VM が同じものを呼ぶ (結果がそろうように)。
 //!
 //! 規則: `rel` は相対パスだけ。空・`/` で始まる・NUL を含む・`..` を含むものは拒む (InvalidInput)。
 //! 途中のどの成分も symlink なら拒む (ELOOP)。Linux は `openat2` (`RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`) を使い、
 //! カーネルが無い (ENOSYS) ときだけ成分ごとの `openat(O_NOFOLLOW)` に落ちる。他の Unix も成分ごとの検査。
 //! Windows は未対応 (Unsupported) で、黙ってリンクを辿ることはしない。
+//! 書きは最後の成分だけを `O_WRONLY | O_CREAT` (と `O_TRUNC` か `O_APPEND`) で開き、規則は読みと同じ。
 
 use std::fs::File;
 use std::io;
@@ -44,16 +45,28 @@ fn check_rel(rel: &str) -> io::Result<()> {
 
 #[cfg(unix)]
 pub(crate) fn open_beneath(dir: &File, rel: &str) -> io::Result<File> {
+    beneath(dir, rel, libc::O_RDONLY)
+}
+
+/// 書きの Dir の下に作る (`append` が偽なら切り詰める) か、追記で開く。
+#[cfg(unix)]
+pub(crate) fn write_beneath(dir: &File, rel: &str, append: bool) -> io::Result<File> {
+    beneath(dir, rel, libc::O_WRONLY | libc::O_CREAT | if append { libc::O_APPEND } else { libc::O_TRUNC })
+}
+
+/// `acc` は最後の成分を開く旗 (`O_RDONLY` か書きの旗)。
+#[cfg(unix)]
+fn beneath(dir: &File, rel: &str, acc: i32) -> io::Result<File> {
     use std::os::unix::io::AsRawFd;
     check_rel(rel)?;
     #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
-        match openat2_beneath(dir.as_raw_fd(), rel) {
+        match openat2_beneath(dir.as_raw_fd(), rel, acc) {
             Err(e) if e.raw_os_error() == Some(libc::ENOSYS) => {}
             other => return other,
         }
     }
-    componentwise(dir.as_raw_fd(), rel)
+    componentwise(dir.as_raw_fd(), rel, acc)
 }
 
 #[cfg(not(unix))]
@@ -62,8 +75,14 @@ pub(crate) fn open_beneath(_dir: &File, rel: &str) -> io::Result<File> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
+#[cfg(not(unix))]
+pub(crate) fn write_beneath(_dir: &File, rel: &str, _append: bool) -> io::Result<File> {
+    check_rel(rel)?;
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn openat2_beneath(dirfd: i32, rel: &str) -> io::Result<File> {
+fn openat2_beneath(dirfd: i32, rel: &str, acc: i32) -> io::Result<File> {
     use std::ffi::CString;
     use std::os::unix::io::FromRawFd;
     // openat2(2) の番号は x86_64 と aarch64 で 437。RESOLVE_* の値はカーネルの uapi (linux/openat2.h) と同じ。
@@ -78,8 +97,9 @@ fn openat2_beneath(dirfd: i32, rel: &str) -> io::Result<File> {
     }
     let cpath = CString::new(rel).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     let how = OpenHow {
-        flags: (libc::O_RDONLY | libc::O_CLOEXEC) as u64,
-        mode: 0,
+        flags: (acc | libc::O_CLOEXEC) as u64,
+        // openat2 は O_CREAT の無いときの mode を EINVAL で拒む
+        mode: if acc & libc::O_CREAT != 0 { 0o666 } else { 0 },
         resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS,
     };
     // SAFETY: cpath は NUL 終端の有効な文字列、how は openat2 の期待する並びの構造体で、大きさも正しく渡す。
@@ -93,7 +113,7 @@ fn openat2_beneath(dirfd: i32, rel: &str) -> io::Result<File> {
 
 /// 成分ごとに `openat(O_NOFOLLOW)` で下る。途中の成分は `O_DIRECTORY` で開き、どれも symlink なら ELOOP。
 #[cfg(unix)]
-fn componentwise(dirfd: i32, rel: &str) -> io::Result<File> {
+fn componentwise(dirfd: i32, rel: &str, acc: i32) -> io::Result<File> {
     use std::ffi::CString;
     use std::os::unix::io::{AsRawFd, FromRawFd};
     let comps: Vec<&str> = rel.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
@@ -102,12 +122,9 @@ fn componentwise(dirfd: i32, rel: &str) -> io::Result<File> {
     for (i, c) in comps.iter().enumerate() {
         let cname = CString::new(*c).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         let base = cur.as_ref().map_or(dirfd, |f| f.as_raw_fd());
-        let mut flags = libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW;
-        if i != last {
-            flags |= libc::O_DIRECTORY;
-        }
-        // SAFETY: base は開いている記述子 (dirfd か cur)、cname は NUL 終端。
-        let fd = unsafe { libc::openat(base, cname.as_ptr(), flags) };
+        let flags = libc::O_CLOEXEC | libc::O_NOFOLLOW | if i != last { libc::O_RDONLY | libc::O_DIRECTORY } else { acc };
+        // SAFETY: base は開いている記述子 (dirfd か cur)、cname は NUL 終端。mode は O_CREAT のときだけ読まれる。
+        let fd = unsafe { libc::openat(base, cname.as_ptr(), flags, 0o666 as libc::c_uint) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -155,10 +172,20 @@ mod tests {
         std::os::unix::fs::symlink("sub/f.txt", d.join("ln")).unwrap();
         std::os::unix::fs::symlink("sub", d.join("dl")).unwrap();
         let root = open_dir(d.to_str().unwrap()).unwrap();
-        assert!(componentwise(root.as_raw_fd(), "sub/f.txt").is_ok());
-        assert!(componentwise(root.as_raw_fd(), "ln").is_err());
-        assert!(componentwise(root.as_raw_fd(), "dl/f.txt").is_err());
+        let rd = libc::O_RDONLY;
+        let wr = libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC;
+        assert!(componentwise(root.as_raw_fd(), "sub/f.txt", rd).is_ok());
+        assert!(componentwise(root.as_raw_fd(), "ln", rd).is_err());
+        assert!(componentwise(root.as_raw_fd(), "dl/f.txt", rd).is_err());
         assert!(open_beneath(&root, "../x").is_err());
+        // 書きの経路も、symlink (ファイル・ディレクトリ経由) を拒み、入れ子に作る
+        assert!(componentwise(root.as_raw_fd(), "sub/new.txt", wr).is_ok());
+        assert!(d.join("sub").join("new.txt").exists());
+        assert!(componentwise(root.as_raw_fd(), "ln", wr).is_err());
+        assert!(componentwise(root.as_raw_fd(), "dl/g.txt", wr).is_err());
+        assert!(!d.join("sub").join("g.txt").exists());
+        assert!(write_beneath(&root, "../x", false).is_err());
+        assert_eq!(std::fs::read_to_string(d.join("sub").join("f.txt")).unwrap(), "x");
         drop(root);
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -8,6 +8,7 @@
 3. status が 済・一部・未 のどれかで、済でなければ reason がある。tests が空なら status は未。
 4. tests の名前が実在する。"ファイル.rs::関数" は stage0/tests/ファイル.rs に #[test] の付いた fn があること、
    それ以外はリポジトリの根からのパスのファイルがあること。
+5. G11 の取っ手の型の表 [handles]: linear の型は spec/stdlib で linear と宣言され、excluded の型は linear でなく理由がある。
 失敗があれば FAIL 行を出して終了コード 1。
 """
 import os
@@ -45,8 +46,37 @@ def test_exists(name, cache):
     return False
 
 
-def check(data):
+def stdlib_types():
+    """spec/stdlib の型の宣言 {名前: linear か}。"""
+    out = {}
+    pat = re.compile(r'^type\s+([\w.]+)(?:\[[^\]]*\])?\s+(.*)$')
+    for d, _, fs in os.walk(os.path.join(ROOT, 'spec', 'stdlib')):
+        for f in fs:
+            if f.endswith(('.sig', '.ksnl', '.ksnh')):
+                for line in open(os.path.join(d, f), encoding='utf-8'):
+                    m = pat.match(line)
+                    if m:
+                        out[m.group(1)] = out.get(m.group(1), False) or 'linear' in m.group(2).split()
+    return out
+
+
+def check_handles(h, types):
     errs = []
+    if not h.get('linear'):
+        errs.append('handles: empty linear')
+    for t in h.get('linear', []):
+        if t not in types:
+            errs.append(f'handles: {t} is not declared in spec/stdlib')
+        elif not types[t]:
+            errs.append(f'handles: {t} must be linear')
+    for t, why in h.get('excluded', {}).items():
+        if t not in types or types[t] or not str(why).strip():
+            errs.append(f'handles: excluded {t} must be a declared non-linear type with a reason')
+    return errs
+
+
+def check(data):
+    errs = check_handles(data.get('handles', {}), stdlib_types())
     rows = data.get('guarantee', [])
     ids = [r.get('id') for r in rows]
     want = [f'G{i}' for i in range(1, 15)]
@@ -90,6 +120,10 @@ def self_test():
     for bad in ('check_diag.rs::no_such_test_xyz', 'no_such_file.rs::f', 'unsafe_gate.rs::pkg', 'tests/no_such.py'):
         data['guarantee'][0]['tests'] = [bad]
         assert any('test not found' in e for e in check(data)), bad
+    # 取っ手の表: linear でない型・無い型・理由の無い除外は失敗にならなければならない。
+    types = stdlib_types()
+    for bad in ({'linear': ['std.io.Stdin']}, {'linear': ['std.fs.NoSuch']}, {'linear': ['std.fs.File'], 'excluded': {'std.fs.Dir': 'x'}}):
+        assert check_handles(bad, types), bad
 
 
 def main():

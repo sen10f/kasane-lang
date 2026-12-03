@@ -1,4 +1,4 @@
-fn ksn.task.mt_begin key=ksn.task.mt_begin uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.mt_begin key=ksn.task.mt_begin uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0(%0: usize):
     %30: u32 = call ksn.mt.on()
     %31: u32 = const.u32 0
@@ -29,7 +29,7 @@ fn ksn.task.mt_begin key=ksn.task.mt_begin uses=[alloc] panics=may stack=- ret=u
     ret %18
 end ksn.task.mt_begin
 
-fn ksn.task.mt_end key=ksn.task.mt_end uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.mt_end key=ksn.task.mt_end uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0():
     %0: usize = call ksn.mt.nthr()
     %1: usize = const.usize 0

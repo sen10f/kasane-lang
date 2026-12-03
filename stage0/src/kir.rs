@@ -704,6 +704,10 @@ pub enum FsK {
     OpenDir,
     /// `open_beneath(dir, rel)`: `dir` (記述子 i32) の下だけを開く。`..`・絶対・どの symlink も拒む。結果は `Result<std.fs.File, std.io.Error>`。
     OpenBeneath,
+    /// `create_beneath(dir, rel)`: 書きの Dir (`std.fs.WriteDir`) の下だけに作る (あれば切り詰める)。規則は `OpenBeneath` と同じ。結果は `Result<std.fs.File, std.io.Error>`。
+    CreateBeneath,
+    /// `append_beneath(dir, rel)`: 書きの Dir の下だけを追記で開く (なければ作る)。規則は `OpenBeneath` と同じ。
+    AppendBeneath,
     /// `fstat(fd, field)`: 開いている記述子の情報 (`stat` と同じ field)。リンクを辿らない。結果は `Result<u64, std.io.Error>`。
     FStat,
 }
@@ -719,12 +723,14 @@ impl FsK {
             FsK::ReadDir => "read_dir",
             FsK::OpenDir => "open_dir",
             FsK::OpenBeneath => "open_beneath",
+            FsK::CreateBeneath => "create_beneath",
+            FsK::AppendBeneath => "append_beneath",
             FsK::FStat => "fstat",
         }
     }
     pub fn arity(self) -> usize {
         match self {
-            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::FStat => 2,
+            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
             FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir => 1,
             FsK::ReadDir => 3,
         }
@@ -733,12 +739,12 @@ impl FsK {
     pub fn path_slots(self) -> &'static [usize] {
         match self {
             FsK::Rename => &[0, 1],
-            FsK::OpenBeneath => &[1],
+            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => &[1],
             FsK::FStat => &[],
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 9] = [
+    pub const ALL: [FsK; 11] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -747,6 +753,8 @@ impl FsK {
         FsK::ReadDir,
         FsK::OpenDir,
         FsK::OpenBeneath,
+        FsK::CreateBeneath,
+        FsK::AppendBeneath,
         FsK::FStat,
     ];
 }
@@ -886,6 +894,9 @@ pub enum Op {
     /// 関数の値 `f` (`ptr`、`FnAddr` で取ったもの) を通した間接呼び出し。呼び先は分からない不透明な呼び出しで、
     /// 効果は関数の型が宣言したもの (`uses` / `may`) とみなす。結果の型は `Inst::ty`、深さの数え方は直接呼び出しと同じ。
     CallIndirect { f: VId, args: Vec<VId>, uses: Vec<String>, may: bool },
+    /// 効果の注釈 (結果は unit、実行では何もしない。最適化でも消さない)。下ろしが spawn と枠の new (`K.new`) の命令の直前に置き、
+    /// 走らせる閉包・タスク・中断する関数の効果 (`uses` / `may`) を値で持つ。生成の補助 (`Module::gen`) の本体の効果を照らす相手 (F3c)。
+    EffNote { uses: Vec<String>, may: bool },
     /// 集成体の構築。`variant` が `Some(k)` なら列挙型のバリアント k (先頭にタグを置く)、`None` なら構造体・タプル。
     /// `fields` は宣言の順 (列挙型ではそのバリアントのペイロードの順)。
     Make { variant: Option<u32>, fields: Vec<VId> },
@@ -1112,6 +1123,19 @@ pub const CONST_FN: &str = "ksn.const.";
 /// `ksn.const.` と同じく panic と効果の包含の検証を免除する。
 pub const STATIC_FN: &str = "ksn.static.";
 
+/// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。検証は `rt` を公理の表・生成の補助の表と組で引く、F3d)。
+/// 文面では `user` を省き、`origin=stdlib`・`origin=rt` だけを書く。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Origin {
+    /// 利用者のパッケージの関数 (パッケージの帰属はまだ持たない)。
+    #[default]
+    User,
+    /// 埋め込みの標準ライブラリ (`spec/stdlib`) で定義された関数とその単相インスタンス。
+    Stdlib,
+    /// 下ろしが作る補助 (`ksn.*` など、ソースに定義の無い関数)。
+    Rt,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Func {
     /// 定義の FQN。
@@ -1127,6 +1151,8 @@ pub struct Func {
     pub ret: Ty,
     /// `extern` 宣言なら C のリンク名 (`lib:symbol` の `symbol` 部分)。ユーザ関数は `None`。
     pub link: Option<String>,
+    /// 出どころ (`Origin`)。
+    pub origin: Origin,
     /// ブロック 0 が入口。その引数が関数の引数。
     pub blocks: Vec<Block>,
 }
@@ -1197,11 +1223,19 @@ pub struct Module {
     pub aggs: Vec<AggDef>,
     /// 入口の主スレッドの呼び出しの深さの上限 (入口の `depth M`)。0 は既定 (`kir_exec::MAX_DEPTH`)。
     pub depth: u64,
+    /// 生成の補助の表 (鍵の順)。下ろしがプログラムごとに作る補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*`・枠の `.new`・`.poll` など) の鍵。
+    /// 鍵の完全一致と `origin = rt` の組で引く (`is_gen`)。文面では `gen <鍵>` の行 (F3c)。
+    pub gen: Vec<String>,
 }
 
 impl Module {
     pub fn find(&self, key: &str) -> Option<&Func> {
         self.funcs.iter().find(|f| f.key == key)
+    }
+
+    /// `f` が生成の補助か: 表に鍵があり、`origin = rt` のときだけ (利用者の関数は同じ鍵でも当たらない)。
+    pub fn is_gen(&self, f: &Func) -> bool {
+        f.origin == Origin::Rt && self.gen.binary_search(&f.key).is_ok()
     }
 
     /// `key` から呼び出しで到達できる関数だけを取り出した部分モジュール (鍵の順は保つ)。
@@ -1234,7 +1268,28 @@ impl Module {
             funcs: self.funcs.iter().filter(|f| seen.contains(&f.key)).cloned().collect(),
             aggs: self.aggs.clone(),
             depth: self.depth,
+            gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
         };
+        // 落とした関数の spawn・枠の new の注釈は 1 つの関数 `ksn.notes` に移す。`ksn.thr.exec` や実行器は呼ばれない spawn の site や
+        // 枠も呼ぶので、生成の補助の本体を照らす注釈の和を全体と同じに保つ (信頼の変換 2.2 の 2 の (ii)、F3d)。検査は名前を見ない。
+        if self.gen.iter().any(|g| seen.contains(g)) {
+            let kept = note_union(&m);
+            let (mut uses, mut may) = (std::collections::BTreeSet::new(), false);
+            for i in self.funcs.iter().filter(|f| !seen.contains(&f.key)).flat_map(|f| f.blocks.iter().flat_map(|b| b.insts.iter())) {
+                if let Op::EffNote { uses: u, may: y } = &i.op {
+                    uses.extend(u.iter().filter(|u| !kept.0.contains(u.as_str())).cloned());
+                    may |= *y && !kept.1;
+                }
+            }
+            if !uses.is_empty() || may {
+                let uses: Vec<String> = uses.into_iter().collect();
+                let note = Inst { dst: 0, ty: Ty::Unit, op: Op::EffNote { uses: uses.clone(), may } };
+                let blocks = vec![Block { params: vec![], insts: vec![note], term: Term::Ret(0) }];
+                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, blocks };
+                let at = m.funcs.partition_point(|g| g.key < f.key);
+                m.funcs.insert(at, f);
+            }
+        }
         prune_aggs(&mut m);
         m
     }
@@ -1513,6 +1568,7 @@ fn fmt_inst(i: &Inst) -> String {
         Op::FnPtr { callee } => format!("fnptr {}", callee),
         Op::FnAddr { callee } => format!("fnaddr {}", callee),
         Op::CallIndirect { f, args, uses, may } => format!("calli %{}({}) uses[{}] {}", f, fmt_vals(args), uses.join(","), if *may { "may" } else { "never" }),
+        Op::EffNote { uses, may } => format!("eff.note uses[{}] {}", uses.join(","), if *may { "may" } else { "never" }),
         Op::Make { variant, fields } => {
             let head = match variant {
                 Some(k) => format!("make.v{}", k),
@@ -1620,6 +1676,13 @@ pub fn print_func(f: &Func) -> String {
         stack,
         fmt_ty(f.ret)
     ));
+    if let Some(o) = match f.origin {
+        Origin::User => None,
+        Origin::Stdlib => Some("stdlib"),
+        Origin::Rt => Some("rt"),
+    } {
+        s.insert_str(s.len() - 1, &format!(" origin={}", o));
+    }
     for (bi, b) in f.blocks.iter().enumerate() {
         let ps: Vec<String> = b.params.iter().map(|(v, t)| format!("%{}: {}", v, fmt_ty(*t))).collect();
         s.push_str(&format!("  b{}({}):\n", bi, ps.join(", ")));
@@ -1641,6 +1704,9 @@ pub fn print_module(m: &Module) -> String {
     let mut s = format!("{}\n", VERSION_LINE);
     if m.depth != 0 {
         s.push_str(&format!("depth {}\n", m.depth));
+    }
+    for k in &m.gen {
+        s.push_str(&format!("gen {}\n", k));
     }
     if !m.aggs.is_empty() {
         s.push('\n');
@@ -1806,6 +1872,19 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             x => return Err(perr(line, format!("calli の panics が不正: {}", x))),
         };
         return Ok(Op::CallIndirect { f, args: parse_vals(&r[open + 1..close], line)?, uses, may });
+    }
+    if let Some(r) = rhs.strip_prefix("eff.note uses[") {
+        let rb = r.find(']').ok_or_else(|| perr(line, "eff.note の uses に ] がない"))?;
+        let uses: Vec<String> = r[..rb].split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+        let may = match r[rb + 1..].trim() {
+            "may" => true,
+            "never" => false,
+            x => return Err(perr(line, format!("eff.note の panics が不正: {}", x))),
+        };
+        if ty != Ty::Unit {
+            return Err(perr(line, "eff.note の結果は unit"));
+        }
+        return Ok(Op::EffNote { uses, may });
     }
     if let Some(r) = rhs.strip_prefix("fnaddr ") {
         if ty != Ty::Ptr {
@@ -2294,6 +2373,16 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             it.next();
         }
     }
+    // 生成の補助の表 (`gen <鍵>`。鍵の順で重複なし)。
+    let mut gen: Vec<String> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(k) = l.strip_prefix("gen ") else { break };
+        if k.is_empty() || k.contains(char::is_whitespace) || gen.last().is_some_and(|p| p.as_str() >= k) {
+            return Err(perr(n, format!("gen の鍵 {} が不正 (空白なし・鍵の順・重複なし)", k)));
+        }
+        gen.push(k.to_string());
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2315,6 +2404,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         let mut may = None;
         let mut stack = None;
         let mut ret = None;
+        let mut origin = Origin::User;
         for t in toks {
             let (k, v) = t.split_once('=').ok_or_else(|| perr(n, format!("ヘッダの {} が key=value でない", t)))?;
             match k {
@@ -2338,6 +2428,14 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
                     })
                 }
                 "ret" => ret = Some(parse_ty(v, n)?),
+                // `user` は省く形だけが正 (書き方は 1 通り)。
+                "origin" => {
+                    origin = match v {
+                        "stdlib" => Origin::Stdlib,
+                        "rt" => Origin::Rt,
+                        _ => return Err(perr(n, format!("origin の値 {} が不正 (stdlib か rt。利用者の関数は書かない)", v))),
+                    }
+                }
                 _ => return Err(perr(n, format!("ヘッダの項目 {} が不明", k))),
             }
         }
@@ -2404,10 +2502,11 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             stack: f_stack,
             ret: f_ret,
             link: None,
+            origin,
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth })
+    Ok(Module { funcs, aggs, depth, gen })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -2469,7 +2568,25 @@ fn parse_agg_decl(line_no: usize, text: &str, k: usize) -> Result<AggDef, String
 // ---------------------------------------------------------------- 検証
 
 /// 関数 1 つの検査。値の一意性と使用前の定義、型、ブロック引数、効果を調べる。
-fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
+/// 生成の補助の効果の照らし先: プログラムの中の spawn・枠の new の命令の注釈 (`eff.note`) の uses の和と、panics may が 1 つでもあるか
+/// (信頼の変換 2.2 の 2 の (ii))。
+fn note_union(m: &Module) -> (HashSet<&str>, bool) {
+    let (mut uses, mut may) = (HashSet::new(), false);
+    for i in m.funcs.iter().flat_map(|g| g.blocks.iter().flat_map(|b| b.insts.iter())) {
+        if let Op::EffNote { uses: u, may: y } = &i.op {
+            uses.extend(u.iter().map(String::as_str));
+            may |= *y;
+        }
+    }
+    (uses, may)
+}
+
+/// `g` が公理の表の行で、panic に前提の印 (G4 の除外、決定 S2) が付いているか。鍵と `origin = rt` の組で引く。
+fn premise_panic(g: &Func) -> bool {
+    g.origin == Origin::Rt && matches!(crate::kir_axioms::lookup(&g.key).map(|a| a.panics), Some(crate::kir_axioms::Panics::Premise(_)))
+}
+
+fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<(), String> {
     let fail = |msg: String| Err(format!("{}: {}", f.key, msg));
     if f.blocks.is_empty() {
         return fail("ブロックがない".into());
@@ -2505,7 +2622,10 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
         .filter_map(|i| if let Op::Const(v) = &i.op { Some((i.dst, *v)) } else { None })
         .collect();
     let callees: HashMap<&str, &Func> = m.funcs.iter().map(|g| (g.key.as_str(), g)).collect();
-    let fu: HashSet<&str> = f.uses.iter().map(|s| s.as_str()).collect();
+    // 生成の補助 (表の鍵と `origin = rt` の組) の本体の効果は、自分の宣言ではなく注釈の和と照らす ((ii))。
+    let gen_self = m.is_gen(f);
+    let fu: HashSet<&str> = if gen_self { notes.0.clone() } else { f.uses.iter().map(|s| s.as_str()).collect() };
+    let f_may = if gen_self { notes.1 } else { f.may_panic };
     let check_target = |t: &Target| -> Result<(), String> {
         let b = f.blocks.get(t.0).ok_or_else(|| format!("{}: 移動先 b{} がない", f.key, t.0))?;
         if b.params.len() != t.1.len() {
@@ -2738,6 +2858,18 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         ty_of(*a)?;
                         if i.ty != Ty::Unit {
                             return Err("scope.end の結果は unit のはず".into());
+                        }
+                    }
+                    Op::EffNote { uses, may } => {
+                        if i.ty != Ty::Unit {
+                            return Err("eff.note の結果は unit のはず".into());
+                        }
+                        // 注釈はそれを含む関数の uses と panics に含まれる ((i))。
+                        if let Some(u) = uses.iter().find(|u| !fu.contains(u.as_str())) {
+                            return Err(format!("eff.note の uses {} が関数にない", u));
+                        }
+                        if *may && !f_may {
+                            return Err("panics never の関数の eff.note が panics may".into());
                         }
                     }
                     Op::Carry { a, b } => {
@@ -3076,12 +3208,12 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         }
                         let ok = match kind {
                             FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
                             FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
                         };
-                        if *kind == FsK::OpenBeneath && ty_of(args[0])? != Ty::I32 {
+                        if matches!(kind, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) && ty_of(args[0])? != Ty::I32 {
                             return Err("fs.open_beneath の記述子は i32 のはず".into());
                         }
                         if !ok {
@@ -3268,19 +3400,16 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         if i.ty != g.ret {
                             return Err(format!("{} の戻り値の型が合わない", callee));
                         }
-                        // スレッドの補助の関数 (`ksn.thr.*`、設計_KIR.md 22 章) は、spawn した側のクロージャの効果を呼ぶので、
-                        // 効果と panic の包含は spawn 側 (クロージャの下ろし) で確かめ済みとして、ここでは見ない。
-                        let thr = callee.starts_with("ksn.thr.") || callee.starts_with("ksn.chan.") || callee.starts_with("ksn.atm.");
-                        // 中断の枠の関数 (`ksn.task.*`、`F.new` / `F.poll`) も、呼び出し元の宣言で効果を検査済みとして見ない (設計_KIR.md 26 章)。
-                        let thr = thr || crate::kir_suspend::exempt_uses(callee);
-                        // 生ポインタの null の検査 (`ksn.ptr.check_*`) は `core.ptr.read` / `write` の意味の一部 (意味の基準 U1)。`panics never` の
-                        // 関数でも使えるのは、VM・木走査がもとから null で panic するのと同じ。
-                        let ptr_check = callee.starts_with("ksn.ptr.check_");
-                        if g.may_panic && !f.may_panic && !thr && !ptr_check && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
+                        // 生成の補助の呼び出しは関数単位の包含を見ない。効果は spawn・枠の new の注釈の側で数える ((iii))。
+                        // 名前の接頭辞ではなく、表の鍵の完全一致と `origin = rt` の組で決める (F3d)。
+                        let gen = m.is_gen(g);
+                        // 公理の表の行の panic の前提の印 (スレッドの表の満杯・deadlock・null の検査) は呼び出し元の panics never を崩さない。
+                        if g.may_panic && !f_may && !gen && !premise_panic(g) && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
+                        let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);
                         if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {
-                            if !thr && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") && !f.key.starts_with(STATIC_FN) && !crate::kir_suspend::exempt_uses(&f.key) {
+                            if !gen && !uses_premise && !f.key.starts_with(STATIC_FN) {
                                 return Err(format!("{} の uses {} が呼び出し元にない", callee, u));
                             }
                         }
@@ -3414,7 +3543,7 @@ pub(crate) fn operands(op: &Op) -> Vec<VId> {
         Op::NetSys { args, .. } => args.clone(),
         Op::FsClose { fd } | Op::FsFlush { fd } | Op::FsSync { fd } => vec![*fd],
         Op::FsRead { fd, buf, len } | Op::FsWrite { fd, buf, len } => vec![*fd, *buf, *len],
-        Op::EnvArgCount => vec![],
+        Op::EnvArgCount | Op::EffNote { .. } => vec![],
         Op::EnvArg { index } | Op::EnvVar { name: index } => vec![*index],
         Op::TimeNowNs => vec![],
         Op::RandFill { buf, len, .. } => vec![*buf, *len],
@@ -3518,12 +3647,24 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
     }
     let mut keys = HashSet::new();
+    let notes = note_union(m);
     for f in &m.funcs {
         if !keys.insert(f.key.as_str()) {
             out.push((f.key.clone(), format!("{}: 鍵が重複している", f.key)));
             continue;
         }
-        if let Err(e) = verify_func(m, f) {
+        if f.origin != Origin::Rt && m.gen.binary_search(&f.key).is_ok() {
+            out.push((f.key.clone(), format!("{}: 生成の補助の鍵に origin=rt でない関数がある", f.key)));
+            continue;
+        }
+        // 公理の表の鍵の rt の関数は、表の行 (署名・本体の hash・uses・panic) と合わなければならない (信頼の変換 2.2 の 2 の (i))。
+        if f.origin == Origin::Rt && crate::kir_axioms::lookup(&f.key).is_some() {
+            if let Err(e) = crate::kir_axioms::check(f) {
+                out.push((f.key.clone(), format!("{}: {}", f.key, e)));
+                continue;
+            }
+        }
+        if let Err(e) = verify_func(m, f, &notes) {
             out.push((f.key.clone(), e));
         }
     }
@@ -3568,6 +3709,7 @@ mod tests {
             stack: None,
             ret: Ty::Unit,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![Block {
                 params: vec![(0, Ty::U32)],
                 insts: vec![
@@ -3577,7 +3719,7 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0 };
+        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
         let back = parse_module(&text).expect("parse");
@@ -3624,6 +3766,7 @@ end t.p
             stack: Some(4096),
             ret: Ty::U64,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::U64)],
@@ -3681,6 +3824,108 @@ end t.p
     #[test]
     fn parse_rejects_other_versions() {
         assert!(parse_module("kir 2\n").is_err());
+    }
+
+    /// F3a: 出どころは `origin=stdlib`・`origin=rt` だけを書き、往復で保たれる。`user` は省く形だけが正で、書けば拒む。
+    #[test]
+    fn origin_prints_parses_and_omits_user() {
+        let mut m = sample();
+        m.funcs[0].origin = Origin::Rt;
+        let text = print_module(&m);
+        assert!(text.contains(" origin=rt\n"), "{}", text);
+        let back = parse_module(&text).expect("parse");
+        assert_eq!(back.funcs[0].origin, Origin::Rt);
+        assert_eq!(print_module(&back), text);
+        let user = text.replace(" origin=rt\n", " origin=user\n");
+        assert!(parse_module(&user).is_err());
+        m.funcs[0].origin = Origin::User;
+        assert!(!print_module(&m).contains("origin="));
+    }
+
+    /// F3d の試験の部品: 本体が `body` の命令と `ret %9` の関数の文面 (`%9` は unit の定数)。
+    fn f3d_fn(key: &str, uses: &str, pan: &str, origin: &str, body: &str) -> String {
+        format!("\nfn {key} key={key} uses=[{uses}] panics={pan} stack=- ret=unit{origin}\n  b0():\n{body}    %9: unit = const.unit ()\n    ret %9\nend {key}\n")
+    }
+
+    const LOUD: &str = "\nfn t.loud key=t.loud uses=[io.console] panics=may stack=- ret=unit\n  b0():\n    %0: unit = const.unit ()\n    ret %0\nend t.loud\n";
+
+    fn f3d_errs(gen: &str, funcs: &[String]) -> Vec<(String, String)> {
+        let text = format!("kir 1\n{gen}{}{LOUD}", funcs.concat());
+        verify_module(&parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}")))
+    }
+
+    /// F3d (見本 4a の KIR の側): 利用者の関数は鍵が `.new`・`.poll` で終わっても包含を免れない。以前は名前で免除していた。
+    #[test]
+    fn f3d_user_new_and_poll_keys_are_not_exempt() {
+        for key in ["app.Evil.new", "app.Evil.poll"] {
+            let errs = f3d_errs("", &[f3d_fn(key, "", "never", "", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("panics may の t.loud")), "{:?}", errs);
+            let errs = f3d_errs("", &[f3d_fn(key, "", "may", "", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("uses io.console")), "{:?}", errs);
+        }
+    }
+
+    /// F3d: `ksn.thr.`・`ksn.chan.`・`ksn.atm.`・`ksn.task.` の鍵でも、生成の補助の表にも公理の表にも無い関数は、呼び出し元としても
+    /// 呼ばれる側としても包含を免れない (`origin = rt` でも)。公理の表の鍵は行と照らす。
+    #[test]
+    fn f3d_runtime_prefixes_without_a_table_row_are_not_exempt() {
+        for key in ["ksn.thr.leak", "ksn.chan.leak", "ksn.atm.leak", "ksn.task.leak"] {
+            let errs = f3d_errs("", &[f3d_fn(key, "", "may", " origin=rt", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("uses io.console")), "{:?}", errs);
+            let leak = f3d_fn(key, "io.console", "may", " origin=rt", "    %0: unit = call t.loud()\n");
+            let errs = f3d_errs("", &[leak, f3d_fn("t.main", "", "never", "", &format!("    %0: unit = call {key}()\n"))]);
+            assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains(&format!("panics may の {key}"))), "{:?}", errs);
+        }
+        // 公理の表の鍵は、本体が行と違えば落ちる (panic の前提の印も行と合う関数にだけ効く)。
+        let errs = f3d_errs("", &[f3d_fn("ksn.thr.mlock", "", "may", " origin=rt", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.mlock" && e.contains("表と違う")), "{:?}", errs);
+    }
+
+    /// F3d: 生成の補助 (表の鍵と `origin = rt`) を呼ぶ関数は関数単位の包含を見ず ((iii))、補助の本体は spawn・枠の new の注釈の和と
+    /// 照らし ((ii))、注釈はそれを含む関数の uses と panics に含まれる ((i))。
+    #[test]
+    fn f3d_generated_helpers_are_checked_against_the_effect_notes() {
+        let gen = "gen ksn.thr.exec\n";
+        let exec = |uses: &str| f3d_fn("ksn.thr.exec", uses, "may", " origin=rt", "    %0: unit = call t.loud()\n");
+        let main = |uses: &str, note: &str| f3d_fn("t.main", uses, "may", "", &format!("{note}    %1: unit = call ksn.thr.exec()\n"));
+        let note = "    %0: unit = eff.note uses[io.console] may\n";
+        // 注釈の和が補助の本体を覆い、注釈を含む関数が注釈を覆う: 通る (補助の宣言の uses は照らさない)。
+        let errs = f3d_errs(gen, &[exec(""), main("io.console", note)]);
+        assert!(errs.is_empty(), "{:?}", errs);
+        // (ii) 注釈が無ければ補助の本体の効果は覆われない。
+        let errs = f3d_errs(gen, &[exec("io.console"), main("io.console", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.exec" && e.contains("t.loud")), "{:?}", errs);
+        let errs = f3d_errs(gen, &[exec("io.console"), main("io.console", "    %0: unit = eff.note uses[] may
+")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.exec" && e.contains("uses io.console")), "{:?}", errs);
+        // (i) 注釈を含む関数が注釈の uses を持たない。
+        let errs = f3d_errs(gen, &[exec(""), main("", note)]);
+        assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains("eff.note の uses io.console")), "{:?}", errs);
+        // 部分モジュール (`ksn kir t.join` の形): 注釈を持つ t.main を落としても、注釈の和は `ksn.notes` に残り照らせる。
+        let join = f3d_fn("t.join", "", "never", "", "    %0: unit = call ksn.thr.exec()
+");
+        let text = format!("kir 1
+{gen}{}{}{}{LOUD}", exec(""), join, main("io.console", note));
+        let part = parse_module(&text).expect("parse").reachable("t.join");
+        assert!(part.find("t.main").is_none() && part.find("ksn.notes").is_some());
+        assert!(verify_module(&part).is_empty(), "{:?}", verify_module(&part));
+        assert_eq!(print_module(&parse_module(&print_module(&part)).expect("往復")), print_module(&part));
+        // 表に無ければ同じ鍵でも生成の補助ではない ((iii) の免除は表の鍵の完全一致で決まる)。
+        let errs = f3d_errs("", &[exec("io.console"), main("", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains("uses io.console")), "{:?}", errs);
+    }
+
+    /// F3d: 公理の表の uses の前提 (`ksn.chan.grow`) と panic の前提の印は表の行の印で効き、表に無い鍵には効かない。
+    #[test]
+    fn f3d_premises_come_from_the_axiom_table() {
+        assert!(crate::kir_axioms::uses_premise("ksn.chan.grow") && !crate::kir_axioms::uses_premise("ksn.chan.leak"));
+        let pan = |k: &str| crate::kir_axioms::lookup(k).map(|a| a.panics != crate::kir_axioms::Panics::Never);
+        assert_eq!(pan("ksn.thr.mlock"), Some(true));
+        assert_eq!(pan("ksn.thr.unlock"), Some(false));
+        let f = |key: &str, origin: Origin| Func { key: key.into(), fqn: key.into(), origin, ..sample().funcs[0].clone() };
+        assert!(premise_panic(&f("ksn.ptr.check_read", Origin::Rt)));
+        assert!(!premise_panic(&f("ksn.ptr.check_read", Origin::User)));
+        assert!(!premise_panic(&f("ksn.ptr.check_other", Origin::Rt)));
     }
 
     #[test]
@@ -3749,6 +3994,7 @@ end t.p
             stack: None,
             ret: Ty::I32,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![Block {
                 params: vec![(0, Ty::I32)],
                 insts: vec![
@@ -3761,7 +4007,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0 }
+        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![] }
     }
 
     #[test]
@@ -3879,6 +4125,7 @@ end t.c
             stack: None,
             ret: Ty::Res(Pay::U16, Pay::U16),
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::Bool)],
@@ -3906,7 +4153,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0 }
+        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] }
     }
 
     #[test]

@@ -2398,3 +2398,85 @@ end t.str_mk
     assert_eq!(k.status.code(), Some(0), "kir t.str_mk\n{}", text(&k.stderr));
     assert_eq!(text(&k.stdout).trim(), "5", "kir value of t.str_mk");
 }
+
+/// F3a: KIR の関数は出どころ (`origin`) を持ち、文面では標準ライブラリの関数に `origin=stdlib`、下ろしが作る補助に `origin=rt` を書き、
+/// 利用者の関数には書かない。`ksn kir` は出した文面を読み直して同じになることも確かめる (往復)。
+#[test]
+fn kir_functions_carry_their_origin() {
+    let body = "fn t.main() -> () uses [] panics never\n    ()\nend t.main\n\nfn t.f(a: std.string.String, b: std.string.String) -> bool uses [alloc] panics may\n    let mut v: std.vec.Vec<u32> = std.vec.Vec.new()\n    core.mem.drop(v.push(1u32))\n    a < b\nend t.f\n";
+    let t = Tmp::new("t.origin", body);
+    let k = run(&["kir", "t.f"], &t.0);
+    assert_eq!(k.status.code(), Some(0), "kir\n{}{}", text(&k.stdout), text(&k.stderr));
+    let out = text(&k.stdout);
+    let head = |name: &str| out.lines().find(|l| l.starts_with(&format!("fn {} ", name))).unwrap_or_else(|| panic!("{} が無い\n{}", name, out)).to_string();
+    assert!(head("alloc.vec.Vec.push").ends_with(" origin=stdlib"), "{}", out);
+    assert!(head("ksn.bs.cmp").ends_with(" origin=rt"), "{}", out);
+    assert!(!head("t.f").contains("origin="), "{}", out);
+}
+
+/// 段 1a の F3b: 下ろしが作る実行時の補助の効果は、9 個の効果を全部並べた偽の値ではなく本当の効果になる。固定の補助は公理の表
+/// (kir_axioms.rs) の uses と panics を持ち、生成の補助 (exec・join) は入口 (site) の効果の和を持つ。
+#[test]
+fn fixed_runtime_helpers_carry_their_real_effects() {
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let t = Tmp::new("t.axioms", &body);
+    let k = run(&["kir", "t.main"], &t.0);
+    assert_eq!(k.status.code(), Some(0), "kir
+{}{}", text(&k.stdout), text(&k.stderr));
+    let out = text(&k.stdout);
+    let head = |name: &str| out.lines().find(|l| l.starts_with(&format!("fn {} ", name))).unwrap_or_else(|| panic!("{} が無い
+{}", name, out)).to_string();
+    assert!(head("ksn.thr.lock").contains(" uses=[] panics=never "), "{}", out);
+    assert!(head("ksn.thr.mlock").contains(" uses=[] panics=may "), "{}", out);
+    assert!(head("ksn.thr.new").contains(" uses=[alloc] panics=may "), "{}", out);
+    assert!(head("ksn.thr.start").contains(" uses=[thread] panics=never "), "{}", out);
+    assert!(head("ksn.thr.exec").contains(" uses=[alloc,thread] "), "{}", out);
+    assert!(head("ksn.thr.join").contains(" uses=[alloc,thread] "), "{}", out);
+    // `ksn.notes` は部分モジュールが落とした関数の注釈の和を持つ入れ物で、補助ではない (F3d)。
+    assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && !l.starts_with("fn ksn.notes ") && l.contains("io.net")), "{}", out);
+}
+
+/// F3c: 閉包・タスクの効果を、spawn と枠の new の命令の前の注釈 `eff.note` に値で書き、下ろしが作る生成の補助
+/// (`ksn.thr.exec`・`ksn.thr.site.*`・枠の `.new`・`.poll` など) の鍵をモジュールの `gen` の表に載せる。最適化 (`--opt`) でも注釈は消えない。
+#[test]
+fn spawn_and_frame_new_carry_effect_notes() {
+    let kir_lines = |t: &Tmp, opt: bool| -> Vec<String> {
+        let mut args = vec!["kir", "t.main"];
+        if opt {
+            args.push("--opt");
+        }
+        let k = run(&args, &t.0);
+        assert_eq!(k.status.code(), Some(0), "kir\n{}{}", text(&k.stdout), text(&k.stderr));
+        text(&k.stdout).lines().map(|l| l.trim().to_string()).collect()
+    };
+    let note_before = |ls: &[String], call: &str| {
+        let at = ls.iter().position(|l| l.contains(call)).unwrap_or_else(|| panic!("{} が無い\n{}", call, ls.join("\n")));
+        assert!(ls[at - 1].contains("= eff.note uses["), "{} の前に eff.note が無い\n{}", call, ls.join("\n"));
+    };
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let t = Tmp::new("t.effnote_thr", &body);
+    for opt in [false, true] {
+        let ls = kir_lines(&t, opt);
+        note_before(&ls, "call ksn.thr.start(");
+        assert!(ls.iter().any(|l| l == "gen ksn.thr.exec") && ls.iter().any(|l| l.starts_with("gen ksn.thr.site.")), "{}", ls.join("\n"));
+        assert!(!ls.iter().any(|l| l == "gen ksn.thr.lock"), "固定の補助は公理の表の側\n{}", ls.join("\n"));
+    }
+    let t = Tmp::new(
+        "t.effnote_task",
+        "fn t.work() -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    7u32\nend t.work\n\nfn t.main() -> () uses [io.console, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work()\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
+    );
+    // `--opt` は async のプログラムで以前から通らない (小さな関数のインライン化が panics never の poll に panic を入れる) ので、最適化なしだけ見る。
+    {
+        let ls = kir_lines(&t, false);
+        let news: Vec<&String> = ls.iter().filter(|l| l.contains(" = call t.main#c") && l.contains(".new(")).collect();
+        assert_eq!(news.len(), 2, "{}", ls.join("\n"));
+        for n in news {
+            let call = n.split(" = ").nth(1).unwrap().to_string();
+            note_before(&ls, &call);
+        }
+        note_before(&ls, "call t.work.new(");
+        assert!(ls.iter().any(|l| l == "gen t.work.new") && ls.iter().any(|l| l == "gen t.work.poll"), "{}", ls.join("\n"));
+    }
+    let o = run(&["run"], &t.0);
+    assert_eq!(text(&o.stdout), "ok\n", "{}", text(&o.stderr));
+}

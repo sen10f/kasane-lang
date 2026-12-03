@@ -569,7 +569,7 @@ fn wasm_unsupported(ir: &str, wasi: bool) -> Option<String> {
         "std.net (ソケット) は wasm32 では未対応"
     } else if has("@ksn_rt_sys_proc_") {
         "std.process (外部コマンド) は wasm32 では未対応"
-    } else if !wasi && (has("@ksn_rt_sys_open(") || has("@ksn_rt_sys_exists(") || has("@ksn_rt_sys_remove(") || has("@ksn_rt_sys_rename(") || has("@ksn_rt_sys_stat(") || has("@ksn_rt_sys_readdir(") || has("@ksn_rt_sys_opendir(") || has("@ksn_rt_sys_openbeneath(") || has("@ksn_rt_sys_fstat(")) {
+    } else if !wasi && (has("@ksn_rt_sys_open(") || has("@ksn_rt_sys_exists(") || has("@ksn_rt_sys_remove(") || has("@ksn_rt_sys_rename(") || has("@ksn_rt_sys_stat(") || has("@ksn_rt_sys_readdir(") || has("@ksn_rt_sys_opendir(") || has("@ksn_rt_sys_openbeneath(") || has("@ksn_rt_sys_writebeneath(") || has("@ksn_rt_sys_fstat(")) {
         "std.fs (ファイル) は wasm32 では未対応"
     } else if !wasi && (has("@ksn_rt_sys_arg") || has("@ksn_rt_sys_var(")) {
         "std.env・引数 (ホストの環境) は wasm32 では未対応"
@@ -1083,6 +1083,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         cx.decls.insert("declare i64 @ksn_rt_sys_readdir(ptr, i64, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_opendir(ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_openbeneath(i32, ptr, i64, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_writebeneath(i32, ptr, i64, i32, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_fstat(i32, i32, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_read(i32, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_write(i32, ptr, i64, i32*)".to_string());
@@ -3010,7 +3011,7 @@ impl<'a> Fe<'a> {
                     self.line(format!("{} = load {}, ptr {}, align 1", d, mt, pv));
                 }
             }
-            Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } => {}
+            Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } | Op::EffNote { .. } => {}
             Op::AsShared(p) | Op::Reborrow(p) | Op::Borrow { a: p, .. } => {
                 let pv = self.r(*p);
                 self.line(format!("{} = getelementptr i8, ptr {}, i64 0", d, pv));
@@ -3402,6 +3403,11 @@ impl<'a> Fe<'a> {
                     FsK::OpenBeneath => {
                         let dirfd = self.r(args[0]);
                         self.t(format!("call i64 @ksn_rt_sys_openbeneath(i32 {}, ptr {}, i64 {}, ptr {})", dirfd, pl[0].0, pl[0].1, ep))
+                    }
+                    FsK::CreateBeneath | FsK::AppendBeneath => {
+                        let dirfd = self.r(args[0]);
+                        let app = matches!(kind, FsK::AppendBeneath) as i32;
+                        self.t(format!("call i64 @ksn_rt_sys_writebeneath(i32 {}, ptr {}, i64 {}, i32 {}, ptr {})", dirfd, pl[0].0, pl[0].1, app, ep))
                     }
                     FsK::FStat => {
                         let fd = self.r(args[0]);

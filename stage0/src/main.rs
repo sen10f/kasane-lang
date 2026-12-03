@@ -29,6 +29,7 @@ mod registry;
 mod infer;
 mod fmath;
 mod kir;
+mod kir_axioms;
 mod kir_borrowck;
 mod kir_exec;
 mod assets;

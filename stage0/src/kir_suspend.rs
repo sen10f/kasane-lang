@@ -51,13 +51,6 @@ pub const WORKER: &str = "ksn.task.worker_main";
 pub const FINISH: &str = "ksn.task.finish";
 /// 枠の番地 (タスク `i`)、タスクの id の数。`join_task` の結果の読み出しに使う。
 pub const FP: &str = "ksn.task.fp";
-/// 名前が `ksn.task.` で始まる、または `.new` / `.poll` で終わる関数の呼び出しは、呼び出し元の `uses` と照合しない。
-/// 枠の関数の効果は、呼び出し元の宣言 (閉包の `uses` や `block_on` の `E`) で既に検査してあり、KIR の検査は
-/// 生成した関数どうしの照合を要求しないため (`kir::verify_func` が使う)。
-pub fn exempt_uses(key: &str) -> bool {
-    key.starts_with("ksn.task.") || key.ends_with(".new") || key.ends_with(".poll")
-}
-
 fn align8(n: u32) -> u32 {
     n.div_ceil(8) * 8
 }
@@ -147,6 +140,7 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         stack: None,
         ret,
         link: None,
+        origin: kir::Origin::Rt,
         blocks,
     };
     // 書く: %0 = 枠の番地、%1 = 値。
@@ -431,8 +425,8 @@ pub struct Parts {
     pub pending: Func,
 }
 
-/// 関数 `f` の枠の形 (`new` / `poll` / 包み) を作る。`susp` は中断しうる関数の鍵 (葉を含む)。
-pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<String>) -> Result<Parts, String> {
+/// 関数 `f` の枠の形 (`new` / `poll` / 包み) を作る。`susp` は中断しうる関数の鍵 (葉を含む) → その効果 (`uses`・`may`。枠の new の前の注釈に書く)。
+pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<String, (Vec<String>, bool)>) -> Result<Parts, String> {
     let err = |m: String| format!("{}: {}", f.key, m);
     if f.blocks.is_empty() {
         return Err(err("ブロックがない".into()));
@@ -494,7 +488,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
     }
 
     // 中断点の数 (E の段の数)。
-    let is_site = |i: &Inst| matches!(&i.op, Op::Call { callee, .. } if susp.contains(callee));
+    let is_site = |i: &Inst| matches!(&i.op, Op::Call { callee, .. } if susp.contains_key(callee));
     let m: usize = orig.iter().map(|(_, ins, _)| ins.iter().filter(|i| is_site(i)).count()).sum();
 
     // 固定の並び: E_0..E_m (状態の判定)、UNREACH (m+1)、R_0..R_m (再開。R_0 は開始)。元のブロックの先頭は m+2+m+1 以降。
@@ -525,6 +519,8 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             if let (Op::Call { callee, args }, true) = (&i.op, is_site(i)) {
                 j += 1;
                 let ch = g.fresh(Ty::Ptr);
+                let (uses, may) = susp[callee].clone();
+                drs[cur].insts.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses, may } });
                 drs[cur].insts.push(Inst { dst: ch, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", callee), args: args.clone() } });
                 let chw = g.fresh(Ty::Ptr);
                 let w = drs.len();
@@ -689,6 +685,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret: Ty::Ptr,
             link: None,
+            origin: kir::Origin::Rt,
             blocks: vec![Block { params: f.params().to_vec(), insts: ins, term: Term::Ret(fpn) }],
         }
     };
@@ -705,6 +702,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
         stack: None,
         ret: Ty::Bool,
         link: None,
+        origin: kir::Origin::Rt,
         blocks: cv.blocks,
     };
     // 元の鍵の関数: 枠を作って、一度だけ進め、結果を取り出して解放する (中断しない実行の形)。
@@ -733,6 +731,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
         let mut b0 = vec![];
         let fpw = g.fresh(Ty::Ptr);
         let okw = g.fresh(Ty::Bool);
+        b0.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses: f.uses.clone(), may: f.may_panic } });
         b0.push(Inst { dst: fpw, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", f.key), args: params.iter().map(|p| p.0).collect() } });
         b0.push(Inst { dst: okw, ty: Ty::Bool, op: Op::Call { callee: format!("{}.poll", f.key), args: vec![fpw] } });
         let mut blocks = vec![Block { params, insts: b0, term: Term::BrIf(okw, (1, vec![fpw]), (2, vec![fpw])) }];
@@ -745,6 +744,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: f.stack,
             ret,
             link: None,
+            origin: f.origin,
             blocks,
         }
     };
@@ -764,6 +764,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret,
             link: None,
+            origin: kir::Origin::Rt,
             blocks,
         }
     };
@@ -782,6 +783,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret: Ty::Bool,
             link: None,
+            origin: kir::Origin::Rt,
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };
@@ -791,7 +793,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
 /// 戻り値は、変換を通した関数の列と、変換できなかった関数 (鍵と理由)。
 pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
-    let susp: HashSet<String> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == "suspend")).map(|f| f.key.clone()).collect();
+    let susp: HashMap<String, (Vec<String>, bool)> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == "suspend")).map(|f| (f.key.clone(), (f.uses.clone(), f.may_panic))).collect();
     let task_keys: HashSet<&str> = tasks.iter().map(|s| s.as_str()).collect();
     let targets = |f: &Func| -> bool {
         let is_susp = f.uses.iter().any(|u| u == "suspend");
@@ -845,6 +847,9 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
                 } else {
                     out.push(f);
                 }
+                // 枠の new・poll は生成の補助 (鍵の完全一致の表に載せる。F3c)。
+                m.gen.push(p.new.key.clone());
+                m.gen.push(p.poll.key.clone());
                 out.push(p.new);
                 out.push(p.poll);
             }
@@ -862,6 +867,8 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
         }
     }
     m.funcs = out;
+    m.gen.sort();
+    m.gen.dedup();
     fails
 }
 
@@ -889,7 +896,7 @@ fn collect_wrapped(t: Ty, opts: &mut Vec<Ty>, ress: &mut Vec<Ty>) {
 /// タスクの番号を `ksn.task.dispatch` が引くための表 (番号 → 本体の `.poll`) の KIR テキスト。
 fn dispatch_text(tasks: &[(u32, String)]) -> String {
     let mut s = String::new();
-    s.push_str("fn ksn.task.dispatch key=ksn.task.dispatch uses=[alloc,suspend] panics=may stack=- ret=bool\n");
+    s.push_str("fn ksn.task.dispatch key=ksn.task.dispatch uses=[alloc,suspend] panics=may stack=- ret=bool origin=rt\n");
     let n = tasks.len();
     if n == 0 {
         s.push_str("  b0(%0: u32, %1: ptr):\n    %2: bool = const.bool false\n    ret %2\nend ksn.task.dispatch\n");
@@ -979,7 +986,10 @@ end t.main
     fn module_of(src: &str, tasks: &[(u32, &str)]) -> Module {
         let mut m = kir::parse_module(src).expect("KIR が読める");
         let ts: Vec<(u32, String)> = tasks.iter().map(|(n, k)| (*n, k.to_string())).collect();
-        m.funcs.extend(exec_funcs(&ts).expect("実行器が読める"));
+        let ex = exec_funcs(&ts).expect("実行器が読める");
+        // 実行器は生成の補助の表に載る (下ろしでは kir_lower_task::finish が載せる)。
+        m.gen.extend(ex.iter().map(|f| f.key.clone()));
+        m.funcs.extend(ex);
         let names: Vec<String> = tasks.iter().map(|(_, k)| k.to_string()).collect();
         let fails = transform(&mut m, &names);
         assert!(fails.is_empty(), "{:?}", fails);
@@ -988,7 +998,10 @@ end t.main
 
     #[test]
     fn exec_text_parses_and_verifies() {
-        let m = Module { funcs: exec_funcs(&[]).expect("実行器が読める"), aggs: vec![], depth: 0 };
+        let funcs = exec_funcs(&[]).expect("実行器が読める");
+        let mut gen: Vec<String> = funcs.iter().map(|f| f.key.clone()).collect();
+        gen.sort();
+        let m = Module { funcs, aggs: vec![], depth: 0, gen };
         let bad = kir::verify_module(&m);
         assert!(bad.is_empty(), "{:?}", bad);
     }

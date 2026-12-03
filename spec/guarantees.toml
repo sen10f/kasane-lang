@@ -43,7 +43,7 @@ id = "G2"
 name = "能力の上界"
 scope = "プログラム全体。上界は (a) 検証した葉の和、(b) 全権の印のパッケージと extern の申告の葉、(c) 実行時の基本表、(d) panic と入口の Err の 1 回 1 件の書き出し、(e) 標準ライブラリの公理、の和。全権の印が入口から届くときは「全部 (X 経由)」"
 not_guaranteed = "同じ効果の中の振る舞いの変化 (送り先のすり替えなど)。全権の印のパッケージの中身と申告の正しさ"
-strength = { now = "前段 (前提つき: 名前による免除 (X.new・ksn.thr.*・ksn.task.*・CONST_FN・STATIC_FN))", stage3 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", stage5 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))", stage6 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))" }
+strength = { now = "前段 (前提つき: CONST_FN・STATIC_FN の免除、公理の表の前提の印 (panic と ksn.chan.grow の uses)、生成の補助の効果の注釈)", stage3 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", stage5 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))", stage6 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))" }
 tests = [
   "tast_effects.rs::effect_rules_reject_every_unsound_effect_case",
   "check_diag.rs::pub_functions_must_declare_effects",
@@ -84,9 +84,14 @@ tests = [
   "trust_policy.rs::g3_widening_from_a_person_approval_is_gated_even_inside_the_policy",
   "check_diag.rs::t7_extern_link_names_c_m_or_a_native_library",
   "native_link.rs::t7_link_names_are_scoped_to_the_declaring_package",
+  "kir_lower.rs::kir_functions_carry_their_origin",
+  "kir_lower.rs::fixed_runtime_helpers_carry_their_real_effects",
+  "kir_lower.rs::spawn_and_frame_new_carry_effect_notes",
+  "sec_deps.rs::f3c_user_function_on_a_frame_helper_key_is_rejected",
+  "sec_deps.rs::f3d_user_new_key_does_not_hide_effects",
 ]
 status = "一部"
-reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠しは試験が無い (段 1a の F3 で止める)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、人の承認を AI が代わりに打つことは止まらない (G3 の後で決める)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない"
+reason = "依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、人の承認を AI が代わりに打つことは止まらない (G3 の後で決める)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない。KIR の関数は出どころ (origin: user・stdlib・rt) を持ち (F3a)、KIR の検査 (verify_module) は免除を名前の前置きでなく表引きで決める (F3d)。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) の行 (署名・本体の hash・uses・panic) と鍵と origin = rt の組で照らし、呼び出し元で免除するのは行の前提の印 (panic: スレッドの表の満杯・ロックの deadlock・null の検査。uses: ksn.chan.grow の alloc は通路の作成で受けた割り当て器による) だけ。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前の効果の注釈 eff.note (F3c) と照らす: 注釈はそれを含む関数の uses と panics に含まれ、補助の本体の効果は注釈の和に含まれ、補助を呼ぶ関数は関数単位の包含を見ない (部分モジュールは落とした関数の注釈の和を ksn.notes に移して保つ)。残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)。KIR の側の試験は kir.rs の単体試験 f3d_* (stage0/tests に無いので tests に載せない)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる"
 
 [[guarantee]]
 id = "G3"
@@ -142,7 +147,7 @@ id = "G6"
 name = "決定性"
 scope = "単相化の後の uses が [] か [alloc] だけで、全権の印の面を使わず、全権のパッケージを推移的に呼ばない関数。確保がすべて成功する実行について、同じバイナリ・同じ的の上で"
 not_guaranteed = "的をまたいだ決定性。番地の値そのもの"
-strength = { now = "前段 (前提つき: G2 と同じ名前による免除)", stage3 = "検算 (前提つき: G2 と同じ免除)", stage5 = "検算 (前提つき: G2 の最終と同じ前提)", stage6 = "検算 (前提つき: G2 の最終と同じ前提)" }
+strength = { now = "前段 (前提つき: G2 と同じ前提)", stage3 = "検算 (前提つき: G2 と同じ免除)", stage5 = "検算 (前提つき: G2 の最終と同じ前提)", stage6 = "検算 (前提つき: G2 の最終と同じ前提)" }
 tests = []
 status = "未"
 reason = "決定性は効果の検査からの帰結として主張していて、対象の関数を同じ引数で 2 回走らせて結果を比べる試験は無い"
@@ -215,7 +220,7 @@ reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバ
 [[guarantee]]
 id = "G11"
 name = "資源の漏れなし"
-scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir (段 1a で足す)・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
+scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
 not_guaranteed = "panic・102・std.process.exit・abort で終わる経路の close と子の wait。止まらない経路で持ち続ける取っ手。Stdin・Stdout・Stderr。全権の印のパッケージと extern の取っ手。close が誤りを返したときの永続"
 strength = { now = "前段 (前提つき: 標準ライブラリの公理。消費する関数が解放すること)", stage3 = "前段 (前提つき: 標準ライブラリの公理)", stage5 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)", stage6 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)" }
 tests = [
@@ -223,9 +228,11 @@ tests = [
   "check_borrow.rs::linear_ok_cases_pass_check",
   "check_diag.rs::std_fs_does_not_leak_descriptors_in_a_native_loop",
   "check_diag.rs::std_net_does_not_leak_descriptors_in_a_native_loop",
+  "fs_rooted.rs::write_dir_is_a_separate_linear_type_that_cannot_be_forged",
+  "fs_rooted.rs::write_dir_writes_only_beneath_and_agrees_between_vm_and_native",
 ]
 status = "一部"
-reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・UdpSocket・VM の分が無い。取っ手の型の表と .sig の照合 (段 1a)、KIR の消費の表と .sig の照合 (段 1c) も無い"
+reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の表と .sig の照合 (段 1c) も無い (取っ手の型の表 [handles] と .sig の linear の照合は段 1a で入れた)"
 
 [[guarantee]]
 id = "G12"
@@ -256,3 +263,9 @@ strength = { now = "未", stage3 = "fail-stop (前提つき: Linux カーネル�
 tests = []
 status = "未"
 reason = "Landlock・seccomp の許可表の生成と差し込みがまだ無い (段 2 の直後)"
+
+# G11 の取っ手の型の表 (段 1a、設計_信頼の変換.md 2.11)。check_guarantees.py が、linear の型は spec/stdlib で linear と宣言されていること、
+# excluded の型は linear でなく理由があることを照らす。std に OS の取っ手の型を足したらここにも足す。
+[handles]
+linear = ["std.fs.File", "std.fs.Dir", "std.fs.WriteDir", "std.net.TcpStream", "std.net.TcpListener", "std.net.UdpSocket", "std.tls.TlsStream", "std.tls.TlsAcceptor", "std.process.Child", "std.process.Command", "std.thread.JoinHandle"]
+excluded = { "std.io.Stdin" = "プロセスで共有する標準の流れで、閉じない", "std.io.Stdout" = "プロセスで共有する標準の流れで、閉じない", "std.io.Stderr" = "プロセスで共有する標準の流れで、閉じない" }

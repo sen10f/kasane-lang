@@ -738,7 +738,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     names.dedup();
     for name in names {
         if let Some(f) = atm_fn(&name) {
-            ok.push((f, BTreeSet::new()));
+            ok.push((crate::kir_axioms::stamp(f), BTreeSet::new()));
         }
     }
     // 単調時計と sleep (KIR の本体は `TimeNowNs` を使う。LLVM では `ksn_rt_sys_now_ns` / `ksn_rt_sys_sleep_ms` に差し替える)。
