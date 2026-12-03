@@ -27,7 +27,7 @@ pub const HELP: &[(&str, &str, &str, &str)] = &[
     ("dap", "ksn dap", "Run the debug adapter on stdin/stdout.", "ksn dap"),
     ("kir", "ksn kir <FQN> [--opt] [--run|--native <args>... | --llvm]", "Show or run the KIR of a function.", "ksn kir demo.main --llvm"),
     ("update", "ksn update [<dep>]", "Update dependencies.", "ksn update"),
-    ("lock", "ksn lock --accept <dep>[@<token>]... | --accept --all | --diff | --upgrade", "Manage kasane.lock. A widening, a changed [trusted] surface or a new full-power mark needs the <dep>@<token> that --diff prints (the bare name and --all are refused).", "ksn lock --diff"),
+    ("lock", "ksn lock --accept <dep>[@<token>]... | --accept --all | --diff | --upgrade", "Manage kasane.lock. A widening, a changed [trusted] surface or a new full-power mark needs the <dep>@<token> that --diff prints (the bare name and --all are refused); accepting with the token also writes the current surface hash into the [trusted] items a person wrote (pending {} or expired).", "ksn lock --diff"),
     ("vendor", "ksn vendor", "Copy dependencies into the package.", "ksn vendor"),
     ("git", "ksn git tags <url>", "Git helpers.", "ksn git tags https://example.com/x.git"),
     ("registry", "ksn registry index <registry> <name> [--offline]", "Registry helpers.", "ksn registry index ./reg demo"),

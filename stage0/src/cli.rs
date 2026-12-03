@@ -646,10 +646,10 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
         Some(Some(Some(h))) if h == cur => return None,
         Some(Some(Some(h))) => {
             let at = c.toml_text.lines().enumerate().skip_while(|(_, t)| *t != "[trusted]").find(|(_, t)| t.starts_with(&format!("{} = ", dn))).map_or(1, |(i, _)| i + 1);
-            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = review the surface with `ksn lock --diff`, then a person rewrites the hash in [trusted], e.g. `{}` (`ksn fix` does not write it)", dn, item, item, h, cur, lock_surface_diff(c.root, c.dp, item), line), Some("kasane.toml"), at, 1, true);
+            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = a person reviews the surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`), which rewrites the hash in [trusted]: `{}` (`ksn fix` and the LSP do not write it)", dn, item, item, h, cur, lock_surface_diff(c.root, c.dp, item), dn, line), Some("kasane.toml"), at, 1, true);
             format!("the {} approval of dependency `{}` in the root kasane.toml [trusted] expired (E9063)", item, dn)
         }
-        Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): review its {} surface with `ksn lock --diff`, then a person approves it as `{}`", dn, item, item, line),
+        Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): a person reviews its {} surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>` writes the hash: `{}`)", dn, item, item, dn, line),
         Some(None) => format!("the root kasane.toml [trusted] entry of dependency `{}` has no `{}` approval: {} only when a person approves the {} surface, e.g. `{}` (`ksn fix` does not write it). {}", dn, item, what, item, line, safer),
         None => format!("dependency `{}` is not in the root kasane.toml [trusted]: {} only when a person approves the {} surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it). {}", dn, what, item, line, safer),
     })
@@ -668,17 +668,30 @@ fn lock_surface_diff(root: &Package, dp: &Package, item: &str) -> String {
             _ => uns,
         })
     });
-    let (label, what) = match item {
+    let (label, what) = surface_label(item);
+    let Some(old) = rec else { return format!("\n   (kasane.lock has no record of its {})", what) };
+    surface_lines(label, &old, &surface_now(dp, item))
+}
+
+fn surface_label(item: &str) -> (&'static str, &'static str) {
+    match item {
         "link" => ("extern", "extern declarations"),
         "native" => ("native library", "[native] libraries"),
         _ => ("unsafe module", "[unsafe] modules"),
-    };
-    let Some(old) = rec else { return format!("\n   (kasane.lock has no record of its {})", what) };
-    let new = match item {
-        "link" => externs(crate::lockapi::api_of(dp)),
+    }
+}
+
+/// 依存の今の面の中身: `[unsafe] modules` (unsafe)・extern のヘッダ (link)・`native_libs` (native)。
+fn surface_now(dp: &Package, item: &str) -> Vec<String> {
+    match item {
+        "link" => crate::lockapi::api_of(dp).into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect(),
         "native" => crate::lockapi::native_of(dp),
         _ => crate::lockapi::unsafe_of(dp),
-    };
+    }
+}
+
+/// `old` から `new` への差の行 (`-`・`+`)。承認待ちの `{}` には `old` を空にして全文を出す (S5・G2)。
+fn surface_lines(label: &str, old: &[String], new: &[String]) -> String {
     let mut out = String::new();
     for m in old.iter().filter(|m| !new.contains(m)) {
         out += &format!("\n   - {} {}", label, m);
@@ -3965,19 +3978,21 @@ fn cmd_lock(args: &[String]) -> i32 {
     let now_marks = crate::unsafe_report::full_power(&pkg, &deps);
     let mut changed = false;
     let mut refused: Vec<String> = vec![];
+    let mut writes: Vec<(String, String, String)> = vec![];
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
         let mut lines: Vec<(String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
             Some((o, ou, on)) => crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2),
             None => vec![("note".into(), format!("{}: no recorded api; will record {} definitions", dp.name, now.0.len()))],
         };
-        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063)。承認は人が `[trusted]` を書き直すまで失効したまま。
+        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063) と承認待ちの `{}` (S5。面の全文を出す)。
+        // どちらもトークンでの承認が `[trusted]` に今の hash を書く (G2)。
         let cur = surface_of(dp);
         for item in ["link", "native", "unsafe"] {
-            if let (Some(Some(h)), Some(c)) = (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
-                if h != c {
-                    lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}{}", dp.name, item, h, c, lock_surface_diff(&pkg, dp, item))));
-                }
+            match (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
+                (Some(Some(h)), Some(c)) if h != c => lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}{}", dp.name, item, h, c, lock_surface_diff(&pkg, dp, item)))),
+                (Some(None), Some(c)) => lines.push(("pending".into(), format!("{}: the {} surface awaits approval in the root [trusted] (`{} = {{}}`): {}{}", dp.name, item, item, c, surface_lines(surface_label(item).0, &[], &surface_now(dp, item))))),
+                _ => {}
             }
         }
         // 全権の印と経由の増加 (前は lock の記録から求める)。
@@ -4010,14 +4025,23 @@ fn cmd_lock(args: &[String]) -> i32 {
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
         h.update(format!("{:?}", cur).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
-        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063");
+        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063" || c == "pending");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             println!("{}@{}: to accept ({}): `ksn lock --accept {}@{}`", dp.name, token, why, dp.name, token);
         }
         match given.get(&dp.name) {
             Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
-            None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            // G2: トークンでの承認は、人が書いた `[trusted]` の項目 (失効・承認待ち) に今の面の hash を書く。名前と項目は足さない。
+            Some(_) if accept_flag => {
+                for (item, h) in &cur {
+                    let at = format!("{}: the {} surface", dp.name, item);
+                    if h.starts_with("sha256:") && lines.iter().any(|(c, m)| (c == "E9063" || c == "pending") && m.starts_with(&at)) {
+                        writes.push((dp.name.clone(), item.clone(), h.clone()));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -4034,10 +4058,32 @@ fn cmd_lock(args: &[String]) -> i32 {
     let accept: Vec<String> = if upgrade && !accept_flag { vec![] } else { targets };
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
     let lock_version = if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 };
-    match write_lock_v2(&root, &deps, &old, Some("\u{0}"), &accept, lock_version) {
+    match write_lock_v2(&root, &deps, &old, Some("\u{0}"), &accept, lock_version).and_then(|_| write_trusted(&root, &writes)) {
         Ok(()) => 0,
         Err(e) => fail(e),
     }
+}
+
+/// G2: 根の kasane.toml の `[trusted]` の項目に、承認した面の hash を書く (tomlstrict の正規形で、コメントを保ち、
+/// 一時ファイルからの rename で原子的に)。書くのは `ksn lock --accept 依存@<トークン>` だけ (`ksn fix` と LSP は書かない)。
+fn write_trusted(root: &Path, writes: &[(String, String, String)]) -> Result<(), ProjectError> {
+    if writes.is_empty() {
+        return Ok(());
+    }
+    let bad = |m: String| ProjectError { code: "E9019".into(), msg: m };
+    let path = root.join("kasane.toml");
+    let raw = fs::read_to_string(&path).map_err(|e| bad(format!("cannot read kasane.toml: {}", e)))?;
+    let mut v: toml::Value = raw.parse().map_err(|e| bad(format!("cannot parse kasane.toml: {}", e)))?;
+    for (dn, item, h) in writes {
+        if let Some(t) = v.get_mut("trusted").and_then(|t| t.get_mut(dn)).and_then(|t| t.get_mut(item)).and_then(|t| t.as_table_mut()) {
+            t.insert("hash".into(), toml::Value::String(h.clone()));
+        }
+    }
+    let tmp = root.join(format!("kasane.toml.tmp{}", std::process::id()));
+    fs::write(&tmp, crate::tomlstrict::emit_manifest_from(&v, &raw)).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        bad(format!("cannot write kasane.toml: {}", e))
+    })
 }
 
 /// `ksn vendor`: git 依存 (推移的なものを含む) を取得元から取り直し、`vendor/<名前>/` に複製する。

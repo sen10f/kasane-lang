@@ -6,6 +6,7 @@
 
 ### 信頼の変換 段 1a
 
+- G2: `ksn lock --accept 依存@<トークン>` (G1 の門を通った承認) が、根の `kasane.toml` の `[trusted]` の人が書いた項目 (承認待ちの `{}`・面が変わって失効した hash) に今の面の hash を書くようにした。以前は承認しても `[trusted]` は変わらず、人が E5001・E9024・E9063 の示す hash を書き写す必要があり、承認待ちの `{}` は `ksn lock --diff` に何も出ないので承認の道が無かった。承認待ちの項目は `ksn lock --diff` に面の全文 (extern のヘッダ・`[unsafe] modules`・native のライブラリ) とトークンを出し、門に掛ける (名前だけと `--all` は拒む)。依存の名前と項目は足さず (人だけが書く)、kasane.toml は tomlstrict の正規形でコメントを保ち、一時ファイルからの rename で書く。`reviewed_from` は段 2b まで受けないので書かない。E9063 と承認待ちの文面はトークンでの承認を案内する。試験 `lock_v2.rs::g2_accept_writes_the_trusted_hash` (直す前は落ちた) と、`ksn fix` と LSP が `[trusted]` を書かないことを固定する `lsp.rs::g2_fix_and_lsp_do_not_write_trusted` を足し、`removed_extern_is_e9062_and_a_changed_link_name_is_e9060` はトークンの承認だけで通る形に直した。`sec_deps.rs` の lock を記録し直す補助は、人の書いた `[trusted]` を見る試験のため kasane.toml を戻す。
 - `ksn fmt` が、同じ行の `alloc.` より前に ASCII でない文字があると panic していた (`end ` の判定が文字の位置でバイトを切っていた)。文字で比べるようにし、単体試験 `fmt.rs::rewrite_alloc_tests` を足した。
 - 試験 `cache_incremental::a_tampered_shared_ksn_is_not_used` が、キャッシュの共有の ksn (走っている ksn のハードリンク) にその場で書き足して、試験の ksn 本体 (`target/release/ksn`) の末尾を壊していた。これがフル検証の「既知の失敗」とバイナリの作り直しの原因だった。改ざんは別の inode の写しで作り、ソースを変えて新しいエントリで共有実体が使われないことを確かめる形にした。
 

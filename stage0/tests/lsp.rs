@@ -1027,3 +1027,43 @@ fn completion_on_ksnh_maps_lines() {
     assert!(labels(&r).contains(&"wrapping_add".to_string()), "{:?}", r);
     c.shutdown();
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let p = e.unwrap().path();
+        let q = to.join(p.file_name().unwrap());
+        if p.is_dir() { copy_tree(&p, &q) } else { fs::copy(&p, &q).map(|_| ()).unwrap() }
+    }
+}
+
+/// G2: 根の `[trusted]` の hash を書くのは `ksn lock --accept 依存@<トークン>` だけ。承認待ちの `{}` (E9024) と失効した hash
+/// (E9063) のどちらでも、`ksn fix` は kasane.toml を書き換えず、LSP は `[trusted]` を書く直し (codeAction) を出さない。
+#[test]
+fn g2_fix_and_lsp_do_not_write_trusted() {
+    let t = Tmp::new("g2_trusted", SRC_GOOD);
+    copy_tree(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/self_native"), &t.0.join("w"));
+    let app = t.0.join("w/app");
+    let base = fs::read_to_string(app.join("kasane.toml")).unwrap();
+    let ksn = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(&app).output().unwrap();
+    for (item, code) in [("{}", "E9024"), ("{ hash = \"sha256:0000000000000000000000000000000000000000000000000000000000000000\" }", "E9063")] {
+        let toml = base.replacen("[dependencies]", &format!("[trusted]\ndep = {{ native = {} }}\n\n[dependencies]", item), 1);
+        fs::write(app.join("kasane.toml"), &toml).unwrap();
+        let o = ksn(&["check"]);
+        let out = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+        assert!(out.contains(code), "{}", out);
+        let _ = ksn(&["fix"]);
+        assert_eq!(fs::read_to_string(app.join("kasane.toml")).unwrap(), toml, "ksn fix must not write [trusted]");
+        let uri = format!("file://{}", app.join("kasane.toml").to_string_lossy());
+        let mut c = Client::start();
+        c.initialize(&app);
+        let src = fs::read_to_string(app.join("src/app.ksnl")).unwrap();
+        c.open(&format!("file://{}", app.join("src/app.ksnl").to_string_lossy()), &src);
+        let ds = c.diagnostics_until(&uri, |d| d.iter().any(|x| x["code"] == code));
+        c.open(&uri, &toml);
+        let acts = c.call("textDocument/codeAction", json!({"textDocument": tdoc(&uri), "range": {"start": {"line": 0, "character": 0}, "end": {"line": 20, "character": 0}}, "context": {"diagnostics": ds}}));
+        assert!(acts.as_array().map_or(true, |a| a.is_empty()), "LSP must not offer to write [trusted]: {}", acts);
+        c.shutdown();
+        assert_eq!(fs::read_to_string(app.join("kasane.toml")).unwrap(), toml);
+    }
+}

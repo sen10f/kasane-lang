@@ -234,10 +234,41 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(all(&f.w.ksn(&["lock", "--diff"], &f.app)).contains("E9063"));
+    // トークンでの承認は、失効した `[trusted]` の項目に今の面の hash も書く (G2) ので、そのまま通る。
     assert_eq!(f.accept_token().status.code(), Some(0));
-    // extern を消すと unsafe の面も変わるので、承認が失効する (E9063)。承認し直すと通る。
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
+
+/// G2: トークンでの承認 (`ksn lock --accept gl@<トークン>`) が、人が書いた根の `[trusted]` の項目 (承認待ちの `{}`・
+/// 失効した hash) に今の面の hash を書く。名前と項目は足さず、コメントを保ち、正規形 (E0020 なし) で書く。
+#[test]
+fn g2_accept_writes_the_trusted_hash() {
+    let f = setup("g2_write");
+    let toml = || fs::read_to_string(f.app.join("kasane.toml")).unwrap();
+    f.allow_unsafe();
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    // `[trusted]` に行が無ければ、承認は lock だけを書く (名前と項目は人だけが書く)。
+    let before = toml();
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert_eq!(toml(), before);
+    assert!(!toml().contains("[trusted]"), "{}", toml());
+    // 承認待ちの `{}` (S5): `--diff` が面の全文を出し、名前だけの承認は門で止まり、トークンの承認が hash を書く。
+    write(&f.app.join("kasane.toml"), &before.replacen("[dependencies]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+    assert!(d.contains("awaits approval") && d.contains("+ extern") && d.contains("libc.so.6:abs") && d.contains("+ unsafe module gl"), "{}", d);
+    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    let t = toml();
+    assert!(t.contains("# a person reviewed gl\ngl = { link = { hash = \"sha256:") && t.contains("unsafe = { hash = \"sha256:"), "{}", t);
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    assert_eq!(f.w.ksn(&["lock", "--diff"], &f.app).status.code(), Some(0));
+    // 面が変わった (link 名): E9063 の失効を、トークンの承認が新しい hash に書き換える。
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("libc.so.6:abs", "libc.so.6:labs")));
     assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
-    f.trust();
+    let old = toml();
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert!(toml() != old && toml().contains("# a person reviewed gl"), "{}", toml());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 

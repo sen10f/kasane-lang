@@ -47,7 +47,11 @@ impl Work {
             if !ts.is_empty() {
                 let mut args = vec!["lock", "--accept"];
                 args.extend(ts.iter().map(String::as_str));
+                // トークンの承認は `[trusted]` の hash も書く (G2) が、ここで見たいのは人が書いた `[trusted]` なので lock だけを残す。
+                let toml = self.dir.join(rel).join("kasane.toml");
+                let keep = fs::read_to_string(&toml).unwrap();
                 let _ = self.ksn(&args, rel);
+                fs::write(&toml, keep).unwrap();
             }
         }
     }

@@ -195,6 +195,11 @@ fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
     a
 }
 
+/// 書き換えた値 `v` の正規形。コメントは元の文面 `raw` のキーに付けたまま残す (`ksn lock --accept` が `[trusted]` の hash を書く。G2)。
+pub fn emit_manifest_from(v: &Value, raw: &str) -> String {
+    emit_manifest(v, &anchors_manifest(v, raw))
+}
+
 fn emit_manifest(v: &Value, a: &Anchors) -> String {
     let mut lines: Vec<String> = vec![];
     let empty = toml::map::Map::new();
