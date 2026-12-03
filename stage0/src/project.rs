@@ -13,7 +13,7 @@ pub const RESERVED_NAMES: &[&str] = &[
     "pub", "uses", "panics", "stack", "impls", "derive", "linear", "layout", "requires", "unsafe", "move", "with", "capture",
     "dyn", "blanket", "link", "never", "may", "async", "await", "where", "ref", "as", "i8", "i16", "i32", "i64",
     "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str", "core", "alloc",
-    "std",
+    "std", "ksn",
 ];
 pub const BUNDLED: &[&str] = &["core", "alloc", "std"];
 
@@ -352,7 +352,7 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
         let deps = deps_value.as_table().unwrap_or(&empty);
         let range_ok = |v: &toml::Value| v.as_str().map_or(false, |s| crate::semver::parse_range(s).is_ok());
         for (dn, dv) in deps {
-            if BUNDLED.contains(&dn.as_str()) {
+            if BUNDLED.contains(&dn.as_str()) || dn == "ksn" {
                 errs.push(e("E9004", format!("dependency name '{}' is reserved", dn)));
             }
             if !is_name(dn) {

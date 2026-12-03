@@ -1,0 +1,3 @@
+fn ksn.main() -> () uses [io.console] panics never
+    ksn.thr.leak()
+end ksn.main

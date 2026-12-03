@@ -710,20 +710,19 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     Ok((l, Some(prog), user))
 }
 
-/// パッケージのソースが置ける名前の規則 (S2/S3): 定義の FQN もモジュールも、先頭が `core` / `alloc` / `std`
-/// (処理系の標準ライブラリだけのもの) であってはならない。違えば E1001。
+/// パッケージのソースが置ける名前の規則 (S2/S3・R1): 定義の FQN もモジュールも、先頭が `core` / `alloc` / `std`
+/// (処理系の標準ライブラリだけのもの) と `ksn` (処理系が生成する補助の鍵) であってはならない。違えば E1001。
+/// `impl` / `import` / `test` / `link` の名前は FQN の置き場ではないので、モジュールの先頭だけを見る。
 fn package_name_rule(p: &Package, rep: &mut Report) {
     for s in &p.sources {
         for d in &s.defs {
-            if matches!(d.kw.as_str(), "impl" | "import" | "test" | "link") {
-                continue;
-            }
-            let top = d.name.split('.').next().unwrap_or("");
+            let named = !matches!(d.kw.as_str(), "impl" | "import" | "test" | "link");
+            let top = if named { d.name.split('.').next().unwrap_or("") } else { "" };
             let mtop = d.module.split('.').next().unwrap_or("");
-            if matches!(top, "core" | "alloc" | "std") || matches!(mtop, "core" | "alloc" | "std") {
+            if matches!(top, "core" | "alloc" | "std" | "ksn") || matches!(mtop, "core" | "alloc" | "std" | "ksn") {
                 rep.add(
                     "E1001",
-                    &format!("`{}` (module `{}`) is under `core` / `alloc` / `std`, which belong to the standard library: a package cannot define names there", d.name, d.module),
+                    &format!("`{}` (module `{}`) is under `core` / `alloc` / `std` / `ksn`, which belong to the standard library and the compiler: a package cannot define names there", d.name, d.module),
                     Some(&rel(&s.path)),
                     d.line,
                     1,

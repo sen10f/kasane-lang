@@ -208,3 +208,68 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9021"), "{}", out);
 }
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let p = e.unwrap().path();
+        let q = to.join(p.file_name().unwrap());
+        if p.is_dir() {
+            copy_dir(&p, &q);
+        } else {
+            fs::copy(&p, &q).unwrap();
+        }
+    }
+}
+
+/// R1 (攻撃の見本 4b): パッケージ名 `ksn` は処理系の予約 (E9004)。名前 `ksn` の下で生成の補助と同じ鍵
+/// `ksn.thr.*` の関数を定義し、KIR の名前による免除に当てる形を入口で止める。依存の名前としても拒む。
+#[test]
+fn r1_package_named_ksn_is_reserved() {
+    let w = Work::new("r1_pkg");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/name_ksn"), &w.dir.join("p"));
+    let (out, rc) = w.check("p");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("E9004"), "{}", out);
+    assert!(!w.ksn(&["run"], "p").status.success());
+
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nksn = { path = \"../p\" }\n");
+    w.put("a/kasane.lock", ROOT_LOCK);
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\nend a.main\n");
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("dependency name 'ksn' is reserved"), "{}", out);
+}
+
+/// R1: 別の名前のパッケージでも、モジュールの道 `src/ksn/` と鍵が `ksn.` で始まる定義は置けない (E1001)。
+/// `test` と `impl` は名前の規則を飛ばすが、モジュールの先頭は同じく見る。
+#[test]
+fn r1_module_and_keys_under_ksn_are_rejected() {
+    let w = Work::new("r1_mod");
+    w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
+    w.put("kasane.lock", "version = 1\n");
+    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
+    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console] panics never\n    ksn.thr.exec()\nend b.main\n");
+    let (out, rc) = w.check(".");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("src/ksn/thr.ksnl:1:1: E1001"), "{}", out);
+
+    // 試験だけのファイルも、モジュールが `ksn` の下なら拒む (鍵は `ksn.chan.test_x` になる)。
+    let w = Work::new("r1_test");
+    w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
+    w.put("kasane.lock", "version = 1\n");
+    w.put("src/ksn/chan.ksnl", "test ksn.chan.test_x\n    core.check.is_true(true)\nend ksn.chan.test_x\n");
+    w.put("src/b.ksnl", "fn b.main() -> () uses [] panics never\nend b.main\n");
+    let (out, rc) = w.check(".");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("src/ksn/chan.ksnl:1:1: E1001"), "{}", out);
+
+    // 根の `src/b.ksnl` に `fn ksn.thr.exec` を書く形はモジュールとの食い違い (E1001) で止まる。
+    let w = Work::new("r1_fn");
+    w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
+    w.put("kasane.lock", "version = 1\n");
+    w.put("src/b.ksnl", "fn b.main() -> () uses [] panics never\nend b.main\n\nfn ksn.thr.exec() -> () uses [] panics never pub\nend ksn.thr.exec\n");
+    let (out, rc) = w.check(".");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E1001") && out.contains("ksn.thr.exec"), "{}", out);
+}
