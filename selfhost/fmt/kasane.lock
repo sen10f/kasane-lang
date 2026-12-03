@@ -3,4 +3,626 @@ version = 2
 [[package]]
 name = "parse"
 source = "path+../parse"
+hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
 deps = []
+unsafe_modules = []
+[[package.api]]
+fqn = "parse.Failure"
+sig = """
+enum parse.Failure derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end parse.Failure"""
+[[package.api]]
+fqn = "parse.Outcome"
+sig = """
+enum parse.Outcome pub
+    Done(std.string.String)
+    Syntax(usize, usize, u32, u32)
+end parse.Outcome"""
+[[package.api]]
+fqn = "parse.ast.Ast"
+sig = """
+type parse.ast.Ast pub
+    defs: std.vec.Vec<usize> pub
+    links: std.vec.Vec<usize> pub
+    nodes: std.vec.Vec<parse.ast.Node> pub
+end parse.ast.Ast"""
+[[package.api]]
+fqn = "parse.ast.KIND_NAMES"
+sig = 'const parse.ast.KIND_NAMES: &str = "Arm ArrayE ArrayRep Assign Attrs Bin Block Break Call Capture Closure ConstDef ConstInt ConstPath Continue Dot Effect EnumDef ExprStmt ExternDef FieldDecl FieldInit FnDef FnSig For GParam If ImplLine Import Index Let Linear List Lit Loop MCall Match Nil PBind PField PLit PPath PRef PStruct PTuple PVariant PWild Param Path Return StaticDef StructLit TArgConst TArgEffects TArgLife TArgPanic TArray TDyn TFn TNamed TNever TPrim TPtr TRef TSelf TSlice TTuple TestDef TraitDef TraitFn TraitRef Try TupleE TypeDef Unary Unsafe Variant While With" pub'
+[[package.api]]
+fqn = "parse.ast.Kind"
+sig = """
+enum parse.ast.Kind derive [Debug, Clone, Copy, PartialEq] pub
+    Arm
+    ArrayE
+    ArrayRep
+    Assign
+    Attrs
+    Bin
+    Block
+    Break
+    Call
+    Capture
+    Closure
+    ConstDef
+    ConstInt
+    ConstPath
+    Continue
+    Dot
+    Effect
+    EnumDef
+    ExprStmt
+    ExternDef
+    FieldDecl
+    FieldInit
+    FnDef
+    FnSig
+    For
+    GParam
+    If
+    ImplLine
+    Import
+    Index
+    Let
+    Linear
+    List
+    Lit
+    Loop
+    MCall
+    Match
+    Nil
+    PBind
+    PField
+    PLit
+    PPath
+    PRef
+    PStruct
+    PTuple
+    PVariant
+    PWild
+    Param
+    Path
+    Return
+    StaticDef
+    StructLit
+    TArgConst
+    TArgEffects
+    TArgLife
+    TArgPanic
+    TArray
+    TDyn
+    TFn
+    TNamed
+    TNever
+    TPrim
+    TPtr
+    TRef
+    TSelf
+    TSlice
+    TTuple
+    TestDef
+    TraitDef
+    TraitFn
+    TraitRef
+    Try
+    TupleE
+    TypeDef
+    Unary
+    Unsafe
+    Variant
+    While
+    With
+end parse.ast.Kind"""
+[[package.api]]
+fqn = "parse.ast.Node"
+sig = """
+type parse.ast.Node derive [Debug, Clone, Copy, PartialEq] pub
+    a: usize pub
+    b: usize pub
+    c: usize pub
+    d: usize pub
+    e: usize pub
+    f: usize pub
+    kind: parse.ast.Kind pub
+    tok: usize pub
+end parse.ast.Node"""
+[[package.api]]
+fqn = "parse.ast.add0"
+sig = "fn parse.ast.add0(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add1"
+sig = "fn parse.ast.add1(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add2"
+sig = "fn parse.ast.add2(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add3"
+sig = "fn parse.ast.add3(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add4"
+sig = "fn parse.ast.add4(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add6"
+sig = "fn parse.ast.add6(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.get"
+sig = "fn parse.ast.get(ast: &parse.ast.Ast, at: usize) -> parse.ast.Node uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.kind_index"
+sig = "fn parse.ast.kind_index(kind: parse.ast.Kind) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.kind_name"
+sig = "fn parse.ast.kind_name(kind: parse.ast.Kind) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.list"
+sig = "fn parse.ast.list(ast: &mut parse.ast.Ast, items: &std.vec.Vec<usize>, tok: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.mk"
+sig = "fn parse.ast.mk(kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> parse.ast.Node uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.new"
+sig = "fn parse.ast.new() -> Result<parse.ast.Ast, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.push"
+sig = "fn parse.ast.push(ast: &mut parse.ast.Ast, node: parse.ast.Node) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.cur.MAX_DEPTH"
+sig = "const parse.cur.MAX_DEPTH: usize = 160usize pub"
+[[package.api]]
+fqn = "parse.cur.P"
+sig = """
+type parse.cur.P pub
+    ast: parse.ast.Ast pub
+    depth: usize pub
+    pos: usize pub
+    toks: std.vec.Vec<parse.tok.Tok> pub
+end parse.cur.P"""
+[[package.api]]
+fqn = "parse.cur.accept_ch"
+sig = "fn parse.cur.accept_ch(p: &mut parse.cur.P, ch: u8) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.accept_kw"
+sig = "fn parse.cur.accept_kw(p: &mut parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.accept_op"
+sig = "fn parse.cur.accept_op(p: &mut parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.advance"
+sig = "fn parse.cur.advance(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.at_eof"
+sig = "fn parse.cur.at_eof(p: &parse.cur.P) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.dot_continues"
+sig = "fn parse.cur.dot_continues(p: &parse.cur.P) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.enter"
+sig = "fn parse.cur.enter(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_ch"
+sig = "fn parse.cur.expect_ch(p: &mut parse.cur.P, ch: u8) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_kw"
+sig = "fn parse.cur.expect_kw(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_nl"
+sig = "fn parse.cur.expect_nl(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_op"
+sig = "fn parse.cur.expect_op(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.fail"
+sig = "fn parse.cur.fail(p: &parse.cur.P, code: u32, want: u32) -> parse.err.Error uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.fqn"
+sig = "fn parse.cur.fqn(p: &mut parse.cur.P) -> Result<(usize, usize), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_ch"
+sig = "fn parse.cur.is_ch(p: &parse.cur.P, ch: u8) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_kw"
+sig = "fn parse.cur.is_kw(p: &parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_name_at"
+sig = "fn parse.cur.is_name_at(p: &parse.cur.P, k: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_op"
+sig = "fn parse.cur.is_op(p: &parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.kind"
+sig = "fn parse.cur.kind(p: &parse.cur.P) -> parse.tok.Kind uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.leave"
+sig = "fn parse.cur.leave(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.name_tok"
+sig = "fn parse.cur.name_tok(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.new"
+sig = "fn parse.cur.new(toks: std.vec.Vec<parse.tok.Tok>) -> Result<parse.cur.P, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.cur.peek"
+sig = "fn parse.cur.peek(p: &parse.cur.P, k: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.peek_at"
+sig = "fn parse.cur.peek_at(p: &parse.cur.P, at: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.prev_stop"
+sig = "fn parse.cur.prev_stop(p: &parse.cur.P) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.skip_nl"
+sig = "fn parse.cur.skip_nl(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.start_byte"
+sig = "fn parse.cur.start_byte(p: &parse.cur.P) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.tok"
+sig = "fn parse.cur.tok(p: &parse.cur.P) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.def.file"
+sig = "fn parse.def.file(p: &mut parse.cur.P, src: &[u8], sig: bool) -> Result<(), parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.err.E_BYTE_RANGE"
+sig = "const parse.err.E_BYTE_RANGE: u32 = 6u32 pub"
+[[package.api]]
+fqn = "parse.err.E_CHAR"
+sig = "const parse.err.E_CHAR: u32 = 3u32 pub"
+[[package.api]]
+fqn = "parse.err.E_CHARACTER"
+sig = "const parse.err.E_CHARACTER: u32 = 4u32 pub"
+[[package.api]]
+fqn = "parse.err.E_DEPTH"
+sig = "const parse.err.E_DEPTH: u32 = 16u32 pub"
+[[package.api]]
+fqn = "parse.err.E_END_NAME"
+sig = "const parse.err.E_END_NAME: u32 = 13u32 pub"
+[[package.api]]
+fqn = "parse.err.E_ESCAPE"
+sig = "const parse.err.E_ESCAPE: u32 = 2u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT"
+sig = "const parse.err.E_EXPECT: u32 = 5u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_ARM_END"
+sig = "const parse.err.E_EXPECT_ARM_END: u32 = 12u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_EXPR"
+sig = "const parse.err.E_EXPECT_EXPR: u32 = 8u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_NAME"
+sig = "const parse.err.E_EXPECT_NAME: u32 = 9u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_NL"
+sig = "const parse.err.E_EXPECT_NL: u32 = 10u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_PATTERN"
+sig = "const parse.err.E_EXPECT_PATTERN: u32 = 11u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_TYPE"
+sig = "const parse.err.E_EXPECT_TYPE: u32 = 7u32 pub"
+[[package.api]]
+fqn = "parse.err.E_STRING"
+sig = "const parse.err.E_STRING: u32 = 1u32 pub"
+[[package.api]]
+fqn = "parse.err.E_TOPLEVEL"
+sig = "const parse.err.E_TOPLEVEL: u32 = 14u32 pub"
+[[package.api]]
+fqn = "parse.err.E_UNEXPECTED_END"
+sig = "const parse.err.E_UNEXPECTED_END: u32 = 15u32 pub"
+[[package.api]]
+fqn = "parse.err.Error"
+sig = """
+enum parse.err.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Syntax(usize, usize, u32, u32)
+end parse.err.Error"""
+[[package.api]]
+fqn = "parse.err.message"
+sig = "fn parse.err.message(code: u32) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.expr.expr"
+sig = "fn parse.expr.expr(p: &mut parse.cur.P, ns: bool) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.expr.stmt"
+sig = "fn parse.expr.stmt(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.lex.at"
+sig = "fn parse.lex.at(src: &[u8], i: usize) -> u8 uses [] panics never pub"
+[[package.api]]
+fqn = "parse.lex.lex"
+sig = "fn parse.lex.lex(src: &[u8], toks: &mut std.vec.Vec<parse.tok.Tok>) -> Result<(), parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.bool_node"
+sig = "fn parse.pat.bool_node(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.is_lit_kind"
+sig = "fn parse.pat.is_lit_kind(kind: parse.tok.Kind) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.pat.lit_class"
+sig = "fn parse.pat.lit_class(kind: parse.tok.Kind) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.pat.lit_node"
+sig = "fn parse.pat.lit_node(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.pattern"
+sig = "fn parse.pat.pattern(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.tok.CONTEXTUAL"
+sig = 'const parse.tok.CONTEXTUAL: &str = "stack impls derive linear layout requires capture link close is" pub'
+[[package.api]]
+fqn = "parse.tok.CX_CAPTURE"
+sig = "const parse.tok.CX_CAPTURE: u32 = 107u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_CLOSE"
+sig = "const parse.tok.CX_CLOSE: u32 = 109u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_DERIVE"
+sig = "const parse.tok.CX_DERIVE: u32 = 103u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_IMPLS"
+sig = "const parse.tok.CX_IMPLS: u32 = 102u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LAYOUT"
+sig = "const parse.tok.CX_LAYOUT: u32 = 105u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LINEAR"
+sig = "const parse.tok.CX_LINEAR: u32 = 104u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LINK"
+sig = "const parse.tok.CX_LINK: u32 = 108u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_REQUIRES"
+sig = "const parse.tok.CX_REQUIRES: u32 = 106u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_STACK"
+sig = "const parse.tok.CX_STACK: u32 = 101u32 pub"
+[[package.api]]
+fqn = "parse.tok.ESCAPES"
+sig = '''const parse.tok.ESCAPES: &str = "ntr\\0'\"xu" pub'''
+[[package.api]]
+fqn = "parse.tok.KEYWORDS"
+sig = 'const parse.tok.KEYWORDS: &str = "fn type enum trait impl const static extern test end import let mut if else match loop while for in break continue return true false self Self pub uses panics unsafe move with dyn blanket never may async await where ref as" pub'
+[[package.api]]
+fqn = "parse.tok.KW_BLANKET"
+sig = "const parse.tok.KW_BLANKET: u32 = 35u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_BREAK"
+sig = "const parse.tok.KW_BREAK: u32 = 21u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_CONST"
+sig = "const parse.tok.KW_CONST: u32 = 6u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_CONTINUE"
+sig = "const parse.tok.KW_CONTINUE: u32 = 22u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_DYN"
+sig = "const parse.tok.KW_DYN: u32 = 34u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_ELSE"
+sig = "const parse.tok.KW_ELSE: u32 = 15u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_END"
+sig = "const parse.tok.KW_END: u32 = 10u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_ENUM"
+sig = "const parse.tok.KW_ENUM: u32 = 3u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_EXTERN"
+sig = "const parse.tok.KW_EXTERN: u32 = 8u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FALSE"
+sig = "const parse.tok.KW_FALSE: u32 = 25u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FN"
+sig = "const parse.tok.KW_FN: u32 = 1u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FOR"
+sig = "const parse.tok.KW_FOR: u32 = 19u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IF"
+sig = "const parse.tok.KW_IF: u32 = 14u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IMPL"
+sig = "const parse.tok.KW_IMPL: u32 = 5u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IMPORT"
+sig = "const parse.tok.KW_IMPORT: u32 = 11u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IN"
+sig = "const parse.tok.KW_IN: u32 = 20u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IS"
+sig = "const parse.tok.KW_IS: u32 = 110u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_LET"
+sig = "const parse.tok.KW_LET: u32 = 12u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_LOOP"
+sig = "const parse.tok.KW_LOOP: u32 = 17u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MATCH"
+sig = "const parse.tok.KW_MATCH: u32 = 16u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MAY"
+sig = "const parse.tok.KW_MAY: u32 = 37u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MOVE"
+sig = "const parse.tok.KW_MOVE: u32 = 32u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MUT"
+sig = "const parse.tok.KW_MUT: u32 = 13u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_NEVER"
+sig = "const parse.tok.KW_NEVER: u32 = 36u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_PANICS"
+sig = "const parse.tok.KW_PANICS: u32 = 30u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_PUB"
+sig = "const parse.tok.KW_PUB: u32 = 28u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_RETURN"
+sig = "const parse.tok.KW_RETURN: u32 = 23u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_SELF"
+sig = "const parse.tok.KW_SELF: u32 = 26u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_SELF_TYPE"
+sig = "const parse.tok.KW_SELF_TYPE: u32 = 27u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_STATIC"
+sig = "const parse.tok.KW_STATIC: u32 = 7u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TEST"
+sig = "const parse.tok.KW_TEST: u32 = 9u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TRAIT"
+sig = "const parse.tok.KW_TRAIT: u32 = 4u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TRUE"
+sig = "const parse.tok.KW_TRUE: u32 = 24u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TYPE"
+sig = "const parse.tok.KW_TYPE: u32 = 2u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_UNSAFE"
+sig = "const parse.tok.KW_UNSAFE: u32 = 31u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_USES"
+sig = "const parse.tok.KW_USES: u32 = 29u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_WHILE"
+sig = "const parse.tok.KW_WHILE: u32 = 18u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_WITH"
+sig = "const parse.tok.KW_WITH: u32 = 33u32 pub"
+[[package.api]]
+fqn = "parse.tok.Kind"
+sig = """
+enum parse.tok.Kind derive [Debug, Clone, Copy, PartialEq] pub
+    Bstr
+    Byte
+    Char
+    Eof
+    Float
+    Ident
+    Int
+    Kw
+    Life
+    Nl
+    Op
+    Prim
+    Str
+    Upper
+end parse.tok.Kind"""
+[[package.api]]
+fqn = "parse.tok.OPS1"
+sig = 'const parse.tok.OPS1: &str = "()[]{},.:;=<>+-*/%&|^!?" pub'
+[[package.api]]
+fqn = "parse.tok.OP_ANDAND"
+sig = "const parse.tok.OP_ANDAND: u32 = 307u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_ARROW"
+sig = "const parse.tok.OP_ARROW: u32 = 302u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_COLONCOLON"
+sig = "const parse.tok.OP_COLONCOLON: u32 = 309u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_EQEQ"
+sig = "const parse.tok.OP_EQEQ: u32 = 303u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_FATARROW"
+sig = "const parse.tok.OP_FATARROW: u32 = 301u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_GE"
+sig = "const parse.tok.OP_GE: u32 = 306u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_LE"
+sig = "const parse.tok.OP_LE: u32 = 305u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_NE"
+sig = "const parse.tok.OP_NE: u32 = 304u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_OROR"
+sig = "const parse.tok.OP_OROR: u32 = 308u32 pub"
+[[package.api]]
+fqn = "parse.tok.PRIMS"
+sig = 'const parse.tok.PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str" pub'
+[[package.api]]
+fqn = "parse.tok.PRIM_STR"
+sig = "const parse.tok.PRIM_STR: u32 = 17u32 pub"
+[[package.api]]
+fqn = "parse.tok.SUFFIXES"
+sig = 'const parse.tok.SUFFIXES: &str = "i128 u128 isize usize i16 i32 i64 u16 u32 u64 i8 u8 f32 f64" pub'
+[[package.api]]
+fqn = "parse.tok.Tok"
+sig = """
+type parse.tok.Tok derive [Debug, Clone, Copy, PartialEq] pub
+    code: u32 pub
+    stop: usize pub
+    kind: parse.tok.Kind pub
+    line: usize pub
+    start: usize pub
+end parse.tok.Tok"""
+[[package.api]]
+fqn = "parse.tok.WILD"
+sig = "const parse.tok.WILD: u32 = 200u32 pub"
+[[package.api]]
+fqn = "parse.tok.is_bool_kw"
+sig = "fn parse.tok.is_bool_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_name_kw"
+sig = "fn parse.tok.is_name_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_panic_kw"
+sig = "fn parse.tok.is_panic_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_plain_name"
+sig = "fn parse.tok.is_plain_name(t: parse.tok.Tok) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.kind_name"
+sig = "fn parse.tok.kind_name(kind: parse.tok.Kind) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.new"
+sig = "fn parse.tok.new(kind: parse.tok.Kind, code: u32, start: usize, stop: usize, line: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.push_code_name"
+sig = "fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.tok.push_word"
+sig = "fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.tok.word_code"
+sig = "fn parse.tok.word_code(table: &str, word: &[u8]) -> u32 uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ty.attrs"
+sig = "fn parse.ty.attrs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.bound"
+sig = "fn parse.ty.bound(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.const_expr"
+sig = "fn parse.ty.const_expr(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.effect_set"
+sig = "fn parse.ty.effect_set(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.generics"
+sig = "fn parse.ty.generics(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.panic_val"
+sig = "fn parse.ty.panic_val(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ty.params"
+sig = "fn parse.ty.params(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.targs"
+sig = "fn parse.ty.targs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.trait_ref"
+sig = "fn parse.ty.trait_ref(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.ty"
+sig = "fn parse.ty.ty(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
