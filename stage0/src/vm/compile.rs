@@ -482,7 +482,7 @@ impl<'a> Fc<'a> {
             }
         };
         let i = match &inst.op {
-            Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } => return Ok(()),
+            Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } | Op::EffNote { .. } => return Ok(()),
             Op::Const(_) if self.skip_const.contains(&inst.dst) || self.hoisted.contains(&inst.dst) => return Ok(()),
             Op::Const(v) => match ty {
                 Ty::Opt(_) | Ty::Res(..) => {
@@ -913,6 +913,8 @@ impl<'a> Fc<'a> {
                     FsK::OpenDir => 6,
                     FsK::OpenBeneath => 7,
                     FsK::FStat => 8,
+                    FsK::CreateBeneath => 9,
+                    FsK::AppendBeneath => 10,
                 };
                 let at = |i: usize| -> S { args.get(i).map_or(0, |v| self.s(*v)) };
                 Ins::FsSys { d, kind: k, a: at(0), b: at(1), c: at(2) }

@@ -1382,10 +1382,14 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 files.insert(fd, f);
                                 fd
                             }),
-                            FsK::OpenBeneath => {
+                            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => {
                                 let dirfd = get(&stack[top], &args[0]);
                                 match files.get(&dirfd) {
-                                    Some(d) => crate::fs_beneath::open_beneath(d, &paths[0]).map(|f| {
+                                    Some(d) => match kind {
+                                        FsK::OpenBeneath => crate::fs_beneath::open_beneath(d, &paths[0]),
+                                        _ => crate::fs_beneath::write_beneath(d, &paths[0], matches!(kind, FsK::AppendBeneath)),
+                                    }
+                                    .map(|f| {
                                         let fd = alloc_next_fd(&mut next_fd);
                                         files.insert(fd, f);
                                         fd
@@ -1455,7 +1459,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                     }
                     match r {
                         Ok(v) => {
-                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath) {
+                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) {
                                 desc_agg(&mut heap, v)?
                             } else {
                                 v
@@ -1860,7 +1864,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                 }
                 Op::FieldAddr { a, off } => get(&stack[top], a) + *off as i128,
                 Op::AsShared(p) | Op::Reborrow(p) | Op::Borrow { a: p, .. } => get(&stack[top], p),
-                Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } => 0,
+                Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } | Op::EffNote { .. } => 0,
                 Op::FnPtr { .. } => 0,
             };
             stack[top].vals[inst.dst as usize] = result;
@@ -1997,6 +2001,7 @@ mod tests {
             stack: None,
             ret: Ty::U64,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],
                 insts: vec![

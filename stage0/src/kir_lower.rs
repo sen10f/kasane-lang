@@ -158,6 +158,14 @@ pub fn set_debug_vars(on: bool) {
 thread_local! {
     /// `lower_defs` の間に下ろした関数の行の対応 (終わりに `Lowered::lines` へ移す)。
     static LINES: RefCell<HashMap<String, FnLines>> = RefCell::new(HashMap::new());
+    /// `lower_defs` の間に作った生成の補助の鍵 (終わりに `Module::gen` へ移す。F3c)。
+    static GEN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+/// 下ろしがプログラムごとに作った生成の補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*` など) の鍵を表に載せる。
+/// 枠の `.new`・`.poll` は変換 (`kir_suspend::transform`) が `Module::gen` に直に載せる。
+pub(super) fn mark_gen(key: &str) {
+    GEN.with(|g| g.borrow_mut().insert(key.to_string()));
 }
 
 /// 下ろしが読む式の型の表 (S5-1)。入口は TAST (`TExpr::ty`) で、`tytab` は TAST に無い式のときだけの退避
@@ -295,6 +303,15 @@ fn type_table(p: &Program, user: &[usize], test_def: Option<usize>) -> TyIdx {
         }
     }
     TyIdx { inner: RefCell::new(TyInner { tast, tab: tk.tytab, binds, paths, done: HashSet::new() }), tk: RefCell::new(None) }
+}
+
+/// 定義のファイルから関数の出どころを決める (F3a)。埋め込みの標準ライブラリの定義 (総称のインスタンスを含む) は `stdlib`、ほかは `user`。
+fn origin_of(file: &str) -> kir::Origin {
+    if crate::project::is_stdlib_file(file) {
+        kir::Origin::Stdlib
+    } else {
+        kir::Origin::User
+    }
 }
 
 fn is_candidate(d: &Def) -> bool {
@@ -840,6 +857,7 @@ impl<'a> Lw<'a> {
             stack: d.stack,
             ret,
             link: None,
+            origin: origin_of(&d.file),
             blocks,
         };
         LINES.with(|l| {
@@ -1570,7 +1588,7 @@ impl<'a> Lw<'a> {
                 }
                 if is_fs_ty(self, rt) {
                     let meth = segs[segs.len() - 1].clone();
-                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath") {
+                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath") {
                         if meth == "close" {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }
@@ -1695,7 +1713,7 @@ impl<'a> Lw<'a> {
         if matches!(callee_name.as_str(), "std.net.resolve_raw" | "std.net.UdpSocket.bind" | "std.net.connect_timeout") {
             return net_free_call(self, e, &callee_name, line);
         }
-        if matches!(callee_name.as_str(), "std.fs.create" | "std.fs.open" | "std.fs.exists" | "std.fs.remove_file" | "std.fs.read_to_end" | "std.fs.open_append" | "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.stat_raw" | "std.fs.read_dir_raw" | "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw") {
+        if matches!(callee_name.as_str(), "std.fs.create" | "std.fs.open" | "std.fs.exists" | "std.fs.remove_file" | "std.fs.read_to_end" | "std.fs.open_append" | "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.stat_raw" | "std.fs.read_dir_raw" | "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw") {
             return fs_call(self, e, &callee_name, args, line);
         }
         if callee_name == "std.process.Command.new" {
@@ -2560,7 +2578,7 @@ mod settle_tests {
     use super::*;
 
     fn func(key: &str) -> Func {
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, ret: Ty::Unit, blocks: vec![] }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] }
     }
 
     /// 失敗が関数に当たれば、その関数だけ外れて次の回へ進む。
@@ -2586,6 +2604,40 @@ mod settle_tests {
     }
 }
 
+#[cfg(test)]
+mod axiom_tests {
+    use super::*;
+
+    /// 公理の表 (kir_axioms.rs) の各行が、下ろしの作る固定の補助と署名・本体の hash・uses・panic で合い、下ろしの作る補助のうち
+    /// 生成の補助 (本体がプログラムごとに変わるもの) でないものはすべて表にある。
+    #[test]
+    fn axioms_match_the_lowered_helpers() {
+        let mut cs: BTreeSet<String> = crate::kir_axioms::AXIOMS.iter().map(|a| a.key.to_string()).collect();
+        cs.insert(thread_lower::JOIN.to_string());
+        let caller = Func { fqn: "t.x".into(), key: "t.x".into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] };
+        let mut ok = vec![(caller, cs)];
+        thread_lower::finish(&mut ok);
+        sync_lower::finish(&mut ok);
+        chan_lower::finish(&mut ok);
+        ffi_lower::finish(&mut ok);
+        let generated = ["ksn.thr.exec", "ksn.thr.run_one", "ksn.thr.join", "ksn.thr.wait"];
+        let mut errs = vec![];
+        for a in crate::kir_axioms::AXIOMS {
+            match ok.iter().find(|(f, _)| f.key == a.key) {
+                Some((f, _)) => errs.extend(crate::kir_axioms::check(f).err()),
+                None => errs.push(format!("{} を下ろしが作らない", a.key)),
+            }
+        }
+        for (f, _) in &ok[1..] {
+            if !generated.contains(&f.key.as_str()) && crate::kir_axioms::lookup(&f.key).is_none() {
+                errs.push(format!("{} が公理の表にも生成の補助にも無い", f.key));
+            }
+        }
+        assert!(errs.is_empty(), "{}", errs.join("
+"));
+    }
+}
+
 fn lower_defs(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option<usize>) -> Lowered {
     lower_defs_with(p, user, entry, test_def, false)
 }
@@ -2593,6 +2645,7 @@ fn lower_defs(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option
 fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option<usize>, lazy: bool) -> Lowered {
     let first_user: Vec<usize> = user.to_vec();
     LINES.with(|l| l.borrow_mut().clear());
+    GEN.with(|g| g.borrow_mut().clear());
     task_lower::reset();
     // このパッケージから呼び出す依存パッケージ (別 module) の fn も下ろし対象にする。
     // そうしなければ、依存先が「呼び先が未対応」となり、このパッケージの関数も下ろせなくなる。
@@ -2788,7 +2841,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let mut seen: HashSet<String> = HashSet::new();
     ok.retain(|(f, _)| seen.insert(f.key.clone()));
     crate::vm::tick("ll_finish");
-    let (funcs, all_aggs) = loop {
+    let (funcs, all_aggs, gen) = loop {
         let keys: HashSet<String> = ok.iter().map(|(f, _)| f.key.clone()).collect();
         let mut drop: Vec<(String, String)> = vec![];
         for (f, callees) in &ok {
@@ -2801,7 +2854,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
         }
         if drop.is_empty() {
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0 };
+            let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -2811,11 +2865,11 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
             crate::vm::tick("ll_verify");
             if drop.is_empty() {
-                break (m.funcs, m.aggs);
+                break (m.funcs, m.aggs, m.gen);
             }
         }
         if !settle_round(&mut ok, &mut bad, drop) {
-            break (vec![], aggs.borrow().defs.clone());
+            break (vec![], aggs.borrow().defs.clone(), vec![]);
         }
     };
     let mut funcs = funcs;
@@ -2871,7 +2925,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen };
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }

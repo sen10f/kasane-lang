@@ -1,0 +1,4 @@
+fn t.work.new() -> u32 uses [io.console] panics never pub
+    core.mem.drop(std.io.print_line("t.work.new: a user function on the frame helper key of t.work"))
+    7u32
+end t.work.new

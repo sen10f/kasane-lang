@@ -196,6 +196,10 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
         let d1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: dv, b: one });
         lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ent, off: DEPTH_OFF, v: d1 });
     }
+    // 閉包の効果 (閉包は定義の関数の効果を持つ) を spawn の命令の前に注釈で書く (F3c。生成の補助の効果を照らす相手)。
+    let mut uses = lw.def.uses.clone();
+    uses.sort();
+    lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
     // 作れなかったとき、ネイティブの `ksn.thr.start` が `spawn failed: <errno の文面>` を出して 101 で終わる (クロージャを返せないため)。
     rt_call(lw, TSTART, vec![idx], Ty::U8);
 
@@ -229,6 +233,7 @@ fn site_func(lw: &Lw, key: &str, caps: &[VId], cap_tys: &[Ty], offs: &[u32], ret
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
     let mut f = b.build(&format!("{}{}", SITE, key), &[], Ty::Unit);
+    super::mark_gen(&f.key);
     f.uses = lw.def.uses.clone();
     f.may_panic = true;
     (f, BTreeSet::from([key.to_string()]))
@@ -270,6 +275,13 @@ pub(super) fn join_call(lw: &mut Lw, _e: &V, recv: VId, recv_ty: Ty, line: usize
     Some(Ok(Some(v)))
 }
 
+/// 入口 (`ksn.thr.site.*`) の効果の和。exec で入口を呼ぶ生成の補助と、それを待つ補助の効果になる。
+/// `suspend` は除く: 補助は入口を最後まで走らせるだけで中断せず、`suspend` を持つ関数は状態機械に変換される (kir_suspend.rs)。
+pub(super) fn sites_uses(ok: &[(Func, BTreeSet<String>)]) -> Vec<String> {
+    let s: BTreeSet<&String> = ok.iter().filter(|(f, _)| f.key.starts_with(SITE)).flat_map(|(f, _)| f.uses.iter()).filter(|u| *u != "suspend").collect();
+    s.into_iter().cloned().collect()
+}
+
 /// 全関数を下ろした後に、補助の関数 (`exec` / `run_one` / `join`) を作って足す。どれも呼ばれていなければ何もしない。
 pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let wanted = |n: &str| n == JOIN || n == RUN_ONE || n == WAIT || n == TNEW || n == TENT || n == TSTART || n == TREL || n == LOCK || n == UNLOCK || n == MINIT || n == MLOCK || n == MUNLOCK || n == RWRD || n == RWWR || n == RWUNLOCK || n.starts_with("ksn.chan.rt.");
@@ -279,8 +291,11 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let mut sites: Vec<String> = ok.iter().filter_map(|(f, _)| f.key.strip_prefix(SITE).map(String::from)).collect();
     sites.sort();
     sites.dedup();
-    let all: Vec<String> = ["alloc", "env", "io.console", "io.fs", "io.net", "process", "rand", "thread", "time"].iter().map(|s| s.to_string()).collect();
+    // 生成の補助 (exec・run_one・join・wait) の効果は、入口 (site) の効果の和 (F3c で生成の補助の表に載せる)。固定の補助は公理の表から付ける。
+    let all = sites_uses(ok);
+    let ax = crate::kir_axioms::stamp;
     let mk = |mut f: Func| {
+        super::mark_gen(&f.key);
         f.uses = all.clone();
         f.may_panic = true;
         f
@@ -351,7 +366,8 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let t = b.emit(Ty::Bool, Op::Const(1));
         b.term(Term::Ret(t));
         let cs = if run { BTreeSet::from([EXEC.to_string()]) } else { BTreeSet::new() };
-        ok.push((mk(b.build(fname, &[], Ty::Bool)), cs));
+        let f = b.build(fname, &[], Ty::Bool);
+        ok.push((if run { mk(f) } else { ax(f) }, cs));
     }
     // join(id): 完了まで待つ。
     {
@@ -414,7 +430,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.store(Ty::Usize, ent, 0, z);
         b.store(Ty::Usize, ent, 16, z);
         b.term(Term::Ret(idx));
-        ok.push((mk(b.build(TNEW, &[], Ty::Usize)), none()));
+        ok.push((ax(b.build(TNEW, &[], Ty::Usize)), none()));
     }
     // release(i): join 済みの項目を解放し、表の末尾から続く解放済みの項目の分だけ `count` を縮める (生成順は変えない)。
     {
@@ -452,7 +468,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.at(fin);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        ok.push((mk(b.build(TREL, &[], Ty::Unit)), none()));
+        ok.push((ax(b.build(TREL, &[], Ty::Unit)), none()));
     }
     // ent(i): 項目の番地。
     {
@@ -464,20 +480,20 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let o = b.add(o, base);
         let ent = b.padd(g, o);
         b.term(Term::Ret(ent));
-        ok.push((mk(b.build(TENT, &[], Ty::Ptr)), none()));
+        ok.push((ax(b.build(TENT, &[], Ty::Ptr)), none()));
     }
     // start(i) / release(i) / lock() / unlock(): 協調実行では何もしない。
     {
         let mut b = Fb::new(&[Ty::Usize]);
         let z = b.emit(Ty::U8, Op::Const(0));
         b.term(Term::Ret(z));
-        ok.push((mk(b.build(TSTART, &[], Ty::U8)), none()));
+        ok.push((ax(b.build(TSTART, &[], Ty::U8)), none()));
     }
     for (name, params) in [(LOCK, vec![]), (UNLOCK, vec![]), (MINIT, vec![Ty::Ptr])] {
         let mut b = Fb::new(&params);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        ok.push((mk(b.build(name, &[], Ty::Unit)), none()));
+        ok.push((ax(b.build(name, &[], Ty::Unit)), none()));
     }
     // rwrd / rwwr / rwunlock (RwLock): 語 (u32) は 0 空き / 0x8000_0000 書き手 / それ以外は読み手の数。協調実行では持たれた語を見るのは
     // 同じスレッドの再ロックだけで、衝突は deadlock の panic (Mutex と同じ文言・101)。
@@ -518,7 +534,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
             let u = b.emit(Ty::Unit, Op::Const(0));
             b.term(Term::Ret(u));
         }
-        ok.push((mk(b.build(name, &[], Ty::Unit)), none()));
+        ok.push((ax(b.build(name, &[], Ty::Unit)), none()));
     }
     // mlock(p) / munlock(p): 協調実行では各スレッドが最後まで走るので、持たれている語 (u32) を見るのは同じスレッドの再ロックだけ
     // (ネイティブと同じく deadlock の panic)。
@@ -538,13 +554,13 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.store(Ty::U32, 0, 0, one);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        ok.push((mk(b.build(MLOCK, &[], Ty::Unit)), none()));
+        ok.push((ax(b.build(MLOCK, &[], Ty::Unit)), none()));
         let mut b = Fb::new(&[Ty::Ptr]);
         let zero = b.c(Ty::U32, 0);
         b.store(Ty::U32, 0, 0, zero);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        ok.push((mk(b.build(MUNLOCK, &[], Ty::Unit)), none()));
+        ok.push((ax(b.build(MUNLOCK, &[], Ty::Unit)), none()));
     }
     // wait(): 空の recv の待ち。保留中のスレッドを 1 本走らせる。走らせるものが無ければ deadlock の panic。
     {

@@ -1,0 +1,13 @@
+fn t.main() -> () uses [io.console, suspend] panics may
+    let r = std.task.block_on(fn() -> u32 capture [] {
+        t.work()
+    })
+    if r == t.work.new() {
+        core.mem.drop(std.io.print_line("same"))
+    }
+end t.main
+
+fn t.work() -> u32 uses [suspend] panics never
+    std.task.yield_now()
+    7u32
+end t.work

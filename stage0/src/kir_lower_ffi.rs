@@ -235,9 +235,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, std::collections::BTreeSet<String>)>) {
             }
             let u = b.emit(Ty::Unit, Op::Const(0));
             b.term(Term::Ret(u));
-            let mut f = b.build(name, &[], Ty::Unit);
-            f.may_panic = check;
-            ok.push((f, Default::default()));
+            ok.push((crate::kir_axioms::stamp(b.build(name, &[], Ty::Unit)), Default::default()));
         }
     }
 }
@@ -409,6 +407,7 @@ pub(super) fn extern_func(p: &Program, d: &Def, aggs: &std::cell::RefCell<agg::A
         stack: d.stack,
         ret,
         link: Some(d.link.clone()),
+        origin: super::origin_of(&d.file),
         blocks: vec![Block { params: bparams, insts: vec![], term: Term::Unreachable }],
     })
 }
