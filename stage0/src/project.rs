@@ -1193,7 +1193,7 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
                     "E9022".into(),
                     match kind {
                         "path" => format!(
-                            "hash mismatch for {}: kasane.lock says {} but {} has {}; the path dependency was edited after the lock was written: run `ksn update` to record its source (a change to its public api, effects, unsafe modules or native libraries then stops with E9060-E9062 until `ksn lock --accept {}`)",
+                            "hash mismatch for {}: kasane.lock says {} but {} has {}; the path dependency was edited after the lock was written: run `ksn update` to record its source (a change to its public api, effects, unsafe modules or native libraries then stops with E9060-E9062 until a person reviews `ksn lock --diff` and accepts it: `ksn lock --accept {}`, or with the token it prints for E9060 and E9063)",
                             dp.name,
                             h,
                             norm(&dp.root),
@@ -1227,7 +1227,7 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         // 版 2・3: 公開の署名と効果の記録と比べる。
         if version == Some(2) || version == Some(3) {
             match crate::lockapi::read_api(e) {
-                None => errs.push(bad(format!("{} dependency {} has no recorded api; run `ksn lock --accept {}`", kind, dp.name, dp.name))),
+                None => errs.push(bad(format!("{} dependency {} has no recorded api; review `ksn lock --diff`, then run `ksn lock --accept {}` (with the token it prints if it is gated)", kind, dp.name, dp.name))),
                 Some((old, old_uns, old_nat)) => {
                     errs.extend(crate::lockapi::compare(
                         &dp.name,
