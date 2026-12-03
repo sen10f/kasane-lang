@@ -1382,10 +1382,14 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 files.insert(fd, f);
                                 fd
                             }),
-                            FsK::OpenBeneath => {
+                            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => {
                                 let dirfd = get(&stack[top], &args[0]);
                                 match files.get(&dirfd) {
-                                    Some(d) => crate::fs_beneath::open_beneath(d, &paths[0]).map(|f| {
+                                    Some(d) => match kind {
+                                        FsK::OpenBeneath => crate::fs_beneath::open_beneath(d, &paths[0]),
+                                        _ => crate::fs_beneath::write_beneath(d, &paths[0], matches!(kind, FsK::AppendBeneath)),
+                                    }
+                                    .map(|f| {
                                         let fd = alloc_next_fd(&mut next_fd);
                                         files.insert(fd, f);
                                         fd
@@ -1455,7 +1459,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                     }
                     match r {
                         Ok(v) => {
-                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath) {
+                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) {
                                 desc_agg(&mut heap, v)?
                             } else {
                                 v

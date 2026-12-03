@@ -6,6 +6,10 @@ type std.fs.File linear pub
     descriptor: i32
 end std.fs.File
 
+type std.fs.WriteDir linear pub
+    descriptor: i32
+end std.fs.WriteDir
+
 fn std.fs.Dir.close(self: std.fs.Dir) -> Result<(), std.io.Error> uses [io.fs] panics never pub
 fn std.fs.Dir.open(path: &str) -> Result<std.fs.Dir, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.Dir.open_file_beneath(self: &std.fs.Dir, rel: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
@@ -16,6 +20,10 @@ impl std.io.Read<[io.fs]> for std.fs.File
 fn std.fs.File.read(self: &mut std.fs.File, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.fs] panics never impls std.io.Read<[io.fs]>
 fn std.fs.File.sync(self: &mut std.fs.File) -> Result<(), std.io.Error> uses [io.fs] panics never pub
 fn std.fs.File.write(self: &mut std.fs.File, buffer: &[u8]) -> Result<usize, std.io.Error> uses [io.fs] panics never impls std.io.Write<[io.fs]>
+fn std.fs.WriteDir.append_beneath(self: &std.fs.WriteDir, rel: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
+fn std.fs.WriteDir.close(self: std.fs.WriteDir) -> Result<(), std.io.Error> uses [io.fs] panics never pub
+fn std.fs.WriteDir.create_beneath(self: &std.fs.WriteDir, rel: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
+fn std.fs.WriteDir.open(path: &str) -> Result<std.fs.WriteDir, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.create(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.create_dir(path: &str) -> Result<(), std.io.Error> uses [io.fs] panics never pub
 fn std.fs.exists(path: &str) -> bool uses [io.fs] panics never pub

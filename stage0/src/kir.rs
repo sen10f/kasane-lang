@@ -704,6 +704,10 @@ pub enum FsK {
     OpenDir,
     /// `open_beneath(dir, rel)`: `dir` (記述子 i32) の下だけを開く。`..`・絶対・どの symlink も拒む。結果は `Result<std.fs.File, std.io.Error>`。
     OpenBeneath,
+    /// `create_beneath(dir, rel)`: 書きの Dir (`std.fs.WriteDir`) の下だけに作る (あれば切り詰める)。規則は `OpenBeneath` と同じ。結果は `Result<std.fs.File, std.io.Error>`。
+    CreateBeneath,
+    /// `append_beneath(dir, rel)`: 書きの Dir の下だけを追記で開く (なければ作る)。規則は `OpenBeneath` と同じ。
+    AppendBeneath,
     /// `fstat(fd, field)`: 開いている記述子の情報 (`stat` と同じ field)。リンクを辿らない。結果は `Result<u64, std.io.Error>`。
     FStat,
 }
@@ -719,12 +723,14 @@ impl FsK {
             FsK::ReadDir => "read_dir",
             FsK::OpenDir => "open_dir",
             FsK::OpenBeneath => "open_beneath",
+            FsK::CreateBeneath => "create_beneath",
+            FsK::AppendBeneath => "append_beneath",
             FsK::FStat => "fstat",
         }
     }
     pub fn arity(self) -> usize {
         match self {
-            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::FStat => 2,
+            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
             FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir => 1,
             FsK::ReadDir => 3,
         }
@@ -733,12 +739,12 @@ impl FsK {
     pub fn path_slots(self) -> &'static [usize] {
         match self {
             FsK::Rename => &[0, 1],
-            FsK::OpenBeneath => &[1],
+            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => &[1],
             FsK::FStat => &[],
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 9] = [
+    pub const ALL: [FsK; 11] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -747,6 +753,8 @@ impl FsK {
         FsK::ReadDir,
         FsK::OpenDir,
         FsK::OpenBeneath,
+        FsK::CreateBeneath,
+        FsK::AppendBeneath,
         FsK::FStat,
     ];
 }
@@ -3200,12 +3208,12 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let ok = match kind {
                             FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
                             FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
                         };
-                        if *kind == FsK::OpenBeneath && ty_of(args[0])? != Ty::I32 {
+                        if matches!(kind, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) && ty_of(args[0])? != Ty::I32 {
                             return Err("fs.open_beneath の記述子は i32 のはず".into());
                         }
                         if !ok {

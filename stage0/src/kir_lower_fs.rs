@@ -277,11 +277,12 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
             (Op::FsSys { kind, args: vs }, rt)
         }
         "std.fs.read_to_end" => return read_to_end(lw, args, line),
-        "std.fs.open_dir_raw" | "std.fs.Dir.open" => {
+        "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" => {
             if args.len() != 1 {
                 return lw.err(line, "std.fs.open_dir_raw の引数は 1 個のはず");
             }
-            let dir = fs_agg_index(lw, "std.fs.Dir", line)?;
+            // 書きの Dir も記述子は読みで開いたディレクトリと同じ。書けるかは型 (WriteDir のメソッド) で決まる。
+            let dir = fs_agg_index(lw, if name == "std.fs.WriteDir.open" { "std.fs.WriteDir" } else { "std.fs.Dir" }, line)?;
             let Some(path) = lw.expr(&args[0])? else { return Ok(None) };
             if lw.vty(path) != lw.fat_ty() {
                 return lw.err(line, "std.fs.open_dir_raw のパスは &str ではない");
@@ -408,6 +409,19 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             let ioerr = Pay::of(lw.aggs.borrow_mut().io_error(lw.p).expect("std.io.Error")).expect("ペイロード");
             (Op::FsSys { kind: FsK::OpenBeneath, args: vec![fd, rel] }, Ty::Res(Pay::Agg(file), ioerr))
         }
+        "create_beneath" | "append_beneath" => {
+            if args.len() != 1 {
+                return lw.err(line, format!("{} の引数は 1 個のはず", name));
+            }
+            let file = fs_agg_index(lw, "std.fs.File", line)?;
+            let Some(rel) = lw.expr(&args[0])? else { return Ok(None) };
+            if lw.vty(rel) != lw.fat_ty() {
+                return lw.err(line, format!("{} の相対パスは &str ではない", name));
+            }
+            let ioerr = Pay::of(lw.aggs.borrow_mut().io_error(lw.p).expect("std.io.Error")).expect("ペイロード");
+            let kind = if name == "create_beneath" { FsK::CreateBeneath } else { FsK::AppendBeneath };
+            (Op::FsSys { kind, args: vec![fd, rel] }, Ty::Res(Pay::Agg(file), ioerr))
+        }
         _ => return Ok(None),
     };
     Ok(Some(lw.emit(res_ty, op)))
@@ -419,7 +433,7 @@ pub(super) fn is_fs_ty(lw: &Lw, rt: Ty) -> bool {
         Ty::Agg(ai) | Ty::Ref(_, Pointee::Agg(ai)) => {
             matches!(
                 lw.aggs.borrow().defs[ai as usize].name.as_str(),
-                "std.fs.File" | "std.fs.Dir" | "std.io.Stdin" | "std.io.Stdout" | "std.io.Stderr"
+                "std.fs.File" | "std.fs.Dir" | "std.fs.WriteDir" | "std.io.Stdin" | "std.io.Stdout" | "std.io.Stderr"
             )
         }
         _ => false,
