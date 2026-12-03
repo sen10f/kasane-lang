@@ -85,6 +85,7 @@ tests = [
   "trust_policy.rs::g4_gated_approval_needs_root_approve",
   "trust_policy.rs::g4_widening_written_by_hand_is_stopped_and_writable_record_is_ignored",
   "trust_policy.rs::g4_dependency_added_after_the_baseline_needs_a_record",
+  "trust_policy.rs::g4_approve_never_fetches_dependencies",
   "check_diag.rs::t7_extern_link_names_c_m_or_a_native_library",
   "native_link.rs::t7_link_names_are_scoped_to_the_declaring_package",
   "kir_lower.rs::kir_functions_carry_their_origin",
