@@ -47,7 +47,7 @@
 
 - **作業ごと**: 関係する試験 + `par_test --tier full` が緑。
 - **段の区切り**: フル検証 `python3 tests/run_tests.py` が緑 (下の既知の失敗だけを除く)。改修計画 4 章のその段の「終わりの条件」を全部満たす。E1 のベンチを同じ取り決めで回して前後の差を `bench/結果.md` に記録する (2.1 で許可がある場合)。
-- **既知の無関係な失敗**: `git_tags` (4 件)・`cache_incremental a_tampered_shared_ksn_is_not_used`。これ以外の失敗は自分の変更が原因とみなして直す。
+- **既知の無関係な失敗**: `git_tags` (4 件)。(`cache_incremental a_tampered_shared_ksn_is_not_used` は試験が ksn 本体を壊していたのが原因で、2026-12-03 に直した。)これ以外の失敗は自分の変更が原因とみなして直す。
 - フル検証の後は `relink.sh` でバイナリを作り直す (`cache_incremental` がバイナリを壊すため)。フル検証の最中に `stage0/src` と試験のデータを触らない。
 
 ### 1.4 環境

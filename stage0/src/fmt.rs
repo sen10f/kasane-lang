@@ -565,7 +565,7 @@ fn rewrite_alloc(line: &str) -> String {
                 } else if p == n || chars[p] == ' ' || chars[p] == '\t' || chars[p] == ',' || chars[p] == ';' || chars[p] == ')' || chars[p] == '>' {
                     // 裸の `alloc.x.Y.<ctor>` 参照。ただし `end <修飾名>.<ctor>` は定義の終端で、ヘッダと揃える必要があるため
                     // 短縮しない。
-                    let is_end_def = i >= 4 && &line[i - 4..i] == "end ";
+                    let is_end_def = i >= 4 && chars[i - 4..i].iter().copied().eq("end ".chars()); // i は文字の位置 (バイトではない)
                     if !is_end_def {
                         let t = if targs.is_empty() { String::new() } else { format!("<{}>", targs.iter().map(|a| a.trim()).collect::<Vec<_>>().join(", ")) };
                         out.extend(format!("{}.{}{}", std, ctor, t).chars());
@@ -1409,5 +1409,17 @@ fn static_str_let(l: &str) -> String {
     match re.captures(l) {
         Some(c) => format!("{}&str = {}", &c[1], &c[2]),
         None => l.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod rewrite_alloc_tests {
+    // 前は `end ` の判定がバイトの位置で行を切り、ASCII でない文字の後ろの `alloc.` で panic していた。
+    #[test]
+    fn non_ascii_before_a_bare_alloc_ctor_does_not_panic() {
+        let out = super::rewrite_alloc("let a = \"ああ\" + g(alloc.vec.Vec.new)");
+        assert!(out.contains("\"ああ\""), "{}", out);
+        assert_eq!(super::rewrite_alloc("end alloc.vec.Vec.new"), "end alloc.vec.Vec.new");
+        assert_eq!(super::rewrite_alloc("// ああ end alloc.vec.Vec.new"), "// ああ end alloc.vec.Vec.new");
     }
 }

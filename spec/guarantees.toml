@@ -60,6 +60,18 @@ tests = [
   "check_diag.rs::v1_tcpstream_internals_are_std_only",
   "lock_v2.rs::removed_extern_is_e9062_and_a_changed_link_name_is_e9060",
   "sec_deps.rs::t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect",
+  "packages.rs::ui_native_archive_is_inside_the_package_and_hashes_as_a_dependency",
+  "sec_deps.rs::t3_dependency_unsafe_without_root_trust_is_rejected",
+  "sec_deps.rs::t3_dependency_unsafe_with_matching_root_trust_is_accepted",
+  "sec_deps.rs::t3_surface_change_on_version_bump_expires_the_approval",
+  "sec_deps.rs::t3_version_bump_outside_the_surface_keeps_the_approval",
+  "sec_deps.rs::t3_self_unsafe_and_fn_cast_in_a_dependency_need_root_trust",
+  "sec_deps.rs::t4_dependency_extern_needs_the_root_link_approval",
+  "sec_deps.rs::t4_link_alone_does_not_grant_unsafe",
+  "sec_deps.rs::t4_link_approval_follows_the_extern_headers",
+  "sec_deps.rs::m1_core_ptr_only_dependency_is_full_power",
+  "sec_deps.rs::m1_via_full_power_is_transitive",
+  "sec_deps.rs::m1_extern_dependency_is_full_power_once_its_approval_takes_effect",
 ]
 status = "一部"
 reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)"
