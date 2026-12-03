@@ -1050,12 +1050,17 @@ fn hash_parts(mut parts: Vec<(String, Vec<u8>)>) -> String {
     format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>())
 }
 
+/// native の面に入れるファイルの拡張子 (C・C++・アセンブリのソースと、アーカイブを作る手順)。
+/// 生成物 (`.a`・`.so`・`.o`) と手元の雑多なファイルは入れない (機械ごとに変わり、承認を切るため)。
+const NATIVE_SURFACE_EXTS: &[&str] = &["c", "h", "cc", "cpp", "cxx", "hh", "hpp", "inc", "s", "S", "asm", "sh", "mk", "cmake"];
+
 /// 依存の面ごとの hash (信頼の変換 3.1、改修計画の決定 37)。根の `[trusted]` の項目名 (`unsafe`・`link`・`native`) → `sha256:…`。
 /// 面の無い項目は載せない (承認が要らない)。連結の形は try_package_hash と同じ (hash_parts)。
 /// - unsafe: `[unsafe] modules` の正規の文面 (並べて重複を除いた名前の行) と、module_allows_unsafe と同じ一致の src の下の `.ksnl`。
 ///   依存の `tests/` は根のバイナリにも試験にも入らないので入れない (決定 37)。
 /// - link: extern の正規のヘッダ (link 名を含む) を fqn の順に (lockapi::api_of の `extern:` の行と同じもの)。
-/// - native: `[native]` の表の正規の文面と、static のアーカイブと同じディレクトリ (直下だけ) の C のソース (`.c`・`.h`)。
+/// - native: `[native]` の表の正規の文面と、static のアーカイブと同じディレクトリ (直下だけ) のソースと作る手順
+///   (NATIVE_SURFACE_EXTS の拡張子と Makefile・CMakeLists.txt。build.sh の取ってくる URL もアーカイブの中身を決める)。
 ///   アーカイブのバイト列は入れない: ビルドの生成物で git に無く機械ごとに変わるので、面がそれを覆うと承認が機械ごとに切れる。
 ///   面は C のソースまで覆う (利用者の決定 S3)。
 #[allow(dead_code)] // T3 (unsafe)・T4 (link)・T5 (native) で使う。
@@ -1094,12 +1099,13 @@ pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String,
         let mut parts = vec![("kasane.toml#native".to_string(), table.into_bytes())];
         for a in &n.archives {
             let a = archive_rel(a)?;
-            // shortcut: アーカイブの直下の .c・.h だけ。下のディレクトリにソースを置くパッケージが出たら、生成物 (third_party) を除いて再帰にする。
+            // shortcut: アーカイブの直下のソースと手順だけ。下のディレクトリにソースを置くパッケージが出たら、生成物 (third_party) を除いて再帰にする。
             let dir = a.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
             let Ok(rd) = fs::read_dir(root.join(&dir)) else { continue };
             for ent in rd.flatten() {
                 let name = ent.file_name().to_string_lossy().to_string();
-                if ent.path().is_file() && (name.ends_with(".c") || name.ends_with(".h")) {
+                let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
+                if ent.path().is_file() && (NATIVE_SURFACE_EXTS.contains(&ext) || matches!(name.as_str(), "Makefile" | "CMakeLists.txt")) {
                     let rel = if dir.is_empty() { name } else { format!("{}/{}", dir, name) };
                     let data = read_hashed(root, &rel)?;
                     parts.push((rel, data));
@@ -1559,6 +1565,16 @@ mod surface_tests {
         let s4 = surf(&d);
         assert_ne!(s4["native"], s3["native"]);
         assert_eq!(s4["unsafe"], s3["unsafe"], "the [native] table is not in the unsafe surface");
+        // アーカイブを作る手順 (build.sh・アセンブリ) も native の面。版上げと手元の雑多なファイルは面の外。
+        write(&d, "native/build.sh", "cc -c gl.c\n");
+        let s5 = surf(&d);
+        assert_ne!(s5["native"], s4["native"], "the build script is in the native surface");
+        write(&d, "native/gl.S", "ret\n");
+        let s6 = surf(&d);
+        assert_ne!(s6["native"], s5["native"], "assembly is in the native surface");
+        write(&d, "native/notes.txt", "x\n");
+        write(&d, "kasane.toml", &TOML.replace("[\"m\"]", "[\"m\", \"z\"]").replace("0.1.0", "0.2.0"));
+        assert_eq!(surf(&d), s6, "a version bump and a stray file leave every surface alone");
         let _ = fs::remove_dir_all(&d);
     }
 
