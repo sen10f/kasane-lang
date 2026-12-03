@@ -14,7 +14,7 @@
 
 中央の公共パッケージレジストリはありません。依存パッケージは、`kasane.toml` に記述したローカルパス、または Git の URL とコミットハッシュで取得します。バージョン範囲の指定はありません。`ksn publish --registry <URL>` でレジストリ（またはパス）へ公開でき、`ksn update` と `ksn vendor` は利用できますが、`vendor` の実ネットワーク動作は未検証です。
 
-根の `kasane.toml` の `[trusted]`（依存ごとの `unsafe`・`link`・`native` の面の hash）のうち、効くのは `unsafe` の項目だけです。依存の `[unsafe] modules` は、根の `[trusted]` の `unsafe` の hash が今の面と一致するときだけ効きます（無ければ E5001、面が変わったら E9063）。`link`・`native` の項目はまだ書式の検査を受けるだけで、依存の `extern` の宣言と `[native]` は依存自身の `kasane.toml` で効きます。承認の hash は `ksn check` の E5001 が示す値を人が書き写します（`ksn lock --accept` が書く形は後の段）。E9063 が示す `kasane.lock` の記録の差は `git` の依存だけで、`path`・`registry` の依存には記録がありません。
+根の `kasane.toml` の `[trusted]`（依存ごとの `unsafe`・`link`・`native` の面の hash）のうち、効くのは `unsafe` と `link` の項目です。依存の `[unsafe] modules` は、根の `[trusted]` の `unsafe` の hash が今の面と一致するときだけ効き、依存の `extern` の宣言はさらに `link` の hash の一致が要ります（無ければ E5001、面が変わったら E9063）。`native` の項目はまだ書式の検査を受けるだけで、依存の `[native]` は依存自身の `kasane.toml` で効きます。承認の hash は `ksn check` の E5001 が示す値を人が書き写します（`ksn lock --accept` が書く形は後の段）。E9063 が示す `kasane.lock` の記録の差は `git` の依存だけで、`path`・`registry` の依存には記録がありません。
 
 ## S4 の検査器移行
 

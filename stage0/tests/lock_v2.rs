@@ -118,11 +118,12 @@ impl Fx {
         let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
         t.find("[trusted]\n").map_or(String::new(), |i| format!("{}\n\n", t[i..].split("\n\n").next().unwrap()))
     }
-    /// T3: gl の unsafe の面を根の `[trusted]` で承認する (人が書く行。hash は E9063 の新しい値か E5001 が示す値)。
+    /// T3・T4: gl の unsafe・link の面を根の `[trusted]` で承認する (人が書く行。E5001・E9063 が今の hash で示す行)。
     fn trust(&self) {
         let out = all(&self.check());
-        let at = out.find("-> sha256:").map(|i| i + 3).or_else(|| out.find("hash = \"sha256:").map(|i| i + 8)).unwrap_or_else(|| panic!("no hash:\n{}", out));
-        let line = format!("[trusted]\ngl = {{ unsafe = {{ hash = \"{}\" }} }}\n\n", &out[at..at + 71]);
+        let at = out.find("`gl = {").unwrap_or_else(|| panic!("no line:\n{}", out)) + 1;
+        let end = at + out[at..].find("}`").unwrap() + 1;
+        let line = format!("[trusted]\n{}\n\n", &out[at..end]);
         let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
         let t = if self.trusted().is_empty() { t.replacen("[dependencies]", &format!("{}[dependencies]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
         write(&self.app.join("kasane.toml"), &t);

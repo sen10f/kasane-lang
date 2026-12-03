@@ -559,6 +559,8 @@ pub struct Checker<'a> {
     in_const_fn: bool,
     /// (パッケージのソースのディレクトリ, そのパッケージの `[unsafe] modules` の 1 つ)。モジュールの許可は、そのパッケージのファイルの定義だけに効く (S1)。
     pub unsafe_modules: Vec<(String, String)>,
+    /// (依存のソースのディレクトリ, E5001 の文面): 根の `[trusted]` の link の承認が今の面と合わない依存。そこの extern は E5001 (T4)。
+    pub unlinked: Vec<(String, String)>,
     /// `tests/` 配下 (統合テスト、3.2) のファイルパス。ここに属する定義には別の規則を当てる。
     pub integration_files: HashSet<String>,
     unsafe_ok: bool,
@@ -661,6 +663,7 @@ impl<'a> Checker<'a> {
             closure_blocked: Vec::new(),
             in_const_fn: false,
             unsafe_modules: vec![],
+            unlinked: vec![],
             integration_files: HashSet::new(),
             unsafe_ok: false,
             d: 0,
@@ -808,6 +811,12 @@ impl<'a> Checker<'a> {
         for &i in &user {
             if !self.module_may_use_unsafe(&self.def(i).module, &self.def(i).file) {
                 self.check_unsafe_surface(i);
+            } else if self.def(i).kw == "extern" {
+                // 信頼の変換 3.1 の link: 依存の extern は unsafe の承認に加えて根の `[trusted]` の link の承認が要る。
+                if let Some((_, note)) = self.unlinked.iter().find(|(src, _)| self.def(i).file.starts_with(src.as_str())) {
+                    let msg = format!("extern function `{}` (FFI) of a dependency links a host library: {}", self.def(i).name, note);
+                    self.diag("E5001", msg, i, 0);
+                }
             }
             let d = self.def(i);
             // 8.2: ユーザーは ksn_rt_ を link に使えない。
