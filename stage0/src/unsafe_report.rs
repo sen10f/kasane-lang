@@ -144,8 +144,9 @@ pub fn full_power(root: &Package, deps: &[Package]) -> Vec<Mark> {
             if is_root {
                 w.push("unsafe");
             } else if let Ok(cur) = crate::project::surface_hashes(p) {
+                // link は unsafe を前提にする (unsafe の承認が無ければ extern ごと E5001 で、link の許可は効いていない)。
                 for k in ["unsafe", "link"] {
-                    if matches!((trusted.get(&p.name).and_then(|t| t.get(k)), cur.get(k)), (Some(Some(h)), Some(c)) if h == c) {
+                    if (k == "unsafe" || w.contains(&"unsafe")) && matches!((trusted.get(&p.name).and_then(|t| t.get(k)), cur.get(k)), (Some(Some(h)), Some(c)) if h == c) {
                         w.push(k);
                     }
                 }

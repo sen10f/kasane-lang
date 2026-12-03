@@ -514,6 +514,12 @@ fn m1_extern_dependency_is_full_power_once_its_approval_takes_effect() {
     let (v, rc) = full_power(&w, "a");
     assert_ne!(rc, 0);
     assert!(v.is_null(), "{}", v);
+    // link だけの承認は効かない (unsafe が前提、t4_link_alone_does_not_grant_unsafe) ので印も付けない。
+    let l = hash_of(&w.check("a").0, "link");
+    trust(&w, &format!("{{ link = {{ hash = \"{}\" }} }}", l));
+    let (v, rc) = full_power(&w, "a");
+    assert_ne!(rc, 0);
+    assert!(v.is_null(), "{}", v);
     approve(&w);
     let (v, rc) = full_power(&w, "a");
     assert_eq!(rc, 0);
