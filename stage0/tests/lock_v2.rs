@@ -107,6 +107,11 @@ impl Fx {
         let o = self.w.ksn(&["update", "gl"], &self.app);
         assert_eq!(o.status.code(), Some(0), "update gl: {}", all(&o));
     }
+    /// extern は `[unsafe] modules` のモジュールにだけ置ける。次の `bump` で一緒にコミットされる。
+    fn allow_unsafe(&self) {
+        let m = manifest("gl", false, "").replace("\n[dependencies]", "\n[unsafe]\nmodules = [\"gl\"]\n\n[dependencies]");
+        write(&self.repo.join("kasane.toml"), &m);
+    }
     fn check(&self) -> Output {
         self.w.ksn(&["check"], &self.app)
     }
@@ -159,6 +164,45 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
     f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [] panics may pub\n    core.check.is_true(x > 0u32)\n    x.wrapping_mul(2u32)"));
     let out = all(&f.check());
     assert!(out.contains("E9060"), "{}", out);
+    // `pub` の無い extern を足すのも E9060 (C の関数の入口は公開の関数から呼べるので、pub に関係なく記録する)。
+    let g = setup("widen_extern");
+    g.allow_unsafe();
+    g.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    let o = g.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    let out = all(&o);
+    // `[unsafe] modules` も同時に増えるので E9060 は 2 件。
+    assert!(out.contains("E9060") && out.contains("extern gl.c_abs was added") && out.contains("libc.so.6:abs"), "{}", out);
+    assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
+    assert_eq!(g.w.ksn(&["lock", "--accept", "gl"], &g.app).status.code(), Some(0));
+    assert!(g.lock().contains("fqn = \"extern:gl.c_abs\""), "{}", g.lock());
+    assert_eq!(g.check().status.code(), Some(0), "{}", all(&g.check()));
+}
+
+/// `pub` の無い extern。link 名を替えると呼ぶ C の関数が替わる。
+const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 link \"libc.so.6:abs\"\n";
+
+#[test]
+fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
+    let f = setup("extern_link");
+    f.allow_unsafe();
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // 旧い記録 (公開の extern を FQN の鍵で持つ) は `extern:` の鍵に読み替える。
+    write(&f.app.join("kasane.lock"), &f.lock().replace("fqn = \"extern:gl.c_abs\"", "fqn = \"gl.c_abs\""));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("libc.so.6:abs", "libc.so.6:labs")));
+    let out = all(&f.check());
+    assert!(out.contains("E9060") && out.contains("link name changed") && out.contains("libc.so.6:labs"), "{}", out);
+    assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
+    f.bump(GL1);
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    let out = all(&o);
+    assert!(out.contains("E9062") && out.contains("extern gl.c_abs was removed"), "{}", out);
+    assert!(!out.contains("E9060") && !out.contains("E9061"), "{}", out);
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
 #[test]
