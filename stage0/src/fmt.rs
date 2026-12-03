@@ -473,6 +473,11 @@ fn short_type_args(std: &str, total: usize, args: &[String]) -> Option<String> {
 /// `alloc.vec.Vec.new()`（アロケータなし）は短縮せず、検査器が E2001 を報告できるようにする。
 /// 入れ子のジェネリクスに対しては、書き換えた後でもう一度走査する。
 fn rewrite_alloc(line: &str) -> String {
+    // 別名はすべて ASCII の `alloc.` で始まるので、それが無い行は書き換わらない (整形の時間の大半がここだった)。
+    debug_assert!(ALLOC_ALIASES.iter().all(|(_, a, _)| a.starts_with("alloc.") && a.is_ascii()));
+    if !line.contains("alloc.") {
+        return line.to_string();
+    }
     let chars: Vec<char> = line.chars().collect();
     let n = chars.len();
     let mut out: Vec<char> = vec![];
@@ -498,11 +503,11 @@ fn rewrite_alloc(line: &str) -> String {
             continue;
         }
         let cand = ALLOC_ALIASES.iter().find(|(_, alloc, _)| {
-            let ac: Vec<char> = alloc.chars().collect();
-            i + ac.len() <= n
-                && chars[i..i + ac.len()] == ac[..]
+            let al = alloc.len(); // ASCII なのでバイト数 = 文字数
+            i + al <= n
+                && chars[i..i + al].iter().copied().eq(alloc.chars())
                 && (i == 0 || !is_alloc_id_char(chars[i - 1]))
-                && (i + ac.len() == n || !is_alloc_id_char(chars[i + ac.len()]))
+                && (i + al == n || !is_alloc_id_char(chars[i + al]))
         });
         let Some((std, alloc, total)) = cand else {
             out.push(chars[i]);
