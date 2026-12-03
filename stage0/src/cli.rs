@@ -656,7 +656,7 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
 }
 
 /// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` (unsafe)・extern のヘッダ (link)・
-/// `native_libs` (native) と今の値。面のファイルの差分は `ksn lock --diff` の G1 で出す。
+/// `native_libs` (native) と今の値。`ksn lock --diff` も E9063 の行に同じ差を添える (G1)。
 fn lock_surface_diff(root: &Package, dp: &Package, item: &str) -> String {
     let externs = |api: crate::lockapi::Api| -> Vec<String> { api.into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect() };
     let text = crate::project::read_text(&norm(&root.root.join("kasane.lock"))).unwrap_or_default();
@@ -3878,16 +3878,48 @@ fn write_lock_v2(
     fs::write(root.join("kasane.lock"), text).map_err(|e| ProjectError { code: "E9019".into(), msg: format!("cannot write kasane.lock: {}", e) })
 }
 
-/// `ksn lock --accept <依存>... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 2/3) を扱う。
-/// `--accept` は今の公開のヘッダを記録し直す (差分を出す)。`--diff` は書かずに差分だけ。
+/// G1: lock の記録 (`unsafe_modules`・`extern:` の鍵・`native_libs` と `deps`) から求めた前の全権の印 (理由, 経由)。
+/// キーは足さない (決定 23)。記録は宣言の面なので、根の `[trusted]` の承認で効く今の印 (unsafe_report::full_power) より広めになる。
+fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::collections::BTreeMap<String, (Vec<&'static str>, Vec<String>)> {
+    let why: std::collections::BTreeMap<&str, Vec<&'static str>> = old
+        .iter()
+        .map(|(n, e)| {
+            let (api, uns, nat) = crate::lockapi::read_api(e).unwrap_or_default();
+            let w = [("unsafe", !uns.is_empty()), ("link", api.iter().any(|(k, _)| k.starts_with("extern:"))), ("native", !nat.is_empty())];
+            (n.as_str(), w.iter().filter(|(_, b)| *b).map(|(k, _)| *k).collect())
+        })
+        .collect();
+    let deps_of = |n: &str| -> Vec<String> { old.get(n).and_then(|e| e.get("deps")).and_then(|d| d.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    why.iter()
+        .map(|(n, w)| {
+            let mut seen: std::collections::BTreeSet<String> = Default::default();
+            let mut stack = deps_of(n);
+            while let Some(d) = stack.pop() {
+                if d != *n && seen.insert(d.clone()) {
+                    stack.extend(deps_of(&d));
+                }
+            }
+            let via = seen.into_iter().filter(|d| why.get(d.as_str()).is_some_and(|w| !w.is_empty())).collect();
+            (n.to_string(), (w.clone(), via))
+        })
+        .collect()
+}
+
+/// `ksn lock --accept <依存>[@<トークン>]... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 2/3) を扱う。
+/// `--accept` は今の公開のヘッダを記録し直す (差分を出す)。`--diff` は書かずに差分と依存ごとのトークン `依存@<8桁>` を出す。
 /// `--upgrade` は版 1/2 のロックを 3 に上げる (記録の無い git 依存に今の署名を書く。既存の記録は保つ)。
+/// G1 (改修計画 A6): 門に掛かる依存 (E9060 の広がり・E9063 の `[trusted]` の面の hash の変化・全権の印や経由の増加) は、
+/// 今の差分のトークンを添えた `--accept 依存@<トークン>` でしか承認できない (名前だけと `--all` は拒み、何も書かない)。
+/// E9061・E9062 だけの依存は名前だけで通る。
 fn cmd_lock(args: &[String]) -> i32 {
     let fail = |e: ProjectError| {
         eprintln!("ksn: {}: {}", e.code, e.msg);
         2
     };
+    let usage = "ksn: usage: ksn lock --accept <依存>[@<token>]... | --accept --all | --diff | --upgrade";
     let (mut all, mut diff, mut upgrade) = (false, false, false);
     let mut names: Vec<String> = vec![];
+    let mut given: std::collections::BTreeMap<String, String> = Default::default();
     let mut accept_flag = false;
     for a in args {
         match a.as_str() {
@@ -3895,15 +3927,21 @@ fn cmd_lock(args: &[String]) -> i32 {
             "--all" => all = true,
             "--diff" => diff = true,
             "--upgrade" => upgrade = true,
-            s if !s.starts_with("--") => names.push(s.to_string()),
+            s if !s.starts_with("--") => {
+                let (n, t) = s.split_once('@').unwrap_or((s, ""));
+                if !t.is_empty() {
+                    given.insert(n.to_string(), t.to_string());
+                }
+                names.push(n.to_string());
+            }
             _ => {
-                eprintln!("ksn: usage: ksn lock --accept <依存>... | --accept --all | --diff | --upgrade");
+                eprintln!("{}", usage);
                 return 2;
             }
         }
     }
     if !((accept_flag && (all || !names.is_empty())) || diff || upgrade) {
-        eprintln!("ksn: usage: ksn lock --accept <依存>... | --accept --all | --diff | --upgrade");
+        eprintln!("{}", usage);
         return 2;
     }
     let (root, pkg) = match find_root().and_then(|r| load_package(&r).map(|p| (r, p))) {
@@ -3922,21 +3960,73 @@ fn cmd_lock(args: &[String]) -> i32 {
         }
     }
     let targets: Vec<String> = if all || (diff && names.is_empty()) { deps.iter().map(|d| d.name.clone()).collect() } else { names };
+    let trusted = crate::project::trusted_of(&pkg.manifest);
+    let was = lock_marks(&old);
+    let now_marks = crate::unsafe_report::full_power(&pkg, &deps);
     let mut changed = false;
+    let mut refused: Vec<String> = vec![];
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
-        match old.get(&dp.name).and_then(crate::lockapi::read_api) {
-            Some((o, ou, on)) => {
-                for (code, msg) in crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2) {
-                    println!("{}: {}", code, msg);
-                    changed = true;
+        let mut lines: Vec<(String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
+            Some((o, ou, on)) => crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2),
+            None => vec![("note".into(), format!("{}: no recorded api; will record {} definitions", dp.name, now.0.len()))],
+        };
+        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063)。承認は人が `[trusted]` を書き直すまで失効したまま。
+        let cur = surface_of(dp);
+        for item in ["link", "native", "unsafe"] {
+            if let (Some(Some(h)), Some(c)) = (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
+                if h != c {
+                    lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}{}", dp.name, item, h, c, lock_surface_diff(&pkg, dp, item))));
                 }
             }
-            None => {
-                println!("{}: no recorded api; will record {} definitions", dp.name, now.0.len());
-                changed = true;
+        }
+        // 全権の印と経由の増加 (前は lock の記録から求める)。
+        let (old_why, old_via) = was.get(&dp.name).cloned().unwrap_or_default();
+        if let Some(m) = now_marks.iter().find(|m| m.name == dp.name) {
+            let more: Vec<&str> = m.why.iter().copied().filter(|w| !old_why.contains(w)).collect();
+            if !more.is_empty() {
+                lines.push(("E9060".into(), format!("{}: newly full power ({}): it can do anything and its effects are declared, not verified", dp.name, more.join(", "))));
+            }
+            let more: Vec<&str> = m.via.iter().filter(|v| !old_via.contains(v)).map(String::as_str).collect();
+            if !more.is_empty() {
+                lines.push(("E9060".into(), format!("{}: newly depends on full-power packages: {}", dp.name, more.join(", "))));
             }
         }
+        if lines.is_empty() {
+            if let Some(t) = given.get(&dp.name) {
+                refused.push(format!("{}: the token {} does not match the current diff (there is no diff to accept)", dp.name, t));
+            }
+            continue;
+        }
+        changed = true;
+        for (code, msg) in &lines {
+            println!("{}: {}", code, msg);
+        }
+        // トークンは差分の文面と今の記録 (署名・unsafe・native・面の hash) の hash (今の差分と一致したときだけ通す)。
+        let mut h = Sha256::new();
+        for (code, msg) in &lines {
+            h.update(format!("{}: {}\n", code, msg).as_bytes());
+        }
+        h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
+        h.update(format!("{:?}", cur).as_bytes());
+        let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
+        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063");
+        if diff && !accept_flag {
+            let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
+            println!("{}@{}: to accept ({}): `ksn lock --accept {}@{}`", dp.name, token, why, dp.name, token);
+        }
+        match given.get(&dp.name) {
+            Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
+            None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            _ => {}
+        }
+    }
+    if !refused.is_empty() && accept_flag {
+        for r in &refused {
+            eprintln!("ksn: lock: {}", r);
+        }
+        eprintln!("ksn: lock: nothing was written; a person reviews `ksn lock --diff` and accepts each dependency with the token it prints, e.g. `ksn lock --accept <dep>@<token>`");
+        return 2;
     }
     if diff && !accept_flag && !upgrade {
         return if changed { 1 } else { 0 };

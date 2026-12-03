@@ -3,6 +3,8 @@
 
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/lock_token.rs"]
+mod lock_token;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -289,7 +291,9 @@ end pl.one
     let o = check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9060") && all(&o).contains("pl.one"), "{}", all(&o));
-    assert_eq!(w.ksn(&["lock", "--accept", "pl"], &app).status.code(), Some(0));
+    // 広がりは `--diff` のトークンで承認する (G1)。
+    let t = lock_token::token(&all(&w.ksn(&["lock", "--diff"], &app)), "pl").expect("token");
+    assert_eq!(w.ksn(&["lock", "--accept", &t], &app).status.code(), Some(0));
     // 承認の後は門を通る (app.main の uses [] が pl.one の io.console を呼ぶ型の誤りは残る)。
     let out = all(&check());
     assert!(!out.contains("E9060") && !out.contains("E9022"), "{}", out);

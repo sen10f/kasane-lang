@@ -134,7 +134,17 @@ impl Fx {
     fn lock(&self) -> String {
         fs::read_to_string(self.app.join("kasane.lock")).unwrap()
     }
+    /// G1: `ksn lock --diff` が出した `gl@<8桁>` のトークンで承認する (門に掛かる変化は名前だけでは通らない)。
+    fn accept_token(&self) -> Output {
+        let d = all(&self.w.ksn(&["lock", "--diff"], &self.app));
+        let t = token(&d, "gl").unwrap_or_else(|| panic!("no token:\n{}", d));
+        self.w.ksn(&["lock", "--accept", &t], &self.app)
+    }
 }
+
+#[path = "common/lock_token.rs"]
+mod lock_token;
+use lock_token::token;
 
 #[test]
 fn update_writes_version_2_with_the_public_headers() {
@@ -167,8 +177,8 @@ fn widened_effects_stop_with_e9060_until_accepted() {
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9060"), "{}", all(&o));
     assert_eq!(f.lock(), before);
-    // `panics never` → `may` も広がり。
-    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    // `panics never` → `may` も広がり。広がりは `--diff` のトークンで承認する (G1)。
+    let o = f.accept_token();
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     assert!(f.lock().contains("uses [io.console] panics never pub"));
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
@@ -190,7 +200,7 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
     // `[unsafe] modules` も同時に増えるので E9060 は 2 件。
     assert!(out.contains("E9060") && out.contains("extern gl.c_abs was added") && out.contains("libc.so.6:abs"), "{}", out);
     assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
-    assert_eq!(g.w.ksn(&["lock", "--accept", "gl"], &g.app).status.code(), Some(0));
+    assert_eq!(g.accept_token().status.code(), Some(0));
     assert!(g.lock().contains("fqn = \"extern:gl.c_abs\""), "{}", g.lock());
     // 依存の `[unsafe] modules` は根の `[trusted]` の承認が要る (T3)。
     g.trust();
@@ -205,7 +215,7 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     let f = setup("extern_link");
     f.allow_unsafe();
     f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
-    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    assert_eq!(f.accept_token().status.code(), Some(0));
     f.trust();
     // 旧い記録 (公開の extern を FQN の鍵で持つ) は `extern:` の鍵に読み替える。
     write(&f.app.join("kasane.lock"), &f.lock().replace("fqn = \"extern:gl.c_abs\"", "fqn = \"gl.c_abs\""));
@@ -220,7 +230,11 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     let out = all(&o);
     assert!(out.contains("E9062") && out.contains("extern gl.c_abs was removed"), "{}", out);
     assert!(!out.contains("E9060") && !out.contains("E9061"), "{}", out);
-    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // extern を消すと unsafe の面も変わり承認が失効した (E9063) ので、名前だけの承認は門で止まる (G1)。
+    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert!(all(&f.w.ksn(&["lock", "--diff"], &f.app)).contains("E9063"));
+    assert_eq!(f.accept_token().status.code(), Some(0));
     // extern を消すと unsafe の面も変わるので、承認が失効する (E9063)。承認し直すと通る。
     assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
     f.trust();
@@ -341,4 +355,58 @@ fn explain_knows_the_new_codes() {
         assert_eq!(o.status.code(), Some(0), "{}: {}", c, all(&o));
         assert!(all(&o).contains("lock --accept"), "{}: {}", c, all(&o));
     }
+}
+
+/// G1 (改修計画 A6): 門に掛かる変化 (E9060 など) は `ksn lock --diff` が出した `依存@<8桁>` のトークンが今の差分と
+/// 一致したときだけ承認できる。名前だけの `--accept`・`--accept --all`・違うトークン・古い差分のトークンは拒み、lock を書かない。
+/// E9061・E9062 だけの依存はトークンなしで通る。
+#[test]
+fn g1_gated_changes_need_the_token_of_the_current_diff() {
+    let f = setup("token");
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    let before = f.lock();
+    for args in [&["lock", "--accept", "gl"][..], &["lock", "--accept", "--all"][..], &["lock", "--accept", "gl@00000000"][..], &["lock", "--accept", "gl@zz"][..]] {
+        let o = f.w.ksn(args, &f.app);
+        assert_eq!(o.status.code(), Some(2), "{:?}: {}", args, all(&o));
+        assert!(all(&o).contains("token") && all(&o).contains("ksn lock --diff"), "{:?}: {}", args, all(&o));
+        assert_eq!(f.lock(), before, "{:?} must not write the lock", args);
+    }
+    // check の文面もトークンの承認を案内する。
+    assert!(all(&f.check()).contains("ksn lock --accept gl@<token>"), "{}", all(&f.check()));
+    let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+    let old = token(&d, "gl").unwrap_or_else(|| panic!("no token:\n{}", d));
+    assert_eq!(token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "gl").as_deref(), Some(old.as_str()), "the token is stable");
+    // 差分が変わると古いトークンは通らない。
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    x.wrapping_mul(2u32)"));
+    let before = f.lock();
+    let o = f.w.ksn(&["lock", "--accept", &old], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert_eq!(f.lock(), before);
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert!(f.lock().contains("uses [io.console] panics may pub"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // E9062 だけなら名前だけで通る (トークンも通る)。
+    let g = setup("token_narrow");
+    g.bump(&format!("{}\nfn gl.extra() -> u32 uses [] panics never pub\n    5u32\nend gl.extra\n", GL1));
+    assert_eq!(g.w.ksn(&["lock", "--accept", "--all"], &g.app).status.code(), Some(0));
+    assert_eq!(g.check().status.code(), Some(0), "{}", all(&g.check()));
+}
+
+/// G1: 全権の印の増加も門に掛ける。前の印は lock の記録 (`unsafe_modules`・extern・`native_libs`) から求めるので、
+/// 根の `[trusted]` で承認された依存の面が lock に無いまま印が付くと、名前だけの承認は止まる。
+#[test]
+fn g1_a_new_full_power_mark_is_gated() {
+    let f = setup("token_mark");
+    f.allow_unsafe();
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    f.trust();
+    let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+    assert!(d.contains("newly full power") && d.contains("unsafe") && d.contains("link"), "{}", d);
+    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 記録に載った後は印は増えていない (差分なし)。
+    let o = f.w.ksn(&["lock", "--diff"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
 }

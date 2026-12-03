@@ -3,6 +3,8 @@
 
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/lock_token.rs"]
+mod lock_token;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,12 +37,18 @@ impl Work {
             .output()
             .expect("spawn ksn")
     }
-    /// path 依存の lock を記録し直す (`ksn update` と `ksn lock --accept --all`)。このファイルの関心は根の `[trusted]` の
+    /// path 依存の lock を記録し直す (`ksn update` と、`ksn lock --diff` のトークンでの `ksn lock --accept`。G1)。このファイルの関心は根の `[trusted]` の
     /// 承認で、path 依存の hash と api の記録と比較 (L2) は lock_v2.rs・lock_v3.rs で確かめる。
     fn relock(&self, rel: &str) {
         if fs::read_to_string(self.dir.join(rel).join("kasane.lock")).is_ok_and(|l| l.contains("path+")) {
             let _ = self.ksn(&["update"], rel);
-            let _ = self.ksn(&["lock", "--accept", "--all"], rel);
+            let d = self.ksn(&["lock", "--diff"], rel);
+            let ts = lock_token::tokens(&String::from_utf8_lossy(&d.stdout));
+            if !ts.is_empty() {
+                let mut args = vec!["lock", "--accept"];
+                args.extend(ts.iter().map(String::as_str));
+                let _ = self.ksn(&args, rel);
+            }
         }
     }
     /// `ksn check` の出力 (標準出力 + 標準エラー) と終了コード (path 依存の lock は先に記録し直す)。

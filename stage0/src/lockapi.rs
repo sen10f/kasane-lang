@@ -129,17 +129,19 @@ pub fn compare(
 ) -> Vec<(String, String)> {
     let mut out = vec![];
     let hint = format!("; review the change, then run `ksn lock --accept {}`", pkg);
+    // G1 (改修計画 A6): 広がり (E9060) は `ksn lock --diff` が出すトークンでしか承認できない (名前だけと `--all` は拒む)。
+    let gate = format!("; a person reviews the change with `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", pkg);
     let o: BTreeMap<&str, &str> = old.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let n: BTreeMap<&str, &str> = now.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     for m in now_unsafe.iter().filter(|m| !old_unsafe.contains(m)) {
-        out.push(("E9060".to_string(), format!("{}: unsafe module {} was added to the dependency's [unsafe] modules{}", pkg, m, hint)));
+        out.push(("E9060".to_string(), format!("{}: unsafe module {} was added to the dependency's [unsafe] modules{}", pkg, m, gate)));
     }
     for m in old_unsafe.iter().filter(|m| !now_unsafe.contains(m)) {
         out.push(("E9062".to_string(), format!("{}: unsafe module {} was removed from the dependency's [unsafe] modules{}", pkg, m, hint)));
     }
     // `[native]` の C のライブラリ: 足されたのは効果の広がりと同じ重さ (ホストに何が要るかが増える)。
     for m in now_native.iter().filter(|m| !old_native.contains(m)) {
-        out.push(("E9060".to_string(), format!("{}: native library {} was added to the dependency's [native] table{}", pkg, m, hint)));
+        out.push(("E9060".to_string(), format!("{}: native library {} was added to the dependency's [native] table{}", pkg, m, gate)));
     }
     for m in old_native.iter().filter(|m| !now_native.contains(m)) {
         out.push(("E9062".to_string(), format!("{}: native library {} was removed from the dependency's [native] table{}", pkg, m, hint)));
@@ -156,7 +158,7 @@ pub fn compare(
                     Some(Eff::Narrower) => ("E9062", "effects narrowed"),
                     Some(Eff::Same) | None => ("E9061", "signature changed"),
                 };
-                out.push((code.into(), format!("{}: {} of {}{}\n{}\n{}", pkg, what, k, hint, indent(ov, "-"), indent(nv, "+"))));
+                out.push((code.into(), format!("{}: {} of {}{}\n{}\n{}", pkg, what, k, if code == "E9060" { &gate } else { &hint }, indent(ov, "-"), indent(nv, "+"))));
             }
             _ => {}
         }
@@ -165,7 +167,7 @@ pub fn compare(
         if !o.contains_key(k) {
             // C の関数を呼ぶ入口が増えるのは効果の広がりと同じ重さ。
             if let Some(f) = k.strip_prefix("extern:") {
-                out.push(("E9060".into(), format!("{}: extern {} was added{}\n{}", pkg, f, hint, indent(nv, "+"))));
+                out.push(("E9060".into(), format!("{}: extern {} was added{}\n{}", pkg, f, gate, indent(nv, "+"))));
             } else {
                 out.push(("E9062".into(), format!("{}: public definition {} was added{}\n{}", pkg, k, hint, indent(nv, "+"))));
             }
