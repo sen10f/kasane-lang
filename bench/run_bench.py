@@ -36,7 +36,7 @@ LANG = 'kasane'
 TOML = ('[package]\nname = "bench"\nversion = "0.1.0"\nedition = 1\n\n[dependencies]\n')
 
 INTRO = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似ているが別の言語で、規則が異なる。
-以下の資料(チートシートと動く例)の書き方に厳密に従うこと。資料にない Rust の機能や標準ライブラリの名前を推測で使わない。
+以下の資料(チートシートと書き方の見本)の書き方に厳密に従うこと。資料にない Rust の機能や標準ライブラリの名前を推測で使わない。
 出力は、`src/bench.ksnl` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
 パッケージ名は bench なので、定義はすべて bench. で始まる完全修飾名で書く。"""
 
@@ -300,7 +300,7 @@ def build_docs(mode):
         return INTRO_NONE
     sheet = open(os.path.join(ROOT, 'チートシート.md'), encoding='utf-8').read()
     example = open(os.path.join(ROOT, 'bench', 'example.ksnl'), encoding='utf-8').read()
-    return (INTRO + '\n\n# チートシート\n\n' + sheet + '\n\n# 動く例 (src/bench.ksnl の全体。この形式で書く)\n\n```kasane\n'
+    return (INTRO + '\n\n# チートシート\n\n' + sheet + '\n\n# 書き方の見本 (別の課題の src/bench.ksnl の全体。この形式で書くが、答案には含めない。src/bench.ksnl は空から書く)\n\n```kasane\n'
             + example + '```\n')
 
 
@@ -369,6 +369,7 @@ def run_task(a, task, system, api_key, lock):
         if code is None:
             rec.update(stage='no-code', detail=content[:300])
             attempts.append(rec)
+            say(f"[{task['id']}] attempt {k + 1}: no-code (finish {r['finish']}, {usage.get('completion_tokens')} tok)")
             msgs.append({'role': 'assistant', 'content': content or '(empty)'})
             msgs.append({'role': 'user', 'content': f'```{fence} コードブロックで {file} の完全な内容を返してください。'})
             continue
@@ -408,7 +409,7 @@ def main():
     ap.add_argument('--docs', default='full', choices=['full', 'none'])
     ap.add_argument('--repairs', type=int, default=3)
     ap.add_argument('--tasks', default='')
-    ap.add_argument('--max-tokens', type=int, default=12000)
+    ap.add_argument('--max-tokens', type=int, default=32000)  # 12000 では推論の長いモデルが本文の前で打ち切られた (bench/結果.md の段 0)
     ap.add_argument('--timeout', type=int, default=900)
     ap.add_argument('--tag', default='')
     ap.add_argument('--no-tools', action='store_true', help='fmt / fix を当てずに採点する (道具の効き目の比較用)')
