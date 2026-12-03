@@ -2019,10 +2019,17 @@ mod cache_integrity {
         };
         let shared: Vec<_> = fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).collect();
         assert_eq!(shared.len(), 1);
-        let mut f = fs::OpenOptions::new().append(true).open(shared[0].path()).unwrap();
-        use std::io::Write;
-        f.write_all(b"evil").unwrap();
-        drop(f);
+        // 共有実体は走っている ksn のハードリンクなので、その場で書き足すと試験の ksn 本体まで壊れる
+        // (以前はこれで target/release/ksn の末尾に evil が付き、後の試験が壊れていた)。
+        // 改ざんは別の inode の写しで作って置き換える。
+        let mut bytes = fs::read(shared[0].path()).unwrap();
+        bytes.extend_from_slice(b"evil");
+        fs::remove_file(shared[0].path()).unwrap();
+        fs::write(shared[0].path(), &bytes).unwrap();
+        // 既存のエントリの ksn は元の inode を指したままなので、同じキーのビルドは改ざんした共有実体を見ない。
+        // ソースを変えて新しいエントリを作らせ、そこで共有実体が使われないことを確かめる。
+        let src = d.join("src").join("t.ksnl");
+        fs::write(&src, fs::read_to_string(&src).unwrap().replace("1u32", "2u32")).unwrap();
         let o = build_with_cache(exe(), &d, &cache, &[], &[]);
         assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
         assert!(text(&o.stderr).contains("integrity check") || text(&o.stderr).contains("does not match"), "{}", text(&o.stderr));
