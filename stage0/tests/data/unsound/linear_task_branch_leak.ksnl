@@ -2,7 +2,7 @@ fn t.main() -> () uses [io.net] panics may
     let conn = t.open()
     std.task.block_on(fn() -> () capture [move conn] {
         let _t = std.task.spawn_local(fn() -> () capture [move conn] {
-            if conn.fd() == 0i32 {
+            if conn.set_nodelay(true).is_ok() {
                 core.mem.drop(conn.close())
             }
         })

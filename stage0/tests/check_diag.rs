@@ -321,6 +321,24 @@ fn must_fail(name: &str, src: &str) {
 }
 
 
+/// V1: `TcpStream` の `fd`・`read_try`・`write_try` は std の中だけ (`.sig` に `pub` が無い)。利用者のメソッド呼び出しは E1124
+/// (fd を取り出して閉じた後に使う・期限を飛ばして読む道を塞ぐ)。std の中 (tls・http) の呼び出しは `http_tls.rs` が確かめる。
+#[test]
+fn v1_tcpstream_internals_are_std_only() {
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n\n\
+fn t.fd(s: &std.net.TcpStream) -> i32 uses [] panics never\n    s.fd()\nend t.fd\n\n\
+fn t.rd(s: &mut std.net.TcpStream, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net] panics never\n    s.read_try(buf)\nend t.rd\n\n\
+fn t.wr(s: &mut std.net.TcpStream, buf: &[u8]) -> Result<usize, std.io.Error> uses [io.net] panics never\n    s.write_try(buf)\nend t.wr\n";
+    let t = Tmp::new_strict("v1_tcp_internal", src);
+    let o = run(&["check", "--json"], &t.0);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert_eq!(codes(&out).iter().filter(|c| *c == "E1124").count(), 3, "{}", out);
+    for m in ["fd", "read_try", "write_try"] {
+        assert!(out.contains(&format!("std.net.TcpStream.{}", m)), "{}: {}", m, out);
+    }
+}
+
 #[test]
 fn gap_let_underscore() {
     must_fail("gap_letus", &main_wrap("", "    let _ = 1u8\n"));

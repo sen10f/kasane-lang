@@ -1719,7 +1719,9 @@ impl<'a> Checker<'a> {
                 code = "E1122";
                 msg = format!("field {} of {} is private to module {} (add `pub` to the field to use it from {})", r.name, n, td.module, wmod);
             } else {
-                let Some(&mi) = p.funcs.get(&format!("{}.{}", n, r.name)) else { continue };
+                // 標準の型のメソッドは `.sig` にある (V1: `pub` の無い `TcpStream.fd` などを std の外から呼ばせない)。
+                let key = format!("{}.{}", n, r.name);
+                let Some(&mi) = p.funcs.get(&key).or_else(|| p.sigs.get(&key)) else { continue };
                 let md = &p.defs[mi];
                 if md.module == wmod {
                     continue;
@@ -1737,8 +1739,14 @@ impl<'a> Checker<'a> {
                 if visible {
                     continue;
                 }
-                code = "E1119";
-                msg = format!("method {} is private to module {} (add `pub` to use it from {})", md.name, md.module, wmod);
+                if matches!(md.module.split('.').next(), Some("core" | "alloc" | "std")) {
+                    // 利用者は std に `pub` を足せないので E1119 の直し方 (refactor の自動 pub) を出さない。
+                    code = "E1124";
+                    msg = format!("method {} is internal to the standard library (only core / alloc / std may call it, 8.2)", md.name);
+                } else {
+                    code = "E1119";
+                    msg = format!("method {} is private to module {} (add `pub` to use it from {})", md.name, md.module, wmod);
+                }
             }
             if seen.insert((r.writer, r.pos, r.name.clone())) {
                 self.diag(code, msg, r.writer, r.pos);
