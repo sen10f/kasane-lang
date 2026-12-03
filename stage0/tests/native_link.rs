@@ -4,6 +4,8 @@
 #![allow(dead_code, unused_imports)]
 
 mod common;
+#[path = "common/lock_token.rs"]
+mod lock_token;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -319,7 +321,9 @@ fn a_native_library_added_to_a_dependency_stops_with_e9060() {
     let o = f.w.ksn(&["lock", "--diff"], &f.app);
     assert!(all(&o).contains("E9060"), "{}", all(&o));
     assert_eq!(f.lock(), before, "--diff は書かない");
-    assert_eq!(f.w.ksn(&["lock", "--accept", "dep"], &f.app).status.code(), Some(0));
+    // 広がりは `--diff` のトークンで承認する (G1)。
+    let t = lock_token::token(&all(&o), "dep").expect("token");
+    assert_eq!(f.w.ksn(&["lock", "--accept", &t], &f.app).status.code(), Some(0));
     assert!(f.lock().contains("native_libs = [\"ext\", \"m\"]\n"), "{}", f.lock());
     // 根の [trusted] の native の承認は人が書き直すまで無い (bump が根の kasane.toml を書き直した。T5、E9024)。
     assert!(all(&f.check()).contains("E9024"), "{}", all(&f.check()));
@@ -388,7 +392,8 @@ fn a_dependency_native_needs_ack_and_static_is_hashed() {
         &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ndep = {{ git = \"{}\", rev = \"{}\" }}\n", f.url, rev),
     );
     assert_eq!(f.w.ksn(&["update", "dep"], &f.app).status.code(), Some(0));
-    assert_eq!(f.w.ksn(&["lock", "--accept", "dep"], &f.app).status.code(), Some(0));
+    let t = lock_token::token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "dep").expect("token");
+    assert_eq!(f.w.ksn(&["lock", "--accept", &t], &f.app).status.code(), Some(0));
     assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
     f.approve();
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));

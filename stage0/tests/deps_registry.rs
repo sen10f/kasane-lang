@@ -4,6 +4,8 @@
 //! パッケージは `ksn publish` で索引に出版する。
 
 mod common;
+#[path = "common/lock_token.rs"]
+mod lock_token;
 
 use common::*;
 use sha2::{Digest, Sha256};
@@ -454,6 +456,7 @@ end foo.f
     let out = w.ksn(&["check"], &w.app());
     assert_eq!(out.status.code(), Some(1), "{}", all(&out));
     assert!(all(&out).contains("E9060") && all(&out).contains("foo.f"), "{}", all(&out));
-    assert_eq!(w.ksn(&["lock", "--accept", "foo"], &w.app()).status.code(), Some(0));
+    let t = lock_token::token(&all(&w.ksn(&["lock", "--diff"], &w.app())), "foo").expect("token");
+    assert_eq!(w.ksn(&["lock", "--accept", &t], &w.app()).status.code(), Some(0));
     assert_eq!(w.ksn(&["check"], &w.app()).status.code(), Some(0), "{}", all(&w.ksn(&["check"], &w.app())));
 }

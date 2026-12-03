@@ -47,6 +47,7 @@
 | 依存の `[native]` の承認 | E9024 (根の承認の文面) E9063 | `cli.rs::native_grants` (`full_check_loaded` から。`project::trusted_of`・`project::surface_hashes`) | 依存の `[native]` を根の `[trusted]` の `native` の hash (native の面) と照らす。依存自身の `[unsafe] native = true` は `project::validate_manifest` の E9024 のまま |
 | 依存の extern の link の承認 | E5001 (link の文面) E9063 | `cli.rs::unsafe_grants` が作る `Checker::unlinked`、`check.rs::check_declarations` | unsafe の許可が効いた依存の extern の宣言を、根の `[trusted]` の `link` の hash (link の面) と照らす |
 | 依存の lock の記録 | E9020 E9021 E9022 E9060 E9061 E9062 | `project.rs::verify_lock`、`lockapi.rs` (`api_of`・`compare`)、`cli.rs::write_lock_v2` | `git`・`registry`・`path` の 3 種とも hash と公開の署名・効果・`[unsafe] modules`・`[native]` を記録して照らす (段 1a の L2。path の依存も同じ作業ツリーにあることを信頼の理由にしない) |
+| lock の承認の門 (G1) | 診断なし (`ksn lock --accept` が終了コード 2 で拒み、何も書かない) | `cli.rs::cmd_lock`・`lock_marks`、`lockapi.rs::compare` の文面 | `ksn lock --diff` が依存ごとに差分と今の記録の hash から作るトークン `依存@<8桁>` を出す。E9060・E9063・全権の印や経由の増加 (前は lock の記録から求める) の依存は、今の差分のトークンを添えた `--accept` でしか承認できない。E9061・E9062 だけなら名前と `--all` で通る |
 | 全権の印 (M1) | 診断なし (`ksn check` の `note: full power` の行、`--json` の `full_power`・`via_full_power`、`ksn unsafe`) | `unsafe_report.rs::full_power`・`summary` | 効いている unsafe・link の許可 (unsafe_grants と同じ照らし方) か `[native]` を持つパッケージに印、推移的な依存で経由。合否は変えない |
 | 呼び出しの引数 | E2040 E2041 E2048 | `check.rs::visit`、`types.rs::check_spawn_captures` | 式の形の走査 |
 
