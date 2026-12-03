@@ -344,6 +344,11 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for (code, msg) in verify_lock(pkg, deps) {
         rep.add(&code, &msg, Some("kasane.lock"), 1, 1, true);
     }
+    // G4: 枠に `approvals = "root"` があるとき、門に掛かる承認は root の持ち物の承認の記録でしか効かない (approvals.rs)。
+    // ここに置くのは、増分検査 (analyze_slice) が kasane.lock の前回の診断を捨てて check_lock だけを足し直すため。
+    for m in crate::approvals::check(pkg, deps, &old_lock(&pkg.root)) {
+        rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
+    }
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
@@ -433,10 +438,6 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     check_lock(&l.pkg, &l.deps, rep);
     // check_lock の外に置く: 増分検査 (analyze_slice) は check_lock を足し直すが kasane.toml の前回の診断も残すので、中に置くと E9024 が重なる。
     native_grants(&l.pkg, &l.deps, rep);
-    // G4: 枠に `approvals = "root"` があるとき、門に掛かる承認は root の持ち物の承認の記録でしか効かない (approvals.rs)。
-    for m in crate::approvals::check(&l.pkg, &l.deps, &old_lock(&l.pkg.root)) {
-        rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
-    }
     // 本体の無い `fn` (ヘッダの直後に `end`): `ksn check --signatures-only` だけが本体なしの宣言として受ける。`ksn build` / `run` / `test` は E0067 で止める。
     // `ksn check` (フラグの無い) は従来どおり: 本体が空の `-> ()` の関数は正しい無動作の関数なので通す (既存の試験の入力もこれに頼る)。
     let sigs_only = SIGNATURES_ONLY.with(|c| c.get());

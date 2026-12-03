@@ -309,3 +309,43 @@ end dep.say
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("approval record") && out.contains("is ignored: ") && has(&out, "E9064"), "{}", out);
 }
+
+/// G4 が有効なとき、記録の無い依存は枠が覆わなければ E9064 で止まる (手順書 G4 の「基準」)。基準の後に足した依存は
+/// `sudo ksn approve` で記録するまで通らず、記録した後の広がりを AI の手で lock に書いても止まる (記録に無い依存の lock は
+/// AI が書けるので、比べる元にならない)。
+#[test]
+fn g4_dependency_added_after_the_baseline_needs_a_record() {
+    let w = approved("g4_added");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert_eq!(w.out(&["check"]).1, 0);
+    let say = |uses: &str| format!("fn dep2.say() -> () uses [{}] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep2.say\n", uses);
+    w.put("dep2/kasane.toml", "[package]\nname = \"dep2\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
+    w.put("dep2/kasane.lock", "version = 1\n");
+    w.put("dep2/src/dep2.ksnl", &say("io.console"));
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &toml.replace("dep = { path = \"../dep\" }", "dep = { path = \"../dep\" }\ndep2 = { path = \"../dep2\" }"));
+    let _ = w.ksn(&["update"]);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("dep2: the dependency is not in the approval record"), "{}", out);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    let at = out.find("`sudo ksn approve dep2@").unwrap_or_else(|| panic!("{}", out)) + "`sudo ksn approve ".len();
+    let tok = out[at..at + "dep2@".len() + 8].to_string();
+    assert_eq!(w.out(&["lock", "--accept", "dep2"]).1, 2);
+    let (out, rc) = w.out(&["approve", &tok]);
+    assert_eq!(rc, 0, "{}", out);
+    let (out, rc) = w.out(&["check"]);
+    assert_eq!(rc, 0, "{}", out);
+    // G4 を外した間に広がりをトークンで lock に書く (AI も打てる)。有効に戻すと記録からの広がりとして止まる。
+    w.set_policy("effects = []\n");
+    w.put("dep2/src/dep2.ksnl", &say("io.console, io.fs"));
+    let _ = w.ksn(&["update"]);
+    let d = w.ksn(&["lock", "--diff"]);
+    let tok = lock_token::token(&String::from_utf8_lossy(&d.stdout), "dep2").unwrap();
+    assert_eq!(w.ksn(&["lock", "--accept", &tok]).status.code(), Some(0));
+    w.set_policy(G4_ON);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("effects widened"), "{}", out);
+}
