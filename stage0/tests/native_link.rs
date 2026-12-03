@@ -415,3 +415,21 @@ fn a_dependency_native_needs_ack_and_static_is_hashed() {
     let o = f.w.ksn(&["update", "dep"], &f.app);
     assert!(all(&o).contains("E9024") && !all(&o).contains("E9022"), "{}", all(&o));
 }
+
+// ---- link に書ける `[native]` の名前は宣言したパッケージのもの (T7、決定 S1) ----
+
+#[test]
+fn t7_link_names_are_scoped_to_the_declaring_package() {
+    // 依存が `[native] dynamic = ["ext"]` を持っていても、根の extern は `ext:` を書けない (根の `[native]` には無い)。
+    let f = setup("t7_scope");
+    let path = f.app.join("kasane.toml");
+    let toml = fs::read_to_string(&path).unwrap().replacen("[trusted]", "[unsafe]\nmodules = [\"app\"]\n\n[trusted]", 1);
+    fs::write(&path, toml).unwrap();
+    let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
+    write(&f.app.join("src/app.ksnl"), &src("ext:abs"));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E1032") && all(&o).contains("link library `ext` is not allowed"), "{}", all(&o));
+    write(&f.app.join("src/app.ksnl"), &src("c:abs"));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
