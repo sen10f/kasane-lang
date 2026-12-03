@@ -11,11 +11,11 @@ type tutorial_bindgen.Point layout c derive [Clone, Copy] pub
     y: f64
 end tutorial_bindgen.Point
 
-extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "./libdemo.so:area"
+extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "demo:area"
 
-extern tutorial_bindgen.raw_for_each(p: tutorial_bindgen.Point, cb: fn(f64, f64, *mut u8) -> () uses [] panics never, user: *mut u8) -> () link "./libdemo.so:for_each"
+extern tutorial_bindgen.raw_for_each(p: tutorial_bindgen.Point, cb: fn(f64, f64, *mut u8) -> () uses [] panics never, user: *mut u8) -> () link "demo:for_each"
 
-extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "./libdemo.so:make_point"
+extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "demo:make_point"
 
 fn tutorial_bindgen.area(p: tutorial_bindgen.Point) -> f64 uses [] panics may pub
     unsafe "bindgen" "C の関数 area を呼ぶ" {

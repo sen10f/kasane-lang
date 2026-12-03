@@ -114,7 +114,7 @@ fn import_and_export_follow_the_wasm_abi() {
 /// `link "env:名前"` だけが JS の import。ほかの `link` (C の関数) は wasm32 では理由つきで止まる。
 #[test]
 fn c_ffi_is_still_refused_on_wasm32() {
-    let src = "extern w2.cbrt(x: f64) -> f64 link \"libm.so.6:cbrt\"\n\nfn w2.main() -> () uses [] panics never\n    unsafe \"w2\" \"call libm\" {\n        core.mem.drop(w2.cbrt(8.0f64))\n    }\nend w2.main\n";
+    let src = "extern w2.cbrt(x: f64) -> f64 link \"m:cbrt\"\n\nfn w2.main() -> () uses [] panics never\n    unsafe \"w2\" \"call libm\" {\n        core.mem.drop(w2.cbrt(8.0f64))\n    }\nend w2.main\n";
     let t = pkg("w2", &[("w2.ksnl", src)]);
     let o = run(&["build", "--target", TRIPLE], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", both(&o));

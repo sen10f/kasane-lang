@@ -18,17 +18,17 @@ type shapes.Size layout c derive [Clone, Copy]
     h: i32
 end shapes.Size
 
-extern shapes.rect_area(r: shapes.Rect) -> f64 link "./libshapes.so:rect_area"
+extern shapes.rect_area(r: shapes.Rect) -> f64 link "shapes:rect_area"
 
-extern shapes.rect_each_vertex(r: shapes.Rect, f: fn(f64, f64, *mut shapes.Acc) -> () uses [] panics never, user: *mut shapes.Acc) -> () link "./libshapes.so:rect_each_vertex"
+extern shapes.rect_each_vertex(r: shapes.Rect, f: fn(f64, f64, *mut shapes.Acc) -> () uses [] panics never, user: *mut shapes.Acc) -> () link "shapes:rect_each_vertex"
 
-extern shapes.rect_from(a: shapes.Point, b: shapes.Point) -> shapes.Rect link "./libshapes.so:rect_from"
+extern shapes.rect_from(a: shapes.Point, b: shapes.Point) -> shapes.Rect link "shapes:rect_from"
 
-extern shapes.rect_grow(r: *mut shapes.Rect, d: f64) -> () link "./libshapes.so:rect_grow"
+extern shapes.rect_grow(r: *mut shapes.Rect, d: f64) -> () link "shapes:rect_grow"
 
-extern shapes.size_area(s: shapes.Size) -> i32 link "./libshapes.so:size_area"
+extern shapes.size_area(s: shapes.Size) -> i32 link "shapes:size_area"
 
-extern shapes.size_make(w: i32, h: i32) -> shapes.Size link "./libshapes.so:size_make"
+extern shapes.size_make(w: i32, h: i32) -> shapes.Size link "shapes:size_make"
 
 fn shapes.area(r: shapes.Rect) -> f64 uses [] panics never
     unsafe "shapes" "struct by value (MEMORY class: 32 bytes)" {

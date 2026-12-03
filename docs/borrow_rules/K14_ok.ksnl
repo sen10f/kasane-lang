@@ -1,4 +1,4 @@
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.main() -> () uses [] panics never
     let pid = unsafe "getpid" "example" {

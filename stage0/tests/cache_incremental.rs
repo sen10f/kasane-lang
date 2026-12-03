@@ -582,9 +582,9 @@ fn the_hashmap_index_stays_consistent_across_growth_removal_and_reinsertion() {
 fn ffi_same_symbol_with_two_signatures_falls_back_without_a_crash() {
     // 同じ link 名を別のシグネチャで 2 つ宣言しても、内部で panic しない。LLVM では `declare` の二重定義で clang が失敗するので、
     // その失敗が理由付きで報告され、バンドルへ退避する。
-    let src = "extern t.abs32(x: i32) -> i32 link \"abs\"
+    let src = "extern t.abs32(x: i32) -> i32 link \"c:abs\"
 
-extern t.abs64(x: i64) -> i64 link \"abs\"
+extern t.abs64(x: i64) -> i64 link \"c:abs\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe \"libc\" \"a\" {

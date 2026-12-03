@@ -82,9 +82,10 @@ tests = [
   "trust_policy.rs::g3_outside_the_policy_stops_and_names_only_the_overflow",
   "trust_policy.rs::g3_writable_policy_is_ignored",
   "trust_policy.rs::g3_widening_from_a_person_approval_is_gated_even_inside_the_policy",
+  "check_diag.rs::t7_extern_link_names_c_m_or_a_native_library",
 ]
 status = "一部"
-reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠しは試験が無い (段 1a の F3 で止める)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、人の承認を AI が代わりに打つことは止まらない (G3 の後で決める)"
+reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠しは試験が無い (段 1a の F3 で止める)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、人の承認を AI が代わりに打つことは止まらない (G3 の後で決める)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない"
 
 [[guarantee]]
 id = "G3"

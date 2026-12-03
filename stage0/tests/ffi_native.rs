@@ -302,6 +302,12 @@ fn have(cmd: &str) -> bool {
     Command::new(cmd).arg("--version").stdin(Stdio::null()).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+/// `unsafe` を許す `t` に、パッケージの根の `lib<name>.so` を `[native] dynamic` として挙げた kasane.toml
+/// (T7: extern は `link "<name>:記号"` で引く。パスは書けない)。
+fn native_toml(name: &str) -> String {
+    TOML.replacen("[dependencies]", &format!("[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"{}\"]\nsearch = [\".\"]\n\n[dependencies]", name), 1)
+}
+
 fn sysroot() -> String {
     std::env::var("KSN_SYSROOT").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/aarch64-linux-gnu".to_string())
 }
@@ -314,13 +320,13 @@ fn cross_ready() -> bool {
 fn abi_pkg(name: &str, cc_cmd: &str) -> Tmp {
     let ts = types();
     let t = Tmp::new(name, "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("abi")).unwrap();
     let c = t.0.join("abi.c");
     fs::write(&c, gen_c(&ts)).unwrap();
     let lib = t.0.join("libabi.so");
     let o = Command::new(cc_cmd).args(["-shared", "-fPIC", "-O1", "-o", lib.to_str().unwrap(), c.to_str().unwrap()]).output().expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    fs::write(t.0.join("src").join("t.ksnl"), gen_ksn(&ts, lib.to_str().unwrap())).unwrap();
+    fs::write(t.0.join("src").join("t.ksnl"), gen_ksn(&ts, "abi")).unwrap();
     t.fmt();
     t
 }
@@ -386,7 +392,7 @@ fn callback_with_struct_by_value_matches_native_on_x86_64() {
     }
     let cc_cmd = if have("cc") { "cc" } else if have("gcc") { "gcc" } else { "clang" };
     let t = Tmp::new("ffi_cb_struct", "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("cb")).unwrap();
     let c = t.0.join("cb.c");
     fs::write(
         &c,
@@ -399,7 +405,7 @@ fn callback_with_struct_by_value_matches_native_on_x86_64() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    let libpath = lib.to_str().unwrap();
+    let libpath = "cb";
     let ksn = r#"type t.Pair layout c derive [Clone, Copy]
     x: i32
     y: i32
@@ -465,7 +471,7 @@ fn callback_24_byte_struct_matches_native_on_x86_64() {
     }
     let cc_cmd = if have("cc") { "cc" } else if have("gcc") { "gcc" } else { "clang" };
     let t = Tmp::new("ffi_cb24", "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("cb24")).unwrap();
     let c = t.0.join("cb24.c");
     fs::write(
         &c,
@@ -478,7 +484,7 @@ fn callback_24_byte_struct_matches_native_on_x86_64() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    let libpath = lib.to_str().unwrap();
+    let libpath = "cb24";
     let ksn = r#"type t.S24 layout c derive [Clone, Copy]
     x: i64
     y: i64
@@ -539,7 +545,7 @@ fn callback_32_byte_struct_matches_native_on_x86_64() {
     }
     let cc_cmd = if have("cc") { "cc" } else if have("gcc") { "gcc" } else { "clang" };
     let t = Tmp::new("ffi_cb32", "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("cb32")).unwrap();
     let c = t.0.join("cb32.c");
     fs::write(
         &c,
@@ -552,7 +558,7 @@ fn callback_32_byte_struct_matches_native_on_x86_64() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    let libpath = lib.to_str().unwrap();
+    let libpath = "cb32";
     let ksn = r#"type t.S32 layout c derive [Clone, Copy]
     a: i64
     b: i64
@@ -619,7 +625,7 @@ fn callback_memory_struct_then_register_args_matches_native_on_x86_64() {
     }
     let cc_cmd = if have("cc") { "cc" } else if have("gcc") { "gcc" } else { "clang" };
     let t = Tmp::new("ffi_cb24i", "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("cb24i")).unwrap();
     let c = t.0.join("cb24i.c");
     fs::write(
         &c,
@@ -632,7 +638,7 @@ fn callback_memory_struct_then_register_args_matches_native_on_x86_64() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    let libpath = lib.to_str().unwrap();
+    let libpath = "cb24i";
     let ksn = r#"type t.S24 layout c derive [Clone, Copy]
     x: i64
     y: i64
@@ -691,7 +697,7 @@ fn callback_return_24_byte_struct_matches_native_on_x86_64() {
     }
     let cc_cmd = if have("cc") { "cc" } else if have("gcc") { "gcc" } else { "clang" };
     let t = Tmp::new("ffi_cb24ret", "");
-    fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", TOML)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("cb24ret")).unwrap();
     let c = t.0.join("cb24ret.c");
     fs::write(
         &c,
@@ -704,7 +710,7 @@ fn callback_return_24_byte_struct_matches_native_on_x86_64() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    let libpath = lib.to_str().unwrap();
+    let libpath = "cb24ret";
     let ksn = r#"type t.S24 layout c derive [Clone, Copy]
     x: i64
     y: i64
@@ -779,7 +785,7 @@ fn ptr_from_mut_from_ref_array_reaches_caller_buffer_natively() {
     let t = Tmp::new("ffi_ptr_array", "");
     fs::write(
         t.0.join("kasane.toml"),
-        TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1),
+        native_toml("ptr"),
     )
     .unwrap();
     let c = r#"
@@ -820,8 +826,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     Ok(())
 end t.main
 "#,
-        lib.to_str().unwrap(),
-        lib.to_str().unwrap()
+        "ptr",
+        "ptr"
     );
     fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
     t.fmt();
@@ -859,12 +865,12 @@ end t.main
 #[test]
 fn a_trampoline_carries_user_data_to_a_c_callback_natively() {
     let t = Tmp::new("n3a_trampoline", "");
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("accuser")).unwrap();
     let c = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("ffi_userdata").join("acc.c");
     let lib = t.0.join("libaccuser.so");
     let o = cc(&["-shared", "-fPIC", "-O1", "-o", lib.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    let src = include_str!("data/ffi_userdata/main.ksnl").replace("LIB:", &format!("{}:", lib.to_str().unwrap()));
+    let src = include_str!("data/ffi_userdata/main.ksnl").replace("LIB:", "accuser:");
     fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
     vm_same(&t.0);
     let i = run(&["run"], &t.0);

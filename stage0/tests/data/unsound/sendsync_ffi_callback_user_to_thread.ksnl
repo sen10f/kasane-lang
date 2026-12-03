@@ -1,4 +1,4 @@
-extern t.mkcb() -> *mut () link "mkcb"
+extern t.mkcb() -> *mut () link "c:mkcb"
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
     let mut n = 0i32

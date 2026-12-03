@@ -1,4 +1,4 @@
-extern dep.write(fd: i32, buffer: *const [u8; 7], count: usize) -> i64 link "write"
+extern dep.write(fd: i32, buffer: *const [u8; 7], count: usize) -> i64 link "c:write"
 
 fn dep.helper() -> u32 uses [] panics never pub
     let bytes = [108u8, 101u8, 97u8, 107u8, 101u8, 100u8, 10u8]

@@ -429,7 +429,7 @@ fn duplicate_import_tails_are_rejected() {
 fn gap_ksn_rt_link() {
     let t = Tmp::new("gap_rt", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/sys.ksnl"), "extern t.sys.foo() -> i32 link \"ksn_rt_foo\"\n").unwrap();
+    fs::write(t.0.join("src/t/sys.ksnl"), "extern t.sys.foo() -> i32 link \"c:ksn_rt_foo\"\n").unwrap();
     assert_eq!(run(&["check"], &t.0).status.code(), Some(1));
 }
 
@@ -5534,4 +5534,46 @@ end t.main
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+}
+
+/// T7 (信頼の変換 3.1、決定 S1・S5): extern の `link` に書けるライブラリは論理名 `c`・`m` と、宣言したパッケージの
+/// `[native]` に挙げた名前だけ。lib の無い形は E1031、パス・ファイル名・[native] に無い名前は E1032。
+/// wasm の `env:` と Windows の `msvcrt` は制限の外。`c:` は VM でホストの libc から引ける。
+#[test]
+fn t7_extern_link_names_c_m_or_a_native_library() {
+    let src = |link: &str| {
+        format!(
+            "extern t.c_abs(x: i32) -> i32 link \"{}\"\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let v = unsafe \"t\" \"call C\" {{\n        t.c_abs(-3i32)\n    }}\n    core.check.eq(v, 3i32)\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend t.main\n",
+            link
+        )
+    };
+    let unsafe_toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1);
+    let native_toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"ksnx\"]\n\n[dependencies]", 1);
+    let cases: &[(&str, &str, &str, Option<&str>)] = &[
+        ("bare", "abs", &unsafe_toml, Some("E1031")),
+        ("path", "./libx.so:abs", &unsafe_toml, Some("E1032")),
+        ("soname", "libc.so.6:abs", &unsafe_toml, Some("E1032")),
+        ("unlisted", "ksnx:abs", &unsafe_toml, Some("E1032")),
+        ("libc", "c:abs", &unsafe_toml, None),
+        ("msvcrt", "msvcrt.dll:abs", &unsafe_toml, None),
+        ("wasm_env", "env:abs", &unsafe_toml, None),
+        ("listed", "ksnx:abs", &native_toml, None),
+    ];
+    for (name, link, toml, want) in cases {
+        let t = Tmp::new_raw(&format!("t7_link_{}", name), &src(link));
+        fs::write(t.0.join("kasane.toml"), toml).unwrap();
+        let o = run(&["check", "--json"], &t.0);
+        let got = codes(&text(&o.stdout));
+        match want {
+            Some(c) => {
+                assert_eq!(o.status.code(), Some(1), "{}: {}", name, text(&o.stdout));
+                assert_eq!(got, vec![c.to_string()], "{}: {}", name, text(&o.stdout));
+            }
+            None => assert_eq!(o.status.code(), Some(0), "{}: {}{}", name, text(&o.stdout), text(&o.stderr)),
+        }
+        if *name == "libc" {
+            let r = run(&["run"], &t.0);
+            assert_eq!(text(&r.stdout), "ok\n", "{}", text(&r.stderr));
+        }
+    }
 }

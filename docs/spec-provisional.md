@@ -115,7 +115,7 @@ Kasane 簡易仕様書 v0.10.45（2026-11-26）の 8 章「各項目の方針」
 > C ABIのみ、`unsafe` 許可モジュール限定（3.8）
 
 **実装の現状：**
-`extern ... link "libm.so.6:cbrt"`（C ABI）は実装済み（`examples/ffi` で `ksn check` / `ksn run` が通る）。`unsafe` は `[unsafe] modules` に列挙したモジュール（`kasane.toml`）内の `unsafe "名前" "理由" { ... }` ブロックのみで、それ以外は E5001。`core`/`alloc`/`std` は暗黙に許可。
+`extern ... link "m:cbrt"`（C ABI。ライブラリは `c`・`m` か `[native]` に挙げた名前だけ、E1031・E1032）は実装済み（`examples/ffi` で `ksn check` / `ksn run` が通る）。`unsafe` は `[unsafe] modules` に列挙したモジュール（`kasane.toml`）内の `unsafe "名前" "理由" { ... }` ブロックのみで、それ以外は E5001。`core`/`alloc`/`std` は暗黙に許可。
 
 **オーナー決定（AGENTS.md）：**
 - 2026-11-24 夕方：`unsafe impl`（`Send`/`Sync` 等）の書き方は作らず、一覧の道具（`ksn unsafe`）で補う。標準の型への手書き `impl` は標準ライブラリの外では禁止。

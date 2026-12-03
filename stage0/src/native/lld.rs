@@ -121,7 +121,11 @@ pub fn elf_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path, na
     for o in objs {
         a.push(o.display().to_string());
     }
+    // `[native] dynamic` のうち実行ファイルが直接参照しないもの (`link "<名前>:記号"` で実行時に引くだけのもの、T7) は
+    // DT_NEEDED に載せない (載せると実行時に OS のローダーが search の外で探して起動できない)。
+    a.push("--as-needed".into());
     a.extend(nat.iter().cloned());
+    a.push("--no-as-needed".into());
     for s in ["-lm", "-lgcc", "--as-needed", "-lgcc_s", "--no-as-needed", "-lpthread", "-lc", "-lgcc", "--as-needed", "-lgcc_s", "--no-as-needed"] {
         a.push(s.into());
     }

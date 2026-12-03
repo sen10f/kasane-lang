@@ -312,7 +312,7 @@ A linear value (a type declared `linear`, or a type that contains a linear value
 
 ## 4. Calling C functions (`extern` + `link`, `layout c` structs, callbacks)
 
-To call a C shared library from Kasane, write `link "<path>:<symbol>"` in an `extern` definition and call it inside an `unsafe` block. A struct declares the same memory layout as C with `layout c`, and a Kasane function can be passed as a callback to a C function that takes a function pointer.
+To call a C shared library from Kasane, list the library in the `[native]` table of `kasane.toml`, write `link "<library name>:<symbol>"` in an `extern` definition and call it inside an `unsafe` block. A struct declares the same memory layout as C with `layout c`, and a Kasane function can be passed as a callback to a C function that takes a function pointer.
 
 The real package is in `examples/tutorial_ffi/`.
 
@@ -321,7 +321,7 @@ The real package is in `examples/tutorial_ffi/`.
 ```text
 examples/tutorial_ffi/
 ├── kasane.lock        (version = 1)
-├── kasane.toml        ([unsafe] modules = ["tutorial_ffi"])
+├── kasane.toml        ([unsafe] modules = ["tutorial_ffi"] and native = true, [native] dynamic = ["ffi"] and search = ["."])
 ├── build.sh           (cc -shared -fPIC -o libffi.so c/ffi.c)
 ├── c/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
@@ -348,7 +348,7 @@ typedef void (*vertex_fn)(double x, double y, void *user);
 void rect_each_vertex(Rect r, vertex_fn f, void *user) { ... }
 ```
 
-Build `libffi.so` with `build.sh` (`ksn run` / `ksn test` run with this directory as the working directory, so `link "./libffi.so:..."` can be resolved by a relative path).
+Build `libffi.so` with `build.sh` (`link "ffi:..."` names the dynamic library `ffi` of `[native]`, and `libffi.so` under search is loaded with `dlopen` at run time).
 
 On the Kasane side, define a `layout c` struct and link with `extern`.
 
@@ -358,9 +358,9 @@ type tutorial_ffi.Rect layout c derive [Clone, Copy]
     max: tutorial_ffi.Point
 end tutorial_ffi.Rect
 
-extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "./libffi.so:rect_area"
-extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "./libffi.so:rect_grow"
-extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "./libffi.so:rect_each_vertex"
+extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "ffi:rect_area"
+extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "ffi:rect_grow"
+extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "ffi:rect_each_vertex"
 ```
 
 Take a raw pointer to a local struct with `core.ptr.from_mut`, and read and write the callback's user data with `core.ptr.read` / `core.ptr.write`. Keep all of this inside `unsafe "ffi" "..."` blocks.
@@ -386,12 +386,12 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 2 passed; 0 failed
 ```
 
-`ksn run` also prints `tutorial_ffi ok` and exits with code 0 (this assumes `libffi.so` is in the current directory).
+`ksn run` also prints `tutorial_ffi ok` and exits with code 0 (this assumes `libffi.so` has been built with `build.sh`).
 
 ### Notes
 
 - Comments cannot be written in `.ksnl` (E0059). Write comments in `.ksnh` and generate the `.ksnl` with `ksn strip` (commit both).
-- With a `./` prefix, as in `link "./libffi.so:..."`, the interpreter can `dlopen` a shared library in the current directory. A bare file name such as `link "libffi.so:..."` may not be resolved.
+- The library of `link` can only be the logical name `c` (libc), `m` (libm) or a name listed in `[native]`. `link "rect_area"` without a library is E1031, and a path (`./libffi.so`) or a file name (`libffi.so`) is E1032. A static archive (`[native] static = ["native/libfoo.a"]`) is written with the name `foo` and resolved at link time.
 
 ## 5. Generate bindings from a C header with `ksn bindgen --c`
 
@@ -418,7 +418,7 @@ examples/tutorial_bindgen/
 ```bash
 cd examples/tutorial_bindgen
 sh build.sh
-ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link libdemo.so -o src/tutorial_bindgen.ksnh
+ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link demo -o src/tutorial_bindgen.ksnh
 ```
 
 An example of the generated output (part of `src/tutorial_bindgen.ksnh`):
@@ -432,8 +432,8 @@ type tutorial_bindgen.Point layout c derive [Clone, Copy] pub
     y: f64
 end tutorial_bindgen.Point
 
-extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "./libdemo.so:area"
-extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "./libdemo.so:make_point"
+extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "demo:area"
+extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "demo:make_point"
 
 fn tutorial_bindgen.area(p: tutorial_bindgen.Point) -> f64 uses [] panics may pub
     unsafe "bindgen" "C の関数 area を呼ぶ" {
@@ -465,7 +465,7 @@ tutorial_bindgen ok
 ### Notes
 
 - Put the output path at `src/<module>.ksnh`, which corresponds to the module name (a notice is shown if it differs).
-- The generated output is in the form of `ksn fmt`, so `ksn fmt --check` passes as it is. Specify the library name to link with `--link`, and prepare that shared library with `build.sh` (place it in the current directory, because `ksn run` / `ksn test` `dlopen` it).
+- The generated output is in the form of `ksn fmt`, so `ksn fmt --check` passes as it is. `--link` is required: give the name of a library listed in `[native]` (here `demo`, with `[native] dynamic = ["demo"]` and `search = ["."]`) or `c` / `m`, and prepare that shared library with `build.sh`.
 - `ksn bindgen` does not support C++ headers, `long double` / `_Complex`, or nested anonymous struct/union (see "remaining" in section 2.10dj of docs/plan/実装計画.md).
 
 ## 6. Cross builds (`x86_64-windows-gnu` / `aarch64-linux-gnu` / `wasm32-wasi`)
@@ -701,9 +701,9 @@ type t.Acc
     count: i32
 end t.Acc
 
-extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), lo: i32, hi: i32) -> () link "LIB:acc_ticks"
+extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), lo: i32, hi: i32) -> () link "acc:acc_ticks"
 
-extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "LIB:acc_twice"
+extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "acc:acc_twice"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let mut acc = t.Acc { total: 0i32, count: 0i32 }
@@ -729,7 +729,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 ```
 
-Linking needs `[unsafe] modules = ["t"]` in `kasane.toml` (8.1) and `link "LIB:acc_ticks"` (`dlopen` at run time), and on the C side, `acc_ticks` / `acc_twice` (the user's data is only passed through `user`) are made into a shared library.
+Linking needs `[unsafe] modules = ["t"]` in `kasane.toml` (8.1) and `[native] dynamic = ["acc"]` with `link "acc:acc_ticks"` (`libacc.so` under search is loaded with `dlopen` at run time), and on the C side, `acc_ticks` / `acc_twice` (the user's data is only passed through `user`) are made into a shared library.
 
 Two limitations:
 1. The only things you can pass natively as the actual argument of an `extern` callback are a plain `fn` (a named function, or a closure with `capture []`); you cannot pass a closure value itself as a C function pointer (E5005). To pass a closure that has captures to C, create a pair of a function pointer and `*mut ()` user data with `core.ffi.trampoline`.

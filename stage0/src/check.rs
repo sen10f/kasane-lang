@@ -561,6 +561,9 @@ pub struct Checker<'a> {
     pub unsafe_modules: Vec<(String, String)>,
     /// (依存のソースのディレクトリ, E5001 の文面): 根の `[trusted]` の link の承認が今の面と合わない依存。そこの extern は E5001 (T4)。
     pub unlinked: Vec<(String, String)>,
+    /// (パッケージのソースのディレクトリ, `[native]` に挙げた名前): extern の `link "<名前>:記号"` に書けるライブラリ (T7、決定 S1)。
+    /// どれにも当たらないファイルは論理名 `c`・`m` だけを書ける。
+    pub link_libs: Vec<(String, Vec<String>)>,
     /// `tests/` 配下 (統合テスト、3.2) のファイルパス。ここに属する定義には別の規則を当てる。
     pub integration_files: HashSet<String>,
     unsafe_ok: bool,
@@ -664,6 +667,7 @@ impl<'a> Checker<'a> {
             in_const_fn: false,
             unsafe_modules: vec![],
             unlinked: vec![],
+            link_libs: vec![],
             integration_files: HashSet::new(),
             unsafe_ok: false,
             d: 0,
@@ -819,11 +823,23 @@ impl<'a> Checker<'a> {
                 }
             }
             let d = self.def(i);
-            // 8.2: ユーザーは ksn_rt_ を link に使えない。
-            if d.kw == "extern" && d.header.contains("link \"ksn_rt_") {
+            // 8.2: ユーザーは ksn_rt_ を link に使えない (`link "c:ksn_rt_x"` のようにライブラリを添えても記号で見る)。
+            let rt_link = d.header.split_once("link \"").and_then(|(_, r)| r.split_once('"')).map_or(false, |(l, _)| crate::ffi::split_link(l).1.starts_with("ksn_rt_"));
+            if d.kw == "extern" && rt_link {
                 let own = d.name.starts_with("core.") || d.name.starts_with("alloc.") || d.name.starts_with("std.");
                 if !own {
                     self.diag("E1030", "`ksn_rt_` link names are reserved for the runtime".into(), i, 0);
+                }
+            }
+            // T7 (決定 S1・S5): lib の無い extern (E1031) と、c・m・[native] の名前の外の link (E1032) を拒む。
+            // 例外は標準ライブラリのファイル (置き場で判定する。rt_panic と std.tls の libssl の dlopen)。
+            if d.kw == "extern" && !crate::project::in_stdlib_dir(&d.file) {
+                let link = d.header.split_once("link \"").and_then(|(_, r)| r.split_once('"')).map(|(l, _)| l.to_string());
+                if let Some(link) = link {
+                    let names = self.link_libs.iter().find(|(src, _)| d.file.starts_with(src.as_str())).map(|x| x.1.clone()).unwrap_or_default();
+                    if let Some((code, msg)) = crate::ffi::link_rule(&link, &names) {
+                        self.diag(code, msg, i, 0);
+                    }
                 }
             }
             // 5.3: 再帰を含む型 (自己参照・相互再帰) は Drop の明示実装が必要。

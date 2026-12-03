@@ -113,7 +113,7 @@ end t.main
 #[test]
 fn extern_value_outside_unsafe_is_e5003_in_allowed_module() {
     // `extern` の関数を値として渡すのも `unsafe` の外では E5003。
-    let src = "extern t.getpid() -> i32 link \"getpid\"
+    let src = "extern t.getpid() -> i32 link \"c:getpid\"
 
 fn t.call0(f: fn() -> i32 uses [] panics may) -> i32 uses [] panics may
     f()
@@ -135,7 +135,7 @@ end t.main
 #[test]
 fn core_ptr_value_inside_unsafe_is_e5003_in_allowed_module() {
     // `unsafe` の中で `core.ptr` や `extern` の関数を値として参照するのは通る。
-    let src = "extern t.getpid() -> i32 link \"getpid\"
+    let src = "extern t.getpid() -> i32 link \"c:getpid\"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let v = 7i32
@@ -168,7 +168,7 @@ fn extern_and_ptr_functions_as_values_are_e5003_even_inside_unsafe() {
     // `unsafe` の外で普通の関数として呼ぶ。値としての参照は `unsafe` の中でも E5003 で拒否する。
     // 9 件はすべて `[unsafe] modules = ["t"]` のパッケージで、E5001 ではなく E5003 だけが出ること。
     let cases: &[(&str, &str)] = &[
-        ("ug_a25_bind_then_call", r#"extern t.getpid() -> i32 link "getpid"
+        ("ug_a25_bind_then_call", r#"extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -183,7 +183,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 "#),
-        ("ug_a25_closure_bind", r#"extern t.getpid() -> i32 link "getpid"
+        ("ug_a25_closure_bind", r#"extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -202,7 +202,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 "#),
-        ("ug_a25_double_indirect", r#"extern t.getpid() -> i32 link "getpid"
+        ("ug_a25_double_indirect", r#"extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -243,7 +243,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 "#),
-        ("ug_a25_if_let", r#"extern t.getpid() -> i32 link "getpid"
+        ("ug_a25_if_let", r#"extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -265,7 +265,7 @@ end t.main
     f: fn() -> i32 uses [] panics may
 end t.Runner
 
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.Runner.run(self: &t.Runner) -> i32 uses [] panics may
     (self.f)()
@@ -289,7 +289,7 @@ end t.main
     f: fn() -> i32 uses [] panics may
 end t.Holder
 
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -309,7 +309,7 @@ fn t.make_holder() -> t.Holder uses [] panics never
     }
 end t.make_holder
 "#),
-        ("ug_a25_runner", r#"extern t.getpid() -> i32 link "getpid"
+        ("ug_a25_runner", r#"extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32
@@ -333,7 +333,7 @@ end t.runner
     f: fn() -> i32 uses [] panics may
 end t.Holder
 
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.dummy() -> i32 uses [] panics never
     0i32

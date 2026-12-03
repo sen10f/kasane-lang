@@ -2,7 +2,7 @@ type t.H
     p: *mut u8
 end t.H
 
-extern t.getbuf() -> *mut u8 link "getbuf"
+extern t.getbuf() -> *mut u8 link "c:getbuf"
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
     let h = t.mk()

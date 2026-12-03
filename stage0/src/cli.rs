@@ -501,6 +501,7 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
         let mut ck = Checker::new(&prog, checked.clone());
         ck.unsafe_modules = unsafe_pairs.clone();
         ck.unlinked = unlinked;
+        ck.link_libs = link_libs(&l);
         ck.integration_files = l.pkg.sources.iter().filter(|s| s.is_test).map(|s| s.path.clone()).collect();
         ck.run();
         crate::vm::tick("checker");
@@ -565,6 +566,15 @@ fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
             rep.add("E9024", &format!("the [native] C libraries of dependency `{}` are not accepted: {}", dp.name, note), Some("kasane.toml"), 1, 1, true);
         }
     }
+}
+
+/// extern の link に書ける `[native]` の名前 (T7): 根は自分の `src/`・`tests/` に、依存は自分の `src/` に効く。
+fn link_libs(l: &Loaded) -> Vec<(String, Vec<String>)> {
+    let root = norm(&l.pkg.root);
+    let own = crate::project::native_libs(&l.pkg.manifest).link_names();
+    let mut v: Vec<(String, Vec<String>)> = ["src", "tests"].iter().map(|s| (format!("{}/{}/", root, s), own.clone())).collect();
+    v.extend(l.deps.iter().map(|dp| (format!("{}/src/", norm(&dp.root)), crate::project::native_libs(&dp.manifest).link_names())));
+    v
 }
 
 /// 依存の今の面の hash (project::surface_hashes)。hash を取れなければ 3 つの項目とも理由の文面にする (どの承認とも一致しない)。
@@ -5796,6 +5806,7 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
     }
     fs::write(&src, ll).map_err(|e| format!("{} を書けない: {}", src.display(), e))?;
     let rt = runtime_c_args(ll, &src);
+    let elf = !crate::kir_llvm::is_windows(target) && !crate::kir_llvm::is_macos(target) && !cfg!(target_os = "macos");
     let obj = exe.with_extension("ir.o.tmp");
     let emb = embedded_obj(ll, opt, &obj);
     if let Some(Err(e)) = emb {
@@ -5812,7 +5823,10 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
         .args(if emb.is_some() { vec!["-x", "none"] } else { vec!["-x", "ir"] })
         .arg(if emb.is_some() { &obj } else { &src })
         .args(&rt)
+        // `[native] dynamic` のうち実行時に引くだけのものは DT_NEEDED に載せない (T7。lld.rs の elf_args と同じ)。
+        .args(if elf { vec!["-Wl,--as-needed"] } else { vec![] })
         .args(nat.iter().filter(|a| !a.starts_with("-L")))
+        .args(if elf { vec!["-Wl,--no-as-needed"] } else { vec![] })
         .arg("-o")
         .arg(exe)
         .arg("-lm")

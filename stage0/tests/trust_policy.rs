@@ -83,7 +83,7 @@ impl Drop for Work {
 const ROOT_TOML: &str = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
 const MAIN: &str = "fn a.main() -> () uses [io.console] panics never\n    core.mem.drop(dep.raw.pid())\n    core.mem.drop(std.io.print_line(\"hi\"))\nend a.main\n";
 const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nmodules = [\"dep.raw\"]\n\n[dependencies]\n";
-const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"getpid\"\n\nfn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"\n\nfn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
 
 /// 根 `a` と、自分の `[unsafe] modules` で extern を呼ぶ依存 `dep` (全権の面 unsafe・link を持つ)。根に `[trusted]` は無い。
 fn setup(name: &str) -> Work {

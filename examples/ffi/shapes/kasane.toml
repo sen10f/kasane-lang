@@ -6,5 +6,10 @@ entry = "shapes.main"
 
 [unsafe]
 modules = ["shapes"]
+native = true
+
+[native]
+dynamic = ["shapes"]
+search = ["."]
 
 [dependencies]

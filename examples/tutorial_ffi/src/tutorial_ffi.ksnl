@@ -13,13 +13,13 @@ type tutorial_ffi.Rect layout c derive [Clone, Copy]
     max: tutorial_ffi.Point
 end tutorial_ffi.Rect
 
-extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "./libffi.so:rect_area"
+extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "ffi:rect_area"
 
-extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "./libffi.so:rect_each_vertex"
+extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "ffi:rect_each_vertex"
 
-extern tutorial_ffi.rect_from(a: tutorial_ffi.Point, b: tutorial_ffi.Point) -> tutorial_ffi.Rect link "./libffi.so:rect_from"
+extern tutorial_ffi.rect_from(a: tutorial_ffi.Point, b: tutorial_ffi.Point) -> tutorial_ffi.Rect link "ffi:rect_from"
 
-extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "./libffi.so:rect_grow"
+extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "ffi:rect_grow"
 
 fn tutorial_ffi.area(r: tutorial_ffi.Rect) -> f64 uses [] panics never
     unsafe "ffi" "struct by value" {

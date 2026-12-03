@@ -41,17 +41,17 @@ type ui.plat.KsnuiEvent layout c derive [Clone, Copy] pub
     text_len: u32 pub
 end ui.plat.KsnuiEvent
 
-extern ui.plat.raw_ksnui_display_scale(win: *mut u8) -> f32 link "ksnui_display_scale"
+extern ui.plat.raw_ksnui_display_scale(win: *mut u8) -> f32 link "ksnui:ksnui_display_scale"
 
-extern ui.plat.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 link "ksnui_poll_events"
+extern ui.plat.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"
 
-extern ui.plat.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui_text_input_start"
+extern ui.plat.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"
 
-extern ui.plat.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui_text_input_stop"
+extern ui.plat.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"
 
-extern ui.plat.raw_ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 link "ksnui_window_create"
+extern ui.plat.raw_ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"
 
-extern ui.plat.raw_ksnui_window_destroy(win: *mut u8) -> () link "ksnui_window_destroy"
+extern ui.plat.raw_ksnui_window_destroy(win: *mut u8) -> () link "ksnui:ksnui_window_destroy"
 
 fn ui.plat.ksnui_display_scale(win: *mut u8) -> f32 uses [] panics may pub
     unsafe "bindgen" "C の関数 ksnui_display_scale を呼ぶ" {

@@ -145,7 +145,7 @@ fn gen_c() -> String {
     c
 }
 
-/// Kasane のソース。`LIB:` を呼び出し側で DLL のパスに置き換える。
+/// Kasane のソース。`LIB:` を呼び出し側で `[native]` の名前に置き換える。
 fn gen_ksn() -> String {
     let mut k = String::new();
     k.push_str("type t.S4 layout c derive [Clone, Copy]\n    a: i32\nend t.S4\n");
@@ -264,16 +264,17 @@ fn gen_ksn() -> String {
 /// 一時パッケージを作り、C を mingw で DLL にビルドして、Windows 版ソースを返す。
 fn interp_pkg(name: &str) -> (Tmp, String) {
     let t = Tmp::new(name, "");
+    // T7: link に書けるのは [native] の名前だけ。Windows の ksn は `interp` を search の下の `interp.dll` から引く。
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"interp\"]\nsearch = [\".\"]\n\n[dependencies]", 1)).unwrap();
     let c = t.0.join("interp.c");
     fs::write(&c, gen_c()).unwrap();
-    let dll = t.0.join("libinterp.dll");
+    let dll = t.0.join("interp.dll");
     let o = Command::new(MINGW_CC)
         .args(["-shared", "-fPIC", "-O1", "-o", dll.to_str().unwrap(), c.to_str().unwrap()])
         .output()
         .expect("spawn mingw gcc");
     assert!(o.status.success(), "{}: {}", MINGW_CC, text(&o.stderr));
-    // Windows の動的ロードは `LoadLibraryA`。絶対パスは wine では `Z:` が `/`。
-    let win_src = gen_ksn().replace("LIB:", &format!("Z:{}:", dll.to_str().unwrap()));
+    let win_src = gen_ksn().replace("LIB:", "interp:");
     fs::write(t.0.join("src").join("t.ksnl"), &win_src).unwrap();
     t.fmt();
     (t, win_src)

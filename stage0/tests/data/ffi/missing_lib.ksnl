@@ -1,4 +1,4 @@
-extern t.nope(x: i32) -> i32 link "/no/such/dir/libnothing.so:nope"
+extern t.nope(x: i32) -> i32 link "nothing:nope"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     core.mem.drop(std.io.print_line("before"))

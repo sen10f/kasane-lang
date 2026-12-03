@@ -736,7 +736,7 @@ end t.main
 **却下されるプログラム** (`docs/borrow_rules/K13_ng.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
@@ -762,7 +762,7 @@ E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [un
 **正しいプログラム** (`docs/borrow_rules/K14_ok.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.main() -> () uses [] panics never
     let pid = unsafe "getpid" "example" {
@@ -777,7 +777,7 @@ end t.main
 **却下されるプログラム** (`docs/borrow_rules/K14_ng.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "getpid"
+extern t.getpid() -> i32 link "c:getpid"
 
 fn t.main() -> () uses [] panics never
     let f = t.getpid

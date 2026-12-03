@@ -145,10 +145,30 @@ pub fn lookup(lib: Option<&str>, symbol: &str) -> Result<*mut c_void, String> {
 
 /// `link "lib:symbol"` を (ライブラリ, シンボル) に分ける。`:` が無ければライブラリなし。区切りは最後の `:`
 /// (Windows のドライブ文字つきパスを許すため)。
+/// `c`・`m` は libc・libm の論理名 (決定 S1) で、ライブラリなしと同じくホストの C ライブラリから引く。
 pub fn split_link(link: &str) -> (Option<&str>, &str) {
     match link.rsplit_once(':') {
+        Some(("c" | "m", sym)) if !sym.is_empty() => (None, sym),
         Some((lib, sym)) if !lib.is_empty() && !sym.is_empty() => (Some(lib), sym),
         _ => (None, link),
+    }
+}
+
+/// T7 (信頼の変換 3.1、決定 S1・S5): extern の `link` の書き方の規則。違反なら (符号, 文面)。
+/// 書けるのは `link "<ライブラリ>:記号"` で、ライブラリは論理名 `c` (libc)・`m` (libm) か、宣言したパッケージの
+/// `[native]` に挙げた名前 (`names`)。wasm の import の `env:` と Windows の `msvcrt` は制限の外 (S5)。
+pub fn link_rule(link: &str, names: &[String]) -> Option<(&'static str, String)> {
+    let listed = if names.is_empty() { "this package has no [native] table".to_string() } else { format!("[native] lists {}", names.iter().map(|n| format!("`{}`", n)).collect::<Vec<_>>().join(", ")) };
+    match link.rsplit_once(':').filter(|(l, s)| !l.is_empty() && !s.is_empty()) {
+        None => Some(("E1031", format!(
+            "extern without a library: `link \"{0}\"` would take `{0}` from any library of the host; write `link \"<library>:{0}\"` where <library> is `c` (libc), `m` (libm) or a name in the [native] table of kasane.toml ({1})",
+            link, listed
+        ))),
+        Some((l, _)) if matches!(l, "c" | "m" | "env") || l.eq_ignore_ascii_case("msvcrt") || l.eq_ignore_ascii_case("msvcrt.dll") || names.iter().any(|n| n == l) => None,
+        Some((l, s)) => Some(("E1032", format!(
+            "link library `{}` is not allowed: write `c` (libc), `m` (libm) or a name in the [native] table of kasane.toml ({}); paths and file names such as `libfoo.so` are not accepted, so list the library in [native] static/dynamic (and search) and write `link \"<name>:{}\"`",
+            l, listed, s
+        ))),
     }
 }
 
@@ -175,7 +195,7 @@ fn native() -> crate::project::NativeLibs {
 }
 
 /// OS ごとの共有ライブラリのファイル名 (`-lm` の `m` → `libm.so`)。
-fn soname(name: &str) -> String {
+pub(crate) fn soname(name: &str) -> String {
     let (prefix, ext) = if cfg!(windows) {
         (String::new(), "dll")
     } else if cfg!(target_os = "macos") {
