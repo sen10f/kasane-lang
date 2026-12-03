@@ -55,6 +55,11 @@ tests = [
   "lock_v2.rs::panics_never_to_may_and_a_new_extern_are_widenings",
   "sec_deps.rs::s1_dependency_cannot_grant_unsafe_to_the_roots_modules",
   "sec_deps.rs::s2_dependency_cannot_define_std_names",
+  "sec_deps.rs::r1_package_named_ksn_is_reserved",
+  "sec_deps.rs::r1_module_and_keys_under_ksn_are_rejected",
+  "check_diag.rs::v1_tcpstream_internals_are_std_only",
+  "lock_v2.rs::removed_extern_is_e9062_and_a_changed_link_name_is_e9060",
+  "sec_deps.rs::t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect",
 ]
 status = "一部"
 reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)"
