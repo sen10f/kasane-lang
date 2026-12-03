@@ -285,8 +285,12 @@ fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
     w.put("dep/kasane.toml", &format!("{}\n[trusted]\ndep = {{ link = {{ hash = \"{h}\" }} }}\n", DEP_TOML.replacen("\n[dependencies]\n", "", 1)));
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    // 承認前の `{}` は受けない (hash が要る)。
+    // hash の無い `{}` の項目は承認待ちとして受ける (S5)。
     w.put("a/kasane.toml", &ROOT_TOML.replacen("\n[dependencies]", "\n[trusted]\ndep = { unsafe = {} }\n\n[dependencies]", 1));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    // 中身があるのに hash の無い項目 (reviewed_from は段 2b まで受けない) は止まる。
+    w.put("a/kasane.toml", &ROOT_TOML.replacen("\n[dependencies]", "\n[trusted]\ndep = { unsafe = { reviewed_from = \"x\" } }\n\n[dependencies]", 1));
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("E9012"), "{}", out);

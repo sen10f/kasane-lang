@@ -287,7 +287,8 @@ fn emit_inline_table(v: &Value) -> String {
                     format!("{} = {}", k, value)
                 })
                 .collect();
-            format!("{{ {} }}", items.join(", "))
+            // 承認待ちの `[trusted]` の項目は `{}`。
+            if items.is_empty() { "{}".into() } else { format!("{{ {} }}", items.join(", ")) }
         }
         None => emit_value(v),
     }
@@ -657,10 +658,18 @@ mod tests {
         let an = analyze(Kind::Manifest, &late);
         assert!(find(&an, "E0020"), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
         assert!(an.canon.unwrap().contains("[trusted]\ndep = { native = { hash = "));
-        // 形の誤り: 承認前の `{}` (S5)・hash の無い項目・知らない項目・reviewed_from (段 2b まで)・hash の形。
+        // 承認待ちの `{}` の項目は受けるが承認ではない (S5)。正規形も `{}` のまま。
+        let pending = ok.replace(&format!("unsafe = {{ hash = \"{h}\" }}"), "unsafe = {}");
+        assert!(pending.contains("unsafe = {} }"));
+        let an = analyze(Kind::Manifest, &pending);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert_eq!(an.canon.as_deref(), Some(pending.as_str()));
+        let t = crate::project::trusted_of(&pending.parse::<Value>().unwrap());
+        assert!(t["dep"].get("unsafe").is_none() && t["dep"].get("link") == Some(&h));
+        // 形の誤り: 項目の無い行・hash の無い項目・知らない項目・reviewed_from (段 2b まで)・hash の形。
         for (bad, code) in [
             ("dep = {}".to_string(), "E9012"),
-            ("dep = { unsafe = {} }".into(), "E9012"),
+            ("dep = { unsafe = { by = \"me\" } }".into(), "E9012"),
             ("dep = { unsafe = true }".into(), "E9012"),
             (format!("dep = {{ io = {{ hash = \"{h}\" }} }}"), "E9007"),
             (format!("dep = {{ unsafe = {{ hash = \"{h}\", reviewed_from = \"{h}\" }} }}"), "E9012"),
