@@ -1,0 +1,8 @@
+{
+  "id": "net_loopback",
+  "title": "ループバックの TCP で送って受け取る",
+  "spec": "std.net.listen(\"127.0.0.1:0\") で空いているポートに listen し、local_port で番号を得て \"127.0.0.1:<番号>\" に connect し、accept で受け側の接続を得る。送り側から msg のバイト列を全部書いて送り側を閉じ、受け側は 64 バイトのバッファで read を 0 が返るまで繰り返して、受け取ったバイト数の合計を返す。途中で失敗したら 0 を返す。開いた接続と listener は必ず閉じる。",
+  "decl": "fn bench.loopback_len(msg: &str) -> usize",
+  "level": "hard",
+  "order": 22
+}

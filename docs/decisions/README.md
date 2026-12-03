@@ -44,4 +44,4 @@
 
 | 日 | 項目 | 変えたこと | 理由 |
 |---|---|---|---|
-| 2026-12-03 | E1 のベンチの接続先 | LM Studio は使わず、利用者の LAN の LiteLLM を使う (利用者の指示)。モデルは nemotron-3.5-lightning-30b-a3b と nemotron-3.5-super-vl-120b-a12b、鍵は環境変数 `LITELLM_API_KEY` で渡し、`run_bench.py` には `--base`・`--model`・`--api-key-env` で指す (接続先と鍵はリポジトリに書かない) | NIM の鍵 (`NVIDIA_API_KEY`) がこの環境に無い |
+| 2026-12-03 | E1 のベンチの接続先 | LM Studio は使わず、利用者の LAN の LiteLLM を使う (利用者の指示)。モデルは nemotron-3.5-lightning-30b-a3b と inkling-2-small (利用者の指定)、鍵は環境変数 `LITELLM_API_KEY` で渡し、`run_bench.py` には `--base`・`--model`・`--api-key-env` で指す (接続先と鍵はリポジトリに書かない) | NIM の鍵 (`NVIDIA_API_KEY`) がこの環境に無い |

@@ -49,6 +49,12 @@ HTTP 429・500・502・503・504、接続エラー、タイムアウト、壊れ
 
 `--large` を指定すると、通常の `bench/tasks/*` の代わりに `bench/tasks_large/*` (レベル `large` の 5 課題: discount, expr, inventory, table, vending) を対象にする。`python3 -I bench/verify_reference.py --large` で全件 pass を確かめ、`python bench/run_bench.py --large` でベンチを実行する。既定動作は変更しない。
 
+## `--lang rust`: Rust の基準線
+
+`--lang rust` は同じ課題を Rust で解かせる (E1 の基準線)。対象は `bench/tasks/<id>/rust/` のある課題 (今は basic・hard の 20 本。回帰用だけの課題には無い)。`rust/decl.rs` は宣言を Rust の型に写したもの (課題文の spec はそのまま渡し、Kasane の名前は Rust のものに読み替えるよう前置きで言う)、`rust/tests.rs` は `mod bench_tests` の試験、`rust/reference.rs` は参照解。採点は答案に試験を足して `rustc --edition 2021 --test` で組み立てて走らせ、組み立てが通らなければ `check`、試験が落ちれば `test` の段にする。fmt / fix は当てないので正規形は記録しない (`canonical` は null)。`--repairs`・pass@1 / pass@n の数え方・結果の JSON は Kasane と同じで、JSON に `lang` が入り、ファイル名に `rust` の札が付く。`--docs` は効かず、`--large` とは組まない。
+
+rustc は `KSN_BENCH_RUSTC` (既定 `rustc`) で、rustc と試験の実行体の前に付ける包みは `KSN_BENCH_RUST_EXEC` で差し替える。Windows の Python から WSL の rustc を呼ぶときは、`wsl.exe -d Ubuntu-24.04 --cd "%CD%" --exec %*` の 1 行の .cmd を `KSN_BENCH_RUST_EXEC` に、`KSN_BENCH_RUSTC` に WSL 側の rustc の絶対パス (`--exec` はシェルの PATH を読まない) を渡す。参照解が全部通ることは `python3 -I bench/verify_rust_reference.py` で確かめる。
+
 ## 整形の扱い
 
 モデルのコードは、採点の前に `ksn fmt` を通す (人がエディタで保存するのと同じ。定義の並びや空白を LLM が正規形に打つ必要はない)。整形の前後でファイルが変わらなければ `canonical: true` (1 回目から正規形)、変わったら `false`、構文の誤りで `fmt` が失敗したら `false` (その出力は `check` の段の失敗として返す)。集計の `first_canonical` / `first_answers` は、1 回目がコードブロックだった答案のうち正規形だった数と、その総数 (表示の「1回目の答案が正規形」)。

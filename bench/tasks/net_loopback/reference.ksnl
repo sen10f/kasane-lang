@@ -1,0 +1,46 @@
+fn bench.loopback_len(msg: &str) -> usize uses [alloc, io.net] panics never
+    let listener = match std.net.listen("127.0.0.1:0") {
+        Ok(l) => l
+        Err(_) => return 0usize
+    }
+    let port = match listener.local_port() {
+        Ok(p) => p
+        Err(_) => 0u16
+    }
+    let mut addr = std.string.String.new()
+    core.mem.drop(addr.push_str("127.0.0.1:"))
+    core.mem.drop(addr.push_u64(u64.from_u16(port)))
+    let mut client = match std.net.connect(addr.as_str()) {
+        Ok(c) => c
+        Err(_) => {
+            core.mem.drop(listener.close())
+            return 0usize
+        }
+    }
+    let mut server = match listener.accept() {
+        Ok(s) => s
+        Err(_) => {
+            core.mem.drop(client.close())
+            core.mem.drop(listener.close())
+            return 0usize
+        }
+    }
+    core.mem.drop(client.write(msg.as_bytes()))
+    core.mem.drop(client.close())
+    let mut total = 0usize
+    let mut buf = [0u8; 64]
+    loop {
+        match server.read(&mut buf) {
+            Ok(n) => {
+                if n == 0usize {
+                    break
+                }
+                total = total.wrapping_add(n)
+            }
+            Err(_) => break
+        }
+    }
+    core.mem.drop(server.close())
+    core.mem.drop(listener.close())
+    total
+end bench.loopback_len

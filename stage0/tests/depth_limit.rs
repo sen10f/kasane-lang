@@ -56,3 +56,21 @@ fn depth_at_the_limit_stops_with_102_on_every_engine() {
     assert_eq!(err, "stack overflow\n");
     assert_eq!(out, "start\n");
 }
+
+/// 上の 2 つはネイティブが作れないとバンドルへの退避でも通る。ここは退避を許さず、ネイティブの機械語の深さの検査 (kir_llvm.rs) が
+/// 上限の手前で通り、上限で 102 と `stack overflow` で止まることを確かめる (docs/engine-matrix.md の LLVM の列)。
+#[test]
+fn depth_limit_holds_in_native_code_without_bundle() {
+    if !clang_available() || cfg!(windows) {
+        return;
+    }
+    let cases = [(LIMIT - 2, Some(0), "start\ndone\n", ""), (LIMIT - 1, Some(102), "start\n", "stack overflow\n")];
+    for release in [false, true] {
+        for (k, code, out, err) in cases {
+            let (_t, p, log) = build_native_strict(&format!("depth_native_{}_{}", k, release), &src(k), release);
+            let p = p.unwrap_or_else(|| panic!("ネイティブにならなかった (k={}, release={}): {}", k, release, log));
+            let r = Command::new(&p).output().unwrap();
+            assert_eq!((r.status.code(), text(&r.stdout).as_str(), text(&r.stderr).as_str()), (code, out, err), "k={}, release={}", k, release);
+        }
+    }
+}

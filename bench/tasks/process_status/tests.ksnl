@@ -1,0 +1,4 @@
+test bench.exit_code.test_basic
+    core.check.eq(bench.exit_code("/bin/true"), 0i32)
+    core.check.eq(bench.exit_code("/bin/false"), 1i32)
+end bench.exit_code.test_basic

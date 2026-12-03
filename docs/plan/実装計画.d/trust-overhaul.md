@@ -109,8 +109,10 @@
 - `spec/guarantees.toml` (台帳) と、run_tests.py での照合を入れる。
 - `docs/decisions/` を作り、段 −1 までに既定として採った決定を移す。
 - 攻撃の見本の一覧を作る。2 回ビルドの比較をする。
-- E1 の課題に io.fs・io.net・thread・FFI を使うものを足す (信頼の変換 7.3 の段 0、LLM-5。段 1a・2a の測定の前提)。ベンチの接続先は利用者の LAN の LiteLLM で、基準線は nemotron-3.5-lightning-30b-a3b と nemotron-3.5-super-vl-120b-a12b を各 3 回 (利用者の指示。LM Studio は使わない。NIM の鍵はこの環境に無い。接続先は `--base`、鍵は `--api-key-env LITELLM_API_KEY` で渡し、リポジトリには書かない)。bench の Python を Windows で動かすときは `KSN_BENCH_EXE` で WSL の ksn を呼ぶ包みを使う。
+- E1 の課題に io.fs・io.net・thread・FFI を使うものを足す (信頼の変換 7.3 の段 0、LLM-5。段 1a・2a の測定の前提)。ベンチの接続先は利用者の LAN の LiteLLM で、基準線は nemotron-3.5-lightning-30b-a3b と inkling-2-small を各 3 回 (利用者の指定) (利用者の指示。LM Studio は使わない。NIM の鍵はこの環境に無い。接続先は `--base`、鍵は `--api-key-env LITELLM_API_KEY` で渡し、リポジトリには書かない)。bench の Python を Windows で動かすときは `KSN_BENCH_EXE` で WSL の ksn を呼ぶ包みを使う。
 - kir_lower* の「対象外」278 件を 3 つに分けた表を作る (fix で直せる・正規形の中に書き換え先がある・下ろしを直すしかない。改修計画 D3・決定 10、LLM-7)。段 1b の D3 の前半はこの表を使う。
+
+- **進み具合 (2026-12-03)**: 台帳・uncertain の下限・新しい課題 6 本 (io.fs 2・net・thread・time・process)・Rust の基準線の道・D3 の 3 分けの表・攻撃の見本と 2 回ビルドの比較・AR1/AR2 の再現・深さ 102 のネイティブの試験は済。残りは、D1 (仕様書。公開の範囲が利用者の決定待ち)、FFI の課題 (評価の kasane.toml に `[unsafe] modules` が無いので保留)、新しい 6 本の `rust/`、範囲の章の承認、E1 の条件の固定 (今の 12000 の max_tokens では nemotron の 1 回目の 6 割強が推論の打ち切りで本文が空になる。上げるかを利用者に確かめ中)。
 
 ### 段 1a: 信頼の境界 (信頼の変換 7.3 のとおり)
 

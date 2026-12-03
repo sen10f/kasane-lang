@@ -5,6 +5,8 @@
 2. 文法の実パース (examples/ok と stdlib の .ksnl/.sig は導出できる / examples/fail は拒否される)
 3. lint (ok は違反なし / examples/lint_fail は期待コードの違反を報告)
 4. 相互参照 (stdlib は整合 / examples/xref_fail は期待コードを報告)
+5. 生成物のドリフト
+6. 保証の台帳 (spec/guarantees.toml の試験の名前が実在する)
 """
 import glob
 import os
@@ -125,6 +127,10 @@ step(f'fmtsig: {len(sigs)} .sig files are already formatted', not drift, ', '.jo
 rc, out = run(['tools/gen_num_sig.py'])
 cur = open('stdlib/core/num.sig', encoding='utf8', newline='').read()
 step('generated: stdlib/core/num.sig matches tools/gen_num_sig.py output', rc == 0 and out.replace('\r\n', '\n') == cur)
+
+# 6. 保証の台帳 (guarantees.toml の語彙と、書いた試験の名前が実在すること)
+rc, out = run(['tools/check_guarantees.py'])
+step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')

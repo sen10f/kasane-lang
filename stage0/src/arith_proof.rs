@@ -18,7 +18,7 @@ use crate::program::Def;
 /// 今は false (check は通し、`ksn fix` が `+` / `-` に直す)。書き換えが終わったら true にする。
 pub const PROVEN_WRAPPING_IS_ERROR: bool = false;
 
-/// 範囲の証明を使うか。公開アルファ (0.1.0-alpha.1) では切る: 証明の取りこぼし (Mythos6 AR1/AR2) と、
+/// 範囲の証明を使うか。公開アルファ (0.1.0-alpha.1) では切る: 誤った証明 (AR1: else が抜ける形の後の事実、AR2: 受け手の型を見ない len / is_empty。arith-range-proof.md) と、
 /// 証明した `+`/`-` を KIR が下ろせない件 (AR4) が残るため。切っている間は E4004 がいつも出て、`ksn fix` も書き換えない。
 pub const ENABLED: bool = false;
 

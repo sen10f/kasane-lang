@@ -5315,6 +5315,22 @@ fn stdlib_bodies_have_no_diagnostics() {
     assert!(codes(&out).is_empty(), "{}", out);
 }
 
+/// `KSN_D5_STATS=1` (隠し機能、tests/uncertain_floor.py が読む) は、D5 が決まらないで黙った関数を
+/// `D5U<TAB>ファイル<TAB>関数<TAB>理由,..` で stderr に出す。標準ライブラリには extern の包みがあるので `extern` の行がある。
+/// 切り替えが無いときは出さない。
+#[test]
+fn d5_stats_lists_uncertain_functions_by_reason() {
+    let std_dir = root().join("spec").join("stdlib");
+    let std = std_dir.to_str().unwrap();
+    let o = run_with_env(&["check-stdlib"], &root(), &[("KSN_STDLIB", std), ("KSN_D5_STATS", "1")]);
+    let err = text(&o.stderr);
+    let rows: Vec<Vec<&str>> = err.lines().filter(|l| l.starts_with("D5U\t")).map(|l| l.split('\t').collect()).collect();
+    assert!(!rows.is_empty() && rows.iter().all(|r| r.len() == 4 && !r[3].is_empty()), "{}", err);
+    assert!(rows.iter().any(|r| r[3].split(',').any(|x| x == "extern")), "{}", err);
+    let o = run_with_env(&["check-stdlib"], &root(), &[("KSN_STDLIB", std)]);
+    assert!(!text(&o.stderr).contains("D5U\t"), "{}", text(&o.stderr));
+}
+
 fn copy_tree(src: &Path, dst: &Path) {
     fs::create_dir_all(dst).unwrap();
     for e in fs::read_dir(src).unwrap() {

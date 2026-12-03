@@ -1,0 +1,179 @@
+# 保証 G1〜G10 の台帳 (F1)。正本は docs/design/設計_信頼の変換.md の 0 章の表と 2 章で、これはその機械で読める写しである (同 1.3)。
+# 段ごとの確かめ方の強さは同 0 章の 7 つの語 (検算・証明・前段・構文・fail-stop・申告・未) だけを使い、
+# 「前提つき」は強さに重ねる印として括弧で書く。段 3・段 5・段 6 の値は 設計_改修計画.md 2.0.1 の表の写しである。
+# now は段 0 の時点 (HEAD) の強さで、証明書はまだ無い。
+#
+# 欄:
+#   id              保証の番号
+#   name            性質の短い名前
+#   scope           主張の範囲
+#   not_guaranteed  主張しないことの明示の文
+#   strength        段ごとの確かめ方の強さ (now は段 0、stage3・stage5・stage6 はその段の後)。
+#                   値は「強さの語 (前提つき: …)」か、それを " + " でつないだもの
+#   tests           その性質を守る試験。stage0/tests の "ファイル名.rs::関数名" か、リポジトリの根からのスクリプトのパス
+#   status          済 (試験が性質の主な面を押さえる)・一部 (押さえていない面がある)・未 (試験が無い)
+#   reason          status が 済 でないときに、何が欠けているか
+# 鍵は ASCII にする (TOML の裸の鍵は ASCII だけ)。
+#
+# spec/tools/check_guarantees.py が、語彙と、tests に書いた試験が実在すること (ファイルと #[test] の fn) を照らす。
+
+[[guarantee]]
+id = "G1"
+name = "型安全・メモリ安全・データ競合なし"
+scope = "全権の印の無いパッケージ ([trusted] の unsafe・link・native のどれかの面を使うパッケージ (std・core・alloc を除く) 以外) の関数"
+not_guaranteed = "全権の印のパッケージの中身。借用の時間の安全とデータ競合は最終まで前段で、検算器は確かめない"
+strength = { now = "前段", stage3 = "前段 (検算は型・SSA・支配まで)", stage5 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ。型つきの Ptr を入れない場合は前段のまま) + 前段 (借用の時間の安全とデータ競合)", stage6 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ) + 前段 (借用の時間の安全とデータ競合)" }
+tests = [
+  "check_diag.rs::unsound_programs_are_rejected",
+  "check_borrow.rs::linear_corpus_is_rejected_for_linear_reasons",
+  "check_borrow.rs::linear_ok_cases_pass_check",
+  "kir_lower3.rs::kir_borrowck_agreement_on_unsound_does_not_drop",
+  "kir_check_roots.rs::unreachable_function_in_a_package_with_main_is_kir_checked",
+  "spawn_send.rs::raw_mut_pointer_capture_is_not_send",
+  "check_diag.rs::send_sync_impl_site_rules",
+  "unsafe_gate.rs::core_ptr_call_outside_unsafe_is_rejected_in_non_allowed_module",
+  "threads.rs::kir_native_threads_have_no_data_races_under_threadsanitizer",
+  "vm_safety.rs::forged_vec_header_is_a_clean_panic_in_the_vm",
+]
+status = "一部"
+reason = "検算器 (型・SSA・支配・型つきの Ptr) がまだ無いので、KIR の上で G1 を確かめる試験は無い。データ競合は TSan の標本の試験だけで、網羅しない"
+
+[[guarantee]]
+id = "G2"
+name = "能力の上界"
+scope = "プログラム全体。上界は (a) 検証した葉の和、(b) 全権の印のパッケージと extern の申告の葉、(c) 実行時の基本表、(d) panic と入口の Err の 1 回 1 件の書き出し、(e) 標準ライブラリの公理、の和。全権の印が入口から届くときは「全部 (X 経由)」"
+not_guaranteed = "同じ効果の中の振る舞いの変化 (送り先のすり替えなど)。全権の印のパッケージの中身と申告の正しさ"
+strength = { now = "前段 (前提つき: 名前による免除 (X.new・ksn.thr.*・ksn.task.*・CONST_FN・STATIC_FN))", stage3 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", stage5 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))", stage6 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))" }
+tests = [
+  "tast_effects.rs::effect_rules_reject_every_unsound_effect_case",
+  "check_diag.rs::pub_functions_must_declare_effects",
+  "check_diag.rs::inferred_effects_propagate_to_callers",
+  "check_diag.rs::std_net_calls_require_the_io_net_effect",
+  "check_diag.rs::trait_bound_and_dyn_call_effects_are_checked",
+  "check_diag.rs::check_never_runs_effects_of_const_initializers",
+  "lock_v3.rs::widened_effects_stop_with_e9060_until_accepted",
+  "lock_v2.rs::panics_never_to_may_and_a_new_extern_are_widenings",
+  "sec_deps.rs::s1_dependency_cannot_grant_unsafe_to_the_roots_modules",
+  "sec_deps.rs::s2_dependency_cannot_define_std_names",
+]
+status = "一部"
+reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)"
+
+[[guarantee]]
+id = "G3"
+name = "実行時の誤りは未定義動作にならない"
+scope = "どの関数も"
+not_guaranteed = "可用性。誤りは 101 の決まった終了になるだけで、止まらないことは言わない"
+strength = { now = "fail-stop", stage3 = "fail-stop", stage5 = "fail-stop", stage6 = "fail-stop" }
+tests = [
+  "check_diag.rs::integer_operators_compute_and_check_overflow",
+  "check_diag.rs::overflow_and_division_by_zero_panic_with_exit_code_101_in_the_native_build",
+  "check_diag.rs::indexing_a_vec_out_of_bounds_panics_in_the_native_build",
+  "check_diag.rs::unwrap_on_none_panics_with_exit_code_101_in_the_native_build",
+  "kir_native.rs::min_rem_minus_one_overflows_for_every_signed_width",
+  "rt_semantics.rs::null_pointer_read_and_write_panic_in_vm_and_native",
+]
+status = "一部"
+reason = "出した LLVM IR の検査 (信頼の変換 5.3) は段 1c からで、まだ無い"
+
+[[guarantee]]
+id = "G4"
+name = "panics never の関数では実行時の誤りが起きない"
+scope = "panics never の関数だけ。全権の印の面を使う関数と、全権の印のパッケージを推移的に呼ぶ関数は除く。深さの上限の 102 (G5) は除く"
+not_guaranteed = "範囲は宣言した関数だけで、プログラム全体の panic の無さではない"
+strength = { now = "構文", stage3 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", stage5 = "証明 (E4 の (iii) は所有の注記を入れると決めた場合)", stage6 = "証明 (範囲型の事実を足す)" }
+tests = [
+  "check_diag.rs::unsound_programs_are_rejected",
+  "check_diag.rs::integer_operators_are_rejected_in_panics_never_functions",
+  "check_diag.rs::todo_is_rejected_in_panics_never_functions",
+  "check_diag.rs::elided_fn_panic_reaches_a_panics_never_caller",
+  "arith_proof.rs::fix_rewrites_only_proven_wrapping",
+  "arith_proof.rs::proven_shapes_run_the_same_in_vm_and_native",
+]
+status = "済"
+reason = ""
+
+[[guarantee]]
+id = "G5"
+name = "資源"
+scope = "どの関数も"
+not_guaranteed = "可用性と、静的な資源の上界 (最悪のスタック・ヒープの量)"
+strength = { now = "fail-stop", stage3 = "fail-stop", stage5 = "fail-stop", stage6 = "fail-stop" }
+tests = [
+  "depth_limit.rs::depth_at_the_limit_stops_with_102_on_every_engine",
+  "depth_explicit.rs::a_huge_frame_stops_with_102_before_the_os_stack_runs_out",
+  "threads.rs::threads_stack_overflow_stops_the_process_with_102_in_main_and_in_a_spawned_thread",
+  "kir_native.rs::huge_alloc_requests_are_err_not_wrapped",
+]
+status = "一部"
+reason = "入口の heap M はまだ文法に無く、その上限を超えたら AllocError になる試験は無い"
+
+[[guarantee]]
+id = "G6"
+name = "決定性"
+scope = "単相化の後の uses が [] か [alloc] だけで、全権の印の面を使わず、全権のパッケージを推移的に呼ばない関数。確保がすべて成功する実行について、同じバイナリ・同じ的の上で"
+not_guaranteed = "的をまたいだ決定性。番地の値そのもの"
+strength = { now = "前段 (前提つき: G2 と同じ名前による免除)", stage3 = "検算 (前提つき: G2 と同じ免除)", stage5 = "検算 (前提つき: G2 の最終と同じ前提)", stage6 = "検算 (前提つき: G2 の最終と同じ前提)" }
+tests = []
+status = "未"
+reason = "決定性は効果の検査からの帰結として主張していて、対象の関数を同じ引数で 2 回走らせて結果を比べる試験は無い"
+
+[[guarantee]]
+id = "G7"
+name = "正規形"
+scope = "根の .ksn (段 2 までは .ksnl)。依存は利用者の ksn の規則で写し直した像"
+not_guaranteed = "名前・関数への分け方・アルゴリズム・独立な文の順の揺れ (原理的に残る自由。設計_書き方の想定例.md 1 章)"
+strength = { now = "前段", stage3 = "前段 (証明書の条件は fmt(s) == s)", stage5 = "前段 (証明書の条件は fmt(s) == s)", stage6 = "前段 (証明書の条件は fmt(s) == s)" }
+tests = [
+  "fmt_fix.rs::fmt_check_fails_on_noncanonical_source",
+  "fmt_fix.rs::fmt_is_idempotent_on_the_example_packages",
+  "fmt_fix.rs::token_spacing_is_one_way_extra_and_missing_spaces_are_errors",
+  "lexical_strict.rs::escapes_have_one_spelling",
+  "oneway_stage3.rs::d11_redundant_logic_is_rewritten",
+]
+status = "一部"
+reason = "今の受理の条件は 1 行ごとの一致 (E0020) で、ファイル全体の fmt(s) == s ではない。fmt が文字列を含む行を見送る穴 (改修計画 B2) と、揺れを機械で見つける台帳 (B3) が無い"
+
+[[guarantee]]
+id = "G8"
+name = "下ろしきり"
+scope = "プログラム全体 (このプログラムが使う全部の関数の全インスタンス)"
+not_guaranteed = "デバッグのビルドと ksn run の退避。--allow-bundle を付けたリリース"
+strength = { now = "前段 (--release の E9040)", stage3 = "検算", stage5 = "検算", stage6 = "検算" }
+tests = [
+  "cache_incremental.rs::release_build_does_not_fall_back_to_the_bundle_but_debug_does",
+  "vm_fallback.rs::run_engine_vm_does_not_fall_back",
+  "build_reasons.rs::build_shows_all_lower_reasons",
+  "tests/native_ratio.py",
+]
+status = "一部"
+reason = "検算器が KIR に退避・Unsupported の命令が無いことを確かめる試験はまだ無い (検算器は段 3)"
+
+[[guarantee]]
+id = "G9"
+name = "供給網の固定"
+scope = "根と全部の依存 (path の依存を含む)"
+not_guaranteed = "lock に載った版の中身が悪意を持たないこと"
+strength = { now = "前段 (取り出しの段。path の依存は lock に載らない)", stage3 = "前段", stage5 = "前段", stage6 = "前段" }
+tests = [
+  "deps_registry.rs::hash_mismatch_is_e9022",
+  "deps_vendor.rs::a_tampered_vendor_copy_fails_with_the_dependency_and_both_hashes",
+  "deps_vendor.rs::lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it",
+  "lock_v3.rs::version_3_lock_is_canonical_fixpoint",
+  "sec_deps.rs::s4_lock_v1_downgrade_with_git_dependency_is_rejected",
+  "sec2_stdlib_dir.rs::planted_stdlib_in_cwd_has_no_side_effects",
+]
+status = "一部"
+reason = "path の依存は今 lock に記録されない (lock_v3.rs::path_dependencies_are_not_recorded。段 1a で載せる)。検査した ksn と標準ライブラリの版が lock と一致することの試験は無い"
+
+[[guarantee]]
+id = "G10"
+name = "再現と出どころ"
+scope = "信頼のビルド"
+not_guaranteed = "sysroot の hash が違うときの一致"
+strength = { now = "未", stage3 = "未", stage5 = "前段 (同じ sysroot の hash のときに限る)", stage6 = "前段 (同じ sysroot の hash のときに限る)" }
+tests = [
+  "kir_lower2.rs::kir_llvm_output_is_deterministic_and_reads_as_ir",
+]
+status = "一部"
+reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバイナリのバイト列を比べる試験、証明書の hash の埋め込み、出どころの記録は無い (段 0 の F8 の測定、再現の CI は段 5)"

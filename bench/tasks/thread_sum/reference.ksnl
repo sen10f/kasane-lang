@@ -1,0 +1,18 @@
+fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, thread] panics never
+    let spawned = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [move n] {
+            let mut total = 0u64
+            let mut i = 1u64
+            while i <= n {
+                total = total.wrapping_add(i)
+                i = i.wrapping_add(1u64)
+            }
+            total
+        },
+    )
+    match spawned {
+        Ok(handle) => handle.join()
+        Err(_) => 0u64
+    }
+end bench.sum_in_thread

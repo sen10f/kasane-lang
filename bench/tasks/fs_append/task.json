@@ -1,0 +1,8 @@
+{
+  "id": "fs_append",
+  "title": "ファイルに追記して大きさを返す",
+  "spec": "path のファイルを追記で開き(std.fs.open_append。無ければ作る)、text のバイト列を末尾に書いて閉じる。次に同じファイルを開いて全部読み、ファイル全体のバイト数を Ok で返す(前からあった中身も数える)。開く・書く・読むのどれかが失敗したらその std.io.Error を Err で返す。開いたファイルは必ず閉じる。",
+  "decl": "fn bench.append_and_size(path: &str, text: &str) -> Result<usize, std.io.Error>",
+  "level": "basic",
+  "order": 20
+}

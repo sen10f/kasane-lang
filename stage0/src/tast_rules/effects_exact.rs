@@ -28,11 +28,12 @@ pub fn header(uses: &[String], may: bool) -> String {
     format!("uses [{}] panics {}", reduce(uses).join(", "), if may { "may" } else { "never" })
 }
 
-/// 本体の効果。`uncertain` のときは `uses` / `may` は確実な分だけ。
+/// 本体の効果。`uncertain` が空でないとき (決まらない) は `uses` / `may` は確実な分だけ。
 pub struct Actual {
     pub uses: BTreeSet<String>,
     pub may: bool,
-    pub uncertain: bool,
+    /// 決まらない理由の鍵 (固定の名前。`KSN_D5_STATS` の出力と tests/uncertain_floor.json の行の名前)。
+    pub uncertain: BTreeSet<&'static str>,
     pub why: String,
 }
 
@@ -44,7 +45,7 @@ fn is_int(t: &Ty) -> Option<bool> {
 }
 
 pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
-    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: false, why: String::new() };
+    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new() };
     // `let` で束縛した名前の型 (関数の値の効果を引く)。
     let mut lets: std::collections::HashMap<String, Ty> = Default::default();
     super::impl_sig::walk(body, &mut |e| {
@@ -67,7 +68,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 for c in p.defs.iter().filter(|c| c.kw == "fn" && c.has_impls && c.name == nx) {
                     found = true;
                     if c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var) {
-                        a.uncertain = true;
+                        a.uncertain.insert("for-next-effect-var");
                     }
                     a.uses.extend(c.uses.iter().filter(|u| !is_effect_var(u)).cloned());
                     if c.panics.as_deref() == Some("may") {
@@ -75,24 +76,26 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     }
                 }
                 if !found {
-                    a.uncertain = true;
+                    a.uncertain.insert("for-next-missing");
                 }
             }
             Some(Ty::Named(..)) | Some(Ty::Array(..)) | Some(Ty::Slice(..)) | Some(Ty::Ref(..)) => {}
             _ => {
-                a.uncertain = true;
+                a.uncertain.insert("for-iterable-type");
                 a.why = format!("for iterable type line {}", e.line);
             }
         },
         TKind::Binary { op, lhs, .. } if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") => match is_int(&lhs.ty) {
             Some(true) => a.may = true,
             Some(false) => {}
-            None => { a.uncertain = true; a.why = format!("binop-type {} line {}", lhs.ty.show(), e.line); }
+            None => { a.uncertain.insert("binop-type"); a.why = format!("binop-type {} line {}", lhs.ty.show(), e.line); }
         },
         TKind::Unary { op, operand } if op == "-" => match is_int(&operand.ty) {
             Some(true) => a.may = true,
             Some(false) => {}
-            None => a.uncertain = true,
+            None => {
+                a.uncertain.insert("neg-type");
+            }
         },
         TKind::Call { args, .. } | TKind::MCall { args, .. } => {
             // 束縛した関数の値 (`let f = m.g; f()`・フィールド・戻り値) の呼び出しは、値の型が持つ効果 (型検査の `call_closure` と同じ)。
@@ -113,20 +116,20 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     let c = &p.defs[*ci];
                     // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
                     if c.kw == "extern" {
-                        a.uncertain = true;
+                        a.uncertain.insert("extern");
                         a.why = format!("extern {} line {}", c.name, e.line);
                     }
                     let var = c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var);
                     if var && closure_arg(args) {
-                        a.uncertain = true;
+                        a.uncertain.insert("effect-var-callee-fn-value");
                     }
                     // 効果変数を持つ呼び出し先で、閉包の本体 (数えている) 以外から実体が決まる形 (明示型引数・既定) は決まらない。
                     if var && e.tf.is_some() {
-                        a.uncertain = true;
+                        a.uncertain.insert("explicit-targs");
                         a.why = format!("explicit targs line {}", e.line);
                     }
                     if var && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
-                        a.uncertain = true;
+                        a.uncertain.insert("effect-var-callee");
                         a.why = format!("effect var callee {} line {}", c.name, e.line);
                     }
                     for u in &c.uses {
@@ -139,7 +142,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     }
                     // 総称の効果変数の実体が閉包以外 (型パラメータの値) で決まるときは、本体の外の効果。
                     if var && args.iter().any(|x| matches!(x.ty.strip(), Ty::Param(_))) {
-                        a.uncertain = true;
+                        a.uncertain.insert("effect-var-callee-type-param");
                     }
                 }
                 Some(Callee::Methods(v)) if !v.is_empty() => {
@@ -150,7 +153,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     };
                     let first = eff(&p.defs[v[0]]);
                     if first.2 || v.iter().any(|i| eff(&p.defs[*i]) != first) {
-                        a.uncertain = true;
+                        a.uncertain.insert("ambiguous-methods");
                         a.why = format!("ambiguous {} line {}", v.iter().map(|i| p.defs[*i].name.clone()).collect::<Vec<_>>().join("|"), e.line);
                     } else {
                         a.uses.extend(first.0);
@@ -182,7 +185,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                             a.may = true;
                         }
                     } else if n.is_empty() {
-                        a.uncertain = true;
+                        a.uncertain.insert("callee-value");
                         a.why = format!("callee value line {}", e.line);
                     }
                 }
@@ -192,7 +195,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         Some((_, u, pn)) => {
                             for x in u {
                                 if is_effect_var(x) {
-                                    a.uncertain = true;
+                                    a.uncertain.insert("dyn-effect-var");
                                 } else {
                                     a.uses.insert(x.clone());
                                 }
@@ -200,15 +203,17 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                             if pn == "may" {
                                 a.may = true;
                             } else if is_panic_var(pn) {
-                                a.uncertain = true;
+                                a.uncertain.insert("dyn-panic-var");
                             }
                         }
-                        None => a.uncertain = true,
+                        None => {
+                            a.uncertain.insert("dyn-method-missing");
+                        }
                     }
                 }
                 other => {
                     // `Call` の Path の経路や、解決先が表に無い呼び出し。
-                    a.uncertain = true;
+                    a.uncertain.insert("callee-unresolved");
                     a.why = format!("callee {:?} line {}", other.as_ref().map(|c| match c { Callee::Methods(v) => format!("Methods{}", v.iter().map(|i| p.defs[*i].name.clone()).collect::<Vec<_>>().join("|")), Callee::Unknown => "Unknown".into(), _ => "other".into() }), e.line);
                 }
             }
@@ -246,14 +251,19 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         };
         if d.inferred {
             // 省略は誤り (D13)。推論した値を示す (決まらないときは、従来の推論の値)。
-            let (u, m) = if a.uncertain { (d.uses.clone(), d.panics.as_deref() == Some("may")) } else { (a.uses.iter().cloned().collect(), a.may) };
+            let (u, m) = if !a.uncertain.is_empty() { (d.uses.clone(), d.panics.as_deref() == Some("may")) } else { (a.uses.iter().cloned().collect(), a.may) };
             out.push(mk("E4020", format!("{}: functions must declare `uses` and `panics`; write `{}`", d.name, header(&u, m))));
             continue;
         }
-        if a.uncertain && std::env::var_os("KSN_EXP").is_some() {
+        if !a.uncertain.is_empty() && std::env::var_os("KSN_EXP").is_some() {
             eprintln!("EXPU {} {} {}", d.file, d.name, a.why);
         }
-        if d.has_impls || a.uncertain {
+        // 計測 (隠し機能): `KSN_D5_STATS=1` のとき、決まらないで黙った関数を理由の鍵とともに stderr に 1 行ずつ出す
+        // (tests/uncertain_floor.py が数える)。旧い検査と新しい検査の両方がここを通るので、読む側で関数ごとに重複を除く。
+        if !a.uncertain.is_empty() && std::env::var_os("KSN_D5_STATS").is_some() {
+            eprintln!("D5U\t{}\t{}\t{}", d.file, d.name, a.uncertain.iter().copied().collect::<Vec<_>>().join(","));
+        }
+        if d.has_impls || !a.uncertain.is_empty() {
             continue;
         }
         let dvars = d.uses.iter().any(|u| is_effect_var(u)) || d.panics.as_deref().map_or(false, is_panic_var);

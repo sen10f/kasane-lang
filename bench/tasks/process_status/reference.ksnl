@@ -1,0 +1,13 @@
+fn bench.exit_code(program: &str) -> i32 uses [process] panics never
+    let mut command = std.process.Command.new(program)
+    command.stdin_null()
+    command.stdout_null()
+    command.stderr_null()
+    match command.spawn() {
+        Ok(child) => match child.wait() {
+            Ok(status) => status.code
+            Err(_) => -1i32
+        }
+        Err(_) => -1i32
+    }
+end bench.exit_code

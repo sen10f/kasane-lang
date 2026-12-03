@@ -1,0 +1,8 @@
+{
+  "id": "fs_count_lines",
+  "title": "ファイルの行数",
+  "spec": "path のファイルを開いて全部読み、行数を Ok で返す。行は改行(バイト 10)で区切る。空のファイルは 0 行。最後が改行で終わらないときは、その最後の部分も 1 行と数える(\"a\\nb\" は 2 行、\"a\\nb\\n\" も 2 行)。開けない・読めないときはその std.io.Error を Err で返す。開いたファイルは必ず閉じる。",
+  "decl": "fn bench.count_lines(path: &str) -> Result<u32, std.io.Error>",
+  "level": "hard",
+  "order": 21
+}

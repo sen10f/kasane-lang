@@ -1,0 +1,19 @@
+fn bench.count_lines(path: &str) -> Result<u32, std.io.Error> uses [alloc, io.fs] panics never
+    let mut buf = std.vec.Vec.new()
+    let got = with mut f = std.fs.open(path)? close core.mem.drop(f.close()) {
+        std.fs.read_to_end(&mut f, &mut buf)
+    }
+    let _n = got?
+    let mut lines = 0u32
+    let mut last = 10u8
+    for b in buf.iter() {
+        if *b == 10u8 {
+            lines = lines.wrapping_add(1u32)
+        }
+        last = *b
+    }
+    if last != 10u8 {
+        lines = lines.wrapping_add(1u32)
+    }
+    Ok(lines)
+end bench.count_lines
