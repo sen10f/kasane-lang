@@ -7,6 +7,7 @@
 ### 信頼の変換 段 1a
 
 - R1: 名前 `ksn` を処理系の予約にした。パッケージ名・依存名の `ksn` は E9004、別の名前のパッケージでも定義の FQN やモジュールの道 (`src/ksn/`) が `ksn` で始まる形は E1001 (`test` / `impl` もモジュールの先頭で拒む)。以前は `name = "ksn"` のパッケージが処理系の生成する補助と同じ鍵 `ksn.thr.*` の関数を定義でき、KIR の効果の包含の検査の名前による免除に当てられた (攻撃の見本 4b、再現は `stage0/tests/data/unsound/name_ksn/`)。`ksn new ksn` と `ksn refactor rename` で `ksn` を名前の部分に使う形も拒む。利用者の関数 `X.new` による免除 (見本 4a) はこれでは塞がらない (F3 で扱う)。
+- V1: `std.net.TcpStream` の `fd`・`read_try`・`write_try` を std の中だけにした。以前は `fd` が `pub` で、`read_try` / `write_try` は `pub` が無いのに、メソッドの可視性の検査が `.sig` のメソッドを引かず利用者のコードから呼べた (fd を取り出して閉じた後に使う・期限を飛ばして読み書きする道)。`net.sig` の `fd` の `pub` を外し、検査が `.sig` のメソッドも見るようにして、std の外からの呼び出しを E1124 にした (構文 `pub(std)` は足さない)。std の `.ksnl` の非 `pub` なメソッドの呼び出し (`std.http.Decoder.consume` など) も、利用者が `pub` を足せないので E1119 から E1124 に変わる (道の形 `std.x.f(..)` の非 `pub` は今までどおり E1119)。std の中 (`std.tls`・`std.net` の `read` / `write`) は今までどおり使える。
 
 ### 信頼の変換 段 0 (基準線と台帳)
 
