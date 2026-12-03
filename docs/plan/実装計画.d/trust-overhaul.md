@@ -109,7 +109,7 @@
 - `spec/guarantees.toml` (台帳) と、run_tests.py での照合を入れる。
 - `docs/decisions/` を作り、段 −1 までに既定として採った決定を移す。
 - 攻撃の見本の一覧を作る。2 回ビルドの比較をする。
-- E1 の課題に io.fs・io.net・thread・FFI を使うものを足す (信頼の変換 7.3 の段 0、LLM-5。段 1a・2a の測定の前提)。ベンチは手元の LM Studio の 2 モデル (`google/gemma-4-e2b`・`google/gemma-4-12b-qat`) を固定して使う (NIM の鍵はこの環境に無い)。WSL から LM Studio に届かないので、bench の Python は Windows で動かし、`KSN_BENCH_EXE` で WSL の ksn を呼ぶ包みを使う。
+- E1 の課題に io.fs・io.net・thread・FFI を使うものを足す (信頼の変換 7.3 の段 0、LLM-5。段 1a・2a の測定の前提)。ベンチの接続先は利用者の LAN の LiteLLM で、基準線は nemotron-3.5-lightning-30b-a3b と nemotron-3.5-super-vl-120b-a12b を各 3 回 (利用者の指示。LM Studio は使わない。NIM の鍵はこの環境に無い。接続先は `--base`、鍵は `--api-key-env LITELLM_API_KEY` で渡し、リポジトリには書かない)。bench の Python を Windows で動かすときは `KSN_BENCH_EXE` で WSL の ksn を呼ぶ包みを使う。
 - kir_lower* の「対象外」278 件を 3 つに分けた表を作る (fix で直せる・正規形の中に書き換え先がある・下ろしを直すしかない。改修計画 D3・決定 10、LLM-7)。段 1b の D3 の前半はこの表を使う。
 
 ### 段 1a: 信頼の境界 (信頼の変換 7.3 のとおり)
