@@ -1782,6 +1782,37 @@ fn lsp_incremental_matches_full_check() {
     assert!(log.contains("incremental: redo"), "増分検査の経路が使われていない:\n{}", log);
 }
 
+/// T5 の確認: 根の承認が無い依存の `[native]` の E9024 (kasane.toml) が、増分検査で前回の分と重ならない (全体検査と一致する)。
+/// 以前は check_lock の中で照らしていたので、増分検査が前回の kasane.toml の診断を残したうえでもう一度足していた。
+#[cfg(unix)]
+#[test]
+fn lsp_incremental_does_not_repeat_the_native_e9024() {
+    let t = Tmp::new("lsp_native", "");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/self_native"), &t.0.join("w"));
+    let app = t.0.join("w/app");
+    let leaf = |body: &str| format!("fn app.c.f(x: u32) -> u32 uses [] panics never pub
+    {}
+end app.c.f
+", body);
+    fs::create_dir_all(app.join("src/app")).unwrap();
+    fs::write(app.join("src/app/c.ksnl"), leaf("x")).unwrap();
+    let err = scratch::Scratch::at(format!("ksn_lsp_native_err_{}", std::process::id()));
+    let mut d = LspDrive::start(&app, &err);
+    d.open("src/app.ksnl");
+    d.open("src/app/c.ksnl");
+    let u = d.uri("src/app/c.ksnl");
+    d.sync(&u);
+    d.assert_same("初回");
+    assert_eq!(d.diags.get(&d.uri("kasane.toml")), Some(&vec!["E9024".to_string()]), "{:?}", d.diags);
+    d.edit("src/app/c.ksnl", &leaf("x.wrapping_add(1u32)"), 2);
+    d.assert_same("葉の編集");
+    drop(d);
+    let log = fs::read_to_string(&err).unwrap_or_default();
+    let _ = fs::remove_file(&err);
+    assert!(log.contains("incremental: redo"), "増分検査の経路が使われていない:
+{}", log);
+}
+
 #[test]
 fn derive_json_round_trips_and_builds_alike() {
     let t = Tmp::new("derive_json_round", DERIVE_JSON_SRC);

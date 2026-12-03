@@ -344,7 +344,6 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for (code, msg) in verify_lock(pkg, deps) {
         rep.add(&code, &msg, Some("kasane.lock"), 1, 1, true);
     }
-    native_grants(pkg, deps, rep);
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
@@ -432,6 +431,8 @@ fn full_check_opts(root: &Path, rep: &mut Report, run_mode: bool, take_std: bool
 fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: bool) -> Result<(Loaded, Option<Program>, Vec<usize>), ProjectError> {
     let grammar = Grammar::new();
     check_lock(&l.pkg, &l.deps, rep);
+    // check_lock の外に置く: 増分検査 (analyze_slice) は check_lock を足し直すが kasane.toml の前回の診断も残すので、中に置くと E9024 が重なる。
+    native_grants(&l.pkg, &l.deps, rep);
     // 本体の無い `fn` (ヘッダの直後に `end`): `ksn check --signatures-only` だけが本体なしの宣言として受ける。`ksn build` / `run` / `test` は E0067 で止める。
     // `ksn check` (フラグの無い) は従来どおり: 本体が空の `-> ()` の関数は正しい無動作の関数なので通す (既存の試験の入力もこれに頼る)。
     let sigs_only = SIGNATURES_ONLY.with(|c| c.get());
@@ -551,7 +552,7 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
 /// 依存の `[native]` は、根の `[trusted]` の `native` の hash が今の native の面の hash と一致するときだけ受ける (信頼の変換 3.1、T5)。
 /// 依存自身の `[unsafe] native = true` は依存の宣言として残す (無ければ validate_manifest の E9024) が、承認には数えない。
 /// 承認の無い・承認待ちの・失効した (E9063) 依存は E9024 で止める。依存の `[native]` はリンクされない (根の manifest だけ) が、
-/// 承認なしに受理して lock に載せる形を閉じる。
+/// 承認なしに受理して lock に載せる形を閉じる。全体検査 (full_check_loaded) で照らし、増分検査は前回の結果を使う (unsafe_grants と同じ)。
 fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
     let trusted = crate::project::trusted_of(&pkg.manifest);
     let toml_text = crate::project::read_text(&norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
