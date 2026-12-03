@@ -203,18 +203,25 @@ pub fn give_back(root: &Path) {
 #[cfg(not(target_os = "linux"))]
 pub fn give_back(_: &Path) {}
 
-/// 根の `[trusted]` に無く、枠 (G3) が承認する依存。記録の無いこれらの依存は G4 でも止めない (枠による承認)。
+/// 根の `[trusted]` に無く、枠 (G3) が覆う依存 (根と依存の効果と全権の面の hash がすべて枠の中のとき)。記録の無いこれらの依存は
+/// G4 でも止めない (枠による承認)。覆わない依存は記録が無ければ止める (手順書 G4 の「基準」)。
 pub fn by_policy(root: &Package, deps: &[Package]) -> BTreeSet<String> {
     let human = crate::project::trusted_of(&root.manifest);
-    crate::policy::trusted(root, deps).into_keys().filter(|n| !human.contains_key(n)).collect()
+    match crate::policy::get() {
+        Some(p) if crate::policy::outside(p, root, deps).is_empty() => deps.iter().map(|d| d.name.clone()).filter(|n| !human.contains_key(n)).collect(),
+        _ => BTreeSet::new(),
+    }
 }
 
 /// 依存 `name` の、記録の承認済みの状態から今 (`lock` の項目と根の `trusted` の面の hash) への門に掛かる差 (G1 と同じ判定:
-/// lock の記録の広がり E9060、`[trusted]` の面の hash の食い違い、全権の印と経由の増加)。記録の無い依存は空の状態から比べる。
-/// 狭まりは数えない。
+/// lock の記録の広がり E9060、`[trusted]` の面の hash の食い違い、全権の印と経由の増加)。狭まりは数えない。記録の無い依存は
+/// それだけで差とする (記録に無い依存の lock は AI が書けるので、後の広がりを比べる元にならない)。
 pub fn gate(rec: Option<&Record>, name: &str, lock: &HashMap<String, toml::Value>, trusted: &Trusted) -> Vec<String> {
     let r = rec.and_then(|r| r.deps.get(name));
     let mut out = vec![];
+    if r.is_none() {
+        out.push(format!("{}: the dependency is not in the approval record", name));
+    }
     match (r.and_then(|e| read_api(&e.lock)), lock.get(name).and_then(read_api)) {
         (Some((oa, ou, on)), Some((a, u, n))) => {
             // compare の案内 (`ksn lock --accept`) は G4 では効かないので落とし、差の本文だけを残す。
@@ -335,7 +342,7 @@ mod tests {
         full.as_table_mut().unwrap().insert("unsafe_modules".into(), toml::Value::Array(vec!["dep.raw".into()]));
         let g = gate(Some(&rec2), "dep", &lock(&full), &Trusted::new());
         assert!(g.iter().any(|m| m.contains("full power (unsafe)")), "{:?}", g);
-        assert!(gate(None, "dep", &lock(&narrow), &Trusted::new()).is_empty());
-        assert!(!gate(None, "dep", &lock(&narrow), &tr("sha256:aa")).is_empty());
+        assert!(gate(None, "dep", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
+        assert!(gate(Some(&rec), "dep2", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
     }
 }
