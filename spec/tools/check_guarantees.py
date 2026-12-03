@@ -3,7 +3,7 @@
 
 使い方: python -I spec/tools/check_guarantees.py [台帳のパス]  (既定は spec/guarantees.toml)
 
-1. G1〜G10 が 1 行ずつそろい、空欄が無い。
+1. G1〜G14 が 1 行ずつそろい、空欄が無い。
 2. 段ごとの強さが 0 章の 7 つの語で始まる (" + " でつないだ各部分も)。
 3. status が 済・一部・未 のどれかで、済でなければ reason がある。tests が空なら status は未。
 4. tests の名前が実在する。"ファイル.rs::関数" は stage0/tests/ファイル.rs に #[test] の付いた fn があること、
@@ -49,7 +49,7 @@ def check(data):
     errs = []
     rows = data.get('guarantee', [])
     ids = [r.get('id') for r in rows]
-    want = [f'G{i}' for i in range(1, 11)]
+    want = [f'G{i}' for i in range(1, 15)]
     if ids != want:
         errs.append(f'ids must be {want} in order, got {ids}')
     cache = {}

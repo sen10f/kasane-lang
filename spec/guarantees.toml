@@ -1,4 +1,4 @@
-# 保証 G1〜G10 の台帳 (F1)。正本は docs/design/設計_信頼の変換.md の 0 章の表と 2 章で、これはその機械で読める写しである (同 1.3)。
+# 保証 G1〜G14 の台帳 (F1)。G11〜G14 は 2026-12-03 の利用者の決定で足した (同 8 章の 43)。正本は docs/design/設計_信頼の変換.md の 0 章の表と 2 章で、これはその機械で読める写しである (同 1.3)。
 # 段ごとの確かめ方の強さは同 0 章の 7 つの語 (検算・証明・前段・構文・fail-stop・申告・未) だけを使い、
 # 「前提つき」は強さに重ねる印として括弧で書く。段 3・段 5・段 6 の値は 設計_改修計画.md 2.0.1 の表の写しである。
 # now は段 0 の時点 (HEAD) の強さで、証明書はまだ無い。
@@ -97,7 +97,7 @@ reason = ""
 id = "G5"
 name = "資源"
 scope = "どの関数も"
-not_guaranteed = "可用性と、静的な資源の上界 (最悪のスタック・ヒープの量)"
+not_guaranteed = "可用性と、ヒープの量の静的な上界。スタックの静的な上界は G12 の範囲だけで、その外 (再帰のある根など) は主張しない"
 strength = { now = "fail-stop", stage3 = "fail-stop", stage5 = "fail-stop", stage6 = "fail-stop" }
 tests = [
   "depth_limit.rs::depth_at_the_limit_stops_with_102_on_every_engine",
@@ -177,3 +177,48 @@ tests = [
 ]
 status = "一部"
 reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバイナリのバイト列を比べる試験、証明書の hash の埋め込み、出どころの記録は無い (段 0 の F8 の測定、再現の CI は段 5)"
+
+[[guarantee]]
+id = "G11"
+name = "資源の漏れなし"
+scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir (段 1a で足す)・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
+not_guaranteed = "panic・102・std.process.exit・abort で終わる経路の close と子の wait。止まらない経路で持ち続ける取っ手。Stdin・Stdout・Stderr。全権の印のパッケージと extern の取っ手。close が誤りを返したときの永続"
+strength = { now = "前段 (前提つき: 標準ライブラリの公理。消費する関数が解放すること)", stage3 = "前段 (前提つき: 標準ライブラリの公理)", stage5 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)", stage6 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)" }
+tests = [
+  "check_borrow.rs::linear_corpus_is_rejected_for_linear_reasons",
+  "check_borrow.rs::linear_ok_cases_pass_check",
+  "check_diag.rs::std_fs_does_not_leak_descriptors_in_a_native_loop",
+  "check_diag.rs::std_net_does_not_leak_descriptors_in_a_native_loop",
+]
+status = "一部"
+reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・UdpSocket・VM の分が無い。取っ手の型の表と .sig の照合 (段 1a)、KIR の消費の表と .sig の照合 (段 1c) も無い"
+
+[[guarantee]]
+id = "G12"
+name = "スタックの静的な上界"
+scope = "上界のある根 (届く呼び出しの木に輪が無く、間接呼び出しの候補が閉じ、extern に Kasane の関数の番地を渡さない根)。(d) 深さはどの実行系も、(s) バイト数は Linux のネイティブだけ"
+not_guaranteed = "再帰のある根 (102 の fail-stop のまま)。extern の C が余白の外で使う分。Linux のネイティブ以外のバイト数。ヒープの量"
+strength = { now = "未", stage3 = "検算 (深さだけ。前提つき: 関数値の署名の表)", stage5 = "検算 (深さとバイト数。前提つき: LLVM の枠の大きさの表・extern の C が余白に収まること)", stage6 = "検算 (深さとバイト数。前提つき: LLVM の枠の大きさの表・extern の C が余白に収まること)" }
+tests = []
+status = "未"
+reason = "根ごとの上界を求める部品がまだ無い (段 3 で検算器に呼び出しの木と SCC を足す)。今ある depth_limit・depth_explicit の試験は 102 の fail-stop (G5) を見るもので、静的な上界は見ない"
+
+[[guarantee]]
+id = "G13"
+name = "停止 (一部)"
+scope = "単相化の後の KIR で total と判定した関数 (輪が無い・閉路は数え上げのループだけ・間接呼び出しと extern と待つ操作が無い・呼び先も total)。全権の印の面を使う関数と全権のパッケージを推移的に呼ぶ関数は除く"
+not_guaranteed = "時間の上界。may_diverge の関数の停止。OS の呼び出しの中で止まらないこと。spawn した子が止まること"
+strength = { now = "未", stage3 = "検算 (前提つき: 待たない基本操作の分類)", stage5 = "検算 (前提つき: 待たない基本操作の分類)", stage6 = "検算 (前提つき: 待たない基本操作の分類)" }
+tests = []
+status = "未"
+reason = "total の判定と lock の term がまだ無い (前段の判定は段 2b、検算は段 3)"
+
+[[guarantee]]
+id = "G14"
+name = "能力の実行時の強制"
+scope = "Linux の ksn build --release の実行体。プロセス単位で、全パッケージの葉と範囲の和を Landlock・seccomp で強制する (全権の印のパッケージ・extern の C・spawn した子を含む)"
+not_guaranteed = "Linux 以外・VM・wasm。依存ごとの区別。宛先のホストと IP・UDP。ファイルの属性の読み。io.console.err と性質の葉。起動の前に走るコード。許した範囲の中での悪用"
+strength = { now = "未", stage3 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和。段 2 の直後の作業が入っていなければ未)", stage5 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)", stage6 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)" }
+tests = []
+status = "未"
+reason = "Landlock・seccomp の許可表の生成と差し込みがまだ無い (段 2 の直後)"
