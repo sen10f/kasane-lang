@@ -120,11 +120,97 @@ fn package_entry(p: &Package, root: bool) -> (String, Value, Vec<String>) {
     (p.name.clone(), v, text)
 }
 
+/// 全権の印 (M1、信頼の変換 1 章・エフェクトの細分化 7.6) のパッケージ 1 つ分。
+pub struct Mark {
+    pub name: String,
+    /// 印の理由 (`unsafe`・`link`・`native`)。空なら印は無い。
+    pub why: Vec<&'static str>,
+    /// 推移的に依存する全権のパッケージ (自分を除く、名前の順)。
+    pub via: Vec<String>,
+}
+
+/// 根と依存の全権の印 (根が先、依存は名前の順)。理由は効いている許可: 根は `[unsafe] modules`、依存は根の `[trusted]` の
+/// unsafe・link の承認が今の面の hash (project::surface_hashes) と一致するもの (cli.rs の unsafe_grants と同じ照らし方)。
+/// どちらも `[native]` が空でなければ native (起動時に C のコードが走りうる)。std・core・alloc は除く。
+/// 印は表示 (と後の G1 の門) にだけ使い、check の合否は変えない。
+pub fn full_power(root: &Package, deps: &[Package]) -> Vec<Mark> {
+    let trusted = crate::project::trusted_of(&root.manifest);
+    let why_of = |p: &Package, is_root: bool| -> Vec<&'static str> {
+        let mut w = vec![];
+        if matches!(p.name.as_str(), "std" | "core" | "alloc") {
+            return w;
+        }
+        if !crate::project::unsafe_modules(&p.manifest).is_empty() {
+            if is_root {
+                w.push("unsafe");
+            } else if let Ok(cur) = crate::project::surface_hashes(p) {
+                for k in ["unsafe", "link"] {
+                    if matches!((trusted.get(&p.name).and_then(|t| t.get(k)), cur.get(k)), (Some(Some(h)), Some(c)) if h == c) {
+                        w.push(k);
+                    }
+                }
+            }
+        }
+        if !crate::project::native_libs(&p.manifest).is_empty() {
+            w.push("native");
+        }
+        w
+    };
+    let mut ds: Vec<&Package> = deps.iter().collect();
+    ds.sort_by(|a, b| a.name.cmp(&b.name));
+    let all: Vec<(&Package, Vec<&'static str>)> = std::iter::once((root, why_of(root, true))).chain(ds.into_iter().map(|d| (d, why_of(d, false)))).collect();
+    let direct = |p: &Package| -> Vec<String> { p.manifest.get("dependencies").and_then(|d| d.as_table()).map(|t| t.keys().cloned().collect()).unwrap_or_default() };
+    all.iter()
+        .map(|(p, why)| {
+            // 依存のグラフを推移的にたどる (菱形・循環は seen で止める)。
+            let mut seen: std::collections::BTreeSet<String> = Default::default();
+            let mut stack = direct(p);
+            while let Some(n) = stack.pop() {
+                if n != p.name && seen.insert(n.clone()) {
+                    if let Some((q, _)) = all.iter().find(|(q, _)| q.name == n) {
+                        stack.extend(direct(q));
+                    }
+                }
+            }
+            let via = seen.into_iter().filter(|n| all.iter().any(|(q, w)| q.name == *n && !w.is_empty())).collect();
+            Mark { name: p.name.clone(), why: why.clone(), via }
+        })
+        .collect()
+}
+
+/// `ksn check` の全権の印の要約の 1 行 (印も経由も無ければ `None`)。JSON は `full_power`・`via_full_power` の 1 行。
+pub fn summary(marks: &[Mark], as_json: bool) -> Option<String> {
+    let fp: Vec<&Mark> = marks.iter().filter(|m| !m.why.is_empty()).collect();
+    let via: Vec<&Mark> = marks.iter().filter(|m| !m.via.is_empty()).collect();
+    if fp.is_empty() {
+        return None;
+    }
+    Some(if as_json {
+        let fp: Vec<Value> = fp.iter().map(|m| json!({"name": m.name, "why": m.why})).collect();
+        let via: Vec<Value> = via.iter().map(|m| json!({"name": m.name, "via": m.via})).collect();
+        json!({"full_power": fp, "via_full_power": via}).to_string()
+    } else {
+        let fp: Vec<String> = fp.iter().map(|m| format!("{} [{}]", m.name, m.why.join(", "))).collect();
+        let via: Vec<String> = via.iter().map(|m| format!("{} via {}", m.name, m.via.join(", "))).collect();
+        let via = if via.is_empty() { String::new() } else { format!("; via full power: {}", via.join("; ")) };
+        format!("note: full power (can do anything; its effects are declared, not verified): {}{}", fp.join("; "), via)
+    })
+}
+
 pub fn report(root: &Package, deps: &[Package], as_json: bool) -> i32 {
+    let marks = full_power(root, deps);
     let mut entries = vec![package_entry(root, true)];
     let mut ds: Vec<_> = deps.iter().map(|d| package_entry(d, false)).collect();
     ds.sort_by(|a, b| a.0.cmp(&b.0));
     entries.extend(ds);
+    // 全権の印 (M1) を各パッケージに添える (marks も根が先・依存は名前の順)。
+    for (e, m) in entries.iter_mut().zip(&marks) {
+        e.1["full_power"] = json!(m.why);
+        e.1["via_full_power"] = json!(m.via);
+        let fp = if m.why.is_empty() { "no".to_string() } else { format!("yes ({})", m.why.join(", ")) };
+        let via = if m.via.is_empty() { String::new() } else { format!("; via full power: {}", m.via.join(", ")) };
+        e.2.insert(1, format!("  full power: {}{}", fp, via));
+    }
     if as_json {
         let pk: Vec<Value> = entries.iter().map(|e| e.1.clone()).collect();
         println!("{}", serde_json::to_string_pretty(&json!({"packages": pk})).unwrap_or_default());

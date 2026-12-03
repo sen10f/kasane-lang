@@ -478,3 +478,94 @@ fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("E9012"), "{}", out);
 }
+
+/// `ksn check --json` の全権の印の行 (M1。無ければ Null) と終了コード。
+fn full_power(w: &Work, rel: &str) -> (serde_json::Value, i32) {
+    let o = w.ksn(&["check", "--json"], rel);
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    let v = out.lines().find(|l| l.starts_with("{\"full_power\"")).map_or(serde_json::Value::Null, |l| serde_json::from_str(l).unwrap());
+    (v, o.status.code().unwrap_or(-1))
+}
+
+/// M1: std だけを使うパッケージには全権の印が付かない (要約の行も出ない)。`[native]` だけを持つ依存には付き
+/// (起動時に C のコードが走りうる)、それに依存する根は「全権の依存を経由」になる。印は check の合否を変えない。
+#[test]
+fn m1_native_only_dependency_is_full_power_and_std_only_is_not() {
+    let w = Work::new("m1_native");
+    two(&w, "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.one())\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    let (v, rc) = full_power(&w, "a");
+    assert_eq!(rc, 0);
+    assert!(v.is_null(), "{}", v);
+    assert!(!w.check("a").0.contains("full power"));
+    w.put("dep/kasane.toml", &DEP_TOML.replacen("\n[dependencies]", "\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"m\"]\n\n[dependencies]", 1));
+    let (v, rc) = full_power(&w, "a");
+    assert_eq!(rc, 0, "{}", w.check("a").0);
+    assert_eq!(v["full_power"], serde_json::json!([{"name": "dep", "why": ["native"]}]), "{}", v);
+    assert_eq!(v["via_full_power"], serde_json::json!([{"name": "a", "via": ["dep"]}]), "{}", v);
+    let out = w.check("a").0;
+    assert!(out.contains("note: full power") && out.contains("dep [native]") && out.contains("via full power: a via dep"), "{}", out);
+}
+
+/// M1: extern を持つ依存は、根の `[trusted]` の承認が効いてから全権の印が付く (効いていない許可には付けない)。
+#[test]
+fn m1_extern_dependency_is_full_power_once_its_approval_takes_effect() {
+    let w = Work::new("m1_extern");
+    self_unsafe(&w);
+    let (v, rc) = full_power(&w, "a");
+    assert_ne!(rc, 0);
+    assert!(v.is_null(), "{}", v);
+    approve(&w);
+    let (v, rc) = full_power(&w, "a");
+    assert_eq!(rc, 0);
+    assert_eq!(v["full_power"], serde_json::json!([{"name": "dep", "why": ["unsafe", "link"]}]), "{}", v);
+    assert_eq!(v["via_full_power"], serde_json::json!([{"name": "a", "via": ["dep"]}]), "{}", v);
+}
+
+/// M1 (攻撃の見本 6b): extern を持たず core.ptr だけで取っ手を偽造する依存にも、承認が効けば印が付く (理由は unsafe だけ)。
+#[test]
+fn m1_core_ptr_only_dependency_is_full_power() {
+    let w = Work::new("m1_ptr");
+    two(&w, "fn a.main() -> () uses [io.console] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
+    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.console] panics never pub
+    let mut descriptor = 3i32
+    let mut out = unsafe \"forge\" \"Stdout on fd 3\" {
+        let p = core.ptr.cast::<i32, std.io.Stdout>(core.ptr.from_mut(&mut descriptor))
+        core.ptr.read(core.ptr.as_const(p))
+    }
+    let bytes = [102u8, 111u8, 114u8, 103u8, 101u8, 100u8, 10u8]
+    core.mem.drop(out.write(&bytes))
+end dep.raw.forge
+");
+    approve(&w);
+    let (v, rc) = full_power(&w, "a");
+    assert_eq!(rc, 0, "{}", w.check("a").0);
+    assert_eq!(v["full_power"], serde_json::json!([{"name": "dep", "why": ["unsafe"]}]), "{}", v);
+}
+
+/// M1: 経由は依存のグラフを推移的にたどる (a → mid → dep の native)。根の `[unsafe] modules` は根自身の印になる。
+/// `ksn unsafe --json` にも各パッケージの印と経由が出る。
+#[test]
+fn m1_via_full_power_is_transitive() {
+    let w = Work::new("m1_via");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[unsafe]\nmodules = [\"a\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\nend a.main\n");
+    w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    w.put("mid/kasane.lock", "version = 1\n");
+    w.put("mid/src/mid.ksnl", "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n");
+    w.put("dep/kasane.toml", &DEP_TOML.replacen("\n[dependencies]", "\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"m\"]\n\n[dependencies]", 1));
+    w.put("dep/kasane.lock", "version = 1\n");
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    let (v, rc) = full_power(&w, "a");
+    assert_eq!(rc, 0, "{}", w.check("a").0);
+    assert_eq!(v["full_power"], serde_json::json!([{"name": "a", "why": ["unsafe"]}, {"name": "dep", "why": ["native"]}]), "{}", v);
+    assert_eq!(v["via_full_power"], serde_json::json!([{"name": "a", "via": ["dep"]}, {"name": "mid", "via": ["dep"]}]), "{}", v);
+    let o = w.ksn(&["unsafe", "--json"], "a");
+    let r: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let pk = r["packages"].as_array().unwrap();
+    let names: Vec<(&str, &serde_json::Value, &serde_json::Value)> = pk.iter().map(|p| (p["name"].as_str().unwrap(), &p["full_power"], &p["via_full_power"])).collect();
+    assert_eq!(names, [("a", &serde_json::json!(["unsafe"]), &serde_json::json!(["dep"])), ("dep", &serde_json::json!(["native"]), &serde_json::json!([])), ("mid", &serde_json::json!([]), &serde_json::json!(["dep"]))]);
+    let o = w.ksn(&["unsafe"], "a");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("full power: yes (native)"));
+}
