@@ -156,7 +156,7 @@ impl<'a> Lw<'a> {
         let shown: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| tm[&g.1].show().replace(", ", ",")).collect();
         let key = format!("{}<{}>", cd.name, shown.join(","));
         self.callees.insert(key.clone());
-        if !self.mono_done.borrow_mut().insert(key.clone()) {
+        if self.mono_shared.borrow().contains(&key) || !self.mono_done.borrow_mut().insert(key.clone()) {
             return Ok(key);
         }
         let mut child = Lw::new(p, self.tys, self.aggs, cd);
@@ -164,6 +164,7 @@ impl<'a> Lw<'a> {
         child.inst_key = Some(key.clone());
         child.coll.prefix = key.clone();
         child.mono_done = self.mono_done.clone();
+        child.mono_shared = self.mono_shared.clone();
         let r = child.lower();
         match r {
             Ok(fs) => {

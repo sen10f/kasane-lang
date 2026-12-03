@@ -117,6 +117,30 @@ n/a の項目はなし（全ワークロードで Cranelift の実行ファイ�
 - 別の作業のビルドで負荷平均 25〜39 の中で測ったので、check の数字は揺れが大きい (壁時計は lower 9.4→8.6 s、wiki 1.72→1.47 s)。
   静かなときの写しでの計時では `canon_line_with_alloc` が 729→95 ms だった。
 
+## 単相インスタンスの下ろしの共有 (2026-12-03)
+
+`kir_lower` は上位の関数ごとに下ろし済みのインスタンスの集合 (`mono_done`) を新しく作っていたので、同じインスタンスを
+呼び出し元ごとに下ろし直し、最後に鍵の重複を捨てていた。確定した集合 (`mono_shared`) を `lower_defs` の全関数で共有する。
+上位の関数の下ろしが Err なら中のインスタンスは捨てられるので、印はその関数が Ok のときだけ共有の集合へ移す。
+
+KSN_TIMING の `ll_fns` と壁時計 (新旧を交互に 5 回、中央値、ms。WSL、別の作業のビルドで負荷平均 7〜16 の中):
+
+| 対象 | 単相の下ろし 前 → 後 | ll_fns 前 → 後 | 壁時計 前 → 後 |
+| --- | ---: | ---: | ---: |
+| selfhost/lower `check` (nocache) | 577 → 59 回 | 573 → 509 | 4857 → 4656 |
+| selfhost/lower `check` (cached) | | 626 → 575 | 2539 → 2458 |
+| apps/wiki `check` (nocache) | | 84 → 65 | 839 → 831 |
+| apps/wiki `test` | 164 → 19 回 | 515 → 500 | 944 → 919 |
+| ui/kasane `test` | 29 → 7 回 | 28 → 26 | 246 → 248 |
+
+- 下ろしの回数は大きく減るが、時間は 1〜2 割しか減らない。重複の下ろしは型表 (`tys.ensure`) の検査が済んだ後なので安い。
+  selfhost/lower の `ll_fns` の約半分は上位の関数の `Lw::new` の `tys.ensure` (遅延の型検査)。
+- apps/wiki の `test` の `ll_fns` の 7 割以上は、`wiki.csrf.hex_digit.test_boundary` / `test_cases` の 2 本 (1 本 300〜400 ms) の
+  本体の下ろしで、単相インスタンスとは関係がない (`core.check.eq` に `char` を渡す 5 行の試験)。次に見る所。
+- `ksn run` の小さいワークロード (perf/) は単相インスタンスが少なく、差は揺れの中。
+- 確かめ: `KSN_DUMP_KIR=1 ksn check`・`ksn check --native`・`ksn test` の出力が selfhost・apps・ui・examples・perf の
+  全 62 パッケージで新旧一致。
+
 ## 気付いた点
 
 - **【修正済み】`v[i]` の読み取りは長さに比例していた。** 原因は `interp.rs` の `Index` 評価が

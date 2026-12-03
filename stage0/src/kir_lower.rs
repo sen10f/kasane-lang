@@ -424,6 +424,9 @@ struct Lw<'a> {
     inst_key: Option<String>,
     /// 下ろし済み (下ろし中) の型引数付きインスタンスの鍵 (入れ子のインスタンスと共有する)。
     mono_done: std::rc::Rc<RefCell<BTreeSet<String>>>,
+    /// 上位の関数の下ろしが Ok で終わったときに確定した単相インスタンスの鍵 (`lower_defs` の全関数で共有)。
+    /// ここにある鍵は `ok` に関数が入っているので、別の呼び出し元は下ろし直さない。`mono_done` は確定前の分。
+    mono_shared: std::rc::Rc<RefCell<BTreeSet<String>>>,
     blocks: Vec<BlockB>,
     cur: Option<usize>,
     /// 値番号 → 型 (VId は 0 から順に振る)。
@@ -466,6 +469,7 @@ impl<'a> Lw<'a> {
             const_scope: None,
             inst_key: None,
             mono_done: Default::default(),
+            mono_shared: Default::default(),
             blocks: vec![],
             cur: None,
             vty: vec![],
@@ -2650,13 +2654,26 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         _ => vec![],
     };
     let initial: &[usize] = if !entry_only.is_empty() { &entry_only } else if lazy { &first_user } else { user };
+    // 上位の関数を下ろす。中で下ろした単相インスタンスの鍵は、Ok のときだけ共有の集合に移す
+    // (Err なら `coll.extra` ごと捨てるので、印だけ残すと後の呼び出し元が下ろさず「呼び先が未対応」になる)。
+    let shared: std::rc::Rc<RefCell<BTreeSet<String>>> = Default::default();
+    let lower_top = |d: &Def| {
+        let mut lw = Lw::new(p, &tys, &aggs, d);
+        lw.mono_shared = shared.clone();
+        let local = lw.mono_done.clone();
+        let r = lw.lower();
+        if r.is_ok() {
+            shared.borrow_mut().append(&mut local.borrow_mut());
+        }
+        r
+    };
     for &i in initial {
         let d = &p.defs[i];
         if !is_candidate(d) && !is_test_entry(i, test_def) {
             continue;
         }
         tried.insert(i);
-        match Lw::new(p, &tys, &aggs, d).lower() {
+        match lower_top(d) {
             Ok(x) => ok.extend(x),
             Err(why) => bad.push((d.name.clone(), why)),
         }
@@ -2688,7 +2705,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
             for di in want {
                 let d = &p.defs[di];
-                match Lw::new(p, &tys, &aggs, d).lower() {
+                match lower_top(d) {
                     Ok(x) => ok.extend(x),
                     Err(why) => bad.push((d.name.clone(), why)),
                 }
@@ -2716,7 +2733,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
             for di in want {
                 let d = &p.defs[di];
-                match Lw::new(p, &tys, &aggs, d).lower() {
+                match lower_top(d) {
                     Ok(x) => ok.extend(x),
                     Err(why) => bad.push((d.name.clone(), why)),
                 }
