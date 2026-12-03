@@ -196,6 +196,10 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
         let d1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: dv, b: one });
         lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ent, off: DEPTH_OFF, v: d1 });
     }
+    // 閉包の効果 (閉包は定義の関数の効果を持つ) を spawn の命令の前に注釈で書く (F3c。生成の補助の効果を照らす相手)。
+    let mut uses = lw.def.uses.clone();
+    uses.sort();
+    lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
     // 作れなかったとき、ネイティブの `ksn.thr.start` が `spawn failed: <errno の文面>` を出して 101 で終わる (クロージャを返せないため)。
     rt_call(lw, TSTART, vec![idx], Ty::U8);
 
@@ -229,6 +233,7 @@ fn site_func(lw: &Lw, key: &str, caps: &[VId], cap_tys: &[Ty], offs: &[u32], ret
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
     let mut f = b.build(&format!("{}{}", SITE, key), &[], Ty::Unit);
+    super::mark_gen(&f.key);
     f.uses = lw.def.uses.clone();
     f.may_panic = true;
     (f, BTreeSet::from([key.to_string()]))
@@ -290,6 +295,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let all = sites_uses(ok);
     let ax = crate::kir_axioms::stamp;
     let mk = |mut f: Func| {
+        super::mark_gen(&f.key);
         f.uses = all.clone();
         f.may_panic = true;
         f

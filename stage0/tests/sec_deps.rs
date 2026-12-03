@@ -466,6 +466,18 @@ fn r1_module_and_keys_under_ksn_are_rejected() {
     assert!(has(&out, "E1001") && out.contains("ksn.thr.exec"), "{}", out);
 }
 
+/// F3c (段 1a の検証「利用者の関数を生成の補助の鍵と同じ名前にした形」): 中断する関数 `t.work` の枠の補助の鍵
+/// `t.work.new` に利用者の関数を置く形は、重複の定義 (E1103) で止まる。以前は check・run が通り、下ろしは鍵の重複で退避していた。
+#[test]
+fn f3c_user_function_on_a_frame_helper_key_is_rejected() {
+    let w = Work::new("f3c_gen");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/name_gen_collision"), &w.dir.join("p"));
+    let (out, rc) = w.check("p");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("src/t/work.ksnl:1:1: E1103") && out.contains("t.work.new"), "{}", out);
+    assert!(!w.ksn(&["run"], "p").status.success());
+}
+
 /// T1: 根の `[trusted]` を受ける (まだ効かせない)。依存の kasane.toml の `[trusted]` は読んでも効かず、誤りにもしない。
 #[test]
 fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {

@@ -72,6 +72,7 @@ pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
     let mut f = b.build(&format!("{}{}", thr::SITE, WORKER_KEY), &[], Ty::Unit);
+    super::mark_gen(&f.key);
     // 本当の効果は `ksn.task.worker_main` の見出し (kir_suspend_exec.kir) の uses と同じ。
     f.uses = vec!["alloc".to_string()];
     f.may_panic = true;
@@ -94,6 +95,9 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     });
     let mt = MT_USED.with(|u| *u.borrow());
     let funcs = ks::exec_funcs_mt(&present, if mt { Some(thr::tag_of(WORKER_KEY)) } else { None }).expect("実行器の KIR は読める (kir_suspend の試験で確かめている)");
+    for f in &funcs {
+        super::mark_gen(&f.key);
+    }
     ok.extend(funcs.into_iter().map(|f| (f, BTreeSet::new())));
 }
 
@@ -106,6 +110,10 @@ fn rt_call(lw: &mut Lw, name: &str, args: Vec<VId>, ret: Ty) -> VId {
 /// 閉包 `key` の枠を作る呼び出し `K.new(取り込み)` (変換で作られる)。
 fn new_frame(lw: &mut Lw, key: &str, caps: &[VId]) -> VId {
     lw.callees.insert(key.to_string());
+    // 閉包の効果 (閉包は定義の関数の効果を持つ) を枠の new の前に注釈で書く (F3c。生成の補助の効果を照らす相手)。
+    let mut uses = lw.def.uses.clone();
+    uses.sort();
+    lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
     lw.emit(Ty::Ptr, Op::Call { callee: format!("{}.new", key), args: caps.to_vec() })
 }
 

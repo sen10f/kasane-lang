@@ -734,6 +734,24 @@ impl<'a> Checker<'a> {
                 self.diag("E1103", msg, i, 0);
             }
         }
+        // 中断する関数 F の枠の補助 (`F.new`・`F.poll`・`F.resume`・`F.pending`) は、下ろし (kir_suspend) が作る生成の補助の鍵。
+        // 利用者の定義が同じ鍵を取ると生成の補助と重なるので、重複の定義として止める (F3c)。
+        for &i in &user {
+            let d = self.def(i);
+            if d.kw != "fn" || !d.generics.is_empty() || !d.uses.iter().any(|u| u == "suspend") {
+                continue;
+            }
+            let name = d.name.clone();
+            for part in ["new", "poll", "resume", "pending"] {
+                if let Some(&j) = seen.get(&format!("{}.{}", name, part)) {
+                    let msg = format!(
+                        "duplicate definition of {}.{}: the compiler generates this key for the frame helper `{}` of the suspend function {}; rename this definition",
+                        name, part, part, name
+                    );
+                    self.diag("E1103", msg, j, 0);
+                }
+            }
+        }
         self.check_declarations();
         self.check_layer_directions();
         self.check_impls();

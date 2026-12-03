@@ -80,6 +80,8 @@ fn side_effecting(op: &Op) -> bool {
         Op::TimeNowNs => true,
         // 乱数は呼ぶたびに値が変わり、バッファへ書く (結果が未使用でも除かない)。
         Op::RandFill { .. } => true,
+        // 効果の注釈は実行では何もしないが、生成の補助の効果を照らす相手なので消さない (F3c)。
+        Op::EffNote { .. } => true,
         Op::Call { .. }
         | Op::CallIndirect { .. }
         | Op::Write { .. }
@@ -300,7 +302,7 @@ pub(crate) fn operands_mut(op: &mut Op) -> Vec<&mut VId> {
         Op::NetAccept { sock } | Op::NetFlush { sock } | Op::NetClose { sock } | Op::NetLocalPort { sock } => vec![sock],
         Op::NetSys { args, .. } => args.iter_mut().collect(),
         Op::NetRead { sock, buf, len } | Op::NetWrite { sock, buf, len } => vec![sock, buf, len],
-        Op::EnvArgCount => vec![],
+        Op::EnvArgCount | Op::EffNote { .. } => vec![],
         Op::EnvArg { index } | Op::EnvVar { name: index } => vec![index],
         Op::TimeNowNs => vec![],
         Op::RandFill { buf, len, .. } => vec![buf, len],
