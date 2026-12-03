@@ -43,6 +43,7 @@
 | 参照は二級 | E3060 | `check.rs::typeck`、`refs_check.rs` | 型の宣言と使用の位置の字句検査 |
 | 効果・再帰 | E4003 E4004 E4010〜E4016 E4022 E4023 | `check.rs` (`app`・`visit`・`check_declarations`・`check_nested_block_on`) | 呼び出し図の走査 (効果の宣言と `stack N`)。厳密版は `effects_exact.rs` |
 | unsafe・FFI・Send | E5001〜E5011 | `check.rs` (`check_unsafe_surface`・`check_extern_sig`・`check_callback_args`・`check_layout_c`・`check_send_sync_site`) | 宣言・署名の形の検査 |
+| 依存の unsafe の承認 | E5001 (文面) E9063 | `cli.rs::unsafe_grants` (`project::trusted_of`・`project::surface_hashes`) | 許可の組を作る所 1 か所で、依存の `[unsafe] modules` を根の `[trusted]` の hash と照らす。E5001 の 4 か所の文面は、依存のファイルなら `full_check_loaded` が承認の状態を足す |
 | 呼び出しの引数 | E2040 E2041 E2048 | `check.rs::visit`、`types.rs::check_spawn_captures` | 式の形の走査 |
 
 そのほか: `kir_lower_check.rs` は E2036、`program.rs` は E0002・E0067・E1126・E2053・E3020・E4014 (構築時)、`parser.rs` は E0002・E0020・E2021・E2042・E3003 の一部 (構文の段) を出す。

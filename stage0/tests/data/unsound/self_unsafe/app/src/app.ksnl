@@ -1,0 +1,3 @@
+fn app.main() -> () uses [] panics never
+    core.mem.drop(dep.helper())
+end app.main

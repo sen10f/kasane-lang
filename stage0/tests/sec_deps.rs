@@ -85,18 +85,129 @@ fn s1_dependency_bodies_are_checked_from_the_root() {
     }
 }
 
-/// S1: 依存が自分の `[unsafe] modules` を宣言していれば、その依存の unsafe は通る (正しいコードは受け入れる)。
+/// T3 の依存: 自分の `[unsafe] modules = ["dep.raw"]` で unsafe を使う。`dep.ksnl` は面の外。
+const DEP_UNSAFE_TOML: &str = "[package]
+name = \"dep\"
+version = \"0.1.0\"
+edition = 1
+
+[unsafe]
+modules = [\"dep.raw\"]
+
+[dependencies]
+";
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"getpid\"
+
+fn dep.raw.pid() -> i32 uses [] panics never pub
+    unsafe \"pid\" \"call libc\" {
+        dep.raw.getpid()
+    }
+end dep.raw.pid
+";
+
+fn self_unsafe(w: &Work) {
+    two(w, "fn a.main() -> () uses [] panics never
+    core.mem.drop(dep.raw.pid())
+    core.mem.drop(dep.one())
+end a.main
+", "fn dep.one() -> u32 uses [] panics never pub
+    1u32
+end dep.one
+");
+    w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
+    w.put("dep/src/dep/raw.ksnl", DEP_RAW);
+}
+
+/// 根の `[trusted]` に `dep = { unsafe = <v> }` の行を置く。
+fn trust(w: &Work, v: &str) {
+    w.put("a/kasane.toml", &ROOT_TOML.replacen("
+[dependencies]", &format!("
+[trusted]
+dep = {{ unsafe = {} }}
+
+[dependencies]", v), 1));
+}
+
+/// 出力の中の最初の `sha256:<64 桁>`。
+fn sha(out: &str) -> String {
+    let at = out.find("sha256:").unwrap_or_else(|| panic!("no hash:
+{}", out));
+    out[at..at + 71].to_string()
+}
+
+/// T3 (攻撃の見本 2a の形): 依存が自分の `[unsafe] modules` を宣言しても、根の `[trusted]` に無ければ効かない (E5001)。
+/// 承認待ちの `{}` も承認ではない。文面は依存のファイルだと言い分け、今の面の hash と見方を示す。
 #[test]
-fn s1_dependency_with_its_own_unsafe_modules_is_accepted() {
-    let w = Work::new("s1ok");
-    two(
-        &w,
-        "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.pid())\nend a.main\n",
-        "extern dep.getpid() -> i32 link \"getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n",
-    );
-    w.put("dep/kasane.toml", &format!("{}\n[unsafe]\nmodules = [\"dep\"]\n", DEP_TOML.trim_end_matches('\n')));
+fn t3_dependency_unsafe_without_root_trust_is_rejected() {
+    let w = Work::new("t3_none");
+    self_unsafe(&w);
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E5001") && out.contains("not in the root kasane.toml [trusted]") && out.contains("sha256:"), "{}", out);
+    assert!(!w.ksn(&["run"], "a").status.success());
+    trust(&w, "{}");
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E5001") && out.contains("awaiting approval in the root kasane.toml [trusted]") && out.contains("ksn lock --diff"), "{}", out);
+}
+
+/// T3: 根の `[trusted]` の unsafe の hash が今の面と一致すれば、依存の `[unsafe] modules` が効く。
+#[test]
+fn t3_dependency_unsafe_with_matching_root_trust_is_accepted() {
+    let w = Work::new("t3_ok");
+    self_unsafe(&w);
+    let h = sha(&w.check("a").0);
+    trust(&w, &format!("{{ hash = \"{}\" }}", h));
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
+}
+
+/// T3: 承認の後に面 (unsafe のモジュールの本体) を変えた版上げは、承認が失効して E9063 で止まる。旧 → 新の hash を出す。
+#[test]
+fn t3_surface_change_on_version_bump_expires_the_approval() {
+    let w = Work::new("t3_e9063");
+    self_unsafe(&w);
+    let old = sha(&w.check("a").0);
+    trust(&w, &format!("{{ hash = \"{}\" }}", old));
+    w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9063"), "{}", out);
+    let at = out.find("E9063").unwrap();
+    let new = sha(&out[at..].replacen(&old, "", 1));
+    assert_ne!(new, old);
+    assert!(out.contains(&format!("{} -> {}", old, new)), "{}", out);
+}
+
+/// T3: 面に触らない版上げ (面の外の `dep.ksnl` の編集) では承認が続く。
+#[test]
+fn t3_version_bump_outside_the_surface_keeps_the_approval() {
+    let w = Work::new("t3_keep");
+    self_unsafe(&w);
+    let h = sha(&w.check("a").0);
+    trust(&w, &format!("{{ hash = \"{}\" }}", h));
+    w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub
+    2u32
+end dep.one
+");
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+}
+
+/// T3 (攻撃の見本 2a・5): 依存の自己許可の unsafe (fd 2 への書き込み) と、unsafe ブロックの中の関数値の読み替えは、
+/// 根の `[trusted]` が無ければ E5001 で止まる (見本 5 は承認した前提の中に閉じる)。
+#[test]
+fn t3_self_unsafe_and_fn_cast_in_a_dependency_need_root_trust() {
+    for case in ["self_unsafe", "fn_cast_dep"] {
+        let w = Work::new(case);
+        copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound").join(case), &w.dir);
+        let (out, rc) = w.check("app");
+        assert_ne!(rc, 0, "{}: {}", case, out);
+        assert!(has(&out, "E5001") && out.contains("not in the root kasane.toml [trusted]"), "{}: {}", case, out);
+        assert!(!w.ksn(&["run"], "app").status.success(), "{}", case);
+    }
 }
 
 /// S1: 依存は他のパッケージのモジュールへ `[unsafe] modules` を与えられない (根の `a` は許可を宣言していない)。
