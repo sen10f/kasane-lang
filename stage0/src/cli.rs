@@ -344,6 +344,7 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for (code, msg) in verify_lock(pkg, deps) {
         rep.add(&code, &msg, Some("kasane.lock"), 1, 1, true);
     }
+    native_grants(pkg, deps, rep);
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
@@ -547,6 +548,37 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     Ok((l, Some(prog), user))
 }
 
+/// 依存の `[native]` は、根の `[trusted]` の `native` の hash が今の native の面の hash と一致するときだけ受ける (信頼の変換 3.1、T5)。
+/// 依存自身の `[unsafe] native = true` は依存の宣言として残す (無ければ validate_manifest の E9024) が、承認には数えない。
+/// 承認の無い・承認待ちの・失効した (E9063) 依存は E9024 で止める。依存の `[native]` はリンクされない (根の manifest だけ) が、
+/// 承認なしに受理して lock に載せる形を閉じる。
+fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
+    let trusted = crate::project::trusted_of(&pkg.manifest);
+    let toml_text = crate::project::read_text(&norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
+    for dp in deps.iter().filter(|dp| !crate::project::native_libs(&dp.manifest).is_empty()) {
+        let cur = surface_of(dp);
+        let line = trust_line(dp, &cur);
+        let ctx = TrustCtx { root: pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line };
+        if let Some(note) = trust_note(&ctx, "native", cur.get("native").map_or("", |s| s.as_str()), rep) {
+            rep.add("E9024", &format!("the [native] C libraries of dependency `{}` are not accepted: {}", dp.name, note), Some("kasane.toml"), 1, 1, true);
+        }
+    }
+}
+
+/// 依存の今の面の hash (project::surface_hashes)。hash を取れなければ 3 つの項目とも理由の文面にする (どの承認とも一致しない)。
+fn surface_of(dp: &Package) -> std::collections::BTreeMap<String, String> {
+    match crate::project::surface_hashes(dp) {
+        Ok(s) => s,
+        Err(e) => ["unsafe", "link", "native"].iter().map(|k| (k.to_string(), format!("(cannot be hashed: {}: {})", e.code, e.msg))).collect(),
+    }
+}
+
+/// 人が書く `[trusted]` の 1 行: 依存の今の面の hash を正規形 (tomlstrict) の順の link・native・unsafe に並べる。
+fn trust_line(dp: &Package, cur: &std::collections::BTreeMap<String, String>) -> String {
+    let items: Vec<String> = ["link", "native", "unsafe"].iter().filter_map(|k| Some(format!("{} = {{ hash = \"{}\" }}", k, cur.get(*k)?))).collect();
+    format!("{} = {{ {} }}", dp.name, items.join(", "))
+}
+
 /// 依存の承認が無い unsafe のモジュール: (依存の `src/` の道, 依存自身の許可の組, E5001 に足す文面)。
 type Unapproved = Vec<(String, Vec<(String, String)>, String)>;
 
@@ -572,14 +604,12 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
         }
         let src = format!("{}/src/", norm(&dp.root));
         let own: Vec<(String, String)> = ms.iter().map(|m| (src.clone(), m.clone())).collect();
-        let cur: std::collections::BTreeMap<String, String> = match crate::project::surface_hashes(dp) {
-            Ok(s) => s,
-            Err(e) => ["unsafe", "link"].iter().map(|k| (k.to_string(), format!("(cannot be hashed: {}: {})", e.code, e.msg))).collect(),
-        };
-        // 人が書く行: 今の面の hash を正規形 (tomlstrict) の順の link・unsafe に並べる (native は T5 から)。
-        let items: Vec<String> = ["link", "unsafe"].iter().filter_map(|k| Some(format!("{} = {{ hash = \"{}\" }}", k, cur.get(*k)?))).collect();
-        let line = format!("{} = {{ {} }}", dp.name, items.join(", "));
-        let ctx = TrustCtx { l, dp, trusted: &trusted, toml_text: &toml_text, line: &line };
+        let mut cur = surface_of(dp);
+        if crate::project::native_libs(&dp.manifest).is_empty() {
+            cur.remove("native");
+        }
+        let line = trust_line(dp, &cur);
+        let ctx = TrustCtx { root: &l.pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line };
         match trust_note(&ctx, "unsafe", cur.get("unsafe").map_or("", |s| s.as_str()), rep) {
             None => pairs.extend(own),
             Some(note) => unapproved.push((src.clone(), own, note)),
@@ -594,24 +624,28 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
 }
 
 struct TrustCtx<'a> {
-    l: &'a Loaded,
+    root: &'a Package,
     dp: &'a Package,
     trusted: &'a std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<String>>>,
     toml_text: &'a str,
     line: &'a str,
 }
 
-/// 根の `[trusted]` の依存の項目 `item` (`unsafe`・`link`) の承認を今の面の hash `cur` と照らす。一致なら `None`、
-/// そうでなければ E5001 に足す文面 (失効なら E9063 も出す)。
+/// 根の `[trusted]` の依存の項目 `item` (`unsafe`・`link`・`native`) の承認を今の面の hash `cur` と照らす。一致なら `None`、
+/// そうでなければ E5001 (native は E9024) に足す文面 (失効なら E9063 も出す)。
 fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<String> {
     let (dn, line) = (&c.dp.name, c.line);
-    let what = if item == "unsafe" { "its own [unsafe] modules take effect" } else { "its extern declarations (the host libraries and symbols they link) take effect" };
+    let what = match item {
+        "unsafe" => "its own [unsafe] modules take effect",
+        "link" => "its extern declarations (the host libraries and symbols they link) take effect",
+        _ => "its [native] C libraries (code that can run at startup) are accepted",
+    };
     let safer = "Safer alternative: check whether a safe API of `core` / `alloc` / `std` already does the same";
     Some(match c.trusted.get(dn).map(|t| t.get(item)) {
         Some(Some(Some(h))) if h == cur => return None,
         Some(Some(Some(h))) => {
             let at = c.toml_text.lines().enumerate().skip_while(|(_, t)| *t != "[trusted]").find(|(_, t)| t.starts_with(&format!("{} = ", dn))).map_or(1, |(i, _)| i + 1);
-            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = review the surface with `ksn lock --diff`, then a person rewrites the hash in [trusted], e.g. `{}` (`ksn fix` does not write it)", dn, item, item, h, cur, lock_surface_diff(c.l, c.dp, item), line), Some("kasane.toml"), at, 1, true);
+            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = review the surface with `ksn lock --diff`, then a person rewrites the hash in [trusted], e.g. `{}` (`ksn fix` does not write it)", dn, item, item, h, cur, lock_surface_diff(c.root, c.dp, item), line), Some("kasane.toml"), at, 1, true);
             format!("the {} approval of dependency `{}` in the root kasane.toml [trusted] expired (E9063)", item, dn)
         }
         Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): review its {} surface with `ksn lock --diff`, then a person approves it as `{}`", dn, item, item, line),
@@ -620,18 +654,30 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
     })
 }
 
-/// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` (unsafe) か extern のヘッダ (link) と今の値。
-/// 面のファイルの差分は `ksn lock --diff` の G1 で出す。
-fn lock_surface_diff(l: &Loaded, dp: &Package, item: &str) -> String {
+/// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` (unsafe)・extern のヘッダ (link)・
+/// `native_libs` (native) と今の値。面のファイルの差分は `ksn lock --diff` の G1 で出す。
+fn lock_surface_diff(root: &Package, dp: &Package, item: &str) -> String {
     let externs = |api: crate::lockapi::Api| -> Vec<String> { api.into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect() };
-    let text = crate::project::read_text(&norm(&l.pkg.root.join("kasane.lock"))).unwrap_or_default();
+    let text = crate::project::read_text(&norm(&root.root.join("kasane.lock"))).unwrap_or_default();
     let rec = text.parse::<toml::Value>().ok().and_then(|v| {
         let e = v.get("package")?.as_array()?.iter().find(|e| e.get("name").and_then(|n| n.as_str()) == Some(dp.name.as_str()))?.clone();
-        crate::lockapi::read_api(&e).map(|(api, uns, _)| if item == "link" { externs(api) } else { uns })
+        crate::lockapi::read_api(&e).map(|(api, uns, nat)| match item {
+            "link" => externs(api),
+            "native" => nat,
+            _ => uns,
+        })
     });
-    let (label, what) = if item == "link" { ("extern", "extern declarations") } else { ("unsafe module", "[unsafe] modules") };
+    let (label, what) = match item {
+        "link" => ("extern", "extern declarations"),
+        "native" => ("native library", "[native] libraries"),
+        _ => ("unsafe module", "[unsafe] modules"),
+    };
     let Some(old) = rec else { return format!("\n   (kasane.lock has no record of its {})", what) };
-    let new = if item == "link" { externs(crate::lockapi::api_of(dp)) } else { crate::lockapi::unsafe_of(dp) };
+    let new = match item {
+        "link" => externs(crate::lockapi::api_of(dp)),
+        "native" => crate::lockapi::native_of(dp),
+        _ => crate::lockapi::unsafe_of(dp),
+    };
     let mut out = String::new();
     for m in old.iter().filter(|m| !new.contains(m)) {
         out += &format!("\n   - {} {}", label, m);

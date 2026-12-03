@@ -1,0 +1,12 @@
+[package]
+name = "dep"
+version = "0.1.0"
+edition = 1
+
+[unsafe]
+native = true
+
+[native]
+dynamic = ["m"]
+
+[dependencies]
