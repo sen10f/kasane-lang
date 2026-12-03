@@ -4081,6 +4081,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
     child.subst = lw.subst.clone();
     child.mono_done = lw.mono_done.clone();
+    child.mono_shared = lw.mono_shared.clone();
     child.coll.prefix = lw.coll.prefix.clone();
     child.ret = rt;
     let mut ptys = cap_tys.clone();
@@ -4651,6 +4652,7 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
         child.subst = lw.subst.clone();
         child.mono_done = lw.mono_done.clone();
+        child.mono_shared = lw.mono_shared.clone();
         child.ret = ret;
         let mut ptys = vec![Ty::Ptr];
         ptys.extend(ats.iter().copied());
