@@ -493,7 +493,8 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
     let called = |n: &str| ok.iter().any(|(_, cs)| cs.contains(n));
     let (want_grow, want_free) = (called(GROW), called(FREE));
     // ロックと待ちの補助 (実行器では協調実行なので何もしない。ネイティブは `kir_llvm.rs` が本体に差し替える)。
-    let all: Vec<String> = ["alloc", "env", "io.console", "io.fs", "io.net", "process", "rand", "thread", "time"].iter().map(|s| s.to_string()).collect();
+    // 待ちの補助 (wait・waitsend) は保留のスレッドを走らせるので、その効果は入口の効果の和 (生成の補助。F3c)。ほかは公理の表から付ける。
+    let all = super::thread_lower::sites_uses(ok);
     let wanted_rt: Vec<&str> = [CINIT, CLOCK, CUNLOCK, CUNLOCK1, CUNLOCKALL, CWAIT, CWAITS, CUNLOCKR].into_iter().filter(|n| called(n)).collect();
     let want_st: Vec<u32> = [HEAD, LEN, SENDERS, RECEIVERS].into_iter().filter(|o| called(&format!("ksn.chan.rt.st{o}"))).collect();
     for off in want_st {
@@ -502,9 +503,7 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         b.store(Ty::Usize, 0, off as i128, 1);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        let mut f = b.build(&name, &[], Ty::Unit);
-        f.uses = all.clone();
-        ok.push((f, BTreeSet::new()));
+        ok.push((crate::kir_axioms::stamp(b.build(&name, &[], Ty::Unit)), BTreeSet::new()));
     }
     for name in wanted_rt {
         let mut b = Fb::new(&[Ty::Ptr]);
@@ -563,8 +562,12 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         let mut f = b.build(name, &[], Ty::Unit);
-        f.uses = all.clone();
-        f.may_panic = true;
+        if name == CWAIT || name == CWAITS {
+            f.uses = all.clone();
+            f.may_panic = true;
+        } else {
+            f = crate::kir_axioms::stamp(f);
+        }
         ok.push((f, callees));
     }
     if want_grow {
@@ -581,9 +584,7 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         b.store(Ty::Usize, 0, CAPF as i128, ncap);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        let mut f = b.build(GROW, &["alloc"], Ty::Unit);
-        f.may_panic = false;
-        ok.push((f, BTreeSet::new()));
+        ok.push((crate::kir_axioms::stamp(b.build(GROW, &[], Ty::Unit)), BTreeSet::new()));
     }
     if want_free {
         let mut b = Fb::new(&[Ty::Ptr]);
@@ -592,7 +593,6 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         b.emit(Ty::Unit, Op::HeapFree(0));
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
-        let f = b.build(FREE, &["alloc"], Ty::Unit);
-        ok.push((f, BTreeSet::new()));
+        ok.push((crate::kir_axioms::stamp(b.build(FREE, &[], Ty::Unit)), BTreeSet::new()));
     }
 }

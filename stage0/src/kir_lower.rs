@@ -2596,6 +2596,40 @@ mod settle_tests {
     }
 }
 
+#[cfg(test)]
+mod axiom_tests {
+    use super::*;
+
+    /// 公理の表 (kir_axioms.rs) の各行が、下ろしの作る固定の補助と署名・本体の hash・uses・panic で合い、下ろしの作る補助のうち
+    /// 生成の補助 (本体がプログラムごとに変わるもの) でないものはすべて表にある。
+    #[test]
+    fn axioms_match_the_lowered_helpers() {
+        let mut cs: BTreeSet<String> = crate::kir_axioms::AXIOMS.iter().map(|a| a.key.to_string()).collect();
+        cs.insert(thread_lower::JOIN.to_string());
+        let caller = Func { fqn: "t.x".into(), key: "t.x".into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] };
+        let mut ok = vec![(caller, cs)];
+        thread_lower::finish(&mut ok);
+        sync_lower::finish(&mut ok);
+        chan_lower::finish(&mut ok);
+        ffi_lower::finish(&mut ok);
+        let generated = ["ksn.thr.exec", "ksn.thr.run_one", "ksn.thr.join", "ksn.thr.wait"];
+        let mut errs = vec![];
+        for a in crate::kir_axioms::AXIOMS {
+            match ok.iter().find(|(f, _)| f.key == a.key) {
+                Some((f, _)) => errs.extend(crate::kir_axioms::check(f).err()),
+                None => errs.push(format!("{} を下ろしが作らない", a.key)),
+            }
+        }
+        for (f, _) in &ok[1..] {
+            if !generated.contains(&f.key.as_str()) && crate::kir_axioms::lookup(&f.key).is_none() {
+                errs.push(format!("{} が公理の表にも生成の補助にも無い", f.key));
+            }
+        }
+        assert!(errs.is_empty(), "{}", errs.join("
+"));
+    }
+}
+
 fn lower_defs(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option<usize>) -> Lowered {
     lower_defs_with(p, user, entry, test_def, false)
 }

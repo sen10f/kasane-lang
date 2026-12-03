@@ -72,7 +72,8 @@ pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
     let mut f = b.build(&format!("{}{}", thr::SITE, WORKER_KEY), &[], Ty::Unit);
-    f.uses = ["alloc", "env", "io.console", "io.fs", "io.net", "process", "rand", "thread", "time"].iter().map(|s| s.to_string()).collect();
+    // 本当の効果は `ksn.task.worker_main` の見出し (kir_suspend_exec.kir) の uses と同じ。
+    f.uses = vec!["alloc".to_string()];
     f.may_panic = true;
     ok.push((f, BTreeSet::from([ks::WORKER.to_string()])));
 }

@@ -2413,3 +2413,24 @@ fn kir_functions_carry_their_origin() {
     assert!(head("ksn.bs.cmp").ends_with(" origin=rt"), "{}", out);
     assert!(!head("t.f").contains("origin="), "{}", out);
 }
+
+/// 段 1a の F3b: 下ろしが作る実行時の補助の効果は、9 個の効果を全部並べた偽の値ではなく本当の効果になる。固定の補助は公理の表
+/// (kir_axioms.rs) の uses と panics を持ち、生成の補助 (exec・join) は入口 (site) の効果の和を持つ。
+#[test]
+fn fixed_runtime_helpers_carry_their_real_effects() {
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let t = Tmp::new("t.axioms", &body);
+    let k = run(&["kir", "t.main"], &t.0);
+    assert_eq!(k.status.code(), Some(0), "kir
+{}{}", text(&k.stdout), text(&k.stderr));
+    let out = text(&k.stdout);
+    let head = |name: &str| out.lines().find(|l| l.starts_with(&format!("fn {} ", name))).unwrap_or_else(|| panic!("{} が無い
+{}", name, out)).to_string();
+    assert!(head("ksn.thr.lock").contains(" uses=[] panics=never "), "{}", out);
+    assert!(head("ksn.thr.mlock").contains(" uses=[] panics=may "), "{}", out);
+    assert!(head("ksn.thr.new").contains(" uses=[alloc] panics=may "), "{}", out);
+    assert!(head("ksn.thr.start").contains(" uses=[thread] panics=never "), "{}", out);
+    assert!(head("ksn.thr.exec").contains(" uses=[alloc,thread] "), "{}", out);
+    assert!(head("ksn.thr.join").contains(" uses=[alloc,thread] "), "{}", out);
+    assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && l.contains("io.net")), "{}", out);
+}
