@@ -1004,32 +1004,111 @@ pub fn try_package_hash(root: &Path) -> Result<String, ProjectError> {
     // `[native] static` のアーカイブも対象 (差し替えを検出する。`vendor/` などパッケージ内の相対パスだけ)。
     if let Ok(m) = read_manifest(root) {
         for a in native_libs(&m).archives {
-            let p = a.replace('\\', "/");
-            if p.starts_with('/') || p.split('/').any(|c| c == ".." || c.is_empty()) || p.contains(':') {
-                return perr("E9016", format!("native static library must be a relative path inside the package: {}", a));
-            }
-            files.push(p.trim_start_matches("./").to_string());
+            files.push(archive_rel(&a)?);
         }
     }
-    files.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    files.dedup();
-    let mut h = Sha256::new();
+    let mut parts = vec![];
     for rel in files {
-        // ファイルそのものも、途中のディレクトリもシンボリックリンクであってはならない。
-        let mut cur = root.to_path_buf();
-        for c in rel.split('/') {
-            cur = cur.join(c);
-            if fs::symlink_metadata(&cur).map_or(false, |m| m.file_type().is_symlink()) {
-                return perr("E9016", format!("symbolic links are not allowed in a hashed package: {}", rel));
-            }
+        let data = read_hashed(root, &rel)?;
+        parts.push((rel, data));
+    }
+    Ok(hash_parts(parts))
+}
+
+/// `[native] static` のパスを、パッケージのルートからの `/` 区切りの相対パスにする。外を指せば E9016。
+fn archive_rel(a: &str) -> Result<String, ProjectError> {
+    let p = a.replace('\\', "/");
+    if p.starts_with('/') || p.split('/').any(|c| c == ".." || c.is_empty()) || p.contains(':') {
+        return perr("E9016", format!("native static library must be a relative path inside the package: {}", a));
+    }
+    Ok(p.trim_start_matches("./").to_string())
+}
+
+/// hash の対象のファイルを読む (無ければ空)。ファイルそのものも、途中のディレクトリもシンボリックリンクであってはならない (E9016)。
+fn read_hashed(root: &Path, rel: &str) -> Result<Vec<u8>, ProjectError> {
+    let mut cur = root.to_path_buf();
+    for c in rel.split('/') {
+        cur = cur.join(c);
+        if fs::symlink_metadata(&cur).map_or(false, |m| m.file_type().is_symlink()) {
+            return perr("E9016", format!("symbolic links are not allowed in a hashed package: {}", rel));
         }
-        let data = fs::read(root.join(&rel)).unwrap_or_default();
-        h.update(rel.as_bytes());
+    }
+    Ok(fs::read(root.join(rel)).unwrap_or_default())
+}
+
+/// (鍵, バイト列) の組を鍵のバイト順に並べ (同じ鍵は先の 1 つ)、「鍵, 0x00, 長さ (u64 LE), バイト列」で連結した SHA-256。
+fn hash_parts(mut parts: Vec<(String, Vec<u8>)>) -> String {
+    parts.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    parts.dedup_by(|a, b| a.0 == b.0);
+    let mut h = Sha256::new();
+    for (k, data) in parts {
+        h.update(k.as_bytes());
         h.update([0u8]);
         h.update((data.len() as u64).to_le_bytes());
         h.update(&data);
     }
-    Ok(format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>()))
+    format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>())
+}
+
+/// 依存の面ごとの hash (信頼の変換 3.1、改修計画の決定 37)。根の `[trusted]` の項目名 (`unsafe`・`link`・`native`) → `sha256:…`。
+/// 面の無い項目は載せない (承認が要らない)。連結の形は try_package_hash と同じ (hash_parts)。
+/// - unsafe: `[unsafe] modules` の正規の文面 (並べて重複を除いた名前の行) と、module_allows_unsafe と同じ一致の src の下の `.ksnl`。
+///   依存の `tests/` は根のバイナリにも試験にも入らないので入れない (決定 37)。
+/// - link: extern の正規のヘッダ (link 名を含む) を fqn の順に (lockapi::api_of の `extern:` の行と同じもの)。
+/// - native: `[native]` の表の正規の文面と、static のアーカイブと同じディレクトリ (直下だけ) の C のソース (`.c`・`.h`)。
+///   アーカイブのバイト列は入れない: ビルドの生成物で git に無く機械ごとに変わるので、面がそれを覆うと承認が機械ごとに切れる。
+///   面は C のソースまで覆う (利用者の決定 S3)。
+#[allow(dead_code)] // T3 (unsafe)・T4 (link)・T5 (native) で使う。
+pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String, String>, ProjectError> {
+    let root = &dp.root;
+    let base = norm(root);
+    let rel_of = |p: &Path| norm(p).strip_prefix(&format!("{}/", base)).unwrap_or("").to_string();
+    let mut out = std::collections::BTreeMap::new();
+    let mut mods = unsafe_modules(&dp.manifest);
+    mods.sort();
+    mods.dedup();
+    if !mods.is_empty() {
+        let src = norm(&root.join("src"));
+        let pairs: Vec<(String, String)> = mods.iter().map(|m| (format!("{}/", src), m.clone())).collect();
+        let mut parts = vec![("kasane.toml#unsafe.modules".to_string(), mods.join("\n").into_bytes())];
+        let mut ps = vec![];
+        walk_files(&root.join("src"), &["ksnl"], &mut ps);
+        for p in ps {
+            let path = norm(&p);
+            if crate::check::module_allows_unsafe(&pairs, &module_of(&path, &src), &path) {
+                let rel = rel_of(&p);
+                let data = read_hashed(root, &rel)?;
+                parts.push((rel, data));
+            }
+        }
+        out.insert("unsafe".to_string(), hash_parts(parts));
+    }
+    let ext: Vec<(String, Vec<u8>)> =
+        crate::lockapi::api_of(dp).into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(k, h)| (k, h.into_bytes())).collect();
+    if !ext.is_empty() {
+        out.insert("link".to_string(), hash_parts(ext));
+    }
+    let n = native_libs(&dp.manifest);
+    if !n.is_empty() {
+        let table = format!("static = {:?}\ndynamic = {:?}\nsearch = {:?}\n", n.archives, n.dynamic, n.search);
+        let mut parts = vec![("kasane.toml#native".to_string(), table.into_bytes())];
+        for a in &n.archives {
+            let a = archive_rel(a)?;
+            // shortcut: アーカイブの直下の .c・.h だけ。下のディレクトリにソースを置くパッケージが出たら、生成物 (third_party) を除いて再帰にする。
+            let dir = a.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string());
+            let Ok(rd) = fs::read_dir(root.join(&dir)) else { continue };
+            for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().to_string();
+                if ent.path().is_file() && (name.ends_with(".c") || name.ends_with(".h")) {
+                    let rel = if dir.is_empty() { name } else { format!("{}/{}", dir, name) };
+                    let data = read_hashed(root, &rel)?;
+                    parts.push((rel, data));
+                }
+            }
+        }
+        out.insert("native".to_string(), hash_parts(parts));
+    }
+    Ok(out)
 }
 
 /// `kasane.lock` の検査 (8.1)。`deps` は `load_deps` の結果。見つけた違反を (コード, メッセージ) で返す。
@@ -1411,4 +1490,108 @@ pub fn unsafe_modules(m: &toml::Value) -> Vec<String> {
         .and_then(|a| a.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
+    fn fresh(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ksn_surface_unit_{}_{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn surf(root: &Path) -> std::collections::BTreeMap<String, String> {
+        surface_hashes(&load_package_src(root).unwrap()).unwrap()
+    }
+
+    const TOML: &str = "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nmodules = [\"gl.mem\"]\nnative = true\n\n[native]\nstatic = [\"native/libgl.a\"]\ndynamic = [\"m\"]\n";
+    const MEM: &str = "extern gl.mem.c_abs(x: i32) -> i32 link \"libc.so.6:abs\"\n\nfn gl.mem.one() -> i32 uses [] panics never pub\n    1i32\nend gl.mem.one\n";
+
+    fn setup(name: &str) -> PathBuf {
+        let d = fresh(name);
+        write(&d, "kasane.toml", TOML);
+        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
+        write(&d, "src/gl/mem.ksnl", MEM);
+        write(&d, "tests/t.ksnl", "fn gl.tests.t.a() -> i32 uses [] panics never\n    1i32\nend gl.tests.t.a\n");
+        write(&d, "native/gl.c", "int gl(void) { return 1; }\n");
+        write(&d, "native/libgl.a", "!<arch>\nA");
+        write(&d, "native/third_party/x.h", "#define X 1\n");
+        d
+    }
+
+    #[test]
+    fn each_surface_changes_only_with_its_own_files() {
+        let d = setup("each");
+        let base = surf(&d);
+        assert_eq!(base.keys().cloned().collect::<Vec<_>>(), ["link", "native", "unsafe"]);
+        let ph = package_hash(&d);
+        // 面の外 (safe なモジュール・tests・アーカイブ・下のディレクトリの生成物) を変えても面は変わらない。
+        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    3i32\nend gl.two\n");
+        write(&d, "tests/t.ksnl", "// x\n");
+        write(&d, "native/libgl.a", "!<arch>\nB");
+        write(&d, "native/third_party/x.h", "#define X 2\n");
+        assert_eq!(surf(&d), base);
+        assert_ne!(package_hash(&d), ph, "the package hash still sees the safe module and the archive");
+        // unsafe のモジュールの本体の編集は unsafe の面だけを変える。
+        write(&d, "src/gl/mem.ksnl", &MEM.replace("    1i32", "    4i32"));
+        let s = surf(&d);
+        assert_ne!(s["unsafe"], base["unsafe"]);
+        assert_eq!((&s["link"], &s["native"]), (&base["link"], &base["native"]));
+        // link 名の変化は link の面を変える。
+        write(&d, "src/gl/mem.ksnl", &MEM.replace("libc.so.6:abs", "libc.so.6:labs"));
+        let s2 = surf(&d);
+        assert_ne!(s2["link"], base["link"]);
+        assert_eq!(s2["native"], base["native"]);
+        // C のソースと [native] の表は native の面を変える。
+        write(&d, "native/gl.c", "int gl(void) { return 2; }\n");
+        let s3 = surf(&d);
+        assert_ne!(s3["native"], base["native"]);
+        write(&d, "kasane.toml", &TOML.replace("[\"m\"]", "[\"m\", \"z\"]"));
+        let s4 = surf(&d);
+        assert_ne!(s4["native"], s3["native"]);
+        assert_eq!(s4["unsafe"], s3["unsafe"], "the [native] table is not in the unsafe surface");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_package_without_surfaces_has_none_and_an_outside_archive_is_e9016() {
+        let d = fresh("none");
+        write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n");
+        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
+        assert!(surf(&d).is_empty());
+        write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\nstatic = [\"../libgl.a\"]\n");
+        let e = surface_hashes(&load_package_src(&d).unwrap()).unwrap_err();
+        assert_eq!(e.code, "E9016");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_package_hash_keeps_its_concatenation() {
+        // 8.1 の形 (パス, 0x00, 長さ u64 LE, 内容 をパスのバイト順に) を独立に組んで、hash_parts への書き換えで値が変わらないことを固定する。
+        let d = fresh("ph");
+        write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\nstatic = [\"./v/l.a\"]\n");
+        write(&d, "src/gl.ksnl", "a");
+        write(&d, "src/gl/b.ksnl", "bb");
+        write(&d, "v/l.a", "ccc");
+        let mut h = Sha256::new();
+        for rel in ["kasane.toml", "src/gl.ksnl", "src/gl/b.ksnl", "v/l.a"] {
+            let data = fs::read(d.join(rel)).unwrap();
+            h.update(rel.as_bytes());
+            h.update([0u8]);
+            h.update((data.len() as u64).to_le_bytes());
+            h.update(&data);
+        }
+        let want = format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>());
+        assert_eq!(package_hash(&d), want);
+        let _ = fs::remove_dir_all(&d);
+    }
 }
