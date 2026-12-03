@@ -38,6 +38,8 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 機能ごとの対応は [実行系の対応表](engine-matrix.md) にまとめました。要点: `ksn run` / `ksn test` は VM が既定 (VM に下ろせない形は理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する)、`ksn build` は LLVM で、下ろせない形はデバッグのバンドルへ退避し、リリースは E9040 で失敗します。
 
+根つきのファイルの操作 (`std.fs.Dir.open_file_beneath`、書きの Dir `std.fs.WriteDir` の `create_beneath`・`append_beneath`) は Unix だけで、Windows と wasm では `Err` (Unsupported・ENOSYS) を返します。`WriteDir` の消す・名前を変える・ディレクトリを作る操作はまだありません。
+
 ## インタプリタへの退避
 
 ネイティブ実行ファイルへ下ろせない機能を使った場合や、必要なコンパイラがない場合、`ksn build` は理由を求めてインタプリタ同梱のバンドルへ退避することがあります。通常のデバッグビルドではこの退避を許しますが、リリースビルドでは E9040 として失敗します。リリースで退避を明示的に許す場合は `--release --allow-bundle` を指定してください。

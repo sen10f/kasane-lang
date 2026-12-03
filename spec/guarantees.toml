@@ -208,7 +208,7 @@ reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバ
 [[guarantee]]
 id = "G11"
 name = "資源の漏れなし"
-scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir (段 1a で足す)・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
+scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
 not_guaranteed = "panic・102・std.process.exit・abort で終わる経路の close と子の wait。止まらない経路で持ち続ける取っ手。Stdin・Stdout・Stderr。全権の印のパッケージと extern の取っ手。close が誤りを返したときの永続"
 strength = { now = "前段 (前提つき: 標準ライブラリの公理。消費する関数が解放すること)", stage3 = "前段 (前提つき: 標準ライブラリの公理)", stage5 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)", stage6 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)" }
 tests = [
@@ -216,9 +216,11 @@ tests = [
   "check_borrow.rs::linear_ok_cases_pass_check",
   "check_diag.rs::std_fs_does_not_leak_descriptors_in_a_native_loop",
   "check_diag.rs::std_net_does_not_leak_descriptors_in_a_native_loop",
+  "fs_rooted.rs::write_dir_is_a_separate_linear_type_that_cannot_be_forged",
+  "fs_rooted.rs::write_dir_writes_only_beneath_and_agrees_between_vm_and_native",
 ]
 status = "一部"
-reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・UdpSocket・VM の分が無い。取っ手の型の表と .sig の照合 (段 1a)、KIR の消費の表と .sig の照合 (段 1c) も無い"
+reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の表と .sig の照合 (段 1c) も無い (取っ手の型の表 [handles] と .sig の linear の照合は段 1a で入れた)"
 
 [[guarantee]]
 id = "G12"
@@ -249,3 +251,9 @@ strength = { now = "未", stage3 = "fail-stop (前提つき: Linux カーネル�
 tests = []
 status = "未"
 reason = "Landlock・seccomp の許可表の生成と差し込みがまだ無い (段 2 の直後)"
+
+# G11 の取っ手の型の表 (段 1a、設計_信頼の変換.md 2.11)。check_guarantees.py が、linear の型は spec/stdlib で linear と宣言されていること、
+# excluded の型は linear でなく理由があることを照らす。std に OS の取っ手の型を足したらここにも足す。
+[handles]
+linear = ["std.fs.File", "std.fs.Dir", "std.fs.WriteDir", "std.net.TcpStream", "std.net.TcpListener", "std.net.UdpSocket", "std.tls.TlsStream", "std.tls.TlsAcceptor", "std.process.Child", "std.process.Command", "std.thread.JoinHandle"]
+excluded = { "std.io.Stdin" = "プロセスで共有する標準の流れで、閉じない", "std.io.Stdout" = "プロセスで共有する標準の流れで、閉じない", "std.io.Stderr" = "プロセスで共有する標準の流れで、閉じない" }

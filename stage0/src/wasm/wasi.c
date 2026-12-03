@@ -545,6 +545,14 @@ i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
     return fail_lin(e, 38); /* Linux の ENOSYS (wasm は sysroot を使わないので errno.h を含めない) */
 }
 
+i64 ksn_rt_sys_writebeneath(i32 dirfd, const u8 *p, u64 n, i32 append, i32 *e) {
+    (void)dirfd;
+    (void)p;
+    (void)n;
+    (void)append;
+    return fail_lin(e, 38); /* Linux の ENOSYS (wasm は sysroot を使わないので errno.h を含めない) */
+}
+
 i64 ksn_rt_sys_fstat(i32 fd, i32 field, i32 *e) {
     (void)fd;
     (void)field;

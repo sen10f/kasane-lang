@@ -294,7 +294,7 @@ i64 ksn_rt_sys_stat(const u8 *p, u64 n, i32 field, i32 *e) {
     return secs * 1000000000LL + ns;
 }
 
-/* std.fs.Dir と open_file_beneath (fs_beneath.rs と同じ規則)。
+/* std.fs.Dir と open_file_beneath、書きの Dir (std.fs.WriteDir) の create_beneath・append_beneath (fs_beneath.rs と同じ規則)。
  * 相対パスだけ。空・`/` で始まる・NUL・`..` の成分は拒む。Linux は openat2 (RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)、
  * カーネルに無い (ENOSYS) ときと他の Unix は成分ごとの openat(O_NOFOLLOW)。Windows は ENOSYS (リンクを辿らない)。 */
 static int beneath_has_dotdot(const u8 *p, u64 n) {
@@ -328,7 +328,8 @@ i64 ksn_rt_sys_opendir(const u8 *p, u64 n, i32 *e) {
 }
 
 #ifndef _WIN32
-static i64 beneath_slow(int dirfd, const u8 *p, u64 n, i32 *e) {
+/* acc は最後の成分を開く旗 (O_RDONLY か書きの旗)。 */
+static i64 beneath_slow(int dirfd, const u8 *p, u64 n, int acc, i32 *e) {
     char *buf = (char *)malloc(n + 1);
     if (!buf) return fail(e, ENOMEM);
     memcpy(buf, p, n);
@@ -340,8 +341,8 @@ static i64 beneath_slow(int dirfd, const u8 *p, u64 n, i32 *e) {
         char *next = strtok_r(NULL, "/", &save);
         while (next && strcmp(next, ".") == 0) next = strtok_r(NULL, "/", &save);
         if (strcmp(tok, ".") == 0) { tok = next; continue; }
-        int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | (next ? O_DIRECTORY : 0);
-        int fd = openat(cur, tok, flags);
+        int flags = O_CLOEXEC | O_NOFOLLOW | (next ? O_RDONLY | O_DIRECTORY : acc);
+        int fd = openat(cur, tok, flags, 0666);
         if (fd < 0) { err = errno; break; }
         if (owned) close(cur);
         cur = fd;
@@ -358,11 +359,12 @@ static i64 beneath_slow(int dirfd, const u8 *p, u64 n, i32 *e) {
 }
 #endif
 
-i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
+static i64 beneath_open(i32 dirfd, const u8 *p, u64 n, int acc, i32 *e) {
 #ifdef _WIN32
     (void)dirfd;
     (void)p;
     (void)n;
+    (void)acc;
     return fail(e, ENOSYS);
 #else
     if (n == 0 || p[0] == '/' || memchr(p, 0, n) != NULL || beneath_has_dotdot(p, n)) return fail_invalid(e);
@@ -372,8 +374,8 @@ i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
         int nul;
         char *path = cstr(p, n, &nul);
         if (!path) return fail(e, ENOMEM);
-        how.flags = O_RDONLY | O_CLOEXEC;
-        how.mode = 0;
+        how.flags = (u64)(acc | O_CLOEXEC);
+        how.mode = (acc & O_CREAT) ? 0666 : 0; /* openat2 は O_CREAT の無いときの mode を EINVAL で拒む */
         how.resolve = 0x08 | 0x04; /* RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS */
         long fd = syscall(437 /* openat2 */, dirfd, path, &how, sizeof how);
         int err = errno;
@@ -382,7 +384,25 @@ i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
         if (err != ENOSYS) return fail(e, err);
     }
 #endif
-    return beneath_slow(dirfd, p, n, e);
+    return beneath_slow(dirfd, p, n, acc, e);
+#endif
+}
+
+i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
+#ifdef _WIN32
+    return beneath_open(dirfd, p, n, 0, e);
+#else
+    return beneath_open(dirfd, p, n, O_RDONLY, e);
+#endif
+}
+
+/* append が 0 なら作る (あれば切り詰める)、1 なら追記で開く (なければ作る)。 */
+i64 ksn_rt_sys_writebeneath(i32 dirfd, const u8 *p, u64 n, i32 append, i32 *e) {
+#ifdef _WIN32
+    (void)append;
+    return beneath_open(dirfd, p, n, 0, e);
+#else
+    return beneath_open(dirfd, p, n, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), e);
 #endif
 }
 
