@@ -488,6 +488,62 @@ fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
     assert!(out.contains("E9012"), "{}", out);
 }
 
+/// `[native]` の表 `table` を持つ依存の kasane.toml (依存自身の `[unsafe] native = true` つき)。
+fn dep_native(table: &str) -> String {
+    DEP_TOML.replacen("\n[dependencies]", &format!("\n[unsafe]\nnative = true\n\n[native]\n{}\n\n[dependencies]", table), 1)
+}
+
+/// T5 (攻撃の見本 2b の形): 依存の `[native]` は、依存自身の `[unsafe] native = true` では受けず、根の `[trusted]` の native の
+/// 承認 (今の native の面の hash と一致) が要る (E9024)。承認待ちの `{}` と unsafe だけの承認も承認ではない。`[native]` の表を
+/// 変えた版上げは承認を失効させ (E9063、lock の native_libs の差を添える)、面の外の編集では承認が続く。
+#[test]
+fn t5_dependency_native_needs_the_root_native_approval() {
+    let w = Work::new("t5_native");
+    two(&w, "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.one())\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9024") && out.contains("not in the root kasane.toml [trusted]") && out.contains("`dep = { native = { hash = \"sha256:"), "{}", out);
+    for cmd in ["run", "build", "test"] {
+        assert!(!w.ksn(&[cmd], "a").status.success(), "ksn {} must fail", cmd);
+    }
+    trust(&w, "{ native = {} }");
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9024") && out.contains("awaiting approval") && out.contains("(`native = {}`)"), "{}", out);
+    trust(&w, "{ unsafe = {} }");
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9024") && out.contains("has no `native` approval"), "{}", out);
+    approve(&w);
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    2u32\nend dep.one\n");
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\", \"pthread\"]").replace("0.1.0", "0.2.0"));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9063") && out.contains("its native surface"), "{}", out);
+    approve(&w);
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+}
+
+/// T5 (攻撃の見本 2b): unsafe ブロックも extern も持たず `[native]` だけを自分で認めた path の依存は、根の `[trusted]` が
+/// 無ければ check・run・build が E9024 で止まる。
+#[test]
+fn t5_self_native_dependency_needs_root_trust() {
+    let w = Work::new("self_native");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/self_native"), &w.dir);
+    let (out, rc) = w.check("app");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9024") && out.contains("not in the root kasane.toml [trusted]"), "{}", out);
+    for cmd in ["run", "build"] {
+        assert!(!w.ksn(&[cmd], "app").status.success(), "ksn {} must fail", cmd);
+    }
+}
+
 /// `ksn check --json` の全権の印の行 (M1。無ければ Null) と終了コード。
 fn full_power(w: &Work, rel: &str) -> (serde_json::Value, i32) {
     w.relock(rel);
@@ -507,7 +563,8 @@ fn m1_native_only_dependency_is_full_power_and_std_only_is_not() {
     assert_eq!(rc, 0);
     assert!(v.is_null(), "{}", v);
     assert!(!w.check("a").0.contains("full power"));
-    w.put("dep/kasane.toml", &DEP_TOML.replacen("\n[dependencies]", "\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"m\"]\n\n[dependencies]", 1));
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
+    approve(&w);
     let (v, rc) = full_power(&w, "a");
     assert_eq!(rc, 0, "{}", w.check("a").0);
     assert_eq!(v["full_power"], serde_json::json!([{"name": "dep", "why": ["native"]}]), "{}", v);
@@ -570,9 +627,13 @@ fn m1_via_full_power_is_transitive() {
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
     w.put("mid/src/mid.ksnl", "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n");
-    w.put("dep/kasane.toml", &DEP_TOML.replacen("\n[dependencies]", "\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"m\"]\n\n[dependencies]", 1));
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
     w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    // 推移的な依存 dep の native も根 a の [trusted] が承認する (mid の [trusted] は効かない)。
+    let h = hash_of(&w.check("a").0, "native");
+    let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
     let (v, rc) = full_power(&w, "a");
     assert_eq!(rc, 0, "{}", w.check("a").0);
     assert_eq!(v["full_power"], serde_json::json!([{"name": "a", "why": ["unsafe"]}, {"name": "dep", "why": ["native"]}]), "{}", v);

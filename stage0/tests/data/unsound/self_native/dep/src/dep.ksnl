@@ -1,0 +1,3 @@
+fn dep.one() -> u32 uses [] panics never pub
+    1u32
+end dep.one

@@ -260,7 +260,9 @@ fn setup(name: &str) -> Fx {
     write(&app.join("src/app.ksnl"), APP);
     let o = w.ksn(&["update"], &app);
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
-    Fx { w, app, repo, url }
+    let f = Fx { w, app, repo, url };
+    f.approve();
+    f
 }
 
 impl Fx {
@@ -284,6 +286,19 @@ impl Fx {
     fn lock(&self) -> String {
         fs::read_to_string(self.app.join("kasane.lock")).unwrap()
     }
+    /// 依存の `[native]` を根の `[trusted]` で承認する (T5): `ksn check` が示す 1 行を根の kasane.toml に書く (人の操作の代わり)。
+    fn approve(&self) {
+        let out = all(&self.check());
+        let at = out.find("`dep = {").unwrap_or_else(|| panic!("no [trusted] line:\n{}", out)) + 1;
+        let line = &out[at..at + out[at..].find("}`").unwrap() + 1];
+        let path = self.app.join("kasane.toml");
+        let toml = fs::read_to_string(&path).unwrap();
+        let toml = match (toml.find("[trusted]\n"), toml.find("[dependencies]")) {
+            (Some(a), Some(b)) => format!("{}{}", &toml[..a], &toml[b..]),
+            _ => toml,
+        };
+        fs::write(&path, toml.replacen("[dependencies]", &format!("[trusted]\n{}\n\n[dependencies]", line), 1)).unwrap();
+    }
 }
 
 #[test]
@@ -306,6 +321,9 @@ fn a_native_library_added_to_a_dependency_stops_with_e9060() {
     assert_eq!(f.lock(), before, "--diff は書かない");
     assert_eq!(f.w.ksn(&["lock", "--accept", "dep"], &f.app).status.code(), Some(0));
     assert!(f.lock().contains("native_libs = [\"ext\", \"m\"]\n"), "{}", f.lock());
+    // 根の [trusted] の native の承認は人が書き直すまで無い (bump が根の kasane.toml を書き直した。T5、E9024)。
+    assert!(all(&f.check()).contains("E9024"), "{}", all(&f.check()));
+    f.approve();
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
@@ -372,6 +390,7 @@ fn a_dependency_native_needs_ack_and_static_is_hashed() {
     assert_eq!(f.w.ksn(&["update", "dep"], &f.app).status.code(), Some(0));
     assert_eq!(f.w.ksn(&["lock", "--accept", "dep"], &f.app).status.code(), Some(0));
     assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
+    f.approve();
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let o = f.w.ksn(&["unsafe"], &f.app);
     assert!(all(&o).contains("native static vendor/libx.a"), "{}", all(&o));

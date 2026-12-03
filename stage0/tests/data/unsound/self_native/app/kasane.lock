@@ -1,0 +1,12 @@
+version = 2
+
+[[package]]
+name = "dep"
+source = "path+../dep"
+hash = "sha256:58a1d4f1ec0493b05abfb2fe69349354226877d886352c9aecf7c1bf7bac1b9a"
+deps = []
+unsafe_modules = []
+native_libs = ["m"]
+[[package.api]]
+fqn = "dep.one"
+sig = "fn dep.one() -> u32 uses [] panics never pub"

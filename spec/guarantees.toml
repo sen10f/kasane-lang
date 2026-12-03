@@ -72,9 +72,11 @@ tests = [
   "sec_deps.rs::m1_core_ptr_only_dependency_is_full_power",
   "sec_deps.rs::m1_via_full_power_is_transitive",
   "sec_deps.rs::m1_extern_dependency_is_full_power_once_its_approval_takes_effect",
+  "sec_deps.rs::t5_dependency_native_needs_the_root_native_approval",
+  "sec_deps.rs::t5_self_native_dependency_needs_root_trust",
 ]
 status = "一部"
-reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)"
+reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠しは試験が無い (段 1a の F3 で止める)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した"
 
 [[guarantee]]
 id = "G3"

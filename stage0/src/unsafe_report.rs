@@ -130,8 +130,8 @@ pub struct Mark {
 }
 
 /// 根と依存の全権の印 (根が先、依存は名前の順)。理由は効いている許可: 根は `[unsafe] modules`、依存は根の `[trusted]` の
-/// unsafe・link の承認が今の面の hash (project::surface_hashes) と一致するもの (cli.rs の unsafe_grants と同じ照らし方)。
-/// どちらも `[native]` が空でなければ native (起動時に C のコードが走りうる)。std・core・alloc は除く。
+/// unsafe・link・native の承認が今の面の hash (project::surface_hashes) と一致するもの (cli.rs の unsafe_grants・native_grants と
+/// 同じ照らし方)。根は `[native]` が空でなければ native (起動時に C のコードが走りうる)。std・core・alloc は除く。
 /// 印は表示 (と後の G1 の門) にだけ使い、check の合否は変えない。
 pub fn full_power(root: &Package, deps: &[Package]) -> Vec<Mark> {
     let trusted = crate::project::trusted_of(&root.manifest);
@@ -153,7 +153,10 @@ pub fn full_power(root: &Package, deps: &[Package]) -> Vec<Mark> {
             }
         }
         if !crate::project::native_libs(&p.manifest).is_empty() {
-            w.push("native");
+            let approved = || crate::project::surface_hashes(p).ok().and_then(|cur| cur.get("native").cloned()).is_some_and(|c| matches!(trusted.get(&p.name).and_then(|t| t.get("native")), Some(Some(h)) if *h == c));
+            if is_root || approved() {
+                w.push("native");
+            }
         }
         w
     };
