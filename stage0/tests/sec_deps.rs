@@ -118,12 +118,12 @@ end dep.one
     w.put("dep/src/dep/raw.ksnl", DEP_RAW);
 }
 
-/// 根の `[trusted]` に `dep = { unsafe = <v> }` の行を置く。
+/// 根の `[trusted]` に `dep = <v>` の行を置く (`v` は項目の表。例 `{ unsafe = {} }`)。
 fn trust(w: &Work, v: &str) {
     w.put("a/kasane.toml", &ROOT_TOML.replacen("
 [dependencies]", &format!("
 [trusted]
-dep = {{ unsafe = {} }}
+dep = {}
 
 [dependencies]", v), 1));
 }
@@ -133,6 +133,23 @@ fn sha(out: &str) -> String {
     let at = out.find("sha256:").unwrap_or_else(|| panic!("no hash:
 {}", out));
     out[at..at + 71].to_string()
+}
+
+/// 診断が示す `[trusted]` の行のうち、項目 `item` の hash。
+fn hash_of(out: &str, item: &str) -> String {
+    let key = format!("{} = {{ hash = \"", item);
+    let at = out.find(&key).unwrap_or_else(|| panic!("no {} hash:
+{}", item, out));
+    sha(&out[at..])
+}
+
+/// 診断が示す行 (`dep = { unsafe = …, link = … }`) をそのまま根の `[trusted]` に書く (人が承認する操作の代わり)。
+fn approve(w: &Work) {
+    let out = w.check("a").0;
+    let at = out.find("`dep = {").unwrap_or_else(|| panic!("no line:
+{}", out)) + "`dep = ".len();
+    let end = at + out[at..].find("}`").unwrap() + 1;
+    trust(w, &out[at..end]);
 }
 
 /// T3 (攻撃の見本 2a の形): 依存が自分の `[unsafe] modules` を宣言しても、根の `[trusted]` に無ければ効かない (E5001)。
@@ -145,19 +162,18 @@ fn t3_dependency_unsafe_without_root_trust_is_rejected() {
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E5001") && out.contains("not in the root kasane.toml [trusted]") && out.contains("sha256:"), "{}", out);
     assert!(!w.ksn(&["run"], "a").status.success());
-    trust(&w, "{}");
+    trust(&w, "{ unsafe = {} }");
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E5001") && out.contains("awaiting approval in the root kasane.toml [trusted]") && out.contains("ksn lock --diff"), "{}", out);
 }
 
-/// T3: 根の `[trusted]` の unsafe の hash が今の面と一致すれば、依存の `[unsafe] modules` が効く。
+/// T3: 根の `[trusted]` の hash が今の面と一致すれば、依存の `[unsafe] modules` が効く (extern を持つので link も要る。T4)。
 #[test]
 fn t3_dependency_unsafe_with_matching_root_trust_is_accepted() {
     let w = Work::new("t3_ok");
     self_unsafe(&w);
-    let h = sha(&w.check("a").0);
-    trust(&w, &format!("{{ hash = \"{}\" }}", h));
+    approve(&w);
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
 }
@@ -167,8 +183,8 @@ fn t3_dependency_unsafe_with_matching_root_trust_is_accepted() {
 fn t3_surface_change_on_version_bump_expires_the_approval() {
     let w = Work::new("t3_e9063");
     self_unsafe(&w);
-    let old = sha(&w.check("a").0);
-    trust(&w, &format!("{{ hash = \"{}\" }}", old));
+    let old = hash_of(&w.check("a").0, "unsafe");
+    approve(&w);
     w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
     let (out, rc) = w.check("a");
@@ -185,8 +201,7 @@ fn t3_surface_change_on_version_bump_expires_the_approval() {
 fn t3_version_bump_outside_the_surface_keeps_the_approval() {
     let w = Work::new("t3_keep");
     self_unsafe(&w);
-    let h = sha(&w.check("a").0);
-    trust(&w, &format!("{{ hash = \"{}\" }}", h));
+    approve(&w);
     w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
     w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub
     2u32
@@ -194,6 +209,63 @@ end dep.one
 ");
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
+}
+
+/// T4: 依存の extern は、unsafe の承認に加えて根の `[trusted]` の link の承認 (今の link の面の hash と一致) が要る。
+/// unsafe だけを認めた形と承認待ちの `link = {}` は E5001 (link の文面) で止まり、両方を認めれば通る。
+#[test]
+fn t4_dependency_extern_needs_the_root_link_approval() {
+    let w = Work::new("t4_link");
+    self_unsafe(&w);
+    let out = w.check("a").0;
+    let (u, l) = (hash_of(&out, "unsafe"), hash_of(&out, "link"));
+    assert_ne!(u, l);
+    trust(&w, &format!("{{ unsafe = {{ hash = \"{}\" }} }}", u));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E5001") && out.contains("has no `link` approval") && out.contains(&l), "{}", out);
+    assert!(!w.ksn(&["run"], "a").status.success());
+    trust(&w, &format!("{{ link = {{}}, unsafe = {{ hash = \"{}\" }} }}", u));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E5001") && out.contains("awaiting approval") && out.contains("(`link = {}`)"), "{}", out);
+    trust(&w, &format!("{{ link = {{ hash = \"{}\" }}, unsafe = {{ hash = \"{}\" }} }}", l, u));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+}
+
+/// T4 (unsafe と link の交差): link は unsafe を前提にする。link だけを認めても依存の `[unsafe] modules` は効かない
+/// (E5001、unsafe の文面)。
+#[test]
+fn t4_link_alone_does_not_grant_unsafe() {
+    let w = Work::new("t4_cross");
+    self_unsafe(&w);
+    let l = hash_of(&w.check("a").0, "link");
+    trust(&w, &format!("{{ link = {{ hash = \"{}\" }} }}", l));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E5001") && out.contains("has no `unsafe` approval") && !out.contains("has no `link` approval"), "{}", out);
+}
+
+/// T4: link の面は extern のヘッダ (link 名) だけ。unsafe の本体だけを変えた版上げは link の承認を続け (E9063 は unsafe だけ)、
+/// link 名を変えた版上げは link の承認も失効させる (E9063、link の旧 → 新)。
+#[test]
+fn t4_link_approval_follows_the_extern_headers() {
+    let w = Work::new("t4_e9063");
+    self_unsafe(&w);
+    approve(&w);
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("its unsafe surface") && !out.contains("its link surface"), "{}", out);
+    approve(&w);
+    assert_eq!(w.check("a").1, 0);
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("link \"getpid\"", "link \"getppid\""));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9063") && out.contains("its link surface"), "{}", out);
+    approve(&w);
+    assert_eq!(w.check("a").1, 0, "{}", w.check("a").0);
 }
 
 /// T3 (攻撃の見本 2a・5): 依存の自己許可の unsafe (fd 2 への書き込み) と、unsafe ブロックの中の関数値の読み替えは、

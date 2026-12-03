@@ -14,7 +14,7 @@ dynamic = ["wgpu_native", "vulkan", "dl", "m", "pthread", "ksnui", "SDL3", "free
 search = ["../../ui/kasane/native", "../../ui/kasane/native/third_party/lib"]
 
 [trusted]
-ui = { unsafe = { hash = "sha256:94039eabd26615e9209947986906181e1b4eccd84ef60402eb2cc46869c8e211" } }
+ui = { link = { hash = "sha256:f9efb68261adc4c53a361e7f2a9327d202a02c8f2afb891376ca0059f0717309" }, unsafe = { hash = "sha256:94039eabd26615e9209947986906181e1b4eccd84ef60402eb2cc46869c8e211" } }
 
 [dependencies]
 ui = { path = "../../ui/kasane" }
