@@ -3,39 +3,3925 @@ version = 2
 [[package]]
 name = "borrow"
 source = "path+../borrow"
+hash = "sha256:0988881b333a4cd09f619f8ba4339f76327fa1d65ee8ba637ae5879b2baea927"
 deps = ["parse", "resolve", "types"]
+unsafe_modules = []
+[[package.api]]
+fqn = "borrow.base.COPY"
+sig = "const borrow.base.COPY: usize = 1usize pub"
+[[package.api]]
+fqn = "borrow.base.LIN"
+sig = "const borrow.base.LIN: usize = 3usize pub"
+[[package.api]]
+fqn = "borrow.base.MOVE"
+sig = "const borrow.base.MOVE: usize = 2usize pub"
+[[package.api]]
+fqn = "borrow.base.MREF"
+sig = "const borrow.base.MREF: usize = 5usize pub"
+[[package.api]]
+fqn = "borrow.base.OP_REF_MUT"
+sig = "const borrow.base.OP_REF_MUT: usize = 1000usize pub"
+[[package.api]]
+fqn = "borrow.base.SREF"
+sig = "const borrow.base.SREF: usize = 4usize pub"
+[[package.api]]
+fqn = "borrow.base.Tab"
+sig = """
+type borrow.base.Tab pub
+    tnames: std.vec.Vec<std.string.String> pub
+    tcls: std.vec.Vec<usize> pub
+    fnames: std.vec.Vec<std.string.String> pub
+    fcls: std.vec.Vec<usize> pub
+end borrow.base.Tab"""
+[[package.api]]
+fqn = "borrow.base.UNK"
+sig = "const borrow.base.UNK: usize = 0usize pub"
+[[package.api]]
+fqn = "borrow.base.block_end"
+sig = "fn borrow.base.block_end(p: &parse.cur.P, open: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.combine"
+sig = "fn borrow.base.combine(a: usize, b: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.first_seg"
+sig = "fn borrow.base.first_seg(s: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.flag"
+sig = "fn borrow.base.flag(c: bool) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.fn_lookup"
+sig = "fn borrow.base.fn_lookup(tab: &borrow.base.Tab, name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.is_container"
+sig = "fn borrow.base.is_container(name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.is_kw_tok"
+sig = "fn borrow.base.is_kw_tok(p: &parse.cur.P, ti: usize, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.is_op_tok"
+sig = "fn borrow.base.is_op_tok(p: &parse.cur.P, ti: usize, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.is_str_tok"
+sig = "fn borrow.base.is_str_tok(p: &parse.cur.P, ti: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.norm"
+sig = "fn borrow.base.norm(c: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.pick"
+sig = "fn borrow.base.pick(c: bool, a: usize, b: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.put_fn"
+sig = "fn borrow.base.put_fn(tab: &mut borrow.base.Tab, name: &str, cls: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.base.put_ty"
+sig = "fn borrow.base.put_ty(tab: &mut borrow.base.Tab, name: &str, cls: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.base.set_usize"
+sig = "fn borrow.base.set_usize(v: &mut std.vec.Vec<usize>, k: usize, val: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.tab_new"
+sig = "fn borrow.base.tab_new() -> borrow.base.Tab uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.tok_range"
+sig = "fn borrow.base.tok_range(p: &parse.cur.P, ti: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.base.ty_cls"
+sig = "fn borrow.base.ty_cls(tab: &borrow.base.Tab, p: &parse.cur.P, src: &[u8], t: usize) -> usize uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.base.ty_lookup"
+sig = "fn borrow.base.ty_lookup(tab: &borrow.base.Tab, name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.Br"
+sig = """
+type borrow.cx.Br derive [Clone, Copy] pub
+    holder: usize pub
+    target: usize pub
+    mutb: usize pub
+    ps: usize pub
+    pe: usize pub
+end borrow.cx.Br"""
+[[package.api]]
+fqn = "borrow.cx.Cx"
+sig = """
+type borrow.cx.Cx pub
+    p: parse.cur.P pub
+    src: std.vec.Vec<u8> pub
+    dat: borrow.cx.Dat pub
+    rep: borrow.cx.Rep pub
+    fnr: borrow.cx.FnInfo pub
+    tcls: std.vec.Vec<usize> pub
+end borrow.cx.Cx"""
+[[package.api]]
+fqn = "borrow.cx.Dat"
+sig = """
+type borrow.cx.Dat pub
+    locs: std.vec.Vec<borrow.cx.Loc> pub
+    brs: std.vec.Vec<borrow.cx.Br> pub
+    nexts: std.vec.Vec<usize> pub
+    bends: std.vec.Vec<usize> pub
+    depth: usize pub
+end borrow.cx.Dat"""
+[[package.api]]
+fqn = "borrow.cx.FnInfo"
+sig = """
+type borrow.cx.FnInfo pub
+    ret_ref: usize pub
+    ret_life: usize pub
+    elide: usize pub
+end borrow.cx.FnInfo"""
+[[package.api]]
+fqn = "borrow.cx.K_BMUT"
+sig = "const borrow.cx.K_BMUT: usize = 5usize pub"
+[[package.api]]
+fqn = "borrow.cx.K_BSHR"
+sig = "const borrow.cx.K_BSHR: usize = 6usize pub"
+[[package.api]]
+fqn = "borrow.cx.K_MOVE"
+sig = "const borrow.cx.K_MOVE: usize = 2usize pub"
+[[package.api]]
+fqn = "borrow.cx.K_PART"
+sig = "const borrow.cx.K_PART: usize = 4usize pub"
+[[package.api]]
+fqn = "borrow.cx.K_READ"
+sig = "const borrow.cx.K_READ: usize = 1usize pub"
+[[package.api]]
+fqn = "borrow.cx.K_WRITE"
+sig = "const borrow.cx.K_WRITE: usize = 3usize pub"
+[[package.api]]
+fqn = "borrow.cx.Loc"
+sig = """
+type borrow.cx.Loc derive [Clone, Copy] pub
+    a: usize pub
+    b: usize pub
+    cl: usize pub
+    mu: usize pub
+    rf: usize pub
+    pa: usize pub
+    li: usize pub
+    ir: usize pub
+    dp: usize pub
+    fi: usize pub
+    st: usize pub
+end borrow.cx.Loc"""
+[[package.api]]
+fqn = "borrow.cx.Rep"
+sig = """
+type borrow.cx.Rep pub
+    path: std.string.String pub
+    out: std.string.String pub
+    errors: usize pub
+    undec: usize pub
+end borrow.cx.Rep"""
+[[package.api]]
+fqn = "borrow.cx.ST_CONS"
+sig = "const borrow.cx.ST_CONS: usize = 3usize pub"
+[[package.api]]
+fqn = "borrow.cx.ST_LIVE"
+sig = "const borrow.cx.ST_LIVE: usize = 0usize pub"
+[[package.api]]
+fqn = "borrow.cx.ST_MOVED"
+sig = "const borrow.cx.ST_MOVED: usize = 1usize pub"
+[[package.api]]
+fqn = "borrow.cx.ST_UNDEC"
+sig = "const borrow.cx.ST_UNDEC: usize = 2usize pub"
+[[package.api]]
+fqn = "borrow.cx.access"
+sig = "fn borrow.cx.access(cx: &mut borrow.cx.Cx, idx: usize, kind: usize, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.access_at"
+sig = "fn borrow.cx.access_at(cx: &mut borrow.cx.Cx, idx: usize, kind: usize, tok: usize, ps: usize, pe: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.add_borrow"
+sig = "fn borrow.cx.add_borrow(cx: &mut borrow.cx.Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.alive"
+sig = "fn borrow.cx.alive(cx: &borrow.cx.Cx, h: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.declare"
+sig = "fn borrow.cx.declare(cx: &mut borrow.cx.Cx, a: usize, b: usize, cls: usize, mutb: usize, tok: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.declare_tok"
+sig = "fn borrow.cx.declare_tok(cx: &mut borrow.cx.Cx, ti: usize, cls: usize, mutb: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.diag"
+sig = "fn borrow.cx.diag(cx: &mut borrow.cx.Cx, code: &str, tok: usize, msg: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.dot_join"
+sig = "fn borrow.cx.dot_join(bs: usize, be: usize, fs: usize, fe: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.empty_br"
+sig = "fn borrow.cx.empty_br() -> borrow.cx.Br uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.empty_loc"
+sig = "fn borrow.cx.empty_loc() -> borrow.cx.Loc uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.find"
+sig = "fn borrow.cx.find(cx: &borrow.cx.Cx, a: usize, b: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.find_text"
+sig = "fn borrow.cx.find_text(cx: &borrow.cx.Cx, s: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.has_index"
+sig = "fn borrow.cx.has_index(cx: &borrow.cx.Cx, e: usize) -> bool uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.cx.join_into"
+sig = "fn borrow.cx.join_into(cx: &borrow.cx.Cx, acc: &mut std.vec.Vec<usize>, cur: &std.vec.Vec<usize>) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.join_st"
+sig = "fn borrow.cx.join_st(a: usize, b: usize, cls: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.loc"
+sig = "fn borrow.cx.loc(cx: &borrow.cx.Cx, k: usize) -> borrow.cx.Loc uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.mark_undec"
+sig = "fn borrow.cx.mark_undec(cx: &mut borrow.cx.Cx, idx: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.mk_loc"
+sig = "fn borrow.cx.mk_loc(a: usize, b: usize, cls: usize, mb: usize, dp: usize, fi: usize) -> borrow.cx.Loc uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.new"
+sig = "fn borrow.cx.new(p: parse.cur.P, src: std.vec.Vec<u8>, path: &str) -> Result<borrow.cx.Cx, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.path_fields"
+sig = "fn borrow.cx.path_fields(src: &[u8], a: usize, b: usize, ctx: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.paths_overlap"
+sig = "fn borrow.cx.paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.place_path"
+sig = "fn borrow.cx.place_path(cx: &borrow.cx.Cx, e: usize) -> (usize, usize) uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.cx.place_root"
+sig = "fn borrow.cx.place_root(cx: &borrow.cx.Cx, e: usize) -> usize uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.cx.recv_path"
+sig = "fn borrow.cx.recv_path(src: &[u8], ps: usize, pe: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.restore"
+sig = "fn borrow.cx.restore(cx: &mut borrow.cx.Cx, s: &std.vec.Vec<usize>) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.scope_exit"
+sig = "fn borrow.cx.scope_exit(cx: &mut borrow.cx.Cx, mark: usize, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.set_ref_info"
+sig = "fn borrow.cx.set_ref_info(cx: &mut borrow.cx.Cx, k: usize, isref: usize, life: usize, param: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.set_st"
+sig = "fn borrow.cx.set_st(cx: &mut borrow.cx.Cx, k: usize, st: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.snap"
+sig = "fn borrow.cx.snap(cx: &borrow.cx.Cx) -> Result<std.vec.Vec<usize>, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.tail_from"
+sig = "fn borrow.cx.tail_from(src: &[u8], b: usize, e1: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.tail_path"
+sig = "fn borrow.cx.tail_path(src: &[u8], a: usize, b: usize) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.cx.undec"
+sig = "fn borrow.cx.undec(cx: &mut borrow.cx.Cx) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.esc.check_root"
+sig = "fn borrow.esc.check_root(cx: &mut borrow.cx.Cx, k: usize, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.esc.escape"
+sig = "fn borrow.esc.escape(cx: &mut borrow.cx.Cx, e: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.esc.field_value"
+sig = "fn borrow.esc.field_value(cx: &borrow.cx.Cx, e: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.esc.life_is"
+sig = "fn borrow.esc.life_is(cx: &borrow.cx.Cx, tk: usize, want: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.esc.lifetime"
+sig = "fn borrow.esc.lifetime(cx: &mut borrow.cx.Cx, k: usize, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.esc.same_life"
+sig = "fn borrow.esc.same_life(cx: &borrow.cx.Cx, pl: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.fns.check_file"
+sig = "fn borrow.fns.check_file(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.fns.check_fn"
+sig = "fn borrow.fns.check_fn(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, d: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.tabfill.derives"
+sig = "fn borrow.tabfill.derives(p: &parse.cur.P, src: &[u8], l: usize, want: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.tabfill.fns"
+sig = "fn borrow.tabfill.fns(tab: &mut borrow.base.Tab, p: &parse.cur.P, src: &[u8]) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.tabfill.types"
+sig = "fn borrow.tabfill.types(tab: &mut borrow.base.Tab, p: &parse.cur.P, src: &[u8]) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.tcls.adt"
+sig = "fn borrow.tcls.adt(tab: &borrow.base.Tab, env: &types.env.Env, ar: &types.ty.Arena, n: types.ty.Node) -> usize uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.tcls.at"
+sig = "fn borrow.tcls.at(v: &std.vec.Vec<usize>, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.tcls.of_ty"
+sig = "fn borrow.tcls.of_ty(tab: &borrow.base.Tab, env: &types.env.Env, ar: &types.ty.Arena, t: usize) -> usize uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.tcls.scalar"
+sig = "fn borrow.tcls.scalar(k: types.ty.K) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.tcls.table"
+sig = "fn borrow.tcls.table(out: &types.export.Out, file: usize, tab: &borrow.base.Tab) -> Result<std.vec.Vec<usize>, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.CALLNAME"
+sig = "const borrow.walk.CALLNAME: usize = 3usize pub"
+[[package.api]]
+fqn = "borrow.walk.READ"
+sig = "const borrow.walk.READ: usize = 1usize pub"
+[[package.api]]
+fqn = "borrow.walk.RECV"
+sig = "const borrow.walk.RECV: usize = 2usize pub"
+[[package.api]]
+fqn = "borrow.walk.VAL"
+sig = "const borrow.walk.VAL: usize = 0usize pub"
+[[package.api]]
+fqn = "borrow.walk.assign"
+sig = "fn borrow.walk.assign(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.block"
+sig = "fn borrow.walk.block(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, b: usize, is_fn: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.borrow_of"
+sig = "fn borrow.walk.borrow_of(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, e: usize, mutb: bool, tok: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.byte_at"
+sig = "fn borrow.walk.byte_at(src: &[u8], i: usize) -> u8 uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.call"
+sig = "fn borrow.walk.call(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.captures"
+sig = "fn borrow.walk.captures(cx: &mut borrow.cx.Cx, l: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.check_pairs"
+sig = "fn borrow.walk.check_pairs(cx: &mut borrow.cx.Cx, roots: &std.vec.Vec<usize>, muts: &std.vec.Vec<usize>, flds: &std.vec.Vec<usize>, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.closure_mark"
+sig = "fn borrow.walk.closure_mark(cx: &mut borrow.cx.Cx, from: usize, body: usize) -> Result<(), alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.declare_pat"
+sig = "fn borrow.walk.declare_pat(cx: &mut borrow.cx.Cx, pat: usize, cls: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.expr"
+sig = "fn borrow.walk.expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, e: usize, ctx: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.expr_cls"
+sig = "fn borrow.walk.expr_cls(tab: &borrow.base.Tab, cx: &borrow.cx.Cx, e: usize) -> usize uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.ident_byte"
+sig = "fn borrow.walk.ident_byte(c: u8) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.ident_end"
+sig = "fn borrow.walk.ident_end(src: &[u8], i: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.if_expr"
+sig = "fn borrow.walk.if_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.is_dot_at"
+sig = "fn borrow.walk.is_dot_at(src: &[u8], i: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.join_one"
+sig = "fn borrow.walk.join_one(cx: &borrow.cx.Cx, acc: &mut std.vec.Vec<usize>, cur: &std.vec.Vec<usize>, have: &mut usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.leak_all"
+sig = "fn borrow.walk.leak_all(cx: &mut borrow.cx.Cx, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.let_stmt"
+sig = "fn borrow.walk.let_stmt(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.list"
+sig = "fn borrow.walk.list(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, l: usize, ctx: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.loop_expr"
+sig = "fn borrow.walk.loop_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.match_expr"
+sig = "fn borrow.walk.match_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.method_root"
+sig = "fn borrow.walk.method_root(cx: &borrow.cx.Cx, n: parse.ast.Node, bmut: &mut usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.operand_borrows"
+sig = "fn borrow.walk.operand_borrows(cx: &borrow.cx.Cx, e: usize, roots: &mut std.vec.Vec<usize>, muts: &mut std.vec.Vec<usize>, flds: &mut std.vec.Vec<usize>) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.or"
+sig = "fn borrow.walk.or(a: usize, b: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.pat_binds"
+sig = "fn borrow.walk.pat_binds(cx: &borrow.cx.Cx, pat: usize) -> bool uses [] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.path"
+sig = "fn borrow.walk.path(cx: &mut borrow.cx.Cx, a: usize, b: usize, tok: usize, ctx: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "borrow.walk.stmt"
+sig = "fn borrow.walk.stmt(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, s: usize, tail: bool) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "borrow.walk.with_expr"
+sig = "fn borrow.walk.with_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
 
 [[package]]
 name = "effects"
 source = "path+../effects"
+hash = "sha256:63c00d11c6b641232c4bf54c1461ae6e38fa718dd9ca02428dc535b859469a8e"
 deps = ["parse", "resolve", "types"]
+unsafe_modules = []
+[[package.api]]
+fqn = "effects.drop.Acc"
+sig = """
+type effects.drop.Acc pub
+    nm: std.vec.Vec<std.string.String> pub
+    un: std.vec.Vec<usize> pub
+    nd: std.vec.Vec<usize> pub
+    dv: std.vec.Vec<bool> pub
+    ofr: std.vec.Vec<usize> pub
+    onm: std.vec.Vec<std.string.String> pub
+    dfor: std.vec.Vec<std.string.String> pub
+end effects.drop.Acc"""
+[[package.api]]
+fqn = "effects.drop.acc_new"
+sig = "fn effects.drop.acc_new() -> Result<effects.drop.Acc, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "effects.drop.check"
+sig = "fn effects.drop.check(acc: &mut effects.walk.Acc, tout: &types.export.Out) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.drop.collect"
+sig = "fn effects.drop.collect(d: &mut effects.drop.Acc, p: &parse.cur.P, src: &[u8], unit: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.drop.has_derive"
+sig = "fn effects.drop.has_derive(p: &parse.cur.P, src: &[u8], l: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.drop.item_names"
+sig = "fn effects.drop.item_names(p: &parse.cur.P, it: usize, out: &mut std.vec.Vec<usize>) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.drop.names"
+sig = "fn effects.drop.names(p: &parse.cur.P, ty: usize, out: &mut std.vec.Vec<usize>) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.drop.own_text"
+sig = "fn effects.drop.own_text(s: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.fns.Fns"
+sig = """
+type effects.fns.Fns pub
+    items: std.vec.Vec<effects.fns.Info> pub
+    names: std.vec.Vec<std.string.String> pub
+    eff: std.vec.Vec<std.string.String> pub
+    map: effects.fns.Map pub
+end effects.fns.Fns"""
+[[package.api]]
+fqn = "effects.fns.Info"
+sig = """
+type effects.fns.Info derive [Debug, Clone, Copy, PartialEq] pub
+    file: usize pub
+    line: usize pub
+    body: usize pub
+    pan: usize pub
+    hasu: bool pub
+    stk: bool pub
+    own: bool pub
+end effects.fns.Info"""
+[[package.api]]
+fqn = "effects.fns.Map"
+sig = """
+type effects.fns.Map pub
+    m: std.collections.HashMap<std.string.String, usize> pub
+end effects.fns.Map"""
+[[package.api]]
+fqn = "effects.fns.add"
+sig = "fn effects.fns.add(fs: &mut effects.fns.Fns, p: &parse.cur.P, src: &[u8], file: usize, own: bool, sig: bool, n: parse.ast.Node) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.fns.add_file"
+sig = "fn effects.fns.add_file(fs: &mut effects.fns.Fns, p: &parse.cur.P, src: &[u8], file: usize, own: bool, sig: bool) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.fns.at"
+sig = "fn effects.fns.at(fs: &effects.fns.Fns, ix: usize) -> effects.fns.Info uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.copy"
+sig = "fn effects.fns.copy(d: &effects.fns.Info) -> effects.fns.Info uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.lookup"
+sig = "fn effects.fns.lookup(fs: &effects.fns.Fns, key: &str) -> Result<Option<usize>, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.fns.mk"
+sig = "fn effects.fns.mk(f: usize, l: usize, b: usize, p: usize, h: bool, s: bool, o: bool) -> effects.fns.Info uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.name_of"
+sig = "fn effects.fns.name_of(fs: &effects.fns.Fns, ix: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.new"
+sig = "fn effects.fns.new() -> Result<effects.fns.Fns, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.none"
+sig = "fn effects.fns.none() -> effects.fns.Info uses [] panics never pub"
+[[package.api]]
+fqn = "effects.fns.uses_of"
+sig = "fn effects.fns.uses_of(fs: &effects.fns.Fns, ix: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "effects.run.report_rec"
+sig = "fn effects.run.report_rec(acc: &mut effects.walk.Acc, fs: &effects.fns.Fns, srcs: &std.vec.Vec<resolve.load.Src>, c: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.run.summary"
+sig = "fn effects.run.summary(acc: &effects.walk.Acc) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.run.walk_file"
+sig = "fn effects.run.walk_file(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], file: usize, acc: &mut effects.walk.Acc) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.tyinfo.fill"
+sig = "fn effects.tyinfo.fill(acc: &mut effects.walk.Acc, tout: &types.export.Out, fs: &effects.fns.Fns, file: usize, p: &parse.cur.P) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.Acc"
+sig = """
+type effects.walk.Acc pub
+    rep: resolve.report.Report pub
+    edges: std.vec.Vec<usize> pub
+    cs: std.vec.Vec<usize> pub
+    cu: std.vec.Vec<bool> pub
+    fnu: usize pub
+    cnt: std.vec.Vec<usize> pub
+    tix: std.vec.Vec<usize> pub
+end effects.walk.Acc"""
+[[package.api]]
+fqn = "effects.walk.Cx"
+sig = """
+type effects.walk.Cx derive [Debug, Clone, Copy, PartialEq] pub
+    fi: usize pub
+    own: bool pub
+    hasu: bool pub
+    pan: usize pub
+    inclo: bool pub
+end effects.walk.Cx"""
+[[package.api]]
+fqn = "effects.walk.acc_new"
+sig = "fn effects.walk.acc_new() -> Result<effects.walk.Acc, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.bin_at"
+sig = "fn effects.walk.bin_at(p: &parse.cur.P, src: &[u8], acc: &mut effects.walk.Acc, cx: effects.walk.Cx, n: parse.ast.Node) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.block"
+sig = "fn effects.walk.block(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, b: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.bump"
+sig = "fn effects.walk.bump(acc: &mut effects.walk.Acc, k: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.call_path"
+sig = "fn effects.walk.call_path(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, call: parse.ast.Node, callee: parse.ast.Node, e: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.callee"
+sig = "fn effects.walk.callee(fs: &effects.fns.Fns, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, line: usize, ix: usize, name: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.closure"
+sig = "fn effects.walk.closure(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, n: parse.ast.Node) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.covered"
+sig = "fn effects.walk.covered(cu: &str, eff: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.diag"
+sig = "fn effects.walk.diag(acc: &mut effects.walk.Acc, code: &str, line: usize, msg: &str, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.ex"
+sig = "fn effects.walk.ex(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, e: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.ex_list"
+sig = "fn effects.walk.ex_list(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, l: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.fn_body"
+sig = "fn effects.walk.fn_body(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, fi: usize, n: parse.ast.Node, acc: &mut effects.walk.Acc) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.get"
+sig = "fn effects.walk.get(acc: &effects.walk.Acc, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.index_at"
+sig = "fn effects.walk.index_at(p: &parse.cur.P, acc: &mut effects.walk.Acc, cx: effects.walk.Cx, tok: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.is_arith"
+sig = "fn effects.walk.is_arith(op: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.is_int_lit"
+sig = "fn effects.walk.is_int_lit(p: &parse.cur.P, src: &[u8], e: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.is_var"
+sig = "fn effects.walk.is_var(eff: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.key_of"
+sig = "fn effects.walk.key_of(st: &resolve.scope.St, name: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.pat"
+sig = "fn effects.walk.pat(p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, pt: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.reaches"
+sig = "fn effects.walk.reaches(edges: &std.vec.Vec<usize>, start: usize) -> Result<bool, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "effects.walk.stmt"
+sig = "fn effects.walk.stmt(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, cx: effects.walk.Cx, acc: &mut effects.walk.Acc, s: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "effects.walk.tix_at"
+sig = "fn effects.walk.tix_at(acc: &effects.walk.Acc, e: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.und"
+sig = "fn effects.walk.und(acc: &mut effects.walk.Acc, cx: effects.walk.Cx, which: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.under"
+sig = "fn effects.walk.under(root: &str, eff: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "effects.walk.unwrap_at"
+sig = "fn effects.walk.unwrap_at(p: &parse.cur.P, acc: &mut effects.walk.Acc, cx: effects.walk.Cx, tok: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
 
 [[package]]
 name = "emit"
 source = "path+../emit"
+hash = "sha256:b88b30a97daefc8350a7536f435742e9fa7b524b0c68b63364081611645bb355"
 deps = []
+unsafe_modules = []
+[[package.api]]
+fqn = "emit.Buf"
+sig = """
+type emit.Buf pub
+    cur: std.string.String pub
+    hoisted: std.string.String pub
+    globals: std.string.String pub
+end emit.Buf"""
+[[package.api]]
+fqn = "emit.Edge"
+sig = """
+type emit.Edge derive [Clone, Copy] pub
+    to: usize pub
+    fromblk: bool pub
+    num: usize pub
+    j: usize pub
+    v: usize pub
+end emit.Edge"""
+[[package.api]]
+fqn = "emit.Flags"
+sig = """
+type emit.Flags pub
+    write_used: bool pub
+    eprint_used: bool pub
+    ret: usize pub
+    fkey: std.string.String pub
+end emit.Flags"""
+[[package.api]]
+fqn = "emit.Flow"
+sig = """
+type emit.Flow pub
+    edges: std.vec.Vec<emit.Edge> pub
+    succ: std.vec.Vec<usize> pub
+    stk: std.vec.Vec<usize> pub
+    blocks: std.vec.Vec<std.string.String> pub
+end emit.Flow"""
+[[package.api]]
+fqn = "emit.G"
+sig = """
+type emit.G pub
+    tab: emit.Tab pub
+    lay: emit.Lay pub
+    flow: emit.Flow pub
+    buf: emit.Buf pub
+    outs: emit.Outs pub
+    misc: emit.Misc pub
+    flags: emit.Flags pub
+end emit.G"""
+[[package.api]]
+fqn = "emit.Lay"
+sig = """
+type emit.Lay pub
+    vty: std.vec.Vec<usize> pub
+    bpar: std.vec.Vec<usize> pub
+    bpty: std.vec.Vec<usize> pub
+    bpst: std.vec.Vec<usize> pub
+    reach: std.vec.Vec<bool> pub
+end emit.Lay"""
+[[package.api]]
+fqn = "emit.Misc"
+sig = """
+type emit.Misc pub
+    n: usize pub
+    nblk: usize pub
+    fidx: usize pub
+    curfromblk: bool pub
+    curnum: usize pub
+end emit.Misc"""
+[[package.api]]
+fqn = "emit.Outs"
+sig = """
+type emit.Outs pub
+    intr: std.string.String pub
+    out: std.string.String pub
+    fns: std.string.String pub
+end emit.Outs"""
+[[package.api]]
+fqn = "emit.Tab"
+sig = """
+type emit.Tab pub
+    tys: std.vec.Vec<emit.ty.Ty> pub
+    aggs: std.vec.Vec<emit.agg.Agg> pub
+    foffs: std.vec.Vec<usize> pub
+    ftys: std.vec.Vec<usize> pub
+    vars: std.vec.Vec<emit.agg.Var> pub
+end emit.Tab"""
+[[package.api]]
+fqn = "emit.agg.Agg"
+sig = """
+type emit.agg.Agg derive [Clone, Copy] pub
+    size: usize pub
+    is_enum: bool pub
+    fstart: usize pub
+    fcount: usize pub
+end emit.agg.Agg"""
+[[package.api]]
+fqn = "emit.agg.Var"
+sig = """
+type emit.agg.Var derive [Clone, Copy] pub
+    agg: usize pub
+    variant: usize pub
+    start: usize pub
+    count: usize pub
+end emit.agg.Var"""
+[[package.api]]
+fqn = "emit.agg.enum_variant"
+sig = "fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.agg.field"
+sig = "fn emit.agg.field(g: &emit.G, agg: usize, variant: usize, j: usize) -> (usize, usize) uses [] panics may pub"
+[[package.api]]
+fqn = "emit.agg.field_w"
+sig = "fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.agg.get"
+sig = "fn emit.agg.get(g: &emit.G, id: usize) -> emit.agg.Agg uses [] panics may pub"
+[[package.api]]
+fqn = "emit.agg.parse_line"
+sig = "fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.agg.push_field"
+sig = "fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.agg.push_var"
+sig = "fn emit.agg.push_var(g: &mut emit.G, agg: usize, variant: usize, start: usize, count: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.agg.size_bits"
+sig = "fn emit.agg.size_bits(g: &emit.G, id: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "emit.agg.size_of"
+sig = "fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.agg.var"
+sig = "fn emit.agg.var(g: &emit.G, agg: usize, variant: usize) -> emit.agg.Var uses [] panics may pub"
+[[package.api]]
+fqn = "emit.decl"
+sig = "fn emit.decl(g: &mut emit.G, def: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.edge"
+sig = "fn emit.edge(g: &mut emit.G, to: usize, j: usize, v: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.assemble"
+sig = "fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.block_copy"
+sig = "fn emit.func.block_copy(g: &emit.G, k: usize) -> std.string.String uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.body"
+sig = "fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.body_line"
+sig = "fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.body_text"
+sig = "fn emit.func.body_text(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.copy_str"
+sig = "fn emit.func.copy_str(s: &std.string.String) -> std.string.String uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.edge_at"
+sig = "fn emit.func.edge_at(g: &emit.G, e: usize) -> emit.Edge uses [] panics may pub"
+[[package.api]]
+fqn = "emit.func.emit_fn"
+sig = "fn emit.func.emit_fn(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.flush_block"
+sig = "fn emit.func.flush_block(g: &mut emit.G) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.header_index"
+sig = "fn emit.func.header_index(l: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.func.is_header"
+sig = "fn emit.func.is_header(l: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "emit.func.key_of"
+sig = "fn emit.func.key_of(l: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.func.phi_one"
+sig = "fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.phis"
+sig = "fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.push_bool"
+sig = "fn emit.func.push_bool(v: &mut std.vec.Vec<bool>, x: bool) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.push_param"
+sig = "fn emit.func.push_param(g: &mut emit.G, item: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.push_succs"
+sig = "fn emit.func.push_succs(g: &mut emit.G, x: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.push_usize"
+sig = "fn emit.func.push_usize(v: &mut std.vec.Vec<usize>, x: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.reach"
+sig = "fn emit.func.reach(g: &mut emit.G) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.reached"
+sig = "fn emit.func.reached(g: &emit.G, k: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "emit.func.ret_text"
+sig = "fn emit.func.ret_text(head: &str) -> &str uses [] panics may pub"
+[[package.api]]
+fqn = "emit.func.scan"
+sig = "fn emit.func.scan(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.scan_br_if"
+sig = "fn emit.func.scan_br_if(g: &mut emit.G, l: &str, cur: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.scan_def"
+sig = "fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.scan_line"
+sig = "fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.scan_params"
+sig = "fn emit.func.scan_params(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.store_key"
+sig = "fn emit.func.store_key(g: &mut emit.G, head: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.func.store_ret"
+sig = "fn emit.func.store_ret(g: &mut emit.G, head: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.func.target"
+sig = "fn emit.func.target(tok: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.func.write_params"
+sig = "fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.global"
+sig = "fn emit.global(g: &mut emit.G, def: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.abort"
+sig = "fn emit.inst.abort(g: &mut emit.G) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.addr_at"
+sig = "fn emit.inst.addr_at(g: &mut emit.G, p: usize, off: usize) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.alloca"
+sig = "fn emit.inst.alloca(g: &mut emit.G, dst: usize, ty: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.arg_text"
+sig = "fn emit.inst.arg_text(tok: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.inst.arith"
+sig = "fn emit.inst.arith(g: &mut emit.G, dst: usize, ty: usize, op: &str, mode: &str, _s1: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.bare_ptr"
+sig = "fn emit.inst.bare_ptr(g: &mut emit.G, dst: usize, p: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.begin_tmp"
+sig = "fn emit.inst.begin_tmp(g: &mut emit.G, t: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.bitcast"
+sig = "fn emit.inst.bitcast(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.bitnot"
+sig = "fn emit.inst.bitnot(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.bool_op"
+sig = "fn emit.inst.bool_op(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.call"
+sig = "fn emit.inst.call(g: &mut emit.G, dst: usize, ty: usize, rest: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.cmp"
+sig = "fn emit.inst.cmp(g: &mut emit.G, dst: usize, cc: &str, _ty: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.const_int"
+sig = "fn emit.inst.const_int(g: &mut emit.G, ty: usize, v: i128) -> usize uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.conv"
+sig = "fn emit.inst.conv(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.copy_from"
+sig = "fn emit.inst.copy_from(g: &mut emit.G, dst: usize, t: usize, x: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.decl_overflow"
+sig = "fn emit.inst.decl_overflow(g: &mut emit.G, sg: &str, op: &str, ty: usize, w: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.def_head"
+sig = "fn emit.inst.def_head(g: &mut emit.G, dst: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.edges_of"
+sig = "fn emit.inst.edges_of(g: &mut emit.G, to: usize, args: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.env_arg"
+sig = "fn emit.inst.env_arg(g: &mut emit.G, dst: usize, ty: usize, k: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.env_arg_count"
+sig = "fn emit.inst.env_arg_count(g: &mut emit.G, dst: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.eprint"
+sig = "fn emit.inst.eprint(g: &mut emit.G, data: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.extract"
+sig = "fn emit.inst.extract(g: &mut emit.G, a: usize, n: usize, off: usize, w: usize) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.fat_parts"
+sig = "fn emit.inst.fat_parts(g: &mut emit.G, data: usize) -> (usize, usize) uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.field"
+sig = "fn emit.inst.field(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.fieldaddr"
+sig = "fn emit.inst.fieldaddr(g: &mut emit.G, dst: usize, a: usize, off: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.frame"
+sig = "fn emit.inst.frame(g: &mut emit.G, dst: usize, size: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.from_bits"
+sig = "fn emit.inst.from_bits(g: &mut emit.G, dst: usize, ty: usize, x: usize, w: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.fs"
+sig = "fn emit.inst.fs(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.global"
+sig = "fn emit.inst.global(g: &mut emit.G, dst: usize, _s1: &str, args: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.heap_alloc"
+sig = "fn emit.inst.heap_alloc(g: &mut emit.G, dst: usize, n: usize, is_realloc: bool, p: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.heap_free"
+sig = "fn emit.inst.heap_free(g: &mut emit.G, p: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.icmp"
+sig = "fn emit.inst.icmp(g: &mut emit.G, dst: usize, pred: &str, ty: usize, a: usize, b: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.index_check"
+sig = "fn emit.inst.index_check(g: &mut emit.G, i: usize, len: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.inst"
+sig = "fn emit.inst.inst(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.int_text"
+sig = "fn emit.inst.int_text(g: &mut emit.G, dst: usize, t: usize, lit: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.konst"
+sig = "fn emit.inst.konst(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, lit: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.load"
+sig = "fn emit.inst.load(g: &mut emit.G, dst: usize, ty: usize, p: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.make"
+sig = "fn emit.inst.make(g: &mut emit.G, dst: usize, ty: usize, s1: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.mem_load"
+sig = "fn emit.inst.mem_load(g: &mut emit.G, dst: usize, ty: usize, p: usize, off: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.mem_store"
+sig = "fn emit.inst.mem_store(g: &mut emit.G, p: usize, off: usize, v: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.minmax"
+sig = "fn emit.inst.minmax(g: &mut emit.G, dst: usize, ty: usize, max: bool, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.name_fv"
+sig = "fn emit.inst.name_fv(g: &mut emit.G, prefix: &str, dst: usize) -> std.string.String uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.neg"
+sig = "fn emit.inst.neg(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, mode: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.pack_const"
+sig = "fn emit.inst.pack_const(g: &mut emit.G, dst: usize, s: usize, tag: bool, pay: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.pack_vid"
+sig = "fn emit.inst.pack_vid(g: &mut emit.G, dst: usize, s: usize, tagv: usize, pay: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.panic"
+sig = "fn emit.inst.panic(g: &mut emit.G, dst: usize, rest: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.payload"
+sig = "fn emit.inst.payload(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.place"
+sig = "fn emit.inst.place(g: &mut emit.G, v: usize, w: usize, n: usize, off: usize) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.pow2"
+sig = "fn emit.inst.pow2(w: usize) -> i128 uses [] panics never pub"
+[[package.api]]
+fqn = "emit.inst.ptr_add"
+sig = "fn emit.inst.ptr_add(g: &mut emit.G, dst: usize, p: usize, o: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.setfield"
+sig = "fn emit.inst.setfield(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.shift"
+sig = "fn emit.inst.shift(g: &mut emit.G, dst: usize, ty: usize, left: bool, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.static_bytes"
+sig = "fn emit.inst.static_bytes(g: &mut emit.G, dst: usize, hex: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.store"
+sig = "fn emit.inst.store(g: &mut emit.G, p: usize, v: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.tag"
+sig = "fn emit.inst.tag(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.term"
+sig = "fn emit.inst.term(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.to_bits"
+sig = "fn emit.inst.to_bits(g: &mut emit.G, fty: usize, v: usize) -> usize uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.trap"
+sig = "fn emit.inst.trap(g: &mut emit.G, cond: usize, name: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.unit_def"
+sig = "fn emit.inst.unit_def(g: &mut emit.G, dst: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.utf8_valid"
+sig = "fn emit.inst.utf8_valid(g: &mut emit.G, dst: usize, p: usize, n: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.inst.vt"
+sig = "fn emit.inst.vt(g: &emit.G, v: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.inst.wrap_opt"
+sig = "fn emit.inst.wrap_opt(g: &mut emit.G, dst: usize, ty: usize, tag: bool, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.inst.write"
+sig = "fn emit.inst.write(g: &mut emit.G, dst: usize, ty: usize, fd: usize, data: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.label"
+sig = "fn emit.label(g: &mut emit.G, num: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.line"
+sig = "fn emit.line(g: &mut emit.G, s: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.line_at"
+sig = "fn emit.line_at['a](text: &'a str, starts: &std.vec.Vec<usize>, k: usize) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.line_starts"
+sig = "fn emit.line_starts(text: &str) -> std.vec.Vec<usize> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.main"
+sig = "fn emit.main() -> () uses [alloc, env, io.console, io.fs, process] panics may pub"
+[[package.api]]
+fqn = "emit.module"
+sig = "fn emit.module(g: &mut emit.G, text: &str, entry: &str) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.new_g"
+sig = "fn emit.new_g() -> emit.G uses [] panics never pub"
+[[package.api]]
+fqn = "emit.newlab"
+sig = "fn emit.newlab(g: &mut emit.G) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.read_file"
+sig = "fn emit.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never pub"
+[[package.api]]
+fqn = "emit.reset_fn"
+sig = "fn emit.reset_fn(g: &mut emit.G) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "emit.rt.assemble"
+sig = "fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.rt.cstr"
+sig = "fn emit.rt.cstr(g: &mut emit.G, name: &str, text: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.rt.eprint_helper"
+sig = "fn emit.rt.eprint_helper(g: &mut emit.G) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.rt.errno_row"
+sig = "fn emit.rt.errno_row(k: usize) -> (u32, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "emit.rt.panic_fn"
+sig = "fn emit.rt.panic_fn(g: &mut emit.G, name: &str, msg: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.rt.write_helper"
+sig = "fn emit.rt.write_helper(g: &mut emit.G) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.tmp"
+sig = "fn emit.tmp(g: &mut emit.G) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.ty.K_AGG"
+sig = "const emit.ty.K_AGG: u32 = 5u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_BOOL"
+sig = "const emit.ty.K_BOOL: u32 = 2u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_INT"
+sig = "const emit.ty.K_INT: u32 = 1u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_OPT"
+sig = "const emit.ty.K_OPT: u32 = 6u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_PTR"
+sig = "const emit.ty.K_PTR: u32 = 3u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_REF"
+sig = "const emit.ty.K_REF: u32 = 4u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_RES"
+sig = "const emit.ty.K_RES: u32 = 7u32 pub"
+[[package.api]]
+fqn = "emit.ty.K_UNIT"
+sig = "const emit.ty.K_UNIT: u32 = 0u32 pub"
+[[package.api]]
+fqn = "emit.ty.Ty"
+sig = """
+type emit.ty.Ty derive [Clone, Copy] pub
+    kind: u32 pub
+    bits: u32 pub
+    signed: bool pub
+    mutbl: bool pub
+    a: usize pub
+    b: usize pub
+end emit.ty.Ty"""
+[[package.api]]
+fqn = "emit.ty.get"
+sig = "fn emit.ty.get(g: &emit.G, id: usize) -> emit.ty.Ty uses [] panics may pub"
+[[package.api]]
+fqn = "emit.ty.int_bits"
+sig = "fn emit.ty.int_bits(g: &emit.G, id: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "emit.ty.is_signed"
+sig = "fn emit.ty.is_signed(g: &emit.G, id: usize) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "emit.ty.lty_into"
+sig = "fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.mty_into"
+sig = "fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.parse"
+sig = "fn emit.ty.parse(g: &mut emit.G, s: &str) -> usize uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.push"
+sig = "fn emit.ty.push(g: &mut emit.G, kind: u32, bits: u32, signed: bool, mutbl: bool, a: usize, b: usize) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.ty.slot"
+sig = "fn emit.ty.slot(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.split_top"
+sig = "fn emit.ty.split_top(s: &str) -> (&str, &str) uses [] panics may pub"
+[[package.api]]
+fqn = "emit.ty.text_of"
+sig = "fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.vbits"
+sig = "fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.wlty"
+sig = "fn emit.ty.wlty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.ty.wmty"
+sig = "fn emit.ty.wmty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub"
+[[package.api]]
+fqn = "emit.util.after"
+sig = "fn emit.util.after(s: &str, n: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.after_first"
+sig = "fn emit.util.after_first['a](s: &'a str, sep: &str) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.arg_vid"
+sig = "fn emit.util.arg_vid(s: &str, k: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.ascii_at"
+sig = "fn emit.util.ascii_at(bytes: &[u8], i: usize) -> &str uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.c_escape"
+sig = "fn emit.util.c_escape(bytes: &[u8], out: &mut std.string.String) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.dec"
+sig = "fn emit.util.dec(s: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.digit"
+sig = "fn emit.util.digit(d: usize) -> &'static str uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.digit_of"
+sig = "fn emit.util.digit_of(r: i128) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.head"
+sig = "fn emit.util.head(s: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.hex_at"
+sig = "fn emit.util.hex_at(b: &[u8], i: usize) -> u8 uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.hexchar"
+sig = "fn emit.util.hexchar(d: u8) -> &'static str uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.inner"
+sig = "fn emit.util.inner(s: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.lit_i128"
+sig = "fn emit.util.lit_i128(s: &str) -> i128 uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.new_str"
+sig = "fn emit.util.new_str() -> std.string.String uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.nth"
+sig = "fn emit.util.nth['a](s: &'a str, sep: &str, k: usize) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.off"
+sig = "fn emit.util.off(tok: &str) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.open_pos"
+sig = "fn emit.util.open_pos(s: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.part"
+sig = "fn emit.util.part(s: &str, k: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.piece_at"
+sig = "fn emit.util.piece_at['a](s: &'a str, sep: &str, k: usize) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.piece_count"
+sig = "fn emit.util.piece_count(s: &str, sep: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.push_byte"
+sig = "fn emit.util.push_byte(out: &mut std.vec.Vec<u8>, c: u8) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.push_hex"
+sig = "fn emit.util.push_hex(out: &mut std.string.String, c: u8) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.push_i128"
+sig = "fn emit.util.push_i128(out: &mut std.string.String, v: i128) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.push_num"
+sig = "fn emit.util.push_num(out: &mut std.string.String, n: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.push_str"
+sig = "fn emit.util.push_str(out: &mut std.string.String, s: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.set_bool"
+sig = "fn emit.util.set_bool(v: &mut std.vec.Vec<bool>, i: usize, x: bool) -> () uses [] panics may pub"
+[[package.api]]
+fqn = "emit.util.strip_gt"
+sig = "fn emit.util.strip_gt(s: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "emit.util.unquote"
+sig = "fn emit.util.unquote(text: &str, out: &mut std.vec.Vec<u8>) -> usize uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.vec_push"
+sig = "fn emit.util.vec_push(v: &mut std.vec.Vec<usize>, x: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.vec_set"
+sig = "fn emit.util.vec_set(v: &mut std.vec.Vec<usize>, i: usize, x: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.util.vid"
+sig = "fn emit.util.vid(tok: &str) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "emit.w"
+sig = "fn emit.w(g: &mut emit.G, s: &str) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.wfrom"
+sig = "fn emit.wfrom(g: &mut emit.G, fromblk: bool, num: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.wn"
+sig = "fn emit.wn(g: &mut emit.G, n: usize) -> () uses [alloc] panics may pub"
+[[package.api]]
+fqn = "emit.wv"
+sig = "fn emit.wv(g: &mut emit.G, v: usize) -> () uses [alloc] panics may pub"
 
 [[package]]
 name = "fmt"
 source = "path+../fmt"
+hash = "sha256:9ca76be86c6985e60836153836a60adcd407a2a9fc3a26312af12ae169699f58"
 deps = ["parse"]
+unsafe_modules = []
+[[package.api]]
+fqn = "fmt.Def"
+sig = """
+type fmt.Def pub
+    kw: std.string.String pub
+    name: std.string.String pub
+    line: usize pub
+    last_line: usize pub
+    has_impls: bool pub
+end fmt.Def"""
+[[package.api]]
+fqn = "fmt.Failure"
+sig = """
+enum fmt.Failure derive [Debug, Clone, Copy, PartialEq, From] pub
+    Io(std.io.Error)
+    Alloc(alloc.alloc.AllocError)
+end fmt.Failure"""
+[[package.api]]
+fqn = "fmt.def_new"
+sig = "fn fmt.def_new(kw: std.string.String, name: std.string.String, line: usize, last_line: usize, has_impls: bool) -> fmt.Def uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.def_range"
+sig = "fn fmt.def_range(d: &fmt.Def, lines: &std.vec.Vec<std.string.String>) -> (usize, usize) uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.def_text"
+sig = "fn fmt.def_text(s: usize, e: usize, lines: &std.vec.Vec<std.string.String>) -> Result<std.string.String, fmt.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "fmt.format_source"
+sig = "fn fmt.format_source(text: &str) -> Result<std.string.String, fmt.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "fmt.group"
+sig = "fn fmt.group(kw: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.has_body"
+sig = "fn fmt.has_body(kw: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.has_impls_attr"
+sig = "fn fmt.has_impls_attr(header: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.is_end_line"
+sig = "fn fmt.is_end_line(l: &str, name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.is_kw_line"
+sig = "fn fmt.is_kw_line(l: &str, kw: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.leading_kw"
+sig = "fn fmt.leading_kw(l: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "fmt.mechanical"
+sig = "fn fmt.mechanical(src: &str) -> Result<std.vec.Vec<std.string.String>, fmt.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "fmt.name_of"
+sig = "fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "fmt.process"
+sig = "fn fmt.process(path: &str) -> Result<(), fmt.Failure> uses [alloc, io.console, io.fs] panics never pub"
+[[package.api]]
+fqn = "fmt.scan_defs"
+sig = "fn fmt.scan_defs(lines: &[std.string.String]) -> Result<std.vec.Vec<fmt.Def>, fmt.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "fmt.sort_def_indices"
+sig = "fn fmt.sort_def_indices(ds: &[fmt.Def], idxs: &mut [usize]) -> () uses [] panics never pub"
 
 [[package]]
 name = "lower"
 source = "path+../lower"
+hash = "sha256:586747df754e5999fc01cddf0f02ad20a31e0499dce0530e38ac755cc20edf8a"
 deps = ["parse", "resolve", "types"]
+unsafe_modules = []
+[[package.api]]
+fqn = "lower.chk.GEN"
+sig = "const lower.chk.GEN: usize = 4_294_967_294usize pub"
+[[package.api]]
+fqn = "lower.chk.d"
+sig = "fn lower.chk.d(o: &mut std.string.String, k: usize, ty: &str, op: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.d0"
+sig = "fn lower.chk.d0(o: &mut std.string.String, k: usize, ty: &str, op: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.d1"
+sig = "fn lower.chk.d1(o: &mut std.string.String, k: usize, ty: &str, op: &str, a: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.d2"
+sig = "fn lower.chk.d2(o: &mut std.string.String, k: usize, ty: &str, op: &str, a: usize, b: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.debug"
+sig = "fn lower.chk.debug(c: &mut lower.cx.Cx, key: &str, v: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.digits"
+sig = "fn lower.chk.digits(o: &mut std.string.String, fat: &str, bl: usize, v0: usize, k: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.enum_cmp"
+sig = "fn lower.chk.enum_cmp(env: &types.env.Env, c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx.R, ne: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.eprint"
+sig = "fn lower.chk.eprint(c: &mut lower.cx.Cx, hex: &str, len: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.eq"
+sig = "fn lower.chk.eq(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.eq_ok"
+sig = "fn lower.chk.eq_ok(ty: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.chk.fat"
+sig = "fn lower.chk.fat(c: &mut lower.cx.Cx) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.head"
+sig = "fn lower.chk.head(o: &mut std.string.String, ty: &str, suffix: &str, tail: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.is_signed"
+sig = "fn lower.chk.is_signed(ty: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.chk.is_unsigned"
+sig = "fn lower.chk.is_unsigned(ty: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.chk.l"
+sig = "fn lower.chk.l(o: &mut std.string.String, s: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.mk"
+sig = "fn lower.chk.mk(o: &mut std.string.String, k: usize, fat: &str, a: usize, b: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.nl"
+sig = "fn lower.chk.nl(o: &mut std.string.String) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.opt_cmp"
+sig = "fn lower.chk.opt_cmp(env: &types.env.Env, c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx.R, ne: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.p"
+sig = "fn lower.chk.p(o: &mut std.string.String, s: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.record"
+sig = "fn lower.chk.record(env: &types.env.Env, c: &mut lower.cx.Cx, key: &str, subs: &std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.say"
+sig = "fn lower.chk.say(o: &mut std.string.String, fat: &str, hex: &str, len: &str, k: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.str_cmp"
+sig = "fn lower.chk.str_cmp(_env: &types.env.Env, c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx.R, ne: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.text_debug"
+sig = "fn lower.chk.text_debug(c: &mut lower.cx.Cx, o: &mut std.string.String, ty: &str) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.text_enum_eq"
+sig = "fn lower.chk.text_enum_eq(env: &types.env.Env, c: &mut lower.cx.Cx, o: &mut std.string.String, key: &str, item: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.text_eq"
+sig = "fn lower.chk.text_eq(o: &mut std.string.String, ty: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.text_opt_eq"
+sig = "fn lower.chk.text_opt_eq(o: &mut std.string.String, ty: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.chk.text_str_eq"
+sig = "fn lower.chk.text_str_eq(c: &mut lower.cx.Cx, o: &mut std.string.String) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.chk.v"
+sig = "fn lower.chk.v(o: &mut std.string.String, k: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.Cx"
+sig = """
+type lower.cx.Cx pub
+    ar: types.ty.Arena pub
+    tc: types.chk.Ctx pub
+    g: lower.cx.Glob pub
+    v: lower.cx.Vs pub
+    lp: lower.cx.Lp pub
+    s: lower.cx.Sc pub
+end lower.cx.Cx"""
+[[package.api]]
+fqn = "lower.cx.Glob"
+sig = """
+type lower.cx.Glob pub
+    itm: std.vec.Vec<usize> pub
+    sbs: std.vec.Vec<std.vec.Vec<usize>> pub
+    rts: std.vec.Vec<usize> pub
+    aggs: std.vec.Vec<usize> pub
+    nms: std.vec.Vec<std.string.String> pub
+    tx: std.vec.Vec<std.string.String> pub
+    oks: std.vec.Vec<bool> pub
+    tps: std.vec.Vec<usize> pub
+end lower.cx.Glob"""
+[[package.api]]
+fqn = "lower.cx.Lp"
+sig = """
+type lower.cx.Lp pub
+    head: usize pub
+    exit: usize pub
+    base: usize pub
+    brk: usize pub
+    ks: std.vec.Vec<usize> pub
+end lower.cx.Lp"""
+[[package.api]]
+fqn = "lower.cx.R"
+sig = """
+type lower.cx.R derive [Clone, Copy] pub
+    v: usize pub
+    t: usize pub
+end lower.cx.R"""
+[[package.api]]
+fqn = "lower.cx.Sc"
+sig = """
+type lower.cx.Sc pub
+    cur: usize pub
+    term: bool pub
+    file: usize pub
+    ret_t: usize pub
+    unsup: std.string.String pub
+    peek: bool pub
+end lower.cx.Sc"""
+[[package.api]]
+fqn = "lower.cx.Sl"
+sig = """
+type lower.cx.Sl pub
+    names: std.vec.Vec<std.string.String> pub
+    tys: std.vec.Vec<usize> pub
+    slotf: std.vec.Vec<bool> pub
+    bor: std.vec.Vec<std.string.String> pub
+    own: std.vec.Vec<usize> pub
+    flag: std.vec.Vec<usize> pub
+    cl: std.vec.Vec<usize> pub
+end lower.cx.Sl"""
+[[package.api]]
+fqn = "lower.cx.Vs"
+sig = """
+type lower.cx.Vs pub
+    subst: std.vec.Vec<usize> pub
+    sl: lower.cx.Sl pub
+    vty: std.vec.Vec<std.string.String> pub
+    hdr: std.vec.Vec<std.string.String> pub
+    lines: std.vec.Vec<std.string.String> pub
+    lblk: std.vec.Vec<usize> pub
+    vals: std.vec.Vec<usize> pub
+    mutf: std.vec.Vec<bool> pub
+end lower.cx.Vs"""
+[[package.api]]
+fqn = "lower.cx.bind_vals"
+sig = "fn lower.cx.bind_vals(c: &mut lower.cx.Cx, ks: &std.vec.Vec<usize>, vs: &std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.blk"
+sig = "fn lower.cx.blk(c: &mut lower.cx.Cx, ps: &std.vec.Vec<usize>) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.cat2"
+sig = "fn lower.cx.cat2(a: &str, b: &str) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.copy_u"
+sig = "fn lower.cx.copy_u(xs: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.cur_vals"
+sig = "fn lower.cx.cur_vals(c: &lower.cx.Cx, ks: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.dec"
+sig = "fn lower.cx.dec(v: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.def"
+sig = "fn lower.cx.def(c: &mut lower.cx.Cx, ty: &str, op: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.def1"
+sig = "fn lower.cx.def1(c: &mut lower.cx.Cx, ty: &str, pre: &str, v: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.depth"
+sig = "fn lower.cx.depth(c: &lower.cx.Cx) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.emit"
+sig = "fn lower.cx.emit(c: &mut lower.cx.Cx, line: std.string.String) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.fail"
+sig = "fn lower.cx.fail(c: &mut lower.cx.Cx, why: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.find"
+sig = "fn lower.cx.find(c: &lower.cx.Cx, name: &str) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.cx.finish"
+sig = "fn lower.cx.finish(c: &mut lower.cx.Cx, op: std.string.String) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.fresh_vals"
+sig = "fn lower.cx.fresh_vals(c: &mut lower.cx.Cx, ks: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.get_val"
+sig = "fn lower.cx.get_val(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.goto"
+sig = "fn lower.cx.goto(c: &mut lower.cx.Cx, b: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.is_bor"
+sig = "fn lower.cx.is_bor(c: &lower.cx.Cx, name: &str) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "lower.cx.is_slot"
+sig = "fn lower.cx.is_slot(c: &lower.cx.Cx, k: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.item_at"
+sig = "fn lower.cx.item_at(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.lt"
+sig = "fn lower.cx.lt(a: &str, b: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.mlist"
+sig = "fn lower.cx.mlist(c: &lower.cx.Cx, base: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.mlist_in"
+sig = "fn lower.cx.mlist_in(c: &lower.cx.Cx, base: usize, names: &std.vec.Vec<std.string.String>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.cx.name_of"
+sig = "fn lower.cx.name_of(c: &lower.cx.Cx, k: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.new"
+sig = "fn lower.cx.new(ar: types.ty.Arena, tc: types.chk.Ctx) -> Result<lower.cx.Cx, resolve.Failure> uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.newval"
+sig = "fn lower.cx.newval(c: &mut lower.cx.Cx, ty: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.own"
+sig = "fn lower.cx.own(s: &str) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.push_local"
+sig = "fn lower.cx.push_local(c: &mut lower.cx.Cx, name: &str, v: usize, m: bool, t: usize, slot: bool) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.cx.reset"
+sig = "fn lower.cx.reset(c: &mut lower.cx.Cx) -> Result<(), resolve.Failure> uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.ret_at"
+sig = "fn lower.cx.ret_at(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.set_val"
+sig = "fn lower.cx.set_val(c: &mut lower.cx.Cx, k: usize, v: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.sl_new"
+sig = "fn lower.cx.sl_new() -> lower.cx.Sl uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.subs_at"
+sig = "fn lower.cx.subs_at(c: &lower.cx.Cx, k: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.target"
+sig = "fn lower.cx.target(b: usize, args: &std.vec.Vec<usize>) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.trunc_to"
+sig = "fn lower.cx.trunc_to(c: &mut lower.cx.Cx, mark: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.tyof"
+sig = "fn lower.cx.tyof(c: &lower.cx.Cx, v: usize) -> std.string.String uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.tyof_t"
+sig = "fn lower.cx.tyof_t(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.cx.vlist"
+sig = "fn lower.cx.vlist(vs: &std.vec.Vec<usize>) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.vs"
+sig = "fn lower.cx.vs(v: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.cx.vs_new"
+sig = "fn lower.cx.vs_new() -> lower.cx.Vs uses [] panics never pub"
+[[package.api]]
+fqn = "lower.drop.arm_head"
+sig = "fn lower.drop.arm_head(env: &types.env.Env, c: &mut lower.cx.Cx, own_scrut: bool, bound: bool, sv: usize, t: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.br"
+sig = "fn lower.drop.br(c: &mut lower.cx.Cx, b: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.drop.elems"
+sig = "fn lower.drop.elems(env: &types.env.Env, c: &mut lower.cx.Cx, pv: usize, v: usize, et: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.exit"
+sig = "fn lower.drop.exit(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], k: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.flag_of"
+sig = "fn lower.drop.flag_of(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.drop.fld"
+sig = "fn lower.drop.fld(c: &mut lower.cx.Cx, v: usize, ty: &str, offs: &[usize], j: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.drop.mark"
+sig = "fn lower.drop.mark(c: &mut lower.cx.Cx, k: usize, fl: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.moved"
+sig = "fn lower.drop.moved(c: &mut lower.cx.Cx, k: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.owns"
+sig = "fn lower.drop.owns(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.owns_in"
+sig = "fn lower.drop.owns_in(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize, seen: &mut std.vec.Vec<usize>) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.pre"
+sig = "fn lower.drop.pre(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.put"
+sig = "fn lower.drop.put(c: &mut lower.cx.Cx, k: usize, id: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.set"
+sig = "fn lower.drop.set(c: &mut lower.cx.Cx, fl: usize, on: bool) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.drop.temp_scrut"
+sig = "fn lower.drop.temp_scrut(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, node: usize, t: usize) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.drop.value"
+sig = "fn lower.drop.value(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, t: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.arm_body"
+sig = "fn lower.expr.arm_body(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], body: usize, t: usize, rty: &str, ks: &std.vec.Vec<usize>, saved: &std.vec.Vec<usize>, jb: usize, mark: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.assign"
+sig = "fn lower.expr.assign(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, stmt: bool) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.bin"
+sig = "fn lower.expr.bin(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.bind_join"
+sig = "fn lower.expr.bind_join(c: &mut lower.cx.Cx, rty: &str, ks: &std.vec.Vec<usize>, jps: &std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.block"
+sig = "fn lower.expr.block(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], l: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.br_if"
+sig = "fn lower.expr.br_if(c: &mut lower.cx.Cx, cond: usize, tb: usize, fb: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.br_to"
+sig = "fn lower.expr.br_to(c: &mut lower.cx.Cx, b: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.call"
+sig = "fn lower.expr.call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.call_named"
+sig = "fn lower.expr.call_named(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, n: parse.ast.Node, name: &str, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.chr_val"
+sig = "fn lower.expr.chr_val(src: &[u8], a: usize, b: usize) -> (usize, bool) uses [] panics may pub"
+[[package.api]]
+fqn = "lower.expr.coerce_shared"
+sig = "fn lower.expr.coerce_shared(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, j: usize, v: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.dotted"
+sig = "fn lower.expr.dotted['a](p: &parse.cur.P, src: &'a [u8], node: usize) -> (&'a str, bool) uses [] panics may pub"
+[[package.api]]
+fqn = "lower.expr.dummy"
+sig = "fn lower.expr.dummy(c: &mut lower.cx.Cx, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.end_locals"
+sig = "fn lower.expr.end_locals(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], mark: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.enqueue"
+sig = "fn lower.expr.enqueue(c: &mut lower.cx.Cx, key: &str, item1: usize, subs: std.vec.Vec<usize>, ret: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.expr"
+sig = "fn lower.expr.expr(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, want: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.faddr_chain"
+sig = "fn lower.expr.faddr_chain(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], node: usize) -> Result<(usize, usize, bool, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.field"
+sig = "fn lower.expr.field(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.field_src"
+sig = "fn lower.expr.field_src(v: usize, off: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.field_store"
+sig = "fn lower.expr.field_store(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], k: usize, fname: &str, rhs: usize, lt: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.from_src"
+sig = "fn lower.expr.from_src(nm: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.getmut_match"
+sig = "fn lower.expr.getmut_match(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<(lower.cx.R, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.hdr_of"
+sig = "fn lower.expr.hdr_of(env: &types.env.Env, c: &mut lower.cx.Cx, name: &str) -> Result<(usize, usize, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.ifx"
+sig = "fn lower.expr.ifx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.is_assign"
+sig = "fn lower.expr.is_assign(p: &parse.cur.P, e: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.is_iter_name"
+sig = "fn lower.expr.is_iter_name(p: &parse.cur.P, src: &[u8], tok: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.is_widen"
+sig = "fn lower.expr.is_widen(nty: &str, nm: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.is_wrap_op"
+sig = "fn lower.expr.is_wrap_op(m: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.is_wrapping"
+sig = "fn lower.expr.is_wrapping(m: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.jargs"
+sig = "fn lower.expr.jargs(c: &lower.cx.Cx, rty: &str, res: usize, ks: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.join_params"
+sig = "fn lower.expr.join_params(c: &mut lower.cx.Cx, rty: &str, ks: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.jump"
+sig = "fn lower.expr.jump(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], is_break: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.last_seg"
+sig = "fn lower.expr.last_seg(name: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.letx"
+sig = "fn lower.expr.letx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], sn: parse.ast.Node) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.lit"
+sig = "fn lower.expr.lit(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.loopx"
+sig = "fn lower.expr.loopx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.matchint"
+sig = "fn lower.expr.matchint(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, sc: lower.cx.R, base: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.matchx"
+sig = "fn lower.expr.matchx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.mcall"
+sig = "fn lower.expr.mcall(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.mut_recv_root"
+sig = "fn lower.expr.mut_recv_root(env: &types.env.Env, c: &lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, n: parse.ast.Node) -> Result<(std.string.String, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.no_body"
+sig = "fn lower.expr.no_body(env: &types.env.Env, item: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.path"
+sig = "fn lower.expr.path(env: &types.env.Env, c: &mut lower.cx.Cx, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.retx"
+sig = "fn lower.expr.retx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.scan"
+sig = "fn lower.expr.scan(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, out: &mut std.vec.Vec<std.string.String>, bor: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.scan_arms"
+sig = "fn lower.expr.scan_arms(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], l: usize, out: &mut std.vec.Vec<std.string.String>, bor: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.scan_field_root"
+sig = "fn lower.expr.scan_field_root(env: &types.env.Env, c: &mut lower.cx.Cx, name: &str, out: &mut std.vec.Vec<std.string.String>) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.scan_list"
+sig = "fn lower.expr.scan_list(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], l: usize, out: &mut std.vec.Vec<std.string.String>, bor: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.seg_count"
+sig = "fn lower.expr.seg_count(name: &str) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.expr.self_chain"
+sig = "fn lower.expr.self_chain['a](p: &parse.cur.P, src: &'a [u8], recv: usize, meth_tok: usize) -> (&'a str, bool) uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.set_mut"
+sig = "fn lower.expr.set_mut(c: &mut lower.cx.Cx, k: usize, m: bool) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.shortc"
+sig = "fn lower.expr.shortc(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, is_or: bool) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.split2"
+sig = "fn lower.expr.split2(name: &str) -> (&str, &str) uses [] panics may pub"
+[[package.api]]
+fqn = "lower.expr.split3"
+sig = "fn lower.expr.split3(name: &str) -> (&str, &str, &str) uses [] panics may pub"
+[[package.api]]
+fqn = "lower.expr.structlit"
+sig = "fn lower.expr.structlit(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.sync"
+sig = "fn lower.expr.sync(c: &mut lower.cx.Cx) -> Result<(), resolve.Failure> uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.trunc"
+sig = "fn lower.expr.trunc(c: &mut lower.cx.Cx, mark: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "lower.expr.two"
+sig = "fn lower.expr.two(a: usize, b: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.tyof"
+sig = "fn lower.expr.tyof(c: &mut lower.cx.Cx, e: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.unary"
+sig = "fn lower.expr.unary(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.unesc"
+sig = "fn lower.expr.unesc(src: &[u8], a: usize, b: usize) -> Result<(std.string.String, usize, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.unit"
+sig = "fn lower.expr.unit(c: &mut lower.cx.Cx) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.expr.vec_field_call"
+sig = "fn lower.expr.vec_field_call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, name: &str, args: usize, t: usize) -> Result<(lower.cx.R, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.vec_slice_get"
+sig = "fn lower.expr.vec_slice_get(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], e: usize, n: parse.ast.Node, t: usize) -> Result<(lower.cx.R, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.vec_val_call"
+sig = "fn lower.expr.vec_val_call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], fqn: &str, k: usize, fname: &str, args: usize, t: usize) -> Result<(lower.cx.R, bool), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.whilex"
+sig = "fn lower.expr.whilex(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.wrapping"
+sig = "fn lower.expr.wrapping(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], rv: &str, meth: &str, args: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.expr.wrapping_field"
+sig = "fn lower.expr.wrapping_field(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], names: (&str, &str, &str), args: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.fs.close"
+sig = "fn lower.fs.close(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], k: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.fs.close_at"
+sig = "fn lower.fs.close_at(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.fs.read_to_end"
+sig = "fn lower.fs.read_to_end(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.fs.set_close"
+sig = "fn lower.fs.set_close(c: &mut lower.cx.Cx, k: usize, node: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.fs.withx"
+sig = "fn lower.fs.withx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.func.body_text"
+sig = "fn lower.func.body_text(c: &lower.cx.Cx) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.func.lower_item"
+sig = "fn lower.func.lower_item(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, key: &str, subs: &std.vec.Vec<usize>, ret0: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.func.record"
+sig = "fn lower.func.record(c: &mut lower.cx.Cx, text: &str, why: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.inst.args_of"
+sig = "fn lower.inst.args_of(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, item: usize, n: parse.ast.Node) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.decl_ret"
+sig = "fn lower.inst.decl_ret(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.has_param"
+sig = "fn lower.inst.has_param(c: &lower.cx.Cx, t: usize) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "lower.inst.is_generic"
+sig = "fn lower.inst.is_generic(env: &types.env.Env, c: &lower.cx.Cx, item: usize) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "lower.inst.is_sig"
+sig = "fn lower.inst.is_sig(env: &types.env.Env, item: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.inst.key"
+sig = "fn lower.inst.key(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, subs: &std.vec.Vec<usize>) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.lookup"
+sig = "fn lower.inst.lookup(c: &lower.cx.Cx, no: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.inst.matchp"
+sig = "fn lower.inst.matchp(c: &mut lower.cx.Cx, decl: usize, act: usize, out: &mut std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.method_args"
+sig = "fn lower.inst.method_args(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, item: usize, rt: usize, args: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.names_of"
+sig = "fn lower.inst.names_of(c: &lower.cx.Cx, cp: &parse.cur.P, src: &[u8], tn: usize, d: usize, out: &mut std.vec.Vec<std.string.String>, nos: &mut std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.ret_of"
+sig = "fn lower.inst.ret_of(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, subs: &std.vec.Vec<usize>) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.sig_ty"
+sig = "fn lower.inst.sig_ty(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, j: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.sorted"
+sig = "fn lower.inst.sorted(pairs: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.inst.subst"
+sig = "fn lower.inst.subst(c: &mut lower.cx.Cx, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.io.print_line"
+sig = "fn lower.io.print_line(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.loops.args"
+sig = "fn lower.loops.args(c: &lower.cx.Cx, ks: &std.vec.Vec<usize>, extra: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.bin"
+sig = "fn lower.loops.bin(c: &mut lower.cx.Cx, ty: &str, op: &str, a: usize, b: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.blk2"
+sig = "fn lower.loops.blk2(c: &mut lower.cx.Cx, ld: &std.vec.Vec<usize>, sv: &std.vec.Vec<usize>) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.br"
+sig = "fn lower.loops.br(c: &mut lower.cx.Cx, b: usize, a: &std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.brif"
+sig = "fn lower.loops.brif(c: &mut lower.cx.Cx, cond: usize, b1: usize, a1: &std.vec.Vec<usize>, b2: usize, a2: &std.vec.Vec<usize>) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.fld"
+sig = "fn lower.loops.fld(c: &mut lower.cx.Cx, ty: &str, v: usize, off: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.forsplit"
+sig = "fn lower.loops.forsplit(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, loc: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.loops.forvec"
+sig = "fn lower.loops.forvec(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, by_ref: bool, hv: usize, hbt: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.loops.forvec_path"
+sig = "fn lower.loops.forvec_path(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, bname: &str) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.loops.forx"
+sig = "fn lower.loops.forx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.loops.ld8"
+sig = "fn lower.loops.ld8(c: &mut lower.cx.Cx, a: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.make2"
+sig = "fn lower.loops.make2(c: &mut lower.cx.Cx, ty: &str, a: usize, b: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.mk"
+sig = "fn lower.loops.mk(c: &mut lower.cx.Cx, lead: usize, ks: &std.vec.Vec<usize>) -> Result<(std.vec.Vec<usize>, std.vec.Vec<usize>), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.none_of"
+sig = "fn lower.loops.none_of(c: &mut lower.cx.Cx, rt: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.un"
+sig = "fn lower.loops.un(c: &mut lower.cx.Cx, ty: &str, op: &str, a: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.loops.vv"
+sig = "fn lower.loops.vv(n: usize, a: usize, b: usize, d: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.opt.Binds"
+sig = """
+type lower.opt.Binds pub
+    names: std.vec.Vec<std.string.String> pub
+    vals: std.vec.Vec<usize> pub
+    tys: std.vec.Vec<usize> pub
+end lower.opt.Binds"""
+[[package.api]]
+fqn = "lower.opt.bind"
+sig = "fn lower.opt.bind(env: &types.env.Env, c: &mut lower.cx.Cx, name: &str, v: usize, m: bool, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.binds_new"
+sig = "fn lower.opt.binds_new() -> lower.opt.Binds uses [] panics never pub"
+[[package.api]]
+fqn = "lower.opt.bref_ref"
+sig = "fn lower.opt.bref_ref(env: &types.env.Env, c: &mut lower.cx.Cx, bv: usize, pt: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.const_value"
+sig = "fn lower.opt.const_value(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.ctor"
+sig = "fn lower.opt.ctor(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, item: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.deref_ty"
+sig = "fn lower.opt.deref_ty(c: &lower.cx.Cx, t: usize) -> (usize, bool, bool) uses [] panics never pub"
+[[package.api]]
+fqn = "lower.opt.deref_val"
+sig = "fn lower.opt.deref_val(env: &types.env.Env, c: &mut lower.cx.Cx, r: lower.cx.R) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.faddr_src"
+sig = "fn lower.opt.faddr_src(v: usize, off: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.opt.field"
+sig = "fn lower.opt.field(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, bt: usize, name: &str, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.field_addr"
+sig = "fn lower.opt.field_addr(env: &types.env.Env, c: &mut lower.cx.Cx, bv: usize, bt: usize, name: &str, fty: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.field_addr_m"
+sig = "fn lower.opt.field_addr_m(env: &types.env.Env, c: &mut lower.cx.Cx, bv: usize, bt: usize, name: &str, fty: usize, mutable: bool) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.from_variant"
+sig = "fn lower.opt.from_variant(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, srcty: &str) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.kind"
+sig = "fn lower.opt.kind(env: &types.env.Env, item: usize) -> usize uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.opt.local_val"
+sig = "fn lower.opt.local_val(env: &types.env.Env, c: &mut lower.cx.Cx, k: usize, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.nested"
+sig = "fn lower.opt.nested(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], sp: parse.ast.Node, pv: usize, pt: usize, out: &mut lower.opt.Binds) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.optmatch"
+sig = "fn lower.opt.optmatch(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, sc0: lower.cx.R, sloc: usize, slin: bool) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.owner_k"
+sig = "fn lower.opt.owner_k(vname: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.opt.recv_value"
+sig = "fn lower.opt.recv_value(env: &types.env.Env, c: &mut lower.cx.Cx, r: lower.cx.R, want_ref: bool, want_mut: bool) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.refty"
+sig = "fn lower.opt.refty(mutable: bool, t: &str) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.opt.tryx"
+sig = "fn lower.opt.tryx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.two_op"
+sig = "fn lower.opt.two_op(op: &str, a: usize, b: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.opt.unit_variant"
+sig = "fn lower.opt.unit_variant(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.user_method"
+sig = "fn lower.opt.user_method(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], item: usize, recv_node: usize, loc: usize, args: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.opt.wrap_ref"
+sig = "fn lower.opt.wrap_ref(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, pt: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.arm_consume"
+sig = "fn lower.own.arm_consume(c: &mut lower.cx.Cx, sloc: usize, slin: bool, noncopy: bool, wild: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.declare"
+sig = "fn lower.own.declare(env: &types.env.Env, c: &mut lower.cx.Cx, k: usize, t: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.derives"
+sig = "fn lower.own.derives(env: &types.env.Env, item: usize, want: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.own.emit"
+sig = "fn lower.own.emit(c: &mut lower.cx.Cx, k: usize, kind: &str) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.enter_ty"
+sig = "fn lower.own.enter_ty(c: &mut lower.cx.Cx, f: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.own.id"
+sig = "fn lower.own.id(c: &lower.cx.Cx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.own.is_copy"
+sig = "fn lower.own.is_copy(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.is_linear"
+sig = "fn lower.own.is_linear(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize, seen: &mut std.vec.Vec<usize>) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.item_linear"
+sig = "fn lower.own.item_linear(env: &types.env.Env, item: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.own.linear"
+sig = "fn lower.own.linear(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.own.scrut_loc"
+sig = "fn lower.own.scrut_loc(c: &lower.cx.Cx, p: &parse.cur.P, src: &[u8], node: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.own.set"
+sig = "fn lower.own.set(c: &mut lower.cx.Cx, k: usize, id: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.pat.bind"
+sig = "fn lower.pat.bind(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], pn: usize, v: usize, t: usize, m: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.pat.bind_ty"
+sig = "fn lower.pat.bind_ty(c: &mut lower.cx.Cx, through: bool, mutable: bool, sub_t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.pat.field_val"
+sig = "fn lower.pat.field_val(env: &types.env.Env, c: &mut lower.cx.Cx, base: usize, through: bool, mutable: bool, off: usize, sub_t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.agg_elem"
+sig = "fn lower.std_calls.agg_elem(env: &types.env.Env, c: &lower.cx.Cx, et: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.std_calls.call"
+sig = "fn lower.std_calls.call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, fqn: &str) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.call1"
+sig = "fn lower.std_calls.call1(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, fqn: &str) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.has_fn"
+sig = "fn lower.std_calls.has_fn(fqn: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.std_calls.has_fn1"
+sig = "fn lower.std_calls.has_fn1(fqn: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.std_calls.has_method"
+sig = "fn lower.std_calls.has_method(fqn: &str) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.ld8"
+sig = "fn lower.std_calls.ld8(c: &mut lower.cx.Cx, p: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.std_calls.method"
+sig = "fn lower.std_calls.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, rty: usize, vs: &std.vec.Vec<usize>, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.num_call"
+sig = "fn lower.std_calls.num_call(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, nop: &str, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.num_op"
+sig = "fn lower.std_calls.num_op(fqn: &str) -> &'static str uses [] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.num_parts"
+sig = "fn lower.std_calls.num_parts(fqn: &str) -> (&str, &str) uses [] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.recv_call"
+sig = "fn lower.std_calls.recv_call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], fqn: &str, recv_node: usize, loc: usize, args: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.slice_contains"
+sig = "fn lower.std_calls.slice_contains(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.slice_get"
+sig = "fn lower.std_calls.slice_get(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, last: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.slice_get_hdr"
+sig = "fn lower.std_calls.slice_get_hdr(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, last: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.slice_get_in"
+sig = "fn lower.std_calls.slice_get_in(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, last: bool, mode: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.slice_sub"
+sig = "fn lower.std_calls.slice_sub(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.str_ends_with"
+sig = "fn lower.std_calls.str_ends_with(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.str_eq_inline"
+sig = "fn lower.std_calls.str_eq_inline(c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx.R, ne: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.std_calls.unwrap_or"
+sig = "fn lower.std_calls.unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.std_calls.val_of"
+sig = "fn lower.std_calls.val_of(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, rty: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.as_str"
+sig = "fn lower.str.as_str(env: &types.env.Env, c: &mut lower.cx.Cx, h: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.bh"
+sig = "fn lower.str.bh(o: &mut std.string.String, b: usize, ps: &str) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.str.enc"
+sig = "fn lower.str.enc(o: &mut std.string.String, k: &mut usize, base: usize, n: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.from_str"
+sig = "fn lower.str.from_str(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.method"
+sig = "fn lower.str.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, vs: &std.vec.Vec<usize>, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.op2"
+sig = "fn lower.str.op2(op: &str, a: usize, b: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.str.push_char_text"
+sig = "fn lower.str.push_char_text(o: &mut std.string.String, fq: &str, key: &str, rt: &str) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.push_str"
+sig = "fn lower.str.push_str(env: &types.env.Env, c: &mut lower.cx.Cx, h: usize, text: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.push_u64_text"
+sig = "fn lower.str.push_u64_text(o: &mut std.string.String, fq: &str, key: &str, rt: &str) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.str.pv"
+sig = "fn lower.str.pv(s: &mut std.string.String, k: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.str.row"
+sig = "fn lower.str.row(o: &mut std.string.String, k: &mut usize, ty: &str, op: &str) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.agg_line"
+sig = "fn lower.tup.agg_line(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, id: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.bind"
+sig = "fn lower.tup.bind(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], pn: usize, v: usize, t: usize, m: bool) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.item"
+sig = "fn lower.tup.item(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.make"
+sig = "fn lower.tup.make(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.name"
+sig = "fn lower.tup.name(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.reg"
+sig = "fn lower.tup.reg(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize, base: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tup.text"
+sig = "fn lower.tup.text(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.BREF"
+sig = "const lower.tyk.BREF: usize = 1_999_999_999usize pub"
+[[package.api]]
+fqn = "lower.tyk.FAT"
+sig = "const lower.tyk.FAT: usize = 4_294_967_295usize pub"
+[[package.api]]
+fqn = "lower.tyk.INS"
+sig = "const lower.tyk.INS: usize = 2_500_000_000usize pub"
+[[package.api]]
+fqn = "lower.tyk.Lay"
+sig = """
+type lower.tyk.Lay pub
+    size: usize pub
+    align: usize pub
+    offs: std.vec.Vec<usize> pub
+    vlens: std.vec.Vec<usize> pub
+end lower.tyk.Lay"""
+[[package.api]]
+fqn = "lower.tyk.TUP"
+sig = "const lower.tyk.TUP: usize = 2_000_000_000usize pub"
+[[package.api]]
+fqn = "lower.tyk.VEC"
+sig = "const lower.tyk.VEC: usize = 4_294_967_294usize pub"
+[[package.api]]
+fqn = "lower.tyk.VECO"
+sig = "const lower.tyk.VECO: usize = 1_000_000_000usize pub"
+[[package.api]]
+fqn = "lower.tyk.agg_body"
+sig = "fn lower.tyk.agg_body(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, id: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.agg_id"
+sig = "fn lower.tyk.agg_id(c: &mut lower.cx.Cx, item: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.agg_line"
+sig = "fn lower.tyk.agg_line(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, id: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.agg_lines"
+sig = "fn lower.tyk.agg_lines(env: &types.env.Env, c: &mut lower.cx.Cx) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.at"
+sig = "fn lower.tyk.at(xs: &[usize], i: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.bref_text"
+sig = "fn lower.tyk.bref_text(c: &mut lower.cx.Cx) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.enter"
+sig = "fn lower.tyk.enter(c: &mut lower.cx.Cx, item: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.field_index"
+sig = "fn lower.tyk.field_index(env: &types.env.Env, item: usize, name: &str) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.field_names"
+sig = "fn lower.tyk.field_names(env: &types.env.Env, item: usize) -> Result<std.vec.Vec<std.string.String>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.field_ty"
+sig = "fn lower.tyk.field_ty(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, name: &str) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.fty"
+sig = "fn lower.tyk.fty(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], file: usize, gl: usize, tn: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.int_bytes"
+sig = "fn lower.tyk.int_bytes(name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.is_fat_ty"
+sig = "fn lower.tyk.is_fat_ty(c: &lower.cx.Cx, t: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.is_generic_adt"
+sig = "fn lower.tyk.is_generic_adt(env: &types.env.Env, c: &lower.cx.Cx, f: usize) -> bool uses [] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.is_opt_scalar"
+sig = "fn lower.tyk.is_opt_scalar(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.is_vec"
+sig = "fn lower.tyk.is_vec(env: &types.env.Env, item: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.is_vec_ty"
+sig = "fn lower.tyk.is_vec_ty(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.item_fqn"
+sig = "fn lower.tyk.item_fqn(env: &types.env.Env, item: usize) -> std.string.String uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.key_of"
+sig = "fn lower.tyk.key_of(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize, item: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.kind_word"
+sig = "fn lower.tyk.kind_word(k: types.ty.K) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.layout"
+sig = "fn lower.tyk.layout(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize) -> Result<lower.tyk.Lay, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.leave"
+sig = "fn lower.tyk.leave(c: &mut lower.cx.Cx, saved: std.vec.Vec<usize>) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.nvariants"
+sig = "fn lower.tyk.nvariants(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.plain_enum"
+sig = "fn lower.tyk.plain_enum(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.prim_size"
+sig = "fn lower.tyk.prim_size(t: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.real_item"
+sig = "fn lower.tyk.real_item(c: &lower.cx.Cx, item: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.ref_agg"
+sig = "fn lower.tyk.ref_agg(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.ref_scalar"
+sig = "fn lower.tyk.ref_scalar(c: &lower.cx.Cx, t: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "lower.tyk.size_of"
+sig = "fn lower.tyk.size_of(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<(usize, usize), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.src"
+sig = "fn lower.tyk.src(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.text"
+sig = "fn lower.tyk.text(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.up"
+sig = "fn lower.tyk.up(x: usize, a: usize) -> usize uses [] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.variant_index"
+sig = "fn lower.tyk.variant_index(env: &types.env.Env, item: usize, name: &str) -> Result<usize, resolve.Failure> uses [] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.vec_item"
+sig = "fn lower.tyk.vec_item(env: &types.env.Env, c: &mut lower.cx.Cx, f: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.tyk.why"
+sig = "fn lower.tyk.why(env: &types.env.Env, c: &lower.cx.Cx, f: usize) -> Result<std.string.String, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.arith"
+sig = "fn lower.vec.arith(c: &mut lower.cx.Cx, op: &str, a: usize, b: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.call"
+sig = "fn lower.vec.call(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, rty: usize, vs: &std.vec.Vec<usize>, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.elem"
+sig = "fn lower.vec.elem(c: &lower.cx.Cx, vt: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "lower.vec.elem_addr"
+sig = "fn lower.vec.elem_addr(c: &mut lower.cx.Cx, p1: usize, idx: usize, szc: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.exit_drops"
+sig = "fn lower.vec.exit_drops(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], hi: usize, lo: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.exit_scope"
+sig = "fn lower.vec.exit_scope(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], hi: usize, lo: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.free_hdr"
+sig = "fn lower.vec.free_hdr(c: &mut lower.cx.Cx, slot: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.free_slot"
+sig = "fn lower.vec.free_slot(env: &types.env.Env, c: &mut lower.cx.Cx, slot: usize, t: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.gen"
+sig = "fn lower.vec.gen(env: &types.env.Env, c: &mut lower.cx.Cx, key: &str, subs: &std.vec.Vec<usize>, ret: usize) -> Result<(), resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.index"
+sig = "fn lower.vec.index(env: &types.env.Env, c: &mut lower.cx.Cx, recv: usize, elem: usize, idx: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.index_expr"
+sig = "fn lower.vec.index_expr(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.is_hdr"
+sig = "fn lower.vec.is_hdr(env: &types.env.Env, c: &lower.cx.Cx, t: usize) -> bool uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.len"
+sig = "fn lower.vec.len(env: &types.env.Env, c: &mut lower.cx.Cx, recv: usize, empty_q: bool, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.load_hdr"
+sig = "fn lower.vec.load_hdr(env: &types.env.Env, c: &mut lower.cx.Cx, slot: usize, t: usize, take: bool) -> Result<usize, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.load_ptr"
+sig = "fn lower.vec.load_ptr(c: &mut lower.cx.Cx, p: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.load_usize"
+sig = "fn lower.vec.load_usize(c: &mut lower.cx.Cx, p: usize, off: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.method"
+sig = "fn lower.vec.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, rty: usize, vs: &std.vec.Vec<usize>, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.new"
+sig = "fn lower.vec.new(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.owns_elems"
+sig = "fn lower.vec.owns_elems(env: &types.env.Env, c: &mut lower.cx.Cx, t: usize) -> Result<bool, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.padd"
+sig = "fn lower.vec.padd(c: &mut lower.cx.Cx, p: usize, off: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.pop"
+sig = "fn lower.vec.pop(env: &types.env.Env, c: &mut lower.cx.Cx, recv: usize, elem: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.push"
+sig = "fn lower.vec.push(env: &types.env.Env, c: &mut lower.cx.Cx, recv: usize, elem: usize, value: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub"
+[[package.api]]
+fqn = "lower.vec.store_at"
+sig = "fn lower.vec.store_at(c: &mut lower.cx.Cx, ty: &str, p: usize, off: usize, v: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.store_hdr"
+sig = "fn lower.vec.store_hdr(c: &mut lower.cx.Cx, slot: usize, v: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "lower.vec.usize_c"
+sig = "fn lower.vec.usize_c(c: &mut lower.cx.Cx, n: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
 
 [[package]]
 name = "parse"
 source = "path+../parse"
+hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
 deps = []
+unsafe_modules = []
+[[package.api]]
+fqn = "parse.Failure"
+sig = """
+enum parse.Failure derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end parse.Failure"""
+[[package.api]]
+fqn = "parse.Outcome"
+sig = """
+enum parse.Outcome pub
+    Done(std.string.String)
+    Syntax(usize, usize, u32, u32)
+end parse.Outcome"""
+[[package.api]]
+fqn = "parse.ast.Ast"
+sig = """
+type parse.ast.Ast pub
+    defs: std.vec.Vec<usize> pub
+    links: std.vec.Vec<usize> pub
+    nodes: std.vec.Vec<parse.ast.Node> pub
+end parse.ast.Ast"""
+[[package.api]]
+fqn = "parse.ast.KIND_NAMES"
+sig = 'const parse.ast.KIND_NAMES: &str = "Arm ArrayE ArrayRep Assign Attrs Bin Block Break Call Capture Closure ConstDef ConstInt ConstPath Continue Dot Effect EnumDef ExprStmt ExternDef FieldDecl FieldInit FnDef FnSig For GParam If ImplLine Import Index Let Linear List Lit Loop MCall Match Nil PBind PField PLit PPath PRef PStruct PTuple PVariant PWild Param Path Return StaticDef StructLit TArgConst TArgEffects TArgLife TArgPanic TArray TDyn TFn TNamed TNever TPrim TPtr TRef TSelf TSlice TTuple TestDef TraitDef TraitFn TraitRef Try TupleE TypeDef Unary Unsafe Variant While With" pub'
+[[package.api]]
+fqn = "parse.ast.Kind"
+sig = """
+enum parse.ast.Kind derive [Debug, Clone, Copy, PartialEq] pub
+    Arm
+    ArrayE
+    ArrayRep
+    Assign
+    Attrs
+    Bin
+    Block
+    Break
+    Call
+    Capture
+    Closure
+    ConstDef
+    ConstInt
+    ConstPath
+    Continue
+    Dot
+    Effect
+    EnumDef
+    ExprStmt
+    ExternDef
+    FieldDecl
+    FieldInit
+    FnDef
+    FnSig
+    For
+    GParam
+    If
+    ImplLine
+    Import
+    Index
+    Let
+    Linear
+    List
+    Lit
+    Loop
+    MCall
+    Match
+    Nil
+    PBind
+    PField
+    PLit
+    PPath
+    PRef
+    PStruct
+    PTuple
+    PVariant
+    PWild
+    Param
+    Path
+    Return
+    StaticDef
+    StructLit
+    TArgConst
+    TArgEffects
+    TArgLife
+    TArgPanic
+    TArray
+    TDyn
+    TFn
+    TNamed
+    TNever
+    TPrim
+    TPtr
+    TRef
+    TSelf
+    TSlice
+    TTuple
+    TestDef
+    TraitDef
+    TraitFn
+    TraitRef
+    Try
+    TupleE
+    TypeDef
+    Unary
+    Unsafe
+    Variant
+    While
+    With
+end parse.ast.Kind"""
+[[package.api]]
+fqn = "parse.ast.Node"
+sig = """
+type parse.ast.Node derive [Debug, Clone, Copy, PartialEq] pub
+    a: usize pub
+    b: usize pub
+    c: usize pub
+    d: usize pub
+    e: usize pub
+    f: usize pub
+    kind: parse.ast.Kind pub
+    tok: usize pub
+end parse.ast.Node"""
+[[package.api]]
+fqn = "parse.ast.add0"
+sig = "fn parse.ast.add0(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add1"
+sig = "fn parse.ast.add1(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add2"
+sig = "fn parse.ast.add2(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add3"
+sig = "fn parse.ast.add3(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add4"
+sig = "fn parse.ast.add4(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.add6"
+sig = "fn parse.ast.add6(ast: &mut parse.ast.Ast, kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.get"
+sig = "fn parse.ast.get(ast: &parse.ast.Ast, at: usize) -> parse.ast.Node uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.kind_index"
+sig = "fn parse.ast.kind_index(kind: parse.ast.Kind) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.kind_name"
+sig = "fn parse.ast.kind_name(kind: parse.ast.Kind) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.list"
+sig = "fn parse.ast.list(ast: &mut parse.ast.Ast, items: &std.vec.Vec<usize>, tok: usize) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.mk"
+sig = "fn parse.ast.mk(kind: parse.ast.Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> parse.ast.Node uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ast.new"
+sig = "fn parse.ast.new() -> Result<parse.ast.Ast, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ast.push"
+sig = "fn parse.ast.push(ast: &mut parse.ast.Ast, node: parse.ast.Node) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.cur.MAX_DEPTH"
+sig = "const parse.cur.MAX_DEPTH: usize = 160usize pub"
+[[package.api]]
+fqn = "parse.cur.P"
+sig = """
+type parse.cur.P pub
+    ast: parse.ast.Ast pub
+    depth: usize pub
+    pos: usize pub
+    toks: std.vec.Vec<parse.tok.Tok> pub
+end parse.cur.P"""
+[[package.api]]
+fqn = "parse.cur.accept_ch"
+sig = "fn parse.cur.accept_ch(p: &mut parse.cur.P, ch: u8) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.accept_kw"
+sig = "fn parse.cur.accept_kw(p: &mut parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.accept_op"
+sig = "fn parse.cur.accept_op(p: &mut parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.advance"
+sig = "fn parse.cur.advance(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.at_eof"
+sig = "fn parse.cur.at_eof(p: &parse.cur.P) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.dot_continues"
+sig = "fn parse.cur.dot_continues(p: &parse.cur.P) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.enter"
+sig = "fn parse.cur.enter(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_ch"
+sig = "fn parse.cur.expect_ch(p: &mut parse.cur.P, ch: u8) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_kw"
+sig = "fn parse.cur.expect_kw(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_nl"
+sig = "fn parse.cur.expect_nl(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.expect_op"
+sig = "fn parse.cur.expect_op(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.fail"
+sig = "fn parse.cur.fail(p: &parse.cur.P, code: u32, want: u32) -> parse.err.Error uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.fqn"
+sig = "fn parse.cur.fqn(p: &mut parse.cur.P) -> Result<(usize, usize), parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_ch"
+sig = "fn parse.cur.is_ch(p: &parse.cur.P, ch: u8) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_kw"
+sig = "fn parse.cur.is_kw(p: &parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_name_at"
+sig = "fn parse.cur.is_name_at(p: &parse.cur.P, k: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.is_op"
+sig = "fn parse.cur.is_op(p: &parse.cur.P, code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.kind"
+sig = "fn parse.cur.kind(p: &parse.cur.P) -> parse.tok.Kind uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.leave"
+sig = "fn parse.cur.leave(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.name_tok"
+sig = "fn parse.cur.name_tok(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.new"
+sig = "fn parse.cur.new(toks: std.vec.Vec<parse.tok.Tok>) -> Result<parse.cur.P, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.cur.peek"
+sig = "fn parse.cur.peek(p: &parse.cur.P, k: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.peek_at"
+sig = "fn parse.cur.peek_at(p: &parse.cur.P, at: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.prev_stop"
+sig = "fn parse.cur.prev_stop(p: &parse.cur.P) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.skip_nl"
+sig = "fn parse.cur.skip_nl(p: &mut parse.cur.P) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.start_byte"
+sig = "fn parse.cur.start_byte(p: &parse.cur.P) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.cur.tok"
+sig = "fn parse.cur.tok(p: &parse.cur.P) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.def.file"
+sig = "fn parse.def.file(p: &mut parse.cur.P, src: &[u8], sig: bool) -> Result<(), parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.err.E_BYTE_RANGE"
+sig = "const parse.err.E_BYTE_RANGE: u32 = 6u32 pub"
+[[package.api]]
+fqn = "parse.err.E_CHAR"
+sig = "const parse.err.E_CHAR: u32 = 3u32 pub"
+[[package.api]]
+fqn = "parse.err.E_CHARACTER"
+sig = "const parse.err.E_CHARACTER: u32 = 4u32 pub"
+[[package.api]]
+fqn = "parse.err.E_DEPTH"
+sig = "const parse.err.E_DEPTH: u32 = 16u32 pub"
+[[package.api]]
+fqn = "parse.err.E_END_NAME"
+sig = "const parse.err.E_END_NAME: u32 = 13u32 pub"
+[[package.api]]
+fqn = "parse.err.E_ESCAPE"
+sig = "const parse.err.E_ESCAPE: u32 = 2u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT"
+sig = "const parse.err.E_EXPECT: u32 = 5u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_ARM_END"
+sig = "const parse.err.E_EXPECT_ARM_END: u32 = 12u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_EXPR"
+sig = "const parse.err.E_EXPECT_EXPR: u32 = 8u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_NAME"
+sig = "const parse.err.E_EXPECT_NAME: u32 = 9u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_NL"
+sig = "const parse.err.E_EXPECT_NL: u32 = 10u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_PATTERN"
+sig = "const parse.err.E_EXPECT_PATTERN: u32 = 11u32 pub"
+[[package.api]]
+fqn = "parse.err.E_EXPECT_TYPE"
+sig = "const parse.err.E_EXPECT_TYPE: u32 = 7u32 pub"
+[[package.api]]
+fqn = "parse.err.E_STRING"
+sig = "const parse.err.E_STRING: u32 = 1u32 pub"
+[[package.api]]
+fqn = "parse.err.E_TOPLEVEL"
+sig = "const parse.err.E_TOPLEVEL: u32 = 14u32 pub"
+[[package.api]]
+fqn = "parse.err.E_UNEXPECTED_END"
+sig = "const parse.err.E_UNEXPECTED_END: u32 = 15u32 pub"
+[[package.api]]
+fqn = "parse.err.Error"
+sig = """
+enum parse.err.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Syntax(usize, usize, u32, u32)
+end parse.err.Error"""
+[[package.api]]
+fqn = "parse.err.message"
+sig = "fn parse.err.message(code: u32) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.expr.expr"
+sig = "fn parse.expr.expr(p: &mut parse.cur.P, ns: bool) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.expr.stmt"
+sig = "fn parse.expr.stmt(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.lex.at"
+sig = "fn parse.lex.at(src: &[u8], i: usize) -> u8 uses [] panics never pub"
+[[package.api]]
+fqn = "parse.lex.lex"
+sig = "fn parse.lex.lex(src: &[u8], toks: &mut std.vec.Vec<parse.tok.Tok>) -> Result<(), parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.bool_node"
+sig = "fn parse.pat.bool_node(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.is_lit_kind"
+sig = "fn parse.pat.is_lit_kind(kind: parse.tok.Kind) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.pat.lit_class"
+sig = "fn parse.pat.lit_class(kind: parse.tok.Kind) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "parse.pat.lit_node"
+sig = "fn parse.pat.lit_node(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.pat.pattern"
+sig = "fn parse.pat.pattern(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.tok.CONTEXTUAL"
+sig = 'const parse.tok.CONTEXTUAL: &str = "stack impls derive linear layout requires capture link close is" pub'
+[[package.api]]
+fqn = "parse.tok.CX_CAPTURE"
+sig = "const parse.tok.CX_CAPTURE: u32 = 107u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_CLOSE"
+sig = "const parse.tok.CX_CLOSE: u32 = 109u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_DERIVE"
+sig = "const parse.tok.CX_DERIVE: u32 = 103u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_IMPLS"
+sig = "const parse.tok.CX_IMPLS: u32 = 102u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LAYOUT"
+sig = "const parse.tok.CX_LAYOUT: u32 = 105u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LINEAR"
+sig = "const parse.tok.CX_LINEAR: u32 = 104u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_LINK"
+sig = "const parse.tok.CX_LINK: u32 = 108u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_REQUIRES"
+sig = "const parse.tok.CX_REQUIRES: u32 = 106u32 pub"
+[[package.api]]
+fqn = "parse.tok.CX_STACK"
+sig = "const parse.tok.CX_STACK: u32 = 101u32 pub"
+[[package.api]]
+fqn = "parse.tok.ESCAPES"
+sig = '''const parse.tok.ESCAPES: &str = "ntr\\0'\"xu" pub'''
+[[package.api]]
+fqn = "parse.tok.KEYWORDS"
+sig = 'const parse.tok.KEYWORDS: &str = "fn type enum trait impl const static extern test end import let mut if else match loop while for in break continue return true false self Self pub uses panics unsafe move with dyn blanket never may async await where ref as" pub'
+[[package.api]]
+fqn = "parse.tok.KW_BLANKET"
+sig = "const parse.tok.KW_BLANKET: u32 = 35u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_BREAK"
+sig = "const parse.tok.KW_BREAK: u32 = 21u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_CONST"
+sig = "const parse.tok.KW_CONST: u32 = 6u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_CONTINUE"
+sig = "const parse.tok.KW_CONTINUE: u32 = 22u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_DYN"
+sig = "const parse.tok.KW_DYN: u32 = 34u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_ELSE"
+sig = "const parse.tok.KW_ELSE: u32 = 15u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_END"
+sig = "const parse.tok.KW_END: u32 = 10u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_ENUM"
+sig = "const parse.tok.KW_ENUM: u32 = 3u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_EXTERN"
+sig = "const parse.tok.KW_EXTERN: u32 = 8u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FALSE"
+sig = "const parse.tok.KW_FALSE: u32 = 25u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FN"
+sig = "const parse.tok.KW_FN: u32 = 1u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_FOR"
+sig = "const parse.tok.KW_FOR: u32 = 19u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IF"
+sig = "const parse.tok.KW_IF: u32 = 14u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IMPL"
+sig = "const parse.tok.KW_IMPL: u32 = 5u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IMPORT"
+sig = "const parse.tok.KW_IMPORT: u32 = 11u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IN"
+sig = "const parse.tok.KW_IN: u32 = 20u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_IS"
+sig = "const parse.tok.KW_IS: u32 = 110u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_LET"
+sig = "const parse.tok.KW_LET: u32 = 12u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_LOOP"
+sig = "const parse.tok.KW_LOOP: u32 = 17u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MATCH"
+sig = "const parse.tok.KW_MATCH: u32 = 16u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MAY"
+sig = "const parse.tok.KW_MAY: u32 = 37u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MOVE"
+sig = "const parse.tok.KW_MOVE: u32 = 32u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_MUT"
+sig = "const parse.tok.KW_MUT: u32 = 13u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_NEVER"
+sig = "const parse.tok.KW_NEVER: u32 = 36u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_PANICS"
+sig = "const parse.tok.KW_PANICS: u32 = 30u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_PUB"
+sig = "const parse.tok.KW_PUB: u32 = 28u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_RETURN"
+sig = "const parse.tok.KW_RETURN: u32 = 23u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_SELF"
+sig = "const parse.tok.KW_SELF: u32 = 26u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_SELF_TYPE"
+sig = "const parse.tok.KW_SELF_TYPE: u32 = 27u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_STATIC"
+sig = "const parse.tok.KW_STATIC: u32 = 7u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TEST"
+sig = "const parse.tok.KW_TEST: u32 = 9u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TRAIT"
+sig = "const parse.tok.KW_TRAIT: u32 = 4u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TRUE"
+sig = "const parse.tok.KW_TRUE: u32 = 24u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_TYPE"
+sig = "const parse.tok.KW_TYPE: u32 = 2u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_UNSAFE"
+sig = "const parse.tok.KW_UNSAFE: u32 = 31u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_USES"
+sig = "const parse.tok.KW_USES: u32 = 29u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_WHILE"
+sig = "const parse.tok.KW_WHILE: u32 = 18u32 pub"
+[[package.api]]
+fqn = "parse.tok.KW_WITH"
+sig = "const parse.tok.KW_WITH: u32 = 33u32 pub"
+[[package.api]]
+fqn = "parse.tok.Kind"
+sig = """
+enum parse.tok.Kind derive [Debug, Clone, Copy, PartialEq] pub
+    Bstr
+    Byte
+    Char
+    Eof
+    Float
+    Ident
+    Int
+    Kw
+    Life
+    Nl
+    Op
+    Prim
+    Str
+    Upper
+end parse.tok.Kind"""
+[[package.api]]
+fqn = "parse.tok.OPS1"
+sig = 'const parse.tok.OPS1: &str = "()[]{},.:;=<>+-*/%&|^!?" pub'
+[[package.api]]
+fqn = "parse.tok.OP_ANDAND"
+sig = "const parse.tok.OP_ANDAND: u32 = 307u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_ARROW"
+sig = "const parse.tok.OP_ARROW: u32 = 302u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_COLONCOLON"
+sig = "const parse.tok.OP_COLONCOLON: u32 = 309u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_EQEQ"
+sig = "const parse.tok.OP_EQEQ: u32 = 303u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_FATARROW"
+sig = "const parse.tok.OP_FATARROW: u32 = 301u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_GE"
+sig = "const parse.tok.OP_GE: u32 = 306u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_LE"
+sig = "const parse.tok.OP_LE: u32 = 305u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_NE"
+sig = "const parse.tok.OP_NE: u32 = 304u32 pub"
+[[package.api]]
+fqn = "parse.tok.OP_OROR"
+sig = "const parse.tok.OP_OROR: u32 = 308u32 pub"
+[[package.api]]
+fqn = "parse.tok.PRIMS"
+sig = 'const parse.tok.PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str" pub'
+[[package.api]]
+fqn = "parse.tok.PRIM_STR"
+sig = "const parse.tok.PRIM_STR: u32 = 17u32 pub"
+[[package.api]]
+fqn = "parse.tok.SUFFIXES"
+sig = 'const parse.tok.SUFFIXES: &str = "i128 u128 isize usize i16 i32 i64 u16 u32 u64 i8 u8 f32 f64" pub'
+[[package.api]]
+fqn = "parse.tok.Tok"
+sig = """
+type parse.tok.Tok derive [Debug, Clone, Copy, PartialEq] pub
+    code: u32 pub
+    stop: usize pub
+    kind: parse.tok.Kind pub
+    line: usize pub
+    start: usize pub
+end parse.tok.Tok"""
+[[package.api]]
+fqn = "parse.tok.WILD"
+sig = "const parse.tok.WILD: u32 = 200u32 pub"
+[[package.api]]
+fqn = "parse.tok.is_bool_kw"
+sig = "fn parse.tok.is_bool_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_name_kw"
+sig = "fn parse.tok.is_name_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_panic_kw"
+sig = "fn parse.tok.is_panic_kw(code: u32) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.is_plain_name"
+sig = "fn parse.tok.is_plain_name(t: parse.tok.Tok) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.kind_name"
+sig = "fn parse.tok.kind_name(kind: parse.tok.Kind) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.new"
+sig = "fn parse.tok.new(kind: parse.tok.Kind, code: u32, start: usize, stop: usize, line: usize) -> parse.tok.Tok uses [] panics never pub"
+[[package.api]]
+fqn = "parse.tok.push_code_name"
+sig = "fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.tok.push_word"
+sig = "fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.tok.word_code"
+sig = "fn parse.tok.word_code(table: &str, word: &[u8]) -> u32 uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ty.attrs"
+sig = "fn parse.ty.attrs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.bound"
+sig = "fn parse.ty.bound(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.const_expr"
+sig = "fn parse.ty.const_expr(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.effect_set"
+sig = "fn parse.ty.effect_set(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.generics"
+sig = "fn parse.ty.generics(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.panic_val"
+sig = "fn parse.ty.panic_val(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub"
+[[package.api]]
+fqn = "parse.ty.params"
+sig = "fn parse.ty.params(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "parse.ty.targs"
+sig = "fn parse.ty.targs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.trait_ref"
+sig = "fn parse.ty.trait_ref(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "parse.ty.ty"
+sig = "fn parse.ty.ty(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never stack 4096 pub"
 
 [[package]]
 name = "resolve"
 source = "path+../resolve"
+hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
 deps = ["parse"]
+unsafe_modules = []
+[[package.api]]
+fqn = "resolve.Failure"
+sig = """
+enum resolve.Failure derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+    Manifest
+end resolve.Failure"""
+[[package.api]]
+fqn = "resolve.ast.BAD"
+sig = 'const resolve.ast.BAD: &str = "?" pub'
+[[package.api]]
+fqn = "resolve.ast.count"
+sig = "fn resolve.ast.count(p: &parse.cur.P, l: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.ast.item"
+sig = "fn resolve.ast.item(p: &parse.cur.P, l: usize, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.ast.last_part"
+sig = "fn resolve.ast.last_part(s: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.ast.line_of"
+sig = "fn resolve.ast.line_of(p: &parse.cur.P, ti: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.ast.text"
+sig = "fn resolve.ast.text(src: &[u8], a: usize, b: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.ast.tok_text"
+sig = "fn resolve.ast.tok_text['a](p: &parse.cur.P, src: &'a [u8], ti: usize) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.load.Src"
+sig = """
+type resolve.load.Src pub
+    path: std.string.String pub
+    module: std.string.String pub
+    sig: bool pub
+    own: bool pub
+    text: std.vec.Vec<u8> pub
+end resolve.load.Src"""
+[[package.api]]
+fqn = "resolve.load.base"
+sig = "fn resolve.load.base(name: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.load.collect"
+sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs] panics never stack 4096 pub"
+[[package.api]]
+fqn = "resolve.load.module_of"
+sig = "fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.load.read_bytes"
+sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs] panics never pub"
+[[package.api]]
+fqn = "resolve.load.src"
+sig = "fn resolve.load.src(path: std.string.String, module: std.string.String, sig: bool, own: bool, text: std.vec.Vec<u8>) -> resolve.load.Src uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.manifest.Dep"
+sig = """
+type resolve.manifest.Dep pub
+    name: std.string.String pub
+    path: std.string.String pub
+end resolve.manifest.Dep"""
+[[package.api]]
+fqn = "resolve.manifest.Pkg"
+sig = """
+type resolve.manifest.Pkg pub
+    name: std.string.String pub
+    deps: std.vec.Vec<resolve.manifest.Dep> pub
+end resolve.manifest.Pkg"""
+[[package.api]]
+fqn = "resolve.manifest.dep"
+sig = "fn resolve.manifest.dep(name: &str, path: &str) -> Result<resolve.manifest.Dep, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.manifest.join"
+sig = "fn resolve.manifest.join(dir: &str, rel: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.manifest.quoted"
+sig = "fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.manifest.read"
+sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs] panics never pub"
+[[package.api]]
+fqn = "resolve.parse_file"
+sig = "fn resolve.parse_file(src: &[u8], path: &str, sig: bool, rep: &mut resolve.report.Report) -> Result<Option<parse.cur.P>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.report.Report"
+sig = """
+type resolve.report.Report pub
+    text: std.string.String pub
+    path: std.string.String pub
+    errors: usize pub
+    refs: usize pub
+    sig: bool pub
+end resolve.report.Report"""
+[[package.api]]
+fqn = "resolve.report.def_name"
+sig = "fn resolve.report.def_name['a](p: &parse.cur.P, src: &'a [u8], n: parse.ast.Node) -> &'a str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.report.defs"
+sig = "fn resolve.report.defs(rep: &mut resolve.report.Report, p: &parse.cur.P, src: &[u8]) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.report.diag"
+sig = "fn resolve.report.diag(rep: &mut resolve.report.Report, code: &str, line: usize, msg: &str, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.report.kind_word"
+sig = "fn resolve.report.kind_word(kind: parse.ast.Kind) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.report.line_from"
+sig = "fn resolve.report.line_from(src: &[u8], start: usize) -> &str uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.report.new"
+sig = "fn resolve.report.new() -> Result<resolve.report.Report, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.report.set_path"
+sig = "fn resolve.report.set_path(rep: &mut resolve.report.Report, path: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.report.syntax"
+sig = "fn resolve.report.syntax(rep: &mut resolve.report.Report, line: usize, code: u32, want: u32) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.PRIMS"
+sig = 'const resolve.scope.PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str" pub'
+[[package.api]]
+fqn = "resolve.scope.Res"
+sig = """
+enum resolve.scope.Res derive [Debug, Clone, Copy, PartialEq] pub
+    Local
+    Generic
+    Builtin
+    Def(parse.ast.Kind)
+    Variant
+    Private
+    Missing
+    Member
+end resolve.scope.Res"""
+[[package.api]]
+fqn = "resolve.scope.St"
+sig = """
+type resolve.scope.St pub
+    file: usize pub
+    tails: std.vec.Vec<std.string.String> pub
+    fulls: std.vec.Vec<std.string.String> pub
+    gens: std.vec.Vec<std.string.String> pub
+    locals: std.vec.Vec<std.string.String> pub
+    base: usize pub
+end resolve.scope.St"""
+[[package.api]]
+fqn = "resolve.scope.St.has_generic"
+sig = "fn resolve.scope.St.has_generic(self: &resolve.scope.St, name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.has_local"
+sig = "fn resolve.scope.St.has_local(self: &resolve.scope.St, name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.import_index"
+sig = "fn resolve.scope.St.import_index(self: &resolve.scope.St, name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.mark"
+sig = "fn resolve.scope.St.mark(self: &resolve.scope.St) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.push_generic"
+sig = "fn resolve.scope.St.push_generic(self: &mut resolve.scope.St, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.push_local"
+sig = "fn resolve.scope.St.push_local(self: &mut resolve.scope.St, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.St.truncate"
+sig = "fn resolve.scope.St.truncate(self: &mut resolve.scope.St, mark: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.find"
+sig = "fn resolve.scope.find(t: &resolve.table.Table, st: &resolve.scope.St, name: &str) -> Result<resolve.scope.Res, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "resolve.scope.is_prim"
+sig = "fn resolve.scope.is_prim(name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.lookup_key"
+sig = "fn resolve.scope.lookup_key(t: &resolve.table.Table, key: &str, file: usize) -> Result<resolve.scope.Res, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.member"
+sig = "fn resolve.scope.member(t: &resolve.table.Table, st: &resolve.scope.St, name: &str) -> Result<resolve.scope.Res, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
+[[package.api]]
+fqn = "resolve.scope.mk"
+sig = "fn resolve.scope.mk(file: usize) -> Result<resolve.scope.St, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.new"
+sig = "fn resolve.scope.new(file: usize, p: &parse.cur.P, src: &[u8]) -> Result<resolve.scope.St, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.scope.prefix"
+sig = "fn resolve.scope.prefix(name: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.table.Def"
+sig = """
+type resolve.table.Def derive [Debug, Clone, Copy, PartialEq] pub
+    kind: parse.ast.Kind pub
+    file: usize pub
+    line: usize pub
+    public: bool pub
+    sig: bool pub
+end resolve.table.Def"""
+[[package.api]]
+fqn = "resolve.table.Map"
+sig = """
+type resolve.table.Map pub
+    m: std.collections.HashMap<std.string.String, usize> pub
+end resolve.table.Map"""
+[[package.api]]
+fqn = "resolve.table.Table"
+sig = """
+type resolve.table.Table pub
+    defs: resolve.table.Map pub
+    variants: resolve.table.Map pub
+    items: std.vec.Vec<resolve.table.Def> pub
+end resolve.table.Table"""
+[[package.api]]
+fqn = "resolve.table.add_file"
+sig = "fn resolve.table.add_file(t: &mut resolve.table.Table, p: &parse.cur.P, src: &[u8], file: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.table.add_variants"
+sig = "fn resolve.table.add_variants(t: &mut resolve.table.Table, p: &parse.cur.P, src: &[u8], file: usize, sig: bool, owner: &str, list: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.table.at"
+sig = "fn resolve.table.at(t: &resolve.table.Table, ix: usize) -> resolve.table.Def uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.table.copy"
+sig = "fn resolve.table.copy(d: &resolve.table.Def) -> resolve.table.Def uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.table.is_pub"
+sig = "fn resolve.table.is_pub(n: &parse.ast.Node) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.table.mk"
+sig = "fn resolve.table.mk(kind: parse.ast.Kind, file: usize, line: usize, public: bool, sig: bool) -> resolve.table.Def uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.table.new"
+sig = "fn resolve.table.new() -> Result<resolve.table.Table, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.table.put_def"
+sig = "fn resolve.table.put_def(t: &mut resolve.table.Table, key: std.string.String, def: resolve.table.Def) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.table.put_var"
+sig = "fn resolve.table.put_var(t: &mut resolve.table.Table, key: std.string.String, def: resolve.table.Def) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.table.state"
+sig = "fn resolve.table.state(t: &resolve.table.Table, m: &resolve.table.Map, key: &std.string.String, sig: bool) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.block"
+sig = "fn resolve.walk.block(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, b: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.check"
+sig = "fn resolve.walk.check(p: &parse.cur.P, rep: &mut resolve.report.Report, tok: usize, name: &str, mode: usize, r: resolve.scope.Res) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.closure"
+sig = "fn resolve.walk.closure(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, n: parse.ast.Node, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.def"
+sig = "fn resolve.walk.def(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, d: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.ex"
+sig = "fn resolve.walk.ex(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, e: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.ex_list"
+sig = "fn resolve.walk.ex_list(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, l: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.file"
+sig = "fn resolve.walk.file(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], file: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.fn_def"
+sig = "fn resolve.walk.fn_def(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, n: parse.ast.Node, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.generics"
+sig = "fn resolve.walk.generics(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, l: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.hit"
+sig = "fn resolve.walk.hit(rep: &mut resolve.report.Report) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.name"
+sig = "fn resolve.walk.name(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, rep: &mut resolve.report.Report, tok: usize, a: usize, b: usize, mode: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.pat"
+sig = "fn resolve.walk.pat(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, pt: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.sig"
+sig = "fn resolve.walk.sig(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, gl: usize, ps: usize, ret: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.stmt"
+sig = "fn resolve.walk.stmt(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, s: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.trait_list"
+sig = "fn resolve.walk.trait_list(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, l: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "resolve.walk.trait_ref"
+sig = "fn resolve.walk.trait_ref(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, tr: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.ty"
+sig = "fn resolve.walk.ty(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, ty: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.ty_list"
+sig = "fn resolve.walk.ty_list(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, l: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "resolve.walk.verdict"
+sig = "fn resolve.walk.verdict(r: resolve.scope.Res, mode: usize) -> usize uses [] panics never pub"
 
 [[package]]
 name = "types"
 source = "path+../types"
+hash = "sha256:d12d1881bb8232e6d6f8be5bb7009dee1c1bb6793cc6e22a8da49ec9b350c374"
 deps = ["parse", "resolve"]
+unsafe_modules = []
+[[package.api]]
+fqn = "types.check.all"
+sig = "fn types.check.all(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.check.def"
+sig = "fn types.check.def(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], file: usize, d: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.check.fn_def"
+sig = "fn types.check.fn_def(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], file: usize, d: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.check.settle"
+sig = "fn types.check.settle(ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.check.tail_line"
+sig = "fn types.check.tail_line(p: &parse.cur.P, body: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.check.unit"
+sig = "fn types.check.unit(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, file: usize, s: &resolve.load.Src) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.chk.Ctx"
+sig = """
+type types.chk.Ctx pub
+    file: usize pub
+    sc: std.vec.Vec<types.chk.Ent> pub
+    pend: types.chk.Pend pub
+    ret: usize pub
+    rep: types.chk.Rep pub
+    unknown: usize pub
+    rec: types.rec.Rec pub
+end types.chk.Ctx"""
+[[package.api]]
+fqn = "types.chk.Ent"
+sig = """
+type types.chk.Ent pub
+    name: std.string.String pub
+    ty: usize pub
+    generic: bool pub
+end types.chk.Ent"""
+[[package.api]]
+fqn = "types.chk.Pend"
+sig = """
+type types.chk.Pend pub
+    lits: std.vec.Vec<usize> pub
+    lit_lines: std.vec.Vec<usize> pub
+    lets: std.vec.Vec<usize> pub
+    let_lines: std.vec.Vec<usize> pub
+end types.chk.Pend"""
+[[package.api]]
+fqn = "types.chk.Rep"
+sig = """
+type types.chk.Rep pub
+    out: std.string.String pub
+    path: std.string.String pub
+    errors: usize pub
+    sigcall: bool pub
+end types.chk.Rep"""
+[[package.api]]
+fqn = "types.chk.diag"
+sig = "fn types.chk.diag(cx: &mut types.chk.Ctx, code: &str, line: usize, msg: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.chk.find"
+sig = "fn types.chk.find(cx: &types.chk.Ctx, name: &str, generic: bool) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.chk.mark"
+sig = "fn types.chk.mark(cx: &types.chk.Ctx) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.chk.new"
+sig = "fn types.chk.new() -> Result<types.chk.Ctx, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "types.chk.push"
+sig = "fn types.chk.push(cx: &mut types.chk.Ctx, name: &str, ty: usize, generic: bool) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.chk.truncate"
+sig = "fn types.chk.truncate(cx: &mut types.chk.Ctx, m: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.chk.ty_at"
+sig = "fn types.chk.ty_at(cx: &types.chk.Ctx, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.env.Env"
+sig = """
+type types.env.Env pub
+    srcs: std.vec.Vec<resolve.load.Src> pub
+    units: std.vec.Vec<parse.cur.P> pub
+    tab: types.env.Tab pub
+end types.env.Env"""
+[[package.api]]
+fqn = "types.env.Imp"
+sig = """
+type types.env.Imp pub
+    file: usize pub
+    tail: std.string.String pub
+    full: std.string.String pub
+end types.env.Imp"""
+[[package.api]]
+fqn = "types.env.Item"
+sig = """
+type types.env.Item pub
+    kind: parse.ast.Kind pub
+    file: usize pub
+    node: usize pub
+    fqn: std.string.String pub
+    sig: bool pub
+    owner: usize pub
+end types.env.Item"""
+[[package.api]]
+fqn = "types.env.Map"
+sig = """
+type types.env.Map pub
+    m: std.collections.HashMap<std.string.String, usize> pub
+end types.env.Map"""
+[[package.api]]
+fqn = "types.env.Tab"
+sig = """
+type types.env.Tab pub
+    items: std.vec.Vec<types.env.Item> pub
+    defs: types.env.Map pub
+    vars: types.env.Map pub
+    imps: std.vec.Vec<types.env.Imp> pub
+end types.env.Tab"""
+[[package.api]]
+fqn = "types.env.add_file"
+sig = "fn types.env.add_file(tab: &mut types.env.Tab, file: usize, p: &parse.cur.P, src: &[u8], sig: bool) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.add_variants"
+sig = "fn types.env.add_variants(tab: &mut types.env.Tab, file: usize, p: &parse.cur.P, src: &[u8], owner: &str, list: usize, sig: bool) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.empty"
+sig = "fn types.env.empty() -> Result<parse.cur.P, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.get_def"
+sig = "fn types.env.get_def(tab: &types.env.Tab, name: &str) -> usize uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.get_var"
+sig = "fn types.env.get_var(tab: &types.env.Tab, name: &str) -> usize uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.item_sig"
+sig = "fn types.env.item_sig(tab: &types.env.Tab, ix: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "types.env.key_of"
+sig = "fn types.env.key_of(env: &types.env.Env, file: usize, name: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.load"
+sig = "fn types.env.load(pkg: &str, std_dir: &str) -> Result<types.env.Env, resolve.Failure> uses [alloc, io.fs] panics never pub"
+[[package.api]]
+fqn = "types.env.lookup"
+sig = "fn types.env.lookup(env: &types.env.Env, file: usize, name: &str) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.mk_item"
+sig = "fn types.env.mk_item(kind: parse.ast.Kind, file: usize, node: usize, fqn: std.string.String, sig: bool, owner: usize) -> types.env.Item uses [] panics never pub"
+[[package.api]]
+fqn = "types.env.prelude"
+sig = "fn types.env.prelude(first: &str, rest: &str) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "types.env.put"
+sig = "fn types.env.put(tab: &mut types.env.Tab, key: std.string.String, kind: parse.ast.Kind, file: usize, node: usize, sig: bool) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.put_var"
+sig = "fn types.env.put_var(tab: &mut types.env.Tab, key: std.string.String, file: usize, node: usize, sig: bool, owner: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.env.tab_new"
+sig = "fn types.env.tab_new() -> Result<types.env.Tab, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "types.env.unit"
+sig = "fn types.env.unit(env: &types.env.Env, file: usize) -> Option<&parse.cur.P> uses [] panics never pub"
+[[package.api]]
+fqn = "types.export.Out"
+sig = """
+type types.export.Out pub
+    env: types.env.Env pub
+    ar: types.ty.Arena pub
+    cx: types.chk.Ctx pub
+end types.export.Out"""
+[[package.api]]
+fqn = "types.export.run"
+sig = "fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs] panics never pub"
+[[package.api]]
+fqn = "types.export.ty_of"
+sig = "fn types.export.ty_of(out: &types.export.Out, file: usize, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.OP_REF_MUT"
+sig = "const types.infer.OP_REF_MUT: usize = 1000usize pub"
+[[package.api]]
+fqn = "types.infer.adt_args"
+sig = "fn types.infer.adt_args(ar: &types.ty.Arena, id: usize) -> Result<std.vec.Vec<usize>, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.adt_fqn"
+sig = "fn types.infer.adt_fqn(env: &types.env.Env, item: usize) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.adt_prefix"
+sig = "fn types.infer.adt_prefix(env: &types.env.Env, ar: &types.ty.Arena, rs: usize) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.bin"
+sig = "fn types.infer.bin(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.block"
+sig = "fn types.infer.block(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], l: usize, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.call"
+sig = "fn types.infer.call(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.check_args"
+sig = "fn types.infer.check_args(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], l: usize, params: &std.vec.Vec<usize>, skip: usize, callline: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.closure"
+sig = "fn types.infer.closure(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.coerce"
+sig = "fn types.infer.coerce(ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, got: usize, want: usize, line: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.deref_target"
+sig = "fn types.infer.deref_target(env: &types.env.Env, ar: &mut types.ty.Arena, rs: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.discards"
+sig = "fn types.infer.discards(ar: &types.ty.Arena, t: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.expr"
+sig = "fn types.infer.expr(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], e: usize, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.expr_in"
+sig = "fn types.infer.expr_in(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], e: usize, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.field"
+sig = "fn types.infer.field(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.field_ty"
+sig = "fn types.infer.field_ty(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, item: usize, args: &std.vec.Vec<usize>, fname: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.fields_of"
+sig = "fn types.infer.fields_of(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, t: usize, rest: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.forx"
+sig = "fn types.infer.forx(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.fqn_is"
+sig = "fn types.infer.fqn_is(env: &types.env.Env, item: usize, name: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.fresh_args"
+sig = "fn types.infer.fresh_args(env: &types.env.Env, ar: &mut types.ty.Arena, item: usize) -> Result<std.vec.Vec<usize>, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.has_field"
+sig = "fn types.infer.has_field(env: &types.env.Env, item: usize, fname: &str) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.ifx"
+sig = "fn types.infer.ifx(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.is_catch"
+sig = "fn types.infer.is_catch(env: &types.env.Env, cx: &types.chk.Ctx, p: &parse.cur.P, src: &[u8], pt: usize) -> Result<bool, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_file"
+sig = "fn types.infer.item_file(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_is_sig"
+sig = "fn types.infer.item_is_sig(env: &types.env.Env, item: usize) -> bool uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_kind"
+sig = "fn types.infer.item_kind(env: &types.env.Env, item: usize) -> parse.ast.Kind uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_node"
+sig = "fn types.infer.item_node(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_of"
+sig = "fn types.infer.item_of(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, it: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_owner"
+sig = "fn types.infer.item_owner(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.item_rec"
+sig = "fn types.infer.item_rec(env: &types.env.Env, item: usize) -> parse.ast.Node uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.let_stmt"
+sig = "fn types.infer.let_stmt(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], s: parse.ast.Node) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.literal"
+sig = "fn types.infer.literal(ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], lit: parse.ast.Node, want: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.lower_in"
+sig = "fn types.infer.lower_in(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &types.chk.Ctx, file: usize, t: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.matchx"
+sig = "fn types.infer.matchx(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.mcall"
+sig = "fn types.infer.mcall(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.method_call"
+sig = "fn types.infer.method_call(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], rt: usize, mname: &str, l: usize, line: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.method_key"
+sig = "fn types.infer.method_key(env: &types.env.Env, ar: &types.ty.Arena, rs: usize, mname: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.note_arm"
+sig = "fn types.infer.note_arm(p: &parse.cur.P, src: &[u8], pt: usize, seen: &mut std.vec.Vec<std.string.String>) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.param_at"
+sig = "fn types.infer.param_at(params: &std.vec.Vec<usize>, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.pat"
+sig = "fn types.infer.pat(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], pt: usize, ty: usize) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.path"
+sig = "fn types.infer.path(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.path_text"
+sig = "fn types.infer.path_text(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, name: &str) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.payload_ty"
+sig = "fn types.infer.payload_ty(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, vitem: usize, enum_item: usize, args: &std.vec.Vec<usize>, j: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.prefix"
+sig = "fn types.infer.prefix(ar: &types.ty.Arena, rs: usize) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.push_generics"
+sig = "fn types.infer.push_generics(env: &types.env.Env, cx: &mut types.chk.Ctx, item: usize, args: &std.vec.Vec<usize>) -> Result<usize, resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.ref_of"
+sig = "fn types.infer.ref_of(ar: &mut types.ty.Arena, t: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.sig_of"
+sig = "fn types.infer.sig_of(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, item: usize) -> Result<(std.vec.Vec<usize>, usize), resolve.Failure> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.structlit"
+sig = "fn types.infer.structlit(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.suffix"
+sig = "fn types.infer.suffix(text: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.unary"
+sig = "fn types.infer.unary(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, want: usize) -> Result<usize, resolve.Failure> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.infer.unknown_bind"
+sig = "fn types.infer.unknown_bind(cx: &mut types.chk.Ctx, line: usize, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.infer.variant_arity"
+sig = "fn types.infer.variant_arity(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.infer.variant_total"
+sig = "fn types.infer.variant_total(env: &types.env.Env, item: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.lower.prim"
+sig = "fn types.lower.prim(name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.lower.targs"
+sig = "fn types.lower.targs(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &types.chk.Ctx, p: &parse.cur.P, src: &[u8], file: usize, l: usize) -> Result<std.vec.Vec<usize>, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.lower.tparams"
+sig = "fn types.lower.tparams(p: &parse.cur.P, gl: usize) -> Result<std.vec.Vec<usize>, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.lower.ty"
+sig = "fn types.lower.ty(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &types.chk.Ctx, p: &parse.cur.P, src: &[u8], file: usize, t: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.rec.Rec"
+sig = """
+type types.rec.Rec pub
+    base: std.vec.Vec<usize> pub
+    ty: std.vec.Vec<usize> pub
+    callee: std.vec.Vec<usize> pub
+    ck: std.vec.Vec<usize> pub
+    now_ck: usize pub
+    now_callee: usize pub
+end types.rec.Rec"""
+[[package.api]]
+fqn = "types.rec.begin"
+sig = "fn types.rec.begin(rec: &mut types.rec.Rec) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.callee_of"
+sig = "fn types.rec.callee_of(rec: &types.rec.Rec, file: usize, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.ck_of"
+sig = "fn types.rec.ck_of(rec: &types.rec.Rec, file: usize, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.empty"
+sig = "fn types.rec.empty() -> Result<types.rec.Rec, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.new"
+sig = "fn types.rec.new(env: &types.env.Env) -> Result<types.rec.Rec, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.rec.note"
+sig = "fn types.rec.note(cx: &mut types.chk.Ctx, node: usize, t: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.note_call"
+sig = "fn types.rec.note_call(cx: &mut types.chk.Ctx, node: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.resolved"
+sig = "fn types.rec.resolved(rec: &mut types.rec.Rec, ck: usize, callee: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.set"
+sig = "fn types.rec.set(v: &mut std.vec.Vec<usize>, k: usize, val: usize) -> () uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.slot"
+sig = "fn types.rec.slot(rec: &types.rec.Rec, file: usize, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.rec.ty_of"
+sig = "fn types.rec.ty_of(rec: &types.rec.Rec, file: usize, node: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.Arena"
+sig = """
+type types.ty.Arena pub
+    nodes: std.vec.Vec<types.ty.Node> pub
+    lst: std.vec.Vec<usize> pub
+    params: usize pub
+end types.ty.Arena"""
+[[package.api]]
+fqn = "types.ty.BOOL"
+sig = "const types.ty.BOOL: usize = 2usize pub"
+[[package.api]]
+fqn = "types.ty.CHAR"
+sig = "const types.ty.CHAR: usize = 3usize pub"
+[[package.api]]
+fqn = "types.ty.F32"
+sig = "const types.ty.F32: usize = 6usize pub"
+[[package.api]]
+fqn = "types.ty.F64"
+sig = "const types.ty.F64: usize = 7usize pub"
+[[package.api]]
+fqn = "types.ty.I32"
+sig = "const types.ty.I32: usize = 10usize pub"
+[[package.api]]
+fqn = "types.ty.INT0"
+sig = "const types.ty.INT0: usize = 8usize pub"
+[[package.api]]
+fqn = "types.ty.INT_NAMES"
+sig = 'const types.ty.INT_NAMES: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize" pub'
+[[package.api]]
+fqn = "types.ty.K"
+sig = """
+enum types.ty.K derive [Debug, Clone, Copy, PartialEq] pub
+    Unknown
+    Unit
+    Bool
+    Char
+    Str
+    Never
+    Float
+    Int
+    Ref
+    Tuple
+    Adt
+    Param
+    Var
+    Array
+    Slice
+    Fnty
+    Opaque
+end types.ty.K"""
+[[package.api]]
+fqn = "types.ty.NEVER"
+sig = "const types.ty.NEVER: usize = 5usize pub"
+[[package.api]]
+fqn = "types.ty.Node"
+sig = """
+type types.ty.Node derive [Debug, Clone, Copy, PartialEq] pub
+    k: types.ty.K pub
+    a: usize pub
+    b: usize pub
+    c: usize pub
+    m: bool pub
+end types.ty.Node"""
+[[package.api]]
+fqn = "types.ty.STR"
+sig = "const types.ty.STR: usize = 4usize pub"
+[[package.api]]
+fqn = "types.ty.UNIT"
+sig = "const types.ty.UNIT: usize = 1usize pub"
+[[package.api]]
+fqn = "types.ty.UNKNOWN"
+sig = "const types.ty.UNKNOWN: usize = 0usize pub"
+[[package.api]]
+fqn = "types.ty.USIZE"
+sig = "const types.ty.USIZE: usize = 19usize pub"
+[[package.api]]
+fqn = "types.ty.adt"
+sig = "fn types.ty.adt(ar: &mut types.ty.Arena, item: usize, ids: &std.vec.Vec<usize>) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.arg"
+sig = "fn types.ty.arg(ar: &types.ty.Arena, start: usize, k: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.args"
+sig = "fn types.ty.args(ar: &mut types.ty.Arena, ids: &std.vec.Vec<usize>) -> Result<(usize, usize), alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.bind"
+sig = "fn types.ty.bind(ar: &mut types.ty.Arena, v: usize, t: usize, litc: usize) -> Result<bool, alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.copy"
+sig = "fn types.ty.copy(n: &types.ty.Node) -> types.ty.Node uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.default_lit"
+sig = "fn types.ty.default_lit(ar: &mut types.ty.Arena, v: usize) -> Result<(), alloc.alloc.AllocError> uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.find"
+sig = "fn types.ty.find(ar: &types.ty.Arena, id: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.fresh"
+sig = "fn types.ty.fresh(ar: &mut types.ty.Arena, lit: bool) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.fresh_float"
+sig = "fn types.ty.fresh_float(ar: &mut types.ty.Arena) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.has_free"
+sig = "fn types.ty.has_free(ar: &types.ty.Arena, id: usize, depth: usize) -> bool uses [] panics never stack 4096 pub"
+[[package.api]]
+fqn = "types.ty.int_id"
+sig = "fn types.ty.int_id(name: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.int_name"
+sig = "fn types.ty.int_name(k: usize) -> &'static str uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.mk"
+sig = "fn types.ty.mk(k: types.ty.K, a: usize, b: usize, c: usize, m: bool) -> types.ty.Node uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.new"
+sig = "fn types.ty.new() -> Result<types.ty.Arena, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.node"
+sig = "fn types.ty.node(ar: &types.ty.Arena, id: usize) -> types.ty.Node uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.param"
+sig = "fn types.ty.param(ar: &mut types.ty.Arena, name_no: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.push"
+sig = "fn types.ty.push(ar: &mut types.ty.Arena, n: types.ty.Node) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+[[package.api]]
+fqn = "types.ty.strip"
+sig = "fn types.ty.strip(ar: &types.ty.Arena, id: usize) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "types.ty.unify"
+sig = "fn types.ty.unify(ar: &mut types.ty.Arena, x: usize, y: usize) -> Result<bool, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
+[[package.api]]
+fqn = "types.ty.unify_list"
+sig = "fn types.ty.unify_list(ar: &mut types.ty.Arena, xs: usize, ys: usize, n: usize) -> Result<bool, alloc.alloc.AllocError> uses [alloc] panics never stack 8192 pub"
