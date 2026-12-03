@@ -3,4 +3,15 @@ version = 2
 [[package]]
 name = "kvlib"
 source = "path+../kvlib"
+hash = "sha256:e47602ca660383c2415e8b0090c863d1507c9a3d4637cc9d20688a3f5da2f7fa"
 deps = []
+unsafe_modules = []
+[[package.api]]
+fqn = "kvlib.lookup.count"
+sig = "fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub"
+[[package.api]]
+fqn = "kvlib.lookup.find"
+sig = "fn kvlib.lookup.find['a](text: &'a str, key: &str) -> Option<&'a str> uses [] panics never pub"
+[[package.api]]
+fqn = "kvlib.parse.split_line"
+sig = "fn kvlib.parse.split_line(line: &str) -> Option<(&str, &str)> uses [] panics never pub"

@@ -35,8 +35,17 @@ impl Work {
             .output()
             .expect("spawn ksn")
     }
-    /// `ksn check` の出力 (標準出力 + 標準エラー) と終了コード。
+    /// path 依存の lock を記録し直す (`ksn update` と `ksn lock --accept --all`)。このファイルの関心は根の `[trusted]` の
+    /// 承認で、path 依存の hash と api の記録と比較 (L2) は lock_v2.rs・lock_v3.rs で確かめる。
+    fn relock(&self, rel: &str) {
+        if fs::read_to_string(self.dir.join(rel).join("kasane.lock")).is_ok_and(|l| l.contains("path+")) {
+            let _ = self.ksn(&["update"], rel);
+            let _ = self.ksn(&["lock", "--accept", "--all"], rel);
+        }
+    }
+    /// `ksn check` の出力 (標準出力 + 標準エラー) と終了コード (path 依存の lock は先に記録し直す)。
     fn check(&self, rel: &str) -> (String, i32) {
+        self.relock(rel);
         let o = self.ksn(&["check"], rel);
         (format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)), o.status.code().unwrap_or(-1))
     }
@@ -481,6 +490,7 @@ fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
 
 /// `ksn check --json` の全権の印の行 (M1。無ければ Null) と終了コード。
 fn full_power(w: &Work, rel: &str) -> (serde_json::Value, i32) {
+    w.relock(rel);
     let o = w.ksn(&["check", "--json"], rel);
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     let v = out.lines().find(|l| l.starts_with("{\"full_power\"")).map_or(serde_json::Value::Null, |l| serde_json::from_str(l).unwrap());

@@ -3,4 +3,21 @@ version = 2
 [[package]]
 name = "dep"
 source = "path+../dep"
+hash = "sha256:951454836f6ef7e849c1eee7f0d7749fd527fd3985f058514e74be49b4134084"
 deps = []
+unsafe_modules = ["dep"]
+[[package.api]]
+fqn = "dep.Loud"
+sig = """
+type dep.Loud layout c pub
+    call: fn() -> () uses [io.console] panics never
+end dep.Loud"""
+[[package.api]]
+fqn = "dep.Quiet"
+sig = """
+type dep.Quiet layout c pub
+    call: fn() -> () uses [] panics never
+end dep.Quiet"""
+[[package.api]]
+fqn = "dep.quiet"
+sig = "fn dep.quiet() -> () uses [] panics never pub"

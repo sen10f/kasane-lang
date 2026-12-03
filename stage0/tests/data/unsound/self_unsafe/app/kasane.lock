@@ -3,4 +3,12 @@ version = 2
 [[package]]
 name = "dep"
 source = "path+../dep"
+hash = "sha256:07d23e94925569b850847c65bc79aa8ddd298822194587d3e794b6d555a46d92"
 deps = []
+unsafe_modules = ["dep"]
+[[package.api]]
+fqn = "dep.helper"
+sig = "fn dep.helper() -> u32 uses [] panics never pub"
+[[package.api]]
+fqn = "extern:dep.write"
+sig = 'extern dep.write(fd: i32, buffer: *const [u8; 7], count: usize) -> i64 link "write"'

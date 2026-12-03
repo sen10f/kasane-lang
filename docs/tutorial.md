@@ -528,7 +528,7 @@ built target/wasm32-wasi/debug (debug, target wasm32-wasi; cross-compiled, not r
 
 ```text
 examples/tutorial_ui/
-├── kasane.lock   (version = 1、path 依存を [[package]] で記録)
+├── kasane.lock   (version = 2、path 依存を [[package]] で記録)
 ├── kasane.toml   ([dependencies] に ui_layout / ui_tree / ui_event)
 └── src/
     └── tutorial_ui.ksnl
@@ -543,7 +543,7 @@ ui_tree   = { path = "../../ui/kasane/tree" }
 ui_event  = { path = "../../ui/kasane/event" }
 ```
 
-`ksn update` で `kasane.lock` に `[[package]]` エントリを書き込みます（`version = 1` のまま、`source = "path+..."` 形式）。
+`ksn update` で `kasane.lock` に `[[package]]` エントリを書き込みます（`version = 2`、`source = "path+..."` 形式。path 依存も `hash` と公開の定義のヘッダを記録するので、`ui/` を編集したら `ksn update` で記録し直します）。
 
 ### ソース（主要部）
 

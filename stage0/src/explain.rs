@@ -191,7 +191,7 @@ pub const EXPLAIN: &[(&str, &str)] = &[
     ("E9017", r#"`ksn update <名前>` の名前がこのパッケージの依存にない。"#),
     ("E9018", r#"`git` 依存の取得 (`git clone` / `checkout`) に失敗した、または `rev` が見つからない。"#),
     ("E9019", r#"`vendor/<名前>/` が `kasane.toml` と別の取得元から複製されたもの。`ksn vendor` で複製し直す。"#),
-    ("E9022", r#"`git` 依存のハッシュが `kasane.lock` と一致しない。`vendor/` やキャッシュの内容が書き換えられている (`ksn vendor` で戻す。依存を正当に変えたなら `ksn update`)(8.1)。"#),
+    ("E9022", r#"依存 (`git`・`registry`・`path`) のハッシュが `kasane.lock` と一致しない。`git` なら `vendor/` やキャッシュの内容が書き換えられている (`ksn vendor` で戻す。依存を正当に変えたなら `ksn update`)。`path` の依存は同じ作業ツリーにあっても記録して照らすので、本体を編集するたびにこれで止まる: `ksn update` で記録し直す (公開の署名・効果・`[unsafe] modules`・`[native]` が変わっていれば、続けて E9060〜E9062 で止まり `ksn lock --accept <依存>` が要る)(8.1)。"#),
     ("E9024", r#"`kasane.toml` に `[native]` の C のライブラリがあるのに `[unsafe]` で認めていない (依存も同じ)。C のライブラリは起動時にコードを実行できるので、`[unsafe]` に `native = true` を書いて明示する。一覧は `ksn unsafe` (3.8)。"#),
     ("E9023", r#"同じ依存に対する親どうしの版の範囲の積が空 (どの版も両方を満たさない)。親の範囲をそろえるか、片方を上げる (8.1)。"#),
     ("E9050", r#"`.ksnh` からコメントの行を外したもの (`ksn strip`) が、横の `.ksnl` とバイト一致しない (または `.ksnl` が無い)。`.ksnh` が正なので `ksn strip` (整形も要るなら `ksn fmt`) で `.ksnl` を作り直す。LLM が `.ksnl` を直したあとは、`ksn sync` で `.ksnh` のコメントを新しい `.ksnl` の上に付け直す (失われたコメントは 1 件ずつ出る。`--drop-lost` / `--keep-lost`)。"#),

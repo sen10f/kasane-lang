@@ -380,17 +380,14 @@ fn dep_package_types_in_test_native() {
     )
     .unwrap();
     std::fs::write(
-        root.join("app/kasane.lock"),
-        "version = 1\n\n[[package]]\nname = \"ngaps_dep\"\nsource = \"path+../dep\"\ndeps = []\n",
-    )
-    .unwrap();
-    std::fs::write(
         root.join("app/src/t.ksnl"),
         "type t.Suite pub\n    dummy: u32 pub\nend t.Suite\n\ntest t.Suite.test_style\n    let st = tdep.Style.default()\n    core.check.eq(st.gr, 1.0f32)\n    match std.io.print_line(\"ok\") {\n        Ok(_x) => ()\n        Err(_e) => core.check.is_true(false)\n    }\nend t.Suite.test_style\n",
     )
     .unwrap();
     let app = root.join("app");
     let _ = run(&["fmt"], &app);
+    // path 依存の lock は hash と api を記録する (L2) ので `ksn update` で書く。
+    let _ = run(&["update"], &app);
     let o = run(&["test", "--both"], &app);
     let out = text(&o.stdout) + &text(&o.stderr);
     assert!(out.contains("1 passed; 0 failed"), "test の結果: {}", out);

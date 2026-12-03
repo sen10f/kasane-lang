@@ -45,6 +45,7 @@
 | unsafe・FFI・Send | E5001〜E5011 | `check.rs` (`check_unsafe_surface`・`check_extern_sig`・`check_callback_args`・`check_layout_c`・`check_send_sync_site`) | 宣言・署名の形の検査 |
 | 依存の unsafe の承認 | E5001 (文面) E9063 | `cli.rs::unsafe_grants` (`project::trusted_of`・`project::surface_hashes`) | 許可の組を作る所 1 か所で、依存の `[unsafe] modules` を根の `[trusted]` の hash と照らす。E5001 の 4 か所の文面は、依存のファイルなら `full_check_loaded` が承認の状態を足す |
 | 依存の extern の link の承認 | E5001 (link の文面) E9063 | `cli.rs::unsafe_grants` が作る `Checker::unlinked`、`check.rs::check_declarations` | unsafe の許可が効いた依存の extern の宣言を、根の `[trusted]` の `link` の hash (link の面) と照らす |
+| 依存の lock の記録 | E9020 E9021 E9022 E9060 E9061 E9062 | `project.rs::verify_lock`、`lockapi.rs` (`api_of`・`compare`)、`cli.rs::write_lock_v2` | `git`・`registry`・`path` の 3 種とも hash と公開の署名・効果・`[unsafe] modules`・`[native]` を記録して照らす (段 1a の L2。path の依存も同じ作業ツリーにあることを信頼の理由にしない) |
 | 全権の印 (M1) | 診断なし (`ksn check` の `note: full power` の行、`--json` の `full_power`・`via_full_power`、`ksn unsafe`) | `unsafe_report.rs::full_power`・`summary` | 効いている unsafe・link の許可 (unsafe_grants と同じ照らし方) か `[native]` を持つパッケージに印、推移的な依存で経由。合否は変えない |
 | 呼び出しの引数 | E2040 E2041 E2048 | `check.rs::visit`、`types.rs::check_spawn_captures` | 式の形の走査 |
 
