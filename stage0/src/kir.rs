@@ -1112,6 +1112,19 @@ pub const CONST_FN: &str = "ksn.const.";
 /// `ksn.const.` と同じく panic と効果の包含の検証を免除する。
 pub const STATIC_FN: &str = "ksn.static.";
 
+/// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。今は表示と往復だけで、検証は使わない)。
+/// 文面では `user` を省き、`origin=stdlib`・`origin=rt` だけを書く。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Origin {
+    /// 利用者のパッケージの関数 (パッケージの帰属はまだ持たない)。
+    #[default]
+    User,
+    /// 埋め込みの標準ライブラリ (`spec/stdlib`) で定義された関数とその単相インスタンス。
+    Stdlib,
+    /// 下ろしが作る補助 (`ksn.*` など、ソースに定義の無い関数)。
+    Rt,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Func {
     /// 定義の FQN。
@@ -1127,6 +1140,8 @@ pub struct Func {
     pub ret: Ty,
     /// `extern` 宣言なら C のリンク名 (`lib:symbol` の `symbol` 部分)。ユーザ関数は `None`。
     pub link: Option<String>,
+    /// 出どころ (`Origin`)。
+    pub origin: Origin,
     /// ブロック 0 が入口。その引数が関数の引数。
     pub blocks: Vec<Block>,
 }
@@ -1620,6 +1635,13 @@ pub fn print_func(f: &Func) -> String {
         stack,
         fmt_ty(f.ret)
     ));
+    if let Some(o) = match f.origin {
+        Origin::User => None,
+        Origin::Stdlib => Some("stdlib"),
+        Origin::Rt => Some("rt"),
+    } {
+        s.insert_str(s.len() - 1, &format!(" origin={}", o));
+    }
     for (bi, b) in f.blocks.iter().enumerate() {
         let ps: Vec<String> = b.params.iter().map(|(v, t)| format!("%{}: {}", v, fmt_ty(*t))).collect();
         s.push_str(&format!("  b{}({}):\n", bi, ps.join(", ")));
@@ -2315,6 +2337,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         let mut may = None;
         let mut stack = None;
         let mut ret = None;
+        let mut origin = Origin::User;
         for t in toks {
             let (k, v) = t.split_once('=').ok_or_else(|| perr(n, format!("ヘッダの {} が key=value でない", t)))?;
             match k {
@@ -2338,6 +2361,14 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
                     })
                 }
                 "ret" => ret = Some(parse_ty(v, n)?),
+                // `user` は省く形だけが正 (書き方は 1 通り)。
+                "origin" => {
+                    origin = match v {
+                        "stdlib" => Origin::Stdlib,
+                        "rt" => Origin::Rt,
+                        _ => return Err(perr(n, format!("origin の値 {} が不正 (stdlib か rt。利用者の関数は書かない)", v))),
+                    }
+                }
                 _ => return Err(perr(n, format!("ヘッダの項目 {} が不明", k))),
             }
         }
@@ -2404,6 +2435,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             stack: f_stack,
             ret: f_ret,
             link: None,
+            origin,
             blocks,
         });
     }
@@ -3568,6 +3600,7 @@ mod tests {
             stack: None,
             ret: Ty::Unit,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![Block {
                 params: vec![(0, Ty::U32)],
                 insts: vec![
@@ -3624,6 +3657,7 @@ end t.p
             stack: Some(4096),
             ret: Ty::U64,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::U64)],
@@ -3681,6 +3715,22 @@ end t.p
     #[test]
     fn parse_rejects_other_versions() {
         assert!(parse_module("kir 2\n").is_err());
+    }
+
+    /// F3a: 出どころは `origin=stdlib`・`origin=rt` だけを書き、往復で保たれる。`user` は省く形だけが正で、書けば拒む。
+    #[test]
+    fn origin_prints_parses_and_omits_user() {
+        let mut m = sample();
+        m.funcs[0].origin = Origin::Rt;
+        let text = print_module(&m);
+        assert!(text.contains(" origin=rt\n"), "{}", text);
+        let back = parse_module(&text).expect("parse");
+        assert_eq!(back.funcs[0].origin, Origin::Rt);
+        assert_eq!(print_module(&back), text);
+        let user = text.replace(" origin=rt\n", " origin=user\n");
+        assert!(parse_module(&user).is_err());
+        m.funcs[0].origin = Origin::User;
+        assert!(!print_module(&m).contains("origin="));
     }
 
     #[test]
@@ -3749,6 +3799,7 @@ end t.p
             stack: None,
             ret: Ty::I32,
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![Block {
                 params: vec![(0, Ty::I32)],
                 insts: vec![
@@ -3879,6 +3930,7 @@ end t.c
             stack: None,
             ret: Ty::Res(Pay::U16, Pay::U16),
             link: None,
+            origin: crate::kir::Origin::User,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::Bool)],

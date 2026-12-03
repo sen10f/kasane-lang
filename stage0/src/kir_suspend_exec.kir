@@ -1,4 +1,4 @@
-fn ksn.task.running key=ksn.task.running uses=[] panics=never stack=- ret=bool
+fn ksn.task.running key=ksn.task.running uses=[] panics=never stack=- ret=bool origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: ptr = mem.load.ptr %0 +0
@@ -7,14 +7,14 @@ fn ksn.task.running key=ksn.task.running uses=[] panics=never stack=- ret=bool
     ret %3
 end ksn.task.running
 
-fn ksn.task.count key=ksn.task.count uses=[] panics=never stack=- ret=usize
+fn ksn.task.count key=ksn.task.count uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: usize = mem.load.usize %0 +8
     ret %1
 end ksn.task.count
 
-fn ksn.task.entry key=ksn.task.entry uses=[] panics=never stack=- ret=ptr
+fn ksn.task.entry key=ksn.task.entry uses=[] panics=never stack=- ret=ptr origin=rt
   b0(%0: usize):
     %1: ptr = global.bytes ksn.task.g 112
     %2: ptr = mem.load.ptr %1 +0
@@ -24,13 +24,13 @@ fn ksn.task.entry key=ksn.task.entry uses=[] panics=never stack=- ret=ptr
     ret %5
 end ksn.task.entry
 
-fn ksn.mt.marked key=ksn.mt.marked uses=[] panics=never stack=- ret=u32
+fn ksn.mt.marked key=ksn.mt.marked uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 0
     ret %1
 end ksn.mt.marked
 
-fn ksn.task.marked key=ksn.task.marked uses=[] panics=never stack=- ret=bool
+fn ksn.task.marked key=ksn.task.marked uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: usize):
     %1: u32 = call ksn.mt.marked(%0)
     %2: u32 = const.u32 0
@@ -38,7 +38,7 @@ fn ksn.task.marked key=ksn.task.marked uses=[] panics=never stack=- ret=bool
     ret %3
 end ksn.task.marked
 
-fn ksn.task.state key=ksn.task.state uses=[] panics=never stack=- ret=u32
+fn ksn.task.state key=ksn.task.state uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: bool = call ksn.task.marked(%0)
     br_if %1, b1(%0), b2(%0)
@@ -51,7 +51,7 @@ fn ksn.task.state key=ksn.task.state uses=[] panics=never stack=- ret=u32
     ret %7
 end ksn.task.state
 
-fn ksn.task.set_state key=ksn.task.set_state uses=[] panics=never stack=- ret=unit
+fn ksn.task.set_state key=ksn.task.set_state uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize, %1: u32):
     %2: ptr = call ksn.task.entry(%0)
     %3: u32 = mem.load.u32 %2 +0
@@ -114,14 +114,14 @@ fn ksn.task.set_state key=ksn.task.set_state uses=[] panics=never stack=- ret=un
     ret %55
 end ksn.task.set_state
 
-fn ksn.task.target key=ksn.task.target uses=[] panics=never stack=- ret=usize
+fn ksn.task.target key=ksn.task.target uses=[] panics=never stack=- ret=usize origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: usize = mem.load.usize %1 +8
     ret %2
 end ksn.task.target
 
-fn ksn.task.set_target key=ksn.task.set_target uses=[] panics=never stack=- ret=unit
+fn ksn.task.set_target key=ksn.task.set_target uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize, %1: usize):
     %2: ptr = call ksn.task.entry(%0)
     %3: unit = mem.store.usize %2 +8, %1
@@ -129,14 +129,14 @@ fn ksn.task.set_target key=ksn.task.set_target uses=[] panics=never stack=- ret=
     ret %4
 end ksn.task.set_target
 
-fn ksn.task.tag key=ksn.task.tag uses=[] panics=never stack=- ret=u32
+fn ksn.task.tag key=ksn.task.tag uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: u32 = mem.load.u32 %1 +16
     ret %2
 end ksn.task.tag
 
-fn ksn.task.fp key=ksn.task.fp uses=[] panics=never stack=- ret=ptr
+fn ksn.task.fp key=ksn.task.fp uses=[] panics=never stack=- ret=ptr origin=rt
   b0(%0: usize):
     %1: bool = call ksn.task.marked(%0)
     br_if %1, b1(%0), b2(%0)
@@ -149,7 +149,7 @@ fn ksn.task.fp key=ksn.task.fp uses=[] panics=never stack=- ret=ptr
     ret %7
 end ksn.task.fp
 
-fn ksn.task.spawn key=ksn.task.spawn uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.spawn key=ksn.task.spawn uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32, %1: ptr):
     %2: bool = call ksn.task.running()
     br_if %2, b1(%0, %1), b4()
@@ -232,7 +232,7 @@ fn ksn.task.spawn key=ksn.task.spawn uses=[alloc] panics=may stack=- ret=ptr
     ret %50
 end ksn.task.spawn
 
-fn ksn.task.spawn_local key=ksn.task.spawn_local uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.spawn_local key=ksn.task.spawn_local uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32, %1: ptr):
     %2: u32 = call ksn.mt.on()
     %3: u32 = const.u32 0
@@ -246,7 +246,7 @@ fn ksn.task.spawn_local key=ksn.task.spawn_local uses=[alloc] panics=may stack=-
     ret %8
 end ksn.task.spawn_local
 
-fn ksn.task.ready key=ksn.task.ready uses=[] panics=never stack=- ret=bool
+fn ksn.task.ready key=ksn.task.ready uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: usize):
     %1: u32 = call ksn.task.state(%0)
     %2: u32 = const.u32 0
@@ -274,7 +274,7 @@ fn ksn.task.ready key=ksn.task.ready uses=[] panics=never stack=- ret=bool
     ret %17
 end ksn.task.ready
 
-fn ksn.task.rq_init key=ksn.task.rq_init uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.rq_init key=ksn.task.rq_init uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: usize = mem.load.usize %0 +16
@@ -299,7 +299,7 @@ fn ksn.task.rq_init key=ksn.task.rq_init uses=[alloc] panics=may stack=- ret=uni
     ret %17
 end ksn.task.rq_init
 
-fn ksn.task.rq_free key=ksn.task.rq_free uses=[alloc] panics=never stack=- ret=unit
+fn ksn.task.rq_free key=ksn.task.rq_free uses=[alloc] panics=never stack=- ret=unit origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: ptr = mem.load.ptr %0 +56
@@ -316,7 +316,7 @@ fn ksn.task.rq_free key=ksn.task.rq_free uses=[alloc] panics=never stack=- ret=u
     ret %11
 end ksn.task.rq_free
 
-fn ksn.task.rq_grow key=ksn.task.rq_grow uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.rq_grow key=ksn.task.rq_grow uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0(%0: usize, %1: usize):
     %2: usize = const.usize 8
     %3: usize = mul.usize.wrap %1, %2
@@ -363,7 +363,7 @@ fn ksn.task.rq_grow key=ksn.task.rq_grow uses=[alloc] panics=may stack=- ret=uni
     br b3(%32, %33, %34, %47, %36, %48)
 end ksn.task.rq_grow
 
-fn ksn.task.rq_push key=ksn.task.rq_push uses=[] panics=never stack=- ret=unit
+fn ksn.task.rq_push key=ksn.task.rq_push uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: u32 = mem.load.u32 %1 +4
@@ -393,7 +393,7 @@ fn ksn.task.rq_push key=ksn.task.rq_push uses=[] panics=never stack=- ret=unit
     ret %21
 end ksn.task.rq_push
 
-fn ksn.task.rq_pop key=ksn.task.rq_pop uses=[] panics=never stack=- ret=usize
+fn ksn.task.rq_pop key=ksn.task.rq_pop uses=[] panics=never stack=- ret=usize origin=rt
   b0(%100: usize):
     br b1(%100)
   b1(%101: usize):
@@ -427,7 +427,7 @@ fn ksn.task.rq_pop key=ksn.task.rq_pop uses=[] panics=never stack=- ret=usize
     ret %22
 end ksn.task.rq_pop
 
-fn ksn.task.wake_one key=ksn.task.wake_one uses=[] panics=never stack=- ret=unit
+fn ksn.task.wake_one key=ksn.task.wake_one uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: u32 = const.u32 0
@@ -442,7 +442,7 @@ fn ksn.task.wake_one key=ksn.task.wake_one uses=[] panics=never stack=- ret=unit
     ret %10
 end ksn.task.wake_one
 
-fn ksn.task.wake_waiters key=ksn.task.wake_waiters uses=[] panics=never stack=- ret=unit
+fn ksn.task.wake_waiters key=ksn.task.wake_waiters uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: usize = mem.load.usize %1 +48
@@ -462,7 +462,7 @@ fn ksn.task.wake_waiters key=ksn.task.wake_waiters uses=[] panics=never stack=- 
     ret %14
 end ksn.task.wake_waiters
 
-fn ksn.task.wake_if key=ksn.task.wake_if uses=[] panics=never stack=- ret=unit
+fn ksn.task.wake_if key=ksn.task.wake_if uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize, %1: usize):
     %2: u32 = call ksn.task.state(%0)
     %3: u32 = const.u32 1
@@ -480,7 +480,7 @@ fn ksn.task.wake_if key=ksn.task.wake_if uses=[] panics=never stack=- ret=unit
     ret %11
 end ksn.task.wake_if
 
-fn ksn.task.release key=ksn.task.release uses=[alloc] panics=never stack=- ret=unit
+fn ksn.task.release key=ksn.task.release uses=[alloc] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: bool = call ksn.task.marked(%0)
     br_if %1, b1(%0), b3(%0)
@@ -519,7 +519,7 @@ fn ksn.task.release key=ksn.task.release uses=[alloc] panics=never stack=- ret=u
     ret %22
 end ksn.task.release
 
-fn ksn.task.release_local key=ksn.task.release_local uses=[] panics=never stack=- ret=unit
+fn ksn.task.release_local key=ksn.task.release_local uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: ptr = const.ptr 0
@@ -534,7 +534,7 @@ fn ksn.task.release_local key=ksn.task.release_local uses=[] panics=never stack=
     ret %10
 end ksn.task.release_local
 
-fn ksn.task.wake_blocked key=ksn.task.wake_blocked uses=[] panics=never stack=- ret=unit
+fn ksn.task.wake_blocked key=ksn.task.wake_blocked uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: usize = call ksn.task.count()
     %1: usize = const.usize 0
@@ -563,7 +563,7 @@ fn ksn.task.wake_blocked key=ksn.task.wake_blocked uses=[] panics=never stack=- 
     br b1(%18, %21)
 end ksn.task.wake_blocked
 
-fn ksn.task.pick key=ksn.task.pick uses=[] panics=may stack=- ret=usize
+fn ksn.task.pick key=ksn.task.pick uses=[] panics=may stack=- ret=usize origin=rt
   b0(%0: usize, %1: usize, %2: usize):
     %3: bool = icmp.lt.usize %0, %2
     br_if %3, b1(%0, %2), b3(%2)
@@ -616,7 +616,7 @@ fn ksn.task.pick key=ksn.task.pick uses=[] panics=may stack=- ret=usize
     ret %47
 end ksn.task.pick
 
-fn ksn.task.first_undone key=ksn.task.first_undone uses=[] panics=never stack=- ret=usize
+fn ksn.task.first_undone key=ksn.task.first_undone uses=[] panics=never stack=- ret=usize origin=rt
   b0(%0: usize, %1: usize):
     br b1(%0, %1)
   b1(%14: usize, %15: usize):
@@ -633,7 +633,7 @@ fn ksn.task.first_undone key=ksn.task.first_undone uses=[] panics=never stack=- 
     br b1(%12, %10)
 end ksn.task.first_undone
 
-fn ksn.task.block key=ksn.task.block uses=[] panics=never stack=- ret=unit
+fn ksn.task.block key=ksn.task.block uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = global.bytes ksn.task.g 112
     %2: usize = mem.load.usize %1 +24
@@ -654,7 +654,7 @@ fn ksn.task.block key=ksn.task.block uses=[] panics=never stack=- ret=unit
     ret %14
 end ksn.task.block
 
-fn ksn.task.yield_mark key=ksn.task.yield_mark uses=[] panics=never stack=- ret=unit
+fn ksn.task.yield_mark key=ksn.task.yield_mark uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: usize = mem.load.usize %0 +24
@@ -664,7 +664,7 @@ fn ksn.task.yield_mark key=ksn.task.yield_mark uses=[] panics=never stack=- ret=
     ret %4
 end ksn.task.yield_mark
 
-fn ksn.task.session key=ksn.task.session uses=[] panics=never stack=- ret=usize
+fn ksn.task.session key=ksn.task.session uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: usize = mem.load.usize %0 +48
@@ -673,7 +673,7 @@ fn ksn.task.session key=ksn.task.session uses=[] panics=never stack=- ret=usize
     ret %3
 end ksn.task.session
 
-fn ksn.task.run key=ksn.task.run uses=[suspend,alloc] panics=may stack=- ret=unit
+fn ksn.task.run key=ksn.task.run uses=[suspend,alloc] panics=may stack=- ret=unit origin=rt
   b0(%0: u32, %1: ptr):
     %2: ptr = call ksn.task.run.new(%0, %1)
     %3: bool = call ksn.task.run.poll(%2)
@@ -687,7 +687,7 @@ fn ksn.task.run key=ksn.task.run uses=[suspend,alloc] panics=may stack=- ret=uni
     unreachable
 end ksn.task.run
 
-fn ksn.task.run.new key=ksn.task.run.new uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.run.new key=ksn.task.run.new uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32, %1: ptr):
     %2: bool = call ksn.task.running()
     br_if %2, b1(), b2(%0, %1)
@@ -734,7 +734,7 @@ fn ksn.task.run.new key=ksn.task.run.new uses=[alloc] panics=may stack=- ret=ptr
     ret %33
 end ksn.task.run.new
 
-fn ksn.task.run.poll key=ksn.task.run.poll uses=[alloc] panics=may stack=- ret=bool
+fn ksn.task.run.poll key=ksn.task.run.poll uses=[alloc] panics=may stack=- ret=bool origin=rt
   b0(%0: ptr):
     %70: u32 = call ksn.mt.on()
     %71: u32 = const.u32 0
@@ -845,7 +845,7 @@ fn ksn.task.run.poll key=ksn.task.run.poll uses=[alloc] panics=may stack=- ret=b
     br_if %47, b19(%46), b20()
 end ksn.task.run.poll
 
-fn ksn.task.done key=ksn.task.done uses=[] panics=never stack=- ret=bool
+fn ksn.task.done key=ksn.task.done uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: usize):
     %1: u32 = call ksn.task.state(%0)
     %2: u32 = const.u32 2
@@ -860,7 +860,7 @@ fn ksn.task.done key=ksn.task.done uses=[] panics=never stack=- ret=bool
     ret %7
 end ksn.task.done
 
-fn ksn.task.js_waiting key=ksn.task.js_waiting uses=[] panics=never stack=- ret=bool
+fn ksn.task.js_waiting key=ksn.task.js_waiting uses=[] panics=never stack=- ret=bool origin=rt
   b0():
     %0: usize = call ksn.task.count()
     %1: usize = const.usize 0
@@ -885,7 +885,7 @@ fn ksn.task.js_waiting key=ksn.task.js_waiting uses=[] panics=never stack=- ret=
     br b1(%15, %13)
 end ksn.task.js_waiting
 
-fn ksn.task.deliver key=ksn.task.deliver uses=[] panics=never stack=- ret=unit
+fn ksn.task.deliver key=ksn.task.deliver uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: usize = call ksn.task.count()
     %1: usize = const.usize 0
@@ -918,7 +918,7 @@ fn ksn.task.deliver key=ksn.task.deliver uses=[] panics=never stack=- ret=unit
     br b5(%22, %23)
 end ksn.task.deliver
 
-fn ksn.js.put key=ksn.js.put uses=[] panics=may stack=- ret=unit
+fn ksn.js.put key=ksn.js.put uses=[] panics=may stack=- ret=unit origin=rt
   b0(%0: u32, %1: u32):
     %2: usize = const.usize 0
     br b1(%2, %0, %1)
@@ -952,7 +952,7 @@ fn ksn.js.put key=ksn.js.put uses=[] panics=may stack=- ret=unit
     br b1(%32, %29, %30)
 end ksn.js.put
 
-fn ksn.js.take key=ksn.js.take uses=[] panics=never stack=- ret=bool
+fn ksn.js.take key=ksn.js.take uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: usize, %1: ptr):
     %2: usize = const.usize 0
     br b1(%2, %0, %1)
@@ -991,12 +991,12 @@ fn ksn.js.take key=ksn.js.take uses=[] panics=never stack=- ret=bool
     br b1(%39, %36, %37)
 end ksn.js.take
 
-fn ksn.task.await key=ksn.task.await uses=[suspend] panics=never stack=- ret=i32
+fn ksn.task.await key=ksn.task.await uses=[suspend] panics=never stack=- ret=i32 origin=rt
   b0(%0: u32):
     unreachable
 end ksn.task.await
 
-fn ksn.task.await.new key=ksn.task.await.new uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.await.new key=ksn.task.await.new uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32):
     %1: usize = const.usize 24
     %2: ptr = heap.alloc %1
@@ -1016,7 +1016,7 @@ fn ksn.task.await.new key=ksn.task.await.new uses=[alloc] panics=may stack=- ret
     ret %6
 end ksn.task.await.new
 
-fn ksn.task.await.poll key=ksn.task.await.poll uses=[suspend,alloc] panics=may stack=- ret=bool
+fn ksn.task.await.poll key=ksn.task.await.poll uses=[suspend,alloc] panics=may stack=- ret=bool origin=rt
   b0(%0: ptr):
     %1: u32 = mem.load.u32 %0 +0
     %2: u32 = const.u32 0
@@ -1056,7 +1056,7 @@ fn ksn.task.await.poll key=ksn.task.await.poll uses=[suspend,alloc] panics=may s
 end ksn.task.await.poll
 
 
-fn ksn.task.free_from key=ksn.task.free_from uses=[alloc] panics=never stack=- ret=unit
+fn ksn.task.free_from key=ksn.task.free_from uses=[alloc] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     br b1(%0)
   b1(%15: usize):
@@ -1080,7 +1080,7 @@ fn ksn.task.free_from key=ksn.task.free_from uses=[alloc] panics=never stack=- r
     br b4(%8)
 end ksn.task.free_from
 
-fn ksn.task.finish key=ksn.task.finish uses=[alloc] panics=never stack=- ret=unit
+fn ksn.task.finish key=ksn.task.finish uses=[alloc] panics=never stack=- ret=unit origin=rt
   b0():
     %0: usize = const.usize 0
     %1: unit = call ksn.task.free_from(%0)
@@ -1100,17 +1100,17 @@ fn ksn.task.finish key=ksn.task.finish uses=[alloc] panics=never stack=- ret=uni
     ret %12
 end ksn.task.finish
 
-fn ksn.task.yield key=ksn.task.yield uses=[suspend] panics=never stack=- ret=unit
+fn ksn.task.yield key=ksn.task.yield uses=[suspend] panics=never stack=- ret=unit origin=rt
   b0():
     unreachable
 end ksn.task.yield
 
-fn ksn.task.wait key=ksn.task.wait uses=[suspend] panics=never stack=- ret=unit
+fn ksn.task.wait key=ksn.task.wait uses=[suspend] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     unreachable
 end ksn.task.wait
 
-fn ksn.task.yield.new key=ksn.task.yield.new uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.yield.new key=ksn.task.yield.new uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0():
     %0: usize = const.usize 8
     %1: ptr = heap.alloc %0
@@ -1126,7 +1126,7 @@ fn ksn.task.yield.new key=ksn.task.yield.new uses=[alloc] panics=may stack=- ret
     ret %5
 end ksn.task.yield.new
 
-fn ksn.task.yield.poll key=ksn.task.yield.poll uses=[suspend,alloc] panics=never stack=- ret=bool
+fn ksn.task.yield.poll key=ksn.task.yield.poll uses=[suspend,alloc] panics=never stack=- ret=bool origin=rt
   b0(%0: ptr):
     %1: u32 = mem.load.u32 %0 +0
     %2: u32 = const.u32 0
@@ -1149,7 +1149,7 @@ fn ksn.task.yield.poll key=ksn.task.yield.poll uses=[suspend,alloc] panics=never
     ret %14
 end ksn.task.yield.poll
 
-fn ksn.task.cancel key=ksn.task.cancel uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.cancel key=ksn.task.cancel uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0(%0: usize, %1: usize):
     %2: ptr = global.bytes ksn.task.g 112
     %3: bool = call ksn.task.running()
@@ -1227,14 +1227,14 @@ fn ksn.task.cancel key=ksn.task.cancel uses=[alloc] panics=may stack=- ret=unit
     br_if %57, b2(%73), b5(%73, %74, %75)
 end ksn.task.cancel
 
-fn ksn.task.leaf key=ksn.task.leaf uses=[] panics=never stack=- ret=ptr
+fn ksn.task.leaf key=ksn.task.leaf uses=[] panics=never stack=- ret=ptr origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: ptr = mem.load.ptr %1 +32
     ret %2
 end ksn.task.leaf
 
-fn ksn.task.set_leaf key=ksn.task.set_leaf uses=[] panics=never stack=- ret=unit
+fn ksn.task.set_leaf key=ksn.task.set_leaf uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize, %1: ptr):
     %2: ptr = call ksn.task.entry(%0)
     %3: unit = mem.store.ptr %2 +32, %1
@@ -1242,7 +1242,7 @@ fn ksn.task.set_leaf key=ksn.task.set_leaf uses=[] panics=never stack=- ret=unit
     ret %4
 end ksn.task.set_leaf
 
-fn ksn.task.wait.new key=ksn.task.wait.new uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.wait.new key=ksn.task.wait.new uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: usize, %1: usize):
     %2: usize = const.usize 24
     %3: ptr = heap.alloc %2
@@ -1260,7 +1260,7 @@ fn ksn.task.wait.new key=ksn.task.wait.new uses=[alloc] panics=may stack=- ret=p
     ret %7
 end ksn.task.wait.new
 
-fn ksn.task.wait.poll key=ksn.task.wait.poll uses=[suspend,alloc] panics=may stack=- ret=bool
+fn ksn.task.wait.poll key=ksn.task.wait.poll uses=[suspend,alloc] panics=may stack=- ret=bool origin=rt
   b0(%0: ptr):
     %1: u32 = mem.load.u32 %0 +0
     %2: u32 = const.u32 0
@@ -1318,55 +1318,55 @@ fn ksn.task.wait.poll key=ksn.task.wait.poll uses=[suspend,alloc] panics=may sta
     %38: unit = panic "std.task.Task.join_task: the task was cancelled"
     unreachable
 end ksn.task.wait.poll
-fn ksn.io.park key=ksn.io.park uses=[] panics=never stack=- ret=u32
+fn ksn.io.park key=ksn.io.park uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: u32, %1: u32):
     %2: u32 = const.u32 0
     ret %2
 end ksn.io.park
 
-fn ksn.io.poll key=ksn.io.poll uses=[] panics=never stack=- ret=u32
+fn ksn.io.poll key=ksn.io.poll uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: u32):
     %1: u32 = const.u32 0
     ret %1
 end ksn.io.poll
 
-fn ksn.io.ready key=ksn.io.ready uses=[] panics=never stack=- ret=u32
+fn ksn.io.ready key=ksn.io.ready uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: u32):
     %1: u32 = const.u32 1
     ret %1
 end ksn.io.ready
 
-fn ksn.io.bind key=ksn.io.bind uses=[] panics=never stack=- ret=unit
+fn ksn.io.bind key=ksn.io.bind uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: u32, %1: usize):
     %2: unit = const.unit ()
     ret %2
 end ksn.io.bind
 
-fn ksn.io.nfired key=ksn.io.nfired uses=[] panics=never stack=- ret=u32
+fn ksn.io.nfired key=ksn.io.nfired uses=[] panics=never stack=- ret=u32 origin=rt
   b0():
     %0: u32 = const.u32 0
     ret %0
 end ksn.io.nfired
 
-fn ksn.io.next key=ksn.io.next uses=[] panics=never stack=- ret=usize
+fn ksn.io.next key=ksn.io.next uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: usize = const.usize 0
     ret %0
 end ksn.io.next
 
-fn ksn.io.take key=ksn.io.take uses=[] panics=never stack=- ret=u32
+fn ksn.io.take key=ksn.io.take uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: u32):
     %1: u32 = const.u32 0
     ret %1
 end ksn.io.take
 
-fn ksn.io.pending key=ksn.io.pending uses=[] panics=never stack=- ret=u32
+fn ksn.io.pending key=ksn.io.pending uses=[] panics=never stack=- ret=u32 origin=rt
   b0():
     %0: u32 = const.u32 0
     ret %0
 end ksn.io.pending
 
-fn ksn.task.io_wake key=ksn.task.io_wake uses=[] panics=never stack=- ret=unit
+fn ksn.task.io_wake key=ksn.task.io_wake uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: u32):
     %1: u32 = call ksn.io.poll(%0)
     %2: u32 = const.u32 0
@@ -1405,7 +1405,7 @@ fn ksn.task.io_wake key=ksn.task.io_wake uses=[] panics=never stack=- ret=unit
     br b3()
 end ksn.task.io_wake
 
-fn ksn.task.io_tick key=ksn.task.io_tick uses=[] panics=never stack=- ret=unit
+fn ksn.task.io_tick key=ksn.task.io_tick uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: u32 = call ksn.io.pending()
     %1: u32 = const.u32 0
@@ -1420,7 +1420,7 @@ fn ksn.task.io_tick key=ksn.task.io_tick uses=[] panics=never stack=- ret=unit
     ret %5
 end ksn.task.io_tick
 
-fn ksn.task.io_idle key=ksn.task.io_idle uses=[] panics=never stack=- ret=bool
+fn ksn.task.io_idle key=ksn.task.io_idle uses=[] panics=never stack=- ret=bool origin=rt
   b0():
     %0: u32 = call ksn.io.pending()
     %1: u32 = const.u32 0
@@ -1436,12 +1436,12 @@ fn ksn.task.io_idle key=ksn.task.io_idle uses=[] panics=never stack=- ret=bool
     ret %6
 end ksn.task.io_idle
 
-fn ksn.task.io key=ksn.task.io uses=[suspend] panics=never stack=- ret=i32
+fn ksn.task.io key=ksn.task.io uses=[suspend] panics=never stack=- ret=i32 origin=rt
   b0(%0: u32, %1: u32):
     unreachable
 end ksn.task.io
 
-fn ksn.task.io.new key=ksn.task.io.new uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.io.new key=ksn.task.io.new uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32, %1: u32):
     %2: usize = const.usize 32
     %3: ptr = heap.alloc %2
@@ -1460,7 +1460,7 @@ fn ksn.task.io.new key=ksn.task.io.new uses=[alloc] panics=may stack=- ret=ptr
     ret %7
 end ksn.task.io.new
 
-fn ksn.task.io.poll key=ksn.task.io.poll uses=[suspend,alloc] panics=never stack=- ret=bool
+fn ksn.task.io.poll key=ksn.task.io.poll uses=[suspend,alloc] panics=never stack=- ret=bool origin=rt
   b0(%0: ptr):
     %1: u32 = mem.load.u32 %0 +0
     %2: u32 = const.u32 0
@@ -1510,127 +1510,127 @@ fn ksn.task.io.poll key=ksn.task.io.poll uses=[suspend,alloc] panics=never stack
     ret %36
 end ksn.task.io.poll
 
-fn ksn.mt.begin key=ksn.mt.begin uses=[] panics=never stack=- ret=usize
+fn ksn.mt.begin key=ksn.mt.begin uses=[] panics=never stack=- ret=usize origin=rt
   b0(%0: usize):
     %1: usize = const.usize 0
     ret %1
 end ksn.mt.begin
 
-fn ksn.mt.on key=ksn.mt.on uses=[] panics=never stack=- ret=u32
+fn ksn.mt.on key=ksn.mt.on uses=[] panics=never stack=- ret=u32 origin=rt
   b0():
     %0: u32 = const.u32 0
     ret %0
 end ksn.mt.on
 
-fn ksn.mt.push key=ksn.mt.push uses=[] panics=never stack=- ret=usize
+fn ksn.mt.push key=ksn.mt.push uses=[] panics=never stack=- ret=usize origin=rt
   b0(%0: u32, %1: ptr):
     %2: usize = const.usize 0
     ret %2
 end ksn.mt.push
 
-fn ksn.mt.take key=ksn.mt.take uses=[] panics=never stack=- ret=usize
+fn ksn.mt.take key=ksn.mt.take uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: usize = const.usize 0
     ret %0
 end ksn.mt.take
 
-fn ksn.mt.finish key=ksn.mt.finish uses=[] panics=never stack=- ret=unit
+fn ksn.mt.finish key=ksn.mt.finish uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize, %1: u32):
     %2: unit = const.unit ()
     ret %2
 end ksn.mt.finish
 
-fn ksn.mt.state key=ksn.mt.state uses=[] panics=never stack=- ret=u32
+fn ksn.mt.state key=ksn.mt.state uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 2
     ret %1
 end ksn.mt.state
 
-fn ksn.mt.fp key=ksn.mt.fp uses=[] panics=never stack=- ret=ptr
+fn ksn.mt.fp key=ksn.mt.fp uses=[] panics=never stack=- ret=ptr origin=rt
   b0(%0: usize):
     %1: ptr = const.ptr 0
     ret %1
 end ksn.mt.fp
 
-fn ksn.mt.tag key=ksn.mt.tag uses=[] panics=never stack=- ret=u32
+fn ksn.mt.tag key=ksn.mt.tag uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 0
     ret %1
 end ksn.mt.tag
 
-fn ksn.mt.cancelled key=ksn.mt.cancelled uses=[] panics=never stack=- ret=u32
+fn ksn.mt.cancelled key=ksn.mt.cancelled uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 0
     ret %1
 end ksn.mt.cancelled
 
-fn ksn.mt.cancel key=ksn.mt.cancel uses=[] panics=never stack=- ret=u32
+fn ksn.mt.cancel key=ksn.mt.cancel uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 0
     ret %1
 end ksn.mt.cancel
 
-fn ksn.mt.clear_fp key=ksn.mt.clear_fp uses=[] panics=never stack=- ret=unit
+fn ksn.mt.clear_fp key=ksn.mt.clear_fp uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: unit = const.unit ()
     ret %1
 end ksn.mt.clear_fp
 
-fn ksn.mt.epoch key=ksn.mt.epoch uses=[] panics=never stack=- ret=usize
+fn ksn.mt.epoch key=ksn.mt.epoch uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: usize = const.usize 1
     ret %0
 end ksn.mt.epoch
 
-fn ksn.mt.sleep key=ksn.mt.sleep uses=[] panics=never stack=- ret=u32
+fn ksn.mt.sleep key=ksn.mt.sleep uses=[] panics=never stack=- ret=u32 origin=rt
   b0(%0: usize):
     %1: u32 = const.u32 2
     ret %1
 end ksn.mt.sleep
 
-fn ksn.mt.stop key=ksn.mt.stop uses=[] panics=never stack=- ret=unit
+fn ksn.mt.stop key=ksn.mt.stop uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: unit = const.unit ()
     ret %0
 end ksn.mt.stop
 
-fn ksn.mt.stopped key=ksn.mt.stopped uses=[] panics=never stack=- ret=u32
+fn ksn.mt.stopped key=ksn.mt.stopped uses=[] panics=never stack=- ret=u32 origin=rt
   b0():
     %0: u32 = const.u32 1
     ret %0
 end ksn.mt.stopped
 
-fn ksn.mt.unfinished key=ksn.mt.unfinished uses=[] panics=never stack=- ret=usize
+fn ksn.mt.unfinished key=ksn.mt.unfinished uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: usize = const.usize 0
     ret %0
 end ksn.mt.unfinished
 
-fn ksn.mt.reg key=ksn.mt.reg uses=[] panics=never stack=- ret=unit
+fn ksn.mt.reg key=ksn.mt.reg uses=[] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: unit = const.unit ()
     ret %1
 end ksn.mt.reg
 
-fn ksn.mt.nthr key=ksn.mt.nthr uses=[] panics=never stack=- ret=usize
+fn ksn.mt.nthr key=ksn.mt.nthr uses=[] panics=never stack=- ret=usize origin=rt
   b0():
     %0: usize = const.usize 0
     ret %0
 end ksn.mt.nthr
 
-fn ksn.mt.thr key=ksn.mt.thr uses=[] panics=never stack=- ret=usize
+fn ksn.mt.thr key=ksn.mt.thr uses=[] panics=never stack=- ret=usize origin=rt
   b0(%0: usize):
     %1: usize = const.usize 0
     ret %1
 end ksn.mt.thr
 
-fn ksn.mt.end key=ksn.mt.end uses=[] panics=never stack=- ret=unit
+fn ksn.mt.end key=ksn.mt.end uses=[] panics=never stack=- ret=unit origin=rt
   b0():
     %0: unit = const.unit ()
     ret %0
 end ksn.mt.end
 
-fn ksn.task.cancel_flag key=ksn.task.cancel_flag uses=[] panics=never stack=- ret=bool
+fn ksn.task.cancel_flag key=ksn.task.cancel_flag uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.entry(%0)
     %2: usize = mem.load.usize %1 +40
@@ -1647,7 +1647,7 @@ fn ksn.task.cancel_flag key=ksn.task.cancel_flag uses=[] panics=never stack=- re
     ret %9
 end ksn.task.cancel_flag
 
-fn ksn.task.cancel_scan key=ksn.task.cancel_scan uses=[] panics=never stack=- ret=bool
+fn ksn.task.cancel_scan key=ksn.task.cancel_scan uses=[] panics=never stack=- ret=bool origin=rt
   b0():
     %0: usize = call ksn.task.count()
     %1: usize = const.usize 0
@@ -1677,7 +1677,7 @@ fn ksn.task.cancel_scan key=ksn.task.cancel_scan uses=[] panics=never stack=- re
     br b1(%27, %24, %25)
 end ksn.task.cancel_scan
 
-fn ksn.task.mt_kill key=ksn.task.mt_kill uses=[alloc] panics=never stack=- ret=unit
+fn ksn.task.mt_kill key=ksn.task.mt_kill uses=[alloc] panics=never stack=- ret=unit origin=rt
   b0(%0: usize):
     %1: ptr = call ksn.task.leaf(%0)
     %2: ptr = const.ptr 0
@@ -1703,7 +1703,7 @@ fn ksn.task.mt_kill key=ksn.task.mt_kill uses=[alloc] panics=never stack=- ret=u
     ret %20
 end ksn.task.mt_kill
 
-fn ksn.task.spawn_any key=ksn.task.spawn_any uses=[alloc] panics=may stack=- ret=ptr
+fn ksn.task.spawn_any key=ksn.task.spawn_any uses=[alloc] panics=may stack=- ret=ptr origin=rt
   b0(%0: u32, %1: ptr):
     %2: u32 = call ksn.mt.on()
     %3: u32 = const.u32 0
@@ -1730,7 +1730,7 @@ fn ksn.task.spawn_any key=ksn.task.spawn_any uses=[alloc] panics=may stack=- ret
     ret %16
 end ksn.task.spawn_any
 
-fn ksn.task.reg key=ksn.task.reg uses=[alloc] panics=may stack=- ret=usize
+fn ksn.task.reg key=ksn.task.reg uses=[alloc] panics=may stack=- ret=usize origin=rt
   b0(%0: u32, %1: ptr, %2: usize):
     %3: ptr = call ksn.task.spawn(%0, %1)
     %4: usize = mem.load.usize %3 +0
@@ -1740,7 +1740,7 @@ fn ksn.task.reg key=ksn.task.reg uses=[alloc] panics=may stack=- ret=usize
     ret %4
 end ksn.task.reg
 
-fn ksn.task.steal key=ksn.task.steal uses=[alloc] panics=may stack=- ret=bool
+fn ksn.task.steal key=ksn.task.steal uses=[alloc] panics=may stack=- ret=bool origin=rt
   b0():
     %0: usize = call ksn.mt.take()
     %1: usize = const.usize 0
@@ -1757,7 +1757,7 @@ fn ksn.task.steal key=ksn.task.steal uses=[alloc] panics=may stack=- ret=bool
     ret %8
 end ksn.task.steal
 
-fn ksn.task.mt_done key=ksn.task.mt_done uses=[] panics=never stack=- ret=bool
+fn ksn.task.mt_done key=ksn.task.mt_done uses=[] panics=never stack=- ret=bool origin=rt
   b0(%0: u32):
     %1: u32 = const.u32 0
     %2: bool = icmp.ne.u32 %0, %1
@@ -1797,7 +1797,7 @@ fn ksn.task.mt_done key=ksn.task.mt_done uses=[] panics=never stack=- ret=bool
     ret %21
 end ksn.task.mt_done
 
-fn ksn.task.mt_loop key=ksn.task.mt_loop uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.mt_loop key=ksn.task.mt_loop uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0(%0: u32):
     %1: usize = const.usize 0
     br b1(%0, %1, %1, %1)
@@ -1894,7 +1894,7 @@ fn ksn.task.mt_loop key=ksn.task.mt_loop uses=[alloc] panics=may stack=- ret=uni
     br b1(%111, %112, %113, %114)
 end ksn.task.mt_loop
 
-fn ksn.task.worker_main key=ksn.task.worker_main uses=[alloc] panics=may stack=- ret=unit
+fn ksn.task.worker_main key=ksn.task.worker_main uses=[alloc] panics=may stack=- ret=unit origin=rt
   b0():
     %0: ptr = global.bytes ksn.task.g 112
     %1: usize = const.usize 448

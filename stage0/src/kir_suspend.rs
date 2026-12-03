@@ -147,6 +147,7 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         stack: None,
         ret,
         link: None,
+        origin: kir::Origin::Rt,
         blocks,
     };
     // 書く: %0 = 枠の番地、%1 = 値。
@@ -689,6 +690,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret: Ty::Ptr,
             link: None,
+            origin: kir::Origin::Rt,
             blocks: vec![Block { params: f.params().to_vec(), insts: ins, term: Term::Ret(fpn) }],
         }
     };
@@ -705,6 +707,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
         stack: None,
         ret: Ty::Bool,
         link: None,
+        origin: kir::Origin::Rt,
         blocks: cv.blocks,
     };
     // 元の鍵の関数: 枠を作って、一度だけ進め、結果を取り出して解放する (中断しない実行の形)。
@@ -745,6 +748,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: f.stack,
             ret,
             link: None,
+            origin: f.origin,
             blocks,
         }
     };
@@ -764,6 +768,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret,
             link: None,
+            origin: kir::Origin::Rt,
             blocks,
         }
     };
@@ -782,6 +787,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             stack: None,
             ret: Ty::Bool,
             link: None,
+            origin: kir::Origin::Rt,
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };
@@ -889,7 +895,7 @@ fn collect_wrapped(t: Ty, opts: &mut Vec<Ty>, ress: &mut Vec<Ty>) {
 /// タスクの番号を `ksn.task.dispatch` が引くための表 (番号 → 本体の `.poll`) の KIR テキスト。
 fn dispatch_text(tasks: &[(u32, String)]) -> String {
     let mut s = String::new();
-    s.push_str("fn ksn.task.dispatch key=ksn.task.dispatch uses=[alloc,suspend] panics=may stack=- ret=bool\n");
+    s.push_str("fn ksn.task.dispatch key=ksn.task.dispatch uses=[alloc,suspend] panics=may stack=- ret=bool origin=rt\n");
     let n = tasks.len();
     if n == 0 {
         s.push_str("  b0(%0: u32, %1: ptr):\n    %2: bool = const.bool false\n    ret %2\nend ksn.task.dispatch\n");

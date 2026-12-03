@@ -2398,3 +2398,18 @@ end t.str_mk
     assert_eq!(k.status.code(), Some(0), "kir t.str_mk\n{}", text(&k.stderr));
     assert_eq!(text(&k.stdout).trim(), "5", "kir value of t.str_mk");
 }
+
+/// F3a: KIR の関数は出どころ (`origin`) を持ち、文面では標準ライブラリの関数に `origin=stdlib`、下ろしが作る補助に `origin=rt` を書き、
+/// 利用者の関数には書かない。`ksn kir` は出した文面を読み直して同じになることも確かめる (往復)。
+#[test]
+fn kir_functions_carry_their_origin() {
+    let body = "fn t.main() -> () uses [] panics never\n    ()\nend t.main\n\nfn t.f(a: std.string.String, b: std.string.String) -> bool uses [alloc] panics may\n    let mut v: std.vec.Vec<u32> = std.vec.Vec.new()\n    core.mem.drop(v.push(1u32))\n    a < b\nend t.f\n";
+    let t = Tmp::new("t.origin", body);
+    let k = run(&["kir", "t.f"], &t.0);
+    assert_eq!(k.status.code(), Some(0), "kir\n{}{}", text(&k.stdout), text(&k.stderr));
+    let out = text(&k.stdout);
+    let head = |name: &str| out.lines().find(|l| l.starts_with(&format!("fn {} ", name))).unwrap_or_else(|| panic!("{} が無い\n{}", name, out)).to_string();
+    assert!(head("alloc.vec.Vec.push").ends_with(" origin=stdlib"), "{}", out);
+    assert!(head("ksn.bs.cmp").ends_with(" origin=rt"), "{}", out);
+    assert!(!head("t.f").contains("origin="), "{}", out);
+}

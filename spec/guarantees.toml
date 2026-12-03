@@ -72,9 +72,10 @@ tests = [
   "sec_deps.rs::m1_core_ptr_only_dependency_is_full_power",
   "sec_deps.rs::m1_via_full_power_is_transitive",
   "sec_deps.rs::m1_extern_dependency_is_full_power_once_its_approval_takes_effect",
+  "kir_lower.rs::kir_functions_carry_their_origin",
 ]
 status = "一部"
-reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)"
+reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)。KIR の関数は出どころ (origin: user・stdlib・rt) を持つようになった (F3a) が、免除の判定はまだ名前の前置きで、origin は使っていない (F3d で表引きに置き換える)"
 
 [[guarantee]]
 id = "G3"

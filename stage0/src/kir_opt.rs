@@ -855,6 +855,7 @@ mod tests {
             may_panic: false,
             stack: Some(4096),
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::U64,
             blocks: vec![
                 Block {
@@ -900,6 +901,7 @@ mod tests {
             may_panic: true,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![],
@@ -926,6 +928,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::U32,
             blocks: vec![Block {
                 params: vec![],
@@ -958,6 +961,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::U32,
             blocks: vec![Block {
                 params: vec![],
@@ -991,6 +995,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![(0, Ty::Ref(true, Pointee::I32))],
@@ -1021,6 +1026,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![(0, Ty::Ref(true, Pointee::I32))],
@@ -1050,6 +1056,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::I64,
             blocks: vec![Block {
                 params: vec![(0, Ty::I64)],
@@ -1068,6 +1075,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::I64,
             blocks: vec![Block {
                 params: vec![(0, Ty::I64)],
@@ -1100,6 +1108,7 @@ mod tests {
             may_panic: false,
             stack: Some(4096),
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::U64,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],
@@ -1119,6 +1128,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
+            origin: crate::kir::Origin::User,
             ret: Ty::U64,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],

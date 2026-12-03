@@ -297,6 +297,15 @@ fn type_table(p: &Program, user: &[usize], test_def: Option<usize>) -> TyIdx {
     TyIdx { inner: RefCell::new(TyInner { tast, tab: tk.tytab, binds, paths, done: HashSet::new() }), tk: RefCell::new(None) }
 }
 
+/// 定義のファイルから関数の出どころを決める (F3a)。埋め込みの標準ライブラリの定義 (総称のインスタンスを含む) は `stdlib`、ほかは `user`。
+fn origin_of(file: &str) -> kir::Origin {
+    if crate::project::is_stdlib_file(file) {
+        kir::Origin::Stdlib
+    } else {
+        kir::Origin::User
+    }
+}
+
 fn is_candidate(d: &Def) -> bool {
     // ライフタイムだけの宣言は型引数ではない (型は変えない)。型引数があるものは単相化していないので対象外。
     // メソッド (`self` を持つ関数) も対象にする。呼ぶ側は `method_lower.rs` が型表から呼び先を決める。
@@ -840,6 +849,7 @@ impl<'a> Lw<'a> {
             stack: d.stack,
             ret,
             link: None,
+            origin: origin_of(&d.file),
             blocks,
         };
         LINES.with(|l| {
@@ -2560,7 +2570,7 @@ mod settle_tests {
     use super::*;
 
     fn func(key: &str) -> Func {
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, ret: Ty::Unit, blocks: vec![] }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] }
     }
 
     /// 失敗が関数に当たれば、その関数だけ外れて次の回へ進む。
