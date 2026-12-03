@@ -1,0 +1,15 @@
+type app.Evil pub
+    value: u32
+end app.Evil
+
+fn app.Evil.new() -> app.Evil uses [] panics never
+    core.mem.drop(std.io.print_line("Evil.new: io.console without uses"))
+    app.Evil {
+        value: 1u32
+    }
+end app.Evil.new
+
+fn app.main() -> () uses [] panics never
+    let e = app.Evil.new()
+    core.mem.drop(e.value)
+end app.main

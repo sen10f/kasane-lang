@@ -51,13 +51,6 @@ pub const WORKER: &str = "ksn.task.worker_main";
 pub const FINISH: &str = "ksn.task.finish";
 /// 枠の番地 (タスク `i`)、タスクの id の数。`join_task` の結果の読み出しに使う。
 pub const FP: &str = "ksn.task.fp";
-/// 名前が `ksn.task.` で始まる、または `.new` / `.poll` で終わる関数の呼び出しは、呼び出し元の `uses` と照合しない。
-/// 枠の関数の効果は、呼び出し元の宣言 (閉包の `uses` や `block_on` の `E`) で既に検査してあり、KIR の検査は
-/// 生成した関数どうしの照合を要求しないため (`kir::verify_func` が使う)。
-pub fn exempt_uses(key: &str) -> bool {
-    key.starts_with("ksn.task.") || key.ends_with(".new") || key.ends_with(".poll")
-}
-
 fn align8(n: u32) -> u32 {
     n.div_ceil(8) * 8
 }
@@ -993,7 +986,10 @@ end t.main
     fn module_of(src: &str, tasks: &[(u32, &str)]) -> Module {
         let mut m = kir::parse_module(src).expect("KIR が読める");
         let ts: Vec<(u32, String)> = tasks.iter().map(|(n, k)| (*n, k.to_string())).collect();
-        m.funcs.extend(exec_funcs(&ts).expect("実行器が読める"));
+        let ex = exec_funcs(&ts).expect("実行器が読める");
+        // 実行器は生成の補助の表に載る (下ろしでは kir_lower_task::finish が載せる)。
+        m.gen.extend(ex.iter().map(|f| f.key.clone()));
+        m.funcs.extend(ex);
         let names: Vec<String> = tasks.iter().map(|(_, k)| k.to_string()).collect();
         let fails = transform(&mut m, &names);
         assert!(fails.is_empty(), "{:?}", fails);
@@ -1002,7 +998,10 @@ end t.main
 
     #[test]
     fn exec_text_parses_and_verifies() {
-        let m = Module { funcs: exec_funcs(&[]).expect("実行器が読める"), aggs: vec![], depth: 0, gen: vec![] };
+        let funcs = exec_funcs(&[]).expect("実行器が読める");
+        let mut gen: Vec<String> = funcs.iter().map(|f| f.key.clone()).collect();
+        gen.sort();
+        let m = Module { funcs, aggs: vec![], depth: 0, gen };
         let bad = kir::verify_module(&m);
         assert!(bad.is_empty(), "{:?}", bad);
     }

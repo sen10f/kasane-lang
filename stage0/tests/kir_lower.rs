@@ -2432,7 +2432,8 @@ fn fixed_runtime_helpers_carry_their_real_effects() {
     assert!(head("ksn.thr.start").contains(" uses=[thread] panics=never "), "{}", out);
     assert!(head("ksn.thr.exec").contains(" uses=[alloc,thread] "), "{}", out);
     assert!(head("ksn.thr.join").contains(" uses=[alloc,thread] "), "{}", out);
-    assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && l.contains("io.net")), "{}", out);
+    // `ksn.notes` は部分モジュールが落とした関数の注釈の和を持つ入れ物で、補助ではない (F3d)。
+    assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && !l.starts_with("fn ksn.notes ") && l.contains("io.net")), "{}", out);
 }
 
 /// F3c: 閉包・タスクの効果を、spawn と枠の new の命令の前の注釈 `eff.note` に値で書き、下ろしが作る生成の補助

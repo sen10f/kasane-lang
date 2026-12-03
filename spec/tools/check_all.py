@@ -7,6 +7,7 @@
 4. 相互参照 (stdlib は整合 / examples/xref_fail は期待コードを報告)
 5. 生成物のドリフト
 6. 保証の台帳 (spec/guarantees.toml の試験の名前が実在する)
+7. KIR の検査が名前の前置きで免除しない (F3d)
 """
 import glob
 import os
@@ -131,6 +132,13 @@ step('generated: stdlib/core/num.sig matches tools/gen_num_sig.py output', rc ==
 # 6. 保証の台帳 (guarantees.toml の語彙と、書いた試験の名前が実在すること)
 rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
+
+# 7. KIR の検査に名前の前置きによる免除が無い (F3d。残すのは CONST_FN・STATIC_FN の定数だけ)
+src = open('../stage0/src/kir.rs', encoding='utf8').read()
+lo, hi = src.index('fn note_union('), src.index('/// 記憶域の命令を全部使う関数')
+names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src[lo:hi])
+names += [p for p in files('../stage0/src/**/*.rs') if 'exempt_uses' in open(p, encoding='utf8').read()]
+step('kir: the verifier exempts no callee or caller by a name prefix', not names, ', '.join(names))
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')
