@@ -16,6 +16,8 @@
 
 根の `kasane.toml` の `[trusted]`（依存ごとの `unsafe`・`link`・`native` の面の hash）のうち、効くのは `unsafe` と `link` の項目です。依存の `[unsafe] modules` は、根の `[trusted]` の `unsafe` の hash が今の面と一致するときだけ効き、依存の `extern` の宣言はさらに `link` の hash の一致が要ります（無ければ E5001、面が変わったら E9063）。`native` の項目はまだ書式の検査を受けるだけで、依存の `[native]` は依存自身の `kasane.toml` で効きます。承認の hash は `ksn check` の E5001 が示す値を人が書き写します（`ksn lock --accept` が書く形は後の段）。E9063 が示す `kasane.lock` の記録の差は `git` の依存だけで、`path`・`registry` の依存には記録がありません。
 
+全権の印 (`ksn check` の `note: full power` の行と `ksn unsafe` の `full power:` の行) はパッケージ単位の表示だけです。check の合否を変えず、`kasane.lock` や証明書にはまだ載りません。全権の依存を推移的に呼ぶ関数の葉に「申告」の印を移す関数単位の推移は段 2 からです。
+
 ## S4 の検査器移行
 
 S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST から行う作業）は統合済みです（コミット `97178d39`）。`KSN_CHECKER` の既定は `s4`（新しい検査 TAST）。`KSN_CHECKER=old|new|shadow` は 1 リリースだけ受け付けますが、同じ検査器が走り非推奨の旨を出力します。旧い検査器は取り外されました。

@@ -16,6 +16,8 @@ There is no central public package registry. Dependency packages are fetched fro
 
 Of the `[trusted]` table of the root `kasane.toml` (the surface hash of `unsafe`, `link`, and `native` for each dependency), the `unsafe` and `link` items take effect. A dependency's `[unsafe] modules` takes effect only when the `unsafe` hash in the root's `[trusted]` matches its current surface, and its `extern` declarations also need a matching `link` hash (E5001 without it, E9063 when the surface changed). The `native` item is still only checked for its form, and a dependency's `[native]` still takes effect from its own `kasane.toml`. A person copies the approval hash from the value that the E5001 of `ksn check` shows (`ksn lock --accept` writing it comes in a later stage). The difference of the `kasane.lock` records that E9063 shows exists only for `git` dependencies; `path` and `registry` dependencies have no record.
 
+The full-power marks (the `note: full power` line of `ksn check` and the `full power:` lines of `ksn unsafe`) are shown per package only. They do not change whether the check passes and are not yet recorded in `kasane.lock` or a certificate. Moving a "declared" mark onto the leaves of functions that transitively call a full-power dependency (per function) comes in stage 2.
+
 ## S4 checker migration
 
 S4 (the work of moving the checker onto the TAST (typed AST) and lowering to KIR from the TAST) has been integrated (commit `97178d39`). The default of `KSN_CHECKER` is `s4` (the new TAST-based checks). `KSN_CHECKER=old|new|shadow` is accepted for one more release, but the same checker runs and a deprecation notice is printed. The old checker has been removed.

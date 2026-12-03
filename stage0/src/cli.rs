@@ -1555,8 +1555,10 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     let kir_only = bc_mode == "kir-only";
     let kir_bc = bc_mode == "kir" || bc_mode == "kir,own" || kir_only;
     let kir_own = bc_mode == "kir,own" || kir_only;
+    let mut marks = None;
     match find_root().and_then(|r| {
-        full_check(&r, &mut rep, false).map(|(_, prog, user)| {
+        full_check(&r, &mut rep, false).map(|(l, prog, user)| {
+            marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             if native {
@@ -1575,6 +1577,10 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     }
     attach_fixes(&mut rep.items);
     rep.flush();
+    // 全権の印 (M1) の 1 行の要約。表示だけで合否は変えない。
+    if let Some(s) = marks {
+        println!("{}", s);
+    }
     if rep.fatal() { 1 } else { 0 }
 }
 
