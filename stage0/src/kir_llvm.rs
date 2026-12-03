@@ -860,8 +860,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
-            let sym = l.rsplit_once(':').map(|(_, s)| s).unwrap_or(l);
-            (f.key.clone(), sym.to_string())
+            (f.key.clone(), crate::ffi::split_link(l).1.to_string())
         }))
         .collect();
     // `link "ライブラリ:名前"` (動的ロード、3.8): 実行時に `dlopen` / `dlsym` で引く。呼び出しは `ksn_ext_resolve` が覚えた
@@ -870,7 +869,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     let wasm32 = crate::ptrwidth::bits() == 32;
     let extern_dl: HashMap<String, (String, String)> = m.funcs.iter()
         .filter(|f| !(wasm32 && f.link.as_deref().and_then(wasm_import_of).is_some()))
-        .filter_map(|f| f.link.as_ref().and_then(|l| l.rsplit_once(':').map(|(lib, s)| (f.key.clone(), (lib.to_string(), s.to_string())))))
+        .filter_map(|f| f.link.as_ref().and_then(|l| match crate::ffi::split_link(l) {
+            (Some(lib), s) => Some((f.key.clone(), (lib.to_string(), s.to_string()))),
+            (None, _) => None,
+        }))
         .collect();
     let mut dl_seen: BTreeSet<String> = BTreeSet::new();
     for (key, sym) in &extern_links {

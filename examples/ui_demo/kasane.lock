@@ -3,88 +3,88 @@ version = 2
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:ea006bf096eedc001056c118eb6e9f1b5fdd0a4f522df4c0c598dc4304bf745a"
+hash = "sha256:5c2a5bac003f2a78f2f02bbcb9bf11383c9d367aa4b17d2b6bb17fa802352137"
 deps = ["ui_event"]
 unsafe_modules = ["ui.gpu", "ui.plat", "ui.platform", "ui.platform_test", "ui.render", "ui.text"]
 native_libs = ["SDL3", "dl", "freetype", "harfbuzz", "ksnui", "m", "native/libksnui.a", "pthread", "vulkan", "wgpu_native"]
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_atlas_upload"
-sig = 'extern ui.gpu.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui_gpu_atlas_upload"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui:ksnui_gpu_atlas_upload"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_begin"
-sig = 'extern ui.gpu.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui_gpu_begin"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui:ksnui_gpu_begin"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_create"
-sig = 'extern ui.gpu.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui_gpu_create"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_gpu_create"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_destroy"
-sig = 'extern ui.gpu.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui_gpu_destroy"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui:ksnui_gpu_destroy"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_draw_glyphs"
-sig = 'extern ui.gpu.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const ui.gpu.KsnuiGlyphQuad, n: u64) -> () link "ksnui_gpu_draw_glyphs"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const ui.gpu.KsnuiGlyphQuad, n: u64) -> () link "ksnui:ksnui_gpu_draw_glyphs"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_draw_rects"
-sig = 'extern ui.gpu.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const ui.gpu.KsnuiRect, n: u64) -> () link "ksnui_gpu_draw_rects"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const ui.gpu.KsnuiRect, n: u64) -> () link "ksnui:ksnui_gpu_draw_rects"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_end"
-sig = 'extern ui.gpu.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui_gpu_end"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui:ksnui_gpu_end"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_readback"
-sig = 'extern ui.gpu.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui_gpu_readback"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_gpu_readback"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_gpu_resize"
-sig = 'extern ui.gpu.raw_ksnui_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 link "ksnui_gpu_resize"'
+sig = 'extern ui.gpu.raw_ksnui_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 link "ksnui:ksnui_gpu_resize"'
 [[package.api]]
 fqn = "extern:ui.gpu.raw_ksnui_png_write"
-sig = 'extern ui.gpu.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui_png_write"'
+sig = 'extern ui.gpu.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui:ksnui_png_write"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_display_scale"
-sig = 'extern ui.plat.raw_ksnui_display_scale(win: *mut u8) -> f32 link "ksnui_display_scale"'
+sig = 'extern ui.plat.raw_ksnui_display_scale(win: *mut u8) -> f32 link "ksnui:ksnui_display_scale"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_poll_events"
-sig = 'extern ui.plat.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 link "ksnui_poll_events"'
+sig = 'extern ui.plat.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_text_input_start"
-sig = 'extern ui.plat.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui_text_input_start"'
+sig = 'extern ui.plat.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_text_input_stop"
-sig = 'extern ui.plat.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui_text_input_stop"'
+sig = 'extern ui.plat.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_window_create"
-sig = 'extern ui.plat.raw_ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 link "ksnui_window_create"'
+sig = 'extern ui.plat.raw_ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"'
 [[package.api]]
 fqn = "extern:ui.plat.raw_ksnui_window_destroy"
-sig = 'extern ui.plat.raw_ksnui_window_destroy(win: *mut u8) -> () link "ksnui_window_destroy"'
+sig = 'extern ui.plat.raw_ksnui_window_destroy(win: *mut u8) -> () link "ksnui:ksnui_window_destroy"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_clipboard_get"
-sig = 'extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui_clipboard_get"'
+sig = 'extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_clipboard_get"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_clipboard_set"
-sig = 'extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui_clipboard_set"'
+sig = 'extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui:ksnui_clipboard_set"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_cursor_set"
-sig = 'extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui_cursor_set"'
+sig = 'extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui:ksnui_cursor_set"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_poll_events"
-sig = 'extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui_poll_events"'
+sig = 'extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_text_input_start"
-sig = 'extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui_text_input_start"'
+sig = 'extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_text_input_stop"
-sig = 'extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui_text_input_stop"'
+sig = 'extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"'
 [[package.api]]
 fqn = "extern:ui.platform.raw_ksnui_window_create"
-sig = 'extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui_window_create"'
+sig = 'extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"'
 [[package.api]]
 fqn = "extern:ui.text.raw_ksnui_text_line_height"
-sig = 'extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui_text_line_height"'
+sig = 'extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui:ksnui_text_line_height"'
 [[package.api]]
 fqn = "extern:ui.text.raw_ksnui_text_raster"
-sig = 'extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui_text_raster"'
+sig = 'extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"'
 [[package.api]]
 fqn = "extern:ui.text.raw_ksnui_text_shape"
-sig = 'extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui_text_shape"'
+sig = 'extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"'
 [[package.api]]
 fqn = "ui.gpu.KsnuiGlyphQuad"
 sig = """

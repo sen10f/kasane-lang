@@ -92,7 +92,7 @@ fn s1_dependency_bodies_are_checked_from_the_root() {
     two(
         &w,
         "fn a.main() -> i32 uses [] panics never\n    let n = dep.pid()\n    core.mem.drop(dep.pure(1u32))\n    n\nend a.main\n",
-        "extern dep.getpid() -> i32 link \"getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
+        "extern dep.getpid() -> i32 link \"c:getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
     );
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
@@ -117,7 +117,7 @@ modules = [\"dep.raw\"]
 
 [dependencies]
 ";
-const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"getpid\"
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"
 
 fn dep.raw.pid() -> i32 uses [] panics never pub
     unsafe \"pid\" \"call libc\" {
@@ -281,7 +281,7 @@ fn t4_link_approval_follows_the_extern_headers() {
     assert!(out.contains("its unsafe surface") && !out.contains("its link surface"), "{}", out);
     approve(&w);
     assert_eq!(w.check("a").1, 0);
-    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("link \"getpid\"", "link \"getppid\""));
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("link \"c:getpid\"", "link \"c:getppid\""));
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9063") && out.contains("its link surface"), "{}", out);
@@ -309,7 +309,7 @@ fn s1_dependency_cannot_grant_unsafe_to_the_roots_modules() {
     let w = Work::new("s1grant");
     two(
         &w,
-        "extern a.getpid() -> i32 link \"getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
+        "extern a.getpid() -> i32 link \"c:getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
         "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n",
     );
     w.put("dep/kasane.toml", &format!("{}\n[unsafe]\nmodules = [\"a\"]\n", DEP_TOML.trim_end_matches('\n')));
@@ -356,7 +356,7 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 link \"getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
+    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
     w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);

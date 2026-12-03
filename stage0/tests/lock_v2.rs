@@ -198,7 +198,7 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     let out = all(&o);
     // `[unsafe] modules` も同時に増えるので E9060 は 2 件。
-    assert!(out.contains("E9060") && out.contains("extern gl.c_abs was added") && out.contains("libc.so.6:abs"), "{}", out);
+    assert!(out.contains("E9060") && out.contains("extern gl.c_abs was added") && out.contains("c:abs"), "{}", out);
     assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
     assert_eq!(g.accept_token().status.code(), Some(0));
     assert!(g.lock().contains("fqn = \"extern:gl.c_abs\""), "{}", g.lock());
@@ -208,7 +208,7 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
 }
 
 /// `pub` の無い extern。link 名を替えると呼ぶ C の関数が替わる。
-const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 link \"libc.so.6:abs\"\n";
+const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 link \"c:abs\"\n";
 
 #[test]
 fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
@@ -220,9 +220,9 @@ fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
     // 旧い記録 (公開の extern を FQN の鍵で持つ) は `extern:` の鍵に読み替える。
     write(&f.app.join("kasane.lock"), &f.lock().replace("fqn = \"extern:gl.c_abs\"", "fqn = \"gl.c_abs\""));
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
-    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("libc.so.6:abs", "libc.so.6:labs")));
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("c:abs", "c:labs")));
     let out = all(&f.check());
-    assert!(out.contains("E9060") && out.contains("link name changed") && out.contains("libc.so.6:labs"), "{}", out);
+    assert!(out.contains("E9060") && out.contains("link name changed") && out.contains("c:labs"), "{}", out);
     assert!(!out.contains("E9061") && !out.contains("E9062"), "{}", out);
     f.bump(GL1);
     let o = f.check();
@@ -255,7 +255,7 @@ fn g2_accept_writes_the_trusted_hash() {
     // 承認待ちの `{}` (S5): `--diff` が面の全文を出し、名前だけの承認は門で止まり、トークンの承認が hash を書く。
     write(&f.app.join("kasane.toml"), &before.replacen("[dependencies]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
     let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
-    assert!(d.contains("awaits approval") && d.contains("+ extern") && d.contains("libc.so.6:abs") && d.contains("+ unsafe module gl"), "{}", d);
+    assert!(d.contains("awaits approval") && d.contains("+ extern") && d.contains("c:abs") && d.contains("+ unsafe module gl"), "{}", d);
     let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert_eq!(f.accept_token().status.code(), Some(0));
@@ -264,7 +264,7 @@ fn g2_accept_writes_the_trusted_hash() {
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     assert_eq!(f.w.ksn(&["lock", "--diff"], &f.app).status.code(), Some(0));
     // 面が変わった (link 名): E9063 の失効を、トークンの承認が新しい hash に書き換える。
-    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("libc.so.6:abs", "libc.so.6:labs")));
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("c:abs", "c:labs")));
     assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
     let old = toml();
     assert_eq!(f.accept_token().status.code(), Some(0));

@@ -224,7 +224,7 @@ fn gen_c(ts: &[S]) -> String {
     c
 }
 
-/// Kasane のソース。`LIB:` を呼び出し側で共有ライブラリのパスに置き換える。
+/// Kasane のソース。`LIB:` を呼び出し側で `[native]` の名前に置き換える。
 fn gen_ksn(ts: &[S]) -> String {
     let mut k = String::new();
     for s in ts {
@@ -289,31 +289,38 @@ fn gen_ksn(ts: &[S]) -> String {
     k
 }
 
-/// 一時パッケージ: C を gcc で `.so`、mingw で `.dll` にビルドし、ホスト (x86_64) のソースを置く。
-/// Windows のソース (`link` だけが違う) を返す。
-fn abi_pkg(name: &str) -> (Tmp, String) {
+/// 一時パッケージ: C を gcc で `.so` にビルドし、ホスト (x86_64) のソースを置く。Windows 用には同じソースと kasane.toml の
+/// 写しを `win/` に置き、C を mingw で `libabi.dll` (と取り込みライブラリ `libabi.dll.a`) にする。`win/` の道を返す。
+/// T7: link に書けるのは `[native]` の名前 `abi` だけで、search の下のホストの `libabi.so` か Windows の `libabi.dll` を引く。
+fn abi_pkg(name: &str) -> (Tmp, PathBuf) {
     let ts = types();
     // Win64 の分類の自己確認: 1・2・4・8 はレジスタ、3・12・16・24 は隠しポインタ。
     let sizes: Vec<usize> = ts.iter().map(|s| csize(s)).collect();
     assert_eq!(sizes, vec![1, 2, 4, 4, 8, 8, 8, 8, 3, 12, 12, 16, 16, 16, 24, 24, 24], "構造体の大きさが Win64 の分類と違う");
     let t = Tmp::new(name, "");
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    let toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"abi\"]\nsearch = [\".\"]\n\n[dependencies]", 1);
+    fs::write(t.0.join("kasane.toml"), &toml).unwrap();
     let c = t.0.join("abi.c");
     fs::write(&c, gen_c(&ts)).unwrap();
     let so = t.0.join("libabi.so");
     let o = cc(&["-shared", "-fPIC", "-O1", "-o", so.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "gcc: {}", text(&o.stderr));
-    let dll = t.0.join("libabi.dll");
+    let win = t.0.join("win");
+    fs::create_dir_all(win.join("src")).unwrap();
+    fs::write(win.join("kasane.toml"), &toml).unwrap();
+    fs::write(win.join("kasane.lock"), "version = 1\n").unwrap();
+    let dll = win.join("libabi.dll");
+    let implib = format!("-Wl,--out-implib,{}", win.join("libabi.dll.a").display());
     let o = Command::new(MINGW_CC)
-        .args(["-shared", "-fPIC", "-O1", "-o", dll.to_str().unwrap(), c.to_str().unwrap()])
+        .args(["-shared", "-fPIC", "-O1", "-o", dll.to_str().unwrap(), c.to_str().unwrap(), &implib])
         .output()
         .expect("spawn mingw gcc");
     assert!(o.status.success(), "{}: {}", MINGW_CC, text(&o.stderr));
-    // Windows の動的ロードは `LoadLibraryA`。絶対パスは wine では `Z:` が `/`。
-    let win = gen_ksn(&ts).replace("LIB:", &format!("Z:{}:", dll.to_str().unwrap()));
-    let host = gen_ksn(&ts).replace("LIB:", &format!("{}:", so.to_str().unwrap()));
-    fs::write(t.0.join("src").join("t.ksnl"), host).unwrap();
+    let src = gen_ksn(&ts).replace("LIB:", "abi:");
+    fs::write(t.0.join("src").join("t.ksnl"), &src).unwrap();
+    fs::write(win.join("src").join("t.ksnl"), &src).unwrap();
     t.fmt();
+    let _ = run(&["fmt"], &win);
     (t, win)
 }
 
@@ -322,7 +329,7 @@ fn win64_struct_by_value_extern_matches_x86_64_native_under_wine() {
     if !cross_ready() {
         return;
     }
-    let (t, win_src) = abi_pkg("win_ffi_struct");
+    let (t, win) = abi_pkg("win_ffi_struct");
     // x86_64 のネイティブ (System V AMD64)。退避は許さない。
     let h = run(&["build"], &t.0);
     let hs = text(&h.stdout);
@@ -334,15 +341,13 @@ fn win64_struct_by_value_extern_matches_x86_64_native_under_wine() {
     assert_eq!(hr.status.code(), Some(0), "x86_64: {}", text(&hr.stderr));
 
     // Windows (Win64)。wine で動かす。
-    fs::write(t.0.join("src").join("t.ksnl"), &win_src).unwrap();
-    let _ = run(&["fmt"], &t.0);
-    let a = run(&["build", "--target", TRIPLE], &t.0);
+    let a = run(&["build", "--target", TRIPLE], &win);
     let asout = text(&a.stdout);
     assert_eq!(a.status.code(), Some(0), "windows build\n{}{}", asout, text(&a.stderr));
     assert!(!asout.contains("backend skipped"), "windows build fell back to the bundle\n{}", asout);
-    let aexe = native_exe(&asout, &t.0);
-    assert!(aexe.starts_with(t.0.join("target").join(TRIPLE)), "出力が target/{} の下にない: {}", TRIPLE, aexe.display());
-    let ar = run_wine(&aexe, &t.0);
+    let aexe = native_exe(&asout, &win);
+    assert!(aexe.starts_with(win.join("target").join(TRIPLE)), "出力が target/{} の下にない: {}", TRIPLE, aexe.display());
+    let ar = run_wine(&aexe, &win);
     assert_eq!(text(&ar.stdout), WANT, "windows: {}", text(&ar.stderr));
     assert_eq!(ar.status.code(), Some(0), "windows: {}", text(&ar.stderr));
     // x86_64 のネイティブと一致する (Win64 の呼び出し規約でも結果は同じ)。

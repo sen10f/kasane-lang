@@ -66,9 +66,9 @@ fn nan_bits_match_between_interpreter_and_native() {
 /// (標準ライブラリの `core.hash` は浮動小数をハッシュしない (`spec/stdlib/core/hash.sig` に f32 / f64 が無い) ので、ハッシュの試験は無い。)
 #[test]
 fn nan_through_extern_c_matches_between_interpreter_and_native() {
-    let src = "extern t.fabs(x: f64) -> f64 link \"fabs\"
+    let src = "extern t.fabs(x: f64) -> f64 link \"m:fabs\"
 
-extern t.sqrt(x: f64) -> f64 link \"sqrt\"
+extern t.sqrt(x: f64) -> f64 link \"m:sqrt\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console, alloc] panics may
     let mut s = std.string.String.new()

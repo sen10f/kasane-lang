@@ -1,0 +1,5 @@
+extern t.f(x: i32) -> i32 link "abs"
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

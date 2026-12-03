@@ -22,7 +22,7 @@ end pl.Cell
 
 impl core.marker.Send for pl.Cell
 
-extern pl.getpid() -> i32 link \"getpid\"
+extern pl.getpid() -> i32 link \"c:getpid\"
 
 fn pl.pid() -> i32 uses [] panics never pub
     unsafe \"pid\" \"getpid has no preconditions\" {
@@ -61,7 +61,7 @@ fn text_report_lists_dependency_unsafe_items_in_order() {
         "unsafe modules: pl",
         "raw-pointer type pl.Cell",
         "manual impl core.marker.Send for pl.Cell",
-        "extern pl.getpid link \"getpid\"",
+        "extern pl.getpid link \"c:getpid\"",
         "unsafe block \"pid\": getpid has no preconditions",
     ];
     let mut at = 0;

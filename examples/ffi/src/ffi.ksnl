@@ -1,6 +1,6 @@
-extern ffi.cbrt(x: f64) -> f64 link "libm.so.6:cbrt"
+extern ffi.cbrt(x: f64) -> f64 link "m:cbrt"
 
-extern ffi.qsort(base: *mut i32, n: usize, size: usize, cmp: fn(*const i32, *const i32) -> i32 uses [] panics never) -> () link "qsort"
+extern ffi.qsort(base: *mut i32, n: usize, size: usize, cmp: fn(*const i32, *const i32) -> i32 uses [] panics never) -> () link "c:qsort"
 
 fn ffi.ascending(a: *const i32, b: *const i32) -> i32 uses [] panics never
     let x = unsafe "cmp" "read the left element" {

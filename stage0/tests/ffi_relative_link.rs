@@ -1,4 +1,4 @@
-//! B10: 相対 `link "./libX.so:..."` は実行時の CWD ではなくパッケージルートから解く。
+//! B10: `[native]` の search (T7 で link のパスは書けなくなったので、`link "rele:..."` の名前で引く) は実行時の CWD ではなくパッケージルートから解く。
 //! インタプリタ (`ffi::open_lib` → `dlopen`) とネイティブ
 //! (`kir_rt.c::ksn_ext_resolve` → `dlopen`、`ksn.ext.lib.*` 文字列) の両方が同じ絶対パスを見る。
 //! 異なる CWD に同名の evil `.so` を置いても、パッケージ内の正しい `.so` がロードされることを確かめる。
@@ -20,7 +20,7 @@ fn relative_link_pkg() -> (Tmp, PathBuf) {
     let t = Tmp::new("ffi_relative_link", "");
     fs::write(
         t.0.join("kasane.toml"),
-        TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1),
+        TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"rele\"]\nsearch = [\".\"]\n\n[dependencies]", 1),
     )
     .unwrap();
     // パッケージルートに置く正しい共有ライブラリ (`rel_path` は 777 を返す)。
@@ -40,7 +40,7 @@ fn relative_link_pkg() -> (Tmp, PathBuf) {
         &evil_dir,
     );
     assert!(o.status.success(), "evil .so のビルドに失敗: {}", text(&o.stderr));
-    let src = "extern t.rel_path() -> i32 link \"./librele.so:rel_path\"\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let v = unsafe \"t\" \"相対 link はパッケージルートから解く（CWD ではない）\" {\n        t.rel_path()\n    }\n    core.check.eq(v, 777i32)\n    core.mem.drop(std.io.print_line(\"relative-link ok\"))\n    Ok(())\nend t.main\n";
+    let src = "extern t.rel_path() -> i32 link \"rele:rel_path\"\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let v = unsafe \"t\" \"相対 link はパッケージルートから解く（CWD ではない）\" {\n        t.rel_path()\n    }\n    core.check.eq(v, 777i32)\n    core.mem.drop(std.io.print_line(\"relative-link ok\"))\n    Ok(())\nend t.main\n";
     fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
     t.fmt();
     (t, evil_dir)

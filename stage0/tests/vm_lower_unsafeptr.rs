@@ -180,7 +180,7 @@ end t.main
 /// せず、内部エラー (終了コード 3) で止まる。木走査は値ごとの写しなので通る。
 #[test]
 fn overlapping_pins_with_extern_stop_the_vm_loudly() {
-    let src = r#"extern t.labs(x: i64) -> i64 link "libc.so.6:labs"
+    let src = r#"extern t.labs(x: i64) -> i64 link "c:labs"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let mut a = [1i32, 2i32, 3i32, 4i32]

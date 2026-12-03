@@ -317,6 +317,27 @@ impl NativeLibs {
         self.archives.is_empty() && self.dynamic.is_empty() && self.search.is_empty()
     }
 
+    /// `static` のアーカイブの名前 (`native/libksnui.a` → `ksnui`)。
+    pub fn static_names(&self) -> Vec<String> {
+        self.archives
+            .iter()
+            .filter_map(|f| Path::new(f).file_name()?.to_str().map(String::from))
+            .map(|f| {
+                let f = f.strip_suffix(".a").or_else(|| f.strip_suffix(".lib")).unwrap_or(&f).to_string();
+                f.strip_prefix("lib").map(String::from).unwrap_or(f)
+            })
+            .collect()
+    }
+
+    /// extern の `link "<名前>:記号"` に書ける名前 (T7、決定 S1): `static` のアーカイブの名前と `dynamic` の名前。
+    pub fn link_names(&self) -> Vec<String> {
+        let mut v = self.static_names();
+        v.extend(self.dynamic.iter().cloned());
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// リンカに渡す引数 (`-L<探索先>`・アーカイブのパス・`-l<名前>`)。`root` はパッケージのルート (相対パスの起点)。
     pub fn link_args(&self, root: &Path) -> Vec<String> {
         let mut a: Vec<String> = vec![];
@@ -644,12 +665,32 @@ fn load_package_src_opt(root: &Path, use_ksnh: bool) -> Result<Package, ProjectE
     // (`kir_rt.c::ksn_ext_resolve` → `dlopen`/`LoadLibrary`、`ksn.ext.lib.*` 文字列) の両方が
     // 同じ絶対パスを見るため、実行時の CWD に依存しない (B10)。
     // スラッシュのない単純な soname（`libm.so.6` や `qsort`）と、すでに絶対のパスはそのまま残す。
+    let nat = native_libs(&m);
     for s in &mut sources {
         for d in &mut s.defs {
-            d.link = normalize_link(&d.link, &root);
+            d.link = native_link(&d.link, &root, &nat);
         }
     }
     Ok(Package { name, root, manifest: m, sources, source: String::new(), repository: None })
+}
+
+/// `link "<[native] の名前>:記号"` (T7、決定 S1) を実行系の形に直す。static のアーカイブの名前はリンク時に解決する
+/// (記号だけにする。VM は `[native] dynamic` のライブラリから引く)。dynamic の名前は `search` にある共有ライブラリの
+/// 絶対パス (無ければ OS の名前 `lib<名前>.so`) から実行時に引く。それ以外は normalize_link のとおり。
+fn native_link(link: &str, root: &Path, nat: &NativeLibs) -> String {
+    if let Some((lib, sym)) = link.rsplit_once(':').filter(|(l, s)| !s.is_empty() && !l.contains(['/', '\\', '.'])) {
+        if nat.static_names().iter().any(|n| n == lib) {
+            return sym.to_string();
+        }
+        if nat.dynamic.iter().any(|n| n == lib) {
+            let so = crate::ffi::soname(lib);
+            // ホストの名前を先に、無ければ Windows の DLL の名前 (クロスビルドで search に DLL だけを置いたとき)。
+            let names = [so.clone(), format!("lib{}.dll", lib), format!("{}.dll", lib)];
+            let found = nat.search.iter().flat_map(|d| names.iter().map(move |f| root.join(d).join(f))).find(|p| p.is_file());
+            return format!("{}:{}", found.map_or(so, |p| norm(&p)), sym);
+        }
+    }
+    normalize_link(link, root)
 }
 
 /// `extern` の `link` 文字列（`"ライブラリ:名前"` または単体のライブラリ名）のうち、相対の
@@ -1249,15 +1290,16 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
 /// 展開した場所 (`stdlib-<識別子>/`) も含める (2026-11-20: 道に `/stdlib/` を含むかで見ていたため、展開した場所の
 /// 標準ライブラリを利用者のコードと取り違えていた)。
 pub fn is_stdlib_file(file: &str) -> bool {
+    in_stdlib_dir(file) || file.contains("/stdlib/")
+}
+
+/// `file` が標準ライブラリの置き場 (stdlib_dir) の下か。道の名前 (`/stdlib/`) では判定しない (利用者のパッケージが
+/// `stdlib` という名のディレクトリの下にあっても標準ライブラリと取り違えない。T7 の link の例外に使う)。
+pub fn in_stdlib_dir(file: &str) -> bool {
     static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     let root = ROOT.get_or_init(|| std::fs::canonicalize(stdlib_dir()).ok());
     let f = Path::new(file);
-    if let Some(r) = root {
-        if f.starts_with(r) || std::fs::canonicalize(f).is_ok_and(|c| c.starts_with(r)) {
-            return true;
-        }
-    }
-    file.contains("/stdlib/")
+    root.as_ref().is_some_and(|r| f.starts_with(r) || std::fs::canonicalize(f).is_ok_and(|c| c.starts_with(r)))
 }
 
 pub fn stdlib_dir() -> PathBuf {

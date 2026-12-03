@@ -54,25 +54,25 @@ type ui.platform.Window linear pub
 end ui.platform.Window
 
 // クリップボードのテキストを読む生 FFI。
-extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui_clipboard_get"
+extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_clipboard_get"
 
 // クリップボードにテキストを書く生 FFI。
-extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui_clipboard_set"
+extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui:ksnui_clipboard_set"
 
 // カーソルの形状を変える生 FFI。
-extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui_cursor_set"
+extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui:ksnui_cursor_set"
 
 // SDL の事象を poll する生 FFI。
-extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui_poll_events"
+extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"
 
 // IME の変換を開始する生 FFI。
-extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui_text_input_start"
+extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"
 
 // IME の変換をやめる生 FFI。
-extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui_text_input_stop"
+extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"
 
 // 窓を作る生 FFI。
-extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui_window_create"
+extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"
 
 // クリップボードのテキストを取る（UTF-8）。見つからなければ空の Vec。
 fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub

@@ -32,11 +32,11 @@ type ui.text.Line derive [Debug, Clone, Copy, PartialEq] pub
     width: f32 pub
 end ui.text.Line
 
-extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui_text_line_height"
+extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui:ksnui_text_line_height"
 
-extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui_text_raster"
+extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"
 
-extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui_text_shape"
+extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"
 
 fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub
     let n = advances.len()

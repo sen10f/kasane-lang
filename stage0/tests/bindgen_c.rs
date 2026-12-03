@@ -61,7 +61,7 @@ fn libclang_available() -> bool {
     let d = std::env::temp_dir().join(format!("ksn_bindgen_c_probe_{}", std::process::id()));
     let _ = fs::create_dir_all(&d);
     let o = Command::new(exe())
-        .args(["bindgen", "--c", data_dir().join("sample.h").to_str().unwrap(), "-o", d.join("x.ksnh").to_str().unwrap()])
+        .args(["bindgen", "--c", data_dir().join("sample.h").to_str().unwrap(), "--link", "c", "-o", d.join("x.ksnh").to_str().unwrap()])
         .output()
         .unwrap();
     let _ = fs::remove_dir_all(&d);
@@ -81,10 +81,11 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
     }
     let t = Tmp::new_raw(name, "");
     let _ = fs::remove_file(t.0.join("src").join("t.ksnl"));
-    fs::write(t.0.join("kasane.toml"), TOML).unwrap();
+    // T7: link に書けるのは [native] の名前だけ。`sample` はパッケージの根の libsample.so。
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("\n\n[dependencies]", "\nnative = true\n\n[native]\ndynamic = [\"sample\"]\nsearch = [\".\"]\n\n[dependencies]", 1)).unwrap();
     let header = data_dir().join("sample.h");
     let o = run(
-        &["bindgen", "--c", header.to_str().unwrap(), "--prefix", "sample", "--link", "./libsample.so", "-o", "src/sample.ksnh"],
+        &["bindgen", "--c", header.to_str().unwrap(), "--prefix", "sample", "--link", "sample", "-o", "src/sample.ksnh"],
         &t.0,
     );
     assert_eq!(o.status.code(), Some(0), "bindgen: {}{}", text(&o.stdout), text(&o.stderr));
@@ -115,9 +116,9 @@ fn bindgen_c_generates_declarations_that_pass_check_and_fmt() {
     assert!(ksnl.contains("const sample.SAMPLE_MAX: i32 = 64i32 pub"), "{}", ksnl);
     assert!(ksnl.contains("const sample.SAMPLE_NEG: i32 = -3i32 pub"), "{}", ksnl);
     assert!(ksnl.contains("const sample.SAMPLE_BLUE: u32 = 4u32 pub"), "{}", ksnl);
-    assert!(ksnl.contains("extern sample.raw_sample_add(a: u64, b: u64) -> u64 link \"./libsample.so:sample_add\""), "{}", ksnl);
+    assert!(ksnl.contains("extern sample.raw_sample_add(a: u64, b: u64) -> u64 link \"sample:sample_add\""), "{}", ksnl);
     assert!(ksnl.contains("fn sample.sample_add(a: u64, b: u64) -> u64 uses [] panics may pub"), "{}", ksnl);
-    assert!(ksnl.contains("extern sample.raw_sample_each(r: sample.SampleRect, f: fn(i32, *mut u8) -> i32 uses [] panics never, user: *mut u8) -> i32 link \"./libsample.so:sample_each\""), "{}", ksnl);
+    assert!(ksnl.contains("extern sample.raw_sample_each(r: sample.SampleRect, f: fn(i32, *mut u8) -> i32 uses [] panics never, user: *mut u8) -> i32 link \"sample:sample_each\""), "{}", ksnl);
     assert!(ksnl.contains("extern sample.raw_sample_grow(r: *mut sample.SampleRect, d: f64) -> ()"), "{}", ksnl);
     assert!(ksnl.contains("type sample.SampleRect layout c derive [Clone, Copy] pub"), "{}", ksnl);
     // 飛ばしたものは理由つきでコメントに残る
@@ -159,6 +160,14 @@ fn bindgen_c_rejects_bad_arguments() {
     let d = std::env::temp_dir().join(format!("ksn_bindgen_c_args_{}", std::process::id()));
     let _ = fs::create_dir_all(&d);
     let h = data_dir().join("sample.h");
+    // --link がない (T7: lib の無い extern は書けない) と、--link にパスやファイル名を書いたとき
+    let o = run(&["bindgen", "--c", h.to_str().unwrap(), "-o", d.join("x.ksnh").to_str().unwrap()], &d);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o.stderr).contains("--link"), "{}", text(&o.stderr));
+    for bad in ["./libsample.so", "libsample.so", "/usr/lib/libsample.so"] {
+        let o = run(&["bindgen", "--c", h.to_str().unwrap(), "--link", bad, "-o", d.join("x.ksnh").to_str().unwrap()], &d);
+        assert_eq!(o.status.code(), Some(2), "{}", bad);
+    }
     // -o がない
     let o = run(&["bindgen", "--c", h.to_str().unwrap()], &d);
     assert_eq!(o.status.code(), Some(2));
@@ -210,7 +219,7 @@ fn bindgen_c_standalone_minimal_env() {
     )
     .unwrap();
     let mut cmd = Command::new(exe());
-    cmd.args(["bindgen", "--c", h.to_str().unwrap(), "--prefix", "t.c", "-o", "src/t/c.ksnh"])
+    cmd.args(["bindgen", "--c", h.to_str().unwrap(), "--prefix", "t.c", "--link", "c", "-o", "src/t/c.ksnh"])
         .current_dir(&t.0)
         .env_clear()
         .env("PATH", std::env::var("PATH").unwrap_or_default())

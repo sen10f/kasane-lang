@@ -88,7 +88,7 @@ fn extern_with_layout_c_structs_by_value_and_pointer_native() {
         return;
     }
     let t = Tmp::new("ngaps8_extern_agg", "");
-    std::fs::write(t.0.join("kasane.toml"), format!("{}\n[unsafe]\nmodules = [\"t\"]\n", common::TOML)).unwrap();
+    std::fs::write(t.0.join("kasane.toml"), common::TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"agg\"]\nsearch = [\".\"]\n\n[dependencies]", 1)).unwrap();
     let c = t.0.join("agg.c");
     std::fs::write(
         &c,
@@ -107,7 +107,7 @@ fn extern_with_layout_c_structs_by_value_and_pointer_native() {
         .output()
         .expect("spawn cc");
     assert!(o.status.success(), "cc: {}", text(&o.stderr));
-    let lp = lib.to_str().unwrap();
+    let lp = "agg";
     let ksn = r#"type t.Pt layout c derive [Clone, Copy]
     x: i32
     y: i32

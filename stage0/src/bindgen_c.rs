@@ -944,7 +944,7 @@ pub(crate) fn emit(m: &Model, prefix: &str, header: &str, link: Option<&str>) ->
     out
 }
 
-/// `ksn bindgen --c <header.h> [--prefix NAME] [--link LIB] -o <out.ksnh>`。
+/// `ksn bindgen --c <header.h> [--prefix NAME] --link NAME -o <out.ksnh>`。
 /// 成功 0、引数の誤り・libclang がない・解析の失敗・書けないは 2。
 pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
     if rest.iter().any(|a| a == "--debug-kinds") {
@@ -968,7 +968,7 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
             "-o" => out = val(&mut i),
             other => {
                 eprintln!("ksn bindgen --c: 未知の引数 `{}`", other);
-                eprintln!("usage: ksn bindgen --c <header.h> [--prefix NAME] [--link LIB] -o <out.ksnh>");
+                eprintln!("usage: ksn bindgen --c <header.h> [--prefix NAME] --link NAME -o <out.ksnh>");
                 return 2;
             }
         }
@@ -976,7 +976,7 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
     }
     let Some(header) = header else {
         eprintln!("ksn bindgen --c: --c <header.h> が要る");
-        eprintln!("usage: ksn bindgen --c <header.h> [--prefix NAME] [--link LIB] -o <out.ksnh>");
+        eprintln!("usage: ksn bindgen --c <header.h> [--prefix NAME] --link NAME -o <out.ksnh>");
         return 2;
     };
     let Some(out) = out else {
@@ -1007,11 +1007,14 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
         eprintln!("ksn bindgen --c: --prefix は module 名 (snake_case の ASCII 識別子の `.` 区切り、予約語以外) でなければならない: {}", prefix);
         return 2;
     }
-    if let Some(l) = &link {
-        if l.contains('"') || l.contains('\n') {
-            eprintln!("ksn bindgen --c: --link に \" と改行は書けない: {}", l);
-            return 2;
-        }
+    // T7 (決定 S1): lib の無い extern は書けないので --link は必須。書くのは c・m か [native] に挙げた名前 (パスやファイル名は不可)。
+    let Some(l) = &link else {
+        eprintln!("ksn bindgen --c: --link NAME が要る (NAME は c・m か kasane.toml の [native] に挙げたライブラリの名前)");
+        return 2;
+    };
+    if l.contains(['"', '\n', '/', '\\', ':', '.']) {
+        eprintln!("ksn bindgen --c: --link にはライブラリの名前 (c・m か [native] に挙げた名前) を書く。パス・ファイル名・\" は書けない: {}", l);
+        return 2;
     }
     let (ksnh_path, ksnl_path) = if out.ends_with(".ksnh") {
         (out.clone(), out.trim_end_matches("ksnh").to_string() + "ksnl")

@@ -1463,13 +1463,13 @@ pub fn clif_capture_program(tail: &str) -> String {
     .join(&nl)
 }
 
-pub const FFI_SRC: &str = "extern t.abs(x: i32) -> i32 link \"abs\"
+pub const FFI_SRC: &str = "extern t.abs(x: i32) -> i32 link \"c:abs\"
 
-extern t.free(pointer: *mut u8) -> () link \"free\"
+extern t.free(pointer: *mut u8) -> () link \"c:free\"
 
-extern t.malloc(size: usize) -> *mut u8 link \"malloc\"
+extern t.malloc(size: usize) -> *mut u8 link \"c:malloc\"
 
-extern t.strlen(text: *const u8) -> usize link \"strlen\"
+extern t.strlen(text: *const u8) -> usize link \"c:strlen\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe \"libc\" \"abs of a literal\" {
@@ -1679,17 +1679,24 @@ pub fn ffi_data(name: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ffi").join(name)).unwrap()
 }
 
-/// `tests/data/ffi/ffi_lib.c` をこのテスト用の共有ライブラリにして、`LIB:` をそのパスに置き換えた
-/// Kasane のソースで一時パッケージ (`[unsafe] modules = ["t"]`) を作る。
+/// FFI の試験の kasane.toml: `[unsafe] modules = ["t"]` と、パッケージの根の共有ライブラリ `lib<名前>.so` を挙げた
+/// `[native] dynamic` (T7: extern は `link "<名前>:記号"` で引く)。
+pub fn ffi_toml(libs: &[&str]) -> String {
+    let names: Vec<String> = libs.iter().map(|l| format!("\"{}\"", l)).collect();
+    TOML.replacen("[dependencies]", &format!("[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [{}]\nsearch = [\".\"]\n\n[dependencies]", names.join(", ")), 1)
+}
+
+/// `tests/data/ffi/ffi_lib.c` をこのテスト用の共有ライブラリ `libffitest.so` にして、`LIB:` を `ffitest:` に置き換えた
+/// Kasane のソースで一時パッケージ (`[unsafe] modules = ["t"]`、`[native] dynamic = ["ffitest"]`) を作る。
 #[cfg(unix)]
 pub fn ffi_pkg(name: &str, data: &str) -> Tmp {
     let t = Tmp::new(name, "");
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), ffi_toml(&["ffitest"])).unwrap();
     let c = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ffi/ffi_lib.c");
     let lib = t.0.join("libffitest.so");
     let o = cc(&["-shared", "-fPIC", "-o", lib.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    let src = ffi_data(data).replace("LIB:", &format!("{}:", lib.to_str().unwrap()));
+    let src = ffi_data(data).replace("LIB:", "ffitest:");
     fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
     t
 }
@@ -1862,13 +1869,13 @@ type t.LongDiv layout c pub
     rem: i64
 end t.LongDiv
 
-extern t.div(numer: i32, denom: i32) -> t.DivT link "div"
+extern t.div(numer: i32, denom: i32) -> t.DivT link "c:div"
 
-extern t.inet_ntoa(a: t.InAddr) -> *mut u8 link "inet_ntoa"
+extern t.inet_ntoa(a: t.InAddr) -> *mut u8 link "c:inet_ntoa"
 
-extern t.ldiv(numer: i64, denom: i64) -> t.LongDiv link "ldiv"
+extern t.ldiv(numer: i64, denom: i64) -> t.LongDiv link "c:ldiv"
 
-extern t.strlen(text: *const u8) -> usize link "strlen"
+extern t.strlen(text: *const u8) -> usize link "c:strlen"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let d = unsafe "libc" "div returns a struct in rax" {

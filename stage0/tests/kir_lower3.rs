@@ -1496,7 +1496,7 @@ end t.sum_arr
 /// `--opt` のインライン化は `extern` (本体が仮の `unreachable`) を展開しない。
 #[test]
 fn kir_opt_does_not_inline_extern() {
-    let src = "extern t.abs(x: i32) -> i32 link \"abs\"\n\nfn t.abs_extern(x: i32) -> i32 uses [] panics never\n    unsafe \"abs\" \"libc abs\" {\n        t.abs(x)\n    }\nend t.abs_extern\n\nfn t.main() -> () uses [] panics may\n    core.check.eq(t.abs_extern(-7i32), 7i32)\nend t.main\n";
+    let src = "extern t.abs(x: i32) -> i32 link \"c:abs\"\n\nfn t.abs_extern(x: i32) -> i32 uses [] panics never\n    unsafe \"abs\" \"libc abs\" {\n        t.abs(x)\n    }\nend t.abs_extern\n\nfn t.main() -> () uses [] panics may\n    core.check.eq(t.abs_extern(-7i32), 7i32)\nend t.main\n";
     let t = Tmp::new("kir_opt_extern", src);
     fs::write(
         t.0.join("kasane.toml"),

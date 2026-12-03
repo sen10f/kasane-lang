@@ -1321,7 +1321,7 @@ fn kir_refs_values_match_tree_walker() {
 /// 木走査・参照実行器・機械語 (`--native`) で比べる。
 #[test]
 fn kir_ffi_and_ptr_match_tree_walker() {
-    let src = r#"extern t.abs(x: i32) -> i32 link "abs"
+    let src = r#"extern t.abs(x: i32) -> i32 link "c:abs"
 
 fn t.abs_extern(x: i32) -> i32 uses [] panics never
     unsafe "abs" "libc abs" {

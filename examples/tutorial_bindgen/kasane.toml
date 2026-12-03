@@ -6,5 +6,10 @@ entry = "tutorial_bindgen.main"
 
 [unsafe]
 modules = ["tutorial_bindgen"]
+native = true
+
+[native]
+dynamic = ["demo"]
+search = ["."]
 
 [dependencies]

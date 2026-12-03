@@ -6,5 +6,10 @@ entry = "tutorial_ffi.main"
 
 [unsafe]
 modules = ["tutorial_ffi"]
+native = true
+
+[native]
+dynamic = ["ffi"]
+search = ["."]
 
 [dependencies]

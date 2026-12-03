@@ -312,7 +312,7 @@ Kasane に `t.0` のような位置によるフィールド参照はありませ
 
 ## 4. C の関数を呼ぶ（`extern` + `link`、`layout c` 構造体、コールバック）
 
-Kasane から C の共有ライブラリを呼ぶには、`extern` 定義に `link "<パス>:<シンボル>"` を書き、`unsafe` ブロックの中で呼びます。構造体は `layout c` で C と同じメモリ配置を宣言し、関数ポインタを引数に取る C の関数に Kasane の関数をコールバックとして渡せます。
+Kasane から C の共有ライブラリを呼ぶには、`kasane.toml` の `[native]` にライブラリを挙げ、`extern` 定義に `link "<ライブラリの名前>:<シンボル>"` を書き、`unsafe` ブロックの中で呼びます。構造体は `layout c` で C と同じメモリ配置を宣言し、関数ポインタを引数に取る C の関数に Kasane の関数をコールバックとして渡せます。
 
 実パッケージは `examples/tutorial_ffi/` にあります。
 
@@ -321,7 +321,7 @@ Kasane から C の共有ライブラリを呼ぶには、`extern` 定義に `li
 ```text
 examples/tutorial_ffi/
 ├── kasane.lock        (version = 1)
-├── kasane.toml        ([unsafe] modules = ["tutorial_ffi"])
+├── kasane.toml        ([unsafe] modules = ["tutorial_ffi"]・native = true、[native] dynamic = ["ffi"]・search = ["."])
 ├── build.sh           (cc -shared -fPIC -o libffi.so c/ffi.c)
 ├── c/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
@@ -346,7 +346,7 @@ typedef void (*vertex_fn)(double x, double y, void *user);
 void rect_each_vertex(Rect r, vertex_fn f, void *user) { ... }
 ```
 
-`build.sh` で `libffi.so` を作ります（`ksn run` / `ksn test` はこのディレクトリを作業ディレクトリにして動くので、`link "./libffi.so:..."` は相対パスで辿れます）。
+`build.sh` で `libffi.so` を作ります（`link "ffi:..."` は `[native]` の dynamic の名前 `ffi` で、実行時に search の下の `libffi.so` を `dlopen` します）。
 
 Kasane 側は `layout c` の構造体を定義し、`extern` でリンクします。
 
@@ -356,9 +356,9 @@ type tutorial_ffi.Rect layout c derive [Clone, Copy]
     max: tutorial_ffi.Point
 end tutorial_ffi.Rect
 
-extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "./libffi.so:rect_area"
-extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "./libffi.so:rect_grow"
-extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "./libffi.so:rect_each_vertex"
+extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "ffi:rect_area"
+extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "ffi:rect_grow"
+extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "ffi:rect_each_vertex"
 ```
 
 `core.ptr.from_mut` でローカルの構造体への生ポインタを取り、`core.ptr.read` / `core.ptr.write` でコールバック側のユーザーデータを読み書きします。すべて `unsafe "ffi" "..."` ブロックの中に閉じ込めます。
@@ -384,12 +384,12 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 2 passed; 0 failed
 ```
 
-`ksn run` も `tutorial_ffi ok` と出力して終了コード 0 になります（`libffi.so` がカレントディレクトリにあることが前提です）。
+`ksn run` も `tutorial_ffi ok` と出力して終了コード 0 になります（`build.sh` で `libffi.so` を作ってあることが前提です）。
 
 ### 補足
 
 - `.ksnl` にはコメントを書けない（E0059）。コメントは `.ksnh` に書き、`ksn strip` で `.ksnl` を生成します（両方コミットします）。
-- `link "./libffi.so:..."` のように `./` を付けると、インタプリタがカレントディレクトリの共有ライブラリを `dlopen` できます。`link "libffi.so:..."` のような裸のファイル名は解決できないことがあります。
+- `link` のライブラリは論理名 `c`（libc）・`m`（libm）か `[native]` に挙げた名前だけを書けます。lib の無い `link "rect_area"` は E1031、パス（`./libffi.so`）やファイル名（`libffi.so`）は E1032 です。static のアーカイブ（`[native] static = ["native/libfoo.a"]`）は名前 `foo` で書き、リンク時に解決します。
 
 ## 5. `ksn bindgen --c` で C の見出しからバインディングを生成
 
@@ -416,7 +416,7 @@ examples/tutorial_bindgen/
 ```bash
 cd examples/tutorial_bindgen
 sh build.sh
-ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link libdemo.so -o src/tutorial_bindgen.ksnh
+ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link demo -o src/tutorial_bindgen.ksnh
 ```
 
 生成例（`src/tutorial_bindgen.ksnh` の一部）：
@@ -430,8 +430,8 @@ type tutorial_bindgen.Point layout c derive [Clone, Copy] pub
     y: f64
 end tutorial_bindgen.Point
 
-extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "./libdemo.so:area"
-extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "./libdemo.so:make_point"
+extern tutorial_bindgen.raw_area(p: tutorial_bindgen.Point) -> f64 link "demo:area"
+extern tutorial_bindgen.raw_make_point(x: f64, y: f64) -> tutorial_bindgen.Point link "demo:make_point"
 
 fn tutorial_bindgen.area(p: tutorial_bindgen.Point) -> f64 uses [] panics may pub
     unsafe "bindgen" "C の関数 area を呼ぶ" {
@@ -463,7 +463,7 @@ tutorial_bindgen ok
 ### 補足
 
 - 出力パスはモジュール名に対応する `src/<モジュール>.ksnh` に置く（違えば注意メッセージが出る）。
-- 生成物は `ksn fmt` の形なので、`ksn fmt --check` はそのまま通ります。`--link` でリンクするライブラリ名を指定し、`build.sh` でその共有ライブラリを用意します（`ksn run` / `ksn test` で `dlopen` するためカレントディレクトリに置く）。
+- 生成物は `ksn fmt` の形なので、`ksn fmt --check` はそのまま通ります。`--link` は必須で、`[native]` に挙げるライブラリの名前（ここでは `demo`。`[native] dynamic = ["demo"]`・`search = ["."]`）か `c`・`m` を指定し、`build.sh` でその共有ライブラリを用意します。
 - `ksn bindgen` は C++ の見出し、`long double` / `_Complex`、入れ子の無名 struct/union は未対応です（docs/plan/実装計画.md の 2.10dj 節 "残り" 参照）。
 
 ## 6. クロスビルド（`x86_64-windows-gnu` / `aarch64-linux-gnu` / `wasm32-wasi`）
@@ -699,9 +699,9 @@ type t.Acc
     count: i32
 end t.Acc
 
-extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), lo: i32, hi: i32) -> () link "LIB:acc_ticks"
+extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), lo: i32, hi: i32) -> () link "acc:acc_ticks"
 
-extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "LIB:acc_twice"
+extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "acc:acc_twice"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let mut acc = t.Acc { total: 0i32, count: 0i32 }
@@ -727,7 +727,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 ```
 
-リンクは `kasane.toml` の `[unsafe] modules = ["t"]`（8.1）と `link "LIB:acc_ticks"`（実行時の `dlopen`）が必要で、C 側は `acc_ticks` / `acc_twice`（利用者のデータは `user` を通じて受け渡すだけ）を共有ライブラリにする。
+リンクは `kasane.toml` の `[unsafe] modules = ["t"]`（8.1）と `[native] dynamic = ["acc"]`・`link "acc:acc_ticks"`（実行時に search の下の `libacc.so` を `dlopen`）が必要で、C 側は `acc_ticks` / `acc_twice`（利用者のデータは `user` を通じて受け渡すだけ）を共有ライブラリにする。
 
 2 つの制限：
 1. `extern` のコールバックの実引数にネイティブで渡せるのはプレーンな `fn`（名前付き関数、あるいは `capture []` のクロージャ）だけで、クロージャ値そのものを C の関数ポインタとして渡すことはできない（E5005）。キャプチャを持つクロージャを C に渡すには `core.ffi.trampoline` で関数ポインタと `*mut ()` のユーザデータペアを作る。

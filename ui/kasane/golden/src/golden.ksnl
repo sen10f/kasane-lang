@@ -34,27 +34,27 @@ type golden.KsnuiRect layout c derive [Clone, Copy] pub
     ca: f32
 end golden.KsnuiRect
 
-extern golden.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui_gpu_atlas_upload"
+extern golden.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui:ksnui_gpu_atlas_upload"
 
-extern golden.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui_gpu_begin"
+extern golden.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui:ksnui_gpu_begin"
 
-extern golden.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui_gpu_create"
+extern golden.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_gpu_create"
 
-extern golden.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui_gpu_destroy"
+extern golden.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui:ksnui_gpu_destroy"
 
-extern golden.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const golden.KsnuiGlyphQuad, n: u64) -> () link "ksnui_gpu_draw_glyphs"
+extern golden.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const golden.KsnuiGlyphQuad, n: u64) -> () link "ksnui:ksnui_gpu_draw_glyphs"
 
-extern golden.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const golden.KsnuiRect, n: u64) -> () link "ksnui_gpu_draw_rects"
+extern golden.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const golden.KsnuiRect, n: u64) -> () link "ksnui:ksnui_gpu_draw_rects"
 
-extern golden.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui_gpu_end"
+extern golden.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui:ksnui_gpu_end"
 
-extern golden.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui_gpu_readback"
+extern golden.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_gpu_readback"
 
-extern golden.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui_png_write"
+extern golden.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui:ksnui_png_write"
 
-extern golden.raw_ksnui_text_raster(path: *const u8, size: f32, face_index: u32, glyph_id: u32, gw: *mut i32, gh: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui_text_raster"
+extern golden.raw_ksnui_text_raster(path: *const u8, size: f32, face_index: u32, glyph_id: u32, gw: *mut i32, gh: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"
 
-extern golden.raw_ksnui_text_shape(font_path: *const u8, size: f32, face_index: u32, utf8: *const u8, out: *mut golden.Glyph, cap: u64) -> u64 link "ksnui_text_shape"
+extern golden.raw_ksnui_text_shape(font_path: *const u8, size: f32, face_index: u32, utf8: *const u8, out: *mut golden.Glyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"
 
 fn golden.finish(dev: *mut u8, out: &str) -> () uses [io.console] panics may
     golden.gpu_end(dev)

@@ -1,4 +1,4 @@
-extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () link "each"
+extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () link "c:each"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())

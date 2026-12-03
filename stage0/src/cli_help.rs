@@ -21,7 +21,7 @@ pub const HELP: &[(&str, &str, &str, &str)] = &[
     ("unsafe", "ksn unsafe [--json]", "List [unsafe] modules, manual Send/Sync impls, unsafe blocks, externs and raw-pointer types of the package and its dependencies.", "ksn unsafe --json"),
     ("refs", "ksn refs <FQN>", "List the uses of a definition.", "ksn refs demo.main"),
     ("rename", "ksn rename [--dry-run] <old> <new>", "Rename a definition everywhere.", "ksn rename --dry-run demo.a demo.b"),
-    ("bindgen", "ksn bindgen <file> | ksn bindgen --c <header.h> [--prefix NAME] [--link LIB] -o <out.ksnh>", "Generate FFI bindings.", "ksn bindgen --c x.h -o x.ksnh"),
+    ("bindgen", "ksn bindgen <file> | ksn bindgen --c <header.h> [--prefix NAME] --link NAME -o <out.ksnh>", "Generate FFI bindings.", "ksn bindgen --c x.h --link x -o x.ksnh"),
     ("lsp", "ksn lsp", "Run the language server on stdin/stdout.", "ksn lsp"),
     ("debug", "ksn debug <args>", "Run the interpreter debugger.", "ksn debug"),
     ("dap", "ksn dap", "Run the debug adapter on stdin/stdout.", "ksn dap"),

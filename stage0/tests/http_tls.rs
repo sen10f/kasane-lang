@@ -456,30 +456,36 @@ fn https_app_native_serves_the_same_replies() {
 
 // ---- 動的ロード (3.8): 読めないライブラリは panic と同じ扱い (終了コード 101) ----
 
-/// `link "ライブラリ:名前"` の読み込みに失敗したときは、木走査もネイティブも同じ panic と終了コード 101。
+/// `link "<[native] dynamic の名前>:記号"` の読み込みに失敗したときは、木走査もネイティブも同じ panic と終了コード 101。
+/// ネイティブはリンク時にライブラリが要るので、作ってつないだ後に消して実行する (`--as-needed` で DT_NEEDED に載らないので起動はできる)。
+#[cfg(unix)]
 #[test]
 fn ffi_dynamic_load_failure_is_a_panic_101() {
-    let src = "extern t.nope(x: i32) -> i32 link \"libksn-no-such.so.9:nope\"\n\nfn t.main() -> () uses [] panics may\n    let v = unsafe \"t\" \"the library does not exist\" {\n        t.nope(1i32)\n    }\n    core.mem.drop(v)\nend t.main\n";
-    let unsafe_toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1);
+    let src = "extern t.nope(x: i32) -> i32 link \"ksnnosuch:nope\"\n\nfn t.main() -> () uses [] panics may\n    let v = unsafe \"t\" \"the library does not exist\" {\n        t.nope(1i32)\n    }\n    core.mem.drop(v)\nend t.main\n";
+    let native_toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"ksnnosuch\"]\nsearch = [\".\"]\n\n[dependencies]", 1);
     let check = |dir: &Path| {
-        fs::write(dir.join("kasane.toml"), &unsafe_toml).unwrap();
+        fs::write(dir.join("kasane.toml"), &native_toml).unwrap();
     };
     let t = Tmp::new("ffi_missing_i", src);
     check(&t.0);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "木走査: {}{}", text(&o.stdout), text(&o.stderr));
-    assert!(text(&o.stderr).contains("cannot load the shared library `libksn-no-such.so.9`"), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("cannot load the shared library `libksnnosuch.so`"), "{}", text(&o.stderr));
 
     let n = Tmp::new("ffi_missing_n", src);
     check(&n.0);
+    fs::write(n.0.join("nope.c"), "int nope(int x) { return x; }\n").unwrap();
+    let c = crate::common::cc(&["-shared", "-fPIC", "-o", "libksnnosuch.so", "nope.c"], &n.0);
+    assert!(c.status.success(), "{}", text(&c.stderr));
     let b = run(&["build", "--release"], &n.0);
+    fs::remove_file(n.0.join("libksnnosuch.so")).unwrap();
     let log = text(&b.stdout) + &text(&b.stderr);
     assert_eq!(b.status.code(), Some(0), "{}", log);
     let p = n.0.join("target").join("release").join("t");
     assert!(crate::common::artifact_is_native(&p), "ネイティブの実行ファイルがない: {}", log);
     let o = Command::new(&p).current_dir(&n.0).output().unwrap();
     assert_eq!(o.status.code(), Some(101), "ネイティブ: {}{}", text(&o.stdout), text(&o.stderr));
-    assert!(text(&o.stderr).contains("cannot load the shared library `libksn-no-such.so.9`"), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("cannot load the shared library `") && text(&o.stderr).contains("libksnnosuch.so`"), "{}", text(&o.stderr));
 }
 
 /// `std.tls` の利用者側の試験に使うデータが、木走査で動く (型検査の確認も兼ねる)。

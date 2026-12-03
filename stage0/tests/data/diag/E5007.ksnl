@@ -3,7 +3,7 @@ type t.Pair
     b: i32
 end t.Pair
 
-extern t.take(p: t.Pair) -> () link "take"
+extern t.take(p: t.Pair) -> () link "c:take"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())

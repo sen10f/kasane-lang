@@ -527,7 +527,7 @@ fn the_llvm_backend_passes_capturing_closures_to_generic_functions() {
 
 #[test]
 fn ffi_interpreter_calls_c_functions_with_integer_arguments() {
-    let src = "extern t.abs(x: i32) -> i32 link \"abs\"
+    let src = "extern t.abs(x: i32) -> i32 link \"c:abs\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe \"libc\" \"abs of a literal\" {
@@ -607,35 +607,35 @@ int main(void) {
 
 /// ドライバと同じ入力で同じ C の関数を呼ぶ Kasane のプログラム (出力を突き合わせる)。
 #[cfg(unix)]
-const FFI_FLOAT_SRC: &str = r#"extern t.add_f(a: f32, b: f32) -> f32 link "add_f"
+const FFI_FLOAT_SRC: &str = r#"extern t.add_f(a: f32, b: f32) -> f32 link "ffitest:add_f"
 
-extern t.add_d(a: f64, b: f64) -> f64 link "add_d"
+extern t.add_d(a: f64, b: f64) -> f64 link "ffitest:add_d"
 
-extern t.mix_i(n: i32, x: f64, y: f32) -> f64 link "mix_i"
+extern t.mix_i(n: i32, x: f64, y: f32) -> f64 link "ffitest:mix_i"
 
-extern t.mix2(a: f64, b: i32, c: f32, d: f64) -> f64 link "mix2"
+extern t.mix2(a: f64, b: i32, c: f32, d: f64) -> f64 link "ffitest:mix2"
 
-extern t.six(a: f64, b: f64, c: f64, d: f64, e: f64, f: f32) -> f64 link "six"
+extern t.six(a: f64, b: f64, c: f64, d: f64, e: f64, f: f32) -> f64 link "ffitest:six"
 
-extern t.six_i(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> f64 link "six_i"
+extern t.six_i(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> f64 link "ffitest:six_i"
 
-extern t.scale_i(x: f32) -> i32 link "scale_i"
+extern t.scale_i(x: f32) -> i32 link "ffitest:scale_i"
 
-extern t.alloc_d() -> *mut f64 link "alloc_d"
+extern t.alloc_d() -> *mut f64 link "ffitest:alloc_d"
 
-extern t.store_d(pointer: *mut f64, value: f64) -> () link "store_d"
+extern t.store_d(pointer: *mut f64, value: f64) -> () link "ffitest:store_d"
 
-extern t.load_d(pointer: *const f64) -> f64 link "load_d"
+extern t.load_d(pointer: *const f64) -> f64 link "ffitest:load_d"
 
-extern t.free(pointer: *mut f64) -> () link "free"
+extern t.free(pointer: *mut f64) -> () link "c:free"
 
-extern t.bits_f(x: f32) -> u64 link "bits_f"
+extern t.bits_f(x: f32) -> u64 link "ffitest:bits_f"
 
-extern t.bits_d(x: f64) -> u64 link "bits_d"
+extern t.bits_d(x: f64) -> u64 link "ffitest:bits_d"
 
-extern t.emit(v: u64) -> () link "emit"
+extern t.emit(v: u64) -> () link "ffitest:emit"
 
-extern t.ffi_done() -> () link "ffi_done"
+extern t.ffi_done() -> () link "ffitest:ffi_done"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     unsafe "libc" "floats and raw pointers" {
@@ -665,7 +665,7 @@ end t.main
 #[test]
 fn ffi_interpreter_float_calls_match_a_c_driver() {
     let t = Tmp::new("ffi_float", FFI_FLOAT_SRC);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ffitest")).unwrap();
     let dir = &t.0;
     fs::write(dir.join("ffi.c"), FFI_FLOAT_C).unwrap();
     fs::write(dir.join("drive.c"), FFI_FLOAT_DRIVER_C).unwrap();
@@ -692,11 +692,11 @@ fn ffi_interpreter_extern_calls_and_raw_pointers_work() {
 
 #[test]
 fn ffi_interpreter_returns_floats_from_libc_math() {
-    let src = r#"extern t.sqrt(x: f64) -> f64 link "sqrt"
+    let src = r#"extern t.sqrt(x: f64) -> f64 link "m:sqrt"
 
-extern t.sqrtf(x: f32) -> f32 link "sqrtf"
+extern t.sqrtf(x: f32) -> f32 link "m:sqrtf"
 
-extern t.fabsf(x: f32) -> f32 link "fabsf"
+extern t.fabsf(x: f32) -> f32 link "m:fabsf"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "libc" "square root" {
@@ -859,12 +859,27 @@ fn ffi_a_missing_library_or_symbol_is_a_defined_panic_with_exit_code_101() {
         ("ffi_nosym", "missing_symbol.ksnl", "was not found in"),
     ] {
         let t = ffi_pkg(name, data);
+        let nolib = data == "missing_lib.ksnl";
+        if nolib {
+            // 無いライブラリ `libnothing.so` を `[native] dynamic` に挙げる (T7: link に書けるのは [native] の名前だけ)。
+            fs::write(t.0.join("kasane.toml"), ffi_toml(&["ffitest", "nothing"])).unwrap();
+        }
         let i = run(&["run"], &t.0);
         assert_eq!(i.status.code(), Some(101), "interpreter: {}", text(&i.stderr));
         assert!(text(&i.stderr).contains(needle), "{}", text(&i.stderr));
         assert!(text(&i.stdout).contains("before"));
-        // LLVM は `link "lib:name"` の動的ロードを持たない (リンク時に未定義の参照で失敗する) ので、理由付きでバンドルへ退避する。
-        let (_out, n, _native) = ffi_native_or_bundle(&t, name);
+        // ネイティブは `-lnothing` をつなぐときにライブラリが要るので、仮の `libnothing.so` でつないでから消して走らせる
+        // (`--as-needed` で DT_NEEDED に載らないので、実行時に `dlopen` が失敗して 101 になる)。
+        let stub = t.0.join("libnothing.so");
+        if nolib {
+            fs::write(t.0.join("stub.c"), "int stub(void) { return 0; }\n").unwrap();
+            let o = cc(&["-shared", "-fPIC", "-o", stub.to_str().unwrap(), "stub.c"], &t.0);
+            assert!(o.status.success(), "{}", text(&o.stderr));
+        }
+        let b = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).output().unwrap();
+        let _ = fs::remove_file(&stub);
+        assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+        let n = Command::new(t.0.join("target").join("debug").join("t")).current_dir(&t.0).output().unwrap();
         assert_eq!(n.status.code(), Some(101), "native: {}", text(&n.stderr));
         assert!(text(&n.stderr).contains(needle), "{}", text(&n.stderr));
         assert!(text(&n.stdout).contains("before"));
@@ -931,27 +946,27 @@ fn ffi_check_codes(name: &str, src: &str, modules: &str) -> Vec<String> {
 fn ffi_boundary_diagnostics_report_exactly_their_own_code() {
     let main = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     // E5004: 関数型 (C のコールバック) が `uses [] panics never` でない
-    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () link \"each\"\n\n{}", main);
+    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () link \"c:each\"\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5004", &e, "t"), ["E5004"]);
     // E5005: 渡した関数が `panics may`
-    let f = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"each\"\n\n\
+    let f = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
              fn t.twice(x: i32) -> i32 uses [] panics may\n    x + 1i32\nend t.twice\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    unsafe \"ffi\" \"callback\" {\n        t.each(t.twice)\n    }\n    Ok(())\nend t.main\n";
     assert_eq!(ffi_check_codes("ffi_e5005", f, "t"), ["E5005"]);
     // E5005: panic するクロージャ
-    let g = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"each\"\n\n\
+    let g = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    unsafe \"ffi\" \"callback\" {\n        t.each(fn(x: i32) -> i32 capture [] {\n            core.panic.panic(\"boom\")\n        })\n    }\n    Ok(())\nend t.main\n";
     assert!(ffi_check_codes("ffi_e5005c", g, "t").contains(&"E5005".to_string()));
     // E5006: `layout c` のフィールドが C の型でない
     let h = format!("type t.Rec layout c\n    name: alloc.string.String<std.alloc.System>\nend t.Rec\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5006", &h, "t"), ["E5006"]);
     // E5007: `layout c` でない構造体を `extern` に渡す
-    let i = format!("type t.Pair\n    a: i32\n    b: i32\nend t.Pair\n\nextern t.take(p: t.Pair) -> () link \"take\"\n\n{}", main);
+    let i = format!("type t.Pair\n    a: i32\n    b: i32\nend t.Pair\n\nextern t.take(p: t.Pair) -> () link \"c:take\"\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5007", &i, "t"), ["E5007"]);
     // 正しい形は通る (`layout c` の構造体と効果なしのコールバック)
     let ok = format!(
         "type t.Pair layout c derive [Clone, Copy]\n    a: i32\n    b: i32\nend t.Pair\n\n\
-         extern t.take(p: t.Pair, f: fn(i32) -> i32 uses [] panics never) -> () link \"take\"\n\n{}",
+         extern t.take(p: t.Pair, f: fn(i32) -> i32 uses [] panics never) -> () link \"c:take\"\n\n{}",
         main
     );
     assert!(ffi_check_codes("ffi_ok", &ok, "t").is_empty());
@@ -960,7 +975,7 @@ fn ffi_boundary_diagnostics_report_exactly_their_own_code() {
 #[test]
 fn ffi_unsafe_permission_errors_are_still_enforced_with_callbacks_and_structs() {
     // E5003: `extern` の呼び出しは `unsafe` ブロックの中だけ (コールバックを渡す呼び出しでも)
-    let a = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"each\"\n\n\
+    let a = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
              fn t.id(x: i32) -> i32 uses [] panics never\n    x\nend t.id\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    t.each(t.id)\n    Ok(())\nend t.main\n";
     assert_eq!(ffi_check_codes("ffi_e5003", a, "t"), ["E5003"]);
@@ -1038,30 +1053,36 @@ fn build_c_helpers(dir: &Path, src: &str) -> PathBuf {
     so
 }
 
+/// `unsafe` を許す `t` に、補助 C ライブラリ `lib<name>.so` を `[native] dynamic` (search はパッケージの根) として挙げた
+/// kasane.toml (T7: extern は `link "<name>:記号"` で引く)。
+fn native_toml(name: &str) -> String {
+    TOML.replacen("[dependencies]", &format!("[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"{}\"]\nsearch = [\".\"]\n\n[dependencies]", name), 1)
+}
+
 /// `ksn run` を、補助 C ライブラリを `LD_PRELOAD` で差し込んだ環境で実行する。
 fn run_with_c_helpers(dir: &Path, so: &Path) -> Output {
     Command::new(exe()).arg("run").current_dir(dir).env("LD_PRELOAD", so).output().unwrap()
 }
 
-const FFI_FLOAT_SRC_M: &str = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "k_scale"
+const FFI_FLOAT_SRC_M: &str = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "ksn_helpers:k_scale"
 
-extern t.k_half(x: f32) -> f32 link "k_half"
+extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
 
-extern t.k_mix(a: i32, b: f32, c: f64, d: i64) -> f64 link "k_mix"
+extern t.k_mix(a: i32, b: f32, c: f64, d: i64) -> f64 link "ksn_helpers:k_mix"
 
-extern t.k_mix_f32(a: f32, b: i32, c: f32, d: f64) -> f32 link "k_mix_f32"
+extern t.k_mix_f32(a: f32, b: i32, c: f32, d: f64) -> f32 link "ksn_helpers:k_mix_f32"
 
-extern t.k_alloc_f64(n: usize) -> *mut f64 link "k_alloc_f64"
+extern t.k_alloc_f64(n: usize) -> *mut f64 link "ksn_helpers:k_alloc_f64"
 
-extern t.k_alloc_f32(n: usize) -> *mut f32 link "k_alloc_f32"
+extern t.k_alloc_f32(n: usize) -> *mut f32 link "ksn_helpers:k_alloc_f32"
 
-extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "k_sum_f64"
+extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "ksn_helpers:k_sum_f64"
 
-extern t.k_fill_f32(values: *mut f32, n: usize, v: f32) -> () link "k_fill_f32"
+extern t.k_fill_f32(values: *mut f32, n: usize, v: f32) -> () link "ksn_helpers:k_fill_f32"
 
-extern t.free_f64(pointer: *mut f64) -> () link "free"
+extern t.free_f64(pointer: *mut f64) -> () link "c:free"
 
-extern t.free_f32(pointer: *mut f32) -> () link "free"
+extern t.free_f32(pointer: *mut f32) -> () link "c:free"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "libc" "f64 argument and result" {
@@ -1110,7 +1131,7 @@ end t.main
 #[cfg(target_os = "linux")]
 fn ffi_interpreter_passes_and_returns_floats_and_reads_writes_pointers() {
     let t = Tmp::new("ffi_float_m", FFI_FLOAT_SRC_M);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_C_SRC);
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
@@ -1122,7 +1143,7 @@ fn ffi_interpreter_passes_and_returns_floats_and_reads_writes_pointers() {
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_interpreter_float_mismatch_fails_at_runtime() {
-    let src = r#"extern t.k_half(x: f32) -> f32 link "k_half"
+    let src = r#"extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let h = unsafe "libc" "f32 result" {
@@ -1133,7 +1154,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ffi_float_bad", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_C_SRC);
     let r = run_with_c_helpers(&t.0, &so);
     assert_eq!(r.status.code(), Some(101), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1142,11 +1163,11 @@ end t.main
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_interpreter_writes_and_reads_i32_pointers_across_c() {
-    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "k_sum_i32"
+    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "ksn_helpers:k_sum_i32"
 
-extern t.k_alloc_i32(n: usize) -> *mut i32 link "k_alloc_i32"
+extern t.k_alloc_i32(n: usize) -> *mut i32 link "ksn_helpers:k_alloc_i32"
 
-extern t.free_i32(pointer: *mut i32) -> () link "free"
+extern t.free_i32(pointer: *mut i32) -> () link "c:free"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let p = unsafe "libc" "allocate i32 values" {
@@ -1165,7 +1186,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ffi_i32_ptr", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_C_SRC);
     let r = run_with_c_helpers(&t.0, &so);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1308,11 +1329,11 @@ end t.main
 fn ptr_more_cast_reinterprets_c_memory_and_null_goes_to_c() {
     // C が確保した i32 の領域を `cast::<i32, u8>` で読み替えると、リトルエンディアンのバイト列になる。
     // `null_mut::<f64>()` は C へ 0 として渡る (C 側は n = 0 なので読まない)。
-    let src = r#"extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "k_sum_f64"
+    let src = r#"extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "ksn_helpers:k_sum_f64"
 
-extern t.k_alloc_i32(n: usize) -> *mut i32 link "k_alloc_i32"
+extern t.k_alloc_i32(n: usize) -> *mut i32 link "ksn_helpers:k_alloc_i32"
 
-extern t.free_i32(pointer: *mut i32) -> () link "free"
+extern t.free_i32(pointer: *mut i32) -> () link "c:free"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let p = unsafe "libc" "allocate" {
@@ -1336,7 +1357,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ptr_more_c_cast", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_C_SRC);
     let r = run_with_c_helpers(&t.0, &so);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1347,7 +1368,7 @@ end t.main
 #[cfg(target_os = "linux")]
 fn ptr_more_place_pointer_is_passed_to_c_as_a_pinned_copy() {
     // `from_mut` の結果 (C に見せる写しを指すポインタ) は、そのまま extern に渡せる (3.8: 呼び出しの前後で元の値と同期する)。
-    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "k_sum_i32"
+    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "ksn_helpers:k_sum_i32"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let mut x = 5i32
@@ -1358,7 +1379,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ptr_more_place_to_c", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_C_SRC);
     let r = run_with_c_helpers(&t.0, &so);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1386,15 +1407,15 @@ double k_va_sum(int32_t n, ...) {
 #[cfg(target_os = "linux")]
 fn ffi_variadic_c_functions_receive_float_arguments() {
     // `snprintf` (可変長) に f64 を渡すと、呼び出し側が `%al` を設定しないと値が 0 になる。
-    let src = r#"extern t.free_u8(pointer: *mut u8) -> () link "free"
+    let src = r#"extern t.free_u8(pointer: *mut u8) -> () link "c:free"
 
-extern t.k_fmt_f1() -> *const u8 link "k_fmt_f1"
+extern t.k_fmt_f1() -> *const u8 link "ksn_helpers:k_fmt_f1"
 
-extern t.k_va_sum(n: i32, x: f64, y: f64) -> f64 link "k_va_sum"
+extern t.k_va_sum(n: i32, x: f64, y: f64) -> f64 link "ksn_helpers:k_va_sum"
 
-extern t.malloc(n: usize) -> *mut u8 link "malloc"
+extern t.malloc(n: usize) -> *mut u8 link "c:malloc"
 
-extern t.snprintf(buf: *mut u8, n: usize, fmt: *const u8, x: f64) -> i32 link "snprintf"
+extern t.snprintf(buf: *mut u8, n: usize, fmt: *const u8, x: f64) -> i32 link "c:snprintf"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let buf = unsafe "libc" "allocate the output buffer" {
@@ -1424,7 +1445,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ffi_variadic", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_VARIADIC_SRC);
     let r = run_with_c_helpers(&t.0, &so);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1521,7 +1542,7 @@ end t.main
 #[cfg(target_os = "linux")]
 fn ffi_integer_argument_for_float_parameter_is_e2023() {
     // 整数の値を f32 / f64 の引数に渡すのは型が合わないので、黙って変換せず E2023 で止まる。
-    let src = r#"extern t.k_half(x: f32) -> f32 link "k_half"
+    let src = r#"extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let h = unsafe "libc" "integer for f32" {
@@ -1532,7 +1553,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ffi_int_for_f32", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     // 型の検査が先に止める (E2023)。黙って変換しない。
     let r = run(&["check"], &t.0);
     assert_eq!(r.status.code(), Some(1), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1542,7 +1563,7 @@ end t.main
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_integer_argument_for_f64_parameter_is_e2023() {
-    let src = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "k_scale"
+    let src = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "ksn_helpers:k_scale"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "libc" "integer for f64" {
@@ -1553,7 +1574,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
     let t = Tmp::new("ffi_int_for_f64", src);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     // 型の検査が先に止める (E2023)。黙って変換しない。
     let r = run(&["check"], &t.0);
     assert_eq!(r.status.code(), Some(1), "{}{}", text(&r.stdout), text(&r.stderr));
@@ -1829,7 +1850,7 @@ end t.main
 #[test]
 fn raw_ptr_extern_mut_parameter_rejects_a_const_pointer() {
     // extern 宣言の `*mut u8` 引数へ `*const u8` (from_ref) を渡すと E2023。
-    let src = "extern t.free(pointer: *mut u8) -> () link \"free\"
+    let src = "extern t.free(pointer: *mut u8) -> () link \"c:free\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let b: u8 = 1u8
@@ -1960,25 +1981,25 @@ type t.Small layout c pub
     c: i16
 end t.Small
 
-extern t.k_big_make(a: i64) -> t.Big3 link "k_big_make"
+extern t.k_big_make(a: i64) -> t.Big3 link "ksn_helpers:k_big_make"
 
-extern t.k_big_sum(p: t.Big3, n: i64) -> i64 link "k_big_sum"
+extern t.k_big_sum(p: t.Big3, n: i64) -> i64 link "ksn_helpers:k_big_sum"
 
-extern t.k_dbl_scale(p: t.Dbl2, s: f64) -> t.Dbl2 link "k_dbl_scale"
+extern t.k_dbl_scale(p: t.Dbl2, s: f64) -> t.Dbl2 link "ksn_helpers:k_dbl_scale"
 
-extern t.k_eight_add(p: t.Eight, k: i32) -> t.Eight link "k_eight_add"
+extern t.k_eight_add(p: t.Eight, k: i32) -> t.Eight link "ksn_helpers:k_eight_add"
 
-extern t.k_flt_twice(p: t.Flt2) -> t.Flt2 link "k_flt_twice"
+extern t.k_flt_twice(p: t.Flt2) -> t.Flt2 link "ksn_helpers:k_flt_twice"
 
-extern t.k_mixed_bump(p: t.Mixed, n: i64) -> t.Mixed link "k_mixed_bump"
+extern t.k_mixed_bump(p: t.Mixed, n: i64) -> t.Mixed link "ksn_helpers:k_mixed_bump"
 
-extern t.k_mixed_rev_bump(p: t.MixedRev) -> t.MixedRev link "k_mixed_rev_bump"
+extern t.k_mixed_rev_bump(p: t.MixedRev) -> t.MixedRev link "ksn_helpers:k_mixed_rev_bump"
 
-extern t.k_seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, p: t.Big3, z: i64) -> i64 link "k_seven"
+extern t.k_seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, p: t.Big3, z: i64) -> i64 link "ksn_helpers:k_seven"
 
-extern t.k_small_bump(p: t.Small) -> t.Small link "k_small_bump"
+extern t.k_small_bump(p: t.Small) -> t.Small link "ksn_helpers:k_small_bump"
 
-extern t.k_sum_then(a: f64, p: t.Dbl2, b: f64) -> f64 link "k_sum_then"
+extern t.k_sum_then(a: f64, p: t.Dbl2, b: f64) -> f64 link "ksn_helpers:k_sum_then"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let e = unsafe "libc" "eight" {
@@ -2049,7 +2070,7 @@ end t.main
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn ffi_interpreter_passes_and_returns_structs_by_value() {
     let t = Tmp::new("ffi_struct_interp", FFI_STRUCT_SRC);
-    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    fs::write(t.0.join("kasane.toml"), native_toml("ksn_helpers")).unwrap();
     let so = build_c_helpers(&t.0, FFI_STRUCT_C_SRC);
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
