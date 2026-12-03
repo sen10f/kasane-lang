@@ -3,8 +3,8 @@
 //! `ksn.chan.rt` の固定の補助と `ksn.chan.grow`・`free`・`ksn.atm.*`) を 1 行ずつ、名前・署名・本体の hash・uses・panic で持つ。
 //! 下ろしは補助の uses と panics をこの表から付け (`stamp`)、試験 (kir_lower.rs の `axioms_match_the_lowered_helpers`) が
 //! 下ろした本体と照らす。プログラムごとに本体の変わる補助 (`ksn.thr.exec`・`run_one`・`join`・`wait`・`site.*`、
-//! `ksn.chan.rt.wait`・`waitsend`、`ksn.task.*`) はここに載せない (生成の補助の表は F3c)。表は今は照合に使わない
-//! (名前による免除を表引きに置き換えるのは F3d)。
+//! `ksn.chan.rt.wait`・`waitsend`、`ksn.task.*`) はここに載せない (生成の補助の表は F3c)。KIR の検査 (`kir::verify_module`) は
+//! 鍵と `origin = rt` の組で表を引き、行と照らし、panic の前提の印と uses の前提 (`USES_PREMISE`) だけを呼び出し元で免除する (F3d)。
 //! uses は OS から見た操作で決める (ネイティブの本体: new は calloc、start は pthread_create)。ロックの待ちの futex は
 //! 実行時の基本表 (G2 の (c)) に入るので葉に数えない。解放 (free) は KIR でも効果を要らない。
 
@@ -87,6 +87,16 @@ pub const AXIOMS: &[Axiom] = &[
     ax!("ksn.atm.cas.usize", [P, U, U], U, "4cbb1a230d8bae7eabb7593213916fe0b3219c28063340c78019e9fab05d725a", [], Panics::Never),
 ];
 
+/// 呼び出し元に uses の包含を求めない行と、その前提 (証明書に名前で載せる。F3d)。表に無い鍵は普通に照らす。
+pub const USES_PREMISE: &[(&str, &str)] = &[(
+    "ksn.chan.grow",
+    "通路の伸長は std.sync.channel (uses [alloc]) で受けた割り当て器を使う。std.sync.Sender.send の宣言 (uses [thread]) は alloc を申告しない",
+)];
+
+pub fn uses_premise(key: &str) -> bool {
+    USES_PREMISE.iter().any(|(k, _)| *k == key)
+}
+
 pub fn lookup(key: &str) -> Option<&'static Axiom> {
     AXIOMS.iter().find(|a| a.key == key)
 }
@@ -99,7 +109,6 @@ pub(crate) fn stamp(mut f: Func) -> Func {
     f
 }
 
-#[allow(dead_code)] // 照合に使うのは F3d (今は試験だけ)。
 /// 本体の hash: `print_func` の見出しの行 (uses・panics・origin を書く) を除いた文面の SHA-256。
 pub fn body_hash(f: &Func) -> String {
     use sha2::{Digest, Sha256};
@@ -108,7 +117,6 @@ pub fn body_hash(f: &Func) -> String {
     Sha256::digest(body.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-#[allow(dead_code)]
 /// 関数が表の行と合うか (署名・本体の hash・uses・panic)。合わなければ食い違いを返す。
 pub fn check(f: &Func) -> Result<(), String> {
     let a = lookup(&f.key).ok_or_else(|| format!("{} は公理の表に無い", f.key))?;

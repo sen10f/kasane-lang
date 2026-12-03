@@ -36,7 +36,7 @@
 | ぶら下がり | E3030 | `types.rs::check_dangling` | 型の位置に依る旧い判断 |
 | const の型 | E2075 | `types.rs::check_def` (`interior_mut`) | 内部可変の型 (Atomic・Mutex・RwLock とそれを欄・要素に持つ型) の const を拒む (意味の基準 V3)。static の E2031 と同じ場所で宣言の型だけを見る |
 | 初期化式の純粋さ | E4026 | `cli.rs::stateful_inits` | 初期化式から届きうる定義 (名前・関数値・const/static・メソッド (利用者のコードは `call_res` の解決先、標準ライブラリと依存の本体は同じ名前の実装)・`for` の next・演算子のトレイトの実装・名指しで作る値の Drop、評価しない枝も) を辿り、状態を持つ static (内部可変の型、`types.rs::interior_mut`) への言及を拒む (意味の基準 V5)。依存パッケージの初期化式も見る。値の位置の `&t.S` と関数値は除く |
-| 予約の名前 | E1001 E1103 E9004 | `cli.rs::package_name_rule`、`project.rs` (`RESERVED_NAMES`・`validate_manifest`) | パッケージ名・依存名に `core` / `alloc` / `std` / `ksn` と予約語を使えない (E9004)。定義の FQN とモジュールの先頭が `core` / `alloc` / `std` / `ksn` の形を拒む (E1001。`impl` / `import` / `test` / `link` はモジュールだけ見る)。`ksn.*` は処理系が生成する補助の鍵で、KIR の検査が名前で扱う。中断する関数 F の枠の補助の鍵 (`F.new`・`F.poll`・`F.resume`・`F.pending`、下ろしが生成する) と同じ FQN の定義は重複の定義 (E1103、`check.rs` の `run`) |
+| 予約の名前 | E1001 E1103 E9004 | `cli.rs::package_name_rule`、`project.rs` (`RESERVED_NAMES`・`validate_manifest`) | パッケージ名・依存名に `core` / `alloc` / `std` / `ksn` と予約語を使えない (E9004)。定義の FQN とモジュールの先頭が `core` / `alloc` / `std` / `ksn` の形を拒む (E1001。`impl` / `import` / `test` / `link` はモジュールだけ見る)。`ksn.*` は処理系が生成する補助の鍵で、KIR の検査 (`kir.rs::verify_module`) は名前ではなく公理の表 (`kir_axioms.rs`) と生成の補助の表 (`Module::gen`) を鍵と `origin = rt` の組で引いて扱う。中断する関数 F の枠の補助の鍵 (`F.new`・`F.poll`・`F.resume`・`F.pending`、下ろしが生成する) と同じ FQN の定義は重複の定義 (E1103、`check.rs` の `run`) |
 | 標準ライブラリの内部 | E1124 | `check.rs` (`check_visibility`・`check_visibility_members`) | `std.sys.*` の参照と import、`pub` の無い標準の型のメソッド (`.sig` の `TcpStream.fd`・`read_try`・`write_try` を含む) を `x.m()` の形で `core` / `alloc` / `std` の外から呼ぶ形を拒む。名前の道と型推論が記録した受け手の型で決まる (構文 `pub(std)` は無い) |
 | 宣言・トレイト・impl | E1021〜E1126 E2031〜E2043 E2047〜E2051 | `check.rs` (`check_declarations`・`check_impls`・`check_derive`・`check_dyn_types`・`check_static*`・`visit`) | 定義の構造だけを見る検査で TAST 不要 |
 | 線形の消費義務 | E2032 E3001 E3004 E3005 E3021 | `check.rs` (`check_linear`・`tc_stmt`・`visit`・`count_lifetime`) | 文の並びの走査に結び付く。移動の規則 (`moves.rs`) とは別に残る |
@@ -54,3 +54,5 @@
 ## KIR の検査
 
 `kir_borrowck.rs` (`check`・`check_func`) が E3002 E3003 E3010 E3030 を KIR の上で判断する。`Outcome::Unknown` のときは判断しない。
+
+`kir.rs::verify_module` (下ろしの終わりと最適化の各パスの後) は効果と panic の包含も見る。診断の符号は出さず、落ちた関数は理由つきで退避する。免除は名前の前置きでなく表引きで決める (F3d): 公理の表 (`kir_axioms.rs`) の鍵の `origin = rt` の関数は行 (署名・本体の hash・uses・panic) と照らし、呼び出し元では行の前提の印 (panic、`ksn.chan.grow` の uses) だけを免除する。生成の補助の表 (`Module::gen`) の関数は、本体の効果を命令 `eff.note` の和と照らし、それを呼ぶ関数では包含を見ない。`eff.note` はそれを含む関数の uses と panics に含まれなければならない。名前の免除は `ksn.const.`・`ksn.static.` (CONST_FN・STATIC_FN) だけが残る (`spec/tools/check_all.py` の 7 が grep で見る)。

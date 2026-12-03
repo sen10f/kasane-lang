@@ -1115,7 +1115,7 @@ pub const CONST_FN: &str = "ksn.const.";
 /// `ksn.const.` と同じく panic と効果の包含の検証を免除する。
 pub const STATIC_FN: &str = "ksn.static.";
 
-/// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。今は表示と往復だけで、検証は使わない)。
+/// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。検証は `rt` を公理の表・生成の補助の表と組で引く、F3d)。
 /// 文面では `user` を省き、`origin=stdlib`・`origin=rt` だけを書く。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Origin {
@@ -1262,6 +1262,26 @@ impl Module {
             depth: self.depth,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
         };
+        // 落とした関数の spawn・枠の new の注釈は 1 つの関数 `ksn.notes` に移す。`ksn.thr.exec` や実行器は呼ばれない spawn の site や
+        // 枠も呼ぶので、生成の補助の本体を照らす注釈の和を全体と同じに保つ (信頼の変換 2.2 の 2 の (ii)、F3d)。検査は名前を見ない。
+        if self.gen.iter().any(|g| seen.contains(g)) {
+            let kept = note_union(&m);
+            let (mut uses, mut may) = (std::collections::BTreeSet::new(), false);
+            for i in self.funcs.iter().filter(|f| !seen.contains(&f.key)).flat_map(|f| f.blocks.iter().flat_map(|b| b.insts.iter())) {
+                if let Op::EffNote { uses: u, may: y } = &i.op {
+                    uses.extend(u.iter().filter(|u| !kept.0.contains(u.as_str())).cloned());
+                    may |= *y && !kept.1;
+                }
+            }
+            if !uses.is_empty() || may {
+                let uses: Vec<String> = uses.into_iter().collect();
+                let note = Inst { dst: 0, ty: Ty::Unit, op: Op::EffNote { uses: uses.clone(), may } };
+                let blocks = vec![Block { params: vec![], insts: vec![note], term: Term::Ret(0) }];
+                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, blocks };
+                let at = m.funcs.partition_point(|g| g.key < f.key);
+                m.funcs.insert(at, f);
+            }
+        }
         prune_aggs(&mut m);
         m
     }
@@ -2540,7 +2560,25 @@ fn parse_agg_decl(line_no: usize, text: &str, k: usize) -> Result<AggDef, String
 // ---------------------------------------------------------------- 検証
 
 /// 関数 1 つの検査。値の一意性と使用前の定義、型、ブロック引数、効果を調べる。
-fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
+/// 生成の補助の効果の照らし先: プログラムの中の spawn・枠の new の命令の注釈 (`eff.note`) の uses の和と、panics may が 1 つでもあるか
+/// (信頼の変換 2.2 の 2 の (ii))。
+fn note_union(m: &Module) -> (HashSet<&str>, bool) {
+    let (mut uses, mut may) = (HashSet::new(), false);
+    for i in m.funcs.iter().flat_map(|g| g.blocks.iter().flat_map(|b| b.insts.iter())) {
+        if let Op::EffNote { uses: u, may: y } = &i.op {
+            uses.extend(u.iter().map(String::as_str));
+            may |= *y;
+        }
+    }
+    (uses, may)
+}
+
+/// `g` が公理の表の行で、panic に前提の印 (G4 の除外、決定 S2) が付いているか。鍵と `origin = rt` の組で引く。
+fn premise_panic(g: &Func) -> bool {
+    g.origin == Origin::Rt && matches!(crate::kir_axioms::lookup(&g.key).map(|a| a.panics), Some(crate::kir_axioms::Panics::Premise(_)))
+}
+
+fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<(), String> {
     let fail = |msg: String| Err(format!("{}: {}", f.key, msg));
     if f.blocks.is_empty() {
         return fail("ブロックがない".into());
@@ -2576,7 +2614,10 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
         .filter_map(|i| if let Op::Const(v) = &i.op { Some((i.dst, *v)) } else { None })
         .collect();
     let callees: HashMap<&str, &Func> = m.funcs.iter().map(|g| (g.key.as_str(), g)).collect();
-    let fu: HashSet<&str> = f.uses.iter().map(|s| s.as_str()).collect();
+    // 生成の補助 (表の鍵と `origin = rt` の組) の本体の効果は、自分の宣言ではなく注釈の和と照らす ((ii))。
+    let gen_self = m.is_gen(f);
+    let fu: HashSet<&str> = if gen_self { notes.0.clone() } else { f.uses.iter().map(|s| s.as_str()).collect() };
+    let f_may = if gen_self { notes.1 } else { f.may_panic };
     let check_target = |t: &Target| -> Result<(), String> {
         let b = f.blocks.get(t.0).ok_or_else(|| format!("{}: 移動先 b{} がない", f.key, t.0))?;
         if b.params.len() != t.1.len() {
@@ -2811,9 +2852,16 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                             return Err("scope.end の結果は unit のはず".into());
                         }
                     }
-                    Op::EffNote { .. } => {
+                    Op::EffNote { uses, may } => {
                         if i.ty != Ty::Unit {
                             return Err("eff.note の結果は unit のはず".into());
+                        }
+                        // 注釈はそれを含む関数の uses と panics に含まれる ((i))。
+                        if let Some(u) = uses.iter().find(|u| !fu.contains(u.as_str())) {
+                            return Err(format!("eff.note の uses {} が関数にない", u));
+                        }
+                        if *may && !f_may {
+                            return Err("panics never の関数の eff.note が panics may".into());
                         }
                     }
                     Op::Carry { a, b } => {
@@ -3344,19 +3392,16 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         if i.ty != g.ret {
                             return Err(format!("{} の戻り値の型が合わない", callee));
                         }
-                        // スレッドの補助の関数 (`ksn.thr.*`、設計_KIR.md 22 章) は、spawn した側のクロージャの効果を呼ぶので、
-                        // 効果と panic の包含は spawn 側 (クロージャの下ろし) で確かめ済みとして、ここでは見ない。
-                        let thr = callee.starts_with("ksn.thr.") || callee.starts_with("ksn.chan.") || callee.starts_with("ksn.atm.");
-                        // 中断の枠の関数 (`ksn.task.*`、`F.new` / `F.poll`) も、呼び出し元の宣言で効果を検査済みとして見ない (設計_KIR.md 26 章)。
-                        let thr = thr || crate::kir_suspend::exempt_uses(callee);
-                        // 生ポインタの null の検査 (`ksn.ptr.check_*`) は `core.ptr.read` / `write` の意味の一部 (意味の基準 U1)。`panics never` の
-                        // 関数でも使えるのは、VM・木走査がもとから null で panic するのと同じ。
-                        let ptr_check = callee.starts_with("ksn.ptr.check_");
-                        if g.may_panic && !f.may_panic && !thr && !ptr_check && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") {
+                        // 生成の補助の呼び出しは関数単位の包含を見ない。効果は spawn・枠の new の注釈の側で数える ((iii))。
+                        // 名前の接頭辞ではなく、表の鍵の完全一致と `origin = rt` の組で決める (F3d)。
+                        let gen = m.is_gen(g);
+                        // 公理の表の行の panic の前提の印 (スレッドの表の満杯・deadlock・null の検査) は呼び出し元の panics never を崩さない。
+                        if g.may_panic && !f_may && !gen && !premise_panic(g) && !callee.starts_with(CONST_FN) && !callee.starts_with(STATIC_FN) {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
+                        let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);
                         if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {
-                            if !thr && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.atm.") && !f.key.starts_with(STATIC_FN) && !crate::kir_suspend::exempt_uses(&f.key) {
+                            if !gen && !uses_premise && !f.key.starts_with(STATIC_FN) {
                                 return Err(format!("{} の uses {} が呼び出し元にない", callee, u));
                             }
                         }
@@ -3594,6 +3639,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
     }
     let mut keys = HashSet::new();
+    let notes = note_union(m);
     for f in &m.funcs {
         if !keys.insert(f.key.as_str()) {
             out.push((f.key.clone(), format!("{}: 鍵が重複している", f.key)));
@@ -3603,7 +3649,14 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
             out.push((f.key.clone(), format!("{}: 生成の補助の鍵に origin=rt でない関数がある", f.key)));
             continue;
         }
-        if let Err(e) = verify_func(m, f) {
+        // 公理の表の鍵の rt の関数は、表の行 (署名・本体の hash・uses・panic) と合わなければならない (信頼の変換 2.2 の 2 の (i))。
+        if f.origin == Origin::Rt && crate::kir_axioms::lookup(&f.key).is_some() {
+            if let Err(e) = crate::kir_axioms::check(f) {
+                out.push((f.key.clone(), format!("{}: {}", f.key, e)));
+                continue;
+            }
+        }
+        if let Err(e) = verify_func(m, f, &notes) {
             out.push((f.key.clone(), e));
         }
     }
@@ -3779,6 +3832,92 @@ end t.p
         assert!(parse_module(&user).is_err());
         m.funcs[0].origin = Origin::User;
         assert!(!print_module(&m).contains("origin="));
+    }
+
+    /// F3d の試験の部品: 本体が `body` の命令と `ret %9` の関数の文面 (`%9` は unit の定数)。
+    fn f3d_fn(key: &str, uses: &str, pan: &str, origin: &str, body: &str) -> String {
+        format!("\nfn {key} key={key} uses=[{uses}] panics={pan} stack=- ret=unit{origin}\n  b0():\n{body}    %9: unit = const.unit ()\n    ret %9\nend {key}\n")
+    }
+
+    const LOUD: &str = "\nfn t.loud key=t.loud uses=[io.console] panics=may stack=- ret=unit\n  b0():\n    %0: unit = const.unit ()\n    ret %0\nend t.loud\n";
+
+    fn f3d_errs(gen: &str, funcs: &[String]) -> Vec<(String, String)> {
+        let text = format!("kir 1\n{gen}{}{LOUD}", funcs.concat());
+        verify_module(&parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}")))
+    }
+
+    /// F3d (見本 4a の KIR の側): 利用者の関数は鍵が `.new`・`.poll` で終わっても包含を免れない。以前は名前で免除していた。
+    #[test]
+    fn f3d_user_new_and_poll_keys_are_not_exempt() {
+        for key in ["app.Evil.new", "app.Evil.poll"] {
+            let errs = f3d_errs("", &[f3d_fn(key, "", "never", "", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("panics may の t.loud")), "{:?}", errs);
+            let errs = f3d_errs("", &[f3d_fn(key, "", "may", "", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("uses io.console")), "{:?}", errs);
+        }
+    }
+
+    /// F3d: `ksn.thr.`・`ksn.chan.`・`ksn.atm.`・`ksn.task.` の鍵でも、生成の補助の表にも公理の表にも無い関数は、呼び出し元としても
+    /// 呼ばれる側としても包含を免れない (`origin = rt` でも)。公理の表の鍵は行と照らす。
+    #[test]
+    fn f3d_runtime_prefixes_without_a_table_row_are_not_exempt() {
+        for key in ["ksn.thr.leak", "ksn.chan.leak", "ksn.atm.leak", "ksn.task.leak"] {
+            let errs = f3d_errs("", &[f3d_fn(key, "", "may", " origin=rt", "    %0: unit = call t.loud()\n")]);
+            assert!(errs.iter().any(|(k, e)| k == key && e.contains("uses io.console")), "{:?}", errs);
+            let leak = f3d_fn(key, "io.console", "may", " origin=rt", "    %0: unit = call t.loud()\n");
+            let errs = f3d_errs("", &[leak, f3d_fn("t.main", "", "never", "", &format!("    %0: unit = call {key}()\n"))]);
+            assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains(&format!("panics may の {key}"))), "{:?}", errs);
+        }
+        // 公理の表の鍵は、本体が行と違えば落ちる (panic の前提の印も行と合う関数にだけ効く)。
+        let errs = f3d_errs("", &[f3d_fn("ksn.thr.mlock", "", "may", " origin=rt", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.mlock" && e.contains("表と違う")), "{:?}", errs);
+    }
+
+    /// F3d: 生成の補助 (表の鍵と `origin = rt`) を呼ぶ関数は関数単位の包含を見ず ((iii))、補助の本体は spawn・枠の new の注釈の和と
+    /// 照らし ((ii))、注釈はそれを含む関数の uses と panics に含まれる ((i))。
+    #[test]
+    fn f3d_generated_helpers_are_checked_against_the_effect_notes() {
+        let gen = "gen ksn.thr.exec\n";
+        let exec = |uses: &str| f3d_fn("ksn.thr.exec", uses, "may", " origin=rt", "    %0: unit = call t.loud()\n");
+        let main = |uses: &str, note: &str| f3d_fn("t.main", uses, "may", "", &format!("{note}    %1: unit = call ksn.thr.exec()\n"));
+        let note = "    %0: unit = eff.note uses[io.console] may\n";
+        // 注釈の和が補助の本体を覆い、注釈を含む関数が注釈を覆う: 通る (補助の宣言の uses は照らさない)。
+        let errs = f3d_errs(gen, &[exec(""), main("io.console", note)]);
+        assert!(errs.is_empty(), "{:?}", errs);
+        // (ii) 注釈が無ければ補助の本体の効果は覆われない。
+        let errs = f3d_errs(gen, &[exec("io.console"), main("io.console", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.exec" && e.contains("t.loud")), "{:?}", errs);
+        let errs = f3d_errs(gen, &[exec("io.console"), main("io.console", "    %0: unit = eff.note uses[] may
+")]);
+        assert!(errs.iter().any(|(k, e)| k == "ksn.thr.exec" && e.contains("uses io.console")), "{:?}", errs);
+        // (i) 注釈を含む関数が注釈の uses を持たない。
+        let errs = f3d_errs(gen, &[exec(""), main("", note)]);
+        assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains("eff.note の uses io.console")), "{:?}", errs);
+        // 部分モジュール (`ksn kir t.join` の形): 注釈を持つ t.main を落としても、注釈の和は `ksn.notes` に残り照らせる。
+        let join = f3d_fn("t.join", "", "never", "", "    %0: unit = call ksn.thr.exec()
+");
+        let text = format!("kir 1
+{gen}{}{}{}{LOUD}", exec(""), join, main("io.console", note));
+        let part = parse_module(&text).expect("parse").reachable("t.join");
+        assert!(part.find("t.main").is_none() && part.find("ksn.notes").is_some());
+        assert!(verify_module(&part).is_empty(), "{:?}", verify_module(&part));
+        assert_eq!(print_module(&parse_module(&print_module(&part)).expect("往復")), print_module(&part));
+        // 表に無ければ同じ鍵でも生成の補助ではない ((iii) の免除は表の鍵の完全一致で決まる)。
+        let errs = f3d_errs("", &[exec("io.console"), main("", "")]);
+        assert!(errs.iter().any(|(k, e)| k == "t.main" && e.contains("uses io.console")), "{:?}", errs);
+    }
+
+    /// F3d: 公理の表の uses の前提 (`ksn.chan.grow`) と panic の前提の印は表の行の印で効き、表に無い鍵には効かない。
+    #[test]
+    fn f3d_premises_come_from_the_axiom_table() {
+        assert!(crate::kir_axioms::uses_premise("ksn.chan.grow") && !crate::kir_axioms::uses_premise("ksn.chan.leak"));
+        let pan = |k: &str| crate::kir_axioms::lookup(k).map(|a| a.panics != crate::kir_axioms::Panics::Never);
+        assert_eq!(pan("ksn.thr.mlock"), Some(true));
+        assert_eq!(pan("ksn.thr.unlock"), Some(false));
+        let f = |key: &str, origin: Origin| Func { key: key.into(), fqn: key.into(), origin, ..sample().funcs[0].clone() };
+        assert!(premise_panic(&f("ksn.ptr.check_read", Origin::Rt)));
+        assert!(!premise_panic(&f("ksn.ptr.check_read", Origin::User)));
+        assert!(!premise_panic(&f("ksn.ptr.check_other", Origin::Rt)));
     }
 
     #[test]

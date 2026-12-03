@@ -478,6 +478,17 @@ fn f3c_user_function_on_a_frame_helper_key_is_rejected() {
     assert!(!w.ksn(&["run"], "p").status.success());
 }
 
+/// F3d (見本 4a): 利用者の関数 `app.Evil.new` で効果を隠す形は前段の E4001 で止まり、KIR の検査も鍵の `.new` で免除しない
+/// (KIR の側は kir.rs の単体試験 `f3d_user_new_and_poll_keys_are_not_exempt`)。
+#[test]
+fn f3d_user_new_key_does_not_hide_effects() {
+    let w = Work::new("f3d_new");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/name_new"), &w.dir.join("p"));
+    let (out, rc) = w.check("p");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("src/app.ksnl:6:") && has(&out, "E4001") && out.contains("io.console"), "{}", out);
+}
+
 /// T1: 根の `[trusted]` を受ける (まだ効かせない)。依存の kasane.toml の `[trusted]` は読んでも効かず、誤りにもしない。
 #[test]
 fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
