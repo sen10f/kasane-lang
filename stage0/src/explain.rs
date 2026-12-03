@@ -200,7 +200,7 @@ pub const EXPLAIN: &[(&str, &str)] = &[
     ("E9062", r#"依存の公開の定義が、`kasane.lock` の記録より狭まった (`uses` が減った・`panics may` → `never`) か、公開の定義が増えたか、`extern` が消えたか、`[unsafe] modules` や `[native]` の C のライブラリが減った。基準を常に最新にするため、追加でも止める。差分を見て、受け入れるなら `ksn lock --accept <依存>` (`--diff` は書かずに差分だけ)。"#),
     ("E9020", r#"依存があるのに `kasane.lock` が無い(`ksn update`)。"#),
     ("E9021", r#"`kasane.toml` と `kasane.lock` の依存集合が食い違う(`ksn update`)。"#),
-    ("E9012", r#"`[unsafe] modules` が不正(配列でない、モジュール名でない、自パッケージのモジュールでない)。"#),
+    ("E9012", r#"`kasane.toml` の `[unsafe]`・`[native]`・`[trusted]` の値の形が不正。`[unsafe] modules` は自パッケージのモジュール名の配列。`[trusted]` は根の依存名ごとに `dep = { unsafe = { hash = "sha256:<64 桁の小文字の 16 進>" } }` の形で、項目は `unsafe`・`link`・`native`、各項目に `hash` が要る (承認前の `{}` は受けない)。`reviewed_from` はまだ受けない。`[trusted]` は今は受けるだけで、依存の許可にはまだ効かない。"#),
     ("E9030", r#"`entry` が未指定(ライブラリ)で `ksn run` した、またはentry関数が存在しない。"#),
     ("E9040", r#"この参照実装が対応していない機能(ネイティブコード生成など)。`ksn build --release` で、ネイティブ実行ファイルが作れなかった(KIR に下ろせない・clang が無い・clang が失敗した など)ときにも出る。リリースはインタプリタ同梱のバンドルへ退避せず終了コード 1 で止まる。退避を許すなら `--allow-bundle` を付ける。デバッグ (`--release` なし) は理由を出してバンドルへ退避する。`[native]` の C のライブラリ(3.8)は wasm32(`--target wasm32-unknown-unknown`)と `--backend c` へリンクできず、ここでも止まる。"#),
     ("W9040", r#"`ksn check --native` が出す非致命の警告 (通常の `ksn check` は出さない)。この関数はネイティブ (`ksn build --release`) の KIR に下ろせない。理由は `(関数名)` の後ろに出る。`ksn build --release` はこれで E9040 により止まる。直すか、その機能を使わない形にする。終了コードには影響しない。"#),

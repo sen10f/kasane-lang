@@ -273,3 +273,21 @@ fn r1_module_and_keys_under_ksn_are_rejected() {
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001") && out.contains("ksn.thr.exec"), "{}", out);
 }
+
+/// T1: 根の `[trusted]` を受ける (まだ効かせない)。依存の kasane.toml の `[trusted]` は読んでも効かず、誤りにもしない。
+#[test]
+fn t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect() {
+    let w = Work::new("t1");
+    let h = format!("sha256:{}", "0f".repeat(32));
+    two(&w, "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.one())\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    let root = ROOT_TOML.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ unsafe = {{ hash = \"{h}\" }} }}\n\n[dependencies]"), 1);
+    w.put("a/kasane.toml", &root);
+    w.put("dep/kasane.toml", &format!("{}\n[trusted]\ndep = {{ link = {{ hash = \"{h}\" }} }}\n", DEP_TOML.replacen("\n[dependencies]\n", "", 1)));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    // 承認前の `{}` は受けない (hash が要る)。
+    w.put("a/kasane.toml", &ROOT_TOML.replacen("\n[dependencies]", "\n[trusted]\ndep = { unsafe = {} }\n\n[dependencies]", 1));
+    let (out, rc) = w.check("a");
+    assert_ne!(rc, 0, "{}", out);
+    assert!(out.contains("E9012"), "{}", out);
+}

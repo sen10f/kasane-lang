@@ -14,6 +14,8 @@ This document summarizes the usage and implementation constraints of the alpha `
 
 There is no central public package registry. Dependency packages are fetched from a local path written in `kasane.toml`, or from a Git URL and commit hash. There is no version-range syntax. You can publish to a registry (or a path) with `ksn publish --registry <URL>`, and `ksn update` and `ksn vendor` are available, but the real network behavior of `vendor` is unverified.
 
+The `[trusted]` table of the root `kasane.toml` (the surface hash of `unsafe`, `link`, and `native` for each dependency) is only checked for its form and does not yet affect what a dependency may do. A dependency's `[unsafe] modules` still takes effect from the dependency's own `kasane.toml`.
+
 ## S4 checker migration
 
 S4 (the work of moving the checker onto the TAST (typed AST) and lowering to KIR from the TAST) has been integrated (commit `97178d39`). The default of `KSN_CHECKER` is `s4` (the new TAST-based checks). `KSN_CHECKER=old|new|shadow` is accepted for one more release, but the same checker runs and a deprecation notice is printed. The old checker has been removed.

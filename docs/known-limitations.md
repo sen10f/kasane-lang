@@ -14,6 +14,8 @@
 
 中央の公共パッケージレジストリはありません。依存パッケージは、`kasane.toml` に記述したローカルパス、または Git の URL とコミットハッシュで取得します。バージョン範囲の指定はありません。`ksn publish --registry <URL>` でレジストリ（またはパス）へ公開でき、`ksn update` と `ksn vendor` は利用できますが、`vendor` の実ネットワーク動作は未検証です。
 
+根の `kasane.toml` の `[trusted]`（依存ごとの `unsafe`・`link`・`native` の面の hash）は書式の検査を受けるだけで、まだ依存の許可には効きません。依存の `[unsafe] modules` は今は依存自身の `kasane.toml` で効きます。
+
 ## S4 の検査器移行
 
 S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST から行う作業）は統合済みです（コミット `97178d39`）。`KSN_CHECKER` の既定は `s4`（新しい検査 TAST）。`KSN_CHECKER=old|new|shadow` は 1 リリースだけ受け付けますが、同じ検査器が走り非推奨の旨を出力します。旧い検査器は取り外されました。
