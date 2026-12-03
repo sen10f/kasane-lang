@@ -3,9 +3,9 @@ type ui.platform_test.Target pub
 end ui.platform_test.Target
 
 fn ui.platform_test.libksnui_available() -> bool uses [io.fs] panics never pub
-    let a = std.fs.exists("../native/libksnui.so")
+    let a = std.fs.exists("native/libksnui.so")
     let b = std.fs.exists("../../../native/libksnui.so")
-    let c = std.fs.exists("../native/libksnui.a")
+    let c = std.fs.exists("native/libksnui.a")
     let d = std.fs.exists("../../../native/libksnui.a")
     a || b || c || d
 end ui.platform_test.libksnui_available
@@ -235,7 +235,7 @@ end ui.platform_test.Target.test_translate_wheel
 
 test ui.platform_test.Target.test_window_open_close_headless
     if !ui.platform_test.libksnui_available() {
-        let msg = "SKIP: libksnui がビルドされていません（ui/native/libksnui.so または .a が見つかりません）"
+        let msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
         core.mem.drop(std.io.print_line(msg))
     } else {
         let win = ui.platform.window_create("ksn ui.platform 煙テスト", 160i32, 120i32)

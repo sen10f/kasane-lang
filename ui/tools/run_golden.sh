@@ -15,9 +15,9 @@
 #   GOLDEN_TMP      一時ディレクトリ (既定: mktemp)
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KSNS="${KSN:-$(cd "$(dirname "$0")/../.." && pwd)/stage0/target/release/ksn}"
-NATIVE="$ROOT/ui/native"
+NATIVE="$ROOT/ui/kasane/native"
 THIRD_PARTY="$NATIVE/third_party"
 GOLDEN_DIR="$ROOT/ui/golden/linux-llvmpipe"
 PKG="$ROOT/ui/kasane/golden"
@@ -34,7 +34,7 @@ fi
 
 # 第三パーティ (wgpu-native 等) が未ビルドならスキップする (明確なメッセージ付き)。
 if [ ! -f "$THIRD_PARTY/lib/libwgpu_native.so" ] && [ ! -f "$THIRD_PARTY/lib/libwgpu_native.a" ]; then
-    echo "SKIP: $THIRD_PARTY がビルドされていない ($ROOT/ui/native/build.sh を実行してください)"
+    echo "SKIP: $THIRD_PARTY がビルドされていない ($ROOT/ui/kasane/native/build.sh を実行してください)"
     exit 0
 fi
 

@@ -9,9 +9,9 @@ modules = ["demo"]
 native = true
 
 [native]
-static = ["../../ui/native/libksnui.a"]
+static = ["../../ui/kasane/native/libksnui.a"]
 dynamic = ["wgpu_native", "vulkan", "dl", "m", "pthread", "ksnui", "SDL3", "freetype", "harfbuzz"]
-search = ["../../ui/native", "../../ui/native/third_party/lib"]
+search = ["../../ui/kasane/native", "../../ui/kasane/native/third_party/lib"]
 
 [dependencies]
 ui = { path = "../../ui/kasane" }

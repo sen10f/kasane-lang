@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ui/native/build.sh
+# ui/kasane/native/build.sh
 # wgpu-native をピンしたバージョンで取得し、libksnui を .a と .so でビルドする。
-# 第三パーティは ui/native/third_party/ に展開し、git 管理しない (.gitignore 参照)。
+# 第三パーティは ui/kasane/native/third_party/ に展開し、git 管理しない (.gitignore 参照)。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"

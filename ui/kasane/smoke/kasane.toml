@@ -9,8 +9,8 @@ modules = ["smoke"]
 native = true
 
 [native]
-static = ["../../native/libksnui.a"]
+static = ["../native/libksnui.a"]
 dynamic = ["wgpu_native", "vulkan", "dl", "m", "pthread", "freetype", "harfbuzz", "ksnui"]
-search = ["../../native", "../../native/third_party/lib"]
+search = ["../native", "../native/third_party/lib"]
 
 [dependencies]
