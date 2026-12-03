@@ -1,6 +1,7 @@
 # unsound/ — 通ってはいけないのに通るコード
 
 1 ファイル 1 ケース。`// expect: Exxxx` の診断が出ること、`ksn fmt --check` が通ることをテストが検査する。
+下のディレクトリ (`name_ksn/` など) は 1 つのパッケージ全体の再現で、`stage0/tests/sec_deps.rs` が写して検査する (このハーネスは読まない)。
 まだ塞げないものは `stage0/tests/check_diag.rs` の `KNOWN_HOLES` に載せる。
 `// target: X` の行があれば `ksn check --target X` で検査する (ポインタの幅で変わる穴。`wasi_*` `unknown_*` `hunt_a18_*`)。
 

@@ -4,6 +4,10 @@
 
 ## [0.1.0-alpha.1] - 未リリース
 
+### 信頼の変換 段 1a
+
+- R1: 名前 `ksn` を処理系の予約にした。パッケージ名・依存名の `ksn` は E9004、別の名前のパッケージでも定義の FQN やモジュールの道 (`src/ksn/`) が `ksn` で始まる形は E1001 (`test` / `impl` もモジュールの先頭で拒む)。以前は `name = "ksn"` のパッケージが処理系の生成する補助と同じ鍵 `ksn.thr.*` の関数を定義でき、KIR の効果の包含の検査の名前による免除に当てられた (攻撃の見本 4b、再現は `stage0/tests/data/unsound/name_ksn/`)。`ksn new ksn` と `ksn refactor rename` で `ksn` を名前の部分に使う形も拒む。利用者の関数 `X.new` による免除 (見本 4a) はこれでは塞がらない (F3 で扱う)。
+
 ### 信頼の変換 段 0 (基準線と台帳)
 
 - 保証 G1〜G10 の台帳 `spec/guarantees.toml` を置き、`spec/tools/check_guarantees.py` (check_all.py から呼ぶ) が、各行の試験の名前が実在する `#[test]` の関数かを照らす。
