@@ -74,9 +74,11 @@ tests = [
   "sec_deps.rs::m1_extern_dependency_is_full_power_once_its_approval_takes_effect",
   "kir_lower.rs::kir_functions_carry_their_origin",
   "kir_lower.rs::fixed_runtime_helpers_carry_their_real_effects",
+  "kir_lower.rs::spawn_and_frame_new_carry_effect_notes",
+  "sec_deps.rs::f3c_user_function_on_a_frame_helper_key_is_rejected",
 ]
 status = "一部"
-reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)。KIR の関数は出どころ (origin: user・stdlib・rt) を持つようになった (F3a) が、免除の判定はまだ名前の前置きで、origin は使っていない。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) に名前・署名・本体の hash・uses・panic で載り、下ろしはその uses を付けるが、表はまだ照合に使わない (F3d で表引きに置き換える。生成の補助の表は F3c)"
+reason = "名前による免除 (kir.rs の X.new・ksn.thr.* の前置き) を使った効果の隠し、path の依存の自己許可、全権の印の判定は試験が無い (段 0 の攻撃の見本の一覧で足し、段 1a で止める)。KIR の関数は出どころ (origin: user・stdlib・rt) を持つようになった (F3a) が、免除の判定はまだ名前の前置きで、origin は使っていない。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) に名前・署名・本体の hash・uses・panic で載り、下ろしはその uses を付けるが、表はまだ照合に使わない。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前に閉包・タスクの効果の注釈 eff.note が付く (F3c) が、これもまだ照合に使わない (F3d で表引きに置き換える)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる"
 
 [[guarantee]]
 id = "G3"

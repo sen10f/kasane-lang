@@ -886,6 +886,9 @@ pub enum Op {
     /// 関数の値 `f` (`ptr`、`FnAddr` で取ったもの) を通した間接呼び出し。呼び先は分からない不透明な呼び出しで、
     /// 効果は関数の型が宣言したもの (`uses` / `may`) とみなす。結果の型は `Inst::ty`、深さの数え方は直接呼び出しと同じ。
     CallIndirect { f: VId, args: Vec<VId>, uses: Vec<String>, may: bool },
+    /// 効果の注釈 (結果は unit、実行では何もしない。最適化でも消さない)。下ろしが spawn と枠の new (`K.new`) の命令の直前に置き、
+    /// 走らせる閉包・タスク・中断する関数の効果 (`uses` / `may`) を値で持つ。生成の補助 (`Module::gen`) の本体の効果を照らす相手 (F3c)。
+    EffNote { uses: Vec<String>, may: bool },
     /// 集成体の構築。`variant` が `Some(k)` なら列挙型のバリアント k (先頭にタグを置く)、`None` なら構造体・タプル。
     /// `fields` は宣言の順 (列挙型ではそのバリアントのペイロードの順)。
     Make { variant: Option<u32>, fields: Vec<VId> },
@@ -1212,11 +1215,19 @@ pub struct Module {
     pub aggs: Vec<AggDef>,
     /// 入口の主スレッドの呼び出しの深さの上限 (入口の `depth M`)。0 は既定 (`kir_exec::MAX_DEPTH`)。
     pub depth: u64,
+    /// 生成の補助の表 (鍵の順)。下ろしがプログラムごとに作る補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*`・枠の `.new`・`.poll` など) の鍵。
+    /// 鍵の完全一致と `origin = rt` の組で引く (`is_gen`)。文面では `gen <鍵>` の行 (F3c)。
+    pub gen: Vec<String>,
 }
 
 impl Module {
     pub fn find(&self, key: &str) -> Option<&Func> {
         self.funcs.iter().find(|f| f.key == key)
+    }
+
+    /// `f` が生成の補助か: 表に鍵があり、`origin = rt` のときだけ (利用者の関数は同じ鍵でも当たらない)。
+    pub fn is_gen(&self, f: &Func) -> bool {
+        f.origin == Origin::Rt && self.gen.binary_search(&f.key).is_ok()
     }
 
     /// `key` から呼び出しで到達できる関数だけを取り出した部分モジュール (鍵の順は保つ)。
@@ -1249,6 +1260,7 @@ impl Module {
             funcs: self.funcs.iter().filter(|f| seen.contains(&f.key)).cloned().collect(),
             aggs: self.aggs.clone(),
             depth: self.depth,
+            gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
         };
         prune_aggs(&mut m);
         m
@@ -1528,6 +1540,7 @@ fn fmt_inst(i: &Inst) -> String {
         Op::FnPtr { callee } => format!("fnptr {}", callee),
         Op::FnAddr { callee } => format!("fnaddr {}", callee),
         Op::CallIndirect { f, args, uses, may } => format!("calli %{}({}) uses[{}] {}", f, fmt_vals(args), uses.join(","), if *may { "may" } else { "never" }),
+        Op::EffNote { uses, may } => format!("eff.note uses[{}] {}", uses.join(","), if *may { "may" } else { "never" }),
         Op::Make { variant, fields } => {
             let head = match variant {
                 Some(k) => format!("make.v{}", k),
@@ -1663,6 +1676,9 @@ pub fn print_module(m: &Module) -> String {
     let mut s = format!("{}\n", VERSION_LINE);
     if m.depth != 0 {
         s.push_str(&format!("depth {}\n", m.depth));
+    }
+    for k in &m.gen {
+        s.push_str(&format!("gen {}\n", k));
     }
     if !m.aggs.is_empty() {
         s.push('\n');
@@ -1828,6 +1844,19 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             x => return Err(perr(line, format!("calli の panics が不正: {}", x))),
         };
         return Ok(Op::CallIndirect { f, args: parse_vals(&r[open + 1..close], line)?, uses, may });
+    }
+    if let Some(r) = rhs.strip_prefix("eff.note uses[") {
+        let rb = r.find(']').ok_or_else(|| perr(line, "eff.note の uses に ] がない"))?;
+        let uses: Vec<String> = r[..rb].split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+        let may = match r[rb + 1..].trim() {
+            "may" => true,
+            "never" => false,
+            x => return Err(perr(line, format!("eff.note の panics が不正: {}", x))),
+        };
+        if ty != Ty::Unit {
+            return Err(perr(line, "eff.note の結果は unit"));
+        }
+        return Ok(Op::EffNote { uses, may });
     }
     if let Some(r) = rhs.strip_prefix("fnaddr ") {
         if ty != Ty::Ptr {
@@ -2316,6 +2345,16 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             it.next();
         }
     }
+    // 生成の補助の表 (`gen <鍵>`。鍵の順で重複なし)。
+    let mut gen: Vec<String> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(k) = l.strip_prefix("gen ") else { break };
+        if k.is_empty() || k.contains(char::is_whitespace) || gen.last().is_some_and(|p| p.as_str() >= k) {
+            return Err(perr(n, format!("gen の鍵 {} が不正 (空白なし・鍵の順・重複なし)", k)));
+        }
+        gen.push(k.to_string());
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2439,7 +2478,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth })
+    Ok(Module { funcs, aggs, depth, gen })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -2770,6 +2809,11 @@ fn verify_func(m: &Module, f: &Func) -> Result<(), String> {
                         ty_of(*a)?;
                         if i.ty != Ty::Unit {
                             return Err("scope.end の結果は unit のはず".into());
+                        }
+                    }
+                    Op::EffNote { .. } => {
+                        if i.ty != Ty::Unit {
+                            return Err("eff.note の結果は unit のはず".into());
                         }
                     }
                     Op::Carry { a, b } => {
@@ -3446,7 +3490,7 @@ pub(crate) fn operands(op: &Op) -> Vec<VId> {
         Op::NetSys { args, .. } => args.clone(),
         Op::FsClose { fd } | Op::FsFlush { fd } | Op::FsSync { fd } => vec![*fd],
         Op::FsRead { fd, buf, len } | Op::FsWrite { fd, buf, len } => vec![*fd, *buf, *len],
-        Op::EnvArgCount => vec![],
+        Op::EnvArgCount | Op::EffNote { .. } => vec![],
         Op::EnvArg { index } | Op::EnvVar { name: index } => vec![*index],
         Op::TimeNowNs => vec![],
         Op::RandFill { buf, len, .. } => vec![*buf, *len],
@@ -3555,6 +3599,10 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
             out.push((f.key.clone(), format!("{}: 鍵が重複している", f.key)));
             continue;
         }
+        if f.origin != Origin::Rt && m.gen.binary_search(&f.key).is_ok() {
+            out.push((f.key.clone(), format!("{}: 生成の補助の鍵に origin=rt でない関数がある", f.key)));
+            continue;
+        }
         if let Err(e) = verify_func(m, f) {
             out.push((f.key.clone(), e));
         }
@@ -3610,7 +3658,7 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0 };
+        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
         let back = parse_module(&text).expect("parse");
@@ -3812,7 +3860,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0 }
+        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![] }
     }
 
     #[test]
@@ -3958,7 +4006,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0 }
+        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] }
     }
 
     #[test]

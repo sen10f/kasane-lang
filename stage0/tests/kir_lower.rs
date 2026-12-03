@@ -2434,3 +2434,48 @@ fn fixed_runtime_helpers_carry_their_real_effects() {
     assert!(head("ksn.thr.join").contains(" uses=[alloc,thread] "), "{}", out);
     assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && l.contains("io.net")), "{}", out);
 }
+
+/// F3c: 閉包・タスクの効果を、spawn と枠の new の命令の前の注釈 `eff.note` に値で書き、下ろしが作る生成の補助
+/// (`ksn.thr.exec`・`ksn.thr.site.*`・枠の `.new`・`.poll` など) の鍵をモジュールの `gen` の表に載せる。最適化 (`--opt`) でも注釈は消えない。
+#[test]
+fn spawn_and_frame_new_carry_effect_notes() {
+    let kir_lines = |t: &Tmp, opt: bool| -> Vec<String> {
+        let mut args = vec!["kir", "t.main"];
+        if opt {
+            args.push("--opt");
+        }
+        let k = run(&args, &t.0);
+        assert_eq!(k.status.code(), Some(0), "kir\n{}{}", text(&k.stdout), text(&k.stderr));
+        text(&k.stdout).lines().map(|l| l.trim().to_string()).collect()
+    };
+    let note_before = |ls: &[String], call: &str| {
+        let at = ls.iter().position(|l| l.contains(call)).unwrap_or_else(|| panic!("{} が無い\n{}", call, ls.join("\n")));
+        assert!(ls[at - 1].contains("= eff.note uses["), "{} の前に eff.note が無い\n{}", call, ls.join("\n"));
+    };
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let t = Tmp::new("t.effnote_thr", &body);
+    for opt in [false, true] {
+        let ls = kir_lines(&t, opt);
+        note_before(&ls, "call ksn.thr.start(");
+        assert!(ls.iter().any(|l| l == "gen ksn.thr.exec") && ls.iter().any(|l| l.starts_with("gen ksn.thr.site.")), "{}", ls.join("\n"));
+        assert!(!ls.iter().any(|l| l == "gen ksn.thr.lock"), "固定の補助は公理の表の側\n{}", ls.join("\n"));
+    }
+    let t = Tmp::new(
+        "t.effnote_task",
+        "fn t.work() -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    7u32\nend t.work\n\nfn t.main() -> () uses [io.console, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work()\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
+    );
+    // `--opt` は async のプログラムで以前から通らない (小さな関数のインライン化が panics never の poll に panic を入れる) ので、最適化なしだけ見る。
+    {
+        let ls = kir_lines(&t, false);
+        let news: Vec<&String> = ls.iter().filter(|l| l.contains(" = call t.main#c") && l.contains(".new(")).collect();
+        assert_eq!(news.len(), 2, "{}", ls.join("\n"));
+        for n in news {
+            let call = n.split(" = ").nth(1).unwrap().to_string();
+            note_before(&ls, &call);
+        }
+        note_before(&ls, "call t.work.new(");
+        assert!(ls.iter().any(|l| l == "gen t.work.new") && ls.iter().any(|l| l == "gen t.work.poll"), "{}", ls.join("\n"));
+    }
+    let o = run(&["run"], &t.0);
+    assert_eq!(text(&o.stdout), "ok\n", "{}", text(&o.stderr));
+}

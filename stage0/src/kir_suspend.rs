@@ -432,8 +432,8 @@ pub struct Parts {
     pub pending: Func,
 }
 
-/// 関数 `f` の枠の形 (`new` / `poll` / 包み) を作る。`susp` は中断しうる関数の鍵 (葉を含む)。
-pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<String>) -> Result<Parts, String> {
+/// 関数 `f` の枠の形 (`new` / `poll` / 包み) を作る。`susp` は中断しうる関数の鍵 (葉を含む) → その効果 (`uses`・`may`。枠の new の前の注釈に書く)。
+pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<String, (Vec<String>, bool)>) -> Result<Parts, String> {
     let err = |m: String| format!("{}: {}", f.key, m);
     if f.blocks.is_empty() {
         return Err(err("ブロックがない".into()));
@@ -495,7 +495,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
     }
 
     // 中断点の数 (E の段の数)。
-    let is_site = |i: &Inst| matches!(&i.op, Op::Call { callee, .. } if susp.contains(callee));
+    let is_site = |i: &Inst| matches!(&i.op, Op::Call { callee, .. } if susp.contains_key(callee));
     let m: usize = orig.iter().map(|(_, ins, _)| ins.iter().filter(|i| is_site(i)).count()).sum();
 
     // 固定の並び: E_0..E_m (状態の判定)、UNREACH (m+1)、R_0..R_m (再開。R_0 は開始)。元のブロックの先頭は m+2+m+1 以降。
@@ -526,6 +526,8 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
             if let (Op::Call { callee, args }, true) = (&i.op, is_site(i)) {
                 j += 1;
                 let ch = g.fresh(Ty::Ptr);
+                let (uses, may) = susp[callee].clone();
+                drs[cur].insts.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses, may } });
                 drs[cur].insts.push(Inst { dst: ch, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", callee), args: args.clone() } });
                 let chw = g.fresh(Ty::Ptr);
                 let w = drs.len();
@@ -736,6 +738,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
         let mut b0 = vec![];
         let fpw = g.fresh(Ty::Ptr);
         let okw = g.fresh(Ty::Bool);
+        b0.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses: f.uses.clone(), may: f.may_panic } });
         b0.push(Inst { dst: fpw, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", f.key), args: params.iter().map(|p| p.0).collect() } });
         b0.push(Inst { dst: okw, ty: Ty::Bool, op: Op::Call { callee: format!("{}.poll", f.key), args: vec![fpw] } });
         let mut blocks = vec![Block { params, insts: b0, term: Term::BrIf(okw, (1, vec![fpw]), (2, vec![fpw])) }];
@@ -797,7 +800,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashSet<
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
 /// 戻り値は、変換を通した関数の列と、変換できなかった関数 (鍵と理由)。
 pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
-    let susp: HashSet<String> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == "suspend")).map(|f| f.key.clone()).collect();
+    let susp: HashMap<String, (Vec<String>, bool)> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == "suspend")).map(|f| (f.key.clone(), (f.uses.clone(), f.may_panic))).collect();
     let task_keys: HashSet<&str> = tasks.iter().map(|s| s.as_str()).collect();
     let targets = |f: &Func| -> bool {
         let is_susp = f.uses.iter().any(|u| u == "suspend");
@@ -851,6 +854,9 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
                 } else {
                     out.push(f);
                 }
+                // 枠の new・poll は生成の補助 (鍵の完全一致の表に載せる。F3c)。
+                m.gen.push(p.new.key.clone());
+                m.gen.push(p.poll.key.clone());
                 out.push(p.new);
                 out.push(p.poll);
             }
@@ -868,6 +874,8 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
         }
     }
     m.funcs = out;
+    m.gen.sort();
+    m.gen.dedup();
     fails
 }
 
@@ -994,7 +1002,7 @@ end t.main
 
     #[test]
     fn exec_text_parses_and_verifies() {
-        let m = Module { funcs: exec_funcs(&[]).expect("実行器が読める"), aggs: vec![], depth: 0 };
+        let m = Module { funcs: exec_funcs(&[]).expect("実行器が読める"), aggs: vec![], depth: 0, gen: vec![] };
         let bad = kir::verify_module(&m);
         assert!(bad.is_empty(), "{:?}", bad);
     }

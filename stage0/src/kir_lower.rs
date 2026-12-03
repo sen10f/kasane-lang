@@ -158,6 +158,14 @@ pub fn set_debug_vars(on: bool) {
 thread_local! {
     /// `lower_defs` の間に下ろした関数の行の対応 (終わりに `Lowered::lines` へ移す)。
     static LINES: RefCell<HashMap<String, FnLines>> = RefCell::new(HashMap::new());
+    /// `lower_defs` の間に作った生成の補助の鍵 (終わりに `Module::gen` へ移す。F3c)。
+    static GEN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+/// 下ろしがプログラムごとに作った生成の補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*` など) の鍵を表に載せる。
+/// 枠の `.new`・`.poll` は変換 (`kir_suspend::transform`) が `Module::gen` に直に載せる。
+pub(super) fn mark_gen(key: &str) {
+    GEN.with(|g| g.borrow_mut().insert(key.to_string()));
 }
 
 /// 下ろしが読む式の型の表 (S5-1)。入口は TAST (`TExpr::ty`) で、`tytab` は TAST に無い式のときだけの退避
@@ -2637,6 +2645,7 @@ fn lower_defs(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option
 fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option<usize>, lazy: bool) -> Lowered {
     let first_user: Vec<usize> = user.to_vec();
     LINES.with(|l| l.borrow_mut().clear());
+    GEN.with(|g| g.borrow_mut().clear());
     task_lower::reset();
     // このパッケージから呼び出す依存パッケージ (別 module) の fn も下ろし対象にする。
     // そうしなければ、依存先が「呼び先が未対応」となり、このパッケージの関数も下ろせなくなる。
@@ -2832,7 +2841,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let mut seen: HashSet<String> = HashSet::new();
     ok.retain(|(f, _)| seen.insert(f.key.clone()));
     crate::vm::tick("ll_finish");
-    let (funcs, all_aggs) = loop {
+    let (funcs, all_aggs, gen) = loop {
         let keys: HashSet<String> = ok.iter().map(|(f, _)| f.key.clone()).collect();
         let mut drop: Vec<(String, String)> = vec![];
         for (f, callees) in &ok {
@@ -2845,7 +2854,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
         }
         if drop.is_empty() {
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0 };
+            let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -2855,11 +2865,11 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             }
             crate::vm::tick("ll_verify");
             if drop.is_empty() {
-                break (m.funcs, m.aggs);
+                break (m.funcs, m.aggs, m.gen);
             }
         }
         if !settle_round(&mut ok, &mut bad, drop) {
-            break (vec![], aggs.borrow().defs.clone());
+            break (vec![], aggs.borrow().defs.clone(), vec![]);
         }
     };
     let mut funcs = funcs;
@@ -2915,7 +2925,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen };
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }

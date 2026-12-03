@@ -563,6 +563,7 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         b.term(Term::Ret(u));
         let mut f = b.build(name, &[], Ty::Unit);
         if name == CWAIT || name == CWAITS {
+            super::mark_gen(&f.key);
             f.uses = all.clone();
             f.may_panic = true;
         } else {
