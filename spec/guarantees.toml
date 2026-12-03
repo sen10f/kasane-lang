@@ -179,6 +179,7 @@ tests = [
   "deps_vendor.rs::lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it",
   "lock_v3.rs::version_3_lock_is_canonical_fixpoint",
   "lock_v3.rs::path_dependencies_are_recorded_and_compared",
+  "lock_v3.rs::transitive_path_dependencies_are_recorded_and_version_1_is_refused",
   "lock_v2.rs::accept_requires_a_dependency_and_path_dependencies_are_recorded",
   "toml_strict.rs::lock_hash_of_path_deps_is_checked",
   "sec_deps.rs::s4_lock_v1_downgrade_with_git_dependency_is_rejected",

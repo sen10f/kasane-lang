@@ -295,6 +295,36 @@ end pl.one
     assert!(!out.contains("E9060") && !out.contains("E9022"), "{}", out);
 }
 
+/// L2: path の依存が引く path の依存 (推移的) も根の lock に記録して照らす。path の依存だけの lock を版 1 に落とすと
+/// 記録が無くなり承認の門が黙って無効になるので、git の依存と同じく E9021 で拒む。
+#[test]
+fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
+    let w = Work::new("path_tr");
+    let app = w.path("app");
+    write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }\n"));
+    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub\n    core.mem.drop(pl.one())\nend app.main\n");
+    write(&w.path("pl/kasane.toml"), &manifest("pl", false, "pm = { path = \"../pm\" }\n"));
+    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    pm.two()\nend pl.one\n");
+    write(&w.path("pm/kasane.toml"), &manifest("pm", false, ""));
+    write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    2u32\nend pm.two\n");
+    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
+    assert!(lock.contains("name = \"pm\"") && lock.contains("fqn = \"pm.two\""), "推移的な path の依存も記録する: {}", lock);
+    let check = || w.ksn(&["check"], &app);
+    assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
+    // 推移的な依存の本体の編集も E9022。
+    write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    3u32\nend pm.two\n");
+    let out = all(&check());
+    assert!(out.contains("E9022") && out.contains("hash mismatch for pm"), "{}", out);
+    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    // 版 1 に落とした lock (path の依存だけ) は拒む。
+    let v1 = fs::read_to_string(app.join("kasane.lock")).unwrap().replacen("version = 2", "version = 1", 1);
+    write(&app.join("kasane.lock"), &v1);
+    let o = check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+}
+
 /// `ksn lock --accept` は差分 token なしでは受け付けない (E906x 門)。
 #[test]
 fn accept_requires_a_dependency() {
