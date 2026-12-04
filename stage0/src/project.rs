@@ -1155,10 +1155,11 @@ fn read_store(p: &Path) -> Option<Vec<u8>> {
 /// (キャッシュは AI も書けるので、偽物は使わない)。無い・合わない・読めなければ `None`。
 /// 置き場は利用者のキャッシュと、G4 の承認の記録の隣 (`sudo ksn approve` が書く。root も利用者も読め、キャッシュの掃除で消えない)。
 pub fn stored_surface(h: &str) -> Option<Vec<(String, Vec<u8>)>> {
-    let file = format!("{}.surface", h.strip_prefix("sha256:")?);
-    let s = [surface_store(h), Some(crate::approvals::surfaces_dir().join(&file))]
+    // 名前は surface_store が確かめた 64 桁の 16 進だけ (h は AI も書ける [trusted] から来るので、`../` で置き場の外を開かない)。
+    let cache = surface_store(h)?;
+    let record_side = crate::approvals::surfaces_dir().join(cache.file_name()?);
+    let s = [cache, record_side]
         .into_iter()
-        .flatten()
         .filter_map(|p| read_store(&p))
         .find(|s| sha_tag(s) == h)?;
     let (mut out, mut i) = (vec![], 0);

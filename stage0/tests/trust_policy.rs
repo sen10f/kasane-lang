@@ -591,10 +591,11 @@ fn g4_approve_shows_the_diff_from_the_record_without_the_user_cache() {
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", out);
     assert!(out.contains("-    unsafe \"pid\" \"call libc\" {") && out.contains("+    unsafe \"pid\" \"call libc, v2\" {") && !out.contains("not on this machine"), "{}", out);
-    // 今回の承認の中身も置かれ、次の変化も記録の隣の中身から差分になる。
+    // 今回の承認の中身も置かれ、次の変化も記録の隣の中身から差分になる (上の approve は root ではないので `empty` に
+    // v2 を書いている。記録の隣だけを確かめるため、別の空のキャッシュで見る)。
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v3\""));
     let _ = w.ksn(&["update"]);
-    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["lock", "--diff"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", &empty).env("KSN_TEST_POLICY", w.policy()).env("KSN_TEST_APPROVALS", w.approvals()).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["lock", "--diff"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("root_cache2")).env("KSN_TEST_POLICY", w.policy()).env("KSN_TEST_APPROVALS", w.approvals()).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("-    unsafe \"pid\" \"call libc, v2\" {") && out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);
 }
