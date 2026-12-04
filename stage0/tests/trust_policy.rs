@@ -565,3 +565,36 @@ fn policy_approved_dependency_does_not_dump_the_whole_surface() {
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("dep.zero") && !out.contains("4 |     unsafe"), "{}", out);
 }
+
+/// `sudo ksn approve` は root (HOME が変わり、利用者のキャッシュが見えない) で走るので、承認した面の中身を記録の隣に置き、
+/// キャッシュの無いところでも承認の記録の中身と今の中身の差分を出す (全文表示に落ちない)。
+#[test]
+fn g4_approve_shows_the_diff_from_the_record_without_the_user_cache() {
+    let w = approved("g4_rootview");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert!(w.approvals().join("surfaces").read_dir().unwrap().count() >= 2);
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    let tok = out.split("`sudo ksn approve ").nth(1).and_then(|t| t.split('`').next()).unwrap_or_else(|| panic!("{}", out)).to_string();
+    // root のように、空のキャッシュで打つ。
+    let empty = w.dir.join("root_cache");
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn"))
+        .args(["approve", &tok])
+        .current_dir(w.dir.join("a"))
+        .env("KSN_CACHE_DIR", &empty)
+        .env("KSN_TEST_POLICY", w.policy())
+        .env("KSN_TEST_APPROVALS", w.approvals())
+        .output()
+        .unwrap();
+    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    assert!(out.contains("-    unsafe \"pid\" \"call libc\" {") && out.contains("+    unsafe \"pid\" \"call libc, v2\" {") && !out.contains("not on this machine"), "{}", out);
+    // 今回の承認の中身も置かれ、次の変化も記録の隣の中身から差分になる。
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v3\""));
+    let _ = w.ksn(&["update"]);
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["lock", "--diff"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", &empty).env("KSN_TEST_POLICY", w.policy()).env("KSN_TEST_APPROVALS", w.approvals()).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("-    unsafe \"pid\" \"call libc, v2\" {") && out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);
+}

@@ -1095,6 +1095,13 @@ fn parts_stream(mut parts: Vec<(String, Vec<u8>)>) -> Vec<u8> {
     s
 }
 
+/// 面の部品の連結 (hash と保存庫の中身) と、その hash。
+pub fn surface_stream(parts: &[(String, Vec<u8>)]) -> (Vec<u8>, String) {
+    let s = parts_stream(parts.to_vec());
+    let h = sha_tag(&s);
+    (s, h)
+}
+
 fn sha_tag(b: &[u8]) -> String {
     format!("sha256:{}", Sha256::digest(b).iter().map(|b| format!("{:02x}", b)).collect::<String>())
 }
@@ -1146,11 +1153,14 @@ fn read_store(p: &Path) -> Option<Vec<u8>> {
 
 /// 保存庫の面の部品 (鍵, バイト列)。中身から求め直した hash が `h` と一致したものだけを返す
 /// (キャッシュは AI も書けるので、偽物は使わない)。無い・合わない・読めなければ `None`。
+/// 置き場は利用者のキャッシュと、G4 の承認の記録の隣 (`sudo ksn approve` が書く。root も利用者も読め、キャッシュの掃除で消えない)。
 pub fn stored_surface(h: &str) -> Option<Vec<(String, Vec<u8>)>> {
-    let s = read_store(&surface_store(h)?)?;
-    if sha_tag(&s) != h {
-        return None;
-    }
+    let file = format!("{}.surface", h.strip_prefix("sha256:")?);
+    let s = [surface_store(h), Some(crate::approvals::surfaces_dir().join(&file))]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| read_store(&p))
+        .find(|s| sha_tag(s) == h)?;
     let (mut out, mut i) = (vec![], 0);
     while i < s.len() {
         let z = i + s[i..].iter().position(|&b| b == 0)?;

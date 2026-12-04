@@ -189,6 +189,40 @@ fn write(_: &Record) -> Result<PathBuf, String> {
     Err("the approval record is only on Linux".into())
 }
 
+/// 承認した面の中身の置き場 (`<記録の置き場>/surfaces/<hash の 16 進>.surface`)。`ksn lock --diff` と `sudo ksn approve` が
+/// 承認の記録の hash の中身と今の中身の差を出すのに使う (project::stored_surface。読むときに hash と照らす)。
+pub fn surfaces_dir() -> PathBuf {
+    place().0.join("surfaces")
+}
+
+/// 承認した面の中身 (hash, 部品の連結) を置き場に書く (root の持ち物・0644、一時ファイルからの rename)。
+/// 書けなくても承認は壊さない (差分の表示が全文に落ちるだけ)。
+#[cfg(target_os = "linux")]
+pub fn store_surfaces(items: &[(String, Vec<u8>)]) {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir = surfaces_dir();
+    if std::fs::DirBuilder::new().recursive(true).mode(0o755).create(&dir).is_err() {
+        return;
+    }
+    for (h, s) in items {
+        let Some(hex) = h.strip_prefix("sha256:") else { continue };
+        let (path, tmp) = (dir.join(format!("{}.surface", hex)), dir.join(format!(".{}.tmp{}", hex, std::process::id())));
+        let _ = std::fs::remove_file(&tmp);
+        let ok = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&tmp).and_then(|mut f| {
+            f.write_all(s)?;
+            // umask に関わらず利用者も読めるように (記録と同じ 0644)。
+            f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
+        }).and_then(|_| std::fs::rename(&tmp, &path));
+        if ok.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn store_surfaces(_: &[(String, Vec<u8>)]) {}
+
 /// `sudo` で書いた kasane.toml・kasane.lock を、根のディレクトリの持ち主に戻す (人が続けて編集できるように)。
 #[cfg(target_os = "linux")]
 pub fn give_back(root: &Path) {

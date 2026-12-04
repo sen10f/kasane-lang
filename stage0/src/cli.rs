@@ -4335,6 +4335,17 @@ fn cmd_approve(args: &[String]) -> i32 {
     names.dedup();
     match crate::approvals::record(&root, &trusted, &lock, &names, baseline) {
         Ok(path) => {
+            // 承認した面の中身を記録の隣に置く (root も利用者も、キャッシュに無くても次の差分をこの中身から出せる)。
+            let mut items = vec![];
+            for dp in load_deps(&pkg).unwrap_or_default().iter().filter(|d| names.contains(&d.name)) {
+                for (item, parts) in crate::project::surface_parts(dp).unwrap_or_default() {
+                    let (s, h) = crate::project::surface_stream(&parts);
+                    if trusted.get(&dp.name).and_then(|t| t.get(&item)).is_some_and(|a| a.as_deref() == Some(h.as_str())) {
+                        items.push((h, s));
+                    }
+                }
+            }
+            crate::approvals::store_surfaces(&items);
             println!("approved{}: {}\nwrote the approval record {}", if baseline { " (baseline)" } else { "" }, names.join(", "), path.display());
             0
         }
