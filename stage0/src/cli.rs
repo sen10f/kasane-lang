@@ -742,34 +742,73 @@ fn shown(line: &str) -> (String, bool) {
     (s, bad)
 }
 
+/// `ksn lock --diff` の表示に色を付けるか: 標準出力が端末のとき (`CLICOLOR_FORCE` が 0 以外なら常に)。`NO_COLOR` が空でなければ付けない。
+fn color_on() -> bool {
+    use std::io::IsTerminal;
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    env("NO_COLOR").is_none() && (env("CLICOLOR_FORCE").is_some_and(|v| v != "0") || std::io::stdout().is_terminal())
+}
+
+/// SGR の色で囲む (色を付けないときはそのまま)。
+fn sgr(on: bool, code: &str, s: &str) -> String {
+    if on && !s.is_empty() { format!("\x1b[{}m{}\x1b[0m", code, s) } else { s.to_string() }
+}
+
+/// `ksn lock --diff` の行の頭のコードの印 `[E9063]` など。門に掛かるコード (`E9060`・`E9063`・`E9064`・`pending`・`unapproved`) は太字の赤、他は黄。
+fn code_tag(on: bool, code: &str) -> String {
+    let c = if matches!(code, "E9060" | "E9063" | "E9064" | "pending" | "unapproved") { "1;31" } else { "33" };
+    sgr(on, c, &format!("[{}]", code))
+}
+
+/// 複数行の文面の各行に `shown` を掛ける (lock の記録の署名やモジュール名など、AI も書ける文字列を端末に出す前に)。
+fn shown_lines(s: &str) -> String {
+    s.split('\n').map(|l| shown(l).0).collect::<Vec<_>>().join("\n")
+}
+
 /// `ksn lock --diff` に出す面の中身 (4 字下げ、末尾の改行なし)。`old` は承認した hash (G4 では root の持ち物の記録の hash)。
 /// 保存庫にその中身があれば部品ごとの unified diff、無ければ (別の機械・掃除の後・偽物) と承認が無ければ (`first` を添えて)
 /// 今の全文を行番号付きで出す。2 つ目は文字を置き換えた行があったか、3 つ目は行末の CR (改行の形) があったか。
-fn surface_body(old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (String, bool, bool) {
-    let mut raw: Vec<String> = vec![];
+/// `on` なら行の種類で色を付ける: diff の見出しは太字・`@@` は水色・`-` は赤・`+` は緑、全文の見出しは太字・行番号は薄く。
+/// 種類は行を作った所で決め (中身の文字では決めない)、色は `shown` で見えない文字と ESC を置き換えた後に足すので、中身は色を偽れない。
+fn surface_body(on: bool, old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (String, bool, bool) {
+    const PLAIN: &str = "";
+    const GUTTER: &str = "gutter";
+    let mut raw: Vec<(String, &str)> = vec![];
     let note = match old.map(crate::project::stored_surface) {
         Some(Some(prev)) => {
             let ch = part_changes(&prev, now);
             if ch.is_empty() {
-                raw.push("(no change from the approved contents)".into());
+                raw.push(("(no change from the approved contents)".into(), PLAIN));
             }
             for (k, a, b) in ch {
                 let (x, y) = (a.unwrap_or_default(), b.unwrap_or_default());
                 let (Ok(x), Ok(y)) = (std::str::from_utf8(x), std::str::from_utf8(y)) else {
-                    raw.push(format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()));
+                    raw.push((format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()), PLAIN));
                     continue;
                 };
                 // 末尾の改行の無い部品 (モジュールの一覧・extern のヘッダ) に偽の `-`・`+` の行と "No newline" を出さない。
                 if !x.is_empty() && !y.is_empty() && x.ends_with('\n') != y.ends_with('\n') {
-                    raw.push(format!("{}: the newline at the end was {}", k, if y.ends_with('\n') { "added" } else { "removed" }));
+                    raw.push((format!("{}: the newline at the end was {}", k, if y.ends_with('\n') { "added" } else { "removed" }), PLAIN));
                 }
                 let nl = |t: &str| if t.is_empty() || t.ends_with('\n') { t.to_string() } else { format!("{}\n", t) };
                 let (x, y) = (nl(x), nl(y));
+                // 部品の名前 (ファイルの道) に改行があっても見出しを 2 行に保つ。
+                let k = shown(k).0;
                 let (ha, hb) = (a.map_or("(none)".to_string(), |_| format!("{} (approved)", k)), b.map_or("(none)".to_string(), |_| format!("{} (now)", k)));
                 let d = similar::TextDiff::from_lines(&x, &y);
                 let u = d.unified_diff().header(&ha, &hb).to_string();
                 if !u.is_empty() {
-                    raw.extend(u.trim_end_matches('\n').split('\n').map(String::from));
+                    // 先頭の 2 行が見出しで、その後の行の頭は similar が付けた `@@`・` `・`-`・`+` (中身の行は `@` で始まらない)。
+                    raw.extend(u.trim_end_matches('\n').split('\n').enumerate().map(|(i, l)| {
+                        let kind = match l.as_bytes().first() {
+                            _ if i < 2 => "1",
+                            Some(b'@') => "36",
+                            Some(b'-') => "31",
+                            Some(b'+') => "32",
+                            _ => PLAIN,
+                        };
+                        (l.to_string(), kind)
+                    }));
                 }
             }
             None
@@ -780,20 +819,20 @@ fn surface_body(old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (S
     if note.is_some() {
         for (k, d) in now {
             let Ok(t) = std::str::from_utf8(d) else {
-                raw.push(format!("=== {}: not UTF-8 text ({} bytes), so it cannot be shown", k, d.len()));
+                raw.push((format!("=== {}: not UTF-8 text ({} bytes), so it cannot be shown", k, d.len()), "1"));
                 continue;
             };
             let ls: Vec<&str> = t.strip_suffix('\n').unwrap_or(t).split('\n').collect();
             let n = if t.is_empty() { 0 } else { ls.len() };
-            raw.push(format!("=== {} ({} line{})", k, n, if n == 1 { "" } else { "s" }));
+            raw.push((format!("=== {} ({} line{})", k, n, if n == 1 { "" } else { "s" }), "1"));
             if !t.is_empty() {
-                raw.extend(ls.iter().enumerate().map(|(i, l)| format!("{:>5} | {}", i + 1, l)));
+                raw.extend(ls.iter().enumerate().map(|(i, l)| (format!("{:>5} | {}", i + 1, l), GUTTER)));
             }
         }
     }
     let (mut bad, mut cr) = (false, false);
     let mut out: Vec<String> = note.map(|n| format!("  ({})", n)).into_iter().collect();
-    for l in raw {
+    for (l, kind) in raw {
         // 行末の CR は改行の形 (CRLF) なので、書き換えの警告とは別に言う。
         let (l, end) = match l.strip_suffix('\r') {
             Some(x) => (x.to_string(), "\\u{000D}"),
@@ -802,6 +841,14 @@ fn surface_body(old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (S
         cr |= !end.is_empty();
         let (l, b) = shown(&l);
         bad |= b;
+        let l = match kind {
+            // 行番号の欄 `{:>5} |` は ksn が書いた ASCII なので、最初の ` | ` で切れる。
+            GUTTER => match l.find(" | ") {
+                Some(at) => format!("{}{}", sgr(on, "2", &l[..at + 2]), &l[at + 2..]),
+                None => l,
+            },
+            c => sgr(on, c, &l),
+        };
         out.push(format!("    {}{}", l, end));
     }
     (out.join("\n"), bad, cr)
@@ -4088,13 +4135,15 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let mut changed = false;
     let mut refused: Vec<String> = vec![];
     let mut writes: Vec<(String, String, String)> = vec![];
+    let on = color_on();
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
         // 行は (コード, トークンに入れる文面, 人に見せる文面)。見せる文面は依存の見出しの下に置くので `依存: ` を落とし、
         // compare の承認の案内も落とす (案内は依存ごとの最後のトークンの行だけにし、行ごとに食い違わせない)。
         let (hint, gate) = crate::lockapi::accept_hints(&dp.name);
         let plain = |(c, m): (String, String)| {
-            let s = m.strip_prefix(&format!("{}: ", dp.name)).unwrap_or(&m).replace(&gate, "").replace(&hint, "");
+            // 見せる文面は lock の記録 (AI も書ける) の署名・モジュール名を含むので、見えない文字と ESC を `\u{XXXX}` にする。
+            let s = shown_lines(&m.strip_prefix(&format!("{}: ", dp.name)).unwrap_or(&m).replace(&gate, "").replace(&hint, ""));
             (c, m, s)
         };
         let mut lines: Vec<(String, String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
@@ -4140,7 +4189,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             bases.push((item, base.clone()));
             match t {
                 Some(Some(h)) if h != c => {
-                    let (body, b, r) = surface_body(base.as_deref(), first, now);
+                    let (body, b, r) = surface_body(on, base.as_deref(), first, now);
                     (bad, cr) = (bad | b, cr | r);
                     let what = match &base {
                         Some(b) => format!("changed after {} approved it ({} -> {})", from, short_hash(b), short_hash(c)),
@@ -4151,7 +4200,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
                     lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}", dp.name, item, h, c), s));
                 }
                 Some(None) => {
-                    let (body, b, r) = surface_body(base.as_deref(), first, now);
+                    let (body, b, r) = surface_body(on, base.as_deref(), first, now);
                     (bad, cr) = (bad | b, cr | r);
                     let s = format!("The {} surface awaits approval in the root [trusted] (`{} = {{}}`; now {}).\n  {}\n{}", item, item, short_hash(c), surface_about(&dp.name, item), body);
                     lines.push(("pending".into(), format!("{}: the {} surface awaits approval in the root [trusted] (`{} = {{}}`): {}", dp.name, item, item, c), s));
@@ -4178,15 +4227,17 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             }
             continue;
         }
-        // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (色の符号は使わない)。
-        println!("{} ({})", dp.name, dp.source);
+        // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (端末では色を付ける。トークンは色の無い文面から作る)。
+        // 見出しの source は kasane.toml (AI も書ける) の文字列なので、見えない文字を `\u{XXXX}` にする。
+        println!("{}", sgr(on, "1", &format!("{} ({})", dp.name, shown(&dp.source).0)));
         for (code, _, s) in &lines {
-            println!("  [{}] {}", code, s);
+            println!("  {} {}", code_tag(on, code), s);
         }
         if !unapproved.is_empty() {
             let pend: Vec<String> = unapproved.iter().map(|i| format!("{} = {{}}", i)).collect();
             println!(
-                "  [unapproved] Neither the root [trusted] nor the policy approves the {} surface of {}. To approve it, a person reviews the whole surface below, writes `{} = {{ {} }}` under [trusted] in the root kasane.toml, and accepts it with the token `ksn lock --diff` then prints.",
+                "  {} Neither the root [trusted] nor the policy approves the {} surface of {}. To approve it, a person reviews the whole surface below, writes `{} = {{ {} }}` under [trusted] in the root kasane.toml, and accepts it with the token `ksn lock --diff` then prints.",
+                code_tag(on, "unapproved"),
                 unapproved.join(" and "),
                 dp.name,
                 dp.name,
@@ -4194,13 +4245,13 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             );
         }
         for (item, base) in &extra {
-            let (body, b, r) = surface_body(base.as_deref(), first, parts.get(*item).map_or(&[][..], |v| v.as_slice()));
+            let (body, b, r) = surface_body(on, base.as_deref(), first, parts.get(*item).map_or(&[][..], |v| v.as_slice()));
             (bad, cr) = (bad | b, cr | r);
             let what = if base.is_some() { format!("  The {} surface changed after {} approved it.\n", item, from) } else { String::new() };
             println!("{}  {}\n{}", what, surface_about(&dp.name, item), body);
         }
         if bad {
-            println!("  warning: some lines of {} contain control, bidirectional or invisible characters, shown above as \\u{{XXXX}}; an editor may show those lines differently", dp.name);
+            println!("{}", sgr(on, "33", &format!("  warning: some lines of {} contain control, bidirectional or invisible characters, shown above as \\u{{XXXX}}; an editor may show those lines differently", dp.name)));
         }
         if cr {
             println!("  note: some lines of {} end with CR (Windows line endings), shown above as \\u{{000D}}", dp.name);
@@ -4227,7 +4278,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };
-            println!("{}@{}: to accept ({}): `{} {}@{}`", dp.name, token, why, how, dp.name, token);
+            println!("{}@{}: to accept ({}): `{}`", dp.name, token, why, sgr(on, "1;32", &format!("{} {}@{}", how, dp.name, token)));
         }
         println!();
         match given.get(&dp.name) {

@@ -52,12 +52,19 @@ impl Work {
         fs::read_dir(self.approvals()).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "toml")).expect("no approval record")
     }
     fn ksn(&self, args: &[&str]) -> Output {
+        self.ksn_env(args, &[])
+    }
+    /// 色の切り替え (`NO_COLOR`・`CLICOLOR_FORCE`) は外から継がず、`envs` で渡したものだけにする。
+    fn ksn_env(&self, args: &[&str], envs: &[(&str, &str)]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ksn"))
             .args(args)
             .current_dir(self.dir.join("a"))
             .env("KSN_CACHE_DIR", self.dir.join("cache"))
             .env("KSN_TEST_POLICY", self.policy())
             .env("KSN_TEST_APPROVALS", self.approvals())
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR_FORCE")
+            .envs(envs.iter().copied())
             .output()
             .expect("spawn ksn")
     }
@@ -421,6 +428,45 @@ fn bidi_and_control_characters_are_escaped_in_the_diff() {
     assert!(out.contains(r"\u{202E}") && out.contains(r"\u{001B}") && out.contains(r"\u{200B}"), "{}", out);
     assert!(!out.contains('\u{202E}') && !out.contains('\u{1b}') && !out.contains('\u{200B}'), "{}", out);
     assert!(out.contains("warning:") && out.contains("bidirectional"), "{}", out);
+}
+
+/// 端末 (ここでは `CLICOLOR_FORCE=1`) では差分に色を付ける: `-` 赤・`+` 緑・`@@` 水色・門に掛かるコードは太字の赤。
+/// 依存の中身の ESC は色を付けても `\u{001B}` のままで、中身から色の符号は出ない。色の符号を除くと端末でないときと同じ文面
+/// (トークンも同じ)。`NO_COLOR` では色の符号を出さない。
+#[test]
+fn diff_is_colored_on_a_terminal_only() {
+    let w = approved("hd_color");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2 \u{1b}[32m\""));
+    let _ = w.ksn(&["update"]);
+    let run = |envs: &[(&str, &str)]| String::from_utf8_lossy(&w.ksn_env(&["lock", "--diff"], envs).stdout).to_string();
+    let plain = run(&[]);
+    assert!(!plain.contains('\u{1b}') && plain.contains(r"\u{001B}"), "{}", plain);
+    let colored = run(&[("CLICOLOR_FORCE", "1")]);
+    assert!(colored.contains("\u{1b}[31m-    unsafe \"pid\" \"call libc\" {\u{1b}[0m"), "{}", colored);
+    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"call libc, v2 \\u{001B}[32m\" {\u{1b}[0m"), "{}", colored);
+    assert!(colored.contains("\u{1b}[36m@@") && colored.contains("\u{1b}[1;31m[E9063]\u{1b}[0m"), "{}", colored);
+    let strip = |s: &str| {
+        let mut it = s.split('\u{1b}');
+        let mut o = it.next().unwrap().to_string();
+        for p in it {
+            o.push_str(&p[p.find('m').unwrap() + 1..]);
+        }
+        o
+    };
+    assert_eq!(strip(&colored), plain);
+    assert!(lock_token::token(&plain, "dep").is_some());
+    assert_eq!(lock_token::token(&colored, "dep"), lock_token::token(&plain, "dep"));
+    assert_eq!(run(&[("CLICOLOR_FORCE", "1"), ("NO_COLOR", "1")]), plain);
+    // 非 ASCII の行も色を付けて出せる (行の種類は作った所で決め、中身の文字の位置では切らない)。
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"例: call libc\""));
+    let colored = run(&[("CLICOLOR_FORCE", "1")]);
+    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"例: call libc\" {\u{1b}[0m"), "{}", colored);
+    // lock の記録 (AI も書ける) の文字列の ESC も、見出しの下の文面では `\u{001B}` にする。
+    let lock = fs::read_to_string(w.dir.join("a/kasane.lock")).unwrap();
+    assert!(lock.contains("\"dep.raw\""), "{}", lock);
+    w.put("a/kasane.lock", &lock.replace("\"dep.raw\"", "\"dep.raw\\u001b[2J\""));
+    let plain = run(&[]);
+    assert!(!plain.contains('\u{1b}') && plain.contains(r"dep.raw\u{001B}[2J"), "{}", plain);
 }
 
 /// 承認待ちの `{}` と、根の `[trusted]` に無い依存の初めての承認は、今の面の全文を行番号付きで出す。
