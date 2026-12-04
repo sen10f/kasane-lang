@@ -123,6 +123,16 @@ fn indent(s: &str, mark: &str) -> String {
     s.lines().map(|l| format!("    {} {}", mark, l)).collect::<Vec<_>>().join("\n")
 }
 
+/// compare の文面の末尾の承認の案内: (名前で通る変化, トークンが要る変化)。`ksn lock --diff` の表示は依存ごとの最後の
+/// トークンの行が案内するので、行からはこれを落とす。
+pub fn accept_hints(pkg: &str) -> (String, String) {
+    (
+        format!("; review the change, then run `ksn lock --accept {}`", pkg),
+        // G1 (改修計画 A6): 広がり (E9060) は `ksn lock --diff` が出すトークンでしか承認できない (名前だけと `--all` は拒む)。
+        format!("; a person reviews the change with `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", pkg),
+    )
+}
+
 /// ロックの記録 (`old`) と今 (`now`) を比べ、(コード, メッセージ) を並べて返す。
 pub fn compare(
     pkg: &str,
@@ -134,9 +144,7 @@ pub fn compare(
     now_native: &[String],
 ) -> Vec<(String, String)> {
     let mut out = vec![];
-    let hint = format!("; review the change, then run `ksn lock --accept {}`", pkg);
-    // G1 (改修計画 A6): 広がり (E9060) は `ksn lock --diff` が出すトークンでしか承認できない (名前だけと `--all` は拒む)。
-    let gate = format!("; a person reviews the change with `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", pkg);
+    let (hint, gate) = accept_hints(pkg);
     let o: BTreeMap<&str, &str> = old.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let n: BTreeMap<&str, &str> = now.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     for m in now_unsafe.iter().filter(|m| !old_unsafe.contains(m)) {

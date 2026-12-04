@@ -582,12 +582,21 @@ fn link_libs(l: &Loaded) -> Vec<(String, Vec<String>)> {
     v
 }
 
-/// 依存の今の面の hash (project::surface_hashes)。hash を取れなければ 3 つの項目とも理由の文面にする (どの承認とも一致しない)。
-fn surface_of(dp: &Package) -> std::collections::BTreeMap<String, String> {
-    match crate::project::surface_hashes(dp) {
-        Ok(s) => s,
-        Err(e) => ["unsafe", "link", "native"].iter().map(|k| (k.to_string(), format!("(cannot be hashed: {}: {})", e.code, e.msg))).collect(),
+/// 面の項目ごとの部品 (project::surface_parts)。
+type SurfaceParts = std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>>;
+
+/// 依存の面を 1 回だけ読み、今の面の hash と部品を返す (表示と hash が同じ読みから来る)。hash を取れなければ 3 つの項目とも
+/// 理由の文面にする (どの承認とも一致しない)。
+fn surface_read(dp: &Package) -> (std::collections::BTreeMap<String, String>, SurfaceParts) {
+    match crate::project::surface_parts(dp) {
+        Ok(p) => (crate::project::surface_hashes_of(&p), p),
+        Err(e) => (["unsafe", "link", "native"].iter().map(|k| (k.to_string(), format!("(cannot be hashed: {}: {})", e.code, e.msg))).collect(), Default::default()),
     }
+}
+
+/// 依存の今の面の hash (project::surface_hashes)。
+fn surface_of(dp: &Package) -> std::collections::BTreeMap<String, String> {
+    surface_read(dp).0
 }
 
 /// 人が書く `[trusted]` の 1 行: 依存の今の面の hash を正規形 (tomlstrict) の順の link・native・unsafe に並べる。
@@ -668,8 +677,8 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
             format!("the {} approval of dependency `{}` in the root kasane.toml [trusted] expired (E9063)", item, dn)
         }
         Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): a person reviews its {} surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>` writes the hash: `{}`)", dn, item, item, dn, line),
-        Some(None) => format!("the root kasane.toml [trusted] entry of dependency `{}` has no `{}` approval: {} only when a person approves the {} surface, e.g. `{}` (`ksn fix` does not write it). {}", dn, item, what, item, line, safer),
-        None => format!("dependency `{}` is not in the root kasane.toml [trusted]: {} only when a person approves the {} surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it).{} {}", dn, what, item, line, c.outside, safer),
+        Some(None) => format!("the root kasane.toml [trusted] entry of dependency `{}` has no `{}` approval: {} only when a person approves the {} surface, e.g. `{}` (`ksn fix` does not write it; `ksn lock --diff` shows the whole surface to review). {}", dn, item, what, item, line, safer),
+        None => format!("dependency `{}` is not in the root kasane.toml [trusted]: {} only when a person approves the {} surface in the root, e.g. `[trusted]` `{}` (`ksn fix` does not write it; `ksn lock --diff` shows the whole surface to review).{} {}", dn, what, item, line, c.outside, safer),
     })
 }
 
@@ -704,15 +713,25 @@ fn surface_about(dn: &str, item: &str) -> String {
     }
 }
 
-/// 依存の中身の 1 行を端末に出せる形にする: 制御文字 (タブ以外。ESC を含む)・双方向の書き換え・幅の無い文字・行の区切りを
-/// `\u{XXXX}` にする (Trojan Source のように、人に見える差分と実際の中身を食い違わせない)。置き換えたら `true`。
+/// 端末に出すと見えないか、見え方を変える文字: 制御文字 (タブ以外。ESC・CR を含む)、一般カテゴリ Cf の全部 (双方向の書き換え・
+/// 幅の無い文字・tag 文字 U+E0000 台・ソフトハイフンなど)、行の区切り、異体字セレクタ、ハングルの埋め字、結合書記素結合子。
+fn invisible(c: char) -> bool {
+    (c.is_control() && c != '\t')
+        || matches!(c as u32,
+            0x00AD | 0x034F | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x115F..=0x1160 | 0x17B4..=0x17B5
+            | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0
+            | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
+/// 依存の中身の 1 行を端末に出せる形にする: invisible な文字を `\u{XXXX}` にする (Trojan Source のように、人に見える差分と
+/// 実際の中身を食い違わせない)。置き換えたら `true`。
 fn shown(line: &str) -> (String, bool) {
     let mut bad = false;
     let s = line
         .chars()
         .map(|c| {
             let u = c as u32;
-            if (c.is_control() && c != '\t') || matches!(u, 0x061C | 0x200B..=0x200F | 0x2028..=0x2029 | 0x202A..=0x202E | 0x2060 | 0x2066..=0x2069 | 0xFEFF) {
+            if invisible(c) {
                 bad = true;
                 format!("\\u{{{:04X}}}", u)
             } else {
@@ -723,27 +742,40 @@ fn shown(line: &str) -> (String, bool) {
     (s, bad)
 }
 
-/// `ksn lock --diff` に出す面の中身 (4 字下げ、末尾の改行なし)。`old` は根の `[trusted]` の承認した hash。保存庫にその中身が
-/// あれば部品ごとの unified diff、無ければ (別の機械・掃除の後・偽物) と承認がまだ無ければ今の全文を行番号付きで出す。
-/// 2 つ目は文字を置き換えた行があったか。
-fn surface_body(old: Option<&str>, now: &[(String, Vec<u8>)]) -> (String, bool) {
+/// `ksn lock --diff` に出す面の中身 (4 字下げ、末尾の改行なし)。`old` は承認した hash (G4 では root の持ち物の記録の hash)。
+/// 保存庫にその中身があれば部品ごとの unified diff、無ければ (別の機械・掃除の後・偽物) と承認が無ければ (`first` を添えて)
+/// 今の全文を行番号付きで出す。2 つ目は文字を置き換えた行があったか、3 つ目は行末の CR (改行の形) があったか。
+fn surface_body(old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (String, bool, bool) {
     let mut raw: Vec<String> = vec![];
-    let note = match old.map(|h| (h, crate::project::stored_surface(h))) {
-        Some((_, Some(prev))) => {
-            for (k, a, b) in part_changes(&prev, now) {
+    let note = match old.map(crate::project::stored_surface) {
+        Some(Some(prev)) => {
+            let ch = part_changes(&prev, now);
+            if ch.is_empty() {
+                raw.push("(no change from the approved contents)".into());
+            }
+            for (k, a, b) in ch {
                 let (x, y) = (a.unwrap_or_default(), b.unwrap_or_default());
                 let (Ok(x), Ok(y)) = (std::str::from_utf8(x), std::str::from_utf8(y)) else {
                     raw.push(format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()));
                     continue;
                 };
+                // 末尾の改行の無い部品 (モジュールの一覧・extern のヘッダ) に偽の `-`・`+` の行と "No newline" を出さない。
+                if !x.is_empty() && !y.is_empty() && x.ends_with('\n') != y.ends_with('\n') {
+                    raw.push(format!("{}: the newline at the end was {}", k, if y.ends_with('\n') { "added" } else { "removed" }));
+                }
+                let nl = |t: &str| if t.is_empty() || t.ends_with('\n') { t.to_string() } else { format!("{}\n", t) };
+                let (x, y) = (nl(x), nl(y));
                 let (ha, hb) = (a.map_or("(none)".to_string(), |_| format!("{} (approved)", k)), b.map_or("(none)".to_string(), |_| format!("{} (now)", k)));
-                let d = similar::TextDiff::from_lines(x, y);
-                raw.extend(d.unified_diff().header(&ha, &hb).to_string().trim_end_matches('\n').split('\n').map(String::from));
+                let d = similar::TextDiff::from_lines(&x, &y);
+                let u = d.unified_diff().header(&ha, &hb).to_string();
+                if !u.is_empty() {
+                    raw.extend(u.trim_end_matches('\n').split('\n').map(String::from));
+                }
             }
             None
         }
-        Some((_, None)) => Some("the approved contents are not on this machine (they are kept in the ksn cache), so the whole current surface follows"),
-        None => Some("this is its first approval, so the whole current surface follows"),
+        Some(None) => Some("the approved contents are not on this machine (they are kept in the ksn cache), so the whole current surface follows"),
+        None => Some(first),
     };
     if note.is_some() {
         for (k, d) in now {
@@ -759,14 +791,20 @@ fn surface_body(old: Option<&str>, now: &[(String, Vec<u8>)]) -> (String, bool) 
             }
         }
     }
-    let mut bad = false;
+    let (mut bad, mut cr) = (false, false);
     let mut out: Vec<String> = note.map(|n| format!("  ({})", n)).into_iter().collect();
     for l in raw {
+        // 行末の CR は改行の形 (CRLF) なので、書き換えの警告とは別に言う。
+        let (l, end) = match l.strip_suffix('\r') {
+            Some(x) => (x.to_string(), "\\u{000D}"),
+            None => (l, ""),
+        };
+        cr |= !end.is_empty();
         let (l, b) = shown(&l);
         bad |= b;
-        out.push(format!("    {}", l));
+        out.push(format!("    {}{}", l, end));
     }
-    (out.join("\n"), bad)
+    (out.join("\n"), bad, cr)
 }
 
 /// 表示の hash を短くする (先頭 12 桁。トークンと `[trusted]` は全文を使う)。
@@ -4045,14 +4083,18 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let g4 = crate::approvals::enabled();
     let rec = if g4 { crate::approvals::read(&root) } else { None };
     let free = if g4 { crate::approvals::by_policy(&pkg, &deps) } else { Default::default() };
+    // 枠の承認も含めた承認 (承認の無い面だけ全文を出す。枠が承認する面は、門に掛からない変化のたびに全文を出さない)。
+    let approved = crate::policy::trusted(&pkg, &deps);
     let mut changed = false;
     let mut refused: Vec<String> = vec![];
     let mut writes: Vec<(String, String, String)> = vec![];
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
-        // 行は (コード, トークンに入れる文面, 人に見せる文面)。見せる文面は依存の見出しの下に置くので `依存: ` を落とす。
+        // 行は (コード, トークンに入れる文面, 人に見せる文面)。見せる文面は依存の見出しの下に置くので `依存: ` を落とし、
+        // compare の承認の案内も落とす (案内は依存ごとの最後のトークンの行だけにし、行ごとに食い違わせない)。
+        let (hint, gate) = crate::lockapi::accept_hints(&dp.name);
         let plain = |(c, m): (String, String)| {
-            let s = m.strip_prefix(&format!("{}: ", dp.name)).unwrap_or(&m).to_string();
+            let s = m.strip_prefix(&format!("{}: ", dp.name)).unwrap_or(&m).replace(&gate, "").replace(&hint, "");
             (c, m, s)
         };
         let mut lines: Vec<(String, String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
@@ -4076,56 +4118,102 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             }
         }
         let fresh = power.iter().any(|(_, m)| m.contains("newly full power"));
-        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063。承認した中身との差を出す) と承認待ちの `{}` (S5。面の全文を出す)。
-        // どちらもトークンでの承認が `[trusted]` に今の hash を書く (G2)。トークンは面の hash を含むので、見せた中身に結び付く。
-        // 根の `[trusted]` に hash の無い面と、新しく全権になる依存の面は、表示だけに全文を添える (初めての承認)。
-        let cur = surface_of(dp);
-        let parts = crate::project::surface_parts(dp).unwrap_or_default();
-        let (mut whole, mut bad) = (vec![], false);
+        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063。承認した中身との差を出す) と承認待ちの `{}` (S5)。
+        // どちらもトークンでの承認が `[trusted]` に今の hash を書く (G2)。トークンは面の hash と差分の基準を含むので、見せた中身に結び付く。
+        // 差分の基準は根の `[trusted]` の hash だが、G4 では root の持ち物の記録の hash にする (`[trusted]` は AI も書けるので、
+        // AI が保存庫に入れた中身を基準に選んで差分を小さく見せられる)。承認の無い面と新しく全権になる依存の面は全文を添える。
+        // 表示と hash は面の 1 回の読みから作る (2 回読むと、その間の差し替えで見せた中身と承認する hash が食い違う)。
+        let (cur, parts) = surface_read(dp);
+        let rec_t = if g4 { Some(rec.and_then(|r| r.deps.get(&dp.name)).map(|e| &e.trusted)) } else { None };
+        let from = if g4 { "the root-owned approval record" } else { "the root [trusted]" };
+        let first = if g4 { "it is not in the root-owned approval record, so the whole current surface follows" } else { "this is its first approval, so the whole current surface follows" };
+        let (mut extra, mut bases, mut unapproved) = (vec![], vec![], vec![]);
+        let (mut bad, mut cr) = (false, false);
         for item in ["link", "native", "unsafe"] {
+            let Some(c) = cur.get(item) else { continue };
             let now = parts.get(item).map_or(&[][..], |v| v.as_slice());
-            match (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
-                (Some(Some(h)), Some(c)) if h != c => {
-                    let (body, b) = surface_body(Some(h), now);
-                    bad |= b;
-                    let s = format!("The {} surface changed after the root [trusted] approved it ({} -> {}).\n  {}\n{}", item, short_hash(h), short_hash(c), surface_about(&dp.name, item), body);
+            let t = trusted.get(&dp.name).and_then(|t| t.get(item));
+            let base: Option<String> = match rec_t {
+                Some(r) => r.and_then(|t| t.get(item)).cloned(),
+                None => t.cloned().flatten(),
+            };
+            bases.push((item, base.clone()));
+            match t {
+                Some(Some(h)) if h != c => {
+                    let (body, b, r) = surface_body(base.as_deref(), first, now);
+                    (bad, cr) = (bad | b, cr | r);
+                    let what = match &base {
+                        Some(b) => format!("changed after {} approved it ({} -> {})", from, short_hash(b), short_hash(c)),
+                        None => format!("changed (now {}) and {} has no approval of it", short_hash(c), from),
+                    };
+                    let odd = if base.as_ref().is_some_and(|b| b != h) { format!(" The root [trusted] names {}, which is not in the root-owned approval record; the diff is from the recorded approval.", short_hash(h)) } else { String::new() };
+                    let s = format!("The {} surface {}.{}\n  {}\n{}", item, what, odd, surface_about(&dp.name, item), body);
                     lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}", dp.name, item, h, c), s));
                 }
-                (Some(None), Some(c)) => {
-                    let (body, b) = surface_body(None, now);
-                    bad |= b;
+                Some(None) => {
+                    let (body, b, r) = surface_body(base.as_deref(), first, now);
+                    (bad, cr) = (bad | b, cr | r);
                     let s = format!("The {} surface awaits approval in the root [trusted] (`{} = {{}}`; now {}).\n  {}\n{}", item, item, short_hash(c), surface_about(&dp.name, item), body);
                     lines.push(("pending".into(), format!("{}: the {} surface awaits approval in the root [trusted] (`{} = {{}}`): {}", dp.name, item, item, c), s));
                 }
-                (Some(Some(_)), Some(_)) if !fresh => {}
-                (_, Some(c)) if c.starts_with("sha256:") => whole.push(item),
-                _ => {}
+                // G4: `[trusted]` が今の hash でも (E9063 は出ない)、記録の承認から変わっていれば記録からの差を出す。
+                _ if rec_t.is_some() && base.is_some() && base.as_ref() != Some(c) => extra.push((item, base)),
+                _ if !c.starts_with("sha256:") => {}
+                _ if fresh => extra.push((item, None)),
+                _ if approved.get(&dp.name).and_then(|t| t.get(item)).is_some_and(|h| h.as_ref() == Some(c)) => {}
+                Some(Some(_)) => {}
+                _ => {
+                    unapproved.push(item);
+                    extra.push((item, None));
+                }
             }
         }
         lines.extend(power.into_iter().map(plain));
         if g4 && (rec.is_some_and(|r| r.deps.contains_key(&dp.name)) || !free.contains(&dp.name)) {
             lines.extend(crate::approvals::gate(rec, &dp.name, &old, &trusted).into_iter().map(|m| plain(("E9064".to_string(), m))));
         }
+        if lines.is_empty() && extra.is_empty() {
+            if let Some(t) = given.get(&dp.name) {
+                refused.push(format!("{}: the token {} does not match the current diff (there is no diff to accept)", dp.name, t));
+            }
+            continue;
+        }
+        // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (色の符号は使わない)。
+        println!("{} ({})", dp.name, dp.source);
+        for (code, _, s) in &lines {
+            println!("  [{}] {}", code, s);
+        }
+        if !unapproved.is_empty() {
+            let pend: Vec<String> = unapproved.iter().map(|i| format!("{} = {{}}", i)).collect();
+            println!(
+                "  [unapproved] Neither the root [trusted] nor the policy approves the {} surface of {}. To approve it, a person reviews the whole surface below, writes `{} = {{ {} }}` under [trusted] in the root kasane.toml, and accepts it with the token `ksn lock --diff` then prints.",
+                unapproved.join(" and "),
+                dp.name,
+                dp.name,
+                pend.join(", ")
+            );
+        }
+        for (item, base) in &extra {
+            let (body, b, r) = surface_body(base.as_deref(), first, parts.get(*item).map_or(&[][..], |v| v.as_slice()));
+            (bad, cr) = (bad | b, cr | r);
+            let what = if base.is_some() { format!("  The {} surface changed after {} approved it.\n", item, from) } else { String::new() };
+            println!("{}  {}\n{}", what, surface_about(&dp.name, item), body);
+        }
+        if bad {
+            println!("  warning: some lines of {} contain control, bidirectional or invisible characters, shown above as \\u{{XXXX}}; an editor may show those lines differently", dp.name);
+        }
+        if cr {
+            println!("  note: some lines of {} end with CR (Windows line endings), shown above as \\u{{000D}}", dp.name);
+        }
         if lines.is_empty() {
+            // 承認の無い面の全文だけ (差分もトークンも無い。人が承認待ちの `{}` を書くとトークンが出る)。
+            println!();
             if let Some(t) = given.get(&dp.name) {
                 refused.push(format!("{}: the token {} does not match the current diff (there is no diff to accept)", dp.name, t));
             }
             continue;
         }
         changed = true;
-        // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (色の符号は使わない)。
-        println!("{} ({})", dp.name, dp.source);
-        for (code, _, s) in &lines {
-            println!("  [{}] {}", code, s);
-        }
-        for item in &whole {
-            let (body, b) = surface_body(None, parts.get(*item).map_or(&[][..], |v| v.as_slice()));
-            bad |= b;
-            println!("  {}\n{}", surface_about(&dp.name, item), body);
-        }
-        if bad {
-            println!("  warning: some lines of {} contain control, bidirectional or zero-width characters, shown above as \\u{{XXXX}}; an editor may show those lines differently", dp.name);
-        }
         // トークンは差分の文面と今の記録 (署名・unsafe・native・面の hash) の hash (今の差分と一致したときだけ通す)。
         // 面の中身はその hash で決まる (表示はこの機械の保存庫の有無で変わるので、表示の本文そのものは入れない)。
         let mut h = Sha256::new();
@@ -4133,7 +4221,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             h.update(format!("{}: {}\n", code, msg).as_bytes());
         }
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
-        h.update(format!("{:?}", cur).as_bytes());
+        h.update(format!("{:?}{:?}", cur, bases).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
         let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
         if diff && !accept_flag {

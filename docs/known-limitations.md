@@ -20,7 +20,7 @@
 
 `ksn lock --accept` の門だけに使います。check の合否を変えず、`kasane.lock` や証明書にはまだ載りません。全権の依存を推移的に呼ぶ関数の葉に「申告」の印を移す関数単位の推移は段 2 からです。
 
-`ksn lock --accept` の門 (E9060・E9063・全権の印や経由の増加はトークン `依存@<8桁>` が要る) は、古い差分や読んでいない差分を誤って承認することを止めるだけです。トークンは `ksn lock --diff` の出力から誰でも (AI も) 読めるので、人の承認を AI が代わりに打つことは止まりません。前の印は `kasane.lock` の記録 (`unsafe_modules`・extern・`native_libs`・`deps`) から求めるので、`ksn update` が書き直した `deps` に新しく現れた全権の依存の経由は増加として見えません。`ksn update` と `ksn lock --upgrade` が記録の無い依存に初めて記録を書くときも門に掛かりません。`ksn lock --diff` が差分に使う承認した面の中身は、利用者ごとの ksn のキャッシュ (`<KSN_CACHE_DIR>/surfaces/`) にだけあり、ksn がその面の hash を求めたとき (承認の前の `ksn lock --diff` や check) に書かれます。別の機械・別の利用者 (`sudo` で HOME が変わる root を含む。root は書きません)・キャッシュの掃除 (`KSN_CACHE_MAX`) の後では承認した中身が無いので、差分の代わりに今の全文を出します。lock と承認の記録は hash しか持たないので、中身を機械の間で運ぶ形は未定です。
+`ksn lock --accept` の門 (E9060・E9063・全権の印や経由の増加はトークン `依存@<8桁>` が要る) は、古い差分や読んでいない差分を誤って承認することを止めるだけです。トークンは `ksn lock --diff` の出力から誰でも (AI も) 読めるので、人の承認を AI が代わりに打つことは止まりません。前の印は `kasane.lock` の記録 (`unsafe_modules`・extern・`native_libs`・`deps`) から求めるので、`ksn update` が書き直した `deps` に新しく現れた全権の依存の経由は増加として見えません。`ksn update` と `ksn lock --upgrade` が記録の無い依存に初めて記録を書くときも門に掛かりません。`ksn lock --diff` が差分に使う承認した面の中身は、利用者ごとの ksn のキャッシュ (`<KSN_CACHE_DIR>/surfaces/`) にだけあり、ksn がその面の hash を求めたとき (承認の前の `ksn lock --diff` や check) に書かれます。別の機械・別の利用者 (`sudo` で HOME が変わる root を含む。root は書きません)・キャッシュの掃除 (`KSN_CACHE_MAX`) の後では承認した中身が無いので、差分の代わりに今の全文を出します。lock と承認の記録は hash しか持たないので、中身を機械の間で運ぶ形は未定です。保存庫は AI も書けるので、hash の合う通常のファイルだけを 64 MiB まで読みます (FIFO などは無いものとします)。G4 が無効なとき、差分の基準は根の `[trusted]` の hash なので、AI が自分で保存庫に入れた中身に `[trusted]` を向けると差分を小さく見せられます (G4 が無効なら AI は承認そのものを打てるので、守りの差はありません)。G4 が有効なときの基準は root の持ち物の承認の記録の hash です。
 
 ## S4 の検査器移行
 

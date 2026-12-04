@@ -435,3 +435,133 @@ fn pending_and_first_approval_show_the_whole_surface() {
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("[pending]") && out.contains("first approval") && out.contains("4 |     unsafe \"pid\" \"call libc\" {"), "{}", out);
 }
+
+/// check の E9063 の `<項目> <承認した hash> -> <今の hash>` の 2 つ。
+fn e9063_hashes(out: &str, item: &str) -> (String, String) {
+    let at = out.find(&format!("   {} sha256:", item)).unwrap_or_else(|| panic!("no E9063 hashes:\n{}", out)) + item.len() + 4;
+    let line = out[at..].lines().next().unwrap();
+    let (a, b) = line.split_once(" -> ").unwrap();
+    (a.to_string(), b.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == ':').collect())
+}
+
+/// G4 が有効なとき、`ksn lock --diff` の差分の基準は root の持ち物の承認の記録の hash で、根の `[trusted]` (AI も書ける) の
+/// hash ではない。AI が偽の基準 (本当の変更から 1 行戻した中身) を保存庫に入れて `[trusted]` をそれに向けても、記録が
+/// 承認した中身からの本当の差が出る。`[trusted]` を今の hash にした (E9063 が出ない) ときも、記録からの差を出す。
+#[test]
+fn g4_diff_base_is_the_record_not_the_trusted_hash() {
+    let w = approved("hd_g4base");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    let twice = DEP_RAW.replace("        dep.raw.getpid()\n", "        dep.raw.getpid()\n        dep.raw.getpid()\n");
+    w.put("dep/src/dep/raw.ksnl", &twice);
+    let (chk, _) = w.out(&["check"]);
+    let (rec, fake) = e9063_hashes(&chk, "unsafe");
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &toml.replace(&rec, &fake));
+    w.put("dep/src/dep/raw.ksnl", &twice.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("[E9063]") && out.contains("approval record"), "{}", out);
+    assert!(out.matches("+        dep.raw.getpid()").count() >= 1 && out.contains("+    unsafe \"pid\" \"call libc, v2\" {"), "{}", out);
+    // `[trusted]` を今の hash に書き換えると E9063 は出ないが、記録からの差は出す。
+    let (chk, _) = w.out(&["check"]);
+    let (_, now) = e9063_hashes(&chk, "unsafe");
+    w.put("a/kasane.toml", &toml.replace(&rec, &now));
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("[E9064]") && out.contains("+    unsafe \"pid\" \"call libc, v2\" {") && out.contains("+        dep.raw.getpid()"), "{}", out);
+}
+
+/// 保存庫の名前に FIFO や通常でないファイルを置いても `ksn lock --diff` と check は止まらず、保存が無いものとして全文に落ちる。
+#[test]
+fn surface_store_fifo_does_not_hang() {
+    let w = approved("hd_fifo");
+    let store = w.dir.join("cache/surfaces");
+    for e in fs::read_dir(&store).expect("surface store").flatten() {
+        fs::remove_file(e.path()).unwrap();
+        assert!(Command::new("mkfifo").arg(e.path()).status().unwrap().success());
+    }
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    for args in [&["lock", "--diff"][..], &["check"][..]] {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ksn"))
+            .args(args)
+            .current_dir(w.dir.join("a"))
+            .env("KSN_CACHE_DIR", w.dir.join("cache"))
+            .env("KSN_TEST_POLICY", w.policy())
+            .env("KSN_TEST_APPROVALS", w.approvals())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let t = std::time::Instant::now();
+        while c.try_wait().unwrap().is_none() {
+            if t.elapsed().as_secs() > 30 {
+                let _ = c.kill();
+                panic!("ksn {:?} hung on a FIFO in the surface store", args);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let mut s = String::new();
+        std::io::Read::read_to_string(c.stdout.as_mut().unwrap(), &mut s).unwrap();
+        assert!(s.contains("not on this machine"), "{:?}: {}", args, s);
+    }
+}
+
+/// 見えない文字 (一般カテゴリ Cf の tag 文字・ソフトハイフン・行の区切り・行の途中の CR) も `\u{XXXX}` にして警告する。
+/// 行末の CR (改行の形の違い) は書き換えの警告ではなく、別の 1 行で言う。
+#[test]
+fn invisible_characters_and_line_endings_in_the_diff() {
+    let w = approved("hd_invis");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call\u{E0041}\u{00AD} li\rbc\u{2028}\u{FE0F}\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    for u in ["E0041", "00AD", "000D", "2028", "FE0F"] {
+        assert!(out.contains(&format!("\\u{{{}}}", u)), "{}: {}", u, out);
+    }
+    assert!(out.contains("warning:") && !out.contains('\u{E0041}') && !out.contains('\r'), "{}", out);
+    let w = approved("hd_crlf");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace('\n', "\r\n"));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(!out.contains("warning:") && out.contains("Windows line endings"), "{}", out);
+}
+
+/// `ksn update` の後 (lock に api がある) でも、根の `[trusted]` にも枠にも承認の無い面は `ksn lock --diff` が全文を出し、
+/// 承認待ちの `{}` を書く案内を出す (終了コードは 0 のまま。トークンは承認待ちにしてから出る)。
+#[test]
+fn unapproved_surface_after_update_shows_the_whole_text() {
+    let w = setup("hd_unapproved");
+    let _ = w.ksn(&["update"]);
+    let (out, rc) = w.out(&["lock", "--diff"]);
+    assert_eq!(rc, 0, "{}", out);
+    assert!(out.contains("[unapproved]") && out.contains("4 |     unsafe \"pid\" \"call libc\" {") && out.contains("dep = { link = {}, unsafe = {} }"), "{}", out);
+    let (chk, _) = w.out(&["check"]);
+    assert!(has(&chk, "E5001") && chk.contains("`ksn lock --diff` shows"), "{}", chk);
+}
+
+/// 合成した部品 (`[unsafe] modules` の一覧) の差分に、偽の `-`・`+` の行と "No newline" が出ない。lock --diff の中の行は
+/// 名前だけの accept や `ksn lock --diff` を案内しない (最後のトークンの行が案内する)。
+#[test]
+fn module_list_diff_is_clean_and_lines_do_not_contradict_the_token() {
+    let w = approved("hd_modlist");
+    w.put("dep/kasane.toml", &DEP_TOML.replace("[\"dep.raw\"]", "[\"dep.raw\", \"dep.sys\"]"));
+    w.put("dep/src/dep/sys.ksnl", "fn dep.sys.zero() -> i32 uses [] panics never pub\n    0\nend dep.sys.zero\n");
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("+dep.sys") && !out.contains("-dep.raw") && !out.contains("No newline"), "{}", out);
+    assert!(!out.contains("then accepts it with the token that prints") && !out.contains("then run `ksn lock --accept dep`"), "{}", out);
+    assert!(lock_token::token(&out, "dep").is_some(), "{}", out);
+}
+
+/// 枠が承認する依存は、門に掛からない変化 (公開の定義の追加) で面の全文を出さない。
+#[test]
+fn policy_approved_dependency_does_not_dump_the_whole_surface() {
+    let w = setup("hd_policy");
+    let (out, _) = w.check();
+    w.set_policy(&policy("\"io\"", &trust_line(&out)));
+    assert_eq!(w.check().1, 0);
+    w.put("dep/src/dep.ksnl", "fn dep.zero() -> i32 uses [] panics never pub\n    0\nend dep.zero\n");
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("dep.zero") && !out.contains("4 |     unsafe"), "{}", out);
+}

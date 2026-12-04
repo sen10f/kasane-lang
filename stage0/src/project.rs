@@ -1123,10 +1123,31 @@ fn store_surface(h: &str, s: &[u8]) {
     }
 }
 
+/// 保存庫の 1 つの大きさの上限 (面はソースなので十分に大きい)。
+const SURFACE_STORE_MAX: u64 = 64 << 20;
+
+/// 保存庫のファイルを読む。保存庫は AI も書けるので、通常のファイルだけを上限まで読む
+/// (FIFO・装置・シンボリックリンク・巨大なファイルで止まったりメモリを使い尽くしたりしない)。
+fn read_store(p: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut o = fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let f = o.open(p).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.is_file() || m.len() > SURFACE_STORE_MAX {
+        return None;
+    }
+    let mut s = vec![];
+    f.take(SURFACE_STORE_MAX + 1).read_to_end(&mut s).ok()?;
+    (s.len() as u64 <= SURFACE_STORE_MAX).then_some(s)
+}
+
 /// 保存庫の面の部品 (鍵, バイト列)。中身から求め直した hash が `h` と一致したものだけを返す
 /// (キャッシュは AI も書けるので、偽物は使わない)。無い・合わない・読めなければ `None`。
 pub fn stored_surface(h: &str) -> Option<Vec<(String, Vec<u8>)>> {
-    let s = fs::read(surface_store(h)?).ok()?;
+    let s = read_store(&surface_store(h)?)?;
     if sha_tag(&s) != h {
         return None;
     }
@@ -1156,15 +1177,21 @@ const NATIVE_SURFACE_EXTS: &[&str] = &["c", "h", "cc", "cpp", "cxx", "hh", "hpp"
 ///   面は C のソースまで覆う (利用者の決定 S3)。
 /// 求めた面の中身は保存庫に書く (stored_surface で読む)。
 pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String, String>, ProjectError> {
-    Ok(surface_parts(dp)?
-        .into_iter()
+    Ok(surface_hashes_of(&surface_parts(dp)?))
+}
+
+/// surface_parts の部品から面の hash を求め、中身を保存庫に書く。表示と hash を 1 回の読みの部品から作るときに使う
+/// (2 回読むと、その間にファイルを差し替えて、見せた中身と承認する hash を食い違わせられる)。
+pub fn surface_hashes_of(parts: &std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>>) -> std::collections::BTreeMap<String, String> {
+    parts
+        .iter()
         .map(|(k, parts)| {
-            let s = parts_stream(parts);
+            let s = parts_stream(parts.clone());
             let h = sha_tag(&s);
             store_surface(&h, &s);
-            (k, h)
+            (k.clone(), h)
         })
-        .collect())
+        .collect()
 }
 
 /// 面の項目ごとの部品 (鍵, バイト列)。surface_hashes の hash と、`ksn lock --diff` の中身の表示が同じ部品を使う。
