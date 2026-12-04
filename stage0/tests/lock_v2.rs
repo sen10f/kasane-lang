@@ -255,7 +255,7 @@ fn g2_accept_writes_the_trusted_hash() {
     // 承認待ちの `{}` (S5): `--diff` が面の全文を出し、名前だけの承認は門で止まり、トークンの承認が hash を書く。
     write(&f.app.join("kasane.toml"), &before.replacen("[dependencies]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
     let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
-    assert!(d.contains("awaits approval") && d.contains("+ extern") && d.contains("c:abs") && d.contains("+ unsafe module gl"), "{}", d);
+    assert!(d.contains("awaits approval") && d.contains("=== extern:gl.c_abs (1 line)") && d.contains("c:abs") && d.contains("=== kasane.toml#unsafe.modules (1 line)\n        1 | gl"), "{}", d);
     let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert_eq!(f.accept_token().status.code(), Some(0));

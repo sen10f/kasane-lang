@@ -365,3 +365,73 @@ fn g4_approve_never_fetches_dependencies() {
     assert!(has(&out, "E9010") && !has(&out, "E9018"), "{}", out);
     assert!(!w.dir.join("cache/git").exists());
 }
+
+/// `ksn lock --diff` の E9063 は、承認した面の中身 (キャッシュの保存庫) と今の中身のファイルごとの差を `-`・`+` の行で出す。
+/// check の E9063 は変わったファイルの名前だけを示し、差分の本文は出さない。トークンは差分に結び付く (中身が変われば変わる)。
+#[test]
+fn surface_change_is_shown_as_a_file_diff() {
+    let w = approved("hd_diff");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let (out, rc) = w.out(&["lock", "--diff"]);
+    assert_eq!(rc, 1, "{}", out);
+    assert!(out.contains("[E9063]") && out.contains("--- src/dep/raw.ksnl (approved)") && out.contains("+++ src/dep/raw.ksnl (now)"), "{}", out);
+    assert!(out.contains("-    unsafe \"pid\" \"call libc\" {") && out.contains("+    unsafe \"pid\" \"call libc, v2\" {"), "{}", out);
+    assert!(out.contains("code there can do anything"), "{}", out);
+    let t1 = lock_token::token(&out, "dep").expect("token");
+    let (chk, _) = w.out(&["check"]);
+    assert!(has(&chk, "E9063") && chk.contains("changed: src/dep/raw.ksnl") && !chk.contains("+    unsafe"), "{}", chk);
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v3\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);
+    assert_ne!(lock_token::token(&out, "dep").expect("token"), t1);
+}
+
+/// 保存庫の中身が名前の hash と合わない (AI が書いた偽物) か、消されたときは使わず、今の面の全文を行番号付きで出す。
+#[test]
+fn forged_or_missing_surface_store_falls_back_to_the_whole_text() {
+    let w = approved("hd_forged");
+    let store = w.dir.join("cache/surfaces");
+    let mut n = 0;
+    for e in fs::read_dir(&store).expect("surface store").flatten() {
+        let b = fs::read(e.path()).unwrap();
+        let s = String::from_utf8_lossy(&b).replace("call libc", "call evil");
+        fs::write(e.path(), s.as_bytes()).unwrap();
+        n += 1;
+    }
+    assert!(n > 0);
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("[E9063]") && out.contains("not on this machine") && !out.contains("evil"), "{}", out);
+    assert!(out.contains("4 |     unsafe \"pid\" \"call libc, v2\" {") && !out.contains("-    unsafe"), "{}", out);
+    fs::remove_dir_all(&store).unwrap();
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("not on this machine") && out.contains("4 |     unsafe \"pid\" \"call libc, v2\" {"), "{}", out);
+}
+
+/// 依存の中身の双方向の書き換え・幅の無い文字・端末の符号は `\u{XXXX}` の形で出し、警告を 1 行出す (Trojan Source)。
+#[test]
+fn bidi_and_control_characters_are_escaped_in_the_diff() {
+    let w = approved("hd_bidi");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc\u{202E} \u{1b}[2J\u{200B}\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains(r"\u{202E}") && out.contains(r"\u{001B}") && out.contains(r"\u{200B}"), "{}", out);
+    assert!(!out.contains('\u{202E}') && !out.contains('\u{1b}') && !out.contains('\u{200B}'), "{}", out);
+    assert!(out.contains("warning:") && out.contains("bidirectional"), "{}", out);
+}
+
+/// 承認待ちの `{}` と、根の `[trusted]` に無い依存の初めての承認は、今の面の全文を行番号付きで出す。
+#[test]
+fn pending_and_first_approval_show_the_whole_surface() {
+    let w = setup("hd_first");
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("dep (path+../dep)") && out.contains("first approval"), "{}", out);
+    assert!(out.contains("4 |     unsafe \"pid\" \"call libc\" {") && out.contains("extern:dep.raw.getpid"), "{}", out);
+    assert!(lock_token::token(&out, "dep").is_some(), "{}", out);
+    w.put("a/kasane.toml", &ROOT_TOML.replacen("\n[dependencies]", "\n[trusted]\ndep = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("[pending]") && out.contains("first approval") && out.contains("4 |     unsafe \"pid\" \"call libc\" {"), "{}", out);
+}

@@ -566,7 +566,7 @@ fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for dp in deps.iter().filter(|dp| !crate::project::native_libs(&dp.manifest).is_empty()) {
         let cur = surface_of(dp);
         let line = trust_line(dp, &cur);
-        let ctx = TrustCtx { root: pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
+        let ctx = TrustCtx { dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
         if let Some(note) = trust_note(&ctx, "native", cur.get("native").map_or("", |s| s.as_str()), rep) {
             rep.add("E9024", &format!("the [native] C libraries of dependency `{}` are not accepted: {}", dp.name, note), Some("kasane.toml"), 1, 1, true);
         }
@@ -627,7 +627,7 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
             cur.remove("native");
         }
         let line = trust_line(dp, &cur);
-        let ctx = TrustCtx { root: &l.pkg, dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
+        let ctx = TrustCtx { dp, trusted: &trusted, toml_text: &toml_text, line: &line, outside: &outside };
         match trust_note(&ctx, "unsafe", cur.get("unsafe").map_or("", |s| s.as_str()), rep) {
             None => pairs.extend(own),
             Some(note) => unapproved.push((src.clone(), own, note)),
@@ -642,7 +642,6 @@ fn unsafe_grants(l: &Loaded, rep: &mut Report) -> (Vec<(String, String)>, Unappr
 }
 
 struct TrustCtx<'a> {
-    root: &'a Package,
     dp: &'a Package,
     trusted: &'a std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<String>>>,
     toml_text: &'a str,
@@ -665,7 +664,7 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
         Some(Some(Some(h))) if h == cur => return None,
         Some(Some(Some(h))) => {
             let at = c.toml_text.lines().enumerate().skip_while(|(_, t)| *t != "[trusted]").find(|(_, t)| t.starts_with(&format!("{} = ", dn))).map_or(1, |(i, _)| i + 1);
-            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = a person reviews the surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`), which rewrites the hash in [trusted]: `{}` (`ksn fix` and the LSP do not write it)", dn, item, item, h, cur, lock_surface_diff(c.root, c.dp, item), dn, line), Some("kasane.toml"), at, 1, true);
+            rep.add("E9063", &format!("the approval of dependency `{}` expired: the hash of its {} surface in the root [trusted] changed\n   {} {} -> {}{}\n   = a person reviews the surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`), which rewrites the hash in [trusted]: `{}` (`ksn fix` and the LSP do not write it)", dn, item, item, h, cur, surface_changed(h, c.dp, item), dn, line), Some("kasane.toml"), at, 1, true);
             format!("the {} approval of dependency `{}` in the root kasane.toml [trusted] expired (E9063)", item, dn)
         }
         Some(Some(None)) => format!("dependency `{}` is awaiting approval in the root kasane.toml [trusted] (`{} = {{}}`): a person reviews its {} surface with `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>` writes the hash: `{}`)", dn, item, item, dn, line),
@@ -674,51 +673,108 @@ fn trust_note(c: &TrustCtx, item: &str, cur: &str, rep: &mut Report) -> Option<S
     })
 }
 
-/// E9063 に添える lock の記録の差: 根の kasane.lock が記録した依存の `unsafe_modules` (unsafe)・extern のヘッダ (link)・
-/// `native_libs` (native) と今の値。`ksn lock --diff` も E9063 の行に同じ差を添える (G1)。
-fn lock_surface_diff(root: &Package, dp: &Package, item: &str) -> String {
-    let externs = |api: crate::lockapi::Api| -> Vec<String> { api.into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect() };
-    let text = crate::project::read_text(&norm(&root.root.join("kasane.lock"))).unwrap_or_default();
-    let rec = text.parse::<toml::Value>().ok().and_then(|v| {
-        let e = v.get("package")?.as_array()?.iter().find(|e| e.get("name").and_then(|n| n.as_str()) == Some(dp.name.as_str()))?.clone();
-        crate::lockapi::read_api(&e).map(|(api, uns, nat)| match item {
-            "link" => externs(api),
-            "native" => nat,
-            _ => uns,
+/// 面の部品の、承認した中身 `prev` から今の中身 `now` への変化: (鍵, 前, 今)。変わらないものは除き、鍵の順。
+fn part_changes<'a>(prev: &'a [(String, Vec<u8>)], now: &'a [(String, Vec<u8>)]) -> Vec<(&'a str, Option<&'a [u8]>, Option<&'a [u8]>)> {
+    let mut keys: Vec<&str> = prev.iter().chain(now).map(|(k, _)| k.as_str()).collect();
+    keys.sort();
+    keys.dedup();
+    let get = |v: &'a [(String, Vec<u8>)], k: &str| v.iter().find(|(n, _)| n == k).map(|(_, d)| d.as_slice());
+    keys.into_iter().map(|k| (k, get(prev, k), get(now, k))).filter(|(_, a, b)| a != b).collect()
+}
+
+/// check の E9063 に添える、承認した面から変わった部品の名前。差分の本文は LSP にも出るので出さず、`ksn lock --diff` へ案内する。
+fn surface_changed(old: &str, dp: &Package, item: &str) -> String {
+    let Some(prev) = crate::project::stored_surface(old) else {
+        return "\n   (the approved contents are not on this machine, so `ksn lock --diff` shows the whole current surface)".into();
+    };
+    let now = crate::project::surface_parts(dp).ok().and_then(|mut m| m.remove(item)).unwrap_or_default();
+    let names: Vec<String> = part_changes(&prev, &now)
+        .into_iter()
+        .map(|(k, a, b)| format!("{}{}", shown(k).0, if a.is_none() { " (added)" } else if b.is_none() { " (removed)" } else { "" }))
+        .collect();
+    format!("\n   changed: {}; `ksn lock --diff` shows the diff", names.join(", "))
+}
+
+/// `ksn lock --diff` の面の説明の 1 行。
+fn surface_about(dn: &str, item: &str) -> String {
+    match item {
+        "link" => format!("The link surface is the extern declarations of {}: the host libraries and C functions it calls.", dn),
+        "native" => format!("The native surface is the [native] table of {} and the C sources and build scripts next to its archives; that code runs with the program's rights.", dn),
+        _ => format!("The unsafe surface is the source of the [unsafe] modules of {} and their list; code there can do anything.", dn),
+    }
+}
+
+/// 依存の中身の 1 行を端末に出せる形にする: 制御文字 (タブ以外。ESC を含む)・双方向の書き換え・幅の無い文字・行の区切りを
+/// `\u{XXXX}` にする (Trojan Source のように、人に見える差分と実際の中身を食い違わせない)。置き換えたら `true`。
+fn shown(line: &str) -> (String, bool) {
+    let mut bad = false;
+    let s = line
+        .chars()
+        .map(|c| {
+            let u = c as u32;
+            if (c.is_control() && c != '\t') || matches!(u, 0x061C | 0x200B..=0x200F | 0x2028..=0x2029 | 0x202A..=0x202E | 0x2060 | 0x2066..=0x2069 | 0xFEFF) {
+                bad = true;
+                format!("\\u{{{:04X}}}", u)
+            } else {
+                c.to_string()
+            }
         })
-    });
-    let (label, what) = surface_label(item);
-    let Some(old) = rec else { return format!("\n   (kasane.lock has no record of its {})", what) };
-    surface_lines(label, &old, &surface_now(dp, item))
+        .collect();
+    (s, bad)
 }
 
-fn surface_label(item: &str) -> (&'static str, &'static str) {
-    match item {
-        "link" => ("extern", "extern declarations"),
-        "native" => ("native library", "[native] libraries"),
-        _ => ("unsafe module", "[unsafe] modules"),
+/// `ksn lock --diff` に出す面の中身 (4 字下げ、末尾の改行なし)。`old` は根の `[trusted]` の承認した hash。保存庫にその中身が
+/// あれば部品ごとの unified diff、無ければ (別の機械・掃除の後・偽物) と承認がまだ無ければ今の全文を行番号付きで出す。
+/// 2 つ目は文字を置き換えた行があったか。
+fn surface_body(old: Option<&str>, now: &[(String, Vec<u8>)]) -> (String, bool) {
+    let mut raw: Vec<String> = vec![];
+    let note = match old.map(|h| (h, crate::project::stored_surface(h))) {
+        Some((_, Some(prev))) => {
+            for (k, a, b) in part_changes(&prev, now) {
+                let (x, y) = (a.unwrap_or_default(), b.unwrap_or_default());
+                let (Ok(x), Ok(y)) = (std::str::from_utf8(x), std::str::from_utf8(y)) else {
+                    raw.push(format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()));
+                    continue;
+                };
+                let (ha, hb) = (a.map_or("(none)".to_string(), |_| format!("{} (approved)", k)), b.map_or("(none)".to_string(), |_| format!("{} (now)", k)));
+                let d = similar::TextDiff::from_lines(x, y);
+                raw.extend(d.unified_diff().header(&ha, &hb).to_string().trim_end_matches('\n').split('\n').map(String::from));
+            }
+            None
+        }
+        Some((_, None)) => Some("the approved contents are not on this machine (they are kept in the ksn cache), so the whole current surface follows"),
+        None => Some("this is its first approval, so the whole current surface follows"),
+    };
+    if note.is_some() {
+        for (k, d) in now {
+            let Ok(t) = std::str::from_utf8(d) else {
+                raw.push(format!("=== {}: not UTF-8 text ({} bytes), so it cannot be shown", k, d.len()));
+                continue;
+            };
+            let ls: Vec<&str> = t.strip_suffix('\n').unwrap_or(t).split('\n').collect();
+            let n = if t.is_empty() { 0 } else { ls.len() };
+            raw.push(format!("=== {} ({} line{})", k, n, if n == 1 { "" } else { "s" }));
+            if !t.is_empty() {
+                raw.extend(ls.iter().enumerate().map(|(i, l)| format!("{:>5} | {}", i + 1, l)));
+            }
+        }
     }
+    let mut bad = false;
+    let mut out: Vec<String> = note.map(|n| format!("  ({})", n)).into_iter().collect();
+    for l in raw {
+        let (l, b) = shown(&l);
+        bad |= b;
+        out.push(format!("    {}", l));
+    }
+    (out.join("\n"), bad)
 }
 
-/// 依存の今の面の中身: `[unsafe] modules` (unsafe)・extern のヘッダ (link)・`native_libs` (native)。
-fn surface_now(dp: &Package, item: &str) -> Vec<String> {
-    match item {
-        "link" => crate::lockapi::api_of(dp).into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(_, s)| s).collect(),
-        "native" => crate::lockapi::native_of(dp),
-        _ => crate::lockapi::unsafe_of(dp),
+/// 表示の hash を短くする (先頭 12 桁。トークンと `[trusted]` は全文を使う)。
+fn short_hash(h: &str) -> String {
+    match h.strip_prefix("sha256:") {
+        Some(x) if x.len() > 12 => format!("sha256:{}…", &x[..12]),
+        _ => h.to_string(),
     }
-}
-
-/// `old` から `new` への差の行 (`-`・`+`)。承認待ちの `{}` には `old` を空にして全文を出す (S5・G2)。
-fn surface_lines(label: &str, old: &[String], new: &[String]) -> String {
-    let mut out = String::new();
-    for m in old.iter().filter(|m| !new.contains(m)) {
-        out += &format!("\n   - {} {}", label, m);
-    }
-    for m in new.iter().filter(|m| !old.contains(m)) {
-        out += &format!("\n   + {} {}", label, m);
-    }
-    out
 }
 
 /// パッケージのソースが置ける名前の規則 (S2/S3・R1): 定義の FQN もモジュールも、先頭が `core` / `alloc` / `std`
@@ -3994,34 +4050,61 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let mut writes: Vec<(String, String, String)> = vec![];
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
-        let mut lines: Vec<(String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
+        // 行は (コード, トークンに入れる文面, 人に見せる文面)。見せる文面は依存の見出しの下に置くので `依存: ` を落とす。
+        let plain = |(c, m): (String, String)| {
+            let s = m.strip_prefix(&format!("{}: ", dp.name)).unwrap_or(&m).to_string();
+            (c, m, s)
+        };
+        let mut lines: Vec<(String, String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
             Some((o, ou, on)) => crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2),
             None => vec![("note".into(), format!("{}: no recorded api; will record {} definitions", dp.name, now.0.len()))],
-        };
-        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063) と承認待ちの `{}` (S5。面の全文を出す)。
-        // どちらもトークンでの承認が `[trusted]` に今の hash を書く (G2)。
-        let cur = surface_of(dp);
-        for item in ["link", "native", "unsafe"] {
-            match (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
-                (Some(Some(h)), Some(c)) if h != c => lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}{}", dp.name, item, h, c, lock_surface_diff(&pkg, dp, item)))),
-                (Some(None), Some(c)) => lines.push(("pending".into(), format!("{}: the {} surface awaits approval in the root [trusted] (`{} = {{}}`): {}{}", dp.name, item, item, c, surface_lines(surface_label(item).0, &[], &surface_now(dp, item))))),
-                _ => {}
-            }
         }
+        .into_iter()
+        .map(plain)
+        .collect();
         // 全権の印と経由の増加 (前は lock の記録から求める)。
         let (old_why, old_via) = was.get(&dp.name).cloned().unwrap_or_default();
+        let mut power: Vec<(String, String)> = vec![];
         if let Some(m) = now_marks.iter().find(|m| m.name == dp.name) {
             let more: Vec<&str> = m.why.iter().copied().filter(|w| !old_why.contains(w)).collect();
             if !more.is_empty() {
-                lines.push(("E9060".into(), format!("{}: newly full power ({}): it can do anything and its effects are declared, not verified", dp.name, more.join(", "))));
+                power.push(("E9060".into(), format!("{}: newly full power ({}): it can do anything and its effects are declared, not verified", dp.name, more.join(", "))));
             }
             let more: Vec<&str> = m.via.iter().filter(|v| !old_via.contains(v)).map(String::as_str).collect();
             if !more.is_empty() {
-                lines.push(("E9060".into(), format!("{}: newly depends on full-power packages: {}", dp.name, more.join(", "))));
+                power.push(("E9060".into(), format!("{}: newly depends on full-power packages: {}", dp.name, more.join(", "))));
             }
         }
+        let fresh = power.iter().any(|(_, m)| m.contains("newly full power"));
+        // 根の `[trusted]` の承認と今の面の hash の食い違い (E9063。承認した中身との差を出す) と承認待ちの `{}` (S5。面の全文を出す)。
+        // どちらもトークンでの承認が `[trusted]` に今の hash を書く (G2)。トークンは面の hash を含むので、見せた中身に結び付く。
+        // 根の `[trusted]` に hash の無い面と、新しく全権になる依存の面は、表示だけに全文を添える (初めての承認)。
+        let cur = surface_of(dp);
+        let parts = crate::project::surface_parts(dp).unwrap_or_default();
+        let (mut whole, mut bad) = (vec![], false);
+        for item in ["link", "native", "unsafe"] {
+            let now = parts.get(item).map_or(&[][..], |v| v.as_slice());
+            match (trusted.get(&dp.name).and_then(|t| t.get(item)), cur.get(item)) {
+                (Some(Some(h)), Some(c)) if h != c => {
+                    let (body, b) = surface_body(Some(h), now);
+                    bad |= b;
+                    let s = format!("The {} surface changed after the root [trusted] approved it ({} -> {}).\n  {}\n{}", item, short_hash(h), short_hash(c), surface_about(&dp.name, item), body);
+                    lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}", dp.name, item, h, c), s));
+                }
+                (Some(None), Some(c)) => {
+                    let (body, b) = surface_body(None, now);
+                    bad |= b;
+                    let s = format!("The {} surface awaits approval in the root [trusted] (`{} = {{}}`; now {}).\n  {}\n{}", item, item, short_hash(c), surface_about(&dp.name, item), body);
+                    lines.push(("pending".into(), format!("{}: the {} surface awaits approval in the root [trusted] (`{} = {{}}`): {}", dp.name, item, item, c), s));
+                }
+                (Some(Some(_)), Some(_)) if !fresh => {}
+                (_, Some(c)) if c.starts_with("sha256:") => whole.push(item),
+                _ => {}
+            }
+        }
+        lines.extend(power.into_iter().map(plain));
         if g4 && (rec.is_some_and(|r| r.deps.contains_key(&dp.name)) || !free.contains(&dp.name)) {
-            lines.extend(crate::approvals::gate(rec, &dp.name, &old, &trusted).into_iter().map(|m| ("E9064".to_string(), m)));
+            lines.extend(crate::approvals::gate(rec, &dp.name, &old, &trusted).into_iter().map(|m| plain(("E9064".to_string(), m))));
         }
         if lines.is_empty() {
             if let Some(t) = given.get(&dp.name) {
@@ -4030,23 +4113,35 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             continue;
         }
         changed = true;
-        for (code, msg) in &lines {
-            println!("{}: {}", code, msg);
+        // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (色の符号は使わない)。
+        println!("{} ({})", dp.name, dp.source);
+        for (code, _, s) in &lines {
+            println!("  [{}] {}", code, s);
+        }
+        for item in &whole {
+            let (body, b) = surface_body(None, parts.get(*item).map_or(&[][..], |v| v.as_slice()));
+            bad |= b;
+            println!("  {}\n{}", surface_about(&dp.name, item), body);
+        }
+        if bad {
+            println!("  warning: some lines of {} contain control, bidirectional or zero-width characters, shown above as \\u{{XXXX}}; an editor may show those lines differently", dp.name);
         }
         // トークンは差分の文面と今の記録 (署名・unsafe・native・面の hash) の hash (今の差分と一致したときだけ通す)。
+        // 面の中身はその hash で決まる (表示はこの機械の保存庫の有無で変わるので、表示の本文そのものは入れない)。
         let mut h = Sha256::new();
-        for (code, msg) in &lines {
+        for (code, msg, _) in &lines {
             h.update(format!("{}: {}\n", code, msg).as_bytes());
         }
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
         h.update(format!("{:?}", cur).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
-        let gated = lines.iter().any(|(c, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
+        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };
             println!("{}@{}: to accept ({}): `{} {}@{}`", dp.name, token, why, how, dp.name, token);
         }
+        println!();
         match given.get(&dp.name) {
             Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
             None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
@@ -4055,7 +4150,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             Some(_) if accept_flag => {
                 for (item, h) in &cur {
                     let at = format!("{}: the {} surface", dp.name, item);
-                    if h.starts_with("sha256:") && lines.iter().any(|(c, m)| (c == "E9063" || c == "pending") && m.starts_with(&at)) {
+                    if h.starts_with("sha256:") && lines.iter().any(|(c, m, _)| (c == "E9063" || c == "pending") && m.starts_with(&at)) {
                         writes.push((dp.name.clone(), item.clone(), h.clone()));
                     }
                 }

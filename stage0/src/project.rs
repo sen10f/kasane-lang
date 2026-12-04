@@ -1077,17 +1077,68 @@ fn read_hashed(root: &Path, rel: &str) -> Result<Vec<u8>, ProjectError> {
 }
 
 /// (鍵, バイト列) の組を鍵のバイト順に並べ (同じ鍵は先の 1 つ)、「鍵, 0x00, 長さ (u64 LE), バイト列」で連結した SHA-256。
-fn hash_parts(mut parts: Vec<(String, Vec<u8>)>) -> String {
+fn hash_parts(parts: Vec<(String, Vec<u8>)>) -> String {
+    sha_tag(&parts_stream(parts))
+}
+
+/// hash_parts が hash するバイト列 (面の保存庫の中身もこれ)。
+fn parts_stream(mut parts: Vec<(String, Vec<u8>)>) -> Vec<u8> {
     parts.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     parts.dedup_by(|a, b| a.0 == b.0);
-    let mut h = Sha256::new();
+    let mut s = vec![];
     for (k, data) in parts {
-        h.update(k.as_bytes());
-        h.update([0u8]);
-        h.update((data.len() as u64).to_le_bytes());
-        h.update(&data);
+        s.extend_from_slice(k.as_bytes());
+        s.push(0);
+        s.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        s.extend_from_slice(&data);
     }
-    format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>())
+    s
+}
+
+fn sha_tag(b: &[u8]) -> String {
+    format!("sha256:{}", Sha256::digest(b).iter().map(|b| format!("{:02x}", b)).collect::<String>())
+}
+
+/// 面の中身の保存庫 `<KSN_CACHE_DIR>/surfaces/<hash の 16 進>.surface` (中身は hash を求めたバイト列そのもの)。
+/// `ksn lock --diff` が承認した面と今の面の差を出すのに使う (承認の記録と lock には hash しか無い)。
+fn surface_store(h: &str) -> Option<PathBuf> {
+    let hex = h.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| cache_dir().join("surfaces").join(format!("{}.surface", hex)))
+}
+
+/// 面の中身を保存庫に書く (有れば書かない。一時ファイルからの rename)。root では書かない
+/// (`sudo` が HOME を保つと利用者のキャッシュに root の持ち物ができるため)。
+fn store_surface(h: &str, s: &[u8]) {
+    #[cfg(unix)]
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let Some(p) = surface_store(h) else { return };
+    if p.exists() || p.parent().is_some_and(|d| fs::create_dir_all(d).is_err()) {
+        return;
+    }
+    let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+    if fs::write(&tmp, s).and_then(|_| fs::rename(&tmp, &p)).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// 保存庫の面の部品 (鍵, バイト列)。中身から求め直した hash が `h` と一致したものだけを返す
+/// (キャッシュは AI も書けるので、偽物は使わない)。無い・合わない・読めなければ `None`。
+pub fn stored_surface(h: &str) -> Option<Vec<(String, Vec<u8>)>> {
+    let s = fs::read(surface_store(h)?).ok()?;
+    if sha_tag(&s) != h {
+        return None;
+    }
+    let (mut out, mut i) = (vec![], 0);
+    while i < s.len() {
+        let z = i + s[i..].iter().position(|&b| b == 0)?;
+        let n = usize::try_from(u64::from_le_bytes(s.get(z + 1..z + 9)?.try_into().ok()?)).ok()?;
+        let end = (z + 9).checked_add(n)?;
+        out.push((String::from_utf8(s[i..z].to_vec()).ok()?, s.get(z + 9..end)?.to_vec()));
+        i = end;
+    }
+    Some(out)
 }
 
 /// native の面に入れるファイルの拡張子 (C・C++・アセンブリのソースと、アーカイブを作る手順)。
@@ -1103,7 +1154,21 @@ const NATIVE_SURFACE_EXTS: &[&str] = &["c", "h", "cc", "cpp", "cxx", "hh", "hpp"
 ///   (NATIVE_SURFACE_EXTS の拡張子と Makefile・CMakeLists.txt。build.sh の取ってくる URL もアーカイブの中身を決める)。
 ///   アーカイブのバイト列は入れない: ビルドの生成物で git に無く機械ごとに変わるので、面がそれを覆うと承認が機械ごとに切れる。
 ///   面は C のソースまで覆う (利用者の決定 S3)。
+/// 求めた面の中身は保存庫に書く (stored_surface で読む)。
 pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String, String>, ProjectError> {
+    Ok(surface_parts(dp)?
+        .into_iter()
+        .map(|(k, parts)| {
+            let s = parts_stream(parts);
+            let h = sha_tag(&s);
+            store_surface(&h, &s);
+            (k, h)
+        })
+        .collect())
+}
+
+/// 面の項目ごとの部品 (鍵, バイト列)。surface_hashes の hash と、`ksn lock --diff` の中身の表示が同じ部品を使う。
+pub fn surface_parts(dp: &Package) -> Result<std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>>, ProjectError> {
     let root = &dp.root;
     let base = norm(root);
     let rel_of = |p: &Path| norm(p).strip_prefix(&format!("{}/", base)).unwrap_or("").to_string();
@@ -1125,12 +1190,12 @@ pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String,
                 parts.push((rel, data));
             }
         }
-        out.insert("unsafe".to_string(), hash_parts(parts));
+        out.insert("unsafe".to_string(), parts);
     }
     let ext: Vec<(String, Vec<u8>)> =
         crate::lockapi::api_of(dp).into_iter().filter(|(k, _)| k.starts_with("extern:")).map(|(k, h)| (k, h.into_bytes())).collect();
     if !ext.is_empty() {
-        out.insert("link".to_string(), hash_parts(ext));
+        out.insert("link".to_string(), ext);
     }
     let n = native_libs(&dp.manifest);
     if !n.is_empty() {
@@ -1151,7 +1216,7 @@ pub fn surface_hashes(dp: &Package) -> Result<std::collections::BTreeMap<String,
                 }
             }
         }
-        out.insert("native".to_string(), hash_parts(parts));
+        out.insert("native".to_string(), parts);
     }
     Ok(out)
 }

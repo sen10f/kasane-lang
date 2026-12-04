@@ -45,6 +45,10 @@ scope = "プログラム全体。上界は (a) 検証した葉の和、(b) 全�
 not_guaranteed = "同じ効果の中の振る舞いの変化 (送り先のすり替えなど)。全権の印のパッケージの中身と申告の正しさ"
 strength = { now = "前段 (前提つき: CONST_FN・STATIC_FN の免除、公理の表の前提の印 (panic と ksn.chan.grow の uses)、生成の補助の効果の注釈)", stage3 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", stage5 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))", stage6 = "検算 (前提つき: 総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属) + 申告 ((b)・(e))" }
 tests = [
+  "trust_policy.rs::surface_change_is_shown_as_a_file_diff",
+  "trust_policy.rs::forged_or_missing_surface_store_falls_back_to_the_whole_text",
+  "trust_policy.rs::bidi_and_control_characters_are_escaped_in_the_diff",
+  "trust_policy.rs::pending_and_first_approval_show_the_whole_surface",
   "tast_effects.rs::effect_rules_reject_every_unsound_effect_case",
   "check_diag.rs::pub_functions_must_declare_effects",
   "check_diag.rs::inferred_effects_propagate_to_callers",
