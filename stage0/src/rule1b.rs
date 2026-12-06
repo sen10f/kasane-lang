@@ -25,7 +25,6 @@ fn parse(v: &str) -> Vec<&'static str> {
 }
 
 /// 規則 `name` が入か。`name` は `RULES` のどれか。
-#[allow(dead_code)] // 規則の作業 (B2・D3 など) が呼ぶ。1bS の時点ではまだ呼ぶ所が無い
 pub fn rule_on(name: &str) -> bool {
     debug_assert!(RULES.contains(&name), "rule1b: 知らない規則 {}", name);
     on().contains(&name)

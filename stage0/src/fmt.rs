@@ -254,10 +254,17 @@ fn fix_derive(header: &str) -> String {
 
 /// `uses [..]`・`capture [..]`・`requires ..`・境界 `A + B` の並びを正規形にする (lint.rs の `order` と同じ規則)。
 fn fix_lists(line: &str) -> String {
-    // 文字列を含む行は触らない (リテラルの中身を書き換えない)。
-    if line.contains('"') || line.trim_start().starts_with("//") {
+    if line.trim_start().starts_with("//") {
         return line.to_string();
     }
+    // 文字列を含む行は、切のときは触らない。b2 のときはリテラルの中身を伏せた行で並べ直す (中身は書き換えない)。
+    if line.contains('"') {
+        return if crate::rule1b::rule_on("b2") { on_masked(line, fix_lists_core) } else { line.to_string() };
+    }
+    fix_lists_core(line)
+}
+
+fn fix_lists_core(line: &str) -> String {
     let mut l = line.to_string();
     // ヘッダの `depth M stack N` は `stack N depth M` の並びにする (正規形は stack が先)。
     if l.trim_start().starts_with("fn ") {
@@ -1321,14 +1328,17 @@ fn block_forms(lines: &mut Vec<String>, i: usize) -> bool {
 fn fix_forms(lines: &mut Vec<String>) {
     for l in lines.iter_mut() {
         *l = static_str_let(l);
-        if l.trim_start().starts_with("//") || l.contains('"') || l.contains('\'') {
+        if l.trim_start().starts_with("//") {
             continue;
         }
-        if let Some(n) = bool_if_line(l) {
-            *l = n;
+        if l.contains('"') || l.contains('\'') {
+            // 切のときは文字列・文字・寿命のある行を触らない。b2 のときはリテラルの中身を伏せた行で照らす (寿命の `'a` は残す)。
+            if crate::rule1b::rule_on("b2") {
+                *l = on_masked(l, |m| if m.contains("//") { m.to_string() } else { line_forms(m, true) });
+            }
+            continue;
         }
-        *l = noop_refs(l);
-        *l = unused_arm_binding(l);
+        *l = line_forms(l, crate::rule1b::rule_on("b2"));
     }
     let mut i = 0;
     while i < lines.len() {
@@ -1339,6 +1349,61 @@ fn fix_forms(lines: &mut Vec<String>) {
         }
         i += 1;
     }
+}
+
+/// 1 行の形の規則 (bool_if・no-op の参照・使わない腕の束縛)。`b2` はリテラルを伏せた行に当てるとき。
+fn line_forms(l: &str, b2: bool) -> String {
+    let mut l = bool_if_line(l).unwrap_or_else(|| l.to_string());
+    l = noop_refs(&l);
+    if b2 { unused_arm_binding_guarded(&l) } else { unused_arm_binding(&l) }
+}
+
+/// 字句の上で、文字列と文字のリテラルの中身を埋め字にした行と、元のリテラル (出てきた順) を返す。寿命の `'a` は残す。
+/// 埋め字の文字列は中身の文字数を保つ (100 文字の判定を変えない)。文字のリテラルは `'x'` にする。字句にならない行は None。
+fn mask_lits(line: &str) -> Option<(String, Vec<String>)> {
+    let toks = lex_line(line)?;
+    let mut chars: Vec<char> = line.chars().collect();
+    let mut lits = vec![];
+    for t in toks.iter().rev().filter(|t| matches!(t.kind, "str" | "bstr" | "char" | "byte")) {
+        let s = t.col - 1;
+        let n = t.text.chars().count();
+        if chars.get(s..s + n).map(|c| c.iter().collect::<String>()) != Some(t.text.clone()) {
+            return None;
+        }
+        chars.splice(s..s + n, masked(t).chars());
+        lits.push(t.text.clone());
+    }
+    lits.reverse();
+    Some((chars.into_iter().collect(), lits))
+}
+
+fn masked(t: &Tok) -> String {
+    let b = if t.kind.starts_with('b') { "b" } else { "" };
+    match t.kind {
+        "str" | "bstr" => format!("{}\"{}\"", b, "x".repeat(t.text.chars().count() - b.len() - 2)),
+        _ => format!("{}'x'", b),
+    }
+}
+
+/// `f` を中身を伏せた行に当て、結果のリテラルを元に戻す。リテラルの数や形が合わない書き換えは捨てる (元の行のまま)。
+fn on_masked(line: &str, f: impl Fn(&str) -> String) -> String {
+    let Some((m, lits)) = mask_lits(line) else { return line.to_string() };
+    let r = f(&m);
+    if r == m {
+        return line.to_string();
+    }
+    let Some(toks) = lex_line(&r) else { return line.to_string() };
+    let got: Vec<&Tok> = toks.iter().filter(|t| matches!(t.kind, "str" | "bstr" | "char" | "byte")).collect();
+    let want: Option<Vec<String>> = lits.iter().map(|o| lex_line(o).and_then(|ts| ts.first().map(masked))).collect();
+    if want.as_ref().map_or(true, |w| got.len() != w.len() || got.iter().zip(w).any(|(g, w)| &g.text != w)) {
+        return line.to_string();
+    }
+    let mut chars: Vec<char> = r.chars().collect();
+    for (t, o) in got.iter().zip(&lits).rev() {
+        let s = t.col - 1;
+        chars.splice(s..s + t.text.chars().count(), o.chars());
+    }
+    chars.into_iter().collect()
 }
 
 /// `} else {` の直後が同じ字下げの `}` (空の else) なら、else を消す。
@@ -1365,8 +1430,16 @@ fn let_tail(lines: &mut Vec<String>, i: usize) -> bool {
     if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.starts_with(|c: char| c.is_ascii_digit()) {
         return false;
     }
-    if expr.trim_end().ends_with('{') || expr.trim().is_empty() || expr.contains('"') || expr.contains('\'') {
+    if expr.trim_end().ends_with('{') || expr.trim().is_empty() {
         return false;
+    }
+    if expr.contains('"') || expr.contains('\'') {
+        // 切のときは文字列・文字・寿命のある右辺を触らない。b2 のときは中身を伏せて、`{` で終わる・注釈の行でないかを照らす。
+        let masked_ok = crate::rule1b::rule_on("b2")
+            && mask_lits(expr).map_or(false, |(m, _)| !m.trim_end().ends_with('{') && !m.contains("//"));
+        if !masked_ok {
+            return false;
+        }
     }
     if lines[i + 1].trim_end() != format!("{}{}", pad(ii), name) || lines[i + 1].trim() != name {
         return false;
@@ -1401,6 +1474,33 @@ fn unused_arm_binding(l: &str) -> String {
         }
     }
     format!("{} => {}", out, body)
+}
+
+/// b2 の unused_arm_binding: リテラルを伏せた行に当てる。ガード (`パターン if 条件 => e`) のある腕は、条件でも本体でも
+/// 使わない `_名前` だけを `_` にする (条件だけで使う名前は残す)。
+fn unused_arm_binding_guarded(l: &str) -> String {
+    let Some((pat, body)) = l.split_once(" => ") else { return l.to_string() };
+    let bt = body.trim_end();
+    if bt.is_empty() || bt.ends_with(|c: char| "{([,".contains(c)) {
+        return l.to_string();
+    }
+    let (p, guard) = match pat.split_once(" if ") {
+        Some((p, g)) => (p, Some(g)),
+        None => (pat, None),
+    };
+    let re = cached_re!(r"\b_[A-Za-z0-9_]+\b");
+    let mut out = p.to_string();
+    let names: Vec<String> = re.find_iter(p).map(|m| m.as_str().to_string()).collect();
+    for n in names {
+        let w = Regex::new(&format!(r"\b{}\b", regex::escape(&n))).unwrap();
+        if !w.is_match(body) && !guard.map_or(false, |g| w.is_match(g)) {
+            out = w.replace_all(&out, "_").into_owned();
+        }
+    }
+    match guard {
+        Some(g) => format!("{} if {} => {}", out, g, body),
+        None => format!("{} => {}", out, body),
+    }
 }
 
 /// `let 名前: &'static str = "文字列"` の `'static` は、文字列の値の型から同じ意味になる (`&str`)。

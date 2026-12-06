@@ -1474,3 +1474,108 @@ fn t.main() -> () uses [] panics never\n    let o = Some(t.G {\n        v: 5u32\
     let o = run(&["check", "--json"], &t.0);
     assert!(!text(&o.stdout).contains("E2056"), "{}", text(&o.stdout));
 }
+
+// ---- 段 1b の B2-1 (`KSN_1B=b2`): 文字列・文字・寿命のある行も、リテラルの中身を伏せて字句の規則を当てる。切では今と同じ。
+
+const B2_ON: [(&str, &str); 2] = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "0")];
+
+/// 切では今と同じ: fmt はファイルを 1 バイトも変えない (見送るか、正規形に直せずに残す)。b2 では fmt が書き換えて `want` を含み、
+/// 2 回目の fmt は何も変えない。`program` なら check も見る: b2 では fmt の前は E0020、後は通る。
+fn b2_case(name: &str, src: &str, want: &str, program: bool) {
+    let t = Tmp::new_raw(name, src);
+    let f = t.0.join("src/t.ksnl");
+    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(fs::read_to_string(&f).unwrap(), src, "切では今と同じ");
+    if program {
+        let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+        assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "b2 の check は E0020: {}", text(&o.stdout));
+    }
+    let o = run_with_env(&["fmt"], &t.0, &B2_ON);
+    let got = fs::read_to_string(&f).unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}{}{}", got, text(&o.stdout), text(&o.stderr));
+    assert!(got.contains(want), "{}", got);
+    let again = run_with_env(&["fmt", "--check"], &t.0, &B2_ON);
+    assert_eq!(again.status.code(), Some(0), "2 回目は変わらない: {}{}", got, text(&again.stdout));
+    if program {
+        let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+        assert_eq!(o.status.code(), Some(0), "fmt の後の b2 の check: {}", text(&o.stdout));
+    }
+}
+
+/// 切でも b2 でも、fmt はファイルを変えない。
+fn b2_keeps(name: &str, src: &str) {
+    let t = Tmp::new_raw(name, src);
+    for env in [&[("KSN_CHECK_CACHE", "0")][..], &B2_ON[..]] {
+        run_with_env(&["fmt"], &t.0, env);
+        assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{:?}", env);
+    }
+}
+
+#[test]
+fn b2_bool_if_with_a_string() {
+    b2_case(
+        "b2_bool_if_str",
+        "fn t.is_admin(name: &str) -> bool uses [] panics never\n    if name == \"admin\" { true } else { false }\nend t.is_admin\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.is_admin(\"bob\"))\n    Ok(())\nend t.main\n",
+        "\n    name == \"admin\"\n",
+        true,
+    );
+}
+
+#[test]
+fn b2_unused_arm_binding_with_a_string() {
+    b2_case(
+        "b2_arm_str",
+        "fn t.get(x: u32) -> Result<u32, u32> uses [] panics never\n    if x > 1u32 {\n        Err(x)\n    } else {\n        Ok(x)\n    }\nend t.get\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let v = match t.get(1u32) {\n        Ok(v) => v\n        Err(_e) => core.panic.panic(\"x\")\n    }\n    core.mem.drop(v)\n    Ok(())\nend t.main\n",
+        "        Err(_) => core.panic.panic(\"x\")\n",
+        true,
+    );
+}
+
+#[test]
+fn b2_let_tail_with_a_string() {
+    b2_case(
+        "b2_let_tail_str",
+        "fn t.greet() -> &'static str uses [] panics never\n    let g = \"hi\"\n    g\nend t.greet\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.greet())\n    Ok(())\nend t.main\n",
+        "panics never\n    \"hi\"\nend t.greet\n",
+        true,
+    );
+}
+
+#[test]
+fn b2_bool_if_with_a_char() {
+    // 文字のリテラル (`'`) のある行も見送らない。寿命の `'a` は伏せずに残すが、本体の行に寿命を書く形は
+    // 検査が E3021 (省略できる寿命) で拒むことが多いので、ここでは文字のリテラルで確かめる。
+    b2_case(
+        "b2_bool_if_char",
+        "fn t.is_a(c: char) -> bool uses [] panics never\n    if c == 'a' { true } else { false }\nend t.is_a\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.is_a('b'))\n    Ok(())\nend t.main\n",
+        "\n    c == 'a'\n",
+        true,
+    );
+}
+
+#[test]
+fn b2_sorts_uses_on_an_extern_with_link() {
+    b2_case(
+        "b2_extern_uses",
+        "extern t.each(f: fn(i32) -> () uses [io.fs, io.console] panics may) -> () link \"c:each\"\n",
+        "uses [io.console, io.fs]",
+        false,
+    );
+}
+
+#[test]
+fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
+    b2_keeps(
+        "b2_keep_lits",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    std.io.print_line(\"if c { true } else { false } *&x\")?\n    Ok(())\nend t.main\n",
+    );
+    b2_keeps(
+        "b2_keep_guard",
+        "fn t.big(n: u32) -> bool uses [] panics never\n    n > 3u32\nend t.big\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let r = match core.option.Option.Some(5u32) {\n        Some(_n) if t.big(_n) => \"big\"\n        _ => \"small\"\n    }\n    std.io.print_line(r)?\n    Ok(())\nend t.main\n",
+    );
+}
