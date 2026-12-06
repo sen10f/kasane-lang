@@ -4920,7 +4920,9 @@ impl<'a> Checker<'a> {
             "Bin" if matches!(st(&f[0]).as_str(), "+" | "-" | "*" | "/" | "%") => {
                 if self.is_int_ty(&self.ty_of(&f[1], env)) || self.is_int_ty(&self.ty_of(&f[2], env)) {
                     let what = format!("operator `{}`", st(&f[0]));
-                    if !self.arith_proven(e, env) {
+                    // 段 1b の DV (`KSN_1B=divlit`): 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
+                    let divlit = crate::rule1b::rule_on("divlit") && matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                    if !divlit && !self.arith_proven(e, env) {
                         self.int_op_may_panic(&what, nline(e));
                     }
                 }

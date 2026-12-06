@@ -5648,3 +5648,31 @@ fn t7_extern_link_names_c_m_or_a_native_library() {
         }
     }
 }
+
+/// 段 1b の DV (`KSN_1B=divlit`): 正のリテラルでの `/` `%` は溢れも 0 除算も起きないので、`panics never` でも E4004 にしない。
+/// 変数・0・const 項目の除数は E4004 のまま。切 (既定) では今と同じく E4004。
+#[test]
+fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
+    let ok = "fn t.q(x: u32, y: usize) -> u32 uses [] panics never\n    let a = x / 2u32\n    let b = y % 8usize\n    if b == 0usize {\n        a\n    } else {\n        x\n    }\nend t.q\n\n";
+    let t = Tmp::new("divlit_ok", &main_wrap(ok, ""));
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert_eq!(codes(&out).iter().filter(|c| *c == "E4004").count(), 2, "切では今と同じ: {}", out);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    for (name, f) in [
+        ("divlit_zero", "fn t.q(x: u32) -> u32 uses [] panics never\n    x / 0u32\nend t.q\n\n"),
+        ("divlit_var", "fn t.q(x: u32, y: u32) -> u32 uses [] panics never\n    x % y\nend t.q\n\n"),
+        ("divlit_const", "const t.K: u32 = 4u32\n\nfn t.q(x: u32) -> u32 uses [] panics never\n    x / t.K\nend t.q\n\n"),
+    ] {
+        let t = Tmp::new(name, &main_wrap(f, ""));
+        let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]).stdout);
+        assert!(codes(&out).iter().any(|c| c == "E4004"), "{}: {}", name, out);
+    }
+    // D5: 正のリテラルで割るだけの `panics may` の関数は、本体が never なので E4025 (宣言が広い)。
+    let may = "fn t.h(x: u32) -> u32 uses [] panics may\n    x / 2u32\nend t.h\n\n";
+    let t = Tmp::new("divlit_d5", &main_wrap(may, ""));
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert!(!codes(&out).iter().any(|c| c == "E4025"), "切では may のまま: {}", out);
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]).stdout);
+    assert!(codes(&out).iter().any(|c| c == "E4025") && out.contains("t.h"), "{}", out);
+}

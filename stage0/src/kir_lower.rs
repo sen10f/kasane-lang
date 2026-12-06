@@ -1330,10 +1330,7 @@ impl<'a> Lw<'a> {
                     return self.err(line, "算術の型が整数ではない");
                 }
                 // `panics never` の関数でも、正のリテラルでの `/` `%` は溢れも 0 除算も起きない (`x / 2usize`)。
-                let safe_div = matches!(op.as_str(), "/" | "%")
-                    && nname(r) == "Lit"
-                    && st(&nf(r)[0]) == "int"
-                    && parse_int(&nf(r)[1]).is_some_and(|v| v > 0);
+                let safe_div = matches!(op.as_str(), "/" | "%") && pos_int_lit(r);
                 if !safe_div && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
@@ -2481,6 +2478,17 @@ impl<'a> Lw<'a> {
 }
 
 /// 整数リテラルの字句 (接尾辞は取り除かれている。`-` と `0x` を扱う)。
+/// 正の整数リテラルか (`x / 2usize` の除数。溢れも 0 除算も起きない)。下ろし・検査 (E4004)・D5 が同じ判定を使う (段 1b の DV)。
+pub(crate) fn pos_int_lit(r: &V) -> bool {
+    nname(r) == "Lit" && st(&nf(r)[0]) == "int" && parse_int(&nf(r)[1]).is_some_and(|v| v > 0)
+}
+
+/// TAST の `Lit` の文字列 (`int:2:u32` の形。構文木の Lit の欄を `:` でつないだもの) が正の整数リテラルか。
+pub(crate) fn pos_int_lit_text(s: &str) -> bool {
+    let mut f = s.split(':');
+    f.next() == Some("int") && f.next().is_some_and(|t| parse_int(&V::S(t.to_string())).is_some_and(|v| v > 0))
+}
+
 fn parse_int(v: &V) -> Option<i128> {
     let s = match v {
         V::N(s) | V::S(s) => s.replace('_', ""),
