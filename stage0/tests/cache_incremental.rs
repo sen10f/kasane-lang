@@ -2161,6 +2161,7 @@ fn check_cache_key_includes_ksn_2a_and_shadow_lines_survive_warm_cache() {
     assert_ne!(s_off, slots(), "KSN_2A を変えても同じ鍵で前の結果を使った");
     let (j2, n2) = d2a();
     assert_eq!(j1, j2);
+    assert!(n1 > 0, "影の行が出ない");
     assert_eq!(n1, n2, "温まったキャッシュで影の行の数が変わった");
     let (rc, out, err) = check_cached_env(&t.0, &on);
     let err: String = err.lines().filter(|l| !l.starts_with("D2A\t")).map(|l| format!("{}\n", l)).collect();

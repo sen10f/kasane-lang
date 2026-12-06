@@ -5836,3 +5836,34 @@ fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
         assert!(o.status.code() == Some(1) && out.contains("E9040"), "{}: {}", name, out);
     }
 }
+
+/// 段 2a の EF2: `KSN_2A=shadow` の影の行 (D2A) が、細分化 8 章の例の版 2 の葉と出るはずの符号を出す。check の出力は変えない。
+#[test]
+fn shadow_v2_leaves_follow_the_examples_of_the_design() {
+    let src = "static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub\n\n\
+fn t.hits(a: &core.sync.AtomicU64) -> u64 uses [] panics never\n    a.load(core.sync.Ordering.SeqCst)\nend t.hits\n\n\
+fn t.lines(f: &mut std.fs.File, out: &mut std.vec.Vec<u8>) -> Result<usize, std.io.Error> uses [alloc, io.fs] panics never\n    std.fs.read_to_end(f, out)\nend t.lines\n\n\
+fn t.arg() -> Result<&'static str, std.io.Error> uses [env] panics never\n    match std.env.arg(1usize) {\n        Some(s) => Ok(s)\n        None => Err(std.io.Error { kind: std.io.ErrorKind.InvalidInput, code: 0i32 })\n    }\nend t.arg\n\n\
+fn t.wc() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs] panics never\n    let path = t.arg()?\n    let mut buf = std.vec.Vec.new()\n    let got = with mut f = std.fs.open(path)? close core.mem.drop(f.close()) {\n        t.lines(&mut f, &mut buf)\n    }\n    let _n = got?\n    std.io.print_line(\"x\")?\n    Ok(())\nend t.wc\n\n\
+fn t.spin() -> () uses [thread] panics never\n    std.thread.yield_now()\nend t.spin\n\n";
+    let t = Tmp::new("shadow_v2", &main_wrap(src, ""));
+    let off = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    let on = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
+    assert_eq!(text(&off.stdout), text(&on.stdout), "影は check の出力を変えない");
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stdout));
+    assert!(!text(&off.stderr).contains("D2A\t"), "切では影の行を出さない");
+    let err = text(&on.stderr);
+    let row = |f: &str| {
+        let l = err.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some(f)).unwrap_or_else(|| panic!("{} の行が無い:\n{}", f, err));
+        let c: Vec<&str> = l.split('\t').collect();
+        (c[3].to_string(), c[4].to_string())
+    };
+    // wc は [alloc, env.args, io.console.out, io.fs.read] (File.read の io.handle は io.fs.read が含む)。書いた親は E4032。
+    assert_eq!(row("t.wc"), ("alloc,env.args,io.console.out,io.fs.read".into(), "E4032,E4032,E4032".into()));
+    // File を受ける関数は [io.handle]。
+    assert_eq!(row("t.lines"), ("alloc,io.handle".into(), "E4032".into()));
+    // `&AtomicU64` を読むだけの関数は [state] で、`uses []` には state が足りない (E4001)。
+    assert_eq!(row("t.hits"), ("state".into(), "E4001".into()));
+    // 版 2 の葉 thread を書いたが、yield_now は葉を持たないので広い (E4025)。
+    assert_eq!(row("t.spin"), ("".into(), "E4025".into()));
+}

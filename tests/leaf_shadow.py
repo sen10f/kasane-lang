@@ -7,7 +7,7 @@
 一時パッケージにする)、stage0/tests/data/linear_ok の入力 (1 本ずつ一時パッケージにする)。
 検査器が `KSN_2A=shadow` のとき stderr に出す `D2A<TAB>ファイル<TAB>鍵<TAB>版 2 の葉<TAB>符号,符号..` の行を読む。
 1 つの関数は群の中で 1 回だけ数える。符号は関数ごとに 1 つずつ数え、`functions` は行の出た関数の数、`clean` は
-そのうち出るはずの符号が無い関数の数。E4033 (未知の名前) は、候補が 1 つに決まるもの (`E4033=1`) と決まらないもの
+そのうち出るはずの符号が無い関数の数、`uncertain` は版 2 の葉が決まらない (`?`) 関数の数 (名前の検査の符号だけが出る)。E4033 (未知の名前) は、候補が 1 つに決まるもの (`E4033=1`) と決まらないもの
 (`E4033=0`) に分けて数える (Q25 の材料)。
 
 run_tests.py には入れない (版 2 を既定にする EF4 で消す)。WSL の ksn を Windows の Python から呼ぶときは
@@ -38,7 +38,7 @@ def parse(err):
     for ln in err.splitlines():
         f = ln.split('\t')
         if len(f) == 5 and f[0] == 'D2A':
-            out[(f[1], f[2])] = [x for x in f[4].split(',') if x]
+            out[(f[1], f[2])] = [x for x in f[4].split(',') if x] + (['?'] if f[3] == '?' else [])
     return out
 
 
@@ -65,10 +65,10 @@ def single(name, src, tmp, pkg='t'):
 def count(found):
     c = collections.Counter(functions=len(found))
     for codes in found.values():
-        if not codes:
+        if not [x for x in codes if x != '?']:
             c['clean'] += 1
         for x in codes:
-            c[x] += 1
+            c['uncertain' if x == '?' else x] += 1
     return dict(sorted(c.items()))
 
 

@@ -297,6 +297,10 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         };
         out.push(mk("E4025", format!("{}: declared `{}` but the body has `{}` ({} must be exactly the body's effects, not wider); write `{}`", d.name, have, want, why, want)));
     }
+    // 段 2a の影 (`KSN_2A=shadow`): 版 2 の葉の推論の行を stderr に出すだけで、診断は変えない (leaves_v2.rs)。
+    if crate::rule2a::shadow() {
+        crate::leaves_v2::shadow(p, user, tast);
+    }
     out
 }
 
