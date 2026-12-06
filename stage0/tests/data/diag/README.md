@@ -4,7 +4,7 @@
 
 - **explain**: `ksn explain <コード>` が説明を返すこと (全件 ○)。
 - **diag**: `stage0/tests/data/diag/<コード>.ksnl` のケース。`check_diag.rs` の `diagnostics_each_case_reports_its_code` が、各ファイルを一時パッケージの `src/t.ksnl` に置いて `ksn check --json` がそのコードで失敗することを確かめる。
-- **仕様**: `Kasane 簡易仕様書.md` にコードが載っていること。
+- **仕様**: `spec/language.md` にコードが載っていること。
 
 2026-11-15 の点検で追加したケース: 37 件 (表の「追加」)。未作成は 31 件 (理由を備考に書く)。
 

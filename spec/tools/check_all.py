@@ -8,6 +8,7 @@
 5. 生成物のドリフト
 6. 保証の台帳 (spec/guarantees.toml の試験の名前が実在する)
 7. KIR の検査が名前の前置きで免除しない (F3d)
+8. 「仕様 n.m」の参照が spec/language.md の節を指す (D1)
 """
 import glob
 import os
@@ -139,6 +140,10 @@ lo, hi = src.index('fn note_union('), src.index('/// 記憶域の命令を全部
 names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src[lo:hi])
 names += [p for p in files('../stage0/src/**/*.rs') if 'exempt_uses' in open(p, encoding='utf8').read()]
 step('kir: the verifier exempts no callee or caller by a name prefix', not names, ', '.join(names))
+
+# 8. 「仕様 n.m」の参照が spec/language.md の実在する節を指す (段 0 の D1)
+rc, out = run(['tools/spec_refs.py'])
+step('spec: every "仕様 n.m" reference points to a section of spec/language.md', rc == 0, only('FAIL', out, rc))
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')

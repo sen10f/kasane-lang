@@ -15,7 +15,7 @@
 | `spawn` の失敗 | `Err(SpawnError)` でクロージャを返す (`natives.rs:817`) | panic `spawn failed: ..` (101) | 同左 | 同左 | — | — | 要確認 | 木と同じ |
 | チャネル・`Mutex` | ok | ok | ok | ok (`kir_lower_chan.rs`・`kir_lower_sync.rs`) | 未対応 | 未対応 (スレッドと同じ理由) | ok | ok |
 | `block_on` | ok | ok | ok | ok | 未対応 | ok (単一スレッド) | ok | 要確認 |
-| `block_on_threads` | ok (取り消しは次の中断点) | ok | 要確認 | ok | 未対応 | 未対応 | 要確認 | 要確認 |
+| `block_on_threads` | ok (取り消しは次の中断点) | ok | 要確認 | ok (実スレッドは Linux のターゲットだけ。ほかは呼んだスレッドの上だけで走る、`kir_llvm.rs:304`) | 未対応 | 未対応 | 要確認 | 要確認 |
 | テストの `?` (Err/None で失敗) | ok | ok (理由を自前で出す) | — | ok (`ksn test --both`) | — | — | ok (`_exec --test`) | — |
 | FFI・`[native]` | ok (`ffi_interp.rs`) | ok | 要確認 | ok | 未対応 (E9040 `cli.rs:4938`) | E9040 (`cli.rs:4934`) | 要確認 | 要確認 |
 | `std.tls` | ok (`net.rs`。記述子は実 fd) | ok | 要確認 | ok | 未対応 | 未対応 | 要確認 | 要確認 |

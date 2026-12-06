@@ -44,6 +44,7 @@
 
 ### 信頼の変換 段 0 (基準線と台帳)
 
+- D1: 言語仕様を作り直して `spec/language.md` に入れ、正本にした (利用者の決定 2026-12-06。英語版は段 3 の後)。旧い仕様書の章立て (1〜10 章) を保ち、各章を今の実装と照らして書き直し、確認役の指摘 27 件を当てた。`spec/tools/spec_refs.py` (check_all.py の 8 番目) が、リポジトリの「仕様 n.m」の参照がすべて spec/language.md の見出しを指すかを照らす (今は 214 件)。`tests/doc_examples.py` は既定で spec/language.md の例も ksn で検査する。
 - 保証 G1〜G10 の台帳 `spec/guarantees.toml` を置き、`spec/tools/check_guarantees.py` (check_all.py から呼ぶ) が、各行の試験の名前が実在する `#[test]` の関数かを照らす。
 - D5 が決まらないで黙る件数を理由ごとに数える隠しの環境変数 `KSN_D5_STATS=1` を足し (判定は変えない)、`tests/uncertain_floor.py` が `tests/uncertain_floor.json` の下限を超えないかを run_tests.py で照らす (stdlib 50・apps 31・ui 48・selfhost 0・examples 47 関数)。
 - E1 に io.fs・io.net・thread・time・process を使う課題を 6 本足した (fs_append・fs_count_lines・net_loopback・thread_sum・time_sleep・process_status)。FFI の課題は評価の kasane.toml が `[unsafe] modules` を持たないので保留。
