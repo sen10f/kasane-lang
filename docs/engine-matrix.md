@@ -11,7 +11,7 @@
 | 関数値・関数ポインタ | ok | ok | ok | ok | 未対応 | ok | ok | ok |
 | 総称 (単相化) | ok | ok | ok | ok (`kir_lower_mono.rs`) | 未対応 | ok | ok | ok |
 | トレイトオブジェクト | ok | ok | ok | ok (`kir_lower_dyn.rs`) | 未対応 | ok | ok | ok |
-| `spawn` / `join` | ok | ok | ok | ok | 未対応 | 未対応 (`kir_llvm.rs:566`、E9040) | ok | ok |
+| `spawn` / `join` | ok (同じプロセスのスレッドを相手に待つ入出力は止まる。`docs/known-limitations.md`) | ok (協調。待つ入出力の中では切り替わらない。同左) | ok | ok | 未対応 | 未対応 (`kir_llvm.rs:566`、E9040) | ok | ok |
 | `spawn` の失敗 | `Err(SpawnError)` でクロージャを返す (`natives.rs:817`) | panic `spawn failed: ..` (101) | 同左 | 同左 | — | — | 要確認 | 木と同じ |
 | チャネル・`Mutex` | ok | ok | ok | ok (`kir_lower_chan.rs`・`kir_lower_sync.rs`) | 未対応 | 未対応 (スレッドと同じ理由) | ok | ok |
 | `block_on` | ok | ok | ok | ok | 未対応 | ok (単一スレッド) | ok | 要確認 |
@@ -19,6 +19,7 @@
 | テストの `?` (Err/None で失敗) | ok | ok (理由を自前で出す) | — | ok (`ksn test --both`) | — | — | ok (`_exec --test`) | — |
 | FFI・`[native]` | ok (`ffi_interp.rs`) | ok | 要確認 | ok | 未対応 (E9040 `cli.rs:4938`) | E9040 (`cli.rs:4934`) | 要確認 | 要確認 |
 | `std.tls` | ok (`net.rs`。記述子は実 fd) | ok | 要確認 | ok | 未対応 | 未対応 | 要確認 | 要確認 |
+| std の取っ手の記述子の解放 (G11) | 要確認 | ok (Linux。記述子の上限 40 の繰り返しの試験。G11 の tests) | 要確認 | ok (Linux。同左) | 未対応 | 未対応 | 要確認 | 要確認 |
 | `std.net` の非同期 (`accept_async` ほか) | ok | ok | 要確認 | ok (`kir_lower_net.rs`) | 未対応 | 未対応 (`kir_llvm.rs:569`) | 要確認 | 要確認 |
 | 大きな配列 | ok | ok (領域の余白あり、`ulimit -v` で縮む) | ok | ok | 部分集合 | ok | ok | ok |
 | `char` の Debug | ok | ok | ok | ok | — | ok | ok | ok |

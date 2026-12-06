@@ -3004,10 +3004,137 @@ fn kir_own_linearity_agreement_floor() {
     eprintln!("kir own (unsound): checked {} agree {} kir_reject {}; correct code checked {} false positives {:?}", checked, agree, kir_reject, ok_checked, fps);
     assert!(fps.is_empty(), "KIR linearity false positives on correct code:\n{}", fps.join("\n"));
     // 下限 (現在値。下げない): 検査できた不正・一致・KIR の拒否・正しいコードの検査数。
-    assert!(checked >= 223, "KIR (own) checked only {} unsound programs", checked);
-    assert!(agree >= 181, "agreement dropped to {}", agree);
-    assert!(kir_reject >= 59, "KIR (own) rejects only {}", kir_reject);
-    assert!(ok_checked >= 130, "only {} correct programs were checked by the KIR linearity", ok_checked);
+    assert!(checked >= 670, "KIR (own) checked only {} unsound programs", checked);
+    assert!(agree >= 587, "agreement dropped to {}", agree);
+    assert!(kir_reject >= 87, "KIR (own) rejects only {}", kir_reject);
+    assert!(ok_checked >= 205, "only {} correct programs were checked by the KIR linearity", ok_checked);
+}
+
+/// G11 (段 1c の H2): 台帳の `[handles].linear` の型ごとに、`self` を値で受けるメソッドを spec/stdlib/std の .sig と .ksnl から並べ、
+/// どれも KIR の所有の注釈で消費になることを確かめる。手本が無いメソッドがあれば落ちる (.sig に足したらここにも足す)。
+/// 各手本は 1 回の消費で `kir-borrowck: checked` (E3002・E3003 なし)、2 回の消費の写しで E3002 になる。
+#[test]
+fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
+    let toml = fs::read_to_string(root().join("spec/guarantees.toml")).unwrap();
+    let line = toml.lines().find(|l| l.starts_with("linear = [")).expect("[handles].linear");
+    let linear: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+    assert!(linear.len() >= 11, "{:?}", linear);
+    let mut methods: Vec<String> = vec![];
+    let std_dir = root().join("spec/stdlib/std");
+    let mut files: Vec<PathBuf> = fs::read_dir(&std_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "sig" || x == "ksnl")).collect();
+    files.sort();
+    for p in files {
+        for l in fs::read_to_string(&p).unwrap().lines() {
+            let Some(rest) = l.strip_prefix("fn ") else { continue };
+            let name = &rest[..rest.find(['[', '(']).unwrap_or(rest.len())];
+            let Some((ty, _)) = name.rsplit_once('.') else { continue };
+            if linear.contains(&ty) && rest[name.len()..].split_once("(self: ").is_some_and(|(g, s)| !g.contains('(') && !s.starts_with('&')) {
+                methods.push(name.to_string());
+            }
+        }
+    }
+    let open = |u: &str, o: &str| format!("fn t.main() -> () uses [{u}] panics never\n    match {o} {{\n        Ok(h) => {{\n@C@        }}\n        Err(_e) => core.mem.drop(_e)\n    }}\nend t.main\n");
+    let close = "            core.mem.drop(h.close())\n";
+    let cmd = |u: &str, pre: &str| format!("fn t.main() -> () uses [{u}] panics never\n    let h = std.process.Command.new(\"/bin/true\")\n{pre}@C@end t.main\n");
+    // (メソッド, 手本の本体 (`@C@` が消費の行), 消費の行)
+    let samples: Vec<(&str, String, &str)> = vec![
+        ("std.fs.Dir.close", open("io.fs", "std.fs.Dir.open(\".\")"), close),
+        ("std.fs.File.close", open("io.fs", "std.fs.open(\"x\")"), close),
+        ("std.fs.WriteDir.close", open("io.fs", "std.fs.WriteDir.open(\".\")"), close),
+        ("std.net.TcpListener.close", open("io.net", "std.net.listen(\"127.0.0.1:0\")"), close),
+        ("std.net.TcpStream.close", open("io.net", "std.net.connect(\"127.0.0.1:1\")"), close),
+        ("std.net.UdpSocket.close", open("io.net", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
+        ("std.tls.TlsStream.close", open("alloc, io.fs, io.net", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
+        ("std.tls.TlsAcceptor.close", open("alloc, io.fs", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
+        (
+            "std.process.Child.wait",
+            "fn t.main() -> () uses [process] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
+            "            core.mem.drop(h.wait())\n",
+        ),
+        ("std.process.Command.cancel", cmd("process", ""), "    h.cancel()\n"),
+        ("std.process.Command.spawn", cmd("process", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
+        ("std.process.Command.output", cmd("alloc, process", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
+        (
+            "std.thread.JoinHandle.join",
+            "fn t.main() -> () uses [alloc, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
+            "            let _n = h.join()\n",
+        ),
+    ];
+    let missing: Vec<&String> = methods.iter().filter(|m| !samples.iter().any(|(s, _, _)| s == m)).collect();
+    assert!(missing.is_empty(), "値で受ける取っ手のメソッドに手本が無い: {:?}", missing);
+    for t in &linear {
+        assert!(methods.iter().any(|m| m.rsplit_once('.').unwrap().0 == *t), "{} に値で受けるメソッドが無い", t);
+    }
+    fn own_codes(dir: &Path) -> Option<Vec<String>> {
+        let cache = scratch::Scratch::at(format!("ksn_kirown_sig_cache_{}", std::process::id()));
+        let o = run_with_env(&["check", "--json"], dir, &[("KSN_BORROWCK", "kir,own"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
+        text(&o.stderr).lines().find_map(|l| l.strip_prefix("kir-borrowck: checked").map(|r| r.split_whitespace().flat_map(|w| w.split(',')).filter(|c| !c.is_empty()).map(String::from).collect()))
+    }
+    let jobs: Vec<(String, usize, String)> = samples.iter().flat_map(|(m, src, c)| [1, 2].map(|n| (m.to_string(), n, src.replace("@C@", &c.repeat(n))))).collect();
+    let res = par_map(&jobs, |(m, n, src)| {
+        let t = Tmp::new_strict(&format!("kirown_sig_{}_{}", m.replace('.', "_"), n), src);
+        own_codes(&t.0)
+    });
+    for ((m, n, _), r) in jobs.iter().zip(res) {
+        let k = r.unwrap_or_else(|| panic!("{} ({} 回) が KIR に下ろせない", m, n));
+        let lin: Vec<&String> = k.iter().filter(|c| *c == "E3002" || *c == "E3003").collect();
+        if *n == 1 {
+            assert!(lin.is_empty(), "{} の 1 回の消費が {:?} になった", m, k);
+        } else {
+            assert!(lin.iter().any(|c| *c == "E3002"), "{} の 2 回の消費が E3002 にならない: {:?}", m, k);
+        }
+    }
+}
+
+/// G11 (段 1c の H8): 線形のコーパス (`unsound/linear_*` と `linear_ok/`) を `KSN_BORROWCK=kir,own` で回し、KIR の線形性 (E3002・E3003)
+/// と TAST の線形性が食い違うファイルの一覧を `data/kir_own_disagree.txt` に固定する。一覧は下げるだけ: 新しい食い違いも、
+/// 食い違わなくなったのに一覧に残る行も落とす (直したら行を消す)。KIR に下ろせた数の下限を持ち、`linear_ok/` の誤検出は 0 を保つ。
+#[test]
+fn kir_own_linear_corpus_disagreement_floor() {
+    fn own_codes(dir: &Path) -> Option<Vec<String>> {
+        let cache = scratch::Scratch::at(format!("ksn_kirown_dis_cache_{}", std::process::id()));
+        let o = run_with_env(&["check", "--json"], dir, &[("KSN_BORROWCK", "kir,own"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
+        text(&o.stderr).lines().find_map(|l| l.strip_prefix("kir-borrowck: checked").map(|r| r.split_whitespace().flat_map(|w| w.split(',')).filter(|c| !c.is_empty()).map(String::from).collect()))
+    }
+    let lin = |cs: &[String]| cs.iter().any(|c| c == "E3002" || c == "E3003");
+    let mut files: Vec<(String, PathBuf)> = sorted_ksnl("unsound")
+        .into_iter()
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("linear_"))
+        .map(|p| (format!("unsound/{}", p.file_stem().unwrap().to_string_lossy()), p))
+        .collect();
+    files.extend(sorted_ksnl("linear_ok").into_iter().map(|p| (format!("linear_ok/{}", p.file_stem().unwrap().to_string_lossy()), p)));
+    let res = par_map(&files, |(label, p)| {
+        let t = Tmp::new(&format!("kirown_dis_{}", label.replace('/', "_")), &fs::read_to_string(p).unwrap());
+        own_codes(&t.0).map(|k| (lin(&k), lin(&codes(&text(&run(&["check", "--json"], &t.0).stdout)))))
+    });
+    let (mut lowered_uns, mut lowered_ok) = (0, 0);
+    let mut disagree: Vec<String> = vec![];
+    let mut fps: Vec<String> = vec![];
+    for ((label, _), r) in files.iter().zip(res) {
+        let Some((k, ast)) = r else { continue };
+        if label.starts_with("unsound/") {
+            lowered_uns += 1;
+        } else {
+            lowered_ok += 1;
+            if k {
+                fps.push(label.clone());
+            }
+        }
+        if k != ast {
+            disagree.push(format!("{}\t{}\t{}", label, if k { "kir" } else { "-" }, if ast { "tast" } else { "-" }));
+        }
+    }
+    let list_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/kir_own_disagree.txt");
+    let listed: Vec<String> = fs::read_to_string(&list_path).unwrap().lines().filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
+    let new: Vec<&String> = disagree.iter().filter(|d| !listed.contains(d)).collect();
+    let stale: Vec<&String> = listed.iter().filter(|d| !disagree.contains(d)).collect();
+    eprintln!("kir own (linear corpus): lowered unsound {} linear_ok {}; disagree {}", lowered_uns, lowered_ok, disagree.len());
+    assert!(fps.is_empty(), "linear_ok の KIR の誤検出: {:?}", fps);
+    assert!(new.is_empty(), "一覧に無い食い違い (KIR と TAST の線形性を合わせる。一覧には足さない):\n{}", new.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    assert!(stale.is_empty(), "食い違わなくなった (data/kir_own_disagree.txt から消す):\n{}", stale.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    // 下限 (H0 の値。下げない): KIR に下ろせた unsound/linear_* と linear_ok/ の数。
+    assert!(lowered_uns >= 84, "KIR に下ろせた unsound/linear_* が {} 本に減った", lowered_uns);
+    assert!(lowered_ok >= 160, "KIR に下ろせた linear_ok/ が {} 本に減った", lowered_ok);
 }
 
 /// 第 5 段 (計測): AST の借用・線形の検査を外し、KIR の検査だけ (隠しの切り替え `KSN_BORROWCK=kir-only`) で見る。

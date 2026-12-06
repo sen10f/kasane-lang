@@ -3,6 +3,8 @@
 //! 情報は開いた記述子から取ること (パスを引き直さない) を、木走査 (`ksn run`) と LLVM の debug のネイティブで確かめる。
 //! 一時パッケージは `std::env::temp_dir()` の下に作り、解体する (他の試験のものには触れない)。
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -421,4 +423,12 @@ fn write_dir_is_a_separate_linear_type_that_cannot_be_forged() {
         assert_ne!(o.status.code(), Some(0), "{}: 通ってしまった\n{}", name, log);
         assert!(log.contains(code), "{}: {} が出ない\n{}", name, code, log);
     }
+}
+
+/// G11 (段 1c の H4): `Dir` と `WriteDir` を 3000 回開いて閉じ (その下の `File`、根の外への `create_beneath` と無いファイル・
+/// ディレクトリの Err の道を含む)、記述子の上限 40 の下でも VM と debug のネイティブ (退避は失敗) が同じに走りきる (記述子が漏れない)。
+#[cfg(unix)]
+#[test]
+fn dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native() {
+    common::no_descriptor_leak_in_vm_and_native("g11_fd_dir", include_str!("data/g11_fd_dir.ksnl"), &[], "dir ok\n");
 }

@@ -85,3 +85,9 @@ A `const` / `static` initializer that can reach a stateful `static` (a type that
 ## Initializer evaluation and `size_of`
 
 The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, types with an `Option` field, `String`, and others, so an initializer that depends on `size_of` can get a different value on the VM and native code than the one the checker saw. An integer `const` used from a `panics never` function is exempt from the run-time panic check because the checker already evaluated it, so the VM and native code can panic there (the tree walker does not).
+
+## Scope of "no resource leaks" (G11)
+
+- For the OS handles in std (File, Dir, WriteDir, TcpStream, TcpListener, UdpSocket, TlsStream, TlsAcceptor, Child, Command, JoinHandle), the checker requires that every path passes the handle exactly once to a consuming function (`close`, `wait`, and so on). That no descriptor leaks is checked by looping tests under a descriptor limit of 40 on the Linux VM and native code. It is not checked on Windows.
+- A path that ends in a panic, 102, `std.process.exit`, or abort runs neither close nor the wait for a child. The OS reclaims descriptors when the process ends, but an unwaited child, the TLS close_notify, and fsync are not covered. Handles kept on a path that never ends, Stdin, Stdout, Stderr, and handles from a full-trust package or returned by an extern are also out of scope.
+- `std.thread` on the VM runs cooperatively on one OS thread and does not switch to another thread inside blocking I/O such as `accept` or `read`. Blocking I/O whose peer is a thread of the same process (one thread in `accept`, another in `connect`, for example) stays stuck (the same form also gets stuck in the tree walker). It works in native code from `ksn build`.

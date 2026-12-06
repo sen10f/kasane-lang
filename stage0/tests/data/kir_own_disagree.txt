@@ -1,0 +1,36 @@
+# G11 (段 1c の H8): 線形のコーパスで KIR (KSN_BORROWCK=kir,own) と TAST の線形性 (E3002・E3003) が食い違うファイル。
+# 列: ファイル<TAB>KIR が拒むか (kir / -)<TAB>TAST が拒むか (tast / -)。下げるだけ (kir_lower3.rs::kir_own_linear_corpus_disagreement_floor)。
+unsound/linear_assign_field_through_ref	-	tast
+unsound/linear_assign_none_through_ref	-	tast
+unsound/linear_assign_through_ref	-	tast
+unsound/linear_block_on_unconsumed	-	tast
+unsound/linear_closure_fn_not_consumed	-	tast
+unsound/linear_closure_move_capture_never_consumed	-	tast
+unsound/linear_closure_never_called	-	tast
+unsound/linear_discarded_by_wildcard	-	tast
+unsound/linear_dropped_in_option	-	tast
+unsound/linear_fnonce_call_thrice	-	tast
+unsound/linear_fnonce_call_twice	-	tast
+unsound/linear_generic_option_wildcard	-	tast
+unsound/linear_in_tuple_dropped	-	tast
+unsound/linear_match_arm_unconsumed	-	tast
+unsound/linear_partial_field_leak	-	tast
+unsound/linear_partial_pattern_iflet	-	tast
+unsound/linear_partial_pattern_let	-	tast
+unsound/linear_partial_pattern_match	-	tast
+unsound/linear_result_ok_drops_err	kir	-
+unsound/linear_spawn_capture_consumed_on_one_path	-	tast
+unsound/linear_spawn_capture_not_consumed	-	tast
+unsound/linear_stmt_if_else_discard	-	tast
+unsound/linear_stmt_match_discard	-	tast
+unsound/linear_struct_pattern_wild	-	tast
+unsound/linear_task_branch_leak	-	tast
+unsound/linear_task_two_closures	-	tast
+unsound/linear_task_unconsumed	-	tast
+unsound/linear_task_use_after_move	-	tast
+unsound/linear_temp_borrow_method	-	tast
+unsound/linear_temp_field_partial	-	tast
+unsound/linear_temp_field_read	-	tast
+unsound/linear_temp_generic_field	-	tast
+unsound/linear_wild_in_arm	-	tast
+unsound/linear_wild_in_let_tuple	-	tast

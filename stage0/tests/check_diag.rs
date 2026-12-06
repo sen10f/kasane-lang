@@ -3052,6 +3052,14 @@ fn std_fs_does_not_leak_descriptors_in_a_native_loop() {
     }
 }
 
+/// G11 (段 1c の H4): 上の 3000 回の open / close を VM でも記述子の上限 40 の下で走らせる。
+#[cfg(unix)]
+#[test]
+fn std_fs_does_not_leak_descriptors_in_a_vm_loop() {
+    let out = vm_without_descriptor_leak("vm_fs_leak", include_str!("data/native_fs.ksnl"), &[], "fs ok\n");
+    assert!(out.contains("bytes moved in the loop: 18000\n"), "{}", out);
+}
+
 /// ループバックの往復 (ポート 0 で bind、`local_port`、connect、accept、write、read、close、終端の read) と、
 /// connect / accept の繰り返し。
 #[cfg(unix)]
@@ -3074,6 +3082,13 @@ fn std_net_does_not_leak_descriptors_in_a_native_loop() {
     let o = Command::new("sh").args(["-c", "ulimit -n 40 && exec \"$0\"", p.to_str().unwrap()]).current_dir(&bt.0).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).ends_with("net ok\n"), "{}", text(&o.stdout));
+}
+
+/// G11 (段 1c の H4): 上の 600 回の connect / accept を VM でも記述子の上限 40 の下で走らせる。
+#[cfg(unix)]
+#[test]
+fn std_net_does_not_leak_descriptors_in_a_vm_loop() {
+    vm_without_descriptor_leak("vm_net_leak", include_str!("data/native_net.ksnl"), &[], "net ok\n");
 }
 
 /// 閉じたポートへの connect、使用中のポートへの bind、不正なアドレスが、エラー値になる (番号はインタプリタだけで確かめる)。

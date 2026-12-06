@@ -1,0 +1,124 @@
+fn t.cancel_round() -> usize uses [process] panics never
+    let mut c = std.process.Command.new("/bin/echo")
+    c.arg("never runs")
+    c.stdout_piped()
+    c.cancel()
+    1usize
+end t.cancel_round
+
+fn t.kill_round() -> usize uses [process] panics may
+    let mut c = std.process.Command.new("/bin/sleep")
+    c.arg("10")
+    c.stdin_piped()
+    c.stdout_piped()
+    let mut child = match c.spawn() {
+        Ok(v) => v
+        Err(_) => core.panic.panic("spawn sleep failed")
+    }
+    core.mem.drop(child.kill())
+    match child.wait() {
+        Ok(st) => core.check.eq(st.signal, 9i32)
+        Err(_) => core.panic.panic("wait after kill failed")
+    }
+    1usize
+end t.kill_round
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    let mut i = 0usize
+    let mut n = 0usize
+    while i < 300usize {
+        n = n + t.pipe_round() + t.wait_round() + t.kill_round()
+        n = n + t.output_round() + t.cancel_round() + t.missing_round()
+        i = i + 1usize
+    }
+    core.check.eq(n, 2100usize)
+    core.mem.drop(std.io.print_line("process handles ok"))
+    Ok(())
+end t.main
+
+fn t.missing_round() -> usize uses [alloc, process] panics may
+    let mut n = 0usize
+    let mut c = std.process.Command.new("/no/such/ksn-program")
+    c.stdin_piped()
+    c.stdout_piped()
+    c.stderr_piped()
+    match c.spawn() {
+        Ok(child) => {
+            core.mem.drop(child.wait())
+            core.panic.panic("a missing program was spawned")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    let d = std.process.Command.new("/no/such/ksn-program")
+    let mut out = std.vec.Vec.new()
+    let mut er = std.vec.Vec.new()
+    match d.output(&mut out, &mut er) {
+        Ok(_) => core.panic.panic("a missing program ran")
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    n
+end t.missing_round
+
+fn t.output_round() -> usize uses [alloc, process] panics may
+    let mut c = std.process.Command.new("/bin/sh")
+    c.arg("-c")
+    c.arg("printf abc; printf xy >&2")
+    let mut out = std.vec.Vec.new()
+    let mut er = std.vec.Vec.new()
+    match c.output(&mut out, &mut er) {
+        Ok(st) => core.check.eq(st.code, 0i32)
+        Err(_) => core.panic.panic("output failed")
+    }
+    core.check.eq(out.len(), 3usize)
+    core.check.eq(er.len(), 2usize)
+    1usize
+end t.output_round
+
+fn t.pipe_round() -> usize uses [process] panics may
+    let mut c = std.process.Command.new("/bin/cat")
+    c.stdin_piped()
+    c.stdout_piped()
+    c.stderr_piped()
+    let mut child = match c.spawn() {
+        Ok(v) => v
+        Err(_) => core.panic.panic("spawn cat failed")
+    }
+    core.mem.drop(child.write_stdin(b"hello"))
+    core.mem.drop(child.close_stdin())
+    let mut total = 0usize
+    let mut buf = [0u8; 8]
+    loop {
+        match child.read_stdout(&mut buf) {
+            Ok(k) => {
+                if k == 0usize {
+                    break
+                }
+                total = total + k
+            }
+            Err(_) => break
+        }
+    }
+    core.mem.drop(child.wait())
+    core.check.eq(total, 5usize)
+    1usize
+end t.pipe_round
+
+fn t.wait_round() -> usize uses [process] panics may
+    let mut c = std.process.Command.new("/bin/true")
+    c.stdin_piped()
+    c.stdout_piped()
+    c.stderr_piped()
+    let child = match c.spawn() {
+        Ok(v) => v
+        Err(_) => core.panic.panic("spawn true failed")
+    }
+    match child.wait() {
+        Ok(st) => core.check.eq(st.code, 0i32)
+        Err(_) => core.panic.panic("wait failed")
+    }
+    1usize
+end t.wait_round
