@@ -354,7 +354,7 @@ pub(super) fn kind_of(lw: &Lw, t: &Src) -> Option<Kind> {
     crate::s5_meter::count_active("kind.of_src");
     match strip_ref(t) {
         // 要素が所有物 (`Vec<String>`) のときは、要素の型 (集成体 `vec` など) を持つ
-        Src::Named(n, args, _) if is_vecn(n) => Some(Kind::Vec(args.first().and_then(|a| conv(a).or_else(|| lw.conv_t(a)).or_else(|| sig_ty(lw, a).filter(|t| *t == Ty::Ptr))))),
+        Src::Named(n, args, _) if is_vecn(n) => Some(Kind::Vec(args.first().and_then(|a| conv(a).or_else(|| lw.conv_t(a)).or_else(|| sig_ty(lw, a).filter(|t| t.is_ptr()))))),
         Src::Named(n, _, _) if n == STRING => Some(Kind::String),
         Src::Prim(s) if s == "str" => Some(Kind::Str),
         // 要素が所有物 (`String` など、集成体) のときも要素の型を持つ。`as_slice()` の一時値
@@ -530,7 +530,7 @@ pub(super) fn size_of(t: Ty) -> Option<u32> {
         Ty::I8 | Ty::U8 | Ty::Bool => 1,
         Ty::I16 | Ty::U16 => 2,
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
-        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr => 8,
+        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr | Ty::FnPtr(_) => 8,
         Ty::I128 | Ty::U128 => 16,
         _ => return None,
     })

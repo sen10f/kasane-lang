@@ -5925,6 +5925,17 @@ fn t.main() -> () uses [io.console] panics never\n    let mut a = t.A {\n       
     let o = run(&["kir", "t.main"], &t2.0);
     let all = text(&o.stdout) + &text(&o.stderr);
     assert!(all.contains("t.use_it<t.A> の uses io.console が呼び出し元にない"), "{}", all);
+    // E を 2 つの境界が共有し、片方の実引数が型パラメータの値なら、具体的な型の impl から E が当てはまっても決まらない
+    // (型パラメータの値の impl の効果は数えていない。D5 は effect-var-callee-type-param で黙る)。
+    let two = format!(
+        "{}\nfn t.both[R: linear + std.io.Read<[E]>, Q: linear + std.io.Read<[E]>, E: uses](r: &mut R, q: &mut Q) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    let x = match r.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    let y = match q.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    x.wrapping_add(y)\nend t.both\n\n\
+fn t.via[Q2: linear + std.io.Read<[io.console]>](a: &mut t.A, q: &mut Q2) -> usize uses [io.console] panics never pub\n    t.both(a, q)\nend t.via\n",
+        src
+    );
+    let t3 = Tmp::new_strict("bound_eff_param", &two);
+    let c = run_with_env(&["check"], &t3.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    assert!(text(&c.stderr).lines().any(|l| l.starts_with("D5U\t") && l.contains("t.via") && l.contains("effect-var-callee-type-param")), "{}", text(&c.stderr));
 }
 
 /// 段 2a の EF10: extern に効果の欄 `uses .. panics ..` を書ける。欄のある extern を呼ぶ関数の効果は宣言から推移し

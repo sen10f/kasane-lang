@@ -18,7 +18,38 @@ pub const VERSION_LINE: &str = "kir 1";
 /// 値番号 (関数の中で一意の SSA 名。テキストでは `%n`)。
 pub type VId = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `Ty`・`Pointee` の比較 (`==`) は関数値の署名の添字を見ない (`fn#1 == fn#2`。`Option`・`Result`・参照の中も同じ)。
+/// 表現はどれも番地の語なので、下ろしと verify の型の照合は EF8 の前の `ptr` どうしと同じに通す。
+/// 署名で照らすのは `calli` (値の型の署名)・`fnaddr` (呼び先の効果 ⊆ 署名)・関数値どうしの `bitcast` (広げる向き) で、
+/// どれも添字を直に比べる。`Pay` の比較は intern のため添字まで見る (`Pay::like` が添字を見ない比較)。
+impl PartialEq for Ty {
+    fn eq(&self, o: &Ty) -> bool {
+        match (*self, *o) {
+            (Ty::FnPtr(_), Ty::FnPtr(_)) => true,
+            (Ty::Ref(m, p), Ty::Ref(n, q)) => m == n && p == q,
+            (Ty::Opt(p), Ty::Opt(q)) => p.like(q),
+            (Ty::Res(a, b), Ty::Res(c, d)) => a.like(c) && b.like(d),
+            (Ty::Agg(i), Ty::Agg(j)) => i == j,
+            // 残りは中身の無い型どうし (中身のある型と無い型は種類が違う)。
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+}
+impl Eq for Ty {}
+
+impl PartialEq for Pointee {
+    fn eq(&self, o: &Pointee) -> bool {
+        match (*self, *o) {
+            (Pointee::FnPtr(_), Pointee::FnPtr(_)) => true,
+            (Pointee::Opt(p), Pointee::Opt(q)) => p.like(q),
+            (Pointee::Agg(i), Pointee::Agg(j)) => i == j,
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+}
+impl Eq for Pointee {}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Ty {
     I8,
     I16,
@@ -54,7 +85,7 @@ pub enum Ty {
 
 /// 参照の指す先。整数・浮動小数・bool・集成体 (unit・ptr・参照・Option・Result は入れない)。`Ty::Ref` の中身。
 /// 値はバイト記憶のアドレス。指す先の配置は集成体なら型表のとおり、スカラーなら幅のとおり (設計_KIR.md 10.10)。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Pointee {
     I8,
     I16,
@@ -208,6 +239,17 @@ pub const TAG_BIT: i128 = 1 << 64;
 pub const PAY_MASK: i128 = (1 << 64) - 1;
 
 impl Pay {
+    /// 関数値の署名の添字を見ない比較 (`Ty` の `==` と同じ)。
+    pub fn like(self, o: Pay) -> bool {
+        match (self, o) {
+            (Pay::FnPtr(_), Pay::FnPtr(_)) => true,
+            (Pay::Opt(a), Pay::Opt(b)) => a.like(*b),
+            (Pay::Res(a, b), Pay::Res(c, d)) => a.like(*c) && b.like(*d),
+            (Pay::Agg(i), Pay::Agg(j)) => i == j,
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+
     pub fn ty(self) -> Ty {
         match self {
             Pay::I8 => Ty::I8,
@@ -2734,7 +2776,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if matches!(i.ty, Ty::Opt(_)) && *v != 0 {
                             return Err("Option の定数は none (0) だけ".into());
                         }
-                        if i.ty == Ty::Ptr && *v != 0 {
+                        if i.ty.is_ptr() && *v != 0 {
                             return Err("ポインタの定数は null (0) だけ".into());
                         }
                     }
@@ -2925,7 +2967,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Borrow { a, .. } => {
-                        if ty_of(*a)? != i.ty || !matches!(i.ty, Ty::Ptr | Ty::Ref(..)) {
+                        if ty_of(*a)? != i.ty || !(i.ty.is_ptr() || i.ty.is_ref()) {
                             return Err("borrow は ptr / 参照を同じ型で複製するだけのはず".into());
                         }
                     }
@@ -2956,7 +2998,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     Op::Carry { a, b } => {
                         let ta = ty_of(*a)?;
                         ty_of(*b)?;
-                        if !(ta.is_ref() || ta == Ty::Ptr) || i.ty != Ty::Unit {
+                        if !(ta.is_ref() || ta.is_ptr()) || i.ty != Ty::Unit {
                             return Err("carry は参照 (a) と値 (b) を取り、結果は unit のはず".into());
                         }
                     }

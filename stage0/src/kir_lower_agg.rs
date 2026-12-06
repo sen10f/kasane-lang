@@ -358,7 +358,7 @@ impl AggTab {
             // 固定長配列 `[T; N]` (N は定数): 要素を隙間なく並べた集成体 (`layout c` の欄・`extern` の構造体の中身など)。
             Src::Array(elem, Some(n)) => {
                 let et = self.lower_ty(p, file, elem)?;
-                if !(et.is_int() || et.is_float() || matches!(et, Ty::Bool | Ty::Ptr | Ty::Agg(_))) || self.owns_heap(et) {
+                if !(et.is_int() || et.is_float() || et.is_ptr() || matches!(et, Ty::Bool | Ty::Agg(_))) || self.owns_heap(et) {
                     return Err(format!("{} は未対応 (配列の要素は所有物を持たない値だけ)", show(t)));
                 }
                 let n = u32::try_from(*n).map_err(|_| format!("{} は長すぎる", show(t)))?;

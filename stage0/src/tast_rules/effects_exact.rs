@@ -130,7 +130,6 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     if bound {
                         a.uses.extend(beff.into_values().flatten());
                     }
-                    let var = var && !bound;
                     if var && closure_arg(args) {
                         a.uncertain.insert("effect-var-callee-fn-value");
                     }
@@ -139,7 +138,8 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         a.uncertain.insert("explicit-targs");
                         a.why = format!("explicit targs line {}", e.line);
                     }
-                    if var && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
+                    // 境界から当てはまったときは、この判定だけを外す (明示型引数・関数値・型パラメータの値は、境界の impl のほかに実体を決めうるので残す)。
+                    if var && !bound && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
                         a.uncertain.insert("effect-var-callee");
                         a.why = format!("effect var callee {} line {}", c.name, e.line);
                     }
@@ -338,7 +338,6 @@ pub fn impl_exact(d: &Def, tu: &Option<Vec<String>>, tp: &Option<String>) -> Opt
     Some(format!("{}: an `impls` method must declare the effects promised by the `impl` line (`{}`); write `{}`", d.name, header(&u, may), header(&u, may)))
 }
 
-/// 引数 `name` の型が `F: core.ops.Fn<Args, R, E, P>` 境界を持つ型パラメータなら、境界の効果実引数 (`uses`、`panics` の `may` か `None` = 変数)。
 /// 呼び先 `c` の型パラメータ (引数の型が `T`・`&T`・`&mut T` のもの) → 渡した値の型の FQN。メソッドの形 (`args` が受け手を含まない)
 /// は先頭の `self` を飛ばして並べる。
 fn arg_type_names(c: &Def, args: &[TExpr]) -> std::collections::HashMap<String, String> {
@@ -359,6 +358,7 @@ fn arg_type_names(c: &Def, args: &[TExpr]) -> std::collections::HashMap<String, 
     out
 }
 
+/// 引数 `name` の型が `F: core.ops.Fn<Args, R, E, P>` 境界を持つ型パラメータなら、境界の効果実引数 (`uses`、`panics` の `may` か `None` = 変数)。
 fn param_bound_effects(d: &Def, name: &str) -> Option<(Vec<String>, Option<bool>)> {
     use crate::check::{items, st, tag, tel};
     let (_, t) = d.params.iter().find(|(n, _)| n == name)?;

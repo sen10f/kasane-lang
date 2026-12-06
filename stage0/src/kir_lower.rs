@@ -2187,6 +2187,15 @@ impl<'a> Lw<'a> {
                 } else {
                     v
                 };
+                // `let g: fn() uses [io] = t.quiet`: 注釈の関数値の型 (広い署名) に広げて、枠も注釈の署名で持つ。
+                let ann = from_v(&f[2], &Default::default());
+                let v = match (&ann, self.vty(v)) {
+                    (Src::Closure { .. }, Ty::FnPtr(_)) => match coll::sig_ty(self, &ann) {
+                        Some(tt) => self.coerce_fn(v, tt),
+                        None => v,
+                    },
+                    _ => v,
+                };
                 let t = self.vty(v);
                 let moved = coll::guard_of_path(self, &f[3]);
                 coll::bind_owned(self, &name, v, t);
@@ -2195,7 +2204,8 @@ impl<'a> Lw<'a> {
                 coll::after_let(self, &name, &f[3])?;
                 // `let mut g = t.f`: 代入されうる関数値は、静的な種類ではなくアドレスを持つ局所にする。
                 if matches!(f.get(1), Some(V::B(true))) && matches!(t, Ty::FnPtr(_)) && coll::is_fn_item(self, &f[3]) {
-                    if let (Some(sl), Some(ft @ Src::Closure { .. })) = (self.lookup(&name), coll::table_ty(self, &f[3])) {
+                    let ft = if matches!(ann, Src::Closure { .. }) { Some(ann.clone()) } else { coll::table_ty(self, &f[3]) };
+                    if let (Some(sl), Some(ft @ Src::Closure { .. })) = (self.lookup(&name), ft) {
                         self.coll.kinds.remove(&sl);
                         self.coll.fnptr_tys.insert(sl, ft);
                     }
