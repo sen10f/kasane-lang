@@ -255,6 +255,86 @@ pub fn v1_to_v2(name: &str) -> Vec<&'static str> {
     }
 }
 
+/// KIR の命令ごとの葉の表 (段 2a の EF3、kir.rs の `verify_func` が引く)。命令が関数の `uses` に求める名前 (どれか 1 つ)
+/// と、足りないときの文面。効果を求めない命令は None。
+/// 版 1 の列は前の verify_func の判定をそのまま写したもの (名前の完全一致。FsRead・FsWrite は io.fs・process・io.console の
+/// どれでも通す、など)。版 2 の列は細分化 3 章・5.3 の葉で、包含 (`covers_v`) で照らす (io.fs.read は io.handle を含む)。
+/// TimeNowNs は時計の種類を持たないので、版 2 では time.mono と time.wall のどちらでも通す (種類を命令に足すのは EF15)。
+pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str], String)> {
+    use crate::kir::{FsK, NetK, Op, ProcFn};
+    if ver >= 2 {
+        let need: &'static [&'static str] = match op {
+            Op::HeapAlloc(_) | Op::HeapRealloc { .. } => &[ALLOC],
+            Op::NetListen { .. } => &["io.net.listen"],
+            Op::NetConnect { .. } => &["io.net.connect"],
+            Op::NetSys { kind: NetK::Resolve | NetK::UdpSendTo | NetK::ConnectTimeout, .. } => &["io.net.connect"],
+            Op::NetSys { kind: NetK::UdpBind, .. } => &["io.net.listen"],
+            Op::Write { .. }
+            | Op::NetAccept { .. }
+            | Op::NetFlush { .. }
+            | Op::NetClose { .. }
+            | Op::NetLocalPort { .. }
+            | Op::NetRead { .. }
+            | Op::NetWrite { .. }
+            | Op::NetSys { .. }
+            | Op::FsClose { .. }
+            | Op::FsFlush { .. }
+            | Op::FsSync { .. }
+            | Op::FsRead { .. }
+            | Op::FsWrite { .. }
+            | Op::FsSys { kind: FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat, .. }
+            | Op::Proc { f: ProcFn::Wait | ProcFn::Kill, .. } => &[IO_HANDLE],
+            Op::Proc { f: ProcFn::Spawn | ProcFn::Output, .. } => &["process.spawn"],
+            Op::Proc { .. } => &[ALLOC],
+            Op::FsOpen { .. } | Op::FsExists { .. } | Op::FsSys { kind: FsK::Stat | FsK::ReadDir | FsK::OpenDir, .. } => &["io.fs.read"],
+            Op::FsCreate { .. } | Op::FsRemove { .. } | Op::FsSys { .. } => &["io.fs.write"],
+            Op::RandFill { .. } => &[RAND],
+            Op::EnvArgCount | Op::EnvArg { .. } => &["env.args"],
+            Op::EnvVar { .. } => &["env.vars"],
+            Op::TimeNowNs => &["time.mono", "time.wall"],
+            Op::Exit { .. } => &["process.exit"],
+            _ => return None,
+        };
+        // 版 2 の文面は呼ぶ側 (kir.rs) が命令の文面から作る。
+        return Some((need, String::new()));
+    }
+    let (need, msg): (&'static [&'static str], String) = match op {
+        Op::HeapAlloc(_) => (&[ALLOC], "確保 (malloc) は uses [alloc] の関数だけ".into()),
+        Op::HeapRealloc { .. } => (&[ALLOC], "再確保 (realloc) は uses [alloc] の関数だけ".into()),
+        Op::Write { .. } => (&[IO_CONSOLE], "write は uses [io.console] の関数だけ".into()),
+        Op::NetListen { .. } | Op::NetConnect { .. } => (&[IO_NET], "net.listen / net.connect は uses [io.net] の関数だけ".into()),
+        Op::NetAccept { .. } | Op::NetFlush { .. } | Op::NetClose { .. } | Op::NetLocalPort { .. } => {
+            (&[IO_NET], "net.accept / net.flush / net.close / net.local_port は uses [io.net] の関数だけ".into())
+        }
+        Op::Proc { .. } => (&[PROCESS], "std.process の命令は uses [process] の関数だけ".into()),
+        Op::FsCreate { .. } | Op::FsOpen { .. } => (&[IO_FS, PROCESS], "std.fs.create / std.fs.open は uses [io.fs] の関数だけ".into()),
+        Op::FsExists { .. } => (&[IO_FS, PROCESS], "std.fs.exists は uses [io.fs] の関数だけ".into()),
+        Op::NetSys { kind, .. } => (&[IO_NET], format!("net.{} は uses [io.net] の関数だけ", kind.name())),
+        Op::FsRemove { .. } => (&[IO_FS, PROCESS], "std.fs.remove_file は uses [io.fs] の関数だけ".into()),
+        Op::FsSys { .. } => (&[IO_FS], "std.fs の原始操作は uses [io.fs] の関数だけ".into()),
+        Op::FsClose { .. } | Op::FsFlush { .. } | Op::FsSync { .. } => (&[IO_FS, PROCESS], "std.fs.File.{close,flush,sync} は uses [io.fs] の関数だけ".into()),
+        // `std.process.Child` の read/write は `process`、`std.io.write_stderr` (fd 2 への書き込み) は `io.console` で使える。
+        Op::FsRead { .. } | Op::FsWrite { .. } => (&[IO_FS, PROCESS, IO_CONSOLE], "std.fs.File.{read,write} は uses [io.fs] の関数だけ".into()),
+        Op::RandFill { .. } => (&[RAND], "std.rand.fill_secure は uses [rand] の関数だけ".into()),
+        Op::EnvArgCount => (&[ENV], "std.env.arg_count は uses [env] の関数だけ".into()),
+        Op::EnvArg { .. } | Op::EnvVar { .. } => (&[ENV], "std.env.arg / std.env.var は uses [env] の関数だけ".into()),
+        Op::TimeNowNs => (&[TIME], "std.time.system_nanos は uses [time] の関数だけ".into()),
+        Op::NetRead { .. } | Op::NetWrite { .. } => (&[IO_NET], "net.read / net.write は uses [io.net] の関数だけ".into()),
+        Op::Exit { .. } => (&[PROCESS], "std.process.exit は uses [process] の関数だけ".into()),
+        _ => return None,
+    };
+    Some((need, msg))
+}
+
+/// 関数の `uses` が命令の求める名前のどれかを満たすか。版 1 は名前の完全一致 (前の判定のまま)、版 2 は包含。
+pub fn op_allowed(uses: &[String], need: &[&str], ver: u32) -> bool {
+    if ver >= 2 {
+        need.iter().any(|n| covers_v(2, uses, n))
+    } else {
+        need.iter().any(|n| uses.iter().any(|u| u == n))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

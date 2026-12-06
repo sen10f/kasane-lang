@@ -93,6 +93,21 @@ pub const USES_PREMISE: &[(&str, &str)] = &[(
     "通路の伸長は std.sync.channel (uses [alloc]) で受けた割り当て器を使う。std.sync.Sender.send の宣言 (uses [thread]) は alloc を申告しない",
 )];
 
+/// 版 2 で `state` を求める行 (段 2a の EF3。細分化 5.4: Atomic の操作・ロック・通路の送受が共有の可変状態の操作)。
+/// 解放・初期化・通路の中の書き込みと伸長・free は、ロックの中で行うか後始末なので葉を足さない。
+const STATE_V2: &[&str] = &["ksn.thr.mlock", "ksn.thr.rwrd", "ksn.thr.rwwr", "ksn.chan.rt.lock"];
+
+/// 公理の行の uses の、効果の表の版 `ver` の列。版 1 は表の `uses` そのもの。版 2 は `ksn.atm.*` とロック・通路の
+/// 取得の行が `state`、ほかは版 1 の名前をそのまま (alloc・thread は版 2 でも葉)。既定にするのは EF4。
+pub fn uses_at(a: &Axiom, ver: u32) -> Vec<&'static str> {
+    if ver >= 2 && (a.key.starts_with("ksn.atm.") || STATE_V2.contains(&a.key)) {
+        let mut u: Vec<&'static str> = a.uses.to_vec();
+        u.push(crate::effects::STATE);
+        return u;
+    }
+    a.uses.to_vec()
+}
+
 pub fn uses_premise(key: &str) -> bool {
     USES_PREMISE.iter().any(|(k, _)| *k == key)
 }
@@ -132,4 +147,27 @@ pub fn check(f: &Func) -> Result<(), String> {
         return Err(format!("{} の uses・panics が表と違う", f.key));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 版 2 の列: 名前は版 2 の葉だけで、Atomic とロック・通路の取得は state、版 1 の列は表のまま。
+    #[test]
+    fn version_2_column_of_the_axioms() {
+        for a in AXIOMS {
+            assert_eq!(uses_at(a, 1), a.uses.to_vec());
+            for u in uses_at(a, 2) {
+                assert_eq!(crate::effects::check_name(u, 2), crate::effects::NameCheck::Ok, "{} の {}", a.key, u);
+            }
+        }
+        for k in ["ksn.atm.load.u64", "ksn.atm.cas.usize", "ksn.thr.mlock", "ksn.chan.rt.lock"] {
+            assert!(uses_at(lookup(k).unwrap(), 2).contains(&"state"), "{}", k);
+        }
+        for k in ["ksn.thr.munlock", "ksn.chan.free", "ksn.ptr.check_read"] {
+            assert!(!uses_at(lookup(k).unwrap(), 2).contains(&"state"), "{}", k);
+        }
+        assert_eq!(uses_at(lookup("ksn.thr.start").unwrap(), 2), ["thread"]);
+    }
 }

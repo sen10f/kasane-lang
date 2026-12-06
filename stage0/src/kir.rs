@@ -2641,6 +2641,13 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
     for b in &f.blocks {
         for i in &b.insts {
             let res = (|| -> Result<(), String> {
+                // 命令が求める効果は、効果の表の命令ごとの葉で照らす (effects::op_rule。段 2a の EF3)。
+                let ver = crate::effects::EFFECT_TABLE_VERSION;
+                if let Some((need, msg)) = crate::effects::op_rule(&i.op, ver) {
+                    if !crate::effects::op_allowed(&f.uses, need, ver) {
+                        return Err(if msg.is_empty() { format!("{} は uses [{}] の関数だけ", fmt_inst(i), need.join(" か ")) } else { msg });
+                    }
+                }
                 match &i.op {
                     Op::Const(v) => {
                         if matches!(i.ty, Ty::Ref(..)) {
@@ -2991,16 +2998,10 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if i.ty != Ty::Ptr || ty_of(*n)? != Ty::Usize {
                             return Err("malloc は usize の大きさで、結果は ptr のはず".into());
                         }
-                        if !f.uses.iter().any(|u| u == "alloc") {
-                            return Err("確保 (malloc) は uses [alloc] の関数だけ".into());
-                        }
                     }
                     Op::HeapRealloc { p, size } => {
                         if i.ty != Ty::Ptr || ty_of(*p)? != Ty::Ptr || ty_of(*size)? != Ty::Usize {
                             return Err("realloc は ptr と usize の被演算子のはず".into());
-                        }
-                        if !f.uses.iter().any(|u| u == "alloc") {
-                            return Err("再確保 (realloc) は uses [alloc] の関数だけ".into());
                         }
                     }
                     Op::HeapFree(p) => {
@@ -3031,9 +3032,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Write { fd, data, .. } => {
-                        if !f.uses.iter().any(|u| u == "io.console") {
-                            return Err("write は uses [io.console] の関数だけ".into());
-                        }
                         if ty_of(*fd)? != Ty::I32 || !matches!(ty_of(*data)?, Ty::Agg(d) if m.aggs[d as usize].name == "fat") {
                             return Err("write の被演算子は i32 の fd と fat のはず".into());
                         }
@@ -3043,9 +3041,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::NetListen { addr } | Op::NetConnect { addr } => {
-                        if !f.uses.iter().any(|u| u == "io.net") {
-                            return Err("net.listen / net.connect は uses [io.net] の関数だけ".into());
-                        }
                         if ty_of(*addr)? != fat_ty(m)? {
                             return Err("net.listen / net.connect のアドレスは fat (&str) のはず".into());
                         }
@@ -3055,9 +3050,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::NetAccept { sock } | Op::NetFlush { sock } | Op::NetClose { sock } | Op::NetLocalPort { sock } => {
-                        if !f.uses.iter().any(|u| u == "io.net") {
-                            return Err("net.accept / net.flush / net.close / net.local_port は uses [io.net] の関数だけ".into());
-                        }
                         if ty_of(*sock)? != Ty::I32 {
                             return Err("net.accept / net.flush / net.close / net.local_port のソケットは i32 のはず".into());
                         }
@@ -3089,9 +3081,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Proc { f: pf, args } => {
-                        if !f.uses.iter().any(|u| u == "process") {
-                            return Err("std.process の命令は uses [process] の関数だけ".into());
-                        }
                         if args.len() != pf.arity() {
                             return Err(format!("proc.{} の被演算子は {} 個のはず", pf.name(), pf.arity()));
                         }
@@ -3114,9 +3103,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FsCreate { path } | Op::FsOpen { path } => {
-                        if !f.uses.iter().any(|u| u == "io.fs" || u == "process") {
-                            return Err("std.fs.create / std.fs.open は uses [io.fs] の関数だけ".into());
-                        }
                         if ty_of(*path)? != fat_ty(m)? {
                             return Err("std.fs.create / std.fs.open のパスは fat (&str) のはず".into());
                         }
@@ -3126,9 +3112,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FsExists { path } => {
-                        if !f.uses.iter().any(|u| u == "io.fs" || u == "process") {
-                            return Err("std.fs.exists は uses [io.fs] の関数だけ".into());
-                        }
                         if ty_of(*path)? != fat_ty(m)? {
                             return Err("std.fs.exists のパスは fat (&str) のはず".into());
                         }
@@ -3137,9 +3120,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::NetSys { kind, args } => {
-                        if !f.uses.iter().any(|u| u == "io.net") {
-                            return Err(format!("net.{} は uses [io.net] の関数だけ", kind.name()));
-                        }
                         if args.len() != kind.arity() {
                             return Err(format!("net.{} の引数は {} 個のはず", kind.name(), kind.arity()));
                         }
@@ -3183,9 +3163,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FsRemove { path } => {
-                        if !f.uses.iter().any(|u| u == "io.fs" || u == "process") {
-                            return Err("std.fs.remove_file は uses [io.fs] の関数だけ".into());
-                        }
                         if ty_of(*path)? != fat_ty(m)? {
                             return Err("std.fs.remove_file のパスは fat (&str) のはず".into());
                         }
@@ -3195,9 +3172,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FsSys { kind, args } => {
-                        if !f.uses.iter().any(|u| u == "io.fs") {
-                            return Err("std.fs の原始操作は uses [io.fs] の関数だけ".into());
-                        }
                         if args.len() != kind.arity() {
                             return Err(format!("fs.{} の引数は {} 個のはず", kind.name(), kind.arity()));
                         }
@@ -3221,9 +3195,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FsClose { fd } | Op::FsFlush { fd } | Op::FsSync { fd } => {
-                        if !f.uses.iter().any(|u| u == "io.fs" || u == "process") {
-                            return Err("std.fs.File.{close,flush,sync} は uses [io.fs] の関数だけ".into());
-                        }
                         if ty_of(*fd)? != Ty::I32 {
                             return Err("std.fs.File の記述子は i32 のはず".into());
                         }
@@ -3234,9 +3205,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     }
                     Op::FsRead { fd, buf, len } | Op::FsWrite { fd, buf, len } => {
                         // `std.io.write_stderr` (fd 2 への書き込み) は `io.console` で使える。
-                        if !f.uses.iter().any(|u| u == "io.fs" || u == "process" || u == "io.console") {
-                            return Err("std.fs.File.{read,write} は uses [io.fs] の関数だけ".into());
-                        }
                         if ty_of(*fd)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
                             return Err("std.fs.File.{read,write} は i32 の記述子と ptr のバッファと usize の長さを取る".into());
                         }
@@ -3246,9 +3214,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::RandFill { buf, len, fatal } => {
-                        if !f.uses.iter().any(|u| u == "rand") {
-                            return Err("std.rand.fill_secure は uses [rand] の関数だけ".into());
-                        }
                         if ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
                             return Err("rand.fill は ptr のバッファと usize の長さを取る".into());
                         }
@@ -3261,17 +3226,11 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::EnvArgCount => {
-                        if !f.uses.iter().any(|u| u == "env") {
-                            return Err("std.env.arg_count は uses [env] の関数だけ".into());
-                        }
                         if i.ty != Ty::Usize {
                             return Err("std.env.arg_count の結果は usize のはず".into());
                         }
                     }
                     Op::EnvArg { index } | Op::EnvVar { name: index } => {
-                        if !f.uses.iter().any(|u| u == "env") {
-                            return Err("std.env.arg / std.env.var は uses [env] の関数だけ".into());
-                        }
                         let at = ty_of(*index)?;
                         match &i.op {
                             Op::EnvArg { .. } => {
@@ -3295,17 +3254,11 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::TimeNowNs => {
-                        if !f.uses.iter().any(|u| u == "time") {
-                            return Err("std.time.system_nanos は uses [time] の関数だけ".into());
-                        }
                         if i.ty != Ty::I64 {
                             return Err("std.time.system_nanos の結果は i64 のはず".into());
                         }
                     }
                     Op::NetRead { sock, buf, len } | Op::NetWrite { sock, buf, len } => {
-                        if !f.uses.iter().any(|u| u == "io.net") {
-                            return Err("net.read / net.write は uses [io.net] の関数だけ".into());
-                        }
                         if ty_of(*sock)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
                             return Err("net.read / net.write は i32 のソケットと ptr のバッファと usize の長さを取る".into());
                         }
@@ -3328,9 +3281,6 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Exit { code } => {
-                        if !f.uses.iter().any(|u| u == "process") {
-                            return Err("std.process.exit は uses [process] の関数だけ".into());
-                        }
                         if i.ty != Ty::Unit || ty_of(*code)? != Ty::I32 {
                             return Err("std.process.exit の引数は i32 で、結果は unit のはず".into());
                         }
@@ -3705,6 +3655,92 @@ fn fatal_rand_refused(fatal: bool, may_panic: bool, rn: bool) -> Option<&'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 段 2a の EF3: 命令ごとの葉の表の版 2 の列。各命令は葉の無い関数で拒まれ、その葉か包含する葉のある関数で通る。
+    #[test]
+    fn version_2_leaf_column_of_each_instruction() {
+        use crate::effects::{op_allowed, op_rule};
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let pf = |f| Op::Proc { f, args: vec![] };
+        let fs = |kind| Op::FsSys { kind, args: vec![] };
+        let ns = |kind| Op::NetSys { kind, args: vec![] };
+        let rows: Vec<(Op, &str, Option<&str>)> = vec![
+            (Op::HeapAlloc(0), "alloc", None),
+            (Op::HeapRealloc { p: 0, size: 0 }, "alloc", None),
+            (Op::Write { fd: 0, data: 0, nl: false }, "io.handle", Some("io.console.out")),
+            (Op::NetListen { addr: 0 }, "io.net.listen", None),
+            (Op::NetConnect { addr: 0 }, "io.net.connect", None),
+            (Op::NetAccept { sock: 0 }, "io.handle", Some("io.net.listen")),
+            (Op::NetRead { sock: 0, buf: 0, len: 0 }, "io.handle", Some("io.net.connect")),
+            (Op::NetWrite { sock: 0, buf: 0, len: 0 }, "io.handle", None),
+            (Op::NetFlush { sock: 0 }, "io.handle", None),
+            (Op::NetClose { sock: 0 }, "io.handle", None),
+            (Op::NetLocalPort { sock: 0 }, "io.handle", None),
+            (ns(NetK::Resolve), "io.net.connect", None),
+            (ns(NetK::UdpSendTo), "io.net.connect", None),
+            (ns(NetK::ConnectTimeout), "io.net.connect", None),
+            (ns(NetK::UdpBind), "io.net.listen", None),
+            (ns(NetK::ReadTimeout), "io.handle", None),
+            (ns(NetK::AcceptTimeout), "io.handle", None),
+            (Op::FsOpen { path: 0 }, "io.fs.read", None),
+            (Op::FsExists { path: 0 }, "io.fs.read", None),
+            (Op::FsCreate { path: 0 }, "io.fs.write", None),
+            (Op::FsRemove { path: 0 }, "io.fs.write", None),
+            (fs(FsK::Rename), "io.fs.write", None),
+            (fs(FsK::CreateDir), "io.fs.write", None),
+            (fs(FsK::RemoveDir), "io.fs.write", None),
+            (fs(FsK::OpenAppend), "io.fs.write", None),
+            (fs(FsK::Stat), "io.fs.read", None),
+            (fs(FsK::ReadDir), "io.fs.read", None),
+            (fs(FsK::OpenDir), "io.fs.read", None),
+            (fs(FsK::OpenBeneath), "io.handle", Some("io.fs.read")),
+            (fs(FsK::CreateBeneath), "io.handle", Some("io.fs.write")),
+            (fs(FsK::AppendBeneath), "io.handle", None),
+            (fs(FsK::FStat), "io.handle", None),
+            (Op::FsRead { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.fs.read")),
+            (Op::FsWrite { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.console.err")),
+            (Op::FsClose { fd: 0 }, "io.handle", None),
+            (Op::FsFlush { fd: 0 }, "io.handle", None),
+            (Op::FsSync { fd: 0 }, "io.handle", None),
+            (pf(ProcFn::New), "alloc", None),
+            (pf(ProcFn::Arg), "alloc", None),
+            (pf(ProcFn::Env), "alloc", None),
+            (pf(ProcFn::EnvClear), "alloc", None),
+            (pf(ProcFn::OutPiped), "alloc", None),
+            (pf(ProcFn::Cancel), "alloc", None),
+            (pf(ProcFn::Spawn), "process.spawn", None),
+            (pf(ProcFn::Output), "process.spawn", None),
+            (pf(ProcFn::Wait), "io.handle", Some("process.spawn")),
+            (pf(ProcFn::Kill), "io.handle", None),
+            (Op::RandFill { buf: 0, len: 0, fatal: false }, "rand", None),
+            (Op::EnvArgCount, "env.args", None),
+            (Op::EnvArg { index: 0 }, "env.args", None),
+            (Op::EnvVar { name: 0 }, "env.vars", None),
+            (Op::TimeNowNs, "time.mono", Some("time.wall")),
+            (Op::Exit { code: 0 }, "process.exit", None),
+        ];
+        for (op, leaf, wider) in &rows {
+            let (need, _) = op_rule(op, 2).unwrap_or_else(|| panic!("{:?} に版 2 の行が無い", op));
+            assert!(!op_allowed(&[], need, 2), "{:?} が葉の無い関数で通った", op);
+            assert!(!op_allowed(&s(&["state", "thread"]), need, 2), "{:?} が別の葉で通った", op);
+            assert!(op_allowed(&s(&[leaf]), need, 2), "{:?} が {} で通らない", op, leaf);
+            if let Some(w) = wider {
+                assert!(op_allowed(&s(&[w]), need, 2), "{:?} が包含する {} で通らない", op, w);
+            }
+        }
+        // 効果を求めない命令は版 2 でも行が無い。
+        assert!(op_rule(&Op::HeapFree(0), 2).is_none());
+        assert!(op_rule(&Op::Abort, 2).is_none());
+        // 版 1 の列は前の判定のまま (名前の完全一致。親の io では通さない)。
+        let (need, msg) = op_rule(&Op::FsOpen { path: 0 }, 1).unwrap();
+        assert_eq!(msg, "std.fs.create / std.fs.open は uses [io.fs] の関数だけ");
+        assert!(op_allowed(&s(&["process"]), need, 1));
+        assert!(!op_allowed(&s(&["io"]), need, 1));
+        let (need, _) = op_rule(&Op::FsRead { fd: 0, buf: 0, len: 0 }, 1).unwrap();
+        assert!(op_allowed(&s(&["io.console"]), need, 1));
+        let (need, _) = op_rule(&fs(FsK::Stat), 1).unwrap();
+        assert!(!op_allowed(&s(&["process"]), need, 1));
+    }
 
     #[test]
     fn fatal_rand_fill_is_refused_in_panics_never_only_under_rn() {
