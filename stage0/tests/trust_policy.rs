@@ -442,9 +442,12 @@ fn diff_is_colored_on_a_terminal_only() {
     let plain = run(&[]);
     assert!(!plain.contains('\u{1b}') && plain.contains(r"\u{001B}"), "{}", plain);
     let colored = run(&[("CLICOLOR_FORCE", "1")]);
-    assert!(colored.contains("\u{1b}[31m-    unsafe \"pid\" \"call libc\" {\u{1b}[0m"), "{}", colored);
-    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"call libc, v2 \\u{001B}[32m\" {\u{1b}[0m"), "{}", colored);
+    // 行の一部が変わった行は、変わった語だけを太字の反転にする (中身の ESC は反転の中でも `\u{001B}`)。
+    assert!(colored.contains("\u{1b}[31m-    unsafe \"pid\" \"call \u{1b}[1;7mlibc\"\u{1b}[22;27m {\u{1b}[0m"), "{}", colored);
+    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"call ") && colored.contains("\\u{001B}[32m\"\u{1b}[22;27m {\u{1b}[0m"), "{}", colored);
     assert!(colored.contains("\u{1b}[36m@@") && colored.contains("\u{1b}[1;31m[E9063]\u{1b}[0m"), "{}", colored);
+    // 色の無い行 (文脈の行) には色の符号を付けない。
+    assert!(colored.contains("\n     extern dep.raw.getpid() -> i32 link \"c:getpid\"\n"), "{}", colored);
     let strip = |s: &str| {
         let mut it = s.split('\u{1b}');
         let mut o = it.next().unwrap().to_string();
@@ -460,13 +463,55 @@ fn diff_is_colored_on_a_terminal_only() {
     // 非 ASCII の行も色を付けて出せる (行の種類は作った所で決め、中身の文字の位置では切らない)。
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"例: call libc\""));
     let colored = run(&[("CLICOLOR_FORCE", "1")]);
-    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"例: call libc\" {\u{1b}[0m"), "{}", colored);
+    assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \u{1b}[1;7m\"例: call\u{1b}[22;27m libc\" {\u{1b}[0m"), "{}", colored);
     // lock の記録 (AI も書ける) の文字列の ESC も、見出しの下の文面では `\u{001B}` にする。
     let lock = fs::read_to_string(w.dir.join("a/kasane.lock")).unwrap();
     assert!(lock.contains("\"dep.raw\""), "{}", lock);
     w.put("a/kasane.lock", &lock.replace("\"dep.raw\"", "\"dep.raw\\u001b[2J\""));
     let plain = run(&[]);
     assert!(!plain.contains('\u{1b}') && plain.contains(r"dep.raw\u{001B}[2J"), "{}", plain);
+}
+
+/// `ksn lock --diff` は依存の見出しの下に、承認した面と今の面から ksn が数えた「できることの変化」の要約を出す。
+/// 文字列の中の名前は呼び出しに数えず、extern の宣言も呼び出しに数えない。新しい C の関数とその初めての呼び出しは
+/// `=> NEW:` に挙げる。承認した中身がこの機械に無ければ比べられないと言い、今の力だけを出す。
+#[test]
+fn capability_summary_says_what_the_change_adds() {
+    let w = approved("hd_caps");
+    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc via dep.raw.getpid()\""));
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("What changed in what it can do") && out.contains("C functions (extern): no change (dep.raw.getpid)"), "{}", out);
+    assert!(out.contains("uses of C functions (calls and references): no change (dep.raw.getpid x1)") && out.contains("`unsafe` in their code: 1 (no change)"), "{}", out);
+    assert!(out.contains("=> no new C function") && !out.contains("=> NEW"), "{}", out);
+    // 要約は依存の見出しのすぐ下で、コードの行と差分より前。
+    assert!(out.find("What changed").unwrap() < out.find("[E9063]").unwrap(), "{}", out);
+    let more = DEP_RAW.replace("        dep.raw.getpid()\n", "        core.mem.drop(dep.raw.getpid())\n        dep.raw.getpid()\n");
+    w.put("dep/src/dep/raw.ksnl", &more);
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("uses of C functions (calls and references): dep.raw.getpid 1 -> 2") && out.contains("=> no new C function"), "{}", out);
+    let uid = more.replace("        dep.raw.getpid()\n    }", "        core.mem.drop(dep.raw.getuid())\n        dep.raw.getpid()\n    }")
+        + "\nextern dep.raw.getuid() -> i32 link \"c:getuid\"\n";
+    w.put("dep/src/dep/raw.ksnl", &uid);
+    let _ = w.ksn(&["update"]);
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("C functions (extern): added `extern dep.raw.getuid() -> i32 link \"c:getuid\"`"), "{}", out);
+    assert!(out.contains("dep.raw.getuid 0 -> 1") && out.contains("=> NEW: C function dep.raw.getuid, first use of dep.raw.getuid"), "{}", out);
+    let _ = fs::remove_dir_all(w.dir.join("cache/surfaces"));
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("What it can do now (the approved contents are not on this machine") && out.contains("dep.raw.getuid"), "{}", out);
+}
+
+/// 要約は差分の本文と同じ基準で比べる: `[trusted]` が今の hash を持っていても、lock の記録で全権でなかった依存が
+/// 新しく全権になる (E9060) ときは本文が全文を出すので、要約も空の側から比べて `=> NEW` を出し、緑の「変化なし」を出さない。
+#[test]
+fn capability_summary_uses_the_same_base_as_the_body() {
+    let w = approved("hd_caps_fresh");
+    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n");
+    let (out, _) = w.out(&["lock", "--diff"]);
+    assert!(out.contains("newly full power") && out.contains("first approval"), "{}", out);
+    assert!(out.contains("=> NEW: C function dep.raw.getpid") && !out.contains("=> no change in what it can do"), "{}", out);
 }
 
 /// 承認待ちの `{}` と、根の `[trusted]` に無い依存の初めての承認は、今の面の全文を行番号付きで出す。

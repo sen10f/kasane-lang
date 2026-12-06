@@ -751,7 +751,7 @@ fn color_on() -> bool {
 
 /// SGR の色で囲む (色を付けないときはそのまま)。
 fn sgr(on: bool, code: &str, s: &str) -> String {
-    if on && !s.is_empty() { format!("\x1b[{}m{}\x1b[0m", code, s) } else { s.to_string() }
+    if on && !s.is_empty() && !code.is_empty() { format!("\x1b[{}m{}\x1b[0m", code, s) } else { s.to_string() }
 }
 
 /// `ksn lock --diff` の行の頭のコードの印 `[E9063]` など。門に掛かるコード (`E9060`・`E9063`・`E9064`・`pending`・`unapproved`) は太字の赤、他は黄。
@@ -773,22 +773,22 @@ fn shown_lines(s: &str) -> String {
 fn surface_body(on: bool, old: Option<&str>, first: &str, now: &[(String, Vec<u8>)]) -> (String, bool, bool) {
     const PLAIN: &str = "";
     const GUTTER: &str = "gutter";
-    let mut raw: Vec<(String, &str)> = vec![];
+    let mut raw: Vec<(String, &str, Vec<(usize, usize)>)> = vec![];
     let note = match old.map(crate::project::stored_surface) {
         Some(Some(prev)) => {
             let ch = part_changes(&prev, now);
             if ch.is_empty() {
-                raw.push(("(no change from the approved contents)".into(), PLAIN));
+                raw.push(("(no change from the approved contents)".into(), PLAIN, vec![]));
             }
             for (k, a, b) in ch {
                 let (x, y) = (a.unwrap_or_default(), b.unwrap_or_default());
                 let (Ok(x), Ok(y)) = (std::str::from_utf8(x), std::str::from_utf8(y)) else {
-                    raw.push((format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()), PLAIN));
+                    raw.push((format!("{}: not UTF-8 text ({} -> {} bytes), so it cannot be shown", k, x.len(), y.len()), PLAIN, vec![]));
                     continue;
                 };
                 // 末尾の改行の無い部品 (モジュールの一覧・extern のヘッダ) に偽の `-`・`+` の行と "No newline" を出さない。
                 if !x.is_empty() && !y.is_empty() && x.ends_with('\n') != y.ends_with('\n') {
-                    raw.push((format!("{}: the newline at the end was {}", k, if y.ends_with('\n') { "added" } else { "removed" }), PLAIN));
+                    raw.push((format!("{}: the newline at the end was {}", k, if y.ends_with('\n') { "added" } else { "removed" }), PLAIN, vec![]));
                 }
                 let nl = |t: &str| if t.is_empty() || t.ends_with('\n') { t.to_string() } else { format!("{}\n", t) };
                 let (x, y) = (nl(x), nl(y));
@@ -796,19 +796,39 @@ fn surface_body(on: bool, old: Option<&str>, first: &str, now: &[(String, Vec<u8
                 let k = shown(k).0;
                 let (ha, hb) = (a.map_or("(none)".to_string(), |_| format!("{} (approved)", k)), b.map_or("(none)".to_string(), |_| format!("{} (now)", k)));
                 let d = similar::TextDiff::from_lines(&x, &y);
-                let u = d.unified_diff().header(&ha, &hb).to_string();
-                if !u.is_empty() {
-                    // 先頭の 2 行が見出しで、その後の行の頭は similar が付けた `@@`・` `・`-`・`+` (中身の行は `@` で始まらない)。
-                    raw.extend(u.trim_end_matches('\n').split('\n').enumerate().map(|(i, l)| {
-                        let kind = match l.as_bytes().first() {
-                            _ if i < 2 => "1",
-                            Some(b'@') => "36",
-                            Some(b'-') => "31",
-                            Some(b'+') => "32",
-                            _ => PLAIN,
-                        };
-                        (l.to_string(), kind)
-                    }));
+                let u = d.unified_diff();
+                let hunks: Vec<_> = u.iter_hunks().collect();
+                if !hunks.is_empty() {
+                    raw.push((format!("--- {}", ha), "1", vec![]));
+                    raw.push((format!("+++ {}", hb), "1", vec![]));
+                }
+                for h in &hunks {
+                    raw.push((h.header().to_string(), "36", vec![]));
+                    // 行ごとに、変わった語の範囲 (行の中のバイトの位置) を持つ。色を付けるときその語だけ反転する。
+                    for op in h.ops() {
+                        for ch in d.iter_inline_changes(op) {
+                            let (sign, kind) = match ch.tag() {
+                                similar::ChangeTag::Delete => ('-', "31"),
+                                similar::ChangeTag::Insert => ('+', "32"),
+                                similar::ChangeTag::Equal => (' ', PLAIN),
+                            };
+                            let mut l = sign.to_string();
+                            let mut em = vec![];
+                            for (e, s) in ch.iter_strings_lossy() {
+                                let s = s.strip_suffix('\n').unwrap_or(&s);
+                                if e && !s.trim().is_empty() {
+                                    em.push((l.len(), l.len() + s.len()));
+                                }
+                                l.push_str(s);
+                            }
+                            // 丸ごと足した・消した行は行の色だけで足りる (行の一部が変わったときだけ語を反転する)。
+                            let covered: usize = em.iter().map(|(a, z)| z - a).sum();
+                            if l[1..].trim().len() <= covered {
+                                em.clear();
+                            }
+                            raw.push((l, kind, em));
+                        }
+                    }
                 }
             }
             None
@@ -819,28 +839,45 @@ fn surface_body(on: bool, old: Option<&str>, first: &str, now: &[(String, Vec<u8
     if note.is_some() {
         for (k, d) in now {
             let Ok(t) = std::str::from_utf8(d) else {
-                raw.push((format!("=== {}: not UTF-8 text ({} bytes), so it cannot be shown", k, d.len()), "1"));
+                raw.push((format!("=== {}: not UTF-8 text ({} bytes), so it cannot be shown", k, d.len()), "1", vec![]));
                 continue;
             };
             let ls: Vec<&str> = t.strip_suffix('\n').unwrap_or(t).split('\n').collect();
             let n = if t.is_empty() { 0 } else { ls.len() };
-            raw.push((format!("=== {} ({} line{})", k, n, if n == 1 { "" } else { "s" }), "1"));
+            raw.push((format!("=== {} ({} line{})", k, n, if n == 1 { "" } else { "s" }), "1", vec![]));
             if !t.is_empty() {
-                raw.extend(ls.iter().enumerate().map(|(i, l)| (format!("{:>5} | {}", i + 1, l), GUTTER)));
+                raw.extend(ls.iter().enumerate().map(|(i, l)| (format!("{:>5} | {}", i + 1, l), GUTTER, vec![])));
             }
         }
     }
     let (mut bad, mut cr) = (false, false);
     let mut out: Vec<String> = note.map(|n| format!("  ({})", n)).into_iter().collect();
-    for (l, kind) in raw {
+    for (l, kind, em) in raw {
         // 行末の CR は改行の形 (CRLF) なので、書き換えの警告とは別に言う。
         let (l, end) = match l.strip_suffix('\r') {
             Some(x) => (x.to_string(), "\\u{000D}"),
             None => (l, ""),
         };
         cr |= !end.is_empty();
-        let (l, b) = shown(&l);
-        bad |= b;
+        // 変わった語の範囲で切り、切れ目ごとに `shown` を掛けてから太字の反転で囲む (範囲は similar の語の境目)。
+        let mut segs: Vec<(bool, &str)> = vec![];
+        let mut at = 0;
+        for &(a, z) in &em {
+            let (a, z) = (a.min(l.len()), z.min(l.len()));
+            if a < at || a >= z || !l.is_char_boundary(a) || !l.is_char_boundary(z) {
+                continue;
+            }
+            segs.push((false, &l[at..a]));
+            segs.push((true, &l[a..z]));
+            at = z;
+        }
+        segs.push((false, &l[at..]));
+        let mut l = String::new();
+        for (e, s) in segs {
+            let (s, b) = shown(s);
+            bad |= b;
+            l.push_str(&if on && e { format!("\x1b[1;7m{}\x1b[22;27m", s) } else { s });
+        }
         let l = match kind {
             // 行番号の欄 `{:>5} |` は ksn が書いた ASCII なので、最初の ` | ` で切れる。
             GUTTER => match l.find(" | ") {
@@ -852,6 +889,240 @@ fn surface_body(on: bool, old: Option<&str>, first: &str, now: &[(String, Vec<u8
         out.push(format!("    {}{}", l, end));
     }
     (out.join("\n"), bad, cr)
+}
+
+/// 依存の面の 1 つの側 (承認した中身か今の中身) から ksn が数える、その依存にできること。
+/// lock の記録 (AI も書ける) からではなく、面の中身そのもの (hash を照らした保存庫の中身と今のファイル) から作る。
+#[derive(Default)]
+struct Caps {
+    /// extern の FQN -> 正規のヘッダ (link の面)。
+    externs: std::collections::BTreeMap<String, String>,
+    /// `[unsafe] modules`。
+    modules: Vec<String>,
+    /// `[native]` の表 (無ければ空)。
+    native: String,
+    /// unsafe のモジュールのソースと native の C のソース・手順 (部品の鍵 -> 中身)。
+    files: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+impl Caps {
+    fn of(items: &[(&str, &[(String, Vec<u8>)])]) -> Caps {
+        let mut c = Caps::default();
+        for (item, parts) in items {
+            for (k, d) in parts.iter() {
+                let text = String::from_utf8_lossy(d).to_string();
+                match (*item, k.as_str()) {
+                    ("link", _) => {
+                        c.externs.insert(k.strip_prefix("extern:").unwrap_or(k).to_string(), text);
+                    }
+                    ("unsafe", "kasane.toml#unsafe.modules") => c.modules = text.lines().map(String::from).collect(),
+                    ("native", "kasane.toml#native") => c.native = text,
+                    _ => {
+                        c.files.insert(k.clone(), d.clone());
+                    }
+                }
+            }
+        }
+        c
+    }
+
+    /// Kasane のソース (`.ksnl`) の `unsafe` の数と、extern (`fns` の FQN) を使う回数 (呼び出しと関数の値)。字句で数えるので、文字列や
+    /// コメントの中の語は数えない。字句に分けられないファイルは 3 つ目に返す (数えられないので人が読む)。
+    fn count(&self, fns: &std::collections::BTreeSet<String>) -> (usize, std::collections::BTreeMap<String, usize>, Vec<String>) {
+        let (mut blocks, mut calls, mut bad) = (0, std::collections::BTreeMap::new(), vec![]);
+        for (k, d) in &self.files {
+            if !k.ends_with(".ksnl") {
+                continue;
+            }
+            let Some(toks) = std::str::from_utf8(d).ok().and_then(|t| crate::lexer::lex(t).ok()) else {
+                bad.push(k.clone());
+                continue;
+            };
+            let mut i = 0;
+            while i < toks.len() {
+                let t = &toks[i];
+                if t.kind == "kw" && t.text == "unsafe" {
+                    blocks += 1;
+                }
+                if !matches!(t.kind, "ident" | "upper" | "prim") {
+                    i += 1;
+                    continue;
+                }
+                // `a.b.c` の道を集め、extern の FQN と完全に一致すれば使用に数える (呼び出しも、関数の値としての参照も)。
+                // 関数は FQN で書くので、末尾だけの一致 (`self.getpid()` のようなメソッド) は数えない。
+                let mut path = t.text.clone();
+                let mut j = i + 1;
+                while j + 1 < toks.len() && toks[j].text == "." && matches!(toks[j + 1].kind, "ident" | "upper" | "prim") {
+                    path.push('.');
+                    path.push_str(&toks[j + 1].text);
+                    j += 2;
+                }
+                // `extern 名`・`fn 名` は宣言、`x.名` はメソッドやフィールドなので数えない。
+                let prev = i.checked_sub(1).map(|p| &toks[p]);
+                let decl = prev.is_some_and(|p| p.kind == "kw" && matches!(p.text.as_str(), "extern" | "fn"));
+                let member = prev.is_some_and(|p| p.text == ".");
+                if !decl && !member && fns.contains(&path) {
+                    *calls.entry(path).or_insert(0) += 1;
+                }
+                i = j;
+            }
+        }
+        (blocks, calls, bad)
+    }
+}
+
+/// 名前の並びを短く出す (多ければ先頭だけ)。
+fn name_list(v: &[String]) -> String {
+    let s: Vec<String> = v.iter().take(6).map(|x| shown(x).0).collect();
+    if v.len() > 6 { format!("{}, … ({} in all)", s.join(", "), v.len()) } else { s.join(", ") }
+}
+
+/// `ksn lock --diff` の依存の見出しの下に置く、できることの変化の要約 (2 字下げの行の並び)。`prev` は承認した側
+/// (`None` は承認した中身がこの機械に無く比べられない)。人はこれで「新しく増えた力」があるかを先に知り、
+/// 無ければ差分の中の unsafe の本体の変更だけを読めばよい。
+/// `other` は面の外の門 (E9060 の全権の印・経由、E9064) の行もあるか (あれば緑の結論を出さない)。
+fn capability_summary(on: bool, prev: Option<&Caps>, now: &Caps, other: bool) -> Vec<String> {
+    use std::collections::BTreeSet;
+    let fns: BTreeSet<String> = now.externs.keys().chain(prev.map_or(&Default::default(), |p| &p.externs).keys()).cloned().collect();
+    let (nb, nc, nbad) = now.count(&fns);
+    let mut out = vec![];
+    let Some(prev) = prev else {
+        out.push(sgr(on, "33", "  What it can do now (the approved contents are not on this machine, so ksn cannot compare them):"));
+        let fx: Vec<String> = now.externs.keys().cloned().collect();
+        let calls: Vec<String> = nc.iter().map(|(f, n)| format!("{} x{}", f, n)).collect();
+        out.push(format!("    C functions (extern): {}", if fx.is_empty() { "none".into() } else { name_list(&fx) }));
+        out.push(format!("    uses of them (calls and references): {}; `unsafe`: {}", if calls.is_empty() { "none".into() } else { name_list(&calls) }, nb));
+        out.push(format!("    unsafe modules: {}; native libraries: {}", if now.modules.is_empty() { "none".into() } else { name_list(&now.modules) }, if now.native.is_empty() { "none" } else { "yes (see below)" }));
+        return out;
+    };
+    let (pb, pc, pbad) = prev.count(&fns);
+    let mut new: Vec<String> = vec![];
+    out.push("  What changed in what it can do (ksn compared the approved and the current surface itself):".into());
+    // C の関数 (extern)。
+    let added: Vec<String> = now.externs.keys().filter(|k| !prev.externs.contains_key(*k)).cloned().collect();
+    let removed: Vec<String> = prev.externs.keys().filter(|k| !now.externs.contains_key(*k)).cloned().collect();
+    let changed: Vec<String> = now.externs.iter().filter(|(k, h)| prev.externs.get(*k).is_some_and(|p| p != *h)).map(|(k, _)| k.clone()).collect();
+    let mut ex = vec![];
+    for k in &added {
+        ex.push(format!("added `{}`", shown(&now.externs[k]).0));
+        new.push(format!("C function {}", shown(k).0));
+    }
+    for k in &changed {
+        ex.push(format!("changed `{}` -> `{}`", shown(&prev.externs[k]).0, shown(&now.externs[k]).0));
+        new.push(format!("changed C function {}", shown(k).0));
+    }
+    if !removed.is_empty() {
+        ex.push(format!("removed {}", name_list(&removed)));
+    }
+    let keep: Vec<String> = now.externs.keys().filter(|k| prev.externs.contains_key(*k) && !changed.contains(k)).cloned().collect();
+    out.push(format!(
+        "    C functions (extern): {}",
+        if ex.is_empty() { format!("no change ({})", if keep.is_empty() { "none".into() } else { name_list(&keep) }) } else { ex.join("; ") }
+    ));
+    // extern を呼ぶ回数。
+    let mut cs = vec![];
+    for f in &fns {
+        let (a, b) = (pc.get(f).copied().unwrap_or(0), nc.get(f).copied().unwrap_or(0));
+        if a != b {
+            cs.push(format!("{} {} -> {}", shown(f).0, a, b));
+            if a == 0 {
+                new.push(format!("first use of {}", shown(f).0));
+            }
+        }
+    }
+    let same: Vec<String> = nc.iter().filter(|(f, n)| pc.get(*f) == Some(n)).map(|(f, n)| format!("{} x{}", f, n)).collect();
+    out.push(format!("    uses of C functions (calls and references): {}", if cs.is_empty() { format!("no change ({})", if same.is_empty() { "none".into() } else { name_list(&same) }) } else { cs.join(", ") }));
+    // unsafe のモジュールと `unsafe` の数。
+    let madd: Vec<String> = now.modules.iter().filter(|m| !prev.modules.contains(m)).cloned().collect();
+    let mrem: Vec<String> = prev.modules.iter().filter(|m| !now.modules.contains(m)).cloned().collect();
+    for m in &madd {
+        new.push(format!("unsafe module {}", shown(m).0));
+    }
+    let mut ms = vec![];
+    if !madd.is_empty() {
+        ms.push(format!("added {}", name_list(&madd)));
+    }
+    if !mrem.is_empty() {
+        ms.push(format!("removed {}", name_list(&mrem)));
+    }
+    out.push(format!(
+        "    unsafe modules: {}; `unsafe` in their code: {}",
+        if ms.is_empty() { format!("no change ({})", if now.modules.is_empty() { "none".into() } else { name_list(&now.modules) }) } else { ms.join("; ") },
+        if pb == nb { format!("{} (no change)", nb) } else { format!("{} -> {}", pb, nb) }
+    ));
+    if nb > pb {
+        new.push(format!("more `unsafe` ({} -> {})", pb, nb));
+    }
+    // native。
+    let nfiles = |c: &Caps| -> Vec<String> { c.files.keys().filter(|k| !k.ends_with(".ksnl")).cloned().collect() };
+    let (pn, nn) = (nfiles(prev), nfiles(now));
+    if prev.native != now.native || pn != nn || nn.iter().any(|k| prev.files.get(k) != now.files.get(k)) {
+        let mut ns = vec![];
+        if prev.native != now.native {
+            ns.push("the [native] table changed".to_string());
+        }
+        let fadd: Vec<String> = nn.iter().filter(|k| !pn.contains(k)).cloned().collect();
+        let fch: Vec<String> = nn.iter().filter(|k| pn.contains(k) && prev.files.get(*k) != now.files.get(*k)).cloned().collect();
+        if !fadd.is_empty() {
+            ns.push(format!("added {}", name_list(&fadd)));
+        }
+        if !fch.is_empty() {
+            ns.push(format!("changed {}", name_list(&fch)));
+        }
+        let frem: Vec<String> = pn.iter().filter(|k| !nn.contains(k)).cloned().collect();
+        if !frem.is_empty() {
+            ns.push(format!("removed {}", name_list(&frem)));
+        }
+        if prev.native != now.native || !fadd.is_empty() || !fch.is_empty() {
+            new.push("native code (C runs with the program's rights)".into());
+        }
+        out.push(format!("    native libraries and C sources: {}", ns.join("; ")));
+    } else {
+        out.push(format!("    native libraries and C sources: {}", if now.native.is_empty() { "none" } else { "no change" }));
+    }
+    // 変わった Kasane のソース (行の増減)。
+    let mut fs_ = vec![];
+    for (k, d) in &now.files {
+        if !k.ends_with(".ksnl") || prev.files.get(k) == Some(d) {
+            continue;
+        }
+        let a = prev.files.get(k).map(|x| String::from_utf8_lossy(x).to_string()).unwrap_or_default();
+        let b = String::from_utf8_lossy(d).to_string();
+        let diff = similar::TextDiff::from_lines(&a, &b);
+        let (mut plus, mut minus) = (0, 0);
+        for ch in diff.iter_all_changes() {
+            match ch.tag() {
+                similar::ChangeTag::Insert => plus += 1,
+                similar::ChangeTag::Delete => minus += 1,
+                similar::ChangeTag::Equal => {}
+            }
+        }
+        fs_.push(format!("{} (+{} -{}){}", shown(k).0, plus, minus, if prev.files.contains_key(k) { "" } else { " new" }));
+    }
+    for (k, d) in &prev.files {
+        if k.ends_with(".ksnl") && !now.files.contains_key(k) {
+            fs_.push(format!("{} (-{}) removed", shown(k).0, String::from_utf8_lossy(d).lines().count()));
+        }
+    }
+    if !fs_.is_empty() {
+        out.push(format!("    changed unsafe code: {}", fs_.join(", ")));
+    }
+    let bad: Vec<String> = nbad.into_iter().chain(pbad).collect::<BTreeSet<_>>().into_iter().collect();
+    if !bad.is_empty() {
+        out.push(sgr(on, "33", &format!("    could not read as Kasane source, so not counted: {}", name_list(&bad))));
+    }
+    // 緑の「変化なし」は面がまったく同じときだけ (消しただけの変更も、残った部品の意味を変えうるので差分を読ませる)。
+    let same_surface = prev.externs == now.externs && prev.modules == now.modules && prev.native == now.native && prev.files == now.files;
+    out.push(if !new.is_empty() {
+        sgr(on, "1;31", &format!("  => NEW: {}", new.join(", ")))
+    } else if !same_surface || !bad.is_empty() {
+        sgr(on, "33", "  => no new C function, library, unsafe module or `unsafe`; read the changes in the diff below")
+    } else if other {
+        sgr(on, "33", "  => no change in its own surface; read the [E9060] and [E9064] lines below")
+    } else {
+        sgr(on, "32", "  => no change in what it can do")
+    });
+    out
 }
 
 /// 表示の hash を短くする (先頭 12 桁。トークンと `[trusted]` は全文を使う)。
@@ -4177,6 +4448,8 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         let from = if g4 { "the root-owned approval record" } else { "the root [trusted]" };
         let first = if g4 { "it is not in the root-owned approval record, so the whole current surface follows" } else { "this is its first approval, so the whole current surface follows" };
         let (mut extra, mut bases, mut unapproved) = (vec![], vec![], vec![]);
+        // 差分の本文を出した項目と、その本文の基準 (要約も同じ基準で比べる)。
+        let mut body_base: Vec<(&str, Option<String>)> = vec![];
         let (mut bad, mut cr) = (false, false);
         for item in ["link", "native", "unsafe"] {
             let Some(c) = cur.get(item) else { continue };
@@ -4189,6 +4462,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             bases.push((item, base.clone()));
             match t {
                 Some(Some(h)) if h != c => {
+                    body_base.push((item, base.clone()));
                     let (body, b, r) = surface_body(on, base.as_deref(), first, now);
                     (bad, cr) = (bad | b, cr | r);
                     let what = match &base {
@@ -4200,6 +4474,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
                     lines.push(("E9063".into(), format!("{}: the {} surface changed since the root [trusted] approved it: {} -> {}", dp.name, item, h, c), s));
                 }
                 Some(None) => {
+                    body_base.push((item, base.clone()));
                     let (body, b, r) = surface_body(on, base.as_deref(), first, now);
                     (bad, cr) = (bad | b, cr | r);
                     let s = format!("The {} surface awaits approval in the root [trusted] (`{} = {{}}`; now {}).\n  {}\n{}", item, item, short_hash(c), surface_about(&dp.name, item), body);
@@ -4230,6 +4505,33 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         // 依存ごとの見出しの下に、起きたこと・面の説明・差分を置く (端末では色を付ける。トークンは色の無い文面から作る)。
         // 見出しの source は kasane.toml (AI も書ける) の文字列なので、見えない文字を `\u{XXXX}` にする。
         println!("{}", sgr(on, "1", &format!("{} ({})", dp.name, shown(&dp.source).0)));
+        // 面を見せるときは、先にできることの変化の要約を出す。承認した側は、本文を出した項目はその本文と同じ基準の hash の
+        // 中身 (今と同じ hash なら今の中身、基準が無い初めての承認と全権になった面は空)、本文を出さない項目は今の中身。
+        // 保存庫に無ければ比べられないので、今の力だけを出す。
+        if !body_base.is_empty() || !extra.is_empty() {
+            let mut known = true;
+            let mut prev_parts: Vec<(&str, Vec<(String, Vec<u8>)>)> = vec![];
+            for (item, _) in &bases {
+                let shown_base = body_base.iter().chain(extra.iter()).find(|(i, _)| i == item).map(|(_, b)| b.clone());
+                let p = match shown_base.as_ref().map(|b| b.as_ref()) {
+                    None => parts.get(*item).cloned().unwrap_or_default(),
+                    Some(Some(b)) if cur.get(*item) == Some(b) => parts.get(*item).cloned().unwrap_or_default(),
+                    Some(Some(b)) => crate::project::stored_surface(b).unwrap_or_else(|| {
+                        known = false;
+                        vec![]
+                    }),
+                    Some(None) => vec![],
+                };
+                prev_parts.push((*item, p));
+            }
+            let now_items: Vec<(&str, &[(String, Vec<u8>)])> = parts.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+            let prev_items: Vec<(&str, &[(String, Vec<u8>)])> = prev_parts.iter().map(|(k, v)| (*k, v.as_slice())).collect();
+            let prev_caps = Caps::of(&prev_items);
+            let other = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9064");
+            for l in capability_summary(on, known.then_some(&prev_caps), &Caps::of(&now_items), other) {
+                println!("{}", l);
+            }
+        }
         for (code, _, s) in &lines {
             println!("  {} {}", code_tag(on, code), s);
         }
