@@ -25,6 +25,8 @@ from tasks import TASKS  # noqa: E402
 
 KSN = uf.KSN
 ENV = dict(os.environ, KSN_CHECK_CACHE='0', KSN_STDLIB=os.path.join(ROOT, 'spec', 'stdlib'))
+# 切で数える (d3 が入だと fix・canon の行は E9041 になり、W9040 だけを拾う run() から落ちる)。
+ENV.pop('KSN_1B', None)
 NL = '\n'
 LIN_TOML = NL.join(['[package]', 'name = "t"', 'version = "0.1.0"', 'edition = 1', 'entry = "t.main"', '', '[dependencies]', ''])
 
