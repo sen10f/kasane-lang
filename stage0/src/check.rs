@@ -220,21 +220,6 @@ pub(crate) fn tag(t: &V) -> String {
         _ => String::new(),
     }
 }
-/// ヘッダの文字列の `-> Result<T, E>` の E (書き手の書いたとおりの形。E4004 の文面用)。無ければ `E`。
-fn header_result_err(header: &str) -> String {
-    let Some(i) = header.find("-> Result<") else { return "E".to_string() };
-    let (mut depth, mut start) = (0i32, None);
-    for (k, c) in header[i + 10..].char_indices() {
-        match c {
-            '<' | '(' | '[' => depth += 1,
-            ',' if depth == 0 && start.is_none() => start = Some(k + 1),
-            '>' if depth == 0 => return start.map_or("E".to_string(), |s| header[i + 10 + s..i + 10 + k].trim().to_string()),
-            '>' | ')' | ']' => depth -= 1,
-            _ => {}
-        }
-    }
-    "E".to_string()
-}
 pub(crate) fn tel(t: &V, i: usize) -> &V {
     static NIL: V = V::Nil;
     match t {
@@ -3534,7 +3519,7 @@ impl<'a> Checker<'a> {
                             list.join(", ")
                         )
                     }
-                    None => format!("{}; the function returns Result, so write `{}.ok_or(<a value of {}>)?`", head, call, header_result_err(&self.def(self.d).header)),
+                    None => format!("{}; the function returns Result, so write `{}.ok_or(<a value of {}>)?`", head, call, crate::types::from_v(e, &self.def(self.d).gnames()).show()),
                 }
             }
             _ => format!("{}; declare `panics may` on the function header", head),

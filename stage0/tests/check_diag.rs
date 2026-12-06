@@ -5687,7 +5687,7 @@ fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
 fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
     let env = [("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")];
     let enum_e = "enum t.E\n    Overflow\n    Other(u8)\nend t.E\n\n";
-    let cases: [(&str, String, &str, &str, &str); 5] = [
+    let cases: [(&str, String, &str, &str, &str); 6] = [
         // (a) Result<_, 列挙型>: 先頭の列挙子を入れて一覧を添える。
         ("c2_enum", format!("{}fn t.add(a: u32, b: u32) -> Result<u32, t.E> uses [] panics never\n    Ok(a + b)\nend t.add\n\n", enum_e),
             "`a.checked_add(b).ok_or(t.E.Overflow)?` with the variant of `t.E` for this error (t.E.Overflow, t.E.Other(..))", "    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Overflow)?)"),
@@ -5697,6 +5697,9 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
         // 列挙型でない誤りの型 (承認 Q3): 同じ ok_or(..)? の形で、値は書き手が入れる。
         ("c2_res_str", "fn t.neg(a: i32, e: std.string.String) -> Result<i32, std.string.String> uses [] panics never\n    Ok(-a)\nend t.neg\n\n".to_string(),
             "`x.checked_neg().ok_or(<a value of std.string.String>)?`", "    Ok(-a)", "    Ok(a.checked_neg().ok_or(e)?)"),
+        // 引数の関数型の `-> Result<..>` でなく、戻り値の型の E を出す。
+        ("c2_res_fnparam", "fn t.add(g: fn(u32) -> Result<u32, u8> uses [] panics never, a: u32, e: std.string.String) -> Result<u32, std.string.String> uses [] panics never\n    core.mem.drop(g)\n    Ok(a + 1u32)\nend t.add\n\n".to_string(),
+            "`a.checked_add(b).ok_or(<a value of std.string.String>)?`", "    Ok(a + 1u32)", "    Ok(a.checked_add(1u32).ok_or(e)?)"),
         // (c) それ以外: panics may。
         ("c2_int", "fn t.add(a: u32, b: u32) -> u32 uses [] panics never\n    a - b\nend t.add\n\n".to_string(),
             "declare `panics may` on the function header", "uses [] panics never\n    a - b", "uses [] panics may\n    a - b"),
