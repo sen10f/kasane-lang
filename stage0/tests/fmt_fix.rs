@@ -1522,6 +1522,15 @@ fn b2_bool_if_with_a_string() {
     );
 }
 
+/// 比較の右辺の `if C { true } else { false }` は外さない (`done == a || x` は `(done == a) || x` と読まれ、意味が変わる)。
+#[test]
+fn b2_bool_if_on_the_right_of_a_comparison_is_kept() {
+    b2_keeps(
+        "b2_bool_if_cmp",
+        "fn t.f(done: bool, a: bool, name: &str) -> bool uses [] panics never\n    done == if a || name == \"k\" { true } else { false }\nend t.f\n",
+    );
+}
+
 #[test]
 fn b2_unused_arm_binding_with_a_string() {
     b2_case(

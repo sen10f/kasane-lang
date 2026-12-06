@@ -1246,7 +1246,10 @@ fn bool_if_line(l: &str) -> Option<String> {
     let pre = c.get(1)?.as_str();
     // 前は行頭の字下げか、`let 名前 = ` / `return ` だけ (二項演算の中の `if` は書き換えない)。
     let ok_pre = pre.trim().is_empty() || pre.ends_with("= ") || pre.ends_with("return ");
-    if !ok_pre {
+    // 比較の右辺 (`x == if a || b {..}`) を外すと `(x == a) || b` と読まれて意味が変わる。b2 の下で見送る
+    // (既定の挙動は変えない。b2 を既定にするコミットで条件を外し、既定でも見送る)。
+    let cmp = ["== ", "!= ", "<= ", ">= "].iter().any(|op| pre.ends_with(op));
+    if !ok_pre || (cmp && crate::rule1b::rule_on("b2")) {
         return None;
     }
     let cond = c.get(2)?.as_str();
