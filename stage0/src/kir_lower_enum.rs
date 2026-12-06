@@ -663,11 +663,17 @@ impl<'a> Lw<'a> {
                 self.emit(Ty::Unit, Op::Carry { a: r, b: a });
             }
         }
-        let (op, want) = match (name, t) {
-            ("Some", Ty::Opt(p)) => (Op::Some(a), p.ty()),
-            ("Ok", Ty::Res(t0, _)) => (Op::Ok(a), t0.ty()),
-            ("Err", Ty::Res(_, e0)) => (Op::Err(a), e0.ty()),
+        let want = match (name, t) {
+            ("Some", Ty::Opt(p)) => p.ty(),
+            ("Ok", Ty::Res(t0, _)) => t0.ty(),
+            ("Err", Ty::Res(_, e0)) => e0.ty(),
             _ => return self.err(line, format!("{} を型 {} で作る形は段階 1 の対象外", name, t.name())),
+        };
+        let a = self.coerce_fn(a, want);
+        let op = match name {
+            "Some" => Op::Some(a),
+            "Ok" => Op::Ok(a),
+            _ => Op::Err(a),
         };
         if self.vty(a) != want {
             return self.err(line, format!("{} の引数の型が {} と違う", name, want.name()));

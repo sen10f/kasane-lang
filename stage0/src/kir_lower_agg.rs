@@ -1063,6 +1063,7 @@ impl<'a> Lw<'a> {
             super::coll::tmp_hold(self, v);
             // 配列の欄: 配列式は `{ptr, len}` (fat) の値なので、中身を配列の集成体へ写す。
             let v = self.fat_to_array(v, decl[k].ty);
+            let v = self.coerce_fn(v, decl[k].ty);
             if self.vty(v) != decl[k].ty {
                 return self.err(line, format!("フィールド {} の型が違う", fname));
             }
@@ -1257,6 +1258,7 @@ impl<'a> Lw<'a> {
                 return Ok(None);
             };
             super::coll::tmp_hold(self, v);
+            let v = self.coerce_fn(v, fd.ty);
             if self.vty(v) != fd.ty {
                 return self.err(line, format!("列挙子 {} の引数の型が違う", vn));
             }

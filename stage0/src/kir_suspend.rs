@@ -192,7 +192,7 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
 
 /// `Option` / `Result` の型 `t` を包む集成体の型。
 fn box_of(g: &Gen, t: Ty) -> Result<Ty, String> {
-    g.boxes.iter().find(|(a, _)| *a == t).map(|(_, b)| *b).ok_or_else(|| format!("型 {} の包みが無い", kir::fmt_ty(t)))
+    g.boxes.iter().find(|(a, _)| kir::fmt_ty(*a) == kir::fmt_ty(t)).map(|(_, b)| *b).ok_or_else(|| format!("型 {} の包みが無い", kir::fmt_ty(t)))
 }
 
 /// 枠 `base` の `off` の番地を集成体の参照として作る (集成体の値の読み書き用)。
@@ -873,17 +873,19 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
 }
 
 /// 型 `t` の中の `Option` (包みが要る) と `Result` (補助関数が要る) を集める。`Result` の中の型も見る。
+/// 重複は名前 (`fmt_ty`。関数値の署名の添字を含む) で除く: 補助関数は `res_fn_names` の名前で呼ぶので、`Ty` の `==` (添字を見ない) でまとめると 2 つ目の署名の補助関数が作られない。
 fn collect_wrapped(t: Ty, opts: &mut Vec<Ty>, ress: &mut Vec<Ty>) {
+    let has = |xs: &Vec<Ty>| xs.iter().any(|x| kir::fmt_ty(*x) == kir::fmt_ty(t));
     match t {
         Ty::Opt(p) => {
             let inner = p.ty();
-            if !opts.contains(&t) {
+            if !has(opts) {
                 opts.push(t);
             }
             collect_wrapped(inner, opts, ress);
         }
         Ty::Res(a, b) => {
-            if !ress.contains(&t) {
+            if !has(ress) {
                 ress.push(t);
             }
             collect_wrapped(a.ty(), opts, ress);
