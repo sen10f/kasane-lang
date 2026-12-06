@@ -1936,6 +1936,34 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
     Some(format!("note: 総称の関数 {} 個は、このパッケージの中で使われていないので、ネイティブに下ろせるかを確かめていない (例 {})", n, unchecked.join(", ")))
 }
 
+/// EF11: 根と依存の利用者の関数の、関数単位の全権の印 (unsafe_report::fn_marks)。TAST の辺は `leaves_v2::graph_begin` の後の検査が集めたもの。
+fn fn_power_marks(l: &Loaded, kir: Option<&crate::kir::Module>) -> Vec<crate::unsafe_report::FnMark> {
+    let pkg_of = std::iter::once(&l.pkg).chain(&l.deps).flat_map(|p| p.sources.iter().flat_map(move |s| s.defs.iter().filter(|d| d.kw == "fn").map(move |d| (d.name.clone(), p.name.clone())))).collect();
+    let full = crate::unsafe_report::full_power(&l.pkg, &l.deps).into_iter().filter(|m| !m.why.is_empty()).map(|m| m.name).collect();
+    crate::unsafe_report::fn_marks(kir, &crate::leaves_v2::graph_take(), &pkg_of, &full)
+}
+
+/// EF11: `ksn lock --diff` に添える、依存 (`targets`) の公開の関数の関数単位の全権の印 (表示だけ。門とトークンには入れない。
+/// 今の lock には関数単位の記録が無いので前と比べない。前の印との比べと門は lock 版 4 の L5)。検査が通らなければ KIR を使わず TAST で数える。
+fn dep_fn_power(root: &Path, targets: &[String]) -> Vec<String> {
+    crate::leaves_v2::graph_begin();
+    let mut rep = Report::new(false);
+    let Ok((l, prog, _)) = full_check(root, &mut rep, false) else {
+        crate::leaves_v2::graph_take();
+        return vec![];
+    };
+    let mine: std::collections::HashSet<String> = std::iter::once(&l.pkg).chain(&l.deps).flat_map(|p| p.sources.iter().flat_map(|s| s.defs.iter().map(|d| d.name.clone()))).collect();
+    // lock の食い違い (E90xx) は下ろしの前提に関わらない。それ以外の致命の診断があれば下ろさない (下ろす側が落ちうる)。
+    let lo = prog.as_ref().filter(|_| !rep.items.iter().any(|i| i.fatal && !i.code.starts_with("E90"))).map(|p| {
+        let idx: Vec<usize> = (0..p.defs.len()).filter(|&i| mine.contains(&p.defs[i].name)).collect();
+        crate::kir_lower::lower_user_lazy(p, &idx)
+    });
+    let public: std::collections::HashSet<&str> =
+        l.deps.iter().filter(|d| targets.contains(&d.name)).flat_map(|d| d.sources.iter().flat_map(|s| s.defs.iter())).filter(|d| d.header.split_whitespace().last() == Some("pub") || d.has_impls).map(|d| d.name.as_str()).collect();
+    let ms: Vec<_> = fn_power_marks(&l, lo.as_ref().map(|x| &x.module)).into_iter().filter(|m| public.contains(m.fqn.as_str())).collect();
+    crate::unsafe_report::fn_summary(&ms, false).into_iter().map(|s| s.replacen("note: ", "note: dependency functions: ", 1)).collect()
+}
+
 fn cmd_check(json: bool) -> i32 {
     cmd_check_opts(json, false, false)
 }
@@ -1952,6 +1980,12 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     let mut approvals = None;
     let mut g4_off = None;
     let mut generic_note = None;
+    // EF11: 関数単位の全権の印は、段 2a の間は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と同じに保つ。EF4 で既定に)。
+    let fn_power = crate::rule2a::shadow();
+    let mut fn_notes = vec![];
+    if fn_power {
+        crate::leaves_v2::graph_begin();
+    }
     match find_root().and_then(|r| {
         full_check(&r, &mut rep, false).map(|(l, prog, user)| {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
@@ -1972,6 +2006,10 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
                 lo = kir_borrowck_union(&mut rep, prog.as_ref(), &user);
             }
             crate::vm::tick("kir_bc");
+            if fn_power {
+                let ms: Vec<_> = fn_power_marks(&l, lo.as_ref().map(|x| &x.module)).into_iter().filter(|m| m.pkg == l.pkg.name).collect();
+                fn_notes = crate::unsafe_report::fn_summary(&ms, json);
+            }
             if d3 {
                 generic_note = lowering_diags(&mut rep, prog.as_ref(), &user, lo, pre_fatal, allow).filter(|_| !json);
             }
@@ -1984,6 +2022,9 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     rep.flush();
     // 全権の印 (M1) の 1 行の要約。表示だけで合否は変えない。
     if let Some(s) = marks {
+        println!("{}", s);
+    }
+    for s in &fn_notes {
         println!("{}", s);
     }
     // 承認が人 (`[trusted]`) か枠 (G3、と枠の hash) か。枠が承認したときだけ出す。
@@ -4711,6 +4752,9 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         return 2;
     }
     if diff && !accept_flag && !upgrade {
+        for s in dep_fn_power(&root, &targets) {
+            println!("{}", s);
+        }
         if let Some(s) = crate::policy::approvals(&pkg, &deps, false) {
             println!("{}", s);
         }

@@ -3,6 +3,7 @@
 
 use crate::project::{Package, Source};
 use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap};
 
 struct Item {
     kind: &'static str,
@@ -200,6 +201,112 @@ pub fn summary(marks: &[Mark], as_json: bool) -> Option<String> {
         let via = if via.is_empty() { String::new() } else { format!("; via full power: {}", via.join("; ")) };
         format!("note: full power (can do anything; its effects are declared, not verified): {}{}", fp.join("; "), via)
     })
+}
+
+/// 関数単位の全権の印 (EF11、stage2-steps.md の 0.2 の 2・細分化 7.6)。
+pub struct FnMark {
+    pub fqn: String,
+    /// 定義を持つパッケージ。
+    pub pkg: String,
+    /// 推移的に呼ぶ全権のパッケージ (自分のパッケージを除く。申告の印)。
+    pub via: Vec<String>,
+    /// process.spawn の葉に届く (他のプログラムを起動できるので全権)。
+    pub spawn: bool,
+    /// KIR に無く (インスタンスの無い総称・下ろせない関数)、TAST の解決で数えた (宣言、検算なし)。
+    pub declared: bool,
+}
+
+/// 呼び出し図で印を推移させる。図は KIR (下ろした関数。`Call`・`FnPtr`・`FnAddr` の辺) を正とし、KIR に無い関数だけ
+/// TAST の辺 (`tast`、leaves_v2::graph_take) で補う。process.spawn の種は、版 2 の命令の表 (effects::op_rule) で
+/// process.spawn を要る命令を持つ関数と、版 2 の行 (leaves_v2.toml) が process.spawn を持つ標準ライブラリの関数。
+/// `pkg_of` は利用者の定義の名前 → パッケージ、`full` は全権の印のあるパッケージ。返すのは印のある利用者の関数 (名前の順)。
+pub fn fn_marks(kir: Option<&crate::kir::Module>, tast: &HashMap<String, BTreeSet<String>>, pkg_of: &HashMap<String, String>, full: &BTreeSet<String>) -> Vec<FnMark> {
+    use crate::kir::Op;
+    let mut edges: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut seeds: BTreeSet<String> = BTreeSet::new();
+    if let Some(m) = kir {
+        let fqn_of: HashMap<&str, &str> = m.funcs.iter().map(|f| (f.key.as_str(), f.fqn.as_str())).collect();
+        for f in &m.funcs {
+            let e = edges.entry(f.fqn.clone()).or_default();
+            for i in f.blocks.iter().flat_map(|b| &b.insts) {
+                match &i.op {
+                    Op::Call { callee, .. } | Op::FnPtr { callee } | Op::FnAddr { callee } => {
+                        e.insert(fqn_of.get(callee.as_str()).copied().unwrap_or(callee.as_str()).to_string());
+                    }
+                    op if crate::effects::op_rule(op, 2).is_some_and(|(need, _)| need.contains(&"process.spawn")) => {
+                        seeds.insert(f.fqn.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let in_kir: BTreeSet<String> = edges.keys().cloned().collect();
+    for (k, v) in tast {
+        if !in_kir.contains(k) {
+            edges.insert(k.clone(), v.clone());
+        }
+    }
+    for v in edges.values() {
+        seeds.extend(v.iter().filter(|c| crate::leaves_v2::row_spawns(c)).cloned());
+    }
+    // 逆向きの辺で種から呼び出し元へ広げる。
+    let mut rev: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (k, v) in &edges {
+        for c in v {
+            rev.entry(c.as_str()).or_default().push(k.as_str());
+        }
+    }
+    let reach = |start: Vec<&str>| -> BTreeSet<String> {
+        let mut seen: BTreeSet<String> = start.iter().map(|s| s.to_string()).collect();
+        let mut stack = start;
+        while let Some(n) = stack.pop() {
+            for &c in rev.get(n).map_or(&[][..], |v| v.as_slice()) {
+                if seen.insert(c.to_string()) {
+                    stack.push(c);
+                }
+            }
+        }
+        seen
+    };
+    let spawn = reach(seeds.iter().map(String::as_str).collect());
+    let via: Vec<(&String, BTreeSet<String>)> = full.iter().map(|x| (x, reach(pkg_of.iter().filter(|(_, p)| *p == x).map(|(f, _)| f.as_str()).collect()))).collect();
+    let mut out: Vec<FnMark> = pkg_of
+        .iter()
+        .filter(|(f, _)| edges.contains_key(f.as_str()))
+        .map(|(f, p)| FnMark {
+            fqn: f.clone(),
+            pkg: p.clone(),
+            via: via.iter().filter(|(x, r)| *x != p && r.contains(f)).map(|(x, _)| x.to_string()).collect(),
+            spawn: spawn.contains(f),
+            declared: !in_kir.contains(f),
+        })
+        .filter(|m| m.spawn || !m.via.is_empty())
+        .collect();
+    out.sort_by(|a, b| a.fqn.cmp(&b.fqn));
+    out
+}
+
+/// 関数単位の印の表示 (`note:` の行。符号を持たない)。JSON は `fn_full_power` の 1 行。
+pub fn fn_summary(marks: &[FnMark], as_json: bool) -> Vec<String> {
+    if marks.is_empty() {
+        return vec![];
+    }
+    if as_json {
+        let v: Vec<Value> = marks.iter().map(|m| json!({"fqn": m.fqn, "package": m.pkg, "spawn": m.spawn, "via": m.via, "declared": m.declared})).collect();
+        return vec![json!({"fn_full_power": v}).to_string()];
+    }
+    let tag = |m: &FnMark| if m.declared { " (declared, not verified)" } else { "" };
+    let mut out = vec![];
+    let sp: Vec<String> = marks.iter().filter(|m| m.spawn).map(|m| format!("{}{}", m.fqn, tag(m))).collect();
+    if !sp.is_empty() {
+        out.push(format!("note: full power through process.spawn (it can start any program): {}", sp.join(", ")));
+    }
+    let via: Vec<String> = marks.iter().filter(|m| !m.via.is_empty()).map(|m| format!("{} via {}{}", m.fqn, m.via.join(", "), tag(m))).collect();
+    if !via.is_empty() {
+        out.push(format!("note: functions that reach full-power dependencies (their effects are declared, not verified): {}", via.join("; ")));
+    }
+    out
 }
 
 pub fn report(root: &Package, deps: &[Package], as_json: bool) -> i32 {

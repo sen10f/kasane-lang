@@ -681,3 +681,48 @@ fn m1_via_full_power_is_transitive() {
     let o = w.ksn(&["unsafe"], "a");
     assert!(String::from_utf8_lossy(&o.stdout).contains("full power: yes (native)"));
 }
+
+/// EF11: 関数単位の全権の印。全権の依存 (dep の native) を推移的に呼ぶ関数に「経由」、process.spawn に届く関数に
+/// 「全権 (process.spawn)」、インスタンスの無い総称の pub の関数は TAST で数えて「宣言 (検算なし)」。check では段 2a の間は
+/// 影 (`KSN_2A=shadow`) でだけ出し (既定の出力は段 1a と同じ)、`ksn lock --diff` には依存の公開の関数の印を出す (門とトークンには入れない)。
+#[test]
+fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
+    let w = Work::new("ef11");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [process] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
+    w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    w.put("mid/kasane.lock", "version = 1\n");
+    w.put(
+        "mid/src/mid.ksnl",
+        "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [process] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
+    );
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
+    w.put("dep/kasane.lock", "version = 1\n");
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    for p in ["a", "mid"] {
+        assert!(w.ksn(&["fmt"], p).status.success());
+    }
+    let h = hash_of(&w.check("a").0, "native");
+    let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    assert!(out.contains("via full power: a via dep") && !out.contains("process.spawn") && !out.contains("reach full-power"), "既定の check は段 1a と同じ: {}", out);
+    let shadow = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let out = shadow(&["check"]);
+    assert!(out.contains("note: full power through process.spawn (it can start any program): a.main\n"), "{}", out);
+    assert!(out.contains("(their effects are declared, not verified): a.main via dep\n"), "{}", out);
+    assert!(!out.contains("a.idle") && !out.contains("mid."), "根の関数だけを出す: {}", out);
+    let line = shadow(&["check", "--json"]).lines().find(|l| l.starts_with("{\"fn_full_power\"")).map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()).unwrap();
+    assert_eq!(line["fn_full_power"], serde_json::json!([{"fqn": "a.main", "package": "a", "spawn": true, "via": ["dep"], "declared": false}]), "{}", line);
+    // lock --diff は依存の公開の関数の印を出す (既定で。影は要らない)。
+    let o = w.ksn(&["lock", "--diff"], "a");
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("note: dependency functions: full power through process.spawn (it can start any program): mid.run\n"), "{}", out);
+    assert!(out.contains("not verified): mid.gen via dep (declared, not verified); mid.two via dep\n"), "{}", out);
+    assert!(!out.contains("mid.three") && !out.contains("dep.one"), "{}", out);
+}

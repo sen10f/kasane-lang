@@ -190,6 +190,36 @@ pub fn shadow(p: &Program, user: &[usize], tast: &Tast) {
     }
 }
 
+/// EF11: 関数単位の全権の印 (unsafe_report::fn_marks) のために、TAST の呼び出しの辺 (定義の名前 → 呼び先の名前) を残す。
+/// `graph_begin` を呼んだ実行だけ集める (既定の check は集めない)。
+static GRAPH: Mutex<Option<HashMap<String, BTreeSet<String>>>> = Mutex::new(None);
+
+pub fn graph_begin() {
+    *GRAPH.lock().unwrap() = Some(HashMap::new());
+}
+
+pub fn graph_take() -> HashMap<String, BTreeSet<String>> {
+    GRAPH.lock().unwrap().take().unwrap_or_default()
+}
+
+/// 検査した本体 (根と依存) の呼び出しの辺を足す。旧い検査と新しい検査の両方が呼ぶので和にする。
+pub fn graph_record(p: &Program, tast: &Tast) {
+    let mut g = GRAPH.lock().unwrap();
+    let Some(g) = g.as_mut() else { return };
+    for (&di, b) in &tast.bodies {
+        let d = &p.defs[di];
+        if d.kw == "fn" {
+            let dr = direct(p, d, &b.body);
+            g.entry(d.name.clone()).or_default().extend(dr.callees.iter().map(|&c| p.defs[c].name.clone()));
+        }
+    }
+}
+
+/// 版 2 の行が process.spawn を持つ標準ライブラリの関数か (EF11 の印の種)。
+pub fn row_spawns(fqn: &str) -> bool {
+    table().get(fqn).is_some_and(|(l, _)| l.iter().any(|x| x == "process.spawn"))
+}
+
 /// 宣言 `d` と版 2 の葉 `got` (None は決まらない) から、(葉の文字列, 出るはずの符号)。
 fn judge(d: &Def, got: Leaves) -> (String, Vec<String>) {
     let mut codes = vec![];
