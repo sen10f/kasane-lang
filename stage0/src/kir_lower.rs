@@ -838,8 +838,20 @@ impl<'a> Lw<'a> {
             coll::drop_from(&mut self, 0);
             self.terminate(Term::Ret(v));
         }
-        // 効果の型引数 (`uses [E]`) は単相化で消すので、関数の `uses` には具体的な効果だけを残す。
-        let mut uses: Vec<String> = d.uses.iter().filter(|u| !d.generics.iter().any(|g| g.1 == **u)).cloned().collect();
+        // 効果の型引数 (`uses [E]`) は単相化で消すので、関数の `uses` には具体的な効果だけを残す。ただし型パラメータの境界
+        // (`R: std.io.Read<[E]>`) で決まる効果変数は、実引数の型の impl の効果実引数を当てはめる (段 2a の EF8。
+        // インスタンスの鍵は型引数だけなので、同じ鍵のインスタンスは同じ impl を通り、効果も同じになる)。
+        let tys: HashMap<String, String> = self.subst.iter().filter_map(|(k, v)| if let Src::Named(n, _, _) = v { Some((k.clone(), n.clone())) } else { None }).collect();
+        let beff = if tys.is_empty() { HashMap::new() } else { self.p.bound_effects(d, &tys) };
+        let mut uses: Vec<String> = d
+            .uses
+            .iter()
+            .flat_map(|u| match beff.get(u) {
+                Some(v) => v.clone(),
+                None if d.generics.iter().any(|g| g.1 == *u) => vec![],
+                None => vec![u.clone()],
+            })
+            .collect();
         // `test` は下ろしの入口 (`lower_test`) としてだけ下ろされる (`is_candidate` は `fn` だけ)。
         if d.kw == "test" {
             uses.extend(crate::effects::entry_effects(crate::effects::EFFECT_TABLE_VERSION).iter().map(|s| s.to_string()));

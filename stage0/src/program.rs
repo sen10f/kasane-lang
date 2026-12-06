@@ -770,6 +770,45 @@ pub enum FromVariant {
 }
 
 impl Program {
+    /// `impl <tr><..> for <ty>` (`ty` は型の FQN) の型引数の並び。
+    pub fn impl_targs_of(&self, tr: &str, ty: &str) -> Option<Vec<V>> {
+        self.defs.iter().find_map(|x| {
+            if x.kw != "impl" || x.impl_trait != tr {
+                return None;
+            }
+            let tgt = match &x.impl_for {
+                V::L(xs) if matches!(xs.first(), Some(V::S(k)) if k == "named") => crate::check::st(&xs[1]),
+                _ => return None,
+            };
+            (tgt == ty).then(|| crate::check::items(&x.impl_targs).to_vec())
+        })
+    }
+
+    /// 型パラメータの境界 `T: Tr<.., [E], ..>` の効果変数 `E` を、`T` の具体的な型 (`tys`: 型パラメータの名前 → 型の FQN) の
+    /// impl の効果実引数から当てはめる (`R: std.io.Read<[E]>` で R = std.tls.TlsStream なら、`impl std.io.Read<[io.net]> for
+    /// std.tls.TlsStream` から E = [io.net])。段 2a の EF8。KIR の単相化と D5 (effects_exact) が同じ規則で引く。
+    /// 当てはまらない効果変数 (閉包の境界・impl が効果変数のままのもの) は返さない。
+    pub fn bound_effects(&self, d: &Def, tys: &HashMap<String, String>) -> HashMap<String, Vec<String>> {
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        for (k, t, b) in &d.generics {
+            let (true, Some(n)) = (k == "type", tys.get(t)) else { continue };
+            for bv in crate::check::items(b) {
+                let V::L(bx) = bv else { continue };
+                let Some(root) = bx.first().and_then(|x| crate::check::resolve_trait_fqn(self, &crate::check::st(x))) else { continue };
+                let Some(itargs) = self.impl_targs_of(&root, n) else { continue };
+                for (w, g) in crate::check::items(crate::check::tel(bv, 1)).iter().zip(itargs.iter()) {
+                    let (Some(wv), Some(gv)) = (crate::check::targ_effs(w), crate::check::targ_effs(g)) else { continue };
+                    if let [e] = wv.as_slice() {
+                        if d.generics.iter().any(|x| x.0 == "uses" && x.1 == *e) && !gv.iter().any(|u| crate::check::is_effect_var(u)) {
+                            out.entry(e.clone()).or_default().extend(gv);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// `?` のエラー変換 (4.1): `enum e2` が `derive [From]` で、ペイロードがちょうど 1 つで型が `e1` (`Ty::show()` の表記)
     /// と一致するバリアントを引く。型パラメータを持つ `enum` は対象にしない。
     pub fn from_variant(&self, e2: &str, e1: &str) -> FromVariant {
