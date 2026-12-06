@@ -6,7 +6,7 @@
 `ksn run --engine=tree` / `ksn run --engine=vm` / `ksn build --release` の実行ファイルで走らせ、
 終了コード・stdout・stderr の panic 行 ('panic:' / 'Error:') を比べる。基準は木走査。
 --never (段 1b の FZ): unsafe の断片は使わず、main の core.check.eq を oracle の出力に替え、fix (効果を足す) の後で
-main を `panics never` にして check する。check を通ったのに実行系が 101 で終わったものを、G4 の健全性の不具合として
+main を `panics never` にして check する (先に生成器の関数も全部 never にして試し、通らなければ main だけ)。check を通ったのに実行系が 101 で終わったものを、G4 の健全性の不具合として
 found3/ に書く (102 は深さの上限 G5 なので数えない)。
 標準ライブラリのみ (python3 -I で動く)。
 """
@@ -161,13 +161,23 @@ def run_program(snips):
                 break
         with open(path) as f:
             fixed = f.read()
+        res = {"toml": toml}
         if CFG.get("never"):
-            # fix に効果だけ足させた後で main を never にする (main の panics は広げさせない)
-            fixed = re.sub(r"(?m)^(fn t\.main\(\) .*) panics may$", r"\1 panics never", fixed)
-            with open(path, "w") as f:
-                f.write(fixed)
-        res = {"src": fixed, "toml": toml}
-        rc, out, err = sh([ksn, "check"], root, to)
+            # fix に効果だけ足させた後で never にする (panics は広げさせない)。先に生成器の関数も全部 never にして check し、
+            # 通らなければ main だけを never にする (生成器の may の関数は本体で panic しうるものが多く、全部だと網に残らない)。
+            allnv = re.sub(r"(?m)^(fn t\.\S.*) panics may$", r"\1 panics never", fixed)
+            mainnv = re.sub(r"(?m)^(fn t\.main\(\) .*) panics may$", r"\1 panics never", fixed)
+            for cand in ([allnv, mainnv] if allnv != mainnv else [mainnv]):
+                with open(path, "w") as f:
+                    f.write(cand)
+                rc, out, err = sh([ksn, "check"], root, to)
+                if rc == 0:
+                    break
+            fixed = cand
+            res["all_never"] = rc == 0 and cand == allnv
+        else:
+            rc, out, err = sh([ksn, "check"], root, to)
+        res["src"] = fixed
         if rc != 0:
             m = DIAG_RE.search(out + err)
             res["check_fail"] = m.group(1) if m else ("timeout" if rc is None else "rc=%s" % rc)
@@ -330,6 +340,7 @@ def process(idx):
         out.update(status="check_fail", code=res["check_fail"], check_out=res["check_out"])
         return out
     eng = res["engines"]
+    out["all_never"] = bool(res.get("all_never"))
     out["tree_refused"] = bool(eng["tree"].get("refused"))
     out["vm_refused"] = bool(eng["vm"].get("refused"))
     out["native_refused"] = bool(eng["native"].get("refused"))
@@ -397,10 +408,12 @@ def main():
     codes = {ar: {} for ar in gens}
     divs, tree_to, gen_err_samples = [], [], []
     ran3 = 0  # 3 つの実行系まで走った本数 (領域ごとの表と違い、1 本を 1 回だけ数える)
+    nv3 = 0  # --never で生成器の関数も全部 never にして check を通った本数
     pool = multiprocessing.Pool(a.jobs, initializer=init_worker, initargs=(cfg,))
     try:
         for r in pool.imap_unordered(process, range(a.start, a.start + a.count)):
             ran3 += r["status"] not in ("check_fail", "gen_error") and not (r["tree_refused"] or r["vm_refused"] or r["native_refused"])
+            nv3 += r.get("all_never", False) and r["status"] not in ("check_fail", "gen_error")
             for ar in set(r["areas"]):
                 st = stats[ar]
                 st["generated"] += 1
@@ -450,6 +463,8 @@ def main():
         print("  %s  %s  [%s]%s" % (r["dir"], r["desc"], ",".join(r["areas"]),
                                     "  min %d 行" % r["min_lines"] if "min_lines" in r else "  (縮小できず)"))
     print("3 つの実行系まで走った: %d 本 (下限 %d)" % (ran3, a.min_ran))
+    if a.never:
+        print("生成器の関数も全部 panics never で check を通った: %d 本" % nv3)
     sys.exit(1 if divs or ran3 < a.min_ran else 0)
 
 

@@ -1,6 +1,6 @@
 """差分ファジングの断片生成器: 総称 (generics)。
 
-扱う機能: 型引数を持つ関数、トレイト境界 (core.cmp.Ord・core.ops.Fn・利用者のトレイト)、
+扱う機能: 型引数を持つ関数、トレイト境界 (core.cmp.Ord・core.ops.Fn・利用者のトレイト)、Fn 境界の効果と panics の変数 (`E: uses, P: panics`)、
 効果引数を含む明示の型引数 (`::<u32, []>`・`::<never>`)、総称の構造体・列挙型とそのメソッド、
 `&dyn Tr` と `Box<dyn Tr + 'static>` の vtable 呼び出し、型引数ごとに単相化される再帰 (`stack N`)、
 総称の型の手書き Drop (破棄の順序を static の履歴で見る)。
@@ -217,6 +217,42 @@ end %s""" % (two, two))
                 self.emit("let %s = %s(fn(y: u64) -> u64 capture [] {\n    y + %s\n}, %s, %s)"
                           % (v, ap, self.op("u64"), x0, num(min(n, 3), "u32")))
             self.emit(self.show("fn", v, "u64"))
+
+    # ---- 機能: Fn 境界の効果と panics の変数 (E・P) を持つ総称の関数 (段 1b の FZ の PF の形) ----
+    def f_pvar(self):
+        apv, twv = self.nm("apv"), self.nm("twv")
+        self.defs.append("""fn %s[F: core.ops.Fn<(u64,), u64, E, P>, E: uses, P: panics](f: F, x: u64, n: u32) -> u64 uses [E] panics P
+    let mut acc = x
+    for _i in core.iter.range(0u32, n) {
+        acc = f(acc)
+    }
+    acc
+end %s""" % (apv, apv))
+        # 変数の関数から変数の関数を呼ぶ (P を渡す)
+        self.defs.append("""fn %s[F: core.ops.Fn<(u64,), u64, E, P>, E: uses, P: panics](f: F, x: u64) -> u64 uses [E] panics P
+    %s(f, x, 2u32)
+end %s""" % (twv, apv, twv))
+        for _ in range(self.r.randint(2, 4)):
+            v = self.loc("p")
+            n = self.r.choice([0, 1, 2, 3, self.r.randint(4, 40)])
+            x0 = self.lit("u64")
+            k = self.r.randint(0, 2) if self.r.random() < 0.95 else 3
+            if k == 0:
+                c = self.loc("k")
+                self.emit("let %s = %s" % (c, self.lit("u64")),
+                          "let %s = %s(fn(y: u64) -> u64 capture [&%s] {\n    y.wrapping_mul(*%s) ^ %s\n}, %s, %s)"
+                          % (v, apv, c, c, self.op("u64"), x0, num(n, "u32")))
+            elif k == 1:
+                # 効果 E を持つクロージャ (出力の順序を比べる)
+                self.emit("let %s = %s(fn(y: u64) -> u64 capture [] {\n    %s\n    y.wrapping_add(%s)\n}, %s, %s)"
+                          % (v, apv, self.show("pv", "y", "u64"), self.op("u64"), x0, num(min(n, 5), "u32")))
+            elif k == 2:
+                self.emit("let %s = %s(fn(y: u64) -> u64 capture [] {\n    y.wrapping_shl(%s) ^ %s\n}, %s)"
+                          % (v, twv, num(self.r.randint(1, 63), "u32"), self.op("u64"), x0))
+            else:
+                # まれに溢れる `+` (P は may に実体化される。--never では check で止まる)
+                self.emit("let %s = %s(fn(y: u64) -> u64 capture [] {\n    y + %s\n}, %s)" % (v, twv, self.op("u64"), x0))
+            self.emit(self.show("pv", v, "u64"))
 
     # ---- 機能: 利用者のトレイト・境界・&dyn・Box<dyn> ----
     def f_trait(self):
@@ -597,7 +633,7 @@ end %s""" % (f, ty, push, f))
         return out
 
 
-FEATURES = ["f_ord", "f_fn", "f_trait", "f_turbo", "f_gstruct", "f_drop"]
+FEATURES = ["f_ord", "f_fn", "f_pvar", "f_trait", "f_turbo", "f_gstruct", "f_drop"]
 
 
 def gen(rng, uid):
