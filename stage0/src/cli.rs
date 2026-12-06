@@ -265,7 +265,7 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
     crate::vm::tick("load_pkg");
     // `[native]` の C のライブラリを登録する (3.8)。インタプリタ (`extern` の `lib:` なしのシンボル) が
     // `dynamic` の共有ライブラリを探すのに使う。探索先はリンクと同じくパッケージのルートから (依存の分は
-    // リンクもしない。project.rs)。
+    // リンクせず、project.rs の native_link が依存の search から絶対パスに解いて実行時に開く)。
     let mut nat = crate::project::native_libs(&pkg.manifest);
     nat.search = nat.search.iter().map(|d| pkg.root.join(d).display().to_string()).collect();
     crate::ffi::set_native_libs(&nat);
@@ -573,8 +573,8 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
 
 /// 依存の `[native]` は、根の `[trusted]` の `native` の hash が今の native の面の hash と一致するときだけ受ける (信頼の変換 3.1、T5)。
 /// 依存自身の `[unsafe] native = true` は依存の宣言として残す (無ければ validate_manifest の E9024) が、承認には数えない。
-/// 承認の無い・承認待ちの・失効した (E9063) 依存は E9024 で止める。依存の `[native]` はリンクされない (根の manifest だけ) が、
-/// 承認なしに受理して lock に載せる形を閉じる。全体検査 (full_check_loaded) で照らし、増分検査は前回の結果を使う (unsafe_grants と同じ)。
+/// 承認の無い・承認待ちの・失効した (E9063) 依存は E9024 で止める。依存の `[native] dynamic` の共有ライブラリは、依存の `search` から絶対パスに解いて (project.rs の native_link) 実行時に開くので、VM・木走査・ネイティブのどれでも使われる (リンカの `-l`・static のアーカイブに渡すのは根の manifest だけ)。
+/// この照合で、承認なしに受理して実行時に開き lock に載せる形を閉じる。全体検査 (full_check_loaded) で照らし、増分検査は前回の結果を使う (unsafe_grants と同じ)。
 fn native_grants(pkg: &Package, deps: &[Package], rep: &mut Report) {
     let trusted = crate::policy::trusted(pkg, deps);
     let outside = crate::policy::note(pkg, deps);
