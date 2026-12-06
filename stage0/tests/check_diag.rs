@@ -4335,6 +4335,10 @@ fn e4004_for_div_and_rem_offers_only_the_checked_form() {
         assert!(out.contains("declare `panics may` on the function header"), "{}", out);
         assert!(!out.contains(&format!("a.wrapping_{}", m)), "{}", out);
         assert!(!out.contains(&format!("a.saturating_{}", m)), "{}", out);
+        // 段 1b の C2a (`KSN_1B=c2diag`): 戻り値が整数なら主案は `panics may` だけで、ここでも wrapping_/saturating_ を出さない。
+        let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")]).stdout);
+        assert!(codes(&out).iter().any(|c| c == "E4004") && out.contains("declare `panics may` on the function header"), "{}", out);
+        assert!(!out.contains("wrapping_") && !out.contains("saturating_"), "{}", out);
     }
     let ex = run(&["explain", "E4004"], &root());
     assert!(text(&ex.stdout).contains("checked_div"), "{}", text(&ex.stdout));
@@ -5675,4 +5679,69 @@ fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
     assert!(!codes(&out).iter().any(|c| c == "E4025"), "切では may のまま: {}", out);
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]).stdout);
     assert!(codes(&out).iter().any(|c| c == "E4025") && out.contains("t.h"), "{}", out);
+}
+
+/// 段 1b の C2a (`KSN_1B=c2diag`): E4004 の直し方を戻り値の型で 1 つにする。どれも saturating・wrapping を含まず、
+/// (a)(b) は `panics may` も出さない。主案をそのまま当てると check が通る。
+#[test]
+fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
+    let env = [("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")];
+    let enum_e = "enum t.E\n    Overflow\n    Other(u8)\nend t.E\n\n";
+    let cases: [(&str, String, &str, &str, &str); 5] = [
+        // (a) Result<_, 列挙型>: 先頭の列挙子を入れて一覧を添える。
+        ("c2_enum", format!("{}fn t.add(a: u32, b: u32) -> Result<u32, t.E> uses [] panics never\n    Ok(a + b)\nend t.add\n\n", enum_e),
+            "`a.checked_add(b).ok_or(t.E.Overflow)?` with the variant of `t.E` for this error (t.E.Overflow, t.E.Other(..))", "    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Overflow)?)"),
+        // (b) Option: match の return None。
+        ("c2_opt", "fn t.add(a: u32, b: u32) -> Option<u32> uses [] panics never\n    Some(a * b)\nend t.add\n\n".to_string(),
+            "`match a.checked_mul(b) { Some(v) => v, None => return None }`", "    Some(a * b)", "    let v = match a.checked_mul(b) {\n        Some(v) => v\n        None => return None\n    }\n    Some(v)"),
+        // 列挙型でない誤りの型 (承認 Q3): 同じ ok_or(..)? の形で、値は書き手が入れる。
+        ("c2_res_str", "fn t.neg(a: i32, e: std.string.String) -> Result<i32, std.string.String> uses [] panics never\n    Ok(-a)\nend t.neg\n\n".to_string(),
+            "`x.checked_neg().ok_or(<a value of std.string.String>)?`", "    Ok(-a)", "    Ok(a.checked_neg().ok_or(e)?)"),
+        // (c) それ以外: panics may。
+        ("c2_int", "fn t.add(a: u32, b: u32) -> u32 uses [] panics never\n    a - b\nend t.add\n\n".to_string(),
+            "declare `panics may` on the function header", "uses [] panics never\n    a - b", "uses [] panics may\n    a - b"),
+        // 閉包の本体の中は戻り値の型によらず (c)。
+        ("c2_closure", "fn t.f(o: Option<u32>) -> Option<u32> uses [] panics never\n    o.map(fn(x: u32) -> u32 capture [] {\n        x + 1u32\n    })\nend t.f\n\n".to_string(),
+            "declare `panics may` on the function header", "", ""),
+    ];
+    for (name, f, want, from, to) in cases {
+        let t = Tmp::new(name, &main_wrap(&f, ""));
+        let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
+        let line = out.lines().find(|l| l.contains("\"code\": \"E4004\"")).unwrap_or_else(|| panic!("{}: E4004 が出ない: {}", name, out));
+        assert!(line.contains(want), "{}: {}", name, line);
+        assert!(!line.contains("saturating") && !line.contains("wrapping"), "{}: {}", name, line);
+        if !want.contains("panics may") {
+            assert!(!line.contains("panics may"), "{}: {}", name, line);
+        }
+        // 切 (既定) は今と同じ文面 (複数の案)。
+        let off = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+        assert!(off.contains("E4004") && off.lines().find(|l| l.contains("\"code\": \"E4004\"")) != Some(line), "{}: {}", name, off);
+        if from.is_empty() {
+            continue;
+        }
+        let p = t.0.join("src/t.ksnl");
+        let src = fs::read_to_string(&p).unwrap();
+        assert!(src.contains(from), "{}: {}", name, src);
+        fs::write(&p, src.replacen(from, to, 1)).unwrap();
+        let o = run_with_env(&["check", "--json"], &t.0, &env);
+        assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E4004"), "{}: 主案を当てても E4004: {}", name, text(&o.stdout));
+        assert!(!codes(&text(&o.stdout)).iter().any(|c| c.starts_with("E2") || c.starts_with("E1")), "{}: 主案が型を通らない: {}", name, text(&o.stdout));
+    }
+}
+
+/// 段 1b の C2a: 所有物を持つ誤り (`String` を持つ列挙子) の主案をそのまま当てると、check が通り release のネイティブに下りる (D3-0)。
+#[test]
+fn c2diag_owned_error_fix_builds_natively() {
+    let f = "enum t.E derive [Debug]\n    Missing(std.string.String)\n    Overflow\nend t.E\n\nfn t.add(a: u32, b: u32, s: std.string.String) -> Result<u32, t.E> uses [] panics never\n    Ok(a + b)\nend t.add\n\n";
+    let t = Tmp::new("c2_owned", &main_wrap(f, ""));
+    let env = [("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")];
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
+    assert!(out.contains("ok_or(t.E.Missing(..))?"), "{}", out);
+    let p = t.0.join("src/t.ksnl");
+    let src = fs::read_to_string(&p).unwrap().replacen("    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Missing(s))?)", 1);
+    fs::write(&p, &src).unwrap();
+    let o = run_with_env(&["check", "--json"], &t.0, &env);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    let (_bt, exe, out) = build_native_strict("c2_owned_rel", &src, true);
+    assert!(exe.is_some(), "ネイティブに下ろせない: {}", out);
 }

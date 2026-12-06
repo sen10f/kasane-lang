@@ -220,6 +220,21 @@ pub(crate) fn tag(t: &V) -> String {
         _ => String::new(),
     }
 }
+/// ヘッダの文字列の `-> Result<T, E>` の E (書き手の書いたとおりの形。E4004 の文面用)。無ければ `E`。
+fn header_result_err(header: &str) -> String {
+    let Some(i) = header.find("-> Result<") else { return "E".to_string() };
+    let (mut depth, mut start) = (0i32, None);
+    for (k, c) in header[i + 10..].char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            ',' if depth == 0 && start.is_none() => start = Some(k + 1),
+            '>' if depth == 0 => return start.map_or("E".to_string(), |s| header[i + 10 + s..i + 10 + k].trim().to_string()),
+            '>' | ')' | ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    "E".to_string()
+}
 pub(crate) fn tel(t: &V, i: usize) -> &V {
     static NIL: V = V::Nil;
     match t {
@@ -555,6 +570,8 @@ pub struct Checker<'a> {
     cur_panics: String,
     /// 閉包の本体を見ている間の、`capture` に列挙されていない外側の局所の名前 (入れ子は一番内側が末尾)。
     closure_blocked: Vec<HashSet<String>>,
+    /// 段 1b の C2a: `tc_expr` が閉包の本体を見ている深さ (閉包の中の E4004 の主案は戻り値の型によらず `panics may`)。
+    tc_closure_depth: usize,
     /// いま `const fn` の本体を検査中か (呼べるのは const fn と組み込みのみ、3.2)。
     in_const_fn: bool,
     /// (パッケージのソースのディレクトリ, そのパッケージの `[unsafe] modules` の 1 つ)。モジュールの許可は、そのパッケージのファイルの定義だけに効く (S1)。
@@ -664,6 +681,7 @@ impl<'a> Checker<'a> {
             diags: vec![],
             cur_panics: "may".into(),
             closure_blocked: Vec::new(),
+            tc_closure_depth: 0,
             in_const_fn: false,
             unsafe_modules: vec![],
             unlinked: vec![],
@@ -3453,6 +3471,11 @@ impl<'a> Checker<'a> {
                 s if s.contains("`/`") => "div",
                 _ => "rem",
             };
+            if crate::rule1b::rule_on("c2diag") {
+                let msg = self.e4004_one_way(what, name);
+                self.tdiag("E4004", msg, line);
+                return;
+            }
             // `/` と `%` は 0 で割ると panic し、wrapping_/saturating_ の形は無い (num.sig)。
             // 具体的な置き換えと、関数ヘッダを `panics may` にする選択肢の両方を示す。
             let (cause, how, note) = match name {
@@ -3480,6 +3503,41 @@ impl<'a> Checker<'a> {
                 what, cause, how, note
             );
             self.tdiag("E4004", msg, line);
+        }
+    }
+
+    /// 段 1b の C2a (`KSN_1B=c2diag`): E4004 の直し方を関数の戻り値の型で 1 つにする (決定 17。saturating・wrapping は出さない)。
+    /// `Result<_, E>` は `checked_*(..).ok_or(<E の値>)?` (E が列挙型なら先頭の列挙子を入れて一覧を添える。列挙型でない E も同じ形 (承認 Q3))、
+    /// `Option` は `match` の `return None`、それ以外と閉包の本体の中は `panics may` を宣言する。
+    fn e4004_one_way(&self, what: &str, name: &str) -> String {
+        let cause = if matches!(name, "div" | "rem") { "(division by zero or overflow)" } else { "on overflow" };
+        let call = if name == "neg" { "x.checked_neg()".to_string() } else { format!("a.checked_{}(b)", name) };
+        let head = format!("integer {} may panic {}", what, cause);
+        let ret = &self.def(self.d).ret;
+        let outer = if self.tc_closure_depth == 0 && tag(ret) == "named" { st(tel(ret, 1)) } else { String::new() };
+        match outer.as_str() {
+            "Option" => format!("{}; the function returns Option, so write `match {} {{ Some(v) => v, None => return None }}`", head, call),
+            "Result" if items(tel(ret, 2)).len() == 2 => {
+                let e = &items(tel(ret, 2))[1];
+                let en = if tag(e) == "named" { st(tel(e, 1)) } else { String::new() };
+                let vs = self.p.types.get(&en).map(|&i| &self.p.defs[i]).filter(|d| d.kw == "enum" && !d.variants.is_empty()).map(|d| &d.variants);
+                match vs {
+                    Some(vs) => {
+                        let val = |v: &(String, Vec<V>)| format!("{}.{}{}", en, v.0, if v.1.is_empty() { "" } else { "(..)" });
+                        let list: Vec<String> = vs.iter().map(val).collect();
+                        format!(
+                            "{}; the function returns Result, so write `{}.ok_or({})?` with the variant of `{}` for this error ({})",
+                            head,
+                            call,
+                            list[0],
+                            en,
+                            list.join(", ")
+                        )
+                    }
+                    None => format!("{}; the function returns Result, so write `{}.ok_or(<a value of {}>)?`", head, call, header_result_err(&self.def(self.d).header)),
+                }
+            }
+            _ => format!("{}; declare `panics may` on the function header", head),
         }
     }
 
@@ -4783,7 +4841,9 @@ impl<'a> Checker<'a> {
                     sub.insert(pn.clone(), pt.clone());
                 }
                 let fe = self.final_env.clone();
+                self.tc_closure_depth += 1;
                 self.tc_block(&f[3], &sub, muts);
+                self.tc_closure_depth -= 1;
                 self.final_env = fe;
             }
             "Try" => {
