@@ -109,6 +109,18 @@ finally:
     shutil.rmtree(_fz, ignore_errors=True)
 step('tools/fuzz/fuzz3.py (tree == vm == native, 80 programs)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
+# 10a''. 同じ fuzz3 を --never で 100 本 (段 1b の FZ)。main を panics never にして check を通ったものが 101 で終われば失敗。
+_fz = tempfile.mkdtemp(prefix='fuzz3_never_')
+try:
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--seed', '7', '--count', '100',
+                        '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz, '--never',
+                        '--areas', 'arrays,closures,droporder,generics,payloads,refs,statics'],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+finally:
+    shutil.rmtree(_fz, ignore_errors=True)
+step('tools/fuzz/fuzz3.py --never (panics never の main が 101 で終わらない, 100 programs)', r.returncode == 0,
+     r.stdout[-1500:] + r.stderr[-500:])
+
 # 10b. 属性の差分試験 (最適化の約束を全部外した版と出力が同じか。数百本、3 分以内)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'attr_diff.py'), '--fast'],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')

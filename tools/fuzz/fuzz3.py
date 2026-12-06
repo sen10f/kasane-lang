@@ -5,6 +5,9 @@
 1〜3 個の断片を t.main にまとめ、ksn fix → ksn fmt → ksn check を通ったものを
 `ksn run --engine=tree` / `ksn run --engine=vm` / `ksn build --release` の実行ファイルで走らせ、
 終了コード・stdout・stderr の panic 行 ('panic:' / 'Error:') を比べる。基準は木走査。
+--never (段 1b の FZ): unsafe の断片は使わず、main の core.check.eq を oracle の出力に替え、fix (効果を足す) の後で
+main を `panics never` にして check する。check を通ったのに実行系が 101 で終わったものを、G4 の健全性の不具合として
+found3/ に書く (102 は深さの上限 G5 なので数えない)。
 標準ライブラリのみ (python3 -I で動く)。
 """
 import argparse
@@ -94,9 +97,26 @@ def make_snippets(seed, idx, areas):
     return snips
 
 
+def never_line(l, n):
+    """`core.check.eq(a, b)` (panic する) を `<n>` 番の oracle の出力 (行の並び) に替える。ほかの行はそのまま。"""
+    m = re.match(r"core\.check\.eq\((.*)\)$", l)
+    if not m:
+        return [l]
+    depth, args = 0, m.group(1)
+    for i, ch in enumerate(args):
+        depth += 1 if ch in "([{" else -1 if ch in ")]}" else 0
+        if ch == "," and depth == 0:
+            a, b = args[:i].strip(), args[i + 1:].strip()
+            return ["if (%s) == (%s) {" % (a, b), '    std.io.print_line("never_oracle%d=1")?' % n, "} else {",
+                    '    std.io.print_line("never_oracle%d=0")?' % n, "}"]
+    return [l]
+
+
 def render(snips):
     parts = [d for s in snips for d in s["defs"]]
     body = ["    " + l for s in snips for l in s["body"]]
+    if CFG.get("never"):
+        body = [l[:len(l) - len(l.lstrip())] + x for i, l in enumerate(body) for x in never_line(l.strip(), i)]
     main = ("fn t.main() -> Result<(), std.io.Error> uses [] panics may\n"
             + "".join(l + "\n" for l in body) + "    Ok(())\nend t.main\n")
     src = "\n\n".join(parts + [main])
@@ -141,6 +161,11 @@ def run_program(snips):
                 break
         with open(path) as f:
             fixed = f.read()
+        if CFG.get("never"):
+            # fix に効果だけ足させた後で main を never にする (main の panics は広げさせない)
+            fixed = re.sub(r"(?m)^(fn t\.main\(\) .*) panics may$", r"\1 panics never", fixed)
+            with open(path, "w") as f:
+                f.write(fixed)
         res = {"src": fixed, "toml": toml}
         rc, out, err = sh([ksn, "check"], root, to)
         if rc != 0:
@@ -163,15 +188,19 @@ def run_program(snips):
             rc, out, err = sh([os.path.join(root, "target", "release", "t")], root, to)
             eng["native"] = {"rc": rc, "stdout": out, "stderr": err}
         res["engines"] = eng
-        res["verdict"] = judge(eng)
+        res["verdict"] = judge(eng, CFG.get("never"))
         return res
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def judge(eng):
-    """{'kind': ..., 'diffs': [(a, b, [欄...])]} を返す。kind は ok / tree_timeout / all_timeout / divergence。"""
+def judge(eng, never=False):
+    """{'kind': ..., 'diffs': [(a, b, [欄...])]} を返す。kind は ok / tree_timeout / all_timeout / divergence。
+    never: main が panics never で check を通ったので、101 で終わった実行系を不具合にする (102 は G5 の深さの上限で数えない)。"""
     ran = [e for e in ENGINES if not eng[e].get("refused") and not eng[e].get("build_error")]
+    bad = [[e, "never", ["rc=101"]] for e in ran if never and eng[e]["rc"] == 101]
+    if bad:
+        return {"kind": "divergence", "diffs": bad}
     if eng["native"].get("build_error") and not eng["tree"].get("refused"):
         return {"kind": "divergence", "diffs": [["tree", "native", ["build_error"]]]}
     timed = [e for e in ran if eng[e]["rc"] is None]
@@ -212,6 +241,12 @@ def self_test():
     assert judge({"tree": ok, "vm": ok, "native": e(None, build_error=True)})["kind"] == "divergence"
     bad = e(0, "a_oracle3=0\n")
     assert judge({"tree": bad, "vm": bad, "native": bad})["diffs"] == [[x, "oracle", ["stdout"]] for x in ENGINES]
+    assert never_line("core.check.eq(f(a, b), &c)", 3)[0] == "if (f(a, b)) == (&c) {"
+    assert never_line("let x = 1u32", 3) == ["let x = 1u32"]
+    p101, p102 = e(101), e(102)
+    assert judge({"tree": p101, "vm": p101, "native": p101})["kind"] == "ok"
+    assert judge({"tree": p101, "vm": p101, "native": p101}, True)["diffs"] == [[x, "never", ["rc=101"]] for x in ENGINES]
+    assert judge({"tree": p102, "vm": p102, "native": p102}, True)["kind"] == "ok"
     good = e(0, "a_oracle3=1\n")
     assert judge({"tree": good, "vm": good, "native": good})["kind"] == "ok"
     kir = e(1, "", "ksn: ... " + KIR_REFUSAL + " ...", refused=True)
@@ -285,7 +320,7 @@ def process(idx):
     snips = make_snippets(seed, idx, CFG["areas"])
     out = {"idx": idx, "areas": [s["area"] for s in snips],
            "gen_errors": [(s["area"], s["gen_error"]) for s in snips if "gen_error" in s]}
-    snips = [s for s in snips if "gen_error" not in s]
+    snips = [s for s in snips if "gen_error" not in s and not (CFG.get("never") and s.get("unsafe"))]
     if not snips:
         out["status"] = "gen_error"
         return out
@@ -338,6 +373,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=30)
     ap.add_argument("--min-tries", type=int, default=300, help="縮小で試す回数の上限")
     ap.add_argument("--keep-going", action="store_true", help="食い違いが出ても止めない")
+    ap.add_argument("--never", action="store_true", help="main を panics never にし、101 で終わったものを不具合にする (段 1b の FZ)")
     a = ap.parse_args()
     ksn = os.path.abspath(a.ksn)
     if not os.access(ksn, os.X_OK):
@@ -351,7 +387,7 @@ def main():
     if not gens:
         sys.exit("fuzz3: 使える生成器がない (%s)" % a.gen_dir)
     cfg = {"ksn": ksn, "seed": a.seed, "timeout": a.timeout, "out": os.path.abspath(a.out),
-           "areas": sorted(gens), "gen_dir": a.gen_dir, "min_tries": a.min_tries}
+           "areas": sorted(gens), "gen_dir": a.gen_dir, "min_tries": a.min_tries, "never": a.never}
     print("areas: %s / seed %d / %d 本 (%d から) / jobs %d" % (",".join(cfg["areas"]), a.seed, a.count,
                                                             a.start, a.jobs))
     stats = {ar: dict.fromkeys(("generated", "gen_error", "check_fail", "tree_refused", "vm_refused", "native_refused",
