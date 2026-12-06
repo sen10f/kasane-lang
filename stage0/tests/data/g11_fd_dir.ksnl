@@ -1,0 +1,82 @@
+fn t.dir_round() -> usize uses [io.fs] panics may
+    let d = match std.fs.Dir.open(".") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("Dir.open failed")
+    }
+    let mut n = 0usize
+    match d.open_file_beneath("kasane.toml") {
+        Ok(f) => {
+            n = n + 1usize
+            core.mem.drop(f.close())
+        }
+        Err(_) => core.panic.panic("open_file_beneath failed")
+    }
+    match d.open_file_beneath("missing.txt") {
+        Ok(f) => {
+            core.mem.drop(f.close())
+            core.panic.panic("missing.txt was opened")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    core.mem.drop(d.close())
+    match std.fs.Dir.open("missing_dir") {
+        Ok(e) => {
+            core.mem.drop(e.close())
+            core.panic.panic("missing_dir was opened")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    n
+end t.dir_round
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console, io.fs] panics may
+    std.fs.create_dir("ksn_g11_out")?
+    let mut i = 0usize
+    let mut n = 0usize
+    while i < 3000usize {
+        n = n + t.dir_round() + t.write_round()
+        i = i + 1usize
+    }
+    std.fs.remove_file("ksn_g11_out/w.txt")?
+    std.fs.remove_dir("ksn_g11_out")?
+    core.check.eq(n, 18_000usize)
+    core.mem.drop(std.io.print_line("dir ok"))
+    Ok(())
+end t.main
+
+fn t.write_round() -> usize uses [io.fs] panics may
+    let w = match std.fs.WriteDir.open("ksn_g11_out") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("WriteDir.open failed")
+    }
+    let mut n = 0usize
+    match w.create_beneath("w.txt") {
+        Ok(f) => {
+            n = n + 1usize
+            core.mem.drop(f.close())
+        }
+        Err(_) => core.panic.panic("create_beneath failed")
+    }
+    match w.append_beneath("w.txt") {
+        Ok(f) => {
+            n = n + 1usize
+            core.mem.drop(f.close())
+        }
+        Err(_) => core.panic.panic("append_beneath failed")
+    }
+    match w.create_beneath("../escape.txt") {
+        Ok(f) => {
+            core.mem.drop(f.close())
+            core.panic.panic("escape was created")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    core.mem.drop(w.close())
+    n
+end t.write_round

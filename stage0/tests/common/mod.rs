@@ -283,6 +283,41 @@ pub fn assert_native_or_reasoned_skip(out: &str) {
     }
 }
 
+/// G11 の記述子の試験 (段 1c の H4〜H7) の上限。漏れがあれば数回の繰り返しで超える (VM の hello は 4 つで走る)。
+pub const FD_LIMIT: u32 = 40;
+
+/// `prog args..` を `ulimit -n FD_LIMIT` の下で `cwd` で走らせる。
+#[cfg(unix)]
+pub fn run_under_fd_limit(prog: &str, args: &[&str], cwd: &Path) -> Output {
+    Command::new("sh").arg("-c").arg(format!("ulimit -n {} && exec \"$0\" \"$@\"", FD_LIMIT)).arg(prog).args(args).current_dir(cwd).output().unwrap()
+}
+
+/// G11: `src` を VM (`ksn run`) で記述子の上限の下で走らせ、0 で終わり標準出力が `want` で終わることを確かめて、標準出力を返す。
+#[cfg(unix)]
+pub fn vm_without_descriptor_leak(name: &str, src: &str, args: &[&str], want: &str) -> String {
+    let t = Tmp::new(&format!("{}_vm", name), src);
+    let mut a = vec!["run"];
+    if !args.is_empty() {
+        a.push("--");
+        a.extend(args);
+    }
+    let o = run_under_fd_limit(exe(), &a, &t.0);
+    assert_eq!(o.status.code(), Some(0), "VM (ulimit -n {}): {}{}", FD_LIMIT, text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).ends_with(want), "VM: {}", text(&o.stdout));
+    text(&o.stdout)
+}
+
+/// G11: VM と LLVM の debug のネイティブ (退避は失敗) の両方を記述子の上限の下で走らせ、どちらも 0 で終わり標準出力が同じことを確かめる。
+#[cfg(unix)]
+pub fn no_descriptor_leak_in_vm_and_native(name: &str, src: &str, args: &[&str], want: &str) {
+    let vm = vm_without_descriptor_leak(name, src, args, want);
+    let (bt, p, out) = build_native_strict(&format!("{}_native", name), src, false);
+    let p = p.unwrap_or_else(|| panic!("ネイティブに下ろせず退避した (退避は許さない): {}", out));
+    let o = run_under_fd_limit(p.to_str().unwrap(), args, &bt.0);
+    assert_eq!(o.status.code(), Some(0), "native (ulimit -n {}): {}{}", FD_LIMIT, text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), vm, "VM とネイティブの出力が違う");
+}
+
 /// ネイティブの実行ファイル `p` があればそれ、無ければ (理由付きの退避を確かめたうえで) 同じ名前のバンドルの起動スクリプト。
 /// 判定は存在ではなく、ビルドが書く目印 `target/<kind>/.ksn-artifact` (`native` か `bundle`) で行う。
 pub fn artifact_is_native(p: &Path) -> bool {
