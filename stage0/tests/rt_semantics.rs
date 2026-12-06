@@ -374,3 +374,40 @@ fn two_thread_panics_at_once_write_one_diagnostic_and_then_the_fixed_line_native
     }
     assert!(second > 0, "20 回とも 2 件目の道を通らなかった");
 }
+
+/// 段 2a の EF15 (細分化 5.5・手順書 0.2 の 5): `std.process.abort` の終了コードは 3 つの実行系で 101 (木走査は前は 134)。
+#[test]
+fn abort_exits_with_101_in_every_engine() {
+    let t = pkg("abort_code");
+    for (engine, mut c) in all3(&t) {
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(101), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "start\n", "{}", engine);
+    }
+}
+
+/// 段 2a の EF15 (細分化 5.5): `write_atomic` の一時名は乱数で O_EXCL で作る。2 本のスレッドが同じパスへ同時に書いても
+/// どれも失敗せず (前は固定の `<path>.ksn-tmp` を取り合い、片方の rename が落ちた)、決まった名前に置いた symlink を辿らず、
+/// 一時ファイルを残さない (3 つの実行系で同じ)。
+#[cfg(unix)]
+#[test]
+fn write_atomic_uses_a_fresh_exclusive_temporary_name_in_every_engine() {
+    let t = pkg("atomic_race");
+    for (engine, mut c) in all3(&t) {
+        for f in ["out.txt", "out.txt.ksn-tmp", "race.txt"] {
+            let _ = fs::remove_file(t.0.join(f));
+        }
+        fs::write(t.0.join("victim.txt"), "orig").unwrap();
+        std::os::unix::fs::symlink("victim.txt", t.0.join("out.txt.ksn-tmp")).unwrap();
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(0), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "written\n", "{}", engine);
+        assert_eq!(fs::read_to_string(t.0.join("victim.txt")).unwrap(), "orig", "{}: symlink を辿った", engine);
+        assert_eq!(fs::read_to_string(t.0.join("out.txt")).unwrap(), "new", "{}", engine);
+        let race = fs::read_to_string(t.0.join("race.txt")).unwrap();
+        assert!(race == "a".repeat(64) || race == "b".repeat(64), "{}: {:?}", engine, race);
+        let left: Vec<String> =
+            fs::read_dir(&t.0).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains(".ksn-tmp-")).collect();
+        assert!(left.is_empty(), "{}: 一時ファイルが残った: {:?}", engine, left);
+    }
+}

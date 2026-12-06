@@ -181,13 +181,54 @@ static char *cstr(const u8 *p, u64 n, int *nul) {
 
 /* ---------------------------------------------------------------- std.fs */
 
+/* `p` の末尾の `X` の数 (create = 3 の埋める幅)。埋めた後は `X` でなくなるので、埋める前に 1 度だけ数える。64 で頭打ち。 */
+static u64 temp_name_width(const u8 *p, u64 n) {
+    u64 k = 0;
+    while (k < n && k < 64 && p[n - 1 - k] == 'X') k++;
+    return k;
+}
+
+/* `p` の末尾の `k` バイトを OS の乱数の英小文字と数字で埋める (create = 3)。`path` は同じ中身の C 文字列で、同じ所を埋める。
+ * EEXIST でやり直すときも同じ `k` で埋め直す (幅を数え直すと 2 回目で 0 になる)。 */
+#ifndef KSN_TEMP_RANDOM
+#define KSN_TEMP_RANDOM ksn_rt_sys_random /* 試験 (tests/rt_c.rs) だけが決め打ちの乱数に差し替えて衝突の道を通す */
+#else
+i64 KSN_TEMP_RANDOM(u8 *p, u64 n, i32 *e);
+#endif
+static int fill_temp_name(u8 *p, char *path, u64 n, u64 k, i32 *e) {
+    static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+    u8 r[64];
+    if (KSN_TEMP_RANDOM(r, k, e) != 0) return -1;
+    for (u64 i = 0; i < k; i++) p[n - k + i] = (u8)(path[n - k + i] = ch[r[i] % 36]);
+    return 0;
+}
+
 /* create = 2: 追記で開く (なければ作る) std.fs.open_append。
- * create = 0: 読み取り専用で開く (std.fs.open)。create = 1: 作成して切り詰め、書き込み専用 (std.fs.create)。戻り値は記述子。 */
+ * create = 0: 読み取り専用で開く (std.fs.open)。create = 1: 作成して切り詰め、書き込み専用 (std.fs.create)。
+ * create = 3: `p` の末尾の `X` を乱数で埋めて O_EXCL で新しく作る (あれば埋め直す。std.fs.write_atomic の一時名、KIR の
+ * fs.create_temp。段 2a の EF15)。埋めた名前は `p` に残る (fs_beneath.rs の create_temp と同じ規則)。戻り値は記述子。 */
 i64 ksn_rt_sys_open(const u8 *p, u64 n, i32 create, i32 *e) {
     int nul;
     char *path = cstr(p, n, &nul);
     if (!path) return nul ? fail_invalid(e) : fail(e, ENOMEM);
     int fd;
+    if (create == 3) {
+        u64 k = temp_name_width(p, n);
+        if (k < 6) { free(path); return fail_invalid(e); }
+        for (int tries = 0; tries < 100; tries++) {
+            if (fill_temp_name((u8 *)p, path, n, k, e) != 0) { free(path); return -1; }
+#ifdef _WIN32
+            fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+            fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+#endif
+            if (fd >= 0 || errno != EEXIST) break;
+        }
+        int err = fd < 0 ? errno : 0;
+        free(path);
+        if (fd < 0) return fail(e, err);
+        return fd;
+    }
 #ifdef _WIN32
     fd = create == 2 ? _open(path, _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE) : create ? _open(path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE) : _open(path, _O_RDONLY | _O_BINARY);
 #else
@@ -637,18 +678,17 @@ static int net_errno(void) { return errno; }
 #endif
 
 
+/* SIGPIPE の無視はネイティブの入口 (kir_llvm.rs の main の頭) の 1 か所で行う (細分化 5.1・5.5。プロセス大域の状態を
+ * 書き換える所を散らさない)。ここは Windows の WSAStartup だけ。 */
 static void init_net(void) {
+#ifdef _WIN32
     static int done;
     if (!done) {
-#ifdef _WIN32
         WSADATA wd;
         WSAStartup(MAKEWORD(2, 2), &wd);
-#else
-        /* 閉じた相手への write で落ちず EPIPE を返す (Rust の標準ライブラリと同じ)。 */
-        signal(SIGPIPE, SIG_IGN);
-#endif
         done = 1;
     }
+#endif
 }
 
 /* "host:port" を分けて、getaddrinfo で解決する (socktype は SOCK_STREAM / SOCK_DGRAM)。失敗は fail_net。 */
@@ -1900,6 +1940,16 @@ static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
 #define PUNLOCK() pthread_mutex_unlock(&plock)
 #endif
 
+/* spawn の子に既定で渡す環境の基本の組 (細分化 4.4。段 2a の EF13)。env_clear でないとき、親の環境のうちこの名前だけを
+ * 子に渡し、Command.env の分を当てる。env_clear は基本の組も消す。表は版つきで、build.rs がこの 2 行 (配列は 1 行に書く)
+ * から Rust の表 (effects.rs の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
+ * Windows の子は SystemRoot などが無いと Winsock や多くの道具が動かないので、Windows でだけ 2 つ目の組を足す。 */
+#define KSN_CHILD_ENV_VERSION 1
+static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM", NULL };
+#ifdef _WIN32
+static const char *const ksn_child_env_windows[] = { "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", NULL };
+#endif
+
 enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL };
 enum { IO_INHERIT = 0, IO_NULL, IO_PIPED };
 
@@ -2021,6 +2071,15 @@ void ksn_rt_sys_proc_cmd(i32 id, i32 sel, const u8 *a, u64 an, const u8 *b, u64 
 }
 
 #ifndef _WIN32
+/* `KEY=VALUE` の KEY が基本の組の名前か。 */
+static int child_env_base(const char *e) {
+    for (const char *const *b = ksn_child_env_base; *b; b++) {
+        size_t l = strlen(*b);
+        if (strncmp(e, *b, l) == 0 && e[l] == '=') return 1;
+    }
+    return 0;
+}
+
 /* 子の環境 (`KEY=VALUE` の NULL 終端配列)。`own` には新しく確保した文字列を足す。 */
 static char **build_env(pcmd *c, char ***own, u64 *nown) {
     u64 base = 0;
@@ -2030,7 +2089,7 @@ static char **build_env(pcmd *c, char ***own, u64 *nown) {
     *own = (char **)calloc(c->nenv + 1, sizeof(char *));
     *nown = 0;
     if (!ev || !*own) { free(ev); free(*own); *own = NULL; return NULL; }
-    if (!c->clear) for (u64 i = 0; i < base; i++) ev[n++] = environ[i];
+    if (!c->clear) for (u64 i = 0; i < base; i++) if (child_env_base(environ[i])) ev[n++] = environ[i];
     for (u64 i = 0; i < c->nenv; i++) {
         penv *x = &c->env[i];
         size_t kl = strlen(x->k);
@@ -2238,14 +2297,29 @@ static int quote_arg(wbuf *b, const wchar_t *a) {
 
 static int wenv_cmp(const void *x, const void *y) { return _wcsicmp(*(wchar_t *const *)x, *(wchar_t *const *)y); }
 
-/* 子の環境ブロック (UTF-16、`K=V\0...\0\0`)。親の環境 (clear でなければ) に c->env を当てる。名前は大文字小文字を区別しない。 */
+/* `K=V` の K が基本の組か Windows の組の名前か (大文字小文字を区別しない)。 */
+static int wchild_env_base(const wchar_t *e) {
+    const char *const *lists[2] = { ksn_child_env_base, ksn_child_env_windows };
+    for (int t = 0; t < 2; t++) for (const char *const *b = lists[t]; *b; b++) {
+        size_t l = strlen(*b), i = 0;
+        for (; i < l; i++) {
+            wchar_t ch = e[i];
+            if (ch >= L'a' && ch <= L'z') ch -= L'a' - L'A';
+            if (ch != (wchar_t)(unsigned char)(*b)[i]) break;
+        }
+        if (i == l && e[l] == L'=') return 1;
+    }
+    return 0;
+}
+
+/* 子の環境ブロック (UTF-16、`K=V\0...\0\0`)。親の環境の基本の組 (clear でなければ) に c->env を当てる。名前は大文字小文字を区別しない。 */
 static wchar_t *build_wenv(pcmd *c) {
     wchar_t **ent = NULL; u64 n = 0, cap = 0;
     wchar_t *base = c->clear ? NULL : GetEnvironmentStringsW();
     wchar_t **own = NULL; u64 nown = 0;
     int ok = 1;
 #define ADD(ptr) do { if (n == cap) { cap = cap ? cap * 2 : 64; wchar_t **t = (wchar_t **)realloc(ent, cap * sizeof *t); if (!t) { ok = 0; break; } ent = t; } ent[n++] = (ptr); } while (0)
-    if (base) for (wchar_t *q = base; *q && ok; q += wcslen(q) + 1) ADD(q);
+    if (base) for (wchar_t *q = base; *q && ok; q += wcslen(q) + 1) if (wchild_env_base(q)) ADD(q);
     own = (wchar_t **)calloc(c->nenv + 1, sizeof *own);
     if (!own) ok = 0;
     for (u64 i = 0; i < c->nenv && ok; i++) {

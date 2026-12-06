@@ -247,12 +247,13 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
             (Op::FsRemove { path }, fs_err_ty(lw, Ty::Unit))
         }
         "std.fs.read_dir_raw" => return read_dir_raw(lw, args, line),
-        "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.open_append" | "std.fs.stat_raw" => {
+        "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.open_append" | "std.fs.create_temp_raw" | "std.fs.stat_raw" => {
             let kind = match name {
                 "std.fs.rename" => FsK::Rename,
                 "std.fs.create_dir" => FsK::CreateDir,
                 "std.fs.remove_dir" => FsK::RemoveDir,
                 "std.fs.open_append" => FsK::OpenAppend,
+                "std.fs.create_temp_raw" => FsK::CreateTemp,
                 _ => FsK::Stat,
             };
             if args.len() != kind.arity() {
@@ -270,7 +271,7 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
                 }
             }
             let rt = match kind {
-                FsK::OpenAppend => Ty::Res(Pay::Agg(file), ioerr),
+                FsK::OpenAppend | FsK::CreateTemp => Ty::Res(Pay::Agg(file), ioerr),
                 FsK::Stat => fs_err_ty(lw, Ty::U64),
                 _ => fs_err_ty(lw, Ty::Unit),
             };

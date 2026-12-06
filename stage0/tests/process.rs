@@ -50,8 +50,13 @@ impl Drop for Tmp {
 /// `src` を `ksn run` と、`ksn build` したネイティブで走らせ、標準出力が `want` と一致すること。
 /// ネイティブが作れず理由付きでバンドルに退避したときは、バンドルの起動スクリプトで確かめる。
 fn both(name: &str, src: &str, want: &str) {
+    both_env(name, src, want, &[]);
+}
+
+/// `both` に、`ksn run` とネイティブの実行の環境へ `envs` を足したもの。
+fn both_env(name: &str, src: &str, want: &str, envs: &[(&str, &str)]) {
     let t = Tmp::new(name, src);
-    let o = run(&["run"], &t.0);
+    let o = Command::new(exe()).arg("run").envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
     assert_eq!(o.status.code(), Some(0), "{name} run: {}\n{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), want, "{name} run output");
     let b = run(&["build", "--backend", "llvm"], &t.0);
@@ -64,7 +69,7 @@ fn both(name: &str, src: &str, want: &str) {
         assert!(bout.contains("skipped"), "{name}: ネイティブもバンドルの退避の表示もない: {bout}");
         t.0.join("target").join("debug").join("t")
     };
-    let n = Command::new(&prog).current_dir(&t.0).output().expect("spawn native");
+    let n = Command::new(&prog).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn native");
     assert_eq!(n.status.code(), Some(0), "{name} native: {}\n{}", text(&n.stdout), text(&n.stderr));
     assert_eq!(text(&n.stdout), want, "{name} native output");
 }
@@ -237,6 +242,47 @@ fn missing_program_is_an_error_value() {
 end t.main
 "#;
     both("proc_missing", src, "not found\noutput: not found\ndir: not found\n");
+}
+
+#[test]
+fn child_gets_only_the_base_environment_and_explicit_env() {
+    // 段 2a の EF13 (細分化 4.4): 子に渡る親の環境は基本の組 (PATH・HOME など) だけ。Command.env は足し、env_clear は基本の組も消す。
+    let src = r#"fn t.say(b: bool, yes: &str, no: &str) -> Result<(), std.io.Error> uses [io.console] panics never
+    if b {
+        std.io.print_line(yes)?
+    } else {
+        std.io.print_line(no)?
+    }
+    Ok(())
+end t.say
+
+fn t.show(clear: bool) -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    let mut c = std.process.Command.new("/usr/bin/env")
+    if clear {
+        c.env_clear()
+    }
+    c.env("KSN_A", "1")
+    let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut er = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let st = c.output(&mut out, &mut er)?
+    core.check.eq(st.code, 0i32)
+    let text = match core.str.from_utf8(out.as_slice()) {
+        Ok(s) => s
+        Err(_) => ""
+    }
+    t.say(text.contains("KSN_SECRET_X="), "secret", "no secret")?
+    t.say(text.contains("PATH="), "path", "no path")?
+    t.say(text.contains("KSN_A=1"), "a", "no a")?
+    Ok(())
+end t.show
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    t.show(false)?
+    t.show(true)?
+    Ok(())
+end t.main
+"#;
+    both_env("proc_env_base", src, "no secret\npath\na\nno secret\nno path\na\n", &[("KSN_SECRET_X", "s3cret")]);
 }
 
 #[test]

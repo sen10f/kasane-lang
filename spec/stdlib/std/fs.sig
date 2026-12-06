@@ -26,6 +26,7 @@ fn std.fs.WriteDir.create_beneath(self: &std.fs.WriteDir, rel: &str) -> Result<s
 fn std.fs.WriteDir.open(path: &str) -> Result<std.fs.WriteDir, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.create(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.create_dir(path: &str) -> Result<(), std.io.Error> uses [io.fs] panics never pub
+fn std.fs.create_temp_raw(template: &mut [u8]) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never
 fn std.fs.exists(path: &str) -> bool uses [io.fs] panics never pub
 fn std.fs.open(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub
 fn std.fs.open_append(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs] panics never pub

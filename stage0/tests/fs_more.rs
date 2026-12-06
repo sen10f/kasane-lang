@@ -99,7 +99,7 @@ fn std_fs_more_agrees_between_interpreter_and_the_native_build() {
     has("atomic length 1: 5");
     has("atomic length 2: 3");
     has("atomic first: 98");
-    has("temporary file left behind: 0");
+    has("temporary files left behind: 0");
     has("write_atomic into a missing directory: kind 1 code 2");
     // rename
     has("old name exists: 0");

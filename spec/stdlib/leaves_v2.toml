@@ -86,20 +86,20 @@
 "std.fs.create" = { leaves = ["io.fs.write"], at = "std/fs.sig:27" }
 "std.fs.create_dir" = { leaves = ["io.fs.write"], at = "std/fs.sig:28" }
 "std.fs.create_dir_all" = { leaves = ["io.fs.write"], at = "std/fs.ksnl:26" }
-"std.fs.exists" = { leaves = ["io.fs.read"], at = "std/fs.sig:29" }
+"std.fs.exists" = { leaves = ["io.fs.read"], at = "std/fs.sig:30" }
 "std.fs.metadata" = { leaves = ["io.fs.read"], at = "std/fs.ksnl:65" }
-"std.fs.open" = { leaves = ["io.fs.read"], at = "std/fs.sig:30" }
-"std.fs.open_append" = { leaves = ["io.fs.write"], at = "std/fs.sig:31" }
-"std.fs.open_beneath_raw" = { leaves = ["io.handle"], at = "std/fs.sig:32" }
-"std.fs.open_dir_raw" = { leaves = ["io.fs.read"], at = "std/fs.sig:33" }
+"std.fs.open" = { leaves = ["io.fs.read"], at = "std/fs.sig:31" }
+"std.fs.open_append" = { leaves = ["io.fs.write"], at = "std/fs.sig:32" }
+"std.fs.open_beneath_raw" = { leaves = ["io.handle"], at = "std/fs.sig:33" }
+"std.fs.open_dir_raw" = { leaves = ["io.fs.read"], at = "std/fs.sig:34" }
 "std.fs.read_dir" = { leaves = ["io.fs.read", "alloc"], at = "std/fs.ksnl:104" }
-"std.fs.read_dir_raw" = { leaves = ["io.fs.read", "alloc"], at = "std/fs.sig:34" }
-"std.fs.read_to_end" = { leaves = ["io.handle", "alloc"], at = "std/fs.sig:35" }
-"std.fs.remove_dir" = { leaves = ["io.fs.write"], at = "std/fs.sig:36" }
-"std.fs.remove_file" = { leaves = ["io.fs.write"], at = "std/fs.sig:37" }
-"std.fs.rename" = { leaves = ["io.fs.write"], at = "std/fs.sig:38" }
-"std.fs.stat_fd_raw" = { leaves = ["io.handle"], at = "std/fs.sig:39" }
-"std.fs.stat_raw" = { leaves = ["io.fs.read"], at = "std/fs.sig:40" }
+"std.fs.read_dir_raw" = { leaves = ["io.fs.read", "alloc"], at = "std/fs.sig:35" }
+"std.fs.read_to_end" = { leaves = ["io.handle", "alloc"], at = "std/fs.sig:36" }
+"std.fs.remove_dir" = { leaves = ["io.fs.write"], at = "std/fs.sig:37" }
+"std.fs.remove_file" = { leaves = ["io.fs.write"], at = "std/fs.sig:38" }
+"std.fs.rename" = { leaves = ["io.fs.write"], at = "std/fs.sig:39" }
+"std.fs.stat_fd_raw" = { leaves = ["io.handle"], at = "std/fs.sig:40" }
+"std.fs.stat_raw" = { leaves = ["io.fs.read"], at = "std/fs.sig:41" }
 "std.fs.write_atomic" = { leaves = ["io.fs.write", "alloc"], at = "std/fs.ksnl:201" }
 "std.http.Decoder.feed" = { leaves = ["alloc"], at = "std/http.ksnl:76" }
 "std.http.Decoder.feed_part" = { leaves = ["alloc"], at = "std/http.ksnl:81" }
@@ -229,11 +229,11 @@
 "std.time.Instant.now" = { leaves = ["time.mono"], at = "std/time.sig:16" }
 "std.time.SystemTime.now" = { leaves = ["time.wall"], at = "std/time.ksnl:1" }
 "std.time.system_nanos" = { leaves = ["time.wall"], at = "std/time.sig:18" }
-"std.tls.TlsAcceptor.accept" = { leaves = ["io.handle"], at = "std/tls.ksnl:82" }
-"std.tls.TlsAcceptor.load" = { leaves = ["io.fs.read", "alloc"], at = "std/tls.ksnl:111" }
-"std.tls.TlsStream.close" = { leaves = ["io.handle"], at = "std/tls.ksnl:135" }
-"std.tls.TlsStream.flush" = { leaves = ["io.handle"], at = "std/tls.ksnl:145" }
-"std.tls.TlsStream.read" = { leaves = ["io.handle"], at = "std/tls.ksnl:150" }
-"std.tls.TlsStream.write" = { leaves = ["io.handle"], at = "std/tls.ksnl:166" }
-"std.tls.connect" = { leaves = ["io.net.connect", "alloc"], at = "std/tls.ksnl:230" }
-"std.tls.connect_with" = { leaves = ["io.net.connect", "io.fs.read", "alloc"], at = "std/tls.ksnl:240" }
+"std.tls.TlsAcceptor.accept" = { leaves = ["io.handle"], at = "std/tls.ksnl:80" }
+"std.tls.TlsAcceptor.load" = { leaves = ["io.fs.read", "alloc"], at = "std/tls.ksnl:109" }
+"std.tls.TlsStream.close" = { leaves = ["io.handle"], at = "std/tls.ksnl:133" }
+"std.tls.TlsStream.flush" = { leaves = ["io.handle"], at = "std/tls.ksnl:143" }
+"std.tls.TlsStream.read" = { leaves = ["io.handle"], at = "std/tls.ksnl:148" }
+"std.tls.TlsStream.write" = { leaves = ["io.handle"], at = "std/tls.ksnl:164" }
+"std.tls.connect" = { leaves = ["io.net.connect", "alloc"], at = "std/tls.ksnl:228" }
+"std.tls.connect_with" = { leaves = ["io.net.connect", "io.fs.read", "alloc"], at = "std/tls.ksnl:238" }

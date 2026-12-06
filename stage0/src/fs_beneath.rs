@@ -10,6 +10,31 @@
 use std::fs::File;
 use std::io;
 
+/// `std.fs.write_atomic` の一時名 (KIR の `fs.create_temp`。段 2a の EF15、細分化 5.5)。`template` の末尾の `X` (6 個以上) を
+/// OS の乱数の英小文字と数字で埋め、O_CREAT|O_EXCL で書き込み専用に作る (あれば埋め直してやり直す。最後の成分の symlink は
+/// 辿らない)。埋めた名前は `template` に残る。sysrt.c・wasi.c の `ksn_rt_sys_open` の create = 3 と同じ規則。
+pub(crate) fn create_temp(template: &mut [u8]) -> io::Result<File> {
+    const CH: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let n = template.iter().rev().take_while(|&&b| b == b'X').count();
+    if n < 6 || template.contains(&0) || std::str::from_utf8(template).is_err() {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    let start = template.len() - n;
+    for _ in 0..100 {
+        let mut r = vec![0u8; n];
+        crate::natives::os_random(&mut r)?;
+        for (i, b) in r.iter().enumerate() {
+            template[start + i] = CH[*b as usize % CH.len()];
+        }
+        let path = std::str::from_utf8(template).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            r => return r,
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
 /// `path` をディレクトリとして開く。ディレクトリでなければ ENOTDIR。
 pub(crate) fn open_dir(path: &str) -> io::Result<File> {
     if path.contains('\0') {

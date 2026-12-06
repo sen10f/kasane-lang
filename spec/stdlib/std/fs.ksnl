@@ -199,24 +199,31 @@ fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<
 end std.fs.read_to_end_limited_raw
 
 fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> uses [alloc, io.fs] panics never pub
-    let mut tmp = std.string.String.new()
-    match tmp.push_str(path) {
+    let mut name = std.vec.Vec.new()
+    match name.extend_from_slice(path.as_bytes()) {
         Ok(_u) => {
         }
         Err(_) => return Err(std.fs.oom())
     }
-    match tmp.push_str(".ksn-tmp") {
+    match name.extend_from_slice(".ksn-tmp-XXXXXXXXXXXX".as_bytes()) {
         Ok(_u) => {
         }
         Err(_) => return Err(std.fs.oom())
     }
-    let mut file = std.fs.create(tmp.as_str())?
+    let mut file = std.fs.create_temp_raw(name.as_mut_slice())?
+    let tmp = match core.str.from_utf8(name.as_slice()) {
+        Ok(s) => s
+        Err(_) => {
+            core.mem.drop(file.close())
+            return Err(std.fs.oom())
+        }
+    }
     match file.write(bytes) {
         Ok(_n) => {
         }
         Err(e) => {
             core.mem.drop(file.close())
-            core.mem.drop(std.fs.remove_file(tmp.as_str()))
+            core.mem.drop(std.fs.remove_file(tmp))
             return Err(e)
         }
     }
@@ -225,7 +232,7 @@ fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> use
         }
         Err(e) => {
             core.mem.drop(file.close())
-            core.mem.drop(std.fs.remove_file(tmp.as_str()))
+            core.mem.drop(std.fs.remove_file(tmp))
             return Err(e)
         }
     }
@@ -233,14 +240,14 @@ fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> use
         Ok(_u) => {
         }
         Err(e) => {
-            core.mem.drop(std.fs.remove_file(tmp.as_str()))
+            core.mem.drop(std.fs.remove_file(tmp))
             return Err(e)
         }
     }
-    match std.fs.rename(tmp.as_str(), path) {
+    match std.fs.rename(tmp, path) {
         Ok(_) => Ok(())
         Err(e) => {
-            core.mem.drop(std.fs.remove_file(tmp.as_str()))
+            core.mem.drop(std.fs.remove_file(tmp))
             Err(e)
         }
     }

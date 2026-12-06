@@ -38,7 +38,7 @@ fn ksnc.stage.build(stages: &str, ksn: &str, root: &str, dir: &str, release: boo
     Ok(())
 end ksnc.stage.build
 
-fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, io.console, io.fs, process] panics may pub
+fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
     if stages == "rust" {
         ksnc.front.check(dir, std_dir)?
         ksnc.build.check(ksn, dir)?
@@ -72,7 +72,7 @@ fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result
     Ok(())
 end ksnc.stage.check
 
-fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, io.console, io.fs, process] panics may pub
+fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
     if stages == "rust" {
         if !ksnc.build.fmt(ksn, dir, check)? {
             return Err(ksnc.Failure.Diag)

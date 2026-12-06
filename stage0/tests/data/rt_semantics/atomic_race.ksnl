@@ -1,0 +1,45 @@
+fn t.job(data: &str) -> u64 uses [alloc, io.fs] panics may
+    let mut ok = 0u64
+    let mut i = 0u32
+    while i < 30u32 {
+        core.mem.drop(match std.fs.write_atomic("race.txt", data.as_bytes()) {
+            Ok(_u) => {
+                ok = ok + 1u64
+            }
+            Err(_e) => {
+            }
+        })
+        i = i + 1u32
+    }
+    ok
+end t.job
+
+fn t.spawn_a() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs, thread] panics may
+    match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        t.job("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    }) {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+end t.spawn_a
+
+fn t.spawn_b() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs, thread] panics may
+    match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        t.job("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    }) {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+end t.spawn_b
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs, thread] panics may
+    let a = t.spawn_a()
+    let b = t.spawn_b()
+    let total = a.join() + b.join()
+    core.check.eq(total, 60u64)
+    match std.fs.write_atomic("out.txt", "new".as_bytes()) {
+        Ok(_u) => std.io.print_line("written")?
+        Err(_e) => std.io.print_line("write failed")?
+    }
+    Ok(())
+end t.main

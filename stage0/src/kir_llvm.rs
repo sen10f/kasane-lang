@@ -3352,9 +3352,14 @@ impl<'a> Fe<'a> {
                 let result = self.t(format!("select i1 {}, i129 0, i129 {}", isnull, some));
                 self.mov(&d, "i129", &result);
             }
-            Op::TimeNowNs => {
-                self.cx.time = true;
-                let r = self.t(format!("call i64 @ksn_rt_sys_wall_ns()"));
+            Op::TimeNowNs { mono } => {
+                let r = if *mono {
+                    self.cx.decl("declare i64 @ksn_rt_sys_now_ns()");
+                    self.t("call i64 @ksn_rt_sys_now_ns()".to_string())
+                } else {
+                    self.cx.time = true;
+                    self.t("call i64 @ksn_rt_sys_wall_ns()".to_string())
+                };
                 self.mov(&d, "i64", &r);
             }
             Op::EnvVar { name } => {
@@ -3432,6 +3437,7 @@ impl<'a> Fe<'a> {
                     FsK::CreateDir => self.t(format!("call i64 @ksn_rt_sys_mkdir(ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::RemoveDir => self.t(format!("call i64 @ksn_rt_sys_rmdir(ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::OpenAppend => self.t(format!("call i64 @ksn_rt_sys_open(ptr {}, i64 {}, i32 2, ptr {})", pl[0].0, pl[0].1, ep)),
+                    FsK::CreateTemp => self.t(format!("call i64 @ksn_rt_sys_open(ptr {}, i64 {}, i32 3, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::Stat => self.t(format!("call i64 @ksn_rt_sys_stat(ptr {}, i64 {}, i32 {}, ptr {})", pl[0].0, pl[0].1, self.r(args[1]), ep)),
                     FsK::OpenDir => self.t(format!("call i64 @ksn_rt_sys_opendir(ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::OpenBeneath => {

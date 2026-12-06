@@ -746,7 +746,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let (want_mono, want_sleep) = (used(MONO), used(SLEEP));
     if want_mono || want_sleep {
         let mut b = Fb::new(&[]);
-        let t = b.emit(Ty::I64, Op::TimeNowNs);
+        let t = b.emit(Ty::I64, Op::TimeNowNs { mono: true });
         let u = b.emit(Ty::U64, Op::Conv { src: Ty::I64, a: t });
         b.term(Term::Ret(u));
         let mut f = b.build(MONO, &[], Ty::U64);

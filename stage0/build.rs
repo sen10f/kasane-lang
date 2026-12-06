@@ -353,6 +353,27 @@ fn part_raw(v: &mut Vec<u8>, name: &str, bytes: &[u8]) {
     v.extend(bytes);
 }
 
+/// spawn の子に既定で渡す環境の基本の組 (段 2a の EF13)。正本は sysrt.c の `KSN_CHILD_ENV_VERSION` と
+/// `ksn_child_env_base`・`ksn_child_env_windows` の行で、ここから Rust の表 `OUT_DIR/child_env.rs` (effects.rs が読む) を作る。
+fn gen_child_env(manifest: &Path, out: &Path) {
+    let c = fs::read_to_string(manifest.join("src").join("sysrt.c")).expect("sysrt.c を読めない");
+    let list = |name: &str| -> String {
+        let key = format!("static const char *const {}[] = {{", name);
+        let line = c.lines().find(|l| l.starts_with(&key)).unwrap_or_else(|| panic!("sysrt.c に {} の行が無い", name));
+        let v: Vec<&str> = line[key.len()..].split(',').filter_map(|s| s.trim().strip_prefix('"')?.strip_suffix('"')).collect();
+        assert!(!v.is_empty(), "sysrt.c の {} が空", name);
+        v.iter().map(|s| format!("{:?}", s)).collect::<Vec<_>>().join(", ")
+    };
+    let ver = c.lines().find_map(|l| l.strip_prefix("#define KSN_CHILD_ENV_VERSION ")).expect("sysrt.c に KSN_CHILD_ENV_VERSION が無い").trim();
+    let rs = format!(
+        "pub const CHILD_ENV_VERSION: u32 = {};\npub const CHILD_ENV_BASE: &[&str] = &[{}];\npub const CHILD_ENV_WINDOWS: &[&str] = &[{}];\n",
+        ver,
+        list("ksn_child_env_base"),
+        list("ksn_child_env_windows")
+    );
+    fs::write(out.join("child_env.rs"), rs).expect("child_env.rs を書けない");
+}
+
 fn main() {
     if std::env::var_os("CARGO_FEATURE_EMBEDDED_LLVM").is_some() {
         link_llvm();
@@ -388,6 +409,7 @@ fn main() {
         part(&mut h, &name, &fs::read(f).unwrap_or_default());
     }
 
+    gen_child_env(&manifest, &PathBuf::from(env("OUT_DIR")));
     let assets = gen_assets(&manifest, &PathBuf::from(env("OUT_DIR")));
     part(&mut h, "assets", &assets);
     let id: String = h.finalize().iter().map(|b| format!("{:02x}", b)).collect();

@@ -10,6 +10,32 @@ use std::collections::BTreeSet;
 /// 今の葉の表の版。lock 版 4 の `effect_table` に書く (段 2b)。
 pub const EFFECT_TABLE_VERSION: u32 = 1;
 
+/// spawn の子に既定で渡す環境の基本の組 (細分化 4.4、段 2a の EF13)。`CHILD_ENV_VERSION`・`CHILD_ENV_BASE`・
+/// `CHILD_ENV_WINDOWS` (Windows でだけ足す組)。正本は sysrt.c の表で、build.rs が写す (Rust と C で同じ表)。
+#[allow(dead_code)]
+mod child_env {
+    include!(concat!(env!("OUT_DIR"), "/child_env.rs"));
+}
+pub use child_env::*;
+
+/// 実行時の基本表の版 (細分化 5.1、段 2a の EF15)。表を変えたら上げる (G14 の R6 と証明書に版と要約の hash で載せる)。
+#[allow(dead_code)]
+pub const RUNTIME_BASE_VERSION: u32 = 1;
+/// 実行時の基本表 (細分化 5.1): どのプログラムでも uses に関係なく起きる固定の OS 操作。(置き場, 操作)。
+/// 葉が暗に行う操作 (細分化 5.3) は `TABLE` の `ops` の列 (版は `EFFECT_TABLE_VERSION`)。
+#[allow(dead_code)]
+pub const RUNTIME_BASE: &[(&str, &str)] = &[
+    ("native-entry", "signal(SIGPIPE, SIG_IGN)。プロセス大域の状態を書き換えるのは入口 (kir_llvm.rs の main の頭) の 1 か所だけ"),
+    ("native-entry", "main のスタックの mmap・mprotect・getcontext/makecontext/swapcontext、または pthread_create"),
+    ("native-entry", "argc・argv の保存"),
+    ("vm-entry", ".init_array での fd 0〜2 の fcntl (vm/run.rs)"),
+    ("exit", "atexit と stdio の flush"),
+    ("runtime", "実行時の内部の futex と pthread_mutex (プロセスの表・期限の表)、実行器の epoll・eventfd"),
+    ("runtime", "malloc・free・munmap、取っ手の close"),
+    ("link", "link のライブラリの dlopen・dlsym (lock に載せた名前と版の分だけ)"),
+    ("panic", "panic と入口の Err の fd 2 への書き出し (1 回の実行で 1 件・256 バイト) と exit(101) (細分化 5.2)"),
+];
+
 // 効果の名前の定数 (処理系の中で名前を直に書く所はこれを使う)。
 pub const ALLOC: &str = "alloc";
 pub const SUSPEND: &str = "suspend";
@@ -75,7 +101,7 @@ pub const TABLE: &[Row] = &[
     row!("io", Parent, Parent, Kind::None, false, None, ""),
     row!("io.fs", Leaf, Parent, Kind::None, false, Some("io"), ""),
     row!("io.fs.read", No, Leaf, Approve, true, Some("io.fs"), ""),
-    row!("io.fs.write", No, Leaf, Approve, true, Some("io.fs"), ""),
+    row!("io.fs.write", No, Leaf, Approve, true, Some("io.fs"), "write_atomic の一時名の getrandom (O_EXCL の乱数の名前)"),
     row!("io.net", Leaf, Parent, Kind::None, false, Some("io"), ""),
     row!("io.net.connect", No, Leaf, Approve, true, Some("io.net"),
         "/etc/resolv.conf・/etc/hosts・nsswitch.conf の読み、NSS の dlopen、系の CA 束の固定パスの読み、単調時計 (期限)"),
@@ -259,7 +285,7 @@ pub fn v1_to_v2(name: &str) -> Vec<&'static str> {
 /// と、足りないときの文面。効果を求めない命令は None。
 /// 版 1 の列は前の verify_func の判定をそのまま写したもの (名前の完全一致。FsRead・FsWrite は io.fs・process・io.console の
 /// どれでも通す、など)。版 2 の列は細分化 3 章・5.3 の葉で、包含 (`covers_v`) で照らす (io.fs.read は io.handle を含む)。
-/// TimeNowNs は時計の種類を持たないので、版 2 では time.mono と time.wall のどちらでも通す (種類を命令に足すのは EF15)。
+/// TimeNowNs は時計の種類 (EF15) で分け、単調時計は time.mono、実時刻は time.wall。
 pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str], String)> {
     use crate::kir::{FsK, NetK, Op, ProcFn};
     if ver >= 2 {
@@ -291,7 +317,8 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             Op::RandFill { .. } => &[RAND],
             Op::EnvArgCount | Op::EnvArg { .. } => &["env.args"],
             Op::EnvVar { .. } => &["env.vars"],
-            Op::TimeNowNs => &["time.mono", "time.wall"],
+            Op::TimeNowNs { mono: true } => &["time.mono"],
+            Op::TimeNowNs { mono: false } => &["time.wall"],
             Op::Exit { .. } => &["process.exit"],
             _ => return None,
         };
@@ -318,7 +345,7 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
         Op::RandFill { .. } => (&[RAND], "std.rand.fill_secure は uses [rand] の関数だけ".into()),
         Op::EnvArgCount => (&[ENV], "std.env.arg_count は uses [env] の関数だけ".into()),
         Op::EnvArg { .. } | Op::EnvVar { .. } => (&[ENV], "std.env.arg / std.env.var は uses [env] の関数だけ".into()),
-        Op::TimeNowNs => (&[TIME], "std.time.system_nanos は uses [time] の関数だけ".into()),
+        Op::TimeNowNs { .. } => (&[TIME], "std.time.system_nanos は uses [time] の関数だけ".into()),
         Op::NetRead { .. } | Op::NetWrite { .. } => (&[IO_NET], "net.read / net.write は uses [io.net] の関数だけ".into()),
         Op::Exit { .. } => (&[PROCESS], "std.process.exit は uses [process] の関数だけ".into()),
         _ => return None,

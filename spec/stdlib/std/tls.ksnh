@@ -61,8 +61,6 @@ extern std.tls.c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, di
 
 extern std.tls.c_ssl_ctx_new(method: *const u8) -> *mut u8 link "libssl.so.3:SSL_CTX_new"
 
-extern std.tls.c_ssl_ctx_set_default_verify_paths(ctx: *mut u8) -> i32 link "libssl.so.3:SSL_CTX_set_default_verify_paths"
-
 extern std.tls.c_ssl_ctx_set_verify(ctx: *mut u8, mode: i32, callback: *mut u8) -> () link "libssl.so.3:SSL_CTX_set_verify"
 
 extern std.tls.c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32 link "libssl.so.3:SSL_CTX_use_certificate_chain_file"
@@ -257,7 +255,7 @@ fn std.tls.connect_session(ssl: *mut u8) -> i32 uses [] panics never
     }
 end std.tls.connect_session
 
-// クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら既定の CA。`host` は証明書の名前と照合する (SNI にも使う)。
+// クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら系の CA 束 (固定パス。無ければ Err(Load(0)))。`host` は証明書の名前と照合する (SNI にも使う)。
 fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs, io.net] panics never pub
     let host_name = std.tls.c_string(host)?
     let ca_path = std.tls.c_string(ca_file)?
@@ -268,7 +266,10 @@ fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.
     }
     std.tls.set_verify(ctx)
     if ca_file.is_empty() {
-        core.mem.drop(std.tls.ctx_default_ca(ctx))
+        if std.tls.ctx_default_ca(ctx) != 1i32 {
+            std.tls.free_ctx(ctx)
+            return std.tls.refuse(tcp, std.tls.Error.Load(0u64))
+        }
     } else if std.tls.ctx_load_ca(ctx, ca_path.as_slice()) != 1i32 {
         let failed = std.tls.Error.Load(std.tls.last_error())
         std.tls.free_ctx(ctx)
@@ -302,11 +303,25 @@ fn std.tls.ctx_check_key(ctx: *mut u8) -> i32 uses [] panics never
     }
 end std.tls.ctx_check_key
 
-// 既定の CA (システムの束) を使う。読めなければ検証は証明書が通らず失敗する (黙って外さない)。
+// 既定の CA (系の束) を固定パスの一覧の最初に読めたものから読む (Debian・Ubuntu・Arch、Fedora・RHEL の 2 つ、openSUSE、Alpine・macOS の順)。
+// SSL_CERT_FILE・SSL_CERT_DIR は読まない (細分化 5.3。環境で CA を差し替えるなら connect_with の ca_file)。どれも無ければ 0。
 fn std.tls.ctx_default_ca(ctx: *mut u8) -> i32 uses [] panics never
-    unsafe "tls" "the default verify paths are the system's CA bundle" {
-        std.tls.c_ssl_ctx_set_default_verify_paths(ctx)
+    if std.tls.ctx_system_ca(ctx, "/etc/ssl/certs/ca-certificates.crt\0") {
+        return 1i32
     }
+    if std.tls.ctx_system_ca(ctx, "/etc/pki/tls/certs/ca-bundle.crt\0") {
+        return 1i32
+    }
+    if std.tls.ctx_system_ca(ctx, "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem\0") {
+        return 1i32
+    }
+    if std.tls.ctx_system_ca(ctx, "/etc/ssl/ca-bundle.pem\0") {
+        return 1i32
+    }
+    if std.tls.ctx_system_ca(ctx, "/etc/ssl/cert.pem\0") {
+        return 1i32
+    }
+    0i32
 end std.tls.ctx_default_ca
 
 fn std.tls.ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics never
@@ -315,6 +330,21 @@ fn std.tls.ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics nev
         std.tls.c_ssl_ctx_load_verify_locations(ctx, path, core.ptr.null_mut())
     }
 end std.tls.ctx_load_ca
+
+// 系の CA 束を固定パス (NUL 終端の字面) から読めたか。読めなかったときに積まれた OpenSSL のエラーは捨てる (後の失敗の符号を汚さない)。
+fn std.tls.ctx_system_ca(ctx: *mut u8, path: &str) -> bool uses [] panics never
+    let file = std.tls.byte_ptr(path.as_bytes())
+    let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the system CA bundle at the fixed NUL-ended path" {
+        std.tls.c_ssl_ctx_load_verify_locations(ctx, file, core.ptr.null_mut())
+    }
+    if loaded == 1i32 {
+        return true
+    }
+    while std.tls.last_error() != 0u64 {
+        core.mem.drop(0u8)
+    }
+    false
+end std.tls.ctx_system_ca
 
 fn std.tls.ctx_use_cert(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics never
     let path = std.tls.byte_ptr(file)
