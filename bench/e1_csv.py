@@ -6,7 +6,11 @@
   (既定は `e1` で始まる札すべて)。`base`・`api_key_env` は書かない。
 - `diag_per_task`: 1 回目の答案に `ksn fmt` と `ksn fix` を当てた後に残る診断の符号の数の、課題あたりの平均 (決定 9 の門の値)。
 - `codes1`: 1 回目の失敗の符号の分布 (`E0002:3 E4004:2` の形、多い順)。
-- `rescore`・`ksn_1b`・`ffi_used` は結果の JSON にあれば写す (採点し直しと段 1b の切り替え、FFI の課題)。
+- `rescore`・`ksn_1b`・`ksn_2a`・`ffi_used` は結果の JSON にあれば写す (採点し直しと段 1b・2a の切り替え、FFI の課題)。
+- `shadow1`: 段 2a の影 (`KSN_2A=shadow` の採点し直し) で、1 回目の答案の最初の check が出した出るはずの符号の分布
+  (attempts[0].shadow。無ければ空)。
+- `effect_err1`: 効果の宣言の誤り率。io・thread・net・time・FFI の課題 (EFFECT_TASKS) のうち、1 回目の答案の符号
+  (codes と、あれば shadow) に E4001・E4025・E4032 のどれかがある課題の数 / その課題の数 (stage2-steps.md の 2aM)。
 """
 import csv
 import glob
@@ -20,7 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'bench', 'e1.csv')
 NAME = re.compile(r'^(\d{8}-\d{6})-full-(.+)-r(\d+)\.json$')
 COLS = ['date', 'tag', 'run', 'lang', 'model', 'tasks', 'pass1', 'pass4', 'canon1', 'answers1', 'diag_per_task', 'codes1',
-        'prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'rescore', 'ksn_1b', 'ffi_used']
+        'prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'rescore', 'ksn_1b', 'ffi_used', 'ksn_2a', 'shadow1', 'effect_err1']
+EFFECT_TASKS = {'fs_append', 'fs_count_lines', 'net_loopback', 'process_status', 'thread_sum', 'time_sleep', 'ffi_tags'}
+EFFECT_CODES = {'E4001', 'E4025', 'E4032'}
 
 
 def row(path, d):
@@ -32,6 +38,9 @@ def row(path, d):
         tag = tag[len('rust-'):]
     first = [r['attempts'][0] for r in d['results'] if r.get('attempts')]
     codes = Counter(c for a in first for c in a.get('codes') or [])
+    shadow = Counter(c for a in first for c in a.get('shadow') or [])
+    eff = [r for r in d['results'] if r.get('attempts') and r['id'] in EFFECT_TASKS and r.get('final') != 'invalid']
+    eff_bad = sum(1 for r in eff if EFFECT_CODES & set((r['attempts'][0].get('codes') or []) + (r['attempts'][0].get('shadow') or [])))
     n = d.get('valid_tasks') or len(d['results'])
     return {
         'date': date, 'tag': tag, 'run': run, 'lang': d.get('lang', 'kasane'), 'model': model, 'tasks': n,
@@ -40,6 +49,8 @@ def row(path, d):
         'codes1': ' '.join(f'{k}:{v}' for k, v in codes.most_common()),
         'prompt_tokens': d.get('prompt_tokens'), 'completion_tokens': d.get('completion_tokens'), 'reasoning_tokens': d.get('reasoning_tokens'),
         'rescore': d.get('rescore', ''), 'ksn_1b': d.get('ksn_1b', ''), 'ffi_used': d.get('ffi_used', ''),
+        'ksn_2a': d.get('ksn_2a', ''), 'shadow1': ' '.join(f'{k}:{v}' for k, v in shadow.most_common()),
+        'effect_err1': f'{eff_bad}/{len(eff)}' if eff else '',
     }
 
 

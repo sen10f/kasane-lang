@@ -14,6 +14,10 @@
 - 最後に、規則ごとの pass@1 と fix の後に残る診断の課題あたり平均 (e1_csv.py の diag_per_task) を切と並べて出し、
   決定 9 の閾値 (pass@1 が 5 ポイント以上下がる・残る診断が 0.5 件以上増える) を超えた規則に印を付ける。
 
+段 2a の影 (stage2-steps.md の 2aM): 環境に `KSN_2A=shadow` を置いて回すと、答案ごとに最初の check の D2A の行の
+出るはずの符号を attempts[0].shadow に書き、結果の JSON に `ksn_2a` を持たせる (e1_csv.py の列 ksn_2a・shadow1)。
+WSL の ksn には `WSLENV=KSN_2A/u` も渡す。
+
 ksn は KSN_BENCH_EXE (run_bench.py と同じ)。Windows の Python から WSL の ksn を呼ぶときは `WSLENV=KSN_1B/u` (キャッシュを
 切るなら `KSN_1B/u:KSN_CHECK_CACHE/u`) を渡す。KSN_1B が ksn に届いていないと切と入が同じ測定になるので、最初に 1 題
 (正のリテラルで割る panics never の関数) で `KSN_1B=divlit` が診断を変えることを確かめ、変わらなければ止める。
@@ -65,8 +69,12 @@ def rescore_one(r, fixtures):
     if not a.get('code'):
         return {'stage': a.get('stage', 'no-code'), 'codes': [], 'canonical': None}
     t = fixtures[r['id']]
+    rb.SHADOW.codes = None
     stage, out, codes, canonical = rb.evaluate_full(a['code'], t['tests'], t.get('fixture'))
-    return {'stage': stage, 'codes': codes, 'canonical': canonical, 'detail': out[:600]}
+    res = {'stage': stage, 'codes': codes, 'canonical': canonical, 'detail': out[:600]}
+    if os.environ.get('KSN_2A'):  # 段 2a の影: 最初の check の D2A の行の出るはずの符号 (e1_csv.py の列 shadow1)
+        res['shadow'] = rb.SHADOW.codes or []
+    return res
 
 
 def summarize(src_name, d, rule, results):
@@ -74,7 +82,7 @@ def summarize(src_name, d, rule, results):
     first = [r['attempts'][0] for r in valid if isinstance(r['attempts'][0].get('canonical'), bool)]
     return {
         'lang': d.get('lang', 'kasane'), 'model': d['model'], 'docs': d.get('docs'), 'repairs': 0,
-        'rescore': src_name, 'ksn_1b': rule,
+        'rescore': src_name, 'ksn_1b': rule, **({'ksn_2a': os.environ['KSN_2A']} if os.environ.get('KSN_2A') else {}),
         'tasks': len(results), 'valid_tasks': len(valid), 'invalid_tasks': len(results) - len(valid),
         'invalid_ids': [r['id'] for r in results if r['final'] == 'invalid'],
         'pass_at_1': sum(1 for r in valid if r['attempts'][0]['stage'] == 'pass'), 'pass_at_n': None,

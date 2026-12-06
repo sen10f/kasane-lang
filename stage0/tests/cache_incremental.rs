@@ -2140,3 +2140,32 @@ fn check_cache_key_includes_ksn_1b() {
     assert_eq!(s_off, slots(), "切に戻した鍵が最初と違う");
     let _ = fs::remove_dir_all(&c);
 }
+
+/// 段 2a の影 `KSN_2A=shadow` も鍵に入る (stage2-steps.md の 2aS)。影は check の出力を変えない。
+/// 効果の推論はキャッシュに入らず毎回やり直す (check_cache.rs の冒頭) ので、温まったキャッシュでも影の行 (D2A) は 2 回とも同じ数だけ出る。
+#[test]
+fn check_cache_key_includes_ksn_2a_and_shadow_lines_survive_warm_cache() {
+    let t = many_files_package("cc_ksn2a", 1);
+    let c = cache_tmp("ksn2a");
+    let base = check_cached(&t.0, None);
+    let off = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap())];
+    let on = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap()), ("KSN_2A", "shadow")];
+    let slots = || slot_files(&c).iter().map(|p| fs::read_to_string(p).unwrap()).collect::<Vec<_>>();
+    assert_eq!(base, check_cached_env(&t.0, &off));
+    let s_off = slots();
+    let d2a = || {
+        let o = run_with_env(&["check", "--json"], &t.0, &on);
+        (text(&o.stdout), text(&o.stderr).lines().filter(|l| l.starts_with("D2A\t")).count())
+    };
+    let (j1, n1) = d2a();
+    assert_ne!(s_off, slots(), "KSN_2A を変えても同じ鍵で前の結果を使った");
+    let (j2, n2) = d2a();
+    assert_eq!(j1, j2);
+    assert_eq!(n1, n2, "温まったキャッシュで影の行の数が変わった");
+    let (rc, out, err) = check_cached_env(&t.0, &on);
+    let err: String = err.lines().filter(|l| !l.starts_with("D2A\t")).map(|l| format!("{}\n", l)).collect();
+    assert_eq!(base, (rc, out, err), "影は check の結果 (影の行のほか) を変えない");
+    assert_eq!(base, check_cached_env(&t.0, &off));
+    assert_eq!(s_off, slots(), "切に戻した鍵が最初と違う");
+    let _ = fs::remove_dir_all(&c);
+}

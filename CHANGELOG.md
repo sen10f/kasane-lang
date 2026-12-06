@@ -7,6 +7,7 @@
 ### 信頼の変換 段 2a
 
 - 2P (文書だけ): 段 2a の手順書 (docs/plan/実装計画.d/stage2-steps.md) に合わせて下の文書をそろえた。trust-overhaul-open.md の段 2 に当たる 4 行 (入力言語の段 3 の行番号、細分化 0 章の process.spawn と `[scope]` の全権の印の段、想定例 U18 の E9063 の段、決定 23 の `[trusted]` の unsafe の項目のモジュール名) を直して消し、想定例の仮の符号 E4027〜E4031 を E4032・E9045・E4034・E4036・E9046 に、細分化 3.6・11 章の 19 と decisions/README.md を std.display の決定に、信頼の変換 2.14 の kir_llvm.rs の行と入力言語 7.1 の件数を今の実物に合わせた。decisions/README.md の 2 章に手順書 6.2 の既定を書いた。
+- 2aS (影の切り替え。振る舞いは変えない): 隠しの `KSN_2A=shadow` (stage0/src/rule2a.rs) を置き、check のキャッシュの鍵に `KSN_1B` と同じ所で混ぜた。影の行 (`D2A\t<ファイル>\t<鍵>\t<版 2 の葉>\t<出るはずの符号>`) を群ごとに数える tests/leaf_shadow.py (run_tests.py には入れない。EF4 で消す) と、bench の rescore.py・run_bench.py が `KSN_2A` を結果の JSON に書き、影の行を答案ごとに `shadow` に残して LLM への出力から外す形、e1_csv.py の列 `ksn_2a`・`shadow1`・`effect_err1` (効果の宣言の誤り率) を足した。切のビルドで段 1a の ksn との check_diff は 1,719 件すべて一致。
 
 ### 信頼の変換 段 1c
 
