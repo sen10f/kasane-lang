@@ -11,6 +11,7 @@
 import argparse
 import json
 import email.utils
+import glob
 import os
 import random
 import re
@@ -182,11 +183,32 @@ def run_ksn_retry(args, cwd, tries=3):
 NO_TOOLS = False
 
 
+_BUILT = set()
+_BUILD_LOCK = threading.Lock()
+
+
+def build_fixture(fixture):
+    """雛形の依存の C (fixture/<依存>/build.sh) を 1 回の実行で 1 度だけ組み立てる。作るのは dynamic の共有ライブラリなので
+    lock と [trusted] の hash には入らない。"""
+    with _BUILD_LOCK:
+        for sh in sorted(glob.glob(os.path.join(fixture, '*', 'build.sh'))):
+            if sh in _BUILT:
+                continue
+            if os.name == 'nt':
+                # shortcut: Windows のホストでは組み立てない (ksn は WSL で動く)。先に WSL で build.sh を回しておく前提で、できた .so があるかだけを見る。
+                if not glob.glob(os.path.join(os.path.dirname(sh), '**', '*.so'), recursive=True):
+                    raise RuntimeError(f'{sh} を WSL で先に回す (共有ライブラリが無い)')
+            else:
+                subprocess.run(['sh', sh], check=True)
+            _BUILT.add(sh)
+
+
 def make_pkg(td, fixture=None):
     """評価の一時パッケージを td に作り、根のパッケージ (答案を src/bench.ksnl に書く所) を返す。
     fixture (bench/tasks/<id>/fixture/) があれば丸ごと写して td/bench を根にする (依存のパッケージと lock は雛形のまま)。
     無ければ td を根にして、依存の無い TOML と lock を書く。"""
     if fixture:
+        build_fixture(fixture)
         shutil.copytree(fixture, td, dirs_exist_ok=True)
         td = os.path.join(td, 'bench')
     os.makedirs(os.path.join(td, 'src'), exist_ok=True)
@@ -420,7 +442,7 @@ def main():
     ap.add_argument('--out-dir', default=os.path.join(ROOT, 'bench', 'results'))
     ap.add_argument('--docs', default='full', choices=['full', 'none'])
     ap.add_argument('--repairs', type=int, default=3)
-    ap.add_argument('--tasks', default='')
+    ap.add_argument('--tasks', default='', help='回す課題 (既定は雛形の無い課題すべて。雛形のある FFI の課題 ffi_tags は名指ししたときだけ)')
     ap.add_argument('--max-tokens', type=int, default=32000)  # 12000 では推論の長いモデルが本文の前で打ち切られた (bench/結果.md の段 0)
     ap.add_argument('--timeout', type=int, default=900)
     ap.add_argument('--tag', default='')
@@ -466,7 +488,8 @@ def main():
 
     want = set(a.tasks.split(',')) if a.tasks else None
     system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs)
-    tasks = [t for t in TASKS if not want or t['id'] in want]
+    # 雛形のある課題 (FFI の課題) は --tasks で名指ししたときだけ回す。E1 の比べ合わせの分母 (26 課題) を変えないため (手順書の 0F2)。
+    tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture')]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
     lock = threading.Lock()

@@ -1,0 +1,14 @@
+[package]
+name = "cmix"
+version = "0.1.0"
+edition = 1
+
+[unsafe]
+modules = ["cmix"]
+native = true
+
+[native]
+dynamic = ["cmix"]
+search = ["native"]
+
+[dependencies]

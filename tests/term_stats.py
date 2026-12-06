@@ -48,10 +48,8 @@ def bench():
         ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
         if not os.path.isfile(ref):
             continue
-        with tempfile.TemporaryDirectory() as td:
-            os.makedirs(os.path.join(td, 'src'))
-            open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(rb.TOML)
-            open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            td = rb.make_pkg(tmp, t.get('fixture'))
             src = open(ref, encoding='utf-8').read().rstrip('\n') + '\n'
             if t.get('tests'):
                 src += '\n' + t['tests'].rstrip('\n') + '\n'

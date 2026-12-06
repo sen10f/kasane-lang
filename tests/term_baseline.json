@@ -35,10 +35,12 @@
   },
   "bench": {
     "counts": {
-      "functions": 23,
+      "extern": 1,
+      "functions": 26,
       "loop": 9,
       "recursion": 1,
       "total": 8,
+      "via-extern": 2,
       "via-loop": 4,
       "wait": 7
     },

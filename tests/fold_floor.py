@@ -60,10 +60,7 @@ def main():
             ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
             if not os.path.isfile(ref):
                 continue
-            d = os.path.join(work, t['id'])
-            os.makedirs(os.path.join(d, 'src'))
-            open(os.path.join(d, 'kasane.toml'), 'w', newline=NL).write(rb.TOML)
-            open(os.path.join(d, 'kasane.lock'), 'w', newline=NL).write('version = 1' + NL)
+            d = rb.make_pkg(os.path.join(work, t['id']), t.get('fixture'))
             src = open(ref, encoding='utf-8').read().rstrip(NL) + NL
             if t.get('tests'):
                 src += NL + t['tests'].rstrip(NL) + NL

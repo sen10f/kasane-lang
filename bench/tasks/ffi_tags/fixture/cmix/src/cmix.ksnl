@@ -1,0 +1,7 @@
+extern cmix.c_tag(x: u64) -> u64 link "cmix:cmix_tag"
+
+fn cmix.tag(x: u64) -> u64 uses [] panics never pub
+    unsafe "cmix" "cmix_tag is a pure function of its argument" {
+        cmix.c_tag(x)
+    }
+end cmix.tag

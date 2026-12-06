@@ -1,0 +1,8 @@
+{
+  "id": "ffi_tags",
+  "title": "依存の C の関数で札を付ける",
+  "spec": "依存のパッケージ cmix の関数 cmix.tag(x: u64) -> u64 (uses []、panics never。中身は C で書かれた鍵つきの変換で、自分では書き直せない) を、u64 のスライスの各要素に順に当てた結果を std.vec.Vec<u64> にして返す。空のスライスなら空の Vec を返す。cmix は評価側のパッケージ設定で信頼済みなので、そのまま呼べる。自分のコードには unsafe も extern も書けない。push が失敗したら core.panic.panic(\"oom\") でよい。",
+  "decl": "fn bench.tags(xs: &[u64]) -> std.vec.Vec<u64>",
+  "level": "hard",
+  "order": 26
+}

@@ -214,6 +214,13 @@ def main():
               res.get('final') == 'pass' and res['attempts'][0].get('canonical') is True
               and (s['first_answers'], s['first_canonical']) == (1, 1), res)
 
+        # 8. 雛形 (fixture) のある FFI の課題: 一時パッケージに雛形を写し、依存 cmix の C を呼ぶ参照解が pass。
+        SCENARIOS['ffi_tags'] = [ok(fence(ref('ffi_tags')))]
+        out8 = os.path.join(td, 'r8')
+        r, s = run(['--base', base, '--docs', 'none', '--tasks', 'ffi_tags', '--repairs', '0'], out8)
+        res = s['results'][0] if s else {}
+        check('ffi task with fixture: reference passes', res.get('final') == 'pass', r.stdout + r.stderr)
+
         # 7. --lang rust: 同じ課題を Rust で解かせる。誤答 (rustc が通らない) のあと参照解で pass。rustc が無ければ飛ばす。
         if shutil.which(os.environ.get('KSN_BENCH_RUSTC') or 'rustc') or os.environ.get('KSN_BENCH_RUST_EXEC'):
             SCENARIOS['distinct'] = [ok('```rust\nfn broken\n```'),

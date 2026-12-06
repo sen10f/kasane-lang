@@ -202,8 +202,8 @@ def jobs(work, only):
         name = f'bench/{t["id"]}'
         if not os.path.isfile(ref) or (only and only not in name):
             continue
-        d = os.path.join(work, 'repo', 'bench', t['id'])
-        pkg_dir(d, open(ref, encoding='utf-8', newline='').read(), 'bench.ksnl')
+        d = rb.make_pkg(os.path.join(work, 'repo', 'bench', t['id']), t.get('fixture'))
+        open(os.path.join(d, 'src', 'bench.ksnl'), 'w', encoding='utf-8', newline=NL).write(open(ref, encoding='utf-8', newline='').read())
         pkgs.append(('off', name, d))
     return data, pkgs
 

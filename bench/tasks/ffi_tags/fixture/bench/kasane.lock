@@ -1,0 +1,15 @@
+version = 2
+
+[[package]]
+name = "cmix"
+source = "path+../cmix"
+hash = "sha256:040cd448dfb8ce94bdaf0617c16ead3967b8938eeb9c8c666e6fddeb21d10122"
+deps = []
+unsafe_modules = ["cmix"]
+native_libs = ["cmix"]
+[[package.api]]
+fqn = "cmix.tag"
+sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
+[[package.api]]
+fqn = "extern:cmix.c_tag"
+sig = 'extern cmix.c_tag(x: u64) -> u64 link "cmix:cmix_tag"'

@@ -1,0 +1,10 @@
+fn bench.tags(xs: &[u64]) -> std.vec.Vec<u64> uses [alloc] panics may
+    let mut out = std.vec.Vec.new()
+    for x in xs {
+        match out.push(cmix.tag(*x)) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    out
+end bench.tags

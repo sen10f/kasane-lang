@@ -1,0 +1,21 @@
+test bench.tags.test_empty
+    let e: [u64; 0] = []
+    core.check.eq(bench.tags(&e).len(), 0usize)
+end bench.tags.test_empty
+
+test bench.tags.test_order
+    let v = bench.tags(&[2u64, 1u64, 2u64])
+    core.check.eq(v.len(), 3usize)
+    core.check.eq(v[0usize], 11_066_074_913_618_502_855u64)
+    core.check.eq(v[1usize], 560_654_025_191_203_474u64)
+    core.check.eq(v[2usize], 11_066_074_913_618_502_855u64)
+end bench.tags.test_order
+
+test bench.tags.test_values
+    let v = bench.tags(&[1u64, 42u64, 0u64, 18_446_744_073_709_551_615u64])
+    core.check.eq(v.len(), 4usize)
+    core.check.eq(v[0usize], 560_654_025_191_203_474u64)
+    core.check.eq(v[1usize], 15_048_142_270_240_439_344u64)
+    core.check.eq(v[2usize], 13_177_096_485_502_257_515u64)
+    core.check.eq(v[3usize], 2_688_286_817_808_038_989u64)
+end bench.tags.test_values

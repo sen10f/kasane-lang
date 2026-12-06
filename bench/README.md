@@ -31,7 +31,8 @@ python bench/run_bench.py --provider nim
 | `--max-attempts N` | 1 リクエストの最大試行回数 (初回 + リトライ、既定 6) |
 | `--retry-base SEC` | バックオフの基準秒 (既定 2) |
 | `--out-dir DIR` | 結果の出力先 (既定 `bench/results`) |
-| `--docs`, `--repairs`, `--tasks`, `--max-tokens`, `--timeout`, `--tag` | 従来どおり |
+| `--docs`, `--repairs`, `--max-tokens`, `--timeout`, `--tag` | 従来どおり |
+| `--tasks ID,...` | 回す課題。省略すると雛形 (`fixture/`) の無い課題すべて (E1 の比べ合わせの 26 課題)。雛形のある FFI の課題 `ffi_tags` は名指ししたときだけ回す |
 | `--no-tools` | モデルの答案に `ksn fmt` / `ksn fix` を当てずに採点する (道具の効き目の比較用)。既定では当てる。fmt が構文の誤りで失敗したときは、先に fix を当ててからもう一度 fmt する |
 | `--large` | `bench/tasks_large` の大規模課題を対象にする。`verify_reference.py` / `run_bench.py` で指定。既定は `bench/tasks` |
 
@@ -51,7 +52,7 @@ HTTP 429・500・502・503・504、接続エラー、タイムアウト、壊れ
 
 ## `--lang rust`: Rust の基準線
 
-`--lang rust` は同じ課題を Rust で解かせる (E1 の基準線)。対象は `bench/tasks/<id>/rust/` のある課題 (今は basic・hard の 26 本で、E1 の課題すべて。回帰用だけの課題には無い)。`rust/decl.rs` は宣言を Rust の型に写したもの (課題文の spec はそのまま渡し、Kasane の名前は Rust のものに読み替えるよう前置きで言う)、`rust/tests.rs` は `mod bench_tests` の試験、`rust/reference.rs` は参照解。採点は答案に試験を足して `rustc --edition 2021 --test` で組み立てて走らせ、組み立てが通らなければ `check`、試験が落ちれば `test` の段にする。fmt / fix は当てないので正規形は記録しない (`canonical` は null)。`--repairs`・pass@1 / pass@n の数え方・結果の JSON は Kasane と同じで、JSON に `lang` が入り、ファイル名に `rust` の札が付く。`--docs` は効かず、`--large` とは組まない。
+`--lang rust` は同じ課題を Rust で解かせる (E1 の基準線)。対象は `bench/tasks/<id>/rust/` のある課題 (今は basic・hard の 27 本で、E1 の課題すべてと FFI の課題 `ffi_tags`。回帰用だけの課題には無い。`ffi_tags` は Kasane と同じく名指ししたときだけ回し、依存 cmix の代わりの `mod cmix` を `rust/tests.rs` に置く)。`rust/decl.rs` は宣言を Rust の型に写したもの (課題文の spec はそのまま渡し、Kasane の名前は Rust のものに読み替えるよう前置きで言う)、`rust/tests.rs` は `mod bench_tests` の試験、`rust/reference.rs` は参照解。採点は答案に試験を足して `rustc --edition 2021 --test` で組み立てて走らせ、組み立てが通らなければ `check`、試験が落ちれば `test` の段にする。fmt / fix は当てないので正規形は記録しない (`canonical` は null)。`--repairs`・pass@1 / pass@n の数え方・結果の JSON は Kasane と同じで、JSON に `lang` が入り、ファイル名に `rust` の札が付く。`--docs` は効かず、`--large` とは組まない。
 
 rustc は `KSN_BENCH_RUSTC` (既定 `rustc`) で、rustc と試験の実行体の前に付ける包みは `KSN_BENCH_RUST_EXEC` で差し替える。Windows の Python から WSL の rustc を呼ぶときは、`wsl.exe -d Ubuntu-24.04 --cd "%CD%" --exec %*` の 1 行の .cmd を `KSN_BENCH_RUST_EXEC` に、`KSN_BENCH_RUSTC` に WSL 側の rustc の絶対パス (`--exec` はシェルの PATH を読まない) を渡す。参照解が全部通ることは `python3 -I bench/verify_rust_reference.py` で確かめる。
 
@@ -98,9 +99,34 @@ taskset -c 0-9,12-31 python bench/run_bench.py --provider nim
 - `task.json`: `{"id", "title", "spec", "decl", "level": "basic" | "hard", "order"}`。
   `order` は `TASKS` 全体での位置 (0 始まり)。`bench/tasks.py` のローダが
   `bench/tasks/*/task.json` を読んで `order` 順に `TASKS` (各辞書のキーは
-  `id, title, spec, decl, tests` の 5 つ) を組み立てる。
+  `id, title, spec, decl, tests, fixture` の 6 つ) を組み立てる。
 - `tests.ksnl`: Kasane の `test` 定義の文字列 (課題があるものだけ)。
 - `reference.ksnl`: 参照解 (あるものだけ)。`python3 -I bench/verify_reference.py` が、課題のあるものはテストで採点し、回帰用だけのものは `ksn check` の診断 0 件と `ksn fmt --check` を確かめる (フル検証 `tests/run_tests.py` にも入っている)。
+
+- `fixture/`: 評価の一時パッケージの雛形 (あるものだけ)。`run_bench.make_pkg` が丸ごと写し、中の `bench/` を根のパッケージにして
+  答案を `bench/src/bench.ksnl` に書く。隣に依存のパッケージを置ける。雛形のある課題は `run_bench.py` の既定の課題に入らない
+  (`--tasks` で名指しする。E1 の比べ合わせの分母を変えないため)。
+
+FFI の課題 `ffi_tags` の雛形は、`[trusted]` の依存 `fixture/cmix/` (C の `native/cmix.c` を `[native] dynamic` で引き、
+`cmix.tag` で包む) と、それを使う根 `fixture/bench/` (`[trusted]` と `kasane.lock`) である。C には鍵の定数を隠した変換を置くので、
+答案は std で書き直せず cmix.tag を呼ぶしかない。共有ライブラリ `native/libcmix.so` は `cmix/build.sh` で作る (Linux では
+`make_pkg` が評価の前に回す。Windows の Python から WSL の ksn で測るときは先に WSL で回す)。dynamic なので lock と
+`[trusted]` の hash には入らない。cmix の `kasane.toml`・`src/`・`[native]` を変えたら、根の lock と `[trusted]` を作り直す
+(bench の雛形に限り、利用者の承認 Q7 により AI が書いてよい。作り直したら差分を CHANGELOG に書く):
+
+```
+sh bench/tasks/ffi_tags/fixture/cmix/build.sh
+cd bench/tasks/ffi_tags/fixture/bench
+# kasane.toml の [trusted] の行を承認待ちの `cmix = { link = {}, native = {}, unsafe = {} }` に戻してから
+rm -f kasane.lock && ksn update
+ksn lock --diff                    # 面を見て、最後の行のトークンを使う
+ksn lock --accept cmix@<トークン>  # [trusted] の hash と lock を書く
+ksn check && rm -rf target
+python3 -I bench/verify_reference.py ffi_tags && python3 -I bench/vm_reference.py ffi_tags
+```
+
+G4 が有効な機械 (`/etc/ksn/policy.toml` の `approvals = "root"`) では、この `[trusted]` に人の承認の記録が無いので
+`ffi_tags` は check で止まる (docs/known-limitations.md)。
 
 回帰用だけの課題 (テストも無く、回帰検査だけの参照解)は
 `{"id", "title", "level": "reference-only"}` の `task.json` と `reference.ksnl` のみ。

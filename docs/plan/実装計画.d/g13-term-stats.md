@@ -12,9 +12,9 @@
 |---|---|---|---|
 | apps | 420 | 80 (19%) | extern 16、loop 136、recursion 8、via-extern 46、via-loop 236、via-loop-iter 12、via-recursion 40、via-wait 116、wait 49 |
 | examples | 378 | 121 (32%) | extern 41、loop 79、loop-iter 1、recursion 17、via-extern 60、via-loop 109、via-recursion 25、via-wait 43、wait 49 |
-| bench | 23 | 8 (35%) | loop 9、recursion 1、via-loop 4、wait 7 |
+| bench | 26 | 8 (31%) | extern 1、loop 9、recursion 1、via-extern 2、via-loop 4、wait 7 |
 
-bench は Kasane の参照解 (`reference.ksnl`) のある 15 課題だけ (basic の 11 課題には参照解が無い)。
+bench は Kasane の参照解 (`reference.ksnl`) のある課題だけ (basic の 11 課題には参照解が無い)。0F2 で FFI の課題 `ffi_tags` (依存 cmix を雛形ごと数える) を足して 16 課題になり、関数が 3 つ (extern 1・via-extern 2) 増えた。足す前は 23 関数・total 8 (35%) で、他の理由の数は変わらない。
 
 ## 2.13 の「未確認」への答え
 

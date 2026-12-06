@@ -68,8 +68,8 @@ def jobs(work):
         src = open(ref, encoding='utf-8').read().rstrip(NL) + NL
         if t.get('tests'):
             src += NL + t['tests'].rstrip(NL) + NL
-        d = os.path.join(work, 'bench', t['id'])
-        pkg(d, rb.TOML, src, 'bench.ksnl')
+        d = rb.make_pkg(os.path.join(work, 'bench', t['id']), t.get('fixture'))
+        open(os.path.join(d, 'src', 'bench.ksnl'), 'w', newline=NL, encoding='utf-8').write(src)
         js.append(('bench', d))
     lin = os.path.join(ROOT, 'stage0', 'tests', 'data', 'linear_ok')
     for f in sorted(os.listdir(lin)):

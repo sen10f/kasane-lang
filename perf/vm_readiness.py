@@ -223,7 +223,7 @@ def section_bench():
         ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
         if not os.path.exists(ref):
             continue
-        ok, out, n_vm, n_skip = vr.compare(open(ref, encoding='utf-8').read(), t['tests'])
+        ok, out, n_vm, n_skip = vr.compare(open(ref, encoding='utf-8').read(), t['tests'], t.get('fixture'))
         reasons = [m.group(1).strip() for m in (REASON_RE.search(l) for l in out.split('\n')) if m]
         rows.append({'id': t['id'], 'ok': ok, 'vm': n_vm, 'skip': n_skip, 'reasons': reasons,
                      'out': '' if ok else out[:600]})
