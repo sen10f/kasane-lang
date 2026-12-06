@@ -849,6 +849,104 @@ fn bare_std_types(lines: Vec<String>) -> Vec<String> {
 }
 
 /// 生の文面にすべての表面の書き換えを、動かなくなるまで当てる。
+/// EF9 (A8): `fn` ヘッダの `Fn*` 境界の効果実引数の省略 (`F: core.ops.Fn<(usize,), u8>`) を、検査器の読み替え
+/// (program.rs の elide_fn_effects) と同じ明示の形に書き出す: 境界に `EF, PF` を足し、型パラメータ列の末尾に
+/// `EF: uses, PF: panics`、`uses` の末尾に `EF`、`panics never` を `panics PF` にする (`may` はそのまま)。名前は境界の
+/// 型パラメータの名前から決める (`F` → `EF`・`PF`)。省略した境界が 2 つ以上・`panics` が変数・名前がぶつかる形は触らない
+/// (検査器が E0002 で明示を求める形と、人が名前を選ぶ形)。`uses` を書いていない関数 (E4020。推論の扱いが違う) も触らない。
+/// `skip` は書き換えない関数の名前 (cli.rs の cmd_fix が E4010 の関数を渡す: 読み替えた `P$F` は E4010 で `never` と
+/// 同じに数えるが、利用者の書いた `PF` は数えないので、書き出すと再帰の `stack` の要求が黙って消える)。
+pub fn fn_bound_effects(text: &str, skip: &dyn Fn(&str) -> bool) -> String {
+    text.split('\n')
+        .map(|l| {
+            let name: String = l.strip_prefix("fn ").unwrap_or("").chars().take_while(|c| *c != '[' && *c != '(').collect();
+            if name.is_empty() || skip(&name) {
+                return l.to_string();
+            }
+            explicit_fn_bound(l).unwrap_or_else(|| l.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn explicit_fn_bound(l: &str) -> Option<String> {
+    let rest = l.strip_prefix("fn ")?;
+    let open = rest.find(['[', '('])?;
+    if !rest[open..].starts_with('[') {
+        return None;
+    }
+    let cs: Vec<char> = rest.chars().collect();
+    let o = rest[..open].chars().count();
+    // 型パラメータ列の閉じ `]` (`<` `>` と括弧の深さを数える)。
+    let (mut depth, mut i) = (0i32, o);
+    let close = loop {
+        match *cs.get(i)? {
+            '\'' => {
+                i = skip_lit(&cs, i);
+                continue;
+            }
+            '[' | '(' | '<' => depth += 1,
+            '>' if cs[i - 1] != '-' => depth -= 1,
+            ']' | ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    };
+    let inner: String = cs[o + 1..close].iter().collect();
+    let mut gens = split_top_a(&inner, ',', true)?;
+    let names: Vec<String> = gens.iter().map(|g| g.trim().split(':').next().unwrap_or("").trim().to_string()).collect();
+    let mut hit: Option<(usize, String)> = None;
+    for (gi, g) in gens.iter_mut().enumerate() {
+        let Some((n, b)) = g.split_once(':') else { continue };
+        let mut bounds = split_top_a(b, '+', true)?;
+        for bd in bounds.iter_mut() {
+            let t = bd.trim();
+            let Some(args) = ["core.ops.Fn<", "core.ops.FnMut<", "core.ops.FnOnce<"].iter().find_map(|k| t.strip_prefix(k)).and_then(|a| a.strip_suffix('>')) else { continue };
+            if split_top_a(args, ',', true)?.len() != 2 {
+                continue;
+            }
+            if hit.is_some() {
+                return None;
+            }
+            let n = n.trim().to_string();
+            let lead = &bd[..bd.len() - bd.trim_start().len()];
+            let tail = &bd[bd.trim_end().len()..];
+            *bd = format!("{}{}, E{}, P{}>{}", lead, &t[..t.len() - 1], n, n, tail);
+            hit = Some((gi, n));
+        }
+        if hit.as_ref().is_some_and(|h| h.0 == gi) {
+            *g = format!("{}:{}", n, bounds.join("+"));
+        }
+    }
+    let (_, n) = hit?;
+    let (e, p) = (format!("E{}", n), format!("P{}", n));
+    if names.iter().any(|x| *x == e || *x == p) {
+        return None;
+    }
+    let mut tail: String = cs[close + 1..].iter().collect();
+    match tail.find(" panics ").map(|k| tail[k + " panics ".len()..].split_whitespace().next().unwrap_or("").to_string()) {
+        // `stack N` を持つ再帰の関数は、読み替えた `P$F` なら `never` と同じに数えて `stack` を求めるが、利用者の `PF` は
+        // 数えない (E4011 になる)。書き換えると判定が変わるので触らない (再帰で `stack` の無い形は cmd_fix が E4010 で外す)。
+        Some(pv) if pv == "never" && tail.contains(" stack ") => return None,
+        Some(pv) if pv == "never" => tail = tail.replacen(" panics never", &format!(" panics {}", p), 1),
+        Some(pv) if pv == "may" => {}
+        Some(_) => return None,
+        None => {}
+    }
+    let k = tail.find(" uses [")?;
+    let a = k + " uses [".len();
+    let b = a + tail[a..].find(']')?;
+    let ins = if tail[a..b].trim().is_empty() { e.clone() } else { format!(", {}", e) };
+    tail.insert_str(b, &ins);
+    let head: String = cs[..o].iter().collect();
+    Some(format!("fn {}[{}, {}: uses, {}: panics]{}", head, gens.join(","), e, p, tail))
+}
+
 pub fn rewrite(text: &str) -> String {
     let mut cur = text.to_string();
     for _ in 0..50 {
@@ -875,4 +973,31 @@ pub fn rewrite(text: &str) -> String {
         cur = next;
     }
     cur
+}
+
+#[cfg(test)]
+mod tests {
+    use super::explicit_fn_bound as x;
+
+    #[test]
+    fn elided_fn_bound_is_written_out() {
+        assert_eq!(x("fn t.ap[F: core.ops.Fn<(usize,), u8>](f: F) -> u8 uses [] panics never").as_deref(), Some("fn t.ap[F: core.ops.Fn<(usize,), u8, EF, PF>, EF: uses, PF: panics](f: F) -> u8 uses [EF] panics PF"));
+        assert_eq!(
+            x("fn t.go['a, T, G: core.ops.FnMut<(&T,), bool> + core.marker.Send](v: &'a T, g: G) -> bool uses [alloc] panics may pub").as_deref(),
+            Some("fn t.go['a, T, G: core.ops.FnMut<(&T,), bool, EG, PG> + core.marker.Send, EG: uses, PG: panics](v: &'a T, g: G) -> bool uses [alloc, EG] panics may pub")
+        );
+        // 明示の形・省略が 2 つ・panics が変数・名前のぶつかり・境界の無い関数・字下げした行は触らない。
+        for l in [
+            "fn t.ap[F: core.ops.Fn<(usize,), u8, E, P>, E: uses, P: panics](f: F) -> u8 uses [E] panics P",
+            "fn t.two[F: core.ops.Fn<(), u8>, G: core.ops.Fn<(), u8>](f: F, g: G) -> u8 uses [] panics never",
+            "fn t.pv[F: core.ops.Fn<(), u8>, Q: panics](f: F) -> u8 uses [] panics Q",
+            "fn t.cl[F: core.ops.Fn<(), u8>, EF: uses](f: F) -> u8 uses [EF] panics never",
+            "fn t.id[T](v: T) -> T uses [] panics never",
+            "fn t.inf[F: core.ops.Fn<(), u8>](f: F) -> u8",
+            "fn t.rec[F: core.ops.Fn<(), u8>](f: F) -> u8 uses [] panics never stack 4096",
+            "    fn t.indented[F: core.ops.Fn<(), u8>](f: F) -> u8 uses [] panics never",
+        ] {
+            assert_eq!(x(l), None, "{}", l);
+        }
+    }
 }

@@ -1703,3 +1703,36 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
         assert_eq!(run_with_env(&["check"], &t.0, &env).status.code(), Some(0), "{}", name);
     }
 }
+
+/// EF9 (A8): `Fn*` 境界の効果実引数の省略を、`ksn fix` が明示の `EF`・`PF` に書き出す。check は前後とも通り、KIR は前後で同じ。
+/// 省略形は段 2a の間は既定で受け付け (check の出力は段 1a と同じ)、影 (`KSN_2A=shadow`) の D2A の行で E4036 を数えるだけ。
+#[test]
+fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
+    let src = "fn t.ap[F: core.ops.Fn<(u32,), u32>](f: F, x: u32) -> u32 uses [] panics never\n    f(x)\nend t.ap\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let k = t.ap(\n        fn(n: u32) -> u32 capture [] {\n            core.mem.drop(std.io.print_line(\"x\"))\n            n.wrapping_add(1u32)\n        },\n        2u32,\n    )\n    core.mem.drop(k)\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_raw("ef9_elided", src);
+    let env = [("KSN_CHECK_CACHE", "0")];
+    assert_eq!(run_with_env(&["fmt"], &t.0, &env).status.code(), Some(0));
+    let kir = |t: &Tmp| {
+        let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_DUMP_KIR", "1")]);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+        assert_eq!(text(&o.stdout), "", "既定の check は E4036 を出さない");
+        text(&o.stderr)
+    };
+    let shadow = |t: &Tmp| text(&run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stderr);
+    let before = kir(&t);
+    assert!(before.contains("fn t.main") && shadow(&t).lines().any(|l| l.starts_with("D2A\t") && l.contains("\tt.ap\t") && l.ends_with("E4036")), "{}", shadow(&t));
+    assert_eq!(run_with_env(&["fix"], &t.0, &env).status.code(), Some(0));
+    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(fixed.contains("fn t.ap[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [EF] panics PF\n"), "{}", fixed);
+    assert_eq!(kir(&t), before, "fix の前後で KIR が同じ");
+    assert!(!shadow(&t).contains("E4036"), "{}", shadow(&t));
+    // 再帰する省略形の `panics never` は E4010 (`stack` が要る) のままにする。書き出した `PF` は E4010 に数えないので、書き換えない。
+    let rec = "fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n    if n == 0u32 {\n        return x\n    }\n    let y = f(x)\n    t.apply_r(f, y, n.wrapping_sub(1u32))\nend t.apply_r\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let inc = fn(v: u64) -> u64 capture [] {\n        v.wrapping_add(1u64)\n    }\n    core.check.eq(t.apply_r(inc, 2u64, 3u32), 5u64)\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_raw("ef9_elided_rec", rec);
+    run_with_env(&["fix"], &t.0, &env);
+    let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(now.contains("fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n"), "{}", now);
+    assert!(text(&run_with_env(&["check"], &t.0, &env).stdout).contains("E4010"));
+}

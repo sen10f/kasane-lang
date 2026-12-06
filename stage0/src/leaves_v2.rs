@@ -6,7 +6,8 @@
 //! (不動点)、extern は宣言の欄が無いので決まらない (EF10 の前)。本体の効果が決まらない形 (D5 の uncertain と同じ理由、
 //! 局所の関数値・dyn 越しの効果) は葉を `?` にし、名前の検査 (E4032・E4033) の符号だけを出す。
 //! 出るはずの符号: E4032 (親の名前)、E4033=1 / E4033=0 (未知の名前。候補が 1 つに決まるか)、E4001 (版 2 で足りない葉。
-//! 親は展開表 (b) で覆うとみなす)、E4025 (版 2 の葉として書いた名前が本体より広い)。
+//! 親は展開表 (b) で覆うとみなす)、E4025 (版 2 の葉として書いた名前が本体より広い)、E4034 (欄の無い extern)、
+//! E4036 (`Fn*` 境界の効果実引数の省略。EF9)。
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -185,7 +186,12 @@ pub fn shadow(p: &Program, user: &[usize], tast: &Tast) {
         if !seen.lock().unwrap().insert((d.file.clone(), d.name.clone())) {
             continue;
         }
-        let (leaves, codes) = judge(d, sets.get(&di).cloned().flatten());
+        let (leaves, mut codes) = judge(d, sets.get(&di).cloned().flatten());
+        // EF9: `Fn*` 境界の効果実引数の省略 (program.rs の elide_fn_effects が `E$F` を補った関数) は E4036。
+        // 既定で拒むのは EF4 (段 1b の既定化の検証が頼る check の出力を変えないため、段 2a の間は影で数えるだけ)。
+        if d.generics.iter().any(|g| g.1.starts_with("E$")) {
+            codes.push("E4036".into());
+        }
         eprintln!("D2A\t{}\t{}\t{}\t{}", d.file, d.name, leaves, codes.join(","));
     }
 }

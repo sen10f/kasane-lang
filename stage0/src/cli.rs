@@ -2445,6 +2445,28 @@ fn cmd_fix(weaken: bool) -> i32 {
         }
         total += applied;
     }
+    // EF9 (A8): `Fn*` 境界の効果実引数の省略を明示の `EF`・`PF` に書き出す (surface_fix::fn_bound_effects)。判定を変えない
+    // ように、ほかの直しを当て終えた後の検査で E4010 (再帰の `stack` の要求) の出た関数は書き換えない。
+    if std::env::var("KSN_FIX_ONLY").map_or(true, |o| o.split(',').any(|x| x.trim() == "E4036")) {
+        if let Ok(root) = find_root() {
+            let mut rep = Report::new(false);
+            if full_check(&root, &mut rep, false).is_ok() {
+                let skip: std::collections::HashSet<String> = rep.items.iter().filter(|i| i.code == "E4010").filter_map(|i| i.fqn.clone()).collect();
+                let mut files: Vec<PathBuf> = vec![];
+                collect_fmt_files(&Path::new(&root).join("src"), &mut files);
+                files.retain(|f| f.extension().map_or(false, |e| e == "ksnl"));
+                for f in files {
+                    if let Ok(text) = fs::read_to_string(&f) {
+                        let new = crate::surface_fix::fn_bound_effects(&text, &|n| skip.contains(n));
+                        if new != text {
+                            fs::write(&f, new).unwrap();
+                            total += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
     println!("applied {} fix(es)", total);
     let code = cmd_fmt(&[]);
     if code != 0 {
