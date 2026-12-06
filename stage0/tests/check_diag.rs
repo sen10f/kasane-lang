@@ -3038,8 +3038,8 @@ fn std_fs_round_trip_agrees_between_interpreter_and_the_native_build() {
 #[test]
 fn std_fs_does_not_leak_descriptors_in_a_native_loop() {
     let src = include_str!("data/native_fs.ksnl");
-    let (bt, exe_path, out) = build_native("native_fs_leak", src, false);
-    let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+    let (bt, exe_path, out) = build_native_strict("native_fs_leak", src, false);
+    let p = exe_path.unwrap_or_else(|| panic!("ネイティブに下ろせず退避した (退避は許さない): {}", out));
     let o = Command::new("sh")
         .args(["-c", "ulimit -n 40 && exec \"$0\"", p.to_str().unwrap()])
         .current_dir(&bt.0)
@@ -3077,8 +3077,8 @@ fn std_net_loopback_round_trip_agrees_between_interpreter_and_the_native_build()
 #[test]
 fn std_net_does_not_leak_descriptors_in_a_native_loop() {
     let src = include_str!("data/native_net.ksnl");
-    let (bt, exe_path, out) = build_native("native_net_leak", src, false);
-    let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+    let (bt, exe_path, out) = build_native_strict("native_net_leak", src, false);
+    let p = exe_path.unwrap_or_else(|| panic!("ネイティブに下ろせず退避した (退避は許さない): {}", out));
     let o = Command::new("sh").args(["-c", "ulimit -n 40 && exec \"$0\"", p.to_str().unwrap()]).current_dir(&bt.0).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).ends_with("net ok\n"), "{}", text(&o.stdout));
