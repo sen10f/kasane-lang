@@ -32,6 +32,20 @@ fn generic_pub_decls_are_in_kir_and_instance_less_ones_are_counted() {
     assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "got\n".to_string()), "{}", text(&o.stderr));
 }
 
+/// 引数のある pub で `panics never` の入口は、下ろしが本体を「引数の個数が違う」panic (panics may) に置き換えるので
+/// ヘッダとの照合の外にする (前は E9065 で処理系ごと落ちた)。EF12 の前と同じく run は 101 の panic、build は実行体を作る。
+#[test]
+fn an_entry_with_parameters_is_replaced_and_not_e9065() {
+    let t = Tmp::new_strict("effect_link_entry_args", "fn t.main(n: i64) -> () uses [] panics never pub\n    core.mem.drop(n)\nend t.main\n");
+    let o = run(&["run"], &t.0);
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(101), "{}", err);
+    assert!(err.contains("arity mismatch calling t.main") && !err.contains("E9065"), "{}", err);
+    let o = run(&["build"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).contains("(native)"), "{}", text(&o.stdout));
+}
+
 /// KIR の uses を 1 つ広げて下ろすと、pub の関数 (総称でないもの・総称のインスタンス) のヘッダとの食い違いで E9065 になり、
 /// 退避せずに止まる。広げなければ同じ入力は通る。
 #[cfg(feature = "test-hooks")]

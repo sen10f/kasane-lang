@@ -220,10 +220,12 @@ fn decls_of(p: &Program, m: &Module) -> Vec<kir::Decl> {
 
 /// EF12 (信頼の変換 2.2 の 7 の (b)): verify の後の効果の表 (`kir::effect_table`) を pub の関数ごとにヘッダ (検査器の D5 が本体と
 /// 照らしたもの) と照らし、宣言のインスタンスを検算する。食い違いは処理系の不具合なので E9065 で止める (退避しない)。
-fn link_effects(p: &Program, m: &Module) {
+/// `entry` は下ろしの入口で、引数があれば `debug_of_entry` が本体を「引数の個数が違う」panic (panics may) に置き換えるので照合の外にする。
+fn link_effects(p: &Program, m: &Module, entry: Option<&str>) {
     let mut errs: Vec<String> = kir::verify_decls(m).into_iter().map(|(_, e)| e).collect();
     let t = kir::effect_table(m);
-    for d in p.defs.iter().filter(|d| d.kw == "fn" && d.body.is_some() && !d.inferred && is_pub(d)) {
+    let replaced = |d: &Def| entry == Some(d.name.as_str()) && !d.params.is_empty();
+    for d in p.defs.iter().filter(|d| d.kw == "fn" && d.body.is_some() && !d.inferred && is_pub(d) && !replaced(d)) {
         let Some((u, pn)) = t.get(&d.name) else { continue };
         let want = (kir::norm_uses(&d.uses), d.panics.clone().unwrap_or_else(|| "may".into()));
         if *u != want.0 || *pn != want.1 {
@@ -236,7 +238,7 @@ fn link_effects(p: &Program, m: &Module) {
 }
 
 /// 隠しの計測 `KSN_DECL_STATS=1` (KSN_D5_STATS と同じ形): 総称の pub の関数の宣言ごとに `DECL<TAB>ファイル<TAB>FQN<TAB>インスタンスの数` を
-/// stderr に出す (tests/uncertain_floor.py がインスタンスの無い宣言を数える)。合否は変えない。
+/// stderr に出す (tests/effect_link.py がインスタンスの無い宣言を数える)。合否は変えない。
 pub fn decl_stats_hidden(p: &Program, m: &Module) {
     if std::env::var_os("KSN_DECL_STATS").is_none() {
         return;
@@ -3076,7 +3078,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
     let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![] };
     module.decls = decls_of(p, &module);
-    link_effects(p, &module);
+    link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }
