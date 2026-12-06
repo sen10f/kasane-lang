@@ -318,3 +318,29 @@ fn d3_generic_only_library_is_noted_in_human_output_only() {
     let (_, out) = d3_run(&["check", "--json"], &t, &[]);
     assert!(!out.contains("総称の関数"), "json には出さない: {}", out);
 }
+
+#[test]
+fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
+    // 段 1b の D3-2: `KSN_1B=d3` の `ksn fix` は E9041 の fix の行を書き換える。前後で VM の結果が同じで、後は check が通り
+    // release のネイティブに下りる。正規形の行 (52) は直さない (書き換え先を人が当てる)。切の `ksn fix` は何もしない。
+    for (name, src, fixed) in [("d3fx_uwor", D3_UNWRAP_OR, true), ("d3fx_map", D3_MAP, true), ("d3fx_tmpf", D3_TEMP_FIELD, false)] {
+        let t = Tmp::new_raw(name, src);
+        let before = run(&["run"], &t.0);
+        let o = run_with_env(&["fix"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+        assert_eq!(std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{}: 切の fix が書き換えた: {}", name, text(&o.stdout));
+        let (_, out) = d3_run(&["fix"], &t, &[]);
+        let now = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        assert_eq!(now != src, fixed, "{}: {}\n{}", name, out, now);
+        let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
+        if !fixed {
+            assert!(rc == Some(1) && out.contains("E9041"), "{}: {}", name, out);
+            continue;
+        }
+        assert_eq!(rc, Some(0), "{}: {}\n{}", name, out, now);
+        let after = run(&["run"], &t.0);
+        assert_eq!((after.status.code(), text(&after.stdout)), (before.status.code(), text(&before.stdout)), "{}", name);
+        assert!(!text(&after.stderr).contains("skipped"), "{}: {}", name, text(&after.stderr));
+        let (_bt, p, out) = common::build_native_strict(&format!("{}_rel", name), &now, true);
+        assert!(p.is_some(), "{}: ネイティブに下ろせない: {}", name, out);
+    }
+}

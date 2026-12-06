@@ -2333,9 +2333,20 @@ fn cmd_fix() -> i32 {
                 return 2;
             }
         };
-        if let Err(e) = full_check(&root, &mut rep, false) {
-            eprintln!("ksn: {}: {}", e.code, e.msg);
-            return 2;
+        let (prog, user) = match full_check(&root, &mut rep, false) {
+            Ok((_, prog, user)) => (prog, user),
+            Err(e) => {
+                eprintln!("ksn: {}: {}", e.code, e.msg);
+                return 2;
+            }
+        };
+        // 段 1b の D3-2 (`KSN_1B=d3`): 致命の診断も当てる直しも無くなった回にだけ下ろして、E9041 の直しを当てる。
+        if crate::rule1b::rule_on("d3") && !rep.items.iter().any(|i| i.fatal) {
+            let mut probe = rep.items.clone();
+            attach_fixes(&mut probe);
+            if probe.iter().all(|i| i.fix.is_empty()) {
+                let _ = lowering_diags(&mut rep, prog.as_ref(), &user, None, false, false);
+            }
         }
         attach_fixes(&mut rep.items);
         let mut by_file: HashMap<String, Vec<crate::fixes::Fix>> = HashMap::new();

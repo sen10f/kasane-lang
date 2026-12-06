@@ -749,6 +749,11 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let b1 = char_idx(text, m.end());
             vec![span(file, h, text, b0, b1, "panics may".to_string())]
         }
+        // 下ろせない形 (段 1b の D3-2): d3-unsupported.md の fix の行を、同じ意味で下ろせる形に書き換える。
+        "E9041" => match crate::d3_table::classify(msg).map(|r| r.row) {
+            Some(row) => d3_fix(row, file, line, lines).into_iter().collect(),
+            None => vec![],
+        },
         // `&mut` で使う場所の束縛を `let mut` にする (E3031)。文面から変数名を得て、`let` 宣言を遡る。
         "E3031" => {
             let re = Regex::new(r"declare it with `let mut ([A-Za-z_][A-Za-z0-9_]*)`").unwrap();
@@ -1717,4 +1722,188 @@ fn closure_fix(file: &str, line: usize, lines: &[String]) -> Vec<Fix> {
     }
     let at = first.find("fn(").unwrap();
     vec![Fix { file: file.to_string(), line, col: char_idx(first, at) + 1, end_line: line + 2, end_col: indent.chars().count() + 2, replace: callee.to_string() }]
+}
+
+/// 行 `line` を含む関数 (または試験) の範囲 (1 始まり、ヘッダの行と `end` の行)。
+fn fn_range(lines: &[String], line: usize) -> Option<(usize, usize)> {
+    let head = (1..=line).rev().find(|&n| lines.get(n - 1).is_some_and(|t| t.starts_with("fn ") || t.starts_with("test ")))?;
+    let end = (line..=lines.len()).find(|&n| lines[n - 1].starts_with("end "))?;
+    Some((head, end))
+}
+
+/// 括弧が閉じているか (文字列の中は見ない。`(` と `)` の数が途中で負にならず、最後に 0)。
+fn balanced(s: &str) -> bool {
+    let mut d = 0i32;
+    for c in s.chars() {
+        match c {
+            '(' => d += 1,
+            ')' => d -= 1,
+            _ => {}
+        }
+        if d < 0 {
+            return false;
+        }
+    }
+    d == 0
+}
+
+/// 段 1b の D3-2: E9041 のうち fix の行 (d3-unsupported.md の 83・84・124・147・149・198) の書き換え。形がその行に 1 つだけで、
+/// 書き換えた後の意味が同じと文面から確かめられるときだけ直す (それ以外は診断の書き換え先を人が当てる)。新しい名前は
+/// ファイルのどの名前とも重ならないように作る (fmt_hoist の `unique`)。
+fn d3_fix(row: u32, file: &str, line: usize, lines: &[String]) -> Option<Fix> {
+    let text = lines.get(line.checked_sub(1)?)?.as_str();
+    let ind: String = text.chars().take_while(|c| *c == ' ').collect();
+    // 使われている名前 (`.` の後のフィールド・メソッドの名前は束縛と重ならないので除く)。
+    let all = lines.join("\n");
+    let used: std::collections::HashSet<String> = Regex::new(r"[A-Za-z_][A-Za-z0-9_]*")
+        .unwrap()
+        .find_iter(&all)
+        .filter(|m| !all[..m.start()].ends_with('.'))
+        .map(|m| m.as_str().to_string())
+        .collect();
+    let fresh = |base: &str| crate::fmt_hoist::unique(base, &used);
+    let whole = |end_line: usize, replace: String| {
+        let end_text = &lines[end_line - 1];
+        Fix { file: file.to_string(), line, col: 1, end_line, end_col: end_text.chars().count() + 1, replace }
+    };
+    let path = r"([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+)";
+    match row {
+        // `match a.f {` → `let f = a.f` と `match f {` (部分的な移動を局所への移動にする)。
+        83 | 84 => {
+            let c = Regex::new(&format!(r"^ *match {} \{{$", path)).unwrap().captures(text)?;
+            let n = fresh(c[1].rsplit('.').next()?);
+            Some(whole(line, format!("{ind}let {n} = {p}\n{ind}match {n} {{", p = &c[1])))
+        }
+        // `for x in a.f {` → `let f = a.f` と `for x in f {`。
+        124 => {
+            let c = Regex::new(&format!(r"^ *for ([a-z_][a-z0-9_]*) in {} \{{$", path)).unwrap().captures(text)?;
+            let n = fresh(c[2].rsplit('.').next()?);
+            Some(whole(line, format!("{ind}let {n} = {p}\n{ind}for {x} in {n} {{", p = &c[2], x = &c[1])))
+        }
+        // `let v = o.unwrap_or(d)` → 既定値を先に評価し、値の枝で捨てる match。Option か Result かは受け手の宣言から決める。
+        147 => {
+            if text.matches(".unwrap_or(").count() != 1 {
+                return None;
+            }
+            let c = Regex::new(r"^ *let (mut )?([a-z_][a-z0-9_]*)(: [^=]+)? = ([a-z_][a-z0-9_]*)\.unwrap_or\((.+)\)$").unwrap().captures(text)?;
+            let (recv, d) = (&c[4], &c[5]);
+            if !balanced(d) {
+                return None;
+            }
+            let (head, _) = fn_range(lines, line)?;
+            let decl = Regex::new(&format!(r"\b{}: (Option|Result)<", regex::escape(recv))).unwrap();
+            let kind = lines[head - 1..line - 1].iter().find_map(|l| decl.captures(l).map(|k| k[1].to_string()))?;
+            let (some, none) = if kind == "Option" { ("Some", "None") } else { ("Ok", "Err(_)") };
+            let dn = fresh(&format!("{}_default", &c[2]));
+            let xn = fresh(&format!("{}_value", &c[2]));
+            let head_let = format!("let {}{}{}", c.get(1).map_or("", |m| m.as_str()), &c[2], c.get(3).map_or("", |m| m.as_str()));
+            Some(whole(
+                line,
+                format!(
+                    "{ind}let {dn} = {d}\n{ind}{head_let} = match {recv} {{\n{ind}    {some}({xn}) => {{\n{ind}        core.mem.drop({dn})\n{ind}        {xn}\n{ind}    }}\n{ind}    {none} => {dn}\n{ind}}}"
+                ),
+            ))
+        }
+        // `o.map(fn(s: T) -> R capture [] {` + 1 行の本体 + `})` → `match o { Some(s) => Some(本体), None => None }`。
+        // `return`・`?` (外の関数から戻る意味に変わる) と取り込み (`capture [..]` が空でない) があれば直さない。
+        149 => {
+            if text.matches("(fn(").count() != 1 {
+                return None;
+            }
+            let c = Regex::new(r"^ *(.*?)([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\.(map|and_then)\(fn\(([a-z_][a-z0-9_]*): [^)]*\) -> .+ capture \[\] \{$")
+                .unwrap()
+                .captures(text)?;
+            let body = lines.get(line)?.trim();
+            let close = lines.get(line + 1)?;
+            let suffix = close.strip_prefix(&format!("{ind}}})"))?;
+            if body.contains('?') || body.split(|ch: char| !ch.is_alphanumeric() && ch != '_').any(|w| w == "return") {
+                return None;
+            }
+            // 引数の名前が関数の他の所にもあれば、腕の束縛が影を作る (E1021) ので直さない。
+            let s = &c[4];
+            let (head, end) = fn_range(lines, line)?;
+            let word = Regex::new(&format!(r"\b{}\b", regex::escape(s))).unwrap();
+            if (head..=end).filter(|&n| n < line || n > line + 1).any(|n| word.is_match(&lines[n - 1])) {
+                return None;
+            }
+            let arm = if &c[3] == "map" { format!("Some({})", body) } else { body.to_string() };
+            Some(whole(
+                line + 2,
+                format!("{ind}{pre}match {recv} {{\n{ind}    Some({s}) => {arm}\n{ind}    None => None\n{ind}}}{suffix}", pre = &c[1], recv = &c[2]),
+            ))
+        }
+        // `let v = m.get(k).unwrap()` → unwrap と同じ panic の文言の match (借用として取り出す)。
+        198 => {
+            if text.matches(".unwrap()").count() != 1 {
+                return None;
+            }
+            let c = Regex::new(r"^ *let (mut )?([a-z_][a-z0-9_]*)(: [^=]+)? = (.+)\.unwrap\(\)$").unwrap().captures(text)?;
+            if !balanced(&c[4]) {
+                return None;
+            }
+            let xn = fresh(&format!("{}_value", &c[2]));
+            let head_let = format!("let {}{}{}", c.get(1).map_or("", |m| m.as_str()), &c[2], c.get(3).map_or("", |m| m.as_str()));
+            Some(whole(
+                line,
+                format!(
+                    "{ind}{head_let} = match {r} {{\n{ind}    Some({xn}) => {xn}\n{ind}    None => core.panic.panic(\"called `Option::unwrap()` on a `None` value\")\n{ind}}}",
+                    r = &c[4]
+                ),
+            ))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod d3_fix_tests {
+    use super::*;
+
+    fn fix(row: u32, src: &str, line: usize) -> Option<String> {
+        let lines: Vec<String> = src.split('\n').map(String::from).collect();
+        d3_fix(row, "t.ksnl", line, &lines).map(|f| apply(src, &[f]).0)
+    }
+
+    #[test]
+    fn field_match_and_for_are_hoisted_into_a_local() {
+        let src = "fn t.f(s: t.S) -> usize uses [] panics never\n    match s.name {\n        Some(v) => v.len()\n        None => 0usize\n    }\nend t.f\n";
+        assert_eq!(fix(83, src, 2).unwrap(), src.replace("    match s.name {", "    let name = s.name\n    match name {"));
+        let src = "fn t.f(s: t.S) -> usize uses [] panics never\n    let mut k = 0usize\n    for x in s.items {\n        k = k + x.len()\n    }\n    k\nend t.f\n";
+        assert_eq!(fix(124, src, 3).unwrap(), src.replace("    for x in s.items {", "    let items = s.items\n    for x in items {"));
+        // 名前が既にあれば別の名前にする。
+        let src = "fn t.f(s: t.S, items: u32) -> usize uses [] panics never\n    for x in s.items {\n        k = k + x.len()\n    }\nend t.f\n";
+        assert!(fix(124, src, 2).unwrap().contains("let items_b = s.items\n    for x in items_b {"));
+    }
+
+    #[test]
+    fn unwrap_or_becomes_a_match_that_drops_the_unused_default() {
+        let src = "fn t.f(o: Option<std.string.String>) -> usize uses [alloc] panics never\n    let s = o.unwrap_or(t.mk(\"x\"))\n    s.len()\nend t.f\n";
+        let want = "    let s_default = t.mk(\"x\")\n    let s = match o {\n        Some(s_value) => {\n            core.mem.drop(s_default)\n            s_value\n        }\n        None => s_default\n    }";
+        assert_eq!(fix(147, src, 2).unwrap(), src.replace("    let s = o.unwrap_or(t.mk(\"x\"))", want));
+        let res = src.replace("o: Option<std.string.String>", "o: Result<std.string.String, u8>");
+        assert!(fix(147, &res, 2).unwrap().contains("Ok(s_value) => {") && fix(147, &res, 2).unwrap().contains("Err(_) => s_default"));
+        // 受け手の型が分からない・2 つ目がある行は直さない。
+        assert_eq!(fix(147, &src.replace("o: Option<std.string.String>", "o: t.O"), 2), None);
+        assert_eq!(fix(147, &src.replace("    s.len()", "    s.len() + o.unwrap_or(1usize)").replace("t.mk(\"x\"))\n", "t.mk(\"x\")).len() + o.unwrap_or(1usize)\n"), 2), None);
+    }
+
+    #[test]
+    fn map_with_a_one_line_closure_becomes_a_match() {
+        let src = "fn t.f(o: Option<std.string.String>) -> Option<usize> uses [] panics never\n    o.map(fn(s: std.string.String) -> usize capture [] {\n        s.len()\n    })\nend t.f\n";
+        let want = "fn t.f(o: Option<std.string.String>) -> Option<usize> uses [] panics never\n    match o {\n        Some(s) => Some(s.len())\n        None => None\n    }\nend t.f\n";
+        assert_eq!(fix(149, src, 2).unwrap(), want);
+        assert!(fix(149, &src.replace("map(", "and_then(").replace("-> usize capture", "-> Option<usize> capture").replace("s.len()", "Some(s.len())"), 2).unwrap().contains("Some(s) => Some(s.len())\n"));
+        // return・?・取り込み・同じ名前が外にある形は直さない。
+        assert_eq!(fix(149, &src.replace("        s.len()", "        t.g(s)?"), 2), None);
+        assert_eq!(fix(149, &src.replace("capture []", "capture [move k]"), 2), None);
+        assert_eq!(fix(149, &src.replace("(o: Option", "(s: u8, o: Option"), 2), None);
+    }
+
+    #[test]
+    fn borrowed_unwrap_becomes_a_match_with_the_same_panic_message() {
+        let src = "fn t.f(m: &t.M) -> usize uses [] panics may\n    let v = m.get(&1u32).unwrap()\n    v.len()\nend t.f\n";
+        let want = "    let v = match m.get(&1u32) {\n        Some(v_value) => v_value\n        None => core.panic.panic(\"called `Option::unwrap()` on a `None` value\")\n    }";
+        assert_eq!(fix(198, src, 2).unwrap(), src.replace("    let v = m.get(&1u32).unwrap()", want));
+        assert_eq!(fix(198, &src.replace("unwrap()\n", "unwrap().len() + w.unwrap()\n"), 2), None);
+    }
 }

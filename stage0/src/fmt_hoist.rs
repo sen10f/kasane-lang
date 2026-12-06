@@ -179,7 +179,7 @@ fn base_name(a: &str) -> String {
     base
 }
 
-fn unique(base: &str, used: &HashSet<String>) -> String {
+pub(crate) fn unique(base: &str, used: &HashSet<String>) -> String {
     if !used.contains(base) {
         return base.to_string();
     }

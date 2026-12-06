@@ -87,6 +87,10 @@ def check(d, env):
                 it = json.loads(ln)
             except ValueError:
                 continue
+            # W9040 (KSN_1B=d3 で出る非致命の下ろせない形) は、致命の診断が消えて下ろしまで進んだかで出たり消えたりする。
+            # 判定は変えず、下ろしの差は (3) の「未対応」で見るので比べない。
+            if it['code'] == 'W9040':
+                continue
             (fixable if it.get('fix') else codes).add(it['code'])
     kir, unsup = norm_kir(err)
     crashed = rc == 'timeout' or (isinstance(rc, int) and rc < 0) or 'panicked at' in err
