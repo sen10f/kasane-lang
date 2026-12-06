@@ -103,6 +103,25 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
     Some(t)
 }
 
+/// 段 2a の EF10: bindgen の既定は extern に効果の葉を書かない (fix も埋めない) ので、影 (`KSN_2A=shadow`) で E4034 になる。
+#[cfg(unix)]
+#[test]
+fn bindgen_c_externs_have_no_effect_field_and_are_e4034_in_shadow() {
+    let Some(t) = bindgen_pkg("bindgen_c_e4034") else { return };
+    let ksnl = fs::read_to_string(t.0.join("src/sample.ksnl")).unwrap();
+    // 欄は戻り値の型の後・link の前 (引数の関数型の `uses [..]` は欄ではない)。
+    let field = |l: &str| {
+        let head = l.split(" link ").next().unwrap_or(l).trim_end();
+        head.ends_with("panics never") || head.ends_with("panics may")
+    };
+    assert!(ksnl.lines().filter(|l| l.starts_with("extern ")).all(|l| !field(l)), "{}", ksnl);
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
+    assert_eq!(o.status.code(), Some(0), "影は check を変えない: {}{}", text(&o.stdout), text(&o.stderr));
+    let err = text(&o.stderr);
+    let row = err.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some("sample.raw_sample_add")).unwrap_or_else(|| panic!("{}", err));
+    assert!(row.ends_with("\tE4034"), "{}", row);
+}
+
 #[cfg(unix)]
 #[test]
 fn bindgen_c_generates_declarations_that_pass_check_and_fmt() {

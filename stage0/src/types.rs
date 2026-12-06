@@ -5756,7 +5756,8 @@ impl<'a> TypeCk<'a> {
             if arg_ids.len() == argt.len() {
                 self.side.conv_pending.push(((self.cur, arg_ids[k]), pt.clone(), a.clone()));
             }
-            let is_extern = d.kw == "extern";
+            // 効果の欄を書いた extern (段 2a の EF10) は普通の関数と同じく照らす。
+            let is_extern = d.kw == "extern" && d.panics.is_none();
             self.conv_quiet = is_extern;
             let ur = self.unify2(&pt, a);
             self.conv_quiet = false;

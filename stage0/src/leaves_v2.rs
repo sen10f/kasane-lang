@@ -90,7 +90,11 @@ type Leaves = Option<BTreeSet<String>>;
 fn callee_leaves(p: &Program, ci: usize, sets: &HashMap<usize, Leaves>) -> Leaves {
     let c = &p.defs[ci];
     if c.kw == "extern" {
-        return None; // EF10 の前は extern の葉を宣言から読めない
+        // 欄の無い extern は決まらない (E4034)。欄があれば宣言の葉 (版 1 の名前は展開表 (b) で写す)。
+        return c.panics.as_ref().map(|_| v2_names(&c.uses));
+    }
+    if c.name == "std.task.await_js" {
+        return None; // 宿主の import は extern と同じく申告が要る (細分化 7.5)。申告の欄はまだ無い
     }
     if in_std(c) {
         if let Some((l, _)) = table().get(&c.name) {
@@ -107,6 +111,23 @@ fn callee_leaves(p: &Program, ci: usize, sets: &HashMap<usize, Leaves>) -> Leave
         None => None,
     }
 }
+
+/// 宣言に書いた名前を版 2 の葉にする: 版 2 の葉はそのまま、版 1 の親は展開表 (b) で写す。効果変数は除く。
+fn v2_names(u: &[String]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for x in u.iter().filter(|x| !is_effect_var(x)) {
+        match effects::check_name(x, 2) {
+            NameCheck::Ok => {
+                out.insert(x.clone());
+            }
+            _ => out.extend(effects::v1_to_v2(x).into_iter().map(String::from)),
+        }
+    }
+    out
+}
+
+/// 欄の無い extern で、E4034 の例外 (処理系の panic の入口) に当たるもの (信頼の変換 2.2 の 4)。
+const E4034_EXEMPT: &[&str] = &["core.panic.rt_panic"];
 
 /// 影の推論を回し、`user` の関数ごとに D2A の行を出す。同じ関数は 1 回の実行で 1 度だけ出す (旧い検査と新しい検査の両方が呼ぶ)。
 pub fn shadow(p: &Program, user: &[usize], tast: &Tast) {
@@ -145,6 +166,19 @@ pub fn shadow(p: &Program, user: &[usize], tast: &Tast) {
     let seen = SEEN.get_or_init(Default::default);
     for &di in user {
         let d = &p.defs[di];
+        if d.kw == "extern" {
+            // 欄の無い extern は E4034 (fix は埋めない)。欄があれば宣言の名前の検査だけ。
+            if !seen.lock().unwrap().insert((d.file.clone(), d.name.clone())) {
+                continue;
+            }
+            let (leaves, mut codes) = judge(d, None);
+            if d.panics.is_none() && !E4034_EXEMPT.contains(&d.name.as_str()) {
+                codes.push("E4034".into());
+            }
+            let leaves = if d.panics.is_some() { v2_names(&d.uses).into_iter().collect::<Vec<_>>().join(",") } else { leaves };
+            eprintln!("D2A	{}	{}	{}	{}", d.file, d.name, leaves, codes.join(","));
+            continue;
+        }
         if d.kw != "fn" || d.body.is_none() || !directs.contains_key(&di) {
             continue;
         }

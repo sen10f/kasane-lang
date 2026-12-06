@@ -117,7 +117,8 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 Some(Callee::Def(ci)) => {
                     let c = &p.defs[*ci];
                     // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
-                    if c.kw == "extern" {
+                    // 効果の欄 (`uses .. panics ..`。段 2a の EF10) を書いた extern は、宣言の効果を普通の呼び出しと同じく推移させる。
+                    if c.kw == "extern" && c.panics.is_none() {
                         a.uncertain.insert("extern");
                         a.why = format!("extern {} line {}", c.name, e.line);
                     }
