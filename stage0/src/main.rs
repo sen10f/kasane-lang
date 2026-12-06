@@ -40,6 +40,7 @@ mod embed_llvm;
 mod kir_lower;
 mod kir_opt;
 mod kir_suspend;
+mod kir_term;
 mod kir_scalar;
 mod fmt;
 mod fmt_hoist;

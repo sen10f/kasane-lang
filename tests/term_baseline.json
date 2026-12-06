@@ -1,0 +1,47 @@
+{
+  "apps": {
+    "counts": {
+      "extern": 16,
+      "functions": 420,
+      "loop": 136,
+      "recursion": 8,
+      "total": 80,
+      "via-extern": 46,
+      "via-loop": 236,
+      "via-loop-iter": 12,
+      "via-recursion": 40,
+      "via-wait": 116,
+      "wait": 49
+    },
+    "loop_iter": {}
+  },
+  "examples": {
+    "counts": {
+      "extern": 41,
+      "functions": 378,
+      "loop": 79,
+      "loop-iter": 1,
+      "recursion": 17,
+      "total": 121,
+      "via-extern": 60,
+      "via-loop": 109,
+      "via-recursion": 25,
+      "via-wait": 43,
+      "wait": 49
+    },
+    "loop_iter": {
+      "features.Upto.next": 1
+    }
+  },
+  "bench": {
+    "counts": {
+      "functions": 23,
+      "loop": 9,
+      "recursion": 1,
+      "total": 8,
+      "via-loop": 4,
+      "wait": 7
+    },
+    "loop_iter": {}
+  }
+}

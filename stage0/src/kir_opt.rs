@@ -402,7 +402,7 @@ fn inst_count(f: &Func) -> usize {
 }
 
 /// 再帰（直接・間接）を持つ関数の鍵の集合。
-fn recursive_keys(m: &Module) -> HashSet<String> {
+pub(crate) fn recursive_keys(m: &Module) -> HashSet<String> {
     let mut rec: HashSet<String> = HashSet::new();
     let adj: HashMap<&str, Vec<&str>> = m
         .funcs

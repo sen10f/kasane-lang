@@ -5349,6 +5349,62 @@ fn d5_stats_lists_uncertain_functions_by_reason() {
     assert!(!text(&o.stderr).contains("D5U\t"), "{}", text(&o.stderr));
 }
 
+/// `KSN_TERM_STATS=1` (隠し機能、tests/term_stats.py が読む。G13 の段 0 の基準線) は、利用者の関数ごとに
+/// `TERM<TAB>ファイル<TAB>鍵<TAB>total|理由,..` を stderr に出す。数え上げの for は total、while は loop、自己再帰は recursion、
+/// 端末に書く関数は wait、その呼び出し元は via-。切り替えが無いときは出さない。
+#[test]
+fn term_stats_classifies_functions() {
+    let t = Tmp::new(
+        "term_stats",
+        "fn t.main() -> () uses [] panics never
+    core.mem.drop(t.sum(3u64))
+end t.main
+
+fn t.sum(n: u64) -> u64 uses [] panics never
+    let mut s = 0u64
+    for i in core.iter.range(0u64, n) {
+        s = s.wrapping_add(i)
+    }
+    s
+end t.sum
+
+fn t.down(n: u64) -> u64 uses [] panics never
+    let mut i = n
+    while i > 3u64 {
+        i = i.saturating_sub(1u64)
+    }
+    i
+end t.down
+
+fn t.rec(n: u64) -> u64 uses [] panics never stack 4096
+    if n == 0u64 {
+        return 0u64
+    }
+    t.rec(n.wrapping_sub(1u64))
+end t.rec
+
+fn t.calls_down(n: u64) -> u64 uses [] panics never
+    t.down(n)
+end t.calls_down
+
+fn t.say() -> Result<(), std.io.Error> uses [io.console] panics never
+    std.io.print_line(\"hi\")?
+    Ok(())
+end t.say
+",
+    );
+    let o = run_with_env(&["check"], &t.0, &[("KSN_TERM_STATS", "1"), ("KSN_CHECK_CACHE", "0")]);
+    let err = text(&o.stderr);
+    let row = |k: &str| err.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|r| r.len() == 4 && r[0] == "TERM" && r[2] == k).map(|r| r[3].to_string());
+    assert_eq!(row("t.sum").as_deref(), Some("total"), "{}{}", text(&o.stdout), err);
+    assert_eq!(row("t.down").as_deref(), Some("loop"), "{}", err);
+    assert_eq!(row("t.rec").as_deref(), Some("recursion"), "{}", err);
+    assert_eq!(row("t.calls_down").as_deref(), Some("via-loop"), "{}", err);
+    assert!(row("t.say").is_some_and(|w| w.split(',').any(|x| x.starts_with("wait:") || x.starts_with("via-wait"))), "{}", err);
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert!(!text(&o.stderr).contains("TERM\t"), "{}", text(&o.stderr));
+}
+
 fn copy_tree(src: &Path, dst: &Path) {
     fs::create_dir_all(dst).unwrap();
     for e in fs::read_dir(src).unwrap() {

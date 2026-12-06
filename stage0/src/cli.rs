@@ -1897,6 +1897,7 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
             g4_off = crate::approvals::off_note(&l.pkg).filter(|_| !json);
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
+            crate::kir_term::stats_hidden(prog.as_ref(), &user);
             if native {
                 native_lowering_warnings(&mut rep, prog.as_ref(), &user);
             }
