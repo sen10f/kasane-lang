@@ -5868,6 +5868,38 @@ fn t.spin() -> () uses [thread] panics never\n    std.thread.yield_now()\nend t.
     assert_eq!(row("t.spin"), ("".into(), "E4025".into()));
 }
 
+/// 段 2a の EF6: state は記憶域ではなく操作に付く (細分化 5.4)。static だけでなく局所と欄のアトミック、ロック・通路の送受・join も
+/// 版 2 では state を求めるので、`uses []` の関数は影で E4001 になる。`new` は操作でないので葉を持たない。既定の check は変えない。
+#[test]
+fn shadow_v2_state_is_attached_to_operations_not_storage() {
+    let src = "type t.C pub\n    n: core.sync.AtomicU64\nend t.C\n\n\
+fn t.field(c: &t.C) -> u64 uses [] panics never\n    c.n.load(core.sync.Ordering.SeqCst)\nend t.field\n\n\
+fn t.local() -> u64 uses [] panics never\n    let a = core.sync.AtomicU64.new(1u64)\n    a.fetch_add(1u64, core.sync.Ordering.SeqCst)\nend t.local\n\n\
+fn t.flag(b: &core.sync.AtomicBool) -> bool uses [] panics never\n    b.swap(true, core.sync.Ordering.SeqCst)\nend t.flag\n\n\
+fn t.fresh() -> core.sync.AtomicUsize uses [] panics never\n    core.sync.AtomicUsize.new(0usize)\nend t.fresh\n\n\
+fn t.locked(m: &std.sync.Mutex<u64>) -> u64 uses [thread] panics never\n    let g = m.lock()\n    *g.get()\nend t.locked\n\n\
+fn t.read(l: &std.sync.RwLock<u64>) -> u64 uses [thread] panics never\n    let g = l.read()\n    *g.get()\nend t.read\n\n";
+    let t = Tmp::new("shadow_state", &main_wrap(src, ""));
+    let off = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    let on = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
+    assert_eq!(text(&off.stdout), text(&on.stdout), "影は check の出力を変えない");
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stdout));
+    let err = text(&on.stderr);
+    let row = |f: &str| {
+        let l = err.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some(f)).unwrap_or_else(|| panic!("{} の行が無い:\n{}", f, err));
+        let c: Vec<&str> = l.split('\t').collect();
+        (c[3].to_string(), c[4].to_string())
+    };
+    for f in ["t.field", "t.local", "t.flag"] {
+        assert_eq!(row(f), ("state".into(), "E4001".into()), "{}", f);
+    }
+    assert_eq!(row("t.fresh"), ("".into(), "".into()));
+    // ロックは版 1 の thread を書いていたが、版 2 では state だけを求める (thread は広く、state が足りない)。
+    for f in ["t.locked", "t.read"] {
+        assert_eq!(row(f), ("state".into(), "E4001,E4025".into()), "{}", f);
+    }
+}
+
 /// 段 2a の EF10: extern に効果の欄 `uses .. panics ..` を書ける。欄のある extern を呼ぶ関数の効果は宣言から推移し
 /// (足りなければ E4001、広ければ E4025)、欄の無い extern は今どおり (D5 は黙る)。影 (`KSN_2A=shadow`) では欄の無い extern に
 /// E4034 が出て、`ksn fix` は欄を埋めない。
