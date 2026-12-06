@@ -972,6 +972,16 @@ fn oneway_option_match_none_unit_becomes_if_let() {
     oneway_round_trip("oneway_option_match_none_unit_becomes_if_let", src, "E2069", "if let Some(v) = o {\n        core.mem.drop(v)\n    }");
 }
 
+/// 線形な値を値で持つ Option の `None => ()` は E2069 にしない (if let にすると暗黙の `_` が値を捨てて E3003 になる)。
+#[test]
+fn oneway_linear_option_match_keeps_none_arm() {
+    let src = "type t.H linear pub\n    v: u32\nend t.H\n\nfn t.close(h: t.H) -> () uses [] panics never\n    let t.H {\n        v: v\n    } = h\n    core.mem.drop(v)\nend t.close\n\nfn t.a(o: Option<t.H>) -> () uses [] panics never\n    match o {\n        Some(h) => t.close(h)\n        None => ()\n    }\nend t.a\n\nfn t.main() -> () uses [] panics never\n    t.a(None)\nend t.main\n";
+    let t = Tmp::new("oneway_linear_option", src);
+    let c = run(&["check", "--json"], &t.0);
+    let cout = text(&c.stdout);
+    assert!(codes(&cout).is_empty(), "{}", cout);
+}
+
 #[test]
 fn oneway_some_literal_comparison_becomes_is() {
     let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    core.mem.drop(o == Some(3u32))\n    core.mem.drop(o != Some(4u32))\n    x\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";

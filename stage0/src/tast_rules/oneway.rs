@@ -385,7 +385,8 @@ fn shapes(p: &Program, e: &TExpr, found: &mut Vec<(usize, usize, &'static str, S
                 let none = arms.iter().find(|a| a.pat.kind == "PPath" && a.pat.path.last().map(String::as_str) == Some("None"));
                 if let (Some(sm), Some(nn)) = (some, none) {
                     let unit_none = matches!(&nn.body.kind, TKind::Lit(l) if l == "unit") || matches!(&nn.body.kind, TKind::Block(b) if b.is_empty());
-                    if unit_none && nn.guard.is_none() && sm.guard.is_none() && matches!(sm.body.ty.strip(), Ty::Unit) {
+                    // 線形な中身を値で持つ Option は if let にすると暗黙の `_` が値を捨てる (E3003) ので、`None` の腕を書くのが 1 通りの形。
+                    if unit_none && nn.guard.is_none() && sm.guard.is_none() && matches!(sm.body.ty.strip(), Ty::Unit) && !holds_linear(p, &scrut.ty) {
                         found.push((e.line, 0, "E2069", "a `match` on an `Option` whose `None` arm is `()` is `if let Some(..) = x`".into()));
                     }
                 }
@@ -522,6 +523,31 @@ fn owns_visible_drop(p: &Program, t: &Ty, params: bool) -> bool {
         }
     }
     go(p, t, params, &mut vec![])
+}
+
+/// E2069: 型が線形な値を (参照越しでなく) 持つか (`linear` と書いた型を欄・タプル・型引数の中に持つ)。
+fn holds_linear(p: &Program, t: &Ty) -> bool {
+    fn go(p: &Program, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Tuple(a) => a.iter().any(|x| go(p, x, seen)),
+            Ty::Array(x, _) => go(p, x, seen),
+            Ty::Named(n, a, _) => {
+                if n == "std.sync.Sender" || seen.contains(n) {
+                    return false;
+                }
+                if a.iter().any(|x| go(p, x, seen)) {
+                    return true;
+                }
+                seen.push(n.clone());
+                let Some(&i) = p.types.get(n) else { return false };
+                let d = &p.defs[i];
+                let gn = d.gnames();
+                d.linear || d.fields.iter().any(|f| go(p, &crate::types::from_v(&f.1, &gn), seen)) || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &crate::types::from_v(x, &gn), seen)))
+            }
+            _ => false,
+        }
+    }
+    go(p, t.strip(), &mut vec![])
 }
 
 /// `_名前` (下線で始まる 2 文字以上の名前)。
