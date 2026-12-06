@@ -4,14 +4,17 @@
 入力
 - stage0/tests/data/{diag,linear_ok,unsound,check_ok}/*.ksnl の生のファイル (1 本を 1 パッケージにする。fmt はしない)。
   `ksn fix` (fix は fmt も当てる) の前後で次を比べる。
-  (1) `check --json` の符号の集合。fix の前に直しの付いていた診断と E0020 (fmt と fix が消すもの) は除く。
+  (1) `check --json` の符号ごとの件数 (同じ符号の増減も差にする)。fix の前に直しの付いていた符号と E0020 (fmt と fix が消すもの) は除く。
   (2) `KSN_DUMP_KIR` の KIR。値の番号と閉包の番号を振り直して比べ、それでも違えば `ksn run` の結果 (終了コードと出力) で比べる。
+      fix の前の致命の診断が E0020 と E9041 (D3-2 が書き換える下ろせない形。`ksn run` は止めない) だけのときも比べる。
   (3) 「kir: 未対応」の件数が増えないこと。
 - apps/・ui/・selfhost/・examples/ の全パッケージと E1 の課題の参照解は、写しに `ksn fix` を当ててソースが 1 バイトも変わらないこと
   (正規形で、直す所が無い)。これは既定 (全部が切) でだけ見る (b2 などの規則は既定にするまでコーパスの書き換えを求めるため)。
 - 既定 (全部が切) と `KSN_1B=<全部>` の 2 通りで回す。キャッシュは使わない (`KSN_CHECK_CACHE=0`)。
 
-既知の差は tests/fmt_fix_diff_known.json (`<通り>|<入力>|<種類>` → 理由) に置く。表に無い差があれば終了コード 1。
+既知の差は tests/fmt_fix_diff_known.json (`<通り>|<入力>|<種類>` → {"diff": 差の中身, "why": 理由}) に置く。
+表に無い差と、表にあっても中身 (符号の件数の前後・未対応の件数・実行の結果) が違う差があれば終了コード 1
+(同じ入力で別の符号の差が起きても、鍵だけ合って黙って吸われないように)。
 表にあるのに差が無くなったものは note を出す (表から消す。減る向きにしか変えない)。
 前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
@@ -23,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 sys.stdout.reconfigure(encoding='utf-8')
@@ -41,7 +45,7 @@ SUBS = ['diag', 'linear_ok', 'unsound', 'check_ok']
 GROUPS = ['apps', 'ui', 'selfhost', 'examples']
 ALL_RULES = 'b2,d3,c2diag,noweaken,divlit,rn,constsize'
 MODES = {'off': None, 'all': ALL_RULES}
-DETAIL = {}  # (通り, 入力) -> 差の中身 (表示だけ)
+DETAIL = {}  # (通り, 入力, 種類) -> 差の中身 (既知の表の diff と比べる)
 TIMEOUT = 120
 
 
@@ -80,7 +84,7 @@ def norm_kir(err):
 
 def check(d, env):
     rc, out, err = ksn(['check', '--json'], d, env, {'KSN_DUMP_KIR': '1'})
-    codes, fixable = set(), set()
+    codes, fixable = Counter(), Counter()
     for ln in out.splitlines():
         if ln.startswith('{'):
             try:
@@ -91,7 +95,7 @@ def check(d, env):
             # 判定は変えず、下ろしの差は (3) の「未対応」で見るので比べない。
             if it['code'] == 'W9040':
                 continue
-            (fixable if it.get('fix') else codes).add(it['code'])
+            (fixable if it.get('fix') else codes)[it['code']] += 1
     kir, unsup = norm_kir(err)
     crashed = rc == 'timeout' or (isinstance(rc, int) and rc < 0) or 'panicked at' in err
     return {'rc': rc, 'codes': codes, 'fixable': fixable, 'kir': kir, 'unsup': unsup, 'crashed': crashed}
@@ -99,6 +103,8 @@ def check(d, env):
 
 def run_out(d, env):
     rc, out, err = ksn(['run'], d, env)
+    # 木走査への退避の知らせは実行の結果ではない (D3-2 の書き換えは退避していた形を VM に下ろすので、前後で必ず違う)。
+    err = re.sub(r'(?m)^vm engine skipped: .*\n?', '', err)
     return rc, out, re.sub(r'/tmp/\S+', '<tmp>', err)
 
 
@@ -115,16 +121,20 @@ def one_data(job):
     if b['crashed'] and not a['crashed']:
         diffs.append('crash')
     # fmt と fix が消す符号: 直しの付いていた診断・E0020・fix の後に消えた字句と書き方の誤り (E00xx。fmt が直す)。
-    drop = a['fixable'] | {'E0020'} | {c for c in a['codes'] if c.startswith('E00') and c not in b['codes'] | b['fixable']}
-    before = a['codes'] - drop
-    after = (b['codes'] | b['fixable']) - drop
+    b_all = b['codes'] + b['fixable']
+    drop = set(a['fixable']) | {'E0020'} | {c for c in a['codes'] if c.startswith('E00') and c not in b_all}
+    # 符号ごとの件数で比べる (集合だと、同じ符号の診断が増えたり減ったりしても見えない)。
+    before = sorted(c for c in a['codes'].elements() if c not in drop)
+    after = sorted(c for c in b_all.elements() if c not in drop)
     if before != after:
         diffs.append('codes')
-        DETAIL[(mode, name)] = f'{sorted(before)} -> {sorted(after)}'
+        DETAIL[(mode, name, 'codes')] = f'{before} -> {after}'
     if b['unsup'] > a['unsup']:
         diffs.append('unsupported')
-        DETAIL[(mode, name)] = DETAIL.get((mode, name), '') + f' 未対応 {a["unsup"]} -> {b["unsup"]}'
-    if a['kir'] != b['kir'] and 'codes' not in diffs and not (a['codes'] | a['fixable']) - {'E0020'} and a['kir']:
+        DETAIL[(mode, name, 'unsupported')] = f'未対応 {a["unsup"]} -> {b["unsup"]}'
+    # E9041 は check の致命だが `ksn run` は止めないので、D3-2 の書き換えの前後は実行の結果で比べられる。
+    fatal_before = (set(a['codes']) | set(a['fixable'])) - {'E0020', 'E9041'}
+    if a['kir'] != b['kir'] and 'codes' not in diffs and not fatal_before and a['kir']:
         # KIR が違うときは実行の結果で比べる (fix の前の写しが要るので、元の入力から作り直す)
         pre = d + '_pre'
         if not os.path.isdir(pre):
@@ -132,7 +142,7 @@ def one_data(job):
         ra, rb_ = run_out(pre, env), run_out(d, env)
         if ra != rb_:
             diffs.append('run')
-            DETAIL[(mode, name)] = f'run {ra[0]} {ra[1][-80:]!r} {ra[2][-200:]!r} -> {rb_[0]} {rb_[1][-80:]!r} {rb_[2][-200:]!r}'
+            DETAIL[(mode, name, 'run')] = f'run {ra[0]} {ra[1][-80:]!r} {ra[2][-200:]!r} -> {rb_[0]} {rb_[1][-80:]!r} {rb_[2][-200:]!r}'
     return mode, name, diffs
 
 
@@ -213,15 +223,14 @@ def main():
             res = list(ex.map(one_data, data)) + list(ex.map(one_pkg, pkgs))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    found = {f'{m}|{name}|{k}' for m, name, ks in res for k in ks}
-    new = sorted(found - set(known))
+    found = {f'{m}|{name}|{k}': DETAIL.get((m, name, k), '') for m, name, ks in res for k in ks}
+    new = sorted(k for k, v in found.items() if k not in known or known[k]['diff'] != v)
     for k in new:
-        m, name, _ = k.split('|')
-        print(f'差: {k}' + (f'  {DETAIL[(m, name)]}' if (m, name) in DETAIL else ''))
+        print(f'差: {k}  {found[k]}' + (f'  (表の中身: {known[k]["diff"]})' if k in known else ''))
     if not only:
-        for k in sorted(set(known) - found):
+        for k in sorted(set(known) - set(found)):
             print(f'note: 既知の差が無くなった (tests/fmt_fix_diff_known.json から消す): {k}')
-    print(f'fmt_fix_diff: {len(data)} 本のデータと {len(pkgs)} のパッケージ、差 {len(found)} (既知 {len(found & set(known))}、新しい差 {len(new)})')
+    print(f'fmt_fix_diff: {len(data)} 本のデータと {len(pkgs)} のパッケージ、差 {len(found)} (既知 {len(found) - len(new)}、新しい差 {len(new)})')
     return 1 if new else 0
 
 
