@@ -238,8 +238,8 @@ reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバ
 [[guarantee]]
 id = "G11"
 name = "資源の漏れなし"
-scope = "全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
-not_guaranteed = "panic・102・std.process.exit・abort で終わる経路の close と子の wait。止まらない経路で持ち続ける取っ手。Stdin・Stdout・Stderr。全権の印のパッケージと extern の取っ手。close が誤りを返したときの永続"
+scope = "Linux の VM とネイティブで、全権の印の無いパッケージの関数。std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) が、すべての経路で消費する関数にちょうど 1 回渡る"
+not_guaranteed = "panic・102・std.process.exit・abort で終わる経路の close と子の wait。止まらない経路で持ち続ける取っ手。Stdin・Stdout・Stderr。全権の印のパッケージと extern の取っ手。close が誤りを返したときの永続。Windows (確かめていない)"
 strength = { now = "前段 (前提つき: 標準ライブラリの公理。消費する関数が解放すること)", stage3 = "前段 (前提つき: 標準ライブラリの公理)", stage5 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)", stage6 = "前段 (前提つき: 標準ライブラリの公理。所有の注記を入れると決めた場合は検算)" }
 tests = [
   "check_borrow.rs::linear_corpus_is_rejected_for_linear_reasons",
@@ -257,8 +257,8 @@ tests = [
   "http_tls.rs::tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native",
   "kir_lower3.rs::kir_own_linear_corpus_disagreement_floor",
 ]
-status = "一部"
-reason = "記述子の試験は fs (File・Dir・WriteDir)・net (TcpStream・TcpListener・UdpSocket)・process (Command・Child のパイプ・output の一時ファイル)・tls (TlsStream・TlsAcceptor) を VM とネイティブで見る (tls は openssl と curl のある環境だけ)。線形のコーパスの KIR と TAST の食い違い (34 本) は床に固定した (H8)。Windows では確かめていない。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
+status = "済"
+reason = "段 1c で閉じた (Linux の VM とネイティブで確かめた範囲。決定 50)。KIR の消費の注釈は .sig の値で受けるメソッドから作り (H1)、全メソッドの手本 (H2) と、check_guarantees.py の [handles] の照合 (.sig で linear と宣言され、消費するメソッドを 1 つ以上持つ。段 1a と H3) で照らす。記述子の試験は全取っ手の型を VM とネイティブで記述子の上限 40 の下に回す (H4〜H7。tls は openssl と curl のある環境だけ)。線形のコーパスの KIR と TAST の食い違い 34 本は床に固定した (H8)。Windows は範囲の外 (未)。panic・102・exit の経路は除く (決定 44)"
 
 [[guarantee]]
 id = "G12"
