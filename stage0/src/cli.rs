@@ -3001,6 +3001,10 @@ fn cmd_test(args: &[String]) -> i32 {
                     other = "llvm";
                     label = "both: llvm".into();
                 }
+                // 出した IR の検査の違反 (E9042) は処理系の不具合: `ksn build` と同じく、バンドルへ退避せずに失敗にする。
+                Err(why_llvm) if why_llvm.starts_with("E9042") => {
+                    strict_fail = Some(why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / "));
+                }
                 Err(why_llvm) if native_required => {
                     let one_line = why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ");
                     strict_fail = Some(format!("native build required, but it was skipped: {}", user_reason_text(&one_line)));

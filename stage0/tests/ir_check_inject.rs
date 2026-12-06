@@ -19,3 +19,18 @@ fn an_ir_rule_violation_is_e9042_even_in_debug() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert!(text(&o.stdout).contains("native executable:"), "{}", text(&o.stdout));
 }
+
+/// `ksn test --both` も、E9042 をバンドルへ退避して通さない (段 1c の検証の直し: 退避して `both: bundle (llvm skipped: E9042 ..)` で
+/// 合格になり、IR の検査の網が test --both では働かなかった)。
+#[test]
+fn an_ir_rule_violation_fails_test_both_instead_of_falling_back() {
+    let src = main_wrap("", "    std.io.print_line(\"hi\")?\n") + "\ntest t.main.test_one\n    core.check.eq(1u8, 1u8)\nend t.main.test_one\n";
+    let t = Tmp::new("ir_check_inject_both", &src);
+    let o = run_with_env(&["test", "--both"], &t.0, &[("KSN_IR_CHECK_INJECT", "1")]);
+    let out = text(&o.stdout) + &text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9042") && !out.contains("both: bundle"), "{}", out);
+    // 混ぜなければ通る。
+    let o = run(&["test", "--both"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+}
