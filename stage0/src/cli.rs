@@ -5528,6 +5528,38 @@ cd "$d/pkg" && exec "$d/ksn" _exec "$@"
 "#;
 /// `target/<kind>/.ksn-artifact`: 中身は `native` か `bundle`。`<名前>` が実行ファイルか起動スクリプトかを示す。
 const ARTIFACT_MARK: &str = ".ksn-artifact";
+
+/// `target/<kind>/.ksn-trust` (段 1c の T1): 成果物を信頼のビルドとして扱えるか。`trusted = true` は、リリースの
+/// ネイティブを組み込みの道具だけで作り (旗 `--untrusted-toolchain` なし)、wasm でないときだけ。
+/// それ以外は `trusted = false` と理由 (`bundle`・`allow-bundle`・`wasm`・`untrusted-toolchain`・`debug`) を書く。
+/// 旗なしのリリースは外の clang へ退避しない (toolchain::set_strict) ので、外の道具の理由はリリースでは生じない。
+/// 中身は入力 (旗・release・対象・下ろせたか) だけで決まるので、キャッシュを再利用した回も同じ値になる。
+const TRUST_MARK: &str = ".ksn-trust";
+
+fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Option<crate::kir_llvm::Target>) -> Option<&'static str> {
+    if !native_ok {
+        Some(if release && allow_bundle { "allow-bundle" } else { "bundle" })
+    } else if crate::kir_llvm::is_wasm(tgt) {
+        Some("wasm")
+    } else if crate::toolchain::untrusted() {
+        Some("untrusted-toolchain")
+    } else if !release {
+        Some("debug")
+    } else {
+        None
+    }
+}
+
+fn write_trust(out: &Path, reason: Option<&str>) {
+    let body = match reason {
+        None => "trusted = true\n".to_string(),
+        Some(r) => {
+            println!("untrusted output: {}", r);
+            format!("trusted = false\nreason = \"{}\"\n", r)
+        }
+    };
+    let _ = fs::write(out.join(TRUST_MARK), body);
+}
 /// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
 const BUILD_STAMP: &str = ".build-key";
 
@@ -5936,6 +5968,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         return match native {
             Ok(()) => {
                 println!("native executable: {}", rel(&norm(&exe)));
+                write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt));
                 println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
                 0
             }
@@ -5972,6 +6005,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         Ok(()) => println!("native executable: {}", rel(&norm(&exe))),
         Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
     }
+    write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt));
     if native_ok && skip_bundle {
         println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
     } else if native_ok {

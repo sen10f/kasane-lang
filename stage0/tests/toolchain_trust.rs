@@ -48,6 +48,80 @@ fn tool_env_without_the_flag_is_e9044_and_builds_nothing() {
     assert!(!text(&o.stderr).contains("E9044"), "{}", text(&o.stderr));
 }
 
+const UNLOWERABLE: &str = "trait t.Speak[E: uses, P: panics]
+    fn speak(self: &Self) -> u32 uses [E] panics P
+end t.Speak
+
+type t.Dog
+    n: u32
+end t.Dog
+
+impl t.Speak<[], never> for t.Dog
+fn t.Dog.speak(self: &t.Dog) -> u32 uses [] panics never impls t.Speak<[], never>
+    self.n
+end t.Dog.speak
+
+fn t.call(x: Option<i128>) -> u32 uses [] panics never
+    match x {
+        Some(_) => 1u32
+        None => t.Dog { n: 3u32 }.speak()
+    }
+end t.call
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    core.check.eq(t.call(None), 3u32)
+    std.io.print_line(\"x\")
+end t.main
+";
+
+fn trust(t: &Tmp, kind: &str) -> String {
+    fs::read_to_string(t.0.join("target").join(kind).join(".ksn-trust")).unwrap_or_default()
+}
+
+/// 段 1c の T1: `.ksn-trust` は release のネイティブを組み込みの道具だけで作ったときだけ `trusted = true`。
+/// ほかは理由つきの `trusted = false` と `untrusted output: <理由>` の 1 行。キャッシュを再利用した回も同じ値。
+#[test]
+fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() {
+    let t = hello("tc_trust");
+    let cache = t.0.join("cache");
+    let ok = |o: &Output| assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    for _ in 0..2 {
+        let o = build(&t, &cache, &["--release"], &[]);
+        ok(&o);
+        assert!(text(&o.stdout).contains("native executable:"), "{}", text(&o.stdout));
+        assert_eq!(trust(&t, "release"), "trusted = true\n");
+        assert!(!text(&o.stdout).contains("untrusted output"), "{}", text(&o.stdout));
+        // `.ksn-artifact` は今までどおり。
+        assert_eq!(fs::read_to_string(t.0.join("target/release/.ksn-artifact")).unwrap(), "native\n");
+    }
+    for _ in 0..2 {
+        let o = build(&t, &cache, &[], &[]);
+        ok(&o);
+        assert!(text(&o.stdout).contains("untrusted output: debug"), "{}", text(&o.stdout));
+        assert_eq!(trust(&t, "debug"), "trusted = false\nreason = \"debug\"\n");
+    }
+    let o = build(&t, &cache, &["--release", FLAG], &[]);
+    ok(&o);
+    assert!(text(&o.stdout).contains("untrusted output: untrusted-toolchain"), "{}", text(&o.stdout));
+    assert!(trust(&t, "release").contains("reason = \"untrusted-toolchain\""));
+    // 下ろせない形: debug はバンドル、release の --allow-bundle も信頼しない。
+    // kir_native.rs の llvm_build_falls_back_with_a_reason_when_a_function_cannot_be_lowered と同じ形。
+    let u = Tmp::new("tc_trust_bundle", UNLOWERABLE);
+    let ucache = u.0.join("cache");
+    let o = build(&u, &ucache, &[], &[]);
+    ok(&o);
+    if text(&o.stdout).contains("native backend skipped") {
+        assert!(trust(&u, "debug").contains("reason = \"bundle\""), "{}", trust(&u, "debug"));
+        let o = build(&u, &ucache, &["--release", "--allow-bundle"], &[]);
+        ok(&o);
+        assert!(trust(&u, "release").contains("reason = \"allow-bundle\""), "{}", trust(&u, "release"));
+    } else {
+        eprintln!("skip: この形はネイティブに下りるようになった。バンドルの理由は確かめない");
+    }
+    let _ = fs::remove_dir_all(&cache);
+    let _ = fs::remove_dir_all(&ucache);
+}
+
 #[test]
 fn the_flag_reads_the_tool_env_and_changes_the_build_key() {
     let t = hello("tc_flagged");

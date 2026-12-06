@@ -51,6 +51,8 @@ fn build_wasm(dir: &Path) -> PathBuf {
     let o = run(&["build", "--target", TRIPLE], dir);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "wasm32 build\n{}{}", out, text(&o.stderr));
+    // wasm の成果物は信頼しない (段 1c の T1)。
+    assert!(out.contains("untrusted output: wasm"), "{}", out);
     built_file(&out, dir)
 }
 
