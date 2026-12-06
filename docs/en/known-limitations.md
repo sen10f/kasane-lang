@@ -46,6 +46,12 @@ Support per feature is summarized in the [engine support matrix](../engine-matri
 
 Rooted file operations (`std.fs.Dir.open_file_beneath`, and `create_beneath` / `append_beneath` of the writing Dir `std.fs.WriteDir`) are Unix only and return `Err` (Unsupported / ENOSYS) on Windows and wasm. `WriteDir` has no remove, rename, or make-directory operations yet.
 
+## Calls whose effects cannot be determined (E4035) and effect-generic types
+
+The exact match of the effect declaration with the body (E4025) leaves out only the calls whose effects cannot be determined (a `for` that implicitly calls an adapter's `next` with effect variables, an expression whose type is not known, and so on), and reports each such call as E4035. It is an error in a package read as a dependency. In the root package it is a warning, but during stage 2a it is shown only in the shadow run (`KSN_2A=shadow`) and by default the function's match is not checked (it becomes visible by default with the move to the 22 effect leaves). A declaration with effect variables is compared only in its concrete names; the variable part (whether the body passes the variable on) is not compared. Comparing a trait `impl` line with the union of the bodies of all its methods is not done yet. A function calling an `extern` without an effect field keeps trusting its declaration (the match is not checked) and is not E4035 until the field becomes mandatory (E4034); writing the field into a dependency's `extern` needs the lock and `[trusted]` approvals, so both move together.
+
+A type made generic over effect variables because a field holds a `dyn` (`type app.Router[E: uses, P: panics]`) passes the checker, but a type with effect or panic type parameters cannot be lowered to KIR (`ksn run` falls back to the tree walker and `ksn build --release` fails with E9040). The effect arguments of a type are taken only from a value whose type annotation writes them (they are not taken from an inferred type, so calling a method on a value without such an annotation from a `panics never` function is E4002).
+
 ## Fallback to the interpreter
 
 If you use a feature that cannot be lowered to a native executable, or the required compiler is missing, `ksn build` may fall back to a bundle that includes the interpreter, and it prints the reason. An ordinary debug build allows this fallback, but a release build fails with E9040. To explicitly allow the fallback in a release build, pass `--release --allow-bundle`.

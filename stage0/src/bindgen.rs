@@ -192,7 +192,7 @@ fn gen_ksnl(d: &Def) -> String {
     out.push_str(&format!("// 生成: ksn bindgen (修正プラン 5-3)。直接編集しない。module {}\n", d.module));
     for o in &d.ops {
         out.push_str(&format!(
-            "extern {}.raw_{}({}) -> {} link \"env:{}{}\"\n\n",
+            "extern {}.raw_{}({}) -> {} uses [] panics never link \"env:{}{}\"\n\n",
             d.module,
             o.name,
             raw_params(o).join(", "),

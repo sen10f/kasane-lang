@@ -34,6 +34,15 @@ pub struct Actual {
     /// 決まらない理由の鍵 (固定の名前。`KSN_D5_STATS` の出力と tests/uncertain_floor.json の行の名前)。
     pub uncertain: BTreeSet<&'static str>,
     pub why: String,
+    /// 決まらない呼び出しの (行, 理由の鍵)。D5 はこの呼び出しだけを除いて比べ、呼び出しごとに E4035 を出す (段 2a の EF17)。
+    pub sites: Vec<(usize, &'static str)>,
+}
+
+fn unc(a: &mut Actual, line: usize, why: &'static str) {
+    a.uncertain.insert(why);
+    if !a.sites.contains(&(line, why)) {
+        a.sites.push((line, why));
+    }
 }
 
 fn is_int(t: &Ty) -> Option<bool> {
@@ -44,7 +53,7 @@ fn is_int(t: &Ty) -> Option<bool> {
 }
 
 pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
-    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new() };
+    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![] };
     // `let` で束縛した名前の型 (関数の値の効果を引く)。
     let mut lets: std::collections::HashMap<String, Ty> = Default::default();
     super::impl_sig::walk(body, &mut |e| {
@@ -67,7 +76,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 for c in p.defs.iter().filter(|c| c.kw == "fn" && c.has_impls && c.name == nx) {
                     found = true;
                     if c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var) {
-                        a.uncertain.insert("for-next-effect-var");
+                        unc(&mut a, e.line, "for-next-effect-var");
                     }
                     a.uses.extend(c.uses.iter().filter(|u| !is_effect_var(u)).cloned());
                     if c.panics.as_deref() == Some("may") {
@@ -75,12 +84,12 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     }
                 }
                 if !found {
-                    a.uncertain.insert("for-next-missing");
+                    unc(&mut a, e.line, "for-next-missing");
                 }
             }
             Some(Ty::Named(..)) | Some(Ty::Array(..)) | Some(Ty::Slice(..)) | Some(Ty::Ref(..)) => {}
             _ => {
-                a.uncertain.insert("for-iterable-type");
+                unc(&mut a, e.line, "for-iterable-type");
                 a.why = format!("for iterable type line {}", e.line);
             }
         },
@@ -90,13 +99,13 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
         TKind::Binary { op, lhs, .. } if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") => match is_int(&lhs.ty) {
             Some(true) => a.may = true,
             Some(false) => {}
-            None => { a.uncertain.insert("binop-type"); a.why = format!("binop-type {} line {}", lhs.ty.show(), e.line); }
+            None => { unc(&mut a, e.line, "binop-type"); a.why = format!("binop-type {} line {}", lhs.ty.show(), e.line); }
         },
         TKind::Unary { op, operand } if op == "-" => match is_int(&operand.ty) {
             Some(true) => a.may = true,
             Some(false) => {}
             None => {
-                a.uncertain.insert("neg-type");
+                unc(&mut a, e.line, "neg-type");
             }
         },
         TKind::Call { args, .. } | TKind::MCall { args, .. } => {
@@ -112,49 +121,11 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 }
             }
             let name = if let TKind::MCall { name, .. } = &e.kind { name.as_str() } else { "" };
-            let closure_arg = |args: &[TExpr]| args.iter().any(|x| matches!(x.ty.strip(), Ty::Closure { .. }) && !matches!(x.kind, TKind::Closure { .. }));
             match &e.res {
-                Some(Callee::Def(ci)) => {
-                    let c = &p.defs[*ci];
-                    // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
-                    // 効果の欄 (`uses .. panics ..`。段 2a の EF10) を書いた extern は、宣言の効果を普通の呼び出しと同じく推移させる。
-                    if c.kw == "extern" && c.panics.is_none() {
-                        a.uncertain.insert("extern");
-                        a.why = format!("extern {} line {}", c.name, e.line);
-                    }
-                    let var = c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var);
-                    // 型パラメータの境界 `R: Tr<[E]>` で決まる効果変数は、R に渡した値の型の impl の効果実引数から当てはめる
-                    // (段 2a の EF8。KIR の単相化と同じ `Program::bound_effects`)。uses の効果変数がすべて当てはまり panics が変数でなければ決まる。
-                    let beff = if var { p.bound_effects(c, &arg_type_names(c, args)) } else { Default::default() };
-                    let bound = var && !c.panics.as_deref().map_or(false, is_panic_var) && c.uses.iter().filter(|u| is_effect_var(u)).all(|u| beff.contains_key(u));
-                    if bound {
-                        a.uses.extend(beff.into_values().flatten());
-                    }
-                    if var && closure_arg(args) {
-                        a.uncertain.insert("effect-var-callee-fn-value");
-                    }
-                    // 効果変数を持つ呼び出し先で、閉包の本体 (数えている) 以外から実体が決まる形 (明示型引数・既定) は決まらない。
-                    if var && e.tf.is_some() {
-                        a.uncertain.insert("explicit-targs");
-                        a.why = format!("explicit targs line {}", e.line);
-                    }
-                    // 境界から当てはまったときは、この判定だけを外す (明示型引数・関数値・型パラメータの値は、境界の impl のほかに実体を決めうるので残す)。
-                    if var && !bound && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
-                        a.uncertain.insert("effect-var-callee");
-                        a.why = format!("effect var callee {} line {}", c.name, e.line);
-                    }
-                    for u in &c.uses {
-                        if !is_effect_var(u) {
-                            a.uses.insert(u.clone());
-                        }
-                    }
-                    if c.panics.as_deref() == Some("may") {
-                        a.may = true;
-                    }
-                    // 総称の効果変数の実体が閉包以外 (型パラメータの値) で決まるときは、本体の外の効果。
-                    if var && args.iter().any(|x| matches!(x.ty.strip(), Ty::Param(_))) {
-                        a.uncertain.insert("effect-var-callee-type-param");
-                    }
+                Some(Callee::Def(ci)) => def_call(p, d, &p.defs[*ci], e, args, &mut a),
+                // 同じ名前・同じ効果の宣言の候補 (`.sig` と本体など) は 1 つに決まったのと同じ。
+                Some(Callee::Methods(v)) if !v.is_empty() && v.iter().all(|i| p.defs[*i].name == p.defs[v[0]].name && p.defs[*i].uses == p.defs[v[0]].uses && p.defs[*i].panics == p.defs[v[0]].panics) => {
+                    def_call(p, d, &p.defs[v[0]], e, args, &mut a)
                 }
                 Some(Callee::Methods(v)) if !v.is_empty() => {
                     // 候補の効果がすべて同じなら (`len` など) 一意に決まったのと同じ。違えば決まらない。
@@ -164,7 +135,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     };
                     let first = eff(&p.defs[v[0]]);
                     if first.2 || v.iter().any(|i| eff(&p.defs[*i]) != first) {
-                        a.uncertain.insert("ambiguous-methods");
+                        unc(&mut a, e.line, "ambiguous-methods");
                         a.why = format!("ambiguous {} line {}", v.iter().map(|i| p.defs[*i].name.clone()).collect::<Vec<_>>().join("|"), e.line);
                     } else {
                         a.uses.extend(first.0);
@@ -196,35 +167,100 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                             a.may = true;
                         }
                     } else if n.is_empty() {
-                        a.uncertain.insert("callee-value");
-                        a.why = format!("callee value line {}", e.line);
+                        // 式の値の関数 (`t.mk()()`・`(s.f)(x)`): 関数型に書いた効果 (E4001 / E4002 の検査と同じ。EF17)。
+                        let fx = if let TKind::Call { callee, .. } = &e.kind {
+                            match super::effects_inst::strip_refs(&callee.ty) {
+                                Ty::Closure { eff: crate::types::Eff(Some(info)), .. } if info.may.is_some() && info.uses.iter().all(|u| !is_effect_var(u)) => Some((info.uses.clone(), info.may == Some(true))),
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        };
+                        match fx {
+                            Some((u, m)) => {
+                                a.uses.extend(u);
+                                if m {
+                                    a.may = true;
+                                }
+                            }
+                            None => {
+                                unc(&mut a, e.line, "callee-value");
+                                a.why = format!("callee value line {}", e.line);
+                            }
+                        }
                     }
                 }
                 Some(Callee::Dyn(ti)) => {
-                    let td = &p.defs[*ti];
-                    match td.trait_effs.iter().find(|x| x.0 == name) {
-                        Some((_, u, pn)) => {
-                            for x in u {
-                                if is_effect_var(x) {
-                                    a.uncertain.insert("dyn-effect-var");
-                                } else {
-                                    a.uses.insert(x.clone());
-                                }
-                            }
+                    // `dyn Tr<..>` の実引数でトレイトの宣言を実体化する (EF17。E4001 / E4002 の検査と同じ)。残る変数が呼び出し元の
+                    // 変数なら、本体はその変数を流している (決まる)。
+                    let (recv_ty, mname) = match &e.kind {
+                        TKind::MCall { recv, name, .. } => (Some(&recv.ty), name.clone()),
+                        TKind::Call { callee, .. } => (Some(&callee.ty), if let TKind::Path(s) = &callee.kind { s.last().cloned().unwrap_or_default() } else { String::new() }),
+                        _ => (None, String::new()),
+                    };
+                    let inst = recv_ty.and_then(|t| match super::effects_inst::dyn_of_pub(t) {
+                        Ty::Dyn(tr, ta, _) => super::effects_inst::trait_method_effects(p, &tr, &ta.0, &mname),
+                        _ => None,
+                    });
+                    let own = |v: &str| d.generics.iter().any(|g| (g.0 == "uses" || g.0 == "panics") && g.1 == v);
+                    match inst {
+                        Some((_, u, pn)) if u.iter().all(|x| !is_effect_var(x) || own(x)) && (!is_panic_var(&pn) || own(&pn)) => {
+                            a.uses.extend(u.into_iter().filter(|x| !is_effect_var(x)));
                             if pn == "may" {
                                 a.may = true;
-                            } else if is_panic_var(pn) {
-                                a.uncertain.insert("dyn-panic-var");
                             }
                         }
-                        None => {
-                            a.uncertain.insert("dyn-method-missing");
+                        _ => {
+                            let td = &p.defs[*ti];
+                            match td.trait_effs.iter().find(|x| x.0 == name) {
+                                Some((_, u, pn)) => {
+                                    for x in u {
+                                        if is_effect_var(x) {
+                                            unc(&mut a, e.line, "dyn-effect-var");
+                                        } else {
+                                            a.uses.insert(x.clone());
+                                        }
+                                    }
+                                    if pn == "may" {
+                                        a.may = true;
+                                    } else if is_panic_var(pn) {
+                                        unc(&mut a, e.line, "dyn-panic-var");
+                                    }
+                                }
+                                None => {
+                                    unc(&mut a, e.line, "dyn-method-missing");
+                                    a.why = format!("dyn method {} line {}", mname, e.line);
+                                }
+                            }
                         }
+                    }
+                }
+                // 組み込みの型・derive の型の比較・ハッシュ・複製 (`x.cmp(&y)`・`s.eq(t)`・`acc.clone()`。定義の無い組み込みの impl):
+                // impl の効果はトレイトの宣言を超えられない (E4021) ので、core のトレイトの宣言 (`uses [] panics never`) で決まる (EF17)。
+                Some(Callee::Unknown) if builtin_call(p, e).is_some() => {
+                    let (u, pn) = builtin_call(p, e).unwrap_or_default();
+                    a.uses.extend(u);
+                    if pn == "may" {
+                        a.may = true;
+                    }
+                }
+                // 型パラメータの受け手のメソッド (`a.cmp(b)`・`f.call((x,))`): 境界のトレイトの宣言を境界の実引数で実体化する (EF17)。
+                Some(Callee::Unknown) if super::effects_inst::bound_recv_effects(p, d, e).is_some() => {
+                    let (u, pn) = super::effects_inst::bound_recv_effects(p, d, e).unwrap_or_default();
+                    let own = |v: &str| d.generics.iter().any(|g| (g.0 == "uses" || g.0 == "panics") && g.1 == v);
+                    if u.iter().all(|x| !is_effect_var(x) || own(x)) && pn.as_deref().map_or(true, |x| !is_panic_var(x) || own(x)) {
+                        a.uses.extend(u.into_iter().filter(|x| !is_effect_var(x)));
+                        if pn.as_deref() == Some("may") {
+                            a.may = true;
+                        }
+                    } else {
+                        unc(&mut a, e.line, "callee-unresolved");
+                        a.why = format!("bound method with foreign vars line {}", e.line);
                     }
                 }
                 other => {
                     // `Call` の Path の経路や、解決先が表に無い呼び出し。
-                    a.uncertain.insert("callee-unresolved");
+                    unc(&mut a, e.line, "callee-unresolved");
                     a.why = format!("callee {:?} line {}", other.as_ref().map(|c| match c { Callee::Methods(v) => format!("Methods{}", v.iter().map(|i| p.defs[*i].name.clone()).collect::<Vec<_>>().join("|")), Callee::Unknown => "Unknown".into(), _ => "other".into() }), e.line);
                 }
             }
@@ -233,6 +269,172 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
         }
     });
     a
+}
+
+/// 解決した呼び先 `c` (`Call` / `MCall` の `e`) の効果を本体の効果 `a` に足す。呼び先が効果変数を持つときは、変数を
+/// 境界の impl の効果実引数 (EF8)・型に書いた効果実引数 (EF9b)・関数とクロージャの値の型・`Iterator` の impl (E4001 の
+/// 検査と同じ束ね方)・呼び出し元の型パラメータの境界 (呼び出し元の変数を流す形) で当てはめ、当てはまらなければ決まらない (EF17)。
+fn def_call(p: &Program, d: &Def, c: &Def, e: &TExpr, args: &[TExpr], a: &mut Actual) {
+    // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
+    // 効果の欄 (`uses .. panics ..`。段 2a の EF10) を書いた extern は、宣言の効果を普通の呼び出しと同じく推移させる。
+    if c.kw == "extern" && c.panics.is_none() {
+        unc(a, e.line, "extern");
+        a.why = format!("extern {} line {}", c.name, e.line);
+    }
+    let var = c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var);
+    let closure_lit = args.iter().any(|x| matches!(x.kind, TKind::Closure { .. }));
+    let mut bound = false;
+    // 明示型引数 `f::<[io.fs], never>()`: 効果・panic の実引数で宣言を実体化する (E4001 / E4002 の検査と同じ。EF17)。
+    let explicit = if var && e.tf.is_some() { crate::check::inst_def_effects(c, &e.etargs.0) } else { None };
+    if let Some((u, pn)) = &explicit {
+        bound = true;
+        a.uses.extend(u.iter().filter(|x| !is_effect_var(x)).cloned());
+        if pn.as_deref() == Some("may") {
+            a.may = true;
+        }
+    }
+    if var && explicit.is_none() {
+        let mut argt: Vec<Ty> = vec![];
+        match &e.kind {
+            TKind::MCall { recv, .. } => argt.push(recv.ty.clone()),
+            TKind::Call { callee, .. } if c.params.len() > args.len() => argt.push(callee.ty.clone()),
+            _ => {}
+        }
+        argt.extend(args.iter().map(|x| x.ty.clone()));
+        let off = c.params.len().saturating_sub(argt.len());
+        // 型パラメータの境界 `R: Tr<[E]>` で決まる効果変数は、R に渡した値の型の impl の効果実引数から当てはめる
+        // (段 2a の EF8。KIR の単相化と同じ `Program::bound_effects`)。
+        let mut uses: std::collections::HashMap<String, Vec<String>> = p.bound_effects(c, &arg_type_names(c, args));
+        let (cu, cp, pflow) = super::effects_inst::call_binds(p, d, c, off, &argt);
+        for (k, v) in cu {
+            uses.entry(k).or_default().extend(v);
+        }
+        let mut panics: std::collections::HashMap<String, bool> = cp;
+        // 呼び出し元の panic 変数を流す形 (`h: &dyn Tr<E, P>` に呼び出し元の `P` の dyn を渡す) は、具体の `may` を足さずに決まる。
+        for (k, v) in pflow {
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
+                panics.entry(k).or_insert(false);
+            }
+        }
+        param_flow_binds(d, c, off, &argt, &mut uses, &mut panics);
+        // 引数の型に現れない変数は、実引数から決まらない自由な変数: 効果変数は何も運ばない (E4001 の検査も束ねない変数を課さない)。
+        // panic 変数は呼び出し元が同じ名前の変数か `may` を宣言していなければ E4002 なので、同じ名前なら変数を流す・ほかは `may` とする。
+        let mentioned = |v: &str| c.params.iter().any(|(_, t)| mentions(t, v));
+        for u in c.uses.iter().filter(|u| is_effect_var(u) && !mentioned(u)) {
+            uses.entry(u.clone()).or_default();
+        }
+        if let Some(pv) = c.panics.as_deref().filter(|x| is_panic_var(x) && !mentioned(x)) {
+            panics.entry(pv.to_string()).or_insert(d.panics.as_deref() != Some(pv));
+        }
+        let pvar = c.panics.as_deref().filter(|x| is_panic_var(x));
+        bound = pvar.map_or(true, |x| panics.contains_key(x)) && c.uses.iter().filter(|u| is_effect_var(u)).all(|u| uses.contains_key(u));
+        if bound {
+            for u in c.uses.iter().filter(|u| is_effect_var(u)) {
+                a.uses.extend(uses[u].iter().filter(|x| !is_effect_var(x)).cloned());
+            }
+            if pvar.map_or(false, |x| panics[x]) {
+                a.may = true;
+            }
+        }
+    }
+    if var && !bound && args.iter().any(|x| matches!(x.ty.strip(), Ty::Closure { .. }) && !matches!(x.kind, TKind::Closure { .. })) {
+        unc(a, e.line, "effect-var-callee-fn-value");
+    }
+    // 効果変数を持つ呼び出し先で、明示型引数から実体が決まる形は決まらない。
+    if var && e.tf.is_some() && explicit.is_none() {
+        unc(a, e.line, "explicit-targs");
+        a.why = format!("explicit targs line {}", e.line);
+    }
+    // 閉包の本体は定義した関数の効果に数えている (閉包を渡す呼び出しは決まる)。
+    if var && !bound && !closure_lit {
+        unc(a, e.line, "effect-var-callee");
+        a.why = format!("effect var callee {} line {}", c.name, e.line);
+    }
+    for u in &c.uses {
+        if !is_effect_var(u) {
+            a.uses.insert(u.clone());
+        }
+    }
+    if c.panics.as_deref() == Some("may") {
+        a.may = true;
+    }
+    // 総称の効果変数の実体が閉包以外 (型パラメータの値) で決まるときは、本体の外の効果。
+    if var && !bound && args.iter().any(|x| matches!(x.ty.strip(), Ty::Param(_))) {
+        unc(a, e.line, "effect-var-callee-type-param");
+    }
+}
+
+/// 受け手が組み込みの型・derive の型の、解決先の無いメソッド呼び出し (`x.cmp(&y)`・`acc.clone()`) が、組み込みの impl を
+/// 持ちうる core のトレイト (比較・ハッシュ・複製) のメソッドなら、その宣言の効果 (変数を含まないものだけ)。
+fn builtin_call(p: &Program, e: &TExpr) -> Option<(Vec<String>, String)> {
+    let (rt, name) = match &e.kind {
+        TKind::MCall { recv, name, .. } => (&recv.ty, name.clone()),
+        TKind::Call { callee, .. } => match &callee.kind {
+            TKind::Path(s) if s.len() >= 2 => (&callee.ty, s[s.len() - 1].clone()),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    // 型実引数を持つ型 (`t.Box<String>` の derive) は、実引数の型がトレイトを満たすかを別の検査が見るので、ここでは決めない。
+    match super::effects_inst::strip_refs(rt) {
+        Ty::Prim(_) => {}
+        Ty::Named(_, a, _) if a.is_empty() => {}
+        _ => return None,
+    }
+    ["core.cmp.Ord", "core.cmp.PartialOrd", "core.cmp.PartialEq", "core.hash.Hash", "core.ops.Clone"]
+        .iter()
+        .find_map(|tr| super::effects_inst::trait_method_effects(p, tr, &[], &name))
+        .filter(|(_, u, pn)| u.iter().all(|x| !is_effect_var(x)) && !is_panic_var(pn))
+        .map(|(_, u, pn)| (u, pn))
+}
+
+/// 構文 `v` (型) の中に名前 `name` が現れるか。
+fn mentions(v: &crate::parser::V, name: &str) -> bool {
+    match v {
+        crate::parser::V::S(x) => x == name,
+        crate::parser::V::L(xs) => xs.iter().any(|x| mentions(x, name)),
+        _ => false,
+    }
+}
+
+/// 呼び先 `c` の仮引数の型が境界つきの型パラメータ (`F: Fn<.., EF, PF>`・`R: Read<[E]>`) で、渡した値の型が呼び出し元 `d` の
+/// 型パラメータ (同じトレイトの境界を持つ) なら、呼び先の変数を呼び出し元の境界の実引数で当てはめる (呼び出し元の変数を流す形。
+/// panics が呼び出し元の変数なら具体の `may` は無い)。EF17。
+fn param_flow_binds(d: &Def, c: &Def, off: usize, argt: &[Ty], uses: &mut std::collections::HashMap<String, Vec<String>>, panics: &mut std::collections::HashMap<String, bool>) {
+    use crate::check::{items, st, targ_effs, targ_panic, tel};
+    use super::effects_inst::{gen_var, strip_refs};
+    let bounds = |def: &Def, n: &str| -> Vec<(String, Vec<crate::parser::V>)> {
+        def.generics
+            .iter()
+            .filter(|g| g.0 == "type" && g.1 == n)
+            .flat_map(|g| items(&g.2).iter().filter_map(|b| if let crate::parser::V::L(bx) = b { Some((st(&bx[0]), items(tel(b, 1)).to_vec())) } else { None }).collect::<Vec<_>>())
+            .collect()
+    };
+    let cgn = c.gnames();
+    for ((_, pv), at) in c.params.iter().skip(off).zip(argt) {
+        let (Ty::Param(cn), Ty::Param(dn)) = (strip_refs(&crate::types::from_v(pv, &cgn)), strip_refs(at)) else { continue };
+        let theirs = bounds(d, &dn);
+        for (tr, ta) in bounds(c, &cn) {
+            let Some((_, da)) = theirs.iter().find(|(t2, _)| *t2 == tr) else { continue };
+            for (w, g) in ta.iter().zip(da) {
+                if let Some(ev) = gen_var(c, Some(w), "uses") {
+                    if let Some(set) = targ_effs(g) {
+                        uses.entry(ev).or_default().extend(set);
+                    }
+                } else if let Some(pn) = gen_var(c, Some(w), "panics") {
+                    match targ_panic(g).as_deref() {
+                        Some("may") => {
+                            panics.insert(pn, true);
+                        }
+                        Some(_) => {
+                            panics.entry(pn).or_insert(false);
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// 宣言の `uses` の具体名 (効果変数を除く) を縮約したものと、実際の縮約を比べる。
@@ -274,37 +476,70 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         if !a.uncertain.is_empty() && std::env::var_os("KSN_D5_STATS").is_some() {
             eprintln!("D5U\t{}\t{}\t{}", d.file, d.name, a.uncertain.iter().copied().collect::<Vec<_>>().join(","));
         }
-        if d.has_impls || !a.uncertain.is_empty() {
+        // EF17: 決まらない呼び出し (式) は 1 つずつ E4035 にし、その呼び出しだけを除いて宣言と比べる (関数全体を黙らせない)。
+        // 依存として読まれるパッケージでは誤り、根のパッケージでは警告 (cli.rs の full_check_loaded が分ける。Q20・決定 15)。
+        // 欄の無い extern を呼ぶ包みは、段 2a の間は従来どおり宣言を表明として信じて黙る (E4035 にもしない)。欄を必須にする
+        // E4034 と同じ回 (EF4・Q15) に E4035 へ移す: 依存の extern に欄を書くと lock と `[trusted]` の承認 (E9063) が要るため。
+        if a.sites.iter().any(|s| s.1 == "extern") {
             continue;
         }
-        let dvars = d.uses.iter().any(|u| is_effect_var(u)) || d.panics.as_deref().map_or(false, is_panic_var);
-        if dvars {
+        for (line, why) in &a.sites {
+            out.push(Diag {
+                file: d.file.clone(),
+                code: "E4035".into(),
+                fqn: d.name.clone(),
+                line: *line,
+                col: 0,
+                msg: format!("{}: the effects of this call cannot be determined ({}), so this call is left out of the check of `uses` / `panics` against the body; give the value a type annotation, write the type's effect arguments, or call the function by its fully qualified name", d.name, why),
+            });
+        }
+        if d.has_impls {
+            continue;
+        }
+        // 効果変数を持つ宣言は、具体名の部分だけを本体の確実な具体名と比べる (EF17)。変数の部分 (本体がその変数を流して
+        // いるか) と panic 変数は比べない。書き直しの案は宣言の変数をそのまま残す。
+        let vars: Vec<String> = d.uses.iter().filter(|u| is_effect_var(u)).cloned().collect();
+        let pvar = d.panics.as_deref().filter(|x| is_panic_var(x));
+        // 省略形の `Fn*` 境界から補った変数 (`E$F`・`P$F`) は書けない名前なので、書き直しの案を示せない。`ksn fix` が明示の
+        // `EF`・`PF` に書き出した後で比べる (省略形の廃止は EF4)。
+        if vars.iter().chain(pvar.map(|_| d.panics.as_ref().unwrap())).any(|v| v.contains('$')) {
             continue;
         }
         let dmay = d.panics.as_deref() == Some("may");
-        if same_uses(&d.uses, &a.uses) && dmay == a.may {
+        let may_ok = pvar.is_some() || dmay == a.may;
+        if same_uses(&d.uses, &a.uses) && may_ok {
             continue;
         }
         // 狭すぎる (本体の効果を宣言が覆わない・`never` なのに panic しうる) 側は、E4001 / E4002 / E4003 / E4004 が見る。
         // ここは、宣言が本体の効果をすべて覆ったうえで広すぎる場合 (他の診断が出ない形) だけを報告する。
         let narrow_uses = a.uses.iter().any(|e| !covers(&d.uses, e));
-        let narrow = narrow_uses || (a.may && !dmay);
-        let want = header(&a.uses.iter().cloned().collect::<Vec<_>>(), a.may);
+        let narrow = narrow_uses || (pvar.is_none() && a.may && !dmay);
+        let show = |u: &[String], p: &str| {
+            let mut l = reduce(u);
+            l.extend(vars.iter().cloned());
+            format!("uses [{}] panics {}", l.join(", "), p)
+        };
+        let mayword = |m: bool| if m { "may" } else { "never" };
+        let want = show(&a.uses.iter().cloned().collect::<Vec<_>>(), pvar.unwrap_or(mayword(a.may)));
         if narrow {
             if std::env::var_os("KSN_EXP").is_some() {
                 eprintln!("EXPN {} {} decl={}", d.file, d.name, header(&d.uses, dmay));
             }
             continue;
         }
-        let have = header(&d.uses, dmay);
-        let why = if !same_uses(&d.uses, &a.uses) && dmay != a.may {
+        let have = show(&d.uses, pvar.unwrap_or(mayword(dmay)));
+        let why = if !same_uses(&d.uses, &a.uses) && !may_ok {
             "`uses` and `panics`"
-        } else if dmay != a.may {
+        } else if !may_ok {
             "`panics`"
         } else {
             "`uses`"
         };
         out.push(mk("E4025", format!("{}: declared `{}` but the body has `{}` ({} must be exactly the body's effects, not wider); write `{}`", d.name, have, want, why, want)));
+    }
+    // 計測: 調べた関数の数 (決まらない関数が 0 のときも行が出るので、tests/uncertain_floor.py が古い ksn と見分けられる)。
+    if std::env::var_os("KSN_D5_STATS").is_some() {
+        eprintln!("D5N\t{}", user.iter().filter(|&&i| p.defs[i].kw == "fn" && p.defs[i].body.is_some()).count());
     }
     // 段 2a の影 (`KSN_2A=shadow`): 版 2 の葉の推論の行を stderr に出すだけで、診断は変えない (leaves_v2.rs)。
     if crate::rule2a::shadow() {

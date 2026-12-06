@@ -35,7 +35,8 @@ fn violation(c: &Caller, name: &str, uses: &[String], panics: Option<&str>) -> O
         }
     }
     match panics {
-        Some(pv) if is_panic_var(pv) && c.panics != pv => {
+        // `panics may` の呼び出し元は、どちらに実体化される panic 変数も覆う (`never ⊑ may`。EF9b の欄の dyn を総称にした型の `may` のメソッド)。
+        Some(pv) if is_panic_var(pv) && c.panics != pv && c.panics != "may" => {
             Some(("E4002", format!("{} may panic (panic variable `{}`) but the caller does not declare `panics {}`", name, pv, pv)))
         }
         Some("may") if crate::check::never_like(Some(&c.panics)) => Some(("E4002", format!("{} may panic but the caller declares {}", name, crate::check::panics_shown(&c.panics)))),
@@ -55,7 +56,7 @@ struct Ck<'a> {
     found: Vec<(&'static str, String, usize)>,
 }
 
-fn strip_refs(t: &Ty) -> Ty {
+pub(crate) fn strip_refs(t: &Ty) -> Ty {
     let mut t = t.strip().clone();
     while let Ty::Ref(_, x, _) = t {
         t = x.strip().clone();
@@ -82,7 +83,7 @@ fn fn_effects(at: &Ty) -> Option<(Vec<String>, Option<bool>)> {
     }
 }
 
-fn fn_bound<'a>(d: &'a Def, name: &str) -> Vec<&'a V> {
+pub(crate) fn fn_bound<'a>(d: &'a Def, name: &str) -> Vec<&'a V> {
     let mut out = vec![];
     for g in d.generics.iter().filter(|g| g.0 == "type" && g.1 == name) {
         for b in items(&g.2) {
@@ -130,13 +131,68 @@ fn bound_effects(d: &Def, name: &str) -> Option<(Vec<String>, Option<bool>)> {
     None
 }
 
-fn gen_var(d: &Def, v: Option<&V>, kind: &str) -> Option<String> {
+pub(crate) fn gen_var(d: &Def, v: Option<&V>, kind: &str) -> Option<String> {
     let v = v?;
     if tag(v) != "named" || !items(tel(v, 2)).is_empty() {
         return None;
     }
     let nm = st(tel(v, 1));
     d.generics.iter().any(|g| g.0 == kind && g.1 == nm).then_some(nm)
+}
+
+/// 呼び先 `d` の仮引数の型に書いた効果変数・panic 変数 (`self: &T<E, P>` の `E`・`P`) を、実引数の型 `argt` (仮引数 `off` 番目から並ぶ)
+/// に書いた効果実引数 (`r: &T<[io.console], may>`) で当てはめる (段 2a の EF9b。欄の dyn を効果変数で総称にした型のメソッド)。
+/// 実引数の型に効果実引数が書かれていない (推論した型) ときは当てはめない。
+pub(crate) fn targ_binds(d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
+    let (mut uses, mut panics, mut pvars) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let gn = d.gnames();
+    for ((_, pv), a) in d.params.iter().skip(off).zip(argt) {
+        let mut pv = pv;
+        while tag(pv) == "ref" {
+            pv = tel(pv, 2);
+        }
+        // `h: &dyn Tr<E, P>` に `&dyn Tr<[io.console], never>` を渡す形 (参照と Box の内側の dyn の実引数)。
+        if let (Ty::Dyn(ptr, pta, _), Ty::Dyn(atr, ata, _)) = (dyn_of(&from_v(pv, &gn)), dyn_of(a)) {
+            if ptr == atr && pta.0.len() == ata.0.len() {
+                for (pt, at) in pta.0.iter().zip(&ata.0) {
+                    bind_targ(d, pt, at, &mut uses, &mut panics, &mut pvars);
+                }
+            }
+            continue;
+        }
+        let (Ty::Named(pn, _, _), Ty::Named(an, _, rgs)) = (from_v(pv, &gn), strip_refs(a)) else { continue };
+        let ptargs: Vec<&V> = items(tel(pv, 2)).iter().filter(|x| matches!(x, V::L(_)) && tag(x) != "life").collect();
+        if pn != an || rgs.1.len() != ptargs.len() {
+            continue;
+        }
+        for (pt, at) in ptargs.into_iter().zip(&rgs.1) {
+            bind_targ(d, pt, at, &mut uses, &mut panics, &mut pvars);
+        }
+    }
+    (uses, panics, pvars)
+}
+
+/// 仮引数の型の実引数 `pt` が呼び先 `d` の効果変数・panic 変数なら、実引数の型に書いた `at` で当てはめる。panic 変数に
+/// 呼び出し元の panic 変数を渡す形は `pvars` に入れる (`panics` の `false` は `never` の意味なので混ぜない)。
+fn bind_targ(d: &Def, pt: &V, at: &V, uses: &mut HashMap<String, Vec<String>>, panics: &mut HashMap<String, bool>, pvars: &mut HashMap<String, String>) {
+    if let Some(e) = gen_var(d, Some(pt), "uses") {
+        if let Some(s) = targ_effs(at) {
+            uses.insert(e, s);
+        }
+    } else if let Some(p) = gen_var(d, Some(pt), "panics") {
+        match targ_panic(at).as_deref() {
+            Some("may") => {
+                panics.insert(p, true);
+            }
+            Some("never") => {
+                panics.insert(p, false);
+            }
+            Some(x) if is_panic_var(x) => {
+                pvars.insert(p, x.to_string());
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> Ck<'a> {
@@ -202,6 +258,25 @@ impl<'a> Ck<'a> {
             }
         }
         self.iter_bind(d, off, argt, &mut out);
+        // 境界 `R: Tr<[E]>` の `E` を、R に渡した値の型の impl の効果実引数で当てはめる (KIR の単相化と D5 と同じ
+        // `Program::bound_effects`。EF17: 前は当てはめず、宣言の狭い呼び出し元を検査が通し KIR だけが拒んでいた)。
+        let tn: HashSet<String> = d.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect();
+        let mut tys: HashMap<String, String> = HashMap::new();
+        for ((_, pv), a) in d.params.iter().skip(off).zip(argt) {
+            if let (Ty::Param(n), Ty::Named(m, _, _)) = (strip_refs(&from_v(pv, &tn)), strip_refs(a)) {
+                tys.insert(n, m);
+            }
+        }
+        for (e, s) in self.p.bound_effects(d, &tys) {
+            out.uses.entry(e).or_default().extend(s);
+        }
+        let (tu, tp, _) = targ_binds(d, off, argt);
+        for (e, s) in tu {
+            out.uses.entry(e).or_default().extend(s);
+        }
+        for (pv, m) in tp {
+            *out.panics.entry(pv).or_default() |= m;
+        }
         out
     }
 
@@ -366,48 +441,95 @@ impl<'a> Ck<'a> {
 
     /// トレイトのメソッド `name` の宣言の効果を実引数 `dargs` で実体化して呼び出し元と比べる (`dyn` 越しと境界越し)。
     fn trait_call(&mut self, tr: &str, dargs: &[V], name: &str, line: usize, suffix: &str) {
-        let Some(root) = crate::check::resolve_trait_fqn(self.p, tr) else { return };
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut queue: Vec<(String, Vec<V>)> = vec![(root, dargs.to_vec())];
-        while let Some((cur, cur_targs)) = queue.pop() {
-            if !seen.insert(cur.clone()) {
-                continue;
+        if let Some((cur, u2, p2)) = trait_method_effects(self.p, tr, dargs, name) {
+            let nm = format!("{}.{}{}", cur, name, suffix);
+            if let Some((code, msg)) = violation(&self.c, &nm, &u2, Some(p2.as_str())) {
+                self.found.push((code, msg, line));
             }
-            let Some(&ti) = self.p.types.get(&cur) else { continue };
-            let td = &self.p.defs[ti];
-            if td.kw != "trait" {
-                continue;
-            }
-            if td.trait_sigs.iter().all(|s| s.0 != name) {
-                let pairs = crate::check::align_targs(&td.generics, &cur_targs).unwrap_or_default();
-                for (sup, sargs) in &td.requires {
-                    if let Some(fq) = crate::check::resolve_trait_fqn(self.p, sup) {
-                        let sa: Vec<V> = items(sargs)
-                            .iter()
-                            .map(|a| {
-                                let var = match (targ_effs(a), targ_panic(a)) {
-                                    (Some(e), _) if e.len() == 1 => Some(e[0].clone()),
-                                    (_, Some(p)) => Some(p),
-                                    _ => None,
-                                };
-                                var.and_then(|v| pairs.iter().find(|(n, _, _)| *n == v.as_str()).map(|(_, _, t)| (*t).clone())).unwrap_or_else(|| a.clone())
-                            })
-                            .collect();
-                        queue.push((fq, sa));
-                    }
-                }
-                continue;
-            }
-            if let Some((_, u, pn)) = td.trait_effs.iter().find(|e| e.0 == name) {
-                let (u2, p2) = crate::check::inst_effects(&td.generics, &cur_targs, u, pn);
-                let nm = format!("{}.{}{}", cur, name, suffix);
-                if let Some((code, msg)) = violation(&self.c, &nm, &u2, Some(p2.as_str())) {
-                    self.found.push((code, msg, line));
-                }
-            }
-            return;
         }
     }
+}
+
+/// トレイト `tr` (書いた名前) のメソッド `name` の宣言の効果を、実引数 `dargs` で実体化する (スーパートレイトも辿る)。
+/// (宣言のあるトレイトの FQN, uses, panics)。メソッドが見つからない・宣言に効果が無いときは None。
+pub(crate) fn trait_method_effects(p: &Program, tr: &str, dargs: &[V], name: &str) -> Option<(String, Vec<String>, String)> {
+    let root = crate::check::resolve_trait_fqn(p, tr)?;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: Vec<(String, Vec<V>)> = vec![(root, dargs.to_vec())];
+    while let Some((cur, cur_targs)) = queue.pop() {
+        if !seen.insert(cur.clone()) {
+            continue;
+        }
+        let Some(&ti) = p.types.get(&cur) else { continue };
+        let td = &p.defs[ti];
+        if td.kw != "trait" {
+            continue;
+        }
+        if td.trait_sigs.iter().all(|s| s.0 != name) {
+            let pairs = crate::check::align_targs(&td.generics, &cur_targs).unwrap_or_default();
+            for (sup, sargs) in &td.requires {
+                if let Some(fq) = crate::check::resolve_trait_fqn(p, sup) {
+                    let sa: Vec<V> = items(sargs)
+                        .iter()
+                        .map(|a| {
+                            let var = match (targ_effs(a), targ_panic(a)) {
+                                (Some(e), _) if e.len() == 1 => Some(e[0].clone()),
+                                (_, Some(p)) => Some(p),
+                                _ => None,
+                            };
+                            var.and_then(|v| pairs.iter().find(|(n, _, _)| *n == v.as_str()).map(|(_, _, t)| (*t).clone())).unwrap_or_else(|| a.clone())
+                        })
+                        .collect();
+                    queue.push((fq, sa));
+                }
+            }
+            continue;
+        }
+        let (_, u, pn) = td.trait_effs.iter().find(|e| e.0 == name)?;
+        let (u2, p2) = crate::check::inst_effects(&td.generics, &cur_targs, u, pn);
+        return Some((cur, u2, p2));
+    }
+    None
+}
+
+/// 型パラメータの受け手のメソッド `a.go()` / 境界 `F: Fn<..>` の値の `f.call(..)` の効果: 受け手の型パラメータの境界の
+/// トレイトの宣言を、境界の実引数で実体化したもの (複数の境界は和。panics は `may` を優先)。境界から見つからなければ None (段 2a の EF17)。
+pub(crate) fn bound_recv_effects(p: &Program, d: &Def, e: &TExpr) -> Option<(Vec<String>, Option<String>)> {
+    let (pn, name) = bound_recv(e)?;
+    let (mut uses, mut panics, mut found) = (vec![], None::<String>, false);
+    for g in d.generics.iter().filter(|g| g.0 == "type" && g.1 == pn) {
+        for b in items(&g.2) {
+            let V::L(bx) = b else { continue };
+            let tr = st(&bx[0]);
+            let ta = items(tel(b, 1));
+            let r = if tr.starts_with("core.ops.Fn") {
+                name.starts_with("call").then(|| (ta.get(2).and_then(targ_effs).unwrap_or_default(), ta.get(3).and_then(targ_panic)))
+            } else {
+                trait_method_effects(p, &tr, ta, &name).map(|(_, u, pv)| (u, Some(pv)))
+            };
+            if let Some((u, pv)) = r {
+                found = true;
+                uses.extend(u);
+                if panics.as_deref() != Some("may") {
+                    panics = pv.or(panics);
+                }
+            }
+        }
+    }
+    found.then_some((uses, panics))
+}
+
+/// 呼び先 `callee` の効果変数・panic 変数を、実引数の型 `argt` (受け手を含め仮引数の先頭から並ぶ) で束ねる
+/// (関数・クロージャの値の効果、`Iterator` の impl、型に書いた効果実引数。E4001 / E4002 の検査と同じ束ね方)。D5 (EF17) が使う。
+pub(crate) fn call_binds(p: &Program, caller: &Def, callee: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
+    let ck = Ck { p, c: Caller { d: caller, uses: caller.uses.clone(), panics: caller.panics.clone().unwrap_or_else(|| "may".into()) }, found: vec![] };
+    let b = ck.bind(callee, off, argt);
+    (b.uses, b.panics, targ_binds(callee, off, argt).2)
+}
+
+/// 参照と `Box` を外した先の `dyn Tr<..>` (D5 が使う)。
+pub(crate) fn dyn_of_pub(t: &Ty) -> Ty {
+    dyn_of(t)
 }
 
 /// 型パラメータの受け手のメソッド呼び出し (`a.go()` は `MCall`、または経路 `a.go` の `Call` で `a` の型が `Param`) の (型パラメータ名, メソッド名)。

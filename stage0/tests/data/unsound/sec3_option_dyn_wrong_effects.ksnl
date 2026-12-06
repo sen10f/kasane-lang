@@ -12,7 +12,7 @@ fn t.W.run(self: &t.W) -> u32 uses [io.console] panics never impls t.Job<[io.con
     self.n
 end t.W.run
 
-fn t.go(b: std.boxed.Box<t.W>) -> u32 uses [alloc] panics never
+fn t.go(b: std.boxed.Box<t.W>) -> u32 uses [] panics never
     let o: Option<std.boxed.Box<dyn t.Job<[], never> + 'static>> = Some(alloc.boxed.Box.into_dyn(b))
     match o {
         Some(d) => d.run()

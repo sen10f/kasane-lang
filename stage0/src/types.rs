@@ -75,9 +75,10 @@ pub enum Region {
     Inst(u32, Box<Region>),
 }
 
-/// 型実引数のライフタイムの並び。型の同一性には入れない (`==` は常に真)。
+/// 型実引数のライフタイムの並びと、書いた型実引数の構文 (効果・panic の実引数を書いたときだけ。ライフタイムを除いた順)。
+/// 型の同一性には入れない (`==` は常に真)。2 つ目は受け手の型の効果実引数からメソッドの効果変数を当てはめるのに使う (段 2a の EF9b)。
 #[derive(Clone, Debug, Default)]
-pub struct Rgs(pub Vec<Region>);
+pub struct Rgs(pub Vec<Region>, pub Vec<V>);
 
 impl PartialEq for Rgs {
     fn eq(&self, _: &Rgs) -> bool {
@@ -172,7 +173,7 @@ impl Ty {
                 Ty::Ref(*m, Box::new(x.map_regions(f)), r2)
             }
             Ty::Named(n, a, rs) => {
-                let rs2 = Rgs(rs.0.iter().map(|r| f(r)).collect());
+                let rs2 = Rgs(rs.0.iter().map(|r| f(r)).collect(), rs.1.clone());
                 Ty::Named(n.clone(), a.iter().map(|x| x.map_regions(f)).collect(), rs2)
             }
             Ty::Dyn(n, ta, r) => Ty::Dyn(n.clone(), ta.clone(), f(r)),
@@ -365,7 +366,9 @@ pub fn from_v(v: &V, params: &HashSet<String>) -> Ty {
                 }
             };
             let lifes = items(tel(v, 2)).iter().filter(|a| matches!(a, V::L(_)) && tag(a) == "life").map(|a| Region::from_life(tel(a, 1))).collect();
-            Ty::Named(name, args, Rgs(lifes))
+            let targs: Vec<V> = items(tel(v, 2)).iter().filter(|a| matches!(a, V::L(_)) && tag(a) != "life").cloned().collect();
+            let effs = if targs.iter().any(|a| matches!(tag(a).as_str(), "effects" | "panic")) { targs } else { vec![] };
+            Ty::Named(name, args, Rgs(lifes, effs))
         }
         // `dyn Tr` (のトレイト名)。型引数・効果・ライフタイムは解決の対象にしない (近似)。
         "dyn" => Ty::Dyn(st(tel(tel(v, 1), 0)), TArgs(items(tel(tel(v, 1), 1)).to_vec()), Region::from_life(tel(v, 2))),

@@ -1763,3 +1763,46 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
     let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(now.contains("fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n"), "{}", now);
 }
+
+/// EF9 (A8・決定 40) と EF9b: 欄に効果実引数を省いた `dyn` を持つ型 (改修計画 A8 の `app.Router` の形) を、`ksn fix` が効果変数
+/// `E`・`P` で総称にし、型の定義・impl 行・その型のメソッドの署名まで展開して check を通す。使う側は型に効果実引数を書き
+/// (`&t.Router<[io.console], may>`)、検査器は受け手の型の効果実引数からメソッドの `E`・`P` を当てはめる。
+#[test]
+fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
+    let src = "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\n\
+               type t.Router\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler + 'static>>\nend t.Router\n\n\
+               trait t.Named\n    fn id(self: &Self) -> u32 uses [] panics never\nend t.Named\n\n\
+               impl t.Named for t.Router\nfn t.Router.id(self: &t.Router) -> u32 uses [] panics never impls t.Named\n    7u32\nend t.Router.id\n\n\
+               fn t.Router.new() -> t.Router uses [] panics never\n    t.Router {\n        handlers: std.vec.Vec.new()\n    }\nend t.Router.new\n\n\
+               fn t.Router.add(self: &mut t.Router, h: std.boxed.Box<dyn t.Handler + 'static>) -> () uses [alloc] panics never\n    core.mem.drop(self.handlers.push(h))\nend t.Router.add\n\n\
+               fn t.Router.run(self: &t.Router, x: u32) -> u32 uses [] panics never\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_raw("ef9_dyn_field", src);
+    let env = [("KSN_CHECK_CACHE", "0")];
+    assert_eq!(run_with_env(&["fmt"], &t.0, &env).status.code(), Some(0));
+    // 展開の前は欄の dyn の `E` が呼び出しで宣言されていない (E4001)。
+    assert!(text(&run_with_env(&["check"], &t.0, &env).stdout).contains("E4001"));
+    let o = run_with_env(&["fix"], &t.0, &env);
+    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}{}\n{}", text(&o.stdout), text(&o.stderr), fixed);
+    for want in [
+        "type t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\n",
+        "impl[E: uses, P: panics] t.Named for t.Router<E, P>\nfn t.Router.id[E: uses, P: panics](self: &t.Router<E, P>) -> u32 uses [] panics never impls t.Named\n",
+        "fn t.Router.new[E: uses, P: panics]() -> t.Router<E, P> uses [] panics never\n",
+        "fn t.Router.add[E: uses, P: panics](self: &mut t.Router<E, P>, h: std.boxed.Box<dyn t.Handler<E, P> + 'static>) -> () uses [alloc, E] panics P\n",
+        "fn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n",
+    ] {
+        assert!(fixed.contains(want), "{}\n---\n{}", want, fixed);
+    }
+    // 使う側: 受け手の型の効果実引数で `run` の `E`・`P` が決まる (`P` を宣言しない呼び出し元でも E4002 にならない)。
+    let user = "\nfn t.go(r: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    r.run(1u32)\nend t.go\n";
+    fs::write(t.0.join("src/t.ksnl"), format!("{}{}", fixed, user)).unwrap();
+    assert_eq!(run_with_env(&["fmt"], &t.0, &env).status.code(), Some(0));
+    let o = run_with_env(&["check"], &t.0, &env);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    // 宣言が狭い呼び出し元は、当てはめた効果で E4001 / E4002 になる。
+    let narrow = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("-> u32 uses [io.console] panics may\n    r.run", "-> u32 uses [] panics never\n    r.run");
+    fs::write(t.0.join("src/t.ksnl"), narrow).unwrap();
+    let c = text(&run_with_env(&["check"], &t.0, &env).stdout);
+    assert!(c.contains("E4001") && c.contains("io.console"), "{}", c);
+}

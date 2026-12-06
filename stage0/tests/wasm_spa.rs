@@ -132,7 +132,7 @@ fn bindgen_output_checks_formats_and_parses() {
     let o = run(&["bindgen", "dom.bindgen"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", both(&o));
     let k = fs::read_to_string(t.0.join("src/bgen/dom.ksnl")).unwrap();
-    assert!(k.contains("extern bgen.dom.raw_create(tag_ptr: *const u8, tag_len: usize) -> u32 link \"env:ksn_dom_create\""), "{}", k);
+    assert!(k.contains("extern bgen.dom.raw_create(tag_ptr: *const u8, tag_len: usize) -> u32 uses [] panics never link \"env:ksn_dom_create\""), "{}", k);
     assert!(k.contains("fn bgen.dom.input_value(node: u32, buf: &mut [u8]) -> i32 uses [] panics never pub"), "{}", k);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check\n{}", both(&c));

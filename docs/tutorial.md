@@ -356,9 +356,9 @@ type tutorial_ffi.Rect layout c derive [Clone, Copy]
     max: tutorial_ffi.Point
 end tutorial_ffi.Rect
 
-extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "ffi:rect_area"
-extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "ffi:rect_grow"
-extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "ffi:rect_each_vertex"
+extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 uses [] panics never link "ffi:rect_area"
+extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () uses [] panics never link "ffi:rect_grow"
+extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () uses [] panics never link "ffi:rect_each_vertex"
 ```
 
 `core.ptr.from_mut` でローカルの構造体への生ポインタを取り、`core.ptr.read` / `core.ptr.write` でコールバック側のユーザーデータを読み書きします。すべて `unsafe "ffi" "..."` ブロックの中に閉じ込めます。

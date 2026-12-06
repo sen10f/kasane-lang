@@ -553,13 +553,24 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     // 同じ呼び出しに対する E1108 は、名前だけの検査と型に基づく検査が両方出しうる。最初の 1 件だけ残す。
     let mut seen_1108: std::collections::HashSet<(String, usize, usize)> = Default::default();
+    // E4035 (効果の決まらない呼び出し。EF17) は依存として読まれるパッケージで誤り、根のパッケージでは警告 (Q20・決定 15)。
+    let root_files: std::collections::HashSet<&str> = l.pkg.sources.iter().map(|s| s.path.as_str()).collect();
+    // 段 2a の間、根の警告は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と比べる tests/check_diff.py を保つ。EF4 で既定に)。
+    // 出さないときは、その関数の決まらない呼び出しを除いた E4025 (EF17 の縮めた比較) も出さない (根では従来どおり関数ごと黙る)。
+    let hush: std::collections::HashSet<(String, String)> = if crate::rule2a::shadow() {
+        Default::default()
+    } else {
+        diags.iter().filter(|d| d.code == "E4035" && root_files.contains(d.file.as_str())).map(|d| (d.file.clone(), d.fqn.clone())).collect()
+    };
+    let diags: Vec<_> = diags.into_iter().filter(|d| !(matches!(d.code.as_str(), "E4035" | "E4025") && hush.contains(&(d.file.clone(), d.fqn.clone())))).collect();
     for d in diags {
         if d.code == "E1108" && !seen_1108.insert((d.file.clone(), d.line, d.col)) {
             continue;
         }
+        let fatal = !(d.code == "E4035" && root_files.contains(d.file.as_str()));
         rep.items.push(Item {
             code: d.code,
-            fatal: true,
+            fatal,
             fqn: if d.fqn == "-" { None } else { Some(d.fqn) },
             file: Some(rel(&d.file)),
             line: d.line,
@@ -2385,6 +2396,28 @@ fn cmd_fix(weaken: bool) -> i32 {
             }
         }
     }
+    // EF9 (A8・決定 40): 欄に効果実引数を省いた `dyn Tr` を持つ型を効果変数 `E`・`P` で総称にし、型の定義・impl 行・
+    // その型のメソッドの署名まで展開する (surface_fix::dyn_field_effects)。展開した署名の効果を診断の直しが広げる前に当てる。
+    if let (Ok(root), true) = (find_root(), std::env::var("KSN_FIX_ONLY").map_or(true, |o| o.split(',').any(|x| x.trim() == "E4036"))) {
+        let mut rep = Report::new(false);
+        if let Ok((_, Some(p), user)) = full_check(&root, &mut rep, false) {
+            let targets = dyn_field_targets(&p, &user);
+            let mut files: Vec<PathBuf> = vec![];
+            collect_fmt_files(&Path::new(&root).join("src"), &mut files);
+            files.retain(|f| !targets.is_empty() && f.extension().map_or(false, |e| e == "ksnl"));
+            for f in files {
+                let Ok(text) = fs::read_to_string(&f) else { continue };
+                let mut new = text.clone();
+                for (ty, traits, gens, eargs, e, pv) in &targets {
+                    new = crate::surface_fix::dyn_field_effects(&new, ty, traits, gens, eargs, e, pv);
+                }
+                if new != text {
+                    fs::write(&f, new).unwrap();
+                    total += 1;
+                }
+            }
+        }
+    }
     for _ in 0..200 {
         let mut rep = Report::new(false);
         let root = match find_root() {
@@ -2474,6 +2507,67 @@ fn cmd_fix(weaken: bool) -> i32 {
         return code;
     }
     cmd_check(false)
+}
+
+/// 欄に効果実引数を省いた `dyn Tr` (`Tr` の型パラメータがすべて効果・panic の変数) を持つ利用者の型の、
+/// `dyn_field_effects` の引数 (型, [(トレイト, 実引数)], 型に足す宣言, 型の実引数, 効果変数, panic 変数)。
+/// 名前は `E`・`P` に決める。型が既に `E`・`P` を持つ・同じ種類の変数を 2 つ持つトレイトは触らない。
+type DynTarget = (String, Vec<(String, String)>, String, String, String, String);
+fn dyn_field_targets(p: &Program, user: &[usize]) -> Vec<DynTarget> {
+    use crate::check::{items, st, tag, tel};
+    fn dyns(v: &crate::parser::V, out: &mut Vec<String>) {
+        let crate::parser::V::L(xs) = v else { return };
+        if tag(v) == "dyn" && items(tel(tel(v, 1), 1)).is_empty() {
+            out.push(st(tel(tel(v, 1), 0)));
+        }
+        for x in xs {
+            dyns(x, out);
+        }
+    }
+    let mut res = vec![];
+    for &di in user {
+        let d = &p.defs[di];
+        if d.kw != "type" || crate::project::is_stdlib_file(&d.file) || d.generics.iter().any(|g| g.1 == "E" || g.1 == "P") {
+            continue;
+        }
+        let mut trs = vec![];
+        for (_, fv, _) in &d.fields {
+            dyns(fv, &mut trs);
+        }
+        let mut traits: Vec<(String, String)> = vec![];
+        let (mut has_e, mut has_p, mut ok) = (false, false, true);
+        for tr in trs {
+            let Some(td) = crate::check::resolve_trait_fqn(p, &tr).and_then(|f| p.types.get(&f)).map(|&i| &p.defs[i]) else { continue };
+            let ks: Vec<&str> = td.generics.iter().filter(|g| g.0 != "life").map(|g| g.0.as_str()).collect();
+            if ks.is_empty() || ks.iter().any(|k| !matches!(*k, "uses" | "panics")) {
+                continue;
+            }
+            if ks.iter().filter(|k| **k == "uses").count() > 1 || ks.iter().filter(|k| **k == "panics").count() > 1 {
+                ok = false;
+            }
+            has_e |= ks.contains(&"uses");
+            has_p |= ks.contains(&"panics");
+            let a: Vec<&str> = ks.iter().map(|k| if *k == "uses" { "E" } else { "P" }).collect();
+            if !traits.iter().any(|t| t.0 == tr) {
+                traits.push((tr, a.join(", ")));
+            }
+        }
+        if !ok || traits.is_empty() {
+            continue;
+        }
+        let mut gens = vec![];
+        let mut eargs = vec![];
+        if has_e {
+            gens.push("E: uses");
+            eargs.push("E");
+        }
+        if has_p {
+            gens.push("P: panics");
+            eargs.push("P");
+        }
+        res.push((d.name.clone(), traits, gens.join(", "), eargs.join(", "), if has_e { "E".into() } else { String::new() }, if has_p { "P".into() } else { String::new() }));
+    }
+    res
 }
 
 /// `--json`/`--watch` を取り出し、残りをプログラムへの引数とする。
