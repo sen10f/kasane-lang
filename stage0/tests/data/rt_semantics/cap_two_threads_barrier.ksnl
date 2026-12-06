@@ -1,0 +1,38 @@
+static t.READY: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+fn t.wait_both() -> () uses [] panics never
+    core.mem.drop(t.READY.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    loop {
+        if t.READY.load(core.sync.Ordering.SeqCst) >= 2u64 {
+            break
+        }
+    }
+end t.wait_both
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+    std.io.print_line("start")?
+    let a = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            t.wait_both()
+            core.panic.panic("thread one")
+        },
+    )
+    let b = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            t.wait_both()
+            core.panic.panic("thread two")
+        },
+    )
+    let ha = match a {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+    let hb = match b {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+    core.check.eq(ha.join() + hb.join(), 0u64)
+    Ok(())
+end t.main

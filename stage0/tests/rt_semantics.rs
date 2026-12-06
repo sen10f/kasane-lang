@@ -223,15 +223,26 @@ fn float_min_and_max_order_signed_zeros_and_skip_nan_in_every_engine() {
     }
 }
 
-/// 3 つの実行系 (VM・木走査・ネイティブ) のコマンドと名前 (同じ `t` の中で走らせる)。
+/// ネイティブの実行ファイル (debug)。バンドルへ退避したら試験を失敗にする。
+fn build_strict(t: &Tmp) -> PathBuf {
+    let cache = scratch::Scratch::at(format!("ksn_cache_rtsem_{}_{}", std::process::id(), t.0.file_name().unwrap().to_string_lossy()));
+    let o = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
+    let _ = fs::remove_dir_all(&cache);
+    let p = t.0.join("target").join("debug").join("t");
+    assert!(artifact_is_native(&p), "ネイティブに下ろせず退避した (退避は許さない): {}{}", text(&o.stdout), text(&o.stderr));
+    p
+}
+
+/// 3 つの実行系 (VM・木走査・ネイティブ) のコマンドと名前 (同じ `t` の中で走らせる)。VM の列は `--engine=vm` で木走査へ退避せず、
+/// ネイティブの列はバンドルへの退避を失敗にする (退避すると、その列が別の実行系の結果で通ってしまう)。
 fn all3(t: &Tmp) -> Vec<(&'static str, Command)> {
     let mut vm = Command::new(exe());
-    vm.arg("run").current_dir(&t.0);
+    vm.args(["run", "--engine=vm"]).current_dir(&t.0);
     let mut tree = Command::new(exe());
     tree.args(["run", "--engine=tree"]).current_dir(&t.0);
     let mut out = vec![("vm", vm), ("tree", tree)];
     if !cfg!(windows) {
-        let mut n = Command::new(build(t));
+        let mut n = Command::new(build_strict(t));
         n.current_dir(&t.0);
         out.push(("native", n));
     }
@@ -280,4 +291,57 @@ fn only_the_first_of_two_thread_panics_is_written() {
         assert!(ls[0] == "panic: thread one" || ls[0] == "panic: thread two", "{}: {:?}", engine, ls);
         assert!(ls[1..].iter().all(|l| l == SUPPRESSED), "{}: {:?}", engine, ls);
     }
+}
+
+/// all3 は、ネイティブの列のバンドルへの退避も、VM の列の木走査への退避も受け入れない (段 1c の検証の直し)。
+/// `&mut &mut u32` は KIR に下ろせないので、退避を受け入れると VM とネイティブの列が木走査・バンドルの結果で通ってしまう。
+#[test]
+fn all3_does_not_accept_a_fallback() {
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.spin(), 2u32)\n    std.io.print_line(\"ran\")?\n    Ok(())\nend t.main\n\nfn t.spin() -> u32 uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let mut q = &mut a\n    let mut r = &mut b\n    core.mem.swap(&mut q, &mut r)\n    *q\nend t.spin\n";
+    let t = Tmp::new("rtsem_all3_fallback", src);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all3(&t))) {
+        // ネイティブの列 (Linux) はバンドルへの退避で失敗する。
+        Err(_) => assert!(!cfg!(windows)),
+        Ok(cs) => {
+            for (engine, mut c) in cs.into_iter().filter(|(e, _)| *e != "tree") {
+                let r = c.output().unwrap();
+                assert_ne!(r.status.code(), Some(0), "{}: 退避した実行を受け入れた: {}", engine, text(&r.stderr));
+            }
+        }
+    }
+}
+
+/// panic の文言の NUL (`\0`) も 3 つの実行系で同じに逃がす (段 1c の検証の直し: ネイティブは文言を strlen で測っていたので
+/// `panic: a` で切れていた。今は長さで渡す)。
+#[test]
+fn a_nul_in_a_panic_message_is_escaped_the_same_in_every_engine() {
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    std.io.print_line(\"start\")?\n    core.panic.panic(\"a\\0b\")\nend t.main\n";
+    let t = Tmp::new("rtsem_panic_nul", src);
+    for (engine, mut c) in all3(&t) {
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(101), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "start\n", "{}", engine);
+        assert_eq!(diag_lines(&r), vec!["panic: a\\x00b".to_string()], "{}: {}", engine, text(&r.stderr));
+    }
+}
+
+/// 2 つのスレッドを障壁でそろえてから panic させる (ネイティブだけ。VM と木走査のスレッドは協調なので最初の panic で終わり、
+/// 2 件目の道を通らない)。書くのは 1 件で、2 件目は固定の行だけ。障壁が無いと 2 本目が panic に届く前に終わることが多く、
+/// 2 件目の道 (書き手を待って固定の行を書く) を確かめられなかった (段 1c の検証の直し)。20 回のうち 1 回はその道を通る。
+#[cfg(unix)]
+#[test]
+fn two_thread_panics_at_once_write_one_diagnostic_and_then_the_fixed_line_natively() {
+    let t = pkg("cap_two_threads_barrier");
+    let p = build_strict(&t);
+    let mut second = 0;
+    for _ in 0..20 {
+        let r = Command::new(&p).current_dir(&t.0).output().unwrap();
+        assert_eq!(r.status.code(), Some(101), "{}", text(&r.stderr));
+        let ls = diag_lines(&r);
+        assert!(!ls.is_empty() && ls.len() <= 2, "{:?}", ls);
+        assert!(ls[0] == "panic: thread one" || ls[0] == "panic: thread two", "{:?}", ls);
+        assert!(ls[1..].iter().all(|l| l == SUPPRESSED), "{:?}", ls);
+        second += (ls.len() == 2) as u32;
+    }
+    assert!(second > 0, "20 回とも 2 件目の道を通らなかった");
 }

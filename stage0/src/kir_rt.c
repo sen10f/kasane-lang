@@ -687,15 +687,23 @@ void ksn_rt_diag_panic2(const char *a, const char *b) {
     exit(101);
 }
 
-/* `msg: <値>` の panic (値は 10 進。`is_unsigned` なら符号なしで読む)。 */
-void ksn_rt_diag_panic_num(const char *msg, long long v, int is_unsigned) {
+/* 長さ `n` の文言で panic する (Op::Panic の文言は利用者の文字列リテラルで NUL を含みうるので strlen で測らない)。 */
+void ksn_rt_diag_panic_n(const char *msg, size_t n) {
+    ksn_rt_diag_put(msg, n);
+    ksn_rt_diag_end("panic");
+    exit(101);
+}
+
+/* 長さ `n` の `msg` に `: <値>` を続けた panic (値は 10 進。`is_unsigned` なら符号なしで読む)。 */
+void ksn_rt_diag_panic_num(const char *msg, size_t n, long long v, int is_unsigned) {
     char num[32];
     if (is_unsigned) {
         snprintf(num, sizeof num, ": %llu", (unsigned long long)v);
     } else {
         snprintf(num, sizeof num, ": %lld", v);
     }
-    ksn_rt_diag_panic2(msg, num);
+    ksn_rt_diag_put(msg, n);
+    ksn_rt_diag_panic2("", num);
 }
 
 void ksn_rt_diag_panic_index(unsigned long long len, unsigned long long ix) {
