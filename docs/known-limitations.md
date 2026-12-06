@@ -54,7 +54,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## 外の道具 (`--untrusted-toolchain`)
 
-ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) は、旗 `--untrusted-toolchain` を付けた `ksn build`・`ksn kir --native/--llvm`・`ksn test --both` だけが読みます。旗なしで設定されていれば E9044 で止まります (機械の移行はありません。旗を足すか変数を外してください)。旗なしの `ksn build --release` は組み込みの LLVM・lld・実行時のビットコードだけを使うので、それらを持たない ksn (`--no-default-features` のビルド) ではリリースを作れず E9040 になります。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドで sysroot を上書きするときは常に旗が要ります。wasm32 は外の `wasm-ld` を使いますが、成果物は信頼しない扱いなので旗なしでも作れます。
+ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) は、旗 `--untrusted-toolchain` を付けた `ksn build`・`ksn kir --native/--llvm`・`ksn test --both` だけが読みます。旗なしで設定されていれば E9044 で止まります (機械の移行はありません。旗を足すか変数を外してください)。旗なしの `ksn build --release` は組み込みの LLVM・lld・実行時のビットコードだけを使うので、それらを持たない ksn (`--no-default-features` のビルド) ではリリースを作れず E9040 になります。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドで sysroot を上書きするときは常に旗が要ります。標準ライブラリの場所 `KSN_STDLIB` も、中身が ksn に埋め込んだ標準ライブラリと違えば同じ扱いで、旗なしなら E9044 になります (同じ中身を指すだけなら止まりません)。wasm32 は外の `wasm-ld` を使いますが、成果物は信頼しない扱いなので旗なしでも作れます。
 
 ## 配列の写し
 
@@ -98,6 +98,6 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## 資源の漏れなし (G11) の範囲
 
-- std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) は、検査器がすべての経路で消費する関数 (`close`・`wait` など) にちょうど 1 回渡ることを求めます。記述子が漏れないことは、Linux の VM とネイティブで記述子の上限を 40 にした繰り返しの試験で確かめています。Windows では確かめていません。
+- std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) は、検査器がすべての経路で消費する関数 (`close`・`wait` など) にちょうど 1 回渡ることを求めます。記述子が漏れないことは、記述子を持つ取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream の接続・Child・Command) について、Linux の VM とネイティブで記述子の上限を 40 にした繰り返しの試験で確かめています。JoinHandle (スレッド) と、TlsAcceptor・TlsStream が持つ OpenSSL の記憶は記述子に出ないので試験が無く、標準ライブラリの公理 (消費する関数が解放すること) にだけ依ります。Windows では確かめていません。
 - panic・102・`std.process.exit`・abort で終わる経路では、close も子の wait も走りません。記述子は OS がプロセスの終わりに回収しますが、待たれない子・TLS の close_notify・fsync は残りません。止まらない経路で持ち続ける取っ手、Stdin・Stdout・Stderr、全権の印のパッケージと extern が返す取っ手も対象の外です。
 - VM の `std.thread` は 1 本の OS スレッドの上の協調で動き、`accept`・`read` などの待つ入出力の中では他のスレッドへ切り替わりません。同じプロセスのスレッドを相手に待つ入出力 (片方のスレッドで `accept`、もう片方で `connect` など) は止まったままになります (木走査でも同じ形が止まります)。`ksn build` のネイティブでは動きます。

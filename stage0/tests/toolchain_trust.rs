@@ -145,3 +145,68 @@ fn the_flag_reads_the_tool_env_and_changes_the_build_key() {
     assert!(hit(&o), "{}", text(&o.stdout));
     let _ = fs::remove_dir_all(&cache);
 }
+
+const TOOLS: [&str; 7] = ["KSN_CLANG", "KSN_CLANG_ARGS", "KSN_CODEGEN", "KSN_LINKER", "KSN_SYSROOT", "KSN_WASM_LD", "KSN_THREAD_MAIN"];
+
+/// `ksn kir --native` の実行体のキャッシュ (`target/kir-native/<hash>`) も、旗と外の道具の環境変数を鍵に入れる
+/// (段 1c の検証の直し: 旗ありの回に外の道具で作った実行体を、旗なしの回が同じ鍵で使っていた)。
+#[test]
+fn kir_native_cache_key_includes_the_flag() {
+    let t = Tmp::new("tc_kir_native", "fn t.f() -> u64 uses [] panics never\n    7u64\nend t.f\n");
+    for extra in [&[FLAG][..], &[][..]] {
+        let mut c = Command::new(exe());
+        c.args(["kir", "t.f", "--native"]).args(extra).current_dir(&t.0);
+        for n in TOOLS {
+            c.env_remove(n);
+        }
+        let o = c.output().unwrap();
+        assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", extra, text(&o.stdout), text(&o.stderr));
+    }
+    let exes: Vec<_> = fs::read_dir(t.0.join("target").join("kir-native"))
+        .unwrap()
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().contains('.') || e.file_name().to_string_lossy().ends_with(".exe"))
+        .collect();
+    assert_eq!(exes.len(), 2, "旗の有無で別の実行体になる: {:?}", exes.iter().map(|e| e.file_name()).collect::<Vec<_>>());
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            copy_tree(&p, &to.join(e.file_name()));
+        } else {
+            fs::copy(&p, to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// `KSN_STDLIB` が埋め込みと中身の違う標準ライブラリを指すと、旗なしの build・kir --native・test --both は E9044
+/// (段 1c の検証の直し: 差し替えた std で作った成果物が `trusted = true` だった)。同じ中身 (spec/stdlib) を指すだけなら通る。
+#[test]
+fn a_replaced_stdlib_is_e9044_without_the_flag() {
+    let t = hello("tc_stdlib");
+    let cache = t.0.join("cache");
+    let same = root().join("spec").join("stdlib");
+    let o = build(&t, &cache, &["--release"], &[("KSN_STDLIB", same.to_str().unwrap())]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(trust(&t, "release"), "trusted = true\n");
+    let alt = t.0.join("altstd");
+    copy_tree(&same, &alt);
+    let sig = alt.join("core").join("num.sig");
+    let mut s = fs::read_to_string(&sig).unwrap();
+    s.push('\n');
+    fs::write(&sig, s).unwrap();
+    let _ = fs::remove_dir_all(t.0.join("target"));
+    let o = build(&t, &cache, &["--release"], &[("KSN_STDLIB", alt.to_str().unwrap())]);
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), err);
+    assert!(err.contains("E9044") && err.contains("KSN_STDLIB") && err.contains(FLAG), "{}", err);
+    assert!(!t.0.join("target").exists(), "E9044 では何も作らない");
+    for args in [&["kir", "t.main", "--native"][..], &["test", "--both"][..]] {
+        let o = Command::new(exe()).args(args).current_dir(&t.0).env("KSN_STDLIB", &alt).output().unwrap();
+        assert!(o.status.code() == Some(1) && text(&o.stderr).contains("E9044"), "{:?}: {}", args, text(&o.stderr));
+    }
+    let _ = fs::remove_dir_all(&cache);
+}

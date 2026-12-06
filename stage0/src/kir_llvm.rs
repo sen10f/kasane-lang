@@ -1047,7 +1047,8 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         "declare void @ksn_rt_diag_abort() noreturn".to_string(),
         "declare void @ksn_rt_diag_panic(ptr) noreturn".to_string(),
         "declare void @ksn_rt_diag_panic2(ptr, ptr) noreturn".to_string(),
-        "declare void @ksn_rt_diag_panic_num(ptr, i64, i32) noreturn".to_string(),
+        format!("declare void @ksn_rt_diag_panic_n(ptr, {sz}) noreturn"),
+        format!("declare void @ksn_rt_diag_panic_num(ptr, {sz}, i64, i32) noreturn"),
         "declare void @ksn_rt_diag_panic_index(i64, i64) noreturn".to_string(),
         "declare i32 @printf(ptr, ...)".to_string(),
         "declare void @exit(i32) noreturn".to_string(),
@@ -2748,14 +2749,16 @@ impl<'a> Fe<'a> {
                         };
                         vals = format!(", i64 {}, i32 {}", x, if vt.signed() { 0 } else { 1 });
                     }
+                    // 長さを渡す: 文言は利用者の文字列リテラルで `\0` を含みうる (strlen で測ると VM と食い違う)。
+                    let len = format!(", {} {}", size_ty(), fmt.len());
                     let g = format!("ksn.pm.{}.{}", self.fi, i.dst);
                     self.cx.globals.push_str(&str_const(&g, &format!("{}\0", fmt)));
                     self.n += 1;
                     let (p, k) = (format!("p{}", self.n), format!("c{}", self.n));
                     self.line(format!("br label %{}", p));
                     self.label(&p);
-                    let f = if vals.is_empty() { "ksn_rt_diag_panic" } else { "ksn_rt_diag_panic_num" };
-                    self.line(format!("call void @{}(ptr @{}{})", f, g, vals));
+                    let f = if vals.is_empty() { "ksn_rt_diag_panic_n" } else { "ksn_rt_diag_panic_num" };
+                    self.line(format!("call void @{}(ptr @{}{}{})", f, g, len, vals));
                     self.line("unreachable".into());
                     self.label(&k);
                     Ok(())

@@ -5825,6 +5825,14 @@ fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
             let err = text(&o.stderr);
             assert!(!err.contains("panicked"), "{} {:?}: {}", name, args, err);
             assert_eq!(o.status.code(), Some(0), "{} {:?}: {}{}", name, args, text(&o.stdout), err);
+            if args[0] == "run" {
+                assert_eq!(text(&o.stdout), "ok\n", "{}", name);
+            }
         }
+        // build も内部 panic していた。--release は退避せず E9040 で止まる (下ろせない理由つき)。
+        let o = run(&["build", "--release"], &t.0);
+        let out = text(&o.stdout) + &text(&o.stderr);
+        assert!(!out.contains("panicked"), "{}: {}", name, out);
+        assert!(o.status.code() == Some(1) && out.contains("E9040"), "{}: {}", name, out);
     }
 }

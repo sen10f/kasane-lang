@@ -292,16 +292,18 @@ pub fn run_under_fd_limit(prog: &str, args: &[&str], cwd: &Path) -> Output {
     Command::new("sh").arg("-c").arg(format!("ulimit -n {} && exec \"$0\" \"$@\"", FD_LIMIT)).arg(prog).args(args).current_dir(cwd).output().unwrap()
 }
 
-/// G11: `src` を VM (`ksn run`) で記述子の上限の下で走らせ、0 で終わり標準出力が `want` で終わることを確かめて、標準出力を返す。
+/// G11: `src` を VM (`ksn run --engine=vm`。木走査への退避は失敗) で記述子の上限の下で走らせ、0 で終わり標準出力が `want` で
+/// 終わることを確かめて、標準出力を返す。
 #[cfg(unix)]
 pub fn vm_without_descriptor_leak(name: &str, src: &str, args: &[&str], want: &str) -> String {
     let t = Tmp::new(&format!("{}_vm", name), src);
-    let mut a = vec!["run"];
+    let mut a = vec!["run", "--engine=vm"];
     if !args.is_empty() {
         a.push("--");
         a.extend(args);
     }
     let o = run_under_fd_limit(exe(), &a, &t.0);
+    assert!(!text(&o.stderr).contains("vm engine skipped"), "VM が退避した: {}", text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "VM (ulimit -n {}): {}{}", FD_LIMIT, text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).ends_with(want), "VM: {}", text(&o.stdout));
     text(&o.stdout)

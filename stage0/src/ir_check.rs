@@ -1,9 +1,11 @@
 //! 出した LLVM IR の検査 (段 1c の IR、設計_信頼の変換.md 4.1)。`kir_llvm::emit_with_attrs` の最後の文面に毎回かける。
 //! 違反は処理系の不具合なので E9042 で止める (debug でも退避しない)。規則:
-//! - `c"…"` とコメントの外に、未定義の動作を約束する印 (`nsw`・`nuw`・`exact`・`inbounds`・`undef`・`poison`) が無い。
+//! - `c"…"` とコメントの外に、未定義の動作・poison を約束する印 (`nsw`・`nuw`・`exact`・`inbounds`・`undef`・`poison`・`nusw`・`inrange`・
+//!   `nneg`・`disjoint`・`samesign`・浮動小数の旗) と、検算していない属性 (`noalias`・`readonly`・`nonnull`・`dereferenceable`・`noundef`・`memory(..)`) が無い。
 //! - 飽和しない浮動小数→整数の変換の命令 (`fptosi`・`fptoui`) が無い (変換は `llvm.fpto?i.sat` の呼び出し)。
-//! - 整数の除算・剰余の除数は、正の定数か、同じ関数で先に `icmp` に掛けた値 (0 の検査の分岐の後) か、`select` の値。
-//! - シフトの量は、幅未満の定数か `urem` の値 (`zext`・`trunc`・`add x, 0` を辿る)。
+//! - 整数の除算・剰余の除数は、正の定数か、同じ関数で先に `icmp eq|ne v, 0` に掛けた値 (符号つきは `icmp eq|ne v, -1` にも。
+//!   INT_MIN / -1 の溢れ) か、`select` の値。
+//! - シフトの量は、幅未満の定数か、法が幅以下の定数の `urem` の値 (`zext`・`trunc`・`add x, 0` を辿る)。
 //! - すべての define が `null_pointer_is_valid` を持つ。
 //! - declare の名前は、固定の実行時の名前 (`ksn_`・`llvm.` で始まる名前と下の libc の一覧) か、Module の extern の表の名前。
 //!
@@ -23,7 +25,12 @@ const LIBC: &[&str] = &[
     "strtoull", "swapcontext", "write",
 ];
 
-const BAD_WORDS: &[&str] = &["nsw", "nuw", "exact", "inbounds", "undef", "poison"];
+/// 未定義の動作・poison を約束する印 (LLVM 20 の整数・GEP・浮動小数の旗) と、検算していない引数・関数の属性 (A1: 属性は FnFacts の nounwind だけ。
+/// strip_attrs の一覧と同じ)。
+const BAD_WORDS: &[&str] = &[
+    "nsw", "nuw", "exact", "inbounds", "undef", "poison", "nusw", "inrange", "nneg", "disjoint", "samesign", "nnan", "ninf", "nsz", "arcp", "contract",
+    "afn", "reassoc", "fast", "noalias", "readonly", "nonnull", "dereferenceable", "noundef", "memory",
+];
 
 /// 文字列 (`c"…"`・`"…"`) の中身とコメント (`;` から行末) を除いた行。
 fn code_of(line: &str) -> String {
@@ -135,25 +142,43 @@ pub fn check(ir: &str, externs: &HashSet<String>) -> Result<(), String> {
         match op.as_str() {
             "fptosi" | "fptoui" => bad(format!("`{}` (use llvm.{}.sat)", op, op)),
             "icmp" => {
-                for a in args.iter().flat_map(|a| a.split_whitespace()) {
-                    if a.starts_with('%') {
-                        tested.insert(a.to_string());
+                // 数えるのは `icmp eq|ne <ty> %v, 0` (0 の検査) と `icmp eq|ne <ty> %v, -1` (INT_MIN / -1 の検査) だけ。
+                let first: Vec<&str> = args.first().map(|a| a.split_whitespace().collect()).unwrap_or_default();
+                if let ([pred, .., v], Some(k)) = (first.as_slice(), args.get(1)) {
+                    if matches!(*pred, "eq" | "ne") && v.starts_with('%') && (k == "0" || k == "-1") {
+                        tested.insert(format!("{}={}", v, k));
                     }
                 }
             }
             "sdiv" | "udiv" | "srem" | "urem" => {
                 let d = args.get(1).map(String::as_str).unwrap_or("");
-                let ok = d.parse::<i128>().is_ok_and(|v| v > 0) || (d.starts_with('%') && (tested.contains(d) || origin(&defs, d).as_deref() == Some("select")));
+                // 符号つきは 0 に加えて -1 (INT_MIN / -1 の溢れ) も確かめた値に限る。
+                let signed = op.starts_with('s');
+                let tested_ok = tested.contains(&format!("{}=0", d)) && (!signed || tested.contains(&format!("{}=-1", d)));
+                let ok = d.parse::<i128>().is_ok_and(|v| v > 0) || (d.starts_with('%') && (tested_ok || origin(&defs, d).as_deref() == Some("select")));
                 if !ok {
-                    bad(format!("divisor `{}` is neither a positive constant, a tested value, nor a select", d));
+                    bad(format!("divisor `{}` is neither a positive constant, a value tested against 0 (and -1 when signed), nor a select", d));
                 }
             }
             "shl" | "lshr" | "ashr" => {
                 let width: u32 = code.split_whitespace().find_map(|w| w.strip_prefix('i').and_then(|b| b.parse().ok())).unwrap_or(0);
                 let a = args.get(1).map(String::as_str).unwrap_or("");
-                let ok = a.parse::<u32>().is_ok_and(|v| v < width) || (a.starts_with('%') && origin(&defs, a).as_deref() == Some("urem"));
+                // urem の法は幅以下の正の定数 (量は法未満になる)。
+                let urem_ok = || {
+                    let mut v = a.to_string();
+                    for _ in 0..8 {
+                        let (o, xs) = defs.get(&v)?;
+                        if o == "urem" {
+                            return Some(xs.get(1)?.parse::<u32>().is_ok_and(|m| m > 0 && m <= width));
+                        }
+                        v = xs.first()?.clone();
+                    }
+                    None
+                };
+                let ok = a.parse::<u32>().is_ok_and(|v| v < width)
+                    || (a.starts_with('%') && origin(&defs, a).as_deref() == Some("urem") && urem_ok() == Some(true));
                 if !ok {
-                    bad(format!("shift amount `{}` is neither a constant below {} nor a urem", a, width));
+                    bad(format!("shift amount `{}` is neither a constant below {} nor a urem by at most {}", a, width, width));
                 }
             }
             _ => {}
@@ -207,5 +232,32 @@ mod tests {
         assert!(check("declare double @cbrt(double)\n", &HashSet::from(["cbrt".to_string()])).is_ok());
         // 違反の文面は E9042
         assert!(ok("  %x = add nuw i64 %a, %b\n").unwrap_err().starts_with("E9042"));
+    }
+
+    #[test]
+    fn rules_are_not_satisfied_by_unrelated_tests_and_cover_llvm20_flags() {
+        // 0 の検査でない icmp は除数の検査に数えない
+        assert!(ok("  %c = icmp slt i64 %b, 10\n  %x = udiv i64 %a, %b\n").is_err());
+        // 符号つきは -1 の検査 (INT_MIN / -1) も要る
+        assert!(ok("  %z = icmp eq i64 %b, 0\n  %x = sdiv i64 %a, %b\n").is_err());
+        assert!(ok("  %z = icmp eq i64 %b, 0\n  %n = icmp eq i64 %b, -1\n  %x = srem i64 %a, %b\n").is_ok());
+        // urem の法は幅以下
+        assert!(ok("  %r = urem i64 %b, 100\n  %x = shl i64 %a, %r\n").is_err());
+        assert!(ok("  %r = urem i64 %b, 64\n  %x = shl i64 %a, %r\n").is_ok());
+        // LLVM 20 の poison の印と、検算していない属性
+        for l in [
+            "  %x = zext nneg i32 %a to i64\n",
+            "  %x = or disjoint i64 %a, %b\n",
+            "  %x = icmp samesign ult i64 %a, %b\n",
+            "  %x = getelementptr nusw i8, ptr null, i64 1\n",
+            "  %x = fadd fast double 1.0, 2.0\n",
+            "  %x = fmul nnan double 1.0, 2.0\n",
+            "  %x = call i64 @g(ptr noalias %p)\n",
+            "  %x = call i64 @g(ptr nonnull dereferenceable(8) %p)\n",
+        ] {
+            assert!(ok(l).is_err(), "{}", l);
+        }
+        assert!(check("define internal i64 @f(ptr noundef %p) nounwind null_pointer_is_valid {\nentry:\n  ret i64 0\n}\n", &HashSet::new()).is_err());
+        assert!(check("define internal i64 @f(ptr %p) nounwind memory(read) null_pointer_is_valid {\nentry:\n  ret i64 0\n}\n", &HashSet::new()).is_err());
     }
 }

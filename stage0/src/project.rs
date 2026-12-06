@@ -1433,6 +1433,29 @@ pub fn stdlib_dir() -> PathBuf {
     embedded_stdlib_dir().unwrap_or(rel)
 }
 
+/// `dir` の標準ライブラリ (読み込む `.sig`・`.ksnl`・`.ksnh`) が、実行体に埋め込んだもの (`assets::STDLIB`) とバイト列まで同じか
+/// (段 1c の U1: `KSN_STDLIB` で差し替えた標準ライブラリは外の道具と同じ扱い)。
+pub fn stdlib_matches_embedded(dir: &Path) -> bool {
+    let mut want: std::collections::HashMap<String, &[u8]> = std::collections::HashMap::new();
+    let mut b = crate::assets::STDLIB;
+    while b.len() >= 12 {
+        let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
+        let rel = String::from_utf8_lossy(&b[4..4 + n]).to_string();
+        let m = u64::from_le_bytes(b[4 + n..12 + n].try_into().unwrap()) as usize;
+        if [".sig", ".ksnl", ".ksnh"].iter().any(|e| rel.ends_with(e)) {
+            want.insert(rel, &b[12 + n..12 + n + m]);
+        }
+        b = &b[12 + n + m..];
+    }
+    let mut have = vec![];
+    walk_files(dir, &["sig", "ksnl", "ksnh"], &mut have);
+    have.len() == want.len()
+        && have.iter().all(|p| {
+            let rel = p.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            want.get(&rel).is_some_and(|w| fs::read(p).is_ok_and(|d| d == *w))
+        })
+}
+
 /// 実行体に埋め込んだ標準ライブラリの宣言 (`assets::STDLIB`) を、キャッシュの場所 (`KSN_CACHE_DIR` > `~/.cache/ksn` > 一時) の
 /// `stdlib-<実行体の識別子>/` に展開してその場所を返す (1 度だけ。展開済みなら再利用する)。ディスクに `spec/stdlib` があるときは使われない。
 fn embedded_stdlib_dir() -> Option<PathBuf> {

@@ -125,3 +125,12 @@ fn test_engine_both_still_counts_vm_skips() {
     assert_eq!(code, Some(0), "out: {}\nerr: {}", out, err);
     assert!(out.contains("compared tree walker with vm: 1 (vm skipped 1)"), "{}", out);
 }
+
+/// G11 の記述子の試験の VM の側 (common の vm_without_descriptor_leak) は、木走査への退避を受け入れない (段 1c の検証の直し)。
+/// 受け入れると、VM に下ろせなくなる退行で、試験が木走査の記述子の扱いだけを見て通ってしまう。
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "VM")]
+fn descriptor_leak_helper_does_not_accept_a_tree_walker_fallback() {
+    vm_without_descriptor_leak("vmfb_fd", &main_calls_spin(), &[], "ran\n");
+}
