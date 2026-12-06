@@ -183,6 +183,34 @@ fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
     assert_eq!((vm.status.code(), text(&vm.stdout)), (Some(0), "one\n".to_string()), "{}", text(&vm.stderr));
 }
 
+/// CK の続き: 木走査が 8 と数える太い参照 (`&str`・`&[T]`。KIR は 16) と、木走査が整列を 8 にする i128・u128 を欄に持つ型
+/// (KIR は 16 に揃える) も、検査時と実行時で size_of が違う。`10 / (<KIR の大きさ> - size_of::<T>())` は切では検査を通って
+/// 実行時に 0 除算の 101 になる。constsize では E4024 にする。細い参照 (`&u64`) は今どおり評価する。
+#[test]
+fn constsize_rejects_fat_refs_and_128_bit_fields() {
+    let src = |k: u32, ty: &str| {
+        format!(
+            "const t.D: usize = 10usize / ({}usize - core.mem.size_of::<{}>())\n\ntype t.P\n    a: u8\n    b: u128\nend t.P\n\n\
+             fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    if t.D == 1usize {{\n        std.io.print_line(\"one\")?\n    }}\n    Ok(())\nend t.main\n",
+            k, ty
+        )
+    };
+    let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
+    for (i, (k, ty)) in [(16, "&str"), (16, "&[u8]"), (24, "(&str, u64)"), (32, "t.P"), (32, "(u8, u128)")].into_iter().enumerate() {
+        let t = Tmp::new(&format!("constsize_fat{}", i), &src(k, ty));
+        let vm = run(&["run"], &t.0);
+        assert_eq!(vm.status.code(), Some(101), "{}: 実行時の大きさが {} でない: {}{}", ty, k, text(&vm.stdout), text(&vm.stderr));
+        let o = run_with_env(&["check", "--json"], &t.0, &env);
+        let out = text(&o.stdout);
+        assert!(o.status.code() == Some(1) && out.contains("\"code\": \"E4024\""), "{}: {}", ty, out);
+    }
+    let t = Tmp::new("constsize_thin", &src(16, "&u64"));
+    let o = run_with_env(&["check", "--json"], &t.0, &env);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    let vm = run_with_env(&["run"], &t.0, &env);
+    assert_eq!((vm.status.code(), text(&vm.stdout)), (Some(0), "one\n".to_string()), "{}", text(&vm.stderr));
+}
+
 #[test]
 fn float_min_and_max_order_signed_zeros_and_skip_nan_in_every_engine() {
     // 意味の基準 N2: min・max は minimumNumber・maximumNumber (-0 < +0、NaN は他方)。定数 (畳み込み) と実行時の値、f64 と f32。

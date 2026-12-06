@@ -2327,12 +2327,25 @@ impl Interp {
 
 /// 型 V の大きさ (バイト)。ネイティブ生成の `kir::size_of` と同じ値を返す。
 /// プリミティブ・ポインタ・参照・usize/isize・`()`・配列・タプル・`layout c` 構造体に対応。
-/// `size_of_ty` の値が KIR の `kir::size_of` と一致すると言える型か (段 1b の CK)。基本型・参照・ポインタ・ユニット・
+/// `size_of_ty` の値が KIR の `kir::size_of` と一致すると言える型か (段 1b の CK)。基本型・細い参照とポインタ・ユニット・
 /// それらの配列とタプル・総称でない構造体 (欄も同じ条件) だけ。列挙型・Option・Result・総称の型は木走査の大きさが違う。
+/// 太い参照・ポインタ (`&str`・`&[T]`・`&dyn Tr`) は木走査が 8・KIR が 16 で、i128・u128 は木走査の整列が 8・KIR が 16 なので
+/// (欄に持つ構造体とタプルの大きさが違う) どちらも外す。
 // shortcut: 一致を保証できない型を評価しない (fail-closed)。size_of_ty を kir::size_of から引けるようにしたら外す。
 fn size_agrees(p: &Program, t: &V) -> bool {
     match tag(t).as_str() {
-        "prim" | "ptr" | "ref" | "unit" => true,
+        "prim" => !matches!(st(tel(t, 1)).as_str(), "i128" | "u128" | "str"),
+        "unit" => true,
+        // 指す先が大きさの決まった型のときだけ細い (str・slice・dyn は太い)。
+        "ptr" | "ref" => {
+            let to = tel(t, 2);
+            match tag(to).as_str() {
+                "prim" => st(tel(to, 1)) != "str",
+                "array" | "tuple" | "unit" | "ptr" | "ref" => true,
+                "named" => p.types.contains_key(&resolve_fqn(p, &st(tel(to, 1)))),
+                _ => false,
+            }
+        }
         "array" => size_agrees(p, tel(t, 1)),
         "tuple" => items(tel(t, 1)).iter().all(|f| size_agrees(p, f)),
         "named" => {
