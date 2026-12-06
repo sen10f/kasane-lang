@@ -3,7 +3,7 @@ version = 2
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:6e5999c6bc20279ec1c31125723dec7c91b1e764a76b98393da797f00ab281a4"
+hash = "sha256:46b2d857946c911079a92f3567b4be00ef96af8e14869b7bc9d52d448e015669"
 deps = ["ui_event"]
 unsafe_modules = []
 [[package.api]]
@@ -163,7 +163,7 @@ fqn = "ui.render.GpuCtx.finish"
 sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.png_write"
-sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.readback"
 sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub"
@@ -332,10 +332,10 @@ fqn = "ui.text.break_lines"
 sig = "fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.text.line_height"
-sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics never pub"
+sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub"
 [[package.api]]
 fqn = "ui.text.measure"
-sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [] panics may pub"
+sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs] panics may pub"
 [[package.api]]
 fqn = "ui.text.measure_wrapped"
 sig = "fn ui.text.measure_wrapped(advances: &[f32], classes: &[ui.text.BreakClass], line_height: f32, width: f32, out: &mut [ui.text.Line]) -> (f32, f32) uses [] panics never pub"
@@ -344,7 +344,7 @@ fqn = "ui.text.pack_atlas"
 sig = "fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [ui.text.AtlasCell]) -> bool uses [] panics never pub"
 [[package.api]]
 fqn = "ui.text.shape_text"
-sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [] panics never pub"
+sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs] panics never pub"
 [[package.api]]
 fqn = "ui.text.zero_glyph"
 sig = "fn ui.text.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub"
