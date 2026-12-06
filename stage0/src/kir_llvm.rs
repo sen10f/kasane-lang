@@ -15,7 +15,7 @@
 //!   (`kir::show_value`) が行うので、`--run` と同じ表示になる。
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::fmath::{self, Ops};
 use crate::kir::{
@@ -1199,6 +1199,22 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     if is_windows(target) {
         out = windows_shims(&out);
     }
+    // 手書きの define (実行時の補助・入口・panic の文言) にも `null_pointer_is_valid` を付ける (段 1c の IR)。
+    if out.lines().any(|l| l.starts_with("define ") && !l.contains("null_pointer_is_valid")) {
+        out = out
+            .lines()
+            .map(|l| match l.strip_suffix(" {") {
+                Some(head) if l.starts_with("define ") && !l.contains("null_pointer_is_valid") => format!("{} null_pointer_is_valid {{\n", head),
+                _ => format!("{}\n", l),
+            })
+            .collect();
+    }
+    // 試験用: 違反を 1 つ混ぜて E9042 の道を確かめる (feature `test-hooks` だけ)。
+    if cfg!(feature = "test-hooks") && std::env::var_os("KSN_IR_CHECK_INJECT").is_some() {
+        out.push_str("define internal i64 @ksn.ir_check_inject(i64 %a) nounwind null_pointer_is_valid {\nentry:\n  %x = add nsw i64 %a, 1\n  ret i64 %x\n}\n");
+    }
+    let externs: HashSet<String> = extern_links.values().cloned().collect();
+    crate::ir_check::check(&out, &externs)?;
     Ok(out)
 }
 
@@ -2323,6 +2339,9 @@ impl<'a> Fe<'a> {
                 Aop::Div | Aop::Rem => {
                     let z = self.t(format!("icmp eq {} {}, 0", t, y));
                     self.trap(&z, if op == Aop::Div { "div0" } else { "rem0" });
+                    // 除数が畳み込みで 0 以下の定数になったときは、trap の後でも定数のまま割らず select を通す
+                    // (出した IR の検査: 除数は正の定数・検査した値・select の値のどれか)。
+                    let y = if y.parse::<i128>().is_ok_and(|v| v <= 0) { self.t(format!("select i1 {}, {} 1, {} {}", z, t, t, y)) } else { y };
                     if ty.signed() {
                         let m = self.t(format!("icmp eq {} {}, {}", t, x, int_lit(ty, ty.min())));
                         let n1 = self.t(format!("icmp eq {} {}, -1", t, y));

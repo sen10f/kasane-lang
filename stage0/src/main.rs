@@ -36,6 +36,7 @@ mod kir_cabi;
 mod kir_llvm;
 #[cfg(feature = "embedded-llvm")]
 mod embed_llvm;
+mod ir_check;
 mod kir_lower;
 mod kir_opt;
 mod kir_suspend;

@@ -5963,6 +5963,14 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     if native.is_ok() && !reused {
         store_artifact(&cdir, &key, &exe);
     }
+    // 出した IR の検査の違反 (E9042) は処理系の不具合: debug でもバンドルへ退避せずに止める (段 1c の IR)。
+    if let Err(why) = &native {
+        if why.starts_with("E9042") {
+            let _ = fs::remove_dir_all(&out);
+            eprintln!("ksn: {}", why);
+            return 1;
+        }
+    }
     if !runs_here {
         // 対象が今の機械でないときは、バンドル (ホストの ksn) で退避できない。作れなければ理由を出して失敗する。
         return match native {
