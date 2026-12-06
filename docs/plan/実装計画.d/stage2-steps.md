@@ -479,6 +479,8 @@
 
 ### 6.1 承認を求めるもの
 
+Q14〜Q21 は 2026-12-06 に利用者がすべて推奨どおりに承認した (docs/decisions/README.md の 4 章)。
+
 | 番号 | 項目 | 推奨 | 止めている作業 |
 |---|---|---|---|
 | Q14 | std.display の C (ui の 1,208 行と SDL3・wgpu-native・FreeType・HarfBuzz) を std に移すと、処理系の C ランタイムと信頼の土台が大きくなる。利用者の決定 (std に移す) と信頼の変換 5.7 (C ランタイムを縮める) の推奨がぶつかり、外部ライブラリの扱い (今は build.sh が wgpu-native を取り寄せる) と VM での呼び方の推奨も無い | display_rt.c という別の埋め込みの単位にし、io.display を使うプログラムだけに書き出す。5.7 の表と信頼の土台の表に行を足し、ライブラリは利用者の系の共有ライブラリを名前で引いて証明書の前提に名前と版で載せる (std.tls の libssl.so.3 と同じ形)。ksn は取り寄せない。VM は ksn が書き出した共有ライブラリを dlopen する (VM で io.display を Unsupported にする代案は、ksn run の既定が VM で ui の test --both がフル検証に入るので、利用者の決定と食い違う) | EF16 (下調べと表は進める) |
