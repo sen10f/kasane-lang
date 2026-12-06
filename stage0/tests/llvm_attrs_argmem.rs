@@ -24,6 +24,27 @@ fn tuple_with_ref_param_is_not_argmem_release_matches_interp() {
     }
 }
 
+/// 段 1c の A1: 属性は構成上の事実 (nounwind) だけ。検算できない noalias・readonly・nonnull・dereferenceable・memory(..) は、
+/// 利用者の関数にも std の関数にも付けない (前は名前の前置き・型名・純粋域の推定から付けていた)。
+#[test]
+fn emitted_ir_has_no_unverified_attributes() {
+    for name in ["argmem_tuple_ref", "vec_noalias"] {
+        let src = std::fs::read_to_string(root().join(format!("stage0/tests/data/llvm_attrs/{}.ksnl", name))).unwrap();
+        let t = Tmp::new(&format!("a1_attrs_{}", name), &src);
+        let ll = t.0.join("out.ll");
+        let o = run(&["build", "--release", "--emit-llvm", ll.to_str().unwrap()], &t.0);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+        let ir = std::fs::read_to_string(&ll).unwrap();
+        let defines: Vec<&str> = ir.lines().filter(|l| l.starts_with("define")).collect();
+        assert!(defines.iter().any(|l| l.contains("k.t.")), "利用者の関数の define が無い: {:?}", defines);
+        for l in &defines {
+            for bad in [" noalias ", " readonly ", " nonnull ", "dereferenceable(", "memory("] {
+                assert!(!l.contains(bad), "{}: {} が付いている: {}", name, bad.trim(), l);
+            }
+        }
+    }
+}
+
 /// `&mut Vec` / `&Vec` の引数への `noalias` (ヘッダだけ。データの確保は別) が、`push` による再確保を含む更新でも release で正しい。
 #[test]
 fn vec_header_noalias_release_matches_interp() {

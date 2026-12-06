@@ -14,7 +14,6 @@
 //! - 入口 `main` は引数を 16 進の語 (下位・上位) で受け取り、結果も 16 進の 2 語で標準出力の最後に出す (前に制御文字 `\x01` を付ける。プログラム自身の出力と区別するため)。表示は呼び出し側
 //!   (`kir::show_value`) が行うので、`--run` と同じ表示になる。
 
-use crate::kir::Pointee;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -506,8 +505,6 @@ const PANICS: [(&str, &str); 8] = [
 ];
 
 struct Ctx {
-    /// 純粋域の関数のうち、メモリへの効果が引数の指す先だけと言い切れるもの → `memory(...)` の属性 (手順 4)。
-    mem_fx: HashMap<String, &'static str>,
     /// 呼び出しの輪に入らず、輪に入る関数も呼ばない関数 (「純粋域」) と、その呼び出し鎖の高さ (自分を含む)。深さの記録 (入口の検査と加算) を省き、呼び出し側が高さ分を先に検査する。
     pure_h: HashMap<String, (u64, u64)>,
     /// 呼び出しの輪に入る関数 → 輪の番号。輪の中の呼び出しは、深さを隠れた引数 (`.d` の複製) で渡す。
@@ -854,9 +851,8 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         crate::kir_cabi::Arch::X86_64
     };
     let pure_h0 = pure_region(m, entry);
-    let mem_fx = mem_effects(m, &pure_h0);
     let dscc0 = depth_sccs(m, &pure_h0);
-    let mut cx = Ctx { mem_fx, pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -3796,36 +3792,10 @@ impl<'a> Fe<'a> {
             texts[k] = std::mem::take(&mut self.body);
         }
         // 先頭 (静的な確保と深さの検査) と本体。
-        let ro = shared_ref_attrs_ok(f);
-        // `&mut T` の `noalias`: 標準ライブラリの関数 (`split_at_mut` など、1 つの確保から 2 つの参照を作る unsafe を含みうる) には付けない。
-        let mut_ok = ro && !(f.key.starts_with("std.") || f.key.starts_with("alloc.") || f.key.starts_with("core."));
-        let vrefs: Vec<u8> = {
-            let user = f.link.is_none() && !f.key.starts_with("std.") && !f.key.starts_with("alloc.") && !f.key.starts_with("core.") && !f.key.starts_with("ksn.") && f.ret != Ty::Ptr;
-            let v = if user { crate::kir::VEC_REFS.lock().unwrap().get(&f.key).cloned().unwrap_or_default() } else { vec![] };
-            // 生ポインタの引数 (印の無い `ptr`) や参照の引数が混じる関数、FFI・`core.ptr` を呼ぶ関数には付けない。
-            let plain = f.params().iter().enumerate().all(|(j, (_, t))| !matches!(t, Ty::Ptr | Ty::Ref(..)) || (*t == Ty::Ptr && v.get(j).copied().unwrap_or(0) != 0));
-            let calls_raw = f.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(&i.op, Op::Call { callee, .. } if callee.starts_with("core.ptr") || callee.starts_with("std.ffi"))));
-            if plain && !calls_raw { v } else { vec![] }
-        };
-        let params: Vec<String> = f
-            .params()
-            .iter()
-            .enumerate()
-            .map(|(j, (_, t))| match t {
-                Ty::Ptr if vrefs.get(j) == Some(&1) => format!("ptr noalias readonly nonnull %arg{}", j),
-                Ty::Ptr if vrefs.get(j) == Some(&2) => format!("ptr noalias nonnull %arg{}", j),
-                Ty::Ref(false, pt) if ro && !may_have_interior_mut(self.aggs, *pt) => match pointee_size(self.aggs, *pt) {
-                    Some(n) => format!("ptr noalias readonly nonnull dereferenceable({}) %arg{}", n, j),
-                    None => format!("ptr noalias readonly nonnull %arg{}", j),
-                },
-                Ty::Ref(true, pt) if mut_ok && !may_have_interior_mut(self.aggs, *pt) => match pointee_size(self.aggs, *pt) {
-                    Some(n) => format!("ptr noalias nonnull dereferenceable({}) %arg{}", n, j),
-                    None => format!("ptr noalias nonnull %arg{}", j),
-                },
-                _ => format!("{} %arg{}", lty(self.aggs, *t), j),
-            })
-            .collect();
-        let memattr = if bare && !self.slow && !kasane_base_inst(&f.key) { self.cx.mem_fx.get(&f.key).map(|a| format!("{} ", a)).unwrap_or_default() } else { String::new() };
+        // 属性は事実の表 (FnFacts) からだけ作る (段 1c の A1)。引数には属性を付けない。
+        let facts = FnFacts::of(f);
+        let params: Vec<String> = f.params().iter().enumerate().map(|(j, (_, t))| format!("{} %arg{}", lty(self.aggs, *t), j)).collect();
+        let memattr = facts.attrs();
         // `null-pointer-is-valid`: `core.ptr.read(null)` などの null 参照を、最適化で消える未定義動作にせず、実際の fault (SIGSEGV) にする。
         // Kasane で書いた基本メソッド (`alloc/vec.ksnl` / `alloc/string.ksnl` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
         // 再帰せず、呼び先も有界なので、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
@@ -3838,7 +3808,7 @@ impl<'a> Fe<'a> {
             Some(n) => ("define", format!(" \"wasm-export-name\"=\"{}\"", n)),
             None => ("define internal", String::new()),
         };
-        let mut s = format!("{} {} {}({}){} {} {}nounwind {}null_pointer_is_valid {{\nentry:\n", head, self.lt(f.ret), if self.slow { fname(&format!("{}.slow", f.key)) } else if self.dmode { fname(&format!("{}.d", f.key)) } else { fname(&f.key) }, if self.dmode { std::iter::once("i64 %depth".to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(", ") } else { params.join(", ") }, exp, inline, slow_attrs, if self.dmode { String::new() } else { memattr.clone() });
+        let mut s = format!("{} {} {}({}){} {} {}{}null_pointer_is_valid {{\nentry:\n", head, self.lt(f.ret), if self.slow { fname(&format!("{}.slow", f.key)) } else if self.dmode { fname(&format!("{}.d", f.key)) } else { fname(&f.key) }, if self.dmode { std::iter::once("i64 %depth".to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(", ") } else { params.join(", ") }, exp, inline, slow_attrs, memattr);
         s.push_str(&hoisted);
         s.push_str(&self.entry_allocas);
         if bare {
@@ -3927,131 +3897,23 @@ mod tests {
     }
 }
 
-/// 共有参照 `&T` の引数に `noalias readonly` を付けてよい関数か。
-/// 外部宣言・FFI・生ポインタを扱う関数 (`Ty::Ptr` の引数・戻り値・値を持つもの、`core.ptr` など) は付けない。
-fn shared_ref_attrs_ok(f: &Func) -> bool {
-    if f.link.is_some() || f.key.starts_with("core.ptr") || f.key.starts_with("std.ffi") || f.key.starts_with("ksn.") {
-        return false;
-    }
-    if f.ret == Ty::Ptr || f.params().iter().any(|(_, t)| *t == Ty::Ptr) {
-        return false;
-    }
-    // 本体に生ポインタの値・FFI 呼び出しがあれば付けない (`unsafe` の中は共有参照の規則の外)。
-    !f.blocks.iter().any(|b| b.insts.iter().any(|i| i.ty == Ty::Ptr || matches!(&i.op, Op::Call { callee, .. } if callee.starts_with("core.ptr") || callee.starts_with("std.ffi"))))
+/// 関数の属性の元になる事実 (段 1c の A1)。属性はここからだけ作る。
+/// 段 1c で載せるのは構成上の事実だけ: Kasane の関数は巻き戻さない (panic は終了コード 101 でプロセスを終える) ので `nounwind`。
+/// `noalias`・`readonly`・`nonnull`・`dereferenceable`・`memory(..)` は、名前や型名から推した事実で検算できないので載せない
+/// (前は関数名の前置き・型名の部分文字列・純粋域の推定から付けていた)。段 3・5 で検算した事実から足すときは、
+/// `strip_attrs` と tests/attr_diff.py (属性の有無で結果が変わらないことの差分試験) を関門にする。
+/// alloca・global の `align` は型の大きさから決まる構成上の事実で、それぞれの出力の所で付ける。
+struct FnFacts {
+    nounwind: bool,
 }
 
-/// `&T` の指す先に内部可変性 (別のスレッドや別の経路から共有のまま書き換わる可能性) が「あるかもしれない」か。
-/// 迷ったら真 (属性を付けない)。整数・浮動小数・bool と、それだけからなる構造体・タプル・配列だけが偽。
-fn may_have_interior_mut(aggs: &[AggDef], p: Pointee) -> bool {
-    fn ty_may(aggs: &[AggDef], t: Ty, depth: u32) -> bool {
-        if depth > 8 {
-            return true;
-        }
-        match t {
-            Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::I128 | Ty::Isize | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::U128 | Ty::Usize | Ty::F32 | Ty::F64 | Ty::Bool | Ty::Unit => false,
-            Ty::Agg(i) => agg_may(aggs, i, depth + 1),
-            _ => true,
-        }
+impl FnFacts {
+    fn of(_f: &Func) -> FnFacts {
+        FnFacts { nounwind: true }
     }
-    fn agg_may(aggs: &[AggDef], i: u32, depth: u32) -> bool {
-        let Some(a) = aggs.get(i as usize) else { return true };
-        let n = a.name.to_ascii_lowercase();
-        if ["atomic", "mutex", "rwlock", "cell", "chan", "sender", "receiver", "arc", "once", "lazy", "sync", "thread", "condvar", "barrier"].iter().any(|w| n.contains(w)) {
-            return true;
-        }
-        match &a.kind {
-            AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().any(|f| ty_may(aggs, f.ty, depth)),
-            AggKind::Array(t, _) => ty_may(aggs, *t, depth),
-            AggKind::Enum(_) => true,
-        }
-    }
-    match p {
-        Pointee::I8 | Pointee::I16 | Pointee::I32 | Pointee::I64 | Pointee::I128 | Pointee::Isize | Pointee::U8 | Pointee::U16 | Pointee::U32 | Pointee::U64 | Pointee::U128 | Pointee::Usize | Pointee::F32 | Pointee::F64 | Pointee::Bool => false,
-        Pointee::Agg(i) => agg_may(aggs, i, 0),
-        _ => true,
-    }
-}
 
-/// `&T` の指す先の大きさ (バイト)。分かるときだけ `dereferenceable` に使う。
-/// `align` は付けない: KIR の `load`/`store` は `align 1` で、参照が整列している保証が型に無い。
-fn pointee_size(aggs: &[AggDef], p: Pointee) -> Option<u32> {
-    Some(match p {
-        Pointee::I8 | Pointee::U8 | Pointee::Bool => 1,
-        Pointee::I16 | Pointee::U16 => 2,
-        Pointee::I32 | Pointee::U32 | Pointee::F32 => 4,
-        Pointee::I64 | Pointee::U64 | Pointee::F64 => 8,
-        Pointee::Isize | Pointee::Usize => (crate::ptrwidth::bits() / 8) as u32,
-        Pointee::I128 | Pointee::U128 => 16,
-        Pointee::Agg(i) => aggs.get(i as usize)?.size,
-        _ => return None,
-    })
-}
-
-
-/// 手順 4: 純粋域で `uses` が空・`panics never` の関数のうち、メモリへの効果が引数 (と自分の alloca) の指す先だけと言い切れるものに
-/// `memory(...)` の属性を返す。確保・静的領域・生ポインタ・IO・数学関数 (errno)・除算 (panic 経路) などが 1 つでもあれば載せない (迷えば付けない)。
-fn mem_effects(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<String, &'static str> {
-    fn go(m: &Module, idx: &HashMap<&str, usize>, pure_h: &HashMap<String, (u64, u64)>, k: usize, memo: &mut Vec<Option<Option<u8>>>) -> Option<u8> {
-        if let Some(r) = memo[k] {
-            return r;
-        }
-        memo[k] = Some(None);
-        let f = &m.funcs[k];
-        let mut lvl = Some(0u8);
-        if !pure_h.contains_key(&f.key) || !f.uses.is_empty() || f.may_panic || f.link.is_some() || kasane_base_inst(&f.key) || !shared_ref_attrs_ok(f) {
-            lvl = None;
-        }
-        if lvl.is_some() {
-            'o: for b in &f.blocks {
-                for i in &b.insts {
-                    let l = match &i.op {
-                        Op::Const(_) | Op::Cmp { .. } | Op::FArith { .. } | Op::Shift { .. } | Op::MinMax { .. } | Op::Conv { .. } | Op::Bitcast { .. } | Op::Not(_) | Op::Bool(..) | Op::BitCount { .. } | Op::Make { .. } | Op::Field { .. } | Op::SetField { .. } | Op::Tag(_) | Op::Alloca | Op::FieldAddr { .. } | Op::AsShared(_) | Op::Borrow { .. } | Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } | Op::Reborrow(_) | Op::Some(_) | Op::Ok(_) | Op::Err(_) | Op::Payload(_) | Op::Checked { .. } => 0,
-                        Op::Arith { op, mode, .. } if *mode != Mode::Trap && !matches!(op, Aop::Div | Aop::Rem) => 0,
-                        Op::Neg { mode: Mode::Wrap, .. } => 0,
-                        Op::Load(_) => 1,
-                        Op::Store { .. } => 2,
-                        Op::Call { callee, .. } => match idx.get(callee.as_str()).and_then(|&c| go(m, idx, pure_h, c, memo)) {
-                            Some(x) => x,
-                            None => {
-                                lvl = None;
-                                break 'o;
-                            }
-                        },
-                        _ => {
-                            lvl = None;
-                            break 'o;
-                        }
-                    };
-                    if let Some(cur) = lvl.as_mut() {
-                        *cur = (*cur).max(l);
-                    }
-                }
-            }
-        }
-        // `memory(argmem: ..)` は「引数のポインタから辿れる (GEP で得た) 所だけ」の約束。値で渡した組・構造体の中の参照や、
-        // 参照の指す先に入っている参照を読み込んで辿る読み書きは argmem に入らない (LLVM には「その他のメモリ」)。
-        // メモリに触る関数は、引数がスカラーか、中に参照・ポインタ・内部可変性を持たない値を指す参照だけのときに限る
-        // (Mythos 3 回目の L1: `(&u64, u8)` を値で受ける関数に argmem: read を付けて誤ったコードになった)。
-        if matches!(lvl, Some(l) if l > 0) {
-            let ok = f.params().iter().all(|(_, t)| match t {
-                Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::I128 | Ty::Isize | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::U128 | Ty::Usize | Ty::F32 | Ty::F64 | Ty::Bool | Ty::Unit => true,
-                Ty::Ref(_, pt) => !may_have_interior_mut(&m.aggs, *pt),
-                _ => false,
-            });
-            if !ok {
-                lvl = None;
-            }
-        }
-        memo[k] = Some(lvl);
-        lvl
+    /// define の行に並べる属性 (末尾に空白)。
+    fn attrs(&self) -> String {
+        if self.nounwind { "nounwind ".to_string() } else { String::new() }
     }
-    let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
-    let mut memo = vec![None; m.funcs.len()];
-    let mut out = HashMap::new();
-    for (k, f) in m.funcs.iter().enumerate() {
-        if let Some(l) = go(m, &idx, pure_h, k, &mut memo) {
-            out.insert(f.key.clone(), match l { 0 => "memory(none)", 1 => "memory(argmem: read)", _ => "memory(argmem: readwrite)" });
-        }
-    }
-    out
 }
