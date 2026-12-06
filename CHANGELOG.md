@@ -48,6 +48,7 @@
 - D5 が決まらないで黙る件数を理由ごとに数える隠しの環境変数 `KSN_D5_STATS=1` を足し (判定は変えない)、`tests/uncertain_floor.py` が `tests/uncertain_floor.json` の下限を超えないかを run_tests.py で照らす (stdlib 50・apps 31・ui 48・selfhost 0・examples 47 関数)。
 - E1 に io.fs・io.net・thread・time・process を使う課題を 6 本足した (fs_append・fs_count_lines・net_loopback・thread_sum・time_sleep・process_status)。FFI の課題は評価の kasane.toml が `[unsafe] modules` を持たないので保留。
 - `bench/run_bench.py --lang rust` で同じ課題を Rust で解かせる基準線の道を足した (課題 20 本に `rust/` の宣言・試験・参照解、`bench/verify_rust_reference.py`)。
+- 新しい 6 課題 (fs_append・fs_count_lines・net_loopback・thread_sum・time_sleep・process_status) にも `rust/` の宣言・試験・参照解を足した。`--lang rust` の対象はこれで E1 の 26 課題すべてになり、Kasane と同じ課題の集合で比べられる。
 - 範囲の証明 (切ってある) の AR1・AR2 は取りこぼしではなく誤った証明だったので、再現を `unsound/` に足した (今の既定では E4004)。深さ 102 をバンドルへの退避なしにネイティブで確かめる試験を足した。
 - KIR の自前の線形検査 (`KSN_BORROWCK=kir,own`) が、`std.process` の値の受け手のメソッド (`Command.spawn`・`output`・`cancel`・`Child.wait`) を消費と見ず、正しいコードを E3003 で拒んでいた (新しい課題 process_status の参照解で見つかった)。下ろしで受け手の消費を注釈するようにし、`linear_ok/process_methods_ok` を足した。
 - 文書: D3 の「対象外」225 か所の 3 分けの表 (`docs/plan/実装計画.d/d3-unsupported.md`)、攻撃の見本と 2 回ビルドの比較 (`docs/design/攻撃の見本.md`)、「同じ実装の範囲」の章 (設計_書き方は1通り.md 13 章、承認待ち)、設計_SendSyncとunsafe.md の穴 H1〜H7 を済に。
