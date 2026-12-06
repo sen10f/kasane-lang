@@ -248,9 +248,10 @@ tests = [
   "check_diag.rs::std_net_does_not_leak_descriptors_in_a_native_loop",
   "fs_rooted.rs::write_dir_is_a_separate_linear_type_that_cannot_be_forged",
   "fs_rooted.rs::write_dir_writes_only_beneath_and_agrees_between_vm_and_native",
+  "kir_lower3.rs::kir_own_consumes_every_by_value_handle_method_in_the_sig",
 ]
 status = "一部"
-reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作る (段 1c の H1) が、全メソッドを網羅する試験は無い (取っ手の型の表 [handles] と .sig の linear の照合は段 1a で入れた)"
+reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2) (取っ手の型の表 [handles] と .sig の linear の照合は段 1a で入れた)"
 
 [[guarantee]]
 id = "G12"

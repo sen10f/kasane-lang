@@ -3010,6 +3010,82 @@ fn kir_own_linearity_agreement_floor() {
     assert!(ok_checked >= 130, "only {} correct programs were checked by the KIR linearity", ok_checked);
 }
 
+/// G11 (段 1c の H2): 台帳の `[handles].linear` の型ごとに、`self` を値で受けるメソッドを spec/stdlib/std の .sig と .ksnl から並べ、
+/// どれも KIR の所有の注釈で消費になることを確かめる。手本が無いメソッドがあれば落ちる (.sig に足したらここにも足す)。
+/// 各手本は 1 回の消費で `kir-borrowck: checked` (E3002・E3003 なし)、2 回の消費の写しで E3002 になる。
+#[test]
+fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
+    let toml = fs::read_to_string(root().join("spec/guarantees.toml")).unwrap();
+    let line = toml.lines().find(|l| l.starts_with("linear = [")).expect("[handles].linear");
+    let linear: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+    assert!(linear.len() >= 11, "{:?}", linear);
+    let mut methods: Vec<String> = vec![];
+    let std_dir = root().join("spec/stdlib/std");
+    let mut files: Vec<PathBuf> = fs::read_dir(&std_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "sig" || x == "ksnl")).collect();
+    files.sort();
+    for p in files {
+        for l in fs::read_to_string(&p).unwrap().lines() {
+            let Some(rest) = l.strip_prefix("fn ") else { continue };
+            let name = &rest[..rest.find(['[', '(']).unwrap_or(rest.len())];
+            let Some((ty, _)) = name.rsplit_once('.') else { continue };
+            if linear.contains(&ty) && rest[name.len()..].split_once("(self: ").is_some_and(|(g, s)| !g.contains('(') && !s.starts_with('&')) {
+                methods.push(name.to_string());
+            }
+        }
+    }
+    let open = |u: &str, o: &str| format!("fn t.main() -> () uses [{u}] panics never\n    match {o} {{\n        Ok(h) => {{\n@C@        }}\n        Err(_e) => core.mem.drop(_e)\n    }}\nend t.main\n");
+    let close = "            core.mem.drop(h.close())\n";
+    let cmd = |u: &str, pre: &str| format!("fn t.main() -> () uses [{u}] panics never\n    let h = std.process.Command.new(\"/bin/true\")\n{pre}@C@end t.main\n");
+    // (メソッド, 手本の本体 (`@C@` が消費の行), 消費の行)
+    let samples: Vec<(&str, String, &str)> = vec![
+        ("std.fs.Dir.close", open("io.fs", "std.fs.Dir.open(\".\")"), close),
+        ("std.fs.File.close", open("io.fs", "std.fs.open(\"x\")"), close),
+        ("std.fs.WriteDir.close", open("io.fs", "std.fs.WriteDir.open(\".\")"), close),
+        ("std.net.TcpListener.close", open("io.net", "std.net.listen(\"127.0.0.1:0\")"), close),
+        ("std.net.TcpStream.close", open("io.net", "std.net.connect(\"127.0.0.1:1\")"), close),
+        ("std.net.UdpSocket.close", open("io.net", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
+        ("std.tls.TlsStream.close", open("alloc, io.fs, io.net", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
+        ("std.tls.TlsAcceptor.close", open("alloc, io.fs", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
+        (
+            "std.process.Child.wait",
+            "fn t.main() -> () uses [process] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
+            "            core.mem.drop(h.wait())\n",
+        ),
+        ("std.process.Command.cancel", cmd("process", ""), "    h.cancel()\n"),
+        ("std.process.Command.spawn", cmd("process", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
+        ("std.process.Command.output", cmd("alloc, process", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
+        (
+            "std.thread.JoinHandle.join",
+            "fn t.main() -> () uses [alloc, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
+            "            let _n = h.join()\n",
+        ),
+    ];
+    let missing: Vec<&String> = methods.iter().filter(|m| !samples.iter().any(|(s, _, _)| s == m)).collect();
+    assert!(missing.is_empty(), "値で受ける取っ手のメソッドに手本が無い: {:?}", missing);
+    for t in &linear {
+        assert!(methods.iter().any(|m| m.rsplit_once('.').unwrap().0 == *t), "{} に値で受けるメソッドが無い", t);
+    }
+    fn own_codes(dir: &Path) -> Option<Vec<String>> {
+        let cache = scratch::Scratch::at(format!("ksn_kirown_sig_cache_{}", std::process::id()));
+        let o = run_with_env(&["check", "--json"], dir, &[("KSN_BORROWCK", "kir,own"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
+        text(&o.stderr).lines().find_map(|l| l.strip_prefix("kir-borrowck: checked").map(|r| r.split_whitespace().flat_map(|w| w.split(',')).filter(|c| !c.is_empty()).map(String::from).collect()))
+    }
+    let jobs: Vec<(String, usize, String)> = samples.iter().flat_map(|(m, src, c)| [1, 2].map(|n| (m.to_string(), n, src.replace("@C@", &c.repeat(n))))).collect();
+    let res = par_map(&jobs, |(m, n, src)| {
+        let t = Tmp::new_strict(&format!("kirown_sig_{}_{}", m.replace('.', "_"), n), src);
+        own_codes(&t.0)
+    });
+    for ((m, n, _), r) in jobs.iter().zip(res) {
+        let k = r.unwrap_or_else(|| panic!("{} ({} 回) が KIR に下ろせない", m, n));
+        let lin: Vec<&String> = k.iter().filter(|c| *c == "E3002" || *c == "E3003").collect();
+        if *n == 1 {
+            assert!(lin.is_empty(), "{} の 1 回の消費が {:?} になった", m, k);
+        } else {
+            assert!(lin.iter().any(|c| *c == "E3002"), "{} の 2 回の消費が E3002 にならない: {:?}", m, k);
+        }
+    }
+}
+
 /// 第 5 段 (計測): AST の借用・線形の検査を外し、KIR の検査だけ (隠しの切り替え `KSN_BORROWCK=kir-only`) で見る。
 /// `.expect` の `expect:` が E3010 / E3030 / E3002 / E3003 の `unsound/` (借用・線形の不正) のうち拒否できた数の下限と、
 /// 正しいコード (`linear_ok/`、参照解、`examples/`) の誤拒否 0 を固定する。足りない件数と理由は設計_KIR.md 24.10。
