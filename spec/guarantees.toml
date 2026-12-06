@@ -141,6 +141,7 @@ tests = [
   "check_diag.rs::elided_fn_panic_reaches_a_panics_never_caller",
   "arith_proof.rs::fix_rewrites_only_proven_wrapping",
   "arith_proof.rs::proven_shapes_run_the_same_in_vm_and_native",
+  "check_diag.rs::rn_from_entropy_is_panics_may",
 ]
 status = "済"
 reason = ""

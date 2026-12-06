@@ -3252,6 +3252,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
                             return Err("rand.fill は ptr のバッファと usize の長さを取る".into());
                         }
+                        if let Some(why) = fatal_rand_refused(*fatal, f.may_panic, crate::rule1b::rule_on("rn")) {
+                            return Err(why.into());
+                        }
                         let ok = if *fatal { i.ty == Ty::Unit } else { matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())) };
                         if !ok {
                             return Err("rand.fill の結果は Result<(), std.io.Error> (fatal なら unit) のはず".into());
@@ -3694,9 +3697,22 @@ fn t.mem key=t.mem uses=[alloc] panics=may stack=- ret=u64
 end t.mem
 ";
 
+/// 段 1b の RN (`rn`): 失敗で 101 に止まる乱数 (`rand.fill.fatal`、from_entropy) は `panics never` の関数に置けない (abort と同じ)。
+fn fatal_rand_refused(fatal: bool, may_panic: bool, rn: bool) -> Option<&'static str> {
+    (rn && fatal && !may_panic).then_some("panics never の関数に rand.fill.fatal (失敗で 101 に止まる)")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fatal_rand_fill_is_refused_in_panics_never_only_under_rn() {
+        assert!(fatal_rand_refused(true, false, true).is_some());
+        assert!(fatal_rand_refused(true, true, true).is_none());
+        assert!(fatal_rand_refused(false, false, true).is_none());
+        assert!(fatal_rand_refused(true, false, false).is_none(), "切では今と同じに通す");
+    }
 
     #[test]
     fn panic_op_reads_back_with_escapes_and_a_value() {
