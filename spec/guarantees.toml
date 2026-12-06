@@ -142,9 +142,10 @@ tests = [
   "arith_proof.rs::fix_rewrites_only_proven_wrapping",
   "arith_proof.rs::proven_shapes_run_the_same_in_vm_and_native",
   "check_diag.rs::rn_from_entropy_is_panics_may",
+  "rt_semantics.rs::constsize_size_of_whose_value_differs_at_runtime_is_rejected",
 ]
-status = "済"
-reason = ""
+status = "一部"
+reason = "const の初期化式は検査時に木走査で評価する (段 5 まで) が、core.mem.size_of の値が KIR (VM・ネイティブ) と違う型 (列挙型・Option・Result・総称の型) があり、検査を通った初期化式が実行時に別の値で panic して panics never の関数が 101 で終わりうる (段 1b の CK で再現した)。KSN_1B=constsize はその size_of を検査時に E4024 にする (fail-closed) が、既定にするまでは穴が残る"
 
 [[guarantee]]
 id = "G5"

@@ -157,3 +157,28 @@ fn divlit_positive_literal_division_agrees_in_vm_and_native() {
         assert_eq!((r.status.code(), text(&r.stdout)), (Some(0), "divlit ok\n".to_string()), "{}", text(&r.stderr));
     }
 }
+
+/// 段 1b の CK: const の初期化式の検査時の評価 (木走査) と KIR (VM・ネイティブ) で `core.mem.size_of` の値が違う。
+/// 列挙型は木走査で 1・KIR で 8 なので、`10 / (8 - size_of::<E>())` は検査を通り、`panics never` の main が実行時に
+/// 0 除算で 101 になっていた (G4 の穴)。`KSN_1B=constsize` では、値が一致すると保証できない型 (列挙型・Option・Result・
+/// 総称の型とそれらを欄に持つ型) の size_of を検査時の評価で E4024 にする (fail-closed)。切 (既定) は今のまま通る。
+#[test]
+fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
+    let t = pkg("const_size_of_enum");
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(o.status.code(), Some(0), "切は今のまま検査を通る: {}", text(&o.stdout));
+    let vm = run(&["run"], &t.0);
+    assert_eq!(vm.status.code(), Some(101), "今は never の main が 101 になる (G4 の穴の再現): {}{}", text(&vm.stdout), text(&vm.stderr));
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")]);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("\"code\": \"E4024\"") && out.contains("t.D") && out.contains("size_of"), "{}", out);
+    // 一致する型 (基本型・参照・基本型だけの構造体) は今どおり評価する。
+    let ok = "const t.N: usize = 16usize / core.mem.size_of::<t.P>()\n\ntype t.P\n    a: u32\n    b: u64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    if t.N == 1usize {\n        std.io.print_line(\"one\")?\n    }\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("constsize_ok", ok);
+    let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
+    let o = run_with_env(&["check", "--json"], &t.0, &env);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    let vm = run_with_env(&["run"], &t.0, &env);
+    assert_eq!((vm.status.code(), text(&vm.stdout)), (Some(0), "one\n".to_string()), "{}", text(&vm.stderr));
+}

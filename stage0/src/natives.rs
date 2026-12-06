@@ -641,6 +641,13 @@ impl Interp {
             "core.mem.size_of" => {
                 // `core.mem.size_of::<T>()`: 型実引数 `T` の大きさ。ネイティブ生成の `kir::size_of` と同じ値を返す。
                 let t = targs.first().cloned().unwrap_or(V::Nil);
+                // 段 1b の CK (`KSN_1B=constsize`): 検査時の const の評価 (上限のある評価) では、KIR の大きさと一致すると
+                // 保証できない型を評価しない (E4024。検査を通った初期化式が実行時に別の値で panic するのを防ぐ)。
+                if self.step_limit.is_some() && crate::rule1b::rule_on("constsize") && !size_agrees(&self.p, &t) {
+                    return panic(
+                        "`core.mem.size_of` of an enum, Option, Result or generic type (or a type containing one) cannot be evaluated at check time: its size at run time may differ; use a type made of primitive fields, or compute the value at run time",
+                    );
+                }
                 Ok(usz(size_of_ty(&self.p, &t) as usize))
             }
             "core.panic.panic" => panic(self.display_str(&a0)?),
@@ -2320,6 +2327,23 @@ impl Interp {
 
 /// 型 V の大きさ (バイト)。ネイティブ生成の `kir::size_of` と同じ値を返す。
 /// プリミティブ・ポインタ・参照・usize/isize・`()`・配列・タプル・`layout c` 構造体に対応。
+/// `size_of_ty` の値が KIR の `kir::size_of` と一致すると言える型か (段 1b の CK)。基本型・参照・ポインタ・ユニット・
+/// それらの配列とタプル・総称でない構造体 (欄も同じ条件) だけ。列挙型・Option・Result・総称の型は木走査の大きさが違う。
+// shortcut: 一致を保証できない型を評価しない (fail-closed)。size_of_ty を kir::size_of から引けるようにしたら外す。
+fn size_agrees(p: &Program, t: &V) -> bool {
+    match tag(t).as_str() {
+        "prim" | "ptr" | "ref" | "unit" => true,
+        "array" => size_agrees(p, tel(t, 1)),
+        "tuple" => items(tel(t, 1)).iter().all(|f| size_agrees(p, f)),
+        "named" => {
+            let Some(&di) = p.types.get(&resolve_fqn(p, &st(tel(t, 1)))) else { return false };
+            let d = &p.defs[di];
+            d.kw == "type" && items(tel(t, 2)).is_empty() && d.generics.is_empty() && d.fields.iter().all(|(_, ft, _)| size_agrees(p, ft))
+        }
+        _ => false,
+    }
+}
+
 fn size_of_ty(p: &Program, t: &V) -> u32 {
     match tag(t).as_str() {
         "prim" => prim_size(st(tel(t, 1)).as_str()),

@@ -1,0 +1,20 @@
+const t.D: usize = 10usize / (8usize - core.mem.size_of::<t.E>())
+
+enum t.E
+    A
+    B(u32)
+end t.E
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    t.say(t.D == 1usize)?
+    Ok(())
+end t.main
+
+fn t.say(same: bool) -> Result<(), std.io.Error> uses [io.console] panics never
+    if same {
+        std.io.print_line("same")?
+    } else {
+        std.io.print_line("differ")?
+    }
+    Ok(())
+end t.say
