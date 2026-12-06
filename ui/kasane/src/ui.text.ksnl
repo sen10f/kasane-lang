@@ -79,11 +79,11 @@ fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: 
     count.wrapping_add(1usize)
 end ui.text.break_lines
 
-fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics never pub
+fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub
     std.display.line_height(font_path, face, size_px)
 end ui.text.line_height
 
-fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [] panics may pub
+fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs] panics may pub
     let zero = ui.text.zero_glyph()
     let mut glyphs = [zero; 256]
     let n = usize.from_u64(ui.text.shape_text(font_path, face, size_px, text, &mut glyphs))
@@ -183,7 +183,7 @@ fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i
     ok
 end ui.text.pack_atlas
 
-fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [] panics never pub
+fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs] panics never pub
     u64.from_usize(std.display.shape_text(font_path, face, size_px, text, out))
 end ui.text.shape_text
 

@@ -14,8 +14,9 @@
  * SPDX-License-Identifier: BSD-3-Clause) から、使うものだけを写した。版を変えるときはここも写し直す。
  *
  * 文字列の引数は長さつきで受け、要るところで NUL 終端の写しを作る。切れ端の長さ (rgba・画素・出力の先) は std の側が
- * 確かめてから呼ぶか、上限をここへ渡す。状態 (SDL の初期化・GPU の装置・フォントのキャッシュ) は大域で、スレッドから
- * 同時に呼ぶことは考えない (ui と同じ)。GPU の装置は 1 つだけで、使っている間の 2 つ目の作成は NULL を返す。 */
+ * 確かめてから呼ぶか、上限をここへ渡す。状態 (SDL の初期化・GPU の装置・フォントのキャッシュ) は大域で、std の安全な
+ * API として複数のスレッドから呼べるので、Linux の入口はどれも 1 本の mutex (g_display_mu) で直列化する (sysrt.c の
+ * ksn_dl_mu と同じ形。Linux 以外の実体は状態を持たない)。GPU の装置は 1 つだけで、使っている間の 2 つ目の作成は NULL を返す。 */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -145,12 +146,30 @@ static size_t deflate_stored_block(uint8_t *out, int final, const uint8_t *data,
     return p;
 }
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <wchar.h>
+/* Windows の fopen は ANSI のコードページで読むので、UTF-8 のパスを UTF-16 にして _wfopen で開く (sysrt.c と同じ)。 */
+static FILE *open_write(const char *path) {
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t *w = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
+    if (!w) return NULL;
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, n);
+    FILE *f = _wfopen(w, L"wb");
+    free(w);
+    return f;
+}
+#else
+static FILE *open_write(const char *path) { return fopen(path, "wb"); }
+#endif
+
 /* RGBA8 (w*h*4 バイト。長さは std が確かめる) を PNG (8 bit RGBA、無圧縮 deflate) で path に書く。成功で 0。 */
 int32_t ksn_rt_display_png_write(const uint8_t *path, size_t path_len, int32_t w, int32_t h, const uint8_t *rgba) {
     if (!path || w <= 0 || h <= 0 || !rgba) return 1;
     char *cpath = dup_n(path, path_len);
     if (!cpath) return 1;
-    FILE *f = fopen(cpath, "wb");
+    FILE *f = open_write(cpath);
     free(cpath);
     if (!f) return 1;
     int ret = 1;
@@ -248,6 +267,18 @@ end:
 
 #if defined(__linux__)
 #include <dlfcn.h>
+#include <pthread.h>
+
+/* 入口の直列化。関数の頭で DISPLAY_LOCK() と書くと、どの return でも抜けるときに外れる (clang・gcc の cleanup)。 */
+static pthread_mutex_t g_display_mu = PTHREAD_MUTEX_INITIALIZER;
+static void display_unlock(int *unused) {
+    (void)unused;
+    pthread_mutex_unlock(&g_display_mu);
+}
+#define DISPLAY_LOCK()                     \
+    pthread_mutex_lock(&g_display_mu);     \
+    int display_guard_ __attribute__((cleanup(display_unlock))) = 0; \
+    (void)display_guard_
 
 /* 系の共有ライブラリを名前で開く (同じプロセスで 1 度だけ。開けなければ以後も NULL)。 */
 static void *open_lib(const char *name, void **slot, int *tried) {
@@ -378,6 +409,7 @@ static int sdl_ready(void) {
 }
 
 void *ksn_rt_display_window_create(const uint8_t *title, size_t title_len, int32_t w, int32_t h) {
+    DISPLAY_LOCK();
     if (!sdl_ready()) return NULL;
     char *t = dup_n(title, title_len);
     if (!t) return NULL;
@@ -387,12 +419,14 @@ void *ksn_rt_display_window_create(const uint8_t *title, size_t title_len, int32
 }
 
 void ksn_rt_display_window_destroy(void *win) {
+    DISPLAY_LOCK();
     if (!win || !sdl_ready()) return;
     SDL_DestroyWindow(win);
 }
 
 /* 滞っている事象を最大 cap 件まで out に書き、pool (pool_cap バイト) に UTF-8 の文字列を NUL 区切りでまとめて書く。返り値は書いた件数。 */
 size_t ksn_rt_display_poll_events(void *win, ksn_display_Event *out, size_t cap, uint8_t *pool, size_t pool_cap) {
+    DISPLAY_LOCK();
     (void)win;
     if (!sdl_ready() || !out) return 0;
     size_t n = 0;
@@ -458,6 +492,7 @@ size_t ksn_rt_display_poll_events(void *win, ksn_display_Event *out, size_t cap,
 }
 
 void ksn_rt_display_text_input_start(void *win, int32_t x, int32_t y, int32_t w, int32_t h) {
+    DISPLAY_LOCK();
     if (!win || !sdl_ready()) return;
     SdlRect rect = {x, y, w, h};
     SDL_SetTextInputArea(win, &rect, 0);
@@ -465,11 +500,13 @@ void ksn_rt_display_text_input_start(void *win, int32_t x, int32_t y, int32_t w,
 }
 
 void ksn_rt_display_text_input_stop(void *win) {
+    DISPLAY_LOCK();
     if (!win || !sdl_ready()) return;
     SDL_StopTextInput(win);
 }
 
 float ksn_rt_display_display_scale(void *win) {
+    DISPLAY_LOCK();
     if (!win || !sdl_ready()) return 1.0f;
     float scale = SDL_GetWindowDisplayScale(win);
     return scale > 0.0f ? scale : 1.0f;
@@ -477,6 +514,7 @@ float ksn_rt_display_display_scale(void *win) {
 
 /* クリップボードの UTF-8 を buf (cap バイト) に書く。返り値は書いた長さ (終端の '\0' は含まず)。 */
 size_t ksn_rt_display_clipboard_get(void *win, uint8_t *buf, size_t cap) {
+    DISPLAY_LOCK();
     (void)win;
     if (!buf || cap == 0) return 0;
     buf[0] = '\0';
@@ -492,6 +530,7 @@ size_t ksn_rt_display_clipboard_get(void *win, uint8_t *buf, size_t cap) {
 }
 
 bool ksn_rt_display_clipboard_set(void *win, const uint8_t *text, size_t len) {
+    DISPLAY_LOCK();
     (void)win;
     if (!sdl_ready()) return false;
     char *t = dup_n(text, len);
@@ -503,11 +542,14 @@ bool ksn_rt_display_clipboard_set(void *win, const uint8_t *text, size_t len) {
 
 /* カーソルの形状。shape は SDL_SystemCursor の値。 */
 bool ksn_rt_display_cursor_set(void *win, int32_t shape) {
+    DISPLAY_LOCK();
     (void)win;
-    if (!sdl_ready()) return false;
-    void *cur = SDL_CreateSystemCursor((int)shape);
-    if (!cur) return false;
-    return SDL_SetCursor(cur);
+    /* 形ごとに 1 つだけ作って使い回す (呼ぶたびに作ると解放されずに溜まる)。SDL_SystemCursor は 20 個より少ない。 */
+    static void *cursors[32];
+    if (shape < 0 || shape >= 32 || !sdl_ready()) return false;
+    if (!cursors[shape]) cursors[shape] = SDL_CreateSystemCursor((int)shape);
+    if (!cursors[shape]) return false;
+    return SDL_SetCursor(cursors[shape]);
 }
 
 /* ================================================================ wgpu-native (画面なしの GPU 描画) */
@@ -1239,10 +1281,11 @@ static WGPUTexture make_offscreen(int32_t w, int32_t h) {
     return wgpuDeviceCreateTexture(g_gpu.device, &tex_desc);
 }
 
-void ksn_rt_display_gpu_destroy(void *dev);
+static void gpu_destroy_unlocked(void *dev);
 
 /* 画面なしの GPU の装置を作る。w, h は描画先の大きさ (論理 px)。使えない・既に作ってあるときは NULL。 */
 void *ksn_rt_display_gpu_create(int32_t w, int32_t h) {
+    DISPLAY_LOCK();
     if (g_gpu_ready || w <= 0 || h <= 0 || !wgpu_loaded()) return NULL;
     memset(&g_gpu, 0, sizeof(g_gpu));
     g_gpu.width = w;
@@ -1332,11 +1375,16 @@ void *ksn_rt_display_gpu_create(int32_t w, int32_t h) {
         goto fail;
     return &g_gpu;
 fail:
-    ksn_rt_display_gpu_destroy(&g_gpu);
+    gpu_destroy_unlocked(&g_gpu);
     return NULL;
 }
 
 void ksn_rt_display_gpu_destroy(void *dev) {
+    DISPLAY_LOCK();
+    gpu_destroy_unlocked(dev);
+}
+
+static void gpu_destroy_unlocked(void *dev) {
     if (!g_gpu_ready || dev != &g_gpu) return;
     if (g_gpu.bind_group) wgpuBindGroupRelease(g_gpu.bind_group);
     if (g_gpu.rect_pipe) wgpuRenderPipelineRelease(g_gpu.rect_pipe);
@@ -1356,6 +1404,7 @@ void ksn_rt_display_gpu_destroy(void *dev) {
 
 /* 描画先の大きさを変える (画面なしのテクスチャを作り直す)。成功で 0。 */
 int32_t ksn_rt_display_gpu_resize(void *dev, int32_t w, int32_t h) {
+    DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || w <= 0 || h <= 0) return 1;
     WGPUTexture t = make_offscreen(w, h);
     if (!t) return 1;
@@ -1368,6 +1417,7 @@ int32_t ksn_rt_display_gpu_resize(void *dev, int32_t w, int32_t h) {
 
 /* 1 フレームを始める。背景は draw_rects が (0.1, 0.1, 0.1, 1) で塗る (色の引数は今は使わない)。成功で 0。 */
 int32_t ksn_rt_display_gpu_begin(void *dev, float r, float g, float b, float a) {
+    DISPLAY_LOCK();
     (void)r;
     (void)g;
     (void)b;
@@ -1423,6 +1473,7 @@ static void draw_strips(float *vb, size_t vbuf_size, size_t n, WGPURenderPipelin
 
 /* 角丸四角を n 枚描く。描画先を背景で塗ってから描く (呼ぶたびに塗り直す。ui と同じ)。 */
 void ksn_rt_display_gpu_draw_rects(void *dev, const ksn_display_Rect *rects, size_t n) {
+    DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !rects || n == 0) return;
     /* 1 四角 = 4 頂点 (TriangleStrip)、11 float/頂点: 位置 (x, y)、範囲 (rmin_x, rmin_y, rmax_x, rmax_y)、radius、RGBA。
        断片シェーダーは frag_pos.xy (画素の空間) と範囲を比べるので、範囲と半径は画素で渡す。 */
@@ -1455,6 +1506,7 @@ void ksn_rt_display_gpu_draw_rects(void *dev, const ksn_display_Rect *rects, siz
 
 /* グリフのアトラスに載せる。pixels は w*h バイトの 8 bit 灰色 (行は w バイト詰め。長さは std が確かめる)。アトラスの (0, 0) から書く。 */
 void ksn_rt_display_gpu_atlas_upload(void *dev, int32_t w, int32_t h, const uint8_t *pixels) {
+    DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !pixels || w <= 0 || h <= 0 || w > 1024 || h > 1024) return;
     WGPUTexelCopyTextureInfo dst = {0};
     dst.texture = g_gpu.atlas;
@@ -1471,6 +1523,7 @@ void ksn_rt_display_gpu_atlas_upload(void *dev, int32_t w, int32_t h, const uint
 
 /* グリフを n 枚描く (atlas_upload の後)。前に描いたものの上に重ねる。 */
 void ksn_rt_display_gpu_draw_glyphs(void *dev, const ksn_display_GlyphQuad *quads, size_t n) {
+    DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !quads || n == 0) return;
     size_t vbuf_size = n * 4 * 10 * 4;
     float *vb = (float *)malloc(vbuf_size);
@@ -1498,11 +1551,13 @@ void ksn_rt_display_gpu_draw_glyphs(void *dev, const ksn_display_GlyphQuad *quad
 
 /* 1 フレームを閉じる (画面なしでは何もしない)。 */
 void ksn_rt_display_gpu_end(void *dev) {
+    DISPLAY_LOCK();
     (void)dev;
 }
 
 /* 描画先を RGBA8 (w*h*4 バイト、行は w*4 バイト詰め) で out に読み戻す。書いたバイト数を返す。cap が足りなければ 0。 */
 size_t ksn_rt_display_gpu_readback(void *dev, uint8_t *out, size_t cap) {
+    DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !out) return 0;
     size_t width = (size_t)g_gpu.width;
     size_t height = (size_t)g_gpu.height;
@@ -1570,7 +1625,7 @@ typedef struct FtBitmap {
     int pitch;
     unsigned char *buffer;
     unsigned short num_grays;
-    unsigned char pixel_mode;
+    unsigned char pixel_mode; /* FT_PIXEL_MODE_MONO = 1、FT_PIXEL_MODE_GRAY = 2 */
     unsigned char palette_mode;
     void *palette;
 } FtBitmap;
@@ -1729,6 +1784,7 @@ static FontEntry *load_font(const uint8_t *path, size_t path_len, float size_px,
 /* utf8 (utf8_len バイト) を font_path の face_index 番の面を size_px で成形し、最大 cap 個まで out に書く。返り値は書いた数。 */
 size_t ksn_rt_display_text_shape(const uint8_t *font_path, size_t font_len, float size_px, uint32_t face_index, const uint8_t *utf8,
                                  size_t utf8_len, ksn_display_ShapedGlyph *out, size_t cap) {
+    DISPLAY_LOCK();
     if (!utf8 || !out || cap == 0 || utf8_len > (size_t)INT32_MAX) return 0;
     FontEntry *f = load_font(font_path, font_len, size_px, face_index);
     if (!f) return 0;
@@ -1753,10 +1809,13 @@ size_t ksn_rt_display_text_shape(const uint8_t *font_path, size_t font_len, floa
     return n;
 }
 
+enum { FT_PIXEL_MODE_MONO = 1, FT_PIXEL_MODE_GRAY = 2 };
+
 /* グリフ 1 個を 8 bit 灰色でラスタ化して bitmap (cap バイト) に行は w バイト詰めで書く。left / top はベースラインからのずれ (px)。
    成功で 0、失敗で 0 以外。 */
 int32_t ksn_rt_display_text_raster(const uint8_t *font_path, size_t font_len, float size_px, uint32_t face_index, uint32_t glyph_id,
                                    int32_t *out_w, int32_t *out_h, int32_t *out_left, int32_t *out_top, uint8_t *bitmap, size_t cap) {
+    DISPLAY_LOCK();
     if (!out_w || !out_h || !out_left || !out_top || !bitmap) return 1;
     FontEntry *f = load_font(font_path, font_len, size_px, face_index);
     if (!f) return 1;
@@ -1768,14 +1827,27 @@ int32_t ksn_rt_display_text_raster(const uint8_t *font_path, size_t font_len, fl
     *out_top = (int32_t)f->face->glyph->bitmap_top;
     size_t bytes = (size_t)bm->width * (size_t)bm->rows;
     if (bytes > cap) return 1;
-    for (size_t i = 0; i < (size_t)bm->rows; i++) {
-        memcpy(bitmap + i * (size_t)bm->width, bm->buffer + (ptrdiff_t)i * bm->pitch, (size_t)bm->width);
+    /* FT_LOAD_RENDER でも埋め込みのビットマップ・PCF などは 1 bit (MONO、行は ceil(width/8) バイト) のまま返る。 */
+    if (bm->pixel_mode == FT_PIXEL_MODE_GRAY) {
+        for (size_t i = 0; i < (size_t)bm->rows; i++) {
+            memcpy(bitmap + i * (size_t)bm->width, bm->buffer + (ptrdiff_t)i * bm->pitch, (size_t)bm->width);
+        }
+    } else if (bm->pixel_mode == FT_PIXEL_MODE_MONO) {
+        for (size_t i = 0; i < (size_t)bm->rows; i++) {
+            const unsigned char *row = bm->buffer + (ptrdiff_t)i * bm->pitch;
+            for (size_t x = 0; x < (size_t)bm->width; x++) {
+                bitmap[i * (size_t)bm->width + x] = (row[x >> 3] >> (7 - (x & 7))) & 1 ? 255 : 0;
+            }
+        }
+    } else {
+        return 1;
     }
     return 0;
 }
 
 /* 行の高さ (面の height を 64 で割ったもの。ui の今の値)。フォントが読めなければ size_px。 */
 float ksn_rt_display_text_line_height(const uint8_t *font_path, size_t font_len, float size_px, uint32_t face_index) {
+    DISPLAY_LOCK();
     FontEntry *f = load_font(font_path, font_len, size_px, face_index);
     if (!f) return size_px;
     return (float)f->face->height / 64.0f;

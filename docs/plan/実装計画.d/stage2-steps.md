@@ -236,7 +236,7 @@
 **EF16 std.display【変】(L。EF10 の後。Q14 の後)**
 - decisions/README.md 4 章の段 1a の S3 (ui のパッケージの中でアーカイブを作る) を、2026-12-06 の std.display の決定で置き換える (2P で記録する)。
 - **先に表を作る**: ui の C の 22 関数を std の API に写す表を手順の本文に置く。名前は `std.display.Window`・`std.display.poll_events`・`std.display.TextInput`・`std.display.clipboard_get/set`・`std.display.Gpu`・`std.display.shape_text` など。葉は細分化 3.6 の表のとおり (ウィンドウ・入力・IME・カーソル・GPU は io.display、clipboard は io.clipboard.read/write、png_write は io.fs.write、text の raster・shape はフォントを読むので io.fs.read と alloc)。ksnui_plat.h:69-80 の二重の宣言は 1 つにする。
-- **写しの表** (2026-12-07。C の実体は `stage0/src/display_rt.c` の `ksn_rt_display_*`、std の extern は `link "ksn_rt_display_*"` で欄は `uses [] panics never`。版 1 には io.display・io.clipboard.* の名前が無いので、std と ui の版 1 のヘッダは今の ui と同じ `uses []` (Vec を作る所だけ alloc) のままにし、版 2 の葉は leaves_v2.toml に置いて EF4 で写す)。文字列の引数は C の側が長さつきで受けて NUL 終端の写しを作る (ui の今の形は `as_bytes()` のポインタを NUL 終端と仮定していた)。切れ端の長さ (rgba・atlas の画素・読み戻しの先・グリフの出力・事象の出力・文字の溜め) は std の側が C に渡す前に確かめるか、上限を C に渡す。
+- **写しの表** (2026-12-07。C の実体は `stage0/src/display_rt.c` の `ksn_rt_display_*`、std の extern は `link "ksn_rt_display_*"` で欄は `uses [] panics never`。版 1 には io.display・io.clipboard.* の名前が無いので、窓・GPU・クリップボードの版 1 のヘッダは今の ui と同じ `uses []` (Vec を作る所だけ alloc) のままにし、版 2 の葉は leaves_v2.toml に置いて EF4 で写す。ファイルを書く png_write は版 1 の `io.fs`、フォントを開く shape_text・raster_glyph・line_height は `alloc, io.fs` を宣言する (版 1 にある名前で書ける効果は消さない。2026-12-07 のレビューで直した))。文字列の引数は C の側が長さつきで受けて NUL 終端の写しを作る (ui の今の形は `as_bytes()` のポインタを NUL 終端と仮定していた)。切れ端の長さ (rgba・atlas の画素・読み戻しの先・グリフの出力・事象の出力・文字の溜め) は std の側が C に渡す前に確かめるか、上限を C に渡す。
 
 | # | ui の C の関数 (ksnui_*.h) | std.display の名前 | C の実体 | 版 2 の葉 | 備考 |
 |---|---|---|---|---|---|

@@ -96,7 +96,7 @@ extern std.display.c_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 u
 
 extern std.display.c_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 uses [] panics never link "ksn_rt_display_gpu_resize"
 
-extern std.display.c_png_write(path: *const u8, path_len: u64, w: i32, h: i32, rgba: *const u8) -> i32 uses [] panics never link "ksn_rt_display_png_write"
+extern std.display.c_png_write(path: *const u8, path_len: u64, w: i32, h: i32, rgba: *const u8) -> i32 uses [io.fs] panics never link "ksn_rt_display_png_write"
 
 extern std.display.c_poll_events(win: *mut u8, out: *mut std.display.Event, cap: u64, pool: *mut u8, pool_cap: u64) -> u64 uses [] panics never link "ksn_rt_display_poll_events"
 
@@ -104,11 +104,11 @@ extern std.display.c_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i
 
 extern std.display.c_text_input_stop(win: *mut u8) -> () uses [] panics never link "ksn_rt_display_text_input_stop"
 
-extern std.display.c_text_line_height(font: *const u8, font_len: u64, size_px: f32, face: u32) -> f32 uses [] panics never link "ksn_rt_display_text_line_height"
+extern std.display.c_text_line_height(font: *const u8, font_len: u64, size_px: f32, face: u32) -> f32 uses [alloc, io.fs] panics never link "ksn_rt_display_text_line_height"
 
-extern std.display.c_text_raster(font: *const u8, font_len: u64, size_px: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [] panics never link "ksn_rt_display_text_raster"
+extern std.display.c_text_raster(font: *const u8, font_len: u64, size_px: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [alloc, io.fs] panics never link "ksn_rt_display_text_raster"
 
-extern std.display.c_text_shape(font: *const u8, font_len: u64, size_px: f32, face: u32, utf8: *const u8, utf8_len: u64, out: *mut std.display.ShapedGlyph, cap: u64) -> u64 uses [] panics never link "ksn_rt_display_text_shape"
+extern std.display.c_text_shape(font: *const u8, font_len: u64, size_px: f32, face: u32, utf8: *const u8, utf8_len: u64, out: *mut std.display.ShapedGlyph, cap: u64) -> u64 uses [alloc, io.fs] panics never link "ksn_rt_display_text_shape"
 
 extern std.display.c_window_create(title: *const u8, title_len: u64, w: i32, h: i32) -> *mut u8 uses [] panics never link "ksn_rt_display_window_create"
 
@@ -292,7 +292,7 @@ fn std.display.is_null(pointer: *mut u8) -> bool uses [] panics never
     }
 end std.display.is_null
 
-fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics never pub
+fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub
     let font = font_path.as_bytes()
     let n = u64.from_usize(font.len())
     unsafe "display" "the C side copies n bytes of the path" {
@@ -301,7 +301,7 @@ fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses
     }
 end std.display.line_height
 
-fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), std.display.Error> uses [] panics never pub
+fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), std.display.Error> uses [io.fs] panics never pub
     let wu = match u64.try_from_i32(w) {
         Ok(v) => v
         Err(_) => return Err(std.display.Error.BadSize)
@@ -339,7 +339,7 @@ fn std.display.poll_events(win: &std.display.Window, out: &mut [std.display.Even
     usize.from_u64(got)
 end std.display.poll_events
 
-fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<std.display.GlyphBitmap, std.display.Error> uses [] panics never pub
+fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<std.display.GlyphBitmap, std.display.Error> uses [alloc, io.fs] panics never pub
     let font = font_path.as_bytes()
     let fn_len = u64.from_usize(font.len())
     let cap = u64.from_usize(buf.len())
@@ -367,7 +367,7 @@ fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: 
     })
 end std.display.raster_glyph
 
-fn std.display.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> usize uses [] panics never pub
+fn std.display.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> usize uses [alloc, io.fs] panics never pub
     if out.is_empty() {
         return 0usize
     }

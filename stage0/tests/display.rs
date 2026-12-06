@@ -14,7 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const SRC: &str = "fn t.main() -> () uses [io.console] panics may
+const SRC: &str = "fn t.main() -> () uses [alloc, io.console, io.fs] panics may
     let mut rgba = [0u8; 16]
     rgba[0usize] = 255u8
     rgba[3usize] = 255u8
@@ -92,6 +92,9 @@ fn std_display_runs_without_unsafe_or_native_in_vm_and_native() {
     let o = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     let p: PathBuf = t.0.join("target").join("debug").join("t");
     assert!(artifact_is_native(&p), "ネイティブに下ろせず退避した: {}{}", text(&o.stdout), text(&o.stderr));
+    // ビットコードをつなぐ道では実行時の C (.display.c など) を書き出さない (書いても消す)。
+    let left: Vec<String> = fs::read_dir(t.0.join("target").join("debug")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".c")).collect();
+    assert!(left.is_empty(), "実行時の C が残った: {:?}", left);
     let r = Command::new(&p).current_dir(&t.0).env("LD_LIBRARY_PATH", "/nonexistent").output().unwrap();
     assert_eq!(r.status.code(), Some(0), "native: {}", text(&r.stderr));
     assert_eq!(text(&r.stdout), WANT, "native: {}", text(&r.stderr));

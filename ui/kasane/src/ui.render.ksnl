@@ -122,7 +122,7 @@ fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics nev
     self.gpu.finish()
 end ui.render.GpuCtx.finish
 
-fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics never pub
+fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs] panics never pub
     match std.display.png_write(path, w, h, rgba) {
         Ok(_) => 0i32
         Err(_) => 1i32

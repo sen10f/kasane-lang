@@ -6590,7 +6590,6 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
 /// `clang_ll` の組み込みの lld 版。IR と実行時の C をそれぞれ `clang -c` で目的ファイルにし、lld でつなぐ。
 fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Target>, nat: &[String]) -> Result<(), String> {
     fs::write(src, ll).map_err(|e| format!("{} を書けない: {}", src.display(), e))?;
-    let rt = runtime_c_args(ll, src);
     let mut cleanup: Vec<PathBuf> = vec![src.to_path_buf()];
     let mut objs: Vec<PathBuf> = vec![];
     let compile = |args: Vec<String>, what: &str| -> Result<(), String> {

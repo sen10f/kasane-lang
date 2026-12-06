@@ -57,8 +57,10 @@ if command -v git >/dev/null 2>&1; then ok "git: $(git --version)"; else ng "git
 if command -v go >/dev/null 2>&1; then ok "go (任意。bench/http の比較用): $(go version)"; else echo "--   go はない (任意。bench/http の Go 版を飛ばす)"; fi
 [ "$missing" -eq 0 ] || { echo "setup: 足りないものがある" >&2; exit 1; }
 # std.display (ui の描画) が実行時に系の名前で dlopen するライブラリ (任意。ビルドには要らない)。
+# ldconfig の出力は変数に取ってから照らす (pipefail の下で grep -q が先に終わると ldconfig が SIGPIPE で失敗に見える)。
+ld_cache="$(ldconfig -p 2>/dev/null || true)"
 for lib in libSDL3.so.0 libwgpu_native.so libfreetype.so.6 libharfbuzz.so.0; do
-    if ldconfig -p 2>/dev/null | grep -q "$lib"; then ok "$lib (任意。std.display)"; else echo "--   $lib は系に無い (任意。std.display の窓・GPU・文字が Unavailable を返す。wgpu-native は ui/tools/fetch_wgpu.sh で ~/ksn-deps に取れる)"; fi
+    if [[ "$ld_cache" == *"$lib"* ]]; then ok "$lib (任意。std.display)"; else echo "--   $lib は系に無い (任意。std.display の窓・GPU・文字が Unavailable を返す。wgpu-native は ui/tools/fetch_wgpu.sh で ~/ksn-deps に取れる)"; fi
 done
 
 # 2. ksn のビルド

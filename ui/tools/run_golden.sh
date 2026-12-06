@@ -45,7 +45,9 @@ for d in "${lib_dirs[@]}"; do
         found=1
     fi
 done
-if [ "$found" = 0 ] && ! ldconfig -p 2>/dev/null | grep -q libwgpu_native.so; then
+# ldconfig の出力は変数に取ってから照らす (pipefail の下で grep -q が先に終わると ldconfig が SIGPIPE で失敗に見える)。
+ld_cache="$(ldconfig -p 2>/dev/null || true)"
+if [ "$found" = 0 ] && [[ "$ld_cache" != *libwgpu_native.so* ]]; then
     echo "SKIP: libwgpu_native.so が見つからない ($ROOT/ui/tools/fetch_wgpu.sh で取ってこられる)"
     exit 0
 fi
