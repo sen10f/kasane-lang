@@ -5785,6 +5785,23 @@ fn rn_does_not_leak_through_the_stdlib_parse_cache() {
     }
 }
 
+/// 段 1b の測定の間だけの説明 (E9041・W0020 の項目と W9040 の「--native なしでも出る」) は、規則が切なら出さない
+/// (`ksn explain` の答えは段 1a と同じ)。入なら出す。
+#[test]
+fn explain_of_stage1b_codes_follows_the_rules() {
+    let off = [("KSN_CHECK_CACHE", "0")];
+    for code in ["E9041", "W0020"] {
+        assert_eq!(run_with_env(&["explain", code], &root(), &off).status.code(), Some(1), "{} は切では知らない符号", code);
+    }
+    let w = text(&run_with_env(&["explain", "W9040"], &root(), &off).stdout);
+    assert!(w.contains("通常の `ksn check` は出さない") && !w.contains("段 1b"), "{}", w);
+    for (code, rule) in [("E9041", "d3"), ("W0020", "b2"), ("W9040", "d3")] {
+        let o = run_with_env(&["explain", code], &root(), &[("KSN_1B", rule)]);
+        assert_eq!(o.status.code(), Some(0), "{}", code);
+        assert!(text(&o.stdout).contains("段 1b"), "{}: {}", code, text(&o.stdout));
+    }
+}
+
 #[test]
 fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
     // 段 1c の MG: Option<MutexGuard> を返す関数は、捨て方の単相化の候補に宣言だけの `std.sync.MutexGuard.drop` が来て、

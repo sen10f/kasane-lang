@@ -211,5 +211,5 @@ pub const EXPLAIN: &[(&str, &str)] = &[
     ("E9044", r#"ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) が、旗 `--untrusted-toolchain` なしで設定されている。`ksn build`・`ksn kir --native/--llvm`・`ksn test --both` は何も作らずに止まる。その道具を使うなら旗を付ける (成果物は信頼しない印 `untrusted-toolchain` が付く)。使わないなら変数を外す (`unset KSN_CLANG_ARGS` など)。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドの sysroot の上書きも旗が要る。"#),
     ("W0020", r#"非致命の警告 (段 1b の測定の間だけ出る)。`ksn fmt` がこの行の書き換え (`let` への括り出しなど) を当てると 100 文字を超え、括り出しでも縮められなかったので、書き換えを見送った。式を `let` に分けて行を短くすると、`ksn fmt` が書き換えを当てられる。終了コードには影響しない。"#),
     ("E9041", r#"(段 1b の測定の間だけ出る) この関数の形はネイティブ (`ksn build --release`) の KIR に下ろせないが、同じ意味で下ろせる書き方がある。診断の「この形は書き換える:」の後ろの形に書き直す。対象はこのパッケージの定義 (試験の本体を含む) だけで、依存と標準ライブラリは誤りにしない。`ksn check --allow-unlowerable` は W9040 に下げる (`ksn build --release` は E9040 で止まるまま)。"#),
-    ("W9040", r#"`ksn check --native` が出す非致命の警告 (段 1b の測定の間は `--native` なしでも出る)。この関数はネイティブ (`ksn build --release`) の KIR に下ろせない。理由は `(関数名)` の後ろに出る。`ksn build --release` はこれで E9040 により止まる。直すか、その機能を使わない形にする。終了コードには影響しない。"#),
+    ("W9040", r#"`ksn check --native` が出す非致命の警告 (通常の `ksn check` は出さない)。この関数はネイティブ (`ksn build --release`) の KIR に下ろせない。理由は `(関数名)` の後ろに出る。`ksn build --release` はこれで E9040 により止まる。直すか、その機能を使わない形にする。終了コードには影響しない。"#),
 ];
