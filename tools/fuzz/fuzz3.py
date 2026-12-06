@@ -374,6 +374,8 @@ def main():
     ap.add_argument("--min-tries", type=int, default=300, help="縮小で試す回数の上限")
     ap.add_argument("--keep-going", action="store_true", help="食い違いが出ても止めない")
     ap.add_argument("--never", action="store_true", help="main を panics never にし、101 で終わったものを不具合にする (段 1b の FZ)")
+    ap.add_argument("--min-ran", type=int, default=0,
+                    help="3 つの実行系まで走った本数の下限。下回れば終了コード 1 (検査の退行で網に何も掛からなくなったのを見落とさない)")
     a = ap.parse_args()
     ksn = os.path.abspath(a.ksn)
     if not os.access(ksn, os.X_OK):
@@ -394,9 +396,11 @@ def main():
                                 "ran_all_three", "tree_timeout", "divergences"), 0) for ar in gens}
     codes = {ar: {} for ar in gens}
     divs, tree_to, gen_err_samples = [], [], []
+    ran3 = 0  # 3 つの実行系まで走った本数 (領域ごとの表と違い、1 本を 1 回だけ数える)
     pool = multiprocessing.Pool(a.jobs, initializer=init_worker, initargs=(cfg,))
     try:
         for r in pool.imap_unordered(process, range(a.start, a.start + a.count)):
+            ran3 += r["status"] not in ("check_fail", "gen_error") and not (r["tree_refused"] or r["vm_refused"] or r["native_refused"])
             for ar in set(r["areas"]):
                 st = stats[ar]
                 st["generated"] += 1
@@ -445,7 +449,8 @@ def main():
     for r in divs:
         print("  %s  %s  [%s]%s" % (r["dir"], r["desc"], ",".join(r["areas"]),
                                     "  min %d 行" % r["min_lines"] if "min_lines" in r else "  (縮小できず)"))
-    sys.exit(1 if divs else 0)
+    print("3 つの実行系まで走った: %d 本 (下限 %d)" % (ran3, a.min_ran))
+    sys.exit(1 if divs or ran3 < a.min_ran else 0)
 
 
 if __name__ == "__main__":

@@ -115,10 +115,11 @@ finally:
 step('tools/fuzz/fuzz3.py (tree == vm == native, 80 programs)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
 # 10a''. 同じ fuzz3 を --never で 100 本 (段 1b の FZ)。main を panics never にして check を通ったものが 101 で終われば失敗。
+#       3 つの実行系まで走った本数が 5 本を下回っても失敗 (検査の退行で網に何も掛からなくなったのを見落とさない。今は 8 本)。
 _fz = tempfile.mkdtemp(prefix='fuzz3_never_')
 try:
     r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--seed', '7', '--count', '100',
-                        '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz, '--never',
+                        '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz, '--never', '--min-ran', '5',
                         '--areas', 'arrays,closures,droporder,generics,payloads,refs,statics'],
                        capture_output=True, text=True, encoding='utf-8', errors='replace')
 finally:
