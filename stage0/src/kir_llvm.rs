@@ -500,7 +500,7 @@ const PANICS: [(&str, &str); 8] = [
     ("div", "attempt to divide with overflow"),
     ("rem", "attempt to calculate the remainder with overflow"),
     ("div0", "attempt to divide by zero"),
-    ("rem0", "attempt to calculate the remainder with a divisor of by zero"),
+    ("rem0", "attempt to calculate the remainder with a divisor of zero"),
     ("neg", "attempt to negate with overflow"),
 ];
 

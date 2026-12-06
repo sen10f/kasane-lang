@@ -15,7 +15,7 @@ fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty:
     emit.rt.panic_fn(g, "div", "attempt to divide with overflow")
     emit.rt.panic_fn(g, "rem", "attempt to calculate the remainder with overflow")
     emit.rt.panic_fn(g, "div0", "attempt to divide by zero")
-    emit.rt.panic_fn(g, "rem0", "attempt to calculate the remainder with a divisor of by zero")
+    emit.rt.panic_fn(g, "rem0", "attempt to calculate the remainder with a divisor of zero")
     emit.rt.panic_fn(g, "neg", "attempt to negate with overflow")
     emit.util.push_str(&mut g.outs.out, g.buf.globals.as_str())
     emit.util.push_str(&mut g.outs.out, "\n")

@@ -2244,7 +2244,7 @@ fn int_arith(op: &str, x: i128, y: i128, ty: Ity) -> Res {
         _ => "calculate the remainder",
     };
     if (op == "/" || op == "%") && y == 0 {
-        return panic(format!("attempt to {} by zero", if op == "/" { "divide" } else { "calculate the remainder with a divisor of" }));
+        return panic(if op == "/" { crate::kir_exec::DIV_ZERO } else { crate::kir_exec::REM_ZERO });
     }
     let overflow = || panic(format!("attempt to {} with overflow", name));
     if ty == Some("u128") {

@@ -427,7 +427,7 @@ pub(crate) fn read_scalar(buf: &[u8], off: usize, t: Ty) -> i128 {
 }
 
 pub(crate) const DIV_ZERO: &str = "attempt to divide by zero";
-pub(crate) const REM_ZERO: &str = "attempt to calculate the remainder with a divisor of by zero";
+pub(crate) const REM_ZERO: &str = "attempt to calculate the remainder with a divisor of zero";
 
 /// `u128` の算術 (値はビットパターン)。
 fn arith_u128(op: Aop, mode: Mode, x: u128, y: u128) -> Result<u128, String> {
@@ -700,7 +700,7 @@ pub(crate) fn arith(op: Aop, mode: Mode, ty: Ty, x: i128, y: i128) -> Result<i12
         });
     }
     if matches!(op, Aop::Div | Aop::Rem) && y == 0 {
-        // 文言は木走査 (interp.rs の `int_arith`) と同じにする。剰余の文言は木走査の誤植 (`of by zero`) を写している。
+        // 文言は木走査 (interp.rs の `int_arith`) と同じ定数を使う。
         return Err(if op == Aop::Div { DIV_ZERO.to_string() } else { REM_ZERO.to_string() });
     }
     let r = match op {
@@ -1974,7 +1974,7 @@ mod tests {
         assert_eq!(arith(Aop::Sub, Mode::Trap, Ty::U32, 0, 1), Err("attempt to subtract with overflow".into()));
         assert_eq!(arith(Aop::Div, Mode::Trap, Ty::I8, 1, 0), Err("attempt to divide by zero".into()));
         assert_eq!(arith(Aop::Div, Mode::Trap, Ty::I8, -128, -1), Err("attempt to divide with overflow".into()));
-        assert_eq!(arith(Aop::Rem, Mode::Trap, Ty::I8, 1, 0), Err("attempt to calculate the remainder with a divisor of by zero".into()));
+        assert_eq!(arith(Aop::Rem, Mode::Trap, Ty::I8, 1, 0), Err("attempt to calculate the remainder with a divisor of zero".into()));
         assert_eq!(arith(Aop::Mul, Mode::Wrap, Ty::U8, 16, 17), Ok(16));
     }
 

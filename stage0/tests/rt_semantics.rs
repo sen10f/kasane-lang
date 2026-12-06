@@ -279,6 +279,17 @@ fn panic_and_entry_err_are_escaped_and_capped_the_same_in_every_engine() {
     }
 }
 
+/// 剰余の 0 除算の文言は 3 つの実行系で同じ (意味の基準 P4。誤字 `divisor of by zero` を直した。spec/conformance/P4/rem_zero と同じ期待値)。
+#[test]
+fn remainder_by_zero_panics_with_the_same_message_in_every_engine() {
+    let t = pkg("rem_zero");
+    for (engine, mut c) in all3(&t) {
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(101), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(diag_lines(&r), vec!["panic: attempt to calculate the remainder with a divisor of zero".to_string()], "{}", engine);
+    }
+}
+
 #[test]
 fn only_the_first_of_two_thread_panics_is_written() {
     // 2 つのスレッドが panic しても、書く診断は 1 件。2 件目が書かれるなら固定の 1 行 (ネイティブは先に書き始めたスレッドが勝つ)。

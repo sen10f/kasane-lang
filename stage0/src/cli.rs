@@ -3132,7 +3132,7 @@ fn fail_class(msg: &str) -> String {
         "assert"
     } else if m.contains("unwrap") || m.contains("expect") {
         "unwrap"
-    } else if m.contains("by zero") {
+    } else if m.contains("by zero") || m.contains("divisor of zero") {
         "divide"
     } else if m.contains("out of bounds") {
         "index"
@@ -6932,8 +6932,8 @@ mod both_tests {
             ("panic: attempt to negate with overflow", "attempt to negate with overflow", "overflow"),
             ("panic: attempt to divide by zero", "attempt to divide by zero", "divide"),
             (
-                "panic: attempt to calculate the remainder with a divisor of by zero",
-                "attempt to calculate the remainder with a divisor of by zero",
+                "panic: attempt to calculate the remainder with a divisor of zero",
+                "attempt to calculate the remainder with a divisor of zero",
                 "divide",
             ),
             (

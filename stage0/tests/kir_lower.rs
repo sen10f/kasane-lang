@@ -625,7 +625,7 @@ fn kir_lower_panics_and_depth_match_tree_walker() {
         ("t.negate", &["-128"], "attempt to negate with overflow"),
         ("t.divs", &["-128", "-1"], "attempt to divide with overflow"),
         ("t.divs", &["7", "0"], "attempt to divide by zero"),
-        ("t.rems", &["7", "0"], "attempt to calculate the remainder with a divisor of by zero"),
+        ("t.rems", &["7", "0"], "attempt to calculate the remainder with a divisor of zero"),
         ("t.rems", &["-128", "-1"], "attempt to calculate the remainder with overflow"),
         ("t.sub8", &["3", "4"], "attempt to subtract with overflow"),
         ("t.fact", &["21"], "attempt to multiply with overflow"),
