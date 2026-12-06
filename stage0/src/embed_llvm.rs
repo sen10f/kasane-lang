@@ -189,3 +189,46 @@ unsafe fn emit_module(module: LLVMModuleRef, opt: &str, triple: &str, obj: &std:
         r
     })()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 埋め込んだ実行時の C のビットコードを文字の IR にする。
+    fn bc_text(bc: &[u8]) -> String {
+        unsafe {
+            let ctx = LLVMContextCreate();
+            let buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(bc.as_ptr() as *const c_char, bc.len(), c"rt.bc".as_ptr());
+            let mut module: LLVMModuleRef = std::ptr::null_mut();
+            assert_eq!(llvm_sys::bit_reader::LLVMParseBitcodeInContext2(ctx, buf, &mut module), 0);
+            LLVMDisposeMemoryBuffer(buf);
+            let s = take_msg(LLVMPrintModuleToString(module));
+            LLVMDisposeModule(module);
+            LLVMContextDispose(ctx);
+            s
+        }
+    }
+
+    /// 段 1c の CF: 実行時の C は -fwrapv と -fno-delete-null-pointer-checks で作る。符号つきの溢れの nsw が無く、
+    /// すべての define が null_pointer_is_valid を持つ。
+    #[test]
+    fn runtime_bitcode_has_no_nsw_and_keeps_null_checks() {
+        let mut seen = 0;
+        for piece in ["kir_rt", "sysrt"] {
+            let Some(bc) = crate::assets::rt_bc("x86_64-linux-gnu", piece) else { continue };
+            seen += 1;
+            let ir = bc_text(bc);
+            assert!(!ir.contains(" nsw "), "{}: nsw が残っている", piece);
+            let groups: Vec<&str> = ir.lines().filter(|l| l.starts_with("attributes #")).collect();
+            let mut defines = 0;
+            for l in ir.lines().filter(|l| l.starts_with("define ")) {
+                defines += 1;
+                let g = l.rsplit(" #").next().and_then(|t| t.split_whitespace().next()).expect("属性の組");
+                let grp = groups.iter().find(|x| x.starts_with(&format!("attributes #{} ", g))).expect("属性の組の定義");
+                assert!(grp.contains("null_pointer_is_valid"), "{}: {} に null_pointer_is_valid が無い", piece, l);
+            }
+            assert!(defines > 0, "{}: define が無い", piece);
+        }
+        assert!(seen > 0, "x86_64-linux-gnu の実行時のビットコードが埋め込まれていない");
+    }
+}

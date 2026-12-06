@@ -6254,7 +6254,8 @@ fn wasm_link(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Ta
     let s = |x: &str| x.to_string();
     let p = |x: &Path| x.display().to_string();
     let c_args = |src: &Path, obj: &Path| -> Vec<String> {
-        [vec![s("-O1"), triple.clone(), s("-ffreestanding"), s("-fno-builtin")], defs.clone(), vec![s(&inc_arg), s("-c"), s("-x"), s("c"), p(src), s("-o"), p(obj)]].concat()
+        let common = crate::kir_llvm::RT_CFLAGS.iter().map(|x| s(x)).collect::<Vec<_>>();
+        [vec![s("-O1"), triple.clone(), s("-ffreestanding"), s("-fno-builtin")], common, defs.clone(), vec![s(&inc_arg), s("-c"), s("-x"), s("c"), p(src), s("-o"), p(obj)]].concat()
     };
     let t = target.or_else(crate::kir_llvm::host_target);
     // ユーザ IR に実行時の C (rt.c / kir_rt.c、WASI なら wasi.c) のビットコードをリンクしてから最適化・目的ファイル化 (L2)。
@@ -6429,6 +6430,7 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
         // `-L` は前に、アーカイブと `-l` は目的ファイルの後ろに (`ld` はアーカイブを参照する側より後ろでしか見ない)。
         .args(nat.iter().filter(|a| a.starts_with("-L")))
         .args(clang_extra_args())
+        .args(if rt.is_empty() { &[][..] } else { crate::kir_llvm::RT_CFLAGS })
         .args(if emb.is_some() { vec!["-x", "none"] } else { vec!["-x", "ir"] })
         .arg(if emb.is_some() { &obj } else { &src })
         .args(&rt)
@@ -6541,6 +6543,7 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
                 }
                 let mut a: Vec<String> = vec![opt.into()];
                 a.extend(clang_target_args(target));
+                a.extend(crate::kir_llvm::RT_CFLAGS.iter().map(|x| x.to_string()));
                 a.extend(["-pthread", "-c", "-x", "c"].map(String::from));
                 a.push(c.display().to_string());
                 a.extend(["-o".to_string(), o.display().to_string()]);

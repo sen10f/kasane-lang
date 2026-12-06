@@ -1492,6 +1492,8 @@ fn fmt_float_helpers() -> String {
 /// C の実行時補助 (`kir_rt.c`) の本文。生成した IR が `@ksn_fmt_` / `@ksn_utf8_` を呼ぶときだけ、clang に一緒に渡す。
 pub const RUNTIME_C: &str = include_str!("kir_rt.c");
 
+include!("rt_cflags.rs");
+
 /// Kasane で書いた基本メソッドの単相インスタンス (`alloc/vec.ksnl` / `alloc/string.ksnl`) か。再帰せず、呼び先も有界。
 fn kasane_base_inst(key: &str) -> bool {
     key.starts_with("alloc.string.String.") || key.starts_with("alloc.vec.Vec.")

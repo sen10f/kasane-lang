@@ -1049,7 +1049,8 @@ i64 ksn_rt_sys_net_timeout(i32 fd, i32 write_side, u64 ms, i32 *e) {
     tv.tv_sec = (time_t)(ms / 1000);
     tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
     if (setsockopt(fd, SOL_SOCKET, write_side ? SO_SNDTIMEO : SO_RCVTIMEO, &tv, sizeof tv) != 0)
-#endif return fail(e, net_errno());
+#endif
+        return fail(e, net_errno());
     return 0;
 }
 

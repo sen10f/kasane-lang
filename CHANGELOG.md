@@ -4,6 +4,10 @@
 
 ## [0.1.0-alpha.1] - 未リリース
 
+### 信頼の変換 段 1c
+
+- CF: 実行時の C (kir_rt.c・sysrt.c・wasm の rt.c) を共通の旗 `-fwrapv -fno-delete-null-pointer-checks -ftrivial-auto-var-init=zero -fno-strict-aliasing -Wall` (stage0/src/rt_cflags.rs。build.rs のビットコードと実行時に clang でコンパイルする道が同じ定数を使う) でコンパイルする。build.rs はソースの絶対パスを `-ffile-prefix-map` で消し、環境変数 `CI` があるときだけ `-Werror` を足す。前は埋め込みのビットコードに符号つきの溢れの `nsw` が kir_rt 41 個・sysrt 66 個あり、どの define も null_pointer_is_valid を持たなかった。試験 `embed_llvm::tests::runtime_bitcode_has_no_nsw_and_keeps_null_checks`。-Wall が sysrt.c の `ksn_rt_sys_net_timeout` の不具合を見つけた: `#endif return fail(..)` の行で return が前処理の行に飲まれ、Linux では setsockopt が失敗すると 0 (成功) を返し、成功すると関数の終わりから値なしで抜けていた (戻り値は不定)。return を次の行に戻した。
+
 ### 信頼の変換 段 1c (G11)
 
 - H1: KIR の所有の注釈で std の取っ手のメソッドを消費 (`own.consume`) にする条件を、手で並べた名前の表 (net と fs の `close`、process の `spawn`・`output`・`cancel`・`wait`、スレッドの `join`) から、.sig のそのメソッドが `self` を値で受けるか (`Lw::sig_takes_self_by_value`、kir_lower_method.rs) に替えた。段 0 の誤検出 (process の表と .sig のずれ) と同じ形のずれを、.sig を変えたときに起こさないためである。`join_task` の道は消費を出さないので触っていない。H0 で取った基準 (examples・apps・ui/kasane・selfhost・perf の 49 パッケージと、unsound/linear_* と linear_ok の 281 本の `KSN_DUMP_KIR` と `KSN_BORROWCK=kir,own` の結果) と、直した後の結果はバイト単位で同じだった。H0 では、hello の VM の実行が開いている記述子は 4 つ (0〜2 と端末) で、`ulimit -n 6` でも走ることも確かめた (記述子の試験の VM の上限は 40 にそろえる)。

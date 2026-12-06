@@ -13,6 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+include!("src/rt_cflags.rs");
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -292,11 +294,21 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     jobs.push(("wasm32-wasi", "rt", src.join("wasm").join("rt.c"), wasm("wasm32-unknown-wasi", &["-DKSN_WASI=1"])));
     jobs.push(("wasm32-wasi", "kir_rt", src.join("kir_rt.c"), wasm("wasm32-unknown-wasi", &["-DKSN_WASI=1"])));
     jobs.push(("wasm32-wasi", "wasi", src.join("wasm").join("wasi.c"), wasm("wasm32-unknown-wasi", &["-DKSN_WASI=1"])));
+    // すべての jobs に共通の旗 (src/rt_cflags.rs)。CI のときだけ警告を誤りにする。ソースの絶対パスは成果物に残さない。
+    println!("cargo:rerun-if-env-changed=CI");
+    let mut common: Vec<String> = RT_CFLAGS.iter().map(|s| s.to_string()).collect();
+    if std::env::var_os("CI").is_some() {
+        common.push("-Werror".into());
+    }
+    common.push(format!("-ffile-prefix-map={}=.", src.display()));
     let mut seen = vec![];
     for (t, piece, c, args) in jobs {
         let bc = out.join(format!("rt_{}_{}.bc", t, piece));
         let _ = fs::remove_file(&bc);
-        let ok = Command::new(&clang).args(&args).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(&c).arg("-o").arg(&bc).output().map(|o| {
+        let ok = Command::new(&clang).args(&args).args(&common).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(&c).arg("-o").arg(&bc).output().map(|o| {
+            if o.status.success() && String::from_utf8_lossy(&o.stderr).contains("warning:") {
+                println!("cargo:warning=実行時の C ({}/{}) に警告がある: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+            }
             if !o.status.success() {
                 println!("cargo:warning=実行時の C ({}/{}) をビットコードにできない: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
             }
