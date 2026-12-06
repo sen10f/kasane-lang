@@ -980,6 +980,17 @@ fn oneway_linear_option_match_keeps_none_arm() {
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
     assert!(codes(&cout).is_empty(), "{}", cout);
+    // `T: linear` の型パラメータも線形とみなす (moves.rs の E3003 と同じ判定)。
+    let generic = "fn t.a[T: linear](o: Option<T>, f: fn(T) -> () uses [] panics never) -> () uses [] panics never\n    match o {\n        Some(h) => f(h)\n        None => ()\n    }\nend t.a\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(1u8)\nend t.main\n";
+    let g = Tmp::new("oneway_linear_option_generic", generic);
+    let gout = text(&run(&["check", "--json"], &g.0).stdout);
+    assert!(codes(&gout).is_empty(), "{}", gout);
+    // 参照越しの照合は値を捨てないので、今までどおり E2069 (if let に直す)。
+    let by_ref = "type t.H linear pub\n    v: u32\nend t.H\n\nfn t.a(o: &Option<t.H>) -> () uses [] panics never\n    match o {\n        Some(h) => core.mem.drop(h.v)\n        None => ()\n    }\nend t.a\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(1u8)\nend t.main\n";
+    let r = Tmp::new_raw("oneway_linear_option_ref", by_ref);
+    let _ = run(&["fmt"], &r.0);
+    let rout = text(&run(&["check", "--json"], &r.0).stdout);
+    assert!(codes(&rout).iter().any(|c| c == "E2069"), "{}", rout);
 }
 
 #[test]
