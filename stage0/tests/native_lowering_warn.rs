@@ -97,3 +97,224 @@ fn json_w9040_carries_d3_class_and_table_row() {
     let o = run(&["check", "--native"], &t.0);
     assert!(!text(&o.stdout).contains("d3_"), "人の読む形には出さない");
 }
+
+// ---- 段 1b の D3-1 (`KSN_1B=d3`): 既定の check で下ろせない形を出す。fix・正規形の分類は E9041、下ろしの分類は W9040。
+
+/// 行 147 (fix): 所有物を持つ Option の unwrap_or。
+const D3_UNWRAP_OR: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses [alloc] panics never
+    let d = match std.string.String.from_str("x") {
+        Ok(v) => v
+        Err(_) => return 0usize
+    }
+    let s = o.unwrap_or(d)
+    s.len()
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never
+    let _n = t.f(None)
+    Ok(())
+end t.main
+"#;
+
+/// 行 149 (fix): 所有物を持つ Option の map。
+const D3_MAP: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usize> uses [] panics never
+    o.map(fn(s: std.string.String) -> usize capture [] {
+        s.len()
+    })
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let _n = t.f(None)
+    Ok(())
+end t.main
+"#;
+
+/// 行 52 (正規形): 一時の値のフィールドからの所有物の移動。
+const D3_TEMP_FIELD: &str = r#"type t.S
+    name: Option<std.string.String>
+    n: u32
+end t.S
+
+fn t.f() -> usize uses [] panics never
+    match t.mk().name {
+        Some(v) => v.len()
+        None => 0usize
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let _n = t.f()
+    Ok(())
+end t.main
+
+fn t.mk() -> t.S uses [] panics never
+    t.S {
+        name: None
+        n: 1u32
+    }
+end t.mk
+"#;
+
+/// 行 147 を書き換え先のとおりに直した形 (`Some` の腕で既定値を捨てる)。
+const D3_UNWRAP_OR_FIXED: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses [alloc] panics never
+    let d = match std.string.String.from_str("x") {
+        Ok(v) => v
+        Err(_) => return 0usize
+    }
+    let s = match o {
+        Some(x) => {
+            core.mem.drop(d)
+            x
+        }
+        None => d
+    }
+    s.len()
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let n = t.f(None)
+    if n == 1usize {
+        std.io.print_line("one")?
+    }
+    Ok(())
+end t.main
+"#;
+
+/// 行 149 を書き換え先のとおりに直した形。
+const D3_MAP_FIXED: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usize> uses [] panics never
+    match o {
+        Some(s) => Some(s.len())
+        None => None
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    if t.f(None) is None {
+        std.io.print_line("none")?
+    }
+    Ok(())
+end t.main
+"#;
+
+/// 試験の本体の中の行 147。
+const D3_IN_TEST: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.main.test_uw
+    let o: Option<std.string.String> = None
+    let d = std.string.String.new()
+    core.check.eq(o.unwrap_or(d).len(), 0usize)
+end t.main.test_uw
+"#;
+
+/// `KSN_1B=d3` (と追加の環境変数) でキャッシュなしに `ksn <args>` を走らせ、(終了コード, 標準出力)。
+fn d3_run(args: &[&str], t: &Tmp, env: &[(&str, &str)]) -> (Option<i32>, String) {
+    let mut e = vec![("KSN_1B", "d3"), ("KSN_CHECK_CACHE", "0")];
+    e.extend_from_slice(env);
+    let o = run_with_env(args, &t.0, &e);
+    (o.status.code(), text(&o.stdout) + &text(&o.stderr))
+}
+
+#[test]
+fn d3_fix_and_canon_rows_are_e9041_with_the_rewrite() {
+    for (name, src, class, to) in [
+        ("d3_uwor", D3_UNWRAP_OR, "fix", "core.mem.drop(d)"),
+        ("d3_map", D3_MAP, "fix", "Some(<閉包の本体>)"),
+        ("d3_tmpf", D3_TEMP_FIELD, "canon", "let u = make_user()"),
+    ] {
+        let t = Tmp::new_raw(name, src);
+        // 切 (既定): 今と同じで、W9040 も出ない。
+        let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+        let out = text(&o.stdout);
+        assert_eq!(o.status.code(), Some(0), "{}: {}", name, out);
+        assert!(!out.contains("E9041") && !out.contains("W9040"), "{}: {}", name, out);
+        // 入: 致命の E9041 で、書き換え先と分類が載る。`--native` は同じ動きの別名。
+        for native in [false, true] {
+            let args: &[&str] = if native { &["check", "--json", "--native"] } else { &["check", "--json"] };
+            let (rc, out) = d3_run(args, &t, &[]);
+            assert_eq!(rc, Some(1), "{}: {}", name, out);
+            let e = out.lines().find(|l| l.contains("\"code\": \"E9041\"")).unwrap_or_else(|| panic!("{}: E9041 が出ない: {}", name, out));
+            assert!(e.contains("\"fatal\": true") && e.contains(to) && e.contains(&format!("\"d3_class\": \"{}\"", class)), "{}: {}", name, e);
+            assert!(e.contains("\"file\": \"src/t.ksnl\""), "{}: {}", name, e);
+        }
+        // `--borrowck` の値で出たり消えたりしない。
+        for bc in ["ast", "kir"] {
+            let (rc, out) = d3_run(&["check", "--json"], &t, &[("KSN_BORROWCK", bc)]);
+            assert!(rc == Some(1) && out.contains("\"code\": \"E9041\""), "{} {}: {}", name, bc, out);
+        }
+        // `--allow-unlowerable` は W9040 に下げる。
+        let (rc, out) = d3_run(&["check", "--json", "--allow-unlowerable"], &t, &[]);
+        assert_eq!(rc, Some(0), "{}: {}", name, out);
+        assert!(out.contains("\"code\": \"W9040\"") && !out.contains("E9041"), "{}: {}", name, out);
+    }
+}
+
+#[test]
+fn d3_lowering_class_stays_a_non_fatal_warning() {
+    let t = Tmp::new_raw("d3_lower", SLEEP);
+    let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
+    assert_eq!(rc, Some(0), "{}", out);
+    assert!(out.contains("\"code\": \"W9040\"") && out.contains("\"d3_class\": \"lower\"") && !out.contains("E9041"), "{}", out);
+}
+
+#[test]
+fn d3_rewritten_forms_check_clean_and_build_natively() {
+    for (name, src, want) in [("d3_uwor_fixed", D3_UNWRAP_OR_FIXED, "one\n"), ("d3_map_fixed", D3_MAP_FIXED, "none\n")] {
+        let t = Tmp::new_raw(name, src);
+        let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
+        assert_eq!(rc, Some(0), "{}: {}", name, out);
+        assert!(!out.contains("E9041") && !out.contains("W9040"), "{}: {}", name, out);
+        let (bt, p, out) = common::build_native_strict(name, src, true);
+        let p = p.unwrap_or_else(|| panic!("{}: ネイティブに下ろせない: {}", name, out));
+        let o = std::process::Command::new(&p).current_dir(&bt.0).output().unwrap();
+        assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), want.to_string()), "{}", name);
+        let vm = run(&["run"], &t.0);
+        assert_eq!(text(&vm.stdout), want, "{}: VM", name);
+    }
+}
+
+#[test]
+fn d3_test_bodies_are_roots() {
+    let t = Tmp::new_raw("d3_test_root", D3_IN_TEST);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(o.status.code(), Some(0), "切では試験の本体を下ろさない: {}", text(&o.stdout));
+    let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
+    assert_eq!(rc, Some(1), "{}", out);
+    assert!(out.contains("\"code\": \"E9041\"") && out.contains("t.main.test_uw"), "{}", out);
+}
+
+#[test]
+fn d3_forms_in_a_dependency_are_not_errors() {
+    let t = Tmp::new_raw("d3_dep", "");
+    let root = t.0.clone();
+    std::fs::create_dir_all(root.join("dep/src")).unwrap();
+    std::fs::create_dir_all(root.join("app/src")).unwrap();
+    std::fs::write(root.join("dep/kasane.toml"), "[package]\nname = \"d3dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+    std::fs::write(root.join("dep/kasane.lock"), "version = 1\n").unwrap();
+    let dep = D3_UNWRAP_OR.split("fn t.main").next().unwrap().replace("t.f", "d3dep.f").replace("panics never\n", "panics never pub\n");
+    std::fs::write(root.join("dep/src/d3dep.ksnl"), dep.trim_end().to_string() + "\n").unwrap();
+    std::fs::write(root.join("app/kasane.toml"), "[package]\nname = \"d3app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\nd3dep = { path = \"../dep\" }\n").unwrap();
+    std::fs::write(root.join("app/src/t.ksnl"), "fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    let _n = d3dep.f(None)\n    Ok(())\nend t.main\n").unwrap();
+    let app = Tmp(root.join("app"));
+    let _ = run(&["fmt"], &app.0);
+    let _ = run(&["update"], &app.0);
+    let (rc, out) = d3_run(&["check", "--json"], &app, &[]);
+    std::mem::forget(app);
+    assert_eq!(rc, Some(0), "{}", out);
+    assert!(!out.contains("E9041"), "依存の中の形は誤りにしない: {}", out);
+    // 依存そのものを根にすれば誤りになる (入力が D3 に当たる形であることの確かめ)。
+    let (rc, out) = d3_run(&["check", "--json"], &Tmp(root.join("dep")), &[]);
+    assert!(rc == Some(1) && out.contains("E9041"), "{}", out);
+}
+
+#[test]
+fn d3_generic_only_library_is_noted_in_human_output_only() {
+    let t = Tmp::new_raw("d3_generic", "fn t.id[T](x: T) -> T uses [] panics never pub\n    x\nend t.id\n");
+    std::fs::write(t.0.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+    let (rc, out) = d3_run(&["check"], &t, &[]);
+    assert_eq!(rc, Some(0), "{}", out);
+    assert!(out.contains("総称の関数 1 個") && out.contains("t.id"), "{}", out);
+    let (_, out) = d3_run(&["check", "--json"], &t, &[]);
+    assert!(!out.contains("総称の関数"), "json には出さない: {}", out);
+}

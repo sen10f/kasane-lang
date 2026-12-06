@@ -184,7 +184,7 @@ impl Report {
                     None => (it.file.clone(), it.line, String::new()),
                 };
                 // W9040 には D3 の分類と d3-unsupported.md の表の行を足す (段 1b の 1bS。表に無い理由は "unknown")。
-                let extra = if it.code == "W9040" {
+                let extra = if it.code == "W9040" || it.code == "E9041" {
                     let (c, r) = crate::d3_table::classify(&it.message).map_or(("unknown", 0), |r| (r.class.name(), r.row));
                     format!("{}, \"d3_class\": {}, \"d3_row\": {}", extra, json_str(c), r)
                 } else {
@@ -1805,14 +1805,15 @@ fn analyze_slice(mut l: Loaded, plan: SlicePlan, prev_items: &[Item]) -> Analysi
 ///
 /// `only` (`KSN_BORROWCK=kir-only`、計測用): AST の借用・線形の診断 (E3010 / E3030 / E3002 / E3003) を外し、
 /// KIR の結果だけを残す。KIR に下ろせないときは何も出さない (AST に戻さない)。既定の検査は変わらない。
-fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) {
+/// 作った下ろし (`lo`) を返す (段 1b の D3-1 の `lowering_diags` が同じ下ろしを使い、2 回下ろさないため)。
+fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) -> Option<crate::kir_lower::Lowered> {
     // 既定: AST の結果は残し、KIR の診断を足す (どちらかが拒めば拒む)。下ろせないときは AST の結果だけ。
     // すでに致命の診断があるなら足すものはない (誤りのあるプログラムは KIR に下ろす前提を満たさず、下ろす側が落ちることもある)。
     // E0020 (書き方が `ksn fmt` の出力と違う) は意味に関わらないので、これだけなら KIR の検査も省かない (E0020 の道でも検査を落とさない)。
     if rep.items.iter().any(|i| i.fatal && i.code != "E0020") {
-        return;
+        return None;
     }
-    let Some(p) = prog else { return };
+    let p = prog?;
     crate::vm::tick("bc_pre");
     let lo = crate::kir_lower::lower_user_lazy(p, user);
     crate::vm::tick("lower_user");
@@ -1825,6 +1826,7 @@ fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) 
             rep.add(d.code, &format!("[kir] {}", d.msg), Some(&d.file), line, 1, true);
         }
     }
+    Some(lo)
 }
 
 fn kir_borrowck_hidden(rep: &mut Report, prog: Option<&Program>, user: &[usize], own: bool, only: bool) {
@@ -1860,14 +1862,42 @@ fn native_lowering_warnings(rep: &mut Report, prog: Option<&Program>, user: &[us
     }
     let Some(p) = prog else { return };
     let lo = crate::kir_lower::lower_user(p, user);
+    lowering_report(rep, p, user, &lo, false, false);
+}
+
+/// 段 1b の D3-1 (`KSN_1B=d3` のときだけ): 既定の check で下ろせない形を出す。fix・正規形の分類 (d3-unsupported.md) は
+/// 致命の E9041 (書き換え先つき。`allow` (`--allow-unlowerable`) なら W9040 に下げる)、下ろしの分類と表に無い理由は W9040。
+/// 下ろしは借用検査の `lo` を使い、`--borrowck` の値で借用検査が走らなかったときだけ自分で下ろす (診断が `--borrowck` で変わらない)。
+/// `skip` は借用検査の前に致命の診断 (E0020 を除く) があったか。返すのは人の読む形で出す総称の関数の知らせ。
+fn lowering_diags(rep: &mut Report, prog: Option<&Program>, user: &[usize], lo: Option<crate::kir_lower::Lowered>, skip: bool, allow: bool) -> Option<String> {
+    if skip {
+        return None;
+    }
+    let p = prog?;
+    let lo = lo.unwrap_or_else(|| crate::kir_lower::lower_user_lazy(p, user));
+    lowering_report(rep, p, user, &lo, true, allow)
+}
+
+/// `lo` の下ろせなかった利用者の関数 (根のパッケージの定義だけ。`user` は依存を含まない) を診断にする。
+/// 理由は `lower_user` の `unsupported` をそのまま使う (別の一覧を持たない)。ほかの関数の理由を写しただけ
+/// (「呼び先が未対応」) の関数は、原因の関数の所で出すので出さない。`d3` のときは分類で E9041 と W9040 に分け、
+/// インスタンスの無い総称の関数の数の知らせを返す。
+fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::kir_lower::Lowered, d3: bool, allow: bool) -> Option<String> {
+    let mut unchecked: Vec<&str> = vec![];
     for &i in user {
         let d = &p.defs[i];
         if crate::project::is_stdlib_file(&d.file) {
             continue;
         }
         let pre = format!("{}<", d.name);
+        let file = if d3 { rel(&d.file) } else { d.file.clone() };
+        let mut seen = false;
         for (k, why) in &lo.unsupported {
-            if (*k != d.name && !k.starts_with(&pre)) || why.starts_with("呼び先 ") {
+            if *k != d.name && !k.starts_with(&pre) {
+                continue;
+            }
+            seen = true;
+            if why.starts_with("呼び先 ") {
                 continue;
             }
             // 理由が `行 N: ...` の形なら、その行を指す (無ければ関数の定義の行)。
@@ -1875,21 +1905,36 @@ fn native_lowering_warnings(rep: &mut Report, prog: Option<&Program>, user: &[us
                 Some((n, m)) if n.parse::<usize>().is_ok() => (n.parse::<usize>().unwrap_or(1), m),
                 _ => (d.line, why.as_str()),
             };
-            let text = format!("ネイティブに下ろせない ({}): {}", k, msg);
-            if rep.items.iter().any(|x| x.code == "W9040" && x.file.as_deref() == Some(d.file.as_str()) && x.line == line.max(1) && x.message == text) {
+            let row = if d3 { crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower) } else { None };
+            let (code, text) = match row {
+                Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),
+                _ => ("W9040", format!("ネイティブに下ろせない ({}): {}", k, msg)),
+            };
+            if rep.items.iter().any(|x| x.code == code && x.file.as_deref() == Some(file.as_str()) && x.line == line.max(1) && x.message == text) {
                 continue;
             }
-            rep.add("W9040", &text, Some(&d.file), line.max(1), 1, false);
+            rep.add(code, &text, Some(&file), line.max(1), 1, code == "E9041");
+        }
+        // 総称の関数は、呼び出しごとの単相インスタンス (`名前<型>`) だけが下りる。インスタンスの無いものは確かめていない。
+        if d3 && !seen && d.kw == "fn" && d.body.is_some() && d.generics.iter().any(|g| g.0 != "life") && !lo.module.funcs.iter().any(|f| f.key.starts_with(&pre)) {
+            unchecked.push(&d.name);
         }
     }
+    if unchecked.is_empty() {
+        return None;
+    }
+    let n = unchecked.len();
+    unchecked.truncate(3);
+    Some(format!("note: 総称の関数 {} 個は、このパッケージの中で使われていないので、ネイティブに下ろせるかを確かめていない (例 {})", n, unchecked.join(", ")))
 }
 
 fn cmd_check(json: bool) -> i32 {
-    cmd_check_opts(json, false)
+    cmd_check_opts(json, false, false)
 }
 
 /// `ksn check [--native]`: `native` のとき、ネイティブに下ろせない形を非致命の警告 (W9040) で出す。
-fn cmd_check_opts(json: bool, native: bool) -> i32 {
+/// `KSN_1B=d3` のときは `--native` によらず D3 の診断 (E9041・W9040) を出し、`allow` (`--allow-unlowerable`) は E9041 を W9040 に下げる。
+fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     let mut rep = Report::new(json);
     let bc_mode = std::env::var("KSN_BORROWCK").ok().or_else(|| std::env::args().find_map(|a| a.strip_prefix("--borrowck=").map(String::from))).unwrap_or_default();
     let kir_only = bc_mode == "kir-only";
@@ -1898,6 +1943,7 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     let mut marks = None;
     let mut approvals = None;
     let mut g4_off = None;
+    let mut generic_note = None;
     match find_root().and_then(|r| {
         full_check(&r, &mut rep, false).map(|(l, prog, user)| {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
@@ -1906,15 +1952,21 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             crate::kir_term::stats_hidden(prog.as_ref(), &user);
-            if native {
+            let d3 = crate::rule1b::rule_on("d3");
+            let pre_fatal = rep.items.iter().any(|i| i.fatal && i.code != "E0020");
+            if native && !d3 {
                 native_lowering_warnings(&mut rep, prog.as_ref(), &user);
             }
+            let mut lo = None;
             if kir_bc {
                 kir_borrowck_hidden(&mut rep, prog.as_ref(), &user, kir_own, kir_only);
             } else if bc_mode != "ast" {
-                kir_borrowck_union(&mut rep, prog.as_ref(), &user);
+                lo = kir_borrowck_union(&mut rep, prog.as_ref(), &user);
             }
             crate::vm::tick("kir_bc");
+            if d3 {
+                generic_note = lowering_diags(&mut rep, prog.as_ref(), &user, lo, pre_fatal, allow).filter(|_| !json);
+            }
         })
     }) {
         Ok(()) => {}
@@ -1932,6 +1984,9 @@ fn cmd_check_opts(json: bool, native: bool) -> i32 {
     }
     // G4 が無効で人の承認があるとき、その承認は AI の手で偽れることを 1 行で示す。
     if let Some(s) = g4_off {
+        println!("{}", s);
+    }
+    if let Some(s) = generic_note {
         println!("{}", s);
     }
     if rep.fatal() { 1 } else { 0 }
@@ -6680,7 +6735,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
             // `--target wasm32-unknown-unknown` は `usize` / `isize` の幅を 32 ビットにして検査する (リテラルの範囲、修正プラン 4-2)。
             Ok(bits) => {
                 let _width = crate::ptrwidth::Guard::set(bits);
-                cmd_check_opts(rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--native"))
+                cmd_check_opts(rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--native"), rest.iter().any(|a| a == "--allow-unlowerable"))
             }
             Err(why) => {
                 eprintln!("{}", why);

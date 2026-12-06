@@ -2511,8 +2511,16 @@ pub fn lower_user(p: &Program, user: &[usize]) -> Lowered {
 }
 
 /// `lower_user` と同じ結果のうち、`user` の関数から呼ばれる先だけを下ろす (`ksn check` の KIR の借用検査用。標準ライブラリの全関数を型検査・下ろしをしない)。
+/// `KSN_1B=d3` (段 1b の D3-1) では試験の本体も根にする (試験の中の形も D3 と KIR の借用検査に掛ける)。
 pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
-    lower_defs_with(p, user, None, None, true)
+    if !crate::rule1b::rule_on("d3") {
+        return lower_defs_with(p, user, None, None, true);
+    }
+    let tests: Vec<usize> = user.iter().copied().filter(|&i| p.defs[i].kw == "test" && p.defs[i].body.is_some()).collect();
+    TEST_SET.with(|t| *t.borrow_mut() = tests);
+    let r = lower_defs_with(p, user, None, None, true);
+    TEST_SET.with(|t| t.borrow_mut().clear());
+    r
 }
 
 /// `lower_user` に加えて、`entry` (入口の関数の FQN) が `Result<T, E>` を返すなら、`E` の Debug 表示の関数 (`<E>.$debug`) も作る。
