@@ -1782,6 +1782,7 @@ pub fn kir_run(args: &[&str], cwd: &Path) -> Output {
         let a = Command::new(exe())
             .args(&native_args)
             .current_dir(cwd)
+            .arg("--untrusted-toolchain")
             .env("KSN_CLANG_ARGS", "-fsanitize=address -fno-omit-frame-pointer -g -O0")
             .env("ASAN_OPTIONS", "detect_leaks=1:abort_on_error=0")
             .output()

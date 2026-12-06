@@ -88,7 +88,7 @@ fn macos_link_with_sdk_when_present() {
         let tmp = Tmp::new("macos_link_sdk", SRC);
         let out = tmp.0.join(format!("t.{}", t));
         let o = Command::new(exe())
-            .args(["build", "--target", t])
+            .args(["build", "--target", t, "--untrusted-toolchain"])
             .current_dir(&tmp.0)
             .env("KSN_SYSROOT", &sdk)
             .output()

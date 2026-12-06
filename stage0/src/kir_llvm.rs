@@ -14,9 +14,8 @@
 //! - 入口 `main` は引数を 16 進の語 (下位・上位) で受け取り、結果も 16 進の 2 語で標準出力の最後に出す (前に制御文字 `\x01` を付ける。プログラム自身の出力と区別するため)。表示は呼び出し側
 //!   (`kir::show_value`) が行うので、`--run` と同じ表示になる。
 
-use crate::kir::Pointee;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::fmath::{self, Ops};
 use crate::kir::{
@@ -203,7 +202,7 @@ have:
   %bad = select i1 %isw, i1 %busy, i1 %wrt
   br i1 %bad, label %dead, label %ok
 dead:
-  %q = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.deadlock_lock)
+  call void @ksn_rt_diag_panic(ptr @ksn.rt.deadlock_lock)
   call void @exit(i32 101)
   unreachable
 ok:
@@ -268,7 +267,7 @@ ret:
 /// 1 つ増やし (Mutex と同じ「全員待ち」の判定: `blocked >= live` なら deadlock で 101)、取れたら (増やしていれば) 1 つ戻す。
 fn rw_lock_body(k: &str) -> String {
     format!(
-        "  %ts = alloca [16 x i8], align 8\n  call void @ksn.rw.check(ptr %arg0, i64 {wr})\n  %t = call i32 @pthread_rwlock_try{k}lock(ptr %arg0)\n  %ok = icmp eq i32 %t, 0\n  br i1 %ok, label %got, label %lp\ngot:\n  call void @ksn.rw.rec(ptr %arg0, i64 {wr})\n  ret i8 0\nlp:\n  %cnt = phi i32 [ 0, %entry ], [ 1, %cont ]\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %np = getelementptr i8, ptr %ts, i64 8\n  %ns = load i64, ptr %np\n  %ns2 = add i64 %ns, 20000000\n  %over = icmp uge i64 %ns2, 1000000000\n  %ns3 = sub i64 %ns2, 1000000000\n  %nsf = select i1 %over, i64 %ns3, i64 %ns2\n  %sc = add i64 %sec, 1\n  %secf = select i1 %over, i64 %sc, i64 %sec\n  store i64 %secf, ptr %ts\n  store i64 %nsf, ptr %np\n  %r = call i32 @pthread_rwlock_timed{k}lock(ptr %arg0, ptr %ts)\n  %okk = icmp eq i32 %r, 0\n  br i1 %okk, label %locked, label %chkd\nchkd:\n  %ed = icmp eq i32 %r, 35\n  br i1 %ed, label %dead, label %to\nto:\n  %first = icmp eq i32 %cnt, 0\n  br i1 %first, label %inc, label %dchk\ninc:\n  %ma = atomicrmw add ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %dchk\ndchk:\n  %lk = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %b1 = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %xm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %xc = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %xs0 = add i64 %b1, %xm\n  %xs = add i64 %xs0, %xc\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %d = icmp uge i64 %xs, %l\n  br i1 %d, label %dead, label %cont\ndead:\n  %p = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.deadlock_lock)\n  call void @exit(i32 101)\n  unreachable\ncont:\n  %um = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  br label %lp\nlocked:\n  %was = icmp ne i32 %cnt, 0\n  br i1 %was, label %dec, label %fin\ndec:\n  %md = atomicrmw sub ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %fin\nfin:\n  call void @ksn.rw.rec(ptr %arg0, i64 {wr})\n  ret i8 0\n",
+        "  %ts = alloca [16 x i8], align 8\n  call void @ksn.rw.check(ptr %arg0, i64 {wr})\n  %t = call i32 @pthread_rwlock_try{k}lock(ptr %arg0)\n  %ok = icmp eq i32 %t, 0\n  br i1 %ok, label %got, label %lp\ngot:\n  call void @ksn.rw.rec(ptr %arg0, i64 {wr})\n  ret i8 0\nlp:\n  %cnt = phi i32 [ 0, %entry ], [ 1, %cont ]\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %np = getelementptr i8, ptr %ts, i64 8\n  %ns = load i64, ptr %np\n  %ns2 = add i64 %ns, 20000000\n  %over = icmp uge i64 %ns2, 1000000000\n  %ns3 = sub i64 %ns2, 1000000000\n  %nsf = select i1 %over, i64 %ns3, i64 %ns2\n  %sc = add i64 %sec, 1\n  %secf = select i1 %over, i64 %sc, i64 %sec\n  store i64 %secf, ptr %ts\n  store i64 %nsf, ptr %np\n  %r = call i32 @pthread_rwlock_timed{k}lock(ptr %arg0, ptr %ts)\n  %okk = icmp eq i32 %r, 0\n  br i1 %okk, label %locked, label %chkd\nchkd:\n  %ed = icmp eq i32 %r, 35\n  br i1 %ed, label %dead, label %to\nto:\n  %first = icmp eq i32 %cnt, 0\n  br i1 %first, label %inc, label %dchk\ninc:\n  %ma = atomicrmw add ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %dchk\ndchk:\n  %lk = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %b1 = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %xm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %xc = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %xs0 = add i64 %b1, %xm\n  %xs = add i64 %xs0, %xc\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %d = icmp uge i64 %xs, %l\n  br i1 %d, label %dead, label %cont\ndead:\n  call void @ksn_rt_diag_panic(ptr @ksn.rt.deadlock_lock)\n  call void @exit(i32 101)\n  unreachable\ncont:\n  %um = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  br label %lp\nlocked:\n  %was = icmp ne i32 %cnt, 0\n  br i1 %was, label %dec, label %fin\ndec:\n  %md = atomicrmw sub ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %fin\nfin:\n  call void @ksn.rw.rec(ptr %arg0, i64 {wr})\n  ret i8 0\n",
         k = k,
         wr = (k == "wr") as i32
     )
@@ -276,7 +275,7 @@ fn rw_lock_body(k: &str) -> String {
 
 fn block_body(msg: &str) -> String {
     format!(
-        "  %b0 = atomicrmw add ptr @ksn.rt.blocked, i64 1 seq_cst, align 8\n  %b1 = add i64 %b0, 1\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %xm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %xc = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %xs0 = add i64 %b1, %xm\n  %xs = add i64 %xs0, %xc\n  %d = icmp uge i64 %xs, %l\n  br i1 %d, label %dead, label %w\ndead:\n  %p = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr {msg})\n  call void @exit(i32 101)\n  unreachable\nw:\n  %g0 = load atomic i64, ptr @ksn.rt.gen seq_cst, align 8\n  br label %lp\nlp:\n  %r = call i32 @pthread_cond_wait(ptr @ksn.rt.cv, ptr @ksn.rt.mu)\n  %g1 = load atomic i64, ptr @ksn.rt.gen seq_cst, align 8\n  %same = icmp eq i64 %g1, %g0\n  br i1 %same, label %lp, label %done\ndone:\n"
+        "  %b0 = atomicrmw add ptr @ksn.rt.blocked, i64 1 seq_cst, align 8\n  %b1 = add i64 %b0, 1\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %xm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %xc = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %xs0 = add i64 %b1, %xm\n  %xs = add i64 %xs0, %xc\n  %d = icmp uge i64 %xs, %l\n  br i1 %d, label %dead, label %w\ndead:\n  call void @ksn_rt_diag_panic(ptr {msg})\n  call void @exit(i32 101)\n  unreachable\nw:\n  %g0 = load atomic i64, ptr @ksn.rt.gen seq_cst, align 8\n  br label %lp\nlp:\n  %r = call i32 @pthread_cond_wait(ptr @ksn.rt.cv, ptr @ksn.rt.mu)\n  %g1 = load atomic i64, ptr @ksn.rt.gen seq_cst, align 8\n  %same = icmp eq i64 %g1, %g0\n  br i1 %same, label %lp, label %done\ndone:\n"
     )
 }
 
@@ -368,7 +367,7 @@ fn thread_override(key: &str, m: &Module) -> Option<String> {
         "ksn.thr.mlock" => def(
             "i8",
             "ptr %arg0",
-            "  %cf = alloca i32, align 4\n  store i32 0, ptr %cf\n  %c0 = cmpxchg ptr %arg0, i32 0, i32 1 acquire monotonic, align 4\n  %ok0 = extractvalue { i32, i1 } %c0, 1\n  br i1 %ok0, label %got, label %chk0\nchk0:\n  %op = getelementptr i8, ptr %arg0, i64 8\n  %ow = load atomic i64, ptr %op monotonic, align 8\n  %me0 = call i64 @pthread_self()\n  %mine = icmp eq i64 %ow, %me0\n  br i1 %mine, label %dead, label %spin\ngot:\n  br label %fin\nspin:\n  %i = phi i32 [ 0, %chk0 ], [ %i1, %spin2 ]\n  %v = load atomic i32, ptr %arg0 monotonic, align 4\n  %free = icmp eq i32 %v, 0\n  br i1 %free, label %try, label %spin2\ntry:\n  %c1 = cmpxchg ptr %arg0, i32 0, i32 1 acquire monotonic, align 4\n  %ok1 = extractvalue { i32, i1 } %c1, 1\n  br i1 %ok1, label %got, label %spin2\nspin2:\n  %i1 = add i32 %i, 1\n  %more = icmp ult i32 %i1, 100\n  br i1 %more, label %spin, label %slow\nslow:\n  %o = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z = icmp eq i32 %o, 0\n  br i1 %z, label %took, label %wl\nwl:\n  %to = call i32 @ksn_rt_sys_futex_wait(ptr %arg0, i32 2, i64 20)\n  %o2 = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z2 = icmp eq i32 %o2, 0\n  br i1 %z2, label %took, label %chk\nchk:\n  %tz = icmp ne i32 %to, 0\n  br i1 %tz, label %tmo, label %wl\ntmo:\n  %c = load i32, ptr %cf\n  %nc = icmp eq i32 %c, 0\n  br i1 %nc, label %inc, label %dchk\ninc:\n  %ma = atomicrmw add ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  store i32 1, ptr %cf\n  br label %dchk\ndchk:\n  %lk = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %b = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %m = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sm0 = add i64 %b, %m\n  %cbm = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %sm = add i64 %sm0, %cbm\n  %d = icmp uge i64 %sm, %l\n  %um = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  br i1 %d, label %rech, label %wl\nrech:\n  %o3 = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z3 = icmp eq i32 %o3, 0\n  br i1 %z3, label %took, label %dead\ndead:\n  %p = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.deadlock_lock)\n  call void @exit(i32 101)\n  unreachable\ntook:\n  %cc = load i32, ptr %cf\n  %hc = icmp ne i32 %cc, 0\n  br i1 %hc, label %dec, label %fin\ndec:\n  %md = atomicrmw sub ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %fin\nfin:\n  %op2 = getelementptr i8, ptr %arg0, i64 8\n  %me = call i64 @pthread_self()\n  store atomic i64 %me, ptr %op2 monotonic, align 8\n  ret i8 0\n",
+            "  %cf = alloca i32, align 4\n  store i32 0, ptr %cf\n  %c0 = cmpxchg ptr %arg0, i32 0, i32 1 acquire monotonic, align 4\n  %ok0 = extractvalue { i32, i1 } %c0, 1\n  br i1 %ok0, label %got, label %chk0\nchk0:\n  %op = getelementptr i8, ptr %arg0, i64 8\n  %ow = load atomic i64, ptr %op monotonic, align 8\n  %me0 = call i64 @pthread_self()\n  %mine = icmp eq i64 %ow, %me0\n  br i1 %mine, label %dead, label %spin\ngot:\n  br label %fin\nspin:\n  %i = phi i32 [ 0, %chk0 ], [ %i1, %spin2 ]\n  %v = load atomic i32, ptr %arg0 monotonic, align 4\n  %free = icmp eq i32 %v, 0\n  br i1 %free, label %try, label %spin2\ntry:\n  %c1 = cmpxchg ptr %arg0, i32 0, i32 1 acquire monotonic, align 4\n  %ok1 = extractvalue { i32, i1 } %c1, 1\n  br i1 %ok1, label %got, label %spin2\nspin2:\n  %i1 = add i32 %i, 1\n  %more = icmp ult i32 %i1, 100\n  br i1 %more, label %spin, label %slow\nslow:\n  %o = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z = icmp eq i32 %o, 0\n  br i1 %z, label %took, label %wl\nwl:\n  %to = call i32 @ksn_rt_sys_futex_wait(ptr %arg0, i32 2, i64 20)\n  %o2 = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z2 = icmp eq i32 %o2, 0\n  br i1 %z2, label %took, label %chk\nchk:\n  %tz = icmp ne i32 %to, 0\n  br i1 %tz, label %tmo, label %wl\ntmo:\n  %c = load i32, ptr %cf\n  %nc = icmp eq i32 %c, 0\n  br i1 %nc, label %inc, label %dchk\ninc:\n  %ma = atomicrmw add ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  store i32 1, ptr %cf\n  br label %dchk\ndchk:\n  %lk = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %b = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %m = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sm0 = add i64 %b, %m\n  %cbm = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  %sm = add i64 %sm0, %cbm\n  %d = icmp uge i64 %sm, %l\n  %um = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  br i1 %d, label %rech, label %wl\nrech:\n  %o3 = atomicrmw xchg ptr %arg0, i32 2 acquire, align 4\n  %z3 = icmp eq i32 %o3, 0\n  br i1 %z3, label %took, label %dead\ndead:\n  call void @ksn_rt_diag_panic(ptr @ksn.rt.deadlock_lock)\n  call void @exit(i32 101)\n  unreachable\ntook:\n  %cc = load i32, ptr %cf\n  %hc = icmp ne i32 %cc, 0\n  br i1 %hc, label %dec, label %fin\ndec:\n  %md = atomicrmw sub ptr @ksn.rt.mwait, i64 1 seq_cst, align 8\n  br label %fin\nfin:\n  %op2 = getelementptr i8, ptr %arg0, i64 8\n  %me = call i64 @pthread_self()\n  store atomic i64 %me, ptr %op2 monotonic, align 8\n  ret i8 0\n",
         ),
         "ksn.thr.munlock" => def(
             "i8",
@@ -415,12 +414,12 @@ fn thread_override(key: &str, m: &Module) -> Option<String> {
         "ksn.chan.rt.wait" => def(
             "i8",
             "ptr %arg0",
-            "  %smu = getelementptr i8, ptr %arg0, i64 48\n  %shp = getelementptr i8, ptr %arg0, i64 8\n  %slp = getelementptr i8, ptr %arg0, i64 16\n  %ssp = getelementptr i8, ptr %arg0, i64 32\n  %srp = getelementptr i8, ptr %arg0, i64 40\n  %h0 = load atomic i64, ptr %shp acquire, align 8\n  %l0 = load atomic i64, ptr %slp acquire, align 8\n  %s0 = load atomic i64, ptr %ssp acquire, align 8\n  %r0 = load atomic i64, ptr %srp acquire, align 8\n  %su = call i32 @pthread_mutex_unlock(ptr %smu)\n  br label %spin\nspin:\n  %si = phi i64 [ 0, %entry ], [ %si1, %spinc ]\n  %h1 = load atomic i64, ptr %shp acquire, align 8\n  %l1 = load atomic i64, ptr %slp acquire, align 8\n  %s1 = load atomic i64, ptr %ssp acquire, align 8\n  %r1 = load atomic i64, ptr %srp acquire, align 8\n  %e1 = icmp ne i64 %h1, %h0\n  %e2 = icmp ne i64 %l1, %l0\n  %e3 = icmp ne i64 %s1, %s0\n  %e4 = icmp ne i64 %r1, %r0\n  %e5 = or i1 %e1, %e2\n  %e6 = or i1 %e3, %e4\n  %ch = or i1 %e5, %e6\n  br i1 %ch, label %relock, label %spinc\nspinc:\n  %si1 = add i64 %si, 1\n  %sd = icmp uge i64 %si1, 60\n  br i1 %sd, label %relock, label %spin\nrelock:\n  %sl = call i32 @pthread_mutex_lock(ptr %smu)\n  %h2 = load i64, ptr %shp\n  %l2 = load i64, ptr %slp\n  %s2 = load i64, ptr %ssp\n  %r2 = load i64, ptr %srp\n  %f1 = icmp ne i64 %h2, %h0\n  %f2 = icmp ne i64 %l2, %l0\n  %f3 = icmp ne i64 %s2, %s0\n  %f4 = icmp ne i64 %r2, %r0\n  %f5 = or i1 %f1, %f2\n  %f6 = or i1 %f3, %f4\n  %fc = or i1 %f5, %f6\n  br i1 %fc, label %spret, label %slow\nspret:\n  ret i8 0\nslow:\n  %mu = getelementptr i8, ptr %arg0, i64 48\n  %cv = getelementptr i8, ptr %arg0, i64 88\n  %wp = getelementptr i8, ptr %arg0, i64 136\n  %tp = getelementptr i8, ptr %arg0, i64 144\n  %ts = alloca [16 x i8], align 8\n  %nsp = getelementptr i8, ptr %ts, i64 8\n  %w = load i64, ptr %wp\n  %w1 = add i64 %w, 1\n  store i64 %w1, ptr %wp\n  %c0 = atomicrmw add ptr @ksn.rt.cblk, i64 1 seq_cst\n  %c1 = add i64 %c0, 1\n  br label %chk\nchk:\n  %per = phi i64 [ 100000000, %slow ], [ %pn, %again ]\n  %c = phi i64 [ %c1, %slow ], [ %cn, %again ]\n  %gb = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %gm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sum0 = add i64 %c, %gb\n  %sum = add i64 %sum0, %gm\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %d = icmp uge i64 %sum, %l\n  br i1 %d, label %dead, label %lp\ndead:\n  %p = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.deadlock)\n  call void @exit(i32 101)\n  unreachable\nlp:\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %ns = load i64, ptr %nsp\n  %ns2 = add i64 %ns, %per\n  %cy = udiv i64 %ns2, 1000000000\n  %ns4 = urem i64 %ns2, 1000000000\n  %sec2 = add i64 %sec, %cy\n  store i64 %sec2, ptr %ts\n  store i64 %ns4, ptr %nsp\n  %tw = call i32 @pthread_cond_timedwait(ptr %cv, ptr %mu, ptr %ts)\n  %t = load i64, ptr %tp\n  %has = icmp ne i64 %t, 0\n  br i1 %has, label %take, label %again\ntake:\n  %t2 = sub i64 %t, 1\n  store i64 %t2, ptr %tp\n  ret i8 0\nagain:\n  %pn0 = shl i64 %per, 1\n  %pc = icmp ugt i64 %pn0, 1600000000\n  %pn = select i1 %pc, i64 1600000000, i64 %pn0\n  %cn = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  br label %chk\n",
+            "  %smu = getelementptr i8, ptr %arg0, i64 48\n  %shp = getelementptr i8, ptr %arg0, i64 8\n  %slp = getelementptr i8, ptr %arg0, i64 16\n  %ssp = getelementptr i8, ptr %arg0, i64 32\n  %srp = getelementptr i8, ptr %arg0, i64 40\n  %h0 = load atomic i64, ptr %shp acquire, align 8\n  %l0 = load atomic i64, ptr %slp acquire, align 8\n  %s0 = load atomic i64, ptr %ssp acquire, align 8\n  %r0 = load atomic i64, ptr %srp acquire, align 8\n  %su = call i32 @pthread_mutex_unlock(ptr %smu)\n  br label %spin\nspin:\n  %si = phi i64 [ 0, %entry ], [ %si1, %spinc ]\n  %h1 = load atomic i64, ptr %shp acquire, align 8\n  %l1 = load atomic i64, ptr %slp acquire, align 8\n  %s1 = load atomic i64, ptr %ssp acquire, align 8\n  %r1 = load atomic i64, ptr %srp acquire, align 8\n  %e1 = icmp ne i64 %h1, %h0\n  %e2 = icmp ne i64 %l1, %l0\n  %e3 = icmp ne i64 %s1, %s0\n  %e4 = icmp ne i64 %r1, %r0\n  %e5 = or i1 %e1, %e2\n  %e6 = or i1 %e3, %e4\n  %ch = or i1 %e5, %e6\n  br i1 %ch, label %relock, label %spinc\nspinc:\n  %si1 = add i64 %si, 1\n  %sd = icmp uge i64 %si1, 60\n  br i1 %sd, label %relock, label %spin\nrelock:\n  %sl = call i32 @pthread_mutex_lock(ptr %smu)\n  %h2 = load i64, ptr %shp\n  %l2 = load i64, ptr %slp\n  %s2 = load i64, ptr %ssp\n  %r2 = load i64, ptr %srp\n  %f1 = icmp ne i64 %h2, %h0\n  %f2 = icmp ne i64 %l2, %l0\n  %f3 = icmp ne i64 %s2, %s0\n  %f4 = icmp ne i64 %r2, %r0\n  %f5 = or i1 %f1, %f2\n  %f6 = or i1 %f3, %f4\n  %fc = or i1 %f5, %f6\n  br i1 %fc, label %spret, label %slow\nspret:\n  ret i8 0\nslow:\n  %mu = getelementptr i8, ptr %arg0, i64 48\n  %cv = getelementptr i8, ptr %arg0, i64 88\n  %wp = getelementptr i8, ptr %arg0, i64 136\n  %tp = getelementptr i8, ptr %arg0, i64 144\n  %ts = alloca [16 x i8], align 8\n  %nsp = getelementptr i8, ptr %ts, i64 8\n  %w = load i64, ptr %wp\n  %w1 = add i64 %w, 1\n  store i64 %w1, ptr %wp\n  %c0 = atomicrmw add ptr @ksn.rt.cblk, i64 1 seq_cst\n  %c1 = add i64 %c0, 1\n  br label %chk\nchk:\n  %per = phi i64 [ 100000000, %slow ], [ %pn, %again ]\n  %c = phi i64 [ %c1, %slow ], [ %cn, %again ]\n  %gb = load atomic i64, ptr @ksn.rt.blocked seq_cst, align 8\n  %gm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sum0 = add i64 %c, %gb\n  %sum = add i64 %sum0, %gm\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %d = icmp uge i64 %sum, %l\n  br i1 %d, label %dead, label %lp\ndead:\n  call void @ksn_rt_diag_panic(ptr @ksn.rt.deadlock)\n  call void @exit(i32 101)\n  unreachable\nlp:\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %ns = load i64, ptr %nsp\n  %ns2 = add i64 %ns, %per\n  %cy = udiv i64 %ns2, 1000000000\n  %ns4 = urem i64 %ns2, 1000000000\n  %sec2 = add i64 %sec, %cy\n  store i64 %sec2, ptr %ts\n  store i64 %ns4, ptr %nsp\n  %tw = call i32 @pthread_cond_timedwait(ptr %cv, ptr %mu, ptr %ts)\n  %t = load i64, ptr %tp\n  %has = icmp ne i64 %t, 0\n  br i1 %has, label %take, label %again\ntake:\n  %t2 = sub i64 %t, 1\n  store i64 %t2, ptr %tp\n  ret i8 0\nagain:\n  %pn0 = shl i64 %per, 1\n  %pc = icmp ugt i64 %pn0, 1600000000\n  %pn = select i1 %pc, i64 1600000000, i64 %pn0\n  %cn = load atomic i64, ptr @ksn.rt.cblk seq_cst, align 8\n  br label %chk\n",
         ),
         "ksn.chan.rt.waitsend" => def(
             "i8",
             "ptr %arg0",
-            "  %smu = getelementptr i8, ptr %arg0, i64 48\n  %shp = getelementptr i8, ptr %arg0, i64 8\n  %slp = getelementptr i8, ptr %arg0, i64 16\n  %ssp = getelementptr i8, ptr %arg0, i64 32\n  %srp = getelementptr i8, ptr %arg0, i64 40\n  %h0 = load atomic i64, ptr %shp acquire, align 8\n  %l0 = load atomic i64, ptr %slp acquire, align 8\n  %s0 = load atomic i64, ptr %ssp acquire, align 8\n  %r0 = load atomic i64, ptr %srp acquire, align 8\n  %su = call i32 @pthread_mutex_unlock(ptr %smu)\n  br label %spin\nspin:\n  %si = phi i64 [ 0, %entry ], [ %si1, %spinc ]\n  %h1 = load atomic i64, ptr %shp acquire, align 8\n  %l1 = load atomic i64, ptr %slp acquire, align 8\n  %s1 = load atomic i64, ptr %ssp acquire, align 8\n  %r1 = load atomic i64, ptr %srp acquire, align 8\n  %e1 = icmp ne i64 %h1, %h0\n  %e2 = icmp ne i64 %l1, %l0\n  %e3 = icmp ne i64 %s1, %s0\n  %e4 = icmp ne i64 %r1, %r0\n  %e5 = or i1 %e1, %e2\n  %e6 = or i1 %e3, %e4\n  %ch = or i1 %e5, %e6\n  br i1 %ch, label %relock, label %spinc\nspinc:\n  %si1 = add i64 %si, 1\n  %sd = icmp uge i64 %si1, 60\n  br i1 %sd, label %relock, label %spin\nrelock:\n  %sl = call i32 @pthread_mutex_lock(ptr %smu)\n  %h2 = load i64, ptr %shp\n  %l2 = load i64, ptr %slp\n  %s2 = load i64, ptr %ssp\n  %r2 = load i64, ptr %srp\n  %f1 = icmp ne i64 %h2, %h0\n  %f2 = icmp ne i64 %l2, %l0\n  %f3 = icmp ne i64 %s2, %s0\n  %f4 = icmp ne i64 %r2, %r0\n  %f5 = or i1 %f1, %f2\n  %f6 = or i1 %f3, %f4\n  %fc = or i1 %f5, %f6\n  br i1 %fc, label %spret, label %slow\nspret:\n  ret i8 0\nslow:\n  %mu = getelementptr i8, ptr %arg0, i64 48\n  %cv = getelementptr i8, ptr %arg0, i64 88\n  %wp = getelementptr i8, ptr %arg0, i64 136\n  %tp = getelementptr i8, ptr %arg0, i64 144\n  %ts = alloca [16 x i8], align 8\n  %nsp = getelementptr i8, ptr %ts, i64 8\n  %w = load i64, ptr %wp\n  %w1 = add i64 %w, 1\n  store i64 %w1, ptr %wp\n  %c0 = atomicrmw add ptr @ksn.rt.cblk, i64 1 seq_cst\n  %c1 = add i64 %c0, 1\n  br label %chk\nchk:\n  %per = phi i64 [ 100000000, %slow ], [ %pn, %again ]\n  %c = phi i64 [ %c1, %slow ], [ %cn, %again ]\n  %gb = load atomic i64, ptr @ksn.rt.blocked monotonic, align 8\n  %gm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sum0 = add i64 %c, %gb\n  %sum = add i64 %sum0, %gm\n  %l = load atomic i64, ptr @ksn.rt.live monotonic, align 8\n  %d = icmp uge i64 %sum, %l\n  br i1 %d, label %dead, label %lp\ndead:\n  %p = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.deadlock_send)\n  call void @exit(i32 101)\n  unreachable\nlp:\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %ns = load i64, ptr %nsp\n  %ns2 = add i64 %ns, %per\n  %cy = udiv i64 %ns2, 1000000000\n  %ns4 = urem i64 %ns2, 1000000000\n  %sec2 = add i64 %sec, %cy\n  store i64 %sec2, ptr %ts\n  store i64 %ns4, ptr %nsp\n  %tw = call i32 @pthread_cond_timedwait(ptr %cv, ptr %mu, ptr %ts)\n  %t = load i64, ptr %tp\n  %has = icmp ne i64 %t, 0\n  br i1 %has, label %take, label %again\ntake:\n  %t2 = sub i64 %t, 1\n  store i64 %t2, ptr %tp\n  ret i8 0\nagain:\n  %pn0 = shl i64 %per, 1\n  %pc = icmp ugt i64 %pn0, 1600000000\n  %pn = select i1 %pc, i64 1600000000, i64 %pn0\n  %cn = load atomic i64, ptr @ksn.rt.cblk monotonic, align 8\n  br label %chk\n",
+            "  %smu = getelementptr i8, ptr %arg0, i64 48\n  %shp = getelementptr i8, ptr %arg0, i64 8\n  %slp = getelementptr i8, ptr %arg0, i64 16\n  %ssp = getelementptr i8, ptr %arg0, i64 32\n  %srp = getelementptr i8, ptr %arg0, i64 40\n  %h0 = load atomic i64, ptr %shp acquire, align 8\n  %l0 = load atomic i64, ptr %slp acquire, align 8\n  %s0 = load atomic i64, ptr %ssp acquire, align 8\n  %r0 = load atomic i64, ptr %srp acquire, align 8\n  %su = call i32 @pthread_mutex_unlock(ptr %smu)\n  br label %spin\nspin:\n  %si = phi i64 [ 0, %entry ], [ %si1, %spinc ]\n  %h1 = load atomic i64, ptr %shp acquire, align 8\n  %l1 = load atomic i64, ptr %slp acquire, align 8\n  %s1 = load atomic i64, ptr %ssp acquire, align 8\n  %r1 = load atomic i64, ptr %srp acquire, align 8\n  %e1 = icmp ne i64 %h1, %h0\n  %e2 = icmp ne i64 %l1, %l0\n  %e3 = icmp ne i64 %s1, %s0\n  %e4 = icmp ne i64 %r1, %r0\n  %e5 = or i1 %e1, %e2\n  %e6 = or i1 %e3, %e4\n  %ch = or i1 %e5, %e6\n  br i1 %ch, label %relock, label %spinc\nspinc:\n  %si1 = add i64 %si, 1\n  %sd = icmp uge i64 %si1, 60\n  br i1 %sd, label %relock, label %spin\nrelock:\n  %sl = call i32 @pthread_mutex_lock(ptr %smu)\n  %h2 = load i64, ptr %shp\n  %l2 = load i64, ptr %slp\n  %s2 = load i64, ptr %ssp\n  %r2 = load i64, ptr %srp\n  %f1 = icmp ne i64 %h2, %h0\n  %f2 = icmp ne i64 %l2, %l0\n  %f3 = icmp ne i64 %s2, %s0\n  %f4 = icmp ne i64 %r2, %r0\n  %f5 = or i1 %f1, %f2\n  %f6 = or i1 %f3, %f4\n  %fc = or i1 %f5, %f6\n  br i1 %fc, label %spret, label %slow\nspret:\n  ret i8 0\nslow:\n  %mu = getelementptr i8, ptr %arg0, i64 48\n  %cv = getelementptr i8, ptr %arg0, i64 88\n  %wp = getelementptr i8, ptr %arg0, i64 136\n  %tp = getelementptr i8, ptr %arg0, i64 144\n  %ts = alloca [16 x i8], align 8\n  %nsp = getelementptr i8, ptr %ts, i64 8\n  %w = load i64, ptr %wp\n  %w1 = add i64 %w, 1\n  store i64 %w1, ptr %wp\n  %c0 = atomicrmw add ptr @ksn.rt.cblk, i64 1 seq_cst\n  %c1 = add i64 %c0, 1\n  br label %chk\nchk:\n  %per = phi i64 [ 100000000, %slow ], [ %pn, %again ]\n  %c = phi i64 [ %c1, %slow ], [ %cn, %again ]\n  %gb = load atomic i64, ptr @ksn.rt.blocked monotonic, align 8\n  %gm = load atomic i64, ptr @ksn.rt.mwait seq_cst, align 8\n  %sum0 = add i64 %c, %gb\n  %sum = add i64 %sum0, %gm\n  %l = load atomic i64, ptr @ksn.rt.live monotonic, align 8\n  %d = icmp uge i64 %sum, %l\n  br i1 %d, label %dead, label %lp\ndead:\n  call void @ksn_rt_diag_panic(ptr @ksn.rt.deadlock_send)\n  call void @exit(i32 101)\n  unreachable\nlp:\n  %cg = call i32 @clock_gettime(i32 0, ptr %ts)\n  %sec = load i64, ptr %ts\n  %ns = load i64, ptr %nsp\n  %ns2 = add i64 %ns, %per\n  %cy = udiv i64 %ns2, 1000000000\n  %ns4 = urem i64 %ns2, 1000000000\n  %sec2 = add i64 %sec, %cy\n  store i64 %sec2, ptr %ts\n  store i64 %ns4, ptr %nsp\n  %tw = call i32 @pthread_cond_timedwait(ptr %cv, ptr %mu, ptr %ts)\n  %t = load i64, ptr %tp\n  %has = icmp ne i64 %t, 0\n  br i1 %has, label %take, label %again\ntake:\n  %t2 = sub i64 %t, 1\n  store i64 %t2, ptr %tp\n  ret i8 0\nagain:\n  %pn0 = shl i64 %per, 1\n  %pc = icmp ugt i64 %pn0, 1600000000\n  %pn = select i1 %pc, i64 1600000000, i64 %pn0\n  %cn = load atomic i64, ptr @ksn.rt.cblk monotonic, align 8\n  br label %chk\n",
         ),
         // `recv` が空きを作ったあとの解放: 待っている送り手 (+160) がいれば全員を起こしてから外す (札の取り違えを避ける)。いなければ `unlock` と同じ。
         "ksn.chan.rt.unlockrecv" => def(
@@ -444,7 +443,7 @@ fn thread_override(key: &str, m: &Module) -> Option<String> {
         "ksn.thr.start" => {
             let exec = m.find("ksn.thr.exec")?;
             let body = format!(
-                "  %p = inttoptr i64 %arg0 to ptr\n  %t = getelementptr i8, ptr %p, i64 16\n  %attr = alloca [64 x i8], align 16\n  %a0 = call i32 @pthread_attr_init(ptr %attr)\n  %sb = call i64 @ksn.rt.tbytes(ptr %p)\n  %a1 = call i32 @pthread_attr_setstacksize(ptr %attr, i64 %sb)\n  %m = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %l1 = add i64 %l, 1\n  store atomic i64 %l1, ptr @ksn.rt.live seq_cst, align 8\n  %mu = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  %r = call i32 @pthread_create(ptr %t, ptr %attr, ptr @ksn.rt.tramp, ptr %p)\n  %a2 = call i32 @pthread_attr_destroy(ptr %attr)\n  %bad = icmp ne i32 %r, 0\n  br i1 %bad, label %fail, label %ok\nfail:\n  %es = call ptr @strerror(i32 %r)\n  %pf = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.spawn_fail, ptr %es)\n  call void @exit(i32 101)\n  unreachable\nok:\n  ret i8 0\n"
+                "  %p = inttoptr i64 %arg0 to ptr\n  %t = getelementptr i8, ptr %p, i64 16\n  %attr = alloca [64 x i8], align 16\n  %a0 = call i32 @pthread_attr_init(ptr %attr)\n  %sb = call i64 @ksn.rt.tbytes(ptr %p)\n  %a1 = call i32 @pthread_attr_setstacksize(ptr %attr, i64 %sb)\n  %m = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %l1 = add i64 %l, 1\n  store atomic i64 %l1, ptr @ksn.rt.live seq_cst, align 8\n  %mu = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  %r = call i32 @pthread_create(ptr %t, ptr %attr, ptr @ksn.rt.tramp, ptr %p)\n  %a2 = call i32 @pthread_attr_destroy(ptr %attr)\n  %bad = icmp ne i32 %r, 0\n  br i1 %bad, label %fail, label %ok\nfail:\n  %es = call ptr @strerror(i32 %r)\n  call void @ksn_rt_diag_panic2(ptr @ksn.rt.spawn_fail, ptr %es)\n  call void @exit(i32 101)\n  unreachable\nok:\n  ret i8 0\n"
             );
             let tramp = format!(
                 "define internal i64 @ksn.rt.tdepth(ptr %p) {{\nentry:\n  %dp = getelementptr i8, ptr %p, i64 {off}\n  %sv = load i64, ptr %dp\n  %z = icmp eq i64 %sv, 0\n  %d0 = sub i64 %sv, 1\n  %lo = icmp ult i64 %d0, 1\n  %d1 = select i1 %lo, i64 1, i64 %d0\n  %hi = icmp ugt i64 %d1, {lim}\n  %d2 = select i1 %hi, i64 {lim}, i64 %d1\n  %d = select i1 %z, i64 {dflt}, i64 %d2\n  ret i64 %d\n}}\n\ndefine internal i64 @ksn.rt.tbytes(ptr %p) {{\nentry:\n  %dp = getelementptr i8, ptr %p, i64 {off}\n  %sv = load i64, ptr %dp\n  %z = icmp eq i64 %sv, 0\n  %d = call i64 @ksn.rt.tdepth(ptr %p)\n  %w = mul i64 %d, {frame}\n  %b = add i64 %w, {base}\n  %r = select i1 %z, i64 {base}, i64 %b\n  ret i64 %r\n}}\n\ndefine internal ptr @ksn.rt.tramp(ptr %p) {{\nentry:\n  %td = call i64 @ksn.rt.tdepth(ptr %p)\n  store i64 %td, ptr @ksn.dmax\n  %tb = call i64 @ksn.rt.tbytes(ptr %p)\n  %spp = call ptr @llvm.stacksave.p0()\n  %sp = ptrtoint ptr %spp to i64\n  %t0 = sub i64 %sp, %tb\n  %fl = add i64 %t0, {margin}\n  store i64 %fl, ptr @ksn.floor\n  %i = ptrtoint ptr %p to i64\n  %r = call i8 {}(i64 %i)\n  %m = call i32 @pthread_mutex_lock(ptr @ksn.rt.mu)\n  %l = load atomic i64, ptr @ksn.rt.live seq_cst, align 8\n  %l1 = sub i64 %l, 1\n  store atomic i64 %l1, ptr @ksn.rt.live seq_cst, align 8\n  store i64 2, ptr %p\n  %g = load atomic i64, ptr @ksn.rt.gen seq_cst, align 8\n  %g1 = add i64 %g, 1\n  store atomic i64 %g1, ptr @ksn.rt.gen seq_cst, align 8\n  store atomic i64 0, ptr @ksn.rt.blocked seq_cst, align 8\n  %bc = call i32 @pthread_cond_broadcast(ptr @ksn.rt.cv)\n  %um = call i32 @pthread_mutex_unlock(ptr @ksn.rt.mu)\n  ret ptr null\n}}\n\n",
@@ -506,8 +505,6 @@ const PANICS: [(&str, &str); 8] = [
 ];
 
 struct Ctx {
-    /// 純粋域の関数のうち、メモリへの効果が引数の指す先だけと言い切れるもの → `memory(...)` の属性 (手順 4)。
-    mem_fx: HashMap<String, &'static str>,
     /// 呼び出しの輪に入らず、輪に入る関数も呼ばない関数 (「純粋域」) と、その呼び出し鎖の高さ (自分を含む)。深さの記録 (入口の検査と加算) を省き、呼び出し側が高さ分を先に検査する。
     pure_h: HashMap<String, (u64, u64)>,
     /// 呼び出しの輪に入る関数 → 輪の番号。輪の中の呼び出しは、深さを隠れた引数 (`.d` の複製) で渡す。
@@ -854,9 +851,8 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         crate::kir_cabi::Arch::X86_64
     };
     let pure_h0 = pure_region(m, entry);
-    let mem_fx = mem_effects(m, &pure_h0);
     let dscc0 = depth_sccs(m, &pure_h0);
-    let mut cx = Ctx { mem_fx, pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -953,7 +949,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
                 cx.globals.push_str(&str_const("ksn.rt.deadlock", &format!("panic: {}\n\0", crate::interp::DEADLOCK_RECV)));
                 cx.globals.push_str(&str_const("ksn.rt.deadlock_send", &format!("panic: {}\n\0", crate::interp::DEADLOCK_SEND)));
                 cx.globals.push_str(&str_const("ksn.rt.deadlock_join", &format!("panic: {}\n\0", crate::interp::DEADLOCK_JOIN)));
-                cx.globals.push_str(&str_const("ksn.rt.spawn_fail", "panic: spawn failed: %s\n\0"));
+                cx.globals.push_str(&str_const("ksn.rt.spawn_fail", "panic: spawn failed: \0"));
                 cx.decl("declare ptr @strerror(i32)");
                 cx.globals.push_str(&str_const("ksn.rt.deadlock_lock", &format!("panic: {}\n\0", DEADLOCK_LOCK)));
                 cx.decl("declare i32 @ksn_rt_sys_futex_wait(ptr, i32, i64)");
@@ -1045,6 +1041,14 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     let sz = size_ty();
     for d in [
         "declare i32 @dprintf(i32, ptr, ...)".to_string(),
+        // panic と入口の Err の書き出し (kir_rt.c の `ksn_rt_diag_*`。上限と逃がしは diag.rs と同じ。段 1c の PL2)。
+        format!("declare void @ksn_rt_diag_put(ptr, {sz})"),
+        "declare void @ksn_rt_diag_end(ptr)".to_string(),
+        "declare void @ksn_rt_diag_abort() noreturn".to_string(),
+        "declare void @ksn_rt_diag_panic(ptr) noreturn".to_string(),
+        "declare void @ksn_rt_diag_panic2(ptr, ptr) noreturn".to_string(),
+        "declare void @ksn_rt_diag_panic_num(ptr, i64, i32) noreturn".to_string(),
+        "declare void @ksn_rt_diag_panic_index(i64, i64) noreturn".to_string(),
         "declare i32 @printf(ptr, ...)".to_string(),
         "declare void @exit(i32) noreturn".to_string(),
         format!("declare ptr @malloc({sz})"),
@@ -1114,7 +1118,6 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     }
     out.push_str(&str_const("ksn.fmt.res", "\x01%llx %llx\n\0"));
     out.push_str(&str_const("ksn.fmt.so", "stack overflow\n\0"));
-    out.push_str(&str_const("ksn.fmt.index", "panic: index out of bounds: the len is %llu but the index is %llu\n\0"));
     for (n, msg) in PANICS {
         out.push_str(&str_const(&format!("ksn.msg.{}", n), &format!("panic: {}\n\0", msg)));
     }
@@ -1122,7 +1125,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     out.push('\n');
     for (n, _) in PANICS {
         out.push_str(&format!(
-            "define private void @ksn.panic.{n}() noreturn cold {{\n  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.msg.{n})\n  call void @exit(i32 101)\n  unreachable\n}}\n\n"
+            "define private void @ksn.panic.{n}() noreturn cold {{\n  call void @ksn_rt_diag_panic(ptr @ksn.msg.{n})\n  unreachable\n}}\n\n"
         ));
     }
     {
@@ -1139,7 +1142,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
             format!("  %len64 = zext {sz} %len to i64\n  %ix64 = zext {sz} %ix to i64\n")
         };
         out.push_str(&format!(
-            "define private void @ksn.panic.index({sz} %len, {sz} %ix) noreturn cold {{\n{widen}  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.fmt.index, i64 {a}, i64 {b})\n  call void @exit(i32 101)\n  unreachable\n}}\n\n"
+            "define private void @ksn.panic.index({sz} %len, {sz} %ix) noreturn cold {{\n{widen}  call void @ksn_rt_diag_panic_index(i64 {a}, i64 {b})\n  unreachable\n}}\n\n"
         ));
     }
     out.push_str("define internal void @ksn.chk(i64 %d, i64 %h) alwaysinline {\n  %m = load i64, ptr @ksn.dmax\n  %e = add i64 %d, %h\n  %o = icmp uge i64 %e, %m\n  br i1 %o, label %so, label %ok\nso:\n  call void @ksn.overflow()\n  unreachable\nok:\n  ret void\n}\n");
@@ -1173,7 +1176,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     // `declare` は `define` ではないので置換されない。
     // ThreadSanitizer も同じく全ての関数定義に sanitize_thread を付ける。付けないと clang は生成コードを
     // 計測せず、TSan の試験が競合を見逃す (空振り)。
-    let clang_args = std::env::var("KSN_CLANG_ARGS").unwrap_or_default();
+    let clang_args = crate::toolchain::tool_env("KSN_CLANG_ARGS").unwrap_or_default();
     let mut sanitize_attrs: Vec<&str> = Vec::new();
     if clang_args.split_whitespace().any(|a| a == "-fsanitize=address") {
         sanitize_attrs.push("sanitize_address");
@@ -1203,6 +1206,22 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     if is_windows(target) {
         out = windows_shims(&out);
     }
+    // 手書きの define (実行時の補助・入口・panic の文言) にも `null_pointer_is_valid` を付ける (段 1c の IR)。
+    if out.lines().any(|l| l.starts_with("define ") && !l.contains("null_pointer_is_valid")) {
+        out = out
+            .lines()
+            .map(|l| match l.strip_suffix(" {") {
+                Some(head) if l.starts_with("define ") && !l.contains("null_pointer_is_valid") => format!("{} null_pointer_is_valid {{\n", head),
+                _ => format!("{}\n", l),
+            })
+            .collect();
+    }
+    // 試験用: 違反を 1 つ混ぜて E9042 の道を確かめる (feature `test-hooks` だけ)。
+    if cfg!(feature = "test-hooks") && std::env::var_os("KSN_IR_CHECK_INJECT").is_some() {
+        out.push_str("define internal i64 @ksn.ir_check_inject(i64 %a) nounwind null_pointer_is_valid {\nentry:\n  %x = add nsw i64 %a, 1\n  ret i64 %x\n}\n");
+    }
+    let externs: HashSet<String> = extern_links.values().cloned().collect();
+    crate::ir_check::check(&out, &externs)?;
     Ok(out)
 }
 
@@ -1228,8 +1247,8 @@ fn on_big_stack(cx: &mut Ctx, main: String, depth: u64, target: Option<Target>) 
         Some(t) => t.ptr_bits == 64 && t.triple.contains("linux-gnu"),
     };
     // sanitizer (ASan / TSan) はスタックの入れ替えを注釈なしでは扱えない (偽の報告) ので、従来の別スレッドの経路にする。
-    let sanitized = std::env::var("KSN_CLANG_ARGS").is_ok_and(|a| a.split_whitespace().any(|x| x.starts_with("-fsanitize")));
-    let switch = switch && !sanitized && std::env::var_os("KSN_THREAD_MAIN").is_none();
+    let sanitized = crate::toolchain::tool_env("KSN_CLANG_ARGS").is_some_and(|a| a.split_whitespace().any(|x| x.starts_with("-fsanitize")));
+    let switch = switch && !sanitized && crate::toolchain::tool_env("KSN_THREAD_MAIN").is_none();
     if switch {
         for d in [
             "declare ptr @mmap(ptr, i64, i32, i32, i32, i64)",
@@ -1314,16 +1333,14 @@ fn exit_tail(cx: &mut Ctx, m: &Module, f: &Func) -> R<String> {
             cx.decl(write_decl());
             // 入口と `ksn_resume` の両方が終わりの処理を書くので、文字列の定義は一度だけ出す。
             if !cx.globals.contains("@ksn.s.err =") {
-                cx.globals.push_str(&str_const("ksn.s.err", "Error: "));
-                cx.globals.push_str(&str_const("ksn.s.nl", "\n"));
+                cx.globals.push_str(&str_const("ksn.s.err", "Error\0"));
             }
             s.push_str(&format!("  %t = lshr i{n} %r, {sb}\n  %tb = trunc i{n} %t to i1\n  br i1 %tb, label %err, label %ok\nerr:\n"));
             s.push_str(&format!("  %pw = trunc i{n} %r to i{sb}\n"));
             let x = if w == sb { "%pw".to_string() } else { s.push_str(&format!("  %pe = trunc i{sb} %pw to i{w}\n")); "%pe".to_string() };
-            let z = size_ty();
-            s.push_str(&format!("  %w1 = call {z} @write(i32 2, ptr @ksn.s.err, {z} 7)\n"));
+            // Debug 表示 (`eprint`) は実行時にためて、`ksn_rt_diag_end` が上限つきの `Error: ` の 1 行にする。
             s.push_str(&format!("  %d = call i8 {}({} {})\n", fname(&dk.key), lty(aggs, et), x));
-            s.push_str(&format!("  %w2 = call {z} @write(i32 2, ptr @ksn.s.nl, {z} 1)\n  ret i32 1\nok:\n  ret i32 0\n}}\n"));
+            s.push_str("  call void @ksn_rt_diag_end(ptr @ksn.s.err)\n  ret i32 1\nok:\n  ret i32 0\n}\n");
         }
         _ => s.push_str("  ret i32 0\n}\n"),
     }
@@ -1352,7 +1369,7 @@ fn write_decl() -> String {
 }
 
 fn eprint_helper() -> String {
-    "define private void @ksn.eprint(ptr %p, i64 %n) {\nentry:\n  br label %loop\nloop:\n  %off = phi i64 [0, %entry], [%off2, %adv]\n  %left = sub i64 %n, %off\n  %done = icmp eq i64 %left, 0\n  br i1 %done, label %ret, label %try\ntry:\n  %q = getelementptr i8, ptr %p, i64 %off\n  %w = call i64 @write(i32 2, ptr %q, i64 %left)\n  %neg = icmp slt i64 %w, 0\n  br i1 %neg, label %ret, label %adv\nadv:\n  %off2 = add i64 %off, %w\n  br label %loop\nret:\n  ret void\n}\n".replace("i64", &size_ty())
+    "define private void @ksn.eprint(ptr %p, i64 %n) {\nentry:\n  call void @ksn_rt_diag_put(ptr %p, i64 %n)\n  ret void\n}\n".replace("i64", &size_ty())
 }
 
 /// `write` 命令の実体 `@ksn.write(fd, ptr, len) -> i64` (設計_KIR.md 12.2)。全バイトを書くまで `write(2)` を繰り返し、EINTR は再試行する。
@@ -1491,6 +1508,8 @@ fn fmt_float_helpers() -> String {
 
 /// C の実行時補助 (`kir_rt.c`) の本文。生成した IR が `@ksn_fmt_` / `@ksn_utf8_` を呼ぶときだけ、clang に一緒に渡す。
 pub const RUNTIME_C: &str = include_str!("kir_rt.c");
+
+include!("rt_cflags.rs");
 
 /// Kasane で書いた基本メソッドの単相インスタンス (`alloc/vec.ksnl` / `alloc/string.ksnl`) か。再帰せず、呼び先も有界。
 fn kasane_base_inst(key: &str) -> bool {
@@ -1676,7 +1695,7 @@ fn depth_sccs(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<Strin
 
 /// IR が C の実行時補助を要するか。
 pub fn needs_runtime(ll: &str) -> bool {
-    ll.contains("@ksn_w_") || ll.contains("@ksn_fmt_") || ll.contains("@ksn_utf8_") || ll.contains("@ksn_parse_int") || ll.contains("@ksn_rt_sys_") || ll.contains("@ksn_ext_resolve")
+    ll.contains("@ksn_w_") || ll.contains("@ksn_rt_diag_") || ll.contains("@ksn_fmt_") || ll.contains("@ksn_utf8_") || ll.contains("@ksn_parse_int") || ll.contains("@ksn_rt_sys_") || ll.contains("@ksn_ext_resolve")
 }
 
 fn emit_main(cx: &mut Ctx, aggs: &[AggDef], f: &Func) -> R<String> {
@@ -2325,6 +2344,9 @@ impl<'a> Fe<'a> {
                 Aop::Div | Aop::Rem => {
                     let z = self.t(format!("icmp eq {} {}, 0", t, y));
                     self.trap(&z, if op == Aop::Div { "div0" } else { "rem0" });
+                    // 除数が畳み込みで 0 以下の定数になったときは、trap の後でも定数のまま割らず select を通す
+                    // (出した IR の検査: 除数は正の定数・検査した値・select の値のどれか)。
+                    let y = if y.parse::<i128>().is_ok_and(|v| v <= 0) { self.t(format!("select i1 {}, {} 1, {} {}", z, t, t, y)) } else { y };
                     if ty.signed() {
                         let m = self.t(format!("icmp eq {} {}, {}", t, x, int_lit(ty, ty.min())));
                         let n1 = self.t(format!("icmp eq {} {}, -1", t, y));
@@ -2525,10 +2547,21 @@ impl<'a> Fe<'a> {
                 let y = self.widen(i.ty, &self.r(b));
                 match f {
                     FBin::Max | FBin::Min => {
-                        let nm = if f == FBin::Max { "maxnum" } else { "minnum" };
-                        let full = format!("llvm.{}.f64", nm);
-                        self.decl(format!("declare double @{}(double, double)", full));
-                        self.t(format!("call double @{}(double {}, double {})", full, x, y))
+                        // 意味の基準 N2 (minimumNumber・maximumNumber): NaN は他方、-0 < +0。`llvm.minnum`/`maxnum` は ±0 の
+                        // どちらを返すかを決めていない (畳み込みと命令で変わる) ので、比較と select で書く (kir_scalar::min_num と同じ)。
+                        let (lt, bit) = if f == FBin::Max { ("ogt", "and") } else { ("olt", "or") };
+                        let xn = self.t(format!("fcmp uno double {}, {}", x, x));
+                        let yn = self.t(format!("fcmp uno double {}, {}", y, y));
+                        let xw = self.t(format!("fcmp {} double {}, {}", lt, x, y));
+                        let yw = self.t(format!("fcmp {} double {}, {}", lt, y, x));
+                        let xb = self.t(format!("bitcast double {} to i64", x));
+                        let yb = self.t(format!("bitcast double {} to i64", y));
+                        let eb = self.t(format!("{} i64 {}, {}", bit, xb, yb));
+                        let eq = self.t(format!("bitcast i64 {} to double", eb));
+                        let r1 = self.t(format!("select i1 {}, double {}, double {}", yw, y, eq));
+                        let r2 = self.t(format!("select i1 {}, double {}, double {}", xw, x, r1));
+                        let r3 = self.t(format!("select i1 {}, double {}, double {}", yn, x, r2));
+                        self.t(format!("select i1 {}, double {}, double {}", xn, y, r3))
                     }
                     FBin::Rem => {
                         self.t(format!("frem double {}, {}", x, y))
@@ -2692,14 +2725,14 @@ impl<'a> Fe<'a> {
                     let (p, k) = (format!("p{}", n), format!("c{}", n));
                     self.line(format!("br label %{}", p));
                     self.label(&p);
-                    self.line("call void @exit(i32 101)".into());
+                    self.line("call void @ksn_rt_diag_abort()".into());
                     self.line("unreachable".into());
                     self.label(&k);
                     Ok(())
                 }
                 Op::Panic { msg, arg } => {
-                    // 文言は `panic: <msg>` (値があれば `: %lld` / `%llu`)。`%` は書式で `%%` にする。
-                    let mut fmt = format!("panic: {}", msg.replace('%', "%%"));
+                    // 文言は `panic: <msg>` (値があれば `: <10 進>`)。書き出しは kir_rt.c の `ksn_rt_diag_panic*` (上限と逃がし)。
+                    let fmt = format!("panic: {}", msg);
                     let mut vals = String::new();
                     if let Some(v) = arg {
                         let vt = *self.tys.get(v).ok_or("panic の値の型が分からない")?;
@@ -2713,18 +2746,16 @@ impl<'a> Fe<'a> {
                             let ext = if vt.signed() { "sext" } else { "zext" };
                             self.t(format!("{} i{} {} to i64", ext, vt.bits(), x))
                         };
-                        vals = format!(", i64 {}", x);
-                        fmt.push_str(if vt.signed() { ": %lld" } else { ": %llu" });
+                        vals = format!(", i64 {}, i32 {}", x, if vt.signed() { 0 } else { 1 });
                     }
-                    fmt.push('\n');
                     let g = format!("ksn.pm.{}.{}", self.fi, i.dst);
                     self.cx.globals.push_str(&str_const(&g, &format!("{}\0", fmt)));
                     self.n += 1;
                     let (p, k) = (format!("p{}", self.n), format!("c{}", self.n));
                     self.line(format!("br label %{}", p));
                     self.label(&p);
-                    self.line(format!("call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @{}{})", g, vals));
-                    self.line("call void @exit(i32 101)".into());
+                    let f = if vals.is_empty() { "ksn_rt_diag_panic" } else { "ksn_rt_diag_panic_num" };
+                    self.line(format!("call void @{}(ptr @{}{})", f, g, vals));
                     self.line("unreachable".into());
                     self.label(&k);
                     Ok(())
@@ -3794,36 +3825,10 @@ impl<'a> Fe<'a> {
             texts[k] = std::mem::take(&mut self.body);
         }
         // 先頭 (静的な確保と深さの検査) と本体。
-        let ro = shared_ref_attrs_ok(f);
-        // `&mut T` の `noalias`: 標準ライブラリの関数 (`split_at_mut` など、1 つの確保から 2 つの参照を作る unsafe を含みうる) には付けない。
-        let mut_ok = ro && !(f.key.starts_with("std.") || f.key.starts_with("alloc.") || f.key.starts_with("core."));
-        let vrefs: Vec<u8> = {
-            let user = f.link.is_none() && !f.key.starts_with("std.") && !f.key.starts_with("alloc.") && !f.key.starts_with("core.") && !f.key.starts_with("ksn.") && f.ret != Ty::Ptr;
-            let v = if user { crate::kir::VEC_REFS.lock().unwrap().get(&f.key).cloned().unwrap_or_default() } else { vec![] };
-            // 生ポインタの引数 (印の無い `ptr`) や参照の引数が混じる関数、FFI・`core.ptr` を呼ぶ関数には付けない。
-            let plain = f.params().iter().enumerate().all(|(j, (_, t))| !matches!(t, Ty::Ptr | Ty::Ref(..)) || (*t == Ty::Ptr && v.get(j).copied().unwrap_or(0) != 0));
-            let calls_raw = f.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(&i.op, Op::Call { callee, .. } if callee.starts_with("core.ptr") || callee.starts_with("std.ffi"))));
-            if plain && !calls_raw { v } else { vec![] }
-        };
-        let params: Vec<String> = f
-            .params()
-            .iter()
-            .enumerate()
-            .map(|(j, (_, t))| match t {
-                Ty::Ptr if vrefs.get(j) == Some(&1) => format!("ptr noalias readonly nonnull %arg{}", j),
-                Ty::Ptr if vrefs.get(j) == Some(&2) => format!("ptr noalias nonnull %arg{}", j),
-                Ty::Ref(false, pt) if ro && !may_have_interior_mut(self.aggs, *pt) => match pointee_size(self.aggs, *pt) {
-                    Some(n) => format!("ptr noalias readonly nonnull dereferenceable({}) %arg{}", n, j),
-                    None => format!("ptr noalias readonly nonnull %arg{}", j),
-                },
-                Ty::Ref(true, pt) if mut_ok && !may_have_interior_mut(self.aggs, *pt) => match pointee_size(self.aggs, *pt) {
-                    Some(n) => format!("ptr noalias nonnull dereferenceable({}) %arg{}", n, j),
-                    None => format!("ptr noalias nonnull %arg{}", j),
-                },
-                _ => format!("{} %arg{}", lty(self.aggs, *t), j),
-            })
-            .collect();
-        let memattr = if bare && !self.slow && !kasane_base_inst(&f.key) { self.cx.mem_fx.get(&f.key).map(|a| format!("{} ", a)).unwrap_or_default() } else { String::new() };
+        // 属性は事実の表 (FnFacts) からだけ作る (段 1c の A1)。引数には属性を付けない。
+        let facts = FnFacts::of(f);
+        let params: Vec<String> = f.params().iter().enumerate().map(|(j, (_, t))| format!("{} %arg{}", lty(self.aggs, *t), j)).collect();
+        let memattr = facts.attrs();
         // `null-pointer-is-valid`: `core.ptr.read(null)` などの null 参照を、最適化で消える未定義動作にせず、実際の fault (SIGSEGV) にする。
         // Kasane で書いた基本メソッド (`alloc/vec.ksnl` / `alloc/string.ksnl` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
         // 再帰せず、呼び先も有界なので、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
@@ -3836,7 +3841,7 @@ impl<'a> Fe<'a> {
             Some(n) => ("define", format!(" \"wasm-export-name\"=\"{}\"", n)),
             None => ("define internal", String::new()),
         };
-        let mut s = format!("{} {} {}({}){} {} {}nounwind {}null_pointer_is_valid {{\nentry:\n", head, self.lt(f.ret), if self.slow { fname(&format!("{}.slow", f.key)) } else if self.dmode { fname(&format!("{}.d", f.key)) } else { fname(&f.key) }, if self.dmode { std::iter::once("i64 %depth".to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(", ") } else { params.join(", ") }, exp, inline, slow_attrs, if self.dmode { String::new() } else { memattr.clone() });
+        let mut s = format!("{} {} {}({}){} {} {}{}null_pointer_is_valid {{\nentry:\n", head, self.lt(f.ret), if self.slow { fname(&format!("{}.slow", f.key)) } else if self.dmode { fname(&format!("{}.d", f.key)) } else { fname(&f.key) }, if self.dmode { std::iter::once("i64 %depth".to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(", ") } else { params.join(", ") }, exp, inline, slow_attrs, memattr);
         s.push_str(&hoisted);
         s.push_str(&self.entry_allocas);
         if bare {
@@ -3925,131 +3930,23 @@ mod tests {
     }
 }
 
-/// 共有参照 `&T` の引数に `noalias readonly` を付けてよい関数か。
-/// 外部宣言・FFI・生ポインタを扱う関数 (`Ty::Ptr` の引数・戻り値・値を持つもの、`core.ptr` など) は付けない。
-fn shared_ref_attrs_ok(f: &Func) -> bool {
-    if f.link.is_some() || f.key.starts_with("core.ptr") || f.key.starts_with("std.ffi") || f.key.starts_with("ksn.") {
-        return false;
-    }
-    if f.ret == Ty::Ptr || f.params().iter().any(|(_, t)| *t == Ty::Ptr) {
-        return false;
-    }
-    // 本体に生ポインタの値・FFI 呼び出しがあれば付けない (`unsafe` の中は共有参照の規則の外)。
-    !f.blocks.iter().any(|b| b.insts.iter().any(|i| i.ty == Ty::Ptr || matches!(&i.op, Op::Call { callee, .. } if callee.starts_with("core.ptr") || callee.starts_with("std.ffi"))))
+/// 関数の属性の元になる事実 (段 1c の A1)。属性はここからだけ作る。
+/// 段 1c で載せるのは構成上の事実だけ: Kasane の関数は巻き戻さない (panic は終了コード 101 でプロセスを終える) ので `nounwind`。
+/// `noalias`・`readonly`・`nonnull`・`dereferenceable`・`memory(..)` は、名前や型名から推した事実で検算できないので載せない
+/// (前は関数名の前置き・型名の部分文字列・純粋域の推定から付けていた)。段 3・5 で検算した事実から足すときは、
+/// `strip_attrs` と tests/attr_diff.py (属性の有無で結果が変わらないことの差分試験) を関門にする。
+/// alloca・global の `align` は型の大きさから決まる構成上の事実で、それぞれの出力の所で付ける。
+struct FnFacts {
+    nounwind: bool,
 }
 
-/// `&T` の指す先に内部可変性 (別のスレッドや別の経路から共有のまま書き換わる可能性) が「あるかもしれない」か。
-/// 迷ったら真 (属性を付けない)。整数・浮動小数・bool と、それだけからなる構造体・タプル・配列だけが偽。
-fn may_have_interior_mut(aggs: &[AggDef], p: Pointee) -> bool {
-    fn ty_may(aggs: &[AggDef], t: Ty, depth: u32) -> bool {
-        if depth > 8 {
-            return true;
-        }
-        match t {
-            Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::I128 | Ty::Isize | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::U128 | Ty::Usize | Ty::F32 | Ty::F64 | Ty::Bool | Ty::Unit => false,
-            Ty::Agg(i) => agg_may(aggs, i, depth + 1),
-            _ => true,
-        }
+impl FnFacts {
+    fn of(_f: &Func) -> FnFacts {
+        FnFacts { nounwind: true }
     }
-    fn agg_may(aggs: &[AggDef], i: u32, depth: u32) -> bool {
-        let Some(a) = aggs.get(i as usize) else { return true };
-        let n = a.name.to_ascii_lowercase();
-        if ["atomic", "mutex", "rwlock", "cell", "chan", "sender", "receiver", "arc", "once", "lazy", "sync", "thread", "condvar", "barrier"].iter().any(|w| n.contains(w)) {
-            return true;
-        }
-        match &a.kind {
-            AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().any(|f| ty_may(aggs, f.ty, depth)),
-            AggKind::Array(t, _) => ty_may(aggs, *t, depth),
-            AggKind::Enum(_) => true,
-        }
-    }
-    match p {
-        Pointee::I8 | Pointee::I16 | Pointee::I32 | Pointee::I64 | Pointee::I128 | Pointee::Isize | Pointee::U8 | Pointee::U16 | Pointee::U32 | Pointee::U64 | Pointee::U128 | Pointee::Usize | Pointee::F32 | Pointee::F64 | Pointee::Bool => false,
-        Pointee::Agg(i) => agg_may(aggs, i, 0),
-        _ => true,
-    }
-}
 
-/// `&T` の指す先の大きさ (バイト)。分かるときだけ `dereferenceable` に使う。
-/// `align` は付けない: KIR の `load`/`store` は `align 1` で、参照が整列している保証が型に無い。
-fn pointee_size(aggs: &[AggDef], p: Pointee) -> Option<u32> {
-    Some(match p {
-        Pointee::I8 | Pointee::U8 | Pointee::Bool => 1,
-        Pointee::I16 | Pointee::U16 => 2,
-        Pointee::I32 | Pointee::U32 | Pointee::F32 => 4,
-        Pointee::I64 | Pointee::U64 | Pointee::F64 => 8,
-        Pointee::Isize | Pointee::Usize => (crate::ptrwidth::bits() / 8) as u32,
-        Pointee::I128 | Pointee::U128 => 16,
-        Pointee::Agg(i) => aggs.get(i as usize)?.size,
-        _ => return None,
-    })
-}
-
-
-/// 手順 4: 純粋域で `uses` が空・`panics never` の関数のうち、メモリへの効果が引数 (と自分の alloca) の指す先だけと言い切れるものに
-/// `memory(...)` の属性を返す。確保・静的領域・生ポインタ・IO・数学関数 (errno)・除算 (panic 経路) などが 1 つでもあれば載せない (迷えば付けない)。
-fn mem_effects(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<String, &'static str> {
-    fn go(m: &Module, idx: &HashMap<&str, usize>, pure_h: &HashMap<String, (u64, u64)>, k: usize, memo: &mut Vec<Option<Option<u8>>>) -> Option<u8> {
-        if let Some(r) = memo[k] {
-            return r;
-        }
-        memo[k] = Some(None);
-        let f = &m.funcs[k];
-        let mut lvl = Some(0u8);
-        if !pure_h.contains_key(&f.key) || !f.uses.is_empty() || f.may_panic || f.link.is_some() || kasane_base_inst(&f.key) || !shared_ref_attrs_ok(f) {
-            lvl = None;
-        }
-        if lvl.is_some() {
-            'o: for b in &f.blocks {
-                for i in &b.insts {
-                    let l = match &i.op {
-                        Op::Const(_) | Op::Cmp { .. } | Op::FArith { .. } | Op::Shift { .. } | Op::MinMax { .. } | Op::Conv { .. } | Op::Bitcast { .. } | Op::Not(_) | Op::Bool(..) | Op::BitCount { .. } | Op::Make { .. } | Op::Field { .. } | Op::SetField { .. } | Op::Tag(_) | Op::Alloca | Op::FieldAddr { .. } | Op::AsShared(_) | Op::Borrow { .. } | Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. } | Op::Reborrow(_) | Op::Some(_) | Op::Ok(_) | Op::Err(_) | Op::Payload(_) | Op::Checked { .. } => 0,
-                        Op::Arith { op, mode, .. } if *mode != Mode::Trap && !matches!(op, Aop::Div | Aop::Rem) => 0,
-                        Op::Neg { mode: Mode::Wrap, .. } => 0,
-                        Op::Load(_) => 1,
-                        Op::Store { .. } => 2,
-                        Op::Call { callee, .. } => match idx.get(callee.as_str()).and_then(|&c| go(m, idx, pure_h, c, memo)) {
-                            Some(x) => x,
-                            None => {
-                                lvl = None;
-                                break 'o;
-                            }
-                        },
-                        _ => {
-                            lvl = None;
-                            break 'o;
-                        }
-                    };
-                    if let Some(cur) = lvl.as_mut() {
-                        *cur = (*cur).max(l);
-                    }
-                }
-            }
-        }
-        // `memory(argmem: ..)` は「引数のポインタから辿れる (GEP で得た) 所だけ」の約束。値で渡した組・構造体の中の参照や、
-        // 参照の指す先に入っている参照を読み込んで辿る読み書きは argmem に入らない (LLVM には「その他のメモリ」)。
-        // メモリに触る関数は、引数がスカラーか、中に参照・ポインタ・内部可変性を持たない値を指す参照だけのときに限る
-        // (Mythos 3 回目の L1: `(&u64, u8)` を値で受ける関数に argmem: read を付けて誤ったコードになった)。
-        if matches!(lvl, Some(l) if l > 0) {
-            let ok = f.params().iter().all(|(_, t)| match t {
-                Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::I128 | Ty::Isize | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::U128 | Ty::Usize | Ty::F32 | Ty::F64 | Ty::Bool | Ty::Unit => true,
-                Ty::Ref(_, pt) => !may_have_interior_mut(&m.aggs, *pt),
-                _ => false,
-            });
-            if !ok {
-                lvl = None;
-            }
-        }
-        memo[k] = Some(lvl);
-        lvl
+    /// define の行に並べる属性 (末尾に空白)。
+    fn attrs(&self) -> String {
+        if self.nounwind { "nounwind ".to_string() } else { String::new() }
     }
-    let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
-    let mut memo = vec![None; m.funcs.len()];
-    let mut out = HashMap::new();
-    for (k, f) in m.funcs.iter().enumerate() {
-        if let Some(l) = go(m, &idx, pure_h, k, &mut memo) {
-            out.insert(f.key.clone(), match l { 0 => "memory(none)", 1 => "memory(argmem: read)", _ => "memory(argmem: readwrite)" });
-        }
-    }
-    out
 }

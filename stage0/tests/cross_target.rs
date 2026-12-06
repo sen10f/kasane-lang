@@ -139,15 +139,6 @@ fn unsupported_target_is_refused_with_the_supported_list() {
 }
 
 #[test]
-fn explicit_target_needs_the_llvm_backend() {
-    let t = Tmp::new("cross_c_backend", &main_wrap("", ""));
-    let o = run(&["build", "--backend", "c", "--target", TRIPLE], &t.0);
-    let err = text(&o.stderr);
-    assert_eq!(o.status.code(), Some(1), "{}", err);
-    assert!(err.contains("needs `--backend llvm`"), "{}", err);
-}
-
-#[test]
 fn explicit_host_triple_builds_under_its_own_directory() {
     if !clang_available() || !cfg!(all(target_arch = "x86_64", target_os = "linux")) {
         return;

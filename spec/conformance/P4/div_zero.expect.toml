@@ -1,0 +1,4 @@
+# 意味の基準 P4: 整数の 0 除算は全実行系で同じ文言の panic (101)
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: attempt to divide by zero"

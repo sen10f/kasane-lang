@@ -5763,3 +5763,27 @@ fn rn_from_entropy_is_panics_may() {
     let o = run_with_env(&["check", "--json"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
 }
+
+#[test]
+fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
+    // 段 1c の MG: Option<MutexGuard> を返す関数は、捨て方の単相化の候補に宣言だけの `std.sync.MutexGuard.drop` が来て、
+    // `ksn check` が内部 panic していた (kir_lower.rs の「候補は本体を持つ」)。今は下ろせない理由になり、検査と実行は通る。
+    let forms = [
+        ("mg_option", "Option<std.sync.MutexGuard<'static, u32>>", "Some(t.M.lock())", "if let Some(g) = t.f() {\n        core.mem.drop(g)\n    }"),
+        ("mg_result", "Result<std.sync.MutexGuard<'static, u32>, u32>", "Ok(t.M.lock())", "if let Ok(g) = t.f() {\n        core.mem.drop(g)\n    }"),
+        ("mg_borrow", "&'static std.sync.Mutex<u32>", "&t.M", "core.mem.drop(t.f().lock())"),
+    ];
+    for (name, ret, body, use_) in forms {
+        let src = format!(
+            "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(1u32) pub\n\nfn t.f() -> {} uses [thread] panics never\n    {}\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console, thread] panics never\n    {}\n    std.io.print_line(\"ok\")?\n    Ok(())\nend t.main\n",
+            ret, body, use_
+        );
+        let t = Tmp::new(name, &src);
+        for args in [&["check"][..], &["run"][..]] {
+            let o = run(args, &t.0);
+            let err = text(&o.stderr);
+            assert!(!err.contains("panicked"), "{} {:?}: {}", name, args, err);
+            assert_eq!(o.status.code(), Some(0), "{} {:?}: {}{}", name, args, text(&o.stdout), err);
+        }
+    }
+}

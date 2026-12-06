@@ -129,7 +129,7 @@ fn the_native_build_runs_clean_under_asan() {
         return;
     }
     let t = Tmp::new("icall_asan", BASIC);
-    let o = run_with_env(&["build", "--release", "--backend", "llvm"], &t.0, &[("KSN_CLANG_ARGS", "-fsanitize=address")]);
+    let o = run_with_env(&["build", "--release", "--backend", "llvm", "--untrusted-toolchain"], &t.0, &[("KSN_CLANG_ARGS", "-fsanitize=address")]);
     let out = text(&o.stdout) + &text(&o.stderr);
     assert!(o.status.success() && !out.contains("skipped"), "{}", out);
     let r = Command::new(t.0.join("target/release/t")).env("ASAN_OPTIONS", "detect_leaks=0").output().unwrap();

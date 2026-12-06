@@ -1556,18 +1556,23 @@ fn kir_float_display_matches_tree_walker_on_hard_values() {
                fn t.c32(b: u32) -> () uses [] panics may\n    core.check.eq(f32.from_bits(b), 2.5f32)\nend t.c32\n\n\
                fn t.main() -> () uses [] panics never\nend t.main\n";
     let t = Tmp::new("kir_float_hard", src);
+    // 書き出しは逃がした後で 256 バイトまで (段 1c の PL0)。f64::MAX の表示 (309 桁) はそこで切れる。文言はどれも ASCII。
+    let cap = |w: String| match w.strip_prefix("panic: ") {
+        Some(b) if b.len() > 256 => format!("panic: {} ...[truncated]", &b[..256]),
+        _ => w,
+    };
     let v64: [f64; 12] = [1e100, f64::MAX, 5e-324, 2.2250738585072014e-308, 0.1 + 0.2, -0.0, 1e16, 1e-7, 2f64.powi(-25), 1658206780088562.25, f64::NAN, f64::NEG_INFINITY];
     for v in v64 {
         let b = v.to_bits().to_string();
         let k = kir_run(&["kir", "t.c64", "--run", &b], &t.0);
-        let want = format!("panic: assertion failed: left: {}, right: 2.5", kasane_lang_py_float(v));
+        let want = cap(format!("panic: assertion failed: left: {}, right: 2.5", kasane_lang_py_float(v)));
         assert!(text(&k.stderr).starts_with(&want), "{} {}", want, text(&k.stderr));
     }
     for v in [0.1f32, 16777217.0, f32::MAX, 1e-45, 1.5] {
         let b = v.to_bits().to_string();
         let k = kir_run(&["kir", "t.c32", "--run", &b], &t.0);
         let s = if v == v.trunc() && v.abs() < 1e16 { format!("{:.1}", v) } else { format!("{}", v) };
-        let want = format!("panic: assertion failed: left: {}, right: 2.5", s);
+        let want = cap(format!("panic: assertion failed: left: {}, right: 2.5", s));
         assert!(text(&k.stderr).starts_with(&want), "{} {}", want, text(&k.stderr));
     }
 }

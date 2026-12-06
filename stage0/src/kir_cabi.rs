@@ -291,7 +291,7 @@ pub fn call_args(em: &mut Em, abi: &Abi, nbits: u32, v: &str) -> Vec<String> {
         Abi::Array(slots, elem) => {
             let n = slots.len();
             let aty = format!("[{} x {}]", n, elem);
-            let mut agg = "undef".to_string();
+            let mut agg = "zeroinitializer".to_string(); // undef は IR の検査 (E9042) で使わない
             for (j, s) in slots.iter().enumerate() {
                 let x = extract(em, nbits, v, s);
                 agg = em.t(format!("insertvalue {} {}, {} {}, {}", aty, agg, s.ty, x, j));
@@ -415,7 +415,7 @@ pub fn emit_ret(em: &mut Em, abi: &Abi, nbits: u32, v: &str) {
         }
         Abi::Regs(s) => {
             let sty = ret_ty(abi);
-            let mut agg = "undef".to_string();
+            let mut agg = "zeroinitializer".to_string(); // undef は IR の検査 (E9042) で使わない
             for (j, sl) in s.iter().enumerate() {
                 let x = extract(em, nbits, v, sl);
                 agg = em.t(format!("insertvalue {} {}, {} {}, {}", sty, agg, sl.ty, x, j));
@@ -424,7 +424,7 @@ pub fn emit_ret(em: &mut Em, abi: &Abi, nbits: u32, v: &str) {
         }
         Abi::Array(s, e) => {
             let aty = format!("[{} x {}]", s.len(), e);
-            let mut agg = "undef".to_string();
+            let mut agg = "zeroinitializer".to_string(); // undef は IR の検査 (E9042) で使わない
             for (j, sl) in s.iter().enumerate() {
                 let x = extract(em, nbits, v, sl);
                 agg = em.t(format!("insertvalue {} {}, {} {}, {}", aty, agg, sl.ty, x, j));

@@ -50,6 +50,10 @@ If you use a feature that cannot be lowered to a native executable, or the requi
 
 `ksn test --both` also uses the bundle when the comparison through LLVM is not possible. In that case, the comparison target is the runtime bundled with the interpreter, not native machine code.
 
+## External tools (`--untrusted-toolchain`)
+
+The environment variables that replace part of the native toolchain (`KSN_CLANG`, `KSN_CLANG_ARGS`, `KSN_CODEGEN`, `KSN_LINKER`, `KSN_SYSROOT`, `KSN_WASM_LD`, `KSN_THREAD_MAIN`) are read only by `ksn build`, `ksn kir --native/--llvm`, and `ksn test --both` with the flag `--untrusted-toolchain`. If one is set without the flag, the command stops with E9044 (there is no automatic migration: add the flag or unset the variable). Without the flag, `ksn build --release` uses only the embedded LLVM, lld, and runtime bitcode, so a ksn without them (a `--no-default-features` build) cannot make a release and stops with E9040. Building for macOS (which needs KSN_SYSROOT) and overriding the sysroot of an aarch64 cross build always need the flag. wasm32 uses the external `wasm-ld`, but its output is treated as untrusted, so it builds without the flag.
+
 ## Copying arrays
 
 An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v in x`, `*r`, and moving it into or out of a struct field all make a copy (the same in all three engines). Remaining limitations:
@@ -61,6 +65,10 @@ An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v
 ## spawn failure
 
 When `std.thread.spawn` fails because a thread cannot be created, native and the VM do not return `Err(SpawnError)`; they stop the program with a `spawn failed: ...` panic (exit code 101). Only the tree walker (`--engine=tree`) can return the closure.
+
+## Limit on panic and entry Err messages
+
+A run writes only one `panic: ...` or entry `Error: ...` line. Control characters, DEL, C1, bidi and zero-width characters and invalid UTF-8 in the message become `\xNN` per byte, and anything past 256 bytes after that is cut at a character boundary and followed by ` ...[truncated]` (the same in the VM, native code and the tree walker). The tail of a long `core.check.eq` value or a long Err Debug display is not shown. The runtime deadlock messages (about 330 bytes) are also cut, which hides the advice at their end. If another thread panics afterwards, the second and later ones become the single line `panic: (a further panic or error message was suppressed)` (in native code the first thread may end the process before that line is written). `ksn test` applies the same rule to each test. `ksn debug` (DAP) does not.
 
 ## Initializer purity (E4026)
 

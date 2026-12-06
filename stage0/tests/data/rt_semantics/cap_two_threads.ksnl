@@ -1,0 +1,25 @@
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+    std.io.print_line("start")?
+    let a = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            core.panic.panic("thread one")
+        },
+    )
+    let b = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            core.panic.panic("thread two")
+        },
+    )
+    let ha = match a {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+    let hb = match b {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+    core.check.eq(ha.join() + hb.join(), 0u64)
+    Ok(())
+end t.main

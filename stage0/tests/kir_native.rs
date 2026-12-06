@@ -2445,9 +2445,11 @@ end t.main
     // 既定は llvm なので、`--backend` なしでも同じ理由とバンドルへの退避が出る。
     let d = run(&["build"], &t.0);
     assert!(text(&d.stdout).contains("native backend skipped: t.main を KIR に下ろせない"), "{}", text(&d.stdout));
-    // `--backend c` は残してある: llvm の理由は出さない。
+    // `--backend c` は段 1c で廃止した: 何も作らず、E9040 で `--backend llvm` を案内する。
     let c = run(&["build", "--backend", "c"], &t.0);
-    assert!(!text(&c.stdout).contains("KIR に下ろせない"), "{}", text(&c.stdout));
+    let err = text(&c.stderr);
+    assert_eq!(c.status.code(), Some(1), "{}", err);
+    assert!(err.contains("E9040") && err.contains("--backend c") && err.contains("removed") && err.contains("--backend llvm"), "{}", err);
 }
 
 #[test]

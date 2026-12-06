@@ -101,6 +101,14 @@ static i64 fail_net(i32 *e) {
     return -1;
 }
 
+/* panic の書き出し。ksn のビルドは kir_rt.c を必ず一緒にリンクし、その定義 (上限と逃がしは stage0/src/diag.rs と同じ) が勝つ。
+ * これは sysrt.c だけを単独で試す C の試験のための代わり (上限なしでそのまま書く)。 */
+__attribute__((weak)) void ksn_rt_diag_panic(const char *msg) {
+    fputs(msg, stderr);
+    fputc('\n', stderr);
+    exit(101);
+}
+
 /* OS の乱数で `n` バイトを `p` に書く (std.rand.fill_secure と Rng.from_entropy の源。設計_KIR.md 26 章)。
  * Linux は getrandom(2) (無ければ /dev/urandom)、Windows は rand_s、ほかの Unix は /dev/urandom。
  * 成功は 0、失敗は -1 (e[0..2] にエラー)。インタプリタの natives.rs の os_random と同じ源。 */
@@ -1049,7 +1057,8 @@ i64 ksn_rt_sys_net_timeout(i32 fd, i32 write_side, u64 ms, i32 *e) {
     tv.tv_sec = (time_t)(ms / 1000);
     tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
     if (setsockopt(fd, SOL_SOCKET, write_side ? SO_SNDTIMEO : SO_RCVTIMEO, &tv, sizeof tv) != 0)
-#endif return fail(e, net_errno());
+#endif
+        return fail(e, net_errno());
     return 0;
 }
 
@@ -1597,7 +1606,7 @@ i32 ksn_rt_sys_mt_on(void) { return __atomic_load_n(&ksn_mt.on, __ATOMIC_ACQUIRE
 
 i64 ksn_rt_sys_mt_push(uint32_t tag, void *fp) {
     ksn_mt_item *it = (ksn_mt_item *)calloc(1, sizeof *it);
-    if (!it) { fputs("panic: std.task.spawn: out of memory\n", stderr); exit(101); }
+    if (!it) ksn_rt_diag_panic("panic: std.task.spawn: out of memory");
     it->fp = fp;
     it->tag = tag;
     pthread_mutex_lock(&ksn_mt.mu);
@@ -1846,22 +1855,25 @@ void *ksn_rt_sys_dlsym(const char *lib, const char *sym) {
 #ifdef _WIN32
     if (!h) h = (void *)LoadLibraryA(lib);
     if (!h) {
-        fprintf(stderr, "panic: cannot load the shared library `%s`\n", lib);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: cannot load the shared library `%s`", lib);
+        ksn_rt_diag_panic(m);
     }
     p = (void *)GetProcAddress((HMODULE)h, sym);
 #else
     if (!h) h = dlopen(lib, RTLD_NOW);
     if (!h) {
         const char *why = dlerror();
-        fprintf(stderr, "panic: cannot load the shared library `%s`%s%s\n", lib, why ? ": " : "", why ? why : "");
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: cannot load the shared library `%s`%s%s", lib, why ? ": " : "", why ? why : "");
+        ksn_rt_diag_panic(m);
     }
     p = dlsym(h, sym);
 #endif
     if (!p) {
-        fprintf(stderr, "panic: symbol `%s` was not found in `%s`\n", sym, lib);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: symbol `%s` was not found in `%s`", sym, lib);
+        ksn_rt_diag_panic(m);
     }
     if (n < N) {
         tab[n].lib = lib;

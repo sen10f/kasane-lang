@@ -1,0 +1,3 @@
+# std.process.exit(n) は n の下位 8 ビット (300 は 44)
+stdout = ""
+exit = 44

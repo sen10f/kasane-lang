@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// リンクに組み込みの lld を使うか。feature が無い、または `KSN_LINKER=external` なら `false`。
 pub fn enabled() -> bool {
-    cfg!(feature = "embedded-llvm") && std::env::var("KSN_LINKER").map_or(true, |v| v != "external")
+    cfg!(feature = "embedded-llvm") && crate::toolchain::tool_env("KSN_LINKER").map_or(true, |v| v != "external")
 }
 
 #[cfg(feature = "embedded-llvm")]

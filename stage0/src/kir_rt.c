@@ -17,6 +17,9 @@
 
 static KSN_TLS char ksn_fbuf[2][512];
 
+/* panic の書き出し (このファイルの最後。上限と逃がしは stage0/src/diag.rs と同じ)。 */
+void ksn_rt_diag_panic(const char *msg);
+
 /* `m` (`[-]d[.ddd]e[+-]X`) を、指数表記を使わない 10 進に直して `out` に書く。 */
 static void ksn_plain(const char *m, char *out) {
     char dig[32];
@@ -424,15 +427,15 @@ void *ksn_ext_resolve(const char *lib, const char *sym, void **slot) {
     if (*slot) return *slot;
     HMODULE h = LoadLibraryA(lib);
     if (!h) {
-        fprintf(stderr, "panic: cannot load the shared library `%s`: error %lu\n", lib, (unsigned long)GetLastError());
-        fflush(stderr);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: cannot load the shared library `%s`: error %lu", lib, (unsigned long)GetLastError());
+        ksn_rt_diag_panic(m);
     }
     void *p = (void *)GetProcAddress(h, sym);
     if (!p) {
-        fprintf(stderr, "panic: symbol `%s` was not found in `%s`\n", sym, lib);
-        fflush(stderr);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: symbol `%s` was not found in `%s`", sym, lib);
+        ksn_rt_diag_panic(m);
     }
     *slot = p;
     return p;
@@ -447,15 +450,15 @@ void *ksn_ext_resolve(const char *lib, const char *sym, void **slot) {
     }
     void *h = dlopen(lib, RTLD_NOW | RTLD_LOCAL);
     if (!h) {
-        fprintf(stderr, "panic: cannot load the shared library `%s`: %s\n", lib, dlerror());
-        fflush(stderr);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: cannot load the shared library `%s`: %s", lib, dlerror());
+        ksn_rt_diag_panic(m);
     }
     void *p = dlsym(h, sym);
     if (!p) {
-        fprintf(stderr, "panic: symbol `%s` was not found in `%s`\n", sym, lib);
-        fflush(stderr);
-        exit(101);
+        char m[512];
+        snprintf(m, sizeof m, "panic: symbol `%s` was not found in `%s`", sym, lib);
+        ksn_rt_diag_panic(m);
     }
     *slot = p;
     return p;
@@ -502,3 +505,201 @@ i64 ksn_rt_sys_random(unsigned char *p, unsigned long long n, int *e) {
     return -1;
 }
 #endif
+
+/* panic と入口の Err の書き出しの上限 (段 1c の PL2。規則は stage0/src/diag.rs と同じで、形は docs/decisions/README.md の 2 章の PL0)。
+ * 1 回の実行で書く診断は 1 件。文言は逃がした後で 256 バイトまでにし、文字の境目で切って ` ...[truncated]` を付ける。
+ * 逃がすのは制御文字・DEL・C1・bidi・ゼロ幅と不正な UTF-8 で、1 バイトごとに `\xNN` にする。
+ * 最初の文言を書き始めたスレッドが書き手になり (atomic xchg)、ほかのスレッドの 2 件目以降は、書き手が書き終えるのを待って固定の 1 行にする。 */
+#if defined(_WIN32)
+long long ksn_w_write(int fd, const void *p, unsigned long long n);
+#define KSN_DIAG_WRITE(p, n) ksn_w_write(2, (p), (n))
+#elif defined(__wasm__)
+int ksn_write(int fd, const void *p, size_t n);
+#define KSN_DIAG_WRITE(p, n) ksn_write(2, (p), (n))
+#else
+#include <unistd.h>
+#define KSN_DIAG_WRITE(p, n) write(2, (p), (n))
+#endif
+
+#define KSN_DIAG_CAP 256
+static const char ksn_diag_trunc[] = " ...[truncated]";
+static const char ksn_diag_suppressed[] = "panic: (a further panic or error message was suppressed)\n";
+static int ksn_diag_used;
+static int ksn_diag_done;
+static KSN_TLS int ksn_diag_mine; /* 0 = 未定、1 = 書き手、2 = 2 件目以降 */
+static char ksn_diag_buf[4 * KSN_DIAG_CAP];
+static size_t ksn_diag_len;
+
+static void ksn_diag_out(const char *p, size_t n) {
+    while (n > 0) {
+        long long w = (long long)KSN_DIAG_WRITE(p, n);
+        if (w <= 0) {
+            return;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+}
+
+static int ksn_diag_claim(void) {
+    if (ksn_diag_mine == 0) {
+        ksn_diag_mine = __atomic_exchange_n(&ksn_diag_used, 1, __ATOMIC_SEQ_CST) ? 2 : 1;
+    }
+    return ksn_diag_mine == 1;
+}
+
+/* `p[0..n)` の先頭の妥当な UTF-8 の 1 文字の長さ (不正なら 0)。`*cp` に符号位置を入れる。 */
+static size_t ksn_diag_utf8(const unsigned char *p, size_t n, uint32_t *cp) {
+    unsigned char b = p[0];
+    size_t len;
+    unsigned char lo = 0x80, hi = 0xbf;
+    if (b < 0x80) {
+        *cp = b;
+        return 1;
+    } else if (b >= 0xc2 && b <= 0xdf) {
+        len = 2;
+        *cp = b & 0x1f;
+    } else if (b >= 0xe0 && b <= 0xef) {
+        len = 3;
+        *cp = b & 0x0f;
+        if (b == 0xe0) lo = 0xa0;
+        if (b == 0xed) hi = 0x9f;
+    } else if (b >= 0xf0 && b <= 0xf4) {
+        len = 4;
+        *cp = b & 0x07;
+        if (b == 0xf0) lo = 0x90;
+        if (b == 0xf4) hi = 0x8f;
+    } else {
+        return 0;
+    }
+    if (n < len || p[1] < lo || p[1] > hi) {
+        return 0;
+    }
+    for (size_t i = 1; i < len; i++) {
+        if (i > 1 && (p[i] < 0x80 || p[i] > 0xbf)) {
+            return 0;
+        }
+        *cp = (*cp << 6) | (p[i] & 0x3f);
+    }
+    return len;
+}
+
+static int ksn_diag_must_escape(uint32_t u) {
+    return u < 0x20 || u == 0x7f || (u >= 0x80 && u <= 0x9f) || u == 0x061c || (u >= 0x200b && u <= 0x200f) || (u >= 0x202a && u <= 0x202e) || u == 0x2060 ||
+           (u >= 0x2066 && u <= 0x2069) || u == 0xfeff;
+}
+
+/* `kind: <逃がした文言>\n` を書く。 */
+static void ksn_diag_line(const char *kind, const unsigned char *p, size_t n) {
+    char out[64 + KSN_DIAG_CAP + sizeof ksn_diag_trunc + 1];
+    size_t o = 0, k = strlen(kind);
+    if (k > 60) k = 60;
+    memcpy(out, kind, k);
+    o = k;
+    out[o++] = ':';
+    out[o++] = ' ';
+    size_t used = 0, i = 0;
+    static const char hx[] = "0123456789abcdef";
+    while (i < n) {
+        char piece[16];
+        size_t pl = 0;
+        uint32_t cp = 0;
+        size_t len = ksn_diag_utf8(p + i, n - i, &cp);
+        if (len == 0 || ksn_diag_must_escape(cp)) {
+            size_t m = len ? len : 1;
+            for (size_t j = 0; j < m; j++) {
+                piece[pl++] = '\\';
+                piece[pl++] = 'x';
+                piece[pl++] = hx[p[i + j] >> 4];
+                piece[pl++] = hx[p[i + j] & 15];
+            }
+            i += m;
+        } else {
+            memcpy(piece, p + i, len);
+            pl = len;
+            i += len;
+        }
+        if (used + pl > KSN_DIAG_CAP) {
+            memcpy(out + o, ksn_diag_trunc, sizeof ksn_diag_trunc - 1);
+            o += sizeof ksn_diag_trunc - 1;
+            break;
+        }
+        memcpy(out + o, piece, pl);
+        o += pl;
+        used += pl;
+    }
+    out[o++] = '\n';
+    ksn_diag_out(out, o);
+}
+
+/* panic の文言の一部 (`eprint`) をためる。書き手でなければ捨てる。 */
+void ksn_rt_diag_put(const char *p, size_t n) {
+    if (!ksn_diag_claim()) {
+        return;
+    }
+    size_t room = sizeof ksn_diag_buf - ksn_diag_len;
+    if (n > room) n = room;
+    memcpy(ksn_diag_buf + ksn_diag_len, p, n);
+    ksn_diag_len += n;
+}
+
+/* ためた文言を `kind` の 1 行として書く (`panic` なら頭の `panic: ` を除いて数える。末尾の改行は除く)。終わらない。 */
+void ksn_rt_diag_end(const char *kind) {
+    if (!ksn_diag_claim()) {
+        while (!__atomic_load_n(&ksn_diag_done, __ATOMIC_SEQ_CST)) {
+        }
+        ksn_diag_out(ksn_diag_suppressed, sizeof ksn_diag_suppressed - 1);
+        return;
+    }
+    const unsigned char *b = (const unsigned char *)ksn_diag_buf;
+    size_t n = ksn_diag_len;
+    if (n > 0 && b[n - 1] == '\n') n--;
+    if (strncmp(kind, "panic", 6) == 0 && n >= 7 && memcmp(b, "panic: ", 7) == 0) {
+        b += 7;
+        n -= 7;
+    }
+    ksn_diag_line(kind, b, n);
+    ksn_diag_len = 0;
+    __atomic_store_n(&ksn_diag_done, 1, __ATOMIC_SEQ_CST);
+}
+
+/* `eprint` で文言を書いた後の終わり (`abort`)。文言が無ければ何も書かない。 */
+void ksn_rt_diag_abort(void) {
+    /* VM と同じに、文言を書いていない (ためていない) abort は何も書かない。 */
+    if (ksn_diag_mine == 2 || (ksn_diag_mine == 1 && ksn_diag_len > 0)) {
+        ksn_rt_diag_end("panic");
+    }
+    exit(101);
+}
+
+/* 固定の文言 (`panic: ...\n` の形の NUL で終わる文字列) で panic する。 */
+void ksn_rt_diag_panic(const char *msg) {
+    ksn_rt_diag_put(msg, strlen(msg));
+    ksn_rt_diag_end("panic");
+    exit(101);
+}
+
+/* `a` に `b` を続けた文言で panic する (`b` は strerror などの NUL で終わる文字列)。 */
+void ksn_rt_diag_panic2(const char *a, const char *b) {
+    ksn_rt_diag_put(a, strlen(a));
+    ksn_rt_diag_put(b, strlen(b));
+    ksn_rt_diag_end("panic");
+    exit(101);
+}
+
+/* `msg: <値>` の panic (値は 10 進。`is_unsigned` なら符号なしで読む)。 */
+void ksn_rt_diag_panic_num(const char *msg, long long v, int is_unsigned) {
+    char num[32];
+    if (is_unsigned) {
+        snprintf(num, sizeof num, ": %llu", (unsigned long long)v);
+    } else {
+        snprintf(num, sizeof num, ": %lld", v);
+    }
+    ksn_rt_diag_panic2(msg, num);
+}
+
+void ksn_rt_diag_panic_index(unsigned long long len, unsigned long long ix) {
+    char m[96];
+    snprintf(m, sizeof m, "panic: index out of bounds: the len is %llu but the index is %llu", len, ix);
+    ksn_rt_diag_panic(m);
+}

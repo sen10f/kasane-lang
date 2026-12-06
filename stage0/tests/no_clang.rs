@@ -32,7 +32,8 @@ fn ksn_noclang(ksn: &str, args: &[&str], cwd: &Path, cache: &Path, empty_path: &
         .args(args)
         .current_dir(cwd)
         .env("PATH", empty_path)
-        .env("KSN_CLANG", "/nonexistent/clang")
+        // 外の道具の環境変数は旗なしでは E9044 になる (段 1c の U1)。clang は PATH から外して見せない。
+        .env_remove("KSN_CLANG")
         .env("KSN_CACHE_DIR", cache)
         .env_remove("KSN_STDLIB")
         .output()

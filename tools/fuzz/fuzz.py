@@ -554,9 +554,11 @@ def kir_run_opt(ksn, root, fqn, args):
 
 def kir_native(ksn, root, fqn, args, asan=False):
     env = dict(os.environ)
+    flag = []
     if asan:
         env["KSN_CLANG_ARGS"] = "-fsanitize=address -O0 -g"
-    rc, out, err = sh([ksn, "kir", fqn, "--native"] + [str(a) for a in args], cwd=root, env=env, timeout=180)
+        flag = ["--untrusted-toolchain"]  # 外の道具の環境変数は旗の下だけ (段 1c の U1)
+    rc, out, err = sh([ksn, "kir", fqn] + flag + ["--native"] + [str(a) for a in args], cwd=root, env=env, timeout=180)
     return rc, out.decode(errors="replace"), err.decode(errors="replace")
 
 

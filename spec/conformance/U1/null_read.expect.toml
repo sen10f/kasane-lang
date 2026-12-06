@@ -1,0 +1,5 @@
+# 意味の基準 U1: null の生ポインタの core.ptr.read は全実行系で同じ文言の panic (101)
+unsafe = true
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: core.ptr.read: null pointer dereference"

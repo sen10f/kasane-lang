@@ -1,0 +1,211 @@
+//! 出した LLVM IR の検査 (段 1c の IR、設計_信頼の変換.md 4.1)。`kir_llvm::emit_with_attrs` の最後の文面に毎回かける。
+//! 違反は処理系の不具合なので E9042 で止める (debug でも退避しない)。規則:
+//! - `c"…"` とコメントの外に、未定義の動作を約束する印 (`nsw`・`nuw`・`exact`・`inbounds`・`undef`・`poison`) が無い。
+//! - 飽和しない浮動小数→整数の変換の命令 (`fptosi`・`fptoui`) が無い (変換は `llvm.fpto?i.sat` の呼び出し)。
+//! - 整数の除算・剰余の除数は、正の定数か、同じ関数で先に `icmp` に掛けた値 (0 の検査の分岐の後) か、`select` の値。
+//! - シフトの量は、幅未満の定数か `urem` の値 (`zext`・`trunc`・`add x, 0` を辿る)。
+//! - すべての define が `null_pointer_is_valid` を持つ。
+//! - declare の名前は、固定の実行時の名前 (`ksn_`・`llvm.` で始まる名前と下の libc の一覧) か、Module の extern の表の名前。
+//!
+//! shortcut: 文面の行ごとの照合で、支配の木は見ない (除数の検査が先にあるかは関数の中の行の順で見る)。
+//! 段 3 で KIR の検算器が下ろしの前に同じ事実を確かめるようになったら、そちらに寄せる。
+use std::collections::{HashMap, HashSet};
+
+/// 生成した IR が declare してよい libc・libpthread の名前 (kir_llvm.rs の declare から)。
+const LIBC: &[&str] = &[
+    "__errno_location", "__error", "_errno", "accept", "calloc", "clock_gettime", "close", "dprintf", "exit", "free", "getcontext",
+    "getsockname", "makecontext", "malloc", "mmap", "mprotect", "printf", "pthread_attr_destroy", "pthread_attr_init",
+    "pthread_attr_setstacksize", "pthread_cond_broadcast", "pthread_cond_init", "pthread_cond_signal", "pthread_cond_timedwait",
+    "pthread_cond_wait", "pthread_create", "pthread_join", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_trylock",
+    "pthread_mutex_unlock", "pthread_mutexattr_destroy", "pthread_mutexattr_init", "pthread_mutexattr_settype",
+    "pthread_rwlock_timedrdlock", "pthread_rwlock_timedwrlock", "pthread_rwlock_tryrdlock", "pthread_rwlock_trywrlock",
+    "pthread_rwlock_unlock", "pthread_self", "read", "realloc", "signal", "snprintf", "strerror", "strlen", "strtod", "strtof",
+    "strtoull", "swapcontext", "write",
+];
+
+const BAD_WORDS: &[&str] = &["nsw", "nuw", "exact", "inbounds", "undef", "poison"];
+
+/// 文字列 (`c"…"`・`"…"`) の中身とコメント (`;` から行末) を除いた行。
+fn code_of(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut in_str = false;
+    for c in line.chars() {
+        if in_str {
+            if c == '"' {
+                in_str = false;
+                out.push('"');
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_str = true;
+                out.push('"');
+            }
+            ';' => break,
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// declare の行の関数の名前 (`@name(` か `@"name"(`)。
+fn declared_name(line: &str) -> Option<&str> {
+    let at = line.find('@')?;
+    let rest = &line[at + 1..];
+    if let Some(r) = rest.strip_prefix('"') {
+        return r.split('"').next();
+    }
+    rest.split('(').next()
+}
+
+/// 値の写し (`zext`・`sext`・`trunc`・`add x, 0`・`bitcast`) を辿った定義の命令。
+fn origin(defs: &HashMap<String, (String, Vec<String>)>, v: &str) -> Option<String> {
+    let mut v = v.to_string();
+    for _ in 0..8 {
+        let (op, args) = defs.get(&v)?;
+        let copy = matches!(op.as_str(), "zext" | "sext" | "trunc" | "bitcast") || (op == "add" && args.get(1).map(String::as_str) == Some("0"));
+        if !copy {
+            return Some(op.clone());
+        }
+        v = args.first()?.clone();
+    }
+    None
+}
+
+/// 命令の行 `%d = op ty a, b` を (結果, 命令, 被演算子) に分ける。型の語は除く。
+fn parse_inst(code: &str) -> Option<(String, String, Vec<String>)> {
+    let t = code.trim();
+    let (dst, rest) = t.split_once(" = ")?;
+    if !dst.starts_with('%') {
+        return None;
+    }
+    let mut words = rest.split_whitespace();
+    let op = words.next()?.to_string();
+    let rest: String = words.collect::<Vec<_>>().join(" ");
+    // 先頭の型 (`i64` など) を落とし、`to` 以降 (変換の行き先の型) を落とす。
+    let rest = rest.split(" to ").next().unwrap_or("");
+    let ops: Vec<String> = rest
+        .split(',')
+        .map(|s| {
+            let s = s.trim();
+            match s.split_once(' ') {
+                Some((ty, v)) if ty.starts_with('i') && ty[1..].chars().all(|c| c.is_ascii_digit()) => v.trim().to_string(),
+                _ => s.to_string(),
+            }
+        })
+        .collect();
+    Some((dst.to_string(), op, ops))
+}
+
+/// `ir` を検査する。`externs` は Module の extern の表から作った名前。違反があれば E9042 の文面 (最初の数件)。
+pub fn check(ir: &str, externs: &HashSet<String>) -> Result<(), String> {
+    let mut errs: Vec<String> = vec![];
+    let mut defs: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    let mut tested: HashSet<String> = HashSet::new();
+    let mut func = String::new();
+    for (n, line) in ir.lines().enumerate() {
+        if line.starts_with("define ") {
+            defs.clear();
+            tested.clear();
+            func = declared_name(line).unwrap_or("").to_string();
+        }
+        let mut bad = |what: String| {
+            if errs.len() < 8 {
+                errs.push(format!("line {} ({}): {}: {}", n + 1, if func.is_empty() { "-" } else { func.as_str() }, what, line.trim()));
+            }
+        };
+        if line.starts_with("define ") && !line.contains("null_pointer_is_valid") {
+            bad("define without null_pointer_is_valid".into());
+        }
+        if line.starts_with("declare ") {
+            let name = declared_name(line).unwrap_or("");
+            if !(name.starts_with("ksn_") || name.starts_with("llvm.") || LIBC.contains(&name) || externs.contains(name)) {
+                bad(format!("declare of an unknown name `{}`", name));
+            }
+            continue;
+        }
+        let code = code_of(line);
+        for w in code.split(|c: char| c.is_whitespace() || ",()[]{}<>".contains(c)) {
+            if BAD_WORDS.contains(&w) {
+                bad(format!("`{}`", w));
+            }
+        }
+        let Some((dst, op, args)) = parse_inst(&code) else { continue };
+        match op.as_str() {
+            "fptosi" | "fptoui" => bad(format!("`{}` (use llvm.{}.sat)", op, op)),
+            "icmp" => {
+                for a in args.iter().flat_map(|a| a.split_whitespace()) {
+                    if a.starts_with('%') {
+                        tested.insert(a.to_string());
+                    }
+                }
+            }
+            "sdiv" | "udiv" | "srem" | "urem" => {
+                let d = args.get(1).map(String::as_str).unwrap_or("");
+                let ok = d.parse::<i128>().is_ok_and(|v| v > 0) || (d.starts_with('%') && (tested.contains(d) || origin(&defs, d).as_deref() == Some("select")));
+                if !ok {
+                    bad(format!("divisor `{}` is neither a positive constant, a tested value, nor a select", d));
+                }
+            }
+            "shl" | "lshr" | "ashr" => {
+                let width: u32 = code.split_whitespace().find_map(|w| w.strip_prefix('i').and_then(|b| b.parse().ok())).unwrap_or(0);
+                let a = args.get(1).map(String::as_str).unwrap_or("");
+                let ok = a.parse::<u32>().is_ok_and(|v| v < width) || (a.starts_with('%') && origin(&defs, a).as_deref() == Some("urem"));
+                if !ok {
+                    bad(format!("shift amount `{}` is neither a constant below {} nor a urem", a, width));
+                }
+            }
+            _ => {}
+        }
+        defs.insert(dst, (op, args));
+    }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("E9042: the emitted LLVM IR breaks the IR rules (a bug in ksn; please report it):\n  {}", errs.join("\n  ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(body: &str) -> Result<(), String> {
+        check(&format!("define internal i64 @f(i64 %a, i64 %b) nounwind null_pointer_is_valid {{\nentry:\n{}}}\n", body), &HashSet::new())
+    }
+
+    #[test]
+    fn each_rule_has_a_passing_and_a_failing_form() {
+        // 印
+        assert!(ok("  %x = add i64 %a, %b\n  ret i64 %x\n").is_ok());
+        assert!(ok("  %x = add nsw i64 %a, %b\n  ret i64 %x\n").is_err());
+        assert!(ok("  %x = getelementptr inbounds i8, ptr null, i64 1\n").is_err());
+        assert!(ok("  ret i64 undef\n").is_err());
+        // 文字列とコメントの中は見ない
+        assert!(check("@s = private constant [4 x i8] c\"nsw\\00\" ; poison\n", &HashSet::new()).is_ok());
+        // fptosi
+        assert!(ok("  %x = fptosi double 1.0 to i64\n").is_err());
+        assert!(ok("  %x = call i64 @llvm.fptosi.sat.i64.f64(double 1.0)\n").is_ok());
+        // 除数
+        assert!(ok("  %x = sdiv i64 %a, 7\n").is_ok());
+        assert!(ok("  %x = sdiv i64 %a, 0\n").is_err());
+        assert!(ok("  %x = sdiv i64 %a, %b\n").is_err());
+        assert!(ok("  %z = icmp eq i64 %b, 0\n  br i1 %z, label %t, label %c\nc:\n  %x = udiv i64 %a, %b\n").is_ok());
+        assert!(ok("  %s = select i1 true, i64 1, i64 %b\n  %x = urem i64 %a, %s\n").is_ok());
+        // シフト
+        assert!(ok("  %x = shl i64 %a, 3\n").is_ok());
+        assert!(ok("  %x = shl i64 %a, 64\n").is_err());
+        assert!(ok("  %x = lshr i64 %a, %b\n").is_err());
+        assert!(ok("  %r = urem i32 7, 32\n  %c = zext i32 %r to i64\n  %x = ashr i64 %a, %c\n").is_ok());
+        assert!(ok("  %r = urem i32 7, 32\n  %c = add i32 %r, 0\n  %x = shl i32 1, %c\n").is_ok());
+        // define の null_pointer_is_valid
+        assert!(check("define internal void @g() nounwind {\nentry:\n  ret void\n}\n", &HashSet::new()).is_err());
+        // declare の名前
+        assert!(check("declare ptr @malloc(i64)\ndeclare i64 @ksn_rt_sys_write(i32)\ndeclare i32 @llvm.ctpop.i32(i32)\n", &HashSet::new()).is_ok());
+        assert!(check("declare double @cbrt(double)\n", &HashSet::new()).is_err());
+        assert!(check("declare double @cbrt(double)\n", &HashSet::from(["cbrt".to_string()])).is_ok());
+        // 違反の文面は E9042
+        assert!(ok("  %x = add nuw i64 %a, %b\n").unwrap_err().starts_with("E9042"));
+    }
+}

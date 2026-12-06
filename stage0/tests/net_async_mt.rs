@@ -212,6 +212,7 @@ fn tsan_run(name: &str, src: &str, want: &str) {
         .args(["build", "--backend", "llvm"])
         .current_dir(&t.0)
         .env("KSN_CACHE_DIR", &cache)
+        .arg("--untrusted-toolchain")
         .env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1")
         .output()
         .unwrap();

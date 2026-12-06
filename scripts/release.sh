@@ -213,7 +213,8 @@ case "$TARGET" in
     (cd "$smoke" && run_ksn new hello)
     cd "$smoke/hello"
     out_run="$(run_ksn run)"
-    run_ksn build --release
+    # KSN_SYSROOT (aarch64 のクロス) は外の道具の差し替えなので旗が要る (段 1c の U1。成果物は trusted = false)。
+    run_ksn build --release ${KSN_SYSROOT:+--untrusted-toolchain}
     if [ -z "$QEMU" ]; then
       out_native="$(./target/release/hello)"
       [ "$out_run" = "Hello, Kasane!" ] || { echo "release: smoke: ksn run の出力が想定外: $out_run" >&2; exit 1; }

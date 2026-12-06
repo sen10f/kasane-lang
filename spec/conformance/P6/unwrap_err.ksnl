@@ -1,0 +1,13 @@
+fn t.get(ok: bool) -> Result<u32, u32> uses [] panics never
+    if ok {
+        Ok(1u32)
+    } else {
+        Err(5u32)
+    }
+end t.get
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    std.io.print_line("start")?
+    core.check.eq(t.get(false).unwrap(), 0u32)
+    Ok(())
+end t.main

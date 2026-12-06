@@ -50,6 +50,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 `ksn test --both` も、LLVM による比較ができない場合はバンドルを使います。この場合、比較対象はネイティブ機械語ではなく、インタプリタ同梱の実行環境です。
 
+## 外の道具 (`--untrusted-toolchain`)
+
+ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) は、旗 `--untrusted-toolchain` を付けた `ksn build`・`ksn kir --native/--llvm`・`ksn test --both` だけが読みます。旗なしで設定されていれば E9044 で止まります (機械の移行はありません。旗を足すか変数を外してください)。旗なしの `ksn build --release` は組み込みの LLVM・lld・実行時のビットコードだけを使うので、それらを持たない ksn (`--no-default-features` のビルド) ではリリースを作れず E9040 になります。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドで sysroot を上書きするときは常に旗が要ります。wasm32 は外の `wasm-ld` を使いますが、成果物は信頼しない扱いなので旗なしでも作れます。
+
 ## 配列の写し
 
 配列 `[T; N]` は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r`・構造体の欄への出し入れは写しになります (3 実行系で同じ)。残る制限:
@@ -61,6 +65,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 ## spawn の失敗
 
 スレッドを作れずに `std.thread.spawn` が失敗したとき、ネイティブと VM は `Err(SpawnError)` を返さず、`spawn failed: ...` の panic でプログラムを止めます (終了コード 101)。クロージャを返せるのは木走査 (`--engine=tree`) だけです。
+
+## panic と入口の Err の文言の上限
+
+`panic: ...` と入口の `Error: ...` の行は、1 回の実行で 1 件だけ書きます。文言の制御文字・DEL・C1・bidi・ゼロ幅の文字と不正な UTF-8 は 1 バイトごとに `\xNN` にし、そのうえで 256 バイトを超える分は文字の境目で切って ` ...[truncated]` を付けます (VM・ネイティブ・木走査で同じ)。長い値の `core.check.eq` や、長い Err の Debug 表示は後ろが見えません。実行時の deadlock の文言 (約 330 バイト) も切れて、後ろの直し方の案内が見えなくなります。ほかのスレッドが続けて panic すると、2 件目以降は `panic: (a further panic or error message was suppressed)` の 1 行になります (ネイティブでは先に書いたスレッドが終了させるので、この行が出ないこともあります)。`ksn test` は試験 1 本ごとに同じ規則を掛けます。`ksn debug` (DAP) には掛けません。
 
 ## 初期化式の純粋さ (E4026)
 

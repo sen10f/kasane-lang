@@ -23,7 +23,7 @@ fn native_out(t: &Tmp, name: &str, release: bool, asan: bool) -> Option<std::pro
     let mut c = Command::new(exe());
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     if asan {
-        c.env("KSN_CLANG_ARGS", "-fsanitize=address -fno-omit-frame-pointer -g -O1");
+        c.arg("--untrusted-toolchain").env("KSN_CLANG_ARGS", "-fsanitize=address -fno-omit-frame-pointer -g -O1");
     }
     if release {
         c.arg("--release");

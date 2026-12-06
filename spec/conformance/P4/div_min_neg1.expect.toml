@@ -1,0 +1,4 @@
+# 意味の基準 P4: i32::MIN / -1 のあふれは --release でも検査して panic (101)
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: attempt to divide with overflow"

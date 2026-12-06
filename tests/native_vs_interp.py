@@ -35,7 +35,8 @@ def job(j):
             open(w + '/kasane.toml', 'w').write(TOML); open(w + '/kasane.lock', 'w').write('version = 1\n')
             shutil.copy(src, w + '/src/t.ksnl')
         ri = run([a.ksn, 'run'], w)
-        rb = run([a.ksn, 'build', '--release'], w)
+        # KSN_CLANG_ARGS は旗 --untrusted-toolchain の下だけで読む (段 1c の U1)。
+        rb = run([a.ksn, 'build', '--release'] + (['--untrusted-toolchain'] if a.clang_args else []), w)
         exes = [x for x in glob.glob(w + '/target/release/*') if os.path.isfile(x) and os.access(x, os.X_OK) and not x.endswith('.ll')]
         if rb[0] != 0 or not exes or b'native executable:' not in rb[1]:
             return grp, name, 'skip', 'no native'

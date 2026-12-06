@@ -2349,7 +2349,9 @@ fn lower_instance(
     }
     child.ret = if is_nil(&cd.ret) { Some(Ty::Unit) } else { sig_ty(child, &sub(&from_v(&cd.ret, tnames), &child.subst)) }
         .ok_or_else(|| format!("呼び先 {} の戻り値の型は段階 1 の対象外", cd.name))?;
-    let body = cd.body.as_ref().expect("候補は本体を持つ");
+    let Some(body) = cd.body.as_ref() else {
+        return Err(format!("呼び先 {} は本体を持たない (宣言だけ) ので KIR に下ろせない", cd.name));
+    };
     child.rf.begin(body, child.p);
     if let Some(v) = child.expr(body)? {
         if child.vty(v) != child.ret {

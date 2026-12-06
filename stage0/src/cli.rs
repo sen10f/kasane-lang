@@ -2203,16 +2203,22 @@ fn cmd_kir(rest: &[String]) -> i32 {
     if native {
         return kir_native(&root, &exe, fqn, &args, show);
     }
-    match crate::kir_exec::run(&exe, fqn, &args) {
+    *crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = Some(vec![]);
+    let out = crate::kir_exec::run(&exe, fqn, &args);
+    let buffered = crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    match out {
         Ok(crate::kir_exec::Outcome::Value(v)) => {
             show(v);
             0
         }
         Ok(crate::kir_exec::Outcome::Panic(m)) => {
-            eprintln!("panic: {}", m);
+            crate::diag::report("panic", m.as_bytes());
             101
         }
-        Ok(crate::kir_exec::Outcome::Abort) => 101,
+        Ok(crate::kir_exec::Outcome::Abort) => {
+            crate::diag::report_buffered(&buffered);
+            101
+        }
         Ok(crate::kir_exec::Outcome::Exit(c)) => c,
         Ok(crate::kir_exec::Outcome::StackOverflow) => {
             eprintln!("stack overflow");
@@ -2970,11 +2976,11 @@ fn cmd_test(args: &[String]) -> i32 {
         };
         // 木走査は、VM を使わない・VM が退避した・`--engine=both` のときに走らせる (比べるときは木走査が先)。
         if vm_result.is_none() || cmp {
-            results.push(tree_test_result(&prog, *ti));
+            results.push(tree_test_result(&prog, *ti).map(|m| crate::diag::escape_cap(m.as_bytes())));
             names.push("tree");
         }
         if let Some(r) = vm_result {
-            results.push(r);
+            results.push(r.map(|m| crate::diag::escape_cap(m.as_bytes())));
             names.push("vm");
             if cmp {
                 n_vm += 1;
@@ -5603,6 +5609,38 @@ cd "$d/pkg" && exec "$d/ksn" _exec "$@"
 "#;
 /// `target/<kind>/.ksn-artifact`: 中身は `native` か `bundle`。`<名前>` が実行ファイルか起動スクリプトかを示す。
 const ARTIFACT_MARK: &str = ".ksn-artifact";
+
+/// `target/<kind>/.ksn-trust` (段 1c の T1): 成果物を信頼のビルドとして扱えるか。`trusted = true` は、リリースの
+/// ネイティブを組み込みの道具だけで作り (旗 `--untrusted-toolchain` なし)、wasm でないときだけ。
+/// それ以外は `trusted = false` と理由 (`bundle`・`allow-bundle`・`wasm`・`untrusted-toolchain`・`debug`) を書く。
+/// 旗なしのリリースは外の clang へ退避しない (toolchain::set_strict) ので、外の道具の理由はリリースでは生じない。
+/// 中身は入力 (旗・release・対象・下ろせたか) だけで決まるので、キャッシュを再利用した回も同じ値になる。
+const TRUST_MARK: &str = ".ksn-trust";
+
+fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Option<crate::kir_llvm::Target>) -> Option<&'static str> {
+    if !native_ok {
+        Some(if release && allow_bundle { "allow-bundle" } else { "bundle" })
+    } else if crate::kir_llvm::is_wasm(tgt) {
+        Some("wasm")
+    } else if crate::toolchain::untrusted() {
+        Some("untrusted-toolchain")
+    } else if !release {
+        Some("debug")
+    } else {
+        None
+    }
+}
+
+fn write_trust(out: &Path, reason: Option<&str>) {
+    let body = match reason {
+        None => "trusted = true\n".to_string(),
+        Some(r) => {
+            println!("untrusted output: {}", r);
+            format!("trusted = false\nreason = \"{}\"\n", r)
+        }
+    };
+    let _ = fs::write(out.join(TRUST_MARK), body);
+}
 /// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
 const BUILD_STAMP: &str = ".build-key";
 
@@ -5613,9 +5651,14 @@ const BUILD_STAMP: &str = ".build-key";
 fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
     let mut h = Sha256::new();
     let edition = l.pkg.manifest["package"].get("edition").map(|e| e.to_string()).unwrap_or_default();
-    let clang = std::env::var("KSN_CLANG").unwrap_or_else(|_| "clang".to_string());
+    let clang = crate::toolchain::tool_env("KSN_CLANG").unwrap_or_else(|| "clang".to_string());
     let clang_args = clang_extra_args().join(" ");
     h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}", VERSION, edition, if release { "release" } else { "debug" }, target, backend, clang, clang_version_line(&clang), clang_args).as_bytes());
+    // `--untrusted-toolchain` の有無と、その下で読む外の道具の環境変数 (段 1c の U1)。
+    h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
+    for n in crate::toolchain::TOOL_ENV {
+        h.update(format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()).as_bytes());
+    }
     h.update(package_hash(&l.pkg.root).as_bytes());
     // 同じ内容でもルートが違えば実行時に焼き込む絶対パス (`Def.link` からの dlopen パスなど) が違う。
     // ルートをキーに入れないと、content-only のハッシュで異なる場所のパッケージがキャッシュを共有し、
@@ -5683,7 +5726,9 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         return 2;
     }
     let release = args.iter().any(|a| a == "--release");
-    // 3-2: リリースのネイティブ生成が失敗したとき、インタプリタ同梱のバンドルへ退避するのを明示的に許す。
+    // リリースは旗なしなら組み込みの道具だけを使う (外の clang へ退避しない。段 1c の U1)。
+    crate::toolchain::set_strict(release && !crate::toolchain::untrusted());
+    // 3-2:リリースのネイティブ生成が失敗したとき、インタプリタ同梱のバンドルへ退避するのを明示的に許す。
     // デバッグ (`--release` なし) は常に退避する (理由を出す) ので、このフラグは効かない。
     let allow_bundle = args.iter().any(|a| a == "--allow-bundle");
     let backend = args.iter().position(|a| a == "--backend").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "llvm".into());
@@ -5715,11 +5760,15 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         None => None,
     };
     if backend == "clif" {
-        eprintln!("ksn: E9040: `--backend clif` was removed: the Cranelift backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default), or `--backend c`");
+        eprintln!("ksn: E9040: `--backend clif` was removed: the Cranelift backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default)");
         return 1;
     }
-    if backend != "llvm" && backend != "c" {
-        eprintln!("ksn: E9040: unknown backend `{}` (expected llvm or c)", backend);
+    if backend == "c" {
+        eprintln!("ksn: E9040: `--backend c` was removed: the C backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default)");
+        return 1;
+    }
+    if backend != "llvm" {
+        eprintln!("ksn: E9040: unknown backend `{}` (expected llvm)", backend);
         return 1;
     }
     // `--target` (省略か `host` は今の機械)。対応は x86_64-linux-gnu と aarch64-linux-gnu (`kir_llvm::TARGETS`)。
@@ -5739,14 +5788,6 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     };
     // `usize` / `isize` / ポインタの幅を対象から決める (検査のリテラル範囲と KIR の大きさの両方が読む)。
     let _width = crate::ptrwidth::Guard::set(tgt.map_or(64, |t| t.ptr_bits));
-    if explicit && backend != "llvm" {
-        eprintln!("ksn: E9040: `--target {}` needs `--backend llvm` (the C backend builds only for this machine)", target);
-        return 1;
-    }
-    if backend == "c" && emit_llvm.is_some() {
-        eprintln!("ksn: E9040: `--emit-llvm` needs `--backend llvm` (the C backend does not produce LLVM IR)");
-        return 1;
-    }
     // 対象が今の機械なら、インタプリタ同梱のバンドル (ホストの ksn のコピー) もそのまま動く。違えば作らない。
     let runs_here = !explicit || tgt == crate::kir_llvm::host_target();
     let mut rep = Report::new(false);
@@ -5962,10 +6003,6 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         eprintln!("ksn: E9040: `[native]` libraries cannot be linked into a wasm32 target (remove `[native]` from kasane.toml or build for a native target)");
         return 1;
     }
-    if !nat.is_empty() && backend != "llvm" {
-        eprintln!("ksn: E9040: `[native]` libraries need `--backend llvm` (the C backend does not link C libraries)");
-        return 1;
-    }
     let entry = l.pkg.entry();
     // 出力の拡張子は「今 ksn が動いている機械」(cfg!(windows)) ではなく「ビルド対象の三つ組」で決める。
     // Windows 用の ksn.exe を wine などで別プラットフォーム上で動かすと cfg!(windows) は true のままになり、
@@ -5995,34 +6032,32 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             let dep_files: std::collections::HashSet<&str> =
                 l.deps.iter().flat_map(|dp| dp.sources.iter().map(|s| s.path.as_str())).collect();
             user.extend((0..prog.defs.len()).filter(|&i| dep_files.contains(prog.defs[i].file.as_str())));
-            let mut funcs: HashMap<String, &Def> = HashMap::new();
-            for &i in &user {
-                let d = &prog.defs[i];
-                if d.kw == "fn" && d.body.is_some() {
-                    funcs.insert(d.name.clone(), d);
-                }
+            // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
+            let t_cc = std::time::Instant::now();
+            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args);
+            if std::env::var_os("KSN_TIME").is_some() {
+                eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
             }
-            if backend == "llvm" {
-                // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
-                let t_cc = std::time::Instant::now();
-                let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args);
-                if std::env::var_os("KSN_TIME").is_some() {
-                    eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
-                }
-                r
-            } else {
-                crate::cnative::compile_native(&funcs, e, &norm(&exe), release)
-            }
+            r
         }
     };
     if native.is_ok() && !reused {
         store_artifact(&cdir, &key, &exe);
+    }
+    // 出した IR の検査の違反 (E9042) は処理系の不具合: debug でもバンドルへ退避せずに止める (段 1c の IR)。
+    if let Err(why) = &native {
+        if why.starts_with("E9042") {
+            let _ = fs::remove_dir_all(&out);
+            eprintln!("ksn: {}", why);
+            return 1;
+        }
     }
     if !runs_here {
         // 対象が今の機械でないときは、バンドル (ホストの ksn) で退避できない。作れなければ理由を出して失敗する。
         return match native {
             Ok(()) => {
                 println!("native executable: {}", rel(&norm(&exe)));
+                write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt));
                 println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
                 0
             }
@@ -6059,6 +6094,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         Ok(()) => println!("native executable: {}", rel(&norm(&exe))),
         Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
     }
+    write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt));
     if native_ok && skip_bundle {
         println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
     } else if native_ok {
@@ -6216,7 +6252,7 @@ fn format_reasons(prog: &Program, unsupported: &[(String, String)], entry: &str,
 fn clang_target_args(t: Option<crate::kir_llvm::Target>) -> Vec<String> {
     let Some(t) = t else { return vec![] };
     let mut a = vec![format!("--target={}", t.name)];
-    let root = std::env::var("KSN_SYSROOT").ok().filter(|s| !s.is_empty()).or_else(|| (!t.sysroot.is_empty()).then(|| t.sysroot.to_string()));
+    let root = crate::toolchain::tool_env("KSN_SYSROOT").filter(|s| !s.is_empty()).or_else(|| (!t.sysroot.is_empty()).then(|| t.sysroot.to_string()));
     if let Some(r) = root {
         a.push("-isystem".into());
         a.push(format!("{}/include", r));
@@ -6290,8 +6326,8 @@ const WASM_HEADERS: [(&str, &str); 4] = [
 /// 道具は `KSN_CLANG` / `KSN_WASM_LD` で上書きできる (既定は `clang` と `wasm-ld-20`、無ければ `wasm-ld`)。
 fn wasm_link(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Target>) -> Result<(), String> {
     let wasi = crate::kir_llvm::is_wasi(target);
-    let clang = std::env::var("KSN_CLANG").unwrap_or_else(|_| "clang".to_string());
-    let ld = std::env::var("KSN_WASM_LD").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "wasm-ld-20".to_string());
+    let clang = crate::toolchain::tool_env("KSN_CLANG").unwrap_or_else(|| "clang".to_string());
+    let ld = crate::toolchain::tool_env("KSN_WASM_LD").filter(|s| !s.is_empty()).unwrap_or_else(|| "wasm-ld-20".to_string());
     let dir = exe.with_extension("wasm.d");
     let _ = fs::remove_dir_all(&dir);
     let inc = dir.join("include");
@@ -6329,7 +6365,8 @@ fn wasm_link(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Ta
     let s = |x: &str| x.to_string();
     let p = |x: &Path| x.display().to_string();
     let c_args = |src: &Path, obj: &Path| -> Vec<String> {
-        [vec![s("-O1"), triple.clone(), s("-ffreestanding"), s("-fno-builtin")], defs.clone(), vec![s(&inc_arg), s("-c"), s("-x"), s("c"), p(src), s("-o"), p(obj)]].concat()
+        let common = crate::kir_llvm::RT_CFLAGS.iter().map(|x| s(x)).collect::<Vec<_>>();
+        [vec![s("-O1"), triple.clone(), s("-ffreestanding"), s("-fno-builtin")], common, defs.clone(), vec![s(&inc_arg), s("-c"), s("-x"), s("c"), p(src), s("-o"), p(obj)]].concat()
     };
     let t = target.or_else(crate::kir_llvm::host_target);
     // ユーザ IR に実行時の C (rt.c / kir_rt.c、WASI なら wasi.c) のビットコードをリンクしてから最適化・目的ファイル化 (L2)。
@@ -6423,7 +6460,7 @@ fn wasm_link(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Ta
 fn embedded_obj_with_rt(ll: &str, rt_bcs: &[(&str, &[u8])], opt: &str, triple: &str, obj: &Path) -> Option<Result<(), String>> {
     #[cfg(feature = "embedded-llvm")]
     {
-        if std::env::var("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
+        if crate::toolchain::tool_env("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
             return None;
         }
         return Some(crate::embed_llvm::ir_to_object_with_rt(ll, rt_bcs, opt, triple, obj));
@@ -6438,7 +6475,7 @@ fn embedded_obj_with_rt(ll: &str, rt_bcs: &[(&str, &[u8])], opt: &str, triple: &
 fn embedded_obj(ll: &str, opt: &str, obj: &Path) -> Option<Result<(), String>> {
     #[cfg(feature = "embedded-llvm")]
     {
-        if std::env::var("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
+        if crate::toolchain::tool_env("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
             return None;
         }
         let triple = ll.lines().find_map(|l| l.strip_prefix("target triple = \"")).and_then(|r| r.split('"').next()).unwrap_or("");
@@ -6456,7 +6493,7 @@ fn embedded_obj(ll: &str, opt: &str, obj: &Path) -> Option<Result<(), String>> {
 fn rt_object(target: crate::kir_llvm::Target, piece: &str, opt: &str, obj: &Path) -> Option<Result<(), String>> {
     #[cfg(feature = "embedded-llvm")]
     {
-        if std::env::var("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
+        if crate::toolchain::tool_env("KSN_CODEGEN").map_or(false, |v| v == "clang") || !clang_extra_args().is_empty() {
             return None;
         }
         let bc = crate::assets::rt_bc(target.name, piece)?;
@@ -6470,7 +6507,7 @@ fn rt_object(target: crate::kir_llvm::Target, piece: &str, opt: &str, obj: &Path
 }
 
 fn clang_extra_args() -> Vec<String> {
-    std::env::var("KSN_CLANG_ARGS").map(|s| s.split_whitespace().map(|x| x.to_string()).collect()).unwrap_or_default()
+    crate::toolchain::tool_env("KSN_CLANG_ARGS").map(|s| s.split_whitespace().map(|x| x.to_string()).collect()).unwrap_or_default()
 }
 
 /// LLVM IR (`.ll` のテキスト) を clang で実行ファイル `exe` にする。`nat` は `[native]` の追加のリンクの引数 (3.8)。
@@ -6482,12 +6519,13 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
         }
         return wasm_link(ll, exe, opt, target);
     }
-    let clang = std::env::var("KSN_CLANG").unwrap_or_else(|_| "clang".to_string());
+    let clang = crate::toolchain::tool_env("KSN_CLANG").unwrap_or_else(|| "clang".to_string());
     let src = exe.with_extension("ll.tmp");
     // 組み込みの lld: clang は目的ファイルまで (`-c`)、つなぐのは lld。`KSN_CLANG_ARGS` (sanitizer など) があるときは従来の経路。
     if crate::lld::enabled() && clang_extra_args().is_empty() {
         return clang_ll_embedded(&clang, ll, &src, exe, opt, target, nat);
     }
+    crate::toolchain::external_allowed("linking")?;
     fs::write(&src, ll).map_err(|e| format!("{} を書けない: {}", src.display(), e))?;
     let rt = runtime_c_args(ll, &src);
     let elf = !crate::kir_llvm::is_windows(target) && !crate::kir_llvm::is_macos(target) && !cfg!(target_os = "macos");
@@ -6504,6 +6542,7 @@ fn clang_ll(ll: &str, exe: &Path, opt: &str, target: Option<crate::kir_llvm::Tar
         // `-L` は前に、アーカイブと `-l` は目的ファイルの後ろに (`ld` はアーカイブを参照する側より後ろでしか見ない)。
         .args(nat.iter().filter(|a| a.starts_with("-L")))
         .args(clang_extra_args())
+        .args(if rt.is_empty() { &[][..] } else { crate::kir_llvm::RT_CFLAGS })
         .args(if emb.is_some() { vec!["-x", "none"] } else { vec!["-x", "ir"] })
         .arg(if emb.is_some() { &obj } else { &src })
         .args(&rt)
@@ -6549,9 +6588,9 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
         let tg = target.or_else(crate::kir_llvm::host_target);
         // macOS 向けのリンクは macOS SDK (KSN_SYSROOT) が要る。無ければ早々に失敗する。
         if let Some(t) = tg {
-            if crate::kir_llvm::is_macos(Some(t)) && std::env::var("KSN_SYSROOT").ok().filter(|s| !s.is_empty()).is_none() {
+            if crate::kir_llvm::is_macos(Some(t)) && crate::toolchain::tool_env("KSN_SYSROOT").filter(|s| !s.is_empty()).is_none() {
                 return Err(format!(
-                    "{} 向けのリンクには macOS SDK が要る: KSN_SYSROOT に SDK のパスを設定する (例: export KSN_SYSROOT=/path/to/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)",
+                    "{} 向けのリンクには macOS SDK が要る: `--untrusted-toolchain` を付けて KSN_SYSROOT に SDK のパスを設定する (例: export KSN_SYSROOT=/path/to/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)",
                     t.name
                 ));
             }
@@ -6593,6 +6632,7 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
             match embedded_obj(ll, opt, &o) {
                 Some(r) => r?,
                 None => {
+                    crate::toolchain::external_allowed("compiling the IR")?;
                     let mut a: Vec<String> = vec![opt.into(), "-Wno-override-module".into()];
                     a.extend(clang_target_args(target));
                     a.extend(["-pthread", "-c", "-x", "ir"].map(String::from));
@@ -6614,8 +6654,10 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
                     objs.push(o);
                     continue;
                 }
+                crate::toolchain::external_allowed("compiling the runtime C")?;
                 let mut a: Vec<String> = vec![opt.into()];
                 a.extend(clang_target_args(target));
+                a.extend(crate::kir_llvm::RT_CFLAGS.iter().map(|x| x.to_string()));
                 a.extend(["-pthread", "-c", "-x", "c"].map(String::from));
                 a.push(c.display().to_string());
                 a.extend(["-o".to_string(), o.display().to_string()]);
@@ -6626,7 +6668,7 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
             objs.push(o);
         }
         let t = target.or_else(crate::kir_llvm::host_target).ok_or("このホストでは組み込みの lld を使えない (KSN_LINKER=external)")?;
-        let root = std::env::var("KSN_SYSROOT").ok().filter(|s| !s.is_empty()).or_else(|| (!t.sysroot.is_empty()).then(|| t.sysroot.to_string()));
+        let root = crate::toolchain::tool_env("KSN_SYSROOT").filter(|s| !s.is_empty()).or_else(|| (!t.sysroot.is_empty()).then(|| t.sysroot.to_string()));
         if crate::kir_llvm::is_windows(Some(t)) {
             let args = crate::lld::mingw_args(root.as_deref(), &objs, exe, nat)?;
             return crate::lld::lld_link(crate::lld::Flavor::MinGw, &args);
@@ -6635,7 +6677,7 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
             // macOS は macOS SDK (KSN_SYSROOT) が要る。無ければ KSN_SYSROOT を名指しして失敗する。
             let Some(r) = root.as_deref() else {
                 return Err(format!(
-                    "{} 向けのリンクには macOS SDK が要る: KSN_SYSROOT に SDK のパスを設定する (例: export KSN_SYSROOT=/path/to/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)",
+                    "{} 向けのリンクには macOS SDK が要る: `--untrusted-toolchain` を付けて KSN_SYSROOT に SDK のパスを設定する (例: export KSN_SYSROOT=/path/to/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)",
                     t.name
                 ));
             };
@@ -6683,7 +6725,7 @@ fn cmd_exec(args: &[String]) -> i32 {
                 m[5..m.len() - 1].parse().unwrap_or(1)
             }
             Some(m) => {
-                eprintln!("panic: {}", m);
+                crate::diag::report("panic", m.as_bytes());
                 101
             }
         };
@@ -6712,6 +6754,23 @@ pub fn main_cli(args: Vec<String>) -> i32 {
     }
     let tail = rest.split_off(cut);
     rest.retain(|a| a != "--strict-types");
+    // `--untrusted-toolchain` (段 1c の U1): ネイティブ生成の道具を差し替える環境変数を読むのは、この旗のあるときだけ。
+    if matches!(args[0].as_str(), "build" | "test" | "kir") {
+        let flagged = rest.iter().any(|a| a == crate::toolchain::FLAG);
+        rest.retain(|a| a != crate::toolchain::FLAG);
+        crate::toolchain::set_untrusted(flagged);
+        let native = match args[0].as_str() {
+            "test" => rest.iter().any(|a| a == "--both"),
+            "kir" => rest.iter().any(|a| a == "--native" || a == "--llvm"),
+            _ => true,
+        };
+        if native {
+            if let Some(e) = crate::toolchain::unflagged_env_error() {
+                eprintln!("{}", e);
+                return 1;
+            }
+        }
+    }
     rest.extend(tail);
     if args[0] == "help" {
         return match rest.first() {
