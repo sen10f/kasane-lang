@@ -69,6 +69,12 @@ pub fn file_key(rel: &str, text: &str, own_len: bool) -> String {
     h.update(rel.as_bytes());
     h.update(text.as_bytes());
     h.update([u8::from(own_len)]);
+    // 段 1b の規則 (`KSN_1B`) は fmt と lint の結果を変えるので、切と入の結果を混ぜない。全部が切なら何も足さない (鍵は段 1a と同じ)。
+    let tag = crate::rule1b::cache_tag();
+    if !tag.is_empty() {
+        h.update(b"|ksn1b:");
+        h.update(tag.as_bytes());
+    }
     hex(&h.finalize())
 }
 

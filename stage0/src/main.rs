@@ -41,6 +41,8 @@ mod kir_lower;
 mod kir_opt;
 mod kir_suspend;
 mod kir_term;
+mod d3_table;
+mod rule1b;
 mod kir_scalar;
 mod fmt;
 mod fmt_hoist;

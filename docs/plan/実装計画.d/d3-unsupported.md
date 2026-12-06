@@ -275,3 +275,13 @@
 | 225 | kir_lower_thread.rs:131 | spawn のアロケータの型 {} は段階 1 の対象外 | `v.first()` / `b.method()` / `s.trim_start()` | 下ろし |  | 標準ライブラリか利用者の型のメソッドの下ろしの欠け。同じ意味の正規形は同じメソッドなので書き換え先が無い |
 
 例は理由の文から当たる形を 1 つ書いたもので、どれも実行して確かめてはいない。同じ規則の行は同じ例と根拠を持つ。
+
+## 表の外で見つかった理由 (段 1b の 1bS)
+
+`tests/d3_tally.py` をコーパス (apps・ui・selfhost・examples・E1 の参照解・linear_ok) で回したときに、上の表 (「対象外」の語だけを拾った) に無い理由が 3 種類出た。どれも「下ろし」に入れ、`stage0/src/d3_table.rs` にも同じ番号で置いた。「対象外」の語を使わない残りの理由は、D3 の後半で理由に番号を振るときに拾い直す。
+
+| 番号 | ファイル:行 | 理由の文 | 当たる形の短い例 | 分類 | 書き換え先 | 根拠 |
+|---|---|---|---|---|---|---|
+| 226 | kir_lower.rs:2864 | 下ろしの検査に失敗: {} | linear_ok の flow_default_ok・fn_type_effects_contained | 下ろし |  | 下ろした KIR が verify に落ちた (下ろしの不具合)。書き手の形の問題ではない |
+| 227 | kir_lower_coll.rs:3607 | for の対象は core.iter.range(a, b) か、要素型の分かる Vec の変数・利用者の反復子の変数だけ段階 1 の対象 | linear_ok の for_linear_array_consumed (配列を値で回す for) | 下ろし |  | for の対象の下ろしの欠け |
+| 228 | kir_lower_coll.rs:343 | Vec / String の借用は局所変数だけ段階 1 の対象 | linear_ok の move_deref_copy | 下ろし |  | 借用の置き場の下ろしの欠け |

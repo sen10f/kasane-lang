@@ -83,3 +83,17 @@ fn release_build_list_has_no_rt_panic_noise() {
     assert!(err.contains("E9040") && err.contains("flush"), "{}", err);
     assert!(!err.contains("rt_panic"), "E9040 の一覧に無関係な rt_panic が出た: {}", err);
 }
+
+#[test]
+fn json_w9040_carries_d3_class_and_table_row() {
+    // 段 1b の 1bS: `--json` の W9040 に D3 の 3 分け (d3-unsupported.md) の分類と表の行が載る。人の読む形は変えない。
+    let t = Tmp::new_raw("native_warn_d3", SLEEP);
+    let o = run(&["check", "--json", "--native"], &t.0);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    let w = out.lines().find(|l| l.contains("\"code\": \"W9040\"")).expect("W9040 が出る");
+    assert!(w.contains("\"d3_class\": \"lower\""), "メソッドの連鎖の受け手は「下ろし」: {}", w);
+    assert!(!w.contains("\"d3_row\": 0"), "表の行が引ける: {}", w);
+    let o = run(&["check", "--native"], &t.0);
+    assert!(!text(&o.stdout).contains("d3_"), "人の読む形には出さない");
+}

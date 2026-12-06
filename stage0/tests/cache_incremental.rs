@@ -2127,3 +2127,22 @@ fn mk_private(p: &Path) {
         fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
+
+/// 段 1b の切り替え `KSN_1B` の値はファイル全体の結果の鍵に入る (切と入の E0020・lint を混ぜない。stage1bc-steps.md の 1bS)。
+/// 鍵が違えばスロットの中身 (保存した鍵) が書き換わり、切に戻すと最初と同じ中身に戻る。全部が切なら鍵は今までと同じ。
+#[test]
+fn check_cache_key_includes_ksn_1b() {
+    let t = many_files_package("cc_ksn1b", 1);
+    let c = cache_tmp("ksn1b");
+    let base = check_cached(&t.0, None);
+    let off = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap())];
+    let on = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap()), ("KSN_1B", "b2")];
+    let slots = || slot_files(&c).iter().map(|p| fs::read_to_string(p).unwrap()).collect::<Vec<_>>();
+    assert_eq!(base, check_cached_env(&t.0, &off));
+    let s_off = slots();
+    assert_eq!(base, check_cached_env(&t.0, &on), "1bS の時点では規則が入でも結果は同じ");
+    assert_ne!(s_off, slots(), "KSN_1B を変えても同じ鍵で前の結果を使った");
+    assert_eq!(base, check_cached_env(&t.0, &off));
+    assert_eq!(s_off, slots(), "切に戻した鍵が最初と違う");
+    let _ = fs::remove_dir_all(&c);
+}

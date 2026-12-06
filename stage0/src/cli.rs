@@ -182,6 +182,13 @@ impl Report {
                     }
                     None => (it.file.clone(), it.line, String::new()),
                 };
+                // W9040 には D3 の分類と d3-unsupported.md の表の行を足す (段 1b の 1bS。表に無い理由は "unknown")。
+                let extra = if it.code == "W9040" {
+                    let (c, r) = crate::d3_table::classify(&it.message).map_or(("unknown", 0), |r| (r.class.name(), r.row));
+                    format!("{}, \"d3_class\": {}, \"d3_row\": {}", extra, json_str(c), r)
+                } else {
+                    extra
+                };
                 println!(
                     "{{\"code\": {}, \"fatal\": {}, \"fqn\": {}, \"file\": {}, \"line\": {}, \"col\": {}, \"message\": {}, \"fix\": {}{}}}",
                     json_str(&it.code),
