@@ -66,6 +66,28 @@
 "std.alloc.System.realloc" = { leaves = ["alloc"], at = "std/alloc.sig:14" }
 "std.datetime.DateTime.now" = { leaves = ["time.wall"], at = "std/datetime.ksnl:18" }
 "std.datetime.DateTime.to_rfc3339" = { leaves = ["alloc"], at = "std/datetime.ksnl:23" }
+"std.display.Gpu.atlas_upload" = { leaves = ["io.display"], at = "std/display.ksnl:117" }
+"std.display.Gpu.begin" = { leaves = ["io.display"], at = "std/display.ksnl:135" }
+"std.display.Gpu.close" = { leaves = ["io.display"], at = "std/display.ksnl:146" }
+"std.display.Gpu.create" = { leaves = ["io.display"], at = "std/display.ksnl:155" }
+"std.display.Gpu.draw_glyphs" = { leaves = ["io.display"], at = "std/display.ksnl:170" }
+"std.display.Gpu.draw_rects" = { leaves = ["io.display"], at = "std/display.ksnl:181" }
+"std.display.Gpu.finish" = { leaves = ["io.display"], at = "std/display.ksnl:192" }
+"std.display.Gpu.readback" = { leaves = ["io.display"], at = "std/display.ksnl:198" }
+"std.display.Gpu.resize" = { leaves = ["io.display"], at = "std/display.ksnl:207" }
+"std.display.Window.close" = { leaves = ["io.display"], at = "std/display.ksnl:221" }
+"std.display.Window.cursor_set" = { leaves = ["io.display"], at = "std/display.ksnl:230" }
+"std.display.Window.display_scale" = { leaves = ["io.display"], at = "std/display.ksnl:236" }
+"std.display.Window.open" = { leaves = ["io.display"], at = "std/display.ksnl:242" }
+"std.display.Window.text_input_start" = { leaves = ["io.display"], at = "std/display.ksnl:260" }
+"std.display.Window.text_input_stop" = { leaves = ["io.display"], at = "std/display.ksnl:266" }
+"std.display.clipboard_get" = { leaves = ["io.clipboard.read"], at = "std/display.ksnl:272" }
+"std.display.clipboard_set" = { leaves = ["io.clipboard.write"], at = "std/display.ksnl:281" }
+"std.display.line_height" = { leaves = ["io.fs.read", "alloc"], at = "std/display.ksnl:295" }
+"std.display.png_write" = { leaves = ["io.fs.write"], at = "std/display.ksnl:304" }
+"std.display.poll_events" = { leaves = ["io.display"], at = "std/display.ksnl:331" }
+"std.display.raster_glyph" = { leaves = ["io.fs.read", "alloc"], at = "std/display.ksnl:342" }
+"std.display.shape_text" = { leaves = ["io.fs.read", "alloc"], at = "std/display.ksnl:370" }
 "std.env.arg" = { leaves = ["env.args"], at = "std/env.sig:1" }
 "std.env.arg_count" = { leaves = ["env.args"], at = "std/env.sig:2" }
 "std.env.var" = { leaves = ["env.vars"], at = "std/env.sig:3" }

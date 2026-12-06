@@ -253,7 +253,8 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     for (t, host, root) in [("x86_64-linux-gnu", host_x86, None), ("aarch64-linux-gnu", host_a64, Some(aroot.as_str()))] {
         if let Some(a) = elf(t, host, root) {
             jobs.push((t, "kir_rt", src.join("kir_rt.c"), a.clone()));
-            jobs.push((t, "sysrt", src.join("sysrt.c"), a));
+            jobs.push((t, "sysrt", src.join("sysrt.c"), a.clone()));
+            jobs.push((t, "display", src.join("display_rt.c"), a));
         }
     }
     // Windows (MinGW-w64): C の開発ファイルは mingw-w64 の sysroot (`KSN_WIN_SYSROOT`、既定 /usr/x86_64-w64-mingw32)。無ければ飛ばす (実行時に clang を使う)。
@@ -262,7 +263,8 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     if Path::new(&wroot).join("include").is_dir() {
         let a: Vec<String> = vec!["--target=x86_64-w64-windows-gnu".into(), "-O0".into(), "-isystem".into(), format!("{}/include", wroot)];
         jobs.push(("x86_64-windows-gnu", "kir_rt", src.join("kir_rt.c"), a.clone()));
-        jobs.push(("x86_64-windows-gnu", "sysrt", src.join("sysrt.c"), a));
+        jobs.push(("x86_64-windows-gnu", "sysrt", src.join("sysrt.c"), a.clone()));
+        jobs.push(("x86_64-windows-gnu", "display", src.join("display_rt.c"), a));
     }
     // macOS (Mach-O): C の開発ファイルは macOS SDK (`KSN_SYSROOT`。既定の sysroot は無い)。SDK が無ければ飛ばす。
     println!("cargo:rerun-if-env-changed=KSN_SYSROOT");
@@ -281,7 +283,8 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
         for t in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
             let a = darwin(t);
             jobs.push((t, "kir_rt", src.join("kir_rt.c"), a.clone()));
-            jobs.push((t, "sysrt", src.join("sysrt.c"), a));
+            jobs.push((t, "sysrt", src.join("sysrt.c"), a.clone()));
+            jobs.push((t, "display", src.join("display_rt.c"), a));
         }
     }
     let wasm = |t: &str, extra: &[&str]| -> Vec<String> {
@@ -321,6 +324,24 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
         }
     }
     rs.push_str("        _ => None,\n    }\n}\n\n");
+    // std.display の VM の共有ライブラリ (段 2a の EF16、Q14)。VM は display_rt.c を Rust に持たないので、この .so を ksn が
+    // memfd に書き出して dlopen する (ffi.rs)。ksn と同じ Linux の機械向けだけ作る (交差ビルドと clang が無いときは None)。
+    let so = out.join("libksn_display.so");
+    let _ = fs::remove_file(&so);
+    let same_host = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok(std::env::consts::ARCH);
+    let so_ok = same_host
+        && Command::new(&clang).args(&common).args(["-O1", "-fPIC", "-shared", "-pthread", "-x", "c"]).arg(src.join("display_rt.c")).arg("-o").arg(&so).arg("-ldl").output().is_ok_and(|o| {
+            if !o.status.success() {
+                println!("cargo:warning=std.display の共有ライブラリを作れない: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+            }
+            o.status.success()
+        });
+    if so_ok {
+        rs.push_str(&format!("pub fn display_so() -> Option<&'static [u8]> {{\n    Some(include_bytes!({:?}))\n}}\n\n", so.display().to_string()));
+        part_raw(&mut mixed, "display.so", &fs::read(&so).unwrap_or_default());
+    } else {
+        rs.push_str("pub fn display_so() -> Option<&'static [u8]> {\n    None\n}\n\n");
+    }
     // 標準ライブラリ
     let mut files = vec![];
     walk(&manifest.join("..").join("spec").join("stdlib"), &mut files);

@@ -240,6 +240,35 @@
 **EF16 std.display【変】(L。EF10 の後。Q14 の後)**
 - decisions/README.md 4 章の段 1a の S3 (ui のパッケージの中でアーカイブを作る) を、2026-12-06 の std.display の決定で置き換える (2P で記録する)。
 - **先に表を作る**: ui の C の 22 関数を std の API に写す表を手順の本文に置く。名前は `std.display.Window`・`std.display.poll_events`・`std.display.TextInput`・`std.display.clipboard_get/set`・`std.display.Gpu`・`std.display.shape_text` など。葉は細分化 3.6 の表のとおり (ウィンドウ・入力・IME・カーソル・GPU は io.display、clipboard は io.clipboard.read/write、png_write は io.fs.write、text の raster・shape はフォントを読むので io.fs.read と alloc)。ksnui_plat.h:69-80 の二重の宣言は 1 つにする。
+- **写しの表** (2026-12-07。C の実体は `stage0/src/display_rt.c` の `ksn_rt_display_*`、std の extern は `link "ksn_rt_display_*"` で欄は `uses [] panics never`。版 1 には io.display・io.clipboard.* の名前が無いので、窓・GPU・クリップボードの版 1 のヘッダは今の ui と同じ `uses []` (Vec を作る所だけ alloc) のままにし、版 2 の葉は leaves_v2.toml に置いて EF4 で写す。ファイルを書く png_write は版 1 の `io.fs`、フォントを開く shape_text・raster_glyph・line_height は `alloc, io.fs` を宣言する (版 1 にある名前で書ける効果は消さない。2026-12-07 のレビューで直した))。文字列の引数は C の側が長さつきで受けて NUL 終端の写しを作る (ui の今の形は `as_bytes()` のポインタを NUL 終端と仮定していた)。切れ端の長さ (rgba・atlas の画素・読み戻しの先・グリフの出力・事象の出力・文字の溜め) は std の側が C に渡す前に確かめるか、上限を C に渡す。
+
+| # | ui の C の関数 (ksnui_*.h) | std.display の名前 | C の実体 | 版 2 の葉 | 備考 |
+|---|---|---|---|---|---|
+| 1 | ksnui_window_create | `Window.open(title: &str, w, h) -> Result<Window, Error>` | ksn_rt_display_window_create | io.display | title は長さつき |
+| 2 | ksnui_window_destroy | `Window.close(self)` | ksn_rt_display_window_destroy | io.display | Window は linear |
+| 3 | ksnui_poll_events | `poll_events(win: &Window, out: &mut [Event], pool: &mut [u8]) -> usize` | ksn_rt_display_poll_events | io.display | Event は ksnui_Event と同じ layout c |
+| 4 | ksnui_text_input_start | `Window.text_input_start(&self, x, y, w, h)` | ksn_rt_display_text_input_start | io.display | IME |
+| 5 | ksnui_text_input_stop | `Window.text_input_stop(&self)` | ksn_rt_display_text_input_stop | io.display | IME |
+| 6 | ksnui_display_scale | `Window.display_scale(&self) -> f32` | ksn_rt_display_display_scale | io.display | |
+| 7 | ksnui_clipboard_get | `clipboard_get(win: &Window, buf: &mut [u8]) -> usize` | ksn_rt_display_clipboard_get | io.clipboard.read | ksnui_plat.h の二重の宣言は 1 つに |
+| 8 | ksnui_clipboard_set | `clipboard_set(win: &Window, text: &[u8]) -> bool` | ksn_rt_display_clipboard_set | io.clipboard.write | 同上。text は長さつき |
+| 9 | ksnui_cursor_set | `Window.cursor_set(&self, shape: i32) -> bool` | ksn_rt_display_cursor_set | io.display | 同上 |
+| 10 | ksnui_gpu_create | `Gpu.create(w, h) -> Result<Gpu, Error>` | ksn_rt_display_gpu_create | io.display | 画面なしだけ (window の引数は除く)。装置は 1 つだけで、2 つ目は Err |
+| 11 | ksnui_gpu_destroy | `Gpu.close(self)` | ksn_rt_display_gpu_destroy | io.display | Gpu は linear |
+| 12 | ksnui_gpu_resize | `Gpu.resize(&mut self, w, h) -> Result<(), Error>` | ksn_rt_display_gpu_resize | io.display | |
+| 13 | ksnui_gpu_begin | `Gpu.begin(&mut self, r, g, b, a) -> Result<(), Error>` | ksn_rt_display_gpu_begin | io.display | |
+| 14 | ksnui_gpu_draw_rects | `Gpu.draw_rects(&mut self, rects: &[Rect])` | ksn_rt_display_gpu_draw_rects | io.display | Rect は ksnui_Rect と同じ layout c |
+| 15 | ksnui_gpu_atlas_upload | `Gpu.atlas_upload(&mut self, w, h, pixels: &[u8]) -> Result<(), Error>` | ksn_rt_display_gpu_atlas_upload | io.display | w*h と 1024 の上限を std が確かめる |
+| 16 | ksnui_gpu_draw_glyphs | `Gpu.draw_glyphs(&mut self, quads: &[GlyphQuad])` | ksn_rt_display_gpu_draw_glyphs | io.display | GlyphQuad は ksnui_GlyphQuad と同じ |
+| 17 | ksnui_gpu_end | `Gpu.finish(&mut self)` | ksn_rt_display_gpu_end | io.display | `end` は予約語 |
+| 18 | ksnui_gpu_readback | `Gpu.readback(&mut self, out: &mut [u8]) -> usize` | ksn_rt_display_gpu_readback | io.display | |
+| 19 | ksnui_png_write | `png_write(path: &str, w, h, rgba: &[u8]) -> Result<(), Error>` | ksn_rt_display_png_write | io.fs.write | w*h*4 を std が確かめる。外のライブラリを使わない |
+| 20 | ksnui_text_shape | `shape_text(font_path: &str, face, size_px, text: &str, out: &mut [ShapedGlyph]) -> usize` | ksn_rt_display_text_shape | io.fs.read・alloc | ShapedGlyph は ksnui_ShapedGlyph と同じ |
+| 21 | ksnui_text_raster | `raster_glyph(font_path: &str, face, size_px, glyph_id, buf: &mut [u8]) -> Result<GlyphBitmap, Error>` | ksn_rt_display_text_raster | io.fs.read・alloc | GlyphBitmap は w・h・left・top |
+| 22 | ksnui_text_line_height | `line_height(font_path: &str, face, size_px) -> f32` | ksn_rt_display_text_line_height | io.fs.read・alloc | |
+
+  - 外部ライブラリは display_rt.c が初めて要るときに系の名前で dlopen する (libSDL3.so.0・libwgpu_native.so・libfreetype.so.6・libharfbuzz.so.0。vulkan は wgpu-native が自分で引く)。そのため display_rt.c は外部ライブラリの見出しを使わず、使う型と関数の型だけを自分で宣言する (wgpu は webgpu.h v29.0.1.1 から写す)。ksn のビルドに SDL3 などの開発ファイルは要らず、ネイティブの実行ファイルもこれらを DT_NEEDED に持たない。開けなければ Window.open・Gpu.create などが Err を返し、プログラムは panic しない。
+  - ui の公開の高い層 (ui.platform・ui.render・ui.text の名前と振る舞い) は保つ。ui.gpu・ui.plat の生のポインタの層と ui.text の `ksnui_text_*` は safe に書けないので消し、ui.gpu.KsnuiRect・KsnuiGlyphQuad・ui.text.KsnuiShapedGlyph・ui.plat.KsnuiEvent は std.display の型に置き換える (別名の仕組みが無いため)。
 - C の置き場と外部ライブラリは Q14 の答えに従う。推奨の形: ksnui_gpu.c・ksnui_plat.c・ksnui_text.c を `stage0/src/display_rt.c` (1 つの単位) にまとめ、build.rs が sysrt.c と同じくビットコードを埋め込み、ネイティブは IR に `@ksn_rt_display_*` があるときだけ書き出す (cli.rs:6167-6188 の sysrt の扱いと同じ)。SDL3・FreeType・HarfBuzz・wgpu-native・vulkan は利用者の系の共有ライブラリを名前で引く (std/tls.ksnl の `libssl.so.3` と同じ形)。VM は display_rt.c の関数を Rust の側に持たないので、`libksn_display.so` を ksn が書き出して dlopen する (Q14 の推奨。VM で io.display を Unsupported にする案は、ksn run の既定が VM で ui の `ksn test --both` がフル検証に入るので、利用者の決定「io.display を宣言するだけで動く」と食い違い、採らない)。
 - std 側: `spec/stdlib/std/display.sig` (と要るなら display.ksnl)。extern には EF10 の欄を書く。std だけに許す例外 (check.rs:853) に display を足す。1c の IR の検査の declare の一覧に display_rt の名前を足す (stage1bc-steps.md の前提)。
 - ui 側: ui.plat・ui.platform・ui.platform_test・ui.gpu・ui.text・ui.render の extern と unsafe ブロックを std.display の呼び出しに置き換える。ui/kasane/kasane.toml から `[unsafe] modules`・`native = true`・`[native]` を消す。ui/kasane/native/ (build.sh を含む) を消す。golden・smoke も std.display に移す。examples/ui_demo の `[trusted]` と `[native]` を消す。

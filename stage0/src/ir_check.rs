@@ -8,6 +8,7 @@
 //! - シフトの量は、幅未満の定数か、法が幅以下の定数の `urem` の値 (`zext`・`trunc`・`add x, 0` を辿る)。
 //! - すべての define が `null_pointer_is_valid` を持つ。
 //! - declare の名前は、固定の実行時の名前 (`ksn_`・`llvm.` で始まる名前と下の libc の一覧) か、Module の extern の表の名前。
+//!   std.display の実行時 (display_rt.c の `ksn_rt_display_*`) は `ksn_` の名前で、std の extern の表にも載る。
 //!
 //! shortcut: 文面の行ごとの照合で、支配の木は見ない (除数の検査が先にあるかは関数の中の行の順で見る)。
 //! 段 3 で KIR の検算器が下ろしの前に同じ事実を確かめるようになったら、そちらに寄せる。
@@ -228,6 +229,7 @@ mod tests {
         assert!(check("define internal void @g() nounwind {\nentry:\n  ret void\n}\n", &HashSet::new()).is_err());
         // declare の名前
         assert!(check("declare ptr @malloc(i64)\ndeclare i64 @ksn_rt_sys_write(i32)\ndeclare i32 @llvm.ctpop.i32(i32)\n", &HashSet::new()).is_ok());
+        assert!(check("declare ptr @ksn_rt_display_gpu_create(i32, i32)\n", &HashSet::new()).is_ok());
         assert!(check("declare double @cbrt(double)\n", &HashSet::new()).is_err());
         assert!(check("declare double @cbrt(double)\n", &HashSet::from(["cbrt".to_string()])).is_ok());
         // 違反の文面は E9042

@@ -1,130 +1,19 @@
-type golden.Glyph layout c derive [Clone, Copy] pub
-    glyph_id: u32
-    cluster: u32
-    x_advance: f32
-    y_advance: f32
-    x_offset: f32
-    y_offset: f32
-end golden.Glyph
-
-type golden.KsnuiGlyphQuad layout c derive [Clone, Copy] pub
-    x: f32
-    y: f32
-    w: f32
-    h: f32
-    u0: f32
-    v0: f32
-    u1: f32
-    v1: f32
-    cr: f32
-    cg: f32
-    cb: f32
-    ca: f32
-end golden.KsnuiGlyphQuad
-
-type golden.KsnuiRect layout c derive [Clone, Copy] pub
-    x: f32
-    y: f32
-    w: f32
-    h: f32
-    r: f32
-    cr: f32
-    cg: f32
-    cb: f32
-    ca: f32
-end golden.KsnuiRect
-
-extern golden.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui:ksnui_gpu_atlas_upload"
-
-extern golden.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui:ksnui_gpu_begin"
-
-extern golden.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_gpu_create"
-
-extern golden.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui:ksnui_gpu_destroy"
-
-extern golden.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const golden.KsnuiGlyphQuad, n: u64) -> () link "ksnui:ksnui_gpu_draw_glyphs"
-
-extern golden.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const golden.KsnuiRect, n: u64) -> () link "ksnui:ksnui_gpu_draw_rects"
-
-extern golden.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui:ksnui_gpu_end"
-
-extern golden.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_gpu_readback"
-
-extern golden.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui:ksnui_png_write"
-
-extern golden.raw_ksnui_text_raster(path: *const u8, size: f32, face_index: u32, glyph_id: u32, gw: *mut i32, gh: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"
-
-extern golden.raw_ksnui_text_shape(font_path: *const u8, size: f32, face_index: u32, utf8: *const u8, out: *mut golden.Glyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"
-
-fn golden.finish(dev: *mut u8, out: &str) -> () uses [io.console] panics may
-    golden.gpu_end(dev)
+fn golden.finish(gpu: std.display.Gpu, out: &str) -> () uses [io.console, io.fs] panics never
+    let mut g = gpu
+    g.finish()
     let mut rgba = [0u8; 76_800]
-    let rgba_p = unsafe "ptr" "rgba pointer" {
-        core.ptr.from_mut(&mut rgba)
-    }
-    let got = golden.gpu_readback(dev, rgba_p, 76_800u64)
-    if got != 76_800u64 {
+    let got = g.readback(&mut rgba)
+    if got != 76_800usize {
         core.mem.drop(std.io.print_line("FAIL: readback"))
-        golden.gpu_destroy(dev)
+        g.close()
         return
     }
-    let path_p = unsafe "ptr" "png path pointer" {
-        core.ptr.from_ref(out.as_bytes())
-    }
-    core.mem.drop(golden.png_write(path_p, 160i32, 120i32, rgba_p))
-    golden.gpu_destroy(dev)
+    core.mem.drop(std.display.png_write(out, 160i32, 120i32, &rgba))
+    g.close()
     core.mem.drop(std.io.print_line("golden OK"))
 end golden.finish
 
-fn golden.gpu_atlas_upload(dev: *mut u8, pixels: *const u8) -> () uses [] panics may pub
-    unsafe "bindgen" "upload atlas" {
-        golden.raw_ksnui_gpu_atlas_upload(dev, 256i32, 256i32, pixels)
-    }
-end golden.gpu_atlas_upload
-
-fn golden.gpu_begin(dev: *mut u8) -> i32 uses [] panics may pub
-    unsafe "bindgen" "begin frame" {
-        golden.raw_ksnui_gpu_begin(dev, 0.1f32, 0.1f32, 0.1f32, 1.0f32)
-    }
-end golden.gpu_begin
-
-fn golden.gpu_create(w: i32, h: i32) -> *mut u8 uses [] panics may pub
-    unsafe "bindgen" "create headless GPU device" {
-        golden.raw_ksnui_gpu_create(core.ptr.null_mut(), w, h)
-    }
-end golden.gpu_create
-
-fn golden.gpu_destroy(dev: *mut u8) -> () uses [] panics may pub
-    unsafe "bindgen" "destroy device" {
-        golden.raw_ksnui_gpu_destroy(dev)
-    }
-end golden.gpu_destroy
-
-fn golden.gpu_draw_glyphs(dev: *mut u8, quads: *const golden.KsnuiGlyphQuad, n: u64) -> () uses [] panics may pub
-    unsafe "bindgen" "draw glyphs" {
-        golden.raw_ksnui_gpu_draw_glyphs(dev, quads, n)
-    }
-end golden.gpu_draw_glyphs
-
-fn golden.gpu_draw_rects(dev: *mut u8, rects: *const golden.KsnuiRect, n: u64) -> () uses [] panics may pub
-    unsafe "bindgen" "draw rects" {
-        golden.raw_ksnui_gpu_draw_rects(dev, rects, n)
-    }
-end golden.gpu_draw_rects
-
-fn golden.gpu_end(dev: *mut u8) -> () uses [] panics may pub
-    unsafe "bindgen" "end frame" {
-        golden.raw_ksnui_gpu_end(dev)
-    }
-end golden.gpu_end
-
-fn golden.gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 uses [] panics may pub
-    unsafe "bindgen" "readback pixels" {
-        golden.raw_ksnui_gpu_readback(dev, out, cap)
-    }
-end golden.gpu_readback
-
-fn golden.main() -> () uses [env, io.console] panics may
+fn golden.main() -> () uses [alloc, env, io.console, io.fs] panics may
     if std.env.arg_count() < 3usize {
         core.mem.drop(std.io.print_line("usage: ksn run golden.main <scene> <出力 PNG>"))
         return
@@ -158,8 +47,8 @@ fn golden.main() -> () uses [env, io.console] panics may
     }
 end golden.main
 
-fn golden.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, a: f32, b: f32, c: f32, d: f32) -> golden.KsnuiRect uses [] panics never pub
-    golden.KsnuiRect {
+fn golden.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, a: f32, b: f32, c: f32, d: f32) -> std.display.Rect uses [] panics never pub
+    std.display.Rect {
         x: x
         y: y
         w: w
@@ -172,22 +61,25 @@ fn golden.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, a: f32, b: f32, c: f32
     }
 end golden.mk_rect
 
-fn golden.png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 uses [] panics may pub
-    unsafe "bindgen" "write PNG" {
-        golden.raw_ksnui_png_write(path, w, h, rgba)
+fn golden.open() -> Option<std.display.Gpu> uses [io.console] panics never
+    match std.display.Gpu.create(160i32, 120i32) {
+        Ok(g) => {
+            let mut gpu = g
+            core.mem.drop(gpu.begin(0.1f32, 0.1f32, 0.1f32, 1.0f32))
+            Some(gpu)
+        }
+        Err(_) => {
+            core.mem.drop(std.io.print_line("FAIL: gpu_create"))
+            None
+        }
     }
-end golden.png_write
+end golden.open
 
-fn golden.scene_alpha(out: &str) -> () uses [io.console] panics may
-    let dev = golden.gpu_create(160i32, 120i32)
-    let is_null = unsafe "ptr" "check null device" {
-        core.ptr.is_null(dev)
+fn golden.scene_alpha(out: &str) -> () uses [io.console, io.fs] panics never
+    let mut gpu = match golden.open() {
+        Some(g) => g
+        None => return
     }
-    if is_null {
-        core.mem.drop(std.io.print_line("FAIL: gpu_create"))
-        return
-    }
-    core.mem.drop(golden.gpu_begin(dev))
     let ax = 20.0f32
     let ay = 20.0f32
     let aw = 70.0f32
@@ -200,23 +92,15 @@ fn golden.scene_alpha(out: &str) -> () uses [io.console] panics may
     let bh = 50.0f32
     let b_rad = 6.0f32
     let b = golden.mk_rect(bx, by, bw, bh, b_rad, 0.9f32, 0.6f32, 0.2f32, 0.6f32)
-    let rects_p = unsafe "ptr" "rects pointer" {
-        core.ptr.from_ref(&[a, b])
-    }
-    golden.gpu_draw_rects(dev, rects_p, 2u64)
-    golden.finish(dev, out)
+    gpu.draw_rects(&[a, b])
+    golden.finish(gpu, out)
 end golden.scene_alpha
 
-fn golden.scene_clip(out: &str) -> () uses [io.console] panics may
-    let dev = golden.gpu_create(160i32, 120i32)
-    let is_null = unsafe "ptr" "check null device" {
-        core.ptr.is_null(dev)
+fn golden.scene_clip(out: &str) -> () uses [io.console, io.fs] panics never
+    let mut gpu = match golden.open() {
+        Some(g) => g
+        None => return
     }
-    if is_null {
-        core.mem.drop(std.io.print_line("FAIL: gpu_create"))
-        return
-    }
-    core.mem.drop(golden.gpu_begin(dev))
     let x = 20.0f32
     let y = 30.0f32
     let w = 100.0f32
@@ -229,23 +113,15 @@ fn golden.scene_clip(out: &str) -> () uses [io.console] panics may
     let bh = 32.0f32
     let brad = 4.0f32
     let cover = golden.mk_rect(bx, by, bw, bh, brad, 0.1f32, 0.1f32, 0.1f32, 1.0f32)
-    let rects_p = unsafe "ptr" "rects pointer" {
-        core.ptr.from_ref(&[base, cover])
-    }
-    golden.gpu_draw_rects(dev, rects_p, 2u64)
-    golden.finish(dev, out)
+    gpu.draw_rects(&[base, cover])
+    golden.finish(gpu, out)
 end golden.scene_clip
 
-fn golden.scene_rect(out: &str) -> () uses [io.console] panics may
-    let dev = golden.gpu_create(160i32, 120i32)
-    let is_null = unsafe "ptr" "check null device" {
-        core.ptr.is_null(dev)
+fn golden.scene_rect(out: &str) -> () uses [io.console, io.fs] panics never
+    let mut gpu = match golden.open() {
+        Some(g) => g
+        None => return
     }
-    if is_null {
-        core.mem.drop(std.io.print_line("FAIL: gpu_create"))
-        return
-    }
-    core.mem.drop(golden.gpu_begin(dev))
     let x = 20.0f32
     let y = 20.0f32
     let w = 60.0f32
@@ -256,23 +132,15 @@ fn golden.scene_rect(out: &str) -> () uses [io.console] panics may
     let cb = 0.9f32
     let ca = 1.0f32
     let rect_v = golden.mk_rect(x, y, w, h, rad, cr, cg, cb, ca)
-    let rect_p = unsafe "ptr" "rect pointer" {
-        core.ptr.from_ref(&rect_v)
-    }
-    golden.gpu_draw_rects(dev, rect_p, 1u64)
-    golden.finish(dev, out)
+    gpu.draw_rects(&[rect_v])
+    golden.finish(gpu, out)
 end golden.scene_rect
 
-fn golden.scene_round_border(out: &str) -> () uses [io.console] panics may
-    let dev = golden.gpu_create(160i32, 120i32)
-    let is_null = unsafe "ptr" "check null device" {
-        core.ptr.is_null(dev)
+fn golden.scene_round_border(out: &str) -> () uses [io.console, io.fs] panics never
+    let mut gpu = match golden.open() {
+        Some(g) => g
+        None => return
     }
-    if is_null {
-        core.mem.drop(std.io.print_line("FAIL: gpu_create"))
-        return
-    }
-    core.mem.drop(golden.gpu_begin(dev))
     let x = 10.0f32
     let y = 10.0f32
     let w = 80.0f32
@@ -285,99 +153,44 @@ fn golden.scene_round_border(out: &str) -> () uses [io.console] panics may
     let h2 = 40.0f32
     let rad2 = 6.0f32
     let fill = golden.mk_rect(x2, y2, w2, h2, rad2, 0.2f32, 0.6f32, 0.9f32, 1.0f32)
-    let rects_p = unsafe "ptr" "rects pointer" {
-        core.ptr.from_ref(&[border, fill])
-    }
-    golden.gpu_draw_rects(dev, rects_p, 2u64)
-    golden.finish(dev, out)
+    gpu.draw_rects(&[border, fill])
+    golden.finish(gpu, out)
 end golden.scene_round_border
 
-fn golden.scene_text(out: &str) -> () uses [io.console] panics may
-    let dev = golden.gpu_create(160i32, 120i32)
-    let is_null = unsafe "ptr" "check null device" {
-        core.ptr.is_null(dev)
+fn golden.scene_text(out: &str) -> () uses [alloc, io.console, io.fs] panics may
+    let mut gpu = match golden.open() {
+        Some(g) => g
+        None => return
     }
-    if is_null {
-        core.mem.drop(std.io.print_line("FAIL: gpu_create"))
-        return
-    }
-    core.mem.drop(golden.gpu_begin(dev))
     let size = 24.0f32
-    let mut font_path = [0u8; 55]
-    let font_src = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".as_bytes()
-    let mut fi = 0usize
-    while fi < 54usize {
-        font_path[fi] = font_src[fi]
-        fi = fi + 1usize
-    }
-    let font_p = unsafe "ptr" "font path pointer" {
-        core.ptr.from_ref(&font_path[0usize])
-    }
-    let mut text = [0u8; 23]
-    let text_src = "こんにちは Kasane".as_bytes()
-    let mut ti = 0usize
-    while ti < 22usize {
-        text[ti] = text_src[ti]
-        ti = ti + 1usize
-    }
-    let text_p = unsafe "ptr" "text pointer" {
-        core.ptr.from_ref(&text[0usize])
-    }
-    let mut glyphs = [0u8; 768]
-    let glyphs_p = unsafe "ptr" "glyphs pointer" {
-        core.ptr.cast::<u8, golden.Glyph>(core.ptr.from_mut(&mut glyphs))
-    }
-    let n_glyphs = golden.text_shape(font_p, size, text_p, glyphs_p, 32u64)
-    if n_glyphs == 0u64 {
+    let font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    let text = "こんにちは Kasane"
+    let mut glyphs = [golden.zero_glyph(); 32]
+    let n_glyphs = std.display.shape_text(font_path, 0u32, size, text, &mut glyphs)
+    if n_glyphs == 0usize {
         core.mem.drop(std.io.print_line("FAIL: shape"))
-        golden.gpu_destroy(dev)
+        gpu.close()
         return
     }
     let mut atlas = [0u8; 65_536]
-    let atlas_p = unsafe "ptr" "atlas pointer" {
-        core.ptr.from_mut(&mut atlas)
-    }
-    let mut quads = [0u8; 1536]
-    let quads_p = unsafe "ptr" "quads pointer" {
-        core.ptr.cast::<u8, golden.KsnuiGlyphQuad>(core.ptr.from_mut(&mut quads))
-    }
+    let mut quads = [golden.zero_quad(); 32]
     let mut atlas_x = 4i32
     let mut atlas_y = 4i32
     let mut max_row_h = 0i32
     let mut pen_x = 40.0f32
-    let mut i = 0u64
-    let cap = 65_536u64
+    let mut i = 0usize
     while i < n_glyphs {
-        let idx = usize.from_u64(i)
-        let g = unsafe "ptr" "read glyph" {
-            core.ptr.read(core.ptr.add(glyphs_p, idx))
-        }
-        let gid = g.glyph_id
+        let g = glyphs[i]
         let mut gbuf = [0u8; 65_536]
-        let gbuf_p = unsafe "ptr" "glyph buffer pointer" {
-            core.ptr.from_mut(&mut gbuf)
+        let bm = match std.display.raster_glyph(font_path, 0u32, size, g.glyph_id, &mut gbuf) {
+            Ok(b) => b
+            Err(_) => {
+                i = i.wrapping_add(1usize)
+                continue
+            }
         }
-        let mut gw = 0i32
-        let mut gh = 0i32
-        let mut left = 0i32
-        let mut top = 0i32
-        let gw_p = unsafe "ptr" "gw pointer" {
-            core.ptr.from_mut(&mut gw)
-        }
-        let gh_p = unsafe "ptr" "gh pointer" {
-            core.ptr.from_mut(&mut gh)
-        }
-        let left_p = unsafe "ptr" "left pointer" {
-            core.ptr.from_mut(&mut left)
-        }
-        let top_p = unsafe "ptr" "top pointer" {
-            core.ptr.from_mut(&mut top)
-        }
-        let rc = golden.text_raster(font_p, size, gid, gw_p, gh_p, left_p, top_p, gbuf_p, cap)
-        if rc != 0i32 {
-            i = i.wrapping_add(1u64)
-            continue
-        }
+        let gw = bm.w
+        let gh = bm.h
         let gw_u = match u32.try_from_i32(gw) {
             Ok(v) => v
             Err(_) => 0u32
@@ -413,56 +226,59 @@ fn golden.scene_text(out: &str) -> () uses [io.console] panics may
             }
             row = row + 1i32
         }
-        let mut q = golden.zero_quad()
-        q.x = pen_x + g.x_offset
-        q.y = 90.0f32 - f32.from_i32_nearest(gh) + f32.from_i32_nearest(top)
-        q.w = f32.from_u32_nearest(gw_u)
-        q.h = f32.from_u32_nearest(gh_u)
-        q.u0 = f32.from_i32_nearest(atlas_x) / 256.0f32
-        q.v0 = f32.from_i32_nearest(atlas_y) / 256.0f32
-        q.u1 = f32.from_i32_nearest(atlas_x + gw) / 256.0f32
-        q.v1 = f32.from_i32_nearest(atlas_y + gh) / 256.0f32
-        q.cr = 1.0f32
-        q.cg = 1.0f32
-        q.cb = 1.0f32
-        q.ca = 1.0f32
-        unsafe "ptr" "write quad" {
-            core.ptr.write(core.ptr.add(quads_p, idx), q)
+        if let Some(q) = quads.get_mut(i) {
+            q.x = pen_x + g.x_offset
+            q.y = 90.0f32 - f32.from_i32_nearest(gh) + f32.from_i32_nearest(bm.top)
+            q.w = f32.from_u32_nearest(gw_u)
+            q.h = f32.from_u32_nearest(gh_u)
+            q.u0 = f32.from_i32_nearest(atlas_x) / 256.0f32
+            q.v0 = f32.from_i32_nearest(atlas_y) / 256.0f32
+            q.u1 = f32.from_i32_nearest(atlas_x + gw) / 256.0f32
+            q.v1 = f32.from_i32_nearest(atlas_y + gh) / 256.0f32
+            q.cr = 1.0f32
+            q.cg = 1.0f32
+            q.cb = 1.0f32
+            q.ca = 1.0f32
         }
         pen_x = pen_x + g.x_advance
         atlas_x = atlas_x + gw + 2i32
         if gh > max_row_h {
             max_row_h = gh
         }
-        i = i.wrapping_add(1u64)
+        i = i.wrapping_add(1usize)
     }
-    let n_valid = i
-    let quads_p_const = unsafe "ptr" "quads const pointer" {
-        core.ptr.as_const(quads_p)
+    core.mem.drop(gpu.atlas_upload(256i32, 256i32, &atlas))
+    if let Some(drawn) = quads.as_slice().sub(0usize, i) {
+        gpu.draw_glyphs(drawn)
     }
-    golden.gpu_atlas_upload(dev, atlas_p)
-    golden.gpu_draw_glyphs(dev, quads_p_const, n_valid)
-    golden.finish(dev, out)
+    golden.finish(gpu, out)
 end golden.scene_text
 
-fn golden.text_raster(path: *const u8, size: f32, gid: u32, gw: *mut i32, gh: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [] panics may pub
-    unsafe "bindgen" "raster glyph" {
-        golden.raw_ksnui_text_raster(path, size, 0u32, gid, gw, gh, left, top, buf, cap)
+fn golden.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub
+    std.display.ShapedGlyph {
+        glyph_id: 0u32
+        cluster: 0u32
+        x_advance: 0.0f32
+        y_advance: 0.0f32
+        x_offset: 0.0f32
+        y_offset: 0.0f32
     }
-end golden.text_raster
+end golden.zero_glyph
 
-fn golden.text_shape(path: *const u8, size: f32, utf8: *const u8, out: *mut golden.Glyph, cap: u64) -> u64 uses [] panics may pub
-    unsafe "bindgen" "shape text" {
-        golden.raw_ksnui_text_shape(path, size, 0u32, utf8, out, cap)
-    }
-end golden.text_shape
-
-fn golden.zero_quad() -> golden.KsnuiGlyphQuad uses [] panics never pub
-    let mut z = [0u8; 48]
-    let z_p = unsafe "ptr" "zero quad pointer" {
-        core.ptr.cast::<u8, golden.KsnuiGlyphQuad>(core.ptr.from_mut(&mut z))
-    }
-    unsafe "ptr" "read zero quad" {
-        core.ptr.read(z_p)
+fn golden.zero_quad() -> std.display.GlyphQuad uses [] panics never pub
+    let z = 0.0f32
+    std.display.GlyphQuad {
+        x: z
+        y: z
+        w: z
+        h: z
+        u0: z
+        v0: z
+        u1: z
+        v1: z
+        cr: z
+        cg: z
+        cb: z
+        ca: z
     }
 end golden.zero_quad

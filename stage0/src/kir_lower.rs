@@ -2841,7 +2841,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     task_lower::finish(&mut ok);
     // `extern` 宣言を KIR の関数宣言 (本体なし) にする。リンク名は `Func.link` に持つ。
     // 同梱の `std` の extern (`std.tls` の OpenSSL の関数) も、呼ぶ側の関数の呼び先として下ろす (`user` に入らないため)。
-    // 依存パッケージの `extern` (`ui.gpu.raw_ksnui_*`) も、呼ぶ側の呼び先になるので下ろす。
+    // 依存パッケージの `extern` (EF16 より前の ui の `raw_ksnui_*` など) も、呼ぶ側の呼び先になるので下ろす。
     let mut externs: Vec<usize> = user.to_vec();
     for (i, d) in p.defs.iter().enumerate() {
         if d.kw == "extern" && !externs.contains(&i) {

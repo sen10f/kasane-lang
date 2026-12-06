@@ -374,7 +374,7 @@ fn stmt_may_mutate(p: &Program, s: &TStmt, name: &str) -> bool {
 }
 
 /// 複数行の書き換えが要る形 (E2068 bool の `match`・E2069 1 腕の `match`・E2070 数え上げの `while`・E2071 `== Some(リテラル)`)。
-fn shapes(p: &Program, e: &TExpr, found: &mut Vec<(usize, usize, &'static str, String)>) {
+fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize, usize, &'static str, String)>) {
     match &e.kind {
         TKind::Match { scrut, arms } if arms.len() == 2 => {
             if matches!(scrut.ty.strip(), Ty::Prim(n) if n == "bool") && arms.iter().all(|a| a.pat.kind == "PLit" && a.guard.is_none()) {
@@ -385,7 +385,8 @@ fn shapes(p: &Program, e: &TExpr, found: &mut Vec<(usize, usize, &'static str, S
                 let none = arms.iter().find(|a| a.pat.kind == "PPath" && a.pat.path.last().map(String::as_str) == Some("None"));
                 if let (Some(sm), Some(nn)) = (some, none) {
                     let unit_none = matches!(&nn.body.kind, TKind::Lit(l) if l == "unit") || matches!(&nn.body.kind, TKind::Block(b) if b.is_empty());
-                    if unit_none && nn.guard.is_none() && sm.guard.is_none() && matches!(sm.body.ty.strip(), Ty::Unit) {
+                    // 線形な中身を値で持つ Option は if let にすると暗黙の `_` が値を捨てる (E3003) ので、`None` の腕を書くのが 1 通りの形。
+                    if unit_none && nn.guard.is_none() && sm.guard.is_none() && matches!(sm.body.ty.strip(), Ty::Unit) && !holds_linear(p, lin_params, &scrut.ty) {
                         found.push((e.line, 0, "E2069", "a `match` on an `Option` whose `None` arm is `()` is `if let Some(..) = x`".into()));
                     }
                 }
@@ -524,6 +525,43 @@ fn owns_visible_drop(p: &Program, t: &Ty, params: bool) -> bool {
     go(p, t, params, &mut vec![])
 }
 
+/// E2069: 型が線形な値を (参照越しでなく) 持つか (`linear` と書いた型・`T: linear` の型パラメータを欄・タプル・型引数の中に持つ)。
+/// 参照に照合しても線形な値は捨てないので、外側が参照なら持たない (moves.rs の `linear` と同じ)。
+fn holds_linear(p: &Program, lin_params: &[String], t: &Ty) -> bool {
+    fn go(p: &Program, lp: &[String], t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Tuple(a) => a.iter().any(|x| go(p, lp, x, seen)),
+            Ty::Array(x, _) => go(p, lp, x, seen),
+            Ty::Param(n) => lp.contains(n),
+            Ty::Named(n, a, _) => {
+                if n == "std.sync.Sender" || seen.contains(n) {
+                    return false;
+                }
+                if a.iter().any(|x| go(p, lp, x, seen)) {
+                    return true;
+                }
+                seen.push(n.clone());
+                let Some(&i) = p.types.get(n) else { return false };
+                let d = &p.defs[i];
+                let gn = d.gnames();
+                d.linear || d.fields.iter().any(|f| go(p, lp, &crate::types::from_v(&f.1, &gn), seen)) || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, lp, &crate::types::from_v(x, &gn), seen)))
+            }
+            _ => false,
+        }
+    }
+    go(p, lin_params, t, &mut vec![])
+}
+
+/// `T: linear` と書いた型パラメータの名前 (moves.rs の `W::new` と同じ読み方)。
+fn linear_params(d: &crate::program::Def) -> Vec<String> {
+    let is_lin = |b: &crate::parser::V| match b {
+        crate::parser::V::L(bx) => matches!(bx.first(), Some(crate::parser::V::S(x) | crate::parser::V::N(x)) if x == "linear"),
+        crate::parser::V::S(x) => x == "linear",
+        _ => false,
+    };
+    d.generics.iter().filter(|g| g.0 == "type" && matches!(&g.2, crate::parser::V::L(bs) if bs.iter().any(is_lin))).map(|g| g.1.clone()).collect()
+}
+
 /// `_名前` (下線で始まる 2 文字以上の名前)。
 fn underscore_name(n: &str) -> bool {
     n.len() > 1 && n.starts_with('_')
@@ -555,6 +593,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             continue;
         }
         let Some(b) = tast.bodies.get(&di) else { continue };
+        let lin_params = linear_params(d);
         let mut found: Vec<(usize, usize, &'static str, String)> = vec![];
         // 同じ行に複数の `::<` があるとき、E2067 の修正対象をどの `::<` か特定するため、
         // 歩行の順序 (= ソース順) でその行に現れた `::<` 付き呼び出しを数える。
@@ -576,7 +615,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             if let Some(m) = identity(e) {
                 found.push((e.line, 0, "E2062", m));
             }
-            shapes(p, e, &mut found);
+            shapes(p, &lin_params, e, &mut found);
             // `todo`・`unreachable` は廃止 (意味の基準 P5。KIR に下ろせず木走査だけが動いていた)。呼ぶ形も値として使う形も拒む。
             if let TKind::Path(pth) = &e.kind {
                 if pth.len() == 3 && pth[0] == "core" && pth[1] == "panic" && (pth[2] == "todo" || pth[2] == "unreachable") {

@@ -80,7 +80,7 @@ end t.main
     );
 }
 
-/// 8-3. 依存パッケージの `extern` (`ui.gpu.raw_ksnui_*` と同じ形): 構造体の値渡し・値返し (小さいものと 24 バイトの sret)・
+/// 8-3. 依存パッケージの `extern` (EF16 より前の ui の `raw_ksnui_*` と同じ形): 構造体の値渡し・値返し (小さいものと 24 バイトの sret)・
 /// 構造体へのポインタ渡しを、C の共有ライブラリへ呼ぶ。インタプリタとネイティブ (debug/release) が一致し、退避は無い。
 #[test]
 fn extern_with_layout_c_structs_by_value_and_pointer_native() {

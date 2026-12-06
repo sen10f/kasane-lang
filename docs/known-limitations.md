@@ -101,3 +101,12 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) は、検査器がすべての経路で消費する関数 (`close`・`wait` など) にちょうど 1 回渡ることを求めます。記述子が漏れないことは、記述子を持つ取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream の接続・Child・Command) について、Linux の VM とネイティブで記述子の上限を 40 にした繰り返しの試験で確かめています。JoinHandle (スレッド) と、TlsAcceptor・TlsStream が持つ OpenSSL の記憶は記述子に出ないので試験が無く、標準ライブラリの公理 (消費する関数が解放すること) にだけ依ります。Windows では確かめていません。
 - panic・102・`std.process.exit`・abort で終わる経路では、close も子の wait も走りません。記述子は OS がプロセスの終わりに回収しますが、待たれない子・TLS の close_notify・fsync は残りません。止まらない経路で持ち続ける取っ手、Stdin・Stdout・Stderr、全権の印のパッケージと extern が返す取っ手も対象の外です。
 - VM の `std.thread` は 1 本の OS スレッドの上の協調で動き、`accept`・`read` などの待つ入出力の中では他のスレッドへ切り替わりません。同じプロセスのスレッドを相手に待つ入出力 (片方のスレッドで `accept`、もう片方で `connect` など) は止まったままになります (木走査でも同じ形が止まります)。`ksn build` のネイティブでは動きます。
+
+## std.display (窓・GPU・文字)
+
+- 実体は Linux x86_64 だけです。ほかの OS では窓・GPU・文字の関数が失敗 (`Unavailable`・0) を返します (PNG の書き出しはどこでも動きます)。wasm では使えません。
+- 外部ライブラリ (libSDL3.so.0・libwgpu_native.so・libfreetype.so.6・libharfbuzz.so.0) は初めて要るときに系の名前で dlopen します。LD_LIBRARY_PATH か系の探し先に置いてください。無ければ作る関数が `Err(Unavailable)` か 0 を返し、panic しません。wgpu-native は `ui/tools/fetch_wgpu.sh` がピンした版と SHA-256 で `~/ksn-deps` の下に取ってきます。
+- GPU の装置は同時に 1 つだけです (使っている間の 2 つ目の `Gpu.create` は `Err`)。
+- 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
+- 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
+- 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。

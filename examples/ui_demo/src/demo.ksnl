@@ -1,5 +1,4 @@
 import ui.event
-import ui.gpu
 import ui.layout
 import ui.render
 
@@ -93,7 +92,7 @@ fn demo.clone_bytes(bytes: &std.vec.Vec<u8>) -> std.vec.Vec<u8> uses [alloc] pan
     out
 end demo.clone_bytes
 
-fn demo.main() -> Result<(), std.io.Error> uses [alloc, env, io.console] panics may
+fn demo.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs] panics may
     let mut frames = 10usize
     let mut out_path = "/tmp/opencode/ui_demo_demo.png"
     let empty_str = ""
@@ -203,7 +202,7 @@ fn demo.push_text(app: &mut demo.App, bytes: &std.vec.Vec<u8>) -> () uses [alloc
     }
 end demo.push_text
 
-fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str) -> () uses [alloc] panics may pub
+fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str) -> () uses [alloc, io.fs] panics may pub
     let mut list = std.vec.Vec.new()
     let panel = render.rgba(0.95f32, 0.95f32, 0.95f32, 1.0f32)
     let white = render.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32)
@@ -254,7 +253,7 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     demo.push_rect(&mut list, render.mk_rect(crx, cry, 200.0f32, 24.0f32, 0.0f32, white))
     let rq = demo.zero_rect()
     let mut rects = [rq; 256]
-    let mut glyphs: [gpu.KsnuiGlyphQuad; 0] = []
+    let mut glyphs: [std.display.GlyphQuad; 0] = []
     let (nr, _ng) = render.batch(list.as_slice(), rects.as_mut_slice(), glyphs.as_mut_slice())
     let _nr = nr
     let rect_slice = rects.as_slice()
@@ -409,9 +408,9 @@ fn demo.visible_range(rc: usize, scroll: f32) -> (usize, usize) uses [] panics n
     }
 end demo.visible_range
 
-fn demo.zero_rect() -> ui.gpu.KsnuiRect uses [] panics never pub
+fn demo.zero_rect() -> std.display.Rect uses [] panics never pub
     let z = 0.0f32
-    gpu.KsnuiRect {
+    std.display.Rect {
         x: z
         y: z
         w: z
