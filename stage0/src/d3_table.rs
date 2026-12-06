@@ -1,7 +1,7 @@
 //! D3 の「対象外」の 3 分けの表 (docs/plan/実装計画.d/d3-unsupported.md) を、下ろしの理由の文から引く形にしたもの (段 1b の 1bS)。
 //! 1bS では `ksn check --native --json` の W9040 に分類と表の行を載せ、tests/d3_tally.py が数えるのに使うだけで、合否は変えない。
-//! 行の `pat` は理由の文そのもの (`{}` は下ろしが埋める所) で、md の表の 225 行のうち同じ文を 1 行にまとめた 180 行と、表の外で見つかった 3 行 (226〜228) である。
-//! fix と正規形は 10 行 (md の 11 行。83 と 84 は同じ文)。行 150 は D3-0 で下ろしを直して消すので「下ろし」に入れた。
+//! 行の `pat` は理由の文そのもの (`{}` は下ろしが埋める所) で、md の表の 225 行のうち同じ文を 1 行にまとめた 179 行と、表の外で見つかった 3 行 (226〜228) である。
+//! fix と正規形は 10 行 (md の 11 行。83 と 84 は同じ文)。行 150 (所有物を持つ ok_or) は D3-0 で下ろしを直して消した。
 // shortcut: 文字列で照合する。理由に番号を振るとき (D3 の後半) に番号の照合へ移す。
 
 /// 分類。`Fix`・`Canon` は書き換え先があり、段 1b で誤り (E9041) にする候補。`Lower` は警告と `trusted = false` に留める。
@@ -154,7 +154,6 @@ pub const ROWS: &[Row] = &[
     Row { pat: "メソッド {} は型 {} に対して段階 1 の対象外", class: Class::Lower, row: 146, to: "" },
     Row { pat: "所有物を持つ Option / Result の unwrap_or は段階 1 の対象外 (捨てる側の解放が要る)", class: Class::Fix, row: 147, to: "`let d = <既定>;` の後 `match name { Some(x) => x, None => d }` (Result は `Ok(x)` / `Err(_)`)。`Some` の腕では `core.mem.drop(d)` してから x を返す" },
     Row { pat: "所有物を持つ Option の {} は段階 1 の対象外", class: Class::Fix, row: 149, to: "`match o { Some(s) => Some(<閉包の本体>), None => None }`" },
-    Row { pat: "所有物を持つ ok_or は段階 1 の対象外", class: Class::Lower, row: 150, to: "" },
     Row { pat: "{} を型 {} で作る形は段階 1 の対象外", class: Class::Lower, row: 151, to: "" },
     Row { pat: "リテラル {} のパターンは型 {} に対して段階 1 の対象外", class: Class::Lower, row: 155, to: "" },
     Row { pat: "パターン {} は型 {} に対して段階 1 の対象外", class: Class::Lower, row: 156, to: "" },

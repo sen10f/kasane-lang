@@ -1,0 +1,72 @@
+enum t.E
+    Missing(std.string.String)
+    Oom
+end t.E
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let mut acc = 0u64
+    for i in core.iter.range(0u32, CHURN_N) {
+        acc = acc.wrapping_add(t.round(i % 4u32))
+    }
+    core.check.eq(acc, CHURN_SUM)
+    std.io.print_line("ok_or owned ok")?
+    Ok(())
+end t.main
+
+fn t.mk(s: &str) -> Option<std.string.String> uses [alloc] panics never
+    match std.string.String.from_str(s) {
+        Ok(v) => Some(v)
+        Err(_) => None
+    }
+end t.mk
+
+fn t.name(o: Option<std.string.String>) -> Result<std.string.String, u8> uses [] panics never
+    o.ok_or(7u8)
+end t.name
+
+fn t.pick(o: Option<u32>) -> Result<u32, t.E> uses [alloc] panics never
+    let s = match std.string.String.from_str("missing") {
+        Ok(v) => v
+        Err(_) => return Err(t.E.Oom)
+    }
+    let v = o.ok_or(t.E.Missing(s))?
+    Ok(v.wrapping_add(1u32))
+end t.pick
+
+fn t.pick_s(o: Option<u32>) -> Result<u32, std.string.String> uses [alloc] panics never
+    let s = match std.string.String.from_str("gone") {
+        Ok(v) => v
+        Err(_) => return Ok(0u32)
+    }
+    let v = o.ok_or(s)?
+    Ok(v.wrapping_add(2u32))
+end t.pick_s
+
+fn t.round(i: u32) -> u64 uses [alloc] panics never
+    let a = match t.pick(Some(i)) {
+        Ok(v) => u64.from_u32(v)
+        Err(_) => 1000u64
+    }
+    let b = match t.pick(None) {
+        Ok(_) => 1000u64
+        Err(t.E.Missing(m)) => u64.from_usize(m.len())
+        Err(t.E.Oom) => 2000u64
+    }
+    let c = match t.pick_s(None) {
+        Ok(_) => 1000u64
+        Err(m) => u64.from_usize(m.len())
+    }
+    let d = match t.mk("abc").ok_or(t.E.Oom) {
+        Ok(m) => u64.from_usize(m.len())
+        Err(_) => 1000u64
+    }
+    let e = match t.name(t.mk("hello")) {
+        Ok(m) => u64.from_usize(m.len())
+        Err(_) => 1000u64
+    }
+    let f = match t.name(None) {
+        Ok(_) => 1000u64
+        Err(k) => u64.from_u8(k)
+    }
+    a.wrapping_add(b).wrapping_add(c).wrapping_add(d).wrapping_add(e).wrapping_add(f)
+end t.round

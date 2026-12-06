@@ -25,7 +25,7 @@
 | 下ろし | 213 |
 | 計 | 224 |
 
-行 150 (所有物を持つ ok_or) は fix から外し、段 1b の D3-0 で下ろしを直して消す (2026-12-06。stage1bc-steps.md の裁定 11)。上の件数はそれを除いた数である。
+行 150 (所有物を持つ ok_or) は fix から外し、段 1b の D3-0 で下ろしを直して消した (2026-12-06。stage1bc-steps.md の裁定 11。stage0/src/d3_table.rs からも消した)。上の件数はそれを除いた数である。
 
 - 段 1b の D3 の前半で誤りにする対象 (fix と正規形) は **11 件** (5 + 6)。残りの 213 件は警告と `trusted = false` に留める。
 - 「下ろし」のうち 10 件は check で先に止まるはずの形 (表の注)。段 1b でこれらが check を通る例が見つかれば、下ろしではなく check の規則の穴として直す。
@@ -197,7 +197,7 @@
 | 147 | kir_lower_enum.rs:419 | 所有物を持つ Option / Result の unwrap_or は段階 1 の対象外 (捨てる側の解放が要る) | `name.unwrap_or(String.new())` | fix | `let d = <既定>;` の後 `match name { Some(x) => x, None => d }` (Result は `Ok(x)` / `Err(_)`)。`Some` の腕では `core.mem.drop(d)` してから x を返す | 既定値を先に評価する let を置けば評価の順は unwrap_or と同じ。使わない既定値を `Some` の腕で落とさないと解放がスコープの終わりにずれるので、fix は drop を必ず入れる。所有物を束縛する match は下りる |
 | 148 | kir_lower_enum.rs:433 | メソッド {} は型 {} に対して段階 1 の対象外 | `v.first()` / `b.method()` / `s.trim_start()` | 下ろし |  | 標準ライブラリか利用者の型のメソッドの下ろしの欠け。同じ意味の正規形は同じメソッドなので書き換え先が無い |
 | 149 | kir_lower_enum.rs:473 | 所有物を持つ Option の {} は段階 1 の対象外 | `o.map(\|s\| s.len())` | fix | `match o { Some(s) => Some(<閉包の本体>), None => None }` | 引数が閉包のリテラルなら本体を腕に移すだけ。関数値なら `Some(f(s))`。注: 閉包が外の変数を移して取り込む場合と、本体に `return`・`?` がある場合 (腕に移すと外の関数から戻る意味に変わる) は fix が案を出すだけにする |
-| 150 | kir_lower_enum.rs:559 | 所有物を持つ ok_or は段階 1 の対象外 | `o.ok_or(Error.Missing)` | (消す) | `let e = <誤り>;` の後 `match o { Some(x) => Ok(x), None => Err(e) }`。`Some` の腕では `core.mem.drop(e)` する | 下ろしを直して消す (段 1b の D3-0。行 147 の unwrap_or と同じ形に下ろす)。C2a の主案 `ok_or(E)?` がこの形なので、正規形を下ろしに合わせず下ろしを直す (矛盾 8)。件数に数えない |
+| 150 | kir_lower_enum.rs:559 | 所有物を持つ ok_or は段階 1 の対象外 | `o.ok_or(Error.Missing)` | (消す) | `let e = <誤り>;` の後 `match o { Some(x) => Ok(x), None => Err(e) }`。`Some` の腕では `core.mem.drop(e)` する | 済: 段 1b の D3-0 で下ろしを直した (引数を先に評価し、`Some` の腕で解放、`None` の腕で `Err` に移す)。C2a の主案 `ok_or(E)?` がこの形なので、正規形を下ろしに合わせず下ろしを直す (矛盾 8)。件数に数えない |
 | 151 | kir_lower_enum.rs:656 | {} を型 {} で作る形は段階 1 の対象外 | `fn f(x: HashMap<String, Vec<u8>>)` / `Option<Option<i64>>` のフィールド | 下ろし |  | 型の表現 (KIR の型表・値の置き場) の欠け。書き換え先は型を変えることになり、同じ意味の正規形が無い |
 | 152 | kir_lower_enum.rs:702 | メソッド {} は段階 1 の対象外 | `v.first()` / `b.method()` / `s.trim_start()` | 下ろし |  | 標準ライブラリか利用者の型のメソッドの下ろしの欠け。同じ意味の正規形は同じメソッドなので書き換え先が無い |
 | 153 | kir_lower_enum.rs:773 | 行 {}: match の型 {} は段階 1 の対象外 | `Some(1..=3) => ..` / 型の写せない match | 下ろし |  | パターンの下ろしの欠け。注: 一部は入れ子の match に書き換えられるが、形ごとの判断が要るので迷うものとしてここに入れた |

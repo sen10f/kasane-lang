@@ -772,6 +772,34 @@ fn native_box_dyn_frees_every_allocation_exactly_once() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// 段 1b の D3-0: 所有物を持つ `ok_or` (受け手が `Option<String>`、誤りが `String` や `String` を持つ列挙型) が KIR に下り、
+/// VM (退避なし) と debug・release のネイティブで同じ結果になり、KIR の参照実行器で漏れも二重解放も無い
+/// (`Some` の腕で捨てる誤りの値を解放し、`None` の腕で移す)。
+#[test]
+fn owned_ok_or_lowers_and_frees_in_vm_and_native() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    // 1 周は 26 + (i % 4 + 1)。周回数は 4 の倍数にする。
+    let src = |n: u32| include_str!("data/ok_or_owned.ksnl").replace("CHURN_N", &format!("{}u32", n)).replace("CHURN_SUM", &format!("{}u64", n / 4 * 114));
+    let t = Tmp::new("ok_or_owned_vm", &src(40));
+    let vm = run(&["run"], &t.0);
+    assert!(!text(&vm.stderr).contains("skipped"), "VM に下ろせない: {}", text(&vm.stderr));
+    assert_eq!((vm.status.code(), text(&vm.stdout).as_str()), (Some(0), "ok_or owned ok\n"), "{}", text(&vm.stderr));
+    for release in [false, true] {
+        let (bt, p, out) = build_native_strict(&format!("ok_or_owned_{}", release), &src(40), release);
+        let p = p.unwrap_or_else(|| panic!("ネイティブに下ろせない: {}", out));
+        let o = Command::new(&p).current_dir(&bt.0).output().unwrap();
+        assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), text(&vm.stdout)), "{}", text(&o.stderr));
+    }
+    // 漏れと二重解放は KIR の参照実行器で見る (関数の終わりに解放されていない領域・二重の解放を誤りにする)。
+    // ネイティブは LLVM が逃げない確保と解放の組を消すので、malloc を数えても見えない。
+    for (i, want) in [("0", "27\n"), ("3", "30\n")] {
+        let k = kir_run(&["kir", "t.round", "--run", i], &t.0);
+        assert_eq!((k.status.code(), text(&k.stdout).as_str()), (Some(0), want), "{}", text(&k.stderr));
+    }
+}
+
 /// スカラーの `Box`。以前は Cranelift が理由を付けて退いていた形。LLVM のネイティブ (下ろせなければ理由付きでバンドル) で同じ出力になる。
 #[test]
 fn native_box_of_a_scalar_runs_in_the_native_build() {

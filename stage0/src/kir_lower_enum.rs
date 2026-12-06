@@ -258,6 +258,14 @@ impl<'a> Lw<'a> {
             if let Some(s) = self.lookup(&segs[0]) {
                 let recv = super::coll::path_peek(self, s);
                 if matches!(self.vty(recv), Ty::Opt(_)) {
+                    // 所有物を持つ受け手は `ok_or` に移る (`ok` と同じ)。
+                    let recv = if super::coll::owns(self, self.vty(recv)) {
+                        let r = super::coll::path_read(self, s);
+                        self.own_emit(&segs[0], s, crate::kir::OwnKind::Consume);
+                        r
+                    } else {
+                        recv
+                    };
                     let args = items(&f[1]).to_vec();
                     return Some(self.opt_ok_or(e, recv, &args));
                 }
@@ -542,7 +550,8 @@ impl<'a> Lw<'a> {
         Ok(Some(jp[0]))
     }
 
-    /// `opt.ok_or(e)`: `Some(x)` は `Ok(x)`、`None` は `Err(e)`。
+    /// `opt.ok_or(e)`: `Some(x)` は `Ok(x)`、`None` は `Err(e)`。引数 e は先に評価し、所有物を持つなら
+    /// `Some` の腕で解放する (`None` の腕では `Err` に移す)。所有物を持つ受け手はペイロードを `Ok` に移す。
     pub(super) fn opt_ok_or(&mut self, e: &V, recv: VId, args: &[V]) -> LR<Option<VId>> {
         let line = nline(e);
         if args.len() != 1 {
@@ -555,9 +564,6 @@ impl<'a> Lw<'a> {
         if t0 != t1 {
             return self.err(line, "ok_or で Ok の型が Option の型と合わない");
         }
-        if super::coll::owns(self, self.vty(recv)) || super::coll::owns(self, rt) {
-            return self.err(line, "所有物を持つ ok_or は段階 1 の対象外");
-        }
         let Some(ev) = self.expr(&args[0])? else { return Ok(None) };
         if self.vty(ev) != e1.ty() {
             return self.err(line, "ok_or の引数の型が Err の型と合わない");
@@ -568,6 +574,9 @@ impl<'a> Lw<'a> {
         let (join, jp) = self.new_block(&[rt]);
         self.branch(tag, (some_b, vec![]), (none_b, vec![]));
         self.cur = Some(some_b);
+        if super::coll::owns(self, e1.ty()) {
+            super::coll::drop_value(self, ev, e1.ty());
+        }
         let pv = self.emit(t0.ty(), Op::Payload(recv));
         let ok = self.emit(rt, Op::Ok(pv));
         self.goto(join, vec![ok]);
