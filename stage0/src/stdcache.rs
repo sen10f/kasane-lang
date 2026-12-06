@@ -27,11 +27,18 @@ fn prefix() -> &'static str {
 /// 別々の接頭辞の SipHash-1-3 を 2 本 (128 bit) 使う。敵対的な衝突は想定しない (置き場は利用者自身のもの)。
 pub fn key(files: &[(String, String)]) -> [u8; 32] {
     use std::hash::Hasher;
+    // 段 1b の規則 (`KSN_1B`) は構文解析の結果を変える (RN の from_entropy の読み替え) ので、切と入の保存を混ぜない。
+    // 全部が切なら何も足さない (鍵は段 1a と同じ)。
+    let tag = crate::rule1b::cache_tag();
     let mut hs: Vec<std::collections::hash_map::DefaultHasher> = (0..2u64)
         .map(|i| {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             h.write_u64(i);
             h.write(env!("KSN_BUILD_ID").as_bytes());
+            if !tag.is_empty() {
+                h.write(b"|ksn1b:");
+                h.write(tag.as_bytes());
+            }
             h.write_u64(files.len() as u64);
             h
         })
