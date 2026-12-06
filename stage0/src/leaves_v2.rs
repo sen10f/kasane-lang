@@ -6,7 +6,8 @@
 //! (不動点)、extern は宣言の欄が無いので決まらない (EF10 の前)。本体の効果が決まらない形 (D5 の uncertain と同じ理由、
 //! 局所の関数値・dyn 越しの効果) は葉を `?` にし、名前の検査 (E4032・E4033) の符号だけを出す。
 //! 出るはずの符号: E4032 (親の名前)、E4033=1 / E4033=0 (未知の名前。候補が 1 つに決まるか)、E4001 (版 2 で足りない葉。
-//! 親は展開表 (b) で覆うとみなす)、E4025 (版 2 の葉として書いた名前が本体より広い)。
+//! 親は展開表 (b) で覆うとみなす)、E4025 (版 2 の葉として書いた名前が本体より広い)、E4034 (欄の無い extern)、
+//! E4036 (`Fn*` 境界の効果実引数の省略。EF9)。
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -185,9 +186,58 @@ pub fn shadow(p: &Program, user: &[usize], tast: &Tast) {
         if !seen.lock().unwrap().insert((d.file.clone(), d.name.clone())) {
             continue;
         }
-        let (leaves, codes) = judge(d, sets.get(&di).cloned().flatten());
+        let (leaves, mut codes) = judge(d, sets.get(&di).cloned().flatten());
+        // EF9: `Fn*` 境界の効果実引数の省略 (program.rs の elide_fn_effects が `E$F` を補った関数) は E4036。
+        // 既定で拒むのは EF4 (段 1b の既定化の検証が頼る check の出力を変えないため、段 2a の間は影で数えるだけ)。
+        if d.generics.iter().any(|g| g.1.starts_with("E$")) {
+            codes.push("E4036".into());
+        }
         eprintln!("D2A\t{}\t{}\t{}\t{}", d.file, d.name, leaves, codes.join(","));
     }
+}
+
+/// EF11: 関数単位の全権の印 (unsafe_report::fn_marks) のために、TAST の呼び出しの辺 (定義の名前 → 呼び先の名前) を残す。
+/// `graph_begin` を呼んだ実行だけ集める (既定の check は集めない)。
+static GRAPH: Mutex<Option<HashMap<String, BTreeSet<String>>>> = Mutex::new(None);
+
+pub fn graph_begin() {
+    *GRAPH.lock().unwrap() = Some(HashMap::new());
+}
+
+pub fn graph_take() -> HashMap<String, BTreeSet<String>> {
+    GRAPH.lock().unwrap().take().unwrap_or_default()
+}
+
+/// 検査した本体 (根と依存) の呼び出しの辺を足す。旧い検査と新しい検査の両方が呼ぶので和にする。
+pub fn graph_record(p: &Program, tast: &Tast) {
+    let mut g = GRAPH.lock().unwrap();
+    let Some(g) = g.as_mut() else { return };
+    for (&di, b) in &tast.bodies {
+        let d = &p.defs[di];
+        if d.kw == "fn" {
+            let dr = direct(p, d, &b.body);
+            let e = g.entry(d.name.clone()).or_default();
+            e.extend(dr.callees.iter().map(|&c| p.defs[c].name.clone()));
+            crate::tast_rules::impl_sig::walk(&b.body, &mut |x| match (&x.kind, &x.res) {
+                // 関数の項目を値として渡す形 (`f(t.run)`): 渡した先で呼ばれうるので辺にする。
+                (TKind::Path(segs), _) => {
+                    if let Some(crate::program::Target::Fn(i) | crate::program::Target::Sig(i)) = p.lookup_fqn(&segs.join(".")) {
+                        e.insert(p.defs[i].name.clone());
+                    }
+                }
+                // 関数の値・dyn 越しの呼び出しは呼び先が決まらない (unsafe_report::UNKNOWN_CALLEE)。
+                (TKind::Call { .. } | TKind::MCall { .. }, Some(Callee::Local(_) | Callee::Dyn(_))) => {
+                    e.insert(crate::unsafe_report::UNKNOWN_CALLEE.to_string());
+                }
+                _ => {}
+            });
+        }
+    }
+}
+
+/// 版 2 の行が process.spawn を持つ標準ライブラリの関数か (EF11 の印の種)。
+pub fn row_spawns(fqn: &str) -> bool {
+    table().get(fqn).is_some_and(|(l, _)| l.iter().any(|x| x == "process.spawn"))
 }
 
 /// 宣言 `d` と版 2 の葉 `got` (None は決まらない) から、(葉の文字列, 出るはずの符号)。

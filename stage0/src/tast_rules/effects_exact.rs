@@ -302,6 +302,8 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
     if crate::rule2a::shadow() {
         crate::leaves_v2::shadow(p, user, tast);
     }
+    // EF11: 関数単位の全権の印を求めるときだけ、TAST の呼び出しの辺を残す (集めていなければ何もしない)。
+    crate::leaves_v2::graph_record(p, tast);
     out
 }
 

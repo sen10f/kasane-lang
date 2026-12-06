@@ -49,6 +49,12 @@ mod thread_lower;
 // `std.task` (`block_on` / `spawn_local` / `yield_now` / `join_task`) の下ろし (子モジュール、設計_KIR.md 26 章)。
 #[path = "kir_lower_task.rs"]
 mod task_lower;
+/// EF11 (unsafe_report::fn_marks): スレッドの入口 `ksn.thr.site.<閉包の鍵>` と、spawn した関数が `ksn.thr.start` の前に書く tag。
+pub const THREAD_SITE: &str = thread_lower::SITE;
+pub const THREAD_START: &str = thread_lower::TSTART;
+pub fn thread_tag(closure_key: &str) -> u64 {
+    thread_lower::tag_of(closure_key)
+}
 #[path = "kir_lower_sync.rs"]
 mod sync_lower;
 #[path = "kir_lower_static.rs"]
