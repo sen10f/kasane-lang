@@ -110,8 +110,17 @@ const D3_UNWRAP_OR: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses
     s.len()
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never
-    let _n = t.f(None)
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let s = match std.string.String.from_str("abc") {
+        Ok(v) => v
+        Err(_) => return Ok(())
+    }
+    if t.f(Some(s)) == 3usize {
+        std.io.print_line("some 3")?
+    }
+    if t.f(None) == 1usize {
+        std.io.print_line("none 1")?
+    }
     Ok(())
 end t.main
 "#;
@@ -123,8 +132,21 @@ const D3_MAP: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usize> us
     })
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _n = t.f(None)
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let s = match std.string.String.from_str("abc") {
+        Ok(v) => v
+        Err(_) => return Ok(())
+    }
+    let n = match t.f(Some(s)) {
+        Some(k) => k
+        None => 0usize
+    }
+    if n == 3usize {
+        std.io.print_line("some 3")?
+    }
+    if t.f(None) is None {
+        std.io.print_line("none")?
+    }
     Ok(())
 end t.main
 "#;
@@ -323,9 +345,13 @@ fn d3_generic_only_library_is_noted_in_human_output_only() {
 fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
     // 段 1b の D3-2: `KSN_1B=d3` の `ksn fix` は E9041 の fix の行を書き換える。前後で VM の結果が同じで、後は check が通り
     // release のネイティブに下りる。正規形の行 (52) は直さない (書き換え先を人が当てる)。切の `ksn fix` は何もしない。
+    // 前後の出力は Some と None の両方の結果を含む (空どうしの比較では書き換えの取り違えが見えない)。
+    let outs = [("d3fx_uwor", "some 3\nnone 1\n"), ("d3fx_map", "some 3\nnone\n"), ("d3fx_tmpf", "")];
     for (name, src, fixed) in [("d3fx_uwor", D3_UNWRAP_OR, true), ("d3fx_map", D3_MAP, true), ("d3fx_tmpf", D3_TEMP_FIELD, false)] {
         let t = Tmp::new_raw(name, src);
         let before = run(&["run"], &t.0);
+        let want = outs.iter().find(|o| o.0 == name).unwrap().1;
+        assert_eq!((before.status.code(), text(&before.stdout).as_str()), (Some(0), want), "{}: {}", name, text(&before.stderr));
         let o = run_with_env(&["fix"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
         assert_eq!(std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{}: 切の fix が書き換えた: {}", name, text(&o.stdout));
         let (_, out) = d3_run(&["fix"], &t, &[]);
