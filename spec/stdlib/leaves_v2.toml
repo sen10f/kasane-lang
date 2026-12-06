@@ -229,11 +229,11 @@
 "std.time.Instant.now" = { leaves = ["time.mono"], at = "std/time.sig:16" }
 "std.time.SystemTime.now" = { leaves = ["time.wall"], at = "std/time.ksnl:1" }
 "std.time.system_nanos" = { leaves = ["time.wall"], at = "std/time.sig:18" }
-"std.tls.TlsAcceptor.accept" = { leaves = ["io.handle"], at = "std/tls.ksnl:82" }
-"std.tls.TlsAcceptor.load" = { leaves = ["io.fs.read", "alloc"], at = "std/tls.ksnl:111" }
-"std.tls.TlsStream.close" = { leaves = ["io.handle"], at = "std/tls.ksnl:135" }
-"std.tls.TlsStream.flush" = { leaves = ["io.handle"], at = "std/tls.ksnl:145" }
-"std.tls.TlsStream.read" = { leaves = ["io.handle"], at = "std/tls.ksnl:150" }
-"std.tls.TlsStream.write" = { leaves = ["io.handle"], at = "std/tls.ksnl:166" }
-"std.tls.connect" = { leaves = ["io.net.connect", "alloc"], at = "std/tls.ksnl:230" }
-"std.tls.connect_with" = { leaves = ["io.net.connect", "io.fs.read", "alloc"], at = "std/tls.ksnl:240" }
+"std.tls.TlsAcceptor.accept" = { leaves = ["io.handle"], at = "std/tls.ksnl:80" }
+"std.tls.TlsAcceptor.load" = { leaves = ["io.fs.read", "alloc"], at = "std/tls.ksnl:109" }
+"std.tls.TlsStream.close" = { leaves = ["io.handle"], at = "std/tls.ksnl:133" }
+"std.tls.TlsStream.flush" = { leaves = ["io.handle"], at = "std/tls.ksnl:143" }
+"std.tls.TlsStream.read" = { leaves = ["io.handle"], at = "std/tls.ksnl:148" }
+"std.tls.TlsStream.write" = { leaves = ["io.handle"], at = "std/tls.ksnl:164" }
+"std.tls.connect" = { leaves = ["io.net.connect", "alloc"], at = "std/tls.ksnl:228" }
+"std.tls.connect_with" = { leaves = ["io.net.connect", "io.fs.read", "alloc"], at = "std/tls.ksnl:238" }

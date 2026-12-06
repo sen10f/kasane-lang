@@ -382,12 +382,27 @@ fn std_tls_client_interpreter_and_native_agree() {
     assert_eq!(o.status.code(), Some(0), "VM: {}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), CLIENT_OUT, "VM の出力");
 
+    // 段 2a の EF14: 既定の CA は固定パスの系の束だけで、SSL_CERT_FILE・SSL_CERT_DIR で差し替えられない
+    // (前は OpenSSL の既定のパスがこれを読み、自己署名の証明書を CA にした接続を受け入れた)。
+    let o = Command::new(exe())
+        .args(["run", "--engine=vm", args[0], args[1]])
+        .env("SSL_CERT_FILE", &cert)
+        .env("SSL_CERT_DIR", &dir)
+        .current_dir(&t.0)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "VM (SSL_CERT_FILE): {}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), CLIENT_OUT, "VM (SSL_CERT_FILE) の出力");
+
     let (nt, found, out) = build_native_strict("tls_client_n", CLIENT_SRC, true);
     let Some(p) = found else { panic!("クライアントのネイティブがない: {}", out) };
     assert!(!out.contains("skipped"), "ネイティブに下ろせず退避した: {}", out);
     let o = Command::new(&p).args(args).current_dir(&nt.0).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "ネイティブ: {}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), CLIENT_OUT, "ネイティブの出力");
+    let o = Command::new(&p).args(args).env("SSL_CERT_FILE", &cert).env("SSL_CERT_DIR", &dir).current_dir(&nt.0).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "ネイティブ (SSL_CERT_FILE): {}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), CLIENT_OUT, "ネイティブ (SSL_CERT_FILE) の出力");
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }
