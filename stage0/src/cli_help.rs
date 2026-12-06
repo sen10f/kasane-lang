@@ -7,7 +7,7 @@ pub const HELP: &[(&str, &str, &str, &str)] = &[
     ("check-stdlib", "ksn check-stdlib [--json]", "Check the standard library sources.", "ksn check-stdlib"),
     ("run", "ksn run [-- <program args>...]", "Check and run the package entry (VM by default; falls back to the tree walker; --engine=tree|vm).", "ksn run -- 1 2"),
     ("test", "ksn test [--both] [--json] [--debug <FQN>] [<filter>]", "Run the package tests (--both: also compare with the native backend).", "ksn test --both"),
-    ("build", "ksn build [--release] [--allow-bundle] [--target <triple>] [--backend llvm|c]", "Build target/<debug|release>/<name>.native; the last line says which file was made.", "ksn build --release"),
+    ("build", "ksn build [--release] [--allow-bundle] [--target <triple>] [--backend llvm]", "Build target/<debug|release>/<name>.native; the last line says which file was made.", "ksn build --release"),
     ("fmt", "ksn fmt [--check]", "Rewrite sources to the one canonical format (--check: only report).", "ksn fmt"),
     ("fix", "ksn fix", "Apply the mechanical fixes for known diagnostics and the canonical-form rewrites.", "ksn fix"),
     ("strip", "ksn strip", "Make the comment-free .ksnl from .ksnh files.", "ksn strip"),

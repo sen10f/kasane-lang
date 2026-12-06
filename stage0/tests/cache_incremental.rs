@@ -799,12 +799,6 @@ fn build_key_changes_with_ksn_binary_profile_and_backend() {
     ok(&o);
     assert!(hit(&o));
 
-    // バックエンドが違えば出力も違うので別のキー。
-    // (既定のバックエンドは llvm。`c` は別のキー。)
-    let o = build_with_cache(a, &t.0, &cache, &["--backend", "c"], &[]);
-    ok(&o);
-    assert!(!hit(&o), "c must not reuse the default (llvm) entry: {}", text(&o.stdout));
-
     let _ = fs::remove_dir_all(&cache);
     let _ = fs::remove_dir_all(&bin_dir);
 }

@@ -517,7 +517,7 @@ built target/wasm32-wasi/debug (debug, target wasm32-wasi; cross-compiled, not r
 
 - `aarch64-linux-gnu` uses the C development files (`/usr/aarch64-linux-gnu`), which can be overridden with `KSN_SYSROOT`.
 - `x86_64-windows-gnu` needs `gcc-mingw-w64-x86-64-posix` and `mingw-w64-x86-64-dev` (already installed here).
-- `wasm32` and `--backend c` cannot have C libraries, so specifying `[native]` gives E9040.
+- `wasm32` cannot have C libraries, so specifying `[native]` gives E9040. The C backend (`--backend c`) was removed in stage 1c (specifying it gives E9040, pointing to `--backend llvm`).
 - The `ffi` example (which looks up `libc.so.6`) does not work on Windows (see "unsupported" in section 2.10dg of docs/plan/実装計画.md).
 
 ## 7. A first step with the UI packages (layout + tree + event, no GPU)

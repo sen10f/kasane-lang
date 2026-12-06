@@ -515,7 +515,7 @@ built target/wasm32-wasi/debug (debug, target wasm32-wasi; cross-compiled, not r
 
 - `aarch64-linux-gnu` は C の開発ファイル（`/usr/aarch64-linux-gnu`）を使い、`KSN_SYSROOT` で上書きできます。
 - `x86_64-windows-gnu` は `gcc-mingw-w64-x86-64-posix` と `mingw-w64-x86-64-dev` が必要です（ここでは導入済み）。
-- `wasm32` と `--backend c` は C のライブラリを持てないので、`[native]` を指定すると E9040 になります。
+- `wasm32` は C のライブラリを持てないので、`[native]` を指定すると E9040 になります。C バックエンド (`--backend c`) は段 1c で廃止しました (指定すると E9040 で `--backend llvm` を案内します)。
 - `ffi` の例（`libc.so.6` を引く）は Windows では動きません（docs/plan/実装計画.md の 2.10dg 節 "未対応" 参照）。
 
 ## 7. UI パッケージの第一歩（layout + tree + event、GPU は使わない）

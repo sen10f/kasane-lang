@@ -6,6 +6,8 @@
 
 ### 信頼の変換 段 1c
 
+- CB (廃止): C バックエンド (`--backend c`、cnative.rs 447 行) を消した。整数・bool・制御フロー・関数呼び出しの部分集合しか持たず、KIR の検査も信頼のビルドの事実の表も通らない道だった (改修計画 F8・決定 18、承認 Q5)。`--backend c` は `--backend clif` と同じく、何も作らず E9040 で「removed」と `--backend llvm` (既定) を案内して終了コード 1 で止まる。機械の移行は無いので、使っていたら `--backend c` を外すか `--backend llvm` にする。試験は kir_native.rs の退避の試験を「c は拒まれる」に直し、cache_incremental の c の鍵と cross_target.rs の c と `--target` の組の試験を消した。文書 (tutorial の日英・engine-matrix の C の列・cli_help・E9040 の説明・spec/language.md・実装計画) を合わせた。
+
 - CF: 実行時の C (kir_rt.c・sysrt.c・wasm の rt.c) を共通の旗 `-fwrapv -fno-delete-null-pointer-checks -ftrivial-auto-var-init=zero -fno-strict-aliasing -Wall` (stage0/src/rt_cflags.rs。build.rs のビットコードと実行時に clang でコンパイルする道が同じ定数を使う) でコンパイルする。build.rs はソースの絶対パスを `-ffile-prefix-map` で消し、環境変数 `CI` があるときだけ `-Werror` を足す。前は埋め込みのビットコードに符号つきの溢れの `nsw` が kir_rt 41 個・sysrt 66 個あり、どの define も null_pointer_is_valid を持たなかった。試験 `embed_llvm::tests::runtime_bitcode_has_no_nsw_and_keeps_null_checks`。-Wall が sysrt.c の `ksn_rt_sys_net_timeout` の不具合を見つけた: `#endif return fail(..)` の行で return が前処理の行に飲まれ、Linux では setsockopt が失敗すると 0 (成功) を返し、成功すると関数の終わりから値なしで抜けていた (戻り値は不定)。return を次の行に戻した。
 
 ### 信頼の変換 段 1c (G11)

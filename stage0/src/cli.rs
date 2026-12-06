@@ -5640,11 +5640,15 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         None => None,
     };
     if backend == "clif" {
-        eprintln!("ksn: E9040: `--backend clif` was removed: the Cranelift backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default), or `--backend c`");
+        eprintln!("ksn: E9040: `--backend clif` was removed: the Cranelift backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default)");
         return 1;
     }
-    if backend != "llvm" && backend != "c" {
-        eprintln!("ksn: E9040: unknown backend `{}` (expected llvm or c)", backend);
+    if backend == "c" {
+        eprintln!("ksn: E9040: `--backend c` was removed: the C backend is gone and native generation goes through LLVM (KIR). Use `--backend llvm` (the default)");
+        return 1;
+    }
+    if backend != "llvm" {
+        eprintln!("ksn: E9040: unknown backend `{}` (expected llvm)", backend);
         return 1;
     }
     // `--target` (省略か `host` は今の機械)。対応は x86_64-linux-gnu と aarch64-linux-gnu (`kir_llvm::TARGETS`)。
@@ -5664,14 +5668,6 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     };
     // `usize` / `isize` / ポインタの幅を対象から決める (検査のリテラル範囲と KIR の大きさの両方が読む)。
     let _width = crate::ptrwidth::Guard::set(tgt.map_or(64, |t| t.ptr_bits));
-    if explicit && backend != "llvm" {
-        eprintln!("ksn: E9040: `--target {}` needs `--backend llvm` (the C backend builds only for this machine)", target);
-        return 1;
-    }
-    if backend == "c" && emit_llvm.is_some() {
-        eprintln!("ksn: E9040: `--emit-llvm` needs `--backend llvm` (the C backend does not produce LLVM IR)");
-        return 1;
-    }
     // 対象が今の機械なら、インタプリタ同梱のバンドル (ホストの ksn のコピー) もそのまま動く。違えば作らない。
     let runs_here = !explicit || tgt == crate::kir_llvm::host_target();
     let mut rep = Report::new(false);
@@ -5887,10 +5883,6 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         eprintln!("ksn: E9040: `[native]` libraries cannot be linked into a wasm32 target (remove `[native]` from kasane.toml or build for a native target)");
         return 1;
     }
-    if !nat.is_empty() && backend != "llvm" {
-        eprintln!("ksn: E9040: `[native]` libraries need `--backend llvm` (the C backend does not link C libraries)");
-        return 1;
-    }
     let entry = l.pkg.entry();
     // 出力の拡張子は「今 ksn が動いている機械」(cfg!(windows)) ではなく「ビルド対象の三つ組」で決める。
     // Windows 用の ksn.exe を wine などで別プラットフォーム上で動かすと cfg!(windows) は true のままになり、
@@ -5920,24 +5912,13 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             let dep_files: std::collections::HashSet<&str> =
                 l.deps.iter().flat_map(|dp| dp.sources.iter().map(|s| s.path.as_str())).collect();
             user.extend((0..prog.defs.len()).filter(|&i| dep_files.contains(prog.defs[i].file.as_str())));
-            let mut funcs: HashMap<String, &Def> = HashMap::new();
-            for &i in &user {
-                let d = &prog.defs[i];
-                if d.kw == "fn" && d.body.is_some() {
-                    funcs.insert(d.name.clone(), d);
-                }
+            // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
+            let t_cc = std::time::Instant::now();
+            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args);
+            if std::env::var_os("KSN_TIME").is_some() {
+                eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
             }
-            if backend == "llvm" {
-                // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
-                let t_cc = std::time::Instant::now();
-                let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args);
-                if std::env::var_os("KSN_TIME").is_some() {
-                    eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
-                }
-                r
-            } else {
-                crate::cnative::compile_native(&funcs, e, &norm(&exe), release)
-            }
+            r
         }
     };
     if native.is_ok() && !reused {

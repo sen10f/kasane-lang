@@ -21,7 +21,6 @@ mod check_cache;
 mod cli;
 mod cli_help;
 mod ffi;
-mod cnative;
 mod explain;
 mod fixes;
 mod git_tags;
