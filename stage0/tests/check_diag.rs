@@ -6051,11 +6051,12 @@ fn t.take[E: uses, P: panics](h: &dyn t.Tr<E, P>) -> u32 uses [E] panics P\n    
 fn effect_args_of_named_types_and_bound_flows_are_checked() {
     let src = "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.launder(r: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    t.quiet(r)\nend t.launder\n\nfn t.merge(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let r = if c {\n        a\n    } else {\n        b\n    }\n    t.quiet(r)\nend t.merge\n\nfn t.relay[E2: uses, P2: panics](r: &t.Router<E2, P2>) -> u32 uses [] panics may\n    r.run(1u32)\nend t.relay\n\ntrait t.Rd[E: uses]\n    fn rd(self: &mut Self) -> u32 uses [E] panics never\nend t.Rd\n\nfn t.one[R: t.Rd<[E]>, E: uses](r: &mut R) -> u32 uses [E] panics never\n    r.rd()\nend t.one\n\nfn t.via2[Q: t.Rd<[io.console]>](q: &mut Q) -> u32 uses [] panics never\n    t.one(q)\nend t.via2\n\nfn t.flow[X: t.Rd<[E2]>, E2: uses](x: &mut X) -> u32 uses [] panics never\n    t.one(x)\nend t.flow\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     let t = Tmp::new_strict("ef17_rv_named", src);
-    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    // 影 (`KSN_2A=shadow`) なら根の E4035 (決まらない呼び出し) も見える。
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
     let has = |code: &str, fqn: &str, word: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)) && l.contains(word));
-    for f in ["t.launder", "t.merge"] {
-        assert!(has("E4001", f, "io.console") && has("E4002", f, "panics may"), "{}: {}", f, out);
-    }
+    assert!(has("E4001", "t.launder", "io.console") && has("E4002", "t.launder", "panics may"), "{}", out);
+    // 注釈の無い合流の値は型に書いた効果実引数を信じない (fail-closed): 決まらない呼び出し。
+    assert!(has("E4035", "t.merge", "effect-arg-unknown"), "{}", out);
     assert!(has("E4001", "t.relay", "`E2`"), "{}", out);
     assert!(has("E4001", "t.via2", "io.console"), "{}", out);
     assert!(has("E4001", "t.flow", "`E2`"), "{}", out);
@@ -6070,4 +6071,22 @@ fn root_undetermined_call_does_not_skip_const_init_checks() {
         let o = run_with_env(&["check"], &t.0, &env);
         assert!(text(&o.stdout).contains("E4024"), "{:?}: {}{}", env, text(&o.stdout), text(&o.stderr));
     }
+}
+
+/// EF17 の再レビュー: 型に書いた効果実引数を当てはめに使うのは、仮引数と注釈つきの `let` の束縛をそのまま使う値だけ (fail-closed)。
+/// 合流で広い型へ入れる正しい形 (c6・c9。腕の順によらない) は通り、列挙子 (d3)・配列 (d2)・組のパターン (c5)・戻り値 (k)・欄 (ko) を
+/// 経た値は決まらない呼び出し (E4035) になる (直す前は c6・c9 が E4001 / E4002 になり、ほかは黙って通った)。
+#[test]
+fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
+    let t = Tmp::new_strict("ef17_rv_trust", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.me[E: uses, P: panics](self: &t.Router<E, P>) -> &t.Router<E, P> uses [] panics never\n    self\nend t.Router.me\n\ntype t.Outer[E: uses, P: panics]\n    r: t.Router<E, P>\nend t.Outer\n\nenum t.W\n    One(t.Router<[], never>)\nend t.W\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.loud(r: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    r.run(1u32)\nend t.loud\n\nfn t.c6(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    let r: &t.Router<[io.console], may> = if c {\n        a\n    } else {\n        b\n    }\n    r.run(1u32)\nend t.c6\n\nfn t.c9(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    t.loud(if c {\n        a\n    } else {\n        b\n    })\nend t.c9\n\nfn t.d3(b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    match t.W.One(b) {\n        t.W.One(r) => t.quiet(&r)\n    }\nend t.d3\n\nfn t.d2(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics may\n    let rs = [a, b]\n    t.quiet(rs[1usize])\nend t.d2\n\nfn t.c5(b: &t.Router<[io.console], may>) -> u32 uses [] panics may\n    let (x, n): (&t.Router<[], never>, u32) = (b, 1u32)\n    x.run(n)\nend t.c5\n\nfn t.k[E: uses, P: panics](r: &t.Router<[io.console], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(r.me().run(1u32))\nend t.k\n\nfn t.ko[E: uses, P: panics](o: &t.Outer<[io.console], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(o.r.run(1u32))\nend t.ko\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
+    let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
+    for f in ["t.c6", "t.c9", "t.quiet", "t.loud"] {
+        assert!(!has("E4001", f) && !has("E4002", f) && !has("E4035", f) && !has("E4025", f), "{}: {}", f, out);
+    }
+    for f in ["t.c5", "t.d2", "t.d3", "t.k", "t.ko"] {
+        assert!(has("E4035", f), "{}: {}", f, out);
+    }
+    // 呼び出し元と同じ名前の panic 変数でも、束ねられない呼び先の変数は取り違えない。
+    assert!(has("E4002", "t.k") && has("E4002", "t.ko"), "{}", out);
 }

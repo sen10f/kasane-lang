@@ -359,7 +359,11 @@ impl<'a> Ck<'a> {
                     if let Some(cv) = bind.pvars.get(pv) {
                         dp = Some(cv.clone());
                     } else if is_panic_var(pv) && !Self::has_iterator_bound(d) {
-                        dp = Some(pv.to_string());
+                        // 引数の型から決まるはずの変数が束ねられないときは、呼び出し元に同じ名前の変数があっても別のもの (名前で
+                        // 取り違えない)。引数の型に現れない自由な変数だけは、同じ名前の呼び出し元の変数を流す (D5 と同じ)。
+                        let mentioned = d.params.iter().any(|(_, t)| super::effects_exact::mentions(t, pv));
+                        let same = mentioned && self.c.d.generics.iter().any(|g| g.0 == "panics" && g.1 == pv);
+                        dp = Some(if same { "may".into() } else { pv.to_string() });
                     }
                 }
             }
@@ -378,7 +382,7 @@ impl<'a> Ck<'a> {
 
     /// `for x in it` が暗黙に呼ぶ `next` の効果 (入れ子のアダプタの `next` も)。
     fn for_next(&mut self, it: &Ty, line: usize) {
-        let base = strip_refs(it);
+        let base = without_targs(&strip_refs(it));
         match &base {
             Ty::Array(..) | Ty::Slice(_) => return,
             Ty::Named(n, _, _) if n == "alloc.vec.Vec" => return,
@@ -577,6 +581,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             }
         });
         let mut ck = Ck { p, c: Caller { d, uses: d.uses.clone(), panics: d.panics.clone().unwrap_or_else(|| "may".into()) }, found: vec![] };
+        let tr = trust_of(d, &b.body);
         super::impl_sig::walk(&b.body, &mut |e| {
             // クロージャの本体の中は、型パラメータの受け手の呼び出し (総称の効果・panic を持つ) だけを、囲む関数が負う (fail-closed)。
             if in_closure.contains(&e.id) && !(matches!(&e.kind, TKind::MCall { .. } | TKind::Call { .. }) && bound_recv(e).is_some()) {
@@ -699,12 +704,13 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                     }
                     let mut argt: Vec<Ty> = vec![];
                     match &e.kind {
-                        TKind::MCall { recv, .. } => argt.push(recv.ty.clone()),
+                        TKind::MCall { recv, .. } => argt.push(bind_ty(&tr, recv)),
                         // `o.map(f)` は呼び先の経路 `o.map` が受け手を運ぶ (型は受け手の型)。
-                        TKind::Call { callee, .. } if c.params.len() > args.len() && matches!(&callee.kind, TKind::Path(s) if s.len() >= 2) => argt.push(callee.ty.clone()),
+                        TKind::Call { callee, .. } if c.params.len() > args.len() && matches!(&callee.kind, TKind::Path(s) if s.len() >= 2) => argt.push(bind_ty(&tr, callee)),
                         _ => {}
                     }
-                    argt.extend(args.iter().map(|a| a.ty.clone()));
+                    // 型に書いた効果実引数は、信じる値 (仮引数・注釈つきの let) のものだけ当てはめに使う (`Trust`)。
+                    argt.extend(args.iter().map(|a| bind_ty(&tr, a)));
                     let off = 0;
                     let (mut u, mut pn) = ck.derived(c, off, &argt);
                     // 宣言のままの具体的な効果・panic (S4 で旧の `violation` に代わる)。
@@ -748,5 +754,231 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             }
         }
     }
+    out
+}
+
+/// 型に書いた効果実引数 (`Rgs` の 2 つ目。型の同一性には入らない) を信じてよい値 (EF17 の再レビュー。fail-closed)。
+/// 信じるのは、呼び出し元の関数の仮引数と注釈つきの `let x: T = ..` の束縛をそのまま (`&`・`*` を経ても) 使う値だけで、
+/// 型はその関数が書いたもの (変数はその関数の変数)。そこへ入る値は `flows` が照らす。欄・戻り値・合流・パターン・列挙子・
+/// 配列を経た値の型は、ほかの定義の変数の名前や先の腕の実引数を運ぶので当てはめに使わない (決まらない呼び出しになる)。
+pub(crate) struct Trust {
+    pids: HashSet<u32>,
+    /// 信じる名前 (関数の中で束縛がその 1 つだけの、仮引数か注釈つきの `let`)。受け手を経路に書く `r.run(..)` が使う。
+    names: HashSet<String>,
+}
+
+pub(crate) fn trust_of(d: &Def, body: &TExpr) -> Trust {
+    fn binds(q: &TPat, out: &mut Vec<String>) {
+        if let Some(n) = &q.name {
+            out.push(n.clone());
+        }
+        q.children.iter().for_each(|c| binds(c, out));
+    }
+    let mut pids = HashSet::new();
+    let mut good: Vec<String> = d.params.iter().map(|q| q.0.clone()).collect();
+    let mut all: Vec<String> = good.clone();
+    super::impl_sig::walk(body, &mut |e| {
+        match &e.kind {
+            TKind::Block(ss) => {
+                for s in ss {
+                    if let TStmt::Let { pat, .. } = s {
+                        if pat.kind == "PBind" && pat.lit.iter().any(|l| l == "ann") {
+                            pids.insert(pat.id);
+                            good.extend(pat.name.clone());
+                        }
+                        binds(pat, &mut all);
+                    }
+                }
+            }
+            TKind::Match { arms, .. } => arms.iter().for_each(|a| binds(&a.pat, &mut all)),
+            // 閉包の仮引数は関数の仮引数と同じ番号 (0) で束ねるので、同じ名前があれば信じない。
+            TKind::Closure { params, .. } => all.extend(params.iter().map(|q| q.name.clone())),
+            _ => {}
+        }
+        e.pats.iter().for_each(|q| binds(q, &mut all));
+    });
+    let names = good.into_iter().filter(|n| all.iter().filter(|x| *x == n).count() == 1).collect();
+    Trust { pids, names }
+}
+
+fn peel(e: &TExpr) -> &TExpr {
+    match &e.kind {
+        TKind::Unary { op, operand } if matches!(op.as_str(), "&" | "&mut" | "*") => peel(operand),
+        _ => e,
+    }
+}
+
+fn trusted_place(t: &Trust, pl: Option<&Place>) -> bool {
+    match pl {
+        Some(Place::Local(n, 0)) => t.names.contains(n),
+        Some(Place::Local(n, pid)) => t.pids.contains(pid) && t.names.contains(n),
+        _ => false,
+    }
+}
+
+pub(crate) fn trusted(t: &Trust, e: &TExpr) -> bool {
+    let e = peel(e);
+    match &e.kind {
+        TKind::Path(s) if s.len() == 1 => trusted_place(t, e.place.as_ref()),
+        // 受け手を経路に書いた呼び先 `r.run` (型は受け手の型)。
+        TKind::Path(s) if s.len() == 2 && e.place.is_none() => t.names.contains(&s[0]),
+        _ => false,
+    }
+}
+
+fn without_targs(t: &Ty) -> Ty {
+    match t {
+        Ty::Ref(m, x, r) => Ty::Ref(*m, Box::new(without_targs(x)), r.clone()),
+        Ty::Named(n, a, rs) => Ty::Named(n.clone(), a.clone(), crate::types::Rgs(rs.0.clone(), vec![])),
+        o => o.clone(),
+    }
+}
+
+/// 当てはめに使う実引数の型: 信じない値は、型に書いた効果実引数を外す。
+pub(crate) fn bind_ty(t: &Trust, e: &TExpr) -> Ty {
+    if trusted(t, e) {
+        e.ty.clone()
+    } else {
+        without_targs(&e.ty)
+    }
+}
+
+/// 値の流れの照合の結果。`Unknown` は値の効果実引数が分からない (D5 の決まらない呼び出し、依存で E4035)。
+pub(crate) enum Verdict {
+    Ok,
+    Bad(Vec<(&'static str, String)>),
+    Unknown,
+}
+
+/// 受け側の型 `want` の効果実引数 (呼び先の変数 `skip` の位置を除く) が、値 `e` の型のものを覆うか。
+fn verify(p: &Program, own: &Def, t: &Trust, want: &Ty, skip: &dyn Fn(&str) -> bool, e: &TExpr) -> Verdict {
+    let inv = matches!(want, Ty::Ref(true, ..));
+    let Ty::Named(wn, _, wr) = strip_refs(want) else { return Verdict::Ok };
+    let Some(&ti) = p.types.get(&wn) else { return Verdict::Ok };
+    let kinds: Vec<String> = p.defs[ti].generics.iter().filter(|g| g.0 != "life").map(|g| g.0.clone()).collect();
+    let pos: Vec<usize> = (0..wr.1.len().min(kinds.len()))
+        .filter(|&k| match kinds[k].as_str() {
+            "uses" => !targ_effs(&wr.1[k]).is_some_and(|s| s.iter().any(|x| skip(x))),
+            "panics" => !targ_panic(&wr.1[k]).is_some_and(|x| skip(&x)),
+            _ => false,
+        })
+        .collect();
+    if pos.is_empty() {
+        return Verdict::Ok;
+    }
+    let e = peel(e);
+    let arms: Vec<&TExpr> = match &e.kind {
+        TKind::If { then, els: Some(els), .. } => vec![then, els],
+        TKind::Match { arms, .. } => arms.iter().map(|a| &a.body).collect(),
+        TKind::Block(ss) => match ss.last() {
+            Some(TStmt::Expr(x)) => vec![x],
+            _ => return Verdict::Unknown,
+        },
+        _ => vec![],
+    };
+    if !arms.is_empty() {
+        let mut bad = vec![];
+        for a in arms {
+            if matches!(a.ty, Ty::Never) {
+                continue;
+            }
+            match verify(p, own, t, want, skip, a) {
+                Verdict::Ok => {}
+                Verdict::Bad(v) => bad.extend(v),
+                Verdict::Unknown => return Verdict::Unknown,
+            }
+        }
+        return if bad.is_empty() { Verdict::Ok } else { Verdict::Bad(bad) };
+    }
+    if !trusted(t, e) {
+        return Verdict::Unknown;
+    }
+    let Ty::Named(gn, _, gr) = strip_refs(&e.ty) else { return Verdict::Unknown };
+    if gn != wn || gr.1.len() != wr.1.len() {
+        return Verdict::Unknown;
+    }
+    let mine = |x: &str, kind: &str| !is_effect_var(x) || own.generics.iter().any(|g| g.0 == kind && g.1 == x);
+    let mut bad = vec![];
+    for &k in &pos {
+        let (w0, g0) = (&wr.1[k], &gr.1[k]);
+        let dirs: Vec<(&V, &V)> = if inv { vec![(w0, g0), (g0, w0)] } else { vec![(w0, g0)] };
+        for (w, g) in dirs {
+            if kinds[k] == "uses" {
+                let (Some(wu), Some(gu)) = (targ_effs(w), targ_effs(g)) else { return Verdict::Unknown };
+                if !wu.iter().chain(&gu).all(|x| mine(x, "uses")) {
+                    return Verdict::Unknown;
+                }
+                let wvar = wu.iter().any(|y| is_effect_var(y));
+                for x in gu.iter().filter(|x| if is_effect_var(x) || wvar { !wu.contains(x) } else { !covers(&wu, x) }) {
+                    bad.push(("E4001", format!("the value of type `{}` has effect `{}` but `uses [{}]` is expected", wn, x, wu.join(", "))));
+                }
+            } else {
+                let (Some(wp), Some(gp)) = (targ_panic(w), targ_panic(g)) else { return Verdict::Unknown };
+                if !mine(&wp, "panics") || !mine(&gp, "panics") {
+                    return Verdict::Unknown;
+                }
+                if wp != "may" && wp != gp && gp != "never" {
+                    bad.push(("E4002", format!("the value of type `{}` has `panics {}` but `panics {}` is expected", wn, gp, wp)));
+                }
+            }
+        }
+    }
+    if bad.is_empty() {
+        Verdict::Ok
+    } else {
+        Verdict::Bad(bad)
+    }
+}
+
+/// 関数 `own` の本体で、信じる束縛へ入る値の流れを照らす (呼び出しの実引数と受け手 → 呼び先の仮引数、注釈つきの `let`、
+/// 信じる束縛 (とその指す先) への代入)。結果は (行, 照合の結果)。
+pub(crate) fn flows(p: &Program, own: &Def, body: &TExpr) -> Vec<(usize, Verdict)> {
+    let t = trust_of(own, body);
+    let none = |_: &str| false;
+    let mut out = vec![];
+    super::impl_sig::walk(body, &mut |e| match &e.kind {
+        TKind::Block(ss) => {
+            for s in ss {
+                match s {
+                    TStmt::Let { pat, init: Some(init) } if t.pids.contains(&pat.id) => {
+                        if let Some((_, ty, _)) = pat.info.as_ref().and_then(|i| i.bind.as_ref()) {
+                            out.push((init.line, verify(p, own, &t, ty, &none, init)));
+                        }
+                    }
+                    TStmt::Assign { place, value } => {
+                        let mut root = place.place.as_ref();
+                        while let Some(Place::Deref(x, _)) = root {
+                            root = Some(&**x);
+                        }
+                        if trusted_place(&t, root) {
+                            out.push((value.line, verify(p, own, &t, &place.ty, &none, value)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        TKind::Call { args, .. } | TKind::MCall { args, .. } => {
+            let ci = match &e.res {
+                Some(Callee::Def(ci)) => *ci,
+                Some(Callee::Methods(v)) if !v.is_empty() => v[0],
+                _ => return,
+            };
+            let c = &p.defs[ci];
+            let gn = c.gnames();
+            let skip = |x: &str| c.generics.iter().any(|g| (g.0 == "uses" || g.0 == "panics") && g.1 == x);
+            let mut vals: Vec<&TExpr> = vec![];
+            match &e.kind {
+                TKind::MCall { recv, .. } => vals.push(&**recv),
+                TKind::Call { callee, .. } if c.params.len() > args.len() && matches!(&callee.kind, TKind::Path(s) if s.len() >= 2) => vals.push(&**callee),
+                _ => {}
+            }
+            vals.extend(args.iter());
+            for (prm, a) in c.params.iter().zip(vals) {
+                out.push((e.line, verify(p, own, &t, &from_v(&prm.1, &gn), &skip, a)));
+            }
+        }
+        _ => {}
+    });
     out
 }

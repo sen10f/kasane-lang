@@ -54,6 +54,13 @@ fn is_int(t: &Ty) -> Option<bool> {
 
 pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
     let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![] };
+    let tr = super::effects_inst::trust_of(d, body);
+    // 信じる束縛 (仮引数・注釈つきの let) へ入る値の型の効果実引数が分からない形は決まらない (EF17 の再レビュー。fail-closed)。
+    for (line, v) in super::effects_inst::flows(p, d, body) {
+        if matches!(v, super::effects_inst::Verdict::Unknown) {
+            unc(&mut a, line, "effect-arg-unknown");
+        }
+    }
     // `let` で束縛した名前の型 (関数の値の効果を引く)。
     let mut lets: std::collections::HashMap<String, Ty> = Default::default();
     super::impl_sig::walk(body, &mut |e| {
@@ -122,10 +129,10 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
             }
             let name = if let TKind::MCall { name, .. } = &e.kind { name.as_str() } else { "" };
             match &e.res {
-                Some(Callee::Def(ci)) => def_call(p, d, &p.defs[*ci], e, args, &mut a),
+                Some(Callee::Def(ci)) => def_call(p, d, &tr, &p.defs[*ci], e, args, &mut a),
                 // 同じ名前・同じ効果の宣言の候補 (`.sig` と本体など) は 1 つに決まったのと同じ。
                 Some(Callee::Methods(v)) if !v.is_empty() && v.iter().all(|i| p.defs[*i].name == p.defs[v[0]].name && p.defs[*i].uses == p.defs[v[0]].uses && p.defs[*i].panics == p.defs[v[0]].panics) => {
-                    def_call(p, d, &p.defs[v[0]], e, args, &mut a)
+                    def_call(p, d, &tr, &p.defs[v[0]], e, args, &mut a)
                 }
                 Some(Callee::Methods(v)) if !v.is_empty() => {
                     // 候補の効果がすべて同じなら (`len` など) 一意に決まったのと同じ。違えば決まらない。
@@ -274,7 +281,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
 /// 解決した呼び先 `c` (`Call` / `MCall` の `e`) の効果を本体の効果 `a` に足す。呼び先が効果変数を持つときは、変数を
 /// 境界の impl の効果実引数 (EF8)・型に書いた効果実引数 (EF9b)・関数とクロージャの値の型・`Iterator` の impl (E4001 の
 /// 検査と同じ束ね方)・呼び出し元の型パラメータの境界 (呼び出し元の変数を流す形) で当てはめ、当てはまらなければ決まらない (EF17)。
-fn def_call(p: &Program, d: &Def, c: &Def, e: &TExpr, args: &[TExpr], a: &mut Actual) {
+fn def_call(p: &Program, d: &Def, t: &super::effects_inst::Trust, c: &Def, e: &TExpr, args: &[TExpr], a: &mut Actual) {
     // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
     // 効果の欄 (`uses .. panics ..`。段 2a の EF10) を書いた extern は、宣言の効果を普通の呼び出しと同じく推移させる。
     if c.kw == "extern" && c.panics.is_none() {
@@ -296,11 +303,11 @@ fn def_call(p: &Program, d: &Def, c: &Def, e: &TExpr, args: &[TExpr], a: &mut Ac
     if var && explicit.is_none() {
         let mut argt: Vec<Ty> = vec![];
         match &e.kind {
-            TKind::MCall { recv, .. } => argt.push(recv.ty.clone()),
-            TKind::Call { callee, .. } if c.params.len() > args.len() => argt.push(callee.ty.clone()),
+            TKind::MCall { recv, .. } => argt.push(super::effects_inst::bind_ty(t, recv)),
+            TKind::Call { callee, .. } if c.params.len() > args.len() => argt.push(super::effects_inst::bind_ty(t, callee)),
             _ => {}
         }
-        argt.extend(args.iter().map(|x| x.ty.clone()));
+        argt.extend(args.iter().map(|x| super::effects_inst::bind_ty(t, x)));
         let off = c.params.len().saturating_sub(argt.len());
         // 型パラメータの境界 `R: Tr<[E]>` で決まる効果変数は、R に渡した値の型の impl の効果実引数から当てはめる
         // (段 2a の EF8。KIR の単相化と同じ `Program::bound_effects`)。
@@ -395,7 +402,7 @@ fn builtin_call(p: &Program, e: &TExpr) -> Option<(Vec<String>, String)> {
 }
 
 /// 構文 `v` (型) の中に名前 `name` が現れるか。
-fn mentions(v: &crate::parser::V, name: &str) -> bool {
+pub(super) fn mentions(v: &crate::parser::V, name: &str) -> bool {
     match v {
         crate::parser::V::S(x) => x == name,
         crate::parser::V::L(xs) => xs.iter().any(|x| mentions(x, name)),

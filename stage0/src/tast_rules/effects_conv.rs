@@ -104,44 +104,6 @@ impl<'a> Ck<'a> {
         }
     }
 
-    /// 名前つきの型に書いた効果実引数 (`Router<[io.console], may>`。型の同一性には入らない) を、受け側が渡す側を覆うかで比べる
-    /// (EF9b の当てはめは型に書いた実引数を信じるので、広い効果の値を狭い効果の型へ移す所で止める)。渡す側の実引数は、
-    /// 書いてある具体の効果か、この関数の効果変数・panic 変数のときだけ比べる (ほかの関数の変数の名前が残った型は分からないので黙る)。
-    // shortcut: 実引数を書いていない (推論した・構造体リテラルの) 型は比べない。値から効果を求めるのは EF4 で。
-    fn named_effs(&mut self, ty: &str, want: &[V], got: &[V], line: usize) {
-        if want.is_empty() || got.is_empty() {
-            return;
-        }
-        let Some(&ti) = self.p.types.get(ty) else { return };
-        let gens: Vec<&String> = self.p.defs[ti].generics.iter().filter(|g| g.0 != "life").map(|g| &g.0).collect();
-        let own = |x: &str, kind: &str| !is_effect_var(x) || self.d.generics.iter().any(|g| g.0 == kind && g.1 == x);
-        let name = format!("the value of type `{}`", ty);
-        let mut out = vec![];
-        for (k, kind) in gens.iter().enumerate() {
-            let (Some(w), Some(x)) = (want.get(k), got.get(k)) else { continue };
-            match kind.as_str() {
-                "uses" => {
-                    let (Some(wu), Some(gu)) = (targ_effs(w), targ_effs(x)) else { continue };
-                    if wu.iter().any(|e| is_effect_var(e)) || !gu.iter().all(|e| own(e, "uses")) {
-                        continue;
-                    }
-                    for e in gu.iter().filter(|e| if is_effect_var(e) { !wu.contains(e) } else { !covers(&wu, e) }) {
-                        out.push(("E4001", format!("{} has effect `{}` but `{}` is expected with `uses [{}]`", name, e, ty, wu.join(", "))));
-                    }
-                }
-                "panics" => {
-                    let (Some(wp), Some(gp)) = (targ_panic(w), targ_panic(x)) else { continue };
-                    // `never` へ `may` か panic 変数を移す形 (`may` の受け側はどれも覆い、変数の受け側は比べない)。
-                    if wp == "never" && gp != "never" && own(&gp, "panics") {
-                        out.push(("E4002", format!("{} has `panics {}` but `{}` is expected with `panics never`", name, gp, ty)));
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.push(out, line);
-    }
-
     /// 旧い検査の `check_fn_conv_dir` (向きつき)。
     fn walk(&mut self, want: &Ty, got: &Ty, line: usize) {
         let (mut w, mut g) = (want.clone(), got.clone());
@@ -177,12 +139,9 @@ impl<'a> Ck<'a> {
                     self.walk(g, w, line);
                 }
             }
-            (Ty::Named(wn, ws, wr), Ty::Named(gn, gs, gr)) => {
+            (Ty::Named(_, ws, _), Ty::Named(_, gs, _)) => {
                 for (w, g) in ws.iter().zip(gs.iter()) {
                     self.walk(w, g, line);
-                }
-                if wn == gn {
-                    self.named_effs(wn, &wr.1, &gr.1, line);
                 }
             }
             (Ty::Tuple(ws), Ty::Tuple(gs)) => {
@@ -456,16 +415,6 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 ck.into_dyn(&e.targs, e.line);
             }
             match &e.kind {
-                // 合流: 各腕の値は if / match の型 (片方の腕の型) へ入る (型に書いた効果実引数の違う値を合流で混ぜない)。
-                TKind::If { then, els: Some(els), .. } => {
-                    ck.walk(&e.ty, &then.ty, e.line);
-                    ck.walk(&e.ty, &els.ty, e.line);
-                }
-                TKind::Match { arms, .. } => {
-                    for a in arms {
-                        ck.walk(&e.ty, &a.body.ty, e.line);
-                    }
-                }
                 TKind::Block(ss) => {
                     for st in ss {
                         if let TStmt::Assign { place, value } = st {
@@ -529,6 +478,12 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 _ => {}
             }
         });
+        // 型に書いた効果実引数 (`Router<[io.console], may>`) を信じる束縛へ入る値は、受け側が覆うかを比べる (effects_inst の `flows`)。
+        for (line, v) in super::effects_inst::flows(p, d, &b.body) {
+            if let super::effects_inst::Verdict::Bad(v) = v {
+                ck.push(v, line);
+            }
+        }
         for (code, msg, line) in ck.found {
             let line = if line != 0 { line } else { crate::parser::unpack_pos(d.line).0 };
             let dg = Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line, col: 0, msg };
