@@ -2446,11 +2446,12 @@ fn cmd_fix(weaken: bool) -> i32 {
         total += applied;
     }
     // EF9 (A8): `Fn*` 境界の効果実引数の省略を明示の `EF`・`PF` に書き出す (surface_fix::fn_bound_effects)。判定を変えない
-    // ように、ほかの直しを当て終えた後の検査で E4010 (再帰の `stack` の要求) の出た関数は書き換えない。
+    // ように、ほかの直しを当て終えた後の検査で E4010 (再帰の `stack` の要求) の出た関数は書き換えない。検査が本体まで
+    // 進まない (読めないファイルがあって Program が無い) と E4010 の有無が分からないので、何も書き換えない (fail-closed)。
     if std::env::var("KSN_FIX_ONLY").map_or(true, |o| o.split(',').any(|x| x.trim() == "E4036")) {
         if let Ok(root) = find_root() {
             let mut rep = Report::new(false);
-            if full_check(&root, &mut rep, false).is_ok() {
+            if let Ok((_, Some(_), _)) = full_check(&root, &mut rep, false) {
                 let skip: std::collections::HashSet<String> = rep.items.iter().filter(|i| i.code == "E4010").filter_map(|i| i.fqn.clone()).collect();
                 let mut files: Vec<PathBuf> = vec![];
                 collect_fmt_files(&Path::new(&root).join("src"), &mut files);

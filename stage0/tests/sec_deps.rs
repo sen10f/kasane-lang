@@ -718,11 +718,50 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     assert!(out.contains("(their effects are declared, not verified): a.main via dep\n"), "{}", out);
     assert!(!out.contains("a.idle") && !out.contains("mid."), "根の関数だけを出す: {}", out);
     let line = shadow(&["check", "--json"]).lines().find(|l| l.starts_with("{\"fn_full_power\"")).map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()).unwrap();
-    assert_eq!(line["fn_full_power"], serde_json::json!([{"fqn": "a.main", "package": "a", "spawn": true, "via": ["dep"], "declared": false}]), "{}", line);
+    assert_eq!(line["fn_full_power"], serde_json::json!([{"fqn": "a.main", "package": "a", "spawn": true, "via": ["dep"], "declared": false, "undetermined": false}]), "{}", line);
     // lock --diff は依存の公開の関数の印を出す (既定で。影は要らない)。
     let o = w.ksn(&["lock", "--diff"], "a");
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("note: dependency functions: full power through process.spawn (it can start any program): mid.run\n"), "{}", out);
     assert!(out.contains("not verified): mid.gen via dep (declared, not verified); mid.two via dep\n"), "{}", out);
     assert!(!out.contains("mid.three") && !out.contains("dep.one"), "{}", out);
+}
+
+const EF11_ONE: &str = "fn a.apply[F: core.ops.Fn<(), i32, E, P>, E: uses, P: panics](f: F) -> i32 uses [E] panics P\n    f()\nend a.apply
+
+fn a.apply2(f: fn() -> i32 uses [process] panics never) -> i32 uses [process] panics never\n    f()\nend a.apply2
+
+fn a.gen[T](value: T) -> i32 uses [process] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
+
+fn a.loud() -> i32 uses [process] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
+
+fn a.main() -> () uses [alloc, process, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
+
+fn a.quiet() -> i32 uses [] panics never\n    a.apply(fn() -> i32 capture [] {\n        3i32\n    })\nend a.quiet
+
+fn a.run(program: &str) -> i32 uses [process] panics never\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend a.run
+
+fn a.run_true() -> i32 uses [process] panics never\n    a.run(\"true\")\nend a.run_true
+
+fn a.start() -> () uses [alloc, process, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
+
+fn a.waiter() -> () uses [alloc, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
+";
+
+/// EF11 (レビューの直し): 節点は単相インスタンスの鍵のまま推移させるので、無害な閉包で総称の関数を呼ぶ a.quiet に印は付かない。
+/// スレッドの閉包は spawn した関数から辺を張る (実行器がすべての入口を呼ぶ辺は数えない) ので、spawn する a.start に印が付き、
+/// 無害な閉包を spawn して join する a.waiter には付かない。インスタンスの無い総称の a.gen は、関数の項目を値として渡す
+/// (`a.apply2(a.run_true)`) 辺を TAST で数えて「宣言」の印が付く。
+#[test]
+fn ef11_function_marks_keep_instances_apart_and_follow_thread_spawns() {
+    let w = Work::new("ef11_one");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\n");
+    w.put("a/kasane.lock", "version = 1\n");
+    w.put("a/src/a.ksnl", EF11_ONE);
+    assert!(w.ksn(&["fmt"], "a").status.success());
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["check"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("note: full power through process.spawn (it can start any program): a.apply, a.gen (declared, not verified), a.loud, a.main, a.run, a.run_true, a.start\n"), "{}", out);
 }

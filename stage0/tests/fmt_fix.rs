@@ -1735,4 +1735,10 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
     let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(now.contains("fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n"), "{}", now);
     assert!(text(&run_with_env(&["check"], &t.0, &env).stdout).contains("E4010"));
+    // 別のファイルが読めず検査が本体まで進まないと E4010 の有無が分からないので、何も書き換えない (fail-closed)。
+    let t = Tmp::new_raw("ef9_elided_rec_broken", rec);
+    fs::write(t.0.join("src/b.ksnl"), "fn b.x() -> u8 uses [] panics never\n    (((\nend b.x\n").unwrap();
+    run_with_env(&["fix"], &t.0, &env);
+    let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(now.contains("fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n"), "{}", now);
 }

@@ -214,41 +214,87 @@ pub struct FnMark {
     pub spawn: bool,
     /// KIR に無く (インスタンスの無い総称・下ろせない関数)、TAST の解決で数えた (宣言、検算なし)。
     pub declared: bool,
+    /// TAST で数えた関数のうち、関数の値・dyn 越しの呼び出し (呼び先が決まらない) に届くもの。印が無くても出す。
+    pub undetermined: bool,
 }
 
-/// 呼び出し図で印を推移させる。図は KIR (下ろした関数。`Call`・`FnPtr`・`FnAddr` の辺) を正とし、KIR に無い関数だけ
-/// TAST の辺 (`tast`、leaves_v2::graph_take) で補う。process.spawn の種は、版 2 の命令の表 (effects::op_rule) で
+/// TAST の辺で「呼び先が決まらない」を表す節点 (leaves_v2::graph_record が書く)。
+pub const UNKNOWN_CALLEE: &str = "?";
+
+/// 呼び出し図で印を推移させる。図は KIR (下ろした関数。`Call`・`FnPtr`・`FnAddr` の辺) を正とし、節点は単相インスタンスの
+/// 鍵のまま推移させる (同じ総称の関数の別のインスタンスの呼び先を混ぜない)。定義の名前へまとめるのは出力のときだけ。
+/// スレッドの閉包は、実行器 (`ksn.thr.exec` がすべての入口を呼ぶ) を通さず、spawn した関数から入口 (`ksn.thr.site.<閉包>`) への辺
+/// (`ksn.thr.start` の前に書く tag で引く) にする。`std.task` の閉包は、枠を作る `<閉包>.new` の呼び出しから閉包 (と `.poll`) への辺にし、
+/// 実行器 (`ksn.task.*`) からの辺は数えない。KIR に無い関数だけ TAST の辺 (`tast`、leaves_v2::graph_take) で補い、TAST の辺が
+/// 定義の名前を指すときは、その名前の全インスタンスへの辺とみなす。process.spawn の種は、版 2 の命令の表 (effects::op_rule) で
 /// process.spawn を要る命令を持つ関数と、版 2 の行 (leaves_v2.toml) が process.spawn を持つ標準ライブラリの関数。
 /// `pkg_of` は利用者の定義の名前 → パッケージ、`full` は全権の印のあるパッケージ。返すのは印のある利用者の関数 (名前の順)。
 pub fn fn_marks(kir: Option<&crate::kir::Module>, tast: &HashMap<String, BTreeSet<String>>, pkg_of: &HashMap<String, String>, full: &BTreeSet<String>) -> Vec<FnMark> {
     use crate::kir::Op;
+    // 節点 (KIR は鍵、TAST は定義の名前) → 呼び先の節点。
     let mut edges: HashMap<String, BTreeSet<String>> = HashMap::new();
+    // 節点 → 定義の名前。
+    let mut fqn_of: HashMap<String, String> = HashMap::new();
     let mut seeds: BTreeSet<String> = BTreeSet::new();
+    let mut in_kir: BTreeSet<String> = BTreeSet::new();
     if let Some(m) = kir {
-        let fqn_of: HashMap<&str, &str> = m.funcs.iter().map(|f| (f.key.as_str(), f.fqn.as_str())).collect();
+        let keys: BTreeSet<&str> = m.funcs.iter().map(|f| f.key.as_str()).collect();
+        let sites: HashMap<u64, &str> =
+            m.funcs.iter().filter_map(|f| f.key.strip_prefix(crate::kir_lower::THREAD_SITE).map(|c| (crate::kir_lower::thread_tag(c), f.key.as_str()))).collect();
         for f in &m.funcs {
-            let e = edges.entry(f.fqn.clone()).or_default();
-            for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            fqn_of.insert(f.key.clone(), f.fqn.clone());
+            in_kir.insert(f.fqn.clone());
+            let e = edges.entry(f.key.clone()).or_default();
+            // 実行器はすべての閉包を呼ぶので、そこからの辺は数えない (spawn した関数からの辺を下で足す)。
+            let dispatcher = (f.key.starts_with("ksn.thr.") && !f.key.starts_with(crate::kir_lower::THREAD_SITE)) || f.key.starts_with("ksn.task.");
+            let insts: Vec<&crate::kir::Inst> = f.blocks.iter().flat_map(|b| &b.insts).collect();
+            let starts = insts.iter().any(|i| matches!(&i.op, Op::Call { callee, .. } if callee == crate::kir_lower::THREAD_START));
+            for i in &insts {
                 match &i.op {
-                    Op::Call { callee, .. } | Op::FnPtr { callee } | Op::FnAddr { callee } => {
-                        e.insert(fqn_of.get(callee.as_str()).copied().unwrap_or(callee.as_str()).to_string());
+                    Op::Call { callee, .. } | Op::FnPtr { callee } | Op::FnAddr { callee } if !dispatcher => {
+                        e.insert(callee.clone());
+                        // `std.task` の閉包の枠の `<閉包>.new` → 閉包の本体 (変換の前は閉包、後は `.poll`)。
+                        if let Some(c) = callee.strip_suffix(".new") {
+                            for t in [c.to_string(), format!("{}.poll", c)] {
+                                if keys.contains(t.as_str()) {
+                                    e.insert(t);
+                                }
+                            }
+                        }
+                    }
+                    Op::Const(c) if starts => {
+                        if let Some(site) = sites.get(&(*c as u64)) {
+                            e.insert(site.to_string());
+                        }
                     }
                     op if crate::effects::op_rule(op, 2).is_some_and(|(need, _)| need.contains(&"process.spawn")) => {
-                        seeds.insert(f.fqn.clone());
+                        seeds.insert(f.key.clone());
                     }
                     _ => {}
                 }
             }
         }
     }
-    let in_kir: BTreeSet<String> = edges.keys().cloned().collect();
+    // TAST の辺: KIR に無い定義だけ。定義の名前の節点から、その名前のインスタンスの節点へも辺を張る。
+    let mut inst: HashMap<String, Vec<String>> = HashMap::new();
+    for (k, f) in &fqn_of {
+        inst.entry(f.clone()).or_default().push(k.clone());
+    }
     for (k, v) in tast {
         if !in_kir.contains(k) {
             edges.insert(k.clone(), v.clone());
+            fqn_of.insert(k.clone(), k.clone());
         }
     }
-    for v in edges.values() {
-        seeds.extend(v.iter().filter(|c| crate::leaves_v2::row_spawns(c)).cloned());
+    for (f, ks) in &inst {
+        if !edges.contains_key(f) {
+            edges.insert(f.clone(), ks.iter().cloned().collect());
+        }
+    }
+    for (k, v) in &edges {
+        if v.iter().any(|c| crate::leaves_v2::row_spawns(fqn_of.get(c).unwrap_or(c))) {
+            seeds.insert(k.clone());
+        }
     }
     // 逆向きの辺で種から呼び出し元へ広げる。
     let mut rev: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -269,19 +315,29 @@ pub fn fn_marks(kir: Option<&crate::kir::Module>, tast: &HashMap<String, BTreeSe
         }
         seen
     };
-    let spawn = reach(seeds.iter().map(String::as_str).collect());
-    let via: Vec<(&String, BTreeSet<String>)> = full.iter().map(|x| (x, reach(pkg_of.iter().filter(|(_, p)| *p == x).map(|(f, _)| f.as_str()).collect()))).collect();
+    // 節点の印を定義の名前にまとめる (どれかのインスタンスに印があれば印)。
+    let by_fqn = |set: &BTreeSet<String>| -> BTreeSet<String> { set.iter().filter_map(|n| fqn_of.get(n).cloned()).collect() };
+    let spawn = by_fqn(&reach(seeds.iter().map(String::as_str).collect()));
+    let unknown = by_fqn(&reach(vec![UNKNOWN_CALLEE]));
+    let via: Vec<(&String, BTreeSet<String>)> = full
+        .iter()
+        .map(|x| {
+            let start: Vec<&str> = fqn_of.iter().filter(|(_, f)| pkg_of.get(*f) == Some(x)).map(|(n, _)| n.as_str()).collect();
+            (x, by_fqn(&reach(start)))
+        })
+        .collect();
     let mut out: Vec<FnMark> = pkg_of
         .iter()
-        .filter(|(f, _)| edges.contains_key(f.as_str()))
+        .filter(|(f, _)| fqn_of.values().any(|g| g == *f))
         .map(|(f, p)| FnMark {
             fqn: f.clone(),
             pkg: p.clone(),
             via: via.iter().filter(|(x, r)| *x != p && r.contains(f)).map(|(x, _)| x.to_string()).collect(),
             spawn: spawn.contains(f),
             declared: !in_kir.contains(f),
+            undetermined: !in_kir.contains(f) && unknown.contains(f),
         })
-        .filter(|m| m.spawn || !m.via.is_empty())
+        .filter(|m| m.spawn || !m.via.is_empty() || m.undetermined)
         .collect();
     out.sort_by(|a, b| a.fqn.cmp(&b.fqn));
     out
@@ -293,7 +349,7 @@ pub fn fn_summary(marks: &[FnMark], as_json: bool) -> Vec<String> {
         return vec![];
     }
     if as_json {
-        let v: Vec<Value> = marks.iter().map(|m| json!({"fqn": m.fqn, "package": m.pkg, "spawn": m.spawn, "via": m.via, "declared": m.declared})).collect();
+        let v: Vec<Value> = marks.iter().map(|m| json!({"fqn": m.fqn, "package": m.pkg, "spawn": m.spawn, "via": m.via, "declared": m.declared, "undetermined": m.undetermined})).collect();
         return vec![json!({"fn_full_power": v}).to_string()];
     }
     let tag = |m: &FnMark| if m.declared { " (declared, not verified)" } else { "" };
@@ -305,6 +361,10 @@ pub fn fn_summary(marks: &[FnMark], as_json: bool) -> Vec<String> {
     let via: Vec<String> = marks.iter().filter(|m| !m.via.is_empty()).map(|m| format!("{} via {}{}", m.fqn, m.via.join(", "), tag(m))).collect();
     if !via.is_empty() {
         out.push(format!("note: functions that reach full-power dependencies (their effects are declared, not verified): {}", via.join("; ")));
+    }
+    let un: Vec<String> = marks.iter().filter(|m| m.undetermined).map(|m| m.fqn.clone()).collect();
+    if !un.is_empty() {
+        out.push(format!("note: functions whose full-power marks are not determined (they call a function value or `dyn`, and have no checked instance): {}", un.join(", ")));
     }
     out
 }

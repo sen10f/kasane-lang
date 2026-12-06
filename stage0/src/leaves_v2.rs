@@ -216,7 +216,21 @@ pub fn graph_record(p: &Program, tast: &Tast) {
         let d = &p.defs[di];
         if d.kw == "fn" {
             let dr = direct(p, d, &b.body);
-            g.entry(d.name.clone()).or_default().extend(dr.callees.iter().map(|&c| p.defs[c].name.clone()));
+            let e = g.entry(d.name.clone()).or_default();
+            e.extend(dr.callees.iter().map(|&c| p.defs[c].name.clone()));
+            crate::tast_rules::impl_sig::walk(&b.body, &mut |x| match (&x.kind, &x.res) {
+                // 関数の項目を値として渡す形 (`f(t.run)`): 渡した先で呼ばれうるので辺にする。
+                (TKind::Path(segs), _) => {
+                    if let Some(crate::program::Target::Fn(i) | crate::program::Target::Sig(i)) = p.lookup_fqn(&segs.join(".")) {
+                        e.insert(p.defs[i].name.clone());
+                    }
+                }
+                // 関数の値・dyn 越しの呼び出しは呼び先が決まらない (unsafe_report::UNKNOWN_CALLEE)。
+                (TKind::Call { .. } | TKind::MCall { .. }, Some(Callee::Local(_) | Callee::Dyn(_))) => {
+                    e.insert(crate::unsafe_report::UNKNOWN_CALLEE.to_string());
+                }
+                _ => {}
+            });
         }
     }
 }
