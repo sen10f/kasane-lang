@@ -16,7 +16,7 @@ pub(super) fn env_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize)
         if !args.is_empty() {
             return lw.err(line, "std.time.system_nanos の引数は 0 個のはず");
         }
-        return Ok(Some(lw.emit(Ty::I64, Op::TimeNowNs)));
+        return Ok(Some(lw.emit(Ty::I64, Op::TimeNowNs { mono: false })));
     }
     // `std.io.write_stderr(buf)`: 記述子 2 への `FsWrite` (LLVM は `write(2, ..)`)。結果は `Result<usize, std.io.Error>`。
     if name == "std.io.write_stderr" {

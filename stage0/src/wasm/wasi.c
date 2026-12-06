@@ -56,6 +56,7 @@ WASI(environ_get) u32 w_environ_get(char **env, char *buf);
 /* WASI の定数 (preview 1)。 */
 #define OFLAG_CREAT 1u
 #define OFLAG_DIRECTORY 2u
+#define OFLAG_EXCL 4u
 #define OFLAG_TRUNC 8u
 #define FDFLAG_APPEND 1u
 #define LOOKUP_FOLLOW 1u
@@ -295,7 +296,7 @@ static i32 path_root(const u8 *p, u64 n, const u8 **out, u32 *len, i32 *e) {
     return d;
 }
 
-/* create = 2: 追記で開く、1: 作成して切り詰め、0: 読み取り (sysrt.c と同じ)。戻り値は記述子。 */
+/* create = 2: 追記で開く、1: 作成して切り詰め、0: 読み取り、3: 末尾の `X` を乱数で埋めて O_EXCL で作る (sysrt.c と同じ)。戻り値は記述子。 */
 i64 ksn_rt_sys_open(const u8 *p, u64 n, i32 create, i32 *e) {
     const u8 *q = 0;
     u32 m = 0;
@@ -303,6 +304,22 @@ i64 ksn_rt_sys_open(const u8 *p, u64 n, i32 create, i32 *e) {
     if (d < 0) return -1;
     u32 oflags = 0, fdflags = 0;
     u64 rights = RIGHTS_READ;
+    if (create == 3) {
+        static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+        u64 k = 0;
+        while (k < n && p[n - 1 - k] == 'X') k++;
+        if (k < 6 || k > 64) return fail_w(e, 28); /* EINVAL */
+        for (int tries = 0; tries < 100; tries++) {
+            u8 r[64];
+            if (ksn_rt_sys_random(r, k, e) != 0) return -1;
+            for (u64 i = 0; i < k; i++) ((u8 *)p)[n - k + i] = (u8)ch[r[i] % 36];
+            i32 fd = -1;
+            u32 w = w_path_open(d, 0, q, m, OFLAG_CREAT | OFLAG_EXCL, RIGHTS_WRITE, 0, 0, &fd);
+            if (w == 0) return fd;
+            if (w != 20) return fail_w(e, w); /* EEXIST 以外 */
+        }
+        return fail_w(e, 20);
+    }
     if (create == 2) {
         oflags = OFLAG_CREAT;
         fdflags = FDFLAG_APPEND;

@@ -181,13 +181,43 @@ static char *cstr(const u8 *p, u64 n, int *nul) {
 
 /* ---------------------------------------------------------------- std.fs */
 
+/* `p` の末尾の `X` (6 個以上) を OS の乱数の英小文字と数字で埋める (create = 3)。`path` は同じ中身の C 文字列で、同じ所を埋める。 */
+static int fill_temp_name(u8 *p, char *path, u64 n, i32 *e) {
+    static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+    u64 k = 0;
+    while (k < n && p[n - 1 - k] == 'X') k++;
+    if (k < 6) { fail_invalid(e); return -1; }
+    u8 r[64];
+    if (k > sizeof r) k = sizeof r;
+    if (ksn_rt_sys_random(r, k, e) != 0) return -1;
+    for (u64 i = 0; i < k; i++) p[n - k + i] = (u8)(path[n - k + i] = ch[r[i] % 36]);
+    return 0;
+}
+
 /* create = 2: 追記で開く (なければ作る) std.fs.open_append。
- * create = 0: 読み取り専用で開く (std.fs.open)。create = 1: 作成して切り詰め、書き込み専用 (std.fs.create)。戻り値は記述子。 */
+ * create = 0: 読み取り専用で開く (std.fs.open)。create = 1: 作成して切り詰め、書き込み専用 (std.fs.create)。
+ * create = 3: `p` の末尾の `X` を乱数で埋めて O_EXCL で新しく作る (あれば埋め直す。std.fs.write_atomic の一時名、KIR の
+ * fs.create_temp。段 2a の EF15)。埋めた名前は `p` に残る (fs_beneath.rs の create_temp と同じ規則)。戻り値は記述子。 */
 i64 ksn_rt_sys_open(const u8 *p, u64 n, i32 create, i32 *e) {
     int nul;
     char *path = cstr(p, n, &nul);
     if (!path) return nul ? fail_invalid(e) : fail(e, ENOMEM);
     int fd;
+    if (create == 3) {
+        for (int tries = 0; tries < 100; tries++) {
+            if (fill_temp_name((u8 *)p, path, n, e) != 0) { free(path); return -1; }
+#ifdef _WIN32
+            fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+            fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+#endif
+            if (fd >= 0 || errno != EEXIST) break;
+        }
+        int err = fd < 0 ? errno : 0;
+        free(path);
+        if (fd < 0) return fail(e, err);
+        return fd;
+    }
 #ifdef _WIN32
     fd = create == 2 ? _open(path, _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE) : create ? _open(path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE) : _open(path, _O_RDONLY | _O_BINARY);
 #else
@@ -637,18 +667,17 @@ static int net_errno(void) { return errno; }
 #endif
 
 
+/* SIGPIPE の無視はネイティブの入口 (kir_llvm.rs の main の頭) の 1 か所で行う (細分化 5.1・5.5。プロセス大域の状態を
+ * 書き換える所を散らさない)。ここは Windows の WSAStartup だけ。 */
 static void init_net(void) {
+#ifdef _WIN32
     static int done;
     if (!done) {
-#ifdef _WIN32
         WSADATA wd;
         WSAStartup(MAKEWORD(2, 2), &wd);
-#else
-        /* 閉じた相手への write で落ちず EPIPE を返す (Rust の標準ライブラリと同じ)。 */
-        signal(SIGPIPE, SIG_IGN);
-#endif
         done = 1;
     }
+#endif
 }
 
 /* "host:port" を分けて、getaddrinfo で解決する (socktype は SOCK_STREAM / SOCK_DGRAM)。失敗は fail_net。 */

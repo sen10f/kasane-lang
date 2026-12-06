@@ -29,7 +29,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "std.thread.sleep", "std.thread.yield_now", "std.sync.channel", "std.sync.Mutex.new", "std.sync.RwLock.new", "core.sync.AtomicBool.new", "core.sync.AtomicU64.new", "core.sync.AtomicUsize.new",
     "std.task.block_on", "std.task.block_on_threads", "std.task.spawn", "std.task.spawn_local", "std.task.yield_now", "std.task.await_js", "std.task.wait_io",
     "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.exists", "std.fs.remove_file", "std.fs.open", "std.fs.open_dir_raw", "std.fs.Dir.open", "std.fs.WriteDir.open", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
-    "std.fs.create", "std.fs.read_to_end", "std.fs.open_append", "std.fs.rename", "std.fs.create_dir", "std.fs.remove_dir", "std.fs.stat_raw", "std.fs.read_dir_raw", "std.net.connect", "std.net.listen", "std.net.UdpSocket.bind", "std.net.resolve_raw", "std.process.Command.new",
+    "std.fs.create", "std.fs.read_to_end", "std.fs.open_append", "std.fs.create_temp_raw", "std.fs.rename", "std.fs.create_dir", "std.fs.remove_dir", "std.fs.stat_raw", "std.fs.read_dir_raw", "std.net.connect", "std.net.listen", "std.net.UdpSocket.bind", "std.net.resolve_raw", "std.process.Command.new",
     "std.net.connect_timeout",
 ];
 
@@ -697,7 +697,8 @@ impl Interp {
                 Val::Int(c, _) => Err(Ctl::Exit(c as i32)),
                 _ => Err(Ctl::Exit(1)),
             },
-            "std.process.abort" => Err(Ctl::Exit(134)),
+            // VM とネイティブ (Op::Abort) と同じ 101 (細分化 5.5、段 2a の EF15)。
+            "std.process.abort" => Err(Ctl::Exit(101)),
             "std.env.arg" => {
                 let i = if let Val::Int(i, _) = dr(&a0) { i as usize } else { 0 };
                 Ok(opt(self.args.get(i).map(|s| s_val(s))))
@@ -991,6 +992,25 @@ impl Interp {
                 };
                 Ok(match r {
                     Ok(()) => ok(Val::Unit),
+                    Err(e) => err(io_error(&e)),
+                })
+            }
+            // write_atomic の一時名 (段 2a の EF15): 末尾の X を乱数で埋めて O_EXCL で作り、埋めた名前を template へ書き戻す。
+            "std.fs.create_temp_raw" => {
+                let target = dr(&a0);
+                let mut tm = bytes_of(&target);
+                let r = crate::fs_beneath::create_temp(&mut tm);
+                crate::net::fill(&target, &tm);
+                Ok(match r {
+                    Ok(f) => {
+                        let fd = self.next_fd;
+                        self.next_fd += 1;
+                        self.files.insert(fd, f);
+                        ok(Val::Struct(Rc::new(StructV {
+                            ty: "std.fs.File".into(),
+                            f: RefCell::new(vec![("descriptor".into(), int(fd, "i32"))]),
+                        })))
+                    }
                     Err(e) => err(io_error(&e)),
                 })
             }

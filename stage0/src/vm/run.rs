@@ -1517,7 +1517,7 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Ins::FsSys { d, kind, a, b, c } => {
-                    // kind: 0 rename・1 create_dir・2 remove_dir・3 open_append・4 stat・5 read_dir・6 open_dir・7 open_beneath・8 fstat・9 create_beneath・10 append_beneath (kir_exec の `FsK` と同じ)。
+                    // kind: 0 rename・1 create_dir・2 remove_dir・3 open_append・4 stat・5 read_dir・6 open_dir・7 open_beneath・8 fstat・9 create_beneath・10 append_beneath・11 create_temp (kir_exec の `FsK` と同じ)。
                     // 7・9・10 は a が記述子、b がパス。8 は a が記述子、b が field。
                     let p0 = match *kind {
                         7 | 9 | 10 => std::str::from_utf8(Self::fat_bytes(rp, *b as usize)?).unwrap_or("").to_string(),
@@ -1546,6 +1546,16 @@ impl<'a> Vm<'a> {
                         0 => {
                             let p1 = std::str::from_utf8(Self::fat_bytes(rp, *b as usize)?).unwrap_or("").to_string();
                             std::fs::rename(&p0, &p1).map(|_| 0)
+                        }
+                        11 => {
+                            // create_temp: 埋めた名前を template (a の fat) へ書き戻す。
+                            let src = Self::fat_bytes(rp, *a as usize)?;
+                            let mut tm = src.to_vec();
+                            let r = crate::fs_beneath::create_temp(&mut tm);
+                            if !src.is_empty() {
+                                unsafe { std::ptr::copy_nonoverlapping(tm.as_ptr(), src.as_ptr() as *mut u8, src.len()) };
+                            }
+                            r.map(|f| self.new_file(f) as u64)
                         }
                         1 => std::fs::create_dir(&p0).map(|_| 0),
                         2 => std::fs::remove_dir(&p0).map(|_| 0),
@@ -1777,15 +1787,16 @@ unsafe fn unpack_opt(dst: *mut u64, src: *const u8, sb: u8, pw: u8) {
     *dst = (*src.add(sb) & 1) as u64;
 }
 
-/// 子プロセスの一時の出力先 (`output` が標準出力・標準エラーを受ける無名のファイル)。作って直ちに名前を消す (Unix)。
+/// `output` が集めた子の標準出力・標準エラーを読ませる無名のパイプの読み口 (段 2a の EF15、細分化 5.5。前は $TMPDIR に
+/// ksn-proc-<pid>-<n> を作って消していた)。書き手のスレッドが中身を書いて閉じるので、パイプの容量を超えても詰まらない
+/// (読み手が読まずに閉じれば EPIPE で終わる)。
 #[cfg(unix)]
-fn anon_temp_file() -> std::io::Result<std::fs::File> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static N: AtomicU64 = AtomicU64::new(0);
-    let p = std::env::temp_dir().join(format!("ksn-proc-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let f = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&p)?;
-    let _ = std::fs::remove_file(&p);
-    Ok(f)
+fn bytes_pipe(bytes: Vec<u8>) -> std::io::Result<std::fs::File> {
+    let (r, mut w) = std::io::pipe()?;
+    std::thread::Builder::new().name("ksn-output".into()).spawn(move || {
+        let _ = std::io::Write::write_all(&mut w, &bytes);
+    })?;
+    Ok(std::fs::File::from(std::os::fd::OwnedFd::from(r)))
 }
 
 /// 子の Command。親の環境は基本の組 (`effects::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
@@ -1933,9 +1944,7 @@ impl<'a> Vm<'a> {
                             let (code, sig) = status_parts(&o.status);
                             let mut fds = [-1i32; 2];
                             for (k, bytes) in [o.stdout, o.stderr].into_iter().enumerate() {
-                                let mut f = anon_temp_file().map_err(|e| format!("一時ファイル: {e}"))?;
-                                std::io::Write::write_all(&mut f, &bytes).map_err(|e| format!("一時ファイル: {e}"))?;
-                                std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(0)).map_err(|e| format!("一時ファイル: {e}"))?;
+                                let f = bytes_pipe(bytes).map_err(|e| format!("output のパイプ: {e}"))?;
                                 fds[k] = self.new_file(f) as i32;
                             }
                             wr(d, 0);

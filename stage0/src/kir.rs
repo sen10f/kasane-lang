@@ -710,6 +710,10 @@ pub enum FsK {
     AppendBeneath,
     /// `fstat(fd, field)`: 開いている記述子の情報 (`stat` と同じ field)。リンクを辿らない。結果は `Result<u64, std.io.Error>`。
     FStat,
+    /// `create_temp(template)`: `template` (fat の `&mut [u8]`) の末尾の `X` (6 個以上) を OS の乱数の英小文字と数字で埋め、
+    /// O_CREAT|O_EXCL で新しく作る (あれば別の名前でやり直す。symlink は辿らない)。埋めた名前は `template` に残る。
+    /// `std.fs.write_atomic` の一時名 (細分化 5.5)。結果は `Result<std.fs.File, std.io.Error>`。
+    CreateTemp,
 }
 
 impl FsK {
@@ -726,12 +730,13 @@ impl FsK {
             FsK::CreateBeneath => "create_beneath",
             FsK::AppendBeneath => "append_beneath",
             FsK::FStat => "fstat",
+            FsK::CreateTemp => "create_temp",
         }
     }
     pub fn arity(self) -> usize {
         match self {
             FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
-            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir => 1,
+            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::CreateTemp => 1,
             FsK::ReadDir => 3,
         }
     }
@@ -744,7 +749,7 @@ impl FsK {
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 11] = [
+    pub const ALL: [FsK; 12] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -756,6 +761,7 @@ impl FsK {
         FsK::CreateBeneath,
         FsK::AppendBeneath,
         FsK::FStat,
+        FsK::CreateTemp,
     ];
 }
 
@@ -1021,9 +1027,10 @@ pub enum Op {
     /// `std.env.var(name)`: 環境変数 `name` の値。結果は `Option<&'static str>` (`Option<fat>`)。未設定なら `None`。
     /// `uses [env]` の関数だけ。
     EnvVar { name: VId },
-    /// `std.time.system_nanos()`: 実時刻 (UNIX 時刻からのナノ秒、`i64`)。`clock_gettime(CLOCK_REALTIME)`。
-    /// 失敗時は 0。`uses [time]` の関数だけ。
-    TimeNowNs,
+    /// 時計の読み (`i64` のナノ秒)。`mono` が偽なら実時刻 (`std.time.system_nanos()`、UNIX 時刻から。`clock_gettime(CLOCK_REALTIME)`、
+    /// 失敗時は 0。文面 `time.now_ns.wall`)、真なら単調時計 (`ksn.time.mono` の本体。`Instant`。文面 `time.now_ns.mono`)。
+    /// 版 1 は `uses [time]` の関数だけ、版 2 は wall が `time.wall`・mono が `time.mono` (段 2a の EF15)。
+    TimeNowNs { mono: bool },
     /// OS の乱数で `buf` (`ptr`) の `len` バイトを埋める (`getrandom(2)`、無ければ `/dev/urandom`。設計_KIR.md 26 章)。
     /// `fatal` が偽なら結果は `Result<(), std.io.Error>` (`std.rand.fill_secure`)。真なら結果は unit で、失敗は文言
     /// (`natives::ENTROPY_FAILED`) を出して終了コード 101 で止まる (`Rng.from_entropy`。`panics never` の関数で使える)。
@@ -1640,7 +1647,7 @@ fn fmt_inst(i: &Inst) -> String {
         Op::EnvArgCount => "env.arg_count".to_string(),
         Op::EnvArg { index } => format!("env.arg {}", fmt_val(*index)),
         Op::EnvVar { name } => format!("env.var {}", fmt_val(*name)),
-        Op::TimeNowNs => "time.now_ns".to_string(),
+        Op::TimeNowNs { mono } => if *mono { "time.now_ns.mono" } else { "time.now_ns.wall" }.to_string(),
         Op::Eprint { data } => format!("eprint {}", fmt_val(*data)),
         Op::Abort => "abort".to_string(),
         Op::FmtFloat { bits, a } => format!("fmtfloat.{bits} {}", fmt_val(*a)),
@@ -2211,9 +2218,9 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             let v = operands(1)?;
             Ok(Op::EnvVar { name: v[0] })
         }
-        ("time", ["now_ns"]) => {
+        ("time", ["now_ns", k @ ("wall" | "mono")]) => {
             let _ = operands(0)?;
-            Ok(Op::TimeNowNs)
+            Ok(Op::TimeNowNs { mono: *k == "mono" })
         }
         ("eprint", []) if ty == Ty::Unit => {
             let v = operands(1)?;
@@ -3182,7 +3189,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let ok = match kind {
                             FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
                             FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
@@ -3253,7 +3260,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err("std.env.arg / std.env.var の結果は Option<&'static str> (Option<fat>) のはず".into());
                         }
                     }
-                    Op::TimeNowNs => {
+                    Op::TimeNowNs { .. } => {
                         if i.ty != Ty::I64 {
                             return Err("std.time.system_nanos の結果は i64 のはず".into());
                         }
@@ -3498,7 +3505,7 @@ pub(crate) fn operands(op: &Op) -> Vec<VId> {
         Op::FsRead { fd, buf, len } | Op::FsWrite { fd, buf, len } => vec![*fd, *buf, *len],
         Op::EnvArgCount | Op::EffNote { .. } => vec![],
         Op::EnvArg { index } | Op::EnvVar { name: index } => vec![*index],
-        Op::TimeNowNs => vec![],
+        Op::TimeNowNs { .. } => vec![],
         Op::RandFill { buf, len, .. } => vec![*buf, *len],
         Op::Eprint { data } => vec![*data],
         Op::Exit { code } => vec![*code],
@@ -3690,6 +3697,7 @@ mod tests {
             (fs(FsK::CreateDir), "io.fs.write", None),
             (fs(FsK::RemoveDir), "io.fs.write", None),
             (fs(FsK::OpenAppend), "io.fs.write", None),
+            (fs(FsK::CreateTemp), "io.fs.write", None),
             (fs(FsK::Stat), "io.fs.read", None),
             (fs(FsK::ReadDir), "io.fs.read", None),
             (fs(FsK::OpenDir), "io.fs.read", None),
@@ -3716,7 +3724,8 @@ mod tests {
             (Op::EnvArgCount, "env.args", None),
             (Op::EnvArg { index: 0 }, "env.args", None),
             (Op::EnvVar { name: 0 }, "env.vars", None),
-            (Op::TimeNowNs, "time.mono", Some("time.wall")),
+            (Op::TimeNowNs { mono: true }, "time.mono", None),
+            (Op::TimeNowNs { mono: false }, "time.wall", None),
             (Op::Exit { code: 0 }, "process.exit", None),
         ];
         for (op, leaf, wider) in &rows {
@@ -3806,6 +3815,19 @@ end t.p
         assert_eq!(print_module(&m), src("may"));
         let bad = verify_module(&parse_module(&src("never")).expect("読める"));
         assert!(bad.iter().any(|(_, msg)| msg.contains("panics never")), "{:?}", bad);
+    }
+
+    #[test]
+    fn time_now_ns_prints_and_reads_back_its_clock() {
+        // 段 2a の EF15: 時計の種類 (wall・mono) は命令の文面に出て往復し、種類の無い `time.now_ns` は読まない。
+        let src = |op: &str| format!("kir 1\n\nfn t.c key=t.c uses=[time] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = {op}\n    ret %0\nend t.c\n");
+        for (op, mono) in [("time.now_ns.wall", false), ("time.now_ns.mono", true)] {
+            let m = parse_module(&src(op)).expect("読める");
+            assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+            assert_eq!(print_module(&m), src(op));
+            assert!(matches!(m.funcs[0].blocks[0].insts[0].op, Op::TimeNowNs { mono: x } if x == mono));
+        }
+        assert!(parse_module(&src("time.now_ns")).is_err());
     }
 
     fn sample() -> Module {

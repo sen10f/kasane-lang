@@ -1377,6 +1377,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                         paths.push(String::from_utf8(bytes).unwrap_or_default());
                     }
                     let mut dir_out: Vec<u8> = Vec::new();
+                    let mut tmpl_out: Vec<u8> = Vec::new();
                     let nul = paths.iter().any(|p| p.contains('\0'));
                     let r: std::io::Result<i128> = if nul {
                         Err(std::io::Error::from(std::io::ErrorKind::InvalidInput))
@@ -1390,6 +1391,16 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 files.insert(fd, f);
                                 fd
                             }),
+                            FsK::CreateTemp => {
+                                let mut tm = paths[0].clone().into_bytes();
+                                let r = crate::fs_beneath::create_temp(&mut tm);
+                                tmpl_out = tm;
+                                r.map(|f| {
+                                    let fd = alloc_next_fd(&mut next_fd);
+                                    files.insert(fd, f);
+                                    fd
+                                })
+                            }
                             FsK::OpenDir => crate::fs_beneath::open_dir(&paths[0]).map(|f| {
                                 let fd = alloc_next_fd(&mut next_fd);
                                 files.insert(fd, f);
@@ -1470,9 +1481,15 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                     if matches!(kind, FsK::ReadDir) && !dir_out.is_empty() && dir_out.len() <= get(&stack[top], &args[2]) as usize {
                         bm.write_bytes(get(&stack[top], &args[1]), &dir_out)?;
                     }
+                    // create_temp: 埋めた名前を template へ書き戻す。
+                    if matches!(kind, FsK::CreateTemp) && !tmpl_out.is_empty() {
+                        let h = get(&stack[top], &args[0]) as usize;
+                        let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
+                        bm.write_bytes(ptr, &tmpl_out)?;
+                    }
                     match r {
                         Ok(v) => {
-                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) {
+                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp) {
                                 desc_agg(&mut heap, v)?
                             } else {
                                 v
@@ -1579,7 +1596,12 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                         TAG_BIT | (heap.len() - 1) as i128
                     }
                 }
-                Op::TimeNowNs => std::time::SystemTime::now()
+                // 単調時計の起点は実行体ごとの最初の読み (VM と同じ)。
+                Op::TimeNowNs { mono: true } => {
+                    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                    T0.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64 as i128
+                }
+                Op::TimeNowNs { mono: false } => std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_nanos() as i128)
                     .unwrap_or(0),

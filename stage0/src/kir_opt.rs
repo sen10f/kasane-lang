@@ -77,7 +77,7 @@ fn dce(m: &Module) -> Result<Module, String> {
 fn side_effecting(op: &Op) -> bool {
     match op {
         // 実時刻は呼ぶたびに値が変わる (結果が未使用でも読みは残す)。
-        Op::TimeNowNs => true,
+        Op::TimeNowNs { .. } => true,
         // 乱数は呼ぶたびに値が変わり、バッファへ書く (結果が未使用でも除かない)。
         Op::RandFill { .. } => true,
         // 効果の注釈は実行では何もしないが、生成の補助の効果を照らす相手なので消さない (F3c)。
@@ -304,7 +304,7 @@ pub(crate) fn operands_mut(op: &mut Op) -> Vec<&mut VId> {
         Op::NetRead { sock, buf, len } | Op::NetWrite { sock, buf, len } => vec![sock, buf, len],
         Op::EnvArgCount | Op::EffNote { .. } => vec![],
         Op::EnvArg { index } | Op::EnvVar { name: index } => vec![index],
-        Op::TimeNowNs => vec![],
+        Op::TimeNowNs { .. } => vec![],
         Op::RandFill { buf, len, .. } => vec![buf, len],
         Op::Proc { args, .. } => args.iter_mut().collect(),
         Op::FsCreate { path } | Op::FsOpen { path } | Op::FsExists { path } | Op::FsRemove { path } => vec![path],

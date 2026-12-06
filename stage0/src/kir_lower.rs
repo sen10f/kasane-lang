@@ -1716,7 +1716,7 @@ impl<'a> Lw<'a> {
         if matches!(callee_name.as_str(), "std.net.resolve_raw" | "std.net.UdpSocket.bind" | "std.net.connect_timeout") {
             return net_free_call(self, e, &callee_name, line);
         }
-        if matches!(callee_name.as_str(), "std.fs.create" | "std.fs.open" | "std.fs.exists" | "std.fs.remove_file" | "std.fs.read_to_end" | "std.fs.open_append" | "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.stat_raw" | "std.fs.read_dir_raw" | "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw") {
+        if matches!(callee_name.as_str(), "std.fs.create" | "std.fs.open" | "std.fs.exists" | "std.fs.remove_file" | "std.fs.read_to_end" | "std.fs.open_append" | "std.fs.create_temp_raw" | "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.stat_raw" | "std.fs.read_dir_raw" | "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw") {
             return fs_call(self, e, &callee_name, args, line);
         }
         if callee_name == "std.process.Command.new" {
@@ -1724,6 +1724,13 @@ impl<'a> Lw<'a> {
         }
         if callee_name == "std.process.exit" {
             return self.process_exit(args, line);
+        }
+        // `std.process.abort()` は終了コード 101 の exit (VM・ネイティブ・木走査で同じ。細分化 5.5、段 2a の EF15)。
+        if callee_name == "std.process.abort" && args.is_empty() {
+            let c = self.emit(Ty::I32, Op::Const(101));
+            self.emit(Ty::Unit, Op::Exit { code: c });
+            self.terminate(Term::Unreachable);
+            return Ok(None);
         }
         if let Some(r) = env_call(self, e, &callee_name, args, line)? {
             return Ok(Some(r));
