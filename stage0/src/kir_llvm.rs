@@ -2547,10 +2547,21 @@ impl<'a> Fe<'a> {
                 let y = self.widen(i.ty, &self.r(b));
                 match f {
                     FBin::Max | FBin::Min => {
-                        let nm = if f == FBin::Max { "maxnum" } else { "minnum" };
-                        let full = format!("llvm.{}.f64", nm);
-                        self.decl(format!("declare double @{}(double, double)", full));
-                        self.t(format!("call double @{}(double {}, double {})", full, x, y))
+                        // 意味の基準 N2 (minimumNumber・maximumNumber): NaN は他方、-0 < +0。`llvm.minnum`/`maxnum` は ±0 の
+                        // どちらを返すかを決めていない (畳み込みと命令で変わる) ので、比較と select で書く (kir_scalar::min_num と同じ)。
+                        let (lt, bit) = if f == FBin::Max { ("ogt", "and") } else { ("olt", "or") };
+                        let xn = self.t(format!("fcmp uno double {}, {}", x, x));
+                        let yn = self.t(format!("fcmp uno double {}, {}", y, y));
+                        let xw = self.t(format!("fcmp {} double {}, {}", lt, x, y));
+                        let yw = self.t(format!("fcmp {} double {}, {}", lt, y, x));
+                        let xb = self.t(format!("bitcast double {} to i64", x));
+                        let yb = self.t(format!("bitcast double {} to i64", y));
+                        let eb = self.t(format!("{} i64 {}, {}", bit, xb, yb));
+                        let eq = self.t(format!("bitcast i64 {} to double", eb));
+                        let r1 = self.t(format!("select i1 {}, double {}, double {}", yw, y, eq));
+                        let r2 = self.t(format!("select i1 {}, double {}, double {}", xw, x, r1));
+                        let r3 = self.t(format!("select i1 {}, double {}, double {}", yn, x, r2));
+                        self.t(format!("select i1 {}, double {}, double {}", xn, y, r3))
                     }
                     FBin::Rem => {
                         self.t(format!("frem double {}, {}", x, y))

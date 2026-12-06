@@ -101,13 +101,45 @@ pub fn funary(op: FUn, src: Ty, res: Ty, a: i128) -> i128 {
     }
 }
 
+/// 意味の基準 N2 の `min` (IEEE 754-2019 の minimumNumber): NaN は他方を返し、-0 < +0。
+/// Rust の `f64::min` は ±0 のどちらを返すかを決めていない (実際 `(-0.0).min(0.0)` が +0 になった) ので、自分で決める。
+/// 等しい 2 つは、ビットの論理和で符号を寄せる (±0 なら -0。それ以外は同じビット)。
+pub fn min_num(x: f64, y: f64) -> f64 {
+    if x.is_nan() {
+        y
+    } else if y.is_nan() {
+        x
+    } else if x < y {
+        x
+    } else if y < x {
+        y
+    } else {
+        f64::from_bits(x.to_bits() | y.to_bits())
+    }
+}
+
+/// 意味の基準 N2 の `max` (maximumNumber): NaN は他方を返し、+0 > -0 (等しい 2 つはビットの論理積)。
+pub fn max_num(x: f64, y: f64) -> f64 {
+    if x.is_nan() {
+        y
+    } else if y.is_nan() {
+        x
+    } else if x > y {
+        x
+    } else if y > x {
+        y
+    } else {
+        f64::from_bits(x.to_bits() & y.to_bits())
+    }
+}
+
 /// 浮動小数の 2 引数の演算 (`res` は浮動小数の型)。`Powi` の第 2 引数は `i32` の値。
 pub fn fbin(op: FBin, res: Ty, a: i128, b: i128) -> i128 {
     let x = to_f64(res, a);
     let y = if op == FBin::Powi { b as f64 } else { to_f64(res, b) };
     let r = match op {
-        FBin::Max => x.max(y),
-        FBin::Min => x.min(y),
+        FBin::Max => max_num(x, y),
+        FBin::Min => min_num(x, y),
         FBin::Rem => {
             fmath::nan_rule64(x, y, x % y)
         }

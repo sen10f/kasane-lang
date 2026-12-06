@@ -1,0 +1,3 @@
+# 意味の基準 N2: f64・f32 の min・max は minimumNumber・maximumNumber (-0 < +0、NaN は他方)。定数と実行時の値の両方
+stdout = "minmax ok\n"
+exit = 0

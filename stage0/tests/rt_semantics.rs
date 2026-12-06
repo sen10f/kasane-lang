@@ -127,6 +127,18 @@ fn total_cmp_orders_floats_totally_in_vm_and_native() {
     }
 }
 
+#[test]
+fn float_min_and_max_order_signed_zeros_and_skip_nan_in_every_engine() {
+    // 意味の基準 N2: min・max は minimumNumber・maximumNumber (-0 < +0、NaN は他方)。定数 (畳み込み) と実行時の値、f64 と f32。
+    let t = pkg("minmax_zero");
+    for (engine, mut c) in all3(&t) {
+        let r = c.output().unwrap();
+        assert!(!text(&r.stderr).contains("skipped"), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(r.status.code(), Some(0), "{}: {}", engine, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "minmax ok\n", "{}", engine);
+    }
+}
+
 /// 3 つの実行系 (VM・木走査・ネイティブ) のコマンドと名前 (同じ `t` の中で走らせる)。
 fn all3(t: &Tmp) -> Vec<(&'static str, Command)> {
     let mut vm = Command::new(exe());
