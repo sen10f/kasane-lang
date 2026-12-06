@@ -1,0 +1,4 @@
+# 意味の基準 P3: main が Err を返すと stderr に `Error: <Debug>` を出して 1
+stdout = ""
+exit = 1
+stderr_line = "Error: 7"

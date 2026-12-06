@@ -1,0 +1,4 @@
+# 意味の基準 P6: Err の Result.unwrap() は Debug 表示つきの panic (101)
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: called `Result::unwrap()` on an `Err` value: 5"

@@ -86,6 +86,11 @@ if r.returncode == 0:
         if ln.startswith('note: '):
             print('     ' + ln)
 
+# 9b. 適合試験 (spec/conformance): 意味の基準の規則ごとの期待値を VM とネイティブ (release) で照らす (段 1c の CT)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'conformance.py'), '--ksn', _ksn, '--jobs', '8'],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('tests/conformance.py (spec/conformance, vm + native)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+
 # 10a. 木走査と VM の一致と、VM から木走査への退避の上限 (tests/vm_fallback_floor.json)。退避が増えたら・新しい理由で
 #      退避したら失敗 (意味の一本化。黙って退避が増えるのを止める)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'engine_compare.py'), '--ksn', _ksn, '--jobs', '8',

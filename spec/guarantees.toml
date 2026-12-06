@@ -127,6 +127,7 @@ tests = [
   "stage0/src/embed_llvm.rs",
   "stage0/src/ir_check.rs",
   "ir_check_inject.rs::an_ir_rule_violation_is_e9042_even_in_debug",
+  "tests/conformance.py",
 ]
 status = "一部"
 reason = "出した LLVM IR の検査 (信頼の変換 5.3。stage0/src/ir_check.rs、違反は E9042) は段 1c で入れた。規則は行ごとの照合で支配の木を見ないので、除数の検査が先にあるかは関数の中の行の順で見ている。実行時の C は旗 (CF) で守るが、ビットコードは IR の検査に掛けていない。検算器 (段 3) が下ろしの前に同じ事実を確かめるまで一部"
