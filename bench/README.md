@@ -121,3 +121,5 @@ taskset -c 0-9,12-31 python bench/run_bench.py --provider nim
 `KSN_LLVM_NO_ATTRS=1` で全部外せる (debug か feature `test-hooks` のビルドだけ。配布の release では効かない)。
 `python3 tests/attr_diff.py --ksn <test-hooks 付きの ksn> [--fast]` は同じプログラムを release で 2 回ビルドして標準出力と終了コードを比べる。
 差があれば約束が誤っている。`--fast` は数百本で 3 分以内 (`run_tests.py` に入っている)。
+
+結果の JSON (`bench/results/`、追跡の外) は `python3 bench/e1_csv.py [札の前置き]` で 1 回 1 行の `bench/e1.csv` (追跡する) にまとめる。E1 の前後比較の数はこの列 (`pass1`・`pass4`・`canon1`・`diag_per_task` など) で数える。
