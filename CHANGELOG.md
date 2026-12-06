@@ -13,6 +13,7 @@
 - H5: `net_more.rs::listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_net.ksnl) を足した。`TcpListener` と `UdpSocket` を 600 回作って閉じ、使用中のポートへの bind (TCP と UDP)・不正なアドレス・閉じた待ち受けへの connect の Err の道も通す。漏れは見つからなかった。
 - H6: `process.rs::processes_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_process.ksnl) を足した。300 回、3 つのパイプをつないだ子の読み切りと wait、パイプを読まずに wait、kill の後の wait、output (一時ファイル)、cancel、無いプログラムの spawn (パイプを作った後の失敗)・output の Err の道を通す。漏れは見つからなかった。
 - H7: `http_tls.rs::tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_tls.ksnl。openssl と curl のある環境だけ) を足した。200 回、`TlsAcceptor` の読み込み (鍵の無い Err の道を含む) と close、`openssl s_client` との握手が通った `TlsStream` と平の TCP の相手との握手の失敗、`openssl s_server` への `connect_with` (待ち受け前の接続の失敗の繰り返しとホスト名の不一致を含む) を通す。初めは相手を Kasane のスレッドにしたが、VM のスレッドは協調で `accept` の中では他のスレッドへ切り替わらず止まったので、相手を子のプロセスにした。漏れは見つからなかった。
+- H8: `kir_lower3.rs::kir_own_linear_corpus_disagreement_floor` を足した。`unsound/linear_*` (91 本) と `linear_ok/` (190 本) を `KSN_BORROWCK=kir,own` で回し、KIR と TAST の線形性 (E3002・E3003) が食い違うファイルを stage0/tests/data/kir_own_disagree.txt (34 本。H0 で作り、H1 の後も同じ) に固定する。一覧は下げるだけで、新しい食い違いも、直って一覧に残る行も落とす。KIR に下ろせた数の下限 (unsound 84・linear_ok 160) と linear_ok の誤検出 0 を持つ。34 本の内訳は、TAST だけが拒む 33 本 (KIR の own の解析がまだ拾わない線形の誤り) と、KIR だけが拒む 1 本 (`unsound/linear_result_ok_drops_err`。TAST は E3002・E3003 以外の符号で拒む)。あわせて既存の `kir_own_linearity_agreement_floor` の下限を今の値 (検査 670・一致 587・KIR の拒否 87・正しいコード 205) に上げた。
 
 ### 信頼の変換 段 1a
 

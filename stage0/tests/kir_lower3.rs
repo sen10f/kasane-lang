@@ -3004,10 +3004,10 @@ fn kir_own_linearity_agreement_floor() {
     eprintln!("kir own (unsound): checked {} agree {} kir_reject {}; correct code checked {} false positives {:?}", checked, agree, kir_reject, ok_checked, fps);
     assert!(fps.is_empty(), "KIR linearity false positives on correct code:\n{}", fps.join("\n"));
     // 下限 (現在値。下げない): 検査できた不正・一致・KIR の拒否・正しいコードの検査数。
-    assert!(checked >= 223, "KIR (own) checked only {} unsound programs", checked);
-    assert!(agree >= 181, "agreement dropped to {}", agree);
-    assert!(kir_reject >= 59, "KIR (own) rejects only {}", kir_reject);
-    assert!(ok_checked >= 130, "only {} correct programs were checked by the KIR linearity", ok_checked);
+    assert!(checked >= 670, "KIR (own) checked only {} unsound programs", checked);
+    assert!(agree >= 587, "agreement dropped to {}", agree);
+    assert!(kir_reject >= 87, "KIR (own) rejects only {}", kir_reject);
+    assert!(ok_checked >= 205, "only {} correct programs were checked by the KIR linearity", ok_checked);
 }
 
 /// G11 (段 1c の H2): 台帳の `[handles].linear` の型ごとに、`self` を値で受けるメソッドを spec/stdlib/std の .sig と .ksnl から並べ、
@@ -3084,6 +3084,57 @@ fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
             assert!(lin.iter().any(|c| *c == "E3002"), "{} の 2 回の消費が E3002 にならない: {:?}", m, k);
         }
     }
+}
+
+/// G11 (段 1c の H8): 線形のコーパス (`unsound/linear_*` と `linear_ok/`) を `KSN_BORROWCK=kir,own` で回し、KIR の線形性 (E3002・E3003)
+/// と TAST の線形性が食い違うファイルの一覧を `data/kir_own_disagree.txt` に固定する。一覧は下げるだけ: 新しい食い違いも、
+/// 食い違わなくなったのに一覧に残る行も落とす (直したら行を消す)。KIR に下ろせた数の下限を持ち、`linear_ok/` の誤検出は 0 を保つ。
+#[test]
+fn kir_own_linear_corpus_disagreement_floor() {
+    fn own_codes(dir: &Path) -> Option<Vec<String>> {
+        let cache = scratch::Scratch::at(format!("ksn_kirown_dis_cache_{}", std::process::id()));
+        let o = run_with_env(&["check", "--json"], dir, &[("KSN_BORROWCK", "kir,own"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
+        text(&o.stderr).lines().find_map(|l| l.strip_prefix("kir-borrowck: checked").map(|r| r.split_whitespace().flat_map(|w| w.split(',')).filter(|c| !c.is_empty()).map(String::from).collect()))
+    }
+    let lin = |cs: &[String]| cs.iter().any(|c| c == "E3002" || c == "E3003");
+    let mut files: Vec<(String, PathBuf)> = sorted_ksnl("unsound")
+        .into_iter()
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("linear_"))
+        .map(|p| (format!("unsound/{}", p.file_stem().unwrap().to_string_lossy()), p))
+        .collect();
+    files.extend(sorted_ksnl("linear_ok").into_iter().map(|p| (format!("linear_ok/{}", p.file_stem().unwrap().to_string_lossy()), p)));
+    let res = par_map(&files, |(label, p)| {
+        let t = Tmp::new(&format!("kirown_dis_{}", label.replace('/', "_")), &fs::read_to_string(p).unwrap());
+        own_codes(&t.0).map(|k| (lin(&k), lin(&codes(&text(&run(&["check", "--json"], &t.0).stdout)))))
+    });
+    let (mut lowered_uns, mut lowered_ok) = (0, 0);
+    let mut disagree: Vec<String> = vec![];
+    let mut fps: Vec<String> = vec![];
+    for ((label, _), r) in files.iter().zip(res) {
+        let Some((k, ast)) = r else { continue };
+        if label.starts_with("unsound/") {
+            lowered_uns += 1;
+        } else {
+            lowered_ok += 1;
+            if k {
+                fps.push(label.clone());
+            }
+        }
+        if k != ast {
+            disagree.push(format!("{}\t{}\t{}", label, if k { "kir" } else { "-" }, if ast { "tast" } else { "-" }));
+        }
+    }
+    let list_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/kir_own_disagree.txt");
+    let listed: Vec<String> = fs::read_to_string(&list_path).unwrap().lines().filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
+    let new: Vec<&String> = disagree.iter().filter(|d| !listed.contains(d)).collect();
+    let stale: Vec<&String> = listed.iter().filter(|d| !disagree.contains(d)).collect();
+    eprintln!("kir own (linear corpus): lowered unsound {} linear_ok {}; disagree {}", lowered_uns, lowered_ok, disagree.len());
+    assert!(fps.is_empty(), "linear_ok の KIR の誤検出: {:?}", fps);
+    assert!(new.is_empty(), "一覧に無い食い違い (KIR と TAST の線形性を合わせる。一覧には足さない):\n{}", new.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    assert!(stale.is_empty(), "食い違わなくなった (data/kir_own_disagree.txt から消す):\n{}", stale.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    // 下限 (H0 の値。下げない): KIR に下ろせた unsound/linear_* と linear_ok/ の数。
+    assert!(lowered_uns >= 84, "KIR に下ろせた unsound/linear_* が {} 本に減った", lowered_uns);
+    assert!(lowered_ok >= 160, "KIR に下ろせた linear_ok/ が {} 本に減った", lowered_ok);
 }
 
 /// 第 5 段 (計測): AST の借用・線形の検査を外し、KIR の検査だけ (隠しの切り替え `KSN_BORROWCK=kir-only`) で見る。
