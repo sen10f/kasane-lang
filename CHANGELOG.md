@@ -4,6 +4,10 @@
 
 ## [0.1.0-alpha.1] - 未リリース
 
+### 信頼の変換 段 1c (G11)
+
+- H1: KIR の所有の注釈で std の取っ手のメソッドを消費 (`own.consume`) にする条件を、手で並べた名前の表 (net と fs の `close`、process の `spawn`・`output`・`cancel`・`wait`、スレッドの `join`) から、.sig のそのメソッドが `self` を値で受けるか (`Lw::sig_takes_self_by_value`、kir_lower_method.rs) に替えた。段 0 の誤検出 (process の表と .sig のずれ) と同じ形のずれを、.sig を変えたときに起こさないためである。`join_task` の道は消費を出さないので触っていない。H0 で取った基準 (examples・apps・ui/kasane・selfhost・perf の 49 パッケージと、unsound/linear_* と linear_ok の 281 本の `KSN_DUMP_KIR` と `KSN_BORROWCK=kir,own` の結果) と、直した後の結果はバイト単位で同じだった。H0 では、hello の VM の実行が開いている記述子は 4 つ (0〜2 と端末) で、`ulimit -n 6` でも走ることも確かめた (記述子の試験の VM の上限は 40 にそろえる)。
+
 ### 信頼の変換 段 1a
 
 - `ksn lock --diff` と `sudo ksn approve` に、人が速くレビューするための 2 つを足した (利用者の指示「何が違うのか視覚的にわかる」「人間が高速でレビューするには」の 1 と 2): (1) 端末では、行の一部が変わった `-`・`+` の行の、変わった語だけを太字の反転にする (similar の `inline`。丸ごと足した・消した行は行の色だけ。語ごとに `shown` を掛けてから囲む)。(2) 依存の見出しのすぐ下に「できることの変化」の要約を出す: C の関数 (extern) の追加・変更・削除、extern を使う回数 (extern の FQN そのものの道の呼び出しと関数の値を字句で数え、文字列の中の名前・`extern`・`fn` の宣言・`x.名` のメソッドは数えない)、unsafe のモジュールの増減と `unsafe` の数、native の表と C のソースの変化、変わった unsafe のソースの行の増減、最後に `=> NEW: …` (新しい C の関数・その初めての使用・unsafe のモジュール・`unsafe` の増加・native) か、`=> no new …; read the changes in the diff below` か、面がまったく同じで門の他の行 (E9060・E9064) も無いときだけの緑の `=> no change in what it can do`。要約は lock の記録 (AI も書ける) からではなく、差分の本文と同じ基準の承認した面 (hash を照らした保存庫の中身。今と同じ hash なら今の中身、初めての承認と新しく全権になった面は空、本文を出さない項目は今の中身) と今の面から ksn がその場で作る (確認役が、要約が `[trusted]` の hash で比べていて、新しく全権になった依存の全文の上に緑の「変化なし」を出すことと、消しただけの変更も緑になることを見つけたので直した)。承認した中身がこの機械に無ければ、比べられないと言って今の力だけを出す。トークンは今まで通り要約と色を含まない。試験 `trust_policy.rs::capability_summary_says_what_the_change_adds`・`capability_summary_uses_the_same_base_as_the_body` (要約の基準を `[trusted]` に戻した写しで落ちることを確かめた) を足し、`diff_is_colored_on_a_terminal_only` を語の反転に合わせた。数え方の限界は known-limitations の日英に書いた。

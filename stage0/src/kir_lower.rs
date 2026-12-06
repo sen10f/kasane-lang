@@ -1567,8 +1567,8 @@ impl<'a> Lw<'a> {
                 if is_net_ty(self, rt) {
                     let meth = segs[segs.len() - 1].clone();
                     if matches!(meth.as_str(), "accept" | "read" | "write" | "flush" | "close" | "local_port" | "set_read_timeout" | "set_write_timeout" | "set_read_deadline" | "set_write_deadline" | "clear_deadlines" | "set_nodelay" | "accept_timeout" | "shutdown" | "peer_addr_raw" | "local_addr_raw" | "send_to" | "recv_from_raw" | "read_try" | "write_try" | "fd") {
-                        // `x.close()` は値の受け手 (move)。
-                        if meth == "close" {
+                        // 値の受け手 (`self`) のメソッドは move (.sig から決める。G11)。
+                        if self.sig_takes_self_by_value(rt, &meth) {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }
                         let args = items(&f[1]).to_vec();
@@ -1579,8 +1579,8 @@ impl<'a> Lw<'a> {
                     let meth = segs[segs.len() - 1].clone();
                     let args = items(&f[1]).to_vec();
                     if let Some(r) = proc_method(self, &meth, recv, rt, &args, line)? {
-                        // 値の受け手 (`self`) のメソッドは move (spawn・output・cancel・wait。std/process.sig)。
-                        if matches!(meth.as_str(), "spawn" | "output" | "cancel" | "wait") {
+                        // 値の受け手 (`self`) のメソッドは move (.sig から決める。G11)。
+                        if self.sig_takes_self_by_value(rt, &meth) {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }
                         return Ok(Some(r));
@@ -1589,7 +1589,7 @@ impl<'a> Lw<'a> {
                 if is_fs_ty(self, rt) {
                     let meth = segs[segs.len() - 1].clone();
                     if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath") {
-                        if meth == "close" {
+                        if self.sig_takes_self_by_value(rt, &meth) {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }
                         let args = items(&f[1]).to_vec();
@@ -1623,8 +1623,10 @@ impl<'a> Lw<'a> {
                         return self.err(line, "join の引数は取れない");
                     }
                     if let Some(r) = thread_lower::join_call(self, e, recv, rt, line) {
-                        // `join` は値の受け手 (move)。スレッドの値を取り出すとき、束縛の義務を果たす。
-                        self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
+                        // `join` は値の受け手 (move。.sig から決める。G11)。スレッドの値を取り出すとき、束縛の義務を果たす。
+                        if self.sig_takes_self_by_value(rt, "join") {
+                            self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
+                        }
                         return r;
                     }
                 }

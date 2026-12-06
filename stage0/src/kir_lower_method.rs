@@ -75,6 +75,18 @@ impl<'a> Lw<'a> {
         }
     }
 
+    /// 型 `rt` (集成体かその参照) の .sig のメソッド `m` が `self` を値で受けるか。std の取っ手の消費の注釈 (`own.consume`) は
+    /// 手の名前の表ではなくこれで決める (G11、設計_信頼の変換.md 2.11)。型引数付きの集成体 (`JoinHandle<T, A>`) は `<` から後を落とす。
+    pub(super) fn sig_takes_self_by_value(&self, rt: Ty, m: &str) -> bool {
+        let ai = match rt {
+            Ty::Agg(ai) | Ty::Ref(_, Pointee::Agg(ai)) => ai,
+            _ => return false,
+        };
+        let name = self.aggs.borrow().defs[ai as usize].name.split('<').next().unwrap_or("").to_string();
+        let Some(&di) = self.p.sigs.get(&format!("{}.{}", name, m)) else { return false };
+        self.p.defs[di].params.first().map_or(false, |(_, t)| !matches!(from_v(t, &HashSet::new()), Src::Ref(..)))
+    }
+
     /// 型 `t` の構造体のフィールド `n` の型 (計算だけで、命令は作らない)。
     fn field_ty_of(&self, t: Ty, n: &str) -> Option<Ty> {
         let ai = match t {
