@@ -44,6 +44,7 @@
 
 ### 信頼の変換 段 0 (基準線と台帳)
 
+- 文書を今に合わせた (stage1bc-steps.md の 0P): 自走の計画の段 0 の G13 の行を済に、進み具合を 2026-12-06 の状態 (26 課題の Rust 版・D1・G13・範囲の章は済、E1 は max_tokens 32000 に固定、残りは FFI の課題・CSV・測定) に直した。決定の記録の 2 章に、FFI の課題は `[trusted]` の依存を使う側の形にする・その分母は 26 と別にする・G13 の基準線は記録だけ・B1 の章 (設計_書き方は1通り.md 13 章) は決定 8 の範囲で既定として採る、の 4 つを書き、13 章の「承認待ち」を外した。
 - E1 の結果を 1 回 1 行で `bench/e1.csv` (コミットする) に書く `bench/e1_csv.py` を足した (bench/results/ は追跡の外なので、前後比較の数が残らなかった)。列は札・モデル・pass@1・pass@4・1 回目の正規形・fix の後に残る診断の課題あたり平均 (決定 9 の門の値)・1 回目の符号の分布・トークンなどで、以後の E1 の数え方はこの列に従う。12-03 の e1b の 6 回分は 結果.md の表と一致した。
 - G13 (停止の一部) の基準線: 判定の部品 `stage0/src/kir_term.rs` と隠しの `KSN_TERM_STATS=1` (`ksn check` が利用者の関数ごとに total か may_diverge の理由を stderr に出す)、数える道具 `tests/term_stats.py` と表 `tests/term_baseline.json` を足した。total は apps 19%・examples 32%・E1 の参照解 35%。閉包は単相化で直接の呼び出しになり (`indirect` 0 件)、2.13 の「今の状態」と違う結果は無かった (`docs/plan/実装計画.d/g13-term-stats.md`)。合否は変えない。
 - D1: 言語仕様を作り直して `spec/language.md` に入れ、正本にした (利用者の決定 2026-12-06。英語版は段 3 の後)。旧い仕様書の章立て (1〜10 章) を保ち、各章を今の実装と照らして書き直し、確認役の指摘 27 件を当てた。`spec/tools/spec_refs.py` (check_all.py の 8 番目) が、リポジトリの「仕様 n.m」の参照がすべて spec/language.md の見出しを指すかを照らす (今は 214 件)。`tests/doc_examples.py` は既定で spec/language.md の例も ksn で検査する。
