@@ -5,6 +5,7 @@
 
 #[path = "common/scratch.rs"]
 mod scratch;
+mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -343,4 +344,11 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process, thread
 end t.main
 "#;
     both("proc_threads", src, "threads ok\n");
+}
+
+/// G11 (段 1c の H6): 300 回、パイプをつないだ子の読み切りと wait、読まずに wait、kill、output、cancel、無いプログラムの
+/// spawn・output の Err の道を通し、記述子の上限 40 の下でも VM と debug のネイティブ (退避は失敗) が同じに走りきる。
+#[test]
+fn processes_do_not_leak_descriptors_in_vm_and_native() {
+    common::no_descriptor_leak_in_vm_and_native("g11_fd_process", include_str!("data/g11_fd_process.ksnl"), &[], "process handles ok\n");
 }
