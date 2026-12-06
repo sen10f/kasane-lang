@@ -960,6 +960,8 @@ fn kir_panic_unwrap_and_core_panic_match_tree_walker() {
         ("t.say", "9", "9u32", "too \"big\" 100% \\ ok\nnext"),
     ];
     for (i, &(f, arg, lit, msg)) in cases.iter().enumerate() {
+        // 書き出しは改行などの制御文字を `\xNN` に逃がす (段 1c の PL0)。
+        let msg = msg.replace('\n', "\\x0a");
         let body = format!("    let _x = {}({})\n", f, lit);
         let t = Tmp::new(&format!("kir_panic_unwrap_{}", i), &format!("{}{}", PANIC_SRC, main_wrap("", &body)));
         let o = run(&["run"], &t.0);

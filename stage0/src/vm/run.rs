@@ -1317,7 +1317,7 @@ impl<'a> Vm<'a> {
                 Ins::FmtFloat { a, bits } => {
                     let x = r!(*a);
                     let s = if *bits == 32 { py_float32(f32::from_bits(x as u32)) } else { py_float(f64::from_bits(x)) };
-                    self.err_write(s.as_bytes());
+                    self.panic_text(s.as_bytes());
                 }
                 Ins::EnvArgCount { d } => {
                     w!(*d, self.args.len() as u64);
@@ -1483,7 +1483,7 @@ impl<'a> Vm<'a> {
                         // 致命的な形 (`Rng.from_entropy`): 文言を出して終わる (kir_exec と同じ)。
                         (Err(_), true) => {
                             self.flush();
-                            self.panic_text(crate::natives::ENTROPY_FAILED.as_bytes());
+                            eprint!("{}", crate::natives::ENTROPY_FAILED);
                             return Ok(Outcome::Abort);
                         }
                         (Err(e), false) => fs_err(rp, &prog.aggs, *d, &e)?,

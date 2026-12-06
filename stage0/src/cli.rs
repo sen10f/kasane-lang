@@ -2140,7 +2140,10 @@ fn cmd_kir(rest: &[String]) -> i32 {
     if native {
         return kir_native(&root, &exe, fqn, &args, show);
     }
-    match crate::kir_exec::run(&exe, fqn, &args) {
+    *crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = Some(vec![]);
+    let out = crate::kir_exec::run(&exe, fqn, &args);
+    let buffered = crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    match out {
         Ok(crate::kir_exec::Outcome::Value(v)) => {
             show(v);
             0
@@ -2149,7 +2152,10 @@ fn cmd_kir(rest: &[String]) -> i32 {
             crate::diag::report("panic", m.as_bytes());
             101
         }
-        Ok(crate::kir_exec::Outcome::Abort) => 101,
+        Ok(crate::kir_exec::Outcome::Abort) => {
+            crate::diag::report_buffered(&buffered);
+            101
+        }
         Ok(crate::kir_exec::Outcome::Exit(c)) => c,
         Ok(crate::kir_exec::Outcome::StackOverflow) => {
             eprintln!("stack overflow");

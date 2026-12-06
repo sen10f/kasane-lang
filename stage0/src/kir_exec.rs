@@ -851,6 +851,19 @@ pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
 }
 
 /// 鍵 `key` の関数を引数 `args` で実行する。鍵が無い・引数の個数が違う場合は `Err`。
+/// `Some` なら panic の文言 (`eprint`・浮動小数の表示) を書かずにためる (`ksn kir --run`。終わりに diag の上限つきで 1 件として書く)。
+pub static PANIC_BUF: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+
+fn panic_text(b: &[u8]) {
+    match PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        Some(v) => v.extend_from_slice(&b[..b.len().min((4 * crate::diag::CAP).saturating_sub(v.len()))]),
+        None => {
+            // panic の文言は書けなくても終わる (木走査の panic と同じく、書き込みの失敗は捨てる)
+            let _ = write_fd(2, b);
+        }
+    }
+}
+
 pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let Some(&entry) = index.get(key) else {
@@ -1603,8 +1616,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                     let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
                     let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
-                    // panic の文言は書けなくても終わる (木走査の panic と同じく、書き込みの失敗は捨てる)
-                    let _ = write_fd(2, &bytes);
+                    panic_text(&bytes);
                     0
                 }
                 Op::FmtFloat { bits, a } => {
@@ -1614,7 +1626,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                     } else {
                         py_float(f64::from_bits(x as u64))
                     };
-                    let _ = write_fd(2, s.as_bytes());
+                    panic_text(s.as_bytes());
                     0
                 }
                 Op::ParseInt { ty, s, radix, strict } => {
