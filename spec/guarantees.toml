@@ -268,7 +268,7 @@ tests = [
   "kir_lower3.rs::kir_own_linear_corpus_disagreement_floor",
 ]
 status = "済"
-reason = "段 1c で閉じた (Linux の VM とネイティブで確かめた範囲。決定 50)。KIR の消費の注釈は .sig の値で受けるメソッドから作り (H1)、全メソッドの手本 (H2) と、check_guarantees.py の [handles] の照合 (.sig で linear と宣言され、消費するメソッドを 1 つ以上持つ。段 1a と H3) で照らす。記述子の試験は全取っ手の型を VM とネイティブで記述子の上限 40 の下に回す (H4〜H7。tls は openssl と curl のある環境だけ)。線形のコーパスの KIR と TAST の食い違い 34 本は床に固定した (H8)。Windows は範囲の外 (未)。panic・102・exit の経路は除く (決定 44)"
+reason = "段 1c で閉じた (Linux の VM とネイティブで確かめた範囲。決定 50)。受理を決めるのは TAST の線形性 (check_borrow.rs の 2 本) だけ。KIR の消費の注釈は .sig の値で受けるメソッドから作り (H1)、全メソッドの手本 (H2) と、check_guarantees.py の [handles] の照合 (.sig で linear と宣言され、消費するメソッドを 1 つ以上持つ。段 1a と H3) で照らすが、KIR の線形の診断は KSN_BORROWCK=kir,own の計測の道だけで効き、既定の check の合否には入らない (KIR を正にするかは段 3・5 で決める)。記述子の試験は記述子を持つ取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream の tcp・Child・Command) を、VM (木走査への退避は失敗) とネイティブ (バンドルへの退避は失敗) で記述子の上限 40 の下に回す (H4〜H7。tls は openssl と curl のある環境だけ)。JoinHandle (スレッド) と、TlsAcceptor・TlsStream の SSL の記憶は記述子に出ないので試験が無く、標準ライブラリの公理だけに依る。線形のコーパスの KIR と TAST の食い違い 34 本は床に固定した (H8)。Windows は範囲の外 (未)。panic・102・exit の経路は除く (決定 44)"
 
 [[guarantee]]
 id = "G12"
