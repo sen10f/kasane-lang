@@ -99,7 +99,7 @@ fn t.files() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics 
     let again = t.read_all("d/atomic.txt")?
     t.show("atomic length 2", t.num(again.len()))
     t.show("atomic first", i64.from_u8(t.byte(&again, 0usize)))
-    t.flag("temporary file left behind", std.fs.exists("d/atomic.txt.ksn-tmp"))
+    t.flag("temporary files left behind", t.tmp_left("d")?)
     t.fail_unit("write_atomic into a missing directory", std.fs.write_atomic("d/none/x.txt", b"x"))
     t.ok_unit(std.fs.rename("d/atomic.txt", "d/moved.txt"))
     t.flag("old name exists", std.fs.exists("d/atomic.txt"))
@@ -302,3 +302,18 @@ fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panic
     core.mem.drop(s.push_i64(i64.from_i32(e.code)))
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show_err
+
+fn t.tmp_left(dir: &str) -> Result<bool, std.io.Error> uses [alloc, io.fs] panics may
+    let entries = std.fs.read_dir(dir)?
+    let mut found = false
+    let mut j = 0usize
+    while j < entries.len() {
+        if let Some(en) = entries.get(j) {
+            if en.name.as_str().contains(".ksn-tmp") {
+                found = true
+            }
+        }
+        j = j + 1usize
+    }
+    Ok(found)
+end t.tmp_left

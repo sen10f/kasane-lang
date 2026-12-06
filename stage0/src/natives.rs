@@ -697,7 +697,7 @@ impl Interp {
                 Val::Int(c, _) => Err(Ctl::Exit(c as i32)),
                 _ => Err(Ctl::Exit(1)),
             },
-            // VM とネイティブ (Op::Abort) と同じ 101 (細分化 5.5、段 2a の EF15)。
+            // VM とネイティブ (KIR の Op::Exit、code 101) と同じ 101 (細分化 5.5、段 2a の EF15)。
             "std.process.abort" => Err(Ctl::Exit(101)),
             "std.env.arg" => {
                 let i = if let Val::Int(i, _) = dr(&a0) { i as usize } else { 0 };

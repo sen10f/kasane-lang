@@ -181,15 +181,24 @@ static char *cstr(const u8 *p, u64 n, int *nul) {
 
 /* ---------------------------------------------------------------- std.fs */
 
-/* `p` の末尾の `X` (6 個以上) を OS の乱数の英小文字と数字で埋める (create = 3)。`path` は同じ中身の C 文字列で、同じ所を埋める。 */
-static int fill_temp_name(u8 *p, char *path, u64 n, i32 *e) {
-    static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+/* `p` の末尾の `X` の数 (create = 3 の埋める幅)。埋めた後は `X` でなくなるので、埋める前に 1 度だけ数える。64 で頭打ち。 */
+static u64 temp_name_width(const u8 *p, u64 n) {
     u64 k = 0;
-    while (k < n && p[n - 1 - k] == 'X') k++;
-    if (k < 6) { fail_invalid(e); return -1; }
+    while (k < n && k < 64 && p[n - 1 - k] == 'X') k++;
+    return k;
+}
+
+/* `p` の末尾の `k` バイトを OS の乱数の英小文字と数字で埋める (create = 3)。`path` は同じ中身の C 文字列で、同じ所を埋める。
+ * EEXIST でやり直すときも同じ `k` で埋め直す (幅を数え直すと 2 回目で 0 になる)。 */
+#ifndef KSN_TEMP_RANDOM
+#define KSN_TEMP_RANDOM ksn_rt_sys_random /* 試験 (tests/rt_c.rs) だけが決め打ちの乱数に差し替えて衝突の道を通す */
+#else
+i64 KSN_TEMP_RANDOM(u8 *p, u64 n, i32 *e);
+#endif
+static int fill_temp_name(u8 *p, char *path, u64 n, u64 k, i32 *e) {
+    static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
     u8 r[64];
-    if (k > sizeof r) k = sizeof r;
-    if (ksn_rt_sys_random(r, k, e) != 0) return -1;
+    if (KSN_TEMP_RANDOM(r, k, e) != 0) return -1;
     for (u64 i = 0; i < k; i++) p[n - k + i] = (u8)(path[n - k + i] = ch[r[i] % 36]);
     return 0;
 }
@@ -204,8 +213,10 @@ i64 ksn_rt_sys_open(const u8 *p, u64 n, i32 create, i32 *e) {
     if (!path) return nul ? fail_invalid(e) : fail(e, ENOMEM);
     int fd;
     if (create == 3) {
+        u64 k = temp_name_width(p, n);
+        if (k < 6) { free(path); return fail_invalid(e); }
         for (int tries = 0; tries < 100; tries++) {
-            if (fill_temp_name((u8 *)p, path, n, e) != 0) { free(path); return -1; }
+            if (fill_temp_name((u8 *)p, path, n, k, e) != 0) { free(path); return -1; }
 #ifdef _WIN32
             fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
