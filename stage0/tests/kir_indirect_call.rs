@@ -317,6 +317,87 @@ end t.main
     ),
 ];
 
+/// 組の中の関数値 (入れ子の組を返す位置・構造体の欄に置いた組) と、await をまたいで持つ署名の違う 2 つの
+/// `Result<関数値, E>` (中断の枠の補助関数 `ksn.res.put/get` が署名ごとに要る)。
+const WIDEN_CASES2: [(&str, &str, &str); 3] = [
+    (
+        "nested",
+        r#"fn t.pp() -> ((fn(i64) -> i64 uses [] panics may, i64), i64) uses [] panics never
+    ((t.add, 5i64), 1i64)
+end t.pp
+
+fn t.main() -> () uses [alloc, io.console] panics may
+    let (q, m) = t.pp()
+    let (_f, n) = q
+    t.show(n + m)
+end t.main
+"#,
+        "6\n",
+    ),
+    (
+        "tuplefield",
+        r#"type t.S
+    p: (fn(i64) -> i64 uses [] panics may, i64)
+end t.S
+
+fn t.main() -> () uses [alloc, io.console] panics may
+    let s = t.S {
+        p: (t.add, 5i64)
+    }
+    let (_f, n) = s.p
+    t.show(n)
+end t.main
+"#,
+        "5\n",
+    ),
+    (
+        "suspend",
+        r#"fn t.r1() -> Result<fn() -> u64 uses [] panics never, u64> uses [suspend] panics never
+    let r: Result<fn() -> u64 uses [] panics never, u64> = Ok(t.quiet)
+    std.task.yield_now()
+    r
+end t.r1
+
+fn t.r2() -> Result<fn() -> u64 uses [io.console] panics may, u64> uses [suspend] panics never
+    let r: Result<fn() -> u64 uses [io.console] panics may, u64> = Ok(t.loud)
+    std.task.yield_now()
+    r
+end t.r2
+
+fn t.go() -> () uses [alloc, io.console, suspend] panics may
+    let a = match t.r1() {
+        Ok(f) => f()
+        Err(e) => e
+    }
+    let b = match t.r2() {
+        Ok(f) => f()
+        Err(e) => e
+    }
+    let mut s = std.string.String.new()
+    s.push_u64(a + b).unwrap()
+    std.io.print_line(s.as_str()).unwrap()
+end t.go
+
+fn t.main() -> () uses [alloc, io.console, suspend] panics may
+    std.task.block_on(fn() -> () capture [] {
+        t.go()
+    })
+end t.main
+"#,
+        "loud\n3\n",
+    ),
+];
+
+#[test]
+fn fn_values_in_nested_tuples_struct_fields_and_suspended_results_run_on_every_engine() {
+    for (name, main, want) in WIDEN_CASES2 {
+        let src = format!("{}{}", main, WIDEN_PRELUDE);
+        let (code, out, err) = run_everywhere(&format!("icall_widen2_{}", name), &src);
+        assert_eq!((code, out.as_str()), (Some(0), want), "{}: {}", name, err);
+        assert!(!err.contains("skipped"), "{}: {}", name, err);
+    }
+}
+
 #[test]
 fn narrow_fn_items_in_wide_fn_value_positions_run_on_every_engine() {
     for (name, main, want) in WIDEN_CASES {

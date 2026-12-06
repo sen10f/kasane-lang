@@ -3009,8 +3009,10 @@ fn kir_own_linearity_agreement_floor() {
     eprintln!("kir own (unsound): checked {} agree {} kir_reject {}; correct code checked {} false positives {:?}", checked, agree, kir_reject, ok_checked, fps);
     assert!(fps.is_empty(), "KIR linearity false positives on correct code:\n{}", fps.join("\n"));
     // 下限 (現在値。下げない): 検査できた不正・一致・KIR の拒否・正しいコードの検査数。
-    assert!(checked >= 670, "KIR (own) checked only {} unsound programs", checked);
-    assert!(agree >= 587, "agreement dropped to {}", agree);
+    // checked 670 → 668・agree 587 → 585 (段 2a の EF8): unsound/fn_eff_value_reassign・fn_effects_nested_return は関数値で効果を洗う形で、
+    // KIR の署名の表がそれを下ろしの検査で拒むようになった (線形性を見る前に止まる。検査器も E4001・E4002 で拒む)。
+    assert!(checked >= 668, "KIR (own) checked only {} unsound programs", checked);
+    assert!(agree >= 585, "agreement dropped to {}", agree); // 587 → 585: 上と同じ 2 本 (どちらも線形性の誤りの無い一致だった)
     assert!(kir_reject >= 87, "KIR (own) rejects only {}", kir_reject);
     assert!(ok_checked >= 205, "only {} correct programs were checked by the KIR linearity", ok_checked);
 }

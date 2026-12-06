@@ -241,11 +241,11 @@ impl<'a> Lw<'a> {
     /// 組 (`(fn#a, i64)`) は欄の署名ごとに別の集成体なので、所有物を持たない組なら欄ごとに広げて `want` の組に組み直す。
     pub(super) fn coerce_fn(&mut self, v: VId, want: Ty) -> VId {
         if let (Ty::Agg(a), Ty::Agg(b)) = (self.vty(v), want) {
-            let (da, db) = (self.agg_def(a).kind.clone(), self.agg_def(b).kind.clone());
-            let (crate::kir::AggKind::Tuple(fa), crate::kir::AggKind::Tuple(fb)) = (da, db) else { return v };
-            if a == b || fa.len() != fb.len() || fa.iter().zip(&fb).any(|(x, y)| x.ty != y.ty) || super::coll::owns(self, want) {
+            // shortcut: 所有物を持つ組 ((fn, String) など) と Option の中の組は組み直さない (欄を移す drop の追跡が要る)、要る形が出たら足す。
+            if a == b || !self.tuple_fits(Ty::Agg(a), want) || super::coll::owns(self, want) {
                 return v;
             }
+            let (crate::kir::AggKind::Tuple(fa), crate::kir::AggKind::Tuple(fb)) = (self.agg_def(a).kind.clone(), self.agg_def(b).kind.clone()) else { return v };
             let fields = fa.iter().zip(&fb).map(|(x, y)| {
                 let f = self.emit(x.ty, Op::Field { a: v, off: x.off });
                 self.coerce_fn(f, y.ty)
@@ -268,7 +268,19 @@ impl<'a> Lw<'a> {
         self.emit(want, Op::Bitcast { src: Ty::FnPtr(a), a: v })
     }
 
-    /// 引数の値を、呼び先の引数の型に合わせる (参照の場合だけ)。
+    /// 組 `a` の欄が組 `b` の欄と同じ型か、どちらも組で再帰に同じ形 (関数値の署名だけが違う。入れ子の組も) か。
+    fn tuple_fits(&self, a: Ty, b: Ty) -> bool {
+        if a == b {
+            return true;
+        }
+        let (Ty::Agg(a), Ty::Agg(b)) = (a, b) else { return false };
+        match (&self.agg_def(a).kind, &self.agg_def(b).kind) {
+            (crate::kir::AggKind::Tuple(fa), crate::kir::AggKind::Tuple(fb)) => fa.len() == fb.len() && fa.iter().zip(fb).all(|(x, y)| self.tuple_fits(x.ty, y.ty)),
+            _ => false,
+        }
+    }
+
+    /// 引数の値を、呼び先の引数の型に合わせる (参照の場合と、関数値・関数値を含む組を広げる場合)。
     pub(super) fn coerce_args(&mut self, vs: Vec<VId>, pts: &[Ty]) -> Vec<VId> {
         let mut out = Vec::with_capacity(vs.len());
         for (v, pt) in vs.into_iter().zip(pts.iter().copied()) {
@@ -302,7 +314,7 @@ impl<'a> Lw<'a> {
                 // `&[T; N]` のローカル (ref<fat>) を `&[T]` の fat 値に調整する（参照を外す）。
                 Ty::Agg(tgt_ai) => match self.vty(v) {
                     Ty::Ref(_, Pointee::Agg(src_ai)) if tgt_ai == src_ai => self.emit(Ty::Agg(tgt_ai), Op::Load(v)),
-                    _ => v,
+                    _ => self.coerce_fn(v, pt),
                 },
                 _ => v,
             });
