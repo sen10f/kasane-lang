@@ -1900,6 +1900,16 @@ static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
 #define PUNLOCK() pthread_mutex_unlock(&plock)
 #endif
 
+/* spawn の子に既定で渡す環境の基本の組 (細分化 4.4。段 2a の EF13)。env_clear でないとき、親の環境のうちこの名前だけを
+ * 子に渡し、Command.env の分を当てる。env_clear は基本の組も消す。表は版つきで、build.rs がこの 2 行 (配列は 1 行に書く)
+ * から Rust の表 (effects.rs の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
+ * Windows の子は SystemRoot などが無いと Winsock や多くの道具が動かないので、Windows でだけ 2 つ目の組を足す。 */
+#define KSN_CHILD_ENV_VERSION 1
+static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM", NULL };
+#ifdef _WIN32
+static const char *const ksn_child_env_windows[] = { "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", NULL };
+#endif
+
 enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL };
 enum { IO_INHERIT = 0, IO_NULL, IO_PIPED };
 
@@ -2021,6 +2031,15 @@ void ksn_rt_sys_proc_cmd(i32 id, i32 sel, const u8 *a, u64 an, const u8 *b, u64 
 }
 
 #ifndef _WIN32
+/* `KEY=VALUE` の KEY が基本の組の名前か。 */
+static int child_env_base(const char *e) {
+    for (const char *const *b = ksn_child_env_base; *b; b++) {
+        size_t l = strlen(*b);
+        if (strncmp(e, *b, l) == 0 && e[l] == '=') return 1;
+    }
+    return 0;
+}
+
 /* 子の環境 (`KEY=VALUE` の NULL 終端配列)。`own` には新しく確保した文字列を足す。 */
 static char **build_env(pcmd *c, char ***own, u64 *nown) {
     u64 base = 0;
@@ -2030,7 +2049,7 @@ static char **build_env(pcmd *c, char ***own, u64 *nown) {
     *own = (char **)calloc(c->nenv + 1, sizeof(char *));
     *nown = 0;
     if (!ev || !*own) { free(ev); free(*own); *own = NULL; return NULL; }
-    if (!c->clear) for (u64 i = 0; i < base; i++) ev[n++] = environ[i];
+    if (!c->clear) for (u64 i = 0; i < base; i++) if (child_env_base(environ[i])) ev[n++] = environ[i];
     for (u64 i = 0; i < c->nenv; i++) {
         penv *x = &c->env[i];
         size_t kl = strlen(x->k);
@@ -2238,14 +2257,29 @@ static int quote_arg(wbuf *b, const wchar_t *a) {
 
 static int wenv_cmp(const void *x, const void *y) { return _wcsicmp(*(wchar_t *const *)x, *(wchar_t *const *)y); }
 
-/* 子の環境ブロック (UTF-16、`K=V\0...\0\0`)。親の環境 (clear でなければ) に c->env を当てる。名前は大文字小文字を区別しない。 */
+/* `K=V` の K が基本の組か Windows の組の名前か (大文字小文字を区別しない)。 */
+static int wchild_env_base(const wchar_t *e) {
+    const char *const *lists[2] = { ksn_child_env_base, ksn_child_env_windows };
+    for (int t = 0; t < 2; t++) for (const char *const *b = lists[t]; *b; b++) {
+        size_t l = strlen(*b), i = 0;
+        for (; i < l; i++) {
+            wchar_t ch = e[i];
+            if (ch >= L'a' && ch <= L'z') ch -= L'a' - L'A';
+            if (ch != (wchar_t)(unsigned char)(*b)[i]) break;
+        }
+        if (i == l && e[l] == L'=') return 1;
+    }
+    return 0;
+}
+
+/* 子の環境ブロック (UTF-16、`K=V\0...\0\0`)。親の環境の基本の組 (clear でなければ) に c->env を当てる。名前は大文字小文字を区別しない。 */
 static wchar_t *build_wenv(pcmd *c) {
     wchar_t **ent = NULL; u64 n = 0, cap = 0;
     wchar_t *base = c->clear ? NULL : GetEnvironmentStringsW();
     wchar_t **own = NULL; u64 nown = 0;
     int ok = 1;
 #define ADD(ptr) do { if (n == cap) { cap = cap ? cap * 2 : 64; wchar_t **t = (wchar_t **)realloc(ent, cap * sizeof *t); if (!t) { ok = 0; break; } ent = t; } ent[n++] = (ptr); } while (0)
-    if (base) for (wchar_t *q = base; *q && ok; q += wcslen(q) + 1) ADD(q);
+    if (base) for (wchar_t *q = base; *q && ok; q += wcslen(q) + 1) if (wchild_env_base(q)) ADD(q);
     own = (wchar_t **)calloc(c->nenv + 1, sizeof *own);
     if (!own) ok = 0;
     for (u64 i = 0; i < c->nenv && ok; i++) {

@@ -1,6 +1,6 @@
 // 検査: `ksn check` をパッケージ dir で走らせる。
-fn ksnc.build.check(ksn: &str, dir: &str) -> Result<(), ksnc.Failure> uses [alloc, io.console, process] panics never pub
-    let mut cmd = std.process.Command.new(ksn)
+fn ksnc.build.check(ksn: &str, dir: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, process] panics never pub
+    let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("check")
     cmd.current_dir(dir)
     let mut out = std.vec.Vec.new()
@@ -10,8 +10,8 @@ fn ksnc.build.check(ksn: &str, dir: &str) -> Result<(), ksnc.Failure> uses [allo
 end ksnc.build.check
 
 // 検査 (Rust 版) の出力を標準出力へ流す版 (`--stages=both` 用)。成功なら true。
-fn ksnc.build.check_show(ksn: &str, dir: &str) -> Result<bool, ksnc.Failure> uses [alloc, io.console, process] panics never pub
-    let mut cmd = std.process.Command.new(ksn)
+fn ksnc.build.check_show(ksn: &str, dir: &str) -> Result<bool, ksnc.Failure> uses [alloc, env, io.console, process] panics never pub
+    let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("check")
     cmd.current_dir(dir)
     let code = ksnc.tool.run_show(cmd, "")?
@@ -19,8 +19,8 @@ fn ksnc.build.check_show(ksn: &str, dir: &str) -> Result<bool, ksnc.Failure> use
 end ksnc.build.check_show
 
 // 整形 (Rust 版): `ksn fmt` (check なら `--check`) をパッケージ dir で走らせ、出力を流す。成功なら true。
-fn ksnc.build.fmt(ksn: &str, dir: &str, check: bool) -> Result<bool, ksnc.Failure> uses [alloc, io.console, process] panics never pub
-    let mut cmd = std.process.Command.new(ksn)
+fn ksnc.build.fmt(ksn: &str, dir: &str, check: bool) -> Result<bool, ksnc.Failure> uses [alloc, env, io.console, process] panics never pub
+    let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("fmt")
     if check {
         cmd.arg("--check")
@@ -52,7 +52,7 @@ fn ksnc.build.make(ksn: &str, root: &str, dir: &str, release: bool, target: &str
     let mut rm_err = std.vec.Vec.new()
     let rm_st = rm.output(&mut rm_out, &mut rm_err)?
     ksnc.tool.expect_ok("ksnc: ksnc-cache を消せない\n", rm_st.code, &rm_out, &rm_err)?
-    let mut cmd = std.process.Command.new(ksn)
+    let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("build")
     if release {
         cmd.arg("--release")

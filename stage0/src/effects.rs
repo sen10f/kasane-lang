@@ -10,6 +10,14 @@ use std::collections::BTreeSet;
 /// 今の葉の表の版。lock 版 4 の `effect_table` に書く (段 2b)。
 pub const EFFECT_TABLE_VERSION: u32 = 1;
 
+/// spawn の子に既定で渡す環境の基本の組 (細分化 4.4、段 2a の EF13)。`CHILD_ENV_VERSION`・`CHILD_ENV_BASE`・
+/// `CHILD_ENV_WINDOWS` (Windows でだけ足す組)。正本は sysrt.c の表で、build.rs が写す (Rust と C で同じ表)。
+#[allow(dead_code)]
+mod child_env {
+    include!(concat!(env!("OUT_DIR"), "/child_env.rs"));
+}
+pub use child_env::*;
+
 // 効果の名前の定数 (処理系の中で名前を直に書く所はこれを使う)。
 pub const ALLOC: &str = "alloc";
 pub const SUSPEND: &str = "suspend";

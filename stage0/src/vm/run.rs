@@ -1788,6 +1788,20 @@ fn anon_temp_file() -> std::io::Result<std::fs::File> {
     Ok(f)
 }
 
+/// 子の Command。親の環境は基本の組 (`effects::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
+/// `env_clear` は Rust の `Command::env_clear` で基本の組ごと消える。
+#[cfg(unix)]
+pub(crate) fn child_command(prog: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(prog);
+    c.env_clear();
+    for k in crate::effects::CHILD_ENV_BASE {
+        if let Some(v) = std::env::var_os(k) {
+            c.env(k, v);
+        }
+    }
+    c
+}
+
 /// `Child` (`{ pid, stdin, stdout, stderr }` の 4 つの i32、ないものは -1) の 16 バイト。
 fn child_bytes(v: [i32; 4]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
@@ -1817,7 +1831,7 @@ impl<'a> Vm<'a> {
                     let prog = fat(a[0])?;
                     let id = self.next_fd as u32 as u64;
                     self.next_fd += 1;
-                    self.cmds.insert(id as i32, Command::new(prog));
+                    self.cmds.insert(id as i32, child_command(&prog));
                     wr(d, id);
                 }
                 P::Arg => {

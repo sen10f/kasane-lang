@@ -41,7 +41,7 @@ fn ksnc.stage.build(stages: &str, ksn: &str, root: &str, dir: &str, release: boo
 end ksnc.stage.build
 
 // check: rust (既定) は従来どおり (前段の名前解決、その後 ksn check)。kasane は ksnc.kcheck.run。both は両方。
-fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, io.console, io.fs, process] panics may pub
+fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
     if stages == "rust" {
         ksnc.front.check(dir, std_dir)?
         ksnc.build.check(ksn, dir)?
@@ -76,7 +76,7 @@ fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result
 end ksnc.stage.check
 
 // fmt: rust (既定) は ksn fmt、kasane は ksnc.kfmt.run、both は両方を --check として並べる。
-fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, io.console, io.fs, process] panics may pub
+fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
     if stages == "rust" {
         if !ksnc.build.fmt(ksn, dir, check)? {
             return Err(ksnc.Failure.Diag)
