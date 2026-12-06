@@ -1747,6 +1747,21 @@ fn balanced(s: &str) -> bool {
     d == 0
 }
 
+/// 名前で始まり、括弧の外に空白の無い式 (名前・`.`・呼び出しの後置の連なり)。正規形は二項演算子の両側に空白を置くので、
+/// `s == m.get(k)` や `a || m.get(k)`・前置の `!`・`*` の式はここで外れる。
+fn postfix_chain(s: &str) -> bool {
+    let mut d = 0i32;
+    s.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        && s.chars().all(|c| {
+            match c {
+                '(' | '[' => d += 1,
+                ')' | ']' => d -= 1,
+                _ => {}
+            }
+            c != ' ' || d > 0
+        })
+}
+
 /// 段 1b の D3-2: E9041 のうち fix の行 (d3-unsupported.md の 83・84・124・147・149・198) の書き換え。形がその行に 1 つだけで、
 /// 書き換えた後の意味が同じと文面から確かめられるときだけ直す (それ以外は診断の書き換え先を人が当てる)。新しい名前は
 /// ファイルのどの名前とも重ならないように作る (fmt_hoist の `unique`)。
@@ -1838,7 +1853,7 @@ fn d3_fix(row: u32, file: &str, line: usize, lines: &[String]) -> Option<Fix> {
                 return None;
             }
             let c = Regex::new(r"^ *let (mut )?([a-z_][a-z0-9_]*)(: [^=]+)? = (.+)\.unwrap\(\)$").unwrap().captures(text)?;
-            if !balanced(&c[4]) {
+            if !balanced(&c[4]) || !postfix_chain(&c[4]) {
                 return None;
             }
             let xn = fresh(&format!("{}_value", &c[2]));
@@ -1905,5 +1920,10 @@ mod d3_fix_tests {
         let want = "    let v = match m.get(&1u32) {\n        Some(v_value) => v_value\n        None => core.panic.panic(\"called `Option::unwrap()` on a `None` value\")\n    }";
         assert_eq!(fix(198, src, 2).unwrap(), src.replace("    let v = m.get(&1u32).unwrap()", want));
         assert_eq!(fix(198, &src.replace("unwrap()\n", "unwrap().len() + w.unwrap()\n"), 2), None);
+        // 二項演算・前置の演算の中の unwrap は、式全体の match に括り出さない。
+        for pre in ["s == ", "a || ", "!", "*", "x + "] {
+            assert_eq!(fix(198, &src.replace("= m.get(", &format!("= {}m.get(", pre)), 2), None, "{}", pre);
+        }
+        assert!(fix(198, &src.replace("m.get(&1u32)", "m.f(a + 1u32).get(&1u32)"), 2).is_some());
     }
 }
