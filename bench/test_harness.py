@@ -103,6 +103,7 @@ class Mock(BaseHTTPRequestHandler):
 
 def run(args, out_dir, env_extra=None):
     env = dict(os.environ, TEST_NIM_KEY=KEY)
+    env.pop('KSN_1B', None)  # 段 1b の規則の切り替えは、試験が env_extra で渡したときだけ効かせる
     env.update(env_extra or {})
     r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'run_bench.py'), '--out-dir', out_dir,
                         '--retry-base', '0.05'] + args, capture_output=True, text=True, encoding='utf-8',
@@ -213,13 +214,25 @@ def main():
         check('in-order reference: pass, canonical true',
               res.get('final') == 'pass' and res['attempts'][0].get('canonical') is True
               and (s['first_answers'], s['first_canonical']) == (1, 1), res)
+        check('no KSN_1B: summary has no ksn_1b', s is not None and 'ksn_1b' not in s)
 
         # 8. 雛形 (fixture) のある FFI の課題: 一時パッケージに雛形を写し、依存 cmix の C を呼ぶ参照解が pass。
+        #    KSN_1B を付けた回は結果の JSON に ksn_1b が残る。
         SCENARIOS['ffi_tags'] = [ok(fence(ref('ffi_tags')))]
         out8 = os.path.join(td, 'r8')
-        r, s = run(['--base', base, '--docs', 'none', '--tasks', 'ffi_tags', '--repairs', '0'], out8)
+        r, s = run(['--base', base, '--docs', 'none', '--tasks', 'ffi_tags', '--repairs', '0'], out8, {'KSN_1B': 'divlit'})
         res = s['results'][0] if s else {}
         check('ffi task with fixture: reference passes', res.get('final') == 'pass', r.stdout + r.stderr)
+        check('KSN_1B: summary records ksn_1b', s is not None and s.get('ksn_1b') == 'divlit', s and s.get('ksn_1b'))
+
+        # 9. 段 1b の規則ごとのチートシートの文: 規則が無ければ今のチートシートのまま、規則ごとに入の文へ差し替わり、組み合わせても差し替わる。
+        import run_bench as rb  # noqa: E402
+        raw = open(os.path.join(ROOT, 'チートシート.md'), encoding='utf-8').read()
+        both = rb.sheet_for_rules(raw, tuple(rb.SHEET_1B))
+        check('sheet 1b: no rules leaves the cheat sheet as is', rb.sheet_for_rules(raw, ()) == raw)
+        check('sheet 1b: each rule swaps all its texts, alone and combined',
+              all(on in rb.sheet_for_rules(raw, (r,)) and on in both
+                  for r, pairs in rb.SHEET_1B.items() for off, on in pairs))
 
         # 7. --lang rust: 同じ課題を Rust で解かせる。誤答 (rustc が通らない) のあと参照解で pass。rustc が無ければ飛ばす。
         if shutil.which(os.environ.get('KSN_BENCH_RUSTC') or 'rustc') or os.environ.get('KSN_BENCH_RUST_EXEC'):

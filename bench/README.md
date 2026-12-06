@@ -91,6 +91,8 @@ taskset -c 0-9,12-31 python bench/run_bench.py --provider nim
 
 - `eval_files.py`, `verify_reference.py`: 保存済みの解・参照解の採点。
 - `run_selfdriven.py`: `claude -p` に `ksn` を回させる自走型。OpenAI 互換 API は使わないので、上のオプションは関係ない。
+- `rescore.py`: E1 の 1 回目の答案 (結果の JSON の `attempts[0].code`) を、LLM を呼ばずに今の ksn で段 1b の規則 (`KSN_1B`) の切と入で採点し直す (段 1b の 1bM)。結果は e1_csv.py が読む形の JSON (`rescore`・`ksn_1b` つき) で書き、規則ごとの pass@1 と残る診断の表を出す。使い方は先頭の説明。
+- `KSN_1B=<規則,…>` を付けて `run_bench.py` を回すと、チートシートの規則ごとの文 (`run_bench.SHEET_1B`) をその規則の入の文に差し替えて渡し、結果の JSON に `ksn_1b` を残す。付けなければ今のチートシートのまま。
 
 ## 課題の追加
 

@@ -329,10 +329,54 @@ def evaluate_rust(code, tests):
         return 'pass', '', [], None
 
 
-def build_docs(mode):
+# 段 1b の規則ごとのチートシートの文 (手順書 stage1bc-steps.md の 2.4 の 1bM)。環境の KSN_1B に規則があれば、(切の文, 入の文) の
+# 切の文 (チートシート.md の今の文そのもの) を入の文に差し替えて渡す。規則の外の部分は切と入で同じ。KSN_1B が無ければ何も変えない。
+# 同じ段落の規則どうしは重ならない断片に分けてあるので、どの組み合わせでも差し替えられる。規則を既定にするコミットで、
+# 入の文をチートシート.md (と英語版) に移してここから消す。
+SHEET_1B = {
+    'c2diag': [
+        ('正: `a.checked_add(b).ok_or(app.Error.Overflow)?`（巻き戻しを意図するときだけ `a.wrapping_add(b)`、打ち止めは `saturating_add`。',
+         '正: 直し方は関数の戻り値の型で 1 つに決まる。`Result<_, app.Error>` なら `a.checked_add(b).ok_or(app.Error.Overflow)?`、'
+         '`Option<_>` なら `match` で `None => return None`、それ以外は `panics may`（`saturating_*`・`wrapping_*` は打ち止め・巻き戻しで意味が違うので使わない。'),
+        ('`checked_add` / `checked_sub` / `checked_mul` などの `checked_*` に `ok_or(..)?`（または `match` で `Some/None` を扱う）を組み合わせ、'
+         '巻き戻しを意図するときだけ `wrapping_*`、上端・下端で打ち止める意図のときだけ `saturating_*` を使う。',
+         '直し方は関数の戻り値の型で 1 つに決まる（E4004 の診断も同じものを示す）: 戻り値が `Result<_, E>` なら '
+         '`a.checked_add(b).ok_or(<E の値>)?`（E が列挙型なら列挙子。例 `app.Error.Overflow`）、`Option<_>` なら `checked_*` を `match` で受けて '
+         '`None => return None`、それ以外は関数に `panics may` を宣言する。`/` `%` は `checked_div` / `checked_rem`、単項 `-` は `checked_neg`。'
+         '`saturating_*`（打ち止め）と `wrapping_*`（巻き戻し）は意味が違うので、その意図が無いなら使わない。'),
+    ],
+    'divlit': [
+        ('`/` `%` は `checked_div` / `checked_rem` か `panics may`）',
+         '`/` `%` は正の整数リテラルで割るなら（`x / 2u32`）そのまま書け、それ以外は `checked_div` / `checked_rem` か `panics may`）'),
+        ('`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。',
+         '`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。'
+         'ただし正の整数リテラルで割る `/` `%`（`x / 2u32`・`x % 8usize`）は panic しないので、そのまま書ける。'),
+    ],
+}
+
+
+def rules_1b():
+    """環境の KSN_1B (段 1b の規則の切り替え。ksn も同じ値を読む) の規則の組。"""
+    return tuple(r for r in os.environ.get('KSN_1B', '').split(',') if r)
+
+
+def sheet_for_rules(sheet, rules):
+    """チートシートの規則ごとの文を、rules に入っている規則だけ入の文に差し替える。切の文が今のチートシートに
+    ちょうど 1 つ無ければ止める (チートシートを直したのに表を直し忘れると、切と入が同じ測定になるため)。"""
+    for r in SHEET_1B:
+        if r not in rules:
+            continue
+        for off, on in SHEET_1B[r]:
+            if sheet.count(off) != 1:
+                raise ValueError(f'チートシート.md に規則 {r} の切の文がちょうど 1 つ無い: {off[:40]}')
+            sheet = sheet.replace(off, on)
+    return sheet
+
+
+def build_docs(mode, rules=()):
     if mode == 'none':
         return INTRO_NONE
-    sheet = open(os.path.join(ROOT, 'チートシート.md'), encoding='utf-8').read()
+    sheet = sheet_for_rules(open(os.path.join(ROOT, 'チートシート.md'), encoding='utf-8').read(), rules)
     example = open(os.path.join(ROOT, 'bench', 'example.ksnl'), encoding='utf-8').read()
     return (INTRO + '\n\n# チートシート\n\n' + sheet + '\n\n# 書き方の見本 (別の課題の src/bench.ksnl の全体。この形式で書くが、答案には含めない。src/bench.ksnl は空から書く)\n\n```kasane\n'
             + example + '```\n')
@@ -487,7 +531,7 @@ def main():
         assert st == 'pass', f'example.ksnl does not pass: {st}\n{out}'
 
     want = set(a.tasks.split(',')) if a.tasks else None
-    system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs)
+    system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs, rules_1b())
     # 雛形のある課題 (FFI の課題) は --tasks で名指ししたときだけ回す。E1 の比べ合わせの分母 (26 課題) を変えないため (手順書の 0F2)。
     tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture')]
     run_dir(a)  # 並列実行の前に作っておく
@@ -517,6 +561,8 @@ def main():
         'reasoning_tokens': sum(x.get('reasoning_tokens') or 0 for x in atts),
         'results': results,
     }
+    if os.environ.get('KSN_1B'):  # 段 1b の規則の切り替え (e1_csv.py の列 ksn_1b)。無いときは今までの JSON のまま
+        summary['ksn_1b'] = os.environ['KSN_1B']
     os.makedirs(a.out_dir, exist_ok=True)
     name = time.strftime('%Y%m%d-%H%M%S') + f"-{a.docs}{('-' + a.tag) if a.tag else ''}.json"
     path = os.path.join(a.out_dir, name)
