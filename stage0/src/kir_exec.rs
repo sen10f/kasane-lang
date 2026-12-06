@@ -260,7 +260,7 @@ impl ByteMem {
         let u = u128::from_le_bytes(buf) as i128;
         Ok(match ty {
             Ty::Bool => (u != 0) as i128,
-            Ty::Ptr => u,
+            Ty::Ptr | Ty::FnPtr(_) => u,
             // `Option` / `Result` はタグのビットが 64 ビット目以降にもありうるので `wrap` しない。
             Ty::Opt(_) | Ty::Res(..) => u,
             _ => ty.wrap(u),
@@ -405,7 +405,7 @@ impl ByteMem {
 fn width(aggs: &[crate::kir::AggDef], ty: Ty) -> usize {
     match ty {
         Ty::Bool => 1,
-        Ty::Ptr => 8,
+        Ty::Ptr | Ty::FnPtr(_) => 8,
         // `Option` / `Result` は枠の幅 (`size_of`: 8 の倍数に広げたもの)。タグのビットを含む。
         Ty::Opt(_) | Ty::Res(..) => crate::kir::size_of(aggs, ty) as usize,
         t => (t.bits() / 8) as usize,

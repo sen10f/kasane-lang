@@ -90,7 +90,7 @@ impl Gen<'_> {
     fn slot_size(&self, t: Ty) -> Result<u32, String> {
         Ok(match t {
             Ty::Unit => 0,
-            Ty::Ref(..) | Ty::Ptr => 8,
+            Ty::Ref(..) | Ty::Ptr | Ty::FnPtr(_) => 8,
             Ty::Agg(_) | Ty::Opt(_) => kir::size_of(self.aggs, t),
             // `Result` は枠の中ではタグ (1 バイト、0 = Ok) と、Ok / Err の 2 つのペイロードの欄に分ける (`res_helpers`)。
             Ty::Res(p, e) => res_layout(self.aggs, p.ty(), e.ty())?.1,
@@ -106,7 +106,7 @@ fn res_layout(aggs: &[AggDef], t: Ty, e: Ty) -> Result<(u32, u32), String> {
     let slot = |x: Ty| -> Result<u32, String> {
         Ok(match x {
             Ty::Unit => 0,
-            Ty::Ref(..) | Ty::Ptr => 8,
+            Ty::Ref(..) | Ty::Ptr | Ty::FnPtr(_) => 8,
             Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..) => kir::size_of(aggs, x),
             _ if kir::memable(x) => kir::size_of(aggs, x),
             _ => return Err(format!("中断をまたぐ値の型 {} は枠に置けない", kir::fmt_ty(x))),
@@ -1001,7 +1001,7 @@ end t.main
         let funcs = exec_funcs(&[]).expect("実行器が読める");
         let mut gen: Vec<String> = funcs.iter().map(|f| f.key.clone()).collect();
         gen.sort();
-        let m = Module { funcs, aggs: vec![], depth: 0, gen };
+        let m = Module { funcs, aggs: vec![], depth: 0, gen, sigs: vec![] };
         let bad = kir::verify_module(&m);
         assert!(bad.is_empty(), "{:?}", bad);
     }

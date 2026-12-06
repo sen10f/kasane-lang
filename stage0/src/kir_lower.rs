@@ -830,7 +830,7 @@ impl<'a> Lw<'a> {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
                 }
-                _ => v,
+                _ => self.coerce_fn(v, ret),
             };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
@@ -1103,7 +1103,8 @@ impl<'a> Lw<'a> {
         // 関数の項目を値として使う (`fn(..)` 型の位置): その関数のアドレス。
         if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn, id: None, .. })) {
             if let Some(coll::Kind::Closure { key, .. }) = coll::fn_item_kind(self, e) {
-                return Ok(self.emit(Ty::Ptr, Op::FnAddr { callee: key }));
+                let t = coll::fn_item_ty(self, &key);
+                return Ok(self.emit(t, Op::FnAddr { callee: key }));
             }
         }
         if segs.len() == 1 {
@@ -1826,8 +1827,9 @@ impl<'a> Lw<'a> {
             return self.err(line, "関数値の引数の個数が違う");
         }
         let Some(fv) = self.expr(&f[0])? else { return Ok(None) };
-        if self.vty(fv) != Ty::Ptr {
-            return self.err(line, "関数値の呼び出し: 値が関数のアドレス (ptr) でない");
+        // 効果は値の型の署名 (`fn#`) が持つ。呼び出しの位置の型の効果と同じ署名でなければ下ろさない (署名で照らす前提が崩れる)。
+        if self.vty(fv) != self.aggs.borrow_mut().fn_ty(eff) {
+            return self.err(line, "関数値の呼び出し: 値の型が呼び出しの位置の関数値の型 (fn#) と違う");
         }
         let mut vs = vec![];
         for a in &args {
@@ -1849,11 +1851,7 @@ impl<'a> Lw<'a> {
                 return self.err(line, "関数値の引数の型が合わない");
             }
         }
-        let (uses, may) = match &eff.0 {
-            Some(i) => (i.uses.clone(), i.may.unwrap_or(true)),
-            None => (vec![], true),
-        };
-        Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs, uses, may })))
+        Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs })))
     }
 
     pub(super) fn call_def(&mut self, e: &V, di: usize, args: &[V], line: usize) -> LR<Option<VId>> {
@@ -2184,7 +2182,7 @@ impl<'a> Lw<'a> {
                 coll::move_guard(self, &name, moved);
                 coll::after_let(self, &name, &f[3])?;
                 // `let mut g = t.f`: 代入されうる関数値は、静的な種類ではなくアドレスを持つ局所にする。
-                if matches!(f.get(1), Some(V::B(true))) && t == Ty::Ptr && coll::is_fn_item(self, &f[3]) {
+                if matches!(f.get(1), Some(V::B(true))) && matches!(t, Ty::FnPtr(_)) && coll::is_fn_item(self, &f[3]) {
                     if let (Some(sl), Some(ft @ Src::Closure { .. })) = (self.lookup(&name), coll::table_ty(self, &f[3])) {
                         self.coll.kinds.remove(&sl);
                         self.coll.fnptr_tys.insert(sl, ft);
@@ -2426,6 +2424,7 @@ impl<'a> Lw<'a> {
                 None => return Ok(None),
             }
         };
+        let v = self.coerce_fn(v, self.ret);
         if self.vty(v) != self.ret {
             return self.err(line, format!("return の値の型が戻り値の型と違う ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(self.ret)));
         }
@@ -2886,7 +2885,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone() };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -2956,7 +2955,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, gen };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone() };
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }

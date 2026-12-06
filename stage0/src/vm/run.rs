@@ -389,7 +389,7 @@ impl<'a> Vm<'a> {
                     si += 1;
                     sse[si - 1] & if *t == Ty::F32 { 0xffff_ffff } else { u64::MAX }
                 }
-                Ty::Ptr => {
+                Ty::Ptr | Ty::FnPtr(_) => {
                     gi += 1;
                     gp[gi - 1]
                 }

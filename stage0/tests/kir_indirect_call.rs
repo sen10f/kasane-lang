@@ -94,6 +94,22 @@ fn the_kir_has_fnaddr_and_calli() {
     assert!(text(&o.stdout).contains("= fnaddr t.add"), "{}", text(&o.stdout));
 }
 
+/// 段 2a の EF8: 関数値の型は効果つきの署名 (`fn#`) を持ち、`calli` は注釈ではなく値の型の署名で照らす。宣言の狭い関数を広い
+/// 関数値の型の欄に入れる所は署名を広げる `bitcast` になる。
+#[test]
+fn fn_values_carry_their_signature_in_the_kir() {
+    let src = BASIC.replace("    f: fn(i32) -> i32 uses [] panics never\n", "    f: fn(i32) -> i32 uses [] panics may\n").replace("fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never", "fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics may").replace("fn t.calc() -> i32 uses [] panics never", "fn t.calc() -> i32 uses [] panics may");
+    let t = Tmp::new_strict("icall_sig", &src);
+    let o = run(&["kir", "t.calc"], &t.0);
+    let s = text(&o.stdout);
+    assert!(s.contains(" uses[] never\n") && s.contains(" uses[] may\n"), "{}{}", s, text(&o.stderr));
+    assert!(s.contains("= fnaddr t.add") && s.contains("= bitcast.fn#"), "{}", s);
+    let o = run(&["kir", "t.apply"], &t.0);
+    assert!(text(&o.stdout).contains("= calli %") && !text(&o.stdout).contains(") uses["), "{}", text(&o.stdout));
+    let (code, out, _) = run_everywhere("icall_sig_run", &src);
+    assert_eq!((code, out.as_str()), (Some(30), "applied\n"));
+}
+
 #[test]
 fn deep_recursion_through_a_fn_pointer_just_below_the_limit_runs() {
     let (code, out, err) = run_everywhere("icall_deep_ok", &deep(LIMIT - 2));
