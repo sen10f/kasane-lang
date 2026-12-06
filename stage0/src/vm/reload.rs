@@ -54,7 +54,15 @@ impl<'a> Vm<'a> {
         }
         let Some((p, user)) = last else { return };
         let entry = h.entry.clone();
-        let lo = kir_lower::lower_program_lazy(&p, &user, &entry);
+        // 下ろしの処理系の不具合 (E9065 の panic) で実行中のプログラムを落とさない: panic の文面 (panic の hook が stderr に出す) を報告にして古いコードのまま続ける。
+        let lo = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kir_lower::lower_program_lazy(&p, &user, &entry))) {
+            Ok(lo) => lo,
+            Err(_) => {
+                self.flush();
+                eprintln!("hot reload: internal error while lowering (kept old code)");
+                return;
+            }
+        };
         let r = super::prepare(&lo, &entry);
         self.flush();
         match r {
