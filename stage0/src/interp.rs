@@ -105,13 +105,12 @@ pub struct Interp {
 
 pub const DEADLOCK_JOIN: &str = "deadlock: a thread waits for itself, or two threads wait for each other (the interpreter runs each thread to completion and cannot suspend one)";
 pub const DEADLOCK_LOCK: &str = "deadlock: lock() on a Mutex that another thread holds, and every live thread is waiting";
-pub const DEADLOCK_RECV: &str = "deadlock: recv() on an empty channel whose Sender is still alive, and no other thread can run \
-(native threads would block here forever; or the program needs a back-and-forth with a thread that is waiting on this one, which the \
-single-threaded interpreter cannot schedule. Drop the Sender when done sending)";
+// 全員待ちの文言は書き出しの上限 (256 バイト。diag.rs) に収め、後ろの直し方の案内が切れないようにする (rt_semantics.rs で固定)。
+pub const DEADLOCK_RECV: &str =
+    "deadlock: recv() on an empty channel whose Sender is still alive, and no other thread can run. Drop the Sender when done sending";
 
-pub const DEADLOCK_SEND: &str = "deadlock: send() on a full channel whose Receiver is still alive, and no other thread can run \
-(native threads would block here forever; or the program needs a back-and-forth with a thread that is waiting on this one, which the \
-single-threaded interpreter cannot schedule. Receive before sending more, or give the channel a larger capacity)";
+pub const DEADLOCK_SEND: &str = "deadlock: send() on a full channel whose Receiver is still alive, and no other thread can run. \
+Receive before sending more, or give the channel a larger capacity";
 
 pub(crate) fn unhex(s: &str) -> String {
     let bytes: Vec<u8> = (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap_or(0)).collect();

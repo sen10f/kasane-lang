@@ -1,0 +1,13 @@
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+    std.io.print_line("start")?
+    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
+    let (tx, rx) = match made {
+        Ok(p) => p
+        Err(_e) => core.panic.panic("channel failed")
+    }
+    let a = tx.send(1u32)
+    let b = tx.send(2u32)
+    core.check.eq(a is Ok(_) && b is Ok(_), true)
+    core.mem.drop(rx)
+    Ok(())
+end t.main

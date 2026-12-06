@@ -290,6 +290,24 @@ fn remainder_by_zero_panics_with_the_same_message_in_every_engine() {
     }
 }
 
+/// 全員待ちの deadlock の文言は、書き出しの上限 (256 バイト) で切れずに直し方の案内まで出る (3 つの実行系で同じ)。
+#[test]
+fn deadlock_messages_fit_the_cap_with_the_hint_in_every_engine() {
+    let cases = [
+        ("deadlock_recv", "panic: deadlock: recv() on an empty channel whose Sender is still alive, and no other thread can run. Drop the Sender when done sending"),
+        ("deadlock_send", "panic: deadlock: send() on a full channel whose Receiver is still alive, and no other thread can run. Receive before sending more, or give the channel a larger capacity"),
+    ];
+    for (name, line) in cases {
+        assert!(line.len() - "panic: ".len() <= 256, "{}", name);
+        let t = pkg(name);
+        for (engine, mut c) in all3(&t) {
+            let r = c.output().unwrap();
+            assert_eq!(r.status.code(), Some(101), "{} ({}): {}", name, engine, text(&r.stderr));
+            assert_eq!(diag_lines(&r), vec![line.to_string()], "{} ({})", name, engine);
+        }
+    }
+}
+
 #[test]
 fn only_the_first_of_two_thread_panics_is_written() {
     // 2 つのスレッドが panic しても、書く診断は 1 件。2 件目が書かれるなら固定の 1 行 (ネイティブは先に書き始めたスレッドが勝つ)。
