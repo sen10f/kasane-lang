@@ -403,11 +403,13 @@ pub(crate) fn panics_shown(p: &str) -> String {
     if p.starts_with("P$") || p == "never" { "`panics never`".into() } else { format!("`panics {}` (`{}` may be instantiated as `never`)", p, p) }
 }
 
+/// 宣言 `caller` が効果 `eff` を覆うか。効果変数はいつも覆われるとみなす (変数の実体は呼び出し側で照らす)。
+/// 名前の包含は効果の表 (effects.rs) が決める。
 pub(crate) fn covers(caller: &[String], eff: &str) -> bool {
-    if eff.chars().next().map_or(false, |c| c.is_uppercase()) {
+    if is_effect_var(eff) {
         return true;
     }
-    caller.iter().any(|c| eff == c || eff.starts_with(&format!("{}.", c)))
+    crate::effects::covers(caller, eff)
 }
 
 /// 式の中の明示型引数 (`f::<..>` の各実引数) の種別 (4.3)。
@@ -745,7 +747,7 @@ impl<'a> Checker<'a> {
         // 利用者の定義が同じ鍵を取ると生成の補助と重なるので、重複の定義として止める (F3c)。
         for &i in &user {
             let d = self.def(i);
-            if d.kw != "fn" || !d.generics.is_empty() || !d.uses.iter().any(|u| u == "suspend") {
+            if d.kw != "fn" || !d.generics.is_empty() || !d.uses.iter().any(|u| u == crate::effects::SUSPEND) {
                 continue;
             }
             let name = d.name.clone();
@@ -5421,7 +5423,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         // `std.task.yield_now` は葉の中断点 (枠を作らない)。取り消しの検査では、枠を作る呼び出しだけを数える。
-        let susp = |i: usize| self.def(i).uses.iter().any(|u| u == "suspend") && !matches!(self.def(i).name.as_str(), "std.task.yield_now");
+        let susp = |i: usize| self.def(i).uses.iter().any(|u| u == crate::effects::SUSPEND) && !matches!(self.def(i).name.as_str(), "std.task.yield_now");
         match r.target {
             Target::Fn(i) | Target::Sig(i) => Some((self.def(i).name.clone(), susp(i))),
             Target::Native(n) => Some((n, false)),

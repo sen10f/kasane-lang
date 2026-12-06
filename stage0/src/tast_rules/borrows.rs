@@ -1341,7 +1341,7 @@ impl<'a> Walker<'a> {
         // 中断点なら印を立てる: 直接の `uses [suspend]` の呼び先に加え、型検査が効果の実体化から
         // 中断点と決めた呼び出し (クロージャ・`Fn` 境界越し) も含む (types.rs の susp_lines)。
         let may_suspend = self.susp.contains(&(self.di, e.line))
-            || cands.iter().any(|&i| self.p.defs[i].uses.iter().any(|u| u == "suspend"));
+            || cands.iter().any(|&i| self.p.defs[i].uses.iter().any(|u| u == crate::effects::SUSPEND));
         if may_suspend {
             self.cfg.emit(Ev::Suspend { line: e.line });
         } else if self.susp_var.contains(&(self.di, e.line)) {

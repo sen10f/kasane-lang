@@ -205,6 +205,7 @@ ksn refs app.net.parse_header
 ### 3.8 外部関数と生ポインタ（`unsafe` 許可モジュールのみ）
 
 - 外部関数宣言は1行: `extern app.sys.getpid() -> i32 link "c:getpid"`。C ABIのみ。呼び出しは `unsafe` ブロック内でのみ可能。
+- 外部関数の効果の欄: 戻り値の型の後、`link` の前に `uses [..] panics ..` を書ける（`extern app.sys.now(out: *mut i64) -> i64 uses [time] panics never link "c:time"`）。欄を書いた extern は、C の側が何をするかの申告として普通の関数と同じく扱い、呼び出し元の `uses`・`panics` はこの宣言を覆わなければならない（E4001・E4002。宣言と本体の完全一致（E4025）もこの宣言から求める）。欄の無い extern は今のところ受け付け、呼び出し元の効果の完全一致の検査は黙る。欄を必須にする（欄の無い extern を E4034 にする。`ksn fix` は葉を選べないので埋めない）のは効果の 22 葉への移行と同じ回である。
 - `link` は `"<ライブラリ>:記号"` と書く（区切りは最後の `:`）。ライブラリは論理名 `c`（libc）・`m`（libm）か、宣言したパッケージの `kasane.toml` の `[native]` に挙げた名前（`static` のアーカイブ `native/libfoo.a` なら `foo`、`dynamic` の名前）だけ。ライブラリの無い `link "記号"` はE1031、パス（`./libfoo.so`・`/usr/lib/..`）・ファイル名（`libc.so.6`・`libfoo.so`）・`[native]` に無い名前はE1032。例外は wasm32 の `env:`（JS の import。7.2）と Windows の `msvcrt`、および標準ライブラリのファイル。記号が `ksn_rt_` で始まる `link` は処理系専用でE1030（ライブラリを添えても同じ）。`link` を省いた形は、記号が FQN の末尾名の、ライブラリの無い extern である。
 - `extern` の関数と `core.ptr` の関数は値として扱わない。呼び出しの関数位置（`t.getpid()`）にしか書けず、値としての参照（`let f = t.getpid`、フィールドへの代入、引数・戻り値・クロージャの捕捉、`if let` の束縛）は `unsafe` の中でも外でもE5003（2026-11-15 の決定。9 章）。C へ渡すコールバックは、Kasane の関数かクロージャ式を実引数に書くので（下記）対象外。
 - 生ポインタ `*const T` / `*mut T` は `unsafe` 許可モジュール（3.5）のみで使え、デリファレンスとポインタ算術は `unsafe` ブロック内に限る。

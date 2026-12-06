@@ -680,7 +680,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         Func {
             fqn: format!("{}.new", f.fqn),
             key: format!("{}.new", f.key),
-            uses: vec!["alloc".into()],
+            uses: vec![crate::effects::ALLOC.into()],
             may_panic: false,
             stack: None,
             ret: Ty::Ptr,
@@ -690,8 +690,8 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         }
     };
     let mut uses = f.uses.clone();
-    if !uses.iter().any(|u| u == "alloc") {
-        uses.push("alloc".into());
+    if !uses.iter().any(|u| u == crate::effects::ALLOC) {
+        uses.push(crate::effects::ALLOC.into());
         uses.sort();
     }
     let poll_fn = Func {
@@ -793,10 +793,10 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
 /// 戻り値は、変換を通した関数の列と、変換できなかった関数 (鍵と理由)。
 pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
-    let susp: HashMap<String, (Vec<String>, bool)> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == "suspend")).map(|f| (f.key.clone(), (f.uses.clone(), f.may_panic))).collect();
+    let susp: HashMap<String, (Vec<String>, bool)> = m.funcs.iter().filter(|f| f.uses.iter().any(|u| u == crate::effects::SUSPEND)).map(|f| (f.key.clone(), (f.uses.clone(), f.may_panic))).collect();
     let task_keys: HashSet<&str> = tasks.iter().map(|s| s.as_str()).collect();
     let targets = |f: &Func| -> bool {
-        let is_susp = f.uses.iter().any(|u| u == "suspend");
+        let is_susp = f.uses.iter().any(|u| u == crate::effects::SUSPEND);
         let is_task = task_keys.contains(f.key.as_str());
         !f.key.starts_with("ksn.task.") && (is_susp || is_task)
     };
@@ -833,7 +833,7 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
     let mut out = Vec::with_capacity(m.funcs.len());
     let mut fails = vec![];
     for f in std::mem::take(&mut m.funcs) {
-        let is_susp = f.uses.iter().any(|u| u == "suspend");
+        let is_susp = f.uses.iter().any(|u| u == crate::effects::SUSPEND);
         if !targets(&f) {
             out.push(f);
             continue;

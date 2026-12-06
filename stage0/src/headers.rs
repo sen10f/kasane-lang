@@ -235,6 +235,13 @@ fn extern_header(p: &mut Parser) -> R<String> {
     p.expect_op(")")?;
     p.expect_op("->")?;
     let ret = p.ty()?;
+    // 効果の欄 (段 2a の EF10) は、あるときだけ dump に足す (欄の無い extern の dump は今と同じ)。
+    let mut eff = None;
+    if p.accept_kw("uses") {
+        let u = p.effect_set()?;
+        p.expect_kw("panics")?;
+        eff = Some((u, p.panic_val()?));
+    }
     let mut link = V::Nil;
     if p.accept_kw("link") {
         let c = p.cur().clone();
@@ -246,6 +253,11 @@ fn extern_header(p: &mut Parser) -> R<String> {
     out.truncate(out.len() - 1);
     out.push(' ');
     out.push_str(&link.dump());
+    if let Some((u, pv)) = eff {
+        out.push(' ');
+        out.push_str(&u.dump());
+        out.push_str(&format!(" {:?}", pv));
+    }
     out.push(')');
     Ok(out)
 }

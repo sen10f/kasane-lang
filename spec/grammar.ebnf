@@ -46,7 +46,7 @@ test_def      = lead , "test" , fqn , NL , body , "end" , fqn , NL ;
 const_def     = lead , "const" , fqn , ":" , type , "=" , expr , [ "pub" ] , NL ;
 static_def    = lead , "static" , fqn , ":" , type , "=" , expr , [ "pub" ] , NL ;
 extern_def    = lead , "extern" , fqn , "(" , [ params ] , ")" , "->" , type ,
-                [ "link" , string ] , NL ;
+                [ uses_attr , panics_attr ] , [ "link" , string ] , NL ;   (* 効果の欄: 段 2a の EF10。既定で必須にするのは EF4 *)
 doc           = { "///" , text , NL } ;
 lead          = { comment , NL } , doc ;                          (* 定義の直前: 独立行 // コメント → /// ドキュメント (どちらも省略可)。impl_line には付けない *)
 

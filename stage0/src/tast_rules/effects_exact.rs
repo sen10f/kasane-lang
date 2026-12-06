@@ -17,11 +17,10 @@ use crate::program::{Def, Program};
 use crate::tast::{Callee, TExpr, TKind, Tast};
 use crate::types::Ty;
 
-/// 階層で包含される要素 (io と io.fs) は広い方だけを残す。
+/// 階層で包含される要素 (io と io.fs) は広い方だけを残す (効果の表の約め。効果変数は先に外す)。
 fn reduce(v: &[String]) -> Vec<String> {
-    let s: BTreeSet<String> = v.iter().filter(|e| !is_effect_var(e)).cloned().collect();
-    let all: Vec<String> = s.iter().cloned().collect();
-    all.iter().filter(|e| !all.iter().any(|o| o != *e && covers(&[o.clone()], e))).cloned().collect()
+    let s: Vec<String> = v.iter().filter(|e| !is_effect_var(e)).cloned().collect();
+    crate::effects::reduce(&s)
 }
 
 pub fn header(uses: &[String], may: bool) -> String {
@@ -118,7 +117,8 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 Some(Callee::Def(ci)) => {
                     let c = &p.defs[*ci];
                     // `extern` (C の関数) の効果は C 側にあり、本体からは分からない。それを呼ぶ関数 (FFI の包み) の宣言は表明として信じる。
-                    if c.kw == "extern" {
+                    // 効果の欄 (`uses .. panics ..`。段 2a の EF10) を書いた extern は、宣言の効果を普通の呼び出しと同じく推移させる。
+                    if c.kw == "extern" && c.panics.is_none() {
                         a.uncertain.insert("extern");
                         a.why = format!("extern {} line {}", c.name, e.line);
                     }
@@ -297,6 +297,10 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             "`uses`"
         };
         out.push(mk("E4025", format!("{}: declared `{}` but the body has `{}` ({} must be exactly the body's effects, not wider); write `{}`", d.name, have, want, why, want)));
+    }
+    // 段 2a の影 (`KSN_2A=shadow`): 版 2 の葉の推論の行を stderr に出すだけで、診断は変えない (leaves_v2.rs)。
+    if crate::rule2a::shadow() {
+        crate::leaves_v2::shadow(p, user, tast);
     }
     out
 }

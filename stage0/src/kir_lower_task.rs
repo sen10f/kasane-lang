@@ -74,7 +74,7 @@ pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     let mut f = b.build(&format!("{}{}", thr::SITE, WORKER_KEY), &[], Ty::Unit);
     super::mark_gen(&f.key);
     // 本当の効果は `ksn.task.worker_main` の見出し (kir_suspend_exec.kir) の uses と同じ。
-    f.uses = vec!["alloc".to_string()];
+    f.uses = vec![crate::effects::ALLOC.to_string()];
     f.may_panic = true;
     ok.push((f, BTreeSet::from([ks::WORKER.to_string()])));
 }

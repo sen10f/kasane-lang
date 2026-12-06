@@ -45,10 +45,10 @@ pub const AXIOMS: &[Axiom] = &[
     ax!("ksn.ptr.check_read", [P, U], Ty::Unit, "315481df2db76c1b0186f0a6e0d077a0eb0bd1f27d60d5e8d4379f1144f918d1", [], NULL_CHECK),
     ax!("ksn.ptr.check_write", [P, U], Ty::Unit, "0a38932f35c940225eaf0bdd61470b1d2fea27efbe35f1962590c9b2888b03b6", [], NULL_CHECK),
     ax!("ksn.ptr.pin", [P, U], Ty::Unit, "3368db37c865dda74f938a7591b9c3c5569f0066bed6d5e2215af0cd15a749f1", [], Panics::Never),
-    ax!("ksn.thr.new", [], U, "f11d98c6779bbbf9566e718ccdbddbe50ffbdcf61888fee73165a12789f85772", ["alloc"], TABLE_FULL),
+    ax!("ksn.thr.new", [], U, "f11d98c6779bbbf9566e718ccdbddbe50ffbdcf61888fee73165a12789f85772", [crate::effects::ALLOC], TABLE_FULL),
     ax!("ksn.thr.release", [U], Ty::Unit, "9388f2d9927a282bf77c30bd166bad61030ab6aa881a19c2d027bcd0a3461229", [], Panics::Never),
     ax!("ksn.thr.ent", [U], P, "d507b8f55872a173e12ebc340ef3d79172408a3350a4bdd17661ff1db273be8d", [], Panics::Never),
-    ax!("ksn.thr.start", [U], Ty::U8, "7a4d709293afec26fe3a9e72a1837bb13bdf26108fecc29a0b3fc110ce43f5d9", ["thread"], Panics::Never),
+    ax!("ksn.thr.start", [U], Ty::U8, "7a4d709293afec26fe3a9e72a1837bb13bdf26108fecc29a0b3fc110ce43f5d9", [crate::effects::THREAD], Panics::Never),
     ax!("ksn.thr.has_pending", [], Ty::Bool, "1545241ab1abeefa976fd90a905872e336c189013ce38648718106f095d5fd7e", [], Panics::Never),
     ax!("ksn.thr.lock", [], Ty::Unit, "b3def99f8c33835c6505a5692fc00c68d42d76fe3525f0d7e13595aa02bfd0f2", [], Panics::Never),
     ax!("ksn.thr.unlock", [], Ty::Unit, "b918b158ad8fd54c830fd63e62157ac478dd7e5ae14a75cfe92b91f7112ac4b4", [], Panics::Never),
@@ -68,7 +68,7 @@ pub const AXIOMS: &[Axiom] = &[
     ax!("ksn.chan.rt.st16", [P, U], Ty::Unit, "4b9f30ab64b38ed9002a8262210219627027f215398fcb5f0714111e135dc952", [], Panics::Never),
     ax!("ksn.chan.rt.st32", [P, U], Ty::Unit, "82bb6b1ead25d26f7ee30b89957cf7e251de9a6c3426649b29e4c39fe9f7b613", [], Panics::Never),
     ax!("ksn.chan.rt.st40", [P, U], Ty::Unit, "f685211be9ac1195a350e66aa41be3ea772596f489fbb5070ab79bd0ca4bec88", [], Panics::Never),
-    ax!("ksn.chan.grow", [P, U], Ty::Unit, "b26182e90ddc10615d852948461abee87dadbb54d2271b4b5a91131e0e6dee80", ["alloc"], Panics::Never),
+    ax!("ksn.chan.grow", [P, U], Ty::Unit, "b26182e90ddc10615d852948461abee87dadbb54d2271b4b5a91131e0e6dee80", [crate::effects::ALLOC], Panics::Never),
     ax!("ksn.chan.free", [P], Ty::Unit, "66d74dcaf04f9c2a020cb5d3d3767f43bfe840f319ef8dc70c914201838bf1d7", [], Panics::Never),
     ax!("ksn.atm.load.u8", [P], Ty::U8, "3b00b554b702ead764b0de78ea90ad436291224542fd2da96f4b53aa5fb1c068", [], Panics::Never),
     ax!("ksn.atm.load.u64", [P], Ty::U64, "17315358f6217661cbc05f832304302416cfcf1d39ef4eb491c72c44991fd274", [], Panics::Never),
@@ -92,6 +92,21 @@ pub const USES_PREMISE: &[(&str, &str)] = &[(
     "ksn.chan.grow",
     "通路の伸長は std.sync.channel (uses [alloc]) で受けた割り当て器を使う。std.sync.Sender.send の宣言 (uses [thread]) は alloc を申告しない",
 )];
+
+/// 版 2 で `state` を求める行 (段 2a の EF3。細分化 5.4: Atomic の操作・ロック・通路の送受が共有の可変状態の操作)。
+/// 解放・初期化・通路の中の書き込みと伸長・free は、ロックの中で行うか後始末なので葉を足さない。
+const STATE_V2: &[&str] = &["ksn.thr.mlock", "ksn.thr.rwrd", "ksn.thr.rwwr", "ksn.chan.rt.lock"];
+
+/// 公理の行の uses の、効果の表の版 `ver` の列。版 1 は表の `uses` そのもの。版 2 は `ksn.atm.*` とロック・通路の
+/// 取得の行が `state`、ほかは版 1 の名前をそのまま (alloc・thread は版 2 でも葉)。既定にするのは EF4。
+pub fn uses_at(a: &Axiom, ver: u32) -> Vec<&'static str> {
+    if ver >= 2 && (a.key.starts_with("ksn.atm.") || STATE_V2.contains(&a.key)) {
+        let mut u: Vec<&'static str> = a.uses.to_vec();
+        u.push(crate::effects::STATE);
+        return u;
+    }
+    a.uses.to_vec()
+}
 
 pub fn uses_premise(key: &str) -> bool {
     USES_PREMISE.iter().any(|(k, _)| *k == key)
@@ -132,4 +147,27 @@ pub fn check(f: &Func) -> Result<(), String> {
         return Err(format!("{} の uses・panics が表と違う", f.key));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 版 2 の列: 名前は版 2 の葉だけで、Atomic とロック・通路の取得は state、版 1 の列は表のまま。
+    #[test]
+    fn version_2_column_of_the_axioms() {
+        for a in AXIOMS {
+            assert_eq!(uses_at(a, 1), a.uses.to_vec());
+            for u in uses_at(a, 2) {
+                assert_eq!(crate::effects::check_name(u, 2), crate::effects::NameCheck::Ok, "{} の {}", a.key, u);
+            }
+        }
+        for k in ["ksn.atm.load.u64", "ksn.atm.cas.usize", "ksn.thr.mlock", "ksn.chan.rt.lock"] {
+            assert!(uses_at(lookup(k).unwrap(), 2).contains(&"state"), "{}", k);
+        }
+        for k in ["ksn.thr.munlock", "ksn.chan.free", "ksn.ptr.check_read"] {
+            assert!(!uses_at(lookup(k).unwrap(), 2).contains(&"state"), "{}", k);
+        }
+        assert_eq!(uses_at(lookup("ksn.thr.start").unwrap(), 2), ["thread"]);
+    }
 }

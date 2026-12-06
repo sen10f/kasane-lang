@@ -76,7 +76,7 @@ pub fn judge(m: &Module) -> HashMap<String, Vec<String>> {
                         let c = callee.as_str();
                         if NOWAIT.contains(&c) || c.starts_with("ksn.atm.") {
                         } else if ["ksn.task.", "ksn.wrap.", "ksn.mt.", "ksn.io."].iter().any(|p| c.starts_with(p)) {
-                            add("suspend".into());
+                            add(crate::effects::SUSPEND.into());
                         } else if c.starts_with("ksn.thr.") && !c.starts_with("ksn.thr.site.") {
                             add(format!("wait:{}", c));
                         } else if c == f.key {

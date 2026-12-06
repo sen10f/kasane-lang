@@ -485,6 +485,13 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                 p.expect_op(")")?;
                 p.expect_op("->")?;
                 d.ret = p.ty()?;
+                // 効果の欄 `uses [..] panics ..` (段 2a の EF10)。無い extern は uses が空で panics が None のまま (今と同じ)。
+                if p.is_kw("uses") {
+                    p.expect_kw("uses")?;
+                    d.uses = items(&p.effect_set()?).iter().map(text).collect();
+                    p.expect_kw("panics")?;
+                    d.panics = Some(p.panic_val()?);
+                }
                 d.link = d.name.rsplit('.').next().unwrap_or("").to_string();
                 if p.cur().text == "link" {
                     p.i += 1;

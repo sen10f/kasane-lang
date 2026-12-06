@@ -9,6 +9,7 @@
 6. 保証の台帳 (spec/guarantees.toml の試験の名前が実在する)
 7. KIR の検査が名前の前置きで免除しない (F3d)
 8. 「仕様 n.m」の参照が spec/language.md の節を指す (D1)
+9. 文法の effect_name が効果の表 (stage0/src/effects.rs) と一致する (EF1)
 """
 import glob
 import os
@@ -144,6 +145,17 @@ step('kir: the verifier exempts no callee or caller by a name prefix', not names
 # 8. 「仕様 n.m」の参照が spec/language.md の実在する節を指す (段 0 の D1)
 rc, out = run(['tools/spec_refs.py'])
 step('spec: every "仕様 n.m" reference points to a section of spec/language.md', rc == 0, only('FAIL', out, rc))
+
+# 9. 文法の effect_name が効果の表 (stage0/src/effects.rs) の今の版の名前と一致する (段 2a の EF1)
+eff = open('../stage0/src/effects.rs', encoding='utf8').read()
+ver = int(re.search(r'pub const EFFECT_TABLE_VERSION: u32 = (\d+);', eff).group(1))
+col = 1 if ver == 1 else 2
+table = [m.group(1) for m in re.finditer(r'row!\("([a-z.]+)", (\w+), (\w+),', eff) if m.group(1 + col) != 'No']
+gram = open('grammar.ebnf', encoding='utf8').read()
+m = re.search(r'effect_name\s*=(.*?);', gram, re.S)
+in_gram = re.findall(r'"([a-z.]+)"', m.group(1)) if m else []
+step(f'grammar: effect_name matches the effect table version {ver} ({len(table)} names)', sorted(in_gram) == sorted(table) and len(table) > 0,
+     f'grammar={sorted(in_gram)} table={sorted(table)}')
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')
