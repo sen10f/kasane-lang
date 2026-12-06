@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # ui/tools/run_golden.sh: Z10 ヘッドレスレンダリングの金色画像テスト。
 #
-# ui/kasane/golden の 5 シーン (rect, round_border, clip, text, alpha) を
-#   (1) ksn run (インタプリタ / 木走査)
-#   (2) ネイティブビルド (ui/kasane/golden/target/release/golden)
-# で描き, ui/tools/golden.py で ui/golden/linux-llfmpipe/*.png と比較する.
+# ui/kasane/golden の 5 シーン (rect, round_border, clip, text, alpha) と examples/ui_demo の demo を
+#   (1) ksn run (VM)
+#   (2) ネイティブビルド (ui/kasane/golden/target/release/golden。demo は examples/ui_demo/target/release/demo)
+# で描き, ui/tools/golden.py で ui/golden/linux-llvmpipe/*.png と比較する.
+# 描画は std.display (ksn に埋め込んだ display_rt.c) が libwgpu_native.so などを系の名前で dlopen して行う。
 #
 # 使い方:
 #   ui/tools/run_golden.sh              # 比較のみ (全一致で終了コード 0)
@@ -13,17 +14,18 @@
 # 環境変数:
 #   KSN             ksn バイナリのパス (既定: リポジトリの stage0/target/release/ksn)
 #   GOLDEN_TMP      一時ディレクトリ (既定: mktemp)
+#   KSN_DEPS        ui/tools/fetch_wgpu.sh の置き場 (既定: ~/ksn-deps)。そこの wgpu-native を LD_LIBRARY_PATH に足す
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KSNS="${KSN:-$(cd "$(dirname "$0")/../.." && pwd)/stage0/target/release/ksn}"
-NATIVE="$ROOT/ui/kasane/native"
-THIRD_PARTY="$NATIVE/third_party"
+WGPU_LIB="${KSN_DEPS:-$HOME/ksn-deps}/wgpu-native-29.0.1.1/lib"
 GOLDEN_DIR="$ROOT/ui/golden/linux-llvmpipe"
 PKG="$ROOT/ui/kasane/golden"
 TMP="${GOLDEN_TMP:-$(mktemp -d)}"
 SCENES="rect round_border clip text alpha demo"
 NATIVE_BIN="$PKG/target/release/golden"
+DEMO_BIN="$ROOT/examples/ui_demo/target/release/demo"
 
 trap 'rm -rf "$TMP"' EXIT
 
@@ -32,13 +34,21 @@ if [ ! -x "$KSNS" ]; then
     exit 0
 fi
 
-# 第三パーティ (wgpu-native 等) が未ビルドならスキップする (明確なメッセージ付き)。
-if [ ! -f "$THIRD_PARTY/lib/libwgpu_native.so" ] && [ ! -f "$THIRD_PARTY/lib/libwgpu_native.a" ]; then
-    echo "SKIP: $THIRD_PARTY がビルドされていない ($ROOT/ui/kasane/native/build.sh を実行してください)"
+if [ -d "$WGPU_LIB" ]; then
+    export LD_LIBRARY_PATH="$WGPU_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+# wgpu-native が無ければスキップする (明確なメッセージ付き)。
+found=0
+IFS=: read -r -a lib_dirs <<<"${LD_LIBRARY_PATH:-}:"
+for d in "${lib_dirs[@]}"; do
+    if [ -n "$d" ] && [ -f "$d/libwgpu_native.so" ]; then
+        found=1
+    fi
+done
+if [ "$found" = 0 ] && ! ldconfig -p 2>/dev/null | grep -q libwgpu_native.so; then
+    echo "SKIP: libwgpu_native.so が見つからない ($ROOT/ui/tools/fetch_wgpu.sh で取ってこられる)"
     exit 0
 fi
-
-export LD_LIBRARY_PATH="$NATIVE:$THIRD_PARTY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 fail=0
 n=0
@@ -56,7 +66,7 @@ for scene in $SCENES; do
     log="$TMP/run-$scene.log"
     if [ "$scene" = "demo" ]; then
         # demo は --headless-frames / --output フラグを受け取る (golden.main と引数形式が異なる)。
-        if ! (cd "$ROOT/examples/ui_demo" && "$KSNS" run demo.main --headless-frames 6 --output "$actual" >"$log" 2>&1); then
+        if ! (cd "$ROOT/examples/ui_demo" && "$KSNS" run demo.main -- --headless-frames 6 --output "$actual" >"$log" 2>&1); then
             echo "FAIL: ksn run の demo が終了エラー (log: $log)" >&2
             cat "$log" >&2
             fail=1
@@ -76,12 +86,18 @@ for scene in $SCENES; do
     fi
 
     # --- (2) ネイティブビルド ---
-    if [ ! -x "$NATIVE_BIN" ]; then
-        echo "WARN: $NATIVE_BIN がない (ui/kasane/golden で ksn build --release してください); ネイティブ比較をスキップ" >&2
+    bin="$NATIVE_BIN"
+    args=("$scene")
+    if [ "$scene" = "demo" ]; then
+        bin="$DEMO_BIN"
+        args=(--headless-frames 6 --output)
+    fi
+    if [ ! -x "$bin" ]; then
+        echo "WARN: $bin がない (そのパッケージで ksn build --release してください); ネイティブ比較をスキップ" >&2
         continue
     fi
     actual="$TMP/native-$scene.png"
-    if ! "$NATIVE_BIN" -- "$scene" "$actual" >"$log" 2>&1; then
+    if ! "$bin" -- "${args[@]}" "$actual" >"$log" 2>&1; then
         echo "FAIL: ネイティブの $scene が終了エラー (log: $log)" >&2
         cat "$log" >&2
         fail=1

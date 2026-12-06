@@ -3,226 +3,9 @@ version = 2
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:5c2a5bac003f2a78f2f02bbcb9bf11383c9d367aa4b17d2b6bb17fa802352137"
+hash = "sha256:6e5999c6bc20279ec1c31125723dec7c91b1e764a76b98393da797f00ab281a4"
 deps = ["ui_event"]
-unsafe_modules = ["ui.gpu", "ui.plat", "ui.platform", "ui.platform_test", "ui.render", "ui.text"]
-native_libs = ["SDL3", "dl", "freetype", "harfbuzz", "ksnui", "m", "native/libksnui.a", "pthread", "vulkan", "wgpu_native"]
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_atlas_upload"
-sig = 'extern ui.gpu.raw_ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () link "ksnui:ksnui_gpu_atlas_upload"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_begin"
-sig = 'extern ui.gpu.raw_ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 link "ksnui:ksnui_gpu_begin"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_create"
-sig = 'extern ui.gpu.raw_ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_gpu_create"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_destroy"
-sig = 'extern ui.gpu.raw_ksnui_gpu_destroy(dev: *mut u8) -> () link "ksnui:ksnui_gpu_destroy"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_draw_glyphs"
-sig = 'extern ui.gpu.raw_ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const ui.gpu.KsnuiGlyphQuad, n: u64) -> () link "ksnui:ksnui_gpu_draw_glyphs"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_draw_rects"
-sig = 'extern ui.gpu.raw_ksnui_gpu_draw_rects(dev: *mut u8, rects: *const ui.gpu.KsnuiRect, n: u64) -> () link "ksnui:ksnui_gpu_draw_rects"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_end"
-sig = 'extern ui.gpu.raw_ksnui_gpu_end(dev: *mut u8) -> () link "ksnui:ksnui_gpu_end"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_readback"
-sig = 'extern ui.gpu.raw_ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_gpu_readback"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_gpu_resize"
-sig = 'extern ui.gpu.raw_ksnui_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 link "ksnui:ksnui_gpu_resize"'
-[[package.api]]
-fqn = "extern:ui.gpu.raw_ksnui_png_write"
-sig = 'extern ui.gpu.raw_ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 link "ksnui:ksnui_png_write"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_display_scale"
-sig = 'extern ui.plat.raw_ksnui_display_scale(win: *mut u8) -> f32 link "ksnui:ksnui_display_scale"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_poll_events"
-sig = 'extern ui.plat.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_text_input_start"
-sig = 'extern ui.plat.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_text_input_stop"
-sig = 'extern ui.plat.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_window_create"
-sig = 'extern ui.plat.raw_ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"'
-[[package.api]]
-fqn = "extern:ui.plat.raw_ksnui_window_destroy"
-sig = 'extern ui.plat.raw_ksnui_window_destroy(win: *mut u8) -> () link "ksnui:ksnui_window_destroy"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_clipboard_get"
-sig = 'extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_clipboard_get"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_clipboard_set"
-sig = 'extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui:ksnui_clipboard_set"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_cursor_set"
-sig = 'extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui:ksnui_cursor_set"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_poll_events"
-sig = 'extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_text_input_start"
-sig = 'extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_text_input_stop"
-sig = 'extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"'
-[[package.api]]
-fqn = "extern:ui.platform.raw_ksnui_window_create"
-sig = 'extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"'
-[[package.api]]
-fqn = "extern:ui.text.raw_ksnui_text_line_height"
-sig = 'extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui:ksnui_text_line_height"'
-[[package.api]]
-fqn = "extern:ui.text.raw_ksnui_text_raster"
-sig = 'extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"'
-[[package.api]]
-fqn = "extern:ui.text.raw_ksnui_text_shape"
-sig = 'extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"'
-[[package.api]]
-fqn = "ui.gpu.KsnuiGlyphQuad"
-sig = """
-type ui.gpu.KsnuiGlyphQuad layout c derive [Clone, Copy] pub
-    x: f32 pub
-    y: f32 pub
-    w: f32 pub
-    h: f32 pub
-    u0: f32 pub
-    v0: f32 pub
-    u1: f32 pub
-    v1: f32 pub
-    cr: f32 pub
-    cg: f32 pub
-    cb: f32 pub
-    ca: f32 pub
-end ui.gpu.KsnuiGlyphQuad"""
-[[package.api]]
-fqn = "ui.gpu.KsnuiRect"
-sig = """
-type ui.gpu.KsnuiRect layout c derive [Clone, Copy] pub
-    x: f32 pub
-    y: f32 pub
-    w: f32 pub
-    h: f32 pub
-    r: f32 pub
-    cr: f32 pub
-    cg: f32 pub
-    cb: f32 pub
-    ca: f32 pub
-end ui.gpu.KsnuiRect"""
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_atlas_upload"
-sig = "fn ui.gpu.ksnui_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_begin"
-sig = "fn ui.gpu.ksnui_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_create"
-sig = "fn ui.gpu.ksnui_gpu_create(window: *mut u8, w: i32, h: i32) -> *mut u8 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_destroy"
-sig = "fn ui.gpu.ksnui_gpu_destroy(dev: *mut u8) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_draw_glyphs"
-sig = "fn ui.gpu.ksnui_gpu_draw_glyphs(dev: *mut u8, quads: *const ui.gpu.KsnuiGlyphQuad, n: u64) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_draw_rects"
-sig = "fn ui.gpu.ksnui_gpu_draw_rects(dev: *mut u8, rects: *const ui.gpu.KsnuiRect, n: u64) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_end"
-sig = "fn ui.gpu.ksnui_gpu_end(dev: *mut u8) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_readback"
-sig = "fn ui.gpu.ksnui_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_gpu_resize"
-sig = "fn ui.gpu.ksnui_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.gpu.ksnui_png_write"
-sig = "fn ui.gpu.ksnui_png_write(path: *const u8, w: i32, h: i32, rgba: *const u8) -> i32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_IME_COMMIT"
-sig = "const ui.plat.KSNUI_EVENT_IME_COMMIT: u32 = 12u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_IME_COMPOSITION"
-sig = "const ui.plat.KSNUI_EVENT_IME_COMPOSITION: u32 = 11u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_IME_END"
-sig = "const ui.plat.KSNUI_EVENT_IME_END: u32 = 13u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_IME_START"
-sig = "const ui.plat.KSNUI_EVENT_IME_START: u32 = 10u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_KEY_DOWN"
-sig = "const ui.plat.KSNUI_EVENT_KEY_DOWN: u32 = 2u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_KEY_UP"
-sig = "const ui.plat.KSNUI_EVENT_KEY_UP: u32 = 3u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_NONE"
-sig = "const ui.plat.KSNUI_EVENT_NONE: u32 = 0u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_POINTER_DOWN"
-sig = "const ui.plat.KSNUI_EVENT_POINTER_DOWN: u32 = 4u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_POINTER_MOVE"
-sig = "const ui.plat.KSNUI_EVENT_POINTER_MOVE: u32 = 6u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_POINTER_UP"
-sig = "const ui.plat.KSNUI_EVENT_POINTER_UP: u32 = 5u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_QUIT"
-sig = "const ui.plat.KSNUI_EVENT_QUIT: u32 = 1u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_RESIZE"
-sig = "const ui.plat.KSNUI_EVENT_RESIZE: u32 = 8u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_TEXT_INPUT"
-sig = "const ui.plat.KSNUI_EVENT_TEXT_INPUT: u32 = 9u32 pub"
-[[package.api]]
-fqn = "ui.plat.KSNUI_EVENT_WHEEL"
-sig = "const ui.plat.KSNUI_EVENT_WHEEL: u32 = 7u32 pub"
-[[package.api]]
-fqn = "ui.plat.KsnuiEvent"
-sig = """
-type ui.plat.KsnuiEvent layout c derive [Clone, Copy] pub
-    event_type: i32 pub
-    key: i32 pub
-    mods: i32 pub
-    x: f32 pub
-    y: f32 pub
-    wheel_x: f32 pub
-    wheel_y: f32 pub
-    w: i32 pub
-    h: i32 pub
-    cursor: i32 pub
-    text_off: u32 pub
-    text_len: u32 pub
-end ui.plat.KsnuiEvent"""
-[[package.api]]
-fqn = "ui.plat.ksnui_display_scale"
-sig = "fn ui.plat.ksnui_display_scale(win: *mut u8) -> f32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.ksnui_poll_events"
-sig = "fn ui.plat.ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut i8, text_pool_cap: u64) -> u64 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.ksnui_text_input_start"
-sig = "fn ui.plat.ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.ksnui_text_input_stop"
-sig = "fn ui.plat.ksnui_text_input_stop(win: *mut u8) -> () uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.ksnui_window_create"
-sig = "fn ui.plat.ksnui_window_create(title: *const i8, w: i32, h: i32) -> *mut u8 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.plat.ksnui_window_destroy"
-sig = "fn ui.plat.ksnui_window_destroy(win: *mut u8) -> () uses [] panics may pub"
+unsafe_modules = []
 [[package.api]]
 fqn = "ui.platform.EV_IME_COMMIT"
 sig = "const ui.platform.EV_IME_COMMIT: i32 = 12i32 pub"
@@ -275,17 +58,20 @@ sig = "const ui.platform.KMOD_SHIFT: i32 = 3i32 pub"
 fqn = "ui.platform.Window"
 sig = """
 type ui.platform.Window linear pub
-    ptr: *mut u8
+    inner: Option<std.display.Window>
 end ui.platform.Window"""
+[[package.api]]
+fqn = "ui.platform.blank_event"
+sig = "fn ui.platform.blank_event() -> std.display.Event uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.clipboard_get"
 sig = "fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub"
 [[package.api]]
 fqn = "ui.platform.clipboard_set"
-sig = "fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics may pub"
+sig = "fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.cursor_set"
-sig = "fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics may pub"
+sig = "fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.modifiers_from"
 sig = "fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] panics never pub"
@@ -294,25 +80,25 @@ fqn = "ui.platform.poll_events"
 sig = "fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc] panics may pub"
 [[package.api]]
 fqn = "ui.platform.text_input_start"
-sig = "fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics may pub"
+sig = "fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.text_input_stop"
-sig = "fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics may pub"
+sig = "fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.text_of"
 sig = "fn ui.platform.text_of(pool: &[u8], off: u32, len: u32) -> std.vec.Vec<u8> uses [alloc] panics never pub"
 [[package.api]]
 fqn = "ui.platform.translate_event"
-sig = "fn ui.platform.translate_event(ev: &ui.plat.KsnuiEvent, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub"
+sig = "fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub"
 [[package.api]]
 fqn = "ui.platform.window_close"
-sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics may pub"
+sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.window_create"
-sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics may pub"
+sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.window_display_scale"
-sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics may pub"
+sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.platform.window_is_null"
 sig = "fn ui.platform.window_is_null(win: &ui.platform.Window) -> bool uses [] panics never pub"
@@ -323,11 +109,8 @@ type ui.platform_test.Target pub
     _dummy: bool
 end ui.platform_test.Target"""
 [[package.api]]
-fqn = "ui.platform_test.libksnui_available"
-sig = "fn ui.platform_test.libksnui_available() -> bool uses [io.fs] panics never pub"
-[[package.api]]
 fqn = "ui.platform_test.zero_ev"
-sig = "fn ui.platform_test.zero_ev() -> ui.plat.KsnuiEvent uses [] panics never pub"
+sig = "fn ui.platform_test.zero_ev() -> std.display.Event uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.Clip"
 sig = """
@@ -356,34 +139,34 @@ end ui.render.GlyphRun"""
 fqn = "ui.render.GpuCtx"
 sig = """
 type ui.render.GpuCtx linear pub
-    dev: *mut u8 pub
+    gpu: std.display.Gpu
     width: i32 pub
     height: i32 pub
 end ui.render.GpuCtx"""
 [[package.api]]
 fqn = "ui.render.GpuCtx.begin"
-sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.close"
-sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.create"
-sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_glyphs"
-sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[ui.gpu.KsnuiGlyphQuad]) -> () uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_rects"
-sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[ui.gpu.KsnuiRect]) -> () uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.finish"
-sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.png_write"
-sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuCtx.readback"
-sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics may pub"
+sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.GpuError"
 sig = """
@@ -459,28 +242,28 @@ type ui.render.Shadow derive [Clone, Copy] pub
 end ui.render.Shadow"""
 [[package.api]]
 fqn = "ui.render.batch"
-sig = "fn ui.render.batch(list: &[ui.render.Item], rects: &mut [ui.gpu.KsnuiRect], glyphs: &mut [ui.gpu.KsnuiGlyphQuad]) -> (usize, usize) uses [] panics never pub"
+sig = "fn ui.render.batch(list: &[ui.render.Item], rects: &mut [std.display.Rect], glyphs: &mut [std.display.GlyphQuad]) -> (usize, usize) uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.batch_glyphs"
-sig = "fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [ui.gpu.KsnuiGlyphQuad]) -> usize uses [] panics never pub"
+sig = "fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [std.display.GlyphQuad]) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.batch_rects"
-sig = "fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [ui.gpu.KsnuiRect]) -> usize uses [] panics never pub"
+sig = "fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.current_clip"
 sig = "fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<ui.render.Clip> uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.emit_glyph"
-sig = "fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [ui.gpu.KsnuiGlyphQuad], wi: usize) -> usize uses [] panics never pub"
+sig = "fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.emit_image"
-sig = "fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [ui.gpu.KsnuiGlyphQuad], wi: usize) -> usize uses [] panics never pub"
+sig = "fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.emit_rect"
-sig = "fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [ui.gpu.KsnuiRect], wi: usize) -> usize uses [] panics never pub"
+sig = "fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.emit_shadow"
-sig = "fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [ui.gpu.KsnuiRect], wi: usize) -> usize uses [] panics never pub"
+sig = "fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
 [[package.api]]
 fqn = "ui.render.intersect"
 sig = "fn ui.render.intersect(rect: &ui.render.RectItem, clip: &ui.render.Clip) -> Option<ui.render.RectItem> uses [] panics never pub"
@@ -537,17 +320,6 @@ enum ui.text.BreakClass derive [Debug, Clone, Copy, PartialEq] pub
     ClusterCont
 end ui.text.BreakClass"""
 [[package.api]]
-fqn = "ui.text.KsnuiShapedGlyph"
-sig = """
-type ui.text.KsnuiShapedGlyph layout c derive [Clone, Copy] pub
-    glyph_id: u32 pub
-    cluster: u32 pub
-    x_advance: f32 pub
-    y_advance: f32 pub
-    x_offset: f32 pub
-    y_offset: f32 pub
-end ui.text.KsnuiShapedGlyph"""
-[[package.api]]
 fqn = "ui.text.Line"
 sig = """
 type ui.text.Line derive [Debug, Clone, Copy, PartialEq] pub
@@ -559,20 +331,11 @@ end ui.text.Line"""
 fqn = "ui.text.break_lines"
 sig = "fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub"
 [[package.api]]
-fqn = "ui.text.ksnui_text_line_height"
-sig = "fn ui.text.ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.text.ksnui_text_raster"
-sig = "fn ui.text.ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [] panics may pub"
-[[package.api]]
-fqn = "ui.text.ksnui_text_shape"
-sig = "fn ui.text.ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 uses [] panics may pub"
-[[package.api]]
 fqn = "ui.text.line_height"
-sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics may pub"
+sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.text.measure"
-sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc] panics may pub"
+sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [] panics may pub"
 [[package.api]]
 fqn = "ui.text.measure_wrapped"
 sig = "fn ui.text.measure_wrapped(advances: &[f32], classes: &[ui.text.BreakClass], line_height: f32, width: f32, out: &mut [ui.text.Line]) -> (f32, f32) uses [] panics never pub"
@@ -581,10 +344,10 @@ fqn = "ui.text.pack_atlas"
 sig = "fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [ui.text.AtlasCell]) -> bool uses [] panics never pub"
 [[package.api]]
 fqn = "ui.text.shape_text"
-sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [ui.text.KsnuiShapedGlyph]) -> u64 uses [alloc] panics may pub"
+sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [] panics never pub"
 [[package.api]]
 fqn = "ui.text.zero_glyph"
-sig = "fn ui.text.zero_glyph() -> ui.text.KsnuiShapedGlyph uses [] panics never pub"
+sig = "fn ui.text.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub"
 
 [[package]]
 name = "ui_event"

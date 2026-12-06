@@ -20,28 +20,12 @@ enum ui.text.BreakClass derive [Debug, Clone, Copy, PartialEq] pub
     ClusterCont
 end ui.text.BreakClass
 
-// 成形済みグリフ 1 個。ksnui_text_shape の出力型と C 構造体 ksnui_ShapedGlyph に対応する。
-type ui.text.KsnuiShapedGlyph layout c derive [Clone, Copy] pub
-    glyph_id: u32 pub
-    cluster: u32 pub
-    x_advance: f32 pub
-    y_advance: f32 pub
-    x_offset: f32 pub
-    y_offset: f32 pub
-end ui.text.KsnuiShapedGlyph
-
 // 1 行の区間と幅。
 type ui.text.Line derive [Debug, Clone, Copy, PartialEq] pub
     start: usize pub
     to: usize pub
     width: f32 pub
 end ui.text.Line
-
-extern ui.text.raw_ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 link "ksnui:ksnui_text_line_height"
-
-extern ui.text.raw_ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 link "ksnui:ksnui_text_raster"
-
-extern ui.text.raw_ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 link "ksnui:ksnui_text_shape"
 
 fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub
     let n = advances.len()
@@ -99,32 +83,11 @@ fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: 
     count.wrapping_add(1usize)
 end ui.text.break_lines
 
-fn ui.text.ksnui_text_line_height(font_path: *const u8, size_px: f32, face: u32) -> f32 uses [] panics may pub
-    unsafe "bindgen" "C の関数 ksnui_text_line_height を呼ぶ" {
-        ui.text.raw_ksnui_text_line_height(font_path, size_px, face)
-    }
-end ui.text.ksnui_text_line_height
-
-fn ui.text.ksnui_text_raster(path: *const u8, size: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [] panics may pub
-    unsafe "bindgen" "C の関数 ksnui_text_raster を呼ぶ" {
-        ui.text.raw_ksnui_text_raster(path, size, face, glyph_id, w, h, left, top, buf, cap)
-    }
-end ui.text.ksnui_text_raster
-
-fn ui.text.ksnui_text_shape(font_path: *const u8, size_px: f32, face: u32, utf8: *const u8, out: *mut ui.text.KsnuiShapedGlyph, cap: u64) -> u64 uses [] panics may pub
-    unsafe "bindgen" "C の関数 ksnui_text_shape を呼ぶ" {
-        ui.text.raw_ksnui_text_shape(font_path, size_px, face, utf8, out, cap)
-    }
-end ui.text.ksnui_text_shape
-
-fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics may pub
-    let font_p = unsafe "ptr" "フォントパスを C 文字列ポインタに" {
-        core.ptr.from_ref(font_path.as_bytes())
-    }
-    ui.text.ksnui_text_line_height(font_p, size_px, face)
+fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [] panics never pub
+    std.display.line_height(font_path, face, size_px)
 end ui.text.line_height
 
-fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc] panics may pub
+fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [] panics may pub
     let zero = ui.text.zero_glyph()
     let mut glyphs = [zero; 256]
     let n = usize.from_u64(ui.text.shape_text(font_path, face, size_px, text, &mut glyphs))
@@ -224,35 +187,20 @@ fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i
     ok
 end ui.text.pack_atlas
 
-fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [ui.text.KsnuiShapedGlyph]) -> u64 uses [alloc] panics may pub
-    if out.is_empty() {
-        return 0u64
-    }
-    let font_p = unsafe "ptr" "フォントパスを C 文字列ポインタに" {
-        core.ptr.from_ref(font_path.as_bytes())
-    }
-    let text_p = unsafe "ptr" "テキストを C 文字列ポインタに" {
-        core.ptr.from_ref(text.as_bytes())
-    }
-    let out_p = unsafe "ptr" "グリフ出力先ポインタ" {
-        core.ptr.from_mut(out)
-    }
-    let cap = u64.from_usize(out.len())
-    let n = unsafe "ptr" "C の関数 ksnui_text_shape を呼ぶ" {
-        ui.text.raw_ksnui_text_shape(font_p, size_px, face, text_p, out_p, cap)
-    }
-    n
+fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [] panics never pub
+    u64.from_usize(std.display.shape_text(font_path, face, size_px, text, out))
 end ui.text.shape_text
 
 // 全ゼロのグリフを作る。`layout c` の struct literal は1行に収まらないため、
 // ゼロ埋めしたバイト列を構造体として読み出す (24 = 各フィールド 4 バイト x 6)。
-fn ui.text.zero_glyph() -> ui.text.KsnuiShapedGlyph uses [] panics never pub
-    let mut raw = [0u8; 24]
-    let p = unsafe "ptr" "ゼロバッファを構造体ポインタにキャスト" {
-        core.ptr.cast::<u8, ui.text.KsnuiShapedGlyph>(core.ptr.from_mut(&mut raw))
-    }
-    unsafe "ptr" "ゼロバッファを構造体として読み出す" {
-        core.ptr.read(p)
+fn ui.text.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub
+    std.display.ShapedGlyph {
+        glyph_id: 0u32
+        cluster: 0u32
+        x_advance: 0.0f32
+        y_advance: 0.0f32
+        x_offset: 0.0f32
+        y_offset: 0.0f32
     }
 end ui.text.zero_glyph
 

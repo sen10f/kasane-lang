@@ -629,14 +629,14 @@ fn dependency_name_must_match_the_package_name_and_the_root_must_not_be_a_depend
     assert!(code_in(&o, "E9015"), "{}", all(&o));
 }
 
-/// U1 (S3): ui の `[native]` の static アーカイブはパッケージの中にあり、依存として hash しても E9016 にならない。
-/// リポジトリの ui/kasane/kasane.toml の [package]・[unsafe]・[native] をそのまま使う (path の依存は外す)。
+/// EF16: ui は std.display を呼ぶ安全な Kasane だけになり、`[unsafe]`・`[native]` を持たない (全権の依存でない)。
+/// リポジトリの ui/kasane/kasane.toml の [package] をそのまま使い (path の依存は外す)、依存として hash しても通る。
 #[test]
-fn ui_native_archive_is_inside_the_package_and_hashes_as_a_dependency() {
+fn ui_has_no_unsafe_or_native_and_hashes_as_a_dependency() {
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("ui/kasane/kasane.toml");
     let text = fs::read_to_string(&ui).unwrap().replace("\r\n", "\n");
     let head = text.split("[dependencies]").next().unwrap();
-    assert!(head.contains("[native]"), "{}", text);
+    assert!(!text.contains("[native]") && !text.contains("[unsafe]"), "{}", text);
     let w = Work::new("ui_native");
     let toml = format!("{}[dependencies]\n", head);
     let (url, rev) = make_git_pkg(&w.path("ui_repo"), "ui", "", &[("kasane.toml", &toml), ("src/ui.ksnl", "const ui.X: u32 = 1u32 pub\n")]);

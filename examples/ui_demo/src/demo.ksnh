@@ -1,5 +1,4 @@
 import ui.event
-import ui.gpu
 import ui.layout
 import ui.render
 
@@ -269,7 +268,7 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     demo.push_rect(&mut list, render.mk_rect(crx, cry, 200.0f32, 24.0f32, 0.0f32, white))
     let rq = demo.zero_rect()
     let mut rects = [rq; 256]
-    let mut glyphs: [gpu.KsnuiGlyphQuad; 0] = []
+    let mut glyphs: [std.display.GlyphQuad; 0] = []
     let (nr, _ng) = render.batch(list.as_slice(), rects.as_mut_slice(), glyphs.as_mut_slice())
     let _nr = nr
     let rect_slice = rects.as_slice()
@@ -433,9 +432,9 @@ fn demo.visible_range(rc: usize, scroll: f32) -> (usize, usize) uses [] panics n
     }
 end demo.visible_range
 
-fn demo.zero_rect() -> ui.gpu.KsnuiRect uses [] panics never pub
+fn demo.zero_rect() -> std.display.Rect uses [] panics never pub
     let z = 0.0f32
-    gpu.KsnuiRect {
+    std.display.Rect {
         x: z
         y: z
         w: z

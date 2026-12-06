@@ -31,51 +31,53 @@ const ui.platform.KMOD_CTRL: i32 = 192i32 pub
 const ui.platform.KMOD_SHIFT: i32 = 3i32 pub
 
 type ui.platform.Window linear pub
-    ptr: *mut u8
+    inner: Option<std.display.Window>
 end ui.platform.Window
 
-extern ui.platform.raw_ksnui_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 link "ksnui:ksnui_clipboard_get"
-
-extern ui.platform.raw_ksnui_clipboard_set(win: *mut u8, text: *const u8) -> bool link "ksnui:ksnui_clipboard_set"
-
-extern ui.platform.raw_ksnui_cursor_set(win: *mut u8, shape: i32) -> bool link "ksnui:ksnui_cursor_set"
-
-extern ui.platform.raw_ksnui_poll_events(win: *mut u8, out: *mut ui.plat.KsnuiEvent, cap: u64, text_pool: *mut u8, text_pool_cap: u64) -> u64 link "ksnui:ksnui_poll_events"
-
-extern ui.platform.raw_ksnui_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () link "ksnui:ksnui_text_input_start"
-
-extern ui.platform.raw_ksnui_text_input_stop(win: *mut u8) -> () link "ksnui:ksnui_text_input_stop"
-
-extern ui.platform.raw_ksnui_window_create(title: *const u8, w: i32, h: i32) -> *mut u8 link "ksnui:ksnui_window_create"
+fn ui.platform.blank_event() -> std.display.Event uses [] panics never pub
+    std.display.Event {
+        event_type: 0i32
+        key: 0i32
+        mods: 0i32
+        x: 0.0f32
+        y: 0.0f32
+        wheel_x: 0.0f32
+        wheel_y: 0.0f32
+        w: 0i32
+        h: 0i32
+        cursor: 0i32
+        text_off: 0u32
+        text_len: 0u32
+    }
+end ui.platform.blank_event
 
 fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub
-    unsafe "bindgen" "クリップボードのテキストを読む" {
-        let mut buf = [0u8; 4096]
-        let p = core.ptr.from_mut(&mut buf)
-        let n = ui.platform.raw_ksnui_clipboard_get(win.ptr, p, 4096u64)
-        let mut out = std.vec.Vec.new()
-        let len = n
-        for i in core.iter.range(0u64, len) {
-            let b = buf[usize.from_u64(i)]
-            match out.push(b) {
-                Ok(_) => ()
-                Err(_) => ()
-            }
-        }
-        out
+    let mut buf = [0u8; 4096]
+    let n = match win.inner.as_ref() {
+        Some(w) => std.display.clipboard_get(w, &mut buf)
+        None => 0usize
     }
+    let mut out = std.vec.Vec.new()
+    for i in core.iter.range(0usize, n) {
+        match out.push(buf[i]) {
+            Ok(_) => ()
+            Err(_) => ()
+        }
+    }
+    out
 end ui.platform.clipboard_get
 
-fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics may pub
-    unsafe "bindgen" "クリップボードにテキストを書く" {
-        let p = core.ptr.from_ref(text)
-        ui.platform.raw_ksnui_clipboard_set(win.ptr, p)
+fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics never pub
+    match win.inner.as_ref() {
+        Some(w) => std.display.clipboard_set(w, text)
+        None => false
     }
 end ui.platform.clipboard_set
 
-fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics may pub
-    unsafe "bindgen" "カーソルの形状を変える" {
-        ui.platform.raw_ksnui_cursor_set(win.ptr, shape)
+fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics never pub
+    match win.inner.as_ref() {
+        Some(w) => w.cursor_set(shape)
+        None => false
     }
 end ui.platform.cursor_set
 
@@ -91,39 +93,35 @@ fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] panics ne
 end ui.platform.modifiers_from
 
 fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc] panics may pub
-    unsafe "bindgen" "SDL の事象を poll して ui.event.Event に変換する" {
-        let mut ev_buf = [0u8; 4096]
-        let mut text_pool = [0u8; 4096]
-        let ev_ptr = core.ptr.cast::<u8, ui.plat.KsnuiEvent>(core.ptr.from_mut(&mut ev_buf))
-        let pool_ptr = core.ptr.cast::<u8, i8>(core.ptr.from_mut(&mut text_pool))
-        let ev_sz = core.mem.size_of::<ui.plat.KsnuiEvent>()
-        let cap = u64.from_usize(4096usize / ev_sz)
-        let n = ui.plat.ksnui_poll_events(win.ptr, ev_ptr, cap, pool_ptr, 4096u64)
-        let mut events = std.vec.Vec.new()
-        for i in core.iter.range(0u64, n) {
-            let idx = usize.from_u64(i)
-            let ev_ptr_added = core.ptr.add(ev_ptr, idx)
-            let ev = core.ptr.read(core.ptr.as_const(ev_ptr_added))
-            if let Some(e) = ui.platform.translate_event(&ev, &text_pool) {
-                match events.push(e) {
-                    Ok(_) => ()
-                    Err(_) => ()
-                }
+    let mut events = std.vec.Vec.new()
+    let w = match win.inner.as_ref() {
+        Some(w) => w
+        None => return events
+    }
+    let mut evs = [ui.platform.blank_event(); 85]
+    let mut text_pool = [0u8; 4096]
+    let n = std.display.poll_events(w, &mut evs, &mut text_pool)
+    for i in core.iter.range(0usize, n) {
+        let ev = evs[i]
+        if let Some(e) = ui.platform.translate_event(&ev, &text_pool) {
+            match events.push(e) {
+                Ok(_) => ()
+                Err(_) => ()
             }
         }
-        events
     }
+    events
 end ui.platform.poll_events
 
-fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics may pub
-    unsafe "bindgen" "IME の変換領域を指定して変換を開始する" {
-        ui.plat.ksnui_text_input_start(win.ptr, x, y, w, h)
+fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub
+    if let Some(dw) = win.inner.as_ref() {
+        dw.text_input_start(x, y, w, h)
     }
 end ui.platform.text_input_start
 
-fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics may pub
-    unsafe "bindgen" "IME の変換をやめる" {
-        ui.plat.ksnui_text_input_stop(win.ptr)
+fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics never pub
+    if let Some(w) = win.inner.as_ref() {
+        w.text_input_stop()
     }
 end ui.platform.text_input_stop
 
@@ -145,7 +143,7 @@ fn ui.platform.text_of(pool: &[u8], off: u32, len: u32) -> std.vec.Vec<u8> uses 
     out
 end ui.platform.text_of
 
-fn ui.platform.translate_event(ev: &ui.plat.KsnuiEvent, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub
+fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub
     match ev.event_type {
         ui.platform.EV_QUIT => Some(ui.event.Event.Quit)
         ui.platform.EV_KEY_DOWN => {
@@ -200,33 +198,34 @@ fn ui.platform.translate_event(ev: &ui.plat.KsnuiEvent, pool: &[u8]) -> Option<u
     }
 end ui.platform.translate_event
 
-fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics may pub
+fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never pub
     let ui.platform.Window {
-        ptr: p
+        inner: inner
     } = self
-    unsafe "bindgen" "SDL の窓を閉じる（ptr が null なら何もしない）" {
-        ui.plat.ksnui_window_destroy(p)
+    match inner {
+        Some(w) => w.close()
+        None => ()
     }
 end ui.platform.window_close
 
-fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics may pub
-    unsafe "bindgen" "SDL の窓を作る（title は null 終端の UTF-8）" {
-        let p = core.ptr.from_ref(title.as_bytes())
-        let win = ui.platform.raw_ksnui_window_create(p, w, h)
-        ui.platform.Window {
-            ptr: win
+fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics never pub
+    match std.display.Window.open(title, w, h) {
+        Ok(win) => ui.platform.Window {
+            inner: Some(win)
+        }
+        Err(_) => ui.platform.Window {
+            inner: None
         }
     }
 end ui.platform.window_create
 
-fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics may pub
-    unsafe "bindgen" "SDL_GetWindowDisplayScale を読む" {
-        ui.plat.ksnui_display_scale(win.ptr)
+fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics never pub
+    match win.inner.as_ref() {
+        Some(w) => w.display_scale()
+        None => 1.0f32
     }
 end ui.platform.window_display_scale
 
 fn ui.platform.window_is_null(win: &ui.platform.Window) -> bool uses [] panics never pub
-    unsafe "ptr" "ウィンドウハンドルが null かどうかを調べる" {
-        core.ptr.is_null(win.ptr)
-    }
+    !(win.inner is Some(_))
 end ui.platform.window_is_null

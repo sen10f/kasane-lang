@@ -74,7 +74,7 @@ tests = [
   "lock_v2.rs::g2_accept_writes_the_trusted_hash",
   "lsp.rs::g2_fix_and_lsp_do_not_write_trusted",
   "sec_deps.rs::t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect",
-  "packages.rs::ui_native_archive_is_inside_the_package_and_hashes_as_a_dependency",
+  "packages.rs::ui_has_no_unsafe_or_native_and_hashes_as_a_dependency",
   "sec_deps.rs::t3_dependency_unsafe_without_root_trust_is_rejected",
   "sec_deps.rs::t3_dependency_unsafe_with_matching_root_trust_is_accepted",
   "sec_deps.rs::t3_surface_change_on_version_bump_expires_the_approval",

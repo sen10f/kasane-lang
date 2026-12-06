@@ -19,7 +19,7 @@ type ui.render.GlyphRun derive [Clone, Copy] pub
 end ui.render.GlyphRun
 
 type ui.render.GpuCtx linear pub
-    dev: *mut u8 pub
+    gpu: std.display.Gpu
     width: i32 pub
     height: i32 pub
 end ui.render.GpuCtx
@@ -83,86 +83,63 @@ type ui.render.Shadow derive [Clone, Copy] pub
     dy: f32
 end ui.render.Shadow
 
-fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics may pub
-    unsafe "bindgen" "C の関数 ksnui_gpu_begin を呼ぶ" {
-        ui.gpu.ksnui_gpu_begin(self.dev, r, g, b, a)
+fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never pub
+    match self.gpu.begin(r, g, b, a) {
+        Ok(_) => 0i32
+        Err(_) => 1i32
     }
 end ui.render.GpuCtx.begin
 
-fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics may pub
+fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub
     let ui.render.GpuCtx {
-        dev: d
+        gpu: gpu
         width: _w
         height: _h
     } = self
-    unsafe "bindgen" "C の関数 ksnui_gpu_destroy を呼ぶ" {
-        ui.gpu.ksnui_gpu_destroy(d)
-    }
+    gpu.close()
 end ui.render.GpuCtx.close
 
-fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics may pub
-    let dev = unsafe "ptr" "null ウィンドウ ポインタ" {
-        core.ptr.null_mut()
-    }
-    let d = ui.gpu.ksnui_gpu_create(dev, w, h)
-    let is_null = unsafe "ptr" "デバイスが null か確認" {
-        core.ptr.is_null(d)
-    }
-    if is_null {
-        Err(ui.render.GpuError.CreateFailed)
-    } else {
-        Ok(ui.render.GpuCtx {
-            dev: d
+fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics never pub
+    match std.display.Gpu.create(w, h) {
+        Ok(gpu) => Ok(ui.render.GpuCtx {
+            gpu: gpu
             width: w
             height: h
         })
+        Err(_) => Err(ui.render.GpuError.CreateFailed)
     }
 end ui.render.GpuCtx.create
 
-fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[ui.gpu.KsnuiGlyphQuad]) -> () uses [] panics may pub
-    let ptr = unsafe "ptr" "グリフ クワッド バッファへのポインタ" {
-        core.ptr.from_ref(glyphs)
-    }
-    ui.gpu.ksnui_gpu_draw_glyphs(self.dev, ptr, u64.from_usize(glyphs.len()))
+fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [] panics never pub
+    self.gpu.draw_glyphs(glyphs)
 end ui.render.GpuCtx.draw_glyphs
 
-fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[ui.gpu.KsnuiRect]) -> () uses [] panics may pub
-    let ptr = unsafe "ptr" "矩形バッファへのポインタ" {
-        core.ptr.from_ref(rects)
-    }
-    ui.gpu.ksnui_gpu_draw_rects(self.dev, ptr, u64.from_usize(rects.len()))
+fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [] panics never pub
+    self.gpu.draw_rects(rects)
 end ui.render.GpuCtx.draw_rects
 
-fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics may pub
-    unsafe "bindgen" "C の関数 ksnui_gpu_end を呼ぶ" {
-        ui.gpu.ksnui_gpu_end(self.dev)
-    }
+fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub
+    self.gpu.finish()
 end ui.render.GpuCtx.finish
 
-fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics may pub
-    let ptr = unsafe "ptr" "RGBA バッファへのポインタ" {
-        core.ptr.from_ref(rgba)
+fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [] panics never pub
+    match std.display.png_write(path, w, h, rgba) {
+        Ok(_) => 0i32
+        Err(_) => 1i32
     }
-    let path_p = unsafe "ptr" "パスのバイト列へのポインタ" {
-        core.ptr.from_ref(path.as_bytes())
-    }
-    ui.gpu.ksnui_png_write(path_p, w, h, ptr)
 end ui.render.GpuCtx.png_write
 
-fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics may pub
-    let ptr = unsafe "ptr" "読み出しバッファへのポインタ" {
-        core.ptr.from_mut(out)
-    }
-    ui.gpu.ksnui_gpu_readback(self.dev, ptr, u64.from_usize(out.len()))
+fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub
+    u64.from_usize(self.gpu.readback(out))
 end ui.render.GpuCtx.readback
 
-fn ui.render.batch(list: &[ui.render.Item], rects: &mut [ui.gpu.KsnuiRect], glyphs: &mut [ui.gpu.KsnuiGlyphQuad]) -> (usize, usize) uses [] panics never pub
+fn ui.render.batch(list: &[ui.render.Item], rects: &mut [std.display.Rect], glyphs: &mut [std.display.GlyphQuad]) -> (usize, usize) uses [] panics never pub
     let nr = ui.render.batch_rects(list, rects)
     let ng = ui.render.batch_glyphs(list, glyphs)
     (nr, ng)
 end ui.render.batch
 
-fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [ui.gpu.KsnuiGlyphQuad]) -> usize uses [] panics never pub
+fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [std.display.GlyphQuad]) -> usize uses [] panics never pub
     let mut wi = 0usize
     let mut i = 0usize
     while i < list.len() {
@@ -190,7 +167,7 @@ fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [ui.gpu.KsnuiGlyphQ
     wi
 end ui.render.batch_glyphs
 
-fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [ui.gpu.KsnuiRect]) -> usize uses [] panics never pub
+fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) -> usize uses [] panics never pub
     let empty = ui.render.Clip {
         x: 0.0f32
         y: 0.0f32
@@ -243,7 +220,7 @@ fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<
     }
 end ui.render.current_clip
 
-fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [ui.gpu.KsnuiGlyphQuad], wi: usize) -> usize uses [] panics never pub
+fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub
     if wi >= out.len() {
         return wi
     }
@@ -266,7 +243,7 @@ fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [ui.gpu.KsnuiGlyphQuad]
     wi.wrapping_add(1usize)
 end ui.render.emit_glyph
 
-fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [ui.gpu.KsnuiGlyphQuad], wi: usize) -> usize uses [] panics never pub
+fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub
     if wi >= out.len() {
         return wi
     }
@@ -289,7 +266,7 @@ fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [ui.gpu.KsnuiGlyphQua
     wi.wrapping_add(1usize)
 end ui.render.emit_image
 
-fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [ui.gpu.KsnuiRect], wi: usize) -> usize uses [] panics never pub
+fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub
     let target = match clip {
         Some(c) => ui.render.intersect(rect, &c)
         None => Some(*rect)
@@ -317,7 +294,7 @@ fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, 
     wi.wrapping_add(1usize)
 end ui.render.emit_rect
 
-fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [ui.gpu.KsnuiRect], wi: usize) -> usize uses [] panics never pub
+fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub
     let border = ui.render.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     let c = s.color
     let bw = 0.0f32
@@ -413,7 +390,7 @@ end ui.render.mk_shadow
 
 fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [] panics may pub
     let z = 0.0f32
-    let q = ui.gpu.KsnuiRect {
+    let q = std.display.Rect {
         x: z
         y: z
         w: z
@@ -532,7 +509,7 @@ test ui.render.GpuCtx.test_batch_clip
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
-    let q = ui.gpu.KsnuiRect {
+    let q = std.display.Rect {
         x: z
         y: z
         w: z
@@ -584,7 +561,7 @@ test ui.render.GpuCtx.test_batch_cull
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
-    let q = ui.gpu.KsnuiRect {
+    let q = std.display.Rect {
         x: z
         y: z
         w: z
@@ -627,7 +604,7 @@ test ui.render.GpuCtx.test_batch_order
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
-    let q = ui.gpu.KsnuiRect {
+    let q = std.display.Rect {
         x: z
         y: z
         w: z
@@ -676,7 +653,7 @@ test ui.render.GpuCtx.test_batch_shadow
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
-    let q = ui.gpu.KsnuiRect {
+    let q = std.display.Rect {
         x: z
         y: z
         w: z
@@ -698,77 +675,57 @@ test ui.render.GpuCtx.test_batch_shadow
 end ui.render.GpuCtx.test_batch_shadow
 
 test ui.render.GpuCtx.test_render_borders
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
-    if !ui.platform_test.libksnui_available() {
-        core.mem.drop(std.io.print_line(lib_skip_msg))
-    } else {
-        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
-        match ui.render.GpuCtx.create(160i32, 100i32) {
-            Ok(ctx) => with mut c = ctx close c.close() {
-                let mut list = std.vec.Vec.new()
-                ui.render.scene_borders(&mut list)
-                let ck = ui.render.render_checksum(&mut c, list.as_slice())
-                let is_zero = ck == 0u64
-                core.check.eq(is_zero, false)
-            }
-            Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
+    let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
+    match ui.render.GpuCtx.create(160i32, 100i32) {
+        Ok(ctx) => with mut c = ctx close c.close() {
+            let mut list = std.vec.Vec.new()
+            ui.render.scene_borders(&mut list)
+            let ck = ui.render.render_checksum(&mut c, list.as_slice())
+            let is_zero = ck == 0u64
+            core.check.eq(is_zero, false)
         }
+        Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
     }
 end ui.render.GpuCtx.test_render_borders
 
 test ui.render.GpuCtx.test_render_clip
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
-    if !ui.platform_test.libksnui_available() {
-        core.mem.drop(std.io.print_line(lib_skip_msg))
-    } else {
-        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
-        match ui.render.GpuCtx.create(160i32, 100i32) {
-            Ok(ctx) => with mut c = ctx close c.close() {
-                let mut list = std.vec.Vec.new()
-                ui.render.scene_clip(&mut list)
-                let ck = ui.render.render_checksum(&mut c, list.as_slice())
-                let is_zero = ck == 0u64
-                core.check.eq(is_zero, false)
-            }
-            Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
+    let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
+    match ui.render.GpuCtx.create(160i32, 100i32) {
+        Ok(ctx) => with mut c = ctx close c.close() {
+            let mut list = std.vec.Vec.new()
+            ui.render.scene_clip(&mut list)
+            let ck = ui.render.render_checksum(&mut c, list.as_slice())
+            let is_zero = ck == 0u64
+            core.check.eq(is_zero, false)
         }
+        Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
     }
 end ui.render.GpuCtx.test_render_clip
 
 test ui.render.GpuCtx.test_render_rects
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
-    if !ui.platform_test.libksnui_available() {
-        core.mem.drop(std.io.print_line(lib_skip_msg))
-    } else {
-        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
-        match ui.render.GpuCtx.create(160i32, 100i32) {
-            Ok(ctx) => with mut c = ctx close c.close() {
-                let mut list = std.vec.Vec.new()
-                ui.render.scene_rects(&mut list)
-                let ck = ui.render.render_checksum(&mut c, list.as_slice())
-                let is_zero = ck == 0u64
-                core.check.eq(is_zero, false)
-            }
-            Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
+    let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
+    match ui.render.GpuCtx.create(160i32, 100i32) {
+        Ok(ctx) => with mut c = ctx close c.close() {
+            let mut list = std.vec.Vec.new()
+            ui.render.scene_rects(&mut list)
+            let ck = ui.render.render_checksum(&mut c, list.as_slice())
+            let is_zero = ck == 0u64
+            core.check.eq(is_zero, false)
         }
+        Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
     }
 end ui.render.GpuCtx.test_render_rects
 
 test ui.render.GpuCtx.test_render_shadow
-    let lib_skip_msg = "SKIP: libksnui がビルドされていません（ui/kasane/native/libksnui.so または .a が見つかりません）"
-    if !ui.platform_test.libksnui_available() {
-        core.mem.drop(std.io.print_line(lib_skip_msg))
-    } else {
-        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
-        match ui.render.GpuCtx.create(160i32, 100i32) {
-            Ok(ctx) => with mut c = ctx close c.close() {
-                let mut list = std.vec.Vec.new()
-                ui.render.scene_shadow(&mut list)
-                let ck = ui.render.render_checksum(&mut c, list.as_slice())
-                let is_zero = ck == 0u64
-                core.check.eq(is_zero, false)
-            }
-            Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
+    let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）"
+    match ui.render.GpuCtx.create(160i32, 100i32) {
+        Ok(ctx) => with mut c = ctx close c.close() {
+            let mut list = std.vec.Vec.new()
+            ui.render.scene_shadow(&mut list)
+            let ck = ui.render.render_checksum(&mut c, list.as_slice())
+            let is_zero = ck == 0u64
+            core.check.eq(is_zero, false)
         }
+        Err(_) => core.mem.drop(std.io.print_line(gpu_skip_msg))
     }
 end ui.render.GpuCtx.test_render_shadow
