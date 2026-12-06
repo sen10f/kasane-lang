@@ -66,6 +66,10 @@ An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v
 
 When `std.thread.spawn` fails because a thread cannot be created, native and the VM do not return `Err(SpawnError)`; they stop the program with a `spawn failed: ...` panic (exit code 101). Only the tree walker (`--engine=tree`) can return the closure.
 
+## Limit on panic and entry Err messages
+
+A run writes only one `panic: ...` or entry `Error: ...` line. Control characters, DEL, C1, bidi and zero-width characters and invalid UTF-8 in the message become `\xNN` per byte, and anything past 256 bytes after that is cut at a character boundary and followed by ` ...[truncated]` (the same in the VM, native code and the tree walker). The tail of a long `core.check.eq` value or a long Err Debug display is not shown. The runtime deadlock messages (about 330 bytes) are also cut, which hides the advice at their end. If another thread panics afterwards, the second and later ones become the single line `panic: (a further panic or error message was suppressed)` (in native code the first thread may end the process before that line is written). `ksn test` applies the same rule to each test. `ksn debug` (DAP) does not.
+
 ## Initializer purity (E4026)
 
 A `const` / `static` initializer that can reach a stateful `static` (a type that contains an Atomic, Mutex, or RwLock) is rejected, even inside a branch that is not evaluated (the check is conservative). Placing the address of a stateful `static` as a value is accepted only where the path from the initializer's root goes through array, tuple, and struct construction only (`static t.R: &core.sync.AtomicU64 = &t.C`). It is rejected inside an enum constructor such as `Some(&t.C)` or through a function that returns `&t.C`. Method calls inside a dependency's function bodies count every method of the same name as a candidate, so a dependency that has a same-named method that reads state can cause a rejection.

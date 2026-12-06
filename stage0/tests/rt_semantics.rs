@@ -126,3 +126,62 @@ fn total_cmp_orders_floats_totally_in_vm_and_native() {
         assert_eq!(text(&r.stdout), "total_cmp ok\n");
     }
 }
+
+/// 3 つの実行系 (VM・木走査・ネイティブ) のコマンドと名前 (同じ `t` の中で走らせる)。
+fn all3(t: &Tmp) -> Vec<(&'static str, Command)> {
+    let mut vm = Command::new(exe());
+    vm.arg("run").current_dir(&t.0);
+    let mut tree = Command::new(exe());
+    tree.args(["run", "--engine=tree"]).current_dir(&t.0);
+    let mut out = vec![("vm", vm), ("tree", tree)];
+    if !cfg!(windows) {
+        let mut n = Command::new(build(t));
+        n.current_dir(&t.0);
+        out.push(("native", n));
+    }
+    out
+}
+
+/// stderr の診断の行 (`panic: ` か `Error: ` で始まる行)。
+fn diag_lines(r: &Output) -> Vec<String> {
+    text(&r.stderr).lines().filter(|l| l.starts_with("panic: ") || l.starts_with("Error: ")).map(str::to_string).collect()
+}
+
+const TRUNC: &str = " ...[truncated]";
+const SUPPRESSED: &str = "panic: (a further panic or error message was suppressed)";
+
+#[test]
+fn panic_and_entry_err_are_escaped_and_capped_the_same_in_every_engine() {
+    // 段 1c の PL0 の形: 制御文字・DEL・bidi・ゼロ幅を 1 バイトごとに `\xNN` に逃がし、逃がした後で 256 バイトまで。
+    // 切るのは文字の境目で、` ...[truncated]` を付ける。check.eq の文言も、入口の Err の Debug 表示も同じ規則。
+    let eq = format!("assertion failed: left: \"{}", "0123456789".repeat(30));
+    let err = format!("\"{}", "abcdefghij".repeat(30));
+    let cases = [
+        ("cap_check_eq", 101, "start\n", format!("panic: {}{}", &eq[..256], TRUNC)),
+        ("cap_entry_err", 1, "", format!("Error: {}{}", &err[..256], TRUNC)),
+        ("cap_escape", 101, "start\n", "panic: bell\\x07esc\\x1b[2Jrlo\\xe2\\x80\\xaezw\\xe2\\x80\\x8bdel\\x7fnl\\x0aend".to_string()),
+    ];
+    for (name, code, out, line) in cases {
+        let t = pkg(name);
+        for (engine, mut c) in all3(&t) {
+            let r = c.output().unwrap();
+            assert_eq!(r.status.code(), Some(code), "{} ({}): {}", name, engine, text(&r.stderr));
+            assert_eq!(text(&r.stdout), out, "{} ({})", name, engine);
+            assert_eq!(diag_lines(&r), vec![line.clone()], "{} ({}): {}", name, engine, text(&r.stderr));
+        }
+    }
+}
+
+#[test]
+fn only_the_first_of_two_thread_panics_is_written() {
+    // 2 つのスレッドが panic しても、書く診断は 1 件。2 件目が書かれるなら固定の 1 行 (ネイティブは先に書き始めたスレッドが勝つ)。
+    let t = pkg("cap_two_threads");
+    for (engine, mut c) in all3(&t) {
+        let r = c.output().unwrap();
+        assert_eq!(r.status.code(), Some(101), "{}: {}", engine, text(&r.stderr));
+        let ls = diag_lines(&r);
+        assert!(!ls.is_empty() && ls.len() <= 2, "{}: {:?}", engine, ls);
+        assert!(ls[0] == "panic: thread one" || ls[0] == "panic: thread two", "{}: {:?}", engine, ls);
+        assert!(ls[1..].iter().all(|l| l == SUPPRESSED), "{}: {:?}", engine, ls);
+    }
+}

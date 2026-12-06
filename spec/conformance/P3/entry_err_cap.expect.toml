@@ -1,0 +1,4 @@
+# 意味の基準 P3 と段 1c の PL0: 入口の Err の `Error: <Debug>` も逃がした後で 256 バイトまで
+stdout = ""
+exit = 1
+stderr_line = 'Error: "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde ...[truncated]'
