@@ -800,6 +800,73 @@ fn owned_ok_or_lowers_and_frees_in_vm_and_native() {
     }
 }
 
+/// D3-0 の続き: 所有物を持つ受け手の `ok_or` で、引数の中の `?` が抜けても受け手の中身が漏れない
+/// (受け手が局所のときと一時の値のとき。漏れは KIR の参照実行器が関数の終わりに誤りにする)。
+#[test]
+fn owned_ok_or_frees_the_receiver_when_the_argument_returns_early() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    core.check.eq(t.round(0u32), 22u64)
+    core.check.eq(t.round(1u32), 7u64)
+    std.io.print_line("ok_or try ok")?
+    Ok(())
+end t.main
+
+fn t.mk(s: &str) -> Option<std.string.String> uses [alloc] panics never
+    match std.string.String.from_str(s) {
+        Ok(v) => Some(v)
+        Err(_) => None
+    }
+end t.mk
+
+fn t.g(k: u32) -> Result<u8, u8> uses [] panics never
+    if k == 0u32 {
+        return Err(11u8)
+    }
+    Ok(2u8)
+end t.g
+
+fn t.loc(k: u32) -> Result<u64, u8> uses [alloc] panics never
+    let o = t.mk("abc")
+    let r = o.ok_or(t.g(k)?)
+    match r {
+        Ok(m) => Ok(u64.from_usize(m.len()))
+        Err(x) => Ok(u64.from_u8(x))
+    }
+end t.loc
+
+fn t.tmp(k: u32) -> Result<u64, u8> uses [alloc] panics never
+    let r = t.mk("abcd").ok_or(t.g(k)?)
+    match r {
+        Ok(m) => Ok(u64.from_usize(m.len()))
+        Err(x) => Ok(u64.from_u8(x))
+    }
+end t.tmp
+
+fn t.round(k: u32) -> u64 uses [alloc] panics never
+    let a = match t.loc(k) {
+        Ok(v) => v
+        Err(e) => u64.from_u8(e)
+    }
+    let b = match t.tmp(k) {
+        Ok(v) => v
+        Err(e) => u64.from_u8(e)
+    }
+    a.wrapping_add(b)
+end t.round
+"#;
+    let t = Tmp::new("ok_or_owned_try", src);
+    let vm = run(&["run"], &t.0);
+    assert!(!text(&vm.stderr).contains("skipped"), "VM に下ろせない: {}", text(&vm.stderr));
+    assert_eq!((vm.status.code(), text(&vm.stdout).as_str()), (Some(0), "ok_or try ok\n"), "{}", text(&vm.stderr));
+    for (i, want) in [("0", "22\n"), ("1", "7\n")] {
+        let k = kir_run(&["kir", "t.round", "--run", i], &t.0);
+        assert_eq!((k.status.code(), text(&k.stdout).as_str()), (Some(0), want), "{}", text(&k.stderr));
+    }
+}
+
 /// スカラーの `Box`。以前は Cranelift が理由を付けて退いていた形。LLVM のネイティブ (下ろせなければ理由付きでバンドル) で同じ出力になる。
 #[test]
 fn native_box_of_a_scalar_runs_in_the_native_build() {

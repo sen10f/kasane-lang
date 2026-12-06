@@ -550,7 +550,7 @@ impl<'a> Lw<'a> {
         Ok(Some(jp[0]))
     }
 
-    /// `opt.ok_or(e)`: `Some(x)` は `Ok(x)`、`None` は `Err(e)`。引数 e は先に評価し、所有物を持つなら
+    /// `opt.ok_or(e)`: `Some(x)` は `Ok(x)`、`None` は `Err(e)`。引数 e は受け手の後・分岐の前に評価し、所有物を持つなら
     /// `Some` の腕で解放する (`None` の腕では `Err` に移す)。所有物を持つ受け手はペイロードを `Ok` に移す。
     pub(super) fn opt_ok_or(&mut self, e: &V, recv: VId, args: &[V]) -> LR<Option<VId>> {
         let line = nline(e);
@@ -564,7 +564,12 @@ impl<'a> Lw<'a> {
         if t0 != t1 {
             return self.err(line, "ok_or で Ok の型が Option の型と合わない");
         }
-        let Some(ev) = self.expr(&args[0])? else { return Ok(None) };
+        // 受け手は引数より先に評価済み (局所なら移した後) なので、引数の中の `?`・return で抜けるときに解放されるよう、
+        // 引数の評価の間は一時の所有に登録しておく (所有物を持たない受け手は登録されない)。
+        super::coll::tmp_hold(self, recv);
+        let ev = self.expr(&args[0]);
+        super::coll::tmp_release(self, &[recv]);
+        let Some(ev) = ev? else { return Ok(None) };
         if self.vty(ev) != e1.ty() {
             return self.err(line, "ok_or の引数の型が Err の型と合わない");
         }
