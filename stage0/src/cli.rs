@@ -2249,7 +2249,12 @@ fn kir_native(root: &Path, m: &crate::kir::Module, fqn: &str, args: &[i128], sho
     }
     let mut h: u64 = 0xcbf29ce484222325;
     let extra = clang_extra_args();
-    for b in ll.bytes().chain(extra.join(" ").bytes()) {
+    // 旗と、その下で読む外の道具の環境変数も鍵に入れる (build_key と同じ。旗ありの回の実行体を旗なしの回が使わない)。
+    let mut tools = format!("|untrusted={}", crate::toolchain::untrusted());
+    for n in crate::toolchain::TOOL_ENV {
+        tools.push_str(&format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()));
+    }
+    for b in ll.bytes().chain(extra.join(" ").bytes()).chain(tools.bytes()) {
         h = (h ^ b as u64).wrapping_mul(0x100000001b3);
     }
     let exe = dir.join(format!("{:016x}{}", h, if cfg!(windows) { ".exe" } else { "" }));

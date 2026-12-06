@@ -549,7 +549,7 @@
   - 旗なしの KSN_CLANG_ARGS で案内の行が出る (Q6 の後は E9044 か無視)。
   - 旗ありなら通る。
   - 旗の有無で鍵が変わる。
-- 移行: 試験 17 か所・fuzz.py・native_vs_interp.py・release.sh・macos_target.rs に旗を足す (同じコミットで)。release.sh の aarch64 のクロスビルドは KSN_SYSROOT が必須なので、旗が要り、クロスの成果物は常に `trusted = false` になる (T1 と 6.2 に書く)。
+- 移行: 試験 17 か所・fuzz.py・native_vs_interp.py・release.sh・macos_target.rs に旗を足す (同じコミットで)。release.sh の aarch64 のクロスビルドは KSN_SYSROOT を設定するので、旗が要り、その成果物は常に `trusted = false` になる (T1 と 6.2 に書く)。KSN_SYSROOT を使わず既定の sysroot (`/usr/aarch64-linux-gnu` など) から crt・libc を取るクロスビルドは、ホスト向けがシステムの libc を使うのと同じ扱いで、旗は要らず `trusted = true` になりうる (段 1c の検証の直し: 前は「クロスの成果物は常に false」と読めた)。
 - 当たりうる止まる条件: Q6。
 
 **T1 退避の成果物の `trusted = false` (S。U1 の後)**
