@@ -634,7 +634,7 @@ sig = "fn effects.walk.unwrap_at(p: &parse.cur.P, acc: &mut effects.walk.Acc, cx
 [[package]]
 name = "emit"
 source = "path+../emit"
-hash = "sha256:b88b30a97daefc8350a7536f435742e9fa7b524b0c68b63364081611645bb355"
+hash = "sha256:08b5fa6c6c5abaae6bcf3aebab982dbf6ad50e6f04d6624c79a46dc2e92ba917"
 deps = []
 unsafe_modules = []
 [[package.api]]
