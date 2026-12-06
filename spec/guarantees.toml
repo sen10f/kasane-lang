@@ -251,7 +251,7 @@ tests = [
   "kir_lower3.rs::kir_own_consumes_every_by_value_handle_method_in_the_sig",
 ]
 status = "一部"
-reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2) (取っ手の型の表 [handles] と .sig の linear の照合は段 1a で入れた)"
+reason = "記述子の試験はネイティブの fs と net だけで、process・tls・Dir・WriteDir・UdpSocket・VM の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
 
 [[guarantee]]
 id = "G12"

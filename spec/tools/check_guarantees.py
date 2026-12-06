@@ -9,6 +9,7 @@
 4. tests の名前が実在する。"ファイル.rs::関数" は stage0/tests/ファイル.rs に #[test] の付いた fn があること、
    それ以外はリポジトリの根からのパスのファイルがあること。
 5. G11 の取っ手の型の表 [handles]: linear の型は spec/stdlib で linear と宣言され、excluded の型は linear でなく理由がある。
+   linear の型には、self を値で受ける (消費する) メソッドが spec/stdlib に 1 つ以上ある (KIR の消費の注釈はそこから作る。段 1c の H3)。
 失敗があれば FAIL 行を出して終了コード 1。
 """
 import os
@@ -60,7 +61,22 @@ def stdlib_types():
     return out
 
 
-def check_handles(h, types):
+def by_value_methods():
+    """spec/stdlib の、self を値で受けるメソッドの {型: {メソッド}}。"""
+    out = {}
+    pat = re.compile(r'^fn\s+([\w.]+)\.(\w+)(?:\[[^(]*\])?\(self:\s*([^,)]+)')
+    for d, _, fs in os.walk(os.path.join(ROOT, 'spec', 'stdlib')):
+        for f in fs:
+            if f.endswith(('.sig', '.ksnl', '.ksnh')):
+                for line in open(os.path.join(d, f), encoding='utf-8'):
+                    m = pat.match(line)
+                    if m and not m.group(3).lstrip().startswith('&'):
+                        out.setdefault(m.group(1), set()).add(m.group(2))
+    return out
+
+
+def check_handles(h, types, consumers=None):
+    consumers = by_value_methods() if consumers is None else consumers
     errs = []
     if not h.get('linear'):
         errs.append('handles: empty linear')
@@ -69,6 +85,8 @@ def check_handles(h, types):
             errs.append(f'handles: {t} is not declared in spec/stdlib')
         elif not types[t]:
             errs.append(f'handles: {t} must be linear')
+        elif not consumers.get(t):
+            errs.append(f'handles: {t} has no method taking self by value (nothing consumes it)')
     for t, why in h.get('excluded', {}).items():
         if t not in types or types[t] or not str(why).strip():
             errs.append(f'handles: excluded {t} must be a declared non-linear type with a reason')
@@ -124,6 +142,10 @@ def self_test():
     types = stdlib_types()
     for bad in ({'linear': ['std.io.Stdin']}, {'linear': ['std.fs.NoSuch']}, {'linear': ['std.fs.File'], 'excluded': {'std.fs.Dir': 'x'}}):
         assert check_handles(bad, types), bad
+    # 消費するメソッドの無い linear の型は失敗にならなければならない。
+    consumers = by_value_methods()
+    assert consumers.get('std.fs.File') == {'close'} and 'join' in consumers.get('std.thread.JoinHandle', set()), consumers
+    assert check_handles({'linear': ['std.fs.File']}, types, dict(consumers, **{'std.fs.File': set()}))
 
 
 def main():

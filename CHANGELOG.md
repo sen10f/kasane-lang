@@ -8,6 +8,7 @@
 
 - H1: KIR の所有の注釈で std の取っ手のメソッドを消費 (`own.consume`) にする条件を、手で並べた名前の表 (net と fs の `close`、process の `spawn`・`output`・`cancel`・`wait`、スレッドの `join`) から、.sig のそのメソッドが `self` を値で受けるか (`Lw::sig_takes_self_by_value`、kir_lower_method.rs) に替えた。段 0 の誤検出 (process の表と .sig のずれ) と同じ形のずれを、.sig を変えたときに起こさないためである。`join_task` の道は消費を出さないので触っていない。H0 で取った基準 (examples・apps・ui/kasane・selfhost・perf の 49 パッケージと、unsound/linear_* と linear_ok の 281 本の `KSN_DUMP_KIR` と `KSN_BORROWCK=kir,own` の結果) と、直した後の結果はバイト単位で同じだった。H0 では、hello の VM の実行が開いている記述子は 4 つ (0〜2 と端末) で、`ulimit -n 6` でも走ることも確かめた (記述子の試験の VM の上限は 40 にそろえる)。
 - H2: 試験 `kir_lower3.rs::kir_own_consumes_every_by_value_handle_method_in_the_sig` を足した。台帳の `[handles].linear` の 11 の型ごとに、spec/stdlib/std の .sig と .ksnl から `self` を値で受けるメソッド (13 個) を並べ、手本の無いメソッドがあれば落ちる。各手本は 1 回の消費で `kir-borrowck: checked` (E3002・E3003 なし)、2 回の消費の写しで E3002 になる。`Child.wait` を消費にしない写しで落ちることを確かめた。G11 の tests に足した。
+- H3: spec/tools/check_guarantees.py が、`[handles].linear` の型ごとに `self` を値で受ける (消費する) メソッドが spec/stdlib に 1 つ以上あることを照らす。消費するメソッドの無い linear の取っ手は、どの経路でも消費できず E3003 にしかならないので、台帳に載せた時点で落とす。自己試験 (消費するメソッドを空にした表で失敗する) を足した。
 
 ### 信頼の変換 段 1a
 
