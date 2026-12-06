@@ -1664,3 +1664,33 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
     assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "畳めない書き換えは見送る");
     let _ = fs::remove_dir_all(&cache);
 }
+
+/// 段 1b の C2b (`KSN_1B=noweaken`): `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
+/// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。切 (既定) の `ksn fix` は今と同じに広げる (上の 2 本)。
+#[test]
+fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
+    let e4001 = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
+                 fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
+                 fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
+    let e4002 = "fn t.callee() -> u8 uses [] panics may\n    core.panic.panic(\"x\")\nend t.callee\n\n\
+                 fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
+                 fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
+    let env = [("KSN_1B", "noweaken"), ("KSN_CHECK_CACHE", "0")];
+    for (name, src, code, want) in [
+        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console] panics never"),
+        ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may"),
+    ] {
+        let t = Tmp::new_raw(name, src);
+        let o = run_with_env(&["fix"], &t.0, &env);
+        // 狭める直し (E4025。main の `panics may` → `never`) は当ててよい。呼び出し元のヘッダは広げない。
+        let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        assert!(now.contains("fn t.caller() -> u8 uses [] panics never") && !now.contains(want), "{}: ヘッダを広げた: {}\n{}", name, text(&o.stdout), now);
+        let c = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
+        let line = c.lines().find(|l| l.contains(&format!("\"code\": \"{}\"", code))).unwrap_or_else(|| panic!("{}: {} が残らない: {}", name, code, c));
+        assert!(line.contains("ksn fix --weaken"), "{}: {}", name, line);
+        assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
+        let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        assert!(fixed.contains(want), "{}: {}", name, fixed);
+        assert_eq!(run_with_env(&["check"], &t.0, &env).status.code(), Some(0), "{}", name);
+    }
+}

@@ -99,6 +99,12 @@ fn fix_json(fixes: &[crate::fixes::Fix]) -> String {
 
 /// 修正案がある診断の文面の末尾に足す旨 (人の読む文面だけ)。
 const FIXABLE_NOTE: &str = " (`ksn fix` で直せる)";
+const WEAKEN_NOTE: &str = " (`ksn fix --weaken` で宣言を広げて直せる。広げずに済むなら本体を直す)";
+
+/// 呼び出し元の `uses` / `panics` を広げる直し (E4001・E4002)。
+fn widens(code: &str) -> bool {
+    matches!(code, "E4001" | "E4002")
+}
 
 /// 各診断に修正案を付ける (ソースは診断のファイルから読む)。
 fn attach_fixes(items: &mut [Item]) {
@@ -110,8 +116,10 @@ fn attach_fixes(items: &mut [Item]) {
             .or_insert_with(|| read_text(&file).unwrap_or_default().split(char::from(10u8)).map(String::from).collect());
         it.fix = crate::fixes::fixes_for(&it.code, &it.message, &file, it.line, it.col, lines);
         // 機械的に直せる診断は、人の読む文面の末尾にその旨を足す (code・並び順は変えない)。
-        if !it.fix.is_empty() && !it.message.ends_with(FIXABLE_NOTE) {
-            it.message.push_str(FIXABLE_NOTE);
+        // 段 1b の C2b (`KSN_1B=noweaken`): 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
+        let note = if widens(&it.code) && crate::rule1b::rule_on("noweaken") { WEAKEN_NOTE } else { FIXABLE_NOTE };
+        if !it.fix.is_empty() && !it.message.ends_with(note) {
+            it.message.push_str(note);
         }
     }
 }
@@ -2305,7 +2313,8 @@ fn kir_native(root: &Path, m: &crate::kir::Module, fqn: &str, args: &[i128], sho
 }
 
 /// `ksn fix`: `check` の修正案をすべて適用し、`fmt` で整える。
-fn cmd_fix() -> i32 {
+/// `weaken` (`--weaken`): `KSN_1B=noweaken` のとき、効果と panics を広げる直し (E4001・E4002) もこの旗があるときだけ当てる。
+fn cmd_fix(weaken: bool) -> i32 {
     let mut total = 0usize;
     // 証明できる `wrapping_*` の場所は検査が数える。差分検査の再利用で検査が飛ばされないよう、この間は切る。
     std::env::set_var("KSN_CHECK_CACHE", "0");
@@ -2360,7 +2369,7 @@ fn cmd_fix() -> i32 {
             }
         }
         for it in &rep.items {
-            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) {
+            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken && crate::rule1b::rule_on("noweaken")) {
                 continue;
             }
             for f in &it.fix {
@@ -6766,7 +6775,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "fmt" => cmd_fmt(&rest),
         "strip" => cmd_strip(&rest),
         "sync" => cmd_sync(&rest),
-        "fix" => cmd_fix(),
+        "fix" => cmd_fix(rest.iter().any(|a| a == "--weaken")),
         "context" => cmd_context(&rest),
         "explain" => cmd_explain(&rest),
         "bindgen" => {
