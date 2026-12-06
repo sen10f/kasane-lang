@@ -100,6 +100,8 @@ pub struct AggTab {
     pub user_drop: HashMap<u32, String>,
     /// 構造体の `()` のフィールド (添字, 名前)。配置に置かず、読みは `()`、代入・リテラルは値を評価して捨てる。
     pub unit_fields: HashSet<(u32, String)>,
+    /// 関数値の効果つきの署名の表 (`Ty::FnPtr` の添字。`Module::sigs` になる)。
+    pub sigs: Vec<crate::kir::FnSig>,
 }
 
 /// `Box<dyn Tr>` の vtable の登録 (設計_KIR.md 21 章)。vtable の「番地」は、登録順の番号 (`usize`)。
@@ -202,7 +204,17 @@ fn canon_default_alloc(t: &Src) -> Src {
 impl AggTab {
     /// `user` は利用者のパッケージの定義の添字 (`lower_user` の引数と同じ)。
     pub fn new(user: &[usize]) -> AggTab {
-        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new() }
+        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![] }
+    }
+
+    /// 関数値の型 `fn(..) uses [..] panics ..` の効果から、署名の表の型 `fn#<添字>` を作る。効果の欄が無い型は `uses [] panics may`
+    /// (前の `CallIndirect` の注釈と同じ読み方)。
+    pub fn fn_ty(&mut self, eff: &crate::types::Eff) -> Ty {
+        let (uses, may) = match &eff.0 {
+            Some(i) => (i.uses.clone(), i.may.unwrap_or(true)),
+            None => (vec![], true),
+        };
+        Ty::FnPtr(crate::kir::intern_sig(&mut self.sigs, &uses, may))
     }
 
     /// 推論済みの型 `t` を段階 1 の型にする。`file` は名前を解決するファイル。対象外なら理由付きで `Err`。
@@ -210,9 +222,9 @@ impl AggTab {
         if let Some(x) = conv(t) {
             return Ok(x);
         }
-        // 関数値 `fn(..)` (取り込みなし) は関数のアドレス。Option・タプル・列挙子のペイロードにも載る。
-        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
-            return Ok(Ty::Ptr);
+        // 関数値 `fn(..)` (取り込みなし) は関数のアドレス。Option・タプル・列挙子のペイロードにも載る。型は効果つきの署名 (`fn#`)。
+        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+            return Ok(self.fn_ty(eff));
         }
         // `String` と `String<std.alloc.System>` は同じ型 (末尾のアロケータ引数は省ける。仕様 8.2)。集成体の名前を 1 つにそろえる。
         let canon = canon_default_alloc(t);
@@ -346,7 +358,7 @@ impl AggTab {
             // 固定長配列 `[T; N]` (N は定数): 要素を隙間なく並べた集成体 (`layout c` の欄・`extern` の構造体の中身など)。
             Src::Array(elem, Some(n)) => {
                 let et = self.lower_ty(p, file, elem)?;
-                if !(et.is_int() || et.is_float() || matches!(et, Ty::Bool | Ty::Ptr | Ty::Agg(_))) || self.owns_heap(et) {
+                if !(et.is_int() || et.is_float() || et.is_ptr() || matches!(et, Ty::Bool | Ty::Agg(_))) || self.owns_heap(et) {
                     return Err(format!("{} は未対応 (配列の要素は所有物を持たない値だけ)", show(t)));
                 }
                 let n = u32::try_from(*n).map_err(|_| format!("{} は長すぎる", show(t)))?;
@@ -743,9 +755,9 @@ impl AggTab {
                 return Ok(Ty::Ptr);
             }
         }
-        // `core.ffi.trampoline` が返す組の関数ポインタ `fn(..)` は番地。
-        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
-            return Ok(Ty::Ptr);
+        // 関数値 `fn(..)` の欄 (`core.ffi.trampoline` が返す組の関数ポインタも) は、効果つきの署名の型 (`fn#`)。
+        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+            return Ok(self.fn_ty(eff));
         }
         match self.lower_ty(p, file, t)? {
             Ty::Unit => Err("ユニット型のフィールドは段階 1 の対象外".to_string()),
@@ -1035,8 +1047,14 @@ impl<'a> Lw<'a> {
                 return self.err(line, format!("フィールド {} が二度書かれている", fname));
             }
             // 関数ポインタの欄 (`fn(..)` 型 = `ptr`) に関数の項目を入れる: その関数のアドレスを値にする。
-            let fn_addr = if decl[k].ty == Ty::Ptr && super::coll::is_fn_item(self, &xs[1]) { super::coll::fn_item_kind(self, &xs[1]) } else { None };
-            let v = if let Some(super::coll::Kind::Closure { key, .. }) = fn_addr { Some(self.emit(Ty::Ptr, Op::FnAddr { callee: key })) } else { self.expr(&xs[1])? };
+            let fn_addr = if matches!(decl[k].ty, Ty::FnPtr(_)) && super::coll::is_fn_item(self, &xs[1]) { super::coll::fn_item_kind(self, &xs[1]) } else { None };
+            let v = if let Some(super::coll::Kind::Closure { key, .. }) = fn_addr {
+                let a = super::coll::fn_item_ty(self, &key);
+                let v = self.emit(a, Op::FnAddr { callee: key });
+                Some(self.coerce_fn(v, decl[k].ty))
+            } else {
+                self.expr(&xs[1])?
+            };
             let Some(v) = v else {
                 let held: Vec<VId> = vals.iter().flatten().copied().collect();
                 super::coll::tmp_release(self, &held);
@@ -1371,6 +1389,7 @@ impl<'a> Lw<'a> {
             };
             // 配列の欄へ局所の配列 (`{ptr, len}`) を入れる: 欄の値へ写す (意味の基準 V1)。
             let v = self.fat_to_array(v, p.ty());
+            let v = self.coerce_fn(v, p.ty());
             if p.ty() != self.vty(v) {
                 return self.err(line, "フィールドへの代入の型が違う");
             }
@@ -1424,6 +1443,7 @@ impl<'a> Lw<'a> {
         };
         // 配列の欄へ局所の配列 (`{ptr, len}`) を入れる: 欄の値へ写す (意味の基準 V1)。
         let newv = self.fat_to_array(newv, fd.ty);
+        let newv = self.coerce_fn(newv, fd.ty);
         if self.vty(newv) != fd.ty {
             return self.err(line, format!("フィールド {} への代入の型が違う", name));
         }

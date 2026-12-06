@@ -240,8 +240,8 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     if let Some(x) = lw.conv_t(t) {
         return Some(x);
     }
-    if matches!(t, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
-        return Some(Ty::Ptr);
+    if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+        return Some(lw.aggs.borrow_mut().fn_ty(eff));
     }
     // 生ポインタ `*const T` / `*mut T` は `ptr`。
     if let Src::Ptr(_, inner) = t {
@@ -354,7 +354,7 @@ pub(super) fn kind_of(lw: &Lw, t: &Src) -> Option<Kind> {
     crate::s5_meter::count_active("kind.of_src");
     match strip_ref(t) {
         // 要素が所有物 (`Vec<String>`) のときは、要素の型 (集成体 `vec` など) を持つ
-        Src::Named(n, args, _) if is_vecn(n) => Some(Kind::Vec(args.first().and_then(|a| conv(a).or_else(|| lw.conv_t(a)).or_else(|| sig_ty(lw, a).filter(|t| *t == Ty::Ptr))))),
+        Src::Named(n, args, _) if is_vecn(n) => Some(Kind::Vec(args.first().and_then(|a| conv(a).or_else(|| lw.conv_t(a)).or_else(|| sig_ty(lw, a).filter(|t| t.is_ptr()))))),
         Src::Named(n, _, _) if n == STRING => Some(Kind::String),
         Src::Prim(s) if s == "str" => Some(Kind::Str),
         // 要素が所有物 (`String` など、集成体) のときも要素の型を持つ。`as_slice()` の一時値
@@ -530,7 +530,7 @@ pub(super) fn size_of(t: Ty) -> Option<u32> {
         Ty::I8 | Ty::U8 | Ty::Bool => 1,
         Ty::I16 | Ty::U16 => 2,
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
-        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr => 8,
+        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr | Ty::FnPtr(_) => 8,
         Ty::I128 | Ty::U128 => 16,
         _ => return None,
     })
@@ -1157,7 +1157,7 @@ pub(crate) fn bind_owned(lw: &mut Lw, name: &str, v: VId, t: Ty) {
     if !owns_heap(lw, t) {
         lw.bind_let(name, v, t);
         // パターンの束縛が関数値 (`fn(..)` 型): 呼び出しの型を手がかりから引けるようにする。
-        if t == Ty::Ptr {
+        if matches!(t, Ty::FnPtr(_)) {
             if let Some(h @ Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) = lw.coll.hint.clone() {
                 if let Some(sl) = lw.lookup(name) {
                     lw.coll.fnptr_tys.insert(sl, h);
@@ -1199,6 +1199,7 @@ pub(crate) fn assign_checked(lw: &mut Lw, s: usize, v: VId, line: usize) -> LR<(
         store_vec(lw, h, v);
         return Ok(());
     }
+    let v = lw.coerce_fn(v, lw.slots[s].1);
     if lw.vty(v) != lw.slots[s].1 {
         return lw.err(line, "代入の型が変数の型と違う");
     }
@@ -2246,6 +2247,13 @@ fn closure_param_uses(body: &V, pn: &str) -> (bool, usize, bool) {
 
 /// 関数の項目 (`t.loud` のような名前) の、クロージャとしての種類。取り込みはなく、鍵は関数の名前。
 /// 局所変数・型引数付きの関数・メソッド・本体のない関数は対象外。呼び先と効果を記録する。
+/// 関数の項目 `key` (`fn_item_kind` が返した鍵) の番地の型: その関数の宣言の uses・panics の署名 (`fn#`)。
+/// 宣言より広い関数値の型の位置へは `Lw::coerce_fn` が広げる。
+pub(crate) fn fn_item_ty(lw: &mut Lw, key: &str) -> Ty {
+    let (uses, may) = KEY_EFF.with(|k| k.borrow().get(key).cloned()).expect("fn_item_kind が鍵の効果を記録している");
+    Ty::FnPtr(crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &uses, may))
+}
+
 pub(crate) fn fn_item_kind(lw: &mut Lw, e: &V) -> Option<Kind> {
     if nname(e) != "Path" {
         return None;
@@ -2354,6 +2362,7 @@ fn lower_instance(
     };
     child.rf.begin(body, child.p);
     if let Some(v) = child.expr(body)? {
+        let v = child.coerce_fn(v, child.ret);
         if child.vty(v) != child.ret {
             return child.err(nline(body), "本体の値の型が戻り値の型と合わない");
         }
@@ -4168,6 +4177,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         }
     }
     if let Some(v) = child.expr(&f[3])? {
+        let v = child.coerce_fn(v, rt);
         if child.vty(v) != rt {
             return lw.err(line, "クロージャの本体の型が戻り値の型と違う");
         }
@@ -4695,7 +4705,13 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let envv = lw.emit(env_ty, Op::Make { variant: None, fields: caps });
     lw.emit(Ty::Unit, Op::Store { ptr: slot, val: envv });
     let user = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(slot), a: slot });
-    let fp = lw.emit(Ty::Ptr, Op::FnPtr { callee: tkey });
-    let pair = lw.aggs.borrow_mut().intern_tuple(vec![Ty::Ptr, Ty::Ptr]).map_err(|m| format!("{}: {}", line, m))?;
+    // 返す組の関数ポインタの型は `fn(*mut (), A) -> R uses [E] panics P` (細分化 7.5: 閉包の効果を型に残す)。E・P は閉包の
+    // 実際の効果 (型表の閉包の型の効果。結果の型の側は効果変数のまま残ることがある)。
+    let fty = match table_ty(lw, inner) {
+        Some(Src::Closure { eff, .. }) if eff.0.as_ref().is_some_and(|i| i.may.is_some() && !i.uses.iter().any(|u| crate::check::is_effect_var(u))) => lw.aggs.borrow_mut().fn_ty(&eff),
+        _ => return lw.err(line, "core.ffi.trampoline の閉包の効果が決まらない"),
+    };
+    let fp = lw.emit(fty, Op::FnPtr { callee: tkey });
+    let pair = lw.aggs.borrow_mut().intern_tuple(vec![fty, Ty::Ptr]).map_err(|m| format!("{}: {}", line, m))?;
     Ok(Some(lw.emit(pair, Op::Make { variant: None, fields: vec![fp, user] })))
 }

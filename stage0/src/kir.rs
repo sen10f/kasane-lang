@@ -18,7 +18,38 @@ pub const VERSION_LINE: &str = "kir 1";
 /// 値番号 (関数の中で一意の SSA 名。テキストでは `%n`)。
 pub type VId = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `Ty`・`Pointee` の比較 (`==`) は関数値の署名の添字を見ない (`fn#1 == fn#2`。`Option`・`Result`・参照の中も同じ)。
+/// 表現はどれも番地の語なので、下ろしと verify の型の照合は EF8 の前の `ptr` どうしと同じに通す。
+/// 署名で照らすのは `calli` (値の型の署名)・`fnaddr` (呼び先の効果 ⊆ 署名)・関数値どうしの `bitcast` (広げる向き) で、
+/// どれも添字を直に比べる。`Pay` の比較は intern のため添字まで見る (`Pay::like` が添字を見ない比較)。
+impl PartialEq for Ty {
+    fn eq(&self, o: &Ty) -> bool {
+        match (*self, *o) {
+            (Ty::FnPtr(_), Ty::FnPtr(_)) => true,
+            (Ty::Ref(m, p), Ty::Ref(n, q)) => m == n && p == q,
+            (Ty::Opt(p), Ty::Opt(q)) => p.like(q),
+            (Ty::Res(a, b), Ty::Res(c, d)) => a.like(c) && b.like(d),
+            (Ty::Agg(i), Ty::Agg(j)) => i == j,
+            // 残りは中身の無い型どうし (中身のある型と無い型は種類が違う)。
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+}
+impl Eq for Ty {}
+
+impl PartialEq for Pointee {
+    fn eq(&self, o: &Pointee) -> bool {
+        match (*self, *o) {
+            (Pointee::FnPtr(_), Pointee::FnPtr(_)) => true,
+            (Pointee::Opt(p), Pointee::Opt(q)) => p.like(q),
+            (Pointee::Agg(i), Pointee::Agg(j)) => i == j,
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+}
+impl Eq for Pointee {}
+
+#[derive(Clone, Copy, Debug)]
 pub enum Ty {
     I8,
     I16,
@@ -47,11 +78,14 @@ pub enum Ty {
     Res(Pay, Pay),
     /// 集成体 (構造体・タプル・列挙型)。`Module::aggs` の添字。値は集成体の配置 (バイト列) をもつ不変の値。
     Agg(u32),
+    /// 関数値 (`fn(..)` 型。値は関数の番地で、表現は `ptr` と同じ)。`Module::sigs` の添字で効果つきの署名を引く
+    /// (信頼の変換 2.2 の 3)。`CallIndirect` は命令の注釈ではなく、この署名の uses・panics で照らす。文面では `fn#<添字>`。
+    FnPtr(u32),
 }
 
 /// 参照の指す先。整数・浮動小数・bool・集成体 (unit・ptr・参照・Option・Result は入れない)。`Ty::Ref` の中身。
 /// 値はバイト記憶のアドレス。指す先の配置は集成体なら型表のとおり、スカラーなら幅のとおり (設計_KIR.md 10.10)。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Pointee {
     I8,
     I16,
@@ -74,6 +108,8 @@ pub enum Pointee {
     Agg(u32),
     /// `Option<..>` の値 (`&mut Option<Box<Node>>`。枠の語とタグの配置は `Ty::Opt` のメモリ上の形と同じ)。
     Opt(Pay),
+    /// 関数値 (`Ty::FnPtr`。番地の語)。
+    FnPtr(u32),
 }
 
 impl Pointee {
@@ -97,6 +133,7 @@ impl Pointee {
             Pointee::Ptr => Ty::Ptr,
             Pointee::Agg(i) => Ty::Agg(i),
             Pointee::Opt(p) => Ty::Opt(p),
+            Pointee::FnPtr(i) => Ty::FnPtr(i),
         }
     }
 
@@ -121,6 +158,7 @@ impl Pointee {
             Ty::Ptr => Pointee::Ptr,
             Ty::Agg(i) => Pointee::Agg(i),
             Ty::Opt(p) => Pointee::Opt(p),
+            Ty::FnPtr(i) => Pointee::FnPtr(i),
             Ty::Unit | Ty::Ref(..) | Ty::Res(..) => return None,
         })
     }
@@ -154,6 +192,8 @@ pub enum Pay {
     Opt(&'static Pay),
     /// 型 `Result<t, e>` (入れ子)。
     Res(&'static Pay, &'static Pay),
+    /// 関数値 (`Ty::FnPtr`)。
+    FnPtr(u32),
 }
 
 thread_local! {
@@ -199,6 +239,17 @@ pub const TAG_BIT: i128 = 1 << 64;
 pub const PAY_MASK: i128 = (1 << 64) - 1;
 
 impl Pay {
+    /// 関数値の署名の添字を見ない比較 (`Ty` の `==` と同じ)。
+    pub fn like(self, o: Pay) -> bool {
+        match (self, o) {
+            (Pay::FnPtr(_), Pay::FnPtr(_)) => true,
+            (Pay::Opt(a), Pay::Opt(b)) => a.like(*b),
+            (Pay::Res(a, b), Pay::Res(c, d)) => a.like(*c) && b.like(*d),
+            (Pay::Agg(i), Pay::Agg(j)) => i == j,
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+
     pub fn ty(self) -> Ty {
         match self {
             Pay::I8 => Ty::I8,
@@ -219,6 +270,7 @@ impl Pay {
             Pay::Agg(i) => Ty::Agg(i),
             Pay::Opt(x) => Ty::Opt(*x),
             Pay::Res(t, e) => Ty::Res(*t, *e),
+            Pay::FnPtr(i) => Ty::FnPtr(i),
         }
     }
 
@@ -243,6 +295,7 @@ impl Pay {
             Ty::Agg(i) => Pay::Agg(i),
             Ty::Opt(p) => Pay::Opt(intern(p)),
             Ty::Res(t, e) => Pay::Res(intern(t), intern(e)),
+            Ty::FnPtr(i) => Pay::FnPtr(i),
             Ty::I128 | Ty::U128 | Ty::Ref(..) => return None,
         })
     }
@@ -326,7 +379,13 @@ impl Ty {
             Ty::Opt(p) => format!("Option<{}>", p.ty().name()),
             Ty::Res(t, e) => format!("Result<{},{}>", t.ty().name(), e.ty().name()),
             Ty::Agg(i) => format!("agg#{}", i),
+            Ty::FnPtr(i) => format!("fn#{}", i),
         }
+    }
+
+    /// 番地の語 (`ptr` と関数値)。表現・大きさ・比較の扱いが同じ。
+    pub fn is_ptr(self) -> bool {
+        matches!(self, Ty::Ptr | Ty::FnPtr(_))
     }
 
     /// 集成体の添字を `f` で写した型 (`Ty::Agg` と、`Option` / `Result` の中の型)。
@@ -344,6 +403,9 @@ impl Ty {
     pub fn parse(s: &str) -> Option<Ty> {
         if let Some(n) = s.strip_prefix("agg#") {
             return n.parse::<u32>().ok().map(Ty::Agg);
+        }
+        if let Some(n) = s.strip_prefix("fn#") {
+            return n.parse::<u32>().ok().map(Ty::FnPtr);
         }
         if let Some(x) = ALL_TYS.iter().copied().find(|t| t.name() == s) {
             return Some(x);
@@ -370,7 +432,7 @@ impl Ty {
 
     /// 整数型 (`i8`..`usize`、`i128` / `u128` を含む)。`bool` / `unit` / 浮動小数 / `Option` / `Result` / 参照は含まない。
     pub fn is_int(self) -> bool {
-        !matches!(self, Ty::Bool | Ty::Unit | Ty::Ptr | Ty::F32 | Ty::F64 | Ty::Ref(..) | Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_))
+        !matches!(self, Ty::Bool | Ty::Unit | Ty::Ptr | Ty::FnPtr(_) | Ty::F32 | Ty::F64 | Ty::Ref(..) | Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_))
     }
 
     pub fn is_float(self) -> bool {
@@ -892,14 +954,15 @@ pub enum Op {
     BitCount { k: BitK, src: Ty, a: VId },
     /// 直接呼び出し (単相インスタンスの鍵で指す)。
     Call { callee: String, args: Vec<VId> },
-    /// 関数のアドレス (`ptr`)。C のコールバックとして関数を渡すときに使う。
-    /// `callee` は関数の鍵。取り込みの無い `fn` のみ (段階 1)。
+    /// 関数のアドレス (結果は関数値 `fn#<添字>`、表現は `ptr`)。C のコールバックとして関数を渡すときに使う。
+    /// `callee` は関数の鍵。取り込みの無い `fn` のみ (段階 1)。呼び先の uses・panics は結果の型の署名に含まれる。
     FnPtr { callee: String },
-    /// 関数のアドレスを値として取る (`ptr`)。`FnPtr` と違い C の呼び出し規約への包みは付けず、`CallIndirect` で呼ぶための値 (集成体の引数も渡せる)。
+    /// 関数のアドレスを値として取る (結果は関数値 `fn#<添字>`)。`FnPtr` と違い C の呼び出し規約への包みは付けず、`CallIndirect` で呼ぶための値
+    /// (集成体の引数も渡せる)。呼び先の uses・panics は結果の型の署名に含まれる。
     FnAddr { callee: String },
-    /// 関数の値 `f` (`ptr`、`FnAddr` で取ったもの) を通した間接呼び出し。呼び先は分からない不透明な呼び出しで、
-    /// 効果は関数の型が宣言したもの (`uses` / `may`) とみなす。結果の型は `Inst::ty`、深さの数え方は直接呼び出しと同じ。
-    CallIndirect { f: VId, args: Vec<VId>, uses: Vec<String>, may: bool },
+    /// 関数の値 `f` (`fn#<添字>`、`FnAddr` で取ったもの) を通した間接呼び出し。呼び先は分からない不透明な呼び出しで、
+    /// 効果は `f` の型の署名 (`Module::sigs`) の uses・panics とみなす (命令は注釈を持たない)。結果の型は `Inst::ty`、深さの数え方は直接呼び出しと同じ。
+    CallIndirect { f: VId, args: Vec<VId> },
     /// 効果の注釈 (結果は unit、実行では何もしない。最適化でも消さない)。下ろしが spawn と枠の new (`K.new`) の命令の直前に置き、
     /// 走らせる閉包・タスク・中断する関数の効果 (`uses` / `may`) を値で持つ。生成の補助 (`Module::gen`) の本体の効果を照らす相手 (F3c)。
     EffNote { uses: Vec<String>, may: bool },
@@ -1233,6 +1296,34 @@ pub struct Module {
     /// 生成の補助の表 (鍵の順)。下ろしがプログラムごとに作る補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*`・枠の `.new`・`.poll` など) の鍵。
     /// 鍵の完全一致と `origin = rt` の組で引く (`is_gen`)。文面では `gen <鍵>` の行 (F3c)。
     pub gen: Vec<String>,
+    /// 関数値の効果つきの署名の表 (`Ty::FnPtr` の添字。信頼の変換 2.2 の 3)。同じ署名は 1 つにまとめる。文面では `sig#<添字>` の行。
+    pub sigs: Vec<FnSig>,
+}
+
+/// 関数値の署名の効果 (`fn(..) -> R uses [..] panics ..`)。`CallIndirect` はこれを呼び出し元の uses・panics と照らす。
+/// shortcut: 引数と戻り値の型は持たない (命令の型で照らす)。間接呼び出しの候補を型で閉じる G12 で要るようになったら足す。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FnSig {
+    /// 整列済みで重複なし。
+    pub uses: Vec<String>,
+    pub may: bool,
+}
+
+/// `sigs` の中の同じ署名の添字 (無ければ足す)。uses は整列して比べる。
+pub fn intern_sig(sigs: &mut Vec<FnSig>, uses: &[String], may: bool) -> u32 {
+    let mut u = uses.to_vec();
+    // 中断する関数は枠をヒープに作るので、KIR では suspend の関数の uses に alloc が付く (kir_suspend の lower_func)。署名もそれに合わせる。
+    if u.iter().any(|x| x == crate::effects::SUSPEND) {
+        u.push(crate::effects::ALLOC.into());
+    }
+    u.sort();
+    u.dedup();
+    let s = FnSig { uses: u, may };
+    if let Some(i) = sigs.iter().position(|x| *x == s) {
+        return i as u32;
+    }
+    sigs.push(s);
+    (sigs.len() - 1) as u32
 }
 
 impl Module {
@@ -1276,6 +1367,7 @@ impl Module {
             aggs: self.aggs.clone(),
             depth: self.depth,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
+            sigs: self.sigs.clone(),
         };
         // 落とした関数の spawn・枠の new の注釈は 1 つの関数 `ksn.notes` に移す。`ksn.thr.exec` や実行器は呼ばれない spawn の site や
         // 枠も呼ぶので、生成の補助の本体を照らす注釈の和を全体と同じに保つ (信頼の変換 2.2 の 2 の (ii)、F3d)。検査は名前を見ない。
@@ -1310,7 +1402,7 @@ pub fn size_of(aggs: &[AggDef], t: Ty) -> u32 {
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
         Ty::I64 | Ty::U64 | Ty::F64 => 8,
         // `usize` / `isize` / 生ポインタ / 参照はターゲットのポインタの幅 (既定 64 ビット、wasm32 は 32 ビット)。
-        Ty::Isize | Ty::Usize | Ty::Ptr => crate::ptrwidth::bits() / 8,
+        Ty::Isize | Ty::Usize | Ty::Ptr | Ty::FnPtr(_) => crate::ptrwidth::bits() / 8,
         Ty::I128 | Ty::U128 => 16,
         Ty::Unit => 0,
         // 参照は集成体のフィールドに来ない (`field_ty` が拒否する)。値の幅だけ与える。
@@ -1574,7 +1666,7 @@ fn fmt_inst(i: &Inst) -> String {
         Op::Call { callee, args } => format!("call {}({})", callee, fmt_vals(args)),
         Op::FnPtr { callee } => format!("fnptr {}", callee),
         Op::FnAddr { callee } => format!("fnaddr {}", callee),
-        Op::CallIndirect { f, args, uses, may } => format!("calli %{}({}) uses[{}] {}", f, fmt_vals(args), uses.join(","), if *may { "may" } else { "never" }),
+        Op::CallIndirect { f, args } => format!("calli %{}({})", f, fmt_vals(args)),
         Op::EffNote { uses, may } => format!("eff.note uses[{}] {}", uses.join(","), if *may { "may" } else { "never" }),
         Op::Make { variant, fields } => {
             let head = match variant {
@@ -1722,6 +1814,9 @@ pub fn print_module(m: &Module) -> String {
             s.push('\n');
         }
     }
+    for (i, g) in m.sigs.iter().enumerate() {
+        s.push_str(&format!("sig#{} uses[{}] {}\n", i, g.uses.join(","), if g.may { "may" } else { "never" }));
+    }
     for f in &m.funcs {
         s.push('\n');
         s.push_str(&print_func(f));
@@ -1868,17 +1963,9 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
     }
     if let Some(r) = rhs.strip_prefix("calli ") {
         let open = r.find('(').ok_or_else(|| perr(line, "calli に ( がない"))?;
-        let close = r.find(") uses[").ok_or_else(|| perr(line, "calli に ) uses[ がない"))?;
+        let close = r.rfind(')').filter(|c| *c + 1 == r.len()).ok_or_else(|| perr(line, "calli が ) で終わらない (効果は関数値の型の署名 sig# が持つ)"))?;
         let f: VId = r[..open].trim().trim_start_matches('%').parse().map_err(|_| perr(line, "calli の関数値が不正"))?;
-        let tail = &r[close + 7..];
-        let rb = tail.find(']').ok_or_else(|| perr(line, "calli の uses に ] がない"))?;
-        let uses: Vec<String> = tail[..rb].split(',').filter(|x| !x.is_empty()).map(String::from).collect();
-        let may = match tail[rb + 1..].trim() {
-            "may" => true,
-            "never" => false,
-            x => return Err(perr(line, format!("calli の panics が不正: {}", x))),
-        };
-        return Ok(Op::CallIndirect { f, args: parse_vals(&r[open + 1..close], line)?, uses, may });
+        return Ok(Op::CallIndirect { f, args: parse_vals(&r[open + 1..close], line)? });
     }
     if let Some(r) = rhs.strip_prefix("eff.note uses[") {
         let rb = r.find(']').ok_or_else(|| perr(line, "eff.note の uses に ] がない"))?;
@@ -1894,14 +1981,14 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
         return Ok(Op::EffNote { uses, may });
     }
     if let Some(r) = rhs.strip_prefix("fnaddr ") {
-        if ty != Ty::Ptr {
-            return Err(perr(line, "fnaddr の結果は ptr ではない"));
+        if !matches!(ty, Ty::FnPtr(_)) {
+            return Err(perr(line, "fnaddr の結果は関数値 (fn#) ではない"));
         }
         return Ok(Op::FnAddr { callee: r.to_string() });
     }
     if let Some(r) = rhs.strip_prefix("fnptr ") {
-        if ty != Ty::Ptr {
-            return Err(perr(line, format!("fnptr の結果は ptr ではない")));
+        if !matches!(ty, Ty::FnPtr(_)) {
+            return Err(perr(line, "fnptr の結果は関数値 (fn#) ではない"));
         }
         return Ok(Op::FnPtr { callee: r.to_string() });
     }
@@ -2399,6 +2486,26 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         it.next();
         aggs.push(parse_agg_decl(n, l, aggs.len())?);
     }
+    // 関数値の署名の表 (`sig#<添字> uses[..] may|never`)。
+    let mut sigs: Vec<FnSig> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        if !l.starts_with("sig#") {
+            break;
+        }
+        it.next();
+        let r = l.strip_prefix(&format!("sig#{} uses[", sigs.len())).ok_or_else(|| perr(n, format!("署名の行が sig#{} uses[..] の形でない", sigs.len())))?;
+        let rb = r.find(']').ok_or_else(|| perr(n, "sig の uses に ] がない"))?;
+        let uses: Vec<String> = r[..rb].split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+        let may = match r[rb + 1..].trim() {
+            "may" => true,
+            "never" => false,
+            x => return Err(perr(n, format!("sig の panics が不正: {}", x))),
+        };
+        if uses.windows(2).any(|w| w[0] >= w[1]) || sigs.iter().any(|g| g.uses == uses && g.may == may) {
+            return Err(perr(n, "sig の uses は整列して重複なし、同じ署名は 1 行"));
+        }
+        sigs.push(FnSig { uses, may });
+    }
     let mut funcs = vec![];
     while let Some((n, l)) = it.next() {
         let Some(hdr) = l.strip_prefix("fn ") else {
@@ -2513,7 +2620,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen })
+    Ok(Module { funcs, aggs, depth, gen, sigs })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -2669,7 +2776,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if matches!(i.ty, Ty::Opt(_)) && *v != 0 {
                             return Err("Option の定数は none (0) だけ".into());
                         }
-                        if i.ty == Ty::Ptr && *v != 0 {
+                        if i.ty.is_ptr() && *v != 0 {
                             return Err("ポインタの定数は null (0) だけ".into());
                         }
                     }
@@ -2782,7 +2889,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         let ok = matches!((src, i.ty), (Ty::F64, Ty::U64) | (Ty::U64, Ty::F64) | (Ty::F32, Ty::U32) | (Ty::U32, Ty::F32))
                             || matches!((src, i.ty), (Ty::Ref(..), Ty::Ptr) | (Ty::Ptr, Ty::Ref(..)))
                             // 参照どうしは同じ指す先なら機械語では同じ (アドレス) なので読み替えを許す (`&T` → `&mut T` の受け手など)。
-                            || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q);
+                            || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q)
+                            // 関数値は署名を広げる向きだけ (狭めると、署名で照らす間接呼び出しが効果を洗う)。
+                            || matches!((src, i.ty), (Ty::FnPtr(a), Ty::FnPtr(b)) if sig_within(m, *a, b));
                         if !ok || ty_of(*a)? != *src {
                             return Err(format!("{} から {} へのビット再解釈は使えない", src.name(), i.ty.name()));
                         }
@@ -2791,7 +2900,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if i.ty != Ty::Bool {
                             return Err("比較の結果は bool のはず".into());
                         }
-                        if !ty.is_scalar() || *ty == Ty::Unit || (*ty == Ty::Ptr && !matches!(cc, Cc::Eq | Cc::Ne)) || (*ty == Ty::Bool && !matches!(cc, Cc::Eq | Cc::Ne)) {
+                        if !ty.is_scalar() || *ty == Ty::Unit || (ty.is_ptr() && !matches!(cc, Cc::Eq | Cc::Ne)) || (*ty == Ty::Bool && !matches!(cc, Cc::Eq | Cc::Ne)) {
                             return Err(format!("型 {} の比較 {} は使えない", fmt_ty(*ty), cc.name()));
                         }
                         if ty_of(*a)? != *ty || ty_of(*b)? != *ty {
@@ -2858,7 +2967,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Borrow { a, .. } => {
-                        if ty_of(*a)? != i.ty || !matches!(i.ty, Ty::Ptr | Ty::Ref(..)) {
+                        if ty_of(*a)? != i.ty || !(i.ty.is_ptr() || i.ty.is_ref()) {
                             return Err("borrow は ptr / 参照を同じ型で複製するだけのはず".into());
                         }
                     }
@@ -2889,7 +2998,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     Op::Carry { a, b } => {
                         let ta = ty_of(*a)?;
                         ty_of(*b)?;
-                        if !(ta.is_ref() || ta == Ty::Ptr) || i.ty != Ty::Unit {
+                        if !(ta.is_ref() || ta.is_ptr()) || i.ty != Ty::Unit {
                             return Err("carry は参照 (a) と値 (b) を取り、結果は unit のはず".into());
                         }
                     }
@@ -3374,34 +3483,39 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             }
                         }
                     }
-                    Op::CallIndirect { f: fv, args, uses, may } => {
-                        if ty_of(*fv)? != Ty::Ptr {
-                            return Err("calli の関数値は ptr のはず".into());
-                        }
+                    Op::CallIndirect { f: fv, args } => {
+                        // 効果は命令の注釈ではなく、関数値の型の署名の表で照らす (信頼の変換 2.2 の 3)。
+                        let Ty::FnPtr(si) = ty_of(*fv)? else { return Err("calli の関数値は関数値 (fn#) のはず".into()) };
+                        let sig = m.sigs.get(si as usize).ok_or("calli の関数値の署名が表にない")?;
                         for a in args {
                             ty_of(*a)?;
                         }
-                        if *may && !f.may_panic {
+                        if sig.may && !f.may_panic {
                             return Err("panics never の関数が panics may の関数値を呼ぶ".into());
                         }
-                        if let Some(u) = uses.iter().find(|u| !fu.contains(u.as_str())) {
+                        if let Some(u) = sig.uses.iter().find(|u| !fu.contains(u.as_str())) {
                             return Err(format!("関数値の uses {} が呼び出し元にない", u));
                         }
                     }
-                    Op::FnAddr { callee } => {
-                        if i.ty != Ty::Ptr {
-                            return Err("fnaddr の結果は ptr のはず".into());
+                    Op::FnAddr { callee } | Op::FnPtr { callee } => {
+                        let k = if matches!(i.op, Op::FnAddr { .. }) { "fnaddr" } else { "fnptr" };
+                        let Ty::FnPtr(si) = i.ty else { return Err(format!("{} の結果は関数値 (fn#) のはず", k)) };
+                        let sig = m.sigs.get(si as usize).ok_or_else(|| format!("{} の結果の署名が表にない", k))?;
+                        let Some(g) = callees.get(callee.as_str()) else {
+                            return Err(format!("{} の呼び先 {} がモジュールにない", k, callee));
+                        };
+                        // 番地を取った関数の効果は、値の型の署名に含まれる (含まれなければ、署名で照らす呼び出しが効果を洗う)。
+                        // fnptr (C のコールバック) は C から呼ばれ、KIR の calli では呼ばない。trampoline の入口 `$tramp` の uses は
+                        // 閉包と同じく包む関数の uses の写し (広い) なので照らさない。C 越しの効果は extern の宣言 (EF10) と
+                        // trampoline の `uses [E] panics P` (検査器) で数える。
+                        if k == "fnptr" {
+                            return Ok(());
                         }
-                        if callees.get(callee.as_str()).is_none() {
-                            return Err(format!("fnaddr の呼び先 {} がモジュールにない", callee));
+                        if g.may_panic && !sig.may {
+                            return Err(format!("{} の呼び先 {} は panics may だが、関数値の署名は panics never", k, callee));
                         }
-                    }
-                    Op::FnPtr { callee } => {
-                        if i.ty != Ty::Ptr {
-                            return Err("fnptr の結果は ptr のはず".into());
-                        }
-                        if callees.get(callee.as_str()).is_none() {
-                            return Err(format!("fnptr の呼び先 {} がモジュールにない", callee));
+                        if let Some(u) = g.uses.iter().find(|u| !crate::effects::covers(&sig.uses, u)) {
+                            return Err(format!("{} の呼び先 {} の uses {} が関数値の署名にない", k, callee, u));
                         }
                     }
                 }
@@ -3440,6 +3554,7 @@ fn check_agg_ids(m: &Module, t: Ty) -> Result<(), String> {
     match t {
         Ty::Agg(i) | Ty::Ref(_, Pointee::Agg(i)) if (i as usize) < m.aggs.len() => Ok(()),
         Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_)) => Err("集成体の番号が表にない".into()),
+        Ty::FnPtr(i) | Ty::Ref(_, Pointee::FnPtr(i)) if (i as usize) >= m.sigs.len() => Err("関数値の署名の番号が表にない".into()),
         Ty::Ref(_, Pointee::Opt(p)) => check_agg_ids(m, Ty::Opt(p)),
         Ty::Opt(p) => check_agg_ids(m, p.ty()),
         Ty::Res(t0, e0) => {
@@ -3450,9 +3565,17 @@ fn check_agg_ids(m: &Module, t: Ty) -> Result<(), String> {
     }
 }
 
+/// 署名 `a` の uses・panics が署名 `b` に含まれるか (表に無い番号は含まれない)。
+fn sig_within(m: &Module, a: u32, b: u32) -> bool {
+    match (m.sigs.get(a as usize), m.sigs.get(b as usize)) {
+        (Some(x), Some(y)) => (!x.may || y.may) && x.uses.iter().all(|u| crate::effects::covers(&y.uses, u)),
+        _ => false,
+    }
+}
+
 /// バイト記憶 (`mem.load` / `mem.store`) で読み書きできる型: 整数・浮動小数・bool・ptr (集成体・参照・Option は持たない)。
 pub(crate) fn memable(t: Ty) -> bool {
-    t.is_int() || t.is_float() || matches!(t, Ty::Bool | Ty::Ptr)
+    t.is_int() || t.is_float() || matches!(t, Ty::Bool) || t.is_ptr()
 }
 
 /// `fat` (`{ptr, len}`) 集成体の型。型表に無ければ `None`。
@@ -3780,7 +3903,7 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] };
+        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![] };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
         let back = parse_module(&text).expect("parse");
@@ -3828,6 +3951,38 @@ end t.p
             assert!(matches!(m.funcs[0].blocks[0].insts[0].op, Op::TimeNowNs { mono: x } if x == mono));
         }
         assert!(parse_module(&src("time.now_ns")).is_err());
+    }
+
+    /// 段 2a の EF8: 関数値の型は署名の表 (`sig#`) を `fn#<添字>` で引き、文面で往復する。間接呼び出しは命令の注釈ではなく
+    /// 値の型の署名で照らし、署名の uses を超える呼び出し・宣言より狭い署名で番地を取ること・署名を狭める bitcast を拒む。
+    #[test]
+    fn fn_value_signatures_print_read_back_and_bound_indirect_calls() {
+        let src = |g_uses: &str, body: &str| {
+            format!(
+                "kir 1\nsig#0 uses[] never\nsig#1 uses[io.console] never\n\n\
+                 fn t.f key=t.f uses=[] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = const.i64 1\n    ret %0\nend t.f\n\n\
+                 fn t.g key=t.g uses=[{g_uses}] panics=never stack=- ret=i64\n  b0():\n{body}end t.g\n"
+            )
+        };
+        let ok = "    %0: fn#0 = fnaddr t.f\n    %1: fn#1 = bitcast.fn#1.fn#0 %0\n    %2: i64 = calli %1()\n    ret %2\n";
+        let m = parse_module(&src("io.console", ok)).expect("読める");
+        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+        assert_eq!(m.sigs, vec![FnSig { uses: vec![], may: false }, FnSig { uses: vec!["io.console".into()], may: false }]);
+        let text = print_module(&m);
+        assert!(text.contains("sig#1 uses[io.console] never\n") && text.contains("%2: i64 = calli %1()"), "{}", text);
+        assert_eq!(print_module(&parse_module(&text).expect("読み直せる")), text);
+        let bad = |g_uses: &str, body: &str| verify_module(&parse_module(&src(g_uses, body)).expect("読める")).into_iter().map(|x| x.1).collect::<Vec<_>>().join("\n");
+        // 署名の uses (io.console) が呼び出し元に無い。
+        assert!(bad("", ok).contains("関数値の uses io.console が呼び出し元にない"), "{}", bad("", ok));
+        // 宣言 (uses [io.console]) より狭い署名で番地を取ると、署名で照らす呼び出しが効果を洗う。
+        let narrow = "    %0: fn#0 = fnaddr t.g\n    %1: i64 = const.i64 0\n    ret %1\n";
+        assert!(bad("io.console", narrow).contains("uses io.console が関数値の署名にない"), "{}", bad("io.console", narrow));
+        // 署名を狭める bitcast は使えない (広げる向きだけ)。
+        let cast = "    %0: fn#1 = fnaddr t.f\n    %1: fn#0 = bitcast.fn#0.fn#1 %0\n    %2: i64 = calli %1()\n    ret %2\n";
+        assert!(bad("io.console", cast).contains("ビット再解釈は使えない"), "{}", bad("io.console", cast));
+        // 注釈つきの古い calli の文面と、表に無い署名は読まない・通さない。
+        assert!(parse_module(&src("io.console", "    %0: fn#0 = fnaddr t.f\n    %1: i64 = calli %0() uses[] never\n    ret %1\n")).is_err());
+        assert!(bad("", "    %0: fn#7 = fnaddr t.f\n    %1: i64 = const.i64 0\n    ret %1\n").contains("署名の番号が表にない"));
     }
 
     fn sample() -> Module {
@@ -4081,7 +4236,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![] }
+        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![], sigs: vec![] }
     }
 
     #[test]
@@ -4227,7 +4382,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![] }
+        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![] }
     }
 
     #[test]

@@ -21,7 +21,7 @@ use super::{Lw, LR};
 
 /// 配列の要素にできる型: 整数・浮動小数・bool・ptr、と所有物を持たない集成体 (値の写しで並べる)。
 fn elem_ok(lw: &Lw, t: Ty) -> bool {
-    t.is_int() || t.is_float() || matches!(t, Ty::Bool | Ty::Ptr) || (matches!(t, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..)) && !owns_heap_pub(lw, t))
+    t.is_int() || t.is_float() || t.is_ptr() || matches!(t, Ty::Bool) || (matches!(t, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..)) && !owns_heap_pub(lw, t))
 }
 
 /// これ以下の大きさ (バイト) の配列の写しは集成体として 1 回で読み書きする (それより大きいものはループで写す)。

@@ -315,7 +315,7 @@ fn vec_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) 
     };
     let opt = Ty::Opt(pay);
     let rt = lw.ty_of(e)?;
-    if !matches!(rt, Ty::Opt(p2) if p2 == pay) {
+    if rt != opt {
         return lw.err(line, "remove の結果の型が Option<要素> でない");
     }
     let Some(i) = lw.expr(&args[0])? else { return Ok(None) };

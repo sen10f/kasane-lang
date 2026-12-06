@@ -5868,6 +5868,76 @@ fn t.spin() -> () uses [thread] panics never\n    std.thread.yield_now()\nend t.
     assert_eq!(row("t.spin"), ("".into(), "E4025".into()));
 }
 
+/// 段 2a の EF6: state は記憶域ではなく操作に付く (細分化 5.4)。static だけでなく局所と欄のアトミック、ロック・通路の送受・join も
+/// 版 2 では state を求めるので、`uses []` の関数は影で E4001 になる。`new` は操作でないので葉を持たない。既定の check は変えない。
+#[test]
+fn shadow_v2_state_is_attached_to_operations_not_storage() {
+    let src = "type t.C pub\n    n: core.sync.AtomicU64\nend t.C\n\n\
+fn t.field(c: &t.C) -> u64 uses [] panics never\n    c.n.load(core.sync.Ordering.SeqCst)\nend t.field\n\n\
+fn t.local() -> u64 uses [] panics never\n    let a = core.sync.AtomicU64.new(1u64)\n    a.fetch_add(1u64, core.sync.Ordering.SeqCst)\nend t.local\n\n\
+fn t.flag(b: &core.sync.AtomicBool) -> bool uses [] panics never\n    b.swap(true, core.sync.Ordering.SeqCst)\nend t.flag\n\n\
+fn t.fresh() -> core.sync.AtomicUsize uses [] panics never\n    core.sync.AtomicUsize.new(0usize)\nend t.fresh\n\n\
+fn t.locked(m: &std.sync.Mutex<u64>) -> u64 uses [thread] panics never\n    let g = m.lock()\n    *g.get()\nend t.locked\n\n\
+fn t.read(l: &std.sync.RwLock<u64>) -> u64 uses [thread] panics never\n    let g = l.read()\n    *g.get()\nend t.read\n\n";
+    let t = Tmp::new("shadow_state", &main_wrap(src, ""));
+    let off = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    let on = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
+    assert_eq!(text(&off.stdout), text(&on.stdout), "影は check の出力を変えない");
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stdout));
+    let err = text(&on.stderr);
+    let row = |f: &str| {
+        let l = err.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some(f)).unwrap_or_else(|| panic!("{} の行が無い:\n{}", f, err));
+        let c: Vec<&str> = l.split('\t').collect();
+        (c[3].to_string(), c[4].to_string())
+    };
+    for f in ["t.field", "t.local", "t.flag"] {
+        assert_eq!(row(f), ("state".into(), "E4001".into()), "{}", f);
+    }
+    assert_eq!(row("t.fresh"), ("".into(), "".into()));
+    // ロックは版 1 の thread を書いていたが、版 2 では state だけを求める (thread は広く、state が足りない)。
+    for f in ["t.locked", "t.read"] {
+        assert_eq!(row(f), ("state".into(), "E4001,E4025".into()), "{}", f);
+    }
+}
+
+/// 段 2a の EF8 の続き: 型パラメータの境界 `S: Tr<[E]>` で決まる効果変数 `E` は、渡した値の型の impl の効果実引数で当てはまる。
+/// KIR の単相化はインスタンスの uses に impl の効果を入れて (前は E を落として下ろしの検査で落ち、VM が退避した)、
+/// D5 は呼び出しを決まらない (effect-var-callee) にせず、impl の効果を本体の効果に数える。
+#[test]
+fn bound_effect_vars_take_the_effects_of_the_impl_of_the_argument_type() {
+    let src = "type t.A pub\n    n: usize\nend t.A\n\n\
+impl std.io.Read<[io.console]> for t.A\n\
+fn t.A.read(self: &mut t.A, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.console] panics never impls std.io.Read<[io.console]>\n    core.mem.drop(std.io.print_line(\"got\"))\n    core.mem.drop(buffer)\n    Ok(self.n)\nend t.A.read\n\n\
+fn t.use_it[R: linear + std.io.Read<[E]>, E: uses](r: &mut R) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    match r.read(&mut b) {\n        Ok(n) => n\n        Err(_e) => 0usize\n    }\nend t.use_it\n\n\
+fn t.main() -> () uses [io.console] panics never\n    let mut a = t.A {\n        n: 7usize\n    }\n    let k = t.use_it(&mut a)\n    core.mem.drop(k)\nend t.main\n";
+    let t = Tmp::new_strict("bound_eff", src);
+    let c = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    assert!(!text(&c.stderr).lines().any(|l| l.starts_with("D5U\t") && l.contains("t.main")), "{}", text(&c.stderr));
+    let o = run(&["run", "--engine=vm"], &t.0);
+    assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "got\n".to_string()), "{}", text(&o.stderr));
+    let k = text(&run(&["kir", "t.main"], &t.0).stdout);
+    assert!(k.lines().any(|l| l.contains(" key=t.use_it<t.A> ") && l.contains("uses=[io.console]")), "{}", k);
+    // 呼び出し元の宣言が impl の効果より狭い形は、検査は今も通す (当てはまらない効果変数を covers が黙って通す既知の穴。
+    // unbound_effect_var_stays_silent) が、KIR はインスタンスの uses で照らして下ろさない (前は E を落として下ろした)。
+    let narrow = src.replace("fn t.main() -> () uses [io.console] panics never", "fn t.main() -> () uses [] panics never");
+    let t2 = Tmp::new_strict("bound_eff_narrow", &narrow);
+    let o = run(&["kir", "t.main"], &t2.0);
+    let all = text(&o.stdout) + &text(&o.stderr);
+    assert!(all.contains("t.use_it<t.A> の uses io.console が呼び出し元にない"), "{}", all);
+    // E を 2 つの境界が共有し、片方の実引数が型パラメータの値なら、具体的な型の impl から E が当てはまっても決まらない
+    // (型パラメータの値の impl の効果は数えていない。D5 は effect-var-callee-type-param で黙る)。
+    let two = format!(
+        "{}\nfn t.both[R: linear + std.io.Read<[E]>, Q: linear + std.io.Read<[E]>, E: uses](r: &mut R, q: &mut Q) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    let x = match r.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    let y = match q.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    x.wrapping_add(y)\nend t.both\n\n\
+fn t.via[Q2: linear + std.io.Read<[io.console]>](a: &mut t.A, q: &mut Q2) -> usize uses [io.console] panics never pub\n    t.both(a, q)\nend t.via\n",
+        src
+    );
+    let t3 = Tmp::new_strict("bound_eff_param", &two);
+    let c = run_with_env(&["check"], &t3.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    assert!(text(&c.stderr).lines().any(|l| l.starts_with("D5U\t") && l.contains("t.via") && l.contains("effect-var-callee-type-param")), "{}", text(&c.stderr));
+}
+
 /// 段 2a の EF10: extern に効果の欄 `uses .. panics ..` を書ける。欄のある extern を呼ぶ関数の効果は宣言から推移し
 /// (足りなければ E4001、広ければ E4025)、欄の無い extern は今どおり (D5 は黙る)。影 (`KSN_2A=shadow`) では欄の無い extern に
 /// E4034 が出て、`ksn fix` は欄を埋めない。

@@ -94,6 +94,22 @@ fn the_kir_has_fnaddr_and_calli() {
     assert!(text(&o.stdout).contains("= fnaddr t.add"), "{}", text(&o.stdout));
 }
 
+/// 段 2a の EF8: 関数値の型は効果つきの署名 (`fn#`) を持ち、`calli` は注釈ではなく値の型の署名で照らす。宣言の狭い関数を広い
+/// 関数値の型の欄に入れる所は署名を広げる `bitcast` になる。
+#[test]
+fn fn_values_carry_their_signature_in_the_kir() {
+    let src = BASIC.replace("    f: fn(i32) -> i32 uses [] panics never\n", "    f: fn(i32) -> i32 uses [] panics may\n").replace("fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never", "fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics may").replace("fn t.calc() -> i32 uses [] panics never", "fn t.calc() -> i32 uses [] panics may");
+    let t = Tmp::new_strict("icall_sig", &src);
+    let o = run(&["kir", "t.calc"], &t.0);
+    let s = text(&o.stdout);
+    assert!(s.contains(" uses[] never\n") && s.contains(" uses[] may\n"), "{}{}", s, text(&o.stderr));
+    assert!(s.contains("= fnaddr t.add") && s.contains("= bitcast.fn#"), "{}", s);
+    let o = run(&["kir", "t.apply"], &t.0);
+    assert!(text(&o.stdout).contains("= calli %") && !text(&o.stdout).contains(") uses["), "{}", text(&o.stdout));
+    let (code, out, _) = run_everywhere("icall_sig_run", &src);
+    assert_eq!((code, out.as_str()), (Some(30), "applied\n"));
+}
+
 #[test]
 fn deep_recursion_through_a_fn_pointer_just_below_the_limit_runs() {
     let (code, out, err) = run_everywhere("icall_deep_ok", &deep(LIMIT - 2));
@@ -203,4 +219,123 @@ fn fn_values_inside_enums_options_and_tuples_run_on_every_engine() {
     let (code, _, err) = run_everywhere("icall_aggs", FN_IN_AGGREGATES);
     assert_eq!(code, Some(0), "{}", err);
     assert!(!err.contains("skipped"), "{}", err);
+}
+
+/// 宣言の署名が狭い関数の項目を、広い関数値の型の位置に置く形 (EF8 で関数値の型が署名ごとの `fn#n` になってから、
+/// 下ろしの型の照合が署名の違いで落ちないこと)。注釈つきの `let mut` への付け替え・`Vec` の要素・列挙子の引数・`Some`。
+const WIDEN_PRELUDE: &str = r#"
+fn t.add(x: i64) -> i64 uses [] panics never
+    x.wrapping_add(7i64)
+end t.add
+
+fn t.dbl(x: i64) -> i64 uses [] panics never
+    x.wrapping_mul(2i64)
+end t.dbl
+
+fn t.quiet() -> u64 uses [] panics never
+    1u64
+end t.quiet
+
+fn t.loud() -> u64 uses [io.console] panics may
+    std.io.print_line("loud").unwrap()
+    2u64
+end t.loud
+
+fn t.show(n: i64) -> () uses [alloc, io.console] panics may
+    let mut s = std.string.String.new()
+    s.push_i64(n).unwrap()
+    std.io.print_line(s.as_str()).unwrap()
+end t.show
+"#;
+
+const WIDEN_CASES: [(&str, &str, &str); 4] = [
+    (
+        "letmut",
+        r#"fn t.main() -> () uses [alloc, io.console] panics may
+    let mut q: fn() -> u64 uses [io.console] panics may = t.quiet
+    let a = q()
+    q = t.loud
+    let b = q()
+    let mut s = std.string.String.new()
+    s.push_u64(a + b).unwrap()
+    std.io.print_line(s.as_str()).unwrap()
+end t.main
+"#,
+        "loud\n3\n",
+    ),
+    (
+        "vec",
+        r#"fn t.main() -> () uses [alloc, io.console] panics may
+    let mut v: std.vec.Vec<fn(i64) -> i64 uses [] panics never> = std.vec.Vec.new()
+    v.push(t.add).unwrap()
+    v.push(t.dbl).unwrap()
+    t.show(v[0usize](1i64))
+end t.main
+"#,
+        "8\n",
+    ),
+    (
+        "variant",
+        r#"enum t.Op
+    Fun(fn(i64) -> i64 uses [] panics may)
+    Nop
+end t.Op
+
+fn t.run_op(o: t.Op, x: i64) -> i64 uses [] panics may
+    match o {
+        t.Op.Fun(f) => f(x)
+        t.Op.Nop => t.at(x, 0usize)
+    }
+end t.run_op
+
+fn t.at(x: i64, i: usize) -> i64 uses [] panics may
+    let a = [x, x]
+    a[i]
+end t.at
+
+fn t.main() -> () uses [alloc, io.console] panics may
+    t.show(t.run_op(t.Op.Fun(t.add), 1i64))
+end t.main
+"#,
+        "8\n",
+    ),
+    (
+        "some",
+        r#"fn t.opt() -> Option<fn(i64) -> i64 uses [] panics may> uses [] panics never
+    Some(t.add)
+end t.opt
+
+fn t.main() -> () uses [alloc, io.console] panics may
+    let f = match t.opt() {
+        Some(g) => g(2i64)
+        None => 0i64
+    }
+    t.show(f)
+end t.main
+"#,
+        "9\n",
+    ),
+];
+
+#[test]
+fn narrow_fn_items_in_wide_fn_value_positions_run_on_every_engine() {
+    for (name, main, want) in WIDEN_CASES {
+        let src = format!("{}{}", main, WIDEN_PRELUDE);
+        let (code, out, err) = run_everywhere(&format!("icall_widen_{}", name), &src);
+        assert_eq!((code, out.as_str()), (Some(0), want), "{}: {}", name, err);
+        assert!(!err.contains("skipped"), "{}: {}", name, err);
+    }
+}
+
+/// 注釈つきの `let` は注釈の署名に広げた値で枠を持ち、組を返す位置は欄ごとに広げて戻り値の組に組み直す。
+#[test]
+fn annotated_lets_and_returned_tuples_widen_fn_values_in_the_kir() {
+    let pair = "\nfn t.pair() -> (fn(i64) -> i64 uses [] panics may, i64) uses [] panics never\n    (t.add, 5i64)\nend t.pair\n";
+    let src = format!("{}{}{}", WIDEN_CASES[0].1, pair, WIDEN_PRELUDE);
+    let t = Tmp::new("icall_widen_kir", &src);
+    let o = run(&["kir", "t.main"], &t.0);
+    assert!(o.status.success() && text(&o.stdout).contains("= bitcast.fn#"), "{}{}", text(&o.stdout), text(&o.stderr));
+    let o = run(&["kir", "t.pair"], &t.0);
+    let s = text(&o.stdout);
+    assert!(o.status.success() && s.contains("= bitcast.fn#") && s.matches("= make(").count() == 2, "{}{}", s, text(&o.stderr));
 }

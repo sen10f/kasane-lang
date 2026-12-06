@@ -240,13 +240,13 @@ mod tests {
     }
 
     fn judged(funcs: Vec<Func>) -> HashMap<String, Vec<String>> {
-        judge(&Module { funcs, aggs: vec![], depth: 0, gen: vec![] })
+        judge(&Module { funcs, aggs: vec![], depth: 0, gen: vec![], sigs: vec![] })
     }
 
     #[test]
     fn classifies_loops_recursion_and_calls() {
         let rec = func("m.rec", vec![blk(vec![0], vec![(1, Op::Call { callee: "m.rec".into(), args: vec![0] })], Term::Ret(1))]);
-        let ind = func("m.ind", vec![blk(vec![0], vec![(1, Op::CallIndirect { f: 0, args: vec![], uses: vec![], may: false })], Term::Ret(1))]);
+        let ind = func("m.ind", vec![blk(vec![0], vec![(1, Op::CallIndirect { f: 0, args: vec![] })], Term::Ret(1))]);
         let caller = func("m.caller", vec![blk(vec![0], vec![(1, Op::Call { callee: "m.while".into(), args: vec![0] })], Term::Ret(1))]);
         let j = judged(vec![counting("m.for", 1), counting("m.while", 2), rec, ind, caller]);
         assert_eq!(j["m.for"], Vec::<String>::new());

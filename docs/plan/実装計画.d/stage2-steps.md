@@ -216,6 +216,7 @@
 - 意図した差の一覧: KIR の文面の型と表の行だけ。実行結果の差は 0。
 - 試験: kir.rs の単体で print/parse の往復、表の uses を超える CallIndirect を拒む。kir_native・rt_semantics・engine_compare が緑。
 - 危険: FnPtr を Ptr と同じに扱っていた所 (kir_opt・kir_llvm・vm) の見落とし。`Ty::Ptr` の match を grep で全部当たる。
+- 実施の記録 (2026-12-07): 署名の表と `Ty::FnPtr` は入れた。core/ffi.sig の返す型を `uses [E] panics P` にするのは、検査器が返す型の関数値の効果変数を当てはめず spawn の閉包で `uses effect E` の E4001 が出て既定の check の出力が変わる (unsound/sendsync_ffi_callback_user_to_thread) ので残した (検査器の直しと合わせる。今は E5005 が閉包を `uses [] panics never` に限るので洗浄は起きない)。続けて、単相化で境界の効果変数を impl の効果実引数から当てはめる直し (`Program::bound_effects`。KIR の単相化と D5) を入れ、EF9 の std/http.ksnl の `Read<[E]>`・`Write<[E]>` をここで行った。
 
 **EF9 効果多相を明示だけに・dyn の効果の実引数【不変】(M。EF2 の後)**
 - program.rs:118-163 の elide_fn_effects を、fix が `EF`・`PF` (境界の型パラメータの名前から機械で決める) を書き出す直しに置き換え、省略形は E4036 で拒む (今の E0002 (program.rs:292) は省略形の使い方の誤りの符号なので流用しない)。spec/language.md:270 の省略形の規則を消し、明示の形に直す。

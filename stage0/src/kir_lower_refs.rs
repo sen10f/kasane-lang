@@ -211,6 +211,7 @@ impl<'a> Lw<'a> {
         match (self.vty(v), want) {
             (have, want) if have == want => v,
             (Ty::Ref(true, p), Ty::Ref(false, q)) if p == q => self.emit(want, Op::AsShared(v)),
+            (Ty::FnPtr(_), Ty::FnPtr(_)) => self.coerce_fn(v, want),
             _ => v,
         }
     }
@@ -235,11 +236,44 @@ impl<'a> Lw<'a> {
         }
     }
 
+    /// 関数値 `v` (`fn#a`) を、署名が広い関数値の型 `want` (`fn#b`。a の uses・panics を含む) に広げる (`bitcast`。verify が包含を照らす)。
+    /// 関数値でない・同じ署名・含まれないときは `v` のまま (型の照合は署名の添字を見ないので通り、`calli` は値の型の署名で照らす)。
+    /// 組 (`(fn#a, i64)`) は欄の署名ごとに別の集成体なので、所有物を持たない組なら欄ごとに広げて `want` の組に組み直す。
+    pub(super) fn coerce_fn(&mut self, v: VId, want: Ty) -> VId {
+        if let (Ty::Agg(a), Ty::Agg(b)) = (self.vty(v), want) {
+            let (da, db) = (self.agg_def(a).kind.clone(), self.agg_def(b).kind.clone());
+            let (crate::kir::AggKind::Tuple(fa), crate::kir::AggKind::Tuple(fb)) = (da, db) else { return v };
+            if a == b || fa.len() != fb.len() || fa.iter().zip(&fb).any(|(x, y)| x.ty != y.ty) || super::coll::owns(self, want) {
+                return v;
+            }
+            let fields = fa.iter().zip(&fb).map(|(x, y)| {
+                let f = self.emit(x.ty, Op::Field { a: v, off: x.off });
+                self.coerce_fn(f, y.ty)
+            });
+            let fields: Vec<VId> = fields.collect();
+            return self.emit(want, Op::Make { variant: None, fields });
+        }
+        let (Ty::FnPtr(a), Ty::FnPtr(b)) = (self.vty(v), want) else { return v };
+        if a == b {
+            return v;
+        }
+        let wide = {
+            let t = self.aggs.borrow();
+            let (sa, sb) = (&t.sigs[a as usize], &t.sigs[b as usize]);
+            (!sa.may || sb.may) && sa.uses.iter().all(|u| crate::effects::covers(&sb.uses, u))
+        };
+        if !wide {
+            return v;
+        }
+        self.emit(want, Op::Bitcast { src: Ty::FnPtr(a), a: v })
+    }
+
     /// 引数の値を、呼び先の引数の型に合わせる (参照の場合だけ)。
     pub(super) fn coerce_args(&mut self, vs: Vec<VId>, pts: &[Ty]) -> Vec<VId> {
         let mut out = Vec::with_capacity(vs.len());
         for (v, pt) in vs.into_iter().zip(pts.iter().copied()) {
             out.push(match pt {
+                Ty::FnPtr(_) => self.coerce_fn(v, pt),
                 // `Some(c)` の値 (`&スカラー` の値表現) を `&T` の引数に渡す: 値を一時のスロットに入れ、その共有参照を渡す。
                 // 共有参照は読むだけなので、コピーのアドレスを渡しても木走査と同じ値になる (`&5` と同じ一時の扱い)。
                 Ty::Ref(false, p) if !self.vty(v).is_ref() && Pointee::of(self.vty(v)) == Some(p) => {

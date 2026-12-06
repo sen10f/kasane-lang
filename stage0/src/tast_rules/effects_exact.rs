@@ -123,6 +123,13 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         a.why = format!("extern {} line {}", c.name, e.line);
                     }
                     let var = c.uses.iter().any(|u| is_effect_var(u)) || c.panics.as_deref().map_or(false, is_panic_var);
+                    // 型パラメータの境界 `R: Tr<[E]>` で決まる効果変数は、R に渡した値の型の impl の効果実引数から当てはめる
+                    // (段 2a の EF8。KIR の単相化と同じ `Program::bound_effects`)。uses の効果変数がすべて当てはまり panics が変数でなければ決まる。
+                    let beff = if var { p.bound_effects(c, &arg_type_names(c, args)) } else { Default::default() };
+                    let bound = var && !c.panics.as_deref().map_or(false, is_panic_var) && c.uses.iter().filter(|u| is_effect_var(u)).all(|u| beff.contains_key(u));
+                    if bound {
+                        a.uses.extend(beff.into_values().flatten());
+                    }
                     if var && closure_arg(args) {
                         a.uncertain.insert("effect-var-callee-fn-value");
                     }
@@ -131,7 +138,8 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         a.uncertain.insert("explicit-targs");
                         a.why = format!("explicit targs line {}", e.line);
                     }
-                    if var && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
+                    // 境界から当てはまったときは、この判定だけを外す (明示型引数・関数値・型パラメータの値は、境界の impl のほかに実体を決めうるので残す)。
+                    if var && !bound && !args.iter().any(|x| matches!(x.kind, TKind::Closure { .. })) {
                         a.uncertain.insert("effect-var-callee");
                         a.why = format!("effect var callee {} line {}", c.name, e.line);
                     }
@@ -330,6 +338,26 @@ pub fn impl_exact(d: &Def, tu: &Option<Vec<String>>, tp: &Option<String>) -> Opt
         _ => d.panics.as_deref() == Some("may"),
     };
     Some(format!("{}: an `impls` method must declare the effects promised by the `impl` line (`{}`); write `{}`", d.name, header(&u, may), header(&u, may)))
+}
+
+/// 呼び先 `c` の型パラメータ (引数の型が `T`・`&T`・`&mut T` のもの) → 渡した値の型の FQN。メソッドの形 (`args` が受け手を含まない)
+/// は先頭の `self` を飛ばして並べる。
+fn arg_type_names(c: &Def, args: &[TExpr]) -> std::collections::HashMap<String, String> {
+    let tn: std::collections::HashSet<String> = c.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect();
+    let skip = c.params.len().saturating_sub(args.len());
+    let deref = |mut t: Ty| {
+        while let Ty::Ref(_, x, _) = t {
+            t = *x;
+        }
+        t
+    };
+    let mut out = std::collections::HashMap::new();
+    for ((_, pt), a) in c.params.iter().skip(skip).zip(args) {
+        if let (Ty::Param(n), Ty::Named(m, _, _)) = (deref(crate::types::from_v(pt, &tn)), deref(a.ty.strip().clone())) {
+            out.insert(n, m);
+        }
+    }
+    out
 }
 
 /// 引数 `name` の型が `F: core.ops.Fn<Args, R, E, P>` 境界を持つ型パラメータなら、境界の効果実引数 (`uses`、`panics` の `may` か `None` = 変数)。

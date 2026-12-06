@@ -341,4 +341,27 @@ mod tests {
         assert_eq!(g("std.display.png_write"), "io.fs.write");
         assert_eq!(g("std.display.shape_text"), "io.fs.read,alloc");
     }
+
+    /// EF6: state を持つ行は細分化 3 章の表 (:248・:251・:254・:256) の操作ちょうど 20 個 (Atomic の 14 操作、Mutex.lock・RwLock の
+    /// 2 つ、Sender.send・Receiver.recv、JoinHandle.join) で、Atomic の new (操作でない) とガードの get・drop には付かない。
+    #[test]
+    fn state_rows_are_exactly_the_shared_state_operations() {
+        let mut got: Vec<&str> = table().iter().filter(|(_, (lv, _))| lv.iter().any(|l| l == "state")).map(|(k, _)| k.as_str()).collect();
+        got.sort();
+        let mut want = vec!["std.sync.Mutex.lock", "std.sync.RwLock.read", "std.sync.RwLock.write", "std.sync.Sender.send", "std.sync.Receiver.recv", "std.thread.JoinHandle.join"];
+        let ops = |t: &str| -> Vec<String> {
+            let mut v = vec!["compare_exchange", "load", "store", "swap"];
+            if t != "AtomicBool" {
+                v.push("fetch_add");
+            }
+            v.into_iter().map(|o| format!("core.sync.{}.{}", t, o)).collect()
+        };
+        let atomics: Vec<String> = ["AtomicBool", "AtomicU64", "AtomicUsize"].iter().flat_map(|t| ops(t)).collect();
+        want.extend(atomics.iter().map(|s| s.as_str()));
+        want.sort();
+        assert_eq!(got, want);
+        for k in &got {
+            assert_eq!(table()[*k].0, ["state"], "{} は state だけ", k);
+        }
+    }
 }

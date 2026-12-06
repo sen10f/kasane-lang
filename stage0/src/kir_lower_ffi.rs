@@ -300,7 +300,7 @@ fn extern_call(lw: &mut Lw, e: &V, d: &Def, line: usize) -> LR<Option<VId>> {
     for (i, a) in args.iter().enumerate() {
         if is_fn[i] {
             // C のコールバック: 関数名から関数ポインタ (`ptr`) を作る。
-            let Some(v) = fn_ptr_arg(lw, a, line)? else { return Ok(None); };
+            let Some(v) = fn_ptr_arg(lw, a, line, pts[i])? else { return Ok(None); };
             vs.push(v);
             continue;
         }
@@ -321,12 +321,13 @@ fn extern_call(lw: &mut Lw, e: &V, d: &Def, line: usize) -> LR<Option<VId>> {
 /// `extern` の `fn(...)` 型の引数に渡される関数値から、C の関数ポインタ (`ptr`) を作る。
 /// 取り込みの無い `fn` のみを受け付ける (クロージャの取り込みは C には渡せない)。
 /// 引数・戻り値の型の一致は checker が既に保証している。
-fn fn_ptr_arg(lw: &mut Lw, a: &V, line: usize) -> LR<Option<VId>> {
-    // `core.ffi.trampoline` が返した関数ポインタを入れた局所変数 (`ptr`)。
+fn fn_ptr_arg(lw: &mut Lw, a: &V, line: usize, want: Ty) -> LR<Option<VId>> {
+    // `core.ffi.trampoline` が返した関数ポインタを入れた局所変数 (関数値 `fn#`)。
     if crate::check::nname(a) == "Path" {
         let segs = strs(&crate::check::nf(a)[0]);
         if segs.len() == 1 && lw.lookup(&segs[0]).is_some() {
-            return lw.expr(a);
+            let Some(v) = lw.expr(a)? else { return Ok(None) };
+            return Ok(Some(lw.coerce_fn(v, want)));
         }
     }
     if crate::check::nname(a) != "Path" {
@@ -349,7 +350,8 @@ fn fn_ptr_arg(lw: &mut Lw, a: &V, line: usize) -> LR<Option<VId>> {
     if fd.panics.as_deref() != Some("never") {
         return lw.err(line, format!("extern の関数ポインタ引数 {} は panics never でなければならない (C から呼ばれる)", segs.join(".")));
     }
-    Ok(Some(lw.emit(Ty::Ptr, Op::FnPtr { callee: fd.name.clone() })))
+    // 番地の型は引数の型の署名 (C のコールバックの宣言)。呼び先の uses・panics がそれに含まれることは verify が照らす。
+    Ok(Some(lw.emit(want, Op::FnPtr { callee: fd.name.clone() })))
 }
 
 /// 推論済みの型を段階 1 の KIR 型にする (`extern` のシグネチャ用。スカラー・ptr)。
@@ -358,8 +360,8 @@ fn src_to_kir(lw: &Lw, t: &Src, line: usize) -> LR<Ty> {
         return Ok(x);
     }
     match t {
-        // `fn(...)` (取り込みの無い関数ポインタ) は C に生ポインタ (`ptr`) として渡せる。
-        Src::Closure { cap: Cap::Fn, id: None, .. } => Ok(Ty::Ptr),
+        // `fn(...)` (取り込みの無い関数ポインタ) は C に番地として渡す。型は効果つきの署名 (`fn#`。表現は `ptr`)。
+        Src::Closure { cap: Cap::Fn, id: None, eff, .. } => Ok(lw.aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
             // `*mut ()` (C の `void *user`) は不透明な番地。
             Src::Unit => Ok(Ty::Ptr),
@@ -418,8 +420,8 @@ fn src_to_kir_extern(aggs: &std::cell::RefCell<agg::AggTab>, p: &Program, file: 
         return Ok(x);
     }
     match t {
-        // `fn(...)` (取り込みの無い関数ポインタ) は C に生ポインタ (`ptr`) として渡せる。
-        Src::Closure { cap: Cap::Fn, id: None, .. } => Ok(Ty::Ptr),
+        // `fn(...)` (取り込みの無い関数ポインタ) は C に番地として渡す。型は効果つきの署名 (`fn#`。表現は `ptr`)。
+        Src::Closure { cap: Cap::Fn, id: None, eff, .. } => Ok(aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
             Src::Unit => Ok(Ty::Ptr),
             Src::Prim(s) => Ty::parse(s)
