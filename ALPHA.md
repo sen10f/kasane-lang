@@ -151,4 +151,4 @@ ksn build --release
 Edition 1 は処理系の核だけを凍結する。
 
 - 凍結するもの（言語・コア標準ライブラリ・ツール）：検査器（`ksn check`）、実行系（VM + LLVM ネイティブ）、`check` / `run` / `test` / `build` / `fmt` / `fix`、LSP、およびこれらが使う言語仕様とコア標準ライブラリ（`core` / `alloc` / `std` のうち Edition 1 で確定した範囲）。
-- 実験的で Edition 1 の範囲外：`ui/`（UI）、WASM SPA、パッケージレジストリ / `publish`、セルフホスト（stage1/stage2）、bindgen。これらは Edition 1 の契約には含まず、v1 以降で検討する。
+- 実験的で Edition 1 の範囲外：`ui/`（UI）、WASM SPA、パッケージレジストリ / `publish`、セルフホスト（stage1/stage2）、bindgen。これらは Edition 1 の契約には含まず、v1 以降で検討する。`ui/` は std.display (ksn に埋め込んだ C の橋) を呼ぶ安全な Kasane だけで書かれ、`[unsafe]`・`[native]` を持たない。描くには実行時に libwgpu_native.so などが要る (docs/known-limitations.md の std.display の節)。

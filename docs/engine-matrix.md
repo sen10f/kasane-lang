@@ -18,6 +18,7 @@
 | `block_on_threads` | ok (取り消しは次の中断点) | ok | 要確認 | ok (実スレッドは Linux のターゲットだけ。ほかは呼んだスレッドの上だけで走る、`kir_llvm.rs:304`) | 未対応 | 要確認 | 要確認 |
 | テストの `?` (Err/None で失敗) | ok | ok (理由を自前で出す) | — | ok (`ksn test --both`) | — | ok (`_exec --test`) | — |
 | FFI・`[native]` | ok (`ffi_interp.rs`) | ok | 要確認 | ok | E9040 (`cli.rs:4934`) | 要確認 | 要確認 |
+| `std.display` (窓・GPU・文字、EF16) | 要確認 | ok (Linux。build.rs が作った libksn_display.so を memfd から開く、`ffi.rs` の `display_lib`) | 要確認 | ok (`display_rt.c` のビットコードを IR に `@ksn_rt_display_` があるときだけつなぐ) | 未対応 | 要確認 | 要確認 |
 | `std.tls` | ok (`net.rs`。記述子は実 fd) | ok | 要確認 | ok | 未対応 | 要確認 | 要確認 |
 | std の取っ手の記述子の解放 (G11) | 要確認 | ok (Linux。記述子を持つ取っ手を記述子の上限 40 で繰り返す試験。木走査への退避は失敗。JoinHandle と SSL の記憶は試験なし。G11 の tests) | 要確認 | ok (Linux。同左。バンドルへの退避は失敗) | 未対応 | 要確認 | 要確認 |
 | `std.net` の非同期 (`accept_async` ほか) | ok | ok | 要確認 | ok (`kir_lower_net.rs`) | 未対応 (`kir_llvm.rs:569`) | 要確認 | 要確認 |

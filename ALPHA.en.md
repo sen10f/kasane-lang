@@ -155,4 +155,4 @@ If you can send a reproduction, please include the following.
 Edition 1 freezes only the core of the toolchain.
 
 - Frozen (language, core standard library, tools): the checker (`ksn check`), the execution engines (VM + LLVM native), `check` / `run` / `test` / `build` / `fmt` / `fix`, the LSP, and the language specification and core standard library these use (the range of `core` / `alloc` / `std` that is settled for Edition 1).
-- Experimental and outside Edition 1: `ui/` (UI), the WASM SPA, the package registry / `publish`, self-hosting (stage1/stage2), and bindgen. These are not part of the Edition 1 contract and will be considered for v1 and later.
+- Experimental and outside Edition 1: `ui/` (UI), the WASM SPA, the package registry / `publish`, self-hosting (stage1/stage2), and bindgen. These are not part of the Edition 1 contract and will be considered for v1 and later. `ui/` is written only in safe Kasane that calls std.display (a C bridge embedded in ksn) and has no `[unsafe]` or `[native]`. Drawing needs libwgpu_native.so and friends at run time (see the std.display section of docs/en/known-limitations.md).
