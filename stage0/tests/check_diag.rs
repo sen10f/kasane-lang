@@ -6090,3 +6090,18 @@ fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
     // 呼び出し元と同じ名前の panic 変数でも、束ねられない呼び先の変数は取り違えない。
     assert!(has("E4002", "t.k") && has("E4002", "t.ko"), "{}", out);
 }
+
+/// EF17 の再々レビュー: 型の効果実引数を信じるのは `mut` で無い束縛で型に `&mut` を含まない値だけ (書き換えられない値)。
+/// 注釈の無い `&mut` の別名 (h・a1)、総称の `&mut T` (swap の a2・replace の a3・利用者の put の a4)、`&mut self` のメソッド (a6) で
+/// 広い値に書き換えた束縛と、同じ効果変数が複数の実引数から食い違って当てはまる形 (q) は、当てはめずに決まらない呼び出し
+/// (E4035) と束ねられない panic 変数の E4002 になる (直す前はどれも黙って通った)。一致する形 (ok) は通る。
+#[test]
+fn effect_args_are_trusted_only_from_bindings_that_cannot_be_rewritten() {
+    let t = Tmp::new_strict("ef17_rv_mut", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.both[E: uses, P: panics](self: &t.Router<E, P>, o: &t.Router<E, P>) -> u32 uses [E] panics P\n    self.run(o.run(1u32))\nend t.Router.both\n\nfn t.Router.set[E: uses, P: panics](self: &mut t.Router<E, P>, o: t.Router<E, P>) -> () uses [] panics never\n    self.handlers = o.handlers\nend t.Router.set\n\nfn t.put[T](x: &mut T, v: T) -> () uses [] panics never\n    *x = v\nend t.put\n\nfn t.h(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    let p = &mut r\n    *p = b\n    r.run(1u32)\nend t.h\n\nfn t.a1(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    let q = &mut *r\n    *q = b\n    r.run(1u32)\nend t.a1\n\nfn t.a2(r: &mut t.Router<[], never>, w: &mut t.Router<[io.console], may>) -> u32 uses [] panics never\n    core.mem.swap(r, w)\n    r.run(1u32)\nend t.a2\n\nfn t.a3(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    let _old = core.mem.replace(r, b)\n    r.run(1u32)\nend t.a3\n\nfn t.a4(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    t.put(&mut r, b)\n    r.run(1u32)\nend t.a4\n\nfn t.a6(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    r.set(b)\n    r.run(1u32)\nend t.a6\n\nfn t.q(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    b.both(a)\nend t.q\n\nfn t.ok(a: &t.Router<[io.console], may>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    a.both(b)\nend t.ok\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
+    let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
+    for f in ["t.h", "t.a1", "t.a2", "t.a3", "t.a4", "t.a6", "t.q"] {
+        assert!(has("E4035", f) && has("E4002", f), "{}: {}", f, out);
+    }
+    assert!(!out.lines().any(|l| l.contains("\"fqn\": \"t.ok\"")), "{}", out);
+}

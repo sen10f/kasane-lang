@@ -148,6 +148,9 @@ pub(crate) fn gen_var(d: &Def, v: Option<&V>, kind: &str) -> Option<String> {
 /// 効果変数・panic 変数のときだけ使う (呼び先の戻り値の型に残る、ほかの関数の変数の名前は当てはめない)。
 pub(crate) fn targ_binds(caller: &Def, d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
     let (mut uses, mut panics, mut pvars) = (HashMap::new(), HashMap::new(), HashMap::new());
+    // 同じ変数が複数の実引数から当てはまるときは全部が一致しなければ、また効果実引数の分からない (信じない) 実引数の
+    // 位置にも現れるときは、当てはめない (後勝ちで上書きしない。EF17 の再々レビュー)。
+    let mut clash: HashSet<String> = HashSet::new();
     let gn = d.gnames();
     for ((_, pv), a) in d.params.iter().skip(off).zip(argt) {
         let mut pv = pv;
@@ -165,12 +168,51 @@ pub(crate) fn targ_binds(caller: &Def, d: &Def, off: usize, argt: &[Ty]) -> (Has
         }
         let (Ty::Named(pn, _, _), Ty::Named(an, _, rgs)) = (from_v(pv, &gn), strip_refs(a)) else { continue };
         let ptargs: Vec<&V> = items(tel(pv, 2)).iter().filter(|x| matches!(x, V::L(_)) && tag(x) != "life").collect();
-        if pn != an || rgs.1.len() != ptargs.len() {
+        if pn != an {
+            continue;
+        }
+        if rgs.1.len() != ptargs.len() {
+            clash.extend(ptargs.iter().filter_map(|x| gen_var(d, Some(x), "uses").or_else(|| gen_var(d, Some(x), "panics"))));
             continue;
         }
         for (pt, at) in ptargs.into_iter().zip(&rgs.1) {
-            bind_targ(caller, d, pt, at, &mut uses, &mut panics, &mut pvars);
+            let (mut u1, mut p1, mut v1) = (HashMap::new(), HashMap::new(), HashMap::new());
+            bind_targ(caller, d, pt, at, &mut u1, &mut p1, &mut v1);
+            if let Some(nm) = gen_var(d, Some(pt), "uses").or_else(|| gen_var(d, Some(pt), "panics")) {
+                if u1.is_empty() && p1.is_empty() && v1.is_empty() {
+                    clash.insert(nm);
+                }
+            }
+            for (k, x) in u1 {
+                let mut x2 = x.clone();
+                x2.sort();
+                if uses.get(&k).is_some_and(|y: &Vec<String>| {
+                    let mut y2 = y.clone();
+                    y2.sort();
+                    y2 != x2
+                }) {
+                    clash.insert(k.clone());
+                }
+                uses.insert(k, x);
+            }
+            for (k, x) in p1 {
+                if panics.get(&k).is_some_and(|y| *y != x) || pvars.contains_key(&k) {
+                    clash.insert(k.clone());
+                }
+                panics.insert(k, x);
+            }
+            for (k, x) in v1 {
+                if pvars.get(&k).is_some_and(|y| *y != x) || panics.contains_key(&k) {
+                    clash.insert(k.clone());
+                }
+                pvars.insert(k, x);
+            }
         }
+    }
+    for k in &clash {
+        uses.remove(k);
+        panics.remove(k);
+        pvars.remove(k);
     }
     (uses, panics, pvars)
 }
@@ -782,7 +824,8 @@ pub(crate) fn trust_of(d: &Def, body: &TExpr) -> Trust {
             TKind::Block(ss) => {
                 for s in ss {
                     if let TStmt::Let { pat, .. } = s {
-                        if pat.kind == "PBind" && pat.lit.iter().any(|l| l == "ann") {
+                        // `let mut` は書き換えられるので信じない (EF17 の再々レビュー)。
+                        if pat.kind == "PBind" && pat.lit.iter().any(|l| l == "ann") && !pat.lit.iter().any(|l| l == "mut") {
                             pids.insert(pat.id);
                             good.extend(pat.name.clone());
                         }
@@ -816,8 +859,21 @@ fn trusted_place(t: &Trust, pl: Option<&Place>) -> bool {
     }
 }
 
+/// 型が `&mut` を含む値は、別名・総称の `&mut T`・`&mut self` のメソッドを経て書き換えられうるので信じない
+/// (`mut` で無い束縛の、所有の値か共有参照の先は借用検査で書き換えられない)。
+fn has_mut_ref(t: &Ty) -> bool {
+    match t {
+        Ty::Ref(true, ..) => true,
+        Ty::Ref(false, x, _) => has_mut_ref(x),
+        _ => false,
+    }
+}
+
 pub(crate) fn trusted(t: &Trust, e: &TExpr) -> bool {
     let e = peel(e);
+    if has_mut_ref(&e.ty) {
+        return false;
+    }
     match &e.kind {
         TKind::Path(s) if s.len() == 1 => trusted_place(t, e.place.as_ref()),
         // 受け手を経路に書いた呼び先 `r.run` (型は受け手の型)。
