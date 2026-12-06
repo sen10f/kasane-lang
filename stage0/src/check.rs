@@ -855,7 +855,7 @@ impl<'a> Checker<'a> {
                 }
             }
             // T7 (決定 S1・S5): lib の無い extern (E1031) と、c・m・[native] の名前の外の link (E1032) を拒む。
-            // 例外は標準ライブラリのファイル (置き場で判定する。rt_panic と std.tls の libssl の dlopen)。
+            // 例外は標準ライブラリのファイル (置き場で判定する。rt_panic、std.tls の libssl の dlopen、std.display の ksn_rt_display_*)。
             if d.kw == "extern" && !crate::project::in_stdlib_dir(&d.file) {
                 let link = d.header.split_once("link \"").and_then(|(_, r)| r.split_once('"')).map(|(l, _)| l.to_string());
                 if let Some(link) = link {

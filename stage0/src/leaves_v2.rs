@@ -286,5 +286,9 @@ mod tests {
         assert_eq!(g("std.env.arg"), "env.args");
         assert_eq!(g("core.sync.AtomicU64.load"), "state");
         assert_eq!(g("std.log.info"), "io.console.err,time.wall,alloc");
+        assert_eq!(g("std.display.Window.open"), "io.display");
+        assert_eq!(g("std.display.clipboard_get"), "io.clipboard.read");
+        assert_eq!(g("std.display.png_write"), "io.fs.write");
+        assert_eq!(g("std.display.shape_text"), "io.fs.read,alloc");
     }
 }

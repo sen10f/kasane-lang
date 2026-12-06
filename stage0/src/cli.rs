@@ -6299,12 +6299,9 @@ fn gcc_install_dir(triple: &str) -> Option<String> {
 /// IR が C の実行時補助 (`kir_rt.c`) や OS ランタイム (`sysrt.c`) を要するなら、
 /// それらを `src` の隣に書いて、clang に足す引数 (`-x c <path>` の繰り返し) を返す。
 fn runtime_c_args(ll: &str, src: &Path) -> Vec<String> {
-    if !crate::kir_llvm::needs_runtime(ll) {
-        return vec![];
-    }
     let mut args = Vec::new();
     let c = src.with_extension("rt.c");
-    if fs::write(&c, crate::kir_llvm::RUNTIME_C).is_ok() {
+    if crate::kir_llvm::needs_runtime(ll) && fs::write(&c, crate::kir_llvm::RUNTIME_C).is_ok() {
         args.push("-x".into());
         args.push("c".into());
         args.push(c.display().to_string());
@@ -6312,6 +6309,15 @@ fn runtime_c_args(ll: &str, src: &Path) -> Vec<String> {
     if ll.contains("@ksn_rt_sys_") {
         let c = src.with_extension("sys.c");
         if fs::write(&c, include_str!("sysrt.c")).is_ok() {
+            args.push("-x".into());
+            args.push("c".into());
+            args.push(c.display().to_string());
+        }
+    }
+    // std.display の実行時 (段 2a の EF16)。io.display を使うプログラムだけに入れる。
+    if ll.contains("@ksn_rt_display_") {
+        let c = src.with_extension("display.c");
+        if fs::write(&c, include_str!("display_rt.c")).is_ok() {
             args.push("-x".into());
             args.push("c".into());
             args.push(c.display().to_string());
@@ -6610,12 +6616,13 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
         }
         let need_kir_rt = crate::kir_llvm::needs_runtime(ll);
         let need_sysrt = ll.contains("@ksn_rt_sys_");
+        let need_display = ll.contains("@ksn_rt_display_");
         // ユーザ IR に実行時の C のビットコードをリンクしてから最適化・目的ファイル化 (L2)。
         // ビットコードは最適化なし (-O0) で埋め込まれており、ここでユーザと同じパイプライン
         // (default<O1> デバッグ / リリースレベル) を走らせ、ランタイム関数をユーザ関数へ
         // クロスモジュールインライン展開する。ビットコードが無いときは従来の分離オブジェクト経路に戻す。
         let mut linked = false;
-        if (need_kir_rt || need_sysrt) && tg.is_some() {
+        if (need_kir_rt || need_sysrt || need_display) && tg.is_some() {
             let t = tg.as_ref().unwrap();
             let mut rt_bcs: Vec<(&str, &[u8])> = vec![];
             let mut ok = true;
@@ -6629,6 +6636,13 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
             if ok && need_sysrt {
                 if let Some(bc) = crate::assets::rt_bc(t.name, "sysrt") {
                     rt_bcs.push(("sysrt", bc));
+                } else {
+                    ok = false;
+                }
+            }
+            if ok && need_display {
+                if let Some(bc) = crate::assets::rt_bc(t.name, "display") {
+                    rt_bcs.push(("display", bc));
                 } else {
                     ok = false;
                 }
@@ -6661,7 +6675,14 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
                 cleanup.push(c.clone());
                 let o = c.with_extension("o");
                 cleanup.push(o.clone());
-                let piece = if c.to_string_lossy().ends_with(".sys.c") { "sysrt" } else { "kir_rt" };
+                let name = c.to_string_lossy();
+                let piece = if name.ends_with(".sys.c") {
+                    "sysrt"
+                } else if name.ends_with(".display.c") {
+                    "display"
+                } else {
+                    "kir_rt"
+                };
                 if let Some(r) = tg.and_then(|t| rt_object(t, piece, opt, &o)) {
                     r?;
                     objs.push(o);

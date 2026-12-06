@@ -79,9 +79,51 @@ pub(crate) fn open_lib(lib: &str) -> Result<*mut c_void, String> {
     Ok(h)
 }
 
+/// std.display の実行時 (display_rt.c を build.rs が共有ライブラリにして埋め込んだもの) を開く (プロセスで 1 度だけ)。
+/// ディスクに一時ファイルを置かず、memfd に書き出して `/proc/self/fd/N` を dlopen する (Q14)。
+#[cfg(target_os = "linux")]
+fn display_lib() -> Result<*mut c_void, String> {
+    use std::io::Write;
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    static LIB: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
+    extern "C" {
+        fn memfd_create(name: *const u8, flags: u32) -> i32;
+    }
+    let r = LIB.get_or_init(|| {
+        let bytes = crate::assets::display_so().ok_or("std.display is not available: this ksn was built without the display runtime (clang was missing when ksn was built)")?;
+        let fd = unsafe { memfd_create(c"ksn_display".as_ptr() as *const u8, 1 /* MFD_CLOEXEC */) };
+        if fd < 0 {
+            return Err(format!("std.display: memfd_create failed: {}", std::io::Error::last_os_error()));
+        }
+        // SAFETY: memfd_create が返した持ち主の無い記述子。File が閉じる。
+        let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+        f.write_all(bytes).map_err(|e| format!("std.display: cannot write the runtime: {}", e))?;
+        let fd = f.into_raw_fd();
+        let h = open_lib(&format!("/proc/self/fd/{}", fd));
+        // 開いた後は写像が中身を持つので記述子は要らない。
+        drop(unsafe { std::fs::File::from_raw_fd(fd) });
+        h.map(|h| h as usize)
+    });
+    r.clone().map(|h| h as *mut c_void)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn display_lib() -> Result<*mut c_void, String> {
+    Err("std.display is not available on this host (Linux only)".into())
+}
+
 /// シンボルのアドレスを探す。`lib` があればその共有ライブラリ (`dlopen` / `LoadLibrary`)、なければホストの C ライブラリ。
 pub fn lookup(lib: Option<&str>, symbol: &str) -> Result<*mut c_void, String> {
     let name = cstr(symbol);
+    // std.display の extern (`link "ksn_rt_display_*"`) は、ksn が埋め込んだ display_rt.c の共有ライブラリから引く (段 2a の EF16)。
+    if lib.is_none() && symbol.starts_with("ksn_rt_display_") {
+        let h = display_lib()?;
+        #[cfg(unix)]
+        let p = unsafe { sys::dlsym(h, name.as_ptr()) };
+        #[cfg(windows)]
+        let p = unsafe { sys::GetProcAddress(h, name.as_ptr()) };
+        return if p.is_null() { Err(format!("symbol `{}` was not found in the std.display runtime", symbol)) } else { Ok(p) };
+    }
     if let Some(lib) = lib {
         let h = open_lib(lib)?;
         #[cfg(windows)]
