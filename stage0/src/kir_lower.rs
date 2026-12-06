@@ -750,7 +750,11 @@ impl<'a> Lw<'a> {
     fn lower(mut self) -> LR<Vec<(Func, BTreeSet<String>)>> {
         let d = self.def;
         // 定数・static は初期化式を本体として下ろす (`const_fn`)。
-        let body = d.body.as_ref().or(d.init.as_ref()).expect("候補は本体を持つ");
+        // 宣言だけの関数 (.sig の `std.sync.MutexGuard.drop` など) が単相化の候補に来ることがある (Option<MutexGuard> の捨て方)。
+        // 内部 panic にせず、下ろせない理由にする (VM は退避、`--release` は E9040)。
+        let Some(body) = d.body.as_ref().or(d.init.as_ref()) else {
+            return Err(format!("{} は本体を持たない (宣言だけ) ので KIR に下ろせない", d.name));
+        };
         let rewritten = ufcs_rewrite(body, self.p, self.tys, &d.name);
         let body = rewritten.as_ref().unwrap_or(body);
         let mut params = vec![];
@@ -2850,6 +2854,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             if let Some(c) = callees.iter().find(|c| !keys.contains(*c)) {
                 let why = match ext_bad.iter().find(|(k, _)| k == c) {
                     Some((_, w)) => format!("{} を下ろせない: {}", c, w),
+                    // shortcut: 空の鍵がどこで積まれるかは追っていない (Option<MutexGuard> の捨て方で起きる)。理由だけは読める形にする。
+                    None if c.is_empty() => "名前の無い呼び先 (下ろせなかった関数の呼び出し) が未対応".to_string(),
                     None => format!("呼び先 {} が未対応", c),
                 };
                 drop.push((f.key.clone(), why));
