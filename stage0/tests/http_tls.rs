@@ -495,3 +495,19 @@ fn tls_client_program_checks() {
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
 }
+
+/// G11 (段 1c の H7): 200 回、`TlsAcceptor` の読み込み (鍵の無い Err の道を含む) と close、`openssl s_client` との握手が通った
+/// `TlsStream` と平の TCP の相手との握手の失敗 (`refuse`)、`openssl s_server` への `connect_with` (待ち受け前の接続の失敗の
+/// 繰り返しとホスト名の不一致を含む) を通し、記述子の上限 40 の下でも VM と debug のネイティブ (退避は失敗) が同じに走りきる。
+/// VM のスレッドは協調で、`accept` の間に他のスレッドへ切り替わらないので、相手は子のプロセスにした。
+#[test]
+fn tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native() {
+    if !tls_tools() {
+        return;
+    }
+    let dir = scratch::Scratch::at(format!("ksn_tlsfd_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let (cert, key) = make_cert(&dir);
+    no_descriptor_leak_in_vm_and_native("g11_fd_tls", include_str!("data/g11_fd_tls.ksnl"), &[cert.to_str().unwrap(), key.to_str().unwrap()], "tls handles ok\n");
+}

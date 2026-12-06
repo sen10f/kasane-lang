@@ -1,0 +1,158 @@
+fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str("127.0.0.1:"))
+    core.mem.drop(s.push_u64(u64.from_u16(port)))
+    s
+end t.addr
+
+fn t.client_round(cert: &str, key: &str) -> usize uses [alloc, io.fs, io.net, process, thread, time] panics may
+    let free = match std.net.listen("127.0.0.1:0") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("listen failed")
+    }
+    let port = match free.local_port() {
+        Ok(p) => p
+        Err(_) => core.panic.panic("local_port failed")
+    }
+    core.mem.drop(free.close())
+    let address = t.addr(port)
+    let mut c = std.process.Command.new("openssl")
+    c.arg("s_server")
+    c.arg("-accept")
+    c.arg(address.as_str())
+    c.arg("-cert")
+    c.arg(cert)
+    c.arg("-key")
+    c.arg(key)
+    c.arg("-naccept")
+    c.arg("2")
+    c.arg("-quiet")
+    c.stdin_null()
+    c.stdout_null()
+    c.stderr_null()
+    let server = match c.spawn() {
+        Ok(v) => v
+        Err(_) => core.panic.panic("spawn openssl s_server failed")
+    }
+    let mut n = 0usize
+    let mut tries = 0usize
+    while tries < 500usize {
+        match std.tls.connect_with(address.as_str(), "localhost", cert) {
+            Ok(conn) => {
+                n = n + 1usize
+                core.mem.drop(conn.close())
+                tries = 500usize
+            }
+            Err(_) => {
+                std.thread.sleep(10u64)
+                tries = tries + 1usize
+            }
+        }
+    }
+    match std.tls.connect_with(address.as_str(), "wrong.test", cert) {
+        Ok(conn) => {
+            core.mem.drop(conn.close())
+            core.panic.panic("a wrong host was accepted")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    core.mem.drop(server.wait())
+    n
+end t.client_round
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, io.net, process, thread, time] panics may
+    let cert = match std.env.arg(0usize) {
+        Some(a) => a
+        None => core.panic.panic("usage: <cert.pem> <key.pem>")
+    }
+    let key = match std.env.arg(1usize) {
+        Some(a) => a
+        None => core.panic.panic("usage: <cert.pem> <key.pem>")
+    }
+    let l = match std.net.listen("127.0.0.1:0") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("listen failed")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(_) => core.panic.panic("local_port failed")
+    }
+    let mut i = 0usize
+    let mut n = 0usize
+    while i < 200usize {
+        n = n + t.server_round(&l, port, cert, key) + t.client_round(cert, key)
+        i = i + 1usize
+    }
+    core.mem.drop(l.close())
+    core.check.eq(n, 1200usize)
+    core.mem.drop(std.io.print_line("tls handles ok"))
+    Ok(())
+end t.main
+
+fn t.server_round(l: &std.net.TcpListener, port: u16, cert: &str, key: &str) -> usize uses [alloc, io.fs, io.net, process] panics may
+    let acceptor = match std.tls.TlsAcceptor.load(cert, key) {
+        Ok(a) => a
+        Err(_) => core.panic.panic("TlsAcceptor.load failed")
+    }
+    let mut n = 0usize
+    match std.tls.TlsAcceptor.load(cert, "missing-key.pem") {
+        Ok(a) => {
+            a.close()
+            core.panic.panic("a missing key was loaded")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    let address = t.addr(port)
+    let mut c = std.process.Command.new("openssl")
+    c.arg("s_client")
+    c.arg("-connect")
+    c.arg(address.as_str())
+    c.arg("-servername")
+    c.arg("localhost")
+    c.arg("-CAfile")
+    c.arg(cert)
+    c.stdin_piped()
+    c.stdout_null()
+    c.stderr_null()
+    let mut client = match c.spawn() {
+        Ok(v) => v
+        Err(_) => core.panic.panic("spawn openssl s_client failed")
+    }
+    let tcp = match l.accept() {
+        Ok(s) => s
+        Err(_) => core.panic.panic("accept failed")
+    }
+    match acceptor.accept(tcp) {
+        Ok(s) => {
+            n = n + 1usize
+            core.mem.drop(s.close())
+        }
+        Err(_) => core.panic.panic("the TLS handshake failed")
+    }
+    core.mem.drop(client.close_stdin())
+    core.mem.drop(client.wait())
+    let plain = match std.net.connect(address.as_str()) {
+        Ok(v) => v
+        Err(_) => core.panic.panic("connect failed")
+    }
+    core.mem.drop(plain.close())
+    let tcp2 = match l.accept() {
+        Ok(s) => s
+        Err(_) => core.panic.panic("accept failed")
+    }
+    match acceptor.accept(tcp2) {
+        Ok(s) => {
+            core.mem.drop(s.close())
+            core.panic.panic("a plain peer passed the handshake")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    acceptor.close()
+    n + 1usize
+end t.server_round

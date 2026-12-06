@@ -12,6 +12,7 @@
 - H4: 記述子の試験を `Dir`・`WriteDir` と VM に広げた。試験の補助 `common::no_descriptor_leak_in_vm_and_native` (VM の `ksn run` と debug のネイティブを `ulimit -n 40` の下で走らせ、ネイティブの退避は失敗にし、両方の出力が同じことを見る) と `vm_without_descriptor_leak` を置き、`fs_rooted.rs::dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_dir.ksnl。`Dir`・`WriteDir` とその下の `File` を 3000 回開いて閉じ、無いファイル・無いディレクトリ・根の外への `create_beneath` の Err の道も通す) と、既存のネイティブの 2 本の VM 版 `check_diag.rs::std_fs_does_not_leak_descriptors_in_a_vm_loop`・`std_net_does_not_leak_descriptors_in_a_vm_loop` を足した。漏れは見つからなかった。
 - H5: `net_more.rs::listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_net.ksnl) を足した。`TcpListener` と `UdpSocket` を 600 回作って閉じ、使用中のポートへの bind (TCP と UDP)・不正なアドレス・閉じた待ち受けへの connect の Err の道も通す。漏れは見つからなかった。
 - H6: `process.rs::processes_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_process.ksnl) を足した。300 回、3 つのパイプをつないだ子の読み切りと wait、パイプを読まずに wait、kill の後の wait、output (一時ファイル)、cancel、無いプログラムの spawn (パイプを作った後の失敗)・output の Err の道を通す。漏れは見つからなかった。
+- H7: `http_tls.rs::tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_tls.ksnl。openssl と curl のある環境だけ) を足した。200 回、`TlsAcceptor` の読み込み (鍵の無い Err の道を含む) と close、`openssl s_client` との握手が通った `TlsStream` と平の TCP の相手との握手の失敗、`openssl s_server` への `connect_with` (待ち受け前の接続の失敗の繰り返しとホスト名の不一致を含む) を通す。初めは相手を Kasane のスレッドにしたが、VM のスレッドは協調で `accept` の中では他のスレッドへ切り替わらず止まったので、相手を子のプロセスにした。漏れは見つからなかった。
 
 ### 信頼の変換 段 1a
 

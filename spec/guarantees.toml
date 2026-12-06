@@ -254,9 +254,10 @@ tests = [
   "fs_rooted.rs::dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native",
   "net_more.rs::listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native",
   "process.rs::processes_do_not_leak_descriptors_in_vm_and_native",
+  "http_tls.rs::tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native",
 ]
 status = "一部"
-reason = "記述子の試験は fs (File・Dir・WriteDir)・net (TcpStream・TcpListener・UdpSocket)・process (Command・Child のパイプ・output の一時ファイル) を VM とネイティブで見るが、tls の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
+reason = "記述子の試験は fs (File・Dir・WriteDir)・net (TcpStream・TcpListener・UdpSocket)・process (Command・Child のパイプ・output の一時ファイル)・tls (TlsStream・TlsAcceptor) を VM とネイティブで見る (tls は openssl と curl のある環境だけ)。線形のコーパスの KIR と TAST の食い違いの床が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
 
 [[guarantee]]
 id = "G12"
