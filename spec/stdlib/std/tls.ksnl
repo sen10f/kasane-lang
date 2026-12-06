@@ -310,7 +310,7 @@ end std.tls.ctx_load_ca
 
 fn std.tls.ctx_system_ca(ctx: *mut u8, path: &str) -> bool uses [] panics never
     let file = std.tls.byte_ptr(path.as_bytes())
-    let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the system CA bundle at the fixed NUL-ended path" {
+    let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the fixed system CA bundle" {
         std.tls.c_ssl_ctx_load_verify_locations(ctx, file, core.ptr.null_mut())
     }
     if loaded == 1i32 {

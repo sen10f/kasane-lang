@@ -255,7 +255,8 @@ fn std.tls.connect_session(ssl: *mut u8) -> i32 uses [] panics never
     }
 end std.tls.connect_session
 
-// クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら系の CA 束 (固定パス。無ければ Err(Load(0)))。`host` は証明書の名前と照合する (SNI にも使う)。
+// クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら系の CA 束 (固定パス。無ければ Err(Load(0)))。
+// `host` は証明書の名前と照合する (SNI にも使う)。
 fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs, io.net] panics never pub
     let host_name = std.tls.c_string(host)?
     let ca_path = std.tls.c_string(ca_file)?
@@ -303,8 +304,10 @@ fn std.tls.ctx_check_key(ctx: *mut u8) -> i32 uses [] panics never
     }
 end std.tls.ctx_check_key
 
-// 既定の CA (系の束) を固定パスの一覧の最初に読めたものから読む (Debian・Ubuntu・Arch、Fedora・RHEL の 2 つ、openSUSE、Alpine・macOS の順)。
-// SSL_CERT_FILE・SSL_CERT_DIR は読まない (細分化 5.3。環境で CA を差し替えるなら connect_with の ca_file)。どれも無ければ 0。
+// 既定の CA (系の束) を固定パスの一覧の最初に読めたものから読む
+// (Debian・Ubuntu・Arch、Fedora・RHEL の 2 つ、openSUSE、Alpine・macOS の順)。
+// SSL_CERT_FILE・SSL_CERT_DIR は読まない (細分化 5.3。環境で CA を差し替えるなら connect_with の ca_file)。
+// どれも無ければ 0。
 fn std.tls.ctx_default_ca(ctx: *mut u8) -> i32 uses [] panics never
     if std.tls.ctx_system_ca(ctx, "/etc/ssl/certs/ca-certificates.crt\0") {
         return 1i32
@@ -331,10 +334,11 @@ fn std.tls.ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics nev
     }
 end std.tls.ctx_load_ca
 
-// 系の CA 束を固定パス (NUL 終端の字面) から読めたか。読めなかったときに積まれた OpenSSL のエラーは捨てる (後の失敗の符号を汚さない)。
+// 系の CA 束を固定パス (NUL 終端の字面) から読めたか。
+// 読めなかったときに積まれた OpenSSL のエラーは捨てる (後の失敗の符号を汚さない)。
 fn std.tls.ctx_system_ca(ctx: *mut u8, path: &str) -> bool uses [] panics never
     let file = std.tls.byte_ptr(path.as_bytes())
-    let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the system CA bundle at the fixed NUL-ended path" {
+    let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the fixed system CA bundle" {
         std.tls.c_ssl_ctx_load_verify_locations(ctx, file, core.ptr.null_mut())
     }
     if loaded == 1i32 {
