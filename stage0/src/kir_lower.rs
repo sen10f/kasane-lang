@@ -166,6 +166,90 @@ thread_local! {
     static LINES: RefCell<HashMap<String, FnLines>> = RefCell::new(HashMap::new());
     /// `lower_defs` の間に作った生成の補助の鍵 (終わりに `Module::gen` へ移す。F3c)。
     static GEN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    /// `lower_defs` の間に下ろした総称の関数のインスタンスの鍵 → 効果の実引数 (終わりに `Module::decls` の `inst` へ移す。EF12)。
+    static INST_ARGS: RefCell<HashMap<String, Vec<(String, String)>>> = RefCell::new(HashMap::new());
+}
+
+/// 総称の関数 `d` のインスタンス `key` の効果の実引数を記録する。uses の変数は `uses` (変数 → 当てはめた効果名) から引き、
+/// 無い変数は空 (下ろしが消した)。panics の変数は `may` か `never` (インスタンスの may_panic)。
+pub(super) fn note_inst(d: &Def, key: &str, uses: &HashMap<String, Vec<String>>, may: bool) {
+    let args = d
+        .generics
+        .iter()
+        .filter_map(|(k, n, _)| match k.as_str() {
+            "uses" => Some((n.clone(), kir::norm_uses(uses.get(n).map_or(&[][..], |v| v.as_slice())).join(","))),
+            "panics" => Some((n.clone(), if may { "may" } else { "never" }.to_string())),
+            _ => None,
+        })
+        .collect();
+    INST_ARGS.with(|m| m.borrow_mut().insert(key.to_string(), args));
+}
+
+fn is_pub(d: &Def) -> bool {
+    d.header.split_whitespace().last() == Some("pub")
+}
+
+/// 総称の pub の関数の宣言 (EF12)。利用者・依存の関数はインスタンスが無くても置き、標準ライブラリの関数はインスタンスのあるものだけ。
+fn decls_of(p: &Program, m: &Module) -> Vec<kir::Decl> {
+    let mut out: Vec<kir::Decl> = vec![];
+    let mut seen: HashSet<&str> = HashSet::new();
+    for d in &p.defs {
+        if d.kw != "fn" || d.body.is_none() || !is_pub(d) || !d.generics.iter().any(|g| g.0 != "life") || !seen.insert(d.name.as_str()) {
+            continue;
+        }
+        let insts: Vec<(String, Vec<(String, String)>)> = m
+            .funcs
+            .iter()
+            .filter(|f| f.fqn == d.name && f.origin != kir::Origin::Rt)
+            .map(|f| (f.key.clone(), INST_ARGS.with(|a| a.borrow().get(&f.key).cloned().unwrap_or_default())))
+            .collect();
+        if insts.is_empty() && crate::project::is_stdlib_file(&d.file) {
+            continue;
+        }
+        out.push(kir::Decl {
+            fqn: d.name.clone(),
+            generics: d.generics.iter().filter(|g| g.0 != "life").map(|g| (g.0.clone(), g.1.clone())).collect(),
+            uses: kir::norm_uses(&d.uses),
+            panics: d.panics.clone().unwrap_or_else(|| "may".into()),
+            insts,
+        });
+    }
+    out.sort_by(|a, b| a.fqn.cmp(&b.fqn));
+    out
+}
+
+/// EF12 (信頼の変換 2.2 の 7 の (b)): verify の後の効果の表 (`kir::effect_table`) を pub の関数ごとにヘッダ (検査器の D5 が本体と
+/// 照らしたもの) と照らし、宣言のインスタンスを検算する。食い違いは処理系の不具合なので E9065 で止める (退避しない)。
+/// `entry` は下ろしの入口で、引数があれば `debug_of_entry` が本体を「引数の個数が違う」panic (panics may) に置き換えるので照合の外にする。
+fn link_effects(p: &Program, m: &Module, entry: Option<&str>) {
+    let mut errs: Vec<String> = kir::verify_decls(m).into_iter().map(|(_, e)| e).collect();
+    let t = kir::effect_table(m);
+    let replaced = |d: &Def| entry == Some(d.name.as_str()) && !d.params.is_empty();
+    for d in p.defs.iter().filter(|d| d.kw == "fn" && d.body.is_some() && !d.inferred && is_pub(d) && !replaced(d)) {
+        let Some((u, pn)) = t.get(&d.name) else { continue };
+        let want = (kir::norm_uses(&d.uses), d.panics.clone().unwrap_or_else(|| "may".into()));
+        if *u != want.0 || *pn != want.1 {
+            errs.push(format!("{}: ヘッダは uses [{}] panics {}、KIR は uses [{}] panics {}", d.name, want.0.join(", "), want.1, u.join(", "), pn));
+        }
+    }
+    if !errs.is_empty() {
+        panic!("E9065: pub の関数のヘッダの効果と KIR の効果が食い違う (処理系の不具合です。報告してください):\n  {}", errs.join("\n  "));
+    }
+}
+
+/// 隠しの計測 `KSN_DECL_STATS=1` (KSN_D5_STATS と同じ形): 総称の pub の関数の宣言ごとに `DECL<TAB>ファイル<TAB>FQN<TAB>インスタンスの数` を
+/// stderr に出す (tests/effect_link.py がインスタンスの無い宣言を数える)。合否は変えない。
+pub fn decl_stats_hidden(p: &Program, m: &Module) {
+    if std::env::var_os("KSN_DECL_STATS").is_none() {
+        return;
+    }
+    for d in &m.decls {
+        let file = p.funcs.get(&d.fqn).map_or("?", |&i| p.defs[i].file.as_str());
+        // 標準ライブラリの宣言はインスタンスのあるものしか置かないので数えない (インスタンスの検算は verify がする)。
+        if !crate::project::is_stdlib_file(file) {
+            eprintln!("DECL\t{}\t{}\t{}", file, d.fqn, d.insts.len());
+        }
+    }
 }
 
 /// 下ろしがプログラムごとに作った生成の補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*` など) の鍵を表に載せる。
@@ -862,8 +946,16 @@ impl<'a> Lw<'a> {
         if d.kw == "test" {
             uses.extend(crate::effects::entry_effects(crate::effects::EFFECT_TABLE_VERSION).iter().map(|s| s.to_string()));
         }
+        // 試験用 (feature `test-hooks` だけ): 名前の関数の uses を 1 つ広げて下ろし、E9065 の道を確かめる。
+        if cfg!(feature = "test-hooks") && std::env::var("KSN_TEST_WIDEN_USES").is_ok_and(|v| v == d.name) {
+            uses.push(crate::effects::RAND.to_string());
+        }
         uses.sort();
         uses.dedup();
+        let key = self.inst_key.clone().unwrap_or_else(|| d.name.clone());
+        if d.generics.iter().any(|g| g.0 != "life") {
+            note_inst(d, &key, &beff, d.panics.as_deref() != Some("never"));
+        }
         self.flush_allocas();
         let mut blocks: Vec<Block> = self
             .blocks
@@ -873,7 +965,7 @@ impl<'a> Lw<'a> {
         coll::finish(&mut blocks, std::mem::take(&mut self.coll.allocas));
         let f = Func {
             fqn: d.name.clone(),
-            key: self.inst_key.clone().unwrap_or_else(|| d.name.clone()),
+            key,
             uses,
             may_panic: d.panics.as_deref() != Some("never"),
             stack: d.stack,
@@ -2702,6 +2794,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let first_user: Vec<usize> = user.to_vec();
     LINES.with(|l| l.borrow_mut().clear());
     GEN.with(|g| g.borrow_mut().clear());
+    INST_ARGS.with(|g| g.borrow_mut().clear());
     task_lower::reset();
     // このパッケージから呼び出す依存パッケージ (別 module) の fn も下ろし対象にする。
     // そうしなければ、依存先が「呼び先が未対応」となり、このパッケージの関数も下ろせなくなる。
@@ -2913,7 +3006,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone() };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![] };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -2983,7 +3076,9 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone() };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![] };
+    module.decls = decls_of(p, &module);
+    link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }

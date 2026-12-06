@@ -2017,6 +2017,9 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
             } else if bc_mode != "ast" {
                 lo = kir_borrowck_union(&mut rep, prog.as_ref(), &user);
             }
+            if let (Some(p), Some(lo)) = (prog.as_ref(), lo.as_ref()) {
+                crate::kir_lower::decl_stats_hidden(p, &lo.module);
+            }
             crate::vm::tick("kir_bc");
             if fn_power {
                 let ms: Vec<_> = fn_power_marks(&l, lo.as_ref().map(|x| &x.module)).into_iter().filter(|m| m.pkg == l.pkg.name).collect();

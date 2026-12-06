@@ -70,12 +70,17 @@ fn run_watch(d: &Path, edited: &str) -> Out {
 }
 
 fn run_watch_args(d: &Path, edited: &str, extra: &[&str]) -> Out {
+    run_watch_env(d, edited, extra, &[])
+}
+
+fn run_watch_env(d: &Path, edited: &str, extra: &[&str], env: &[(&str, &str)]) -> Out {
     let cache = d.join(".cache");
     let mut child = Command::new(exe())
         .args(["run", "--watch"])
         .args(extra)
         .current_dir(d)
         .env("KSN_CACHE_DIR", &cache)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -203,6 +208,25 @@ fn vm_hot_reload_keeps_old_code_when_the_new_body_cannot_be_lowered() {
     assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
     assert!(r.err.contains("(kept old code)"), "{}", r.err);
     // 旧版のままなので v2 は出ず、v1 が少なくとも 1 回出る。
+    assert_eq!(count(&r.out, "v2"), 0, "{}", r.out);
+    assert!(count(&r.out, "v1") >= 1, "{}", r.out);
+}
+
+/// 段 2a の EF12: 書き換えた版の下ろしが処理系の不具合 (E9065 の panic) で止まっても、実行中のプログラムは落とさず
+/// E9065 を報告して古いコードのまま続ける。食い違いは feature `test-hooks` の `KSN_TEST_WIDEN_USES` で、足した pub の関数に作る
+/// (`cargo test --release --features test-hooks --test vm_reload`)。
+#[cfg(feature = "test-hooks")]
+#[test]
+fn vm_hot_reload_reports_e9065_and_keeps_old_code() {
+    let d = package(HR);
+    let edited = format!(
+        "{}\nfn hr.extra() -> Result<(), std.io.Error> uses [io.console] panics never pub\n    std.io.print_line(\"v2\")\nend hr.extra\n",
+        HR.replace("std.io.print_line(\"v1\")", "hr.extra()")
+    );
+    let r = run_watch_env(&d, &edited, &["--engine=vm"], &[("KSN_TEST_WIDEN_USES", "hr.extra")]);
+    let _ = fs::remove_dir_all(&d);
+    assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
+    assert!(r.err.contains("E9065") && r.err.contains("internal error while lowering (kept old code)"), "{}", r.err);
     assert_eq!(count(&r.out, "v2"), 0, "{}", r.out);
     assert!(count(&r.out, "v1") >= 1, "{}", r.out);
 }

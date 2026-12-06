@@ -2393,6 +2393,9 @@ fn lower_instance(
         Some(p) if has_eff_var && cd.generics.iter().any(|g| g.1 == p) => eff_may,
         _ => true,
     };
+    // EF12: 効果の実引数 (どの uses の変数も束縛した閉包の効果の和。宣言の検算に使う)。
+    let eff_args: std::collections::HashMap<String, Vec<String>> = cd.generics.iter().filter(|g| g.0 == "uses").map(|g| (g.1.clone(), if has_eff_var { uses.clone() } else { vec![] })).collect();
+    super::note_inst(cd, key, &eff_args, may_panic);
     // この中のクロージャ (効果の型引数の宣言の下で作ったもの) は、インスタンスと同じ効果を持つ。
     if has_eff_var {
         for (f, _) in child.coll.extra.iter_mut() {
