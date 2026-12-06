@@ -85,6 +85,7 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
     let ret = bc.by_key.get(entry).map(|&i| bc.funcs[i as usize].ret);
     let mut vm = run::Vm::new(&bc);
     vm.args = args.to_vec();
+    vm.panic_buf = Some(vec![]);
     vm.hook = watch.map(|mk| mk());
     tick("vm-start");
     let out = vm.run(entry, &[]);
@@ -93,25 +94,23 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
         Ok(Outcome::Value(_)) => match ret {
             // 入口が `Err(e)` を返したら、stderr に `Error: <e の Debug 表示>` を出して終了コード 1 (木走査の `run_entry` と同じ)。
             Some(Ty::Res(_, e)) if vm.result.first().copied().unwrap_or(0) != 0 => {
-                vm.err_write(b"Error: ");
+                // 表示 (`eprint`) は `panic_buf` にためて、`diag` の上限つきで `Error: ` の 1 行にする。
                 let n = bc::slots_of(&bc.aggs, e.ty()) as usize;
                 let payload: Vec<u64> = vm.result[1..1 + n].to_vec();
-                match vm.run(kir_lower::debug::ENTRY_DEBUG, &payload) {
-                    Ok(Outcome::Value(_)) => {}
-                    other => {
-                        vm.flush();
-                        eprintln!("ksn: vm: 入口の Err の表示に失敗した: {:?}", other);
-                    }
-                }
-                vm.err_write(b"\n");
+                vm.panic_buf = Some(vec![]);
+                let shown = vm.run(kir_lower::debug::ENTRY_DEBUG, &payload);
                 vm.flush();
+                crate::diag::report("Error", &vm.panic_buf.take().unwrap_or_default());
+                if !matches!(shown, Ok(Outcome::Value(_))) {
+                    eprintln!("ksn: vm: 入口の Err の表示に失敗した: {:?}", shown);
+                }
                 1
             }
             _ => 0,
         },
         Ok(Outcome::Panic(m)) => {
             vm.flush();
-            eprintln!("panic: {}", m);
+            crate::diag::report("panic", m.as_bytes());
             // `KSN_PANIC_LOC=1`: panic の位置を、デバッガ (`ksn debug` の `stopped: panic`) と同じ形で添える。
             if std::env::var_os("KSN_PANIC_LOC").is_some() {
                 if let Some(loc) = vm.panic_location() {
@@ -122,6 +121,7 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
         }
         Ok(Outcome::Abort) => {
             vm.flush();
+            crate::diag::report_buffered(&vm.panic_buf.take().unwrap_or_default());
             if std::env::var_os("KSN_PANIC_LOC").is_some() {
                 if let Some(loc) = vm.panic_location() {
                     eprintln!("  {}", loc);

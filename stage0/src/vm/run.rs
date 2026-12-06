@@ -100,6 +100,8 @@ pub struct Vm<'a> {
     out: Vec<u8>,
     /// `Some` なら stderr へ書かずにためる (テストの panic の文言を取り出すため)。
     pub capture: Option<Vec<u8>>,
+    /// `Some` なら panic の文言 (`eprint`) を書かずにためる (`ksn run` の入口。終わりに `diag` の上限つきで 1 件として書く)。
+    pub panic_buf: Option<Vec<u8>>,
     /// プログラムへの引数 (`std.env.arg`。プログラム名は含まない)。
     pub args: Vec<String>,
     /// `std.net` のソケット表 (記述子 → ソケット)。
@@ -262,7 +264,7 @@ impl<'a> Vm<'a> {
         // C の関数を呼ぶプログラムは、C が返す番地も読むので、領域の外も通す (FFI は `[unsafe]` の許可の内側)。
         // 標準ライブラリ (`std.` / `core.`) の extern は数えない (安全なプログラムで網を切らない)。
         super::arena::set_permissive(prog.ext.iter().any(|f| !(f.fqn.starts_with("std.") || f.fqn.starts_with("core."))));
-        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
+        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, panic_buf: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
     }
 
     /// 最後の panic の位置 (`in <関数> at <ファイル>:<行>`。デバッガと同じ形)。行表がない関数では `None`。
@@ -304,6 +306,14 @@ impl<'a> Vm<'a> {
         let r = o.write_all(&self.out).and_then(|_| o.flush());
         self.out.clear();
         r
+    }
+
+    /// panic の文言を書く (`panic_buf` があればためる。上限の判定に要る分より先は捨てる)。
+    fn panic_text(&mut self, bytes: &[u8]) {
+        match &mut self.panic_buf {
+            Some(b) => b.extend_from_slice(&bytes[..bytes.len().min((4 * crate::diag::CAP).saturating_sub(b.len()))]),
+            None => self.err_write(bytes),
+        }
     }
 
     /// stderr へ書く (stdout を先に流す。`capture` があればためる)。
@@ -403,8 +413,16 @@ impl<'a> Vm<'a> {
                 }
             }
             // コールバックは `panics never`。C のフレームを越えて巻き戻せない異常は、その場でプロセスを止める。
-            Ok(Outcome::Panic(m)) => self.die(101, Some(format!("panic: {}", m))),
-            Ok(Outcome::Abort) => self.die(101, None),
+            Ok(Outcome::Panic(m)) => {
+                self.flush();
+                crate::diag::report("panic", m.as_bytes());
+                self.die(101, None)
+            }
+            Ok(Outcome::Abort) => {
+                self.flush();
+                crate::diag::report_buffered(&self.panic_buf.take().unwrap_or_default());
+                self.die(101, None)
+            }
             Ok(Outcome::Exit(c)) => self.die(c, None),
             Ok(Outcome::StackOverflow) => self.die(102, Some("stack overflow".to_string())),
             Err(e) => self.die(3, Some(format!("ksn: vm: 内部エラー: {}", e))),
@@ -1287,7 +1305,7 @@ impl<'a> Vm<'a> {
                 }
                 Ins::Eprint { data } => {
                     let bytes = Self::fat_bytes(rp, *data as usize)?;
-                    self.err_write(bytes);
+                    self.panic_text(bytes);
                 }
                 Ins::FloatText { d, a, dst, bits } => {
                     let x = r!(*a);
@@ -1465,7 +1483,7 @@ impl<'a> Vm<'a> {
                         // 致命的な形 (`Rng.from_entropy`): 文言を出して終わる (kir_exec と同じ)。
                         (Err(_), true) => {
                             self.flush();
-                            eprint!("{}", crate::natives::ENTROPY_FAILED);
+                            self.panic_text(crate::natives::ENTROPY_FAILED.as_bytes());
                             return Ok(Outcome::Abort);
                         }
                         (Err(e), false) => fs_err(rp, &prog.aggs, *d, &e)?,

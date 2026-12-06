@@ -2146,7 +2146,7 @@ fn cmd_kir(rest: &[String]) -> i32 {
             0
         }
         Ok(crate::kir_exec::Outcome::Panic(m)) => {
-            eprintln!("panic: {}", m);
+            crate::diag::report("panic", m.as_bytes());
             101
         }
         Ok(crate::kir_exec::Outcome::Abort) => 101,
@@ -2895,11 +2895,11 @@ fn cmd_test(args: &[String]) -> i32 {
         };
         // 木走査は、VM を使わない・VM が退避した・`--engine=both` のときに走らせる (比べるときは木走査が先)。
         if vm_result.is_none() || cmp {
-            results.push(tree_test_result(&prog, *ti));
+            results.push(tree_test_result(&prog, *ti).map(|m| crate::diag::escape_cap(m.as_bytes())));
             names.push("tree");
         }
         if let Some(r) = vm_result {
-            results.push(r);
+            results.push(r.map(|m| crate::diag::escape_cap(m.as_bytes())));
             names.push("vm");
             if cmp {
                 n_vm += 1;
@@ -6644,7 +6644,7 @@ fn cmd_exec(args: &[String]) -> i32 {
                 m[5..m.len() - 1].parse().unwrap_or(1)
             }
             Some(m) => {
-                eprintln!("panic: {}", m);
+                crate::diag::report("panic", m.as_bytes());
                 101
             }
         };

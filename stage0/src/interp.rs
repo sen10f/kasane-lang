@@ -2176,7 +2176,7 @@ impl Interp {
         let code = match r {
             Err(Ctl::Panic(m)) => {
                 let _ = self.out.flush();
-                eprintln!("panic: {}", m);
+                crate::diag::report("panic", m.as_bytes());
                 return 101;
             }
             Err(Ctl::Exit(c)) => c,
@@ -2187,7 +2187,7 @@ impl Interp {
                     if e.en == "Result" && e.var == "Err" {
                         let _ = self.out.flush();
                         let s = self.debug_str(&e.pl[0]).unwrap_or_default();
-                        eprintln!("Error: {}", s);
+                        crate::diag::report("Error", s.as_bytes());
                         return 1;
                     }
                 }

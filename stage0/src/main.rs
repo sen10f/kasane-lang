@@ -4,6 +4,7 @@ mod glibc_compat;
 mod lld;
 mod surface_fix;
 mod debug;
+mod diag;
 mod derive_drop;
 mod derive_json;
 mod defs;
