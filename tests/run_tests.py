@@ -114,6 +114,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'attr_diff
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('tests/attr_diff.py --fast', r.returncode == 0, r.stdout + r.stderr)
 
+# 10c. fmt と fix が判定を変えないことの差分試験 (段 1b の B5a。既知の差は tests/fmt_fix_diff_known.json)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'fmt_fix_diff.py')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('tests/fmt_fix_diff.py (fmt と fix の前後で判定・KIR・実行が同じ)', r.returncode == 0, r.stdout[-3000:] + r.stderr[-500:])
+
 # 2. Rust 版の cargo test (試験のバイナリを並列に回す。ビルドは 0 で先に済ませる)
 # 2026-11-23: まず速いバイナリ (`--tier fast`) を回し、ここまでの段 (仕様・参照解・ハーネス・ネイティブ率・速い試験) が
 # 1 つでも落ちたら、遅いバイナリと後の段に入らずに止める (落ちる束を 10〜15 分で知らせる)。最後まで回すなら KSN_FULL_ANYWAY=1。
