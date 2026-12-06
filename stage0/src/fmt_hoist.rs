@@ -210,6 +210,12 @@ fn hoist_line(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
         .or_else(|| fold_line(line))
 }
 
+/// 100 文字を超える行を hoist_long_lines が縮められるか (fmt の書き換えを見送るかの判定。段 1b の B2-2)。
+/// 名前の衝突は縮められるかに関わらないので、使われている名前は空とみなす。
+pub(crate) fn can_shrink(line: &str) -> bool {
+    line.is_ascii() && !line.contains('"') && hoist_line(line, &HashSet::new()).is_some()
+}
+
 /// `fold_line` を除く、`let` に括り出すだけの縮め方。
 fn hoist_lets(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
     hoist_cond(line, used)

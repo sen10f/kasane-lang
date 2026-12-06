@@ -167,6 +167,7 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
                 }
             };
             let formatted = crate::fmt::format_source_prog(&s.text, &s.path, own_len);
+            let fold_skips = crate::fmt::take_fold_skips();
             // `///` の行を落とす整形 (付く定義のない説明など) は、正規形とみなさない (E0002 のまま)。
             let docs = |t: &str| t.lines().filter(|l| l.starts_with("///")).count();
             let skip = formatted != s.text
@@ -184,6 +185,11 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
                 let msg = format!("the file differs from the `ksn fmt` output ({} line(s) differ, first at line {}): run `ksn fmt`", n, first + 1);
                 lint.push(("fmtdiff".to_string(), first + 1, msg));
             }
+            // b2: fmt が畳めずに書き換えを見送った所 (非致命の W0020。lint と一緒にキャッシュに載るので、再利用した回にも出る)。
+            for (ln, why, _) in fold_skips {
+                let msg = format!("`ksn fmt` could not fold this line under 100 columns, so it left the rewrite undone ({}): split the expression into `let` bindings", why);
+                lint.push(("foldskip".to_string(), ln, msg));
+            }
             crate::check_cache::FileCheck { skip, lint }
         }
     };
@@ -197,7 +203,7 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
     let headless: Vec<usize> = if sigs_only { s.defs.iter().filter(|d| d.header_only).map(|d| d.line).collect() } else { vec![] };
     for (code, ln, msg) in fc.lint.into_iter().filter(|(c, ln, _)| !(c == "unused" && headless.contains(ln))) {
         // `order` (E0020) も致命 (書き方は 1 通り。`ksn fmt` が直せるものは skip の分岐で 1 件にまとめる)。
-        let fatal = !(run_mode && code == "unused");
+        let fatal = !(run_mode && code == "unused") && code != "foldskip";
         rep.add(lint_code(&code), &msg, Some(&fl), ln, 0, fatal);
     }
     if fc.skip {

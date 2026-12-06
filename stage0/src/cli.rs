@@ -31,6 +31,7 @@ fn lint_code(c: &str) -> &'static str {
         "nfqn" => "E0062",
         "name" => "E0010",
         "order" | "fmtdiff" => "E0020",
+        "foldskip" => "W0020",
         "attr" => "E0021",
         "blank" => "E0030",
         "indent" => "E0031",

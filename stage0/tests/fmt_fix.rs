@@ -1579,3 +1579,88 @@ fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
          fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let r = match core.option.Option.Some(5u32) {\n        Some(_n) if t.big(_n) => \"big\"\n        _ => \"small\"\n    }\n    std.io.print_line(r)?\n    Ok(())\nend t.main\n",
     );
 }
+
+// ---- 段 1b の B2-2 (`KSN_1B=b2`): 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
+
+/// 腕の 1 文のブロックを 1 行の腕にすると 104 文字になるが、引数 1 つ 1 行に畳める。
+const B2_FOLDABLE: &str = r#"
+fn t.add(a: u64, b: u64) -> u64 uses [] panics never
+    a.wrapping_add(b)
+end t.add
+
+fn t.add4(a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 uses [] panics never
+    t.add(t.add(t.add(a, b), t.add(c, d)), e)
+end t.add4
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let aaaa = 1u64
+    let total = match aaaa {
+        0u64 => {
+            t.add4(t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, 1u64), 2u64)
+        }
+        _ => 0u64
+    }
+    core.mem.drop(total)
+    Ok(())
+end t.main
+"#;
+
+/// 腕の 1 文のブロックを 1 行の腕にすると、閉包の頭 (`{` で終わる) の行が 101 文字になり、畳めない。
+const B2_UNFOLDABLE: &str = r#"
+fn t.apply(x: u64, f: fn(u64) -> u64 uses [] panics never) -> u64 uses [] panics never
+    f(x)
+end t.apply
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let value_with_a_rather_long_name_for_the_test_xy = 1u64
+    let total = match value_with_a_rather_long_name_for_the_test_xy {
+        0u64 => {
+            t.apply(value_with_a_rather_long_name_for_the_test_xy, fn(x: u64) -> u64 capture [] {
+                x
+            })
+        }
+        _ => 0u64
+    }
+    core.mem.drop(total)
+    Ok(())
+end t.main
+"#;
+
+#[test]
+fn b2_rewrite_over_100_columns_is_folded() {
+    let src = B2_FOLDABLE.trim_start();
+    let t = Tmp::new_raw("b2_fold_ok", src);
+    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "切では今と同じ (見送る)");
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "{}", text(&o.stdout));
+    assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
+    let got = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(got.lines().all(|l| l.chars().count() <= 100), "{}", got);
+    assert!(got.contains("        0u64 => t.add4(\n"), "{}", got);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert_eq!(o.status.code(), Some(0), "{}{}", got, text(&o.stdout));
+    assert!(!text(&o.stdout).contains("W0020"), "{}", text(&o.stdout));
+}
+
+#[test]
+fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
+    let src = B2_UNFOLDABLE.trim_start();
+    let t = Tmp::new_raw("b2_fold_skip", src);
+    let cache = std::env::temp_dir().join(format!("ksn_b2_fold_cache_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&cache);
+    let env = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
+    // 1 回目は検査し、2 回目はキャッシュから再利用する。どちらでも W0020 だけで通る。
+    for round in 0..2 {
+        let o = run_with_env(&["check", "--json"], &t.0, &env);
+        let out = text(&o.stdout);
+        assert_eq!(o.status.code(), Some(0), "{}: {}", round, out);
+        assert!(out.contains("\"code\": \"W0020\"") && out.contains("\"fatal\": false"), "{}: {}", round, out);
+        assert!(!out.contains("E0020"), "{}: {}", round, out);
+    }
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
+    assert!(!text(&o.stdout).contains("W0020"), "切では出さない: {}", text(&o.stdout));
+    run_with_env(&["fmt"], &t.0, &B2_ON);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "畳めない書き換えは見送る");
+    let _ = fs::remove_dir_all(&cache);
+}

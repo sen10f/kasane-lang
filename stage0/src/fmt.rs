@@ -893,6 +893,20 @@ fn fix_syntax(path: &str, own_len: bool, lines: &mut Vec<String>) {
                 let too_long = |l: &str| l.chars().count() > 100 && !l.contains('"');
                 let res = format!("{}{}", full, tail);
                 if res.lines().any(|l| too_long(l)) && !chars[ls..e0].iter().collect::<String>().lines().any(|l| too_long(l)) {
+                    // b2: 長い行をどれも括り出しで縮められるなら書き換えを採り、後の hoist_long_lines に畳ませる。
+                    // 縮められないときだけ見送り、W0020 のために記録する (段 1b の B2-2)。
+                    if crate::rule1b::rule_on("b2") {
+                        if res.lines().filter(|l| too_long(l)).all(crate::fmt_hoist::can_shrink) {
+                            if moved.is_empty() {
+                                edits.push((s0, e0, text));
+                            } else {
+                                edits.push((ls, e0, full));
+                            }
+                            continue;
+                        }
+                        let first = chars[ls..e0].iter().collect::<String>().lines().next().unwrap_or("").trim().to_string();
+                        fold_skip(ln, FOLD_SYNTAX, first);
+                    }
                     continue;
                 }
                 if moved.is_empty() {
@@ -979,8 +993,34 @@ fn is_own_len_def(line: &str) -> bool {
 }
 
 /// プログラムの `len` / `is_empty` の独自定義 (`own_len_method`) を知って整形する (`ksn fmt` / `ksn check`・LSP 用)。
+/// 畳めずに書き換えを見送った所 (b2 のときだけ) は `take_fold_skips` で読める。
 pub fn format_source_prog(text: &str, path: &str, own_len: bool) -> String {
+    FOLD_SKIPS.with(|f| f.borrow_mut().clear());
     format_source_with(text, path, true, own_len)
+}
+
+/// 見送りの理由 (fold_floor.json の鍵。見送りの分岐 (コードの場所) ごとに 1 つ)。
+/// fix_syntax の書き換え (`let` の括り出し・`?` など) の結果が 100 文字を超え、括り出しでも縮められない。
+pub const FOLD_SYNTAX: &str = "syntax-rewrite-too-long";
+
+thread_local! {
+    /// b2 のとき、fmt が畳めずに書き換えを見送った所 `(行, 理由, 元の行)`。check が W0020 にする。
+    static FOLD_SKIPS: std::cell::RefCell<Vec<(usize, &'static str, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn fold_skip(line: usize, why: &'static str, text: String) {
+    FOLD_SKIPS.with(|f| {
+        let mut f = f.borrow_mut();
+        // 括り出しの後の整形のやり直しで同じ見送りがもう一度来るので、元の行で 1 つにする。
+        if !f.iter().any(|(_, w, t)| *w == why && *t == text) {
+            f.push((line, why, text));
+        }
+    });
+}
+
+/// 直前の `format_source_prog` で見送った所。
+pub fn take_fold_skips() -> Vec<(usize, &'static str, String)> {
+    FOLD_SKIPS.with(|f| std::mem::take(&mut *f.borrow_mut()))
 }
 
 /// `canon` が偽なら、名前の参照形 (3.3) は書き換えず、定義の並びと空行だけを整える (`ksn rename` 用)。
