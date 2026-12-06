@@ -1298,6 +1298,97 @@ pub struct Module {
     pub gen: Vec<String>,
     /// 関数値の効果つきの署名の表 (`Ty::FnPtr` の添字。信頼の変換 2.2 の 3)。同じ署名は 1 つにまとめる。文面では `sig#<添字>` の行。
     pub sigs: Vec<FnSig>,
+    /// 総称の pub の関数の宣言 (効果変数つきの署名。本体は持たない。信頼の変換 2.2 の 7、段 2a の EF12)。FQN の順。
+    /// 文面では `decl` の行と、その下にインスタンスごとの `inst` の行。
+    pub decls: Vec<Decl>,
+}
+
+/// 総称の pub の関数の宣言。`uses` は具体名と効果変数を整列して持ち (中断 `suspend` があれば `alloc` も。`intern_sig` と同じ)、
+/// `panics` は `may`・`never`・panics の変数名。各インスタンスは「宣言に実引数を当てはめたもの ⊆」を verify が照らす。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Decl {
+    pub fqn: String,
+    /// 総称の引数 (種別 `type`・`uses`・`panics`・`const`, 名前)。宣言の順。
+    pub generics: Vec<(String, String)>,
+    pub uses: Vec<String>,
+    pub panics: String,
+    /// インスタンス (鍵, 効果の実引数)。実引数は uses の変数なら効果名を `,` でつないだもの、panics の変数なら `may`・`never`。
+    pub insts: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl Decl {
+    fn is_var(&self, kind: &str, name: &str) -> bool {
+        self.generics.iter().any(|(k, n)| k == kind && n == name)
+    }
+}
+
+/// 効果の並びを KIR の形にする: 整列して重複を除き、`suspend` があれば `alloc` を足す (中断する関数は枠をヒープに作る。`intern_sig` と同じ)。
+pub fn norm_uses(uses: &[String]) -> Vec<String> {
+    let mut u = uses.to_vec();
+    if u.iter().any(|x| x == crate::effects::SUSPEND) {
+        u.push(crate::effects::ALLOC.into());
+    }
+    u.sort();
+    u.dedup();
+    u
+}
+
+/// verify の後の関数ごとの効果の表 (信頼の変換 2.2 の 7 の (a)。lock と証明書の効果の欄の元)。鍵 → (uses, panics)。
+/// 総称でない関数は `Func.uses` と `may_panic` をそのまま出し、総称の pub の関数は宣言 (効果変数つき) を FQN で出す
+/// (宣言のインスタンスは宣言に含まれることを verify が照らすので出さない)。下ろしの補助 (`origin = rt`) は出さない。
+pub fn effect_table(m: &Module) -> std::collections::BTreeMap<String, (Vec<String>, String)> {
+    let inst: HashSet<&str> = m.decls.iter().flat_map(|d| d.insts.iter().map(|i| i.0.as_str())).collect();
+    let mut t: std::collections::BTreeMap<String, (Vec<String>, String)> = m
+        .funcs
+        .iter()
+        .filter(|f| f.origin != Origin::Rt && !inst.contains(f.key.as_str()))
+        .map(|f| (f.key.clone(), (f.uses.clone(), if f.may_panic { "may" } else { "never" }.to_string())))
+        .collect();
+    for d in &m.decls {
+        t.insert(d.fqn.clone(), (d.uses.clone(), d.panics.clone()));
+    }
+    t
+}
+
+/// 宣言の検算: 各インスタンスの関数があり、その uses・may_panic が宣言に実引数を当てはめたものに含まれ、宣言の関数の
+/// インスタンス (同じ FQN の、下ろしの補助でない関数) はすべて `inst` の行を持つ。
+pub fn verify_decls(m: &Module) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for d in &m.decls {
+        for (key, args) in &d.insts {
+            let Some(f) = m.find(key).filter(|f| f.fqn == d.fqn) else {
+                out.push((key.clone(), format!("{}: 宣言 {} のインスタンスの関数がない", key, d.fqn)));
+                continue;
+            };
+            let arg = |v: &str| args.iter().find(|a| a.0 == v).map(|a| a.1.as_str());
+            let mut allowed: Vec<String> = vec![];
+            for u in &d.uses {
+                if d.is_var("uses", u) {
+                    allowed.extend(arg(u).unwrap_or("").split(',').filter(|x| !x.is_empty()).map(String::from));
+                } else {
+                    allowed.push(u.clone());
+                }
+            }
+            let allowed = norm_uses(&allowed);
+            if let Some(u) = f.uses.iter().find(|u| !allowed.contains(u)) {
+                out.push((key.clone(), format!("{}: uses の {} が宣言 {} (uses [{}]) に実引数を当てはめたもの [{}] を超える", key, u, d.fqn, d.uses.join(","), allowed.join(","))));
+            }
+            let may = match d.panics.as_str() {
+                "never" => false,
+                "may" => true,
+                p => arg(p) == Some("may"),
+            };
+            if f.may_panic && !may {
+                out.push((key.clone(), format!("{}: panics may が宣言 {} (panics {}) に実引数を当てはめたもの never を超える", key, d.fqn, d.panics)));
+            }
+        }
+        for f in m.funcs.iter().filter(|f| f.fqn == d.fqn && f.origin != Origin::Rt) {
+            if !d.insts.iter().any(|i| i.0 == f.key) {
+                out.push((f.key.clone(), format!("{}: 宣言 {} のインスタンスに inst の行がない", f.key, d.fqn)));
+            }
+        }
+    }
+    out
 }
 
 /// 関数値の署名の効果 (`fn(..) -> R uses [..] panics ..`)。`CallIndirect` はこれを呼び出し元の uses・panics と照らす。
@@ -1368,6 +1459,13 @@ impl Module {
             depth: self.depth,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
+            // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
+            decls: self
+                .decls
+                .iter()
+                .map(|d| Decl { insts: d.insts.iter().filter(|i| seen.contains(&i.0)).cloned().collect(), ..d.clone() })
+                .filter(|d| !d.insts.is_empty())
+                .collect(),
         };
         // 落とした関数の spawn・枠の new の注釈は 1 つの関数 `ksn.notes` に移す。`ksn.thr.exec` や実行器は呼ばれない spawn の site や
         // 枠も呼ぶので、生成の補助の本体を照らす注釈の和を全体と同じに保つ (信頼の変換 2.2 の 2 の (ii)、F3d)。検査は名前を見ない。
@@ -1816,6 +1914,14 @@ pub fn print_module(m: &Module) -> String {
     }
     for (i, g) in m.sigs.iter().enumerate() {
         s.push_str(&format!("sig#{} uses[{}] {}\n", i, g.uses.join(","), if g.may { "may" } else { "never" }));
+    }
+    for d in &m.decls {
+        let gs: Vec<String> = d.generics.iter().map(|(k, n)| format!("{} {}", k, n)).collect();
+        s.push_str(&format!("decl {} [{}] uses[{}] panics {}\n", d.fqn, gs.join(","), d.uses.join(","), d.panics));
+        for (k, args) in &d.insts {
+            let a: Vec<String> = args.iter().map(|(v, x)| if d.is_var("uses", v) { format!(" {}=[{}]", v, x) } else { format!(" {}={}", v, x) }).collect();
+            s.push_str(&format!("inst {}{}\n", k, a.concat()));
+        }
     }
     for f in &m.funcs {
         s.push('\n');
@@ -2506,6 +2612,38 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         }
         sigs.push(FnSig { uses, may });
     }
+    // 総称の pub の関数の宣言 (`decl <FQN> [<種別> <名前>,..] uses[..] panics <p>`) と、その下のインスタンス (`inst <鍵> <変数>=<実引数>..`)。
+    let mut decls: Vec<Decl> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        if let Some(r) = l.strip_prefix("decl ") {
+            it.next();
+            let bad = || perr(n, "decl の行が decl <FQN> [..] uses[..] panics <p> の形でない");
+            let (fqn, r) = r.split_once(" [").ok_or_else(bad)?;
+            let (gs, r) = r.split_once("] uses[").ok_or_else(bad)?;
+            let (us, p) = r.split_once("] panics ").ok_or_else(bad)?;
+            let generics: Vec<(String, String)> =
+                gs.split(',').filter(|x| !x.is_empty()).map(|g| g.split_once(' ').map(|(k, v)| (k.to_string(), v.to_string())).ok_or_else(bad)).collect::<Result<_, _>>()?;
+            let uses: Vec<String> = us.split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+            if uses.windows(2).any(|w| w[0] >= w[1]) || decls.last().is_some_and(|d| d.fqn.as_str() >= fqn) || p.contains(' ') {
+                return Err(perr(n, "decl は FQN の順、uses は整列して重複なし"));
+            }
+            decls.push(Decl { fqn: fqn.to_string(), generics, uses, panics: p.to_string(), insts: vec![] });
+        } else if let Some(r) = l.strip_prefix("inst ") {
+            it.next();
+            let d = decls.last_mut().ok_or_else(|| perr(n, "inst の行の前に decl がない"))?;
+            let mut toks = r.split_whitespace();
+            let key = toks.next().ok_or_else(|| perr(n, "inst に鍵がない"))?.to_string();
+            let mut args = vec![];
+            for t in toks {
+                let (v, x) = t.split_once('=').ok_or_else(|| perr(n, format!("inst の実引数 {} が 変数=値 でない", t)))?;
+                let x = if d.is_var("uses", v) { x.strip_prefix('[').and_then(|x| x.strip_suffix(']')).ok_or_else(|| perr(n, "uses の実引数が [..] でない"))? } else { x };
+                args.push((v.to_string(), x.to_string()));
+            }
+            d.insts.push((key, args));
+        } else {
+            break;
+        }
+    }
     let mut funcs = vec![];
     while let Some((n, l)) = it.next() {
         let Some(hdr) = l.strip_prefix("fn ") else {
@@ -2620,7 +2758,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs })
+    Ok(Module { funcs, aggs, depth, gen, sigs, decls })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -3751,6 +3889,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
             out.push((f.key.clone(), e));
         }
     }
+    out.extend(verify_decls(m));
     out
 }
 
@@ -3903,7 +4042,7 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![] };
+        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
         let back = parse_module(&text).expect("parse");
@@ -4236,7 +4375,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![], sigs: vec![] }
+        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
     }
 
     #[test]
@@ -4382,7 +4521,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![] }
+        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
     }
 
     #[test]
@@ -4501,5 +4640,40 @@ end t.w
         assert_eq!(print_module(&m), src("io.console"));
         let bad = verify_module(&parse_module(&src("")).expect("読める"));
         assert!(bad.iter().any(|(_, msg)| msg.contains("write は uses [io.console]")), "{:?}", bad);
+    }
+
+    /// 段 2a の EF12: 総称の pub の関数の宣言 (`decl`) とインスタンスの実引数 (`inst`) は読み直せ、各インスタンスは宣言に実引数を
+    /// 当てはめたものに含まれなければ verify が拒む (uses・panics の両方)。`inst` の行の無いインスタンスも拒む。効果の表は宣言を FQN で出す。
+    #[test]
+    fn generic_decls_read_back_and_instances_stay_within_them() {
+        let src = |inst_uses: &str, inst_pan: &str, arg_e: &str, arg_p: &str| {
+            format!(
+                "kir 1\ndecl t.g [type T,uses E,panics P] uses[E,alloc] panics P\ninst t.g<i64> E=[{arg_e}] P={arg_p}\ndecl t.h [type T] uses[] panics never\n\
+\nfn t.g key=t.g<i64> uses=[{inst_uses}] panics={inst_pan} stack=- ret=unit\n  b0():\n    %0: unit = const.unit ()\n    ret %0\nend t.g\n"
+            )
+        };
+        let ok = src("alloc,io.console", "never", "io.console", "never");
+        let m = parse_module(&ok).expect("読める");
+        assert_eq!(print_module(&m), ok);
+        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+        let t = effect_table(&m);
+        assert_eq!(t.get("t.g"), Some(&(vec!["E".to_string(), "alloc".to_string()], "P".to_string())));
+        assert!(!t.contains_key("t.g<i64>"));
+        // 実引数の E に無い効果を持つインスタンス、P = never なのに panics may のインスタンスは拒む。
+        let wide = verify_module(&parse_module(&src("alloc,io.console,rand", "never", "io.console", "never")).expect("読める"));
+        assert!(wide.iter().any(|(k, e)| k == "t.g<i64>" && e.contains("uses の rand が宣言 t.g")), "{:?}", wide);
+        let may = verify_module(&parse_module(&src("alloc,io.console", "may", "io.console", "never")).expect("読める"));
+        assert!(may.iter().any(|(k, e)| k == "t.g<i64>" && e.contains("panics may")), "{:?}", may);
+        assert!(verify_module(&parse_module(&src("alloc,io.console", "may", "io.console", "may")).expect("読める")).is_empty());
+        // 実引数の行の無いインスタンス・関数の無い実引数の行は拒む。
+        let no_inst = ok.replace("inst t.g<i64> E=[io.console] P=never\n", "");
+        let errs = verify_module(&parse_module(&no_inst).expect("読める"));
+        assert!(errs.iter().any(|(_, e)| e.contains("inst の行がない")), "{:?}", errs);
+        let ghost = ok.replace("decl t.h [type T] uses[] panics never\n", "inst t.g<bool> E=[] P=never\ndecl t.h [type T] uses[] panics never\n");
+        let errs = verify_module(&parse_module(&ghost).expect("読める"));
+        assert!(errs.iter().any(|(k, e)| k == "t.g<bool>" && e.contains("インスタンスの関数がない")), "{:?}", errs);
+        // 部分モジュールはインスタンスの残る宣言だけを持つ。
+        let part = m.reachable("t.g<i64>");
+        assert_eq!(part.decls.iter().map(|d| d.fqn.as_str()).collect::<Vec<_>>(), vec!["t.g"]);
     }
 }

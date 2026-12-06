@@ -76,6 +76,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'uncertain
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('uncertain floor: D5 の決まらない件数が tests/uncertain_floor.json を超えない', r.returncode == 0, r.stdout + r.stderr)
 
+# 9c. 段 2a の EF12: pub の関数のヘッダの効果と KIR の効果の表がコーパス全体で食い違わない (E9065 が 0)。インスタンスの無い宣言の件数を出す。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'effect_link.py')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('effect link: ヘッダと KIR の効果が食い違わない (E9065 が 0)', r.returncode == 0, r.stdout + r.stderr)
+
 # 10. ネイティブになった割合 (速い段。cargo test より先に回す、2026-11-23)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'native_ratio.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -157,7 +162,7 @@ if _tier == 'full':
     _cargo_tier('slow', 'stage0: cargo test (slow)')
 # 2a. feature `test-hooks` が要る試験 (隠しの環境変数で借用の診断を捨てる `KSN_SKIP_BORROW_DIAGS` は、配布の
 #     バイナリでは効かない。2026-11-21 の脆弱性の直し E1)。target を別にする。
-r = subprocess.run(['cargo', 'test', '--release', '--features', 'test-hooks', '--test', 'interp_parity', '--test', 'kir_check_roots', '--test', 'vm_shared_fail', '--test', 'trust_policy', '--test', 'ir_check_inject'], cwd=os.path.join(ROOT, 'stage0'),
+r = subprocess.run(['cargo', 'test', '--release', '--features', 'test-hooks', '--test', 'interp_parity', '--test', 'kir_check_roots', '--test', 'vm_shared_fail', '--test', 'trust_policy', '--test', 'ir_check_inject', '--test', 'kir_effect_link'], cwd=os.path.join(ROOT, 'stage0'),
                    capture_output=True, text=True, encoding='utf-8', errors='replace',
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
 step('stage0: cargo test --features test-hooks (interp_parity)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])

@@ -1003,7 +1003,7 @@ end t.main
         let funcs = exec_funcs(&[]).expect("実行器が読める");
         let mut gen: Vec<String> = funcs.iter().map(|f| f.key.clone()).collect();
         gen.sort();
-        let m = Module { funcs, aggs: vec![], depth: 0, gen, sigs: vec![] };
+        let m = Module { funcs, aggs: vec![], depth: 0, gen, sigs: vec![], decls: vec![] };
         let bad = kir::verify_module(&m);
         assert!(bad.is_empty(), "{:?}", bad);
     }
