@@ -182,17 +182,29 @@ def run_ksn_retry(args, cwd, tries=3):
 NO_TOOLS = False
 
 
-def evaluate_full(code, tests):
+def make_pkg(td, fixture=None):
+    """評価の一時パッケージを td に作り、根のパッケージ (答案を src/bench.ksnl に書く所) を返す。
+    fixture (bench/tasks/<id>/fixture/) があれば丸ごと写して td/bench を根にする (依存のパッケージと lock は雛形のまま)。
+    無ければ td を根にして、依存の無い TOML と lock を書く。"""
+    if fixture:
+        shutil.copytree(fixture, td, dirs_exist_ok=True)
+        td = os.path.join(td, 'bench')
+    os.makedirs(os.path.join(td, 'src'), exist_ok=True)
+    if not fixture:
+        open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(TOML)
+        open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+    return td
+
+
+def evaluate_full(code, tests, fixture=None):
     """コード + テストをパッケージにして採点する。(段階, 出力, コード一覧, 正規形か) を返す。
     段階: pass / check / test / infra (ksn がシグナルで落ち続けた: モデルの失敗ではない)。
     正規形か: モデルのコードを `ksn fmt` と `ksn fix` に通す前後でファイルが変わらなければ True。fmt が構文の誤りで
     失敗したときは False、infra のときは None。
     書き方は 1 通り (E0020) だが、LLM の作業の流れでは道具が先に `ksn fmt` を通す (人がエディタで保存するときと同じ)。
     だから採点は整形後の形で行い、整形の前後の差は記録だけする。"""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:  # Windows では WSL の ksn が消す時点でまだ掴んでいることがある
-        os.makedirs(os.path.join(td, 'src'))
-        open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(TOML)
-        open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows では WSL の ksn が消す時点でまだ掴んでいることがある
+        td = make_pkg(tmp, fixture)
         nl = chr(10)
         src = code.rstrip(nl) + nl
         path = os.path.join(td, 'src', 'bench.ksnl')
@@ -260,9 +272,9 @@ def evaluate_full(code, tests):
         return 'pass', '', [], canonical
 
 
-def evaluate(code, tests):
+def evaluate(code, tests, fixture=None):
     """evaluate_full の段階・出力・コード一覧だけを返す (正規形の記録は要らない呼び出し側向け)。"""
-    stage, out, codes, _ = evaluate_full(code, tests)
+    stage, out, codes, _ = evaluate_full(code, tests, fixture)
     return stage, out, codes
 
 
@@ -373,7 +385,7 @@ def run_task(a, task, system, api_key, lock):
             msgs.append({'role': 'assistant', 'content': content or '(empty)'})
             msgs.append({'role': 'user', 'content': f'```{fence} コードブロックで {file} の完全な内容を返してください。'})
             continue
-        stage, out, codes, canonical = (evaluate_rust if rust else evaluate_full)(code, task['tests'])
+        stage, out, codes, canonical = evaluate_rust(code, task['tests']) if rust else evaluate_full(code, task['tests'], task.get('fixture'))
         rec.update(stage=stage, codes=codes, canonical=canonical, detail=out[:600], code=code)
         attempts.append(rec)
         dump_attempt(a, task['id'], k + 1, code, stage, out, canonical)

@@ -48,10 +48,7 @@ def task_text(t):
 
 
 def prepare(run, t):
-    d = os.path.join(ROOT, 'bench', 'work', run, t['id'])
-    os.makedirs(os.path.join(d, 'src'), exist_ok=True)
-    open(os.path.join(d, 'kasane.toml'), 'w', newline='\n').write(rb.TOML)
-    open(os.path.join(d, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+    d = rb.make_pkg(os.path.join(ROOT, 'bench', 'work', run, t['id']), t.get('fixture'))
     p = os.path.join(d, 'src', 'bench.ksnl')
     if os.path.exists(p):
         os.remove(p)
@@ -77,12 +74,12 @@ def ksn(args, d):
     return r.returncode, ((r.stdout or '') + (r.stderr or '')).strip()
 
 
-def feedback(d, tests):
+def feedback(d, t):
     rc, out = ksn(['check'], d)
     if rc == 0:
         # check は通った。評価側のテストを追記して実行し、失敗したらその文面を返す。
         p = os.path.join(d, 'src', 'bench.ksnl')
-        stage, tout, _ = rb.evaluate(open(p, encoding='utf-8').read(), tests)
+        stage, tout, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'], t.get('fixture'))
         if stage == 'pass':
             return None
         if stage == 'test':
@@ -111,7 +108,7 @@ def drive(run, t, turns, rounds):
         log += NL + f'=== round {i} ===' + NL + run_claude(d, env, sid, i == 0, prompt, turns)
         if not os.path.exists(p):
             break
-        fb = feedback(d, t['tests'])
+        fb = feedback(d, t)
         if fb is None:
             break
         used = i + 1
@@ -120,7 +117,7 @@ def drive(run, t, turns, rounds):
     open(os.path.join(d, 'agent.log'), 'w', encoding='utf-8').write(log)
     if not os.path.exists(p):
         return t['id'], 'nofile', '', log, used
-    stage, out, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'])
+    stage, out, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'], t.get('fixture'))
     return t['id'], stage, out, log, used
 
 

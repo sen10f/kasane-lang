@@ -6,6 +6,8 @@
                (order は元の TASKS での位置、0 始まり。TASKS はこの順に並ぶ)
   tests.ksnl   今の tests 文字列そのまま (課題があるものだけ)
   reference.ksnl 参照解 (あるものだけ。git mv で bench/reference/ から移した)
+  fixture/     評価の一時パッケージの雛形 (あるものだけ)。中の bench/ が根のパッケージで、答案は bench/src/bench.ksnl に書く。
+               隣に依存のパッケージを置ける (run_bench.make_pkg)
 
 回帰用だけの課題 (テストも無く、回帰検査だけの参照解)は
   task.json    {"id", "title", "level": "reference-only"}
@@ -13,7 +15,8 @@
 
 課題の追加の仕方は bench/README.md の「課題の追加」を参照。
 
-TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests の 5 つ。
+TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests, fixture の 6 つ
+(fixture は fixture/ のパス、無ければ None)。
 REFERENCE_ONLY は回帰用だけの id の一覧。
 """
 import json
@@ -43,6 +46,7 @@ def _load():
             'spec': meta['spec'],
             'decl': meta['decl'],
             'tests': tests,
+            'fixture': os.path.join(d, 'fixture') if os.path.isdir(os.path.join(d, 'fixture')) else None,
         }))
     entries.sort(key=lambda x: x[0])
     return [t for _, t in entries], reference_only

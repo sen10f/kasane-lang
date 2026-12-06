@@ -16,12 +16,10 @@ import run_bench as rb  # noqa: E402
 from tasks import TASKS  # noqa: E402
 
 
-def compare(code, tests):
+def compare(code, tests, fixture=None):
     """(成否, 出力, VM で比べた数, VM が退避した数)。"""
-    with tempfile.TemporaryDirectory() as td:
-        os.makedirs(os.path.join(td, 'src'))
-        open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(rb.TOML)
-        open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        td = rb.make_pkg(tmp, fixture)
         nl = chr(10)
         src = code.rstrip(nl) + nl
         if tests:
@@ -43,7 +41,7 @@ def main():
         if not os.path.exists(ref):
             continue
         total += 1
-        ok, out, n_vm, n_skip = compare(open(ref, encoding='utf-8').read(), t['tests'])
+        ok, out, n_vm, n_skip = compare(open(ref, encoding='utf-8').read(), t['tests'], t.get('fixture'))
         vm += n_vm
         skip += n_skip
         if not ok:

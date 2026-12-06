@@ -19,10 +19,8 @@ import run_bench as rb  # noqa: E402
 
 def check_reference_only(code):
     """一時パッケージで ksn check (診断0件) と ksn fmt --check を確かめる。(ok, msg)"""
-    with tempfile.TemporaryDirectory() as td:
-        os.makedirs(os.path.join(td, 'src'))
-        open(os.path.join(td, 'kasane.toml'), 'w', newline='\n').write(rb.TOML)
-        open(os.path.join(td, 'kasane.lock'), 'w', newline='\n').write('version = 1\n')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        td = rb.make_pkg(tmp)
         nl = chr(10)
         src = code.rstrip(nl) + nl
         open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
@@ -58,7 +56,7 @@ def run_verification(use_large, want):
             continue
         total += 1
         code = open(ref_path, encoding='utf-8').read()
-        stage, out, _ = rb.evaluate(code, t['tests'])
+        stage, out, _ = rb.evaluate(code, t['tests'], t.get('fixture'))
         print(f"{t['id']}: {stage}")
         if stage != 'pass':
             bad += 1

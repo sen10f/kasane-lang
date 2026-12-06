@@ -21,7 +21,7 @@ for t in TASKS:
     p = os.path.join(ROOT, 'bench', 'agent_out', run, t['id'] + '.ksnl')
     if not os.path.exists(p):
         continue
-    stage, out, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'])
+    stage, out, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'], t.get('fixture'))
     if stage == 'pass':
         continue
     what = 'ksn check の診断' if stage == 'check' else 'ksn test の結果(テストは評価側が追記したもの)'

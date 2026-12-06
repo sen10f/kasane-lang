@@ -21,7 +21,7 @@ for t in TASKS:
         continue
     n += 1
     code = open(p, encoding='utf-8').read()
-    stage, out, codes = rb.evaluate(code, t['tests'])
+    stage, out, codes = rb.evaluate(code, t['tests'], t.get('fixture'))
     ok += stage == 'pass'
     print(f"{t['id']}: {stage} {sorted(set(codes))}")
     if stage != 'pass':
