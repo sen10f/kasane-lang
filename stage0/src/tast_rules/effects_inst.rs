@@ -48,6 +48,8 @@ fn violation(c: &Caller, name: &str, uses: &[String], panics: Option<&str>) -> O
 struct Bind {
     uses: HashMap<String, Vec<String>>,
     panics: HashMap<String, bool>,
+    /// 呼び出し元の panic 変数を渡した呼び先の panic 変数 (型に書いた `Router<E2, P2>` の `P2`)。
+    pvars: HashMap<String, String>,
 }
 
 struct Ck<'a> {
@@ -142,8 +144,9 @@ pub(crate) fn gen_var(d: &Def, v: Option<&V>, kind: &str) -> Option<String> {
 
 /// 呼び先 `d` の仮引数の型に書いた効果変数・panic 変数 (`self: &T<E, P>` の `E`・`P`) を、実引数の型 `argt` (仮引数 `off` 番目から並ぶ)
 /// に書いた効果実引数 (`r: &T<[io.console], may>`) で当てはめる (段 2a の EF9b。欄の dyn を効果変数で総称にした型のメソッド)。
-/// 実引数の型に効果実引数が書かれていない (推論した型) ときは当てはめない。
-pub(crate) fn targ_binds(d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
+/// 実引数の型に効果実引数が書かれていない (推論した型) ときは当てはめない。実引数の型に書いた変数は、呼び出し元 `caller` の
+/// 効果変数・panic 変数のときだけ使う (呼び先の戻り値の型に残る、ほかの関数の変数の名前は当てはめない)。
+pub(crate) fn targ_binds(caller: &Def, d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
     let (mut uses, mut panics, mut pvars) = (HashMap::new(), HashMap::new(), HashMap::new());
     let gn = d.gnames();
     for ((_, pv), a) in d.params.iter().skip(off).zip(argt) {
@@ -155,7 +158,7 @@ pub(crate) fn targ_binds(d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, V
         if let (Ty::Dyn(ptr, pta, _), Ty::Dyn(atr, ata, _)) = (dyn_of(&from_v(pv, &gn)), dyn_of(a)) {
             if ptr == atr && pta.0.len() == ata.0.len() {
                 for (pt, at) in pta.0.iter().zip(&ata.0) {
-                    bind_targ(d, pt, at, &mut uses, &mut panics, &mut pvars);
+                    bind_targ(caller, d, pt, at, &mut uses, &mut panics, &mut pvars);
                 }
             }
             continue;
@@ -166,7 +169,7 @@ pub(crate) fn targ_binds(d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, V
             continue;
         }
         for (pt, at) in ptargs.into_iter().zip(&rgs.1) {
-            bind_targ(d, pt, at, &mut uses, &mut panics, &mut pvars);
+            bind_targ(caller, d, pt, at, &mut uses, &mut panics, &mut pvars);
         }
     }
     (uses, panics, pvars)
@@ -174,9 +177,10 @@ pub(crate) fn targ_binds(d: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, V
 
 /// 仮引数の型の実引数 `pt` が呼び先 `d` の効果変数・panic 変数なら、実引数の型に書いた `at` で当てはめる。panic 変数に
 /// 呼び出し元の panic 変数を渡す形は `pvars` に入れる (`panics` の `false` は `never` の意味なので混ぜない)。
-fn bind_targ(d: &Def, pt: &V, at: &V, uses: &mut HashMap<String, Vec<String>>, panics: &mut HashMap<String, bool>, pvars: &mut HashMap<String, String>) {
+fn bind_targ(caller: &Def, d: &Def, pt: &V, at: &V, uses: &mut HashMap<String, Vec<String>>, panics: &mut HashMap<String, bool>, pvars: &mut HashMap<String, String>) {
+    let own = |x: &str, kind: &str| !is_effect_var(x) || caller.generics.iter().any(|g| g.0 == kind && g.1 == x);
     if let Some(e) = gen_var(d, Some(pt), "uses") {
-        if let Some(s) = targ_effs(at) {
+        if let Some(s) = targ_effs(at).filter(|s| s.iter().all(|x| own(x, "uses"))) {
             uses.insert(e, s);
         }
     } else if let Some(p) = gen_var(d, Some(pt), "panics") {
@@ -187,7 +191,7 @@ fn bind_targ(d: &Def, pt: &V, at: &V, uses: &mut HashMap<String, Vec<String>>, p
             Some("never") => {
                 panics.insert(p, false);
             }
-            Some(x) if is_panic_var(x) => {
+            Some(x) if is_panic_var(x) && own(x, "panics") => {
                 pvars.insert(p, x.to_string());
             }
             _ => {}
@@ -270,7 +274,14 @@ impl<'a> Ck<'a> {
         for (e, s) in self.p.bound_effects(d, &tys) {
             out.uses.entry(e).or_default().extend(s);
         }
-        let (tu, tp, _) = targ_binds(d, off, argt);
+        let (tu, tp, tv) = targ_binds(self.c.d, d, off, argt);
+        out.pvars = tv;
+        // 呼び出し元の型パラメータの境界 (`Q: Read<[io.console]>` の q を `R: Read<[E]>` へ渡す) で当てはめる (D5 と同じ束ね方)。
+        let mut fu = HashMap::new();
+        super::effects_exact::param_flow_binds(self.c.d, d, off, argt, &mut fu, &mut out.panics, &mut out.pvars);
+        for (e, s) in fu {
+            out.uses.entry(e).or_default().extend(s);
+        }
         for (e, s) in tu {
             out.uses.entry(e).or_default().extend(s);
         }
@@ -345,7 +356,9 @@ impl<'a> Ck<'a> {
                     }
                 }
                 None => {
-                    if is_panic_var(pv) && !Self::has_iterator_bound(d) {
+                    if let Some(cv) = bind.pvars.get(pv) {
+                        dp = Some(cv.clone());
+                    } else if is_panic_var(pv) && !Self::has_iterator_bound(d) {
                         dp = Some(pv.to_string());
                     }
                 }
@@ -524,7 +537,7 @@ pub(crate) fn bound_recv_effects(p: &Program, d: &Def, e: &TExpr) -> Option<(Vec
 pub(crate) fn call_binds(p: &Program, caller: &Def, callee: &Def, off: usize, argt: &[Ty]) -> (HashMap<String, Vec<String>>, HashMap<String, bool>, HashMap<String, String>) {
     let ck = Ck { p, c: Caller { d: caller, uses: caller.uses.clone(), panics: caller.panics.clone().unwrap_or_else(|| "may".into()) }, found: vec![] };
     let b = ck.bind(callee, off, argt);
-    (b.uses, b.panics, targ_binds(callee, off, argt).2)
+    (b.uses, b.panics, targ_binds(caller, callee, off, argt).2)
 }
 
 /// 参照と `Box` を外した先の `dyn Tr<..>` (D5 が使う)。

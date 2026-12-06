@@ -316,7 +316,13 @@ fn def_call(p: &Program, d: &Def, c: &Def, e: &TExpr, args: &[TExpr], a: &mut Ac
                 panics.entry(k).or_insert(false);
             }
         }
-        param_flow_binds(d, c, off, &argt, &mut uses, &mut panics);
+        let mut flow = std::collections::HashMap::new();
+        param_flow_binds(d, c, off, &argt, &mut uses, &mut panics, &mut flow);
+        for (k, v) in flow {
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
+                panics.entry(k).or_insert(false);
+            }
+        }
         // 引数の型に現れない変数は、実引数から決まらない自由な変数: 効果変数は何も運ばない (E4001 の検査も束ねない変数を課さない)。
         // panic 変数は呼び出し元が同じ名前の変数か `may` を宣言していなければ E4002 なので、同じ名前なら変数を流す・ほかは `may` とする。
         let mentioned = |v: &str| c.params.iter().any(|(_, t)| mentions(t, v));
@@ -400,7 +406,15 @@ fn mentions(v: &crate::parser::V, name: &str) -> bool {
 /// 呼び先 `c` の仮引数の型が境界つきの型パラメータ (`F: Fn<.., EF, PF>`・`R: Read<[E]>`) で、渡した値の型が呼び出し元 `d` の
 /// 型パラメータ (同じトレイトの境界を持つ) なら、呼び先の変数を呼び出し元の境界の実引数で当てはめる (呼び出し元の変数を流す形。
 /// panics が呼び出し元の変数なら具体の `may` は無い)。EF17。
-fn param_flow_binds(d: &Def, c: &Def, off: usize, argt: &[Ty], uses: &mut std::collections::HashMap<String, Vec<String>>, panics: &mut std::collections::HashMap<String, bool>) {
+pub(super) fn param_flow_binds(
+    d: &Def,
+    c: &Def,
+    off: usize,
+    argt: &[Ty],
+    uses: &mut std::collections::HashMap<String, Vec<String>>,
+    panics: &mut std::collections::HashMap<String, bool>,
+    pvars: &mut std::collections::HashMap<String, String>,
+) {
     use crate::check::{items, st, targ_effs, targ_panic, tel};
     use super::effects_inst::{gen_var, strip_refs};
     let bounds = |def: &Def, n: &str| -> Vec<(String, Vec<crate::parser::V>)> {
@@ -417,7 +431,12 @@ fn param_flow_binds(d: &Def, c: &Def, off: usize, argt: &[Ty], uses: &mut std::c
         for (tr, ta) in bounds(c, &cn) {
             let Some((_, da)) = theirs.iter().find(|(t2, _)| *t2 == tr) else { continue };
             for (w, g) in ta.iter().zip(da) {
-                if let Some(ev) = gen_var(c, Some(w), "uses") {
+                // `Tr<E>` と `Tr<[E]>` (効果変数 1 つの集合) のどちらの形でも呼び先の効果変数として当てはめる。
+                let one_var = || match targ_effs(w).as_deref() {
+                    Some([v]) if c.generics.iter().any(|g| g.0 == "uses" && &g.1 == v) => Some(v.clone()),
+                    _ => None,
+                };
+                if let Some(ev) = gen_var(c, Some(w), "uses").or_else(one_var) {
                     if let Some(set) = targ_effs(g) {
                         uses.entry(ev).or_default().extend(set);
                     }
@@ -426,8 +445,12 @@ fn param_flow_binds(d: &Def, c: &Def, off: usize, argt: &[Ty], uses: &mut std::c
                         Some("may") => {
                             panics.insert(pn, true);
                         }
-                        Some(_) => {
+                        Some("never") => {
                             panics.entry(pn).or_insert(false);
+                        }
+                        // 呼び出し元の panic 変数を流す形 (E4001 / E4002 の検査は呼び出し元の宣言がその変数を覆うかを見る)。
+                        Some(x) => {
+                            pvars.insert(pn, x.to_string());
                         }
                         None => {}
                     }

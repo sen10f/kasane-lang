@@ -367,7 +367,9 @@ pub fn from_v(v: &V, params: &HashSet<String>) -> Ty {
             };
             let lifes = items(tel(v, 2)).iter().filter(|a| matches!(a, V::L(_)) && tag(a) == "life").map(|a| Region::from_life(tel(a, 1))).collect();
             let targs: Vec<V> = items(tel(v, 2)).iter().filter(|a| matches!(a, V::L(_)) && tag(a) != "life").cloned().collect();
-            let effs = if targs.iter().any(|a| matches!(tag(a).as_str(), "effects" | "panic")) { targs } else { vec![] };
+            // 効果・panic の実引数か、総称の名前 (`Router<E2, P2>` の呼び出し元の効果変数) を書いたときに持つ。
+            let gvar = |a: &V| tag(a) == "named" && items(tel(a, 2)).is_empty() && params.contains(&st(tel(a, 1)));
+            let effs = if targs.iter().any(|a| matches!(tag(a).as_str(), "effects" | "panic") || gvar(a)) { targs } else { vec![] };
             Ty::Named(name, args, Rgs(lifes, effs))
         }
         // `dyn Tr` (のトレイト名)。型引数・効果・ライフタイムは解決の対象にしない (近似)。

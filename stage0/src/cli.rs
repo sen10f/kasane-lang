@@ -536,9 +536,20 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
             d.msg = format!("{}: {}", d.msg, note);
         }
     }
+    // E4035 (効果の決まらない呼び出し。EF17) は依存として読まれるパッケージで誤り、根のパッケージでは警告 (Q20・決定 15)。
+    let root_files: std::collections::HashSet<&str> = l.pkg.sources.iter().map(|s| s.path.as_str()).collect();
+    // 段 2a の間、根の警告は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と比べる tests/check_diff.py を保つ。EF4 で既定に)。
+    // 出さないときは、その関数の決まらない呼び出しを除いた E4025 (EF17 の縮めた比較) も出さない (根では従来どおり関数ごと黙る)。
+    let hush: std::collections::HashSet<(String, String)> = if crate::rule2a::shadow() {
+        Default::default()
+    } else {
+        diags.iter().filter(|d| d.code == "E4035" && root_files.contains(d.file.as_str())).map(|d| (d.file.clone(), d.fqn.clone())).collect()
+    };
+    let mut diags: Vec<_> = diags.into_iter().filter(|d| !(matches!(d.code.as_str(), "E4035" | "E4025") && hush.contains(&(d.file.clone(), d.fqn.clone())))).collect();
     // 他の診断が無いときだけ、`const` / `static` の初期化式を評価して、評価中の panic を E4024 にする (4.1)。
     // 初期化式が状態を持つ static に触れる形 (E4026) は評価しない (評価の値が実行時の状態と違いうる)。
-    let (prog, const_diags) = if diags.is_empty() {
+    // 根の E4035 は警告 (致命でない) なので数えない (影で出していても初期化式の検査を飛ばさない)。
+    let (prog, const_diags) = if diags.iter().all(|d| d.code == "E4035" && root_files.contains(d.file.as_str())) {
         let st = stateful_inits(&prog, &call_res);
         if st.is_empty() { eval_const_inits(prog, &user) } else { (prog, st) }
     } else {
@@ -553,16 +564,6 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     // 同じ呼び出しに対する E1108 は、名前だけの検査と型に基づく検査が両方出しうる。最初の 1 件だけ残す。
     let mut seen_1108: std::collections::HashSet<(String, usize, usize)> = Default::default();
-    // E4035 (効果の決まらない呼び出し。EF17) は依存として読まれるパッケージで誤り、根のパッケージでは警告 (Q20・決定 15)。
-    let root_files: std::collections::HashSet<&str> = l.pkg.sources.iter().map(|s| s.path.as_str()).collect();
-    // 段 2a の間、根の警告は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と比べる tests/check_diff.py を保つ。EF4 で既定に)。
-    // 出さないときは、その関数の決まらない呼び出しを除いた E4025 (EF17 の縮めた比較) も出さない (根では従来どおり関数ごと黙る)。
-    let hush: std::collections::HashSet<(String, String)> = if crate::rule2a::shadow() {
-        Default::default()
-    } else {
-        diags.iter().filter(|d| d.code == "E4035" && root_files.contains(d.file.as_str())).map(|d| (d.file.clone(), d.fqn.clone())).collect()
-    };
-    let diags: Vec<_> = diags.into_iter().filter(|d| !(matches!(d.code.as_str(), "E4035" | "E4025") && hush.contains(&(d.file.clone(), d.fqn.clone())))).collect();
     for d in diags {
         if d.code == "E1108" && !seen_1108.insert((d.file.clone(), d.line, d.col)) {
             continue;
@@ -2527,7 +2528,11 @@ fn dyn_field_targets(p: &Program, user: &[usize]) -> Vec<DynTarget> {
     let mut res = vec![];
     for &di in user {
         let d = &p.defs[di];
-        if d.kw != "type" || crate::project::is_stdlib_file(&d.file) || d.generics.iter().any(|g| g.1 == "E" || g.1 == "P") {
+        // 総称の型 (impl[..] の行と実引数の数を書き直せない) と、メソッドが既に E・P という総称を持つ型 (名前が衝突する) は展開しない。
+        let pre = format!("{}.", d.name);
+        let clash = p.defs.iter().any(|m| m.kw == "fn" && m.name.strip_prefix(&pre).map_or(false, |r| !r.contains('.')) && m.generics.iter().any(|g| g.1 == "E" || g.1 == "P"));
+        let generic_impl = p.defs.iter().any(|x| x.kw == "impl" && !x.generics.is_empty() && matches!(&x.impl_for, crate::parser::V::L(xs) if xs.len() > 1 && st(&xs[1]) == d.name));
+        if d.kw != "type" || crate::project::is_stdlib_file(&d.file) || d.generics.iter().any(|g| g.0 != "life") || clash || generic_impl {
             continue;
         }
         let mut trs = vec![];

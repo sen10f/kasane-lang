@@ -6015,7 +6015,7 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     assert_ne!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
     assert!(out.lines().any(|l| l.contains("\"E4035\"") && l.contains("\"fatal\": true") && l.contains("dep.sum")), "{}", out);
     // 改修計画 A2 の 2 つ目: 閉包を受ける関数の宣言の具体名 (io.net) は、効果変数を持つ宣言でも本体の具体名と比べる。
-    let t = Tmp::new_strict("ef17_closure","fn t.apply[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [io.net, EF] panics PF pub\n    f(x)\nend t.apply\n\nfn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(t.apply(fn(n: u32) -> u32 capture [] {\n        n\n    }, 1u32))\n    Ok(())\nend t.main\n");
+    let t = Tmp::new_strict("ef17_closure", "fn t.apply[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [io.net, EF] panics PF pub\n    f(x)\nend t.apply\n\nfn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(t.apply(fn(n: u32) -> u32 capture [] {\n        n\n    }, 1u32))\n    Ok(())\nend t.main\n");
     let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(out.lines().any(|l| l.contains("\"E4025\"") && l.contains("t.apply") && l.contains("write `uses [EF] panics PF`")), "{}", out);
 }
@@ -6041,4 +6041,33 @@ fn t.take[E: uses, P: panics](h: &dyn t.Tr<E, P>) -> u32 uses [E] panics P\n    
     let t = Tmp::new_strict("ef17_determined_wide", &wide);
     let c = text(&run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
     assert!(c.contains("E4025") && c.contains("t.lift"), "{}", c);
+}
+
+/// EF17 の直し (レビュー): 名前つきの型に書いた効果実引数は型の同一性に入らないので、EF9b の当てはめが信じる前に、広い効果の
+/// 値を狭い効果の型へ移す所 (実引数・if の合流) を E4001 / E4002 で止める。呼び出し元の効果変数だけを書いた型 (`Router<E2, P2>`)、
+/// 呼び出し元の型パラメータの境界を流す形 (`Q: Rd<[io.console]>`・`X: Rd<[E2]>` を `R: Rd<[E]>` へ) も E4001 で当てはめる
+/// (直す前はどれも黙って通った)。
+#[test]
+fn effect_args_of_named_types_and_bound_flows_are_checked() {
+    let src = "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.launder(r: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    t.quiet(r)\nend t.launder\n\nfn t.merge(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let r = if c {\n        a\n    } else {\n        b\n    }\n    t.quiet(r)\nend t.merge\n\nfn t.relay[E2: uses, P2: panics](r: &t.Router<E2, P2>) -> u32 uses [] panics may\n    r.run(1u32)\nend t.relay\n\ntrait t.Rd[E: uses]\n    fn rd(self: &mut Self) -> u32 uses [E] panics never\nend t.Rd\n\nfn t.one[R: t.Rd<[E]>, E: uses](r: &mut R) -> u32 uses [E] panics never\n    r.rd()\nend t.one\n\nfn t.via2[Q: t.Rd<[io.console]>](q: &mut Q) -> u32 uses [] panics never\n    t.one(q)\nend t.via2\n\nfn t.flow[X: t.Rd<[E2]>, E2: uses](x: &mut X) -> u32 uses [] panics never\n    t.one(x)\nend t.flow\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_strict("ef17_rv_named", src);
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    let has = |code: &str, fqn: &str, word: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)) && l.contains(word));
+    for f in ["t.launder", "t.merge"] {
+        assert!(has("E4001", f, "io.console") && has("E4002", f, "panics may"), "{}: {}", f, out);
+    }
+    assert!(has("E4001", "t.relay", "`E2`"), "{}", out);
+    assert!(has("E4001", "t.via2", "io.console"), "{}", out);
+    assert!(has("E4001", "t.flow", "`E2`"), "{}", out);
+    assert!(!out.lines().any(|l| l.contains("\"fqn\": \"t.quiet\"") || l.contains("\"fqn\": \"t.one\"")), "{}", out);
+}
+
+/// EF17 の直し (レビュー): 根の決まらない呼び出し (E4035。根では警告) があっても、const / static の初期化式の検査 (E4024) を飛ばさない。
+#[test]
+fn root_undetermined_call_does_not_skip_const_init_checks() {
+    let t = Tmp::new_strict("ef17_rv_const", "const t.X: u32 = 1u32 / 0u32\n\nfn t.sum() -> u32 uses [] panics never\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {\n        i\n    }) {\n        s = s.wrapping_add(x)\n    }\n    s\nend t.sum\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n");
+    for env in [vec![("KSN_CHECK_CACHE", "0")], vec![("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]] {
+        let o = run_with_env(&["check"], &t.0, &env);
+        assert!(text(&o.stdout).contains("E4024"), "{:?}: {}{}", env, text(&o.stdout), text(&o.stderr));
+    }
 }

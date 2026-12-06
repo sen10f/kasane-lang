@@ -1805,4 +1805,16 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
     fs::write(t.0.join("src/t.ksnl"), narrow).unwrap();
     let c = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(c.contains("E4001") && c.contains("io.console"), "{}", c);
+    // 総称の型 (`impl[T]` と実引数の数を書き直せない) と、メソッドが既に `E` という総称を持つ型 (名前が衝突する) は展開しない。
+    for (name, extra) in [
+        ("ef9_dyn_field_generic", src.replace("type t.Router\n", "type t.Router[T]\n").replace("impl t.Named for t.Router\nfn t.Router.id(self: &t.Router)", "impl[T] t.Named for t.Router<T>\nfn t.Router.id[T](self: &t.Router<T>)")),
+        ("ef9_dyn_field_clash", src.replace("fn t.Router.new() -> t.Router uses", "fn t.Router.new[E]() -> t.Router uses")),
+    ] {
+        let t = Tmp::new_raw(name, &extra);
+        let _ = run_with_env(&["fmt"], &t.0, &env);
+        let before = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let _ = run_with_env(&["fix"], &t.0, &env);
+        let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        assert!(!after.contains("t.Router<E, P>") && before.lines().filter(|l| l.starts_with("type ")).eq(after.lines().filter(|l| l.starts_with("type "))), "{}\n---\n{}", name, after);
+    }
 }
