@@ -97,7 +97,7 @@ fn asan(t: &Tmp, name: &str, plain: &Output) {
     }
     let cache = scratch::Scratch::at(format!("ksn_strkeys_asan_cache_{}_{}", std::process::id(), name));
     let args = "-fsanitize=address -fno-omit-frame-pointer -g -O0";
-    let b = Command::new(exe()).args(["build", "--release"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).env("KSN_CLANG_ARGS", args).output().unwrap();
+    let b = Command::new(exe()).args(["build", "--release", "--untrusted-toolchain"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).env("KSN_CLANG_ARGS", args).output().unwrap();
     let _ = fs::remove_dir_all(&cache);
     if !b.status.success() {
         return; // この clang は ASan を使えない

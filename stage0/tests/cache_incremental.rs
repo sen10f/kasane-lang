@@ -973,7 +973,7 @@ fn release_build_without_clang_fails_instead_of_bundling() {
     let t = Tmp::new("release_no_clang", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend t.main\n");
     let cache = scratch::Scratch::at(format!("ksn_cache_{}_release_no_clang", std::process::id()));
     let build = |extra: &[&str]| {
-        let mut args = vec!["build"];
+        let mut args = vec!["build", "--untrusted-toolchain"];
         args.extend_from_slice(extra);
         Command::new(exe())
             .args(&args)
@@ -1849,12 +1849,12 @@ fn build_key_changes_with_ksn_clang_args() {
     assert!(hit(&o), "同じ引数ならキャッシュヒット: {}", text(&o.stdout));
 
     // KSN_CLANG_ARGS を変えると別のキー (ヒットしない)。
-    let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CLANG_ARGS", "-O2")]);
+    let o = build_with_cache(exe(), &t.0, &cache, &["--untrusted-toolchain"], &[("KSN_CLANG_ARGS", "-O2")]);
     ok(&o);
     assert!(!hit(&o), "KSN_CLANG_ARGS の変更は鍵を変える: {}", text(&o.stdout));
 
     // 同じ KSN_CLANG_ARGS で再度 → ヒット。
-    let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CLANG_ARGS", "-O2")]);
+    let o = build_with_cache(exe(), &t.0, &cache, &["--untrusted-toolchain"], &[("KSN_CLANG_ARGS", "-O2")]);
     ok(&o);
     assert!(hit(&o), "同じ KSN_CLANG_ARGS ならキャッシュヒット: {}", text(&o.stdout));
 

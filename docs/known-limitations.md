@@ -50,6 +50,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 `ksn test --both` も、LLVM による比較ができない場合はバンドルを使います。この場合、比較対象はネイティブ機械語ではなく、インタプリタ同梱の実行環境です。
 
+## 外の道具 (`--untrusted-toolchain`)
+
+ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) は、旗 `--untrusted-toolchain` を付けた `ksn build`・`ksn kir --native/--llvm`・`ksn test --both` だけが読みます。旗なしで設定されていれば E9044 で止まります (機械の移行はありません。旗を足すか変数を外してください)。旗なしの `ksn build --release` は組み込みの LLVM・lld・実行時のビットコードだけを使うので、それらを持たない ksn (`--no-default-features` のビルド) ではリリースを作れず E9040 になります。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドで sysroot を上書きするときは常に旗が要ります。wasm32 は外の `wasm-ld` を使いますが、成果物は信頼しない扱いなので旗なしでも作れます。
+
 ## 配列の写し
 
 配列 `[T; N]` は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r`・構造体の欄への出し入れは写しになります (3 実行系で同じ)。残る制限:

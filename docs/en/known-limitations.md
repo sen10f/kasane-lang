@@ -50,6 +50,10 @@ If you use a feature that cannot be lowered to a native executable, or the requi
 
 `ksn test --both` also uses the bundle when the comparison through LLVM is not possible. In that case, the comparison target is the runtime bundled with the interpreter, not native machine code.
 
+## External tools (`--untrusted-toolchain`)
+
+The environment variables that replace part of the native toolchain (`KSN_CLANG`, `KSN_CLANG_ARGS`, `KSN_CODEGEN`, `KSN_LINKER`, `KSN_SYSROOT`, `KSN_WASM_LD`, `KSN_THREAD_MAIN`) are read only by `ksn build`, `ksn kir --native/--llvm`, and `ksn test --both` with the flag `--untrusted-toolchain`. If one is set without the flag, the command stops with E9044 (there is no automatic migration: add the flag or unset the variable). Without the flag, `ksn build --release` uses only the embedded LLVM, lld, and runtime bitcode, so a ksn without them (a `--no-default-features` build) cannot make a release and stops with E9040. Building for macOS (which needs KSN_SYSROOT) and overriding the sysroot of an aarch64 cross build always need the flag. wasm32 uses the external `wasm-ld`, but its output is treated as untrusted, so it builds without the flag.
+
 ## Copying arrays
 
 An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v in x`, `*r`, and moving it into or out of a struct field all make a copy (the same in all three engines). Remaining limitations:

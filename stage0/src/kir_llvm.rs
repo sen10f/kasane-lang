@@ -1173,7 +1173,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     // `declare` は `define` ではないので置換されない。
     // ThreadSanitizer も同じく全ての関数定義に sanitize_thread を付ける。付けないと clang は生成コードを
     // 計測せず、TSan の試験が競合を見逃す (空振り)。
-    let clang_args = std::env::var("KSN_CLANG_ARGS").unwrap_or_default();
+    let clang_args = crate::toolchain::tool_env("KSN_CLANG_ARGS").unwrap_or_default();
     let mut sanitize_attrs: Vec<&str> = Vec::new();
     if clang_args.split_whitespace().any(|a| a == "-fsanitize=address") {
         sanitize_attrs.push("sanitize_address");
@@ -1228,8 +1228,8 @@ fn on_big_stack(cx: &mut Ctx, main: String, depth: u64, target: Option<Target>) 
         Some(t) => t.ptr_bits == 64 && t.triple.contains("linux-gnu"),
     };
     // sanitizer (ASan / TSan) はスタックの入れ替えを注釈なしでは扱えない (偽の報告) ので、従来の別スレッドの経路にする。
-    let sanitized = std::env::var("KSN_CLANG_ARGS").is_ok_and(|a| a.split_whitespace().any(|x| x.starts_with("-fsanitize")));
-    let switch = switch && !sanitized && std::env::var_os("KSN_THREAD_MAIN").is_none();
+    let sanitized = crate::toolchain::tool_env("KSN_CLANG_ARGS").is_some_and(|a| a.split_whitespace().any(|x| x.starts_with("-fsanitize")));
+    let switch = switch && !sanitized && crate::toolchain::tool_env("KSN_THREAD_MAIN").is_none();
     if switch {
         for d in [
             "declare ptr @mmap(ptr, i64, i32, i32, i32, i64)",

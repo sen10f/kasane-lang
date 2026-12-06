@@ -1003,7 +1003,7 @@ fn kir_native_threads_have_no_data_races_under_threadsanitizer() {
         return;
     }
     let tsan = |cmd: &mut Command| {
-        cmd.env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1").env("TSAN_OPTIONS", "halt_on_error=0");
+        cmd.arg("--untrusted-toolchain").env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1").env("TSAN_OPTIONS", "halt_on_error=0");
     };
     // 1. Mutex の相互排他・チャネルを `ksn build` で TSan 付きにして走らせる。
     for name in ["mutex_counter", "channel", "channel_clone"] {
@@ -1050,7 +1050,7 @@ fn tsan_positive_control_reports_a_deliberate_race() {
     let cache = scratch::Scratch::at(format!("ksn_cache_tsan_control_{}", std::process::id()));
     let mut c = Command::new(exe());
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
-    c.env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1");
+    c.arg("--untrusted-toolchain").env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1");
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
     assert_native_or_reasoned_skip(&out);
@@ -1155,7 +1155,7 @@ fn kir_native_pool_guards_and_deadlock_have_no_data_races_under_threadsanitizer(
         let t = threads_pkg(name, "tsan2");
         let cache = scratch::Scratch::at(format!("ksn_cache_tsan2_{}_{}", std::process::id(), name));
         let mut c = Command::new(exe());
-        c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1");
+        c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).arg("--untrusted-toolchain").env("KSN_CLANG_ARGS", "-fsanitize=thread -g -O1");
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
         assert_native_or_reasoned_skip(&out);

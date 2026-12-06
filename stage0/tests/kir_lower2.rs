@@ -2438,7 +2438,7 @@ fn kir_llvm_output_is_deterministic_and_reads_as_ir() {
 fn kir_native_without_clang_is_an_error_with_a_reason() {
     let t = kir_pkg("kir_native_noclang", "    core.check.eq(t.gcd(4u64, 2u64), 2u64)\n");
     let o = Command::new(exe())
-        .args(["kir", "t.gcd", "--native", "4", "2"])
+        .args(["kir", "t.gcd", "--untrusted-toolchain", "--native", "4", "2"])
         .current_dir(&t.0)
         .env("KSN_CLANG", "/nonexistent/clang")
         .env("KSN_CODEGEN", "clang")

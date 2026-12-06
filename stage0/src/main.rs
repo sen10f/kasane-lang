@@ -77,6 +77,7 @@ mod s5_meter;
 mod semver;
 mod deps_resolve;
 mod tomlstrict;
+mod toolchain;
 mod tast;
 mod tast_check;
 mod tast_rules;
