@@ -278,7 +278,7 @@ pub(super) fn join_call(lw: &mut Lw, _e: &V, recv: VId, recv_ty: Ty, line: usize
 /// 入口 (`ksn.thr.site.*`) の効果の和。exec で入口を呼ぶ生成の補助と、それを待つ補助の効果になる。
 /// `suspend` は除く: 補助は入口を最後まで走らせるだけで中断せず、`suspend` を持つ関数は状態機械に変換される (kir_suspend.rs)。
 pub(super) fn sites_uses(ok: &[(Func, BTreeSet<String>)]) -> Vec<String> {
-    let s: BTreeSet<&String> = ok.iter().filter(|(f, _)| f.key.starts_with(SITE)).flat_map(|(f, _)| f.uses.iter()).filter(|u| *u != "suspend").collect();
+    let s: BTreeSet<&String> = ok.iter().filter(|(f, _)| f.key.starts_with(SITE)).flat_map(|(f, _)| f.uses.iter()).filter(|u| *u != crate::effects::SUSPEND).collect();
     s.into_iter().cloned().collect()
 }
 

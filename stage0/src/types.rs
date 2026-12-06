@@ -6210,9 +6210,9 @@ impl<'a> TypeCk<'a> {
         }
         // 実体化した効果に `suspend` を含む呼び出しは中断点 (クロージャ・`Fn` 境界の呼び出し越しでも)。
         // 候補が複数あるときは 1 つでも含めば (fail-closed)。
-        if cands.iter().any(|c| c.1.iter().any(|u| u == "suspend")) {
+        if cands.iter().any(|c| c.1.iter().any(|u| u == crate::effects::SUSPEND)) {
             self.susp_lines.insert((self.cur, line));
-            for c in cands.iter().filter(|c| c.1.iter().any(|u| u == "suspend")) {
+            for c in cands.iter().filter(|c| c.1.iter().any(|u| u == crate::effects::SUSPEND)) {
                 if !self.susp_inst.contains(&c.0) && self.p.defs.iter().any(|d| d.name == c.0 && d.uses.iter().any(|u| crate::check::is_effect_var(u))) {
                     self.susp_inst.insert(c.0.clone());
                 }

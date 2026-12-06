@@ -91,9 +91,9 @@ pub fn uses_of(h: &str) -> Vec<String> {
     split_effects(h).map(|(_, u, _)| u).unwrap_or_default()
 }
 
-/// `e` が `by` のどれかと同じか、その下の効果 (`io.fs` は `io` の下)。
+/// `e` が `by` のどれかと同じか、その下の効果 (`io.fs` は `io` の下)。包含は効果の表 (effects.rs) が決める。
 pub fn covered(e: &str, by: &[String]) -> bool {
-    by.iter().any(|o| e == o || (e.len() > o.len() && e.starts_with(o.as_str()) && e.as_bytes()[o.len()] == b'.'))
+    crate::effects::covers(by, e)
 }
 
 #[derive(Debug, PartialEq)]

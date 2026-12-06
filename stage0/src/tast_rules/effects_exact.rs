@@ -17,11 +17,10 @@ use crate::program::{Def, Program};
 use crate::tast::{Callee, TExpr, TKind, Tast};
 use crate::types::Ty;
 
-/// 階層で包含される要素 (io と io.fs) は広い方だけを残す。
+/// 階層で包含される要素 (io と io.fs) は広い方だけを残す (効果の表の約め。効果変数は先に外す)。
 fn reduce(v: &[String]) -> Vec<String> {
-    let s: BTreeSet<String> = v.iter().filter(|e| !is_effect_var(e)).cloned().collect();
-    let all: Vec<String> = s.iter().cloned().collect();
-    all.iter().filter(|e| !all.iter().any(|o| o != *e && covers(&[o.clone()], e))).cloned().collect()
+    let s: Vec<String> = v.iter().filter(|e| !is_effect_var(e)).cloned().collect();
+    crate::effects::reduce(&s)
 }
 
 pub fn header(uses: &[String], may: bool) -> String {

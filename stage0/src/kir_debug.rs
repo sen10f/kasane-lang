@@ -172,7 +172,7 @@ impl Fb {
         Func {
             fqn: key.to_string(),
             key: key.to_string(),
-            uses: if self.sink.is_some() || key == APPEND { vec!["alloc".to_string()] } else { vec![] },
+            uses: if self.sink.is_some() || key == APPEND { vec![crate::effects::ALLOC.to_string()] } else { vec![] },
             may_panic: may && self.sink.is_none() && key != APPEND,
             stack: None,
             ret,

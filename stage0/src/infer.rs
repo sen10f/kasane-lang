@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::check::{children, covers, inst_def_effects, items, nf, nname, st, strs, walk};
+use crate::check::{children, inst_def_effects, items, nf, nname, st, strs, walk};
 use crate::parser::V;
 use crate::program::{Def, Program, Target};
 
@@ -142,11 +142,9 @@ pub(crate) fn body_effects(
             _ => {}
         }
     }
-    // 階層で包含される要素 (io と io.fs) は、広い方だけを残す。
+    // 階層で包含される要素 (io と io.fs) は、広い方だけを残す (効果の表の約め)。
     let all: Vec<String> = effs.iter().cloned().collect();
-    let uses: Vec<String> =
-        all.iter().filter(|e| !all.iter().any(|o| o != *e && covers(&[o.clone()], e))).cloned().collect();
-    (uses, may)
+    (crate::effects::reduce(&all), may)
 }
 
 /// `body` の節を集める。`skip_closures` のときは入れ子のクロージャ本体に降りない

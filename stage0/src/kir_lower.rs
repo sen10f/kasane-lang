@@ -842,7 +842,7 @@ impl<'a> Lw<'a> {
         let mut uses: Vec<String> = d.uses.iter().filter(|u| !d.generics.iter().any(|g| g.1 == **u)).cloned().collect();
         // `test` は下ろしの入口 (`lower_test`) としてだけ下ろされる (`is_candidate` は `fn` だけ)。
         if d.kw == "test" {
-            uses.extend(ALL_EFFECTS.iter().map(|s| s.to_string()));
+            uses.extend(crate::effects::entry_effects(crate::effects::EFFECT_TABLE_VERSION).iter().map(|s| s.to_string()));
         }
         uses.sort();
         uses.dedup();
@@ -2568,13 +2568,13 @@ fn is_test_entry(i: usize, test_def: Option<usize>) -> bool {
     test_def == Some(i) || TEST_SET.with(|t| t.borrow().contains(&i))
 }
 
-/// テストの入口が宣言として持つ効果 (`test` には uses の宣言がない)。`ksn check` は `test` の本体で効果を見ない
-/// (check.rs の `check_fn_sema` で `cur_uses = None`) ので、入口はこの全部の効果を持つ関数として下ろす。
-const ALL_EFFECTS: [&str; 9] = ["alloc", "env", "io.console", "io.fs", "io.net", "process", "rand", "thread", "time"];
+// テストの入口が宣言として持つ効果 (`test` には uses の宣言がない) は、効果の表の今の版の葉から中断点を除いた全部
+// (effects::entry_effects)。`ksn check` は `test` の本体で効果を見ない (check.rs の `check_fn_sema` で `cur_uses = None`) ので、
+// 入口はこの全部の効果を持つ関数として下ろす。版 2 を既定にする EF4 で 22 葉に変わる (意図した差の一覧に入れる)。
 
 /// `ksn test` (`--both` の LLVM 側・`--engine=vm`) の入口: テスト本体 `test_def` (定義の添字) を入口にして下ろす。
 /// テストは引数を持たず、戻り値は `()` (`test` の本体)。入口の名前はテストの FQN。
-/// 入口は全部の効果を持つ (上の `ALL_EFFECTS`)。呼び先の uses を満たさないことで下ろせなくなるのを避ける。
+/// 入口は全部の効果を持つ (effects::entry_effects)。呼び先の uses を満たさないことで下ろせなくなるのを避ける。
 pub fn lower_test(p: &Program, user: &[usize], test_def: usize) -> Lowered {
     lower_defs(p, user, Some(&p.defs[test_def].name), Some(test_def))
 }
