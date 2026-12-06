@@ -1,0 +1,90 @@
+fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str("127.0.0.1:"))
+    core.mem.drop(s.push_u64(u64.from_u16(port)))
+    s
+end t.addr
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+    let mut i = 0usize
+    let mut n = 0usize
+    while i < 600usize {
+        n = n + t.tcp_round() + t.udp_round()
+        i = i + 1usize
+    }
+    core.check.eq(n, 3000usize)
+    core.mem.drop(std.io.print_line("net handles ok"))
+    Ok(())
+end t.main
+
+fn t.tcp_round() -> usize uses [alloc, io.net] panics may
+    let l = match std.net.listen("127.0.0.1:0") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("listen failed")
+    }
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(_) => core.panic.panic("local_port failed")
+    }
+    let addr = t.addr(port)
+    let mut n = 0usize
+    match std.net.listen(addr.as_str()) {
+        Ok(again) => {
+            core.mem.drop(again.close())
+            core.panic.panic("the port was bound twice")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    match std.net.listen("not an address") {
+        Ok(bad) => {
+            core.mem.drop(bad.close())
+            core.panic.panic("a bad address was bound")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    core.mem.drop(l.close())
+    match std.net.connect(addr.as_str()) {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            core.panic.panic("connected to a closed listener")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    n
+end t.tcp_round
+
+fn t.udp_round() -> usize uses [alloc, io.net] panics may
+    let u = match std.net.UdpSocket.bind("127.0.0.1:0") {
+        Ok(v) => v
+        Err(_) => core.panic.panic("UdpSocket.bind failed")
+    }
+    let port = match u.local_port() {
+        Ok(p) => p
+        Err(_) => core.panic.panic("local_port failed")
+    }
+    let addr = t.addr(port)
+    let mut n = 0usize
+    match u.send_to(b"x", addr.as_str()) {
+        Ok(_) => {
+            n = n + 1usize
+        }
+        Err(_) => core.panic.panic("send_to failed")
+    }
+    match std.net.UdpSocket.bind(addr.as_str()) {
+        Ok(again) => {
+            core.mem.drop(again.close())
+            core.panic.panic("the UDP port was bound twice")
+        }
+        Err(_) => {
+            n = n + 1usize
+        }
+    }
+    core.mem.drop(u.close())
+    n
+end t.udp_round

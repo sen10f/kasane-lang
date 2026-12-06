@@ -10,6 +10,7 @@
 - H2: 試験 `kir_lower3.rs::kir_own_consumes_every_by_value_handle_method_in_the_sig` を足した。台帳の `[handles].linear` の 11 の型ごとに、spec/stdlib/std の .sig と .ksnl から `self` を値で受けるメソッド (13 個) を並べ、手本の無いメソッドがあれば落ちる。各手本は 1 回の消費で `kir-borrowck: checked` (E3002・E3003 なし)、2 回の消費の写しで E3002 になる。`Child.wait` を消費にしない写しで落ちることを確かめた。G11 の tests に足した。
 - H3: spec/tools/check_guarantees.py が、`[handles].linear` の型ごとに `self` を値で受ける (消費する) メソッドが spec/stdlib に 1 つ以上あることを照らす。消費するメソッドの無い linear の取っ手は、どの経路でも消費できず E3003 にしかならないので、台帳に載せた時点で落とす。自己試験 (消費するメソッドを空にした表で失敗する) を足した。
 - H4: 記述子の試験を `Dir`・`WriteDir` と VM に広げた。試験の補助 `common::no_descriptor_leak_in_vm_and_native` (VM の `ksn run` と debug のネイティブを `ulimit -n 40` の下で走らせ、ネイティブの退避は失敗にし、両方の出力が同じことを見る) と `vm_without_descriptor_leak` を置き、`fs_rooted.rs::dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_dir.ksnl。`Dir`・`WriteDir` とその下の `File` を 3000 回開いて閉じ、無いファイル・無いディレクトリ・根の外への `create_beneath` の Err の道も通す) と、既存のネイティブの 2 本の VM 版 `check_diag.rs::std_fs_does_not_leak_descriptors_in_a_vm_loop`・`std_net_does_not_leak_descriptors_in_a_vm_loop` を足した。漏れは見つからなかった。
+- H5: `net_more.rs::listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native` (stage0/tests/data/g11_fd_net.ksnl) を足した。`TcpListener` と `UdpSocket` を 600 回作って閉じ、使用中のポートへの bind (TCP と UDP)・不正なアドレス・閉じた待ち受けへの connect の Err の道も通す。漏れは見つからなかった。
 
 ### 信頼の変換 段 1a
 

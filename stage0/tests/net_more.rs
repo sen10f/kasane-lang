@@ -106,3 +106,11 @@ fn std_net_more_lowers_to_kir() {
         assert!(all.contains(op), "KIR に {} がない", op);
     }
 }
+
+/// G11 (段 1c の H5): `TcpListener` と `UdpSocket` を 600 回作って閉じ (使用中のポートへの bind・不正なアドレス・閉じた
+/// 待ち受けへの connect の Err の道を含む)、記述子の上限 40 の下でも VM と debug のネイティブ (退避は失敗) が同じに走りきる。
+#[cfg(unix)]
+#[test]
+fn listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native() {
+    no_descriptor_leak_in_vm_and_native("g11_fd_net", include_str!("data/g11_fd_net.ksnl"), &[], "net handles ok\n");
+}

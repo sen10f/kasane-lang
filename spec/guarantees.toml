@@ -252,9 +252,10 @@ tests = [
   "check_diag.rs::std_fs_does_not_leak_descriptors_in_a_vm_loop",
   "check_diag.rs::std_net_does_not_leak_descriptors_in_a_vm_loop",
   "fs_rooted.rs::dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native",
+  "net_more.rs::listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native",
 ]
 status = "一部"
-reason = "記述子の試験は fs (File・Dir・WriteDir) と TcpStream を VM とネイティブで見るが、process・tls・TcpListener・UdpSocket の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
+reason = "記述子の試験は fs (File・Dir・WriteDir) と net (TcpStream・TcpListener・UdpSocket) を VM とネイティブで見るが、process・tls の分が無い。KIR の消費の注釈は .sig の値で受けるメソッドから作り (段 1c の H1)、全メソッドの手本を試験で照らす (H2)。check_guarantees.py は [handles] の型が .sig で linear と宣言され (段 1a)、消費するメソッドを 1 つ以上持つこと (H3) を照らす"
 
 [[guarantee]]
 id = "G12"
