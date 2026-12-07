@@ -151,9 +151,10 @@ tests = [
   "check_diag.rs::rn_from_entropy_is_panics_may",
   "rt_semantics.rs::constsize_size_of_whose_value_differs_at_runtime_is_rejected",
   "rt_semantics.rs::constsize_rejects_fat_refs_and_128_bit_fields",
+  "const_xcheck.rs::a_value_that_differs_in_kir_stops_with_e9066",
 ]
 status = "一部"
-reason = "const の初期化式は検査時に木走査で評価する (段 5 まで) が、core.mem.size_of の値が KIR (VM・ネイティブ) と違う型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) があり、検査を通った初期化式が実行時に別の値で panic して panics never の関数が 101 で終わりうる (段 1b の CK で再現した)。KSN_1B=constsize はその size_of を検査時に E4024 にする (fail-closed) が、既定にするまでは穴が残る"
+reason = "const の初期化式は検査時に木走査で評価する (段 5 まで) が、core.mem.size_of の値が KIR (VM・ネイティブ) と違う型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) があり、検査を通った初期化式が実行時に別の値で panic して panics never の関数が 101 で終わりうる (段 1b の CK で再現した)。段 3 の const の評価の照合 (const_xcheck.rs) が、スカラーの初期化式を KIR に下ろして kir_exec でも評価し、食い違いを既定で E9066 にする。集成体の値・KIR に下ろせない初期化式・extern や unsafe に届く初期化式は照らさないので、そこには穴が残る"
 
 [[guarantee]]
 id = "G5"

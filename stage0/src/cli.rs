@@ -1238,6 +1238,8 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     }
     let rc = Rc::new(prog);
     let (mut out, skip) = const_init_cycles(&rc, &idx);
+    // 木走査が値を出した初期化式 (段 3 の照合で kir_exec の評価と照らす。const_xcheck.rs)。
+    let mut vals: Vec<(usize, crate::value::Val)> = vec![];
     {
         let mut it = crate::interp::Interp::new(rc.clone());
         it.step_limit = Some(CONST_STEP_LIMIT);
@@ -1290,10 +1292,15 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
                         msg: format!("evaluating the initializer of `{}` did not finish (4.1)", d.name),
                     });
                 }
-                Ok(_) => {}
+                Ok(v) => vals.push((i, v)),
             }
         }
     }
+    // 照合は木走査の評価がどれも panic しなかったときだけ (E4024 があれば止まるので照らす意味が無い)。
+    if out.is_empty() {
+        out.extend(crate::const_xcheck::check(&rc, user, &vals, CONST_STEP_LIMIT));
+    }
+    drop(vals);
     match Rc::try_unwrap(rc) {
         Ok(p) => (p, out),
         Err(_) => unreachable!("the interpreter is dropped before the program is taken back"),

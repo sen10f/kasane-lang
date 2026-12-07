@@ -865,6 +865,15 @@ fn panic_text(b: &[u8]) {
 }
 
 pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
+    run_limited(m, key, args, None)
+}
+
+/// `run_limited` が手数の上限を超えたときの `Err` の文言 (const の評価の照合が見分ける)。
+pub const STEP_LIMIT_ERR: &str = "kir_exec: 手数の上限を超えた";
+
+/// `run` に手数の上限をつけたもの。`limit` は実行する命令と終端の数で、超えたら `Err(STEP_LIMIT_ERR)`。
+pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> Result<Outcome, String> {
+    let mut steps: u64 = 0;
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let Some(&entry) = index.get(key) else {
         return Err(format!("関数 {} がない", key));
@@ -924,6 +933,10 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
     let mut next_fd: i128 = 3;
     let mut stack = vec![enter(entry, args, None, 0, 0)];
     loop {
+        steps += 1;
+        if limit.is_some_and(|l| steps > l) {
+            return Err(STEP_LIMIT_ERR.to_string());
+        }
         let top = stack.len() - 1;
         let (fi, bi, ip) = (stack[top].f, stack[top].blk, stack[top].ip);
         let func = &m.funcs[fi];

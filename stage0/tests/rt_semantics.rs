@@ -161,14 +161,16 @@ fn divlit_positive_literal_division_agrees_in_vm_and_native() {
 /// 段 1b の CK: const の初期化式の検査時の評価 (木走査) と KIR (VM・ネイティブ) で `core.mem.size_of` の値が違う。
 /// 列挙型は木走査で 1・KIR で 8 なので、`10 / (8 - size_of::<E>())` は検査を通り、`panics never` の main が実行時に
 /// 0 除算で 101 になっていた (G4 の穴)。`KSN_1B=constsize` では、値が一致すると保証できない型 (列挙型・Option・Result・
-/// 総称の型とそれらを欄に持つ型) の size_of を検査時の評価で E4024 にする (fail-closed)。切 (既定) は今のまま通る。
+/// 総称の型とそれらを欄に持つ型) の size_of を検査時の評価で E4024 にする (fail-closed)。切 (既定) でも、段 3 の const の
+/// 評価の照合 (const_xcheck.rs) が KIR の評価との食い違いを E9066 で止める (`ksn run` も実行の前に止まる)。
 #[test]
 fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
     let t = pkg("const_size_of_enum");
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(o.status.code(), Some(0), "切は今のまま検査を通る: {}", text(&o.stdout));
+    let out = text(&o.stdout);
+    assert!(o.status.code() == Some(1) && out.contains("\"code\": \"E9066\"") && out.contains("t.D"), "切は照合が止める: {}", out);
     let vm = run(&["run"], &t.0);
-    assert_eq!(vm.status.code(), Some(101), "今は never の main が 101 になる (G4 の穴の再現): {}{}", text(&vm.stdout), text(&vm.stderr));
+    assert_eq!(vm.status.code(), Some(1), "never の main を走らせる前に止まる: {}{}", text(&vm.stdout), text(&vm.stderr));
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")]);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}", out);
@@ -184,8 +186,8 @@ fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
 }
 
 /// CK の続き: 木走査が 8 と数える太い参照 (`&str`・`&[T]`。KIR は 16) と、木走査が整列を 8 にする i128・u128 を欄に持つ型
-/// (KIR は 16 に揃える) も、検査時と実行時で size_of が違う。`10 / (<KIR の大きさ> - size_of::<T>())` は切では検査を通って
-/// 実行時に 0 除算の 101 になる。constsize では E4024 にする。細い参照 (`&u64`) は今どおり評価する。
+/// (KIR は 16 に揃える) も、検査時と実行時で size_of が違う。`10 / (<KIR の大きさ> - size_of::<T>())` は、切では段 3 の照合が
+/// KIR の評価 (0 除算) との食い違いを E9066 で止め、constsize では E4024 にする。細い参照 (`&u64`) は今どおり評価する。
 #[test]
 fn constsize_rejects_fat_refs_and_128_bit_fields() {
     let src = |k: u32, ty: &str| {
@@ -198,8 +200,10 @@ fn constsize_rejects_fat_refs_and_128_bit_fields() {
     let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
     for (i, (k, ty)) in [(16, "&str"), (16, "&[u8]"), (24, "(&str, u64)"), (32, "t.P"), (32, "(u8, u128)")].into_iter().enumerate() {
         let t = Tmp::new(&format!("constsize_fat{}", i), &src(k, ty));
-        let vm = run(&["run"], &t.0);
-        assert_eq!(vm.status.code(), Some(101), "{}: 実行時の大きさが {} でない: {}{}", ty, k, text(&vm.stdout), text(&vm.stderr));
+        // 切でも照合が KIR の評価 (実行時の大きさ k なので 0 除算) との食い違いを E9066 で止める。
+        let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+        let out = text(&o.stdout);
+        assert!(o.status.code() == Some(1) && out.contains("\"code\": \"E9066\"") && out.contains("divide by zero"), "{}: 実行時の大きさが {} でない: {}", ty, k, out);
         let o = run_with_env(&["check", "--json"], &t.0, &env);
         let out = text(&o.stdout);
         assert!(o.status.code() == Some(1) && out.contains("\"code\": \"E4024\""), "{}: {}", ty, out);

@@ -110,7 +110,9 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## 初期化式の評価と `size_of`
 
-`const` / `static` の初期化式は検査のときに木走査で評価します (panic なら E4024)。木走査の `core.mem.size_of` は列挙型・`Option` を欄に持つ型・`String` などでネイティブと違う値を返すので、`size_of` に依る初期化式は、検査で通った値と VM・ネイティブの値が違うことがあります。`panics never` の関数から使う整数の `const` は検査の評価を信じて実行時の panic の検証を免除するので、そこで VM・ネイティブが panic することがあります (木走査は panic しません)。
+`const` / `static` の初期化式は検査のときに木走査で評価します (panic なら E4024)。木走査の `core.mem.size_of` は列挙型・`Option` を欄に持つ型・`String` などでネイティブと違う値を返すので、`size_of` に依る初期化式は、検査で通った値と VM・ネイティブの値が違いえます。
+
+段 3 の const の評価の照合 (信頼の変換 5.5 の 1) が、木走査が値を出した利用者の初期化式を KIR の関数 `ksn.const.<名前>` に下ろして参照実行器 kir_exec でも評価し、値が食い違えば E9066 (処理系の不具合) で止めます。上の `size_of` の違いで値か panic の有無が変わる初期化式は、今は E9066 で止まります (`KSN_1B=constsize` では評価の時点で E4024)。KIR の検証は、`ksn.const.*` (CONST_FN) と `ksn.static.*` (STATIC_FN) の呼び出しの panic の包含の照合と、STATIC_FN の関数の中の呼び出しの uses の照合を免除しています。この免除は、照合で 2 つの値が一致することを前提にしています。照合が照らすのは整数・浮動小数・bool・char の値だけです。集成体の値、KIR に下ろせない初期化式 (`static` の `Mutex.new` など)、extern・利用者の `unsafe`・`std.process.exit` に届く初期化式、手数の上限 (1,000 万) を超えた評価は照らさず、前提の外に残ります (隠しの `KSN_CONST_STATS=1` が数え、`tests/const_stats.py` が全コーパスで数えます)。段 5 で初期化式の評価を kir_exec に置き換えると、照合と免除は消えます。
 
 ## 資源の漏れなし (G11) の範囲
 
