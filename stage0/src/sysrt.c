@@ -2181,7 +2181,7 @@ static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_AL
 static const char *const ksn_child_env_windows[] = { "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", NULL };
 #endif
 
-enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL };
+enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL, P_SCOPE = 17 /* ProcFn::Scope (Spawn..Kill の後) */ };
 enum { IO_INHERIT = 0, IO_NULL, IO_PIPED };
 
 typedef struct { int set; char *k; char *v; } penv;
@@ -2193,6 +2193,7 @@ typedef struct {
     char *dir;
     int io[3];
     int bad; /* NUL を含む文字列が渡された (spawn は InvalidInput) */
+    char *scope; /* R3: process.spawn の範囲の表 (`X` の行と絶対パスの行)。NULL なら照合しない */
 } pcmd;
 
 static pcmd **ptab;
@@ -2222,6 +2223,7 @@ static void pfree(pcmd *c) {
     for (u64 i = 0; i < c->nenv; i++) { free(c->env[i].k); free(c->env[i].v); }
     free(c->env);
     free(c->dir);
+    free(c->scope);
     free(c);
 }
 
@@ -2291,6 +2293,7 @@ void ksn_rt_sys_proc_cmd(i32 id, i32 sel, const u8 *a, u64 an, const u8 *b, u64 
         c->nenv = 0;
         break;
     case P_DIR: free(c->dir); c->dir = pdup(a, an, &c->bad); break;
+    case P_SCOPE: free(c->scope); c->scope = pdup(a, an, &c->bad); break;
     case P_IN_PIPED: c->io[0] = IO_PIPED; break;
     case P_IN_NULL: c->io[0] = IO_NULL; break;
     case P_OUT_PIPED: c->io[1] = IO_PIPED; break;
@@ -2341,6 +2344,78 @@ static char **build_env(pcmd *c, char ***own, u64 *nown) {
     return ev;
 }
 
+/* R3: 字面の絶対パス (`p` が相対なら `base` から)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない)。
+ * allow_scope.rs の lex_abs と同じ規則。戻り値は malloc したもの (失敗は NULL)。 */
+static char *spawn_abs(const char *base, const char *p) {
+    size_t bl = p[0] == '/' ? 0 : strlen(base), pl = strlen(p);
+    char *j = (char *)malloc(bl + pl + 2), *o = (char *)malloc(bl + pl + 2);
+    if (!j || !o) { free(j); free(o); return NULL; }
+    if (bl) { memcpy(j, base, bl); j[bl] = '/'; memcpy(j + bl + 1, p, pl + 1); } else memcpy(j, p, pl + 1);
+    size_t n = 0;
+    for (char *c = j; *c; ) {
+        char *e = strchr(c, '/');
+        size_t l = e ? (size_t)(e - c) : strlen(c);
+        if (l == 2 && c[0] == '.' && c[1] == '.') { while (n > 0 && o[n - 1] != '/') n--; if (n > 0) n--; }
+        else if (l > 0 && !(l == 1 && c[0] == '.')) { o[n++] = '/'; memcpy(o + n, c, l); n += l; }
+        c += l + (e ? 1 : 0);
+    }
+    if (n == 0) o[n++] = '/';
+    o[n] = 0;
+    free(j);
+    return o;
+}
+
+/* R3 (Q21): 起動するプログラムの絶対パス。`/` を含む名前は作業ディレクトリ (current_dir。相対なら getcwd から。無ければ getcwd)
+ * から、含まない名前は親の PATH (無ければ /bin:/usr/bin。空の成分は `.`、相対の成分は作業ディレクトリから) の順に、実行できる
+ * 通常ファイルの最初のもの。allow_scope.rs の resolve_prog と同じ規則。見つからなければ NULL で *err (ENOENT など)。 */
+static char *spawn_resolve(pcmd *c, int *err) {
+    char *cwd = getcwd(NULL, 0);
+    if (!cwd) { *err = errno; return NULL; }
+    char *base = spawn_abs(cwd, c->dir ? c->dir : ".");
+    free(cwd);
+    if (!base) { *err = ENOMEM; return NULL; }
+    char *r = NULL;
+    *err = ENOENT;
+    if (strchr(c->prog, '/')) {
+        r = spawn_abs(base, c->prog);
+        if (!r) *err = ENOMEM;
+    } else if (c->prog[0]) {
+        const char *path = getenv("PATH");
+        if (!path) path = "/bin:/usr/bin";
+        for (const char *s = path; ; s++) {
+            const char *e = strchr(s, ':');
+            size_t l = e ? (size_t)(e - s) : strlen(s);
+            char *d = (char *)malloc(l + 2);
+            if (!d) { *err = ENOMEM; break; }
+            if (l) memcpy(d, s, l); else d[l++] = '.';
+            d[l] = 0;
+            char *dd = spawn_abs(base, d);
+            char *cand = dd ? spawn_abs(dd, c->prog) : NULL;
+            free(d); free(dd);
+            struct stat st;
+            if (cand && stat(cand, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111)) { r = cand; break; }
+            free(cand);
+            if (!e) break;
+            s = e;
+        }
+    }
+    free(base);
+    return r;
+}
+
+/* R3: 表 (`X` の行に続く絶対パスの行) が `abs` を許すか (完全一致)。 */
+static int spawn_allowed(const char *table, const char *abs) {
+    size_t al = strlen(abs);
+    for (const char *l = strchr(table, '\n'); l; ) {
+        l++;
+        const char *e = strchr(l, '\n');
+        if (!e) break;
+        if ((size_t)(e - l) == al && memcmp(l, abs, al) == 0) return 1;
+        l = e;
+    }
+    return 0;
+}
+
 /* 無名の一時ファイル (output の受け皿)。 */
 static int anon_file(void) {
     int fd = -1;
@@ -2376,6 +2451,14 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     pcmd *c = ptake(id);
     if (!c) return fail(e, ENOMEM);
     if (c->bad || !c->prog) { pfree(c); return fail_invalid(e); }
+    /* R3: 範囲があれば絶対パスにして照合し、PATH を見ない posix_spawn でその字面を起動する (範囲の外は EACCES)。 */
+    char *abs = NULL;
+    if (c->scope) {
+        int rerr = 0;
+        abs = spawn_resolve(c, &rerr);
+        if (!abs) { pfree(c); return fail(e, rerr); }
+        if (!spawn_allowed(c->scope, abs)) { free(abs); pfree(c); return fail(e, EACCES); }
+    }
     int io[3] = { c->io[0], c->io[1], c->io[2] };
     if (capture) { io[0] = IO_NULL; io[1] = io[2] = IO_PIPED; }
     int parent[3] = { -1, -1, -1 }, child[3] = { -1, -1, -1 };
@@ -2429,8 +2512,9 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     if (!err) {
         argv[0] = c->prog;
         for (u64 i = 0; i < c->nargs; i++) argv[i + 1] = c->args[i];
-        err = posix_spawnp(&pid, c->prog, &fa, &at, argv, ev);
+        err = abs ? posix_spawn(&pid, abs, &fa, &at, argv, ev) : posix_spawnp(&pid, c->prog, &fa, &at, argv, ev);
     }
+    free(abs);
     if (have_fa) posix_spawn_file_actions_destroy(&fa);
     if (have_at) posix_spawnattr_destroy(&at);
     free(argv); free(ev);
@@ -2626,6 +2710,7 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     pcmd *c = ptake(id);
     if (!c) return fail(e, ENOMEM);
     if (c->bad || !c->prog) { pfree(c); return fail_invalid(e); }
+    if (c->scope) { pfree(c); return fail(e, ENOSYS); } /* R3: Windows の範囲の照合は未実装 (ksn build も止める) */
     int io[3] = { c->io[0], c->io[1], c->io[2] };
     if (capture) { io[0] = IO_NULL; io[1] = io[2] = IO_PIPED; }
     HANDLE parent[3] = { NULL, NULL, NULL }, child[3] = { NULL, NULL, NULL };

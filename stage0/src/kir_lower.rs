@@ -2713,6 +2713,7 @@ thread_local! {
     static FS_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static NET_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static ENV_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static SPAWN_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// 今の下ろしの fs の範囲の表 (`std.fs.scope_table_raw` の定数。空なら照合しない)。
@@ -2723,6 +2724,11 @@ pub(crate) fn fs_table() -> String {
 /// 今の下ろしの net の範囲の表 (`std.net.scope_table_raw` の定数。空なら照合しない)。
 fn net_table() -> String {
     NET_TABLE.with(|t| t.borrow().clone())
+}
+
+/// 今の下ろしの process.spawn の範囲の表 (`proc.scope` の定数。空なら照合しない)。
+pub(crate) fn spawn_table() -> String {
+    SPAWN_TABLE.with(|t| t.borrow().clone())
 }
 
 /// 今の下ろしの env.vars の範囲の表 (`std.env.scope_table_raw` の定数。空なら照合しない)。
@@ -2846,6 +2852,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     FS_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::fs_table_now() } else { String::new() });
     NET_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::net_table_now() } else { String::new() });
     ENV_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::env_table_now() } else { String::new() });
+    SPAWN_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::spawn_table_now() } else { String::new() });
     LINES.with(|l| l.borrow_mut().clear());
     GEN.with(|g| g.borrow_mut().clear());
     INST_ARGS.with(|g| g.borrow_mut().clear());

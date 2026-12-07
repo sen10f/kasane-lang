@@ -814,6 +814,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     if program && is_windows(target) && !crate::allow_scope::fs_table_now().is_empty() {
         return Err("[scope] の io.fs.read・io.fs.write は Windows では未対応 (Unsupported)".into());
     }
+    // R3: Windows の CreateProcessW の照合は未実装なので、範囲つきの process.spawn もネイティブに下ろさない。
+    if program && is_windows(target) && !crate::allow_scope::spawn_table_now().is_empty() {
+        return Err("[scope] の process.spawn は Windows では未対応 (Unsupported)".into());
+    }
     // Win64: 大きさが 1・2・4・8 バイトの構造体は整数 1 個として渡る。それより大きいものは呼び出し側の
     // 複製へのポインタ (引数)・sret (戻り値)。`kir_cabi` が分類するので、ここで拒むことはしない
     // (2026-11-20 の N1w3: wine で `tests/windows_ffi_struct.rs` が通ることを確かめた)。
@@ -2172,7 +2176,7 @@ impl<'a> Fe<'a> {
                 let (p, n) = fat(self, args[0]);
                 self.line(format!("{} = call i32 @ksn_rt_sys_proc_new(ptr {}, i64 {})", d, p, n));
             }
-            Arg | EnvRemove | Dir | Env | EnvClear | InPiped | InNull | OutPiped | OutNull | ErrPiped | ErrNull | Cancel => {
+            Arg | EnvRemove | Dir | Env | EnvClear | InPiped | InNull | OutPiped | OutNull | ErrPiped | ErrNull | Cancel | Scope => {
                 let id = self.r(args[0]);
                 let (a, an) = if args.len() > 1 { fat(self, args[1]) } else { ("null".to_string(), "0".to_string()) };
                 let (b, bn) = if args.len() > 2 { fat(self, args[2]) } else { ("null".to_string(), "0".to_string()) };

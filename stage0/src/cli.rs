@@ -6073,6 +6073,14 @@ fn write_trust(out: &Path, reason: Option<&str>) {
             format!("trusted = false\nreason = \"{}\"\n", r)
         }
     };
+    // R3 (Q21): process.spawn の範囲の名前をビルドの時の PATH で解決した絶対パス (成果物が照合に使う表と同じもの)。
+    let spawn = crate::allow_scope::spawn_table_now();
+    let body = if spawn.is_empty() {
+        body
+    } else {
+        let paths: Vec<String> = spawn.lines().skip(1).map(|l| format!("{:?}", l)).collect();
+        format!("{}spawn = [{}]\n", body, paths.join(", "))
+    };
     let _ = fs::write(out.join(TRUST_MARK), body);
 }
 /// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
@@ -6090,6 +6098,8 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
     h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}", VERSION, edition, if release { "release" } else { "debug" }, target, backend, clang, clang_version_line(&clang), clang_args).as_bytes());
     // `--untrusted-toolchain` の有無と、その下で読む外の道具の環境変数 (段 1c の U1)。
     h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
+    // R3: process.spawn の範囲はビルドの時の PATH で絶対パスになって成果物に焼き込まれるので、解決した表をキーに入れる。
+    h.update(format!("|spawn={}", crate::allow_scope::spawn_table_now()).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
         h.update(format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()).as_bytes());
     }

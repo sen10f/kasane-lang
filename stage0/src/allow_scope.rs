@@ -645,12 +645,75 @@ pub fn env_table(m: &Value) -> String {
     out
 }
 
+/// R3: 字面の絶対パス (`p` が相対なら `base` から)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない。
+/// 照合した字面そのものを起動するので、辿らなくても照合と起動は食い違わない)。sysrt.c の `spawn_abs` と同じ規則。
+fn lex_abs(base: &str, p: &str) -> String {
+    let joined = if p.starts_with('/') { p.to_string() } else { format!("{}/{}", base, p) };
+    let mut v: Vec<&str> = vec![];
+    for c in joined.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                v.pop();
+            }
+            c => v.push(c),
+        }
+    }
+    format!("/{}", v.join("/"))
+}
+
+/// R3 (Q21): 起動するプログラムの絶対パス。`/` を含む名前は作業ディレクトリ (`dir`。相対なら `cwd` から。無ければ `cwd`)
+/// から、含まない名前は `path` (無ければ `/bin:/usr/bin`。空の成分は `.`、相対の成分は作業ディレクトリから) の順に、
+/// 実行できる通常ファイルの最初のもの。見つからなければ None。sysrt.c の `spawn_resolve` と同じ規則。
+pub fn resolve_prog(prog: &str, dir: Option<&str>, path: Option<&str>, cwd: &str) -> Option<String> {
+    let base = lex_abs(cwd, dir.unwrap_or("."));
+    if prog.contains('/') {
+        return Some(lex_abs(&base, prog));
+    }
+    if prog.is_empty() {
+        return None;
+    }
+    path.unwrap_or("/bin:/usr/bin").split(':').map(|d| lex_abs(&lex_abs(&base, if d.is_empty() { "." } else { d }), prog)).find(|c| {
+        std::fs::metadata(c).is_ok_and(|m| {
+            #[cfg(unix)]
+            let x = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0;
+            #[cfg(not(unix))]
+            let x = true;
+            m.is_file() && x
+        })
+    })
+}
+
+/// R3: process.spawn の範囲の表 (`Command.new` の直後の `proc.scope` の定数)。1 行目は `X` (キーがある)、2 行目から範囲の
+/// 絶対パス 1 行ずつ。名前はビルドの時の `path` で `resolve_prog` した絶対パス (Q21。見つからない名前は書かない。閉じた側)。
+/// キーが無ければ空 (照合しない)。
+pub fn spawn_table(m: &Value, path: Option<&str>, cwd: &str) -> String {
+    let Some(items) = scope_of(m).get("process.spawn").cloned() else { return String::new() };
+    let mut out = String::from("X\n");
+    for it in items {
+        let Item::Lit(s) = it else { continue };
+        if let Some(abs) = resolve_prog(&s, None, path, cwd).filter(|a| !a.contains('\n')) {
+            if !out.lines().any(|l| l == abs) {
+                out.push_str(&abs);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// R3: 表 `table` が絶対パス `abs` を許すか (完全一致)。
+pub fn spawn_allowed(table: &str, abs: &str) -> bool {
+    table.lines().skip(1).any(|l| l == abs)
+}
+
 /// 範囲の表があるのに照合しない実行の道 (木走査・`ksn kir --run/--native`) が止まるときの文言。
-pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars (Unsupported); use the VM (ksn run / ksn test) or a native build";
+pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars / process.spawn (Unsupported); use the VM (ksn run / ksn test) or a native build";
 
 static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static NET_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static ENV_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static SPAWN_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
 /// 根のパッケージを読んだときに範囲の表を置く (cli の load_all)。パッケージの根は symlink を解いた絶対パス
 /// (実行時の getcwd と同じ形にそろえるため)。
@@ -659,6 +722,8 @@ pub fn set_scope_tables(pkg: &Package) {
     *FS_TABLE.write().unwrap_or_else(|e| e.into_inner()) = fs_table(&pkg.manifest, &base);
     *NET_TABLE.write().unwrap_or_else(|e| e.into_inner()) = net_table(&pkg.manifest);
     *ENV_TABLE.write().unwrap_or_else(|e| e.into_inner()) = env_table(&pkg.manifest);
+    let path = std::env::var("PATH").ok();
+    *SPAWN_TABLE.write().unwrap_or_else(|e| e.into_inner()) = spawn_table(&pkg.manifest, path.as_deref(), &base.display().to_string());
 }
 
 /// R5: `ksn test` の自動の範囲 (細分化 4.6・11 章の 15)。根の `[scope]` にキーがある葉にだけ足す (無い葉は照合しないまま):
@@ -704,9 +769,14 @@ pub fn env_table_now() -> String {
     ENV_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// 今の process.spawn の範囲の表 (空なら照合しない)。
+pub fn spawn_table_now() -> String {
+    SPAWN_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// 実行時に照合する範囲の表がどれかあるか (照合しない実行の道が止まる条件)。
 pub fn scoped_now() -> bool {
-    !fs_table_now().is_empty() || !net_table_now().is_empty() || !env_table_now().is_empty()
+    !fs_table_now().is_empty() || !net_table_now().is_empty() || !env_table_now().is_empty() || !spawn_table_now().is_empty()
 }
 
 #[cfg(test)]
@@ -742,6 +812,27 @@ mod tests {
         assert_eq!(env_table(&m), "V\n");
         let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
         assert_eq!(env_table(&m), "");
+    }
+
+    #[test]
+    fn spawn_resolves_names_by_path_and_slashes_by_dir() {
+        assert_eq!(lex_abs("/w", "../a/./b//c/.."), "/a/b");
+        assert_eq!(lex_abs("/w", "/x/../../y"), "/y");
+        assert_eq!(resolve_prog("./t", Some("d"), None, "/w").as_deref(), Some("/w/d/t"));
+        assert_eq!(resolve_prog("a/t", Some("/d"), None, "/w").as_deref(), Some("/d/a/t"));
+        assert_eq!(resolve_prog("", None, None, "/w"), None);
+        if cfg!(unix) && std::path::Path::new("/bin/sh").is_file() {
+            assert_eq!(resolve_prog("sh", None, Some("/no/such::/bin"), "/w").as_deref(), Some("/bin/sh"));
+            assert_eq!(resolve_prog("no-such-ksn-tool", None, Some("/bin"), "/w"), None);
+            let m: Value = toml::from_str("[scope]\n\"process.spawn\" = [\"sh\", \"/usr//bin/cc\", \"no-such-ksn-tool\", \"/bin/sh\"]\n").unwrap();
+            let t = spawn_table(&m, Some("/bin"), "/w");
+            assert_eq!(t, "X\n/bin/sh\n/usr/bin/cc\n");
+            assert!(spawn_allowed(&t, "/bin/sh") && !spawn_allowed(&t, "/bin/s") && !spawn_allowed(&t, "X"));
+        }
+        let m: Value = toml::from_str("[scope]\n\"process.spawn\" = []\n").unwrap();
+        assert_eq!(spawn_table(&m, None, "/w"), "X\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = []\n").unwrap();
+        assert_eq!(spawn_table(&m, None, "/w"), "");
     }
 
     #[test]

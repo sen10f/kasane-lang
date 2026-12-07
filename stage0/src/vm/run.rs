@@ -112,6 +112,8 @@ pub struct Vm<'a> {
     cmds: std::collections::HashMap<i32, std::process::Command>,
     /// 不正な環境変数の鍵・値を渡された `Command` (起動で `InvalidInput`。`env_clear` で解除。木走査と同じ)。
     bad_cmds: std::collections::HashSet<i32>,
+    /// R3: 範囲つきの `Command` (記述子 → process.spawn の範囲の表と、標準入出力の設定 (0 継承・1 null・2 パイプ))。
+    scoped_cmds: std::collections::HashMap<i32, (String, [u8; 3])>,
     children: std::collections::HashMap<i32, std::process::Child>,
     next_fd: i128,
     /// `block_on_threads` の共有の核 (注入列・完了の印。`run/rtsys.rs`)。
@@ -264,7 +266,7 @@ impl<'a> Vm<'a> {
         // C の関数を呼ぶプログラムは、C が返す番地も読むので、領域の外も通す (FFI は `[unsafe]` の許可の内側)。
         // 標準ライブラリ (`std.` / `core.`) の extern は数えない (安全なプログラムで網を切らない)。
         super::arena::set_permissive(prog.ext.iter().any(|f| !(f.fqn.starts_with("std.") || f.fqn.starts_with("core."))));
-        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, panic_buf: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
+        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, panic_buf: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), scoped_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
     }
 
     /// 最後の panic の位置 (`in <関数> at <ファイル>:<行>`。デバッガと同じ形)。行表がない関数では `None`。
@@ -1877,6 +1879,45 @@ pub(crate) fn child_command(prog: &str) -> std::process::Command {
     c
 }
 
+/// R3: 範囲つきの Command を、照合した絶対パスを起動する Command に作り直す (sysrt.c の spawn と同じく、名前の解決は
+/// allow_scope::resolve_prog で親の PATH から、範囲の外は EACCES、見つからなければ ENOENT)。Rust の Command はプログラムを
+/// 差し替えられないので、引数・環境 (child_command が env_clear 済みなので get_envs が全部)・作業ディレクトリ・標準入出力を写す。
+#[cfg(unix)]
+fn scope_cmd(scope: Option<(String, [u8; 3])>, c: std::process::Command) -> std::io::Result<std::process::Command> {
+    use std::os::unix::process::CommandExt;
+    let Some((table, io)) = scope else { return Ok(c) };
+    let prog = c.get_program().to_string_lossy().into_owned();
+    let dir = c.get_current_dir().map(|d| d.to_string_lossy().into_owned());
+    let cwd = std::env::current_dir()?.to_string_lossy().into_owned();
+    let path = std::env::var("PATH").ok();
+    let abs = crate::allow_scope::resolve_prog(&prog, dir.as_deref(), path.as_deref(), &cwd).ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?;
+    if !crate::allow_scope::spawn_allowed(&table, &abs) {
+        return Err(std::io::Error::from_raw_os_error(libc::EACCES));
+    }
+    let mut n = std::process::Command::new(&abs);
+    n.arg0(&prog).args(c.get_args()).env_clear();
+    for (k, v) in c.get_envs() {
+        match v {
+            Some(v) => n.env(k, v),
+            None => n.env_remove(k),
+        };
+    }
+    if let Some(d) = c.get_current_dir() {
+        n.current_dir(d);
+    }
+    let mode = |m: u8| if m == 2 { std::process::Stdio::piped() } else { std::process::Stdio::null() };
+    if io[0] != 0 {
+        n.stdin(mode(io[0]));
+    }
+    if io[1] != 0 {
+        n.stdout(mode(io[1]));
+    }
+    if io[2] != 0 {
+        n.stderr(mode(io[2]));
+    }
+    Ok(n)
+}
+
 /// `Child` (`{ pid, stdin, stdout, stderr }` の 4 つの i32、ないものは -1) の 16 バイト。
 fn child_bytes(v: [i32; 4]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
@@ -1950,6 +1991,17 @@ impl<'a> Vm<'a> {
                 }
                 P::InPiped | P::InNull | P::OutPiped | P::OutNull | P::ErrPiped | P::ErrNull => {
                     let mode = |piped: bool| if piped { Stdio::piped() } else { Stdio::null() };
+                    if let Some((_, io)) = self.scoped_cmds.get_mut(&h(a[0])) {
+                        let (i, piped) = match kind {
+                            P::InPiped => (0, true),
+                            P::InNull => (0, false),
+                            P::OutPiped => (1, true),
+                            P::OutNull => (1, false),
+                            P::ErrPiped => (2, true),
+                            _ => (2, false),
+                        };
+                        io[i] = if piped { 2 } else { 1 };
+                    }
                     if let Some(c) = self.cmds.get_mut(&h(a[0])) {
                         match kind {
                             P::InPiped => c.stdin(mode(true)),
@@ -1962,7 +2014,13 @@ impl<'a> Vm<'a> {
                     }
                     unit(rp, d);
                 }
+                P::Scope => {
+                    let t = fat(a[1])?;
+                    self.scoped_cmds.insert(h(a[0]), (t, [0; 3]));
+                    unit(rp, d);
+                }
                 P::Cancel => {
+                    self.scoped_cmds.remove(&h(a[0]));
                     self.cmds.remove(&h(a[0]));
                     unit(rp, d);
                 }
@@ -1971,10 +2029,15 @@ impl<'a> Vm<'a> {
                     self.flush();
                     if self.bad_cmds.remove(&h(a[0])) {
                         self.cmds.remove(&h(a[0]));
+                        self.scoped_cmds.remove(&h(a[0]));
                         let e = std::io::Error::new(std::io::ErrorKind::InvalidInput, "環境変数の鍵か値が不正");
                         return fs_err(rp, aggs, d, &e);
                     }
-                    let Some(mut c) = self.cmds.remove(&h(a[0])) else { return Err("無効な Command の記述子".into()) };
+                    let Some(c) = self.cmds.remove(&h(a[0])) else { return Err("無効な Command の記述子".into()) };
+                    let mut c = match scope_cmd(self.scoped_cmds.remove(&h(a[0])), c) {
+                        Ok(c) => c,
+                        Err(e) => return fs_err(rp, aggs, d, &e),
+                    };
                     match c.spawn() {
                         Ok(mut ch) => {
                             let mut fds = [-1i32; 3];
@@ -1998,10 +2061,15 @@ impl<'a> Vm<'a> {
                 P::Output => {
                     if self.bad_cmds.remove(&h(a[0])) {
                         self.cmds.remove(&h(a[0]));
+                        self.scoped_cmds.remove(&h(a[0]));
                         let e = std::io::Error::new(std::io::ErrorKind::InvalidInput, "環境変数の鍵か値が不正");
                         return fs_err(rp, aggs, d, &e);
                     }
-                    let Some(mut c) = self.cmds.remove(&h(a[0])) else { return Err("無効な Command の記述子".into()) };
+                    let Some(c) = self.cmds.remove(&h(a[0])) else { return Err("無効な Command の記述子".into()) };
+                    let mut c = match scope_cmd(self.scoped_cmds.remove(&h(a[0])), c) {
+                        Ok(c) => c,
+                        Err(e) => return fs_err(rp, aggs, d, &e),
+                    };
                     c.stdin(Stdio::null());
                     match c.output() {
                         Ok(o) => {

@@ -75,6 +75,16 @@ pub(super) fn proc_call(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>>
     let cmd = proc_agg(lw, "std.process.Command", line)?;
     let Some(p) = fat_arg(lw, &args[0], "std.process.Command.new の引数", line)? else { return Ok(None) };
     let h = lw.emit(Ty::I32, Op::Proc { f: ProcFn::New, args: vec![p] });
+    // R3: 範囲の表があれば設定に付ける (spawn・output が絶対パスで照合する)。表が空なら KIR は変わらない。
+    let table = super::spawn_table();
+    if !table.is_empty() {
+        let bytes = table.into_bytes();
+        let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+        let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
+        let fat = lw.fat_ty();
+        let t = lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] });
+        lw.emit(Ty::Unit, Op::Proc { f: ProcFn::Scope, args: vec![h, t] });
+    }
     Ok(Some(lw.emit(Ty::Agg(cmd), Op::Make { variant: None, fields: vec![h] })))
 }
 

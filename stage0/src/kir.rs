@@ -685,10 +685,13 @@ pub enum ProcFn {
     Wait,
     /// `Child.kill()`: `(i32 pid) -> Result<(), std.io.Error>`。
     Kill,
+    /// R3: `Command.new` の直後 (範囲の表があるときだけ): `(i32, fat) -> unit`。process.spawn の範囲の表 (allow_scope の
+    /// `spawn_table`) を設定に付け、spawn・output が起動するプログラムを絶対パスにして照合する。
+    Scope,
 }
 
 impl ProcFn {
-    pub const ALL: [ProcFn; 17] = [
+    pub const ALL: [ProcFn; 18] = [
         ProcFn::New,
         ProcFn::Arg,
         ProcFn::EnvRemove,
@@ -706,6 +709,7 @@ impl ProcFn {
         ProcFn::Output,
         ProcFn::Wait,
         ProcFn::Kill,
+        ProcFn::Scope,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -726,6 +730,7 @@ impl ProcFn {
             ProcFn::Output => "output",
             ProcFn::Wait => "wait",
             ProcFn::Kill => "kill",
+            ProcFn::Scope => "scope",
         }
     }
     /// ランタイムへ渡す番号 (`ALL` の添字)。
@@ -739,7 +744,7 @@ impl ProcFn {
     pub fn arity(self) -> usize {
         match self {
             ProcFn::New => 1,
-            ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir => 2,
+            ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Scope => 2,
             ProcFn::Env => 3,
             _ => 1,
         }
@@ -3389,7 +3394,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("proc.{} の被演算子は {} 個のはず", pf.name(), pf.arity()));
                         }
                         for (k, a) in args.iter().enumerate() {
-                            let want_fat = matches!((pf, k), (ProcFn::New, 0) | (ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Env, 1) | (ProcFn::Env, 2));
+                            let want_fat = matches!((pf, k), (ProcFn::New, 0) | (ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Env | ProcFn::Scope, 1) | (ProcFn::Env, 2));
                             let want = if want_fat { fat_ty(m)? } else { Ty::I32 };
                             if ty_of(*a)? != want {
                                 return Err(format!("proc.{} の被演算子 {} の型が違う", pf.name(), k));
