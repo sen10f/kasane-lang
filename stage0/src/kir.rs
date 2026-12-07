@@ -7,7 +7,7 @@
 //!   値は全部 `i128` の 1 語で持つ。`u128` はビットパターン、浮動小数は IEEE のビット列 (`f32` は下位 32 ビット)。
 //! - テキスト形式は `kir 1` (設計_KIR.md 7 章 18: 版が違えば読み込みを拒否する)。
 //!   `print_module` の出力を `parse_module` で読み直すと、同じ構造になり、もう一度 `print_module` すると同じ文字列になる。
-//! - `verify_module` は SSA の一意性、型、ブロック引数の個数、効果 (trap の有無、`uses`、`panics`) を検査する。
+//! - `verify_module` は SSA の一意性、型、ブロック引数の個数、効果 (trap の有無、`uses`、`panics`) と、使う値の定義がその使いを支配すること (`kverify::dom`) を検査する。
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -3961,6 +3961,9 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
     }
     out.extend(verify_decls(m));
+    // 使う値の定義がその使いを支配すること (検算器の型と SSA の規則の 1 つ目。信頼の変換 3.3)。
+    let dv: Vec<(String, String)> = m.funcs.iter().filter_map(|f| crate::kverify::dom::check(f).err().map(|e| (f.key.clone(), e))).collect();
+    out.extend(dv);
     out
 }
 
@@ -4387,6 +4390,51 @@ end t.p
         assert!(!premise_panic(&f("ksn.ptr.check_other", Origin::Rt)));
     }
 
+    /// 使う値の定義がその使いを支配しなければ検査で落ちる (定義の有無だけでは通ってしまう形)。
+    #[test]
+    fn a_use_not_dominated_by_its_definition_is_rejected() {
+        let src = |b1: &str, b2: &str| {
+            format!(
+                "kir 1
+
+fn t.dom key=t.dom uses=[] panics=never stack=- ret=u8
+  b0(%0: bool):
+    br_if %0, b1(), b2({b2})
+  b1():
+    %2: u8 = const.u8 7
+    br b2({b1})
+  b2(%3: u8):
+    ret %2
+end t.dom
+"
+            )
+        };
+        // %2 は b1 でだけ定義されるのに、b0 から直接来る b2 で読む。
+        let bad = verify_module(&parse_module(&src("%2", "%0")).expect("parse"));
+        assert!(bad.iter().any(|(_, e)| e.contains("支配しない")), "{:?}", bad);
+        // 同じブロックの中で定義より前に使う形も落ちる。
+        let early = "kir 1
+
+fn t.early key=t.early uses=[] panics=never stack=- ret=u8
+  b0():
+    %1: u8 = add.u8.wrap %2, %2
+    %2: u8 = const.u8 7
+    ret %1
+end t.early
+";
+        let errs = verify_module(&parse_module(early).expect("parse"));
+        assert!(errs.iter().any(|(_, e)| e.contains("支配しない")), "{:?}", errs);
+        // ブロック引数で合流させれば通る。
+        let good = src("%2", "%4").replace("  b0(%0: bool):
+", "  b0(%0: bool):
+    %4: u8 = const.u8 0
+").replace("    ret %2
+", "    ret %3
+");
+        let m = parse_module(&good).expect("parse");
+        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+    }
+
     #[test]
     fn memory_ops_print_parse_and_verify() {
         let m = parse_module(MEM_TEXT).expect("parse");
@@ -4589,8 +4637,8 @@ end t.c
                 Block {
                     params: vec![(0, Ty::Bool)],
                     insts: vec![
-                        Inst { dst: 1, ty: Ty::Res(Pay::I64, Pay::Bool), op: Op::Ok(2) },
                         Inst { dst: 2, ty: Ty::I64, op: Op::Const(3) },
+                        Inst { dst: 1, ty: Ty::Res(Pay::I64, Pay::Bool), op: Op::Ok(2) },
                     ],
                     term: Term::BrIf(0, (1, vec![1]), (2, vec![])),
                 },
@@ -4603,12 +4651,12 @@ end t.c
                         Inst { dst: 7, ty: Ty::Bool, op: Op::Tag(6) },
                         Inst { dst: 8, ty: Ty::I64, op: Op::Payload(6) },
                     ],
-                    term: Term::Ret(9),
+                    term: Term::Br((2, vec![])),
                 },
                 Block {
                     params: vec![],
-                    insts: vec![Inst { dst: 9, ty: Ty::Res(Pay::U16, Pay::U16), op: Op::Err(10) }, Inst { dst: 10, ty: Ty::U16, op: Op::Const(9) }],
-                    term: Term::Unreachable,
+                    insts: vec![Inst { dst: 10, ty: Ty::U16, op: Op::Const(9) }, Inst { dst: 9, ty: Ty::Res(Pay::U16, Pay::U16), op: Op::Err(10) }],
+                    term: Term::Ret(9),
                 },
             ],
         };
@@ -4640,7 +4688,7 @@ end t.c
         assert!(verify_module(&bad).iter().any(|(_, e)| e.contains("none")), "{:?}", verify_module(&bad));
         // ok の被演算子は Ok 側の型
         let mut bad = enum_sample();
-        bad.funcs[0].blocks[0].insts[0].op = Op::Ok(0);
+        bad.funcs[0].blocks[0].insts[1].op = Op::Ok(0);
         assert!(!verify_module(&bad).is_empty());
         // tag は Option / Result だけ
         let mut bad = enum_sample();

@@ -113,48 +113,6 @@ fn waits(op: &Op) -> Option<&'static str> {
     })
 }
 
-/// 入口から辿れるブロックの支配の集合 (`dom[b]` は b を支配するブロック。辿れないブロックは空)。反復で固定点を取る。
-fn dominators(n: usize, succ: &dyn Fn(usize) -> Vec<usize>) -> Vec<HashSet<usize>> {
-    let mut preds: Vec<Vec<usize>> = vec![vec![]; n];
-    let mut reach = vec![false; n];
-    let mut todo = if n > 0 { vec![0] } else { vec![] };
-    while let Some(b) = todo.pop() {
-        if std::mem::replace(&mut reach[b], true) {
-            continue;
-        }
-        for t in succ(b) {
-            preds[t].push(b);
-            todo.push(t);
-        }
-    }
-    let all: HashSet<usize> = (0..n).filter(|&b| reach[b]).collect();
-    let mut dom: Vec<HashSet<usize>> = (0..n).map(|b| if b == 0 { [0].into() } else if reach[b] { all.clone() } else { HashSet::new() }).collect();
-    loop {
-        let mut changed = false;
-        for b in 1..n {
-            if !reach[b] {
-                continue;
-            }
-            let mut d: Option<HashSet<usize>> = None;
-            for &p in preds[b].iter().filter(|&&p| reach[p]) {
-                d = Some(match d {
-                    None => dom[p].clone(),
-                    Some(x) => x.intersection(&dom[p]).copied().collect(),
-                });
-            }
-            let mut d = d.unwrap_or_default();
-            d.insert(b);
-            if d != dom[b] {
-                dom[b] = d;
-                changed = true;
-            }
-        }
-        if !changed {
-            return dom;
-        }
-    }
-}
-
 /// 関数の制御の閉路のうち、数え上げのループ (2.13 の規則 2) でないものの理由。
 /// 閉路はどれも、DFS の後ろ向きの辺 u → h を 1 本は含む。h が u を支配しない (入口の 2 つある閉路) なら `loop`。
 /// 支配するなら頭 h の自然なループ (h へ戻る辺すべての本体の和) を見て、頭の引数 p について、頭の出口の条件が `p < e`、
@@ -168,7 +126,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             _ => vec![],
         }
     };
-    let dom = dominators(n, &|b| succ(b).into_iter().map(|(t, _)| t).collect());
+    let dom = crate::kverify::dom::Dom::new(n, &|b| succ(b).into_iter().map(|(t, _)| t).collect());
     let mut preds: Vec<Vec<usize>> = vec![vec![]; n];
     for b in 0..n {
         for (t, _) in succ(b) {
@@ -211,7 +169,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
     };
     let mut heads: Vec<usize> = vec![];
     for &(u, h) in &back {
-        if !dom[u].contains(&h) {
+        if !dom.dominates(h, u) {
             // 入口の 2 つある閉路 (還元できない制御)。数え上げの形を確かめられないので fail-closed。
             add("loop".into());
         } else if !heads.contains(&h) {
@@ -220,7 +178,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
     }
     for h in heads {
         // 自然なループの本体: h へ戻る辺 (h が支配するブロックから) の元から、h を越えずに逆に辿れるブロック。
-        let latches: Vec<usize> = preds[h].iter().copied().filter(|&u| dom[u].contains(&h)).collect();
+        let latches: Vec<usize> = preds[h].iter().copied().filter(|&u| dom.dominates(h, u)).collect();
         let mut body: HashSet<usize> = [h].into();
         let mut todo = latches.clone();
         while let Some(x) = todo.pop() {
@@ -237,7 +195,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             }
             // 終わりの値 e はループの外で定義され、その場所が頭を支配する (SSA なので本体の中では変わらない)。
             match def_block(*end) {
-                Some(d) if !body.contains(&d) && dom[h].contains(&d) => {}
+                Some(d) if !body.contains(&d) && dom.dominates(d, h) => {}
                 _ => return false,
             }
             // 頭へ戻る辺はどれも p + 1 を渡す。
