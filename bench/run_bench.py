@@ -9,6 +9,7 @@
 失敗したら診断をモデルに返し、最大 --repairs 回まで書き直させる。結果は bench/results/ に保存する。
 """
 import argparse
+import hashlib
 import json
 import email.utils
 import glob
@@ -355,6 +356,15 @@ SHEET_1B = {
 }
 
 
+def exe_sha256():
+    """測る ksn の実行体の sha256 (読めなければ None)。"""
+    try:
+        with open(EXE, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
 def rules_1b():
     """環境の KSN_1B (段 1b の規則の切り替え。ksn も同じ値を読む) の規則の組。"""
     return tuple(r for r in os.environ.get('KSN_1B', '').split(',') if r)
@@ -536,6 +546,7 @@ def main():
     tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture')]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
+    ksn_at_start = exe_sha256()
     lock = threading.Lock()
     with ThreadPoolExecutor(max_workers=a.jobs) as ex:
         results = list(ex.map(lambda t: run_task(a, t, system, api_key, lock), tasks))
@@ -561,6 +572,11 @@ def main():
         'reasoning_tokens': sum(x.get('reasoning_tokens') or 0 for x in atts),
         'results': results,
     }
+    # 使った ksn を後から確かめられるように、実行体と始めと終わりの hash を残す (測定の間に作り直したら食い違う)。
+    summary['ksn_exe'] = EXE
+    summary['ksn_sha256'] = ksn_at_start
+    if exe_sha256() != ksn_at_start:
+        summary['ksn_sha256_at_end'] = exe_sha256()
     if os.environ.get('KSN_1B'):  # 段 1b の規則の切り替え (e1_csv.py の列 ksn_1b)。無いときは今までの JSON のまま
         summary['ksn_1b'] = os.environ['KSN_1B']
     if os.environ.get('KSN_2A'):  # 段 2a の影 (e1_csv.py の列 ksn_2a)
