@@ -64,6 +64,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 `ksn test --both` も、LLVM による比較ができない場合はバンドルを使います。この場合、比較対象はネイティブ機械語ではなく、インタプリタ同梱の実行環境です。
 
+## ネイティブの呼び出し深さの検査
+
+ネイティブは呼び出しの深さと残りのスタックを検査し、上限で `stack overflow` (102) で止まります。信頼のビルド (`ksn build --release` で、wasm でなく `--untrusted-toolchain` を付けないもの) は、この検査を全関数に残します。debug と wasm は、推定した純粋域 (`panics never` で深さが見積もれる関数の群) では検査を入口の 1 回にまとめた速い複製を使いますが、その見積もりは検算器が確かめていないので、根拠を検算できるようになる (段 5) まで信頼のビルドでは使いません。そのため、純粋域に入る小さな関数を深く・頻繁に呼ぶコードは、release の方が少し遅くなることがあります。
+
 ## 外の道具 (`--untrusted-toolchain`)
 
 ネイティブ生成の道具を差し替える環境変数 (`KSN_CLANG`・`KSN_CLANG_ARGS`・`KSN_CODEGEN`・`KSN_LINKER`・`KSN_SYSROOT`・`KSN_WASM_LD`・`KSN_THREAD_MAIN`) は、旗 `--untrusted-toolchain` を付けた `ksn build`・`ksn kir --native/--llvm`・`ksn test --both` だけが読みます。旗なしで設定されていれば E9044 で止まります (機械の移行はありません。旗を足すか変数を外してください)。旗なしの `ksn build --release` は組み込みの LLVM・lld・実行時のビットコードだけを使うので、それらを持たない ksn (`--no-default-features` のビルド) ではリリースを作れず E9040 になります。macOS 向け (KSN_SYSROOT が要る) と aarch64 のクロスビルドで sysroot を上書きするときは常に旗が要ります。標準ライブラリの場所 `KSN_STDLIB` も、中身が ksn に埋め込んだ標準ライブラリと違えば同じ扱いで、旗なしなら E9044 になります (同じ中身を指すだけなら止まりません)。wasm32 は外の `wasm-ld` を使いますが、成果物は信頼しない扱いなので旗なしでも作れます。

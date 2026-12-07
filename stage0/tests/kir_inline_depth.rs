@@ -72,6 +72,19 @@ fn the_printing_chain_is_in_the_dispatched_region() {
     assert!(ll.contains("@\"k.t.c1.slow\"") && ll.contains("@\"k.t.c1.w\""), "t.c1 should be dispatched");
 }
 
+/// 信頼のビルド (`--release`、wasm でない、`--untrusted-toolchain` なし) は純粋域の省略を使わず、深さの検査を全関数に残す
+/// (段 3・SOUND-9)。`.w`/`.slow` の複製が 1 つも無い。
+#[test]
+fn the_trusted_build_has_no_dispatched_region() {
+    let t = Tmp::new("depth_chain_ir_trusted", &src(5));
+    let o = run(&["build", "--release", "--emit-llvm", "out.ll"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let ll = std::fs::read_to_string(t.0.join("out.ll")).unwrap();
+    assert!(!ll.contains(".slow\"") && !ll.contains(".w\""), "trusted build should not dispatch");
+    let body = ll.split("\ndefine ").find(|d| d.lines().next().is_some_and(|h| h.contains("@\"k.t.c1\"("))).expect("t.c1 is defined");
+    assert!(body.contains("@ksn.depth"), "t.c1 should keep the depth check: {}", body);
+}
+
 /// 鎖の関数が 2 MB の局所の配列を持つとき、残りの検査は鎖の枠の上限を見て遅い道へ回る。
 /// スレッドの再帰が底に近づいても、ネイティブは SIGSEGV (終了コードなし) ではなく `stack overflow` (102) で止まる。
 #[test]

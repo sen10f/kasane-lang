@@ -739,15 +739,17 @@ pub fn host_target() -> Option<Target> {
 /// `entry` を入口とする実行可能な LLVM IR を作る。KIR の検査に通らない・入口が扱えない形は理由つきの `Err`。
 /// `target` が `None` なら triple と datalayout を書かない (`ksn kir --llvm` の従来の出力)。
 pub fn emit(m: &Module, entry: &str) -> R<String> {
-    emit_with(m, entry, false, None)
+    emit_with(m, entry, false, None, false)
 }
 
 /// `main` から始まるプログラム全体の実行ファイルの LLVM IR。入口は引数なしの関数 (`()` か `Result<T, E>` を返す) を呼び、
 /// `Err(e)` なら stderr に `Error: <e の Debug 表示>` と改行を出して終了コード 1、それ以外は 0 で終わる (設計_KIR.md 12.3)。
 /// `E` の表示は、KIR の関数 `ksn.entry.debug` (降格が作る) を呼ぶ。
 /// `target` の triple と datalayout を書く。対象が x86_64 以外なら、構造体の値渡し・値返しの extern は未対応として `Err` を返す。
-pub fn emit_program(m: &Module, entry: &str, target: Option<Target>) -> R<String> {
-    emit_with(m, entry, true, target)
+/// `trusted` (信頼のビルド、`cli::untrusted_reason` が `None` の組) なら、純粋域の深さの検査の省略 (`.w`/`.slow` の複製) を使わず、
+/// 深さの検査を全関数に残す (設計_信頼の変換.md 3.3・SOUND-9: 省略の根拠の見積もりは検査器の外の推論なので、信頼の連鎖に入れない)。
+pub fn emit_program(m: &Module, entry: &str, target: Option<Target>, trusted: bool) -> R<String> {
+    emit_with(m, entry, true, target, trusted)
 }
 
 /// `extern` 関数の宣言のパラメータと戻り値の型 (構造体は C の呼び出し規約の形、`kir_cabi`)。
@@ -775,8 +777,8 @@ fn c_decl_sig(arch: crate::kir_cabi::Arch, aggs: &[AggDef], f: &Func) -> R<(Vec<
     Ok((ps, rt))
 }
 
-fn emit_with(m: &Module, entry: &str, program: bool, target: Option<Target>) -> R<String> {
-    let ir = emit_with_attrs(m, entry, program, target)?;
+fn emit_with(m: &Module, entry: &str, program: bool, target: Option<Target>, trusted: bool) -> R<String> {
+    let ir = emit_with_attrs(m, entry, program, target, trusted)?;
     // 試験用 (差分試験): 最適化への約束 (属性) をすべて外した IR にする。配布の release では効かない。
     if cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var_os("KSN_LLVM_NO_ATTRS").is_some() {
         return Ok(strip_attrs(&ir));
@@ -805,7 +807,7 @@ fn strip_attrs(ir: &str) -> String {
         + "\n"
 }
 
-fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target>) -> R<String> {
+fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target>, trusted: bool) -> R<String> {
     let errs = verify_module(m);
     if let Some((k, e)) = errs.first() {
         return Err(format!("KIR の検査に通らない ({}): {}", k, e));
@@ -850,7 +852,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     } else {
         crate::kir_cabi::Arch::X86_64
     };
-    let pure_h0 = pure_region(m, entry);
+    let pure_h0 = if trusted { HashMap::new() } else { pure_region(m, entry) };
     let dscc0 = depth_sccs(m, &pure_h0);
     let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
