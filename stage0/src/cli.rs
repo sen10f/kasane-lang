@@ -4532,8 +4532,7 @@ fn cmd_update(args: &[String]) -> i32 {
             return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", o, pkg.name) });
         }
     }
-    // 版 3 は git 依存に `version` が必要。path だけなら版 2 のまま。
-    let lock_version = if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 };
+    let lock_version = lock_version(&deps);
     match write_lock_v2(&root, &deps, &old, only.as_deref(), &[], lock_version) {
         Ok(()) => {
             // 版の変化を出す (`名前 旧版 -> 新版`)。新しく入った依存は旧版を「(なし)」とする。
@@ -4546,6 +4545,12 @@ fn cmd_update(args: &[String]) -> i32 {
         }
         Err(e) => fail(e),
     }
+}
+
+/// 書く lock の版。`ksn update`・`ksn lock`・`ksn vendor` の 3 か所で同じ式にする (段 2b の L1 で版 4 にする所)。
+/// 版 3 は git 依存に `version` が必要。path だけなら版 2 のまま。
+fn lock_version(deps: &[Package]) -> i64 {
+    if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 }
 }
 
 /// `kasane.lock` を `lock_version` (2 または 3) で書く。`hash` は `fresh_hash` 以外 (`only` 指定で対象外) は既存を保つ。
@@ -4887,7 +4892,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     }
     let accept: Vec<String> = if upgrade && !accept_flag { vec![] } else { targets };
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
-    let lock_version = if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 };
+    let lock_version = lock_version(&deps);
     match write_lock_v2(&root, &deps, &old, Some("\u{0}"), &accept, lock_version).and_then(|_| write_trusted(&root, &writes)) {
         Ok(()) => 0,
         Err(e) => fail(e),
@@ -5020,7 +5025,7 @@ fn cmd_vendor() -> i32 {
     // すでに記録があるものは書き換えない (承認は `ksn lock --accept`)。
     let gits: Vec<&Package> = deps.iter().filter(|d| d.source.starts_with("git+")).collect();
     if !gits.is_empty() && gits.iter().all(|d| old.contains_key(&d.name)) && gits.iter().any(|d| old.get(&d.name).and_then(crate::lockapi::read_api).is_none()) {
-        let lock_version = if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 };
+        let lock_version = lock_version(&deps);
         if let Err(e) = write_lock_v2(&root, &deps, &old, Some("\u{0}"), &[], lock_version) {
             return fail(e);
         }
