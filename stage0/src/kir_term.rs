@@ -1,5 +1,6 @@
-//! G13 (停止の一部) の判定の部品 (設計_信頼の変換.md 2.13)。段 0 では隠しの `KSN_TERM_STATS` の基準線を取るためだけに使い、
-//! 合否も lock も変えない。関数ごとに may_diverge の理由を返し、理由が空なら total。fail-closed で、分からない形はすべて理由を付ける。
+//! G13 (停止の一部) の判定の部品 (設計_信頼の変換.md 2.13)。関数ごとに may_diverge の理由を返し、理由が空なら total。
+//! fail-closed で、分からない形はすべて理由を付ける。段 2b の L7 から、閉路は支配の検査で数え上げのループか確かめる
+//! (隠しの `KSN_TERM_STATS` は基準線の計測)。
 
 use std::collections::{HashMap, HashSet};
 
@@ -134,8 +135,52 @@ fn waits(op: &Op) -> Option<&'static str> {
     })
 }
 
+/// 入口から辿れるブロックの支配の集合 (`dom[b]` は b を支配するブロック。辿れないブロックは空)。反復で固定点を取る。
+fn dominators(n: usize, succ: &dyn Fn(usize) -> Vec<usize>) -> Vec<HashSet<usize>> {
+    let mut preds: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut reach = vec![false; n];
+    let mut todo = if n > 0 { vec![0] } else { vec![] };
+    while let Some(b) = todo.pop() {
+        if std::mem::replace(&mut reach[b], true) {
+            continue;
+        }
+        for t in succ(b) {
+            preds[t].push(b);
+            todo.push(t);
+        }
+    }
+    let all: HashSet<usize> = (0..n).filter(|&b| reach[b]).collect();
+    let mut dom: Vec<HashSet<usize>> = (0..n).map(|b| if b == 0 { [0].into() } else if reach[b] { all.clone() } else { HashSet::new() }).collect();
+    loop {
+        let mut changed = false;
+        for b in 1..n {
+            if !reach[b] {
+                continue;
+            }
+            let mut d: Option<HashSet<usize>> = None;
+            for &p in preds[b].iter().filter(|&&p| reach[p]) {
+                d = Some(match d {
+                    None => dom[p].clone(),
+                    Some(x) => x.intersection(&dom[p]).copied().collect(),
+                });
+            }
+            let mut d = d.unwrap_or_default();
+            d.insert(b);
+            if d != dom[b] {
+                dom[b] = d;
+                changed = true;
+            }
+        }
+        if !changed {
+            return dom;
+        }
+    }
+}
+
 /// 関数の制御の閉路のうち、数え上げのループ (2.13 の規則 2) でないものの理由。
-// shortcut: 支配を見ずに DFS の後ろ向きの辺で閉路を取る。段 2b で前段の判定にするときに支配の検査に替える。
+/// 閉路はどれも、DFS の後ろ向きの辺 u → h を 1 本は含む。h が u を支配しない (入口の 2 つある閉路) なら `loop`。
+/// 支配するなら頭 h の自然なループ (h へ戻る辺すべての本体の和) を見て、頭の引数 p について、頭の出口の条件が `p < e`、
+/// e がループの外で定義されて頭を支配し、頭へ戻る辺はどれも p + 1 を渡すときだけ数え上げとする (それ以外は `loop`・`loop-iter`)。
 fn loop_reasons(f: &Func) -> Vec<String> {
     let n = f.blocks.len();
     let succ = |b: usize| -> Vec<(usize, &Vec<VId>)> {
@@ -145,6 +190,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             _ => vec![],
         }
     };
+    let dom = dominators(n, &|b| succ(b).into_iter().map(|(t, _)| t).collect());
     let mut preds: Vec<Vec<usize>> = vec![vec![]; n];
     for b in 0..n {
         for (t, _) in succ(b) {
@@ -176,14 +222,29 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             stack.pop();
         }
     }
-    let def = |v: VId, body: &HashSet<usize>| {
-        body.iter().any(|&b| f.blocks[b].params.iter().any(|(p, _)| *p == v) || f.blocks[b].insts.iter().any(|i| i.dst == v))
-    };
+    // v を定義するブロック (引数か命令の行き先)。
+    let def_block = |v: VId| (0..n).find(|&b| f.blocks[b].params.iter().any(|(p, _)| *p == v) || f.blocks[b].insts.iter().any(|i| i.dst == v));
     let op_of = |v: VId| f.blocks.iter().flat_map(|b| &b.insts).find(|i| i.dst == v).map(|i| &i.op);
     let mut why = vec![];
+    let mut add = |w: String| {
+        if !why.contains(&w) {
+            why.push(w);
+        }
+    };
+    let mut heads: Vec<usize> = vec![];
     for &(u, h) in &back {
+        if !dom[u].contains(&h) {
+            // 入口の 2 つある閉路 (還元できない制御)。数え上げの形を確かめられないので fail-closed。
+            add("loop".into());
+        } else if !heads.contains(&h) {
+            heads.push(h);
+        }
+    }
+    for h in heads {
+        // 自然なループの本体: h へ戻る辺 (h が支配するブロックから) の元から、h を越えずに逆に辿れるブロック。
+        let latches: Vec<usize> = preds[h].iter().copied().filter(|&u| dom[u].contains(&h)).collect();
         let mut body: HashSet<usize> = [h].into();
-        let mut todo = vec![u];
+        let mut todo = latches.clone();
         while let Some(x) = todo.pop() {
             if body.insert(x) {
                 todo.extend(&preds[x]);
@@ -193,12 +254,19 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             let Term::BrIf(c, (t, _), (e, _)) = &f.blocks[h].term else { return false };
             let Some(Op::Cmp { cc: Cc::Lt, a: p, b: end, .. }) = f.blocks[h].insts.iter().find(|i| i.dst == *c).map(|i| &i.op) else { return false };
             let Some(k) = f.blocks[h].params.iter().position(|(v, _)| v == p) else { return false };
-            if !body.contains(t) || body.contains(e) || def(*end, &body) {
+            if !body.contains(t) || body.contains(e) {
                 return false;
             }
-            // 頭へ戻る辺 (この閉路のもの) はどれも p + 1 を渡す。
-            succ(u).iter().filter(|(t, _)| *t == h).all(|(_, args)| {
-                matches!(args.get(k).and_then(|&v| op_of(v)), Some(Op::Arith { op: Aop::Add, a, b, .. }) if a == p && matches!(op_of(*b), Some(Op::Const(1))))
+            // 終わりの値 e はループの外で定義され、その場所が頭を支配する (SSA なので本体の中では変わらない)。
+            match def_block(*end) {
+                Some(d) if !body.contains(&d) && dom[h].contains(&d) => {}
+                _ => return false,
+            }
+            // 頭へ戻る辺はどれも p + 1 を渡す。
+            latches.iter().all(|&u| {
+                succ(u).iter().filter(|(t, _)| *t == h).all(|(_, args)| {
+                    matches!(args.get(k).and_then(|&v| op_of(v)), Some(Op::Arith { op: Aop::Add, a, b, .. }) if a == p && matches!(op_of(*b), Some(Op::Const(1))))
+                })
             })
         })();
         if counting {
@@ -208,10 +276,7 @@ fn loop_reasons(f: &Func) -> Vec<String> {
             Op::Call { callee, .. } if callee.contains(".next") => Some(callee.clone()),
             _ => None,
         });
-        let w = next.map_or("loop".to_string(), |c| format!("loop-iter:{}", c));
-        if !why.contains(&w) {
-            why.push(w);
-        }
+        add(next.map_or("loop".to_string(), |c| format!("loop-iter:{}", c)));
     }
     why
 }
@@ -254,5 +319,28 @@ mod tests {
         assert_eq!(j["m.rec"], vec!["recursion"]);
         assert_eq!(j["m.ind"], vec!["indirect"]);
         assert_eq!(j["m.caller"], vec!["via-loop"]);
+    }
+
+    /// L7: 支配の検査。入口の 2 つある閉路 (頭が戻る辺の元を支配しない) は、数え上げの形でも may_diverge。
+    /// 頭へ戻る辺が 2 本あり 1 本でも p + 1 でなければ may_diverge。extern・待つ実行時の補助 (join) も理由になる。
+    #[test]
+    fn dominators_decide_counting_loops() {
+        // 0 → 3 (頭) と 0 → 2 (本体) の両方から入る: 0 が BrIf で 2 にも飛ぶ。
+        let mut irr = counting("m.irr", 1);
+        irr.blocks[0].insts.push(Inst { dst: 9, ty: Ty::U64, op: Op::Cmp { cc: Cc::Lt, ty: Ty::U64, a: 0, b: 1 } });
+        irr.blocks[0].term = Term::BrIf(9, (3, vec![1]), (2, vec![]));
+        // 本体 2 から頭 3 へ戻る辺に加えて、本体の中の別のブロック 4 からも頭へ p + 2 で戻る。
+        let mut two = counting("m.two", 1);
+        two.blocks[2].term = Term::BrIf(3, (3, vec![5]), (4, vec![]));
+        two.blocks.push(blk(vec![], vec![(6, Op::Const(2)), (7, Op::Arith { op: Aop::Add, mode: crate::kir::Mode::Wrap, a: 2, b: 6 })], Term::Br((3, vec![7]))));
+        let mut ext = func("m.ext", vec![blk(vec![0], vec![], Term::Ret(0))]);
+        ext.link = Some("c:abs".into());
+        let join = func("m.join", vec![blk(vec![0], vec![(1, Op::Call { callee: "ksn.thr.join".into(), args: vec![0] })], Term::Ret(1))]);
+        let j = judged(vec![counting("m.for", 1), irr, two, ext, join]);
+        assert_eq!(j["m.for"], Vec::<String>::new());
+        assert_eq!(j["m.irr"], vec!["loop"]);
+        assert_eq!(j["m.two"], vec!["loop"]);
+        assert_eq!(j["m.ext"], vec!["extern"]);
+        assert_eq!(j["m.join"], vec!["wait:ksn.thr.join"]);
     }
 }
