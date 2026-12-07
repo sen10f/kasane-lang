@@ -540,6 +540,12 @@ fn t.main() -> () uses [] panics never
         t.run(f, user, 1i64)
     }
     cb(2i64)
+    let (f2, user2) = unsafe "ffi" "t" {
+        core.ffi.trampoline(&mut cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f2, user2, 3i64)
+    }
     let mut m = 0i64
     let mut g = if n > 0i64 {
         fn(x: i64) -> () capture [&mut m] {

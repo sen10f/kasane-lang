@@ -92,18 +92,22 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, unsafe_modules: &[(String
         for (line, msg) in found {
             out.push(Diag { file: d.file.clone(), code: "E5003".into(), fqn: d.name.clone(), line, col: 0, msg });
         }
-        let mut tr: Vec<(usize, String)> = vec![];
+        let mut calls: Vec<TExpr> = vec![];
         super::impl_sig::walk(&b.body, &mut |e| {
             if let TKind::Call { callee, args } = &e.kind {
                 if is_trampoline(p, d, e, callee) {
-                    if let Some(a) = args.first() {
-                        if let Err(msg) = trampoline_arg(d, &b.body, a) {
-                            tr.push((a.line, msg));
-                        }
-                    }
+                    calls.extend(args.first().cloned());
                 }
             }
         });
+        // 踏み台の実引数として現れること自体は中身を入れ替えない (同じ閉包を何度渡しても拒まない)。
+        let tramp_ids: Vec<u32> = calls.iter().map(|a| peel(a).id).collect();
+        let mut tr: Vec<(usize, String)> = vec![];
+        for a in &calls {
+            if let Err(msg) = trampoline_arg(d, &b.body, a, &tramp_ids) {
+                tr.push((a.line, msg));
+            }
+        }
         tr.sort();
         tr.dedup();
         for (line, msg) in tr {
@@ -135,7 +139,7 @@ const TRAMP_EFF: &str = "the closure passed to C through `core.ffi.trampoline` m
 /// 全ての値 (`let` の初期化子と代入。順序・ループに依らず和を取る) の閉包の型の効果。束縛へ入る値が閉包の式 (と if / match /
 /// ブロックの枝) で尽くせない形、別名・取り込み・移動で書き換えられうる形 (直接の呼び出しと踏み台の実引数以外の使用) は
 /// 決まらないとして拒む (fail-closed。型の同一性は効果を見ないので、`core.mem.replace` などで中身が入れ替わりうる)。
-fn trampoline_arg(d: &crate::program::Def, body: &TExpr, a: &TExpr) -> Result<(), String> {
+fn trampoline_arg(d: &crate::program::Def, body: &TExpr, a: &TExpr, tramp_ids: &[u32]) -> Result<(), String> {
     let undetermined = || {
         Err(format!(
             "{}; its effects cannot be determined here (pass `&mut x` where the local `x` is only bound or assigned to closure expressions and only called or passed to `core.ffi.trampoline`, or a type parameter bounded by `core.ops.FnMut<(A,), R, [], never>`)",
@@ -180,7 +184,7 @@ fn trampoline_arg(d: &crate::program::Def, body: &TExpr, a: &TExpr) -> Result<()
             _ => None,
         }
     }
-    let mut ok_ids: Vec<u32> = vec![x.id];
+    let mut ok_ids: Vec<u32> = tramp_ids.to_vec();
     let mut srcs: Vec<Option<bool>> = vec![];
     let mut bad = false;
     super::impl_sig::walk(body, &mut |e| {

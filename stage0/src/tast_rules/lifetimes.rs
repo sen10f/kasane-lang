@@ -23,8 +23,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, _tk: &TypeCk) -> Vec<Diag
         out.extend(sig_elision(p, di));
         let Some(b) = tast.bodies.get(&di) else { continue };
         let d = &p.defs[di];
-        // test の本体と const / static の初期化式も TAST に本体を持つ (旧の E3030 は捨てるので、ここで見ないと抜ける)。
-        if !matches!(d.kw.as_str(), "fn" | "test" | "const" | "static") {
+        // test の本体も見る (旧の E3030 は捨てるので、ここで見ないと抜ける)。const / static の初期化式はリテラルの参照を
+        // 'static へ昇格するので (仕様 language.md)、末尾の値を関数の戻り値とみなす W にはかけない。
+        if !matches!(d.kw.as_str(), "fn" | "test") {
             continue;
         }
         let mut w = W::new(p, di, b);
