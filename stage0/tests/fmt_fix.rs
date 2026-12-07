@@ -579,7 +579,7 @@ fn ksn_fix_e2023_adds_missing_reference_to_argument() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
-/// 呼び出し元の `uses` に足りない効果を追加する (E4001)。`pub` の関数はAPIを変えるので直さない。
+/// 呼び出し元の `uses` に足りない効果を追加する (E4001。広げる直しなので `ksn fix --weaken` のときだけ)。`pub` の関数はAPIを変えるので直さない。
 #[test]
 fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     let src = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
@@ -589,7 +589,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
-    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [io.console] panics never"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -598,7 +598,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
-/// `panics never` の関数から `panics may` を呼ぶ呼び出し元の `panics never` を `panics may` にする (E4002)。
+/// `panics never` の関数から `panics may` を呼ぶ呼び出し元の `panics never` を `panics may` にする (E4002。`ksn fix --weaken` のときだけ)。
 /// `pub` の関数はAPIを変えるので直さない。
 #[test]
 fn ksn_fix_e4002_changes_panics_never_to_may() {
@@ -611,7 +611,7 @@ fn ksn_fix_e4002_changes_panics_never_to_may() {
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4002"), "{}", cout);
-    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [] panics may"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -1705,8 +1705,8 @@ fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
     assert_eq!(o.status.code(), Some(0), "{}{}", got, text(&o.stdout));
 }
 
-/// 段 1b の C2b (`KSN_1B=noweaken`): `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
-/// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。切 (既定) の `ksn fix` は今と同じに広げる (上の 2 本)。
+/// 段 1b の C2b: `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
+/// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。
 #[test]
 fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
     let e4001 = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
@@ -1715,7 +1715,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
     let e4002 = "fn t.callee() -> u8 uses [] panics may\n    core.panic.panic(\"x\")\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
                  fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
-    let env = [("KSN_1B", "noweaken"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     for (name, src, code, want) in [
         ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console] panics never"),
         ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may"),
@@ -1836,7 +1836,7 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
     // 本体と同じ宣言は `panics P` で、`panics may` は広すぎ (E4025 の案は `P`)。fix はそこで止まる。
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksnl")).unwrap();
     let t = Tmp::new_raw("fix_pvar_may", &src);
-    let o = run(&["fix"], &t.0);
+    let o = run(&["fix", "--weaken"], &t.0); // 広げる直し (E4002) を当てるので --weaken (段 1b の C2b)
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(out.contains("applied 4 fix(es)"), "{}", out);
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();

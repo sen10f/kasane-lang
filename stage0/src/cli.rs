@@ -116,8 +116,8 @@ fn attach_fixes(items: &mut [Item]) {
             .or_insert_with(|| read_text(&file).unwrap_or_default().split(char::from(10u8)).map(String::from).collect());
         it.fix = crate::fixes::fixes_for(&it.code, &it.message, &file, it.line, it.col, lines);
         // 機械的に直せる診断は、人の読む文面の末尾にその旨を足す (code・並び順は変えない)。
-        // 段 1b の C2b (`KSN_1B=noweaken`): 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
-        let note = if widens(&it.code) && crate::rule1b::rule_on("noweaken") { WEAKEN_NOTE } else { FIXABLE_NOTE };
+        // 段 1b の C2b: 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
+        let note = if widens(&it.code) { WEAKEN_NOTE } else { FIXABLE_NOTE };
         if !it.fix.is_empty() && !it.message.ends_with(note) {
             it.message.push_str(note);
         }
@@ -2403,7 +2403,7 @@ fn kir_native(root: &Path, m: &crate::kir::Module, fqn: &str, args: &[i128], sho
 }
 
 /// `ksn fix`: `check` の修正案をすべて適用し、`fmt` で整える。
-/// `weaken` (`--weaken`): `KSN_1B=noweaken` のとき、効果と panics を広げる直し (E4001・E4002) もこの旗があるときだけ当てる。
+/// `weaken` (`--weaken`): 効果と panics を広げる直し (E4001・E4002) は、この旗があるときだけ当てる (段 1b の C2b)。
 fn cmd_fix(weaken: bool) -> i32 {
     let mut total = 0usize;
     // 証明できる `wrapping_*` の場所は検査が数える。差分検査の再利用で検査が飛ばされないよう、この間は切る。
@@ -2481,7 +2481,7 @@ fn cmd_fix(weaken: bool) -> i32 {
             }
         }
         for it in &rep.items {
-            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken && crate::rule1b::rule_on("noweaken")) {
+            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) {
                 continue;
             }
             for f in &it.fix {

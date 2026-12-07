@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 
 /// 段 1b の規則の名前。どれも既定は切。d3 は試験の本体を下ろしの根に足すことだけ (D3 のほかは既定。Q10 の判断待ち)。
-pub const RULES: &[&str] = &["d3", "noweaken", "rn", "constsize"];
+pub const RULES: &[&str] = &["d3", "rn", "constsize"];
 
 /// `KSN_1B` の値を並べ直したもの (知っている名前だけ、重複なし、`RULES` の順)。
 fn on() -> &'static [&'static str] {
@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn parse_keeps_known_names_in_table_order() {
         assert_eq!(parse(""), Vec::<&str>::new());
-        assert_eq!(parse(" rn , rn,noweaken,"), vec!["noweaken", "rn"]);
+        assert_eq!(parse(" rn , rn,constsize,"), vec!["rn", "constsize"]);
         assert_eq!(parse("nope,rn"), vec!["rn"]);
     }
 }
