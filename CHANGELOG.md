@@ -4,6 +4,15 @@
 
 ## [0.1.0-alpha.1] - 未リリース
 
+### 外部レビュー (Gemini) の中の指摘の直し
+
+- 検査器: (1) E5005 (core.ffi.trampoline に渡す閉包は `uses [] panics never`) を check.rs の構文の判定 (最初の同名の let の閉包式だけ) から TAST の規則 (tast_rules/unsafe_calls.rs) へ移し、実引数の型で決めるようにした。型パラメータは境界の効果と panic を見る。閉包の局所は束縛へ入る全ての値 (let と代入、if / match の枝) を見て、別名・欄・仮引数・パターン・core.mem.replace などで決まらない形は E5005 にする (fail-closed)。影・再代入・if・match・仮引数・欄で効果のある閉包が `uses [] panics never` の関数ポインタになる穴を塞いだ。(2) `[unsafe]` の許可のあるモジュールで core.ffi.trampoline を unsafe の外から呼ぶと E5003 になるようにした (E5001 と同じ判定)。(3) tast_rules/bounds.rs が test・const・static の本体も見るようにし (E2030)、lifetimes.rs が test の本体も見るようにした。const / static の初期化式はリテラルの静的な昇格があるので lifetimes の戻り値の判定にはかけない。(4) E3020・E3021 の参照の判定を型の名前の部分文字列 (`ref`) から型の構造に替え、`Href` などの名前の誤検出と見逃しを直した。
+- 依存: E9013 を取ってきた依存先 (git・registry、今後のリモートの種類) すべてに掛けた (前は git だけで、registry の依存先は `path = "../../.."` で手元のディレクトリを読めた)。取ってきた依存先の git 依存のローカルの URL (相対・絶対のパス、file://) も E9013 にし、`ksn publish` は手元を指す依存を持つパッケージを E9013 で拒む。
+- selfhost: `ksnc build` が `--untrusted-toolchain` と `KSN_CODEGEN=clang`・`KSN_LINKER=external` を渡し、今の ksn でも clang の段 (shim) を本当に通るようにした (前は E9044 で止まり、旗を付けても組み込みの LLVM の経路で shim を素通りした)。成果物には untrusted-toolchain の印が付く。selfhost/README.md の段 5 とバイト単位の一致の記述を今の既定に合わせて言い直した。selfhost のパーサーが標準ライブラリの extern の効果の欄を読めないため、`ksnc build` は今も段 1・2 で止まる (別件)。
+- ネイティブのランタイム: ソケットを閉じると (ksn_rt_sys_io_forget) 読み書きの期限の枠 (sysrt.c の ksn_dls) を外すようにした。前は同じ番号を引き継いだ fd がすぐ ETIMEDOUT になり、256 本で枠が尽きた。VM と kir_exec の NetClose も期限の記録を消す。
+- Windows の FFI: ksn.exe の VM の extern 呼び出しのサンク (ffi.rs の x64_win) を Microsoft x64 規約に合わせて書き直した (枠のポインタを RCX から読む、RBX・RSI・RDI を退避する、スタックの確保を切り上げる、引数を位置ごとに割り当てる、ちょうど 1・2・4・8 バイト以外の構造体は複製へのポインタで渡し sret で受ける)。VM のコールバックの Win64 での読み方と、入口の踏み台の XMM3 とスタック引数のずれも直した。木走査 (--engine=tree) のコールバックは System V の数え方のまま (既知の制限に記載)。
+- std.display の GPU 描画 (display_rt.c): グリフのアトラス (R8Unorm) を `.a` でなく `.r` で読む、四角を TriangleStrip の 1 回の draw でつなげず TriangleList で描く (つなぎ目の三角形が消える)、グリフの to_ndc の二重の足し込みを外す、`Gpu.begin` の色を背景に使う (2 回目の draw_rects で前の描画が消えない、描くもの無しのフレームも readback の前に塗る)、`line_height` を文字の大きさに合わせる。ui の基準画像 round_border・clip・alpha・demo を作り直した。text.png は Noto Sans CJK のある環境で作り直す必要がある (既知の制限に記載)。
+
 ### 信頼の変換 段 2a
 
 - 2P (文書だけ): 段 2a の手順書 (docs/plan/実装計画.d/stage2-steps.md) に合わせて下の文書をそろえた。trust-overhaul-open.md の段 2 に当たる 4 行 (入力言語の段 3 の行番号、細分化 0 章の process.spawn と `[scope]` の全権の印の段、想定例 U18 の E9063 の段、決定 23 の `[trusted]` の unsafe の項目のモジュール名) を直して消し、想定例の仮の符号 E4027〜E4031 を E4032・E9045・E4034・E4036・E9046 に、細分化 3.6・11 章の 19 と decisions/README.md を std.display の決定に、信頼の変換 2.14 の kir_llvm.rs の行と入力言語 7.1 の件数を今の実物に合わせた。decisions/README.md の 2 章に手順書 6.2 の既定を書いた。
