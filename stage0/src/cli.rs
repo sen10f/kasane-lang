@@ -7531,6 +7531,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "fix" => cmd_fix(rest.iter().any(|a| a == "--weaken")),
         "context" => cmd_context(&rest),
         "explain" => cmd_explain(&rest),
+        "ksnr-translate" => crate::ksnr::cmd(&rest),
         "bindgen" => {
             if rest.iter().any(|a| a == "--c") {
                 crate::bindgen_c::cmd_bindgen_c(&rest)
