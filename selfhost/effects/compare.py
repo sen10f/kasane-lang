@@ -6,12 +6,12 @@
   （先に `cd selfhost/effects && ksn build --release` で target/release/effects を作る）
 
 比べるのは E4001 E4002 E4003 E4004 E4010 E4013 だけ (効果・panic・再帰・再帰する型の Drop の分野)。
-- clean: examples/*・apps/*・selfhost/{parse,resolve,effects}・stage0/tests/data/linear_ok/*.ksnl。
+- clean: examples/*・apps/*・selfhost/{parse,resolve,effects}・stage0/tests/data/linear_ok/*.ksn。
   Kasane 版が診断 0 件であること、Rust 版も 0 件であることを確かめる。
-- diag: stage0/tests/data/diag/E40*.ksnl (1 ファイル 1 ケース)。
-- unsound: stage0/tests/data/unsound/*.ksnl のうち、Rust 版が E4001〜E4010・E4013 のどれかで拒否するもの。
+- diag: stage0/tests/data/diag/E40*.ksn (1 ファイル 1 ケース)。
+- unsound: stage0/tests/data/unsound/*.ksn のうち、Rust 版が E4001〜E4010・E4013 のどれかで拒否するもの。
 
-1 ファイルずつ判定する (`src/t.ksnl` の 1 パッケージに置く。接頭辞は `t`):
+1 ファイルずつ判定する (`src/t.ksn` の 1 パッケージに置く。接頭辞は `t`):
   一致   Kasane 版の E40 の集合が Rust 版と同じ
   判断できない  一致せず、Kasane 版が型の要る形 (und_* > 0) を数えたファイル
   取りこぼし  一致せず、判断できない形も無く、何も出なかったファイル
@@ -74,14 +74,14 @@ def mine(pkg):
 
 
 def single_file(path):
-    """1 ファイルを `src/t.ksnl` に置いた一時パッケージを作る (戻り値はそのパス)。"""
+    """1 ファイルを `src/t.ksn` に置いた一時パッケージを作る (戻り値はそのパス)。"""
     d = tempfile.mkdtemp(prefix="effchk-")
     os.makedirs(os.path.join(d, "src"))
     with open(os.path.join(d, "kasane.toml"), "w", encoding="utf-8") as f:
         f.write(TOML)
     with open(os.path.join(d, "kasane.lock"), "w", encoding="utf-8") as f:
         f.write("version = 1\n")
-    shutil.copyfile(path, os.path.join(d, "src", "t.ksnl"))
+    shutil.copyfile(path, os.path.join(d, "src", "t.ksn"))
     return d
 
 
@@ -153,7 +153,7 @@ def run_clean(verbose):
     print("[clean] パッケージ %d: 診断の不一致 %d (Kasane 版の判断できない形 %d)" % (len(pkgs), len(bad), und_total))
     for b in bad:
         print("  %s rust=%s mine=%s" % b)
-    lo = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "linear_ok", "*.ksnl")))
+    lo = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "linear_ok", "*.ksn")))
     res, n = run_single(lo, verbose, "linear_ok")
     return len(bad), res, n
 
@@ -170,12 +170,12 @@ def main(argv):
     if group in ("clean", "all"):
         run_clean(verbose)
     if group in ("diag", "all"):
-        files = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "diag", "E40*.ksnl")))
+        files = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "diag", "E40*.ksn")))
         # 対象は E4001〜E4010 と E4013 (効果・panic・再帰・再帰する型の Drop)。E4011・E4012・E4021 は別の検査。
         files = [f for f in files if os.path.basename(f)[:5] in SET]
         run_single(files, verbose, "diag E40")
     if group in ("unsound", "all"):
-        allf = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "unsound", "*.ksnl")))
+        allf = sorted(glob.glob(os.path.join(ROOT, "stage0", "tests", "data", "unsound", "*.ksn")))
         sel = []
         for f in allf:
             d = single_file(f)

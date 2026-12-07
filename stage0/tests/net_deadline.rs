@@ -15,7 +15,7 @@ use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const SRC: &str = include_str!("data/net_deadline.ksnl");
+const SRC: &str = include_str!("data/net_deadline.ksn");
 
 /// 期限切れの OS 番号 (Linux 110 / macOS 60)。
 fn etimedout() -> i32 {

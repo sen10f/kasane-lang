@@ -27,7 +27,7 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
 
-/// 一時パッケージ `t` (`src/t.ksnl`)。
+/// 一時パッケージ `t` (`src/t.ksn`)。
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(name: &str, src: &str) -> Tmp {
@@ -36,7 +36,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -232,11 +232,11 @@ fn derive_drop_has_a_place_in_the_derive_order() {
     let src = "enum t.L derive [PartialEq, Drop, Clone] pub\n    Nil\n    Cons(i64, alloc.boxed.Box<t.L, std.alloc.System>)\nend t.L\n";
     let t = Tmp::new("order", src);
     // `Tmp::new` は `ksn fmt` を通すので、並び違いの入力を書き戻す (E0020 の確認)。
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     assert_ne!(run(&["check"], &t.0).status.code(), Some(0));
     assert_ne!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
     run(&["fmt"], &t.0);
-    let s = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let s = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(s.starts_with("enum t.L derive [Clone, Drop, PartialEq] pub\n"), "{}", s);
 }
 
@@ -268,7 +268,7 @@ fn the_selfhost_boxtree_probe_builds_natively_with_derive_drop() {
     let o = run(&["check"], &d);
     assert!(text(&o.stdout).contains("E4013") || text(&o.stderr).contains("E4013"), "{}{}", text(&o.stdout), text(&o.stderr));
     // `derive [Drop]` を足す。
-    let f = d.join("src").join("boxtree.ksnl");
+    let f = d.join("src").join("boxtree.ksn");
     let body = fs::read_to_string(&f).unwrap();
     assert!(body.contains("enum boxtree.Expr pub"));
     fs::write(&f, body.replace("enum boxtree.Expr pub", "enum boxtree.Expr derive [Drop] pub")).unwrap();

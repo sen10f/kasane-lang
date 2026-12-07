@@ -197,7 +197,7 @@ fn pkg(name: &str, scope: &str, main: &str) -> Pkg {
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("kasane.toml"), format!("{}{}\n[dependencies]\n", HEAD, scope)).unwrap();
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(d.join("src").join("t.ksnl"), format!("{}\n{}", SAY, main)).unwrap();
+    fs::write(d.join("src").join("t.ksn"), format!("{}\n{}", SAY, main)).unwrap();
     let _ = run(&["fmt"], &d);
     common::accept_root_scope(&d);
     fs::write(d.join("secret.txt"), "secret").unwrap();

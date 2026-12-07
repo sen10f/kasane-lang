@@ -6,7 +6,7 @@
 
 ## 1. Kasane とは
 
-Kasane は「LLM が書き、機械が検証する、契約重視のシステム言語」です（実装計画 1.1）。人間が読むのは、関数のヘッダ（`uses` / `panics` の契約）、`test` 定義、公開 API の 3 つだけで、本体は検査器が型・借用・効果を保証します。処理系は Rust 製の単一バイナリ `ksn` で、Linux x86_64 ホスト上で動作します。ソース拡張子は `.ksnl`（コメント無しの正規形）と `.ksnh`（コメント付き、人が書く形式）です。公開するパッケージが配るのは `.ksnl` だけで、依存の `.ksnh` は読まれず検査もされません（根のパッケージの `.ksnh` は E9050 で `.ksnl` との一致を確かめます）。
+Kasane は「LLM が書き、機械が検証する、契約重視のシステム言語」です（実装計画 1.1）。人間が読むのは、関数のヘッダ（`uses` / `panics` の契約）、`test` 定義、公開 API の 3 つだけで、本体は検査器が型・借用・効果を保証します。処理系は Rust 製の単一バイナリ `ksn` で、Linux x86_64 ホスト上で動作します。ソース拡張子は `.ksn`（コメント無しの正規形）と `.ksnh`（コメント付き、人が書く形式）です。公開するパッケージが配るのは `.ksn` だけで、依存の `.ksnh` は読まれず検査もされません（根のパッケージの `.ksnh` は E9050 で `.ksn` との一致を確かめます）。
 
 ## 2. 動作要件
 
@@ -49,11 +49,11 @@ mkdir -p /tmp/alpha_try && cd /tmp/alpha_try
 ksn new hello && cd hello
 ```
 
-生成されるファイル: `kasane.toml`、`kasane.lock`、`src/hello.ksnl`。
+生成されるファイル: `kasane.toml`、`kasane.lock`、`src/hello.ksn`。
 
 ### 4.2 コードを書く（`uses` / `panics` を使う関数とテスト）
 
-`src/hello.ksnl` を次の内容に書き換えます。
+`src/hello.ksn` を次の内容に書き換えます。
 
 ```kasane
 fn hello.double(n: i32) -> i32 uses [] panics never
@@ -138,7 +138,7 @@ ksn build --release
 報告には、次のものを付けてください。
 
 - `ksn --version` の出力と、OS（ディストリビューションと版）
-- 再現できる最小のプログラム（`kasane.toml` と `src/` の `.ksnl`）と、実行したコマンド
+- 再現できる最小のプログラム（`kasane.toml` と `src/` の `.ksn`）と、実行したコマンド
 - 期待した結果と、実際の出力・終了コード（診断は `ksn check --json` の出力があると助かります）
 - 実行系による違いが疑われるときは、`--engine=tree` で走らせた結果も
 
@@ -147,7 +147,7 @@ ksn build --release
 再現を送っていただける場合は、次の情報を添えてください。
 - `ksn --version` の出力
 - ホスト OS とアーキテクチャ（`uname -a`）
-- 再現する最小の `.ksnl` ソースと `kasane.toml`
+- 再現する最小の `.ksn` ソースと `kasane.toml`
 - `ksn check` / `ksn run` / `ksn build` のエラーメッセージ（コピー＆ペースト可）
 
 ## 8. Edition 1 の範囲（何が入る / 何が実験的か）

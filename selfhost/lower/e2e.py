@@ -35,7 +35,7 @@ def one(work, src):
     (d / "src").mkdir(parents=True)
     (d / "kasane.toml").write_text(TOML)
     (d / "kasane.lock").write_text("version = 1\n")
-    shutil.copy(src, d / "src" / "t.ksnl")
+    shutil.copy(src, d / "src" / "t.ksn")
     out = run([LOWER, str(d), STD, "t.main"]).stdout.decode()
     if "unsupported" in out:
         return src.stem, "unsup", ""
@@ -71,7 +71,7 @@ def main():
     a = ap.parse_args()
     work = pathlib.Path(tempfile.mkdtemp(prefix="lower-e2e-"))
     try:
-        files = sorted(LINEAR.glob("*.ksnl"))
+        files = sorted(LINEAR.glob("*.ksn"))
         with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
             res = list(ex.map(lambda s: one(work, s), files))
     finally:

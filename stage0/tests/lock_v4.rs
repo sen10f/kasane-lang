@@ -47,10 +47,10 @@ fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
     let f = Fx { dir };
     let un = if unsafe_mod { "\n[unsafe]\nmodules = [\"pl\"]\n" } else { "" };
     write(&f.pl().join("kasane.toml"), &format!("[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n", un));
-    write(&f.pl().join("src/pl.ksnl"), pl_src);
+    write(&f.pl().join("src/pl.ksn"), pl_src);
     write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\npl = [\"io.console.out\"]\n\n[dependencies]\npl = { path = \"../pl\" }\n");
     write(&f.app().join("kasane.lock"), "version = 1\n");
-    write(&f.app().join("src/app.ksnl"), APP);
+    write(&f.app().join("src/app.ksn"), APP);
     let o = first::update(&|a: &[&str]| f.ksn(a));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     f
@@ -145,7 +145,7 @@ fn version_3_lock_stops_with_upgrade_hint() {
     // `[[package]]` の無い版 1〜3 の lock は移す記録が無いので止めない (依存の無いパッケージ)。
     let g = setup("v1_empty", false);
     write(&g.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\n");
-    write(&g.app().join("src/app.ksnl"), "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n");
+    write(&g.app().join("src/app.ksn"), "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n");
     for v in ["version = 1\n", "version = 2\n", "version = 3\n"] {
         g.set_lock(v);
         assert_eq!(g.check().status.code(), Some(0), "{}: {}", v, all(&g.check()));
@@ -252,7 +252,7 @@ fn t.sum_vec(v: std.vec.Vec<u64>) -> u64 uses [] panics never\n    let mut s = 0
     let d = f.dir.join("t");
     write(&d.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n");
     write(&d.join("kasane.lock"), "version = 4\n");
-    write(&d.join("src/t.ksnl"), src);
+    write(&d.join("src/t.ksn"), src);
     let o = Command::new(env!("CARGO_BIN_EXE_ksn")).arg("check").current_dir(&d).env("KSN_TERM_STATS", "1").env("KSN_CHECK_CACHE", "0").env("KSN_CACHE_DIR", f.dir.join("cache")).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let err = String::from_utf8_lossy(&o.stderr).to_string();
@@ -294,7 +294,7 @@ fn lock_term_two_directions() {
     // total → may_diverge: 本体だけを while に替える (署名は同じ)。hash の記録を update で直すと E9060 が残る。
     let set_f = |body: &str| {
         let src = PL_TERM.split("\n\nfn pl.id").nth(1).map(|rest| format!("{}\n\nfn pl.id{}", body.trim_end(), rest)).unwrap();
-        write(&f.pl().join("src/pl.ksnl"), &src);
+        write(&f.pl().join("src/pl.ksn"), &src);
         assert_eq!(first::update(&|a: &[&str]| f.ksn(a)).status.code(), Some(0));
     };
     set_f(PL_F_WHILE);
@@ -336,7 +336,7 @@ fn lock_term_two_directions() {
     let unmarked: String = lock.lines().filter(|l| !l.starts_with("term = ")).map(|l| format!("{}\n", l)).collect();
     f.set_lock(&unmarked);
     let rest = PL_TERM.split("\n\nfn pl.id").nth(1).unwrap();
-    write(&f.pl().join("src/pl.ksnl"), &format!("{}\n\nfn pl.id{}", PL_F_WHILE.trim_end(), rest));
+    write(&f.pl().join("src/pl.ksn"), &format!("{}\n\nfn pl.id{}", PL_F_WHILE.trim_end(), rest));
     let o = f.ksn(&["update"]);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(all(&o).contains("E9048") && all(&o).contains("ksn lock --diff"), "{}", all(&o));
@@ -384,7 +384,7 @@ fn l4_refinement_first_visible_leaves_and_dependency_narrowing() {
     assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(2));
     f.set_lock(&lock);
     // 依存の版上げで狭まった → E9062 (名前だけの承認で通る)。
-    write(&f.pl().join("src/pl.ksnl"), &PL_SAY.replace("uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n", "uses [] panics never pub\n"));
+    write(&f.pl().join("src/pl.ksn"), &PL_SAY.replace("uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n", "uses [] panics never pub\n"));
     assert_eq!(f.ksn(&["update"]).status.code(), Some(0), "{}", all(&f.ksn(&["update"])));
     // update は記録を保って hash を進めるので、記録を取ったときのソースを `recorded_from` に残す。
     assert!(f.lock().contains("recorded_from = \"sha256:"), "{}", f.lock());

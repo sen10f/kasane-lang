@@ -1,4 +1,4 @@
-//! `HashMap` / `BtreeMap` の Kasane 版 (`spec/stdlib/alloc/collections.ksnl`、修正プラン 3-4 段 2) のネイティブ生成。
+//! `HashMap` / `BtreeMap` の Kasane 版 (`spec/stdlib/alloc/collections.ksn`、修正プラン 3-4 段 2) のネイティブ生成。
 //! 型ごとの下ろし (`kir_lower_map.rs`) をやめて、利用者の集成体と同じ経路で下ろす。確かめるのは次の形:
 //! 値が構造体・`String` のマップを、構造体のフィールド越しに `self.map.insert` / `get` / `get_mut` で使う (記号表の必須形)、
 //! `for (k, v) in m.iter()` の挿入順、`get_mut` で書いた値が残ること。木走査 (`ksn run --engine=tree`) と
@@ -28,7 +28,7 @@ impl Tmp {
         let toml = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
         fs::write(d.join("kasane.toml"), toml).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。

@@ -93,7 +93,7 @@ type          = value_prim
               | "!" | "(" , ")" | "(" , type , "," , [ type , { "," , type } ] , ")"
               | "[" , type , ";" , const_expr , "]"
               | "&" , [ lifetime ] , [ "mut" ] , ( "[" , type , "]" | "str" | type )
-              | "*" , "const" , type | "*" , "mut" , type            (* .ksnl のみ *)
+              | "*" , "const" , type | "*" , "mut" , type            (* .ksn のみ *)
               | "fn" , "(" , [ type , { "," , type } ] , ")" , "->" , type , uses_attr , panics_attr
               | "dyn" , trait_ref , [ "+" , lifetime ]
               | "Self"
@@ -183,7 +183,7 @@ match_expr    = "match" , expr_nostruct , "{" , NL , INDENT , pattern , "=>" , e
 loop_expr     = "loop" , block ;
 while_expr    = "while" , expr_nostruct , block ;
 for_expr      = "for" , pattern , "in" , expr_nostruct , block ;
-unsafe_block  = "unsafe" , string , string , block ;              (* .ksnl のみ *)
+unsafe_block  = "unsafe" , string , string , block ;              (* .ksn のみ *)
 with_expr     = "with" , [ "mut" ] , ident , "=" , expr , "close" , expr_nostruct , block ;
                                                                   (* 4.4: close は with の位置でのみ意味を持つ文脈キーワード *)
 

@@ -99,7 +99,7 @@ fn import_and_export_follow_the_wasm_abi() {
         return;
     }
     let src = "extern w1.host_add(a: u32, b: u32) -> u32 uses [] panics never link \"env:ksn_host_add\"\n\nfn w1.ksn_twice(x: u32) -> u32 uses [] panics never\n    unsafe \"w1\" \"call the JS import\" {\n        w1.host_add(x, x)\n    }\nend w1.ksn_twice\n\nfn w1.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend w1.main\n";
-    let t = pkg("w1", &[("w1.ksnl", src)]);
+    let t = pkg("w1", &[("w1.ksn", src)]);
     let wasm = build_wasm(&t.0);
     let abi = Command::new("node").arg(root().join("tools/wasm/run.mjs")).arg("--abi").arg(&wasm).output().unwrap();
     let a = text(&abi.stdout);
@@ -115,7 +115,7 @@ fn import_and_export_follow_the_wasm_abi() {
 #[test]
 fn c_ffi_is_still_refused_on_wasm32() {
     let src = "extern w2.cbrt(x: f64) -> f64 uses [] panics never link \"m:cbrt\"\n\nfn w2.main() -> () uses [] panics never\n    unsafe \"w2\" \"call libm\" {\n        core.mem.drop(w2.cbrt(8.0f64))\n    }\nend w2.main\n";
-    let t = pkg("w2", &[("w2.ksnl", src)]);
+    let t = pkg("w2", &[("w2.ksn", src)]);
     let o = run(&["build", "--target", TRIPLE], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", both(&o));
     let s = both(&o);
@@ -127,17 +127,17 @@ fn c_ffi_is_still_refused_on_wasm32() {
 #[test]
 fn bindgen_output_checks_formats_and_parses() {
     let caller = "import bgen.dom\n\nfn bgen.main() -> Result<(), std.io.Error> uses [] panics never\n    let root = dom.body()\n    let li = dom.create(\"li\")\n    dom.set_text(li, \"hi\")\n    dom.append(root, li)\n    Ok(())\nend bgen.main\n";
-    let t = pkg("bgen", &[("bgen.ksnl", caller)]);
-    fs::write(t.0.join("dom.bindgen"), "# テスト\nmodule bgen.dom\nksnl src/bgen/dom.ksnl\njs web/dom.mjs\nop body\nop create\nop set_text\nop append\nop input_value\nop fetch\nop fetch_body\n").unwrap();
+    let t = pkg("bgen", &[("bgen.ksn", caller)]);
+    fs::write(t.0.join("dom.bindgen"), "# テスト\nmodule bgen.dom\nksnl src/bgen/dom.ksn\njs web/dom.mjs\nop body\nop create\nop set_text\nop append\nop input_value\nop fetch\nop fetch_body\n").unwrap();
     let o = run(&["bindgen", "dom.bindgen"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", both(&o));
-    let k = fs::read_to_string(t.0.join("src/bgen/dom.ksnl")).unwrap();
+    let k = fs::read_to_string(t.0.join("src/bgen/dom.ksn")).unwrap();
     assert!(k.contains("extern bgen.dom.raw_create(tag_ptr: *const u8, tag_len: usize) -> u32 uses [] panics never link \"env:ksn_dom_create\""), "{}", k);
     assert!(k.contains("fn bgen.dom.input_value(node: u32, buf: &mut [u8]) -> i32 uses [] panics never pub"), "{}", k);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check\n{}", both(&c));
     let f = run(&["fmt", "--check"], &t.0);
-    assert!(!both(&f).contains("dom.ksnl"), "生成物は fmt の指摘なし\n{}", both(&f));
+    assert!(!both(&f).contains("dom.ksn"), "生成物は fmt の指摘なし\n{}", both(&f));
     let js = t.0.join("web/dom.mjs");
     if have("node", "--version") {
         let s = Command::new("node").args(["--check"]).arg(&js).output().expect("spawn node");
@@ -154,12 +154,12 @@ fn bindgen_output_checks_formats_and_parses() {
 #[test]
 fn bindgen_rejects_bad_definitions() {
     let cases = [
-        ("module bgbad.dom\nksnl a.ksnl\njs a.mjs\nop nope\n", "未知の操作"),
-        ("module BAD\nksnl a.ksnl\njs a.mjs\nop body\n", "module は"),
-        ("module bgbad.dom\nksnl a.ksnl\njs a.mjs\n", "op が一つもない"),
-        ("module bgbad.dom\njs a.mjs\nop body\n", "ksnl が要る"),
-        ("module bgbad.dom\nksnl a.ksnl\njs a.mjs\nop body\nop body\n", "二度ある"),
-        ("module bgbad.dom\nksnl a.ksnl\njs a.mjs\nprefix dom\nop body\n", "prefix"),
+        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nop nope\n", "未知の操作"),
+        ("module BAD\nksnl a.ksn\njs a.mjs\nop body\n", "module は"),
+        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\n", "op が一つもない"),
+        ("module bgbad.dom\njs a.mjs\nop body\n", "ksn が要る"),
+        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nop body\nop body\n", "二度ある"),
+        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nprefix dom\nop body\n", "prefix"),
     ];
     for (i, (def, want)) in cases.iter().enumerate() {
         let t = pkg(&format!("bgbad{}", i), &[]);
@@ -167,7 +167,7 @@ fn bindgen_rejects_bad_definitions() {
         let o = run(&["bindgen", "d.bindgen"], &t.0);
         assert_eq!(o.status.code(), Some(2), "{}: {}", def, both(&o));
         assert!(both(&o).contains(want), "{}: {}", def, both(&o));
-        assert!(!t.0.join("a.ksnl").exists() && !t.0.join("a.mjs").exists(), "失敗したら何も書かない");
+        assert!(!t.0.join("a.ksn").exists() && !t.0.join("a.mjs").exists(), "失敗したら何も書かない");
     }
 }
 
@@ -252,17 +252,17 @@ fn build_spa() -> (Tmp, PathBuf) {
     (app, wasm)
 }
 
-/// 生成物 (`src/todo_spa/dom.ksnl`、`web/dom.mjs`) は定義 (`bindgen/dom.bindgen`) から作り直したものと同じ。
+/// 生成物 (`src/todo_spa/dom.ksn`、`web/dom.mjs`) は定義 (`bindgen/dom.bindgen`) から作り直したものと同じ。
 /// 生成器を変えたら、生成物も作り直してコミットする。
 #[test]
 fn todo_spa_generated_files_match_the_definition() {
     let t = copy_pkg("apps/todo_spa", "gen");
-    fs::remove_file(t.0.join("src/todo_spa/dom.ksnl")).unwrap();
+    fs::remove_file(t.0.join("src/todo_spa/dom.ksn")).unwrap();
     fs::remove_file(t.0.join("src/todo_spa/dom.ksnh")).unwrap();
     fs::remove_file(t.0.join("web/dom.mjs")).unwrap();
     let o = run(&["bindgen", "bindgen/dom.bindgen"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", both(&o));
-    for rel in ["src/todo_spa/dom.ksnh", "src/todo_spa/dom.ksnl", "web/dom.mjs"] {
+    for rel in ["src/todo_spa/dom.ksnh", "src/todo_spa/dom.ksn", "web/dom.mjs"] {
         let now = fs::read_to_string(t.0.join(rel)).unwrap();
         let committed = fs::read_to_string(root().join("apps/todo_spa").join(rel)).unwrap();
         assert_eq!(now, committed, "{} が定義と違う (ksn bindgen で作り直す)", rel);

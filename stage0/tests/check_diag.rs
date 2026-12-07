@@ -18,14 +18,14 @@ use common::*;
 fn diagnostics_each_case_reports_its_code() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag");
     // `README.md` (点検表) などケース以外のファイルは無視する。
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(names.len() >= 20, "diag cases missing");
     let failures: Vec<String> = par_map(&names, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let code = &stem[..5];
         let t = Tmp::new_raw(&stem, &fs::read_to_string(p).unwrap());
-        // 横に `<名前>.ksnh` があるケースは、それも `src/t.ksnh` に置く (コメントそのものや `.ksnl` との一致を試すもの)。
+        // 横に `<名前>.ksnh` があるケースは、それも `src/t.ksnh` に置く (コメントそのものや `.ksn` との一致を試すもの)。
         if let Ok(h) = fs::read_to_string(p.with_extension("ksnh")) {
             fs::write(t.0.join("src").join("t.ksnh"), h).unwrap();
         }
@@ -52,7 +52,7 @@ const KNOWN_HOLES: &[&str] = &[];
 #[test]
 fn unsound_programs_are_rejected() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound");
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(names.len() >= 16, "unsound cases missing");
     let failures: Vec<String> = par_map(&names, |p| {
@@ -105,7 +105,7 @@ fn unsound_programs_are_rejected() {
 #[test]
 fn correct_linear_programs_are_accepted() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(names.len() >= 8, "linear_ok cases missing");
     par_map(&names, |p| {
@@ -122,7 +122,7 @@ fn correct_linear_programs_are_accepted() {
 #[test]
 fn check_only_correct_programs_are_accepted() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/check_ok");
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(!names.is_empty(), "check_ok cases missing");
     par_map(&names, |p| {
@@ -224,7 +224,7 @@ fn clean_program_passes_check_and_fmt() {
 #[test]
 fn json_diagnostics_have_required_fields() {
     let t = Tmp::new("jsonfields", &fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E1101.ksnl")).unwrap());
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E1101.ksn")).unwrap());
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
     let line = out.lines().find(|l| l.starts_with('{')).expect("a diagnostic line");
@@ -237,7 +237,7 @@ fn json_diagnostics_have_required_fields() {
 fn diagnostics_are_sorted_stably() {
     // 同じ入力で2回実行して出力が一致する。
     let t = Tmp::new("stable", &fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E3002.ksnl")).unwrap());
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E3002.ksn")).unwrap());
     let a = text(&run(&["check", "--json"], &t.0).stdout);
     let b = text(&run(&["check", "--json"], &t.0).stdout);
     assert_eq!(a, b);
@@ -411,15 +411,15 @@ fn e4010_message_names_stack_example() {
 fn duplicate_import_tails_are_rejected() {
     let t = Tmp::new("impdup", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t/other")).unwrap();
-    fs::write(t.0.join("src/t/util.ksnl"), "fn t.util.f() -> u8 uses [] panics never\n    1u8\nend t.util.f\n")
+    fs::write(t.0.join("src/t/util.ksn"), "fn t.util.f() -> u8 uses [] panics never\n    1u8\nend t.util.f\n")
         .unwrap();
     fs::write(
-        t.0.join("src/t/other/util.ksnl"),
+        t.0.join("src/t/other/util.ksn"),
         "fn t.other.util.g() -> u8 uses [] panics never\n    2u8\nend t.other.util.g\n",
     )
     .unwrap();
     fs::write(
-        t.0.join("src").join("t.ksnl"),
+        t.0.join("src").join("t.ksn"),
         "import t.other.util\nimport t.util\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n",
     )
     .unwrap();
@@ -432,12 +432,12 @@ fn duplicate_import_tails_are_rejected() {
 fn gap_ksn_rt_link() {
     let t = Tmp::new("gap_rt", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/sys.ksnl"), "extern t.sys.foo() -> i32 link \"c:ksn_rt_foo\"\n").unwrap();
+    fs::write(t.0.join("src/t/sys.ksn"), "extern t.sys.foo() -> i32 link \"c:ksn_rt_foo\"\n").unwrap();
     assert_eq!(run(&["check"], &t.0).status.code(), Some(1));
 }
 
 #[test]
-fn ksnh_without_ksnl_is_e9050() {
+fn ksnh_without_ksn_is_e9050() {
     let t = Tmp::new("ksnh", &main_wrap("", ""));
     fs::write(t.0.join("src/t/old.ksnh"), "// c\nfn t.old.f() -> () uses [] panics never\nend t.old.f\n").unwrap_or_else(|_| {
         fs::create_dir_all(t.0.join("src/t")).unwrap();
@@ -447,31 +447,31 @@ fn ksnh_without_ksnl_is_e9050() {
     assert!(codes(&text(&o.stdout)).iter().any(|c| c == "E9050"), "{}", text(&o.stdout));
 }
 
-/// `.ksnh` が正: コメントを足した `.ksnh` と `ksn strip` で作った `.ksnl` は `check` / `fmt --check` / `run` を通る。
-/// `.ksnl` を直す (または `.ksnh` のコードを直す) と食い違って E9050。診断は `.ksnh` の行で出て、`--json` は `.ksnl` の行と `ksnh_line`。
+/// `.ksnh` が正: コメントを足した `.ksnh` と `ksn strip` で作った `.ksn` は `check` / `fmt --check` / `run` を通る。
+/// `.ksn` を直す (または `.ksnh` のコードを直す) と食い違って E9050。診断は `.ksnh` の行で出て、`--json` は `.ksn` の行と `ksnh_line`。
 #[test]
 fn ksnh_pair_check_strip_and_line_numbers() {
     let t = Tmp::new("ksnh_pair", "");
     let h = "/// module doc\n\n// the entry\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    // ok\n    Ok(())\nend t.main\n";
-    fs::remove_file(t.0.join("src/t.ksnl")).unwrap();
+    fs::remove_file(t.0.join("src/t.ksn")).unwrap();
     fs::write(t.0.join("src/t.ksnh"), h).unwrap();
-    assert_eq!(run(&["check"], &t.0).status.code(), Some(1)); // `.ksnl` が無い
+    assert_eq!(run(&["check"], &t.0).status.code(), Some(1)); // `.ksn` が無い
     assert_eq!(run(&["strip"], &t.0).status.code(), Some(0));
-    let l = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let l = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert_eq!(l, "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}", text(&run(&["check"], &t.0).stdout));
     assert_eq!(run(&["strip", "--check"], &t.0).status.code(), Some(0));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
     assert_eq!(run(&["run"], &t.0).status.code(), Some(0));
-    // コメントだけを変えた `.ksnh`: `.ksnl` は変わらないので E9050 にならない。
+    // コメントだけを変えた `.ksnh`: `.ksn` は変わらないので E9050 にならない。
     fs::write(t.0.join("src/t.ksnh"), h.replace("// ok", "// changed")).unwrap();
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
-    // コードを変えた `.ksnh`: 食い違い (E9050)。`--json` の `file` / `line` は `.ksnl`、`ksnh_line` は `.ksnh`。
+    // コードを変えた `.ksnh`: 食い違い (E9050)。`--json` の `file` / `line` は `.ksn`、`ksnh_line` は `.ksnh`。
     fs::write(t.0.join("src/t.ksnh"), h.replace("    Ok(())", "    let a = 1u32\n    core.mem.drop(a)\n    Ok(())")).unwrap();
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
     assert!(codes(&out).iter().any(|c| c == "E9050"), "{}", out);
-    assert!(out.contains("\"file\": \"src/t.ksnl\"") || out.contains("t.ksnl"), "{}", out);
+    assert!(out.contains("\"file\": \"src/t.ksn\"") || out.contains("t.ksn"), "{}", out);
     assert!(out.contains("\"ksnh_line\": "), "{}", out);
     // 人用の出力は `.ksnh`
     assert!(text(&run(&["check"], &t.0).stdout).contains("t.ksnh:"));
@@ -480,19 +480,19 @@ fn ksnh_pair_check_strip_and_line_numbers() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
-/// 依存の `.ksnh` はコードとして読まない (動くのは `.ksnl` だけ)。コメントを除いて `.ksnl` と食い違えば E9050 で止める
-/// (利用者の決定 S1c、2026-11-21)。`.ksnl` だけの依存は問題ない。
+/// 依存の `.ksnh` はコードとして読まない (動くのは `.ksn` だけ)。コメントを除いて `.ksn` と食い違えば E9050 で止める
+/// (利用者の決定 S1c、2026-11-21)。`.ksn` だけの依存は問題ない。
 #[test]
 fn ksnh_in_a_dependency_is_ignored() {
     let t = Tmp::new("ksnh_dep", &main_wrap("", ""));
     let dep = t.0.join("dep");
     fs::create_dir_all(dep.join("src")).unwrap();
     fs::write(dep.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
-    fs::write(dep.join("src/dep.ksnl"), "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n").unwrap();
+    fs::write(dep.join("src/dep.ksn"), "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n").unwrap();
     fs::write(t.0.join("kasane.toml"), format!("{}dep = {{ path = \"dep\" }}\n", TOML)).unwrap();
-    fs::write(t.0.join("src/t.ksnl"), main_wrap("", "    core.mem.drop(dep.one())\n").replace("uses [io.console.out] panics may", "uses [] panics never")).unwrap();
+    fs::write(t.0.join("src/t.ksn"), main_wrap("", "    core.mem.drop(dep.one())\n").replace("uses [io.console.out] panics may", "uses [] panics never")).unwrap();
     first::update(&|a: &[&str]| run(a, &t.0));
-    // `.ksnl` だけの依存は通る。
+    // `.ksn` だけの依存は通る。
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     // 依存の `.ksnh` は食い違っていても (`.ksnh` だけでも) 読まれず検査されない (2026-11-26)。
@@ -572,7 +572,7 @@ end t.main
 fn unsafe_module_listing_matches_prefix() {
     let src = main_wrap("", "");
     let t = Tmp::new("unsafe_prefix", &src);
-    fs::write(t.0.join("src/t/sys.ksnl"), "").ok();
+    fs::write(t.0.join("src/t/sys.ksn"), "").ok();
     fs::create_dir_all(t.0.join("src/t")).unwrap();
     let body = "fn t.sys.f() -> () uses [] panics never pub
     unsafe \"n\" \"why\" {
@@ -580,7 +580,7 @@ fn unsafe_module_listing_matches_prefix() {
     }
 end t.sys.f
 ";
-    fs::write(t.0.join("src/t/sys.ksnl"), body).unwrap();
+    fs::write(t.0.join("src/t/sys.ksn"), body).unwrap();
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t.sys\"]\n\n[dependencies]", 1)).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E5001"), "{}", text(&o.stdout));
@@ -598,7 +598,7 @@ impl core.marker.Send for t.sys.Shared
 ";
     let t = Tmp::new("send_impl_ok_probe", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/sys.ksnl"), body).unwrap();
+    fs::write(t.0.join("src/t/sys.ksn"), body).unwrap();
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t.sys\"]\n\n[dependencies]", 1)).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E5002"), "{}", text(&o.stdout));
@@ -622,7 +622,7 @@ fn send_sync_impl_site_rules() {
     for (name, main_items, sys, want) in cases {
         let t = Tmp::new(&format!("sendsync_site_{}", name), &main_wrap(main_items, ""));
         fs::create_dir_all(t.0.join("src/t")).unwrap();
-        fs::write(t.0.join("src/t/sys.ksnl"), sys).unwrap();
+        fs::write(t.0.join("src/t/sys.ksn"), sys).unwrap();
         fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t.sys\"]\n\n[dependencies]", 1)).unwrap();
         let o = run(&["check", "--json"], &t.0);
         let cs = codes(&text(&o.stdout));
@@ -833,7 +833,7 @@ fn ksn_fix_repairs_simple_diagnostics() {
     // 他の診断は直るが、編集距離の「did you mean」 (`pushh` → `push`) は直らない。
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("let _unused = 1u8"), "{}", fixed);
     assert!(fixed.contains("core.mem.drop(2u8)"), "{}", fixed);
     assert!(fixed.contains("v.pushh(1u8)"), "{}", fixed);
@@ -926,7 +926,7 @@ fn ksn_fix_rewrites_missing_and_wide_effect_headers() {
     let got = codes(&text(&o.stdout));
     assert!(got.iter().any(|c| c == "E4020") && got.iter().any(|c| c == "E4025"), "{}", text(&o.stdout));
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("fn t.helper() -> u8 uses [] panics never\n"), "{}", fixed);
     assert!(fixed.contains("fn t.loud() -> Result<(), std.io.Error> uses [io.console.out] panics never\n"), "{}", fixed);
     assert!(fixed.contains("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n"), "{}", fixed);
@@ -1242,7 +1242,7 @@ fn match_arm_trailing_comma_is_fixed_by_ksn_fix() {
     assert!(out.contains("remove the trailing `,` (`ksn fix` で直せる)"), "{}", out);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("        0u8 => 1u8\n        _ => 2u8\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
@@ -1270,7 +1270,7 @@ fn match_arm_brace_on_next_line_is_explained_and_fixed() {
     assert!(out.contains("move the `{` from the next line up to this line"), "{}", out);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     // 腕の 1 つの式だけの `{ }` は裸の式に整形される (段 3 の D15)。
     assert!(fixed.contains("        Some(v) => v\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -1285,7 +1285,7 @@ fn match_arm_assignment_is_explained_and_fixed_as_a_block() {
     assert!(codes(&out).iter().any(|g| g == "E0058"), "{}", out);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("        Some(r) => {\n            result = r\n        }\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
@@ -2041,7 +2041,7 @@ fn the_orphan_rule_allows_impls_with_a_local_side() {
 fn trait_side_impls_work_for_foreign_types_in_run_and_llvm_build() {
     // 3.2: 部外の型 (`alloc.string.String` / 基本型) への、自分のトレイトの impl は、トレイトを定義したモジュールに置き、
     // メソッドは `<トレイトFQN>.<型FQN>.<名前>` になる。メソッド探索 (3) で見つかる。自分の型への impl は型のモジュールに置く。
-    let t = tmp_files("trait_side", &[("t.ksnl", TRAIT_SIDE_MAIN), ("t/tr.ksnl", TRAIT_SIDE_TR), ("t/ty.ksnl", TRAIT_SIDE_TY)]);
+    let t = tmp_files("trait_side", &[("t.ksn", TRAIT_SIDE_MAIN), ("t/tr.ksn", TRAIT_SIDE_TR), ("t/ty.ksn", TRAIT_SIDE_TY)]);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(codes(&out).is_empty(), "{}", out);
     let r = run(&["run"], &t.0);
@@ -2055,9 +2055,9 @@ fn trait_side_impls_work_for_foreign_types_in_run_and_llvm_build() {
 
 #[test]
 fn an_impl_placed_on_both_the_type_side_and_the_trait_side_is_a_duplicate() {
-    // 型側 (t/ty.ksnl) と、トレイト側 (t/tr.ksnl に追加) の両方に同じ (トレイト, 型) の impl を置く。
+    // 型側 (t/ty.ksn) と、トレイト側 (t/tr.ksn に追加) の両方に同じ (トレイト, 型) の impl を置く。
     let tr = format!("{}\n{}", TRAIT_SIDE_TR, TRAIT_SIDE_P_DUP);
-    let t = tmp_files("trait_side_dup", &[("t.ksnl", TRAIT_SIDE_MAIN), ("t/tr.ksnl", &tr), ("t/ty.ksnl", TRAIT_SIDE_TY)]);
+    let t = tmp_files("trait_side_dup", &[("t.ksn", TRAIT_SIDE_MAIN), ("t/tr.ksn", &tr), ("t/ty.ksn", TRAIT_SIDE_TY)]);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(codes(&out).iter().any(|c| c == "E1114"), "{}", out);
 }
@@ -2408,10 +2408,10 @@ fn indexing_a_vec_out_of_bounds_panics_in_the_native_build() {
 
 /// 文字列の拡張 (`ends_with` `contains` `trim*` `strip_*` `split_once` `rfind` `eq_ignore_ascii_case` `split`、
 /// `parse`、`String` の `push_u64` `push_i64` `push_bytes` `replace` `join`) を、インタプリタと LLVM の
-/// 両方で、同じ検査 (`tests/data/str_ext.ksnl`) に通す。
+/// 両方で、同じ検査 (`tests/data/str_ext.ksn`) に通す。
 #[test]
 fn string_extensions_agree_between_interpreter_and_the_native_build() {
-    let src = include_str!("data/str_ext.ksnl");
+    let src = include_str!("data/str_ext.ksn");
     let t = Tmp::new("str_ext_interp", src);
     let check = run(&["check"], &t.0);
     assert_eq!(check.status.code(), Some(0), "{}{}", text(&check.stdout), text(&check.stderr));
@@ -2995,7 +2995,7 @@ fn diagnostic_reports_column_in_the_middle_of_a_line() {
     let j = text(&run(&["check", "--json"], &t.0).stdout);
     assert_eq!(pos_of(&j, "E1101"), (2, 18), "{}", j);
     let p = text(&run(&["check"], &t.0).stdout);
-    assert!(p.contains("t.ksnl:2:18: E1101"), "{}", p);
+    assert!(p.contains("t.ksn:2:18: E1101"), "{}", p);
 }
 
 #[test]
@@ -3068,7 +3068,7 @@ fn std_net_calls_require_the_io_net_effect() {
 /// エラー番号は OS ごとに違うので、出力の一致は Unix だけで確かめる (Windows は動いて `fs ok` で終わることだけ)。
 #[test]
 fn std_fs_round_trip_agrees_between_interpreter_and_the_native_build() {
-    let src = include_str!("data/native_fs.ksnl");
+    let src = include_str!("data/native_fs.ksn");
     if cfg!(unix) {
         let out = agree_with_interpreter("native_fs", src);
         assert!(out.contains("written: 11\n"), "{}", out);
@@ -3092,7 +3092,7 @@ fn std_fs_round_trip_agrees_between_interpreter_and_the_native_build() {
 #[cfg(unix)]
 #[test]
 fn std_fs_does_not_leak_descriptors_in_a_native_loop() {
-    let src = include_str!("data/native_fs.ksnl");
+    let src = include_str!("data/native_fs.ksn");
     let (bt, exe_path, out) = build_native_strict("native_fs_leak", src, false);
     let p = exe_path.unwrap_or_else(|| panic!("ネイティブに下ろせず退避した (退避は許さない): {}", out));
     let o = Command::new("sh")
@@ -3111,7 +3111,7 @@ fn std_fs_does_not_leak_descriptors_in_a_native_loop() {
 #[cfg(unix)]
 #[test]
 fn std_fs_does_not_leak_descriptors_in_a_vm_loop() {
-    let out = vm_without_descriptor_leak("vm_fs_leak", include_str!("data/native_fs.ksnl"), &[], "fs ok\n");
+    let out = vm_without_descriptor_leak("vm_fs_leak", include_str!("data/native_fs.ksn"), &[], "fs ok\n");
     assert!(out.contains("bytes moved in the loop: 18000\n"), "{}", out);
 }
 
@@ -3120,7 +3120,7 @@ fn std_fs_does_not_leak_descriptors_in_a_vm_loop() {
 #[cfg(unix)]
 #[test]
 fn std_net_loopback_round_trip_agrees_between_interpreter_and_the_native_build() {
-    let out = agree_with_interpreter("native_net", include_str!("data/native_net.ksnl"));
+    let out = agree_with_interpreter("native_net", include_str!("data/native_net.ksn"));
     assert!(out.contains("server received: 4\nfirst byte: 112\n"), "{}", out);
     assert!(out.contains("client received: 5\nread at end of stream: 0\n"), "{}", out);
     assert!(out.contains("bytes moved in the loop: 1200\n"), "{}", out);
@@ -3131,7 +3131,7 @@ fn std_net_loopback_round_trip_agrees_between_interpreter_and_the_native_build()
 #[cfg(unix)]
 #[test]
 fn std_net_does_not_leak_descriptors_in_a_native_loop() {
-    let src = include_str!("data/native_net.ksnl");
+    let src = include_str!("data/native_net.ksn");
     let (bt, exe_path, out) = build_native_strict("native_net_leak", src, false);
     let p = exe_path.unwrap_or_else(|| panic!("ネイティブに下ろせず退避した (退避は許さない): {}", out));
     let o = Command::new("sh").args(["-c", "ulimit -n 40 && exec \"$0\"", p.to_str().unwrap()]).current_dir(&bt.0).output().unwrap();
@@ -3143,7 +3143,7 @@ fn std_net_does_not_leak_descriptors_in_a_native_loop() {
 #[cfg(unix)]
 #[test]
 fn std_net_does_not_leak_descriptors_in_a_vm_loop() {
-    vm_without_descriptor_leak("vm_net_leak", include_str!("data/native_net.ksnl"), &[], "net ok\n");
+    vm_without_descriptor_leak("vm_net_leak", include_str!("data/native_net.ksn"), &[], "net ok\n");
 }
 
 /// 閉じたポートへの connect、使用中のポートへの bind、不正なアドレスが、エラー値になる (番号はインタプリタだけで確かめる)。
@@ -3152,7 +3152,7 @@ fn std_net_does_not_leak_descriptors_in_a_vm_loop() {
 fn std_net_errors_agree_between_interpreter_and_the_native_build() {
     // エラー番号の行 (`... code: N`) は、LLVM のネイティブでは値が違う (errno に 0x8000_0000 が立つ・不正なアドレスの検査がない)。
     // 既知の差 (報告済み) なので、その行は一致を求めず、インタプリタの値だけを確かめる。
-    let out = agree_with_interpreter_masking("native_net_err", include_str!("data/native_net_err.ksnl"), " code: ");
+    let out = agree_with_interpreter_masking("native_net_err", include_str!("data/native_net_err.ksn"), " code: ");
     assert!(out.contains("bad address code: -1\n"), "{}", out);
     assert!(out.contains("bad port code: -1\n"), "{}", out);
     assert!(out.contains("connect to a closed port code: "), "{}", out);
@@ -3163,21 +3163,21 @@ fn std_net_errors_agree_between_interpreter_and_the_native_build() {
 #[cfg(windows)]
 #[test]
 fn std_net_is_skipped_by_the_native_backend_on_windows() {
-    let (_t, exe_path, out) = build_native("native_net_win", include_str!("data/native_net.ksnl"), false);
+    let (_t, exe_path, out) = build_native("native_net_win", include_str!("data/native_net.ksn"), false);
     assert!(exe_path.is_none() && out.contains("native backend skipped") && out.contains("Windows"), "{}", out);
 }
 
 /// `&str` / `&[T]` / `&スカラー` を返す関数。返す式が、リテラルか参照の引数 (に `as_str` / `trim` をつないだもの) のとき。
 #[test]
 fn functions_returning_references_agree_between_interpreter_and_the_native_build() {
-    let out = agree_with_interpreter("native_ref", include_str!("data/native_ref.ksnl"));
+    let out = agree_with_interpreter("native_ref", include_str!("data/native_ref.ksn"));
     assert_eq!(out, "one, and\n");
 }
 
 /// 関数の値 (`let sp = t.susp; sp()`) の呼び出しも中断点: 状態機械が枠 (`a`) を保存し、インタプリタと同じに動く。
 #[test]
 fn fn_value_suspension_agrees_between_interpreter_and_the_native_build() {
-    let out = agree_with_interpreter("native_fnvalue_susp", include_str!("data/check_ok/sec6_fnvalue_suspend_ok.ksnl"));
+    let out = agree_with_interpreter("native_fnvalue_susp", include_str!("data/check_ok/sec6_fnvalue_suspend_ok.ksn"));
     assert_eq!(out, "ok\n");
 }
 
@@ -3282,7 +3282,7 @@ fn call_arguments_keep_reference_levels() {
 }
 
 fn sn_main(t: &Tmp) -> String {
-    text(&fs::read(t.0.join("src/t.ksnl")).unwrap())
+    text(&fs::read(t.0.join("src/t.ksn")).unwrap())
 }
 
 /// 非正規形のソースが check の誤り (E0020) になり、fmt で期待の正規形になり、冪等で、正規形が check / fmt --check を通る。
@@ -3382,8 +3382,8 @@ fn imports_with_the_same_last_segment_stay_an_error_in_both_forms() {
     fs::create_dir_all(t.0.join("src/t/a")).unwrap();
     fs::create_dir_all(t.0.join("src/t/b")).unwrap();
     let f = |m: &str| format!("fn t.{m}.util.f() -> u8 uses [] panics never\n    1u8\nend t.{m}.util.f\n");
-    fs::write(t.0.join("src/t/a/util.ksnl"), f("a")).unwrap();
-    fs::write(t.0.join("src/t/b/util.ksnl"), f("b")).unwrap();
+    fs::write(t.0.join("src/t/a/util.ksn"), f("a")).unwrap();
+    fs::write(t.0.join("src/t/b/util.ksn"), f("b")).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert!(codes(&text(&o.stdout)).contains(&"E1111".to_string()), "{}", text(&o.stdout));
 }
@@ -3461,7 +3461,7 @@ fn derive_from_payloads_still_obey_the_copy_requirement() {
 /// `ksn get --derived` は、`derive [From]` が提供する変換を示す。
 #[test]
 fn get_derived_shows_the_from_conversions() {
-    let t = Tmp::new("get_derived_from", include_str!("data/try_from.ksnl"));
+    let t = Tmp::new("get_derived_from", include_str!("data/try_from.ksn"));
     let o = run(&["get", "--derived", "t.AppError"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let out = text(&o.stdout);
@@ -3671,15 +3671,15 @@ fn box_dyn_agrees_between_interpreter_and_the_native_build() {
 #[test]
 fn box_dyn_diagnostics_report_exactly_their_codes() {
     let cases: &[(&str, &str, &str)] = &[
-        ("effect_dyn_ref", include_str!("data/diag/E4001d.ksnl"), "E4001"),
-        ("effect_dyn_box", include_str!("data/diag/E4002e.ksnl"), "E4002"),
-        ("dyn_unsafe_in_box", include_str!("data/diag/E2033f.ksnl"), "E2033"),
-        ("linear_in_box", include_str!("data/diag/E3006c.ksnl"), "E3006"),
-        ("into_dyn_missing_impl", include_str!("data/diag/E2046.ksnl"), "E2046"),
-        ("into_dyn_not_dyn", include_str!("data/diag/E2046b.ksnl"), "E2046"),
-        ("into_dyn_reference", include_str!("data/diag/E2046c.ksnl"), "E2046"),
-        ("dyn_in_vec", include_str!("data/diag/E2047.ksnl"), "E2047"),
-        ("box_dyn_without_static", include_str!("data/diag/E2047b.ksnl"), "E2047"),
+        ("effect_dyn_ref", include_str!("data/diag/E4001d.ksn"), "E4001"),
+        ("effect_dyn_box", include_str!("data/diag/E4002e.ksn"), "E4002"),
+        ("dyn_unsafe_in_box", include_str!("data/diag/E2033f.ksn"), "E2033"),
+        ("linear_in_box", include_str!("data/diag/E3006c.ksn"), "E3006"),
+        ("into_dyn_missing_impl", include_str!("data/diag/E2046.ksn"), "E2046"),
+        ("into_dyn_not_dyn", include_str!("data/diag/E2046b.ksn"), "E2046"),
+        ("into_dyn_reference", include_str!("data/diag/E2046c.ksn"), "E2046"),
+        ("dyn_in_vec", include_str!("data/diag/E2047.ksn"), "E2047"),
+        ("box_dyn_without_static", include_str!("data/diag/E2047b.ksn"), "E2047"),
     ];
     let mut failures = vec![];
     for (name, src, code) in cases {
@@ -4878,9 +4878,9 @@ fn shadow_header_arg_vs_import_tail_is_e1021() {
     // 本体の束縛 (let) と同じく、引数名が import 末尾名と同じならシャドーイング。
     let t = Tmp::new("shadow_hdr_pos", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/util.ksnl"), SHADOW_UTIL).unwrap();
+    fs::write(t.0.join("src/t/util.ksn"), SHADOW_UTIL).unwrap();
     fs::write(
-        t.0.join("src").join("t.ksnl"),
+        t.0.join("src").join("t.ksn"),
         "import t.util\n\nfn t.g(util: u8) -> u8 uses [] panics never\n    util\nend t.g\n\n\
          fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.mem.drop(t.g(util.f()))\n    Ok(())\nend t.main\n",
     )
@@ -4907,13 +4907,13 @@ fn shadow_header_arg_vs_import_of_other_file_is_clean() {
     // `import` は宣言されたファイルの中だけで可視。別ファイルの関数の引数名は衝突しない。
     let t = Tmp::new("shadow_hdr_other", &main_wrap("", ""));
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/util.ksnl"), SHADOW_UTIL).unwrap();
+    fs::write(t.0.join("src/t/util.ksn"), SHADOW_UTIL).unwrap();
     fs::write(
-        t.0.join("src").join("t.ksnl"),
+        t.0.join("src").join("t.ksn"),
         "import t.util\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.mem.drop(util.f())\n    Ok(())\nend t.main\n",
     )
     .unwrap();
-    fs::write(t.0.join("src/t/other.ksnl"), "fn t.other.g(util: u8) -> u8 uses [] panics never\n    util\nend t.other.g\n")
+    fs::write(t.0.join("src/t/other.ksn"), "fn t.other.g(util: u8) -> u8 uses [] panics never\n    util\nend t.other.g\n")
         .unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E1021"), "{}", text(&o.stdout));
@@ -5400,7 +5400,7 @@ fn derive_json_on_unsupported_field_is_e2036() {
     assert!(g.contains("fn t.Shape.to_json") && g.contains("fn t.Shape.from_json") && g.contains("\"Rect\""), "{}", g);
 }
 
-/// 標準ライブラリの本体 (`spec/stdlib/**/*.ksnl`) は、利用者のコードと同じ検査で診断 0 件 (`ksn check-stdlib`)。
+/// 標準ライブラリの本体 (`spec/stdlib/**/*.ksn`) は、利用者のコードと同じ検査で診断 0 件 (`ksn check-stdlib`)。
 /// 本体の型誤りは LLVM の下ろしまで見つからなかったことがあるので、ここで止める。
 #[test]
 fn stdlib_bodies_have_no_diagnostics() {
@@ -5528,8 +5528,8 @@ fn stdlib_injected_type_error_is_reported() {
     let dir = scratch::Scratch::at(format!("ksn_test_{}_stdlib_neg", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     copy_tree(&root().join("spec").join("stdlib"), &dir.join("stdlib"));
-    // `log` は `.ksnh` (コメント付き) と `.ksnl` の対。両方に同じ関数を足す。
-    for ext in ["ksnh", "ksnl"] {
+    // `log` は `.ksnh` (コメント付き) と `.ksn` の対。両方に同じ関数を足す。
+    for ext in ["ksnh", "ksn"] {
         let f = dir.join("stdlib").join("std").join(format!("log.{}", ext));
         let mut log = fs::read_to_string(&f).unwrap();
         log.push_str("\nfn std.log.bad_probe() -> u32 uses [] panics never\n    let x: u32 = \"no\"\n    x\nend std.log.bad_probe\n");
@@ -5644,7 +5644,7 @@ fn e0020_still_reports_the_other_diagnostics() {
     let dir = root().join("stage0/tests/data");
     let mut files: Vec<std::path::PathBuf> = vec![];
     for sub in ["diag", "unsound"] {
-        let mut v: Vec<_> = std::fs::read_dir(dir.join(sub)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |e| e == "ksnl")).collect();
+        let mut v: Vec<_> = std::fs::read_dir(dir.join(sub)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |e| e == "ksn")).collect();
         v.sort();
         files.extend(v.into_iter().skip(1).step_by(9).take(12));
     }
@@ -5654,7 +5654,7 @@ fn e0020_still_reports_the_other_diagnostics() {
         // 先に fmt で正規形にし (fmt が書き換える形は元の入力で変わるので)、その正規形の間隔をわざと崩したものと比べる。
         let b = Tmp::new_raw(&format!("e0020_fmt{}", i), &src);
         b.fmt();
-        let canon = std::fs::read_to_string(b.0.join("src/t.ksnl")).unwrap();
+        let canon = std::fs::read_to_string(b.0.join("src/t.ksn")).unwrap();
         let loose = canon.replace(" = ", "   =   ").replace(": ", ":   ");
         if loose == canon {
             continue;
@@ -5801,7 +5801,7 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
         if from.is_empty() {
             continue;
         }
-        let p = t.0.join("src/t.ksnl");
+        let p = t.0.join("src/t.ksn");
         let src = fs::read_to_string(&p).unwrap();
         assert!(src.contains(from), "{}: {}", name, src);
         fs::write(&p, src.replacen(from, to, 1)).unwrap();
@@ -5819,7 +5819,7 @@ fn c2diag_owned_error_fix_builds_natively() {
     let env = [("KSN_CHECK_CACHE", "0")];
     let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(out.contains("ok_or(t.E.Missing(..))?"), "{}", out);
-    let p = t.0.join("src/t.ksnl");
+    let p = t.0.join("src/t.ksn");
     let src = fs::read_to_string(&p).unwrap().replacen("    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Missing(s))?)", 1);
     fs::write(&p, &src).unwrap();
     let o = run_with_env(&["check", "--json"], &t.0, &env);
@@ -5834,12 +5834,12 @@ fn c2diag_owned_error_fix_builds_natively() {
 fn rn_from_entropy_is_panics_may() {
     let f = "fn t.seed() -> u64 uses [rand] panics never\n    let mut r = std.rand.Rng.from_entropy()\n    r.next_u64()\nend t.seed\n\n";
     let t = Tmp::new_strict("rn_entropy", &main_wrap(f, "    core.mem.drop(t.seed())\n"));
-    fs::write(t.0.join("src/t.ksnl"), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("uses [io.console.out] panics may", "uses [rand] panics never")).unwrap();
+    fs::write(t.0.join("src/t.ksn"), fs::read_to_string(t.0.join("src/t.ksn")).unwrap().replace("uses [io.console.out] panics may", "uses [rand] panics never")).unwrap();
     let env = [("KSN_CHECK_CACHE", "0")];
     let on = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(codes(&on).iter().any(|c| c == "E4002") && on.contains("from_entropy"), "{}", on);
     assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
-    assert!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("fn t.seed() -> u64 uses [rand] panics may"));
+    assert!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap().contains("fn t.seed() -> u64 uses [rand] panics may"));
     let o = run_with_env(&["check", "--json"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
 }
@@ -5908,7 +5908,7 @@ fn t.spin() -> () uses [thread] panics never\n    std.thread.yield_now()\nend t.
     for _ in 0..2 {
         run(&["fix", "--weaken"], &t.0);
     }
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     for h in [
         "fn t.wc() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never",
         "fn t.lines(f: &mut std.fs.File, out: &mut std.vec.Vec<u8>) -> Result<usize, std.io.Error> uses [alloc, io.handle] panics never",
@@ -5944,7 +5944,7 @@ fn t.read(l: &std.sync.RwLock<u64>) -> u64 uses [thread] panics never\n    let g
     for _ in 0..2 {
         run(&["fix", "--weaken"], &t.0);
     }
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     for h in [
         "fn t.field(c: &t.C) -> u64 uses [state] panics never",
         "fn t.local() -> u64 uses [state] panics never",
@@ -5989,7 +5989,7 @@ fn t.main() -> () uses [] panics never\n    t.app2(t.bye)\nend t.main\n"
         assert_ne!(o.status.code(), Some(0), "{}: {}", w, out);
         assert!(out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("`{}`", name)) && l.contains("\"fqn\": \"t.app2\"")), "{}: {}", w, out);
         run(&["fix"], &t.0);
-        let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         match fixed {
             // 直した後は境界の効果が数えられ、fix が t.app2 の `uses []` を境界の葉に広げる (前は数えられず `uses []` のまま通った)。
             Some(f) => {
@@ -6065,7 +6065,7 @@ end t.main
     run(&["fix"], &t.0);
     let c = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
-    assert!(!fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("io.console]"));
+    assert!(!fs::read_to_string(t.0.join("src/t.ksn")).unwrap().contains("io.console]"));
 }
 
 /// 段 2a の EF4 (レビューの指摘): `Drop.drop` (`uses [] panics never` で固定) の中で Atomic を使うと、E4001 が「`ksn fix` で直せる」と
@@ -6093,11 +6093,11 @@ end t.main
     let out = text(&run_with_env(&["check"], &t.0, &env).stdout);
     let e = out.lines().find(|l| l.contains("E4001") && l.contains("`state`")).unwrap_or_else(|| panic!("{}", out)).to_string();
     assert!(!e.contains("(`ksn fix` で直せる)") && e.contains("ksn explain E4021"), "{}", e);
-    let before = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let before = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     run(&["fix", "--weaken"], &t.0);
-    assert_eq!(before, fs::read_to_string(t.0.join("src/t.ksnl")).unwrap());
+    assert_eq!(before, fs::read_to_string(t.0.join("src/t.ksn")).unwrap());
     // 手で広げた形の E4021 も直し方を示す。
-    fs::write(t.0.join("src/t.ksnl"), before.replace("-> () uses [] panics never impls core.ops.Drop", "-> () uses [state] panics never impls core.ops.Drop")).unwrap();
+    fs::write(t.0.join("src/t.ksn"), before.replace("-> () uses [] panics never impls core.ops.Drop", "-> () uses [state] panics never impls core.ops.Drop")).unwrap();
     let out = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(out.lines().any(|l| l.contains("E4021") && l.contains("is fixed at `uses [] panics never`")), "{}", out);
 }
@@ -6113,9 +6113,9 @@ fn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     let out = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(out.lines().any(|l| l.contains("E4001") && l.contains("`state`") && l.contains("ksn fix --weaken")), "{}", out);
     run(&["fix"], &t.0);
-    assert!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("-> u64 uses [] panics never pub"));
+    assert!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap().contains("-> u64 uses [] panics never pub"));
     run(&["fix", "--weaken"], &t.0);
-    assert!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("-> u64 uses [state] panics never pub"));
+    assert!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap().contains("-> u64 uses [state] panics never pub"));
     let c = run_with_env(&["check"], &t.0, &env);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
 }
@@ -6180,7 +6180,7 @@ fn t.wide(x: i32) -> i32 uses [time] panics never\n    unsafe \"abs\" \"C の ab
     assert!(out.lines().any(|l| l.contains("E4025") && l.contains("t.wide")), "{}", out);
     // fix は欄を埋めない (E4034 は人が葉を選ぶ)。
     run(&["fix"], &t.0);
-    let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(after.contains("extern t.c_labs(x: i64) -> i64 link \"c:labs\""), "{}", after);
 }
 
@@ -6213,7 +6213,7 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     let dep = r.0.join("dep");
     fs::create_dir_all(dep.join("src")).unwrap();
     fs::write(dep.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
-    fs::write(dep.join("src/dep.ksnl"), lib("dep")).unwrap();
+    fs::write(dep.join("src/dep.ksn"), lib("dep")).unwrap();
     fs::write(r.0.join("kasane.toml"), format!("{}dep = {{ path = \"dep\" }}\n", TOML)).unwrap();
     first::update(&|a: &[&str]| run(a, &r.0));
     let o = run_with_env(&["check", "--json"], &r.0, &env);

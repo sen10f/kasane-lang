@@ -9,7 +9,7 @@ use std::process::Command as Cmd;
 
 #[test]
 fn tuple_with_ref_param_is_not_argmem_release_matches_interp() {
-    let src = std::fs::read_to_string(root().join("stage0/tests/data/llvm_attrs/argmem_tuple_ref.ksnl")).unwrap();
+    let src = std::fs::read_to_string(root().join("stage0/tests/data/llvm_attrs/argmem_tuple_ref.ksn")).unwrap();
     let t = Tmp::new("argmem_tuple_run", &src);
     let o = run(&["run"], &t.0);
     let interp_out = text(&o.stdout);
@@ -29,7 +29,7 @@ fn tuple_with_ref_param_is_not_argmem_release_matches_interp() {
 #[test]
 fn emitted_ir_has_no_unverified_attributes() {
     for name in ["argmem_tuple_ref", "vec_noalias"] {
-        let src = std::fs::read_to_string(root().join(format!("stage0/tests/data/llvm_attrs/{}.ksnl", name))).unwrap();
+        let src = std::fs::read_to_string(root().join(format!("stage0/tests/data/llvm_attrs/{}.ksn", name))).unwrap();
         let t = Tmp::new(&format!("a1_attrs_{}", name), &src);
         let ll = t.0.join("out.ll");
         let o = run(&["build", "--release", "--emit-llvm", ll.to_str().unwrap()], &t.0);
@@ -48,7 +48,7 @@ fn emitted_ir_has_no_unverified_attributes() {
 /// `&mut Vec` / `&Vec` の引数への `noalias` (ヘッダだけ。データの確保は別) が、`push` による再確保を含む更新でも release で正しい。
 #[test]
 fn vec_header_noalias_release_matches_interp() {
-    let src = std::fs::read_to_string(root().join("stage0/tests/data/llvm_attrs/vec_noalias.ksnl")).unwrap();
+    let src = std::fs::read_to_string(root().join("stage0/tests/data/llvm_attrs/vec_noalias.ksn")).unwrap();
     let t = Tmp::new("vec_noalias_run", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "interp: {}", text(&o.stderr));

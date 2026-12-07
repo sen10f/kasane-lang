@@ -13,7 +13,7 @@ use common::*;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SRC: &str = include_str!("data/net_async.ksnl");
+const SRC: &str = include_str!("data/net_async.ksn");
 
 fn with_clients(n: usize) -> String {
     SRC.replace("let clients = 256usize", &format!("let clients = {}usize", n))

@@ -12,7 +12,7 @@ fn prog(body: &str) -> String {
 }
 
 fn check_codes_of(name: &str, src: &str) -> Vec<String> {
-    // コメントは `.ksnh` が持つ (`.ksnl` にコメントは置けない)。字句の規則はコメントにもかかる。
+    // コメントは `.ksnh` が持つ (`.ksn` にコメントは置けない)。字句の規則はコメントにもかかる。
     let t = Tmp::new_ksnh(name, src);
     codes(&text(&run(&["check", "--json"], &t.0).stdout))
 }
@@ -84,7 +84,7 @@ fn escape_errors_are_fixed_by_ksn_fix() {
     let t = Tmp::new("lx_fix", &src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("= \"aAあA'\""), "{}", fixed);
     assert!(fixed.contains("= 'A'") && fixed.contains("= '\"'"), "{}", fixed);
     assert!(fixed.contains("= \"\u{e9}\""), "{}", fixed);
@@ -113,7 +113,7 @@ fn invalid_utf8_is_rejected() {
     let mut b2 = b"fn t.main() -> () uses [] panics never\n    let s = \"a".to_vec();
     b2.push(0xff);
     b2.extend_from_slice(b"b\"\nend t.main\n");
-    fs::write(t.0.join("src/t.ksnl"), b2).unwrap();
+    fs::write(t.0.join("src/t.ksn"), b2).unwrap();
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1));
@@ -133,10 +133,10 @@ fn lexical_error_positions_are_the_real_ones() {
 #[test]
 fn fmt_keeps_a_lone_cr_in_a_string() {
     let t = Tmp::new("lx_cr", "");
-    fs::write(t.0.join("src/t.ksnl"), "fn t.main() -> () uses [] panics never\n    let s = \"a\rb\"\nend t.main\n").unwrap();
-    let before = fs::read(t.0.join("src/t.ksnl")).unwrap();
+    fs::write(t.0.join("src/t.ksn"), "fn t.main() -> () uses [] panics never\n    let s = \"a\rb\"\nend t.main\n").unwrap();
+    let before = fs::read(t.0.join("src/t.ksn")).unwrap();
     let _ = run(&["fmt"], &t.0);
-    assert_eq!(fs::read(t.0.join("src/t.ksnl")).unwrap(), before, "fmt must not rewrite a lone CR");
+    assert_eq!(fs::read(t.0.join("src/t.ksn")).unwrap(), before, "fmt must not rewrite a lone CR");
     assert_eq!(run(&["check"], &t.0).status.code(), Some(1));
 }
 

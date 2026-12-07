@@ -27,4 +27,4 @@
 | `borrowck.rs` の `lower_block_value` / `escape_check` (`match` の腕・`if let`・`if` の枝・ブロックの値) | 枝の値が、その枝で束縛した所有物 (`plain` で 1 種類の型の名前) の借用を運ぶ。参照を通した分解 (`match &o { Some(p) => .. }`) は型が記録されず黙る | `match_arm_owned_as_str_escape`, `match_arm_iflet_owned_as_str_escape`, `match_arm_option_owned_as_str_escape`, `match_arm_let_owned_as_str_escape`, `match_arm_chain_owned_as_str_escape` | 塞いだ (E3030。同じ形の正しい例は `linear_ok/match_ref_scrut_as_str_ok`・`if_let_ref_scrut_trim_ok`・`match_arm_owned_len_ok`・`match_arm_outer_borrow_ok`) |
 | `borrowck.rs` の `check_return_flow` / `check_return_lifetime` / `check_closure_returns` / `store_source` (省略した入力の参照を名前付き・`'static` の出力へ流す) | 省略した入力 (`x: &u32`) は別々の新しい領域なのに、名前付きの戻り値 (`&'b`・`Option<&'b>`・`t.H<'b>`・`(&'b, ..)`・`Result<&'a, ..>`、メソッドの `self`、クロージャ) や `'static` へ流れる。読み戻しの `p.f` は欄が名前付きの領域を持つときだけ運ぶ (`&'static` の欄の複写は黙る) | `header_lifetime_elided_input_as_named`, `header_elided_*`, `hunt_a26_*` | 塞いだ (E3010。クロージャの省略の曖昧さは E3020。正しい形は `linear_ok/elided_ok_*`) |
 
-精密化の例 (誤検出を出さない側): `linear_ok/borrow_scalar_results_ok.ksnl`。
+精密化の例 (誤検出を出さない側): `linear_ok/borrow_scalar_results_ok.ksn`。

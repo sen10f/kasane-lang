@@ -35,7 +35,7 @@ def run(args, cwd=None, timeout=300):
 def make_variant(work):
     pkg = work / "parse"
     shutil.copytree(ROOT / "selfhost" / "parse", pkg, ignore=shutil.ignore_patterns("target", "broken", "*.py"))
-    f = pkg / "src" / "parse.ksnl"
+    f = pkg / "src" / "parse.ksn"
     s = f.read_text()
     a = "    let buf = parse.read_file(path)?\n    let src = buf.as_slice()\n"
     assert a in s
@@ -78,9 +78,9 @@ def main():
         if c.returncode != 0:
             print("clang が失敗:", c.stderr.decode(errors="replace")[-300:])
             return 2
-        files = sorted(glob.glob(str(ROOT / "examples" / "*" / "src" / "**" / "*.ksnl"), recursive=True)
-                       + glob.glob(str(ROOT / "stage0" / "tests" / "data" / "linear_ok" / "*.ksnl"))
-                       + glob.glob(str(ROOT / "selfhost" / "parse" / "broken" / "*.ksnl")))
+        files = sorted(glob.glob(str(ROOT / "examples" / "*" / "src" / "**" / "*.ksn"), recursive=True)
+                       + glob.glob(str(ROOT / "stage0" / "tests" / "data" / "linear_ok" / "*.ksn"))
+                       + glob.glob(str(ROOT / "selfhost" / "parse" / "broken" / "*.ksn")))
         ok = bad = 0
         fails = []
         inputs = []
@@ -90,7 +90,7 @@ def main():
                 continue
             inputs.append((fn, txt if variant else fn))
         if not variant:
-            inputs.append(("(存在しないファイル)", str(work / "no_such_file.ksnl")))
+            inputs.append(("(存在しないファイル)", str(work / "no_such_file.ksn")))
         for fn, arg in inputs:
             for extra in ([], ["--kinds"]):
                 ra = run([str(ref)] + extra + [arg], timeout=60)

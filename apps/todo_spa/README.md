@@ -2,14 +2,14 @@
 
 修正プラン 5-3 の成果物。`apps/todo` のサーバ (`GET/POST /todos`、`GET/PATCH/DELETE /todos/<id>`) を、ブラウザから使う画面。
 本体は Kasane で、`ksn build --target wasm32-unknown-unknown` の `todo_spa.wasm`。ブラウザの API は `ksn bindgen` が生成した
-`web/dom.mjs` を通して呼ぶ (定義は `bindgen/dom.bindgen`、生成先は `src/todo_spa/dom.ksnl` と `web/dom.mjs`)。
+`web/dom.mjs` を通して呼ぶ (定義は `bindgen/dom.bindgen`、生成先は `src/todo_spa/dom.ksn` と `web/dom.mjs`)。
 
 ## 構成
 
-- `src/todo_spa.ksnl`: 入口 `todo_spa.main` と、JS から呼ばれる `ksn_event` (クリックなど) と `ksn_fetch_done` (fetch の完了)。
-- `src/todo_spa/app.ksnl`: 画面の組み立て、操作、サーバとの同期。状態は持たない。
-- `src/todo_spa/model.ksnl`: サーバの JSON から一覧の行への変換、行の読み書き、JSON の文字の逃がし。
-- `src/todo_spa/dom.ksnl`: 生成物 (`ksn bindgen bindgen/dom.bindgen`)。直接編集しない。
+- `src/todo_spa.ksn`: 入口 `todo_spa.main` と、JS から呼ばれる `ksn_event` (クリックなど) と `ksn_fetch_done` (fetch の完了)。
+- `src/todo_spa/app.ksn`: 画面の組み立て、操作、サーバとの同期。状態は持たない。
+- `src/todo_spa/model.ksn`: サーバの JSON から一覧の行への変換、行の読み書き、JSON の文字の逃がし。
+- `src/todo_spa/dom.ksn`: 生成物 (`ksn bindgen bindgen/dom.bindgen`)。直接編集しない。
 - `web/boot.mjs`、`web/index.html`: 読み込みと起動。
 
 ## 動き

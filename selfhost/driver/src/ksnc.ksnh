@@ -2,7 +2,7 @@
 // 段の並びと担当は `ksnc --stages` と selfhost/README.md の「ドライバの段」「統合の段」を見る。
 // 既定 (`--stages=rust`) は、読み込みと名前解決を selfhost/resolve (Kasane 製) に、
 // 検査と KIR → LLVM IR を Rust 版 ksn に任せ、実行ファイルを作る clang の段だけを ksnc 自身が担う
-// (ksn の KSN_CLANG 経由で、この実行ファイルを clang の代わりに呼ばせる。clang.ksnl)。
+// (ksn の KSN_CLANG 経由で、この実行ファイルを clang の代わりに呼ばせる。clang.ksn)。
 // `--stages=kasane` は検査・整形・下ろし・LLVM 出力を Kasane 製の部品で行う。
 // `--stages=both` は Rust 版と Kasane 版を両方走らせ、並べて出す。
 enum ksnc.Failure derive [Debug, Clone, Copy, PartialEq, From] pub

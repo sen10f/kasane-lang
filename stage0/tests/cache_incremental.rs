@@ -405,7 +405,7 @@ fn the_plugins_example_builds_natively_without_skips_and_matches_the_interpreter
 #[cfg(unix)]
 #[test]
 fn ffi_unit_tests_run_in_both_the_interpreter_and_the_native_bundle() {
-    let t = ffi_pkg("ffi_unit", "unit.ksnl");
+    let t = ffi_pkg("ffi_unit", "unit.ksn");
     let cache = scratch::Scratch::at(format!("ksn_cache_{}_ffi_unit", std::process::id()));
     let o = Command::new(exe()).args(["test", "--both"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     let _ = fs::remove_dir_all(&cache);
@@ -823,7 +823,7 @@ fn bundle_is_rebuilt_when_sources_change() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
 
     let src = format!("{}\ntest t.one.test_b\n    core.check.eq(t.one(), 1u32)\nend t.one.test_b\n", CACHE_SRC);
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     let o = test_both("t.one.test_b");
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}", out);
@@ -862,8 +862,8 @@ fn the_bundle_fallback_builds_the_bundle_only_once_for_many_fallback_tests() {
 #[test]
 fn fmath_functions_agree_across_backends_and_match_known_values() {
     // 数学関数 (`fmath`) は、インタプリタと LLVM で同じビット列を返し、既知の値に近い。
-    // `tests/data/fmath_both.ksnl`: 既知値 (f32 は 2〜3 ulp 以内)、特殊値 (atan2 の ±∞ / NaN 組を含む)、9 関数の総和 (ビット列の突き合わせ)。
-    let t = Tmp::new("fmath_both", include_str!("data/fmath_both.ksnl"));
+    // `tests/data/fmath_both.ksn`: 既知値 (f32 は 2〜3 ulp 以内)、特殊値 (atan2 の ±∞ / NaN 組を含む)、9 関数の総和 (ビット列の突き合わせ)。
+    let t = Tmp::new("fmath_both", include_str!("data/fmath_both.ksn"));
     let cache = scratch::Scratch::at(format!("ksn_cache_fmath_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
     let o = Command::new(exe())
@@ -1167,7 +1167,7 @@ fn check_cache_matches_uncached_for_unsound_and_linear_ok() {
     for sub in ["unsound", "linear_ok"] {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sub);
         let mut names: Vec<_> = fs::read_dir(&dir).unwrap()
-            .map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+            .map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
         names.sort();
         assert!(!names.is_empty());
         let items: Vec<(usize, PathBuf)> = names.into_iter().enumerate().collect();
@@ -1190,8 +1190,8 @@ fn check_cache_matches_uncached_for_unsound_and_linear_ok() {
 fn check_cache_follows_edits_to_a_definition_and_its_dependents() {
     let cache = cache_tmp("edits");
     let t = Tmp::new("cc_edits", "");
-    let a_path = t.0.join("src").join("t.ksnl");
-    let b_path = t.0.join("src").join("t").join("b.ksnl");
+    let a_path = t.0.join("src").join("t.ksn");
+    let b_path = t.0.join("src").join("t").join("b.ksn");
     fs::create_dir_all(b_path.parent().unwrap()).unwrap();
     let main = "fn t.main() -> () uses [] panics never\n    let _x = t.user(1u32)\nend t.main\n";
     let mk_a = |user_body: &str| format!("import t.b\n\nfn t.user(x: u32) -> u32 uses [] panics never\n    {}\nend t.user\n\n{}", user_body, main);
@@ -1300,7 +1300,7 @@ end t.test_alpha
 ";
 
 fn def_cache_step(label: &str, t: &Tmp, cache: &Path, text: &str) {
-    fs::write(t.0.join("src").join("t.ksnl"), text).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), text).unwrap();
     assert_eq!(check_cached(&t.0, None), check_cached(&t.0, Some(cache)), "{}: cold/partial", label);
     assert_eq!(check_cached(&t.0, None), check_cached(&t.0, Some(cache)), "{}: warm", label);
 }
@@ -1413,14 +1413,14 @@ fn check_cached_env(dir: &Path, env: &[(&str, &str)]) -> (Option<i32>, String, S
     (o.status.code(), text(&o.stdout), text(&o.stderr))
 }
 
-/// 文面だけの検査 (未使用の変数の lint) が出るファイルを `n` 本持つパッケージ (`t.ksnl` と `t/f<i>.ksnl`)。
+/// 文面だけの検査 (未使用の変数の lint) が出るファイルを `n` 本持つパッケージ (`t.ksn` と `t/f<i>.ksn`)。
 fn many_files_package(name: &str, n: usize) -> Tmp {
     let t = Tmp::new(name, "fn t.main() -> () uses [] panics never\n    let unused = 1u32\nend t.main\n");
     let d = t.0.join("src").join("t");
     fs::create_dir_all(&d).unwrap();
     for i in 0..n {
         let src = format!("fn t.f{}.g() -> u32 uses [] panics never\n    let unused = {}u32\n    {}u32\nend t.f{}.g\n", i, i, i, i);
-        fs::write(d.join(format!("f{}.ksnl", i)), src).unwrap();
+        fs::write(d.join(format!("f{}.ksn", i)), src).unwrap();
     }
     t
 }
@@ -1506,7 +1506,7 @@ fn check_cache_limit_evicts_old_entries_and_keeps_results() {
             assert!(disk_usage(&cache) <= max, "max {}: {} bytes (blocks) are kept", max, disk_usage(&cache));
         }
     }
-    // 上限が十分なら全部残る (t.ksnl と f0..f7 の 9 本)。
+    // 上限が十分なら全部残る (t.ksn と f0..f7 の 9 本)。
     let _ = fs::remove_dir_all(&cdir);
     assert_eq!(base, check_cached_env(&t.0, &[("KSN_CACHE_DIR", c), ("KSN_CHECK_CACHE_MAX", "100000000")]));
     assert_eq!(slot_files(&cache).len(), 9);
@@ -1688,7 +1688,7 @@ impl LspDrive {
     fn open(&mut self, rel: &str) {
         let text = fs::read_to_string(self.root.join(rel)).unwrap();
         let uri = self.uri(rel);
-        self.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "languageId": "ksnl", "version": 1, "text": text}}));
+        self.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "languageId": "ksn", "version": 1, "text": text}}));
     }
     /// ファイルを書き換え (全体検査はディスクを読む)、同じ内容を `didChange` で送り、診断が出そろうまで待つ。
     fn edit(&mut self, rel: &str, text: &str, version: i64) {
@@ -1734,17 +1734,17 @@ fn lsp_incremental_matches_full_check() {
     let mk_main = "import t.b\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(b.base(1u32))\nend t.main\n";
     let mk_b = |sig: &str| format!("fn t.b.base{} uses [] panics never pub\n    x\nend t.b.base\n", sig);
     let mk_leaf = |name: &str, body: &str| format!("fn t.{n}.f(x: u32) -> u32 uses [] panics never pub\n    {b}\nend t.{n}.f\n", n = name, b = body);
-    fs::write(src.join("t.ksnl"), mk_main).unwrap();
-    fs::write(src.join("t/b.ksnl"), mk_b("(x: u32) -> u32")).unwrap();
+    fs::write(src.join("t.ksn"), mk_main).unwrap();
+    fs::write(src.join("t/b.ksn"), mk_b("(x: u32) -> u32")).unwrap();
     for n in ["c", "d", "e"] {
-        fs::write(src.join(format!("t/{}.ksnl", n)), mk_leaf(n, "x")).unwrap();
+        fs::write(src.join(format!("t/{}.ksn", n)), mk_leaf(n, "x")).unwrap();
     }
     let err = scratch::Scratch::at(format!("ksn_lsp_inc_err_{}", std::process::id()));
     let mut d = LspDrive::start(&t.0, &err);
-    for f in ["src/t.ksnl", "src/t/b.ksnl", "src/t/c.ksnl", "src/t/d.ksnl", "src/t/e.ksnl"] {
+    for f in ["src/t.ksn", "src/t/b.ksn", "src/t/c.ksn", "src/t/d.ksn", "src/t/e.ksn"] {
         d.open(f);
     }
-    let u = d.uri("src/t/b.ksnl");
+    let u = d.uri("src/t/b.ksn");
     d.sync(&u);
     d.assert_same("初回");
     let mut v = 1;
@@ -1753,23 +1753,23 @@ fn lsp_incremental_matches_full_check() {
         d.edit(rel, text, v);
         d.assert_same(what);
     };
-    // 依存先のシグネチャを変える: 依存元 (t.ksnl) に診断が出る。
-    step(&mut d, "引数を足す", "src/t/b.ksnl", &mk_b("(x: u32, y: u32) -> u32"));
-    assert!(!d.diags[&d.uri("src/t.ksnl")].is_empty(), "依存元に診断が出ていない: {:?}", d.diags);
+    // 依存先のシグネチャを変える: 依存元 (t.ksn) に診断が出る。
+    step(&mut d, "引数を足す", "src/t/b.ksn", &mk_b("(x: u32, y: u32) -> u32"));
+    assert!(!d.diags[&d.uri("src/t.ksn")].is_empty(), "依存元に診断が出ていない: {:?}", d.diags);
     // 戻す: 診断が消える。
-    step(&mut d, "引数を戻す", "src/t/b.ksnl", &mk_b("(x: u32) -> u32"));
-    assert!(d.diags[&d.uri("src/t.ksnl")].is_empty(), "依存元の診断が消えていない: {:?}", d.diags);
+    step(&mut d, "引数を戻す", "src/t/b.ksn", &mk_b("(x: u32) -> u32"));
+    assert!(d.diags[&d.uri("src/t.ksn")].is_empty(), "依存元の診断が消えていない: {:?}", d.diags);
     // 戻り値型を変える。
-    step(&mut d, "戻り値を変える", "src/t/b.ksnl", &mk_b("(x: u32) -> bool"));
-    step(&mut d, "戻り値を戻す", "src/t/b.ksnl", &mk_b("(x: u32) -> u32"));
+    step(&mut d, "戻り値を変える", "src/t/b.ksn", &mk_b("(x: u32) -> bool"));
+    step(&mut d, "戻り値を戻す", "src/t/b.ksn", &mk_b("(x: u32) -> u32"));
     // 依存元の無い葉の編集で、その葉だけに診断が出る・消える。
-    step(&mut d, "葉に型の誤り", "src/t/c.ksnl", &mk_leaf("c", "true"));
-    assert!(!d.diags[&d.uri("src/t/c.ksnl")].is_empty());
-    step(&mut d, "葉を直す", "src/t/c.ksnl", &mk_leaf("c", "x"));
+    step(&mut d, "葉に型の誤り", "src/t/c.ksn", &mk_leaf("c", "true"));
+    assert!(!d.diags[&d.uri("src/t/c.ksn")].is_empty());
+    step(&mut d, "葉を直す", "src/t/c.ksn", &mk_leaf("c", "x"));
     // 構文の誤り (全体検査に戻る) と回復。
-    step(&mut d, "構文の誤り", "src/t/d.ksnl", &mk_leaf("d", "x +"));
-    step(&mut d, "構文を直す", "src/t/d.ksnl", &mk_leaf("d", "x"));
-    step(&mut d, "もう一度葉を編集", "src/t/e.ksnl", &mk_leaf("e", "x.wrapping_add(1u32)"));
+    step(&mut d, "構文の誤り", "src/t/d.ksn", &mk_leaf("d", "x +"));
+    step(&mut d, "構文を直す", "src/t/d.ksn", &mk_leaf("d", "x"));
+    step(&mut d, "もう一度葉を編集", "src/t/e.ksn", &mk_leaf("e", "x.wrapping_add(1u32)"));
     drop(d);
     let log = fs::read_to_string(&err).unwrap_or_default();
     let _ = fs::remove_file(&err);
@@ -1789,16 +1789,16 @@ fn lsp_incremental_does_not_repeat_the_native_e9024() {
 end app.c.f
 ", body);
     fs::create_dir_all(app.join("src/app")).unwrap();
-    fs::write(app.join("src/app/c.ksnl"), leaf("x")).unwrap();
+    fs::write(app.join("src/app/c.ksn"), leaf("x")).unwrap();
     let err = scratch::Scratch::at(format!("ksn_lsp_native_err_{}", std::process::id()));
     let mut d = LspDrive::start(&app, &err);
-    d.open("src/app.ksnl");
-    d.open("src/app/c.ksnl");
-    let u = d.uri("src/app/c.ksnl");
+    d.open("src/app.ksn");
+    d.open("src/app/c.ksn");
+    let u = d.uri("src/app/c.ksn");
     d.sync(&u);
     d.assert_same("初回");
     assert_eq!(d.diags.get(&d.uri("kasane.toml")), Some(&vec!["E9024".to_string()]), "{:?}", d.diags);
-    d.edit("src/app/c.ksnl", &leaf("x.wrapping_add(1u32)"), 2);
+    d.edit("src/app/c.ksn", &leaf("x.wrapping_add(1u32)"), 2);
     d.assert_same("葉の編集");
     drop(d);
     let log = fs::read_to_string(&err).unwrap_or_default();
@@ -2053,7 +2053,7 @@ mod cache_integrity {
         fs::write(shared[0].path(), &bytes).unwrap();
         // 既存のエントリの ksn は元の inode を指したままなので、同じキーのビルドは改ざんした共有実体を見ない。
         // ソースを変えて新しいエントリを作らせ、そこで共有実体が使われないことを確かめる。
-        let src = d.join("src").join("t.ksnl");
+        let src = d.join("src").join("t.ksn");
         fs::write(&src, fs::read_to_string(&src).unwrap().replace("1u32", "2u32")).unwrap();
         let o = build_with_cache(exe(), &d, &cache, &[], &[]);
         assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

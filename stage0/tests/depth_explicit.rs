@@ -79,7 +79,7 @@ fn fmt_puts_stack_before_depth() {
     );
     assert_ne!(run(&["check"], &t.0).status.code(), Some(0));
     run(&["fmt"], &t.0);
-    let s = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let s = std::fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(s.contains("panics never stack 4096 depth 5000\n"), "{}", s);
 }
 

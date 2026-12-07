@@ -90,7 +90,7 @@ fn context_resolves_std_and_short_names_and_lists_methods() {
 /// (`/dev/full` は Linux のみ。ある環境だけ検査する)。インタプリタとネイティブの両方で通る。
 #[test]
 fn std_fs_sync_succeeds_and_errors_leave_a_with_body_through_try() {
-    let t = Tmp::new("fs_sync", include_str!("data/fs_sync.ksnl"));
+    let t = Tmp::new("fs_sync", include_str!("data/fs_sync.ksn"));
     let o = run(&["test", "--both"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).contains("2 passed; 0 failed"), "{}", text(&o.stdout));
@@ -118,7 +118,7 @@ fn name_tools_work_on_non_canonical_source() {
 /// インタプリタとネイティブ (デバッグ・リリース) が同じ結果で通る。`ksn test --both` も通る。
 #[test]
 fn try_wraps_the_error_in_a_derive_from_variant_and_both_backends_agree() {
-    let src = include_str!("data/try_from.ksnl");
+    let src = include_str!("data/try_from.ksn");
     let out = agree_with_interpreter("try_from", src);
     assert_eq!(out, "try-from ok\n");
     let t = Tmp::new("try_from_both", src);

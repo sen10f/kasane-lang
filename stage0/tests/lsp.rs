@@ -50,12 +50,12 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        // コメント (`///` の文書) のある入力は `.ksnh` が正で、`.ksnl` はその `strip` (`.ksnl` にコメントは置けない)。
-        let ksnl: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| format!("{l}\n")).collect();
-        if ksnl != src {
+        // コメント (`///` の文書) のある入力は `.ksnh` が正で、`.ksn` はその `strip` (`.ksn` にコメントは置けない)。
+        let ksn: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| format!("{l}\n")).collect();
+        if ksn != src {
             fs::write(d.join("src").join("t.ksnh"), src).unwrap();
         }
-        fs::write(d.join("src").join("t.ksnl"), ksnl).unwrap();
+        fs::write(d.join("src").join("t.ksn"), ksn).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 正規化 (macOS の /var など) してから使う。
@@ -199,7 +199,7 @@ impl Client {
     }
 
     fn open(&mut self, uri: &str, text: &str) {
-        self.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": "ksnl", "version": 1, "text": text}}));
+        self.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": "ksn", "version": 1, "text": text}}));
     }
 
     fn shutdown(mut self) {
@@ -345,7 +345,7 @@ fn t.main() -> u32 uses [] panics never pub
 end t.main
 ";
     let t = Tmp::new("e2023", src);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&uri, src);
@@ -435,7 +435,7 @@ impl Tmp {
     fn two(name: &str) -> Tmp {
         let t = Tmp::new(name, TWO_MAIN);
         fs::create_dir_all(t.file("src/t")).unwrap();
-        fs::write(t.file("src/t/util.ksnl"), TWO_UTIL).unwrap();
+        fs::write(t.file("src/t/util.ksn"), TWO_UTIL).unwrap();
         t
     }
 }
@@ -453,8 +453,8 @@ fn initialize_with_file_ops(c: &mut Client, root: &Path) {
 #[test]
 fn rename_touching_two_files() {
     let t = Tmp::two("rename2");
-    let main = t.uri("src/t.ksnl");
-    let util = t.uri("src/t/util.ksnl");
+    let main = t.uri("src/t.ksn");
+    let util = t.uri("src/t/util.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&main, TWO_MAIN);
@@ -475,7 +475,7 @@ fn rename_touching_two_files() {
 #[test]
 fn rename_module_returns_a_file_rename_operation() {
     let t = Tmp::two("renamemod");
-    let main = t.uri("src/t.ksnl");
+    let main = t.uri("src/t.ksn");
     // ファイル操作を扱えないクライアントには、断る。
     let mut c = Client::start();
     c.initialize(&t.0);
@@ -485,8 +485,8 @@ fn rename_module_returns_a_file_rename_operation() {
     c.shutdown();
     // 扱えるクライアントには documentChanges で、編集とファイルの移動を返す。
     let t = Tmp::two("renamemod2");
-    let main = t.uri("src/t.ksnl");
-    let util = t.uri("src/t/util.ksnl");
+    let main = t.uri("src/t.ksn");
+    let util = t.uri("src/t/util.ksn");
     let mut c = Client::start();
     initialize_with_file_ops(&mut c, &t.0);
     c.open(&main, TWO_MAIN);
@@ -498,7 +498,7 @@ fn rename_module_returns_a_file_rename_operation() {
     assert_eq!(ops.len(), 1, "{}", w);
     assert_eq!(ops[0]["kind"], "rename");
     assert_eq!(ops[0]["oldUri"], util.as_str());
-    assert_eq!(ops[0]["newUri"], t.uri("src/t/tools.ksnl").as_str());
+    assert_eq!(ops[0]["newUri"], t.uri("src/t/tools.ksn").as_str());
     let edit_of = |uri: &str| dc.iter().find(|x| x["textDocument"]["uri"] == uri).map(|x| x["edits"].clone());
     let m = apply(TWO_MAIN, &edit_of(&main).unwrap());
     assert!(m.contains("import t.tools") && m.contains("tools.inc(1u32)"), "{}", m);
@@ -522,7 +522,7 @@ end t.main
 const t.LIMIT: u32 = 5u32
 ";
     let t = Tmp::new("fmt", src);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&uri, src);
@@ -578,8 +578,8 @@ fn robust_against_malformed_input_and_broken_manifest() {
     let lone_dir = scratch::Scratch::at(format!("ksn_lsp_lone_{}", std::process::id()));
     fs::create_dir_all(&lone_dir).unwrap();
     let lone = fs::canonicalize(&lone_dir).unwrap();
-    fs::write(lone.join("a.ksnl"), "x\n").unwrap();
-    let lone_uri = format!("file://{}", lone.join("a.ksnl").display());
+    fs::write(lone.join("a.ksn"), "x\n").unwrap();
+    let lone_uri = format!("file://{}", lone.join("a.ksn").display());
     c.open(&lone_uri, "x\n");
     let ds = c.diagnostics_until(&lone_uri, |d| !d.is_empty());
     assert_eq!(ds[0]["code"], "E9001");
@@ -608,17 +608,17 @@ fn requests_before_initialize_are_rejected() {
     }
 }
 
-/// `.ksnl` を開いたとき: 同じモジュールの `.ksnh` から `///` の文書を引き、位置は `.ksnl` の座標で返す。
+/// `.ksn` を開いたとき: 同じモジュールの `.ksnh` から `///` の文書を引き、位置は `.ksn` の座標で返す。
 #[test]
-fn ksnl_open_reads_docs_from_the_sibling_ksnh() {
-    let t = Tmp::new("ksnl_docs", SRC_GOOD);
-    let uri = t.uri("src/t.ksnl");
-    let ksnl = fs::read_to_string(t.file("src/t.ksnl")).unwrap();
-    assert!(!ksnl.contains("///"));
+fn ksn_open_reads_docs_from_the_sibling_ksnh() {
+    let t = Tmp::new("ksn_docs", SRC_GOOD);
+    let uri = t.uri("src/t.ksn");
+    let ksn = fs::read_to_string(t.file("src/t.ksn")).unwrap();
+    assert!(!ksn.contains("///"));
     let mut c = Client::start();
     c.initialize(&t.0);
-    c.open(&uri, &ksnl);
-    // `.ksnl` では `t.add(` の呼び出しは 5 行目 (`///` の 2 行が無い)。
+    c.open(&uri, &ksn);
+    // `.ksn` では `t.add(` の呼び出しは 5 行目 (`///` の 2 行が無い)。
     let h = c.call("textDocument/hover", at(&uri, 5, 8));
     let md = h["contents"]["value"].as_str().unwrap();
     assert!(md.contains("2 つの数を足す。\n2 行目の説明。"), "{}", md);
@@ -631,9 +631,9 @@ fn ksnl_open_reads_docs_from_the_sibling_ksnh() {
     c.shutdown();
 }
 
-/// `.ksnh` の整形: コメントを残して整形し、保存すると横の `.ksnl` が `strip` で作り直される。
+/// `.ksnh` の整形: コメントを残して整形し、保存すると横の `.ksn` が `strip` で作り直される。
 #[test]
-fn ksnh_formatting_and_save_rebuild_the_ksnl() {
+fn ksnh_formatting_and_save_rebuild_the_ksn() {
     let src = "/// 説明。\nconst t.LIMIT: u32 = 5u32\n";
     let bad = "const t.LIMIT: u32 = 5u32\n\n\n/// 説明。\nfn t.main() -> () uses [] panics never pub\n    ()\nend t.main\n";
     let t = Tmp::new("ksnh_fmt", src);
@@ -646,8 +646,8 @@ fn ksnh_formatting_and_save_rebuild_the_ksnl() {
     assert!(out.contains("/// 説明。\nfn t.main") && !out.contains("\n\n\n"), "{}", out);
     c.notify("textDocument/didSave", json!({"textDocument": {"uri": uri}, "text": out}));
     c.call("textDocument/documentSymbol", json!({"textDocument": tdoc(&uri)}));
-    let ksnl = fs::read_to_string(t.file("src/t.ksnl")).unwrap();
-    assert!(!ksnl.contains("///") && ksnl.contains("fn t.main"), "{}", ksnl);
+    let ksn = fs::read_to_string(t.file("src/t.ksn")).unwrap();
+    assert!(!ksn.contains("///") && ksn.contains("fn t.main"), "{}", ksn);
     c.shutdown();
 }
 
@@ -678,23 +678,23 @@ end t.other.go
 fn hover_definition_fqn_calls_across_modules_std_and_types() {
     let t = Tmp::new("fqn_nav", FQN_MAIN);
     fs::create_dir_all(t.file("src/t")).unwrap();
-    fs::write(t.file("src/t/util.ksnl"), TWO_UTIL).unwrap();
-    fs::write(t.file("src/t/other.ksnl"), OTHER_MOD).unwrap();
-    let uri = t.uri("src/t.ksnl");
+    fs::write(t.file("src/t/util.ksn"), TWO_UTIL).unwrap();
+    fs::write(t.file("src/t/other.ksn"), OTHER_MOD).unwrap();
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&uri, FQN_MAIN);
-    // 別のモジュールの関数 (`t.util.inc` の `inc` の上)。定義は `util.ksnl` の先頭行。
+    // 別のモジュールの関数 (`t.util.inc` の `inc` の上)。定義は `util.ksn` の先頭行。
     let md = c.call("textDocument/hover", at(&uri, 1, 19))["contents"]["value"].as_str().unwrap().to_string();
     assert!(md.contains("fn t.util.inc(a: u32) -> u32"), "{}", md);
     let d = c.call("textDocument/definition", at(&uri, 1, 19));
-    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/util.ksnl"), "{}", d);
+    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/util.ksn"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 0, "character": 3}));
     // 経路の途中のモジュール (`t.util` の `util` の上) はモジュール。
     let md = c.call("textDocument/hover", at(&uri, 1, 14))["contents"]["value"].as_str().unwrap().to_string();
     assert!(md.contains("モジュール `t.util`"), "{}", md);
     let d = c.call("textDocument/definition", at(&uri, 1, 14));
-    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/util.ksnl"), "{}", d);
+    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/util.ksn"), "{}", d);
     // 経路の途中のモジュールは改名・参照の対象にしない (null)。
     let r = c.call("textDocument/references", json!({"textDocument": tdoc(&uri), "position": {"line": 1, "character": 14}, "context": {"includeDeclaration": true}}));
     assert_eq!(r, Value::Null);
@@ -710,14 +710,14 @@ fn hover_definition_fqn_calls_across_modules_std_and_types() {
     let md = c.call("textDocument/hover", at(&uri, 3, 12))["contents"]["value"].as_str().unwrap().to_string();
     assert!(md.contains("fn t.other.go(a: u32) -> u32"), "{}", md);
     let d = c.call("textDocument/definition", at(&uri, 3, 12));
-    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/other.ksnl"), "{}", d);
+    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/other.ksn"), "{}", d);
     let md = c.call("textDocument/hover", at(&uri, 3, 6))["contents"]["value"].as_str().unwrap().to_string();
     assert!(md.contains("モジュール `t.other`"), "{}", md);
     // 別のモジュールの型 (`t.other.Pair` の `Pair` の上、行 6)。
     let md = c.call("textDocument/hover", at(&uri, 6, 25))["contents"]["value"].as_str().unwrap().to_string();
     assert!(md.contains("type t.other.Pair pub"), "{}", md);
     let d = c.call("textDocument/definition", at(&uri, 6, 25));
-    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/other.ksnl"), "{}", d);
+    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t/other.ksn"), "{}", d);
     // 何もない所 (行 2 の先頭の空白) は null。
     assert_eq!(c.call("textDocument/hover", at(&uri, 2, 0)), Value::Null);
     c.shutdown();
@@ -777,7 +777,7 @@ fn hover_md(c: &mut Client, uri: &str, line: u32, ch: u32) -> String {
 #[test]
 fn hover_definition_method_calls_resolve_by_receiver_type() {
     let t = Tmp::new("method_nav", METHODS);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&uri, METHODS);
@@ -804,22 +804,22 @@ fn hover_definition_method_calls_resolve_by_receiver_type() {
     c.shutdown();
 }
 
-/// `.ksnh` の文書コメントと、メソッド呼び出しの位置 (G55)。`.ksnl` を開くと、位置は `.ksnh` の行に直して引く。
+/// `.ksnh` の文書コメントと、メソッド呼び出しの位置 (G55)。`.ksn` を開くと、位置は `.ksnh` の行に直して引く。
 #[test]
 fn method_call_hover_through_ksnh_sibling_keeps_doc_and_lines() {
     let src = METHODS.replace("fn t.Sq.area", "/// 正方形の面積。\nfn t.Sq.area");
     let t = Tmp::new("method_ksnh", &src);
-    let ksnl = fs::read_to_string(t.file("src/t.ksnl")).unwrap();
-    assert!(!ksnl.contains("///") && ksnl.contains("fn t.Sq.area"));
+    let ksn = fs::read_to_string(t.file("src/t.ksn")).unwrap();
+    assert!(!ksn.contains("///") && ksn.contains("fn t.Sq.area"));
     let mut c = Client::start();
     c.initialize(&t.0);
-    // `.ksnl` を開く: `s.area()` は ksnl の 35 行目 (0 始まり 34)。ksnh では 1 行多い。
-    let uri = t.uri("src/t.ksnl");
-    c.open(&uri, &ksnl);
+    // `.ksn` を開く: `s.area()` は ksn の 35 行目 (0 始まり 34)。ksnh では 1 行多い。
+    let uri = t.uri("src/t.ksn");
+    c.open(&uri, &ksn);
     let md = hover_md(&mut c, &uri, 34, 7);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32") && md.contains("正方形の面積。"), "{}", md);
     let d = c.call("textDocument/definition", at(&uri, 34, 7));
-    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksnl"), "{}", d);
+    assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksn"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 18, "character": 3}), "{}", d);
     c.shutdown();
     // `.ksnh` を開く: 同じ呼び出しは ksnh の 36 行目 (0 始まり 35)。定義は `.ksnh` の中。
@@ -883,7 +883,7 @@ const DYN_METHODS: &str = concat!(
 #[test]
 fn hover_definition_dyn_method_calls_resolve_to_trait() {
     let t = Tmp::new("dyn_method_nav", DYN_METHODS);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     c.initialize(&t.0);
     c.open(&uri, DYN_METHODS);
@@ -934,7 +934,7 @@ fn has_tok(toks: &[(u32, u32, u32, String, u32)], l: u32, c: u32, len: u32, ty: 
 #[test]
 fn semantic_tokens_and_legend() {
     let t = Tmp::new("sem", SRC_SEM);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     let init = c.initialize(&t.0);
     let legend = &init["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"];
@@ -983,7 +983,7 @@ fn labels(r: &Value) -> Vec<String> {
 #[test]
 fn completion_receiver_effects_and_locals() {
     let t = Tmp::new("comp", SRC_SEM);
-    let uri = t.uri("src/t.ksnl");
+    let uri = t.uri("src/t.ksn");
     let mut c = Client::start();
     let init = c.initialize(&t.0);
     assert!(init["capabilities"]["completionProvider"].is_object());
@@ -1062,8 +1062,8 @@ fn g2_fix_and_lsp_do_not_write_trusted() {
         let uri = format!("file://{}", app.join("kasane.toml").to_string_lossy());
         let mut c = Client::start();
         c.initialize(&app);
-        let src = fs::read_to_string(app.join("src/app.ksnl")).unwrap();
-        c.open(&format!("file://{}", app.join("src/app.ksnl").to_string_lossy()), &src);
+        let src = fs::read_to_string(app.join("src/app.ksn")).unwrap();
+        c.open(&format!("file://{}", app.join("src/app.ksn").to_string_lossy()), &src);
         let ds = c.diagnostics_until(&uri, |d| d.iter().any(|x| x["code"] == code));
         c.open(&uri, &toml);
         let acts = c.call("textDocument/codeAction", json!({"textDocument": tdoc(&uri), "range": {"start": {"line": 0, "character": 0}, "end": {"line": 20, "character": 0}}, "context": {"diagnostics": ds}}));

@@ -1,12 +1,12 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:c1f1285c86ff6a032e21f3e3e54220273b0471abf8b8aab0444d32d12277e727"
+stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
 effect_table = 2
 
 [[package]]
 name = "ui_event"
 source = "path+../event"
-hash = "sha256:e53b81f375ed16c04b5bccf8f593997951f23168f7c3a66d92623ad6dba0383e"
+hash = "sha256:33974796ab31755fa9e11dede882faf102e4bab514a87d50dc7e74e92872b785"
 deps = ["ui_tree"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -136,7 +136,7 @@ end ui.event_test.Target"""
 [[package]]
 name = "ui_layout"
 source = "path+../layout"
-hash = "sha256:e8bcff876e532ff2c4ecbeeba090d2b99beeaee49dd0834f637733b594cc1c29"
+hash = "sha256:eaa49cdb2eed63af0d5b26232d25446eac19a529b542f350a5f91e6247615369"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -270,7 +270,7 @@ term = "total"
 [[package]]
 name = "ui_tree"
 source = "path+../tree"
-hash = "sha256:283b0a375dc3776243617e20b1af52d52698581de9515890c7952e4057d502c9"
+hash = "sha256:52d2f78136df0f06acfb2e6ac22e47a7ba4942c21760461f9f2e55a379ec5fa4"
 deps = ["ui_layout"]
 trusted = {}
 full_power = { fns = [], why = [] }

@@ -317,8 +317,8 @@ fn abi_pkg(name: &str) -> (Tmp, PathBuf) {
         .expect("spawn mingw gcc");
     assert!(o.status.success(), "{}: {}", MINGW_CC, text(&o.stderr));
     let src = gen_ksn(&ts).replace("LIB:", "abi:");
-    fs::write(t.0.join("src").join("t.ksnl"), &src).unwrap();
-    fs::write(win.join("src").join("t.ksnl"), &src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), &src).unwrap();
+    fs::write(win.join("src").join("t.ksn"), &src).unwrap();
     t.fmt();
     let _ = run(&["fmt"], &win);
     (t, win)

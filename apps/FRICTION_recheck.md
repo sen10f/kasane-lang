@@ -39,7 +39,7 @@
 | wiki 7 `core.str.find` が未対応 | `s.find(" ")` | 解消 (全経路で通る) | 戻した: 手書きのバイト走査を `es.find(" ")` + `if let Some(sp_idx)` に |
 | wiki 8 `for` の `break`/`continue` が未対応 | `for` の中の `continue` と `break` | 解消 (全経路で通る) | 既に自然な形 (`markdown`・`link`・`search` が使っている) |
 | wiki 9 `&[T]` の `.as_slice().get()` が型推論に失敗 | `xs.get(1usize)` と `v.as_slice().get(0usize)` | 解消 (全経路で通る) | 戻さない: `html` などの書き方は同じ意味の別形で、回避ではない |
-| wiki 10 `src/wiki/wiki.ksnl` が `wiki.wiki` になる | — | 仕様どおり (FQN が名前になる)。不足ではない | — |
+| wiki 10 `src/wiki/wiki.ksn` が `wiki.wiki` になる | — | 仕様どおり (FQN が名前になる)。不足ではない | — |
 | wiki 11 `std.http.read_request` が本体を切る | `std.http.read_request(stream, decoder)` | 解消 (todo・shortener も同じ形で通っている) | 戻した: `serve_all` を `read_request` の `match` に。生成した実行ファイルで、戻す前後の応答 (200/503/405/400) が一致 |
 | wiki 12 `CsrfManager` を消した (参照越しの欄の可変) | `&mut self` のメソッドで欄を更新 | 解消 (全経路で通る) | 戻した: `CsrfManager.generate_token(self)` と `verify_token(self, ..)` に。`router`・`server`・`wiki` の 70 か所ほどを `&mut wiki.csrf.CsrfManager` に |
 

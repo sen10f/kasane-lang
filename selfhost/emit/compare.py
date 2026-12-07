@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kasane 版の LLVM 出力 (`selfhost/emit`) と Rust 版のネイティブの比較。
 
-各 `stage0/tests/data/linear_ok/*.ksnl` について:
+各 `stage0/tests/data/linear_ok/*.ksn` について:
   1. Rust 版: 一時パッケージで `ksn build` し、できた実行ファイルを走らせる (出力・終了コードを基準にする)。
   2. Kasane 版: `ksn kir t.main` の KIR を `emit` (Kasane で書いた emitter のネイティブ) に通して `.ll` を作り、
      Rust 版と同じランタイム (`stage0/src/kir_rt.c`・`sysrt.c`) と clang でリンクして走らせる。
@@ -39,7 +39,7 @@ def make_pkg(work: pathlib.Path, src: pathlib.Path) -> pathlib.Path:
     (d / "src").mkdir(parents=True)
     (d / "kasane.toml").write_text(TOML)
     (d / "kasane.lock").write_text("version = 1\n")
-    shutil.copy(src, d / "src" / "t.ksnl")
+    shutil.copy(src, d / "src" / "t.ksn")
     return d
 
 
@@ -94,7 +94,7 @@ def main():
     work = pathlib.Path(args.work)
     shutil.rmtree(work, ignore_errors=True)
     (work / "pkg").mkdir(parents=True)
-    names = sorted(p for p in LINEAR.glob("*.ksnl"))
+    names = sorted(p for p in LINEAR.glob("*.ksn"))
     if args.only:
         want = set(args.only.split(","))
         names = [p for p in names if p.stem in want]

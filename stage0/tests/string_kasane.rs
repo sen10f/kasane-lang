@@ -1,4 +1,4 @@
-//! `alloc.string.String` の基本メソッドを `alloc/string.ksnl` (`Buf<u8>` の上の Kasane) で書いたことの検査 (修正プラン 3-3)。
+//! `alloc.string.String` の基本メソッドを `alloc/string.ksn` (`Buf<u8>` の上の Kasane) で書いたことの検査 (修正プラン 3-3)。
 //! 木走査 (`ksn run`) とネイティブ (`ksn build`) の出力が同じで期待値に一致すること、
 //! ネイティブの KIR が組み込みではなく Kasane 版の単相インスタンス (`alloc.string.String.push_str<..>`) を呼ぶことを見る。
 
@@ -71,7 +71,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML.replace("t.main", entry)).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -151,7 +151,7 @@ fn string_kasane_as_str_sees_later_writes_in_all_paths() {
     assert_eq!(text(&o.stdout), EXPECT_I, "ネイティブ");
 }
 
-/// 木走査の `String` の格納は `Buf<u8>` の本体 (`alloc/string.ksnl`) と共有される。無効な UTF-8 は `push_bytes` が拒み、
+/// 木走査の `String` の格納は `Buf<u8>` の本体 (`alloc/string.ksn`) と共有される。無効な UTF-8 は `push_bytes` が拒み、
 /// 拒まれた書き込みは格納を変えない。`clear` の後の書き直しは `as_str` に見える (直前の `as_str` の結果を使い回さない)。
 const TREE_BUF: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)

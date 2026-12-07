@@ -1,7 +1,7 @@
 # TODO の SPA が使う DOM・localStorage・fetch の部分集合 (修正プラン 5-3 段 3)。
 # 生成: cd apps/todo_spa && ksn bindgen bindgen/dom.bindgen
 module todo_spa.dom
-ksnl src/todo_spa/dom.ksnl
+ksn src/todo_spa/dom.ksn
 js web/dom.mjs
 op body
 op by_id

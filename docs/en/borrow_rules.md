@@ -8,13 +8,13 @@ Each rule has the following structure.
 
 1. **Statement** — states the rule in one sentence.
 2. **Why** — why the rule is needed.
-3. **Accepted program** — an example that passes `ksn check` (file `docs/borrow_rules/K#_ok.ksnl`).
-4. **Rejected program** — an example that `ksn check` rejects, with the exact diagnostic code and message it prints (file `docs/borrow_rules/K#_ng.ksnl`).
+3. **Accepted program** — an example that passes `ksn check` (file `docs/borrow_rules/K#_ok.ksn`).
+4. **Rejected program** — an example that `ksn check` rejects, with the exact diagnostic code and message it prints (file `docs/borrow_rules/K#_ng.ksn`).
 5. **Fix** — how to repair the rejected example.
 
-Every example was verified with `ksn check` using the `ksn` of that time (`stage0/target/release/ksn`). Each example and its expected diagnostic is verified automatically by `docs/borrow_rules/check.py`, and `python3 -I check.py` passes in full. Comments cannot be written in `.ksnl`, so notes are placed in the text.
+Every example was verified with `ksn check` using the `ksn` of that time (`stage0/target/release/ksn`). Each example and its expected diagnostic is verified automatically by `docs/borrow_rules/check.py`, and `python3 -I check.py` passes in full. Comments cannot be written in `.ksn`, so notes are placed in the text.
 
-Note: `alloc.arena.Arena<T, A>` / `alloc.arena.Handle<T>` (an arena plus generation-tagged handles, D1 of `docs/design/設計_共有の取っ手.md`) are implemented in the stdlib (`spec/stdlib/alloc/arena.ksnl` + `.sig`). In the verified samples of this document, the form "hold an index (a position) and pass the source data as a function argument" is used as the alternative to putting references in fields. An arena plus handles can be used with the same style (`Handle<T>` is `Copy` and can go in fields and in a `Vec`).
+Note: `alloc.arena.Arena<T, A>` / `alloc.arena.Handle<T>` (an arena plus generation-tagged handles, D1 of `docs/design/設計_共有の取っ手.md`) are implemented in the stdlib (`spec/stdlib/alloc/arena.ksn` + `.sig`). In the verified samples of this document, the form "hold an index (a position) and pass the source data as a function argument" is used as the alternative to putting references in fields. An arena plus handles can be used with the same style (`Handle<T>` is `Copy` and can go in fields and in a `Vec`).
 
 ## K1 Distinguishing `Copy`, move and linear
 
@@ -22,7 +22,7 @@ Note: `alloc.arena.Arena<T, A>` / `alloc.arena.Handle<T>` (an arena plus generat
 
 **Why.** To manage resources without a GC, it must be statically determined uniquely who destroys a value and when. A `Copy` value is duplicated and can be used any number of times, while a non-`Copy` value has its ownership transferred.
 
-**Accepted program** (`docs/borrow_rules/K1_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K1_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -36,9 +36,9 @@ end t.pair
 
 `7u32` is `Copy`, so `x` can be used twice.
 
-**Rejected program** (`docs/borrow_rules/K1_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K1_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s)
@@ -48,7 +48,7 @@ end t.main
 
 `String` is non-`Copy` (non-linear), so the second `core.mem.drop(s)`, after ownership was transferred by `core.mem.drop(s)`, gives the following in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s` (moved at line 3)
 ```
 
@@ -62,7 +62,7 @@ E3002: use of moved value `s` (moved at line 3)
 
 **Why.** Linearity represents resources whose cleanup must not be missed, such as files, sockets and transactions, so it guarantees that cleanup happens exactly once on every path.
 
-**Accepted program** (`docs/borrow_rules/K2_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K2_ok.ksn`):
 
 ```
 type t.L linear pub
@@ -91,9 +91,9 @@ end t.peek
 
 It borrows with `peek` and then consumes with `eat`, so it is handled exactly once on every path.
 
-**Rejected program** (`docs/borrow_rules/K2_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K2_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.L linear pub
     v: u32
 end t.L
@@ -110,7 +110,7 @@ end t.main
 
 `l` is only borrowed and leaves the scope without being consumed, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3003: linear value `l` is never consumed when its scope ends
 ```
 
@@ -124,7 +124,7 @@ E3003: linear value `l` is never consumed when its scope ends
 
 **Why.** Accessing a moved value would refer to freed memory and break memory safety.
 
-**Accepted program** (`docs/borrow_rules/K3_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K3_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -137,9 +137,9 @@ end t.main
 
 After using it with `s.len()`, `s` is `drop`ped exactly once.
 
-**Rejected program** (`docs/borrow_rules/K3_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K3_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s)
@@ -150,7 +150,7 @@ end t.main
 
 `s.len()` after `core.mem.drop(s)` touches the moved `s`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s` (moved at line 3)
 ```
 
@@ -164,7 +164,7 @@ E3002: use of moved value `s` (moved at line 3)
 
 **Why.** A reference has a valid range (a region), and storing it in a data structure for a long time creates a dangling reference. By making references second-class values, this class of bugs is prevented by type checking.
 
-**Accepted program** (`docs/borrow_rules/K4_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K4_ok.ksn`):
 
 ```
 type t.Parser
@@ -193,9 +193,9 @@ end t.next
 
 It holds no reference in a field, only `pos` (an index), and passes the source data `src` as an argument each time. `alloc.arena.Handle<T>` follows the same policy (index-based).
 
-**Rejected program** (`docs/borrow_rules/K4_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K4_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.H['a]
     r: &'a alloc.string.String
 end t.H
@@ -206,7 +206,7 @@ end t.main
 
 The `type` has a lifetime parameter and the field is `&'a String`, so in `ksn check` (both are E3060):
 
-```ksnl fragment
+```ksn fragment
 E3060: t.H: a type cannot declare a lifetime parameter (references are second-class values); hold a position index and pass the source data as an argument instead
 E3060: t.H: a field or variant payload cannot hold a reference (references are second-class values); hold an index or an owned value, and pass the source data as an argument
 ```
@@ -221,7 +221,7 @@ E3060: t.H: a field or variant payload cannot hold a reference (references are s
 
 **Why.** A mutable borrow means exclusive access to the place, and coexisting with a shared borrow, or two mutable borrows, leads to data races and overlooked destructive changes.
 
-**Accepted program** (`docs/borrow_rules/K5_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K5_ok.ksn`):
 
 ```
 fn t.a_two(a: &mut u32, b: &mut u32) -> () uses [] panics never
@@ -241,9 +241,9 @@ fn t.main() -> () uses [] panics never
 end t.main
 ```
 
-**Rejected program** (`docs/borrow_rules/K5_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K5_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.a_two(a: &mut u32, b: &mut u32) -> () uses [] panics never
     *a = 1u32
     *b = 2u32
@@ -262,7 +262,7 @@ end t.main
 
 Two `&mut` are passed for the same `x`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3010: cannot use `x` while it is mutably borrowed by an earlier operand of the same expression
 ```
 
@@ -276,7 +276,7 @@ E3010: cannot use `x` while it is mutably borrowed by an earlier operand of the 
 
 **Why.** Kasane's borrow checking is close to NLL (non-lexical lifetimes) and does not extend borrows longer than necessary. This lets safe code such as "a move right after a borrow" pass, while rejecting a move during a borrow.
 
-**Accepted program** (`docs/borrow_rules/K6_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K6_ok.ksn`):
 
 ```
 type t.S
@@ -318,9 +318,9 @@ end t.peek
 
 The use of `r = &x.name` ends at `peek`, and only then is `x.other` (a different field) moved, so it passes.
 
-**Rejected program** (`docs/borrow_rules/K6_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K6_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.consume(s: alloc.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
@@ -347,7 +347,7 @@ end t.peek
 
 After `r = &s`, `s` is moved by `t.consume(s)`, and `r` is used afterwards, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3010: cannot move `s` while it is borrowed by `r`
 ```
 
@@ -361,7 +361,7 @@ E3010: cannot move `s` while it is borrowed by `r`
 
 **Why.** The region of an elided reference is "fresh for every call and unrelated to the others", so returning one carelessly would return a reference that is invalid after the call ends.
 
-**Accepted program** (`docs/borrow_rules/K7_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K7_ok.ksn`):
 
 ```
 type t.S
@@ -383,9 +383,9 @@ end t.main
 
 It returns `&u32` from `self: &t.S`, so by elision rule (b) the elided form is the canonical form.
 
-**Rejected program** (`docs/borrow_rules/K7_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K7_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.bad(x: &u32) -> &u32 uses [] panics never
     &((*x).wrapping_add(1u32))
 end t.bad
@@ -399,7 +399,7 @@ end t.main
 
 `(*x).wrapping_add(1u32)` is a temporary produced by evaluating an expression, and returning a reference to it would dangle after the temporary is dropped at the end of the statement, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3030: returns a reference to a temporary value, which does not live long enough
 ```
 
@@ -413,7 +413,7 @@ E3030: returns a reference to a temporary value, which does not live long enough
 
 **Why.** Destructuring through a reference does not transfer ownership and keeps the original borrow. This is so that a linear value can be only "peeked at" while ownership can still be consumed later as usual.
 
-**Accepted program** (`docs/borrow_rules/K8_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K8_ok.ksn`):
 
 ```
 type t.Pt
@@ -463,9 +463,9 @@ fn t.rd(v: &u32) -> u32 uses [] panics never
 end t.rd
 ```
 
-**Rejected program** (`docs/borrow_rules/K8_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K8_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.S
     v: alloc.string.String
 end t.S
@@ -484,7 +484,7 @@ end t.main
 
 In `match &s { t.S { v: v } => .. }`, `v` is `&alloc.string.String`, and `*v` would be a move out from behind a shared reference, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3002: cannot move out of `*v`: it is behind a reference and its type is not Copy; borrow it with `&*v` or call `.clone()`
 ```
 
@@ -498,7 +498,7 @@ E3002: cannot move out of `*v`: it is behind a reference and its type is not Cop
 
 **Why.** Stating captures explicitly makes clear which outer variables are enclosed, and prevents borrow conflicts and wrong moves of linear values. Treating `&a` implicitly as `T` would be a mistake in the level of references (E2023).
 
-**Accepted program** (`docs/borrow_rules/K9_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K9_ok.ksn`):
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -519,9 +519,9 @@ end t.main
 
 With `capture [&k]`, `k` becomes `&u64`, so the value is taken out with `*k`.
 
-**Rejected program** (`docs/borrow_rules/K9_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K9_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.S
     n: u32
 end t.S
@@ -542,7 +542,7 @@ end t.main
 
 With `capture [move s]`, ownership of `s` moves into the closure, and the later `s.n` touches the moved `s`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s.n` (moved `s` at line 7)
 ```
 
@@ -556,7 +556,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 
 **Why.** A value moved between threads has an indeterminate lifetime, and crossing a local borrow would leave a dangling reference after the stack frame disappears. `'static` plus `Send` prevents this statically.
 
-**Accepted program** (`docs/borrow_rules/K10_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K10_ok.ksn`):
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
@@ -582,9 +582,9 @@ end t.worker
 
 With `capture []`, no outer local variable is captured, and only the `'static` function `t.worker` is called.
 
-**Rejected program** (`docs/borrow_rules/K10_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K10_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> Result<std.thread.JoinHandle<usize, std.alloc.System>, std.thread.SpawnError<F>> uses [alloc, thread, E] panics P
     std.thread.spawn(std.alloc.SYSTEM, f)
 end t.go
@@ -619,7 +619,7 @@ end t.start
 
 `capture [&s]` takes in a borrow of the local `s`, but `s` is not `'static`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E2037: the argument `f` of `t.go` (a `'static` bound) must be 'static, but the value may hold a borrow of a local (5.5)
 ```
 
@@ -633,7 +633,7 @@ E2037: the argument `f` of `t.go` (a `'static` bound) must be 'static, but the v
 
 **Why.** The state of a task is saved and restored at a suspension point, so a borrow that crosses a suspension may dangle after the frame it was saved in becomes invalid.
 
-**Accepted program** (`docs/borrow_rules/K11_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K11_ok.ksn`):
 
 ```
 fn t.main() -> () uses [suspend] panics never
@@ -647,9 +647,9 @@ end t.main
 
 The last use of `r` is `*r = 2u32`, and the borrow ends before `yield_now()`.
 
-**Rejected program** (`docs/borrow_rules/K11_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K11_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [suspend] panics never
     let mut x = 1u32
     let r = &mut x
@@ -660,7 +660,7 @@ end t.main
 
 `r` (a borrow of `x`) is used after `yield_now()` (a suspension point), so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3050: cannot hold a borrow of `x` across a suspension point: `r` is used after the call that may suspend
 ```
 
@@ -674,7 +674,7 @@ E3050: cannot hold a borrow of `x` across a suspension point: `r` is used after 
 
 **Why.** If you declare widely and add side effects later, you could slip past the public signatures and effects that the dependency lock records.
 
-**Accepted program** (`docs/borrow_rules/K12_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K12_ok.ksn`):
 
 ```
 fn t.log() -> Result<(), std.io.Error> uses [io.console.out] panics never
@@ -692,9 +692,9 @@ fn t.sum(a: u8, b: u8) -> u8 uses [] panics may
 end t.sum
 ```
 
-**Rejected program** (`docs/borrow_rules/K12_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K12_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let f = fn() -> () capture [] {
         t.say()
@@ -709,7 +709,7 @@ end t.say
 
 `t.say()` has the effect `io.console.out`, but `t.main` declares `uses []`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E4001: f uses effect `io.console.out` not declared by the caller
 ```
 
@@ -723,7 +723,7 @@ E4001: f uses effect `io.console.out` not declared by the caller
 
 **Why.** To avoid scattering unsafe operations over the whole language, and to limit what must be audited and reviewed to clearly identified modules.
 
-**Accepted program** (`docs/borrow_rules/K13_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K13_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -733,9 +733,9 @@ end t.main
 
 It uses only safe operations.
 
-**Rejected program** (`docs/borrow_rules/K13_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K13_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -745,7 +745,7 @@ end t.main
 
 The `extern` declaration is in a module that is not listed in `[unsafe] modules`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [unsafe] modules
 ```
 
@@ -759,9 +759,9 @@ E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [un
 
 **Why.** If raw pointers and FFI functions were passed around as values, the safety contract of the call (a direct call inside an `unsafe` block) could be bypassed.
 
-**Accepted program** (`docs/borrow_rules/K14_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K14_ok.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
@@ -774,9 +774,9 @@ end t.main
 
 Write `[unsafe] modules = ["t"]` in `kasane.toml`, and call it directly inside an `unsafe` block.
 
-**Rejected program** (`docs/borrow_rules/K14_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K14_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
@@ -787,7 +787,7 @@ end t.main
 
 It tries to bind `t.getpid` as a value, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E5003: the external or raw-pointer function `t.getpid` cannot be used as a value (it can only be called directly, e.g. `t.getpid(..)`)
 ```
 
@@ -801,9 +801,9 @@ E5003: the external or raw-pointer function `t.getpid` cannot be used as a value
 
 **Why.** To clean up a linear resource such as a file or socket exactly once at every exit (including `?`/`return`/`break`/`continue`), preventing double destruction and leaks.
 
-**Accepted program** (`docs/borrow_rules/K15_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K15_ok.ksn`):
 
-```ksnl fragment
+```ksn fragment
 enum t.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
     Io(std.io.Error)
     Alloc(alloc.alloc.AllocError)
@@ -818,9 +818,9 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out, io.fs.read, io.f
 end t.main
 ```
 
-**Rejected program** (`docs/borrow_rules/K15_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K15_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.Res linear
     id: u32
     tag: u32
@@ -845,7 +845,7 @@ end t.main
 
 The `with` body does `r.shut()` and moves `r`, but the `close` expression `r.shut()` consumes `r`, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E3040: `r` cannot be moved or reassigned in the `with` body; the `close` expression consumes it (4.4)
 ```
 
@@ -859,7 +859,7 @@ E3040: `r` cannot be moved or reassigned in the `with` body; the `close` express
 
 **Why.** To prevent double `drop`s and make the destruction of linear resources traceable in the single place `core.mem.drop`.
 
-**Accepted program** (`docs/borrow_rules/K16_ok.ksnl`):
+**Accepted program** (`docs/borrow_rules/K16_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -868,9 +868,9 @@ fn t.main() -> () uses [] panics never
 end t.main
 ```
 
-**Rejected program** (`docs/borrow_rules/K16_ng.ksnl`):
+**Rejected program** (`docs/borrow_rules/K16_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.L derive [Copy] linear pub
     v: u32
 end t.L
@@ -881,7 +881,7 @@ end t.main
 
 `derive [Copy]` is attached to a `linear` type, so in `ksn check`:
 
-```ksnl fragment
+```ksn fragment
 E2032: linear type t.L must not derive Copy
 ```
 
@@ -891,7 +891,7 @@ E2032: linear type t.L must not derive Copy
 
 ## How the examples are verified
 
-`docs/borrow_rules/check.py` uses only the Python 3 standard library and runs with `python3 -I check.py`. For each `<rule>_{ok,ng}.ksnl`, it assembles a temporary package (`kasane.toml` / `kasane.lock` / `src/t.ksnl`), runs `ksn check --json`, and asserts that the result matches the first line of `.expect` (`ok` or a diagnostic code). For K14 (which needs an `unsafe` module), the second line of `.expect` holds `unsafe`, and `[unsafe] modules = ["t"]` is added to that package.
+`docs/borrow_rules/check.py` uses only the Python 3 standard library and runs with `python3 -I check.py`. For each `<rule>_{ok,ng}.ksn`, it assembles a temporary package (`kasane.toml` / `kasane.lock` / `src/t.ksn`), runs `ksn check --json`, and asserts that the result matches the first line of `.expect` (`ok` or a diagnostic code). For K14 (which needs an `unsafe` module), the second line of `.expect` holds `unsafe`, and `[unsafe] modules = ["t"]` is added to that package.
 
 ```bash
 python3 -I check.py

@@ -255,7 +255,7 @@ fn d3_fix_and_canon_rows_are_e9041_with_the_rewrite() {
             assert_eq!(rc, Some(1), "{}: {}", name, out);
             let e = out.lines().find(|l| l.contains("\"code\": \"E9041\"")).unwrap_or_else(|| panic!("{}: E9041 が出ない: {}", name, out));
             assert!(e.contains("\"fatal\": true") && e.contains(to) && e.contains(&format!("\"d3_class\": \"{}\"", class)), "{}: {}", name, e);
-            assert!(e.contains("\"file\": \"src/t.ksnl\""), "{}: {}", name, e);
+            assert!(e.contains("\"file\": \"src/t.ksn\""), "{}: {}", name, e);
         }
         // `--borrowck` の値で出たり消えたりしない。
         for bc in ["ast", "kir"] {
@@ -313,9 +313,9 @@ fn d3_forms_in_a_dependency_are_not_errors() {
     std::fs::write(root.join("dep/kasane.toml"), "[package]\nname = \"d3dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
     std::fs::write(root.join("dep/kasane.lock"), "version = 1\n").unwrap();
     let dep = D3_UNWRAP_OR.split("fn t.main").next().unwrap().replace("t.f", "d3dep.f").replace("panics never\n", "panics never pub\n");
-    std::fs::write(root.join("dep/src/d3dep.ksnl"), dep.trim_end().to_string() + "\n").unwrap();
+    std::fs::write(root.join("dep/src/d3dep.ksn"), dep.trim_end().to_string() + "\n").unwrap();
     std::fs::write(root.join("app/kasane.toml"), "[package]\nname = \"d3app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\nd3dep = { path = \"../dep\" }\n").unwrap();
-    std::fs::write(root.join("app/src/t.ksnl"), "fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    let _n = d3dep.f(None)\n    Ok(())\nend t.main\n").unwrap();
+    std::fs::write(root.join("app/src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    let _n = d3dep.f(None)\n    Ok(())\nend t.main\n").unwrap();
     let app = Tmp(root.join("app"));
     let _ = run(&["fmt"], &app.0);
     let _ = first::update(&|a: &[&str]| run(a, &app.0));
@@ -351,7 +351,7 @@ fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
         let want = outs.iter().find(|o| o.0 == name).unwrap().1;
         assert_eq!((before.status.code(), text(&before.stdout).as_str()), (Some(0), want), "{}: {}", name, text(&before.stderr));
         let (_, out) = d3_run(&["fix"], &t, &[]);
-        let now = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let now = std::fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert_eq!(now != src, fixed, "{}: {}\n{}", name, out, now);
         let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
         if !fixed {

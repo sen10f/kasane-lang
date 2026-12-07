@@ -176,7 +176,7 @@ def make_pkg(work, src):
         shutil.rmtree(d)
     (d / "src").mkdir(parents=True)
     (d / "kasane.toml").write_text(TOML)
-    shutil.copy(src, d / "src" / "t.ksnl")
+    shutil.copy(src, d / "src" / "t.ksn")
     return d
 
 
@@ -216,7 +216,7 @@ def one_build(work, src):
 def cmd_build(args):
     work = pathlib.Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    names = sorted(LINEAR_OK.glob("*.ksnl"))
+    names = sorted(LINEAR_OK.glob("*.ksn"))
     if args.limit:
         names = names[: args.limit]
     res = []

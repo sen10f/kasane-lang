@@ -43,7 +43,7 @@ fn fix_rewrites_only_proven_wrapping() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let out = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let out = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(out.contains("xs.len() - 1usize"), "{}", out);
     assert!(out.contains("x - 3u32"), "{}", out);
     assert!(out.contains("i = i + 1usize"), "{}", out);

@@ -298,7 +298,7 @@ fn interp_pkg(name: &str) -> (Tmp, String) {
         .expect("spawn mingw gcc");
     assert!(o.status.success(), "{}: {}", MINGW_CC, text(&o.stderr));
     let win_src = gen_ksn().replace("LIB:", "interp:");
-    fs::write(t.0.join("src").join("t.ksnl"), &win_src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), &win_src).unwrap();
     t.fmt();
     (t, win_src)
 }

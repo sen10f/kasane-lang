@@ -1924,7 +1924,7 @@ fn kir_mut_borrow_of_owning_elems_out_of_range_panics_like_tree_walker() {
     }
 }
 
-const KIR_WITH_FNS: &str = include_str!("data/kir_with_fns.ksnl");
+const KIR_WITH_FNS: &str = include_str!("data/kir_with_fns.ksn");
 
 #[test]
 fn kir_with_exits_match_tree_walker() {
@@ -2617,7 +2617,7 @@ end t.differs
     assert_eq!(text(&k.stderr).trim(), "panic: assertion failed: left: \"ab\", right: \"ac\"", "kir differs");
 }
 
-/// コピーできる集成体の要素を添字で読む形 (`tests/data/linear_ok/index_field_copy.ksnl` の `a[0usize].x`)。
+/// コピーできる集成体の要素を添字で読む形 (`tests/data/linear_ok/index_field_copy.ksn` の `a[0usize].x`)。
 /// 要素の値を読んでフィールドを取る・値として束縛する・関数の引数に渡す・入れ子のフィールド・`&Vec` 越し・ローカルの `Vec`・`for` の中で読む。
 const KIR_COPY_ELEM_FNS: &str = r#"type t.Point derive [Debug, Clone, Copy] pub
     x: u32
@@ -2743,8 +2743,8 @@ fn ast_borrow_rejects(dir: &Path) -> bool {
     codes(&text(&run(&["check", "--json"], dir).stdout)).iter().any(|c| c == "E3010" || c == "E3030")
 }
 
-fn sorted_ksnl(sub: &str) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sub)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "ksnl")).collect();
+fn sorted_ksn(sub: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sub)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "ksn")).collect();
     v.sort();
     v
 }
@@ -2754,7 +2754,7 @@ fn sorted_ksnl(sub: &str) -> Vec<PathBuf> {
 fn kir_borrowck_has_no_false_positives() {
     let mut fps = vec![];
     let (mut checked, mut unknown) = (0, 0);
-    let ok_files = sorted_ksnl("linear_ok");
+    let ok_files = sorted_ksn("linear_ok");
     let ok_res = par_map(&ok_files, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("kirbc_ok_{}", stem), &fs::read_to_string(p).unwrap());
@@ -2768,7 +2768,7 @@ fn kir_borrowck_has_no_false_positives() {
         }
     }
     let bench = root().join("bench").join("tasks");
-    let mut refs: Vec<PathBuf> = fs::read_dir(&bench).unwrap().map(|e| e.unwrap().path().join("reference.ksnl")).filter(|p| p.exists()).collect();
+    let mut refs: Vec<PathBuf> = fs::read_dir(&bench).unwrap().map(|e| e.unwrap().path().join("reference.ksn")).filter(|p| p.exists()).collect();
     refs.sort();
     for p in refs {
         let name = p.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
@@ -2811,7 +2811,7 @@ fn kir_borrowck_has_no_false_positives() {
 fn kir_borrowck_agreement_on_unsound_does_not_drop() {
     let (mut checked, mut agree, mut kir_reject, mut unknown) = (0, 0, 0, 0);
     let mut mism = vec![];
-    let files = sorted_ksnl("unsound");
+    let files = sorted_ksn("unsound");
     let results = par_map(&files, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("kirbc_{}", stem), &fs::read_to_string(p).unwrap());
@@ -2932,7 +2932,7 @@ fn kir_borrowck_loop_carried_local_and_container_element_have_no_false_positive(
 #[test]
 fn kir_borrowck_stage2_catches_scope_and_move_cases() {
     for stem in ["borrow_then_consume_use_later", "borrow_then_branch_consume", "d05_block_value_borrow_escape", "temp_as_str_bound", "temp_method_owned_as_str", "d06_temporary_borrow", "d08_move_receiver_while_field_borrowed"] {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound").join(format!("{}.ksnl", stem));
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound").join(format!("{}.ksn", stem));
         let t = Tmp::new(&format!("kirbc2_{}", stem), &fs::read_to_string(&p).unwrap());
         let c = kir_bc(&t.0).unwrap_or_else(|| panic!("{} must be lowerable", stem));
         assert!(!c.is_empty(), "{} must be rejected by the KIR borrowck", stem);
@@ -2952,10 +2952,10 @@ fn kir_own_linearity_agreement_floor() {
     }
     let lin = |cs: &[String]| cs.iter().any(|c| c == "E3002" || c == "E3003");
     // 既定の `kir` は線形性を出さない。
-    let t = Tmp::new("kirown_default", &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/move_in_loop.ksnl")).unwrap());
+    let t = Tmp::new("kirown_default", &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/move_in_loop.ksn")).unwrap());
     assert!(!kir_bc(&t.0).unwrap_or_default().iter().any(|c| c == "E3002" || c == "E3003"));
     let (mut checked, mut agree, mut kir_reject) = (0, 0, 0);
-    let uns = sorted_ksnl("unsound");
+    let uns = sorted_ksn("unsound");
     let uns_res = par_map(&uns, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("kirown_{}", stem), &fs::read_to_string(p).unwrap());
@@ -2975,11 +2975,11 @@ fn kir_own_linearity_agreement_floor() {
     let mut fps = vec![];
     let mut ok_checked = 0;
     let mut jobs: Vec<(String, PathBuf, bool)> = vec![];
-    for p in sorted_ksnl("linear_ok") {
+    for p in sorted_ksn("linear_ok") {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         jobs.push((format!("linear_ok/{}", stem), p, true));
     }
-    let mut refs: Vec<PathBuf> = fs::read_dir(root().join("bench").join("tasks")).unwrap().map(|e| e.unwrap().path().join("reference.ksnl")).filter(|p| p.exists()).collect();
+    let mut refs: Vec<PathBuf> = fs::read_dir(root().join("bench").join("tasks")).unwrap().map(|e| e.unwrap().path().join("reference.ksn")).filter(|p| p.exists()).collect();
     refs.sort();
     for p in refs {
         let name = p.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
@@ -3017,7 +3017,7 @@ fn kir_own_linearity_agreement_floor() {
     assert!(ok_checked >= 205, "only {} correct programs were checked by the KIR linearity", ok_checked);
 }
 
-/// G11 (段 1c の H2): 台帳の `[handles].linear` の型ごとに、`self` を値で受けるメソッドを spec/stdlib/std の .sig と .ksnl から並べ、
+/// G11 (段 1c の H2): 台帳の `[handles].linear` の型ごとに、`self` を値で受けるメソッドを spec/stdlib/std の .sig と .ksn から並べ、
 /// どれも KIR の所有の注釈で消費になることを確かめる。手本が無いメソッドがあれば落ちる (.sig に足したらここにも足す)。
 /// 各手本は 1 回の消費で `kir-borrowck: checked` (E3002・E3003 なし)、2 回の消費の写しで E3002 になる。
 #[test]
@@ -3028,7 +3028,7 @@ fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
     assert!(linear.len() >= 11, "{:?}", linear);
     let mut methods: Vec<String> = vec![];
     let std_dir = root().join("spec/stdlib/std");
-    let mut files: Vec<PathBuf> = fs::read_dir(&std_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "sig" || x == "ksnl")).collect();
+    let mut files: Vec<PathBuf> = fs::read_dir(&std_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "sig" || x == "ksn")).collect();
     files.sort();
     for p in files {
         for l in fs::read_to_string(&p).unwrap().lines() {
@@ -3104,12 +3104,12 @@ fn kir_own_linear_corpus_disagreement_floor() {
         text(&o.stderr).lines().find_map(|l| l.strip_prefix("kir-borrowck: checked").map(|r| r.split_whitespace().flat_map(|w| w.split(',')).filter(|c| !c.is_empty()).map(String::from).collect()))
     }
     let lin = |cs: &[String]| cs.iter().any(|c| c == "E3002" || c == "E3003");
-    let mut files: Vec<(String, PathBuf)> = sorted_ksnl("unsound")
+    let mut files: Vec<(String, PathBuf)> = sorted_ksn("unsound")
         .into_iter()
         .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("linear_"))
         .map(|p| (format!("unsound/{}", p.file_stem().unwrap().to_string_lossy()), p))
         .collect();
-    files.extend(sorted_ksnl("linear_ok").into_iter().map(|p| (format!("linear_ok/{}", p.file_stem().unwrap().to_string_lossy()), p)));
+    files.extend(sorted_ksn("linear_ok").into_iter().map(|p| (format!("linear_ok/{}", p.file_stem().unwrap().to_string_lossy()), p)));
     let res = par_map(&files, |(label, p)| {
         let t = Tmp::new(&format!("kirown_dis_{}", label.replace('/', "_")), &fs::read_to_string(p).unwrap());
         own_codes(&t.0).map(|k| (lin(&k), lin(&codes(&text(&run(&["check", "--json"], &t.0).stdout)))))
@@ -3154,7 +3154,7 @@ fn kir_only_rejects_floor() {
         let o = run_with_env(&["check", "--json"], dir, &[("KSN_BORROWCK", "kir-only"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
         codes(&text(&o.stdout)).iter().any(|c| matches!(c.as_str(), "E3010" | "E3030" | "E3002" | "E3003"))
     }
-    let expected_files: Vec<PathBuf> = sorted_ksnl("unsound")
+    let expected_files: Vec<PathBuf> = sorted_ksn("unsound")
         .into_iter()
         .filter(|p| expect_entries(p).iter().any(|(k, v)| k == "expect" && ["E3010", "E3030", "E3002", "E3003"].iter().any(|c| v.contains(c))))
         .collect();
@@ -3168,7 +3168,7 @@ fn kir_only_rejects_floor() {
     .filter(|b| *b)
     .count();
     let mut fps = vec![];
-    let ok_files = sorted_ksnl("linear_ok");
+    let ok_files = sorted_ksn("linear_ok");
     let ok_res = par_map(&ok_files, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("kironly_ok_{}", stem), &fs::read_to_string(p).unwrap());
@@ -3179,7 +3179,7 @@ fn kir_only_rejects_floor() {
             fps.push(format!("linear_ok/{}", stem));
         }
     }
-    let mut refs: Vec<PathBuf> = fs::read_dir(root().join("bench").join("tasks")).unwrap().map(|e| e.unwrap().path().join("reference.ksnl")).filter(|p| p.exists()).collect();
+    let mut refs: Vec<PathBuf> = fs::read_dir(root().join("bench").join("tasks")).unwrap().map(|e| e.unwrap().path().join("reference.ksn")).filter(|p| p.exists()).collect();
     refs.sort();
     for p in refs {
         let name = p.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();

@@ -10,20 +10,20 @@
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/parse.ksnl` | 255 | 入口: 引数のファイルを読み、要約を出す。単体テスト 3 本 |
-| `src/parse/err.ksnl` | 58 | エラー型 `Syntax(行, バイト位置, 符号, 期待)`・メッセージ |
-| `src/parse/tok.ksnl` | 240 | トークン型・予約語/記号の符号表 (語表の文字列を `split` して引く) |
-| `src/parse/lex.ksnl` | 406 | 字句解析 (Rust 版 `lexer.rs` と同じ規則: 改行の抑止、`.` 始まりの継続行、負リテラル、文字とライフタイムの区別) |
-| `src/parse/ast.ksnl` | 335 | AST: ノードの配列 (`Node{kind,tok,a..f}`)。子は添字、可変長の子は `links` に並べた `List` ノード |
-| `src/parse/cur.ksnl` | 189 | 構文解析器の状態 `P{ast,depth,pos,toks}` と、先読み・期待・FQN・入れ子の深さ制限 |
-| `src/parse/ty.ksnl` | 385 | 型・型引数・効果集合・ジェネリクス・fn ヘッダの属性 |
-| `src/parse/pat.ksnl` | 138 | リテラルとパターン |
-| `src/parse/expr.ksnl` | 516 | 式・文・ブロック・`if`/`match`/`for`/`while`/`loop`/`with`/クロージャ/構造体リテラル |
-| `src/parse/def.ksnl` | 326 | 定義 (`import const static extern type enum trait impl fn test`)、`end FQN` の照合、`.sig` |
+| `src/parse.ksn` | 255 | 入口: 引数のファイルを読み、要約を出す。単体テスト 3 本 |
+| `src/parse/err.ksn` | 58 | エラー型 `Syntax(行, バイト位置, 符号, 期待)`・メッセージ |
+| `src/parse/tok.ksn` | 240 | トークン型・予約語/記号の符号表 (語表の文字列を `split` して引く) |
+| `src/parse/lex.ksn` | 406 | 字句解析 (Rust 版 `lexer.rs` と同じ規則: 改行の抑止、`.` 始まりの継続行、負リテラル、文字とライフタイムの区別) |
+| `src/parse/ast.ksn` | 335 | AST: ノードの配列 (`Node{kind,tok,a..f}`)。子は添字、可変長の子は `links` に並べた `List` ノード |
+| `src/parse/cur.ksn` | 189 | 構文解析器の状態 `P{ast,depth,pos,toks}` と、先読み・期待・FQN・入れ子の深さ制限 |
+| `src/parse/ty.ksn` | 385 | 型・型引数・効果集合・ジェネリクス・fn ヘッダの属性 |
+| `src/parse/pat.ksn` | 138 | リテラルとパターン |
+| `src/parse/expr.ksn` | 516 | 式・文・ブロック・`if`/`match`/`for`/`while`/`loop`/`with`/クロージャ/構造体リテラル |
+| `src/parse/def.ksn` | 326 | 定義 (`import const static extern type enum trait impl fn test`)、`end FQN` の照合、`.sig` |
 | **Kasane 合計** | **2,848** | 154 関数。`panics may` は 0 (全部 `panics never`)。ただし本体の `+ - * /` と添字は使えず `wrapping_*` と `get` |
 | `rust_summary.py` | 96 | Rust 版の要約 (`ksn defs` + `headers` + `bodies`) |
 | `compare.py` | 250 | 比較・時間測定 |
-| `broken/*.ksnl` | 20 本 | わざと壊した入力と `expected.txt` (正しいエラー行) |
+| `broken/*.ksn` | 20 本 | わざと壊した入力と `expected.txt` (正しいエラー行) |
 
 `selfhost/probes/` は 6 章の不足を確かめた小さなパッケージ 5 つ (`hashmap` `strmatch` `boxtree` `btree` `vecstr`)。
 
@@ -48,12 +48,12 @@ Rust 版に「全体を構文解析して要約を出す」コマンドはない
 
 ## 3. 正しさ
 
-対象: `examples/*/src/**/*.ksnl` 27、`spec/stdlib/**/*.ksnl` 9、`stage0/tests/data/linear_ok/*.ksnl` 105、`bench/tasks/*/reference.ksnl` 19、`stage0/tests/data/unsound/*.ksnl` 304 (合計 464 ファイル、14,628 行、397,001 バイト、AST ノード 65,737)。
+対象: `examples/*/src/**/*.ksn` 27、`spec/stdlib/**/*.ksn` 9、`stage0/tests/data/linear_ok/*.ksn` 105、`bench/tasks/*/reference.ksn` 19、`stage0/tests/data/unsound/*.ksn` 304 (合計 464 ファイル、14,628 行、397,001 バイト、AST ノード 65,737)。
 
 | グループ | 全体 | エラーなしで通った | Rust 版が通った | 定義一覧が一致 | 本体のノード種別の個数が一致 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | examples | 27 | 27 | 27 | 27 | 27 |
-| stdlib (.ksnl) | 9 | 9 | 9 | 9 | 9 |
+| stdlib (.ksn) | 9 | 9 | 9 | 9 | 9 |
 | linear_ok | 105 | 105 | 105 | 105 | 105 |
 | bench 参照解 | 19 | 19 | 19 | 19 | 19 |
 | unsound | 304 | 304 | 304 | 304 | 304 |
@@ -74,7 +74,7 @@ Rust 版に「全体を構文解析して要約を出す」コマンドはない
 | Rust 版もエラーにして、行番号が違う | 7 |
 | Rust 版は通してしまう | 1 (`toplevel_junk`: 行頭が予約語でない行を `ksn defs` が読み飛ばす) |
 
-行番号が違う 7 件のうち 5 件 (`bad_char` `bad_escape` `tab` `unexpected_char` `unterminated_string`) は、Rust 版の字句エラーの行が**本体の中での相対行** (本体を別に字句解析するため。例: 2 行目の誤りを 1 と報告) で、こちらが正しい。`bad_enum` は Rust 版が位置なし (`0:0`)。`missing_end` は Rust 版が `end` の名前不一致 (6 行目) として報告し、こちらは `end` が無いまま次の `fn` に入った場所 (4 行目) を報告する。エラーには桁と期待したトークンも付く (例: `missing_paren.ksnl:2:19: expected ')'`)。
+行番号が違う 7 件のうち 5 件 (`bad_char` `bad_escape` `tab` `unexpected_char` `unterminated_string`) は、Rust 版の字句エラーの行が**本体の中での相対行** (本体を別に字句解析するため。例: 2 行目の誤りを 1 と報告) で、こちらが正しい。`bad_enum` は Rust 版が位置なし (`0:0`)。`missing_end` は Rust 版が `end` の名前不一致 (6 行目) として報告し、こちらは `end` が無いまま次の `fn` に入った場所 (4 行目) を報告する。エラーには桁と期待したトークンも付く (例: `missing_paren.ksn:2:19: expected ')'`)。
 
 ## 4. 実行 (診断・整形・テスト・実行・ビルド)
 
@@ -120,9 +120,9 @@ Rust 版に「全体を構文解析して要約を出す」コマンドはない
 1. **外部コマンドの実行がない** (署名: `std.process` は `exit` と `abort` だけ)。コンパイラが生成した IR を `clang`/`ld` に渡せないので、ドライバを Kasane で書けない。子プロセスの起動・待機・標準入出力のパイプ・環境変数の受け渡しが要る。(未試験: 署名から)
 2. **`HashMap<String, V>` がネイティブに下りない** (試験 `probes/hashmap`: `HashMap のキーの型 agg#5 は段階 1 の対象外 (整数・bool・char・&str だけ)`)。記号表・名前解決・文字列の内部化に必須。`BtreeMap<u32, u32>` は下りた (`probes/btree`)。`String` の `<` / `cmp` もネイティブ非対応 (`チートシート.md` の記載どおり) なので `BtreeMap<String, _>` も同様のはず (未試験)。`&str` キーの `HashMap` は署名上は対象だが、`&'a str` の寿命を持ち回る構造体が退避するため使いにくい。
 3. **文字列リテラルの `match` がネイティブに下りない** (試験 `probes/strmatch`: `リテラルのパターン str は段階 1 の対象外`)。キーワード・組み込み名の分岐が書けず、この予行では語表の文字列を `split` して位置を数える形にした (関数 1 本 8 行。数十個の名前を持つコンパイラでは遅く、読みにくい)。
-4. **ファイルシステムが足りない** (署名: `std.fs` は `open create exists read_to_end remove_file` だけ)。ディレクトリの列挙 (`src/**/*.ksnl` を集める)、`create_dir`、`rename`、メタデータ、パス操作 (結合・拡張子・親) がない。`docs/archive/修正プラン.md` D の「`std.fs` に追記・リネーム・ディレクトリ操作がない」と同じ。
+4. **ファイルシステムが足りない** (署名: `std.fs` は `open create exists read_to_end remove_file` だけ)。ディレクトリの列挙 (`src/**/*.ksn` を集める)、`create_dir`、`rename`、メタデータ、パス操作 (結合・拡張子・親) がない。`docs/archive/修正プラン.md` D の「`std.fs` に追記・リネーム・ディレクトリ操作がない」と同じ。
 5. **整列・検索がない** (署名に `sort` / `sort_by` / `binary_search` / `dedup` なし。`Vec` に `extend` / `append` / `contains` / `iter().collect()` もない)。`ksn fmt` が定義を UTF-8 バイト順に並べ直すので、コンパイラには整列が必須。自前で書くと `swap` (`core.slice.swap` はある) とループになる。(未試験: 署名から)
-6. **`enum` の `match` に `_` が使えない** (言語の決定。`E2021`)。トークンや AST の種別が 79 あると、`kind_name` `kind_index` のような全列挙の関数を 1 つ書くたびに 79 行になる (ここでは `ast.ksnl` 335 行のうち `kind_name` と `kind_index` で約 160 行。スクリプトで生成した)。種別の分岐は `u32` の符号と `==` の連鎖で書いたが、型の安全を捨てている。`matches!` 相当か、ある値だけ見る `if let` / `Kind.X == k` の下ろしがあると楽 (`==` は下りた)。
+6. **`enum` の `match` に `_` が使えない** (言語の決定。`E2021`)。トークンや AST の種別が 79 あると、`kind_name` `kind_index` のような全列挙の関数を 1 つ書くたびに 79 行になる (ここでは `ast.ksn` 335 行のうち `kind_name` と `kind_index` で約 160 行。スクリプトで生成した)。種別の分岐は `u32` の符号と `==` の連鎖で書いたが、型の安全を捨てている。`matches!` 相当か、ある値だけ見る `if let` / `Kind.X == k` の下ろしがあると楽 (`==` は下りた)。
 7. **再帰する型に `Drop` の明示実装が要る** (試験 `probes/boxtree`: `E4013 recursive type requires an explicit core.ops.Drop impl`)。AST は配列と添字で書けたが、`Box` の木を書く道が重い。派生 (`derive [Drop]` 相当) があると、セルフホストする検査器の型・IR を素直に書ける。この予行は添字方式なので影響を受けなかった。
 8. **`stack N` は 1 関数の枠の見積りを検査するだけ**: `estimated stack use 1728 exceeds declared 16` (`E4012`)。見積りは関数ごと (最大約 2 KB) で、再帰の総量は見ない。宣言値が各関数の見積り以上ならよく、実際の再帰の深さは検査されない。実際に落ちないよう `MAX_DEPTH` を自前で持った。再帰下降は深さを制限するのが普通だが、メインスレッドの実スタックを選べる手段 (`std.thread` の大きなスタック) も要る。
 9. **木走査 (`ksn run`) が遅い**: 同じ解析が約 1,170 倍遅い (44.5 秒 対 0.04 秒)。Rust の `ksn` で stage1 をネイティブに作る道 (stage0 → stage1) は成立するが、Kasane で書いたコンパイラを木走査で回して自分自身を処理する (stage1 を `ksn run` で動かす) のは、解析だけで約 2 万行/分なので、検査まで含めると現実的でない。5-5 の「stage1 と stage2 の出力が一致」には、stage1 のネイティブ生成が前提。
@@ -163,14 +163,14 @@ python3 -I compare.py --mine interp --kinds         # 木走査 (約 45 秒 + �
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/resolve.ksnl` | 97 | 入口。読み込み → 表 → 本体の解決 → 集計。`Failure` 型 |
-| `src/resolve/manifest.ksnl` | 91 | `kasane.toml` の `[package] name` と `[dependencies]` の `path` 依存だけ読む |
-| `src/resolve/load.ksnl` | 70 | ルートの下の `.ksnl` / `.sig` を再帰で集め、パスからモジュール名を決める (`a/b.ksnl` → `a.b`) |
-| `src/resolve/table.ksnl` | 134 | 定義の表 (FQN → 種別・ファイル・行・pub)。列挙子は別の表。重複は E1103 |
-| `src/resolve/scope.ksnl` | 240 | 名前の解決 (3.3 の順: 局所 → ジェネリクス → import の末尾名 → FQN)。`値.メソッド` の接頭辞判定 |
-| `src/resolve/walk.ksnl` | 492 | ヘッダと本体の走査 (型・パターン・式・文・閉包・`with`・`match`) |
-| `src/resolve/report.ksnl` | 140 | 出力 (`種別 FQN 行` と診断 1 行) |
-| `src/resolve/ast.ksnl` | 54 | List の読み出し、バイト範囲の文字列 |
+| `src/resolve.ksn` | 97 | 入口。読み込み → 表 → 本体の解決 → 集計。`Failure` 型 |
+| `src/resolve/manifest.ksn` | 91 | `kasane.toml` の `[package] name` と `[dependencies]` の `path` 依存だけ読む |
+| `src/resolve/load.ksn` | 70 | ルートの下の `.ksn` / `.sig` を再帰で集め、パスからモジュール名を決める (`a/b.ksn` → `a.b`) |
+| `src/resolve/table.ksn` | 134 | 定義の表 (FQN → 種別・ファイル・行・pub)。列挙子は別の表。重複は E1103 |
+| `src/resolve/scope.ksn` | 240 | 名前の解決 (3.3 の順: 局所 → ジェネリクス → import の末尾名 → FQN)。`値.メソッド` の接頭辞判定 |
+| `src/resolve/walk.ksn` | 492 | ヘッダと本体の走査 (型・パターン・式・文・閉包・`with`・`match`) |
+| `src/resolve/report.ksn` | 140 | 出力 (`種別 FQN 行` と診断 1 行) |
+| `src/resolve/ast.ksn` | 54 | List の読み出し、バイト範囲の文字列 |
 | `compare.py` | 220 | Kasane 版と Rust 版の突き合わせ (定義・診断・時間) |
 | `broken/undef/` | 2 ファイル | わざと未定義の名前を入れた入力 (Rust 版と比べる) |
 
@@ -191,7 +191,7 @@ python3 -I compare.py [--group examples|apps|parse|broken|stdlib|all] [--mine in
 
 1. `kasane.toml` を読む。依存は `path` のものだけ (git 依存は読まない。読まれないので、そこから来る名前は E1101 になる)。
 2. 自パッケージの `src/`、直接の path 依存の `src/`、`spec/stdlib` を集める。モジュール名はパスから決める。
-3. 全ファイルを構文解析し、定義と列挙子を表に入れる。`.sig` (宣言) と `.ksnl` (実装) の同名は重複にしない (実装の方を残す)。
+3. 全ファイルを構文解析し、定義と列挙子を表に入れる。`.sig` (宣言) と `.ksn` (実装) の同名は重複にしない (実装の方を残す)。
 4. 自パッケージのファイルについて、定義の一覧を出し、ヘッダ (ジェネリクス・引数・戻り値・フィールド・トレイトの頭) と本体の名前を 3.3 の順に解く。
    - 値の位置 (E1101): 局所・引数・閉包のキャプチャ・構造体リテラル (`unknown struct`)・パターン (`unresolved pattern`)。
    - 型の位置 (E1102)、トレイト (E1104)、別モジュールの非 pub (E1119)、型名を値として使う (E1109)。
@@ -216,7 +216,7 @@ python3 -I compare.py [--group examples|apps|parse|broken|stdlib|all] [--mine in
 
 | # | 下りなかった形 | `ksn build` の理由 | 回避した書き方 |
 | --- | --- | --- | --- |
-| 1 | `HashMap<String, 構造体>` (値が構造体) | `HashMap の値の型 agg#8 は段階 1 の対象外 (整数・bool・char だけ)` | 値を添字 (`usize`) にし、本体は `Vec<Def>` に入れる (`table.ksnl`) |
+| 1 | `HashMap<String, 構造体>` (値が構造体) | `HashMap の値の型 agg#8 は段階 1 の対象外 (整数・bool・char だけ)` | 値を添字 (`usize`) にし、本体は `Vec<Def>` に入れる (`table.ksn`) |
 | 2 | フィールド越しの `HashMap` の操作: `t.m.insert(k, v)` / `m.m.get(k)` (`t: &mut 構造体`) | `メソッド insert は段階 1 の対象外 (利用者の型のメソッド呼び出しは未対応。&mut の受け手は参照の対応が要る)` (`get` も同じ) | 局所の参照に取ってから呼ぶ: `let mm = &mut t.defs.m` → `mm.insert(..)`、`let dm = &t.defs.m` → `dm.get(..)` |
 | 3 | フィールド経由の `for`: `for d in man.deps.as_slice().iter()` (`man` は局所の構造体、要素は構造体) | `for の対象は core.iter.range(a, b) か、要素型の分かる Vec の変数 ... だけ` | 局所に取り出す (`let deps = man.deps`)。`self.gens` (`String` の Vec) も同じ書き方を避け、添字で回す: `for k in core.iter.range(0usize, self.gens.len())` と `get(k)` |
 | 4 | `Copy` 構造体の参照外し `*d` (`d: &Def`) | 踏んでいない。前段 (5 章 2) で `* の被演算子が参照でない` を確認済み。この段では予防的に避けた | フィールドから作り直す (`resolve.table.copy`)。`*ix` (usize) は下りた |
@@ -277,10 +277,10 @@ python3 -I compare.py --group broken -v    # 差の中身
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/effects.ksnl` | 99 | 入口: 読み込み → 解析と表 → 関数の表 → 本体の走査 → 再帰 (E4010) → 集計 |
-| `src/effects/fns.ksnl` | 128 | 関数の表: FnDef ごとの行・本体・panic (never=1/may=2/変数=3)・`stack` の有無・uses (空白区切り) と FQN → 番号 |
-| `src/effects/walk.ksnl` | 542 | 本体の走査 (局所束縛と名前解決は `resolve.walk` と同じ並び)、呼び出しの検査、添字・整数演算・unwrap、辺の収集 |
-| `src/effects/run.ksnl` | 58 | 関数 1 本の走査の入口、E4010 の報告、末尾の集計 |
+| `src/effects.ksn` | 99 | 入口: 読み込み → 解析と表 → 関数の表 → 本体の走査 → 再帰 (E4010) → 集計 |
+| `src/effects/fns.ksn` | 128 | 関数の表: FnDef ごとの行・本体・panic (never=1/may=2/変数=3)・`stack` の有無・uses (空白区切り) と FQN → 番号 |
+| `src/effects/walk.ksn` | 542 | 本体の走査 (局所束縛と名前解決は `resolve.walk` と同じ並び)、呼び出しの検査、添字・整数演算・unwrap、辺の収集 |
+| `src/effects/run.ksn` | 58 | 関数 1 本の走査の入口、E4010 の報告、末尾の集計 |
 | `compare.py` | 195 | Rust 版 `ksn check --json` との比較 (`clean` `diag` `unsound` `all`) |
 | **合計** | **827 (Kasane) + 195 (Python)** | |
 
@@ -298,7 +298,7 @@ python3 -I compare.py --group broken -v    # 差の中身
 | 対象 | 件数 | 結果 |
 | --- | ---: | --- |
 | `examples/*`・`apps/*`・`selfhost/{parse,resolve,effects}` (パッケージ) | 21 | Kasane 版 0 件、Rust 版 0 件。不一致 0。判断できない形は合計 (下の 10.4) |
-| `stage0/tests/data/linear_ok/*.ksnl` | 118 | 0 件で一致 118 |
+| `stage0/tests/data/linear_ok/*.ksn` | 118 | 0 件で一致 118 |
 | `stage0/tests/data/diag/E4001〜E4010*` (1 ファイル 1 ケース) | 13 | **一致 4** (E4001 E4002 E4003 E4010) / 判断できない 9 / 取りこぼし 0 / 余分 0 |
 | `stage0/tests/data/unsound/*` (Rust 版が E4001〜E4010 で拒否するもの) | 58 / 408 | **一致 0** / 判断できない 55 / 取りこぼし 3 / 余分 0 |
 
@@ -348,7 +348,7 @@ cd ../.. && python3 -I selfhost/effects/compare.py --group all   # 約 3.5 分 (
 | --- | ---: | ---: |
 | 21 パッケージ (clean) の判断できない形 | 2366 | **325** |
 | 同・診断の不一致 (E40) | 0 | 0 |
-| `stage0/tests/data/linear_ok/*.ksnl` | 一致 118 / 誤検出 0 | 一致 118 / **誤検出 0** |
+| `stage0/tests/data/linear_ok/*.ksn` | 一致 118 / 誤検出 0 | 一致 118 / **誤検出 0** |
 | `diag/E40*` (13 件) | 一致 4 / 判断できない 9 | **一致 7** / 判断できない 6 / 余分 0 |
 | `unsound/` の効果・panic (58 件) | 一致 0 / 判断できない 55 / 取りこぼし 3 | 同じ (変化なし) |
 
@@ -373,7 +373,7 @@ python3 -I compare.py --group all      # 約 105 秒
 
 ### 11.1 構成と使い方
 
-`selfhost/driver/` が ksn パッケージ (`name = "ksnc"`、`entry = "ksnc.main"`、依存 `parse` と `resolve` を path で)。Kasane 396 行 (`src/ksnc.ksnl` 69、`src/ksnc/front.ksnl` 40、`src/ksnc/build.ksnl` 59、`src/ksnc/clang.ksnl` 117、`src/ksnc/tool.ksnl` 106、`src/ksnc/plan.ksnl` 5 など)。
+`selfhost/driver/` が ksn パッケージ (`name = "ksnc"`、`entry = "ksnc.main"`、依存 `parse` と `resolve` を path で)。Kasane 396 行 (`src/ksnc.ksn` 69、`src/ksnc/front.ksn` 40、`src/ksnc/build.ksn` 59、`src/ksnc/clang.ksn` 117、`src/ksnc/tool.ksn` 106、`src/ksnc/plan.ksn` 5 など)。
 
 ```
 cd selfhost/driver
@@ -397,7 +397,7 @@ ksn build --release                              # Rust 版で ksnc を作る (�
 | 4 下ろし | Rust | `ksn build` の中の KIR → LLVM IR (下の 10.4 章 1) |
 | 5 実行ファイル | Kasane | `ksnc` の clang 段。`ksn build --untrusted-toolchain` が `KSN_CODEGEN=clang`・`KSN_LINKER=external` の下で `KSN_CLANG` の `ksnc` (この実行ファイル) を呼ぶ |
 
-差し替え方: 段 1・2 は `front.ksnl` の 1 関数、段 3 は `build.ksnl` の `check`、段 4・5 は `build.ksnl` の `make` が `ksn build` を呼ぶ入口と `clang.ksnl` の `shim`。段 5 を Rust 版に戻すには `make` の `ksn build` から旗と環境変数 (`KSN_CLANG`・`KSN_CODEGEN`・`KSN_LINKER`) を外せばよい (ksn の既定の組み込みの LLVM と lld が動く)。
+差し替え方: 段 1・2 は `front.ksn` の 1 関数、段 3 は `build.ksn` の `check`、段 4・5 は `build.ksn` の `make` が `ksn build` を呼ぶ入口と `clang.ksn` の `shim`。段 5 を Rust 版に戻すには `make` の `ksn build` から旗と環境変数 (`KSN_CLANG`・`KSN_CODEGEN`・`KSN_LINKER`) を外せばよい (ksn の既定の組み込みの LLVM と lld が動く)。
 
 段 4・5 の仕組み: 今の `ksn build` の既定は組み込みの LLVM と lld で、clang を呼ばない。外の道具を差し替える環境変数は旗 `--untrusted-toolchain` があるときだけ読み、旗なしで設定されていれば E9044 で止まる (段 1c の U1)。そこで `make` は `ksn build --untrusted-toolchain` に `KSN_CODEGEN=clang` (IR を組み込みの LLVM で目的ファイルにしない) と `KSN_LINKER=external` (組み込みの lld でつながない) を渡し、IR と実行時の C を 1 回の `clang -x ir <IR> -x c … -o <実行ファイル>` で作らせる。その呼び先を `KSN_CLANG=<ksnc>` と `KSNC_SHIM=1` で `ksnc` にする。成果物は旗ありのビルドなので信頼しない印 (`untrusted-toolchain`) が付く。`ksnc` は `KSNC_SHIM` が付いていれば clang の段として動き、引数 (`-x ir <IR>`・`-o <実行ファイル>`・最適化の段階) を読み、ランタイム C (`stage0/src/kir_rt.c`・`sysrt.c`) を `<名前>.ll.rt.c` などの名前で隣に写して、clang を起動する。ksn が同じ名前の一時ファイルを書くので、実行ファイルに埋まる文字列も同じになる。
 
@@ -448,13 +448,13 @@ ksnc が作ったものの確かめは、比べる前に `ksn` のビルドキ�
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/types.ksnl` | 25 | 入口: 読み込み → 検査 → 集計 (`summary errors N unknown M files K`) |
-| `src/types/env.ksnl` | 277 | 読み込み (`resolve.manifest` / `resolve.load` / `resolve.parse_file` を再利用)、項目の表 (FQN → 項目、列挙子、import)、名前の解決 (プレリュード、基本型の関連関数 `core.num.<T>.`) |
-| `src/types/ty.ksnl` | 350 | 型の arena (添字)、型変数の束縛 (`bind`)、単一化 (`unify`、参照は段数を見ず、不明・仮の型・`!` は一致とみなす)、整数リテラルの変数 (`c=1`) と小数の変数 (`c=2`) |
-| `src/types/lower.ksnl` | 130 | 型の注釈 → 型 id (総称は検査の並びから引く。`&str` は `Str`、`fn(..)` は `Fnty`) |
-| `src/types/chk.ksnl` | 97 | 検査の状態 (名前の並び、関数の終わりに決める項目、診断の文) |
-| `src/types/infer.ksnl` | 1,232 | 式・文・パターン・呼び出し・メソッド探索 (`.sig` の規範。`FQN 接頭辞.名前`)、フィールド、`match` の網羅、`for` の要素 (`next` の戻り値) |
-| `src/types/check.ksnl` | 144 | 関数 (頭の総称・引数・戻り値・本体)、テスト、定数・静的。関数の終わりの決定 |
+| `src/types.ksn` | 25 | 入口: 読み込み → 検査 → 集計 (`summary errors N unknown M files K`) |
+| `src/types/env.ksn` | 277 | 読み込み (`resolve.manifest` / `resolve.load` / `resolve.parse_file` を再利用)、項目の表 (FQN → 項目、列挙子、import)、名前の解決 (プレリュード、基本型の関連関数 `core.num.<T>.`) |
+| `src/types/ty.ksn` | 350 | 型の arena (添字)、型変数の束縛 (`bind`)、単一化 (`unify`、参照は段数を見ず、不明・仮の型・`!` は一致とみなす)、整数リテラルの変数 (`c=1`) と小数の変数 (`c=2`) |
+| `src/types/lower.ksn` | 130 | 型の注釈 → 型 id (総称は検査の並びから引く。`&str` は `Str`、`fn(..)` は `Fnty`) |
+| `src/types/chk.ksn` | 97 | 検査の状態 (名前の並び、関数の終わりに決める項目、診断の文) |
+| `src/types/infer.ksn` | 1,232 | 式・文・パターン・呼び出し・メソッド探索 (`.sig` の規範。`FQN 接頭辞.名前`)、フィールド、`match` の網羅、`for` の要素 (`next` の戻り値) |
+| `src/types/check.ksn` | 144 | 関数 (頭の総称・引数・戻り値・本体)、テスト、定数・静的。関数の終わりの決定 |
 | `compare.py` | 201 | Rust 版 `ksn check --json` との比較 (受理・一致の数、時間) |
 
 Kasane 合計 2,255 行 (`compare.py` 除く)。`ksn check` は通る。
@@ -477,13 +477,13 @@ python3 -I compare.py --group examples|apps|self|linear_ok|diag|unsound   # 比�
 | `examples/*` (ksn パッケージ) | 15 / 15 | Rust 版も 0 件 |
 | `apps/*` | 3 / 3 | |
 | `selfhost/parse`・`resolve`・`types` (自分自身) | 3 / 3 | |
-| `stage0/tests/data/linear_ok/*.ksnl` | 118 / 118 | 単一ファイルは一時パッケージにする |
+| `stage0/tests/data/linear_ok/*.ksn` | 118 / 118 | 単一ファイルは一時パッケージにする |
 | 正しいコードの合計 | **139 / 139** | |
 
 | 対象 | 結果 |
 | --- | --- |
-| `diag/E20*.ksnl` (Rust 版が型の診断を出すもの 38 件) | (コード, 行) が一致 **10 / 38**、コードだけ一致 10 |
-| `unsound/*.ksnl` (Rust 版が型の診断を出すもの 66 件) | (コード, 行) が一致 **15 / 66**、コードだけ一致 23 |
+| `diag/E20*.ksn` (Rust 版が型の診断を出すもの 38 件) | (コード, 行) が一致 **10 / 38**、コードだけ一致 10 |
+| `unsound/*.ksn` (Rust 版が型の診断を出すもの 66 件) | (コード, 行) が一致 **15 / 66**、コードだけ一致 23 |
 | `unsound/` で Rust 版は通すのに自分は型の診断を出したもの | 10 件 (下の 12.5) |
 
 時間: ネイティブ `types` は `examples/demo` 0.11 秒、`apps/todo` 0.04 秒 (標準ライブラリ 52 ファイルの読み込みを含む)。木走査 `ksn run` は `apps/todo` で約 47 秒 (標準ライブラリの解析が大半)。`compare.py` は 139 件の正しいコードを約 10 秒で回す。
@@ -527,7 +527,7 @@ python3 -I compare.py --group diag && python3 -I compare.py --group unsound
 
 ### 12.8 型の表 (効果・借用へ出す)
 
-2026-11-15。ブランチ `selfhost/type-export`。新規は `types/src/types/rec.ksnl` (表) と `types/src/types/export.ksnl` (`types.export.run`)、既存の変更は `infer.ksnl`・`check.ksnl`・`chk.ksnl` の記録だけ。`types.main` の診断は変えていない。
+2026-11-15。ブランチ `selfhost/type-export`。新規は `types/src/types/rec.ksn` (表) と `types/src/types/export.ksn` (`types.export.run`)、既存の変更は `infer.ksn`・`check.ksn`・`chk.ksn` の記録だけ。`types.main` の診断は変えていない。
 
 - 記録: `types.infer.expr` を、本体の `expr_in` を呼んで節の型を書く包みにした。`pat` は束縛パターンの型、関数の引数 (Param 節) は宣言の型を書く。呼び出しは `types.rec.resolved` で種別と解決先 (env の項目 + 1) を置き、包みで節に書く。局所に続くフィールド (`p.x`) は種別 5 と記録する (構文木で `s.len()` と `p.x` が同じ `Path` になる問題 (12.4 の 2) は、種別で区別する形で読める)。
 - 読み出し: `types.export.run(pkg, std_dir)` が `Out { env, ar, cx }` を返す。節の型は `types.rec.ty_of(&out.cx.rec, 単位, 節)` で取り、`types.ty.find` で束縛をたどる。単位の添字は `out.env.srcs` と揃う。
@@ -543,13 +543,13 @@ python3 -I compare.py --group diag && python3 -I compare.py --group unsound
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/emit.ksnl` | 338 | 入口 (引数の読み込み・モジュールの順序・表と作業場所の型) |
-| `src/emit/ty.ksnl` | 269 | 型の表 (KIR の型の文字列を添字に。LLVM の型の文字列・大きさ・`Option` / `Result` の枠) |
-| `src/emit/agg.ksnl` | 201 | 集成体の表 (`agg#N` の行。フィールドの型・オフセット・列挙型の変種) |
-| `src/emit/func.ksnl` | 377 | 関数ごと (1 走査: 値の型・ブロックの引数・後続 / 到達性 / 本体 / phi を含む組み立て) |
-| `src/emit/inst.ksnl` | 1,662 | 命令 1 つと終端命令の写し (整数・比較・集成体の値のモデル・メモリ・ヒープ・`write` / `eprint` / panic) |
-| `src/emit/rt.ksnl` | 175 | 固定の本体 (`ksn.depth`・文言・`ksn.panic.*`・`ksn.write` / `ksn.eprint`・入口 `main`) |
-| `src/emit/util.ksnl` | 438 | 文字列の補助 (十進・トークン・引用符の中身・C の文字列の表記・i128 の表示) |
+| `src/emit.ksn` | 338 | 入口 (引数の読み込み・モジュールの順序・表と作業場所の型) |
+| `src/emit/ty.ksn` | 269 | 型の表 (KIR の型の文字列を添字に。LLVM の型の文字列・大きさ・`Option` / `Result` の枠) |
+| `src/emit/agg.ksn` | 201 | 集成体の表 (`agg#N` の行。フィールドの型・オフセット・列挙型の変種) |
+| `src/emit/func.ksn` | 377 | 関数ごと (1 走査: 値の型・ブロックの引数・後続 / 到達性 / 本体 / phi を含む組み立て) |
+| `src/emit/inst.ksn` | 1,662 | 命令 1 つと終端命令の写し (整数・比較・集成体の値のモデル・メモリ・ヒープ・`write` / `eprint` / panic) |
+| `src/emit/rt.ksn` | 175 | 固定の本体 (`ksn.depth`・文言・`ksn.panic.*`・`ksn.write` / `ksn.eprint`・入口 `main`) |
+| `src/emit/util.ksn` | 438 | 文字列の補助 (十進・トークン・引用符の中身・C の文字列の表記・i128 の表示) |
 | `compare.py` | 137 | 比較: Rust 版の `ksn build` の実行ファイル と、Kasane 版の `.ll` を clang で繋いだ実行ファイルの出力・終了コードを比べる |
 
 Kasane 側は合計 3,460 行 (空行・注釈を含む)。`panics may` を全部に付けた (`panics never` は添字や `+ - *` を使えないため)。
@@ -586,7 +586,7 @@ python3 -I compare.py --work /tmp/emit-work     # linear_ok の 118 件を比べ
 この段で当たったもの。処理系は直していない (コードの書き方で回避した)。エラーの文言はそのまま。
 
 1. **段階 1 の下ろしで、`!` を返すユーザ関数と `std.process.exit`、`core.mem.replace` が使えない。** 最初は `fn emit.fail(msg) -> !` (`std.process.exit` を呼ぶ) を作ったが、`呼び先 emit.fail の戻り値の型は段階 1 の対象外` で止まった。`std.process.exit` は `呼び出し std.process.exit は段階 1 の対象外`、`core.mem.replace` は `呼び出し core.mem.replace は段階 1 の対象外`。結果: 致命的な終了 (終了コードを選ぶ) を書けず、`core.panic.panic` (101) だけで止めた。`&mut` の中の文字列を取り出して差し替える手段もなく、`let d = g.f` は `E3002 cannot move out of ... borrow it` (参照越しに移せない)。文字列は中身を複写して作り直した。
-2. **`for` の対象が限られる。** `for x in s.split(sep)`・`for b in bytes.iter()` は `for の対象は core.iter.range(a, b) か、要素型の分かる Vec の変数 ... だけ段階 1 の対象` で止まる。この部品では、区切りの個数と `piece_at` (k 番目の片) を返す関数で `while` に書き直した (`util.ksnl`)。文字列を扱うセルフホストでは、この書き直しが全体に出る。
+2. **`for` の対象が限られる。** `for x in s.split(sep)`・`for b in bytes.iter()` は `for の対象は core.iter.range(a, b) か、要素型の分かる Vec の変数 ... だけ段階 1 の対象` で止まる。この部品では、区切りの個数と `piece_at` (k 番目の片) を返す関数で `while` に書き直した (`util.ksn`)。文字列を扱うセルフホストでは、この書き直しが全体に出る。
 3. **借用検査の誤検出らしきもの (E3010 / E3020 / E3021)。** `let l = f(text, k)` で借りた `&str` を、同じ関数の中で分解し、その後に `&mut G` を使うと `use of ... borrows l which does not live long enough` になる (最小の例で再現)。引数として渡す形にすると通る。また `fn f(lines: &Vec<&str>, i) -> &str` は寿命を書いても `E3021 lifetimes can be elided` と言われ、本体の借用が外まで伸びる。`fn f['a](text: &'a str, starts: &Vec<usize>, k) -> &'a str` (文字列の本体を最初の引数に置く) なら通った。
 4. **構造体の値の書き方が狭い (E0053)。** 構造体の値は一行で、フィールドの値は識別子だけ。フィールドが 10 を超えると一行に収まらず、状態を 5 つ前後の群に分けた (`emit.G` の `tab` `lay` `flow` `buf` `outs` `misc` `flags`)。
 5. **書式の制約。** 1 行の `if c { a } else { b }` (E0056)、腕のタプルの束縛 `Some((a, b)) =>` と腕の本体の代入 (E0057)、`let _ = e` (E2041、`core.mem.drop` を使う)、本体の 100 文字超の行 (E0002 / E0055。署名の行は対象外)。`ksn fmt` は並べ替えと空行を直すが、長い行と上の 5 つは直さない。
@@ -614,7 +614,7 @@ python3 -I compare.py --work /tmp/emit-work     # 118 / 118 (約 5 分)
 
 2026-11-15。ブランチ `selfhost/fmt`。新規は `selfhost/fmt/` と、この節の追記だけ (`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` は変えていない)。
 
-結論を先に: **字句・構文解析後の整形 (`ksn fmt`) は Kasane で書けて、`ksn build --release` で退避なしにネイティブになった。** Rust 版 `stage0/src/fmt.rs` の並び順・空行・インデント規則を Kasane で再実装し、`ksn check` / `ksn fmt --check` は通る。`examples/*/src/**/*.ksnl`、`apps/*/src/**/*.ksnl`、`selfhost/*/src/**/*.ksnl`、`stage0/tests/data/linear_ok/*.ksnl`、`stage0/tests/data/unsound/*.ksnl` の 594 ファイルすべてについて、Kasane 版と Rust 版の出力がバイト単位で一致した。
+結論を先に: **字句・構文解析後の整形 (`ksn fmt`) は Kasane で書けて、`ksn build --release` で退避なしにネイティブになった。** Rust 版 `stage0/src/fmt.rs` の並び順・空行・インデント規則を Kasane で再実装し、`ksn check` / `ksn fmt --check` は通る。`examples/*/src/**/*.ksn`、`apps/*/src/**/*.ksn`、`selfhost/*/src/**/*.ksn`、`stage0/tests/data/linear_ok/*.ksn`、`stage0/tests/data/unsound/*.ksn` の 594 ファイルすべてについて、Kasane 版と Rust 版の出力がバイト単位で一致した。
 
 ### 14.1 構成と行数
 
@@ -622,7 +622,7 @@ python3 -I compare.py --work /tmp/emit-work     # 118 / 118 (約 5 分)
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/fmt.ksnl` | 約 820 | 入口: 引数のファイルを読み、機械的整形 (タブ→4スペース・末尾空白除去・行末空行削除) → 定義走査 → 7 グループ (import/const-static/type-enum-trait/extern/impl/fn/その他) に分類 → UTF-8 バイト順で各グループ内を挿入ソート → impl は最初の子 fn と隣接して出力 → チャンク間に空行 1 行 → 最終改行 |
+| `src/fmt.ksn` | 約 820 | 入口: 引数のファイルを読み、機械的整形 (タブ→4スペース・末尾空白除去・行末空行削除) → 定義走査 → 7 グループ (import/const-static/type-enum-trait/extern/impl/fn/その他) に分類 → UTF-8 バイト順で各グループ内を挿入ソート → impl は最初の子 fn と隣接して出力 → チャンク間に空行 1 行 → 最終改行 |
 | `compare.py` | 約 90 | Kasane 版 (`fmt`) と Rust 版 (`ksn fmt`) の出力をバイト単位で比較。4 行出力: コミットハッシュ・総行数・一致数/総数・native か否か |
 
 Kasane 合計 約 910 行。`ksn check` / `ksn fmt --check` / `ksn build --release` はすべて通る。
@@ -669,13 +669,13 @@ python3 -I compare.py --group all -v                  # 594 件すべて一致
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/borrow.ksnl` | 74 | 入口: 読み込み → 型の表 → 関数の戻り値の表 → 検査 → 集計 (`summary errors N undec M files K`) |
-| `src/borrow/base.ksnl` | 278 | 値の分類 (`UNK` `COPY` `MOVE` `LIN` `SREF` `MREF`)、型と関数の表、型の注釈からの分類、ブロックの閉じ位置 |
-| `src/borrow/cx.ksnl` | 373 | 局所 (名前・分類・状態・有効範囲)、借用 (借り手と借り先)、状態の写しと合流、借用の生存 (`alive`)、使い方の記録 (`access`) |
-| `src/borrow/walk.ksnl` | 721 | 式・文・ブロック・分岐 (`if` `match`)・ループ・`let`・代入・呼び出し・クロージャの捕捉・`with` |
-| `src/borrow/esc.ksnl` | 116 | 戻り値の検査: 局所の借用を外へ出す (E3030)、戻り値の寿命と合わない引数 (E3010) |
-| `src/borrow/fns.ksnl` | 77 | 関数 1 本の駆動 (頭の寿命と省略の源の決定、引数の線形値の漏れ) |
-| `src/borrow/tabfill.ksnl` | 49 | 型の表 (`linear` と `derive [Copy]`)、関数の戻り値の分類 |
+| `src/borrow.ksn` | 74 | 入口: 読み込み → 型の表 → 関数の戻り値の表 → 検査 → 集計 (`summary errors N undec M files K`) |
+| `src/borrow/base.ksn` | 278 | 値の分類 (`UNK` `COPY` `MOVE` `LIN` `SREF` `MREF`)、型と関数の表、型の注釈からの分類、ブロックの閉じ位置 |
+| `src/borrow/cx.ksn` | 373 | 局所 (名前・分類・状態・有効範囲)、借用 (借り手と借り先)、状態の写しと合流、借用の生存 (`alive`)、使い方の記録 (`access`) |
+| `src/borrow/walk.ksn` | 721 | 式・文・ブロック・分岐 (`if` `match`)・ループ・`let`・代入・呼び出し・クロージャの捕捉・`with` |
+| `src/borrow/esc.ksn` | 116 | 戻り値の検査: 局所の借用を外へ出す (E3030)、戻り値の寿命と合わない引数 (E3010) |
+| `src/borrow/fns.ksn` | 77 | 関数 1 本の駆動 (頭の寿命と省略の源の決定、引数の線形値の漏れ) |
+| `src/borrow/tabfill.ksn` | 49 | 型の表 (`linear` と `derive [Copy]`)、関数の戻り値の分類 |
 | `compare.py` | 204 | Rust 版 `ksn check --json` との比較 (`--group examples|apps|self|linear_ok|unsound|diag|all`) |
 
 Kasane 合計 1,688 行。`ksn check` は通る (`E0020` の並びも `ksn fmt` で直した)。
@@ -781,11 +781,11 @@ python3 -I compare.py --group all      # 約 110 秒
 
 | ファイル | 行数 | 中身 |
 | --- | ---: | --- |
-| `src/lower.ksnl` | 117 | 入口: 読み込み (`types.env.load`)、呼ばれた関数の列 (FQN の順に広げる)、名前の順の出力 |
-| `src/lower/cx.ksnl` | 395 | 下ろしの状態 (`Cx` = 型検査の arena・`types.chk.Ctx`・表・関数ごとの出力)、値・ブロック・命令の組み立て、可変の局所の引き回し |
-| `src/lower/tyk.ksnl` | 356 | 型の下ろし (`types` の型 id → KIR の型の文字列)、集成体のレイアウト (大きさ・そろえ・オフセット)、`agg#N` の行 |
-| `src/lower/expr.ksnl` | 1,053 | 式と文 (`lower.expr.expr` が `types.infer.expr` で型を得て、形ごとに下ろす)、`if` / `while` / `loop` / `match` の合流 |
-| `src/lower/func.ksnl` | 142 | 関数 1 本の頭 (`uses`・`panics`・`stack`・`ret`) と本体、結果の記録 |
+| `src/lower.ksn` | 117 | 入口: 読み込み (`types.env.load`)、呼ばれた関数の列 (FQN の順に広げる)、名前の順の出力 |
+| `src/lower/cx.ksn` | 395 | 下ろしの状態 (`Cx` = 型検査の arena・`types.chk.Ctx`・表・関数ごとの出力)、値・ブロック・命令の組み立て、可変の局所の引き回し |
+| `src/lower/tyk.ksn` | 356 | 型の下ろし (`types` の型 id → KIR の型の文字列)、集成体のレイアウト (大きさ・そろえ・オフセット)、`agg#N` の行 |
+| `src/lower/expr.ksn` | 1,053 | 式と文 (`lower.expr.expr` が `types.infer.expr` で型を得て、形ごとに下ろす)、`if` / `while` / `loop` / `match` の合流 |
+| `src/lower/func.ksn` | 142 | 関数 1 本の頭 (`uses`・`panics`・`stack`・`ret`) と本体、結果の記録 |
 | `compare.py` | 211 | 比較: Rust 版 `ksn kir FQN` と、この段の出力を関数ごとに並べ、番号だけ正規化して比べる |
 | `probes/probe/` | 1 パッケージ | 手で確かめた小さな入力 (整数・`while`・構造体・列挙の `match`) |
 
@@ -808,7 +808,7 @@ python3 -I compare.py --group probe --mine native           # 比較 (probe / ex
 | --- | --- |
 | `ksn build --release` | ネイティブ (`target/release/lower`)。退避なし |
 | `probes/probe` (5 関数) | `add`・`mk`・`cnt` が Rust 版と一致。`pick` (列挙の `match`) と `main` (`core.mem.drop` の後の値の扱い) は違う (14.5 章) |
-| `stage0/tests/data/linear_ok/*.ksnl` (118 本、定義された関数 439 本) | **一致 47 / 439** (下ろせた 90、未対応 481 の理由) |
+| `stage0/tests/data/linear_ok/*.ksn` (118 本、定義された関数 439 本) | **一致 47 / 439** (下ろせた 90、未対応 481 の理由) |
 | `examples/*` (172 関数) | 一致 0 / 172 (下ろせた 4)。ほとんどが `Vec` / `String` / `Option` / 総称の関数 |
 | 端から端まで (`t.main` が呼ぶ関数がすべて下ろせた 9 本) | Kasane 版の KIR → `selfhost/emit` (`emit`) → clang (`kir_rt.c`・`sysrt.c`) → 実行。Rust 版のネイティブと、標準出力・標準エラー・終了コードが **9 / 9 一致** |
 
@@ -886,12 +886,12 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 | 段 | 既定 (`rust`) | `kasane` の実装 (ファイル) |
 | --- | --- | --- |
-| 読み込み・名前解決 | Kasane (`resolve`) | 同じ (`ksnc/front.ksnl` の `front.text`: 診断の本文と数を返す) |
-| 検査 (型・効果・借用) | Rust (`ksn check`) | Kasane: `types.export.run` → `effects` の本体・`borrow` の本体 (`ksnc/kcheck.ksnl`。`effects.main`・`borrow.main` の手順を組み直した) |
-| 整形 | Rust (`ksn fmt`) | Kasane: `fmt.format_source` (`ksnc/kfmt.ksnl`。最終の改行は `fmt.process` と同じく付ける) |
-| 下ろし | Rust (`ksn build` の中) | Kasane: `lower` の手順 (`ksnc/kir.ksnl`。`lower.main` の写し、本文は文字列で返す) |
-| LLVM IR | Rust (`ksn build` の中) | Kasane: `emit.new_g` と `emit.module` (`ksnc/kbuild.ksnl`) |
-| 実行ファイル | Kasane (`ksnc` の clang 段) | 同じ。kasane は ksnc が clang を直接呼ぶ (`kbuild.ksnl`)。実行時補助は `stage0/src/kir_rt.c`・`sysrt.c` を読むだけで写さない |
+| 読み込み・名前解決 | Kasane (`resolve`) | 同じ (`ksnc/front.ksn` の `front.text`: 診断の本文と数を返す) |
+| 検査 (型・効果・借用) | Rust (`ksn check`) | Kasane: `types.export.run` → `effects` の本体・`borrow` の本体 (`ksnc/kcheck.ksn`。`effects.main`・`borrow.main` の手順を組み直した) |
+| 整形 | Rust (`ksn fmt`) | Kasane: `fmt.format_source` (`ksnc/kfmt.ksn`。最終の改行は `fmt.process` と同じく付ける) |
+| 下ろし | Rust (`ksn build` の中) | Kasane: `lower` の手順 (`ksnc/kir.ksn`。`lower.main` の写し、本文は文字列で返す) |
+| LLVM IR | Rust (`ksn build` の中) | Kasane: `emit.new_g` と `emit.module` (`ksnc/kbuild.ksn`) |
+| 実行ファイル | Kasane (`ksnc` の clang 段) | 同じ。kasane は ksnc が clang を直接呼ぶ (`kbuild.ksn`)。実行時補助は `stage0/src/kir_rt.c`・`sysrt.c` を読むだけで写さない |
 
 依存: `kasane.toml` に `types` `effects` `borrow` `fmt` `lower` `emit` を path 依存で足した (`kasane.lock` は `ksn update` で更新)。Rust 版の経路 (既定) は、ksnc 自身の構築も従来どおり動く: `KSNC_SELF` に複製を渡して `ksnc build --release` を回し、作った 1 段目 (gen1) と、それで作った 2 段目 (gen2) のバイト列が同一 (不動点)。
 
@@ -918,9 +918,9 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 1. **下ろしの範囲** (表の 5): 型の下ろし (`Option` `Result` `Vec` `String` 参照) と、署名だけの標準ライブラリの呼び出しが、ほぼすべての関数に当たる。`ksnc` 自身を作るにはこの 2 つが要る (表の 8)。
 2. **借用の誤検出 (let の経路)**: 直した (17.8)。同じ呼び出しの形は 17.7、`let a = &mut c.ar` と `let b = &c.tc` を順に書く形は 17.8。
-3. **構文解析の不足 (`is` を引数に書く形)** (解決): `o is Some(_)` を呼び出しの引数に書くと、`selfhost/parse` が `expected ')'` で止まっていた (`stage0/tests/data/unsound/is_linear_payload_discarded.ksnl`。Rust 版は通す。`cmp_expr` で `is` パターンを処理し `Match` ノードに下ろす形で直した。unsound の取りこぼしは解消)。
+3. **構文解析の不足 (`is` を引数に書く形)** (解決): `o is Some(_)` を呼び出しの引数に書くと、`selfhost/parse` が `expected ')'` で止まっていた (`stage0/tests/data/unsound/is_linear_payload_discarded.ksn`。Rust 版は通す。`cmp_expr` で `is` パターンを処理し `Match` ノードに下ろす形で直した。unsound の取りこぼしは解消)。
 4. **検査の不足** (表の 3(b)): E4013 は 17.7 で直した。
-5. **IR を外へ出す入口がない** (11.4 章 1 と同じ): `ksn` に IR を外へ出す CLI がない。`ksnc` は `emit.module` を直接呼び、`lower.main` の手順は表示しない版 (`kir.ksnl`) に写した。
+5. **IR を外へ出す入口がない** (11.4 章 1 と同じ): `ksn` に IR を外へ出す CLI がない。`ksnc` は `emit.module` を直接呼び、`lower.main` の手順は表示しない版 (`kir.ksn`) に写した。
 6. **Kasane の `build` の検査は、Rust の検査より寛容** (表の 3 の残り): 型・効果・借用の検査で、Kasane 版が見落とすものは、`kasane` の `build` でも通る。`unsound/` の一部がそれ。
 
 ### 17.6 まだ確かめていないこと
@@ -938,27 +938,27 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 - **値としての `if let`** (`selfhost/parse`): `let x = if let P = e { .. } else { .. }` を構文エラーにしていた。`parse.expr.if_let_rest` を足し、`stage0/src/parser.rs` と同じく `match 式 { P => {..}, _ => else側 }` に下ろす (else が無ければ空のブロック)。確かめ: `linear_ok` 118/118 が通る (修正前 117/118。`if_let_ref_scrut_trim_ok` が通るようになった)。`compare.py` の一致は下がっていない (examples・stdlib・bench・self の一致は前後とも同じ)。
 - **借用の誤検出 13 件** (`selfhost/borrow`): 原因は、同じ呼び出しの引数で根 (`c`) の別の欄 (`&mut c.ar` と `&c.tc`) を借りる組を、欄を見ずに競合と数えていたこと (`walk.check_pairs`)。根の直下の欄 (`borrow.cx.first_field`) を借用ごとに記録し、欄の名前が違う組は競合と数えない。欄が決まらない形 (根そのもの・添字) は従来どおり競合と数える。確かめ: `selfhost/lower` の E3010 が 13 → 0。`compare.py --group all` の結果 (誤検出 0、拒否の一致 48、DIFF の一覧) は修正前と同一。手で作った例で Rust 版と一致 (`&mut c.ar`・`&c.tc` は通る。同じ欄 `&c.ar` と `&mut c` と `&c.tc` は E3010)。
-- **E4013** (`selfhost/effects`): 再帰する型に `core.ops.Drop` の明示実装か `derive [Drop]` が無いもの。`effects/drop.ksnl` を足し、`effects.main` と driver の `kcheck` (効果の段) から呼ぶ。再帰は型の欄に書かれた型名の有向グラフの閉路 (Rust 版 `recursive_types` と同じ)。確かめ: `probes/boxtree` が E4013 を出す (Rust 版と一致)。`compare.py` の比べる集合に E4013 を足した (diag E40 は 7/13 → 9/15 で、E4013・E4013b が一致)。clean・linear_ok で誤検出 0。手で作った例 (`derive [Drop]`・手書き Drop・Option 経由の自己参照は通す。相互再帰・自己参照は出す) は Rust 版と完全に一致。
+- **E4013** (`selfhost/effects`): 再帰する型に `core.ops.Drop` の明示実装か `derive [Drop]` が無いもの。`effects/drop.ksn` を足し、`effects.main` と driver の `kcheck` (効果の段) から呼ぶ。再帰は型の欄に書かれた型名の有向グラフの閉路 (Rust 版 `recursive_types` と同じ)。確かめ: `probes/boxtree` が E4013 を出す (Rust 版と一致)。`compare.py` の比べる集合に E4013 を足した (diag E40 は 7/13 → 9/15 で、E4013・E4013b が一致)。clean・linear_ok で誤検出 0。手で作った例 (`derive [Drop]`・手書き Drop・Option 経由の自己参照は通す。相互再帰・自己参照は出す) は Rust 版と完全に一致。
 - **判定**: `ksnc check --stages=both` の 34 パッケージの一致は **32/34 → 34/34** (修正前の driver を一時的に戻して測った)。
 
 残り (この節で直していないもの): 17.5 の 2 (let の経路の欄の誤検出)。
 
 ### 17.8 借用の誤検出 (let の経路の欄)
 
-2026-11-15。ブランチ `selfhost/borrow-fields`。`selfhost/borrow` の借用の状態を (根の局所, 欄の道) で持つ形にした。新規は無し (`selfhost/borrow/src/borrow/cx.ksnl` と `walk.ksnl` の修正と、この節の追記だけ)。
+2026-11-15。ブランチ `selfhost/borrow-fields`。`selfhost/borrow` の借用の状態を (根の局所, 欄の道) で持つ形にした。新規は無し (`selfhost/borrow/src/borrow/cx.ksn` と `walk.ksn` の修正と、この節の追記だけ)。
 
 - 原因: 借用 `Br` が根の局所だけを持ち、`access` が根単位で競合を見ていたので、`let a = &mut c.ar` の後の `let b = &c.tc` が E3010 になった。
 - 直し: `Br` に欄の道 `ps`・`pe` (ソース上の範囲。空は根全体) を足し、`access_at` は道が前置関係で重なるときだけ競合とする (`paths_overlap`)。道は `place_path` が式から求める (添字より先は見ない: `c.v[i].x` は `v`。関数名 `c.ar.len` は受け手の `ar`)。同じ呼び出しの組 (17.7) も同じ道の判定を使う。`first_field` と `same_field` は消した。
 - 確かめ: 手で作った例 (`h1` = `let a = &mut c.ar; let b = &c.tc`、`&mut c.ar` と `c.tc = ..` など 10 本) は Rust 版と一致。`compare.py --group all` は修正前と同一 (誤検出 0、拒否の一致 54、DIFF の一覧は不変、undec 96)。`selfhost/borrow` 自身の undec は 3 のまま。
 - 別に見つけたもの (直していない):
   1. **`borrow.base.block_end` は関数の本体の終わりを正しく求めない。** 本体が `fn ... end` (波括弧を持たない) のとき、本体の中の最初の波括弧の組 (例: 構造体リテラル `t.C { .. }`) の閉じで本体が終わったとみなす。そのため、後の文で使われる借り手が「もう使われない」と判定され、E3010 を取りこぼす (`let mut c = t.C { .. }` の関数で `let a = &mut c; let b = &c; *a = ..` が通る。Rust 版は E3010)。取りこぼしの方向で、誤検出ではない。
-  2. **`selfhost/driver` が HEAD で作れない**: `src/ksnc/kir.ksnl` の `lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item` の引数の数が `selfhost/lower` と合わない (E2001)。この節の変更とは無関係。そのため `ksnc check --stages=both` の 34/34 は今回は測れず、代わりに借用の段を 32 パッケージ (examples 16・apps 3・selfhost 13) で Rust 版 `ksn check` と比べ、E30xx が両方 0 件で一致した。
-  3. `selfhost/borrow` の `ksn check` が HEAD で通らなかった (E2042: `walk.ksnl` の `if ln.kind == Index { expr(..)? }` の値を捨てていた)。`core.mem.drop` で捨てる形に直した。
+  2. **`selfhost/driver` が HEAD で作れない**: `src/ksnc/kir.ksn` の `lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item` の引数の数が `selfhost/lower` と合わない (E2001)。この節の変更とは無関係。そのため `ksnc check --stages=both` の 34/34 は今回は測れず、代わりに借用の段を 32 パッケージ (examples 16・apps 3・selfhost 13) で Rust 版 `ksn check` と比べ、E30xx が両方 0 件で一致した。
+  3. `selfhost/borrow` の `ksn check` が HEAD で通らなかった (E2042: `walk.ksn` の `if ln.kind == Index { expr(..)? }` の値を捨てていた)。`core.mem.drop` で捨てる形に直した。
 
 ### 17.9 driver の API 合わせと再発防止 (2026-11-15、ブランチ `selfhost/driver-api`)
 
-- 原因: `selfhost/lower` の公開の関数 (`lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item`) の引数が、型の表を使う拡張で変わったのに、`ksnc/kir.ksnl` が古い呼び方のままだった (E2001)。また `lower.cx.Glob` の欄名が変わっていた (`names` → `nms`、`texts` → `tx`)。
-- 直し: `ksnc/kir.ksnl` を `lower.main` と同じ手順に合わせた (`types.export.run` → `lower.cx.new(tout.ar, tout.cx)` → `lower.expr.enqueue` → `name_of`・`item_at`・`subs_at`・`ret_at` → `lower.func.lower_item(.., key, &subs, ret)`)。`selfhost/lower` は変えていない。ドライバが呼ぶ関数は、この段が使うものだけ。
+- 原因: `selfhost/lower` の公開の関数 (`lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item`) の引数が、型の表を使う拡張で変わったのに、`ksnc/kir.ksn` が古い呼び方のままだった (E2001)。また `lower.cx.Glob` の欄名が変わっていた (`names` → `nms`、`texts` → `tx`)。
+- 直し: `ksnc/kir.ksn` を `lower.main` と同じ手順に合わせた (`types.export.run` → `lower.cx.new(tout.ar, tout.cx)` → `lower.expr.enqueue` → `name_of`・`item_at`・`subs_at`・`ret_at` → `lower.func.lower_item(.., key, &subs, ret)`)。`selfhost/lower` は変えていない。ドライバが呼ぶ関数は、この段が使うものだけ。
 - 測り直し (`selfhost/lower` の統合 `1fa7f31` を取り込んだ後):
   - `compare.py check --pkgs all`: 35 パッケージ中 35 が一致 (17.3 の表の 3 行目)。
   - `compare.py build`: linear_ok 123 件のうち 81 件が作れ、すべて Rust 版と一致 (17.3 の表の 5〜7 行目)。
@@ -974,7 +974,7 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 ## 18. KIR への下ろしの段 (2): 型の表を使い、Option / Result / 参照 を下ろす (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-2` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `selfhost/lower/src/lower/opt.ksnl` と、この節の追記だけ。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-2` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `selfhost/lower/src/lower/opt.ksn` と、この節の追記だけ。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
 
 結論を先に: **式ごとの型の推論のやり直しをやめ、型検査の表 (`types.export.run` の `types.rec.ty_of` / `callee_of`) から型と呼び出しの解決先を取る。** 局所の並びは下ろしの側で持つ。その上で `Option` / `Result` / `?` / 参照 (`&`・`&mut`・`*`・参照越しのフィールド) / 借用される局所のスロット / 列挙子の構築 / Option・Result の `match` / 整数の定数 / 値のない変種を下ろした。`Vec` / `String` (基本メソッドの単相インスタンス) と総称関数の単相化、`str` は未着手。
 
@@ -1018,7 +1018,7 @@ python3 -I compare.py --group examples --mine native                # 一致 6 /
 
 ## 19. KIR への下ろしの段 (3): 総称・文字列・入出力・for・Vec・メソッド (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-3` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `src/lower/inst.ksnl` `io.ksnl` `loops.ksnl` `vec.ksnl`、既存の変更は `expr.ksnl` `opt.ksnl` `tyk.ksnl` `cx.ksnl` `func.ksnl` `lower.ksnl`。他の部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-3` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `src/lower/inst.ksn` `io.ksn` `loops.ksn` `vec.ksn`、既存の変更は `expr.ksn` `opt.ksn` `tyk.ksn` `cx.ksn` `func.ksn` `lower.ksn`。他の部品は変えていない。
 
 結論を先に: **総称の関数とメソッドの単相化、`&str`、`std.io.print_line`、整数の範囲の `for`、フィールドへの代入、利用者のメソッド (自動参照)、`Vec` (`new` `push` `pop` `len` `is_empty` と `v[i]`) を下ろした。** `examples/demo` と `tour` はまだ全部は下ろせない (残りは 19.3 章)。
 
@@ -1070,7 +1070,7 @@ python3 -I compare.py --group examples --mine native               # 一致 11 /
 
 ## 20. KIR への下ろしの段 (4a): 標準ライブラリの呼び出し (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-std` (`dev/plan` から)。新規は `selfhost/lower/src/lower/std_calls.ksnl` (`lower.std_calls`) と、この節の追記だけ。既存の変更は、呼び出しの分岐と E2042 の修正 (下の 20.4 章) で、`expr.ksnl` と `opt.ksnl` に数行。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-std` (`dev/plan` から)。新規は `selfhost/lower/src/lower/std_calls.ksn` (`lower.std_calls`) と、この節の追記だけ。既存の変更は、呼び出しの分岐と E2042 の修正 (下の 20.4 章) で、`expr.ksn` と `opt.ksn` に数行。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
 
 結論を先に: **本体のない標準の宣言のうち、Rust 版が KIR の命令に下ろすものを表 (`lower.std_calls`) で下ろした。** 表は 7 件 (自由関数 2・メソッド 5)。呼び出し側は、解決先の FQN が表にあるときだけそこへ回す。`linear_ok` の一致は 119 → **120**、下ろせた関数は 301 → **302**。`examples` の下ろせた関数は 35 → **39** (一致は 11 のまま)。端から端まで (emit → clang → 実行) で Rust 版と一致する本は 51 件のまま、差は 0 件。
 
@@ -1126,7 +1126,7 @@ python3 -I compare.py --group examples --mine native               # 一致 11 /
 
 ### 20.4 処理系・部品の修正 (この段の基底で必要だったもの)
 
-- **E2042 (文の位置の `if` の値の捨て)**: この基底の `ksn check` が、`selfhost/lower` の 3 箇所で E2042 を出し、ビルドできなかった (`dev/plan` にある検査が、この枝より後に入ったため)。直し方は 3 箇所の `if` の then 枝の末尾の値を `core.mem.drop(...)` で捨てる形 (`expr.ksnl` の `matchx`・`retx`・`unary` の 3 箇所)。意味は変えていない。`stage0/` は変えていない。
+- **E2042 (文の位置の `if` の値の捨て)**: この基底の `ksn check` が、`selfhost/lower` の 3 箇所で E2042 を出し、ビルドできなかった (`dev/plan` にある検査が、この枝より後に入ったため)。直し方は 3 箇所の `if` の then 枝の末尾の値を `core.mem.drop(...)` で捨てる形 (`expr.ksn` の `matchx`・`retx`・`unary` の 3 箇所)。意味は変えていない。`stage0/` は変えていない。
 - 処理系の不足は 20.3 章 1・2 のとおり。`ksn build --release` の E9040 の根の理由は、この段でも先頭に出ない (16 章 14.5 章 3 と同じ)。
 
 ### 20.5 確かめ方
@@ -1176,7 +1176,7 @@ python3 -I compare.py --group examples --mine native               # 一致 11 /
 
 | 理由 | 件数 | 中身 |
 | --- | ---: | --- |
-| 本体のない宣言 | 44 | 他の担当の `std` / `core` の組み込み (`std_calls.ksnl` 側) |
+| 本体のない宣言 | 44 | 他の担当の `std` / `core` の組み込み (`std_calls.ksn` 側) |
 | 型の下ろし: 型引数 | 29 | 総称の型の中の `Param` が代入に無い形 |
 | 式の形 | 18 | 未対応の式 |
 | panics の値 | 16 | `panics` の値の扱い |
@@ -1234,7 +1234,7 @@ python3 -I compare.py --group examples --mine native             # demo 2/4, tou
 
 ### 22.4 処理系の不足 (stage0。直していない)
 
-1. **`for x in v.as_slice().iter()` が、`v` が参照引数 (`&Vec<String>`) のとき `ksn build --release` で「要素の借用の種類 (Vec / String) が分からない」になり、LLVM に下ろせない。** `v` が局所の `Vec<usize>` のときは通る。再現 (`selfhost/lower/src/lower/cx.ksnl` の `mlist_in` を一時的に次の形にしたとき):
+1. **`for x in v.as_slice().iter()` が、`v` が参照引数 (`&Vec<String>`) のとき `ksn build --release` で「要素の借用の種類 (Vec / String) が分からない」になり、LLVM に下ろせない。** `v` が局所の `Vec<usize>` のときは通る。再現 (`selfhost/lower/src/lower/cx.ksn` の `mlist_in` を一時的に次の形にしたとき):
    ```
    fn lower.cx.f(names: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> usize uses [] panics may
        let mut n = 0usize
@@ -1260,7 +1260,7 @@ python3 -I compare.py --group examples --mine native             # 一致 22 / �
 
 ## 23. KIR への下ろしの段 (4d)
 
-2026-11-16。ブランチ `selfhost/lower-4d` (`selfhost/lower-4c` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/own.ksnl`・`lower/chk.ksnl`、既存の `cx` `expr` `opt` `func` `inst` `tyk`、`lower.ksnl`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4d` (`selfhost/lower-4c` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/own.ksn`・`lower/chk.ksn`、既存の `cx` `expr` `opt` `func` `inst` `tyk`、`lower.ksn`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
 
 結論を先に: **所有の注釈 (`own.*`) が Rust 版と同じ規則で出るようになり、`linear_ok` の一致が 136 → 201、`examples` が 22 → 31、`demo` は 3/4 になった。** `core.check.eq` の呼び出し側と、`$eq` / `$debug` の生成も入った。`Vec` / `String` の形 (22.3 の 2 つ目) は手を付けていない。
 
@@ -1316,7 +1316,7 @@ python3 -I compare.py --group examples --mine native             # 一致 31 / �
 
 ## 24. KIR への下ろしの段 (4e)
 
-2026-11-16。ブランチ `selfhost/lower-4e` (`selfhost/lower-4d` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/vec.ksnl`・`tyk` `opt` `expr` `loops` `std_calls` `func`、`lower.ksnl`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4e` (`selfhost/lower-4d` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/vec.ksn`・`tyk` `opt` `expr` `loops` `std_calls` `func`、`lower.ksn`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
 
 結論を先に: **`Vec` / `String` の形を Rust 版に揃えた** (局所は枠 `frame.bytes 24`、`&Vec` / `&String` は `ptr`、メソッドは生成した小関数の呼び出し、出口で解放)。`linear_ok` の一致が 201 → **345**、`examples` が 31 → **37**、端から端まで 91/98 → **98/98** (22.4 の 3 の `i192` で clang が通らない形も直った)。
 
@@ -1366,7 +1366,7 @@ python3 -I compare.py --group examples --mine native             # 一致 37 / �
 
 ## 25. KIR への下ろしの段 (4f)
 
-2026-11-16。ブランチ `selfhost/lower-4f` (`selfhost/lower-4e` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/expr` `opt` `std_calls` `chk` `tyk` `vec`、`lower.ksnl`) と `selfhost/lower/compare.py`、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4f` (`selfhost/lower-4e` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/expr` `opt` `std_calls` `chk` `tyk` `vec`、`lower.ksn`) と `selfhost/lower/compare.py`、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
 
 結論を先に: **`selfhost/parse` 自身を下ろす比較を始め、`compare.py --group parse` で 155 関数のうち 134 が Rust 版 (`ksn kir`) と一致する形になった** (開始時は 36)。下ろせた数は 135 で、残り 20 の理由は 25.3 に載せた。`linear_ok` は一致 345 → 347、`examples` は一致 37 → 44、端から端まで 98/98 のまま。前の段の 24.3 の最初の項目 (構造体などの「移したかの印」`frame.bytes 1`) は、手を付けられなかった (25.3)。
 
@@ -1473,7 +1473,7 @@ python3 -I compare.py --group examples --mine native                 # 一致 44
 
 | 関数 | 理由 |
 | --- | --- |
-| `parse.cur.new` (差) | 所有物を持つ構造体 (`parse.ast.Ast`) の局所 `ast` を構造体へ移すとき、Rust 版は「移したか」の印 (`frame.bytes 1`) を入口に作り、束縛で `true`・移した所で `false`、出口で印を読んで残りの欄 (`Vec` の ptr) を解放する枝を作る。`kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写しが要る。`linear_ok` の食い違い約 20 件も同じ理由。`own.ksnl` は `own.consume` などの注釈だけで、値の解放はまだ無い |
+| `parse.cur.new` (差) | 所有物を持つ構造体 (`parse.ast.Ast`) の局所 `ast` を構造体へ移すとき、Rust 版は「移したか」の印 (`frame.bytes 1`) を入口に作り、束縛で `true`・移した所で `false`、出口で印を読んで残りの欄 (`Vec` の ptr) を解放する枝を作る。`kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写しが要る。`linear_ok` の食い違い約 20 件も同じ理由。`own.ksn` は `own.consume` などの注釈だけで、値の解放はまだ無い |
 | `parse.process` `parse.main` `parse.read_file` | `str.ends_with` (インラインのループ)・`std.env.arg` (`Option<&str>`)・クロージャ。どれも所有物 (`Vec`) の解放とセットで、上の印が先 |
 | `parse.summary` `parse.error_text` | `String.push_u64` と、所有物の解放 |
 | `parse.push_range` | `core.str.from_utf8` (`Result<&str, Utf8Error>`) |
@@ -1499,13 +1499,13 @@ python3 -I compare.py --group examples --mine native                 # 一致 49
 
 ## 27. KIR への下ろしの段 (4h)
 
-2026-11-16。ブランチ `selfhost/lower-4h` (`selfhost/lower-4g` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/drop.ksnl`、ほか `lower/expr` `opt` `own` `pat` `loops` `std_calls` `str` `vec` `tyk` `func` `cx`)、`selfhost/lower/e2e.py` と `e2e_parse.py` (新規)、`selfhost/emit/src/emit/` (`inst` `rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4h` (`selfhost/lower-4g` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/drop.ksn`、ほか `lower/expr` `opt` `own` `pat` `loops` `std_calls` `str` `vec` `tyk` `func` `cx`)、`selfhost/lower/e2e.py` と `e2e_parse.py` (新規)、`selfhost/emit/src/emit/` (`inst` `rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
 
 結論を先に: **`selfhost/parse` の 155 関数のうち 154 が下ろせて、154 が Rust 版 (`ksn kir`) と一致する形になった** (前の段は 144 / 145)。残る 1 本は `parse.read_file` (`with` と `fs.*`) で、下ろせない。それ以外の 154 関数を下ろした KIR を、`emit` → clang でネイティブにして走らせ、Rust 版でビルドした同じ本と標準出力・終了コードを比べると、**174 本の入力 × `--kinds` の有無 = 348 回のすべてで一致した** (27.3 の変形つき)。`linear_ok` は一致 347 → **363**、`examples` は一致 49 → **57**。
 
 ### 27.1 下ろしたもの・直したもの
 
-- **所有物を持つ値の「移したかの印」と解放** (新規 `lower/drop.ksnl`。Rust 版 `kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写し): 構造体・列挙型・`Option` / `Result` の局所 (`Vec` / `String` の局所は従来どおり枠) は、束縛の前に `frame.bytes 1` の枠を作り (`lower.drop.pre`)、束縛の後で `const.bool true` と `mem.store.bool` で印を立てる (`lower.drop.mark`)。値として読んで移したとき (`lower.expr.path` の非 Copy の読み・`self` で受ける呼び出し・非 Copy を束縛する腕) に印を落とす (`lower.drop.moved`)。出口 (本体の終わり・`return`・`?`・`break` / `continue`・ブロックの終わり) では、`mem.load.bool` → `br_if` → 解放 → 合流の形で、印が立っているときだけ値を解放する (`lower.drop.exit`)。解放 (`lower.drop.value`) は構造体なら欄を逆順に、`Option` / `Result` はタグで枝を分けて、列挙型は所有物を持つ変種ごとにタグを比べて、`Vec` / `String` は `field +0` の `heap.free` (Rust 版と同じ並び)。`parse.cur.new` の差と、`linear_ok` の食い違いの約 20 件はこれで消えた。
+- **所有物を持つ値の「移したかの印」と解放** (新規 `lower/drop.ksn`。Rust 版 `kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写し): 構造体・列挙型・`Option` / `Result` の局所 (`Vec` / `String` の局所は従来どおり枠) は、束縛の前に `frame.bytes 1` の枠を作り (`lower.drop.pre`)、束縛の後で `const.bool true` と `mem.store.bool` で印を立てる (`lower.drop.mark`)。値として読んで移したとき (`lower.expr.path` の非 Copy の読み・`self` で受ける呼び出し・非 Copy を束縛する腕) に印を落とす (`lower.drop.moved`)。出口 (本体の終わり・`return`・`?`・`break` / `continue`・ブロックの終わり) では、`mem.load.bool` → `br_if` → 解放 → 合流の形で、印が立っているときだけ値を解放する (`lower.drop.exit`)。解放 (`lower.drop.value`) は構造体なら欄を逆順に、`Option` / `Result` はタグで枝を分けて、列挙型は所有物を持つ変種ごとにタグを比べて、`Vec` / `String` は `field +0` の `heap.free` (Rust 版と同じ並び)。`parse.cur.new` の差と、`linear_ok` の食い違いの約 20 件はこれで消えた。
 - **枠の並び**: 入口の先頭には `frame.bytes` (`24` と `1`) を先に、`alloca` をその後に、どちらも作った順で集める (Rust 版の並び。`lower.func.body_text`)。ブロックの終わりは、所有する局所の解放を逆順に出してから、所有しないスロットの `scope.end` を逆順に出す (`lower.expr.end_locals`)。
 - **`match` の対象の所有** (Rust 版の `scrut_begin` / `scrut_arm`): 対象が呼び出し・`?` の結果 (一時の値) で所有物を持つとき、所有物を束縛しない腕の頭 (束縛の後) で値を丸ごと解放する (`lower.drop.arm_head`)。束縛する腕は束縛した変数が引き継ぎ、束縛を確かめる読み直し (`payload` / `field`) だけを出す。`Option` / `Result` の腕で所有物を束縛するときは、束縛を条件のブロックで先に行う (Rust 版と同じ)。腕の中で作った局所は、腕の終わりで解放して `scope.end` する (これまでは何もしなかった)。
 - **入れ子の腕** (`lower.opt.nested`): `Err(parse.err.Error.Syntax(a, b, c, d))` のように、`Option` / `Result` の中が列挙型の変種のパターンのとき、内側のタグを `icmp.eq.i32` で比べ、束ねる欄ごとに `field` と `const.bool true` と `and.bool` を重ねた条件にする。
@@ -1559,7 +1559,7 @@ python3 -I e2e_parse.py                                              # selfhost/
 
 ## 28. KIR への下ろしの段 (4i)
 
-2026-11-16。ブランチ `selfhost/lower-4i` (`selfhost/lower-4h` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/fs.ksnl`、ほか `lower/expr` `drop` `vec` `cx` `std_calls` `opt` `func`)、`selfhost/lower/e2e_parse.py`、`selfhost/emit/src/` (`emit.ksnl` `emit/inst` `emit/rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4i` (`selfhost/lower-4h` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/fs.ksn`、ほか `lower/expr` `drop` `vec` `cx` `std_calls` `opt` `func`)、`selfhost/lower/e2e_parse.py`、`selfhost/emit/src/` (`emit.ksn` `emit/inst` `emit/rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
 
 結論を先に: **`selfhost/parse` を変形なしで丸ごと下ろせて (155 関数すべて)、155 関数すべてが Rust 版 (`ksn kir`) と一致する形になった** (前の段は 154 / 154。残りの 1 本 `parse.read_file` は `with` と `std.fs.*`)。下ろした KIR をそのまま `emit` → clang でネイティブにして走らせ、Rust 版でビルドした同じ本と比べると、**examples・linear_ok・broken の 174 本のファイル名を引数に渡した 348 回 (`--kinds` の有無) と、存在しないファイル名を渡した 2 回の、350 回すべてで標準出力と終了コードが一致した** (前の段は `read_file` を消した写しで 348 / 348)。`linear_ok` の一致 363 / 下ろせた 403、`examples` の一致 57 / 下ろせた 65、端から端まで `linear_ok` 99 / 99 は変わらない (退行なし)。
 

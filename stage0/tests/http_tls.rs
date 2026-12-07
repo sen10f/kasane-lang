@@ -16,10 +16,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-const PARSE_SRC: &str = include_str!("data/http_tls/parse.ksnl");
-const CLIENT_SRC: &str = include_str!("data/http_tls/client.ksnl");
+const PARSE_SRC: &str = include_str!("data/http_tls/parse.ksn");
+const CLIENT_SRC: &str = include_str!("data/http_tls/client.ksn");
 
-/// `parse.ksnl` の期待出力 (`std.http` の解析・上限・chunked・pipelining・keep-alive の判定)。
+/// `parse.ksn` の期待出力 (`std.http` の解析・上限・chunked・pipelining・keep-alive の判定)。
 const PARSE_OUT: &str = "plain GET /a body=0 keep=1
 close GET /a body=0 keep=0
 v10 GET /a body=0 keep=0
@@ -100,7 +100,7 @@ none
 4
 ";
 
-/// `client.ksnl` の期待出力: 証明書を指定した接続の応答の最初の行、既定の CA の拒否、ホスト名の不一致の拒否。
+/// `client.ksn` の期待出力: 証明書を指定した接続の応答の最初の行、既定の CA の拒否、ホスト名の不一致の拒否。
 const CLIENT_OUT: &str = "HTTP/1.1 200 OK
 default CA: refused
 wrong host: refused
@@ -524,5 +524,5 @@ fn tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let (cert, key) = make_cert(&dir);
-    no_descriptor_leak_in_vm_and_native("g11_fd_tls", include_str!("data/g11_fd_tls.ksnl"), &[cert.to_str().unwrap(), key.to_str().unwrap()], "tls handles ok\n");
+    no_descriptor_leak_in_vm_and_native("g11_fd_tls", include_str!("data/g11_fd_tls.ksn"), &[cert.to_str().unwrap(), key.to_str().unwrap()], "tls handles ok\n");
 }

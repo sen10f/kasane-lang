@@ -29,19 +29,19 @@ import rust_summary  # noqa: E402
 def corpus(group):
     g = lambda pat: sorted(glob.glob(os.path.join(ROOT, pat), recursive=True))
     if group == "examples":
-        return g("examples/*/src/**/*.ksnl")
+        return g("examples/*/src/**/*.ksn")
     if group == "stdlib":
-        return g("spec/stdlib/**/*.ksnl")
+        return g("spec/stdlib/**/*.ksn")
     if group == "linear_ok":
-        return g("stage0/tests/data/linear_ok/*.ksnl")
+        return g("stage0/tests/data/linear_ok/*.ksn")
     if group == "bench":
-        return g("bench/tasks/*/reference.ksnl")
+        return g("bench/tasks/*/reference.ksn")
     if group == "unsound":
-        return g("stage0/tests/data/unsound/*.ksnl")
+        return g("stage0/tests/data/unsound/*.ksn")
     if group == "self":
-        return sorted(glob.glob(os.path.join(HERE, "src", "**", "*.ksnl"), recursive=True))
+        return sorted(glob.glob(os.path.join(HERE, "src", "**", "*.ksn"), recursive=True))
     if group == "broken":
-        return sorted(glob.glob(os.path.join(HERE, "broken", "*.ksnl")))
+        return sorted(glob.glob(os.path.join(HERE, "broken", "*.ksn")))
     raise SystemExit(f"unknown group {group}")
 
 
@@ -233,7 +233,7 @@ def main(argv):
         for l in open(os.path.join(HERE, "broken", "expected.txt"), encoding="utf-8"):
             if l.strip() and not l.startswith("#"):
                 n, ln = l.split()[:2]
-                exp[os.path.join(HERE, "broken", n + ".ksnl")] = int(ln)
+                exp[os.path.join(HERE, "broken", n + ".ksn")] = int(ln)
         hit = 0
         for p in paths:
             m = mine_of.get(p)

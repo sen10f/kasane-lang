@@ -1,5 +1,5 @@
 //! `std.http.ResponseDecoder` (上流の応答の読み取り: 頭と本体の上限・枠組み・1xx・不正な形の拒否・有界の本体)。
-//! 入力は `data/http_tls/response.ksnl`。木走査 (`ksn run`) とネイティブ (`ksn build`) の出力が、同じ期待値と一致することを確かめる。
+//! 入力は `data/http_tls/response.ksn`。木走査 (`ksn run`) とネイティブ (`ksn build`) の出力が、同じ期待値と一致することを確かめる。
 //! 268 MB 相当の閉じるまでの本体は、上限 256 KiB で止まる。本体は取り出しながら読むので、保持は 1 片 (16 KiB) のまま (`peak=16384`)。
 
 mod common;
@@ -7,9 +7,9 @@ mod common;
 use common::*;
 use std::process::Command;
 
-const RESP_SRC: &str = include_str!("data/http_tls/response.ksnl");
+const RESP_SRC: &str = include_str!("data/http_tls/response.ksn");
 
-/// `response.ksnl` の期待出力。最後の行の `peak` は、読んだ後に decoder が保持したバイトの最大 (上限ではなく保持量)。
+/// `response.ksn` の期待出力。最後の行の `peak` は、読んだ後に decoder が保持したバイトの最大 (上限ではなく保持量)。
 const RESP_OUT: &str = "cl 200 OK body=hello done=1
 chunked 200 OK body=Wikipedia done=1
 close 200 OK body=abc done=1

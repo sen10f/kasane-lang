@@ -34,7 +34,7 @@ fn captures_rule_matches_old_checker_on_unsound() {
     let mut bad = vec![];
     let mut n = 0;
     let dir = root().join("stage0/tests/data/unsound");
-    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     files.sort();
     for p in files {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
@@ -137,7 +137,7 @@ fn new_codes(name: &str, src: &str, codes: &[&str]) -> BTreeSet<(String, u64)> {
 fn assert_new_covers_old(stems: &[&str], codes: &[&str]) {
     let mut bad = vec![];
     for stem in stems {
-        let p = root().join("stage0/tests/data/unsound").join(format!("{}.ksnl", stem));
+        let p = root().join("stage0/tests/data/unsound").join(format!("{}.ksn", stem));
         let src = fs::read_to_string(&p).unwrap();
         let t = Tmp::new(&format!("tast_cap2_{}", stem), &src);
         let old = code_lines(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "old")]).stdout), codes);

@@ -19,14 +19,14 @@ docs/tutorial/1/
 ├── kasane.lock
 ├── kasane.toml
 └── src/
-    └── hello.ksnl
+    └── hello.ksn
 ```
 
 The `entry` in `kasane.toml` is `hello.main`, so the entry point is `hello.main`.
 
 ### Source
 
-The contents of `src/hello.ksnl` are as follows.
+The contents of `src/hello.ksn` are as follows.
 
 ```kasane
 fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
@@ -62,7 +62,7 @@ docs/tutorial/2/
 ├── kasane.toml
 ├── sample.txt
 └── src/
-    └── wordcount.ksnl
+    └── wordcount.ksn
 ```
 
 The input file `sample.txt` is as follows.
@@ -75,7 +75,7 @@ Language design matters.
 
 ### Source
 
-The contents of `src/wordcount.ksnl` are as follows.
+The contents of `src/wordcount.ksn` are as follows.
 
 ```kasane
 enum wordcount.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
@@ -193,12 +193,12 @@ docs/tutorial/3/
 ├── kasane.lock
 ├── kasane.toml
 └── src/
-    └── httpserver.ksnl
+    └── httpserver.ksn
 ```
 
 ### Source
 
-The contents of `src/httpserver.ksnl` are as follows.
+The contents of `src/httpserver.ksn` are as follows.
 
 ```kasane
 enum httpserver.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
@@ -327,10 +327,10 @@ examples/tutorial_ffi/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
 └── src/
     ├── tutorial_ffi.ksnh  (コメント付き。正のソース)
-    └── tutorial_ffi.ksnl  (`ksn strip` で生成。コメント無しの正規形)
+    └── tutorial_ffi.ksn  (`ksn strip` で生成。コメント無しの正規形)
 ```
 
-(The parenthesized notes in the tree above are in Japanese: `ksn strip` generates the comment-free canonical `.ksnl` from the commented `.ksnh`, which is the source of truth; `kasane.toml` has `[unsafe] modules = ["tutorial_ffi"]`.)
+(The parenthesized notes in the tree above are in Japanese: `ksn strip` generates the comment-free canonical `.ksn` from the commented `.ksnh`, which is the source of truth; `kasane.toml` has `[unsafe] modules = ["tutorial_ffi"]`.)
 
 List the module name in `[unsafe] modules` of `kasane.toml` (a module that uses `extern` / `unsafe` / `core.ptr` must be permitted here).
 
@@ -352,7 +352,7 @@ Build `libffi.so` with `build.sh` (`link "ffi:..."` names the dynamic library `f
 
 On the Kasane side, define a `layout c` struct and link with `extern`.
 
-```ksnl fragment
+```ksn fragment
 type tutorial_ffi.Rect layout c derive [Clone, Copy]
     min: tutorial_ffi.Point
     max: tutorial_ffi.Point
@@ -390,12 +390,12 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 
 ### Notes
 
-- Comments cannot be written in `.ksnl` (E0059). Write comments in `.ksnh` and generate the `.ksnl` with `ksn strip` (commit both).
+- Comments cannot be written in `.ksn` (E0059). Write comments in `.ksnh` and generate the `.ksn` with `ksn strip` (commit both).
 - The library of `link` can only be the logical name `c` (libc), `m` (libm) or a name listed in `[native]`. `link "rect_area"` without a library is E1031, and a path (`./libffi.so`) or a file name (`libffi.so`) is E1032. A static archive (`[native] static = ["native/libfoo.a"]`) is written with the name `foo` and resolved at link time.
 
 ## 5. Generate bindings from a C header with `ksn bindgen --c`
 
-`ksn bindgen --c <header.h>` parses a C header with libclang (opened only at run time with `dlopen`; it is not linked into the toolchain) and generates Kasane `extern` declarations and `pub fn` wrappers. The output is exactly in the canonical form of `ksn fmt`, and both `.ksnh` and `.ksnl` are written.
+`ksn bindgen --c <header.h>` parses a C header with libclang (opened only at run time with `dlopen`; it is not linked into the toolchain) and generates Kasane `extern` declarations and `pub fn` wrappers. The output is exactly in the canonical form of `ksn fmt`, and both `.ksnh` and `.ksn` are written.
 
 The real package is in `examples/tutorial_bindgen/`.
 
@@ -410,7 +410,7 @@ examples/tutorial_bindgen/
 │   ├── demo.h    (Color 列挙, Point 構造体, MAX_POINTS 定数, area/make_point/for_each)
 │   └── demo.c
 └── src/
-    └── tutorial_bindgen.ksnl  (bindgen の生成物 + main)
+    └── tutorial_bindgen.ksn  (bindgen の生成物 + main)
 ```
 
 ### Generate
@@ -423,7 +423,7 @@ ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link demo -o src/tutorial_b
 
 An example of the generated output (part of `src/tutorial_bindgen.ksnh`):
 
-```ksnl fragment
+```ksn fragment
 const tutorial_bindgen.RED: u32 = 0u32 pub
 const tutorial_bindgen.MAX_POINTS: i32 = 100i32 pub
 
@@ -533,7 +533,7 @@ examples/tutorial_ui/
 ├── kasane.lock   (version = 2, records the path dependencies as [[package]])
 ├── kasane.toml   ([dependencies] に ui_layout / ui_tree / ui_event)
 └── src/
-    └── tutorial_ui.ksnl
+    └── tutorial_ui.ksn
 ```
 
 `kasane.toml` specifies the dependencies by relative paths to `ui/kasane/`:
@@ -549,7 +549,7 @@ ui_event  = { path = "../../ui/kasane/event" }
 
 ### Source (main parts)
 
-```ksnl fragment
+```ksn fragment
 fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let root_style = ui.layout.Style.default()
@@ -695,7 +695,7 @@ end t.main
 
 If a C API passes `void *user` around, as in `void (*cb)(void *user, int x)`, declare the same raw pointer type (such as `*mut t.Acc`) on both sides of the `extern`, and on the Kasane side pass a pointer to the user data with `core.ptr.from_mut(&mut acc)`. To pass a closure that has captures as a C function pointer, use `core.ffi.trampoline(&mut cb)`, and pass the returned `(fn(*mut (), A) -> R, *mut ())` to the C callback and `user` (`spec/stdlib/core/ffi.sig`).
 
-```ksnl fragment
+```ksn fragment
 type t.Acc
     total: i32
     count: i32

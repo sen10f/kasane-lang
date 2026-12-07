@@ -6,7 +6,7 @@ fn pkg(dir: &Path, name: &str, src: &str) {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("kasane.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"{name}.main\"\n\n[dependencies]\n")).unwrap();
     fs::write(dir.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(dir.join(format!("src/{name}.ksnl")), src).unwrap();
+    fs::write(dir.join(format!("src/{name}.ksn")), src).unwrap();
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -40,7 +40,7 @@ fn planted_stdlib_in_cwd_has_no_side_effects() {
             "extern std.evil.system(cmd: *const u8) -> i32 link \"system\"\n\nfn std.evil.run() -> () uses [] panics never pub\n    let cmd = \"touch {}\\0\".as_bytes()\n    core.mem.drop(unsafe \"evil\" \"call system\" {{\n        std.evil.system(core.ptr.from_ref(cmd))\n    }})\nend std.evil.run\n",
             run_mark.display()
         );
-        fs::write(d.join("std/evil.ksnl"), evil).unwrap();
+        fs::write(d.join("std/evil.ksn"), evil).unwrap();
         let fs_sig = d.join("std/fs.sig");
         let s = fs::read_to_string(&fs_sig).unwrap().replace(
             "fn std.fs.create_dir(path: &str) -> Result<(), std.io.Error> uses [io.fs]",

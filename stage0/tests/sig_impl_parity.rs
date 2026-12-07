@@ -1,7 +1,7 @@
 //! `spec/stdlib/**/*.sig` の宣言と木走査 (インタプリタ) の実装の食い違いの検出 (G10)。
 //! `std.io.stdin()` が `panics never` と宣言されたまま「実装がない」で落ちた事故の再発防止。許す一覧は持たない。
 //!
-//! - 自由関数 (`self` なし) は厳密に見る: Kasane の定義 (`.ksnl`)、組み込み表 `NATIVE_NAMES`、木走査が名前で扱う `core.ptr.*`・`extern`・
+//! - 自由関数 (`self` なし) は厳密に見る: Kasane の定義 (`.ksn`)、組み込み表 `NATIVE_NAMES`、木走査が名前で扱う `core.ptr.*`・`extern`・
 //!   数値の変換 (`wrapping_` など) のどれか。
 //! - メソッドは受け手の値の種類で振り分けるため、ソース中の文字列で近似する: 名前が `stage0/src` (検査・KIR を除く) に文字列として現れること
 //!   (近似なので見逃しはありうるが、誤報はしない。型名は見ない: チャネル・`Mutex` などは型名でなく値の種類で振り分ける)。
@@ -76,7 +76,7 @@ fn quoted(s: &str) -> Vec<String> {
 fn missing(methods: bool) -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
     let mut ks = Vec::new();
-    files(&root.join("spec/stdlib"), "ksnl", &mut ks);
+    files(&root.join("spec/stdlib"), "ksn", &mut ks);
     let mut bodies = std::collections::HashSet::new();
     for f in ks {
         for l in fs::read_to_string(f).unwrap().lines() {

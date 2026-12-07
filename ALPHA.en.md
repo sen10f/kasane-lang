@@ -6,7 +6,7 @@
 
 ## 1. What is Kasane?
 
-Kasane is "a contract-oriented systems language in which an LLM writes and a machine verifies" (Implementation plan 1.1). A human reads only three things: function headers (the `uses` / `panics` contracts), `test` definitions, and the public API. For bodies, the checker guarantees types, borrows and effects. The toolchain is a single binary `ksn` written in Rust, and it runs on a Linux x86_64 host. Source extensions are `.ksnl` (the canonical form, without comments) and `.ksnh` (with comments, the format humans write). A published package ships only `.ksnl`; a dependency's `.ksnh` is neither read nor checked (the `.ksnh` of the root package is checked against its `.ksnl` with E9050).
+Kasane is "a contract-oriented systems language in which an LLM writes and a machine verifies" (Implementation plan 1.1). A human reads only three things: function headers (the `uses` / `panics` contracts), `test` definitions, and the public API. For bodies, the checker guarantees types, borrows and effects. The toolchain is a single binary `ksn` written in Rust, and it runs on a Linux x86_64 host. Source extensions are `.ksn` (the canonical form, without comments) and `.ksnh` (with comments, the format humans write). A published package ships only `.ksn`; a dependency's `.ksnh` is neither read nor checked (the `.ksnh` of the root package is checked against its `.ksn` with E9050).
 
 ## 2. Requirements
 
@@ -51,11 +51,11 @@ mkdir -p /tmp/alpha_try && cd /tmp/alpha_try
 ksn new hello && cd hello
 ```
 
-Generated files: `kasane.toml`, `kasane.lock`, `src/hello.ksnl`.
+Generated files: `kasane.toml`, `kasane.lock`, `src/hello.ksn`.
 
 ### 4.2 Write code (a function using `uses` / `panics`, and a test)
 
-Rewrite `src/hello.ksnl` as follows.
+Rewrite `src/hello.ksn` as follows.
 
 ```kasane
 fn hello.double(n: i32) -> i32 uses [] panics never
@@ -142,7 +142,7 @@ For bugs or anything unclear, please tell us through GitHub Issues: https://gith
 Please attach the following to your report.
 
 - The output of `ksn --version`, and your OS (distribution and version)
-- A minimal reproducible program (`kasane.toml` and the `.ksnl` files in `src/`), and the commands you ran
+- A minimal reproducible program (`kasane.toml` and the `.ksn` files in `src/`), and the commands you ran
 - The expected result, and the actual output and exit code (for diagnostics, the output of `ksn check --json` helps)
 - If you suspect a difference between execution engines, also the result of running with `--engine=tree`
 
@@ -151,7 +151,7 @@ If you think code that must not pass the checker did pass (a soundness hole), sa
 If you can send a reproduction, please include the following.
 - The output of `ksn --version`
 - The host OS and architecture (`uname -a`)
-- A minimal `.ksnl` source and `kasane.toml` that reproduce it
+- A minimal `.ksn` source and `kasane.toml` that reproduce it
 - The error message of `ksn check` / `ksn run` / `ksn build` (copy and paste is fine)
 
 ## 8. Scope of Edition 1 (what is in, what is experimental)

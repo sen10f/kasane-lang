@@ -1,5 +1,5 @@
 //! `static` の `Mutex<構造体>` (Vec・String・HashMap を持つ) と `std.sync.RwLock<T>` の下ろし。
-//! 入力は `tests/data/rt_static_shared/*.ksnl`。木走査・KIR 実行器・ネイティブ (`--release`、退避なし) の出力が同じであること。
+//! 入力は `tests/data/rt_static_shared/*.ksn`。木走査・KIR 実行器・ネイティブ (`--release`、退避なし) の出力が同じであること。
 
 #![allow(dead_code, unused_imports)]
 
@@ -16,7 +16,7 @@ fn same_output(name: &str, want: &str) {
     if cfg!(windows) {
         return; // 実スレッドは POSIX のみ
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_static_shared").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_static_shared").join(format!("{}.ksn", name))).unwrap();
     let t = Tmp::new(&format!("rt_static_shared_{}", name), &src);
     let interp = run(&["run"], &t.0);
     assert_eq!(interp.status.code(), Some(0), "{}: {}", name, text(&interp.stderr));
@@ -65,7 +65,7 @@ fn deadlock_everywhere(name: &str, entry: &str) {
     if cfg!(windows) {
         return;
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_static_shared").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_static_shared").join(format!("{}.ksn", name))).unwrap();
     let t = Tmp::new(&format!("rt_static_shared_{}", name), &src);
     let msg = "panic: deadlock: lock() on a Mutex that another thread holds";
     let tw = run_to(&["run"], &t.0);

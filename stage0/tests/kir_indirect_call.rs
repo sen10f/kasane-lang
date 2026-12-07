@@ -158,7 +158,7 @@ fn the_native_build_runs_clean_under_asan() {
 #[test]
 fn fn_values_in_generics_returns_closures_and_assigned_locals_run_on_every_engine() {
     for n in ["call_fn_value_declared_effect_ok", "call_fn_value_pure_ok", "closure_ret_fn_effect_ok", "fn_eff_values_ok", "sec6_fnvalue_ret_ok"] {
-        let src = std::fs::read_to_string(format!("{}/tests/data/check_ok/{}.ksnl", env!("CARGO_MANIFEST_DIR"), n)).unwrap();
+        let src = std::fs::read_to_string(format!("{}/tests/data/check_ok/{}.ksn", env!("CARGO_MANIFEST_DIR"), n)).unwrap();
         let (code, _, err) = run_everywhere(&format!("fnv_{}", n), &src);
         assert_eq!(code, Some(0), "{}: {}", n, err);
         assert!(!err.contains("skipped"), "{}: {}", n, err);
@@ -169,7 +169,7 @@ fn fn_values_in_generics_returns_closures_and_assigned_locals_run_on_every_engin
 #[test]
 fn box_into_dyn_in_method_form_runs_on_every_engine() {
     for p in ["check_ok/bounds_ok", "check_ok/dyn_box_supertrait_effect_args"] {
-        let src = std::fs::read_to_string(format!("{}/tests/data/{}.ksnl", env!("CARGO_MANIFEST_DIR"), p)).unwrap();
+        let src = std::fs::read_to_string(format!("{}/tests/data/{}.ksn", env!("CARGO_MANIFEST_DIR"), p)).unwrap();
         let (code, _, err) = run_everywhere(&format!("dyn_{}", p.replace('/', "_")), &src);
         assert!(!err.contains("skipped"), "{}: {}", p, err);
         let _ = code;

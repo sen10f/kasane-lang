@@ -12,7 +12,7 @@ fn ksnc.kfmt.line(pre: &str, path: &str) -> std.string.String uses [alloc] panic
     s
 end ksnc.kfmt.line
 
-// 整形 (Kasane 版、--stages=kasane): 自パッケージの src の .ksnl (.sig を除く) を
+// 整形 (Kasane 版、--stages=kasane): 自パッケージの src の .ksn (.sig を除く) を
 // selfhost/fmt の format_source で整形する。出力は Rust 版の ksn fmt に近い形。
 // would reformat PATH (--check のとき) か reformatted PATH。--check では書き換えない。
 // 変わったファイルの数を返す。

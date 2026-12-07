@@ -77,10 +77,10 @@ const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition 
 fn two(w: &Work, a_main: &str, dep_src: &str) {
     w.put("a/kasane.toml", ROOT_TOML);
     w.put("a/kasane.lock", ROOT_LOCK);
-    w.put("a/src/a.ksnl", a_main);
+    w.put("a/src/a.ksn", a_main);
     w.put("dep/kasane.toml", DEP_TOML);
     w.put("dep/kasane.lock", "version = 1\n");
-    w.put("dep/src/dep.ksnl", dep_src);
+    w.put("dep/src/dep.ksn", dep_src);
 }
 
 fn has(out: &str, code: &str) -> bool {
@@ -108,7 +108,7 @@ fn s1_dependency_bodies_are_checked_from_the_root() {
     }
 }
 
-/// T3 の依存: 自分の `[unsafe] modules = ["dep.raw"]` で unsafe を使う。`dep.ksnl` は面の外。
+/// T3 の依存: 自分の `[unsafe] modules = ["dep.raw"]` で unsafe を使う。`dep.ksn` は面の外。
 const DEP_UNSAFE_TOML: &str = "[package]
 name = \"dep\"
 version = \"0.1.0\"
@@ -138,7 +138,7 @@ end a.main
 end dep.one
 ");
     w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
-    w.put("dep/src/dep/raw.ksnl", DEP_RAW);
+    w.put("dep/src/dep/raw.ksn", DEP_RAW);
 }
 
 /// 根の `[trusted]` に `dep = <v>` の行を置く (`v` は項目の表。例 `{ unsafe = {} }`)。
@@ -209,7 +209,7 @@ fn t3_surface_change_on_version_bump_expires_the_approval() {
     let old = hash_of(&w.check("a").0, "unsafe");
     approve(&w);
     w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
-    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    w.put("dep/src/dep/raw.ksn", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9063"), "{}", out);
@@ -219,14 +219,14 @@ fn t3_surface_change_on_version_bump_expires_the_approval() {
     assert!(out.contains(&format!("{} -> {}", old, new)), "{}", out);
 }
 
-/// T3: 面に触らない版上げ (面の外の `dep.ksnl` の編集) では承認が続く。
+/// T3: 面に触らない版上げ (面の外の `dep.ksn` の編集) では承認が続く。
 #[test]
 fn t3_version_bump_outside_the_surface_keeps_the_approval() {
     let w = Work::new("t3_keep");
     self_unsafe(&w);
     approve(&w);
     w.put("dep/kasane.toml", &DEP_UNSAFE_TOML.replace("0.1.0", "0.2.0"));
-    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub
+    w.put("dep/src/dep.ksn", "fn dep.one() -> u32 uses [] panics never pub
     2u32
 end dep.one
 ");
@@ -277,13 +277,13 @@ fn t4_link_approval_follows_the_extern_headers() {
     let w = Work::new("t4_e9063");
     self_unsafe(&w);
     approve(&w);
-    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
+    w.put("dep/src/dep/raw.ksn", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("its unsafe surface") && !out.contains("its link surface"), "{}", out);
     approve(&w);
     assert_eq!(w.check("a").1, 0);
-    w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("link \"c:getpid\"", "link \"c:getppid\""));
+    w.put("dep/src/dep/raw.ksn", &DEP_RAW.replace("link \"c:getpid\"", "link \"c:getppid\""));
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9063") && out.contains("its link surface"), "{}", out);
@@ -321,14 +321,14 @@ fn s1_dependency_cannot_grant_unsafe_to_the_roots_modules() {
     assert!(out.contains("E9012") || has(&out, "E5001"), "{}", out);
 }
 
-/// 依存の `.ksnh` は読まず検査もしない (食い違っていても `.ksnl` だけで通る)。
+/// 依存の `.ksnh` は読まず検査もしない (食い違っていても `.ksn` だけで通る)。
 #[test]
 fn dependency_ksnh_is_ignored() {
     let w = Work::new("s1c");
     two(
         &w,
         "fn a.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(dep.greeting())\nend a.main\n",
-        "fn dep.greeting() -> &'static str uses [] panics never pub\n    \"DIFFERENT: the .ksnl that actually runs\"\nend dep.greeting\n",
+        "fn dep.greeting() -> &'static str uses [] panics never pub\n    \"DIFFERENT: the .ksn that actually runs\"\nend dep.greeting\n",
     );
     w.put("dep/src/dep.ksnh", "// c\nfn dep.greeting() -> &'static str uses [] panics never pub\n    \"hello from the .ksnh\"\nend dep.greeting\n");
     let (out, rc) = w.check("a");
@@ -358,8 +358,8 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
-    w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
+    w.put("src/std/evil.ksn", "extern std.evil.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
+    w.put("src/b.ksn", "fn b.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -367,8 +367,8 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3b");
     w.put("kasane.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"c.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/c.ksnl", "fn c.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
-    w.put("src/std/io.ksnl", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
+    w.put("src/c.ksn", "fn c.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
+    w.put("src/std/io.ksn", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -393,7 +393,7 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
     fs::create_dir_all(repo.join("src")).unwrap();
     fs::write(repo.join("kasane.toml"), "[package]\nname = \"gl\"\nversion = \"1.0.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
     fs::write(repo.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(repo.join("src/gl.ksnl"), "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n").unwrap();
+    fs::write(repo.join("src/gl.ksn"), "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n").unwrap();
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "--quiet", "-m", "one"]);
@@ -402,7 +402,7 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
         "app/kasane.toml",
         &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ngl = {{ git = \"file://{}\", rev = \"{}\" }}\n", repo.display(), rev),
     );
-    w.put("app/src/app.ksnl", "fn app.main() -> () uses [] panics never\n    core.mem.drop(gl.double(2u32))\nend app.main\n");
+    w.put("app/src/app.ksn", "fn app.main() -> () uses [] panics never\n    core.mem.drop(gl.double(2u32))\nend app.main\n");
     let u = first::update(&|a: &[&str]| w.ksn(a, "app"));
     assert!(u.status.success(), "{}", String::from_utf8_lossy(&u.stderr));
     let (out, rc) = w.check("app");
@@ -441,7 +441,7 @@ fn r1_package_named_ksn_is_reserved() {
 
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nksn = { path = \"../p\" }\n");
     w.put("a/kasane.lock", ROOT_LOCK);
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\nend a.main\n");
+    w.put("a/src/a.ksn", "fn a.main() -> () uses [] panics never\nend a.main\n");
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("dependency name 'ksn' is reserved"), "{}", out);
@@ -454,27 +454,27 @@ fn r1_module_and_keys_under_ksn_are_rejected() {
     let w = Work::new("r1_mod");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
-    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console.out] panics never\n    ksn.thr.exec()\nend b.main\n");
+    w.put("src/ksn/thr.ksn", "fn ksn.thr.exec() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
+    w.put("src/b.ksn", "fn b.main() -> () uses [io.console.out] panics never\n    ksn.thr.exec()\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
-    assert!(out.contains("src/ksn/thr.ksnl:1:1: E1001"), "{}", out);
+    assert!(out.contains("src/ksn/thr.ksn:1:1: E1001"), "{}", out);
 
     // 試験だけのファイルも、モジュールが `ksn` の下なら拒む (鍵は `ksn.chan.test_x` になる)。
     let w = Work::new("r1_test");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/ksn/chan.ksnl", "test ksn.chan.test_x\n    core.check.is_true(true)\nend ksn.chan.test_x\n");
-    w.put("src/b.ksnl", "fn b.main() -> () uses [] panics never\nend b.main\n");
+    w.put("src/ksn/chan.ksn", "test ksn.chan.test_x\n    core.check.is_true(true)\nend ksn.chan.test_x\n");
+    w.put("src/b.ksn", "fn b.main() -> () uses [] panics never\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
-    assert!(out.contains("src/ksn/chan.ksnl:1:1: E1001"), "{}", out);
+    assert!(out.contains("src/ksn/chan.ksn:1:1: E1001"), "{}", out);
 
-    // 根の `src/b.ksnl` に `fn ksn.thr.exec` を書く形はモジュールとの食い違い (E1001) で止まる。
+    // 根の `src/b.ksn` に `fn ksn.thr.exec` を書く形はモジュールとの食い違い (E1001) で止まる。
     let w = Work::new("r1_fn");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/b.ksnl", "fn b.main() -> () uses [] panics never\nend b.main\n\nfn ksn.thr.exec() -> () uses [] panics never pub\nend ksn.thr.exec\n");
+    w.put("src/b.ksn", "fn b.main() -> () uses [] panics never\nend b.main\n\nfn ksn.thr.exec() -> () uses [] panics never pub\nend ksn.thr.exec\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001") && out.contains("ksn.thr.exec"), "{}", out);
@@ -488,7 +488,7 @@ fn f3c_user_function_on_a_frame_helper_key_is_rejected() {
     copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/name_gen_collision"), &w.dir.join("p"));
     let (out, rc) = w.check("p");
     assert_ne!(rc, 0, "{}", out);
-    assert!(out.contains("src/t/work.ksnl:1:1: E1103") && out.contains("t.work.new"), "{}", out);
+    assert!(out.contains("src/t/work.ksn:1:1: E1103") && out.contains("t.work.new"), "{}", out);
     assert!(!w.ksn(&["run"], "p").status.success());
 }
 
@@ -500,7 +500,7 @@ fn f3d_user_new_key_does_not_hide_effects() {
     copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/name_new"), &w.dir.join("p"));
     let (out, rc) = w.check("p");
     assert_ne!(rc, 0, "{}", out);
-    assert!(out.contains("src/app.ksnl:6:") && has(&out, "E4001") && out.contains("io.console"), "{}", out);
+    assert!(out.contains("src/app.ksn:6:") && has(&out, "E4001") && out.contains("io.console"), "{}", out);
 }
 
 /// T1: 根の `[trusted]` を受ける (まだ効かせない)。依存の kasane.toml の `[trusted]` は読んでも効かず、誤りにもしない。
@@ -555,7 +555,7 @@ fn t5_dependency_native_needs_the_root_native_approval() {
     approve(&w);
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    2u32\nend dep.one\n");
+    w.put("dep/src/dep.ksn", "fn dep.one() -> u32 uses [] panics never pub\n    2u32\nend dep.one\n");
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\", \"pthread\"]").replace("0.1.0", "0.2.0"));
@@ -637,7 +637,7 @@ fn m1_core_ptr_only_dependency_is_full_power() {
     let w = Work::new("m1_ptr");
     two(&w, "fn a.main() -> () uses [io.handle] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
-    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.handle] panics never pub
+    w.put("dep/src/dep/raw.ksn", "fn dep.raw.forge() -> () uses [io.handle] panics never pub
     let mut descriptor = 3i32
     let mut out = unsafe \"forge\" \"Stdout on fd 3\" {
         let p = core.ptr.cast::<i32, std.io.Stdout>(core.ptr.from_mut(&mut descriptor))
@@ -660,13 +660,13 @@ fn m1_via_full_power_is_transitive() {
     let w = Work::new("m1_via");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[unsafe]\nmodules = [\"a\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\nend a.main\n");
+    w.put("a/src/a.ksn", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\nend a.main\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
-    w.put("mid/src/mid.ksnl", "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n");
+    w.put("mid/src/mid.ksn", "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n");
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
-    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    w.put("dep/src/dep.ksn", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     // 推移的な依存 dep の native も根 a の [trusted] が承認する (mid の [trusted] は効かない)。
     let h = hash_of(&w.check("a").0, "native");
     let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
@@ -692,16 +692,16 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[allow]\nmid = [\"process.spawn\"]\n\n[scope]\n\"process.spawn\" = [\"true\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [alloc, process.spawn] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
+    w.put("a/src/a.ksn", "fn a.main() -> () uses [alloc, process.spawn] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
     w.put(
-        "mid/src/mid.ksnl",
+        "mid/src/mid.ksn",
         "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [alloc, process.spawn] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
     );
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
-    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    w.put("dep/src/dep.ksn", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     for p in ["a", "mid"] {
         assert!(w.ksn(&["fmt"], p).status.success());
     }
@@ -761,7 +761,7 @@ fn ef11_function_marks_keep_instances_apart_and_follow_thread_spawns() {
     let w = Work::new("ef11_one");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\n");
     w.put("a/kasane.lock", "version = 1\n");
-    w.put("a/src/a.ksnl", EF11_ONE);
+    w.put("a/src/a.ksn", EF11_ONE);
     assert!(w.ksn(&["fmt"], "a").status.success());
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
@@ -777,14 +777,14 @@ fn l5_a_public_function_newly_reaching_full_power_is_gated() {
     let w = Work::new("l5_fnpower");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.three())\nend a.main\n");
+    w.put("a/src/a.ksn", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.three())\nend a.main\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
     let mid = "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n";
-    w.put("mid/src/mid.ksnl", mid);
+    w.put("mid/src/mid.ksn", mid);
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
-    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    w.put("dep/src/dep.ksn", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     for p in ["a", "mid", "dep"] {
         assert!(w.ksn(&["fmt"], p).status.success());
     }
@@ -796,7 +796,7 @@ fn l5_a_public_function_newly_reaching_full_power_is_gated() {
     let lock = fs::read_to_string(w.dir.join("a/kasane.lock")).unwrap();
     assert!(lock.contains("full_power = { fns = [\"mid.two\"], why = [] }"), "{}", lock);
     // mid.three も dep を呼ぶようになった (公開の署名は同じ)。update が hash を進めても check が止める。
-    w.put("mid/src/mid.ksnl", &mid.replace("pub\n    3u32", "pub\n    dep.one()"));
+    w.put("mid/src/mid.ksn", &mid.replace("pub\n    3u32", "pub\n    dep.one()"));
     assert!(w.ksn(&["fmt"], "mid").status.success());
     assert_eq!(w.ksn(&["update"], "a").status.code(), Some(0));
     let o = w.ksn(&["check"], "a");

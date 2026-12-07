@@ -52,7 +52,7 @@ fn ksn_fix_removes_semicolons_and_rewrites_paths_and_compound_assignment() {
     let t = Tmp::new("rustisms_fix", src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("let mut x = 1u8\n"), "{}", fixed);
     assert!(fixed.contains("x = x + 2u8"), "{}", fixed);
     assert!(fixed.contains("t.b(x)"), "{}", fixed);
@@ -65,7 +65,7 @@ fn ksn_fix_adds_deref_to_a_reference_operand_of_an_operator() {
     let t = Tmp::new("op_ref_fix", src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("*c >= b'0' && n == *c && *c < 58u8"), "{}", fixed);
 }
 
@@ -81,7 +81,7 @@ fn ksn_fix_removes_pub_from_impls_method() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E1123"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(!fixed.contains("impls t.Shape pub"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     // 冪等: 2 回目は何も直さない。
@@ -99,7 +99,7 @@ fn ksn_fix_adds_mut_to_assigned_variable() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E3001"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("    let mut x = 1u8\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -117,7 +117,7 @@ fn ksn_fix_removes_stack_from_non_recursive_function() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4011"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(!fixed.contains("stack 64"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -133,7 +133,7 @@ fn ksn_fix_removes_stack_with_digit_separators() {
                fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.f(10u32))\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("fix_e4011_sep", src);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(!fixed.contains("stack") && !fixed.contains("never_"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}", fixed);
 }
@@ -148,7 +148,7 @@ fn ksn_fix_converts_paren_struct_literal_to_braces() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E0048"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("t.P {\n        x: 1u32\n    }"), "{}", fixed);
     assert!(!fixed.contains("t.P(x: 1u32)"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -259,10 +259,10 @@ end t.fill
 const MAIN2: &str = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
 const FN_A: &str = "fn t.a() -> u8 uses [] panics never pub\n    1u8\nend t.a\n";
 
-/// コメントのある `.ksnh` だけを置いた一時パッケージ (`.ksnl` は `ksn fmt` が作る)。
+/// コメントのある `.ksnh` だけを置いた一時パッケージ (`.ksn` は `ksn fmt` が作る)。
 fn ksnh_only(name: &str, src: &str) -> Tmp {
     let t = Tmp::new_raw(name, "");
-    fs::remove_file(t.0.join("src").join("t.ksnl")).unwrap();
+    fs::remove_file(t.0.join("src").join("t.ksn")).unwrap();
     fs::write(t.0.join("src").join("t.ksnh"), src).unwrap();
     t
 }
@@ -271,8 +271,8 @@ fn fmt_ok(name: &str, src: &str) -> String {
     let t = ksnh_only(name, src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0), "{name}");
     let out = fs::read_to_string(t.0.join("src").join("t.ksnh")).unwrap();
-    // `.ksnl` は整形した `.ksnh` の `strip`。
-    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap(), strip_ksnh(&out), "{name}");
+    // `.ksn` は整形した `.ksnh` の `strip`。
+    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap(), strip_ksnh(&out), "{name}");
     // 冪等で、整形後も check が通る。
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "{name}: {out}");
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{name}: {out}");
@@ -320,12 +320,12 @@ fn fmt_roundtrip(name: &str, src: &str, want: &str) {
     assert_eq!(c.status.code(), Some(1), "{}: check must fail: {}", name, out);
     assert!(codes(&out).iter().any(|c| c == "E0020"), "{}: {}", name, out);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0), "{}", name);
-    let got = text(&fs::read(t.0.join("src/t.ksnl")).unwrap());
+    let got = text(&fs::read(t.0.join("src/t.ksn")).unwrap());
     assert_eq!(got, want, "{}: fmt result", name);
     // 冪等 (2 回かけても同じ) で、直した結果は check を通る。
     let again = run(&["fmt"], &t.0);
     assert!(!text(&again.stdout).contains("reformatted"), "{}: {}", name, text(&again.stdout));
-    assert_eq!(text(&fs::read(t.0.join("src/t.ksnl")).unwrap()), want, "{}: idempotent", name);
+    assert_eq!(text(&fs::read(t.0.join("src/t.ksn")).unwrap()), want, "{}: idempotent", name);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}: {}", name, text(&run(&["check"], &t.0).stdout));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "{}", name);
 }
@@ -416,9 +416,9 @@ fn fmt_twice_equals_fmt_once_on_messy_sources() {
     let messy = wrap_body("    let   a=1u32\n    core . check . eq (a ,1u32)\n");
     let t = Tmp::new_raw("messy_twice", &messy);
     run(&["fmt"], &t.0);
-    let once = text(&fs::read(t.0.join("src/t.ksnl")).unwrap());
+    let once = text(&fs::read(t.0.join("src/t.ksn")).unwrap());
     run(&["fmt"], &t.0);
-    let twice = text(&fs::read(t.0.join("src/t.ksnl")).unwrap());
+    let twice = text(&fs::read(t.0.join("src/t.ksn")).unwrap());
     assert_eq!(once, twice);
 }
 
@@ -432,13 +432,13 @@ fn fmt_removes_semicolon_and_sorts_definitions() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(1), "check still rejects `;` before fmt");
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
-    let after = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let after = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(!after.contains(';'), "{after}");
     assert!(after.find("fn t.a").unwrap() < after.find("fn t.b").unwrap(), "{after}");
     let o = run(&["check"], &t.0);
     assert!(!String::from_utf8_lossy(&o.stdout).contains("E00"), "{}", String::from_utf8_lossy(&o.stdout));
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap(), after);
+    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap(), after);
 }
 
 /// `;` を消しても読めないファイルは、本当の原因を行:列つきで出し、「直せない」とは言わない。
@@ -450,7 +450,7 @@ fn fmt_reports_syntax_error_first_not_unfixable_order() {
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(1));
     let out = String::from_utf8_lossy(&o.stdout).to_string();
-    assert!(out.contains("src/t.ksnl:2:") && out.contains("E004"), "{out}");
+    assert!(out.contains("src/t.ksn:2:") && out.contains("E004"), "{out}");
     assert!(!out.contains("not auto-fixable") && !out.contains("canonical grammar"), "{out}");
 }
 
@@ -461,25 +461,25 @@ fn grammar_mismatch_points_at_real_line() {
     let t = Tmp::new_raw("gram_line", src);
     let o = run(&["fmt"], &t.0);
     let out = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
-    assert!(out.contains("src/t.ksnl:6") || out.contains("src/t.ksnl:5"), "{out}");
+    assert!(out.contains("src/t.ksn:6") || out.contains("src/t.ksn:5"), "{out}");
 }
 
-/// `.ksnl` にトップレベルコメントがあると `ksn fmt` は E0059 を行:列つきで出し、ゼロで終わらない
+/// `.ksn` にトップレベルコメントがあると `ksn fmt` は E0059 を行:列つきで出し、ゼロで終わらない
 /// (コメントは整形でも消せない)。`.ksnh` は触らない。
 #[test]
-fn fmt_reports_e0059_for_comment_in_ksnl() {
+fn fmt_reports_e0059_for_comment_in_ksn() {
     let src = "// top-level comment\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("fmt_e0059_comment", src);
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(1));
     let out = text(&o.stdout);
-    assert!(out.contains("src/t.ksnl:1:1: E0059: a comment cannot be placed in a .ksnl; write it in a .ksnh next to it"), "{out}");
+    assert!(out.contains("src/t.ksn:1:1: E0059: a comment cannot be placed in a .ksn; write it in a .ksnh next to it"), "{out}");
     // fmt はコメントを消さず (ファイルは依然無効)、非ゼロで終わる。
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("// top-level comment"), "{fixed}");
 }
 
-/// コメントと構文エラーの両方がある `.ksnl` は、E0059 と構文エラーを一緒に出す。
+/// コメントと構文エラーの両方がある `.ksn` は、E0059 と構文エラーを一緒に出す。
 #[test]
 fn fmt_reports_e0059_together_with_syntax_error() {
     let src = "// comment\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let = 3\nend t.main\n";
@@ -487,7 +487,7 @@ fn fmt_reports_e0059_together_with_syntax_error() {
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(1));
     let out = text(&o.stdout);
-    assert!(out.contains("src/t.ksnl:1:1: E0059"), "{out}");
+    assert!(out.contains("src/t.ksn:1:1: E0059"), "{out}");
     // 構文エラーも一緒に出る (どのコードかは文法側に任せる)。
     assert!(out.contains("E0002") || out.contains("E0003"), "{out}");
 }
@@ -504,7 +504,7 @@ fn long_struct_literal_line_is_rewritten_one_field_per_line_by_fmt() {
     let t = Tmp::new_raw("long_struct", LONG_STRUCT);
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-    let out = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let out = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(out.contains("    let p = t.Point {\n        aaaaaaaaaaaaaaaaaaaa: 1u32\n        bbbbbbbbbbbbbbbbbbbb: 2u32\n        cccccccccccccccccccc: 3u32\n    }\n"), "{out}");
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
@@ -522,10 +522,10 @@ fn fmt_does_not_rewrite_and_points_at_the_original_line_when_a_long_line_remains
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(1));
     let out = text(&o.stdout);
-    let written = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let written = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     let ln = written.lines().position(|l| l.contains("let r = (aaaaaaaaaaaaaaaaaaaaaaaa")).unwrap() + 1;
     assert!(out.contains("reformatted"), "{out}");
-    assert!(out.contains(&format!("src/t.ksnl:{}:101: E0055", ln)), "{out}");
+    assert!(out.contains(&format!("src/t.ksn:{}:101: E0055", ln)), "{out}");
     assert!(written.find("fn t.aa()").unwrap() < written.find("fn t.zz()").unwrap(), "{written}");
 }
 
@@ -555,7 +555,7 @@ fn fmt_removes_only_the_trailing_commas_of_match_arms() {
     assert!(cout.contains("E0049") || cout.contains("E0002"), "{cout}");
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
-    let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(!after.contains("},"), "{after}");
     assert!(!after.contains("Ok(()),"), "{after}");
     assert_eq!(after.matches(',').count(), src.matches(',').count() - 3, "{after}");
@@ -568,7 +568,7 @@ fn fmt_removes_only_the_trailing_commas_of_match_arms() {
     assert_eq!(c.status.code(), Some(0), "{}", text(&c.stdout));
     let again = run(&["fmt"], &t.0);
     assert!(!text(&again.stdout).contains("reformatted"), "{}", text(&again.stdout));
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), after);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), after);
 }
 
 /// 引数の型が期待型と参照の段数でちょうど1つずれる (E2023): `t.a(v)` (v: u8, a(x: &u8))
@@ -582,7 +582,7 @@ fn ksn_fix_e2023_adds_missing_reference_to_argument() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E2023"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("t.a(&v)"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -601,7 +601,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
     assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [io.console.out] panics never"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -619,7 +619,7 @@ fn ksn_fix_e4001_skips_undeclared_effect_variable() {
     let cout = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
     run(&["fix", "--weaken"], &t.0);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("fn t.main() -> () uses [] panics never"), "{}", fixed);
     let after = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(!codes(&after).iter().any(|c| c == "E4033"), "{}", after);
@@ -639,7 +639,7 @@ fn ksn_fix_e4002_changes_panics_never_to_may() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4002"), "{}", cout);
     assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [] panics may"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -657,7 +657,7 @@ fn ksn_fix_e3031_adds_mut_to_borrowed_variable() {
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E3031"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("    let mut n = 1u8\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
@@ -697,7 +697,7 @@ fn canon_round(name: &str, bad: &str, must: &[&str], must_not: &[&str]) {
     let out = format!("{}{}", text(&c.stdout), text(&c.stderr));
     assert!(out.contains("E0020"), "悪い形が E0020 で拒まれない:\n{}", out);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     for m in must {
         assert!(fixed.contains(m), "整形後に {:?} が無い:\n{}", m, fixed);
     }
@@ -707,7 +707,7 @@ fn canon_round(name: &str, bad: &str, must: &[&str], must_not: &[&str]) {
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "整形後も検査が通らない:\n{}{}", text(&c.stdout), text(&c.stderr));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
-    let again = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let again = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert_eq!(fixed, again, "fmt が冪等でない");
 }
 
@@ -746,7 +746,7 @@ fn canon_blank_lines_inside_bodies_are_removed() {
     );
     let t = Tmp::new_raw("canon_blank", &src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     let f = fixed.split("end t.f").next().unwrap();
     assert!(!f.contains("\n\n"), "本体の中に空行が残る:\n{}", fixed);
     assert!(fixed.contains("end t.f\n\nfn t.main"), "定義の間は空行 1 つ:\n{}", fixed);
@@ -770,7 +770,7 @@ fn canon_return_else_with_let_is_left_alone() {
     );
     let t = Tmp::new_raw("canon_let_else", &src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("} else {"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
@@ -827,7 +827,7 @@ fn canon_mut_through_shared_ref_is_left_alone() {
                fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.bad())\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("canon_mut_shared", src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("let r2 = &mut *&x\n"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(1), "通ってはいけない");
 }
@@ -840,12 +840,12 @@ fn oneway_round_trip(name: &str, src: &str, code: &str, want: &str) {
     assert_eq!(before.status.code(), Some(1), "{}", text(&before.stdout));
     assert!(codes(&text(&before.stdout)).iter().any(|c| c == code), "{}", text(&before.stdout));
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(fixed.contains(want), "{fixed}");
     let c = run(&["check", "--json"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}", text(&c.stdout));
     run(&["fix"], &t.0);
-    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap(), fixed);
+    assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap(), fixed);
 }
 
 #[test]
@@ -970,7 +970,7 @@ fn oneway_none_comparison_fmt_gives_is_directly() {
     let src = "fn t.a(o: Option<u32>) -> bool uses [] panics never\n    o != None\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     let t = Tmp::new_raw("oneway_none_cmp", src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let f = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let f = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(f.contains("o is Some(_)"), "{f}");
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
@@ -1082,14 +1082,14 @@ fn fmt_drops_import_made_unused_by_short_names_only() {
     let src = "import alloc.vec\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let v: alloc.vec.Vec<i32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    let _ = v\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("fmtdropimp", src);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let out = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let out = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(!out.contains("import alloc.vec"), "{out}");
     assert!(out.contains("std.vec.Vec<i32>"), "{out}");
     // 元から未使用の import は落とさない (E1020 のまま)。
     let src2 = "import alloc.vec\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     let t2 = Tmp::new_raw("fmtkeepimp", src2);
     run(&["fmt"], &t2.0);
-    let out2 = fs::read_to_string(t2.0.join("src/t.ksnl")).unwrap();
+    let out2 = fs::read_to_string(t2.0.join("src/t.ksn")).unwrap();
     assert!(out2.contains("import alloc.vec"), "{out2}");
 }
 
@@ -1098,7 +1098,7 @@ fn fmt_drops_import_made_unused_by_short_names_only() {
 fn surface_round(name: &str, src: &str, gone: &str, want: &str) {
     let t = Tmp::new_raw(name, src);
     run(&["fix"], &t.0);
-    let f = t.0.join("src").join("t.ksnl");
+    let f = t.0.join("src").join("t.ksn");
     let once = fs::read_to_string(&f).unwrap();
     assert!(once.contains(want), "{}: want {:?} in\n{}", name, want, once);
     let o = run(&["check", "--json"], &t.0);
@@ -1197,7 +1197,7 @@ fn fix_as_cast_narrowing_left_unfixed() {
     assert!(codes(&text(&before.stdout)).iter().any(|c| c == "E0042"), "{}", text(&before.stdout));
     // `fix` は何も変えない（check は E0042 でまだ失敗する）。
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(1));
-    let fixed = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert_eq!(fixed, src, "narrowing as cast must not be rewritten");
     // E0042 はそのまま。
     let after = run(&["check", "--json"], &t.0);
@@ -1218,7 +1218,7 @@ fn fix_does_not_apply_did_you_mean_method_guess() {
     assert!(bout.contains("did you mean `trailing_zeros`"), "{}", bout);
     // `fix` は何も当てはめず、終了コードは 1（エラーが残る）。
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(1));
-    let fixed = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert_eq!(fixed, src, "did-you-mean guess must not be applied: {fixed}");
     // チェックはまだ失敗し、案内は文面に残る。
     let after = run(&["check", "--json"], &t.0);
@@ -1238,7 +1238,7 @@ fn fix_does_not_apply_did_you_mean_successor() {
     assert!(codes(&bout).iter().any(|c| c == "E1108"), "{}", bout);
     assert!(bout.contains("did you mean `successor`"), "{}", bout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(1));
-    let fixed = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert_eq!(fixed, src, "did-you-mean guess must not be applied: {fixed}");
     let after = run(&["check", "--json"], &t.0);
     let aout = text(&after.stdout);
@@ -1258,7 +1258,7 @@ fn fix_does_not_apply_did_you_mean_core_cmp_max() {
     assert!(codes(&bout).iter().any(|c| c == "E1101"), "{}", bout);
     assert!(bout.contains("did you mean"), "{}", bout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(1));
-    let fixed = fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert_eq!(fixed, src, "did-you-mean guess must not be applied: {fixed}");
     let after = run(&["check", "--json"], &t.0);
     let aout = text(&after.stdout);
@@ -1272,7 +1272,7 @@ fn hoist_case(name: &str, body: &str) -> (String, String) {
     let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n{}\n    Ok(())\nend t.main\n", body);
     let t = Tmp::new_raw(name, &src);
     let o = run(&["fmt"], &t.0);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "not a fixpoint: {}\n{}", fixed, text(&o.stdout));
     let c = run(&["check"], &t.0);
     let out = run(&["run"], &t.0);
@@ -1311,9 +1311,9 @@ fn fmt_keeps_e0055_when_hoisting_would_change_meaning() {
     {
         let src = format!("fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let c = 1u32\n{}\n    Ok(())\nend t.main\n", line);
         let t = Tmp::new_raw(&format!("hoist_refuse{}", k), &src);
-        let before = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let before = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         run(&["fmt"], &t.0);
-        let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         // 括り出されない (数の桁区切りなどの整形は入ってよい)。
         assert_eq!(before.matches("let ").count(), after.matches("let ").count(), "case {} must not gain a let:\n{}", k, after);
         assert!(text(&run(&["check"], &t.0).stdout).contains("E0055"), "case {} keeps E0055", k);
@@ -1339,7 +1339,7 @@ fn fmt_folds_a_long_call_one_argument_per_line_when_it_cannot_hoist() {
         let src = format!("fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let c = 1u32\n{}{}\n    Ok(())\nend t.main\n", line, tail);
         let t = Tmp::new_raw(&format!("fold_call{}", k), &src);
         run(&["fmt"], &t.0);
-        let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(after.lines().all(|l| l.chars().count() <= 100), "case {}:\n{}", k, after);
         assert!(after.contains("t.f(\n"), "case {} folds the call:\n{}", k, after);
         assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "case {} not a fixpoint:\n{}", k, after);
@@ -1355,7 +1355,7 @@ fn fmt_folds_a_long_match_arm_header() {
     let src = src.replace("t.w(&mut open, bytes.as_slice(), bytes.as_slice())", "t.w(&mut open, bytes.as_slice().get_something_long_here(1usize), bytes.as_slice().other_long_thing(2usize))");
     let t = Tmp::new_raw("fold_arm", &src);
     run(&["fmt"], &t.0);
-    let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(after.lines().all(|l| l.chars().count() <= 100), "{}", after);
     assert!(after.contains("Ok(bytes) => if t.w(\n"), "{}", after);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "{}", after);
@@ -1367,7 +1367,7 @@ fn fmt_hoists_leading_call_arguments_in_order() {
                fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1000000000000u64\n    let total = t.add4(base.wrapping_add(2000000000000u64), base.wrapping_mul(3u64), base.wrapping_sub(4000000000000u64), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
     let t = Tmp::new_raw("hoist_call", src);
     run(&["fmt"], &t.0);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     let (a, b, c) = (fixed.find("let base_wrapping_add = ").unwrap(), fixed.find("let base_wrapping_mul = ").unwrap(), fixed.find("let base_wrapping_sub = ").unwrap());
     assert!(a < b && b < c && fixed.contains("t.add4(base_wrapping_add, base_wrapping_mul, base_wrapping_sub, 4u64)"), "{}", fixed);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
@@ -1386,7 +1386,7 @@ fn fmt_hoists_struct_fields_array_elements_and_match_scrutinee() {
                \x20   core.mem.drop(got_value_of_the_match)\n    core.mem.drop(arr)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("hoist_shapes", src);
     let o = run(&["fmt"], &t.0);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.lines().all(|l| l.chars().count() <= 100), "{}\n{}", fixed, text(&o.stdout));
     assert!(fixed.contains("let p = t.P {\n        first: ") && fixed.contains("let t_mk = ") && fixed.contains("match t_mk {"), "{}", fixed);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0), "{}", fixed);
@@ -1398,7 +1398,7 @@ fn fmt_fixes_what_it_can_and_keeps_e0055_for_the_rest() {
     let t = Tmp::new_raw("hoist_partial", src);
     let o = run(&["fmt"], &t.0);
     let out = text(&o.stdout);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("let ok_a = "), "the fixable line is fixed:\n{}", fixed);
     assert!(out.contains("E0055") && out.contains("bind `"), "{}", out);
     assert_eq!(o.status.code(), Some(1));
@@ -1438,7 +1438,7 @@ fn ksn_fix_writes_bare_std_type_names_with_full_paths() {
     let t = Tmp::new("fix_bare_std", src);
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("std.vec.Vec<u32>") && fixed.contains("std.string.String.new()"), "{}", fixed);
     let c = run(&["check"], &t.0);
     assert!(!text(&c.stdout).contains("E0052") && !text(&c.stderr).contains("E0052"), "{}{}", text(&c.stdout), text(&c.stderr));
@@ -1483,7 +1483,7 @@ fn t.main() -> () uses [state] panics never\n    let _g = t.M.lock()\n    let _z
     assert_eq!(names, ["_c", "_d", "_g", "_z"], "{out}");
     // 直さない形は `ksn fix` が触らない。
     run(&["fix"], &t.0);
-    assert!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap().contains("let _g = t.M.lock()"));
+    assert!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap().contains("let _g = t.M.lock()"));
     let good = format!(
         "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)\n\n{D6_TYPES}\
 fn t.take(d: t.D) -> () uses [] panics never\n    core.mem.drop(d)\nend t.take\n\n\
@@ -1513,7 +1513,7 @@ fn t.main() -> () uses [] panics never\n    let (_a, b) = (t.D {{\n        n: 1u
     names.sort();
     assert_eq!(names, ["_a", "_d", "_m"], "{out}");
     run(&["fix"], &t.0);
-    assert!(fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap().contains("let (_a, b) = "));
+    assert!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap().contains("let (_a, b) = "));
     let good = "type t.G[T] pub\n    v: T\nend t.G\n\n\
 fn t.take[F](_f: F) -> () uses [] panics never\n    ()\nend t.take\n\n\
 fn t.main() -> () uses [] panics never\n    let o = Some(t.G {\n        v: 5u32\n    })\n    if let Some(_g) = o {\n        ()\n    }\n    t.take(3u32)\nend t.main\n";
@@ -1530,7 +1530,7 @@ const B2_ON: [(&str, &str); 1] = [("KSN_CHECK_CACHE", "0")];
 /// fmt が書き換えて `want` を含み、2 回目の fmt は何も変えない。`program` なら check も見る: fmt の前は E0020、後は通る。
 fn b2_case(name: &str, src: &str, want: &str, program: bool) {
     let t = Tmp::new_raw(name, src);
-    let f = t.0.join("src/t.ksnl");
+    let f = t.0.join("src/t.ksn");
     if program {
         let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
         assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "b2 の check は E0020: {}", text(&o.stdout));
@@ -1551,7 +1551,7 @@ fn b2_case(name: &str, src: &str, want: &str, program: bool) {
 fn b2_keeps(name: &str, src: &str) {
     let t = Tmp::new_raw(name, src);
     run_with_env(&["fmt"], &t.0, &B2_ON);
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), src);
 }
 
 #[test]
@@ -1685,7 +1685,7 @@ fn b2_rewrite_over_100_columns_is_folded() {
     let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
     assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "{}", text(&o.stdout));
     assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
-    let got = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let got = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(got.lines().all(|l| l.chars().count() <= 100), "{}", got);
     assert!(got.contains("        0u64 => t.add4(\n"), "{}", got);
     let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
@@ -1709,7 +1709,7 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
         assert!(!out.contains("E0020"), "{}: {}", round, out);
     }
     run_with_env(&["fmt"], &t.0, &B2_ON);
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "畳めない書き換えは見送る");
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), src, "畳めない書き換えは見送る");
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1726,7 +1726,7 @@ fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
                fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    core.mem.drop(t.f(\"ab\".as_bytes()))\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("b2_fold_arm_use", src);
     assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
-    let got = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let got = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(got.contains("            Some(b) => core.mem.drop(\n"), "{}", got);
     let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
     assert_eq!(o.status.code(), Some(0), "{}{}", got, text(&o.stdout));
@@ -1751,7 +1751,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
         let o = run_with_env(&["fix"], &t.0, &env);
         // 呼び出し元のヘッダは広げない。足りない宣言から求めた E4025 で、正しく宣言した main を狭めもしない
         // (広げる直しが残る間は E4025 を当てない。直す前は main を `uses []`・`panics never` に書き換えていた)。
-        let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let now = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(now.contains("fn t.caller() -> u8 uses [] panics never") && !now.contains(want), "{}: ヘッダを広げた: {}\n{}", name, text(&o.stdout), now);
         let main_head = format!("fn t.main() -> Result<(), std.io.Error> {}", main);
         assert!(now.contains(&main_head), "{}: main を狭めた: {}", name, now);
@@ -1759,7 +1759,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
         let line = c.lines().find(|l| l.contains(&format!("\"code\": \"{}\"", code))).unwrap_or_else(|| panic!("{}: {} が残らない: {}", name, code, c));
         assert!(line.contains("ksn fix --weaken"), "{}: {}", name, line);
         assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
-        let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(fixed.contains(want) && fixed.contains(&main_head), "{}: {}", name, fixed);
         assert_eq!(run_with_env(&["check"], &t.0, &env).status.code(), Some(0), "{}", name);
     }
@@ -1786,7 +1786,7 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
     let o = run_with_env(&["check"], &t.0, &env);
     assert!(o.status.code() != Some(0) && text(&o.stdout).contains("E4036"), "{}", text(&o.stdout));
     assert_eq!(run_with_env(&["fix"], &t.0, &env).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains(explicit), "{}", fixed);
     let hand = Tmp::new_raw("ef9_explicit", &format!("{}{}", explicit, body));
     assert_eq!(run_with_env(&["fmt"], &hand.0, &env).status.code(), Some(0));
@@ -1795,7 +1795,7 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
                fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let inc = fn(v: u64) -> u64 capture [] {\n        v.wrapping_add(1u64)\n    }\n    core.check.eq(t.apply_r(inc, 2u64, 3u32), 5u64)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("ef9_elided_rec", rec);
     run_with_env(&["fix"], &t.0, &env);
-    let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let now = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(now.contains("fn t.apply_r[F: core.ops.Fn<(u64,), u64, EF, PF>, EF: uses, PF: panics](f: F, x: u64, n: u32) -> u64 uses [EF] panics PF\n"), "{}", now);
     let c = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(c.contains("E4010") && !c.contains("E4036"), "{}", c);
@@ -1820,7 +1820,7 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
     // 展開の前は欄の dyn の `E` が呼び出しで宣言されていない (E4001)。
     assert!(text(&run_with_env(&["check"], &t.0, &env).stdout).contains("E4001"));
     let o = run_with_env(&["fix"], &t.0, &env);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert_eq!(o.status.code(), Some(0), "{}{}\n{}", text(&o.stdout), text(&o.stderr), fixed);
     for want in [
         "type t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\n",
@@ -1833,13 +1833,13 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
     }
     // 使う側: 受け手の型の効果実引数で `run` の `E`・`P` が決まる (`P` を宣言しない呼び出し元でも E4002 にならない)。
     let user = "\nfn t.go(r: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    r.run(1u32)\nend t.go\n";
-    fs::write(t.0.join("src/t.ksnl"), format!("{}{}", fixed, user)).unwrap();
+    fs::write(t.0.join("src/t.ksn"), format!("{}{}", fixed, user)).unwrap();
     assert_eq!(run_with_env(&["fmt"], &t.0, &env).status.code(), Some(0));
     let o = run_with_env(&["check"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     // 宣言が狭い呼び出し元は、当てはめた効果で E4001 / E4002 になる。
-    let narrow = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("-> u32 uses [io.console.out] panics may\n    r.run", "-> u32 uses [] panics never\n    r.run");
-    fs::write(t.0.join("src/t.ksnl"), narrow).unwrap();
+    let narrow = fs::read_to_string(t.0.join("src/t.ksn")).unwrap().replace("-> u32 uses [io.console.out] panics may\n    r.run", "-> u32 uses [] panics never\n    r.run");
+    fs::write(t.0.join("src/t.ksn"), narrow).unwrap();
     let c = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(c.contains("E4001") && c.contains("io.console"), "{}", c);
     // 総称の型 (`impl[T]` と実引数の数を書き直せない) と、メソッドが既に `E` という総称を持つ型 (名前が衝突する) は展開しない。
@@ -1849,9 +1849,9 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
     ] {
         let t = Tmp::new_raw(name, &extra);
         let _ = run_with_env(&["fmt"], &t.0, &env);
-        let before = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let before = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         let _ = run_with_env(&["fix"], &t.0, &env);
-        let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(!after.contains("t.Router<E, P>") && before.lines().filter(|l| l.starts_with("type ")).eq(after.lines().filter(|l| l.starts_with("type "))), "{}\n---\n{}", name, after);
     }
 }
@@ -1861,12 +1861,12 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
     // 本体が自分の panic 変数 `P` を流す関数を fix が `panics may` に広げた後、E4025 が `never` へ戻す案を出すと
     // (E4002 は `may` が `P` を覆うとして通す)、fix が may と never の間で往復し、check に E4025 が残っていた。
     // 本体と同じ宣言は `panics P` で、`panics may` は広すぎ (E4025 の案は `P`)。fix はそこで止まる。
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksnl")).unwrap();
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksn")).unwrap();
     let t = Tmp::new_raw("fix_pvar_may", &src);
     let o = run(&["fix", "--weaken"], &t.0); // 広げる直し (E4002) を当てるので --weaken (段 1b の C2b)
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(out.contains("applied 4 fix(es)"), "{}", out);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("uses [E] panics P\n    h.f.call(())"), "{}", fixed);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}", String::from_utf8_lossy(&c.stderr));
@@ -1904,7 +1904,7 @@ end t.main
     let out = String::from_utf8_lossy(&c.stdout).to_string();
     assert!(out.contains("\"E4035\"") && !out.lines().any(|l| l.contains("\"E4025\"") && l.contains("t.sum")), "{}", out);
     let o = run(&["fix"], &t.0);
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("fn t.sum() -> u32 uses [] panics may"), "{}{}", String::from_utf8_lossy(&o.stdout), fixed);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));

@@ -8,13 +8,13 @@
 
 1. **文言** — 規則を一文で述べる。
 2. **なぜ** — なぜその規則が必要か。
-3. **正しいプログラム** — `ksn check` を通る例（ファイル `docs/borrow_rules/K#_ok.ksnl`）。
-4. **却下されるプログラム** — `ksn check` が拒否する例と、それが正確に出力する診断コードとメッセージ（ファイル `docs/borrow_rules/K#_ng.ksnl`）。
+3. **正しいプログラム** — `ksn check` を通る例（ファイル `docs/borrow_rules/K#_ok.ksn`）。
+4. **却下されるプログラム** — `ksn check` が拒否する例と、それが正確に出力する診断コードとメッセージ（ファイル `docs/borrow_rules/K#_ng.ksn`）。
 5. **修正** — 却下例を直す方針。
 
-例はすべて その時点の `ksn`（`stage0/target/release/ksn`）で `ksn check` して確かめた。各例と期待診断は `docs/borrow_rules/check.py` で自動検証され、`python3 -I check.py` が全件 PASS する。`.ksnl` はコメントを書けないため、文中に注記を置く。
+例はすべて その時点の `ksn`（`stage0/target/release/ksn`）で `ksn check` して確かめた。各例と期待診断は `docs/borrow_rules/check.py` で自動検証され、`python3 -I check.py` が全件 PASS する。`.ksn` はコメントを書けないため、文中に注記を置く。
 
-注意：`alloc.arena.Arena<T, A>` / `alloc.arena.Handle<T>`（アリーナ＋世代つきハンドル、`docs/design/設計_共有の取っ手.md` D1）は stdlib に実装済み（`spec/stdlib/alloc/arena.ksnl` + `.sig`）。この文書の検証済みサンプルでは、参照を欄に置けない代替として「インデックス（位置の添字）を持ち、元データを関数の引数で渡す」形を採っている。アリーナ＋ハンドルは同じ書き方（`Handle<T>` は `Copy` で欄・`Vec` に入る）で扱える。
+注意：`alloc.arena.Arena<T, A>` / `alloc.arena.Handle<T>`（アリーナ＋世代つきハンドル、`docs/design/設計_共有の取っ手.md` D1）は stdlib に実装済み（`spec/stdlib/alloc/arena.ksn` + `.sig`）。この文書の検証済みサンプルでは、参照を欄に置けない代替として「インデックス（位置の添字）を持ち、元データを関数の引数で渡す」形を採っている。アリーナ＋ハンドルは同じ書き方（`Handle<T>` は `Copy` で欄・`Vec` に入る）で扱える。
 
 ## K1 `Copy` / 移動 / 線形の区別
 
@@ -22,7 +22,7 @@
 
 **なぜ。** GC なしで資源を管理するため、誰がいつ値を破棄するかを静的に一意に決める必要がある。`Copy` は値を複製して何度でも使えるが、非 `Copy` は所有が移る。
 
-**正しいプログラム** (`docs/borrow_rules/K1_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K1_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -36,9 +36,9 @@ end t.pair
 
 `7u32` は `Copy` なので `x` を二回使える。
 
-**却下されるプログラム** (`docs/borrow_rules/K1_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K1_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s)
@@ -48,7 +48,7 @@ end t.main
 
 `String` は非 `Copy`（非線形）なので、`core.mem.drop(s)` で所有が移った後の二度目の `core.mem.drop(s)` は `ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s` (moved at line 3)
 ```
 
@@ -62,7 +62,7 @@ E3002: use of moved value `s` (moved at line 3)
 
 **なぜ。** 線型はファイル・ソケット・トランザクションなど「後始末を漏らせない」資源を表すため、どの経路でも正確に 1 回後始末されることを保証する。
 
-**正しいプログラム** (`docs/borrow_rules/K2_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K2_ok.ksn`):
 
 ```
 type t.L linear pub
@@ -91,9 +91,9 @@ end t.peek
 
 `peek` で借用してから `eat` で消費し、全経路で 1 回ずつ処理される。
 
-**却下されるプログラム** (`docs/borrow_rules/K2_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K2_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.L linear pub
     v: u32
 end t.L
@@ -110,7 +110,7 @@ end t.main
 
 `l` は借用のみで消費されずにスコープを抜けるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3003: linear value `l` is never consumed when its scope ends
 ```
 
@@ -124,7 +124,7 @@ E3003: linear value `l` is never consumed when its scope ends
 
 **なぜ.** 移動済みの値にアクセスすると解放済みメモリを参照することになり、メモリ安全性が破られる。
 
-**正しいプログラム** (`docs/borrow_rules/K3_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K3_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -137,9 +137,9 @@ end t.main
 
 `s.len()` で使用した後、`s` を一度だけ `drop` する。
 
-**却下されるプログラム** (`docs/borrow_rules/K3_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K3_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s)
@@ -150,7 +150,7 @@ end t.main
 
 `core.mem.drop(s)` の後の `s.len()` は移動済みの `s` に触れるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s` (moved at line 3)
 ```
 
@@ -164,7 +164,7 @@ E3002: use of moved value `s` (moved at line 3)
 
 **なぜ.** 参照には有効範囲（領域）があり、それをデータ構造に長期保存するとダングリング参照となる。参照を二級の値にすることで、このクラスのバグを型検査で防ぐ。
 
-**正しいプログラム** (`docs/borrow_rules/K4_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K4_ok.ksn`):
 
 ```
 type t.Parser
@@ -193,9 +193,9 @@ end t.next
 
 参照を欄に持たず、`pos`（添字）だけを持ち、元データ `src` を毎回引数で渡す。`alloc.arena.Handle<T>` も同じ方針（インデックスベース）である。
 
-**却下されるプログラム** (`docs/borrow_rules/K4_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K4_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.H['a]
     r: &'a alloc.string.String
 end t.H
@@ -206,7 +206,7 @@ end t.main
 
 `type` にライフタイム引付きで、欄が `&'a String` なので、`ksn check` で（2 件とも E3060）：
 
-```ksnl fragment
+```ksn fragment
 E3060: t.H: a type cannot declare a lifetime parameter (references are second-class values); hold a position index and pass the source data as an argument instead
 E3060: t.H: a field or variant payload cannot hold a reference (references are second-class values); hold an index or an owned value, and pass the source data as an argument
 ```
@@ -221,7 +221,7 @@ E3060: t.H: a field or variant payload cannot hold a reference (references are s
 
 **なぜ.** 可変借用はその場所への排他的アクセスを意味し、共有借用との共存や二重の可変借用はデータ競合・破壊的変更の見落としを招く。
 
-**正しいプログラム** (`docs/borrow_rules/K5_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K5_ok.ksn`):
 
 ```
 fn t.a_two(a: &mut u32, b: &mut u32) -> () uses [] panics never
@@ -241,9 +241,9 @@ fn t.main() -> () uses [] panics never
 end t.main
 ```
 
-**却下されるプログラム** (`docs/borrow_rules/K5_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K5_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.a_two(a: &mut u32, b: &mut u32) -> () uses [] panics never
     *a = 1u32
     *b = 2u32
@@ -262,7 +262,7 @@ end t.main
 
 同じ `x` に二つの `&mut` を渡すため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3010: cannot use `x` while it is mutably borrowed by an earlier operand of the same expression
 ```
 
@@ -276,7 +276,7 @@ E3010: cannot use `x` while it is mutably borrowed by an earlier operand of the 
 
 **なぜ.** Kasane の借用検査は NLL（非発生ライフタイム）に近い扱いをし、不要に長く借用を延ばさない。これにより「借用直後の move」など安全なコードを通しつつ、借用中の move は拒否する。
 
-**正しいプログラム** (`docs/borrow_rules/K6_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K6_ok.ksn`):
 
 ```
 type t.S
@@ -318,9 +318,9 @@ end t.peek
 
 `r = &x.name` の使用が `peek` で終わってから、`x.other`（別の欄）を move しているので通る。
 
-**却下されるプログラム** (`docs/borrow_rules/K6_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K6_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.consume(s: alloc.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
@@ -347,7 +347,7 @@ end t.peek
 
 `r = &s` の後に `t.consume(s)` で `s` を move してしまい、その後 `r` を使うため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3010: cannot move `s` while it is borrowed by `r`
 ```
 
@@ -361,7 +361,7 @@ E3010: cannot move `s` while it is borrowed by `r`
 
 **なぜ.** 省略した参照の領域は「呼び出しごとに新しく、互いに無関係」であり、安易に返すと呼び出し終了後に無効な参照を返すことになる。
 
-**正しいプログラム** (`docs/borrow_rules/K7_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K7_ok.ksn`):
 
 ```
 type t.S
@@ -383,9 +383,9 @@ end t.main
 
 `self: &t.S` から `&u32` を返すので、エリュージョン規則 (b) により省略が正規形である。
 
-**却下されるプログラム** (`docs/borrow_rules/K7_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K7_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.bad(x: &u32) -> &u32 uses [] panics never
     &((*x).wrapping_add(1u32))
 end t.bad
@@ -399,7 +399,7 @@ end t.main
 
 `(*x).wrapping_add(1u32)` は式の評価で生じる一時値であり、その参照を返すと一時値が文末で破棄された後に dangling となるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3030: returns a reference to a temporary value, which does not live long enough
 ```
 
@@ -413,7 +413,7 @@ E3030: returns a reference to a temporary value, which does not live long enough
 
 **なぜ.** 参照越しの分解は所有を移さず、元の借用を維持する。線形値を「覗くだけ」に使いつつ、所有は後で通常通り消費できるようにするため。
 
-**正しいプログラム** (`docs/borrow_rules/K8_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K8_ok.ksn`):
 
 ```
 type t.Pt
@@ -463,9 +463,9 @@ fn t.rd(v: &u32) -> u32 uses [] panics never
 end t.rd
 ```
 
-**却下されるプログラム** (`docs/borrow_rules/K8_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K8_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.S
     v: alloc.string.String
 end t.S
@@ -484,7 +484,7 @@ end t.main
 
 `match &s { t.S { v: v } => .. }` では `v: &alloc.string.String` であり、`*v` は共有参照の背後からの移動になるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3002: cannot move out of `*v`: it is behind a reference and its type is not Copy; borrow it with `&*v` or call `.clone()`
 ```
 
@@ -498,7 +498,7 @@ E3002: cannot move out of `*v`: it is behind a reference and its type is not Cop
 
 **なぜ.** キャプチャを明示することで、どの外側変数を閉じ込めるかを明確にし、借用の衝突や線形値の誤った移動を防ぐ。`&a` を暗黙に `T` として扱うと段数ミス（E2023）になる。
 
-**正しいプログラム** (`docs/borrow_rules/K9_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K9_ok.ksn`):
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -519,9 +519,9 @@ end t.main
 
 `capture [&k]` で `k` は `&u64` になるので `*k` で値を取り出す。
 
-**却下されるプログラム** (`docs/borrow_rules/K9_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K9_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.S
     n: u32
 end t.S
@@ -542,7 +542,7 @@ end t.main
 
 `capture [move s]` で `s` の所有がクロージャへ移り、その後の `s.n` は移動済みの `s` に触れるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3002: use of moved value `s.n` (moved `s` at line 7)
 ```
 
@@ -556,7 +556,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 
 **なぜ.** スレッド間で移動した値は生存期間が不定になり、局所の借用をまたぐとスタックフレーム消滅後に dangling 参照となる。`'static` ＋ `Send` でこれを静的に防ぐ。
 
-**正しいプログラム** (`docs/borrow_rules/K10_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K10_ok.ksn`):
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
@@ -582,9 +582,9 @@ end t.worker
 
 `capture []` で外側の局所変数を取り込まず、`'static` な関数 `t.worker` だけを呼ぶ。
 
-**却下されるプログラム** (`docs/borrow_rules/K10_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K10_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> Result<std.thread.JoinHandle<usize, std.alloc.System>, std.thread.SpawnError<F>> uses [alloc, thread, E] panics P
     std.thread.spawn(std.alloc.SYSTEM, f)
 end t.go
@@ -619,7 +619,7 @@ end t.start
 
 `capture [&s]` でローカル `s` の借用を取り込んだが、`s` は `'static` ではないため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E2037: the argument `f` of `t.go` (a `'static` bound) must be 'static, but the value may hold a borrow of a local (5.5)
 ```
 
@@ -633,7 +633,7 @@ E2037: the argument `f` of `t.go` (a `'static` bound) must be 'static, but the v
 
 **なぜ.** 中断点でタスクの状態が保存・復元されるため、中断をまたぐ借用は保存先の枠が無効になった後に dangling になるおそれがある。
 
-**正しいプログラム** (`docs/borrow_rules/K11_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K11_ok.ksn`):
 
 ```
 fn t.main() -> () uses [suspend] panics never
@@ -647,9 +647,9 @@ end t.main
 
 `r` の最後の使用が `*r = 2u32` であり、`yield_now()` の前で借用が終わる。
 
-**却下されるプログラム** (`docs/borrow_rules/K11_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K11_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [suspend] panics never
     let mut x = 1u32
     let r = &mut x
@@ -660,7 +660,7 @@ end t.main
 
 `yield_now()`（中断点）の後で `r`（`x` の借用）を使用するため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3050: cannot hold a borrow of `x` across a suspension point: `r` is used after the call that may suspend
 ```
 
@@ -674,7 +674,7 @@ E3050: cannot hold a borrow of `x` across a suspension point: `r` is used after 
 
 **なぜ.** 宣言を広くしておいて後から副作用を足すと、依存のロックが記録する公開の署名・効果をすり抜けられるため。
 
-**正しいプログラム** (`docs/borrow_rules/K12_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K12_ok.ksn`):
 
 ```
 fn t.log() -> Result<(), std.io.Error> uses [io.console.out] panics never
@@ -692,9 +692,9 @@ fn t.sum(a: u8, b: u8) -> u8 uses [] panics may
 end t.sum
 ```
 
-**却下されるプログラム** (`docs/borrow_rules/K12_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K12_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 fn t.main() -> () uses [] panics never
     let f = fn() -> () capture [] {
         t.say()
@@ -709,7 +709,7 @@ end t.say
 
 `t.say()` は `io.console.out` 効果を持つが、`t.main` は `uses []` と宣言しているため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E4001: f uses effect `io.console.out` not declared by the caller
 ```
 
@@ -723,7 +723,7 @@ E4001: f uses effect `io.console.out` not declared by the caller
 
 **なぜ.** 安全でない操作を言語全体に撒き散らさず、監査・レビューの対象を明確なモジュールに限定するため。
 
-**正しいプログラム** (`docs/borrow_rules/K13_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K13_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -733,9 +733,9 @@ end t.main
 
 安全な操作のみを使う。
 
-**却下されるプログラム** (`docs/borrow_rules/K13_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K13_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -745,7 +745,7 @@ end t.main
 
 `extern` 宣言が `[unsafe] modules` に列挙されていないモジュールにあるため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [unsafe] modules
 ```
 
@@ -759,9 +759,9 @@ E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [un
 
 **なぜ.** 生ポインタ・FFI 関数を値として回すと、呼び出しの安全契約（`unsafe` ブロック内での直接呼び出し）を回避できる。
 
-**正しいプログラム** (`docs/borrow_rules/K14_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K14_ok.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
@@ -774,9 +774,9 @@ end t.main
 
 `kasane.toml` に `[unsafe] modules = ["t"]` を記載し、`unsafe` ブロックの中で直接呼び出す。
 
-**却下されるプログラム** (`docs/borrow_rules/K14_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K14_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
@@ -787,7 +787,7 @@ end t.main
 
 `t.getpid` を値として束縛しようとしているため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E5003: the external or raw-pointer function `t.getpid` cannot be used as a value (it can only be called directly, e.g. `t.getpid(..)`)
 ```
 
@@ -801,9 +801,9 @@ E5003: the external or raw-pointer function `t.getpid` cannot be used as a value
 
 **なぜ.** ファイル・ソケットなど線形資源を、どの出口（`?`/`return`/`break`/`continue` 含む）でも必ず 1 回後始末し、二重破棄や漏れを防ぐため。
 
-**正しいプログラム** (`docs/borrow_rules/K15_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K15_ok.ksn`):
 
-```ksnl fragment
+```ksn fragment
 enum t.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
     Io(std.io.Error)
     Alloc(alloc.alloc.AllocError)
@@ -818,9 +818,9 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out, io.fs.read, io.f
 end t.main
 ```
 
-**却下されるプログラム** (`docs/borrow_rules/K15_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K15_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.Res linear
     id: u32
     tag: u32
@@ -845,7 +845,7 @@ end t.main
 
 `with` 本体で `r.shut()` とし `r` を move しているが、`close` 式 `r.shut()` が `r` を消費するため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E3040: `r` cannot be moved or reassigned in the `with` body; the `close` expression consumes it (4.4)
 ```
 
@@ -859,7 +859,7 @@ E3040: `r` cannot be moved or reassigned in the `with` body; the `close` express
 
 **なぜ.** 二重 `drop` を防ぎ、線形資源の破棄を `core.mem.drop` の一箇所で追跡可能にするため。
 
-**正しいプログラム** (`docs/borrow_rules/K16_ok.ksnl`):
+**正しいプログラム** (`docs/borrow_rules/K16_ok.ksn`):
 
 ```
 fn t.main() -> () uses [] panics never
@@ -868,9 +868,9 @@ fn t.main() -> () uses [] panics never
 end t.main
 ```
 
-**却下されるプログラム** (`docs/borrow_rules/K16_ng.ksnl`):
+**却下されるプログラム** (`docs/borrow_rules/K16_ng.ksn`):
 
-```ksnl fragment
+```ksn fragment
 type t.L derive [Copy] linear pub
     v: u32
 end t.L
@@ -881,7 +881,7 @@ end t.main
 
 `linear` 型に `derive [Copy]` を付けているため、`ksn check` で：
 
-```ksnl fragment
+```ksn fragment
 E2032: linear type t.L must not derive Copy
 ```
 
@@ -891,7 +891,7 @@ E2032: linear type t.L must not derive Copy
 
 ## 例の検証方法
 
-`docs/borrow_rules/check.py` は Python 3 標準ライブラリのみを使用し、`python3 -I check.py` で動く。各 `<rule>_{ok,ng}.ksnl` に対して一時パッケージ（`kasane.toml` / `kasane.lock` / `src/t.ksnl`）を組み、`ksn check --json` を実行して、`.expect` の 1 行目（`ok` または診断コード）と一致するかをアサートする。K14（`unsafe` モジュールが必要）の場合は `.expect` の 2 行目に `unsafe` を置き、そのパッケージに `[unsafe] modules = ["t"]` を追加する。
+`docs/borrow_rules/check.py` は Python 3 標準ライブラリのみを使用し、`python3 -I check.py` で動く。各 `<rule>_{ok,ng}.ksn` に対して一時パッケージ（`kasane.toml` / `kasane.lock` / `src/t.ksn`）を組み、`ksn check --json` を実行して、`.expect` の 1 行目（`ok` または診断コード）と一致するかをアサートする。K14（`unsafe` モジュールが必要）の場合は `.expect` の 2 行目に `unsafe` を置き、そのパッケージに `[unsafe] modules = ["t"]` を追加する。
 
 ```bash
 python3 -I check.py

@@ -29,7 +29,7 @@ fn three_way(name: &str, src: &str) -> String {
 
 #[test]
 fn explicit_panics_param_is_erased() {
-    three_way("mono_panics_param", include_str!("data/check_ok/generic_recur_panics_var_stack_ok.ksnl"));
+    three_way("mono_panics_param", include_str!("data/check_ok/generic_recur_panics_var_stack_ok.ksn"));
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn explicit_uses_param_is_erased() {
 
 #[test]
 fn arena_get_of_static_str() {
-    let out = three_way("mono_arena_str", include_str!("data/check_ok/arena_static_str_handle_ok.ksnl"));
+    let out = three_way("mono_arena_str", include_str!("data/check_ok/arena_static_str_handle_ok.ksn"));
     assert_eq!(out, "ok\n");
 }
 

@@ -190,7 +190,7 @@ impl Pkg {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), program).unwrap();
+        fs::write(d.join("src").join("t.ksn"), program).unwrap();
         let _ = run(&["fmt"], &d);
         fs::write(d.join("outside.txt"), "secret").unwrap();
         fs::create_dir_all(d.join("root").join("sub")).unwrap();
@@ -450,5 +450,5 @@ fn write_dir_is_a_separate_linear_type_that_cannot_be_forged() {
 #[cfg(unix)]
 #[test]
 fn dir_and_write_dir_do_not_leak_descriptors_in_vm_and_native() {
-    common::no_descriptor_leak_in_vm_and_native("g11_fd_dir", include_str!("data/g11_fd_dir.ksnl"), &[], "dir ok\n");
+    common::no_descriptor_leak_in_vm_and_native("g11_fd_dir", include_str!("data/g11_fd_dir.ksn"), &[], "dir ok\n");
 }

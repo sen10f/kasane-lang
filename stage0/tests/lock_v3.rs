@@ -85,7 +85,7 @@ fn setup(name: &str) -> Fx {
     let w = Work::new(name);
     let repo = w.path("gl_repo");
     write(&repo.join("kasane.toml"), &manifest("gl", false, ""));
-    write(&repo.join("src/gl.ksnl"), GL1);
+    write(&repo.join("src/gl.ksn"), GL1);
     let _ = w.ksn(&["fmt"], &repo);
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
@@ -94,7 +94,7 @@ fn setup(name: &str) -> Fx {
     let url = format!("file://{}", repo.to_string_lossy());
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
-    write(&app.join("src/app.ksnl"), APP);
+    write(&app.join("src/app.ksn"), APP);
     let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
@@ -104,7 +104,7 @@ fn setup(name: &str) -> Fx {
 impl Fx {
     /// 依存の新しい版 (ソースを差し替えてコミット) に上げる。`ksn update gl` は `hash` / `source` を更新するが `api` は保つ。
     fn bump(&self, src: &str) {
-        write(&self.repo.join("src/gl.ksnl"), src);
+        write(&self.repo.join("src/gl.ksn"), src);
         let _ = self.w.ksn(&["fmt"], &self.repo);
         git(&self.repo, &["add", "-A"]);
         git(&self.repo, &["commit", "--quiet", "-m", "v2"]);
@@ -272,7 +272,7 @@ fn path_dependencies_are_recorded_and_compared() {
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }
 "));
-    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub
+    write(&app.join("src/app.ksn"), "fn app.main() -> () uses [] panics never pub
     core.mem.drop(pl.one())
 end app.main
 ");
@@ -286,7 +286,7 @@ end app.main
     let check = || w.ksn(&["check"], &app);
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 本体だけの編集: hash が変わるので E9022。`ksn update` で記録し直すと通る (api は同じ)。
-    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub
+    write(&w.path("pl/src/pl.ksn"), "fn pl.one() -> u32 uses [] panics never pub
     2u32
 end pl.one
 ");
@@ -295,7 +295,7 @@ end pl.one
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
-    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
+    write(&w.path("pl/src/pl.ksn"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
     core.mem.drop(std.io.print_line(\"x\"))
     core.check.is_true(true)
     1u32
@@ -320,18 +320,18 @@ fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
     let w = Work::new("path_tr");
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, "pl = { path = \"../pl\" }\n"));
-    write(&app.join("src/app.ksnl"), "fn app.main() -> () uses [] panics never pub\n    core.mem.drop(pl.one())\nend app.main\n");
+    write(&app.join("src/app.ksn"), "fn app.main() -> () uses [] panics never pub\n    core.mem.drop(pl.one())\nend app.main\n");
     write(&w.path("pl/kasane.toml"), &manifest("pl", false, "pm = { path = \"../pm\" }\n"));
-    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    pm.two()\nend pl.one\n");
+    write(&w.path("pl/src/pl.ksn"), "fn pl.one() -> u32 uses [] panics never pub\n    pm.two()\nend pl.one\n");
     write(&w.path("pm/kasane.toml"), &manifest("pm", false, ""));
-    write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    2u32\nend pm.two\n");
+    write(&w.path("pm/src/pm.ksn"), "fn pm.two() -> u32 uses [] panics never pub\n    2u32\nend pm.two\n");
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert!(lock.contains("name = \"pm\"") && lock.contains("fqn = \"pm.two\""), "推移的な path の依存も記録する: {}", lock);
     let check = || w.ksn(&["check"], &app);
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 推移的な依存の本体の編集も E9022。
-    write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    3u32\nend pm.two\n");
+    write(&w.path("pm/src/pm.ksn"), "fn pm.two() -> u32 uses [] panics never pub\n    3u32\nend pm.two\n");
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("hash mismatch for pm"), "{}", out);
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
@@ -355,5 +355,5 @@ fn make_pl_pkg(w: &Work) {
     let pl = w.path("pl");
     fs::create_dir_all(pl.join("src")).unwrap();
     write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
+    write(&pl.join("src/pl.ksn"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
 }

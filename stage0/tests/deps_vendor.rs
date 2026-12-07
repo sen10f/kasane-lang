@@ -80,13 +80,13 @@ fn gl_repo(w: &Work) -> (PathBuf, String, String, String) {
     let repo = w.path("gl_repo");
     // 版 (`package.version`) はタグと一致させる (publish の規則)。
     write(&repo.join("kasane.toml"), &manifest("gl", false, "").replace("0.1.0", "1.0.0"));
-    write(&repo.join("src/gl.ksnl"), GL_V1);
+    write(&repo.join("src/gl.ksn"), GL_V1);
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "--quiet", "-m", "v1.0.0"]);
     git(&repo, &["tag", "v1.0.0"]);
     let c1 = git(&repo, &["rev-parse", "HEAD"]);
-    write(&repo.join("src/gl.ksnl"), GL_V11);
+    write(&repo.join("src/gl.ksn"), GL_V11);
     write(&repo.join("kasane.toml"), &manifest("gl", false, "").replace("0.1.0", "1.1.0"));
     git(&repo, &["commit", "--quiet", "-am", "v1.1.0"]);
     git(&repo, &["tag", "v1.1.0"]);
@@ -104,7 +104,7 @@ const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.consol
 fn app_with_version(w: &Work, url: &str, range: &str) -> PathBuf {
     let app = w.path("app");
     let deps = format!("gl = {{ git = \"{}\", version = \"{}\" }}\n", url, range);
-    make_pkg(&app, "app", true, &deps, &[("src/app.ksnl", APP_SRC)]);
+    make_pkg(&app, "app", true, &deps, &[("src/app.ksn", APP_SRC)]);
     app
 }
 
@@ -151,7 +151,7 @@ fn lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it() {
     let locked = lock_source(&app, "gl");
     assert_eq!(locked, format!("git+{}#{}", url, c2));
     // 新しい版 v1.2.0 を出す。build は lock のコミットのままで、ネットワークを見ない。
-    write(&repo.join("src/gl.ksnl"), GL_V12);
+    write(&repo.join("src/gl.ksn"), GL_V12);
     write(&repo.join("kasane.toml"), &manifest("gl", false, "").replace("0.1.0", "1.2.0"));
     git(&repo, &["commit", "--quiet", "-am", "v1.2.0"]);
     git(&repo, &["tag", "v1.2.0"]);
@@ -170,14 +170,14 @@ fn vendor_keeps_the_locked_commit_and_builds_without_the_repository() {
     let app = app_with_version(&w, &url, ">=1.0.0, <2.0.0");
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 版の範囲が変わっても (タグが増えても) vendor は lock のコミットを取る。
-    write(&repo.join("src/gl.ksnl"), GL_V12);
+    write(&repo.join("src/gl.ksn"), GL_V12);
     write(&repo.join("kasane.toml"), &manifest("gl", false, "").replace("0.1.0", "1.2.0"));
     git(&repo, &["commit", "--quiet", "-am", "v1.2.0"]);
     git(&repo, &["tag", "v1.2.0"]);
     let o = w.ksn(&["vendor"], &app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     assert_eq!(lock_source(&app, "gl"), format!("git+{}#{}", url, c2));
-    assert!(app.join("vendor/gl/src/gl.ksnl").exists());
+    assert!(app.join("vendor/gl/src/gl.ksn").exists());
     let mark = fs::read_to_string(app.join("vendor/gl/.ksn-source")).unwrap();
     assert_eq!(mark.trim(), format!("git+{}#{}", url, c2));
     // 元のリポジトリとキャッシュを消しても、vendor だけで通る (ネットワーク不要)。
@@ -197,7 +197,7 @@ fn a_tampered_vendor_copy_fails_with_the_dependency_and_both_hashes() {
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(w.ksn(&["vendor"], &app).status.code(), Some(0));
     let recorded = lock_hash(&app, "gl");
-    let f = app.join("vendor/gl/src/gl.ksnl");
+    let f = app.join("vendor/gl/src/gl.ksn");
     fs::write(&f, fs::read_to_string(&f).unwrap().replace("2u32", "5u32")).unwrap();
     let o = w.ksn(&["check"], &app);
     let text = all(&o);

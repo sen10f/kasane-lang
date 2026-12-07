@@ -46,10 +46,10 @@ impl Fx {
         let _ = fs::remove_dir_all(&dir);
         let f = Fx { dir };
         write(&f.dir.join("pl/kasane.toml"), "[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
-        write(&f.dir.join("pl/src/pl.ksnl"), PL);
+        write(&f.dir.join("pl/src/pl.ksn"), PL);
         f.set_manifest(mid);
         write(&f.app().join("kasane.lock"), "version = 1\n");
-        write(&f.app().join("src/app.ksnl"), APP);
+        write(&f.app().join("src/app.ksn"), APP);
         let o = first::update(&|a: &[&str]| f.ksn(a));
         assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
         f
@@ -121,7 +121,7 @@ fn missing_scope_key_is_e9046_with_candidates() {
     assert_eq!(o.status.code(), Some(1), "{}", s);
     assert!(s.contains("E9046") && s.contains("[scope] has no \"io.fs.read\" key"), "{}", s);
     // 根の本体の std.fs の呼び出しのリテラルが候補に出る。
-    write(&f.app().join("src/app.ksnl"), &APP.replace("    std.io.print_line(\"ok\")\n", "    core.mem.drop(std.fs.exists(\"data/in.txt\"))\n    std.io.print_line(\"ok\")\n").replace("[io.console.out]", "[io.console.out, io.fs.read]"));
+    write(&f.app().join("src/app.ksn"), &APP.replace("    std.io.print_line(\"ok\")\n", "    core.mem.drop(std.fs.exists(\"data/in.txt\"))\n    std.io.print_line(\"ok\")\n").replace("[io.console.out]", "[io.console.out, io.fs.read]"));
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("Literals in the source that may belong there: \"data/in.txt\""), "{}", s);
     // 依存の範囲が根の範囲の外なら止める。
@@ -197,11 +197,11 @@ fn root_row_bounds_the_module_and_fix_stays_inside() {
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     // 本体が io.fs.read を使うようにすると、E4001 の直しは上限を超えるので当てない。ヘッダに書けば E9045。
     let body = APP.replace("    std.io.print_line(\"ok\")\n", "    core.mem.drop(std.fs.exists(\"/etc/hostname\"))\n    std.io.print_line(\"ok\")\n");
-    write(&f.app().join("src/app.ksnl"), &body);
+    write(&f.app().join("src/app.ksn"), &body);
     let s = all(&f.ksn(&["fix"]));
     assert!(s.contains("not fixed: the [allow] row of this module does not allow io.fs.read"), "{}", s);
-    assert!(!fs::read_to_string(f.app().join("src/app.ksnl")).unwrap().contains("io.fs.read"), "fix wrote a leaf beyond the bound");
-    write(&f.app().join("src/app.ksnl"), &body.replace("[io.console.out]", "[io.console.out, io.fs.read]"));
+    assert!(!fs::read_to_string(f.app().join("src/app.ksn")).unwrap().contains("io.fs.read"), "fix wrote a leaf beyond the bound");
+    write(&f.app().join("src/app.ksn"), &body.replace("[io.console.out]", "[io.console.out, io.fs.read]"));
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("E9045") && s.contains("app.main uses io.fs.read, beyond the [allow] row for app"), "{}", s);
     // 根の行を消すと上限なし (依存の行は要る)。
@@ -248,7 +248,7 @@ fn fs_widening_over_proc_and_up_is_gated() {
     // 依存も lock も無いパッケージ。
     let solo = f.dir.join("solo");
     write(&solo.join("kasane.toml"), "[package]\nname = \"solo\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"solo.main\"\n\n[scope]\n\"env.vars\" = [{ prefix = \"\" }]\n\n[dependencies]\n");
-    write(&solo.join("src/solo.ksnl"), "fn solo.main() -> () uses [] panics never\n    ()\nend solo.main\n");
+    write(&solo.join("src/solo.ksn"), "fn solo.main() -> () uses [] panics never\n    ()\nend solo.main\n");
     let o = Command::new(env!("CARGO_BIN_EXE_ksn")).arg("check").current_dir(&solo).env("KSN_CACHE_DIR", f.dir.join("cache")).output().unwrap();
     assert!(all(&o).contains("E9060") && all(&o).contains("the root [scope] widened since kasane.lock: env.vars { prefix = \"\" }"), "{}", all(&o));
 }

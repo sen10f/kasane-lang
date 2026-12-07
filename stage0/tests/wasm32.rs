@@ -304,7 +304,7 @@ fn linear_ok_on_wasm32_matches_native() {
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
-    let mut names: Vec<PathBuf> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ksnl")).collect();
+    let mut names: Vec<PathBuf> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ksn")).collect();
     names.sort();
     let mut targets = Vec::new();
     let mut excluded = Vec::new();

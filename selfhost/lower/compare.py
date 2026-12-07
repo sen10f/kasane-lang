@@ -28,12 +28,12 @@ def run(cmd, cwd=None, timeout=900):
 
 
 def defs(pkg):
-    """パッケージの関数の FQN の並び (src/ の各 .ksnl を `ksn defs FILE` で読む)。"""
+    """パッケージの関数の FQN の並び (src/ の各 .ksn を `ksn defs FILE` で読む)。"""
     res = []
     src = os.path.join(pkg, "src")
     for dp, _, fs in os.walk(src):
         for fn in sorted(fs):
-            if not fn.endswith(".ksnl"):
+            if not fn.endswith(".ksn"):
                 continue
             rc, out, _ = run([KSN, "defs", os.path.join(dp, fn)], cwd=pkg)
             for ln in out.splitlines():
@@ -189,13 +189,13 @@ def pkgs_linear_ok(tmp):
     d = os.path.join(ROOT, "stage0", "tests", "data", "linear_ok")
     out = []
     for name in sorted(os.listdir(d)):
-        if not name.endswith(".ksnl"):
+        if not name.endswith(".ksn"):
             continue
         p = os.path.join(tmp, name[:-5])
         os.makedirs(os.path.join(p, "src"), exist_ok=True)
         with open(os.path.join(p, "kasane.toml"), "w") as f:
             f.write(TOML)
-        shutil.copy(os.path.join(d, name), os.path.join(p, "src", "t.ksnl"))
+        shutil.copy(os.path.join(d, name), os.path.join(p, "src", "t.ksn"))
         out.append((name, p))
     return out
 

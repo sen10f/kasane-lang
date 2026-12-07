@@ -33,7 +33,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -457,7 +457,7 @@ end t.main
 /// spawn・output の Err の道を通し、記述子の上限 40 の下でも VM と debug のネイティブ (退避は失敗) が同じに走りきる。
 #[test]
 fn processes_do_not_leak_descriptors_in_vm_and_native() {
-    common::no_descriptor_leak_in_vm_and_native("g11_fd_process", include_str!("data/g11_fd_process.ksnl"), &[], "process handles ok\n");
+    common::no_descriptor_leak_in_vm_and_native("g11_fd_process", include_str!("data/g11_fd_process.ksn"), &[], "process handles ok\n");
 }
 
 /// 段 2 の直後の R3 (stage2-steps.md の 3 章、Q21): 根の `[scope]` の process.spawn を絶対パスの完全一致で照合する。
@@ -575,8 +575,8 @@ fn spawn_scope_lets_the_process_status_reference_pass_when_listed() {
     }
     let src = format!(
         "{}\n{}",
-        include_str!("../../bench/tasks/process_status/reference.ksnl"),
-        include_str!("../../bench/tasks/process_status/tests.ksnl")
+        include_str!("../../bench/tasks/process_status/reference.ksn"),
+        include_str!("../../bench/tasks/process_status/tests.ksn")
     )
     .replace("bench.", "t.");
     let t = Tmp::new("proc_scope_bench", &src);

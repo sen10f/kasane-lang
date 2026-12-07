@@ -2,7 +2,7 @@
 //! 捕まえた変数の環境で、C の `void (*cb)(void *user, int x)` の `user` にそのポインタが渡る
 //! (処理系が踏み台を用意する)。捕まえたクロージャを C に渡せない (E5005) ので、今日は `#[ignore]`。
 //! `tests/data/ffi_userdata/README.md` に書き方の候補を置いてある。実装したら `#[ignore]` を外す。
-//! 名前付き関数 + user データの形 (動くもの) は `tests/data/ffi/many.ksnl` の `run_ticks`。
+//! 名前付き関数 + user データの形 (動くもの) は `tests/data/ffi/many.ksn` の `run_ticks`。
 
 #![allow(dead_code, unused_imports)]
 
@@ -33,8 +33,8 @@ fn userdata_pkg() -> Tmp {
     let lib = t.0.join("libaccuser.so");
     let o = cc(&["-shared", "-fPIC", "-O1", "-o", lib.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    let src = include_str!("data/ffi_userdata/main.ksnl").replace("LIB:", "accuser:");
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    let src = include_str!("data/ffi_userdata/main.ksn").replace("LIB:", "accuser:");
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     t
 }
 

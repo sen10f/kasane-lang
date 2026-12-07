@@ -18,7 +18,7 @@ fn rejected_stateful(ok: bool, out: &str, what: &str) -> bool {
 fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
     let t = Tmp::new(name, src);
     // Tmp::new が効果の宣言をそろえた (版 2 の state を足した) ソースをネイティブにも使う。
-    let fixed = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = std::fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     let src = fixed.as_str();
     let tree = run(&["run", "--engine=tree"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
@@ -35,13 +35,13 @@ fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
 
 #[test]
 fn const_init_calling_fn_agrees() {
-    let (_, _, code) = three_way("constinit_call", include_str!("data/check_ok/const_init_ok.ksnl"));
+    let (_, _, code) = three_way("constinit_call", include_str!("data/check_ok/const_init_ok.ksn"));
     assert_eq!(code, Some(0));
 }
 
 #[test]
 fn static_init_chain_agrees() {
-    let (_, _, code) = three_way("constinit_chain", include_str!("data/check_ok/static_init_chain_ok.ksnl"));
+    let (_, _, code) = three_way("constinit_chain", include_str!("data/check_ok/static_init_chain_ok.ksn"));
     assert_eq!(code, Some(0));
 }
 
@@ -162,7 +162,7 @@ fn dep_init_touching_stateful_static_is_rejected() {
     std::fs::write(&toml, m).unwrap();
     std::fs::create_dir_all(t.0.join("d/src")).unwrap();
     std::fs::write(t.0.join("d/kasane.toml"), "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
-    std::fs::write(t.0.join("d/src/d.ksnl"), DEP_LIB).unwrap();
+    std::fs::write(t.0.join("d/src/d.ksn"), DEP_LIB).unwrap();
     let u = run(&["update"], &t.0);
     assert!(u.status.success(), "ksn update: {}", text(&u.stderr));
     let r = run(&["check"], &t.0);

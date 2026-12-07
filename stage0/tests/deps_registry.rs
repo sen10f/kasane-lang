@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// 8.1 のパッケージハッシュ (`kasane.toml` と `src/**/*.ksnl` をパス順に枠付けして SHA-256)。
+/// 8.1 のパッケージハッシュ (`kasane.toml` と `src/**/*.ksn` をパス順に枠付けして SHA-256)。
 /// `publish` で索引に書く `hash` と一致させるため、本体の `try_package_hash` と同じ順序・枠で計算する。
 fn package_hash(root: &Path) -> String {
     let mut files: Vec<String> = vec!["kasane.toml".to_string()];
-    collect_ksnl(&root.join("src"), "src/", &mut files);
+    collect_ksn(&root.join("src"), "src/", &mut files);
     files.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     files.dedup();
     let mut h = Sha256::new();
@@ -35,14 +35,14 @@ fn package_hash(root: &Path) -> String {
     format!("sha256:{}", digest.iter().map(|b| format!("{:02x}", b)).collect::<String>())
 }
 
-fn collect_ksnl(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+fn collect_ksn(dir: &Path, prefix: &str, out: &mut Vec<String>) {
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         if path.is_dir() {
-            collect_ksnl(&path, &format!("{prefix}{name}/"), out);
-        } else if path.extension().and_then(|s| s.to_str()) == Some("ksnl") {
+            collect_ksn(&path, &format!("{prefix}{name}/"), out);
+        } else if path.extension().and_then(|s| s.to_str()) == Some("ksn") {
             out.push(format!("{prefix}{name}"));
         }
     }
@@ -198,7 +198,7 @@ fn make_pkg_deps(w: &Work, dir: &str, version: &str, src: &str, deps: &str) -> P
         "[package]\nname = \"foo\"\nversion = \"{version}\"\nedition = 1\nentry = \"foo.main\"\n\n[dependencies]\n{deps}",
     );
     fs::write(pkg.join("kasane.toml"), &toml).unwrap();
-    fs::write(pkg.join("src").join("foo.ksnl"), src).unwrap();
+    fs::write(pkg.join("src").join("foo.ksn"), src).unwrap();
     let o = Command::new(exe()).arg("fmt").current_dir(&pkg).output().expect("spawn ksn");
     assert!(o.status.success(), "pkg fmt failed: {}", text(&o.stderr));
     if !deps.is_empty() {
@@ -301,7 +301,7 @@ fn write_app(w: &Work, range: &str) {
             "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\nfoo = [\"io.console.out\"]\n\n[dependencies]\nfoo = {{ registry = \"{REG_URL}\", version = \"{range}\" }}\n",
         ),
     );
-    fs::write(app.join("src").join("app.ksnl"), APP_SRC).unwrap();
+    fs::write(app.join("src").join("app.ksn"), APP_SRC).unwrap();
     let o = Command::new(exe()).arg("fmt").current_dir(&app).output().expect("spawn ksn");
     assert!(o.status.success(), "app fmt failed: {}", text(&o.stderr));
 }
@@ -486,7 +486,7 @@ fn registry_dependency_with_a_path_dependency_is_e9013() {
     // 出版する側の手元では path 依存先 `bar` が隣にある。
     let bar = w.dir.join("bar");
     write(&bar.join("kasane.toml"), "[package]\nname = \"bar\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
-    write(&bar.join("src").join("bar.ksnl"), "fn bar.one() -> u32 uses [] panics never pub\n    1u32\nend bar.one\n");
+    write(&bar.join("src").join("bar.ksn"), "fn bar.one() -> u32 uses [] panics never pub\n    1u32\nend bar.one\n");
     let pkg = make_pkg_deps(&w, "pkg-100", "1.0.0", PKG_SRC, "bar = { path = \"../bar\" }\n");
     let out = w.ksn(&["publish", "--registry", REG_URL], &pkg);
     assert_ne!(out.status.code(), Some(0), "{}", all(&out));
@@ -509,7 +509,7 @@ fn registry_dependency_with_a_local_git_dependency_is_e9013() {
         let deps = format!("bar = {{ git = \"{url}\", rev = \"{}\" }}\n", "0".repeat(40));
         let pkg = w.dir.join("pkg-100");
         write(&pkg.join("kasane.toml"), &format!("[package]\nname = \"foo\"\nversion = \"1.0.0\"\nedition = 1\nentry = \"foo.main\"\n\n[dependencies]\n{deps}"));
-        write(&pkg.join("src").join("foo.ksnl"), PKG_SRC);
+        write(&pkg.join("src").join("foo.ksn"), PKG_SRC);
         git(&pkg, &["init", "--quiet", "-b", "main"]);
         git(&pkg, &["add", "-A"]);
         git(&pkg, &["commit", "--quiet", "-m", "init"]);

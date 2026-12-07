@@ -133,7 +133,7 @@ fn std_fs_reports_a_missing_file_as_an_error_value() {
 
 #[test]
 fn trait_side_impl_rename_of_the_trait_method_follows_call_sites() {
-    let t = tmp_files("trait_side_rename", &[("t.ksnl", TRAIT_SIDE_MAIN), ("t/tr.ksnl", TRAIT_SIDE_TR), ("t/ty.ksnl", TRAIT_SIDE_TY)]);
+    let t = tmp_files("trait_side_rename", &[("t.ksn", TRAIT_SIDE_MAIN), ("t/tr.ksn", TRAIT_SIDE_TR), ("t/ty.ksn", TRAIT_SIDE_TY)]);
     let r = run(&["rename", "t.tr.Show.show", "t.tr.Show.shown"], &t.0);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
     assert_eq!(text(&run(&["run"], &t.0).stdout), "ok\n");

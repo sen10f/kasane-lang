@@ -1,12 +1,12 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:c1f1285c86ff6a032e21f3e3e54220273b0471abf8b8aab0444d32d12277e727"
+stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
 effect_table = 2
 
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
+hash = "sha256:91bdad8bf201c900a821ea9bdaf8764b2527252a94faa5e4c0845d7b8fc53308"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }

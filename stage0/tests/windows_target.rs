@@ -135,7 +135,7 @@ fn linear_ok_matches_x86_64_native_on_windows() {
         return;
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
-    let mut names: Vec<PathBuf> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<PathBuf> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(!names.is_empty(), "linear_ok cases missing");
     par_map(&names, |p| {
@@ -226,7 +226,7 @@ end t.main
     assert_eq!(r.status.code(), Some(0));
 }
 
-/// std.process (CreateProcessW): Kasane で作った子の `.exe` (`tests/data/windows/child.ksnl`) と `cmd` を起動する。
+/// std.process (CreateProcessW): Kasane で作った子の `.exe` (`tests/data/windows/child.ksn`) と `cmd` を起動する。
 #[test]
 fn std_process_works_on_windows() {
     if !cross_ready() {
@@ -239,7 +239,7 @@ fn std_process_works_on_windows() {
     fs::create_dir_all(cd.join("src")).unwrap();
     fs::write(cd.join("kasane.toml"), TOML.replace("name = \"t\"", "name = \"h\"").replace("t.main", "h.main")).unwrap();
     fs::write(cd.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(cd.join("src").join("h.ksnl"), fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/windows/child.ksnl")).unwrap()).unwrap();
+    fs::write(cd.join("src").join("h.ksn"), fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/windows/child.ksn")).unwrap()).unwrap();
     let o = run(&["build", "--target", TRIPLE], &cd);
     assert_eq!(o.status.code(), Some(0), "child build\n{}{}", text(&o.stdout), text(&o.stderr));
     let helper = native_exe(&text(&o.stdout), &cd);

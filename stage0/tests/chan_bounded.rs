@@ -14,7 +14,7 @@ use std::process::Command;
 use common::*;
 
 fn pkg(name: &str) -> Tmp {
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("chan_bounded").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("chan_bounded").join(format!("{}.ksn", name))).unwrap();
     Tmp::new(&format!("chanb_{}", name), &src)
 }
 

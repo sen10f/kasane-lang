@@ -480,7 +480,7 @@ fn s3a_borrow_and_call_regions_are_collected() {
 #[test]
 fn s3a_static_decided_by_type() {
     // G40 の `static_expr` は式の形で `'static` を追っていた。型に領域があれば、束縛の型だけで決まる。
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/check_ok/static_through_qmark_let_ok.ksnl")).unwrap();
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/check_ok/static_through_qmark_let_ok.ksn")).unwrap();
     let rows = dump("s3a_c", &src, "bind");
     // `t.pick(0usize)?` で取り出した値: `Result<&'static str, _>` の `?` の結果は `&'static str`。
     assert!(rows.iter().any(|l| l.starts_with("bind\tt.main\t") && l.contains("r : &'static str static=true")), "{:?}", rows);

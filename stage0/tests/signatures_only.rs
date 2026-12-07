@@ -25,7 +25,7 @@ fn check_sigs(name: &str, files: &[(&str, &str)]) -> (std::process::Output, Stri
 
 #[test]
 fn header_only_modules_pass_with_flag_and_fail_without() {
-    let files = [("t.ksnl", MAIN_USES_GEO), ("t/geo.ksnl", GEO_HEADER_ONLY)];
+    let files = [("t.ksn", MAIN_USES_GEO), ("t/geo.ksn", GEO_HEADER_ONLY)];
     let (out, s) = check_sigs("sigs_pass", &files);
     assert!(out.status.success(), "signatures-only check should pass:\n{}", s);
 
@@ -47,7 +47,7 @@ fn header_only_modules_pass_with_flag_and_fail_without() {
 #[test]
 fn wrong_type_in_signature_still_fails_with_flag() {
     let geo = "fn t.geo.area(n: i64) -> t.geo.Missing uses [] panics never pub\nend t.geo.area\n";
-    let (out, s) = check_sigs("sigs_badtype", &[("t.ksnl", MAIN_USES_GEO), ("t/geo.ksnl", geo)]);
+    let (out, s) = check_sigs("sigs_badtype", &[("t.ksn", MAIN_USES_GEO), ("t/geo.ksn", geo)]);
     assert!(!out.status.success(), "{}", s);
     assert!(s.contains("E1102"), "{}", s);
 }
@@ -55,7 +55,7 @@ fn wrong_type_in_signature_still_fails_with_flag() {
 #[test]
 fn undefined_function_from_body_module_fails_with_flag() {
     let main = "import t.geo\n\nfn t.main() -> i64 uses [] panics never\n    t.geo.missing(2i64)\nend t.main\n";
-    let (out, s) = check_sigs("sigs_undef", &[("t.ksnl", main), ("t/geo.ksnl", GEO_HEADER_ONLY)]);
+    let (out, s) = check_sigs("sigs_undef", &[("t.ksn", main), ("t/geo.ksn", GEO_HEADER_ONLY)]);
     assert!(!out.status.success(), "{}", s);
     assert!(s.contains("E1101"), "{}", s);
 }

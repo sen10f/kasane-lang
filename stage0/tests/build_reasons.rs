@@ -18,7 +18,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    co
     assert!(out.contains("t.call を KIR に下ろせない"), "{}", out);
     assert!(out.contains("t.helper を KIR に下ろせない"), "{}", out);
     // 関数ごとにファイルと行が出ること。
-    assert!(out.contains("src/t.ksnl:"), "{}", out);
+    assert!(out.contains("src/t.ksn:"), "{}", out);
     // 既定の経路へ退避すること。
     assert!(out.contains("native backend skipped"), "{}", out);
     assert!(out.contains("the interpreter bundle is used"), "{}", out);

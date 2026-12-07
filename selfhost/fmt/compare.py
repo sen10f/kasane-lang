@@ -29,15 +29,15 @@ def run(cmd, cwd=None):
 def corpus(group):
     g = lambda pat: sorted(glob.glob(os.path.join(ROOT, pat), recursive=True))
     if group == "examples":
-        return g("examples/*/src/**/*.ksnl")
+        return g("examples/*/src/**/*.ksn")
     if group == "apps":
-        return g("apps/*/src/**/*.ksnl")
+        return g("apps/*/src/**/*.ksn")
     if group == "selfhost":
-        return g("selfhost/*/src/**/*.ksnl")
+        return g("selfhost/*/src/**/*.ksn")
     if group == "linear_ok":
-        return g("stage0/tests/data/linear_ok/*.ksnl")
+        return g("stage0/tests/data/linear_ok/*.ksn")
     if group == "unsound":
-        return g("stage0/tests/data/unsound/*.ksnl")
+        return g("stage0/tests/data/unsound/*.ksn")
     raise SystemExit(f"unknown group {group}")
 
 

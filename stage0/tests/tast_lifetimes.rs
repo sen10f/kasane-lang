@@ -224,7 +224,7 @@ fn lifetimes_rule_matches_expected_on_unsound() {
     stems.dedup();
     let bad: Vec<String> = par_map(&stems, |stem| {
         let mut bad = Vec::new();
-        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksnl", stem))).unwrap();
+        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksn", stem))).unwrap();
         let new = new_diags(&format!("tast_lt_{}", stem), &src);
         for (s, code, line) in CASES.iter().filter(|c| c.0 == *stem) {
             if !new.contains(&(code.to_string(), *line)) {
@@ -242,7 +242,7 @@ fn lifetimes_rule_matches_expected_on_unsound() {
 #[test]
 fn lifetimes_rule_is_quiet_on_correct_code() {
     let d = root().join("stage0/tests/data/linear_ok");
-    let mut files: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut files: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     files.sort();
     let bad: Vec<String> = par_map(&files, |p| {
         let src = fs::read_to_string(p).unwrap();

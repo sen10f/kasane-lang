@@ -1,14 +1,14 @@
 //! 小さな標準ライブラリの厳密化: `core.slice.ct_eq` (定数時間の比較) と `<int>.parse_decimal` (厳密な 10 進)。
 //! 木走査 (`ksn run`) とネイティブ (`ksn build`) の出力が一致することを確かめる。
-//! `std.http` の制御バイト・`+` の拒否・`header_unique` は `http_tls.rs` の `parse.ksnl` の試験で確かめる。
+//! `std.http` の制御バイト・`+` の拒否・`header_unique` は `http_tls.rs` の `parse.ksn` の試験で確かめる。
 
 mod common;
 
 use common::*;
 
-const SRC: &str = include_str!("data/std_strict_small/main.ksnl");
+const SRC: &str = include_str!("data/std_strict_small/main.ksn");
 
-/// `main.ksnl` の期待出力 (入力の文字列と結果の対)。`parse_decimal` は符号・先頭の 0・空白・非 ASCII の数字を拒み、範囲外は Err。
+/// `main.ksn` の期待出力 (入力の文字列と結果の対)。`parse_decimal` は符号・先頭の 0・空白・非 ASCII の数字を拒み、範囲外は Err。
 /// 符号つきの型は `-` を受け、`-0`・`-00` は拒む。
 const OUT: &str = "eq-abc
 ne

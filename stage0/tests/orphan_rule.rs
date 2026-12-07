@@ -111,11 +111,11 @@ end app.main
 /// `lib` (`orl`) と `app` を作る。`lib_files` はライブラリの追加のファイル、`app_files` はアプリの追加のファイル。
 fn two_packages(w: &Work, lib_files: &[(&str, &str)], app_main: &str, app_files: &[(&str, &str)]) -> PathBuf {
     let lib = w.path("lib");
-    let mut files = vec![("src/orl/tr.ksnl", LIB_TR)];
+    let mut files = vec![("src/orl/tr.ksn", LIB_TR)];
     files.extend_from_slice(lib_files);
     make_pkg(&lib, "orl", false, "", &files);
     let app = w.path("app");
-    let mut afiles = vec![("src/app.ksnl", app_main)];
+    let mut afiles = vec![("src/app.ksn", app_main)];
     afiles.extend_from_slice(app_files);
     make_pkg(&app, "app", true, "orl = { path = \"../lib\" }\n", &afiles);
     for p in [&lib, &app] {
@@ -135,7 +135,7 @@ fn library_trait_implemented_in_its_module_runs_in_the_app_and_builds_native() {
     // 依存のトレイトのモジュールに置いた impl (Vec<u32, System> と u32) を app が使う。インタプリタと native が一致する。
     let w = Work::new("ok");
     let ty = format!("{}\n{}", LIB_TY, LIB_TY_IMPL);
-    let app = two_packages(&w, &[("src/orl/ty.ksnl", &ty)], APP_MAIN, &[]);
+    let app = two_packages(&w, &[("src/orl/ty.ksn", &ty)], APP_MAIN, &[]);
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let c = w.ksn(&["check"], &app);
     assert_eq!(c.status.code(), Some(0), "{}", all(&c));
@@ -161,7 +161,7 @@ fn impl_of_a_library_trait_outside_the_trait_module_is_rejected_naming_the_trait
     // ライブラリの別モジュール (orl.other) に置いた Vec への impl は拒まれ、正しいモジュール orl.tr を名指す。
     let w = Work::new("other");
     let other = "impl orl.tr.Small for alloc.vec.Vec<u32, std.alloc.System>\nfn orl.other.alloc.vec.Vec.is_small(self: &alloc.vec.Vec<u32, std.alloc.System>) -> bool uses [] panics never impls orl.tr.Small\n    true\nend orl.other.alloc.vec.Vec.is_small\n";
-    let app = two_packages(&w, &[("src/orl/other.ksnl", other)], APP_MAIN, &[]);
+    let app = two_packages(&w, &[("src/orl/other.ksn", other)], APP_MAIN, &[]);
     let lib = w.path("lib");
     let c = w.ksn(&["check", "--json"], &lib);
     let out = text(&c.stdout);
@@ -174,13 +174,13 @@ fn impl_of_a_library_trait_outside_the_trait_module_is_rejected_naming_the_trait
 fn impl_of_a_library_type_in_the_trait_module_is_rejected_naming_the_type_module() {
     // 同じパッケージの型 `orl.ty.P` への impl は、型のモジュール orl.ty にだけ置ける。トレイトのモジュールは不可。
     let w = Work::new("ty_in_tr");
-    let app = two_packages(&w, &[("src/orl/ty.ksnl", LIB_TY)], APP_MAIN, &[]);
+    let app = two_packages(&w, &[("src/orl/ty.ksn", LIB_TY)], APP_MAIN, &[]);
     let lib = w.path("lib");
     // トレイトのモジュールに型への impl を置く。
     let mut tr = String::from(LIB_TR);
     tr.push('\n');
     tr.push_str(LIB_TY_IMPL);
-    write(&lib.join("src/orl/tr.ksnl"), &tr);
+    write(&lib.join("src/orl/tr.ksn"), &tr);
     let c = w.ksn(&["check", "--json"], &lib);
     let out = text(&c.stdout);
     assert!(has_code(&out, "E2043"), "{}", out);
@@ -193,7 +193,7 @@ fn impl_of_a_foreign_trait_for_a_foreign_type_is_rejected_in_the_app() {
     // 両方が部外 (orl の trait、標準ライブラリの u32 ではなく Vec) を app が実装すると、どこに置いても E2043。
     let w = Work::new("both_foreign");
     let app_extra = "impl orl.tr.Small for alloc.string.String\nfn app.extra.alloc.string.String.is_small(self: &alloc.string.String) -> bool uses [] panics never impls orl.tr.Small\n    true\nend app.extra.alloc.string.String.is_small\n";
-    let app = two_packages(&w, &[], APP_MAIN, &[("src/app/extra.ksnl", app_extra)]);
+    let app = two_packages(&w, &[], APP_MAIN, &[("src/app/extra.ksn", app_extra)]);
     let c = w.ksn(&["check", "--json"], &app);
     let out = text(&c.stdout);
     assert!(has_code(&out, "E2043"), "{}", out);
@@ -212,9 +212,9 @@ fn a_local_trait_impl_for_a_foreign_type_must_be_in_the_trait_module_in_one_pack
         true,
         "",
         &[
-            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
-            ("src/app/tr.ksnl", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
-            ("src/app/wrong.ksnl", "impl app.tr.Show for u32\nfn app.wrong.u32.show(self: &u32) -> u32 uses [] panics never impls app.tr.Show\n    *self\nend app.wrong.u32.show\n"),
+            ("src/app.ksn", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
+            ("src/app/tr.ksn", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
+            ("src/app/wrong.ksn", "impl app.tr.Show for u32\nfn app.wrong.u32.show(self: &u32) -> u32 uses [] panics never impls app.tr.Show\n    *self\nend app.wrong.u32.show\n"),
         ],
     );
     let o = Command::new(exe()).arg("fmt").current_dir(&app).output().expect("fmt");
@@ -235,9 +235,9 @@ fn a_blanket_impl_must_be_in_the_trait_module() {
         true,
         "",
         &[
-            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
-            ("src/app/tr.ksnl", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
-            ("src/app/wrong.ksnl", "impl[T] app.tr.Show for T\nfn app.tr.Show.blanket.show[T](self: &T) -> u32 uses [] panics never impls app.tr.Show\n    1u32\nend app.tr.Show.blanket.show\n"),
+            ("src/app.ksn", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
+            ("src/app/tr.ksn", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
+            ("src/app/wrong.ksn", "impl[T] app.tr.Show for T\nfn app.tr.Show.blanket.show[T](self: &T) -> u32 uses [] panics never impls app.tr.Show\n    1u32\nend app.tr.Show.blanket.show\n"),
         ],
     );
     let o = Command::new(exe()).arg("fmt").current_dir(&app).output().expect("fmt");

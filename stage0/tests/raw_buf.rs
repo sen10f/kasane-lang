@@ -27,7 +27,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -320,7 +320,7 @@ fn buf_of_owning_elements_lowers_to_native() {
 fn a_kasane_vec_over_buf_lowers_to_native_with_owning_elements() {
     // ジェネリックな構造体 + `Buf` フィールド (暗黙の drop) + メソッド + 所有物の要素 (`String`・入れ子の Vec) を、
     // 組み込みの `Vec` を使わず Kasane だけで書いた `Vec` (設計_stdlib_kasane.md)。
-    let src = include_str!("data/raw_buf/kvec.ksnl");
+    let src = include_str!("data/raw_buf/kvec.ksn");
     assert_eq!(run_native("kvec", src), "ok\n");
 }
 
@@ -368,7 +368,7 @@ end t.main
 
 #[test]
 fn vec_methods_written_in_kasane_match_the_builtin_ones_natively() {
-    // KIR は `Vec` の基本メソッドを `alloc/vec.ksnl` (Kasane。`Buf` の上) の単相インスタンスで下ろす。
+    // KIR は `Vec` の基本メソッドを `alloc/vec.ksn` (Kasane。`Buf` の上) の単相インスタンスで下ろす。
     // 木走査 (組み込み) と、Kasane 版のネイティブの出力が一致する。
     let t = Tmp::new("vec_kasane", VEC_KASANE);
     let tree = run(&["run", "--engine=tree"], &t.0);

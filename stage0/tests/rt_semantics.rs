@@ -15,7 +15,7 @@ use std::process::{Command, Output, Stdio};
 use common::*;
 
 fn pkg(name: &str) -> Tmp {
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_semantics").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_semantics").join(format!("{}.ksn", name))).unwrap();
     let t = Tmp::new_raw(&format!("rtsem_{}", name), &src);
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
     t.fmt();

@@ -1,7 +1,7 @@
 //! 配列・スライスの下ろしの穴を埋めた入力が、木走査・VM・ネイティブで同じ出力になることを確かめる。
 //!
 //! - `sub` の要素が集成体 (`&str` の `fat`、構造体) のとき: 以前は「sub の要素の型 agg#N は段階 1 の対象外」で VM が木走査へ退避していた。
-//! - `tests/data/str_ext.ksnl` (`parts.sub(0usize, 0usize)`) も同じ穴で退避していた。
+//! - `tests/data/str_ext.ksn` (`parts.sub(0usize, 0usize)`) も同じ穴で退避していた。
 
 #[allow(dead_code, unused_imports)]
 mod common;
@@ -37,7 +37,7 @@ fn sub_of_aggregate_elements_runs_on_the_vm_and_natively() {
 
 #[test]
 fn str_ext_runs_on_the_vm_and_natively() {
-    let out = three_way("vm_lower_arrays_str_ext", include_str!("data/str_ext.ksnl"));
+    let out = three_way("vm_lower_arrays_str_ext", include_str!("data/str_ext.ksn"));
     assert_eq!(out.trim(), "str ext ok");
 }
 

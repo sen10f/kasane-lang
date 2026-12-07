@@ -357,7 +357,7 @@ macro_rules! dead_case {
     ($test:ident, $file:literal) => {
         #[test]
         fn $test() {
-            assert_dead_read(concat!("par_", $file), include_str!(concat!("data/unsound/", $file, ".ksnl")));
+            assert_dead_read(concat!("par_", $file), include_str!(concat!("data/unsound/", $file, ".ksn")));
         }
     };
 }

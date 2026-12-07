@@ -1,5 +1,5 @@
-//! `alloc.collections` の `HashMap` / `BtreeMap` を Kasane で書いたもの (修正プラン 3-4、`spec/stdlib/alloc/collections.ksnl`) の検査。
-//! 規範の定義 (`collections.sig` の型) と本体 (`collections.ksnl`) を、名前だけ `scr.` に写した利用者のパッケージに入れ、
+//! `alloc.collections` の `HashMap` / `BtreeMap` を Kasane で書いたもの (修正プラン 3-4、`spec/stdlib/alloc/collections.ksn`) の検査。
+//! 規範の定義 (`collections.sig` の型) と本体 (`collections.ksn`) を、名前だけ `scr.` に写した利用者のパッケージに入れ、
 //! 木走査で、素朴な配列のモデル (線形探索) と毎回比べる。`HashMap` は挿入順の反復も確かめる (仕様 8.3)。
 //! 組み込みの `Val::Map` は使わない (ここでは Kasane の本体そのものを動かす)。
 
@@ -30,7 +30,7 @@ fn drop_from(src: &str, from: &str, to: &str) -> String {
 fn scratch_source() -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("spec").join("stdlib").join("alloc");
     let sig = fs::read_to_string(root.join("collections.sig")).unwrap();
-    let ksnl = fs::read_to_string(root.join("collections.ksnl")).unwrap();
+    let ksn = fs::read_to_string(root.join("collections.ksn")).unwrap();
     let types = [
         block(&sig, "type alloc.collections.BtreeMap", "end alloc.collections.BtreeMap"),
         block(&sig, "type alloc.collections.BtreeNode", "end alloc.collections.BtreeNode"),
@@ -43,15 +43,15 @@ fn scratch_source() -> String {
     // 参照は二級の値 (E3060): 利用者のパッケージは参照を運ぶ型 (`HashMapIter['a, K, V]`) を宣言できないので、
     // 反復子 (`HashMap.iter` と `HashMapIter` の `Iterator` 実装) は写さない。反復の順序は標準ライブラリ本体の試験が見る。
     // `BtreeMap` / `HashSet` の反復子も参照を運ぶ型 (`BtreeMapIter['a, K, V]` / `HashSetIter['a, T]`) なので写さない。
-    let ksnl = drop_from(&ksnl, "fn alloc.collections.BtreeMap.iter[", "end alloc.collections.BtreeMap.iter");
-    let ksnl = drop_from(&ksnl, "fn alloc.collections.BtreeMap.range[", "end alloc.collections.BtreeMap.range");
-    let ksnl = drop_from(&ksnl, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V), [], never> for alloc.collections.BtreeMapIter", "end alloc.collections.BtreeMapIter.next");
+    let ksn = drop_from(&ksn, "fn alloc.collections.BtreeMap.iter[", "end alloc.collections.BtreeMap.iter");
+    let ksn = drop_from(&ksn, "fn alloc.collections.BtreeMap.range[", "end alloc.collections.BtreeMap.range");
+    let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V), [], never> for alloc.collections.BtreeMapIter", "end alloc.collections.BtreeMapIter.next");
     // `HashSet` (`HashMap` の上の薄い包み) はこの試験の対象外なので、本体ごと写さない。
-    let ksnl = drop_from(&ksnl, "fn alloc.collections.HashSet.contains[", "end alloc.collections.HashSetIter.next");
-    let ksnl = drop_from(&ksnl, "fn alloc.collections.HashMap.iter[", "end alloc.collections.HashMap.iter");
-    let ksnl = drop_from(&ksnl, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V)", "end alloc.collections.HashMapIter.next");
+    let ksn = drop_from(&ksn, "fn alloc.collections.HashSet.contains[", "end alloc.collections.HashSetIter.next");
+    let ksn = drop_from(&ksn, "fn alloc.collections.HashMap.iter[", "end alloc.collections.HashMap.iter");
+    let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V)", "end alloc.collections.HashMapIter.next");
     let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j, keys.len())\n");
-    format!("{}\n\n{}\n\n{}", types, ksnl, main).replace("alloc.collections.", "scr.")
+    format!("{}\n\n{}\n\n{}", types, ksn, main).replace("alloc.collections.", "scr.")
 }
 
 const MAIN: &str = r#"
@@ -244,7 +244,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("scr.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("scr.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 標準の本体を写して組み立てた入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。

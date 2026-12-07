@@ -84,7 +84,7 @@ impl Pkg {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         Pkg(fs::canonicalize(d).unwrap())
     }
 }
@@ -180,7 +180,7 @@ fn stops(evs: &[Value]) -> Vec<&Value> {
 fn breakpoint_by_line_with_stack_and_locals() {
     let pkg = Pkg::new("line", SRC);
     let l = line_of(SRC, "let s = a.wrapping_add(b)");
-    let (evs, code) = session(&pkg, &[], &[&format!("break src/t.ksnl:{}", l), "run", "bt", "locals", "locals 1", "continue"]);
+    let (evs, code) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "bt", "locals", "locals 1", "continue"]);
     assert_eq!(code, 0, "{:?}", evs);
     let bp = of(&evs, "breakpoint");
     assert_eq!(bp[0]["verified"], true);
@@ -190,7 +190,7 @@ fn breakpoint_by_line_with_stack_and_locals() {
     assert_eq!(s[0]["reason"], "breakpoint");
     assert_eq!(s[0]["frame"]["function"], "t.add");
     assert_eq!(s[0]["frame"]["line"], l);
-    assert_eq!(s[0]["frame"]["file"], "src/t.ksnl");
+    assert_eq!(s[0]["frame"]["file"], "src/t.ksn");
     assert_eq!(s[0]["frame"]["source"], "let s = a.wrapping_add(b)");
     // 呼び出し列: t.add <- t.work <- t.main (行は各フレームの現在の文)
     let st = of(&evs, "stack")[0];
@@ -457,7 +457,7 @@ impl Dap {
 #[test]
 fn dap_session() {
     let pkg = Pkg::new("dap", SRC);
-    let file = pkg.0.join("src").join("t.ksnl").to_string_lossy().to_string();
+    let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
     let l_s = line_of(SRC, "let s = a.wrapping_add(b)");
     let mut d = Dap::start(&pkg);
     let init = d.request("initialize", json!({"adapterID": "ksn", "linesStartAt1": true, "columnsStartAt1": true}));
@@ -532,7 +532,7 @@ fn dap_session() {
 #[test]
 fn dap_zero_based_lines_and_panic_stop() {
     let pkg = Pkg::new("dap0", SRC_PANIC);
-    let file = pkg.0.join("src").join("t.ksnl").to_string_lossy().to_string();
+    let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
     let l_m = line_of(SRC_PANIC, "let m = n.wrapping_add");
     let mut d = Dap::start(&pkg);
     d.request("initialize", json!({"linesStartAt1": false, "columnsStartAt1": false}));

@@ -135,7 +135,7 @@ fn resolve.walk.def(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &m
     Ok(())
 end resolve.walk.def
 
-// 式。種類ごとに子の並びを見る (ast.ksnl の表どおり)。
+// 式。種類ごとに子の並びを見る (ast.ksn の表どおり)。
 fn resolve.walk.ex(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &mut resolve.scope.St, e: usize, rep: &mut resolve.report.Report) -> Result<(), resolve.Failure> uses [alloc] panics never stack 8192 pub
     let n = parse.ast.get(&p.ast, e)
     let k = n.kind

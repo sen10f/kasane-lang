@@ -372,7 +372,7 @@ fn dep_package_types_in_test_native() {
     .unwrap();
     std::fs::write(root.join("dep/kasane.lock"), "version = 1\n").unwrap();
     std::fs::write(
-        root.join("dep/src/tdep.ksnl"),
+        root.join("dep/src/tdep.ksn"),
         "type tdep.Style pub\n    gr: f32 pub\nend tdep.Style\n\nfn tdep.Style.default() -> tdep.Style uses [] panics never pub\n    tdep.Style {\n        gr: 1.0f32\n    }\nend tdep.Style.default\n",
     )
     .unwrap();
@@ -382,7 +382,7 @@ fn dep_package_types_in_test_native() {
     )
     .unwrap();
     std::fs::write(
-        root.join("app/src/t.ksnl"),
+        root.join("app/src/t.ksn"),
         "type t.Suite pub\n    dummy: u32 pub\nend t.Suite\n\ntest t.Suite.test_style\n    let st = tdep.Style.default()\n    core.check.eq(st.gr, 1.0f32)\n    match std.io.print_line(\"ok\") {\n        Ok(_x) => ()\n        Err(_e) => core.check.is_true(false)\n    }\nend t.Suite.test_style\n",
     )
     .unwrap();

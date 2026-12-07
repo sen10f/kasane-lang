@@ -157,7 +157,7 @@ fn no_trace(p: &Pkg, rel: &[&str], gone: &[&str]) {
     }
 }
 
-const FILES: &[&str] = &["src/app.ksnl", "src/app/net.ksnl", "src/app/util.ksnl"];
+const FILES: &[&str] = &["src/app.ksn", "src/app/net.ksn", "src/app/util.ksn"];
 
 // ------------------------------------------------------------ refs
 
@@ -184,10 +184,10 @@ fn refs_lists_every_form_with_its_kind() {
     }
     // 列挙子 (式とパターン)
     let o = text(&p.ksn(&["refs", "app.net.Kind.Big"]).stdout);
-    assert!(o.contains("src/app/util.ksnl") && o.contains("[short form]") && o.contains("[variant declaration]"), "{}", o);
+    assert!(o.contains("src/app/util.ksn") && o.contains("[short form]") && o.contains("[variant declaration]"), "{}", o);
     // 関数を値として渡す参照
     let o = text(&p.ksn(&["refs", "app.net.fail"]).stdout);
-    assert!(o.contains("src/app/util.ksnl:") && o.contains("[short form]"), "{}", o);
+    assert!(o.contains("src/app/util.ksn:") && o.contains("[short form]"), "{}", o);
     // メソッド呼び出し (レシーバの型で解決) とフィールド参照
     let o = text(&p.ksn(&["refs", "app.net.Header.double"]).stdout);
     assert_eq!(o.matches("[method call]").count(), 2, "{}", o);
@@ -207,19 +207,19 @@ fn refs_lists_every_form_with_its_kind() {
 fn rename_function_updates_short_forms_fqns_and_tests() {
     let p = Pkg::fixture("fn");
     let dry = p.rename_ok("app.net.make", "app.net.build");
-    assert!(dry.contains("update src/app.ksnl"), "{}", dry);
+    assert!(dry.contains("update src/app.ksn"), "{}", dry);
     no_trace(&p, FILES, &["net.make", "app.net.make"]);
-    assert!(p.read("src/app/net.ksnl").contains("test app.net.build.test_small"));
-    assert!(p.read("src/app.ksnl").contains("net.build(2u32)"), "{}", p.read("src/app.ksnl"));
+    assert!(p.read("src/app/net.ksn").contains("test app.net.build.test_small"));
+    assert!(p.read("src/app.ksn").contains("net.build(2u32)"), "{}", p.read("src/app.ksn"));
     // 同じモジュール内の呼び出しは FQN のまま
-    assert!(p.read("src/app/util.ksnl").contains("app.util.total(&h)"));
+    assert!(p.read("src/app/util.ksn").contains("app.util.total(&h)"));
 }
 
 #[test]
 fn rename_function_used_as_a_value() {
     let p = Pkg::fixture("fnval");
     p.rename_ok("app.net.fail", "app.net.give_up");
-    assert!(p.read("src/app/util.ksnl").contains("map_err(net.give_up)"));
+    assert!(p.read("src/app/util.ksn").contains("map_err(net.give_up)"));
 }
 
 #[test]
@@ -227,21 +227,21 @@ fn rename_type_enum_trait_and_const() {
     let p = Pkg::fixture("types");
     p.rename_ok("app.net.Header", "app.net.Head");
     no_trace(&p, FILES, &["app.net.Header"]);
-    assert!(p.read("src/app/net.ksnl").contains("fn app.net.Head.describe"));
+    assert!(p.read("src/app/net.ksn").contains("fn app.net.Head.describe"));
     p.rename_ok("app.net.Kind", "app.net.Sort");
-    assert!(p.read("src/app/util.ksnl").contains("net.Sort.Big"));
+    assert!(p.read("src/app/util.ksn").contains("net.Sort.Big"));
     p.rename_ok("app.net.Describe", "app.net.Show");
-    assert!(p.read("src/app/util.ksnl").contains("[T: app.net.Show]"));
-    assert!(p.read("src/app/net.ksnl").contains("impls app.net.Show"));
+    assert!(p.read("src/app/util.ksn").contains("[T: app.net.Show]"));
+    assert!(p.read("src/app/net.ksn").contains("impls app.net.Show"));
     p.rename_ok("app.net.MAX_LEN", "app.net.LIMIT");
-    assert!(p.read("src/app/net.ksnl").contains("app.net.LIMIT"));
+    assert!(p.read("src/app/net.ksn").contains("app.net.LIMIT"));
 }
 
 #[test]
 fn rename_test_itself() {
     let p = Pkg::fixture("testname");
     p.rename_ok("app.net.make.test_small", "app.net.make.test_tiny");
-    assert!(p.read("src/app/net.ksnl").contains("end app.net.make.test_tiny"));
+    assert!(p.read("src/app/net.ksn").contains("end app.net.make.test_tiny"));
 }
 
 // ------------------------------------------------------------ メンバーの改名
@@ -252,16 +252,16 @@ fn rename_method_updates_call_sites_by_receiver_type() {
     // 無関係な型にも `double` というメソッドを足す: そちらの呼び出しは書き換わらない。
     let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.use_both(h: &app.net.Header, o: &app.util.Other) -> u32 uses [] panics never pub\n    h.double().wrapping_add(o.double())\nend app.util.use_both\n";
     // fmt で正規の並びにしてから始める
-    let mut src = p.read("src/app/util.ksnl");
+    let mut src = p.read("src/app/util.ksn");
     src.push_str(extra);
-    p.write("src/app/util.ksnl", &src);
+    p.write("src/app/util.ksn", &src);
     assert_eq!(p.ksn(&["fmt"]).status.code(), Some(0));
     p.assert_healthy("setup");
     p.rename_ok("app.net.Header.double", "app.net.Header.twice");
-    let s = p.read("src/app/util.ksnl");
+    let s = p.read("src/app/util.ksn");
     assert!(s.contains("h.twice().wrapping_add(o.double())"), "{}", s);
     assert!(s.contains("fn app.util.Other.double"), "{}", s);
-    assert!(p.read("src/app/net.ksnl").contains("end app.net.Header.twice"));
+    assert!(p.read("src/app/net.ksn").contains("end app.net.Header.twice"));
 }
 
 #[test]
@@ -271,8 +271,8 @@ fn rename_method_through_a_trait_bound_renames_the_required_method() {
     let msg = p.rename_refused("app.net.Header.describe", "app.net.Header.explain");
     assert!(msg.contains("implements a trait method") && msg.contains("app.net.Describe.describe"), "{}", msg);
     p.rename_ok("app.net.Describe.describe", "app.net.Describe.explain");
-    assert!(p.read("src/app/util.ksnl").contains("x.explain()"));
-    assert!(p.read("src/app/net.ksnl").contains("fn app.net.Header.explain"));
+    assert!(p.read("src/app/util.ksn").contains("x.explain()"));
+    assert!(p.read("src/app/net.ksn").contains("fn app.net.Header.explain"));
 }
 
 #[test]
@@ -280,11 +280,11 @@ fn rename_field_and_variant() {
     let p = Pkg::fixture("field");
     p.rename_ok("app.net.Header.len", "app.net.Header.size");
     no_trace(&p, FILES, &[".len,", " len:", "h.len", "self.len"]);
-    assert!(p.read("src/app/net.ksnl").contains("size: u32 pub"));
-    assert!(p.read("src/app/net.ksnl").contains("app.net.Header {\n        kind: kind\n        size: len\n    }"));
+    assert!(p.read("src/app/net.ksn").contains("size: u32 pub"));
+    assert!(p.read("src/app/net.ksn").contains("app.net.Header {\n        kind: kind\n        size: len\n    }"));
     p.rename_ok("app.net.Kind.Small", "app.net.Kind.Tiny");
-    assert!(p.read("src/app/util.ksnl").contains("net.Kind.Tiny => 0u32"));
-    assert!(p.read("src/app/net.ksnl").contains("    Tiny\n"));
+    assert!(p.read("src/app/util.ksn").contains("net.Kind.Tiny => 0u32"));
+    assert!(p.read("src/app/net.ksn").contains("    Tiny\n"));
 }
 
 #[test]
@@ -292,28 +292,28 @@ fn rename_method_with_unknown_receiver_type_fails_and_lists_the_sites() {
     // 型推論が通っていれば、クロージャ・for・Option の中でもレシーバの型は決まる。
     let p = Pkg::fixture("typed");
     let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.via_slice(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    let mut total = 0u32\n    for h in hs.iter() {\n        total = total.wrapping_add(h.double())\n    }\n    total\nend app.util.via_slice\n\nfn app.util.via_opt(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    match hs.get(0usize) {\n        Some(h) => h.double()\n        None => 0u32\n    }\nend app.util.via_opt\n\nfn app.util.via_closure(h: app.net.Header) -> u32 uses [] panics never pub\n    let f = fn(x: &app.net.Header) -> u32 capture [] {\n        x.double()\n    }\n    f(&h)\nend app.util.via_closure\n";
-    let mut u = p.read("src/app/util.ksnl");
+    let mut u = p.read("src/app/util.ksn");
     u.push_str(extra);
-    p.write("src/app/util.ksnl", &u);
+    p.write("src/app/util.ksn", &u);
     assert_eq!(p.ksn(&["fmt"]).status.code(), Some(0));
     p.assert_healthy("setup");
     p.rename_ok("app.net.Header.double", "app.net.Header.twice");
-    let s = p.read("src/app/util.ksnl");
+    let s = p.read("src/app/util.ksn");
     assert_eq!(s.matches("h.twice()").count(), 3, "{}", s);
     assert!(s.contains("x.twice()") && s.contains("fn app.util.Other.double"), "{}", s);
 
     // 受け取った値の型が決まらない呼び出し (未定義の関数の戻り値) は、名前だけでは決められない: 失敗して一覧する。
     let p = Pkg::fixture("unknown");
-    let mut u = p.read("src/app/util.ksnl");
+    let mut u = p.read("src/app/util.ksn");
     u.push_str(extra);
     u.push_str("\nfn app.util.broken() -> u32 uses [] panics never pub\n    app.util.nothing(1u32).double()\nend app.util.broken\n");
-    p.write("src/app/util.ksnl", &u);
+    p.write("src/app/util.ksn", &u);
     let _ = p.ksn(&["fmt"]);
     let before = p.snapshot();
     let o = p.ksn(&["rename", "--dry-run", "app.net.Header.double", "app.net.Header.twice"]);
     assert_ne!(o.status.code(), Some(0));
     let err = text(&o.stderr);
-    assert!(err.contains("receiver type") && err.contains("util.ksnl") && err.contains("`.double`"), "{}", err);
+    assert!(err.contains("receiver type") && err.contains("util.ksn") && err.contains("`.double`"), "{}", err);
     let o = p.ksn(&["rename", "app.net.Header.double", "app.net.Header.twice"]);
     assert_ne!(o.status.code(), Some(0));
     assert_eq!(p.snapshot(), before);
@@ -329,21 +329,21 @@ fn move_function_to_another_module_adds_and_removes_imports() {
     let p = Pkg::fixture("move_fn");
     // net -> util: util は net を import 済み。net.fail の参照 (util の短縮形) は同一モジュールの FQN になる。
     p.rename_ok("app.net.fail", "app.util.fail");
-    let u = p.read("src/app/util.ksnl");
+    let u = p.read("src/app/util.ksn");
     assert!(u.contains("fn app.util.fail") && u.contains("map_err(app.util.fail)"), "{}", u);
-    assert!(!p.read("src/app/net.ksnl").contains("app.net.fail"));
+    assert!(!p.read("src/app/net.ksn").contains("app.net.fail"));
     // util -> net へ戻す (循環しない): 参照は net の短縮形になる。
     p.rename_ok("app.util.fail", "app.net.fail");
-    assert!(p.read("src/app/util.ksnl").contains("map_err(net.fail)"));
+    assert!(p.read("src/app/util.ksn").contains("map_err(net.fail)"));
 }
 
 #[test]
 fn move_function_from_the_root_module_updates_imports() {
     let p = Pkg::fixture("move_root");
     p.rename_ok("app.twice", "app.util.twice");
-    assert!(p.read("src/app.ksnl").contains("util.twice(h.len)"));
-    assert!(p.read("src/app/util.ksnl").contains("test app.util.twice.test_four"));
-    assert!(!p.read("src/app.ksnl").contains("fn app.twice"));
+    assert!(p.read("src/app.ksn").contains("util.twice(h.len)"));
+    assert!(p.read("src/app/util.ksn").contains("test app.util.twice.test_four"));
+    assert!(!p.read("src/app.ksn").contains("fn app.twice"));
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn move_generic_function_and_drop_unused_import() {
     // util.show は net の型だけを使う。net に移すと util の import net は kind_code などで残り、
     // app の import util も util.total などで残る。
     p.rename_ok("app.util.show", "app.net.show");
-    assert!(p.read("src/app.ksnl").contains("net.show(&h)"));
+    assert!(p.read("src/app.ksn").contains("net.show(&h)"));
 }
 
 #[test]
@@ -360,21 +360,21 @@ fn move_type_with_methods_impls_and_tests() {
     // 型 + トレイト実装 (impl 行) + メソッド + 他モジュールからの参照を、まとめて別のモジュールへ移す。
     let p = Pkg::fixture("move_type");
     // 新しい葉のモジュール (net が import する側)。
-    p.write("src/app/extra.ksnl", "const app.extra.ONE: u32 = 1u32\n");
+    p.write("src/app/extra.ksn", "const app.extra.ONE: u32 = 1u32\n");
     p.assert_healthy("setup");
     p.rename_ok("app.net.Kind", "app.extra.Kind");
-    assert!(p.read("src/app/extra.ksnl").contains("enum app.extra.Kind"));
-    assert!(p.read("src/app/net.ksnl").contains("import app.extra"));
-    assert!(p.read("src/app/net.ksnl").contains("extra.Kind.Big"), "{}", p.read("src/app/net.ksnl"));
+    assert!(p.read("src/app/extra.ksn").contains("enum app.extra.Kind"));
+    assert!(p.read("src/app/net.ksn").contains("import app.extra"));
+    assert!(p.read("src/app/net.ksn").contains("extra.Kind.Big"), "{}", p.read("src/app/net.ksn"));
     // util は net の import を使い続け、extra も import する。
-    assert!(p.read("src/app/util.ksnl").contains("import app.extra"));
-    assert!(p.read("src/app/util.ksnl").contains("extra.Kind.Big => 1u32"));
+    assert!(p.read("src/app/util.ksn").contains("import app.extra"));
+    assert!(p.read("src/app/util.ksn").contains("extra.Kind.Big => 1u32"));
 }
 
 #[test]
 fn move_a_type_that_creates_a_cycle_is_refused() {
     let p = Pkg::fixture("move_cycle");
-    p.write("src/app/extra.ksnl", "const app.extra.ONE: u32 = 1u32\n");
+    p.write("src/app/extra.ksn", "const app.extra.ONE: u32 = 1u32\n");
     // Header を extra に移すと、Header を使う net -> extra と、extra の Kind 参照 (extra -> net) が輪になる。
     let msg = p.rename_refused("app.net.Header", "app.util.Header");
     assert!(msg.contains("cycle") || msg.contains("check"), "{}", msg);
@@ -387,20 +387,20 @@ fn rename_module_moves_the_file_and_updates_everything() {
     let p = Pkg::fixture("module");
     assert!(p.read("kasane.toml").contains("modules = [\"app.net\"]"));
     let dry = p.rename_ok("app.net", "app.proto");
-    assert!(dry.contains("move src/app/net.ksnl -> src/app/proto.ksnl"), "{}", dry);
-    assert!(!p.exists("src/app/net.ksnl") && p.exists("src/app/proto.ksnl"));
+    assert!(dry.contains("move src/app/net.ksn -> src/app/proto.ksn"), "{}", dry);
+    assert!(!p.exists("src/app/net.ksn") && p.exists("src/app/proto.ksn"));
     assert!(p.read("kasane.toml").contains("modules = [\"app.proto\"]"), "{}", p.read("kasane.toml"));
-    no_trace(&p, &["src/app.ksnl", "src/app/proto.ksnl", "src/app/util.ksnl"], &["app.net", "net."]);
-    assert!(p.read("src/app.ksnl").contains("import app.proto") && p.read("src/app.ksnl").contains("proto.make(2u32)"));
+    no_trace(&p, &["src/app.ksn", "src/app/proto.ksn", "src/app/util.ksn"], &["app.net", "net."]);
+    assert!(p.read("src/app.ksn").contains("import app.proto") && p.read("src/app.ksn").contains("proto.make(2u32)"));
 }
 
 #[test]
 fn rename_module_into_a_new_directory() {
     let p = Pkg::fixture("module_dir");
     p.rename_ok("app.net", "app.wire.net");
-    assert!(p.exists("src/app/wire/net.ksnl") && !p.exists("src/app/net.ksnl"));
-    assert!(p.read("src/app/util.ksnl").contains("import app.wire.net"));
-    assert!(p.read("src/app/util.ksnl").contains("net.parse(len)"));
+    assert!(p.exists("src/app/wire/net.ksn") && !p.exists("src/app/net.ksn"));
+    assert!(p.read("src/app/util.ksn").contains("import app.wire.net"));
+    assert!(p.read("src/app/util.ksn").contains("net.parse(len)"));
 }
 
 #[test]
@@ -434,8 +434,8 @@ fn collisions_change_nothing_and_fail() {
 #[test]
 fn target_file_that_already_exists_is_a_collision() {
     let p = Pkg::fixture("collide_file");
-    // モジュール名としては未使用だが、ファイルがある (src/app/proto.ksnl は構文エラーの別ファイル)。
-    p.write("src/app/proto.ksnl", "not a module\n");
+    // モジュール名としては未使用だが、ファイルがある (src/app/proto.ksn は構文エラーの別ファイル)。
+    p.write("src/app/proto.ksn", "not a module\n");
     let msg = p.rename_refused("app.net", "app.proto");
     assert!(msg.contains("collision") || msg.contains("syntax"), "{}", msg);
 }
@@ -444,9 +444,9 @@ fn target_file_that_already_exists_is_a_collision() {
 fn short_name_ambiguity_is_refused() {
     // app.util と app.wire.util が同じファイルで import されると末尾名 `util` が曖昧になる。
     let p = Pkg::fixture("ambiguous_tail");
-    p.write("src/app/other.ksnl", "fn app.other.one() -> u32 uses [] panics never pub\n    1u32\nend app.other.one\n");
-    let app = p.read("src/app.ksnl").replace("import app.util", "import app.other\nimport app.util").replace("fn app.twice", "fn app.twice2(n: u32) -> u32 uses [] panics never\n    other.one().wrapping_add(n)\nend app.twice2\n\nfn app.twice");
-    p.write("src/app.ksnl", &app);
+    p.write("src/app/other.ksn", "fn app.other.one() -> u32 uses [] panics never pub\n    1u32\nend app.other.one\n");
+    let app = p.read("src/app.ksn").replace("import app.util", "import app.other\nimport app.util").replace("fn app.twice", "fn app.twice2(n: u32) -> u32 uses [] panics never\n    other.one().wrapping_add(n)\nend app.twice2\n\nfn app.twice");
+    p.write("src/app.ksn", &app);
     let _ = p.ksn(&["fmt"]);
     p.assert_healthy("setup");
     // app.other を app.net の末尾名と同じにする改名: net が二重になる。
@@ -466,10 +466,10 @@ fn a_rename_that_would_break_check_is_rolled_back() {
 #[test]
 fn doc_comment_mentions_are_not_rewritten_but_reported() {
     let p = Pkg::fixture("doc");
-    let u = p.read("src/app/util.ksnl").replace("fn app.util.parsed", "/// Calls app.net.make indirectly.\nfn app.util.parsed");
-    // コメントは `.ksnh` が持つ (`.ksnl` は `strip` したもの)。
+    let u = p.read("src/app/util.ksn").replace("fn app.util.parsed", "/// Calls app.net.make indirectly.\nfn app.util.parsed");
+    // コメントは `.ksnh` が持つ (`.ksn` は `strip` したもの)。
     p.write("src/app/util.ksnh", &u);
-    p.write("src/app/util.ksnl", &u.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| format!("{l}\n")).collect::<String>());
+    p.write("src/app/util.ksn", &u.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| format!("{l}\n")).collect::<String>());
     p.assert_healthy("setup");
     let before = p.ksn(&["refs", "app.net.make"]);
     assert!(text(&before.stdout).contains("[doc comment (not rewritten)]"), "{}", text(&before.stdout));
@@ -486,20 +486,20 @@ fn doc_comment_mentions_are_not_rewritten_but_reported() {
 fn rename_finds_both_spellings_and_keeps_each_form() {
     let p = Pkg::fixture("both_forms");
     // 本体の FQN 形 (import 済みモジュール) とヘッダの短縮形 (正規形ではないが受け入れられる) を足す。
-    let u = p.read("src/app/util.ksnl").replace("h.double().wrapping_add(h.len)", "h.double().wrapping_add(net.make(h.len).len).wrapping_add(app.net.make(0u32).len)");
+    let u = p.read("src/app/util.ksn").replace("h.double().wrapping_add(h.len)", "h.double().wrapping_add(net.make(h.len).len).wrapping_add(app.net.make(0u32).len)");
     let u = u.replace("fn app.util.total(h: &app.net.Header)", "fn app.util.total(h: &net.Header)");
-    p.write("src/app/util.ksnl", &u);
+    p.write("src/app/util.ksn", &u);
     // 正規形でない書き方は check の誤り (E0020、書き方は 1 通り)。rename はそれでも両方の形を見つけて、それぞれの形のまま直す。
     let c = p.ksn(&["check"]);
     assert_eq!(c.status.code(), Some(1), "{}", text(&c.stdout));
     assert!(text(&c.stdout).contains("E0020"), "{}", text(&c.stdout));
     let o = p.ksn(&["rename", "app.net.make", "app.net.build"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-    let s = p.read("src/app/util.ksnl");
+    let s = p.read("src/app/util.ksn");
     assert!(s.contains("h.double().wrapping_add(net.build(h.len).len).wrapping_add(app.net.build(0u32).len)"), "{}", s);
     let o = p.ksn(&["rename", "app.net.Header", "app.net.Head"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-    let s = p.read("src/app/util.ksnl");
+    let s = p.read("src/app/util.ksn");
     assert!(s.contains("fn app.util.total(h: &net.Head)"), "{}", s);
     // `fmt` が正規形にすれば check も test も通る。
     assert_eq!(p.ksn(&["fmt"]).status.code(), Some(0));
@@ -527,8 +527,8 @@ fn shortener_end_to_end_sequence() {
     ] {
         p.rename_ok(old, new);
     }
-    assert!(p.exists("src/shortener/shortcode.ksnl") && p.exists("src/shortener/web/router.ksnl"));
-    assert!(!p.exists("src/shortener/code.ksnl") && !p.exists("src/shortener/router.ksnl"));
+    assert!(p.exists("src/shortener/shortcode.ksn") && p.exists("src/shortener/web/router.ksn"));
+    assert!(!p.exists("src/shortener/code.ksn") && !p.exists("src/shortener/router.ksn"));
     assert_eq!(p.assert_healthy("final"), 35);
 }
 
@@ -542,16 +542,16 @@ fn vis_fixture(name: &str) -> Pkg {
     fs::write(src.join("kasane.toml"), "[package]\nname = \"v\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"v.main\"\n\n[dependencies]\n").unwrap();
     fs::write(src.join("kasane.lock"), "version = 1\n").unwrap();
     fs::write(
-        src.join("src/v.ksnl"),
+        src.join("src/v.ksn"),
         "import v.shape\n\nfn v.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let s = shape.make(3u32)\n    core.check.eq(shape.area(&s), 9u32)\n    core.check.eq(shape.side_twice(&s), 6u32)\n    std.io.print_line(\"ok\")?\n    Ok(())\nend v.main\n",
     )
     .unwrap();
     fs::write(
-        src.join("src/v/shape.ksnl"),
+        src.join("src/v/shape.ksn"),
         "const v.shape.SCALE: u32 = 1u32\n\ntype v.shape.Sq pub\n    side: u32\nend v.shape.Sq\n\nfn v.shape.area(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    v.shape.mul(s.side, s.side)\nend v.shape.area\n\nfn v.shape.make(side: u32) -> v.shape.Sq uses [] panics never pub\n    v.shape.Sq {\n        side: side\n    }\nend v.shape.make\n\nfn v.shape.mul(a: u32, b: u32) -> u32 uses [] panics never\n    a.wrapping_mul(b).wrapping_mul(v.shape.SCALE)\nend v.shape.mul\n\nfn v.shape.side_twice(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    s.side.wrapping_mul(2u32).wrapping_mul(v.shape.SCALE)\nend v.shape.side_twice\n",
     )
     .unwrap();
-    fs::write(src.join("src/v/other.ksnl"), "fn v.other.one() -> u32 uses [] panics never pub\n    1u32\nend v.other.one\n").unwrap();
+    fs::write(src.join("src/v/other.ksn"), "fn v.other.one() -> u32 uses [] panics never pub\n    1u32\nend v.other.one\n").unwrap();
     let p = Pkg::from(&src, name);
     let _ = fs::remove_dir_all(&src);
     p
@@ -567,7 +567,7 @@ fn moving_a_definition_makes_it_pub_when_the_old_module_still_uses_it() {
     assert!(text(&d.stdout).contains("+fn app.util.twice(n: u32) -> u32 uses [] panics never pub"), "{}", text(&d.stdout));
     assert!(text(&d.stderr).contains("made app.util.twice `pub`"), "{}", text(&d.stderr));
     p.rename_ok("app.twice", "app.util.twice");
-    assert!(p.read("src/app/util.ksnl").contains("panics never pub\n    n.wrapping_mul(2u32)\nend app.util.twice"));
+    assert!(p.read("src/app/util.ksn").contains("panics never pub\n    n.wrapping_mul(2u32)\nend app.util.twice"));
 }
 
 #[test]
@@ -576,11 +576,11 @@ fn moving_a_definition_makes_the_private_things_it_uses_pub() {
     // area を other に移すと、mul と side だけに pub が付く (SCALE は mul からしか使われないので付かない)。
     let p = vis_fixture("move_uses_private");
     p.rename_ok("v.shape.area", "v.other.area");
-    let shape = p.read("src/v/shape.ksnl");
+    let shape = p.read("src/v/shape.ksn");
     assert!(shape.contains("fn v.shape.mul(a: u32, b: u32) -> u32 uses [] panics never pub"), "{}", shape);
     assert!(!shape.contains("const v.shape.SCALE: u32 = 1u32 pub"), "{}", shape);
     assert!(shape.contains("    side: u32 pub"), "{}", shape);
-    let other = p.read("src/v/other.ksnl");
+    let other = p.read("src/v/other.ksn");
     assert!(other.contains("fn v.other.area") && other.contains("shape.mul("), "{}", other);
 }
 
@@ -593,7 +593,7 @@ fn moving_a_definition_makes_a_const_and_a_field_it_uses_pub() {
     let err = text(&d.stderr);
     assert!(err.contains("made v.shape.SCALE `pub`") && err.contains("made field side of v.shape.Sq `pub`"), "{}", err);
     p.rename_ok("v.shape.side_twice", "v.other.side_twice");
-    let shape = p.read("src/v/shape.ksnl");
+    let shape = p.read("src/v/shape.ksn");
     assert!(shape.contains("const v.shape.SCALE: u32 = 1u32 pub"), "{}", shape);
     assert!(shape.contains("    side: u32 pub"), "{}", shape);
     // mul は shape の中だけで使われ続けるので pub にしない (最小)。

@@ -52,7 +52,7 @@ fn ref_diags(json: &str) -> BTreeSet<(String, u64)> {
 fn ref_levels_rule_matches_old_checker_on_unsound() {
     let mut bad = vec![];
     for stem in STEMS {
-        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksnl", stem))).unwrap();
+        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksn", stem))).unwrap();
         let t = Tmp::new(&format!("tast_rl_{}", stem), &src);
         let old = ref_diags(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "old")]).stdout));
         let new = ref_diags(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "new")]).stdout));

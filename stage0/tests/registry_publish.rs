@@ -71,7 +71,7 @@ fn index_lines(reg: &Path, name: &str, cache: &Path, base: &Path) -> Vec<String>
         .collect::<Vec<_>>()
 }
 
-/// 公開可能なパッケージを作る：version の kasane.toml、src/foo.ksnl、fmt の正規形、
+/// 公開可能なパッケージを作る：version の kasane.toml、src/foo.ksn、fmt の正規形、
 /// git commit、origin remote、HEAD に v<version> タグ。
 fn make_pkg(base: &Path, version: &str) -> PathBuf {
     let dir = base.join("pkg");
@@ -80,7 +80,7 @@ fn make_pkg(base: &Path, version: &str) -> PathBuf {
         "[package]\nname = \"foo\"\nversion = \"{version}\"\nedition = 1\nentry = \"foo.main\"\n\n[dependencies]\n",
     );
     fs::write(dir.join("kasane.toml"), &toml).unwrap();
-    fs::write(dir.join("src").join("foo.ksnl"), PKG_SRC).unwrap();
+    fs::write(dir.join("src").join("foo.ksn"), PKG_SRC).unwrap();
     let o = Command::new(exe())
         .arg("fmt")
         .current_dir(&dir)

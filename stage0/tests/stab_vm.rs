@@ -16,8 +16,8 @@ fn pkg(name: &str, unsafe_mod: bool) -> PathBuf {
     toml.push_str("[dependencies]\n");
     std::fs::write(d.join("kasane.toml"), toml).unwrap();
     std::fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    let src = common::root().join("stage0/tests/data/stab_vm").join(format!("{}.ksnl", name));
-    std::fs::copy(src, d.join("src/t.ksnl")).unwrap();
+    let src = common::root().join("stage0/tests/data/stab_vm").join(format!("{}.ksn", name));
+    std::fs::copy(src, d.join("src/t.ksn")).unwrap();
     d
 }
 

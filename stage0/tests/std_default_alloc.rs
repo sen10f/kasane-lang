@@ -69,7 +69,7 @@ end t.main
     let t = Tmp::new_raw("std_alloc_fmt", src);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(1));
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
-    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert!(fixed.contains("std.vec.Vec<u8>"), "{}", fixed);
     assert!(fixed.contains("std.vec.Vec.new()"), "{}", fixed);
     assert!(!fixed.contains("alloc.vec.Vec"), "{}", fixed);
@@ -127,7 +127,7 @@ fn e2001_alloc_ctor_missing_allocator_hint_and_fix() {
         );
         let o = run(&["fix"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-        let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(fixed.contains(short), "{}", fixed);
         let o = run(&["check"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -168,7 +168,7 @@ fn e2001_alloc_ctor_missing_allocator_hint_and_fix() {
         );
         let o = run(&["fix"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-        let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+        let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert!(fixed.contains(short), "{}", fixed);
         let c = run(&["check"], &t.0);
         assert_eq!(c.status.code(), Some(0), "{}{}{}{}", fixed, text(&c.stdout), text(&c.stderr), "");

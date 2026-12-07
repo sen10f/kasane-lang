@@ -70,7 +70,7 @@ fn a_one_armed_if_discards_an_owned_tail_value() {
     assert_eq!(strict_native_matches_run("one_armed_if_owned", src), "end\n");
 }
 
-/// 標準ライブラリの型のうち `.ksnl` の宣言で与えられるもの (`std.json.Error`) を、`Result` の E として下ろす。
+/// 標準ライブラリの型のうち `.ksn` の宣言で与えられるもの (`std.json.Error`) を、`Result` の E として下ろす。
 /// 旧: 型が KIR の表に無く `std.json.Error は未対応` で退避していた。
 #[test]
 fn a_std_type_declared_in_kasane_source_lowers_natively() {

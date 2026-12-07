@@ -72,7 +72,7 @@ def parse_mine(out, base):
 
 
 def rust_defs(path):
-    """ksn defs (.ksnl) の (種別, 名前, 行)。.sig は ksn defs が読めないので ksn headers の (種別, 名前) を使う。"""
+    """ksn defs (.ksn) の (種別, 名前, 行)。.sig は ksn defs が読めないので ksn headers の (種別, 名前) を使う。"""
     if path.endswith(".sig"):
         rc, out, _ = run([KSN, "headers", path])
         res = []

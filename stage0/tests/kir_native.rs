@@ -19,7 +19,7 @@ use common::*;
 /// ケースはそれ 1 件だけで、他の診断を伴わない。
 #[test]
 fn strict_types_is_always_on_and_escape_hatches_are_removed() {
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E2044.ksnl")).unwrap();
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E2044.ksn")).unwrap();
     let t = Tmp::new("strict_types", &src);
     // 既定: E2044 だけ。
     let o = run(&["check", "--json"], &t.0);
@@ -783,7 +783,7 @@ fn owned_ok_or_lowers_and_frees_in_vm_and_native() {
         return;
     }
     // 1 周は 26 + (i % 4 + 1)。周回数は 4 の倍数にする。
-    let src = |n: u32| include_str!("data/ok_or_owned.ksnl").replace("CHURN_N", &format!("{}u32", n)).replace("CHURN_SUM", &format!("{}u64", n / 4 * 114));
+    let src = |n: u32| include_str!("data/ok_or_owned.ksn").replace("CHURN_N", &format!("{}u32", n)).replace("CHURN_SUM", &format!("{}u64", n / 4 * 114));
     let t = Tmp::new("ok_or_owned_vm", &src(40));
     let vm = run(&["run"], &t.0);
     assert!(!text(&vm.stderr).contains("skipped"), "VM に下ろせない: {}", text(&vm.stderr));
@@ -931,7 +931,7 @@ fn ffi_both_ok(name: &str, data: &str, want: &str) {
 fn ffi_structs_by_value_by_pointer_as_returns_and_nested_match_between_backends() {
     // INTEGER (Small) / SSE (Vec2, Vec2d, F3) / 混在 (Mixed, Nested, Padded) / MEMORY (Big, 24 バイト)、
     // 返り値・ポインタ渡し (`*mut Small`)・入れ子 (`Nested`)。動的ロード (`link "lib:name"`) で呼ぶ。
-    ffi_both_ok("ffi_structs", "structs.ksnl", "struct ok\n");
+    ffi_both_ok("ffi_structs", "structs.ksn", "struct ok\n");
 }
 
 #[cfg(unix)]
@@ -939,24 +939,24 @@ fn ffi_structs_by_value_by_pointer_as_returns_and_nested_match_between_backends(
 fn ffi_many_arguments_callbacks_and_user_data_match_between_backends() {
     // 整数 6 本・浮動小数 8 本を超える 18 引数、レジスタが足りなくなる位置の構造体、
     // ユーザーデータのポインタを通したコールバックの累積、`f64` / `f32` / `i32` のコールバック、クロージャのコールバック。
-    ffi_both_ok("ffi_many", "many.ksnl", "many ok\n");
+    ffi_both_ok("ffi_many", "many.ksn", "many ok\n");
 }
 
 #[cfg(unix)]
 #[test]
 fn ffi_qsort_sorts_a_kasane_slice_with_a_kasane_comparator_in_both_backends() {
-    ffi_both_ok("ffi_qsort", "qsort.ksnl", "qsort ok\n");
+    ffi_both_ok("ffi_qsort", "qsort.ksn", "qsort ok\n");
 }
 
 #[cfg(unix)]
 #[test]
 fn ffi_a_missing_library_or_symbol_is_a_defined_panic_with_exit_code_101() {
     for (name, data, needle) in [
-        ("ffi_nolib", "missing_lib.ksnl", "cannot load the shared library"),
-        ("ffi_nosym", "missing_symbol.ksnl", "was not found in"),
+        ("ffi_nolib", "missing_lib.ksn", "cannot load the shared library"),
+        ("ffi_nosym", "missing_symbol.ksn", "was not found in"),
     ] {
         let t = ffi_pkg(name, data);
-        let nolib = data == "missing_lib.ksnl";
+        let nolib = data == "missing_lib.ksn";
         if nolib {
             // 無いライブラリ `libnothing.so` を `[native] dynamic` に挙げる (T7: link に書けるのは [native] の名前だけ)。
             fs::write(t.0.join("kasane.toml"), ffi_toml(&["ffitest", "nothing"])).unwrap();
@@ -986,7 +986,7 @@ fn ffi_a_missing_library_or_symbol_is_a_defined_panic_with_exit_code_101() {
 #[cfg(unix)]
 #[test]
 fn ffi_fixed_arrays_in_layout_c_structs_work_in_the_interpreter_and_natively() {
-    let t = ffi_pkg("ffi_arrays", "arrays.ksnl");
+    let t = ffi_pkg("ffi_arrays", "arrays.ksn");
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "{}", text(&i.stderr));
     assert_eq!(text(&i.stdout), "arrays ok\n");
@@ -1001,7 +1001,7 @@ fn ffi_fixed_arrays_in_layout_c_structs_work_in_the_interpreter_and_natively() {
 fn ffi_a_callback_that_overflows_the_stack_stops_the_process_without_unwinding_through_c() {
     // 5.2: スタックオーバーフローは panic ではなく異常終了 (インタプリタは 102 と `stack overflow`)。
     // C のフレームを越えて巻き戻さない。
-    let t = ffi_pkg("ffi_overflow", "stack_overflow.ksnl");
+    let t = ffi_pkg("ffi_overflow", "stack_overflow.ksn");
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(102), "{}", text(&i.stderr));
     assert!(text(&i.stderr).contains("stack overflow"), "{}", text(&i.stderr));
@@ -1017,7 +1017,7 @@ fn ffi_a_callback_that_overflows_the_stack_stops_the_process_without_unwinding_t
 #[test]
 fn ffi_a_real_null_dereference_still_crashes_natively_instead_of_reporting_a_stack_overflow() {
     use std::os::unix::process::ExitStatusExt;
-    let t = ffi_pkg("ffi_null", "null_deref.ksnl");
+    let t = ffi_pkg("ffi_null", "null_deref.ksn");
     let (out, n) = ffi_native(&t, "ffi_null");
     let n = n.unwrap_or_else(|| panic!("no native executable: {}", out));
     // スタック溢れ以外の fault は既定の動作のまま: SIGSEGV で落ちる (終了コード 102 でも 101 でもない)。
@@ -2661,7 +2661,7 @@ fn elided_fn_effects_carry_the_closure_effect_to_the_caller() {
 #[test]
 fn linear_ok_programs_build_native_and_match_run() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(names.len() >= 100, "linear_ok cases missing");
     let bad: Vec<String> = par_map(&names, |p| {
@@ -2754,7 +2754,7 @@ end t.main
 fn ref_receiver_numeric_array_get_mut_and_tuple_push_lower_natively() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
     for name in ["ref_receiver_num", "array_field_get_mut_tuple_push"] {
-        let src = fs::read_to_string(dir.join(format!("{}.ksnl", name))).unwrap();
+        let src = fs::read_to_string(dir.join(format!("{}.ksn", name))).unwrap();
         let (t, exe_path, out) = build_native_strict(name, &src, false);
         let p = exe_path.unwrap_or_else(|| panic!("{}: no native executable: {}", name, out));
         let native = Command::new(&p).output().unwrap();

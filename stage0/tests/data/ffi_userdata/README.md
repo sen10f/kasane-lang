@@ -8,7 +8,7 @@ docs/design/設計_ネイティブUI.md の N3。C のコールバック (`void 
 
 - E5005: `extern` の関数型の引数に渡すクロージャは `capture []` (キャプチャなし) でなければならない。
 - E2023: 捕まえたクロージャは `fn(..) -> ..` の値にもできない。
-- 名前付きの関数 + `*mut t.Acc` の user データは動く (`tests/data/ffi/many.ksnl` の `run_ticks`)。
+- 名前付きの関数 + `*mut t.Acc` の user データは動く (`tests/data/ffi/many.ksn` の `run_ticks`)。
 - `tests/ffi_userdata.rs` は `#[ignore]`。実装したら外す。
 
 ## C 側 (`acc.c`)
@@ -21,7 +21,7 @@ void acc_twice(acc_fn f, void *user, int a, int b);    /* a, b をこの順に�
 
 `user` は C が受け渡しするだけ。捕まえたクロージャを渡すと、その環境へのポインタが `user` になる。
 
-## Kasane 側と期待される出力 (`main.ksnh` / `main.ksnl`)
+## Kasane 側と期待される出力 (`main.ksnh` / `main.ksn`)
 
 `&mut acc` を捕まえたクロージャを 2 回 (1..=10 と 5, 7) 渡し、累積を確かめる。
 
@@ -31,7 +31,7 @@ total=67 count=12   ← 続けて acc_twice の 5, 7
 ```
 
 標準出力は `userdata ok` の 1 行 (検査は `core.check.eq`)。`.ksnh` (人向け・コメント付き) が正で、
-`ksn strip` が `.ksnl` (LLM 向け) を作る (食い違いは E9050)。
+`ksn strip` が `.ksn` (LLM 向け) を作る (食い違いは E9050)。
 
 ## 書き方の候補 (未決。C 側はどれを選んでも変わらない)
 
@@ -52,6 +52,6 @@ total=67 count=12   ← 続けて acc_twice の 5, 7
 
 ## 採用時の作業
 
-1. `main.ksnl` を選んだ書き方に直し、`ksn strip` / `ksn fmt` で `.ksnh` とそろえる。
+1. `main.ksn` を選んだ書き方に直し、`ksn strip` / `ksn fmt` で `.ksnh` とそろえる。
 2. `tests/ffi_userdata.rs` の `#[ignore = ..]` を外す。
 3. 診断を新設したら `ksn explain` と `stage0/tests/data/diag/` にのせる (E5005 を緩めるだけなら不要)。

@@ -95,7 +95,7 @@ fn a_static_archive_is_linked_into_the_native_executable() {
     let t = Tmp::new("nat_static", "");
     let dir = &t.0;
     let ar = static_archive(dir);
-    fs::write(dir.join("src/t.ksnl"), ADD_SRC).unwrap();
+    fs::write(dir.join("src/t.ksn"), ADD_SRC).unwrap();
     fs::write(dir.join("kasane.toml"), manifest("static = [\"libadd.a\"]")).unwrap();
     let c = run(&["check"], dir);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
@@ -121,7 +121,7 @@ fn a_dynamic_library_is_linked_natively_and_loaded_by_the_interpreter() {
     let t = Tmp::new("nat_dynamic", "");
     let dir = &t.0;
     let so = shared_lib(dir);
-    fs::write(dir.join("src/t.ksnl"), EXT_SRC).unwrap();
+    fs::write(dir.join("src/t.ksn"), EXT_SRC).unwrap();
     fs::write(dir.join("kasane.toml"), manifest("dynamic = [\"ext\"]\nsearch = [\".\"]")).unwrap();
     let c = run(&["check"], dir);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
@@ -152,7 +152,7 @@ fn native_table_is_validated_strictly() {
         ("static = [1]", "E9012"),
     ] {
         let t = Tmp::new("nat_strict", "");
-        fs::write(t.0.join("src/t.ksnl"), ADD_SRC).unwrap();
+        fs::write(t.0.join("src/t.ksn"), ADD_SRC).unwrap();
         fs::write(t.0.join("kasane.toml"), manifest(native)).unwrap();
         let o = run(&["check", "--json"], &t.0);
         assert_eq!(o.status.code(), Some(1), "{}: {}", native, text(&o.stdout));
@@ -160,19 +160,19 @@ fn native_table_is_validated_strictly() {
     }
     // `[unsafe] native` は真偽値だけ (E9012)。
     let t = Tmp::new("nat_unsafe_wrong", "");
-    fs::write(t.0.join("src/t.ksnl"), ADD_SRC).unwrap();
+    fs::write(t.0.join("src/t.ksn"), ADD_SRC).unwrap();
     fs::write(t.0.join("kasane.toml"), manifest("").replacen("native = true", "native = 1", 1)).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(codes(&text(&o.stdout)), vec!["E9012".to_string()], "{}", text(&o.stdout));
     // 表でない `native = 1` (最上位) も受けない (E9012)。
     let t = Tmp::new("nat_not_table", "");
-    fs::write(t.0.join("src/t.ksnl"), ADD_SRC).unwrap();
+    fs::write(t.0.join("src/t.ksn"), ADD_SRC).unwrap();
     fs::write(t.0.join("kasane.toml"), format!("native = 1\n{}", manifest("").replacen("[native]\n\n", "", 1))).unwrap();
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(codes(&text(&o.stdout)), vec!["E9012".to_string()], "{}", text(&o.stdout));
     // 正しい指定は通る (診断 0 件)。
     let t = Tmp::new("nat_ok", "");
-    fs::write(t.0.join("src/t.ksnl"), ADD_SRC).unwrap();
+    fs::write(t.0.join("src/t.ksn"), ADD_SRC).unwrap();
     fs::write(t.0.join("kasane.toml"), manifest("static = [\"libadd.a\"]\ndynamic = [\"m\"]\nsearch = [\"vendor\"]")).unwrap();
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
@@ -249,7 +249,7 @@ fn setup(name: &str) -> Fx {
     let w = Work::new(name);
     let repo = w.path("dep_repo");
     write(&repo.join("kasane.toml"), DEP_LIB);
-    write(&repo.join("src/dep.ksnl"), DEP_SRC);
+    write(&repo.join("src/dep.ksn"), DEP_SRC);
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "--quiet", "-m", "v1"]);
@@ -261,7 +261,7 @@ fn setup(name: &str) -> Fx {
         &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ndep = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev),
     );
     write(&app.join("kasane.lock"), "version = 1\n");
-    write(&app.join("src/app.ksnl"), APP);
+    write(&app.join("src/app.ksn"), APP);
     let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let f = Fx { w, app, repo, url };
@@ -362,7 +362,7 @@ fn native_needs_unsafe_ack() {
     let w = Work::new("ack_root");
     let p = w.path("t");
     write(&p.join("kasane.lock"), "version = 1\n");
-    write(&p.join("src/t.ksnl"), "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
+    write(&p.join("src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     write(&p.join("kasane.toml"), &manifest("dynamic = [\"m\"]").replace("native = true\n", ""));
     let o = w.ksn(&["check"], &p);
     let out = all(&o);
@@ -413,10 +413,10 @@ fn a_git_dependency_may_not_bring_a_static_archive() {
     let pd = f.w.path("pd");
     write(&pd.join("kasane.toml"), toml);
     write(&pd.join("vendor/libx.a"), "one");
-    write(&pd.join("src/dep.ksnl"), DEP_SRC);
+    write(&pd.join("src/dep.ksn"), DEP_SRC);
     let app2 = f.w.path("app2");
     write(&app2.join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ndep = { path = \"../pd\" }\n");
-    write(&app2.join("src/app.ksnl"), APP);
+    write(&app2.join("src/app.ksn"), APP);
     let o = first::update(&|a: &[&str]| f.w.ksn(a, &app2));
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = fs::read_to_string(app2.join("kasane.lock")).unwrap();
@@ -433,10 +433,10 @@ fn t7_link_names_are_scoped_to_the_declaring_package() {
     let toml = fs::read_to_string(&path).unwrap().replacen("[trusted]", "[unsafe]\nmodules = [\"app\"]\n\n[trusted]", 1);
     fs::write(&path, toml).unwrap();
     let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 uses [] panics never link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
-    write(&f.app.join("src/app.ksnl"), &src("ext:abs"));
+    write(&f.app.join("src/app.ksn"), &src("ext:abs"));
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E1032") && all(&o).contains("link library `ext` is not allowed"), "{}", all(&o));
-    write(&f.app.join("src/app.ksnl"), &src("c:abs"));
+    write(&f.app.join("src/app.ksn"), &src("c:abs"));
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }

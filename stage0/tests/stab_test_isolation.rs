@@ -18,7 +18,7 @@ fn lines(s: &str) -> Vec<String> {
 
 #[test]
 fn s10_statics_fresh_per_test() {
-    let src = include_str!("data/stab_test/s10.ksnl");
+    let src = include_str!("data/stab_test/s10.ksn");
     let tree = go("stab10t", src, &["test", "--engine=tree"]);
     let vm = go("stab10v", src, &["test", "--engine=vm"]);
     assert_eq!(tree.0, Some(0), "{:?}", tree);
@@ -30,7 +30,7 @@ fn s10_statics_fresh_per_test() {
 
 #[test]
 fn s12_arena_reclaimed_between_tests() {
-    let src = include_str!("data/stab_test/s12.ksnl");
+    let src = include_str!("data/stab_test/s12.ksn");
     let tree = go("stab12t", src, &["test", "--engine=tree"]);
     let vm = go("stab12v", src, &["test", "--engine=vm"]);
     assert_eq!(lines(&tree.1), lines(&vm.1), "vm: {}", vm.1);
@@ -39,7 +39,7 @@ fn s12_arena_reclaimed_between_tests() {
 
 #[test]
 fn s03_try_failure_never_rerun() {
-    let src = include_str!("data/stab_test/s03.ksnl");
+    let src = include_str!("data/stab_test/s03.ksn");
     let tree = go("stab03t", src, &["test", "--engine=tree"]);
     let vm = go("stab03v", src, &["test", "--engine=vm"]);
     for r in [&tree, &vm] {
@@ -52,7 +52,7 @@ fn s03_try_failure_never_rerun() {
 
 #[test]
 fn s02_stderr_matches_tree() {
-    let src = include_str!("data/stab_test/s02.ksnl");
+    let src = include_str!("data/stab_test/s02.ksn");
     let tree = go("stab02t", src, &["test", "--engine=tree", "--json"]);
     let vm = go("stab02v", src, &["test", "--engine=vm", "--json"]);
     assert_eq!(tree.0, vm.0);
@@ -64,7 +64,7 @@ fn s02_stderr_matches_tree() {
 
 #[test]
 fn s05_depth_limit_same_in_tests() {
-    let src = include_str!("data/stab_test/s05.ksnl");
+    let src = include_str!("data/stab_test/s05.ksn");
     let tree = go("stab05t", src, &["test", "--engine=tree"]);
     let vm = go("stab05v", src, &["test", "--engine=vm"]);
     let both = go("stab05b", src, &["test", "--both"]);

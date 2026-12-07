@@ -486,10 +486,10 @@ end t.main
     assert!(!out.is_empty());
 }
 
-/// 参照解 `bench/tasks/fsm/reference.ksnl` (空の配列リテラルを使う) がネイティブになる (名前の接頭辞だけ `t.` にする)
+/// 参照解 `bench/tasks/fsm/reference.ksn` (空の配列リテラルを使う) がネイティブになる (名前の接頭辞だけ `t.` にする)
 #[test]
 fn native_g5_bench_fsm_reference() {
-    let src = include_str!("../../bench/tasks/fsm/reference.ksnl").replace("bench.", "t.");
+    let src = include_str!("../../bench/tasks/fsm/reference.ksn").replace("bench.", "t.");
     let out = check("g5_fsm_reference", &src);
     assert!(out.contains("fsm ok"), "{}", out);
 }

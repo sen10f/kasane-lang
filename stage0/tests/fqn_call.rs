@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 
-/// `src/t.ksnl` に `src` を書いて `ksn check --json` を実行し、(終了コード, エラーコード一覧) を返す。
+/// `src/t.ksn` に `src` を書いて `ksn check --json` を実行し、(終了コード, エラーコード一覧) を返す。
 fn check_src(name: &str, src: &str) -> (Option<i32>, Vec<String>) {
     let t = Tmp::new(name, src);
     let o = run(&["check", "--json"], &t.0);

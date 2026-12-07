@@ -14,9 +14,9 @@ use common::*;
 
 // ------------------------------------------------------------ スレッド・Mutex・チャネル・std.env・std.time (実スレッド)
 
-/// `tests/data/threads/<name>.ksnl` を 1 つのパッケージとして取り込む。
+/// `tests/data/threads/<name>.ksn` を 1 つのパッケージとして取り込む。
 fn threads_pkg(name: &str, tag: &str) -> Tmp {
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("threads").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("threads").join(format!("{}.ksn", name))).unwrap();
     Tmp::new(&format!("thr_{}_{}", tag, name), &src)
 }
 
@@ -178,7 +178,7 @@ fn native_channel_clone_and_close_free_every_allocation_exactly_once() {
     fs::write(&c_path, include_str!("data/malloc_count.c")).unwrap();
     let r = Command::new(cc).args(["-shared", "-fPIC", "-O1", "-o"]).arg(&so_path).arg(&c_path).arg("-ldl").output().unwrap();
     assert!(r.status.success(), "{}", text(&r.stderr));
-    let src = include_str!("data/threads/channel_rounds.ksnl");
+    let src = include_str!("data/threads/channel_rounds.ksn");
     for release in [false, true] {
         let mut balance = vec![];
         for rounds in [5u32, 400u32] {
@@ -1036,14 +1036,14 @@ fn kir_native_threads_have_no_data_races_under_threadsanitizer() {
     }
 }
 
-/// 陽性対照: 故意にデータ競合を起こすプログラム (`threads/tsan_race_control.ksnl`、生ポインタを `[unsafe]` モジュールで 2 スレッドから書く)。
+/// 陽性対照: 故意にデータ競合を起こすプログラム (`threads/tsan_race_control.ksn`、生ポインタを `[unsafe]` モジュールで 2 スレッドから書く)。
 /// TSan が生成コードを計測していれば必ず "WARNING: ThreadSanitizer" を出す。出なければ TSan の試験は空振りなので失敗させる。
 #[test]
 fn tsan_positive_control_reports_a_deliberate_race() {
     if !tsan_available() {
         return;
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("threads").join("tsan_race_control.ksnl")).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("threads").join("tsan_race_control.ksn")).unwrap();
     let t = Tmp::new_raw("thr_tsan_control", &src);
     let toml = fs::read_to_string(t.0.join("kasane.toml")).unwrap();
     fs::write(t.0.join("kasane.toml"), toml.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
@@ -1084,7 +1084,7 @@ fn output_within(mut c: Command, secs: u64) -> Output {
 }
 
 /// 全員が待ちで誰も進めないとき、止まらずに `deadlock` の panic (終了コード 101) で終わる (木走査と同じ文言)。
-/// `name` は `tests/data/threads/<name>.ksnl`。ネイティブは debug / release の両方で確かめる。
+/// `name` は `tests/data/threads/<name>.ksn`。ネイティブは debug / release の両方で確かめる。
 fn assert_deadlock_exits_101(name: &str) {
     let t = threads_pkg(name, "dl");
     let mut c = Command::new(exe());

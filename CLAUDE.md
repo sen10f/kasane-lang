@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 概要
 
-Kasane (`ksn`) は「弱い LLM がまともにコーディングできる」ことを狙った実験的なシステム言語とその処理系。Rust の構文に Koka 風のエフェクトと Ada 風の型システムを載せている。書き方は原則 1 通り (`docs/design/設計_書き方は1通り.md`)、診断は直し方まで示し、`ksn fix` / `ksn fmt` が機械的に直す。ソースは `.ksnl`、人がコメントを書く形式は `.ksnh` (配布できるのは `.ksnl` だけ)。版は `0.1.0-alpha.1`。
+Kasane (`ksn`) は「弱い LLM がまともにコーディングできる」ことを狙った実験的なシステム言語とその処理系。Rust の構文に Koka 風のエフェクトと Ada 風の型システムを載せている。書き方は原則 1 通り (`docs/design/設計_書き方は1通り.md`)、診断は直し方まで示し、`ksn fix` / `ksn fmt` が機械的に直す。ソースは `.ksn`、人がコメントを書く形式は `.ksnh` (配布できるのは `.ksn` だけ)。版は `0.1.0-alpha.1`。
 
 文書・コメント・コミットメッセージはすべて日本語 (英語版は `README.en.md`・`ALPHA.en.md`・`docs/en/`)。コミットメッセージは「何をなぜ直したか」を 1 段落で書く既存の形に合わせる。
 
@@ -22,8 +22,8 @@ cd stage0 && cargo check --release --no-default-features --bins   # 組み込み
 - cargo の試験は `cargo test` ではなく並列ランナーで回す: `python3 tests/par_test.py [--tier fast|slow|full] [--jobs N]`。遅いバイナリの一覧は `tests/slow_tests.txt`。
 - 単体の試験バイナリ・試験: `cd stage0 && cargo test --release --test <ファイル名> <試験名>` (例: `--test check_borrow`)。
 - `interp_parity`・`kir_check_roots` は隠しの切り替えが要る: `cargo test --release --features test-hooks --test interp_parity`。
-- 試験は `env!("CARGO_BIN_EXE_ksn")` の実バイナリを起動する (`stage0/tests/common/mod.rs`)。一時ディレクトリを残すには `KSN_KEEP_TMP=1`。試験用の `.ksnl` 入力は `stage0/tests/data/` (`linear_ok/`・`unsound/` など)。
-- その他の検証スクリプト (どれも `run_tests.py` から呼ばれる): `spec/tools/check_all.py` (文法・仕様の機械検証)、`bench/verify_reference.py` (LLM ベンチ参照解が今の検査器で通るか)、`tests/doc_examples.py` (文書中の ksnl ブロック)、`tests/native_ratio.py` (ネイティブに下ろせた割合。下限は `native_ratio_floor.json`)、`tests/attr_diff.py --fast`、`tests/engine_compare.py` (VM と LLVM の一致)。
+- 試験は `env!("CARGO_BIN_EXE_ksn")` の実バイナリを起動する (`stage0/tests/common/mod.rs`)。一時ディレクトリを残すには `KSN_KEEP_TMP=1`。試験用の `.ksn` 入力は `stage0/tests/data/` (`linear_ok/`・`unsound/` など)。
+- その他の検証スクリプト (どれも `run_tests.py` から呼ばれる): `spec/tools/check_all.py` (文法・仕様の機械検証)、`bench/verify_reference.py` (LLM ベンチ参照解が今の検査器で通るか)、`tests/doc_examples.py` (文書中の ksn ブロック)、`tests/native_ratio.py` (ネイティブに下ろせた割合。下限は `native_ratio_floor.json`)、`tests/attr_diff.py --fast`、`tests/engine_compare.py` (VM と LLVM の一致)。
 - `ksn` のコマンドは `kasane.toml` のあるパッケージ直下で実行する: `ksn fmt` / `ksn check` / `ksn run` / `ksn test` / `ksn test --both` (VM とネイティブの結果比較) / `ksn build [--release] [--target ...]`。`apps/`・`ui/`・`selfhost/`・`examples/` 下のパッケージも `check`・`fmt --check` (ui は `test --both` も) がフル検証に含まれるので、言語や標準ライブラリを変えたらそれらも壊れていないか見る。
 
 ## アーキテクチャ

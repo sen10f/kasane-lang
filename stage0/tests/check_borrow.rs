@@ -17,7 +17,7 @@ fn linear_corpus_is_rejected_for_linear_reasons() {
     let paths: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().map_or(false, |x| x == "ksnl") && p.file_stem().unwrap().to_string_lossy().starts_with("linear_"))
+        .filter(|p| p.extension().map_or(false, |x| x == "ksn") && p.file_stem().unwrap().to_string_lossy().starts_with("linear_"))
         .collect();
     let n = paths.len();
     let fails: Vec<String> = par_map(&paths, |p| {
@@ -713,7 +713,7 @@ fn nll_mem_replace_with_a_dead_holder_is_accepted() {
 #[test]
 fn linear_ok_cases_pass_check() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear_ok");
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     assert!(!names.is_empty(), "linear_ok cases missing");
     let failures: Vec<String> = par_map(&names, |p| {
@@ -2024,7 +2024,7 @@ fn elided_self_static_field_copy_is_accepted() {
 /// Copy の部分だけを束縛するパターン・Copy でない普通の値の const は通る (誤検出しない)。
 #[test]
 fn static_reads_borrows_and_plain_consts_are_accepted() {
-    let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksnl"));
+    let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksn"));
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     let r = run(&["run", "--engine=tree"], &t.0);
@@ -2034,7 +2034,7 @@ fn static_reads_borrows_and_plain_consts_are_accepted() {
 /// V4: Copy でない static から値で取り出す (関数に値で渡す・構造体に入れる・Copy でない欄を束縛するパターン) は E3002。
 #[test]
 fn moving_out_of_a_non_copy_static_is_rejected() {
-    let t = Tmp::new("v4_ng", include_str!("data/static_const/ng_move.ksnl"));
+    let t = Tmp::new("v4_ng", include_str!("data/static_const/ng_move.ksn"));
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}", out);
@@ -2051,7 +2051,7 @@ fn moving_out_of_a_non_copy_static_is_rejected() {
 /// V3: Copy でない普通の値の const は使うたびに新しい値。取り出して書き換えても、次の使用 (ループの次の周回も) は元の値 (木走査が 1 度評価した値を共有していた)。
 #[test]
 fn a_const_is_a_fresh_value_at_each_use_in_the_tree_walker() {
-    let t = Tmp::new("v3_twice", include_str!("data/static_const/const_twice.ksnl"));
+    let t = Tmp::new("v3_twice", include_str!("data/static_const/const_twice.ksn"));
     let r = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(text(&r.stdout), "wlen=0
 k2count=3
@@ -2065,7 +2065,7 @@ loop=1
 /// V3: 同じ const を何度も使う形を、木走査・VM (退避しない)・ネイティブで比べる。
 #[test]
 fn a_const_is_a_fresh_value_at_each_use_on_all_engines() {
-    let src = include_str!("data/check_ok/const_fresh_each_use_ok.ksnl");
+    let src = include_str!("data/check_ok/const_fresh_each_use_ok.ksn");
     let want = "s=5
 a=2
 v=1
@@ -2088,7 +2088,7 @@ w=0
 /// V3: 内部可変の型 (Atomic・Mutex・それを欄に持つ型・RwLock を要素に持つ Vec) の const は E2075。
 #[test]
 fn interior_mutable_consts_are_rejected() {
-    let t = Tmp::new("v3_ng", include_str!("data/static_const/ng_const.ksnl"));
+    let t = Tmp::new("v3_ng", include_str!("data/static_const/ng_const.ksn"));
     let o = run(&["check", "--json"], &t.0);
     let got = codes(&text(&o.stdout));
     assert_eq!(got.iter().filter(|c| *c == "E2075").count(), 4, "{}", text(&o.stdout));

@@ -8,7 +8,7 @@ mod common;
 
 use common::*;
 
-const SUM: &str = include_str!("data/net_async_mt_sum.ksnl");
+const SUM: &str = include_str!("data/net_async_mt_sum.ksn");
 
 #[test]
 fn interp_sum_of_spawned_tasks() {
@@ -38,8 +38,8 @@ fn generic_with_send_bound_is_accepted_across_suspension() {
     assert_eq!(o.status.code(), Some(0), "{}", out);
 }
 
-const STRESS: &str = include_str!("data/net_async_mt_stress.ksnl");
-const ECHO: &str = include_str!("data/net_async_mt_echo.ksnl");
+const STRESS: &str = include_str!("data/net_async_mt_stress.ksn");
+const ECHO: &str = include_str!("data/net_async_mt_echo.ksn");
 
 /// `batches` 個のタスクが、それぞれ `per` 個の小さなタスクを作る。合計は 1..=N の和 (N = batches * per)。
 fn stress_src(batches: usize, per: usize) -> String {
@@ -116,10 +116,10 @@ fn expect_code(name: &str, src: &str, code: &str) {
 #[test]
 fn non_send_frame_capture_and_result_are_rejected() {
     let d = |n: &str| std::fs::read_to_string(root().join("stage0/tests/data/unsound").join(n)).unwrap();
-    expect_code("net_async_mt_rej_frame", &d("task_threads_frame_nonsend_generic.ksnl"), "E2074");
-    expect_code("net_async_mt_rej_cap", &d("task_threads_capture_nonsend.ksnl"), "E2040");
-    expect_code("net_async_mt_rej_res", &d("task_threads_result_nonsend.ksnl"), "E2040");
-    expect_code("net_async_mt_rej_borrow", &d("task_threads_spawn_borrow_local.ksnl"), "E2037");
+    expect_code("net_async_mt_rej_frame", &d("task_threads_frame_nonsend_generic.ksn"), "E2074");
+    expect_code("net_async_mt_rej_cap", &d("task_threads_capture_nonsend.ksn"), "E2040");
+    expect_code("net_async_mt_rej_res", &d("task_threads_result_nonsend.ksn"), "E2040");
+    expect_code("net_async_mt_rej_borrow", &d("task_threads_spawn_borrow_local.ksn"), "E2037");
 }
 
 // ------------------------------------------------------------ 2b: ネイティブの実スレッドの実行器 (n 本のワーカー、注入列、完了の印、眠り)
@@ -159,8 +159,8 @@ fn native_echo_1_worker_still_works() {
     }
 }
 
-const PANIC: &str = include_str!("data/net_async_mt_panic.ksnl");
-const CANCEL: &str = include_str!("data/net_async_mt_cancel.ksnl");
+const PANIC: &str = include_str!("data/net_async_mt_panic.ksn");
+const CANCEL: &str = include_str!("data/net_async_mt_cancel.ksn");
 
 /// ワーカーのタスクの panic は、メッセージを出して終了コード 101。
 #[test]
@@ -305,7 +305,7 @@ fn both_panic(name: &str, src: &str, msg: &str) {
 
 #[test]
 fn stale_task_join_across_block_on_threads_panics_everywhere() {
-    both_panic("net_async_mt_stale", include_str!("data/net_async_mt_stale_task.ksnl"), "generation mismatch");
+    both_panic("net_async_mt_stale", include_str!("data/net_async_mt_stale_task.ksn"), "generation mismatch");
 }
 
 // ------------------------------------------------------------ K1: 別スレッドの実行器へ持ち込んだ Task (セッション番号はプロセス全体で一意)
@@ -318,33 +318,33 @@ fn k1_src(name: &str) -> String {
 /// 別のタスクの結果を Vec として読んていた (型の取り違え)。木走査とネイティブで同じ panic・終了コード。
 #[test]
 fn cross_thread_join_of_vec_task_panics_everywhere() {
-    both_panic("k1_join_a", &k1_src("task_cross_thread_join_a.ksnl"), "join_task: task from a different block_on (generation mismatch)");
+    both_panic("k1_join_a", &k1_src("task_cross_thread_join_a.ksn"), "join_task: task from a different block_on (generation mismatch)");
 }
 
 /// K1b: 逆向き (`Task<(u64, u64, u64)>` の取っ手で Vec の結果を読む)。ヒープの番地が数として漏れる形。
 #[test]
 fn cross_thread_join_of_tuple_task_panics_everywhere() {
-    both_panic("k1_join_b", &k1_src("task_cross_thread_join_b.ksnl"), "join_task: task from a different block_on (generation mismatch)");
+    both_panic("k1_join_b", &k1_src("task_cross_thread_join_b.ksn"), "join_task: task from a different block_on (generation mismatch)");
 }
 
 /// `block_on_threads` で作った取っ手を別スレッドの `block_on` で join する形 (複数スレッドの実行器の側)。
 #[test]
 fn cross_thread_join_of_mt_task_panics_everywhere() {
-    both_panic("k1_mt_join", &k1_src("task_cross_thread_mt_join.ksnl"), "join_task: task from a different block_on (generation mismatch)");
+    both_panic("k1_mt_join", &k1_src("task_cross_thread_mt_join.ksn"), "join_task: task from a different block_on (generation mismatch)");
 }
 
 #[test]
 fn nested_block_on_threads_reports_already_running_everywhere() {
-    both_panic("net_async_mt_nested", include_str!("data/net_async_mt_nested.ksnl"), "already running");
+    both_panic("net_async_mt_nested", include_str!("data/net_async_mt_nested.ksn"), "already running");
 }
 
 #[test]
 fn spawn_local_inside_block_on_threads_panics_everywhere() {
-    both_panic("net_async_mt_spl", include_str!("data/net_async_mt_spawn_local.ksnl"), "spawn_local: not allowed inside std.task.block_on_threads");
+    both_panic("net_async_mt_spl", include_str!("data/net_async_mt_spawn_local.ksn"), "spawn_local: not allowed inside std.task.block_on_threads");
 }
 
-const SPAWN_JOIN_LOOP: &str = include_str!("data/net_async_mt_spawn_join_loop.ksnl");
-const SEQ_SPAWN_JOIN: &str = include_str!("data/task_seq_spawn_join.ksnl");
+const SPAWN_JOIN_LOOP: &str = include_str!("data/net_async_mt_spawn_join_loop.ksn");
+const SEQ_SPAWN_JOIN: &str = include_str!("data/task_seq_spawn_join.ksn");
 
 /// R1: spawn → join の繰り返しが、全員待ちの判定の競合で偽の deadlock の panic にならない (4 本のワーカー、200 回)。
 #[test]

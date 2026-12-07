@@ -133,7 +133,7 @@ fn new_checker(name: &str, src: &str) -> BTreeSet<u64> {
 #[test]
 fn borrow_rule_matches_old_checker_on_unsound() {
     let bad: Vec<String> = par_map(STEMS, |stem| {
-        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksnl", stem))).unwrap();
+        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksn", stem))).unwrap();
         let t = Tmp::new(&format!("tast_bw_{}", stem), &src);
         let old = e3010(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "old")]).stdout), true);
         let new = e3010(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "new")]).stdout), false);
@@ -183,7 +183,7 @@ fn borrow_rule_silent_on_correct_code() {
     let mut files = Vec::new();
     for dir in ["linear_ok", "check_ok"] {
         let d = root().join("stage0/tests/data").join(dir);
-        let mut v: Vec<_> = fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+        let mut v: Vec<_> = fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
         v.sort();
         files.extend(v.into_iter().map(|f| (dir, f)));
     }

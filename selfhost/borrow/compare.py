@@ -12,7 +12,7 @@
 #     拒否: 自分が E30xx を一つでも出した件数。
 #     一致: 自分の E30xx の (コード) の多重集合が Rust 版と同じ件数。
 #     余分: Rust 版が E30xx を出さないのに自分が出した件数 (誤検出の目安)。
-# 単一ファイルの例は一時パッケージ (kasane.toml + src/t.ksnl) にして両方で検査する。
+# 単一ファイルの例は一時パッケージ (kasane.toml + src/t.ksn) にして両方で検査する。
 # 自分の検査器は `ksn build --release` の成果物 (target/release/borrow) を使う。
 import json
 import os
@@ -75,7 +75,7 @@ def single(tmp, name, src):
         f.write(TOML)
     with open(os.path.join(d, "kasane.lock"), "w") as f:
         f.write("version = 1\n")
-    with open(os.path.join(d, "src", "t.ksnl"), "w") as f:
+    with open(os.path.join(d, "src", "t.ksn"), "w") as f:
         f.write(src)
     return d
 
@@ -110,17 +110,17 @@ def cases(group):
     if group in ("linear_ok", "all"):
         base = os.path.join(data, "linear_ok")
         for n in sorted(os.listdir(base)):
-            if n.endswith(".ksnl"):
+            if n.endswith(".ksn"):
                 out.append(("linear_ok/" + n, single(tmp, "lo_" + n[:-5], read_text(os.path.join(base, n))), True))
     if group in ("diag", "all"):
         base = os.path.join(data, "diag")
         for n in sorted(os.listdir(base)):
-            if n.startswith("E30") and n.endswith(".ksnl"):
+            if n.startswith("E30") and n.endswith(".ksn"):
                 out.append(("diag/" + n, single(tmp, "dg_" + n[:-5], read_text(os.path.join(base, n))), False))
     if group in ("unsound", "all"):
         base = os.path.join(data, "unsound")
         for n in sorted(os.listdir(base)):
-            if n.endswith(".ksnl"):
+            if n.endswith(".ksn"):
                 out.append(("unsound/" + n, single(tmp, "us_" + n[:-5], read_text(os.path.join(base, n))), False))
     return out, tmp
 

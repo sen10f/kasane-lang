@@ -14,14 +14,14 @@ fn pkg(name: &str, src: &str) -> PathBuf {
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n").unwrap();
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(d.join("src").join("t.ksn"), src).unwrap();
     d
 }
 
 /// 解放した `Box<Vec>` の見出しを指す参照 (O-01 の穴) と偽の見出し。VM は SIGSEGV せず 101、木走査も 101。
 #[test]
 fn forged_vec_header_is_a_clean_panic_in_the_vm() {
-    let d = pkg("forged", include_str!("data/vm_forged_vec.ksnl"));
+    let d = pkg("forged", include_str!("data/vm_forged_vec.ksn"));
     let check = Command::new(exe()).arg("check").current_dir(&d).output().unwrap();
     if check.status.code() != Some(0) {
         // 穴 (O-01) が閉じて検査が止めるようになったら、この試験の役目は終わり (VM に届かない)。

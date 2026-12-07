@@ -9,7 +9,7 @@
 #   一致数: 型の診断を出すべきコード (diag / unsound の E20xx を含むもの) で、
 #           Rust 版と (コード, 行) の多重集合が一致した数。行の不一致は別に数える。
 #   E2044 (型が決まらない) は、Rust 版が出した数と自分が出した数を別に出す (取りこぼしの目安)。
-# 単一ファイルの例は一時パッケージ (kasane.toml + src/t.ksnl) にして両方で検査する。
+# 単一ファイルの例は一時パッケージ (kasane.toml + src/t.ksn) にして両方で検査する。
 import json
 import os
 import re
@@ -67,7 +67,7 @@ def single(tmp, name, src):
         f.write(TOML)
     with open(os.path.join(d, "kasane.lock"), "w") as f:
         f.write("version = 1\n")
-    with open(os.path.join(d, "src", "t.ksnl"), "w") as f:
+    with open(os.path.join(d, "src", "t.ksn"), "w") as f:
         f.write(src)
     return d
 
@@ -96,21 +96,21 @@ def cases(group):
     if group in ("linear_ok", "all"):
         base = os.path.join(ROOT, "stage0", "tests", "data", "linear_ok")
         for n in sorted(os.listdir(base)):
-            if n.endswith(".ksnl"):
+            if n.endswith(".ksn"):
                 with open(os.path.join(base, n)) as f:
                     src = f.read()
                 out.append(("linear_ok/" + n, single(tmp, "lo_" + n[:-5], src), True))
     if group in ("diag", "all"):
         base = os.path.join(ROOT, "stage0", "tests", "data", "diag")
         for n in sorted(os.listdir(base)):
-            if n.startswith("E20") and n.endswith(".ksnl"):
+            if n.startswith("E20") and n.endswith(".ksn"):
                 with open(os.path.join(base, n)) as f:
                     src = f.read()
                 out.append(("diag/" + n, single(tmp, "dg_" + n[:-5], src), False))
     if group in ("unsound", "all"):
         base = os.path.join(ROOT, "stage0", "tests", "data", "unsound")
         for n in sorted(os.listdir(base)):
-            if n.endswith(".ksnl"):
+            if n.endswith(".ksn"):
                 with open(os.path.join(base, n)) as f:
                     src = f.read()
                 out.append(("unsound/" + n, single(tmp, "us_" + n[:-5], src), False))

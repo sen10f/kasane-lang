@@ -98,7 +98,7 @@ let rect = tree.rect(c) // ui.layout.Rect { x: 0.0, y: 0.0, width: 300.0, height
 
 ## テスト
 
-`src/ui/layout.ksnl` に `test` ブロックを 16 件同梱し、`ksn test --both` でインタープリタとネイティブバンドルの両方で一致を確認しています。
+`src/ui/layout.ksn` に `test` ブロックを 16 件同梱し、`ksn test --both` でインタープリタとネイティブバンドルの両方で一致を確認しています。
 
 ```
 ksn test --both

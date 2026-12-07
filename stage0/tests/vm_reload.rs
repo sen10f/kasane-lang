@@ -48,7 +48,7 @@ fn package(src: &str) -> PathBuf {
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("kasane.toml"), "[package]\nname = \"hr\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"hr.main\"\n").unwrap();
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(d.join("src/hr.ksnl"), src).unwrap();
+    fs::write(d.join("src/hr.ksn"), src).unwrap();
     d
 }
 
@@ -86,7 +86,7 @@ fn run_watch_env(d: &Path, edited: &str, extra: &[&str], env: &[(&str, &str)]) -
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn ksn");
-    let src = d.join("src/hr.ksnl");
+    let src = d.join("src/hr.ksn");
     let edited = edited.to_string();
     let out = Arc::new(Mutex::new(String::new()));
     let err = Arc::new(Mutex::new(String::new()));

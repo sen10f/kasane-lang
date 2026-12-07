@@ -49,7 +49,7 @@ fn moves_rule_matches_old_checker_on_unsound() {
     let mut bad = vec![];
     let mut n = 0;
     let dir = root().join("stage0/tests/data/unsound");
-    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     files.sort();
     for p in files {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
@@ -82,7 +82,7 @@ const HEAD: &str = "type t.S\n    v: u32\nend t.S\n\nfn t.eat(s: t.S) -> u32 use
 /// `Tmp::new` が `ksn fmt` で整える (構造体リテラルは 1 行 1 欄に伸びて行番号が動く) ので、行を数える前に整えた字面にする。
 fn formatted(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
-    fs::read_to_string(t.0.join("src/t.ksnl")).unwrap()
+    fs::read_to_string(t.0.join("src/t.ksn")).unwrap()
 }
 
 fn with_run(body: &str) -> String {

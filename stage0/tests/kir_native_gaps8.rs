@@ -155,7 +155,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 end t.main
 "#
     .replace("LIBPATH", lp);
-    std::fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    std::fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
     let ck = run(&["check"], &t.0);
     assert_eq!(ck.status.code(), Some(0), "check: {}{}", text(&ck.stdout), text(&ck.stderr));

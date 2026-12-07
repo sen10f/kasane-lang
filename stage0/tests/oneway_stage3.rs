@@ -18,7 +18,7 @@ fn effects_fix(t: &Tmp) {
 }
 
 fn main_src(t: &Tmp) -> String {
-    text(&fs::read(t.0.join("src/t.ksnl")).unwrap())
+    text(&fs::read(t.0.join("src/t.ksn")).unwrap())
 }
 
 /// 非正規形の本体が E0020 で拒まれ、`fmt` が `want` にし (冪等)、正規形が check を通る。

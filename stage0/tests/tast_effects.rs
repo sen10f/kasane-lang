@@ -33,7 +33,7 @@ fn effect_rules_reject_every_unsound_effect_case() {
     let mut bad = vec![];
     let mut n = 0;
     let dir = root().join("stage0/tests/data/unsound");
-    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut files: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     files.sort();
     for p in files {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
@@ -58,7 +58,7 @@ fn temp_and_slot_borrows_match_old_checker() {
         "temp_let_whole_ref", "temp_ref_vec_len", "temp_ref_str_len", "d06_temporary_borrow", "temp_as_str_bound",
         "return_swap_fncall_direct", "return_swap_fncall_let", "return_swap_opt_fncall_direct", "elided_flow_deref_store", "header_elided_write_named", "elided_flow_return_deref", "elided_mixed_inner", "flow_guard_temp_get_mut", "return_swap_tuple_let2", "return_swap_opt_let2", "lifetime_slot_opt_swap",
     ] {
-        let p = root().join(format!("stage0/tests/data/unsound/{}.ksnl", stem));
+        let p = root().join(format!("stage0/tests/data/unsound/{}.ksn", stem));
         let src = fs::read_to_string(&p).unwrap();
         let old = run(&format!("tast_tmp_old_{}", stem), &src, "old", &["E3010"]);
         let new = run(&format!("tast_tmp_new_{}", stem), &src, "new", &["E3010"]);
@@ -107,7 +107,7 @@ fn effect_variable_instantiation_sees_through_rephrasing() {
 fn effect_and_temp_rules_are_quiet_on_correct_code() {
     for dir in ["check_ok", "linear_ok"] {
         let d = root().join(format!("stage0/tests/data/{}", dir));
-        let mut files: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+        let mut files: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
         files.sort();
         // 全件は `tests/shadow_diff.py --full` が見る。ここは標本 (6 件に 1 件)。
         for p in files.into_iter().step_by(6) {

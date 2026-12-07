@@ -160,7 +160,7 @@ fn new_diags(name: &str, src: &str) -> BTreeSet<(String, u64)> {
 fn type_eq_rule_matches_old_checker_on_unsound() {
     let mut bad = vec![];
     for stem in STEMS {
-        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksnl", stem))).unwrap();
+        let src = fs::read_to_string(root().join("stage0/tests/data/unsound").join(format!("{}.ksn", stem))).unwrap();
         let t = Tmp::new(&format!("tast_te_{}", stem), &src);
         let old = diags(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "old")]).stdout));
         let new = diags(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "new")]).stdout));

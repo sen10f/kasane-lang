@@ -995,7 +995,7 @@ fn check_src_mode(src: &str, target: Option<&str>, mode: Option<&str>) -> (i32, 
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("kasane.toml"), TOML).unwrap();
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(d.join("src").join("t.ksn"), src).unwrap();
     // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
     let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
     let mut args = vec!["check"];
@@ -1037,7 +1037,7 @@ fn run_dir(dir: &Path, unsound: bool) -> Report {
 
 /// `mode` は `KSN_CHECKER` の上書き (s4 台帳用)。
 fn run_dir_mode(dir: &Path, unsound: bool, mode: Option<&str>) -> Report {
-    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksnl")).collect();
+    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map_or(false, |x| x == "ksn")).collect();
     names.sort();
     let rep = Mutex::new(Report { entries: BTreeSet::new(), detail: BTreeMap::new(), applied: BTreeMap::new(), skipped: BTreeMap::new(), total: 0 });
     let next = AtomicUsize::new(0);

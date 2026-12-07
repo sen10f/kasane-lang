@@ -1,5 +1,5 @@
 //! 手書きの `impl core.ops.Drop` の実行 (仕様 4.2 / 4.4、`実装計画.d/user-drop.md`)。
-//! 入力は `tests/data/user_drop/*.ksnl`: `Drop.drop` は値の持つ生ポインタ (`main` の局所を指す) に履歴 (`log * 10 + id`) を
+//! 入力は `tests/data/user_drop/*.ksn`: `Drop.drop` は値の持つ生ポインタ (`main` の局所を指す) に履歴 (`log * 10 + id`) を
 //! unsafe で書き (`Drop` は `uses []` なので `state` の Atomic は使えない。E4021)、
 //! `main` が `core.check.eq` で期待の履歴を確かめて `ok` を出す。`ksn run` (VM = KIR の実行)・LLVM の debug / release・
 //! ASan (二重解放・解放後の使用がない) の 4 つで同じ結果になること。
@@ -16,7 +16,7 @@ use std::fs;
 use std::process::Command;
 
 fn source(name: &str) -> String {
-    fs::read_to_string(root().join("stage0").join("tests").join("data").join("user_drop").join(format!("{}.ksnl", name))).unwrap()
+    fs::read_to_string(root().join("stage0").join("tests").join("data").join("user_drop").join(format!("{}.ksn", name))).unwrap()
 }
 
 /// 履歴を生ポインタで書くので `[unsafe] modules = ["t"]` の一時パッケージ (`Tmp::new` と同じ後始末)。

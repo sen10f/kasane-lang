@@ -43,28 +43,28 @@ fn same(name: &str, src: &str) {
 
 #[test]
 fn async_echo_256_vm_matches_native() {
-    same("net_async", &data("net_async.ksnl"));
+    same("net_async", &data("net_async.ksn"));
 }
 
 #[test]
 fn threads_echo_256_vm_matches_native() {
-    same("echo", &data("net_async_mt_echo.ksnl"));
+    same("echo", &data("net_async_mt_echo.ksn"));
 }
 
 #[test]
 fn threads_stress_100k_tasks_vm_matches_native() {
-    same("stress", &data("net_async_mt_stress.ksnl"));
+    same("stress", &data("net_async_mt_stress.ksn"));
 }
 
 #[test]
 fn threads_cancel_storm_vm_matches_native() {
-    same("cancel", &data("net_async_mt_cancel.ksnl"));
+    same("cancel", &data("net_async_mt_cancel.ksn"));
 }
 
 #[test]
 fn threads_semantics_vm_matches_native() {
     for n in ["nested", "panic", "spawn_join_loop", "spawn_local", "stale_task"] {
-        same(n, &data(&format!("net_async_mt_{}.ksnl", n)));
+        same(n, &data(&format!("net_async_mt_{}.ksn", n)));
     }
 }
 
@@ -83,15 +83,15 @@ fn vm_blocking(name: &str, file: &str, want: &str) {
 
 #[test]
 fn blocking_sleep_vm_matches_native() {
-    vm_blocking("blk_sleep", "vm_mt_blocking_sleep.ksnl", "8");
+    vm_blocking("blk_sleep", "vm_mt_blocking_sleep.ksn", "8");
 }
 
 #[test]
 fn mutex_spin_poll_vm_matches_native() {
-    vm_blocking("blk_spin", "vm_mt_spin_poll.ksnl", "8");
+    vm_blocking("blk_spin", "vm_mt_spin_poll.ksn", "8");
 }
 
 #[test]
 fn many_waiters_on_a_mutex_flag_vm_matches_native() {
-    vm_blocking("blk_waiters", "vm_mt_waiters.ksnl", "63");
+    vm_blocking("blk_waiters", "vm_mt_waiters.ksn", "63");
 }

@@ -19,7 +19,7 @@ fn package(src: &str) -> PathBuf {
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("kasane.toml"), "[package]\nname = \"pt\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"pt.main\"\n").unwrap();
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(d.join("src/pt.ksnl"), src).unwrap();
+    fs::write(d.join("src/pt.ksn"), src).unwrap();
     d
 }
 

@@ -1,5 +1,5 @@
 //! 実スレッドの同期・時刻の下ろし (Mutex の futex 型の語・`static` のアトミック・`sleep`・`Instant`)。
-//! 入力は `tests/data/rt_sync/*.ksnl`。インタプリタとネイティブ (`--release`、退避なし。下ろせなければ E9040 で失敗) の出力が同じであること。
+//! 入力は `tests/data/rt_sync/*.ksn`。インタプリタとネイティブ (`--release`、退避なし。下ろせなければ E9040 で失敗) の出力が同じであること。
 
 #![allow(dead_code, unused_imports)]
 
@@ -16,7 +16,7 @@ fn same_output(name: &str, want: &str) {
     if cfg!(windows) {
         return; // 実スレッドは POSIX のみ
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join(format!("{}.ksnl", name))).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join(format!("{}.ksn", name))).unwrap();
     let t = Tmp::new(&format!("rt_sync_{}", name), &src);
     let interp = run(&["run"], &t.0);
     assert_eq!(interp.status.code(), Some(0), "{}: {}", name, text(&interp.stderr));
@@ -73,7 +73,7 @@ fn rt_sync_sleep_waits_and_instant_is_monotonic() {
 /// 同じスレッドの 2 回目の `lock` は deadlock (終了コード 101、同じ文言)。木走査・KIR 実行器・ネイティブのどれでも。
 #[test]
 fn rt_sync_same_thread_relock_is_a_deadlock_101_everywhere() {
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock.ksnl")).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock.ksn")).unwrap();
     let t = Tmp::new("rt_sync_relock", &src);
     let msg = "panic: deadlock: lock() on a Mutex that another thread holds";
     let tw = run(&["run"], &t.0);
@@ -109,7 +109,7 @@ fn rt_sync_contended_relock_is_a_deadlock_101_native() {
     if cfg!(windows) {
         return;
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock_contended.ksnl")).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock_contended.ksn")).unwrap();
     let t = Tmp::new("rt_sync_relock_contended", &src);
     let msg = "panic: deadlock: lock() on a Mutex that another thread holds";
     for release in [false, true] {
@@ -137,7 +137,7 @@ fn rt_sync_relock_with_busy_second_thread_is_a_deadlock_101_everywhere() {
     if cfg!(windows) {
         return;
     }
-    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock_busy.ksnl")).unwrap();
+    let src = fs::read_to_string(root().join("stage0").join("tests").join("data").join("rt_sync").join("relock_busy.ksn")).unwrap();
     let t = Tmp::new("rt_sync_relock_busy", &src);
     let msg = "panic: deadlock: lock() on a Mutex that another thread holds";
     let timed = |args: &[&str]| {

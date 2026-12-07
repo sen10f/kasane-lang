@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
-const PROG: &str = include_str!("data/if_let_prog.ksnl");
+const PROG: &str = include_str!("data/if_let_prog.ksn");
 
 fn exe() -> &'static str {
     env!("CARGO_BIN_EXE_ksn")
@@ -31,7 +31,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -84,7 +84,7 @@ fn if_let_and_is_run_and_build_to_the_same_output() {
 fn unsound_if_let_cases_are_rejected_for_leaking_linear_values() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound");
     for stem in ["if_let_linear_else_leak", "if_let_linear_no_else", "is_linear_payload_discarded"] {
-        let src = fs::read_to_string(dir.join(format!("{}.ksnl", stem))).unwrap();
+        let src = fs::read_to_string(dir.join(format!("{}.ksn", stem))).unwrap();
         let (rc, got) = check_codes(stem, &src);
         assert_eq!(rc, Some(1), "{}", stem);
         assert!(got.iter().any(|c| c == "E3003"), "{}: {:?}", stem, got);
@@ -131,7 +131,7 @@ fn fmt_round_trips_if_let_and_is() {
     let messy = PROG.replace("    if let Some(x) = Some(5u32) {", "    if let Some(x) = Some(5u32) {   ");
     let t = Tmp::new("fmt_messy", &messy);
     let _ = run(&["fmt"], &t.0);
-    let after = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     assert_eq!(after, PROG);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
 }

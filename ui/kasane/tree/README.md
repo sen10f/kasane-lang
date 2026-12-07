@@ -116,7 +116,7 @@ tree.state_tick(h)
 
 ## テスト
 
-`src/ui/tree_test.ksnl` に 23 件の `test` を同梱し、`ksn test --both` でインタープリタとネイティブバンドルの両方で一致を確認しています。
+`src/ui/tree_test.ksn` に 23 件の `test` を同梱し、`ksn test --both` でインタープリタとネイティブバンドルの両方で一致を確認しています。
 
 カバー項目:
 - 木の構築: `test_new`, `test_push_node_indices`, `test_push_child`, `test_commit_build`

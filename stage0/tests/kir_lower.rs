@@ -2421,7 +2421,7 @@ fn kir_functions_carry_their_origin() {
 /// (kir_axioms.rs) の uses と panics を持ち、生成の補助 (exec・join) は入口 (site) の効果の和を持つ。
 #[test]
 fn fixed_runtime_helpers_carry_their_real_effects() {
-    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksn")).unwrap();
     let t = Tmp::new("t.axioms", &body);
     let k = run(&["kir", "t.main"], &t.0);
     assert_eq!(k.status.code(), Some(0), "kir
@@ -2456,7 +2456,7 @@ fn spawn_and_frame_new_carry_effect_notes() {
         let at = ls.iter().position(|l| l.contains(call)).unwrap_or_else(|| panic!("{} が無い\n{}", call, ls.join("\n")));
         assert!(ls[at - 1].contains("= eff.note uses["), "{} の前に eff.note が無い\n{}", call, ls.join("\n"));
     };
-    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksnl")).unwrap();
+    let body = fs::read_to_string(root().join("stage0/tests/data/threads/mutex_counter.ksn")).unwrap();
     let t = Tmp::new("t.effnote_thr", &body);
     for opt in [false, true] {
         let ls = kir_lines(&t, opt);

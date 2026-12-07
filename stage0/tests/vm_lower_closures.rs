@@ -30,7 +30,7 @@ fn three_way(name: &str, src: &str) -> String {
 /// 合わせられない)。既定の run は理由を出して木走査で走り、`build --release` は E9040 で止まる。
 #[test]
 fn guard_moved_into_closure_is_refused() {
-    let src = include_str!("data/check_ok/lock_guard_closure_called_before_suspend.ksnl");
+    let src = include_str!("data/check_ok/lock_guard_closure_called_before_suspend.ksn");
     refused("vlc_guard_drop_c", src, "done\n", "ロックのガード g を move で取り込むクロージャ");
     refused("vlc_guard_body", GUARD_BODY, "in c\nafter drop g\nrelocked\nd unused\n", "ロックのガード");
     refused("vlc_guard_fn", GUARD_FN, "fn c\nfn c\nb locked\ndone\n", "ロックのガード g を move で取り込むクロージャ");
@@ -38,7 +38,7 @@ fn guard_moved_into_closure_is_refused() {
 
 #[test]
 fn shared_capture_of_string_ref() {
-    let src = include_str!("data/check_ok/c4_closure_capture_shared_dead_before_mut_ok.ksnl");
+    let src = include_str!("data/check_ok/c4_closure_capture_shared_dead_before_mut_ok.ksn");
     three_way("vlc_str_ref", src);
     assert_eq!(three_way("vlc_str_ref_len", STR_REF), "ok\n");
 }

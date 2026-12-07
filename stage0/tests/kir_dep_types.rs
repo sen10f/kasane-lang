@@ -83,10 +83,10 @@ fn fixture(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     let app = dir.join("app");
     write(&app.join("kasane.toml"), &manifest("app", Some("app.main"), "lib = { path = \"deps/lib\" }\n"));
-    write(&app.join("src/app.ksnl"), APP_SRC);
+    write(&app.join("src/app.ksn"), APP_SRC);
     let lib = app.join("deps/lib");
     write(&lib.join("kasane.toml"), &manifest("lib", None, ""));
-    write(&lib.join("src/lib.ksnl"), LIB_SRC);
+    write(&lib.join("src/lib.ksn"), LIB_SRC);
     let u = first::update(&|a: &[&str]| ksn(a, &app));
     assert!(u.status.success(), "ksn update: {}", all(&u));
     app

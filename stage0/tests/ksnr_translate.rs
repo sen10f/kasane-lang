@@ -23,7 +23,7 @@ fn basic_translates_checks_and_runs() {
     let fix = run(&["fix"], &t.0);
     assert_eq!(fix.status.code(), Some(0), "{}{}", text(&fix.stdout), text(&fix.stderr));
     let chk = run(&["check"], &t.0);
-    assert_eq!(chk.status.code(), Some(0), "{}{}\n--- fixed:\n{}", text(&chk.stdout), text(&chk.stderr), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap());
+    assert_eq!(chk.status.code(), Some(0), "{}{}\n--- fixed:\n{}", text(&chk.stdout), text(&chk.stderr), fs::read_to_string(t.0.join("src/t.ksn")).unwrap());
     let r = run(&["run"], &t.0);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
     // 写した結果は fmt の不動点 (`ksn fix` が整える)。

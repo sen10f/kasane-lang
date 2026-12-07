@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:c1f1285c86ff6a032e21f3e3e54220273b0471abf8b8aab0444d32d12277e727"
+stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
 effect_table = 2
 
 [[package]]

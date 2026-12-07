@@ -41,10 +41,10 @@ fn setup(name: &str) -> std::path::PathBuf {
     scratch::remove(&dir);
     write(&dir.join("lib/kasane.toml"), "[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nmodules = [\"pl\"]\n\n[dependencies]\n");
     write(&dir.join("lib/kasane.lock"), "version = 1\n");
-    write(&dir.join("lib/src/pl.ksnl"), LIB);
+    write(&dir.join("lib/src/pl.ksn"), LIB);
     write(&dir.join("app/kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\npl = { path = \"../lib\" }\n");
     write(&dir.join("app/kasane.lock"), "version = 1\n");
-    write(&dir.join("app/src/app.ksnl"), APP);
+    write(&dir.join("app/src/app.ksn"), APP);
     dir
 }
 

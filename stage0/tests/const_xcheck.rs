@@ -10,7 +10,7 @@ use common::{run_with_env, text, Tmp};
 /// 集成体 (タプル) は照らせなかった件数に数える。
 #[test]
 fn scalar_initializers_agree_and_aggregates_are_counted() {
-    let t = Tmp::new("constx_scalars", include_str!("data/check_ok/const_xcheck_scalars_ok.ksnl"));
+    let t = Tmp::new("constx_scalars", include_str!("data/check_ok/const_xcheck_scalars_ok.ksn"));
     let o = run_with_env(&["check"], &t.0, &[("KSN_CONST_STATS", "1"), ("KSN_CHECK_CACHE", "0")]);
     let err = text(&o.stderr);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), err);

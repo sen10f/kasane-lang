@@ -89,7 +89,7 @@ fn tagged_repo(w: &Work, name: &str, versions: &[&str]) -> (PathBuf, String, Vec
     for (i, v) in versions.iter().enumerate() {
         write(&repo.join("kasane.toml"), &manifest(name, v, false, ""));
         // 版の数 (`kasane.toml` の版) でコミットが別になる。
-        write(&repo.join(format!("src/{}.ksnl", name)), &lib_src(name));
+        write(&repo.join(format!("src/{}.ksn", name)), &lib_src(name));
         if i == 0 {
             git(&repo, &["init", "--quiet"]);
         }
@@ -105,7 +105,7 @@ fn tagged_repo(w: &Work, name: &str, versions: &[&str]) -> (PathBuf, String, Vec
 /// 版を 1 つ増やす (新しいタグ)。
 fn publish(repo: &Path, name: &str, v: &str) -> String {
     write(&repo.join("kasane.toml"), &manifest(name, v, false, ""));
-    write(&repo.join(format!("src/{}.ksnl", name)), &lib_src(name));
+    write(&repo.join(format!("src/{}.ksn", name)), &lib_src(name));
     git(repo, &["add", "-A"]);
     git(repo, &["commit", "--quiet", "-m", v]);
     git(repo, &["tag", &format!("v{}", v)]);
@@ -139,7 +139,7 @@ fn diamond(w: &Work, url: &str, range_a: &str, range_b: &str) -> PathBuf {
         "0.1.0",
         true,
         "a = { path = \"deps/a\" }\nb = { path = \"deps/b\" }\n",
-        &[("src/app.ksnl", APP_SRC)],
+        &[("src/app.ksn", APP_SRC)],
     );
     make_pkg(
         &app.join("deps/a"),
@@ -147,7 +147,7 @@ fn diamond(w: &Work, url: &str, range_a: &str, range_b: &str) -> PathBuf {
         "0.1.0",
         false,
         &format!("gl = {}\n", gitdep(url, range_a)),
-        &[("src/a.ksnl", &lib_src("a"))],
+        &[("src/a.ksn", &lib_src("a"))],
     );
     make_pkg(
         &app.join("deps/b"),
@@ -155,14 +155,14 @@ fn diamond(w: &Work, url: &str, range_a: &str, range_b: &str) -> PathBuf {
         "0.1.0",
         false,
         &format!("gl = {}\n", gitdep(url, range_b)),
-        &[("src/b.ksnl", &lib_src("b"))],
+        &[("src/b.ksn", &lib_src("b"))],
     );
     app
 }
 
 fn single(w: &Work, url: &str, range: &str) -> PathBuf {
     let app = w.path("app");
-    make_pkg(&app, "app", "0.1.0", true, &format!("gl = {}\n", gitdep(url, range)), &[("src/app.ksnl", APP_SRC)]);
+    make_pkg(&app, "app", "0.1.0", true, &format!("gl = {}\n", gitdep(url, range)), &[("src/app.ksn", APP_SRC)]);
     app
 }
 
@@ -214,7 +214,7 @@ fn update_one_dependency_moves_only_it_and_prints_old_and_new_versions() {
         "0.1.0",
         true,
         &format!("gl = {}\nhl = {}\n", gitdep(&gl_url, ">=1.0.0, <2.0.0"), gitdep(&hl_url, ">=1.0.0, <2.0.0")),
-        &[("src/app.ksnl", APP_SRC)],
+        &[("src/app.ksn", APP_SRC)],
     );
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(lock_version(&app, "gl"), "1.1.0");
@@ -258,7 +258,7 @@ fn a_manifest_the_lock_no_longer_satisfies_fails_offline_and_asks_for_update() {
     let app = single(&w, &url, ">=1.0.0, <2.0.0");
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 範囲を lock の版 (1.1.0) の外へ動かす。
-    make_pkg(&app, "app", "0.1.0", true, &format!("gl = {}\n", gitdep(&url, "=1.0.0")), &[("src/app.ksnl", APP_SRC)]);
+    make_pkg(&app, "app", "0.1.0", true, &format!("gl = {}\n", gitdep(&url, "=1.0.0")), &[("src/app.ksn", APP_SRC)]);
     let o = w.ksn(&["check"], &app);
     let text = all(&o);
     assert_eq!(o.status.code(), Some(1), "{}", text);

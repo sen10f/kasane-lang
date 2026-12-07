@@ -83,7 +83,7 @@ fn setup(name: &str) -> Fx {
     let w = Work::new(name);
     let repo = w.path("gl_repo");
     write(&repo.join("kasane.toml"), &manifest("gl", false, ""));
-    write(&repo.join("src/gl.ksnl"), GL1);
+    write(&repo.join("src/gl.ksn"), GL1);
     let _ = w.ksn(&["fmt"], &repo);
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
@@ -93,7 +93,7 @@ fn setup(name: &str) -> Fx {
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
     write(&app.join("kasane.lock"), "version = 1\n");
-    write(&app.join("src/app.ksnl"), APP);
+    write(&app.join("src/app.ksn"), APP);
     let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
@@ -103,7 +103,7 @@ fn setup(name: &str) -> Fx {
 impl Fx {
     /// 依存の新しい版 (ソースを差し替えてコミット) に上げる。`ksn update gl` は `hash` / `source` を更新するが `api` は保つ。
     fn bump(&self, src: &str) {
-        write(&self.repo.join("src/gl.ksnl"), src);
+        write(&self.repo.join("src/gl.ksn"), src);
         let _ = self.w.ksn(&["fmt"], &self.repo);
         git(&self.repo, &["add", "-A"]);
         git(&self.repo, &["commit", "--quiet", "-m", "v2"]);
@@ -324,7 +324,7 @@ fn accept_requires_a_dependency_and_path_dependencies_are_recorded() {
     // L2: path 依存も記録して比べる (同じ作業ツリーにあることを信頼の理由にしない)。
     let pl = f.w.path("pl");
     write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub
+    write(&pl.join("src/pl.ksn"), "fn pl.one() -> u32 uses [] panics never pub
     1u32
 end pl.one
 ");
@@ -335,7 +335,7 @@ end pl.one
     let lock = f.lock();
     assert!(lock.contains("fqn = \"pl.one\""), "{}", lock);
     assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(0));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
+    write(&pl.join("src/pl.ksn"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
     core.mem.drop(std.io.print_line(\"x\"))
     core.check.is_true(true)
     1u32
@@ -412,7 +412,7 @@ fn l8_a_first_git_dependency_needs_the_token() {
     // 2 つ目の依存: ほかの依存 (差の無い gl) を名前だけで承認しても、記録の無い依存はついでに記録されない。
     let pl = f.w.path("pl");
     write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
+    write(&pl.join("src/pl.ksn"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
     let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
     write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}\n", toml));
     let o = f.w.ksn(&["update"], &f.app);

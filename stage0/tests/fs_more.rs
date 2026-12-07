@@ -32,7 +32,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 効果の宣言は本体の効果と完全に一致させる (D5・D13): 固定の見出し (`main_wrap`) などを直す。
@@ -79,7 +79,7 @@ fn std_fs_more_agrees_between_interpreter_and_the_native_build() {
     if !cfg!(unix) {
         return;
     }
-    let src = include_str!("data/fs_more.ksnl");
+    let src = include_str!("data/fs_more.ksn");
     let interp = interp_output("fsm_interp", src);
     assert_eq!(native_output("fsm_debug", src, false), interp, "debug のネイティブと木走査の出力が違う");
     assert_eq!(native_output("fsm_release", src, true), interp, "release のネイティブと木走査の出力が違う");
@@ -151,7 +151,7 @@ fn std_fs_more_agrees_between_interpreter_and_the_native_build() {
 /// 新しい命令は KIR に下りて検証を通る (LLVM への下ろしは上のネイティブのビルドが確かめる)。
 #[test]
 fn std_fs_more_lowers_to_kir() {
-    let src = include_str!("data/fs_more.ksnl");
+    let src = include_str!("data/fs_more.ksn");
     let t = Tmp::new("fsm_kir", src);
     let mut all = String::new();
     for f in ["t.files", "t.dirs", "std.fs.read_dir"] {

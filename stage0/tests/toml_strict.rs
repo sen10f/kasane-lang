@@ -1,7 +1,7 @@
 //! `kasane.toml` / `kasane.lock` の厳格な検査 (設計_tomlとlockの書き方.md 7 章)。
 //!
 //! - ロックの知らないキー (E9007)、`entry` の型 (E9007)、`deps` の中身と省略・path 依存の `hash` (E9021)。
-//! - 字句は `.ksnl` と同じ: BOM・制御文字 (E0004)、NFC (E0006)、CR (E0001)。
+//! - 字句は `.ksn` と同じ: BOM・制御文字 (E0004)、NFC (E0006)、CR (E0001)。
 //! - 整形は `ksn fmt` が正規形を作り、`ksn check` は違えば E0020。エスケープ・整数の別の書き方・
 //!   単一引用符・複数行文字列・点付きキー・引用符付きキー・インラインの表・`[dependencies.x]` も
 //!   正規形との差で E0020 になる。コメントは `ksn fmt` でも消えない。
@@ -37,7 +37,7 @@ fn with_dep(name: &str, toml: &str, lock: &str) -> (Tmp, std::path::PathBuf) {
         fs::create_dir_all(libdir.join("src")).unwrap();
         fs::write(libdir.join("kasane.toml"), "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
         fs::write(libdir.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(libdir.join("src").join("lib.ksnl"), "fn lib.hello() -> u32 uses [] panics never pub\n    7u32\nend lib.hello\n").unwrap();
+        fs::write(libdir.join("src").join("lib.ksn"), "fn lib.hello() -> u32 uses [] panics never pub\n    7u32\nend lib.hello\n").unwrap();
     });
     let rel = format!("../{}", libdir.file_name().unwrap().to_string_lossy());
     let t = Tmp::new_raw(name, "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _x = lib.hello()\n    Ok(())\nend t.main\n");
@@ -109,7 +109,7 @@ fn lock_hash_of_path_deps_is_checked() {
 }
 
 #[test]
-fn lexical_rules_match_ksnl() {
+fn lexical_rules_match_ksn() {
     let t = Tmp::new_raw("lockbom", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     // BOM (E0004)。
     let mut toml = String::from("\u{feff}");

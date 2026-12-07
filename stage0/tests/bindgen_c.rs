@@ -80,7 +80,7 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
         return None;
     }
     let t = Tmp::new_raw(name, "");
-    let _ = fs::remove_file(t.0.join("src").join("t.ksnl"));
+    let _ = fs::remove_file(t.0.join("src").join("t.ksn"));
     // T7: link に書けるのは [native] の名前だけ。`sample` はパッケージの根の libsample.so。
     fs::write(t.0.join("kasane.toml"), TOML.replacen("\n\n[dependencies]", "\nnative = true\n\n[native]\ndynamic = [\"sample\"]\nsearch = [\".\"]\n\n[dependencies]", 1)).unwrap();
     let header = data_dir().join("sample.h");
@@ -97,7 +97,7 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
     );
     assert!(o.status.success(), "cc: {}", text(&o.stderr));
     fs::create_dir_all(t.0.join("src").join("sample")).unwrap();
-    fs::write(t.0.join("src").join("sample").join("main.ksnl"), MAIN).unwrap();
+    fs::write(t.0.join("src").join("sample").join("main.ksn"), MAIN).unwrap();
     let f = run(&["fmt"], &t.0);
     assert_eq!(f.status.code(), Some(0), "fmt: {}{}", text(&f.stdout), text(&f.stderr));
     Some(t)
@@ -105,7 +105,7 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
 
 /// 生成物の extern に、利用者が外の関数を確かめて書く効果の欄 (`uses [] panics may`。生成した包みの `panics may` と
 /// そろえる) を書く (E4034 は fix が埋めない)。
-/// `.ksnh` と `.ksnl` の両方に書く (strip の関係 E9050 を保つ)。
+/// `.ksnh` と `.ksn` の両方に書く (strip の関係 E9050 を保つ)。
 #[cfg(unix)]
 fn fill_fields(dir: &std::path::Path) {
     for e in fs::read_dir(dir).unwrap().flatten() {
@@ -114,7 +114,7 @@ fn fill_fields(dir: &std::path::Path) {
             fill_fields(&p);
             continue;
         }
-        if !matches!(p.extension().and_then(|x| x.to_str()), Some("ksnl") | Some("ksnh")) {
+        if !matches!(p.extension().and_then(|x| x.to_str()), Some("ksn") | Some("ksnh")) {
             continue;
         }
         let s = fs::read_to_string(&p).unwrap();
@@ -135,13 +135,13 @@ fn fill_fields(dir: &std::path::Path) {
 #[test]
 fn bindgen_c_externs_have_no_effect_field_and_are_e4034_in_shadow() {
     let Some(t) = bindgen_pkg("bindgen_c_e4034") else { return };
-    let ksnl = fs::read_to_string(t.0.join("src/sample.ksnl")).unwrap();
+    let ksn = fs::read_to_string(t.0.join("src/sample.ksn")).unwrap();
     // 欄は戻り値の型の後・link の前 (引数の関数型の `uses [..]` は欄ではない)。
     let field = |l: &str| {
         let head = l.split(" link ").next().unwrap_or(l).trim_end();
         head.ends_with("panics never") || head.ends_with("panics may")
     };
-    assert!(ksnl.lines().filter(|l| l.starts_with("extern ")).all(|l| !field(l)), "{}", ksnl);
+    assert!(ksn.lines().filter(|l| l.starts_with("extern ")).all(|l| !field(l)), "{}", ksn);
     let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     assert_ne!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).contains("E4034: extern sample.raw_sample_add"), "{}", text(&o.stdout));
@@ -158,24 +158,24 @@ fn bindgen_c_externs_have_no_effect_field_and_are_e4034_in_shadow() {
 fn bindgen_c_generates_declarations_that_pass_check_and_fmt() {
     let Some(t) = bindgen_pkg("bindgen_c_check") else { return };
     let ksnh = fs::read_to_string(t.0.join("src/sample.ksnh")).unwrap();
-    let ksnl = fs::read_to_string(t.0.join("src/sample.ksnl")).unwrap();
+    let ksn = fs::read_to_string(t.0.join("src/sample.ksn")).unwrap();
     // 生成物の中身 (構造体・enum 定数・#define・typedef・関数ポインタ・extern)
-    assert!(ksnl.contains("type sample.SampleRect layout c"), "{}", ksnl);
-    assert!(ksnl.contains("    min: sample.SamplePoint"), "{}", ksnl);
-    assert!(ksnl.contains("type sample.SampleBuf layout c derive [Clone, Copy] pub\n    name: [i8; 16]\n    len: u64"), "{}", ksnl);
-    assert!(ksnl.contains("const sample.SAMPLE_MAX: i32 = 64i32 pub"), "{}", ksnl);
-    assert!(ksnl.contains("const sample.SAMPLE_NEG: i32 = -3i32 pub"), "{}", ksnl);
-    assert!(ksnl.contains("const sample.SAMPLE_BLUE: u32 = 4u32 pub"), "{}", ksnl);
-    assert!(ksnl.contains("extern sample.raw_sample_add(a: u64, b: u64) -> u64 link \"sample:sample_add\""), "{}", ksnl);
-    assert!(ksnl.contains("fn sample.sample_add(a: u64, b: u64) -> u64 uses [] panics may pub"), "{}", ksnl);
-    assert!(ksnl.contains("extern sample.raw_sample_each(r: sample.SampleRect, f: fn(i32, *mut u8) -> i32 uses [] panics never, user: *mut u8) -> i32 link \"sample:sample_each\""), "{}", ksnl);
-    assert!(ksnl.contains("extern sample.raw_sample_grow(r: *mut sample.SampleRect, d: f64) -> ()"), "{}", ksnl);
-    assert!(ksnl.contains("type sample.SampleRect layout c derive [Clone, Copy] pub"), "{}", ksnl);
+    assert!(ksn.contains("type sample.SampleRect layout c"), "{}", ksn);
+    assert!(ksn.contains("    min: sample.SamplePoint"), "{}", ksn);
+    assert!(ksn.contains("type sample.SampleBuf layout c derive [Clone, Copy] pub\n    name: [i8; 16]\n    len: u64"), "{}", ksn);
+    assert!(ksn.contains("const sample.SAMPLE_MAX: i32 = 64i32 pub"), "{}", ksn);
+    assert!(ksn.contains("const sample.SAMPLE_NEG: i32 = -3i32 pub"), "{}", ksn);
+    assert!(ksn.contains("const sample.SAMPLE_BLUE: u32 = 4u32 pub"), "{}", ksn);
+    assert!(ksn.contains("extern sample.raw_sample_add(a: u64, b: u64) -> u64 link \"sample:sample_add\""), "{}", ksn);
+    assert!(ksn.contains("fn sample.sample_add(a: u64, b: u64) -> u64 uses [] panics may pub"), "{}", ksn);
+    assert!(ksn.contains("extern sample.raw_sample_each(r: sample.SampleRect, f: fn(i32, *mut u8) -> i32 uses [] panics never, user: *mut u8) -> i32 link \"sample:sample_each\""), "{}", ksn);
+    assert!(ksn.contains("extern sample.raw_sample_grow(r: *mut sample.SampleRect, d: f64) -> ()"), "{}", ksn);
+    assert!(ksn.contains("type sample.SampleRect layout c derive [Clone, Copy] pub"), "{}", ksn);
     // 飛ばしたものは理由つきでコメントに残る
     assert!(ksnh.contains("ビットフィールド"), "{}", ksnh);
     assert!(ksnh.contains("varargs"), "{}", ksnh);
-    // .ksnh と .ksnl は strip の関係 (E9050) で、両方 ksn fmt の形 (E0020)
-    assert_eq!(crate_ksnh_strip(&ksnh), ksnl);
+    // .ksnh と .ksn は strip の関係 (E9050) で、両方 ksn fmt の形 (E0020)
+    assert_eq!(crate_ksnh_strip(&ksnh), ksn);
     fill_fields(&t.0.join("src"));
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check: {}{}", text(&c.stdout), text(&c.stderr));
@@ -258,10 +258,10 @@ fn bindgen_c_standalone_minimal_env() {
         return;
     }
     let t = Tmp::new_raw("bindgen_c_env", "");
-    let _ = fs::remove_file(t.0.join("src").join("t.ksnl"));
+    let _ = fs::remove_file(t.0.join("src").join("t.ksn"));
     fs::write(t.0.join("kasane.toml"), ENV_TOML).unwrap();
     fs::create_dir_all(t.0.join("src").join("t")).unwrap();
-    fs::write(t.0.join("src").join("t").join("main.ksnl"), ENV_MAIN).unwrap();
+    fs::write(t.0.join("src").join("t").join("main.ksn"), ENV_MAIN).unwrap();
     let f = run(&["fmt"], &t.0);
     assert_eq!(f.status.code(), Some(0), "fmt: {}{}", text(&f.stdout), text(&f.stderr));
     let h = t.0.join("h.h");
@@ -280,9 +280,9 @@ fn bindgen_c_standalone_minimal_env() {
     let err = text(&o.stderr);
     assert_eq!(o.status.code(), Some(0), "bindgen (環境最小): {}{}", text(&o.stdout), err);
     assert!(!err.contains("module 名と違う"), "誤った警告が出た: {}", err);
-    let ksnl = fs::read_to_string(t.0.join("src").join("t").join("c.ksnl")).unwrap();
-    assert!(ksnl.contains("type t.c.MiniPoint layout c"), "{}", ksnl);
-    assert!(ksnl.contains("const t.c.MINI_LIMIT: i32 = 42i32 pub"), "{}", ksnl);
+    let ksn = fs::read_to_string(t.0.join("src").join("t").join("c.ksn")).unwrap();
+    assert!(ksn.contains("type t.c.MiniPoint layout c"), "{}", ksn);
+    assert!(ksn.contains("const t.c.MINI_LIMIT: i32 = 42i32 pub"), "{}", ksn);
     fill_fields(&t.0.join("src"));
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check: {}{}", text(&c.stdout), text(&c.stderr));

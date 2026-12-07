@@ -201,7 +201,7 @@ reason = "決定性は効果の検査からの帰結として主張している�
 [[guarantee]]
 id = "G7"
 name = "正規形"
-scope = "根の .ksn (段 2 までは .ksnl)。依存は利用者の ksn の規則で写し直した像"
+scope = "根の .ksn (段 2 までは .ksn)。依存は利用者の ksn の規則で写し直した像"
 not_guaranteed = "名前・関数への分け方・アルゴリズム・独立な文の順の揺れ (原理的に残る自由。設計_書き方の想定例.md 1 章)"
 strength = { now = "前段", stage3 = "前段 (証明書の条件は fmt(s) == s)", stage5 = "前段 (証明書の条件は fmt(s) == s)", stage6 = "前段 (証明書の条件は fmt(s) == s)" }
 tests = [

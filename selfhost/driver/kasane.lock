@@ -1,12 +1,12 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:c1f1285c86ff6a032e21f3e3e54220273b0471abf8b8aab0444d32d12277e727"
+stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
 effect_table = 2
 
 [[package]]
 name = "borrow"
 source = "path+../borrow"
-hash = "sha256:a7a38705780b89ce5cbc2863221d4ca697216c2d721c35b7a11e11d32d8033a1"
+hash = "sha256:010232cbadf867853bd0eadab32eda0d0e76d5739b239dd71954a9e22dadcf04"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -529,7 +529,7 @@ term = "may_diverge"
 [[package]]
 name = "effects"
 source = "path+../effects"
-hash = "sha256:57a5d473b26d731761063ad5129a239ed24a18fdc192443624bb9664fc7b0940"
+hash = "sha256:1fdb33e09d9a70b6c08e636b6febb5f15bb8aadd4f63e955c04257db87cb5e52"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -785,7 +785,7 @@ term = "may_diverge"
 [[package]]
 name = "emit"
 source = "path+../emit"
-hash = "sha256:a3b30e295aaf34257fe0ad89b5acae054fd5ae082c5967b1a124c5c767c43d81"
+hash = "sha256:b3cd0a98613af3ab7f25effac50edefc3932c4e677d1896a112ecb8d3155ec1d"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -1619,7 +1619,7 @@ term = "may_diverge"
 [[package]]
 name = "fmt"
 source = "path+../fmt"
-hash = "sha256:ed8d99ea3b435ff5d157d9f87b7bfcc0ad60506c71fbcf7cc63fc4c0408c02c8"
+hash = "sha256:b6a3afaa42333eb3cd82a52f341a97fec829969933568e63314733a89285a03c"
 deps = ["parse"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -1707,7 +1707,7 @@ term = "may_diverge"
 [[package]]
 name = "lower"
 source = "path+../lower"
-hash = "sha256:ef4b040424af819f82cb3c9a1f6674c0d0129b54fe519bf5ad490442a2511bc1"
+hash = "sha256:9735059a5874889545dd5511d6690de4136bc473eb46477bacad6834913245a3"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -3137,7 +3137,7 @@ term = "may_diverge"
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
+hash = "sha256:91bdad8bf201c900a821ea9bdaf8764b2527252a94faa5e4c0845d7b8fc53308"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -3838,7 +3838,7 @@ term = "may_diverge"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:598278140554e057b3a0605af8e7d39a33e24c3fc9208e421332095f53511605"
+hash = "sha256:949e7646dea1a97927ad5a6449787bd98233c6ff471813ddc12a4628a8e59d8f"
 deps = ["parse"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -4213,7 +4213,7 @@ term = "total"
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:7f55ae944f7b4a0e3671d93f3e682916309e714cf788ac2b95177bc8f1353427"
+hash = "sha256:1053ccd80107e548cba699ba46d5f9bcd7e46698abe22bb6ac1cc49d44c00d7f"
 deps = ["parse", "resolve"]
 trusted = {}
 full_power = { fns = [], why = [] }

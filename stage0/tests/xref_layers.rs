@@ -63,9 +63,9 @@ fn lower_layer_must_not_reference_higher_layer() {
     let core_to_std = Tmp::new(
         "core_to_std",
         &[
-            ("t.ksnl", MAIN),
+            ("t.ksn", MAIN),
             (
-                "core/dep_x.ksnl",
+                "core/dep_x.ksn",
                 "fn core.dep_x.f(e: std.io.Error) -> i32 uses [] panics never pub\n    core.mem.drop(e)\n    1i32\nend core.dep_x.f\n",
             ),
         ],
@@ -78,9 +78,9 @@ fn lower_layer_must_not_reference_higher_layer() {
     let alloc_to_std = Tmp::new(
         "alloc_to_std",
         &[
-            ("t.ksnl", MAIN),
+            ("t.ksn", MAIN),
             (
-                "alloc/x.ksnl",
+                "alloc/x.ksn",
                 "fn alloc.x.g(e: std.io.Error) -> i32 uses [] panics never pub\n    core.mem.drop(e)\n    1i32\nend alloc.x.g\n",
             ),
         ],
@@ -96,17 +96,17 @@ fn layer_modules_may_reference_their_own_and_lower_layers() {
     let ok = Tmp::new(
         "layers_ok",
         &[
-            ("t.ksnl", MAIN),
+            ("t.ksn", MAIN),
             (
-                "core/dep_x.ksnl",
+                "core/dep_x.ksn",
                 "fn core.dep_x.f(o: core.cmp.Ordering) -> i32 uses [] panics never pub\n    core.mem.drop(o)\n    1i32\nend core.dep_x.f\n",
             ),
             (
-                "alloc/x.ksnl",
+                "alloc/x.ksn",
                 "fn alloc.x.g(l: alloc.alloc.Layout) -> i32 uses [] panics never pub\n    core.mem.drop(l)\n    1i32\nend alloc.x.g\n",
             ),
             (
-                "std/x.ksnl",
+                "std/x.ksn",
                 "fn std.x.h(e: std.io.Error) -> usize uses [] panics never pub\n    core.mem.drop(e)\n    0usize\nend std.x.h\n",
             ),
         ],
@@ -124,7 +124,7 @@ fn user_modules_may_reference_all_layers() {
     let ok = Tmp::new(
         "user_all_layers",
         &[(
-            "t.ksnl",
+            "t.ksn",
             "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let v: alloc.arena.Arena<i32, std.alloc.System> = alloc.arena.Arena.new(std.alloc.SYSTEM)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.mix(v: std.vec.Vec<i32>, e: core.cmp.Ordering) -> usize uses [] panics never pub\n    core.mem.drop(e)\n    v.len()\nend t.mix\n",
         )],
     );
@@ -140,9 +140,9 @@ fn fn_header_impls_trait_is_layer_checked() {
     let bad = Tmp::new(
         "core_impls_std",
         &[
-            ("t.ksnl", MAIN),
+            ("t.ksn", MAIN),
             (
-                "core/dep_x.ksnl",
+                "core/dep_x.ksn",
                 "type core.dep_x.R\n    got: usize\nend core.dep_x.R\n\n\
                  impl std.io.Read<[]> for core.dep_x.R\n\
                  fn core.dep_x.read(self: &mut core.dep_x.R, _buffer: &mut [u8]) -> usize uses [] panics never impls std.io.Read<[]>\n    \
@@ -164,7 +164,7 @@ fn user_root_impls_trait_is_not_layer_checked() {
     let ok = Tmp::new(
         "user_impls_ok",
         &[(
-            "t.ksnl",
+            "t.ksn",
             "type t.R\n    got: usize\nend t.R\n\n\
              impl std.io.Read<[]> for t.R\n\
              fn t.R.read(self: &mut t.R, _buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [] panics never impls std.io.Read<[]>\n    \

@@ -10,7 +10,7 @@ use common::*;
 
 use std::fs;
 
-const SRC: &str = include_str!("data/net_more.ksnl");
+const SRC: &str = include_str!("data/net_more.ksn");
 
 /// `ksn build` でネイティブを作って走らせ、標準出力を返す。退避 (バンドル) は失敗とみなす (`--release` でも `--allow-bundle` を付けない)。
 fn native_output(name: &str, release: bool) -> String {
@@ -112,12 +112,12 @@ fn std_net_more_lowers_to_kir() {
 #[cfg(unix)]
 #[test]
 fn listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native() {
-    no_descriptor_leak_in_vm_and_native("g11_fd_net", include_str!("data/g11_fd_net.ksnl"), &[], "net handles ok\n");
+    no_descriptor_leak_in_vm_and_native("g11_fd_net", include_str!("data/g11_fd_net.ksn"), &[], "net handles ok\n");
 }
 
 // ---- R2: [scope] の io.net.connect・io.net.listen の実行時の照合 (stage2-steps.md 3 章、細分化 4.3) ----
 
-const SCOPE_SRC: &str = include_str!("data/net_scope.ksnl");
+const SCOPE_SRC: &str = include_str!("data/net_scope.ksn");
 
 /// 範囲つきのパッケージ (`scope` は `[scope]` の節)。範囲を書けば `[allow]` も要る (E9046 の対)。
 fn scoped_pkg(name: &str, scope: &str) -> Tmp {

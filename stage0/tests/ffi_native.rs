@@ -326,7 +326,7 @@ fn abi_pkg(name: &str, cc_cmd: &str) -> Tmp {
     let lib = t.0.join("libabi.so");
     let o = Command::new(cc_cmd).args(["-shared", "-fPIC", "-O1", "-o", lib.to_str().unwrap(), c.to_str().unwrap()]).output().expect("spawn cc");
     assert!(o.status.success(), "{}: {}", cc_cmd, text(&o.stderr));
-    fs::write(t.0.join("src").join("t.ksnl"), gen_ksn(&ts, "abi")).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), gen_ksn(&ts, "abi")).unwrap();
     t.fmt();
     t
 }
@@ -438,7 +438,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     Ok(())
 end t.main
 "#.replace("LIBPATH", libpath);
-    fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
 
     // `ksn check`: 構造体を値渡しするコールバックが型検査を通ること。
@@ -518,7 +518,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     Ok(())
 end t.main
 "#.replace("LIBPATH", libpath);
-    fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
     let ck = run(&["check"], &t.0);
     assert_eq!(ck.status.code(), Some(0), "check: {}{}", text(&ck.stdout), text(&ck.stderr));
@@ -598,7 +598,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     Ok(())
 end t.main
 "#.replace("LIBPATH", libpath);
-    fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
     let ck = run(&["check"], &t.0);
     assert_eq!(ck.status.code(), Some(0), "check: {}{}", text(&ck.stdout), text(&ck.stderr));
@@ -671,7 +671,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     Ok(())
 end t.main
 "#.replace("LIBPATH", libpath);
-    fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
     let ck = run(&["check"], &t.0);
     assert_eq!(ck.status.code(), Some(0), "check: {}{}", text(&ck.stdout), text(&ck.stderr));
@@ -741,7 +741,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     Ok(())
 end t.main
 "#.replace("LIBPATH", libpath);
-    fs::write(t.0.join("src").join("t.ksnl"), ksn).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), ksn).unwrap();
     t.fmt();
     let ck = run(&["check"], &t.0);
     assert_eq!(ck.status.code(), Some(0), "check: {}{}", text(&ck.stdout), text(&ck.stderr));
@@ -829,7 +829,7 @@ end t.main
         "ptr",
         "ptr"
     );
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     t.fmt();
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
@@ -870,8 +870,8 @@ fn a_trampoline_carries_user_data_to_a_c_callback_natively() {
     let lib = t.0.join("libaccuser.so");
     let o = cc(&["-shared", "-fPIC", "-O1", "-o", lib.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    let src = include_str!("data/ffi_userdata/main.ksnl").replace("LIB:", "accuser:");
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    let src = include_str!("data/ffi_userdata/main.ksn").replace("LIB:", "accuser:");
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     vm_same(&t.0);
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "{}{}", text(&i.stdout), text(&i.stderr));

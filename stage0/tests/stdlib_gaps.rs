@@ -9,7 +9,7 @@ mod common;
 use common::*;
 use std::process::Command;
 
-const SRC: &str = include_str!("data/stdlib_gaps.ksnl");
+const SRC: &str = include_str!("data/stdlib_gaps.ksn");
 const WANT: &str = "1 none has-two no-tw 20 gone len=1\nRec { name: \"hi\", xs: [1, 2] } hi\n";
 
 #[test]
@@ -43,7 +43,7 @@ fn try_clone_is_independent_and_vec_of_strings_debug() {
 /// 以前のネイティブは、ヘッダのアドレスではなく中身のバッファへの ptr を渡して壊れた (`coerce_args`)。
 #[test]
 fn native_ref_to_string_payload_passed_as_arg() {
-    let out = agree_with_interpreter("ref_string_payload", include_str!("data/native_ref_string_payload.ksnl"));
+    let out = agree_with_interpreter("ref_string_payload", include_str!("data/native_ref_string_payload.ksn"));
     assert_eq!(out, "3\n");
 }
 
@@ -57,7 +57,7 @@ fn string_key_lookup_by_ref_is_e2054_and_fix_rewrites_it() {
     assert_eq!(cs.iter().filter(|c| c.as_str() == "E2054").count(), 4, "{:?}", cs);
     let fixed = run(&["fix"], &t.0);
     assert!(fixed.status.success(), "{}{}", text(&fixed.stdout), text(&fixed.stderr));
-    let after = std::fs::read_to_string(t.0.join("src").join("t.ksnl")).unwrap();
+    let after = std::fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     for want in ["m.get_str(p.as_str())", "m.contains_key_str(p.as_str())", "m.get_mut_str(p.as_str())", "m.remove_str(p.as_str())"] {
         assert!(after.contains(want), "{} がない:\n{}", want, after);
     }

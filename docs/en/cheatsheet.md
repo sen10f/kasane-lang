@@ -93,7 +93,7 @@ end app.wait_secs.test_blink
 ```
 
 This is not a summary of the specification, but a list of the forms you use when writing. Every example has been verified with `ksn check`.
-The extension is `.ksnl`, and sources are `src/<module>.ksnl` (module `a.b` is `src/a/b.ksnl`).
+The extension is `.ksn`, and sources are `src/<module>.ksn` (module `a.b` is `src/a/b.ksn`).
 
 ## Shape of a definition (start with the FQN, close with `end FQN`)
 
@@ -151,7 +151,7 @@ For unimplemented places, use `core.panic.panic("todo")`, and for unreachable pl
 
 In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. `saturating_*` (clamp) and `wrapping_*` (wrap around) mean something else, so do not use them unless that is the intent.
 
-```ksnl fragment
+```ksn fragment
 let total = a.checked_add(b).ok_or(app.Error.Overflow)?
 let diff  = a.checked_sub(b).ok_or(app.Error.Underflow)?
 let prod  = a.checked_mul(b).ok_or(app.Error.Overflow)?
@@ -165,7 +165,7 @@ let clamped = a.saturating_add(b) // 上端・下端で打ち止め
 
 ## Control flow and values
 
-```ksnl fragment
+```ksn fragment
 let mut total = 0u32
 for x in core.iter.range(0u32, 5u32) {
     total = total + x
@@ -190,7 +190,7 @@ if total > 3u32 {
 
 ## Option / Result
 
-```ksnl fragment
+```ksn fragment
 let r = v.push(10u8)?     // 確保失敗は app.Error に変換される (下の From)
 match src.get(i) {
     Some(c) => c
@@ -219,7 +219,7 @@ end app.fill
 
 ## Collections and strings (pass an allocator)
 
-```ksnl fragment
+```ksn fragment
 let mut v = std.vec.Vec.new()
 v.push(1u8)?
 let n = v.len()
@@ -251,7 +251,7 @@ core.mem.drop(m.insert(key, value)?)
 
 - Formatting (no macros): `alloc.fmt` appends to a `String`. `alloc.fmt.write(&mut s, &x)` (`Display`) / `alloc.fmt.debug(&mut s, &x)` (`Debug`; types with `derive [Debug]` are also accepted) return `Result<(), alloc.alloc.AllocError>`. Width, fill and radix are passed as a value `alloc.fmt.Spec`: `let hex = alloc.fmt.Spec.new().with_radix(16u32).with_upper().with_width(6usize).with_fill('0')` → `alloc.fmt.write_u64(&mut s, 48879u64, &hex)?` (`"00BEEF"`). There are also `write_i64` / `write_str`, and `with_left()` for left alignment. In native, what you can pass to `write` / `debug` is integers, `bool`, `&str`, `String` (`Display`), and types with `derive [Debug]` (the `Display` of `char` and a user's `Display` fall back to the bundle).
 
-```ksnl fragment
+```ksn fragment
 let mut line = std.string.String.new()
 line.push_str("n=")?
 line.push_i64(i64.from_i32(n))?
@@ -266,7 +266,7 @@ let j = std.string.String.join(std.alloc.SYSTEM, &parts, ", ")?        // "x, y,
 
 ## Closures and higher-order functions
 
-```ksnl fragment
+```ksn fragment
 let total = core.iter.fold(
     core.iter.range(0u32, 5u32),
     0u32,
@@ -311,7 +311,7 @@ end app.Bus.register
 
 ## Common constraints
 
-- Comments (`//`, `///`) cannot be written in `.ksnl` (E0059). Humans write `.ksnh` (a `.ksnl` with comment lines added) and make the `.ksnl` with `ksn strip` (a mismatch is E9050). The LLM writes only `.ksnl`. A dependency's `.ksnh` is neither read nor checked (what is published is only `.ksnl`). When an LLM changes a `.ksnl`, reattach the comments of the human's `.ksnh` with `ksn sync` (lost comments with `--drop-lost` / `--keep-lost`, conflicts with `--take ksnh|ksnl`).
+- Comments (`//`, `///`) cannot be written in `.ksn` (E0059). Humans write `.ksnh` (a `.ksn` with comment lines added) and make the `.ksn` with `ksn strip` (a mismatch is E9050). The LLM writes only `.ksn`. A dependency's `.ksnh` is neither read nor checked (what is published is only `.ksn`). When an LLM changes a `.ksn`, reattach the comments of the human's `.ksnh` with `ksn sync` (lost comments with `--drop-lost` / `--keep-lost`, conflicts with `--take ksnh|ksn`).
 - Strings, characters and comments have one canonical form: write printable characters as they are (`"\x41"`, `"\u{41}"`, `"\u{3042}"` are E0005. `ksn fix` repairs them). The only escapes are `\\` `\"` (`\'` in a `char`) `\n` `\t` `\r` `\0`, and `\u{202e}` (lowercase, no leading zeros) for characters that cannot be written as they are (direction-changing characters, invisible characters, control characters, BOM, non-ASCII whitespace). A character that cannot be written as it is, even in a string or a comment, is E0004. Strings and comments must be NFC (E0006). Invalid UTF-8 is E0007. `\xHH` is only for non-printable bytes in `b".."`.
 - Struct literals and struct patterns always have one field per line (separated by line breaks, no `,`. The `}` is indented like the line of `{`). `let p = t.P {` / `    x: 1u32` / `    y: 2u32` / `}`. `ksn fmt` fixes the one-line form.
 - A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + `Cons(i64, std.boxed.Box<t.L>)`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
@@ -417,11 +417,11 @@ end t.worker
 - `std.net.TcpListener.accept_async(&self)`, `TcpStream.read_async(&mut self, &mut buf)` and `write_async(&mut self, &buf)` are suspension points with `uses [io.net.listen, suspend]`, in the same form as the blocking versions (`accept` / `read` / `write`). Use them inside `std.task.block_on`. File descriptor numbers, epoll and EAGAIN do not appear. Borrows are arguments, so you can call them while holding `&mut buf`.
 - Use one task per connection with `std.task.spawn_local(fn() -> usize capture [move conn] { ... })` (`TcpStream` is linear, but the closures of `block_on` / `spawn_local` can capture linear values). `block_on` does not return until all tasks have finished.
 - Timeouts work as they are with `set_read_timeout(ms)` / `set_read_deadline(ms)`, and give `Err(e)` with `e.kind == std.io.ErrorKind.TimedOut`. `write_async` writes up to 16384 bytes at a time (the return value is the number written; resend the rest with `while`).
-- Outside the executor they do not wait, and behave the same as the blocking versions. Native on Windows is E9040, and wasm32 is unsupported. Example: `stage0/tests/data/net_async.ksnl` (an echo of 256 connections).
+- Outside the executor they do not wait, and behave the same as the blocking versions. Native on Windows is E9040, and wasm32 is unsupported. Example: `stage0/tests/data/net_async.ksn` (an echo of 256 connections).
 
 ## Time, calendar, logging
 
-```ksnl fragment
+```ksn fragment
 let now = std.time.SystemTime.now()                  // uses [time.wall]。UNIX 時刻 (ナノ秒) の値
 let secs = now.unix_seconds()                         // i64（UNIX 秒、床）
 let d = std.datetime.from_unix_seconds(secs)          // UTC の DateTime { year, month, day, hour, minute, second, nanos }
@@ -472,7 +472,7 @@ Before finishing a module, run `ksn check` and `ksn test --both --native-require
 
 For an upstream response (the reading side of a proxy or load balancer), use `std.http.ResponseDecoder` with limits. The head and body stop as soon as they exceed the limit while being read, and the body is read while taking it out with `take_body`. The framing is Content-Length / chunked / until close (`finish`).
 
-```ksnl fragment
+```ksn fragment
 // 上流の応答を上限つきで読む: 頭 8 KiB、本体 1 MiB (応答 1 件ごと)。1xx は読み捨て、CL と TE の両方や二重の長さは BadRequest
 let mut up = std.http.ResponseDecoder.new(8192usize, 1048576usize)
 up.feed(chunk)?                                   // 来たバイトだけ渡す (何度でも)
@@ -484,7 +484,7 @@ if up.is_done() {                                 // 応答が終わった
 up.finish()?                                      // 接続が閉じた (閉じるまでの応答はここで完了、途中なら Truncated)
 ```
 
-```ksnl fragment
+```ksn fragment
 enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Http(std.http.Error)
     Net(std.net.Error)
@@ -645,7 +645,7 @@ end app.worker
 
 - Hold shared state in a `static` `std.sync.Mutex`. It can be a number or a struct (one that has `Vec` / `String` / `HashMap`). Build the initial value of a struct with a `const fn` that takes no arguments (see "Shared state (such as a server's store)" above). If reads dominate, use `std.sync.RwLock`.
 - The `N` of `channel(alloc, N)` is the capacity: a `send` on a full channel waits until a `recv` makes room. If you send more than `N` where there is no receiver, it deadlocks (101).
-- Hand over work (for example, passing connections from the acceptor to workers) through a channel (`std.sync.channel`) (`examples/shortener/src/shortener/pool.ksnl`). The form that passes shared state around through a channel is no longer used.
+- Hand over work (for example, passing connections from the acceptor to workers) through a channel (`std.sync.channel`) (`examples/shortener/src/shortener/pool.ksn`). The form that passes shared state around through a channel is no longer used.
 
 ```
 static app.HITS: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
@@ -661,7 +661,7 @@ end app.hit
 
 ## External commands (`std.process`) and random numbers (`std.rand`)
 
-```ksnl fragment
+```ksn fragment
 let mut cmd = std.process.Command.new("ls")       // 効果は process。Command と Child は線形
 cmd.arg("-l")
 cmd.stdout_piped()
@@ -682,7 +682,7 @@ std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む
 
 ## Targets and wasm32
 
-```ksnl fragment
+```ksn fragment
 extern app.alert(text_ptr: *const u8, text_len: usize) -> () uses [] panics never link "env:alert"
 ```
 
@@ -744,7 +744,7 @@ end t.main
 ### Linear values (E3003 / E3006)
 A type declared `linear` is consumed exactly once on every path out of its scope.
 
-```ksnl fragment
+```ksn fragment
 type t.R linear
     n: u32
 end t.R
@@ -779,21 +779,21 @@ end t.take
 `E3006` is when a linear value is passed to a type parameter not declared `linear` (such as `core.mem.drop(r)`). With `fn t.id[T: linear](x: T) -> T ...` and `[T: linear]`, it can be passed.
 
 ### Module locations and `import`
-Sources are `src/<module>.ksnl` (`t.util` is `src/t/util.ksnl`). Gather `import t.util` at the top of the file and call with the short name `util.double(..)` in the body (the target must be `pub`).
+Sources are `src/<module>.ksn` (`t.util` is `src/t/util.ksn`). Gather `import t.util` at the top of the file and call with the short name `util.double(..)` in the body (the target must be `pub`).
 
-```ksnl fragment
+```ksn fragment
 import t.util
 
 fn t.main() -> () uses [] panics never
     core.mem.drop(util.double(21u32))
 end t.main
 ```
-`src/t/util.ksnl` is `fn t.util.double(n: u32) -> u32 uses [] panics never pub ... end t.util.double`.
+`src/t/util.ksn` is `fn t.util.double(n: u32) -> u32 uses [] panics never pub ... end t.util.double`.
 
 ### Closing a test (`end <FQN>`)
 Start with `test <FQN>` and close with `end <FQN>`. It is checked and run together by `ksn check` / `ksn test`.
 
-```ksnl fragment
+```ksn fragment
 test t.main.test_true
     core.check.eq(1u32, 1u32)
 end t.main.test_true

@@ -27,7 +27,7 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         // 定義の並びなどは ksn fmt に任せる (前置きと本体を連ねて作るので)。
         run(&["fmt"], &d);
         Tmp(d)

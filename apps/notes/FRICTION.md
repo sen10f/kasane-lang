@@ -12,7 +12,7 @@
    `ksn build --release` で退避する。`notes.store.note_to_json` と `notes.cmd.write_json_string` で、フィールドごとに手で JSON を組んで回避した。
 
 2. **`&self.notes` (フィールドの `Vec` への参照) を返すメソッドが E9040**
-   `all_notes()` が `&self.notes` を返すと、ネイティブの下ろしが「フィールドの移動」として退避する。`all_notes_len()` / `get_at()` に分け、添字で取り出して回避した (`store.ksnl`)。
+   `all_notes()` が `&self.notes` を返すと、ネイティブの下ろしが「フィールドの移動」として退避する。`all_notes_len()` / `get_at()` に分け、添字で取り出して回避した (`store.ksn`)。
 
 ## 動作確認
 

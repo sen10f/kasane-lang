@@ -41,7 +41,7 @@ fn relative_link_pkg() -> (Tmp, PathBuf) {
     );
     assert!(o.status.success(), "evil .so のビルドに失敗: {}", text(&o.stderr));
     let src = "extern t.rel_path() -> i32 uses [] panics never link \"rele:rel_path\"\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let v = unsafe \"t\" \"相対 link はパッケージルートから解く（CWD ではない）\" {\n        t.rel_path()\n    }\n    core.check.eq(v, 777i32)\n    core.mem.drop(std.io.print_line(\"relative-link ok\"))\n    Ok(())\nend t.main\n";
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     t.fmt();
     (t, evil_dir)
 }

@@ -211,7 +211,7 @@ fn std_net_runs_in_the_vm_and_matches_tree_walker() {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("kasane.toml"), "[package]\nname = \"vmnet\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n").unwrap();
     fs::write(dir.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::copy(root().join("stage0/tests/data/vm/net_loopback.ksnl"), dir.join("src/t.ksnl")).unwrap();
+    fs::copy(root().join("stage0/tests/data/vm/net_loopback.ksn"), dir.join("src/t.ksn")).unwrap();
     let tree = ksn(&["run"], &dir, 60);
     let vm = ksn(&["run", "--engine=vm"], &dir, 60);
     let _ = fs::remove_dir_all(&dir);
@@ -431,7 +431,7 @@ fn vm_run_matches_tree_walker_on_programs_from_cli_tests() {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n").unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), text).unwrap();
+        fs::write(d.join("src").join("t.ksn"), text).unwrap();
         // 書き方は 1 通り (E0020): 試験の入力は `ksn fmt` の出力にそろえる。
         let _ = std::process::Command::new(env!("CARGO_BIN_EXE_ksn")).arg("fmt").current_dir(&d).output();
         // 型で決まる揺れ (接尾辞・メソッドの呼び方・欄の順) は診断の fix で直す (段 3)。

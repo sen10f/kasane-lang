@@ -1,5 +1,5 @@
-// ソースの集め方 (3.6)。ルートの下の `.ksnl` / `.sig` を再帰的に集め、ファイルのパスからモジュール名を決める。
-// `a/b.ksnl` のモジュール名は `a.b`。ルートがパッケージの `src/` のときも、標準ライブラリ (`spec/stdlib/`) のときも同じ規則。
+// ソースの集め方 (3.6)。ルートの下の `.ksn` / `.sig` を再帰的に集め、ファイルのパスからモジュール名を決める。
+// `a/b.ksn` のモジュール名は `a.b`。ルートがパッケージの `src/` のときも、標準ライブラリ (`spec/stdlib/`) のときも同じ規則。
 type resolve.load.Src pub
     path: std.string.String pub
     module: std.string.String pub
@@ -8,9 +8,9 @@ type resolve.load.Src pub
     text: std.vec.Vec<u8> pub
 end resolve.load.Src
 
-// 拡張子を外した名前 (`.ksnl` / `.sig`)。
+// 拡張子を外した名前 (`.ksn` / `.sig`)。
 fn resolve.load.base(name: &str) -> &str uses [] panics never pub
-    match name.strip_suffix(".ksnl") {
+    match name.strip_suffix(".ksn") {
         Some(b) => b
         None => match name.strip_suffix(".sig") {
             Some(b) => b
@@ -30,7 +30,7 @@ fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<r
                 let sub = resolve.load.module_of(pfx, name)?
                 resolve.load.collect(full.as_str(), sub.as_str(), own, out)?
             }
-            std.fs.FileKind.File => if name.ends_with(".ksnl") || name.ends_with(".sig") {
+            std.fs.FileKind.File => if name.ends_with(".ksn") || name.ends_with(".sig") {
                 let text = resolve.load.read_bytes(full.as_str())?
                 let module = resolve.load.module_of(pfx, resolve.load.base(name))?
                 let is_sig = name.ends_with(".sig")

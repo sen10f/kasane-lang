@@ -8,7 +8,7 @@ mod common;
 use common::*;
 use std::fs;
 
-const SRC: &str = include_str!("data/scope_test.ksnl");
+const SRC: &str = include_str!("data/scope_test.ksn");
 
 const SCOPE: &str = "[allow]\nt = [\"io.console.out\", \"io.fs.read\", \"io.fs.write\", \"io.net.connect\", \"io.net.listen\", \"env.vars\"]\n\n[scope]\n\"io.fs.read\" = [\"./data\"]\n\"io.fs.write\" = [\"./out\"]\n\"io.net.connect\" = [\"example.invalid:1\"]\n\"io.net.listen\" = [\"10.1.2.3:0\"]\n\"env.vars\" = [\"HOME\"]\n\n";
 

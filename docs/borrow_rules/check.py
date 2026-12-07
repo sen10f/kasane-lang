@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """docs/borrow_rules の全サンプルを ksn check で検証する。
 
-各 `<rule>_{ok,ng}.ksnl` に対して、同ディレクトリの `<rule>_{ok,ng}.expect`
+各 `<rule>_{ok,ng}.ksn` に対して、同ディレクトリの `<rule>_{ok,ng}.expect`
 の 1 行目を読む：
   - `ok`      : `ksn check --json` が診断なしで成功することを期待する
   - `Exxxx`   : `ksn check --json` が失敗し、コード `Exxxx` の診断を 1 件以上出すことを期待する
@@ -49,7 +49,7 @@ def write_package(td: Path, src_text: str, unsafe: bool) -> None:
     (td / "kasane.lock").write_text(LOCK, encoding="utf-8", newline="\n")
     src_dir = td / "src"
     src_dir.mkdir()
-    (src_dir / "t.ksnl").write_text(src_text, encoding="utf-8", newline="\n")
+    (src_dir / "t.ksn").write_text(src_text, encoding="utf-8", newline="\n")
 
 
 def fmt_package(td: Path) -> None:
@@ -83,7 +83,7 @@ def run_check(td: Path):
 
 
 def main():
-    files = sorted(glob.glob(str(BASE / "*_ok.ksnl")) + glob.glob(str(BASE / "*_ng.ksnl")))
+    files = sorted(glob.glob(str(BASE / "*_ok.ksn")) + glob.glob(str(BASE / "*_ng.ksn")))
     if not files:
         print("no sample files found", file=sys.stderr)
         return 1

@@ -19,14 +19,14 @@ docs/tutorial/1/
 ├── kasane.lock
 ├── kasane.toml
 └── src/
-    └── hello.ksnl
+    └── hello.ksn
 ```
 
 `kasane.toml` の `entry` は `hello.main` なので、実行入口は `hello.main` です。
 
 ### ソース
 
-`src/hello.ksnl` の内容は次のとおりです。
+`src/hello.ksn` の内容は次のとおりです。
 
 ```kasane
 fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
@@ -62,7 +62,7 @@ docs/tutorial/2/
 ├── kasane.toml
 ├── sample.txt
 └── src/
-    └── wordcount.ksnl
+    └── wordcount.ksn
 ```
 
 入力ファイルの `sample.txt` は次のとおりです。
@@ -75,7 +75,7 @@ Language design matters.
 
 ### ソース
 
-`src/wordcount.ksnl` の内容は次のとおりです。
+`src/wordcount.ksn` の内容は次のとおりです。
 
 ```kasane
 enum wordcount.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
@@ -193,12 +193,12 @@ docs/tutorial/3/
 ├── kasane.lock
 ├── kasane.toml
 └── src/
-    └── httpserver.ksnl
+    └── httpserver.ksn
 ```
 
 ### ソース
 
-`src/httpserver.ksnl` の内容は次のとおりです。
+`src/httpserver.ksn` の内容は次のとおりです。
 
 ```kasane
 enum httpserver.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
@@ -327,7 +327,7 @@ examples/tutorial_ffi/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
 └── src/
     ├── tutorial_ffi.ksnh  (コメント付き。正のソース)
-    └── tutorial_ffi.ksnl  (`ksn strip` で生成。コメント無しの正規形)
+    └── tutorial_ffi.ksn  (`ksn strip` で生成。コメント無しの正規形)
 ```
 
 `kasane.toml` の `[unsafe] modules` にモジュール名を列挙します（`extern` / `unsafe` / `core.ptr` を使うモジュールはここで許可する必要があります）。
@@ -350,7 +350,7 @@ void rect_each_vertex(Rect r, vertex_fn f, void *user) { ... }
 
 Kasane 側は `layout c` の構造体を定義し、`extern` でリンクします。
 
-```ksnl fragment
+```ksn fragment
 type tutorial_ffi.Rect layout c derive [Clone, Copy]
     min: tutorial_ffi.Point
     max: tutorial_ffi.Point
@@ -388,12 +388,12 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 
 ### 補足
 
-- `.ksnl` にはコメントを書けない（E0059）。コメントは `.ksnh` に書き、`ksn strip` で `.ksnl` を生成します（両方コミットします）。
+- `.ksn` にはコメントを書けない（E0059）。コメントは `.ksnh` に書き、`ksn strip` で `.ksn` を生成します（両方コミットします）。
 - `link` のライブラリは論理名 `c`（libc）・`m`（libm）か `[native]` に挙げた名前だけを書けます。lib の無い `link "rect_area"` は E1031、パス（`./libffi.so`）やファイル名（`libffi.so`）は E1032 です。static のアーカイブ（`[native] static = ["native/libfoo.a"]`）は名前 `foo` で書き、リンク時に解決します。
 
 ## 5. `ksn bindgen --c` で C の見出しからバインディングを生成
 
-`ksn bindgen --c <見出し.h>` は libclang（`dlopen` で実行時にだけ開く；本体にはリンクしない）で C の見出しを解析し、Kasane の `extern` 宣言と `pub fn` ラッパーを生成します。生成物は `ksn fmt` の正規形そのもので、`.ksnh` と `.ksnl` の両方を書き出します。
+`ksn bindgen --c <見出し.h>` は libclang（`dlopen` で実行時にだけ開く；本体にはリンクしない）で C の見出しを解析し、Kasane の `extern` 宣言と `pub fn` ラッパーを生成します。生成物は `ksn fmt` の正規形そのもので、`.ksnh` と `.ksn` の両方を書き出します。
 
 実パッケージは `examples/tutorial_bindgen/` にあります。
 
@@ -408,7 +408,7 @@ examples/tutorial_bindgen/
 │   ├── demo.h    (Color 列挙, Point 構造体, MAX_POINTS 定数, area/make_point/for_each)
 │   └── demo.c
 └── src/
-    └── tutorial_bindgen.ksnl  (bindgen の生成物 + main)
+    └── tutorial_bindgen.ksn  (bindgen の生成物 + main)
 ```
 
 ### 生成
@@ -421,7 +421,7 @@ ksn bindgen --c c/demo.h --prefix tutorial_bindgen --link demo -o src/tutorial_b
 
 生成例（`src/tutorial_bindgen.ksnh` の一部）：
 
-```ksnl fragment
+```ksn fragment
 const tutorial_bindgen.RED: u32 = 0u32 pub
 const tutorial_bindgen.MAX_POINTS: i32 = 100i32 pub
 
@@ -531,7 +531,7 @@ examples/tutorial_ui/
 ├── kasane.lock   (version = 2、path 依存を [[package]] で記録)
 ├── kasane.toml   ([dependencies] に ui_layout / ui_tree / ui_event)
 └── src/
-    └── tutorial_ui.ksnl
+    └── tutorial_ui.ksn
 ```
 
 `kasane.toml` は `ui/kasane/` への相対パスで依存を指定します：
@@ -547,7 +547,7 @@ ui_event  = { path = "../../ui/kasane/event" }
 
 ### ソース（主要部）
 
-```ksnl fragment
+```ksn fragment
 fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let root_style = ui.layout.Style.default()
@@ -693,7 +693,7 @@ end t.main
 
 C の API が `void (*cb)(void *user, int x)` のように `void *user` を受け渡す形なら、`extern` の両側で同じ生ポインタ型（`*mut t.Acc` など）を宣言し、Kasane 側は `core.ptr.from_mut(&mut acc)` でユーザデータへのポインタを渡します。キャプチャを持つクロージャを C の関数ポインタとして渡すには `core.ffi.trampoline(&mut cb)` を使い、戻り値の `(fn(*mut (), A) -> R, *mut ())` を C のコールバックと `user` に渡します（`spec/stdlib/core/ffi.sig`）。
 
-```ksnl fragment
+```ksn fragment
 type t.Acc
     total: i32
     count: i32

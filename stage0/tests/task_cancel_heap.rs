@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 
-const SRC: &str = include_str!("data/task_cancel_unstarted.ksnl");
+const SRC: &str = include_str!("data/task_cancel_unstarted.ksn");
 
 #[test]
 fn tree_cancel_unstarted_tasks_never_corrupts_the_heap() {

@@ -22,7 +22,7 @@ fn diags(json: &str, code: &str) -> BTreeSet<u64> {
 
 fn same(stems: &[&str], code: &str) {
     for stem in stems {
-        let p = root().join(format!("stage0/tests/data/unsound/{}.ksnl", stem));
+        let p = root().join(format!("stage0/tests/data/unsound/{}.ksn", stem));
         let src = fs::read_to_string(&p).unwrap();
         let t = Tmp::new(&format!("tast_s4d_{}_{}", code, stem), &src);
         let old = diags(&text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECKER", "old")]).stdout), code);

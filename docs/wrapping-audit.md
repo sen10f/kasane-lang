@@ -1,6 +1,6 @@
 # wrapping_* 監査
 
-`.ksnl` 中の `wrapping_*` 全 1029 件の分類 (`wrapping-audit.tsv`)。一次分類はスクリプトの文面照合 (直前 14 行の `while`/`if` の条件、関数名・ファイル名の hash/rng 等、`^ << >>`) で、ガードが 14 行より遠い・条件が式として複雑なものは (c) に落ちる。そのため (c) は上限値で、実際に誤値を生む件数はこれより少ない。(c) の上位は抜き取りで読んだ。
+`.ksn` 中の `wrapping_*` 全 1029 件の分類 (`wrapping-audit.tsv`)。一次分類はスクリプトの文面照合 (直前 14 行の `while`/`if` の条件、関数名・ファイル名の hash/rng 等、`^ << >>`) で、ガードが 14 行より遠い・条件が式として複雑なものは (c) に落ちる。そのため (c) は上限値で、実際に誤値を生む件数はこれより少ない。(c) の上位は抜き取りで読んだ。
 
 ## 件数
 
@@ -16,26 +16,26 @@
 
 ## 気になる (c) 20 件
 
-1. `selfhost/lower/src/lower/cx.ksnl:116` `out.push(lower.cx.get_val(c, *k).wrapping_sub(1usize))?` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-2. `selfhost/lower/src/lower/cx.ksnl:188` `let cur = lower.cx.get_val(c, *k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-3. `selfhost/lower/src/lower/expr.ksnl:88` `let slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-4. `selfhost/lower/src/lower/expr.ksnl:609` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-5. `selfhost/lower/src/lower/expr.ksnl:619` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-6. `selfhost/lower/src/lower/expr.ksnl:741` `bv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-7. `selfhost/lower/src/lower/expr.ksnl:806` `let bv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-8. `selfhost/lower/src/lower/expr.ksnl:986` `let mut cur = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-9. `selfhost/lower/src/lower/expr.ksnl:2258` `slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-10. `selfhost/lower/src/lower/expr.ksnl:2435` `let mut cur = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-11. `selfhost/lower/src/lower/expr.ksnl:2560` `let bv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-12. `selfhost/lower/src/lower/loops.ksnl:306` `let hv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-13. `selfhost/lower/src/lower/loops.ksnl:374` `let hv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-14. `selfhost/lower/src/lower/opt.ksnl:89` `let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-15. `selfhost/lower/src/lower/opt.ksnl:298` `let v = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-16. `selfhost/lower/src/lower/opt.ksnl:653` `let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-17. `selfhost/lower/src/lower/opt.ksnl:716` `recv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-18. `selfhost/lower/src/lower/opt.ksnl:718` `let slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-19. `selfhost/lower/src/lower/std_calls.ksnl:350` `vs.push(lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize))?` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
-20. `selfhost/lower/src/lower/vec.ksnl:76` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+1. `selfhost/lower/src/lower/cx.ksn:116` `out.push(lower.cx.get_val(c, *k).wrapping_sub(1usize))?` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+2. `selfhost/lower/src/lower/cx.ksn:188` `let cur = lower.cx.get_val(c, *k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+3. `selfhost/lower/src/lower/expr.ksn:88` `let slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+4. `selfhost/lower/src/lower/expr.ksn:609` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+5. `selfhost/lower/src/lower/expr.ksn:619` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+6. `selfhost/lower/src/lower/expr.ksn:741` `bv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+7. `selfhost/lower/src/lower/expr.ksn:806` `let bv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+8. `selfhost/lower/src/lower/expr.ksn:986` `let mut cur = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+9. `selfhost/lower/src/lower/expr.ksn:2258` `slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+10. `selfhost/lower/src/lower/expr.ksn:2435` `let mut cur = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+11. `selfhost/lower/src/lower/expr.ksn:2560` `let bv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+12. `selfhost/lower/src/lower/loops.ksn:306` `let hv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+13. `selfhost/lower/src/lower/loops.ksn:374` `let hv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+14. `selfhost/lower/src/lower/opt.ksn:89` `let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+15. `selfhost/lower/src/lower/opt.ksn:298` `let v = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+16. `selfhost/lower/src/lower/opt.ksn:653` `let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+17. `selfhost/lower/src/lower/opt.ksn:716` `recv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+18. `selfhost/lower/src/lower/opt.ksn:718` `let slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+19. `selfhost/lower/src/lower/std_calls.ksn:350` `vs.push(lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize))?` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
+20. `selfhost/lower/src/lower/vec.ksn:76` `let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)` — handle stored +1 (0=none); sub(1) on 0 -> usize::MAX
 
 上位は、ハンドルを +1 して 0 を「無し」にする表現 (`get_val(..).wrapping_sub(1usize)`) と、`len`・`hi` の `wrapping_sub(1)` で、前段の `len > 0` 等の保証が 14 行より遠いか、不変条件として暗黙。0 のときは usize::MAX になり、後続の `get`/添字は範囲外で Option/panic になるが、値としては静かに誤る。
 
