@@ -6,10 +6,10 @@ effect_table = 2
 [[package]]
 name = "cmix"
 source = "path+../cmix"
-hash = "sha256:040cd448dfb8ce94bdaf0617c16ead3967b8938eeb9c8c666e6fddeb21d10122"
+hash = "sha256:751bf1d4ff4172e9989f521e6d54c0dab2a22084d034817475d079be6e709395"
 deps = []
 native_libs = ["cmix"]
-trusted = { link = { hash = "sha256:4193c3377423c765cb406adb1deeda8fc2a6adb56239660b27a8ceef3c17a91e" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:0bc31e0a413e3c6d1cf475cf3b8d7b8553179c8870a5752e2e82a3954a134921", modules = ["cmix"] } }
+trusted = { link = { hash = "sha256:4193c3377423c765cb406adb1deeda8fc2a6adb56239660b27a8ceef3c17a91e", reviewed_from = "sha256:dd2197dbe77dd495e8be759c35490b86cefc3331b4513a4e7bf2d8f5689bcace" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:0bc31e0a413e3c6d1cf475cf3b8d7b8553179c8870a5752e2e82a3954a134921", modules = ["cmix"], reviewed_from = "sha256:f14e9b66db88fdbfd4483449121b6d8a8d01d061a9158f01a69690be7ab789e0" } }
 full_power = { fns = [], why = ["unsafe", "link", "native"] }
 effects = { declared = [], parents = [], verified = [] }
 externs = [{ enforce = "process", fqn = "cmix.c_tag", link = "cmix:cmix_tag", panics = "never", symbol = "c_tag", uses = [] }]
@@ -20,4 +20,4 @@ sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "extern:cmix.c_tag"
-sig = 'extern cmix.c_tag(x: u64) -> u64 link "cmix:cmix_tag"'
+sig = 'extern cmix.c_tag(x: u64) -> u64 uses [] panics never link "cmix:cmix_tag"'

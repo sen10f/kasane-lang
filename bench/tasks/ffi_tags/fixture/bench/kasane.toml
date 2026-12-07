@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = 1
 
 [trusted]
-cmix = { link = { hash = "sha256:dd2197dbe77dd495e8be759c35490b86cefc3331b4513a4e7bf2d8f5689bcace" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:f14e9b66db88fdbfd4483449121b6d8a8d01d061a9158f01a69690be7ab789e0" } }
+cmix = { link = { hash = "sha256:4193c3377423c765cb406adb1deeda8fc2a6adb56239660b27a8ceef3c17a91e", reviewed_from = "sha256:dd2197dbe77dd495e8be759c35490b86cefc3331b4513a4e7bf2d8f5689bcace" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:0bc31e0a413e3c6d1cf475cf3b8d7b8553179c8870a5752e2e82a3954a134921", reviewed_from = "sha256:f14e9b66db88fdbfd4483449121b6d8a8d01d061a9158f01a69690be7ab789e0" } }
 
 [dependencies]
 cmix = { path = "../cmix" }

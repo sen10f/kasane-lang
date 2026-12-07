@@ -69,15 +69,15 @@ sig = "fn ui.platform.blank_event() -> std.display.Event uses [] panics never pu
 term = "total"
 [[package.api]]
 fqn = "ui.platform.clipboard_get"
-sig = "fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub"
+sig = "fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc, io.clipboard.read] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.clipboard_set"
-sig = "fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics never pub"
+sig = "fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [io.clipboard.write] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.cursor_set"
-sig = "fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics never pub"
+sig = "fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.modifiers_from"
@@ -85,15 +85,15 @@ sig = "fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] pa
 term = "total"
 [[package.api]]
 fqn = "ui.platform.poll_events"
-sig = "fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc] panics may pub"
+sig = "fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc, io.display] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_input_start"
-sig = "fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub"
+sig = "fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_input_stop"
-sig = "fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics never pub"
+sig = "fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_of"
@@ -105,15 +105,15 @@ sig = "fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Op
 term = "total"
 [[package.api]]
 fqn = "ui.platform.window_close"
-sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never pub"
+sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_create"
-sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics never pub"
+sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_display_scale"
-sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics never pub"
+sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_is_null"
@@ -163,35 +163,35 @@ type ui.render.GpuCtx linear pub
 end ui.render.GpuCtx"""
 [[package.api]]
 fqn = "ui.render.GpuCtx.begin"
-sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.close"
-sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.create"
-sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_glyphs"
-sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_rects"
-sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.finish"
-sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.png_write"
-sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs] panics never pub"
+sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs.write] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.readback"
-sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub"
+sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [io.display] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuError"
@@ -316,7 +316,7 @@ sig = "fn ui.render.mk_shadow(x: f32, y: f32, w: f32, h: f32, radius: f32, color
 term = "total"
 [[package.api]]
 fqn = "ui.render.render_checksum"
-sig = "fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [] panics may pub"
+sig = "fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [io.display] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.rgba"
@@ -377,11 +377,11 @@ sig = "fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], 
 term = "total"
 [[package.api]]
 fqn = "ui.text.line_height"
-sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub"
+sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.measure"
-sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs] panics may pub"
+sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs.read] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.measure_wrapped"
@@ -393,7 +393,7 @@ sig = "fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32,
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.shape_text"
-sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs] panics never pub"
+sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.zero_glyph"

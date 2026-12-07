@@ -609,6 +609,22 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
+/// 呼び先の効果変数 `E` が呼び出し元に漏れる E4001 は、呼び出し元が `E: uses` を宣言していないので
+/// `uses [E]` を書かない (書くと E4033 になるだけ)。
+#[test]
+fn ksn_fix_e4001_skips_undeclared_effect_variable() {
+    let src = "fn t.main() -> () uses [] panics never\n    let v = t.run::<u32>(1u32)\n    core.mem.drop(v)\nend t.main\n\n\
+               fn t.run[T, E: uses](x: T) -> T uses [E] panics never\n    x\nend t.run\n";
+    let t = Tmp::new_raw("fix_e4001_effvar", src);
+    let cout = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
+    run(&["fix", "--weaken"], &t.0);
+    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(fixed.contains("fn t.main() -> () uses [] panics never"), "{}", fixed);
+    let after = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(!codes(&after).iter().any(|c| c == "E4033"), "{}", after);
+}
+
 /// `panics never` の関数から `panics may` を呼ぶ呼び出し元の `panics never` を `panics may` にする (E4002。`ksn fix --weaken` のときだけ)。
 /// `pub` の関数はAPIを変えるので直さない。
 #[test]

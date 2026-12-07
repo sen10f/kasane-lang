@@ -776,6 +776,12 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             if (is_pub_header(text) && !weaken) || text.contains("impls core.ops.Drop") {
                 return vec![];
             }
+            // 呼び先の効果変数 (大文字の名前) は、呼び出し元が `E: uses` と宣言していなければ書くと E4033 になるだけ。
+            if eff.starts_with(|c: char| c.is_ascii_uppercase())
+                && !Regex::new(&format!(r"\b{}\s*:\s*uses\b", regex::escape(eff))).unwrap().is_match(text)
+            {
+                return vec![];
+            }
             let re = Regex::new(r"uses \[([^\]]*)\]").unwrap();
             // 関数自身の欄は行の最後の `uses [..]` (前のものは引数の関数型の欄)。
             let Some(m) = re.find_iter(text).last() else { return vec![] };
