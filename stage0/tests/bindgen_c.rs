@@ -103,7 +103,33 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
     Some(t)
 }
 
-/// 段 2a の EF10: bindgen の既定は extern に効果の葉を書かない (fix も埋めない) ので、影 (`KSN_2A=shadow`) で E4034 になる。
+/// 生成物の extern に、利用者が外の関数を確かめて書く効果の欄 (`uses [] panics never`) を書く (E4034 は fix が埋めない)。
+/// `.ksnh` と `.ksnl` の両方に書く (strip の関係 E9050 を保つ)。
+#[cfg(unix)]
+fn fill_fields(dir: &std::path::Path) {
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            fill_fields(&p);
+            continue;
+        }
+        if !matches!(p.extension().and_then(|x| x.to_str()), Some("ksnl") | Some("ksnh")) {
+            continue;
+        }
+        let s = fs::read_to_string(&p).unwrap();
+        let out: Vec<String> = s
+            .split('\n')
+            .map(|l| match (l.starts_with("extern "), l.rfind(" link \"")) {
+                (true, Some(k)) if !l[..k].rsplit(')').next().unwrap_or("").contains("panics") => format!("{} uses [] panics never{}", &l[..k], &l[k..]),
+                _ => l.to_string(),
+            })
+            .collect();
+        fs::write(&p, out.join("\n")).unwrap();
+    }
+}
+
+/// 段 2a の EF10: bindgen の既定は extern に効果の葉を書かない (fix も埋めない) ので、EF4 からは check が E4034 で止まる
+/// (前は影 `KSN_2A=shadow` でだけ数えた)。利用者が欄を書けば通る (下の試験は `fill_fields` で書く)。
 #[cfg(unix)]
 #[test]
 fn bindgen_c_externs_have_no_effect_field_and_are_e4034_in_shadow() {
@@ -115,11 +141,15 @@ fn bindgen_c_externs_have_no_effect_field_and_are_e4034_in_shadow() {
         head.ends_with("panics never") || head.ends_with("panics may")
     };
     assert!(ksnl.lines().filter(|l| l.starts_with("extern ")).all(|l| !field(l)), "{}", ksnl);
-    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
-    assert_eq!(o.status.code(), Some(0), "影は check を変えない: {}{}", text(&o.stdout), text(&o.stderr));
-    let err = text(&o.stderr);
-    let row = err.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some("sample.raw_sample_add")).unwrap_or_else(|| panic!("{}", err));
-    assert!(row.ends_with("\tE4034"), "{}", row);
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_ne!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).contains("E4034: extern sample.raw_sample_add"), "{}", text(&o.stdout));
+    // ksn fix は欄を埋めない。
+    run_with_env(&["fix"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert!(text(&run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout).contains("E4034"));
+    fill_fields(&t.0.join("src"));
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
 }
 
 #[cfg(unix)]
@@ -145,6 +175,7 @@ fn bindgen_c_generates_declarations_that_pass_check_and_fmt() {
     assert!(ksnh.contains("varargs"), "{}", ksnh);
     // .ksnh と .ksnl は strip の関係 (E9050) で、両方 ksn fmt の形 (E0020)
     assert_eq!(crate_ksnh_strip(&ksnh), ksnl);
+    fill_fields(&t.0.join("src"));
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check: {}{}", text(&c.stdout), text(&c.stderr));
     let f = run(&["fmt", "--check"], &t.0);
@@ -155,6 +186,7 @@ fn bindgen_c_generates_declarations_that_pass_check_and_fmt() {
 #[test]
 fn bindgen_c_calls_the_c_library_the_same_in_run_and_native() {
     let Some(t) = bindgen_pkg("bindgen_c_run") else { return };
+    fill_fields(&t.0.join("src"));
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "run: {}", text(&i.stderr));
     assert_eq!(text(&i.stdout), "bindgen_c ok\n", "{}", text(&i.stdout));
@@ -250,6 +282,7 @@ fn bindgen_c_standalone_minimal_env() {
     let ksnl = fs::read_to_string(t.0.join("src").join("t").join("c.ksnl")).unwrap();
     assert!(ksnl.contains("type t.c.MiniPoint layout c"), "{}", ksnl);
     assert!(ksnl.contains("const t.c.MINI_LIMIT: i32 = 42i32 pub"), "{}", ksnl);
+    fill_fields(&t.0.join("src"));
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check: {}{}", text(&c.stdout), text(&c.stderr));
 }

@@ -225,9 +225,10 @@ pub(crate) fn split_top(s: &str, sep: char) -> Vec<String> {
     let mut d = 0i32;
     let mut cur = String::new();
     for ch in s.chars() {
+        // `fn(u32) -> u32 uses [a, b]` の `->` の `>` は閉じカッコでない (数えると後ろの `[..]` の `,` で切れる)。
         if "[(<{".contains(ch) {
             d += 1;
-        } else if "])>}".contains(ch) {
+        } else if "])>}".contains(ch) && !(ch == '>' && cur.ends_with('-')) {
             d -= 1;
         }
         if ch == sep && d == 0 {

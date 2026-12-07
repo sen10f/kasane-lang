@@ -538,14 +538,8 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     }
     // E4035 (効果の決まらない呼び出し。EF17) は依存として読まれるパッケージで誤り、根のパッケージでは警告 (Q20・決定 15)。
     let root_files: std::collections::HashSet<&str> = l.pkg.sources.iter().map(|s| s.path.as_str()).collect();
-    // 段 2a の間、根の警告は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と比べる tests/check_diff.py を保つ。EF4 で既定に)。
-    // 出さないときは、その関数の決まらない呼び出しを除いた E4025 (EF17 の縮めた比較) も出さない (根では従来どおり関数ごと黙る)。
-    let hush: std::collections::HashSet<(String, String)> = if crate::rule2a::shadow() {
-        Default::default()
-    } else {
-        diags.iter().filter(|d| d.code == "E4035" && root_files.contains(d.file.as_str())).map(|d| (d.file.clone(), d.fqn.clone())).collect()
-    };
-    let mut diags: Vec<_> = diags.into_iter().filter(|d| !(matches!(d.code.as_str(), "E4035" | "E4025") && hush.contains(&(d.file.clone(), d.fqn.clone())))).collect();
+    // 根の警告は段 2a の EF4 で既定にした (前は影 `KSN_2A=shadow` でだけ出し、その関数の縮めた E4025 も伏せていた)。
+    let mut diags = diags;
     // 他の診断が無いときだけ、`const` / `static` の初期化式を評価して、評価中の panic を E4024 にする (4.1)。
     // 初期化式が状態を持つ static に触れる形 (E4026) は評価しない (評価の値が実行時の状態と違いうる)。
     // 根の E4035 は警告 (致命でない) なので数えない (影で出していても初期化式の検査を飛ばさない)。
@@ -569,6 +563,10 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
             continue;
         }
         let fatal = !(d.code == "E4035" && root_files.contains(d.file.as_str()));
+        // 根の E4035 は `ksn check` だけの警告 (決定 15)。run・test・build の出力には混ぜない。
+        if !fatal && !ROOT_WARN.load(std::sync::atomic::Ordering::Relaxed) {
+            continue;
+        }
         rep.items.push(Item {
             code: d.code,
             fatal,
@@ -1976,6 +1974,9 @@ fn dep_fn_power(root: &Path, targets: &[String]) -> Vec<String> {
     crate::unsafe_report::fn_summary(&ms, false).into_iter().map(|s| s.replacen("note: ", "note: dependency functions: ", 1)).collect()
 }
 
+/// 根のパッケージの E4035 (警告) を出すか。`ksn check` だけが立てる (段 2a の EF4。決定 15)。
+static ROOT_WARN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn cmd_check(json: bool) -> i32 {
     cmd_check_opts(json, false, false)
 }
@@ -1983,6 +1984,7 @@ fn cmd_check(json: bool) -> i32 {
 /// `ksn check [--native]`: `native` のとき、ネイティブに下ろせない形を非致命の警告 (W9040) で出す。
 /// `KSN_1B=d3` のときは `--native` によらず D3 の診断 (E9041・W9040) を出し、`allow` (`--allow-unlowerable`) は E9041 を W9040 に下げる。
 fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
+    ROOT_WARN.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut rep = Report::new(json);
     let bc_mode = std::env::var("KSN_BORROWCK").ok().or_else(|| std::env::args().find_map(|a| a.strip_prefix("--borrowck=").map(String::from))).unwrap_or_default();
     let kir_only = bc_mode == "kir-only";
@@ -1992,8 +1994,8 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     let mut approvals = None;
     let mut g4_off = None;
     let mut generic_note = None;
-    // EF11: 関数単位の全権の印は、段 2a の間は影 (`KSN_2A=shadow`) でだけ出す (既定の check の出力を段 1a と同じに保つ。EF4 で既定に)。
-    let fn_power = crate::rule2a::shadow();
+    // EF11: 関数単位の全権の印 (段 2a の EF4 で既定にした。前は影 `KSN_2A=shadow` でだけ出していた)。
+    let fn_power = true;
     let mut fn_notes = vec![];
     if fn_power {
         crate::leaves_v2::graph_begin();
@@ -2457,39 +2459,53 @@ fn cmd_fix(weaken: bool) -> i32 {
                 by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
+        // 親の名前 (E4032) の直し (親の下の葉に置き換える) は、ほかの直しが無くなった回にだけ当てる。関数の見出しでは
+        // E4025 の直しが本体の葉ちょうどに書き換えるので、そちらを先にする (段 2a の EF4)。
+        let mut parents: Vec<crate::fixes::Fix> = vec![];
         for it in &rep.items {
             if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken && crate::rule1b::rule_on("noweaken")) {
                 continue;
             }
             for f in &it.fix {
-                by_file.entry(f.file.clone()).or_default().push(f.clone());
+                if it.code == "E4032" {
+                    parents.push(f.clone());
+                } else {
+                    by_file.entry(f.file.clone()).or_default().push(f.clone());
+                }
             }
         }
-        if by_file.is_empty() {
-            break;
-        }
-        let mut applied = 0;
-        for (file, fixes) in by_file {
-            let text = fs::read_to_string(&file).unwrap_or_default();
-            let (new, n) = crate::fixes::apply(&text, &fixes);
-            if n > 0 && new != text {
-                fs::write(&file, new).unwrap();
-                applied += n;
+        let apply_all = |by_file: HashMap<String, Vec<crate::fixes::Fix>>| {
+            let mut applied = 0;
+            for (file, fixes) in by_file {
+                let text = fs::read_to_string(&file).unwrap_or_default();
+                let (new, n) = crate::fixes::apply(&text, &fixes);
+                if n > 0 && new != text {
+                    fs::write(&file, new).unwrap();
+                    applied += n;
+                }
             }
+            applied
+        };
+        let mut applied = apply_all(by_file);
+        // ほかの直しが何も変えなかった回 (直しが無い回を含む) にも、親の名前の直しを当てる。
+        if applied == 0 && !parents.is_empty() {
+            let mut by_file: HashMap<String, Vec<crate::fixes::Fix>> = HashMap::new();
+            for f in parents {
+                by_file.entry(f.file.clone()).or_default().push(f);
+            }
+            applied = apply_all(by_file);
         }
         if applied == 0 {
             break;
         }
         total += applied;
     }
-    // EF9 (A8): `Fn*` 境界の効果実引数の省略を明示の `EF`・`PF` に書き出す (surface_fix::fn_bound_effects)。判定を変えない
-    // ように、ほかの直しを当て終えた後の検査で E4010 (再帰の `stack` の要求) の出た関数は書き換えない。検査が本体まで
-    // 進まない (読めないファイルがあって Program が無い) と E4010 の有無が分からないので、何も書き換えない (fail-closed)。
+    // EF9 (A8): `Fn*` 境界の効果実引数の省略を明示の `EF`・`PF` に書き出す (surface_fix::fn_bound_effects)。再帰の `stack` の
+    // 判定は `Fn*` 境界の `PF` を読み替えた `P$F` と同じに数える (段 2a の EF4) ので、書き出しで判定は変わらない。
     if std::env::var("KSN_FIX_ONLY").map_or(true, |o| o.split(',').any(|x| x.trim() == "E4036")) {
         if let Ok(root) = find_root() {
-            let mut rep = Report::new(false);
-            if let Ok((_, Some(_), _)) = full_check(&root, &mut rep, false) {
-                let skip: std::collections::HashSet<String> = rep.items.iter().filter(|i| i.code == "E4010").filter_map(|i| i.fqn.clone()).collect();
+            {
+                let skip: std::collections::HashSet<String> = Default::default();
                 let mut files: Vec<PathBuf> = vec![];
                 collect_fmt_files(&Path::new(&root).join("src"), &mut files);
                 files.retain(|f| f.extension().map_or(false, |e| e == "ksnl"));

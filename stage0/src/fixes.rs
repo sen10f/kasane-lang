@@ -617,12 +617,33 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let b1c = char_idx(text, close + 1);
             vec![span(file, line, text, b0c, b1c, format!(" {{ {} }}", inner.trim()))]
         }
+        // 効果の親の名前 (E4032): 関数の見出しなら E4025 の直し (本体の葉) が先に当たる (cli.rs の cmd_fix が E4032 を後回しに
+        // する)。残った所 (本体の決まらない関数・型の位置) は、親の下の葉 (文面の最後の `..`) に置き換える。同じ能力を細かく
+        // 書くだけなので広げではない (stage2-steps.md 0.2 の 1)。
+        "E4032" | "E4033" => {
+            let Some(text) = get(line) else { return vec![] };
+            let re = Regex::new(r"effect `([^`]+)`").unwrap();
+            let Some(name) = re.captures(msg).map(|c| c[1].to_string()) else { return vec![] };
+            let want = if code == "E4032" {
+                msg.rsplit_once("otherwise `").and_then(|(_, r)| r.strip_suffix('`')).map(String::from)
+            } else {
+                msg.split_once("did you mean `").and_then(|(_, r)| r.split_once('`')).map(|(x, _)| x.to_string())
+            };
+            let Some(want) = want else { return vec![] };
+            let bf = text.char_indices().nth(col.saturating_sub(1)).map_or(text.len(), |x| x.0);
+            let bt = bf + name.len();
+            if text.get(bf..bt) != Some(name.as_str()) {
+                return vec![];
+            }
+            vec![span(file, line, text, bf, bt, want)]
+        }
         "E4025" | "E4020" => {
             let Some(text) = get(line) else { return vec![] };
             let Some(want) = msg.rsplit_once("write `").and_then(|(_, r)| r.strip_suffix('`')) else { return vec![] };
             if code == "E4025" {
+                // 関数自身の欄は行の最後の `uses [..] panics ..` (前のものは引数・戻り値の関数型の欄)。
                 let re = Regex::new(r"uses \[[^\]]*\] panics [A-Za-z]+").unwrap();
-                let Some(m) = re.find(text) else { return vec![] };
+                let Some(m) = re.find_iter(text).last() else { return vec![] };
                 return vec![span(file, line, text, m.start(), m.end(), want.to_string())];
             }
             // 省略: `stack` / `impls` / `pub` の前 (無ければ行末) に ` uses [..] panics ..` を足す。
@@ -723,7 +744,8 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
                 return vec![];
             }
             let re = Regex::new(r"uses \[([^\]]*)\]").unwrap();
-            let Some(m) = re.find(text) else { return vec![] };
+            // 関数自身の欄は行の最後の `uses [..]` (前のものは引数の関数型の欄)。
+            let Some(m) = re.find_iter(text).last() else { return vec![] };
             let mut effs: Vec<&str> = m.as_str()[6..].trim_end_matches(']').split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
             if effs.iter().any(|&e| e == eff) {
                 return vec![];
@@ -744,7 +766,7 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
                 return vec![];
             }
             let re = Regex::new(r"\bpanics never\b").unwrap();
-            let Some(m) = re.find(text) else { return vec![] };
+            let Some(m) = re.find_iter(text).last() else { return vec![] };
             let b0 = char_idx(text, m.start());
             let b1 = char_idx(text, m.end());
             vec![span(file, h, text, b0, b1, "panics may".to_string())]

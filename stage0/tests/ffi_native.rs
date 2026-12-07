@@ -411,7 +411,7 @@ fn callback_with_struct_by_value_matches_native_on_x86_64() {
     y: i32
 end t.Pair
 
-extern t.run_cb(p: t.Pair, f: fn(t.Pair, *mut t.Pair) -> () uses [] panics never, u: *mut t.Pair) -> () link "LIBPATH:run_cb"
+extern t.run_cb(p: t.Pair, f: fn(t.Pair, *mut t.Pair) -> () uses [] panics never, u: *mut t.Pair) -> () uses [] panics never link "LIBPATH:run_cb"
 
 fn t.collect(p: t.Pair, u: *mut t.Pair) -> () uses [] panics never
     unsafe "callback" "accumulate through the user pointer" {
@@ -491,7 +491,7 @@ fn callback_24_byte_struct_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24(p: t.S24, f: fn(t.S24, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24"
+extern t.run_cb24(p: t.S24, f: fn(t.S24, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24"
 
 fn t.cb24(p: t.S24, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "24 byte struct" {
@@ -567,7 +567,7 @@ fn callback_32_byte_struct_matches_native_on_x86_64() {
     e: i64
 end t.S32
 
-extern t.run_cb32(p: t.S32, f: fn(t.S32, *mut t.S32) -> () uses [] panics never, u: *mut t.S32) -> () link "LIBPATH:run_cb32"
+extern t.run_cb32(p: t.S32, f: fn(t.S32, *mut t.S32) -> () uses [] panics never, u: *mut t.S32) -> () uses [] panics never link "LIBPATH:run_cb32"
 
 fn t.cb32(p: t.S32, u: *mut t.S32) -> () uses [] panics never
     unsafe "callback" "32 byte struct" {
@@ -645,7 +645,7 @@ fn callback_memory_struct_then_register_args_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24i(p: t.S24, extra: i64, f: fn(t.S24, i64, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24i"
+extern t.run_cb24i(p: t.S24, extra: i64, f: fn(t.S24, i64, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24i"
 
 fn t.cb24i(p: t.S24, extra: i64, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "memory struct then register args" {
@@ -717,7 +717,7 @@ fn callback_return_24_byte_struct_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24ret(p: t.S24, f: fn(t.S24) -> t.S24 uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24ret"
+extern t.run_cb24ret(p: t.S24, f: fn(t.S24) -> t.S24 uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24ret"
 
 fn t.cb24ret(p: t.S24) -> t.S24 uses [] panics never
     unsafe "callback" "return 24 byte struct" {
@@ -808,8 +808,8 @@ uint8_t c_read(const uint8_t *p, int n) { return p[n - 1]; }
         .expect("spawn cc");
     assert!(o.status.success(), "cc: {}", text(&o.stderr));
     let src = format!(
-        r#"extern t.c_read(p: *const u8, n: i32) -> u8 link "{}:c_read"
-extern t.c_write(p: *mut u8, n: i32) -> () link "{}:c_write"
+        r#"extern t.c_read(p: *const u8, n: i32) -> u8 uses [] panics never link "{}:c_read"
+extern t.c_write(p: *mut u8, n: i32) -> () uses [] panics never link "{}:c_write"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let mut buf = [0u8; 16]

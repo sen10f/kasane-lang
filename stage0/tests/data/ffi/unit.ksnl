@@ -3,7 +3,7 @@ type t.Small layout c derive [Clone, Copy]
     b: i32
 end t.Small
 
-extern t.small_add(a: t.Small, b: t.Small) -> t.Small link "LIB:small_add"
+extern t.small_add(a: t.Small, b: t.Small) -> t.Small uses [] panics never link "LIB:small_add"
 
 fn t.add(a: t.Small, b: t.Small) -> t.Small uses [] panics never
     unsafe "ffi" "add two structs in C" {

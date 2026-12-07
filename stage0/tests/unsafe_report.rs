@@ -22,7 +22,7 @@ end pl.Cell
 
 impl core.marker.Send for pl.Cell
 
-extern pl.getpid() -> i32 link \"c:getpid\"
+extern pl.getpid() -> i32 uses [] panics never link \"c:getpid\"
 
 fn pl.pid() -> i32 uses [] panics never pub
     unsafe \"pid\" \"getpid has no preconditions\" {

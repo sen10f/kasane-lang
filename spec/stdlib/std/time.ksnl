@@ -1,4 +1,4 @@
-fn std.time.SystemTime.now() -> std.time.SystemTime uses [time] panics never pub
+fn std.time.SystemTime.now() -> std.time.SystemTime uses [time.wall] panics never pub
     std.time.SystemTime {
         nanos: std.time.system_nanos()
     }

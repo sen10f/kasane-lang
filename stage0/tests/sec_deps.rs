@@ -92,7 +92,7 @@ fn s1_dependency_bodies_are_checked_from_the_root() {
     two(
         &w,
         "fn a.main() -> i32 uses [] panics never\n    let n = dep.pid()\n    core.mem.drop(dep.pure(1u32))\n    n\nend a.main\n",
-        "extern dep.getpid() -> i32 link \"c:getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
+        "extern dep.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
     );
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
@@ -117,7 +117,7 @@ modules = [\"dep.raw\"]
 
 [dependencies]
 ";
-const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 uses [] panics never link \"c:getpid\"
 
 fn dep.raw.pid() -> i32 uses [] panics never pub
     unsafe \"pid\" \"call libc\" {
@@ -309,7 +309,7 @@ fn s1_dependency_cannot_grant_unsafe_to_the_roots_modules() {
     let w = Work::new("s1grant");
     two(
         &w,
-        "extern a.getpid() -> i32 link \"c:getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
+        "extern a.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
         "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n",
     );
     w.put("dep/kasane.toml", &format!("{}\n[unsafe]\nmodules = [\"a\"]\n", DEP_TOML.trim_end_matches('\n')));
@@ -356,7 +356,7 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
+    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
     w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
@@ -708,7 +708,9 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    assert!(out.contains("via full power: a via dep") && !out.contains("process.spawn") && !out.contains("reach full-power"), "既定の check は段 1a と同じ: {}", out);
+    // 段 2a の EF4 で関数単位の印の note を既定にした (前は影でだけ)。
+    assert!(out.contains("via full power: a via dep") && out.contains("note: full power through process.spawn (it can start any program): a.main
+"), "{}", out);
     let shadow = |args: &[&str]| {
         let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
         String::from_utf8_lossy(&o.stdout).to_string()

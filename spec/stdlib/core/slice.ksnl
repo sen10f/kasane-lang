@@ -305,7 +305,7 @@ fn core.slice.swap_s[T](s: &mut [T], i: usize, j: usize) -> () uses [] panics ne
     }
 end core.slice.swap_s
 
-fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses, P: panics](s: &mut [T], f: &F, a: usize, m: usize, b: usize) -> () uses [E] panics P
+fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses, P: panics](s: &mut [T], f: &F, a: usize, m: usize, b: usize) -> () uses [E] panics P stack 4096
     if a >= m || m >= b {
         return
     }

@@ -18,11 +18,11 @@ type t.Vec2 layout c derive [Clone, Copy]
     y: f32
 end t.Vec2
 
-extern t.arr3_make(x: i32) -> t.Arr3 link "LIB:arr3_make"
+extern t.arr3_make(x: i32) -> t.Arr3 uses [] panics never link "LIB:arr3_make"
 
-extern t.arr3_sum(a: t.Arr3) -> i32 link "LIB:arr3_sum"
+extern t.arr3_sum(a: t.Arr3) -> i32 uses [] panics never link "LIB:arr3_sum"
 
-extern t.deep_sum(d: t.Deep) -> f64 link "LIB:deep_sum"
+extern t.deep_sum(d: t.Deep) -> f64 uses [] panics never link "LIB:deep_sum"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "ffi" "array in a struct, returned" {

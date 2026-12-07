@@ -171,7 +171,7 @@ fn large_struct_by_value_extern_compiles_on_windows() {
     c: i32
 end t.Big
 
-extern t.big_id(a: t.Big) -> t.Big link \"msvcrt.dll:big_id\"
+extern t.big_id(a: t.Big) -> t.Big uses [] panics never link \"msvcrt.dll:big_id\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let s = unsafe \"ffi\" \"big\" {
@@ -204,7 +204,7 @@ fn dynamic_load_of_a_dll_symbol_works_on_windows() {
         return;
     }
     // `link "lib.dll:名前"` は LoadLibraryA / GetProcAddress で引く。msvcrt の `abs` を呼ぶ。
-    let src = "extern t.c_abs(x: i32) -> i32 link \"msvcrt.dll:abs\"
+    let src = "extern t.c_abs(x: i32) -> i32 uses [] panics never link \"msvcrt.dll:abs\"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let v = unsafe \"ffi\" \"abs\" {

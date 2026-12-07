@@ -1,4 +1,4 @@
-extern t.run_once(f: fn() -> () uses [] panics never) -> () link "LIB:run_once"
+extern t.run_once(f: fn() -> () uses [] panics never) -> () uses [] panics never link "LIB:run_once"
 
 fn t.deep(n: u64) -> u64 uses [] panics never stack 1_000_000
     if n == 0u64 {

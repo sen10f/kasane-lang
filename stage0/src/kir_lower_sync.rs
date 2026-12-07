@@ -750,7 +750,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let u = b.emit(Ty::U64, Op::Conv { src: Ty::I64, a: t });
         b.term(Term::Ret(u));
         let mut f = b.build(MONO, &[], Ty::U64);
-        f.uses = vec![crate::effects::TIME.to_string()];
+        f.uses = vec![crate::effects::TIME_MONO.to_string()];
         ok.push((f, BTreeSet::new()));
     }
     if want_sleep {
@@ -770,7 +770,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         let mut f = b.build(SLEEP, &[], Ty::Unit);
-        f.uses = vec![crate::effects::THREAD.to_string(), crate::effects::TIME.to_string()];
+        f.uses = vec![crate::effects::TIME_MONO.to_string()];
         ok.push((f, BTreeSet::from([MONO.to_string()])));
     }
 }

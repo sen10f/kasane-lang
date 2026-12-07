@@ -14,15 +14,15 @@ type t.Small layout c derive [Clone, Copy]
     b: i32
 end t.Small
 
-extern t.apply_dbl(f: fn(f64, f32, i32) -> f64 uses [] panics never, a: f64, b: f32, c: i32) -> f64 link "LIB:apply_dbl"
+extern t.apply_dbl(f: fn(f64, f32, i32) -> f64 uses [] panics never, a: f64, b: f32, c: i32) -> f64 uses [] panics never link "LIB:apply_dbl"
 
-extern t.many(a: i64, b: i32, c: f64, d: f32, e: i64, f: i32, g: f64, h: i64, i: i64, j: f64, k: i32, l: f32, m: f64, n: f64, o: f64, p: f64, q: f64, r: f64) -> f64 link "LIB:many"
+extern t.many(a: i64, b: i32, c: f64, d: f32, e: i64, f: i32, g: f64, h: i64, i: i64, j: f64, k: i32, l: f32, m: f64, n: f64, o: f64, p: f64, q: f64, r: f64) -> f64 uses [] panics never link "LIB:many"
 
-extern t.run_ticks(n: i32, f: fn(i32, *mut t.Acc) -> () uses [] panics never, user: *mut t.Acc) -> () link "LIB:run_ticks"
+extern t.run_ticks(n: i32, f: fn(i32, *mut t.Acc) -> () uses [] panics never, user: *mut t.Acc) -> () uses [] panics never link "LIB:run_ticks"
 
-extern t.spill(a: i64, b: i64, c: i64, d: i64, e: i64, s: t.Small, f: i64) -> i64 link "LIB:spill"
+extern t.spill(a: i64, b: i64, c: i64, d: i64, e: i64, s: t.Small, f: i64) -> i64 uses [] panics never link "LIB:spill"
 
-extern t.spill_big(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, big: t.Big, g: i64) -> i64 link "LIB:spill_big"
+extern t.spill_big(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, big: t.Big, g: i64) -> i64 uses [] panics never link "LIB:spill_big"
 
 fn t.dbl(a: f64, _b: f32, _c: i32) -> f64 uses [] panics never
     a

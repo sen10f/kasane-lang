@@ -208,7 +208,7 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
 }
 
 /// `pub` の無い extern。link 名を替えると呼ぶ C の関数が替わる。
-const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 link \"c:abs\"\n";
+const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 uses [] panics never link \"c:abs\"\n";
 
 #[test]
 fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {

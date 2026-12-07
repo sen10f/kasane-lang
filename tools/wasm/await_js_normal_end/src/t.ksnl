@@ -1,4 +1,4 @@
-extern t.raw_timer_start(ms: i32) -> u32 link "env:ksn_timer_start"
+extern t.raw_timer_start(ms: i32) -> u32 uses [] panics never link "env:ksn_timer_start"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
     std.task.block_on(fn() -> () capture [] {

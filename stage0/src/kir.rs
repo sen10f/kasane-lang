@@ -4614,7 +4614,8 @@ end t.bad
 
     #[test]
     fn write_reads_back_and_needs_io_console() {
-        // `write fd, data` は読み直せ、`uses [io.console]` の関数だけが持てる (設計_KIR.md 12.2)。
+        // `write fd, data` は読み直せ、取っ手の操作 (io.handle。io.console.* などの io の葉が覆う) を持つ関数だけが持てる
+        // (設計_KIR.md 12.2、段 2a の EF4 で版 2)。
         let src = |uses: &str| {
             format!(
                 "kir 1
@@ -4635,11 +4636,11 @@ end t.w
 "
             )
         };
-        let m = parse_module(&src("io.console")).expect("読める");
+        let m = parse_module(&src("io.console.out")).expect("読める");
         assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
-        assert_eq!(print_module(&m), src("io.console"));
+        assert_eq!(print_module(&m), src("io.console.out"));
         let bad = verify_module(&parse_module(&src("")).expect("読める"));
-        assert!(bad.iter().any(|(_, msg)| msg.contains("write は uses [io.console]")), "{:?}", bad);
+        assert!(bad.iter().any(|(_, msg)| msg.contains("は uses [io.handle] の関数だけ")), "{:?}", bad);
     }
 
     /// 段 2a の EF12: 総称の pub の関数の宣言 (`decl`) とインスタンスの実引数 (`inst`) は読み直せ、各インスタンスは宣言に実引数を

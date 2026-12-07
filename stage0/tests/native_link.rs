@@ -17,7 +17,7 @@ const ADD_C: &str = r#"int add3(int x) { return x + 3; }
 int ext_val(void) { return 21; }
 "#;
 
-const ADD_SRC: &str = r#"extern t.add3(x: i32) -> i32 link "add:add3"
+const ADD_SRC: &str = r#"extern t.add3(x: i32) -> i32 uses [] panics never link "add:add3"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "libc" "static archive" {
@@ -29,7 +29,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-const EXT_SRC: &str = r#"extern t.ext_val() -> i32 link "ext:ext_val"
+const EXT_SRC: &str = r#"extern t.ext_val() -> i32 uses [] panics never link "ext:ext_val"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let a = unsafe "libc" "dynamic library" {
@@ -425,7 +425,7 @@ fn t7_link_names_are_scoped_to_the_declaring_package() {
     let path = f.app.join("kasane.toml");
     let toml = fs::read_to_string(&path).unwrap().replacen("[trusted]", "[unsafe]\nmodules = [\"app\"]\n\n[trusted]", 1);
     fs::write(&path, toml).unwrap();
-    let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
+    let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 uses [] panics never link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
     write(&f.app.join("src/app.ksnl"), &src("ext:abs"));
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));

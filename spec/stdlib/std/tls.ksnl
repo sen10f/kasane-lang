@@ -33,9 +33,9 @@ end std.tls.TlsStream
 
 extern std.tls.c_err_get_error() -> u64 uses [] panics never link "libcrypto.so.3:ERR_get_error"
 
-extern std.tls.c_ssl_accept(ssl: *mut u8) -> i32 uses [] panics never link "libssl.so.3:SSL_accept"
+extern std.tls.c_ssl_accept(ssl: *mut u8) -> i32 uses [io.handle] panics never link "libssl.so.3:SSL_accept"
 
-extern std.tls.c_ssl_connect(ssl: *mut u8) -> i32 uses [] panics never link "libssl.so.3:SSL_connect"
+extern std.tls.c_ssl_connect(ssl: *mut u8) -> i32 uses [io.handle] panics never link "libssl.so.3:SSL_connect"
 
 extern std.tls.c_ssl_ctrl(ssl: *mut u8, cmd: i32, larg: i64, parg: *const u8) -> i64 uses [] panics never link "libssl.so.3:SSL_ctrl"
 
@@ -47,15 +47,15 @@ extern std.tls.c_ssl_ctx_free(ctx: *mut u8) -> () uses [] panics never link "lib
 
 extern std.tls.c_ssl_ctx_load_system_ca(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 uses [] panics never link "libssl.so.3:SSL_CTX_load_verify_locations"
 
-extern std.tls.c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_load_verify_locations"
+extern std.tls.c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 uses [io.fs.read] panics never link "libssl.so.3:SSL_CTX_load_verify_locations"
 
 extern std.tls.c_ssl_ctx_new(method: *const u8) -> *mut u8 uses [] panics never link "libssl.so.3:SSL_CTX_new"
 
 extern std.tls.c_ssl_ctx_set_verify(ctx: *mut u8, mode: i32, callback: *mut u8) -> () uses [] panics never link "libssl.so.3:SSL_CTX_set_verify"
 
-extern std.tls.c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_use_certificate_chain_file"
+extern std.tls.c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32 uses [io.fs.read] panics never link "libssl.so.3:SSL_CTX_use_certificate_chain_file"
 
-extern std.tls.c_ssl_ctx_use_private_key_file(ctx: *mut u8, file: *const u8, kind: i32) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_use_PrivateKey_file"
+extern std.tls.c_ssl_ctx_use_private_key_file(ctx: *mut u8, file: *const u8, kind: i32) -> i32 uses [io.fs.read] panics never link "libssl.so.3:SSL_CTX_use_PrivateKey_file"
 
 extern std.tls.c_ssl_free(ssl: *mut u8) -> () uses [] panics never link "libssl.so.3:SSL_free"
 
@@ -65,21 +65,21 @@ extern std.tls.c_ssl_get_verify_result(ssl: *mut u8) -> i64 uses [] panics never
 
 extern std.tls.c_ssl_new(ctx: *mut u8) -> *mut u8 uses [] panics never link "libssl.so.3:SSL_new"
 
-extern std.tls.c_ssl_read(ssl: *mut u8, buffer: *mut u8, num: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_read"
+extern std.tls.c_ssl_read(ssl: *mut u8, buffer: *mut u8, num: i32) -> i32 uses [io.handle] panics never link "libssl.so.3:SSL_read"
 
 extern std.tls.c_ssl_set1_host(ssl: *mut u8, host: *const u8) -> i32 uses [] panics never link "libssl.so.3:SSL_set1_host"
 
 extern std.tls.c_ssl_set_fd(ssl: *mut u8, fd: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_set_fd"
 
-extern std.tls.c_ssl_shutdown(ssl: *mut u8) -> i32 uses [io.net] panics never link "libssl.so.3:SSL_shutdown"
+extern std.tls.c_ssl_shutdown(ssl: *mut u8) -> i32 uses [io.handle] panics never link "libssl.so.3:SSL_shutdown"
 
-extern std.tls.c_ssl_write(ssl: *mut u8, buffer: *const u8, num: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_write"
+extern std.tls.c_ssl_write(ssl: *mut u8, buffer: *const u8, num: i32) -> i32 uses [io.handle] panics never link "libssl.so.3:SSL_write"
 
 extern std.tls.c_tls_client_method() -> *const u8 uses [] panics never link "libssl.so.3:TLS_client_method"
 
 extern std.tls.c_tls_server_method() -> *const u8 uses [] panics never link "libssl.so.3:TLS_server_method"
 
-fn std.tls.TlsAcceptor.accept(self: &std.tls.TlsAcceptor, tcp: std.net.TcpStream) -> Result<std.tls.TlsStream, std.tls.Error> uses [io.net] panics never pub
+fn std.tls.TlsAcceptor.accept(self: &std.tls.TlsAcceptor, tcp: std.net.TcpStream) -> Result<std.tls.TlsStream, std.tls.Error> uses [io.handle] panics never pub
     let fd = tcp.fd()
     let ssl = std.tls.new_session(self.ctx)
     if std.tls.is_null(ssl) {
@@ -108,7 +108,7 @@ fn std.tls.TlsAcceptor.close(self: std.tls.TlsAcceptor) -> () uses [] panics nev
     std.tls.free_ctx(ctx)
 end std.tls.TlsAcceptor.close
 
-fn std.tls.TlsAcceptor.load(cert_file: &str, key_file: &str) -> Result<std.tls.TlsAcceptor, std.tls.Error> uses [alloc, io.fs] panics never pub
+fn std.tls.TlsAcceptor.load(cert_file: &str, key_file: &str) -> Result<std.tls.TlsAcceptor, std.tls.Error> uses [alloc, io.fs.read] panics never pub
     let cert = std.tls.c_string(cert_file)?
     let key = std.tls.c_string(key_file)?
     let ctx = std.tls.new_ctx(std.tls.server_method())
@@ -132,7 +132,7 @@ fn std.tls.TlsAcceptor.load(cert_file: &str, key_file: &str) -> Result<std.tls.T
     })
 end std.tls.TlsAcceptor.load
 
-fn std.tls.TlsStream.close(self: std.tls.TlsStream) -> Result<(), std.net.Error> uses [io.net] panics never pub
+fn std.tls.TlsStream.close(self: std.tls.TlsStream) -> Result<(), std.net.Error> uses [io.handle] panics never pub
     let std.tls.TlsStream {
         ssl: ssl
         tcp: tcp
@@ -141,13 +141,13 @@ fn std.tls.TlsStream.close(self: std.tls.TlsStream) -> Result<(), std.net.Error>
     tcp.close()
 end std.tls.TlsStream.close
 
-impl std.io.Write<[io.net]> for std.tls.TlsStream
-fn std.tls.TlsStream.flush(self: &mut std.tls.TlsStream) -> Result<(), std.io.Error> uses [io.net] panics never impls std.io.Write<[io.net]>
+impl std.io.Write<[io.handle]> for std.tls.TlsStream
+fn std.tls.TlsStream.flush(self: &mut std.tls.TlsStream) -> Result<(), std.io.Error> uses [io.handle] panics never impls std.io.Write<[io.handle]>
     Ok(())
 end std.tls.TlsStream.flush
 
-impl std.io.Read<[io.net]> for std.tls.TlsStream
-fn std.tls.TlsStream.read(self: &mut std.tls.TlsStream, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net] panics never impls std.io.Read<[io.net]>
+impl std.io.Read<[io.handle]> for std.tls.TlsStream
+fn std.tls.TlsStream.read(self: &mut std.tls.TlsStream, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never impls std.io.Read<[io.handle]>
     let want = std.tls.chunk_len(buffer.len())
     let got = std.tls.ssl_read(self.ssl, buffer, want)
     if got > 0i32 {
@@ -163,7 +163,7 @@ fn std.tls.TlsStream.read(self: &mut std.tls.TlsStream, buffer: &mut [u8]) -> Re
     Err(std.tls.io_failure(code))
 end std.tls.TlsStream.read
 
-fn std.tls.TlsStream.write(self: &mut std.tls.TlsStream, buffer: &[u8]) -> Result<usize, std.io.Error> uses [io.net] panics never impls std.io.Write<[io.net]>
+fn std.tls.TlsStream.write(self: &mut std.tls.TlsStream, buffer: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never impls std.io.Write<[io.handle]>
     let want = std.tls.chunk_len(buffer.len())
     let put = std.tls.ssl_write(self.ssl, buffer, want)
     if put > 0i32 {
@@ -175,7 +175,7 @@ fn std.tls.TlsStream.write(self: &mut std.tls.TlsStream, buffer: &[u8]) -> Resul
     Err(std.tls.io_failure(std.tls.failure_code(self.ssl, put)))
 end std.tls.TlsStream.write
 
-fn std.tls.accept_session(ssl: *mut u8) -> i32 uses [] panics never
+fn std.tls.accept_session(ssl: *mut u8) -> i32 uses [io.handle] panics never
     unsafe "tls" "SSL_accept runs the server handshake on the session's socket" {
         std.tls.c_ssl_accept(ssl)
     }
@@ -227,17 +227,28 @@ fn std.tls.client_method() -> *const u8 uses [] panics never
     }
 end std.tls.client_method
 
-fn std.tls.connect(address: &str, host: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs, io.net] panics never pub
-    std.tls.connect_with(address, host, "")
+fn std.tls.connect(address: &str, host: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.net.connect] panics never pub
+    let host_name = std.tls.c_string(host)?
+    let tcp = std.net.connect(address)?
+    let ctx = std.tls.new_ctx(std.tls.client_method())
+    if std.tls.is_null(ctx) {
+        return std.tls.refuse(tcp, std.tls.Error.Ssl(0i32))
+    }
+    std.tls.set_verify(ctx)
+    if std.tls.ctx_default_ca(ctx) != 1i32 {
+        std.tls.free_ctx(ctx)
+        return std.tls.refuse(tcp, std.tls.Error.Load(0u64))
+    }
+    std.tls.finish_client(tcp, ctx, host_name.as_slice())
 end std.tls.connect
 
-fn std.tls.connect_session(ssl: *mut u8) -> i32 uses [] panics never
+fn std.tls.connect_session(ssl: *mut u8) -> i32 uses [io.handle] panics never
     unsafe "tls" "SSL_connect runs the client handshake on the session's socket" {
         std.tls.c_ssl_connect(ssl)
     }
 end std.tls.connect_session
 
-fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs, io.net] panics never pub
+fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs.read, io.net.connect] panics never pub
     let host_name = std.tls.c_string(host)?
     let ca_path = std.tls.c_string(ca_file)?
     let tcp = std.net.connect(address)?
@@ -256,26 +267,7 @@ fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.
         std.tls.free_ctx(ctx)
         return std.tls.refuse(tcp, failed)
     }
-    let ssl = std.tls.new_session(ctx)
-    std.tls.free_ctx(ctx)
-    if std.tls.is_null(ssl) {
-        return std.tls.refuse(tcp, std.tls.Error.Ssl(0i32))
-    }
-    let bound = std.tls.bind_host(ssl, host_name.as_slice())
-    if bound != 1i32 || std.tls.set_fd(ssl, tcp.fd()) != 1i32 {
-        std.tls.free_session(ssl)
-        return std.tls.refuse(tcp, std.tls.Error.Ssl(0i32))
-    }
-    let ret = std.tls.connect_session(ssl)
-    if ret != 1i32 {
-        let failed = std.tls.handshake_failure(ssl, ret)
-        std.tls.free_session(ssl)
-        return std.tls.refuse(tcp, failed)
-    }
-    Ok(std.tls.TlsStream {
-        ssl: ssl
-        tcp: tcp
-    })
+    std.tls.finish_client(tcp, ctx, host_name.as_slice())
 end std.tls.connect_with
 
 fn std.tls.ctx_check_key(ctx: *mut u8) -> i32 uses [] panics never
@@ -303,7 +295,7 @@ fn std.tls.ctx_default_ca(ctx: *mut u8) -> i32 uses [] panics never
     0i32
 end std.tls.ctx_default_ca
 
-fn std.tls.ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics never
+fn std.tls.ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs.read] panics never
     let path = std.tls.byte_ptr(file)
     unsafe "tls" "SSL_CTX_load_verify_locations reads the PEM file at the NUL-ended path" {
         std.tls.c_ssl_ctx_load_verify_locations(ctx, path, core.ptr.null_mut())
@@ -324,14 +316,14 @@ fn std.tls.ctx_system_ca(ctx: *mut u8, path: &str) -> bool uses [] panics never
     false
 end std.tls.ctx_system_ca
 
-fn std.tls.ctx_use_cert(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics never
+fn std.tls.ctx_use_cert(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs.read] panics never
     let path = std.tls.byte_ptr(file)
     unsafe "tls" "SSL_CTX_use_certificate_chain_file reads the PEM chain named by the path" {
         std.tls.c_ssl_ctx_use_certificate_chain_file(ctx, path)
     }
 end std.tls.ctx_use_cert
 
-fn std.tls.ctx_use_key(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs] panics never
+fn std.tls.ctx_use_key(ctx: *mut u8, file: &[u8]) -> i32 uses [io.fs.read] panics never
     let path = std.tls.byte_ptr(file)
     unsafe "tls" "SSL_CTX_use_PrivateKey_file reads the PEM key named by the path" {
         std.tls.c_ssl_ctx_use_private_key_file(ctx, path, std.tls.PEM_FILE)
@@ -343,6 +335,29 @@ fn std.tls.failure_code(ssl: *mut u8, ret: i32) -> i32 uses [] panics never
         std.tls.c_ssl_get_error(ssl, ret)
     }
 end std.tls.failure_code
+
+fn std.tls.finish_client(tcp: std.net.TcpStream, ctx: *mut u8, host_name: &[u8]) -> Result<std.tls.TlsStream, std.tls.Error> uses [io.handle] panics never
+    let ssl = std.tls.new_session(ctx)
+    std.tls.free_ctx(ctx)
+    if std.tls.is_null(ssl) {
+        return std.tls.refuse(tcp, std.tls.Error.Ssl(0i32))
+    }
+    let bound = std.tls.bind_host(ssl, host_name)
+    if bound != 1i32 || std.tls.set_fd(ssl, tcp.fd()) != 1i32 {
+        std.tls.free_session(ssl)
+        return std.tls.refuse(tcp, std.tls.Error.Ssl(0i32))
+    }
+    let ret = std.tls.connect_session(ssl)
+    if ret != 1i32 {
+        let failed = std.tls.handshake_failure(ssl, ret)
+        std.tls.free_session(ssl)
+        return std.tls.refuse(tcp, failed)
+    }
+    Ok(std.tls.TlsStream {
+        ssl: ssl
+        tcp: tcp
+    })
+end std.tls.finish_client
 
 fn std.tls.free_ctx(ctx: *mut u8) -> () uses [] panics never
     unsafe "tls" "SSL_CTX_free releases the context created by SSL_CTX_new" {
@@ -395,7 +410,7 @@ fn std.tls.new_session(ctx: *mut u8) -> *mut u8 uses [] panics never
     }
 end std.tls.new_session
 
-fn std.tls.refuse(tcp: std.net.TcpStream, failed: std.tls.Error) -> Result<std.tls.TlsStream, std.tls.Error> uses [io.net] panics never
+fn std.tls.refuse(tcp: std.net.TcpStream, failed: std.tls.Error) -> Result<std.tls.TlsStream, std.tls.Error> uses [] panics never
     core.mem.drop(tcp.close())
     Err(failed)
 end std.tls.refuse
@@ -421,20 +436,20 @@ fn std.tls.set_verify(ctx: *mut u8) -> () uses [] panics never
     }
 end std.tls.set_verify
 
-fn std.tls.shutdown_and_free(ssl: *mut u8) -> () uses [io.net] panics never
+fn std.tls.shutdown_and_free(ssl: *mut u8) -> () uses [io.handle] panics never
     unsafe "tls" "SSL_shutdown sends close_notify, best effort; then the session is freed" {
         core.mem.drop(std.tls.c_ssl_shutdown(ssl))
         std.tls.c_ssl_free(ssl)
     }
 end std.tls.shutdown_and_free
 
-fn std.tls.ssl_read(ssl: *mut u8, buffer: &mut [u8], want: i32) -> i32 uses [] panics never
+fn std.tls.ssl_read(ssl: *mut u8, buffer: &mut [u8], want: i32) -> i32 uses [io.handle] panics never
     unsafe "tls" "SSL_read writes at most `want` bytes into the slice (alive for the call)" {
         std.tls.c_ssl_read(ssl, core.ptr.from_mut(buffer), want)
     }
 end std.tls.ssl_read
 
-fn std.tls.ssl_write(ssl: *mut u8, buffer: &[u8], want: i32) -> i32 uses [] panics never
+fn std.tls.ssl_write(ssl: *mut u8, buffer: &[u8], want: i32) -> i32 uses [io.handle] panics never
     unsafe "tls" "SSL_write reads at most `want` bytes from the slice (alive for the call)" {
         std.tls.c_ssl_write(ssl, core.ptr.from_ref(buffer), want)
     }

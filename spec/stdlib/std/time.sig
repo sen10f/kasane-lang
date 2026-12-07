@@ -12,7 +12,7 @@ end std.time.SystemTime
 
 fn std.time.Duration.as_nanos(self: &std.time.Duration) -> u64 uses [] panics never pub
 fn std.time.Duration.from_millis(milliseconds: u64) -> std.time.Duration const uses [] panics never pub
-fn std.time.Instant.elapsed(self: &std.time.Instant) -> std.time.Duration uses [time] panics never pub
-fn std.time.Instant.now() -> std.time.Instant uses [time] panics never pub
+fn std.time.Instant.elapsed(self: &std.time.Instant) -> std.time.Duration uses [time.mono] panics never pub
+fn std.time.Instant.now() -> std.time.Instant uses [time.mono] panics never pub
 fn std.time.Instant.since(self: &std.time.Instant, earlier: &std.time.Instant) -> Option<std.time.Duration> uses [] panics never pub
-fn std.time.system_nanos() -> i64 uses [time] panics never pub
+fn std.time.system_nanos() -> i64 uses [time.wall] panics never pub

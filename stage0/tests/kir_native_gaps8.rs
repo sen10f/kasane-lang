@@ -119,11 +119,11 @@ type t.Big layout c derive [Clone, Copy]
     c: f64
 end t.Big
 
-extern t.sum_pt(p: t.Pt) -> i32 link "LIBPATH:sum_pt"
-extern t.mk_pt(x: i32, y: i32) -> t.Pt link "LIBPATH:mk_pt"
-extern t.mk_big(s: f64) -> t.Big link "LIBPATH:mk_big"
-extern t.big_sum(b: t.Big) -> f64 link "LIBPATH:big_sum"
-extern t.sum_ptr(p: *mut t.Pt, n: i32) -> i32 link "LIBPATH:sum_ptr"
+extern t.sum_pt(p: t.Pt) -> i32 uses [] panics never link "LIBPATH:sum_pt"
+extern t.mk_pt(x: i32, y: i32) -> t.Pt uses [] panics never link "LIBPATH:mk_pt"
+extern t.mk_big(s: f64) -> t.Big uses [] panics never link "LIBPATH:mk_big"
+extern t.big_sum(b: t.Big) -> f64 uses [] panics never link "LIBPATH:big_sum"
+extern t.sum_ptr(p: *mut t.Pt, n: i32) -> i32 uses [] panics never link "LIBPATH:sum_ptr"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     let p = t.Pt { x: 3i32, y: 4i32 }

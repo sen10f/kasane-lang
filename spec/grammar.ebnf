@@ -58,8 +58,14 @@ trait_fn      = "fn" , ident , [ generics ] , "(" , [ params ] , ")" , "->" , ty
 uses_attr     = "uses" , effect_set ;
 effect_set    = "[" , [ effect , { "," , effect } ] , "]" ;
 effect        = effect_name | effect_var ;
-effect_name   = "io" | "io.fs" | "io.net" | "io.console" | "time" | "rand"
-              | "thread" | "alloc" | "env" | "process" | "suspend" ;
+effect_name   = "io.fs.read" | "io.fs.write" | "io.net.connect" | "io.net.listen"
+              | "io.console.in" | "io.console.out" | "io.console.err" | "io.display"
+              | "io.clipboard.read" | "io.clipboard.write" | "io.handle"
+              | "process.spawn" | "process.exit" | "env.args" | "env.vars"
+              | "time.mono" | "time.wall" | "rand" | "thread" | "state" | "suspend" | "alloc"
+              | "io" | "io.fs" | "io.net" | "io.console" | "io.clipboard" | "process" | "env" | "time" ;
+                                                    (* 効果の表の版 2 (22 葉と 8 つの親)。親は文法を通るが、
+                                                       uses と効果実引数には書けない (E4032。ksn fix が葉に直す) *)
 effect_var    = upper_ident ;                       (* E: uses で宣言した変数 *)
 panics_attr   = "panics" , ( "never" | "may" | upper_ident ) ;
 stack_attr    = "stack" , int_dec ;
