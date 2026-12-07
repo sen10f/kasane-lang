@@ -6,6 +6,8 @@
 //! 確かめる親をファイルの親だけにする (root の持ち物の確かめは policy.rs の単体試験)。
 #![cfg(all(feature = "test-hooks", target_os = "linux"))]
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/lock_token.rs"]
@@ -74,7 +76,7 @@ impl Work {
     }
     /// path 依存の lock を記録し直す (sec_deps.rs と同じ。トークンの承認が書く `[trusted]` は戻し、人の書いたものだけを見る)。
     fn relock(&self) {
-        let _ = self.ksn(&["update"]);
+        let _ = first::update(&|a: &[&str]| self.ksn(a));
         let d = self.ksn(&["lock", "--diff"]);
         let ts = lock_token::tokens(&String::from_utf8_lossy(&d.stdout));
         if !ts.is_empty() {
@@ -106,7 +108,7 @@ const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"\n\nfn de
 fn setup(name: &str) -> Work {
     let w = Work::new(name);
     w.put("a/kasane.toml", ROOT_TOML);
-    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n");
     w.put("a/src/a.ksnl", MAIN);
     w.put("dep/kasane.toml", DEP_TOML);
     w.put("dep/kasane.lock", "version = 1\n");
@@ -205,12 +207,12 @@ fn g3_widening_from_a_person_approval_is_gated_even_inside_the_policy() {
     w.set_policy(&policy("\"io\"", &line));
     assert_eq!(w.check().1, 0);
     w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     // 関数の追加 (E9061) は名前で承認でき、lock の記録 (人の承認) になる。
     let o = w.ksn(&["lock", "--accept", "dep"]);
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
     w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out, io.fs.read] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, rc) = w.out(&["check"]);
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E9060") && out.contains("io.fs"), "{}", out);
@@ -254,7 +256,7 @@ fn g4_gated_approval_needs_root_approve() {
     assert_eq!(rc, 0, "{}", out);
     // 面を変える (E9063)。トークンは `sudo ksn approve` で案内する。
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     let at = out.find("`sudo ksn approve dep@").unwrap_or_else(|| panic!("{}", out)) + "`sudo ksn approve ".len();
     let tok = out[at..at + "dep@".len() + 8].to_string();
@@ -283,7 +285,7 @@ fn g4_widening_written_by_hand_is_stopped_and_writable_record_is_ignored() {
     core.mem.drop(std.io.print_line(\"x\"))
 end dep.say
 ");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     assert_eq!(w.ksn(&["lock", "--accept", "dep"]).status.code(), Some(0));
     w.set_policy(G4_ON);
     assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
@@ -296,7 +298,7 @@ end dep.say
 end dep.say
 ");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let d = w.ksn(&["lock", "--diff"]);
     let tok = lock_token::token(&String::from_utf8_lossy(&d.stdout), "dep").unwrap();
     assert_eq!(w.ksn(&["lock", "--accept", &tok]).status.code(), Some(0));
@@ -332,6 +334,7 @@ fn g4_dependency_added_after_the_baseline_needs_a_record() {
     w.put("dep2/src/dep2.ksnl", &say("io.console"));
     let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
     w.put("a/kasane.toml", &toml.replace("dep = { path = \"../dep\" }", "dep = { path = \"../dep\" }\ndep2 = { path = \"../dep2\" }"));
+    // G4 の下では初めての依存も `sudo ksn approve` のトークンで記録する (update は記録しない)。
     let _ = w.ksn(&["update"]);
     let (out, rc) = w.out(&["check"]);
     assert_ne!(rc, 0, "{}", out);
@@ -347,7 +350,7 @@ fn g4_dependency_added_after_the_baseline_needs_a_record() {
     // G4 を外した間に広がりをトークンで lock に書く (AI も打てる)。有効に戻すと記録からの広がりとして止まる。
     w.set_policy("effects = []\n");
     w.put("dep2/src/dep2.ksnl", &say("io.console, io.fs"));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let d = w.ksn(&["lock", "--diff"]);
     let tok = lock_token::token(&String::from_utf8_lossy(&d.stdout), "dep2").unwrap();
     assert_eq!(w.ksn(&["lock", "--accept", &tok]).status.code(), Some(0));
@@ -379,7 +382,7 @@ fn g4_approve_never_fetches_dependencies() {
 fn surface_change_is_shown_as_a_file_diff() {
     let w = approved("hd_diff");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, rc) = w.out(&["lock", "--diff"]);
     assert_eq!(rc, 1, "{}", out);
     assert!(out.contains("[E9063]") && out.contains("--- src/dep/raw.ksnl (approved)") && out.contains("+++ src/dep/raw.ksnl (now)"), "{}", out);
@@ -389,7 +392,7 @@ fn surface_change_is_shown_as_a_file_diff() {
     let (chk, _) = w.out(&["check"]);
     assert!(has(&chk, "E9063") && chk.contains("changed: src/dep/raw.ksnl") && !chk.contains("+    unsafe"), "{}", chk);
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v3\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);
     assert_ne!(lock_token::token(&out, "dep").expect("token"), t1);
@@ -409,7 +412,7 @@ fn forged_or_missing_surface_store_falls_back_to_the_whole_text() {
     }
     assert!(n > 0);
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("[E9063]") && out.contains("not on this machine") && !out.contains("evil"), "{}", out);
     assert!(out.contains("4 |     unsafe \"pid\" \"call libc, v2\" {") && !out.contains("-    unsafe"), "{}", out);
@@ -423,7 +426,7 @@ fn forged_or_missing_surface_store_falls_back_to_the_whole_text() {
 fn bidi_and_control_characters_are_escaped_in_the_diff() {
     let w = approved("hd_bidi");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc\u{202E} \u{1b}[2J\u{200B}\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains(r"\u{202E}") && out.contains(r"\u{001B}") && out.contains(r"\u{200B}"), "{}", out);
     assert!(!out.contains('\u{202E}') && !out.contains('\u{1b}') && !out.contains('\u{200B}'), "{}", out);
@@ -437,7 +440,7 @@ fn bidi_and_control_characters_are_escaped_in_the_diff() {
 fn diff_is_colored_on_a_terminal_only() {
     let w = approved("hd_color");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2 \u{1b}[32m\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let run = |envs: &[(&str, &str)]| String::from_utf8_lossy(&w.ksn_env(&["lock", "--diff"], envs).stdout).to_string();
     let plain = run(&[]);
     assert!(!plain.contains('\u{1b}') && plain.contains(r"\u{001B}"), "{}", plain);
@@ -479,7 +482,7 @@ fn diff_is_colored_on_a_terminal_only() {
 fn capability_summary_says_what_the_change_adds() {
     let w = approved("hd_caps");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc via dep.raw.getpid()\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("What changed in what it can do") && out.contains("C functions (extern): no change (dep.raw.getpid)"), "{}", out);
     assert!(out.contains("uses of C functions (calls and references): no change (dep.raw.getpid x1)") && out.contains("`unsafe` in their code: 1 (no change)"), "{}", out);
@@ -488,13 +491,13 @@ fn capability_summary_says_what_the_change_adds() {
     assert!(out.find("What changed").unwrap() < out.find("[E9063]").unwrap(), "{}", out);
     let more = DEP_RAW.replace("        dep.raw.getpid()\n", "        core.mem.drop(dep.raw.getpid())\n        dep.raw.getpid()\n");
     w.put("dep/src/dep/raw.ksnl", &more);
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("uses of C functions (calls and references): dep.raw.getpid 1 -> 2") && out.contains("=> no new C function"), "{}", out);
     let uid = more.replace("        dep.raw.getpid()\n    }", "        core.mem.drop(dep.raw.getuid())\n        dep.raw.getpid()\n    }")
         + "\nextern dep.raw.getuid() -> i32 link \"c:getuid\"\n";
     w.put("dep/src/dep/raw.ksnl", &uid);
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("C functions (extern): added `extern dep.raw.getuid() -> i32 link \"c:getuid\"`"), "{}", out);
     assert!(out.contains("dep.raw.getuid 0 -> 1") && out.contains("=> NEW: C function dep.raw.getuid, first use of dep.raw.getuid"), "{}", out);
@@ -508,7 +511,7 @@ fn capability_summary_says_what_the_change_adds() {
 #[test]
 fn capability_summary_uses_the_same_base_as_the_body() {
     let w = approved("hd_caps_fresh");
-    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n");
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("newly full power") && out.contains("first approval"), "{}", out);
     assert!(out.contains("=> NEW: C function dep.raw.getpid") && !out.contains("=> no change in what it can do"), "{}", out);
@@ -550,7 +553,7 @@ fn g4_diff_base_is_the_record_not_the_trusted_hash() {
     let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
     w.put("a/kasane.toml", &toml.replace(&rec, &fake));
     w.put("dep/src/dep/raw.ksnl", &twice.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("[E9063]") && out.contains("approval record"), "{}", out);
     assert!(out.matches("+        dep.raw.getpid()").count() >= 1 && out.contains("+    unsafe \"pid\" \"call libc, v2\" {"), "{}", out);
@@ -572,7 +575,7 @@ fn surface_store_fifo_does_not_hang() {
         assert!(Command::new("mkfifo").arg(e.path()).status().unwrap().success());
     }
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     for args in [&["lock", "--diff"][..], &["check"][..]] {
         let mut c = Command::new(env!("CARGO_BIN_EXE_ksn"))
             .args(args)
@@ -604,7 +607,7 @@ fn surface_store_fifo_does_not_hang() {
 fn invisible_characters_and_line_endings_in_the_diff() {
     let w = approved("hd_invis");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call\u{E0041}\u{00AD} li\rbc\u{2028}\u{FE0F}\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     for u in ["E0041", "00AD", "000D", "2028", "FE0F"] {
         assert!(out.contains(&format!("\\u{{{}}}", u)), "{}: {}", u, out);
@@ -612,7 +615,7 @@ fn invisible_characters_and_line_endings_in_the_diff() {
     assert!(out.contains("warning:") && !out.contains('\u{E0041}') && !out.contains('\r'), "{}", out);
     let w = approved("hd_crlf");
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace('\n', "\r\n"));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(!out.contains("warning:") && out.contains("Windows line endings"), "{}", out);
 }
@@ -622,7 +625,7 @@ fn invisible_characters_and_line_endings_in_the_diff() {
 #[test]
 fn unapproved_surface_after_update_shows_the_whole_text() {
     let w = setup("hd_unapproved");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, rc) = w.out(&["lock", "--diff"]);
     assert_eq!(rc, 0, "{}", out);
     assert!(out.contains("[unapproved]") && out.contains("4 |     unsafe \"pid\" \"call libc\" {") && out.contains("dep = { link = {}, unsafe = {} }"), "{}", out);
@@ -637,7 +640,7 @@ fn module_list_diff_is_clean_and_lines_do_not_contradict_the_token() {
     let w = approved("hd_modlist");
     w.put("dep/kasane.toml", &DEP_TOML.replace("[\"dep.raw\"]", "[\"dep.raw\", \"dep.sys\"]"));
     w.put("dep/src/dep/sys.ksnl", "fn dep.sys.zero() -> i32 uses [] panics never pub\n    0\nend dep.sys.zero\n");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("+dep.sys") && !out.contains("-dep.raw") && !out.contains("No newline"), "{}", out);
     assert!(!out.contains("then accepts it with the token that prints") && !out.contains("then run `ksn lock --accept dep`"), "{}", out);
@@ -652,7 +655,7 @@ fn policy_approved_dependency_does_not_dump_the_whole_surface() {
     w.set_policy(&policy("\"io\"", &trust_line(&out)));
     assert_eq!(w.check().1, 0);
     w.put("dep/src/dep.ksnl", "fn dep.zero() -> i32 uses [] panics never pub\n    0\nend dep.zero\n");
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("dep.zero") && !out.contains("4 |     unsafe"), "{}", out);
 }
@@ -666,7 +669,7 @@ fn g4_approve_shows_the_diff_from_the_record_without_the_user_cache() {
     assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
     assert!(w.approvals().join("surfaces").read_dir().unwrap().count() >= 2);
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v2\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
     let tok = out.split("`sudo ksn approve ").nth(1).and_then(|t| t.split('`').next()).unwrap_or_else(|| panic!("{}", out)).to_string();
     // root のように、空のキャッシュで打つ。
@@ -685,7 +688,7 @@ fn g4_approve_shows_the_diff_from_the_record_without_the_user_cache() {
     // 今回の承認の中身も置かれ、次の変化も記録の隣の中身から差分になる (上の approve は root ではないので `empty` に
     // v2 を書いている。記録の隣だけを確かめるため、別の空のキャッシュで見る)。
     w.put("dep/src/dep/raw.ksnl", &DEP_RAW.replace("\"call libc\"", "\"call libc, v3\""));
-    let _ = w.ksn(&["update"]);
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
     let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["lock", "--diff"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("root_cache2")).env("KSN_TEST_POLICY", w.policy()).env("KSN_TEST_APPROVALS", w.approvals()).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("-    unsafe \"pid\" \"call libc, v2\" {") && out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);

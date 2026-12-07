@@ -288,9 +288,9 @@ pub fn native_libs(m: &toml::Value) -> NativeLibs {
 }
 
 /// `[trusted]` の項目 (面) の名前。
-const TRUSTED_ITEMS: &[&str] = &["unsafe", "link", "native"];
+pub const TRUSTED_ITEMS: &[&str] = &["unsafe", "link", "native"];
 
-fn is_sha256(s: &str) -> bool {
+pub fn is_sha256(s: &str) -> bool {
     s.strip_prefix("sha256:").map_or(false, |h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
@@ -567,8 +567,9 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
                             match k.as_str() {
                                 "hash" if hv.as_str().map_or(false, is_sha256) => {}
                                 "hash" => errs.push(e("E9012", format!("trusted.{}.{}.hash must be \"sha256:\" and 64 lowercase hexadecimal digits", dn, item))),
-                                // 差分を見た承認の記録は段 2b (`ksn lock --diff` が書く) まで受けない。
-                                "reviewed_from" => errs.push(e("E9012", format!("trusted.{}.{}.reviewed_from is not accepted yet", dn, item))),
+                                // 差分を見た承認の元の面の hash (L6。書くのは `ksn lock --accept 依存@<トークン>` だけ)。
+                                "reviewed_from" if hv.as_str().map_or(false, is_sha256) => {}
+                                "reviewed_from" => errs.push(e("E9012", format!("trusted.{}.{}.reviewed_from must be \"sha256:\" and 64 lowercase hexadecimal digits", dn, item))),
                                 _ => errs.push(e("E9007", format!("unknown key trusted.{}.{}.{}", dn, item, k))),
                             }
                         }
@@ -1009,6 +1010,13 @@ fn resolve_rec(
             return perr("E9011", format!("dependency {}: package name is {}", dn, dp.name));
         }
         dp.source = source.clone();
+        // L8 (決定 24): 取ってきた依存 (git・registry) は静的アーカイブを持ち込めない。C のライブラリは根の `[native]` に書く。
+        if !source.starts_with("path+") && !native_libs(&dp.manifest).archives.is_empty() {
+            return perr(
+                "E9024",
+                format!("{} dependency {} declares [native] static archives ({}); a git or registry dependency may not bring static archives: build the C library yourself and list it in the root kasane.toml [native] static", if source.starts_with("git+") { "git" } else { "registry" }, dn, native_libs(&dp.manifest).archives.join(", ")),
+            );
+        }
         if source.starts_with("registry+") {
             dp.repository = picks.get(dn).and_then(|p| p.repository.clone());
         }
@@ -1282,6 +1290,28 @@ pub fn surface_parts(dp: &Package) -> Result<std::collections::BTreeMap<String, 
     Ok(out)
 }
 
+/// 今の ksn が書いて check が受ける lock の版 (信頼の変換 3.5 の版 4)。
+pub const LOCK_VERSION: i64 = 4;
+
+/// L1 (決定 7): 版 1〜3 で `[[package]]` を持つ lock は、読めるが記録の形が古いので E9048 で止め、`ksn lock --upgrade` に案内する。
+/// `[[package]]` の無い lock (依存の無いパッケージの `version = 1`) は移す記録が無いので止めない。
+pub fn lock_upgrade_error(v: &toml::Value) -> Option<(String, String)> {
+    let ver = v.get("version").and_then(|x| x.as_integer())?;
+    let has = v.get("package").and_then(|p| p.as_array()).is_some_and(|a| !a.is_empty());
+    ((1..LOCK_VERSION).contains(&ver) && has).then(|| {
+        ("E9048".to_string(), format!(
+            "kasane.lock is version {}, but this ksn checks and writes version {} (the unsafe module names moved into `trusted = {{ unsafe = {{ modules = [..] }} }}` of each [[package]]); run `ksn lock --upgrade`: it rewrites the recorded api, unsafe modules and native libraries as version {} without accepting anything new, and a dependency without a record then stops until a person reviews `ksn lock --diff` and accepts it. A dependency that uses unsafe or native code also needs its row under [trusted] in the root kasane.toml, which `ksn fix` does not write",
+            ver, LOCK_VERSION, LOCK_VERSION
+        ))
+    })
+}
+
+/// `root` の `kasane.lock` に `lock_upgrade_error` を当てる (読めなければ `None`。形の誤りは verify_lock が出す)。
+pub fn lock_upgrade_error_at(root: &Path) -> Option<(String, String)> {
+    let v: toml::Value = fs::read_to_string(root.join("kasane.lock")).ok()?.parse().ok()?;
+    lock_upgrade_error(&v)
+}
+
 /// `kasane.lock` の検査 (8.1)。`deps` は `load_deps` の結果。見つけた違反を (コード, メッセージ) で返す。
 pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
     let mut errs: Vec<(String, String)> = vec![];
@@ -1300,8 +1330,12 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         Err(e) => return vec![bad(format!("invalid kasane.lock ({})", e))],
     };
     let version = v.get("version").and_then(|x| x.as_integer());
-    if version != Some(1) && version != Some(2) && version != Some(3) {
-        return vec![bad("lock version must be 1, 2 or 3".into())];
+    if !matches!(version, Some(1..=LOCK_VERSION)) {
+        return vec![bad(format!("lock version must be 1 to {}", LOCK_VERSION))];
+    }
+    // L1: 版 1〜3 の記録は読めるが、check は版 4 だけを受ける (決定 7)。
+    if let Some(e) = lock_upgrade_error(&v) {
+        return vec![e];
     }
     let entries: Vec<&toml::Value> = v.get("package").and_then(|p| p.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
     let mut by_name: std::collections::BTreeMap<String, &toml::Value> = Default::default();
@@ -1330,14 +1364,7 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         if lock_source != dp.source {
             errs.push(bad(format!("source of {} is {} in kasane.toml but {} in the lock", dp.name, dp.source, lock_source)));
         }
-        // 版 1 は api の記録を持たない。依存があるのに版 1 へ落とすと、承認の関門 (E9060〜E9062) が
-        // 黙って無効になるので拒む (L2 から path 依存も同じ)。
-        if version == Some(1) {
-            errs.push(bad(format!(
-                "{} is a dependency but the lock is version 1, which records no api; the approval gate (E9060-E9062) would be disabled",
-                dp.name
-            )));
-        }
+        // 版 1〜3 の `[[package]]` は上の E9048 で止まっている。ここに来るのは版 4 だけ。
         let mut want: Vec<String> =
             dp.manifest.get("dependencies").and_then(|d| d.as_table()).map(|t| t.keys().cloned().collect()).unwrap_or_default();
         want.sort();
@@ -1383,18 +1410,18 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
                 _ => {}
             },
         }
-        // 版 3: git・registry の `version` は manifest の `package.version` と一致する必要がある (path 依存は版を記録しない)。
-        if version == Some(3) && !is_path {
+        // 版 4 (版 3 から): git・registry の `version` は manifest の `package.version` と一致する必要がある (path 依存は版を記録しない)。
+        if !is_path {
             let lock_ver = e.get("version").and_then(|v| v.as_str()).unwrap_or("");
             let actual_ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
             if lock_ver != actual_ver {
                 errs.push(bad(format!("version of {} is {} in kasane.toml but {} in the lock", dp.name, actual_ver, lock_ver)));
             }
         }
-        // 版 2・3: 公開の署名と効果の記録と比べる。
-        if version == Some(2) || version == Some(3) {
+        // 公開の署名と効果の記録と比べる。
+        {
             match crate::lockapi::read_api(e) {
-                None => errs.push(bad(format!("{} dependency {} has no recorded api; review `ksn lock --diff`, then run `ksn lock --accept {}` (with the token it prints if it is gated)", kind, dp.name, dp.name))),
+                None => errs.push(bad(format!("{} dependency {} has no recorded api (a first dependency); a person reviews `ksn lock --diff`, then runs `ksn lock --accept {}@<token>` with the token it prints", kind, dp.name, dp.name))),
                 Some((old, old_uns, old_nat)) => {
                     errs.extend(crate::lockapi::compare(
                         &dp.name,

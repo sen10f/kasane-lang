@@ -3,6 +3,8 @@
 
 #![allow(dead_code, unused_imports)]
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 #[path = "common/lock_token.rs"]
 mod lock_token;
@@ -260,7 +262,7 @@ fn setup(name: &str) -> Fx {
     );
     write(&app.join("kasane.lock"), "version = 1\n");
     write(&app.join("src/app.ksnl"), APP);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let f = Fx { w, app, repo, url };
     f.approve();
@@ -375,12 +377,9 @@ fn native_needs_unsafe_ack() {
 }
 
 #[test]
-fn a_dependency_native_needs_ack_and_static_is_hashed() {
+fn a_git_dependency_may_not_bring_a_static_archive() {
     let f = setup("dep_ack");
-    // 依存が認めていなければ E9024。
-    let rev_toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
-    let _ = rev_toml;
-    // 認めた版 (setup) の静的アーカイブを足し、ハッシュが変わる (E9022) ことを見る。
+    // L8 (決定 24): git・registry の依存の `[native] static` は読み込みで止め (E9024)、根の `[native]` に案内する。
     let toml = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\nstatic = [\"vendor/libx.a\"]\n\n[dependencies]\n";
     write(&f.repo.join("kasane.toml"), toml);
     write(&f.repo.join("vendor/libx.a"), "one");
@@ -391,18 +390,14 @@ fn a_dependency_native_needs_ack_and_static_is_hashed() {
         &f.app.join("kasane.toml"),
         &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ndep = {{ git = \"{}\", rev = \"{}\" }}\n", f.url, rev),
     );
-    assert_eq!(f.w.ksn(&["update", "dep"], &f.app).status.code(), Some(0));
-    let t = lock_token::token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "dep").expect("token");
-    assert_eq!(f.w.ksn(&["lock", "--accept", &t], &f.app).status.code(), Some(0));
-    assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
-    f.approve();
-    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
-    let o = f.w.ksn(&["unsafe"], &f.app);
-    assert!(all(&o).contains("native static vendor/libx.a"), "{}", all(&o));
-    write(&f.app.join("vendor/dep/vendor/libx.a"), "two");
-    let o = f.check();
-    assert!(all(&o).contains("E9022") && !all(&o).contains("E9024"), "{}", all(&o));
-    // 認めていない依存は E9024 だけ。
+    let before = f.lock();
+    for args in [&["update", "dep"][..], &["check"][..], &["lock", "--diff"][..]] {
+        let o = f.w.ksn(args, &f.app);
+        assert_ne!(o.status.code(), Some(0), "{:?}: {}", args, all(&o));
+        assert!(all(&o).contains("E9024") && all(&o).contains("may not bring static archives") && all(&o).contains("root kasane.toml [native]"), "{:?}: {}", args, all(&o));
+    }
+    assert_eq!(f.lock(), before, "update must not write the lock");
+    // 認めていない依存も同じ (読み込みで止まる)。
     let bad = toml.replace("[unsafe]\nnative = true\n\n", "");
     write(&f.repo.join("kasane.toml"), &bad);
     git(&f.repo, &["add", "-A"]);
@@ -414,6 +409,18 @@ fn a_dependency_native_needs_ack_and_static_is_hashed() {
     );
     let o = f.w.ksn(&["update", "dep"], &f.app);
     assert!(all(&o).contains("E9024") && !all(&o).contains("E9022"), "{}", all(&o));
+    // path の依存 (同じ作業ツリー) の static は今どおり読み、lock の native_libs に記録する。
+    let pd = f.w.path("pd");
+    write(&pd.join("kasane.toml"), toml);
+    write(&pd.join("vendor/libx.a"), "one");
+    write(&pd.join("src/dep.ksnl"), DEP_SRC);
+    let app2 = f.w.path("app2");
+    write(&app2.join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ndep = { path = \"../pd\" }\n");
+    write(&app2.join("src/app.ksnl"), APP);
+    let o = first::update(&|a: &[&str]| f.w.ksn(a, &app2));
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    let lock = fs::read_to_string(app2.join("kasane.lock")).unwrap();
+    assert!(lock.contains("native_libs = [\"vendor/libx.a\"]"), "{}", lock);
 }
 
 // ---- link に書ける `[native]` の名前は宣言したパッケージのもの (T7、決定 S1) ----

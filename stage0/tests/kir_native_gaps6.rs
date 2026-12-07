@@ -2,6 +2,8 @@
 //! ネイティブに下ろせなかった 5 つの形 (kir/native-gaps): それぞれネイティブ (debug/release) が
 //! `ksn run` と同じ表示・終了コードを出すことを確かめる。退避 (`native backend skipped`) は許さない。
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 
 use common::{build_native_strict, run, text, Tmp};
@@ -387,7 +389,7 @@ fn dep_package_types_in_test_native() {
     let app = root.join("app");
     let _ = run(&["fmt"], &app);
     // path 依存の lock は hash と api を記録する (L2) ので `ksn update` で書く。
-    let _ = run(&["update"], &app);
+    let _ = first::update(&|a: &[&str]| run(a, &app));
     let o = run(&["test", "--both"], &app);
     let out = text(&o.stdout) + &text(&o.stderr);
     assert!(out.contains("1 passed; 0 failed"), "test の結果: {}", out);

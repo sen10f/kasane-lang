@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
 hash = "sha256:fe4e8e0df0bffd3984fc989ecb7ec187a8ac87d2664d6bc45cb9b0ff6b24227b"
 deps = ["ui_event"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.platform.EV_IME_COMMIT"
 sig = "const ui.platform.EV_IME_COMMIT: i32 = 12i32 pub"
@@ -63,45 +63,59 @@ end ui.platform.Window"""
 [[package.api]]
 fqn = "ui.platform.blank_event"
 sig = "fn ui.platform.blank_event() -> std.display.Event uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.platform.clipboard_get"
 sig = "fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.clipboard_set"
 sig = "fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.cursor_set"
 sig = "fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.modifiers_from"
 sig = "fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.platform.poll_events"
 sig = "fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc] panics may pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_input_start"
 sig = "fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_input_stop"
 sig = "fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.text_of"
 sig = "fn ui.platform.text_of(pool: &[u8], off: u32, len: u32) -> std.vec.Vec<u8> uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.platform.translate_event"
 sig = "fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.platform.window_close"
 sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_create"
 sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_display_scale"
 sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform.window_is_null"
 sig = "fn ui.platform.window_is_null(win: &ui.platform.Window) -> bool uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.platform_test.Target"
 sig = """
@@ -111,6 +125,7 @@ end ui.platform_test.Target"""
 [[package.api]]
 fqn = "ui.platform_test.zero_ev"
 sig = "fn ui.platform_test.zero_ev() -> std.display.Event uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.Clip"
 sig = """
@@ -146,27 +161,35 @@ end ui.render.GpuCtx"""
 [[package.api]]
 fqn = "ui.render.GpuCtx.begin"
 sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.close"
 sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.create"
 sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_glyphs"
 sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_rects"
 sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.finish"
 sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.png_write"
 sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuCtx.readback"
 sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.GpuError"
 sig = """
@@ -243,57 +266,75 @@ end ui.render.Shadow"""
 [[package.api]]
 fqn = "ui.render.batch"
 sig = "fn ui.render.batch(list: &[ui.render.Item], rects: &mut [std.display.Rect], glyphs: &mut [std.display.GlyphQuad]) -> (usize, usize) uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.batch_glyphs"
 sig = "fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [std.display.GlyphQuad]) -> usize uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.batch_rects"
 sig = "fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) -> usize uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.current_clip"
 sig = "fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<ui.render.Clip> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.emit_glyph"
 sig = "fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.emit_image"
 sig = "fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.emit_rect"
 sig = "fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.emit_shadow"
 sig = "fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.intersect"
 sig = "fn ui.render.intersect(rect: &ui.render.RectItem, clip: &ui.render.Clip) -> Option<ui.render.RectItem> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.mk_clip"
 sig = "fn ui.render.mk_clip(x: f32, y: f32, w: f32, h: f32) -> ui.render.Clip uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.mk_rect"
 sig = "fn ui.render.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, fill: ui.render.Rgba) -> ui.render.RectItem uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.mk_shadow"
 sig = "fn ui.render.mk_shadow(x: f32, y: f32, w: f32, h: f32, radius: f32, color: ui.render.Rgba, dx: f32, dy: f32) -> ui.render.Shadow uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.render_checksum"
 sig = "fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [] panics may pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.render.rgba"
 sig = "fn ui.render.rgba(cr: f32, cg: f32, cb: f32, ca: f32) -> ui.render.Rgba uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.scene_borders"
 sig = "fn ui.render.scene_borders(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.scene_clip"
 sig = "fn ui.render.scene_clip(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.scene_rects"
 sig = "fn ui.render.scene_rects(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.render.scene_shadow"
 sig = "fn ui.render.scene_shadow(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.text.AtlasCell"
 sig = """
@@ -330,31 +371,38 @@ end ui.text.Line"""
 [[package.api]]
 fqn = "ui.text.break_lines"
 sig = "fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.text.line_height"
 sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.measure"
 sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs] panics may pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.measure_wrapped"
 sig = "fn ui.text.measure_wrapped(advances: &[f32], classes: &[ui.text.BreakClass], line_height: f32, width: f32, out: &mut [ui.text.Line]) -> (f32, f32) uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.text.pack_atlas"
 sig = "fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [ui.text.AtlasCell]) -> bool uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.shape_text"
 sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.text.zero_glyph"
 sig = "fn ui.text.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub"
+term = "total"
 
 [[package]]
 name = "ui_event"
 source = "path+../../ui/kasane/event"
 hash = "sha256:e53b81f375ed16c04b5bccf8f593997951f23168f7c3a66d92623ad6dba0383e"
 deps = ["ui_tree"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.event.Action"
 sig = """
@@ -377,33 +425,43 @@ end ui.event.Ctx"""
 [[package.api]]
 fqn = "ui.event.Ctx.blur"
 sig = "fn ui.event.Ctx.blur(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_next"
 sig = "fn ui.event.Ctx.focus_next(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_previous"
 sig = "fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.get_capture"
 sig = "fn ui.event.Ctx.get_capture(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.get_focus"
 sig = "fn ui.event.Ctx.get_focus(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.new"
 sig = "fn ui.event.Ctx.new() -> ui.event.Ctx uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.release_capture"
 sig = "fn ui.event.Ctx.release_capture(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.set_capture"
 sig = "fn ui.event.Ctx.set_capture(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.set_focus"
 sig = "fn ui.event.Ctx.set_focus(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Ctx.tab_push"
 sig = "fn ui.event.Ctx.tab_push(self: &mut ui.event.Ctx, node: usize) -> () uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.Event"
 sig = """
@@ -435,6 +493,7 @@ end ui.event.Modifiers"""
 [[package.api]]
 fqn = "ui.event.Modifiers.default"
 sig = "fn ui.event.Modifiers.default() -> ui.event.Modifiers uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.View"
 sig = """
@@ -444,15 +503,19 @@ end ui.event.View"""
 [[package.api]]
 fqn = "ui.event.hit_test"
 sig = "fn ui.event.hit_test(layout: &ui.layout.Tree, root: usize, x: f32, y: f32) -> Option<usize> uses [] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.rect_contains"
 sig = "fn ui.event.rect_contains(rect: ui.layout.Rect, x: f32, y: f32) -> bool uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.replay"
 sig = "fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, _x: f32, _y: f32) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.route"
 sig = "fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, event: &ui.event.Event, x: f32, y: f32) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event_test.Target"
 sig = """
@@ -465,7 +528,7 @@ name = "ui_layout"
 source = "path+../../ui/kasane/layout"
 hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """
@@ -521,6 +584,7 @@ end ui.layout.Size"""
 [[package.api]]
 fqn = "ui.layout.Size.default"
 sig = "fn ui.layout.Size.default() -> ui.layout.Size uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Space"
 sig = """
@@ -532,6 +596,7 @@ end ui.layout.Space"""
 [[package.api]]
 fqn = "ui.layout.Space.default"
 sig = "fn ui.layout.Space.default() -> ui.layout.Space uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Style"
 sig = """
@@ -547,6 +612,7 @@ end ui.layout.Style"""
 [[package.api]]
 fqn = "ui.layout.Style.default"
 sig = "fn ui.layout.Style.default() -> ui.layout.Style uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree"
 sig = """
@@ -557,34 +623,42 @@ end ui.layout.Tree"""
 [[package.api]]
 fqn = "ui.layout.Tree.child_at"
 sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.child_count"
 sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.layout"
 sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.push_child"
 sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.push_node"
 sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.rect"
 sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"
+term = "total"
 
 [[package]]
 name = "ui_tree"
 source = "path+../../ui/kasane/tree"
 hash = "sha256:3e59c8faf05a2a7564d2c40f07cdd98a77e03192eee0f5f1e20d9a024d00fc8c"
 deps = ["ui_layout"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "impl:impl ui.state.ViewState for ui.tree_test.Counter"
 sig = "impl ui.state.ViewState for ui.tree_test.Counter"
@@ -675,36 +749,47 @@ end ui.tree.Tree"""
 [[package.api]]
 fqn = "ui.tree.Tree.child_at"
 sig = "fn ui.tree.Tree.child_at(self: &ui.tree.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.child_count"
 sig = "fn ui.tree.Tree.child_count(self: &ui.tree.Tree, node: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.commit"
 sig = "fn ui.tree.Tree.commit(self: &mut ui.tree.Tree, root: usize, elements: &std.vec.Vec<ui.tree.Element>, root_elem: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.find_key"
 sig = "fn ui.tree.Tree.find_key(self: &ui.tree.Tree, key: u64) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.new"
 sig = "fn ui.tree.Tree.new() -> ui.tree.Tree uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.node_at"
 sig = "fn ui.tree.Tree.node_at(self: &ui.tree.Tree, index: usize) -> Option<&ui.tree.Node> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.parent_of"
 sig = "fn ui.tree.Tree.parent_of(self: &ui.tree.Tree, node: usize) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.push_child"
 sig = "fn ui.tree.Tree.push_child(self: &mut ui.tree.Tree, parent: usize, child: usize) -> bool uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.push_node"
 sig = "fn ui.tree.Tree.push_node(self: &mut ui.tree.Tree, kind: ui.tree.ViewKind, style: ui.layout.Style, key: Option<u64>) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.state_ref"
 sig = "fn ui.tree.Tree.state_ref(self: &ui.tree.Tree) -> &ui.state.Arena<ui.tree.StateEntry, std.alloc.System> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.state_tick"
 sig = "fn ui.tree.Tree.state_tick(self: &mut ui.tree.Tree, h: ui.state.Handle) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.View"
 sig = """

@@ -2,6 +2,8 @@
 //! ネットワークには出ない。`git` 依存は、テストが一時ディレクトリに作るローカルのリポジトリ
 //! (`file://` の URL) に対して検証する。キャッシュ (`KSN_CACHE_DIR`) もテストごとの一時ディレクトリ。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -260,7 +262,7 @@ fn dependency_tests_dir_is_not_loaded() {
     let app = w.path("app");
     let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
     make_pkg(&app, "app", true, "pl = { path = \"../lib\" }\n", &[("src/app.ksnl", main)]);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let o = w.ksn(&["check"], &app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     assert_eq!(w.ksn(&["run"], &app).status.code(), Some(0));
@@ -343,7 +345,7 @@ fn app_with_deps(name: &str) -> (Work, PathBuf, String, String, PathBuf) {
     let app = w.path("app");
     let deps = format!("gl = {{ git = \"{}\", rev = \"{}\" }}\npl = {{ path = \"../pl\" }}\n", url, rev);
     make_pkg(&app, "app", true, &deps, &[("src/app.ksnl", APP_SRC)]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     (w, app, url, rev, gl_repo)
 }
@@ -353,7 +355,7 @@ fn path_and_git_dependencies_work_end_to_end() {
     let (w, app, url, rev, gl_repo) = app_with_deps("e2e");
     // kasane.lock: source と hash
     let lock: toml::Value = fs::read_to_string(app.join("kasane.lock")).unwrap().parse().unwrap();
-    assert_eq!(lock["version"].as_integer(), Some(3));
+    assert_eq!(lock["version"].as_integer(), Some(4));
     let pk = lock["package"].as_array().unwrap();
     let find = |n: &str| pk.iter().find(|p| p["name"].as_str() == Some(n)).unwrap();
     assert_eq!(find("pl")["source"].as_str(), Some("path+../pl"));
@@ -391,7 +393,7 @@ fn path_and_git_dependencies_work_end_to_end() {
 fn update_is_stable_and_check_fails_without_a_matching_lock() {
     let (w, app, ..) = app_with_deps("lock");
     let first = fs::read_to_string(app.join("kasane.lock")).unwrap();
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(fs::read_to_string(app.join("kasane.lock")).unwrap(), first, "update is deterministic");
     // ロックなし (依存あり) → E9020
     fs::remove_file(app.join("kasane.lock")).unwrap();
@@ -409,7 +411,7 @@ fn update_is_stable_and_check_fails_without_a_matching_lock() {
     mutate("path+../pl", "path+../elsewhere");
     mutate("deps = []", "deps = [\"zz\"]");
     mutate("name = \"pl\"", "name = \"pq\"");
-    mutate("version = 3", "version = 4");
+    mutate("version = 4", "version = 5");
     // 元に戻せば通る。
     fs::write(app.join("kasane.lock"), &first).unwrap();
     assert_eq!(w.ksn(&["check"], &app).status.code(), Some(0));
@@ -492,25 +494,25 @@ fn git_fetch_failures_are_reported() {
     // 存在しないリポジトリ
     let deps = format!("gl = {{ git = \"file://{}\", rev = \"{}\" }}\n", w.path("nowhere").to_string_lossy(), "0".repeat(40));
     make_pkg(&app, "app", false, &deps, &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9018"), "{}", all(&o));
     // リポジトリはあるが rev が無い
     let (url, _rev) = make_git_pkg(&w.path("gl_repo"), "gl", "", &[("src/gl.ksnl", GL_SRC)]);
     let deps = format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, "1".repeat(40));
     write(&app.join("kasane.toml"), &manifest("app", false, &deps));
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9018"), "{}", all(&o));
     // URL がオプションに見える・rev が 40 桁でない → マニフェストの検査で止まる。
     let deps = format!("gl = {{ git = \"--upload-pack=touch pwned\", rev = \"{}\" }}\n", "1".repeat(40));
     write(&app.join("kasane.toml"), &manifest("app", false, &deps));
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9008"), "{}", all(&o));
     let deps = format!("gl = {{ git = \"{}\", rev = \"main\" }}\n", url);
     write(&app.join("kasane.toml"), &manifest("app", false, &deps));
-    assert!(code_in(&w.ksn(&["update"], &app), "E9008"));
+    assert!(code_in(&first::update(&|a: &[&str]| w.ksn(a, &app)), "E9008"));
 }
 
 #[test]
@@ -542,7 +544,7 @@ fn diamond_dependencies_with_the_same_source_are_accepted() {
     let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(aa.get(), bb.get())\n    std.io.print_line(\"diamond ok\")\nend app.main\n";
     let app = w.path("app");
     make_pkg(&app, "app", true, "aa = { path = \"../aa\" }\nbb = { path = \"../bb\" }\n", &[("src/app.ksnl", main)]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert_eq!(lock.matches("name = \"cc\"").count(), 1, "{}", lock);
@@ -578,7 +580,7 @@ fn git_dependency_with_a_path_dependency_is_rejected() {
     let (url, rev) = make_git_pkg(&w.path("gl_repo"), "gl", "pl = { path = \"../pl\" }\n", &[("src/gl.ksnl", GL_SRC)]);
     let app = w.path("app");
     make_pkg(&app, "app", false, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9013"), "{}", all(&o));
 }
@@ -600,7 +602,7 @@ fn git_dependency_with_a_local_git_dependency_is_rejected() {
         let (u1, r1) = make_git_pkg(&w.path(&format!("outer_repo{}", i)), "outer", dep, &[("src/outer.ksnl", "const outer.X: u32 = 1u32 pub\n")]);
         let app = w.path(&format!("app{}", i));
         make_pkg(&app, "app", false, &format!("outer = {{ git = \"{}\", rev = \"{}\" }}\n", u1, r1), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-        let o = w.ksn(&["update"], &app);
+        let o = first::update(&|a: &[&str]| w.ksn(a, &app));
         assert_eq!(o.status.code(), Some(2), "{}: {}", dep, all(&o));
         assert!(code_in(&o, "E9013"), "{}: {}", dep, all(&o));
     }
@@ -617,7 +619,7 @@ fn git_dependency_of_a_git_dependency_is_vendored_flat() {
     let app = w.path("app");
     let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(outer.k(), 5u32)\n    std.io.print_line(\"nested ok\")\nend app.main\n";
     make_pkg(&app, "app", true, &format!("outer = {{ git = \"{}\", rev = \"{}\" }}\n", u1, r1), &[("src/app.ksnl", main)]);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert!(lock.contains("name = \"inner\"") && lock.contains("deps = [\"inner\"]"), "{}", lock);
     assert_eq!(w.ksn(&["vendor"], &app).status.code(), Some(0));
@@ -641,7 +643,7 @@ fn symlinks_in_a_git_dependency_are_rejected() {
     let (url, rev) = make_git_pkg(&repo, "gl", "", &[]);
     let app = w.path("app");
     make_pkg(&app, "app", false, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9016"), "{}", all(&o));
 }
@@ -658,7 +660,7 @@ fn dependency_name_must_match_the_package_name_and_the_root_must_not_be_a_depend
     // 循環: app -> lib2 -> app
     make_pkg(&w.path("lib2"), "lib2", false, "app = { path = \"../app\" }\n", &[("src/lib2.ksnl", "const lib2.X: u32 = 1u32 pub\n")]);
     make_pkg(&app, "app", false, "lib2 = { path = \"../lib2\" }\n", &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert!(code_in(&o, "E9015"), "{}", all(&o));
 }
@@ -676,7 +678,7 @@ fn ui_has_no_unsafe_or_native_and_hashes_as_a_dependency() {
     let (url, rev) = make_git_pkg(&w.path("ui_repo"), "ui", "", &[("kasane.toml", &toml), ("src/ui.ksnl", "const ui.X: u32 = 1u32 pub\n")]);
     let app = w.path("app");
     make_pkg(&app, "app", false, &format!("ui = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert!(!code_in(&o, "E9016"), "{}", all(&o));
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
 }

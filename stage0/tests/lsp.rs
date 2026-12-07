@@ -1046,7 +1046,12 @@ fn g2_fix_and_lsp_do_not_write_trusted() {
     let app = t.0.join("w/app");
     let base = fs::read_to_string(app.join("kasane.toml")).unwrap();
     let ksn = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(&app).output().unwrap();
-    for (item, code) in [("{}", "E9024"), ("{ hash = \"sha256:0000000000000000000000000000000000000000000000000000000000000000\" }", "E9063")] {
+    // L6: 差分を見た承認の `reviewed_from` も、fix と LSP は書かない (書き換えない)。
+    for (item, code) in [
+        ("{}", "E9024"),
+        ("{ hash = \"sha256:0000000000000000000000000000000000000000000000000000000000000000\" }", "E9063"),
+        ("{ hash = \"sha256:0000000000000000000000000000000000000000000000000000000000000000\", reviewed_from = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\" }", "E9063"),
+    ] {
         let toml = base.replacen("[dependencies]", &format!("[trusted]\ndep = {{ native = {} }}\n\n[dependencies]", item), 1);
         fs::write(app.join("kasane.toml"), &toml).unwrap();
         let o = ksn(&["check"]);

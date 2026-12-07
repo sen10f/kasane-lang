@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "dep"
 source = "path+../dep"
 hash = "sha256:951454836f6ef7e849c1eee7f0d7749fd527fd3985f058514e74be49b4134084"
 deps = []
-unsafe_modules = ["dep"]
+trusted = { unsafe = { modules = ["dep"] } }
 [[package.api]]
 fqn = "dep.Loud"
 sig = """
@@ -21,3 +21,4 @@ end dep.Quiet"""
 [[package.api]]
 fqn = "dep.quiet"
 sig = "fn dep.quiet() -> () uses [] panics never pub"
+term = "may_diverge"

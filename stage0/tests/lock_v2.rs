@@ -1,6 +1,8 @@
 //! `kasane.lock` 版 2: 依存の公開の署名と効果の記録 (E9060 広がり / E9061 署名の変化・消えた / E9062 狭まり・増えた)、
 //! `ksn lock --accept / --diff / --upgrade`。ネットワークには出ない (一時のローカルの git リポジトリ)。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -89,7 +91,7 @@ fn setup(name: &str) -> Fx {
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
     write(&app.join("kasane.lock"), "version = 1\n");
     write(&app.join("src/app.ksnl"), APP);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
     Fx { w, app, repo, url }
@@ -150,13 +152,13 @@ use lock_token::token;
 fn update_writes_version_2_with_the_public_headers() {
     let f = setup("record");
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n"), "{}", lock);
+    assert!(lock.starts_with("version = 4\n"), "{}", lock);
     assert!(lock.contains("[[package.api]]") && lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert!(lock.contains("fn gl.double(x: u32) -> u32 uses [] panics never pub"), "{}", lock);
     assert!(lock.contains("fn gl.pi() -> u32 uses [io.console.out] panics may pub"), "{}", lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let first = lock.clone();
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     assert_eq!(f.lock(), first, "update is stable");
 }
 
@@ -326,7 +328,7 @@ end pl.one
     let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
     write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}
 ", toml));
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     let lock = f.lock();
     assert!(lock.contains("fqn = \"pl.one\""), "{}", lock);
     assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(0));
@@ -347,35 +349,85 @@ fn version_1_locks_are_read_and_upgraded() {
     // 版 1 の形 (api なし) に戻す。
     let v1: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .filter(|l| !l.starts_with("version = \""))
         .map(|l| format!("{}\n", l))
         .collect::<String>()
-        .replacen("version = 3", "version = 1", 1);
+        .replacen("version = 4", "version = 1", 1);
     write(&f.app.join("kasane.lock"), &v1);
-    // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4)。
+    // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4・L1 の E9048)。
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
-    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("version 1"), "{}", all(&o));
+    // `vendor` は lock を書かない (版 1 からの初めての記録は `--upgrade` と `--accept` の門を通す。決定 7)。
+    assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
+    assert_eq!(f.lock(), v1);
     let o = f.w.ksn(&["lock", "--upgrade"], &f.app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n") && lock.contains("fqn = \"gl.double\""), "{}", lock);
+    assert!(lock.starts_with("version = 4\n") && !lock.contains("fqn = \"gl.double\""), "{}", lock);
+    // 記録の無い依存の初めての記録は門に掛かる (L8・決定 24): 名前だけは拒み、`--diff` のトークンで承認する。
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(2));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0));
-    // 版 3 で api の記録が欠けていれば止める。
-    let v3_no_api: String = f.lock()
+    // 版 4 で api の記録が欠けていれば止める。
+    let v4_no_api: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .map(|l| format!("{}\n", l))
         .collect::<String>();
-    write(&f.app.join("kasane.lock"), &v3_no_api);
+    write(&f.app.join("kasane.lock"), &v4_no_api);
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9021") && all(&o).contains("no recorded api"), "{}", all(&o));
-    // 初めての `vendor` でも記録される。
-    write(&f.app.join("kasane.lock"), &v1);
-    assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
+}
+
+/// L8 (決定 24): 初めての依存は `ksn update` が記録せず、`ksn lock --diff` のトークンでしか記録されない (名前だけと `--all` は拒む)。
+#[test]
+fn l8_a_first_git_dependency_needs_the_token() {
+    let f = setup("first");
+    write(&f.app.join("kasane.lock"), "version = 1\n");
+    let o = f.w.ksn(&["update"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("gl has no record yet") && all(&o).contains("ksn lock --diff"), "{}", all(&o));
+    assert!(f.lock().contains("name = \"gl\"") && !f.lock().contains("fqn = "), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("first dependency"), "{}", all(&o));
+    let before = f.lock();
+    for args in [&["lock", "--accept", "gl"][..], &["lock", "--accept", "--all"][..]] {
+        let o = f.w.ksn(args, &f.app);
+        assert_eq!(o.status.code(), Some(2), "{:?}: {}", args, all(&o));
+        assert_eq!(f.lock(), before, "{:?} must not write the lock", args);
+    }
+    let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+    assert!(d.contains("first dependency with no recorded api") && d.contains("this token is required"), "{}", d);
+    assert_eq!(f.accept_token().status.code(), Some(0));
     assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 2 つ目の依存: ほかの依存 (差の無い gl) を名前だけで承認しても、記録の無い依存はついでに記録されない。
+    let pl = f.w.path("pl");
+    write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
+    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
+    let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
+    write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}\n", toml));
+    let o = f.w.ksn(&["update"], &f.app);
+    assert!(all(&o).contains("pl has no record yet"), "{}", all(&o));
+    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(!f.lock().contains("fqn = \"pl.one\""), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("first dependency"), "{}", all(&o));
+    // `trusted = {}` だけの手書きの記録も初めての記録と同じ門 (名前だけは拒む)。
+    let lock = f.lock();
+    let at = lock.find("name = \"pl\"").unwrap();
+    let end = at + lock[at..].find("deps = []\n").unwrap() + "deps = []\n".len();
+    write(&f.app.join("kasane.lock"), &format!("{}trusted = {{}}\n{}", &lock[..end], &lock[end..]));
+    let o = f.w.ksn(&["lock", "--accept", "pl"], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert!(all(&f.w.ksn(&["lock", "--diff"], &f.app)).contains("first dependency with no recorded api"));
 }
 
 #[test]
@@ -440,4 +492,33 @@ fn g1_a_new_full_power_mark_is_gated() {
     // 記録に載った後は印は増えていない (差分なし)。
     let o = f.w.ksn(&["lock", "--diff"], &f.app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}
+
+/// L6: 差分を見た承認 (失効した `[trusted]` の項目を `ksn lock --accept 依存@<トークン>` で書き直す) だけが `reviewed_from` に
+/// 差分の元の面の hash を書く。初めての承認 (承認待ちの `{}`) では書かない。lock の `trusted` は根の行の写し。
+#[test]
+fn l6_reviewed_from_is_written_by_the_approval_after_a_diff() {
+    let f = setup("l6_reviewed");
+    let toml = || fs::read_to_string(f.app.join("kasane.toml")).unwrap();
+    f.allow_unsafe();
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    write(&f.app.join("kasane.toml"), &toml().replacen("[dependencies]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    let first = toml();
+    assert!(first.contains("link = { hash = \"sha256:") && !first.contains("reviewed_from"), "{}", first);
+    let link = |t: &str| t.split("link = { hash = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let old = link(&first);
+    assert!(f.lock().contains(&format!("trusted = {{ link = {{ hash = \"{}\" }}, unsafe = {{ hash = \"sha256:", old)) && f.lock().contains("modules = [\"gl\"]"), "{}", f.lock());
+    // 面が変わった (link 名): 差分を見せた E9063 の承認は、元の hash を reviewed_from に書く。
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("c:abs", "c:labs")));
+    assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    let t = toml();
+    let now = link(&t);
+    assert!(now != old && t.contains(&format!("link = {{ hash = \"{}\", reviewed_from = \"{}\" }}", now, old)), "{}", t);
+    // unsafe の面 (モジュールのソース) も変わったので、同じく元の hash を書く。
+    let old_unsafe = first.split("unsafe = { hash = \"").nth(1).unwrap().split('"').next().unwrap();
+    assert!(t.contains(&format!("reviewed_from = \"{}\" }} }}", old_unsafe)), "{}", t);
+    assert!(f.lock().contains(&format!("reviewed_from = \"{}\"", old)), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }

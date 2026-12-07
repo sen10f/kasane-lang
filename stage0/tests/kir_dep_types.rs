@@ -2,6 +2,8 @@
 // 2 パッケージ (`lib` が型と関数を定義し、`app` がそれを使う) で、`ksn build` (debug / release) のネイティブが
 // `ksn run` と同じ出力になり、バンドルへの退避をしないことを確かめる。
 
+#[path = "common/first.rs"]
+mod first;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -85,7 +87,7 @@ fn fixture(name: &str) -> PathBuf {
     let lib = app.join("deps/lib");
     write(&lib.join("kasane.toml"), &manifest("lib", None, ""));
     write(&lib.join("src/lib.ksnl"), LIB_SRC);
-    let u = ksn(&["update"], &app);
+    let u = first::update(&|a: &[&str]| ksn(a, &app));
     assert!(u.status.success(), "ksn update: {}", all(&u));
     app
 }
