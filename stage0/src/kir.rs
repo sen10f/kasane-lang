@@ -781,6 +781,7 @@ pub enum FsK {
     CreateTemp,
     /// R1: `open_dir_beneath(dir, rel, write: u32)`: `dir` の下のディレクトリを開く (読みは RESOLVE_BENEATH、`write` が 1 なら
     /// RESOLVE_NO_SYMLINKS も)。procfs・sysfs・/dev に入るなら EACCES。結果は `Result<std.fs.Dir か std.fs.WriteDir, std.io.Error>`。
+    /// `write` が 2 なら種別を問わず O_PATH で開く (読みの規則。fstat だけに使う `std.fs.File`。範囲つきの stat)。
     OpenDirBeneath,
     /// R1: `at_beneath(dir, rel, op: u32)`: 書きの Dir の下の unlinkat (op 0)・unlinkat(AT_REMOVEDIR) (1)・mkdirat (2)。
     /// 親までを RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS で開いてから最後の成分に当てる。結果は `Result<(), std.io.Error>`。

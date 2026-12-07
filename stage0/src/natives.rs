@@ -620,11 +620,13 @@ impl Interp {
             self.const_guard_native(name)?;
         }
         let a0 = args.first().cloned().unwrap_or(Val::Unit);
-        // R1: OS の取得 `std.fs.os_*` は前の公開の原始操作と同じ実体。木走査は範囲つきの io.fs.* を起動時に止める
-        // (interp の入口) ので、範囲の表は常に空で、作業ディレクトリも要らない。
+        // R1: OS の取得 `std.fs.os_*` は前の公開の原始操作と同じ実体。木走査は範囲つきの io.fs.* を照合しないので、
+        // 範囲の表があれば照合の入口 (公開の std.fs の本体はどれもここを通る) で止める。run_entry を通らない道
+        // (`ksn test --engine=tree`・デバッガ・バンドル) もここで止まる。
         let name = if name.starts_with("std.fs.os_") { crate::fs_beneath::fs_os_name(name).unwrap_or(name) } else { name };
         match name {
-            "std.fs.scope_table_raw" => Ok(s_val("")),
+            "std.fs.scope_table_raw" if crate::allow_scope::fs_table_now().is_empty() => Ok(s_val("")),
+            "std.fs.scope_table_raw" => panic(crate::allow_scope::NO_SCOPE_ENGINE),
             "std.fs.os_cwd" => Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported)))),
             "core.mem.drop" => Ok(Val::Unit),
             "core.mem.swap" => {
@@ -2346,7 +2348,7 @@ impl Interp {
                 })
             }
             // R1: 範囲の照合が使う beneath の操作。木走査は範囲つきの io.fs.* を起動時に止めるので持たない (VM へ寄せる)。
-            "open_dir_beneath" | "read_dir_raw" | "make_dir_beneath" | "remove_beneath" | "remove_dir_beneath" | "rename_beneath" | "temp_beneath" => {
+            "open_dir_beneath" | "open_path_beneath" | "read_dir_raw" | "make_dir_beneath" | "remove_beneath" | "remove_dir_beneath" | "rename_beneath" | "temp_beneath" => {
                 Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported))))
             }
             _ => panic(format!("no method {} on File", name)),

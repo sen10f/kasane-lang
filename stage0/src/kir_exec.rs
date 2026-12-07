@@ -1429,7 +1429,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 let opened = match files.get(&dirfd) {
                                     None => Err(std::io::Error::from(std::io::ErrorKind::InvalidInput)),
                                     Some(d) => match kind {
-                                        FsK::OpenDirBeneath => crate::fs_beneath::open_dir_beneath(d, &paths[0], c != 0).map(Some),
+                                        FsK::OpenDirBeneath => crate::fs_beneath::open_dir_beneath(d, &paths[0], c as u64).map(Some),
                                         FsK::AtBeneath => crate::fs_beneath::at_beneath(d, &paths[0], c as u64).map(|_| None),
                                         FsK::RenameBeneath => crate::fs_beneath::rename_beneath(d, &paths[0], &paths[1]).map(|_| None),
                                         FsK::TempBeneath => {

@@ -22,7 +22,7 @@
 | `std.tls` | ok (`net.rs`。記述子は実 fd) | ok | 要確認 | ok | 未対応 | 要確認 | 要確認 |
 | std の取っ手の記述子の解放 (G11) | 要確認 | ok (Linux。記述子を持つ取っ手を記述子の上限 40 で繰り返す試験。木走査への退避は失敗。JoinHandle と SSL の記憶は試験なし。G11 の tests) | 要確認 | ok (Linux。同左。バンドルへの退避は失敗) | 未対応 | 要確認 | 要確認 |
 | `std.net` の非同期 (`accept_async` ほか) | ok | ok | 要確認 | ok (`kir_lower_net.rs`) | 未対応 (`kir_llvm.rs:569`) | 要確認 | 要確認 |
-| `[scope]` の `io.fs.read`・`io.fs.write` の照合 (R1) | 未対応 (起動時に 101、`interp.rs` の `run_entry`) | ok (`fs_beneath.rs`) | ok (`kir_exec.rs`) | ok (Linux。`sysrt.c` の beneath の操作。Windows は `ksn build` が止める、`kir_llvm.rs`) | 照合の後の取得が `Err` (ENOSYS、`wasi.c`) | 要確認 | 未対応 (木走査) |
+| `[scope]` の `io.fs.read`・`io.fs.write` の照合 (R1) | 未対応 (起動時に 101、`interp.rs` の `run_entry`。入口を通らない `ksn test --engine=tree` などは照合の入口 `scope_table_raw` で panic、`natives.rs`) | ok (`fs_beneath.rs`) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101、`cli.rs` の `cmd_kir`) | ok (Linux。`sysrt.c` の beneath の操作。Windows は `ksn build` が止める、`kir_llvm.rs`) | 照合の後の取得が `Err` (ENOSYS、`wasi.c`) | 未対応 (木走査。照合の入口で panic) | 未対応 (木走査。照合の入口で panic) |
 | 大きな配列 | ok | ok (領域の余白あり、`ulimit -v` で縮む) | ok | ok | ok | ok | ok |
 | `char` の Debug | ok | ok | ok | ok | ok | ok | ok |
 | NaN | 木・VM・KIR・LLVM で同じ表現 (メモリの NaN のビットは保証しない。仕様) | 同左 | 同左 | 同左 | 浮動小数の書式化は未対応 (`kir_llvm.rs:582`) | 同左 | 同左 |

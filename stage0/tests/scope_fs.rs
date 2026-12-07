@@ -18,7 +18,23 @@ fn text(b: &[u8]) -> String {
 }
 
 fn run(args: &[&str], cwd: &Path) -> Output {
-    Command::new(exe()).args(args).current_dir(cwd).output().expect("spawn ksn")
+    let mut c = Command::new(exe());
+    c.args(args).current_dir(cwd);
+    bounded(c)
+}
+
+/// 300 秒で打ち切って走らせる (FIFO を開いて止まる回帰で試験全体が止まらないように)。出力は小さいのでパイプは詰まらない。
+fn bounded(mut c: Command) -> Output {
+    use std::process::Stdio;
+    let mut ch = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn");
+    for _ in 0..3000 {
+        if ch.try_wait().unwrap().is_some() {
+            return ch.wait_with_output().unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = ch.kill();
+    panic!("300 秒で終わらなかった: {:?}", c);
 }
 
 const HEAD: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[allow]\nt = [\"io.console.out\", \"io.fs.read\", \"io.fs.write\"]\n\n";
@@ -207,15 +223,25 @@ fn vm_output(p: &Pkg) -> String {
     text(&o.stdout)
 }
 
-/// LLVM の debug のネイティブの出力。退避 (バンドル) は失敗とみなす。
-fn native_output(p: &Pkg) -> String {
+/// LLVM の debug のネイティブを作る。退避 (バンドル) は失敗とみなす。
+fn native_build(p: &Pkg) -> PathBuf {
     let cache = std::env::temp_dir().join(format!("ksn_scopefs_cache_{}", std::process::id()));
     let o = Command::new(exe()).arg("build").current_dir(&p.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     let log = text(&o.stdout) + &text(&o.stderr);
     let _ = fs::remove_dir_all(&cache);
     let bin = p.0.join("target").join("debug").join("t");
     assert!(common::artifact_is_native(&bin), "ネイティブが作れなかった (退避は許さない): {}", log);
-    let o = Command::new(&bin).current_dir(&p.0).output().unwrap();
+    bin
+}
+
+fn native_output(p: &Pkg) -> String {
+    native_run(p, &native_build(p))
+}
+
+fn native_run(p: &Pkg, bin: &Path) -> String {
+    let mut c = Command::new(bin);
+    c.current_dir(&p.0);
+    let o = bounded(c);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     text(&o.stdout)
 }
@@ -305,4 +331,92 @@ fn fs_without_scope_is_unchanged() {
     let toml = fs::read_to_string(d.0.join("kasane.toml")).unwrap();
     fs::write(d.0.join("kasane.toml"), toml.replace("[allow]\nt = [\"io.console.out\", \"io.fs.read\", \"io.fs.write\"]\n\n", "")).unwrap();
     assert_eq!(vm_output(&d), "read out: ok\ncreate out: ok\n");
+}
+
+/// 範囲つきの stat (exists・metadata) は FIFO で止まらず、読み権の無いファイルも「ある」、木の中の symlink は辿る。
+/// 書きの親の解決は成分単位で、`...` は根ではなく名前 (ネイティブの parent_beneath)。
+const STAT_MAIN: &str = r#"fn t.yes(label: &str, b: bool) -> () uses [alloc, io.console.out] panics never
+    if b {
+        t.say(label, "true")
+    } else {
+        t.say(label, "false")
+    }
+end t.yes
+
+fn t.meta(label: &str, path: &str) -> () uses [alloc, io.console.out, io.fs.read] panics never
+    match std.fs.metadata(path) {
+        Ok(_md) => t.say(label, "ok")
+        Err(e) => t.say(label, t.kind(e))
+    }
+end t.meta
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics never
+    t.yes("exists fifo", std.fs.exists("data/fifo"))
+    t.meta("metadata fifo", "data/fifo")
+    t.yes("exists noread", std.fs.exists("data/noread.txt"))
+    t.meta("metadata noread", "data/noread.txt")
+    t.yes("exists link in", std.fs.exists("data/link_in"))
+    t.yes("exists link out", std.fs.exists("data/link_out"))
+    t.unit("mkdir root", std.fs.create_dir("out"))
+    t.unit("mkdir dots", std.fs.create_dir("out/..."))
+    t.unit("mkdir under dots", std.fs.create_dir("out/.../d"))
+    Ok(())
+end t.main
+"#;
+
+#[test]
+fn fs_scope_stat_uses_path_open_and_dots_are_names() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let want = "exists fifo: true\nmetadata fifo: ok\nexists noread: true\nmetadata noread: ok\nexists link in: true\nexists link out: false\nmkdir root: ok\nmkdir dots: ok\nmkdir under dots: ok\n";
+    for (name, native) in [("statvm", false), ("statnative", true)] {
+        let p = pkg(name, SCOPE, STAT_MAIN);
+        // ksn build はパッケージの木のファイルを開くので、FIFO はビルドの後に作る。
+        let bin = if native { Some(native_build(&p)) } else { None };
+        let fifo = p.0.join("data").join("fifo");
+        assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        let noread = p.0.join("data").join("noread.txt");
+        fs::write(&noread, "x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&noread, fs::Permissions::from_mode(0o200)).unwrap();
+        }
+        let out = match &bin {
+            Some(b) => native_run(&p, b),
+            None => vm_output(&p),
+        };
+        assert_eq!(out, want, "{}", name);
+        assert!(p.0.join("out/.../d").is_dir() && !p.0.join("out/d").exists(), "{}: `...` の下ではなく根に作った", name);
+    }
+}
+
+/// 範囲を書いたパッケージは、run_entry を通らない木走査の道 (`ksn test --engine=tree`) でも照合なしに走らない。
+#[test]
+fn fs_scope_stops_tree_walk_tests() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read] panics never\n    t.read(\"read out\", \"secret.txt\")\n    Ok(())\nend t.main\n\ntest t.main.test_read_out\n    match std.fs.open(\"secret.txt\") {\n        Ok(f) => core.mem.drop(f.close())\n        Err(_e) => core.mem.drop(1i32)\n    }\nend t.main.test_read_out\n";
+    let p = pkg("tree", SCOPE, src);
+    let o = run(&["test", "--engine=tree"], &p.0);
+    let log = text(&o.stdout) + &text(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{}", log);
+    assert!(log.contains("do not enforce the [scope]"), "{}", log);
+}
+
+/// `ksn kir --run/--native` は範囲の表を下ろしに使わないので、範囲を書いたパッケージでは実行しない。
+#[test]
+fn fs_scope_stops_kir_run() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let p = pkg("kir", SCOPE, MAIN);
+    for mode in ["--run", "--native"] {
+        let o = run(&["kir", "t.main", mode], &p.0);
+        let err = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(101), "{}: {}{}", mode, text(&o.stdout), err);
+        assert!(err.contains("do not enforce the [scope]"), "{}", err);
+    }
 }

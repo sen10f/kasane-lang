@@ -1567,7 +1567,7 @@ impl<'a> Vm<'a> {
                             let res = match self.files.get(&dirfd) {
                                 None => Err(std::io::Error::from(std::io::ErrorKind::InvalidInput)),
                                 Some(dir) => match *kind {
-                                    12 => crate::fs_beneath::open_dir_beneath(dir, &p0, cv != 0).map(|f| (Some(f), 0)),
+                                    12 => crate::fs_beneath::open_dir_beneath(dir, &p0, cv).map(|f| (Some(f), 0)),
                                     13 => crate::fs_beneath::at_beneath(dir, &p0, cv).map(|_| (None, 0)),
                                     14 => crate::fs_beneath::rename_beneath(dir, &p0, &p1).map(|_| (None, 0)),
                                     17 => crate::fs_beneath::temp_beneath(dir, &mut tm).map(|f| (Some(f), 0)),

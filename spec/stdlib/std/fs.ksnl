@@ -641,7 +641,7 @@ fn std.fs.stat_raw(path: &str, field: u32) -> Result<u64, std.io.Error> uses [io
         return std.fs.os_stat(root, field)
     }
     let d = std.fs.os_open_dir(root)?
-    let r = match d.open_file_beneath(rel) {
+    let r = match d.open_path_beneath(rel) {
         Ok(f) => {
             let v = std.fs.stat_fd_raw(&f, field)
             core.mem.drop(f.close())

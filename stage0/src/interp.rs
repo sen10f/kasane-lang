@@ -2146,7 +2146,7 @@ impl Interp {
     pub fn run_entry(&mut self, di: usize) -> i32 {
         // R1: 木走査は範囲つきの io.fs.* を照合しないので起動時に止める (設計_エフェクトの細分化.md 4.6)。
         if !crate::allow_scope::fs_table_now().is_empty() {
-            eprintln!("error: the tree-walking interpreter does not enforce the [scope] of io.fs.read / io.fs.write (Unsupported); use the VM (ksn run) or a native build");
+            eprintln!("error: {}", crate::allow_scope::NO_SCOPE_ENGINE);
             return 101;
         }
         if let Some(m) = self.def(di).depth {

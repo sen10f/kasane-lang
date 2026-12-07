@@ -379,6 +379,13 @@ i64 ksn_rt_sys_opendir(const u8 *p, u64 n, i32 *e) {
 }
 
 #ifndef _WIN32
+/* 範囲つきの stat が使う開き方 (fstat だけ。FIFO で止まらず読み権も要らない)。 */
+#ifdef O_PATH
+#define KSN_PATH_ACC O_PATH
+#else
+#define KSN_PATH_ACC (O_RDONLY | O_NONBLOCK)
+#endif
+
 /* acc は最後の成分を開く旗 (O_RDONLY か書きの旗)。 */
 static i64 beneath_slow(int dirfd, const u8 *p, u64 n, int acc, i32 *e) {
     char *buf = (char *)malloc(n + 1);
@@ -406,6 +413,12 @@ static i64 beneath_slow(int dirfd, const u8 *p, u64 n, int acc, i32 *e) {
         return fail(e, err);
     }
     if (!owned) return fail_invalid(e);
+    /* O_PATH|O_NOFOLLOW は最後の symlink そのものを開くので、他の成分と同じく ELOOP にそろえる。 */
+    struct stat st;
+    if (acc == KSN_PATH_ACC && (fstat(cur, &st) != 0 || S_ISLNK(st.st_mode))) {
+        close(cur);
+        return fail(e, ELOOP);
+    }
     return cur;
 }
 #endif
@@ -498,10 +511,12 @@ i64 ksn_rt_sys_writebeneath(i32 dirfd, const u8 *p, u64 n, i32 append, i32 *e) {
 }
 
 /* R1: 範囲の照合 (fs.ksnl) の後の beneath の操作。`write` が 1 なら symlink を辿らない。 */
+/* `write` が 2 なら種別を問わず fstat だけに使う形で開く (読みの規則。範囲つきの stat。fs_beneath.rs の open_dir_beneath)。 */
 i64 ksn_rt_sys_opendirbeneath(i32 dirfd, const u8 *p, u64 n, i32 write, i32 *e) {
 #ifdef _WIN32
     return beneath_open(dirfd, p, n, 0, write, e);
 #else
+    if (write == 2) return beneath_open(dirfd, p, n, KSN_PATH_ACC, 0, e);
     return beneath_open(dirfd, p, n, O_RDONLY | O_DIRECTORY, write, e);
 #endif
 }
@@ -519,9 +534,13 @@ static int parent_beneath(i32 dirfd, const u8 *p, u64 n, char **name, i32 *e) {
     if (!*name) return (int)fail(e, ENOMEM);
     memcpy(*name, p + s, ln);
     (*name)[ln] = 0;
+    /* 親が根そのものか (どの成分も空か `.`)。成分単位で見る (`...` は名前)。 */
     int only_dots = 1;
-    for (u64 i = 0; i < s; i++)
-        if (p[i] != '/' && p[i] != '.') only_dots = 0;
+    for (u64 i = 0, c = 0; i <= s; i++) {
+        if (i < s && p[i] != '/') continue;
+        if (!(i == c || (i - c == 1 && p[c] == '.'))) only_dots = 0;
+        c = i + 1;
+    }
     if (only_dots) return dirfd;
     i64 fd = beneath_open(dirfd, p, s, O_RDONLY | O_DIRECTORY, 1, e);
     if (fd < 0) {

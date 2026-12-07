@@ -1701,7 +1701,7 @@ impl<'a> Lw<'a> {
                 }
                 if is_fs_ty(self, rt) {
                     let meth = segs[segs.len() - 1].clone();
-                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath" | "open_dir_beneath" | "read_dir_raw" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath") {
+                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath" | "open_dir_beneath" | "open_path_beneath" | "read_dir_raw" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath") {
                         if self.sig_takes_self_by_value(rt, &meth) {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }

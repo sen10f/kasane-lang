@@ -9,6 +9,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// 読みが木の中の symlink を辿るときの結果。辿るのは openat2 (Linux 5.6 以降の x86_64・aarch64) のあるときだけで、
+/// 無いホストは成分ごとの O_NOFOLLOW に落ちて ELOOP になる (fs_beneath.rs の componentwise と sysrt.c の beneath_slow)。
+fn in_tree_symlink() -> &'static str {
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        let how = [0u64; 3];
+        // SAFETY: 引数は openat2 の期待する並び (NUL 終端のパス、24 バイトの open_how)。成功した記述子はすぐ閉じる。
+        let fd = unsafe { libc::syscall(437, libc::AT_FDCWD, b".\0".as_ptr() as *const libc::c_char, how.as_ptr(), 24usize) };
+        if fd >= 0 {
+            unsafe { libc::close(fd as i32) };
+            return "opened";
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOSYS) {
+            return "opened";
+        }
+    }
+    "refused: os"
+}
+
 const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
 
 /// 試験のプログラム。`root/` の中で開くものと、根の外の `outside.txt` へのリンクを試す。
@@ -233,10 +252,11 @@ fn fs_rooted_refuses_escapes_and_symlinks_and_checks_limits_in_the_interpreter()
     has("dotdot: refused: invalid");
     has("dotdot middle: refused: invalid");
     has("absolute: refused: invalid");
-    // 読みは木の外へ向く symlink だけを拒み (EXDEV)、根の中のファイルへ向くものとディレクトリ経由は辿る (R1)
+    // 読みは木の外へ向く symlink だけを拒み (EXDEV)、根の中のファイルへ向くものとディレクトリ経由は辿る (R1)。
+    // openat2 の無いホストは木の中の symlink も辿らない側に倒れる (known-limitations)。
     has("symlink file out: refused: os");
-    has("symlink file in: opened");
-    has("symlink dir: opened");
+    has(&format!("symlink file in: {}", in_tree_symlink()));
+    has(&format!("symlink dir: {}", in_tree_symlink()));
     has("missing: refused: os");
     // ディレクトリでないものを Dir にしない
     has("dir of file: refused");
@@ -267,8 +287,8 @@ fn fs_rooted_open_cases_agree_with_the_native_build() {
     has("dotdot: refused: invalid");
     has("absolute: refused: invalid");
     has("symlink file out: refused: os");
-    has("symlink file in: opened");
-    has("symlink dir: opened");
+    has(&format!("symlink file in: {}", in_tree_symlink()));
+    has(&format!("symlink dir: {}", in_tree_symlink()));
     has("dir of file: refused");
     has("read exact: read");
     has("read short: refused");

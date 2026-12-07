@@ -13,6 +13,7 @@ end std.fs.WriteDir
 fn std.fs.Dir.close(self: std.fs.Dir) -> Result<(), std.io.Error> uses [] panics never pub
 fn std.fs.Dir.open_dir_beneath(self: &std.fs.Dir, rel: &str) -> Result<std.fs.Dir, std.io.Error> uses [io.handle] panics never pub
 fn std.fs.Dir.open_file_beneath(self: &std.fs.Dir, rel: &str) -> Result<std.fs.File, std.io.Error> uses [io.handle] panics never pub
+fn std.fs.Dir.open_path_beneath(self: &std.fs.Dir, rel: &str) -> Result<std.fs.File, std.io.Error> uses [io.handle] panics never
 fn std.fs.Dir.read_dir_raw[A: alloc.alloc.Allocator](self: &std.fs.Dir, out: &mut alloc.vec.Vec<u8, A>) -> Result<usize, std.io.Error> uses [alloc, io.handle] panics never
 fn std.fs.File.close(self: std.fs.File) -> Result<(), std.io.Error> uses [] panics never pub
 impl std.io.Write<[io.handle]> for std.fs.File

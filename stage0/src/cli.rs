@@ -2241,6 +2241,11 @@ fn cmd_kir(rest: &[String]) -> i32 {
             return 2;
         }
     };
+    // R1: `ksn kir` の下ろしは入口なしで範囲の表を使わないので、範囲を書いたパッケージは実行させない (印字と --llvm はよい)。
+    if (run || native) && !crate::allow_scope::fs_table_now().is_empty() {
+        eprintln!("error: {}", crate::allow_scope::NO_SCOPE_ENGINE);
+        return 101;
+    }
     let lo = crate::kir_lower::lower_user(&prog, &user);
     if lo.module.find(fqn).is_none() {
         match lo.unsupported.iter().find(|(k, _)| k == fqn) {

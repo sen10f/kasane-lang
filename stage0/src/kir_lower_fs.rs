@@ -454,7 +454,7 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             (Op::FsSys { kind, args: vec![fd, rel] }, Ty::Res(Pay::Agg(file), ioerr))
         }
         // R1: 範囲の照合 (fs.ksnl) が根の Dir から使う beneath の操作。
-        "open_dir_beneath" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath" => {
+        "open_dir_beneath" | "open_path_beneath" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath" => {
             let nargs = if name == "rename_beneath" { 2 } else { 1 };
             if args.len() != nargs {
                 return lw.err(line, format!("{} の引数は {} 個のはず", name, nargs));
@@ -485,6 +485,13 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
                     let w = lw.emit(Ty::U32, Op::Const(write as i128));
                     vs.push(w);
                     (Op::FsSys { kind: FsK::OpenDirBeneath, args: vs }, Ty::Res(Pay::Agg(dir), ioerr))
+                }
+                // 範囲つきの stat: O_PATH で開く (FIFO で止まらず、読み権の無いものも調べられる)。
+                "open_path_beneath" => {
+                    let file = fs_agg_index(lw, "std.fs.File", line)?;
+                    let w = lw.emit(Ty::U32, Op::Const(2));
+                    vs.push(w);
+                    (Op::FsSys { kind: FsK::OpenDirBeneath, args: vs }, Ty::Res(Pay::Agg(file), ioerr))
                 }
                 "rename_beneath" => (Op::FsSys { kind: FsK::RenameBeneath, args: vs }, fs_err_ty(lw, Ty::Unit)),
                 "temp_beneath" => {

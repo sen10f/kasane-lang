@@ -186,11 +186,20 @@ pub(crate) fn write_beneath(dir: &File, rel: &str, append: bool) -> io::Result<F
     beneath(dir, rel, libc::O_WRONLY | libc::O_CREAT | if append { libc::O_APPEND } else { libc::O_TRUNC }, true)
 }
 
-/// R1: `dir` の下のディレクトリを開く (`write` なら symlink を辿らない)。
+/// R1: `dir` の下のディレクトリを開く (`mode` 1 は書き: symlink を辿らない)。`mode` 2 は種別を問わず fstat だけに使う形で
+/// 開く (読みの規則。Linux は O_PATH、他は O_RDONLY|O_NONBLOCK。範囲つきの stat が FIFO で止まらず、読み権も要らない)。
 #[cfg(unix)]
-pub(crate) fn open_dir_beneath(dir: &File, rel: &str, write: bool) -> io::Result<File> {
-    beneath(dir, rel, libc::O_RDONLY | libc::O_DIRECTORY, write)
+pub(crate) fn open_dir_beneath(dir: &File, rel: &str, mode: u64) -> io::Result<File> {
+    if mode == 2 {
+        return beneath(dir, rel, PATH_ACC, false);
+    }
+    beneath(dir, rel, libc::O_RDONLY | libc::O_DIRECTORY, mode != 0)
 }
+
+#[cfg(target_os = "linux")]
+const PATH_ACC: i32 = libc::O_PATH;
+#[cfg(all(unix, not(target_os = "linux")))]
+const PATH_ACC: i32 = libc::O_RDONLY | libc::O_NONBLOCK;
 
 /// `rel` の親 (書きの規則で開いた Dir。親が `dir` そのものなら None) と最後の成分。最後の成分は名前だけ (`.` は拒む)。
 #[cfg(unix)]
@@ -205,7 +214,7 @@ fn parent_beneath(dir: &File, rel: &str) -> io::Result<(Option<File>, std::ffi::
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
     let name = std::ffi::CString::new(last).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let parent = if head.split('/').all(|c| c.is_empty() || c == ".") { None } else { Some(open_dir_beneath(dir, head, true)?) };
+    let parent = if head.split('/').all(|c| c.is_empty() || c == ".") { None } else { Some(open_dir_beneath(dir, head, 1)?) };
     Ok((parent, name))
 }
 
@@ -314,7 +323,7 @@ pub(crate) fn write_beneath(_dir: &File, rel: &str, _append: bool) -> io::Result
 }
 
 #[cfg(not(unix))]
-pub(crate) fn open_dir_beneath(_dir: &File, _rel: &str, _write: bool) -> io::Result<File> {
+pub(crate) fn open_dir_beneath(_dir: &File, _rel: &str, _mode: u64) -> io::Result<File> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
@@ -383,7 +392,12 @@ fn componentwise(dirfd: i32, rel: &str, acc: i32) -> io::Result<File> {
         // SAFETY: 成功した openat の戻り値は新しい記述子で、この File だけが持つ。
         cur = Some(unsafe { File::from_raw_fd(fd) });
     }
-    cur.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))
+    let f = cur.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // O_PATH|O_NOFOLLOW は最後の symlink そのものを開くので、他の成分と同じく ELOOP にそろえる。
+    if acc == PATH_ACC && f.metadata()?.file_type().is_symlink() {
+        return Err(io::Error::from_raw_os_error(libc::ELOOP));
+    }
+    Ok(f)
 }
 
 /// `fstat` の field (0 大きさ、1 種別 (0 ファイル / 1 ディレクトリ / 2 それ以外)、2 更新時刻 (UNIX からのナノ秒、範囲外は 0))。
