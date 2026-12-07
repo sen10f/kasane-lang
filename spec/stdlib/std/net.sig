@@ -46,12 +46,13 @@ fn std.net.TcpStream.set_write_timeout(self: &std.net.TcpStream, millis: u64) ->
 fn std.net.TcpStream.shutdown(self: &std.net.TcpStream, how: std.net.Shutdown) -> Result<(), std.io.Error> uses [io.handle] panics never pub
 fn std.net.TcpStream.write(self: &mut std.net.TcpStream, buffer: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never impls std.io.Write<[io.handle]>
 fn std.net.TcpStream.write_try(self: &mut std.net.TcpStream, buffer: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
-fn std.net.UdpSocket.bind(address: &str) -> Result<std.net.UdpSocket, std.net.Error> uses [io.net.listen] panics never pub
 fn std.net.UdpSocket.close(self: std.net.UdpSocket) -> Result<(), std.net.Error> uses [] panics never pub
 fn std.net.UdpSocket.local_port(self: &std.net.UdpSocket) -> Result<u16, std.net.Error> uses [io.handle] panics never pub
+fn std.net.UdpSocket.os_bind(address: &str) -> Result<std.net.UdpSocket, std.net.Error> uses [io.net.listen] panics never
+fn std.net.UdpSocket.os_send_to(self: &std.net.UdpSocket, buffer: &[u8], address: &str) -> Result<usize, std.io.Error> uses [io.net.connect] panics never
 fn std.net.UdpSocket.recv_from_raw(self: &std.net.UdpSocket, buffer: &mut [u8], from: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never pub
-fn std.net.UdpSocket.send_to(self: &std.net.UdpSocket, buffer: &[u8], address: &str) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
-fn std.net.connect(address: &str) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
-fn std.net.connect_timeout(address: &str, ms: u64) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
-fn std.net.listen(address: &str) -> Result<std.net.TcpListener, std.net.Error> uses [io.net.listen] panics never pub
-fn std.net.resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
+fn std.net.os_connect(address: &str) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never
+fn std.net.os_connect_timeout(address: &str, ms: u64) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never
+fn std.net.os_listen(address: &str) -> Result<std.net.TcpListener, std.net.Error> uses [io.net.listen] panics never
+fn std.net.os_resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never
+fn std.net.scope_table_raw() -> &'static str uses [] panics never

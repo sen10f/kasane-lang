@@ -273,8 +273,8 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
     let mut nat = crate::project::native_libs(&pkg.manifest);
     nat.search = nat.search.iter().map(|d| pkg.root.join(d).display().to_string()).collect();
     crate::ffi::set_native_libs(&nat);
-    // R1: fs の範囲の表 (実行の下ろしだけが読む。kir_lower の `fs_scoped`)。
-    crate::allow_scope::set_fs_table(&pkg);
+    // R1・R2: fs と net の範囲の表 (実行の下ろしだけが読む。kir_lower の `fs_table`・`net_table`)。
+    crate::allow_scope::set_scope_tables(&pkg);
     let deps = load_deps(&pkg)?;
     crate::vm::tick("load_deps");
     let std = load_stdlib();
@@ -2242,7 +2242,7 @@ fn cmd_kir(rest: &[String]) -> i32 {
         }
     };
     // R1: `ksn kir` の下ろしは入口なしで範囲の表を使わないので、範囲を書いたパッケージは実行させない (印字と --llvm はよい)。
-    if (run || native) && !crate::allow_scope::fs_table_now().is_empty() {
+    if (run || native) && crate::allow_scope::scoped_now() {
         eprintln!("error: {}", crate::allow_scope::NO_SCOPE_ENGINE);
         return 101;
     }

@@ -2144,8 +2144,8 @@ impl Interp {
     const FRAME_BYTES: usize = 40 << 10;
 
     pub fn run_entry(&mut self, di: usize) -> i32 {
-        // R1: 木走査は範囲つきの io.fs.* を照合しないので起動時に止める (設計_エフェクトの細分化.md 4.6)。
-        if !crate::allow_scope::fs_table_now().is_empty() {
+        // R1: 木走査は範囲つきの io.fs.*・io.net.* を照合しないので起動時に止める (設計_エフェクトの細分化.md 4.6)。
+        if crate::allow_scope::scoped_now() {
             eprintln!("error: {}", crate::allow_scope::NO_SCOPE_ENGINE);
             return 101;
         }

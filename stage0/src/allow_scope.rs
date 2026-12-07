@@ -593,21 +593,65 @@ pub fn fs_table(m: &Value, base: &std::path::Path) -> String {
     out
 }
 
+/// R2: io.net.connect・io.net.listen の範囲の表 (std.net の入口の Kasane の本体が `std.net.scope_table_raw` で読む定数)。
+/// 1 行目は `C`/`-` と `L`/`-` (その葉のキーがあるか)。2 行目から 1 項目 1 行で、`c`/`l`、種類 (`n` 名前・`4`・`6`)、
+/// ポートの下限と上限 (16 進 4 桁ずつ)、名前の字面か、接頭辞の長さ (16 進 2 桁) と IP のバイト列 (16 進)。どちらのキーも無ければ空。
+pub fn net_table(m: &Value) -> String {
+    let sc = scope_of(m);
+    let (c, l) = (sc.get("io.net.connect"), sc.get("io.net.listen"));
+    if c.is_none() && l.is_none() {
+        return String::new();
+    }
+    let mut out = format!("{}{}\n", if c.is_some() { 'C' } else { '-' }, if l.is_some() { 'L' } else { '-' });
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{:02x}", x)).collect::<String>();
+    for (tag, items) in [('c', c), ('l', l)] {
+        for it in items.into_iter().flatten() {
+            let Item::Lit(s) = it else { continue };
+            let (addr, (lo, hi)) = hostport_parts(s);
+            let (ip, len) = match addr.split_once('/') {
+                Some((ip, len)) => (ip, len.parse::<u32>().ok()),
+                None => (addr, None),
+            };
+            let rest = match ip.parse::<IpAddr>() {
+                Ok(IpAddr::V4(v)) => format!("4{:04x}{:04x}{:02x}{}", lo, hi, len.unwrap_or(32), hex(&v.octets())),
+                Ok(IpAddr::V6(v)) => format!("6{:04x}{:04x}{:02x}{}", lo, hi, len.unwrap_or(128), hex(&v.octets())),
+                Err(_) => format!("n{:04x}{:04x}{}", lo, hi, addr),
+            };
+            out.push(tag);
+            out.push_str(&rest);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// 範囲の表があるのに照合しない実行の道 (木走査・`ksn kir --run/--native`) が止まるときの文言。
-pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.read / io.fs.write (Unsupported); use the VM (ksn run / ksn test) or a native build";
+pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* (Unsupported); use the VM (ksn run / ksn test) or a native build";
 
 static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static NET_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
 /// 根のパッケージを読んだときに範囲の表を置く (cli の load_all)。パッケージの根は symlink を解いた絶対パス
 /// (実行時の getcwd と同じ形にそろえるため)。
-pub fn set_fs_table(pkg: &Package) {
+pub fn set_scope_tables(pkg: &Package) {
     let base = std::fs::canonicalize(&pkg.root).unwrap_or_else(|_| pkg.root.clone());
     *FS_TABLE.write().unwrap_or_else(|e| e.into_inner()) = fs_table(&pkg.manifest, &base);
+    *NET_TABLE.write().unwrap_or_else(|e| e.into_inner()) = net_table(&pkg.manifest);
 }
 
 /// 今の範囲の表 (空なら照合しない)。
 pub fn fs_table_now() -> String {
     FS_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 今の net の範囲の表 (空なら照合しない)。
+pub fn net_table_now() -> String {
+    NET_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 実行時に照合する範囲の表がどれかあるか (照合しない実行の道が止まる条件)。
+pub fn scoped_now() -> bool {
+    !fs_table_now().is_empty() || !net_table_now().is_empty()
 }
 
 #[cfg(test)]
@@ -622,6 +666,17 @@ mod tests {
         assert_eq!(fs_table(&m, std::path::Path::new("/p/q")), "-W\nw/p/o\n");
         let m: Value = toml::from_str("[scope]\n\"env.vars\" = [\"HOME\"]\n").unwrap();
         assert_eq!(fs_table(&m, std::path::Path::new("/p")), "");
+    }
+
+    #[test]
+    fn net_table_encodes_names_ips_and_cidrs() {
+        let m: Value = toml::from_str("[scope]\n\"io.net.connect\" = [\"API.example.com:443\", \"10.1.2.3/8:1-65535\", \"[::ffff:127.0.0.1]:80\", \"::1:22\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n").unwrap();
+        assert_eq!(
+            net_table(&m),
+            "CL\ncn01bb01bbapi.example.com\nc40001ffff080a000000\nc400500050207f000001\nc6001600168000000000000000000000000000000001\nl400000000207f000001\n"
+        );
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
+        assert_eq!(net_table(&m), "");
     }
 
     fn n(leaf: &str, s: &str) -> Result<String, String> {

@@ -449,7 +449,8 @@ impl Interp {
                 Some(a) => ok(int(a.port() as i128, "u16")),
                 None => err(net_error_code(-1)),
             },
-            "send_to" => {
+            // R2: `os_send_to` は照合しない OS の取得 (公開の `send_to` は Kasane の本体)。
+            "send_to" | "os_send_to" => {
                 let data = bytes_of(args.first().unwrap_or(&Val::Unit));
                 let addr = str_of(&dr(args.get(1).unwrap_or(&Val::Unit))).unwrap_or_default();
                 match self.net.udps.get(&fd) {
