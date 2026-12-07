@@ -1,0 +1,10 @@
+const t.N: i32 = 3i32
+
+type t.Href
+    n: i32
+end t.Href
+
+fn t.get(h: t.Href) -> &i32 uses [] panics never
+    core.mem.drop(h)
+    &t.N
+end t.get

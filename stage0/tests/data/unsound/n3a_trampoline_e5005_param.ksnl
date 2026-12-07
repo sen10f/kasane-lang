@@ -1,0 +1,10 @@
+extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () link "c:run"
+
+fn t.go[F: core.ops.FnMut<(i64,), (), [], may>](cb: &mut F) -> () uses [] panics may
+    let (f, user) = unsafe "ffi" "t" {
+        core.ffi.trampoline(cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f, user, 1i64)
+    }
+end t.go

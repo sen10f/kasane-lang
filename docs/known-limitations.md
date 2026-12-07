@@ -40,6 +40,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 通ってはいけないコードは `stage0/tests/data/unsound/` に 1 ファイル 1 ケースで置き、まだ塞げないものは `stage0/tests/check_diag.rs` の `KNOWN_HOLES` に載せる慣習です。
 
+## `core.ffi.trampoline` に渡せる閉包の形
+
+踏み台に渡す閉包の効果 (`uses [] panics never`、E5005) は型で決めますが、閉包の型の同一性は効果を見ないため、書き換えうる値は fail-closed で拒みます。渡せるのは、`let` と代入でクロージャ式 (と `if` / `match` の枝のクロージャ式) だけを束ねた局所 `x` の `&mut x` で、`x` を直接の呼び出しと踏み台の実引数以外に使わないもの、または境界が `core.ops.FnMut<(A,), R, [], never>` の型パラメータの値です。ほかの関数に `&mut x` を貸す・別の変数から写す・欄に入れるなどの形は、効果が `[]`・`never` でも E5005 になります。
+
 ## 実行系ごとの対応
 
 機能ごとの対応は [実行系の対応表](engine-matrix.md) にまとめました。要点: `ksn run` / `ksn test` は VM が既定 (VM に下ろせない形は理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する)、`ksn build` は LLVM で、下ろせない形はデバッグのバンドルへ退避し、リリースは E9040 で失敗します。

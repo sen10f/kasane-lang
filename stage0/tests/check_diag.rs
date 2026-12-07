@@ -513,6 +513,58 @@ fn unsafe_requires_listing_in_manifest() {
     assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E5001"), "{}", text(&o.stdout));
 }
 
+/// `core.ffi.trampoline` に渡す閉包の効果 (E5005) は型で決める: 効果の無い閉包の局所 (直接の呼び出し・`if` の枝の閉包も) と、
+/// 境界が `[]`・`never` の型パラメータは通る (迂回の形は `unsound/n3a_trampoline_e5005_*`)。
+#[test]
+fn trampoline_pure_closures_are_accepted() {
+    let src = r#"extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () link "c:run"
+
+fn t.go[F: core.ops.FnMut<(i64,), (), [], never>](cb: &mut F) -> () uses [] panics never
+    let (f, user) = unsafe "ffi" "t" {
+        core.ffi.trampoline(cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f, user, 1i64)
+    }
+end t.go
+
+fn t.main() -> () uses [] panics never
+    let mut n = 0i64
+    let mut cb = fn(x: i64) -> () capture [&mut n] {
+        n = n.wrapping_add(x)
+    }
+    let (f, user) = unsafe "ffi" "t" {
+        core.ffi.trampoline(&mut cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f, user, 1i64)
+    }
+    cb(2i64)
+    let (f2, user2) = unsafe "ffi" "t" {
+        core.ffi.trampoline(&mut cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f2, user2, 3i64)
+    }
+    let mut m = 0i64
+    let mut g = if n > 0i64 {
+        fn(x: i64) -> () capture [&mut m] {
+            m = m.wrapping_add(x)
+        }
+    } else {
+        fn(x: i64) -> () capture [&mut m] {
+            m = m.wrapping_sub(x)
+        }
+    }
+    t.go(&mut g)
+end t.main
+"#;
+    let t = Tmp::new_raw("trampoline_pure", src);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    let o = run(&["check", "--json"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+}
+
 #[test]
 fn unsafe_module_listing_matches_prefix() {
     let src = main_wrap("", "");

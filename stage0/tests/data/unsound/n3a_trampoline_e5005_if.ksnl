@@ -1,0 +1,20 @@
+extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () link "c:run"
+
+fn t.go(c: bool) -> () uses [] panics may
+    let mut n = 0i64
+    let mut cb = if c {
+        fn(x: i64) -> () capture [&mut n] {
+            n = n.wrapping_add(x)
+        }
+    } else {
+        fn(x: i64) -> () capture [&mut n] {
+            core.panic.panic("boom")
+        }
+    }
+    let (f, user) = unsafe "ffi" "t" {
+        core.ffi.trampoline(&mut cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f, user, 1i64)
+    }
+end t.go

@@ -1,0 +1,12 @@
+fn t.big[T: core.cmp.Ord](a: T, b: T) -> T uses [] panics never
+    if a > b {
+        a
+    } else {
+        b
+    }
+end t.big
+
+test t.big.test_f
+    let m = t.big(1.0f64, 2.0f64)
+    core.check.eq(m, 2.0f64)
+end t.big.test_f

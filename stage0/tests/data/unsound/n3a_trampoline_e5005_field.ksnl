@@ -1,0 +1,20 @@
+type t.Holder[F]
+    cb: F
+end t.Holder
+
+extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () link "c:run"
+
+fn t.go() -> () uses [] panics may
+    let n = 0i64
+    let mut h = t.Holder {
+        cb: fn(x: i64) -> () capture [move n] {
+            core.check.eq(n, x)
+        }
+    }
+    let (f, user) = unsafe "ffi" "t" {
+        core.ffi.trampoline(&mut h.cb)
+    }
+    unsafe "ffi" "call" {
+        t.run(f, user, 1i64)
+    }
+end t.go
