@@ -13,6 +13,7 @@ pub struct Counter {
 
 pub trait Area {
     fn area(&self) -> u32;
+    fn twice(&self) -> u32;
 }
 
 impl Counter {
@@ -24,6 +25,9 @@ impl Counter {
 impl Area for Counter {
     fn area(&self) -> u32 {
         self.count
+    }
+    fn twice(&self) -> u32 {
+        self.count.wrapping_mul(2)
     }
 }
 
@@ -77,6 +81,7 @@ pub fn main() {
     let mut c = Counter { count: 0 };
     c.bump();
     assert_eq!(c.area(), 1);
+    assert_eq!(c.twice(), 2);
     assert_eq!(fib(10), 55);
     assert_eq!(sum(5), 10);
     assert_eq!(widen(3), 3);
