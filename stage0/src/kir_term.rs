@@ -103,6 +103,10 @@ pub fn judge(m: &Module) -> HashMap<String, Vec<String>> {
                     Op::Call { callee, .. } => {
                         let c = callee.as_str();
                         if NOWAIT.contains(&c) || c.starts_with("ksn.atm.") {
+                        } else if c.starts_with("dyn.call.") || c == "dyn.drop" {
+                            // dyn のメソッドと解放は閉じた世界の振り分けの補助を直接呼ぶ形に下りるが、呼び先の impl は
+                            // 下ろした範囲 (依存だけを根にした dep_terms では根の impl が入らない) で変わるので間接と数える (2.13 の規則 3)。
+                            add("indirect".into());
                         } else if ["ksn.task.", "ksn.wrap.", "ksn.mt.", "ksn.io."].iter().any(|p| c.starts_with(p)) {
                             add(crate::effects::SUSPEND.into());
                         } else if c.starts_with("ksn.thr.") && !c.starts_with("ksn.thr.site.") {
@@ -352,10 +356,19 @@ mod tests {
     /// 頭へ戻る辺が 2 本あり 1 本でも p + 1 でなければ may_diverge。extern・待つ実行時の補助 (join) も理由になる。
     #[test]
     fn dominators_decide_counting_loops() {
-        // 0 → 3 (頭) と 0 → 2 (本体) の両方から入る: 0 が BrIf で 2 にも飛ぶ。
-        let mut irr = counting("m.irr", 1);
-        irr.blocks[0].insts.push(Inst { dst: 9, ty: Ty::U64, op: Op::Cmp { cc: Cc::Lt, ty: Ty::U64, a: 0, b: 1 } });
-        irr.blocks[0].term = Term::BrIf(9, (3, vec![1]), (2, vec![]));
+        // 入口の 2 つある閉路: 0 → 4 → 3 (頭) と 0 → 2 (本体) の両方から入り、終わりの値 10 は片側の入口 4 で定義する。
+        // 旧い判定 (後ろ向きの辺 2 → 3 の本体を前に辿るだけで支配を見ない) は、本体 {3, 2, 0} の外で 10 が定義されるので
+        // 数え上げ (total) にしていた。支配の検査では 3 が 2 を支配しないので may_diverge。
+        let irr = func("m.irr", vec![
+            blk(vec![0], vec![(9, Op::Cmp { cc: Cc::Lt, ty: Ty::U64, a: 0, b: 0 })], Term::BrIf(9, (4, vec![]), (2, vec![]))),
+            blk(vec![], vec![], Term::Ret(0)),
+            blk(vec![], vec![(4, Op::Const(1)), (5, Op::Arith { op: Aop::Add, mode: crate::kir::Mode::Wrap, a: 2, b: 4 })], Term::Br((3, vec![5]))),
+            blk(vec![2], vec![(3, Op::Cmp { cc: Cc::Lt, ty: Ty::U64, a: 2, b: 10 })], Term::BrIf(3, (2, vec![]), (1, vec![]))),
+            blk(vec![], vec![(10, Op::Const(5)), (1, Op::Const(0))], Term::Br((3, vec![1]))),
+        ]);
+        // dyn のメソッド・解放の補助の呼び出しは間接 (2.13 の規則 3)。
+        let dynf = func("m.dyn", vec![blk(vec![0], vec![(1, Op::Call { callee: "dyn.call.m.Run.go".into(), args: vec![0] })], Term::Ret(1))]);
+        let dropf = func("m.drop", vec![blk(vec![0], vec![(1, Op::Call { callee: "dyn.drop".into(), args: vec![0, 0] })], Term::Ret(0))]);
         // 本体 2 から頭 3 へ戻る辺に加えて、本体の中の別のブロック 4 からも頭へ p + 2 で戻る。
         let mut two = counting("m.two", 1);
         two.blocks[2].term = Term::BrIf(3, (3, vec![5]), (4, vec![]));
@@ -363,9 +376,11 @@ mod tests {
         let mut ext = func("m.ext", vec![blk(vec![0], vec![], Term::Ret(0))]);
         ext.link = Some("c:abs".into());
         let join = func("m.join", vec![blk(vec![0], vec![(1, Op::Call { callee: "ksn.thr.join".into(), args: vec![0] })], Term::Ret(1))]);
-        let j = judged(vec![counting("m.for", 1), irr, two, ext, join]);
+        let j = judged(vec![counting("m.for", 1), irr, two, ext, join, dynf, dropf]);
         assert_eq!(j["m.for"], Vec::<String>::new());
         assert_eq!(j["m.irr"], vec!["loop"]);
+        assert_eq!(j["m.dyn"], vec!["indirect"]);
+        assert_eq!(j["m.drop"], vec!["indirect"]);
         assert_eq!(j["m.two"], vec!["loop"]);
         assert_eq!(j["m.ext"], vec!["extern"]);
         assert_eq!(j["m.join"], vec!["wait:ksn.thr.join"]);

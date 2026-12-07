@@ -263,6 +263,16 @@ fn t.sum_vec(v: std.vec.Vec<u64>) -> u64 uses [] panics never\n    let mut s = 0
     }
 }
 
+/// L7 (2.13 の規則 3): dyn のメソッドの呼び出しは、依存の中に impl が無くても (呼び先は根が足しうる) may_diverge。
+#[test]
+fn lock_term_dyn_call_may_diverge() {
+    let src = "trait pl.Run pub\n    fn go(self: &Self) -> u64 uses [] panics never\nend pl.Run\n\nfn pl.call(r: &std.boxed.Box<dyn pl.Run + 'static>) -> u64 uses [] panics never pub\n    r.go()\nend pl.call\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
+    let f = setup_with("term_dyn", false, src);
+    let lock = f.lock();
+    assert!(lock.contains("fqn = \"pl.call\"\nsig = \"fn pl.call(r: &std.boxed.Box<dyn pl.Run + 'static>) -> u64 uses [] panics never pub\"\nterm = \"may_diverge\"\n"), "{}", lock);
+    assert!(lock.contains("fqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\n"), "{}", lock);
+}
+
 const PL_TERM: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut s = 0u64\n    for i in core.iter.range(0u64, n) {\n        s = s.wrapping_add(i)\n    }\n    s\nend pl.f\n\nfn pl.id[T](x: T) -> T uses [] panics never pub\n    x\nend pl.id\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
 const PL_F_WHILE: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut i = n\n    while i > 0u64 {\n        i = i.wrapping_sub(1u64)\n    }\n    i\nend pl.f\n";
 
@@ -308,4 +318,35 @@ fn lock_term_two_directions() {
     assert!(all(&o).contains("E9048") && all(&o).contains("records no term"), "{}", all(&o));
     assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
     assert_eq!(f.lock(), lock);
+    // 1 関数ぶんの印の欠けと、total・may_diverge でない値も黙って通さない。
+    f.set_lock(&lock.replacen("sig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\nterm = \"total\"\n", "sig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\n", 1));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("no valid term") && all(&o).contains("pl.f"), "{}", all(&o));
+    f.set_lock(&lock.replacen("term = \"total\"", "term = \"forever\"", 1));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("forever"), "{}", all(&o));
+    // 印の無い記録のまま依存が変わったら、update は hash を進めず (E9048)、--upgrade は埋めず、名前だけの承認も拒む (トークンの門だけ)。
+    let unmarked: String = lock.lines().filter(|l| !l.starts_with("term = ")).map(|l| format!("{}\n", l)).collect();
+    f.set_lock(&unmarked);
+    let rest = PL_TERM.split("\n\nfn pl.id").nth(1).unwrap();
+    write(&f.pl().join("src/pl.ksnl"), &format!("{}\n\nfn pl.id{}", PL_F_WHILE.trim_end(), rest));
+    let o = f.ksn(&["update"]);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("ksn lock --diff"), "{}", all(&o));
+    assert_eq!(f.lock(), unmarked);
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(!f.lock().contains("term = "), "{}", f.lock());
+    for args in [&["lock", "--accept", "pl"][..], &["lock", "--accept", "--all"][..]] {
+        assert_eq!(f.ksn(args).status.code(), Some(2), "{:?}", args);
+        assert!(!f.lock().contains("term = "), "{:?}: {}", args, f.lock());
+    }
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    assert!(d.contains("E9048") && d.contains("this token is required"), "{}", d);
+    let t = d.lines().find_map(|l| l.split('`').find(|s| s.starts_with("ksn lock --accept pl@")).map(|s| s["ksn lock --accept ".len()..].to_string())).unwrap();
+    assert_eq!(f.ksn(&["lock", "--accept", &t]).status.code(), Some(0));
+    assert!(f.lock().contains("term = \"may_diverge\""), "{}", f.lock());
+    assert_eq!(f.ksn(&["update"]).status.code(), Some(0), "{}", all(&f.ksn(&["update"])));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }

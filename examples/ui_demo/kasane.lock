@@ -789,7 +789,7 @@ term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.state_tick"
 sig = "fn ui.tree.Tree.state_tick(self: &mut ui.tree.Tree, h: ui.state.Handle) -> () uses [] panics never pub"
-term = "total"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.View"
 sig = """

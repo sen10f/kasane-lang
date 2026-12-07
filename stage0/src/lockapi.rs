@@ -23,13 +23,16 @@ pub fn read_terms(e: &toml::Value) -> Terms {
 
 /// L7: 停止の印の記録 (`old`) と今 (`now`) を比べる。total → may_diverge は広がり (E9060、トークンが要る)、
 /// may_diverge → total は狭まり (E9062)。記録に印が 1 つも無い (L7 より前の版 4) なら E9048 で `ksn lock --upgrade` に回す。
-pub fn compare_terms(pkg: &str, old: &Terms, now: &Terms) -> Vec<(String, String)> {
+/// 記録の `api` にある関数の印が欠けた・値が total・may_diverge でない記録も E9048 (黙って比べるのを飛ばさない)。
+/// 記録の `api` に無い関数 (新しく足された公開の関数) は E9062 の「増えた」で見るので、ここでは数えない。
+pub fn compare_terms(pkg: &str, old: &Terms, old_api: &Api, now: &Terms) -> Vec<(String, String)> {
     let (hint, gate) = accept_hints(pkg);
+    let how = "run `ksn lock --upgrade`, which records them when the dependency is unchanged; otherwise a person reviews `ksn lock --diff` and accepts it with the token";
     if old.is_empty() {
         return if now.is_empty() {
             vec![]
         } else {
-            vec![("E9048".into(), format!("{}: kasane.lock records no term (total or may_diverge, G13) for its public functions; run `ksn lock --upgrade`, which records them when the dependency is unchanged", pkg))]
+            vec![("E9048".into(), format!("{}: kasane.lock records no term (total or may_diverge, G13) for its public functions; {}", pkg, how))]
         };
     }
     let mut out = vec![];
@@ -37,7 +40,9 @@ pub fn compare_terms(pkg: &str, old: &Terms, now: &Terms) -> Vec<(String, String
         match (old.get(f).map(String::as_str), t.as_str()) {
             (Some("total"), "may_diverge") => out.push(("E9060".to_string(), format!("{}: {} may now diverge (it was total; G13){}", pkg, f, gate))),
             (Some("may_diverge"), "total") => out.push(("E9062".to_string(), format!("{}: {} is now total (it was may_diverge; G13){}", pkg, f, hint))),
-            _ => {}
+            (Some("total" | "may_diverge"), _) => {}
+            (None, _) if !old_api.iter().any(|(k, _)| k == f) => {}
+            _ => out.push(("E9048".to_string(), format!("{}: kasane.lock records no valid term (total or may_diverge, G13) for {}; {}", pkg, f, how))),
         }
     }
     out

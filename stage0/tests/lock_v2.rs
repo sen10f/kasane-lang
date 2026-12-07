@@ -406,6 +406,28 @@ fn l8_a_first_git_dependency_needs_the_token() {
     assert_eq!(f.accept_token().status.code(), Some(0));
     assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 2 つ目の依存: ほかの依存 (差の無い gl) を名前だけで承認しても、記録の無い依存はついでに記録されない。
+    let pl = f.w.path("pl");
+    write(&pl.join("kasane.toml"), &manifest("pl", false, ""));
+    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n");
+    let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
+    write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}\n", toml));
+    let o = f.w.ksn(&["update"], &f.app);
+    assert!(all(&o).contains("pl has no record yet"), "{}", all(&o));
+    let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(!f.lock().contains("fqn = \"pl.one\""), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("first dependency"), "{}", all(&o));
+    // `trusted = {}` だけの手書きの記録も初めての記録と同じ門 (名前だけは拒む)。
+    let lock = f.lock();
+    let at = lock.find("name = \"pl\"").unwrap();
+    let end = at + lock[at..].find("deps = []\n").unwrap() + "deps = []\n".len();
+    write(&f.app.join("kasane.lock"), &format!("{}trusted = {{}}\n{}", &lock[..end], &lock[end..]));
+    let o = f.w.ksn(&["lock", "--accept", "pl"], &f.app);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert!(all(&f.w.ksn(&["lock", "--diff"], &f.app)).contains("first dependency with no recorded api"));
 }
 
 #[test]

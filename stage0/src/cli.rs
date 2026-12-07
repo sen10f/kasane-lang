@@ -604,11 +604,9 @@ fn check_terms(l: &Loaded, terms: &std::collections::HashMap<String, crate::lock
     let old = old_lock(&l.pkg.root);
     for dp in &l.deps {
         let Some(e) = old.get(&dp.name) else { continue };
-        if crate::lockapi::read_api(e).is_none() {
-            continue;
-        }
+        let Some((api, _, _)) = crate::lockapi::read_api(e) else { continue };
         let now = terms.get(&dp.name).cloned().unwrap_or_default();
-        for (code, msg) in crate::lockapi::compare_terms(&dp.name, &crate::lockapi::read_terms(e), &now) {
+        for (code, msg) in crate::lockapi::compare_terms(&dp.name, &crate::lockapi::read_terms(e), &api, &now) {
             rep.add(&code, &msg, Some("kasane.lock"), 1, 1, true);
         }
     }
@@ -4579,8 +4577,35 @@ fn cmd_update(args: &[String]) -> i32 {
             return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", o, pkg.name) });
         }
     }
+    // L7 (Q19): 印の無い記録の hash を update が進めると、変わった後の依存の印を `--upgrade` が門なしに埋められる。
+    // 印の無い記録の依存が記録の後に変わっていて、今の印があるなら止めて、トークンの門に回す。
+    let unmarked: Vec<String> = deps
+        .iter()
+        .filter(|d| only.as_deref().is_none_or(|o| o == d.name))
+        .filter(|d| {
+            old.get(&d.name).is_some_and(|e| {
+                crate::lockapi::read_api(e).is_some() && crate::lockapi::read_terms(e).is_empty() && e.get("hash").and_then(|h| h.as_str()) != try_package_hash(&d.root).ok().as_deref()
+            })
+        })
+        .map(|d| d.name.clone())
+        .collect();
+    let (pkg, deps) = if unmarked.is_empty() {
+        (pkg, deps)
+    } else {
+        let (pkg, deps, terms) = match with_dep_terms(pkg, deps) {
+            Ok(x) => x,
+            Err(e) => return fail(e),
+        };
+        if let Some(n) = unmarked.iter().find(|n| terms.get(*n).is_some_and(|t| !t.is_empty())) {
+            return fail(ProjectError {
+                code: "E9048".into(),
+                msg: format!("{}: kasane.lock records no term (total or may_diverge, G13) and the dependency changed after it was recorded, so `ksn update` does not move its hash past the record; a person reviews `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`)", n, n),
+            });
+        }
+        (pkg, deps)
+    };
     // L8 (決定 24): 初めての依存も承認の門を通す。update は記録の無い依存に記録を作らず、人が `ksn lock --diff` を見てトークンで承認する。
-    match write_lock(&root, &deps, &old, only.as_deref(), &[], false, &pkg.manifest, &Default::default(), false) {
+    match write_lock(&root, &deps, &old, only.as_deref(), &[], &pkg.manifest, &Default::default(), false) {
         Ok(()) => {
             for d in deps.iter().filter(|d| old.get(&d.name).and_then(crate::lockapi::read_api).is_none()) {
                 println!("ksn update: {} has no record yet (first dependency): a person reviews `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`)", d.name, d.name);
@@ -4599,8 +4624,8 @@ fn cmd_update(args: &[String]) -> i32 {
 
 /// `kasane.lock` を版 4 (`LOCK_VERSION`) で書く。`hash` は `fresh_hash` 以外 (`only` 指定で対象外) は既存を保つ。
 /// `api`・unsafe のモジュール・`native_libs` は、既存の記録 (版 2〜4) があれば書き換えない (承認の前に黙って新しくしない)。
-/// `accept` に挙げた依存は今の署名を書く。記録の無い依存は `record_new` のときだけ今の署名を書き (初めての記録)、
-/// そうでなければ記録を書かない (`ksn lock --upgrade` は新しい記録を承認なしに作らない。決定 7)。git・registry・path の 3 種とも。
+/// `accept` に挙げた依存は今の署名を書く。記録の無い依存は `accept` に挙がったとき (トークンの門を通った初めての記録) だけ
+/// 今の署名を書き、そうでなければ記録を書かない (ほかの依存の承認や `--upgrade` のついでに承認なしに作らない。決定 7・24)。git・registry・path の 3 種とも。
 /// git・registry 依存には `version` (manifest の `package.version`) を記録する (版 3 から)。
 /// L7: 停止の印 (`term`) は記録と同じく保ち、今の署名を書くときは今の印 `terms` を書く。印の無い記録は、`fill`
 /// (`--upgrade`) で依存が変わっていない (hash と記録が今と同じ) ときだけ今の印で埋める (Q19)。
@@ -4611,7 +4636,6 @@ fn write_lock(
     old: &std::collections::HashMap<String, toml::Value>,
     only: Option<&str>,
     accept: &[String],
-    record_new: bool,
     manifest: &toml::Value,
     terms: &std::collections::HashMap<String, crate::lockapi::Terms>,
     fill: bool,
@@ -4659,7 +4683,7 @@ fn write_lock(
                 }
                 (r.0, r.1, r.2, t)
             }
-            None if !record_new && !accept.contains(&dp.name) => {
+            None if !accept.contains(&dp.name) => {
                 lines.push(String::new());
                 continue;
             }
@@ -4772,14 +4796,15 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             (c, m, s)
         };
         let mut lines: Vec<(String, String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
-            Some((o, ou, on)) => {
+            // 中身の空の記録 (`trusted = {}` だけの手書きでも作れる) は、今の公開の定義があれば初めての記録と同じ門に掛ける。
+            Some((o, ou, on)) if !(o.is_empty() && ou.is_empty() && on.is_empty() && !now.0.is_empty()) => {
                 let mut v = crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2);
                 let old_terms = old.get(&dp.name).map(crate::lockapi::read_terms).unwrap_or_default();
-                v.extend(crate::lockapi::compare_terms(&dp.name, &old_terms, &terms.get(&dp.name).cloned().unwrap_or_default()));
+                v.extend(crate::lockapi::compare_terms(&dp.name, &old_terms, &o, &terms.get(&dp.name).cloned().unwrap_or_default()));
                 v
             }
             // L8 (決定 24): 初めての記録も門に掛ける (トークンが要る。名前だけと `--all` は拒む)。
-            None => vec![("first".into(), format!("{}: first dependency with no recorded api; a person reviews its {} public definitions and accepts it with the token", dp.name, now.0.len()))],
+            _ => vec![("first".into(), format!("{}: first dependency with no recorded api; a person reviews its {} public definitions and accepts it with the token", dp.name, now.0.len()))],
         }
         .into_iter()
         .map(plain)
@@ -4936,7 +4961,8 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2, None, &terms.get(&dp.name).cloned().unwrap_or_default()).join("\n").as_bytes());
         h.update(format!("{:?}{:?}", cur, bases).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
-        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending" || c == "first");
+        // E9048 (停止の印の無い記録) も門: 印は依存が変わっていないときだけ `--upgrade` が埋め、それ以外は人が今の印を見て承認する (Q19)。
+        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending" || c == "first" || c == "E9048");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };
@@ -4945,7 +4971,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         println!();
         match given.get(&dp.name) {
             Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
-            None if gated && accept_flag => refused.push(format!("{}: it is a first dependency, widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            None if gated && accept_flag => refused.push(format!("{}: it is a first dependency, widened, its record has no term, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
             Some(_) if accept_flag && gated && g4 && !by_root => refused.push(format!("{}: G4 is on (/etc/ksn/policy.toml has approvals = \"root\"), so a gated change counts only when a person approves it as root: `sudo ksn approve {}@{}`", dp.name, dp.name, token)),
             // G2: トークンでの承認は、人が書いた `[trusted]` の項目 (失効・承認待ち) に今の面の hash を書く。名前と項目は足さない。
             Some(_) if accept_flag => {
@@ -4986,7 +5012,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
     // `[trusted]` の書き換えを先に値で作り、lock の `trusted` の写しに同じ値を使う (L6)。ファイルは lock、kasane.toml の順に書く。
     let res = trusted_written(&root, &writes).and_then(|m| {
-        write_lock(&root, &deps, &old, Some("\u{0}"), &accept, !upgrade, m.as_ref().map_or(&pkg.manifest, |(v, _)| v), &terms, upgrade)?;
+        write_lock(&root, &deps, &old, Some("\u{0}"), &accept, m.as_ref().map_or(&pkg.manifest, |(v, _)| v), &terms, upgrade)?;
         match m {
             Some((v, raw)) => write_trusted_manifest(&root, &v, &raw),
             None => Ok(()),

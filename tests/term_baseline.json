@@ -19,14 +19,16 @@
     "counts": {
       "extern": 15,
       "functions": 326,
+      "indirect": 3,
       "loop": 75,
       "loop-iter": 1,
       "recursion": 17,
-      "total": 124,
+      "total": 121,
       "via-extern": 34,
+      "via-indirect": 4,
       "via-loop": 108,
       "via-recursion": 25,
-      "via-wait": 43,
+      "via-wait": 40,
       "wait": 48
     },
     "loop_iter": {

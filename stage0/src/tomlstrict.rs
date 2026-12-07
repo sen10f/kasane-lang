@@ -276,7 +276,17 @@ pub fn emit_any(v: &Value) -> String {
         Value::String(s) => canon_str(s),
         Value::Array(a) => format!("[{}]", a.iter().map(emit_any).collect::<Vec<_>>().join(", ")),
         Value::Table(t) if t.is_empty() => "{}".into(),
-        Value::Table(t) => format!("{{ {} }}", t.iter().map(|(k, x)| format!("{} = {}", k, emit_any(x))).collect::<Vec<_>>().join(", ")),
+        // 裸で書けない鍵 (`"io.fs"` のような点つき) は引用符で囲む (囲まないと点が入れ子の表に読まれる)。
+        Value::Table(t) => format!(
+            "{{ {} }}",
+            t.iter()
+                .map(|(k, x)| {
+                    let bare = !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                    format!("{} = {}", if bare { k.clone() } else { canon_str(k) }, emit_any(x))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         other => other.to_string(),
     }
 }
@@ -507,6 +517,37 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         // 版 4 の `trusted` は表 (根の `[trusted]` の行の写しと unsafe のモジュール名)。
         if e.get("trusted").is_some_and(|t| !t.is_table()) {
             findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("trusted of {} must be a table", n) });
+        }
+        // 中身も根の `[trusted]` の行と同じ形 (項目 → `{ hash, reviewed_from }`、unsafe はモジュール名 `modules` も) に限る。
+        for (item, x) in e.get("trusted").and_then(|t| t.as_table()).into_iter().flatten() {
+            if !crate::project::TRUSTED_ITEMS.contains(&item.as_str()) {
+                findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key trusted.{} in [[package]] {} of kasane.lock", item, n) });
+                continue;
+            }
+            let Some(it) = x.as_table() else {
+                findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("trusted.{} of {} must be a table", item, n) });
+                continue;
+            };
+            for (k, y) in it {
+                let ok = match k.as_str() {
+                    "hash" | "reviewed_from" => y.as_str().is_some_and(crate::project::is_sha256),
+                    "modules" if item == "unsafe" => y.as_array().is_some_and(|a| a.iter().all(|m| m.is_str())),
+                    _ => {
+                        findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key trusted.{}.{} in [[package]] {} of kasane.lock", item, k, n) });
+                        continue;
+                    }
+                };
+                if !ok {
+                    findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("trusted.{}.{} of {} has the wrong form", item, k, n) });
+                }
+            }
+        }
+        // 停止の印は total か may_diverge だけ (ほかの値は比べられないので黙って受けない)。
+        for ap in e.get("api").and_then(|a| a.as_array()).into_iter().flatten() {
+            if let Some(t) = ap.get("term").filter(|t| !matches!(t.as_str(), Some("total" | "may_diverge"))) {
+                let f = ap.get("fqn").and_then(|x| x.as_str()).unwrap_or("?");
+                findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("term of {} in {} must be \"total\" or \"may_diverge\", not {}", f, n, t) });
+            }
         }
         if let Some(arr) = e.get("native_libs").map(|x| x.as_array()) {
             let bad = matches!(arr, None) || arr.is_some_and(|a| a.iter().any(|x| x.as_str().is_none()));
@@ -824,5 +865,29 @@ mod tests {
         assert!(find(&an, "E9021") && an.canon.is_none());
         let an = analyze(Kind::Lock, "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"path+../x\"\ndeps = [1]\n");
         assert!(find(&an, "E9021") && an.canon.is_none());
+    }
+
+    /// 版 4: 点つきの鍵は引用符のまま正規形 (不動点)。`trusted` の中身と `term` の値も確かめる。
+    #[test]
+    fn v4_lock_values_are_checked_and_dotted_keys_stay_quoted() {
+        let head = "version = 4\n\n[[package]]\nname = \"x\"\nsource = \"path+../x\"\nhash = \"sha256:00\"\ndeps = []\n";
+        let ok = format!("{}trusted = {{}}\nallow_expand = {{ \"io.fs\" = [\"io.fs.read\"] }}\n", head);
+        let an = analyze(Kind::Lock, &ok);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert_eq!(an.canon.as_deref(), Some(ok.as_str()));
+        let h = format!("sha256:{}", "a".repeat(64));
+        let good = format!("{}trusted = {{ unsafe = {{ hash = \"{h}\", modules = [\"x\"], reviewed_from = \"{h}\" }} }}\n", head);
+        assert!(analyze(Kind::Lock, &good).findings.is_empty(), "{:?}", analyze(Kind::Lock, &good).findings.iter().map(|f| &f.msg).collect::<Vec<_>>());
+        for (bad, code) in [
+            ("trusted = { bogus = 1 }\n", "E9007"),
+            ("trusted = { unsafe = { hash = \"x\" } }\n", "E9021"),
+            ("trusted = { link = { modules = [\"x\"] } }\n", "E9007"),
+            ("trusted = { link = 1 }\n", "E9021"),
+            ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = \"forever\"\n", "E9021"),
+            ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = 3\n", "E9021"),
+        ] {
+            let an = analyze(Kind::Lock, &format!("{}{}", head, bad));
+            assert!(find(&an, code), "{}: {:?}", bad, an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        }
     }
 }

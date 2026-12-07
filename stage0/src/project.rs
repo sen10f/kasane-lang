@@ -288,9 +288,9 @@ pub fn native_libs(m: &toml::Value) -> NativeLibs {
 }
 
 /// `[trusted]` の項目 (面) の名前。
-const TRUSTED_ITEMS: &[&str] = &["unsafe", "link", "native"];
+pub const TRUSTED_ITEMS: &[&str] = &["unsafe", "link", "native"];
 
-fn is_sha256(s: &str) -> bool {
+pub fn is_sha256(s: &str) -> bool {
     s.strip_prefix("sha256:").map_or(false, |h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
