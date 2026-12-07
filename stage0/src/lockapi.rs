@@ -510,6 +510,19 @@ pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[Stri
     r
 }
 
+/// 親の略記の展開を記録に固定する: `now` の `allow_expand` のうち、`old` に記録のある親は記録の展開を保つ
+/// (葉の表の版上げで増えた子を `--upgrade` や名前だけの承認が黙って足さない。足すのは人が行に子を書くこと)。
+pub fn keep_expand(old: &Recs, now: &mut Recs) {
+    let Some(o) = old.get("allow_expand").and_then(|t| t.as_table()) else { return };
+    if let Some(n) = now.get_mut("allow_expand").and_then(|t| t.as_table_mut()) {
+        for (k, v) in n.iter_mut() {
+            if let Some(x) = o.get(k) {
+                *v = x.clone();
+            }
+        }
+    }
+}
+
 /// lock の `[[package]]` の記録の鍵を読む。
 pub fn read_recs(e: &toml::Value) -> Recs {
     REC_KEYS.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect()

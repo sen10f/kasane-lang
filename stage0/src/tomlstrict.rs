@@ -545,6 +545,20 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of kasane.lock has the wrong type", k) });
             }
         }
+        // L5・L9: 最上位の `scope` は範囲を付ける葉 → 正規形の項目の配列、`full_power` は文字列の配列。
+        if let Some(t) = v.get("scope").and_then(|x| x.as_table()) {
+            let leaves = crate::allow_scope::scoped_leaves();
+            for (k, x) in t {
+                if !leaves.contains(&k.as_str()) {
+                    findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key scope.{} in kasane.lock", k) });
+                } else if !x.as_array().is_some_and(|a| a.iter().all(|i| crate::allow_scope::norm_item(k, i).is_ok_and(|n| n.to_value() == *i))) {
+                    findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("scope.{} of kasane.lock must be an array of normal-form scope items", k) });
+                }
+            }
+        }
+        if v.get("full_power").is_some_and(|x| !strs(x)) {
+            findings.push(Finding { code: "E9021", line: 1, col: 1, msg: "full_power of kasane.lock must be an array of strings".into() });
+        }
     }
     // L2 / L3: deps の中身と native_libs の形。位置は生の文面の行。
     for e in &entries {
@@ -598,6 +612,10 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 }
             }
         }
+        // L5: 記録の鍵の中身の形 (知らない鍵は E9007、型の誤りは E9021。黙って受けない)。
+        if v4 {
+            rec_shape(findings, n, e);
+        }
         // 停止の印は total か may_diverge だけ (ほかの値は比べられないので黙って受けない)。
         for ap in e.get("api").and_then(|a| a.as_array()).into_iter().flatten() {
             if let Some(t) = ap.get("term").filter(|t| !matches!(t.as_str(), Some("total" | "may_diverge"))) {
@@ -619,6 +637,51 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
     }
     flush(&mut a, &mut pending, "");
     a
+}
+
+fn strs(x: &Value) -> bool {
+    x.as_array().is_some_and(|a| a.iter().all(|s| s.is_str()))
+}
+
+/// L5: `[[package]]` の記録 (`full_power`・`effects`・`allow_expand`・`externs`・`unsafe_blocks`) の形 (lockapi::records_of の書く形)。
+fn rec_shape(findings: &mut Vec<Finding>, n: &str, e: &Value) {
+    fn table(findings: &mut Vec<Finding>, n: &str, what: String, x: &Value, keys: Option<&[&str]>, ok: &dyn Fn(&str, &Value) -> bool) {
+        let Some(t) = x.as_table() else {
+            findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of {} must be a table", what, n) });
+            return;
+        };
+        for (k, y) in t {
+            if keys.is_some_and(|ks| !ks.contains(&k.as_str())) {
+                findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key {}.{} in [[package]] {} of kasane.lock", what, k, n) });
+            } else if !ok(k, y) {
+                findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{}.{} of {} has the wrong form", what, k, n) });
+            }
+        }
+    }
+    let any_strs = |_: &str, y: &Value| strs(y);
+    let any_str = |_: &str, y: &Value| y.is_str();
+    if let Some(x) = e.get("full_power") {
+        table(findings, n, "full_power".into(), x, Some(&["why", "fns"]), &any_strs);
+    }
+    if let Some(x) = e.get("effects") {
+        table(findings, n, "effects".into(), x, Some(&["verified", "declared", "parents"]), &any_strs);
+    }
+    if let Some(x) = e.get("allow_expand") {
+        table(findings, n, "allow_expand".into(), x, None, &any_strs);
+    }
+    let ext = |k: &str, y: &Value| if k == "uses" { strs(y) } else { y.is_str() };
+    for (key, keys) in [("externs", &["fqn", "link", "symbol", "uses", "panics", "enforce"][..]), ("unsafe_blocks", &["fqn", "tag", "reason", "body"][..])] {
+        match e.get(key).map(|x| x.as_array()) {
+            None => {}
+            Some(None) => findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of {} must be an array of tables", key, n) }),
+            Some(Some(a)) => {
+                for (i, x) in a.iter().enumerate() {
+                    let ok: &dyn Fn(&str, &Value) -> bool = if key == "externs" { &ext } else { &any_str };
+                    table(findings, n, format!("{}[{}]", key, i), x, Some(keys), ok);
+                }
+            }
+        }
+    }
 }
 
 /// L6: `[[package]]` に `deps` がない。
@@ -961,6 +1024,13 @@ mod tests {
             ("trusted = { link = 1 }\n", "E9021"),
             ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = \"forever\"\n", "E9021"),
             ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = 3\n", "E9021"),
+            ("trusted = {}\nfull_power = { fns = 3, why = [] }\n", "E9021"),
+            ("trusted = {}\nfull_power = { bogus = \"x\", why = [] }\n", "E9007"),
+            ("trusted = {}\neffects = { declared = 7 }\n", "E9021"),
+            ("trusted = {}\neffects = { zz = [] }\n", "E9007"),
+            ("trusted = {}\nexterns = [5]\n", "E9021"),
+            ("trusted = {}\nunsafe_blocks = [{ fqn = \"x.f\", bogus = \"y\" }]\n", "E9007"),
+            ("trusted = {}\nallow_expand = { io = 1 }\n", "E9021"),
         ] {
             let an = analyze(Kind::Lock, &format!("{}{}", head, bad));
             assert!(find(&an, code), "{}: {:?}", bad, an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());

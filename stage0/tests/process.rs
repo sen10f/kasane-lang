@@ -76,9 +76,12 @@ fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &s
             assert_eq!(run(&["lock", "--accept", tok], &t.0).status.code(), Some(0), "{name}: accept the root scope");
         }
     }
-    let o = Command::new(exe()).arg("run").envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
-    assert_eq!(o.status.code(), Some(0), "{name} run: {}\n{}", text(&o.stdout), text(&o.stderr));
-    assert_eq!(text(&o.stdout), want, "{name} run output");
+    // VM と木走査 (木走査は allow_scope::root_table() の大域から範囲を引く)。
+    for args in [&["run"][..], &["run", "--engine=tree"][..]] {
+        let o = Command::new(exe()).args(args).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
+        assert_eq!(o.status.code(), Some(0), "{name} {args:?}: {}\n{}", text(&o.stdout), text(&o.stderr));
+        assert_eq!(text(&o.stdout), want, "{name} {args:?} output");
+    }
     let b = run(&["build", "--backend", "llvm"], &t.0);
     let bout = text(&b.stdout) + &text(&b.stderr);
     assert_eq!(b.status.code(), Some(0), "{name} build: {bout}");

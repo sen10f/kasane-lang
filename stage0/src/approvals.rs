@@ -28,6 +28,8 @@ pub struct Record {
     /// 根のパッケージの正規の絶対パス。
     pub root: String,
     pub deps: BTreeMap<String, Entry>,
+    /// 人が承認した根の `[scope]` (lock の `scope` と同じ形)。無ければ空の範囲を承認したものと扱う。
+    pub scope: Option<toml::Value>,
 }
 
 /// G4 が有効か (枠に `approvals = "root"`)。
@@ -127,7 +129,7 @@ pub fn parse(text: &str, root: &str) -> Result<Record, String> {
         let trusted = e.get("trusted").and_then(|t| t.as_table()).map(|t| t.iter().filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_string()))).collect()).unwrap_or_default();
         deps.insert(n.clone(), Entry { lock, trusted });
     }
-    Ok(Record { root: r.to_string(), deps })
+    Ok(Record { root: r.to_string(), deps, scope: v.get("scope").cloned() })
 }
 
 pub fn render(rec: &Record) -> String {
@@ -142,18 +144,26 @@ pub fn render(rec: &Record) -> String {
     let mut top = toml::map::Map::new();
     top.insert("root".into(), S(rec.root.clone()));
     top.insert("deps".into(), T(deps));
+    if let Some(s) = &rec.scope {
+        top.insert("scope".into(), s.clone());
+    }
     toml::to_string(&T(top)).unwrap_or_default()
 }
 
 /// 依存 `names` の今の状態 (lock の項目と根の `[trusted]` の面の hash) を記録に書く。`fresh` なら前の記録を捨てる (`--baseline`)。
+/// `names` に根の名前 `root_name` があるか `fresh` なら、根の `[scope]` (`scope`) も記録する (L5 の広がりの承認)。
 /// 書くのは root の持ち物・0644 の一時ファイルからの rename。
-pub fn record(root: &Path, trusted: &Trusted, lock: &HashMap<String, toml::Value>, names: &[String], fresh: bool) -> Result<PathBuf, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn record(root: &Path, trusted: &Trusted, lock: &HashMap<String, toml::Value>, names: &[String], fresh: bool, root_name: &str, scope: toml::Value) -> Result<PathBuf, String> {
     let c = canon(root);
     let mut rec = match (fresh, read(root)) {
         (false, Some(r)) => r.clone(),
-        _ => Record { root: c.clone(), deps: BTreeMap::new() },
+        _ => Record { root: c.clone(), deps: BTreeMap::new(), scope: None },
     };
-    for n in names {
+    if fresh || names.iter().any(|n| n == root_name) {
+        rec.scope = Some(scope);
+    }
+    for n in names.iter().filter(|n| *n != root_name) {
         let lock = lock.get(n).cloned().unwrap_or_else(|| toml::Value::Table(Default::default()));
         let trusted = trusted.get(n).into_iter().flatten().filter_map(|(k, h)| Some((k.clone(), h.clone()?))).collect();
         rec.deps.insert(n.clone(), Entry { lock, trusted });
@@ -271,6 +281,11 @@ pub fn gate(rec: Option<&Record>, name: &str, lock: &HashMap<String, toml::Value
     }
     // L7: 停止の印も記録と比べる (lock の `term` を書き換えた total → may_diverge と、lock の api に残る関数の印の欠けは門)。
     if let (Some(e), Some(l)) = (r, lock.get(name)) {
+        // L5: 関数単位の全権の印 (lock の `full_power.fns`) も記録と比べる (lock を手で書き換えて check の門を越えない)。
+        let more = crate::lockapi::new_full_power_fns(&crate::lockapi::read_recs(&e.lock), &crate::lockapi::read_recs(l));
+        if !more.is_empty() {
+            out.push(format!("{}: public functions reaching full power ({}) are not in the record", name, more.join(", ")));
+        }
         let (rt, lt) = (read_terms(&e.lock), read_terms(l));
         let api = read_api(l).map(|a| a.0).unwrap_or_default();
         for (f, t) in &rt {
@@ -330,6 +345,17 @@ pub fn check(root: &Package, deps: &[Package], lock: &HashMap<String, toml::Valu
             none
         ));
     }
+    // L5: 根の `[scope]` の広がりも記録と比べる (kasane.toml と lock の `scope` を両方書き換えても越えない)。
+    let (wider, _) = crate::allow_scope::scope_diff(&crate::allow_scope::scope_of_lock(rec.and_then(|r| r.scope.as_ref())), &crate::allow_scope::scope_of(&root.manifest));
+    if !wider.is_empty() {
+        out.push(format!(
+            "the root [scope] of `{}` is wider than the root-owned approval record {} (G4 is on: /etc/ksn/policy.toml has approvals = \"root\")\n   widened: {}\n   = a person reviews it with `ksn lock --diff` and approves it with `sudo ksn approve {}@<token>`, or, when kasane.lock already has this [scope] so `ksn lock --diff` shows no token, with `sudo ksn approve --baseline` (`ksn lock --accept` and edits to kasane.toml or kasane.lock do not count)",
+            root.name,
+            record_path(&root.root).display(),
+            wider.join("; "),
+            root.name
+        ));
+    }
     out
 }
 
@@ -375,14 +401,14 @@ mod tests {
     fn g4_gate_compares_the_record_with_the_lock_and_trusted() {
         let narrow = entry("[[api]]\nfqn = \"dep.f\"\nsig = \"fn dep.f() -> () uses [] panics never pub\"\n");
         let wide = entry("[[api]]\nfqn = \"dep.f\"\nsig = \"fn dep.f() -> () uses [io.fs] panics never pub\"\n");
-        let rec = Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: wide.clone(), trusted: [("unsafe".to_string(), "sha256:aa".to_string())].into() })].into() };
+        let rec = Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: wide.clone(), trusted: [("unsafe".to_string(), "sha256:aa".to_string())].into() })].into(), scope: None };
         let rec = parse(&render(&rec), "/p").unwrap();
         assert!(parse(&render(&rec), "/q").is_err());
         let lock = |e: &toml::Value| -> HashMap<String, toml::Value> { [("dep".to_string(), e.clone())].into() };
         let tr = |h: &str| -> Trusted { [("dep".to_string(), [("unsafe".to_string(), Some(h.to_string()))].into())].into() };
         assert!(gate(Some(&rec), "dep", &lock(&wide), &tr("sha256:aa")).is_empty());
         assert!(gate(Some(&rec), "dep", &lock(&narrow), &Trusted::new()).is_empty());
-        let rec2 = Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: narrow.clone(), trusted: BTreeMap::new() })].into() };
+        let rec2 = Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: narrow.clone(), trusted: BTreeMap::new() })].into(), scope: None };
         let g = gate(Some(&rec2), "dep", &lock(&wide), &Trusted::new());
         assert!(g.len() == 1 && g[0].contains("effects widened") && !g[0].contains("ksn lock --accept"), "{:?}", g);
         assert!(gate(Some(&rec), "dep", &lock(&wide), &tr("sha256:bb"))[0].contains("unsafe approval sha256:bb"));
@@ -391,6 +417,13 @@ mod tests {
         let g = gate(Some(&rec2), "dep", &lock(&full), &Trusted::new());
         assert!(g.iter().any(|m| m.contains("full power (unsafe)")), "{:?}", g);
         assert!(gate(None, "dep", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
+        // L5: lock の `full_power.fns` に記録に無い関数を足しても門。
+        let mut fns = narrow.clone();
+        fns.as_table_mut().unwrap().insert("full_power".into(), "why = []\nfns = [\"dep.f\"]".parse::<toml::Value>().unwrap());
+        let g = gate(Some(&rec2), "dep", &lock(&fns), &Trusted::new());
+        assert!(g.iter().any(|m| m.contains("public functions reaching full power (dep.f) are not in the record")), "{:?}", g);
+        let rec3 = Record { scope: Some("x = 1".parse().unwrap()), ..rec2.clone() };
+        assert!(parse(&render(&rec3), "/p").unwrap().scope.is_some());
         assert!(gate(Some(&rec), "dep2", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
     }
 
@@ -398,7 +431,7 @@ mod tests {
     #[test]
     fn g4_gate_compares_the_terms() {
         let with = |t: &str| entry(&format!("[[api]]\nfqn = \"dep.f\"\nsig = \"fn dep.f() -> () uses [] panics never pub\"\n{}", t));
-        let rec = |e: &toml::Value| Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: e.clone(), trusted: BTreeMap::new() })].into() };
+        let rec = |e: &toml::Value| Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: e.clone(), trusted: BTreeMap::new() })].into(), scope: None };
         let lock = |e: &toml::Value| -> HashMap<String, toml::Value> { [("dep".to_string(), e.clone())].into() };
         let (total, div, none) = (with("term = \"total\"\n"), with("term = \"may_diverge\"\n"), with(""));
         assert!(gate(Some(&rec(&total)), "dep", &lock(&total), &Trusted::new()).is_empty());

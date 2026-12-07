@@ -1378,6 +1378,8 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         return errs;
     }
     if !lock.exists() {
+        // L5: 依存の無いパッケージも、lock を消して根の `[scope]` の広がりの門を越えない (lock が無ければ範囲は空と比べる)。
+        errs.extend(scope_gate(pkg, None));
         return errs;
     }
     let bad = |m: String| ("E9021".to_string(), format!("kasane.toml and kasane.lock disagree: {}; run `ksn update`", m));
@@ -1494,15 +1496,21 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
             }
         }
     }
-    // L5: 根の `[scope]` と lock の写しの比べ。広がりは門 (根の名前のトークン)、狭まりは知らせ (`ksn lock --upgrade` が書く)。
-    let now = crate::allow_scope::scope_of(&pkg.manifest);
-    let (wider, narrower) = crate::allow_scope::scope_diff(&crate::allow_scope::scope_of_lock(v.get("scope")), &now);
-    if !wider.is_empty() {
-        errs.push(("E9060".into(), format!("the root [scope] widened since kasane.lock: {}; a person reviews `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", wider.join("; "), pkg.name)));
-    } else if !narrower.is_empty() {
-        errs.push(("note".into(), format!("the root [scope] narrowed since kasane.lock: {} (not gated; `ksn lock --upgrade` records it)", narrower.join("; "))));
-    }
+    errs.extend(scope_gate(pkg, v.get("scope")));
     errs
+}
+
+/// L5: 根の `[scope]` と lock の写し (`old`) の比べ。広がりは門 (根の名前のトークン)、狭まりは知らせ (`ksn lock --upgrade` が書く)。
+fn scope_gate(pkg: &Package, old: Option<&toml::Value>) -> Option<(String, String)> {
+    let now = crate::allow_scope::scope_of(&pkg.manifest);
+    let (wider, narrower) = crate::allow_scope::scope_diff(&crate::allow_scope::scope_of_lock(old), &now);
+    if !wider.is_empty() {
+        Some(("E9060".into(), format!("the root [scope] widened since kasane.lock: {}; a person reviews `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", wider.join("; "), pkg.name)))
+    } else if !narrower.is_empty() {
+        Some(("note".into(), format!("the root [scope] narrowed since kasane.lock: {} (not gated; `ksn lock --upgrade` records it)", narrower.join("; "))))
+    } else {
+        None
+    }
 }
 
 /// L4: lock の比べ方の知らせ (性質の葉の追加と、ソースが同じままの狭まり。門に掛けず `ksn lock --upgrade` が書き直す)。

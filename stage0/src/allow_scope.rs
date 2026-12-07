@@ -72,6 +72,10 @@ fn norm_path(s: &str) -> Result<String, String> {
     if s.starts_with('~') {
         return Err(format!("`{}`: `~` is not expanded; write an absolute path or a path from the package root", s));
     }
+    // `C:/x` を根からの相対パス `./C:/x` と取り違えない (Windows の絶対パスはこの字面では書けない)。
+    if s.as_bytes().get(1) == Some(&b':') && s.as_bytes()[0].is_ascii_alphabetic() {
+        return Err(format!("`{}`: a drive letter is not a path here; write a path from the package root or a `/` path", s));
+    }
     let abs = s.starts_with('/');
     let mut comps: Vec<&str> = vec![];
     let mut up = 0usize;
@@ -216,6 +220,10 @@ pub fn norm_item(leaf: &str, v: &Value) -> Result<Item, String> {
         return Err(if leaf == "env.vars" { "an env.vars item is a name or `{ prefix = \"MYAPP_\" }`".into() } else { format!("a {} item is a string", leaf) });
     };
     let lit = match leaf {
+        // 範囲は成分単位の前置きなので、glob のつもりの `*` は `*` という名前の 1 ファイルになってしまう。
+        "io.fs.read" | "io.fs.write" if s.contains(['*', '?', '[']) => {
+            return Err(format!("`{}`: `*`, `?` and `[` are not patterns here; a directory already covers everything under it (write \"./data\", not \"./data/*\")", s))
+        }
         "io.fs.read" | "io.fs.write" => norm_path(s)?,
         "io.net.connect" => norm_hostport(s, false)?,
         "io.net.listen" => norm_hostport(s, true)?,
@@ -284,7 +292,10 @@ pub fn covers(leaf: &str, wide: &Item, narrow: &Item) -> bool {
         (Item::Lit(w), Item::Lit(n)) => match leaf {
             "io.fs.read" | "io.fs.write" => {
                 let ((wa, wc), (na, nc)) = (path_comps(w), path_comps(n));
-                wa == na && nc.starts_with(&wc) && !(w.starts_with("..") ^ n.starts_with(".."))
+                // 先頭の `..` の数が違えば別の場所 (`..` は `../..` を覆わない)。`/` は /proc・/sys・/dev を覆わない (細分化 4.3)。
+                let ups = |c: &[&str]| c.iter().take_while(|x| **x == "..").count();
+                let special = wa && wc.is_empty() && nc.first().is_some_and(|c| SPECIAL.iter().any(|r| r[1..] == **c));
+                wa == na && ups(&wc) == ups(&nc) && nc.starts_with(&wc) && !special
             }
             "io.net.connect" | "io.net.listen" => {
                 let ((wa, wp), (na, np)) = (hostport_parts(w), hostport_parts(n));
@@ -642,13 +653,25 @@ pub fn fix_over(bound: &[&str], replace: &str) -> Vec<&'static str> {
 /// 細分化 4.1)。根は自分の行のあるモジュールだけを照らす (Q18)。上限を書き換えるのは kasane.toml の差分だけで、
 /// `ksn lock --accept` (名前でもトークンでも) では通らない (lock の記録と関係なく check がここで止める)。
 /// 依存の uncertain (E4035) は依存では誤りで先に止まる。根の uncertain は cli.rs が行のあるモジュールで E9045 にする。
-pub fn bounds(pkg: &Package, deps: &[Package]) -> Vec<Diag> {
+/// 親の略記の展開は lock の記録の `allow_expand` に固定する (細分化 6.3 (a)。葉の表の版上げで親に子が増えても上限は広がらない)。
+pub fn bounds(pkg: &Package, deps: &[Package], lock: &std::collections::HashMap<String, Value>) -> Vec<Diag> {
     let m = &pkg.manifest;
     let text = crate::project::read_text(&crate::project::norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
     let rows = allow_rows(m);
     let mut out = vec![];
     for dp in deps {
-        let bound = rows.get(&dp.name).map(|r| expand_row(r).0).unwrap_or_default();
+        let fixed = lock.get(&dp.name).and_then(|e| e.get("allow_expand")).and_then(|t| t.as_table());
+        let bound: Vec<&'static str> = rows
+            .get(&dp.name)
+            .map(|r| {
+                r.iter()
+                    .flat_map(|n| match fixed.and_then(|t| t.get(n)).and_then(|a| a.as_array()) {
+                        Some(a) => a.iter().filter_map(|x| effects::row(x.as_str()?).map(|r| r.name)).collect(),
+                        None => expand_row(std::slice::from_ref(n)).0,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut used: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for d in dp.sources.iter().filter(|s| !s.is_test).flat_map(|s| s.defs.iter()).filter(|d| d.kw == "fn" && (d.header.split_whitespace().last() == Some("pub") || d.has_impls)) {
             for l in over(&bound, &d.uses) {
@@ -709,20 +732,30 @@ fn what(leaf: &str) -> &'static str {
 /// L2: check の `note:` の行 (符号なし。合否は変えない): `[scope.<依存>]` が予約だけであること、fs の `"/"` の注意。
 /// L9 (細分化 4.3): io.fs.write の範囲が /proc・/sys・/dev かその下を明示で覆う項目 (`"/"` は覆わない)。process.spawn と同じ
 /// 全権の印 (/proc/self/mem などへの書き込みは何でもできる)。check の `note:` と lock の最上位の `full_power` に出す。
-pub fn full_power_items(sc: &Scope) -> Vec<String> {
+/// 根より上へ出る相対パスは `root` (パッケージの根) の絶対パスから字面で解いて照らす (symlink は辿らない。lock は字面を写す Q21)。
+pub fn full_power_items(sc: &Scope, root: &std::path::Path) -> Vec<String> {
+    let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let special = |p: &str| SPECIAL.iter().any(|r| p == *r || p.starts_with(&format!("{}/", r)));
     sc.get("io.fs.write")
         .into_iter()
         .flatten()
         .filter_map(|i| match i {
-            Item::Lit(p) if ["/proc", "/sys", "/dev"].iter().any(|r| p == r || p.starts_with(&format!("{}/", r))) => Some(format!("io.fs.write {}", p)),
+            Item::Lit(p) if special(p) => Some(format!("io.fs.write {}", p)),
+            Item::Lit(p) if p.starts_with("..") => {
+                let abs = norm_path(&format!("{}/{}", base.to_string_lossy(), p)).ok()?;
+                special(&abs).then(|| format!("io.fs.write {} (= {})", p, abs))
+            }
             _ => None,
         })
         .collect()
 }
 
+/// `/` が覆わず、明示で覆えば全権になる場所 (細分化 4.3)。
+const SPECIAL: [&str; 3] = ["/proc", "/sys", "/dev"];
+
 pub fn notes(pkg: &Package) -> Vec<String> {
     let mut out = vec![];
-    let fp = full_power_items(&scope_of(&pkg.manifest));
+    let fp = full_power_items(&scope_of(&pkg.manifest), &pkg.root);
     if !fp.is_empty() {
         out.push(format!("note: full power through [scope] {} (writing /proc, /sys or /dev can do anything, like process.spawn)", fp.join(", ")));
     }
@@ -759,6 +792,10 @@ mod tests {
         assert_eq!(n("io.fs.write", "/..").unwrap(), "/");
         assert!(n("io.fs.read", "~/x").is_err());
         assert!(n("io.fs.read", "a\\b").is_err());
+        assert!(n("io.fs.read", "C:/Users/x").is_err() && n("io.fs.read", "./data/*").is_err() && n("io.fs.write", "a?").is_err());
+        assert_eq!(n("process.spawn", "[").unwrap(), "[");
+        let sc: Scope = [("io.fs.write".to_string(), vec![Item::Lit("../../../proc/self".into()), Item::Lit("../x".into())])].into();
+        assert_eq!(full_power_items(&sc, std::path::Path::new("/a/b/c")), vec!["io.fs.write ../../../proc/self (= /proc/self)".to_string()]);
         assert_eq!(n("io.net.connect", "API.Example.com.:443").unwrap(), "api.example.com:443");
         assert_eq!(n("io.net.connect", "::ffff:10.0.0.1:5432").unwrap(), "10.0.0.1:5432");
         assert_eq!(n("io.net.connect", "[::ffff:10.0.0.1]:5432").unwrap(), "10.0.0.1:5432");
@@ -790,6 +827,10 @@ mod tests {
         assert!(covers("io.fs.read", &l("/"), &l("/etc")));
         assert!(!covers("io.fs.read", &l("/"), &l("./x")));
         assert!(!covers("io.fs.read", &l("."), &l("../x")));
+        assert!(!covers("io.fs.read", &l("/"), &l("/proc")) && !covers("io.fs.write", &l("/"), &l("/dev/shm")) && !covers("io.fs.read", &l("/"), &l("/sys")));
+        assert!(covers("io.fs.read", &l("/"), &l("/process")) && covers("io.fs.write", &l("/proc"), &l("/proc/self")));
+        assert!(!covers("io.fs.read", &l(".."), &l("../..")) && !covers("io.fs.read", &l(".."), &l("../../x")) && !covers("io.fs.read", &l("../.."), &l("..")));
+        assert!(covers("io.fs.read", &l(".."), &l("../x")) && covers("io.fs.read", &l("../.."), &l("../../x")));
         assert!(covers("io.net.connect", &l("10.0.0.0/8:1-65535"), &l("10.2.3.4:443")));
         assert!(!covers("io.net.connect", &l("10.0.0.0/8:443"), &l("11.2.3.4:443")));
         assert!(!covers("io.net.connect", &l("h:443"), &l("h:80")));

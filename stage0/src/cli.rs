@@ -389,7 +389,7 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     }
     // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
     // L3: 上限を超えた依存と根のモジュール (E9045。`ksn lock --accept` では通らない)。
-    for d in crate::allow_scope::check(pkg, deps).into_iter().chain(crate::allow_scope::bounds(pkg, deps)) {
+    for d in crate::allow_scope::check(pkg, deps).into_iter().chain(crate::allow_scope::bounds(pkg, deps, &old_lock(&pkg.root))) {
         rep.add(d.code, &d.msg, Some(&d.file), d.line, 1, true);
     }
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
@@ -4760,7 +4760,7 @@ fn write_lock(
     if let Some(s) = scope.filter(|s| s.as_table().is_some_and(|t| !t.is_empty())) {
         lines.push(format!("scope = {}", crate::tomlstrict::emit_any(s)));
         // L9: 写した範囲の全権の印。
-        let fp = crate::allow_scope::full_power_items(&crate::allow_scope::scope_of_lock(Some(s)));
+        let fp = crate::allow_scope::full_power_items(&crate::allow_scope::scope_of_lock(Some(s)), root);
         if !fp.is_empty() {
             lines.push(format!("full_power = {}", crate::tomlstrict::emit_any(&toml::Value::Array(fp.into_iter().map(toml::Value::String).collect()))));
         }
@@ -4845,6 +4845,7 @@ fn write_lock(
                 (a, u, n, now_terms)
             }
         };
+        crate::lockapi::keep_expand(&old_recs, &mut rc);
         // `trusted` は根の `[trusted]` の行の写し (L6。承認が書いた後の kasane.toml の値)。
         lines.extend(crate::lockapi::render_api(&api, &uns, &nat, manifest.get("trusted").and_then(|t| t.get(&dp.name)), &tm, &rc));
         lines.push(String::new());
@@ -4974,7 +4975,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         }
         if !wider.is_empty() {
             changed = true;
-            let fp = crate::allow_scope::full_power_items(&now_scope);
+            let fp = crate::allow_scope::full_power_items(&now_scope, &root);
             let fp = if fp.is_empty() { String::new() } else { format!(" (full power through {}: writing /proc, /sys or /dev can do anything)", fp.join(", ")) };
             let msg = format!("{}: the root [scope] widened: {}{}", pkg.name, wider.join("; "), fp);
             println!("  {} {}", code_tag(on, "E9060"), shown_lines(&msg));
@@ -5332,7 +5333,8 @@ fn cmd_approve(args: &[String]) -> i32 {
     let mut names: Vec<String> = if baseline { lock.keys().chain(trusted.keys()).cloned().collect() } else { args.iter().map(|a| a.split('@').next().unwrap_or("").to_string()).collect() };
     names.sort();
     names.dedup();
-    match crate::approvals::record(&root, &trusted, &lock, &names, baseline) {
+    let scope = crate::allow_scope::scope_value(&crate::allow_scope::scope_of(&pkg.manifest));
+    match crate::approvals::record(&root, &trusted, &lock, &names, baseline, &pkg.name, scope) {
         Ok(path) => {
             // 承認した面の中身を記録の隣に置く (root も利用者も、キャッシュに無くても次の差分をこの中身から出せる)。
             let mut items = vec![];

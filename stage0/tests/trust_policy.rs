@@ -697,3 +697,25 @@ fn g4_approve_shows_the_diff_from_the_record_without_the_user_cache() {
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("-    unsafe \"pid\" \"call libc, v2\" {") && out.contains("+    unsafe \"pid\" \"call libc, v3\" {"), "{}", out);
 }
+
+/// G4 の下の根の `[scope]` は承認の記録と比べる (G4 を外した間の `ksn lock --accept` や手で書いた kasane.toml と lock の `scope` では越えない)。
+#[test]
+fn g4_root_scope_is_compared_with_the_record() {
+    let w = approved("g4_scope");
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert_eq!(w.out(&["check"]).1, 0);
+    w.set_policy("effects = []\n");
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &toml.replacen("\n[dependencies]", "\n[scope]\n\"io.fs.write\" = [\"/proc\"]\n\n[dependencies]", 1));
+    let d = String::from_utf8_lossy(&w.ksn(&["lock", "--diff"]).stdout).to_string();
+    let at = d.find("ksn lock --accept a@").unwrap_or_else(|| panic!("{}", d)) + "ksn lock --accept ".len();
+    assert_eq!(w.ksn(&["lock", "--accept", &d[at..at + "a@".len() + 8]]).status.code(), Some(0));
+    w.set_policy(G4_ON);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("the root [scope] of `a` is wider than the root-owned approval record") && out.contains("io.fs.write /proc"), "{}", out);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    let (out, rc) = w.out(&["check"]);
+    assert_eq!(rc, 0, "{}", out);
+}

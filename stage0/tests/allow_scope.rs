@@ -225,3 +225,48 @@ fn io_fs_write_over_proc_is_full_power_and_root_is_not() {
     assert!(!s.contains("full power through [scope]") && s.contains("note: [scope] \"io.fs.write\" = [\"/\"] covers every file"), "{}", s);
     assert!(!fs::read_to_string(f.app().join("kasane.lock")).unwrap().contains("full_power = [\"io.fs.write"));
 }
+
+/// レビューの直し: fs の範囲の包含。`"/"` は /proc・/sys・/dev を覆わず、`".."` は `"../.."` を覆わない (どちらも広がりの門 E9060)。
+/// 根より上へ出る相対パスが /proc を指せば全権の印。lock が無くても依存が無くても、根の `[scope]` は空と比べて門に掛ける。
+#[test]
+fn fs_widening_over_proc_and_up_is_gated() {
+    let f = Fx::new("cover", "");
+    let peek = "\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n";
+    for (from, to, item) in [("[\"/\", \"/etc\"]", "[\"/\", \"/etc\", \"/proc\"]", "io.fs.read /proc"), ("[\"..\", \"/etc\"]", "[\"../..\", \"/etc\"]", "io.fs.read ../..")] {
+        f.set_manifest(&format!("{}\"io.fs.read\" = {}\n", peek, from));
+        assert_eq!(f.ksn(&["check"]).status.code(), Some(0), "{}", from);
+        f.set_manifest(&format!("{}\"io.fs.read\" = {}\n", peek, to));
+        let s = all(&f.run(&["check"]));
+        assert!(s.contains("E9060") && s.contains(&format!("the root [scope] widened since kasane.lock: {}", item)), "{}: {}", to, s);
+        let o = f.run(&["lock", "--upgrade"]);
+        assert!(!fs::read_to_string(f.app().join("kasane.lock")).unwrap().contains(&format!("\"{}\"", &item["io.fs.read ".len()..])), "upgrade wrote the widening: {}", all(&o));
+    }
+    let up = "../".repeat(f.app().components().count() + 2);
+    f.set_manifest(&format!("{}\"io.fs.read\" = [\"/etc\"]\n\"io.fs.write\" = [\"{}proc/self\"]\n", peek, up));
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains(&format!("note: full power through [scope] io.fs.write {}proc/self (= /proc/self)", up)), "{}", s);
+    // 依存も lock も無いパッケージ。
+    let solo = f.dir.join("solo");
+    write(&solo.join("kasane.toml"), "[package]\nname = \"solo\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"solo.main\"\n\n[scope]\n\"env.vars\" = [{ prefix = \"\" }]\n\n[dependencies]\n");
+    write(&solo.join("src/solo.ksnl"), "fn solo.main() -> () uses [] panics never\n    ()\nend solo.main\n");
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).arg("check").current_dir(&solo).env("KSN_CACHE_DIR", f.dir.join("cache")).output().unwrap();
+    assert!(all(&o).contains("E9060") && all(&o).contains("the root [scope] widened since kasane.lock: env.vars { prefix = \"\" }"), "{}", all(&o));
+}
+
+/// レビューの直し: 親の略記の展開は lock の `allow_expand` に固定する (上限は今の表で展開し直さず、`--upgrade` も書き換えない)。
+#[test]
+fn parent_expansion_is_fixed_in_the_lock() {
+    let f = Fx::new("expand", "\n[allow]\npl = [\"io.fs\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n\"io.fs.write\" = [\"/tmp\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    let lock = f.app().join("kasane.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    assert!(text.contains("allow_expand = { io.fs = [\"io.fs.read\", \"io.fs.write\"] }") || text.contains("allow_expand = { \"io.fs\" = [\"io.fs.read\", \"io.fs.write\"] }"), "{}", text);
+    // 記録の展開が狭ければ (旧い表で固定した形)、今の表の展開ではなくそれを上限にする。
+    write(&lock, &text.replace("= [\"io.fs.read\", \"io.fs.write\"] }", "= [\"io.fs.write\"] }"));
+    let s = all(&f.run(&["check"]));
+    assert!(s.contains("E9045") && s.contains("dependency pl uses io.fs.read"), "{}", s);
+    let _ = f.run(&["lock", "--upgrade"]);
+    let s = all(&f.run(&["check"]));
+    assert!(s.contains("E9045"), "--upgrade widened the fixed expansion: {}", s);
+}
