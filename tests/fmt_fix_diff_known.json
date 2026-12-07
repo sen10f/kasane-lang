@@ -51,6 +51,14 @@
     "diff": "run 1 'ine(s) differ, first at line 3): run `ksn fmt`\\n   |     while true {\\n   |     ^\\n' '' -> 0 '' ''",
     "why": "`while true` を fmt が `loop` に直すので KIR が違う。fix の前は E0020 で `ksn run` が走らないので実行で比べられない (意味は同じ)"
   },
+  "off|diag/E0041.ksnl|codes": {
+    "diff": "[] -> ['E4001']",
+    "why": "noweaken では fix が E4001 の直し (呼び出し元の uses を広げる) を当てないので、致命の字句の誤り (E0041) に隠れていた E4001 が fix の後に残り、その関数が下ろせない (正しい判定が現れるだけ。広げるのは `ksn fix --weaken`)"
+  },
+  "off|diag/E0041.ksnl|unsupported": {
+    "diff": "未対応 0 -> 1",
+    "why": "noweaken では fix が E4001 の直し (呼び出し元の uses を広げる) を当てないので、致命の字句の誤り (E0041) に隠れていた E4001 が fix の後に残り、その関数が下ろせない (正しい判定が現れるだけ。広げるのは `ksn fix --weaken`)"
+  },
   "off|diag/E0045.ksnl|codes": {
     "diff": "[] -> ['E4004']",
     "why": "fix が複合代入 (E0045、字句の段の致命) を展開すると、隠れていた E4004 が出る (正しい判定が現れるだけ)"
@@ -62,42 +70,6 @@
   "off|diag/E0055.ksnl|codes": {
     "diff": "[] -> ['E2062']",
     "why": "fmt が 100 文字を超える行を括り出すと、致命の E0055 に隠れていた E2062 が出る (正しい判定が現れるだけ)"
-  },
-  "off|unsound/arith_nested_closure.ksnl|codes": {
-    "diff": "['E4004'] -> []",
-    "why": "fix が E4002 の直しで panics never を may に広げ、E4004 が消える (判定を変える直し。C2b の noweaken で止める)"
-  },
-  "off|unsound/closure_ret_return_fn_effect.ksnl|codes": {
-    "diff": "[] -> ['E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/closure_ret_some_fn_effect.ksnl|codes": {
-    "diff": "[] -> ['E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/closure_ret_tail_fn_effect.ksnl|codes": {
-    "diff": "[] -> ['E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/fn_effects_fn_type_effect_var.ksnl|codes": {
-    "diff": "['E4001'] -> ['E4001', 'E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/fn_effects_match.ksnl|codes": {
-    "diff": "[] -> ['E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/fn_effects_pass_fn_bound_to_never.ksnl|codes": {
-    "diff": "['E4001'] -> ['E4001', 'E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/hunt_a08_dyn_effect_coercion_01.ksnl|codes": {
-    "diff": "['E4001'] -> ['E4001', 'E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
-  },
-  "off|unsound/hunt_a08_dyn_panic_coercion_01.ksnl|codes": {
-    "diff": "[] -> ['E4025']",
-    "why": "fix の E4001 の直しが、閉包や関数型の側でなく呼び出し元の uses を広げ、本体より広い宣言の E4025 になる (判定を変える直し。C2b・B5b で見直す)"
   },
   "off|unsound/move_fnonce_called_in_loop.ksnl|codes": {
     "diff": "['E3002'] -> ['E2053', 'E3002']",
