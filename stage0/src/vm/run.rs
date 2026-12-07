@@ -1464,6 +1464,8 @@ impl<'a> Vm<'a> {
                     let fd = r!(*sock) as i32 as i128;
                     self.io.forget(fd as i32);
                     self.socks.remove(&fd);
+                    // VM の fd は使い回さないので古い期限は引き継がれないが、閉じた fd の枠は残さない。
+                    self.deadlines.remove(&fd);
                     w!(*d, 0);
                 }
                 Ins::Proc { d, f, a } => {
