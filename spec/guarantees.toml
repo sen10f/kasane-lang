@@ -207,7 +207,10 @@ tests = [
   "vm_fallback.rs::run_engine_vm_does_not_fall_back",
   "build_reasons.rs::build_shows_all_lower_reasons",
   "toolchain_trust.rs::trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools",
+  "native_lowering_warn.rs::d3_fix_and_canon_rows_are_e9041_with_the_rewrite",
+  "native_lowering_warn.rs::d3_rewritten_forms_check_clean_and_build_natively",
   "tests/native_ratio.py",
+  "tests/d3_tally.py",
 ]
 status = "一部"
 reason = "検算器が KIR に退避・Unsupported の命令が無いことを確かめる試験はまだ無い (検算器は段 3)"

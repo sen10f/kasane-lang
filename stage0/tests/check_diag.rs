@@ -117,7 +117,8 @@ fn correct_linear_programs_are_accepted() {
     });
 }
 
-/// 型検査だけを見る正しいコード (`tests/data/check_ok/`。KIR に下ろせない `dyn` を含む) は `ksn check` を通る。
+/// 型検査だけを見る正しいコード (`tests/data/check_ok/`。KIR に下ろせない `dyn` や D3 の書き換えの要る形を含むので
+/// `--allow-unlowerable`) は `ksn check` を通る。
 #[test]
 fn check_only_correct_programs_are_accepted() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/check_ok");
@@ -127,7 +128,7 @@ fn check_only_correct_programs_are_accepted() {
     par_map(&names, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("check_ok_{}", stem), &fs::read_to_string(p).unwrap());
-        let o = run(&["check", "--json"], &t.0);
+        let o = run(&["check", "--json", "--allow-unlowerable"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}: {}", stem, text(&o.stdout));
     });
 }
@@ -5569,7 +5570,8 @@ end t.main
         let got = codes(&text(&o.stdout));
         assert_eq!(got.iter().any(|c| c == "E2023"), want_err, "{}: {}", name, text(&o.stdout));
         if !want_err {
-            assert!(got.is_empty(), "{}: {}", name, text(&o.stdout));
+            // 生ポインタの引数はネイティブに下りない (非致命の W9040。段 1b の D3)。
+            assert!(got.iter().all(|c| c == "W9040"), "{}: {}", name, text(&o.stdout));
         }
     }
 }
@@ -5845,21 +5847,15 @@ fn rn_does_not_leak_through_the_stdlib_parse_cache() {
     }
 }
 
-/// 段 1b の測定の間だけの説明 (E9041 の項目と W9040 の「--native なしでも出る」) は、規則が切なら出さない
-/// (`ksn explain` の答えは段 1a と同じ)。入なら出す。
+/// 段 1b で既定にした規則の説明 (E9041・W0020 と、既定の check が出す W9040) を `ksn explain` が答える。
 #[test]
-fn explain_of_stage1b_codes_follows_the_rules() {
-    let off = [("KSN_CHECK_CACHE", "0")];
-    for code in ["E9041"] {
-        assert_eq!(run_with_env(&["explain", code], &root(), &off).status.code(), Some(1), "{} は切では知らない符号", code);
-    }
-    let w = text(&run_with_env(&["explain", "W9040"], &root(), &off).stdout);
-    assert!(w.contains("通常の `ksn check` は出さない") && !w.contains("段 1b"), "{}", w);
-    for (code, rule) in [("E9041", "d3"), ("W9040", "d3")] {
-        let o = run_with_env(&["explain", code], &root(), &[("KSN_1B", rule)]);
+fn explain_of_stage1b_codes() {
+    for code in ["E9041", "W0020", "W9040"] {
+        let o = run(&["explain", code], &root());
         assert_eq!(o.status.code(), Some(0), "{}", code);
-        assert!(text(&o.stdout).contains("段 1b"), "{}: {}", code, text(&o.stdout));
+        assert!(!text(&o.stdout).contains("段 1b の測定"), "{}: {}", code, text(&o.stdout));
     }
+    assert!(text(&run(&["explain", "W9040"], &root()).stdout).contains("`--native` は同じ動きの別名"));
 }
 
 #[test]
@@ -5877,7 +5873,8 @@ fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
             ret, body, use_
         );
         let t = Tmp::new(name, &src);
-        for args in [&["check"][..], &["run"][..]] {
+        // static の Mutex の参照を返す形は D3 の E9041 (書き換え先あり) なので、ここでは W9040 に下げて検査器の panic だけを見る。
+        for args in [&["check", "--allow-unlowerable"][..], &["run"][..]] {
             let o = run(args, &t.0);
             let err = text(&o.stderr);
             assert!(!err.contains("panicked"), "{} {:?}: {}", name, args, err);
@@ -6050,7 +6047,9 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     let t = Tmp::new("ef17_root", &format!("{}\nfn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n", lib("t")));
     let env = [("KSN_CHECK_CACHE", "0")];
     let o = run_with_env(&["check", "--json"], &t.0, &env);
-    assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), String::new()), "既定の根は黙る: {}", text(&o.stderr));
+    // 下ろせない for の非致命の W9040 (段 1b の D3) は出る。
+    let quiet = text(&o.stdout).lines().all(|l| l.contains("\"code\": \"W9040\""));
+    assert!(o.status.code() == Some(0) && quiet, "既定の根は黙る: {}{}", text(&o.stdout), text(&o.stderr));
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
     let out = text(&o.stdout);
     assert!(out.lines().any(|l| l.contains("\"E4035\"") && l.contains("\"fatal\": false") && l.contains("for-next-effect-var")), "{}", out);

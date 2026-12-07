@@ -270,8 +270,13 @@ fn text(b: &[u8]) -> String {
 fn kasane_hashmap_and_btreemap_match_a_model_in_tree_walker() {
     let t = Tmp::new("model", &scratch_source());
     let chk = run(&["check"], &t.0);
-    assert!(chk.status.success() && text(&chk.stdout).trim().is_empty(), "{}{}", text(&chk.stdout), text(&chk.stderr));
+    assert!(chk.status.success() && quiet(&text(&chk.stdout)), "{}{}", text(&chk.stdout), text(&chk.stderr));
     let r = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
     assert_eq!(text(&r.stdout), "ok\n");
+}
+
+/// check の出力が空か。使われていない総称の関数を知らせる `note:` の行 (段 1b の D3) は数えない。
+fn quiet(out: &str) -> bool {
+    out.lines().all(|l| l.trim().is_empty() || l.starts_with("note: 総称の関数"))
 }

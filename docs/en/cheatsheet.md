@@ -440,7 +440,7 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console,
 | `ksn check [--json]` | Check. `--json` includes suggested fixes (`fix`) |
 | `ksn check --signatures-only` | Checks a `fn` with no body (`end` right after the header) as a declaration without a body (interface first. It looks at signatures, types, bounds and imports, and skips the checks that depend on the body). `build` / `run` / `test` do not accept it (E0067) |
 
-| `ksn check --native` | In addition to the normal check, points out functions that cannot be lowered to native (KIR) with a non-fatal warning `W9040`. Run it before `ksn build --release` |
+| `ksn check --native` | The same as `ksn check` (an alias). `ksn check` points out forms that cannot be lowered to native (KIR): those with a rewrite as the error `E9041` (with the rewrite), the others as the non-fatal warning `W9040` |
 | `ksn fix` | Apply suggested fixes and format |
 | `ksn fmt [--check]` | Format into the canonical form |
 | `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (`--release`; debug falls back to the bundle with the interpreter). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
@@ -456,8 +456,8 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console,
 | `ksn test --both --native-required` | With `--both`, makes tests that could not be lowered to native and fell back to the bundle fail (with a reason). Without the flag, they fall back and pass as before |
 | `ksn explain <Exxxx>` | Explanation of an error code |
 
-To see the E9040 of `ksn build --release` beforehand, run `ksn check --native` before `ksn build --release` (a normal `ksn check` does not emit W9040).
-Before finishing a module, run `ksn check --native` and `ksn test --both --native-required` (the latter makes tests that could not be lowered to native and fell back to the bundle fail. `--both` is required).
+A form that would give E9040 in `ksn build --release` is pointed out beforehand by `ksn check` with E9041 or W9040 (`--allow-unlowerable` turns E9041 into W9040).
+Before finishing a module, run `ksn check` and `ksn test --both --native-required` (the latter makes tests that could not be lowered to native and fell back to the bundle fail. `--both` is required).
 
 ## Documentation (`///`)
 

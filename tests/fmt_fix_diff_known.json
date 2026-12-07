@@ -23,26 +23,6 @@
     "diff": "[] -> ['E2062']",
     "why": "fmt が 100 文字を超える行を括り出すと、致命の E0055 に隠れていた E2062 が出る (正しい判定が現れるだけ)"
   },
-  "all|linear_ok/ok_spawn_send_captures.ksnl|run": {
-    "diff": "run 1 'sn fmt`\\n   |         Err(_e) => core.panic.panic(\"spawn failed\")\\n   |         ^\\n' '' -> 0 '' ''",
-    "why": "b2 では文字列のある腕の使わない `Err(_e)` を fmt が `Err(_)` にするので KIR が違い、fix の前は E0020 で `ksn run` が走らず実行で比べられない (意味は同じ。B2-3 でコーパスを移すと消える)"
-  },
-  "all|linear_ok/ok_spawn_static_const.ksnl|run": {
-    "diff": "run 1 'sn fmt`\\n   |         Err(_e) => core.panic.panic(\"spawn failed\")\\n   |         ^\\n' '' -> 0 '' ''",
-    "why": "b2 では文字列のある腕の使わない `Err(_e)` を fmt が `Err(_)` にするので KIR が違い、fix の前は E0020 で `ksn run` が走らず実行で比べられない (意味は同じ。B2-3 でコーパスを移すと消える)"
-  },
-  "all|linear_ok/ok_spawn_static_fn_result.ksnl|run": {
-    "diff": "run 1 'sn fmt`\\n   |         Err(_e) => core.panic.panic(\"spawn failed\")\\n   |         ^\\n' '' -> 0 '' ''",
-    "why": "b2 では文字列のある腕の使わない `Err(_e)` を fmt が `Err(_)` にするので KIR が違い、fix の前は E0020 で `ksn run` が走らず実行で比べられない (意味は同じ。B2-3 でコーパスを移すと消える)"
-  },
-  "all|linear_ok/ok_spawn_static_literal.ksnl|run": {
-    "diff": "run 1 'sn fmt`\\n   |         Err(_e) => core.panic.panic(\"spawn failed\")\\n   |         ^\\n' '' -> 0 '' ''",
-    "why": "b2 では文字列のある腕の使わない `Err(_e)` を fmt が `Err(_)` にするので KIR が違い、fix の前は E0020 で `ksn run` が走らず実行で比べられない (意味は同じ。B2-3 でコーパスを移すと消える)"
-  },
-  "all|linear_ok/static_str_merge_ok.ksnl|run": {
-    "diff": "run 1 'sn fmt`\\n   |         Err(_e) => core.panic.panic(\"spawn failed\")\\n   |         ^\\n' '' -> 0 '' ''",
-    "why": "b2 では文字列のある腕の使わない `Err(_e)` を fmt が `Err(_)` にするので KIR が違い、fix の前は E0020 で `ksn run` が走らず実行で比べられない (意味は同じ。B2-3 でコーパスを移すと消える)"
-  },
   "all|unsound/move_fnonce_called_in_loop.ksnl|codes": {
     "diff": "['E3002'] -> ['E2053', 'E3002']",
     "why": "fmt が型注釈の別名 (`alloc.string.String`) を正規の名前にすると、注釈が冗長になり E2053 が出る (もう 1 回 fix を当てると消える。意味は変わらない)"

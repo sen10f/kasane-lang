@@ -63,14 +63,14 @@ fn lowerable_program_gets_no_warning() {
 }
 
 #[test]
-fn plain_check_gives_no_w9040() {
-    // 通常の `ksn check` は W9040 を出さない (`--native` のときだけ)。下ろせない形でも、出力は変わらない。
+fn plain_check_is_the_same_as_native() {
+    // 段 1b の D3 を既定にしたので、通常の `ksn check` も W9040 を出す (`--native` は同じ動きの別名)。
     for (name, src) in [("native_warn_plain_sleep", SLEEP), ("native_warn_plain_ok", LOWERABLE)] {
         let t = Tmp::new_raw(name, src);
-        let o = run(&["check", "--json"], &t.0);
-        let out = text(&o.stdout);
-        assert_eq!(o.status.code(), Some(0), "{}", out);
-        assert!(!out.contains("W9040"), "通常の check に W9040 が出た: {}", out);
+        let plain = text(&run(&["check", "--json"], &t.0).stdout);
+        let native = text(&run(&["check", "--json", "--native"], &t.0).stdout);
+        assert_eq!(plain, native);
+        assert_eq!(plain.contains("W9040"), src == SLEEP, "{}", plain);
     }
 }
 
@@ -100,7 +100,7 @@ fn json_w9040_carries_d3_class_and_table_row() {
     assert!(!text(&o.stdout).contains("d3_"), "人の読む形には出さない");
 }
 
-// ---- 段 1b の D3-1 (`KSN_1B=d3`): 既定の check で下ろせない形を出す。fix・正規形の分類は E9041、下ろしの分類は W9040。
+// ---- 段 1b の D3-1: 既定の check で下ろせない形を出す。fix・正規形の分類は E9041、下ろしの分類は W9040。
 
 /// 行 147 (fix): 所有物を持つ Option の unwrap_or。
 const D3_UNWRAP_OR: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses [alloc] panics never
@@ -232,9 +232,9 @@ test t.main.test_uw
 end t.main.test_uw
 "#;
 
-/// `KSN_1B=d3` (と追加の環境変数) でキャッシュなしに `ksn <args>` を走らせ、(終了コード, 標準出力)。
+/// (追加の環境変数で) キャッシュなしに `ksn <args>` を走らせ、(終了コード, 標準出力)。
 fn d3_run(args: &[&str], t: &Tmp, env: &[(&str, &str)]) -> (Option<i32>, String) {
-    let mut e = vec![("KSN_1B", "d3"), ("KSN_CHECK_CACHE", "0")];
+    let mut e = vec![("KSN_CHECK_CACHE", "0")];
     e.extend_from_slice(env);
     let o = run_with_env(args, &t.0, &e);
     (o.status.code(), text(&o.stdout) + &text(&o.stderr))
@@ -248,12 +248,7 @@ fn d3_fix_and_canon_rows_are_e9041_with_the_rewrite() {
         ("d3_tmpf", D3_TEMP_FIELD, "canon", "let u = make_user()"),
     ] {
         let t = Tmp::new_raw(name, src);
-        // 切 (既定): 今と同じで、W9040 も出ない。
-        let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-        let out = text(&o.stdout);
-        assert_eq!(o.status.code(), Some(0), "{}: {}", name, out);
-        assert!(!out.contains("E9041") && !out.contains("W9040"), "{}: {}", name, out);
-        // 入: 致命の E9041 で、書き換え先と分類が載る。`--native` は同じ動きの別名。
+        // 致命の E9041 で、書き換え先と分類が載る。`--native` は同じ動きの別名。
         for native in [false, true] {
             let args: &[&str] = if native { &["check", "--json", "--native"] } else { &["check", "--json"] };
             let (rc, out) = d3_run(args, &t, &[]);
@@ -302,8 +297,9 @@ fn d3_rewritten_forms_check_clean_and_build_natively() {
 fn d3_test_bodies_are_roots() {
     let t = Tmp::new_raw("d3_test_root", D3_IN_TEST);
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(o.status.code(), Some(0), "切では試験の本体を下ろさない: {}", text(&o.stdout));
-    let (rc, out) = d3_run(&["check", "--json"], &t, &[]);
+    // 試験の本体を根に足すのは KSN_1B=d3 のときだけ (check が遅くなるので Q10 の判断待ち)。
+    assert_eq!(o.status.code(), Some(0), "既定では試験の本体を下ろさない: {}", text(&o.stdout));
+    let (rc, out) = d3_run(&["check", "--json"], &t, &[("KSN_1B", "d3")]);
     assert_eq!(rc, Some(1), "{}", out);
     assert!(out.contains("\"code\": \"E9041\"") && out.contains("t.main.test_uw"), "{}", out);
 }
@@ -345,8 +341,8 @@ fn d3_generic_only_library_is_noted_in_human_output_only() {
 
 #[test]
 fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
-    // 段 1b の D3-2: `KSN_1B=d3` の `ksn fix` は E9041 の fix の行を書き換える。前後で VM の結果が同じで、後は check が通り
-    // release のネイティブに下りる。正規形の行 (52) は直さない (書き換え先を人が当てる)。切の `ksn fix` は何もしない。
+    // 段 1b の D3-2: `ksn fix` は E9041 の fix の行を書き換える。前後で VM の結果が同じで、後は check が通り
+    // release のネイティブに下りる。正規形の行 (52) は直さない (書き換え先を人が当てる)。
     // 前後の出力は Some と None の両方の結果を含む (空どうしの比較では書き換えの取り違えが見えない)。
     let outs = [("d3fx_uwor", "some 3\nnone 1\n"), ("d3fx_map", "some 3\nnone\n"), ("d3fx_tmpf", "")];
     for (name, src, fixed) in [("d3fx_uwor", D3_UNWRAP_OR, true), ("d3fx_map", D3_MAP, true), ("d3fx_tmpf", D3_TEMP_FIELD, false)] {
@@ -354,8 +350,6 @@ fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
         let before = run(&["run"], &t.0);
         let want = outs.iter().find(|o| o.0 == name).unwrap().1;
         assert_eq!((before.status.code(), text(&before.stdout).as_str()), (Some(0), want), "{}: {}", name, text(&before.stderr));
-        let o = run_with_env(&["fix"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-        assert_eq!(std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{}: 切の fix が書き換えた: {}", name, text(&o.stdout));
         let (_, out) = d3_run(&["fix"], &t, &[]);
         let now = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
         assert_eq!(now != src, fixed, "{}: {}\n{}", name, out, now);

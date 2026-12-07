@@ -62,6 +62,8 @@ A type made generic over effect variables because a field holds a `dyn` (`type a
 
 If you use a feature that cannot be lowered to a native executable, or the required compiler is missing, `ksn build` may fall back to a bundle that includes the interpreter, and it prints the reason. An ordinary debug build allows this fallback, but a release build fails with E9040. To explicitly allow the fallback in a release build, pass `--release --allow-bundle`.
 
+`ksn check` points out forms that cannot be lowered beforehand. A form that has a rewrite with the same meaning that can be lowered is the error E9041 (the rewrite follows "この形は書き換える:"; `ksn fix` rewrites the rows it can fix), and the others are the non-fatal W9040. Only the root package's definitions are covered (test bodies are not yet); dependencies and the standard library are not made errors. Only the first reason per function is shown, and a generic function is checked only through the instances used in the package (a `note:` line counts the unused ones). The LSP does not report them. `ksn check --allow-unlowerable` turns E9041 into W9040 (the E9040 of `ksn build --release` does not change).
+
 `ksn test --both` also uses the bundle when the comparison through LLVM is not possible. In that case, the comparison target is the runtime bundled with the interpreter, not native machine code.
 
 ## External tools (`--untrusted-toolchain`)
