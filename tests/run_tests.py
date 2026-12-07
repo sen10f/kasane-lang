@@ -81,6 +81,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'effect_li
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('effect link: ヘッダと KIR の効果が食い違わない (E9065 が 0)', r.returncode == 0, r.stdout + r.stderr)
 
+# 9c. G13 の total の割合が tests/term_baseline.json を下回らない (段 2b の L7。支配の検査に替えた後に取り直した基準線)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'term_stats.py'), '--check'],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('term stats: G13 の total の割合が tests/term_baseline.json を下回らない', r.returncode == 0, r.stdout + r.stderr)
+
 # 10. ネイティブになった割合 (速い段。cargo test より先に回す、2026-11-23)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'native_ratio.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')

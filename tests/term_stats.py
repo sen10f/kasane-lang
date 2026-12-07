@@ -5,7 +5,8 @@
 対象の群: apps/・examples/ の下で kasane.toml を持つ全パッケージ (`ksn check`) と、E1 の課題の参照解 (bench/tasks/*/reference.ksnl
 を課題の試験と一緒に一時パッケージに置いて `ksn check`)。`KSN_TERM_STATS=1` のとき検査器が stderr に出す
 `TERM<TAB>ファイル<TAB>鍵<TAB>total|理由,..` を読み、1 つの関数は群の中で 1 回だけ数える。理由は種類 (`:` の前) でまとめる。
-`--update` で tests/term_baseline.json に書く。門ではない (run_tests.py からは呼ばない。門にするのは段 2b)。
+`--update` で tests/term_baseline.json に書く。`--check` は門 (段 2b の L7 から run_tests.py が呼ぶ): 群ごとの total の割合が
+基準線の割合を下回ったら終了コード 1 (判定を弱めたり total の形を壊したりした変更を止める。上がったら `--update` で基準線を上げる)。
 前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
 import json
@@ -96,6 +97,21 @@ def main():
         print(f"term: {g}: total {c['total']}/{c['functions']} ({100 * c['total'] / n:.1f}%) " + ', '.join(f'{k} {v}' for k, v in c.items() if k not in ('functions', 'total')))
         for k, v in list(iters.items())[:8]:
             print(f'  loop-iter {k}: {v}')
+    if '--check' in sys.argv[1:]:
+        base = json.load(open(OUT, encoding='utf-8'))
+        bad = []
+        for g, b in base.items():
+            bt, bn = b['counts']['total'], b['counts']['functions']
+            c = res.get(g, {}).get('counts', {'total': 0, 'functions': 0})
+            # 割合の比較を整数で: total / functions < bt / bn。関数が 0 件になったのも退行 (対象を読めなくなった)。
+            if c['functions'] == 0 or c['total'] * bn < bt * c['functions']:
+                bad.append(f"{g}: total {c['total']}/{c['functions']} < baseline {bt}/{bn}")
+        if bad:
+            print('term stats: total の割合が tests/term_baseline.json を下回った:')
+            for x in bad:
+                print('  ' + x)
+            return 1
+        print('term stats: total の割合は基準線以上')
     if '--update' in sys.argv[1:]:
         with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(res, f, ensure_ascii=False, indent=2)
