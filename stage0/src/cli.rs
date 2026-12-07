@@ -4753,6 +4753,11 @@ fn write_lock(
     }
     if let Some(s) = scope.filter(|s| s.as_table().is_some_and(|t| !t.is_empty())) {
         lines.push(format!("scope = {}", crate::tomlstrict::emit_any(s)));
+        // L9: 写した範囲の全権の印。
+        let fp = crate::allow_scope::full_power_items(&crate::allow_scope::scope_of_lock(Some(s)));
+        if !fp.is_empty() {
+            lines.push(format!("full_power = {}", crate::tomlstrict::emit_any(&toml::Value::Array(fp.into_iter().map(toml::Value::String).collect()))));
+        }
     }
     lines.push(String::new());
     let mut sorted: Vec<&Package> = deps.iter().collect();
@@ -4962,7 +4967,9 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         }
         if !wider.is_empty() {
             changed = true;
-            let msg = format!("{}: the root [scope] widened: {}", pkg.name, wider.join("; "));
+            let fp = crate::allow_scope::full_power_items(&now_scope);
+            let fp = if fp.is_empty() { String::new() } else { format!(" (full power through {}: writing /proc, /sys or /dev can do anything)", fp.join(", ")) };
+            let msg = format!("{}: the root [scope] widened: {}{}", pkg.name, wider.join("; "), fp);
             println!("  {} {}", code_tag(on, "E9060"), shown_lines(&msg));
             let mut h = Sha256::new();
             h.update(format!("E9060: {}\n{}", msg, crate::tomlstrict::emit_any(&now_scope_v)).as_bytes());

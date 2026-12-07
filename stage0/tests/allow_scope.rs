@@ -209,3 +209,19 @@ fn root_row_bounds_the_module_and_fix_stays_inside() {
     let o = f.ksn(&["check"]);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
 }
+
+/// L9 (細分化 4.3): io.fs.write の範囲が /proc・/sys・/dev を明示で覆えば、process.spawn と同じ全権の印を check の `note:` と
+/// lock の最上位の `full_power` に付ける。`"/"` は覆わない (印は無く、注意の `note:` だけ)。
+#[test]
+fn io_fs_write_over_proc_is_full_power_and_root_is_not() {
+    let f = Fx::new("l9", "");
+    let peek = "\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n";
+    f.set_manifest(&format!("{}\"io.fs.write\" = [\"/proc/self\"]\n", peek));
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("note: full power through [scope] io.fs.write /proc/self"), "{}", s);
+    assert!(fs::read_to_string(f.app().join("kasane.lock")).unwrap().contains("full_power = [\"io.fs.write /proc/self\"]"));
+    f.set_manifest(&format!("{}\"io.fs.write\" = [\"/\"]\n", peek));
+    let s = all(&f.ksn(&["check"]));
+    assert!(!s.contains("full power through [scope]") && s.contains("note: [scope] \"io.fs.write\" = [\"/\"] covers every file"), "{}", s);
+    assert!(!fs::read_to_string(f.app().join("kasane.lock")).unwrap().contains("full_power = [\"io.fs.write"));
+}

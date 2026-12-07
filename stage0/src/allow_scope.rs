@@ -707,8 +707,25 @@ fn what(leaf: &str) -> &'static str {
 }
 
 /// L2: check の `note:` の行 (符号なし。合否は変えない): `[scope.<依存>]` が予約だけであること、fs の `"/"` の注意。
+/// L9 (細分化 4.3): io.fs.write の範囲が /proc・/sys・/dev かその下を明示で覆う項目 (`"/"` は覆わない)。process.spawn と同じ
+/// 全権の印 (/proc/self/mem などへの書き込みは何でもできる)。check の `note:` と lock の最上位の `full_power` に出す。
+pub fn full_power_items(sc: &Scope) -> Vec<String> {
+    sc.get("io.fs.write")
+        .into_iter()
+        .flatten()
+        .filter_map(|i| match i {
+            Item::Lit(p) if ["/proc", "/sys", "/dev"].iter().any(|r| p == r || p.starts_with(&format!("{}/", r))) => Some(format!("io.fs.write {}", p)),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn notes(pkg: &Package) -> Vec<String> {
     let mut out = vec![];
+    let fp = full_power_items(&scope_of(&pkg.manifest));
+    if !fp.is_empty() {
+        out.push(format!("note: full power through [scope] {} (writing /proc, /sys or /dev can do anything, like process.spawn)", fp.join(", ")));
+    }
     let ds = dep_scopes(&pkg.manifest);
     if !ds.is_empty() {
         out.push(format!(
