@@ -133,7 +133,7 @@ end std.net.connect_timeout
 fn std.net.dec(s: &[u8], from: usize, to: usize, max: usize) -> usize uses [] panics never
     let bad = max.wrapping_add(1usize)
     let n = to.wrapping_sub(from)
-    if to <= from || n > 5usize || (n > 1usize && std.net.at(s, from) == 48usize) {
+    if to <= from || n > 5usize || n > 1usize && std.net.at(s, from) == 48usize {
         return bad
     }
     let mut v = 0usize
@@ -214,7 +214,7 @@ end std.net.ip_of
 fn std.net.line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, port: usize) -> bool uses [] panics never
     let lo = std.net.hexnum(t, s.wrapping_add(2usize), s.wrapping_add(6usize))
     let hi = std.net.hexnum(t, s.wrapping_add(6usize), s.wrapping_add(10usize))
-    if port <= 65535usize && (port < lo || port > hi) {
+    if port <= 65_535usize && (port < lo || port > hi) {
         return false
     }
     let kind = std.net.at(t, s.wrapping_add(1usize))
@@ -262,7 +262,7 @@ fn std.net.line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name
         }
         let at = r.wrapping_add(2usize).wrapping_add(b.wrapping_mul(2usize))
         let tb = std.net.hexnum(t, at, at.wrapping_add(2usize))
-        if ((tb ^ std.net.val(ip, b)) & mask) != 0usize {
+        if (tb ^ std.net.val(ip, b)) & mask != 0usize {
             return false
         }
     }
@@ -283,7 +283,7 @@ end std.net.oom
 
 fn std.net.own_key(port: usize, udp: bool) -> usize uses [] panics never
     if udp {
-        port.wrapping_add(65536usize)
+        port.wrapping_add(65_536usize)
     } else {
         port
     }
@@ -409,7 +409,7 @@ end std.net.resolve
 
 fn std.net.resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
     if std.net.scope_on(false) {
-        std.net.scope_io(std.net.scope_code(host, 65536usize, false, false))?
+        std.net.scope_io(std.net.scope_code(host, 65_536usize, false, false))?
     }
     std.net.os_resolve_raw(host, port, out)
 end std.net.resolve_raw
@@ -425,8 +425,8 @@ fn std.net.scope_addr(address: &str, listen: bool, udp: bool) -> i32 uses [io.ha
     match address.split_at(at) {
         Some((host, rest)) => {
             let ps = rest.as_bytes()
-            let port = std.net.dec(ps, 1usize, ps.len(), 65535usize)
-            if port > 65535usize {
+            let port = std.net.dec(ps, 1usize, ps.len(), 65_535usize)
+            if port > 65_535usize {
                 return 22i32
             }
             std.net.scope_code(host, port, listen, udp)
@@ -444,7 +444,7 @@ fn std.net.scope_code(host: &str, port: usize, listen: bool, udp: bool) -> i32 u
     }
     let mut ip = [0usize; 16]
     let fam = std.net.ip_of(h.as_bytes(), &mut ip)
-    if fam == 1usize || (fam == 0usize && listen) {
+    if fam == 1usize || fam == 0usize && listen {
         return 22i32
     }
     let name = match h.strip_suffix(".") {
@@ -466,8 +466,13 @@ fn std.net.scope_code(host: &str, port: usize, listen: bool, udp: bool) -> i32 u
             s = i.wrapping_add(1usize)
         }
     }
-    if !listen && t.get(2usize) == Some(&b'S') && fam == 4usize && std.net.val(&ip, 0usize) == 127usize && std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize && std.net.val(&ip, 3usize) == 1usize && port <= 65535usize && std.net.os_own_port(std.net.own_key(port, udp)) {
-        return 0i32
+    let lo_a = fam == 4usize && std.net.val(&ip, 0usize) == 127usize
+    let lo_b = std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize
+    let lo_c = std.net.val(&ip, 3usize) == 1usize && port <= 65_535usize
+    if !listen && t.get(2usize) == Some(&b'S') && lo_a && lo_b && lo_c {
+        if std.net.os_own_port(std.net.own_key(port, udp)) {
+            return 0i32
+        }
     }
     13i32
 end std.net.scope_code

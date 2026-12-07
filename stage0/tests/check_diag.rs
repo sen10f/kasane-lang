@@ -5989,6 +5989,8 @@ fn t.main() -> () uses [] panics never\n    t.app2(t.bye)\nend t.main\n"
         assert_ne!(o.status.code(), Some(0), "{}: {}", w, out);
         assert!(out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("`{}`", name)) && l.contains("\"fqn\": \"t.app2\"")), "{}: {}", w, out);
         run(&["fix"], &t.0);
+        // 効果を広げる E4001 の直しは `--weaken` のときだけ当たる (段 1b の C2b)。
+        run(&["fix", "--weaken"], &t.0);
         let after = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         match fixed {
             // 直した後は境界の効果が数えられ、fix が t.app2 の `uses []` を境界の葉に広げる (前は数えられず `uses []` のまま通った)。
