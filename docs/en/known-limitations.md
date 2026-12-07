@@ -105,6 +105,7 @@ When a `ksn fmt` rewrite (such as turning a one-statement block arm into a one-l
 
 - The VM's thread table has 1024 entries. Joined entries are reused only while they form a run at the end of the table, so 1024 threads that are not joined (or not-yet-joined threads spawned after them) still panic with `thread table full`. Native code has no limit.
 - Reads and writes on a standard descriptor (fd 0-2) that was closed at startup return an EBADF error in the VM and native code, but the tree walker (`--engine=tree`) writes to the /dev/null that the Rust runtime reopened and returns Ok.
+- `std.rand.Rng.from_entropy` stops with 101 when the OS randomness source cannot be read, so it is `panics may` (stage 1b RN; it used to be `panics never`). A call from a `panics never` function is now E4002: widen the caller to `panics may` with `ksn fix --weaken`, or make the seed with `std.rand.fill_secure` and handle its `Err`.
 
 ## Array statics
 

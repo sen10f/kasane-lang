@@ -667,7 +667,7 @@ cmd.stderr_piped()
 let mut out = std.vec.Vec.new()
 let mut err = std.vec.Vec.new()
 let st = cmd.output(&mut out, &mut err)?          // 終了まで待つ。ExitStatus { code, signal }
-let mut tok = std.rand.Rng.from_entropy()         // uses [rand]
+let mut tok = std.rand.Rng.from_entropy()         // uses [rand] panics may
 let x = tok.next_u64()
 let mut key = [0u8; 32]
 std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む (CSPRNG)
@@ -676,7 +676,7 @@ std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む
 - `Command` / `Child` are linear: `spawn` / `wait` / `output` consume them. `output` collects standard output and standard error into a `Vec` and returns an `ExitStatus`. `write_stdin` / `read_stdout` / `read_stderr` can be used only when a pipe was opened, as with `stdout_piped`. To leave a process running, use `spawn()` → `Child` (`id` `kill` `close_stdin` `wait`).
 - A child gets only the base set of the parent's environment (PATH, HOME, LANG, LC_ALL, LC_CTYPE, TZ, TMPDIR, TERM; on Windows also 8 names such as SYSTEMROOT). Pass any other variable (an API key, say) explicitly with `cmd.env("KEY", value)`. `env_clear()` removes the base set too.
 - If you just want to stop, use `std.process.exit(code)` / `std.process.abort()` (they return `!`; `abort` exits with 101).
-- `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
+- `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`; it stops with 101 when the OS source cannot be read, so call it from a `panics may` function). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
 
 ## Targets and wasm32
 

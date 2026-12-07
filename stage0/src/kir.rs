@@ -1096,7 +1096,7 @@ pub enum Op {
     TimeNowNs { mono: bool },
     /// OS の乱数で `buf` (`ptr`) の `len` バイトを埋める (`getrandom(2)`、無ければ `/dev/urandom`。設計_KIR.md 26 章)。
     /// `fatal` が偽なら結果は `Result<(), std.io.Error>` (`std.rand.fill_secure`)。真なら結果は unit で、失敗は文言
-    /// (`natives::ENTROPY_FAILED`) を出して終了コード 101 で止まる (`Rng.from_entropy`。`panics never` の関数で使える)。
+    /// (`natives::ENTROPY_FAILED`) を出して終了コード 101 で止まる (`Rng.from_entropy`。`panics may` の関数だけ: 段 1b の RN)。
     /// `uses [rand]` の関数だけ。暗号用途に使える。
     RandFill { buf: VId, len: VId, fatal: bool },
     /// panic の途中の文言を stderr へ書く (`data` = `fat`)。`write` と違って `uses` を要らない: 文言は panic の一部で、
@@ -3471,7 +3471,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
                             return Err("rand.fill は ptr のバッファと usize の長さを取る".into());
                         }
-                        if let Some(why) = fatal_rand_refused(*fatal, f.may_panic, crate::rule1b::rule_on("rn")) {
+                        if let Some(why) = fatal_rand_refused(*fatal, f.may_panic) {
                             return Err(why.into());
                         }
                         let ok = if *fatal { i.ty == Ty::Unit } else { matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())) };
@@ -3916,9 +3916,9 @@ fn t.mem key=t.mem uses=[alloc] panics=may stack=- ret=u64
 end t.mem
 ";
 
-/// 段 1b の RN (`rn`): 失敗で 101 に止まる乱数 (`rand.fill.fatal`、from_entropy) は `panics never` の関数に置けない (abort と同じ)。
-fn fatal_rand_refused(fatal: bool, may_panic: bool, rn: bool) -> Option<&'static str> {
-    (rn && fatal && !may_panic).then_some("panics never の関数に rand.fill.fatal (失敗で 101 に止まる)")
+/// 段 1b の RN: 失敗で 101 に止まる乱数 (`rand.fill.fatal`、from_entropy) は `panics never` の関数に置けない (abort と同じ)。
+fn fatal_rand_refused(fatal: bool, may_panic: bool) -> Option<&'static str> {
+    (fatal && !may_panic).then_some("panics never の関数に rand.fill.fatal (失敗で 101 に止まる)")
 }
 
 #[cfg(test)]
@@ -4015,10 +4015,9 @@ mod tests {
 
     #[test]
     fn fatal_rand_fill_is_refused_in_panics_never_only_under_rn() {
-        assert!(fatal_rand_refused(true, false, true).is_some());
-        assert!(fatal_rand_refused(true, true, true).is_none());
-        assert!(fatal_rand_refused(false, false, true).is_none());
-        assert!(fatal_rand_refused(true, false, false).is_none(), "切では今と同じに通す");
+        assert!(fatal_rand_refused(true, false).is_some());
+        assert!(fatal_rand_refused(true, true).is_none());
+        assert!(fatal_rand_refused(false, false).is_none());
     }
 
     #[test]

@@ -105,6 +105,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 - VM のスレッドの表は 1024 項目です。join した項目は、表の末尾から続く分だけ使い回すので、join していないスレッド (またはその後ろに作って join していないスレッド) が 1024 本あると `thread table full` の panic になります。ネイティブに上限はありません。
 - 起動時に閉じていた標準の記述子 (fd 0〜2) への読み書きは VM・ネイティブでは EBADF の Err ですが、木走査 (`--engine=tree`) は Rust の実行時が開き直した /dev/null へ書いて Ok を返します。
+- `std.rand.Rng.from_entropy` は OS の乱数源が読めないと 101 で止まるので `panics may` です (段 1b の RN。前は `panics never` でした)。`panics never` の関数から呼んでいた所は E4002 になるので、`ksn fix --weaken` で呼び出し元を `panics may` に広げるか、`std.rand.fill_secure` の `Err` を扱って種を作ります。
 
 ## 配列の static
 

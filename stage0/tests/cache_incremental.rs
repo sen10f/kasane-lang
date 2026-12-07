@@ -2130,7 +2130,7 @@ fn check_cache_key_includes_ksn_1b() {
     let c = cache_tmp("ksn1b");
     let base = check_cached(&t.0, None);
     let off = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap())];
-    let on = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap()), ("KSN_1B", "rn")];
+    let on = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", c.to_str().unwrap()), ("KSN_1B", "d3")];
     let slots = || slot_files(&c).iter().map(|p| fs::read_to_string(p).unwrap()).collect::<Vec<_>>();
     assert_eq!(base, check_cached_env(&t.0, &off));
     let s_off = slots();

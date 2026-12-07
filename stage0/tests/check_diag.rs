@@ -5794,43 +5794,20 @@ fn c2diag_owned_error_fix_builds_natively() {
     assert!(exe.is_some(), "ネイティブに下ろせない: {}", out);
 }
 
-/// 段 1b の RN (`KSN_1B=rn`): `std.rand.Rng.from_entropy` は OS の乱数が取れないと 101 で止まるので `panics may`。
-/// `panics never` の関数から呼ぶと E4002 で、`ksn fix --weaken` で直る。切 (既定) は今と同じく never で通る。
+/// 段 1b の RN: `std.rand.Rng.from_entropy` は OS の乱数が取れないと 101 で止まるので `panics may`。
+/// `panics never` の関数から呼ぶと E4002 で、`ksn fix --weaken` で直る。
 #[test]
 fn rn_from_entropy_is_panics_may() {
     let f = "fn t.seed() -> u64 uses [rand] panics never\n    let mut r = std.rand.Rng.from_entropy()\n    r.next_u64()\nend t.seed\n\n";
     let t = Tmp::new_strict("rn_entropy", &main_wrap(f, "    core.mem.drop(t.seed())\n"));
     fs::write(t.0.join("src/t.ksnl"), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("uses [io.console] panics may", "uses [rand] panics never")).unwrap();
-    let off = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(off.status.code(), Some(0), "切では never で通る: {}", text(&off.stdout));
-    let env = [("KSN_1B", "rn"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let on = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(codes(&on).iter().any(|c| c == "E4002") && on.contains("from_entropy"), "{}", on);
     assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
     assert!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("fn t.seed() -> u64 uses [rand] panics may"));
     let o = run_with_env(&["check", "--json"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-}
-
-/// RN の読み替えは標準ライブラリの構文解析の時点で当たるので、その保存 (stdcache) を切と入で分ける。
-/// 同じ置き場で入の後に切を走らせても切は never で通り、切の後に入を走らせても入は E4002 を出す (どちらの順でも)。
-#[test]
-fn rn_does_not_leak_through_the_stdlib_parse_cache() {
-    let f = "fn t.seed() -> u64 uses [rand] panics never\n    let mut r = std.rand.Rng.from_entropy()\n    r.next_u64()\nend t.seed\n\n";
-    let t = Tmp::new_strict("rn_stdcache", &main_wrap(f, "    core.mem.drop(t.seed())\n"));
-    fs::write(t.0.join("src/t.ksnl"), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("uses [io.console] panics may", "uses [rand] panics never")).unwrap();
-    for (i, order) in [["rn", ""], ["", "rn"]].iter().enumerate() {
-        let cache = t.0.join(format!("cache{}", i));
-        let cache = cache.to_str().unwrap();
-        for rule in order {
-            let mut env = vec![("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache)];
-            if !rule.is_empty() {
-                env.push(("KSN_1B", rule));
-            }
-            let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
-            assert_eq!(codes(&out).iter().any(|c| c == "E4002"), !rule.is_empty(), "順 {:?} の {:?}: {}", order, rule, out);
-        }
-    }
 }
 
 /// 段 1b で既定にした規則の説明 (E9041・W0020 と、既定の check が出す W9040) を `ksn explain` が答える。

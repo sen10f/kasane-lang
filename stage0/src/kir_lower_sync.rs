@@ -400,6 +400,7 @@ fn from_seed(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
 }
 
 /// `Rng.from_entropy()`: OS の乱数で 8 バイトの種を作り、`{ state: 種 }` にする (生成器は splitmix64。暗号用途ではない。仕様 8.3)。
+/// 乱数源が読めなければ 101 で止まるので `panics may` (段 1b の RN)。
 /// 乱数源が読めなければ `ENTROPY_FAILED` を出して終了する (`Abort`。`panics never` のまま。木走査も同じ)。
 fn from_entropy(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     if !args.is_empty() {
