@@ -4820,7 +4820,8 @@ fn write_lock(
                     (n.0, n.1, n.2, if t.is_empty() { now_terms } else { t })
                 } else {
                     // L4: 記録を保ったまま hash を進めたら、記録を取ったときのソースを残す (精密化と依存の変化を分ける)。
-                    if let Some(src) = old.get(&dp.name).and_then(crate::lockapi::recorded_source).filter(|s| *s != hash) {
+                    // 記録が今の署名と同じなら、記録は今のソースのものでもあるので残さない。
+                    if let Some(src) = old.get(&dp.name).and_then(crate::lockapi::recorded_source).filter(|s| *s != hash && r != n) {
                         lines.insert(at, format!("recorded_from = {}", toml_str(src)));
                     }
                     (r.0, r.1, r.2, t)
