@@ -452,14 +452,15 @@ fn arms(body: &str) -> Vec<(String, String)> {
             rest_start += (body[rest_start..].len() - rest.len()) + line.len();
             arm_body.push_str(line);
         }
-        if arm_body.trim_end().ends_with('{') {
+        // 行末が開き括弧なら、対の閉じ括弧まで本体に含める (`=> {` のブロックと、fmt が畳んだ `=> f(` / `=> [` の並び)。
+        if arm_body.trim_end().ends_with(['{', '(', '[']) {
             let rest = &body[rest_start..];
             let mut depth = 1i32;
             let mut cut = rest.len();
             for (i, ch) in rest.char_indices() {
                 match ch {
-                    '{' => depth += 1,
-                    '}' => {
+                    '{' | '(' | '[' => depth += 1,
+                    '}' | ')' | ']' => {
                         depth -= 1;
                         if depth == 0 {
                             cut = i;

@@ -95,9 +95,10 @@ pub(crate) fn body_effects(
         match nname(n) {
             "Index" => may = true,
             // 整数の算術はオーバーフローで panic しうる。型は分からないので、浮動小数リテラルが
-            // 見えるとき以外は保守的に `may` とする。
+            // 見えるとき以外は保守的に `may` とする。正の整数リテラルで割る `/` `%` は panic しない (段 1b の DV)。
             "Bin" if matches!(st(&f[0]).as_str(), "+" | "-" | "*" | "/" | "%") => {
-                if !is_float_lit(&f[1]) && !is_float_lit(&f[2]) {
+                let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                if !divlit && !is_float_lit(&f[1]) && !is_float_lit(&f[2]) {
                     may = true;
                 }
             }

@@ -107,6 +107,41 @@ fn widens(code: &str) -> bool {
     matches!(code, "E4001" | "E4002")
 }
 
+/// 未解決の E4001・E4002 を本体に持つ関数を呼ぶ関数の E4025 の (ファイル, 行)。文面で見る: 誤りのある関数の名前の
+/// 最後の部分を `.名前(` で呼ぶ本体を持つ関数を選ぶ (メソッドの呼び出しも拾うので、多めに止めることはある)。
+fn held_e4025(items: &[Item]) -> std::collections::HashSet<(String, usize)> {
+    let fn_name = |l: &str| {
+        let r = l.trim_start().strip_prefix("fn ")?;
+        Some(r.split(|c| c == '(' || c == '[').next()?.rsplit('.').next()?.to_string())
+    };
+    let read = |f: &str| fs::read_to_string(f).unwrap_or_default();
+    let mut bad: std::collections::HashSet<String> = Default::default();
+    for it in items.iter().filter(|i| widens(&i.code)) {
+        let Some(f) = &it.file else { continue };
+        let text = read(f);
+        let lines: Vec<&str> = text.lines().collect();
+        if let Some(n) = (0..it.line.min(lines.len())).rev().find_map(|k| fn_name(lines[k])) {
+            bad.insert(n);
+        }
+    }
+    if bad.is_empty() {
+        return Default::default();
+    }
+    items
+        .iter()
+        .filter(|i| i.code == "E4025")
+        .filter_map(|it| {
+            let f = it.file.as_ref()?;
+            let text = read(f);
+            let lines: Vec<&str> = text.lines().collect();
+            let own = fn_name(lines.get(it.line.checked_sub(1)?)?)?;
+            let body: Vec<&str> = lines.get(it.line..)?.iter().take_while(|l| !l.trim_start().starts_with("end ")).copied().collect();
+            let calls = |b: &String| *b != own && body.iter().any(|l| l.contains(&format!(".{}(", b)));
+            bad.iter().any(calls).then(|| (f.clone(), it.line))
+        })
+        .collect()
+}
+
 /// 各診断に修正案を付ける (ソースは診断のファイルから読む)。
 fn attach_fixes(items: &mut [Item]) {
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();
@@ -127,8 +162,8 @@ fn attach_fixes(items: &mut [Item]) {
             }
         }
         // 機械的に直せる診断は、人の読む文面の末尾にその旨を足す (code・並び順は変えない)。
-        // 段 1b の C2b (`KSN_1B=noweaken`): 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
-        let note = if widens(&it.code) && crate::rule1b::rule_on("noweaken") { WEAKEN_NOTE } else { FIXABLE_NOTE };
+        // 段 1b の C2b: 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
+        let note = if widens(&it.code) { WEAKEN_NOTE } else { FIXABLE_NOTE };
         if !it.fix.is_empty() && !it.message.ends_with(note) {
             it.message.push_str(note);
         }
@@ -1984,19 +2019,7 @@ fn kir_borrowck_hidden(rep: &mut Report, prog: Option<&Program>, user: &[usize],
     }
 }
 
-/// `ksn check` の非致命の警告 (W9040): ネイティブ (KIR) に下ろせない利用者の関数を、下ろしの理由つきで指す。
-/// 理由は `lower_user` の `unsupported` をそのまま使う (別の一覧を持たない)。ほかの関数の理由を写しただけ
-/// (「呼び先が未対応」) の関数は、原因の関数の所で出すので出さない。致命の診断があるときは出さない。
-fn native_lowering_warnings(rep: &mut Report, prog: Option<&Program>, user: &[usize]) {
-    if rep.items.iter().any(|i| i.fatal) {
-        return;
-    }
-    let Some(p) = prog else { return };
-    let lo = crate::kir_lower::lower_user(p, user);
-    lowering_report(rep, p, user, &lo, false, false);
-}
-
-/// 段 1b の D3-1 (`KSN_1B=d3` のときだけ): 既定の check で下ろせない形を出す。fix・正規形の分類 (d3-unsupported.md) は
+/// 段 1b の D3-1: 既定の check で下ろせない形を出す (`--native` は同じ動きの別名)。fix・正規形の分類 (d3-unsupported.md) は
 /// 致命の E9041 (書き換え先つき。`allow` (`--allow-unlowerable`) なら W9040 に下げる)、下ろしの分類と表に無い理由は W9040。
 /// 下ろしは借用検査の `lo` を使い、`--borrowck` の値で借用検査が走らなかったときだけ自分で下ろす (診断が `--borrowck` で変わらない)。
 /// `skip` は借用検査の前に致命の診断 (E0020 を除く) があったか。返すのは人の読む形で出す総称の関数の知らせ。
@@ -2006,14 +2029,14 @@ fn lowering_diags(rep: &mut Report, prog: Option<&Program>, user: &[usize], lo: 
     }
     let p = prog?;
     let lo = lo.unwrap_or_else(|| crate::kir_lower::lower_user_lazy(p, user));
-    lowering_report(rep, p, user, &lo, true, allow)
+    lowering_report(rep, p, user, &lo, allow)
 }
 
 /// `lo` の下ろせなかった利用者の関数 (根のパッケージの定義だけ。`user` は依存を含まない) を診断にする。
 /// 理由は `lower_user` の `unsupported` をそのまま使う (別の一覧を持たない)。ほかの関数の理由を写しただけ
-/// (「呼び先が未対応」) の関数は、原因の関数の所で出すので出さない。`d3` のときは分類で E9041 と W9040 に分け、
+/// (「呼び先が未対応」) の関数は、原因の関数の所で出すので出さない。分類で E9041 と W9040 に分け、
 /// インスタンスの無い総称の関数の数の知らせを返す。
-fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::kir_lower::Lowered, d3: bool, allow: bool) -> Option<String> {
+fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::kir_lower::Lowered, allow: bool) -> Option<String> {
     let mut unchecked: Vec<&str> = vec![];
     for &i in user {
         let d = &p.defs[i];
@@ -2021,7 +2044,7 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
             continue;
         }
         let pre = format!("{}<", d.name);
-        let file = if d3 { rel(&d.file) } else { d.file.clone() };
+        let file = rel(&d.file);
         let mut seen = false;
         for (k, why) in &lo.unsupported {
             if *k != d.name && !k.starts_with(&pre) {
@@ -2036,7 +2059,7 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 Some((n, m)) if n.parse::<usize>().is_ok() => (n.parse::<usize>().unwrap_or(1), m),
                 _ => (d.line, why.as_str()),
             };
-            let row = if d3 { crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower) } else { None };
+            let row = crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower);
             let (code, text) = match row {
                 Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),
                 _ => ("W9040", format!("ネイティブに下ろせない ({}): {}", k, msg)),
@@ -2047,7 +2070,7 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
             rep.add(code, &text, Some(&file), line.max(1), 1, code == "E9041");
         }
         // 総称の関数は、呼び出しごとの単相インスタンス (`名前<型>`) だけが下りる。インスタンスの無いものは確かめていない。
-        if d3 && !seen && d.kw == "fn" && d.body.is_some() && d.generics.iter().any(|g| g.0 != "life") && !lo.module.funcs.iter().any(|f| f.key.starts_with(&pre)) {
+        if !seen && d.kw == "fn" && d.body.is_some() && d.generics.iter().any(|g| g.0 != "life") && !lo.module.funcs.iter().any(|f| f.key.starts_with(&pre)) {
             unchecked.push(&d.name);
         }
     }
@@ -2091,12 +2114,12 @@ fn dep_fn_power(root: &Path, targets: &[String]) -> Vec<String> {
 static ROOT_WARN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn cmd_check(json: bool) -> i32 {
-    cmd_check_opts(json, false, false)
+    cmd_check_opts(json, false)
 }
 
-/// `ksn check [--native]`: `native` のとき、ネイティブに下ろせない形を非致命の警告 (W9040) で出す。
-/// `KSN_1B=d3` のときは `--native` によらず D3 の診断 (E9041・W9040) を出し、`allow` (`--allow-unlowerable`) は E9041 を W9040 に下げる。
-fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
+/// `ksn check [--native] [--allow-unlowerable]`: ネイティブに下ろせない形を D3 の診断 (E9041・W9040) で出す (`--native` は同じ動きの別名)。
+/// `allow` (`--allow-unlowerable`) は E9041 を W9040 に下げる。
+fn cmd_check_opts(json: bool, allow: bool) -> i32 {
     ROOT_WARN.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut rep = Report::new(json);
     let bc_mode = std::env::var("KSN_BORROWCK").ok().or_else(|| std::env::args().find_map(|a| a.strip_prefix("--borrowck=").map(String::from))).unwrap_or_default();
@@ -2128,11 +2151,7 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
             crate::kir_term::stats_hidden(prog.as_ref(), &user);
             crate::kir_term::depth_stats_hidden(prog.as_ref(), &user, l.pkg.entry().as_deref());
             crate::kir_term::mem_stats_hidden(prog.as_ref(), &user);
-            let d3 = crate::rule1b::rule_on("d3");
             let pre_fatal = rep.items.iter().any(|i| i.fatal && i.code != "E0020");
-            if native && !d3 {
-                native_lowering_warnings(&mut rep, prog.as_ref(), &user);
-            }
             let mut lo = None;
             if kir_bc {
                 kir_borrowck_hidden(&mut rep, prog.as_ref(), &user, kir_own, kir_only);
@@ -2159,9 +2178,7 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
                 let ms: Vec<_> = all_marks.into_iter().filter(|m| m.pkg == l.pkg.name).collect();
                 fn_notes = crate::unsafe_report::fn_summary(&ms, json);
             }
-            if d3 {
-                generic_note = lowering_diags(&mut rep, prog.as_ref(), &user, lo, pre_fatal, allow).filter(|_| !json);
-            }
+            generic_note = lowering_diags(&mut rep, prog.as_ref(), &user, lo, pre_fatal, allow).filter(|_| !json);
         })
     }) {
         Ok(()) => {}
@@ -2521,7 +2538,7 @@ fn kir_native(root: &Path, m: &crate::kir::Module, fqn: &str, args: &[i128], sho
 }
 
 /// `ksn fix`: `check` の修正案をすべて適用し、`fmt` で整える。
-/// `weaken` (`--weaken`): `KSN_1B=noweaken` のとき、効果と panics を広げる直し (E4001・E4002) もこの旗があるときだけ当てる。
+/// `weaken` (`--weaken`): 効果と panics を広げる直し (E4001・E4002) は、この旗があるときだけ当てる (段 1b の C2b)。
 fn cmd_fix(weaken: bool) -> i32 {
     let mut total = 0usize;
     crate::fixes::WEAKEN.store(weaken, std::sync::atomic::Ordering::Relaxed);
@@ -2580,8 +2597,8 @@ fn cmd_fix(weaken: bool) -> i32 {
                 return 2;
             }
         };
-        // 段 1b の D3-2 (`KSN_1B=d3`): 致命の診断も当てる直しも無くなった回にだけ下ろして、E9041 の直しを当てる。
-        if crate::rule1b::rule_on("d3") && !rep.items.iter().any(|i| i.fatal) {
+        // 段 1b の D3-2: 致命の診断も当てる直しも無くなった回にだけ下ろして、E9041 の直しを当てる。
+        if !rep.items.iter().any(|i| i.fatal) {
             let mut probe = rep.items.clone();
             attach_fixes(&mut probe);
             if probe.iter().all(|i| i.fix.is_empty()) {
@@ -2602,8 +2619,12 @@ fn cmd_fix(weaken: bool) -> i32 {
         // 親の名前 (E4032) の直し (親の下の葉に置き換える) は、ほかの直しが無くなった回にだけ当てる。関数の見出しでは
         // E4025 の直しが本体の葉ちょうどに書き換えるので、そちらを先にする (段 2a の EF4)。
         let mut parents: Vec<crate::fixes::Fix> = vec![];
+        // 広げる直しを当てない間は、未解決の E4001・E4002 のある呼び先から決まる E4025 も当てない (足りない宣言から求めた
+        // E4025 が、正しく宣言した呼び出し元を狭めるため)。試験の入力をそろえる `KSN_FIX_ONLY` は、頼まれた直しをそのまま当てる。
+        let held = if !weaken && only.is_none() { held_e4025(&rep.items) } else { Default::default() };
         for it in &rep.items {
-            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken && crate::rule1b::rule_on("noweaken")) {
+            let hold = it.code == "E4025" && it.file.as_ref().map_or(false, |f| held.contains(&(f.clone(), it.line)));
+            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) || hold {
                 continue;
             }
             for f in &it.fix {
@@ -4688,12 +4709,8 @@ fn cmd_explain(args: &[String]) -> i32 {
         return 2;
     }
     let code = args.first().map(|s| s.as_str()).unwrap_or("");
-    // 段 1b の測定の間だけの説明は、その規則が入のときだけ出す (切なら段 1a と同じ答え。rule1b.rs)。
-    let d3 = crate::rule1b::rule_on("d3");
-    let hidden = (code == "E9041" && !d3) || (code == "W0020" && !crate::rule1b::rule_on("b2"));
-    match EXPLAIN.iter().find(|(k, _)| *k == code && !hidden) {
+    match EXPLAIN.iter().find(|(k, _)| *k == code) {
         Some((k, v)) => {
-            let v = if *k == "W9040" && d3 { v.replace("(通常の `ksn check` は出さない)", "(段 1b の測定の間は `--native` なしでも出る)") } else { v.to_string() };
             println!("{}: {}", k, v);
             0
         }
@@ -7473,7 +7490,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
             // `--target wasm32-unknown-unknown` は `usize` / `isize` の幅を 32 ビットにして検査する (リテラルの範囲、修正プラン 4-2)。
             Ok(bits) => {
                 let _width = crate::ptrwidth::Guard::set(bits);
-                cmd_check_opts(rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--native"), rest.iter().any(|a| a == "--allow-unlowerable"))
+                cmd_check_opts(rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--allow-unlowerable"))
             }
             Err(why) => {
                 eprintln!("{}", why);

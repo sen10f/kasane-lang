@@ -64,7 +64,7 @@ end plugins.Logger.handle
 fn plugins.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match plugins.run() {
         Ok(total) => core.check.eq(total, 6u32)
-        Err(_e) => core.panic.panic("out of memory")
+        Err(_) => core.panic.panic("out of memory")
     }
     std.io.print_line("plugins ok")
 end plugins.main
@@ -87,6 +87,6 @@ end plugins.run
 test plugins.run.test_dispatch_sums_handler_results
     match plugins.run() {
         Ok(total) => core.check.eq(total, 6u32)
-        Err(_e) => core.panic.panic("out of memory")
+        Err(_) => core.panic.panic("out of memory")
     }
 end plugins.run.test_dispatch_sums_handler_results

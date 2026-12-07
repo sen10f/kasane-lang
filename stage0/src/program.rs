@@ -269,11 +269,6 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                     d.uses = items(&p.effect_set()?).iter().map(text).collect();
                     p.expect_kw("panics")?;
                     d.panics = Some(p.panic_val()?);
-                    // 段 1b の RN (`KSN_1B=rn`): OS の乱数が取れないと 101 で止まる from_entropy を `panics may` と読む
-                    // (rand.sig は既定にするコミットで直し、この読み替えを消す)。
-                    if d.name == "std.rand.Rng.from_entropy" && crate::rule1b::rule_on("rn") {
-                        d.panics = Some("may".into());
-                    }
                 } else {
                     d.inferred = true;
                 }

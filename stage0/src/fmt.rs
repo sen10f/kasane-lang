@@ -257,9 +257,9 @@ fn fix_lists(line: &str) -> String {
     if line.trim_start().starts_with("//") {
         return line.to_string();
     }
-    // 文字列を含む行は、切のときは触らない。b2 のときはリテラルの中身を伏せた行で並べ直す (中身は書き換えない)。
+    // 文字列を含む行は、リテラルの中身を伏せた行で並べ直す (中身は書き換えない)。
     if line.contains('"') {
-        return if crate::rule1b::rule_on("b2") { on_masked(line, fix_lists_core) } else { line.to_string() };
+        return on_masked(line, fix_lists_core);
     }
     fix_lists_core(line)
 }
@@ -888,25 +888,23 @@ fn fix_syntax(path: &str, own_len: bool, lines: &mut Vec<String>) {
                     full.push_str(&prefix);
                     full.push_str(&text);
                 }
-                // 行が 100 文字を超えるなら書き換えない (折り返しは `fmt` が決めない)。引用符のある行は対象外 (文法の例外)。
+                // 行が 100 文字を超えるなら、括り出しで縮められるときだけ書き換える。引用符のある行は対象外 (文法の例外)。
                 let tail: String = chars[e0..].iter().take_while(|c| **c != '\n').collect();
                 let too_long = |l: &str| l.chars().count() > 100 && !l.contains('"');
                 let res = format!("{}{}", full, tail);
                 if res.lines().any(|l| too_long(l)) && !chars[ls..e0].iter().collect::<String>().lines().any(|l| too_long(l)) {
-                    // b2: 長い行をどれも括り出しで縮められるなら書き換えを採り、後の hoist_long_lines に畳ませる。
+                    // 長い行をどれも括り出しで縮められるなら書き換えを採り、後の hoist_long_lines に畳ませる。
                     // 縮められないときだけ見送り、W0020 のために記録する (段 1b の B2-2)。
-                    if crate::rule1b::rule_on("b2") {
-                        if res.lines().filter(|l| too_long(l)).all(crate::fmt_hoist::can_shrink) {
-                            if moved.is_empty() {
-                                edits.push((s0, e0, text));
-                            } else {
-                                edits.push((ls, e0, full));
-                            }
-                            continue;
+                    if res.lines().filter(|l| too_long(l)).all(crate::fmt_hoist::can_shrink) {
+                        if moved.is_empty() {
+                            edits.push((s0, e0, text));
+                        } else {
+                            edits.push((ls, e0, full));
                         }
-                        let first = chars[ls..e0].iter().collect::<String>().lines().next().unwrap_or("").trim().to_string();
-                        fold_skip(ln, FOLD_SYNTAX, first);
+                        continue;
                     }
+                    let first = chars[ls..e0].iter().collect::<String>().lines().next().unwrap_or("").trim().to_string();
+                    fold_skip(ln, FOLD_SYNTAX, first);
                     continue;
                 }
                 if moved.is_empty() {
@@ -993,7 +991,7 @@ fn is_own_len_def(line: &str) -> bool {
 }
 
 /// プログラムの `len` / `is_empty` の独自定義 (`own_len_method`) を知って整形する (`ksn fmt` / `ksn check`・LSP 用)。
-/// 畳めずに書き換えを見送った所 (b2 のときだけ) は `take_fold_skips` で読める。
+/// 畳めずに書き換えを見送った所は `take_fold_skips` で読める。
 pub fn format_source_prog(text: &str, path: &str, own_len: bool) -> String {
     FOLD_SKIPS.with(|f| f.borrow_mut().clear());
     format_source_with(text, path, true, own_len)
@@ -1004,7 +1002,7 @@ pub fn format_source_prog(text: &str, path: &str, own_len: bool) -> String {
 pub const FOLD_SYNTAX: &str = "syntax-rewrite-too-long";
 
 thread_local! {
-    /// b2 のとき、fmt が畳めずに書き換えを見送った所 `(行, 理由, 元の行)`。check が W0020 にする。
+    /// fmt が畳めずに書き換えを見送った所 `(行, 理由, 元の行)`。check が W0020 にする。
     static FOLD_SKIPS: std::cell::RefCell<Vec<(usize, &'static str, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -1246,10 +1244,9 @@ fn bool_if_line(l: &str) -> Option<String> {
     let pre = c.get(1)?.as_str();
     // 前は行頭の字下げか、`let 名前 = ` / `return ` だけ (二項演算の中の `if` は書き換えない)。
     let ok_pre = pre.trim().is_empty() || pre.ends_with("= ") || pre.ends_with("return ");
-    // 比較の右辺 (`x == if a || b {..}`) を外すと `(x == a) || b` と読まれて意味が変わる。b2 の下で見送る
-    // (既定の挙動は変えない。b2 を既定にするコミットで条件を外し、既定でも見送る)。
+    // 比較の右辺 (`x == if a || b {..}`) を外すと `(x == a) || b` と読まれて意味が変わるので見送る。
     let cmp = ["== ", "!= ", "<= ", ">= "].iter().any(|op| pre.ends_with(op));
-    if !ok_pre || (cmp && crate::rule1b::rule_on("b2")) {
+    if !ok_pre || cmp {
         return None;
     }
     let cond = c.get(2)?.as_str();
@@ -1375,13 +1372,11 @@ fn fix_forms(lines: &mut Vec<String>) {
             continue;
         }
         if l.contains('"') || l.contains('\'') {
-            // 切のときは文字列・文字・寿命のある行を触らない。b2 のときはリテラルの中身を伏せた行で照らす (寿命の `'a` は残す)。
-            if crate::rule1b::rule_on("b2") {
-                *l = on_masked(l, |m| if m.contains("//") { m.to_string() } else { line_forms(m, true) });
-            }
+            // 文字列・文字・寿命のある行は、リテラルの中身を伏せた行で照らす (寿命の `'a` は残す)。
+            *l = on_masked(l, |m| if m.contains("//") { m.to_string() } else { line_forms(m) });
             continue;
         }
-        *l = line_forms(l, crate::rule1b::rule_on("b2"));
+        *l = line_forms(l);
     }
     let mut i = 0;
     while i < lines.len() {
@@ -1394,11 +1389,11 @@ fn fix_forms(lines: &mut Vec<String>) {
     }
 }
 
-/// 1 行の形の規則 (bool_if・no-op の参照・使わない腕の束縛)。`b2` はリテラルを伏せた行に当てるとき。
-fn line_forms(l: &str, b2: bool) -> String {
+/// 1 行の形の規則 (bool_if・no-op の参照・使わない腕の束縛)。
+fn line_forms(l: &str) -> String {
     let mut l = bool_if_line(l).unwrap_or_else(|| l.to_string());
     l = noop_refs(&l);
-    if b2 { unused_arm_binding_guarded(&l) } else { unused_arm_binding(&l) }
+    unused_arm_binding(&l)
 }
 
 /// 字句の上で、文字列と文字のリテラルの中身を埋め字にした行と、元のリテラル (出てきた順) を返す。寿命の `'a` は残す。
@@ -1477,9 +1472,8 @@ fn let_tail(lines: &mut Vec<String>, i: usize) -> bool {
         return false;
     }
     if expr.contains('"') || expr.contains('\'') {
-        // 切のときは文字列・文字・寿命のある右辺を触らない。b2 のときは中身を伏せて、`{` で終わる・注釈の行でないかを照らす。
-        let masked_ok = crate::rule1b::rule_on("b2")
-            && mask_lits(expr).map_or(false, |(m, _)| !m.trim_end().ends_with('{') && !m.contains("//"));
+        // 文字列・文字・寿命のある右辺は、中身を伏せて `{` で終わる・注釈の行でないかを照らす。
+        let masked_ok = mask_lits(expr).map_or(false, |(m, _)| !m.trim_end().ends_with('{') && !m.contains("//"));
         if !masked_ok {
             return false;
         }
@@ -1495,33 +1489,10 @@ fn let_tail(lines: &mut Vec<String>, i: usize) -> bool {
     true
 }
 
-/// 1 行の `_名前 => e` の腕で、パターンの `_名前` が本体にも無い (使わない) ものを `_` にする。
-/// ガード (`if`) のある腕と、文字列を含む行は触らない。`_` だけの名前は変えない。
-fn unused_arm_binding(l: &str) -> String {
-    if l.contains('"') || l.contains('\'') || l.contains(" if ") {
-        return l.to_string();
-    }
-    let Some((pat, body)) = l.split_once(" => ") else { return l.to_string() };
-    // 腕の本体が同じ行で終わるものだけ (`=> {` や `=> f(` で続く腕は、後の行で名前を使うかもしれない)。
-    let bt = body.trim_end();
-    if bt.is_empty() || bt.ends_with(|c: char| "{([,".contains(c)) {
-        return l.to_string();
-    }
-    let re = cached_re!(r"\b_[A-Za-z0-9_]+\b");
-    let mut out = pat.to_string();
-    let names: Vec<String> = re.find_iter(pat).map(|m| m.as_str().to_string()).collect();
-    for n in names {
-        let used = Regex::new(&format!(r"\b{}\b", regex::escape(&n))).unwrap().is_match(body);
-        if !used {
-            out = Regex::new(&format!(r"\b{}\b", regex::escape(&n))).unwrap().replace_all(&out, "_").into_owned();
-        }
-    }
-    format!("{} => {}", out, body)
-}
-
-/// b2 の unused_arm_binding: リテラルを伏せた行に当てる。ガード (`パターン if 条件 => e`) のある腕は、条件でも本体でも
+/// 1 行の `_名前 => e` の腕で、パターンの `_名前` が本体にも無い (使わない) ものを `_` にする。`_` だけの名前は変えない。
+/// 文字列のある行はリテラルを伏せた行に当てる。ガード (`パターン if 条件 => e`) のある腕は、条件でも本体でも
 /// 使わない `_名前` だけを `_` にする (条件だけで使う名前は残す)。
-fn unused_arm_binding_guarded(l: &str) -> String {
+fn unused_arm_binding(l: &str) -> String {
     let Some((pat, body)) = l.split_once(" => ") else { return l.to_string() };
     let bt = body.trim_end();
     if bt.is_empty() || bt.ends_with(|c: char| "{([,".contains(c)) {

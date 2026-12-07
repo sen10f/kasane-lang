@@ -1871,7 +1871,8 @@ fn kir_optres_prints_tagged_types_and_reads_back() {
     let o = run(&["kir", "t.half"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let out = text(&o.stdout);
-    assert!(out.contains("fn t.half key=t.half uses=[] panics=may stack=- ret=Option<u32>"), "{}", out);
+    // `n % 2u32` は正のリテラルの除数で panic しない (divlit) ので、Tmp::new の E4025 の fix が `panics never` に狭める。
+    assert!(out.contains("fn t.half key=t.half uses=[] panics=never stack=- ret=Option<u32>"), "{}", out);
     assert!(out.contains("= some %") && out.contains("= const.Option<u32> none"), "{}", out);
     let o = run(&["kir", "t.first_half"], &t.0);
     assert!(text(&o.stdout).contains("= tag %") && text(&o.stdout).contains("= payload %"), "{}", text(&o.stdout));

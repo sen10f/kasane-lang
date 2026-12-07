@@ -13,7 +13,7 @@ end strcat.build
 fn strcat.main() -> Result<(), std.io.Error> uses [alloc] panics may
     match strcat.build(strcat.N) {
         Ok(len) => core.check.eq(len, strcat.EXPECT_LEN)
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     Ok(())
 end strcat.main

@@ -720,7 +720,8 @@ fn linear_ok_cases_pass_check() {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("ok_{}", stem), &fs::read_to_string(p).unwrap());
         let o = run(&["check", "--json"], &t.0);
-        let got = codes(&text(&o.stdout));
+        // 下ろせない形の非致命の W9040 (段 1b の D3) は数えない。
+        let got: Vec<String> = codes(&text(&o.stdout)).into_iter().filter(|c| c != "W9040").collect();
         if o.status.code() != Some(0) || !got.is_empty() {
             Some(format!("{}: rc={:?} codes={:?}", stem, o.status.code(), got))
         } else {

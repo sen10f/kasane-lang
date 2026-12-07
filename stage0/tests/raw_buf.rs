@@ -49,7 +49,7 @@ fn run(args: &[&str], cwd: &Path) -> Output {
 fn run_all(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
-    assert!(text(&chk.stdout).trim().is_empty() && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
+    assert!(quiet(&text(&chk.stdout)) && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
     let tree = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
@@ -72,7 +72,7 @@ fn run_all(name: &str, src: &str) -> String {
 fn run_native(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
-    assert!(text(&chk.stdout).trim().is_empty() && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
+    assert!(quiet(&text(&chk.stdout)) && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
     let tree = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
@@ -446,4 +446,9 @@ fn vec_tree_walker_runs_the_kasane_body_for_capacity_and_insert() {
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     // 期待値: 容量 10 → 11 個目で 10 * 2 + 4 = 24 → reserve(50) は必要量 61 (> 52)。
     assert_eq!(text(&tree.stdout), "cap=10\ncap=24\nlen=11\noob\nnone\ncap=61\n");
+}
+
+/// check の出力が空か。使われていない総称の関数を知らせる `note:` の行 (段 1b の D3) は数えない。
+fn quiet(out: &str) -> bool {
+    out.lines().all(|l| l.trim().is_empty() || l.starts_with("note: 総称の関数"))
 }

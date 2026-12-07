@@ -12,6 +12,6 @@ fn t.main() -> () uses [alloc, env.args, io.console.out] panics may
             s.push_u64(u64.from_usize(n)).unwrap()
             std.io.print_line(s.as_str()).unwrap()
         }
-        Err(_e) => std.io.print_line("alloc error").unwrap()
+        Err(_) => std.io.print_line("alloc error").unwrap()
     }
 end t.main

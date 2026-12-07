@@ -117,7 +117,8 @@ fn correct_linear_programs_are_accepted() {
     });
 }
 
-/// 型検査だけを見る正しいコード (`tests/data/check_ok/`。KIR に下ろせない `dyn` を含む) は `ksn check` を通る。
+/// 型検査だけを見る正しいコード (`tests/data/check_ok/`。KIR に下ろせない `dyn` や D3 の書き換えの要る形を含むので
+/// `--allow-unlowerable`) は `ksn check` を通る。
 #[test]
 fn check_only_correct_programs_are_accepted() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/check_ok");
@@ -127,7 +128,7 @@ fn check_only_correct_programs_are_accepted() {
     par_map(&names, |p| {
         let stem = p.file_stem().unwrap().to_string_lossy().to_string();
         let t = Tmp::new(&format!("check_ok_{}", stem), &fs::read_to_string(p).unwrap());
-        let o = run(&["check", "--json"], &t.0);
+        let o = run(&["check", "--json", "--allow-unlowerable"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}: {}", stem, text(&o.stdout));
     });
 }
@@ -4385,18 +4386,11 @@ fn concrete_fn_bound_effects_that_cover_the_closure_stay_silent() {
 
 #[test]
 fn e4004_for_div_and_rem_offers_only_the_checked_form() {
-    // 整数の `/` `%` には checked_ の形しかない (num.sig)。wrapping_/saturating_ を置き換えとして案内しない。
+    // 整数の `/` `%` には checked_ の形しかない (num.sig)。戻り値が整数なら主案は `panics may` だけで、wrapping_/saturating_ を出さない。
     for (op, m) in [("/", "div"), ("%", "rem")] {
         let f = format!("fn t.q(a: u32, b: u32) -> u32 uses [] panics never\n    a {} b\nend t.q\n\n", op);
         let t = Tmp::new(&format!("e4004_{}", m), &main_wrap(&f, ""));
         let out = text(&run(&["check", "--json"], &t.0).stdout);
-        assert!(codes(&out).iter().any(|c| c == "E4004"), "{}", out);
-        assert!(out.contains(&format!("write `a.checked_{}(b)`", m)), "{}", out);
-        assert!(out.contains("declare `panics may` on the function header"), "{}", out);
-        assert!(!out.contains(&format!("a.wrapping_{}", m)), "{}", out);
-        assert!(!out.contains(&format!("a.saturating_{}", m)), "{}", out);
-        // 段 1b の C2a (`KSN_1B=c2diag`): 戻り値が整数なら主案は `panics may` だけで、ここでも wrapping_/saturating_ を出さない。
-        let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")]).stdout);
         assert!(codes(&out).iter().any(|c| c == "E4004") && out.contains("declare `panics may` on the function header"), "{}", out);
         assert!(!out.contains("wrapping_") && !out.contains("saturating_"), "{}", out);
     }
@@ -5603,7 +5597,8 @@ end t.main
         let got = codes(&text(&o.stdout));
         assert_eq!(got.iter().any(|c| c == "E2023"), want_err, "{}: {}", name, text(&o.stdout));
         if !want_err {
-            assert!(got.is_empty(), "{}: {}", name, text(&o.stdout));
+            // 生ポインタの引数はネイティブに下りない (非致命の W9040。段 1b の D3)。
+            assert!(got.iter().all(|c| c == "W9040"), "{}: {}", name, text(&o.stdout));
         }
     }
 }
@@ -5744,15 +5739,13 @@ fn t7_extern_link_names_c_m_or_a_native_library() {
     }
 }
 
-/// 段 1b の DV (`KSN_1B=divlit`): 正のリテラルでの `/` `%` は溢れも 0 除算も起きないので、`panics never` でも E4004 にしない。
-/// 変数・0・const 項目の除数は E4004 のまま。切 (既定) では今と同じく E4004。
+/// 段 1b の DV: 正のリテラルでの `/` `%` は溢れも 0 除算も起きないので、`panics never` でも E4004 にしない。
+/// 変数・0・const 項目の除数は E4004 のまま。
 #[test]
 fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
     let ok = "fn t.q(x: u32, y: usize) -> u32 uses [] panics never\n    let a = x / 2u32\n    let b = y % 8usize\n    if b == 0usize {\n        a\n    } else {\n        x\n    }\nend t.q\n\n";
     let t = Tmp::new("divlit_ok", &main_wrap(ok, ""));
-    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
-    assert_eq!(codes(&out).iter().filter(|c| *c == "E4004").count(), 2, "切では今と同じ: {}", out);
-    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     for (name, f) in [
         ("divlit_zero", "fn t.q(x: u32) -> u32 uses [] panics never\n    x / 0u32\nend t.q\n\n"),
@@ -5760,23 +5753,21 @@ fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
         ("divlit_const", "const t.K: u32 = 4u32\n\nfn t.q(x: u32) -> u32 uses [] panics never\n    x / t.K\nend t.q\n\n"),
     ] {
         let t = Tmp::new(name, &main_wrap(f, ""));
-        let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]).stdout);
+        let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
         assert!(codes(&out).iter().any(|c| c == "E4004"), "{}: {}", name, out);
     }
     // D5: 正のリテラルで割るだけの `panics may` の関数は、本体が never なので E4025 (宣言が広い)。
     let may = "fn t.h(x: u32) -> u32 uses [] panics may\n    x / 2u32\nend t.h\n\n";
-    let t = Tmp::new("divlit_d5", &main_wrap(may, ""));
+    let t = Tmp::new_strict("divlit_d5", &main_wrap(may, ""));
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
-    assert!(!codes(&out).iter().any(|c| c == "E4025"), "切では may のまま: {}", out);
-    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "divlit")]).stdout);
     assert!(codes(&out).iter().any(|c| c == "E4025") && out.contains("t.h"), "{}", out);
 }
 
-/// 段 1b の C2a (`KSN_1B=c2diag`): E4004 の直し方を戻り値の型で 1 つにする。どれも saturating・wrapping を含まず、
+/// 段 1b の C2a: E4004 の直し方を戻り値の型で 1 つにする。どれも saturating・wrapping を含まず、
 /// (a)(b) は `panics may` も出さない。主案をそのまま当てると check が通る。
 #[test]
 fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
-    let env = [("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let enum_e = "enum t.E\n    Overflow\n    Other(u8)\nend t.E\n\n";
     let cases: [(&str, String, &str, &str, &str); 6] = [
         // (a) Result<_, 列挙型>: 先頭の列挙子を入れて一覧を添える。
@@ -5807,9 +5798,6 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
         if !want.contains("panics may") {
             assert!(!line.contains("panics may"), "{}: {}", name, line);
         }
-        // 切 (既定) は今と同じ文面 (複数の案)。
-        let off = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
-        assert!(off.contains("E4004") && off.lines().find(|l| l.contains("\"code\": \"E4004\"")) != Some(line), "{}: {}", name, off);
         if from.is_empty() {
             continue;
         }
@@ -5828,7 +5816,7 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
 fn c2diag_owned_error_fix_builds_natively() {
     let f = "enum t.E derive [Debug]\n    Missing(std.string.String)\n    Overflow\nend t.E\n\nfn t.add(a: u32, b: u32, s: std.string.String) -> Result<u32, t.E> uses [] panics never\n    Ok(a + b)\nend t.add\n\n";
     let t = Tmp::new("c2_owned", &main_wrap(f, ""));
-    let env = [("KSN_1B", "c2diag"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(out.contains("ok_or(t.E.Missing(..))?"), "{}", out);
     let p = t.0.join("src/t.ksnl");
@@ -5840,16 +5828,14 @@ fn c2diag_owned_error_fix_builds_natively() {
     assert!(exe.is_some(), "ネイティブに下ろせない: {}", out);
 }
 
-/// 段 1b の RN (`KSN_1B=rn`): `std.rand.Rng.from_entropy` は OS の乱数が取れないと 101 で止まるので `panics may`。
-/// `panics never` の関数から呼ぶと E4002 で、`ksn fix --weaken` で直る。切 (既定) は今と同じく never で通る。
+/// 段 1b の RN: `std.rand.Rng.from_entropy` は OS の乱数が取れないと 101 で止まるので `panics may`。
+/// `panics never` の関数から呼ぶと E4002 で、`ksn fix --weaken` で直る。
 #[test]
 fn rn_from_entropy_is_panics_may() {
     let f = "fn t.seed() -> u64 uses [rand] panics never\n    let mut r = std.rand.Rng.from_entropy()\n    r.next_u64()\nend t.seed\n\n";
     let t = Tmp::new_strict("rn_entropy", &main_wrap(f, "    core.mem.drop(t.seed())\n"));
     fs::write(t.0.join("src/t.ksnl"), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("uses [io.console.out] panics may", "uses [rand] panics never")).unwrap();
-    let off = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(off.status.code(), Some(0), "切では never で通る: {}", text(&off.stdout));
-    let env = [("KSN_1B", "rn"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let on = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
     assert!(codes(&on).iter().any(|c| c == "E4002") && on.contains("from_entropy"), "{}", on);
     assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
@@ -5858,42 +5844,15 @@ fn rn_from_entropy_is_panics_may() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
 }
 
-/// RN の読み替えは標準ライブラリの構文解析の時点で当たるので、その保存 (stdcache) を切と入で分ける。
-/// 同じ置き場で入の後に切を走らせても切は never で通り、切の後に入を走らせても入は E4002 を出す (どちらの順でも)。
+/// 段 1b で既定にした規則の説明 (E9041・W0020 と、既定の check が出す W9040) を `ksn explain` が答える。
 #[test]
-fn rn_does_not_leak_through_the_stdlib_parse_cache() {
-    let f = "fn t.seed() -> u64 uses [rand] panics never\n    let mut r = std.rand.Rng.from_entropy()\n    r.next_u64()\nend t.seed\n\n";
-    let t = Tmp::new_strict("rn_stdcache", &main_wrap(f, "    core.mem.drop(t.seed())\n"));
-    fs::write(t.0.join("src/t.ksnl"), fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("uses [io.console.out] panics may", "uses [rand] panics never")).unwrap();
-    for (i, order) in [["rn", ""], ["", "rn"]].iter().enumerate() {
-        let cache = t.0.join(format!("cache{}", i));
-        let cache = cache.to_str().unwrap();
-        for rule in order {
-            let mut env = vec![("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache)];
-            if !rule.is_empty() {
-                env.push(("KSN_1B", rule));
-            }
-            let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
-            assert_eq!(codes(&out).iter().any(|c| c == "E4002"), !rule.is_empty(), "順 {:?} の {:?}: {}", order, rule, out);
-        }
-    }
-}
-
-/// 段 1b の測定の間だけの説明 (E9041・W0020 の項目と W9040 の「--native なしでも出る」) は、規則が切なら出さない
-/// (`ksn explain` の答えは段 1a と同じ)。入なら出す。
-#[test]
-fn explain_of_stage1b_codes_follows_the_rules() {
-    let off = [("KSN_CHECK_CACHE", "0")];
-    for code in ["E9041", "W0020"] {
-        assert_eq!(run_with_env(&["explain", code], &root(), &off).status.code(), Some(1), "{} は切では知らない符号", code);
-    }
-    let w = text(&run_with_env(&["explain", "W9040"], &root(), &off).stdout);
-    assert!(w.contains("通常の `ksn check` は出さない") && !w.contains("段 1b"), "{}", w);
-    for (code, rule) in [("E9041", "d3"), ("W0020", "b2"), ("W9040", "d3")] {
-        let o = run_with_env(&["explain", code], &root(), &[("KSN_1B", rule)]);
+fn explain_of_stage1b_codes() {
+    for code in ["E9041", "W0020", "W9040"] {
+        let o = run(&["explain", code], &root());
         assert_eq!(o.status.code(), Some(0), "{}", code);
-        assert!(text(&o.stdout).contains("段 1b"), "{}: {}", code, text(&o.stdout));
+        assert!(!text(&o.stdout).contains("段 1b の測定"), "{}: {}", code, text(&o.stdout));
     }
+    assert!(text(&run(&["explain", "W9040"], &root()).stdout).contains("`--native` は同じ動きの別名"));
 }
 
 #[test]
@@ -5911,7 +5870,8 @@ fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
             ret, body, use_
         );
         let t = Tmp::new(name, &src);
-        for args in [&["check"][..], &["run"][..]] {
+        // static の Mutex の参照を返す形は D3 の E9041 (書き換え先あり) なので、ここでは W9040 に下げて検査器の panic だけを見る。
+        for args in [&["check", "--allow-unlowerable"][..], &["run"][..]] {
             let o = run(args, &t.0);
             let err = text(&o.stderr);
             assert!(!err.contains("panicked"), "{} {:?}: {}", name, args, err);

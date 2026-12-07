@@ -215,15 +215,17 @@ def main():
               res.get('final') == 'pass' and res['attempts'][0].get('canonical') is True
               and (s['first_answers'], s['first_canonical']) == (1, 1), res)
         check('no KSN_1B: summary has no ksn_1b', s is not None and 'ksn_1b' not in s)
+        check('summary records the ksn and its sha256', s is not None and s.get('ksn_exe') and len(s.get('ksn_sha256') or '') == 64
+              and 'ksn_sha256_at_end' not in s, s and (s.get('ksn_exe'), s.get('ksn_sha256')))
 
         # 8. 雛形 (fixture) のある FFI の課題: 一時パッケージに雛形を写し、依存 cmix の C を呼ぶ参照解が pass。
         #    KSN_1B を付けた回は結果の JSON に ksn_1b が残る。
         SCENARIOS['ffi_tags'] = [ok(fence(ref('ffi_tags')))]
         out8 = os.path.join(td, 'r8')
-        r, s = run(['--base', base, '--docs', 'none', '--tasks', 'ffi_tags', '--repairs', '0'], out8, {'KSN_1B': 'divlit'})
+        r, s = run(['--base', base, '--docs', 'none', '--tasks', 'ffi_tags', '--repairs', '0'], out8, {'KSN_1B': 'd3'})
         res = s['results'][0] if s else {}
         check('ffi task with fixture: reference passes', res.get('final') == 'pass', r.stdout + r.stderr)
-        check('KSN_1B: summary records ksn_1b', s is not None and s.get('ksn_1b') == 'divlit', s and s.get('ksn_1b'))
+        check('KSN_1B: summary records ksn_1b', s is not None and s.get('ksn_1b') == 'd3', s and s.get('ksn_1b'))
 
         # 9. 段 1b の規則ごとのチートシートの文: 規則が無ければ今のチートシートのまま、規則ごとに入の文へ差し替わり、組み合わせても差し替わる。
         import run_bench as rb  # noqa: E402

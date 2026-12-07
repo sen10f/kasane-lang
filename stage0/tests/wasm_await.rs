@@ -145,14 +145,14 @@ fn await_js_example_exports_resume_and_imports_the_timer() {
     assert!(json.contains("ksn_main:function"), "{}", json);
 }
 
-/// 例は `ksn check` を通る (例外的な診断がない)。
+/// 例は `ksn check` を通る (例外的な診断がない)。wasm 向けの `await_js` はネイティブに下りないので、非致命の W9040 だけは出る (段 1b の D3)。
 #[test]
 fn await_js_example_passes_check() {
     let dir = copy_example("await_js_check");
     let o = run(&["check", "--json"], &dir);
     let _ = fs::remove_dir_all(&dir);
     let codes = codes(&text(&o.stdout));
-    assert!(codes.is_empty(), "{:?}", codes);
+    assert!(o.status.success() && codes.iter().all(|c| c == "W9040"), "{:?}", codes);
 }
 
 /// 木走査には JS の相手がいない: `await_js` は理由つきの panic (終了コード 101)。

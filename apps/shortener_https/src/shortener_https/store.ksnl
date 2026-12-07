@@ -132,21 +132,21 @@ end shortener_https.store.read_text
 fn shortener_https.store.test_add(store: &mut shortener_https.store.Store, url: &str) -> std.string.String uses [alloc, io.fs.write] panics may
     match store.add(url) {
         Ok(c) => c
-        Err(_e) => core.panic.panic("add failed")
+        Err(_) => core.panic.panic("add failed")
     }
 end shortener_https.store.test_add
 
 fn shortener_https.store.test_load(path: &str) -> shortener_https.store.Store uses [alloc, io.fs.read] panics may
     match shortener_https.store.Store.load(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("load failed")
+        Err(_) => core.panic.panic("load failed")
     }
 end shortener_https.store.test_load
 
 fn shortener_https.store.test_memory() -> shortener_https.store.Store uses [alloc] panics may
     match shortener_https.store.Store.new("") {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
 end shortener_https.store.test_memory
 
@@ -192,7 +192,7 @@ test shortener_https.store.Store.load.test_corrupt_file_is_an_error
             core.mem.drop(shortener_https.store.write_all(&mut file, b"1000 http://a.test/\nbroken line\n"))
             core.mem.drop(file.close())
         }
-        Err(_e) => core.panic.panic("create")
+        Err(_) => core.panic.panic("create")
     }
     core.check.eq(shortener_https.store.Store.load(path.as_str()) is Err(_), true)
     core.mem.drop(std.fs.remove_file(path.as_str()))
@@ -228,7 +228,7 @@ test shortener_https.store.Store.render.test_format
     let want = "1000 http://a.test/\n1001 http://b.test/q?x=1&y=2\n"
     match store.render() {
         Ok(s) => core.check.eq(s.as_str(), want)
-        Err(_e) => core.panic.panic("render")
+        Err(_) => core.panic.panic("render")
     }
 end shortener_https.store.Store.render.test_format
 
@@ -257,7 +257,7 @@ test shortener_https.store.Store.save.test_write_failure_is_reported_and_rolled_
                 core.check.eq(store.add("http://a.test/") is Err(_), true)
                 core.check.eq(store.len(), 0usize)
             }
-            Err(_e) => core.panic.panic("new failed")
+            Err(_) => core.panic.panic("new failed")
         }
     }
 end shortener_https.store.Store.save.test_write_failure_is_reported_and_rolled_back

@@ -39,6 +39,7 @@
 
 - `ksn run` / `ksn test` の既定は VM (`cli.rs:1817`)。`--engine=tree` か `KSN_ENGINE=tree` で木に戻る。`--engine=both` で比較する。手書きの `Drop` を持つパッケージは `--engine=tree` を明示しても VM で走る。
 - `ksn build` の既定は LLVM。下ろせない・clang が無いときは、デバッグならバンドルへ退避し、`--release` は E9040 で失敗する (`--allow-bundle` で退避を許す)。`--backend clif` と `--backend c` は廃止 (E9040。`--backend llvm` を案内する。C バックエンドは段 1c で削除)。
+- 下ろせない形は `ksn check` が先に出す (段 1b の D3。`cli.rs::lowering_diags`): 書き換え先のある形は E9041 (致命)、それ以外は W9040 (非致命)。`--native` は同じ動きの別名。
 - 対応する target は `x86_64-linux-gnu`・`aarch64-linux-gnu`・`x86_64-windows-gnu`・`wasm32-unknown-unknown`・`wasm32-wasi` (`cli.rs:1312` 近辺)。wasm の「未対応」は `kir_llvm.rs` の `wasm_unsupported` が理由つきで拒む。
 - 効果の表の版 2 (段 2a の EF4。22 葉) は検査器と KIR の命令ごとの照合 (`effects::op_rule`) だけが使い、どの実行系でも実行の結果を変えない (`state` などの葉は実行時に何も強制しない)。
 - 関連: `docs/known-limitations.md`、`docs/checker-rule-map.md`。

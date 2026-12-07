@@ -118,7 +118,7 @@ ksn build --release
 - `std.net` の非同期（`accept_async` / `read_async` / `write_async`）は Linux のみです。
 - `std.process` の子には、親の環境のうち基本の組（PATH・HOME・LANG・LC_ALL・LC_CTYPE・TZ・TMPDIR・TERM。Windows では SYSTEMROOT・SYSTEMDRIVE・WINDIR・COMSPEC・PATHEXT・TEMP・TMP・USERPROFILE も）と、根の `kasane.toml` の `[scope]` の `"env.vars"` に書いた名前と前置きの変数だけが渡ります。ほかの変数（API キーなど）を子に渡すには `Command.env` で明示してください。`env_clear()` は基本の組も消します。
 - `std.tls.connect` は系の CA の束を固定パス（`/etc/ssl/certs/ca-certificates.crt`・`/etc/pki/tls/certs/ca-bundle.crt`・`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`・`/etc/ssl/ca-bundle.pem`・`/etc/ssl/cert.pem`）の最初にあるものから読みます。`SSL_CERT_FILE`・`SSL_CERT_DIR` で CA を差し替える使い方は効きません。別の CA で検証するには `std.tls.connect_with` の `ca_file` に PEM を渡してください。
-- ネイティブ生成に下ろせない機能（一部の `std.tls`・FFI など）はインタプリタ同梱バンドルに退避し、`ksn build --release` では E9040 で失敗します（`--release --allow-bundle` で退避を許可）。
+- ネイティブ生成に下ろせない機能（一部の `std.tls`・FFI など）はインタプリタ同梱バンドルに退避し、`ksn build --release` では E9040 で失敗します（`--release --allow-bundle` で退避を許可）。下ろせない形は `ksn check` が先に指し、同じ意味で下ろせる書き方のある形は誤り E9041（書き換え先つき）、それ以外は警告 W9040 です。
 - 配列は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r` の写しは元と記憶を共有しません（3 実行系で同じ）。局所の配列の配列の丸ごとの写しは KIR に下ろせず、`ksn build --release` は E9040 で失敗します（`docs/known-limitations.md`）。
 - 手書きの `impl core.ops.Drop` の `drop` は、スコープの終わり（宣言の逆順）・再代入・`core.mem.drop`・文の終わりの一時値で呼ばれます（`ksn run` / `ksn test` / ネイティブで同じ。実行は KIR で、手書きの `Drop` を持つパッケージは木走査へ退避せず、KIR に下ろせなければ理由付きで失敗します）。KIR に下ろせない形が含まれる場合の失敗は `docs/known-limitations.md` を参照してください。`ksn debug` / `ksn dap` も VM で走るので、手書きの `Drop` を持つパッケージもデバッグできます。
 - `ksn fix` が自動修正できるのは一部の診断（E1108 / E1020 / E2041 / E2042）のみです。

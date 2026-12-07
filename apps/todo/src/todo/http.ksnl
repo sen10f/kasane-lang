@@ -313,7 +313,7 @@ test todo.http.build_request.test_format
             let want = "POST /todos HTTP/1.1\r\nHost: localhost\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"title\":\"x\"}"
             core.check.eq(text.as_str(), want)
         }
-        Err(_e) => core.panic.panic("build_request")
+        Err(_) => core.panic.panic("build_request")
     }
 end todo.http.build_request.test_format
 
@@ -351,7 +351,7 @@ test todo.http.parse_head.test_accepts_requests
             core.check.eq(h.path.as_str(), "/todos")
             core.check.eq(h.content_length, 0usize)
         }
-        Err(_e) => core.panic.panic("get")
+        Err(_) => core.panic.panic("get")
     }
     match todo.http.test_head("POST /todos HTTP/1.0\r\ncontent-length: 15\r\n\r\n") {
         Ok(h) => {
@@ -359,15 +359,15 @@ test todo.http.parse_head.test_accepts_requests
             core.check.eq(h.path.as_str(), "/todos")
             core.check.eq(h.content_length, 15usize)
         }
-        Err(_e) => core.panic.panic("post")
+        Err(_) => core.panic.panic("post")
     }
     match todo.http.test_head("DELETE /todos/1 HTTP/1.1\r\n\r\n") {
         Ok(h) => core.check.eq(h.method, todo.http.Method.Delete)
-        Err(_e) => core.panic.panic("delete")
+        Err(_) => core.panic.panic("delete")
     }
     match todo.http.test_head("PATCH /todos/1 HTTP/1.1\r\n\r\n") {
         Ok(h) => core.check.eq(h.method, todo.http.Method.Patch)
-        Err(_e) => core.panic.panic("patch")
+        Err(_) => core.panic.panic("patch")
     }
 end todo.http.parse_head.test_accepts_requests
 
@@ -403,7 +403,7 @@ test todo.http.parse_reply.test_rejects_wrong_length
             core.check.eq(r.location.as_str(), "http://a.test/")
             core.check.eq(r.body.as_str(), "{}")
         }
-        Err(_e) => core.panic.panic("302")
+        Err(_) => core.panic.panic("302")
     }
 end todo.http.parse_reply.test_rejects_wrong_length
 
@@ -417,9 +417,9 @@ test todo.http.parse_reply.test_round_trip
                 core.check.eq(r.body.as_str(), "")
                 core.check.eq(r.location.as_str(), "")
             }
-            Err(_e) => core.panic.panic("parse_reply")
+            Err(_) => core.panic.panic("parse_reply")
         }
-        Err(_e) => core.panic.panic("render")
+        Err(_) => core.panic.panic("render")
     }
 end todo.http.parse_reply.test_round_trip
 
@@ -432,7 +432,7 @@ test todo.http.render_response.test_headers_and_length
             let want = "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"a\":1}"
             core.check.eq(text.as_str(), want)
         }
-        Err(_e) => core.panic.panic("render")
+        Err(_) => core.panic.panic("render")
     }
     let mut note = std.string.String.new()
     core.mem.drop(note.push_str("日本"))
@@ -443,8 +443,8 @@ test todo.http.render_response.test_headers_and_length
                 core.check.eq(text.contains("Content-Length: 6\r\n"), true)
                 core.check.eq(text.starts_with("HTTP/1.1 302 Found\r\n"), true)
             }
-            Err(_e) => core.panic.panic("render 302")
+            Err(_) => core.panic.panic("render 302")
         }
-        Err(_e) => core.panic.panic("redirect")
+        Err(_) => core.panic.panic("redirect")
     }
 end todo.http.render_response.test_headers_and_length

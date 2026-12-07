@@ -111,7 +111,7 @@ fn todo.router.login(db: &mut todo.store.Store, body: &str, ttl_seconds: u64) ->
     let now_secs = std.datetime.DateTime.now().unix_seconds()
     let ttl_i64 = match i64.try_from_u64(ttl_seconds) {
         Ok(n) => n
-        Err(_e) => return todo.router.error_response(400u16, "bad ttl")
+        Err(_) => return todo.router.error_response(400u16, "bad ttl")
     }
     let expires_at = now_secs.wrapping_add(ttl_i64)
     let token = auth.make_token()?
@@ -140,7 +140,7 @@ fn todo.router.patch(db: &mut todo.store.Store, _owner_id: i64, id: i64, body: &
     let done_v = std.json.decode_field(&doc, root, "done", 0usize)?
     let done = match std.json.decode_bool(&doc, done_v) {
         Ok(d) => d
-        Err(_e) => return todo.router.error_response(400u16, "bad done")
+        Err(_) => return todo.router.error_response(400u16, "bad done")
     }
     let updated = db.set_done(id, done)?
     let s = model.to_json(updated)?
@@ -293,7 +293,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 }
                 let id = match i64.parse(id_text) {
                     Ok(n) => n
-                    Err(_e) => return todo.router.error_response(400u16, "bad id")
+                    Err(_) => return todo.router.error_response(400u16, "bad id")
                 }
                 return todo.router.get_one(db, id)
             }
@@ -304,7 +304,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 let owner_id = if !session_token.is_empty() {
                     match todo.router.authenticate_user(db, session_token.as_str(), now) {
                         Ok(uid) => uid
-                        Err(_e) => return todo.router.error_response(401u16, "unauthorized")
+                        Err(_) => return todo.router.error_response(401u16, "unauthorized")
                     }
                 } else {
                     return todo.router.error_response(401u16, "unauthorized")
@@ -333,7 +333,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 let owner_id = if !session_token.is_empty() {
                     match todo.router.authenticate_user(db, session_token.as_str(), now) {
                         Ok(uid) => uid
-                        Err(_e) => return todo.router.error_response(401u16, "unauthorized")
+                        Err(_) => return todo.router.error_response(401u16, "unauthorized")
                     }
                 } else {
                     return todo.router.error_response(401u16, "unauthorized")
@@ -348,7 +348,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 let owner_id = if !session_token.is_empty() {
                     match todo.router.authenticate_user(db, session_token.as_str(), now) {
                         Ok(uid) => uid
-                        Err(_e) => return todo.router.error_response(401u16, "unauthorized")
+                        Err(_) => return todo.router.error_response(401u16, "unauthorized")
                     }
                 } else {
                     return todo.router.error_response(401u16, "unauthorized")
@@ -360,7 +360,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 }
                 let id = match i64.parse(id_text) {
                     Ok(n) => n
-                    Err(_e) => return todo.router.error_response(400u16, "bad id")
+                    Err(_) => return todo.router.error_response(400u16, "bad id")
                 }
                 return todo.router.patch(db, 0i64, id, request.body.as_str())
             }
@@ -371,7 +371,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 let owner_id = if !session_token.is_empty() {
                     match todo.router.authenticate_user(db, session_token.as_str(), now) {
                         Ok(uid) => uid
-                        Err(_e) => return todo.router.error_response(401u16, "unauthorized")
+                        Err(_) => return todo.router.error_response(401u16, "unauthorized")
                     }
                 } else {
                     return todo.router.error_response(401u16, "unauthorized")
@@ -383,7 +383,7 @@ fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> 
                 }
                 let id = match i64.parse(id_text) {
                     Ok(n) => n
-                    Err(_e) => return todo.router.error_response(400u16, "bad id")
+                    Err(_) => return todo.router.error_response(400u16, "bad id")
                 }
                 return todo.router.remove_one(db, id)
             }
@@ -450,15 +450,15 @@ end todo.router.store_len
 fn todo.router.test_call(db: &mut todo.store.Store, method: todo.http.Method, path: &str, body: &str, cookie: &str) -> todo.http.Response uses [alloc, io.fs.write, rand, time.wall] panics may
     let copy_path = match std.string.String.from_str(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("alloc")
+        Err(_) => core.panic.panic("alloc")
     }
     let copy_body = match std.string.String.from_str(body) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("alloc")
+        Err(_) => core.panic.panic("alloc")
     }
     let ck = match std.string.String.from_str(cookie) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("alloc")
+        Err(_) => core.panic.panic("alloc")
     }
     let request = http.Request {
         body: copy_body
@@ -468,14 +468,14 @@ fn todo.router.test_call(db: &mut todo.store.Store, method: todo.http.Method, pa
     }
     match todo.router.route(db, &request) {
         Ok(r) => r
-        Err(_e) => core.panic.panic("route failed")
+        Err(_) => core.panic.panic("route failed")
     }
 end todo.router.test_call
 
 fn todo.router.test_store() -> todo.store.Store uses [alloc] panics may
     match store.Store.new("", "") {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
 end todo.router.test_store
 

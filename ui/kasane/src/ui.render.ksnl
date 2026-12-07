@@ -489,23 +489,23 @@ test ui.render.GpuCtx.test_batch_clip
     let clip0 = ui.render.mk_clip(30.0f32, 30.0f32, 40.0f32, 40.0f32)
     match list.push(ui.render.Item.ClipPush(clip0)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c0 = ui.render.rgba(0.4f32, 0.4f32, 0.4f32, 1.0f32)
     let r0 = ui.render.mk_rect(10.0f32, 10.0f32, 100.0f32, 100.0f32, 2.0f32, c0)
     match list.push(ui.render.Item.Rect(r0)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match list.push(ui.render.Item.ClipPop) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c1 = ui.render.rgba(1.0f32, 0.0f32, 0.0f32, 1.0f32)
     let r1 = ui.render.mk_rect(50.0f32, 50.0f32, 10.0f32, 10.0f32, 0.0f32, c1)
     match list.push(ui.render.Item.Rect(r1)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
@@ -523,7 +523,7 @@ test ui.render.GpuCtx.test_batch_clip
     for _ in core.iter.range(0usize, 16usize) {
         match out.push(q) {
             Ok(_) => ()
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
     }
     let n = ui.render.batch_rects(list.as_slice(), out.as_mut_slice())
@@ -547,17 +547,17 @@ test ui.render.GpuCtx.test_batch_cull
     let mut list = std.vec.Vec.new()
     match list.push(ui.render.Item.ClipPush(ui.render.mk_clip(0.0f32, 0.0f32, 10.0f32, 10.0f32))) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c0 = ui.render.rgba(1.0f32, 0.0f32, 0.0f32, 1.0f32)
     let r0 = ui.render.mk_rect(100.0f32, 100.0f32, 10.0f32, 10.0f32, 0.0f32, c0)
     match list.push(ui.render.Item.Rect(r0)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match list.push(ui.render.Item.ClipPop) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
@@ -575,7 +575,7 @@ test ui.render.GpuCtx.test_batch_cull
     for _ in core.iter.range(0usize, 1usize) {
         match out.push(q) {
             Ok(_) => ()
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
     }
     let n = ui.render.batch_rects(list.as_slice(), out.as_mut_slice())
@@ -588,19 +588,19 @@ test ui.render.GpuCtx.test_batch_order
     let r0 = ui.render.mk_rect(0.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c0)
     match list.push(ui.render.Item.Rect(r0)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c1 = ui.render.rgba(0.0f32, 1.0f32, 0.0f32, 1.0f32)
     let r1 = ui.render.mk_rect(20.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c1)
     match list.push(ui.render.Item.Rect(r1)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c2 = ui.render.rgba(0.0f32, 0.0f32, 1.0f32, 1.0f32)
     let r2 = ui.render.mk_rect(40.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c2)
     match list.push(ui.render.Item.Rect(r2)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
@@ -618,7 +618,7 @@ test ui.render.GpuCtx.test_batch_order
     for _ in core.iter.range(0usize, 16usize) {
         match out.push(q) {
             Ok(_) => ()
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
     }
     let n = ui.render.batch_rects(list.as_slice(), out.as_mut_slice())
@@ -643,13 +643,13 @@ test ui.render.GpuCtx.test_batch_shadow
     let s0 = ui.render.mk_shadow(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c0, 4.0f32, 4.0f32)
     match list.push(ui.render.Item.Shadow(s0)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let c1 = ui.render.rgba(0.2f32, 0.7f32, 0.3f32, 1.0f32)
     let r1 = ui.render.mk_rect(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c1)
     match list.push(ui.render.Item.Rect(r1)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let mut out = std.vec.Vec.new()
     let z = 0.0f32
@@ -667,7 +667,7 @@ test ui.render.GpuCtx.test_batch_shadow
     for _ in core.iter.range(0usize, 16usize) {
         match out.push(q) {
             Ok(_) => ()
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
     }
     let n = ui.render.batch_rects(list.as_slice(), out.as_mut_slice())

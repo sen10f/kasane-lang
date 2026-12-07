@@ -95,7 +95,7 @@ fn todo_spa.app.login() -> Result<(), alloc.alloc.AllocError> uses [alloc] panic
     todo_spa.app.send("POST", "/login", todo_spa.app.ACCOUNT, todo_spa.app.TAG_LOGIN)
 end todo_spa.app.login
 
-fn todo_spa.app.on_event(tag: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics may pub
+fn todo_spa.app.on_event(tag: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let id = tag / 4u32
     let kind = tag % 4u32
     if kind == 0u32 {

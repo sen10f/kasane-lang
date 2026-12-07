@@ -2657,7 +2657,8 @@ pub fn lower_user(p: &Program, user: &[usize]) -> Lowered {
 }
 
 /// `lower_user` と同じ結果のうち、`user` の関数から呼ばれる先だけを下ろす (`ksn check` の KIR の借用検査用。標準ライブラリの全関数を型検査・下ろしをしない)。
-/// `KSN_1B=d3` (段 1b の D3-1) では試験の本体も根にする (試験の中の形も D3 と KIR の借用検査に掛ける)。
+/// `KSN_1B=d3` では試験の本体も根にする (試験の中の形も D3 と KIR の借用検査に掛ける)。apps の check が 2 割遅くなるので、
+/// 既定にするかは利用者の判断待ち (手順書 stage1bc-steps.md の Q10)。D3 のほかの部分は既定。
 pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
     if !crate::rule1b::rule_on("d3") {
         return lower_defs_with(p, user, None, None, true);

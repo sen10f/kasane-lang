@@ -296,7 +296,7 @@ Kasane has no positional field access like `t.0`. Destructure a tuple and take t
 
 ### The declaration of effects and panics must match the body exactly
 
-`uses [...]` expresses effects such as I/O and allocation, and `panics ...` expresses whether the function may panic. A declaration must match the body exactly, and declarations are themselves checked. Omissions and excessive declarations are also errors. When it is determined uniquely from the body, `ksn fix` can complete or rewrite the `uses` and `panics` declarations.
+`uses [...]` expresses effects such as I/O and allocation, and `panics ...` expresses whether the function may panic. A declaration must match the body exactly, and declarations are themselves checked. Omissions and excessive declarations are also errors. When it is determined uniquely from the body, `ksn fix` can complete or rewrite the `uses` and `panics` declarations. The fixes that widen a missing declaration (E4001, E4002) apply only with `ksn fix --weaken`.
 
 ### Give integer literals a suffix that states the type
 

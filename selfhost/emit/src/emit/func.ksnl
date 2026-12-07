@@ -114,7 +114,7 @@ fn emit.func.flush_block(g: &mut emit.G) -> () uses [alloc] panics may pub
     g.buf.cur = std.string.String.new()
     match g.flow.blocks.push(done) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.func.flush_block
 
@@ -182,7 +182,7 @@ end emit.func.phis
 fn emit.func.push_bool(v: &mut std.vec.Vec<bool>, x: bool) -> () uses [alloc] panics may pub
     match v.push(x) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.func.push_bool
 
@@ -209,7 +209,7 @@ end emit.func.push_succs
 fn emit.func.push_usize(v: &mut std.vec.Vec<usize>, x: usize) -> () uses [alloc] panics may pub
     match v.push(x) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.func.push_usize
 

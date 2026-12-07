@@ -26,7 +26,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, state, thread] pa
     )
     match spawned {
         Ok(handle) => core.mem.drop(handle.join())
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     Ok(())
 end t.main

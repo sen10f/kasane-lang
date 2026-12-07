@@ -160,7 +160,8 @@ def run_program(snips):
         with open(path, "w") as f:
             f.write(src)
         for _ in range(4):  # fix は連鎖するので変化が無くなるまで繰り返す
-            rc, out, err = sh([ksn, "fix"], root, to)
+            # 生成器は uses を書かないので、効果を広げる直しも当てる (`ksn fix` は段 1b の C2b から --weaken のときだけ広げる)。
+            rc, out, err = sh([ksn, "fix", "--weaken"], root, to)
             sh([ksn, "fmt"], root, to)
             if "applied" not in out + err or "applied 0 " in out + err:
                 break

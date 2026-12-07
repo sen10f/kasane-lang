@@ -127,13 +127,13 @@ fn total_cmp_orders_floats_totally_in_vm_and_native() {
     }
 }
 
-/// 段 1b の DV (`KSN_1B=divlit`): `panics never` の関数の正のリテラルでの `/` `%` (負の数・型の最小値を含む) が、
+/// 段 1b の DV: `panics never` の関数の正のリテラルでの `/` `%` (負の数・型の最小値を含む) が、
 /// VM と debug・release のネイティブで同じ結果になる (下ろしは前から通していた。検査だけが E4004 で止めていた)。
 #[test]
 fn divlit_positive_literal_division_agrees_in_vm_and_native() {
     let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.q(-7i32, 0u64), -3i32 + 1i32)\n    core.check.eq(t.q(-2147483648i32, 13u64), -1073741824i32 + 5i32)\n    core.check.eq(t.q(9i32, 18446744073709551615u64), 4i32 + 7i32)\n    std.io.print_line(\"divlit ok\")?\n    Ok(())\nend t.main\n\nfn t.q(a: i32, b: u64) -> i32 uses [] panics never\n    let h = a / 2i32\n    let r = b % 8u64\n    if r == 7u64 {\n        h.wrapping_add(7i32)\n    } else if r == 5u64 {\n        h.wrapping_add(5i32)\n    } else {\n        h.wrapping_add(a % 2i32).wrapping_add(2i32)\n    }\nend t.q\n";
     let t = Tmp::new_raw("rtsem_divlit", src);
-    let env = [("KSN_1B", "divlit"), ("KSN_CHECK_CACHE", "0")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let _ = run_with_env(&["fmt"], &t.0, &env);
     let c = run_with_env(&["check"], &t.0, &env);
     assert_eq!(c.status.code(), Some(0), "{}", text(&c.stdout));
@@ -160,23 +160,21 @@ fn divlit_positive_literal_division_agrees_in_vm_and_native() {
 
 /// 段 1b の CK: const の初期化式の検査時の評価 (木走査) と KIR (VM・ネイティブ) で `core.mem.size_of` の値が違う。
 /// 列挙型は木走査で 1・KIR で 8 なので、`10 / (8 - size_of::<E>())` は検査を通り、`panics never` の main が実行時に
-/// 0 除算で 101 になっていた (G4 の穴)。`KSN_1B=constsize` では、値が一致すると保証できない型 (列挙型・Option・Result・
-/// 総称の型とそれらを欄に持つ型) の size_of を検査時の評価で E4024 にする (fail-closed)。切 (既定) は今のまま通る。
+/// 0 除算で 101 になっていた (G4 の穴)。値が一致すると保証できない型 (列挙型・Option・Result・総称の型とそれらを
+/// 欄に持つ型) の size_of は検査時の評価で E4024 にする (fail-closed。段 1b で既定にした)。run も検査で止まり 101 にならない。
 #[test]
 fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
     let t = pkg("const_size_of_enum");
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(o.status.code(), Some(0), "切は今のまま検査を通る: {}", text(&o.stdout));
-    let vm = run(&["run"], &t.0);
-    assert_eq!(vm.status.code(), Some(101), "今は never の main が 101 になる (G4 の穴の再現): {}{}", text(&vm.stdout), text(&vm.stderr));
-    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")]);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}", out);
     assert!(out.contains("\"code\": \"E4024\"") && out.contains("t.D") && out.contains("size_of"), "{}", out);
+    let vm = run(&["run"], &t.0);
+    assert_eq!(vm.status.code(), Some(1), "検査で止まり 101 にならない: {}{}", text(&vm.stdout), text(&vm.stderr));
     // 一致する型 (基本型・参照・基本型だけの構造体) は今どおり評価する。
     let ok = "const t.N: usize = 16usize / core.mem.size_of::<t.P>()\n\ntype t.P\n    a: u32\n    b: u64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    if t.N == 1usize {\n        std.io.print_line(\"one\")?\n    }\n    Ok(())\nend t.main\n";
     let t = Tmp::new("constsize_ok", ok);
-    let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     let o = run_with_env(&["check", "--json"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     let vm = run_with_env(&["run"], &t.0, &env);
@@ -184,8 +182,8 @@ fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
 }
 
 /// CK の続き: 木走査が 8 と数える太い参照 (`&str`・`&[T]`。KIR は 16) と、木走査が整列を 8 にする i128・u128 を欄に持つ型
-/// (KIR は 16 に揃える) も、検査時と実行時で size_of が違う。`10 / (<KIR の大きさ> - size_of::<T>())` は切では検査を通って
-/// 実行時に 0 除算の 101 になる。constsize では E4024 にする。細い参照 (`&u64`) は今どおり評価する。
+/// (KIR は 16 に揃える) も、検査時と実行時で size_of が違う。`10 / (<KIR の大きさ> - size_of::<T>())` は CK の前は検査を
+/// 通って実行時に 0 除算の 101 になっていた。今は E4024 にする。細い参照 (`&u64`) は今どおり評価する。
 #[test]
 fn constsize_rejects_fat_refs_and_128_bit_fields() {
     let src = |k: u32, ty: &str| {
@@ -195,11 +193,9 @@ fn constsize_rejects_fat_refs_and_128_bit_fields() {
             k, ty
         )
     };
-    let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
+    let env = [("KSN_CHECK_CACHE", "0")];
     for (i, (k, ty)) in [(16, "&str"), (16, "&[u8]"), (24, "(&str, u64)"), (32, "t.P"), (32, "(u8, u128)")].into_iter().enumerate() {
         let t = Tmp::new(&format!("constsize_fat{}", i), &src(k, ty));
-        let vm = run(&["run"], &t.0);
-        assert_eq!(vm.status.code(), Some(101), "{}: 実行時の大きさが {} でない: {}{}", ty, k, text(&vm.stdout), text(&vm.stderr));
         let o = run_with_env(&["check", "--json"], &t.0, &env);
         let out = text(&o.stdout);
         assert!(o.status.code() == Some(1) && out.contains("\"code\": \"E4024\""), "{}: {}", ty, out);

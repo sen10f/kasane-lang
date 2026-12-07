@@ -45,7 +45,7 @@ fn loops.main() -> Result<(), std.io.Error> uses [alloc] panics may
     core.check.eq(loops.sum_to(loops.N_SUM), loops.EXPECT_SUM)
     match loops.count_primes(loops.N_SIEVE) {
         Ok(c) => core.check.eq(c, loops.EXPECT_PRIMES)
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     Ok(())
 end loops.main

@@ -2,12 +2,12 @@
 """fmt が畳めずに書き換えを見送った件数 (W0020) を、見送りの理由ごとに数える (段 1b の B2-2、手順書 stage1bc-steps.md)。
 使い方: python3 -I tests/fold_floor.py [--update] [--jobs N]
 
-`KSN_1B=b2` で `ksn check --json` を回し、W0020 の文面の `(理由)` を数える。群は apps/・ui/・selfhost/・examples/ の全パッケージと、
+`ksn check --json` を回し、W0020 の文面の `(理由)` を数える。群は apps/・ui/・selfhost/・examples/ の全パッケージと、
 E1 の課題の参照解 (課題の試験と一緒に一時パッケージで)。同じ (ファイル・行) は群の中で 1 回だけ数える。
 表は tests/fold_floor.json (理由 → 件数)。どれかの理由の件数が表より増えたら終了コード 1 (減る向きにしか変えない)。
 減ったら note を出す (書き換えは --update のときだけ)。理由は fold の見送りの分岐 (fmt.rs の FOLD_* の場所) ごとに 1 つで、
 行を消すのは fold がその分岐を畳めるようにしたときだけで、コーパスに無いだけの理由は 1 で残す (決定 16・Q4)。
-run_tests.py に入れるのは b2 を既定にするとき (B2-3)。前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
+run_tests.py から回す (B2-3 で b2 を既定にした)。前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
 import json
 import os
@@ -27,7 +27,7 @@ from tasks import TASKS  # noqa: E402
 
 KSN = uf.KSN
 FLOOR = os.path.join(ROOT, 'tests', 'fold_floor.json')
-ENV = dict(os.environ, KSN_1B='b2', KSN_CHECK_CACHE='0', KSN_STDLIB=os.path.join(ROOT, 'spec', 'stdlib'))
+ENV = dict(os.environ, KSN_CHECK_CACHE='0', KSN_STDLIB=os.path.join(ROOT, 'spec', 'stdlib'))
 REASON = re.compile(r'left the rewrite undone \(([^)]*)\)')
 NL = '\n'
 

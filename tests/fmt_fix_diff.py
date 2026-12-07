@@ -43,7 +43,7 @@ NL = '\n'
 TOML = NL.join(['[package]', 'name = "t"', 'version = "0.1.0"', 'edition = 1', 'entry = "t.main"', '', '[dependencies]', ''])
 SUBS = ['diag', 'linear_ok', 'unsound', 'check_ok']
 GROUPS = ['apps', 'ui', 'selfhost', 'examples']
-ALL_RULES = 'b2,d3,c2diag,noweaken,divlit,rn,constsize'
+ALL_RULES = 'd3'
 MODES = {'off': None, 'all': ALL_RULES}
 DETAIL = {}  # (通り, 入力, 種類) -> 差の中身 (既知の表の diff と比べる)
 TIMEOUT = 120

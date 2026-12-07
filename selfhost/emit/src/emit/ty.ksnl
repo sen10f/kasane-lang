@@ -164,7 +164,7 @@ fn emit.ty.push(g: &mut emit.G, kind: u32, bits: u32, signed: bool, mutbl: bool,
     }
     match g.tab.tys.push(t) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
     at
 end emit.ty.push

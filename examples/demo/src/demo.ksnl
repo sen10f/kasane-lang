@@ -34,7 +34,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     let mut vec = std.vec.Vec.new()
     match vec.push(demo.fib(10u32)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     std.io.print_line("hello from demo")?
     core.check.eq(c.count, 2u32)

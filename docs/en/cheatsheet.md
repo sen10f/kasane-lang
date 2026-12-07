@@ -7,7 +7,7 @@
 Read this before writing. "Wrong" is a form that is stopped by the diagnostic shown; "Right" is the form that passes in the same place (verified with `ksn check`).
 
 - **Integer `+ - *`** (E4004): a `panics never` function cannot use operators that can overflow.
-  - Wrong: `a + b`　Right: `a.checked_add(b).ok_or(app.Error.Overflow)?` (use `a.wrapping_add(b)` only when you intend to wrap around, and `saturating_add` to clamp. For `/` and `%`, use `checked_div` / `checked_rem` or `panics may`)
+  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `a.checked_add(b).ok_or(app.Error.Overflow)?`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (`saturating_*` and `wrapping_*` clamp or wrap around, which means something else, so do not use them. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
 - **`,` after a `match` arm** (E0049): arms are separated by lines. Do not write a trailing `,`.
   - Wrong: `Some(v) => v,`　Right: `Some(v) => v`
 - **`as` casts** (E0042): there are no casts. Use `from_*` to widen and `try_from_*` (returns `Result`) to narrow.
@@ -137,19 +137,19 @@ end app.add.test_basic
 | `uses []` | no side effects |
 | `uses [io.console.out]` | console output |
 | `uses [alloc]` | heap allocation (`Vec.push` and so on) |
-| `panics never` | does not panic (indexing `a[i]`, integer `+ - * / %`, and calls to `panics may` functions are not allowed) |
+| `panics never` | does not panic (indexing `a[i]`, integer `+ - *`, `/ %` by anything but a positive integer literal, and calls to `panics may` functions are not allowed) |
 | `panics may` | may panic |
 
 The effects of a callee must be included in the caller's declaration (E4001 / E4002).
 
 Write effects with the 22 leaves only. Leaves that need approval: `io.fs.read`, `io.fs.write`, `io.net.connect`, `io.net.listen`, `io.console.in`, `io.console.out`, `io.console.err`, `io.display`, `io.clipboard.read`, `io.clipboard.write`, `process.spawn`, `env.args`, `env.vars`. Property leaves: `io.handle` (reading, writing and closing a handle you already opened: `File.read`, `TcpStream.write`, `Child.wait` and so on), `process.exit`, `time.mono` (`Instant`, `sleep`), `time.wall` (`SystemTime`, `std.log`), `rand`, `thread`, `state` (Atomic, locks, channels, `join`), `suspend`, `alloc`. A parent name such as `io.fs` or `io.console` is E4032 and an unknown name is E4033. A function that receives a handle (`&mut std.fs.File`, `&mut std.net.TcpStream`) declares `io.handle`, not the leaf that opened it. Code written for the previous effect names is migrated with `ksn fix --weaken` (run once).
 
-`uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them). A function in `impls` must match the effects promised on the `impl` line.
+`uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them. It widens a missing declaration for E4001 / E4002 only with `ksn fix --weaken`). A function in `impls` must match the effects promised on the `impl` line.
 For unimplemented places, use `core.panic.panic("todo")`, and for unreachable places `core.panic.panic("unreachable")` (`core.panic.todo` was removed on 2026-11-21 and `core.panic.unreachable` on 2026-12-02. E2057, fixed by `ksn fix`).
 
 ## Integers
 
-In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. Combine `checked_*` such as `checked_add` / `checked_sub` / `checked_mul` with `ok_or(..)?` (or handle `Some/None` with `match`); use `wrapping_*` only when you intend to wrap around, and `saturating_*` only when you intend to clamp at the upper or lower bound.
+In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. `saturating_*` (clamp) and `wrapping_*` (wrap around) mean something else, so do not use them unless that is the intent.
 
 ```ksnl fragment
 let total = a.checked_add(b).ok_or(app.Error.Overflow)?
@@ -442,8 +442,8 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.
 | `ksn check [--json]` | Check. `--json` includes suggested fixes (`fix`) |
 | `ksn check --signatures-only` | Checks a `fn` with no body (`end` right after the header) as a declaration without a body (interface first. It looks at signatures, types, bounds and imports, and skips the checks that depend on the body). `build` / `run` / `test` do not accept it (E0067) |
 
-| `ksn check --native` | In addition to the normal check, points out functions that cannot be lowered to native (KIR) with a non-fatal warning `W9040`. Run it before `ksn build --release` |
-| `ksn fix` | Apply suggested fixes and format |
+| `ksn check --native` | The same as `ksn check` (an alias). `ksn check` points out forms that cannot be lowered to native (KIR): those with a rewrite as the error `E9041` (with the rewrite), the others as the non-fatal warning `W9040` |
+| `ksn fix [--weaken]` | Apply suggested fixes and format (`--weaken`: also apply the fixes that widen `uses` / `panics` for E4001 / E4002) |
 | `ksn fmt [--check]` | Format into the canonical form |
 | `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (`--release`; debug falls back to the bundle with the interpreter). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
 | `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker and the reason is written to stderr. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` does not fall back: it prints the reason and fails) |
@@ -458,8 +458,8 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.
 | `ksn test --both --native-required` | With `--both`, makes tests that could not be lowered to native and fell back to the bundle fail (with a reason). Without the flag, they fall back and pass as before |
 | `ksn explain <Exxxx>` | Explanation of an error code |
 
-To see the E9040 of `ksn build --release` beforehand, run `ksn check --native` before `ksn build --release` (a normal `ksn check` does not emit W9040).
-Before finishing a module, run `ksn check --native` and `ksn test --both --native-required` (the latter makes tests that could not be lowered to native and fell back to the bundle fail. `--both` is required).
+A form that would give E9040 in `ksn build --release` is pointed out beforehand by `ksn check` with E9041 or W9040 (`--allow-unlowerable` turns E9041 into W9040).
+Before finishing a module, run `ksn check` and `ksn test --both --native-required` (the latter makes tests that could not be lowered to native and fell back to the bundle fail. `--both` is required).
 
 ## Documentation (`///`)
 
@@ -669,7 +669,7 @@ cmd.stderr_piped()
 let mut out = std.vec.Vec.new()
 let mut err = std.vec.Vec.new()
 let st = cmd.output(&mut out, &mut err)?          // 終了まで待つ。ExitStatus { code, signal }
-let mut tok = std.rand.Rng.from_entropy()         // uses [rand]
+let mut tok = std.rand.Rng.from_entropy()         // uses [rand] panics may
 let x = tok.next_u64()
 let mut key = [0u8; 32]
 std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む (CSPRNG)
@@ -678,7 +678,7 @@ std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む
 - `Command` / `Child` are linear: `spawn` / `wait` / `output` consume them. `output` collects standard output and standard error into a `Vec` and returns an `ExitStatus`. `write_stdin` / `read_stdout` / `read_stderr` can be used only when a pipe was opened, as with `stdout_piped`. To leave a process running, use `spawn()` → `Child` (`id` `kill` `close_stdin` `wait`).
 - A child gets only the base set of the parent's environment (PATH, HOME, LANG, LC_ALL, LC_CTYPE, TZ, TMPDIR, TERM; on Windows also 8 names such as SYSTEMROOT) and the names and prefixes in the root `[scope]` `"env.vars"`. Pass any other variable (an API key, say) explicitly with `cmd.env("KEY", value)`. `env_clear()` removes the base set too.
 - If you just want to stop, use `std.process.exit(code)` / `std.process.abort()` (they return `!`; `abort` exits with 101).
-- `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
+- `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`; it stops with 101 when the OS source cannot be read, so call it from a `panics may` function). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
 
 ## Targets and wasm32
 

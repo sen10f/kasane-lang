@@ -38,6 +38,6 @@ fn t.par[T: core.marker.Send + t.Run + 'static](x: T) -> std.thread.JoinHandle<(
         x.run()
     }) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("x")
+        Err(_) => core.panic.panic("x")
     }
 end t.par

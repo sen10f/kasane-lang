@@ -308,7 +308,9 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     for (t, piece, c, args) in jobs {
         let bc = out.join(format!("rt_{}_{}.bc", t, piece));
         let _ = fs::remove_file(&bc);
-        let ok = Command::new(&clang).args(&args).args(&common).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(&c).arg("-o").arg(&bc).output().map(|o| {
+        // ソースは src からの相対パスで渡す (ビットコードの source_filename に置き場の絶対パスを残さない。-ffile-prefix-map は効かない)。
+        let rel = c.strip_prefix(&src).unwrap_or(&c);
+        let ok = Command::new(&clang).current_dir(&src).args(&args).args(&common).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(rel).arg("-o").arg(&bc).output().map(|o| {
             if o.status.success() && String::from_utf8_lossy(&o.stderr).contains("warning:") {
                 println!("cargo:warning=実行時の C ({}/{}) に警告がある: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
             }
@@ -330,7 +332,7 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     let _ = fs::remove_file(&so);
     let same_host = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok(std::env::consts::ARCH);
     let so_ok = same_host
-        && Command::new(&clang).args(&common).args(["-O1", "-fPIC", "-shared", "-pthread", "-x", "c"]).arg(src.join("display_rt.c")).arg("-o").arg(&so).arg("-ldl").output().is_ok_and(|o| {
+        && Command::new(&clang).current_dir(&src).args(&common).args(["-O1", "-fPIC", "-shared", "-pthread", "-x", "c"]).arg("display_rt.c").arg("-o").arg(&so).arg("-ldl").output().is_ok_and(|o| {
             if !o.status.success() {
                 println!("cargo:warning=std.display の共有ライブラリを作れない: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
             }

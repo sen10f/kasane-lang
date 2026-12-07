@@ -312,9 +312,9 @@ fn todo.model.test_extra() -> todo.model.TodoExtra uses [alloc] panics may
                 Ok(tag) => match tags.push(tag) {
                     Ok(_u) => {
                     }
-                    Err(_e) => core.panic.panic("test_extra")
+                    Err(_) => core.panic.panic("test_extra")
                 }
-                Err(_e) => core.panic.panic("test_extra")
+                Err(_) => core.panic.panic("test_extra")
             }
             match std.string.String.from_str("2026-12-01T00:00:00Z") {
                 Ok(d) => {
@@ -327,10 +327,10 @@ fn todo.model.test_extra() -> todo.model.TodoExtra uses [alloc] panics may
                         owner_id: o
                     }
                 }
-                Err(_e) => core.panic.panic("test_extra")
+                Err(_) => core.panic.panic("test_extra")
             }
         }
-        Err(_e) => core.panic.panic("test_extra")
+        Err(_) => core.panic.panic("test_extra")
     }
 end todo.model.test_extra
 
@@ -344,7 +344,7 @@ fn todo.model.test_memory() -> todo.model.Todo uses [alloc] panics may
             done: true
             created_at: created
         }
-        Err(_e) => core.panic.panic("test_memory")
+        Err(_) => core.panic.panic("test_memory")
     }
 end todo.model.test_memory
 
@@ -418,7 +418,7 @@ test todo.model.extra_to_json.test_shape
             let want = "{\"updated_at\":\"2026-11-14T10:00:00Z\",\"tags\":[\"買い物\"],\"deadline\":\"2026-12-01T00:00:00Z\",\"owner_id\":1}"
             core.check.eq(s.as_str(), want)
         }
-        Err(_e) => core.panic.panic("extra_to_json")
+        Err(_) => core.panic.panic("extra_to_json")
     }
 end todo.model.extra_to_json.test_shape
 
@@ -429,6 +429,6 @@ test todo.model.to_json.test_shape
             let want = "{\"id\":7,\"title\":\"買い物\",\"done\":true,\"created_at\":\"2026-11-14T10:00:00Z\"}"
             core.check.eq(s.as_str(), want)
         }
-        Err(_e) => core.panic.panic("to_json")
+        Err(_) => core.panic.panic("to_json")
     }
 end todo.model.to_json.test_shape

@@ -20,23 +20,23 @@ fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics 
     let mut v = std.vec.Vec.new()
     match v.push(5u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(2u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(9u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(1u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(3u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     bench.insertion_sort(&mut v)
     core.check.eq(v.len(), 5usize)

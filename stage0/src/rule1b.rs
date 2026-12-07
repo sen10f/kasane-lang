@@ -1,13 +1,13 @@
 //! 段 1b の受理を減らす規則の切り替え (docs/plan/実装計画.d/stage1bc-steps.md の 0.1)。
 //! 隠しの `KSN_1B=<規則,…>` で入にする。測る間だけの道で文書には出さず、既定にしたコミットでその規則を `RULES` から消す
-//! (既定にした後に旧い挙動へ戻す道は残さない)。全部が切のときは、check の診断・fmt の出力・explain の答えは段 1a と 1 バイトも違わない。
+//! (既定にした後に旧い挙動へ戻す道は残さない)。残る d3 が切のときの挙動は、既定にした 7 規則 (b2・D3 の診断・divlit・c2diag・noweaken・rn・constsize) の入りの挙動と同じ。
 //! 例外は 1 つで、`ksn check --native --json` の W9040 に足す欄 `d3_class`・`d3_row` (1bS。tests/d3_tally.py が切のまま数えるため。
 //! 人の読む形と診断の符号・件数は変えない)。
 
 use std::sync::OnceLock;
 
-/// 段 1b の規則の名前。どれも既定は切。
-pub const RULES: &[&str] = &["b2", "d3", "c2diag", "noweaken", "divlit", "rn", "constsize"];
+/// 段 1b の規則の名前。どれも既定は切。d3 は試験の本体を下ろしの根に足すことだけ (D3 のほかは既定。Q10 の判断待ち)。
+pub const RULES: &[&str] = &["d3"];
 
 /// `KSN_1B` の値を並べ直したもの (知っている名前だけ、重複なし、`RULES` の順)。
 fn on() -> &'static [&'static str] {
@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn parse_keeps_known_names_in_table_order() {
         assert_eq!(parse(""), Vec::<&str>::new());
-        assert_eq!(parse(" rn , b2,b2,"), vec!["b2", "rn"]);
+        assert_eq!(parse(" d3 , nope,d3,"), vec!["d3"]);
         assert_eq!(parse("nope,d3"), vec!["d3"]);
     }
 }

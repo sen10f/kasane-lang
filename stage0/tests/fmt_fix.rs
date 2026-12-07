@@ -529,6 +529,17 @@ fn fmt_does_not_rewrite_and_points_at_the_original_line_when_a_long_line_remains
     assert!(written.find("fn t.aa()").unwrap() < written.find("fn t.zz()").unwrap(), "{written}");
 }
 
+/// 同じ定義に別の構文の誤り (`+=`) があっても、文字列を含む長い行には E0055 を出さない (explain のとおり)。
+/// 直す前は rustisms が文字列を伏せた行で引用符を探していたので、`+=` を直すと消える E0055 が出ていた。
+#[test]
+fn long_line_with_a_string_gets_no_e0055_even_beside_a_syntax_error() {
+    let long = format!("    std.io.print_line(\"{}\")?\n", "a".repeat(90));
+    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let mut n = 0u32\n    n += 1u32\n    core.mem.drop(n)\n{long}    Ok(())\nend t.main\n");
+    let t = Tmp::new_raw("long_string_e0045", &src);
+    let out = text(&run(&["check"], &t.0).stdout);
+    assert!(out.contains("E0045") && !out.contains("E0055"), "{out}");
+}
+
 /// match の腕の末尾の `,` は `ksn fmt` が消す (G53 の `;` と同じ)。腕の本体の中の呼び出し・
 /// 構造体リテラル・配列・タプルの `,` は消さない。チェックは 0 件になり、もう 1 回かけても変わらない。
 #[test]
@@ -579,7 +590,7 @@ fn ksn_fix_e2023_adds_missing_reference_to_argument() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
-/// 呼び出し元の `uses` に足りない効果を追加する (E4001)。`pub` の関数はAPIを変えるので直さない。
+/// 呼び出し元の `uses` に足りない効果を追加する (E4001。広げる直しなので `ksn fix --weaken` のときだけ)。`pub` の関数はAPIを変えるので直さない。
 #[test]
 fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     let src = "fn t.callee() -> u8 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
@@ -589,7 +600,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
-    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [io.console.out] panics never"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -598,7 +609,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
 }
 
-/// `panics never` の関数から `panics may` を呼ぶ呼び出し元の `panics never` を `panics may` にする (E4002)。
+/// `panics never` の関数から `panics may` を呼ぶ呼び出し元の `panics never` を `panics may` にする (E4002。`ksn fix --weaken` のときだけ)。
 /// `pub` の関数はAPIを変えるので直さない。
 #[test]
 fn ksn_fix_e4002_changes_panics_never_to_may() {
@@ -611,7 +622,7 @@ fn ksn_fix_e4002_changes_panics_never_to_may() {
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
     assert!(codes(&cout).iter().any(|c| c == "E4002"), "{}", cout);
-    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    assert_eq!(run(&["fix", "--weaken"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
     assert!(fixed.contains("fn t.caller() -> u8 uses [] panics may"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
@@ -1496,17 +1507,14 @@ fn t.main() -> () uses [] panics never\n    let o = Some(t.G {\n        v: 5u32\
     assert!(!text(&o.stdout).contains("E2056"), "{}", text(&o.stdout));
 }
 
-// ---- 段 1b の B2-1 (`KSN_1B=b2`): 文字列・文字・寿命のある行も、リテラルの中身を伏せて字句の規則を当てる。切では今と同じ。
+// ---- 段 1b の B2-1: 文字列・文字・寿命のある行も、リテラルの中身を伏せて字句の規則を当てる。
 
-const B2_ON: [(&str, &str); 2] = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "0")];
+const B2_ON: [(&str, &str); 1] = [("KSN_CHECK_CACHE", "0")];
 
-/// 切では今と同じ: fmt はファイルを 1 バイトも変えない (見送るか、正規形に直せずに残す)。b2 では fmt が書き換えて `want` を含み、
-/// 2 回目の fmt は何も変えない。`program` なら check も見る: b2 では fmt の前は E0020、後は通る。
+/// fmt が書き換えて `want` を含み、2 回目の fmt は何も変えない。`program` なら check も見る: fmt の前は E0020、後は通る。
 fn b2_case(name: &str, src: &str, want: &str, program: bool) {
     let t = Tmp::new_raw(name, src);
     let f = t.0.join("src/t.ksnl");
-    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(fs::read_to_string(&f).unwrap(), src, "切では今と同じ");
     if program {
         let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
         assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "b2 の check は E0020: {}", text(&o.stdout));
@@ -1523,13 +1531,11 @@ fn b2_case(name: &str, src: &str, want: &str, program: bool) {
     }
 }
 
-/// 切でも b2 でも、fmt はファイルを変えない。
+/// fmt はファイルを変えない。
 fn b2_keeps(name: &str, src: &str) {
     let t = Tmp::new_raw(name, src);
-    for env in [&[("KSN_CHECK_CACHE", "0")][..], &B2_ON[..]] {
-        run_with_env(&["fmt"], &t.0, env);
-        assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{:?}", env);
-    }
+    run_with_env(&["fmt"], &t.0, &B2_ON);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src);
 }
 
 #[test]
@@ -1610,7 +1616,7 @@ fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
     );
 }
 
-// ---- 段 1b の B2-2 (`KSN_1B=b2`): 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
+// ---- 段 1b の B2-2: 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
 
 /// 腕の 1 文のブロックを 1 行の腕にすると 104 文字になるが、引数 1 つ 1 行に畳める。
 const B2_FOLDABLE: &str = r#"
@@ -1660,8 +1666,6 @@ end t.main
 fn b2_rewrite_over_100_columns_is_folded() {
     let src = B2_FOLDABLE.trim_start();
     let t = Tmp::new_raw("b2_fold_ok", src);
-    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "切では今と同じ (見送る)");
     let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
     assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "{}", text(&o.stdout));
     assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
@@ -1679,7 +1683,7 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
     let t = Tmp::new_raw("b2_fold_skip", src);
     let cache = std::env::temp_dir().join(format!("ksn_b2_fold_cache_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
-    let env = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
+    let env = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
     // 1 回目は検査し、2 回目はキャッシュから再利用する。どちらでも W0020 だけで通る。
     for round in 0..2 {
         let o = run_with_env(&["check", "--json"], &t.0, &env);
@@ -1688,39 +1692,59 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
         assert!(out.contains("\"code\": \"W0020\"") && out.contains("\"fatal\": false"), "{}: {}", round, out);
         assert!(!out.contains("E0020"), "{}: {}", round, out);
     }
-    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
-    assert!(!text(&o.stdout).contains("W0020"), "切では出さない: {}", text(&o.stdout));
     run_with_env(&["fmt"], &t.0, &B2_ON);
     assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "畳めない書き換えは見送る");
     let _ = fs::remove_dir_all(&cache);
 }
 
-/// 段 1b の C2b (`KSN_1B=noweaken`): `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
-/// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。切 (既定) の `ksn fix` は今と同じに広げる (上の 2 本)。
+/// 1 文のブロックの腕を畳んだ形 (`Some(b) => f(` の後の行で `b` を使う) を、check の未使用の束縛の判定 (lint) が
+/// 腕の本体として読む。前は `{` で終わる腕しか後の行を見ず、fmt の出力が E1020 になっていた (apps/wiki の router)。
+#[test]
+fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
+    let src = "fn t.f(bytes: &[u8]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n\
+               \x20   let mut rest_with_a_long_long_name = std.string.String.new()\n    let mut i = 0usize\n    while i < bytes.len() {\n\
+               \x20       match bytes.get(i) {\n            Some(b) => {\n\
+               \x20               core.mem.drop(rest_with_a_long_long_name.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?)\n\
+               \x20           }\n            None => core.mem.drop(0u8)\n        }\n        i = i.saturating_add(1usize)\n    }\n\
+               \x20   Ok(rest_with_a_long_long_name)\nend t.f\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    core.mem.drop(t.f(\"ab\".as_bytes()))\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_raw("b2_fold_arm_use", src);
+    assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
+    let got = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(got.contains("            Some(b) => core.mem.drop(\n"), "{}", got);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert_eq!(o.status.code(), Some(0), "{}{}", got, text(&o.stdout));
+}
+
+/// 段 1b の C2b: `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
+/// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。
 #[test]
 fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
     let e4001 = "fn t.callee() -> u8 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
-                 fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
+                 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let e4002 = "fn t.callee() -> u8 uses [] panics may\n    core.panic.panic(\"x\")\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
                  fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
-    let env = [("KSN_1B", "noweaken"), ("KSN_CHECK_CACHE", "0")];
-    for (name, src, code, want) in [
-        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console.out] panics never"),
-        ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may"),
+    let env = [("KSN_CHECK_CACHE", "0")];
+    for (name, src, code, want, main) in [
+        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console.out] panics never", "uses [io.console.out] panics never"),
+        ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may", "uses [] panics may"),
     ] {
         let t = Tmp::new_raw(name, src);
         let o = run_with_env(&["fix"], &t.0, &env);
-        // 狭める直し (E4025。main の `panics may` → `never`) は当ててよい。呼び出し元のヘッダは広げない。
+        // 呼び出し元のヘッダは広げない。足りない宣言から求めた E4025 で、正しく宣言した main を狭めもしない
+        // (広げる直しが残る間は E4025 を当てない。直す前は main を `uses []`・`panics never` に書き換えていた)。
         let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
         assert!(now.contains("fn t.caller() -> u8 uses [] panics never") && !now.contains(want), "{}: ヘッダを広げた: {}\n{}", name, text(&o.stdout), now);
+        let main_head = format!("fn t.main() -> Result<(), std.io.Error> {}", main);
+        assert!(now.contains(&main_head), "{}: main を狭めた: {}", name, now);
         let c = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
         let line = c.lines().find(|l| l.contains(&format!("\"code\": \"{}\"", code))).unwrap_or_else(|| panic!("{}: {} が残らない: {}", name, code, c));
         assert!(line.contains("ksn fix --weaken"), "{}: {}", name, line);
         assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
         let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
-        assert!(fixed.contains(want), "{}: {}", name, fixed);
+        assert!(fixed.contains(want) && fixed.contains(&main_head), "{}: {}", name, fixed);
         assert_eq!(run_with_env(&["check"], &t.0, &env).status.code(), Some(0), "{}", name);
     }
 }
@@ -1823,7 +1847,7 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
     // 本体と同じ宣言は `panics P` で、`panics may` は広すぎ (E4025 の案は `P`)。fix はそこで止まる。
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksnl")).unwrap();
     let t = Tmp::new_raw("fix_pvar_may", &src);
-    let o = run(&["fix"], &t.0);
+    let o = run(&["fix", "--weaken"], &t.0); // 広げる直し (E4002) を当てるので --weaken (段 1b の C2b)
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(out.contains("applied 4 fix(es)"), "{}", out);
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();

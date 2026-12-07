@@ -86,34 +86,34 @@ end shortener_https.code.to_index
 test shortener_https.code.encode.test_base36
     match shortener_https.code.encode(0u64) {
         Ok(s) => core.check.eq(s.as_str(), "0")
-        Err(_e) => core.panic.panic("encode 0")
+        Err(_) => core.panic.panic("encode 0")
     }
     match shortener_https.code.encode(35u64) {
         Ok(s) => core.check.eq(s.as_str(), "z")
-        Err(_e) => core.panic.panic("encode 35")
+        Err(_) => core.panic.panic("encode 35")
     }
     match shortener_https.code.encode(36u64) {
         Ok(s) => core.check.eq(s.as_str(), "10")
-        Err(_e) => core.panic.panic("encode 36")
+        Err(_) => core.panic.panic("encode 36")
     }
     match shortener_https.code.encode(18_446_744_073_709_551_615u64) {
         Ok(s) => core.check.eq(s.as_str(), "3w5e11264sgsf")
-        Err(_e) => core.panic.panic("encode max")
+        Err(_) => core.panic.panic("encode max")
     }
 end shortener_https.code.encode.test_base36
 
 test shortener_https.code.for_index.test_sequence
     match shortener_https.code.for_index(0u64) {
         Ok(s) => core.check.eq(s.as_str(), "1000")
-        Err(_e) => core.panic.panic("index 0")
+        Err(_) => core.panic.panic("index 0")
     }
     match shortener_https.code.for_index(1u64) {
         Ok(s) => core.check.eq(s.as_str(), "1001")
-        Err(_e) => core.panic.panic("index 1")
+        Err(_) => core.panic.panic("index 1")
     }
     match shortener_https.code.for_index(36u64) {
         Ok(s) => core.check.eq(s.as_str(), "1010")
-        Err(_e) => core.panic.panic("index 36")
+        Err(_) => core.panic.panic("index 36")
     }
     core.check.eq(shortener_https.code.for_index(18_446_744_073_709_551_615u64) is Err(_), true)
 end shortener_https.code.for_index.test_sequence
@@ -136,7 +136,7 @@ test shortener_https.code.to_index.test_round_trip
     for i in core.iter.range(0u64, 200u64) {
         match shortener_https.code.for_index(i * 7u64) {
             Ok(s) => core.check.eq(shortener_https.code.to_index(s.as_str()), Some(i * 7u64))
-            Err(_e) => core.panic.panic("for_index")
+            Err(_) => core.panic.panic("for_index")
         }
     }
 end shortener_https.code.to_index.test_round_trip

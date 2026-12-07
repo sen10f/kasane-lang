@@ -404,18 +404,18 @@ test wiki.markdown.heading_level.test_levels
         None => core.panic.panic("heading level 6")
     }
     match wiki.markdown.heading_level("####### h7") {
-        Some(_l) => core.panic.panic("heading level 7 should be None")
+        Some(_) => core.panic.panic("heading level 7 should be None")
         None => core.mem.drop(0u8)
     }
     match wiki.markdown.heading_level("plain text") {
-        Some(_l) => core.panic.panic("plain text should be None")
+        Some(_) => core.panic.panic("plain text should be None")
         None => core.mem.drop(0u8)
     }
 end wiki.markdown.heading_level.test_levels
 
 test wiki.markdown.heading_level.test_space_required
     match wiki.markdown.heading_level("#NoSpace") {
-        Some(_l) => core.panic.panic("#NoSpace should be None")
+        Some(_) => core.panic.panic("#NoSpace should be None")
         None => core.mem.drop(0u8)
     }
 end wiki.markdown.heading_level.test_space_required
@@ -438,7 +438,7 @@ end wiki.markdown.substring.test_cases
 test wiki.markdown.to_html.test_code
     match wiki.markdown.to_html("`code` here\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p><code>code</code> here</p>")
-        Err(_e) => core.panic.panic("code")
+        Err(_) => core.panic.panic("code")
     }
 end wiki.markdown.to_html.test_code
 
@@ -449,28 +449,28 @@ test wiki.markdown.to_html.test_code_block
             core.check.eq(s.as_str().contains("code"), true)
             core.check.eq(s.as_str().contains("</pre>"), true)
         }
-        Err(_e) => core.panic.panic("code block")
+        Err(_) => core.panic.panic("code block")
     }
 end wiki.markdown.to_html.test_code_block
 
 test wiki.markdown.to_html.test_empty_input
     match wiki.markdown.to_html("") {
         Ok(s) => core.check.eq(s.as_str(), "")
-        Err(_e) => core.panic.panic("empty input")
+        Err(_) => core.panic.panic("empty input")
     }
 end wiki.markdown.to_html.test_empty_input
 
 test wiki.markdown.to_html.test_escape
     match wiki.markdown.to_html("<script>bad</script>\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p>&lt;script&gt;bad&lt;/script&gt;</p>")
-        Err(_e) => core.panic.panic("escape")
+        Err(_) => core.panic.panic("escape")
     }
 end wiki.markdown.to_html.test_escape
 
 test wiki.markdown.to_html.test_heading
     match wiki.markdown.to_html("# Hello\n") {
         Ok(s) => core.check.eq(s.as_str(), "<h1>Hello</h1>")
-        Err(_e) => core.panic.panic("heading")
+        Err(_) => core.panic.panic("heading")
     }
 end wiki.markdown.to_html.test_heading
 
@@ -484,21 +484,21 @@ test wiki.markdown.to_html.test_heading_levels
             core.check.eq(s.as_str().contains("<h5>h5</h5>"), true)
             core.check.eq(s.as_str().contains("<h6>h6</h6>"), true)
         }
-        Err(_e) => core.panic.panic("heading levels")
+        Err(_) => core.panic.panic("heading levels")
     }
 end wiki.markdown.to_html.test_heading_levels
 
 test wiki.markdown.to_html.test_heading_not_heading
     match wiki.markdown.to_html("#notheading\n") {
         Ok(s) => core.check.eq(s.as_str().contains("<p>#notheading</p>"), true)
-        Err(_e) => core.panic.panic("not heading")
+        Err(_) => core.panic.panic("not heading")
     }
 end wiki.markdown.to_html.test_heading_not_heading
 
 test wiki.markdown.to_html.test_inline_code_escape
     match wiki.markdown.to_html("`<script>`\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p><code>&lt;script&gt;</code></p>")
-        Err(_e) => core.panic.panic("inline code escape")
+        Err(_) => core.panic.panic("inline code escape")
     }
 end wiki.markdown.to_html.test_inline_code_escape
 
@@ -508,14 +508,14 @@ test wiki.markdown.to_html.test_link_and_wikilink
             let expected = "<p><a href=\"http://x.test/\">a</a> and <a href=\"/page/WikiPage\">WikiPage</a></p>"
             core.check.eq(s.as_str(), expected)
         }
-        Err(_e) => core.panic.panic("links")
+        Err(_) => core.panic.panic("links")
     }
 end wiki.markdown.to_html.test_link_and_wikilink
 
 test wiki.markdown.to_html.test_list
     match wiki.markdown.to_html("- a\n- b\n") {
         Ok(s) => core.check.eq(s.as_str(), "<ul><li>a</li><li>b</li></ul>")
-        Err(_e) => core.panic.panic("list")
+        Err(_) => core.panic.panic("list")
     }
 end wiki.markdown.to_html.test_list
 
@@ -527,7 +527,7 @@ test wiki.markdown.to_html.test_list_with_content
             core.check.eq(s.as_str().contains("<li>item two</li>"), true)
             core.check.eq(s.as_str().contains("</ul>"), true)
         }
-        Err(_e) => core.panic.panic("list content")
+        Err(_) => core.panic.panic("list content")
     }
 end wiki.markdown.to_html.test_list_with_content
 
@@ -540,7 +540,7 @@ test wiki.markdown.to_html.test_mixed
             core.check.eq(s.as_str().contains("/page/WikiPage"), true)
             core.check.eq(s.as_str().contains("http://x.test/"), true)
         }
-        Err(_e) => core.panic.panic("mixed")
+        Err(_) => core.panic.panic("mixed")
     }
 end wiki.markdown.to_html.test_mixed
 
@@ -550,35 +550,35 @@ test wiki.markdown.to_html.test_multiple_paragraphs
             core.check.eq(s.as_str().contains("<p>para one</p>"), true)
             core.check.eq(s.as_str().contains("<p>para two</p>"), true)
         }
-        Err(_e) => core.panic.panic("paragraphs")
+        Err(_) => core.panic.panic("paragraphs")
     }
 end wiki.markdown.to_html.test_multiple_paragraphs
 
 test wiki.markdown.to_html.test_paragraph
     match wiki.markdown.to_html("Just text\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p>Just text</p>")
-        Err(_e) => core.panic.panic("paragraph")
+        Err(_) => core.panic.panic("paragraph")
     }
 end wiki.markdown.to_html.test_paragraph
 
 test wiki.markdown.to_html.test_strong_and_emph
     match wiki.markdown.to_html("**bold** and *italic*\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p><strong>bold</strong> and <em>italic</em></p>")
-        Err(_e) => core.panic.panic("inline")
+        Err(_) => core.panic.panic("inline")
     }
 end wiki.markdown.to_html.test_strong_and_emph
 
 test wiki.markdown.to_html.test_url_link_escape
     match wiki.markdown.to_html("[click](http://x.test/\"bad)\")\n") {
         Ok(s) => core.check.eq(s.as_str().contains("<a href="), true)
-        Err(_e) => core.panic.panic("url link escape")
+        Err(_) => core.panic.panic("url link escape")
     }
 end wiki.markdown.to_html.test_url_link_escape
 
 test wiki.markdown.to_html.test_wikilink_escape
     match wiki.markdown.to_html("[[<bad>]]\n") {
         Ok(s) => core.check.eq(s.as_str(), "<p><a href=\"/page/&lt;bad&gt;\">&lt;bad&gt;</a></p>")
-        Err(_e) => core.panic.panic("wikilink escape")
+        Err(_) => core.panic.panic("wikilink escape")
     }
 end wiki.markdown.to_html.test_wikilink_escape
 

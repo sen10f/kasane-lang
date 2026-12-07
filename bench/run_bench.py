@@ -9,6 +9,7 @@
 失敗したら診断をモデルに返し、最大 --repairs 回まで書き直させる。結果は bench/results/ に保存する。
 """
 import argparse
+import hashlib
 import json
 import email.utils
 import glob
@@ -334,25 +335,16 @@ def evaluate_rust(code, tests):
 # 同じ段落の規則どうしは重ならない断片に分けてあるので、どの組み合わせでも差し替えられる。規則を既定にするコミットで、
 # 入の文をチートシート.md (と英語版) に移してここから消す。
 SHEET_1B = {
-    'c2diag': [
-        ('正: `a.checked_add(b).ok_or(app.Error.Overflow)?`（巻き戻しを意図するときだけ `a.wrapping_add(b)`、打ち止めは `saturating_add`。',
-         '正: 直し方は関数の戻り値の型で 1 つに決まる。`Result<_, app.Error>` なら `a.checked_add(b).ok_or(app.Error.Overflow)?`、'
-         '`Option<_>` なら `match` で `None => return None`、それ以外は `panics may`（`saturating_*`・`wrapping_*` は打ち止め・巻き戻しで意味が違うので使わない。'),
-        ('`checked_add` / `checked_sub` / `checked_mul` などの `checked_*` に `ok_or(..)?`（または `match` で `Some/None` を扱う）を組み合わせ、'
-         '巻き戻しを意図するときだけ `wrapping_*`、上端・下端で打ち止める意図のときだけ `saturating_*` を使う。',
-         '直し方は関数の戻り値の型で 1 つに決まる（E4004 の診断も同じものを示す）: 戻り値が `Result<_, E>` なら '
-         '`a.checked_add(b).ok_or(<E の値>)?`（E が列挙型なら列挙子。例 `app.Error.Overflow`）、`Option<_>` なら `checked_*` を `match` で受けて '
-         '`None => return None`、それ以外は関数に `panics may` を宣言する。`/` `%` は `checked_div` / `checked_rem`、単項 `-` は `checked_neg`。'
-         '`saturating_*`（打ち止め）と `wrapping_*`（巻き戻し）は意味が違うので、その意図が無いなら使わない。'),
-    ],
-    'divlit': [
-        ('`/` `%` は `checked_div` / `checked_rem` か `panics may`）',
-         '`/` `%` は正の整数リテラルで割るなら（`x / 2u32`）そのまま書け、それ以外は `checked_div` / `checked_rem` か `panics may`）'),
-        ('`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。',
-         '`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。'
-         'ただし正の整数リテラルで割る `/` `%`（`x / 2u32`・`x % 8usize`）は panic しないので、そのまま書ける。'),
-    ],
 }
+
+
+def exe_sha256():
+    """測る ksn の実行体の sha256 (読めなければ None)。"""
+    try:
+        with open(EXE, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
 
 
 def rules_1b():
@@ -536,6 +528,7 @@ def main():
     tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture')]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
+    ksn_at_start = exe_sha256()
     lock = threading.Lock()
     with ThreadPoolExecutor(max_workers=a.jobs) as ex:
         results = list(ex.map(lambda t: run_task(a, t, system, api_key, lock), tasks))
@@ -561,6 +554,11 @@ def main():
         'reasoning_tokens': sum(x.get('reasoning_tokens') or 0 for x in atts),
         'results': results,
     }
+    # 使った ksn を後から確かめられるように、実行体と始めと終わりの hash を残す (測定の間に作り直したら食い違う)。
+    summary['ksn_exe'] = EXE
+    summary['ksn_sha256'] = ksn_at_start
+    if exe_sha256() != ksn_at_start:
+        summary['ksn_sha256_at_end'] = exe_sha256()
     if os.environ.get('KSN_1B'):  # 段 1b の規則の切り替え (e1_csv.py の列 ksn_1b)。無いときは今までの JSON のまま
         summary['ksn_1b'] = os.environ['KSN_1B']
     os.makedirs(a.out_dir, exist_ok=True)

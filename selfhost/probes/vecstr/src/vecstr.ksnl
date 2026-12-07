@@ -3,7 +3,7 @@ fn vecstr.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics
     let s = std.string.String.from_str("hello")
     match s {
         Ok(t) => core.mem.drop(v.push(t))
-        Err(_e) => return std.io.print_line("alloc")
+        Err(_) => return std.io.print_line("alloc")
     }
     match v.get(0usize) {
         Some(x) => std.io.print_line(x.as_str())

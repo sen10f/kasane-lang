@@ -568,7 +568,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     )
     let handle = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let answer = handle.join()
     core.check.eq(answer, 42u32)

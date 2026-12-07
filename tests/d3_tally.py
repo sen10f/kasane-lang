@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """D3 (下ろせない形) をコーパスで分類ごとに数える (手順書 stage1bc-steps.md の 1bS)。使い方: python3 tests/d3_tally.py [--jobs N]
 
-`ksn check --native --json` の W9040 に載る `d3_class` (fix・canon・lower。d3-unsupported.md の 3 分け) と `d3_row` (表の行) を数える。
+`ksn check --allow-unlowerable --json` の W9040 (E9041 も W9040 に下げて数える) に載る `d3_class` (fix・canon・lower。d3-unsupported.md の 3 分け) と `d3_row` (表の行) を数える。
 群: apps/・ui/・selfhost/・examples/ の下で kasane.toml を持つ全パッケージ、E1 の課題の参照解 (課題の試験と一緒に一時パッケージで)、
 stage0/tests/data/linear_ok の 1 本ずつ。同じ (ファイル・行・文) は群の中で 1 回だけ数える (依存として読まれた分の重複を除く)。
-表に無い理由 (`d3_class` が unknown) があれば終了コード 1。run_tests.py に入れるのは D3-3 (既定にするとき)。
+表に無い理由 (`d3_class` が unknown) があれば終了コード 1。run_tests.py から回す (D3-3)。
 前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
 import json
@@ -25,15 +25,13 @@ from tasks import TASKS  # noqa: E402
 
 KSN = uf.KSN
 ENV = dict(os.environ, KSN_CHECK_CACHE='0', KSN_STDLIB=os.path.join(ROOT, 'spec', 'stdlib'))
-# 切で数える (d3 が入だと fix・canon の行は E9041 になり、W9040 だけを拾う run() から落ちる)。
-ENV.pop('KSN_1B', None)
 NL = '\n'
 LIN_TOML = NL.join(['[package]', 'name = "t"', 'version = "0.1.0"', 'edition = 1', 'entry = "t.main"', '', '[dependencies]', ''])
 
 
 def run(cwd):
     """[(ファイル, 行, 文, 分類, 表の行)]。"""
-    r = subprocess.run([KSN, 'check', '--native', '--json'], cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=ENV)
+    r = subprocess.run([KSN, 'check', '--allow-unlowerable', '--json'], cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=ENV)
     if r.returncode < 0 or 'panicked at' in r.stderr:
         print(f'd3 tally: ksn check が {cwd} で異常終了した (rc={r.returncode})')
         print(r.stderr[-800:])

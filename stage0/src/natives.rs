@@ -652,9 +652,9 @@ impl Interp {
             "core.mem.size_of" => {
                 // `core.mem.size_of::<T>()`: 型実引数 `T` の大きさ。ネイティブ生成の `kir::size_of` と同じ値を返す。
                 let t = targs.first().cloned().unwrap_or(V::Nil);
-                // 段 1b の CK (`KSN_1B=constsize`): 検査時の const の評価 (上限のある評価) では、KIR の大きさと一致すると
+                // 段 1b の CK: 検査時の const の評価 (上限のある評価) では、KIR の大きさと一致すると
                 // 保証できない型を評価しない (E4024。検査を通った初期化式が実行時に別の値で panic するのを防ぐ)。
-                if self.step_limit.is_some() && crate::rule1b::rule_on("constsize") && !size_agrees(&self.p, &t) {
+                if self.step_limit.is_some() && !size_agrees(&self.p, &t) {
                     return panic(
                         "`core.mem.size_of` of an enum, Option, Result or generic type (or a type containing one) cannot be evaluated at check time: its size at run time may differ; use a type made of primitive fields, or compute the value at run time",
                     );

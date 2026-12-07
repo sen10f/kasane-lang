@@ -8,19 +8,19 @@ fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics 
     let mut da = std.vec.Vec.new()
     match da.push(1i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match da.push(2i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match da.push(3i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match da.push(4i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let a = bench.Matrix {
         rows: 2usize
@@ -30,19 +30,19 @@ fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics 
     let mut db = std.vec.Vec.new()
     match db.push(5i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match db.push(6i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match db.push(7i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match db.push(8i32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let b = bench.Matrix {
         rows: 2usize

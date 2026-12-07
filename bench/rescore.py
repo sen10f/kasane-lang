@@ -16,11 +16,12 @@
 
 
 ksn は KSN_BENCH_EXE (run_bench.py と同じ)。Windows の Python から WSL の ksn を呼ぶときは `WSLENV=KSN_1B/u` (キャッシュを
-切るなら `KSN_1B/u:KSN_CHECK_CACHE/u`) を渡す。KSN_1B が ksn に届いていないと切と入が同じ測定になるので、最初に 1 題
-(正のリテラルで割る panics never の関数) で `KSN_1B=divlit` が診断を変えることを確かめ、変わらなければ止める。
+切るなら `KSN_1B/u:KSN_CHECK_CACHE/u`) を渡す。KSN_1B が ksn に届いていないと切と入が同じ測定になる (段 1b の規則を
+既定にした後は、確かめに使っていた divlit が無いので確かめない)。
 
-使い方: python3 -I bench/rescore.py [--tag e1-1a] [--rules b2 d3 divlit noweaken rn constsize] [--jobs 8] [--out-dir DIR]
-  --rules の 1 つは KSN_1B の値そのもの (`b2,d3` のように組にもできる)。測定と採点し直しの間は ksn を作り直さない。
+使い方: python3 -I bench/rescore.py [--tag e1-1a] [--rules <規則> ...] [--jobs 8] [--out-dir DIR]
+  --rules の 1 つは KSN_1B の値そのもの (`d3` のように。組にもできる)。既定は切だけ (今の ksn で採点し直す)。
+  測定と採点し直しの間は ksn を作り直さない。
 """
 import argparse
 import glob
@@ -37,8 +38,6 @@ import e1_csv  # noqa: E402
 import run_bench as rb  # noqa: E402
 from tasks import TASKS  # noqa: E402
 
-RULES = ['b2', 'd3', 'divlit', 'noweaken', 'rn', 'constsize']  # 手順書 2.4 の表で採点し直しで測る規則
-PROBE = 'fn bench.half(x: u32) -> u32 uses [] panics never\n    x / 2u32\nend bench.half\n'
 
 
 def runs(results_dir, tag):
@@ -112,20 +111,10 @@ def score(rule, runs_, tasks, jobs, out_dir):
     return out
 
 
-def probe():
-    """KSN_1B が ksn に届いて診断を変えるか (切は E4004、divlit は pass)。"""
-    os.environ.pop('KSN_1B', None)
-    off = rb.evaluate_full(PROBE, '')[0]
-    os.environ['KSN_1B'] = 'divlit'
-    on = rb.evaluate_full(PROBE, '')[0]
-    os.environ.pop('KSN_1B', None)
-    return off, on
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='e1-1a', help='採点し直す E1 の札 (既定 e1-1a。<札>-fill があれば invalid の課題を補う)')
-    ap.add_argument('--rules', nargs='*', default=RULES, help='KSN_1B の値の一覧 (切は常に回す)')
+    ap.add_argument('--rules', nargs='*', default=[], help='KSN_1B の値の一覧 (切は常に回す)')
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--results', default=os.path.join(ROOT, 'bench', 'results'), help='元の結果の JSON の置き場')
     ap.add_argument('--out-dir', default=os.path.join(ROOT, 'bench', 'results'), help='採点し直した結果の JSON の書き先')
@@ -134,9 +123,6 @@ def main():
     rs = runs(a.results, a.tag)
     if not rs:
         sys.exit(f'札 {a.tag} の結果が {a.results} に無い')
-    off, on = probe()
-    if (off, on) != ('check', 'pass'):
-        sys.exit(f'KSN_1B=divlit で診断が変わらない (切 {off}、入 {on})。WSL の ksn なら WSLENV=KSN_1B/u を渡す')
     tasks = {t['id']: t for t in TASKS}
     table = {}
     for rule in [''] + [r for r in a.rules if r]:

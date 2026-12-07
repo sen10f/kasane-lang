@@ -113,9 +113,13 @@ tests = [
   "check_diag.rs::v2_leaves_follow_the_examples_of_the_design",
   "check_diag.rs::extern_effect_field_is_read_and_missing_field_is_e4034",
   "check_diag.rs::bare_names_in_fn_bound_effect_arguments_are_rejected",
+  "rt_semantics.rs::panic_and_entry_err_are_escaped_and_capped_the_same_in_every_engine",
+  "rt_semantics.rs::only_the_first_of_two_thread_panics_is_written",
+  "rt_semantics.rs::deadlock_messages_fit_the_cap_with_the_hint_in_every_engine",
+  "rt_semantics.rs::a_nul_in_a_panic_message_is_escaped_the_same_in_every_engine",
 ]
 status = "一部"
-reason = "依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、枠に approvals = \"root\" が無いと人の承認を AI が代わりに打てる。有効なとき (G4) は、門に掛かる承認は sudo ksn approve が書く root の持ち物の記録 (/etc/ksn/approvals/) でしか効かず、ksn lock --accept は拒み、記録に無い lock・[trusted] の広がりと、枠が覆わない記録の無い依存は E9064 で止める (AI に sudo が無く ksn の実行体が root の持ち物であることが前提。WSL の wsl -u root では破れる。root の持ち物と実効 uid の確かめは試験の中で作れないので approvals.rs の単体試験で引数を渡して見る)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない。KIR の関数は出どころ (origin: user・stdlib・rt) を持ち (F3a)、KIR の検査 (verify_module) は免除を名前の前置きでなく表引きで決める (F3d)。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) の行 (署名・本体の hash・uses・panic) と鍵と origin = rt の組で照らし、呼び出し元で免除するのは行の前提の印 (panic: スレッドの表の満杯・ロックの deadlock・null の検査。uses: ksn.chan.grow の alloc は通路の作成で受けた割り当て器による) だけ。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前の効果の注釈 eff.note (F3c) と照らす: 注釈はそれを含む関数の uses と panics に含まれ、補助の本体の効果は注釈の和に含まれ、補助を呼ぶ関数は関数単位の包含を見ない (部分モジュールは落とした関数の注釈の和を ksn.notes に移して保つ)。残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)。KIR の側の試験は kir.rs の単体試験 f3d_* (stage0/tests に無いので tests に載せない)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる。段 2a (EF4) から効果の表は版 2 の 22 葉で、上界はこの葉の和として書く (親の名前は E4032、未知の名前は E4033、欄の無い extern は E4034、Fn* 境界の効果実引数の省略は E4036 で止まる)。KIR の命令ごとの葉と Func.uses も同じ版 2 の葉で照らす。段 2b (L3) から、根の kasane.toml の [allow] の行は依存ごと (公開の関数と impl の検算した uses の和) と根のモジュールごとの要承認の葉の上限で、超えれば E9045 で止まり lock の承認では通らない (行の無い依存は要承認の葉を使えない。根が自分の行を書かなければ根は縛らない)。関数値の署名の効果実引数を型の同一性に入れることと、ヘッダと KIR の結び付けの検算はまだ無い"
+reason = "(d) の panic と入口の Err の書き出しは、段 1c の PL で VM・木走査・ネイティブとも 1 回 1 件・上限 256 バイト・制御文字と NUL のエスケープにそろえた (rt_semantics.rs の 4 本。1cV で確かめた)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、枠に approvals = \"root\" が無いと人の承認を AI が代わりに打てる。有効なとき (G4) は、門に掛かる承認は sudo ksn approve が書く root の持ち物の記録 (/etc/ksn/approvals/) でしか効かず、ksn lock --accept は拒み、記録に無い lock・[trusted] の広がりと、枠が覆わない記録の無い依存は E9064 で止める (AI に sudo が無く ksn の実行体が root の持ち物であることが前提。WSL の wsl -u root では破れる。root の持ち物と実効 uid の確かめは試験の中で作れないので approvals.rs の単体試験で引数を渡して見る)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない。KIR の関数は出どころ (origin: user・stdlib・rt) を持ち (F3a)、KIR の検査 (verify_module) は免除を名前の前置きでなく表引きで決める (F3d)。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) の行 (署名・本体の hash・uses・panic) と鍵と origin = rt の組で照らし、呼び出し元で免除するのは行の前提の印 (panic: スレッドの表の満杯・ロックの deadlock・null の検査。uses: ksn.chan.grow の alloc は通路の作成で受けた割り当て器による) だけ。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前の効果の注釈 eff.note (F3c) と照らす: 注釈はそれを含む関数の uses と panics に含まれ、補助の本体の効果は注釈の和に含まれ、補助を呼ぶ関数は関数単位の包含を見ない (部分モジュールは落とした関数の注釈の和を ksn.notes に移して保つ)。残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)。KIR の側の試験は kir.rs の単体試験 f3d_* (stage0/tests に無いので tests に載せない)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる。段 2a (EF4) から効果の表は版 2 の 22 葉で、上界はこの葉の和として書く (親の名前は E4032、未知の名前は E4033、欄の無い extern は E4034、Fn* 境界の効果実引数の省略は E4036 で止まる)。KIR の命令ごとの葉と Func.uses も同じ版 2 の葉で照らす。段 2b (L3) から、根の kasane.toml の [allow] の行は依存ごと (公開の関数と impl の検算した uses の和) と根のモジュールごとの要承認の葉の上限で、超えれば E9045 で止まり lock の承認では通らない (行の無い依存は要承認の葉を使えない。根が自分の行を書かなければ根は縛らない)。関数値の署名の効果実引数を型の同一性に入れることと、ヘッダと KIR の結び付けの検算はまだ無い"
 
 [[guarantee]]
 id = "G3"
@@ -136,9 +140,15 @@ tests = [
   "tests/conformance.py",
   "rt_semantics.rs::panic_and_entry_err_are_escaped_and_capped_the_same_in_every_engine",
   "rt_semantics.rs::only_the_first_of_two_thread_panics_is_written",
+  "rt_semantics.rs::remainder_by_zero_panics_with_the_same_message_in_every_engine",
+  "rt_semantics.rs::float_min_and_max_order_signed_zeros_and_skip_nan_in_every_engine",
+  "check_diag.rs::returning_an_option_of_a_mutex_guard_does_not_panic_the_checker",
+  "llvm_attrs_argmem.rs::emitted_ir_has_no_unverified_attributes",
+  "ir_check_inject.rs::an_ir_rule_violation_fails_test_both_instead_of_falling_back",
+  "emit_llvm.rs::dynamic_extern_slots_are_emitted_in_a_stable_order",
 ]
 status = "一部"
-reason = "出した LLVM IR の検査 (信頼の変換 5.3。stage0/src/ir_check.rs、違反は E9042) は段 1c で入れた。規則は行ごとの照合で支配の木を見ないので、除数の検査が先にあるかは関数の中の行の順で見ている。実行時の C は旗 (CF) で守るが、ビットコードは IR の検査に掛けていない。検算器 (段 3) が下ろしの前に同じ事実を確かめるまで一部"
+reason = "出した LLVM IR の検査 (信頼の変換 5.3。stage0/src/ir_check.rs、違反は E9042) は段 1c で入れた。規則は行ごとの照合で支配の木を見ないので、除数の検査が先にあるかは関数の中の行の順で見ている。実行時の C は旗 (CF) で守るが、ビットコードは IR の検査に掛けていない。検算器 (段 3) が下ろしの前に同じ事実を確かめるまで一部。段 1c では LLVM の関数の属性を確かめた事実からだけ付け (A1)、-0.0 の符号 (N2) と Option<MutexGuard> を返す関数の検査器の panic (MG) を直し、1cV の 2 回ビルドの比較で置き場の違う 2 つの作業ツリーから作った ksn と examples の実行ファイルが一致することを確かめた (攻撃の見本.md 2.4)"
 
 [[guarantee]]
 id = "G4"
@@ -157,8 +167,8 @@ tests = [
   "rt_semantics.rs::constsize_size_of_whose_value_differs_at_runtime_is_rejected",
   "rt_semantics.rs::constsize_rejects_fat_refs_and_128_bit_fields",
 ]
-status = "一部"
-reason = "const の初期化式は検査時に木走査で評価する (段 5 まで) が、core.mem.size_of の値が KIR (VM・ネイティブ) と違う型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) があり、検査を通った初期化式が実行時に別の値で panic して panics never の関数が 101 で終わりうる (段 1b の CK で再現した)。KSN_1B=constsize はその size_of を検査時に E4024 にする (fail-closed) が、既定にするまでは穴が残る"
+status = "済"
+reason = "前提: const の初期化式は検査時に木走査で確かめた (段 5 まで)。core.mem.size_of の値が KIR (VM・ネイティブ) と違いうる型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) の size_of は、検査時の評価で E4024 にする (段 1b の CK。fail-closed)。乱数源が読めないと 101 で止まる std.rand.Rng.from_entropy は段 1b の RN で panics may にし、KIR の検算器も never の関数の失敗で止まる乱数 (rand.fill.fatal) を拒む (除外は 102 だけ)"
 
 [[guarantee]]
 id = "G5"
@@ -216,10 +226,16 @@ tests = [
   "vm_fallback.rs::run_engine_vm_does_not_fall_back",
   "build_reasons.rs::build_shows_all_lower_reasons",
   "toolchain_trust.rs::trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools",
+  "native_lowering_warn.rs::d3_fix_and_canon_rows_are_e9041_with_the_rewrite",
+  "native_lowering_warn.rs::d3_rewritten_forms_check_clean_and_build_natively",
   "tests/native_ratio.py",
+  "tests/d3_tally.py",
+  "toolchain_trust.rs::tool_env_without_the_flag_is_e9044_and_builds_nothing",
+  "toolchain_trust.rs::the_flag_reads_the_tool_env_and_changes_the_build_key",
+  "rt_semantics.rs::all3_does_not_accept_a_fallback",
 ]
 status = "一部"
-reason = "検算器が KIR に退避・Unsupported の命令が無いことを確かめる試験はまだ無い (検算器は段 3)"
+reason = "検算器が KIR に退避・Unsupported の命令が無いことを確かめる試験はまだ無い (検算器は段 3)。段 1b の D3-3 で既定の check が下ろせない形を指す (書き換え先のある形は E9041、ほかは W9040)。試験の本体を下ろしの根に足すことは check の時間が 1 割を超えたので Q10 の判断待ち (KSN_1B=d3)。外の道具の環境変数は --untrusted-toolchain の下だけで読み (U1)、その成果物は trusted = false (T1)"
 
 [[guarantee]]
 id = "G9"
@@ -281,6 +297,7 @@ tests = [
   "process.rs::processes_do_not_leak_descriptors_in_vm_and_native",
   "http_tls.rs::tls_streams_and_acceptors_do_not_leak_descriptors_in_vm_and_native",
   "kir_lower3.rs::kir_own_linear_corpus_disagreement_floor",
+  "vm_fallback.rs::descriptor_leak_helper_does_not_accept_a_tree_walker_fallback",
 ]
 status = "済"
 reason = "段 1c で閉じた (Linux の VM とネイティブで確かめた範囲。決定 50)。受理を決めるのは TAST の線形性 (check_borrow.rs の 2 本) だけ。KIR の消費の注釈は .sig の値で受けるメソッドから作り (H1)、全メソッドの手本 (H2) と、check_guarantees.py の [handles] の照合 (.sig で linear と宣言され、消費するメソッドを 1 つ以上持つ。段 1a と H3) で照らすが、KIR の線形の診断は KSN_BORROWCK=kir,own の計測の道だけで効き、既定の check の合否には入らない (KIR を正にするかは段 3・5 で決める)。記述子の試験は記述子を持つ取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream の tcp・Child・Command) を、VM (木走査への退避は失敗) とネイティブ (バンドルへの退避は失敗) で記述子の上限 40 の下に回す (H4〜H7。tls は openssl と curl のある環境だけ)。JoinHandle (スレッド) と、TlsAcceptor・TlsStream の SSL の記憶は記述子に出ないので試験が無く、標準ライブラリの公理だけに依る。線形のコーパスの KIR と TAST の食い違い 34 本は床に固定した (H8)。Windows は範囲の外 (未)。panic・102・exit の経路は除く (決定 44)"

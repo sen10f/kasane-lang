@@ -69,6 +69,8 @@ A type made generic over effect variables because a field holds a `dyn` (`type a
 
 If you use a feature that cannot be lowered to a native executable, or the required compiler is missing, `ksn build` may fall back to a bundle that includes the interpreter, and it prints the reason. An ordinary debug build allows this fallback, but a release build fails with E9040. To explicitly allow the fallback in a release build, pass `--release --allow-bundle`.
 
+`ksn check` points out forms that cannot be lowered beforehand. A form that has a rewrite with the same meaning that can be lowered is the error E9041 (the rewrite follows "この形は書き換える:"; `ksn fix` rewrites the rows it can fix), and the others are the non-fatal W9040. Only the root package's definitions are covered (test bodies are not yet); dependencies and the standard library are not made errors. Only the first reason per function is shown, and a generic function is checked only through the instances used in the package (a `note:` line counts the unused ones). The LSP does not report them. `ksn check --allow-unlowerable` turns E9041 into W9040 (the E9040 of `ksn build --release` does not change).
+
 `ksn test --both` also uses the bundle when the comparison through LLVM is not possible. In that case, the comparison target is the runtime bundled with the interpreter, not native machine code.
 
 ## Call-depth checks in native code
@@ -78,6 +80,8 @@ Native code checks the call depth and the remaining stack, and stops with `stack
 ## External tools (`--untrusted-toolchain`)
 
 The environment variables that replace part of the native toolchain (`KSN_CLANG`, `KSN_CLANG_ARGS`, `KSN_CODEGEN`, `KSN_LINKER`, `KSN_SYSROOT`, `KSN_WASM_LD`, `KSN_THREAD_MAIN`) are read only by `ksn build`, `ksn kir --native/--llvm`, and `ksn test --both` with the flag `--untrusted-toolchain`. If one is set without the flag, the command stops with E9044 (there is no automatic migration: add the flag or unset the variable). Without the flag, `ksn build --release` uses only the embedded LLVM, lld, and runtime bitcode, so a ksn without them (a `--no-default-features` build) cannot make a release and stops with E9040. Building for macOS (which needs KSN_SYSROOT) and overriding the sysroot of an aarch64 cross build always need the flag. `KSN_STDLIB`, the location of the standard library, is treated the same way when its contents differ from the standard library built into ksn: without the flag it is E9044 (pointing to the same contents does not stop the build). wasm32 uses the external `wasm-ld`, but its output is treated as untrusted, so it builds without the flag.
+
+Build reproducibility: on the same machine with the same ksn, the executable from `ksn build --release` is the same when the package is moved to another directory, and a ksn built from a source tree in another directory is the same too (docs/design/攻撃の見本.md, section 2.4). `target/<kind>/.build-key` contains the absolute path of the package on purpose, so it differs. Other machines, another CARGO_HOME (ksn contains the paths of its Rust dependencies), `--target` cross builds, packages with a static archive, and debug bundles have not been compared.
 
 ## Copying arrays
 
@@ -108,10 +112,15 @@ From version 2 of the effect table (stage 2a), operations on Atomics and locks r
 - The unbound part of `let (a, _) = t.two()` is dropped when the pattern is destructured, not at the end of the statement.
 - `ksn fmt` rewrites `_name` in a one-line match arm to `_` without looking at the type (the same direction as the E2056 fix: the value is not moved and is dropped with its original owner). The standard library's channel ends, `Vec`, and `String` themselves are not covered by E2056.
 
+## Rewrites that `ksn fmt` leaves undone (W0020)
+
+When a `ksn fmt` rewrite (such as turning a one-statement block arm into a one-line arm) would make a line longer than 100 columns and neither hoisting into `let` nor folding one argument per line can shorten it (for example the head line of a closure), the rewrite is left undone. That form is accepted and `ksn check` reports the non-fatal W0020. `tests/fold_floor.json` keeps the count from growing. A skip becomes an error only once `ksn fmt` can fold that branch and the reason's count reaches 0 (there is one reason today, and it is not an error yet).
+
 ## Remaining runtime gaps (semantics baseline U1, P1, P2, T3)
 
 - The VM's thread table has 1024 entries. Joined entries are reused only while they form a run at the end of the table, so 1024 threads that are not joined (or not-yet-joined threads spawned after them) still panic with `thread table full`. Native code has no limit.
 - Reads and writes on a standard descriptor (fd 0-2) that was closed at startup return an EBADF error in the VM and native code, but the tree walker (`--engine=tree`) writes to the /dev/null that the Rust runtime reopened and returns Ok.
+- `std.rand.Rng.from_entropy` stops with 101 when the OS randomness source cannot be read, so it is `panics may` (stage 1b RN; it used to be `panics never`). A call from a `panics never` function is now E4002: widen the caller to `panics may` with `ksn fix --weaken`, or make the seed with `std.rand.fill_secure` and handle its `Err`.
 
 ## Array statics
 
@@ -119,7 +128,7 @@ From version 2 of the effect table (stage 2a), operations on Atomics and locks r
 
 ## Initializer evaluation and `size_of`
 
-The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, types with an `Option` field, `String`, and others, so an initializer that depends on `size_of` can get a different value on the VM and native code than the one the checker saw. An integer `const` used from a `panics never` function is exempt from the run-time panic check because the checker already evaluated it, so the VM and native code can panic there (the tree walker does not).
+The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, `Option`, `Result`, generic types, fat references (`&str`, `&[T]`, `&dyn`), `i128` and `u128`, and types with such a field (`String` and others), so the checker rejects `size_of` of those types in an initializer with E4024 (stage 1b CK; before, such an initializer passed the check and a `panics never` function could panic on the VM and native code). Primitive types, thin references, pointers, arrays and tuples of them, and non-generic structs are evaluated as before. On E4024, compute the value at run time or use `size_of` of a type made of primitive fields.
 
 ## Scope of "no resource leaks" (G11)
 

@@ -90,21 +90,21 @@ fn shortener_https.router.shorten(db: &mut shortener_https.store.Store, body: &s
             })
         }
         Err(error.Error.Alloc(a)) => Err(error.Error.Alloc(a))
-        Err(_other) => shortener_https.router.error_reply(500u16, "storage failure")
+        Err(_) => shortener_https.router.error_reply(500u16, "storage failure")
     }
 end shortener_https.router.shorten
 
 fn shortener_https.router.test_call(db: &mut shortener_https.store.Store, method: &str, path: &str, body: &str) -> shortener_https.router.Reply uses [alloc, io.fs.write] panics may
     match shortener_https.router.route(db, method, path, body) {
         Ok(r) => r
-        Err(_e) => core.panic.panic("route failed")
+        Err(_) => core.panic.panic("route failed")
     }
 end shortener_https.router.test_call
 
 fn shortener_https.router.test_store() -> shortener_https.store.Store uses [alloc] panics may
     match store.Store.new("") {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
 end shortener_https.router.test_store
 

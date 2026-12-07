@@ -41,6 +41,9 @@ fn effects.walk.bin_at(p: &parse.cur.P, src: &[u8], acc: &mut effects.walk.Acc, 
     if !cx.own || cx.inclo || cx.pan != 1usize || !effects.walk.is_arith(n.a) {
         return Ok(())
     }
+    if (n.a == 47usize || n.a == 37usize) && effects.walk.is_pos_lit(p, src, n.c) {
+        return Ok(())
+    }
     if effects.walk.is_int_lit(p, src, n.b) || effects.walk.is_int_lit(p, src, n.c) {
         let line = resolve.ast.line_of(p, n.tok)
         let msg = "integer operator may panic; use checked_ / wrapping_ / saturating_"
@@ -386,6 +389,24 @@ fn effects.walk.is_int_lit(p: &parse.cur.P, src: &[u8], e: usize) -> bool uses [
     let t = resolve.ast.tok_text(p, src, n.b)
     t.contains("u") || t.contains("i")
 end effects.walk.is_int_lit
+
+fn effects.walk.is_pos_lit(p: &parse.cur.P, src: &[u8], e: usize) -> bool uses [] panics never
+    if !effects.walk.is_int_lit(p, src, e) {
+        return false
+    }
+    let t = resolve.ast.tok_text(p, src, parse.ast.get(&p.ast, e).b)
+    let hex = t.starts_with("0x")
+    for c in t.as_bytes().iter() {
+        if *c == 117u8 || *c == 105u8 {
+            return false
+        }
+        let af = *c >= 97u8 && *c <= 102u8 || *c >= 65u8 && *c <= 70u8
+        if *c >= 49u8 && *c <= 57u8 || hex && af {
+            return true
+        }
+    }
+    false
+end effects.walk.is_pos_lit
 
 fn effects.walk.is_var(eff: &str) -> bool uses [] panics never pub
     match eff.as_bytes().get(0usize) {

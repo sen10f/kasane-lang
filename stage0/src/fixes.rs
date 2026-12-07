@@ -1852,11 +1852,12 @@ fn d3_fix(row: u32, file: &str, line: usize, lines: &[String]) -> Option<Fix> {
             Some(whole(line, format!("{ind}let {n} = {p}\n{ind}for {x} in {n} {{", p = &c[2], x = &c[1])))
         }
         // `let v = o.unwrap_or(d)` → 既定値を先に評価し、値の枝で捨てる match。Option か Result かは受け手の宣言から決める。
+        // ksn fmt は `let v = ..` の次の行が `v` だけなら末尾の式 `o.unwrap_or(d)` に畳むので、`let` の無い行も同じに直す。
         147 => {
             if text.matches(".unwrap_or(").count() != 1 {
                 return None;
             }
-            let c = Regex::new(r"^ *let (mut )?([a-z_][a-z0-9_]*)(: [^=]+)? = ([a-z_][a-z0-9_]*)\.unwrap_or\((.+)\)$").unwrap().captures(text)?;
+            let c = Regex::new(r"^ *(?:let (mut )?([a-z_][a-z0-9_]*)(: [^=]+)? = )?([a-z_][a-z0-9_]*)\.unwrap_or\((.+)\)$").unwrap().captures(text)?;
             let (recv, d) = (&c[4], &c[5]);
             if !balanced(d) {
                 return None;
@@ -1865,13 +1866,17 @@ fn d3_fix(row: u32, file: &str, line: usize, lines: &[String]) -> Option<Fix> {
             let decl = Regex::new(&format!(r"\b{}: (Option|Result)<", regex::escape(recv))).unwrap();
             let kind = lines[head - 1..line - 1].iter().find_map(|l| decl.captures(l).map(|k| k[1].to_string()))?;
             let (some, none) = if kind == "Option" { ("Some", "None") } else { ("Ok", "Err(_)") };
-            let dn = fresh(&format!("{}_default", &c[2]));
-            let xn = fresh(&format!("{}_value", &c[2]));
-            let head_let = format!("let {}{}{}", c.get(1).map_or("", |m| m.as_str()), &c[2], c.get(3).map_or("", |m| m.as_str()));
+            let base = c.get(2).map_or(recv, |m| m.as_str());
+            let dn = fresh(&format!("{}_default", base));
+            let xn = fresh(&format!("{}_value", base));
+            let head_let = match c.get(2) {
+                Some(v) => format!("let {}{}{} = ", c.get(1).map_or("", |m| m.as_str()), v.as_str(), c.get(3).map_or("", |m| m.as_str())),
+                None => String::new(),
+            };
             Some(whole(
                 line,
                 format!(
-                    "{ind}let {dn} = {d}\n{ind}{head_let} = match {recv} {{\n{ind}    {some}({xn}) => {{\n{ind}        core.mem.drop({dn})\n{ind}        {xn}\n{ind}    }}\n{ind}    {none} => {dn}\n{ind}}}"
+                    "{ind}let {dn} = {d}\n{ind}{head_let}match {recv} {{\n{ind}    {some}({xn}) => {{\n{ind}        core.mem.drop({dn})\n{ind}        {xn}\n{ind}    }}\n{ind}    {none} => {dn}\n{ind}}}"
                 ),
             ))
         }
@@ -1955,6 +1960,10 @@ mod d3_fix_tests {
         assert!(fix(147, &res, 2).unwrap().contains("Ok(s_value) => {") && fix(147, &res, 2).unwrap().contains("Err(_) => s_default"));
         // 受け手の型が分からない・2 つ目がある行は直さない。
         assert_eq!(fix(147, &src.replace("o: Option<std.string.String>", "o: t.O"), 2), None);
+        // fmt が畳んだ末尾の式の形も直す。
+        let tail = "fn t.f(o: Option<std.string.String>) -> std.string.String uses [alloc] panics never\n    o.unwrap_or(t.mk(\"x\"))\nend t.f\n";
+        let want = "    let o_default = t.mk(\"x\")\n    match o {\n        Some(o_value) => {\n            core.mem.drop(o_default)\n            o_value\n        }\n        None => o_default\n    }";
+        assert_eq!(fix(147, tail, 2).unwrap(), tail.replace("    o.unwrap_or(t.mk(\"x\"))", want));
         assert_eq!(fix(147, &src.replace("    s.len()", "    s.len() + o.unwrap_or(1usize)").replace("t.mk(\"x\"))\n", "t.mk(\"x\")).len() + o.unwrap_or(1usize)\n"), 2), None);
     }
 
