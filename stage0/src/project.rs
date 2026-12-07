@@ -872,7 +872,34 @@ pub fn load_deps_with(pkg: &Package, mode: &dyn Fn(&str) -> GitMode) -> Result<V
 }
 
 /// 依存 `dn` の (取得元文字列, 置き場所)。
+/// 8.1: 手元を指す依存を持てるのは手元のパッケージ (ルートと path 依存先) だけ。git・registry など取ってきた先が
+/// `path` 依存や、ローカルパス・`file://` の `git` 依存を持てば、キャッシュの外 (利用者の手元) の任意の場所を読むことになる。
+pub(crate) fn check_remote_dep(pkg: &Package, dn: &str, dv: &toml::Value) -> Result<(), ProjectError> {
+    if pkg.source.is_empty() || pkg.source.starts_with("path+") {
+        return Ok(());
+    }
+    match local_dep(dv) {
+        Some(what) => perr(
+            "E9013",
+            format!("remote dependency {} ({}) has a dependency {} with {}; a git or registry dependency may only have registry dependencies and git dependencies on https:// or ssh:// URLs", pkg.name, pkg.source, dn, what),
+        ),
+        None => Ok(()),
+    }
+}
+
+/// 依存の書き方が手元を指すなら、その説明 (`path` か、https:// でも ssh:// でもない `git` の URL)。
+pub(crate) fn local_dep(dv: &toml::Value) -> Option<String> {
+    if dv.get("path").is_some() {
+        return Some("a path".to_string());
+    }
+    match dv.get("git").and_then(|g| g.as_str()) {
+        Some(u) if !valid_registry_url(u) => Some(format!("the git URL {}, which is neither https:// nor ssh://", u)),
+        _ => None,
+    }
+}
+
 pub(crate) fn locate_dep(root: &Package, pkg: &Package, dn: &str, dv: &toml::Value, mode: &dyn Fn(&str) -> GitMode, picks: &crate::deps_resolve::Picks) -> Result<(String, PathBuf), ProjectError> {
+    check_remote_dep(pkg, dn, dv)?;
     if let Some(index_url) = dv.get("registry").and_then(|r| r.as_str()) {
         // レジストリ依存: 解決済みの版 (deps_resolve::resolve_picks) を取得元リポジトリの commit から取り出す。
         let m = mode(dn);
@@ -912,10 +939,6 @@ pub(crate) fn locate_dep(root: &Package, pkg: &Package, dn: &str, dv: &toml::Val
         return perr("E9040", format!("dependency {}: registry version resolution is not implemented yet", dn));
     }
     if let Some(p) = dv.get("path").and_then(|p| p.as_str()) {
-        // 8.1: git 依存先は git 依存だけを持てる。
-        if pkg.source.starts_with("git+") {
-            return perr("E9013", format!("git dependency {} has a path dependency {}; a git dependency may only depend on git dependencies", pkg.name, dn));
-        }
         let d = normalize_path(&pkg.root.join(p));
         let source = format!("path+{}", relative_path(&norm(&d), &norm(&root.root)));
         // ビルド成果物 (`target/*/pkg`) には元の `path` が無いので、複製された `vendor/<名前>` を使う。
