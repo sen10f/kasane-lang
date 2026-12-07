@@ -111,14 +111,9 @@ fn std_display_runs_without_unsafe_or_native_in_vm_and_native() {
 /// GPU の描画の位置と覆い (C8-1〜C8-4) と行の高さ (C8-5b)。32x16 に描いて画素を確かめ、違った項目の名前だけを書く。
 /// 背景は begin の色 (赤) で 1 度だけ塗る (2 回目の draw_rects で前の四角が消えない)。四角を 1 回の draw で並べても、
 /// 四角の間につなぎの三角形を描かない。グリフはアトラスの値 (.r) で覆い、(x, y) から w×h に描く (右下へずれない)。
-const GPU_SRC: &str = "fn t.main() -> () uses [alloc, io.console, io.fs] panics may
-    let h10 = std.display.line_height(\"@FONT@\", 0u32, 10.0f32)
-    let h40 = std.display.line_height(\"@FONT@\", 0u32, 40.0f32)
-    let ratio = h40 / h10
-    if ratio < 3.5f32 || ratio > 4.5f32 {
-        core.mem.drop(std.io.print_line(\"bad line_height\"))
-    }
-    let mut gpu = match std.display.Gpu.create(32i32, 16i32) {
+/// 何も描かずに readback したフレームも begin の色 (青) で塗られる (前のフレームの絵が残らない)。
+const GPU_SRC: &str = "fn t.main() -> () uses [@USES@] panics may
+@LH@    let mut gpu = match std.display.Gpu.create(32i32, 16i32) {
         Ok(g) => g
         Err(_) => {
             core.mem.drop(std.io.print_line(\"no gpu\"))
@@ -161,8 +156,12 @@ const GPU_SRC: &str = "fn t.main() -> () uses [alloc, io.console, io.fs] panics 
     gpu.finish()
     let mut rgba = [0u8; 2048]
     let got = gpu.readback(&mut rgba)
+    core.mem.drop(gpu.begin(0.0f32, 0.0f32, 1.0f32, 1.0f32))
+    gpu.finish()
+    let mut empty = [0u8; 2048]
+    let got2 = gpu.readback(&mut empty)
     gpu.close()
-    if got != 2048usize {
+    if got != 2048usize || got2 != 2048usize {
         core.mem.drop(std.io.print_line(\"bad readback\"))
         return
     }
@@ -174,6 +173,7 @@ const GPU_SRC: &str = "fn t.main() -> () uses [alloc, io.console, io.fs] panics 
     t.want(&rgba, 9usize, 4usize, 255u8, 255u8, 255u8, \"glyph ink\")
     t.want(&rgba, 14usize, 4usize, 255u8, 0u8, 0u8, \"glyph blank\")
     t.want(&rgba, 18usize, 12usize, 255u8, 0u8, 0u8, \"glyph not shifted\")
+    t.want(&empty, 30usize, 1usize, 0u8, 0u8, 255u8, \"empty frame cleared\")
     core.mem.drop(std.io.print_line(\"done\"))
 end t.main
 
@@ -199,6 +199,16 @@ fn t.want(rgba: &[u8], x: usize, y: usize, r: u8, g: u8, b: u8, what: &str) -> (
 end t.want
 ";
 
+/// 行の高さが文字の大きさに比例するか (直す前は大きさによらず face->height / 64 だった)。フォントが無ければ line_height は
+/// size_px を返して比が 4 のまま素通りするので、そのときは入れずに SKIP と書く。
+const LH_SRC: &str = "    let h10 = std.display.line_height(\"@FONT@\", 0u32, 10.0f32)
+    let h40 = std.display.line_height(\"@FONT@\", 0u32, 40.0f32)
+    let ratio = h40 / h10
+    if ratio < 3.5f32 || ratio > 4.5f32 {
+        core.mem.drop(std.io.print_line(\"bad line_height\"))
+    }
+";
+
 #[test]
 fn gpu_draws_quads_in_place_and_line_height_scales() {
     if cfg!(windows) {
@@ -206,9 +216,15 @@ fn gpu_draws_quads_in_place_and_line_height_scales() {
     }
     let font = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/mnt/c/Windows/Fonts/msgothic.ttc"]
         .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .unwrap_or("/nonexistent/font.ttf");
-    let t = Tmp::new("display_gpu", &GPU_SRC.replace("@FONT@", font));
+        .find(|p| std::path::Path::new(p).exists());
+    let (lh, uses) = match font {
+        Some(f) => (LH_SRC.replace("@FONT@", f), "alloc, io.console, io.fs"),
+        None => {
+            eprintln!("SKIP: フォントが無いので line_height は確かめない");
+            (String::new(), "io.console")
+        }
+    };
+    let t = Tmp::new("display_gpu", &GPU_SRC.replace("@LH@", &lh).replace("@USES@", uses));
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     // wgpu-native は ui/tools/fetch_wgpu.sh の置き場 (KSN_DEPS、既定 ~/ksn-deps) からも引く。無ければ "no gpu" で GPU の側は飛ばす。

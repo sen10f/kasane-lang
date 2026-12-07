@@ -1418,7 +1418,8 @@ int32_t ksn_rt_display_gpu_resize(void *dev, int32_t w, int32_t h) {
     return 0;
 }
 
-/* 1 フレームを始める。begin の後の最初の draw_rects / draw_glyphs が、先に描画先を色 (r, g, b, a) で塗る。成功で 0。 */
+/* 1 フレームを始める。begin の後の最初の draw_rects / draw_glyphs が、先に描画先を色 (r, g, b, a) で塗る
+   (何も描かずに readback したときは readback が塗る)。成功で 0。 */
 int32_t ksn_rt_display_gpu_begin(void *dev, float r, float g, float b, float a) {
     DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu) return 1;
@@ -1438,11 +1439,12 @@ static WGPUTextureView offscreen_view(void) {
     });
 }
 
-/* 6 頂点 × n 個の頂点列 vb (TriangleList) を、管路 pipe で描画先に描く。begin の後の最初の描画なら先に背景で塗る。 */
+/* 6 頂点 × n 個の頂点列 vb (TriangleList) を、管路 pipe で描画先に描く。begin の後の最初の描画なら先に背景で塗る。
+   n == 0 なら塗るだけ (readback の前に、描くものの無かったフレームの背景を塗る)。 */
 static void draw_quads(float *vb, size_t vbuf_size, size_t n, WGPURenderPipeline pipe) {
     int clear = g_gpu.pending_clear;
-    WGPUBuffer vb_handle = upload_vertices(vb, vbuf_size);
-    if (!vb_handle) return;
+    WGPUBuffer vb_handle = n ? upload_vertices(vb, vbuf_size) : NULL;
+    if (n && !vb_handle) return;
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(g_gpu.device, NULL);
 
     WGPURenderPassColorAttachment att = {0};
@@ -1461,8 +1463,10 @@ static void draw_quads(float *vb, size_t vbuf_size, size_t n, WGPURenderPipeline
     if (pipe == g_gpu.glyph_pipe) wgpuRenderPassEncoderSetBindGroup(pass, 0, g_gpu.bind_group, 0, NULL);
     wgpuRenderPassEncoderSetViewport(pass, 0.0f, 0.0f, (float)g_gpu.width, (float)g_gpu.height, 0.0f, 1.0f);
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)g_gpu.width, (uint32_t)g_gpu.height);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, vb_handle, 0, vbuf_size);
-    wgpuRenderPassEncoderDraw(pass, (uint32_t)(n * 6), 1, 0, 0);
+    if (n) {
+        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, vb_handle, 0, vbuf_size);
+        wgpuRenderPassEncoderDraw(pass, (uint32_t)(n * 6), 1, 0, 0);
+    }
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
 
@@ -1470,7 +1474,7 @@ static void draw_quads(float *vb, size_t vbuf_size, size_t n, WGPURenderPipeline
     wgpuQueueSubmit(g_gpu.queue, 1, &cmd);
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(encoder);
-    wgpuBufferRelease(vb_handle);
+    if (vb_handle) wgpuBufferRelease(vb_handle);
     wgpuTextureViewRelease(att.view);
     g_gpu.pending_clear = 0;
 }
@@ -1563,6 +1567,7 @@ void ksn_rt_display_gpu_end(void *dev) {
 size_t ksn_rt_display_gpu_readback(void *dev, uint8_t *out, size_t cap) {
     DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !out) return 0;
+    if (g_gpu.pending_clear) draw_quads(NULL, 0, 0, g_gpu.rect_pipe);
     size_t width = (size_t)g_gpu.width;
     size_t height = (size_t)g_gpu.height;
     size_t need = width * height * 4;
