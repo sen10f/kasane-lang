@@ -1,6 +1,8 @@
 // R2c: 版 (`git` + `version`) の git 依存を、タグからコミットへ解決して lock に記録し、
 // `ksn vendor` と build の照合 (ハッシュ) を通す。取得元はローカルの git リポジトリ (タグ付き)。
 
+#[path = "common/first.rs"]
+mod first;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -123,7 +125,7 @@ fn version_resolves_to_the_highest_matching_tag_and_is_recorded_as_its_commit() 
     let w = Work::new("resolve");
     let (_repo, url, _c1, c2) = gl_repo(&w);
     let app = app_with_version(&w, &url, ">=1.0.0, <2.0.0");
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     // 範囲 1.0 (= ^1.0.0 相当) に合う最大は v1.1.0 のコミット。
     assert_eq!(lock_source(&app, "gl"), format!("git+{}#{}", url, c2));
@@ -135,7 +137,7 @@ fn a_range_with_no_matching_tag_is_an_error_naming_the_dependency() {
     let w = Work::new("nomatch");
     let (_repo, url, ..) = gl_repo(&w);
     let app = app_with_version(&w, &url, "=2.0.0");
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_ne!(o.status.code(), Some(0), "{}", all(&o));
     assert!(all(&o).contains("E9010") && all(&o).contains("gl"), "{}", all(&o));
 }
@@ -145,7 +147,7 @@ fn lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it() {
     let w = Work::new("pin");
     let (repo, url, _c1, c2) = gl_repo(&w);
     let app = app_with_version(&w, &url, ">=1.0.0, <2.0.0");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let locked = lock_source(&app, "gl");
     assert_eq!(locked, format!("git+{}#{}", url, c2));
     // 新しい版 v1.2.0 を出す。build は lock のコミットのままで、ネットワークを見ない。
@@ -157,7 +159,7 @@ fn lock_pins_the_commit_when_a_newer_tag_appears_and_update_moves_it() {
     assert_eq!(w.ksn(&["check"], &app).status.code(), Some(0));
     assert_eq!(lock_source(&app, "gl"), locked, "check must not move the lock");
     // `ksn update` で v1.2.0 へ動き、lock が書き換わる。
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(lock_source(&app, "gl"), format!("git+{}#{}", url, c3));
 }
 
@@ -166,7 +168,7 @@ fn vendor_keeps_the_locked_commit_and_builds_without_the_repository() {
     let w = Work::new("vendor");
     let (repo, url, _c1, c2) = gl_repo(&w);
     let app = app_with_version(&w, &url, ">=1.0.0, <2.0.0");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 版の範囲が変わっても (タグが増えても) vendor は lock のコミットを取る。
     write(&repo.join("src/gl.ksnl"), GL_V12);
     write(&repo.join("kasane.toml"), &manifest("gl", false, "").replace("0.1.0", "1.2.0"));
@@ -192,7 +194,7 @@ fn a_tampered_vendor_copy_fails_with_the_dependency_and_both_hashes() {
     let w = Work::new("tamper");
     let (_repo, url, ..) = gl_repo(&w);
     let app = app_with_version(&w, &url, ">=1.0.0, <2.0.0");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(w.ksn(&["vendor"], &app).status.code(), Some(0));
     let recorded = lock_hash(&app, "gl");
     let f = app.join("vendor/gl/src/gl.ksnl");

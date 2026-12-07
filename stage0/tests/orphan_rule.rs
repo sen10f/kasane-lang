@@ -3,6 +3,8 @@
 // 規則: T がこのパッケージの名義型なら T のモジュール、そうでなく Tr がこのパッケージのトレイトなら Tr のモジュール、
 // どちらも部外なら E2043 (置けない)。
 
+#[path = "common/first.rs"]
+mod first;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -134,7 +136,7 @@ fn library_trait_implemented_in_its_module_runs_in_the_app_and_builds_native() {
     let w = Work::new("ok");
     let ty = format!("{}\n{}", LIB_TY, LIB_TY_IMPL);
     let app = two_packages(&w, &[("src/orl/ty.ksnl", &ty)], APP_MAIN, &[]);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let c = w.ksn(&["check"], &app);
     assert_eq!(c.status.code(), Some(0), "{}", all(&c));
     let r = w.ksn(&["run"], &app);

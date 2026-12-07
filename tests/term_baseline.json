@@ -7,7 +7,7 @@
       "recursion": 8,
       "total": 80,
       "via-extern": 46,
-      "via-loop": 236,
+      "via-loop": 238,
       "via-loop-iter": 12,
       "via-recursion": 40,
       "via-wait": 116,
@@ -17,17 +17,19 @@
   },
   "examples": {
     "counts": {
-      "extern": 41,
-      "functions": 378,
-      "loop": 79,
+      "extern": 15,
+      "functions": 326,
+      "indirect": 3,
+      "loop": 75,
       "loop-iter": 1,
       "recursion": 17,
       "total": 121,
-      "via-extern": 60,
-      "via-loop": 109,
+      "via-extern": 34,
+      "via-indirect": 4,
+      "via-loop": 108,
       "via-recursion": 25,
-      "via-wait": 43,
-      "wait": 49
+      "via-wait": 40,
+      "wait": 48
     },
     "loop_iter": {
       "features.Upto.next": 1

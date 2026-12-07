@@ -1,6 +1,8 @@
 // R2a / R2b: 依存グラフ全体の版の解決 (`deps_resolve.rs`) と `ksn update [<依存>]`。
 // 取得元はローカルの裸ではない git リポジトリ (タグ付き)。ネットワークには出ない。
 
+#[path = "common/first.rs"]
+mod first;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -170,7 +172,7 @@ fn diamond_picks_the_highest_tag_that_satisfies_every_requirer() {
     let (_r, url, c) = tagged_repo(&w, "gl", &["1.0.0", "1.1.0", "1.2.0"]);
     // a は >=1.0.0, <1.2.0、b は >=1.0.0 → 積は [1.0.0, 1.2.0)。最大は 1.1.0。
     let app = diamond(&w, &url, ">=1.0.0, <1.2.0", ">=1.0.0");
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     assert_eq!(lock_version(&app, "gl"), "1.1.0");
     assert_eq!(lock_commit(&app, "gl"), c[1]);
@@ -182,7 +184,7 @@ fn conflicting_requirements_name_both_requirers_and_their_ranges() {
     let w = Work::new("conflict");
     let (_r, url, _c) = tagged_repo(&w, "gl", &["1.0.0", "1.1.0"]);
     let app = diamond(&w, &url, "=1.0.0", "=1.1.0");
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     let text = all(&o);
     assert_ne!(o.status.code(), Some(0), "{}", text);
     assert!(text.contains("E9023"), "{}", text);
@@ -194,7 +196,7 @@ fn a_range_that_no_tag_satisfies_is_an_error_naming_the_requirers() {
     let w = Work::new("nomatch_graph");
     let (_r, url, _c) = tagged_repo(&w, "gl", &["1.0.0"]);
     let app = diamond(&w, &url, ">=1.0.0", ">=2.0.0");
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     let text = all(&o);
     assert_eq!(o.status.code(), Some(2), "{}", text);
     assert!(text.contains("E9010") && text.contains("b requires \">=2.0.0\""), "{}", text);
@@ -214,7 +216,7 @@ fn update_one_dependency_moves_only_it_and_prints_old_and_new_versions() {
         &format!("gl = {}\nhl = {}\n", gitdep(&gl_url, ">=1.0.0, <2.0.0"), gitdep(&hl_url, ">=1.0.0, <2.0.0")),
         &[("src/app.ksnl", APP_SRC)],
     );
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(lock_version(&app, "gl"), "1.1.0");
     assert_eq!(lock_version(&app, "hl"), "1.1.0");
     publish(&gl_repo, "gl", "1.2.0");
@@ -237,7 +239,7 @@ fn a_satisfied_lock_is_used_without_touching_the_repository() {
     let w = Work::new("nofetch");
     let (gl_repo, gl_url, _) = tagged_repo(&w, "gl", &["1.0.0", "1.1.0"]);
     let app = single(&w, &gl_url, ">=1.0.0, <2.0.0");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let locked = lock_commit(&app, "gl");
     // 新しい版が出ても、lock が要求を満たすなら check / build はそのまま通り、lock も動かない。
     publish(&gl_repo, "gl", "1.2.0");
@@ -254,7 +256,7 @@ fn a_manifest_the_lock_no_longer_satisfies_fails_offline_and_asks_for_update() {
     let w = Work::new("stale");
     let (_r, url, _c) = tagged_repo(&w, "gl", &["1.0.0", "1.1.0"]);
     let app = single(&w, &url, ">=1.0.0, <2.0.0");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 範囲を lock の版 (1.1.0) の外へ動かす。
     make_pkg(&app, "app", "0.1.0", true, &format!("gl = {}\n", gitdep(&url, "=1.0.0")), &[("src/app.ksnl", APP_SRC)]);
     let o = w.ksn(&["check"], &app);
@@ -262,7 +264,7 @@ fn a_manifest_the_lock_no_longer_satisfies_fails_offline_and_asks_for_update() {
     assert_eq!(o.status.code(), Some(1), "{}", text);
     assert!(text.contains("E9010") && text.contains("ksn update"), "{}", text);
     // update で直る。
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(lock_version(&app, "gl"), "1.0.0");
     assert_eq!(w.ksn(&["check"], &app).status.code(), Some(0));
 }

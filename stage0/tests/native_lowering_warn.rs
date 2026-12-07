@@ -2,6 +2,8 @@
 
 #![allow(dead_code, unused_imports)]
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 
 use common::{run, run_with_env, text, Tmp};
@@ -320,7 +322,7 @@ fn d3_forms_in_a_dependency_are_not_errors() {
     std::fs::write(root.join("app/src/t.ksnl"), "fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    let _n = d3dep.f(None)\n    Ok(())\nend t.main\n").unwrap();
     let app = Tmp(root.join("app"));
     let _ = run(&["fmt"], &app.0);
-    let _ = run(&["update"], &app.0);
+    let _ = first::update(&|a: &[&str]| run(a, &app.0));
     let (rc, out) = d3_run(&["check", "--json"], &app, &[]);
     std::mem::forget(app);
     assert_eq!(rc, Some(0), "{}", out);

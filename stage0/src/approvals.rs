@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::lockapi::{compare, lock_marks, read_api};
+use crate::lockapi::{compare, lock_marks, read_api, read_terms};
 use crate::policy::Trusted;
 use crate::project::Package;
 
@@ -267,6 +267,18 @@ pub fn gate(rec: Option<&Record>, name: &str, lock: &HashMap<String, toml::Value
         (Some(_), None) => out.push(format!("{}: kasane.lock lost the recorded api of the dependency", name)),
         _ => {}
     }
+    // L7: 停止の印も記録と比べる (lock の `term` を書き換えた total → may_diverge と、lock の api に残る関数の印の欠けは門)。
+    if let (Some(e), Some(l)) = (r, lock.get(name)) {
+        let (rt, lt) = (read_terms(&e.lock), read_terms(l));
+        let api = read_api(l).map(|a| a.0).unwrap_or_default();
+        for (f, t) in &rt {
+            match lt.get(f) {
+                None if api.iter().any(|(k, _)| k == f) => out.push(format!("{}: kasane.lock lost the recorded term of {}", name, f)),
+                Some(x) if t == "total" && x != "total" => out.push(format!("{}: {} may diverge in kasane.lock but the record has total (G13)", name, f)),
+                _ => {}
+            }
+        }
+    }
     for (item, h) in trusted.get(name).into_iter().flatten() {
         if let Some(h) = h {
             if r.and_then(|e| e.trusted.get(item)) != Some(h) {
@@ -378,5 +390,20 @@ mod tests {
         assert!(g.iter().any(|m| m.contains("full power (unsafe)")), "{:?}", g);
         assert!(gate(None, "dep", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
         assert!(gate(Some(&rec), "dep2", &lock(&narrow), &Trusted::new()).iter().any(|m| m.contains("not in the approval record")));
+    }
+
+    /// L7: 停止の印も記録と比べる。lock の `term` を total から may_diverge に書き換えた・消したものは門に掛かり、逆向きは掛からない。
+    #[test]
+    fn g4_gate_compares_the_terms() {
+        let with = |t: &str| entry(&format!("[[api]]\nfqn = \"dep.f\"\nsig = \"fn dep.f() -> () uses [] panics never pub\"\n{}", t));
+        let rec = |e: &toml::Value| Record { root: "/p".into(), deps: [("dep".to_string(), Entry { lock: e.clone(), trusted: BTreeMap::new() })].into() };
+        let lock = |e: &toml::Value| -> HashMap<String, toml::Value> { [("dep".to_string(), e.clone())].into() };
+        let (total, div, none) = (with("term = \"total\"\n"), with("term = \"may_diverge\"\n"), with(""));
+        assert!(gate(Some(&rec(&total)), "dep", &lock(&total), &Trusted::new()).is_empty());
+        assert!(gate(Some(&rec(&div)), "dep", &lock(&total), &Trusted::new()).is_empty());
+        let g = gate(Some(&rec(&total)), "dep", &lock(&div), &Trusted::new());
+        assert!(g.len() == 1 && g[0].contains("dep.f may diverge"), "{:?}", g);
+        let g = gate(Some(&rec(&div)), "dep", &lock(&none), &Trusted::new());
+        assert!(g.len() == 1 && g[0].contains("lost the recorded term of dep.f"), "{:?}", g);
     }
 }

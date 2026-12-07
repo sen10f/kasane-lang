@@ -3,6 +3,8 @@
 //! ワークツリーの bare リポジトリへ `git` の `insteadOf` で向ける（ネットワークには出ない）。
 //! パッケージは `ksn publish` で索引に出版する。
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 #[path = "common/lock_token.rs"]
 mod lock_token;
@@ -200,7 +202,7 @@ fn make_pkg_deps(w: &Work, dir: &str, version: &str, src: &str, deps: &str) -> P
     let o = Command::new(exe()).arg("fmt").current_dir(&pkg).output().expect("spawn ksn");
     assert!(o.status.success(), "pkg fmt failed: {}", text(&o.stderr));
     if !deps.is_empty() {
-        let o = Command::new(exe()).arg("update").current_dir(&pkg).output().expect("spawn ksn");
+        let o = first::update(&|a: &[&str]| Command::new(exe()).args(a).current_dir(&pkg).output().expect("spawn ksn"));
         assert!(o.status.success(), "pkg update failed: {}", all(&o));
     }
     git(&pkg, &["init", "--quiet", "-b", "main"]);
@@ -309,14 +311,14 @@ fn lock_text(w: &Work) -> String {
 }
 
 #[test]
-fn resolve_writes_lock_v3_with_registry_keys_and_offline_check_passes() {
+fn resolve_writes_lock_v4_with_registry_keys_and_offline_check_passes() {
     let w = Work::new("resolve");
     make_registry(&w, "foo", "[]");
     let pkg = make_pkg(&w, "pkg-100", "1.0.0");
     let out = publish(&pkg, "1.0.0", &w);
     assert!(out.status.success(), "publish failed: {}", all(&out));
     write_app(&w, ">=1.0.0, <2.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update failed: {}", all(&out));
     assert!(
         all(&out).contains("ksn update: foo (なし) -> 1.0.0"),
@@ -324,7 +326,7 @@ fn resolve_writes_lock_v3_with_registry_keys_and_offline_check_passes() {
         all(&out)
     );
     let lock = lock_text(&w);
-    assert!(lock.contains("version = 3"), "{}", lock);
+    assert!(lock.starts_with("version = 4\n"), "{}", lock);
     assert!(
         lock.contains("source = \"registry+https://example.org/registry.git#"),
         "{}",
@@ -352,7 +354,7 @@ fn update_picks_highest_satisfying_version_and_named_update_moves_only_it() {
     let out = publish(&pkg2, "2.0.0", &w);
     assert!(out.status.success(), "publish 2.0.0 failed: {}", all(&out));
     write_app(&w, ">=1.0.0, <4.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update failed: {}", all(&out));
     assert!(lock_text(&w).contains("version = \"2.0.0\""), "{}", lock_text(&w));
     // 3.0.0 を出版し、`update foo` で foo だけを 3.0.0 に動かす。
@@ -383,7 +385,7 @@ fn yanked_version_is_excluded_on_update() {
     let out = yank(&w, "foo", "2.0.0");
     assert!(out.status.success(), "yank failed: {}", all(&out));
     write_app(&w, ">=1.0.0, <3.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update after yank failed: {}", all(&out));
     assert!(lock_text(&w).contains("version = \"1.0.0\""), "{}", lock_text(&w));
     assert_eq!(w.ksn(&["check"], &w.app()).status.code(), Some(0));
@@ -400,13 +402,13 @@ fn pinned_yanked_lock_is_kept_on_update() {
     let out = publish(&pkg2, "2.0.0", &w);
     assert!(out.status.success(), "publish 2.0.0 failed: {}", all(&out));
     write_app(&w, ">=1.0.0, <3.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update failed: {}", all(&out));
     assert!(lock_text(&w).contains("version = \"2.0.0\""), "{}", lock_text(&w));
     let out = yank(&w, "foo", "2.0.0");
     assert!(out.status.success(), "yank failed: {}", all(&out));
     // lock が 2.0.0 を固定しているので、yanked 版でも解決から外れず 2.0.0 のまま。
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update after yank failed: {}", all(&out));
     assert!(
         all(&out).contains("ksn update: foo 2.0.0 -> 2.0.0"),
@@ -429,7 +431,7 @@ fn hash_mismatch_is_e9022() {
     );
     make_registry(&w, "foo", &body);
     write_app(&w, ">=1.0.0, <2.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_ne!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("E9022"), "{}", all(&out));
     assert!(all(&out).contains("hash mismatch"), "{}", all(&out));
@@ -458,7 +460,7 @@ end foo.f
     let pkg2 = make_pkg_src(&w, "pkg-110", "1.1.0", &format!("{}
 {}", PKG_SRC, wide));
     write_app(&w, ">=1.0.0, <1.1.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_eq!(out.status.code(), Some(0), "update failed: {}", all(&out));
     assert!(lock_text(&w).contains("fqn = \"foo.f\""), "{}", lock_text(&w));
     assert_eq!(w.ksn(&["check"], &w.app()).status.code(), Some(0), "{}", all(&w.ksn(&["check"], &w.app())));
@@ -492,7 +494,7 @@ fn registry_dependency_with_a_path_dependency_is_e9013() {
     // 手で索引に載せられても、利用者の側で読まない。
     add_index_entry(&pkg, "1.0.0", &w);
     write_app(&w, ">=1.0.0, <2.0.0");
-    let out = w.ksn(&["update"], &w.app());
+    let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
     assert_ne!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("E9013"), "{}", all(&out));
 }
@@ -516,7 +518,7 @@ fn registry_dependency_with_a_local_git_dependency_is_e9013() {
         git(&w.dir, &["clone", "--quiet", "--bare", pkg.to_str().unwrap(), bare.to_str().unwrap()]);
         add_index_entry(&pkg, "1.0.0", &w);
         write_app(&w, ">=1.0.0, <2.0.0");
-        let out = w.ksn(&["update"], &w.app());
+        let out = first::update(&|a: &[&str]| w.ksn(a, &w.app()));
         assert_ne!(out.status.code(), Some(0), "{url}: {}", all(&out));
         assert!(all(&out).contains("E9013"), "{url}: {}", all(&out));
     }

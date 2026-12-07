@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "dep"
 source = "path+../dep"
 hash = "sha256:07d23e94925569b850847c65bc79aa8ddd298822194587d3e794b6d555a46d92"
 deps = []
-unsafe_modules = ["dep"]
+trusted = { unsafe = { modules = ["dep"] } }
 [[package.api]]
 fqn = "dep.helper"
 sig = "fn dep.helper() -> u32 uses [] panics never pub"

@@ -1,0 +1,352 @@
+//! `kasane.lock` 版 4 (信頼の変換 3.5、段 2b の L1): 版 4 の書式と正規形、unsafe のモジュール名の `trusted` への移動、
+//! 段 3 の予約の鍵、版 1〜3 の lock の E9048 と `ksn lock --upgrade`。依存は path だけ (git を使わない)。
+
+#[path = "common/first.rs"]
+mod first;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+struct Fx {
+    dir: PathBuf,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        scratch::remove(&self.dir);
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn all(o: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).replace("\r\n", "\n")
+}
+
+const PL: &str = "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+
+/// 根 `app` と path の依存 `pl` (`unsafe` が真なら `[unsafe] modules = ["pl"]`)。`ksn update` で lock を書く。
+fn setup(name: &str, unsafe_mod: bool) -> Fx {
+    setup_with(name, unsafe_mod, PL)
+}
+
+fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("ksn_lockv4_{}_{}_{}", std::process::id(), name, n));
+    let _ = fs::remove_dir_all(&dir);
+    let f = Fx { dir };
+    let un = if unsafe_mod { "\n[unsafe]\nmodules = [\"pl\"]\n" } else { "" };
+    write(&f.pl().join("kasane.toml"), &format!("[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n", un));
+    write(&f.pl().join("src/pl.ksnl"), pl_src);
+    write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\npl = { path = \"../pl\" }\n");
+    write(&f.app().join("kasane.lock"), "version = 1\n");
+    write(&f.app().join("src/app.ksnl"), APP);
+    let o = first::update(&|a: &[&str]| f.ksn(a));
+    assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
+    f
+}
+
+impl Fx {
+    fn app(&self) -> PathBuf {
+        self.dir.join("app")
+    }
+    fn pl(&self) -> PathBuf {
+        self.dir.join("pl")
+    }
+    fn ksn(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(self.app()).env("KSN_CACHE_DIR", self.dir.join("cache")).output().expect("spawn ksn")
+    }
+    fn lock(&self) -> String {
+        fs::read_to_string(self.app().join("kasane.lock")).unwrap()
+    }
+    fn set_lock(&self, text: &str) {
+        write(&self.app().join("kasane.lock"), text);
+    }
+    fn check(&self) -> Output {
+        self.ksn(&["check"])
+    }
+}
+
+#[test]
+fn version_4_lock_is_canonical_fixpoint() {
+    let f = setup("canon", false);
+    let lock = f.lock();
+    assert!(lock.starts_with("version = 4\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:"), "{}", lock);
+    assert!(lock.contains("deps = []\ntrusted = {}\n[[package.api]]\nfqn = \"pl.one\"\n"), "{}", lock);
+    assert!(!lock.contains("unsafe_modules"), "{}", lock);
+    // check は lock の正規形も見る (E0020)。ksn fmt も変えない。update をもう一度打っても同じ。
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock);
+    assert_eq!(first::update(&|a: &[&str]| f.ksn(a)).status.code(), Some(0));
+    assert_eq!(f.lock(), lock, "update is stable");
+    // 新しいパッケージの lock も版 4。
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["new", "fresh"]).current_dir(&f.dir).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert_eq!(fs::read_to_string(f.dir.join("fresh/kasane.lock")).unwrap(), "version = 4\n");
+}
+
+/// unsafe のモジュール名は版 4 では `trusted` の `unsafe` の項目の `modules` に書く (`unsafe_modules` は無い)。
+#[test]
+fn trusted_unsafe_modules_are_written() {
+    let f = setup("trusted", true);
+    let lock = f.lock();
+    assert!(lock.contains("deps = []\ntrusted = { unsafe = { modules = [\"pl\"] } }\n"), "{}", lock);
+    assert!(!lock.contains("unsafe_modules"), "{}", lock);
+    // 記録のモジュールより増えたら今どおり E9060 (記録は trusted から読む)。
+    f.set_lock(&lock.replace("trusted = { unsafe = { modules = [\"pl\"] } }", "trusted = {}"));
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    assert!(d.contains("E9060") && d.contains("pl"), "{}", d);
+    // 版 4 のまま正規形の lock に戻せば記録と一致する。
+    f.set_lock(&lock);
+    assert!(!all(&f.ksn(&["lock", "--diff"])).contains("E9060"), "{}", all(&f.ksn(&["lock", "--diff"])));
+}
+
+#[test]
+fn version_3_lock_stops_with_upgrade_hint() {
+    let f = setup("v3", false);
+    let v4 = f.lock();
+    let v3 = v4.replacen("version = 4", "version = 3", 1).replace("trusted = {}", "unsafe_modules = []");
+    f.set_lock(&v3);
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("ksn lock --upgrade"), "{}", all(&o));
+    // update と --accept も版 1〜3 の lock を書かない。--diff は読むだけなので通る。
+    for args in [&["update"][..], &["lock", "--accept", "pl"][..]] {
+        let o = f.ksn(args);
+        assert_eq!(o.status.code(), Some(2), "{:?}: {}", args, all(&o));
+        assert!(all(&o).contains("E9048"), "{:?}: {}", args, all(&o));
+        assert_eq!(f.lock(), v3, "{:?} must not write the lock", args);
+    }
+    assert_eq!(f.ksn(&["lock", "--diff"]).status.code(), Some(0), "{}", all(&f.ksn(&["lock", "--diff"])));
+    let o = f.ksn(&["explain", "E9048"]);
+    assert!(all(&o).contains("ksn lock --upgrade"), "{}", all(&o));
+    // --upgrade は記録を保って形だけ移す (版 4 で update が書くものと同じ)。
+    let o = f.ksn(&["lock", "--upgrade"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert_eq!(f.lock(), v4);
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // `[[package]]` の無い版 1〜3 の lock は移す記録が無いので止めない (依存の無いパッケージ)。
+    let g = setup("v1_empty", false);
+    write(&g.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\n");
+    write(&g.app().join("src/app.ksnl"), "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend app.main\n");
+    for v in ["version = 1\n", "version = 2\n", "version = 3\n"] {
+        g.set_lock(v);
+        assert_eq!(g.check().status.code(), Some(0), "{}: {}", v, all(&g.check()));
+    }
+}
+
+#[test]
+fn version_1_and_2_locks_are_upgraded_through_the_gate() {
+    let f = setup("v12", false);
+    let v4 = f.lock();
+    // 版 2: 記録 (api・unsafe_modules) を保って版 4 に移す。記録と今が違えば、upgrade は承認せず check が止める。
+    let v2 = v4.replacen("version = 4", "version = 2", 1).replace("trusted = {}", "unsafe_modules = []");
+    f.set_lock(&v2.replace("fn pl.one() -> u32 uses [] panics never pub", "fn pl.one() -> u64 uses [] panics never pub"));
+    assert!(all(&f.check()).contains("E9048"));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(f.lock().starts_with("version = 4\n") && f.lock().contains("-> u64"), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9061"), "{}", all(&o));
+    f.set_lock(&v2);
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert_eq!(f.lock(), v4);
+    // 版 1 (記録なし): upgrade は記録を作らず、check が「記録なし」で止め、人が --diff を見て --accept する (決定 7)。
+    let v1: String = v4.lines().take_while(|l| !l.starts_with("trusted")).map(|l| format!("{}\n", l)).collect::<String>().replacen("version = 4", "version = 1", 1);
+    f.set_lock(&v1);
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9048"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(f.lock().starts_with("version = 4\n") && !f.lock().contains("[[package.api]]"), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("no recorded api"), "{}", all(&o));
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    assert!(d.contains("no recorded api"), "{}", d);
+    // 初めての記録は門に掛かる (L8・決定 24): 名前だけは拒み、トークンで承認する。
+    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(2));
+    let at = d.find("ksn lock --accept pl@").expect("token") + "ksn lock --accept ".len();
+    assert_eq!(f.ksn(&["lock", "--accept", &d[at..at + 11]]).status.code(), Some(0));
+    assert_eq!(f.lock(), v4);
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
+
+#[test]
+fn unknown_key_in_v4_is_e9007() {
+    let f = setup("unknown", false);
+    let v4 = f.lock();
+    for (bad, want) in [
+        (v4.replace("trusted = {}", "unsafe_modules = []"), "trusted = { unsafe = { modules"),
+        (v4.replace("trusted = {}", "trusted = {}\nextra = 1"), "unknown key extra"),
+        (v4.replace("fqn = \"pl.one\"", "fqn = \"pl.one\"\nwho = \"me\""), "unknown key who"),
+        (v4.replacen("version = 4\n", "version = 4\nbuild = \"x\"\n", 1), "unknown key build"),
+    ] {
+        f.set_lock(&bad);
+        let o = f.check();
+        assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+        assert!(all(&o).contains("E9007") && all(&o).contains(want), "{}: {}", want, all(&o));
+    }
+    // 版 4 の鍵は版 1〜3 では知らない鍵。
+    f.set_lock("version = 3\nksn = \"x\"\n");
+    assert!(all(&f.check()).contains("E9007"), "{}", all(&f.check()));
+    // 型の外れ。
+    f.set_lock(&v4.replace("trusted = {}", "trusted = 1"));
+    assert!(all(&f.check()).contains("trusted of pl must be a table"), "{}", all(&f.check()));
+}
+
+/// 段 3 の鍵 (`ruleset`・`panic_points`・`props`・`api.kir`) と段 2b の後の作業で書き始める鍵は、書かれていれば受ける。
+/// 省いたことと空 (`props = []`) は区別したまま正規形に残る。
+#[test]
+fn reserved_stage3_keys_are_accepted() {
+    let f = setup("reserved", false);
+    let v4 = f.lock();
+    let full = v4
+        .replacen("version = 4\n", "version = 4\nksn = \"b1\"\nstdlib = \"sha256:00\"\neffect_table = 1\nruleset = \"r1\"\n", 1)
+        .replace(
+            "trusted = {}\n",
+            "trusted = {}\nfull_power = []\neffects = [\"alloc\"]\nallow_expand = {}\nexterns = []\nunsafe_blocks = []\npanic_points = 0\nprops = []\n",
+        )
+        .replace("term = \"total\"\n", "term = \"total\"\nkir = \"sha256:00\"\n");
+    assert!(full.contains("term = \"total\"\nkir = "), "{}", full);
+    f.set_lock(&full);
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
+    assert_eq!(f.lock(), full, "fmt keeps the reserved keys and their empty values");
+    // 並びが違えば E0020 (正規形は信頼の変換 3.5 の表の順)。
+    f.set_lock(&full.replace("ksn = \"b1\"\nstdlib = \"sha256:00\"\n", "stdlib = \"sha256:00\"\nksn = \"b1\"\n"));
+    assert!(all(&f.check()).contains("E0020"), "{}", all(&f.check()));
+}
+
+/// L7 (G13): 単相化の後の KIR の支配の検査による停止の判定。再帰・相互再帰・while・loop・recv (待つ操作) は may_diverge、
+/// range と Vec の for は total (dyn・extern・join は kir_term.rs の単体の試験)。隠しの `KSN_TERM_STATS` の行で見る。
+#[test]
+fn term_marks_by_construct() {
+    let f = setup("term_kinds", false);
+    let src = "fn t.down(n: u64) -> u64 uses [] panics never\n    let mut i = n\n    while i > 0u64 {\n        i = i.wrapping_sub(1u64)\n    }\n    i\nend t.down\n\n\
+fn t.even(n: u64) -> bool uses [] panics never stack 4096\n    if n == 0u64 {\n        true\n    } else {\n        t.odd(n.wrapping_sub(1u64))\n    }\nend t.even\n\n\
+fn t.fact(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        1u64\n    } else {\n        n.wrapping_mul(t.fact(n.wrapping_sub(1u64)))\n    }\nend t.fact\n\n\
+fn t.main() -> () uses [] panics never\n    core.mem.drop(t.sum_range(3u64))\nend t.main\n\n\
+fn t.odd(n: u64) -> bool uses [] panics never stack 4096\n    if n == 0u64 {\n        false\n    } else {\n        t.even(n.wrapping_sub(1u64))\n    }\nend t.odd\n\n\
+fn t.recv_one() -> u32 uses [alloc, thread] panics never\n    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)\n    match made {\n        Ok((tx, rx)) => {\n            core.mem.drop(tx.send(5u32))\n            match rx.recv() {\n                Ok(n) => n\n                Err(_) => 0u32\n            }\n        }\n        Err(_) => 0u32\n    }\nend t.recv_one\n\n\
+fn t.spin() -> u64 uses [] panics never\n    let mut i = 0u64\n    loop {\n        i = i.wrapping_add(1u64)\n        if i > 10u64 {\n            break\n        }\n    }\n    i\nend t.spin\n\n\
+fn t.sum_range(n: u64) -> u64 uses [] panics never\n    let mut s = 0u64\n    for i in core.iter.range(0u64, n) {\n        s = s.wrapping_add(i)\n    }\n    s\nend t.sum_range\n\n\
+fn t.sum_vec(v: std.vec.Vec<u64>) -> u64 uses [] panics never\n    let mut s = 0u64\n    for x in v {\n        s = s.wrapping_add(x)\n    }\n    s\nend t.sum_vec\n";
+    let d = f.dir.join("t");
+    write(&d.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n");
+    write(&d.join("kasane.lock"), "version = 4\n");
+    write(&d.join("src/t.ksnl"), src);
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).arg("check").current_dir(&d).env("KSN_TERM_STATS", "1").env("KSN_CHECK_CACHE", "0").env("KSN_CACHE_DIR", f.dir.join("cache")).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    let term = |k: &str| err.lines().find_map(|l| l.split('\t').collect::<Vec<_>>().get(2..4).filter(|v| v[0] == k).map(|v| v[1].to_string())).unwrap_or_else(|| panic!("{}: {}", k, err));
+    for k in ["t.down", "t.spin", "t.fact", "t.even", "t.odd", "t.recv_one"] {
+        assert_ne!(term(k), "total", "{}", k);
+    }
+    assert_eq!(term("t.down"), "loop");
+    assert_eq!(term("t.fact"), "recursion");
+    assert!(term("t.even").contains("recursion") && term("t.recv_one").contains("wait"), "{}", err);
+    for k in ["t.sum_range", "t.sum_vec", "t.main"] {
+        assert_eq!(term(k), "total", "{}", k);
+    }
+}
+
+/// L7 (2.13 の規則 3): dyn のメソッドの呼び出しは、依存の中に impl が無くても (呼び先は根が足しうる) may_diverge。
+#[test]
+fn lock_term_dyn_call_may_diverge() {
+    let src = "trait pl.Run pub\n    fn go(self: &Self) -> u64 uses [] panics never\nend pl.Run\n\nfn pl.call(r: &std.boxed.Box<dyn pl.Run + 'static>) -> u64 uses [] panics never pub\n    r.go()\nend pl.call\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
+    let f = setup_with("term_dyn", false, src);
+    let lock = f.lock();
+    assert!(lock.contains("fqn = \"pl.call\"\nsig = \"fn pl.call(r: &std.boxed.Box<dyn pl.Run + 'static>) -> u64 uses [] panics never pub\"\nterm = \"may_diverge\"\n"), "{}", lock);
+    assert!(lock.contains("fqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\n"), "{}", lock);
+}
+
+const PL_TERM: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut s = 0u64\n    for i in core.iter.range(0u64, n) {\n        s = s.wrapping_add(i)\n    }\n    s\nend pl.f\n\nfn pl.id[T](x: T) -> T uses [] panics never pub\n    x\nend pl.id\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
+const PL_F_WHILE: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut i = n\n    while i > 0u64 {\n        i = i.wrapping_sub(1u64)\n    }\n    i\nend pl.f\n";
+
+/// L7: lock の `[[package.api]] term` は総称でない pub の関数だけに書き、依存の total → may_diverge は E9060 (トークンの門)、
+/// may_diverge → total は E9062 (名前で通る)。印の無い記録は E9048 で、依存が変わっていなければ `--upgrade` が埋める。
+#[test]
+fn lock_term_two_directions() {
+    let f = setup_with("term_lock", false, PL_TERM);
+    let lock = f.lock();
+    assert!(lock.contains("fqn = \"pl.f\"\nsig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\nterm = \"total\"\n"), "{}", lock);
+    assert!(lock.contains("fqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\n"), "{}", lock);
+    assert!(lock.contains("fqn = \"pl.id\"") && !lock.contains("pl.id[T](x: T) -> T uses [] panics never pub\"\nterm"), "総称の関数は載せない: {}", lock);
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // total → may_diverge: 本体だけを while に替える (署名は同じ)。hash の記録を update で直すと E9060 が残る。
+    let set_f = |body: &str| {
+        let src = PL_TERM.split("\n\nfn pl.id").nth(1).map(|rest| format!("{}\n\nfn pl.id{}", body.trim_end(), rest)).unwrap();
+        write(&f.pl().join("src/pl.ksnl"), &src);
+        assert_eq!(first::update(&|a: &[&str]| f.ksn(a)).status.code(), Some(0));
+    };
+    set_f(PL_F_WHILE);
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9060") && all(&o).contains("pl.f may now diverge"), "{}", all(&o));
+    let o = f.ksn(&["lock", "--accept", "pl"]);
+    assert_eq!(o.status.code(), Some(2), "the widening needs the token: {}", all(&o));
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    let t = d.lines().find_map(|l| l.split('`').find(|s| s.starts_with("ksn lock --accept pl@")).map(|s| s["ksn lock --accept ".len()..].to_string())).unwrap_or_else(|| panic!("no token:\n{}", d));
+    assert_eq!(f.ksn(&["lock", "--accept", &t]).status.code(), Some(0));
+    assert!(f.lock().contains("fqn = \"pl.f\"\nsig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\nterm = \"may_diverge\"\n"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // may_diverge → total は狭まり (E9062、名前で通る)。
+    set_f(PL_TERM.split("\n\nfn pl.id").next().unwrap());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9062") && all(&o).contains("pl.f is now total") && !all(&o).contains("E9060"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock);
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 印の無い記録 (L7 より前の版 4) は E9048 で止まり、依存が変わっていなければ --upgrade が今の印で埋める。
+    f.set_lock(&lock.lines().filter(|l| !l.starts_with("term = ")).map(|l| format!("{}\n", l)).collect::<String>());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("records no term"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock);
+    // 1 関数ぶんの印の欠けと、total・may_diverge でない値も黙って通さない。
+    f.set_lock(&lock.replacen("sig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\nterm = \"total\"\n", "sig = \"fn pl.f(n: u64) -> u64 uses [] panics never pub\"\n", 1));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("no valid term") && all(&o).contains("pl.f"), "{}", all(&o));
+    f.set_lock(&lock.replacen("term = \"total\"", "term = \"forever\"", 1));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("forever"), "{}", all(&o));
+    // 印の無い記録のまま依存が変わったら、update は hash を進めず (E9048)、--upgrade は埋めず、名前だけの承認も拒む (トークンの門だけ)。
+    let unmarked: String = lock.lines().filter(|l| !l.starts_with("term = ")).map(|l| format!("{}\n", l)).collect();
+    f.set_lock(&unmarked);
+    let rest = PL_TERM.split("\n\nfn pl.id").nth(1).unwrap();
+    write(&f.pl().join("src/pl.ksnl"), &format!("{}\n\nfn pl.id{}", PL_F_WHILE.trim_end(), rest));
+    let o = f.ksn(&["update"]);
+    assert_eq!(o.status.code(), Some(2), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("ksn lock --diff"), "{}", all(&o));
+    assert_eq!(f.lock(), unmarked);
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(!f.lock().contains("term = "), "{}", f.lock());
+    for args in [&["lock", "--accept", "pl"][..], &["lock", "--accept", "--all"][..]] {
+        assert_eq!(f.ksn(args).status.code(), Some(2), "{:?}", args);
+        assert!(!f.lock().contains("term = "), "{:?}: {}", args, f.lock());
+    }
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    assert!(d.contains("E9048") && d.contains("this token is required"), "{}", d);
+    let t = d.lines().find_map(|l| l.split('`').find(|s| s.starts_with("ksn lock --accept pl@")).map(|s| s["ksn lock --accept ".len()..].to_string())).unwrap();
+    assert_eq!(f.ksn(&["lock", "--accept", &t]).status.code(), Some(0));
+    assert!(f.lock().contains("term = \"may_diverge\""), "{}", f.lock());
+    assert_eq!(f.ksn(&["update"]).status.code(), Some(0), "{}", all(&f.ksn(&["update"])));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}

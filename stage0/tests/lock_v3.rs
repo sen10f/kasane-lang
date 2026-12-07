@@ -1,6 +1,8 @@
 //! `kasane.lock` 版 3: `source` は解決後の commit、`version`/`hash`/`deps` を記録、
 //! `ksn lock --accept / --diff / --upgrade`。ネットワークには出ない (一時のローカルの git リポジトリ)。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/lock_token.rs"]
@@ -90,7 +92,7 @@ fn setup(name: &str) -> Fx {
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
     write(&app.join("src/app.ksnl"), APP);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
     Fx { w, app, repo, url }
@@ -116,94 +118,103 @@ impl Fx {
     }
 }
 
-/// 版 3: `ksn update` は `version = 3` と git 依存の `version` を書く。
+/// 版 4 (版 3 から): `ksn update` は `version = 4` と git 依存の `version` を書く。
 #[test]
-fn update_writes_version_3_with_the_public_headers() {
+fn update_writes_version_4_with_the_public_headers() {
     let f = setup("record");
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n"), "{}", lock);
+    assert!(lock.starts_with("version = 4\n"), "{}", lock);
     // git 依存には `version` (package.version) と `hash` が記録される。
     assert!(lock.contains("version = \"0.1.0\"\n"), "{}", lock);
     assert!(lock.contains("hash = \"sha256:"), "{}", lock);
     assert!(lock.contains("[[package.api]]") && lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let first = lock.clone();
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     assert_eq!(f.lock(), first, "update is stable");
 }
 
-/// 版 3 のロックは `ksn fmt` の正規形 (fixpoint)。
+/// `ksn update` が書く版 4 のロック (git 依存の `version` を含む) は `ksn fmt` の正規形 (fixpoint)。
 #[test]
-fn version_3_lock_is_canonical_fixpoint() {
+fn written_lock_is_canonical_fixpoint() {
     let f = setup("canon");
     let lock = f.lock();
     let o = f.w.ksn(&["fmt", "--check"], &f.app);
     assert_eq!(o.status.code(), Some(0), "lock is not canonical: {}", all(&o));
 }
 
-/// 版 1 のロックは、git 依存があるとき止まる (S4。版 3 から落として承認の関門を外せない)。
+/// 版 1 のロックは、git 依存があるとき止まる (S4。版 4 から落として承認の関門を外せない。L1 から E9048)。
 #[test]
 fn version_1_locks_with_a_git_dependency_are_rejected() {
     let f = setup("v1read");
     let v1: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .filter(|l| !l.starts_with("version = \""))
         .map(|l| format!("{}\n", l))
         .collect::<String>()
-        .replacen("version = 3", "version = 1", 1);
+        .replacen("version = 4", "version = 1", 1);
     write(&f.app.join("kasane.lock"), &v1);
     // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4)。
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
-    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("version 1"), "{}", all(&o));
 }
 
-/// 版 2 のロックは読める。
+/// 版 2 のロックは読める (記録を保ったまま `--upgrade` が版 4 に移す)。読めても check は E9048 で止める (決定 7)。
 #[test]
-fn version_2_locks_are_read() {
+fn version_2_locks_are_read_and_upgraded() {
     let f = setup("v2read");
-    let v2: String = f.lock()
+    let v4 = f.lock();
+    let v2: String = v4
         .lines()
-        .filter(|l| !l.starts_with("unsafe_modules = "))
+        .map(|l| if l == "trusted = {}" { "unsafe_modules = []" } else { l })
         .filter(|l| !l.starts_with("version = \""))
         .map(|l| format!("{}\n", l))
         .collect::<String>()
-        .replacen("version = 3\n", "version = 2\n", 1);
+        .replacen("version = 4\n", "version = 2\n", 1);
     write(&f.app.join("kasane.lock"), &v2);
+    assert!(all(&f.check()).contains("E9048"), "{}", all(&f.check()));
+    assert_eq!(f.w.ksn(&["lock", "--upgrade"], &f.app).status.code(), Some(0));
+    assert_eq!(f.lock(), v4);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
-/// 版 1 のロックを `--upgrade` で版 3 に上げる。
+/// 版 1 のロックを `--upgrade` で版 4 に上げる。記録の無い依存には記録を作らず、承認の門 (`--diff` と `--accept`) を通す。
 #[test]
-fn version_1_locks_are_upgraded_to_version_3() {
+fn version_1_locks_are_upgraded_to_version_4_through_the_gate() {
     let f = setup("upgrade");
     let v1: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .filter(|l| !l.starts_with("version = \""))
         .map(|l| format!("{}\n", l))
         .collect::<String>()
-        .replacen("version = 3", "version = 1", 1);
+        .replacen("version = 4", "version = 1", 1);
     write(&f.app.join("kasane.lock"), &v1);
-    // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4)。
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
-    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("version 1"), "{}", all(&o));
     let o = f.w.ksn(&["lock", "--upgrade"], &f.app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n") && lock.contains("fqn = \"gl.double\""), "{}", lock);
+    assert!(lock.starts_with("version = 4\n") && !lock.contains("fqn = \"gl.double\""), "{}", lock);
+    assert!(all(&f.check()).contains("no recorded api"), "{}", all(&f.check()));
+    // 初めての記録は門に掛かる (L8・決定 24)。
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(2));
+    let t = lock_token::token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "gl").expect("token");
+    assert_eq!(f.w.ksn(&["lock", "--accept", &t], &f.app).status.code(), Some(0));
+    assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0));
 }
 
-/// 版 3 で `api` の記録が欠けていれば `ksn check` が止める。
+/// 版 4 で `api` の記録が欠けていれば `ksn check` が止める。
 #[test]
-fn version_3_without_api_fails() {
+fn version_4_without_api_fails() {
     let f = setup("noapi");
     let v3_no_api: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .map(|l| format!("{}\n", l))
         .collect::<String>();
     write(&f.app.join("kasane.lock"), &v3_no_api);
@@ -263,11 +274,11 @@ fn path_dependencies_are_recorded_and_compared() {
 end app.main
 ");
     make_pl_pkg(&w);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
-    assert!(lock.starts_with("version = 2
-"), "path だけの依存は版 2 のまま: {}", lock);
+    assert!(lock.starts_with("version = 4
+"), "path だけの依存も版 4: {}", lock);
     assert!(lock.contains("hash = \"sha256:") && lock.contains("fqn = \"pl.one\""), "path 依存も hash と api を記録する: {}", lock);
     let check = || w.ksn(&["check"], &app);
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
@@ -278,7 +289,7 @@ end pl.one
 ");
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("ksn update"), "{}", out);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
     write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
@@ -287,7 +298,7 @@ end pl.one
     1u32
 end pl.one
 ");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let o = check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9060") && all(&o).contains("pl.one"), "{}", all(&o));
@@ -311,7 +322,7 @@ fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
     write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    pm.two()\nend pl.one\n");
     write(&w.path("pm/kasane.toml"), &manifest("pm", false, ""));
     write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    2u32\nend pm.two\n");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert!(lock.contains("name = \"pm\"") && lock.contains("fqn = \"pm.two\""), "推移的な path の依存も記録する: {}", lock);
     let check = || w.ksn(&["check"], &app);
@@ -320,13 +331,13 @@ fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
     write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    3u32\nend pm.two\n");
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("hash mismatch for pm"), "{}", out);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 版 1 に落とした lock (path の依存だけ) は拒む。
-    let v1 = fs::read_to_string(app.join("kasane.lock")).unwrap().replacen("version = 2", "version = 1", 1);
+    let v1 = fs::read_to_string(app.join("kasane.lock")).unwrap().replacen("version = 4", "version = 1", 1);
     write(&app.join("kasane.lock"), &v1);
     let o = check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
-    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("version 1"), "{}", all(&o));
 }
 
 /// `ksn lock --accept` は差分 token なしでは受け付けない (E906x 門)。
