@@ -2045,6 +2045,7 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             crate::kir_term::stats_hidden(prog.as_ref(), &user);
+            crate::kir_term::depth_stats_hidden(prog.as_ref(), &user, l.pkg.entry().as_deref());
             let d3 = crate::rule1b::rule_on("d3");
             let pre_fatal = rep.items.iter().any(|i| i.fatal && i.code != "E0020");
             if native && !d3 {

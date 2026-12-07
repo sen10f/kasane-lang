@@ -32,6 +32,42 @@ pub fn stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
     }
 }
 
+/// 隠しの計測 `KSN_DEPTH_STATS=1` (G12 の (d)、設計_信頼の変換.md 2.12): 根 (入口・試験・spawn の本体 `ksn.thr.site.*`) ごとに
+/// `DEPTH	<ファイル>	<根>	<entry|test|spawn>	<D|unbounded:理由,…>` を stderr に出す (tests/depth_stats.py が数える)。
+/// 根は VM の `ksn run`・`ksn test` と同じ下ろし (入口・全試験を根にした遅延の下ろし) で見る。下ろせなかった根は `unbounded:unlowered`。合否は変えない。
+pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize], entry: Option<&str>) {
+    if std::env::var_os("KSN_DEPTH_STATS").is_none() {
+        return;
+    }
+    let Some(p) = prog else { return };
+    use crate::kir_lower::{PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN};
+    let builtin = |c: &str| crate::vm::bc::Rt::of(c).is_some() || [PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN].contains(&c);
+    let tests: Vec<usize> = user.iter().copied().filter(|&i| p.defs[i].kw == "test" && p.defs[i].body.is_some() && !crate::project::is_stdlib_file(&p.defs[i].file)).collect();
+    let mut runs = vec![];
+    if let Some(e) = entry.and_then(|e| user.iter().find(|&&i| p.defs[i].name == e)) {
+        runs.push((crate::kir_lower::lower_program_lazy(p, user, &p.defs[*e].name), vec![(*e, "entry")]));
+    }
+    if !tests.is_empty() {
+        runs.push((crate::kir_lower::lower_tests_lazy(p, user, &tests), tests.iter().map(|&t| (t, "test")).collect()));
+    }
+    let mut sites = HashSet::new();
+    for (lo, defs) in runs {
+        let mut roots: Vec<(String, String, &str)> = defs.into_iter().map(|(i, k)| (p.defs[i].file.clone(), p.defs[i].name.clone(), k)).collect();
+        for f in lo.module.funcs.iter().filter(|f| f.key.starts_with("ksn.thr.site.") && sites.insert(f.key.clone())) {
+            roots.push((lo.lines.get(&f.key).map_or("?".into(), |l| l.file.clone()), f.key.clone(), "spawn"));
+        }
+        let keys: Vec<&str> = roots.iter().map(|r| r.1.as_str()).collect();
+        for ((file, root, kind), b) in roots.iter().zip(crate::kverify::depth::bounds(&lo.module, &keys, &builtin)) {
+            let v = match b {
+                _ if lo.module.find(root).is_none() => "unbounded:unlowered".to_string(),
+                Ok(d) => d.to_string(),
+                Err(w) => format!("unbounded:{}", w.join(",")),
+            };
+            eprintln!("DEPTH	{}	{}	{}	{}", file, root, kind, v);
+        }
+    }
+}
+
 /// L7 (2.13 の「範囲と印」): 依存パッケージごとの、総称でない pub の関数の停止の印 (`"total"` か `"may_diverge"`)。
 /// 依存の定義を根にして KIR に下ろし (呼び先だけ)、`judge` で決める。下ろせなかった関数は may_diverge (fail-closed)。
 /// 総称の関数 (型・効果・const の引数を持つもの) は載せない (インスタンスは証明書で出す)。

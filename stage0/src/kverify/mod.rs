@@ -2,3 +2,4 @@
 //! `crate::kir` だけに依存し、下ろし・型推論・TAST を参照しない (検算器が検算の対象の実装を信じないため)。
 
 pub mod callgraph;
+pub mod depth;
