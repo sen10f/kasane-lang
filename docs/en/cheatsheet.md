@@ -93,7 +93,7 @@ end app.wait_secs.test_blink
 ```
 
 This is not a summary of the specification, but a list of the forms you use when writing. Every example has been verified with `ksn check`.
-The extension is `.ksn`, and sources are `src/<module>.ksn` (module `a.b` is `src/a/b.ksn`).
+The extension is `.ksn`, and sources are `src/<module>.ksn` (module `a.b` is `src/a/b.ksn`). An old `.ksnl` left in `src/` or `tests/` is E9049, and `ksn fix` renames it to `.ksn` without changing the contents (if the module also has a `.ksn`, nothing is renamed; delete one of them. A dependency's `.ksnl` is not read).
 
 ## Shape of a definition (start with the FQN, close with `end FQN`)
 
