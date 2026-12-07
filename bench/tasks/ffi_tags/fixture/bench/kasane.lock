@@ -6,7 +6,7 @@ effect_table = 2
 [[package]]
 name = "cmix"
 source = "path+../cmix"
-hash = "sha256:751bf1d4ff4172e9989f521e6d54c0dab2a22084d034817475d079be6e709395"
+hash = "sha256:040cd448dfb8ce94bdaf0617c16ead3967b8938eeb9c8c666e6fddeb21d10122"
 deps = []
 native_libs = ["cmix"]
 trusted = { link = { hash = "sha256:4193c3377423c765cb406adb1deeda8fc2a6adb56239660b27a8ceef3c17a91e" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:0bc31e0a413e3c6d1cf475cf3b8d7b8553179c8870a5752e2e82a3954a134921", modules = ["cmix"] } }
@@ -20,4 +20,4 @@ sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "extern:cmix.c_tag"
-sig = 'extern cmix.c_tag(x: u64) -> u64 uses [] panics never link "cmix:cmix_tag"'
+sig = 'extern cmix.c_tag(x: u64) -> u64 link "cmix:cmix_tag"'

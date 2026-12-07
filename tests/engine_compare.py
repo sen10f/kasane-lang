@@ -74,8 +74,15 @@ def job(j):
         shutil.rmtree(d, ignore_errors=True)
 
 
+# 木走査で走らせられない大きさの入力。木走査はタスクごとに OS のスレッドを作るので 10 万タスクで EAGAIN になる
+# (段 2a の EF4 の移行で check が通るようになって初めて走った。小さい版は net_async_mt.rs の interp_stress_small_sum_is_exact が、
+# 大きい版の VM とネイティブの一致は vm_task_mt.rs が見る)。
+TREE_TOO_BIG = {'net_async_mt_stress.ksnl'}
+
+
 def single(g, files):
-    return [(g, os.path.basename(f), f) for f in sorted(files) if 'fn t.main' in open(f, errors='replace').read()]
+    return [(g, os.path.basename(f), f) for f in sorted(files)
+            if 'fn t.main' in open(f, errors='replace').read() and os.path.basename(f) not in TREE_TOO_BIG]
 
 
 jobs = []

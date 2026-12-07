@@ -444,7 +444,7 @@ end tutorial_bindgen.area
 
 An `extern` is visible only from inside its module, so it gets a `raw_` prefix, and a `pub fn` wrapper (wrapped in `unsafe "bindgen" "..."`) makes it callable from outside. Integer constants from `#define` become `const`s of the smallest integer type, enums become a `const` for each element, structs become `layout c`, and function pointers become `fn(..) -> ..`. Bit-fields, `union`, variadic arguments, `static`/`inline` functions and the like are skipped, and the reason is left in a comment at the top.
 
-After generation, add `main` to the same module and put the package name (= the prefix) in `[unsafe] modules`.
+After generation, add `main` to the same module and put the package name (= the prefix) in `[unsafe] modules`. bindgen does not know the effects of the C functions, so it writes no effect field on an `extern`. Between the return type and `link` of each `extern`, write the effect leaves and the panic that the C function uses (`-> f64 uses [] panics never link "demo:area"`; E4034 without them).
 
 ### Run
 

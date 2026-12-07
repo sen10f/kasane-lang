@@ -1837,3 +1837,35 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
     let err = format!("{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));
     assert!(err.contains("E4025") && err.contains("write `uses [E] panics P`"), "{}", err);
 }
+
+/// 3f7b1ca0 の直しの回帰: 決まらない呼び出し (E4035) を除いた残りが panic しない `panics may` の関数に、E4025 が `never` へ
+/// 縮める案を出すと、E4002 が除いた呼び出しを panic しうると数えて may に戻し、`ksn fix` が往復して止まらなかった。
+/// 決まらない呼び出しがあれば `may` は広すぎとしない。
+#[test]
+fn fix_does_not_narrow_may_over_an_undetermined_call() {
+    let src = "fn t.sum() -> u32 uses [] panics may
+    let mut s = 0u32
+    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {
+        i
+    }) {
+        s = s.wrapping_add(x)
+    }
+    s
+end t.sum
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics may
+    core.mem.drop(t.sum())
+    Ok(())
+end t.main
+";
+    let t = Tmp::new_raw("fix_may_undetermined", src);
+    run(&["fmt"], &t.0);
+    let c = run(&["check", "--json"], &t.0);
+    let out = String::from_utf8_lossy(&c.stdout).to_string();
+    assert!(out.contains("\"E4035\"") && !out.lines().any(|l| l.contains("\"E4025\"") && l.contains("t.sum")), "{}", out);
+    let o = run(&["fix"], &t.0);
+    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(fixed.contains("fn t.sum() -> u32 uses [] panics may"), "{}{}", String::from_utf8_lossy(&o.stdout), fixed);
+    let c = run(&["check"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));
+}

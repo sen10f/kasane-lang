@@ -1,8 +1,9 @@
 """差分ファジングの断片生成器: 破棄 (Drop) の順序。
 
-手書きの `impl core.ops.Drop` を持つ型 (D・W・G) の drop が、static のアトミック `LOG` に
-`LOG * 10 + id` を書く (drop は `uses []` なので直接は出力できない)。区切りごとに `take()` で
-履歴を取り出して出力するので、破棄の順序・回数の違いが出力の違いになる。
+手書きの `impl core.ops.Drop` を持つ型 (D・W・H・G) の drop が、値に持たせた履歴の生のポインタ `log` に
+`log * 10 + id` を `unsafe` の中で書く (drop は `uses [] panics never` で固定なので、出力も static の Atomic の
+`state` も使えない。履歴は main の局所で、入口で 1 度だけ作ったポインタを場面関数と値に運ぶ)。区切りごとに
+`take(lg)` で履歴を取り出して出力するので、破棄の順序・回数の違いが出力の違いになる。
 
 場面関数 (`t.<uid>_sN`) は、生きている値の表を持ちながら文を乱択で並べる: 束縛・再代入・
 `core.mem.drop`・関数への move・`pass` を通した束縛し直し・swap / replace・入れ子のブロック・
@@ -27,9 +28,10 @@ class _Gen:
         self.w_drop = rng.random() < 0.6  # W に手書きの Drop があるか (無ければ欄の部分 move を試す)
         self.use_g = rng.random() < 0.4
         self.h_drop = rng.random() < 0.5
+        self.lg = "lg"  # 履歴のポインタの名前 (場面関数は仮引数 lg、main は <uid>_lg)
 
     def p(self, s):
-        # 型・static の t.a3_D / t.a3_LOG は駆動側 (fuzz3.render) が命名規則に合う t.A3D / t.A3LOG に直す
+        # 型の t.a3_D などは駆動側 (fuzz3.render) が命名規則に合う t.A3D / t.A3LOG に直す
         return "t.%s_%s" % (self.u, s)
 
     def fresh(self, pre):
@@ -40,7 +42,7 @@ class _Gen:
         return "%du64" % self.r.randint(1, 9)
 
     def mk(self):
-        return "%s(%s)" % (self.p("mk"), self.did())
+        return "%s(%s, %s)" % (self.p("mk"), self.lg, self.did())
 
     # ---- 文の生成 ----
     def live(self, vs, kinds=None, mut=None, movable_in=None):
@@ -64,7 +66,7 @@ class _Gen:
         return "k > %du64" % self.r.randint(0, 9)
 
     def show(self, ind, tag):
-        return [ind + '%s("%s", %s())' % (self.p("show"), tag, self.p("take"))]
+        return [ind + '%s("%s", %s(%s))' % (self.p("show"), tag, self.p("take"), self.lg)]
 
     def stmts(self, vs, ind, loop, depth, budget):
         lines = []
@@ -154,7 +156,7 @@ class _Gen:
                 ys = self.take_or_mk(ds)
                 return [ind + "let %s%s = %s {" % ("mut " if m else "", w.name, p("W")),
                         ind + "    x: %s" % xs, ind + "    y: %s" % ys,
-                        ind + "    id: %s" % self.did(), ind + "}"]
+                        ind + "    id: %s" % self.did(), ind + "    log: %s" % self.lg, ind + "}"]
             if k == 16:
                 ws = self.live(vs, ["W"])
                 if ws:
@@ -267,7 +269,7 @@ class _Gen:
                     g = self.new_var(vs, "G", False, loop)
                     inner = self.take_or_mk(ds) if r.random() < 0.6 else "%du32" % r.randint(0, 9)
                     return [ind + "let %s = %s {" % (g.name, p("G")), ind + "    v: %s" % inner,
-                            ind + "    tag: %s" % self.did(), ind + "}"]
+                            ind + "    tag: %s" % self.did(), ind + "    log: %s" % self.lg, ind + "}"]
                 if j == 1:
                     # 文の中の一時値
                     return [ind + r.choice([
@@ -285,7 +287,7 @@ class _Gen:
             if k == 28:
                 # 条件・scrutinee・let の初期化式の中の一時値 (破棄の時点が文の終わりか枝の後か)
                 j = r.randint(0, 3)
-                sh = '%s("%s.%s", %s())' % (p("show"), self.u, "%s", p("take"))
+                sh = '%s("%s.%s", %s(%s))' % (p("show"), self.u, "%s", p("take"), self.lg)
                 if j == 0:
                     return [ind + "if %s(&%s) > %du64 {" % (p("peek"), self.mk(), r.randint(0, 9)),
                             ind + "    " + sh % "ct", ind + "} else {", ind + "    " + sh % "cf", ind + "}"]
@@ -316,7 +318,7 @@ class _Gen:
                 out = [ind + "let %s%s = %s {" % ("mut " if m else "", h.name, p("H")),
                        ind + "    items: std.vec.Vec.new()",
                        ind + "    tail: %s" % (("Some(%s)" % self.take_or_mk(ds)) if r.random() < 0.7 else "None"),
-                       ind + "    id: %s" % self.did(), ind + "}"]
+                       ind + "    id: %s" % self.did(), ind + "    log: %s" % self.lg, ind + "}"]
                 if m:
                     for _ in range(r.randint(0, 3)):
                         out.append(ind + "core.mem.drop(%s.items.push(%s))" % (h.name, self.take_or_mk(ds)))
@@ -399,7 +401,7 @@ class _Gen:
         nl = loop + 1
         inner = list(vs)
         body = [ind + "    %s = %s.wrapping_add(1u64)" % (i, i),
-                ind + "    let %s = %s(%s.wrapping_add(%du64))" % (d, self.p("mk"), i, base)]
+                ind + "    let %s = %s(%s, %s.wrapping_add(%du64))" % (d, self.p("mk"), self.lg, i, base)]
         inner.append(_V(d, "D", False, nl))
         body += self.stmts(inner, ind + "    ", nl, depth + 1, r.randint(0, 2))
         body += [ind + "    if %s == %du64 {" % (i, r.randint(1, n + 1)), ind + "        %s" % r.choice(["break", "continue"]), ind + "    }"]
@@ -409,43 +411,44 @@ class _Gen:
     # ---- 全体 ----
     def defs(self, scen):
         p = self.p
-        log = p("LOG")
-        rec = ["    let old = %s.load(core.sync.Ordering.SeqCst)" % log,
-               "    " + log + ".store(old.wrapping_mul(10u64).wrapping_add(self.%s), core.sync.Ordering.SeqCst)"]
+        rec = "    %s(self.log, self.%%s)" % p("note")
         parts = [
-            "static %s: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub" % log,
-            "type %s\n    id: u64\nend %s" % (p("D"), p("D")),
-            "type %s\n    x: %s\n    y: %s\n    id: u64\nend %s" % (p("W"), p("D"), p("D"), p("W")),
+            "fn %s(log: *mut u64, id: u64) -> () uses [] panics never\n    unsafe \"drop\" \"append to the drop log owned by main\" {\n"
+            "        let old = core.ptr.read(core.ptr.as_const(log))\n        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))\n"
+            "    }\nend %s" % (p("note"), p("note")),
+            "type %s\n    id: u64\n    log: *mut u64\nend %s" % (p("D"), p("D")),
+            "type %s\n    x: %s\n    y: %s\n    id: u64\n    log: *mut u64\nend %s" % (p("W"), p("D"), p("D"), p("W")),
             "enum %s\n    A(%s)\n    B(u64)\nend %s" % (p("E"), p("D"), p("E")),
-            "impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\n%s\nend %s.drop"
-            % (p("D"), p("D"), p("D"), rec[0], rec[1] % "id", p("D")),
-            "fn %s(id: u64) -> %s uses [] panics never\n    %s {\n        id: id\n    }\nend %s" % (p("mk"), p("D"), p("D"), p("mk")),
+            "impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\nend %s.drop"
+            % (p("D"), p("D"), p("D"), rec % "id", p("D")),
+            "fn %s(log: *mut u64, id: u64) -> %s uses [] panics never\n    %s {\n        id: id\n        log: log\n    }\nend %s" % (p("mk"), p("D"), p("D"), p("mk")),
             "fn %s(d: %s) -> u64 uses [] panics never\n    d.id\nend %s" % (p("eat"), p("D"), p("eat")),
             "fn %s(d: %s) -> %s uses [] panics never\n    d\nend %s" % (p("pass"), p("D"), p("D"), p("pass")),
             "fn %s(d: &%s) -> u64 uses [] panics never\n    d.id\nend %s" % (p("peek"), p("D"), p("peek")),
-            "fn %s() -> u64 uses [] panics never\n    %s.swap(0u64, core.sync.Ordering.SeqCst)\nend %s" % (p("take"), log, p("take")),
+            "fn %s(log: *mut u64) -> u64 uses [] panics never\n    unsafe \"drop\" \"read and reset the drop log owned by main\" {\n"
+            "        let v = core.ptr.read(core.ptr.as_const(log))\n        core.ptr.write(log, 0u64)\n        v\n    }\nend %s" % (p("take"), p("take")),
             "fn %s(tag: &str, v: u64) -> () uses [alloc, io.console.out] panics never\n"
             "    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(tag))\n    core.mem.drop(s.push_str(\" \"))\n"
             "    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend %s" % (p("show"), p("show")),
             "fn %s(tag: &str, r: Result<u64, u64>) -> () uses [alloc, io.console.out] panics never\n    match r {\n"
             "        Ok(v) => %s(tag, v)\n        Err(e) => %s(tag, e.wrapping_add(1000u64))\n    }\nend %s"
             % (p("showr"), p("show"), p("show"), p("showr")),
-            "type %s\n    items: std.vec.Vec<%s>\n    tail: Option<%s>\n    id: u64\nend %s" % (p("H"), p("D"), p("D"), p("H")),
+            "type %s\n    items: std.vec.Vec<%s>\n    tail: Option<%s>\n    id: u64\n    log: *mut u64\nend %s" % (p("H"), p("D"), p("D"), p("H")),
             "fn %s(d: %s, c: bool) -> Result<%s, u64> uses [] panics never\n    if c {\n        return Ok(d)\n    }\n"
             "    Err(d.id)\nend %s" % (p("tr"), p("D"), p("D"), p("tr")),
             "fn %s(c: bool, v: u64) -> Result<u64, u64> uses [] panics never\n    if c {\n        return Ok(v)\n    }\n    Err(v)\nend %s"
             % (p("chk"), p("chk")),
         ]
         if self.w_drop:
-            parts.append("impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\n%s\nend %s.drop"
-                         % (p("W"), p("W"), p("W"), rec[0], rec[1] % "id", p("W")))
+            parts.append("impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\nend %s.drop"
+                         % (p("W"), p("W"), p("W"), rec % "id", p("W")))
         if self.h_drop:
-            parts.append("impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\n%s\nend %s.drop"
-                         % (p("H"), p("H"), p("H"), rec[0], rec[1] % "id", p("H")))
+            parts.append("impl core.ops.Drop for %s\nfn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop\n%s\nend %s.drop"
+                         % (p("H"), p("H"), p("H"), rec % "id", p("H")))
         if self.use_g:
-            parts.append("type %s[T]\n    v: T\n    tag: u64\nend %s" % (p("G"), p("G")))
-            parts.append("impl[T] core.ops.Drop for %s<T>\nfn %s.drop[T](self: &mut %s<T>) -> () uses [] panics never impls core.ops.Drop\n%s\n%s\nend %s.drop"
-                         % (p("G"), p("G"), p("G"), rec[0], rec[1] % "tag", p("G")))
+            parts.append("type %s[T]\n    v: T\n    tag: u64\n    log: *mut u64\nend %s" % (p("G"), p("G")))
+            parts.append("impl[T] core.ops.Drop for %s<T>\nfn %s.drop[T](self: &mut %s<T>) -> () uses [] panics never impls core.ops.Drop\n%s\nend %s.drop"
+                         % (p("G"), p("G"), p("G"), rec % "tag", p("G")))
         parts += scen
         return "\n\n".join(parts)
 
@@ -454,28 +457,50 @@ class _Gen:
         body = self.stmts(vs, "    ", 0, 0, self.r.randint(3, 9))
         body.append("    Ok(%du64)" % self.r.randint(1, 9))
         text = "\n".join(body)
-        # 一度しか現れない (宣言だけの) 束縛は `_` を付ける (E1020 を避ける。破棄はスコープの終わりで起きる)
-        for nm in set(re.findall(r"\b%s_[a-z]+\d+\b" % self.u, text)):
+        # 一度しか現れない (宣言だけの) 束縛: `let` なら文の後に `core.mem.drop(&名前)` (借りるだけ) を置いて使う
+        # (`_名前` は破棄の見える値で E2056。破棄はスコープの終わりのまま)。パターンの束縛は `_` を付ける (E1020 を避ける。
+        # match の腕の `_名前` は ksn fix が `_` に直す)。
+        for nm in sorted(set(re.findall(r"\b%s_[a-z]+\d+\b" % self.u, text))):
             # 代入の左辺は使用に数えない
-            uses = len(re.findall(r"\b%s\b" % nm, text)) - len(re.findall(r"^\s*%s = " % nm, text, re.M))
-            if uses == 1:
+            assigns = len(re.findall(r"^\s*%s = " % nm, text, re.M))
+            if len(re.findall(r"\b%s\b" % nm, text)) - assigns != 1:
+                continue
+            lines = text.split("\n")
+            at = next((i for i, l in enumerate(lines) if re.match(r"\s*let (mut )?(%s|\(.*\b%s\b.*\)) = " % (nm, nm), l)), None)
+            if at is None:
                 text = re.sub(r"\b%s\b" % nm, "_" + nm, text)
-        return "fn %s(c: bool, k: u64) -> Result<u64, u64> uses [alloc, io.console.out] panics may\n%s\nend %s" % (
+                continue
+            ind = lines[at][:len(lines[at]) - len(lines[at].lstrip())]
+            end = at
+            if lines[at].rstrip().endswith("{"):
+                end = next(j for j in range(at + 1, len(lines))
+                           if lines[j].startswith(ind + "}") and not lines[j].rstrip().endswith("{"))
+            if not assigns:
+                lines[at] = lines[at].replace("let mut %s = " % nm, "let %s = " % nm, 1)
+            # shortcut: `&Result<Box<..>, AllocError>` は KIR に下ろせないので、Box の束縛だけはその場で move して捨てる
+            # (スコープの終わりの破棄は試さない)。下ろせるようになれば借りる形にそろえる。
+            lines.insert(end + 1, ind + ("core.mem.drop(%s)" if "Box.new(" in lines[at] else "core.mem.drop(&%s)") % nm)
+            text = "\n".join(lines)
+        return "fn %s(lg: *mut u64, c: bool, k: u64) -> Result<u64, u64> uses [alloc, io.console.out] panics may\n%s\nend %s" % (
             name, text, name)
 
 
 def gen(rng, uid):
     g = _Gen(rng, uid)
     scen = []
-    body = []
     for si in range(rng.randint(1, 3)):
+        scen.append(g.scenario(g.p("s%d" % si)))
+    # 履歴は main の局所 `drop_lg` (fuzz3.render が droplog の断片のために 1 度だけ作る。from_mut のピンが 2 つ以上
+    # できうるパッケージは KIR に下ろせないため) に置き、そのポインタを場面関数に渡す (main の一時値も同じポインタを使う)
+    lg = g.lg = "drop_lg"
+    body = []
+    for si in range(len(scen)):
         name = g.p("s%d" % si)
-        scen.append(g.scenario(name))
         for _ in range(rng.randint(1, 2)):
             c = rng.choice(["true", "false"])
             k = rng.randint(0, 9)
-            body.append('%s("%s.s%d", %s(%s, %du64))' % (g.p("showr"), uid, si, name, c, k))
-            body.append('%s("%s.s%d.log", %s())' % (g.p("show"), uid, si, g.p("take")))
+            body.append('%s("%s.s%d", %s(%s, %s, %du64))' % (g.p("showr"), uid, si, name, lg, c, k))
+            body.append('%s("%s.s%d.log", %s(%s))' % (g.p("show"), uid, si, g.p("take"), lg))
     # main に直接置く一時値
     for _ in range(rng.randint(0, 2)):
         body.append(rng.choice([
@@ -483,5 +508,5 @@ def gen(rng, uid):
             '%s("%s.mt", %s(&%s))' % (g.p("show"), uid, g.p("peek"), g.mk()),
             '%s("%s.mt", %s(%s(%s)))' % (g.p("show"), uid, g.p("eat"), g.p("pass"), g.mk()),
         ]))
-        body.append('%s("%s.mt.log", %s())' % (g.p("show"), uid, g.p("take")))
-    return {"defs": g.defs(scen), "body": body, "unsafe": False}
+        body.append('%s("%s.mt.log", %s(%s))' % (g.p("show"), uid, g.p("take"), lg))
+    return {"defs": g.defs(scen), "body": body, "unsafe": True, "droplog": True}

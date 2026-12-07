@@ -6018,6 +6018,107 @@ fn t.main() -> () uses [] panics never\n    t.app2(t.bye)\nend t.main\n"
     }
 }
 
+/// 段 2a の EF4 (レビューの指摘): 効果の並び `[..]` の大文字の名前は、その関数・型・トレイトが `X: uses` で宣言した効果変数に限る。
+/// 前は宣言の無い `Foo` を素通しし、呼び出し元でどの効果にも当てはまらないので、`process.exit` を持つ関数値を
+/// `Fn<.., [Foo], never>`・`fn(..) uses [Foo]`・`dyn t.Act<[Foo], never>` に渡すと効果が消えて `uses []` の main から受理されていた。
+#[test]
+fn undeclared_effect_variables_in_lists_are_e4033() {
+    let src = "trait t.Act[E: uses, P: panics]
+    fn act(self: &Self) -> () uses [E] panics P
+end t.Act
+
+fn t.apply[F: core.ops.Fn<(i32,), (), [Foo], never>](f: F) -> () uses [Foo] panics never
+    f(3i32)
+end t.apply
+
+fn t.call(f: fn(i32) -> () uses [Bar] panics never) -> () uses [Bar] panics never
+    f(1i32)
+end t.call
+
+fn t.go(a: &dyn t.Act<[Baz], never>) -> () uses [Baz] panics never
+    a.act()
+end t.go
+
+fn t.f() -> () uses [Qux] panics never
+    ()
+end t.f
+
+fn t.ok[E: uses](f: fn(i32) -> () uses [E] panics never) -> () uses [E] panics never
+    f(1i32)
+end t.ok
+
+fn t.main() -> () uses [] panics never
+    t.f()
+end t.main
+";
+    let t = Tmp::new_strict("undeclared_effect_var", src);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    let out = text(&o.stdout);
+    assert_ne!(o.status.code(), Some(0), "{}", out);
+    for (f, n) in [("t.apply", "Foo"), ("t.call", "Bar"), ("t.go", "Baz"), ("t.f", "Qux")] {
+        assert!(out.lines().any(|l| l.contains("\"E4033\"") && l.contains(&format!("`{}`", n)) && l.contains(&format!("\"fqn\": \"{}\"", f))), "{}: {}", f, out);
+    }
+    assert!(!out.lines().any(|l| l.contains("\"E4033\"") && (l.contains("\"fqn\": \"t.ok\"") || l.contains("\"fqn\": \"t.Act\""))), "{}", out);
+}
+
+/// 段 2a の EF4 (レビューの指摘): 呼び先が版 1 の親 (`io.console`) を宣言していると、E4025 の「write `uses [..]`」の案に
+/// 親がそのまま入り、案のとおりに書くと E4032 になっていた。案では親を同じ能力の葉に開く (`ksn fix` は呼び先を葉にした後で比べ直す)。
+#[test]
+fn e4025_does_not_suggest_parent_names() {
+    let src = "fn t.say() -> () uses [io.console] panics never
+    core.mem.drop(std.io.print_line(\"hi\"))
+end t.say
+
+fn t.main() -> () uses [alloc, io.console, io.fs.read] panics never
+    t.say()
+end t.main
+";
+    let t = Tmp::new_strict("e4025_parent", src);
+    let out = text(&run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert!(out.contains("E4032"), "{}", out);
+    let e4025 = out.lines().find(|l| l.contains("E4025") && l.contains("t.main")).unwrap_or_else(|| panic!("{}", out));
+    let want = &e4025[e4025.find("write `").unwrap()..];
+    assert!(want.contains("io.console.out") && !want.contains("io.console,") && !want.contains("io.console]"), "{}", e4025);
+    run(&["fix"], &t.0);
+    let c = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    assert!(!fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().contains("io.console]"));
+}
+
+/// 段 2a の EF4 (レビューの指摘): `Drop.drop` (`uses [] panics never` で固定) の中で Atomic を使うと、E4001 が「`ksn fix` で直せる」と
+/// 案内し、fix が `uses [state]` を書いて直せない E4021 に替わるだけだった。fix は Drop の impl を広げず、文面と E4021 が直し方を示す。
+#[test]
+fn drop_impl_effects_are_not_widened_by_fix() {
+    let src = "static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
+
+type t.D
+    n: u64
+end t.D
+
+impl core.ops.Drop for t.D
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.LOG.store(self.n, core.sync.Ordering.SeqCst)
+end t.D.drop
+
+fn t.main() -> () uses [] panics never
+    let d = t.D { n: 1u64 }
+    core.mem.drop(d)
+end t.main
+";
+    let t = Tmp::new_strict("drop_no_widen", src);
+    let env = [("KSN_CHECK_CACHE", "0")];
+    let out = text(&run_with_env(&["check"], &t.0, &env).stdout);
+    let e = out.lines().find(|l| l.contains("E4001") && l.contains("`state`")).unwrap_or_else(|| panic!("{}", out)).to_string();
+    assert!(!e.contains("(`ksn fix` で直せる)") && e.contains("ksn explain E4021"), "{}", e);
+    let before = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    run(&["fix", "--weaken"], &t.0);
+    assert_eq!(before, fs::read_to_string(t.0.join("src/t.ksnl")).unwrap());
+    // 手で広げた形の E4021 も直し方を示す。
+    fs::write(t.0.join("src/t.ksnl"), before.replace("-> () uses [] panics never impls core.ops.Drop", "-> () uses [state] panics never impls core.ops.Drop")).unwrap();
+    let out = text(&run_with_env(&["check"], &t.0, &env).stdout);
+    assert!(out.lines().any(|l| l.contains("E4021") && l.contains("is fixed at `uses [] panics never`")), "{}", out);
+}
+
 /// 段 2a の EF4 (レビューの指摘): 公開の関数で版 2 により新しく要る葉 (`state`) の E4001 は、素の `ksn fix` が広げない
 /// (公開の API を変えるため) ので修正案が付かないが、直し方 (`ksn fix --weaken`) は文面で示す。`--weaken` が `state` を足す。
 #[test]

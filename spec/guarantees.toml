@@ -203,7 +203,7 @@ tests = [
   "tests/uncertain_floor.py",
 ]
 status = "一部"
-reason = "段 2a (EF4) で Fn* 境界の効果実引数の省略形を E4036 で止めて書き方を 1 通りにし、D5 の決まらない呼び出しは stdlib・apps・ui・selfhost で 0 (examples は C の bindgen の生成物の欄の無い extern 3 件だけ。tests/uncertain_floor.json)。今の受理の条件は 1 行ごとの一致 (E0020) で、ファイル全体の fmt(s) == s ではない。fmt が文字列を含む行を見送る穴 (改修計画 B2) と、揺れを機械で見つける台帳 (B3) が無い"
+reason = "段 2a (EF4) で Fn* 境界の効果実引数の省略形を E4036 で止めて書き方を 1 通りにし、D5 の決まらない呼び出しは stdlib・apps・ui・selfhost・examples のすべてで 0 (tests/uncertain_floor.json)。今の受理の条件は 1 行ごとの一致 (E0020) で、ファイル全体の fmt(s) == s ではない。fmt が文字列を含む行を見送る穴 (改修計画 B2) と、揺れを機械で見つける台帳 (B3) が無い"
 
 [[guarantee]]
 id = "G8"

@@ -3,7 +3,7 @@ enum t.E
     Oom
 end t.E
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut acc = 0u64
     for i in core.iter.range(0u32, CHURN_N) {
         acc = acc.wrapping_add(t.round(i % 4u32))

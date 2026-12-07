@@ -617,12 +617,15 @@ fn name_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
     for f in files {
         let Ok(text) = std::fs::read_to_string(f) else { continue };
         let Ok(toks) = crate::lexer::lex(&text) else { continue };
-        let owner = |line: usize| -> String {
-            user.iter()
-                .map(|&i| &p.defs[i])
-                .filter(|d| d.file == f && crate::parser::unpack_pos(d.line).0 <= line)
-                .max_by_key(|d| crate::parser::unpack_pos(d.line).0)
-                .map_or(String::new(), |d| d.name.clone())
+        let owner_def = |line: usize| {
+            user.iter().map(|&i| &p.defs[i]).filter(|d| d.file == f && crate::parser::unpack_pos(d.line).0 <= line).max_by_key(|d| crate::parser::unpack_pos(d.line).0)
+        };
+        let owner = |line: usize| -> String { owner_def(line).map_or(String::new(), |d| d.name.clone()) };
+        // 効果変数 (大文字の名前) は、その行を持つ関数・型・トレイト (メソッドの型パラメータを含む) が `X: uses` で宣言したものだけ。
+        // 宣言の無い名前はどの効果にも当てはまらず数えられないので、副作用が消えて受理されていた。
+        let undeclared_var = |n: &str, line: usize| {
+            is_effect_var(n)
+                && !owner_def(line).is_some_and(|d| d.generics.iter().chain(d.trait_method_generics.iter().flat_map(|(_, g)| g.iter())).any(|g| g.0 == "uses" && g.1 == n))
         };
         let is = |k: usize, kind: &str, t: &str| toks.get(k).is_some_and(|x| x.kind == kind && x.text == t);
         for k in 0..toks.len() {
@@ -675,6 +678,9 @@ fn name_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
             for (n, ln, col) in names {
                 let mk = |code: &str, msg: String| Diag { file: f.to_string(), code: code.into(), fqn: owner(ln), line: ln, col, msg };
                 match check_name(&n, VER) {
+                    NameCheck::Ok if undeclared_var(&n, ln) => {
+                        out.push(mk("E4033", format!("effect variable `{}` is not declared by {}; declare `{}: uses` on the function, type or trait, or write the leaves `[..]`", n, owner(ln), n)));
+                    }
                     NameCheck::Ok => {}
                     NameCheck::Parent(ch) => {
                         let fb = crate::effects::reduce_v(VER, &crate::effects::v1_to_v2(&n).iter().map(|x| x.to_string()).collect::<Vec<_>>());
@@ -783,7 +789,11 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         let narrow_uses = a.uses.iter().any(|e| !covers(&d.uses, e));
         let narrow = narrow_uses || (pvar.is_none() && pw != "never" && !dmay);
         let show = |u: &[String], p: &str| {
-            let mut l = reduce(u);
+            // 呼び先が版 1 の親の名前 (E4032) を宣言しているうちは、案の親を同じ能力の葉に開く (親のまま書くと E4032 になる)。
+            // `ksn fix` は呼び先の E4032 で葉にした後で比べ直すので、案より狭くなりうる。
+            let parent = |e: &String| matches!(crate::effects::check_name(e, crate::effects::EFFECT_TABLE_VERSION), crate::effects::NameCheck::Parent(_));
+            let u: Vec<String> = u.iter().flat_map(|e| if parent(e) { crate::effects::v1_to_v2(e).into_iter().map(String::from).collect() } else { vec![e.clone()] }).collect();
+            let mut l = reduce(&u);
             l.extend(vars.iter().cloned());
             format!("uses [{}] panics {}", l.join(", "), p)
         };

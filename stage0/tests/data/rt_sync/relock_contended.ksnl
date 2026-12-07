@@ -1,6 +1,6 @@
 static t.COUNTER: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.waiter() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.waiter() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [] {
@@ -14,7 +14,7 @@ fn t.waiter() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread
     }
 end t.waiter
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread, time.mono] panics may
     let g = t.COUNTER.lock()
     let h0 = t.waiter()
     let h1 = t.waiter()

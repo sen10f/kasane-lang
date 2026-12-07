@@ -5,7 +5,7 @@ fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
     s
 end t.addr
 
-fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, rounds: u32) -> () uses [thread] panics may
+fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, rounds: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < rounds {
         core.mem.drop(match state_rx.recv() {
@@ -19,7 +19,7 @@ fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, roun
     }
 end t.bump
 
-fn t.client(addr: &str) -> std.net.TcpStream uses [io.net] panics may
+fn t.client(addr: &str) -> std.net.TcpStream uses [io.net.connect] panics may
     let mut c = match std.net.connect(addr) {
         Ok(c) => c
         Err(_e) => core.panic.panic("connect failed")
@@ -28,7 +28,7 @@ fn t.client(addr: &str) -> std.net.TcpStream uses [io.net] panics may
     c
 end t.client
 
-fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.net, thread] panics never
+fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.handle, state] panics never
     let mut rx = first
     let mut sum = 0u32
     loop {
@@ -47,7 +47,7 @@ fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.net, thr
     sum
 end t.drain
 
-fn t.handle(stream: std.net.TcpStream) -> u32 uses [io.net] panics never
+fn t.handle(stream: std.net.TcpStream) -> u32 uses [io.handle] panics never
     let mut s = stream
     let mut one = [0u8; 4]
     let got = match s.read(&mut one) {
@@ -61,7 +61,7 @@ fn t.handle(stream: std.net.TcpStream) -> u32 uses [io.net] panics never
     0u32
 end t.handle
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen, state, thread] panics may
     t.ok_unit(t.serve())
     std.io.print_line("linear threads ok")
 end t.main
@@ -81,7 +81,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.serve() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, thread] panics may
+fn t.serve() -> Result<(), std.io.Error> uses [alloc, io.net.connect, io.net.listen, state, thread] panics may
     match std.net.listen("127.0.0.1:0") {
         Ok(l) => {
             let done = t.session(&l)
@@ -92,7 +92,7 @@ fn t.serve() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, thread
     }
 end t.serve
 
-fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [alloc, io.console, io.net, thread] panics may
+fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [alloc, io.net.connect, state, thread] panics may
     let port = match listener.local_port() {
         Ok(p) => p
         Err(_e) => core.panic.panic("port failed")

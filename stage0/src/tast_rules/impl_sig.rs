@@ -533,17 +533,23 @@ fn effects(o: &mut Out, i: usize, ii: usize, ti: usize) {
     let Some((tu, tp)) = trait_effect_bounds(td, meth, &targs) else { return };
     let (tu_all, tp_all) = (tu.clone(), tp.clone());
     let tname = format!("{}.{}", td.name, meth);
+    // `Drop.drop` は `uses [] panics never` で固定 (広げない) なので、直し方を文面で示す。
+    let drop_hint = if td.name == "core.ops.Drop" {
+        "; `core.ops.Drop.drop` is fixed at `uses [] panics never`: move the effect out of `drop`, or record into memory the dropped value can reach (e.g. a raw pointer carried in the value, written inside `unsafe`; see docs/known-limitations.md)"
+    } else {
+        ""
+    };
     if let Some(tu) = tu {
         for e in &d.uses {
             if e.chars().next().map_or(false, |c| c.is_lowercase()) && !covers(&tu, e) {
-                o.diag("E4021", format!("{} uses effect `{}` not declared by trait method {}", d.name, e, tname), i, 0);
+                o.diag("E4021", format!("{} uses effect `{}` not declared by trait method {}{}", d.name, e, tname, drop_hint), i, 0);
                 break;
             }
         }
     }
     if let Some(tp) = tp {
         if d.panics.as_deref() == Some("may") && tp == "never" {
-            o.diag("E4021", format!("{} may panic but trait method {} declares `panics never`", d.name, tname), i, 0);
+            o.diag("E4021", format!("{} may panic but trait method {} declares `panics never`{}", d.name, tname, drop_hint), i, 0);
         }
     }
     if !o.diags.iter().any(|x| x.code == "E4021" && x.fqn == d.name) {

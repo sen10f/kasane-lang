@@ -91,7 +91,7 @@ def make_snippets(seed, idx, areas):
             s = GENS[area](random.Random("%d-%d-%d" % (seed, idx, j)), uid)
             snips.append({"area": area, "uid": uid, "defs": split_defs(s.get("defs", "")),
                           "body": [l for l in s.get("body", []) if l.strip()],
-                          "unsafe": bool(s.get("unsafe"))})
+                          "unsafe": bool(s.get("unsafe")), "droplog": bool(s.get("droplog"))})
         except Exception:
             snips.append({"area": area, "gen_error": traceback.format_exc(limit=3)})
     return snips
@@ -115,6 +115,11 @@ def never_line(l, n):
 def render(snips):
     parts = [d for s in snips for d in s["defs"]]
     body = ["    " + l for s in snips for l in s["body"]]
+    # 破棄の順を見る断片 (droplog) の履歴: drop は `uses []` で固定なので、main の局所を指す生のポインタ `drop_lg` を
+    # 値に運んで書く。from_mut のピンが 2 つ以上できうるパッケージは KIR に下ろせないので、断片の間で 1 つを共有する。
+    if any(s.get("droplog") for s in snips):
+        body = ["    let mut drop_log = 0u64", '    let drop_lg = unsafe "drop" "the drop log of the fragments" {',
+                "        core.ptr.from_mut(&mut drop_log)", "    }"] + body
     if CFG.get("never"):
         body = [l[:len(l) - len(l.lstrip())] + x for i, l in enumerate(body) for x in never_line(l.strip(), i)]
     main = ("fn t.main() -> Result<(), std.io.Error> uses [] panics may\n"

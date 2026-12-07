@@ -559,7 +559,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 **Accepted program** (`docs/borrow_rules/K10_ok.ksnl`):
 
 ```
-fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [] {
@@ -597,7 +597,7 @@ fn t.mk() -> std.string.String uses [] panics never
     std.string.String.new()
 end t.mk
 
-fn t.start() -> usize uses [alloc, thread] panics never
+fn t.start() -> usize uses [alloc, state, thread] panics never
     let s = t.mk()
     let started = t.go(
         fn() -> usize capture [&s] {
@@ -707,13 +707,13 @@ fn t.say() -> () uses [io.console.out] panics never
 end t.say
 ```
 
-`t.say()` has the effect `io.console`, but `t.main` declares `uses []`, so in `ksn check`:
+`t.say()` has the effect `io.console.out`, but `t.main` declares `uses []`, so in `ksn check`:
 
 ```ksnl fragment
-E4001: f uses effect `io.console` not declared by the caller
+E4001: f uses effect `io.console.out` not declared by the caller
 ```
 
-**Fix.** Add `io.console` to the caller's `uses` (`uses [io.console.out]`). For `panics` as well, match `never`/`may` to the body (`ksn fix` rewrites the declarations).
+**Fix.** Add `io.console.out` to the caller's `uses` (`uses [io.console.out]`). For `panics` as well, match `never`/`may` to the body (`ksn fix` rewrites the declarations).
 
 ---
 
@@ -736,7 +736,7 @@ It uses only safe operations.
 **Rejected program** (`docs/borrow_rules/K13_ng.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "c:getpid"
+extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
@@ -762,7 +762,7 @@ E5001: extern function `t.getpid` (FFI) is only allowed in modules listed in [un
 **Accepted program** (`docs/borrow_rules/K14_ok.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "c:getpid"
+extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
     let pid = unsafe "getpid" "example" {
@@ -777,7 +777,7 @@ Write `[unsafe] modules = ["t"]` in `kasane.toml`, and call it directly inside a
 **Rejected program** (`docs/borrow_rules/K14_ng.ksnl`):
 
 ```ksnl fragment
-extern t.getpid() -> i32 link "c:getpid"
+extern t.getpid() -> i32 uses [] panics never link "c:getpid"
 
 fn t.main() -> () uses [] panics never
     let f = t.getpid

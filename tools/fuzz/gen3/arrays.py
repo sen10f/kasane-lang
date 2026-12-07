@@ -501,33 +501,43 @@ class G:
         u = self.u
         # 命名の規則: 型は UpperCamelCase、static は SCREAMING_SNAKE_CASE
         D = "t.%sDr" % self.cap
-        LG = "t.%s_LOG" % u.upper()
+        # Drop は `uses [] panics never` で固定なので、履歴は main の局所を指す生のポインタ (fuzz3 の drop_lg) に unsafe で書く
         if "D" not in self.has:
             self.has.add("D")
-            self.defs.append("static %s: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)" % LG)
-            self.defs.append("type %s\n    id: u64\nend %s" % (D, D))
+            self.defs.append("type %s\n    id: u64\n    log: *mut u64\nend %s" % (D, D))
+            self.defs.append(
+                "fn t.{u}_note(log: *mut u64, id: u64) -> () uses [] panics never\n"
+                "    unsafe \"drop\" \"append to the drop log owned by main\" {{\n"
+                "        let old = core.ptr.read(core.ptr.as_const(log))\n"
+                "        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))\n"
+                "    }}\nend t.{u}_note".format(u=u))
+            self.defs.append(
+                "fn t.{u}_take(log: *mut u64) -> u64 uses [] panics never\n"
+                "    unsafe \"drop\" \"read and reset the drop log owned by main\" {{\n"
+                "        let v = core.ptr.read(core.ptr.as_const(log))\n"
+                "        core.ptr.write(log, 0u64)\n        v\n"
+                "    }}\nend t.{u}_take".format(u=u))
             self.defs.append(
                 "impl core.ops.Drop for {D}\n"
                 "fn {D}.drop(self: &mut {D}) -> () uses [] panics never impls core.ops.Drop\n"
-                "    let old = {L}.load(core.sync.Ordering.SeqCst)\n"
-                "    {L}.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)\n"
-                "end {D}.drop".format(D=D, L=LG))
+                "    t.{u}_note(self.log, self.id)\n"
+                "end {D}.drop".format(D=D, u=u))
             self.defs.append(
-                "fn t.%s_mk(id: u64) -> %s uses [] panics never\n"
-                "    %s {\n        id: id\n    }\n"
+                "fn t.%s_mk(log: *mut u64, id: u64) -> %s uses [] panics never\n"
+                "    %s {\n        id: id\n        log: log\n    }\n"
                 "end t.%s_mk" % (u, D, D, u))
         fn = "t." + self.fresh("sc")
         n = self.r.randint(1, 4)
         ids = [self.r.randint(1, 9) for _ in range(n)]
-        mk = lambda: "t.%s_mk(%du64)" % (u, self.r.randint(1, 9))
+        mk = lambda: "t.%s_mk(lg, %du64)" % (u, self.r.randint(1, 9))
         if self.r.random() < 0.5:
             # 固定長配列 (VM・ネイティブは Drop の要素の配列を下ろせない)
-            lines = ["    let mut a = [%s]" % ", ".join("t.%s_mk(%du64)" % (u, i) for i in ids)]
+            lines = ["    let mut a = [%s]" % ", ".join("t.%s_mk(lg, %du64)" % (u, i) for i in ids)]
             sl = "a"
         else:
             # Vec を as_mut_slice で操作する
             lines = ["    let mut v = std.vec.Vec.new()"]
-            lines += ["    core.mem.drop(v.push(t.%s_mk(%du64)))" % (u, i) for i in ids]
+            lines += ["    core.mem.drop(v.push(t.%s_mk(lg, %du64)))" % (u, i) for i in ids]
             lines.append("    let a = v.as_mut_slice()")
             sl = "a"
         for _ in range(self.r.randint(0, 3)):
@@ -550,10 +560,10 @@ class G:
         lines.append("        h = h.wrapping_mul(10u64).wrapping_add(d.id)")
         lines.append("    }")
         lines.append("    h")
-        self.defs.append("fn %s() -> u64 uses [] panics never\n%s\nend %s" % (fn, "\n".join(lines), fn))
-        self.emit("%s.store(0u64, core.sync.Ordering.SeqCst)" % LG,
-                  self.pr("u64", "%s()" % fn),
-                  self.pr("u64", "%s.load(core.sync.Ordering.SeqCst)" % LG))
+        self.defs.append("fn %s(lg: *mut u64) -> u64 uses [] panics never\n%s\nend %s" % (fn, "\n".join(lines), fn))
+        self.emit("core.mem.drop(t.%s_take(drop_lg))" % u,
+                  self.pr("u64", "%s(drop_lg)" % fn),
+                  self.pr("u64", "t.%s_take(drop_lg)" % u))
 
     def f_copy(self):
         """配列は値: 複製・値渡し・戻り値・== と core.mem.swap で、元が変わらないことを見る。"""
@@ -732,4 +742,4 @@ def gen(rng, uid):
         getattr(g, rng.choice(names))()
     if rng.random() < 0.04:
         g.f_panic()
-    return {"defs": "\n\n".join(g.defs), "body": g.body, "unsafe": False}
+    return {"defs": "\n\n".join(g.defs), "body": g.body, "unsafe": "D" in g.has, "droplog": "D" in g.has}

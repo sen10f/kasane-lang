@@ -124,7 +124,7 @@ fn t.churn(count: u32) -> Result<i64, alloc.alloc.AllocError> uses [alloc] panic
     Ok(acc)
 end t.churn
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match t.run() {
         Ok(_) => core.check.is_true(true)
         Err(_e) => core.panic.panic("out of memory")
@@ -132,7 +132,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
     Ok(())
 end t.main
 
-fn t.run() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let mut reg = t.Reg.new()
     reg.add(t.Sq {
         side: 3i64
