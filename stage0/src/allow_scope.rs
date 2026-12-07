@@ -774,9 +774,282 @@ pub fn notes(pkg: &Package) -> Vec<String> {
     out
 }
 
+/// R1: io.fs.read・io.fs.write の範囲の表 (std.fs の入口の Kasane の本体が `std.fs.scope_table_raw` で読む定数)。
+/// 1 行目は `R`/`-` と `W`/`-` (その葉のキーが `[scope]` にあるか。無い葉は照合しない)、2 行目から `r` か `w` に続けて根の
+/// 絶対パス (字面の正規化。`./` はパッケージの根 `base` から。`/` そのものは空)。どちらのキーも無ければ空 (照合しない)。
+pub fn fs_table(m: &Value, base: &std::path::Path) -> String {
+    let sc = scope_of(m);
+    let (r, w) = (sc.get("io.fs.read"), sc.get("io.fs.write"));
+    if r.is_none() && w.is_none() {
+        return String::new();
+    }
+    let mut out = format!("{}{}\n", if r.is_some() { 'R' } else { '-' }, if w.is_some() { 'W' } else { '-' });
+    for (tag, items) in [('r', r), ('w', w)] {
+        for it in items.into_iter().flatten() {
+            let Item::Lit(s) = it else { continue };
+            let joined = if s.starts_with('/') { s.clone() } else { format!("{}/{}", base.display(), s) };
+            let Ok(abs) = norm_path(&joined) else { continue };
+            out.push(tag);
+            out.push_str(if abs == "/" { "" } else { &abs });
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// R2: io.net.connect・io.net.listen の範囲の表 (std.net の入口の Kasane の本体が `std.net.scope_table_raw` で読む定数)。
+/// 1 行目は `C`/`-` と `L`/`-` (その葉のキーがあるか)。2 行目から 1 項目 1 行で、`c`/`l`、種類 (`n` 名前・`4`・`6`)、
+/// ポートの下限と上限 (16 進 4 桁ずつ)、名前の字面か、接頭辞の長さ (16 進 2 桁) と IP のバイト列 (16 進)。どちらのキーも無ければ空。
+pub fn net_table(m: &Value) -> String {
+    let sc = scope_of(m);
+    let (c, l) = (sc.get("io.net.connect"), sc.get("io.net.listen"));
+    if c.is_none() && l.is_none() {
+        return String::new();
+    }
+    let mut out = format!("{}{}\n", if c.is_some() { 'C' } else { '-' }, if l.is_some() { 'L' } else { '-' });
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{:02x}", x)).collect::<String>();
+    for (tag, items) in [('c', c), ('l', l)] {
+        for it in items.into_iter().flatten() {
+            let Item::Lit(s) = it else { continue };
+            let (addr, (lo, hi)) = hostport_parts(s);
+            let (ip, len) = match addr.split_once('/') {
+                Some((ip, len)) => (ip, len.parse::<u32>().ok()),
+                None => (addr, None),
+            };
+            let rest = match ip.parse::<IpAddr>() {
+                Ok(IpAddr::V4(v)) => format!("4{:04x}{:04x}{:02x}{}", lo, hi, len.unwrap_or(32), hex(&v.octets())),
+                Ok(IpAddr::V6(v)) => format!("6{:04x}{:04x}{:02x}{}", lo, hi, len.unwrap_or(128), hex(&v.octets())),
+                Err(_) => format!("n{:04x}{:04x}{}", lo, hi, addr),
+            };
+            out.push(tag);
+            out.push_str(&rest);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// R4: env.vars の範囲の表 (std.env.var の Kasane の本体が `std.env.scope_table_raw` で読む定数)。
+/// 1 行目は `V` (キーがある)。2 行目から 1 項目 1 行で、`=` に続けて名前 (完全一致) か `*` に続けて前置き。キーが無ければ空。
+/// 改行を含む項目は書かない (閉じた側)。
+pub fn env_table(m: &Value) -> String {
+    let Some(items) = scope_of(m).get("env.vars").cloned() else { return String::new() };
+    let mut out = String::from("V\n");
+    for it in items {
+        let (tag, s) = match it {
+            Item::Lit(s) => ('=', s),
+            Item::Prefix(p) => ('*', p),
+        };
+        if !s.contains('\n') {
+            out.push(tag);
+            out.push_str(&s);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// R3: 字面の絶対パス (`p` が相対なら `base` から)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない。
+/// 照合した字面そのものを起動するので、辿らなくても照合と起動は食い違わない)。sysrt.c の `spawn_abs` と同じ規則。
+fn lex_abs(base: &str, p: &str) -> String {
+    let joined = if p.starts_with('/') { p.to_string() } else { format!("{}/{}", base, p) };
+    let mut v: Vec<&str> = vec![];
+    for c in joined.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                v.pop();
+            }
+            c => v.push(c),
+        }
+    }
+    format!("/{}", v.join("/"))
+}
+
+/// R3 (Q21): 起動するプログラムの絶対パス。`/` を含む名前は作業ディレクトリ (`dir`。相対なら `cwd` から。無ければ `cwd`)
+/// から、含まない名前は `path` (無ければ `/bin:/usr/bin`。空の成分は `.`、相対の成分は作業ディレクトリから) の順に、
+/// 実行できる通常ファイルの最初のもの。見つからなければ None。sysrt.c の `spawn_resolve` と同じ規則。
+pub fn resolve_prog(prog: &str, dir: Option<&str>, path: Option<&str>, cwd: &str) -> Option<String> {
+    let base = lex_abs(cwd, dir.unwrap_or("."));
+    if prog.contains('/') {
+        return Some(lex_abs(&base, prog));
+    }
+    if prog.is_empty() {
+        return None;
+    }
+    path.unwrap_or("/bin:/usr/bin").split(':').map(|d| lex_abs(&lex_abs(&base, if d.is_empty() { "." } else { d }), prog)).find(|c| {
+        std::fs::metadata(c).is_ok_and(|m| {
+            #[cfg(unix)]
+            let x = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0;
+            #[cfg(not(unix))]
+            let x = true;
+            m.is_file() && x
+        })
+    })
+}
+
+/// R3: process.spawn の範囲の表 (`Command.new` の直後の `proc.scope` の定数)。1 行目は `X` (キーがある)、2 行目から範囲の
+/// 絶対パス 1 行ずつ。名前はビルドの時の `path` で `resolve_prog` した絶対パス (Q21。見つからない名前は書かない。閉じた側)。
+/// キーが無ければ空 (照合しない)。
+pub fn spawn_table(m: &Value, path: Option<&str>, cwd: &str) -> String {
+    let Some(items) = scope_of(m).get("process.spawn").cloned() else { return String::new() };
+    let mut out = String::from("X\n");
+    for it in items {
+        let Item::Lit(s) = it else { continue };
+        if let Some(abs) = resolve_prog(&s, None, path, cwd).filter(|a| !a.contains('\n')) {
+            if !out.lines().any(|l| l == abs) {
+                out.push_str(&abs);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// R3: 表 `table` が絶対パス `abs` を許すか (完全一致)。
+pub fn spawn_allowed(table: &str, abs: &str) -> bool {
+    table.lines().skip(1).any(|l| l == abs)
+}
+
+/// 範囲の表があるのに照合しない実行の道 (木走査・`ksn kir --run/--native`) が止まるときの文言。
+pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars / process.spawn (Unsupported); use the VM (ksn run / ksn test) or a native build";
+
+static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static NET_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static ENV_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static SPAWN_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+/// 根のパッケージを読んだときに範囲の表を置く (cli の load_all)。パッケージの根は symlink を解いた絶対パス
+/// (実行時の getcwd と同じ形にそろえるため)。
+pub fn set_scope_tables(pkg: &Package) {
+    let base = std::fs::canonicalize(&pkg.root).unwrap_or_else(|_| pkg.root.clone());
+    *FS_TABLE.write().unwrap_or_else(|e| e.into_inner()) = fs_table(&pkg.manifest, &base);
+    *NET_TABLE.write().unwrap_or_else(|e| e.into_inner()) = net_table(&pkg.manifest);
+    *ENV_TABLE.write().unwrap_or_else(|e| e.into_inner()) = env_table(&pkg.manifest);
+    let path = std::env::var("PATH").ok();
+    *SPAWN_TABLE.write().unwrap_or_else(|e| e.into_inner()) = spawn_table(&pkg.manifest, path.as_deref(), &base.display().to_string());
+}
+
+/// R5: `ksn test` の自動の範囲 (細分化 4.6・11 章の 15)。根の `[scope]` にキーがある葉にだけ足す (無い葉は照合しないまま):
+/// io.fs.read・io.fs.write に一時ディレクトリの根 `dir`、io.net.listen に `127.0.0.1:0`、io.net.connect には見出しの 3 文字目の
+/// `S` (127.0.0.1 の、このプロセスが listen・bind しているポートへの接続を通す。std.net.scope_code が `os_own_port` で確かめる)、
+/// env.vars に TMPDIR (試験が一時ディレクトリを知る名前)。
+pub fn add_test_scope(dir: &str) {
+    let mut fs = FS_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    let mut net = NET_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    let mut env = ENV_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    test_scope(&mut fs, &mut net, &mut env, dir);
+}
+
+fn test_scope(fs: &mut String, net: &mut String, env: &mut String, dir: &str) {
+    for (i, tag) in [(0, 'r'), (1, 'w')] {
+        if fs.as_bytes().get(i).is_some_and(|c| c.is_ascii_uppercase()) {
+            fs.push_str(&format!("{}{}\n", tag, dir));
+        }
+    }
+    if net.as_bytes().get(1) == Some(&b'L') {
+        net.push_str(&format!("l4{:04x}{:04x}{:02x}7f000001\n", 0, 0, 32));
+    }
+    if net.as_bytes().first() == Some(&b'C') {
+        net.insert(2, 'S');
+    }
+    if !env.is_empty() {
+        env.push_str("=TMPDIR\n");
+    }
+}
+
+/// 今の範囲の表 (空なら照合しない)。
+pub fn fs_table_now() -> String {
+    FS_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 今の net の範囲の表 (空なら照合しない)。
+pub fn net_table_now() -> String {
+    NET_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 今の env.vars の範囲の表 (空なら照合しない)。
+pub fn env_table_now() -> String {
+    ENV_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 今の process.spawn の範囲の表 (空なら照合しない)。
+pub fn spawn_table_now() -> String {
+    SPAWN_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 実行時に照合する範囲の表がどれかあるか (照合しない実行の道が止まる条件)。
+pub fn scoped_now() -> bool {
+    !fs_table_now().is_empty() || !net_table_now().is_empty() || !env_table_now().is_empty() || !spawn_table_now().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fs_table_joins_relative_roots_and_marks_keys() {
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./data\", \"/\"]\n\"io.net.connect\" = [\"a.b:1\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p/q")), "R-\nr/p/q/data\nr\n");
+        let m: Value = toml::from_str("[scope]\n\"io.fs.write\" = [\"../o\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p/q")), "-W\nw/p/o\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = [\"HOME\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p")), "");
+    }
+
+    #[test]
+    fn net_table_encodes_names_ips_and_cidrs() {
+        let m: Value = toml::from_str("[scope]\n\"io.net.connect\" = [\"API.example.com:443\", \"10.1.2.3/8:1-65535\", \"[::ffff:127.0.0.1]:80\", \"::1:22\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n").unwrap();
+        assert_eq!(
+            net_table(&m),
+            "CL\ncn01bb01bbapi.example.com\nc40001ffff080a000000\nc400500050207f000001\nc6001600168000000000000000000000000000000001\nl400000000207f000001\n"
+        );
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
+        assert_eq!(net_table(&m), "");
+    }
+
+    #[test]
+    fn env_table_encodes_names_and_prefixes() {
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"MYAPP_\" }]\n").unwrap();
+        assert_eq!(env_table(&m), "V\n=HOME\n*MYAPP_\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = []\n").unwrap();
+        assert_eq!(env_table(&m), "V\n");
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
+        assert_eq!(env_table(&m), "");
+    }
+
+    #[test]
+    fn spawn_resolves_names_by_path_and_slashes_by_dir() {
+        assert_eq!(lex_abs("/w", "../a/./b//c/.."), "/a/b");
+        assert_eq!(lex_abs("/w", "/x/../../y"), "/y");
+        assert_eq!(resolve_prog("./t", Some("d"), None, "/w").as_deref(), Some("/w/d/t"));
+        assert_eq!(resolve_prog("a/t", Some("/d"), None, "/w").as_deref(), Some("/d/a/t"));
+        assert_eq!(resolve_prog("", None, None, "/w"), None);
+        if cfg!(unix) && std::path::Path::new("/bin/sh").is_file() {
+            assert_eq!(resolve_prog("sh", None, Some("/no/such::/bin"), "/w").as_deref(), Some("/bin/sh"));
+            assert_eq!(resolve_prog("no-such-ksn-tool", None, Some("/bin"), "/w"), None);
+            let m: Value = toml::from_str("[scope]\n\"process.spawn\" = [\"sh\", \"/usr//bin/cc\", \"no-such-ksn-tool\", \"/bin/sh\"]\n").unwrap();
+            let t = spawn_table(&m, Some("/bin"), "/w");
+            assert_eq!(t, "X\n/bin/sh\n/usr/bin/cc\n");
+            assert!(spawn_allowed(&t, "/bin/sh") && !spawn_allowed(&t, "/bin/s") && !spawn_allowed(&t, "X"));
+        }
+        let m: Value = toml::from_str("[scope]\n\"process.spawn\" = []\n").unwrap();
+        assert_eq!(spawn_table(&m, None, "/w"), "X\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = []\n").unwrap();
+        assert_eq!(spawn_table(&m, None, "/w"), "");
+    }
+
+    #[test]
+    fn test_scope_adds_only_to_keyed_leaves() {
+        let m: Value = toml::from_str("[scope]\n\"io.fs.write\" = [\"/o\"]\n\"io.net.connect\" = [\"a.b:1\"]\n\"env.vars\" = []\n").unwrap();
+        let (mut f, mut n, mut e) = (fs_table(&m, std::path::Path::new("/p")), net_table(&m), env_table(&m));
+        test_scope(&mut f, &mut n, &mut e, "/tmp/k");
+        assert_eq!((f.as_str(), n.as_str(), e.as_str()), ("-W\nw/o\nw/tmp/k\n", "C-S\ncn00010001a.b\n", "V\n=TMPDIR\n"));
+        let m: Value = toml::from_str("[scope]\n\"io.net.listen\" = [\"10.0.0.1:0\"]\n").unwrap();
+        let (mut f, mut n, mut e) = (fs_table(&m, std::path::Path::new("/p")), net_table(&m), env_table(&m));
+        test_scope(&mut f, &mut n, &mut e, "/tmp/k");
+        assert_eq!((f.as_str(), n.as_str(), e.as_str()), ("", "-L\nl400000000200a000001\nl400000000207f000001\n", ""));
+    }
 
     fn n(leaf: &str, s: &str) -> Result<String, String> {
         norm_item(leaf, &Value::String(s.into())).map(|i| i.show())

@@ -462,3 +462,131 @@ end t.main
 fn processes_do_not_leak_descriptors_in_vm_and_native() {
     common::no_descriptor_leak_in_vm_and_native("g11_fd_process", include_str!("data/g11_fd_process.ksnl"), &[], "process handles ok\n");
 }
+
+/// 段 2 の直後の R3 (stage2-steps.md の 3 章、Q21): 根の `[scope]` の process.spawn を絶対パスの完全一致で照合する。
+/// 名前は PATH から、`/` を含む名前は current_dir (無ければ作業ディレクトリ) から絶対パスにして字面を成分単位で畳み、範囲
+/// (名前はビルドの時の PATH で絶対パスにしたもの) と比べ、通れば PATH を見ない posix_spawn でその絶対パスを起動する。
+const SCOPE_SRC: &str = r#"fn t.try(program: &str, dir: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics never
+    let mut c = std.process.Command.new(program)
+    if dir.len() > 0usize {
+        c.current_dir(dir)
+    }
+    c.stdin_null()
+    c.stdout_null()
+    c.stderr_null()
+    let r = match c.spawn() {
+        Ok(child) => match child.wait() {
+            Ok(_st) => "ok"
+            Err(_e) => "wait failed"
+        }
+        Err(e) => if e.kind == std.io.ErrorKind.PermissionDenied {
+            "denied"
+        } else if e.kind == std.io.ErrorKind.NotFound {
+            "not found"
+        } else {
+            "other"
+        }
+    }
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(program))
+    core.mem.drop(s.push_str(" "))
+    core.mem.drop(s.push_str(dir))
+    core.mem.drop(s.push_str(": "))
+    core.mem.drop(s.push_str(r))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.try
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
+    t.try("echo", "")?
+    t.try("/usr/bin/echo", "")?
+    t.try("/usr/bin/../bin//echo", "")?
+    t.try("./echo", "/usr/bin")?
+    t.try("/bin/sh", "")?
+    t.try("./sh", "/usr/bin")?
+    t.try("cat", "")?
+    t.try("no-such-ksn-program", "")?
+    let mut c = std.process.Command.new("echo")
+    let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut er = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let st = c.output(&mut out, &mut er)?
+    core.check.eq(st.code, 0i32)
+    core.mem.drop(std.io.print_line("output ok"))
+    let d = std.process.Command.new("cat")
+    let mut out2 = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut er2 = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    core.mem.drop(match d.output(&mut out2, &mut er2) {
+        Ok(_st) => std.io.print_line("output cat: ran")
+        Err(e) => if e.kind == std.io.ErrorKind.PermissionDenied {
+            std.io.print_line("output cat: denied")
+        } else {
+            std.io.print_line("output cat: other")
+        }
+    })
+    Ok(())
+end t.main
+"#;
+
+fn scoped_toml(scope: &str) -> String {
+    TOML.replacen("[dependencies]", &format!("[allow]\nt = [\"io.console.out\", \"process.spawn\"]\n\n[scope]\n\"process.spawn\" = {}\n\n[dependencies]", scope), 1)
+}
+
+#[test]
+fn spawn_scope_matches_absolute_paths_and_ignores_a_shadowing_path() {
+    if !cfg!(target_os = "linux") || !Path::new("/usr/bin/echo").exists() || !Path::new("/usr/bin/sh").exists() {
+        return;
+    }
+    let t = Tmp::new("proc_scope", SCOPE_SRC);
+    fs::write(t.0.join("kasane.toml"), scoped_toml("[\"echo\", \"/bin/sh\"]")).unwrap();
+    let path = "/usr/bin:/bin";
+    let want = "echo : ok\n/usr/bin/echo : ok\n/usr/bin/../bin//echo : ok\n./echo /usr/bin: ok\n/bin/sh : ok\n./sh /usr/bin: denied\n\
+                cat : denied\nno-such-ksn-program : not found\noutput ok\noutput cat: denied\n";
+    let o = Command::new(exe()).arg("run").env("PATH", path).current_dir(&t.0).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "run: {}\n{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), want, "VM の出力");
+    let b = Command::new(exe()).args(["build", "--backend", "llvm"]).env("PATH", path).current_dir(&t.0).output().unwrap();
+    let blog = text(&b.stdout) + &text(&b.stderr);
+    let native = t.0.join("target").join("debug").join("t");
+    assert!(common::artifact_is_native(&native), "ネイティブが作れなかった: {blog}");
+    let trust = fs::read_to_string(t.0.join("target").join("debug").join(".ksn-trust")).unwrap_or_default();
+    assert!(trust.contains("spawn = [\"/usr/bin/echo\", \"/bin/sh\"]"), ".ksn-trust に解決した絶対パスが無い: {trust}");
+    let n = Command::new(&native).env("PATH", path).current_dir(&t.0).output().unwrap();
+    assert_eq!((n.status.code(), text(&n.stdout)), (Some(0), want.to_string()), "ネイティブの出力: {}", text(&n.stderr));
+    // 実行の時の PATH の先頭に同名の別の道具を置いても、ビルドの時に解決した絶対パスと違うので通らない。
+    let fake = t.0.join("fake");
+    fs::create_dir_all(&fake).unwrap();
+    fs::write(fake.join("echo"), "#!/bin/sh\necho FAKE\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(fake.join("echo"), fs::Permissions::from_mode(0o755)).unwrap();
+    let shadow = format!("{}:{}", fake.display(), path);
+    let n = Command::new(&native).env("PATH", &shadow).current_dir(&t.0).output().unwrap();
+    assert_ne!(n.status.code(), Some(0), "output の echo も拒まれて Err で終わるはず: {}\n{}", text(&n.stdout), text(&n.stderr));
+    assert!(text(&n.stdout).starts_with("echo : denied\n/usr/bin/echo : ok\n"), "PATH の先頭の別の echo が通った: {}", text(&n.stdout));
+    // 範囲を書いたパッケージは、照合しない木走査では走らない。
+    let o = Command::new(exe()).args(["run", "--engine=tree"]).env("PATH", path).current_dir(&t.0).output().unwrap();
+    let log = text(&o.stdout) + &text(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{log}");
+    assert!(log.contains("do not enforce the [scope]"), "{log}");
+}
+
+/// bench/tasks/process_status の参照解は、範囲に使う道具を書けば `ksn test` が通り、空の範囲なら通らない。
+#[test]
+fn spawn_scope_lets_the_process_status_reference_pass_when_listed() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let src = format!(
+        "{}\n{}",
+        include_str!("../../bench/tasks/process_status/reference.ksnl"),
+        include_str!("../../bench/tasks/process_status/tests.ksnl")
+    )
+    .replace("bench.", "t.");
+    let t = Tmp::new("proc_scope_bench", &src);
+    let toml = |scope: &str| scoped_toml(scope).replace("entry = \"t.main\"\n", "").replace("\"io.console.out\", ", "");
+    fs::write(t.0.join("kasane.toml"), toml("[\"/bin/true\", \"/bin/false\"]")).unwrap();
+    let o = run(&["test"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", text(&o.stdout), text(&o.stderr));
+    fs::write(t.0.join("kasane.toml"), toml("[]")).unwrap();
+    let o = run(&["test"], &t.0);
+    assert_ne!(o.status.code(), Some(0), "空の範囲で /bin/true が起動できた: {}", text(&o.stdout));
+}

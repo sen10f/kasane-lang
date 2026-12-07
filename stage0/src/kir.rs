@@ -685,10 +685,13 @@ pub enum ProcFn {
     Wait,
     /// `Child.kill()`: `(i32 pid) -> Result<(), std.io.Error>`。
     Kill,
+    /// R3: `Command.new` の直後 (範囲の表があるときだけ): `(i32, fat) -> unit`。process.spawn の範囲の表 (allow_scope の
+    /// `spawn_table`) を設定に付け、spawn・output が起動するプログラムを絶対パスにして照合する。
+    Scope,
 }
 
 impl ProcFn {
-    pub const ALL: [ProcFn; 17] = [
+    pub const ALL: [ProcFn; 18] = [
         ProcFn::New,
         ProcFn::Arg,
         ProcFn::EnvRemove,
@@ -706,6 +709,7 @@ impl ProcFn {
         ProcFn::Output,
         ProcFn::Wait,
         ProcFn::Kill,
+        ProcFn::Scope,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -726,6 +730,7 @@ impl ProcFn {
             ProcFn::Output => "output",
             ProcFn::Wait => "wait",
             ProcFn::Kill => "kill",
+            ProcFn::Scope => "scope",
         }
     }
     /// ランタイムへ渡す番号 (`ALL` の添字)。
@@ -739,7 +744,7 @@ impl ProcFn {
     pub fn arity(self) -> usize {
         match self {
             ProcFn::New => 1,
-            ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir => 2,
+            ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Scope => 2,
             ProcFn::Env => 3,
             _ => 1,
         }
@@ -779,6 +784,22 @@ pub enum FsK {
     /// O_CREAT|O_EXCL で新しく作る (あれば別の名前でやり直す。symlink は辿らない)。埋めた名前は `template` に残る。
     /// `std.fs.write_atomic` の一時名 (細分化 5.5)。結果は `Result<std.fs.File, std.io.Error>`。
     CreateTemp,
+    /// R1: `open_dir_beneath(dir, rel, write: u32)`: `dir` の下のディレクトリを開く (読みは RESOLVE_BENEATH、`write` が 1 なら
+    /// RESOLVE_NO_SYMLINKS も)。procfs・sysfs・/dev に入るなら EACCES。結果は `Result<std.fs.Dir か std.fs.WriteDir, std.io.Error>`。
+    /// `write` が 2 なら種別を問わず O_PATH で開く (読みの規則。fstat だけに使う `std.fs.File`。範囲つきの stat)。
+    OpenDirBeneath,
+    /// R1: `at_beneath(dir, rel, op: u32)`: 書きの Dir の下の unlinkat (op 0)・unlinkat(AT_REMOVEDIR) (1)・mkdirat (2)。
+    /// 親までを RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS で開いてから最後の成分に当てる。結果は `Result<(), std.io.Error>`。
+    AtBeneath,
+    /// R1: `rename_beneath(dir, from, to)`: 書きの Dir の下の renameat (規則は `AtBeneath` と同じ)。結果は `Result<(), std.io.Error>`。
+    RenameBeneath,
+    /// R1: `read_dir_at(dir, buf, cap)`: 開いている Dir の中身 (`ReadDir` と同じ並び)。結果は `Result<usize, std.io.Error>`。
+    ReadDirAt,
+    /// R1: `cwd(buf, cap)`: 今の作業ディレクトリの絶対パスを `buf` (容量 `cap`) へ書き、長さを返す (`cap` を超えたら書かない)。
+    /// 結果は `Result<usize, std.io.Error>`。
+    Cwd,
+    /// R1: `temp_beneath(dir, template)`: 書きの Dir の下に `CreateTemp` と同じ規則で作る (symlink は辿らない)。
+    TempBeneath,
 }
 
 impl FsK {
@@ -797,25 +818,32 @@ impl FsK {
             FsK::AppendBeneath => "append_beneath",
             FsK::FStat => "fstat",
             FsK::CreateTemp => "create_temp",
+            FsK::OpenDirBeneath => "open_dir_beneath",
+            FsK::AtBeneath => "at_beneath",
+            FsK::RenameBeneath => "rename_beneath",
+            FsK::ReadDirAt => "read_dir_at",
+            FsK::Cwd => "cwd",
+            FsK::TempBeneath => "temp_beneath",
         }
     }
     pub fn arity(self) -> usize {
         match self {
-            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
+            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat | FsK::Cwd | FsK::TempBeneath => 2,
             FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::CreateTemp => 1,
-            FsK::ReadDir => 3,
+            FsK::ReadDir | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt => 3,
         }
     }
     /// fat (`&str`) のパスの引数の位置。`OpenBeneath` は `args[0]` が記述子 (i32)、`args[1]` がパス。`FStat` はパスを取らない。
     pub fn path_slots(self) -> &'static [usize] {
         match self {
             FsK::Rename => &[0, 1],
-            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => &[1],
-            FsK::FStat => &[],
+            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::TempBeneath => &[1],
+            FsK::RenameBeneath => &[1, 2],
+            FsK::FStat | FsK::ReadDirAt | FsK::Cwd => &[],
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 13] = [
+    pub const ALL: [FsK; 19] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -829,7 +857,21 @@ impl FsK {
         FsK::AppendBeneath,
         FsK::FStat,
         FsK::CreateTemp,
+        FsK::OpenDirBeneath,
+        FsK::AtBeneath,
+        FsK::RenameBeneath,
+        FsK::ReadDirAt,
+        FsK::Cwd,
+        FsK::TempBeneath,
     ];
+    /// 記述子 (i32) を `args[0]` に取る種類。
+    pub fn takes_dirfd(self) -> bool {
+        matches!(self, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt | FsK::TempBeneath)
+    }
+    /// 記述子を結果に返す (結果の Ok が `{ descriptor }` の集成体の) 種類。
+    pub fn returns_handle(self) -> bool {
+        matches!(self, FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp | FsK::OpenDirBeneath | FsK::TempBeneath)
+    }
 }
 
 /// `Op::NetSys` の種類 (`std.net` の原始操作のうち、`listen` / `connect` / `accept` / `read` / `write` / `flush` / `close` / `local_port` 以外)。
@@ -868,6 +910,9 @@ pub enum NetK {
     /// `read_try(sock, buf, len)` / `write_try`: 待たずに 1 回だけ読み書きする (`MSG_DONTWAIT`)。待つことになるときは EAGAIN (番号 11) の `std.io.Error`。結果は `Result<usize, std.io.Error>`。非同期ソケットが使う。
     ReadTry,
     WriteTry,
+    /// `os_own_port(port: usize)` (R5、`ksn test` の自動の範囲): このプロセスに、ポート `port` で listen 中の TCP のソケットか
+    /// bind した UDP のソケットがあるか。結果は `bool`。
+    OwnPort,
 }
 
 impl NetK {
@@ -890,6 +935,7 @@ impl NetK {
             NetK::ConnectTimeout => "connect_timeout",
             NetK::ReadTry => "read_try",
             NetK::WriteTry => "write_try",
+            NetK::OwnPort => "own_port",
         }
     }
     pub fn arity(self) -> usize {
@@ -897,13 +943,13 @@ impl NetK {
             NetK::ReadTimeout | NetK::WriteTimeout | NetK::Shutdown => 2,
             NetK::PeerAddr | NetK::LocalAddr | NetK::ReadTry | NetK::WriteTry => 3,
             NetK::Resolve | NetK::UdpSendTo => 4,
-            NetK::UdpBind => 1,
+            NetK::UdpBind | NetK::OwnPort => 1,
             NetK::UdpRecvFrom => 5,
             NetK::ReadDeadline | NetK::WriteDeadline | NetK::SetNoDelay | NetK::AcceptTimeout | NetK::ConnectTimeout => 2,
             NetK::ClearDeadlines => 1,
         }
     }
-    pub const ALL: [NetK; 17] = [
+    pub const ALL: [NetK; 18] = [
         NetK::ReadTry,
         NetK::WriteTry,
         NetK::ReadTimeout,
@@ -921,6 +967,7 @@ impl NetK {
         NetK::SetNoDelay,
         NetK::AcceptTimeout,
         NetK::ConnectTimeout,
+        NetK::OwnPort,
     ];
 }
 
@@ -3363,7 +3410,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("proc.{} の被演算子は {} 個のはず", pf.name(), pf.arity()));
                         }
                         for (k, a) in args.iter().enumerate() {
-                            let want_fat = matches!((pf, k), (ProcFn::New, 0) | (ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Env, 1) | (ProcFn::Env, 2));
+                            let want_fat = matches!((pf, k), (ProcFn::New, 0) | (ProcFn::Arg | ProcFn::EnvRemove | ProcFn::Dir | ProcFn::Env | ProcFn::Scope, 1) | (ProcFn::Env, 2));
                             let want = if want_fat { fat_ty(m)? } else { Ty::I32 };
                             if ty_of(*a)? != want {
                                 return Err(format!("proc.{} の被演算子 {} の型が違う", pf.name(), k));
@@ -3415,6 +3462,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             NetK::SetNoDelay => vec![Ty::I32, Ty::Bool],
                             NetK::AcceptTimeout => vec![Ty::I32, Ty::U64],
                             NetK::ConnectTimeout => vec![fat, Ty::U64],
+                            NetK::OwnPort => vec![Ty::Usize],
                         };
                         for (a, w) in args.iter().zip(want.iter()) {
                             if ty_of(*a)? != *w {
@@ -3422,6 +3470,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             }
                         }
                         let ok = match kind {
+                            NetK::OwnPort => i.ty == Ty::Bool,
                             NetK::UdpBind | NetK::AcceptTimeout | NetK::ConnectTimeout => {
                                 matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_net_error(m, e.ty()))
                             }
@@ -3459,13 +3508,13 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             }
                         }
                         let ok = match kind {
-                            FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::Rename | FsK::CreateDir | FsK::RemoveDir | FsK::AtBeneath | FsK::RenameBeneath => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
+                            k if k.returns_handle() => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
-                            FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
+                            _ => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
                         };
-                        if matches!(kind, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) && ty_of(args[0])? != Ty::I32 {
+                        if kind.takes_dirfd() && ty_of(args[0])? != Ty::I32 {
                             return Err("fs.open_beneath の記述子は i32 のはず".into());
                         }
                         if !ok {
@@ -3991,6 +4040,12 @@ mod tests {
             (fs(FsK::CreateBeneath), "io.handle", Some("io.fs.write")),
             (fs(FsK::AppendBeneath), "io.handle", None),
             (fs(FsK::FStat), "io.handle", None),
+            (fs(FsK::OpenDirBeneath), "io.handle", None),
+            (fs(FsK::AtBeneath), "io.handle", None),
+            (fs(FsK::RenameBeneath), "io.handle", None),
+            (fs(FsK::ReadDirAt), "io.handle", None),
+            (fs(FsK::Cwd), "io.handle", None),
+            (fs(FsK::TempBeneath), "io.handle", None),
             (Op::FsRead { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.fs.read")),
             (Op::FsWrite { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.console.err")),
             (Op::FsFlush { fd: 0 }, "io.handle", None),

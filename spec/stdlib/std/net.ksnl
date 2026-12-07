@@ -83,6 +83,11 @@ fn std.net.TcpStream.write_async(self: &mut std.net.TcpStream, buffer: &[u8]) ->
     out
 end std.net.TcpStream.write_async
 
+fn std.net.UdpSocket.bind(address: &str) -> Result<std.net.UdpSocket, std.net.Error> uses [io.net.listen] panics never pub
+    std.net.scope_net(std.net.scope_addr(address, true))?
+    std.net.UdpSocket.os_bind(address)
+end std.net.UdpSocket.bind
+
 fn std.net.UdpSocket.recv_from(self: &std.net.UdpSocket, buffer: &mut [u8], from: &mut std.string.String) -> Result<usize, std.io.Error> uses [alloc, io.handle] panics never pub
     let mut raw = [0u8; 128]
     let n = self.recv_from_raw(buffer, &mut raw)?
@@ -103,12 +108,277 @@ fn std.net.UdpSocket.recv_from(self: &std.net.UdpSocket, buffer: &mut [u8], from
     Ok(n)
 end std.net.UdpSocket.recv_from
 
+fn std.net.UdpSocket.send_to(self: &std.net.UdpSocket, buffer: &[u8], address: &str) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
+    std.net.scope_io(std.net.scope_addr(address, false))?
+    self.os_send_to(buffer, address)
+end std.net.UdpSocket.send_to
+
+fn std.net.at(s: &[u8], i: usize) -> usize uses [] panics never
+    match s.get(i) {
+        Some(c) => usize.from_u8(*c)
+        None => 256usize
+    }
+end std.net.at
+
+fn std.net.connect(address: &str) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
+    std.net.scope_net(std.net.scope_addr(address, false))?
+    std.net.os_connect(address)
+end std.net.connect
+
+fn std.net.connect_timeout(address: &str, ms: u64) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
+    std.net.scope_net(std.net.scope_addr(address, false))?
+    std.net.os_connect_timeout(address, ms)
+end std.net.connect_timeout
+
+fn std.net.dec(s: &[u8], from: usize, to: usize, max: usize) -> usize uses [] panics never
+    let bad = max.wrapping_add(1usize)
+    let n = to.wrapping_sub(from)
+    if to <= from || n > 5usize || (n > 1usize && std.net.at(s, from) == 48usize) {
+        return bad
+    }
+    let mut v = 0usize
+    for i in core.iter.range(from, to) {
+        let c = std.net.at(s, i)
+        if c < 48usize || c > 57usize {
+            return bad
+        }
+        v = v.wrapping_mul(10usize).wrapping_add(c.wrapping_sub(48usize))
+    }
+    if v > max {
+        bad
+    } else {
+        v
+    }
+end std.net.dec
+
+fn std.net.hexnum(s: &[u8], from: usize, to: usize) -> usize uses [] panics never
+    let mut v = 0usize
+    for i in core.iter.range(from, to) {
+        v = v.wrapping_mul(16usize).wrapping_add(std.net.hexval(std.net.at(s, i)) & 15usize)
+    }
+    v
+end std.net.hexnum
+
+fn std.net.hexval(c: usize) -> usize uses [] panics never
+    if c >= 48usize && c <= 57usize {
+        return c.wrapping_sub(48usize)
+    }
+    if c >= 97usize && c <= 102usize {
+        return c.wrapping_sub(87usize)
+    }
+    if c >= 65usize && c <= 70usize {
+        return c.wrapping_sub(55usize)
+    }
+    16usize
+end std.net.hexval
+
+fn std.net.ip_of(host: &[u8], out: &mut [usize]) -> usize uses [] panics never
+    let mut colon = false
+    for i in core.iter.range(0usize, host.len()) {
+        if std.net.at(host, i) == 58usize {
+            colon = true
+        }
+    }
+    if !colon {
+        if std.net.parse_v4(host, 0usize, host.len(), out, 0usize) {
+            return 4usize
+        }
+        return 0usize
+    }
+    if !std.net.parse_v6(host, out) {
+        return 0usize
+    }
+    let mut zero = true
+    for i in core.iter.range(0usize, 10usize) {
+        if std.net.val(out, i) != 0usize {
+            zero = false
+        }
+    }
+    if zero && std.net.val(out, 10usize) == 255usize && std.net.val(out, 11usize) == 255usize {
+        for i in core.iter.range(0usize, 4usize) {
+            let v = std.net.val(out, i.wrapping_add(12usize))
+            std.net.put(out, i, v)
+        }
+        return 4usize
+    }
+    if zero && std.net.val(out, 10usize) == 0usize && std.net.val(out, 11usize) == 0usize {
+        let high = std.net.val(out, 12usize) | std.net.val(out, 13usize) | std.net.val(out, 14usize)
+        let small = high == 0usize && std.net.val(out, 15usize) <= 1usize
+        if !small {
+            return 1usize
+        }
+    }
+    6usize
+end std.net.ip_of
+
+fn std.net.line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, port: usize) -> bool uses [] panics never
+    let lo = std.net.hexnum(t, s.wrapping_add(2usize), s.wrapping_add(6usize))
+    let hi = std.net.hexnum(t, s.wrapping_add(6usize), s.wrapping_add(10usize))
+    if port <= 65535usize && (port < lo || port > hi) {
+        return false
+    }
+    let kind = std.net.at(t, s.wrapping_add(1usize))
+    let r = s.wrapping_add(10usize)
+    if kind == 110usize {
+        if fam != 0usize {
+            return false
+        }
+        return match t.sub(r, e) {
+            Some(x) => match core.str.from_utf8(x) {
+                Ok(n) => n.eq_ignore_ascii_case(name)
+                Err(_) => false
+            }
+            None => false
+        }
+    }
+    let want = if kind == 52usize {
+        4usize
+    } else {
+        6usize
+    }
+    if want != fam {
+        return false
+    }
+    let plen = std.net.hexnum(t, r, r.wrapping_add(2usize))
+    let bytes = if fam == 4usize {
+        4usize
+    } else {
+        16usize
+    }
+    for b in core.iter.range(0usize, bytes) {
+        let done = b.wrapping_mul(8usize)
+        if plen <= done {
+            return true
+        }
+        let left = plen.wrapping_sub(done)
+        let bits = if left >= 8usize {
+            8usize
+        } else {
+            left
+        }
+        let mut mask = 0usize
+        for _k in core.iter.range(0usize, bits) {
+            mask = mask.wrapping_shr(1u32) | 128usize
+        }
+        let at = r.wrapping_add(2usize).wrapping_add(b.wrapping_mul(2usize))
+        let tb = std.net.hexnum(t, at, at.wrapping_add(2usize))
+        if ((tb ^ std.net.val(ip, b)) & mask) != 0usize {
+            return false
+        }
+    }
+    true
+end std.net.line_hit
+
+fn std.net.listen(address: &str) -> Result<std.net.TcpListener, std.net.Error> uses [io.net.listen] panics never pub
+    std.net.scope_net(std.net.scope_addr(address, true))?
+    std.net.os_listen(address)
+end std.net.listen
+
 fn std.net.oom() -> std.io.Error uses [] panics never
     std.io.Error {
         kind: std.io.ErrorKind.OutOfMemory
         code: 0i32
     }
 end std.net.oom
+
+fn std.net.parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usize) -> bool uses [] panics never
+    let mut part = 0usize
+    let mut start = from
+    for i in core.iter.range(from, to.wrapping_add(1usize)) {
+        if i == to || std.net.at(s, i) == 46usize {
+            let v = std.net.dec(s, start, i, 255usize)
+            if v > 255usize || part >= 4usize {
+                return false
+            }
+            std.net.put(out, at.wrapping_add(part), v)
+            part = part.wrapping_add(1usize)
+            start = i.wrapping_add(1usize)
+        }
+    }
+    part == 4usize
+end std.net.parse_v4
+
+fn std.net.parse_v6(s: &[u8], out: &mut [usize]) -> bool uses [] panics never
+    let n = s.len()
+    let mut i = 0usize
+    let mut k = 0usize
+    let mut gap = 99usize
+    if std.net.at(s, 0usize) == 58usize {
+        if std.net.at(s, 1usize) != 58usize {
+            return false
+        }
+        gap = 0usize
+        i = 2usize
+    }
+    while i < n {
+        let mut j = i
+        let mut dot = false
+        while j < n && std.net.at(s, j) != 58usize {
+            if std.net.at(s, j) == 46usize {
+                dot = true
+            }
+            j = j.wrapping_add(1usize)
+        }
+        if dot {
+            if j != n || k > 12usize || !std.net.parse_v4(s, i, n, out, k) {
+                return false
+            }
+            k = k.wrapping_add(4usize)
+            i = n
+        } else {
+            let len = j.wrapping_sub(i)
+            if len == 0usize || len > 4usize || k > 14usize {
+                return false
+            }
+            let mut v = 0usize
+            for p in core.iter.range(i, j) {
+                let h = std.net.hexval(std.net.at(s, p))
+                if h > 15usize {
+                    return false
+                }
+                v = v.wrapping_mul(16usize).wrapping_add(h)
+            }
+            std.net.put(out, k, v.wrapping_shr(8u32))
+            std.net.put(out, k.wrapping_add(1usize), v & 255usize)
+            k = k.wrapping_add(2usize)
+            if j == n {
+                i = n
+            } else if std.net.at(s, j.wrapping_add(1usize)) == 58usize {
+                if gap != 99usize {
+                    return false
+                }
+                gap = k
+                i = j.wrapping_add(2usize)
+            } else {
+                i = j.wrapping_add(1usize)
+                if i == n {
+                    return false
+                }
+            }
+        }
+    }
+    if gap == 99usize {
+        return k == 16usize
+    }
+    if k > 14usize {
+        return false
+    }
+    let tail = k.wrapping_sub(gap)
+    for m in core.iter.range(0usize, tail) {
+        let v = std.net.val(out, k.wrapping_sub(1usize).wrapping_sub(m))
+        std.net.put(out, 15usize.wrapping_sub(m), v)
+    }
+    for m in core.iter.range(gap, 16usize.wrapping_sub(tail)) {
+        std.net.put(out, m, 0usize)
+    }
+    true
+end std.net.parse_v6
+
+fn std.net.put(out: &mut [usize], i: usize, v: usize) -> () uses [] panics never
+    if let Some(x) = out.get_mut(i) {
+        *x = v
+    }
+end std.net.put
 
 fn std.net.resolve(host: &str, port: u16) -> Result<std.vec.Vec<std.string.String>, std.io.Error> uses [alloc, io.net.connect] panics never pub
     let mut buf = [0u8; 4096]
@@ -128,6 +398,105 @@ fn std.net.resolve(host: &str, port: u16) -> Result<std.vec.Vec<std.string.Strin
     }
     Ok(out)
 end std.net.resolve
+
+fn std.net.resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
+    if std.net.scope_on(false) {
+        std.net.scope_io(std.net.scope_code(host, 65536usize, false))?
+    }
+    std.net.os_resolve_raw(host, port, out)
+end std.net.resolve_raw
+
+fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [io.handle] panics never
+    if !std.net.scope_on(listen) {
+        return 0i32
+    }
+    let at = match address.rfind(":") {
+        Some(i) => i
+        None => return 22i32
+    }
+    match address.split_at(at) {
+        Some((host, rest)) => {
+            let ps = rest.as_bytes()
+            let port = std.net.dec(ps, 1usize, ps.len(), 65535usize)
+            if port > 65535usize {
+                return 22i32
+            }
+            std.net.scope_code(host, port, listen)
+        }
+        None => 22i32
+    }
+end std.net.scope_addr
+
+fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [io.handle] panics never
+    let mut h = host
+    if let Some(x) = host.strip_prefix("[") {
+        if let Some(y) = x.strip_suffix("]") {
+            h = y
+        }
+    }
+    let mut ip = [0usize; 16]
+    let fam = std.net.ip_of(h.as_bytes(), &mut ip)
+    if fam == 1usize || (fam == 0usize && listen) {
+        return 22i32
+    }
+    let name = match h.strip_suffix(".") {
+        Some(x) => x
+        None => h
+    }
+    let t = std.net.scope_table_raw().as_bytes()
+    let tag = if listen {
+        108usize
+    } else {
+        99usize
+    }
+    let mut s = 0usize
+    for i in core.iter.range(0usize, t.len()) {
+        if std.net.at(t, i) == 10usize {
+            if std.net.at(t, s) == tag && std.net.line_hit(t, s, i, fam, &ip, name, port) {
+                return 0i32
+            }
+            s = i.wrapping_add(1usize)
+        }
+    }
+    if !listen && t.get(2usize) == Some(&b'S') && fam == 4usize && std.net.val(&ip, 0usize) == 127usize && std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize && std.net.val(&ip, 3usize) == 1usize && port <= 65535usize && std.net.os_own_port(port) {
+        return 0i32
+    }
+    13i32
+end std.net.scope_code
+
+fn std.net.scope_io(code: i32) -> Result<(), std.io.Error> uses [] panics never
+    if code == 0i32 {
+        return Ok(())
+    }
+    let kind = if code == 22i32 {
+        std.io.ErrorKind.InvalidInput
+    } else {
+        std.io.ErrorKind.PermissionDenied
+    }
+    Err(std.io.Error {
+        kind: kind
+        code: 0i32
+    })
+end std.net.scope_io
+
+fn std.net.scope_net(code: i32) -> Result<(), std.net.Error> uses [] panics never
+    if code == 0i32 {
+        Ok(())
+    } else {
+        Err(std.net.Error {
+            code: code
+        })
+    }
+end std.net.scope_net
+
+fn std.net.scope_on(listen: bool) -> bool uses [] panics never
+    let t = std.net.scope_table_raw().as_bytes()
+    if listen {
+        t.get(1usize) == Some(&b'L')
+    } else {
+        t.get(0usize) == Some(&b'C')
+    }
+end std.net.scope_on
 
 fn std.net.text_range(bytes: &[u8], start: usize, last: usize) -> Result<std.string.String, std.io.Error> uses [alloc] panics never
     let mut out = std.string.String.new()
@@ -152,3 +521,10 @@ fn std.net.timed_out() -> std.io.Error uses [] panics never
         code: 110i32
     }
 end std.net.timed_out
+
+fn std.net.val(s: &[usize], i: usize) -> usize uses [] panics never
+    match s.get(i) {
+        Some(x) => *x
+        None => 0usize
+    }
+end std.net.val

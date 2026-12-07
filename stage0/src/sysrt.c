@@ -39,6 +39,7 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
+#include <sys/vfs.h> /* fstatfs (R1 の procfs・sysfs の除外) */
 #include <linux/futex.h>
 #endif
 #include <signal.h>
@@ -344,8 +345,9 @@ i64 ksn_rt_sys_stat(const u8 *p, u64 n, i32 field, i32 *e) {
 }
 
 /* std.fs.Dir と open_file_beneath、書きの Dir (std.fs.WriteDir) の create_beneath・append_beneath (fs_beneath.rs と同じ規則)。
- * 相対パスだけ。空・`/` で始まる・NUL・`..` の成分は拒む。Linux は openat2 (RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)、
- * カーネルに無い (ENOSYS) ときと他の Unix は成分ごとの openat(O_NOFOLLOW)。Windows は ENOSYS (リンクを辿らない)。 */
+ * 相対パスだけ。空・`/` で始まる・NUL・`..` の成分は拒む。Linux は openat2 で、読みは RESOLVE_BENEATH だけ (木の中の symlink は
+ * 辿る)、書きは RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS (R1)。カーネルに無い (ENOSYS) ときと他の Unix は成分ごとの
+ * openat(O_NOFOLLOW) (読みも辿らない側に倒れる)。開いた後に procfs・sysfs・/dev を拒む (special_fs)。Windows は ENOSYS。 */
 static int beneath_has_dotdot(const u8 *p, u64 n) {
     u64 s = 0;
     for (u64 i = 0; i <= n; i++) {
@@ -377,6 +379,13 @@ i64 ksn_rt_sys_opendir(const u8 *p, u64 n, i32 *e) {
 }
 
 #ifndef _WIN32
+/* 範囲つきの stat が使う開き方 (fstat だけ。FIFO で止まらず読み権も要らない)。 */
+#ifdef O_PATH
+#define KSN_PATH_ACC O_PATH
+#else
+#define KSN_PATH_ACC (O_RDONLY | O_NONBLOCK)
+#endif
+
 /* acc は最後の成分を開く旗 (O_RDONLY か書きの旗)。 */
 static i64 beneath_slow(int dirfd, const u8 *p, u64 n, int acc, i32 *e) {
     char *buf = (char *)malloc(n + 1);
@@ -404,16 +413,59 @@ static i64 beneath_slow(int dirfd, const u8 *p, u64 n, int acc, i32 *e) {
         return fail(e, err);
     }
     if (!owned) return fail_invalid(e);
+    /* O_PATH|O_NOFOLLOW は最後の symlink そのものを開くので、他の成分と同じく ELOOP にそろえる。 */
+    struct stat st;
+    if (acc == KSN_PATH_ACC && (fstat(cur, &st) != 0 || S_ISLNK(st.st_mode))) {
+        close(cur);
+        return fail(e, ELOOP);
+    }
     return cur;
 }
 #endif
 
-static i64 beneath_open(i32 dirfd, const u8 *p, u64 n, int acc, i32 *e) {
+#ifndef _WIN32
+#ifdef __linux__
+/* R1: `fd` (根の Dir `dirfd` の下で開いたもの) が procfs・sysfs・その下と /dev の下の擬似 FS か /dev にあり、根そのものが
+ * 同じ所に無ければ 1 (fs_beneath.rs の check_special と同じ表)。/dev は devtmpfs が tmpfs と同じ印なので /dev の st_dev で見る。 */
+static int special_fs(int dirfd, int fd) {
+    static const long magic[] = {0x9fa0, 0x62656572, 0x42494e4d, 0x0027e0eb, 0x63677270, 0x64626720, 0x74726163, 0x73636673,
+                                 (long)0xcafe4a11, 0x6165676c, (long)0xde5e81e4, 0x62656570, 0x65735543, 0x1cd1, 0x19800202, (long)0x958458f6};
+    struct statfs a, b;
+    struct stat sa, sb, sd;
+    if (fstatfs(fd, &a) != 0 || fstatfs(dirfd, &b) != 0 || fstat(fd, &sa) != 0 || fstat(dirfd, &sb) != 0) return 1;
+    int dev_ok = stat("/dev", &sd) == 0;
+    int special = dev_ok && sa.st_dev == sd.st_dev;
+    for (size_t i = 0; i < sizeof magic / sizeof magic[0]; i++)
+        if ((long)a.f_type == magic[i]) special = 1;
+    return special && !((long)a.f_type == (long)b.f_type && sa.st_dev == sb.st_dev);
+}
+#else
+static int special_fs(int dirfd, int fd) {
+    (void)dirfd;
+    (void)fd;
+    return 0;
+}
+#endif
+#endif
+
+#ifndef _WIN32
+/* 開いた `fd` を procfs・sysfs・/dev なら閉じて EACCES にする。 */
+static i64 beneath_checked(int dirfd, i64 fd, i32 *e) {
+    if (fd >= 0 && special_fs(dirfd, (int)fd)) {
+        close((int)fd);
+        return fail(e, EACCES);
+    }
+    return fd;
+}
+#endif
+
+static i64 beneath_open(i32 dirfd, const u8 *p, u64 n, int acc, int nofollow, i32 *e) {
 #ifdef _WIN32
     (void)dirfd;
     (void)p;
     (void)n;
     (void)acc;
+    (void)nofollow;
     return fail(e, ENOSYS);
 #else
     if (n == 0 || p[0] == '/' || memchr(p, 0, n) != NULL || beneath_has_dotdot(p, n)) return fail_invalid(e);
@@ -425,23 +477,26 @@ static i64 beneath_open(i32 dirfd, const u8 *p, u64 n, int acc, i32 *e) {
         if (!path) return fail(e, ENOMEM);
         how.flags = (u64)(acc | O_CLOEXEC);
         how.mode = (acc & O_CREAT) ? 0666 : 0; /* openat2 は O_CREAT の無いときの mode を EINVAL で拒む */
-        how.resolve = 0x08 | 0x04; /* RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS */
+        how.resolve = nofollow ? (0x08 | 0x04) : 0x08; /* RESOLVE_BENEATH (| RESOLVE_NO_SYMLINKS) */
         long fd = syscall(437 /* openat2 */, dirfd, path, &how, sizeof how);
         int err = errno;
         free(path);
-        if (fd >= 0) return (i64)fd;
+        if (fd >= 0) return beneath_checked(dirfd, (i64)fd, e);
         if (err != ENOSYS) return fail(e, err);
     }
+#else
+    (void)nofollow;
 #endif
-    return beneath_slow(dirfd, p, n, acc, e);
+    i64 fd = beneath_slow(dirfd, p, n, acc, e);
+    return fd < 0 ? fd : beneath_checked(dirfd, fd, e);
 #endif
 }
 
 i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
 #ifdef _WIN32
-    return beneath_open(dirfd, p, n, 0, e);
+    return beneath_open(dirfd, p, n, 0, 0, e);
 #else
-    return beneath_open(dirfd, p, n, O_RDONLY, e);
+    return beneath_open(dirfd, p, n, O_RDONLY, 0, e);
 #endif
 }
 
@@ -449,9 +504,143 @@ i64 ksn_rt_sys_openbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
 i64 ksn_rt_sys_writebeneath(i32 dirfd, const u8 *p, u64 n, i32 append, i32 *e) {
 #ifdef _WIN32
     (void)append;
-    return beneath_open(dirfd, p, n, 0, e);
+    return beneath_open(dirfd, p, n, 0, 1, e);
 #else
-    return beneath_open(dirfd, p, n, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), e);
+    return beneath_open(dirfd, p, n, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 1, e);
+#endif
+}
+
+/* R1: 範囲の照合 (fs.ksnl) の後の beneath の操作。`write` が 1 なら symlink を辿らない。 */
+/* `write` が 2 なら種別を問わず fstat だけに使う形で開く (読みの規則。範囲つきの stat。fs_beneath.rs の open_dir_beneath)。 */
+i64 ksn_rt_sys_opendirbeneath(i32 dirfd, const u8 *p, u64 n, i32 write, i32 *e) {
+#ifdef _WIN32
+    return beneath_open(dirfd, p, n, 0, write, e);
+#else
+    if (write == 2) return beneath_open(dirfd, p, n, KSN_PATH_ACC, 0, e);
+    return beneath_open(dirfd, p, n, O_RDONLY | O_DIRECTORY, write, e);
+#endif
+}
+
+#ifndef _WIN32
+/* `p` の親を書きの規則で開き (親が `dirfd` そのものなら dirfd)、最後の成分を `*name` (malloc) に入れる。失敗は -1。 */
+static int parent_beneath(i32 dirfd, const u8 *p, u64 n, char **name, i32 *e) {
+    if (n == 0 || p[0] == '/' || memchr(p, 0, n) != NULL || beneath_has_dotdot(p, n)) return (int)fail_invalid(e);
+    while (n > 0 && p[n - 1] == '/') n--;
+    u64 s = n;
+    while (s > 0 && p[s - 1] != '/') s--;
+    u64 ln = n - s;
+    if (ln == 0 || (ln == 1 && p[s] == '.')) return (int)fail_invalid(e);
+    *name = (char *)malloc(ln + 1);
+    if (!*name) return (int)fail(e, ENOMEM);
+    memcpy(*name, p + s, ln);
+    (*name)[ln] = 0;
+    /* 親が根そのものか (どの成分も空か `.`)。成分単位で見る (`...` は名前)。 */
+    int only_dots = 1;
+    for (u64 i = 0, c = 0; i <= s; i++) {
+        if (i < s && p[i] != '/') continue;
+        if (!(i == c || (i - c == 1 && p[c] == '.'))) only_dots = 0;
+        c = i + 1;
+    }
+    if (only_dots) return dirfd;
+    i64 fd = beneath_open(dirfd, p, s, O_RDONLY | O_DIRECTORY, 1, e);
+    if (fd < 0) {
+        free(*name);
+        *name = NULL;
+        return -1;
+    }
+    return (int)fd;
+}
+#endif
+
+/* op 0: unlinkat、1: unlinkat(AT_REMOVEDIR)、2: mkdirat。 */
+i64 ksn_rt_sys_atbeneath(i32 dirfd, const u8 *p, u64 n, i32 op, i32 *e) {
+#ifdef _WIN32
+    (void)dirfd; (void)p; (void)n; (void)op;
+    return fail(e, ENOSYS);
+#else
+    char *name = NULL;
+    int pd = parent_beneath(dirfd, p, n, &name, e);
+    if (pd < 0) return -1;
+    int r = op == 2 ? mkdirat(pd, name, 0777) : unlinkat(pd, name, op == 1 ? AT_REMOVEDIR : 0);
+    int err = errno;
+    free(name);
+    if (pd != dirfd) close(pd);
+    if (r != 0) return fail(e, err);
+    return 0;
+#endif
+}
+
+i64 ksn_rt_sys_renamebeneath(i32 dirfd, const u8 *p, u64 n, const u8 *q, u64 m, i32 *e) {
+#ifdef _WIN32
+    (void)dirfd; (void)p; (void)n; (void)q; (void)m;
+    return fail(e, ENOSYS);
+#else
+    char *a = NULL, *b = NULL;
+    int pa = parent_beneath(dirfd, p, n, &a, e);
+    if (pa < 0) return -1;
+    int pb = parent_beneath(dirfd, q, m, &b, e);
+    if (pb < 0) {
+        free(a);
+        if (pa != dirfd) close(pa);
+        return -1;
+    }
+    int r = renameat(pa, a, pb, b);
+    int err = errno;
+    free(a);
+    free(b);
+    if (pa != dirfd) close(pa);
+    if (pb != dirfd) close(pb);
+    if (r != 0) return fail(e, err);
+    return 0;
+#endif
+}
+
+/* create_temp (ksn_rt_sys_open の create = 3) と同じ規則で書きの Dir の下に作る。最後の成分の symlink も辿らない。 */
+i64 ksn_rt_sys_tempbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
+#ifdef _WIN32
+    (void)dirfd; (void)p; (void)n;
+    return fail(e, ENOSYS);
+#else
+    u64 k = temp_name_width(p, n);
+    if (k < 6) return fail_invalid(e);
+    char *name = NULL;
+    int pd = parent_beneath(dirfd, p, n, &name, e);
+    if (pd < 0) return -1;
+    u64 ln = strlen(name);
+    if (ln < k) {
+        free(name);
+        if (pd != dirfd) close(pd);
+        return fail_invalid(e);
+    }
+    int fd = -1, err = 0;
+    for (int tries = 0; tries < 100; tries++) {
+        static const char ch[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+        u8 r[64];
+        if (KSN_TEMP_RANDOM(r, k, e) != 0) { err = -1; break; }
+        for (u64 i = 0; i < k; i++) ((u8 *)p)[n - k + i] = (u8)(name[ln - k + i] = ch[r[i] % 36]);
+        fd = openat(pd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0 && err == 0) err = errno;
+    free(name);
+    if (pd != dirfd) close(pd);
+    if (err == -1) return -1;
+    if (fd < 0) return fail(e, err);
+    return fd;
+#endif
+}
+
+/* 今の作業ディレクトリを buf (容量 cap) に書き、長さを返す (cap を超えるなら書かない)。 */
+i64 ksn_rt_sys_cwd(u8 *buf, u64 cap, i32 *e) {
+#ifdef _WIN32
+    (void)buf; (void)cap;
+    return fail(e, ENOSYS);
+#else
+    char tmp[4096];
+    if (getcwd(tmp, sizeof tmp) == NULL) return fail(e, errno);
+    u64 l = strlen(tmp);
+    if (l <= cap) memcpy(buf, tmp, l);
+    return (i64)l;
 #endif
 }
 
@@ -564,6 +753,19 @@ i64 ksn_rt_sys_readdir(const u8 *p, u64 n, u8 *buf, u64 cap, i32 *e) {
     return fail(e, ENOSYS);
 }
 #endif
+
+/* R1: 開いている Dir の中身 (readdir と同じ並び)。
+ * shortcut: /proc/self/fd/N を通す (Linux だけ)。他の系は ENOSYS、要れば fdopendir に替える。 */
+i64 ksn_rt_sys_readdirat(i32 dirfd, u8 *buf, u64 cap, i32 *e) {
+#if defined(__linux__)
+    char path[64];
+    int l = snprintf(path, sizeof path, "/proc/self/fd/%d", (int)dirfd);
+    return ksn_rt_sys_readdir((const u8 *)path, (u64)l, buf, cap, e);
+#else
+    (void)dirfd; (void)buf; (void)cap;
+    return fail(e, ENOSYS);
+#endif
+}
 
 /* 一度の read。戻り値は読んだバイト数 (0 は終端)。 */
 i64 ksn_rt_sys_read(i32 fd, u8 *buf, u64 len, i32 *e) {
@@ -1064,6 +1266,33 @@ i64 ksn_rt_sys_local_port(i32 fd, i32 *e) {
     if (ss.ss_family == AF_INET) return ntohs(((struct sockaddr_in *)&ss)->sin_port);
     if (ss.ss_family == AF_INET6) return ntohs(((struct sockaddr_in6 *)&ss)->sin6_port);
     return fail_net(e);
+}
+
+/* R5 (ksn test の自動の範囲): このプロセスに、ポート port で listen 中の TCP か bind した UDP のソケットがあるか。
+   記述子を順に getsockname で見る (試験の connect の照合のときだけ呼ばれる)。Windows はソケットが記述子でないので常に 0。 */
+i32 ksn_rt_sys_net_own_port(i64 port) {
+#ifdef _WIN32
+    (void)port;
+    return 0;
+#else
+    if (port <= 0 || port > 65535) return 0;
+    long max = sysconf(_SC_OPEN_MAX);
+    if (max < 0 || max > 65536) max = 65536;
+    for (int fd = 0; fd < max; fd++) {
+        struct sockaddr_storage ss;
+        ksn_sl len = sizeof ss;
+        if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) continue;
+        int p = ss.ss_family == AF_INET ? ntohs(((struct sockaddr_in *)&ss)->sin_port)
+              : ss.ss_family == AF_INET6 ? ntohs(((struct sockaddr_in6 *)&ss)->sin6_port) : -1;
+        if (p != port) continue;
+        int v = 0;
+        ksn_sl vl = sizeof v;
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &v, &vl) == 0 && v == SOCK_DGRAM) return 1;
+        vl = sizeof v;
+        if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &v, &vl) == 0 && v) return 1;
+    }
+    return 0;
+#endif
 }
 
 /* ---- std.net の追加分 (タイムアウト・shutdown・アドレス・resolve・UDP)。木走査 net.rs と同じ結果にする。 */
@@ -1952,7 +2181,7 @@ static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_AL
 static const char *const ksn_child_env_windows[] = { "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", NULL };
 #endif
 
-enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL };
+enum { P_NEW = 0, P_ARG, P_ENV_REMOVE, P_DIR, P_ENV, P_ENV_CLEAR, P_IN_PIPED, P_IN_NULL, P_OUT_PIPED, P_OUT_NULL, P_ERR_PIPED, P_ERR_NULL, P_CANCEL, P_SCOPE = 17 /* ProcFn::Scope (Spawn..Kill の後) */ };
 enum { IO_INHERIT = 0, IO_NULL, IO_PIPED };
 
 typedef struct { int set; char *k; char *v; } penv;
@@ -1964,6 +2193,7 @@ typedef struct {
     char *dir;
     int io[3];
     int bad; /* NUL を含む文字列が渡された (spawn は InvalidInput) */
+    char *scope; /* R3: process.spawn の範囲の表 (`X` の行と絶対パスの行)。NULL なら照合しない */
 } pcmd;
 
 static pcmd **ptab;
@@ -1993,6 +2223,7 @@ static void pfree(pcmd *c) {
     for (u64 i = 0; i < c->nenv; i++) { free(c->env[i].k); free(c->env[i].v); }
     free(c->env);
     free(c->dir);
+    free(c->scope);
     free(c);
 }
 
@@ -2062,6 +2293,7 @@ void ksn_rt_sys_proc_cmd(i32 id, i32 sel, const u8 *a, u64 an, const u8 *b, u64 
         c->nenv = 0;
         break;
     case P_DIR: free(c->dir); c->dir = pdup(a, an, &c->bad); break;
+    case P_SCOPE: free(c->scope); c->scope = pdup(a, an, &c->bad); break;
     case P_IN_PIPED: c->io[0] = IO_PIPED; break;
     case P_IN_NULL: c->io[0] = IO_NULL; break;
     case P_OUT_PIPED: c->io[1] = IO_PIPED; break;
@@ -2130,6 +2362,78 @@ static char **build_env(pcmd *c, char ***own, u64 *nown) {
     return ev;
 }
 
+/* R3: 字面の絶対パス (`p` が相対なら `base` から)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない)。
+ * allow_scope.rs の lex_abs と同じ規則。戻り値は malloc したもの (失敗は NULL)。 */
+static char *spawn_abs(const char *base, const char *p) {
+    size_t bl = p[0] == '/' ? 0 : strlen(base), pl = strlen(p);
+    char *j = (char *)malloc(bl + pl + 2), *o = (char *)malloc(bl + pl + 2);
+    if (!j || !o) { free(j); free(o); return NULL; }
+    if (bl) { memcpy(j, base, bl); j[bl] = '/'; memcpy(j + bl + 1, p, pl + 1); } else memcpy(j, p, pl + 1);
+    size_t n = 0;
+    for (char *c = j; *c; ) {
+        char *e = strchr(c, '/');
+        size_t l = e ? (size_t)(e - c) : strlen(c);
+        if (l == 2 && c[0] == '.' && c[1] == '.') { while (n > 0 && o[n - 1] != '/') n--; if (n > 0) n--; }
+        else if (l > 0 && !(l == 1 && c[0] == '.')) { o[n++] = '/'; memcpy(o + n, c, l); n += l; }
+        c += l + (e ? 1 : 0);
+    }
+    if (n == 0) o[n++] = '/';
+    o[n] = 0;
+    free(j);
+    return o;
+}
+
+/* R3 (Q21): 起動するプログラムの絶対パス。`/` を含む名前は作業ディレクトリ (current_dir。相対なら getcwd から。無ければ getcwd)
+ * から、含まない名前は親の PATH (無ければ /bin:/usr/bin。空の成分は `.`、相対の成分は作業ディレクトリから) の順に、実行できる
+ * 通常ファイルの最初のもの。allow_scope.rs の resolve_prog と同じ規則。見つからなければ NULL で *err (ENOENT など)。 */
+static char *spawn_resolve(pcmd *c, int *err) {
+    char *cwd = getcwd(NULL, 0);
+    if (!cwd) { *err = errno; return NULL; }
+    char *base = spawn_abs(cwd, c->dir ? c->dir : ".");
+    free(cwd);
+    if (!base) { *err = ENOMEM; return NULL; }
+    char *r = NULL;
+    *err = ENOENT;
+    if (strchr(c->prog, '/')) {
+        r = spawn_abs(base, c->prog);
+        if (!r) *err = ENOMEM;
+    } else if (c->prog[0]) {
+        const char *path = getenv("PATH");
+        if (!path) path = "/bin:/usr/bin";
+        for (const char *s = path; ; s++) {
+            const char *e = strchr(s, ':');
+            size_t l = e ? (size_t)(e - s) : strlen(s);
+            char *d = (char *)malloc(l + 2);
+            if (!d) { *err = ENOMEM; break; }
+            if (l) memcpy(d, s, l); else d[l++] = '.';
+            d[l] = 0;
+            char *dd = spawn_abs(base, d);
+            char *cand = dd ? spawn_abs(dd, c->prog) : NULL;
+            free(d); free(dd);
+            struct stat st;
+            if (cand && stat(cand, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111)) { r = cand; break; }
+            free(cand);
+            if (!e) break;
+            s = e;
+        }
+    }
+    free(base);
+    return r;
+}
+
+/* R3: 表 (`X` の行に続く絶対パスの行) が `abs` を許すか (完全一致)。 */
+static int spawn_allowed(const char *table, const char *abs) {
+    size_t al = strlen(abs);
+    for (const char *l = strchr(table, '\n'); l; ) {
+        l++;
+        const char *e = strchr(l, '\n');
+        if (!e) break;
+        if ((size_t)(e - l) == al && memcmp(l, abs, al) == 0) return 1;
+        l = e;
+    }
+    return 0;
+}
+
 /* 無名の一時ファイル (output の受け皿)。 */
 static int anon_file(void) {
     int fd = -1;
@@ -2165,6 +2469,14 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     pcmd *c = ptake(id);
     if (!c) return fail(e, ENOMEM);
     if (c->bad || !c->prog) { pfree(c); return fail_invalid(e); }
+    /* R3: 範囲があれば絶対パスにして照合し、PATH を見ない posix_spawn でその字面を起動する (範囲の外は EACCES)。 */
+    char *abs = NULL;
+    if (c->scope) {
+        int rerr = 0;
+        abs = spawn_resolve(c, &rerr);
+        if (!abs) { pfree(c); return fail(e, rerr); }
+        if (!spawn_allowed(c->scope, abs)) { free(abs); pfree(c); return fail(e, EACCES); }
+    }
     int io[3] = { c->io[0], c->io[1], c->io[2] };
     if (capture) { io[0] = IO_NULL; io[1] = io[2] = IO_PIPED; }
     int parent[3] = { -1, -1, -1 }, child[3] = { -1, -1, -1 };
@@ -2218,8 +2530,9 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     if (!err) {
         argv[0] = c->prog;
         for (u64 i = 0; i < c->nargs; i++) argv[i + 1] = c->args[i];
-        err = posix_spawnp(&pid, c->prog, &fa, &at, argv, ev);
+        err = abs ? posix_spawn(&pid, abs, &fa, &at, argv, ev) : posix_spawnp(&pid, c->prog, &fa, &at, argv, ev);
     }
+    free(abs);
     if (have_fa) posix_spawn_file_actions_destroy(&fa);
     if (have_at) posix_spawnattr_destroy(&at);
     free(argv); free(ev);
@@ -2429,6 +2742,7 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
     pcmd *c = ptake(id);
     if (!c) return fail(e, ENOMEM);
     if (c->bad || !c->prog) { pfree(c); return fail_invalid(e); }
+    if (c->scope) { pfree(c); return fail(e, ENOSYS); } /* R3: Windows の範囲の照合は未実装 (ksn build も止める) */
     int io[3] = { c->io[0], c->io[1], c->io[2] };
     if (capture) { io[0] = IO_NULL; io[1] = io[2] = IO_PIPED; }
     HANDLE parent[3] = { NULL, NULL, NULL }, child[3] = { NULL, NULL, NULL };

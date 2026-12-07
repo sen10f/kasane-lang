@@ -103,6 +103,7 @@ use net_lower::{is_net_ty, net_call, net_free_call, net_method};
 #[path = "kir_lower_fs.rs"]
 mod fs_lower;
 use fs_lower::{is_fs_ty, fs_call, fs_method, std_stream_call};
+use crate::fs_beneath::fs_os_name;
 #[path = "kir_lower_proc.rs"]
 mod proc_lower;
 use proc_lower::{is_proc_ty, proc_call, proc_method};
@@ -1677,7 +1678,7 @@ impl<'a> Lw<'a> {
                 let recv = if segs.len() > 2 { self.field_path(base, &segs[1..segs.len() - 1], line)? } else { base };
                 let rt = self.vty(recv);
                 if is_net_ty(self, rt) {
-                    let meth = segs[segs.len() - 1].clone();
+                    let meth = net_meth(&segs[segs.len() - 1]);
                     if matches!(meth.as_str(), "accept" | "read" | "write" | "flush" | "close" | "local_port" | "set_read_timeout" | "set_write_timeout" | "set_read_deadline" | "set_write_deadline" | "clear_deadlines" | "set_nodelay" | "accept_timeout" | "shutdown" | "peer_addr_raw" | "local_addr_raw" | "send_to" | "recv_from_raw" | "read_try" | "write_try" | "fd") {
                         // 値の受け手 (`self`) のメソッドは move (.sig から決める。G11)。
                         if self.sig_takes_self_by_value(rt, &meth) {
@@ -1700,7 +1701,7 @@ impl<'a> Lw<'a> {
                 }
                 if is_fs_ty(self, rt) {
                     let meth = segs[segs.len() - 1].clone();
-                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath") {
+                    if matches!(meth.as_str(), "close" | "flush" | "read" | "sync" | "write" | "open_file_beneath" | "create_beneath" | "append_beneath" | "open_dir_beneath" | "open_path_beneath" | "read_dir_raw" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath") {
                         if self.sig_takes_self_by_value(rt, &meth) {
                             self.own_emit(&segs[0], s, if segs.len() == 2 { crate::kir::OwnKind::Consume } else { crate::kir::OwnKind::Part });
                         }
@@ -1818,16 +1819,37 @@ impl<'a> Lw<'a> {
                 return buf::system_alloc(self, e, &segs[segs.len() - 1].clone(), args, line);
             }
         }
-        if matches!(callee_name.as_str(), "std.net.listen" | "std.net.connect") {
-            return net_call(self, e, callee_name == "std.net.listen", line);
+        // R2: 範囲の表が空なら、公開の std.net (範囲の照合の Kasane の本体) を通らず OS の取得 (`std.net.*os_*`) へ直に下ろす。
+        let net_os = callee_name.replacen("os_", "", 1);
+        let net_direct = callee_name.contains(".os_") || net_table().is_empty();
+        if net_direct && matches!(net_os.as_str(), "std.net.listen" | "std.net.connect") {
+            return net_call(self, e, net_os == "std.net.listen", line);
         }
         if matches!(callee_name.as_str(), "std.io.stdin" | "std.io.stdout" | "std.io.stderr") {
             return std_stream_call(self, &callee_name, args, line);
         }
-        if matches!(callee_name.as_str(), "std.net.resolve_raw" | "std.net.UdpSocket.bind" | "std.net.connect_timeout") {
-            return net_free_call(self, e, &callee_name, line);
+        if net_direct && matches!(net_os.as_str(), "std.net.resolve_raw" | "std.net.UdpSocket.bind" | "std.net.connect_timeout") {
+            return net_free_call(self, e, &net_os, line);
         }
-        if matches!(callee_name.as_str(), "std.fs.create" | "std.fs.open" | "std.fs.exists" | "std.fs.remove_file" | "std.fs.read_to_end" | "std.fs.open_append" | "std.fs.create_temp_raw" | "std.fs.rename" | "std.fs.create_dir" | "std.fs.remove_dir" | "std.fs.stat_raw" | "std.fs.read_dir_raw" | "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw") {
+        if callee_name == "std.net.scope_table_raw" {
+            let bytes = net_table().into_bytes();
+            let data = self.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+            let n = self.emit(Ty::Usize, Op::Const(bytes.len() as i128));
+            let fat = self.fat_ty();
+            return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
+        }
+        if callee_name == "std.net.os_own_port" {
+            let [a] = args else { return self.err(line, "std.net.os_own_port の引数は 1 個のはず") };
+            let Some(p) = self.expr(a)? else { return Ok(None) };
+            return Ok(Some(self.emit(Ty::Bool, Op::NetSys { kind: kir::NetK::OwnPort, args: vec![p] })));
+        }
+        // R1: 範囲の表が空なら、公開の std.fs (範囲の照合の Kasane の本体) を通らず OS の取得 (`std.fs.os_*` と同じ命令) へ直に下ろす
+        // (範囲を書かないプログラムの KIR を変えない)。表があれば本体を下ろす。
+        if let Some(os) = fs_os_name(&callee_name) {
+            if callee_name.starts_with("std.fs.os_") || fs_table().is_empty() {
+                return fs_call(self, e, os, args, line);
+            }
+        } else if matches!(callee_name.as_str(), "std.fs.read_to_end" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw" | "std.fs.os_cwd" | "std.fs.scope_table_raw") {
             return fs_call(self, e, &callee_name, args, line);
         }
         if callee_name == "std.process.Command.new" {
@@ -2120,7 +2142,7 @@ impl<'a> Lw<'a> {
                 _ => false,
             };
             if is_net {
-                let m = st(&nf(e)[1]);
+                let m = net_meth(&st(&nf(e)[1]));
                 if matches!(m.as_str(), "accept" | "read" | "write" | "flush" | "close" | "local_port" | "set_read_timeout" | "set_write_timeout" | "set_read_deadline" | "set_write_deadline" | "clear_deadlines" | "set_nodelay" | "accept_timeout" | "shutdown" | "peer_addr_raw" | "local_addr_raw" | "send_to" | "recv_from_raw" | "read_try" | "write_try" | "fd") {
                     let Some(recv) = self.expr(&nf(e)[0])? else { return Ok(None) };
                     let rt = self.vty(recv);
@@ -2688,6 +2710,40 @@ pub fn lower_tests_lazy(p: &Program, user: &[usize], tests: &[usize]) -> Lowered
 
 thread_local! {
     static TEST_SET: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static FS_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static NET_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static ENV_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static SPAWN_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// 今の下ろしの fs の範囲の表 (`std.fs.scope_table_raw` の定数。空なら照合しない)。
+pub(crate) fn fs_table() -> String {
+    FS_TABLE.with(|t| t.borrow().clone())
+}
+
+/// 今の下ろしの net の範囲の表 (`std.net.scope_table_raw` の定数。空なら照合しない)。
+fn net_table() -> String {
+    NET_TABLE.with(|t| t.borrow().clone())
+}
+
+/// 今の下ろしの process.spawn の範囲の表 (`proc.scope` の定数。空なら照合しない)。
+pub(crate) fn spawn_table() -> String {
+    SPAWN_TABLE.with(|t| t.borrow().clone())
+}
+
+/// 今の下ろしの env.vars の範囲の表 (`std.env.scope_table_raw` の定数。空なら照合しない)。
+pub(crate) fn env_table() -> String {
+    ENV_TABLE.with(|t| t.borrow().clone())
+}
+
+/// R2: ソケットのメソッド名のうち命令へ直に下ろすもの。`os_send_to` は `send_to` の命令、公開の `send_to` は
+/// 範囲の表があれば Kasane の本体 (照合) を通すので空 (どの命令にも当たらない) にする。
+fn net_meth(m: &str) -> String {
+    match m {
+        "os_send_to" => "send_to".into(),
+        "send_to" if !net_table().is_empty() => String::new(),
+        _ => m.to_string(),
+    }
 }
 
 fn is_test_entry(i: usize, test_def: Option<usize>) -> bool {
@@ -2792,6 +2848,11 @@ fn lower_defs(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option
 
 fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: Option<usize>, lazy: bool) -> Lowered {
     let first_user: Vec<usize> = user.to_vec();
+    // R1: 実行の下ろし (入口あり) だけが fs の範囲の表を使う。検査の下ろしは表を空として公開の std.fs を命令へ直に下ろす。
+    FS_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::fs_table_now() } else { String::new() });
+    NET_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::net_table_now() } else { String::new() });
+    ENV_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::env_table_now() } else { String::new() });
+    SPAWN_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::spawn_table_now() } else { String::new() });
     LINES.with(|l| l.borrow_mut().clear());
     GEN.with(|g| g.borrow_mut().clear());
     INST_ARGS.with(|g| g.borrow_mut().clear());

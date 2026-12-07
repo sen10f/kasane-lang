@@ -291,6 +291,8 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
     let mut nat = crate::project::native_libs(&pkg.manifest);
     nat.search = nat.search.iter().map(|d| pkg.root.join(d).display().to_string()).collect();
     crate::ffi::set_native_libs(&nat);
+    // R1・R2: fs と net の範囲の表 (実行の下ろしだけが読む。kir_lower の `fs_table`・`net_table`)。
+    crate::allow_scope::set_scope_tables(&pkg);
     let deps = load_deps(&pkg)?;
     crate::vm::tick("load_deps");
     let std = load_stdlib();
@@ -2310,6 +2312,11 @@ fn cmd_kir(rest: &[String]) -> i32 {
             return 2;
         }
     };
+    // R1: `ksn kir` の下ろしは入口なしで範囲の表を使わないので、範囲を書いたパッケージは実行させない (印字と --llvm はよい)。
+    if (run || native) && crate::allow_scope::scoped_now() {
+        eprintln!("error: {}", crate::allow_scope::NO_SCOPE_ENGINE);
+        return 101;
+    }
     let lo = crate::kir_lower::lower_user(&prog, &user);
     if lo.module.find(fqn).is_none() {
         match lo.unsupported.iter().find(|(k, _)| k == fqn) {
@@ -3255,8 +3262,16 @@ fn cmd_test(args: &[String]) -> i32 {
     let mut outcomes: Vec<TestResult> = vec![];
     let (mut n_llvm, mut n_bundle) = (0, 0);
     let (mut n_vm, mut n_vm_skipped) = (0, 0);
+    // R5: 自動の範囲は下ろしの前に足す (範囲の表は下ろしの定数)。
+    let mut tmp = TestTmp::new();
+    if let Some(t) = &tmp {
+        crate::allow_scope::add_test_scope(&t.root.display().to_string());
+    }
     let vm_lowered = if use_vm || drop_forced { Some(crate::vm::lower_tests(&prog, &user, &tests)) } else { None };
     for ti in &tests {
+        if let Some(t) = &mut tmp {
+            t.next();
+        }
         let name = prog.defs[*ti].name.clone();
         let mut results: Vec<Option<String>> = vec![];
         let mut names: Vec<&str> = vec![];
@@ -3313,6 +3328,10 @@ fn cmd_test(args: &[String]) -> i32 {
         // `--native-required`: ネイティブのビルドが飛ばされた (バンドルへ退避する) テストは、退避して走らせずに失敗にする。
         let mut strict_fail: Option<String> = None;
         if both {
+            // ネイティブ側も新しい一時ディレクトリで走らせる (VM 側が残したファイルを見せない)。
+            if let Some(t) = &mut tmp {
+                t.next();
+            }
             match build_llvm_test(&root, &prog, &user_nat, *ti, &nat_args) {
                 Ok(exe) => {
                     results.push(run_native_test(&root, &exe));
@@ -3393,6 +3412,54 @@ fn cmd_test(args: &[String]) -> i32 {
         }
     }
     if failed > 0 { 1 } else { 0 }
+}
+
+/// R5: `ksn test` の一時ディレクトリ (細分化 4.6)。実行ごとの根を 0700 で作り、試験ごとにその下の新しいディレクトリを
+/// TMPDIR に置く (子のネイティブの試験にも渡る)。範囲に足すのは根: VM は試験をまとめて 1 回下ろし、範囲の表は下ろしの定数なので
+/// 試験ごとに変えられない。前の試験のディレクトリは次の試験の前に消すので、試験から見えるのは自分のものだけになる。
+struct TestTmp {
+    root: PathBuf,
+    cur: Option<PathBuf>,
+    n: usize,
+    old: Option<std::ffi::OsString>,
+}
+
+impl TestTmp {
+    fn new() -> Option<TestTmp> {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("ksn-test-{}-{}", std::process::id(), nanos));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        if let Err(e) = b.create(&root) {
+            eprintln!("ksn: cannot create the temporary directory for tests ({}): {}", root.display(), e);
+            return None;
+        }
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        Some(TestTmp { root, cur: None, n: 0, old: std::env::var_os("TMPDIR") })
+    }
+
+    fn next(&mut self) {
+        if let Some(c) = self.cur.take() {
+            let _ = std::fs::remove_dir_all(c);
+        }
+        self.n += 1;
+        let d = self.root.join(self.n.to_string());
+        if std::fs::create_dir(&d).is_ok() {
+            std::env::set_var("TMPDIR", &d);
+            self.cur = Some(d);
+        }
+    }
+}
+
+impl Drop for TestTmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+        match &self.old {
+            Some(v) => std::env::set_var("TMPDIR", v),
+            None => std::env::remove_var("TMPDIR"),
+        }
+    }
 }
 
 /// `?` が Err/None で本体を終えたテストの目印 (VM・ネイティブの下ろしが panic の文言に使う。表示は `tree_test_result` の文言に置き換える)。
@@ -6198,6 +6265,14 @@ fn write_trust(out: &Path, reason: Option<&str>) {
             format!("trusted = false\nreason = \"{}\"\n", r)
         }
     };
+    // R3 (Q21): process.spawn の範囲の名前をビルドの時の PATH で解決した絶対パス (成果物が照合に使う表と同じもの)。
+    let spawn = crate::allow_scope::spawn_table_now();
+    let body = if spawn.is_empty() {
+        body
+    } else {
+        let paths: Vec<String> = spawn.lines().skip(1).map(|l| format!("{:?}", l)).collect();
+        format!("{}spawn = [{}]\n", body, paths.join(", "))
+    };
     let _ = fs::write(out.join(TRUST_MARK), body);
 }
 /// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
@@ -6215,6 +6290,8 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
     h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}", VERSION, edition, if release { "release" } else { "debug" }, target, backend, clang, clang_version_line(&clang), clang_args).as_bytes());
     // `--untrusted-toolchain` の有無と、その下で読む外の道具の環境変数 (段 1c の U1)。
     h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
+    // R3: process.spawn の範囲はビルドの時の PATH で絶対パスになって成果物に焼き込まれるので、解決した表をキーに入れる。
+    h.update(format!("|spawn={}", crate::allow_scope::spawn_table_now()).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
         h.update(format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()).as_bytes());
     }

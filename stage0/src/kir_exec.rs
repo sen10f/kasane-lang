@@ -65,6 +65,20 @@ enum NetSock {
     Udp(UdpSocket),
 }
 
+/// R5: ソケットが listen 中の TCP か UDP で、ポート `port` に bind しているか (`NetK::OwnPort`。VM も同じ判定)。
+pub(crate) fn own_port_of(listener: Option<&TcpListener>, udp: Option<&UdpSocket>, port: i128) -> bool {
+    let a = listener.map(|l| l.local_addr()).or(udp.map(|u| u.local_addr()));
+    port > 0 && matches!(a, Some(Ok(x)) if x.port() as i128 == port)
+}
+
+fn own_port(s: &NetSock, port: i128) -> bool {
+    match s {
+        NetSock::Listener(l) => own_port_of(Some(l), None, port),
+        NetSock::Udp(u) => own_port_of(None, Some(u), port),
+        NetSock::Stream(_) => false,
+    }
+}
+
 /// fat (`&str`) の置き場の添字 `h` が指す文字列を読む (UTF-8 でなければ空)。
 fn fat_text(bm: &ByteMem, heap: &[Vec<u8>], h: usize) -> Result<String, String> {
     let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
@@ -1324,6 +1338,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 Err(e) => TAG_BIT | io_error_value(&m.aggs, &mut heap, io_kind_name(&e), e.raw_os_error().unwrap_or(0))?,
                             }
                         }
+                        NetK::OwnPort => sockets.values().any(|s| own_port(s, a(0))) as i128,
                     }
                 }
                 Op::Proc { .. } => return Err("std.process は参照実行器 (`ksn kir --run`) 未対応 (木走査 `ksn run` と LLVM ネイティブが対応)".into()),
@@ -1422,6 +1437,41 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                     None => Err(std::io::Error::from(std::io::ErrorKind::InvalidInput)),
                                 }
                             }
+                            // R1: 範囲の照合の後の beneath の操作。
+                            FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt | FsK::TempBeneath => {
+                                let dirfd = get(&stack[top], &args[0]);
+                                let c = if matches!(kind, FsK::OpenDirBeneath | FsK::AtBeneath) { get(&stack[top], &args[2]) } else { 0 };
+                                let opened = match files.get(&dirfd) {
+                                    None => Err(std::io::Error::from(std::io::ErrorKind::InvalidInput)),
+                                    Some(d) => match kind {
+                                        FsK::OpenDirBeneath => crate::fs_beneath::open_dir_beneath(d, &paths[0], c as u64).map(Some),
+                                        FsK::AtBeneath => crate::fs_beneath::at_beneath(d, &paths[0], c as u64).map(|_| None),
+                                        FsK::RenameBeneath => crate::fs_beneath::rename_beneath(d, &paths[0], &paths[1]).map(|_| None),
+                                        FsK::TempBeneath => {
+                                            let mut tm = paths[0].clone().into_bytes();
+                                            let r = crate::fs_beneath::temp_beneath(d, &mut tm);
+                                            tmpl_out = tm;
+                                            r.map(Some)
+                                        }
+                                        _ => crate::fs_beneath::list_dir(&crate::fs_beneath::fd_path(d)).map(|out| {
+                                            dir_out = out;
+                                            None
+                                        }),
+                                    },
+                                };
+                                opened.map(|f| match f {
+                                    Some(f) => {
+                                        let fd = alloc_next_fd(&mut next_fd);
+                                        files.insert(fd, f);
+                                        fd
+                                    }
+                                    None => if matches!(kind, FsK::ReadDirAt) { dir_out.len() as i128 } else { 0 },
+                                })
+                            }
+                            FsK::Cwd => crate::fs_beneath::cwd_bytes().map(|out| {
+                                dir_out = out;
+                                dir_out.len() as i128
+                            }),
                             FsK::FStat => {
                                 let fd = get(&stack[top], &args[0]);
                                 let field = get(&stack[top], &args[1]);
@@ -1479,18 +1529,26 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                             }),
                         }
                     };
-                    if matches!(kind, FsK::ReadDir) && !dir_out.is_empty() && dir_out.len() <= get(&stack[top], &args[2]) as usize {
-                        bm.write_bytes(get(&stack[top], &args[1]), &dir_out)?;
+                    // read_dir・read_dir_at は args[1..3]、cwd は args[0..2] が (書き先, 容量)。
+                    let dst = match kind {
+                        FsK::ReadDir | FsK::ReadDirAt => Some(1),
+                        FsK::Cwd => Some(0),
+                        _ => None,
+                    };
+                    if let Some(i) = dst {
+                        if !dir_out.is_empty() && dir_out.len() <= get(&stack[top], &args[i + 1]) as usize {
+                            bm.write_bytes(get(&stack[top], &args[i]), &dir_out)?;
+                        }
                     }
                     // create_temp: 埋めた名前を template へ書き戻す。
-                    if matches!(kind, FsK::CreateTemp) && !tmpl_out.is_empty() {
-                        let h = get(&stack[top], &args[0]) as usize;
+                    if matches!(kind, FsK::CreateTemp | FsK::TempBeneath) && !tmpl_out.is_empty() {
+                        let h = get(&stack[top], &args[if matches!(kind, FsK::TempBeneath) { 1 } else { 0 }]) as usize;
                         let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
                         bm.write_bytes(ptr, &tmpl_out)?;
                     }
                     match r {
                         Ok(v) => {
-                            if matches!(kind, FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp) {
+                            if kind.returns_handle() {
                                 desc_agg(&mut heap, v)?
                             } else {
                                 v

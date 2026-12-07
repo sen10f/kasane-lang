@@ -1,0 +1,109 @@
+fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str("127.0.0.1:"))
+    core.mem.drop(s.push_u64(u64.from_u16(port)))
+    s
+end t.addr
+
+fn t.at(name: &str) -> std.string.String uses [alloc, env.vars] panics never
+    let mut s = std.string.String.new()
+    match std.env.var("TMPDIR") {
+        Some(v) => core.mem.drop(s.push_str(v))
+        None => {
+        }
+    }
+    core.mem.drop(s.push_str("/"))
+    core.mem.drop(s.push_str(name))
+    s
+end t.at
+
+fn t.main() -> () uses [io.console.out] panics never
+    core.mem.drop(std.io.print_line("main"))
+end t.main
+
+fn t.rw(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never
+    let mut f = std.fs.create(path)?
+    let w = f.write(b"hi")
+    f.close()?
+    let _n = w?
+    let g = std.fs.open(path)?
+    g.close()
+end t.rw
+
+test t.main.test_deny_connect_other_port
+    match std.net.connect("127.0.0.1:1") {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            core.check.eq(0i32, 13i32)
+        }
+        Err(e) => core.check.eq(e.code, 13i32)
+    }
+end t.main.test_deny_connect_other_port
+
+test t.main.test_deny_listen_fixed_port
+    match std.net.listen("127.0.0.1:8080") {
+        Ok(l) => {
+            core.mem.drop(l.close())
+            core.check.eq(0i32, 13i32)
+        }
+        Err(e) => core.check.eq(e.code, 13i32)
+    }
+end t.main.test_deny_listen_fixed_port
+
+test t.main.test_deny_write_outside
+    match std.fs.create("/tmp/ksn-r5-outside") {
+        Ok(f) => {
+            core.mem.drop(f.close())
+            core.check.eq(0i32, 13i32)
+        }
+        Err(e) => core.check.eq(e.kind == std.io.ErrorKind.PermissionDenied, true)
+    }
+end t.main.test_deny_write_outside
+
+test t.main.test_ok_a_tmp_rw
+    t.rw(t.at("marker").as_str())?
+    core.check.eq(std.fs.exists(t.at("marker").as_str()), true)
+end t.main.test_ok_a_tmp_rw
+
+test t.main.test_ok_b_tmp_is_per_test
+    core.check.eq(std.fs.exists(t.at("marker").as_str()), false)
+    t.rw(t.at("other").as_str())?
+end t.main.test_ok_b_tmp_is_per_test
+
+test t.main.test_ok_c_loopback
+    let l = std.net.listen("127.0.0.1:0")?
+    let port = match l.local_port() {
+        Ok(p) => p
+        Err(_) => 0u16
+    }
+    match std.net.connect(t.addr(port).as_str()) {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            match l.accept() {
+                Ok(s) => core.mem.drop(s.close())
+                Err(e) => core.check.eq(e.code, 0i32)
+            }
+        }
+        Err(e) => core.check.eq(e.code, 0i32)
+    }
+    l.close()?
+end t.main.test_ok_c_loopback
+
+test t.main.test_ok_d_udp_loopback
+    let a = std.net.UdpSocket.bind("127.0.0.1:0")?
+    let port = match a.local_port() {
+        Ok(p) => p
+        Err(_) => 0u16
+    }
+    match std.net.UdpSocket.bind("127.0.0.1:0") {
+        Ok(b) => {
+            match b.send_to(b"x", t.addr(port).as_str()) {
+                Ok(n) => core.check.eq(n, 1usize)
+                Err(_e) => core.check.eq(0usize, 1usize)
+            }
+            core.mem.drop(b.close())
+        }
+        Err(e) => core.check.eq(e.code, 0i32)
+    }
+    a.close()?
+end t.main.test_ok_d_udp_loopback

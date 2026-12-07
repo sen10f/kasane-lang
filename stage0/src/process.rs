@@ -175,6 +175,10 @@ impl Interp {
             let sarg = |i: usize| str_of(&dr(args.get(i).unwrap_or(&Val::Unit))).unwrap_or_default();
             match name {
                 "spawn" | "output" => {
+                    // R3: 木走査は process.spawn の範囲を照合しないので、範囲の表があれば起動しない (run_entry を通らない道も)。
+                    if !crate::allow_scope::spawn_table_now().is_empty() {
+                        return panic(crate::allow_scope::NO_SCOPE_ENGINE.to_string());
+                    }
                     let Some(spec) = self.procs.cmds.remove(&id) else { return Ok(invalid()) };
                     if spec.bad { return Ok(invalid()); }
                     let _ = std::io::Write::flush(&mut self.out);

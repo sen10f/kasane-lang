@@ -19,7 +19,7 @@ use crate::ffi::{self, CTy};
 pub const NATIVE_NAMES: &[&str] = &[
     "core.mem.drop", "core.mem.swap", "core.mem.replace", "core.mem.size_of", "core.panic.panic",
     "core.panic.todo", "core.panic.unreachable", "core.check.eq", "core.check.is_true", "std.io.print_line", "std.io.write_stderr", "std.io.stdin", "std.io.stdout", "std.io.stderr", "std.process.exit",
-    "std.process.abort", "std.env.arg", "std.env.arg_count", "std.env.var", "core.iter.range", "core.iter.map",
+    "std.process.abort", "std.env.arg", "std.env.arg_count", "std.env.os_var", "std.env.scope_table_raw", "core.iter.range", "core.iter.map",
     "core.iter.filter", "core.iter.enumerate", "core.iter.take", "core.iter.count", "core.iter.fold",
     "core.str.from_utf8", "alloc.vec.Vec.new", "alloc.raw.Buf.new", "alloc.raw.Buf.with_capacity", "alloc.vec.Vec.with_capacity", "alloc.string.String.new",
     "alloc.string.String.from_str", "alloc.string.String.replace", "alloc.string.String.join",
@@ -28,9 +28,9 @@ pub const NATIVE_NAMES: &[&str] = &[
     "alloc.boxed.Box.new", "alloc.boxed.Box.into_dyn", "std.time.Instant.now", "std.time.system_nanos", "std.time.Duration.from_millis", "std.thread.spawn", "std.thread.spawn_deep",
     "std.thread.sleep", "std.thread.yield_now", "std.sync.channel", "std.sync.Mutex.new", "std.sync.RwLock.new", "core.sync.AtomicBool.new", "core.sync.AtomicU64.new", "core.sync.AtomicUsize.new",
     "std.task.block_on", "std.task.block_on_threads", "std.task.spawn", "std.task.spawn_local", "std.task.yield_now", "std.task.await_js", "std.task.wait_io",
-    "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.exists", "std.fs.remove_file", "std.fs.open", "std.fs.open_dir_raw", "std.fs.Dir.open", "std.fs.WriteDir.open", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
-    "std.fs.create", "std.fs.read_to_end", "std.fs.open_append", "std.fs.create_temp_raw", "std.fs.rename", "std.fs.create_dir", "std.fs.remove_dir", "std.fs.stat_raw", "std.fs.read_dir_raw", "std.net.connect", "std.net.listen", "std.net.UdpSocket.bind", "std.net.resolve_raw", "std.process.Command.new",
-    "std.net.connect_timeout",
+    "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.os_exists", "std.fs.os_remove_file", "std.fs.os_open", "std.fs.os_open_dir", "std.fs.os_open_write_dir", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
+    "std.fs.os_create", "std.fs.read_to_end", "std.fs.os_open_append", "std.fs.os_create_temp", "std.fs.os_rename", "std.fs.os_create_dir", "std.fs.os_remove_dir", "std.fs.os_stat", "std.fs.os_read_dir", "std.fs.os_cwd", "std.fs.scope_table_raw", "std.net.os_connect", "std.net.os_listen", "std.net.UdpSocket.os_bind", "std.net.os_resolve_raw", "std.process.Command.new",
+    "std.net.os_connect_timeout", "std.net.scope_table_raw", "std.net.os_own_port",
 ];
 
 const NUM_EXTRA: &[&str] = &[
@@ -620,7 +620,18 @@ impl Interp {
             self.const_guard_native(name)?;
         }
         let a0 = args.first().cloned().unwrap_or(Val::Unit);
+        // R1: OS の取得 `std.fs.os_*` は前の公開の原始操作と同じ実体。木走査は範囲つきの io.fs.* を照合しないので、
+        // 範囲の表があれば照合の入口 (公開の std.fs の本体はどれもここを通る) で止める。run_entry を通らない道
+        // (`ksn test --engine=tree`・デバッガ・バンドル) もここで止まる。
+        let name = if name.starts_with("std.fs.os_") { crate::fs_beneath::fs_os_name(name).unwrap_or(name) } else { name };
         match name {
+            "std.fs.scope_table_raw" if crate::allow_scope::fs_table_now().is_empty() => Ok(s_val("")),
+            "std.net.scope_table_raw" if crate::allow_scope::net_table_now().is_empty() => Ok(s_val("")),
+            "std.env.scope_table_raw" if crate::allow_scope::env_table_now().is_empty() => Ok(s_val("")),
+            "std.fs.scope_table_raw" | "std.net.scope_table_raw" | "std.env.scope_table_raw" => panic(crate::allow_scope::NO_SCOPE_ENGINE),
+            "std.fs.os_cwd" => Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported)))),
+            // R5: 範囲の表があれば木走査は上の scope_table_raw で止まるので、ここへは来ない。
+            "std.net.os_own_port" => Ok(Val::Bool(false)),
             "core.mem.drop" => Ok(Val::Unit),
             "core.mem.swap" => {
                 if let (Val::Ref(a), Val::Ref(b)) = (&args[0], &args[1]) {
@@ -704,7 +715,7 @@ impl Interp {
                 Ok(opt(self.args.get(i).map(|s| s_val(s))))
             }
             "std.env.arg_count" => Ok(usz(self.args.len())),
-            "std.env.var" => Ok(opt(std::env::var(str_of(&a0).unwrap_or_default()).ok().map(|s| s_val(&s)))),
+            "std.env.os_var" => Ok(opt(std::env::var(str_of(&a0).unwrap_or_default()).ok().map(|s| s_val(&s)))),
             "core.iter.range" => Ok(Val::Iter(Rc::new(RefCell::new(IterV::Range { cur: dr(&args[0]), end: dr(&args[1]) })))),
             "core.iter.map" => {
                 let src = self.to_iter(&args[0])?;
@@ -1118,7 +1129,8 @@ impl Interp {
                     Err(e) => Ok(err(io_error(&e))),
                 }
             }
-            "std.net.connect" | "std.net.connect_timeout" | "std.net.listen" | "std.net.UdpSocket.bind" | "std.net.resolve_raw" => self.net_native(name, &args),
+            // R2: OS の取得 `std.net.*os_*` は前の公開の原始操作と同じ実体 (照合は公開の Kasane の本体)。
+            "std.net.os_connect" | "std.net.os_connect_timeout" | "std.net.os_listen" | "std.net.UdpSocket.os_bind" | "std.net.os_resolve_raw" => self.net_native(&name.replacen("os_", "", 1), &args),
             "std.process.Command.new" => self.process_native(name, &args),
             _ => {
                 if let Some((ty, f)) = name.split_once('.') {
@@ -2339,6 +2351,10 @@ impl Interp {
                     }
                     Err(e) => err(io_error(&e)),
                 })
+            }
+            // R1: 範囲の照合が使う beneath の操作。木走査は範囲つきの io.fs.* を起動時に止めるので持たない (VM へ寄せる)。
+            "open_dir_beneath" | "open_path_beneath" | "read_dir_raw" | "make_dir_beneath" | "remove_beneath" | "remove_dir_beneath" | "rename_beneath" | "temp_beneath" => {
+                Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported))))
             }
             _ => panic(format!("no method {} on File", name)),
         }

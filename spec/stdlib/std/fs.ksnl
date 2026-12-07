@@ -15,6 +15,29 @@ type std.fs.Metadata derive [Debug, Clone, Copy, PartialEq, Eq] pub
     modified_ns: u64 pub
 end std.fs.Metadata
 
+type std.fs.ScopeHit derive [Debug, Clone, Copy, PartialEq, Eq]
+    from: usize
+    to: usize
+    len: usize
+end std.fs.ScopeHit
+
+fn std.fs.Dir.open(path: &str) -> Result<std.fs.Dir, std.io.Error> uses [io.fs.read] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, false, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_open_dir(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_open_dir(root)
+    }
+    let d = std.fs.os_open_dir(root)?
+    let r = d.open_dir_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.Dir.open
+
 fn std.fs.File.metadata(self: &std.fs.File) -> Result<std.fs.Metadata, std.io.Error> uses [io.handle] panics never pub
     std.fs.metadata_fd(self)
 end std.fs.File.metadata
@@ -22,6 +45,57 @@ end std.fs.File.metadata
 fn std.fs.File.read_to_end_limited(self: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.handle] panics never pub
     std.fs.read_to_end_limited_raw(self, max)
 end std.fs.File.read_to_end_limited
+
+fn std.fs.WriteDir.open(path: &str) -> Result<std.fs.WriteDir, std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_open_write_dir(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_open_write_dir(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.open_dir_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.WriteDir.open
+
+fn std.fs.create(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_create(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_create(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.create_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.create
+
+fn std.fs.create_dir(path: &str) -> Result<(), std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_create_dir(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_create_dir(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.make_dir_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.create_dir
 
 fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never pub
     let bytes = path.as_bytes()
@@ -39,7 +113,7 @@ fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.rea
                 None => path
             }
             if !prefix.ends_with("/") {
-                std.fs.make_dir_if_absent(prefix)?
+                std.fs.make_dir_if_absent(prefix, at_end)?
             }
         }
         i = i.wrapping_add(1usize)
@@ -47,15 +121,81 @@ fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.rea
     Ok(())
 end std.fs.create_dir_all
 
-fn std.fs.make_dir_if_absent(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never
+fn std.fs.create_temp_raw(template: &mut [u8]) -> Result<std.fs.File, std.io.Error> uses [io.fs.write] panics never
+    if !std.fs.scope_on(true) {
+        return std.fs.os_create_temp(template)
+    }
+    let mut buf = [0u8; 4096]
+    let h = match core.str.from_utf8(template) {
+        Ok(path) => match std.fs.scope_pick(path, true, &mut buf)? {
+            Some(h) => h
+            None => return Err(std.fs.invalid())
+        }
+        Err(_) => return Err(std.fs.invalid())
+    }
+    let rl = h.to.wrapping_sub(h.from)
+    if rl >= h.len {
+        return Err(std.fs.invalid())
+    }
+    let d = std.fs.os_open_write_dir(std.fs.scope_text(h))?
+    let r = match buf.sub_mut(rl.wrapping_add(1usize), h.len) {
+        Some(rel) => d.temp_beneath(rel)
+        None => Err(std.fs.invalid())
+    }
+    core.mem.drop(d.close())
+    let tl = template.len()
+    let mut k = 0usize
+    while k < tl && template.get(tl.wrapping_sub(k).wrapping_sub(1usize)) != Some(&b'/') {
+        k = k.wrapping_add(1usize)
+    }
+    if k <= h.len {
+        if let Some(src) = buf.sub(h.len.wrapping_sub(k), h.len) {
+            if let Some(dst) = template.sub_mut(tl.wrapping_sub(k), tl) {
+                core.mem.drop(dst.copy_from(src))
+            }
+        }
+    }
+    r
+end std.fs.create_temp_raw
+
+fn std.fs.exists(path: &str) -> bool uses [io.fs.read] panics never pub
+    if !std.fs.scope_on(false) {
+        return std.fs.os_exists(path)
+    }
+    match std.fs.stat_raw(path, 1u32) {
+        Ok(_) => true
+        Err(_) => false
+    }
+end std.fs.exists
+
+fn std.fs.invalid() -> std.io.Error uses [] panics never
+    std.io.Error {
+        kind: std.io.ErrorKind.InvalidInput
+        code: 0i32
+    }
+end std.fs.invalid
+
+fn std.fs.make_dir_if_absent(path: &str, last: bool) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never
     match std.fs.create_dir(path) {
         Ok(_) => Ok(())
         Err(e) => {
             if e.kind == std.io.ErrorKind.AlreadyExists {
-                let md = std.fs.metadata(path)?
-                if md.kind == std.fs.FileKind.Dir {
+                let is_dir = match std.fs.metadata(path) {
+                    Ok(md) => md.kind == std.fs.FileKind.Dir
+                    Err(_m) => match std.fs.WriteDir.open(path) {
+                        Ok(d) => {
+                            core.mem.drop(d.close())
+                            true
+                        }
+                        Err(_) => false
+                    }
+                }
+                if is_dir {
                     return Ok(())
                 }
+            }
+            if !last && e.kind == std.io.ErrorKind.PermissionDenied && e.code == 0i32 {
+                return Ok(())
             }
             Err(e)
         }
@@ -100,6 +240,44 @@ fn std.fs.oom() -> std.io.Error uses [] panics never
         code: 0i32
     }
 end std.fs.oom
+
+fn std.fs.open(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs.read] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, false, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_open(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_open(root)
+    }
+    let d = std.fs.os_open_dir(root)?
+    let r = d.open_file_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.open
+
+fn std.fs.open_append(path: &str) -> Result<std.fs.File, std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_open_append(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_open_append(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.append_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.open_append
+
+fn std.fs.open_dir_raw(path: &str) -> Result<std.fs.Dir, std.io.Error> uses [io.fs.read] panics never pub
+    std.fs.Dir.open(path)
+end std.fs.open_dir_raw
 
 fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Error> uses [alloc, io.fs.read] panics never pub
     let mut raw: std.vec.Vec<u8> = std.vec.Vec.new()
@@ -153,6 +331,30 @@ fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Er
     Ok(out)
 end std.fs.read_dir
 
+fn std.fs.read_dir_raw[A: alloc.alloc.Allocator](path: &str, out: &mut alloc.vec.Vec<u8, A>) -> Result<usize, std.io.Error> uses [alloc, io.fs.read] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, false, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_read_dir(path, out)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_read_dir(root, out)
+    }
+    let d = std.fs.os_open_dir(root)?
+    let r = match d.open_dir_beneath(rel) {
+        Ok(sub) => {
+            let v = sub.read_dir_raw(out)
+            core.mem.drop(sub.close())
+            v
+        }
+        Err(e) => Err(e)
+    }
+    core.mem.drop(d.close())
+    r
+end std.fs.read_dir_raw
+
 fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.handle] panics never
     let mut out = std.vec.Vec.new()
     let mut chunk = [0u8; 4096]
@@ -197,6 +399,259 @@ fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<
         }
     }
 end std.fs.read_to_end_limited_raw
+
+fn std.fs.remove_dir(path: &str) -> Result<(), std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_remove_dir(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_remove_dir(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.remove_dir_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.remove_dir
+
+fn std.fs.remove_file(path: &str) -> Result<(), std.io.Error> uses [io.fs.write] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, true, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_remove_file(path)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_remove_file(root)
+    }
+    let d = std.fs.os_open_write_dir(root)?
+    let r = d.remove_beneath(rel)
+    core.mem.drop(d.close())
+    r
+end std.fs.remove_file
+
+fn std.fs.rename(from: &str, to: &str) -> Result<(), std.io.Error> uses [io.fs.write] panics never pub
+    let mut a = [0u8; 4096]
+    let mut b = [0u8; 4096]
+    let ha = match std.fs.scope_pick(from, true, &mut a)? {
+        Some(h) => h
+        None => return std.fs.os_rename(from, to)
+    }
+    let hb = match std.fs.scope_pick(to, true, &mut b)? {
+        Some(h) => h
+        None => return std.fs.os_rename(from, to)
+    }
+    let ra = std.fs.scope_rel(&a, ha)?
+    let rb = std.fs.scope_rel(&b, hb)?
+    if ha.from != hb.from || ra.is_empty() || rb.is_empty() {
+        return Err(std.fs.invalid())
+    }
+    let d = std.fs.os_open_write_dir(std.fs.scope_text(ha))?
+    let r = d.rename_beneath(ra, rb)
+    core.mem.drop(d.close())
+    r
+end std.fs.rename
+
+fn std.fs.scope_denied() -> std.io.Error uses [] panics never
+    std.io.Error {
+        kind: std.io.ErrorKind.PermissionDenied
+        code: 0i32
+    }
+end std.fs.scope_denied
+
+fn std.fs.scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
+    let p = path.as_bytes()
+    let mut n = 0usize
+    if p.first() != Some(&b'/') {
+        n = std.fs.os_cwd(buf)?
+        if n > buf.len() {
+            return Err(std.fs.invalid())
+        }
+        if n == 1usize {
+            n = 0usize
+        }
+    }
+    let total = p.len()
+    let mut s = 0usize
+    let mut i = 0usize
+    while i <= total {
+        let at_sep = match p.get(i) {
+            Some(x) => *x == b'/'
+            None => true
+        }
+        if at_sep {
+            let c = match p.sub(s, i) {
+                Some(c) => c
+                None => return Err(std.fs.invalid())
+            }
+            n = match std.fs.scope_push(buf, n, c) {
+                Some(k) => k
+                None => return Err(std.fs.invalid())
+            }
+            s = i.wrapping_add(1usize)
+        }
+        i = i.wrapping_add(1usize)
+    }
+    Ok(n)
+end std.fs.scope_norm
+
+fn std.fs.scope_on(write: bool) -> bool uses [] panics never
+    let t = std.fs.scope_table_raw().as_bytes()
+    if write {
+        t.get(1usize) == Some(&b'W')
+    } else {
+        t.get(0usize) == Some(&b'R')
+    }
+end std.fs.scope_on
+
+fn std.fs.scope_pick(path: &str, write: bool, buf: &mut [u8]) -> Result<Option<std.fs.ScopeHit>, std.io.Error> uses [io.handle] panics never
+    if !std.fs.scope_on(write) {
+        return Ok(None)
+    }
+    let n = std.fs.scope_norm(path, buf)?
+    let norm = match buf.sub(0usize, n) {
+        Some(x) => x
+        None => return Err(std.fs.invalid())
+    }
+    match std.fs.scope_root(norm, write) {
+        Some(h) => Ok(Some(h))
+        None => Err(std.fs.scope_denied())
+    }
+end std.fs.scope_pick
+
+fn std.fs.scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> uses [] panics never
+    let cl = c.len()
+    if cl == 0usize {
+        return Some(n)
+    }
+    let dot = c.first() == Some(&b'.')
+    if cl == 1usize && dot {
+        return Some(n)
+    }
+    if cl == 2usize && dot && c.get(1usize) == Some(&b'.') {
+        let mut k = n
+        while k > 0usize {
+            k = k.wrapping_sub(1usize)
+            if buf.get(k) == Some(&b'/') {
+                return Some(k)
+            }
+        }
+        return Some(0usize)
+    }
+    match buf.get_mut(n) {
+        Some(x) => {
+            *x = b'/'
+        }
+        None => return None
+    }
+    let start = n.wrapping_add(1usize)
+    let stop = start.wrapping_add(cl)
+    if stop < start {
+        return None
+    }
+    match buf.sub_mut(start, stop) {
+        Some(dst) => match dst.copy_from(c) {
+            Ok(_) => Some(stop)
+            Err(_) => None
+        }
+        None => None
+    }
+end std.fs.scope_push
+
+fn std.fs.scope_rel(buf: &[u8], h: std.fs.ScopeHit) -> Result<&str, std.io.Error> uses [] panics never
+    let rl = h.to.wrapping_sub(h.from)
+    if rl >= h.len {
+        return Ok("")
+    }
+    match buf.sub(rl.wrapping_add(1usize), h.len) {
+        Some(x) => match core.str.from_utf8(x) {
+            Ok(s) => Ok(s)
+            Err(_) => Err(std.fs.invalid())
+        }
+        None => Err(std.fs.invalid())
+    }
+end std.fs.scope_rel
+
+fn std.fs.scope_root(norm: &[u8], write: bool) -> Option<std.fs.ScopeHit> uses [] panics never
+    let t = std.fs.scope_table_raw().as_bytes()
+    let tag = if write {
+        b'w'
+    } else {
+        b'r'
+    }
+    let n = norm.len()
+    let mut best: Option<std.fs.ScopeHit> = None
+    let mut best_len = 0usize
+    let total = t.len()
+    let mut s = 0usize
+    for i in core.iter.range(0usize, total) {
+        if t.get(i) == Some(&b'\n') {
+            let from = s.wrapping_add(1usize)
+            if t.get(s) == Some(&tag) && i >= from {
+                let rl = i.wrapping_sub(from)
+                if rl <= n && (best is None || rl > best_len) {
+                    if let Some(root) = t.sub(from, i) {
+                        if let Some(head) = norm.sub(0usize, rl) {
+                            let edge = rl == n || norm.get(rl) == Some(&b'/')
+                            if edge && core.slice.ct_eq(root, head) {
+                                best = Some(std.fs.ScopeHit {
+                                    from: from
+                                    to: i
+                                    len: n
+                                })
+                                best_len = rl
+                            }
+                        }
+                    }
+                }
+            }
+            s = i.wrapping_add(1usize)
+        }
+    }
+    best
+end std.fs.scope_root
+
+fn std.fs.scope_text(h: std.fs.ScopeHit) -> &'static str uses [] panics never
+    if h.to == h.from {
+        return "/"
+    }
+    let t = std.fs.scope_table_raw()
+    match t.split_at(h.to) {
+        Some((head, _tail)) => match head.split_at(h.from) {
+            Some((_, root)) => root
+            None => ""
+        }
+        None => ""
+    }
+end std.fs.scope_text
+
+fn std.fs.stat_raw(path: &str, field: u32) -> Result<u64, std.io.Error> uses [io.fs.read] panics never pub
+    let mut buf = [0u8; 4096]
+    let h = match std.fs.scope_pick(path, false, &mut buf)? {
+        Some(h) => h
+        None => return std.fs.os_stat(path, field)
+    }
+    let rel = std.fs.scope_rel(&buf, h)?
+    let root = std.fs.scope_text(h)
+    if rel.is_empty() {
+        return std.fs.os_stat(root, field)
+    }
+    let d = std.fs.os_open_dir(root)?
+    let r = match d.open_path_beneath(rel) {
+        Ok(f) => {
+            let v = std.fs.stat_fd_raw(&f, field)
+            core.mem.drop(f.close())
+            v
+        }
+        Err(e) => Err(e)
+    }
+    core.mem.drop(d.close())
+    r
+end std.fs.stat_raw
 
 fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> uses [alloc, io.fs.write] panics never pub
     let mut name = std.vec.Vec.new()

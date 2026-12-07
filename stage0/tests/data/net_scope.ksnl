@@ -1,0 +1,122 @@
+fn t.addr(host: &str, port: u16) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(host))
+    core.mem.drop(s.push_u64(u64.from_u16(port)))
+    s
+end t.addr
+
+fn t.conn(label: &str, address: &str) -> () uses [alloc, io.console.out, io.net.connect] panics never
+    match std.net.connect(address) {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            t.say(label, "ok")
+        }
+        Err(e) => t.say(label, t.net_kind(e))
+    }
+end t.conn
+
+fn t.io_kind(e: std.io.Error) -> &'static str uses [] panics never
+    if e.kind == std.io.ErrorKind.PermissionDenied {
+        "denied"
+    } else if e.kind == std.io.ErrorKind.InvalidInput {
+        "invalid"
+    } else {
+        "os"
+    }
+end t.io_kind
+
+fn t.lis(label: &str, address: &str) -> () uses [alloc, io.console.out, io.net.listen] panics never
+    match std.net.listen(address) {
+        Ok(l) => {
+            core.mem.drop(l.close())
+            t.say(label, "ok")
+        }
+        Err(e) => t.say(label, t.net_kind(e))
+    }
+end t.lis
+
+fn t.main() -> () uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
+    match std.net.listen("127.0.0.1:0") {
+        Ok(l) => {
+            t.say("listen loopback port 0", "ok")
+            let port = match l.local_port() {
+                Ok(p) => p
+                Err(_) => 0u16
+            }
+            t.conn("connect loopback ip", t.addr("127.0.0.1:", port).as_str())
+            t.conn("connect localhost", t.addr("localhost:", port).as_str())
+            t.conn("connect LocalHost", t.addr("LocalHost:", port).as_str())
+            core.mem.drop(l.close())
+        }
+        Err(e) => t.say("listen loopback port 0", t.net_kind(e))
+    }
+    t.lis("listen any", "0.0.0.0:0")
+    t.lis("listen fixed port", "127.0.0.1:8080")
+    t.lis("listen name", "localhost:0")
+    t.lis("listen bad port", "127.0.0.1:x")
+    t.conn("connect outside ip", "10.0.0.1:80")
+    t.conn("connect mapped outside", "[::ffff:10.0.0.1]:80")
+    t.conn("connect compat", "[::10.0.0.1]:80")
+    t.conn("connect other name", "other.invalid:80")
+    t.conn("connect v6 loopback", "[::1]:1")
+    t.conn("connect no port", "127.0.0.1")
+    t.udp()
+    t.res("resolve localhost", "localhost")
+    t.res("resolve loopback ip", "127.0.0.1")
+    t.res("resolve other name", "example.invalid")
+    t.res("resolve outside ip", "10.0.0.1")
+end t.main
+
+fn t.net_kind(e: std.net.Error) -> &'static str uses [] panics never
+    if e.code == 13i32 {
+        "denied"
+    } else if e.code == 22i32 {
+        "invalid"
+    } else {
+        "os"
+    }
+end t.net_kind
+
+fn t.res(label: &str, host: &str) -> () uses [alloc, io.console.out, io.net.connect] panics never
+    match std.net.resolve(host, 80u16) {
+        Ok(_v) => t.say(label, "ok")
+        Err(e) => t.say(label, t.io_kind(e))
+    }
+end t.res
+
+fn t.say(label: &str, text: &str) -> () uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(label))
+    core.mem.drop(s.push_str(": "))
+    core.mem.drop(s.push_str(text))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.say
+
+fn t.udp() -> () uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
+    match std.net.UdpSocket.bind("127.0.0.1:0") {
+        Ok(u) => {
+            t.say("udp bind loopback", "ok")
+            let port = match u.local_port() {
+                Ok(p) => p
+                Err(_) => 0u16
+            }
+            match u.send_to("x".as_bytes(), t.addr("127.0.0.1:", port).as_str()) {
+                Ok(_n) => t.say("udp send loopback", "ok")
+                Err(e) => t.say("udp send loopback", t.io_kind(e))
+            }
+            match u.send_to("x".as_bytes(), "10.0.0.1:9") {
+                Ok(_n) => t.say("udp send outside", "ok")
+                Err(e) => t.say("udp send outside", t.io_kind(e))
+            }
+            core.mem.drop(u.close())
+        }
+        Err(e) => t.say("udp bind loopback", t.net_kind(e))
+    }
+    match std.net.UdpSocket.bind("0.0.0.0:0") {
+        Ok(u) => {
+            core.mem.drop(u.close())
+            t.say("udp bind any", "ok")
+        }
+        Err(e) => t.say("udp bind any", t.net_kind(e))
+    }
+end t.udp

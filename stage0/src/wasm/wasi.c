@@ -575,3 +575,35 @@ i64 ksn_rt_sys_fstat(i32 fd, i32 field, i32 *e) {
     (void)field;
     return fail_lin(e, 38); /* Linux の ENOSYS (wasm は sysroot を使わないので errno.h を含めない) */
 }
+
+/* R1: 範囲の照合 (fs.ksnl) の後の beneath の操作と作業ディレクトリ。wasm では範囲つきの io.fs.* は未対応 (Unsupported 相当の
+ * ENOSYS)。範囲を書かないプログラムはこれらを呼ばない。 */
+i64 ksn_rt_sys_opendirbeneath(i32 dirfd, const u8 *p, u64 n, i32 write, i32 *e) {
+    (void)dirfd; (void)p; (void)n; (void)write;
+    return fail_lin(e, 38);
+}
+
+i64 ksn_rt_sys_atbeneath(i32 dirfd, const u8 *p, u64 n, i32 op, i32 *e) {
+    (void)dirfd; (void)p; (void)n; (void)op;
+    return fail_lin(e, 38);
+}
+
+i64 ksn_rt_sys_renamebeneath(i32 dirfd, const u8 *p, u64 n, const u8 *q, u64 m, i32 *e) {
+    (void)dirfd; (void)p; (void)n; (void)q; (void)m;
+    return fail_lin(e, 38);
+}
+
+i64 ksn_rt_sys_tempbeneath(i32 dirfd, const u8 *p, u64 n, i32 *e) {
+    (void)dirfd; (void)p; (void)n;
+    return fail_lin(e, 38);
+}
+
+i64 ksn_rt_sys_readdirat(i32 dirfd, u8 *buf, u64 cap, i32 *e) {
+    (void)dirfd; (void)buf; (void)cap;
+    return fail_lin(e, 38);
+}
+
+i64 ksn_rt_sys_cwd(u8 *buf, u64 cap, i32 *e) {
+    (void)buf; (void)cap;
+    return fail_lin(e, 38);
+}

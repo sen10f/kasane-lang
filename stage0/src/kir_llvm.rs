@@ -568,7 +568,7 @@ fn wasm_unsupported(ir: &str, wasi: bool) -> Option<String> {
         "std.net (ソケット) は wasm32 では未対応"
     } else if has("@ksn_rt_sys_proc_") {
         "std.process (外部コマンド) は wasm32 では未対応"
-    } else if !wasi && (has("@ksn_rt_sys_open(") || has("@ksn_rt_sys_exists(") || has("@ksn_rt_sys_remove(") || has("@ksn_rt_sys_rename(") || has("@ksn_rt_sys_stat(") || has("@ksn_rt_sys_readdir(") || has("@ksn_rt_sys_opendir(") || has("@ksn_rt_sys_openbeneath(") || has("@ksn_rt_sys_writebeneath(") || has("@ksn_rt_sys_fstat(")) {
+    } else if !wasi && (has("@ksn_rt_sys_open(") || has("@ksn_rt_sys_exists(") || has("@ksn_rt_sys_remove(") || has("@ksn_rt_sys_rename(") || has("@ksn_rt_sys_stat(") || has("@ksn_rt_sys_readdir(") || has("@ksn_rt_sys_opendir(") || has("@ksn_rt_sys_openbeneath(") || has("@ksn_rt_sys_writebeneath(") || has("@ksn_rt_sys_fstat(") || has("@ksn_rt_sys_cwd(") || has("@ksn_rt_sys_opendirbeneath(")) {
         "std.fs (ファイル) は wasm32 では未対応"
     } else if !wasi && (has("@ksn_rt_sys_arg") || has("@ksn_rt_sys_var(")) {
         "std.env・引数 (ホストの環境) は wasm32 では未対応"
@@ -811,6 +811,14 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     let errs = verify_module(m);
     if let Some((k, e)) = errs.first() {
         return Err(format!("KIR の検査に通らない ({}): {}", k, e));
+    }
+    // R1: Windows には beneath が無いので、範囲つきの io.fs.* はネイティブに下ろさない (退避の木走査も起動時に止める)。
+    if program && is_windows(target) && !crate::allow_scope::fs_table_now().is_empty() {
+        return Err("[scope] の io.fs.read・io.fs.write は Windows では未対応 (Unsupported)".into());
+    }
+    // R3: Windows の CreateProcessW の照合は未実装なので、範囲つきの process.spawn もネイティブに下ろさない。
+    if program && is_windows(target) && !crate::allow_scope::spawn_table_now().is_empty() {
+        return Err("[scope] の process.spawn は Windows では未対応 (Unsupported)".into());
     }
     // Win64: 大きさが 1・2・4・8 バイトの構造体は整数 1 個として渡る。それより大きいものは呼び出し側の
     // 複製へのポインタ (引数)・sret (戻り値)。`kir_cabi` が分類するので、ここで拒むことはしない
@@ -1092,6 +1100,12 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         cx.decls.insert("declare i64 @ksn_rt_sys_openbeneath(i32, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_writebeneath(i32, ptr, i64, i32, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_fstat(i32, i32, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_opendirbeneath(i32, ptr, i64, i32, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_atbeneath(i32, ptr, i64, i32, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_renamebeneath(i32, ptr, i64, ptr, i64, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_readdirat(i32, ptr, i64, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_cwd(ptr, i64, i32*)".to_string());
+        cx.decls.insert("declare i64 @ksn_rt_sys_tempbeneath(i32, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_read(i32, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_write(i32, ptr, i64, i32*)".to_string());
         cx.decls.insert("declare i64 @ksn_rt_sys_close(i32)".to_string());
@@ -2176,7 +2190,7 @@ impl<'a> Fe<'a> {
                 }
                 self.line(format!("{} = call i32 @ksn_rt_sys_proc_new(ptr {}, i64 {})", d, p, n));
             }
-            Arg | EnvRemove | Dir | Env | EnvClear | InPiped | InNull | OutPiped | OutNull | ErrPiped | ErrNull | Cancel => {
+            Arg | EnvRemove | Dir | Env | EnvClear | InPiped | InNull | OutPiped | OutNull | ErrPiped | ErrNull | Cancel | Scope => {
                 let id = self.r(args[0]);
                 let (a, an) = if args.len() > 1 { fat(self, args[1]) } else { ("null".to_string(), "0".to_string()) };
                 let (b, bn) = if args.len() > 2 { fat(self, args[2]) } else { ("null".to_string(), "0".to_string()) };
@@ -3339,6 +3353,12 @@ impl<'a> Fe<'a> {
                         ));
                         self.fs_result(&d, &r, &ep);
                     }
+                    NetK::OwnPort => {
+                        self.decl("declare i32 @ksn_rt_sys_net_own_port(i64)".to_string());
+                        let r = self.t(format!("call i32 @ksn_rt_sys_net_own_port(i64 {})", self.r(args[0])));
+                        let b = self.t(format!("icmp ne i32 {}, 0", r));
+                        self.mov(&d, "i1", &b);
+                    }
                 }
             }
             Op::EnvArgCount => {
@@ -3470,6 +3490,27 @@ impl<'a> Fe<'a> {
                     FsK::ReadDir => {
                         let cap = self.len64(args[2]);
                         self.t(format!("call i64 @ksn_rt_sys_readdir(ptr {}, i64 {}, ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, self.r(args[1]), cap, ep))
+                    }
+                    FsK::OpenDirBeneath | FsK::AtBeneath => {
+                        let dirfd = self.r(args[0]);
+                        let f = if matches!(kind, FsK::OpenDirBeneath) { "opendirbeneath" } else { "atbeneath" };
+                        self.t(format!("call i64 @ksn_rt_sys_{}(i32 {}, ptr {}, i64 {}, i32 {}, ptr {})", f, dirfd, pl[0].0, pl[0].1, self.r(args[2]), ep))
+                    }
+                    FsK::RenameBeneath => {
+                        let dirfd = self.r(args[0]);
+                        self.t(format!("call i64 @ksn_rt_sys_renamebeneath(i32 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {})", dirfd, pl[0].0, pl[0].1, pl[1].0, pl[1].1, ep))
+                    }
+                    FsK::TempBeneath => {
+                        let dirfd = self.r(args[0]);
+                        self.t(format!("call i64 @ksn_rt_sys_tempbeneath(i32 {}, ptr {}, i64 {}, ptr {})", dirfd, pl[0].0, pl[0].1, ep))
+                    }
+                    FsK::ReadDirAt => {
+                        let cap = self.len64(args[2]);
+                        self.t(format!("call i64 @ksn_rt_sys_readdirat(i32 {}, ptr {}, i64 {}, ptr {})", self.r(args[0]), self.r(args[1]), cap, ep))
+                    }
+                    FsK::Cwd => {
+                        let cap = self.len64(args[1]);
+                        self.t(format!("call i64 @ksn_rt_sys_cwd(ptr {}, i64 {}, ptr {})", self.r(args[0]), cap, ep))
                     }
                 };
                 self.fs_result(&d, &r, &ep);

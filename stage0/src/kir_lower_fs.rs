@@ -135,7 +135,12 @@ fn read_dir_raw(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     if lw.vty(path) != lw.fat_ty() {
         return lw.err(line, "std.fs.read_dir_raw のパスは &str ではない");
     }
-    let Some(h) = lw.expr(&args[1])? else { return Ok(None) };
+    read_dir_into(lw, FsK::ReadDir, path, &args[1], line)
+}
+
+/// `read_dir_raw` の本体: `kind` (`ReadDir` はパス、`ReadDirAt` は開いている Dir の記述子 `src`) で `v` の末尾へ足す。
+fn read_dir_into(lw: &mut Lw, kind: FsK, path: VId, out: &V, line: usize) -> LR<Option<VId>> {
+    let Some(h) = lw.expr(out)? else { return Ok(None) };
     if lw.vty(h) != Ty::Ptr {
         return lw.err(line, "std.fs.read_dir_raw の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
@@ -152,7 +157,7 @@ fn read_dir_raw(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let dst = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
     let room = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: cap, b: len });
-    let r = lw.emit(res_ty, Op::FsSys { kind: FsK::ReadDir, args: vec![path, dst, room] });
+    let r = lw.emit(res_ty, Op::FsSys { kind, args: vec![path, dst, room] });
     let is_err = lw.emit(Ty::Bool, Op::Tag(r));
     let (on_err, _) = lw.new_block(&[]);
     let (on_ok, _) = lw.new_block(&[]);
@@ -278,6 +283,22 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
             (Op::FsSys { kind, args: vs }, rt)
         }
         "std.fs.read_to_end" => return read_to_end(lw, args, line),
+        // R1: 範囲の表 (下ろしの定数。kir_lower の `fs_table`)。
+        "std.fs.scope_table_raw" => {
+            let bytes = super::fs_table().into_bytes();
+            let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+            let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
+            let fat = lw.fat_ty();
+            return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
+        }
+        "std.fs.os_cwd" => {
+            if args.len() != 1 {
+                return lw.err(line, "std.fs.os_cwd の引数は 1 個のはず");
+            }
+            let Some(buf) = lw.expr(&args[0])? else { return Ok(None) };
+            let (ptr, len) = fs_buf_ptr_len(lw, buf, line)?;
+            (Op::FsSys { kind: FsK::Cwd, args: vec![ptr, len] }, fs_err_ty(lw, Ty::Usize))
+        }
         "std.fs.open_dir_raw" | "std.fs.Dir.open" | "std.fs.WriteDir.open" => {
             if args.len() != 1 {
                 return lw.err(line, "std.fs.open_dir_raw の引数は 1 個のはず");
@@ -340,6 +361,14 @@ fn fs_agg_index(lw: &mut Lw, name: &str, line: usize) -> LR<u32> {
     match lw.aggs.borrow_mut().intern_def(lw.p, di) {
         Ok(Ty::Agg(i)) => Ok(i),
         _ => lw.err(line, format!("{} の KIR 型表登録に失敗", name)),
+    }
+}
+
+/// 型 `rt` が `std.fs.WriteDir` (裸または参照) か。
+fn is_write_dir_ty(lw: &Lw, rt: Ty) -> bool {
+    match rt {
+        Ty::Agg(ai) | Ty::Ref(_, Pointee::Agg(ai)) => lw.aggs.borrow().defs[ai as usize].name == "std.fs.WriteDir",
+        _ => false,
     }
 }
 
@@ -423,6 +452,69 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             let ioerr = Pay::of(lw.aggs.borrow_mut().io_error(lw.p).expect("std.io.Error")).expect("ペイロード");
             let kind = if name == "create_beneath" { FsK::CreateBeneath } else { FsK::AppendBeneath };
             (Op::FsSys { kind, args: vec![fd, rel] }, Ty::Res(Pay::Agg(file), ioerr))
+        }
+        // R1: 範囲の照合 (fs.ksnl) が根の Dir から使う beneath の操作。
+        "open_dir_beneath" | "open_path_beneath" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath" => {
+            let nargs = if name == "rename_beneath" { 2 } else { 1 };
+            if args.len() != nargs {
+                return lw.err(line, format!("{} の引数は {} 個のはず", name, nargs));
+            }
+            let mut vs = vec![fd];
+            for a in args {
+                let Some(v) = lw.expr(a)? else { return Ok(None) };
+                vs.push(v);
+            }
+            if name == "temp_beneath" {
+                let v = vs[1];
+                let v = match lw.vty(v) {
+                    Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => lw.emit(lw.fat_ty(), Op::Load(v)),
+                    _ => v,
+                };
+                vs[1] = v;
+            }
+            for v in &vs[1..] {
+                if lw.vty(*v) != lw.fat_ty() {
+                    return lw.err(line, format!("{} のパスは &str ではない", name));
+                }
+            }
+            let write = is_write_dir_ty(lw, rt);
+            let ioerr = Pay::of(lw.aggs.borrow_mut().io_error(lw.p).expect("std.io.Error")).expect("ペイロード");
+            match name {
+                "open_dir_beneath" => {
+                    let dir = fs_agg_index(lw, if write { "std.fs.WriteDir" } else { "std.fs.Dir" }, line)?;
+                    let w = lw.emit(Ty::U32, Op::Const(write as i128));
+                    vs.push(w);
+                    (Op::FsSys { kind: FsK::OpenDirBeneath, args: vs }, Ty::Res(Pay::Agg(dir), ioerr))
+                }
+                // 範囲つきの stat: O_PATH で開く (FIFO で止まらず、読み権の無いものも調べられる)。
+                "open_path_beneath" => {
+                    let file = fs_agg_index(lw, "std.fs.File", line)?;
+                    let w = lw.emit(Ty::U32, Op::Const(2));
+                    vs.push(w);
+                    (Op::FsSys { kind: FsK::OpenDirBeneath, args: vs }, Ty::Res(Pay::Agg(file), ioerr))
+                }
+                "rename_beneath" => (Op::FsSys { kind: FsK::RenameBeneath, args: vs }, fs_err_ty(lw, Ty::Unit)),
+                "temp_beneath" => {
+                    let file = fs_agg_index(lw, "std.fs.File", line)?;
+                    (Op::FsSys { kind: FsK::TempBeneath, args: vs }, Ty::Res(Pay::Agg(file), ioerr))
+                }
+                _ => {
+                    let op = match name {
+                        "remove_beneath" => 0,
+                        "remove_dir_beneath" => 1,
+                        _ => 2,
+                    };
+                    let o = lw.emit(Ty::U32, Op::Const(op));
+                    vs.push(o);
+                    (Op::FsSys { kind: FsK::AtBeneath, args: vs }, fs_err_ty(lw, Ty::Unit))
+                }
+            }
+        }
+        "read_dir_raw" => {
+            if args.len() != 1 {
+                return lw.err(line, "read_dir_raw の引数は 1 個のはず");
+            }
+            return read_dir_into(lw, FsK::ReadDirAt, fd, &args[0], line);
         }
         _ => return Ok(None),
     };

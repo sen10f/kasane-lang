@@ -114,3 +114,111 @@ fn std_net_more_lowers_to_kir() {
 fn listeners_and_udp_sockets_do_not_leak_descriptors_in_vm_and_native() {
     no_descriptor_leak_in_vm_and_native("g11_fd_net", include_str!("data/g11_fd_net.ksnl"), &[], "net handles ok\n");
 }
+
+// ---- R2: [scope] の io.net.connect・io.net.listen の実行時の照合 (stage2-steps.md 3 章、細分化 4.3) ----
+
+const SCOPE_SRC: &str = include_str!("data/net_scope.ksnl");
+
+/// 範囲つきのパッケージ (`scope` は `[scope]` の節)。範囲を書けば `[allow]` も要る (E9046 の対)。
+fn scoped_pkg(name: &str, scope: &str) -> Tmp {
+    let t = Tmp::new(name, SCOPE_SRC);
+    let allow = "[allow]\nt = [\"io.console.out\", \"io.net.connect\", \"io.net.listen\"]\n\n";
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}{}\n[dependencies]", allow, scope), 1)).unwrap();
+    t
+}
+
+fn scoped_vm(t: &Tmp) -> String {
+    let o = run(&["run"], &t.0);
+    let err = text(&o.stderr);
+    assert!(o.status.code() == Some(0) && !err.contains("vm engine skipped"), "VM で動かなかった: {}{}", text(&o.stdout), err);
+    text(&o.stdout)
+}
+
+fn scoped_native(t: &Tmp) -> String {
+    let cache = scratch::Scratch::at(format!("ksn_cache_netscope_{}", std::process::id()));
+    let o = std::process::Command::new(exe()).arg("build").current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
+    let log = text(&o.stdout) + &text(&o.stderr);
+    let _ = fs::remove_dir_all(&cache);
+    let p = t.0.join("target").join("debug").join("t");
+    assert!(artifact_is_native(&p), "ネイティブが作れなかった (退避は許さない): {}", log);
+    let o = std::process::Command::new(&p).current_dir(&t.0).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    text(&o.stdout)
+}
+
+fn expect_lines(out: &str, want: &[&str]) {
+    for w in want {
+        assert!(out.lines().any(|l| l == *w), "出力に `{}` がない:\n{}", w, out);
+    }
+}
+
+/// 名前は解決の前に照合し、IP は CIDR とポートの範囲で、IPv4 を写した IPv6 は IPv4 として照合する。listen は IP の字面だけ
+/// (名前は InvalidInput)。send_to と resolve は呼び出しごと。VM と debug のネイティブで同じ出力。
+#[test]
+fn net_scope_confines_connect_listen_send_to_and_resolve() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let t = scoped_pkg("netscope", "[scope]\n\"io.net.connect\" = [\"127.0.0.0/8:1-65535\", \"localhost:1-65535\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n");
+    let vm = scoped_vm(&t);
+    expect_lines(
+        &vm,
+        &[
+            "listen loopback port 0: ok",
+            "connect loopback ip: ok",
+            "connect localhost: ok",
+            "connect LocalHost: ok",
+            "listen any: denied",
+            "listen fixed port: denied",
+            "listen name: invalid",
+            "listen bad port: invalid",
+            "connect outside ip: denied",
+            "connect mapped outside: denied",
+            "connect compat: invalid",
+            "connect other name: denied",
+            "connect v6 loopback: denied",
+            "connect no port: invalid",
+            "udp bind loopback: ok",
+            "udp send loopback: ok",
+            "udp send outside: denied",
+            "udp bind any: denied",
+            "resolve localhost: ok",
+            "resolve loopback ip: ok",
+            "resolve other name: denied",
+            "resolve outside ip: denied",
+        ],
+    );
+    assert_eq!(scoped_native(&t), vm, "VM とネイティブの出力が違う");
+}
+
+/// 範囲が CIDR だけなら名前は解決せずに拒む (DNS の問い合わせを起こさない)。
+#[test]
+fn net_scope_with_only_cidrs_refuses_names() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let t = scoped_pkg("netscope_cidr", "[scope]\n\"io.net.connect\" = [\"127.0.0.0/8:1-65535\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n");
+    let vm = scoped_vm(&t);
+    expect_lines(&vm, &["connect loopback ip: ok", "connect localhost: denied", "resolve localhost: denied", "resolve loopback ip: ok"]);
+    assert_eq!(scoped_native(&t), vm, "VM とネイティブの出力が違う");
+}
+
+/// 範囲を書かないパッケージは今までどおり (名前の listen も通る)。範囲を書いたパッケージは木走査の試験で照合なしに走らない。
+#[test]
+fn net_without_scope_is_unchanged_and_tree_walk_stops_with_scope() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let src = "fn t.main() -> () uses [alloc, io.console.out, io.net.listen] panics never\n    match std.net.listen(\"localhost:0\") {\n        Ok(l) => {\n            core.mem.drop(l.close())\n            core.mem.drop(std.io.print_line(\"listen name: ok\"))\n        }\n        Err(_e) => core.mem.drop(std.io.print_line(\"listen name: err\"))\n    }\nend t.main\n\ntest t.main.test_listen\n    match std.net.listen(\"127.0.0.1:0\") {\n        Ok(l) => core.mem.drop(l.close())\n        Err(_e) => core.mem.drop(1i32)\n    }\nend t.main.test_listen\n";
+    let t = Tmp::new("netscope_none", src);
+    let o = run(&["run"], &t.0);
+    assert_eq!(text(&o.stdout), "listen name: ok\n", "{}", text(&o.stderr));
+    let allow = "[allow]\nt = [\"io.console.out\", \"io.net.listen\"]\n\n[scope]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n\n";
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}[dependencies]", allow), 1)).unwrap();
+    let o = run(&["run"], &t.0);
+    assert_eq!(text(&o.stdout), "listen name: err\n", "{}", text(&o.stderr));
+    let o = run(&["test", "--engine=tree"], &t.0);
+    let log = text(&o.stdout) + &text(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{}", log);
+    assert!(log.contains("do not enforce the [scope]"), "{}", log);
+}
