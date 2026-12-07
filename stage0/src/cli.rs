@@ -3191,8 +3191,16 @@ fn cmd_test(args: &[String]) -> i32 {
     let mut outcomes: Vec<TestResult> = vec![];
     let (mut n_llvm, mut n_bundle) = (0, 0);
     let (mut n_vm, mut n_vm_skipped) = (0, 0);
+    // R5: 自動の範囲は下ろしの前に足す (範囲の表は下ろしの定数)。
+    let mut tmp = TestTmp::new();
+    if let Some(t) = &tmp {
+        crate::allow_scope::add_test_scope(&t.root.display().to_string());
+    }
     let vm_lowered = if use_vm || drop_forced { Some(crate::vm::lower_tests(&prog, &user, &tests)) } else { None };
     for ti in &tests {
+        if let Some(t) = &mut tmp {
+            t.next();
+        }
         let name = prog.defs[*ti].name.clone();
         let mut results: Vec<Option<String>> = vec![];
         let mut names: Vec<&str> = vec![];
@@ -3249,6 +3257,10 @@ fn cmd_test(args: &[String]) -> i32 {
         // `--native-required`: ネイティブのビルドが飛ばされた (バンドルへ退避する) テストは、退避して走らせずに失敗にする。
         let mut strict_fail: Option<String> = None;
         if both {
+            // ネイティブ側も新しい一時ディレクトリで走らせる (VM 側が残したファイルを見せない)。
+            if let Some(t) = &mut tmp {
+                t.next();
+            }
             match build_llvm_test(&root, &prog, &user_nat, *ti, &nat_args) {
                 Ok(exe) => {
                     results.push(run_native_test(&root, &exe));
@@ -3329,6 +3341,54 @@ fn cmd_test(args: &[String]) -> i32 {
         }
     }
     if failed > 0 { 1 } else { 0 }
+}
+
+/// R5: `ksn test` の一時ディレクトリ (細分化 4.6)。実行ごとの根を 0700 で作り、試験ごとにその下の新しいディレクトリを
+/// TMPDIR に置く (子のネイティブの試験にも渡る)。範囲に足すのは根: VM は試験をまとめて 1 回下ろし、範囲の表は下ろしの定数なので
+/// 試験ごとに変えられない。前の試験のディレクトリは次の試験の前に消すので、試験から見えるのは自分のものだけになる。
+struct TestTmp {
+    root: PathBuf,
+    cur: Option<PathBuf>,
+    n: usize,
+    old: Option<std::ffi::OsString>,
+}
+
+impl TestTmp {
+    fn new() -> Option<TestTmp> {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("ksn-test-{}-{}", std::process::id(), nanos));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        if let Err(e) = b.create(&root) {
+            eprintln!("ksn: cannot create the temporary directory for tests ({}): {}", root.display(), e);
+            return None;
+        }
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        Some(TestTmp { root, cur: None, n: 0, old: std::env::var_os("TMPDIR") })
+    }
+
+    fn next(&mut self) {
+        if let Some(c) = self.cur.take() {
+            let _ = std::fs::remove_dir_all(c);
+        }
+        self.n += 1;
+        let d = self.root.join(self.n.to_string());
+        if std::fs::create_dir(&d).is_ok() {
+            std::env::set_var("TMPDIR", &d);
+            self.cur = Some(d);
+        }
+    }
+}
+
+impl Drop for TestTmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+        match &self.old {
+            Some(v) => std::env::set_var("TMPDIR", v),
+            None => std::env::remove_var("TMPDIR"),
+        }
+    }
 }
 
 /// `?` が Err/None で本体を終えたテストの目印 (VM・ネイティブの下ろしが panic の文言に使う。表示は `tree_test_result` の文言に置き換える)。

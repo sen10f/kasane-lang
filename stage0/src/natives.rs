@@ -30,7 +30,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "std.task.block_on", "std.task.block_on_threads", "std.task.spawn", "std.task.spawn_local", "std.task.yield_now", "std.task.await_js", "std.task.wait_io",
     "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.os_exists", "std.fs.os_remove_file", "std.fs.os_open", "std.fs.os_open_dir", "std.fs.os_open_write_dir", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
     "std.fs.os_create", "std.fs.read_to_end", "std.fs.os_open_append", "std.fs.os_create_temp", "std.fs.os_rename", "std.fs.os_create_dir", "std.fs.os_remove_dir", "std.fs.os_stat", "std.fs.os_read_dir", "std.fs.os_cwd", "std.fs.scope_table_raw", "std.net.os_connect", "std.net.os_listen", "std.net.UdpSocket.os_bind", "std.net.os_resolve_raw", "std.process.Command.new",
-    "std.net.os_connect_timeout", "std.net.scope_table_raw",
+    "std.net.os_connect_timeout", "std.net.scope_table_raw", "std.net.os_own_port",
 ];
 
 const NUM_EXTRA: &[&str] = &[
@@ -630,6 +630,8 @@ impl Interp {
             "std.env.scope_table_raw" if crate::allow_scope::env_table_now().is_empty() => Ok(s_val("")),
             "std.fs.scope_table_raw" | "std.net.scope_table_raw" | "std.env.scope_table_raw" => panic(crate::allow_scope::NO_SCOPE_ENGINE),
             "std.fs.os_cwd" => Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported)))),
+            // R5: 範囲の表があれば木走査は上の scope_table_raw で止まるので、ここへは来ない。
+            "std.net.os_own_port" => Ok(Val::Bool(false)),
             "core.mem.drop" => Ok(Val::Unit),
             "core.mem.swap" => {
                 if let (Val::Ref(a), Val::Ref(b)) = (&args[0], &args[1]) {

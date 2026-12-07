@@ -65,6 +65,20 @@ enum NetSock {
     Udp(UdpSocket),
 }
 
+/// R5: ソケットが listen 中の TCP か UDP で、ポート `port` に bind しているか (`NetK::OwnPort`。VM も同じ判定)。
+pub(crate) fn own_port_of(listener: Option<&TcpListener>, udp: Option<&UdpSocket>, port: i128) -> bool {
+    let a = listener.map(|l| l.local_addr()).or(udp.map(|u| u.local_addr()));
+    port > 0 && matches!(a, Some(Ok(x)) if x.port() as i128 == port)
+}
+
+fn own_port(s: &NetSock, port: i128) -> bool {
+    match s {
+        NetSock::Listener(l) => own_port_of(Some(l), None, port),
+        NetSock::Udp(u) => own_port_of(None, Some(u), port),
+        NetSock::Stream(_) => false,
+    }
+}
+
 /// fat (`&str`) の置き場の添字 `h` が指す文字列を読む (UTF-8 でなければ空)。
 fn fat_text(bm: &ByteMem, heap: &[Vec<u8>], h: usize) -> Result<String, String> {
     let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
@@ -1324,6 +1338,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                                 Err(e) => TAG_BIT | io_error_value(&m.aggs, &mut heap, io_kind_name(&e), e.raw_os_error().unwrap_or(0))?,
                             }
                         }
+                        NetK::OwnPort => sockets.values().any(|s| own_port(s, a(0))) as i128,
                     }
                 }
                 Op::Proc { .. } => return Err("std.process は参照実行器 (`ksn kir --run`) 未対応 (木走査 `ksn run` と LLVM ネイティブが対応)".into()),

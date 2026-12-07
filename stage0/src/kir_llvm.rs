@@ -3335,6 +3335,12 @@ impl<'a> Fe<'a> {
                         ));
                         self.fs_result(&d, &r, &ep);
                     }
+                    NetK::OwnPort => {
+                        self.decl("declare i32 @ksn_rt_sys_net_own_port(i64)".to_string());
+                        let r = self.t(format!("call i32 @ksn_rt_sys_net_own_port(i64 {})", self.r(args[0])));
+                        let b = self.t(format!("icmp ne i32 {}, 0", r));
+                        self.mov(&d, "i1", &b);
+                    }
                 }
             }
             Op::EnvArgCount => {

@@ -54,5 +54,6 @@ fn std.net.UdpSocket.recv_from_raw(self: &std.net.UdpSocket, buffer: &mut [u8], 
 fn std.net.os_connect(address: &str) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never
 fn std.net.os_connect_timeout(address: &str, ms: u64) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never
 fn std.net.os_listen(address: &str) -> Result<std.net.TcpListener, std.net.Error> uses [io.net.listen] panics never
+fn std.net.os_own_port(port: usize) -> bool uses [io.handle] panics never
 fn std.net.os_resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never
 fn std.net.scope_table_raw() -> &'static str uses [] panics never

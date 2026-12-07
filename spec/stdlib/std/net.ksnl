@@ -406,7 +406,7 @@ fn std.net.resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, s
     std.net.os_resolve_raw(host, port, out)
 end std.net.resolve_raw
 
-fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [] panics never
+fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [io.handle] panics never
     if !std.net.scope_on(listen) {
         return 0i32
     }
@@ -427,7 +427,7 @@ fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [] panics never
     }
 end std.net.scope_addr
 
-fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [] panics never
+fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [io.handle] panics never
     let mut h = host
     if let Some(x) = host.strip_prefix("[") {
         if let Some(y) = x.strip_suffix("]") {
@@ -457,6 +457,9 @@ fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [] pani
             }
             s = i.wrapping_add(1usize)
         }
+    }
+    if !listen && t.get(2usize) == Some(&b'S') && fam == 4usize && std.net.val(&ip, 0usize) == 127usize && std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize && std.net.val(&ip, 3usize) == 1usize && port <= 65535usize && std.net.os_own_port(port) {
+        return 0i32
     }
     13i32
 end std.net.scope_code

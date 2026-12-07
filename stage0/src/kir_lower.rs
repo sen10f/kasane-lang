@@ -1838,6 +1838,11 @@ impl<'a> Lw<'a> {
             let fat = self.fat_ty();
             return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
         }
+        if callee_name == "std.net.os_own_port" {
+            let [a] = args else { return self.err(line, "std.net.os_own_port の引数は 1 個のはず") };
+            let Some(p) = self.expr(a)? else { return Ok(None) };
+            return Ok(Some(self.emit(Ty::Bool, Op::NetSys { kind: kir::NetK::OwnPort, args: vec![p] })));
+        }
         // R1: 範囲の表が空なら、公開の std.fs (範囲の照合の Kasane の本体) を通らず OS の取得 (`std.fs.os_*` と同じ命令) へ直に下ろす
         // (範囲を書かないプログラムの KIR を変えない)。表があれば本体を下ろす。
         if let Some(os) = fs_os_name(&callee_name) {

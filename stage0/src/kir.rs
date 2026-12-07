@@ -905,6 +905,9 @@ pub enum NetK {
     /// `read_try(sock, buf, len)` / `write_try`: 待たずに 1 回だけ読み書きする (`MSG_DONTWAIT`)。待つことになるときは EAGAIN (番号 11) の `std.io.Error`。結果は `Result<usize, std.io.Error>`。非同期ソケットが使う。
     ReadTry,
     WriteTry,
+    /// `os_own_port(port: usize)` (R5、`ksn test` の自動の範囲): このプロセスに、ポート `port` で listen 中の TCP のソケットか
+    /// bind した UDP のソケットがあるか。結果は `bool`。
+    OwnPort,
 }
 
 impl NetK {
@@ -927,6 +930,7 @@ impl NetK {
             NetK::ConnectTimeout => "connect_timeout",
             NetK::ReadTry => "read_try",
             NetK::WriteTry => "write_try",
+            NetK::OwnPort => "own_port",
         }
     }
     pub fn arity(self) -> usize {
@@ -934,13 +938,13 @@ impl NetK {
             NetK::ReadTimeout | NetK::WriteTimeout | NetK::Shutdown => 2,
             NetK::PeerAddr | NetK::LocalAddr | NetK::ReadTry | NetK::WriteTry => 3,
             NetK::Resolve | NetK::UdpSendTo => 4,
-            NetK::UdpBind => 1,
+            NetK::UdpBind | NetK::OwnPort => 1,
             NetK::UdpRecvFrom => 5,
             NetK::ReadDeadline | NetK::WriteDeadline | NetK::SetNoDelay | NetK::AcceptTimeout | NetK::ConnectTimeout => 2,
             NetK::ClearDeadlines => 1,
         }
     }
-    pub const ALL: [NetK; 17] = [
+    pub const ALL: [NetK; 18] = [
         NetK::ReadTry,
         NetK::WriteTry,
         NetK::ReadTimeout,
@@ -958,6 +962,7 @@ impl NetK {
         NetK::SetNoDelay,
         NetK::AcceptTimeout,
         NetK::ConnectTimeout,
+        NetK::OwnPort,
     ];
 }
 
@@ -3436,6 +3441,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             NetK::SetNoDelay => vec![Ty::I32, Ty::Bool],
                             NetK::AcceptTimeout => vec![Ty::I32, Ty::U64],
                             NetK::ConnectTimeout => vec![fat, Ty::U64],
+                            NetK::OwnPort => vec![Ty::Usize],
                         };
                         for (a, w) in args.iter().zip(want.iter()) {
                             if ty_of(*a)? != *w {
@@ -3443,6 +3449,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             }
                         }
                         let ok = match kind {
+                            NetK::OwnPort => i.ty == Ty::Bool,
                             NetK::UdpBind | NetK::AcceptTimeout | NetK::ConnectTimeout => {
                                 matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_net_error(m, e.ty()))
                             }

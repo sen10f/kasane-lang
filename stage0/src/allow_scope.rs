@@ -661,6 +661,34 @@ pub fn set_scope_tables(pkg: &Package) {
     *ENV_TABLE.write().unwrap_or_else(|e| e.into_inner()) = env_table(&pkg.manifest);
 }
 
+/// R5: `ksn test` の自動の範囲 (細分化 4.6・11 章の 15)。根の `[scope]` にキーがある葉にだけ足す (無い葉は照合しないまま):
+/// io.fs.read・io.fs.write に一時ディレクトリの根 `dir`、io.net.listen に `127.0.0.1:0`、io.net.connect には見出しの 3 文字目の
+/// `S` (127.0.0.1 の、このプロセスが listen・bind しているポートへの接続を通す。std.net.scope_code が `os_own_port` で確かめる)、
+/// env.vars に TMPDIR (試験が一時ディレクトリを知る名前)。
+pub fn add_test_scope(dir: &str) {
+    let mut fs = FS_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    let mut net = NET_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    let mut env = ENV_TABLE.write().unwrap_or_else(|e| e.into_inner());
+    test_scope(&mut fs, &mut net, &mut env, dir);
+}
+
+fn test_scope(fs: &mut String, net: &mut String, env: &mut String, dir: &str) {
+    for (i, tag) in [(0, 'r'), (1, 'w')] {
+        if fs.as_bytes().get(i).is_some_and(|c| c.is_ascii_uppercase()) {
+            fs.push_str(&format!("{}{}\n", tag, dir));
+        }
+    }
+    if net.as_bytes().get(1) == Some(&b'L') {
+        net.push_str(&format!("l4{:04x}{:04x}{:02x}7f000001\n", 0, 0, 32));
+    }
+    if net.as_bytes().first() == Some(&b'C') {
+        net.insert(2, 'S');
+    }
+    if !env.is_empty() {
+        env.push_str("=TMPDIR\n");
+    }
+}
+
 /// 今の範囲の表 (空なら照合しない)。
 pub fn fs_table_now() -> String {
     FS_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -714,6 +742,18 @@ mod tests {
         assert_eq!(env_table(&m), "V\n");
         let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
         assert_eq!(env_table(&m), "");
+    }
+
+    #[test]
+    fn test_scope_adds_only_to_keyed_leaves() {
+        let m: Value = toml::from_str("[scope]\n\"io.fs.write\" = [\"/o\"]\n\"io.net.connect\" = [\"a.b:1\"]\n\"env.vars\" = []\n").unwrap();
+        let (mut f, mut n, mut e) = (fs_table(&m, std::path::Path::new("/p")), net_table(&m), env_table(&m));
+        test_scope(&mut f, &mut n, &mut e, "/tmp/k");
+        assert_eq!((f.as_str(), n.as_str(), e.as_str()), ("-W\nw/o\nw/tmp/k\n", "C-S\ncn00010001a.b\n", "V\n=TMPDIR\n"));
+        let m: Value = toml::from_str("[scope]\n\"io.net.listen\" = [\"10.0.0.1:0\"]\n").unwrap();
+        let (mut f, mut n, mut e) = (fs_table(&m, std::path::Path::new("/p")), net_table(&m), env_table(&m));
+        test_scope(&mut f, &mut n, &mut e, "/tmp/k");
+        assert_eq!((f.as_str(), n.as_str(), e.as_str()), ("", "-L\nl400000000200a000001\nl400000000207f000001\n", ""));
     }
 
     fn n(leaf: &str, s: &str) -> Result<String, String> {

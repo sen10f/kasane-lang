@@ -1268,6 +1268,33 @@ i64 ksn_rt_sys_local_port(i32 fd, i32 *e) {
     return fail_net(e);
 }
 
+/* R5 (ksn test の自動の範囲): このプロセスに、ポート port で listen 中の TCP か bind した UDP のソケットがあるか。
+   記述子を順に getsockname で見る (試験の connect の照合のときだけ呼ばれる)。Windows はソケットが記述子でないので常に 0。 */
+i32 ksn_rt_sys_net_own_port(i64 port) {
+#ifdef _WIN32
+    (void)port;
+    return 0;
+#else
+    if (port <= 0 || port > 65535) return 0;
+    long max = sysconf(_SC_OPEN_MAX);
+    if (max < 0 || max > 65536) max = 65536;
+    for (int fd = 0; fd < max; fd++) {
+        struct sockaddr_storage ss;
+        ksn_sl len = sizeof ss;
+        if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) continue;
+        int p = ss.ss_family == AF_INET ? ntohs(((struct sockaddr_in *)&ss)->sin_port)
+              : ss.ss_family == AF_INET6 ? ntohs(((struct sockaddr_in6 *)&ss)->sin6_port) : -1;
+        if (p != port) continue;
+        int v = 0;
+        ksn_sl vl = sizeof v;
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &v, &vl) == 0 && v == SOCK_DGRAM) return 1;
+        vl = sizeof v;
+        if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &v, &vl) == 0 && v) return 1;
+    }
+    return 0;
+#endif
+}
+
 /* ---- std.net の追加分 (タイムアウト・shutdown・アドレス・resolve・UDP)。木走査 net.rs と同じ結果にする。 */
 
 /* ソケットアドレスを "ip:port" (IPv6 は "[ip]:port") の文字列にする。 */

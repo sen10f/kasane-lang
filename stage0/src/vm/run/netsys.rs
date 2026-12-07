@@ -241,6 +241,16 @@ impl<'a> Vm<'a> {
                     Err(e) => fs_err(rp, aggs, d, &e),
                 }
             }
+            NetK::OwnPort => {
+                let port = rd(0) as i128;
+                let hit = self.socks.values().any(|s| match s {
+                    NetSock::Listener(l) => crate::kir_exec::own_port_of(Some(l), None, port),
+                    NetSock::Udp(u) => crate::kir_exec::own_port_of(None, Some(u), port),
+                    _ => false,
+                });
+                wr(0, hit as u64);
+                Ok(())
+            }
         }
     }
 }
