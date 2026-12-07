@@ -36,6 +36,8 @@ pub struct Actual {
     pub why: String,
     /// 決まらない呼び出しの (行, 理由の鍵)。D5 はこの呼び出しだけを除いて比べ、呼び出しごとに E4035 を出す (段 2a の EF17)。
     pub sites: Vec<(usize, &'static str)>,
+    /// 本体が自分の panic 変数を流す (呼び先の panic 変数を呼び出し元の panic 変数で当てはめた)。具体の `may` には数えない。
+    pub pvar: bool,
 }
 
 fn unc(a: &mut Actual, line: usize, why: &'static str) {
@@ -53,7 +55,7 @@ fn is_int(t: &Ty) -> Option<bool> {
 }
 
 pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
-    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![] };
+    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![], pvar: false };
     let tr = super::effects_inst::trust_of(d, body);
     // 信じる束縛 (仮引数・注釈つきの let) へ入る値の型の効果実引数が分からない形は決まらない (EF17 の再レビュー。fail-closed)。
     for (line, v) in super::effects_inst::flows(p, d, body) {
@@ -216,6 +218,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                             if pn == "may" {
                                 a.may = true;
                             }
+                            a.pvar |= is_panic_var(&pn);
                         }
                         _ => {
                             let td = &p.defs[*ti];
@@ -260,6 +263,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         if pn.as_deref() == Some("may") {
                             a.may = true;
                         }
+                        a.pvar |= pn.as_deref().map_or(false, is_panic_var);
                     } else {
                         unc(&mut a, e.line, "callee-unresolved");
                         a.why = format!("bound method with foreign vars line {}", e.line);
@@ -317,17 +321,21 @@ fn def_call(p: &Program, d: &Def, t: &super::effects_inst::Trust, c: &Def, e: &T
             uses.entry(k).or_default().extend(v);
         }
         let mut panics: std::collections::HashMap<String, bool> = cp;
+        // 呼び出し元の panic 変数で当てはめた呼び先の panic 変数 (本体はその変数を流す。E4025 の比べ方を変える)。
+        let mut vflow = std::collections::HashSet::new();
         // 呼び出し元の panic 変数を流す形 (`h: &dyn Tr<E, P>` に呼び出し元の `P` の dyn を渡す) は、具体の `may` を足さずに決まる。
         for (k, v) in pflow {
-            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
-                panics.entry(k).or_insert(false);
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) && !panics.contains_key(&k) {
+                panics.insert(k.clone(), false);
+                vflow.insert(k);
             }
         }
         let mut flow = std::collections::HashMap::new();
         param_flow_binds(d, c, off, &argt, &mut uses, &mut panics, &mut flow);
         for (k, v) in flow {
-            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
-                panics.entry(k).or_insert(false);
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) && !panics.contains_key(&k) {
+                panics.insert(k.clone(), false);
+                vflow.insert(k);
             }
         }
         // 引数の型に現れない変数は、実引数から決まらない自由な変数: 効果変数は何も運ばない (E4001 の検査も束ねない変数を課さない)。
@@ -348,6 +356,7 @@ fn def_call(p: &Program, d: &Def, t: &super::effects_inst::Trust, c: &Def, e: &T
             if pvar.map_or(false, |x| panics[x]) {
                 a.may = true;
             }
+            a.pvar |= pvar.map_or(false, |x| vflow.contains(x));
         }
     }
     if var && !bound && args.iter().any(|x| matches!(x.ty.strip(), Ty::Closure { .. }) && !matches!(x.kind, TKind::Closure { .. })) {
@@ -536,10 +545,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             continue;
         }
         let dmay = d.panics.as_deref() == Some("may");
-        // 宣言が panic 変数を持つ関数は、本体がその変数を流す (具体の `may` には数えない) ので、`panics may` を `never` へ
-        // 狭める案は出さない (fix がそれに従うと宣言が本体より狭くなる)。
-        let flows_pvar = d.generics.iter().any(|g| g.0 == "panics");
-        let may_ok = pvar.is_some() || dmay == a.may || (dmay && flows_pvar);
+        // 本体が自分の panic 変数を流すとき、`panics may` はその変数を覆う (E4002 が通す。EF9b) ので、`never` へ狭める案は
+        // 出さない (fix がそれに従うと E4002 になり、fix の直しが may と never の間で往復する)。
+        let may_ok = pvar.is_some() || dmay == a.may || (dmay && a.pvar);
         if same_uses(&d.uses, &a.uses) && may_ok {
             continue;
         }

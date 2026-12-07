@@ -1818,3 +1818,18 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
         assert!(!after.contains("t.Router<E, P>") && before.lines().filter(|l| l.starts_with("type ")).eq(after.lines().filter(|l| l.starts_with("type "))), "{}\n---\n{}", name, after);
     }
 }
+
+#[test]
+fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
+    // 本体が自分の panic 変数 `P` を流す関数を fix が `panics may` に広げた後、E4025 が `never` へ戻す案を出すと
+    // (E4002 は `may` が `P` を覆うとして通す)、fix が may と never の間で往復し、check に E4025 が残っていた。
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksnl")).unwrap();
+    let t = Tmp::new_raw("fix_pvar_may", &src);
+    let o = run(&["fix"], &t.0);
+    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(out.contains("applied 3 fix(es)"), "{}", out);
+    let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(fixed.contains("uses [E] panics may\n    h.f.call(())"), "{}", fixed);
+    let c = run(&["check"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}", String::from_utf8_lossy(&c.stderr));
+}
