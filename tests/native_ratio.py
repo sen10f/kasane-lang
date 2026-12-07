@@ -2,7 +2,7 @@
 """ネイティブになった割合を数える (修正プラン 3-5)。使い方: python3 tests/native_ratio.py
 
 対象:
-  - stage0/tests/data/linear_ok/*.ksnl … 1 本が 1 パッケージ (src/t.ksnl、入口 t.main)
+  - stage0/tests/data/linear_ok/*.ksn … 1 本が 1 パッケージ (src/t.ksn、入口 t.main)
   - examples/* と perf/* のうち入口 (kasane.toml の entry) を持つパッケージ (kvlib のような库は数えない)
 各々を一時ディレクトリへ写して `ksn build` し、標準出力の行で判定する:
   「native executable: <path>」                      → ネイティブ (LLVM)
@@ -77,7 +77,7 @@ def collect(work):
     jobs = []
     # linear_ok: 1 本ずつ一時パッケージにする (中身は入力として読むだけ)
     src_dir = os.path.join(ROOT, 'stage0', 'tests', 'data', 'linear_ok')
-    for p in sorted(glob.glob(os.path.join(src_dir, '*.ksnl'))):
+    for p in sorted(glob.glob(os.path.join(src_dir, '*.ksn'))):
         stem = os.path.splitext(os.path.basename(p))[0]
         d = os.path.join(work, 'linear_ok', stem)
         os.makedirs(os.path.join(d, 'src'))
@@ -85,7 +85,7 @@ def collect(work):
             f.write(TOML)
         with open(os.path.join(d, 'kasane.lock'), 'w', encoding='utf-8', newline=NLC) as f:
             f.write('version = 1' + NLC)
-        shutil.copyfile(p, os.path.join(d, 'src', 't.ksnl'))
+        shutil.copyfile(p, os.path.join(d, 'src', 't.ksn'))
         jobs.append(('linear_ok', os.path.basename(p), d))
     # 依存の `path` は相対パス (`../../ui/kasane` など) なので、examples と同じ位置関係で ui/ も写す (examples/ui_demo・tutorial_ui が要る)。
     if os.path.isdir(os.path.join(ROOT, 'ui')):

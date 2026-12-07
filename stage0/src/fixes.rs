@@ -1943,7 +1943,7 @@ mod d3_fix_tests {
 
     fn fix(row: u32, src: &str, line: usize) -> Option<String> {
         let lines: Vec<String> = src.split('\n').map(String::from).collect();
-        d3_fix(row, "t.ksnl", line, &lines).map(|f| apply(src, &[f]).0)
+        d3_fix(row, "t.ksn", line, &lines).map(|f| apply(src, &[f]).0)
     }
 
     #[test]

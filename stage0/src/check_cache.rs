@@ -497,9 +497,9 @@ mod tests {
     /// 鍵の残りの部分 (パス・相対パス) が同じでも、識別子だけで別の鍵になることを確かめる。
     #[test]
     fn key_changes_with_build_identity() {
-        let a = key_with("aa", "/p/x.ksnl", "src/x.ksnl");
-        assert_eq!(a, key_with("aa", "/p/x.ksnl", "src/x.ksnl"));
-        assert_ne!(a, key_with("ab", "/p/x.ksnl", "src/x.ksnl"));
+        let a = key_with("aa", "/p/x.ksn", "src/x.ksn");
+        assert_eq!(a, key_with("aa", "/p/x.ksn", "src/x.ksn"));
+        assert_ne!(a, key_with("ab", "/p/x.ksn", "src/x.ksn"));
         // 連結のずれで同じ鍵にならないこと (長さの前置)。
         assert_ne!(key_with("a", "bc", ""), key_with("ab", "c", ""));
     }

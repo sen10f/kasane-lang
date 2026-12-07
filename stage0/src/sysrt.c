@@ -510,7 +510,7 @@ i64 ksn_rt_sys_writebeneath(i32 dirfd, const u8 *p, u64 n, i32 append, i32 *e) {
 #endif
 }
 
-/* R1: 範囲の照合 (fs.ksnl) の後の beneath の操作。`write` が 1 なら symlink を辿らない。 */
+/* R1: 範囲の照合 (fs.ksn) の後の beneath の操作。`write` が 1 なら symlink を辿らない。 */
 /* `write` が 2 なら種別を問わず fstat だけに使う形で開く (読みの規則。範囲つきの stat。fs_beneath.rs の open_dir_beneath)。 */
 i64 ksn_rt_sys_opendirbeneath(i32 dirfd, const u8 *p, u64 n, i32 write, i32 *e) {
 #ifdef _WIN32

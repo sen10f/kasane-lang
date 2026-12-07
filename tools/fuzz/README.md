@@ -30,7 +30,7 @@ python -I tools/fuzz/fuzz.py \
    - 木走査 (`ksn run`)、参照実行器 (`kir --run`)、機械語 (`kir --native`)、ASan 機械語。
    - KIR に下ろせない関数は `unsupported` として飛ばす。
    - 終了コード・stdout・panic 文言を比較。`main` が `target` の戻り値をそのまま出力するため、両者で一致するはず。
-3. 食い違いが出たら `tools/fuzz/found/<ケース>/` に `program.ksnl` と `result.json` を書き出し、縮小する：
+3. 食い違いが出たら `tools/fuzz/found/<ケース>/` に `program.ksn` と `result.json` を書き出し、縮小する：
    - 文／ブロック（if／while／match）を単位で消す、式をリテラルに置き換える、使われない関数を消す。
    - 食い違いの種類（どの 2 者がどう違うか）が保たれるかで採否を判断。
 
@@ -93,8 +93,8 @@ python3 -I tools/fuzz/fuzz3.py --self-test                       # 判定の自�
 - 断りは食い違いではない: VM は stderr に `vm engine skipped` (終了コード 1)、ネイティブはビルド出力に E9040。
 - 木走査だけが時間切れ (`--timeout`、既定 30 秒) で VM とネイティブが終わったものは `tree_timeout` (既知の木走査の停止) として別に数える。
 - `ksn check` に通らないものは分野ごとの `check_fail` (生成器の質) で、最初の診断コードを数える。
-- 食い違いは `--out` (既定 `tools/fuzz/found3/`、gitignore) の `<seed>-<番号>/` に `program.ksnl`・`kasane.toml`・`result.json`
-  (各実行系の rc・stdout・stderr の末尾、断片そのもの) を書き、縮小した `min.ksnl` と `min.json` を足す。
+- 食い違いは `--out` (既定 `tools/fuzz/found3/`、gitignore) の `<seed>-<番号>/` に `program.ksn`・`kasane.toml`・`result.json`
+  (各実行系の rc・stdout・stderr の末尾、断片そのもの) を書き、縮小した `min.ksn` と `min.json` を足す。
   縮小は断片 → 本体の 1 行 → 最上位定義 1 つの順に消し、最初の食い違い (同じ 2 者・同じ欄) が残る消し方だけ採る (`--min-tries` 回まで)。
 - `--keep-going` が無いと最初の食い違いで止める。
 

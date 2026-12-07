@@ -2,7 +2,7 @@
 """spec/ の全検査を一括実行する。使い方: python -I spec/tools/check_all.py (どのディレクトリからでも可)。
 
 1. 文法の規則参照 (未定義・未使用ルール)
-2. 文法の実パース (examples/ok と stdlib の .ksnl/.sig は導出できる / examples/fail は拒否される)
+2. 文法の実パース (examples/ok と stdlib の .ksn/.sig は導出できる / examples/fail は拒否される)
 3. lint (ok は違反なし / examples/lint_fail は期待コードの違反を報告)
 4. 相互参照 (stdlib は整合 / examples/xref_fail は期待コードを報告)
 5. 生成物のドリフト
@@ -57,11 +57,11 @@ def only(prefix, out, rc=None):
     return hit
 
 
-stdlib_src = files('stdlib/**/*.ksnl', 'stdlib/**/*.sig')
-ok_src = files('examples/ok/**/*.ksnl')
-fail_src = files('examples/fail/*.ksnl')
-lint_fail = files('examples/lint_fail/**/*.ksnl')
-xref_fail = files('examples/xref_fail/*.ksnl')
+stdlib_src = files('stdlib/**/*.ksn', 'stdlib/**/*.sig')
+ok_src = files('examples/ok/**/*.ksn')
+fail_src = files('examples/fail/*.ksn')
+lint_fail = files('examples/lint_fail/**/*.ksn')
+xref_fail = files('examples/xref_fail/*.ksn')
 
 # 1. 文法の規則参照
 import ebnfcheck  # noqa: E402

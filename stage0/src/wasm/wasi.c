@@ -576,7 +576,7 @@ i64 ksn_rt_sys_fstat(i32 fd, i32 field, i32 *e) {
     return fail_lin(e, 38); /* Linux の ENOSYS (wasm は sysroot を使わないので errno.h を含めない) */
 }
 
-/* R1: 範囲の照合 (fs.ksnl) の後の beneath の操作と作業ディレクトリ。wasm では範囲つきの io.fs.* は未対応 (Unsupported 相当の
+/* R1: 範囲の照合 (fs.ksn) の後の beneath の操作と作業ディレクトリ。wasm では範囲つきの io.fs.* は未対応 (Unsupported 相当の
  * ENOSYS)。範囲を書かないプログラムはこれらを呼ばない。 */
 i64 ksn_rt_sys_opendirbeneath(i32 dirfd, const u8 *p, u64 n, i32 write, i32 *e) {
     (void)dirfd; (void)p; (void)n; (void)write;

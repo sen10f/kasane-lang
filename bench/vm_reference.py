@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""課題のある参照解 (bench/tasks/*/reference.ksnl) を、木走査と VM の両方で採点して結果を比べる。
+"""課題のある参照解 (bench/tasks/*/reference.ksn) を、木走査と VM の両方で採点して結果を比べる。
 
 run_bench.evaluate と同じ形の一時パッケージ (参照解 + 課題のテスト) で `ksn test --engine=both` を走らせる。
 木走査と VM が食い違う (出力に `disagree`) か、テストが落ちたら終了コード 1。VM が退避した課題は数だけ報告する。
@@ -24,7 +24,7 @@ def compare(code, tests, fixture=None):
         src = code.rstrip(nl) + nl
         if tests:
             src += nl + tests.rstrip(nl) + nl
-        open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
+        open(os.path.join(td, 'src', 'bench.ksn'), 'w', newline='\n', encoding='utf-8').write(src)
         rc, out = rb.run_ksn_retry(['test', '--engine=both'], td)
         m = re.search(r'compared tree walker with vm: (\d+) \(vm skipped (\d+)\)', out)
         n_vm, n_skip = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -37,7 +37,7 @@ def main():
     for t in TASKS:
         if want and t['id'] not in want:
             continue
-        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
         if not os.path.exists(ref):
             continue
         total += 1

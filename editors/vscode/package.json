@@ -28,7 +28,7 @@
           "kasane"
         ],
         "extensions": [
-          ".ksnl",
+          ".ksn",
           ".ksnh"
         ],
         "configuration": "./language-configuration.json"

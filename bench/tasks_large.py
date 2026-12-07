@@ -3,8 +3,8 @@
 各課題は bench/tasks_large/<id>/ に置く:
   task.json    {"id", "title", "spec", "decl", "level": "large", "order"}
                (order は TASKS_LARGE での位置、0 始まり。TASKS_LARGE はこの順に並ぶ)
-  tests.ksnl   課題のテスト文字列
-  reference.ksnl 参照解
+  tests.ksn   課題のテスト文字列
+  reference.ksn 参照解
 
 TASKS_LARGE は order 順に並んだ課題のみ。各辞書のキーは id, title, spec, decl, tests の 5 つ。
 REFERENCE_ONLY_LARGE は回帰用だけの id の一覧（現状は空）。
@@ -28,7 +28,7 @@ def _load():
         if meta.get('level') == 'reference-only':
             reference_only.append(meta['id'])
             continue
-        with open(os.path.join(d, 'tests.ksnl'), encoding='utf-8') as fh:
+        with open(os.path.join(d, 'tests.ksn'), encoding='utf-8') as fh:
             tests = fh.read()
         entries.append((meta['order'], {
             'id': meta['id'],

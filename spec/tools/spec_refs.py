@@ -39,7 +39,7 @@ def main():
     bad = 0
     n = 0
     for rel in files:
-        if not rel or not rel.endswith(('.md', '.rs', '.py', '.ksnl', '.sig', '.toml', '.example')):
+        if not rel or not rel.endswith(('.md', '.rs', '.py', '.ksn', '.sig', '.toml', '.example')):
             continue
         p = os.path.join(ROOT, rel)
         try:

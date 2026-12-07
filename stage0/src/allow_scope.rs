@@ -612,10 +612,10 @@ fn approval(n: &str) -> bool {
     effects::row(n).is_some_and(|r| r.v2 == effects::Role::Leaf && r.kind == Kind::Approve)
 }
 
-/// `src/a/b.ksnl` → `a.b` (根の `src/` の下のファイルだけ。`tests/` は上限の外)。
+/// `src/a/b.ksn` → `a.b` (根の `src/` の下のファイルだけ。`tests/` は上限の外)。
 pub fn module_of_rel(file: &str) -> Option<String> {
     let r = file.strip_prefix("src/")?;
-    let r = r.strip_suffix(".ksnl").or_else(|| r.strip_suffix(".ksnh"))?;
+    let r = r.strip_suffix(".ksn").or_else(|| r.strip_suffix(".ksnh"))?;
     Some(r.replace('/', "."))
 }
 

@@ -10,7 +10,7 @@
 use std::fs::File;
 use std::io;
 
-/// R1: パスで取る std.fs の関数の、範囲の照合をしない OS の取得 (`std.fs.os_*`、fs.sig) と公開の名前 (fs.ksnl の照合の本体) を、
+/// R1: パスで取る std.fs の関数の、範囲の照合をしない OS の取得 (`std.fs.os_*`、fs.sig) と公開の名前 (fs.ksn の照合の本体) を、
 /// 下ろしと木走査が使う 1 つの名前 (前の公開の原始操作の名前) に写す。どちらでもなければ None。
 pub(crate) fn fs_os_name(name: &str) -> Option<&'static str> {
     Some(match name {

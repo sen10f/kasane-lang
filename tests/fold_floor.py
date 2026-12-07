@@ -57,14 +57,14 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         dirs = [d for g in ['apps', 'ui', 'selfhost', 'examples'] for d in uf.packages(g)]
         for t in TASKS:
-            ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+            ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
             if not os.path.isfile(ref):
                 continue
             d = rb.make_pkg(os.path.join(work, t['id']), t.get('fixture'))
             src = open(ref, encoding='utf-8').read().rstrip(NL) + NL
             if t.get('tests'):
                 src += NL + t['tests'].rstrip(NL) + NL
-            open(os.path.join(d, 'src', 'bench.ksnl'), 'w', newline=NL, encoding='utf-8').write(src)
+            open(os.path.join(d, 'src', 'bench.ksn'), 'w', newline=NL, encoding='utf-8').write(src)
             dirs.append(d)
         with ThreadPoolExecutor(n) as ex:
             for r in ex.map(run, dirs):

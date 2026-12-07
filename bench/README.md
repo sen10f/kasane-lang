@@ -102,11 +102,11 @@ taskset -c 0-9,12-31 python bench/run_bench.py --provider nim
   `order` は `TASKS` 全体での位置 (0 始まり)。`bench/tasks.py` のローダが
   `bench/tasks/*/task.json` を読んで `order` 順に `TASKS` (各辞書のキーは
   `id, title, spec, decl, tests, fixture` の 6 つ) を組み立てる。
-- `tests.ksnl`: Kasane の `test` 定義の文字列 (課題があるものだけ)。
-- `reference.ksnl`: 参照解 (あるものだけ)。`python3 -I bench/verify_reference.py` が、課題のあるものはテストで採点し、回帰用だけのものは `ksn check` の診断 0 件と `ksn fmt --check` を確かめる (フル検証 `tests/run_tests.py` にも入っている)。
+- `tests.ksn`: Kasane の `test` 定義の文字列 (課題があるものだけ)。
+- `reference.ksn`: 参照解 (あるものだけ)。`python3 -I bench/verify_reference.py` が、課題のあるものはテストで採点し、回帰用だけのものは `ksn check` の診断 0 件と `ksn fmt --check` を確かめる (フル検証 `tests/run_tests.py` にも入っている)。
 
 - `fixture/`: 評価の一時パッケージの雛形 (あるものだけ)。`run_bench.make_pkg` が丸ごと写し、中の `bench/` を根のパッケージにして
-  答案を `bench/src/bench.ksnl` に書く。隣に依存のパッケージを置ける。雛形のある課題は `run_bench.py` の既定の課題に入らない
+  答案を `bench/src/bench.ksn` に書く。隣に依存のパッケージを置ける。雛形のある課題は `run_bench.py` の既定の課題に入らない
   (`--tasks` で名指しする。E1 の比べ合わせの分母を変えないため)。
 
 FFI の課題 `ffi_tags` の雛形は、`[trusted]` の依存 `fixture/cmix/` (C の `native/cmix.c` を `[native] dynamic` で引き、
@@ -131,7 +131,7 @@ G4 が有効な機械 (`/etc/ksn/policy.toml` の `approvals = "root"`) では�
 `ffi_tags` は check で止まる (docs/known-limitations.md)。
 
 回帰用だけの課題 (テストも無く、回帰検査だけの参照解)は
-`{"id", "title", "level": "reference-only"}` の `task.json` と `reference.ksnl` のみ。
+`{"id", "title", "level": "reference-only"}` の `task.json` と `reference.ksn` のみ。
 `bench/tasks.py` は回帰用 id の一覧 `REFERENCE_ONLY` も出す。
 
 ## 静かなマシンでの計測 (`bench/quiet_run.py`)

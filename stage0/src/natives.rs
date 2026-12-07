@@ -1483,7 +1483,7 @@ impl Interp {
                 b.borrow_mut().push_str(&text);
                 Ok(ok(Val::Unit))
             }
-            // 利用者が `core.fmt.Formatter.new(&mut buf)` で作った Formatter (spec/stdlib/core/fmt.ksnl)。
+            // 利用者が `core.fmt.Formatter.new(&mut buf)` で作った Formatter (spec/stdlib/core/fmt.ksn)。
             // 書き込みは定義された `write_str` に任せる (バッファ溢れは Err)。
             f @ Val::Struct(_) => {
                 let Some(&wi) = self.p.funcs.get("core.fmt.Formatter.write_str") else {
@@ -1806,7 +1806,7 @@ impl Interp {
                 _ => {}
             }
         }
-        // 本体が Kasane の `core.slice.<name>` (spec/stdlib/core/slice.ksnl): 受け手をそのまま第 1 引数に渡す。
+        // 本体が Kasane の `core.slice.<name>` (spec/stdlib/core/slice.ksn): 受け手をそのまま第 1 引数に渡す。
         if let Some(wi) = self.p.funcs.get(&format!("core.slice.{}", name)).copied() {
             // `&mut self` の本体へは場所として渡す (裸の配列で渡すと、本体が `self` を値として渡し直すときに写される。意味の基準 V1)。
             let selfty = &self.p.defs[wi].params[0].1;
@@ -1819,7 +1819,7 @@ impl Interp {
         panic(format!("no method {} on slice/Vec", name))
     }
 
-    /// `String` の格納 (`StrBufV`) の上の `Buf<u8>` の基本操作 (`alloc/string.ksnl` が使う分)。
+    /// `String` の格納 (`StrBufV`) の上の `Buf<u8>` の基本操作 (`alloc/string.ksn` が使う分)。
     /// 容量 (`cap`) は格納が持つ。UTF-8 の検査はしない (書くのは `String` の本体だけ)。
     fn str_buf_method(&mut self, b: &Rc<StrBufV>, name: &str, args: Vec<Val>) -> Res {
         let a0 = args.first().cloned().unwrap_or(Val::Unit);
@@ -1949,7 +1949,7 @@ impl Interp {
             }
             // `String.push_display(&x)` / `push_debug(&x)` (`alloc.fmt.write` / `alloc.fmt.debug` の実体)。
             // 残りの `String` の基本メソッド (`push` `push_str` `push_u64` `push_i64` `push_bytes` `clear` `len` `is_empty`) は
-            // `alloc/string.ksnl` の本体 (`find_method` が引く) で動く。
+            // `alloc/string.ksn` の本体 (`find_method` が引く) で動く。
             "push_display" | "push_debug" => {
                 let Val::StrBuf(b) = v else { return panic(format!("no method {} on str", name)) };
                 let x = a0.clone().unwrap_or(Val::Unit);

@@ -30,10 +30,10 @@ npx @vscode/vsce@2.24.0 package --allow-missing-repository
 
 ## 動作
 
-- `.ksnl` と `.ksnh` を Kasane 言語として扱います。
+- `.ksn` と `.ksnh` を Kasane 言語として扱います。
 - `ksn lsp` を stdio で起動し、診断・補完・ホバー・定義参照・参照検索・改名・文書記号・クイックフィックスを利用します。
 - ファイルを保存すると、言語サーバの `textDocument/formatting` で整形します。現在の `ksn lsp` はこの機能をサポートしています。
-- コメントは `//` 形式です。コメントを許すのは人間向けの `.ksnh` だけで、`.ksnl` にコメントを書くと言語サーバが診断します。
+- コメントは `//` 形式です。コメントを許すのは人間向けの `.ksnh` だけで、`.ksn` にコメントを書くと言語サーバが診断します。
 
 ## 開発時の検査
 
@@ -41,4 +41,4 @@ npx @vscode/vsce@2.24.0 package --allow-missing-repository
 npm run check
 ```
 
-文法的 JSON を確認し、`vscode-textmate` があれば `examples/demo/src/*.ksnl` もトークン化します。
+文法的 JSON を確認し、`vscode-textmate` があれば `examples/demo/src/*.ksn` もトークン化します。

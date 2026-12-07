@@ -983,8 +983,8 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
         eprintln!("ksn bindgen --c: -o <out.ksnh> が要る");
         return 2;
     };
-    if !(out.ends_with(".ksnh") || out.ends_with(".ksnl")) {
-        eprintln!("ksn bindgen --c: -o の出力は .ksnh か .ksnl で終わるパスにする: {}", out);
+    if !(out.ends_with(".ksnh") || out.ends_with(".ksn")) {
+        eprintln!("ksn bindgen --c: -o の出力は .ksnh か .ksn で終わるパスにする: {}", out);
         return 2;
     }
     // prefix の既定は見出しのファイル名 (拡張子を除く)
@@ -1016,10 +1016,10 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
         eprintln!("ksn bindgen --c: --link にはライブラリの名前 (c・m か [native] に挙げた名前) を書く。パス・ファイル名・\" は書けない: {}", l);
         return 2;
     }
-    let (ksnh_path, ksnl_path) = if out.ends_with(".ksnh") {
-        (out.clone(), out.trim_end_matches("ksnh").to_string() + "ksnl")
+    let (ksnh_path, ksn_path) = if out.ends_with(".ksnh") {
+        (out.clone(), out.trim_end_matches("ksnh").to_string() + "ksn")
         } else {
-            (out.trim_end_matches("ksnl").to_string() + "ksnh", out.clone())
+            (out.trim_end_matches("ksn").to_string() + "ksnh", out.clone())
         };
     // module `a.b.c` の正しい置き場は `src/a/b/c.ksnh`。パスの末尾が module 名の区切りと一致するかで見る
     let mod_comps: Vec<&std::ffi::OsStr> = prefix.split('.').map(std::ffi::OsStr::new).collect();
@@ -1043,8 +1043,8 @@ pub(crate) fn cmd_bindgen_c(rest: &[String]) -> i32 {
     // 出力は ksn fmt の形そのもの (生成後に社内の整形器に通す)
     let raw = emit(&m, &prefix, &header, link.as_deref());
     let ksnh = crate::fmt::format_source(&raw, &ksnh_path);
-    let ksnl = crate::fmt::format_source(&crate::ksnh::strip(&ksnh), &ksnl_path);
-    for (p, text) in [(&ksnh_path, &ksnh), (&ksnl_path, &ksnl)] {
+    let ksn = crate::fmt::format_source(&crate::ksnh::strip(&ksnh), &ksn_path);
+    for (p, text) in [(&ksnh_path, &ksnh), (&ksn_path, &ksn)] {
         if let Some(dir) = std::path::Path::new(p).parent().filter(|x| !x.as_os_str().is_empty()) {
             if let Err(e) = std::fs::create_dir_all(dir) {
                 eprintln!("ksn bindgen --c: {} を作れない: {}", dir.display(), e);

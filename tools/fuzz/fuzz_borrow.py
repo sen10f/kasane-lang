@@ -28,7 +28,7 @@ def check(ksn, src):
         os.makedirs(os.path.join(d, "src"))
         open(os.path.join(d, "kasane.toml"), "w").write(TOML)
         open(os.path.join(d, "kasane.lock"), "w").write("version = 1\n")
-        open(os.path.join(d, "src", "t.ksnl"), "w").write(src)
+        open(os.path.join(d, "src", "t.ksn"), "w").write(src)
         # 生成器の出力を正規形にそろえる (fmt → fix を変化が無くなるまで)。fmt 後の E0020 は生成器の誤り。
         subprocess.run([ksn, "fmt"], cwd=d, capture_output=True, text=True, timeout=60)
         for _ in range(6):
@@ -68,7 +68,7 @@ def main():
         results = list(ex.map(lambda b: check(a.ksn, b[0]), progs))
     os.makedirs(a.out, exist_ok=True)
     for f in os.listdir(a.out):
-        if f.endswith(".ksnl"):
+        if f.endswith(".ksn"):
             os.remove(os.path.join(a.out, f))
     stat = Counter()
     seen = set()
@@ -89,7 +89,7 @@ def main():
                 continue
             seen.add(key)
             name = kind + "_" + "_".join(t.replace("/", "-") for t in tags) + f"_{len(seen)}"
-            open(os.path.join(a.out, name + ".ksnl"), "w").write(f"// codes: {codes}\n" + src)
+            open(os.path.join(a.out, name + ".ksn"), "w").write(f"// codes: {codes}\n" + src)
     print(dict(stat))
     if codes_ok:
         print("false-positive codes:", dict(codes_ok))

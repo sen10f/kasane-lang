@@ -104,7 +104,7 @@ fn overlay_paths_under(dir: &str) -> Vec<String> {
     let g = OVERLAY.lock().unwrap_or_else(|e| e.into_inner());
     let pre = format!("{}/", dir);
     g.as_ref()
-        .map(|m| m.keys().filter(|k| k.starts_with(&pre) && (k.ends_with(".ksnl") || k.ends_with(".ksnh"))).cloned().collect())
+        .map(|m| m.keys().filter(|k| k.starts_with(&pre) && (k.ends_with(".ksn") || k.ends_with(".ksnh"))).cloned().collect())
         .unwrap_or_default()
 }
 
@@ -120,15 +120,15 @@ pub struct Source {
     pub all_errors: Vec<(usize, usize, PErr)>,
     /// `tests/` 配下の統合テストのファイルか (3.2)。
     pub is_test: bool,
-    /// `.ksnh` から読んだソースのとき、横の `.ksnl` の本文 (無ければ `None`)。`path` は `.ksnh`。
-    pub ksnl: Option<String>,
+    /// `.ksnh` から読んだソースのとき、横の `.ksn` の本文 (無ければ `None`)。`path` は `.ksnh`。
+    pub ksn: Option<String>,
 }
 
 pub fn module_of(path: &str, root: &str) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path).trim_start_matches('/');
     let m = rel
         .trim_end_matches(".ksnh")
-        .trim_end_matches(".ksnl")
+        .trim_end_matches(".ksn")
         .trim_end_matches(".sig");
     m.replace('/', ".")
 }
@@ -165,14 +165,14 @@ impl Source {
         let (text, bad) = read_source(path);
         let mut src = Source::from_text(path, srcdir, text);
         src.mark_bad_utf8(bad);
-        src.attach_ksnl();
+        src.attach_ksn();
         src
     }
 
-    /// `.ksnh` のソースに、横の `.ksnl` の本文を付ける。
-    fn attach_ksnl(&mut self) {
+    /// `.ksnh` のソースに、横の `.ksn` の本文を付ける。
+    fn attach_ksn(&mut self) {
         if let Some(stem) = self.path.strip_suffix(".ksnh") {
-            self.ksnl = read_text(&format!("{}.ksnl", stem));
+            self.ksn = read_text(&format!("{}.ksn", stem));
         }
     }
 
@@ -187,7 +187,7 @@ impl Source {
         let module = format!("{}.tests.{}", pkg, module_of(path, testsdir));
         let mut src = Source::from_text_in(path, module, text, true);
         src.mark_bad_utf8(bad);
-        src.attach_ksnl();
+        src.attach_ksn();
         src
     }
 
@@ -205,7 +205,7 @@ impl Source {
             Err(v) => (vec![], v.into_iter().map(|(a, b, e)| (a, b, decode_err(&e))).collect()),
         };
         let error = all_errors.first().map(|e| e.2.clone());
-        Source { path: path.to_string(), module, text, lines, defs, error, all_errors, is_test, ksnl: None }
+        Source { path: path.to_string(), module, text, lines, defs, error, all_errors, is_test, ksn: None }
     }
 }
 
@@ -605,24 +605,34 @@ fn walk_files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
-/// 読むファイルの一覧。`use_ksnh` のとき、`.ksnh` があるモジュールは `.ksnh` だけを (正として) 読み、横の `.ksnl` は
-/// `Source::ksnl` に持つ。依存は `.ksnh` を読まない (`use_ksnh` が偽。`.ksnl` だけ)。
+/// L10: パッケージの `src/`・`tests/` に残った旧拡張子 `.ksnl` のファイル (E9049。`ksn fix` が `.ksn` に改名する)。
+pub fn stale_ksnl(root: &Path) -> Vec<PathBuf> {
+    let mut ps = vec![];
+    for d in ["src", "tests"] {
+        walk_files(&root.join(d), &["ksnl"], &mut ps);
+    }
+    ps.sort();
+    ps
+}
+
+/// 読むファイルの一覧。`use_ksnh` のとき、`.ksnh` があるモジュールは `.ksnh` だけを (正として) 読み、横の `.ksn` は
+/// `Source::ksn` に持つ。依存は `.ksnh` を読まない (`use_ksnh` が偽。`.ksn` だけ)。
 fn pick_sources(mut ps: Vec<String>, use_ksnh: bool) -> Vec<String> {
     ps.sort();
     ps.dedup();
     ps.retain(|p| overlay_get(p).map_or(true, |t| t != HIDDEN));
     if !use_ksnh {
-        ps.retain(|p| p.ends_with(".ksnl"));
+        ps.retain(|p| p.ends_with(".ksn"));
         return ps;
     }
     let hs: std::collections::HashSet<String> = ps.iter().filter(|p| p.ends_with(".ksnh")).map(|p| p.trim_end_matches(".ksnh").to_string()).collect();
-    ps.retain(|p| !p.ends_with(".ksnl") || !hs.contains(p.trim_end_matches(".ksnl")));
+    ps.retain(|p| !p.ends_with(".ksn") || !hs.contains(p.trim_end_matches(".ksn")));
     ps
 }
 
 pub fn load_dir_sources(srcdir: &Path, use_ksnh: bool) -> Vec<Source> {
     let mut paths = vec![];
-    walk_files(srcdir, &["ksnl", "ksnh"], &mut paths);
+    walk_files(srcdir, &["ksn", "ksnh"], &mut paths);
     let mut ps: Vec<String> = paths.iter().map(|p| norm(p)).collect();
     let sd = norm(srcdir);
     ps.extend(overlay_paths_under(&sd));
@@ -633,7 +643,7 @@ pub fn load_dir_sources(srcdir: &Path, use_ksnh: bool) -> Vec<Source> {
 pub fn load_test_sources(root: &Path, pkg: &str) -> Vec<Source> {
     let td = root.join("tests");
     let mut paths = vec![];
-    walk_files(&td, &["ksnl", "ksnh"], &mut paths);
+    walk_files(&td, &["ksn", "ksnh"], &mut paths);
     let mut ps: Vec<String> = paths.iter().map(|p| norm(p)).collect();
     let tds = norm(&td);
     ps.extend(overlay_paths_under(&tds));
@@ -829,7 +839,7 @@ pub fn git_materialize(url: &str, rev: &str, dest: &Path) -> Result<(), ProjectE
     Ok(())
 }
 
-/// レジストリから取り出した依存の `hash`（索引の分配 hash）を、`kasane.toml` と `src/*.ksnl` から
+/// レジストリから取り出した依存の `hash`（索引の分配 hash）を、`kasane.toml` と `src/*.ksn` から
 /// 算出した実際のパッケージハッシュと照合する。不一致なら E9022。
 fn verify_registry_hash(_root: &Package, dn: &str, cache: &Path, hash: Option<&str>) -> Result<(), ProjectError> {
     let Some(hash) = hash else { return Ok(()); };
@@ -1058,7 +1068,7 @@ pub fn relative_path(target: &str, base: &str) -> String {
     if out.is_empty() { ".".into() } else { out.join("/") }
 }
 
-/// 8.1 のパッケージハッシュ。対象は `kasane.toml` と `src/` 配下の `*.ksnl`。
+/// 8.1 のパッケージハッシュ。対象は `kasane.toml` と `src/` 配下の `*.ksn`。
 /// パスはルートからの相対 (`/` 区切り) でバイト列順に並べ、各ファイルを
 /// 「パス, 0x00, 内容長 (u64 LE), 生バイト列」で連結して SHA-256 を取る。
 pub fn package_hash(root: &Path) -> String {
@@ -1069,7 +1079,7 @@ pub fn package_hash(root: &Path) -> String {
 pub fn try_package_hash(root: &Path) -> Result<String, ProjectError> {
     let mut files: Vec<String> = vec!["kasane.toml".into()];
     let mut ps = vec![];
-    walk_files(&root.join("src"), &["ksnl"], &mut ps);
+    walk_files(&root.join("src"), &["ksn"], &mut ps);
     let base = norm(root);
     for p in ps {
         files.push(norm(&p).strip_prefix(&format!("{}/", base)).unwrap_or("").to_string());
@@ -1212,7 +1222,7 @@ const NATIVE_SURFACE_EXTS: &[&str] = &["c", "h", "cc", "cpp", "cxx", "hh", "hpp"
 
 /// 依存の面ごとの hash (信頼の変換 3.1、改修計画の決定 37)。根の `[trusted]` の項目名 (`unsafe`・`link`・`native`) → `sha256:…`。
 /// 面の無い項目は載せない (承認が要らない)。連結の形は try_package_hash と同じ (hash_parts)。
-/// - unsafe: `[unsafe] modules` の正規の文面 (並べて重複を除いた名前の行) と、module_allows_unsafe と同じ一致の src の下の `.ksnl`。
+/// - unsafe: `[unsafe] modules` の正規の文面 (並べて重複を除いた名前の行) と、module_allows_unsafe と同じ一致の src の下の `.ksn`。
 ///   依存の `tests/` は根のバイナリにも試験にも入らないので入れない (決定 37)。
 /// - link: extern の正規のヘッダ (link 名を含む) を fqn の順に (lockapi::api_of の `extern:` の行と同じもの)。
 /// - native: `[native]` の表の正規の文面と、static のアーカイブと同じディレクトリ (直下だけ) のソースと作る手順
@@ -1252,7 +1262,7 @@ pub fn surface_parts(dp: &Package) -> Result<std::collections::BTreeMap<String, 
         let pairs: Vec<(String, String)> = mods.iter().map(|m| (format!("{}/", src), m.clone())).collect();
         let mut parts = vec![("kasane.toml#unsafe.modules".to_string(), mods.join("\n").into_bytes())];
         let mut ps = vec![];
-        walk_files(&root.join("src"), &["ksnl"], &mut ps);
+        walk_files(&root.join("src"), &["ksn"], &mut ps);
         for p in ps {
             let path = norm(&p);
             if crate::check::module_allows_unsafe(&pairs, &module_of(&path, &src), &path) {
@@ -1332,14 +1342,14 @@ pub fn lock_upgrade_error(v: &toml::Value) -> Option<(String, String)> {
     })
 }
 
-/// L5: 標準ライブラリの hash (読み込む `.sig`・`.ksnl`・`.ksnh` の相対パスと中身、パスの順)。lock の最上位の `stdlib`。
+/// L5: 標準ライブラリの hash (読み込む `.sig`・`.ksn`・`.ksnh` の相対パスと中身、パスの順)。lock の最上位の `stdlib`。
 /// shortcut: 使った部分でなく標準ライブラリ全体の hash。標準ライブラリのどこかを変えると全 lock が E9048 になる (Q19 の代価)。
 pub fn stdlib_hash() -> String {
     static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     H.get_or_init(|| {
         let dir = stdlib_dir();
         let mut files = vec![];
-        walk_files(&dir, &["sig", "ksnl", "ksnh"], &mut files);
+        walk_files(&dir, &["sig", "ksn", "ksnh"], &mut files);
         let mut rel: Vec<(String, PathBuf)> = files.into_iter().map(|p| (p.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default(), p)).collect();
         rel.sort();
         let mut h = Sha256::new();
@@ -1563,7 +1573,7 @@ pub fn stdlib_dir() -> PathBuf {
     embedded_stdlib_dir().unwrap_or(rel)
 }
 
-/// `dir` の標準ライブラリ (読み込む `.sig`・`.ksnl`・`.ksnh`) が、実行体に埋め込んだもの (`assets::STDLIB`) とバイト列まで同じか
+/// `dir` の標準ライブラリ (読み込む `.sig`・`.ksn`・`.ksnh`) が、実行体に埋め込んだもの (`assets::STDLIB`) とバイト列まで同じか
 /// (段 1c の U1: `KSN_STDLIB` で差し替えた標準ライブラリは外の道具と同じ扱い)。
 pub fn stdlib_matches_embedded(dir: &Path) -> bool {
     let mut want: std::collections::HashMap<String, &[u8]> = std::collections::HashMap::new();
@@ -1572,13 +1582,13 @@ pub fn stdlib_matches_embedded(dir: &Path) -> bool {
         let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
         let rel = String::from_utf8_lossy(&b[4..4 + n]).to_string();
         let m = u64::from_le_bytes(b[4 + n..12 + n].try_into().unwrap()) as usize;
-        if [".sig", ".ksnl", ".ksnh"].iter().any(|e| rel.ends_with(e)) {
+        if [".sig", ".ksn", ".ksnh"].iter().any(|e| rel.ends_with(e)) {
             want.insert(rel, &b[12 + n..12 + n + m]);
         }
         b = &b[12 + n + m..];
     }
     let mut have = vec![];
-    walk_files(dir, &["sig", "ksnl", "ksnh"], &mut have);
+    walk_files(dir, &["sig", "ksn", "ksnh"], &mut have);
     have.len() == want.len()
         && have.iter().all(|p| {
             let rel = p.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
@@ -1664,7 +1674,7 @@ pub fn load_stdlib() -> Vec<Source> {
     let root = stdlib_dir();
     let rs = norm(&root);
     let mut ps: Vec<(usize, String)> = vec![];
-    for (k, ext) in ["sig", "ksnl"].iter().enumerate() {
+    for (k, ext) in ["sig", "ksn"].iter().enumerate() {
         let mut fs = vec![];
         walk_files(&root, &[*ext, "ksnh"], &mut fs);
         let mut fs: Vec<String> = fs.iter().map(|p| norm(p)).filter(|p| p.ends_with(&format!(".{}", ext)) || (k == 1 && p.ends_with(".ksnh"))).collect();
@@ -1707,7 +1717,7 @@ pub fn load_stdlib() -> Vec<Source> {
                 .zip(defs)
                 .map(|(((path, text), module), defs)| {
                     let lines = text.split('\n').map(String::from).collect();
-                    Source { path, module, text, lines, defs, error: None, all_errors: vec![], is_test: false, ksnl: None }
+                    Source { path, module, text, lines, defs, error: None, all_errors: vec![], is_test: false, ksn: None }
                 })
                 .collect();
         }
@@ -1796,9 +1806,9 @@ mod surface_tests {
     fn setup(name: &str) -> PathBuf {
         let d = fresh(name);
         write(&d, "kasane.toml", TOML);
-        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
-        write(&d, "src/gl/mem.ksnl", MEM);
-        write(&d, "tests/t.ksnl", "fn gl.tests.t.a() -> i32 uses [] panics never\n    1i32\nend gl.tests.t.a\n");
+        write(&d, "src/gl.ksn", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
+        write(&d, "src/gl/mem.ksn", MEM);
+        write(&d, "tests/t.ksn", "fn gl.tests.t.a() -> i32 uses [] panics never\n    1i32\nend gl.tests.t.a\n");
         write(&d, "native/gl.c", "int gl(void) { return 1; }\n");
         write(&d, "native/libgl.a", "!<arch>\nA");
         write(&d, "native/third_party/x.h", "#define X 1\n");
@@ -1812,19 +1822,19 @@ mod surface_tests {
         assert_eq!(base.keys().cloned().collect::<Vec<_>>(), ["link", "native", "unsafe"]);
         let ph = package_hash(&d);
         // 面の外 (safe なモジュール・tests・アーカイブ・下のディレクトリの生成物) を変えても面は変わらない。
-        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    3i32\nend gl.two\n");
-        write(&d, "tests/t.ksnl", "// x\n");
+        write(&d, "src/gl.ksn", "fn gl.two() -> i32 uses [] panics never pub\n    3i32\nend gl.two\n");
+        write(&d, "tests/t.ksn", "// x\n");
         write(&d, "native/libgl.a", "!<arch>\nB");
         write(&d, "native/third_party/x.h", "#define X 2\n");
         assert_eq!(surf(&d), base);
         assert_ne!(package_hash(&d), ph, "the package hash still sees the safe module and the archive");
         // unsafe のモジュールの本体の編集は unsafe の面だけを変える。
-        write(&d, "src/gl/mem.ksnl", &MEM.replace("    1i32", "    4i32"));
+        write(&d, "src/gl/mem.ksn", &MEM.replace("    1i32", "    4i32"));
         let s = surf(&d);
         assert_ne!(s["unsafe"], base["unsafe"]);
         assert_eq!((&s["link"], &s["native"]), (&base["link"], &base["native"]));
         // link 名の変化は link の面を変える。
-        write(&d, "src/gl/mem.ksnl", &MEM.replace("libc.so.6:abs", "libc.so.6:labs"));
+        write(&d, "src/gl/mem.ksn", &MEM.replace("libc.so.6:abs", "libc.so.6:labs"));
         let s2 = surf(&d);
         assert_ne!(s2["link"], base["link"]);
         assert_eq!(s2["native"], base["native"]);
@@ -1853,7 +1863,7 @@ mod surface_tests {
     fn a_package_without_surfaces_has_none_and_an_outside_archive_is_e9016() {
         let d = fresh("none");
         write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n");
-        write(&d, "src/gl.ksnl", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
+        write(&d, "src/gl.ksn", "fn gl.two() -> i32 uses [] panics never pub\n    2i32\nend gl.two\n");
         assert!(surf(&d).is_empty());
         write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\nstatic = [\"../libgl.a\"]\n");
         let e = surface_hashes(&load_package_src(&d).unwrap()).unwrap_err();
@@ -1866,11 +1876,11 @@ mod surface_tests {
         // 8.1 の形 (パス, 0x00, 長さ u64 LE, 内容 をパスのバイト順に) を独立に組んで、hash_parts への書き換えで値が変わらないことを固定する。
         let d = fresh("ph");
         write(&d, "kasane.toml", "[package]\nname = \"gl\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\nstatic = [\"./v/l.a\"]\n");
-        write(&d, "src/gl.ksnl", "a");
-        write(&d, "src/gl/b.ksnl", "bb");
+        write(&d, "src/gl.ksn", "a");
+        write(&d, "src/gl/b.ksn", "bb");
         write(&d, "v/l.a", "ccc");
         let mut h = Sha256::new();
-        for rel in ["kasane.toml", "src/gl.ksnl", "src/gl/b.ksnl", "v/l.a"] {
+        for rel in ["kasane.toml", "src/gl.ksn", "src/gl/b.ksn", "v/l.a"] {
             let data = fs::read(d.join(rel)).unwrap();
             h.update(rel.as_bytes());
             h.update([0u8]);

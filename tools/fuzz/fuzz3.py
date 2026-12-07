@@ -156,7 +156,7 @@ def run_program(snips):
             f.write(toml)
         with open(os.path.join(root, "kasane.lock"), "w") as f:
             f.write("version = 1\n")
-        path = os.path.join(root, "src", "t.ksnl")
+        path = os.path.join(root, "src", "t.ksn")
         with open(path, "w") as f:
             f.write(src)
         for _ in range(4):  # fix は連鎖するので変化が無くなるまで繰り返す
@@ -321,7 +321,7 @@ def minimize(snips, key):
 
 def save(dirname, res, extra):
     os.makedirs(dirname, exist_ok=True)
-    with open(os.path.join(dirname, "program.ksnl"), "w") as f:
+    with open(os.path.join(dirname, "program.ksn"), "w") as f:
         f.write(res["src"])
     with open(os.path.join(dirname, "kasane.toml"), "w") as f:
         f.write(res["toml"])
@@ -361,7 +361,7 @@ def process(idx):
         small, tries = minimize(snips, key)
         r2 = run_program(small)
         if same_divergence(r2, key):
-            with open(os.path.join(d, "min.ksnl"), "w") as f:
+            with open(os.path.join(d, "min.ksn"), "w") as f:
                 f.write(r2["src"])
             with open(os.path.join(d, "min.json"), "w") as f:
                 json.dump({"key": key, "tries": tries, "snippets": small, "verdict": r2["verdict"]},

@@ -1,6 +1,6 @@
-//! `.ksnh` (コメント付き) と `.ksnl` (コメント無し) の変換 (設計_ksnhとロック.md 1 章)。
+//! `.ksnh` (コメント付き) と `.ksn` (コメント無し) の変換 (設計_ksnhとロック.md 1 章)。
 //!
-//! `.ksnh` は `.ksnl` にコメントの行 (`//`・`///`) を足しただけのもの。`strip` はコメントの行を消す。
+//! `.ksnh` は `.ksn` にコメントの行 (`//`・`///`) を足しただけのもの。`strip` はコメントの行を消す。
 //! 唯一の例外: ファイル先頭のコメントの塊の直後に空行があるときは、その空行も一緒に消す
 //! (モジュールの説明を外したあとに、ファイルの先頭が空行にならないように)。
 
@@ -9,7 +9,7 @@ pub fn is_comment_line(l: &str) -> bool {
     l.trim_start_matches(' ').starts_with("//")
 }
 
-/// `.ksnh` の各行が `.ksnl` に残るか。`keep[i]` は i 行目 (0 始まり) を残すとき true。
+/// `.ksnh` の各行が `.ksn` に残るか。`keep[i]` は i 行目 (0 始まり) を残すとき true。
 pub fn keep_mask(lines: &[&str]) -> Vec<bool> {
     let mut keep: Vec<bool> = lines.iter().map(|l| !is_comment_line(l)).collect();
     // ファイル先頭のコメントの塊 + 直後の空行 1 つ。
@@ -20,7 +20,7 @@ pub fn keep_mask(lines: &[&str]) -> Vec<bool> {
     keep
 }
 
-/// `.ksnh` から `.ksnl` を作る。
+/// `.ksnh` から `.ksn` を作る。
 pub fn strip(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let keep = keep_mask(&lines);
@@ -28,7 +28,7 @@ pub fn strip(text: &str) -> String {
     out.join("\n")
 }
 
-/// `.ksnh` の行 (1 始まり) → `.ksnl` の行 (1 始まり) の対応。消えた行は、次に残る行に対応させる
+/// `.ksnh` の行 (1 始まり) → `.ksn` の行 (1 始まり) の対応。消えた行は、次に残る行に対応させる
 /// (最後の行より後ろは最後に残る行)。戻り値の添字 `i` が `.ksnh` の `i + 1` 行目。
 pub fn line_map(text: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.split('\n').collect();
@@ -45,22 +45,22 @@ pub fn line_map(text: &str) -> Vec<usize> {
     map
 }
 
-/// `.ksnl` の中のコメントの行 (1 始まり)。`.ksnl` に置けない (E0050)。
-pub fn comment_lines_in_ksnl(text: &str) -> Vec<usize> {
+/// `.ksn` の中のコメントの行 (1 始まり)。`.ksn` に置けない (E0050)。
+pub fn comment_lines_in_ksn(text: &str) -> Vec<usize> {
     text.split('\n').enumerate().filter(|(_, l)| is_comment_line(l)).map(|(i, _)| i + 1).collect()
 }
 
-/// `.ksnh` の `strip` が `.ksnl` と食い違う最初の `.ksnh` の行 (1 始まり)。一致すれば `None`。
-pub fn first_mismatch(ksnh: &str, ksnl: &str) -> Option<usize> {
+/// `.ksnh` の `strip` が `.ksn` と食い違う最初の `.ksnh` の行 (1 始まり)。一致すれば `None`。
+pub fn first_mismatch(ksnh: &str, ksn: &str) -> Option<usize> {
     let s = strip(ksnh);
-    if s == ksnl {
+    if s == ksn {
         return None;
     }
     let map = line_map(ksnh);
     let a: Vec<&str> = s.split('\n').collect();
-    let b: Vec<&str> = ksnl.split('\n').collect();
+    let b: Vec<&str> = ksn.split('\n').collect();
     let k = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i)).unwrap_or(0) + 1;
-    // `.ksnl` の k 行目に当たる、最初の `.ksnh` の行。
+    // `.ksn` の k 行目に当たる、最初の `.ksnh` の行。
     Some(map.iter().position(|&m| m >= k).map_or(1, |i| i + 1))
 }
 

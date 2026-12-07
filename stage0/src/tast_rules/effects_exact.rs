@@ -611,7 +611,7 @@ fn bare_fn_bound_args(d: &Def, out: &mut Vec<Diag>) {
 /// `, [..]` は配列の字面と区別がつかないので、名前がすべて表の名前のときだけ見る (知らない名前は `uses` と `<[` でだけ拒む)。
 fn name_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
     use crate::effects::{check_name, NameCheck, EFFECT_TABLE_VERSION as VER};
-    let mut files: Vec<&str> = user.iter().map(|&i| p.defs[i].file.as_str()).filter(|f| f.ends_with(".ksnl") || f.ends_with(".ksnh")).collect();
+    let mut files: Vec<&str> = user.iter().map(|&i| p.defs[i].file.as_str()).filter(|f| f.ends_with(".ksn") || f.ends_with(".ksnh")).collect();
     files.sort();
     files.dedup();
     for f in files {

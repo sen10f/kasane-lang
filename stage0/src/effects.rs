@@ -451,7 +451,7 @@ mod tests {
     }
 
     /// 段 2a の EF4: 標準ライブラリの宣言は版 2 の葉だけを書き (親・知らない名前が無い)、主な関数は細分化 3 章の表の葉を持つ
-    /// (前は spec/stdlib/leaves_v2.toml の行で照らした。EF4 で .sig・.ksnl に写して表を消した)。
+    /// (前は spec/stdlib/leaves_v2.toml の行で照らした。EF4 で .sig・.ksn に写して表を消した)。
     #[test]
     fn stdlib_headers_use_version_2_leaves() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/stdlib");
@@ -464,7 +464,7 @@ mod tests {
                     stack.push(p);
                     continue;
                 }
-                if !matches!(p.extension().and_then(|x| x.to_str()), Some("sig" | "ksnl" | "ksnh")) {
+                if !matches!(p.extension().and_then(|x| x.to_str()), Some("sig" | "ksn" | "ksnh")) {
                     continue;
                 }
                 for l in std::fs::read_to_string(&p).unwrap().lines() {

@@ -2,7 +2,7 @@
 """fmt と fix が判定を変えないことの差分試験 (段 1b の B5a、手順書 stage1bc-steps.md)。使い方: python3 -I tests/fmt_fix_diff.py [--jobs N] [--only 部分文字列]
 
 入力
-- stage0/tests/data/{diag,linear_ok,unsound,check_ok}/*.ksnl の生のファイル (1 本を 1 パッケージにする。fmt はしない)。
+- stage0/tests/data/{diag,linear_ok,unsound,check_ok}/*.ksn の生のファイル (1 本を 1 パッケージにする。fmt はしない)。
   `ksn fix` (fix は fmt も当てる) の前後で次を比べる。
   (1) `check --json` の符号ごとの件数 (同じ符号の増減も差にする)。fix の前に直しの付いていた符号と E0020 (fmt と fix が消すもの) は除く。
   (2) `KSN_DUMP_KIR` の KIR。値の番号と閉包の番号を振り直して比べ、それでも違えば `ksn run` の結果 (終了コードと出力) で比べる。
@@ -152,7 +152,7 @@ def tree_sum(d):
     for dp, dns, fns in os.walk(d):
         dns[:] = sorted(x for x in dns if x != 'target')
         for f in sorted(fns):
-            if f.endswith(('.ksnl', '.ksnh', '.sig')):
+            if f.endswith(('.ksn', '.ksnh', '.sig')):
                 p = os.path.join(dp, f)
                 h.update(os.path.relpath(p, d).encode())
                 h.update(open(p, 'rb').read())
@@ -171,7 +171,7 @@ def one_pkg(job):
 
 def pkg_dir(d, src, fname):
     os.makedirs(os.path.join(d, 'src'))
-    open(os.path.join(d, 'kasane.toml'), 'w', encoding='utf-8', newline=NL).write(TOML if fname == 't.ksnl' else rb.TOML)
+    open(os.path.join(d, 'kasane.toml'), 'w', encoding='utf-8', newline=NL).write(TOML if fname == 't.ksn' else rb.TOML)
     open(os.path.join(d, 'kasane.lock'), 'w', encoding='utf-8', newline=NL).write('version = 1' + NL)
     open(os.path.join(d, 'src', fname), 'w', encoding='utf-8', newline=NL).write(src)
 
@@ -183,12 +183,12 @@ def jobs(work, only):
             src_dir = os.path.join(ROOT, 'stage0', 'tests', 'data', sub)
             for f in sorted(os.listdir(src_dir)):
                 name = f'{sub}/{f}'
-                if not f.endswith('.ksnl') or (only and only not in name):
+                if not f.endswith('.ksn') or (only and only not in name):
                     continue
                 d = os.path.join(work, mode, sub, f[:-5])
                 src = open(os.path.join(src_dir, f), encoding='utf-8', newline='').read()
-                pkg_dir(d, src, 't.ksnl')
-                pkg_dir(d + '_orig', src, 't.ksnl')
+                pkg_dir(d, src, 't.ksn')
+                pkg_dir(d + '_orig', src, 't.ksn')
                 data.append((mode, name, d))
     # リポジトリのパッケージは既定でだけ。path の依存 (../../ui/kasane など) のため群の木ごと写す。
     for g in GROUPS:
@@ -199,12 +199,12 @@ def jobs(work, only):
             if not only or only in name:
                 pkgs.append(('off', name, os.path.join(dst, os.path.relpath(p, os.path.join(ROOT, g)))))
     for t in TASKS:
-        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
         name = f'bench/{t["id"]}'
         if not os.path.isfile(ref) or (only and only not in name):
             continue
         d = rb.make_pkg(os.path.join(work, 'repo', 'bench', t['id']), t.get('fixture'))
-        open(os.path.join(d, 'src', 'bench.ksnl'), 'w', encoding='utf-8', newline=NL).write(open(ref, encoding='utf-8', newline='').read())
+        open(os.path.join(d, 'src', 'bench.ksn'), 'w', encoding='utf-8', newline=NL).write(open(ref, encoding='utf-8', newline='').read())
         pkgs.append(('off', name, d))
     return data, pkgs
 

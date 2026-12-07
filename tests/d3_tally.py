@@ -60,20 +60,20 @@ def pkg(td, toml, src, name):
 def jobs(work):
     js = [(g, d) for g in ['apps', 'ui', 'selfhost', 'examples'] for d in uf.packages(g)]
     for t in TASKS:
-        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
         if not os.path.isfile(ref):
             continue
         src = open(ref, encoding='utf-8').read().rstrip(NL) + NL
         if t.get('tests'):
             src += NL + t['tests'].rstrip(NL) + NL
         d = rb.make_pkg(os.path.join(work, 'bench', t['id']), t.get('fixture'))
-        open(os.path.join(d, 'src', 'bench.ksnl'), 'w', newline=NL, encoding='utf-8').write(src)
+        open(os.path.join(d, 'src', 'bench.ksn'), 'w', newline=NL, encoding='utf-8').write(src)
         js.append(('bench', d))
     lin = os.path.join(ROOT, 'stage0', 'tests', 'data', 'linear_ok')
     for f in sorted(os.listdir(lin)):
-        if f.endswith('.ksnl'):
+        if f.endswith('.ksn'):
             d = os.path.join(work, 'linear_ok', f[:-5])
-            pkg(d, LIN_TOML, open(os.path.join(lin, f), encoding='utf-8').read(), 't.ksnl')
+            pkg(d, LIN_TOML, open(os.path.join(lin, f), encoding='utf-8').read(), 't.ksn')
             js.append(('linear_ok', d))
     return js
 

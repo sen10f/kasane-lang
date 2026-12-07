@@ -214,7 +214,7 @@ impl<'a> Lw<'a> {
 
     fn num_method(&mut self, line: usize, recv: VId, rt: Ty, res: Ty, name: &str, args: &[V]) -> LR<Option<Option<VId>>> {
         // `x.total_cmp(&y)` (意味の基準 N4): 浮動小数のビット列を全順序の鍵 (負は全ビット反転、正は符号ビットを立てる) にして整数で比べる。
-        // `spec/stdlib/core/num.ksnl` の Kasane 版 (木走査が使う) と同じ順。
+        // `spec/stdlib/core/num.ksn` の Kasane 版 (木走査が使う) と同じ順。
         if is_total_cmp(rt, name, args.len()) {
             let Some(b) = self.expr(&args[0])? else { return Ok(Some(None)) };
             let b = match self.vty(b) {
@@ -437,7 +437,7 @@ impl<'a> Lw<'a> {
             let Some(b) = self.expr(&args[0])? else { return Ok(Some(None)) };
             return Ok(Some(self.int_cmp_named(&name, a, b, line)?));
         }
-        // 整数の `Hash` (仕様 4.2): `Fnv64` の状態へ値のリトルエンディアンのバイトを足す (`core.hash.fnv_int`、`hash.ksnl`)。
+        // 整数の `Hash` (仕様 4.2): `Fnv64` の状態へ値のリトルエンディアンのバイトを足す (`core.hash.fnv_int`、`hash.ksn`)。
         if name == "hash" && args.len() == 1 && deref_int(rt).is_some() {
             let Some(a) = self.expr(&f[0])? else { return Ok(Some(None)) };
             let Some(state) = self.expr(&args[0])? else { return Ok(Some(None)) };

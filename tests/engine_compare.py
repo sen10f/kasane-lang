@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`ksn run --engine=tree` と `--engine=vm` (KIR → VM) の、標準出力・終了コード (と panic 行) を比べる (S6: 既定の実行系を VM にする根拠の試験)。
 使い方: python3 -I tests/engine_compare.py [--ksn PATH] [--groups linear_ok,check_ok,data,examples,perf,bench] [--jobs 6] [--extra DIR ...]
-  `--extra DIR`: DIR の下の `*.ksnl` (入口 `t.main`) と、`kasane.toml` を持つパッケージも対象に足す (生成器の出力など)。
+  `--extra DIR`: DIR の下の `*.ksn` (入口 `t.main`) と、`kasane.toml` を持つパッケージも対象に足す (生成器の出力など)。
 VM が退避した (stderr に `vm engine skipped`) ものは `skip` として数え、理由を集計する。不一致があれば終了コード 1。
 木走査だけが時間切れになり VM が終わったものは `tree_timeout` (木走査の既知の止まり) として別に数え、不一致にしない。
   `--floor FILE`: 退避の上限 (JSON: `skip` 件数・`tree_timeout` 件数・`reasons` 理由の一覧)。件数が上回るか、一覧にない理由で
@@ -57,7 +57,7 @@ def job(j):
             os.makedirs(w + '/src')
             open(w + '/kasane.toml', 'w').write(TOML)
             open(w + '/kasane.lock', 'w').write('version = 1\n')
-            shutil.copy(src, w + '/src/t.ksnl')
+            shutil.copy(src, w + '/src/t.ksn')
         rt = run([a.ksn, 'run', '--engine=tree'], w, env)
         rv = run([a.ksn, 'run', '--engine=vm'], w, venv)
         if rt[0] == 'timeout' and rv[0] != 'timeout':
@@ -77,7 +77,7 @@ def job(j):
 # 木走査で走らせられない大きさの入力。木走査はタスクごとに OS のスレッドを作るので 10 万タスクで EAGAIN になる
 # (段 2a の EF4 の移行で check が通るようになって初めて走った。小さい版は net_async_mt.rs の interp_stress_small_sum_is_exact が、
 # 大きい版の VM とネイティブの一致は vm_task_mt.rs が見る)。
-TREE_TOO_BIG = {'net_async_mt_stress.ksnl'}
+TREE_TOO_BIG = {'net_async_mt_stress.ksn'}
 
 
 def single(g, files):
@@ -88,17 +88,17 @@ def single(g, files):
 jobs = []
 for g in a.groups.split(','):
     if g in ('linear_ok', 'check_ok'):
-        jobs += single(g, glob.glob(f'{ROOT}/stage0/tests/data/{g}/*.ksnl'))
+        jobs += single(g, glob.glob(f'{ROOT}/stage0/tests/data/{g}/*.ksn'))
     elif g == 'data':
-        jobs += single(g, glob.glob(f'{ROOT}/stage0/tests/data/*.ksnl'))
+        jobs += single(g, glob.glob(f'{ROOT}/stage0/tests/data/*.ksn'))
     elif g == 'bench':
-        jobs += single(g, glob.glob(f'{ROOT}/bench/tasks/*/reference.ksnl'))
+        jobs += single(g, glob.glob(f'{ROOT}/bench/tasks/*/reference.ksn'))
     else:
         for d in sorted(glob.glob(f'{ROOT}/{g}/*/kasane.toml')):
             if 'entry' in open(d).read():
                 jobs.append((g, os.path.basename(os.path.dirname(d)), os.path.dirname(d)))
 for x in a.extra:
-    jobs += single('extra', glob.glob(f'{x}/**/*.ksnl', recursive=True))
+    jobs += single('extra', glob.glob(f'{x}/**/*.ksn', recursive=True))
     jobs += [('extra', os.path.basename(os.path.dirname(t)), os.path.dirname(t)) for t in sorted(glob.glob(f'{x}/*/kasane.toml'))]
 
 cnt = collections.Counter()

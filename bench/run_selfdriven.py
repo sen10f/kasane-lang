@@ -4,7 +4,7 @@
 課題ごとに作業用パッケージ bench/work/<実行名>/<課題>/ を作り、claude -p をそこで走らせる。
 モデルには資料(チートシート)は与えないが、ksn の最低限の使い方 (check / explain) は教える。
 claude-uni は管理設定で Bash を事前許可できないので、ドライバが ksn check を実行して --resume で結果を返す。
-隠しテストは見せない。終わったら src/bench.ksnl を run_bench.evaluate で採点する。
+隠しテストは見せない。終わったら src/bench.ksn を run_bench.evaluate で採点する。
 
 使い方: python bench/run_selfdriven.py <実行名> [課題,...] [--jobs N] [--turns N]
 """
@@ -26,7 +26,7 @@ NL = chr(10)
 KSN_DIR = os.path.join(ROOT, 'stage0', 'target', 'release')
 
 GUIDE = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似た言語だが、規則が違う。資料は与えない。
-作業ディレクトリは Kasane のパッケージ (パッケージ名 bench)。`src/bench.ksnl` を Write / Edit で書く。
+作業ディレクトリは Kasane のパッケージ (パッケージ名 bench)。`src/bench.ksn` を Write / Edit で書く。
 定義はすべて bench. で始まる完全修飾名で書く。Bash は使えない。
 
 # 検査の仕組み (ksn コマンド)
@@ -37,7 +37,7 @@ GUIDE = """あなたは Kasane というプログラミング言語のコード�
 - エラーがなければ `OK` と返す。そうなったら `done` とだけ返信して終わる。
 Rust の癖を持ち込まず、診断が言うとおりの書き方にする。分からない書き方は推測せず、診断に従う。
 
-最初の返信では、`src/bench.ksnl` を書いたら `written` とだけ返信する。テストは書かない (評価側が追記する)。
+最初の返信では、`src/bench.ksn` を書いたら `written` とだけ返信する。テストは書かない (評価側が追記する)。
 ほかのファイル、リポジトリの他の場所、ネットは見ない。"""
 
 
@@ -49,7 +49,7 @@ def task_text(t):
 
 def prepare(run, t):
     d = rb.make_pkg(os.path.join(ROOT, 'bench', 'work', run, t['id']), t.get('fixture'))
-    p = os.path.join(d, 'src', 'bench.ksnl')
+    p = os.path.join(d, 'src', 'bench.ksn')
     if os.path.exists(p):
         os.remove(p)
     return d
@@ -78,13 +78,13 @@ def feedback(d, t):
     rc, out = ksn(['check'], d)
     if rc == 0:
         # check は通った。評価側のテストを追記して実行し、失敗したらその文面を返す。
-        p = os.path.join(d, 'src', 'bench.ksnl')
+        p = os.path.join(d, 'src', 'bench.ksn')
         stage, tout, _ = rb.evaluate(open(p, encoding='utf-8').read(), t['tests'], t.get('fixture'))
         if stage == 'pass':
             return None
         if stage == 'test':
             return ('`ksn check` は通りましたが、評価側のテスト (`ksn test`) が失敗しました:' + NL + '```' + NL + tout + NL + '```' + NL
-                    + NL + '課題の仕様と照らして直し、`src/bench.ksnl` を書き直し、`written` とだけ返信してください。')
+                    + NL + '課題の仕様と照らして直し、`src/bench.ksn` を書き直し、`written` とだけ返信してください。')
         out = tout
     codes = sorted(set(re.findall(r'(E[0-9]{4})', out)))
     text = '`ksn check` の結果:' + NL + '```' + NL + out + NL + '```' + NL
@@ -92,7 +92,7 @@ def feedback(d, t):
         rc2, ex = ksn(['explain', c], d)
         if ex:
             text += NL + f'`ksn explain {c}`:' + NL + ex + NL
-    return text + NL + '直して、`src/bench.ksnl` を書き直し、`written` とだけ返信してください。'
+    return text + NL + '直して、`src/bench.ksn` を書き直し、`written` とだけ返信してください。'
 
 
 def drive(run, t, turns, rounds):
@@ -100,7 +100,7 @@ def drive(run, t, turns, rounds):
     env = dict(os.environ)
     env['CLAUDE_CONFIG_DIR'] = os.path.join(os.path.expanduser('~'), '.claude-uni')
     sid = str(uuid.uuid4())
-    p = os.path.join(d, 'src', 'bench.ksnl')
+    p = os.path.join(d, 'src', 'bench.ksn')
     log = ''
     used = 0
     prompt = GUIDE + NL + NL + '---' + NL + NL + task_text(t)

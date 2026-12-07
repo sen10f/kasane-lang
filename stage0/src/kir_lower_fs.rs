@@ -453,7 +453,7 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             let kind = if name == "create_beneath" { FsK::CreateBeneath } else { FsK::AppendBeneath };
             (Op::FsSys { kind, args: vec![fd, rel] }, Ty::Res(Pay::Agg(file), ioerr))
         }
-        // R1: 範囲の照合 (fs.ksnl) が根の Dir から使う beneath の操作。
+        // R1: 範囲の照合 (fs.ksn) が根の Dir から使う beneath の操作。
         "open_dir_beneath" | "open_path_beneath" | "remove_beneath" | "remove_dir_beneath" | "make_dir_beneath" | "rename_beneath" | "temp_beneath" => {
             let nargs = if name == "rename_beneath" { 2 } else { 1 };
             if args.len() != nargs {

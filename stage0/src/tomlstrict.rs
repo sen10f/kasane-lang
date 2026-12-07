@@ -1,8 +1,8 @@
 //! `kasane.toml` / `kasane.lock` の字面の規則 (設計_tomlとlockの書き方.md 7 章)。
 //!
-//! - 字句は `.ksnl` と同じ (lexrules.rs を呼ぶ。同じ規則を 2 か所に書かない): 書けない文字 E0004、
+//! - 字句は `.ksn` と同じ (lexrules.rs を呼ぶ。同じ規則を 2 か所に書かない): 書けない文字 E0004、
 //!   NFC でない E0006 (BOM も E0004)。CR (CRLF) は E0001。
-//! - 整形は `ksn fmt` が正規形を作り、`ksn check` は出力と違えば E0020 (`.ksnl` と同じ扱い)。
+//! - 整形は `ksn fmt` が正規形を作り、`ksn check` は出力と違えば E0020 (`.ksn` と同じ扱い)。
 //!   エスケープ (`\uXXXX`)・整数の別の書き方 (`0x1`・`+1`・`1_0`)・単一引用符・複数行文字列・
 //!   点付きキー・引用符付きキー・インラインの表・`[dependencies.x]`・`package = [...]` は、
 //!   正規形への書き換えで E0020 が拾う (意味が同じでも文面が違えば誤り)。
@@ -370,7 +370,7 @@ fn emit_inline_table(v: &Value) -> String {
     }
 }
 
-/// 文字列の正規形。エスケープは `.ksnl` と同じ規則 (lexrules.rs): 構文上要るもの (`\\` と `\"`)、
+/// 文字列の正規形。エスケープは `.ksn` と同じ規則 (lexrules.rs): 構文上要るもの (`\\` と `\"`)、
 /// 名前のあるもの (`\n` `\t` `\r`)、そのまま書けない文字の `\uXXXX` / `\UXXXXXXXX`。NFC に直す。
 fn canon_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

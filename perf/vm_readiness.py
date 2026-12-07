@@ -153,7 +153,7 @@ def run_data_file(exe, path):
             f.write(TOML.format(entry=f'{m.group(1)}.main'))
         with open(os.path.join(td, 'kasane.lock'), 'w', newline='\n') as f:
             f.write('version = 1\n')
-        with open(os.path.join(td, 'src', 't.ksnl'), 'w', newline='\n', encoding='utf-8') as f:
+        with open(os.path.join(td, 'src', 't.ksn'), 'w', newline='\n', encoding='utf-8') as f:
             f.write(src)
         d = compare_run(exe, td, timeout=60)
     d['pkg'] = rel
@@ -163,7 +163,7 @@ def run_data_file(exe, path):
 def section_data(exe, jobs):
     base = os.path.join(ROOT, 'stage0', 'tests', 'data')
     files = []
-    for p in sorted(glob.glob(os.path.join(base, '**', '*.ksnl'), recursive=True)):
+    for p in sorted(glob.glob(os.path.join(base, '**', '*.ksn'), recursive=True)):
         parts = set(os.path.relpath(p, base).split(os.sep))
         if parts & DATA_SKIP_DIRS:
             continue
@@ -220,7 +220,7 @@ def section_bench():
     from tasks import TASKS  # noqa: E402
     rows = []
     for t in TASKS:
-        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
         if not os.path.exists(ref):
             continue
         ok, out, n_vm, n_skip = vr.compare(open(ref, encoding='utf-8').read(), t['tests'], t.get('fixture'))

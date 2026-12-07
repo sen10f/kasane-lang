@@ -74,7 +74,7 @@ pub fn root() -> PathBuf {
 /// 一時パッケージ `t` を作る。
 pub struct Tmp(pub PathBuf);
 impl Tmp {
-    /// 一時パッケージ `t`。`.ksnl` にコメントは置けない (E0059) ので、試験の入力に説明のコメントの行があれば外し (`strip_ksnh`)、
+    /// 一時パッケージ `t`。`.ksn` にコメントは置けない (E0059) ので、試験の入力に説明のコメントの行があれば外し (`strip_ksnh`)、
     /// `ksn fmt` の出力にそろえる (E0020)。コメントそのものを試験するときは `new_raw` (そのまま置く) か `new_ksnh` (`.ksnh` を正にする)。
     pub fn new(name: &str, src: &str) -> Tmp {
         let t = Tmp::new_strict(name, src);
@@ -119,12 +119,12 @@ impl Tmp {
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(d.join("kasane.toml"), TOML).unwrap();
         fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
-        fs::write(d.join("src").join("t.ksnl"), src).unwrap();
+        fs::write(d.join("src").join("t.ksn"), src).unwrap();
         Tmp(d)
     }
 }
 impl Tmp {
-    /// `.ksnh` (コメント付き) を正にした一時パッケージ: `src/t.ksnh` と、その `strip` の `src/t.ksnl` を置く。
+    /// `.ksnh` (コメント付き) を正にした一時パッケージ: `src/t.ksnh` と、その `strip` の `src/t.ksn` を置く。
     pub fn new_ksnh(name: &str, ksnh: &str) -> Tmp {
         let t = Tmp::new_raw(name, &strip_ksnh(ksnh));
         fs::write(t.0.join("src").join("t.ksnh"), ksnh).unwrap();
@@ -1618,7 +1618,7 @@ pub fn sn_pkg(name: &str, src: &str) -> Tmp {
     // 名前の参照形 (3.3) の試験: `fmt` を通さない入力を使う。
     let t = Tmp::new_raw(name, src);
     fs::create_dir_all(t.0.join("src/t")).unwrap();
-    fs::write(t.0.join("src/t/lib.ksnl"), SN_LIB).unwrap();
+    fs::write(t.0.join("src/t/lib.ksn"), SN_LIB).unwrap();
     t
 }
 
@@ -1748,9 +1748,9 @@ end t.tail_unit
 
 // ---------------------------------------------------------------- Box<dyn Tr> (5.1)
 
-/// `tests/data/box_dyn.ksnl` の `CHURN_N` (箱を作って捨てる回数) を決めたソース。
+/// `tests/data/box_dyn.ksn` の `CHURN_N` (箱を作って捨てる回数) を決めたソース。
 pub fn box_dyn_source(churn: u32) -> String {
-    include_str!("../../tests/data/box_dyn.ksnl").replace("CHURN_NI", &format!("{}i64", churn)).replace("CHURN_N", &format!("{}u32", churn))
+    include_str!("../../tests/data/box_dyn.ksn").replace("CHURN_NI", &format!("{}i64", churn)).replace("CHURN_N", &format!("{}u32", churn))
 }
 
 // ---- FFI の完成 (コールバック・`layout c` の構造体の値渡し・多数の引数・動的ロード。3.8)
@@ -1778,7 +1778,7 @@ pub fn ffi_pkg(name: &str, data: &str) -> Tmp {
     let o = cc(&["-shared", "-fPIC", "-o", lib.to_str().unwrap(), c.to_str().unwrap()], &t.0);
     assert!(o.status.success(), "{}", text(&o.stderr));
     let src = ffi_data(data).replace("LIB:", "ffitest:");
-    fs::write(t.0.join("src").join("t.ksnl"), src).unwrap();
+    fs::write(t.0.join("src").join("t.ksn"), src).unwrap();
     t
 }
 
@@ -3153,17 +3153,17 @@ end t.main.test_round_trip
 "#;
 
 /// ケースの横の `<名前>.expect` の `key: value` の行 (`expect:` / `target:` / `ok:` / `note:`)。
-/// 試験の入力の `.ksnl` にはコメントを置けないので、印はここに書く。無ければ空。
-pub fn expect_entries(ksnl: &Path) -> Vec<(String, String)> {
-    let Ok(t) = fs::read_to_string(ksnl.with_extension("expect")) else { return vec![] };
+/// 試験の入力の `.ksn` にはコメントを置けないので、印はここに書く。無ければ空。
+pub fn expect_entries(ksn: &Path) -> Vec<(String, String)> {
+    let Ok(t) = fs::read_to_string(ksn.with_extension("expect")) else { return vec![] };
     t.lines()
         .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
         .collect()
 }
 
 /// `expect_entries` の最初の `key` の値。
-pub fn expect_value(ksnl: &Path, key: &str) -> Option<String> {
-    expect_entries(ksnl).into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
+pub fn expect_value(ksn: &Path, key: &str) -> Option<String> {
+    expect_entries(ksn).into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
 /// 書き方は 1 通り (段 3): 型で決まる揺れ (整数リテラルの接尾辞 E2028・メソッドの呼び方 E2029・構造体リテラルの欄の順 E2048) は

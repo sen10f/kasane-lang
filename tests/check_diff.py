@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """二つの ksn の `check --json` の出力が、コーパス全体で 1 バイトも違わないことを確かめる。
 使い方: python3 -I tests/check_diff.py OLD_KSN NEW_KSN [--gen DIR ...] [--pkg DIR ...]
- コーパス: stage0/tests/data/{unsound,linear_ok,diag}/*.ksnl (1 ファイル 1 パッケージにして fmt してから check)、
+ コーパス: stage0/tests/data/{unsound,linear_ok,diag}/*.ksn (1 ファイル 1 パッケージにして fmt してから check)、
  --gen は単独のパッケージ (kasane.toml のあるディレクトリ) を子に持つ DIR、--pkg は 1 パッケージ。"""
 import concurrent.futures as cf, os, shutil, subprocess, sys, tempfile, glob
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,12 +26,12 @@ def one(item):
 
 items = []
 for sub in ("unsound", "linear_ok", "diag"):
-    for f in sorted(glob.glob(f"{ROOT}/stage0/tests/data/{sub}/*.ksnl")):
+    for f in sorted(glob.glob(f"{ROOT}/stage0/tests/data/{sub}/*.ksn")):
         d = os.path.join(tmp, "p", sub + "_" + os.path.basename(f)[:-5])
         os.makedirs(d + "/src")
         open(d + "/kasane.toml", "w").write(TOML)
         open(d + "/kasane.lock", "w").write("version = 1\n")
-        shutil.copy(f, d + "/src/t.ksnl")
+        shutil.copy(f, d + "/src/t.ksn")
         subprocess.run([old, "fmt"], cwd=d, capture_output=True)
         items.append((sub + "/" + os.path.basename(f), d))
 for g in gens:

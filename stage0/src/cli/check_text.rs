@@ -51,13 +51,13 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
     let relpath = lint_rel(s, srcroot);
     let mut memo = if use_cache && s.error.is_none() { crate::check_cache::load(&s.path, &relpath) } else { Default::default() };
     if s.path.ends_with(".ksnh") {
-        // `.ksnh` が正。`strip(.ksnh)` が横の `.ksnl` とバイト一致しなければ E9050。
-        match &s.ksnl {
-            None => rep.add("E9050", "the .ksnl next to this .ksnh is missing; run `ksn strip` (or `ksn sync` if the LLM changed the .ksnl)", Some(&fl), 1, 1, true),
+        // `.ksnh` が正。`strip(.ksnh)` が横の `.ksn` とバイト一致しなければ E9050。
+        match &s.ksn {
+            None => rep.add("E9050", "the .ksn next to this .ksnh is missing; run `ksn strip` (or `ksn sync` if the LLM changed the .ksn)", Some(&fl), 1, 1, true),
             Some(k) => {
                 // `strip` の出力は、`.ksnh` が正規形なら必ず `ksn fmt` の正規形になる (設計_ksnhとロック.md 1.2)。破れていれば E0020。
                 let stripped = crate::ksnh::strip(&s.text);
-                let kp = format!("{}.ksnl", s.path.trim_end_matches(".ksnh"));
+                let kp = format!("{}.ksn", s.path.trim_end_matches(".ksnh"));
                 // 整形 2 回分の結果は、文面が前回と同じなら再利用する (整形は 1 ファイルで数百 ms かかる)。
                 let kk = if use_cache { Some(crate::check_cache::file_key(&relpath, &s.text, own_len)) } else { None };
                 let bad = match (&kk, &memo.ksnh_old) {
@@ -71,16 +71,16 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
                     memo.ksnh_new = Some((k, bad));
                 }
                 if bad {
-                    rep.add("E0020", "the .ksnl made by stripping this .ksnh differs from its `ksn fmt` output; the comments are placed where stripping leaves a non-canonical file", Some(&fl), 1, 1, true);
+                    rep.add("E0020", "the .ksn made by stripping this .ksnh differs from its `ksn fmt` output; the comments are placed where stripping leaves a non-canonical file", Some(&fl), 1, 1, true);
                 }
                 if let Some(ln) = crate::ksnh::first_mismatch(&s.text, k) {
-                    rep.add("E9050", "the .ksnl does not match this .ksnh with its comments removed; run `ksn strip` (or `ksn fmt`); if the LLM changed the .ksnl, run `ksn sync` to re-attach the comments", Some(&fl), ln, 1, true);
+                    rep.add("E9050", "the .ksn does not match this .ksnh with its comments removed; run `ksn strip` (or `ksn fmt`); if the LLM changed the .ksn, run `ksn sync` to re-attach the comments", Some(&fl), ln, 1, true);
                 }
             }
         }
-    } else if s.path.ends_with(".ksnl") && s.error.as_ref().map_or(true, |e| e.code != "E0007") {
-        for ln in crate::ksnh::comment_lines_in_ksnl(&s.text) {
-            rep.add("E0059", "a comment cannot be placed in a .ksnl; write it in a .ksnh next to it", Some(&fl), ln, 1, true);
+    } else if s.path.ends_with(".ksn") && s.error.as_ref().map_or(true, |e| e.code != "E0007") {
+        for ln in crate::ksnh::comment_lines_in_ksn(&s.text) {
+            rep.add("E0059", "a comment cannot be placed in a .ksn; write it in a .ksnh next to it", Some(&fl), ln, 1, true);
         }
     }
     // 文面だけで決まる検査 (文法・正規形・lint) は、キャッシュが有効ならファイル単位で再利用する

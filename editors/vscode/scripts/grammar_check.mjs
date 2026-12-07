@@ -52,10 +52,10 @@ if (!loaded) {
 const exampleDir = path.join(root, 'examples/demo/src');
 const files = fs
     .readdirSync(exampleDir)
-    .filter((name) => name.endsWith('.ksnl'))
+    .filter((name) => name.endsWith('.ksn'))
     .sort();
 if (files.length === 0) {
-    throw new Error('examples/demo/src に .ksnl がありません');
+    throw new Error('examples/demo/src に .ksn がありません');
 }
 
 for (const name of files) {

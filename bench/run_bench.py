@@ -39,12 +39,12 @@ TOML = ('[package]\nname = "bench"\nversion = "0.1.0"\nedition = 1\n\n[dependenc
 
 INTRO = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似ているが別の言語で、規則が異なる。
 以下の資料(チートシートと書き方の見本)の書き方に厳密に従うこと。資料にない Rust の機能や標準ライブラリの名前を推測で使わない。
-出力は、`src/bench.ksnl` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
+出力は、`src/bench.ksn` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
 パッケージ名は bench なので、定義はすべて bench. で始まる完全修飾名で書く。"""
 
 
 INTRO_NONE = """あなたは Kasane というプログラミング言語のコードを書く。Kasane は Rust に似た言語だが、資料は与えない。
-出力は、`src/bench.ksnl` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
+出力は、`src/bench.ksn` の完全な内容を ```kasane コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
 パッケージ名は bench なので、定義はすべて bench. で始まる完全修飾名で書く。"""
 
 
@@ -156,7 +156,7 @@ def chat(base, model, messages, max_tokens, timeout, api_key=None, max_attempts=
 
 
 def extract_code(text):
-    m = re.findall(r'```(?:kasane|ksnl|rust|text)?\s*\n(.*?)```', text, re.S)
+    m = re.findall(r'```(?:kasane|ksn|rust|text)?\s*\n(.*?)```', text, re.S)
     if m:
         return max(m, key=len).rstrip() + '\n'
     return None
@@ -205,7 +205,7 @@ def build_fixture(fixture):
 
 
 def make_pkg(td, fixture=None):
-    """評価の一時パッケージを td に作り、根のパッケージ (答案を src/bench.ksnl に書く所) を返す。
+    """評価の一時パッケージを td に作り、根のパッケージ (答案を src/bench.ksn に書く所) を返す。
     fixture (bench/tasks/<id>/fixture/) があれば丸ごと写して td/bench を根にする (依存のパッケージと lock は雛形のまま)。
     無ければ td を根にして、依存の無い TOML と lock を書く。"""
     if fixture:
@@ -230,7 +230,7 @@ def evaluate_full(code, tests, fixture=None):
         td = make_pkg(tmp, fixture)
         nl = chr(10)
         src = code.rstrip(nl) + nl
-        path = os.path.join(td, 'src', 'bench.ksnl')
+        path = os.path.join(td, 'src', 'bench.ksn')
         open(path, 'w', newline='\n', encoding='utf-8').write(src)
         # 0. `--no-tools`: fmt も fix も当てず、モデルの答案をそのまま検査する (道具の効き目を測る比較用)。
         if NO_TOOLS:
@@ -369,8 +369,8 @@ def build_docs(mode, rules=()):
     if mode == 'none':
         return INTRO_NONE
     sheet = sheet_for_rules(open(os.path.join(ROOT, 'チートシート.md'), encoding='utf-8').read(), rules)
-    example = open(os.path.join(ROOT, 'bench', 'example.ksnl'), encoding='utf-8').read()
-    return (INTRO + '\n\n# チートシート\n\n' + sheet + '\n\n# 書き方の見本 (別の課題の src/bench.ksnl の全体。この形式で書くが、答案には含めない。src/bench.ksnl は空から書く)\n\n```kasane\n'
+    example = open(os.path.join(ROOT, 'bench', 'example.ksn'), encoding='utf-8').read()
+    return (INTRO + '\n\n# チートシート\n\n' + sheet + '\n\n# 書き方の見本 (別の課題の src/bench.ksn の全体。この形式で書くが、答案には含めない。src/bench.ksn は空から書く)\n\n```kasane\n'
             + example + '```\n')
 
 
@@ -407,7 +407,7 @@ def run_dir(a):
 def dump_attempt(a, task_id, n, code, stage, out, canonical=None):
     nl = chr(10)
     d = run_dir(a)
-    ext = 'rs' if LANG == 'rust' else 'ksnl'
+    ext = 'rs' if LANG == 'rust' else 'ksn'
     open(os.path.join(d, f'{task_id}-{n}.{ext}'), 'w', encoding='utf-8', newline=nl).write(code)
     note = f'// stage: {stage}{nl}// canonical: {canonical}{nl}' + ''.join(f'// {l}{nl}' for l in out.splitlines()[:20])
     open(os.path.join(d, f'{task_id}-{n}.log'), 'w', encoding='utf-8', newline=nl).write(note)
@@ -416,7 +416,7 @@ def dump_attempt(a, task_id, n, code, stage, out, canonical=None):
 def run_task(a, task, system, api_key, lock):
     msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': task_prompt(task)}]
     rust = LANG == 'rust'
-    fence, file = ('rust', 'src/lib.rs') if rust else ('kasane', 'src/bench.ksnl')
+    fence, file = ('rust', 'src/lib.rs') if rust else ('kasane', 'src/bench.ksn')
     attempts = []
     final = 'fail'
 
@@ -518,9 +518,9 @@ def main():
 
     # 資料の例が実際に通ることを確認する。
     if a.docs == 'full' and a.lang == 'kasane':
-        ex = open(os.path.join(ROOT, 'bench', 'example.ksnl'), encoding='utf-8').read()
+        ex = open(os.path.join(ROOT, 'bench', 'example.ksn'), encoding='utf-8').read()
         st, out, _ = evaluate(ex, '')
-        assert st == 'pass', f'example.ksnl does not pass: {st}\n{out}'
+        assert st == 'pass', f'example.ksn does not pass: {st}\n{out}'
 
     want = set(a.tasks.split(',')) if a.tasks else None
     system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs, rules_1b())

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`ksn run` (インタプリタ) と `ksn build --release` の実行ファイルの、標準出力と終了コードを比べる (属性の誤コンパイル検出用)。
 使い方: python3 tests/native_vs_interp.py [--ksn PATH] [--clang-args=-fsanitize=address] [--groups linear_ok,check_ok,examples,perf,k1_cross_thread]
-対象: stage0/tests/data/{linear_ok,check_ok,任意のデータ dir}/*.ksnl (入口 t.main があるものだけ)、examples/*、perf/* (kasane.toml の入口を持つもの)。
+対象: stage0/tests/data/{linear_ok,check_ok,任意のデータ dir}/*.ksn (入口 t.main があるものだけ)、examples/*、perf/* (kasane.toml の入口を持つもの)。
 """
 import concurrent.futures as cf, glob, os, shutil, subprocess, sys, tempfile, argparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +33,7 @@ def job(j):
         else:
             w = os.path.join(d, 'p'); os.makedirs(w + '/src')
             open(w + '/kasane.toml', 'w').write(TOML); open(w + '/kasane.lock', 'w').write('version = 1\n')
-            shutil.copy(src, w + '/src/t.ksnl')
+            shutil.copy(src, w + '/src/t.ksn')
         ri = run([a.ksn, 'run'], w)
         # KSN_CLANG_ARGS は旗 --untrusted-toolchain の下だけで読む (段 1c の U1)。
         rb = run([a.ksn, 'build', '--release'] + (['--untrusted-toolchain'] if a.clang_args else []), w)
@@ -55,7 +55,7 @@ jobs = []
 for g in a.groups.split(','):
     d = f'{ROOT}/stage0/tests/data/{g}'
     if os.path.isdir(d):
-        for f in sorted(glob.glob(d + '/*.ksnl')):
+        for f in sorted(glob.glob(d + '/*.ksn')):
             if 'fn t.main' in open(f).read():
                 jobs.append((g, os.path.basename(f), f))
     else:

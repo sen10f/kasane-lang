@@ -53,7 +53,7 @@ def stdlib_types():
     pat = re.compile(r'^type\s+([\w.]+)(?:\[[^\]]*\])?\s+(.*)$')
     for d, _, fs in os.walk(os.path.join(ROOT, 'spec', 'stdlib')):
         for f in fs:
-            if f.endswith(('.sig', '.ksnl', '.ksnh')):
+            if f.endswith(('.sig', '.ksn', '.ksnh')):
                 for line in open(os.path.join(d, f), encoding='utf-8'):
                     m = pat.match(line)
                     if m:
@@ -67,7 +67,7 @@ def by_value_methods():
     pat = re.compile(r'^fn\s+([\w.]+)\.(\w+)(?:\[[^(]*\])?\(self:\s*([^,)]+)')
     for d, _, fs in os.walk(os.path.join(ROOT, 'spec', 'stdlib')):
         for f in fs:
-            if f.endswith(('.sig', '.ksnl', '.ksnh')):
+            if f.endswith(('.sig', '.ksn', '.ksnh')):
                 for line in open(os.path.join(d, f), encoding='utf-8'):
                     m = pat.match(line)
                     if m and not m.group(3).lstrip().startswith('&'):

@@ -186,7 +186,7 @@ impl<'a> Lw<'a> {
                 Some(self.find_call(h, pat).map(Some))
             }
             // `self.rfind(pat)`: 最後の一致の先頭のバイト位置 (空のパターンは `Some(len)`)。組み込みは持たず、
-            // Kasane で書いた `core.str.rfind` (`spec/stdlib/core/str.ksnl`) を単相化して呼ぶ (設計_KIR.md 29 章)。
+            // Kasane で書いた `core.str.rfind` (`spec/stdlib/core/str.ksn`) を単相化して呼ぶ (設計_KIR.md 29 章)。
             "rfind" => {
                 if !matches!(kind, coll::Kind::Str) {
                     return None;
@@ -230,7 +230,7 @@ impl<'a> Lw<'a> {
         }
     }
 
-    /// `s.m(args)` (`s` は `&str` の fat): Kasane で書いた `core.str.<m>` (`spec/stdlib/core/str.ksnl`) を、受け手 `h` で呼ぶ。
+    /// `s.m(args)` (`s` は `&str` の fat): Kasane で書いた `core.str.<m>` (`spec/stdlib/core/str.ksn`) を、受け手 `h` で呼ぶ。
     /// 引数は `kasane_call` が評価する (ここでは先に評価しない)。定義が無ければ診断を出す。
     fn str_kasane_call(&mut self, e: &V, line: usize, h: VId, m: &str, args: &[V]) -> LR<Option<VId>> {
         let Some(di) = super::ext::find_def(self, &format!("core.str.{}", m)) else {

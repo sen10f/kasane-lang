@@ -439,37 +439,37 @@ fn kind_ok(kw: &str) -> bool {
     matches!(kw, "fn" | "type" | "enum" | "trait" | "test" | "const" | "static" | "extern")
 }
 
-/// `.ksnl` の行 (0 始まり。`ltxt` はその行の文字) → 横の `.ksnh` の行 (0 始まり)。`ksnh::line_map` の逆で、
+/// `.ksn` の行 (0 始まり。`ltxt` はその行の文字) → 横の `.ksnh` の行 (0 始まり)。`ksnh::line_map` の逆で、
 /// 対応が複数あるときは行の文字が同じものを取る (消えた行は次に残る行と同じ番号になるため)。
-fn ksnh_line_for(ksnh: &str, ksnl_line0: usize, ltxt: &str) -> usize {
+fn ksnh_line_for(ksnh: &str, ksn_line0: usize, ltxt: &str) -> usize {
     let text = crate::project::read_text(ksnh).unwrap_or_default();
     let map = crate::ksnh::line_map(&text);
-    let cands: Vec<usize> = map.iter().enumerate().filter(|(_, &n)| n == ksnl_line0 + 1).map(|(k, _)| k).collect();
+    let cands: Vec<usize> = map.iter().enumerate().filter(|(_, &n)| n == ksn_line0 + 1).map(|(k, _)| k).collect();
     let same = cands.iter().find(|&&k| text.split('\n').nth(k) == Some(ltxt));
-    same.or(cands.first()).copied().unwrap_or(ksnl_line0)
+    same.or(cands.first()).copied().unwrap_or(ksn_line0)
 }
 
-/// 文書の上書き。`.ksnh` のときは、横の `.ksnl` を `strip` したものも上書きする (編集中に E9050 を出さない。
-/// ディスクの `.ksnl` は保存 (didSave) で書く)。
+/// 文書の上書き。`.ksnh` のときは、横の `.ksn` を `strip` したものも上書きする (編集中に E9050 を出さない。
+/// ディスクの `.ksn` は保存 (didSave) で書く)。
 fn set_overlay(path: &str, text: Option<String>) {
     if let Some(stem) = path.strip_suffix(".ksnh") {
-        overlay_set(&format!("{}.ksnl", stem), text.as_deref().map(crate::ksnh::strip));
+        overlay_set(&format!("{}.ksn", stem), text.as_deref().map(crate::ksnh::strip));
     }
     overlay_set(path, text);
 }
 
-/// `.ksnl` に横の `.ksnh` があれば、その `.ksnh` のパス (読み込んだソースは `.ksnh` なので、名前解決の鍵になる)。
+/// `.ksn` に横の `.ksnh` があれば、その `.ksnh` のパス (読み込んだソースは `.ksnh` なので、名前解決の鍵になる)。
 fn ksnh_sibling(path: &str) -> Option<String> {
-    let h = format!("{}.ksnh", path.strip_suffix(".ksnl")?);
+    let h = format!("{}.ksnh", path.strip_suffix(".ksn")?);
     crate::project::read_text(&h).map(|_| h)
 }
 
-/// `.ksnh` の位置 (パス・1 始まりの行) を、`.ksnl` を開いているとき用に `.ksnl` のものへ直す。
-fn to_ksnl(path: &str, line1: usize) -> (String, usize) {
+/// `.ksnh` の位置 (パス・1 始まりの行) を、`.ksn` を開いているとき用に `.ksn` のものへ直す。
+fn to_ksn(path: &str, line1: usize) -> (String, usize) {
     match path.strip_suffix(".ksnh") {
         Some(stem) => {
             let map = crate::ksnh::line_map(&crate::project::read_text(path).unwrap_or_default());
-            (format!("{}.ksnl", stem), map.get(line1.wrapping_sub(1)).copied().unwrap_or(line1))
+            (format!("{}.ksn", stem), map.get(line1.wrapping_sub(1)).copied().unwrap_or(line1))
         }
         None => (path.to_string(), line1),
     }
@@ -565,11 +565,11 @@ impl Server {
                 Some(f) => norm(&root.join(f)),
                 None => norm(&root.join("kasane.toml")),
             };
-            // `.ksnh` のモジュールを `.ksnl` で開いているだけのときは、診断を `.ksnl` の位置にして配る。
+            // `.ksnh` のモジュールを `.ksn` で開いているだけのときは、診断を `.ksn` の位置にして配る。
             if let Some(stem) = p.strip_suffix(".ksnh") {
-                let k = format!("{}.ksnl", stem);
+                let k = format!("{}.ksn", stem);
                 if !self.docs.values().any(|d| d.path == p) && self.docs.values().any(|d| d.path == k) {
-                    let (_, l) = to_ksnl(&p, it.line);
+                    let (_, l) = to_ksn(&p, it.line);
                     it.line = l;
                     p = k;
                 }
@@ -699,10 +699,10 @@ impl Server {
                 set_overlay(&d.path, Some(t.to_string()));
             }
         }
-        // `.ksnh` の保存では、横の `.ksnl` も `strip` で作り直す (`ksn fmt` / `ksn strip` と同じ)。
+        // `.ksnh` の保存では、横の `.ksn` も `strip` で作り直す (`ksn fmt` / `ksn strip` と同じ)。
         if let Some(d) = self.docs.get(uri) {
             if let Some(stem) = d.path.strip_suffix(".ksnh") {
-                let _ = std::fs::write(format!("{}.ksnl", stem), crate::ksnh::strip(&d.text));
+                let _ = std::fs::write(format!("{}.ksn", stem), crate::ksnh::strip(&d.text));
             }
         }
         // 保存で他のファイルも変わりうるので、パッケージ全体を検査し直す。
@@ -810,7 +810,7 @@ impl Server {
         let Some(root) = self.root_for(uri)? else { return Ok(None) };
         let d = self.doc(uri)?;
         let (path, text) = (d.path.clone(), d.text.clone());
-        // `.ksnl` を開いているときも、読み込んだソースは `.ksnh` なので、名前解決は `.ksnh` のパスで行う。
+        // `.ksn` を開いているときも、読み込んだソースは `.ksnh` なので、名前解決は `.ksnh` のパスで行う。
         let doc_path = path.clone();
         let path = ksnh_sibling(&path).unwrap_or(path);
         let lines = lines_of(&text);
@@ -832,7 +832,7 @@ impl Server {
         // カーソルのセグメントの後ろにまだ `.` が続く (経路の途中)。
         let mid = ltxt.chars().nth(se) == Some('.');
         // 型で解決したメソッド呼び出しの名前の上: 受け手の型が決まっていれば、候補は解決先の定義だけになる。
-        // 位置は読み込んだソース (`.ksnh`) の行で引く。`.ksnl` を開いているときは行を直す。
+        // 位置は読み込んだソース (`.ksnh`) の行で引く。`.ksn` を開いているときは行を直す。
         let kline = if path != doc_path { ksnh_line_for(&path, line, ltxt) } else { line };
         let site = [(ss + 1, usize::MAX), (ts + 1, segs.len() - 1)].into_iter().find_map(|(c, seg)| {
             self.call_sites(&root)?.get(&(path.clone(), crate::parser::pack_pos(kline + 1, c), seg)).cloned()
@@ -893,8 +893,8 @@ impl Server {
     }
 
     /// 定義の位置 (URI, 範囲)。名前はヘッダ行の中で探す。
-    fn def_location(s: &Source, line1: usize, name: &str, want_ksnl: bool) -> Value {
-        let (spath, line1) = if want_ksnl { to_ksnl(&s.path, line1) } else { (s.path.clone(), line1) };
+    fn def_location(s: &Source, line1: usize, name: &str, want_ksn: bool) -> Value {
+        let (spath, line1) = if want_ksn { to_ksn(&s.path, line1) } else { (s.path.clone(), line1) };
         let text = crate::project::read_text(&spath).unwrap_or_else(|| s.text.clone());
         let lines = lines_of(&text);
         let li = line1.saturating_sub(1);
@@ -941,22 +941,22 @@ impl Server {
     fn definition(&mut self, p: &Value) -> Resp {
         let uri = param_uri(p)?;
         let Some(loc) = self.locate(&uri, p)? else { return Ok(Value::Null) };
-        let want_ksnl = self.docs.get(&uri).map_or(false, |d| d.path.ends_with(".ksnl"));
+        let want_ksn = self.docs.get(&uri).map_or(false, |d| d.path.ends_with(".ksn"));
         let Some((l, _)) = self.ctx(&loc.root) else { return Ok(Value::Null) };
         let srcs = Self::sources(l);
         let mut out = vec![];
         if loc.module {
             // モジュールの定義は、そのモジュールのソースの先頭。
             if let Some(s) = srcs.iter().find(|s| s.module == loc.fqns[0]) {
-                let spath = if want_ksnl { to_ksnl(&s.path, 1).0 } else { s.path.clone() };
+                let spath = if want_ksn { to_ksn(&s.path, 1).0 } else { s.path.clone() };
                 out.push(json!({"uri": path_to_uri(&spath), "range": range(0, 0, 0, 0)}));
             }
         } else {
             for f in &loc.fqns {
                 let last = f.rsplit('.').next().unwrap_or(f);
                 match find_fn(&srcs, f) {
-                    Some(Found::Def(d, s)) => out.push(Self::def_location(s, d.line, &d.name, want_ksnl)),
-                    Some(Found::Line(s, ln)) => out.push(Self::def_location(s, ln, last, want_ksnl)),
+                    Some(Found::Def(d, s)) => out.push(Self::def_location(s, d.line, &d.name, want_ksn)),
+                    Some(Found::Line(s, ln)) => out.push(Self::def_location(s, ln, last, want_ksn)),
                     None => {}
                 }
             }
@@ -977,7 +977,7 @@ impl Server {
         let Some((l, prog)) = self.ctx(&root) else { return Ok(Value::Null) };
         let _ = prog;
         let sites = crate::refactor::refs(l, &target).map_err(|m| (REQUEST_FAILED, m))?;
-        let want_ksnl = self.docs.get(&uri).map_or(false, |d| d.path.ends_with(".ksnl"));
+        let want_ksn = self.docs.get(&uri).map_or(false, |d| d.path.ends_with(".ksn"));
         let mut out: Vec<Value> = vec![];
         let mut texts: HashMap<String, String> = HashMap::new();
         for st in sites {
@@ -988,7 +988,7 @@ impl Server {
             if st.kind == "definition" && !decl {
                 continue;
             }
-            let (path, line1) = if want_ksnl { to_ksnl(&st.file, st.line) } else { (st.file.clone(), st.line) };
+            let (path, line1) = if want_ksn { to_ksn(&st.file, st.line) } else { (st.file.clone(), st.line) };
             let text = texts.entry(path.clone()).or_insert_with(|| crate::project::read_text(&path).unwrap_or_default());
             let lines = lines_of(text);
             let li = line1.saturating_sub(1);
@@ -1055,7 +1055,7 @@ impl Server {
         let mut changes = serde_json::Map::new();
         let mut file_ops: Vec<Value> = vec![];
         let mut manifest_note = false;
-        for c in &crate::refactor::with_ksnl(&plan.changes) {
+        for c in &crate::refactor::with_ksn(&plan.changes) {
             let from = c.old_path.clone().unwrap_or_else(|| c.new_path.clone());
             let edits = line_diff_edits(&c.old_text, &c.new_text);
             if from != c.new_path {
@@ -1084,7 +1084,7 @@ impl Server {
         let uri = param_uri(p)?;
         let d = self.doc(&uri)?;
         let (path, text) = (d.path.clone(), d.text.clone());
-        if !path.ends_with(".ksnl") && !path.ends_with(".ksnh") {
+        if !path.ends_with(".ksn") && !path.ends_with(".ksnh") {
             return Ok(json!([]));
         }
         let root = find_root(&path);

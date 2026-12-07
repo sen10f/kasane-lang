@@ -237,12 +237,12 @@ impl Report {
         self.finish();
         for it in &self.items {
             if self.json {
-                // `.ksnh` の診断は、`file` / `line` を `.ksnl` のものにして、人用の行を `ksnh_line` に足す (U4)。
+                // `.ksnh` の診断は、`file` / `line` を `.ksn` のものにして、人用の行を `ksnh_line` に足す (U4)。
                 let (file, line, extra) = match it.file.as_deref().filter(|f| f.ends_with(".ksnh")) {
                     Some(f) => {
                         let map = crate::ksnh::line_map(&read_text(f).unwrap_or_default());
                         let l = map.get(it.line.wrapping_sub(1)).copied().unwrap_or(it.line);
-                        (Some(format!("{}.ksnl", f.trim_end_matches(".ksnh"))), l, format!(", \"ksnh_line\": {}", it.line))
+                        (Some(format!("{}.ksn", f.trim_end_matches(".ksnh"))), l, format!(", \"ksnh_line\": {}", it.line))
                     }
                     None => (it.file.clone(), it.line, String::new()),
                 };
@@ -409,7 +409,7 @@ fn build_program_with(l: &Loaded, taken: Option<&mut Vec<Vec<Def>>>) -> (Program
 /// `tests/` 配下は `<パッケージ>/tests/<名前>` にする (モジュール `<パッケージ>.tests.<名前>`)。
 fn lint_rel(s: &Source, srcroot: &str) -> String {
     if s.is_test {
-        format!("{}.ksnl", s.module.replace('.', "/"))
+        format!("{}.ksn", s.module.replace('.', "/"))
     } else {
         s.path.strip_prefix(&format!("{}/", srcroot)).unwrap_or(&s.path).to_string()
     }
@@ -424,12 +424,19 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for m in crate::approvals::check(pkg, deps, &old_lock(&pkg.root)) {
         rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
     }
+    // L10: 旧拡張子 `.ksnl` が残っている (E9049。`ksn fix` が改名する)。
+    for f in crate::project::stale_ksnl(&pkg.root) {
+        let rel = f.strip_prefix(&pkg.root).unwrap_or(&f).display().to_string();
+        let twin = f.with_extension("ksn").exists();
+        let msg = if twin { format!("{}: 同じモジュールの `.ksn` もある。どちらかを消す (`ksn fix` は改名しない)", rel) } else { format!("{}: 拡張子が旧い `.ksnl`。`ksn fix` が `.ksn` に改名する (中身は変えない)", rel) };
+        rep.add("E9049", &msg, Some(&rel), 1, 1, true);
+    }
     // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
     // L3: 上限を超えた依存と根のモジュール (E9045。`ksn lock --accept` では通らない)。
     for d in crate::allow_scope::check(pkg, deps).into_iter().chain(crate::allow_scope::bounds(pkg, deps, &old_lock(&pkg.root))) {
         rep.add(d.code, &d.msg, Some(&d.file), d.line, 1, true);
     }
-    // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
+    // `kasane.toml` / `kasane.lock` も `.ksn` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
         for f in crate::tomlstrict::analyze(kind, &t).findings {
@@ -444,7 +451,7 @@ fn full_check(root: &Path, rep: &mut Report, run_mode: bool) -> Result<(Loaded, 
 }
 
 /// `ksn test` の検査: 本体に加えて、`src/` の `///` のコード例 (```` ```ksn ````) を `tests/` の統合テストとして読み込む (3.2)。
-/// 例は `tests/doc_<番号>.ksnl` の仮想ファイルになり、その中の診断は元の囲みの行 (`src/...:行`) に直して出す。
+/// 例は `tests/doc_<番号>.ksn` の仮想ファイルになり、その中の診断は元の囲みの行 (`src/...:行`) に直して出す。
 fn full_check_with_examples(root: &Path, rep: &mut Report) -> Result<(Loaded, Option<Program>, Vec<usize>), ProjectError> {
     let mut l = load_all(root)?;
     let testsdir = norm(&l.pkg.root.join("tests"));
@@ -459,7 +466,7 @@ fn full_check_with_examples(root: &Path, rep: &mut Report) -> Result<(Loaded, Op
         }
         for ex in crate::doclink::examples(&s.lines) {
             k += 1;
-            let vpath = format!("{}/doc_{}.ksnl", testsdir, k);
+            let vpath = format!("{}/doc_{}.ksn", testsdir, k);
             let name = format!("{}.tests.doc_{}.test_example", pkg, k);
             // 本文がモジュールの名前を使うときだけ import を付ける (使わない import は E1020)。
             let tail = s.module.rsplit('.').next().unwrap_or("").to_string();
@@ -559,7 +566,7 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     }
     // ファイルごとの文面の検査はファイルどうしで独立なので並べて回す (cli/check_text.rs)。診断は元の順に積む。
     rep.items.extend(check_text::check_all(&all_srcs, &grammar, use_cache, sigs_only, run_mode));
-    // 依存の `.ksnh` は読まず、検査もしない (公開物は `.ksnl` だけが正。2026-11-26 の決定で S1c を置き換えた)。
+    // 依存の `.ksnh` は読まず、検査もしない (公開物は `.ksn` だけが正。2026-11-26 の決定で S1c を置き換えた)。
     if use_cache {
         // 置き場の上限を超えていたら古いものから消す (1 回だけ。ファイルごとに数えると件数の 2 乗になる)。
         crate::check_cache::trim();
@@ -673,7 +680,7 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
 fn dep_fatal(rep: &Report) -> bool {
     rep.items.iter().any(|i| {
         // E5001 (依存の unsafe の承認が無い・失効した) は門の診断で、下ろすのを妨げない。
-        i.fatal && i.code != "E0020" && i.code != "E5001" && matches!(i.file.as_deref(), Some(f) if f.ends_with(".ksnl") && !f.starts_with("src/") && !f.starts_with("tests/"))
+        i.fatal && i.code != "E0020" && i.code != "E5001" && matches!(i.file.as_deref(), Some(f) if f.ends_with(".ksn") && !f.starts_with("src/") && !f.starts_with("tests/"))
     })
 }
 
@@ -1100,12 +1107,12 @@ impl Caps {
         c
     }
 
-    /// Kasane のソース (`.ksnl`) の `unsafe` の数と、extern (`fns` の FQN) を使う回数 (呼び出しと関数の値)。字句で数えるので、文字列や
+    /// Kasane のソース (`.ksn`) の `unsafe` の数と、extern (`fns` の FQN) を使う回数 (呼び出しと関数の値)。字句で数えるので、文字列や
     /// コメントの中の語は数えない。字句に分けられないファイルは 3 つ目に返す (数えられないので人が読む)。
     fn count(&self, fns: &std::collections::BTreeSet<String>) -> (usize, std::collections::BTreeMap<String, usize>, Vec<String>) {
         let (mut blocks, mut calls, mut bad) = (0, std::collections::BTreeMap::new(), vec![]);
         for (k, d) in &self.files {
-            if !k.ends_with(".ksnl") {
+            if !k.ends_with(".ksn") {
                 continue;
             }
             let Some(toks) = std::str::from_utf8(d).ok().and_then(|t| crate::lexer::lex(t).ok()) else {
@@ -1228,7 +1235,7 @@ fn capability_summary(on: bool, prev: Option<&Caps>, now: &Caps, other: bool) ->
         new.push(format!("more `unsafe` ({} -> {})", pb, nb));
     }
     // native。
-    let nfiles = |c: &Caps| -> Vec<String> { c.files.keys().filter(|k| !k.ends_with(".ksnl")).cloned().collect() };
+    let nfiles = |c: &Caps| -> Vec<String> { c.files.keys().filter(|k| !k.ends_with(".ksn")).cloned().collect() };
     let (pn, nn) = (nfiles(prev), nfiles(now));
     if prev.native != now.native || pn != nn || nn.iter().any(|k| prev.files.get(k) != now.files.get(k)) {
         let mut ns = vec![];
@@ -1257,7 +1264,7 @@ fn capability_summary(on: bool, prev: Option<&Caps>, now: &Caps, other: bool) ->
     // 変わった Kasane のソース (行の増減)。
     let mut fs_ = vec![];
     for (k, d) in &now.files {
-        if !k.ends_with(".ksnl") || prev.files.get(k) == Some(d) {
+        if !k.ends_with(".ksn") || prev.files.get(k) == Some(d) {
             continue;
         }
         let a = prev.files.get(k).map(|x| String::from_utf8_lossy(x).to_string()).unwrap_or_default();
@@ -1274,7 +1281,7 @@ fn capability_summary(on: bool, prev: Option<&Caps>, now: &Caps, other: bool) ->
         fs_.push(format!("{} (+{} -{}){}", shown(k).0, plus, minus, if prev.files.contains_key(k) { "" } else { " new" }));
     }
     for (k, d) in &prev.files {
-        if k.ends_with(".ksnl") && !now.files.contains_key(k) {
+        if k.ends_with(".ksn") && !now.files.contains_key(k) {
             fs_.push(format!("{} (-{}) removed", shown(k).0, String::from_utf8_lossy(d).lines().count()));
         }
     }
@@ -1727,7 +1734,7 @@ fn cmd_new(args: &[String]) -> i32 {
     .unwrap();
     fs::write(Path::new(name).join("kasane.lock"), format!("version = {}\n", crate::project::LOCK_VERSION)).unwrap();
     fs::write(
-        Path::new(name).join("src").join(format!("{}.ksnl", name)),
+        Path::new(name).join("src").join(format!("{}.ksn", name)),
         format!(
             "fn {0}.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"Hello, Kasane!\")\nend {0}.main\n",
             name
@@ -2241,15 +2248,15 @@ thread_local! {
 /// `Package::source` の印。標準ライブラリ (`spec/stdlib`) を 1 つのパッケージとして検査するときに使う。
 const STDLIB_SOURCE: &str = "stdlib";
 
-/// 標準ライブラリの本体 (`.ksnl`) を、利用者のパッケージと同じ検査 (文法・lint・型・効果・借用など) にかける読み込み。
+/// 標準ライブラリの本体 (`.ksn`) を、利用者のパッケージと同じ検査 (文法・lint・型・効果・借用など) にかける読み込み。
 /// `.sig` は規範の宣言なので、検査の対象の外 (`std` 側) に置いて参照だけできるようにする。
 fn stdlib_loaded() -> Loaded {
     let root = stdlib_dir();
-    let (bodies, sigs): (Vec<Source>, Vec<Source>) = load_stdlib().into_iter().partition(|s| s.path.ends_with(".ksnl") || s.path.ends_with(".ksnh"));
+    let (bodies, sigs): (Vec<Source>, Vec<Source>) = load_stdlib().into_iter().partition(|s| s.path.ends_with(".ksn") || s.path.ends_with(".ksnh"));
     let mut bodies = bodies;
     for b in bodies.iter_mut() {
         if let Some(stem) = b.path.strip_suffix(".ksnh") {
-            b.ksnl = read_text(&format!("{}.ksnl", stem));
+            b.ksn = read_text(&format!("{}.ksn", stem));
         }
     }
     Loaded {
@@ -2551,11 +2558,20 @@ fn cmd_fix(weaken: bool) -> i32 {
     crate::fixes::WEAKEN.store(weaken, std::sync::atomic::Ordering::Relaxed);
     // 証明できる `wrapping_*` の場所は検査が数える。差分検査の再利用で検査が飛ばされないよう、この間は切る。
     std::env::set_var("KSN_CHECK_CACHE", "0");
+    // L10: `.ksnl` を `.ksn` に改名する (中身は変えない。同じモジュールの `.ksn` があるものは E9049 のまま残す)。
+    if let Ok(root) = find_root() {
+        for f in crate::project::stale_ksnl(Path::new(&root)) {
+            let to = f.with_extension("ksn");
+            if !to.exists() && fs::rename(&f, &to).is_ok() {
+                total += 1;
+            }
+        }
+    }
     // 前段: 構文として読めなくても当てられる、Rust 風の表面の形の文面の書き換え (surface_fix.rs)。
     if let (Ok(root), true) = (find_root(), std::env::var("KSN_FIX_ONLY").is_err()) {
         let mut files: Vec<PathBuf> = vec![];
         collect_fmt_files(&Path::new(&root).join("src"), &mut files);
-        files.retain(|f| f.extension().map_or(false, |e| e == "ksnl"));
+        files.retain(|f| f.extension().map_or(false, |e| e == "ksn"));
         for f in files {
             if let Ok(text) = fs::read_to_string(&f) {
                 let new = crate::surface_fix::rewrite(&text);
@@ -2574,7 +2590,7 @@ fn cmd_fix(weaken: bool) -> i32 {
             let targets = dyn_field_targets(&p, &user);
             let mut files: Vec<PathBuf> = vec![];
             collect_fmt_files(&Path::new(&root).join("src"), &mut files);
-            files.retain(|f| !targets.is_empty() && f.extension().map_or(false, |e| e == "ksnl"));
+            files.retain(|f| !targets.is_empty() && f.extension().map_or(false, |e| e == "ksn"));
             for f in files {
                 let Ok(text) = fs::read_to_string(&f) else { continue };
                 let mut new = text.clone();
@@ -2676,7 +2692,7 @@ fn cmd_fix(weaken: bool) -> i32 {
                 let skip: std::collections::HashSet<String> = Default::default();
                 let mut files: Vec<PathBuf> = vec![];
                 collect_fmt_files(&Path::new(&root).join("src"), &mut files);
-                files.retain(|f| f.extension().map_or(false, |e| e == "ksnl"));
+                files.retain(|f| f.extension().map_or(false, |e| e == "ksn"));
                 for f in files {
                     if let Ok(text) = fs::read_to_string(&f) {
                         let new = crate::surface_fix::fn_bound_effects(&text, &|n| skip.contains(n));
@@ -3114,7 +3130,7 @@ fn spawn_watcher_with(l: &Loaded, allow_add: bool, send: impl Fn(Program, Vec<us
             if new.error.is_none() && new.lines == w.lines {
                 continue;
             }
-            // `.ksnh` のコメントだけの編集では再読み込みしない (`.ksnl` が変わらない)。
+            // `.ksnh` のコメントだけの編集では再読み込みしない (`.ksn` が変わらない)。
             if new.error.is_none() && w.path.ends_with(".ksnh") && crate::ksnh::strip(&new.text) == crate::ksnh::strip(&w.lines.join("\n")) {
                 w.lines = new.lines.clone();
                 w.defs = new.defs.clone();
@@ -3270,7 +3286,7 @@ fn cmd_test(args: &[String]) -> i32 {
         return 2;
     }
     if doc_only {
-        // `--doc`: `src/` の `///` のコード例 (tests/ の仮想ファイル doc_<番号>.ksnl) だけを走らせる (3.2)。
+        // `--doc`: `src/` の `///` のコード例 (tests/ の仮想ファイル doc_<番号>.ksn) だけを走らせる (3.2)。
         prefix = Some(format!("{}.tests.doc_", l.pkg.name));
     }
     let drop_forced = has_user_drop(&l, prog.as_ref().unwrap(), &user);
@@ -4279,7 +4295,7 @@ fn cmd_rename(args: &[String]) -> i32 {
     0
 }
 
-/// `ksn strip [--check]`: `.ksnh` からコメントの行を外して、横の `.ksnl` を書く (`--check` は書かず食い違いだけ報告)。
+/// `ksn strip [--check]`: `.ksnh` からコメントの行を外して、横の `.ksn` を書く (`--check` は書かず食い違いだけ報告)。
 fn cmd_strip(args: &[String]) -> i32 {
     if let Some(msg) = unknown_flag(args, &["--check"], false) {
         eprintln!("{}", msg);
@@ -4296,8 +4312,8 @@ fn cmd_strip(args: &[String]) -> i32 {
     let mut bad = false;
     for s in pkg.sources.iter().filter(|s| s.path.ends_with(".ksnh")) {
         let want = crate::ksnh::strip(&s.text);
-        let out = format!("{}.ksnl", s.path.trim_end_matches(".ksnh"));
-        if s.ksnl.as_deref() == Some(want.as_str()) {
+        let out = format!("{}.ksn", s.path.trim_end_matches(".ksnh"));
+        if s.ksn.as_deref() == Some(want.as_str()) {
             if !check {
                 crate::ksnh_sync::save_base(&pkg.root, &s.module, &s.text);
             }
@@ -4305,7 +4321,7 @@ fn cmd_strip(args: &[String]) -> i32 {
         }
         if check {
             bad = true;
-            println!("{}: E9050: the .ksnl does not match (run `ksn strip`)", rel(&s.path));
+            println!("{}: E9050: the .ksn does not match (run `ksn strip`)", rel(&s.path));
         } else {
             fs::write(&out, &want).unwrap();
             crate::ksnh_sync::save_base(&pkg.root, &s.module, &s.text);
@@ -4315,7 +4331,7 @@ fn cmd_strip(args: &[String]) -> i32 {
     if bad { 1 } else { 0 }
 }
 
-/// `ksn sync [モジュール] [--drop-lost | --keep-lost] [--take ksnh|ksnl]`: LLM が変えた `.ksnl` の上に `.ksnh` のコメントを付け直す。
+/// `ksn sync [モジュール] [--drop-lost | --keep-lost] [--take ksnh|ksn]`: LLM が変えた `.ksn` の上に `.ksnh` のコメントを付け直す。
 fn cmd_sync(args: &[String]) -> i32 {
     let (mut drop_lost, mut keep_lost) = (false, false);
     let mut take: Option<String> = None;
@@ -4333,8 +4349,8 @@ fn cmd_sync(args: &[String]) -> i32 {
             }
         }
     }
-    if drop_lost && keep_lost || take.as_deref().map_or(false, |t| t != "ksnh" && t != "ksnl") {
-        eprintln!("ksn: sync: use at most one of --drop-lost / --keep-lost, and --take ksnh|ksnl");
+    if drop_lost && keep_lost || take.as_deref().map_or(false, |t| t != "ksnh" && t != "ksn") {
+        eprintln!("ksn: sync: use at most one of --drop-lost / --keep-lost, and --take ksnh|ksn");
         return 2;
     }
     let pkg = match find_root().and_then(|r| load_package(&r)) {
@@ -4349,13 +4365,13 @@ fn cmd_sync(args: &[String]) -> i32 {
     for s in pkg.sources.iter().filter(|s| s.path.ends_with(".ksnh")) {
         if let Some(m) = &module {
             let stem = s.path.trim_end_matches(".ksnh");
-            if *m != s.module && !stem.ends_with(m.trim_end_matches(".ksnh").trim_end_matches(".ksnl")) {
+            if *m != s.module && !stem.ends_with(m.trim_end_matches(".ksnh").trim_end_matches(".ksn")) {
                 continue;
             }
         }
         found = true;
-        let Some(cur_l) = s.ksnl.as_deref() else {
-            println!("{}: the .ksnl is missing; run `ksn strip`", rel(&s.path));
+        let Some(cur_l) = s.ksn.as_deref() else {
+            println!("{}: the .ksn is missing; run `ksn strip`", rel(&s.path));
             rc = 1;
             continue;
         };
@@ -4401,8 +4417,8 @@ fn cmd_sync(args: &[String]) -> i32 {
                 } else {
                     let _ = fs::remove_file(&lp);
                 }
-                let out = format!("{}.ksnl", s.path.trim_end_matches(".ksnh"));
-                if fs::write(&s.path, &m.ksnh).is_err() || fs::write(&out, &m.ksnl).is_err() {
+                let out = format!("{}.ksn", s.path.trim_end_matches(".ksnh"));
+                if fs::write(&s.path, &m.ksnh).is_err() || fs::write(&out, &m.ksn).is_err() {
                     eprintln!("ksn: sync: cannot write {}", rel(&s.path));
                     return 2;
                 }
@@ -4541,12 +4557,12 @@ fn cmd_fmt(args: &[String]) -> i32 {
         }
         if !want.unfixable() {
             let mut text = s.text.clone();
-            // `.ksnh` の整形のあと、横の `.ksnl` を `strip` で作り直す (`--check` は食い違いも差分とする)。
+            // `.ksnh` の整形のあと、横の `.ksn` を `strip` で作り直す (`--check` は食い違いも差分とする)。
             if s.path.ends_with(".ksnh") {
                 let w = crate::ksnh::strip(&nt);
-                if s.ksnl.as_deref() != Some(w.as_str()) {
+                if s.ksn.as_deref() != Some(w.as_str()) {
                     changed = true;
-                    let out = format!("{}.ksnl", s.path.trim_end_matches(".ksnh"));
+                    let out = format!("{}.ksn", s.path.trim_end_matches(".ksnh"));
                     println!("{} {}", if check { "would reformat" } else { "reformatted" }, rel(&out));
                     if !check {
                         fs::write(&out, &w).unwrap();
@@ -4577,12 +4593,12 @@ fn cmd_fmt(args: &[String]) -> i32 {
                 diff = true;
                 println!("{}:{}:{}: {}: {}", rel(&s.path), want.gram.line, want.gram.col, want.gram.code, want.gram.msg);
             }
-            // `.ksnl` にコメントは置けない (E0059)。整形でもコメントは消せないので、元のファイルの行で
+            // `.ksn` にコメントは置けない (E0059)。整形でもコメントは消せないので、元のファイルの行で
             // 報告し、非ゼロで終わる (fmt が有効なファイルを作れない)。`.ksnh` は触らない。
-            if s.path.ends_with(".ksnl") {
-                for ln in crate::ksnh::comment_lines_in_ksnl(&s.text) {
+            if s.path.ends_with(".ksn") {
+                for ln in crate::ksnh::comment_lines_in_ksn(&s.text) {
                     diff = true;
-                    println!("{}:{}:1: E0059: a comment cannot be placed in a .ksnl; write it in a .ksnh next to it", rel(&s.path), ln);
+                    println!("{}:{}:1: E0059: a comment cannot be placed in a .ksn; write it in a .ksnh next to it", rel(&s.path), ln);
                 }
             }
             continue;
@@ -4608,17 +4624,17 @@ fn cmd_fmt(args: &[String]) -> i32 {
             }
         }
         println!("{}: note: the file cannot be formatted to a valid file, so `ksn fmt` left it unchanged; fix the error(s) above in this file and run `ksn fmt` again", rel(&s.path));
-        // `.ksnl` にコメントは置けない (E0059)。整形でもコメントは消せないので、元のファイルの行で
+        // `.ksn` にコメントは置けない (E0059)。整形でもコメントは消せないので、元のファイルの行で
         // 報告し、非ゼロで終わる (fmt が有効なファイルを作れない)。`.ksnh` は触らない。
-        if s.path.ends_with(".ksnl") {
-            for ln in crate::ksnh::comment_lines_in_ksnl(&s.text) {
+        if s.path.ends_with(".ksn") {
+            for ln in crate::ksnh::comment_lines_in_ksn(&s.text) {
                 diff = true;
-                println!("{}:{}:1: E0059: a comment cannot be placed in a .ksnl; write it in a .ksnh next to it", rel(&s.path), ln);
+                println!("{}:{}:1: E0059: a comment cannot be placed in a .ksn; write it in a .ksnh next to it", rel(&s.path), ln);
             }
         }
     }
     // `kasane.toml` / `kasane.lock` も整える (設計_tomlとlockの書き方.md 7 章)。直せない誤り (E0004 など) は
-    // `.ksnl` と同じく報告だけ。
+    // `.ksn` と同じく報告だけ。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
         let an = crate::tomlstrict::analyze(kind, &t);
@@ -4640,7 +4656,7 @@ fn cmd_fmt(args: &[String]) -> i32 {
 }
 
 /// ディレクトリまたはファイルを直接整形する (パッケージ外モード)。
-/// 対象は `.ksnl`・`.ksnh`。`.ksnh` を整形したあと横の `.ksnl` を `strip` で作り直す。
+/// 対象は `.ksn`・`.ksnh`。`.ksnh` を整形したあと横の `.ksn` を `strip` で作り直す。
 /// lint・診断は行わず、正規形に書き換えるだけ。`--check` なら変更があるときは "would reformat" を出して 1 を返す。
 fn cmd_fmt_paths(targets: Vec<&str>, check: bool) -> i32 {
     let mut files: Vec<PathBuf> = vec![];
@@ -4674,7 +4690,7 @@ fn collect_fmt_files(dir: &Path, out: &mut Vec<PathBuf>) {
             collect_fmt_files(&p, out);
         } else if p.is_file() {
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-            if ext == "ksnl" || ext == "ksnh" {
+            if ext == "ksn" || ext == "ksnh" {
                 out.push(p);
             }
         }
@@ -4688,9 +4704,9 @@ fn fmt_one_file(path: &Path, check: bool) -> bool {
     let nt = crate::fmt::format_source(&text, &s);
     let mut changed = false;
     if path.extension().and_then(|e| e.to_str()) == Some("ksnh") {
-        // `.ksnh` の整形のあと、横の `.ksnl` を `strip` で作り直す (`--check` は食い違いも差分とする)。
+        // `.ksnh` の整形のあと、横の `.ksn` を `strip` で作り直す (`--check` は食い違いも差分とする)。
         let w = crate::ksnh::strip(&nt);
-        let out = Path::new(s.trim_end_matches(".ksnh")).with_extension("ksnl");
+        let out = Path::new(s.trim_end_matches(".ksnh")).with_extension("ksn");
         let existing = fs::read_to_string(&out).unwrap_or_default();
         if existing != w {
             changed = true;
@@ -5810,7 +5826,7 @@ fn entry_size(p: &Path, young: bool) -> u64 {
     base + art
 }
 
-/// 配る単位 (`kasane.toml` と `src/**/*.ksnl`。`hash` の対象と同じ) だけを複製する。`.ksnh` は複製しない。
+/// 配る単位 (`kasane.toml` と `src/**/*.ksn`。`hash` の対象と同じ) だけを複製する。`.ksnh` は複製しない。
 fn copy_distributed(src: &Path, dst: &Path) {
     fn go(s: &Path, d: &Path) {
         let Ok(rd) = fs::read_dir(s) else { return };
@@ -5818,7 +5834,7 @@ fn copy_distributed(src: &Path, dst: &Path) {
             let (p, name) = (e.path(), e.file_name());
             if p.is_dir() {
                 go(&p, &d.join(&name));
-            } else if p.extension().map_or(false, |x| x == "ksnl") {
+            } else if p.extension().map_or(false, |x| x == "ksn") {
                 let _ = fs::create_dir_all(d);
                 let _ = fs::copy(&p, d.join(&name));
             }

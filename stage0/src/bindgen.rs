@@ -3,7 +3,7 @@
 //! 定義ファイルは 1 行に 1 つの指定 (`#` で始まる行と空行は無視)。パスはカレントディレクトリ (パッケージ直下) からの相対:
 //! ```text
 //! module todo_spa.dom          # 生成する Kasane のモジュール (ファイルは src/ 以下の対応するパス)
-//! ksnl src/todo_spa/dom.ksnl   # 生成する Kasane のファイル
+//! ksn src/todo_spa/dom.ksn   # 生成する Kasane のファイル
 //! js web/dom.mjs               # 生成する JS の接着コード
 //! prefix ksn_dom_              # import の名前の接頭辞 (省略時は ksn_<モジュールの末尾>_)
 //! op create                    # 組み込みの操作 (下の表)。Kasane の関数名も同じ
@@ -86,7 +86,7 @@ static OPS: &[Op] = &[
 /// 定義ファイルを読んだ結果。
 struct Def {
     module: String,
-    ksnl: String,
+    ksn: String,
     js: String,
     prefix: String,
     ops: Vec<&'static Op>,
@@ -104,7 +104,7 @@ fn is_module(s: &str) -> bool {
 /// 定義ファイルの文字列を読む。行ごとに `行番号: 理由` で失敗を返す。
 fn parse(src: &str) -> Result<Def, String> {
     let mut module = None;
-    let mut ksnl = None;
+    let mut ksn = None;
     let mut js = None;
     let mut prefix = None;
     let mut ops: Vec<&'static Op> = Vec::new();
@@ -125,8 +125,8 @@ fn parse(src: &str) -> Result<Def, String> {
                     return Err(bad("module が二度ある"));
                 }
             }
-            "ksnl" | "js" if val.is_empty() => return Err(bad(&format!("{} にパスがない", key))),
-            "ksnl" => ksnl = Some(val.to_string()),
+            "ksn" | "js" if val.is_empty() => return Err(bad(&format!("{} にパスがない", key))),
+            "ksn" => ksn = Some(val.to_string()),
             "js" => js = Some(val.to_string()),
             "prefix" => {
                 if !val.ends_with('_') || !val.chars().all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_')) {
@@ -148,14 +148,14 @@ fn parse(src: &str) -> Result<Def, String> {
         }
     }
     let module = module.ok_or("module が要る")?;
-    let ksnl = ksnl.ok_or("ksnl が要る")?;
+    let ksn = ksn.ok_or("ksn が要る")?;
     let js = js.ok_or("js が要る")?;
     if ops.is_empty() {
         return Err("op が一つもない".into());
     }
     let prefix = prefix.unwrap_or_else(|| format!("ksn_{}_", module.rsplit('.').next().unwrap_or(&module)));
     ops.sort_by_key(|o| o.name);
-    Ok(Def { module, ksnl, js, prefix, ops })
+    Ok(Def { module, ksn, js, prefix, ops })
 }
 
 /// Kasane の `extern` の引数の並び (`raw_` の側): 各引数が wasm の引数になる。
@@ -187,7 +187,7 @@ fn ret_ty(r: R) -> &'static str {
 }
 
 /// Kasane のファイルを作る。`extern` の宣言を先に、そのあと安全な関数を置く (`ksn fmt` の並び順: 名前順、定義と定義の間に空行 1 行)。
-fn gen_ksnl(d: &Def) -> String {
+fn gen_ksn(d: &Def) -> String {
     let mut out = String::new();
     out.push_str(&format!("// 生成: ksn bindgen (修正プラン 5-3)。直接編集しない。module {}\n", d.module));
     for o in &d.ops {
@@ -323,11 +323,11 @@ pub fn cmd_bindgen(rest: &[String]) -> i32 {
             return 2;
         }
     };
-    // 生成の注意書きのコメントは `.ksnh` が持ち、`.ksnl` はそれを `strip` したもの (`.ksnl` にコメントは置けない)。
-    let (ksnh, js) = (gen_ksnl(&d), gen_js(&d));
-    let ksnh_path = format!("{}.ksnh", d.ksnl.trim_end_matches(".ksnl"));
-    let ksnl = crate::ksnh::strip(&ksnh);
-    for (p, text) in [(&ksnh_path, ksnh), (&d.ksnl, ksnl), (&d.js, js)] {
+    // 生成の注意書きのコメントは `.ksnh` が持ち、`.ksn` はそれを `strip` したもの (`.ksn` にコメントは置けない)。
+    let (ksnh, js) = (gen_ksn(&d), gen_js(&d));
+    let ksnh_path = format!("{}.ksnh", d.ksn.trim_end_matches(".ksn"));
+    let ksn = crate::ksnh::strip(&ksnh);
+    for (p, text) in [(&ksnh_path, ksnh), (&d.ksn, ksn), (&d.js, js)] {
         let p = Path::new(p);
         if let Some(dir) = p.parent().filter(|x| !x.as_os_str().is_empty()) {
             if let Err(e) = fs::create_dir_all(dir) {

@@ -2283,8 +2283,8 @@ fn int_arith(op: &str, x: i128, y: i128, ty: Ity) -> Res {
     }
 }
 
-/// `alloc/vec.ksnl` が Kasane で書いた `Vec` の基本メソッド (木走査・KIR とも Kasane 版を使う。`Vec` の値は構造体 `{ buf }`)。
+/// `alloc/vec.ksn` が Kasane で書いた `Vec` の基本メソッド (木走査・KIR とも Kasane 版を使う。`Vec` の値は構造体 `{ buf }`)。
 pub const KASANE_VEC_BASE: &[&str] = &["as_mut_slice", "as_slice", "capacity", "clear", "insert", "is_empty", "len", "pop", "push", "remove", "reserve", "truncate"];
 
-/// `alloc/string.ksnl` が Kasane で書いた `String` の基本メソッド (`Buf<u8>` の上。木走査は組み込みを使う)。
+/// `alloc/string.ksn` が Kasane で書いた `String` の基本メソッド (`Buf<u8>` の上。木走査は組み込みを使う)。
 pub const KASANE_STRING_BASE: &[&str] = &["clear", "is_empty", "len", "push", "push_bytes", "push_i64", "push_str", "push_u64", "reserve_bytes"];

@@ -57,7 +57,7 @@ EXPECT_LINE_RE = re.compile(r"^(EXPECT\w*)=(-?\d+)$", re.M)
 
 @dataclass(frozen=True)
 class Workload:
-    name: str  # パッケージ名。src/<name>.ksnl と perf/c/<name>.c に対応
+    name: str  # パッケージ名。src/<name>.ksn と perf/c/<name>.c に対応
     title: str  # 表に出す説明
     full: dict  # 既定の入力（KEY -> 値）
     quick: dict  # --quick の入力
@@ -128,7 +128,7 @@ def prepare_work(w: Workload, inputs: dict, expect: dict, size: str) -> Path:
     for f in ("kasane.toml", "kasane.lock"):
         shutil.copy2(src_dir / f, dst / f)
     (dst / "src").mkdir()
-    text = (src_dir / "src" / f"{w.name}.ksnl").read_text(encoding="utf-8")
+    text = (src_dir / "src" / f"{w.name}.ksn").read_text(encoding="utf-8")
     values = {**inputs, **expect}
     originals = {m.group("key"): int(m.group("val").replace("_", "")) for m in CONST_RE.finditer(text)}
     for key in values:
@@ -149,7 +149,7 @@ def prepare_work(w: Workload, inputs: dict, expect: dict, size: str) -> Path:
                     f"{w.name}: src の {key}={originals[key]} が計測値 {val} と違う（ソースか表を直す）"
                 )
     rendered = CONST_RE.sub(repl, text)
-    (dst / "src" / f"{w.name}.ksnl").write_text(rendered, encoding="utf-8")
+    (dst / "src" / f"{w.name}.ksn").write_text(rendered, encoding="utf-8")
     return dst
 
 

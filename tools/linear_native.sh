@@ -7,13 +7,13 @@ shift
 SRC=$(readlink -f "$(dirname "$0")/../stage0/tests/data/linear_ok")
 W=$(mktemp -d)
 n=0; bad=0; mism=0
-for f in "$SRC"/*.ksnl; do
-  s=$(basename "$f" .ksnl)
+for f in "$SRC"/*.ksn; do
+  s=$(basename "$f" .ksn)
   if [ $# -gt 0 ]; then ok=0; for a in "$@"; do [[ $s == *$a* ]] && ok=1; done; [ $ok = 1 ] || continue; fi
   d=$W/$s; mkdir -p "$d/src"
   printf '[package]\nname = "t"\nversion = "0.1.0"\nedition = 1\nentry = "t.main"\n\n[dependencies]\n' > "$d/kasane.toml"
   echo 'version = 1' > "$d/kasane.lock"
-  cp "$f" "$d/src/t.ksnl"
+  cp "$f" "$d/src/t.ksn"
   out=$(cd "$d" && "$KSN" build 2>&1)
   n=$((n+1))
   if echo "$out" | grep -q "native backend skipped"; then

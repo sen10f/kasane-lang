@@ -32,12 +32,12 @@ const VEC: &str = "alloc.vec.Vec";
 /// `alloc.raw.Buf<T, A>` は Vec と同じ 24 バイトのヘッダ {ptr, len, cap} (cap は要素数)。
 const BUF: &str = "alloc.raw.Buf";
 
-/// いま下ろしている関数が、`alloc/vec.ksnl` の `Vec` の基本メソッド (中身は `Buf` = 組み込みのヘッダ操作) か。
+/// いま下ろしている関数が、`alloc/vec.ksn` の `Vec` の基本メソッド (中身は `Buf` = 組み込みのヘッダ操作) か。
 pub(crate) fn in_vec_base(lw: &Lw) -> bool {
     lw.def.name.strip_prefix("alloc.vec.Vec.").is_some_and(|m| crate::interp::KASANE_VEC_BASE.contains(&m))
 }
 
-/// いま下ろしている関数が、`alloc/string.ksnl` の `String` の基本メソッドか (中身は `Buf<u8>` = `String` と同じヘッダ)。
+/// いま下ろしている関数が、`alloc/string.ksn` の `String` の基本メソッドか (中身は `Buf<u8>` = `String` と同じヘッダ)。
 pub(crate) fn in_string_base(lw: &Lw) -> bool {
     lw.def.name.strip_prefix("alloc.string.String.").is_some_and(|m| crate::interp::KASANE_STRING_BASE.contains(&m))
 }
@@ -2566,7 +2566,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
         lw.callees.insert(callee.clone());
         return Ok(Some(lw.emit(Ty::Unit, Op::Call { callee, args: vec![state, bytes] })));
     }
-    // `Vec` の基本メソッドを、`alloc/vec.ksnl` の Kasane 版 (`Buf` の上) の単相インスタンスで下ろす。
+    // `Vec` の基本メソッドを、`alloc/vec.ksn` の Kasane 版 (`Buf` の上) の単相インスタンスで下ろす。
     // 中身 (`alloc.vec.Vec.*` の本体) は組み込みの下ろしを使う (同じヘッダ)。
     // 要素型が局所の初期化から決まらなかった Vec (別の場所の `push` で決まる) は、`push` / `insert` の引数の型で決める。
     let kind = match (&kind, m, args.last()) {
@@ -2581,7 +2581,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
         },
         _ => kind,
     };
-    // `String` の基本メソッドを、`alloc/string.ksnl` の Kasane 版 (`Buf<u8>` の上) の単相インスタンスで下ろす。
+    // `String` の基本メソッドを、`alloc/string.ksn` の Kasane 版 (`Buf<u8>` の上) の単相インスタンスで下ろす。
     if matches!(kind, Kind::String) {
         if let Some(r) = super::ext::string_call(lw, e, line, h, m, args) {
             return r;

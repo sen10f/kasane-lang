@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Extract complete ksnl code blocks from the docs and run `ksn check` on each.
+"""Extract complete ksn code blocks from the docs and run `ksn check` on each.
 
 Usage: python3 tests/doc_examples.py [--ksn /path/to/ksn] [file ...]
 
 Scans the given markdown files (default: ALPHA.md, README.md, チートシート.md, spec/language.md,
-docs/*.md). Every code fence whose info string is empty, `kasane` or `ksnl` and is
-not `ksnl fragment` is treated as a complete ksnl example: it is copied into a
+docs/*.md). Every code fence whose info string is empty, `kasane` or `ksn` and is
+not `ksn fragment` is treated as a complete ksn example: it is copied into a
 scratch package and `ksn check` (and `ksn fmt --check`) is run. Failures are
 reported as `file:line`.
 
-Fragments by design must be fenced with `ksnl fragment` and are skipped. Other
+Fragments by design must be fenced with `ksn fragment` and are skipped. Other
 fences (`bash`, `text`, `c`, `toml` ...) are skipped.
 """
 
@@ -23,7 +23,7 @@ import tempfile
 
 DEFAULT_KSN = os.environ.get("KSN", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stage0", "target", "release", "ksn"))
 
-CHECKABLE_INFO = {"", "kasane", "ksnl"}
+CHECKABLE_INFO = {"", "kasane", "ksn"}
 
 TOP_LEVEL_DEF = re.compile(r"^(fn|type|enum|const|extern|test|impl|trait)\b")
 
@@ -67,16 +67,16 @@ def run(cmd, env, cwd=None):
 
 def check_block(info, code, file, line, ksn, cache):
     info = info.strip()
-    if info == "ksnl fragment":
+    if info == "ksn fragment":
         return None  # fragment by design: skip
     if info not in CHECKABLE_INFO:
-        return None  # bash / text / c / toml ...: not ksnl
+        return None  # bash / text / c / toml ...: not ksn
     if not has_top_level_def(code):
         return (
             file,
             line,
             "not a complete definition (no fn/type/enum/const/extern/test/impl/trait); "
-            "fence with `ksnl fragment` if it is a fragment by design",
+            "fence with `ksn fragment` if it is a fragment by design",
         )
 
     mod = module_of(code)
@@ -94,7 +94,7 @@ def check_block(info, code, file, line, ksn, cache):
         with open(os.path.join(tmp, "kasane.lock"), "w", encoding="utf-8") as fh:
             fh.write("version = 1\n")
         os.makedirs(os.path.join(tmp, "src"))
-        with open(os.path.join(tmp, "src", mod + ".ksnl"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(tmp, "src", mod + ".ksn"), "w", encoding="utf-8") as fh:
             fh.write(code)
             if not code.endswith("\n"):
                 fh.write("\n")

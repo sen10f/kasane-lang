@@ -1,4 +1,4 @@
-//! `ksn sync`: LLM が変えた `.ksnl` の上に、人の `.ksnh` のコメントを付け直す (設計_ksnhとロック.md 2 章)。
+//! `ksn sync`: LLM が変えた `.ksn` の上に、人の `.ksnh` のコメントを付け直す (設計_ksnhとロック.md 2 章)。
 //!
 //! コメントは行の位置ではなく「次の構文要素」に結び付ける。定義は FQN (`end <FQN>` の行で決まる鍵) で対応づけ、
 //! 定義の中は行の最長共通部分列 (LCS) で一致を取り、一致しない区間は同じ種別・同じ深さの複合文 (`... {`) どうしを
@@ -15,7 +15,7 @@ struct Cm {
 }
 
 struct Parsed {
-    /// `strip` した `.ksnl` の行 (末尾の空要素を含む)。
+    /// `strip` した `.ksn` の行 (末尾の空要素を含む)。
     lines: Vec<String>,
     /// `cm[i]` = `lines[i]` の直前のコメント。
     cm: Vec<Vec<Cm>>,
@@ -235,7 +235,7 @@ pub struct Lost {
 
 pub struct Merged {
     pub ksnh: String,
-    pub ksnl: String,
+    pub ksn: String,
     pub lost: Vec<Lost>,
     pub notes: Vec<String>,
 }
@@ -296,12 +296,12 @@ pub fn merge(cur_h: &str, cur_l: &str, base: Option<&str>, take: Option<&str>, k
         return Ok(None);
     }
     if take == Some("ksnh") {
-        return Ok(Some(Merged { ksnh: cur_h.to_string(), ksnl: ph.lines.join("\n"), lost: vec![], notes: vec![] }));
+        return Ok(Some(Merged { ksnh: cur_h.to_string(), ksn: ph.lines.join("\n"), lost: vec![], notes: vec![] }));
     }
     let base_parsed = base.map(parse);
     if take.is_none() && base_parsed.is_none() {
         return Err(MergeErr::Conflict(vec![
-            "conflict: <whole file>: .ksnh と .ksnl が食い違い、前の版 (target/sync か git の HEAD の .ksnh) が取れない。どちらかを選ぶ: --take ksnh / --take ksnl".to_string(),
+            "conflict: <whole file>: .ksnh と .ksn が食い違い、前の版 (target/sync か git の HEAD の .ksnh) が取れない。どちらかを選ぶ: --take ksnh / --take ksn".to_string(),
         ]));
     }
     let vh = view(&ph.lines);
@@ -338,9 +338,9 @@ pub fn merge(cur_h: &str, cur_l: &str, base: Option<&str>, take: Option<&str>, k
     let mut dec: HashMap<String, Dec> = HashMap::new();
     let mut conflicts: Vec<String> = vec![];
     let conflict_msg = |what: &str, h: Option<&[String]>, l: Option<&[String]>, b: Option<&[String]>| {
-        let mut s = format!("conflict: {} (人 (.ksnh) と LLM (.ksnl) が同じ定義を変えた。--take ksnh / --take ksnl で選ぶ)\n", what);
+        let mut s = format!("conflict: {} (人 (.ksnh) と LLM (.ksn) が同じ定義を変えた。--take ksnh / --take ksn で選ぶ)\n", what);
         let b_txt = b.map(|x| x.join("\n")).unwrap_or_default();
-        for (name, side) in [("ksnh (人)", h), ("ksnl (LLM)", l)] {
+        for (name, side) in [("ksnh (人)", h), ("ksn (LLM)", l)] {
             let t = side.map(|x| x.join("\n")).unwrap_or_default();
             let d = similar::TextDiff::from_lines(b_txt.as_str(), t.as_str());
             s.push_str(&format!("{}\n", d.unified_diff().header("base", name)));
@@ -355,7 +355,7 @@ pub fn merge(cur_h: &str, cur_l: &str, base: Option<&str>, take: Option<&str>, k
         let h = vh.def(k);
         let l = vl.def(k);
         let b = vb.as_ref().and_then(|v| v.def(k));
-        let d = if take == Some("ksnl") {
+        let d = if take == Some("ksn") {
             if l.is_some() { Dec::L } else { Dec::Del }
         } else if h == l {
             Dec::L
@@ -385,7 +385,7 @@ pub fn merge(cur_h: &str, cur_l: &str, base: Option<&str>, take: Option<&str>, k
     }
     // 最上位の行 (import など)。
     let (hm, lm) = (vh.misc_texts(), vl.misc_texts());
-    let misc_dec = if take == Some("ksnl") || hm == lm {
+    let misc_dec = if take == Some("ksn") || hm == lm {
         Dec::L
     } else {
         let bm = vb.as_ref().map(|v| v.misc_texts()).unwrap_or_default();
@@ -552,11 +552,11 @@ pub fn merge(cur_h: &str, cur_l: &str, base: Option<&str>, take: Option<&str>, k
         text.push(l.clone());
     }
     let ksnh = text.join("\n");
-    let ksnl = out.lines.join("\n");
-    if crate::ksnh::strip(&ksnh) != ksnl {
-        return Err(MergeErr::Internal("付け直した .ksnh を strip しても新しい .ksnl に一致しない (内部エラー。何も書いていない)".to_string()));
+    let ksn = out.lines.join("\n");
+    if crate::ksnh::strip(&ksnh) != ksn {
+        return Err(MergeErr::Internal("付け直した .ksnh を strip しても新しい .ksn に一致しない (内部エラー。何も書いていない)".to_string()));
     }
-    Ok(Some(Merged { ksnh, ksnl, lost: out.lost, notes }))
+    Ok(Some(Merged { ksnh, ksn, lost: out.lost, notes }))
 }
 
 // ---- 基準 (target/sync) ----
@@ -569,7 +569,7 @@ pub fn lost_path(root: &Path, module: &str) -> PathBuf {
     root.join("target").join("sync").join("lost").join(format!("{}.json", module))
 }
 
-/// `.ksnl` と整合している `.ksnh` を、次の `ksn sync` の基準として保存する。
+/// `.ksn` と整合している `.ksnh` を、次の `ksn sync` の基準として保存する。
 pub fn save_base(root: &Path, module: &str, text: &str) {
     let p = base_path(root, module);
     if std::fs::read_to_string(&p).ok().as_deref() == Some(text) {

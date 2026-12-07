@@ -590,7 +590,7 @@ mod tests {
         let root = crate::project::stdlib_dir();
         let rs = crate::project::norm(&root);
         let mut ps = vec![];
-        for ext in ["sig", "ksnl"] {
+        for ext in ["sig", "ksn"] {
             let mut fs = vec![];
             crate::project::walk_files_for_test(&root, &[ext], &mut fs);
             let mut fs: Vec<String> = fs.iter().map(|p| crate::project::norm(p)).collect();

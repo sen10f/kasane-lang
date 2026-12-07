@@ -1538,7 +1538,7 @@ pub const RUNTIME_C: &str = include_str!("kir_rt.c");
 
 include!("rt_cflags.rs");
 
-/// Kasane で書いた基本メソッドの単相インスタンス (`alloc/vec.ksnl` / `alloc/string.ksnl`) か。再帰せず、呼び先も有界。
+/// Kasane で書いた基本メソッドの単相インスタンス (`alloc/vec.ksn` / `alloc/string.ksn`) か。再帰せず、呼び先も有界。
 fn kasane_base_inst(key: &str) -> bool {
     key.starts_with("alloc.string.String.") || key.starts_with("alloc.vec.Vec.")
 }
@@ -3866,7 +3866,7 @@ impl<'a> Fe<'a> {
         let params: Vec<String> = f.params().iter().enumerate().map(|(j, (_, t))| format!("{} %arg{}", lty(self.aggs, *t), j)).collect();
         let memattr = facts.attrs();
         // `null-pointer-is-valid`: `core.ptr.read(null)` などの null 参照を、最適化で消える未定義動作にせず、実際の fault (SIGSEGV) にする。
-        // Kasane で書いた基本メソッド (`alloc/vec.ksnl` / `alloc/string.ksnl` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
+        // Kasane で書いた基本メソッド (`alloc/vec.ksn` / `alloc/string.ksn` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
         // 基本メソッドどうしの輪に入らないこと (`bare_base_insts`) を確かめたものは、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
         // (組み込みは呼び出しなしで展開されていたので、深さの記録の分だけ遅くなるのを防ぐ。深さの上限の検査は呼び出し側が行う)。
         let inline = if self.cx.bare_base.contains(&f.key) { "alwaysinline " } else { "" };

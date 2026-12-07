@@ -1,4 +1,4 @@
 * text=auto eol=lf
-*.ksnl text eol=lf
+*.ksn text eol=lf
 *.sig text eol=lf
-spec/examples/fail/lex_crlf.ksnl -text
+spec/examples/fail/lex_crlf.ksn -text

@@ -421,7 +421,7 @@ impl<'a> Engine<'a> {
                             return Err(format!("collision: {} is a definition, so it cannot also be a module prefix", nc[..k].join(".")));
                         }
                     }
-                    let path = format!("{}/{}.ksnl", self.srcroot, nm.replace('.', "/"));
+                    let path = format!("{}/{}.ksn", self.srcroot, nm.replace('.', "/"));
                     if std::path::Path::new(&path).exists() && !self.l.pkg.sources.iter().any(|s| s.path == path && moving.contains(&s.module)) {
                         return Err(format!("collision: the file {} already exists", crate::cli::rel(&path)));
                     }
@@ -1079,7 +1079,7 @@ impl<'a> Engine<'a> {
             if let Some(s) = self.l.pkg.sources.iter().find(|s| s.module == m) {
                 return s.path.clone();
             }
-            format!("{}/{}.ksnl", self.srcroot, m.replace('.', "/"))
+            format!("{}/{}.ksn", self.srcroot, m.replace('.', "/"))
         };
         // 参照ごとの新しい綴りを決める。
         // 1. 各ファイルが必要とする import (移動先ファイル → モジュール集合)
@@ -1566,16 +1566,16 @@ fn add_pub(l: &Loaded, plan: &mut Plan, name: &str, field: Option<&str>, added: 
 
 // ------------------------------------------------------------ 検証と適用
 
-/// `.ksnh` の変更ごとに、横の `.ksnl` (コメントを外したもの) の変更を足す。`.ksnh` が正で、`ksn check` が一致を確かめる (E9050)。
-/// `.ksnh` から移るファイル、またはコメントを持つ新しいファイルは、`.ksnh` として書く (`.ksnl` にコメントは置けない)。
-pub(crate) fn with_ksnl(changes: &[FileChange]) -> Vec<FileChange> {
-    let ksnl_of = |p: &str| format!("{}.ksnl", p.trim_end_matches(".ksnh"));
-    let ksnh_of = |p: &str| format!("{}.ksnh", p.trim_end_matches(".ksnl").trim_end_matches(".ksnh"));
+/// `.ksnh` の変更ごとに、横の `.ksn` (コメントを外したもの) の変更を足す。`.ksnh` が正で、`ksn check` が一致を確かめる (E9050)。
+/// `.ksnh` から移るファイル、またはコメントを持つ新しいファイルは、`.ksnh` として書く (`.ksn` にコメントは置けない)。
+pub(crate) fn with_ksn(changes: &[FileChange]) -> Vec<FileChange> {
+    let ksn_of = |p: &str| format!("{}.ksn", p.trim_end_matches(".ksnh"));
+    let ksnh_of = |p: &str| format!("{}.ksnh", p.trim_end_matches(".ksn").trim_end_matches(".ksnh"));
     let mut out = vec![];
     for c in changes {
         let from_ksnh = c.old_path.as_deref().map_or(false, |o| o.ends_with(".ksnh"));
         let has_comment = crate::ksnh::strip(&c.new_text) != c.new_text;
-        let as_ksnh = c.new_path.ends_with(".ksnh") || (c.new_path.ends_with(".ksnl") && (from_ksnh || has_comment));
+        let as_ksnh = c.new_path.ends_with(".ksnh") || (c.new_path.ends_with(".ksn") && (from_ksnh || has_comment));
         if !as_ksnh {
             out.push(FileChange { old_path: c.old_path.clone(), new_path: c.new_path.clone(), old_text: c.old_text.clone(), new_text: c.new_text.clone() });
             continue;
@@ -1583,9 +1583,9 @@ pub(crate) fn with_ksnl(changes: &[FileChange]) -> Vec<FileChange> {
         let new_path = ksnh_of(&c.new_path);
         out.push(FileChange { old_path: c.old_path.clone(), new_path: new_path.clone(), old_text: c.old_text.clone(), new_text: c.new_text.clone() });
         out.push(FileChange {
-            old_path: c.old_path.as_deref().filter(|o| o.ends_with(".ksnh")).map(ksnl_of),
-            new_path: ksnl_of(&new_path),
-            old_text: c.old_path.as_deref().filter(|o| o.ends_with(".ksnh")).and_then(|o| crate::project::read_text(&ksnl_of(o))).unwrap_or_default(),
+            old_path: c.old_path.as_deref().filter(|o| o.ends_with(".ksnh")).map(ksn_of),
+            new_path: ksn_of(&new_path),
+            old_text: c.old_path.as_deref().filter(|o| o.ends_with(".ksnh")).and_then(|o| crate::project::read_text(&ksn_of(o))).unwrap_or_default(),
             new_text: crate::ksnh::strip(&c.new_text),
         });
     }
@@ -1594,7 +1594,7 @@ pub(crate) fn with_ksnl(changes: &[FileChange]) -> Vec<FileChange> {
 
 /// 計画をディスクに触れずに (上書きとして) 適用し、`ksn check` の診断が増えないことを確かめる。
 pub fn verify(root: &std::path::Path, plan: &Plan) -> Result<(), String> {
-    let changes = with_ksnl(&plan.changes);
+    let changes = with_ksn(&plan.changes);
     use crate::project::{overlay_clear, overlay_hide, overlay_set};
     let before = crate::cli::check_error_lines(root);
     overlay_clear();
@@ -1624,7 +1624,7 @@ pub fn verify(root: &std::path::Path, plan: &Plan) -> Result<(), String> {
 
 /// 計画をディスクに書く。途中で失敗したら元に戻す。
 pub fn apply(plan: &Plan) -> Result<(), String> {
-    let changes = with_ksnl(&plan.changes);
+    let changes = with_ksn(&plan.changes);
     let mut undo: Vec<(String, Option<Vec<u8>>)> = vec![];
     let touch = |p: &str, undo: &mut Vec<(String, Option<Vec<u8>>)>| {
         if !undo.iter().any(|u| u.0 == p) {

@@ -43,7 +43,7 @@ class Lint:
         assert rel.startswith(r), (rel, r)
         rel = rel[len(r):]
         self.sig = rel.endswith('.sig')
-        self.module = re.sub(r'\.(ksnh|ksnl|sig)$', '', rel).replace('/', '.')
+        self.module = re.sub(r'\.(ksnh|ksn|sig)$', '', rel).replace('/', '.')
         self.lines = open(path, encoding='utf8', newline='').read().split('\n')
         if self.lines and self.lines[-1] == '':
             self.lines.pop()

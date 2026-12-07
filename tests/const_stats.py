@@ -49,7 +49,7 @@ def main():
         tot, why = dict.fromkeys(KEYS, 0), {}
         if g == 'bench':
             for t in ts.TASKS:
-                ref = os.path.join(ts.ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+                ref = os.path.join(ts.ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
                 if not os.path.isfile(ref):
                     continue
                 with tempfile.TemporaryDirectory() as tmp:
@@ -57,7 +57,7 @@ def main():
                     src = open(ref, encoding='utf-8').read().rstrip('\n') + '\n'
                     if t.get('tests'):
                         src += '\n' + t['tests'].rstrip('\n') + '\n'
-                    open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
+                    open(os.path.join(td, 'src', 'bench.ksn'), 'w', newline='\n', encoding='utf-8').write(src)
                     run(td, tot, why)
         else:
             for d in ts.uf.packages(g):

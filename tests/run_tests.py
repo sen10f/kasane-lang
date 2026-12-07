@@ -44,7 +44,7 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'spec', 'tools', 'c
                    capture_output=True, text=True, encoding='utf-8')
 step('spec/tools/check_all.py', r.returncode == 0, r.stdout[-800:])
 
-# 3. LLM ベンチの参照解 (bench/tasks/*/reference.ksnl) が今の検査器で通ること
+# 3. LLM ベンチの参照解 (bench/tasks/*/reference.ksn) が今の検査器で通ること
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'verify_reference.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('bench/verify_reference.py', r.returncode == 0, (r.stdout + r.stderr)[-800:])
@@ -59,7 +59,7 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'test_harn
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('bench/test_harness.py', r.returncode == 0, (r.stdout + r.stderr)[-800:])
 
-# 3c. ドキュメント内の ksnl ブロックが ksn check / fmt --check を通ること (docs/m4-examples)。
+# 3c. ドキュメント内の ksn ブロックが ksn check / fmt --check を通ること (docs/m4-examples)。
 #     ステージ0 でビルドした ksn を使う。キャッシュは一時ディレクトリ。
 _ksn = os.path.join(ROOT, 'stage0', 'target', 'release', 'ksn' + ('.exe' if os.name == 'nt' else ''))
 _cache3c = tempfile.mkdtemp(prefix='doc_examples_cache_')
@@ -206,7 +206,7 @@ with tempfile.TemporaryDirectory() as td:
     os.makedirs(os.path.join(td, 'src'))
     open(os.path.join(td, 'kasane.toml'), 'w', newline=NLC).write(TOML.replace('"t"', '"hr"').replace('t.main', 'hr.main'))
     open(os.path.join(td, 'kasane.lock'), 'w', newline=NLC).write('version = 1' + NLC)
-    src = os.path.join(td, 'src', 'hr.ksnl')
+    src = os.path.join(td, 'src', 'hr.ksn')
     open(src, 'w', newline=NLC).write(HR)
 
     proc = subprocess.Popen([RSEXE, 'run', '--watch'], cwd=td,

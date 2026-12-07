@@ -1,6 +1,6 @@
 //! LSP の意味トークン (`textDocument/semanticTokens/full`) と補完 (`textDocument/completion`)。
-//! トークンは開いている文書の字句から作る (`.ksnh` も `.ksnl` もそのまま)。名前の解決は読み込んだソース (`.ksnh`) の
-//! 行で引くので、`.ksnl` を開いているときは `ksnh_line_for` で行を直す。
+//! トークンは開いている文書の字句から作る (`.ksnh` も `.ksn` もそのまま)。名前の解決は読み込んだソース (`.ksnh`) の
+//! 行で引くので、`.ksn` を開いているときは `ksnh_line_for` で行を直す。
 
 use std::collections::BTreeMap;
 

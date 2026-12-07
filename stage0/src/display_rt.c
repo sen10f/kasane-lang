@@ -1,5 +1,5 @@
 /* std.display の実行時 (段 2a の EF16、Q14)。ウィンドウ・入力・IME・クリップボード・カーソル (SDL3)、画面なしの GPU 描画
- * (wgpu-native)、文字の成形とラスタ化 (HarfBuzz と FreeType)、PNG の書き出し (自前) を、std/display.ksnl の extern
+ * (wgpu-native)、文字の成形とラスタ化 (HarfBuzz と FreeType)、PNG の書き出し (自前) を、std/display.ksn の extern
  * (`link "ksn_rt_display_*"`) に平坦な C の関数として出す。ui の C の橋 (ui/kasane/native の ksnui_*.c) をまとめて移したもの。
  *
  * 置き方: build.rs がこのファイルをビットコードにして埋め込み、ネイティブは IR に `@ksn_rt_display_` があるときだけ一緒に

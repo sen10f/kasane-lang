@@ -37,7 +37,7 @@ pub(super) fn field_segs(v: &V) -> Option<Vec<String>> {
 /// 利用者のエラー型 (`shortener.error.Error` / `http.Error` など) がペイロードや変種に持つ標準型もここに入れる (段階 2)。
 pub const STD_TYPES: [&str; 71] = ["alloc.alloc.Layout", "core.fmt.Error", "core.slice.LengthError", "std.io.Stdin", "std.io.Stdout", "std.io.Stderr", "core.fmt.Formatter", "core.hash.Fnv64", "std.http.Decoder", "std.http.Error", "std.http.Framing", "std.http.Head", "std.http.Header", "std.http.Request", "std.http.Response", "std.http.ResponseDecoder", "std.tls.TlsAcceptor", "std.tls.Error", "std.tls.TlsStream", "std.process.Command", "std.process.Child", "std.process.ExitStatus", "std.sync.RecvError", "std.rand.Rng", "std.io.Error", "std.io.ErrorKind", "std.fs.File", "alloc.alloc.AllocError", "std.net.Error", "core.str.Utf8Error", "core.num.ParseIntError", "core.num.TryFromIntError", "std.alloc.System", "std.thread.SpawnError", "alloc.string.PushBytesError", "alloc.fmt.Spec", "std.fs.DirEntry", "std.fs.FileKind", "std.fs.Metadata", "std.fs.ScopeHit", "core.cmp.Ordering", "std.time.SystemTime", "std.time.Instant", "std.time.Duration", "std.datetime.DateTime", "std.datetime.Error", "std.log.Level", "std.net.Shutdown", "std.net.TcpListener", "std.net.TcpStream", "std.net.UdpSocket", "core.slice.IndexError", "std.json.Doc", "std.json.Error", "std.json.Kind", "std.json.Node", "std.json.Value", "core.sync.AtomicBool", "core.sync.AtomicU64", "core.sync.AtomicUsize", "core.sync.Ordering", "std.fs.Dir", "std.fs.WriteDir", "std.display.Error", "std.display.Event", "std.display.GlyphBitmap", "std.display.GlyphQuad", "std.display.Gpu", "std.display.Rect", "std.display.ShapedGlyph", "std.display.Window"];
 
-/// Kasane で書いた標準ライブラリの総称型 (`spec/stdlib/alloc/collections.ksnl`)。利用者の型と同じ集成体として下ろす。
+/// Kasane で書いた標準ライブラリの総称型 (`spec/stdlib/alloc/collections.ksn`)。利用者の型と同じ集成体として下ろす。
 pub fn is_kasane_std_generic(name: &str) -> bool {
     matches!(
         name,
@@ -299,7 +299,7 @@ impl AggTab {
                 match p.lookup_fqn(name) {
                     // ソケットの型 (`std.net.TcpListener` / `TcpStream`) は `&` の形でも現れるので、型表に入れる (設計_KIR.md 12 章)。
                     Some(Tgt::Type(di)) if !args.is_empty() && self.user.contains(&di) => self.intern_generic(p, di, args),
-                    // 段 2 の `HashMap` などは、利用者の型と同じ集成体として下ろす (`spec/stdlib/alloc/collections.ksnl`)。
+                    // 段 2 の `HashMap` などは、利用者の型と同じ集成体として下ろす (`spec/stdlib/alloc/collections.ksn`)。
                     Some(Tgt::Sig(di) | Tgt::Type(di)) if !args.is_empty() && is_kasane_std_generic(name) => self.intern_generic(p, di, args),
                     _ if !args.is_empty() => Err(format!("型 {} は型引数付きで段階 1 の対象外", name)),
                     Some(Tgt::Sig(di)) if p.defs[di].kw == "type" && STD_TYPES.contains(&p.defs[di].name.as_str()) => self.intern_def(p, di),
@@ -1952,7 +1952,7 @@ end t.main
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("kasane.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n").unwrap();
         std::fs::write(root.join("kasane.lock"), "version = 1\n").unwrap();
-        std::fs::write(root.join("src").join("t.ksnl"), SRC).unwrap();
+        std::fs::write(root.join("src").join("t.ksn"), SRC).unwrap();
         let checked = crate::cli::checked_program_for_test(&root);
         let _ = std::fs::remove_dir_all(&root);
         let (prog, user) = checked.expect("試験の入力は検査を通るはず");

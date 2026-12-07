@@ -5,7 +5,7 @@
 import json, os, subprocess, sys, time, re
 ksn, proj, mod = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
 n = int(sys.argv[4]) if len(sys.argv) > 4 else 3
-path = f"{proj}/src/syn/{mod}.ksnl"
+path = f"{proj}/src/syn/{mod}.ksn"
 uri = "file://" + path
 p = subprocess.Popen([ksn, "lsp"], cwd=proj, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=os.environ)
 def send(m):

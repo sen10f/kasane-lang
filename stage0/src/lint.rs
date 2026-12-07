@@ -527,7 +527,7 @@ impl Lint {
     pub fn new(rel: &str, text: &str) -> Lint {
         let sig = rel.ends_with(".sig");
         let module = {
-            let m = rel.trim_end_matches(".ksnh").trim_end_matches(".ksnl").trim_end_matches(".sig");
+            let m = rel.trim_end_matches(".ksnh").trim_end_matches(".ksn").trim_end_matches(".sig");
             m.replace('/', ".")
         };
         let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
@@ -1308,7 +1308,7 @@ mod tests {
                 let p = e.path();
                 if p.is_dir() {
                     walk(&p, out);
-                } else if p.extension().map_or(false, |x| x == "ksnl") {
+                } else if p.extension().map_or(false, |x| x == "ksn") {
                     out.push(p);
                 }
             }

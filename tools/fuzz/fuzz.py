@@ -515,7 +515,7 @@ def make_pkg(tmpdir, seed, pid):
         return None
     src, params, ret, main_lits = res
     main_args_vals = [int(re.search(r"-?\d+", m).group(0)) for m in main_lits]
-    with open(os.path.join(root, "src", "fuzz.ksnl"), "w") as f:
+    with open(os.path.join(root, "src", "fuzz.ksn"), "w") as f:
         f.write(src)
     return root, params, ret, src, main_args_vals
 
@@ -721,7 +721,7 @@ def write_found(found_dir, r):
     idx = len(os.listdir(found_dir))
     d = os.path.join(found_dir, "case%04d" % idx)
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, "program.ksnl"), "w") as f:
+    with open(os.path.join(d, "program.ksn"), "w") as f:
         f.write(r["src"])
     with open(os.path.join(d, "result.json"), "w") as f:
         json.dump({"args": r["args"], "results": {k: list(v) for k, v in r["results"].items()}},
@@ -875,7 +875,7 @@ def write_tmp_pkg(root, new_src):
     if os.path.exists(root2):
         shutil.rmtree(root2)
     shutil.copytree(root, root2)
-    with open(os.path.join(root2, "src", "fuzz.ksnl"), "w") as f:
+    with open(os.path.join(root2, "src", "fuzz.ksn"), "w") as f:
         f.write(new_src)
     return root2
 

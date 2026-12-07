@@ -1,5 +1,5 @@
-//! KIR の下ろし: スライス・`Vec` の拡張メソッドのうち、本体が Kasane の総称関数 (`spec/stdlib/core/slice.ksnl` の
-//! `core.slice.sort[T: Ord]` / `binary_search` / `reverse`、`alloc/vec.ksnl` の `Vec.contains` ほか) の呼び出し。
+//! KIR の下ろし: スライス・`Vec` の拡張メソッドのうち、本体が Kasane の総称関数 (`spec/stdlib/core/slice.ksn` の
+//! `core.slice.sort[T: Ord]` / `binary_search` / `reverse`、`alloc/vec.ksn` の `Vec.contains` ほか) の呼び出し。
 //!
 //! 受け手の要素型 `T` は KIR の型 (`Kind::Slice(Some(elem))` / `Kind::Vec(Some(elem))`) から型表の型に戻して決め、
 //! 残りの型引数は引数・戻り値から推論して、呼び出しごとに単相インスタンスにする (`kir_lower_mono.rs`)。
@@ -157,7 +157,7 @@ pub(super) fn ext_call(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, m: 
     Some(ext_lower(lw, e, line, di, on_vec, elem, h, args, is_vec))
 }
 
-/// `s.m(args)` (`s` は `String` のヘッダのアドレス) の基本メソッドを、`alloc/string.ksnl` の Kasane 版の単相インスタンスで下ろす。
+/// `s.m(args)` (`s` は `String` のヘッダのアドレス) の基本メソッドを、`alloc/string.ksn` の Kasane 版の単相インスタンスで下ろす。
 /// 名前が `KASANE_STRING_BASE` に無い、または Kasane 版の定義が無ければ `None` (組み込みの経路へ)。
 pub(super) fn string_call(lw: &mut Lw, e: &V, line: usize, h: VId, m: &str, args: &[V]) -> Option<LR<Option<VId>>> {
     if !crate::interp::KASANE_STRING_BASE.contains(&m) {
@@ -168,7 +168,7 @@ pub(super) fn string_call(lw: &mut Lw, e: &V, line: usize, h: VId, m: &str, args
     Some(kasane_call(lw, e, line, di, h, recv, args))
 }
 
-/// `String.push(c)` (`alloc/string.ksnl` の Kasane 版) を、評価済みの `char` の値 `c` で呼ぶ (`char` の `Display` の追記)。
+/// `String.push(c)` (`alloc/string.ksn` の Kasane 版) を、評価済みの `char` の値 `c` で呼ぶ (`char` の `Display` の追記)。
 pub(super) fn string_push_char(lw: &mut Lw, e: &V, line: usize, h: VId, c: VId) -> Option<LR<Option<VId>>> {
     let di = find_def(lw, "alloc.string.String.push")?;
     let recv = Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default());

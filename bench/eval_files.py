@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench/agent_out/<実行名>/<課題>.ksnl を課題のテストで評価する。使い方: python bench/eval_files.py <実行名> [課題,...]"""
+"""bench/agent_out/<実行名>/<課題>.ksn を課題のテストで評価する。使い方: python bench/eval_files.py <実行名> [課題,...]"""
 import os
 import sys
 
@@ -15,7 +15,7 @@ n = 0
 for t in TASKS:
     if want and t['id'] not in want:
         continue
-    p = os.path.join(ROOT, 'bench', 'agent_out', run, t['id'] + '.ksnl')
+    p = os.path.join(ROOT, 'bench', 'agent_out', run, t['id'] + '.ksn')
     if not os.path.exists(p):
         print(f"{t['id']}: (no file)")
         continue

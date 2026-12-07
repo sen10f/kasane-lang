@@ -27,7 +27,7 @@ PRIM_HOME['str'] = 'core.str'
 ROOTS = ('core', 'alloc', 'std')
 TYPEREF = re.compile(r'(?<![A-Za-z0-9_])((?:core|alloc|std)(?:\.[a-z_][a-z0-9_]*)*(?:\.[A-Z][a-z][A-Za-z0-9]*))')
 
-# デフォルト確保器の短縮名 (std.x.Y) -> 正式名 (alloc.x.Y)。xref は .sig/.ksnl の
+# デフォルト確保器の短縮名 (std.x.Y) -> 正式名 (alloc.x.Y)。xref は .sig/.ksn の
 # 定義 (alloc.x.Y) を known に入れるので、std.* 参照も受け付ける (types.rs の
 # ALLOC_ALIASES と対応)。
 ALLOC_ALIASES = {

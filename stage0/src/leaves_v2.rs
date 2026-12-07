@@ -1,6 +1,6 @@
 //! 段 2a の EF11: 関数単位の全権の印 (unsafe_report::fn_marks) のための TAST の呼び出しの辺。
 //! 前は EF2 の版 2 (22 葉) の影の推論 (`KSN_2A=shadow` の D2A の行) と spec/stdlib/leaves_v2.toml の表もここに置いたが、
-//! 版 2 を既定にした EF4 で表を spec/stdlib の .sig と .ksnl に写し、影の推論を消した (D5 の effects_exact.rs が版 2 で数える)。
+//! 版 2 を既定にした EF4 で表を spec/stdlib の .sig と .ksn に写し、影の推論を消した (D5 の effects_exact.rs が版 2 で数える)。
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;

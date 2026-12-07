@@ -4,14 +4,14 @@
 
   task.json    {"id", "title", "spec", "decl", "level": "basic" | "hard", "order"}
                (order は元の TASKS での位置、0 始まり。TASKS はこの順に並ぶ)
-  tests.ksnl   今の tests 文字列そのまま (課題があるものだけ)
-  reference.ksnl 参照解 (あるものだけ。git mv で bench/reference/ から移した)
-  fixture/     評価の一時パッケージの雛形 (あるものだけ)。中の bench/ が根のパッケージで、答案は bench/src/bench.ksnl に書く。
+  tests.ksn   今の tests 文字列そのまま (課題があるものだけ)
+  reference.ksn 参照解 (あるものだけ。git mv で bench/reference/ から移した)
+  fixture/     評価の一時パッケージの雛形 (あるものだけ)。中の bench/ が根のパッケージで、答案は bench/src/bench.ksn に書く。
                隣に依存のパッケージを置ける (run_bench.make_pkg)
 
 回帰用だけの課題 (テストも無く、回帰検査だけの参照解)は
   task.json    {"id", "title", "level": "reference-only"}
-  reference.ksnl 参照解
+  reference.ksn 参照解
 
 課題の追加の仕方は bench/README.md の「課題の追加」を参照。
 
@@ -38,7 +38,7 @@ def _load():
         if meta.get('level') == 'reference-only':
             reference_only.append(meta['id'])
             continue
-        with open(os.path.join(d, 'tests.ksnl'), encoding='utf-8') as fh:
+        with open(os.path.join(d, 'tests.ksn'), encoding='utf-8') as fh:
             tests = fh.read()
         entries.append((meta['order'], {
             'id': meta['id'],

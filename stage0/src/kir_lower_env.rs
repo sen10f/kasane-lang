@@ -3,7 +3,7 @@
 //! - `std.env.arg_count()`: 引数の個数。結果は `usize`。
 //! - `std.env.arg(i)`: 第 `i` 個目の引数。結果は `Option<&'static str>` (`Option<fat>`)。
 //! - `std.env.var(name)` / `std.env.os_var(name)`: 環境変数の値。結果は `Option<&'static str>` (`Option<fat>`)。
-//!   範囲 (`[scope]` の env.vars) があれば `std.env.var` は Kasane の本体 (env.ksnl) で照合してから `os_var` を呼ぶ。
+//!   範囲 (`[scope]` の env.vars) があれば `std.env.var` は Kasane の本体 (env.ksn) で照合してから `os_var` を呼ぶ。
 
 use crate::kir::{Op, Pay, Ty, VId};
 use crate::parser::V;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kasane grammar checker.
 
-spec/grammar.ebnf を読み込み、.ksnl ソースが file 規則で導出できるかを検証する。
+spec/grammar.ebnf を読み込み、.ksn ソースが file 規則で導出できるかを検証する。
 使い方: python -I ebnfcheck.py <grammar.ebnf> <ok|fail> <source>...
 
   ok  : 全ファイルが導出できること。

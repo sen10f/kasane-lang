@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench/tasks/*/reference.ksnl の参照解を検査する。
+"""bench/tasks/*/reference.ksn の参照解を検査する。
 
 課題がある参照解は run_bench.evaluate と同じ形の一時パッケージで ksn check +
 ksn test を行い pass を期待する。回帰用だけの参照解は、run_bench.py の evaluate と
@@ -23,7 +23,7 @@ def check_reference_only(code):
         td = rb.make_pkg(tmp)
         nl = chr(10)
         src = code.rstrip(nl) + nl
-        open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
+        open(os.path.join(td, 'src', 'bench.ksn'), 'w', newline='\n', encoding='utf-8').write(src)
         rc, out = rb.run_ksn_retry(['check'], td)
         if rc < 0:
             return False, f'ksn check がシグナル {-rc} で落ちた: {out.strip()}'
@@ -51,7 +51,7 @@ def run_verification(use_large, want):
     for t in TASKS:
         if want and t['id'] not in want:
             continue
-        ref_path = os.path.join(base_dir, t['id'], 'reference.ksnl')
+        ref_path = os.path.join(base_dir, t['id'], 'reference.ksn')
         if not os.path.exists(ref_path):
             continue
         total += 1
@@ -65,7 +65,7 @@ def run_verification(use_large, want):
     for tid in REFERENCE_ONLY:
         if want and tid not in want:
             continue
-        ref_path = os.path.join(base_dir, tid, 'reference.ksnl')
+        ref_path = os.path.join(base_dir, tid, 'reference.ksn')
         if not os.path.exists(ref_path):
             continue
         total += 1

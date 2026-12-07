@@ -3,7 +3,7 @@
   "name": "Kasane",
   "scopeName": "source.kasane",
   "fileTypes": [
-    "ksnl",
+    "ksn",
     "ksnh"
   ],
   "patterns": [

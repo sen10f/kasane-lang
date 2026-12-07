@@ -169,7 +169,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, tk: &crate::types::TypeCk
         let ck = B { tk, p, caller: d, caller_idx: di };
         let mut found: Vec<(String, usize)> = vec![];
         super::impl_sig::walk(&b.body, &mut |e| {
-            // 候補が同じ名前の定義だけのメソッド (`v.sort()` は `slice.sig` の宣言と `slice.ksnl` の本体の両方の
+            // 候補が同じ名前の定義だけのメソッド (`v.sort()` は `slice.sig` の宣言と `slice.ksn` の本体の両方の
             // `core.slice.sort` に届く) も 1 つに決まる。
             let one = match &e.res {
                 Some(Callee::Def(ci)) => Some(*ci),

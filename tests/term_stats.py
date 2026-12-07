@@ -2,7 +2,7 @@
 """G13 (停止の一部) の段 0 の基準線: 単相化の後の KIR で total と判定される関数の割合と、may_diverge の理由ごとの件数を数える
 (設計_信頼の変換.md 2.13 の「未確認」、手順書 stage1bc-steps.md の 0T3)。使い方: python3 tests/term_stats.py [--update]
 
-対象の群: apps/・examples/ の下で kasane.toml を持つ全パッケージ (`ksn check`) と、E1 の課題の参照解 (bench/tasks/*/reference.ksnl
+対象の群: apps/・examples/ の下で kasane.toml を持つ全パッケージ (`ksn check`) と、E1 の課題の参照解 (bench/tasks/*/reference.ksn
 を課題の試験と一緒に一時パッケージに置いて `ksn check`)。`KSN_TERM_STATS=1` のとき検査器が stderr に出す
 `TERM<TAB>ファイル<TAB>鍵<TAB>total|理由,..` を読み、1 つの関数は群の中で 1 回だけ数える。理由は種類 (`:` の前) でまとめる。
 `--update` で tests/term_baseline.json に書く。`--check` は門 (段 2b の L7 から run_tests.py が呼ぶ): 群ごとの total の割合が
@@ -53,7 +53,7 @@ def run(cwd, group=None):
 def bench():
     found = {}
     for t in TASKS:
-        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksnl')
+        ref = os.path.join(ROOT, 'bench', 'tasks', t['id'], 'reference.ksn')
         if not os.path.isfile(ref):
             continue
         with tempfile.TemporaryDirectory() as tmp:
@@ -61,7 +61,7 @@ def bench():
             src = open(ref, encoding='utf-8').read().rstrip('\n') + '\n'
             if t.get('tests'):
                 src += '\n' + t['tests'].rstrip('\n') + '\n'
-            open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
+            open(os.path.join(td, 'src', 'bench.ksn'), 'w', newline='\n', encoding='utf-8').write(src)
             for (_, k), w in run(td, t['id']).items():
                 found[(t['id'], k)] = w
     return found

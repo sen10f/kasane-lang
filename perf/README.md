@@ -7,7 +7,7 @@ Kasane プログラムの実行時間だけを測る。
 
 | パス | 内容 |
 | --- | --- |
-| `fib/` `loops/` `vecops/` `hashmap/` `strcat/` `structs/` `closure/` | Kasane の計測パッケージ（ワークロードごとに 1 つ）。`src/<名前>.ksnl` と `kasane.toml` / `kasane.lock` |
+| `fib/` `loops/` `vecops/` `hashmap/` `strcat/` `structs/` `closure/` | Kasane の計測パッケージ（ワークロードごとに 1 つ）。`src/<名前>.ksn` と `kasane.toml` / `kasane.lock` |
 | `noop/` | 何もしないパッケージ。起動だけの基準に使う |
 | `c/*.c` | 同じ計算をする C 版。`cc -O2` で作る。入力は `KEY=値` の引数で受け取る |
 | `run_perf.py` | 計測ハーネス |
@@ -109,7 +109,7 @@ n/a の項目はなし（全ワークロードで Cranelift の実行ファイ�
 
 | 計測 | 前 | 後 |
 | --- | ---: | ---: |
-| リポジトリの全 .ksnl / .ksnh 2,428 個の `ksn fmt <dir>` (出力はバイト単位で一致) | 11.05 s | 5.46 s |
+| リポジトリの全 .ksn / .ksnh 2,428 個の `ksn fmt <dir>` (出力はバイト単位で一致) | 11.05 s | 5.46 s |
 | selfhost/lower `ksn check` nocache の lint 段 (5 回の中央値) | 4,123 ms | 3,248 ms |
 | apps/wiki 同 | 903 ms | 705 ms |
 | ui/kasane 同 | 732 ms | 563 ms |
@@ -161,7 +161,7 @@ nocache は `KSN_CHECK_CACHE=0`、cached は 2 回目以降):
 | examples/demo | nocache | 7 → 7 | 42 → 42 |
 | 上の各パッケージ | cached | 1〜8 → 1〜3 | 変わらない (揺れの範囲) |
 
-- selfhost/emit は 1781 行の `emit/inst.ksnl` 1 本が、selfhost/lower は `lower/tyk.ksnh` が残りの時間を決める。
+- selfhost/emit は 1781 行の `emit/inst.ksn` 1 本が、selfhost/lower は `lower/tyk.ksnh` が残りの時間を決める。
 - 確かめ: 新旧の実行体で `ksn check --json` の出力 (stdout・stderr・終了コード) がバイト一致することを、全パッケージ・
   `stage0/tests/data` の各置き場 (全部まとめたものと 8 本ずつの組)・bench の参照解の 396 パッケージで、
   `KSN_CHECK_CACHE=0` と `1` (冷えた・温まった) の 1188 回で確かめた (差 0)。

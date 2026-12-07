@@ -9,7 +9,7 @@ nonnull・dereferenceable・align>1・nounwind・alwaysinline を持たない IR
   既定の --ksn は stage0/target/release/ksn、--hooks-ksn は --ksn と同じ (feature 付きでビルドしたものを渡す)。無ければ
   CARGO_TARGET_DIR=<tmp> cargo build --release --features test-hooks で作る (--build-hooks)。
   --ksn に修正前のバイナリ (feature が無いなら、test-hooks 付きで古い commit を作る) を渡すと、Mythos3 L1 の再現
-  (stage0/tests/data/llvm_attrs/argmem_tuple_ref.ksnl) の差が出ることを確かめられる。--repro-only はそれだけを走らせる。
+  (stage0/tests/data/llvm_attrs/argmem_tuple_ref.ksn) の差が出ることを確かめられる。--repro-only はそれだけを走らせる。
 終了コード: 差があれば 1。ビルドの失敗は両方で同じなら差と見なさない (数だけ出す)。
 """
 import argparse, concurrent.futures as cf, glob, hashlib, os, re, shutil, subprocess, sys, tempfile, time
@@ -28,19 +28,19 @@ def wrap_single(path, dst):
     os.makedirs(os.path.join(dst, 'src'))
     open(os.path.join(dst, 'kasane.toml'), 'w', newline=NL).write(TOML)
     open(os.path.join(dst, 'kasane.lock'), 'w', newline=NL).write('version = 1' + NL)
-    shutil.copyfile(path, os.path.join(dst, 'src', 't.ksnl'))
+    shutil.copyfile(path, os.path.join(dst, 'src', 't.ksn'))
 
 
 def collect(work, groups, gen_n, seed, limit):
     jobs = []
     if 'linear_ok' in groups:
-        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/linear_ok/*.ksnl'))):
+        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/linear_ok/*.ksn'))):
             d = os.path.join(work, 'linear_ok', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('linear_ok/' + os.path.basename(p), d))
     if 'check_ok' in groups:
-        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/check_ok/*.ksnl'))):
+        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/check_ok/*.ksn'))):
             d = os.path.join(work, 'check_ok', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('check_ok/' + os.path.basename(p), d))
     if 'llvm_attrs' in groups:
-        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/llvm_attrs/*.ksnl'))):
+        for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/llvm_attrs/*.ksn'))):
             d = os.path.join(work, 'llvm_attrs', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('llvm_attrs/' + os.path.basename(p), d))
     for g in ('examples', 'perf'):
         if g in groups:
