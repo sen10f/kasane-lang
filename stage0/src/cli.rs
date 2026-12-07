@@ -2126,6 +2126,8 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
             crate::vm::tick("full_check_end");
             crate::kir_lower::dump_hidden(prog.as_ref(), &user);
             crate::kir_term::stats_hidden(prog.as_ref(), &user);
+            crate::kir_term::depth_stats_hidden(prog.as_ref(), &user, l.pkg.entry().as_deref());
+            crate::kir_term::mem_stats_hidden(prog.as_ref(), &user);
             let d3 = crate::rule1b::rule_on("d3");
             let pre_fatal = rep.items.iter().any(|i| i.fatal && i.code != "E0020");
             if native && !d3 {
@@ -6471,7 +6473,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(true, release, false, tgt).is_none()) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit-llvm`: {}", e);
@@ -6508,7 +6510,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(true, release, false, tgt).is_none()) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit obj`: {}", e);
@@ -6750,7 +6752,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
 /// 下ろせない関数が 1 つでもあれば、理由を `Err` で返す (呼び出し側が既定の経路へ退避する)。
 fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String]) -> Result<(), String> {
     let lo = crate::kir_lower::lower_program(prog, user, Some(entry));
-    match llvm_exe(lo, entry, exe, if release { "-O3" } else { "-O1" }, tg, nat) {
+    match llvm_exe(lo, entry, exe, release, tg, nat) {
         Ok(()) => Ok(()),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, entry, if release { Some(20) } else { None })),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6774,7 +6776,7 @@ fn build_llvm_test(root: &Path, prog: &Program, user: &[usize], ti: usize, nat: 
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let exe = dir.join(format!("{}_{}{}", ti, test_stem(&d.name), if cfg!(windows) { ".exe" } else { "" }));
     let _ = fs::remove_file(&exe);
-    match llvm_exe(lo, &d.name, &exe, "-O1", Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat) {
+    match llvm_exe(lo, &d.name, &exe, false, Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat) {
         Ok(()) => Ok(exe),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, &d.name, None)),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6796,7 +6798,7 @@ enum BuildFail {
 /// 下ろし済みの `lo` から、入口 `entry` の実行ファイル `exe` を作る。入口が下ろせれば `Ok(())` を返す。
 /// 入口が下ろせなければ、`lo.unsupported` にある下ろせない関数の理由を全件 `Err` で返す
 /// (呼び出し側でファイル・行を付けて出力する)。
-fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, opt: &str, tg: Tgt, nat: &[String]) -> Result<(), BuildFail> {
+fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String]) -> Result<(), BuildFail> {
     if lo.module.find(entry).is_none() {
         return Err(BuildFail::Unsupported(lo.unsupported.clone()));
     }
@@ -6816,8 +6818,9 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, opt: &str, t
     }
     let refs: Vec<&str> = roots.iter().map(|s| s.as_str()).collect();
     let m = lo.module.reachable_from(&refs);
-    let ll = crate::kir_llvm::emit_program(&m, entry, tg.ir).map_err(|e| BuildFail::Tool(e))?;
-    clang_ll(&ll, exe, opt, tg.clang, nat).map_err(|e| BuildFail::Tool(e))
+    // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
+    let ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    clang_ll(&ll, exe, if release { "-O3" } else { "-O1" }, tg.clang, nat).map_err(|e| BuildFail::Tool(e))
 }
 
 /// `lo.unsupported` の `(関数FQN, 理由)` を、プログラムの定義からファイル・行を付けて

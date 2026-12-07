@@ -5488,8 +5488,31 @@ end t.say
     assert_eq!(row("t.rec").as_deref(), Some("recursion"), "{}", err);
     assert_eq!(row("t.calls_down").as_deref(), Some("via-loop"), "{}", err);
     assert!(row("t.say").is_some_and(|w| w.split(',').any(|x| x.starts_with("wait:") || x.starts_with("via-wait"))), "{}", err);
+    // 段 3 の照合 (TERMV): 最終の KIR (kir_opt の後、文面から読み直したもの) の判定も total かどうかで前段と一致する。
+    let v: Vec<Vec<&str>> = err.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|r| r.len() == 5 && r[0] == "TERMV").collect();
+    assert!(v.iter().any(|r| r[2] == "t.sum") && v.iter().any(|r| r[2] == "t.calls_down"), "{}", err);
+    for r in &v {
+        assert_eq!(r[3] == "total", r[4] == "total", "{:?}\n{}", r, err);
+    }
     let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     assert!(!text(&o.stderr).contains("TERM\t"), "{}", text(&o.stderr));
+}
+
+/// 段 3 の照合 (TERMV) を examples/threads に当てると、最終の KIR が作れて (kir_opt が公理の補助の本体を変えたり、
+/// panic・効果の広い呼び先を展開したりして検査で落ちない)、関数ごとの total の判定が前段と一致する。
+#[test]
+fn term_verify_agrees_on_threads_example() {
+    let dir = scratch::Scratch::at(format!("ksn_test_{}_termv_threads", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    copy_tree(&root().join("examples").join("threads"), &dir);
+    let o = run_with_env(&["check"], &dir, &[("KSN_TERM_STATS", "1"), ("KSN_CHECK_CACHE", "0")]);
+    let err = text(&o.stderr);
+    let v: Vec<Vec<&str>> = err.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|r| r.len() == 5 && r[0] == "TERMV").collect();
+    assert!(!v.is_empty(), "{}", err);
+    for r in &v {
+        assert!(!r[4].starts_with("error:"), "{:?}", r);
+        assert_eq!(r[3] == "total", r[4] == "total", "{:?}", r);
+    }
 }
 
 fn copy_tree(src: &Path, dst: &Path) {

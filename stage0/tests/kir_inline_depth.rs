@@ -22,7 +22,11 @@ fn src(k: u64) -> String {
     )
 }
 
-/// 4 つ (木走査・VM・debug / release のネイティブ) で走らせ、(終了コード, 標準出力, 標準エラー) を揃えて返す。
+/// ネイティブのビルドの組: debug (純粋域の振り分けを -O1 で)、信頼の release (振り分けなし)、
+/// `--untrusted-toolchain` の release (振り分けを -O3 で)。
+const BUILDS: [&[&str]; 3] = [&[], &["--release", "--allow-bundle"], &["--release", "--allow-bundle", "--untrusted-toolchain"]];
+
+/// 木走査・VM・ネイティブ (`BUILDS`) で走らせ、(終了コード, 標準出力, 標準エラー) を揃えて返す。
 fn run_everywhere(name: &str, k: u64) -> (Option<i32>, String, String) {
     let t = Tmp::new(name, &src(k));
     let tree = run(&["run", "--engine=tree"], &t.0);
@@ -30,19 +34,17 @@ fn run_everywhere(name: &str, k: u64) -> (Option<i32>, String, String) {
     let want = (tree.status.code(), text(&tree.stdout), text(&tree.stderr));
     assert_eq!((vm.status.code(), text(&vm.stdout), text(&vm.stderr)), want, "{}: vm", name);
     if clang_available() && !cfg!(windows) {
-        for release in [false, true] {
+        for flags in BUILDS {
+            let release = !flags.is_empty();
             let mut c = Command::new(exe());
-            c.args(["build", "--backend", "llvm"]).current_dir(&t.0);
-            if release {
-                c.args(["--release", "--allow-bundle"]);
-            }
+            c.args(["build", "--backend", "llvm"]).args(flags).current_dir(&t.0);
             let o = c.output().unwrap();
             let out = text(&o.stdout) + &text(&o.stderr);
             assert_native_or_reasoned_skip(&out);
             let p = t.0.join("target").join(if release { "release" } else { "debug" }).join("t");
             let p = native_or_launcher(p, &out);
             let r = Command::new(&p).output().unwrap();
-            assert_eq!((r.status.code(), text(&r.stdout), text(&r.stderr)), want, "{}: native (release={})", name, release);
+            assert_eq!((r.status.code(), text(&r.stdout), text(&r.stderr)), want, "{}: native ({:?})", name, flags);
         }
     }
     want
@@ -72,6 +74,29 @@ fn the_printing_chain_is_in_the_dispatched_region() {
     assert!(ll.contains("@\"k.t.c1.slow\"") && ll.contains("@\"k.t.c1.w\""), "t.c1 should be dispatched");
 }
 
+/// 信頼しないビルドの release (`--untrusted-toolchain`) は、debug と同じく純粋域の振り分けを使う。
+#[test]
+fn the_untrusted_release_keeps_the_dispatched_region() {
+    let t = Tmp::new("depth_chain_ir_untrusted", &src(5));
+    let o = run(&["build", "--release", "--untrusted-toolchain", "--emit-llvm", "out.ll"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let ll = std::fs::read_to_string(t.0.join("out.ll")).unwrap();
+    assert!(ll.contains("@\"k.t.c1.slow\"") && ll.contains("@\"k.t.c1.w\""), "t.c1 should be dispatched");
+}
+
+/// 信頼のビルド (`--release`、wasm でない、`--untrusted-toolchain` なし) は純粋域の省略を使わず、深さの検査を全関数に残す
+/// (段 3・SOUND-9)。`.w`/`.slow` の複製が 1 つも無い。
+#[test]
+fn the_trusted_build_has_no_dispatched_region() {
+    let t = Tmp::new("depth_chain_ir_trusted", &src(5));
+    let o = run(&["build", "--release", "--emit-llvm", "out.ll"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let ll = std::fs::read_to_string(t.0.join("out.ll")).unwrap();
+    assert!(!ll.contains(".slow\"") && !ll.contains(".w\""), "trusted build should not dispatch");
+    let body = ll.split("\ndefine ").find(|d| d.lines().next().is_some_and(|h| h.contains("@\"k.t.c1\"("))).expect("t.c1 is defined");
+    assert!(body.contains("@ksn.depth"), "t.c1 should keep the depth check: {}", body);
+}
+
 /// 鎖の関数が 2 MB の局所の配列を持つとき、残りの検査は鎖の枠の上限を見て遅い道へ回る。
 /// スレッドの再帰が底に近づいても、ネイティブは SIGSEGV (終了コードなし) ではなく `stack overflow` (102) で止まる。
 #[test]
@@ -85,18 +110,16 @@ fn t.down(n: u64, seed: u8) -> u64 uses [] panics may\n    let mut chunk = [seed
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            t.down(5000u64, 1u8)\n        },\n    )\n    let h = match spawned {\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("depth_chain_huge", source);
     let mut n = 0;
-    for release in [false, true] {
+    for flags in BUILDS {
+        let release = !flags.is_empty();
         let mut c = Command::new(exe());
-        c.args(["build", "--backend", "llvm"]).current_dir(&t.0);
-        if release {
-            c.args(["--release", "--allow-bundle"]);
-        }
+        c.args(["build", "--backend", "llvm"]).args(flags).current_dir(&t.0);
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
         assert_native_or_reasoned_skip(&out);
         let p = native_or_launcher(t.0.join("target").join(if release { "release" } else { "debug" }).join("t"), &out);
         let r = Command::new(&p).output().unwrap();
-        assert_eq!((r.status.code(), text(&r.stderr)), (Some(102), "stack overflow\n".to_string()), "release={}", release);
+        assert_eq!((r.status.code(), text(&r.stderr)), (Some(102), "stack overflow\n".to_string()), "{:?}", flags);
         n += 1;
     }
     assert!(n > 0);

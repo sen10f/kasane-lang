@@ -509,6 +509,8 @@ struct Ctx {
     pure_h: HashMap<String, (u64, u64)>,
     /// 呼び出しの輪に入る関数 → 輪の番号。輪の中の呼び出しは、深さを隠れた引数 (`.d` の複製) で渡す。
     dscc: HashMap<String, usize>,
+    /// 深さの記録を省く基本メソッドのインスタンス (`bare_base_insts`)。
+    bare_base: HashSet<String>,
     decls: BTreeSet<String>,
     globals: String,
     math: BTreeSet<Math>,
@@ -741,15 +743,17 @@ pub fn host_target() -> Option<Target> {
 /// `entry` を入口とする実行可能な LLVM IR を作る。KIR の検査に通らない・入口が扱えない形は理由つきの `Err`。
 /// `target` が `None` なら triple と datalayout を書かない (`ksn kir --llvm` の従来の出力)。
 pub fn emit(m: &Module, entry: &str) -> R<String> {
-    emit_with(m, entry, false, None)
+    emit_with(m, entry, false, None, false)
 }
 
 /// `main` から始まるプログラム全体の実行ファイルの LLVM IR。入口は引数なしの関数 (`()` か `Result<T, E>` を返す) を呼び、
 /// `Err(e)` なら stderr に `Error: <e の Debug 表示>` と改行を出して終了コード 1、それ以外は 0 で終わる (設計_KIR.md 12.3)。
 /// `E` の表示は、KIR の関数 `ksn.entry.debug` (降格が作る) を呼ぶ。
 /// `target` の triple と datalayout を書く。対象が x86_64 以外なら、構造体の値渡し・値返しの extern は未対応として `Err` を返す。
-pub fn emit_program(m: &Module, entry: &str, target: Option<Target>) -> R<String> {
-    emit_with(m, entry, true, target)
+/// `trusted` (信頼のビルド、`cli::untrusted_reason` が `None` の組) なら、純粋域の深さの検査の省略 (`.w`/`.slow` の複製) を使わず、
+/// 深さの検査を全関数に残す (設計_信頼の変換.md 3.3・SOUND-9: 省略の根拠の見積もりは検査器の外の推論なので、信頼の連鎖に入れない)。
+pub fn emit_program(m: &Module, entry: &str, target: Option<Target>, trusted: bool) -> R<String> {
+    emit_with(m, entry, true, target, trusted)
 }
 
 /// `extern` 関数の宣言のパラメータと戻り値の型 (構造体は C の呼び出し規約の形、`kir_cabi`)。
@@ -777,8 +781,8 @@ fn c_decl_sig(arch: crate::kir_cabi::Arch, aggs: &[AggDef], f: &Func) -> R<(Vec<
     Ok((ps, rt))
 }
 
-fn emit_with(m: &Module, entry: &str, program: bool, target: Option<Target>) -> R<String> {
-    let ir = emit_with_attrs(m, entry, program, target)?;
+fn emit_with(m: &Module, entry: &str, program: bool, target: Option<Target>, trusted: bool) -> R<String> {
+    let ir = emit_with_attrs(m, entry, program, target, trusted)?;
     // 試験用 (差分試験): 最適化への約束 (属性) をすべて外した IR にする。配布の release では効かない。
     if cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var_os("KSN_LLVM_NO_ATTRS").is_some() {
         return Ok(strip_attrs(&ir));
@@ -807,7 +811,7 @@ fn strip_attrs(ir: &str) -> String {
         + "\n"
 }
 
-fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target>) -> R<String> {
+fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target>, trusted: bool) -> R<String> {
     let errs = verify_module(m);
     if let Some((k, e)) = errs.first() {
         return Err(format!("KIR の検査に通らない ({}): {}", k, e));
@@ -860,9 +864,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     } else {
         crate::kir_cabi::Arch::X86_64
     };
-    let pure_h0 = pure_region(m, entry);
+    let bare_base = bare_base_insts(m);
+    let pure_h0 = if trusted { HashMap::new() } else { pure_region(m, entry, &bare_base) };
     let dscc0 = depth_sccs(m, &pure_h0);
-    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope) };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, bare_base, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope) };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -1533,9 +1538,34 @@ fn kasane_base_inst(key: &str) -> bool {
     key.starts_with("alloc.string.String.") || key.starts_with("alloc.vec.Vec.")
 }
 
+/// 深さの記録を省いてよい基本メソッドのインスタンス: 基本メソッドどうしの直接の呼び出しで輪に入らない (輪に届かない) もの。
+/// 名前だけで「再帰しない」と読まず、呼び出しの図で確かめる。残る輪は必ず検査のある関数を通るので、深さの上限を抜けられない。
+fn bare_base_insts(m: &Module) -> HashSet<String> {
+    let base: HashSet<&str> = m.funcs.iter().filter(|f| kasane_base_inst(&f.key)).map(|f| f.key.as_str()).collect();
+    let edges: Vec<(&str, Vec<&str>)> = m.funcs.iter().filter(|f| base.contains(f.key.as_str())).map(|f| {
+        let cs = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| match &i.op {
+            Op::Call { callee, .. } if base.contains(callee.as_str()) => Some(callee.as_str()),
+            _ => None,
+        }).collect();
+        (f.key.as_str(), cs)
+    }).collect();
+    let mut ok: HashSet<String> = HashSet::new();
+    loop {
+        let before = ok.len();
+        for (k, cs) in &edges {
+            if !ok.contains(*k) && cs.iter().all(|c| ok.contains(*c)) {
+                ok.insert(k.to_string());
+            }
+        }
+        if ok.len() == before {
+            return ok;
+        }
+    }
+}
+
 /// 呼び出しの輪に入らず、輪に入る関数・FFI・関数のアドレスも使わない関数 (純粋域) → 自分を含む鎖の高さ。
 /// 入口・wasm の公開関数・`ksn.` の補助・`extern`・`fnptr` の対象は含めない。
-fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
+fn pure_region(m: &Module, entry: &str, bare: &HashSet<String>) -> HashMap<String, (u64, u64)> {
     // 1 つの関数の枠の上限 (バイト): 値 (SSA・ブロック引数・引数) の大きさの総和 + 静的な確保 + 余裕。
     // 値がすべてスタックに溢れても、確保がすべて別々でも、これを超えない (レジスタに載れば実際はもっと小さい)。
     fn frame_of(m: &Module, f: &Func) -> u64 {
@@ -1571,7 +1601,7 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
         }
     }
     // 状態: 0 = 未訪問、1 = 訪問中、2 = 済み。高さ None = 純粋でない。
-    fn go(m: &Module, idx: &HashMap<&str, usize>, taken: &BTreeSet<&str>, entry: &str, k: usize, st: &mut Vec<u8>, h: &mut Vec<Option<(u64, u64)>>) -> Option<(u64, u64)> {
+    fn go(m: &Module, idx: &HashMap<&str, usize>, taken: &BTreeSet<&str>, bare: &HashSet<String>, entry: &str, k: usize, st: &mut Vec<u8>, h: &mut Vec<Option<(u64, u64)>>) -> Option<(u64, u64)> {
         if st[k] == 2 {
             return h[k];
         }
@@ -1600,11 +1630,11 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
                             if cf.link.is_some() {
                                 continue;
                             }
-                            if kasane_base_inst(&cf.key) {
+                            if bare.contains(&cf.key) {
                                 ff = ff.max(frame_of(m, cf));
                                 continue;
                             }
-                            match go(m, idx, taken, entry, c, st, h) {
+                            match go(m, idx, taken, bare, entry, c, st, h) {
                                 Some((x, y)) => {
                                     hh = hh.max(x);
                                     ff = ff.max(y);
@@ -1628,86 +1658,23 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
     let mut st = vec![0u8; n];
     let mut h: Vec<Option<(u64, u64)>> = vec![None; n];
     for k in 0..n {
-        go(m, &idx, &taken, entry, k, &mut st, &mut h);
+        go(m, &idx, &taken, bare, entry, k, &mut st, &mut h);
     }
     m.funcs.iter().enumerate().filter_map(|(k, f)| h[k].map(|x| (f.key.clone(), x))).collect()
 }
 
 /// 呼び出しの輪 (自己再帰・相互再帰) に入る、深さを引数で渡せる関数 → 輪の番号 (Tarjan。輪は候補どうしの辺だけで数える)。
 fn depth_sccs(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<String, usize> {
-    let n = m.funcs.len();
-    let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let cand: Vec<bool> = m.funcs.iter().map(|f| f.link.is_none() && !f.key.starts_with("ksn.") && wasm_export_name(&f.key).is_none() && !kasane_base_inst(&f.key) && !pure_h.contains_key(&f.key)).collect();
-    let mut adj: Vec<Vec<usize>> = vec![vec![]; n];
-    for (k, f) in m.funcs.iter().enumerate() {
-        if !cand[k] {
-            continue;
-        }
-        for b in &f.blocks {
-            for i in &b.insts {
-                if let Op::Call { callee, .. } = &i.op {
-                    if let Some(&c) = idx.get(callee.as_str()) {
-                        if cand[c] && !adj[k].contains(&c) {
-                            adj[k].push(c);
-                        }
-                    }
-                }
-            }
+    let mut adj = crate::kverify::callgraph::calls(m);
+    for (k, cs) in adj.iter_mut().enumerate() {
+        if cand[k] {
+            cs.retain(|&c| cand[c]);
+        } else {
+            cs.clear();
         }
     }
-    let (mut index, mut low, mut on) = (vec![usize::MAX; n], vec![0usize; n], vec![false; n]);
-    let (mut stack, mut counter, mut comp, mut ncomp) = (vec![], 0usize, vec![usize::MAX; n], 0usize);
-    let mut out = HashMap::new();
-    for root in 0..n {
-        if !cand[root] || index[root] != usize::MAX {
-            continue;
-        }
-        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
-        index[root] = counter;
-        low[root] = counter;
-        counter += 1;
-        stack.push(root);
-        on[root] = true;
-        while let Some(&(v, e)) = work.last() {
-            if e < adj[v].len() {
-                work.last_mut().unwrap().1 += 1;
-                let w = adj[v][e];
-                if index[w] == usize::MAX {
-                    index[w] = counter;
-                    low[w] = counter;
-                    counter += 1;
-                    stack.push(w);
-                    on[w] = true;
-                    work.push((w, 0));
-                } else if on[w] {
-                    low[v] = low[v].min(index[w]);
-                }
-            } else {
-                work.pop();
-                if let Some(&(u, _)) = work.last() {
-                    low[u] = low[u].min(low[v]);
-                }
-                if low[v] == index[v] {
-                    let mut members = vec![];
-                    while let Some(w) = stack.pop() {
-                        on[w] = false;
-                        comp[w] = ncomp;
-                        members.push(w);
-                        if w == v {
-                            break;
-                        }
-                    }
-                    if members.len() > 1 || adj[v].contains(&v) {
-                        for w in members {
-                            out.insert(m.funcs[w].key.clone(), ncomp);
-                        }
-                    }
-                    ncomp += 1;
-                }
-            }
-        }
-    }
-    out
+    crate::kverify::callgraph::cycles(&adj).into_iter().zip(&m.funcs).filter_map(|(c, f)| c.map(|c| (f.key.clone(), c))).collect()
 }
 
 /// IR が C の実行時補助を要するか。
@@ -3805,7 +3772,7 @@ impl<'a> Fe<'a> {
         let mut hoisted = String::new();
         // Kasane の基本メソッドの単相インスタンス (下の先頭と戻りで深さの記録を省く)。
         let pure_f = self.cx.pure_h.contains_key(&f.key);
-        let bare = kasane_base_inst(&f.key) || (pure_f && !self.slow);
+        let bare = self.cx.bare_base.contains(&f.key) || (pure_f && !self.slow);
         self.bare_fn = bare;
         let mut texts: Vec<String> = vec![String::new(); f.blocks.len()];
         for (k, b) in f.blocks.iter().enumerate() {
@@ -3895,9 +3862,9 @@ impl<'a> Fe<'a> {
         let memattr = facts.attrs();
         // `null-pointer-is-valid`: `core.ptr.read(null)` などの null 参照を、最適化で消える未定義動作にせず、実際の fault (SIGSEGV) にする。
         // Kasane で書いた基本メソッド (`alloc/vec.ksnl` / `alloc/string.ksnl` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
-        // 再帰せず、呼び先も有界なので、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
+        // 基本メソッドどうしの輪に入らないこと (`bare_base_insts`) を確かめたものは、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
         // (組み込みは呼び出しなしで展開されていたので、深さの記録の分だけ遅くなるのを防ぐ。深さの上限の検査は呼び出し側が行う)。
-        let inline = if kasane_base_inst(&f.key) { "alwaysinline " } else { "" };
+        let inline = if self.cx.bare_base.contains(&f.key) { "alwaysinline " } else { "" };
         // `.slow` 複製は深さの上限付近でしか呼ばれない: コンパイル時間を減らすため cold/min サイズにし、インライン展開もしない。
         let slow_attrs = if self.slow { "cold minsize optsize noinline " } else { "" };
         // wasm32 で公開する関数は外部リンケージの `define` にして、`wasm-export-name` で export の名前を決める (WASM ABI)。
@@ -3991,6 +3958,24 @@ mod tests {
         let text = "kir 1\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=ref<i32>\n  b0(%0: ref<i32>):\n    ret %0\nend t.r\n";
         let m = crate::kir::parse_module(text).expect("parse");
         assert!(emit(&m, "t.r").unwrap_err().contains("入口では扱えない"));
+    }
+
+    /// 基本メソッドの深さの記録の省略は名前だけで決めない: 基本メソッドどうしの輪に入る (届く) インスタンスは検査を残す。
+    #[test]
+    fn base_methods_on_a_cycle_keep_the_depth_check() {
+        let f = |k: &str, body: &str| format!("fn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n{body}end {k}\n\n");
+        let call = |k: &str| format!("    %0: i64 = call {k}()\n    ret %0\n");
+        let text = format!(
+            "kir 1\n\n{}{}{}{}",
+            f("alloc.vec.Vec.a", &call("alloc.vec.Vec.b")),
+            f("alloc.vec.Vec.b", &call("alloc.vec.Vec.a")),
+            f("alloc.vec.Vec.c", &call("alloc.vec.Vec.a")),
+            f("alloc.vec.Vec.leaf", "    %0: i64 = const.i64 0\n    ret %0\n"),
+        );
+        let m = crate::kir::parse_module(&text).expect("parse");
+        let ok = bare_base_insts(&m);
+        assert!(ok.contains("alloc.vec.Vec.leaf"), "{ok:?}");
+        assert!(!ok.contains("alloc.vec.Vec.a") && !ok.contains("alloc.vec.Vec.b") && !ok.contains("alloc.vec.Vec.c"), "{ok:?}");
     }
 }
 

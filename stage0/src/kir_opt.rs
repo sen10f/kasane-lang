@@ -355,12 +355,13 @@ const INLINE_INST_LIMIT: usize = 12;
 fn inline_small(m: &Module) -> Result<Module, String> {
     after(m, |m| {
         let mut m = m.clone();
-        let recursive = recursive_keys(&m);
+        let recursive = crate::kverify::callgraph::recursive_keys(&m);
         let candidates: HashSet<String> = m
             .funcs
             .iter()
-            // `extern` (link を持つ) は本体が仮の `unreachable` なので展開しない。
-            .filter(|f| f.link.is_none() && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.chan.rt.") && !f.key.starts_with("ksn.time.") && !f.key.starts_with("ksn.atm.") && !f.key.starts_with("ksn.mt.") && !recursive.contains(f.key.as_str()) && inst_count(f) <= INLINE_INST_LIMIT)
+            // `extern` (link を持つ) は本体が仮の `unreachable` なので展開しない。dyn の振り分け (`dyn.call.*`・`dyn.drop`) は
+            // 停止の判定 (kverify::term の規則 3) が呼び出しの名前で間接と数えるので、展開して形を消さない。
+            .filter(|f| f.link.is_none() && !f.key.starts_with("dyn.") && !f.key.starts_with("ksn.thr.") && !f.key.starts_with("ksn.chan.rt.") && !f.key.starts_with("ksn.time.") && !f.key.starts_with("ksn.atm.") && !f.key.starts_with("ksn.mt.") && !recursive.contains(f.key.as_str()) && inst_count(f) <= INLINE_INST_LIMIT)
             .map(|f| f.key.clone())
             .collect();
         let mut changed = true;
@@ -401,42 +402,6 @@ fn inst_count(f: &Func) -> usize {
     f.blocks.iter().map(|b| b.insts.len()).sum()
 }
 
-/// 再帰（直接・間接）を持つ関数の鍵の集合。
-pub(crate) fn recursive_keys(m: &Module) -> HashSet<String> {
-    let mut rec: HashSet<String> = HashSet::new();
-    let adj: HashMap<&str, Vec<&str>> = m
-        .funcs
-        .iter()
-        .map(|f| {
-            let mut callees = vec![];
-            for b in &f.blocks {
-                for i in &b.insts {
-                    if let Op::Call { callee, .. } = &i.op {
-                        callees.push(callee.as_str());
-                    }
-                }
-            }
-            (f.key.as_str(), callees)
-        })
-        .collect();
-    for k in adj.keys() {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut todo = vec![*k];
-        while let Some(x) = todo.pop() {
-            if !seen.insert(x) {
-                continue;
-            }
-            for &c in adj.get(x).unwrap_or(&vec![]) {
-                if c == *k {
-                    rec.insert(k.to_string());
-                }
-                todo.push(c);
-            }
-        }
-    }
-    rec
-}
-
 /// 呼び出し命令（ブロック `bidx` の `ii` 番目）を callee の本体で展開する。
 /// `caller` は展開先の関数。`callee` は展開元（コピーされる）。
 fn inline_call_block(
@@ -449,6 +414,11 @@ fn inline_call_block(
     let Op::Call { callee: _key, args } = &inst.op else {
         return Err("call ではない".to_string());
     };
+    // 呼び元より広い panic・効果の本体を開くと、呼び先にあった命令が呼び元の検査 (verify) に掛かる
+    // (公理の前提や生成の補助として呼べても、本体の panic・realloc などは呼び元の宣言の外)。
+    if (callee.may_panic && !caller.may_panic) || callee.uses.iter().any(|u| !caller.uses.contains(u)) {
+        return Err("panic・効果の宣言が呼び元より広い呼び先は展開しない".to_string());
+    }
     let dst = inst.dst;
     let ret_ty = inst.ty;
     let args = args.clone();
@@ -566,7 +536,14 @@ fn after<T>(m: &Module, f: impl FnOnce(&Module) -> T, name: &str) -> Result<Modu
 where
     T: Into<Module>,
 {
-    let m = f(m).into();
+    let orig = m;
+    let mut m: Module = f(m).into();
+    // 公理の表の行 (origin = rt) は本体の hash で照らすので、どのパスでも本体を変えない (呼び元への展開は構わない)。
+    for g in m.funcs.iter_mut().filter(|g| g.origin == kir::Origin::Rt && crate::kir_axioms::lookup(&g.key).is_some()) {
+        if let Some(o) = orig.funcs.iter().find(|o| o.key == g.key) {
+            *g = o.clone();
+        }
+    }
     let errs = kir::verify_module(&m);
     if errs.is_empty() {
         Ok(m)
@@ -1098,6 +1075,32 @@ mod tests {
         // 呼び出しは除去される
         assert!(!f.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Call { .. }))));
         assert!(verify_module(&out).is_empty(), "{:?}", verify_module(&out));
+    }
+
+    /// panics may の呼び先は panics never の呼び元に展開しない (std.net の async の poll で検査が落ちていた)。
+    #[test]
+    fn inline_keeps_may_panic_callee_out_of_never_caller() {
+        let blk = |op: Op| vec![Block { params: vec![(0, Ty::I64)], insts: vec![Inst { dst: 1, ty: Ty::I64, op }], term: Term::Ret(1) }];
+        let f = |key: &str, may_panic: bool, op: Op| Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic, stack: None, link: None, origin: crate::kir::Origin::User, ret: Ty::I64, blocks: blk(op) };
+        let m = Module {
+            // const の初期化の関数は panics never から呼べる (検査の例外) が、本体の panic は呼び元に開けない。
+            funcs: vec![
+                f("ksn.const.t.K", true, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: 0, b: 0 }),
+                f("t.never", false, Op::Call { callee: "ksn.const.t.K".into(), args: vec![0] }),
+            ],
+            ..Default::default()
+        };
+        let out = inline_small(&m).unwrap();
+        let g = out.funcs.iter().find(|f| f.key == "t.never").unwrap();
+        assert!(g.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Call { .. }))));
+        // dyn の振り分けの補助も展開しない (停止の判定が呼び出しの名前で間接と数える)。
+        let m = Module {
+            funcs: vec![f("dyn.call.t.R.go", false, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: 0, b: 0 }), f("t.user", false, Op::Call { callee: "dyn.call.t.R.go".into(), args: vec![0] })],
+            ..Default::default()
+        };
+        let out = inline_small(&m).unwrap();
+        let g = out.funcs.iter().find(|f| f.key == "t.user").unwrap();
+        assert!(g.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Call { .. }))));
     }
 
     #[test]
