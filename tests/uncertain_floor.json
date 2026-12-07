@@ -3,8 +3,5 @@
   "apps": {},
   "ui": {},
   "selfhost": {},
-  "examples": {
-    "extern": 3,
-    "functions": 3
-  }
+  "examples": {}
 }

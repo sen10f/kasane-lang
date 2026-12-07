@@ -442,7 +442,7 @@ end tutorial_bindgen.area
 
 `extern` はモジュール内部からしか見えないため `raw_` 接頭辞をつけ、`pub fn` ラッパー（`unsafe "bindgen" "..."` で包む）で外部から呼べるようにします。`#define` の整数定数は最小の整数型の `const` に、列挙体は各要素を `const` に、構造体は `layout c` に、関数ポインタは `fn(..) -> ..` になります。ビットフィールド・`union`・可変長引数・`static`/`inline` 関数などは飛ばされ、理由が冒頭コメントに残されます。
 
-生成後に `main` を同じモジュールに追記し、`[unsafe] modules` にパッケージ名（= prefix）を入れます。
+生成後に `main` を同じモジュールに追記し、`[unsafe] modules` にパッケージ名（= prefix）を入れます。bindgen は C の関数の効果を知らないので `extern` に効果の欄を書きません。各 `extern` の戻り値の型と `link` の間に、その C の関数が使う効果の葉と panic を書きます（`-> f64 uses [] panics never link "demo:area"`。欄が無いと E4034）。
 
 ### 実行
 
