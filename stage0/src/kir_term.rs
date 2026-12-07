@@ -76,7 +76,7 @@ const NOWAIT: &[&str] = &[
 /// `wait:<操作>`・`suspend`・`missing:<呼び先>`、呼び先から移った理由は `via-<理由の種類>`。
 pub fn judge(m: &Module) -> HashMap<String, Vec<String>> {
     let byk: HashMap<&str, &Func> = m.funcs.iter().map(|f| (f.key.as_str(), f)).collect();
-    let rec = crate::kir_opt::recursive_keys(m);
+    let rec = crate::kverify::callgraph::recursive_keys(m);
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut edges: HashMap<&str, Vec<&str>> = HashMap::new();
     for f in &m.funcs {

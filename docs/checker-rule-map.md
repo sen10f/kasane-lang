@@ -66,4 +66,6 @@
 
 `kir_borrowck.rs` (`check`・`check_func`) が E3002 E3003 E3010 E3030 を KIR の上で判断する。`Outcome::Unknown` のときは判断しない。
 
+段 3 の検算器の部品は `kverify/` に置く (`crate::kir` だけに依存し、下ろし・型推論・TAST を参照しない)。`kverify/callgraph.rs` (`calls`・`cycles`・`recursive_keys`) は KIR の呼び出しの木と輪 (Tarjan の強連結成分) で、インライン化の再帰の判定 (`kir_opt.rs`)、深さを引数で渡す輪 (`kir_llvm.rs::depth_sccs`。候補の部分グラフの絞り込みは呼び側)、停止の判定の recursion (`kir_term.rs::judge`) が共有する (G12・G13)。診断の符号は出さない。
+
 `kir.rs::verify_module` (下ろしの終わりと最適化の各パスの後) は効果と panic の包含も見る。診断の符号は出さず、落ちた関数は理由つきで退避する。免除は名前の前置きでなく表引きで決める (F3d): 公理の表 (`kir_axioms.rs`) の鍵の `origin = rt` の関数は行 (署名・本体の hash・uses・panic) と照らし、呼び出し元では行の前提の印 (panic、`ksn.chan.grow` の uses) だけを免除する。生成の補助の表 (`Module::gen`) の関数は、本体の効果を命令 `eff.note` の和と照らし、それを呼ぶ関数では包含を見ない。`eff.note` はそれを含む関数の uses と panics に含まれなければならない。名前の免除は `ksn.const.`・`ksn.static.` (CONST_FN・STATIC_FN) だけが残る (`spec/tools/check_all.py` の 7 が grep で見る)。

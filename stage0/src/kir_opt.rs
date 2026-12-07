@@ -355,7 +355,7 @@ const INLINE_INST_LIMIT: usize = 12;
 fn inline_small(m: &Module) -> Result<Module, String> {
     after(m, |m| {
         let mut m = m.clone();
-        let recursive = recursive_keys(&m);
+        let recursive = crate::kverify::callgraph::recursive_keys(&m);
         let candidates: HashSet<String> = m
             .funcs
             .iter()
@@ -399,42 +399,6 @@ fn inline_small(m: &Module) -> Result<Module, String> {
 /// 関数の命令数（終端命令を除く）。
 fn inst_count(f: &Func) -> usize {
     f.blocks.iter().map(|b| b.insts.len()).sum()
-}
-
-/// 再帰（直接・間接）を持つ関数の鍵の集合。
-pub(crate) fn recursive_keys(m: &Module) -> HashSet<String> {
-    let mut rec: HashSet<String> = HashSet::new();
-    let adj: HashMap<&str, Vec<&str>> = m
-        .funcs
-        .iter()
-        .map(|f| {
-            let mut callees = vec![];
-            for b in &f.blocks {
-                for i in &b.insts {
-                    if let Op::Call { callee, .. } = &i.op {
-                        callees.push(callee.as_str());
-                    }
-                }
-            }
-            (f.key.as_str(), callees)
-        })
-        .collect();
-    for k in adj.keys() {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut todo = vec![*k];
-        while let Some(x) = todo.pop() {
-            if !seen.insert(x) {
-                continue;
-            }
-            for &c in adj.get(x).unwrap_or(&vec![]) {
-                if c == *k {
-                    rec.insert(k.to_string());
-                }
-                todo.push(c);
-            }
-        }
-    }
-    rec
 }
 
 /// 呼び出し命令（ブロック `bidx` の `ii` 番目）を callee の本体で展開する。

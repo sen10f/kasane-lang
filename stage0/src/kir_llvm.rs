@@ -1649,79 +1649,16 @@ fn pure_region(m: &Module, entry: &str, bare: &HashSet<String>) -> HashMap<Strin
 
 /// 呼び出しの輪 (自己再帰・相互再帰) に入る、深さを引数で渡せる関数 → 輪の番号 (Tarjan。輪は候補どうしの辺だけで数える)。
 fn depth_sccs(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<String, usize> {
-    let n = m.funcs.len();
-    let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let cand: Vec<bool> = m.funcs.iter().map(|f| f.link.is_none() && !f.key.starts_with("ksn.") && wasm_export_name(&f.key).is_none() && !kasane_base_inst(&f.key) && !pure_h.contains_key(&f.key)).collect();
-    let mut adj: Vec<Vec<usize>> = vec![vec![]; n];
-    for (k, f) in m.funcs.iter().enumerate() {
-        if !cand[k] {
-            continue;
-        }
-        for b in &f.blocks {
-            for i in &b.insts {
-                if let Op::Call { callee, .. } = &i.op {
-                    if let Some(&c) = idx.get(callee.as_str()) {
-                        if cand[c] && !adj[k].contains(&c) {
-                            adj[k].push(c);
-                        }
-                    }
-                }
-            }
+    let mut adj = crate::kverify::callgraph::calls(m);
+    for (k, cs) in adj.iter_mut().enumerate() {
+        if cand[k] {
+            cs.retain(|&c| cand[c]);
+        } else {
+            cs.clear();
         }
     }
-    let (mut index, mut low, mut on) = (vec![usize::MAX; n], vec![0usize; n], vec![false; n]);
-    let (mut stack, mut counter, mut comp, mut ncomp) = (vec![], 0usize, vec![usize::MAX; n], 0usize);
-    let mut out = HashMap::new();
-    for root in 0..n {
-        if !cand[root] || index[root] != usize::MAX {
-            continue;
-        }
-        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
-        index[root] = counter;
-        low[root] = counter;
-        counter += 1;
-        stack.push(root);
-        on[root] = true;
-        while let Some(&(v, e)) = work.last() {
-            if e < adj[v].len() {
-                work.last_mut().unwrap().1 += 1;
-                let w = adj[v][e];
-                if index[w] == usize::MAX {
-                    index[w] = counter;
-                    low[w] = counter;
-                    counter += 1;
-                    stack.push(w);
-                    on[w] = true;
-                    work.push((w, 0));
-                } else if on[w] {
-                    low[v] = low[v].min(index[w]);
-                }
-            } else {
-                work.pop();
-                if let Some(&(u, _)) = work.last() {
-                    low[u] = low[u].min(low[v]);
-                }
-                if low[v] == index[v] {
-                    let mut members = vec![];
-                    while let Some(w) = stack.pop() {
-                        on[w] = false;
-                        comp[w] = ncomp;
-                        members.push(w);
-                        if w == v {
-                            break;
-                        }
-                    }
-                    if members.len() > 1 || adj[v].contains(&v) {
-                        for w in members {
-                            out.insert(m.funcs[w].key.clone(), ncomp);
-                        }
-                    }
-                    ncomp += 1;
-                }
-            }
-        }
-    }
-    out
+    crate::kverify::callgraph::cycles(&adj).into_iter().zip(&m.funcs).filter_map(|(c, f)| c.map(|c| (f.key.clone(), c))).collect()
 }
 
 /// IR が C の実行時補助を要するか。
