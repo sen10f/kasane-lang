@@ -1823,13 +1823,20 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
 fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
     // 本体が自分の panic 変数 `P` を流す関数を fix が `panics may` に広げた後、E4025 が `never` へ戻す案を出すと
     // (E4002 は `may` が `P` を覆うとして通す)、fix が may と never の間で往復し、check に E4025 が残っていた。
+    // 本体と同じ宣言は `panics P` で、`panics may` は広すぎ (E4025 の案は `P`)。fix はそこで止まる。
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unsound/field_recv_effects_f1.ksnl")).unwrap();
     let t = Tmp::new_raw("fix_pvar_may", &src);
     let o = run(&["fix"], &t.0);
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    assert!(out.contains("applied 3 fix(es)"), "{}", out);
+    assert!(out.contains("applied 4 fix(es)"), "{}", out);
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
-    assert!(fixed.contains("uses [E] panics may\n    h.f.call(())"), "{}", fixed);
+    assert!(fixed.contains("uses [E] panics P\n    h.f.call(())"), "{}", fixed);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}", String::from_utf8_lossy(&c.stderr));
+    // 手で `panics may` と書いた形は E4025 で、案は `never` でなく `panics P`。
+    let wide = fixed.replace("uses [E] panics P\n    h.f.call(())", "uses [E] panics may\n    h.f.call(())");
+    let t = Tmp::new_raw("fix_pvar_may_wide", &wide);
+    let c = run(&["check"], &t.0);
+    let err = format!("{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));
+    assert!(err.contains("E4025") && err.contains("write `uses [E] panics P`"), "{}", err);
 }
