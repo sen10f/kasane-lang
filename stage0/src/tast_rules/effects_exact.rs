@@ -36,6 +36,8 @@ pub struct Actual {
     pub why: String,
     /// 決まらない呼び出しの (行, 理由の鍵)。D5 はこの呼び出しだけを除いて比べ、呼び出しごとに E4035 を出す (段 2a の EF17)。
     pub sites: Vec<(usize, &'static str)>,
+    /// 本体が流す自分の panic 変数 (呼び先の panic 変数を呼び出し元の panic 変数で当てはめた)。具体の `may` には数えない。
+    pub pvars: BTreeSet<String>,
 }
 
 fn unc(a: &mut Actual, line: usize, why: &'static str) {
@@ -53,7 +55,7 @@ fn is_int(t: &Ty) -> Option<bool> {
 }
 
 pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
-    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![] };
+    let mut a = Actual { uses: BTreeSet::new(), may: false, uncertain: BTreeSet::new(), why: String::new(), sites: vec![], pvars: BTreeSet::new() };
     let tr = super::effects_inst::trust_of(d, body);
     // 信じる束縛 (仮引数・注釈つきの let) へ入る値の型の効果実引数が分からない形は決まらない (EF17 の再レビュー。fail-closed)。
     for (line, v) in super::effects_inst::flows(p, d, body) {
@@ -216,6 +218,9 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                             if pn == "may" {
                                 a.may = true;
                             }
+                            if is_panic_var(&pn) {
+                                a.pvars.insert(pn);
+                            }
                         }
                         _ => {
                             let td = &p.defs[*ti];
@@ -260,6 +265,7 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                         if pn.as_deref() == Some("may") {
                             a.may = true;
                         }
+                        a.pvars.extend(pn.filter(|x| is_panic_var(x)));
                     } else {
                         unc(&mut a, e.line, "callee-unresolved");
                         a.why = format!("bound method with foreign vars line {}", e.line);
@@ -317,17 +323,21 @@ fn def_call(p: &Program, d: &Def, t: &super::effects_inst::Trust, c: &Def, e: &T
             uses.entry(k).or_default().extend(v);
         }
         let mut panics: std::collections::HashMap<String, bool> = cp;
+        // 呼び出し元の panic 変数で当てはめた呼び先の panic 変数 (本体はその変数を流す。E4025 の比べ方を変える)。
+        let mut vflow = std::collections::HashMap::new();
         // 呼び出し元の panic 変数を流す形 (`h: &dyn Tr<E, P>` に呼び出し元の `P` の dyn を渡す) は、具体の `may` を足さずに決まる。
         for (k, v) in pflow {
-            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
-                panics.entry(k).or_insert(false);
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) && !panics.contains_key(&k) {
+                panics.insert(k.clone(), false);
+                vflow.insert(k, v);
             }
         }
         let mut flow = std::collections::HashMap::new();
         param_flow_binds(d, c, off, &argt, &mut uses, &mut panics, &mut flow);
         for (k, v) in flow {
-            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) {
-                panics.entry(k).or_insert(false);
+            if d.generics.iter().any(|g| g.0 == "panics" && g.1 == v) && !panics.contains_key(&k) {
+                panics.insert(k.clone(), false);
+                vflow.insert(k, v);
             }
         }
         // 引数の型に現れない変数は、実引数から決まらない自由な変数: 効果変数は何も運ばない (E4001 の検査も束ねない変数を課さない)。
@@ -348,6 +358,7 @@ fn def_call(p: &Program, d: &Def, t: &super::effects_inst::Trust, c: &Def, e: &T
             if pvar.map_or(false, |x| panics[x]) {
                 a.may = true;
             }
+            a.pvars.extend(pvar.and_then(|x| vflow.get(x)).cloned());
         }
     }
     if var && !bound && args.iter().any(|x| matches!(x.ty.strip(), Ty::Closure { .. }) && !matches!(x.kind, TKind::Closure { .. })) {
@@ -536,21 +547,32 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             continue;
         }
         let dmay = d.panics.as_deref() == Some("may");
-        let may_ok = pvar.is_some() || dmay == a.may;
+        // 本体の panics: 具体の `may` か、流す自分の panic 変数が 2 つ以上なら `may`、1 つならその変数 `P`、無ければ `never`。
+        // 変数を流すだけの本体に `panics may` は広すぎで、案は `never` でなく `P` (`never` は E4002 になり fix が往復する)。
+        let pw: &str = match pvar {
+            Some(v) => v,
+            None if a.may || a.pvars.len() > 1 => "may",
+            None => a.pvars.iter().next().map_or("never", |s| s.as_str()),
+        };
+        // 省略形の境界から補った変数 (`P$F`) は書けないので案を示せない (上と同じ)。
+        if pw.contains('$') {
+            continue;
+        }
+        let mayword = |m: bool| if m { "may" } else { "never" };
+        let may_ok = pvar.is_some() || mayword(dmay) == pw;
         if same_uses(&d.uses, &a.uses) && may_ok {
             continue;
         }
         // 狭すぎる (本体の効果を宣言が覆わない・`never` なのに panic しうる) 側は、E4001 / E4002 / E4003 / E4004 が見る。
         // ここは、宣言が本体の効果をすべて覆ったうえで広すぎる場合 (他の診断が出ない形) だけを報告する。
         let narrow_uses = a.uses.iter().any(|e| !covers(&d.uses, e));
-        let narrow = narrow_uses || (pvar.is_none() && a.may && !dmay);
+        let narrow = narrow_uses || (pvar.is_none() && pw != "never" && !dmay);
         let show = |u: &[String], p: &str| {
             let mut l = reduce(u);
             l.extend(vars.iter().cloned());
             format!("uses [{}] panics {}", l.join(", "), p)
         };
-        let mayword = |m: bool| if m { "may" } else { "never" };
-        let want = show(&a.uses.iter().cloned().collect::<Vec<_>>(), pvar.unwrap_or(mayword(a.may)));
+        let want = show(&a.uses.iter().cloned().collect::<Vec<_>>(), pw);
         if narrow {
             if std::env::var_os("KSN_EXP").is_some() {
                 eprintln!("EXPN {} {} decl={}", d.file, d.name, header(&d.uses, dmay));
