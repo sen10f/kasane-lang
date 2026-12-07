@@ -24,7 +24,7 @@
 | `bounds.rs` | E2030 |
 | `discard.rs` | E2042 |
 | `oneway.rs` | E2055〜E2073 (書き方は 1 通り系。E2056 は破棄の見える所有物 (利用者の `Drop`・`derive [Drop]`・ロックのガードと、それらを欄・型引数・標準の入れ物に持つ型。match の腕では型引数も) を `_名前` で受ける束縛 (D6)。E2069 は線形な値を値で持つ `Option` には出さない (`if let` の暗黙の `_` が E3003 になるため)) |
-| `unsafe_calls.rs` | E5001 E5003 |
+| `unsafe_calls.rs` | E5001 E5003 E5005 (`core.ffi.trampoline` の閉包) |
 
 ## 旧いパスに残る規則 (`check.rs` / `types.rs` / `infer.rs`)
 

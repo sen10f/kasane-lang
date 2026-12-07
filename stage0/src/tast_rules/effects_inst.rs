@@ -97,7 +97,7 @@ pub(crate) fn fn_bound<'a>(d: &'a Def, name: &str) -> Vec<&'a V> {
     out
 }
 
-fn bound_effects(d: &Def, name: &str) -> Option<(Vec<String>, Option<bool>)> {
+pub(crate) fn bound_effects(d: &Def, name: &str) -> Option<(Vec<String>, Option<bool>)> {
     for b in fn_bound(d, name) {
         let targs = items(tel(b, 1));
         let uses = match targs.get(2) {

@@ -3292,13 +3292,16 @@ impl<'a> Checker<'a> {
         if head.contains("['") {
             // 4.1: 省略が正規形のときのライフタイム宣言はエラー。
             let ret_txt = head.split("->").nth(1).unwrap_or("");
-            let refs = d.params.iter().filter(|p| p.1.dump().contains("ref")).count();
+            // 参照を含むかは型で見る (`dump` の部分文字列では `t.Href` などの型名を参照と取り違える)。
+            let gn = d.gnames();
+            let has_ref = |t: &V| crate::tast_rules::borrows::has_ref(&crate::types::from_v(t, &gn));
+            let refs = d.params.iter().filter(|p| has_ref(&p.1)).count();
             // 入力の位置に 2 回以上現れるライフタイム (2 つの入力を結ぶ: `v: &mut Vec<&'a T>, s: &'a T`) は、
             // 戻り値に現れなくても明示が要る (省略すると別々のライフタイムになる)。1 回だけなら省略が正規形。
             let params_txt = head.split("->").next().unwrap_or("");
             let params_txt = params_txt.split_once('(').map(|x| x.1).unwrap_or("");
             let ties_inputs = lifetime_names(head).iter().any(|lt| count_lifetime(params_txt, lt) >= 2);
-            let redundant = if !ret_txt.contains('\'') { !ties_inputs } else { d.ret.dump().contains("ref") && refs == 1 };
+            let redundant = if !ret_txt.contains('\'') { !ties_inputs } else { has_ref(&d.ret) && refs == 1 };
             if redundant {
                 let msg = format!("{}: lifetimes can be elided here; remove the explicit declaration", d.name);
                 self.diag("E3021", msg, di, 0);
@@ -4181,7 +4184,7 @@ impl<'a> Checker<'a> {
 
     /// 3.8: C に渡す関数型の引数 (関数・クロージャ) は `uses [] panics never` を満たすこと (E5005)。
     /// 関数への道は宣言 (推論した効果を含む) を、クロージャ式は本体の効果を見る。捕まえた変数を
-    /// C の `user` データで渡す `core.ffi.trampoline(&mut cb)` も、同じ効果の制約に従う
+    /// C の `user` データで渡す `core.ffi.trampoline(&mut cb)` の閉包の効果は TAST の規則 (tast_rules/unsafe_calls.rs) が型で見る
     /// (捕まえた変数自体は禁じない。寿命は呼び出し側の unsafe の責任)。
     fn check_callback_args(&mut self, di: usize) {
         let d = self.def(di);
@@ -4197,10 +4200,6 @@ impl<'a> Checker<'a> {
             let Some(r) = self.p.resolve(&segs, &d.file) else { continue };
             let Target::Sig(i) = r.target else { continue };
             let ext = &self.p.defs[i];
-            if r.rest.is_empty() && ext.name == "core.ffi.trampoline" {
-                found.extend(self.check_trampoline(d, body, &nodes, n));
-                continue;
-            }
             if !r.rest.is_empty() || ext.kw != "extern" {
                 continue;
             }
@@ -4237,44 +4236,6 @@ impl<'a> Checker<'a> {
         for (line, msg) in found {
             self.diag("E5005", msg, di, line);
         }
-    }
-
-    /// `core.ffi.trampoline(&mut cb)` の踏み台に渡すクロージャの効果を確かめる (3.8, E5005)。
-    /// 捕まえた変数は C の `user` データで渡るので禁止しない (寿命は unsafe の呼び出し側の責任)。
-    fn check_trampoline(&self, d: &Def, body: &V, nodes: &[&V], call: &V) -> Vec<(usize, String)> {
-        let mut found = vec![];
-        for a in items(&nf(call)[1]) {
-            // 踏み台は貸すだけ (`&mut cb`)。他の形は黙る。
-            if nname(a) != "Unary" || !matches!(st(&nf(a)[0]).as_str(), "&" | "&mut") {
-                continue;
-            }
-            let inner = &nf(a)[1];
-            if nname(inner) != "Path" {
-                continue;
-            }
-            let segs = strs(&nf(inner)[0]);
-            let [name] = segs.as_slice() else { continue };
-            let Some(l) = nodes.iter().find(|x| {
-                nname(x) == "Let" && {
-                    let mut b = vec![];
-                    pat_binds(&nf(x)[0], &mut b);
-                    b.iter().any(|y| y == name)
-                }
-            }) else {
-                continue;
-            };
-            // `Let` は [pat, mut, 型注釈, 初期化子]。型注釈がなくても場所は変わらない。
-            let init = &nf(l)[3];
-            if nname(init) != "Closure" {
-                continue;
-            }
-            let locals = crate::infer::local_names(d, body);
-            let (uses, may) = crate::infer::body_effects(self.p, &d.file, &locals, &nf(init)[3], true);
-            if !uses.is_empty() || may {
-                found.push((nline(inner), "the closure passed to C through `core.ffi.trampoline` must be `uses [] panics never`".into()));
-            }
-        }
-        found
     }
 
     /// `extern` の関数と `core.ptr` の関数 (生ポインタの生成・変換・読み書き) は `unsafe` ブロックの中でしか呼べない (3.8, E5003)。

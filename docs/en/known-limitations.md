@@ -40,6 +40,10 @@ Taking a field of a `Drop` type out with `let s = g.s` is rejected with E3002. E
 
 By convention, code that must not pass is placed in `stage0/tests/data/unsound/`, one case per file, and the ones that cannot be closed yet are listed in `KNOWN_HOLES` in `stage0/tests/check_diag.rs`.
 
+## Closures you can pass to `core.ffi.trampoline`
+
+The effects of the closure passed to the trampoline (`uses [] panics never`, E5005) are decided from types, but the identity of a closure type does not include its effects, so a value that could be overwritten is rejected fail-closed. You can pass `&mut x` of a local `x` that `let` and assignments bind only to closure expressions (and closure expressions in `if` / `match` branches) and that is not used other than in direct calls and as the trampoline's argument, or a value of a type parameter bounded by `core.ops.FnMut<(A,), R, [], never>`. Forms such as lending `&mut x` to another function, copying from another variable, or putting it in a field get E5005 even when the effects are `[]` and `never`.
+
 ## Support per execution engine
 
 Support per feature is summarized in the [engine support matrix](../engine-matrix.md). The key points: `ksn run` / `ksn test` default to the VM (a form that cannot be lowered to the VM falls back to the tree walker with the reason on stderr, and `--engine=vm` fails instead of falling back), `ksn build` uses LLVM, a form that cannot be lowered falls back to the debug bundle, and a release build fails with E9040.

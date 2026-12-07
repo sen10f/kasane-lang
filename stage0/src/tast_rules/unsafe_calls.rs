@@ -1,4 +1,5 @@
-//! 規則 U: `extern` の関数と `core.ptr` の関数は `unsafe` ブロックの中の直接の呼び出しでしか使えない (仕様 3.8、E5003)。
+//! 規則 U: `extern` の関数と `core.ptr` の関数 (と踏み台の `core.ffi.trampoline`) は `unsafe` ブロックの中の直接の呼び出しでしか使えない (仕様 3.8、E5003)。
+//! 踏み台に渡す閉包の効果 (E5005) もここで型から決める。
 //! 呼び先は名前の解決先 (`Program::resolve` の `Sig`)、`unsafe` の中かは TAST の `Unsafe` の節点の下かで決める。
 //! 関数を値として参照する形 (呼び出しの関数位置以外に名前が現れる) は `unsafe` の中でも E5003。旧い検査 (`check.rs` の
 //! `check_extern_calls`) と同じコード・行・文面。`[unsafe] modules` の許可の検査 (E5001) は定義の署名・型の綴りを見る別の段に残す。
@@ -7,6 +8,7 @@ use std::collections::HashSet;
 
 use crate::check::Diag;
 use crate::program::{Program, Target};
+use crate::types::Ty;
 use crate::tast::*;
 
 pub fn check(p: &Program, user: &[usize], tast: &Tast, unsafe_modules: &[(String, String)]) -> Vec<Diag> {
@@ -33,7 +35,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, unsafe_modules: &[(String
             let r = p.resolve(segs, &d.file)?;
             if let Target::Sig(i) = r.target {
                 let t = &p.defs[i];
-                if r.rest.is_empty() && (t.kw == "extern" || t.name.starts_with("core.ptr.")) {
+                if r.rest.is_empty() && crate::check::is_unsafe_only(t) {
                     return Some(t.name.clone());
                 }
             }
@@ -90,6 +92,139 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, unsafe_modules: &[(String
         for (line, msg) in found {
             out.push(Diag { file: d.file.clone(), code: "E5003".into(), fqn: d.name.clone(), line, col: 0, msg });
         }
+        let mut tr: Vec<(usize, String)> = vec![];
+        super::impl_sig::walk(&b.body, &mut |e| {
+            if let TKind::Call { callee, args } = &e.kind {
+                if is_trampoline(p, d, e, callee) {
+                    if let Some(a) = args.first() {
+                        if let Err(msg) = trampoline_arg(d, &b.body, a) {
+                            tr.push((a.line, msg));
+                        }
+                    }
+                }
+            }
+        });
+        tr.sort();
+        tr.dedup();
+        for (line, msg) in tr {
+            out.push(Diag { file: d.file.clone(), code: "E5005".into(), fqn: d.name.clone(), line, col: 0, msg });
+        }
     }
     out
+}
+
+fn is_trampoline(p: &Program, d: &crate::program::Def, e: &TExpr, callee: &TExpr) -> bool {
+    if let Some(Callee::Def(i)) = &e.res {
+        return p.defs[*i].name == "core.ffi.trampoline";
+    }
+    let TKind::Path(segs) = &callee.kind else { return false };
+    matches!(p.resolve(segs, &d.file), Some(r) if r.rest.is_empty() && matches!(r.target, Target::Sig(i) if p.defs[i].name == "core.ffi.trampoline"))
+}
+
+fn peel(e: &TExpr) -> &TExpr {
+    match &e.kind {
+        TKind::Unary { op, operand } if matches!(op.as_str(), "&" | "&mut") => peel(operand),
+        _ => e,
+    }
+}
+
+const TRAMP_EFF: &str = "the closure passed to C through `core.ffi.trampoline` must be `uses [] panics never`";
+
+/// E5005 (3.8): `core.ffi.trampoline` が返す関数ポインタは `uses [] panics never` なので、渡す閉包もそうでなければならない。
+/// 式の形ではなく型で決める: 実引数の型が型パラメータなら境界 `core.ops.Fn*<.., [], never>`、閉包の型なら、その名前の束縛へ入る
+/// 全ての値 (`let` の初期化子と代入。順序・ループに依らず和を取る) の閉包の型の効果。束縛へ入る値が閉包の式 (と if / match /
+/// ブロックの枝) で尽くせない形、別名・取り込み・移動で書き換えられうる形 (直接の呼び出しと踏み台の実引数以外の使用) は
+/// 決まらないとして拒む (fail-closed。型の同一性は効果を見ないので、`core.mem.replace` などで中身が入れ替わりうる)。
+fn trampoline_arg(d: &crate::program::Def, body: &TExpr, a: &TExpr) -> Result<(), String> {
+    let undetermined = || {
+        Err(format!(
+            "{}; its effects cannot be determined here (pass `&mut x` where the local `x` is only bound or assigned to closure expressions and only called or passed to `core.ffi.trampoline`, or a type parameter bounded by `core.ops.FnMut<(A,), R, [], never>`)",
+            TRAMP_EFF
+        ))
+    };
+    let pure = |t: &Ty| matches!(t, Ty::Closure { eff: crate::types::Eff(Some(i)), .. } if i.uses.is_empty() && i.may == Some(false));
+    match super::effects_inst::strip_refs(&a.ty) {
+        Ty::Param(n) => {
+            return match super::effects_inst::bound_effects(d, &n) {
+                Some((u, Some(false))) if u.is_empty() => Ok(()),
+                _ => Err(format!("{} (the bound of `{}` must declare `[]` and `never`)", TRAMP_EFF, n)),
+            }
+        }
+        Ty::Closure { .. } => {}
+        _ => return undetermined(),
+    }
+    let x = peel(a);
+    let name = match &x.kind {
+        TKind::Path(s) if s.len() == 1 && matches!(x.place, Some(Place::Local(..))) => s[0].clone(),
+        _ => return undetermined(),
+    };
+    if d.params.iter().any(|q| q.0 == name) {
+        return undetermined();
+    }
+    fn binds(q: &TPat, name: &str) -> bool {
+        q.name.as_deref() == Some(name) || q.children.iter().any(|c| binds(c, name))
+    }
+    /// 束縛へ入る値が `uses [] panics never` の閉包か (`None` = 閉包の式と枝で尽くせない)。
+    fn src_pure(e: &TExpr, pure: &dyn Fn(&Ty) -> bool) -> Option<bool> {
+        if matches!(e.ty, Ty::Never) {
+            return Some(true);
+        }
+        match &e.kind {
+            TKind::Closure { .. } => Some(pure(&e.ty)),
+            TKind::If { then, els: Some(els), .. } => Some(src_pure(then, pure)? && src_pure(els, pure)?),
+            TKind::Match { arms, .. } => arms.iter().try_fold(true, |acc, m| Some(acc && src_pure(&m.body, pure)?)),
+            TKind::Block(ss) => match ss.last() {
+                Some(TStmt::Expr(v)) => src_pure(v, pure),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let mut ok_ids: Vec<u32> = vec![x.id];
+    let mut srcs: Vec<Option<bool>> = vec![];
+    let mut bad = false;
+    super::impl_sig::walk(body, &mut |e| {
+        let is_name = |t: &TExpr| matches!(&t.kind, TKind::Path(s) if s.len() == 1 && s[0] == name);
+        match &e.kind {
+            TKind::Block(ss) => {
+                for s in ss {
+                    match s {
+                        TStmt::Let { pat, init } if binds(pat, &name) => {
+                            if pat.kind != "PBind" {
+                                bad = true;
+                            }
+                            srcs.extend(init.iter().map(|v| src_pure(v, &pure)));
+                        }
+                        TStmt::Assign { place, value } if is_name(place) => {
+                            ok_ids.push(place.id);
+                            srcs.push(src_pure(value, &pure));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            // 直接の呼び出し `x(..)` は中身を入れ替えない。
+            TKind::Call { callee, .. } if is_name(callee) => ok_ids.push(callee.id),
+            TKind::Match { arms, .. } => bad |= arms.iter().any(|m| binds(&m.pat, &name)),
+            TKind::Closure { params, captures, .. } => bad |= params.iter().any(|q| q.name == name) || captures.iter().any(|c| c.name == name),
+            _ => {}
+        }
+        bad |= e.pats.iter().any(|q| binds(q, &name));
+    });
+    super::impl_sig::walk(body, &mut |e| {
+        if matches!(&e.kind, TKind::Path(s) if s.len() == 1 && s[0] == name) && !ok_ids.contains(&e.id) {
+            bad = true;
+        }
+    });
+    if bad || srcs.is_empty() {
+        return undetermined();
+    }
+    if srcs.iter().any(|v| v.is_none()) {
+        return undetermined();
+    }
+    if srcs.iter().all(|v| *v == Some(true)) {
+        Ok(())
+    } else {
+        Err(TRAMP_EFF.into())
+    }
 }

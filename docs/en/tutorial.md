@@ -731,6 +731,7 @@ end t.main
 
 Linking needs `[unsafe] modules = ["t"]` in `kasane.toml` (8.1) and `[native] dynamic = ["acc"]` with `link "acc:acc_ticks"` (`libacc.so` under search is loaded with `dlopen` at run time), and on the C side, `acc_ticks` / `acc_twice` (the user's data is only passed through `user`) are made into a shared library.
 
-Two limitations:
+Three limitations:
 1. The only things you can pass natively as the actual argument of an `extern` callback are a plain `fn` (a named function, or a closure with `capture []`); you cannot pass a closure value itself as a C function pointer (E5005). To pass a closure that has captures to C, create a pair of a function pointer and `*mut ()` user data with `core.ffi.trampoline`.
 2. You must not hold or refer to the `user` pointer that C received after the call to the `extern` returns (its lifetime is only during the call into C. If needed, move it to the heap).
+3. The closure passed to `core.ffi.trampoline` must be `uses [] panics never` (E5005), and the checker decides this from types. You can pass `&mut x` of a local `x` that is bound by `let` (and assignments) only to closure expressions (including closure expressions in `if` / `match` branches) and is not used other than in direct calls `x(..)` and as the trampoline's argument, or a value of a type parameter bounded by `core.ops.FnMut<(A,), R, [], never>`. Other forms (a copy from another variable, a field, a form that `core.mem.replace` and the like could overwrite) are rejected with E5005 because their effects cannot be determined.
