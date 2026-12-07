@@ -871,7 +871,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         }))
         .collect();
     let mut dl_seen: BTreeSet<String> = BTreeSet::new();
-    for (key, sym) in &extern_links {
+    // 鍵の順に出す (HashMap の順だと globals の並びがビルドごとに変わり、同じソースで実行ファイルが一致しない)。
+    let mut ext_sorted: Vec<(&String, &String)> = extern_links.iter().collect();
+    ext_sorted.sort();
+    for (key, sym) in ext_sorted {
         let Some(f) = m.funcs.iter().find(|f| f.key == *key) else { continue };
         if let Some((lib, name)) = extern_dl.get(key) {
             if dl_seen.insert(sym.clone()) {

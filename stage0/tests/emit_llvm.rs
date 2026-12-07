@@ -78,3 +78,36 @@ fn emit_llvm_matches_native_output() {
 
     let _ = fs::remove_dir_all(&cache);
 }
+
+/// 動的ロードの extern (`link "lib:名前"`) の slot の大域を鍵の順に出す (1cV の 2 回ビルドの比較で、HashMap の順のため
+/// 同じソースの実行ファイルがビルドごとに違っていた)。別のプロセス (HashMap の種が違う) で 3 回書き出して一致を見る。
+#[test]
+fn dynamic_extern_slots_are_emitted_in_a_stable_order() {
+    // ライブラリは実際には無くてよい (--emit-llvm は IR を書くだけ)。libm の名前は直接の呼び出しや組み込みになるので避ける。
+    let names = ["fa", "fb", "fc", "fd", "fe", "ff"];
+    let mut src = String::new();
+    for n in names {
+        src.push_str(&format!("extern t.{0}(x: f64) -> f64 uses [] panics never link \"x:x_{0}\"\n\n", n));
+    }
+    src.push_str("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let mut s = 0.5f64\n");
+    for n in names {
+        src.push_str(&format!("    s = unsafe \"libm\" \"loaded at run time\" {{\n        t.{}(s)\n    }}\n", n));
+    }
+    src.push_str("    if s > 1.0f64 {\n        std.io.print_line(\"big\")?\n    }\n    Ok(())\nend t.main\n");
+    let t = Tmp::new_raw("emit_llvm_dl_order", &src);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"x\"]\nsearch = [\".\"]\n\n[dependencies]", 1)).unwrap();
+    t.fmt();
+    let mut outs = vec![];
+    for i in 0..3 {
+        let f = format!("out{}.ll", i);
+        let o = run_with_env(&["build", "--emit-llvm", &f], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+        assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
+        outs.push(fs::read_to_string(t.0.join(&f)).unwrap());
+    }
+    let slots: Vec<&str> = outs[0].lines().filter(|l| l.starts_with("@ksn.ext.slot.")).collect();
+    assert_eq!(slots.len(), names.len(), "{:?}", slots);
+    let mut sorted = slots.clone();
+    sorted.sort();
+    assert_eq!(slots, sorted);
+    assert!(outs.iter().all(|o| *o == outs[0]), "--emit-llvm の出力が回ごとに違う");
+}
