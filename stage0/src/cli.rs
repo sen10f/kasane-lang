@@ -4898,8 +4898,10 @@ fn write_lock(
             let ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
             lines.push(format!("version = {}", toml_str(ver)));
         }
-        // 承認した依存は今の hash を書く (トークンは今の署名と記録の差分に結ばれる。update が先に要ると、lock が前提の E9048 で update も止まる場合に詰む)。
-        let kept = only.filter(|o| *o != dp.name && !accept.contains(&dp.name)).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
+        // hash は既存を保つ (ソースの差はトークンに結ばれず、承認のついでに複製の改ざんを受け入れない。進めるのは `ksn update`)。
+        // 例外は L5 前の記録で `--accept` が通る経路 (`fill`) の path 依存だけ。update も E9048 で止まって詰むので、承認した依存の hash を今のものにする。
+        let advance = fill && dp.source.starts_with("path+") && accept.contains(&dp.name);
+        let kept = only.filter(|o| *o != dp.name && !advance).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
         let hash = match kept {
             Some(h) => h,
             None => try_package_hash(&dp.root)?,
