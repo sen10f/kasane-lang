@@ -134,7 +134,13 @@ pub fn check(p: &Program, user: &[usize], vals: &[(usize, Val)], limit: u64) -> 
             st.agg += 1;
             continue;
         }
-        let got = crate::kir_exec::run_limited(m, &key, &[], Some(limit));
+        let mut got = crate::kir_exec::run_limited(m, &key, &[], Some(limit));
+        // 試験用 (debug または feature `test-hooks` だけ。配布の release では効かない): 値の食い違いを混ぜて E9066 の道を確かめる。
+        if cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var("KSN_TEST_CONST_MISMATCH").is_ok_and(|n| n == d.name) {
+            if let Ok(Outcome::Value(x)) = got {
+                got = Ok(Outcome::Value(x ^ 1));
+            }
+        }
         let text = || String::from_utf8_lossy(&crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).replace(vec![]).unwrap_or_default()).trim().to_string();
         let kir = match got {
             Ok(Outcome::Value(x)) if same(ty, v, x) => {

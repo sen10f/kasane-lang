@@ -17,14 +17,15 @@ fn scalar_initializers_agree_and_aggregates_are_counted() {
     assert!(err.contains("CONSTX same=9 mismatch=0 agg=1 outside=0 unlowered=0 limit=0"), "{}", err);
 }
 
-/// 木走査と KIR で値の違う初期化式 (列挙型の `size_of`: 木走査は 1、KIR は 8) は、切の既定でも E9066 で止まる
-/// (`panics never` の関数が検査の評価を信じて実行時に 0 除算で落ちていた G4 の穴を、照合が閉じる)。
+/// 木走査と KIR で値が食い違った初期化式は E9066 で止まる (列挙型の `size_of` は段 1b の CK 既定化で E4024 になったため、
+/// debug / `test-hooks` の注入 `KSN_TEST_CONST_MISMATCH` で E9066 の経路を確かめる)。
+#[cfg(any(debug_assertions, feature = "test-hooks"))]
 #[test]
 fn a_value_that_differs_in_kir_stops_with_e9066() {
-    let src = "const t.D: usize = 10usize / (8usize - core.mem.size_of::<t.E>())\n\nenum t.E\n    A\n    B(u32)\nend t.E\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.D)\n    Ok(())\nend t.main\n";
+    let src = "const t.D: usize = 42usize\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.D)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("constx_mismatch", src);
-    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_TEST_CONST_MISMATCH", "t.D")]);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("\"code\": \"E9066\"") && out.contains("t.D") && out.contains("divide by zero"), "{}", out);
+    assert!(out.contains("\"code\": \"E9066\"") && out.contains("t.D"), "{}", out);
 }
