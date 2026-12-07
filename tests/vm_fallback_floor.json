@@ -1,6 +1,6 @@
 {
   "skip": 10,
-  "tree_timeout": 1,
+  "tree_timeout": 2,
   "reasons": [
     "配列の要素の型は段階 1 の対象外 (要素は整数・浮動小数・bool・ptr、所有物を持たない集成体だけ)",
     "t.fill は const のパラメータ (M) を持つので、単相化は対象外",

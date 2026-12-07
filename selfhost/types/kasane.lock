@@ -754,7 +754,7 @@ sig = "fn resolve.load.base(name: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.collect"
-sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs] panics never stack 4096 pub"
+sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs.read] panics never stack 4096 pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.module_of"
@@ -762,7 +762,7 @@ sig = "fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.Str
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.read_bytes"
-sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.src"
@@ -796,7 +796,7 @@ sig = "fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.manifest.read"
-sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.parse_file"
