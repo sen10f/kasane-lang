@@ -226,7 +226,7 @@ test wiki.store.PageStore.current_path.test_format
     core.mem.drop(wiki.remove_dir_all(path))
     let page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let cur = page_store.current_path("Hello")
     core.check.eq(cur.as_str(), "/tmp/wiki-test-store-current/pages/Hello/current")
@@ -237,7 +237,7 @@ test wiki.store.PageStore.list_pages.test_empty_and_sorted
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let page_list = page_store.list_pages()?
     core.check.eq(page_list.len(), 0usize)
@@ -260,7 +260,7 @@ test wiki.store.PageStore.load_latest.test_nonexistent_page
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let loaded = page_store.load_latest("NoSuch")
     core.check.eq(loaded is None, true)
@@ -271,7 +271,7 @@ test wiki.store.PageStore.load_version.test_nonexistent_version
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     core.mem.drop(page_store.save_version("P", "v1\n", 1u64)?)
     let v99 = page_store.load_version("P", 99usize)
@@ -287,7 +287,7 @@ test wiki.store.PageStore.new.test_creates_pages_dir
             core.mem.drop(pages_path.push_str("/pages"))
             core.check.eq(std.fs.exists(pages_path.as_str()), true)
         }
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
 end wiki.store.PageStore.new.test_creates_pages_dir
 
@@ -296,7 +296,7 @@ test wiki.store.PageStore.next_version.test_after_versions
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     core.mem.drop(page_store.save_version("P", "v1\n", 1u64)?)
     core.mem.drop(page_store.save_version("P", "v3\n", 3u64)?)
@@ -309,7 +309,7 @@ test wiki.store.PageStore.next_version.test_empty
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let next = page_store.next_version("NewPage")?
     core.check.eq(next, 1u64)
@@ -320,7 +320,7 @@ test wiki.store.PageStore.page_exists.test_cases
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     core.check.eq(page_store.page_exists("A"), false)
     core.mem.drop(page_store.save_version("A", "a\n", 1u64)?)
@@ -332,7 +332,7 @@ test wiki.store.PageStore.page_path.test_format
     core.mem.drop(wiki.remove_dir_all(path))
     let page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let pp = page_store.page_path("Hello", 5u64)
     core.check.eq(pp.as_str(), "/tmp/wiki-test-store-pagepath/pages/Hello/5.md")
@@ -343,7 +343,7 @@ test wiki.store.PageStore.page_versions.test_empty
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let versions = page_store.page_versions("NoPage")?
     core.check.eq(versions.len(), 0usize)
@@ -399,7 +399,7 @@ test wiki.store.PageStore.save_version.test_round_trip
     core.mem.drop(wiki.remove_dir_all(path))
     let mut page_store = match wiki.store.PageStore.new(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
     let content_v1 = "# Title\n\nbody text\n"
     core.mem.drop(page_store.save_version("Hello", content_v1, 1u64)?)

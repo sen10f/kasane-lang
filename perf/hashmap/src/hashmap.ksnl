@@ -10,7 +10,7 @@ fn hashmap.main() -> Result<(), std.io.Error> uses [alloc] panics may
             core.check.eq(hits, hashmap.EXPECT_HITS)
             core.check.eq(misses, hashmap.EXPECT_MISSES)
         }
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     Ok(())
 end hashmap.main

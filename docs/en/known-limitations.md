@@ -95,6 +95,10 @@ A `const` / `static` initializer that can reach a stateful `static` (a type that
 - The unbound part of `let (a, _) = t.two()` is dropped when the pattern is destructured, not at the end of the statement.
 - `ksn fmt` rewrites `_name` in a one-line match arm to `_` without looking at the type (the same direction as the E2056 fix: the value is not moved and is dropped with its original owner). The standard library's channel ends, `Vec`, and `String` themselves are not covered by E2056.
 
+## Rewrites that `ksn fmt` leaves undone (W0020)
+
+When a `ksn fmt` rewrite (such as turning a one-statement block arm into a one-line arm) would make a line longer than 100 columns and neither hoisting into `let` nor folding one argument per line can shorten it (for example the head line of a closure), the rewrite is left undone. That form is accepted and `ksn check` reports the non-fatal W0020. `tests/fold_floor.json` keeps the count from growing. A skip becomes an error only once `ksn fmt` can fold that branch and the reason's count reaches 0 (there is one reason today, and it is not an error yet).
+
 ## Remaining runtime gaps (semantics baseline U1, P1, P2, T3)
 
 - The VM's thread table has 1024 entries. Joined entries are reused only while they form a run at the end of the table, so 1024 threads that are not joined (or not-yet-joined threads spawned after them) still panic with `thread table full`. Native code has no limit.

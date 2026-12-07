@@ -3,11 +3,11 @@ fn ksnc.kfmt.line(pre: &str, path: &str) -> std.string.String uses [alloc] panic
     let mut s = std.string.String.new()
     match s.push_str(pre) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("ksnc: out of memory")
+        Err(_) => core.panic.panic("ksnc: out of memory")
     }
     match s.push_str(path) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("ksnc: out of memory")
+        Err(_) => core.panic.panic("ksnc: out of memory")
     }
     s
 end ksnc.kfmt.line

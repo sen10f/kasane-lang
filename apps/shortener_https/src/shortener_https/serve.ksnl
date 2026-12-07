@@ -10,7 +10,7 @@ fn shortener_https.serve.answer(stream: &mut std.tls.TlsStream, db: &mut shorten
     let path = request.path.as_str()
     let reply = match core.str.from_utf8(request.body.as_slice()) {
         Ok(text) => router.route(db, method, path, text)?
-        Err(_e) => router.error_reply(400u16, "bad request")?
+        Err(_) => router.error_reply(400u16, "bad request")?
     }
     shortener_https.serve.send(stream, &reply, keep)?
     shortener_https.serve.log_request(method, path, reply.status, keep)?

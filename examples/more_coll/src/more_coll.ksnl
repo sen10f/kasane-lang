@@ -26,15 +26,15 @@ fn more_coll.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics 
     let mut v = std.vec.Vec.new()
     match v.push(3u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(1u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(2u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.check.eq(v.len(), 3usize)
     let m = more_coll.count_bytes("abc")

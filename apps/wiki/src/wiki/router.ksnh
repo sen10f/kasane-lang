@@ -188,9 +188,9 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
             let mut rest = std.string.String.new()
             while i < n {
                 match bytes.get(i) {
-                    Some(b) => {
-                        core.mem.drop(rest.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?)
-                    }
+                    Some(b) => core.mem.drop(
+                        rest.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?,
+                    )
                     None => core.mem.drop(0u8)
                 }
                 i = i.saturating_add(1usize)
@@ -241,7 +241,7 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                 }
                 match usize.parse(version_text.as_str()) {
                     Ok(v) => return wiki.router.show_version(page_store, page_name.as_str(), v)
-                    Err(_e) => return wiki.router.error_reply(400u16, "bad version")
+                    Err(_) => return wiki.router.error_reply(400u16, "bad version")
                 }
             } else {
                 return wiki.router.history_page(page_store, rest.as_str())
@@ -370,14 +370,14 @@ end wiki.router.show_version
 fn wiki.router.test_csrf() -> wiki.csrf.CsrfManager uses [] panics may pub
     match csrf.CsrfManager.new() {
         Ok(m) => m
-        Err(_e) => core.panic.panic("csrf")
+        Err(_) => core.panic.panic("csrf")
     }
 end wiki.router.test_csrf
 
 fn wiki.router.test_route(page_store: &mut wiki.store.PageStore, csrf_tokens: &mut wiki.csrf.CsrfManager, method: &str, path: &str, body: &str) -> wiki.router.Reply uses [alloc, io.fs, rand] panics may pub
     match wiki.router.route(page_store, method, path, body, csrf_tokens) {
         Ok(r) => r
-        Err(_e) => core.panic.panic("route failed")
+        Err(_) => core.panic.panic("route failed")
     }
 end wiki.router.test_route
 
@@ -385,7 +385,7 @@ fn wiki.router.test_store() -> wiki.store.PageStore uses [alloc, io.fs] panics m
     core.mem.drop(wiki.remove_dir_all("/tmp/wiki-test-router"))
     match store.PageStore.new("/tmp/wiki-test-router") {
         Ok(s) => s
-        Err(_e) => core.panic.panic("store new failed")
+        Err(_) => core.panic.panic("store new failed")
     }
 end wiki.router.test_store
 
@@ -530,11 +530,11 @@ end wiki.router.route.test_page_name_from_path
 
 test wiki.router.route.test_page_name_from_path_edge
     match wiki.router.page_name_from_path("/page/", "/page/") {
-        Some(_n) => core.panic.panic("empty name should be None")
+        Some(_) => core.panic.panic("empty name should be None")
         None => core.mem.drop(0u8)
     }
     match wiki.router.page_name_from_path("/page/a/b", "/page/") {
-        Some(_n) => core.panic.panic("slash in name should be None")
+        Some(_) => core.panic.panic("slash in name should be None")
         None => core.mem.drop(0u8)
     }
 end wiki.router.route.test_page_name_from_path_edge
@@ -552,7 +552,7 @@ test wiki.router.route.test_query_param
         None => core.panic.panic("query param b")
     }
     match wiki.router.query_param("a=1&b=2", "missing") {
-        Some(_v) => core.panic.panic("missing should be None")
+        Some(_) => core.panic.panic("missing should be None")
         None => core.mem.drop(0u8)
     }
 end wiki.router.route.test_query_param

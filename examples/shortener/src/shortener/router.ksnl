@@ -56,18 +56,18 @@ fn shortener.router.shorten(db: &mut shortener.store.Store, body: &str) -> Resul
             Ok(http.json_response(201u16, out))
         }
         Err(error.Error.Alloc(a)) => Err(error.Error.Alloc(a))
-        Err(_other) => shortener.router.error_response(500u16, "storage failure")
+        Err(_) => shortener.router.error_response(500u16, "storage failure")
     }
 end shortener.router.shorten
 
 fn shortener.router.test_call(db: &mut shortener.store.Store, method: shortener.http.Method, path: &str, body: &str) -> shortener.http.Response uses [alloc, io.fs] panics may
     let copy_path = match std.string.String.from_str(path) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("alloc")
+        Err(_) => core.panic.panic("alloc")
     }
     let copy_body = match std.string.String.from_str(body) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("alloc")
+        Err(_) => core.panic.panic("alloc")
     }
     let request = http.Request {
         body: copy_body
@@ -76,14 +76,14 @@ fn shortener.router.test_call(db: &mut shortener.store.Store, method: shortener.
     }
     match shortener.router.route(db, &request) {
         Ok(r) => r
-        Err(_e) => core.panic.panic("route failed")
+        Err(_) => core.panic.panic("route failed")
     }
 end shortener.router.test_call
 
 fn shortener.router.test_store() -> shortener.store.Store uses [alloc] panics may
     match store.Store.new("") {
         Ok(s) => s
-        Err(_e) => core.panic.panic("new failed")
+        Err(_) => core.panic.panic("new failed")
     }
 end shortener.router.test_store
 

@@ -774,7 +774,7 @@ term = "may_diverge"
 [[package]]
 name = "emit"
 source = "path+../emit"
-hash = "sha256:08b5fa6c6c5abaae6bcf3aebab982dbf6ad50e6f04d6624c79a46dc2e92ba917"
+hash = "sha256:8f1563c7b1b620b32409f68a6be9c25662265613c7d9cda34c197993a8f11760"
 deps = []
 trusted = {}
 [[package.api]]
@@ -3114,7 +3114,7 @@ term = "may_diverge"
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
+hash = "sha256:930b038fbf5c06d50df05d389ea4a08e0ce0a36c6825277017143ffc56efa951"
 deps = []
 trusted = {}
 [[package.api]]

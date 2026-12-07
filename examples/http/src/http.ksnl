@@ -276,7 +276,7 @@ test http.parse_request_line.test_accepts_get
             core.check.eq(r.path_start, 4usize)
             core.check.eq(r.path_end, 10usize)
         }
-        Err(_e) => core.panic.panic("expected Ok")
+        Err(_) => core.panic.panic("expected Ok")
     }
 end http.parse_request_line.test_accepts_get
 

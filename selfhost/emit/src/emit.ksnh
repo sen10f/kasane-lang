@@ -94,7 +94,7 @@ fn emit.edge(g: &mut emit.G, to: usize, j: usize, v: usize) -> () uses [alloc] p
     }
     match g.flow.edges.push(e) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.edge
 
@@ -176,17 +176,17 @@ fn emit.main() -> () uses [alloc, env, io.console, io.fs, process] panics may pu
     }
     let bytes = match emit.read_file(path) {
         Ok(b) => b
-        Err(_e) => core.panic.panic("cannot read the KIR file")
+        Err(_) => core.panic.panic("cannot read the KIR file")
     }
     let text = match core.str.from_utf8(bytes.as_slice()) {
         Ok(t) => t
-        Err(_e) => core.panic.panic("the KIR file is not UTF-8")
+        Err(_) => core.panic.panic("the KIR file is not UTF-8")
     }
     let mut g = emit.new_g()
     emit.module(&mut g, text, entry)
     match std.io.print_line(g.outs.out.as_str()) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("cannot write the output")
+        Err(_) => core.panic.panic("cannot write the output")
     }
 end emit.main
 
@@ -366,7 +366,7 @@ end emit.tmp
 fn emit.w(g: &mut emit.G, s: &str) -> () uses [alloc] panics may pub
     match g.buf.cur.push_str(s) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.w
 

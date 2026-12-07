@@ -207,7 +207,7 @@ test wiki.link.extract_wiki_links.test_adjacent_links
                 None => core.panic.panic("missing C")
             }
         }
-        Err(_e) => core.panic.panic("adjacent links")
+        Err(_) => core.panic.panic("adjacent links")
     }
 end wiki.link.extract_wiki_links.test_adjacent_links
 
@@ -224,28 +224,28 @@ test wiki.link.extract_wiki_links.test_cases
                 None => core.panic.panic("missing second")
             }
         }
-        Err(_e) => core.panic.panic("extract")
+        Err(_) => core.panic.panic("extract")
     }
 end wiki.link.extract_wiki_links.test_cases
 
 test wiki.link.extract_wiki_links.test_incomplete_link
     match wiki.link.extract_wiki_links("[[no close") {
         Ok(v) => core.check.eq(v.len(), 0usize)
-        Err(_e) => core.panic.panic("incomplete link")
+        Err(_) => core.panic.panic("incomplete link")
     }
 end wiki.link.extract_wiki_links.test_incomplete_link
 
 test wiki.link.extract_wiki_links.test_no_links
     match wiki.link.extract_wiki_links("no links here") {
         Ok(v) => core.check.eq(v.len(), 0usize)
-        Err(_e) => core.panic.panic("no links")
+        Err(_) => core.panic.panic("no links")
     }
 end wiki.link.extract_wiki_links.test_no_links
 
 test wiki.link.extract_wiki_links.test_single_bracket_not_link
     match wiki.link.extract_wiki_links("[not a link]") {
         Ok(v) => core.check.eq(v.len(), 0usize)
-        Err(_e) => core.panic.panic("single bracket")
+        Err(_) => core.panic.panic("single bracket")
     }
 end wiki.link.extract_wiki_links.test_single_bracket_not_link
 
@@ -258,6 +258,6 @@ test wiki.link.extract_wiki_links.test_single_link
                 None => core.panic.panic("missing HomePage")
             }
         }
-        Err(_e) => core.panic.panic("single link")
+        Err(_) => core.panic.panic("single link")
     }
 end wiki.link.extract_wiki_links.test_single_link

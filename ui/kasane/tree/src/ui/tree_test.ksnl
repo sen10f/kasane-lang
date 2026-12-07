@@ -27,7 +27,7 @@ fn ui.tree_test.LeafView.render(self: &ui.tree_test.LeafView, sink: &mut std.vec
     let el = ui.tree_test.el(ui.tree.ViewKind.Leaf, None, ui.tree_test.empty_kids())
     match sink.push(el) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("ui.tree.test: oom")
+        Err(_) => core.panic.panic("ui.tree.test: oom")
     }
     index
 end ui.tree_test.LeafView.render
@@ -238,14 +238,14 @@ test ui.tree_test.Suite.test_composite_render
     let child_el = ui.tree_test.el(ui.tree.ViewKind.Leaf, None, ui.tree_test.empty_kids())
     match sink2.push(child_el) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let mut block_children = ui.tree_test.empty_kids()
     ui.tree_test.push_kid(&mut block_children, child_index)
     let block_el = ui.tree_test.el(ui.tree.ViewKind.Block, None, block_children)
     match sink2.push(block_el) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.check.eq(sink2.len(), 2usize)
 end ui.tree_test.Suite.test_composite_render

@@ -344,7 +344,7 @@ fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: us
     match self.kids.get_mut(parent) {
         Some(kids) => match kids.push(child) {
             Ok(_) => ()
-            Err(_e) => core.panic.panic("ui.layout: out of memory")
+            Err(_) => core.panic.panic("ui.layout: out of memory")
         }
         None => core.panic.panic("ui.layout: unknown parent")
     }
@@ -364,12 +364,12 @@ fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -
     }
     match self.nodes.push(node) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("ui.layout: out of memory")
+        Err(_) => core.panic.panic("ui.layout: out of memory")
     }
     let kids_vec = std.vec.Vec.new()
     match self.kids.push(kids_vec) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("ui.layout: out of memory")
+        Err(_) => core.panic.panic("ui.layout: out of memory")
     }
     index
 end ui.layout.Tree.push_node

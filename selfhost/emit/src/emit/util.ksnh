@@ -290,7 +290,7 @@ end emit.util.piece_count
 fn emit.util.push_byte(out: &mut std.vec.Vec<u8>, c: u8) -> () uses [alloc] panics may pub
     match out.push(c) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.util.push_byte
 
@@ -332,14 +332,14 @@ end emit.util.push_i128
 fn emit.util.push_num(out: &mut std.string.String, n: usize) -> () uses [alloc] panics may pub
     match out.push_u64(u64.from_usize(n)) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.util.push_num
 
 fn emit.util.push_str(out: &mut std.string.String, s: &str) -> () uses [alloc] panics may pub
     match out.push_str(s) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.util.push_str
 
@@ -401,7 +401,7 @@ end emit.util.unquote
 fn emit.util.vec_push(v: &mut std.vec.Vec<usize>, x: usize) -> () uses [alloc] panics may pub
     match v.push(x) {
         Ok(_) => core.mem.drop(0u8)
-        Err(_e) => core.panic.panic("emit: out of memory")
+        Err(_) => core.panic.panic("emit: out of memory")
     }
 end emit.util.vec_push
 
@@ -410,7 +410,7 @@ fn emit.util.vec_set(v: &mut std.vec.Vec<usize>, i: usize, x: usize) -> () uses 
     while v.len() <= i {
         match v.push(0usize) {
             Ok(_) => core.mem.drop(0u8)
-            Err(_e) => core.panic.panic("emit: out of memory")
+            Err(_) => core.panic.panic("emit: out of memory")
         }
     }
     match v.as_mut_slice().get_mut(i) {

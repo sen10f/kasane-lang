@@ -4515,7 +4515,7 @@ fn cmd_explain(args: &[String]) -> i32 {
     let code = args.first().map(|s| s.as_str()).unwrap_or("");
     // 段 1b の測定の間だけの説明は、その規則が入のときだけ出す (切なら段 1a と同じ答え。rule1b.rs)。
     let d3 = crate::rule1b::rule_on("d3");
-    let hidden = (code == "E9041" && !d3) || (code == "W0020" && !crate::rule1b::rule_on("b2"));
+    let hidden = code == "E9041" && !d3;
     match EXPLAIN.iter().find(|(k, _)| *k == code && !hidden) {
         Some((k, v)) => {
             let v = if *k == "W9040" && d3 { v.replace("(通常の `ksn check` は出さない)", "(段 1b の測定の間は `--native` なしでも出る)") } else { v.to_string() };

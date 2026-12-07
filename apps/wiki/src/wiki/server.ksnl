@@ -12,7 +12,7 @@ fn wiki.server.answer(stream: &mut std.net.TcpStream, page_store: &mut wiki.stor
     let path = request.path.as_str()
     let reply = match core.str.from_utf8(request.body.as_slice()) {
         Ok(text) => router.route(page_store, method, path, text, csrf_tokens)?
-        Err(_e) => router.error_reply(400u16, "bad request")?
+        Err(_) => router.error_reply(400u16, "bad request")?
     }
     wiki.server.send(stream, &reply, keep)?
     wiki.server.log_request(method, path, reply.status, keep)?

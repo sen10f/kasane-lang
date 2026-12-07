@@ -74,14 +74,14 @@ fn shortener.json.test_escape(text: &str) -> std.string.String uses [alloc] pani
     let mut out = std.string.String.new()
     match shortener.json.escape_into(&mut out, text) {
         Ok(_) => out
-        Err(_e) => core.panic.panic("escape failed")
+        Err(_) => core.panic.panic("escape failed")
     }
 end shortener.json.test_escape
 
 test shortener.json.error_body.test_shape
     match shortener.json.error_body("not found") {
         Ok(s) => core.check.eq(s.as_str(), "{\"error\":\"not found\"}")
-        Err(_e) => core.panic.panic("error_body")
+        Err(_) => core.panic.panic("error_body")
     }
 end shortener.json.error_body.test_shape
 
@@ -98,17 +98,17 @@ end shortener.json.escape_into.test_escapes
 test shortener.json.link_body.test_shape
     match shortener.json.link_body("1000", "http://a.test/\"q\"") {
         Ok(s) => core.check.eq(s.as_str(), "{\"code\":\"1000\",\"url\":\"http://a.test/\\\"q\\\"\"}")
-        Err(_e) => core.panic.panic("link_body")
+        Err(_) => core.panic.panic("link_body")
     }
 end shortener.json.link_body.test_shape
 
 test shortener.json.stats_body.test_shape
     match shortener.json.stats_body(0usize) {
         Ok(s) => core.check.eq(s.as_str(), "{\"links\":0}")
-        Err(_e) => core.panic.panic("stats_body")
+        Err(_) => core.panic.panic("stats_body")
     }
     match shortener.json.stats_body(12_345usize) {
         Ok(s) => core.check.eq(s.as_str(), "{\"links\":12345}")
-        Err(_e) => core.panic.panic("stats_body")
+        Err(_) => core.panic.panic("stats_body")
     }
 end shortener.json.stats_body.test_shape

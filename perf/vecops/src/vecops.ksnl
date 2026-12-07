@@ -10,7 +10,7 @@ fn vecops.main() -> Result<(), std.io.Error> uses [alloc] panics may
             core.check.eq(before, vecops.EXPECT_BEFORE)
             core.check.eq(after, vecops.EXPECT_AFTER)
         }
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     Ok(())
 end vecops.main

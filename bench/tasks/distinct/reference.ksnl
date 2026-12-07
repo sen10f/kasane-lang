@@ -6,7 +6,7 @@ fn bench.distinct_count(xs: &[u32]) -> usize uses [alloc] panics may
             Some(v) => match seen.insert(*v, true) {
                 Ok(_old) => {
                 }
-                Err(_e) => core.panic.panic("oom")
+                Err(_) => core.panic.panic("oom")
             }
             None => break
         }

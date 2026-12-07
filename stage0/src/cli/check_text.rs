@@ -185,7 +185,7 @@ fn check_file(s: &Source, srcroot: &str, own_len: bool, grammar: &Grammar, use_c
                 let msg = format!("the file differs from the `ksn fmt` output ({} line(s) differ, first at line {}): run `ksn fmt`", n, first + 1);
                 lint.push(("fmtdiff".to_string(), first + 1, msg));
             }
-            // b2: fmt が畳めずに書き換えを見送った所 (非致命の W0020。lint と一緒にキャッシュに載るので、再利用した回にも出る)。
+            // fmt が畳めずに書き換えを見送った所 (非致命の W0020。lint と一緒にキャッシュに載るので、再利用した回にも出る)。
             for (ln, why, _) in fold_skips {
                 let msg = format!("`ksn fmt` could not fold this line under 100 columns, so it left the rewrite undone ({}): split the expression into `let` bindings", why);
                 lint.push(("foldskip".to_string(), ln, msg));

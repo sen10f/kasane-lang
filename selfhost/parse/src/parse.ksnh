@@ -173,7 +173,7 @@ fn parse.push_range(out: &mut std.string.String, src: &[u8], a: usize, b: usize)
     match src.sub(a, b) {
         Some(bytes) => match core.str.from_utf8(bytes) {
             Ok(text) => out.push_str(text)
-            Err(_e) => out.push_str("?")
+            Err(_) => out.push_str("?")
         }
         None => out.push_str("?")
     }

@@ -189,7 +189,7 @@ end demo.parse_usize
 fn demo.push_rect(list: &mut std.vec.Vec<ui.render.Item>, r: ui.render.RectItem) -> () uses [alloc] panics may pub
     match list.push(render.Item.Rect(r)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
 end demo.push_rect
 
@@ -241,7 +241,7 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     let clip = render.mk_clip(demo.LIST_X, demo.LIST_Y, demo.LIST_W, demo.LIST_H)
     match list.push(render.Item.ClipPush(clip)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     let rc = app.items.len()
     let (first, last) = demo.visible_range(rc, app.scroll)
@@ -260,7 +260,7 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     }
     match list.push(render.Item.ClipPop) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     // カウンタ表示欄
     let crx = demo.INPUT_X

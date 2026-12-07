@@ -3,7 +3,7 @@ version = 4
 [[package]]
 name = "ui_layout"
 source = "path+../layout"
-hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
+hash = "sha256:e8bcff876e532ff2c4ecbeeba090d2b99beeaee49dd0834f637733b594cc1c29"
 deps = []
 trusted = {}
 [[package.api]]
@@ -133,7 +133,7 @@ term = "total"
 [[package]]
 name = "ui_tree"
 source = "path+../tree"
-hash = "sha256:3e59c8faf05a2a7564d2c40f07cdd98a77e03192eee0f5f1e20d9a024d00fc8c"
+hash = "sha256:283b0a375dc3776243617e20b1af52d52698581de9515890c7952e4057d502c9"
 deps = ["ui_layout"]
 trusted = {}
 [[package.api]]

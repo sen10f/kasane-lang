@@ -14,6 +14,6 @@ fn hashmap.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics ne
             }
             None => std.io.print_line("missing")
         }
-        Err(_e) => std.io.print_line("alloc")
+        Err(_) => std.io.print_line("alloc")
     }
 end hashmap.main

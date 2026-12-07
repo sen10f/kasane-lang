@@ -1496,17 +1496,14 @@ fn t.main() -> () uses [] panics never\n    let o = Some(t.G {\n        v: 5u32\
     assert!(!text(&o.stdout).contains("E2056"), "{}", text(&o.stdout));
 }
 
-// ---- 段 1b の B2-1 (`KSN_1B=b2`): 文字列・文字・寿命のある行も、リテラルの中身を伏せて字句の規則を当てる。切では今と同じ。
+// ---- 段 1b の B2-1: 文字列・文字・寿命のある行も、リテラルの中身を伏せて字句の規則を当てる。
 
-const B2_ON: [(&str, &str); 2] = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "0")];
+const B2_ON: [(&str, &str); 1] = [("KSN_CHECK_CACHE", "0")];
 
-/// 切では今と同じ: fmt はファイルを 1 バイトも変えない (見送るか、正規形に直せずに残す)。b2 では fmt が書き換えて `want` を含み、
-/// 2 回目の fmt は何も変えない。`program` なら check も見る: b2 では fmt の前は E0020、後は通る。
+/// fmt が書き換えて `want` を含み、2 回目の fmt は何も変えない。`program` なら check も見る: fmt の前は E0020、後は通る。
 fn b2_case(name: &str, src: &str, want: &str, program: bool) {
     let t = Tmp::new_raw(name, src);
     let f = t.0.join("src/t.ksnl");
-    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(fs::read_to_string(&f).unwrap(), src, "切では今と同じ");
     if program {
         let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
         assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "b2 の check は E0020: {}", text(&o.stdout));
@@ -1523,13 +1520,11 @@ fn b2_case(name: &str, src: &str, want: &str, program: bool) {
     }
 }
 
-/// 切でも b2 でも、fmt はファイルを変えない。
+/// fmt はファイルを変えない。
 fn b2_keeps(name: &str, src: &str) {
     let t = Tmp::new_raw(name, src);
-    for env in [&[("KSN_CHECK_CACHE", "0")][..], &B2_ON[..]] {
-        run_with_env(&["fmt"], &t.0, env);
-        assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "{:?}", env);
-    }
+    run_with_env(&["fmt"], &t.0, &B2_ON);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src);
 }
 
 #[test]
@@ -1610,7 +1605,7 @@ fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
     );
 }
 
-// ---- 段 1b の B2-2 (`KSN_1B=b2`): 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
+// ---- 段 1b の B2-2: 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
 
 /// 腕の 1 文のブロックを 1 行の腕にすると 104 文字になるが、引数 1 つ 1 行に畳める。
 const B2_FOLDABLE: &str = r#"
@@ -1660,8 +1655,6 @@ end t.main
 fn b2_rewrite_over_100_columns_is_folded() {
     let src = B2_FOLDABLE.trim_start();
     let t = Tmp::new_raw("b2_fold_ok", src);
-    run_with_env(&["fmt"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "切では今と同じ (見送る)");
     let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
     assert!(text(&o.stdout).contains("\"code\": \"E0020\""), "{}", text(&o.stdout));
     assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
@@ -1679,7 +1672,7 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
     let t = Tmp::new_raw("b2_fold_skip", src);
     let cache = std::env::temp_dir().join(format!("ksn_b2_fold_cache_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
-    let env = [("KSN_1B", "b2"), ("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
+    let env = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
     // 1 回目は検査し、2 回目はキャッシュから再利用する。どちらでも W0020 だけで通る。
     for round in 0..2 {
         let o = run_with_env(&["check", "--json"], &t.0, &env);
@@ -1688,11 +1681,28 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
         assert!(out.contains("\"code\": \"W0020\"") && out.contains("\"fatal\": false"), "{}: {}", round, out);
         assert!(!out.contains("E0020"), "{}: {}", round, out);
     }
-    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())]);
-    assert!(!text(&o.stdout).contains("W0020"), "切では出さない: {}", text(&o.stdout));
     run_with_env(&["fmt"], &t.0, &B2_ON);
     assert_eq!(fs::read_to_string(t.0.join("src/t.ksnl")).unwrap(), src, "畳めない書き換えは見送る");
     let _ = fs::remove_dir_all(&cache);
+}
+
+/// 1 文のブロックの腕を畳んだ形 (`Some(b) => f(` の後の行で `b` を使う) を、check の未使用の束縛の判定 (lint) が
+/// 腕の本体として読む。前は `{` で終わる腕しか後の行を見ず、fmt の出力が E1020 になっていた (apps/wiki の router)。
+#[test]
+fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
+    let src = "fn t.f(bytes: &[u8]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n\
+               \x20   let mut rest_with_a_long_long_name = std.string.String.new()\n    let mut i = 0usize\n    while i < bytes.len() {\n\
+               \x20       match bytes.get(i) {\n            Some(b) => {\n\
+               \x20               core.mem.drop(rest_with_a_long_long_name.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?)\n\
+               \x20           }\n            None => core.mem.drop(0u8)\n        }\n        i = i.saturating_add(1usize)\n    }\n\
+               \x20   Ok(rest_with_a_long_long_name)\nend t.f\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    core.mem.drop(t.f(\"ab\".as_bytes()))\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_raw("b2_fold_arm_use", src);
+    assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
+    let got = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    assert!(got.contains("            Some(b) => core.mem.drop(\n"), "{}", got);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert_eq!(o.status.code(), Some(0), "{}{}", got, text(&o.stdout));
 }
 
 /// 段 1b の C2b (`KSN_1B=noweaken`): `ksn fix` は E4001・E4002 の直し (効果と panics を広げる) を当てず、ヘッダを変えない。
