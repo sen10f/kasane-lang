@@ -1102,6 +1102,7 @@ pub fn run(m: &Module, key: &str, args: &[i128]) -> Result<Outcome, String> {
                 Op::NetClose { sock } => {
                     let fd = get(&stack[top], sock);
                     sockets.remove(&fd);
+                    deadlines.remove(&fd);
                     0
                 }
                 Op::NetLocalPort { sock } => {

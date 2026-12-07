@@ -577,10 +577,18 @@ mod x64 {
     }
 }
 
-/// Microsoft x64 (Win64) の呼び出し規約。整数/ポインタ引数は RCX/RDX/R8/R9、浮動小数は XMM0-3、
-/// 32 バイトのシャドウスペース、構造体は 8 バイト以下なら整数レジスタ 1 つ、超えれば呼び出し側の
-/// 複製へのポインタで渡す。戻り値は RAX/XMM0、8 バイト超の構造体は sret (RCX に隠しポインタ)。
-#[cfg(all(target_arch = "x86_64", target_os = "windows"))]
+/// Win64 で構造体をレジスタ 1 つ (値) で渡し・返すか。1・2・4・8 バイト以外は参照 (複製へのポインタ・sret)。
+pub fn win64_by_value(t: &CTy) -> bool {
+    matches!(t.size(), 1 | 2 | 4 | 8)
+}
+
+/// Microsoft x64 (Win64) の呼び出し規約。第 i 引数 (i < 4) は型により RCX/RDX/R8/R9 か XMM0-3 の i 番目 (位置で決まり、
+/// 整数と浮動小数で別々に数えない)、5 番目以降は宣言順にスタック。呼び出し時は 32 バイトのシャドウスペースと 16 バイト境界。
+/// 構造体は大きさがちょうど 1・2・4・8 バイトなら整数レジスタ 1 つ (浮動小数の欄でも)、それ以外は呼び出し側の複製へのポインタ。
+/// 戻り値は RAX/XMM0、1・2・4・8 バイト以外の構造体は sret (隠しポインタが第 1 引数になり、ほかの引数を 1 つずらす)。
+/// Linux の試験でも `extern "win64"` で同じ規約の呼び先を作って確かめられるよう、`cfg(test)` では Linux でも組む。
+#[cfg(any(all(target_arch = "x86_64", target_os = "windows"), all(test, target_arch = "x86_64", target_os = "linux")))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod x64_win {
     use super::*;
 
@@ -597,6 +605,9 @@ mod x64_win {
         pub ret: [u64; 4],
     }
 
+    // 枠へのポインタは RCX で来る。不揮発の RBX・RSI・RDI は退避して戻す (XMM6-15 は触らない)。
+    // 入口の rsp ≡ 8 (mod 16)。rbp・rbx・rsi・rdi の 4 つを積んで ≡ 8、パディング 8 で ≡ 0 にし、
+    // スタック引数 + シャドウスペースの分は 16 の倍数に切り上げて確保するので、call の時点で 16 バイト境界になる。
     std::arch::global_asm!(
         ".text",
         ".globl ksn_ffi_call_raw_win",
@@ -604,10 +615,12 @@ mod x64_win {
         "push rbp",
         "mov rbp, rsp",
         "push rbx",
-        "push r12",
-        "mov rbx, rdi",
+        "push rsi",
+        "push rdi",
+        "sub rsp, 8",
+        "mov rbx, rcx",
         "mov rax, [rbx + 80]",
-        "lea rcx, [rax*8 + 32]",
+        "lea rcx, [rax*8 + 47]",
         "and rcx, -16",
         "sub rsp, rcx",
         "mov rsi, [rbx + 72]",
@@ -623,23 +636,25 @@ mod x64_win {
         "mov rdx, [rbx + 16]",
         "mov r8,  [rbx + 24]",
         "mov r9,  [rbx + 32]",
-        "mov r11, [rbx]",
-        "xor eax, eax",
-        "call r11",
+        "call qword ptr [rbx]",
         "mov [rbx + 88], rax",
         "mov [rbx + 96], rdx",
         "movq [rbx + 104], xmm0",
         "movq [rbx + 112], xmm1",
-        "lea rsp, [rbp - 16]",
-        "pop r12",
+        "lea rsp, [rbp - 24]",
+        "pop rdi",
+        "pop rsi",
         "pop rbx",
         "pop rbp",
         "ret",
     );
 
-    extern "C" {
+    // Windows では "win64" は "C" と同じ。Linux の試験で RCX 渡しにするため明示する。
+    extern "win64" {
         fn ksn_ffi_call_raw_win(f: *mut Frame);
     }
+
+    use super::win64_by_value as by_value;
 
     fn bytes_at(b: &[u8], i: usize) -> u64 {
         let mut x = [0u8; 8];
@@ -649,68 +664,40 @@ mod x64_win {
     }
 
     pub unsafe fn call(p: *mut c_void, args: &[ArgV], ret: &RetTy) -> Result<RetV, String> {
-        let mut gp: Vec<u64> = vec![];
-        let mut sse: Vec<u64> = vec![];
-        let mut stack: Vec<u64> = vec![];
+        // 位置ごとの 8 バイト。i < 4 は gp[i] と sse[i] の両方に置く (呼び先は型に合う方だけを読む。可変長引数の浮動小数も GP に要るので同じ形)。
+        let mut slots: Vec<u64> = vec![];
+        // 呼び出しの間生きている領域: sret の戻り先と、参照渡しの構造体の複製 (8 バイト境界)。
         let mut sret_buf: Vec<u64> = vec![];
-        let mut sret_copies: Vec<Vec<u8>> = vec![];
-
-        // 構造体の戻り値が 8 バイト超なら、呼び出し側確保の領域への隠しポインタを RCX (gp[0]) に渡す
+        let mut copies: Vec<Vec<u64>> = vec![];
         if let RetTy::Agg(t) = ret {
-            if t.size() > 8 {
-                let sz = (t.size() as usize).div_ceil(8) * 8;
-                sret_buf = vec![0u64; sz / 8];
-                gp.push(sret_buf.as_mut_ptr() as u64);
+            if !by_value(t) {
+                sret_buf = vec![0u64; (t.size() as usize).div_ceil(8).max(1)];
+                slots.push(sret_buf.as_mut_ptr() as u64);
             }
         }
-
         for a in args {
-            match a {
-                ArgV::Int(v) => {
-                    if gp.len() < 4 { gp.push(*v) } else { stack.push(*v) }
+            slots.push(match a {
+                ArgV::Int(v) => *v,
+                // f32 は XMM の下位 32 ビット (スタックでも 8 バイトの枠の下位)。
+                ArgV::F32(f) => f.to_bits() as u64,
+                ArgV::F64(f) => f.to_bits(),
+                ArgV::Agg(b, t) if by_value(t) => bytes_at(b, 0),
+                ArgV::Agg(b, _) => {
+                    let mut c = vec![0u64; b.len().div_ceil(8).max(1)];
+                    std::ptr::copy_nonoverlapping(b.as_ptr(), c.as_mut_ptr() as *mut u8, b.len());
+                    let ptr = c.as_mut_ptr() as u64;
+                    copies.push(c);
+                    ptr
                 }
-                ArgV::F32(f) => {
-                    let v = f.to_bits() as u64;
-                    if sse.len() < 4 { sse.push(v) } else { stack.push(v) }
-                }
-                ArgV::F64(f) => {
-                    let v = f.to_bits();
-                    if sse.len() < 4 { sse.push(v) } else { stack.push(v) }
-                }
-                ArgV::Agg(b, t) => {
-                    if t.size() <= 8 {
-                        // 8 バイト以下の構造体は整数レジスタ 1 つで渡す
-                        if gp.len() < 4 {
-                            gp.push(bytes_at(b, 0));
-                        } else {
-                            stack.push(bytes_at(b, 0));
-                        }
-                    } else {
-                        // 8 バイト超の構造体は呼び出し側の複製へのポインタで渡す
-                        let mut copy = b.clone();
-                        let ptr = copy.as_mut_ptr() as u64;
-                        sret_copies.push(copy);
-                        if gp.len() < 4 {
-                            gp.push(ptr);
-                        } else {
-                            stack.push(ptr);
-                        }
-                    }
-                }
-            }
+            });
         }
-
-        let mut frame = Frame {
-            fnptr: p as u64,
-            gp: [0; 4],
-            sse: [0; 4],
-            stack: stack.as_ptr(),
-            nstack: stack.len() as u64,
-            ret: [0; 4],
-        };
-        frame.gp[..gp.len()].copy_from_slice(&gp);
-        frame.sse[..sse.len()].copy_from_slice(&sse);
+        let nreg = slots.len().min(4);
+        let stack = &slots[nreg..];
+        let mut frame = Frame { fnptr: p as u64, gp: [0; 4], sse: [0; 4], stack: stack.as_ptr(), nstack: stack.len() as u64, ret: [0; 4] };
+        frame.gp[..nreg].copy_from_slice(&slots[..nreg]);
+        frame.sse[..nreg].copy_from_slice(&slots[..nreg]);
         ksn_ffi_call_raw_win(&mut frame);
+        drop(copies);
 
         let [rax, _rdx, x0, _x1] = frame.ret;
         Ok(match ret {
@@ -719,22 +706,216 @@ mod x64_win {
             RetTy::F32 => RetV::F32(f32::from_bits(x0 as u32)),
             RetTy::F64 => RetV::F64(f64::from_bits(x0)),
             RetTy::Agg(t) => {
-                if t.size() > 8 {
-                    // sret 領域から読む
-                    let size = t.size() as usize;
-                    let mut out = vec![0u8; size];
-                    let src = std::slice::from_raw_parts(sret_buf.as_ptr() as *const u8, size);
-                    out.copy_from_slice(src);
-                    RetV::Agg(out)
+                let size = t.size() as usize;
+                let src: &[u8] = if by_value(t) {
+                    &rax.to_le_bytes()[..size]
                 } else {
-                    // RAX から読む
-                    let size = t.size() as usize;
-                    let mut out = vec![0u8; size];
-                    out.copy_from_slice(&rax.to_le_bytes()[..size]);
-                    RetV::Agg(out)
-                }
+                    std::slice::from_raw_parts(sret_buf.as_ptr() as *const u8, size)
+                };
+                RetV::Agg(src.to_vec())
             }
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::rc::Rc;
+
+        fn st(name: &str, fields: &[&'static str]) -> CTy {
+            let fs = fields.iter().enumerate().map(|(i, n)| (format!("f{}", i), CTy::Scalar(n))).collect();
+            CTy::Struct(Rc::new(make_struct(name, fs).unwrap()))
+        }
+        fn bytes<T>(v: &T) -> Vec<u8> {
+            unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()).to_vec() }
+        }
+        fn int(r: RetV) -> u64 {
+            match r {
+                RetV::Int(x) => x,
+                _ => panic!("not int"),
+            }
+        }
+        fn f64v(r: RetV) -> f64 {
+            match r {
+                RetV::F64(x) => x,
+                _ => panic!("not f64"),
+            }
+        }
+        fn agg(r: RetV) -> Vec<u8> {
+            match r {
+                RetV::Agg(b) => b,
+                _ => panic!("not agg"),
+            }
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S3(u8, u8, u8);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S5(u8, u8, u8, u8, u8);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S6(u16, u16, u16);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S8f(f32, f32);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S12(i32, i32, i32);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct S24(i64, i64, i64);
+
+        // 呼び先は rustc の "win64" 規約 (Microsoft x64 と同じ割り当て) で作る。
+        extern "win64" fn mix(a: i64, b: f64, c: i32, d: f32, e: i64, f: f64, g: u8, h: f32) -> f64 {
+            a as f64 * 1e7 + b * 1e6 + c as f64 * 1e5 + d as f64 * 1e4 + e as f64 * 1e3 + f * 1e2 + g as f64 * 10.0 + h as f64
+        }
+        extern "win64" fn fi(a: f64, b: i64) -> i64 {
+            a as i64 * 100 + b
+        }
+        extern "win64" fn structs(a: S3, b: i32, c: S5, d: f64, e: S6, f: S12, g: S8f, h: S3) -> i64 {
+            let s3 = |s: S3| s.0 as i64 + s.1 as i64 * 10 + s.2 as i64 * 100;
+            s3(a)
+                + b as i64 * 1_000
+                + (c.0 as i64 + c.4 as i64) * 10_000
+                + d as i64 * 100_000
+                + (e.0 as i64 + e.2 as i64) * 1_000_000
+                + (f.0 + f.2) as i64 * 10_000_000
+                + (g.0 + g.1) as i64 * 100_000_000
+                + s3(h) * 1_000_000_000
+        }
+        extern "win64" fn ret3(x: u8) -> S3 {
+            S3(x, x + 1, x + 2)
+        }
+        extern "win64" fn ret8f(x: f32) -> S8f {
+            S8f(x, x * 2.0)
+        }
+        extern "win64" fn ret12(a: i32) -> S12 {
+            S12(a, a + 1, a + 2)
+        }
+        extern "win64" fn ret24(a: i64, b: f64, c: i64, d: i64, e: i64) -> S24 {
+            S24(a + b as i64, c + d, e)
+        }
+
+        #[test]
+        fn win64_positional_mixed_args_and_stack() {
+            let args = [ArgV::Int(1), ArgV::F64(2.0), ArgV::Int(3), ArgV::F32(4.0), ArgV::Int(5), ArgV::F64(6.0), ArgV::Int(7), ArgV::F32(8.0)];
+            let r = unsafe { call(mix as *mut c_void, &args, &RetTy::F64) }.unwrap();
+            assert_eq!(f64v(r), 12345678.0);
+            let r = unsafe { call(fi as *mut c_void, &[ArgV::F64(3.0), ArgV::Int(4)], &RetTy::Int) }.unwrap();
+            assert_eq!(int(r), 304);
+        }
+
+        #[test]
+        fn win64_struct_args_by_value_and_by_reference() {
+            let s3 = st("S3", &["u8", "u8", "u8"]);
+            let args = [
+                ArgV::Agg(bytes(&S3(1, 2, 3)), s3.clone()),
+                ArgV::Int(4),
+                ArgV::Agg(bytes(&S5(2, 0, 0, 0, 3)), st("S5", &["u8", "u8", "u8", "u8", "u8"])),
+                ArgV::F64(6.0),
+                ArgV::Agg(bytes(&S6(3, 0, 4)), st("S6", &["u16", "u16", "u16"])),
+                ArgV::Agg(bytes(&S12(4, 0, 4)), st("S12", &["i32", "i32", "i32"])),
+                ArgV::Agg(bytes(&S8f(4.0, 5.0)), st("S8f", &["f32", "f32"])),
+                ArgV::Agg(bytes(&S3(1, 0, 0)), s3),
+            ];
+            let r = unsafe { call(structs as *mut c_void, &args, &RetTy::Int) }.unwrap();
+            assert_eq!(int(r), 1_987_654_321);
+        }
+
+        #[test]
+        fn win64_struct_returns_in_rax_or_sret() {
+            let r = unsafe { call(ret3 as *mut c_void, &[ArgV::Int(5)], &RetTy::Agg(st("S3", &["u8", "u8", "u8"]))) }.unwrap();
+            assert_eq!(agg(r), bytes(&S3(5, 6, 7)));
+            let r = unsafe { call(ret8f as *mut c_void, &[ArgV::F32(1.5)], &RetTy::Agg(st("S8f", &["f32", "f32"]))) }.unwrap();
+            assert_eq!(agg(r), bytes(&S8f(1.5, 3.0)));
+            let r = unsafe { call(ret12 as *mut c_void, &[ArgV::Int(7)], &RetTy::Agg(st("S12", &["i32", "i32", "i32"]))) }.unwrap();
+            assert_eq!(agg(r), bytes(&S12(7, 8, 9)));
+            // sret が第 1 引数をずらすので、第 4 引数 (d) がスタックの先頭へ回る。
+            let args = [ArgV::Int(1), ArgV::F64(2.0), ArgV::Int(3), ArgV::Int(4), ArgV::Int(5)];
+            let r = unsafe { call(ret24 as *mut c_void, &args, &RetTy::Agg(st("S24", &["i64", "i64", "i64"]))) }.unwrap();
+            assert_eq!(agg(r), bytes(&S24(3, 7, 5)));
+        }
+
+        // 不揮発レジスタ (RBX・RBP・RSI・RDI・R12-R15) に印を置いてサンクを呼び、戻った後も同じかを確かめる。
+        // 奇数個のスタック引数で、確保の切り下げが退避した値を上書きしないことも見る。
+        std::arch::global_asm!(
+            ".text",
+            ".globl ksn_ffi_win_probe",
+            "ksn_ffi_win_probe:",
+            "push rbx",
+            "push rbp",
+            "push rsi",
+            "push rdi",
+            "push r12",
+            "push r13",
+            "push r14",
+            "push r15",
+            "sub rsp, 40",
+            "mov rbx, 0x1111",
+            "mov rbp, 0x2222",
+            "mov rsi, 0x3333",
+            "mov rdi, 0x4444",
+            "mov r12, 0x5555",
+            "mov r13, 0x6666",
+            "mov r14, 0x7777",
+            "mov r15, 0x8888",
+            "call ksn_ffi_call_raw_win",
+            "xor eax, eax",
+            "cmp rbx, 0x1111",
+            "jne 2f",
+            "cmp rbp, 0x2222",
+            "jne 2f",
+            "cmp rsi, 0x3333",
+            "jne 2f",
+            "cmp rdi, 0x4444",
+            "jne 2f",
+            "cmp r12, 0x5555",
+            "jne 2f",
+            "cmp r13, 0x6666",
+            "jne 2f",
+            "cmp r14, 0x7777",
+            "jne 2f",
+            "cmp r15, 0x8888",
+            "jne 2f",
+            "mov eax, 1",
+            "2:",
+            "add rsp, 40",
+            "pop r15",
+            "pop r14",
+            "pop r13",
+            "pop r12",
+            "pop rdi",
+            "pop rsi",
+            "pop rbp",
+            "pop rbx",
+            "ret",
+        );
+        extern "win64" {
+            fn ksn_ffi_win_probe(f: *mut Frame) -> u32;
+        }
+
+        extern "win64" fn five(a: i64, b: i64, c: i64, d: i64, e: i64) -> i64 {
+            a + b + c + d + e * 100
+        }
+        extern "win64" fn seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64) -> i64 {
+            a + b + c + d + e * 10 + f * 100 + g * 1000
+        }
+        extern "win64" fn four(a: i64, b: i64, c: i64, d: i64) -> i64 {
+            a + b + c + d
+        }
+
+        #[test]
+        fn win64_thunk_preserves_nonvolatile_registers() {
+            let stack = [5u64, 1, 1];
+            let cases: [(*mut c_void, u64, i64); 3] = [(four as *mut c_void, 0, 4), (five as *mut c_void, 1, 504), (seven as *mut c_void, 3, 1154)];
+            for (fp, nstack, want) in cases {
+                let mut f = Frame { fnptr: fp as u64, gp: [1; 4], sse: [0; 4], stack: stack.as_ptr(), nstack, ret: [0; 4] };
+                assert_eq!(unsafe { ksn_ffi_win_probe(&mut f) }, 1, "不揮発レジスタが壊れた (nstack={})", nstack);
+                assert_eq!(f.ret[0] as i64, want);
+            }
+        }
     }
 }
 
@@ -1417,8 +1598,9 @@ mod x64_win_trampoline {
         "    movq [rsp + 104], xmm0\n",
         "    movq [rsp + 112], xmm1\n",
         "    movq [rsp + 120], xmm2\n",
-        "    movq [rsp + 132], xmm3\n",
-        "    lea rax, [r11 + 8]\n",
+        "    movq [rsp + 128], xmm3\n",
+        // 5 番目以降の引数は、戻り番地 (8) とシャドウスペース (32) の後にある。
+        "    lea rax, [r11 + 40]\n",
         "    mov [rsp + 136], rax\n",
         "    mov rcx, r10\n",
         "    lea rdx, [rsp + 72]\n",

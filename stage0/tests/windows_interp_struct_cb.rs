@@ -3,9 +3,9 @@
 //! Windows 版 `ksn.exe` を wine で動かし、`extern` で C の DLL の関数を呼ぶ。構造体の値渡し・値返し（引数・戻り値）
 //! と、C から Kasane の関数を呼ぶコールバック（構造体を受けて返す）を試す。
 //!
-//! Win64 呼び出し規約: 整数/ポインタ引数は RCX/RDX/R8/R9、浮動小数は XMM0-3、32 バイトのシャドウスペース、
-//! 構造体は 8 バイト以下なら整数レジスタ 1 つ、超えれば呼び出し側の複製へのポインタで渡す。戻り値も同様
-//! （8 バイト以下は RAX/XMM0、超えれば sret）。
+//! Win64 呼び出し規約: 第 i 引数は位置で RCX/RDX/R8/R9 か XMM0-3 (5 番目からスタック)、32 バイトのシャドウスペース、
+//! 構造体はちょうど 1・2・4・8 バイトなら整数レジスタ 1 つ、ほかの大きさ (3・6・12・16・24 など) は呼び出し側の
+//! 複製へのポインタで渡す。戻り値も同様（1・2・4・8 バイトは RAX、ほかは sret）。
 //!
 //! wine・mingw-w64・sysroot がそろわなければ黙って飛ばす。
 
@@ -107,6 +107,15 @@ fn gen_c() -> String {
     c.push_str("typedef struct { int a; int b; } S8;\n");
     c.push_str("typedef struct { long long a; long long b; } S16;\n");
     c.push_str("typedef struct { long long a; long long b; long long c; } S24;\n");
+    // Win64 では 1・2・4・8 バイト以外 (3・6・12) は値で渡せず、複製へのポインタと sret になる。
+    c.push_str("typedef struct { unsigned char a; unsigned char b; unsigned char c; } S3;\n");
+    c.push_str("typedef struct { short a; short b; short c; } S6;\n");
+    c.push_str("typedef struct { int a; int b; int c; } S12;\n");
+    c.push_str("S3 make_s3(int seed) { S3 r; r.a = seed; r.b = seed + 1; r.c = seed + 2; return r; }\n");
+    c.push_str("S6 make_s6(int seed) { S6 r; r.a = seed; r.b = seed + 1; r.c = seed + 2; return r; }\n");
+    c.push_str("S12 make_s12(int seed) { S12 r; r.a = seed; r.b = seed + 1; r.c = seed + 2; return r; }\n");
+    // 整数・浮動小数・構造体を混ぜた 6 引数 (位置ごとのレジスタ割り当てと、5 番目以降のスタック)。
+    c.push_str("double mixed(S3 a, double b, S6 c, float d, S12 e, long long f) { return a.a + a.c + b + c.a + c.c + d + e.a + e.c + (double)f; }\n");
     // make: 欄に seed をセットして返す。
     c.push_str("S4 make_s4(int seed) { S4 r; r.a = seed; return r; }\n");
     c.push_str("S8 make_s8(int seed) { S8 r; r.a = seed; r.b = seed + 1; return r; }\n");
@@ -152,6 +161,13 @@ fn gen_ksn() -> String {
     k.push_str("type t.S8 layout c derive [Clone, Copy]\n    a: i32\n    b: i32\nend t.S8\n");
     k.push_str("type t.S16 layout c derive [Clone, Copy]\n    a: i64\n    b: i64\nend t.S16\n");
     k.push_str("type t.S24 layout c derive [Clone, Copy]\n    a: i64\n    b: i64\n    c: i64\nend t.S24\n");
+    k.push_str("type t.S3 layout c derive [Clone, Copy]\n    a: u8\n    b: u8\n    c: u8\nend t.S3\n");
+    k.push_str("type t.S6 layout c derive [Clone, Copy]\n    a: i16\n    b: i16\n    c: i16\nend t.S6\n");
+    k.push_str("type t.S12 layout c derive [Clone, Copy]\n    a: i32\n    b: i32\n    c: i32\nend t.S12\n");
+    k.push_str("extern t.make_s3(seed: i32) -> t.S3 link \"LIB:make_s3\"\n");
+    k.push_str("extern t.make_s6(seed: i32) -> t.S6 link \"LIB:make_s6\"\n");
+    k.push_str("extern t.make_s12(seed: i32) -> t.S12 link \"LIB:make_s12\"\n");
+    k.push_str("extern t.mixed(a: t.S3, b: f64, c: t.S6, d: f32, e: t.S12, f: i64) -> f64 link \"LIB:mixed\"\n");
     k.push_str("extern t.make_s4(seed: i32) -> t.S4 link \"LIB:make_s4\"\n");
     k.push_str("extern t.make_s8(seed: i32) -> t.S8 link \"LIB:make_s8\"\n");
     k.push_str("extern t.make_s16(seed: i64) -> t.S16 link \"LIB:make_s16\"\n");
@@ -177,10 +193,10 @@ fn gen_ksn() -> String {
     k.push_str("extern t.spill_s16(a: i64, s: t.S16, c: i64, d: f64) -> f64 link \"LIB:spill_s16\"\n");
     k.push_str("extern t.spill_s24(a: i64, s: t.S24, c: i64, d: f64) -> f64 link \"LIB:spill_s24\"\n");
     // コールバック: 欄すべてに 1 を足して返す。
-    k.push_str("fn t.cbfn_s4(s: t.S4) -> t.S4 uses [] panics never\n    s.a = s.a.wrapping_add(1i32)\n    s\nend t.cbfn_s4\n");
-    k.push_str("fn t.cbfn_s8(s: t.S8) -> t.S8 uses [] panics never\n    s.a = s.a.wrapping_add(1i32)\n    s.b = s.b.wrapping_add(1i32)\n    s\nend t.cbfn_s8\n");
-    k.push_str("fn t.cbfn_s16(s: t.S16) -> t.S16 uses [] panics never\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s\nend t.cbfn_s16\n");
-    k.push_str("fn t.cbfn_s24(s: t.S24) -> t.S24 uses [] panics never\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s.c = s.c.wrapping_add(1i64)\n    s\nend t.cbfn_s24\n");
+    k.push_str("fn t.cbfn_s4(s0: t.S4) -> t.S4 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i32)\n    s\nend t.cbfn_s4\n");
+    k.push_str("fn t.cbfn_s8(s0: t.S8) -> t.S8 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i32)\n    s.b = s.b.wrapping_add(1i32)\n    s\nend t.cbfn_s8\n");
+    k.push_str("fn t.cbfn_s16(s0: t.S16) -> t.S16 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s\nend t.cbfn_s16\n");
+    k.push_str("fn t.cbfn_s24(s0: t.S24) -> t.S24 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s.c = s.c.wrapping_add(1i64)\n    s\nend t.cbfn_s24\n");
     k.push_str("extern t.cb_s4(f: fn(t.S4) -> t.S4 uses [] panics never, s: t.S4) -> t.S4 link \"LIB:cb_s4\"\n");
     k.push_str("extern t.cb_s8(f: fn(t.S8) -> t.S8 uses [] panics never, s: t.S8) -> t.S8 link \"LIB:cb_s8\"\n");
     k.push_str("extern t.cb_s16(f: fn(t.S16) -> t.S16 uses [] panics never, s: t.S16) -> t.S16 link \"LIB:cb_s16\"\n");
@@ -234,10 +250,10 @@ fn gen_ksn() -> String {
     k.push_str("        core.check.eq(c24.b, 12i64)\n");
     k.push_str("        core.check.eq(c24.c, 13i64)\n");
     // レジスタが足りなくなる位置。
-    k.push_str("        core.check.eq(t.spill_s4(1i64, m4, 2i64, 0.5f64), 3.5f64)\n");
-    k.push_str("        core.check.eq(t.spill_s8(1i64, m8, 2i64, 0.5f64), 11.5f64)\n");
-    k.push_str("        core.check.eq(t.spill_s16(1i64, m16, 2i64, 0.5f64), 11.5f64)\n");
-    k.push_str("        core.check.eq(t.spill_s24(1i64, m24, 2i64, 0.5f64), 12.5f64)\n");
+    k.push_str("        core.check.eq(t.spill_s4(1i64, m4, 2i64, 0.5f64), 13.5f64)\n");
+    k.push_str("        core.check.eq(t.spill_s8(1i64, m8, 2i64, 0.5f64), 24.5f64)\n");
+    k.push_str("        core.check.eq(t.spill_s16(1i64, m16, 2i64, 0.5f64), 24.5f64)\n");
+    k.push_str("        core.check.eq(t.spill_s24(1i64, m24, 2i64, 0.5f64), 36.5f64)\n");
     // ポインタ渡し: C が書き換える。
     k.push_str("        let mut mv4 = m4\n");
     k.push_str("        t.bump_s4(core.ptr.from_mut(&mut mv4))\n");
@@ -255,6 +271,13 @@ fn gen_ksn() -> String {
     k.push_str("        core.check.eq(mv24.a, 11i64)\n");
     k.push_str("        core.check.eq(mv24.b, 12i64)\n");
     k.push_str("        core.check.eq(mv24.c, 13i64)\n");
+    k.push_str("        let m3 = t.make_s3(1i32)\n");
+    k.push_str("        core.check.eq(m3.c, 3u8)\n");
+    k.push_str("        let m6 = t.make_s6(10i32)\n");
+    k.push_str("        core.check.eq(m6.c, 12i16)\n");
+    k.push_str("        let m12 = t.make_s12(100i32)\n");
+    k.push_str("        core.check.eq(m12.c, 102i32)\n");
+    k.push_str("        core.check.eq(t.mixed(m3, 0.5f64, m6, 0.25f32, m12, 1000i64), 1228.75f64)\n");
     k.push_str("    }\n");
     k.push_str("    std.io.print_line(\"win interp struct cb ok\")?\n");
     k.push_str("    Ok(())\nend t.main\n");

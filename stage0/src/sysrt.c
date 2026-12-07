@@ -1375,8 +1375,9 @@ static i64 ksn_io_deadline(i32 fd, int write_side) {
     return at;
 }
 
-/* fd を閉じる前に呼ぶ: 登録の記録を消す (OS は close で epoll から外す。同じ番号の別の fd に引き継がない)。 */
+/* fd を閉じる前に呼ぶ: 登録の記録と期限の枠を消す (OS は close で epoll から外す。同じ番号の別の fd に引き継がない)。 */
 void ksn_rt_sys_io_forget(i32 fd) {
+    ksn_rt_sys_net_clear_deadlines(fd, NULL);
     if (fd < 0 || (i64)fd >= ksn_io_cap) return;
     ksn_io_slot *s = &ksn_io_tab[fd];
     if (s->st == 1) ksn_io_nparked--;
@@ -1538,7 +1539,8 @@ i32 ksn_rt_sys_io_pending(void) {
     return ksn_io_nparked > 0;
 }
 #else
-void ksn_rt_sys_io_forget(i32 fd) { (void)fd; }
+/* epoll の記録は無いが、期限の枠は同じ番号の別の fd に引き継がないよう消す。 */
+void ksn_rt_sys_io_forget(i32 fd) { ksn_rt_sys_net_clear_deadlines(fd, NULL); }
 i32 ksn_rt_sys_io_park(i32 fd, i32 write_side) { (void)fd; (void)write_side; return 0; }
 void ksn_rt_sys_io_bind(i32 fd, u64 task) { (void)fd; (void)task; }
 i32 ksn_rt_sys_io_nfired(void) { return 0; }
