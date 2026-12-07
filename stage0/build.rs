@@ -34,6 +34,40 @@ fn part(h: &mut Sha256, name: &str, bytes: &[u8]) {
     h.update(bytes);
 }
 
+fn write_if_changed(path: &Path, bytes: &[u8]) {
+    if fs::read(path).ok().as_deref() == Some(bytes) {
+        return;
+    }
+    fs::write(path, bytes).unwrap_or_else(|e| panic!("{} を書けない: {}", path.display(), e));
+}
+
+/// 出力ファイルに対応するキャッシュ鍵 (.key) を計算し、一致すれば true (再コンパイル不要)。
+fn cache_hit(out_file: &Path, key: &str) -> bool {
+    if !out_file.is_file() {
+        return false;
+    }
+    let kf = PathBuf::from(format!("{}.key", out_file.display()));
+    fs::read_to_string(&kf).ok().as_deref() == Some(key)
+}
+
+fn cache_store(out_file: &Path, key: &str) {
+    let kf = PathBuf::from(format!("{}.key", out_file.display()));
+    let _ = fs::write(kf, key);
+}
+
+fn hash_c_inputs(compiler: &str, args: &[String], extra_tag: &str, files: &[PathBuf]) -> String {
+    let mut h = Sha256::new();
+    part(&mut h, "compiler", compiler.as_bytes());
+    part(&mut h, "tag", extra_tag.as_bytes());
+    for a in args {
+        part(&mut h, "arg", a.as_bytes());
+    }
+    for f in files {
+        part(&mut h, &f.to_string_lossy(), &fs::read(f).unwrap_or_default());
+    }
+    h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
 /// llvm-config の場所。`LLVM_CONFIG` > `KSN_LLVM_PREFIX/bin/llvm-config` (`scripts/build_llvm.sh` の自前の LLVM) > distro の LLVM 20。
 fn llvm_config_path() -> String {
     println!("cargo:rerun-if-env-changed=LLVM_CONFIG");
@@ -304,21 +338,38 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
         common.push("-Werror".into());
     }
     common.push(format!("-ffile-prefix-map={}=.", src.display()));
+    let mut headers = vec![];
+    walk(&src, &mut headers);
+    headers.retain(|p| p.extension().and_then(|s| s.to_str()) == Some("h"));
+    headers.sort();
     let mut seen = vec![];
     for (t, piece, c, args) in jobs {
         let bc = out.join(format!("rt_{}_{}.bc", t, piece));
-        let _ = fs::remove_file(&bc);
-        // ソースは src からの相対パスで渡す (ビットコードの source_filename に置き場の絶対パスを残さない。-ffile-prefix-map は効かない)。
-        let rel = c.strip_prefix(&src).unwrap_or(&c);
-        let ok = Command::new(&clang).current_dir(&src).args(&args).args(&common).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(rel).arg("-o").arg(&bc).output().map(|o| {
-            if o.status.success() && String::from_utf8_lossy(&o.stderr).contains("warning:") {
-                println!("cargo:warning=実行時の C ({}/{}) に警告がある: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+        let mut all_args = args.clone();
+        all_args.extend(common.iter().cloned());
+        let mut inputs = vec![c.clone()];
+        inputs.extend(headers.iter().cloned());
+        let key = hash_c_inputs(&clang, &all_args, &format!("bc:{}/{}", t, piece), &inputs);
+        let ok = if cache_hit(&bc, &key) {
+            true
+        } else {
+            let _ = fs::remove_file(&bc);
+            // ソースは src からの相対パスで渡す (ビットコードの source_filename に置き場の絶対パスを残さない。-ffile-prefix-map は効かない)。
+            let rel = c.strip_prefix(&src).unwrap_or(&c);
+            let built = Command::new(&clang).current_dir(&src).args(&args).args(&common).args(["-Xclang", "-disable-O0-optnone", "-c", "-emit-llvm", "-x", "c"]).arg(rel).arg("-o").arg(&bc).output().map(|o| {
+                if o.status.success() && String::from_utf8_lossy(&o.stderr).contains("warning:") {
+                    println!("cargo:warning=実行時の C ({}/{}) に警告がある: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+                }
+                if !o.status.success() {
+                    println!("cargo:warning=実行時の C ({}/{}) をビットコードにできない: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+                }
+                o.status.success()
+            }).unwrap_or(false);
+            if built {
+                cache_store(&bc, &key);
             }
-            if !o.status.success() {
-                println!("cargo:warning=実行時の C ({}/{}) をビットコードにできない: {}", t, piece, String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
-            }
-            o.status.success()
-        }).unwrap_or(false);
+            built
+        };
         if ok {
             rs.push_str(&format!("        ({:?}, {:?}) => Some(include_bytes!({:?})),\n", t, piece, bc.display().to_string()));
             part_raw(&mut mixed, &format!("{}/{}", t, piece), &fs::read(&bc).unwrap_or_default());
@@ -329,15 +380,29 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     // std.display の VM の共有ライブラリ (段 2a の EF16、Q14)。VM は display_rt.c を Rust に持たないので、この .so を ksn が
     // memfd に書き出して dlopen する (ffi.rs)。ksn と同じ Linux の機械向けだけ作る (交差ビルドと clang が無いときは None)。
     let so = out.join("libksn_display.so");
-    let _ = fs::remove_file(&so);
     let same_host = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok(std::env::consts::ARCH);
-    let so_ok = same_host
-        && Command::new(&clang).current_dir(&src).args(&common).args(["-O1", "-fPIC", "-shared", "-pthread", "-x", "c"]).arg("display_rt.c").arg("-o").arg(&so).arg("-ldl").output().is_ok_and(|o| {
-            if !o.status.success() {
-                println!("cargo:warning=std.display の共有ライブラリを作れない: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+    let so_ok = if !same_host {
+        false
+    } else {
+        let mut inputs = vec![src.join("display_rt.c")];
+        inputs.extend(headers.iter().cloned());
+        let key = hash_c_inputs(&clang, &common, "display.so", &inputs);
+        if cache_hit(&so, &key) {
+            true
+        } else {
+            let _ = fs::remove_file(&so);
+            let built = Command::new(&clang).current_dir(&src).args(&common).args(["-O1", "-fPIC", "-shared", "-pthread", "-x", "c"]).arg("display_rt.c").arg("-o").arg(&so).arg("-ldl").output().is_ok_and(|o| {
+                if !o.status.success() {
+                    println!("cargo:warning=std.display の共有ライブラリを作れない: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""));
+                }
+                o.status.success()
+            });
+            if built {
+                cache_store(&so, &key);
             }
-            o.status.success()
-        });
+            built
+        }
+    };
     if so_ok {
         rs.push_str(&format!("pub fn display_so() -> Option<&'static [u8]> {{\n    Some(include_bytes!({:?}))\n}}\n\n", so.display().to_string()));
         part_raw(&mut mixed, "display.so", &fs::read(&so).unwrap_or_default());
@@ -362,9 +427,9 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
         blob.extend(data);
     }
     let bin = out.join("stdlib.bin");
-    fs::write(&bin, &blob).expect("stdlib.bin を書けない");
+    write_if_changed(&bin, &blob);
     rs.push_str(&format!("pub static STDLIB: &[u8] = include_bytes!({:?});\n", bin.display().to_string()));
-    fs::write(out.join("assets.rs"), rs).expect("assets.rs を書けない");
+    write_if_changed(&out.join("assets.rs"), rs.as_bytes());
     mixed.extend(&blob);
     mixed
 }
@@ -394,7 +459,7 @@ fn gen_child_env(manifest: &Path, out: &Path) {
         list("ksn_child_env_base"),
         list("ksn_child_env_windows")
     );
-    fs::write(out.join("child_env.rs"), rs).expect("child_env.rs を書けない");
+    write_if_changed(&out.join("child_env.rs"), rs.as_bytes());
 }
 
 fn main() {
@@ -479,15 +544,20 @@ fn link_embedded_lld() {
     } else {
         "c++".to_string()
     };
-    let st = Command::new(std::env::var("CXX").unwrap_or(default_cxx))
-        .args(["-std=c++17", "-fno-exceptions", "-fno-rtti", "-fPIC", "-O2", "-c", "src/native/lld_shim.cpp", "-I", &inc, "-o"])
-        .arg(&obj)
-        .status()
-        .expect("c++ が要る");
-    assert!(st.success(), "lld_shim.cpp のコンパイルに失敗");
+    let cxx = std::env::var("CXX").unwrap_or(default_cxx);
     let a = out.join("libksn_lld_shim.a");
-    let _ = fs::remove_file(&a);
-    assert!(Command::new("ar").arg("crs").arg(&a).arg(&obj).status().expect("ar が要る").success());
+    let lld_key = hash_c_inputs(&cxx, &[inc.clone()], "lld_shim", &[PathBuf::from("src/native/lld_shim.cpp")]);
+    if !cache_hit(&a, &lld_key) {
+        let st = Command::new(&cxx)
+            .args(["-std=c++17", "-fno-exceptions", "-fno-rtti", "-fPIC", "-O2", "-c", "src/native/lld_shim.cpp", "-I", &inc, "-o"])
+            .arg(&obj)
+            .status()
+            .expect("c++ が要る");
+        assert!(st.success(), "lld_shim.cpp のコンパイルに失敗");
+        let _ = fs::remove_file(&a);
+        assert!(Command::new("ar").arg("crs").arg(&a).arg(&obj).status().expect("ar が要る").success());
+        cache_store(&a, &lld_key);
+    }
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=ksn_lld_shim");
     println!("cargo:rustc-link-search=native={}", lib);

@@ -22,6 +22,7 @@ llvm-sys = { version = "201", optional = true, default-features = false, feature
 
 [dev-dependencies]
 sha2 = "0.10"
+ksn-test-support = { path = "test_support" }
 
 [features]
 default = ["embedded-llvm"]
@@ -36,3 +37,9 @@ sha2 = "0.10"
 [profile.release]
 opt-level = 2
 strip = "symbols"
+
+[profile.dev-fast]
+inherits = "dev"
+opt-level = 1
+debug = 0
+incremental = true

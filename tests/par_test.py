@@ -41,10 +41,23 @@ def read_slow():
     return names
 
 
-def list_binaries():
+def list_binaries(profile='release', no_llvm=False, only_tests=None):
     """試験のバイナリ (name, exe) の一覧。ビルドに失敗したら (None, 出力)。"""
-    r = subprocess.run(['cargo', 'test', '--release', '--no-run', '--message-format=json'],
-                       cwd=STAGE0, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    cmd = ['cargo', 'test']
+    if profile == 'release':
+        cmd.append('--release')
+    elif profile != 'dev':
+        cmd.extend(['--profile', profile])
+    if no_llvm:
+        cmd.append('--no-default-features')
+    if only_tests:
+        for t in only_tests:
+            cmd.extend(['--test', t])
+    cmd.extend(['--no-run', '--message-format=json'])
+    env = dict(os.environ)
+    if no_llvm and 'CARGO_TARGET_DIR' not in env:
+        env['CARGO_TARGET_DIR'] = os.path.join(STAGE0, 'target', 'nodef')
+    r = subprocess.run(cmd, cwd=STAGE0, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if r.returncode != 0:
         return None, (r.stdout + r.stderr)[-3000:]
     bins = {}
@@ -82,35 +95,47 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tier', choices=['fast', 'slow', 'full'], default='full')
     ap.add_argument('--jobs', type=int, default=None)
+    ap.add_argument('--profile', choices=['release', 'dev-fast', 'dev'], default='release')
+    ap.add_argument('--no-llvm', action='store_true', help='--no-default-features でビルド (CARGO_TARGET_DIR=stage0/target/nodef)')
+    ap.add_argument('--test', action='append', default=[], help='対象バイナリ名を限定 (複数回またはカンマ区切り)')
     args = ap.parse_args()
+
+    only_tests = []
+    for item in args.test:
+        only_tests.extend([x.strip() for x in item.split(',') if x.strip()])
 
     cpu = os.cpu_count() or 4
     jobs = args.jobs if args.jobs else max(2, cpu // 4)
     threads = max(1, cpu // jobs)
 
     t_all = time.monotonic()
-    bins, err = list_binaries()
+    bins, err = list_binaries(profile=args.profile, no_llvm=args.no_llvm, only_tests=only_tests or None)
+    build_dt = time.monotonic() - t_all
     if bins is None:
         print('FAIL cargo test --no-run (ビルド)')
         print(err)
         return 1
 
-    slow = read_slow()
-    bad_slow = [n for n in slow if n not in bins]
-    if bad_slow:
-        print(f'FAIL tests/slow_tests.txt に試験のバイナリが無い名前: {bad_slow}')
-        return 1
-    if args.tier == 'fast':
-        skipped = sorted(n for n in bins if n in slow)
-        todo = {n: e for n, e in bins.items() if n not in slow}
-        print(f'tier fast: {len(todo)} バイナリ (除外 {len(skipped)}: {", ".join(skipped)})')
-    elif args.tier == 'slow':
-        # fast の残り (run_tests.py が fast を先に回し、通ったときだけこちらを回す。2026-11-23)。
-        todo = {n: e for n, e in bins.items() if n in slow}
-        print(f'tier slow: {len(todo)} バイナリ')
-    else:
+    if only_tests:
         todo = bins
-        print(f'tier full: {len(todo)} バイナリ')
+        print(f'selected ({args.profile}{", no-llvm" if args.no_llvm else ""}): {len(todo)} バイナリ (ビルド {build_dt:.1f}s)')
+    else:
+        slow = read_slow()
+        bad_slow = [n for n in slow if n not in bins]
+        if bad_slow:
+            print(f'FAIL tests/slow_tests.txt に試験のバイナリが無い名前: {bad_slow}')
+            return 1
+        if args.tier == 'fast':
+            skipped = sorted(n for n in bins if n in slow)
+            todo = {n: e for n, e in bins.items() if n not in slow}
+            print(f'tier fast ({args.profile}{", no-llvm" if args.no_llvm else ""}): {len(todo)} バイナリ (除外 {len(skipped)}: {", ".join(skipped)}, ビルド {build_dt:.1f}s)')
+        elif args.tier == 'slow':
+            # fast の残り (run_tests.py が fast を先に回し、通ったときだけこちらを回す。2026-11-23)。
+            todo = {n: e for n, e in bins.items() if n in slow}
+            print(f'tier slow ({args.profile}{", no-llvm" if args.no_llvm else ""}): {len(todo)} バイナリ (ビルド {build_dt:.1f}s)')
+        else:
+            todo = bins
+            print(f'tier full ({args.profile}{", no-llvm" if args.no_llvm else ""}): {len(todo)} バイナリ (ビルド {build_dt:.1f}s)')
     print(f'jobs={jobs} test-threads={threads}')
 
     results = []
