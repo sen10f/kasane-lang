@@ -113,7 +113,7 @@ When a `ksn fmt` rewrite (such as turning a one-statement block arm into a one-l
 
 ## Initializer evaluation and `size_of`
 
-The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, types with an `Option` field, `String`, and others, so an initializer that depends on `size_of` can get a different value on the VM and native code than the one the checker saw. An integer `const` used from a `panics never` function is exempt from the run-time panic check because the checker already evaluated it, so the VM and native code can panic there (the tree walker does not).
+The checker evaluates `const` / `static` initializers with the tree walker (a panic there is E4024). The tree walker's `core.mem.size_of` returns values that differ from native code for enums, `Option`, `Result`, generic types, fat references (`&str`, `&[T]`, `&dyn`), `i128` and `u128`, and types with such a field (`String` and others), so the checker rejects `size_of` of those types in an initializer with E4024 (stage 1b CK; before, such an initializer passed the check and a `panics never` function could panic on the VM and native code). Primitive types, thin references, pointers, arrays and tuples of them, and non-generic structs are evaluated as before. On E4024, compute the value at run time or use `size_of` of a type made of primitive fields.
 
 ## Scope of "no resource leaks" (G11)
 

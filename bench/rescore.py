@@ -23,7 +23,7 @@ ksn は KSN_BENCH_EXE (run_bench.py と同じ)。Windows の Python から WSL �
 既定にした後は、確かめに使っていた divlit が無いので確かめない)。
 
 使い方: python3 -I bench/rescore.py [--tag e1-1a] [--rules <規則> ...] [--jobs 8] [--out-dir DIR]
-  --rules の 1 つは KSN_1B の値そのもの (`rn,constsize` のように組にもできる)。既定は切だけ (今の ksn で採点し直す)。
+  --rules の 1 つは KSN_1B の値そのもの (`d3` のように。組にもできる)。既定は切だけ (今の ksn で採点し直す)。
   測定と採点し直しの間は ksn を作り直さない。
 """
 import argparse
