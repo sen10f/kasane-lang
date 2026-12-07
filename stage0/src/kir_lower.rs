@@ -2695,12 +2695,22 @@ pub fn lower_tests_lazy(p: &Program, user: &[usize], tests: &[usize]) -> Lowered
     r
 }
 
+/// const・static の初期化式 `consts` (定義の添字) をそれぞれ関数 `ksn.const.<名前>` に下ろし、そこから呼ばれる先だけを下ろす
+/// (段 3 の const の評価の照合、const_xcheck.rs)。下ろせなかった初期化式は `unsupported` に鍵で載る。
+pub fn lower_consts_lazy(p: &Program, user: &[usize], consts: &[usize]) -> Lowered {
+    CONST_SET.with(|t| *t.borrow_mut() = consts.to_vec());
+    let r = lower_defs_with(p, user, None, None, true);
+    CONST_SET.with(|t| t.borrow_mut().clear());
+    r
+}
+
 thread_local! {
     static TEST_SET: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static FS_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static NET_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static ENV_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static SPAWN_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static CONST_SET: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 /// 今の下ろしの fs の範囲の表 (`std.fs.scope_table_raw` の定数。空なら照合しない)。
@@ -2903,12 +2913,24 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         (true, None, Some(e)) => p.funcs.get(e).copied().into_iter().collect(),
         _ => vec![],
     };
-    let initial: &[usize] = if !entry_only.is_empty() { &entry_only } else if lazy { &first_user } else { user };
+    let consts: Vec<usize> = CONST_SET.with(|s| s.borrow().clone());
+    let initial: &[usize] = if !consts.is_empty() {
+        &consts
+    } else if !entry_only.is_empty() {
+        &entry_only
+    } else if lazy {
+        &first_user
+    } else {
+        user
+    };
     // 上位の関数を下ろす。中で下ろした単相インスタンスの鍵は、Ok のときだけ共有の集合に移す
     // (Err なら `coll.extra` ごと捨てるので、印だけ残すと後の呼び出し元が下ろさず「呼び先が未対応」になる)。
     let shared: std::rc::Rc<RefCell<BTreeSet<String>>> = Default::default();
     let lower_top = |d: &Def| {
         let mut lw = Lw::new(p, &tys, &aggs, d);
+        if matches!(d.kw.as_str(), "const" | "static") {
+            lw.inst_key = Some(format!("{}{}", kir::CONST_FN, d.name));
+        }
         lw.mono_shared = shared.clone();
         let local = lw.mono_done.clone();
         let r = lw.lower();
@@ -2919,12 +2941,14 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     };
     for &i in initial {
         let d = &p.defs[i];
-        if !is_candidate(d) && !is_test_entry(i, test_def) {
+        let is_const = consts.contains(&i);
+        if !is_candidate(d) && !is_test_entry(i, test_def) && !is_const {
             continue;
         }
         tried.insert(i);
         match lower_top(d) {
             Ok(x) => ok.extend(x),
+            Err(why) if is_const => bad.push((format!("{}{}", kir::CONST_FN, d.name), why)),
             Err(why) => bad.push((d.name.clone(), why)),
         }
     }

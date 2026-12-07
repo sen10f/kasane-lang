@@ -166,9 +166,10 @@ tests = [
   "check_diag.rs::rn_from_entropy_is_panics_may",
   "rt_semantics.rs::constsize_size_of_whose_value_differs_at_runtime_is_rejected",
   "rt_semantics.rs::constsize_rejects_fat_refs_and_128_bit_fields",
+  "const_xcheck.rs::a_value_that_differs_in_kir_stops_with_e9066",
 ]
 status = "済"
-reason = "前提: const の初期化式は検査時に木走査で確かめた (段 5 まで)。core.mem.size_of の値が KIR (VM・ネイティブ) と違いうる型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) の size_of は、検査時の評価で E4024 にする (段 1b の CK。fail-closed)。乱数源が読めないと 101 で止まる std.rand.Rng.from_entropy は段 1b の RN で panics may にし、KIR の検算器も never の関数の失敗で止まる乱数 (rand.fill.fatal) を拒む (除外は 102 だけ)"
+reason = "前提: const の初期化式は検査時に木走査で確かめた (段 5 まで)。core.mem.size_of の値が KIR (VM・ネイティブ) と違いうる型 (列挙型・Option・Result・総称の型・太い参照 &str・&[T]・&dyn・i128 と u128 を欄に持つ型) の size_of は、検査時の評価で E4024 にする (段 1b の CK。fail-closed)。加えて段 3 の const の評価の照合 (const_xcheck.rs) がスカラーの初期化式を KIR に下ろして kir_exec でも評価し、食い違いを E9066 で止める。乱数源が読めないと 101 で止まる std.rand.Rng.from_entropy は段 1b の RN で panics may にし、KIR の検算器も never の関数の失敗で止まる乱数 (rand.fill.fatal) を拒む (除外は 102 だけ)"
 
 [[guarantee]]
 id = "G5"

@@ -19,6 +19,7 @@ mod lexrules;
 mod arith_proof;
 mod check;
 mod check_cache;
+mod const_xcheck;
 mod cli;
 mod cli_help;
 mod ffi;

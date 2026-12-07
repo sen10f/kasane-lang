@@ -131,6 +131,8 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 `const` / `static` の初期化式は検査のときに木走査で評価します (panic なら E4024)。木走査の `core.mem.size_of` は列挙型・`Option`・`Result`・総称の型・太い参照 (`&str`・`&[T]`・`&dyn`)・`i128` と `u128` と、それらを欄に持つ型 (`String` など) でネイティブと違う値を返すので、検査のときの評価ではそれらの型の `size_of` を E4024 にします (段 1b の CK。前は検査を通り、`panics never` の関数で VM・ネイティブが panic することがありました)。基本型・細い参照・ポインタ・それらの配列とタプル・総称でない構造体は今どおり評価します。E4024 になったら、値を実行時に計算するか、基本型の欄だけの型の `size_of` を使います。
 
+段 3 の const の評価の照合 (信頼の変換 5.5 の 1) が、木走査が値を出した利用者の初期化式を KIR の関数 `ksn.const.<名前>` に下ろして参照実行器 kir_exec でも評価し、値が食い違えば E9066 (処理系の不具合) で止めます。KIR の検証は、`ksn.const.*` (CONST_FN) と `ksn.static.*` (STATIC_FN) の呼び出しの panic の包含の照合と、STATIC_FN の関数の中の呼び出しの uses の照合を免除しています。この免除は、照合で 2 つの値が一致することを前提にしています。照合が照らすのは整数・浮動小数・bool・char の値だけです。集成体の値、KIR に下ろせない初期化式 (`static` の `Mutex.new` など)、extern・利用者の `unsafe`・`std.process.exit` に届く初期化式、手数の上限 (1,000 万) を超えた評価は照らさず、前提の外に残ります (隠しの `KSN_CONST_STATS=1` が数え、`tests/const_stats.py` が全コーパスで数えます)。段 5 で初期化式の評価を kir_exec に置き換えると、照合と免除は消えます。
+
 ## 資源の漏れなし (G11) の範囲
 
 - std の OS の取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream・TlsAcceptor・Child・Command・JoinHandle) は、検査器がすべての経路で消費する関数 (`close`・`wait` など) にちょうど 1 回渡ることを求めます。記述子が漏れないことは、記述子を持つ取っ手 (File・Dir・WriteDir・TcpStream・TcpListener・UdpSocket・TlsStream の接続・Child・Command) について、Linux の VM とネイティブで記述子の上限を 40 にした繰り返しの試験で確かめています。JoinHandle (スレッド) と、TlsAcceptor・TlsStream が持つ OpenSSL の記憶は記述子に出ないので試験が無く、標準ライブラリの公理 (消費する関数が解放すること) にだけ依ります。Windows では確かめていません。
