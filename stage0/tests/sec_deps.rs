@@ -1,6 +1,8 @@
 //! 供給網の穴 (S1-S4): 依存パッケージの本体も根と同じ検査を受ける、`core` / `alloc` / `std` の名前は標準ライブラリだけのもの、
 //! git・レジストリの依存があるとき lock を版 1 へ落とせない。二つのパッケージの置き場を一時の場所に作って確かめる。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/lock_token.rs"]
@@ -41,7 +43,7 @@ impl Work {
     /// 承認で、path 依存の hash と api の記録と比較 (L2) は lock_v2.rs・lock_v3.rs で確かめる。
     fn relock(&self, rel: &str) {
         if fs::read_to_string(self.dir.join(rel).join("kasane.lock")).is_ok_and(|l| l.contains("path+")) {
-            let _ = self.ksn(&["update"], rel);
+            let _ = first::update(&|a: &[&str]| self.ksn(a, rel));
             let d = self.ksn(&["lock", "--diff"], rel);
             let ts = lock_token::tokens(&String::from_utf8_lossy(&d.stdout));
             if !ts.is_empty() {
@@ -401,7 +403,7 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
         &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\ngl = {{ git = \"file://{}\", rev = \"{}\" }}\n", repo.display(), rev),
     );
     w.put("app/src/app.ksnl", "fn app.main() -> () uses [] panics never\n    core.mem.drop(gl.double(2u32))\nend app.main\n");
-    let u = w.ksn(&["update"], "app");
+    let u = first::update(&|a: &[&str]| w.ksn(a, "app"));
     assert!(u.status.success(), "{}", String::from_utf8_lossy(&u.stderr));
     let (out, rc) = w.check("app");
     assert_eq!(rc, 0, "v4 lock must pass:\n{}", out);

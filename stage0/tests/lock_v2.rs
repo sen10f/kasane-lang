@@ -1,6 +1,8 @@
 //! `kasane.lock` 版 2: 依存の公開の署名と効果の記録 (E9060 広がり / E9061 署名の変化・消えた / E9062 狭まり・増えた)、
 //! `ksn lock --accept / --diff / --upgrade`。ネットワークには出ない (一時のローカルの git リポジトリ)。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -89,7 +91,7 @@ fn setup(name: &str) -> Fx {
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
     write(&app.join("kasane.lock"), "version = 1\n");
     write(&app.join("src/app.ksnl"), APP);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
     Fx { w, app, repo, url }
@@ -156,7 +158,7 @@ fn update_writes_version_2_with_the_public_headers() {
     assert!(lock.contains("fn gl.pi() -> u32 uses [io.console] panics may pub"), "{}", lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let first = lock.clone();
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     assert_eq!(f.lock(), first, "update is stable");
 }
 
@@ -326,7 +328,7 @@ end pl.one
     let toml = fs::read_to_string(f.app.join("kasane.toml")).unwrap();
     write(&f.app.join("kasane.toml"), &format!("{}pl = {{ path = \"../pl\" }}
 ", toml));
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     let lock = f.lock();
     assert!(lock.contains("fqn = \"pl.one\""), "{}", lock);
     assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(0));
@@ -364,7 +366,9 @@ fn version_1_locks_are_read_and_upgraded() {
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = f.lock();
     assert!(lock.starts_with("version = 4\n") && !lock.contains("fqn = \"gl.double\""), "{}", lock);
-    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // 記録の無い依存の初めての記録は門に掛かる (L8・決定 24): 名前だけは拒み、`--diff` のトークンで承認する。
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(2));
+    assert_eq!(f.accept_token().status.code(), Some(0));
     assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0));
     // 版 4 で api の記録が欠けていれば止める。
@@ -377,6 +381,31 @@ fn version_1_locks_are_read_and_upgraded() {
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9021") && all(&o).contains("no recorded api"), "{}", all(&o));
+}
+
+/// L8 (決定 24): 初めての依存は `ksn update` が記録せず、`ksn lock --diff` のトークンでしか記録されない (名前だけと `--all` は拒む)。
+#[test]
+fn l8_a_first_git_dependency_needs_the_token() {
+    let f = setup("first");
+    write(&f.app.join("kasane.lock"), "version = 1\n");
+    let o = f.w.ksn(&["update"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("gl has no record yet") && all(&o).contains("ksn lock --diff"), "{}", all(&o));
+    assert!(f.lock().contains("name = \"gl\"") && !f.lock().contains("fqn = "), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9021") && all(&o).contains("first dependency"), "{}", all(&o));
+    let before = f.lock();
+    for args in [&["lock", "--accept", "gl"][..], &["lock", "--accept", "--all"][..]] {
+        let o = f.w.ksn(args, &f.app);
+        assert_eq!(o.status.code(), Some(2), "{:?}: {}", args, all(&o));
+        assert_eq!(f.lock(), before, "{:?} must not write the lock", args);
+    }
+    let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+    assert!(d.contains("first dependency with no recorded api") && d.contains("this token is required"), "{}", d);
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
 #[test]

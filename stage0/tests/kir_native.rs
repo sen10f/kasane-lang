@@ -2,6 +2,8 @@
 
 #![allow(dead_code, unused_imports)]
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 
 #[path = "common/scratch.rs"]
@@ -2550,7 +2552,7 @@ fn dep_package_fn_is_lowered_and_matches_run_kir_native() {
         format!("{}kvlib = {{ path = \"{}\" }}\n", TOML, kvlib),
     )
     .unwrap();
-    let u = run(&["update"], &t.0);
+    let u = first::update(&|a: &[&str]| run(a, &t.0));
     assert_eq!(u.status.code(), Some(0), "update: {}{}", text(&u.stdout), text(&u.stderr));
     let r = run(&["run"], &t.0);
     assert_eq!(r.status.code(), Some(0), "run: {}{}", text(&r.stdout), text(&r.stderr));

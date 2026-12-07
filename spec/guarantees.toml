@@ -233,6 +233,8 @@ tests = [
   "toml_strict.rs::lock_hash_of_path_deps_is_checked",
   "sec_deps.rs::s4_lock_v1_downgrade_with_git_dependency_is_rejected",
   "sec2_stdlib_dir.rs::planted_stdlib_in_cwd_has_no_side_effects",
+  "lock_v2.rs::l8_a_first_git_dependency_needs_the_token",
+  "native_link.rs::a_git_dependency_may_not_bring_a_static_archive",
 ]
 status = "一部"
 reason = "git・registry・path の依存は lock に hash と公開の署名・効果を記録して照らす (段 1a の L2。path の依存の本体の編集は E9022、効果の広がりは E9060)。lock は版 4 で書き、記録を持つ版 1〜3 の lock は E9048 で止めて `ksn lock --upgrade` に回す (段 2b の L1)。検査した ksn と標準ライブラリの版が lock と一致することの試験は無い"

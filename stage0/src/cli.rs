@@ -4579,17 +4579,12 @@ fn cmd_update(args: &[String]) -> i32 {
             return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", o, pkg.name) });
         }
     }
-    // L7: 初めて記録する依存があるときだけ、検査して停止の印を求める。
-    let (pkg, deps, terms) = if deps.iter().any(|d| old.get(&d.name).and_then(crate::lockapi::read_api).is_none()) {
-        match with_dep_terms(pkg, deps) {
-            Ok(x) => x,
-            Err(e) => return fail(e),
-        }
-    } else {
-        (pkg, deps, Default::default())
-    };
-    match write_lock(&root, &deps, &old, only.as_deref(), &[], true, &pkg.manifest, &terms, false) {
+    // L8 (決定 24): 初めての依存も承認の門を通す。update は記録の無い依存に記録を作らず、人が `ksn lock --diff` を見てトークンで承認する。
+    match write_lock(&root, &deps, &old, only.as_deref(), &[], false, &pkg.manifest, &Default::default(), false) {
         Ok(()) => {
+            for d in deps.iter().filter(|d| old.get(&d.name).and_then(crate::lockapi::read_api).is_none()) {
+                println!("ksn update: {} has no record yet (first dependency): a person reviews `ksn lock --diff` and accepts it with the token it prints (`ksn lock --accept {}@<token>`)", d.name, d.name);
+            }
             // 版の変化を出す (`名前 旧版 -> 新版`)。新しく入った依存は旧版を「(なし)」とする。
             for d in deps.iter().filter(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) {
                 let new = d.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("?");
@@ -4783,7 +4778,8 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
                 v.extend(crate::lockapi::compare_terms(&dp.name, &old_terms, &terms.get(&dp.name).cloned().unwrap_or_default()));
                 v
             }
-            None => vec![("note".into(), format!("{}: no recorded api; will record {} definitions", dp.name, now.0.len()))],
+            // L8 (決定 24): 初めての記録も門に掛ける (トークンが要る。名前だけと `--all` は拒む)。
+            None => vec![("first".into(), format!("{}: first dependency with no recorded api; a person reviews its {} public definitions and accepts it with the token", dp.name, now.0.len()))],
         }
         .into_iter()
         .map(plain)
@@ -4940,7 +4936,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2, None, &terms.get(&dp.name).cloned().unwrap_or_default()).join("\n").as_bytes());
         h.update(format!("{:?}{:?}", cur, bases).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
-        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
+        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending" || c == "first");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };
@@ -4949,7 +4945,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         println!();
         match given.get(&dp.name) {
             Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff (it changed or the token is wrong)", dp.name, t)),
-            None if gated && accept_flag => refused.push(format!("{}: widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
+            None if gated && accept_flag => refused.push(format!("{}: it is a first dependency, widened, its [trusted] surface changed or awaits approval, or it became full power, so it needs the token of its current diff (`--all` and the bare name are refused)", dp.name)),
             Some(_) if accept_flag && gated && g4 && !by_root => refused.push(format!("{}: G4 is on (/etc/ksn/policy.toml has approvals = \"root\"), so a gated change counts only when a person approves it as root: `sudo ksn approve {}@{}`", dp.name, dp.name, token)),
             // G2: トークンでの承認は、人が書いた `[trusted]` の項目 (失効・承認待ち) に今の面の hash を書く。名前と項目は足さない。
             Some(_) if accept_flag => {

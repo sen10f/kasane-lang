@@ -1,6 +1,8 @@
 //! `kasane.lock` 版 4 (信頼の変換 3.5、段 2b の L1): 版 4 の書式と正規形、unsafe のモジュール名の `trusted` への移動、
 //! 段 3 の予約の鍵、版 1〜3 の lock の E9048 と `ksn lock --upgrade`。依存は path だけ (git を使わない)。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 
@@ -49,7 +51,7 @@ fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
     write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\npl = { path = \"../pl\" }\n");
     write(&f.app().join("kasane.lock"), "version = 1\n");
     write(&f.app().join("src/app.ksnl"), APP);
-    let o = f.ksn(&["update"]);
+    let o = first::update(&|a: &[&str]| f.ksn(a));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     f
 }
@@ -86,7 +88,7 @@ fn version_4_lock_is_canonical_fixpoint() {
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
     assert_eq!(f.lock(), lock);
-    assert_eq!(f.ksn(&["update"]).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.ksn(a)).status.code(), Some(0));
     assert_eq!(f.lock(), lock, "update is stable");
     // 新しいパッケージの lock も版 4。
     let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["new", "fresh"]).current_dir(&f.dir).output().unwrap();
@@ -171,8 +173,12 @@ fn version_1_and_2_locks_are_upgraded_through_the_gate() {
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("no recorded api"), "{}", all(&o));
-    assert!(all(&f.ksn(&["lock", "--diff"])).contains("no recorded api"));
-    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    assert!(d.contains("no recorded api"), "{}", d);
+    // 初めての記録は門に掛かる (L8・決定 24): 名前だけは拒み、トークンで承認する。
+    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(2));
+    let at = d.find("ksn lock --accept pl@").expect("token") + "ksn lock --accept ".len();
+    assert_eq!(f.ksn(&["lock", "--accept", &d[at..at + 11]]).status.code(), Some(0));
     assert_eq!(f.lock(), v4);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
@@ -274,7 +280,7 @@ fn lock_term_two_directions() {
     let set_f = |body: &str| {
         let src = PL_TERM.split("\n\nfn pl.id").nth(1).map(|rest| format!("{}\n\nfn pl.id{}", body.trim_end(), rest)).unwrap();
         write(&f.pl().join("src/pl.ksnl"), &src);
-        assert_eq!(f.ksn(&["update"]).status.code(), Some(0));
+        assert_eq!(first::update(&|a: &[&str]| f.ksn(a)).status.code(), Some(0));
     };
     set_f(PL_F_WHILE);
     let o = f.check();

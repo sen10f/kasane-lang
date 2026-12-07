@@ -1,6 +1,8 @@
 //! `kasane.lock` 版 3: `source` は解決後の commit、`version`/`hash`/`deps` を記録、
 //! `ksn lock --accept / --diff / --upgrade`。ネットワークには出ない (一時のローカルの git リポジトリ)。
 
+#[path = "common/first.rs"]
+mod first;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/lock_token.rs"]
@@ -90,7 +92,7 @@ fn setup(name: &str) -> Fx {
     let app = w.path("app");
     write(&app.join("kasane.toml"), &manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", url, rev)));
     write(&app.join("src/app.ksnl"), APP);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let _ = rev;
     Fx { w, app, repo, url }
@@ -128,7 +130,7 @@ fn update_writes_version_4_with_the_public_headers() {
     assert!(lock.contains("[[package.api]]") && lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let first = lock.clone();
-    assert_eq!(f.w.ksn(&["update"], &f.app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
     assert_eq!(f.lock(), first, "update is stable");
 }
 
@@ -198,7 +200,10 @@ fn version_1_locks_are_upgraded_to_version_4_through_the_gate() {
     let lock = f.lock();
     assert!(lock.starts_with("version = 4\n") && !lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert!(all(&f.check()).contains("no recorded api"), "{}", all(&f.check()));
-    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // 初めての記録は門に掛かる (L8・決定 24)。
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(2));
+    let t = lock_token::token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "gl").expect("token");
+    assert_eq!(f.w.ksn(&["lock", "--accept", &t], &f.app).status.code(), Some(0));
     assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0));
 }
@@ -269,7 +274,7 @@ fn path_dependencies_are_recorded_and_compared() {
 end app.main
 ");
     make_pl_pkg(&w);
-    let o = w.ksn(&["update"], &app);
+    let o = first::update(&|a: &[&str]| w.ksn(a, &app));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert!(lock.starts_with("version = 4
@@ -284,7 +289,7 @@ end pl.one
 ");
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("ksn update"), "{}", out);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
     write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
@@ -293,7 +298,7 @@ end pl.one
     1u32
 end pl.one
 ");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let o = check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9060") && all(&o).contains("pl.one"), "{}", all(&o));
@@ -317,7 +322,7 @@ fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
     write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [] panics never pub\n    pm.two()\nend pl.one\n");
     write(&w.path("pm/kasane.toml"), &manifest("pm", false, ""));
     write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    2u32\nend pm.two\n");
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
     assert!(lock.contains("name = \"pm\"") && lock.contains("fqn = \"pm.two\""), "推移的な path の依存も記録する: {}", lock);
     let check = || w.ksn(&["check"], &app);
@@ -326,7 +331,7 @@ fn transitive_path_dependencies_are_recorded_and_version_1_is_refused() {
     write(&w.path("pm/src/pm.ksnl"), "fn pm.two() -> u32 uses [] panics never pub\n    3u32\nend pm.two\n");
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("hash mismatch for pm"), "{}", out);
-    assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
+    assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     // 版 1 に落とした lock (path の依存だけ) は拒む。
     let v1 = fs::read_to_string(app.join("kasane.lock")).unwrap().replacen("version = 4", "version = 1", 1);
     write(&app.join("kasane.lock"), &v1);

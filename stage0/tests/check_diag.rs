@@ -2,6 +2,8 @@
 
 #![allow(dead_code, unused_imports)]
 
+#[path = "common/first.rs"]
+mod first;
 mod common;
 
 #[path = "common/scratch.rs"]
@@ -488,7 +490,7 @@ fn ksnh_in_a_dependency_is_ignored() {
     fs::write(dep.join("src/dep.ksnl"), "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n").unwrap();
     fs::write(t.0.join("kasane.toml"), format!("{}dep = {{ path = \"dep\" }}\n", TOML)).unwrap();
     fs::write(t.0.join("src/t.ksnl"), main_wrap("", "    core.mem.drop(dep.one())\n").replace("uses [io.console] panics may", "uses [] panics never")).unwrap();
-    run(&["update"], &t.0);
+    first::update(&|a: &[&str]| run(a, &t.0));
     // `.ksnl` だけの依存は通る。
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
@@ -6061,7 +6063,7 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     fs::write(dep.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
     fs::write(dep.join("src/dep.ksnl"), lib("dep")).unwrap();
     fs::write(r.0.join("kasane.toml"), format!("{}dep = {{ path = \"dep\" }}\n", TOML)).unwrap();
-    run(&["update"], &r.0);
+    first::update(&|a: &[&str]| run(a, &r.0));
     let o = run_with_env(&["check", "--json"], &r.0, &env);
     let out = text(&o.stdout);
     assert_ne!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));

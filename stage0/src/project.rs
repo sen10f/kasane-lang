@@ -1010,6 +1010,13 @@ fn resolve_rec(
             return perr("E9011", format!("dependency {}: package name is {}", dn, dp.name));
         }
         dp.source = source.clone();
+        // L8 (決定 24): 取ってきた依存 (git・registry) は静的アーカイブを持ち込めない。C のライブラリは根の `[native]` に書く。
+        if !source.starts_with("path+") && !native_libs(&dp.manifest).archives.is_empty() {
+            return perr(
+                "E9024",
+                format!("{} dependency {} declares [native] static archives ({}); a git or registry dependency may not bring static archives: build the C library yourself and list it in the root kasane.toml [native] static", if source.starts_with("git+") { "git" } else { "registry" }, dn, native_libs(&dp.manifest).archives.join(", ")),
+            );
+        }
         if source.starts_with("registry+") {
             dp.repository = picks.get(dn).and_then(|p| p.repository.clone());
         }
@@ -1414,7 +1421,7 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         // 公開の署名と効果の記録と比べる。
         {
             match crate::lockapi::read_api(e) {
-                None => errs.push(bad(format!("{} dependency {} has no recorded api; review `ksn lock --diff`, then run `ksn lock --accept {}` (with the token it prints if it is gated)", kind, dp.name, dp.name))),
+                None => errs.push(bad(format!("{} dependency {} has no recorded api (a first dependency); a person reviews `ksn lock --diff`, then runs `ksn lock --accept {}@<token>` with the token it prints", kind, dp.name, dp.name))),
                 Some((old, old_uns, old_nat)) => {
                     errs.extend(crate::lockapi::compare(
                         &dp.name,
