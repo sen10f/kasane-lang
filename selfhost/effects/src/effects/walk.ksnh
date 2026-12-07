@@ -41,9 +41,13 @@ fn effects.walk.acc_new() -> Result<effects.walk.Acc, alloc.alloc.AllocError> us
     })
 end effects.walk.acc_new
 
-// 二項演算。panics never では、整数の + - * / % は E4004。整数リテラルがないものは型が要る。
+// 二項演算。panics never では、整数の + - * / % は E4004 (正の整数リテラルで割る / % は除く)。整数リテラルがないものは型が要る。
 fn effects.walk.bin_at(p: &parse.cur.P, src: &[u8], acc: &mut effects.walk.Acc, cx: effects.walk.Cx, n: parse.ast.Node) -> Result<(), resolve.Failure> uses [alloc] panics never pub
     if !cx.own || cx.inclo || cx.pan != 1usize || !effects.walk.is_arith(n.a) {
+        return Ok(())
+    }
+    // 段 1b の DV: 正の整数リテラルで割る `/` `%` は panic しない。
+    if (n.a == 47usize || n.a == 37usize) && effects.walk.is_pos_lit(p, src, n.c) {
         return Ok(())
     }
     if effects.walk.is_int_lit(p, src, n.b) || effects.walk.is_int_lit(p, src, n.c) {
@@ -409,6 +413,25 @@ fn effects.walk.is_int_lit(p: &parse.cur.P, src: &[u8], e: usize) -> bool uses [
     let t = resolve.ast.tok_text(p, src, n.b)
     t.contains("u") || t.contains("i")
 end effects.walk.is_int_lit
+
+// 正の整数リテラルか (0 でない桁が接尾辞の前にある。16 進は a〜f も桁)。
+fn effects.walk.is_pos_lit(p: &parse.cur.P, src: &[u8], e: usize) -> bool uses [] panics never
+    if !effects.walk.is_int_lit(p, src, e) {
+        return false
+    }
+    let t = resolve.ast.tok_text(p, src, parse.ast.get(&p.ast, e).b)
+    let hex = t.starts_with("0x")
+    for c in t.as_bytes().iter() {
+        if *c == 117u8 || *c == 105u8 {
+            return false
+        }
+        let af = *c >= 97u8 && *c <= 102u8 || *c >= 65u8 && *c <= 70u8
+        if *c >= 49u8 && *c <= 57u8 || hex && af {
+            return true
+        }
+    }
+    false
+end effects.walk.is_pos_lit
 
 // 効果の変数 (大文字で始まる名前。`E` `P`)。
 fn effects.walk.is_var(eff: &str) -> bool uses [] panics never pub

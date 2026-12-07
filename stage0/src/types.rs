@@ -4510,8 +4510,10 @@ impl<'a> TypeCk<'a> {
                     }
                 }
                 // 整数の算術はオーバーフロー・0 除算で panic しうる (クロージャの本体では `panics may` の根拠にする)。
-                // 型が整数と決まっているときだけ数える (浮動小数・型が分からないものは数えない)。
-                if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") && (self.is_int_prim(&a) || self.is_int_prim(&b)) {
+                // 型が整数と決まっているときだけ数える (浮動小数・型が分からないものは数えない)。正の整数リテラルで割る
+                // `/` `%` は panic しない (段 1b の DV。check.rs の E4004 と同じ判定)。
+                let divlit = matches!(op.as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                if !divlit && matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") && (self.is_int_prim(&a) || self.is_int_prim(&b)) {
                     if let Some(acc) = self.eff_acc.last_mut() {
                         acc.1 = true;
                     }

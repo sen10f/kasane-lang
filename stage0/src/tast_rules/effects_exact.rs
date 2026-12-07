@@ -102,9 +102,9 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                 a.why = format!("for iterable type line {}", e.line);
             }
         },
-        // 段 1b の DV (`KSN_1B=divlit`): 正のリテラルでの `/` `%` は panic しない (下ろし・E4004 と同じ判定)。
+        // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろし・E4004 と同じ判定)。
         TKind::Binary { op, rhs, .. }
-            if matches!(op.as_str(), "/" | "%") && matches!(&rhs.kind, TKind::Lit(s) if crate::kir_lower::pos_int_lit_text(s)) && crate::rule1b::rule_on("divlit") => {}
+            if matches!(op.as_str(), "/" | "%") && matches!(&rhs.kind, TKind::Lit(s) if crate::kir_lower::pos_int_lit_text(s)) => {}
         TKind::Binary { op, lhs, .. } if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") => match is_int(&lhs.ty) {
             Some(true) => a.may = true,
             Some(false) => {}

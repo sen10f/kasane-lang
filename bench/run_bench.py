@@ -352,24 +352,6 @@ def evaluate_rust(code, tests):
 # 同じ段落の規則どうしは重ならない断片に分けてあるので、どの組み合わせでも差し替えられる。規則を既定にするコミットで、
 # 入の文をチートシート.md (と英語版) に移してここから消す。
 SHEET_1B = {
-    'c2diag': [
-        ('正: `a.checked_add(b).ok_or(app.Error.Overflow)?`（巻き戻しを意図するときだけ `a.wrapping_add(b)`、打ち止めは `saturating_add`。',
-         '正: 直し方は関数の戻り値の型で 1 つに決まる。`Result<_, app.Error>` なら `a.checked_add(b).ok_or(app.Error.Overflow)?`、'
-         '`Option<_>` なら `match` で `None => return None`、それ以外は `panics may`（`saturating_*`・`wrapping_*` は打ち止め・巻き戻しで意味が違うので使わない。'),
-        ('`checked_add` / `checked_sub` / `checked_mul` などの `checked_*` に `ok_or(..)?`（または `match` で `Some/None` を扱う）を組み合わせ、'
-         '巻き戻しを意図するときだけ `wrapping_*`、上端・下端で打ち止める意図のときだけ `saturating_*` を使う。',
-         '直し方は関数の戻り値の型で 1 つに決まる（E4004 の診断も同じものを示す）: 戻り値が `Result<_, E>` なら '
-         '`a.checked_add(b).ok_or(<E の値>)?`（E が列挙型なら列挙子。例 `app.Error.Overflow`）、`Option<_>` なら `checked_*` を `match` で受けて '
-         '`None => return None`、それ以外は関数に `panics may` を宣言する。`/` `%` は `checked_div` / `checked_rem`、単項 `-` は `checked_neg`。'
-         '`saturating_*`（打ち止め）と `wrapping_*`（巻き戻し）は意味が違うので、その意図が無いなら使わない。'),
-    ],
-    'divlit': [
-        ('`/` `%` は `checked_div` / `checked_rem` か `panics may`）',
-         '`/` `%` は正の整数リテラルで割るなら（`x / 2u32`）そのまま書け、それ以外は `checked_div` / `checked_rem` か `panics may`）'),
-        ('`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。',
-         '`panics never` の関数では `+` `-` `*` `/` `%` と単項 `-` は溢れ・ゼロ除算で panic する（E4004）ので基本は使わない。'
-         'ただし正の整数リテラルで割る `/` `%`（`x / 2u32`・`x % 8usize`）は panic しないので、そのまま書ける。'),
-    ],
 }
 
 

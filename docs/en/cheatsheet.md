@@ -7,7 +7,7 @@
 Read this before writing. "Wrong" is a form that is stopped by the diagnostic shown; "Right" is the form that passes in the same place (verified with `ksn check`).
 
 - **Integer `+ - *`** (E4004): a `panics never` function cannot use operators that can overflow.
-  - Wrong: `a + b`　Right: `a.checked_add(b).ok_or(app.Error.Overflow)?` (use `a.wrapping_add(b)` only when you intend to wrap around, and `saturating_add` to clamp. For `/` and `%`, use `checked_div` / `checked_rem` or `panics may`)
+  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `a.checked_add(b).ok_or(app.Error.Overflow)?`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (`saturating_*` and `wrapping_*` clamp or wrap around, which means something else, so do not use them. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
 - **`,` after a `match` arm** (E0049): arms are separated by lines. Do not write a trailing `,`.
   - Wrong: `Some(v) => v,`　Right: `Some(v) => v`
 - **`as` casts** (E0042): there are no casts. Use `from_*` to widen and `try_from_*` (returns `Result`) to narrow.
@@ -147,7 +147,7 @@ For unimplemented places, use `core.panic.panic("todo")`, and for unreachable pl
 
 ## Integers
 
-In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. Combine `checked_*` such as `checked_add` / `checked_sub` / `checked_mul` with `ok_or(..)?` (or handle `Some/None` with `match`); use `wrapping_*` only when you intend to wrap around, and `saturating_*` only when you intend to clamp at the upper or lower bound.
+In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. `saturating_*` (clamp) and `wrapping_*` (wrap around) mean something else, so do not use them unless that is the intent.
 
 ```ksnl fragment
 let total = a.checked_add(b).ok_or(app.Error.Overflow)?

@@ -522,7 +522,7 @@ term = "may_diverge"
 [[package]]
 name = "effects"
 source = "path+../effects"
-hash = "sha256:63c00d11c6b641232c4bf54c1461ae6e38fa718dd9ca02428dc535b859469a8e"
+hash = "sha256:4e7d46c39065f05564bdf38ab92b3756a9dc4924e97c5d931d1d4fef6fd38b2e"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 [[package.api]]

@@ -3461,42 +3461,12 @@ impl<'a> Checker<'a> {
                 s if s.contains("`/`") => "div",
                 _ => "rem",
             };
-            if crate::rule1b::rule_on("c2diag") {
-                let msg = self.e4004_one_way(what, name);
-                self.tdiag("E4004", msg, line);
-                return;
-            }
-            // `/` と `%` は 0 で割ると panic し、wrapping_/saturating_ の形は無い (num.sig)。
-            // 具体的な置き換えと、関数ヘッダを `panics may` にする選択肢の両方を示す。
-            let (cause, how, note) = match name {
-                "neg" => (
-                    "on overflow",
-                    "write `x.checked_neg()` (Option: handle None with `match`) or `x.wrapping_neg()` (returns the integer)".to_string(),
-                    String::new(),
-                ),
-                "div" | "rem" => (
-                    "(division by zero or overflow)",
-                    format!("write `a.checked_{n}(b)` (Option: handle None with `match`)", n = name),
-                    format!(" (`wrapping_{n}` and `saturating_{n}` do not exist)", n = name),
-                ),
-                _ => (
-                    "on overflow",
-                    format!(
-                        "to stop on overflow write `a.checked_{n}(b).ok_or(..)?`, to clamp write `a.saturating_{n}(b)`, `a.wrapping_{n}(b)` only for an intended wrap-around (hash, PRNG)",
-                        n = name
-                    ),
-                    String::new(),
-                ),
-            };
-            let msg = format!(
-                "integer {} may panic {}; {}, or declare `panics may` on the function header{}",
-                what, cause, how, note
-            );
+            let msg = self.e4004_one_way(what, name);
             self.tdiag("E4004", msg, line);
         }
     }
 
-    /// 段 1b の C2a (`KSN_1B=c2diag`): E4004 の直し方を関数の戻り値の型で 1 つにする (決定 17。saturating・wrapping は出さない)。
+    /// 段 1b の C2a: E4004 の直し方を関数の戻り値の型で 1 つにする (決定 17。saturating・wrapping は出さない)。
     /// `Result<_, E>` は `checked_*(..).ok_or(<E の値>)?` (E が列挙型なら先頭の列挙子を入れて一覧を添える。列挙型でない E も同じ形 (承認 Q3))、
     /// `Option` は `match` の `return None`、それ以外と閉包の本体の中は `panics may` を宣言する。
     fn e4004_one_way(&self, what: &str, name: &str) -> String {
@@ -4928,8 +4898,8 @@ impl<'a> Checker<'a> {
             "Bin" if matches!(st(&f[0]).as_str(), "+" | "-" | "*" | "/" | "%") => {
                 if self.is_int_ty(&self.ty_of(&f[1], env)) || self.is_int_ty(&self.ty_of(&f[2], env)) {
                     let what = format!("operator `{}`", st(&f[0]));
-                    // 段 1b の DV (`KSN_1B=divlit`): 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
-                    let divlit = crate::rule1b::rule_on("divlit") && matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                    // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
+                    let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
                     if !divlit && !self.arith_proven(e, env) {
                         self.int_op_may_panic(&what, nline(e));
                     }
