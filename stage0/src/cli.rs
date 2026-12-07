@@ -6283,7 +6283,18 @@ fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Opt
     }
 }
 
-fn write_trust(out: &Path, reason: Option<&str>) {
+/// R6: G14 の表の版と hash (`confine`・`confine_abi`)。Linux のネイティブだけ (他は強制しない)。段 3 で証明書へ移す。
+fn confine_lines(l: &Loaded, native_ok: bool, tgt: Option<crate::kir_llvm::Target>) -> String {
+    let linux = tgt.map_or(cfg!(target_os = "linux"), |t| t.triple.contains("linux"));
+    if !native_ok || !linux || crate::kir_llvm::is_wasm(tgt) {
+        return String::new();
+    }
+    let eff = crate::confine::effect_sum(std::iter::once(&l.pkg).chain(&l.deps));
+    let p = crate::confine::plan(&eff, &l.pkg.manifest, &crate::allow_scope::fs_table_now(), &crate::allow_scope::spawn_table_now());
+    crate::confine::trust_lines(&p)
+}
+
+fn write_trust(out: &Path, reason: Option<&str>, confine: &str) {
     let body = match reason {
         None => "trusted = true\n".to_string(),
         Some(r) => {
@@ -6299,7 +6310,7 @@ fn write_trust(out: &Path, reason: Option<&str>) {
         let paths: Vec<String> = spawn.lines().skip(1).map(|l| format!("{:?}", l)).collect();
         format!("{}spawn = [{}]\n", body, paths.join(", "))
     };
-    let _ = fs::write(out.join(TRUST_MARK), body);
+    let _ = fs::write(out.join(TRUST_MARK), format!("{}{}", body, confine));
 }
 /// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
 const BUILD_STAMP: &str = ".build-key";
@@ -6719,7 +6730,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         return match native {
             Ok(()) => {
                 println!("native executable: {}", rel(&norm(&exe)));
-                write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt));
+                write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt), &confine_lines(&l, true, tgt));
                 println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
                 0
             }
@@ -6756,7 +6767,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         Ok(()) => println!("native executable: {}", rel(&norm(&exe))),
         Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
     }
-    write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt));
+    write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt), &confine_lines(&l, native_ok, tgt));
     if native_ok && skip_bundle {
         println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
     } else if native_ok {
