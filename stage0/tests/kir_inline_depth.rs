@@ -13,12 +13,12 @@ fn src(k: u64) -> String {
     for i in 1..=5 {
         let call = if i < 5 { format!("    t.c{}(x)\n", i + 1) } else { "    x.wrapping_add(1u64)\n".to_string() };
         chain.push_str(&format!(
-            "fn t.c{i}(x: u64) -> u64 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"c{i}\"))\n{call}end t.c{i}\n\n"
+            "fn t.c{i}(x: u64) -> u64 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"c{i}\"))\n{call}end t.c{i}\n\n"
         ));
     }
     format!(
-        "{chain}fn t.down(n: u64) -> u64 uses [io.console] panics never stack 4096\n    if n == 0u64 {{\n        return t.c1(0u64)\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({k}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n"
+        "{chain}fn t.down(n: u64) -> u64 uses [io.console.out] panics never stack 4096\n    if n == 0u64 {{\n        return t.c1(0u64)\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
+         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({k}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n"
     )
 }
 
@@ -82,7 +82,7 @@ fn a_chain_with_a_huge_local_stops_with_102_not_sigsegv() {
     let source = "fn t.leaf(seed: u8) -> u64 uses [] panics may\n    let mut big = [seed; 2000000]\n    big[0] = seed.wrapping_add(1u8)\n    u64.from_u8(big[usize.from_u64(u64.from_u8(seed))])\nend t.leaf\n\n\
 fn t.mid(seed: u8) -> u64 uses [] panics may\n    t.leaf(seed.wrapping_add(1u8))\nend t.mid\n\n\
 fn t.down(n: u64, seed: u8) -> u64 uses [] panics may\n    let mut chunk = [seed; 100000]\n    chunk[0] = seed.wrapping_add(1u8)\n    let a = t.mid(chunk[usize.from_u64(n % 100000u64)])\n    if n == 0u64 {\n        return a\n    }\n    t.down(n.wrapping_sub(1u64), chunk[1]).wrapping_add(a)\nend t.down\n\n\
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            t.down(5000u64, 1u8)\n        },\n    )\n    let h = match spawned {\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            t.down(5000u64, 1u8)\n        },\n    )\n    let h = match spawned {\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("depth_chain_huge", source);
     let mut n = 0;
     for release in [false, true] {

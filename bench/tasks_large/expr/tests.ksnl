@@ -81,8 +81,8 @@ test bench.tokenize.test_empty_and_error
     core.check.eq(blank.len(), 0usize)
     match bench.tokenize("1&2") {
         Err(bench.EvError.Syntax) => ()
-        Err(_other) => core.check.eq(0usize, 1usize)
-        Ok(_toks) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
+        Ok(_) => core.check.eq(0usize, 1usize)
     }
     let fin: Result<(), bench.EvError> = Ok(())
     fin

@@ -1,6 +1,6 @@
 extern t.nope(x: i32) -> i32 uses [] panics never link "LIB:no_such_function"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.mem.drop(std.io.print_line("before"))
     let r = unsafe "ffi" "missing symbol" {
         t.nope(1i32)

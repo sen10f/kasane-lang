@@ -5,7 +5,7 @@ use common::*;
 use std::fs;
 use std::process::Command;
 
-const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let lay = alloc.alloc.Layout { size: 16usize, align: 8usize }
     let p = match std.alloc.SYSTEM.alloc(lay) {
         Ok(p) => p

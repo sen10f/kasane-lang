@@ -1,4 +1,4 @@
-fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let root_style = ui.layout.Style.default()
     let root = tree.push_node(root_style)

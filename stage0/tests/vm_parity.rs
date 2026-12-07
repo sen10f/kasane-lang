@@ -328,7 +328,7 @@ fn cli_literals(src: &str) -> Vec<(usize, String)> {
 
 /// 一時パッケージ用に `main` を足す (`tests/*.rs` (旧 `cli.rs`) の `main_wrap` と同じ)。
 fn main_wrap(prefix: &str, body: &str) -> String {
-    format!("{}fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n{}    Ok(())\nend t.main\n", prefix, body)
+    format!("{}fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n{}    Ok(())\nend t.main\n", prefix, body)
 }
 
 /// `tests/*.rs` (旧 `cli.rs`) から取り出したプログラム (テスト関数の名前, ソース)。

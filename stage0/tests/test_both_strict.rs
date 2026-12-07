@@ -19,7 +19,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 
-fn t.nap() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.stdout().flush()?
     Ok(())
 end t.nap
@@ -34,12 +34,12 @@ end t.nap.test_nap
 ";
 
 /// 入口 (`main`) が下ろせない関数を呼ぶ。`ksn build --release` は E9040 で止まる。
-const ENTRY_NAP: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+const ENTRY_NAP: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     t.nap()?
     Ok(())
 end t.main
 
-fn t.nap() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.stdout().flush()?
     Ok(())
 end t.nap

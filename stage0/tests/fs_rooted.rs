@@ -13,7 +13,7 @@ const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\ne
 
 /// 試験のプログラム。`root/` の中で開くものと、根の外の `outside.txt` へのリンクを試す。
 /// 結果は `ラベル: 結果` の 1 行ずつ。linear の値 (File・Dir) は必ず close する。
-const PROGRAM: &str = r#"fn t.say(label: &str, text: &str) -> () uses [alloc, io.console] panics never
+const PROGRAM: &str = r#"fn t.say(label: &str, text: &str) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -28,7 +28,7 @@ fn t.num(n: usize) -> i64 uses [] panics never
     }
 end t.num
 
-fn t.open_case(label: &str, root: &std.fs.Dir, rel: &str) -> () uses [alloc, io.console, io.fs] panics never
+fn t.open_case(label: &str, root: &std.fs.Dir, rel: &str) -> () uses [alloc, io.console.out] panics never
     match root.open_file_beneath(rel) {
         Ok(f) => {
             t.say(label, "opened")
@@ -44,7 +44,7 @@ fn t.open_case(label: &str, root: &std.fs.Dir, rel: &str) -> () uses [alloc, io.
     }
 end t.open_case
 
-fn t.read_limit(label: &str, root: &std.fs.Dir, rel: &str, max: usize) -> () uses [alloc, io.console, io.fs] panics never
+fn t.read_limit(label: &str, root: &std.fs.Dir, rel: &str, max: usize) -> () uses [alloc, io.console.out] panics never
     match root.open_file_beneath(rel) {
         Ok(f) => {
             let mut file = f
@@ -58,7 +58,7 @@ fn t.read_limit(label: &str, root: &std.fs.Dir, rel: &str, max: usize) -> () use
     }
 end t.read_limit
 
-fn t.meta_case(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics never
+fn t.meta_case(root: &std.fs.Dir) -> () uses [alloc, io.console.out] panics never
     match root.open_file_beneath("inside.txt") {
         Ok(f) => {
             match f.metadata() {
@@ -82,7 +82,7 @@ fn t.meta_case(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics n
     }
 end t.meta_case
 
-fn t.grow_case(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics never
+fn t.grow_case(root: &std.fs.Dir) -> () uses [alloc, io.console.out, io.fs.write] panics never
     match root.open_file_beneath("grow.txt") {
         Ok(f) => {
             let mut file = f
@@ -108,7 +108,7 @@ fn t.grow_case(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics n
     }
 end t.grow_case
 
-fn t.run_cases(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics never
+fn t.run_cases(root: &std.fs.Dir) -> () uses [alloc, io.console.out, io.fs.write] panics never
     t.open_case("inside", root, "inside.txt")
     t.open_case("nested", root, "sub/deep.txt")
     t.open_case("dotdot", root, "../outside.txt")
@@ -121,7 +121,7 @@ fn t.run_cases(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics n
     t.extra_cases(root)
 end t.run_cases
 
-fn t.extra_cases(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics never
+fn t.extra_cases(root: &std.fs.Dir) -> () uses [alloc, io.console.out, io.fs.write] panics never
     t.read_limit("read exact", root, "inside.txt", 5usize)
     t.read_limit("read short", root, "inside.txt", 4usize)
     t.read_limit("read nested", root, "sub/deep.txt", 100usize)
@@ -129,7 +129,7 @@ fn t.extra_cases(root: &std.fs.Dir) -> () uses [alloc, io.console, io.fs] panics
     t.grow_case(root)
 end t.extra_cases
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics never
     match std.fs.Dir.open("root") {
         Ok(root) => {
             t.run_cases(&root)
@@ -281,7 +281,7 @@ fn fs_rooted_open_cases_agree_with_the_native_build() {
 }
 
 /// V2a: 書きの Dir (`std.fs.WriteDir`) の試験のプログラム。根の中に作る・追記し、根の外と symlink を拒む。
-const WRITE_PROGRAM: &str = r#"fn t.say(label: &str, text: &str) -> () uses [alloc, io.console] panics never
+const WRITE_PROGRAM: &str = r#"fn t.say(label: &str, text: &str) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -289,7 +289,7 @@ const WRITE_PROGRAM: &str = r#"fn t.say(label: &str, text: &str) -> () uses [all
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.say
 
-fn t.put(label: &str, root: &std.fs.WriteDir, rel: &str, append: bool, data: &[u8]) -> () uses [alloc, io.console, io.fs] panics never
+fn t.put(label: &str, root: &std.fs.WriteDir, rel: &str, append: bool, data: &[u8]) -> () uses [alloc, io.console.out] panics never
     let r = if append {
         root.append_beneath(rel)
     } else {
@@ -314,7 +314,7 @@ fn t.put(label: &str, root: &std.fs.WriteDir, rel: &str, append: bool, data: &[u
     }
 end t.put
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.write] panics never
     match std.fs.WriteDir.open("root") {
         Ok(root) => {
             t.put("create", &root, "new.txt", false, b"abc")
@@ -403,17 +403,17 @@ fn write_dir_is_a_separate_linear_type_that_cannot_be_forged() {
         (
             "dirw",
             "E1108",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.fs] panics never\n    match std.fs.Dir.open(\"root\") {\n        Ok(d) => {\n            match d.create_beneath(\"x\") {\n                Ok(f) => core.mem.drop(f.close())\n                Err(_e) => {\n                }\n            }\n            core.mem.drop(d.close())\n        }\n        Err(_e) => {\n        }\n    }\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [io.fs.read] panics never\n    match std.fs.Dir.open(\"root\") {\n        Ok(d) => {\n            match d.create_beneath(\"x\") {\n                Ok(f) => core.mem.drop(f.close())\n                Err(_e) => {\n                }\n            }\n            core.mem.drop(d.close())\n        }\n        Err(_e) => {\n        }\n    }\n    Ok(())\nend t.main\n",
         ),
         (
             "forge",
             "E1122",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.fs] panics never\n    let d = std.fs.WriteDir { descriptor: 3i32 }\n    core.mem.drop(d.close())\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let d = std.fs.WriteDir { descriptor: 3i32 }\n    core.mem.drop(d.close())\n    Ok(())\nend t.main\n",
         ),
         (
             "leak",
             "E3006",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.fs] panics never\n    match std.fs.WriteDir.open(\"root\") {\n        Ok(d) => core.mem.drop(d)\n        Err(_e) => {\n        }\n    }\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [io.fs.write] panics never\n    match std.fs.WriteDir.open(\"root\") {\n        Ok(d) => core.mem.drop(d)\n        Err(_e) => {\n        }\n    }\n    Ok(())\nend t.main\n",
         ),
     ];
     for (name, code, src) in cases {

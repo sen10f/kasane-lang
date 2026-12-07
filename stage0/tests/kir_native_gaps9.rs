@@ -36,7 +36,7 @@ fn with_string_clear() {
     }
 end t.go
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     if t.go() == 0usize {
         std.io.print_line("ok")?
     }

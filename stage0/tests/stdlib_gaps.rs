@@ -32,7 +32,7 @@ fn str_lookup_try_clone_vec_debug_agree() {
 /// 複製は元と別の確保: 元を書き換えても複製は変わらない。`Vec<String>` の `Debug` (木走査)。
 #[test]
 fn try_clone_is_independent_and_vec_of_strings_debug() {
-    let src = "fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics never\n    let mut a = alloc.string.String.from_str(std.alloc.SYSTEM, \"ab\")?\n    let b = a.try_clone()?\n    a.push_str(\"c\")?\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    v.push(a)?\n    v.push(b)?\n    let mut out = alloc.string.String.new(std.alloc.SYSTEM)\n    out.push_debug(&v)?\n    core.mem.drop(std.io.print_line(out.as_str()))\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never\n    let mut a = alloc.string.String.from_str(std.alloc.SYSTEM, \"ab\")?\n    let b = a.try_clone()?\n    a.push_str(\"c\")?\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    v.push(a)?\n    v.push(b)?\n    let mut out = alloc.string.String.new(std.alloc.SYSTEM)\n    out.push_debug(&v)?\n    core.mem.drop(std.io.print_line(out.as_str()))\n    Ok(())\nend t.main\n";
     let t = Tmp::new("stdlib_gaps_indep", src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -50,7 +50,7 @@ fn native_ref_to_string_payload_passed_as_arg() {
 /// 一方向の規則 (E2054): `String` キーの `HashMap` を `get(&k)` などで引くのは誤り。`ksn fix` が `&str` 版へ直し、出力は変わらない。
 #[test]
 fn string_key_lookup_by_ref_is_e2054_and_fix_rewrites_it() {
-    let src = "fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics never\n    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)\n    let k = alloc.string.String.from_str(std.alloc.SYSTEM, \"a\")?\n    core.mem.drop(m.insert(k, 1u32)?)\n    let p = alloc.string.String.from_str(std.alloc.SYSTEM, \"a\")?\n    let mut out = alloc.string.String.new(std.alloc.SYSTEM)\n    match m.get(&p) {\n        Some(v) => out.push_u64(u64.from_u32(*v))?\n        None => out.push_str(\"none\")?\n    }\n    if m.contains_key(&p) {\n        out.push_str(\" yes\")?\n    }\n    match m.get_mut(&p) {\n        Some(v) => {\n            *v = 5u32\n        }\n        None => {\n        }\n    }\n    match m.remove(&p) {\n        Some(v) => out.push_u64(u64.from_u32(v))?\n        None => out.push_str(\"none\")?\n    }\n    core.mem.drop(std.io.print_line(out.as_str()))\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never\n    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)\n    let k = alloc.string.String.from_str(std.alloc.SYSTEM, \"a\")?\n    core.mem.drop(m.insert(k, 1u32)?)\n    let p = alloc.string.String.from_str(std.alloc.SYSTEM, \"a\")?\n    let mut out = alloc.string.String.new(std.alloc.SYSTEM)\n    match m.get(&p) {\n        Some(v) => out.push_u64(u64.from_u32(*v))?\n        None => out.push_str(\"none\")?\n    }\n    if m.contains_key(&p) {\n        out.push_str(\" yes\")?\n    }\n    match m.get_mut(&p) {\n        Some(v) => {\n            *v = 5u32\n        }\n        None => {\n        }\n    }\n    match m.remove(&p) {\n        Some(v) => out.push_u64(u64.from_u32(v))?\n        None => out.push_str(\"none\")?\n    }\n    core.mem.drop(std.io.print_line(out.as_str()))\n    Ok(())\nend t.main\n";
     let t = Tmp::new("stdlib_gaps_e2054", src);
     let chk = run(&["check", "--json"], &t.0);
     let cs = codes(&text(&chk.stdout));

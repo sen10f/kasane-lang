@@ -11,12 +11,12 @@ fn t.S.into_name(self: t.S) -> std.string.String uses [] panics never
     name
 end t.S.into_name
 
-fn t.consume(s: std.string.String) -> () uses [io.console] panics never
+fn t.consume(s: std.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
 end t.consume
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let x = t.mks()
     let r = &x.name
     core.mem.drop(t.peek(r))
@@ -37,7 +37,7 @@ fn t.mks() -> t.S uses [alloc] panics never
     }
 end t.mks
 
-fn t.peek(s: &std.string.String) -> usize uses [io.console] panics never
+fn t.peek(s: &std.string.String) -> usize uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     s.len()
 end t.peek

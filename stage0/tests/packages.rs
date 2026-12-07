@@ -84,7 +84,7 @@ fn code_in(o: &Output, code: &str) -> bool {
 
 // ------------------------------------------------------------ 統合テスト (tests/)
 
-const LIB_SRC: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    a.wrapping_add(b)\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"t ok\")\nend t.main\n\nfn t.secret() -> u32 uses [] panics never\n    7u32\nend t.secret\n\ntest t.add.test_unit\n    core.check.eq(t.add(1u32, 2u32), 3u32)\nend t.add.test_unit\n";
+const LIB_SRC: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    a.wrapping_add(b)\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"t ok\")\nend t.main\n\nfn t.secret() -> u32 uses [] panics never\n    7u32\nend t.secret\n\ntest t.add.test_unit\n    core.check.eq(t.add(1u32, 2u32), 3u32)\nend t.add.test_unit\n";
 const SUB_SRC: &str = "fn t.sub.twice(x: u32) -> u32 uses [] panics never pub\n    t.add(x, x)\nend t.sub.twice\n";
 const INT_OK: &str = "fn t.tests.basic.helper(x: u32) -> u32 uses [] panics never\n    t.sub.twice(x)\nend t.tests.basic.helper\n\ntest t.tests.basic.test_modules_work_together\n    core.check.eq(t.tests.basic.helper(4u32), 8u32)\n    core.check.eq(t.add(1u32, 1u32), 2u32)\nend t.tests.basic.test_modules_work_together\n";
 
@@ -155,7 +155,7 @@ fn integration_test_cannot_reference_private_items() {
 fn private_items_are_rejected_across_src_modules_too() {
     let w = Work::new("src_private");
     let root = w.path("t");
-    let main = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.sub.hidden(), 1u32)\n    std.io.print_line(\"x\")\nend t.main\n";
+    let main = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.sub.hidden(), 1u32)\n    std.io.print_line(\"x\")\nend t.main\n";
     let sub = "fn t.sub.hidden() -> u32 uses [] panics never\n    1u32\nend t.sub.hidden\n";
     make_pkg(&root, "t", true, "", &[("src/t.ksnl", main), ("src/t/sub.ksnl", sub)]);
     let o = w.ksn(&["check"], &root);
@@ -258,7 +258,7 @@ fn dependency_tests_dir_is_not_loaded() {
     let lib = w.path("lib");
     make_pkg(&lib, "pl", false, "", &[("src/pl.ksnl", "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n"), ("tests/broken.ksnl", "this is not kasane\n")]);
     let app = w.path("app");
-    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
     make_pkg(&app, "app", true, "pl = { path = \"../lib\" }\n", &[("src/app.ksnl", main)]);
     assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
     let o = w.ksn(&["check"], &app);
@@ -295,7 +295,7 @@ fn make_git_pkg(root: &Path, name: &str, deps: &str, files: &[(&str, &str)]) -> 
 
 const GL_SRC: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\ntest gl.double.test_two\n    core.check.eq(gl.double(2u32), 4u32)\nend gl.double.test_two\n";
 const PL_SRC: &str = "fn pl.inc(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_add(1u32)\nend pl.inc\n";
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(gl.double(pl.inc(20u32)), 42u32)\n    std.io.print_line(\"deps ok\")\nend app.main\n\ntest app.main.test_uses_both_dependencies\n    core.check.eq(pl.inc(gl.double(1u32)), 3u32)\nend app.main.test_uses_both_dependencies\n";
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(gl.double(pl.inc(20u32)), 42u32)\n    std.io.print_line(\"deps ok\")\nend app.main\n\ntest app.main.test_uses_both_dependencies\n    core.check.eq(pl.inc(gl.double(1u32)), 3u32)\nend app.main.test_uses_both_dependencies\n";
 
 /// 8.1 のハッシュの独立な再計算 (処理系のコードは使わない)。
 fn spec_hash(root: &Path) -> String {
@@ -539,7 +539,7 @@ fn diamond_dependencies_with_the_same_source_are_accepted() {
         let src = format!("fn {0}.get() -> u32 uses [] panics never pub\n    cc.one()\nend {0}.get\n", n);
         make_pkg(&w.path(n), n, false, "cc = { path = \"../c\" }\n", &[(&format!("src/{}.ksnl", n), &src)]);
     }
-    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(aa.get(), bb.get())\n    std.io.print_line(\"diamond ok\")\nend app.main\n";
+    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(aa.get(), bb.get())\n    std.io.print_line(\"diamond ok\")\nend app.main\n";
     let app = w.path("app");
     make_pkg(&app, "app", true, "aa = { path = \"../aa\" }\nbb = { path = \"../bb\" }\n", &[("src/app.ksnl", main)]);
     let o = w.ksn(&["update"], &app);
@@ -615,7 +615,7 @@ fn git_dependency_of_a_git_dependency_is_vendored_flat() {
     let outer_src = "fn outer.k() -> u32 uses [] panics never pub\n    inner.k()\nend outer.k\n";
     let (u1, r1) = make_git_pkg(&w.path("outer_repo"), "outer", &format!("inner = {{ git = \"{}\", rev = \"{}\" }}\n", u2, r2), &[("src/outer.ksnl", outer_src)]);
     let app = w.path("app");
-    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(outer.k(), 5u32)\n    std.io.print_line(\"nested ok\")\nend app.main\n";
+    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(outer.k(), 5u32)\n    std.io.print_line(\"nested ok\")\nend app.main\n";
     make_pkg(&app, "app", true, &format!("outer = {{ git = \"{}\", rev = \"{}\" }}\n", u1, r1), &[("src/app.ksnl", main)]);
     assert_eq!(w.ksn(&["update"], &app).status.code(), Some(0));
     let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
@@ -741,7 +741,7 @@ end t.sub.P.shown
 
 fn vis_main(stmts: &str) -> String {
     format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let p = t.sub.P.make()\n{}    std.io.print_line(\"x\")\nend t.main\n",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let p = t.sub.P.make()\n{}    std.io.print_line(\"x\")\nend t.main\n",
         stmts
     )
 }
@@ -790,11 +790,11 @@ fn visibility_of_members_across_modules() {
 
 #[test]
 fn std_sys_is_not_referenceable_from_user_packages() {
-    let main = "import std.sys.os\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"x\")\nend t.main\n";
+    let main = "import std.sys.os\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"x\")\nend t.main\n";
     let (rc, out) = vis_check("std_sys_import", main, "");
     assert_eq!(rc, 1, "{}", out);
     assert!(out.contains("E1124"), "{}", out);
-    let main2 = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    std.sys.os.getpid()\n    std.io.print_line(\"x\")\nend t.main\n";
+    let main2 = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    std.sys.os.getpid()\n    std.io.print_line(\"x\")\nend t.main\n";
     let (rc, out) = vis_check("std_sys_fqn", main2, "");
     assert_eq!(rc, 1, "{}", out);
     assert!(out.contains("E1124"), "{}", out);

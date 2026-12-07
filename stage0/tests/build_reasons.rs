@@ -9,7 +9,7 @@ fn build_shows_all_lower_reasons() {
     // `t.call` と `t.helper` の 2 つが下ろせず、両方の理由が出ること。
     let src = "fn t.call(x: Option<i128>) -> u32 uses [] panics never\n    match x {\n        Some(_) => 1u32\n        None => 0u32\n    }\nend t.call\n\n\
 fn t.helper(x: Option<i128>) -> u32 uses [] panics never\n    match x {\n        Some(_) => 1u32\n        None => 0u32\n    }\nend t.helper\n\n\
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.call(None), 0u32)\n    core.check.eq(t.helper(None), 0u32)\n    std.io.print_line(\"x\")\nend t.main\n";
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.call(None), 0u32)\n    core.check.eq(t.helper(None), 0u32)\n    std.io.print_line(\"x\")\nend t.main\n";
     let t = Tmp::new("build_reasons", src);
     let b = run(&["build"], &t.0);
     let out = text(&b.stdout) + &text(&b.stderr);

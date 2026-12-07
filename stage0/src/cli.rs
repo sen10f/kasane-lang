@@ -121,6 +121,10 @@ fn attach_fixes(items: &mut [Item]) {
         if !it.fix.is_empty() && !it.message.ends_with(note) {
             it.message.push_str(note);
         }
+        // 公開の関数を広げる直しは `--weaken` だけが当てる (素の `ksn fix` は当てない) ので、修正案は付けずに直し方だけ示す。
+        if it.fix.is_empty() && widens(&it.code) && !it.message.ends_with(WEAKEN_NOTE) && crate::fixes::only_with_weaken(&it.code, &it.message, &file, it.line, it.col, lines) {
+            it.message.push_str(WEAKEN_NOTE);
+        }
     }
 }
 
@@ -558,11 +562,17 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     // 同じ呼び出しに対する E1108 は、名前だけの検査と型に基づく検査が両方出しうる。最初の 1 件だけ残す。
     let mut seen_1108: std::collections::HashSet<(String, usize, usize)> = Default::default();
+    // 根の E4035 の警告は、同じ関数にほかの誤り (名前の解決の失敗など) があれば出さない (呼び先が決まらないのはその誤りのため)。
+    // 効果の誤り (E40xx) は呼び先が決まった上での誤りなので、決まらない呼び出しの警告と並べて出す。
+    let erring: std::collections::HashSet<String> = diags.iter().filter(|d| !d.code.starts_with("E40")).map(|d| d.fqn.clone()).collect();
     for d in diags {
         if d.code == "E1108" && !seen_1108.insert((d.file.clone(), d.line, d.col)) {
             continue;
         }
         let fatal = !(d.code == "E4035" && root_files.contains(d.file.as_str()));
+        if !fatal && erring.contains(&d.fqn) {
+            continue;
+        }
         // 根の E4035 は `ksn check` だけの警告 (決定 15)。run・test・build の出力には混ぜない。
         if !fatal && !ROOT_WARN.load(std::sync::atomic::Ordering::Relaxed) {
             continue;
@@ -1574,7 +1584,7 @@ fn cmd_new(args: &[String]) -> i32 {
     fs::write(
         Path::new(name).join("src").join(format!("{}.ksnl", name)),
         format!(
-            "fn {0}.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"Hello, Kasane!\")\nend {0}.main\n",
+            "fn {0}.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"Hello, Kasane!\")\nend {0}.main\n",
             name
         ),
     )
@@ -2385,6 +2395,7 @@ fn kir_native(root: &Path, m: &crate::kir::Module, fqn: &str, args: &[i128], sho
 /// `weaken` (`--weaken`): `KSN_1B=noweaken` のとき、効果と panics を広げる直し (E4001・E4002) もこの旗があるときだけ当てる。
 fn cmd_fix(weaken: bool) -> i32 {
     let mut total = 0usize;
+    crate::fixes::WEAKEN.store(weaken, std::sync::atomic::Ordering::Relaxed);
     // 証明できる `wrapping_*` の場所は検査が数える。差分検査の再利用で検査が飛ばされないよう、この間は切る。
     std::env::set_var("KSN_CHECK_CACHE", "0");
     // 前段: 構文として読めなくても当てられる、Rust 風の表面の形の文面の書き換え (surface_fix.rs)。

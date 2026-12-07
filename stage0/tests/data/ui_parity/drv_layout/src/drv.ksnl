@@ -1,4 +1,4 @@
-fn drv.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn drv.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let mut r = ui.layout.Style.default()
     r.dir = ui.layout.FlexDirection.Row

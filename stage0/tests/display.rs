@@ -14,7 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const SRC: &str = "fn t.main() -> () uses [alloc, io.console, io.fs] panics may
+const SRC: &str = "fn t.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs.write] panics may
     let mut rgba = [0u8; 16]
     rgba[0usize] = 255u8
     rgba[3usize] = 255u8
@@ -191,7 +191,7 @@ fn t.rect(x: f32, y: f32, r: f32, g: f32, b: f32) -> std.display.Rect uses [] pa
     }
 end t.rect
 
-fn t.want(rgba: &[u8], x: usize, y: usize, r: u8, g: u8, b: u8, what: &str) -> () uses [io.console] panics may
+fn t.want(rgba: &[u8], x: usize, y: usize, r: u8, g: u8, b: u8, what: &str) -> () uses [io.console.out] panics may
     let i = (y * 32usize + x) * 4usize
     if rgba[i] != r || rgba[i + 1usize] != g || rgba[i + 2usize] != b {
         core.mem.drop(std.io.print_line(what))

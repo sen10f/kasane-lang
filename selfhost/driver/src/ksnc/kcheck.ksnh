@@ -118,7 +118,7 @@ end ksnc.kcheck.effects
 // 名前解決は selfhost/resolve、型は selfhost/types、効果は selfhost/effects、借用は selfhost/borrow。
 // 各段の本文は、それぞれの main が表示するものと同じ (誤りの行と末尾の summary)。
 // ここでは表示せず、本文と誤りの数を返す。効果と借用は、それぞれの main の手順をここで組み直したもの。
-fn ksnc.kcheck.run(dir: &str, std_dir: &str) -> Result<ksnc.front.Text, ksnc.Failure> uses [alloc, io.fs] panics never pub
+fn ksnc.kcheck.run(dir: &str, std_dir: &str) -> Result<ksnc.front.Text, ksnc.Failure> uses [alloc, io.fs.read] panics never pub
     let mut all = ksnc.front.text(dir, std_dir)?
     let tout = types.export.run(dir, std_dir)?
     all.text.push_str(tout.cx.rep.out.as_str())?

@@ -324,7 +324,7 @@ def gen_program(rng, pid):
     lits = [rng.choice([rng.randint(0, 1000), rng.randint(0, 2**64 - 1)]), rng.randint(-1000, 1000), rng.randint(0, 50)]
     main_lits = ["%du64" % lits[0], "%di64" % lits[1], "%du32" % lits[2]]
     items.append("\n".join([
-        "fn fuzz.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn fuzz.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut s = alloc.string.String.new(std.alloc.SYSTEM)",
         "    core.mem.drop(s.push_u64(fuzz.target(%s)))" % ", ".join(main_lits),
         "    std.io.print_line(s.as_str())?",

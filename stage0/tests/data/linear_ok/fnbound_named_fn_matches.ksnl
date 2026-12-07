@@ -1,4 +1,4 @@
-fn t.apply_io[F: core.ops.Fn<(u32,), u32, [io.fs], never>](f: F) -> u32 uses [io.fs] panics never
+fn t.apply_io[F: core.ops.Fn<(u32,), u32, [io.fs.read, io.fs.write], never>](f: F) -> u32 uses [io.fs.read, io.fs.write] panics never
     f(2u32)
 end t.apply_io
 
@@ -18,11 +18,11 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 
-fn t.z1() -> u32 uses [io.fs] panics never
+fn t.z1() -> u32 uses [io.fs.read, io.fs.write] panics never
     t.apply_io(t.keep)
 end t.z1
 
-fn t.z2() -> u32 uses [io.fs] panics never
+fn t.z2() -> u32 uses [io.fs.read, io.fs.write] panics never
     t.apply_io(t.fs)
 end t.z2
 

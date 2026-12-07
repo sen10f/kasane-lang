@@ -908,7 +908,7 @@ impl<'a> Fc<'a> {
                     FsK::OpenAppend => 3,
                     FsK::Stat => 4,
                     FsK::ReadDir => 5,
-                    FsK::OpenDir => 6,
+                    FsK::OpenDir | FsK::OpenWriteDir => 6,
                     FsK::OpenBeneath => 7,
                     FsK::FStat => 8,
                     FsK::CreateBeneath => 9,

@@ -1,6 +1,6 @@
 const t.WORDS: &str = "to be or not to be that is the question whether tis nobler in the mind to suffer"
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let mut m = std.collections.HashMap.new()
     for w in t.WORDS.split(" ") {
         match m.get(&w) {

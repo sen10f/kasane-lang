@@ -51,7 +51,7 @@ fn http.build_response(out: &mut std.string.String, status: &str, body: &str) ->
     Ok(())
 end http.build_response
 
-fn http.client_receive(stream: &mut std.net.TcpStream) -> Result<usize, http.Error> uses [alloc, io.net] panics may
+fn http.client_receive(stream: &mut std.net.TcpStream) -> Result<usize, http.Error> uses [alloc, io.handle] panics may
     let mut data = std.vec.Vec.new()
     let head_end = http.read_head(stream, &mut data)?
     let bytes = data.as_slice()
@@ -70,7 +70,7 @@ fn http.client_receive(stream: &mut std.net.TcpStream) -> Result<usize, http.Err
     Ok(length)
 end http.client_receive
 
-fn http.client_send(stream: &mut std.net.TcpStream, host: &str) -> Result<(), http.Error> uses [alloc, io.net] panics never
+fn http.client_send(stream: &mut std.net.TcpStream, host: &str) -> Result<(), http.Error> uses [alloc, io.handle] panics never
     let mut request = std.string.String.new()
     http.build_request(&mut request, "/hello", host)?
     http.write_all(stream, request.as_str().as_bytes())
@@ -119,7 +119,7 @@ fn http.digit_text(d: usize) -> &'static str uses [] panics never
     }
 end http.digit_text
 
-fn http.exchange(listener: &std.net.TcpListener, address: &str) -> Result<usize, http.Error> uses [alloc, io.net] panics may
+fn http.exchange(listener: &std.net.TcpListener, address: &str) -> Result<usize, http.Error> uses [alloc, io.net.connect] panics may
     with mut client = std.net.connect(address)? close core.mem.drop(client.close()) {
         with mut server = listener.accept()? close core.mem.drop(server.close()) {
             http.client_send(&mut client, address)?
@@ -159,7 +159,7 @@ fn http.io_failed() -> http.Error uses [] panics never
     })
 end http.io_failed
 
-fn http.main() -> Result<(), http.Error> uses [alloc, io.console, io.net] panics may
+fn http.main() -> Result<(), http.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     let length = with listener = std.net.listen("127.0.0.1:0")? close core.mem.drop(listener.close()) {
         let port = listener.local_port()?
         let mut address = std.string.String.new()
@@ -204,14 +204,14 @@ fn http.parse_request_line(buf: &[u8]) -> Result<http.Request, http.Error> uses 
     })
 end http.parse_request_line
 
-fn http.read_body(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>, total: usize) -> Result<(), http.Error> uses [alloc, io.net] panics never
+fn http.read_body(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>, total: usize) -> Result<(), http.Error> uses [alloc, io.handle] panics never
     while data.len() < total {
         http.read_chunk(stream, data)?
     }
     Ok(())
 end http.read_body
 
-fn http.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<(), http.Error> uses [alloc, io.net] panics never
+fn http.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<(), http.Error> uses [alloc, io.handle] panics never
     let mut chunk = [0u8; 64]
     let n = stream.read(&mut chunk)?
     if n == 0usize {
@@ -226,7 +226,7 @@ fn http.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -
     Ok(())
 end http.read_chunk
 
-fn http.read_head(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, http.Error> uses [alloc, io.net] panics never
+fn http.read_head(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, http.Error> uses [alloc, io.handle] panics never
     loop {
         http.read_chunk(stream, data)?
         match http.find_end(data.as_slice()) {
@@ -236,7 +236,7 @@ fn http.read_head(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) ->
     }
 end http.read_head
 
-fn http.server(stream: &mut std.net.TcpStream) -> Result<usize, http.Error> uses [alloc, io.net] panics may
+fn http.server(stream: &mut std.net.TcpStream) -> Result<usize, http.Error> uses [alloc, io.handle] panics may
     let mut data = std.vec.Vec.new()
     let head_end = http.read_head(stream, &mut data)?
     let request = http.parse_request_line(data.as_slice())?
@@ -255,7 +255,7 @@ fn http.server(stream: &mut std.net.TcpStream) -> Result<usize, http.Error> uses
     Ok(head_end)
 end http.server
 
-fn http.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), http.Error> uses [io.net] panics never
+fn http.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), http.Error> uses [io.handle] panics never
     let n = stream.write(data)?
     if n != data.len() {
         return Err(http.io_failed())

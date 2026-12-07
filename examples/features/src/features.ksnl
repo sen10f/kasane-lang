@@ -75,7 +75,7 @@ fn features.collatz(n: u64) -> u32 uses [] panics never pub
     steps
 end features.collatz
 
-fn features.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn features.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let p = features.Point {
         x: 1i32
         y: 2i32

@@ -83,14 +83,14 @@ type ui.render.Shadow derive [Clone, Copy] pub
     dy: f32
 end ui.render.Shadow
 
-fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never pub
+fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [io.display] panics never pub
     match self.gpu.begin(r, g, b, a) {
         Ok(_) => 0i32
         Err(_) => 1i32
     }
 end ui.render.GpuCtx.begin
 
-fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub
+fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [io.display] panics never pub
     let ui.render.GpuCtx {
         gpu: gpu
         width: _w
@@ -99,7 +99,7 @@ fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [] panics never pub
     gpu.close()
 end ui.render.GpuCtx.close
 
-fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [] panics never pub
+fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [io.display] panics never pub
     match std.display.Gpu.create(w, h) {
         Ok(gpu) => Ok(ui.render.GpuCtx {
             gpu: gpu
@@ -110,26 +110,26 @@ fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render
     }
 end ui.render.GpuCtx.create
 
-fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [] panics never pub
+fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [io.display] panics never pub
     self.gpu.draw_glyphs(glyphs)
 end ui.render.GpuCtx.draw_glyphs
 
-fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [] panics never pub
+fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [io.display] panics never pub
     self.gpu.draw_rects(rects)
 end ui.render.GpuCtx.draw_rects
 
-fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [] panics never pub
+fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [io.display] panics never pub
     self.gpu.finish()
 end ui.render.GpuCtx.finish
 
-fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs] panics never pub
+fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs.write] panics never pub
     match std.display.png_write(path, w, h, rgba) {
         Ok(_) => 0i32
         Err(_) => 1i32
     }
 end ui.render.GpuCtx.png_write
 
-fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [] panics never pub
+fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [io.display] panics never pub
     u64.from_usize(self.gpu.readback(out))
 end ui.render.GpuCtx.readback
 
@@ -388,7 +388,7 @@ fn ui.render.mk_shadow(x: f32, y: f32, w: f32, h: f32, radius: f32, color: ui.re
     }
 end ui.render.mk_shadow
 
-fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [] panics may pub
+fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [io.display] panics may pub
     let z = 0.0f32
     let q = std.display.Rect {
         x: z

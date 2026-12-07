@@ -533,6 +533,65 @@ fn decl_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
         for tr in miss {
             out.push(mk("E4036", format!("{}: `dyn {}` omits the effect arguments of the trait; write them (`dyn {}<E, P>` with effect variables of the type or function, or concrete `uses [..]` and `never` / `may`)", d.name, tr, tr)));
         }
+        bare_fn_bound_args(d, out);
+    }
+}
+
+/// `Fn*` 境界の効果・panic の実引数は `[..]`・`never` / `may`・宣言した変数だけ。角括弧の無い名前 (`process`・`state`・
+/// 宣言の無い `X`) は、検査器がどの効果にも数えず素通りしていた (name_checks は `[..]` の中しか見ない) ので拒む。
+/// 親の名前は E4032、ほかは E4033。葉か綴りの近い葉が 1 つなら、`ksn fix` が `[..]` の並びに置き換える。
+fn bare_fn_bound_args(d: &Def, out: &mut Vec<Diag>) {
+    use crate::check::{items, st, tag, tel};
+    use crate::effects::{check_name, NameCheck, EFFECT_TABLE_VERSION as VER};
+    let (ln, def_col) = crate::parser::unpack_pos(d.line);
+    let text = std::fs::read_to_string(&d.file).ok().and_then(|t| t.lines().nth(ln.wrapping_sub(1)).map(String::from)).unwrap_or_default();
+    // 名前の列: 見出しの行で `, 名前,` か `, 名前>` の形で最初に現れる所 (無ければ定義の列。fix は名前が一致しなければ当てない)。
+    let col_of = |nm: &str| [",", ">"].iter().find_map(|end| text.find(&format!(", {}{}", nm, end))).map_or(def_col, |b| text[..b + 2].chars().count() + 1);
+    let mut scopes: Vec<Vec<&(String, String, V)>> = vec![d.generics.iter().collect()];
+    for (_, mg) in &d.trait_method_generics {
+        scopes.push(d.generics.iter().chain(mg.iter()).collect());
+    }
+    let mut seen: Vec<String> = vec![];
+    for gs in &scopes {
+        for g in gs.iter().filter(|g| g.0 == "type") {
+            for b in items(&g.2) {
+                let V::L(bx) = b else { continue };
+                if !st(&bx[0]).starts_with("core.ops.Fn") {
+                    continue;
+                }
+                let targs = items(tel(b, 1));
+                for (k, kind) in [(2usize, "uses"), (3, "panics")] {
+                    let Some(v) = targs.get(k).filter(|v| tag(v) == "named") else { continue };
+                    let nm = st(tel(v, 1));
+                    if gs.iter().any(|x| x.0 == kind && x.1 == nm) || seen.contains(&nm) {
+                        continue;
+                    }
+                    seen.push(nm.clone());
+                    let col = col_of(&nm);
+                    let diag = |code: &str, msg: String| Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line: ln, col, msg };
+                    let at = format!("in the `Fn*` bound of `{}` in {}", g.1, d.name);
+                    if kind == "panics" {
+                        out.push(diag("E4033", format!("panic argument `{}` {} is not `never`, `may` or a panic variable declared by the function (`{}: panics`)", nm, at, nm)));
+                        continue;
+                    }
+                    let msg = match check_name(&nm, VER) {
+                        _ if is_effect_var(&nm) => format!("declare `{}: uses` on the function or write a list of leaves `[..]`", nm),
+                        NameCheck::Parent(_) => {
+                            let fb = crate::effects::reduce_v(VER, &crate::effects::v1_to_v2(&nm).iter().map(|x| x.to_string()).collect::<Vec<_>>());
+                            out.push(diag("E4032", format!("effect `{}` {} is a parent name written without `[..]`; an effect argument is a list of leaves or an effect variable. Write the leaves the closure may use, otherwise `[{}]`", nm, at, fb.join(", "))));
+                            continue;
+                        }
+                        NameCheck::Ok => format!("did you mean `[{}]`? (`ksn fix` replaces it)", nm),
+                        NameCheck::Unknown(c) => match c.as_slice() {
+                            [one] => format!("did you mean `[{}]`? (`ksn fix` replaces it)", one),
+                            [] => format!("write a list of leaves `[..]` (the leaves are {})", crate::effects::leaves(VER).join(", ")),
+                            more => format!("did you mean one of {}? (write it in `[..]`)", more.iter().map(|x| format!("`[{}]`", x)).collect::<Vec<_>>().join(", ")),
+                        },
+                    };
+                    out.push(diag("E4033", format!("effect `{}` {} is neither a list `[..]` nor an effect variable declared by the function: {}", nm, at, msg)));
+                }
+            }
+        }
     }
 }
 
@@ -541,7 +600,7 @@ fn decl_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
 /// `, [..]` は配列の字面と区別がつかないので、名前がすべて表の名前のときだけ見る (知らない名前は `uses` と `<[` でだけ拒む)。
 fn name_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
     use crate::effects::{check_name, NameCheck, EFFECT_TABLE_VERSION as VER};
-    let mut files: Vec<&str> = user.iter().map(|&i| p.defs[i].file.as_str()).filter(|f| f.ends_with(".ksnl")).collect();
+    let mut files: Vec<&str> = user.iter().map(|&i| p.defs[i].file.as_str()).filter(|f| f.ends_with(".ksnl") || f.ends_with(".ksnh")).collect();
     files.sort();
     files.dedup();
     for f in files {

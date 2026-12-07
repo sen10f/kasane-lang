@@ -5,12 +5,12 @@ type t.D derive [Debug, Clone, PartialEq]
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.D.drop
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
     t.s_cmp()
     core.check.eq(t.take(), 311u64)
     core.check.is_true(t.s_cmp_temp())
@@ -38,6 +38,6 @@ fn t.s_cmp_temp() -> bool uses [] panics never
     t.mk(2u64) == t.mk(2u64)
 end t.s_cmp_temp
 
-fn t.take() -> u64 uses [] panics never
+fn t.take() -> u64 uses [state] panics never
     t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
 end t.take

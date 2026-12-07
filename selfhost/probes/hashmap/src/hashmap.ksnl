@@ -1,4 +1,4 @@
-fn hashmap.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn hashmap.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut m = std.collections.HashMap.new()
     let mut name = std.string.String.new()
     core.mem.drop(name.push_str("fn"))

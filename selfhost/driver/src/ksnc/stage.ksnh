@@ -1,6 +1,6 @@
 // build: rust (既定) は従来どおり。kasane は検査 (Kasane 版)・下ろし・LLVM・clang。
 // both は両方 (Kasane 版は target/kasane/ に作る)。
-fn ksnc.stage.build(stages: &str, ksn: &str, root: &str, dir: &str, release: bool, target: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
+fn ksnc.stage.build(stages: &str, ksn: &str, root: &str, dir: &str, release: bool, target: &str) -> Result<(), ksnc.Failure> uses [alloc, env.vars, io.console.err, io.console.out, io.fs.read, io.fs.write, process.spawn] panics may pub
     let std_path = ksnc.tool.std_dir(root)?
     let std_dir = std_path.as_str()
     if stages == "rust" {
@@ -41,7 +41,7 @@ fn ksnc.stage.build(stages: &str, ksn: &str, root: &str, dir: &str, release: boo
 end ksnc.stage.build
 
 // check: rust (既定) は従来どおり (前段の名前解決、その後 ksn check)。kasane は ksnc.kcheck.run。both は両方。
-fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
+fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result<(), ksnc.Failure> uses [alloc, env.vars, io.console.err, io.console.out, io.fs.read, process.spawn] panics may pub
     if stages == "rust" {
         ksnc.front.check(dir, std_dir)?
         ksnc.build.check(ksn, dir)?
@@ -76,7 +76,7 @@ fn ksnc.stage.check(stages: &str, ksn: &str, dir: &str, std_dir: &str) -> Result
 end ksnc.stage.check
 
 // fmt: rust (既定) は ksn fmt、kasane は ksnc.kfmt.run、both は両方を --check として並べる。
-fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
+fn ksnc.stage.fmt(stages: &str, ksn: &str, dir: &str, check: bool) -> Result<(), ksnc.Failure> uses [alloc, env.vars, io.console.err, io.console.out, io.fs.read, io.fs.write, process.spawn] panics may pub
     if stages == "rust" {
         if !ksnc.build.fmt(ksn, dir, check)? {
             return Err(ksnc.Failure.Diag)
@@ -122,7 +122,7 @@ end ksnc.stage.num
 // `--stages` による段の選び方 (rust 既定・kasane・both)。verb ごとの入口。
 // both は Rust 版と Kasane 版を両方走らせて並べる。both の整形は書き換えない (--check として走らせる)。
 // 本文を標準出力へ流す (末尾の空白を除き、空なら何もしない)。
-fn ksnc.stage.text(s: &str) -> Result<(), ksnc.Failure> uses [io.console] panics never pub
+fn ksnc.stage.text(s: &str) -> Result<(), ksnc.Failure> uses [io.console.out] panics never pub
     let t = s.trim_end()
     if t != "" {
         std.io.print_line(t)?

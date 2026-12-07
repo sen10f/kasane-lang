@@ -122,7 +122,7 @@ fn same(name: &str, src: &str) -> String {
     out
 }
 
-const MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    t.run()\nend t.main\n\n";
+const MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    t.run()\nend t.main\n\n";
 
 fn prog(body: &str) -> String {
     format!("{}{}", MAIN, body)
@@ -149,7 +149,7 @@ fn t.early(flag: bool) -> usize uses [alloc] panics never
     m.len()
 end t.early
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     core.mem.drop(m.insert(t.mk("fn"), 1u64))
     core.mem.drop(m.insert(t.mk("type"), 2u64))
@@ -210,7 +210,7 @@ fn btreemap_with_string_keys() {
     let body = format!(
         "{}{}",
         MK,
-        r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     core.mem.drop(m.insert(t.mk("pear"), 4u32))
     core.mem.drop(m.insert(t.mk("apple"), 1u32))
@@ -249,7 +249,7 @@ fn btreemap_and_hashmap_with_str_keys() {
     let out = same(
         "bm_str",
         &prog(
-            r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+            r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     core.mem.drop(b.insert("b", 2u32))
     core.mem.drop(b.insert("a", 1u32))
@@ -283,7 +283,7 @@ fn string_order_and_cmp() {
     }
 end t.name
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let a = t.mk("apple")
     let b = t.mk("banana")
     let a2 = t.mk("app")
@@ -367,7 +367,7 @@ fn t.rest(s: &str) -> u32 uses [] panics never
     }
 end t.rest
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.kw("fn"), 1u32)
     core.check.eq(t.kw("type"), 2u32)
     core.check.eq(t.kw("end"), 3u32)
@@ -413,7 +413,7 @@ fn t.count() -> usize uses [] panics never
     n
 end t.count
 
-fn t.run() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.is_op(b'+'), true)
     core.check.eq(t.is_op(b'a'), false)
     core.check.eq(t.count(), 8usize)
@@ -469,7 +469,7 @@ fn t.first(v: &alloc.vec.Vec<t.Tok, std.alloc.System>) -> t.Tok uses [] panics n
     }
 end t.first
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.check.eq(t.last(&v).code, 0u32)
     core.mem.drop(v.push(t.tok(1u32, 10usize, 1usize)))
@@ -505,7 +505,7 @@ fn for_over_a_struct_vec_through_a_field() {
     total
 end t.sum
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let nodes = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let defs = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let ast = t.Ast { nodes: nodes, defs: defs }
@@ -533,7 +533,7 @@ fn as_str_on_a_matched_string() {
     let body = format!(
         "{}{}",
         MK,
-        r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let key = alloc.string.String.from_str(std.alloc.SYSTEM, "hello world")
     match key {
         Ok(text) => {
@@ -570,7 +570,7 @@ fn t.check(ok: bool) -> usize uses [alloc] panics may
     }
 end t.check
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.check(true), 8usize)
     core.check.eq(t.check(false), 3usize)
     std.io.print_line("nested ok")
@@ -615,13 +615,13 @@ fn hashmap_remove_tombstones_keep_insertion_order() {
     acc
 end t.order
 
-fn t.show(n: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.show(n: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_u64(n))
     std.io.print_line(s.as_str())
 end t.show
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut i = 0u64
     while i < 5000u64 {

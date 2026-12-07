@@ -36,7 +36,7 @@ fn strip_ts(line: &str) -> String {
 
 #[test]
 fn known_unix_seconds_print_rfc3339_in_run_and_native() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.show(0i64)?
     t.show(951782400i64)?
     t.show(4102444800i64)?
@@ -50,7 +50,7 @@ fn known_unix_seconds_print_rfc3339_in_run_and_native() {
     Ok(())
 end t.main
 
-fn t.show(secs: i64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.show(secs: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let d = std.datetime.from_unix_seconds(secs)
     match d.to_rfc3339() {
         Ok(s) => {
@@ -81,7 +81,7 @@ end t.show
 fn calendar_round_trips_over_the_whole_range() {
     // 0001-01-01 から 9999-12-31 まで、約 11 か月ごとに刻む (閏年の 2 月・月末・年末をまたぐ)。
     // 各値で `from_unix_seconds` → `unix_seconds` が元に戻り、各欄が暦の範囲にあることを確かめる。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = -62135596800i64
     let last = 253402300799i64
     let step = 28508400i64
@@ -146,7 +146,7 @@ fn rfc3339_parse_and_write_with_positioned_errors() {
         "2026-11-14T24:00:00Z",
         "2026-11-14T10:20:60Z",
     ];
-    let mut src = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut src = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for s in inputs {
         src.push_str(&format!("    t.emit(\"{}\")?\n", s));
     }
@@ -175,7 +175,7 @@ fn t.describe(text: &str) -> Result<alloc.string.String<std.alloc.System>, alloc
     Ok(line)
 end t.describe
 
-fn t.emit(text: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.emit(text: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match t.describe(text) {
         Ok(line) => {
             std.io.print_line(line.as_str())?
@@ -208,7 +208,7 @@ end t.emit
 
 #[test]
 fn log_lines_have_one_json_object_per_line_on_stderr() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never
     std.log.info(\"started\", &[(\"port\", \"8080\"), (\"mode\", \"dev\\\"x\")])?
     std.log.warn(\"odd\\nline\", &[(\"n\", \"1\")])?
     std.log.error(\"bad\", &[(\"k\", \"v\")])?
@@ -255,7 +255,7 @@ end t.main
 #[test]
 fn log_reserved_field_keys_are_rejected() {
     // L-03: `ts`/`level`/`msg` を欄の鍵にすると `InvalidInput` (水準・時刻の偽装を防ぐ)。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, time] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, time] panics may
     core.mem.drop(match std.log.info("started", &[("level", "error")]) {
         Ok(()) => std.io.print_line("log: accepted")
         Err(e) => {
@@ -285,7 +285,7 @@ end t.main
 
 #[test]
 fn system_time_and_date_time_now_are_in_range() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console, time] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time.wall] panics never
     let now = std.time.SystemTime.now()
     let s = now.unix_seconds()
     let ns = now.unix_nanos()
@@ -316,7 +316,7 @@ fn reading_the_clock_needs_the_time_effect() {
 
 #[test]
 fn stderr_writes_are_allowed_under_io_console() {
-    // `std.io.write_stderr` は `uses [io.console]` の関数から呼べる (E4001 にならない)。
+    // `std.io.write_stderr` は `uses [io.console.out]` の関数から呼べる (E4001 にならない)。
     let (codes, out) = check_codes("stderr_effect_ok", &["core.mem.drop(std.io.write_stderr(\"x\".as_bytes()))"]);
     assert!(!codes.iter().any(|c| c == "E4001"), "{}", out);
 }
@@ -324,7 +324,7 @@ fn stderr_writes_are_allowed_under_io_console() {
 #[test]
 fn system_time_values_compare_in_clock_order() {
     // `SystemTime` は値で `Ord` を持つ。普通の走行では、後に読んだ時刻が前の時刻より小さくならない。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console, time] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time] panics never
     let a = std.time.SystemTime.now()
     let b = std.time.SystemTime.now()
     if a.unix_nanos() <= b.unix_nanos() {

@@ -1,4 +1,4 @@
-fn borrow.main() -> Result<(), resolve.Failure> uses [alloc, env, io.console, io.fs] panics never
+fn borrow.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.console.out, io.fs.read] panics never
     let pkg = match std.env.arg(0usize) {
         Some(s) => s
         None => return Ok(())

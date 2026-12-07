@@ -7,6 +7,6 @@ fn t.keep(s: &str) -> &str uses [alloc] panics never
     x
 end t.keep
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     std.io.print_line(t.keep("kept"))
 end t.main

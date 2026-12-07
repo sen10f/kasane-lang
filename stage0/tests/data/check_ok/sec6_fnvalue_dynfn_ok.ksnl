@@ -13,14 +13,14 @@ fn t.P.go(self: &t.P) -> () uses [suspend] panics never impls t.Sus
     std.task.yield_now()
 end t.P.go
 
-fn t.gs(d: &dyn t.Sus) -> () uses [suspend, thread] panics never
+fn t.gs(d: &dyn t.Sus) -> () uses [state, suspend] panics never
     let g = t.M.lock()
     core.mem.drop(*g.get())
     core.mem.drop(g)
     d.go()
 end t.gs
 
-fn t.main() -> () uses [suspend, thread] panics may
+fn t.main() -> () uses [alloc, state, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let p = t.P {
             n: 1u32

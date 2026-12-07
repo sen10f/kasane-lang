@@ -1,4 +1,4 @@
-fn t.apply_io[F: core.ops.Fn<(u32,), u32, [io.fs], may>](f: F) -> u32 uses [io.fs] panics may
+fn t.apply_io[F: core.ops.Fn<(u32,), u32, [io.fs.read, io.fs.write], may>](f: F) -> u32 uses [io.fs.read, io.fs.write] panics may
     f(2u32)
 end t.apply_io
 

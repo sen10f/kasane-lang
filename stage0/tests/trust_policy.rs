@@ -98,7 +98,7 @@ impl Drop for Work {
 }
 
 const ROOT_TOML: &str = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
-const MAIN: &str = "fn a.main() -> () uses [io.console] panics never\n    core.mem.drop(dep.raw.pid())\n    core.mem.drop(std.io.print_line(\"hi\"))\nend a.main\n";
+const MAIN: &str = "fn a.main() -> () uses [io.console.out] panics never\n    core.mem.drop(dep.raw.pid())\n    core.mem.drop(std.io.print_line(\"hi\"))\nend a.main\n";
 const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nmodules = [\"dep.raw\"]\n\n[dependencies]\n";
 const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"\n\nfn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
 
@@ -154,7 +154,7 @@ fn g3_outside_the_policy_stops_and_names_only_the_overflow() {
     w.set_policy(&policy("\"alloc\"", &line));
     let (out, rc) = w.check();
     assert_ne!(rc, 0, "{}", out);
-    assert!(has(&out, "E5001") && out.contains("outside the policy: effect `io.console` of the root (`a.main`)."), "{}", out);
+    assert!(has(&out, "E5001") && out.contains("outside the policy: effect `io.console.out` of the root (`a.main`)."), "{}", out);
     assert!(!out.contains("surface sha256"), "{}", out);
     // link の面を枠に載せないと、link の面だけがはみ出す。
     let unsafe_only = format!("dep = {{ unsafe{}", &line[line.find(", unsafe").unwrap() + ", unsafe".len()..]);
@@ -204,12 +204,12 @@ fn g3_widening_from_a_person_approval_is_gated_even_inside_the_policy() {
     let line = trust_line(&w.check().0);
     w.set_policy(&policy("\"io\"", &line));
     assert_eq!(w.check().1, 0);
-    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
     let _ = w.ksn(&["update"]);
     // 関数の追加 (E9061) は名前で承認でき、lock の記録 (人の承認) になる。
     let o = w.ksn(&["lock", "--accept", "dep"]);
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console, io.fs] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out, io.fs.read] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep.say\n");
     let _ = w.ksn(&["update"]);
     let (out, rc) = w.out(&["check"]);
     assert_ne!(rc, 0, "{}", out);
@@ -279,7 +279,7 @@ fn g4_gated_approval_needs_root_approve() {
 #[test]
 fn g4_widening_written_by_hand_is_stopped_and_writable_record_is_ignored() {
     let w = approved("g4_hand");
-    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console] panics never pub
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out] panics never pub
     core.mem.drop(std.io.print_line(\"x\"))
 end dep.say
 ");
@@ -291,7 +291,7 @@ end dep.say
     // G4 を外した間に、効果の広がりと面の変化をトークンで承認する (AI も打てる。本体より広い uses の E4025 はここでは見ない)。
     w.set_policy("effects = []
 ");
-    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console, io.fs] panics never pub
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out, io.fs.read] panics never pub
     core.mem.drop(std.io.print_line(\"x\"))
 end dep.say
 ");

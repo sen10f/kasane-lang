@@ -11,7 +11,7 @@ fn t.address(port: u16) -> std.string.String uses [alloc] panics may
     target
 end t.address
 
-fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net, suspend] panics may
+fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend] panics may
     let target = t.address(port)
     let mut stream = match std.net.connect(target.as_str()) {
         Ok(s) => s
@@ -57,7 +57,7 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net, suspend] panics 
     id
 end t.client
 
-fn t.echo(conn: std.net.TcpStream) -> usize uses [io.net, suspend] panics never
+fn t.echo(conn: std.net.TcpStream) -> usize uses [io.handle, suspend] panics never
     let mut stream = conn
     let mut buf = [0u8; 4096]
     let mut total = 0usize
@@ -83,7 +83,7 @@ fn t.echo(conn: std.net.TcpStream) -> usize uses [io.net, suspend] panics never
     total
 end t.echo
 
-fn t.idle_client(port: u16) -> usize uses [alloc, io.net, suspend] panics may
+fn t.idle_client(port: u16) -> usize uses [alloc, io.net.connect, suspend] panics may
     let target = t.address(port)
     let mut stream = match std.net.connect(target.as_str()) {
         Ok(s) => s
@@ -103,7 +103,7 @@ fn t.idle_client(port: u16) -> usize uses [alloc, io.net, suspend] panics may
     timed_out
 end t.idle_client
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, suspend, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen, suspend, thread] panics may
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
         Err(_e) => core.panic.panic("listen failed")
@@ -136,7 +136,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, suspend
     Ok(())
 end t.main
 
-fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.net, suspend] panics never
+fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.handle, suspend] panics never
     let mut sent = 0usize
     while sent < data.len() {
         let rest = match data.sub(sent, data.len()) {
@@ -156,7 +156,7 @@ fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.net,
     true
 end t.send_all
 
-fn t.serve(listener: std.net.TcpListener, clients: usize) -> usize uses [io.net, suspend] panics may
+fn t.serve(listener: std.net.TcpListener, clients: usize) -> usize uses [alloc, io.handle, suspend] panics may
     let mut accepted = 0usize
     for _i in core.iter.range(0usize, clients) {
         match listener.accept_async() {

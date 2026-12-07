@@ -14,7 +14,7 @@ const notes.cmd.NOTES_DIR: &str = ".notes"
 
 // ---- add ----
 // notes add <title> <body> [tag...]
-fn notes.cmd.add(start: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.console, io.fs, time] panics never pub
+fn notes.cmd.add(start: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.console.out, io.fs.read, io.fs.write, time.wall] panics never pub
     let title = match std.env.arg(start) {
         Some(t) => t
         None => return Err(error.Error.Usage)
@@ -50,7 +50,7 @@ end notes.cmd.add
 
 // ---- edit ----
 // notes edit <id> <title> <body>
-fn notes.cmd.edit(id_index: usize, title_index: usize, body_index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.fs] panics never pub
+fn notes.cmd.edit(id_index: usize, title_index: usize, body_index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.fs.read, io.fs.write] panics never pub
     let id_text = match std.env.arg(id_index) {
         Some(s) => s
         None => return Err(error.Error.Usage)
@@ -92,14 +92,14 @@ fn notes.cmd.edit(id_index: usize, title_index: usize, body_index: usize) -> Res
 end notes.cmd.edit
 
 // メモの保存先ディレクトリを作成する。
-fn notes.cmd.ensure_dir() -> Result<(), notes.error.Error> uses [io.fs] panics never pub
+fn notes.cmd.ensure_dir() -> Result<(), notes.error.Error> uses [io.fs.read, io.fs.write] panics never pub
     std.fs.create_dir_all(notes.cmd.NOTES_DIR)?
     Ok(())
 end notes.cmd.ensure_dir
 
 // ---- export ----
 // notes export <path> <format>  (format: json | md)
-fn notes.cmd.export(path_index: usize, format_index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.fs] panics never pub
+fn notes.cmd.export(path_index: usize, format_index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.fs.read, io.fs.write] panics never pub
     let path = match std.env.arg(path_index) {
         Some(p) => p
         None => return Err(error.Error.Usage)
@@ -178,7 +178,7 @@ fn notes.cmd.fmt_i64(value: i64, width: usize) -> Result<std.string.String, allo
 end notes.cmd.fmt_i64
 
 // ---- list ----
-fn notes.cmd.list() -> Result<(), notes.error.Error> uses [alloc, io.console, io.fs] panics never pub
+fn notes.cmd.list() -> Result<(), notes.error.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics never pub
     let db = notes.cmd.load_store()?
     notes.cmd.print_header()?
     let n = db.all_notes_len()
@@ -192,7 +192,7 @@ fn notes.cmd.list() -> Result<(), notes.error.Error> uses [alloc, io.console, io
 end notes.cmd.list
 
 // ストアをロードする（ディレクトリがない場合は作成する）。
-fn notes.cmd.load_store() -> Result<notes.store.Store, notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.cmd.load_store() -> Result<notes.store.Store, notes.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never pub
     notes.cmd.ensure_dir()?
     store.Store.load(notes.cmd.NOTES_DIR)
 end notes.cmd.load_store
@@ -213,7 +213,7 @@ fn notes.cmd.pad_left(text: &str, width: usize) -> Result<std.string.String, all
 end notes.cmd.pad_left
 
 // テーブルのヘッダ行を出力する。
-fn notes.cmd.print_header() -> Result<(), notes.error.Error> uses [alloc, io.console] panics never pub
+fn notes.cmd.print_header() -> Result<(), notes.error.Error> uses [alloc, io.console.out] panics never pub
     let mut line = std.string.String.new()
     let id_col = notes.cmd.pad_left("ID", notes.cmd.COL_ID)?
     line.push_str(id_col.as_str())?
@@ -228,7 +228,7 @@ fn notes.cmd.print_header() -> Result<(), notes.error.Error> uses [alloc, io.con
 end notes.cmd.print_header
 
 // 1 メモをテーブル形式で1行出力する。
-fn notes.cmd.print_row(n: &notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.console] panics never pub
+fn notes.cmd.print_row(n: &notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.console.out] panics never pub
     let mut line = std.string.String.new()
     let id_text = notes.cmd.fmt_i64(n.id, notes.cmd.COL_ID)?
     line.push_str(id_text.as_str())?
@@ -245,7 +245,7 @@ end notes.cmd.print_row
 
 // ---- rm ----
 // notes rm <id>
-fn notes.cmd.rm(index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.fs] panics never pub
+fn notes.cmd.rm(index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.fs.read, io.fs.write] panics never pub
     let id_text = match std.env.arg(index) {
         Some(s) => s
         None => return Err(error.Error.Usage)
@@ -261,7 +261,7 @@ end notes.cmd.rm
 
 // ---- search ----
 // notes search <query>
-fn notes.cmd.search(index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn notes.cmd.search(index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.console.out, io.fs.read, io.fs.write] panics never pub
     let q = match std.env.arg(index) {
         Some(s) => s
         None => return Err(error.Error.Usage)
@@ -284,7 +284,7 @@ end notes.cmd.search
 
 // ---- show ----
 // notes show <id>
-fn notes.cmd.show(index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn notes.cmd.show(index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.console.out, io.fs.read, io.fs.write] panics never pub
     let id_text = match std.env.arg(index) {
         Some(s) => s
         None => return Err(error.Error.Usage)
@@ -318,7 +318,7 @@ end notes.cmd.show
 
 // ---- tag ----
 // notes tag <id> <tag>
-fn notes.cmd.tag(id_index: usize, tag_index: usize) -> Result<(), notes.error.Error> uses [alloc, env, io.fs] panics never pub
+fn notes.cmd.tag(id_index: usize, tag_index: usize) -> Result<(), notes.error.Error> uses [alloc, env.args, io.fs.read, io.fs.write] panics never pub
     let id_text = match std.env.arg(id_index) {
         Some(s) => s
         None => return Err(error.Error.Usage)

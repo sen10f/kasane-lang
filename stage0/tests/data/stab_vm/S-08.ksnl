@@ -320,7 +320,7 @@ fn t.c9(a: *const i32, b: *const i32) -> i32 uses [] panics never
     }
 end t.c9
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = [5i32, 3i32, 9i32, 1i32, 7i32, 2i32]
     let p = unsafe "ptr" "raw" {
         core.ptr.from_mut(&mut v)
@@ -408,7 +408,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
     Ok(())
 end t.main
 
-fn t.show(i: u64, first: i32) -> () uses [alloc, io.console] panics may
+fn t.show(i: u64, first: i32) -> () uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()
     s.push_str("sort ").unwrap()
     s.push_u64(i).unwrap()

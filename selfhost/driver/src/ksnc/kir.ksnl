@@ -4,7 +4,7 @@ type ksnc.kir.Kir pub
     nbad: usize pub
 end ksnc.kir.Kir
 
-fn ksnc.kir.lower(dir: &str, std_dir: &str, entry: &str) -> Result<ksnc.kir.Kir, ksnc.Failure> uses [alloc, io.fs] panics may pub
+fn ksnc.kir.lower(dir: &str, std_dir: &str, entry: &str) -> Result<ksnc.kir.Kir, ksnc.Failure> uses [alloc, io.fs.read] panics may pub
     let tout = types.export.run(dir, std_dir)?
     let env = tout.env
     let mut c = lower.cx.new(tout.ar, tout.cx)?

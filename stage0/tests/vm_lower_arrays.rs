@@ -46,7 +46,7 @@ const SUB_AGG: &str = r#"type t.P
     y: u32
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let parts = ["a", "bb", "", "ccc"]
     match parts.sub(1usize, 3usize) {
         Some(mid) => {
@@ -95,7 +95,7 @@ fn sub_of_nested_array_is_refused_not_miscomputed() {
     assert!(!b.status.success() && out.contains("E9040") && out.contains("sub の要素が配列"), "ネイティブが E9040 にならない: {}", out);
 }
 
-const SUB_NESTED: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const SUB_NESTED: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let aa = [[1u8, 2u8, 3u8], [4u8, 5u8, 6u8], [7u8, 8u8, 9u8]]
     match aa.sub(1usize, 3usize) {
         Some(s) => {
@@ -114,7 +114,7 @@ end t.main
 
 /// 印字の補助 (各入力の末尾に付ける)。
 const SHOW: &str = r#"
-fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(k))
     core.mem.drop(s.push_str("="))
@@ -134,7 +134,7 @@ fn copy_case(name: &str, body: &str, want: &str) {
 fn array_copy_let_and_assign() {
     copy_case(
         "arr_copy_let",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [1u64, 2u64, 3u64]
     let mut a = x
     a[0usize] = 9u64
@@ -167,7 +167,7 @@ end t.main
 fn array_copy_in_loops() {
     copy_case(
         "arr_copy_loop",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let base = [0u64, 0u64, 0u64]
     for _i in core.iter.range(0u64, 3u64) {
         let mut c = base
@@ -206,7 +206,7 @@ end t.main
 fn array_copy_capture_and_for() {
     copy_case(
         "arr_copy_cap_for",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [1u64, 2u64, 3u64]
     let c = fn() -> u64 capture [move x] {
         x[0usize]
@@ -232,7 +232,7 @@ end t.main
 fn array_borrow_is_not_copied() {
     copy_case(
         "arr_copy_borrow",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [1u64, 2u64, 3u64]
     let y = x
     t.set(&mut x)
@@ -265,7 +265,7 @@ fn array_copy_struct_fields() {
     n: u64
 end t.S
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let s1 = t.S { arr: [1u64, 2u64, 3u64], n: 0u64 }
     let mut s2 = s1
     s2.arr[0usize] = 9u64
@@ -305,7 +305,7 @@ end t.main
 fn array_copy_into_nested_elements() {
     copy_case(
         "arr_copy_nested",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [1u64, 2u64]
     let y = [3u64, 4u64]
     let m = [x, y]
@@ -337,7 +337,7 @@ end t.at
 fn nested_array_copy_is_refused_not_shared() {
     let src = format!(
         "{}{}",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let aa = [[1u64, 2u64], [3u64, 4u64]]
     let bb = aa
     t.show("n", u64.from_usize(bb.len()))
@@ -369,7 +369,7 @@ fn array_copy_through_deref() {
     c[0usize] + c[1usize]
 end t.median
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [1u64, 2u64, 3u64]
     let r = &x
     let mut a = *r
@@ -409,7 +409,7 @@ end t.main
 fn large_array_copy() {
     copy_case(
         "arr_copy_large",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = [0u64; 200000]
     let mut i = 0u64
     let mut s = 0u64
@@ -456,7 +456,7 @@ fn t.put(r: &mut t.O) -> () uses [] panics may
     r.inner.arr[2usize] = 62u64
 end t.put
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = t.S { arr: [1u64, 2u64, 3u64], k: 0u64 }
     s.set0()
     t.show("s0", s.arr[0usize])
@@ -514,7 +514,7 @@ fn t.O.srt(self: &mut t.O) -> () uses [] panics never
     self.inner.arr.sort()
 end t.O.srt
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut o = t.O { inner: t.I { arr: [3u64, 2u64, 1u64] }, k: 0u64 }
     let mut a = o.inner.arr
     a[0usize] = 9u64

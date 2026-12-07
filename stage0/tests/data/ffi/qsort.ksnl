@@ -16,7 +16,7 @@ fn t.ascending(a: *const i32, b: *const i32) -> i32 uses [] panics never
     }
 end t.ascending
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut v = [5i32, 3i32, 9i32, 1i32, 7i32, 2i32]
     let p = unsafe "ptr" "make or convert a raw pointer" {
         core.ptr.from_mut(&mut v)

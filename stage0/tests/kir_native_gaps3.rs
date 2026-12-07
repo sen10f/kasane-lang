@@ -18,7 +18,7 @@ fn check(name: &str, src: &str) -> String {
 }
 
 const SHOW: &str = r#"
-fn t.line(s: &alloc.string.String<std.alloc.System>) -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.line(s: &alloc.string.String<std.alloc.System>) -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(s.as_str())?
     Ok(())
 end t.line
@@ -27,7 +27,7 @@ end t.line
 #[test]
 fn native_fmt_write_char_and_floats() {
     let src = format!(
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     let a = 'x'
     let b = 'あ'
@@ -83,7 +83,7 @@ end t.main
 #[test]
 fn native_range_local_fold_count_and_option_combinators() {
     let src = format!(
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let factor = 3i32
     let r = core.iter.range(0i32, 5i32)
     let sum = core.iter.fold(r, 0i32, fn(acc: i32, x: i32) -> i32 capture [&factor] {{
@@ -146,7 +146,7 @@ end t.main
 #[test]
 fn native_string_receiver_str_methods_and_char_classes() {
     let src = format!(
-        r#"fn t.probe(text: &str, pat: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.probe(text: &str, pat: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     let owned = alloc.string.String.replace(std.alloc.SYSTEM, text, "", "")
     match owned {{
@@ -186,7 +186,7 @@ fn native_string_receiver_str_methods_and_char_classes() {
     Ok(())
 end t.probe
 
-fn t.classes(text: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.classes(text: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = 0u64
     let mut d = 0u64
     let mut w = 0u64
@@ -215,7 +215,7 @@ fn t.classes(text: &str) -> Result<(), std.io.Error> uses [alloc, io.console] pa
     Ok(())
 end t.classes
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.probe("a,b;c,d", ",")?
     t.probe("  x  ", "x")?
     t.probe("abc", "")?
@@ -243,7 +243,7 @@ fn native_local_split_next_and_user_function() {
     }}
 end t.first_word
 
-fn t.pieces(text: &str, sep: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.pieces(text: &str, sep: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut it = text.split(sep)
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     let mut go = true
@@ -267,7 +267,7 @@ fn t.pieces(text: &str, sep: &str) -> Result<(), std.io.Error> uses [alloc, io.c
     Ok(())
 end t.pieces
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     std.io.print_line(t.first_word("hello world"))?
     std.io.print_line(t.first_word(""))?
     std.io.print_line(t.first_word(" lead"))?
@@ -291,7 +291,7 @@ end t.main
 #[test]
 fn native_vec_extend_from_slice_str_and_ints() {
     let src = format!(
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(v.push("a"))
     core.mem.drop(v.push("b"))

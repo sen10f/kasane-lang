@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let n = 7u32
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,

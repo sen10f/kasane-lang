@@ -119,6 +119,6 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - 実体は Linux x86_64 だけです。ほかの OS では窓・GPU・文字の関数が失敗 (`Unavailable`・0) を返します (PNG の書き出しはどこでも動きます)。wasm では使えません。
 - 外部ライブラリ (libSDL3.so.0・libwgpu_native.so・libfreetype.so.6・libharfbuzz.so.0) は初めて要るときに系の名前で dlopen します。LD_LIBRARY_PATH か系の探し先に置いてください。無ければ作る関数が `Err(Unavailable)` か 0 を返し、panic しません。wgpu-native は `ui/tools/fetch_wgpu.sh` がピンした版と SHA-256 で `~/ksn-deps` の下に取ってきます。
 - GPU の装置は同時に 1 つだけです (使っている間の 2 つ目の `Gpu.create` は `Err`)。
-- 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
+- 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs.read, io.fs.write]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs.read, io.fs.write]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
 - 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
 - 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。グリフの覆い・位置と四角のつなぎ目の直しの後、`ui/golden/linux-llvmpipe/text.png` は作り直していません (直す前の誤った絵のままです)。作り直すと、グリフのほかに背景も変わります。この場面は `draw_glyphs` だけを呼ぶので、直す前は背景が一度も塗られず透明な黒 (0, 0, 0, 0) でしたが、今は `begin` の色 (灰色 0.1) で塗られます。Noto Sans CJK のある環境で `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` を回して作り直す必要があります。

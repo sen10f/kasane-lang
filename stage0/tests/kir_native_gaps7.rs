@@ -33,7 +33,7 @@ fn hashset_string_iter_len_native() {
     s
 end t.mk
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut hs = alloc.collections.HashSet.new(std.alloc.SYSTEM)
     core.mem.drop(hs.insert(t.mk("aa")))
     core.mem.drop(hs.insert(t.mk("bbb")))
@@ -63,7 +63,7 @@ fn btree_map_string_iter_len_native() {
     s
 end t.mk
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut bm = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     core.mem.drop(bm.insert(t.mk("x"), 1u32))
     core.mem.drop(bm.insert(t.mk("yy"), 2u32))
@@ -93,7 +93,7 @@ fn vec_string_iter_len_native() {
     s
 end t.mk
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(v.push(t.mk("foo")))
     core.mem.drop(v.push(t.mk("barbaz")))

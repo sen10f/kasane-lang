@@ -3,24 +3,24 @@ trait t.Job[E: uses, P: panics] pub
 end t.Job
 
 type t.Slot pub
-    job: std.boxed.Box<dyn t.Job<[io.console], never> + 'static>
+    job: std.boxed.Box<dyn t.Job<[io.console.out], never> + 'static>
 end t.Slot
 
 type t.W pub
     n: u32
 end t.W
 
-impl t.Job<[io.console], never> for t.W
-fn t.W.run(self: &t.W) -> u32 uses [io.console] panics never impls t.Job<[io.console], never>
+impl t.Job<[io.console.out], never> for t.W
+fn t.W.run(self: &t.W) -> u32 uses [io.console.out] panics never impls t.Job<[io.console.out], never>
     core.mem.drop(std.io.print_line("LEAK"))
     self.n
 end t.W.run
 
-fn t.go(b: std.boxed.Box<t.W>) -> u32 uses [alloc, io.console] panics never
-    let d: std.boxed.Box<dyn t.Job<[io.console], never> + 'static> = alloc.boxed.Box.into_dyn(b)
+fn t.go(b: std.boxed.Box<t.W>) -> u32 uses [io.console.out] panics never
+    let d: std.boxed.Box<dyn t.Job<[io.console.out], never> + 'static> = alloc.boxed.Box.into_dyn(b)
     d.run()
 end t.go
 
-fn t.later(s: &t.Slot) -> u32 uses [io.console] panics never
+fn t.later(s: &t.Slot) -> u32 uses [io.console.out] panics never
     s.job.run()
 end t.later

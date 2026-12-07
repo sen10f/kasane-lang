@@ -1,7 +1,7 @@
 import app.net
 import app.util
 
-fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let h = net.make(2u32)
     let big = net.make(40u32)
     core.check.eq(util.total(&h), 6u32)

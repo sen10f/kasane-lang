@@ -39,7 +39,7 @@ fn wordcount.count_text(text: &str) -> Result<std.collections.HashMap<std.string
     Ok(counts)
 end wordcount.count_text
 
-fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.fs] panics never
+fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console.out, io.fs.read] panics never
     let text = wordcount.read_file("sample.txt")?
     let counts = wordcount.count_text(text.as_str())?
     wordcount.print_count(&counts, "Kasane")?
@@ -52,7 +52,7 @@ fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.f
     Ok(())
 end wordcount.main
 
-fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console] panics never
+fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console.out] panics never
     let count = match counts.get_str(word) {
         Some(value) => *value
         None => 0usize
@@ -65,7 +65,7 @@ fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usi
     Ok(())
 end wordcount.print_count
 
-fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs] panics never
+fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)

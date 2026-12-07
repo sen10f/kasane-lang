@@ -76,7 +76,7 @@ class G:
     # ---- 定義 ----
     def d_show(self):
         self.defs["show"] = (
-            "fn t.%s_show(tag: &str, v: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n"
+            "fn t.%s_show(tag: &str, v: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n"
             "    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n"
             "    core.mem.drop(s.push_str(tag))\n"
             '    core.mem.drop(s.push_str("="))\n'

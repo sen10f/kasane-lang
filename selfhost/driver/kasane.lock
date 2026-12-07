@@ -3,7 +3,7 @@ version = 2
 [[package]]
 name = "borrow"
 source = "path+../borrow"
-hash = "sha256:0988881b333a4cd09f619f8ba4339f76327fa1d65ee8ba637ae5879b2baea927"
+hash = "sha256:1db8410ac69a89946d4c9ebc41f503583eaa05312c9dc78070ef0e90e028fc42"
 deps = ["parse", "resolve", "types"]
 unsafe_modules = []
 [[package.api]]
@@ -428,7 +428,7 @@ sig = "fn borrow.walk.with_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n:
 [[package]]
 name = "effects"
 source = "path+../effects"
-hash = "sha256:63c00d11c6b641232c4bf54c1461ae6e38fa718dd9ca02428dc535b859469a8e"
+hash = "sha256:6f95038b548e3cac67a116389d72c3ef6e09a0b9b7eb3227be8d552baf0d0dfb"
 deps = ["parse", "resolve", "types"]
 unsafe_modules = []
 [[package.api]]
@@ -634,7 +634,7 @@ sig = "fn effects.walk.unwrap_at(p: &parse.cur.P, acc: &mut effects.walk.Acc, cx
 [[package]]
 name = "emit"
 source = "path+../emit"
-hash = "sha256:08b5fa6c6c5abaae6bcf3aebab982dbf6ad50e6f04d6624c79a46dc2e92ba917"
+hash = "sha256:e149fc7774506f93fb29d21a897f8acd9ae6facaa9b68fbfc39329f0d082c0e5"
 deps = []
 unsafe_modules = []
 [[package.api]]
@@ -1293,7 +1293,7 @@ sig = "fn emit.wv(g: &mut emit.G, v: usize) -> () uses [alloc] panics may pub"
 [[package]]
 name = "fmt"
 source = "path+../fmt"
-hash = "sha256:9ca76be86c6985e60836153836a60adcd407a2a9fc3a26312af12ae169699f58"
+hash = "sha256:ed8d99ea3b435ff5d157d9f87b7bfcc0ad60506c71fbcf7cc63fc4c0408c02c8"
 deps = ["parse"]
 unsafe_modules = []
 [[package.api]]
@@ -1362,7 +1362,7 @@ sig = "fn fmt.sort_def_indices(ds: &[fmt.Def], idxs: &mut [usize]) -> () uses []
 [[package]]
 name = "lower"
 source = "path+../lower"
-hash = "sha256:586747df754e5999fc01cddf0f02ad20a31e0499dce0530e38ac755cc20edf8a"
+hash = "sha256:de31c674c1d3a4a53df2f0ddfb7a8e48e1d961930a5e79329ec2e577056ebeb5"
 deps = ["parse", "resolve", "types"]
 unsafe_modules = []
 [[package.api]]
@@ -2462,7 +2462,7 @@ sig = "fn lower.vec.usize_c(c: &mut lower.cx.Cx, n: usize) -> Result<usize, reso
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
+hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 unsafe_modules = []
 [[package.api]]
@@ -3089,7 +3089,7 @@ sig = "fn parse.ty.ty(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> use
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
+hash = "sha256:4a5b5f491b18bd38c125b28206162b78c6df2607f76dad090a4fcb80ce4509ac"
 deps = ["parse"]
 unsafe_modules = []
 [[package.api]]
@@ -3393,7 +3393,7 @@ sig = "fn resolve.walk.verdict(r: resolve.scope.Res, mode: usize) -> usize uses 
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:d12d1881bb8232e6d6f8be5bb7009dee1c1bb6793cc6e22a8da49ec9b350c374"
+hash = "sha256:16d989141ae57ceca64f2de9b260002449291d44c737d38d21adc70c589c0ec3"
 deps = ["parse", "resolve"]
 unsafe_modules = []
 [[package.api]]

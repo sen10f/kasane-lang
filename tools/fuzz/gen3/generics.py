@@ -452,7 +452,7 @@ end %s""" % (pong, st, ping, pong))
                 self.emit(self.show("spin", "%s::<%s>(%s, %s)" % (spin, p, num(n, "u32"), self.lit("u64")), "u64"))
             elif k == 1:
                 ty = self.ity()
-                e = self.r.choice(["[]", "[]", "[alloc]", "[io.console]"])
+                e = self.r.choice(["[]", "[]", "[alloc]", "[io.console.out]"])
                 self.emit(self.show("run", "%s::<%s, %s>(%s)" % (run, ty, e, self.lit(ty)), ty))
             elif k == 2:
                 ty = self.ity()
@@ -624,7 +624,7 @@ end %s.drop""" % (w, w, w, rec % "tag", w))
         out = []
         for name, ty, push in [("pu", "u64", "push_u64")] + ([("pi", "i64", "push_i64")] if self.need_pi else []):
             f = self.nm(name)
-            out.append("""fn %s(tag: &str, v: %s) -> () uses [alloc, io.console] panics never
+            out.append("""fn %s(tag: &str, v: %s) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(tag))
     core.mem.drop(s.%s(v))

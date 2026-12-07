@@ -15,12 +15,12 @@ type t.P
 end t.P
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.D.drop
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
     t.s_field_let()
     core.check.eq(t.take(), 91u64)
     t.s_field_stmt()
@@ -59,7 +59,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     Ok(())
 end t.main
 
-fn t.mark(n: u64) -> u64 uses [] panics never
+fn t.mark(n: u64) -> u64 uses [state] panics never
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
     n
@@ -82,16 +82,16 @@ fn t.opt(id: u64) -> Option<t.D> uses [] panics never
     Some(t.mk(id))
 end t.opt
 
-fn t.s_field_let() -> () uses [] panics never
+fn t.s_field_let() -> () uses [state] panics never
     let a = t.mk(1u64).id.wrapping_add(t.mark(9u64))
     core.mem.drop(a)
 end t.s_field_let
 
-fn t.s_field_stmt() -> () uses [] panics never
+fn t.s_field_stmt() -> () uses [state] panics never
     core.mem.drop(t.mk(1u64).id.wrapping_add(t.mark(9u64)))
 end t.s_field_stmt
 
-fn t.s_if_let_else() -> () uses [] panics never
+fn t.s_if_let_else() -> () uses [state] panics never
     if let None = t.opt(2u64) {
         core.mem.drop(t.mark(7u64))
     } else {
@@ -99,7 +99,7 @@ fn t.s_if_let_else() -> () uses [] panics never
     }
 end t.s_if_let_else
 
-fn t.s_if_let_then() -> () uses [] panics never
+fn t.s_if_let_then() -> () uses [state] panics never
     if let Some(_) = t.opt(2u64) {
         core.mem.drop(t.mark(9u64))
     } else {
@@ -107,7 +107,7 @@ fn t.s_if_let_then() -> () uses [] panics never
     }
 end t.s_if_let_then
 
-fn t.s_lit_struct_bind() -> () uses [] panics never
+fn t.s_lit_struct_bind() -> () uses [state] panics never
     match t.mkp() {
         t.P {
             a: t.D {
@@ -122,7 +122,7 @@ fn t.s_lit_struct_bind() -> () uses [] panics never
     }
 end t.s_lit_struct_bind
 
-fn t.s_lit_tuple_bind() -> () uses [] panics never
+fn t.s_lit_tuple_bind() -> () uses [state] panics never
     match t.two() {
         (t.D {
             id: 1u64
@@ -131,7 +131,7 @@ fn t.s_lit_tuple_bind() -> () uses [] panics never
     }
 end t.s_lit_tuple_bind
 
-fn t.s_local_reuse() -> () uses [] panics never
+fn t.s_local_reuse() -> () uses [state] panics never
     let e = t.E.B(t.mk(2u64))
     match e {
         t.E.A(d) => core.mem.drop(t.mark(8u64.wrapping_add(d.id.wrapping_mul(0u64))))
@@ -144,7 +144,7 @@ fn t.s_local_reuse() -> () uses [] panics never
     core.mem.drop(t.mark(7u64))
 end t.s_local_reuse
 
-fn t.s_local_unbound_arm() -> () uses [] panics never
+fn t.s_local_unbound_arm() -> () uses [state] panics never
     let e = t.E.B(t.mk(2u64))
     match e {
         t.E.A(d) => core.mem.drop(t.mark(8u64.wrapping_add(d.id.wrapping_mul(0u64))))
@@ -153,7 +153,7 @@ fn t.s_local_unbound_arm() -> () uses [] panics never
     core.mem.drop(t.mark(7u64))
 end t.s_local_unbound_arm
 
-fn t.s_loop_break() -> () uses [] panics never
+fn t.s_loop_break() -> () uses [state] panics never
     let mut i = 0u64
     loop {
         match t.mk(2u64) {
@@ -170,14 +170,14 @@ fn t.s_loop_break() -> () uses [] panics never
     }
 end t.s_loop_break
 
-fn t.s_match_option() -> () uses [] panics never
+fn t.s_match_option() -> () uses [state] panics never
     match t.opt(2u64) {
         Some(_) => core.mem.drop(t.mark(9u64))
         None => core.mem.drop(t.mark(8u64))
     }
 end t.s_match_option
 
-fn t.s_match_wild() -> () uses [] panics never
+fn t.s_match_wild() -> () uses [state] panics never
     match t.mk(2u64) {
         t.D {
             id: _
@@ -185,7 +185,7 @@ fn t.s_match_wild() -> () uses [] panics never
     }
 end t.s_match_wild
 
-fn t.s_return(c: bool) -> u64 uses [] panics never
+fn t.s_return(c: bool) -> u64 uses [state] panics never
     match t.mk(2u64) {
         t.D {
             id: _
@@ -209,25 +209,25 @@ fn t.s_return_bound(c: bool) -> u64 uses [] panics never
     }
 end t.s_return_bound
 
-fn t.s_tuple_rest_first() -> () uses [] panics never
+fn t.s_tuple_rest_first() -> () uses [state] panics never
     match t.two() {
         (x, _) => core.mem.drop(t.mark(9u64.wrapping_add(x.id.wrapping_mul(0u64))))
     }
 end t.s_tuple_rest_first
 
-fn t.s_tuple_rest_second() -> () uses [] panics never
+fn t.s_tuple_rest_second() -> () uses [state] panics never
     match t.two() {
         (_, y) => core.mem.drop(t.mark(9u64.wrapping_add(y.id.wrapping_mul(0u64))))
     }
 end t.s_tuple_rest_second
 
-fn t.s_tuple_rest_wild() -> () uses [] panics never
+fn t.s_tuple_rest_wild() -> () uses [state] panics never
     match t.two() {
         (_, _) => core.mem.drop(t.mark(9u64))
     }
 end t.s_tuple_rest_wild
 
-fn t.take() -> u64 uses [] panics never
+fn t.take() -> u64 uses [state] panics never
     t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
 end t.take
 

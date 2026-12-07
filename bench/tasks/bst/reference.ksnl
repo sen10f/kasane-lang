@@ -110,7 +110,7 @@ fn bench.bst_new() -> bench.Bst uses [alloc] panics never pub
     }
 end bench.bst_new
 
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut t = bench.bst_new()
     bench.bst_insert(&mut t, 5u32)
     bench.bst_insert(&mut t, 2u32)

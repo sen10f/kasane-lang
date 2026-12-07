@@ -50,7 +50,7 @@ fn option_ref_ref_str_some_and_none() {
     assert_eq!(out, "hi\nhi\nnone\n");
 }
 
-const USES: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const USES: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.run::<u32, []>(2u32), 2u32)
     std.io.print_line("ok")?
     Ok(())
@@ -68,7 +68,7 @@ enum t.E derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.E
 
-fn t.main() -> Result<(), t.E> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.E> uses [alloc, io.console.out] panics never
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     let h: alloc.arena.Handle<&'static str> = a.insert(t.GREET)?
     match a.get(h) {

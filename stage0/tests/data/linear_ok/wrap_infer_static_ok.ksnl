@@ -2,7 +2,7 @@ type t.Wrap[T]
     inner: T
 end t.Wrap
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = t.Wrap {
         inner: "lit"
     }

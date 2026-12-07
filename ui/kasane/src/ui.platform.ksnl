@@ -51,7 +51,7 @@ fn ui.platform.blank_event() -> std.display.Event uses [] panics never pub
     }
 end ui.platform.blank_event
 
-fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc] panics may pub
+fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc, io.clipboard.read] panics may pub
     let mut buf = [0u8; 4096]
     let n = match win.inner.as_ref() {
         Some(w) => std.display.clipboard_get(w, &mut buf)
@@ -67,14 +67,14 @@ fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [
     out
 end ui.platform.clipboard_get
 
-fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [] panics never pub
+fn ui.platform.clipboard_set(win: &ui.platform.Window, text: &[u8]) -> bool uses [io.clipboard.write] panics never pub
     match win.inner.as_ref() {
         Some(w) => std.display.clipboard_set(w, text)
         None => false
     }
 end ui.platform.clipboard_set
 
-fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [] panics never pub
+fn ui.platform.cursor_set(win: &ui.platform.Window, shape: i32) -> bool uses [io.display] panics never pub
     match win.inner.as_ref() {
         Some(w) => w.cursor_set(shape)
         None => false
@@ -92,7 +92,7 @@ fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] panics ne
     }
 end ui.platform.modifiers_from
 
-fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc] panics may pub
+fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc, io.display] panics may pub
     let mut events = std.vec.Vec.new()
     let w = match win.inner.as_ref() {
         Some(w) => w
@@ -113,13 +113,13 @@ fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Eve
     events
 end ui.platform.poll_events
 
-fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub
+fn ui.platform.text_input_start(win: &ui.platform.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [io.display] panics never pub
     if let Some(dw) = win.inner.as_ref() {
         dw.text_input_start(x, y, w, h)
     }
 end ui.platform.text_input_start
 
-fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [] panics never pub
+fn ui.platform.text_input_stop(win: &ui.platform.Window) -> () uses [io.display] panics never pub
     if let Some(w) = win.inner.as_ref() {
         w.text_input_stop()
     }
@@ -198,7 +198,7 @@ fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui
     }
 end ui.platform.translate_event
 
-fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never pub
+fn ui.platform.window_close(self: ui.platform.Window) -> () uses [io.display] panics never pub
     let ui.platform.Window {
         inner: inner
     } = self
@@ -208,7 +208,7 @@ fn ui.platform.window_close(self: ui.platform.Window) -> () uses [] panics never
     }
 end ui.platform.window_close
 
-fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [] panics never pub
+fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [io.display] panics never pub
     match std.display.Window.open(title, w, h) {
         Ok(win) => ui.platform.Window {
             inner: Some(win)
@@ -219,7 +219,7 @@ fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window 
     }
 end ui.platform.window_create
 
-fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [] panics never pub
+fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [io.display] panics never pub
     match win.inner.as_ref() {
         Some(w) => w.display_scale()
         None => 1.0f32

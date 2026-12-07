@@ -27,7 +27,7 @@ fn run_panic_exits_101() {
 
 #[test]
 fn run_ok_exits_0_and_prints() {
-    let t = Tmp::new("ok", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"hi\"))\n    Ok(())\nend t.main\n");
+    let t = Tmp::new("ok", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"hi\"))\n    Ok(())\nend t.main\n");
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(text(&o.stdout).trim(), "hi");
@@ -106,7 +106,7 @@ fn std_fs_writes_reads_and_removes_a_file() {
         "std.fs.remove_file(\"ksn_fs_test.txt\")?",
         "core.check.eq(std.fs.exists(\"ksn_fs_test.txt\"), false)",
     ]);
-    let src = main_wrap("", &b).replace("uses [io.console] panics may", "uses [alloc, io.fs] panics may");
+    let src = main_wrap("", &b).replace("uses [io.console.out] panics may", "uses [alloc, io.fs] panics may");
     let t = Tmp::new("fs_rw", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -125,7 +125,7 @@ fn std_fs_reports_a_missing_file_as_an_error_value() {
         "    }",
         "}",
     ]);
-    let src = main_wrap("", &b).replace("uses [io.console] panics may", "uses [io.fs] panics may");
+    let src = main_wrap("", &b).replace("uses [io.console.out] panics may", "uses [io.fs] panics may");
     let t = Tmp::new("fs_missing", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -218,7 +218,7 @@ fn std_net_loopback_round_trip() {
         "core.mem.drop(client.close())",
         "core.mem.drop(listener.close())",
     ]);
-    let src = format!("{}{}", NET_ADDR_FN, main_wrap("", &b)).replace("uses [io.console] panics may", "uses [alloc, io.console, io.net] panics may");
+    let src = format!("{}{}", NET_ADDR_FN, main_wrap("", &b)).replace("uses [io.console.out] panics may", "uses [alloc, io.console.out, io.net] panics may");
     let t = Tmp::new("net_rt", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -253,7 +253,7 @@ fn std_net_connect_to_a_closed_port_is_an_error_value() {
         "    Err(_e) => core.mem.drop(0u8)",
         "}",
     ]);
-    let src = format!("{}{}", NET_ADDR_FN, main_wrap("", &b)).replace("uses [io.console] panics may", "uses [alloc, io.console, io.net] panics may");
+    let src = format!("{}{}", NET_ADDR_FN, main_wrap("", &b)).replace("uses [io.console.out] panics may", "uses [alloc, io.console.out, io.net] panics may");
     let t = Tmp::new("net_closed", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -351,7 +351,7 @@ end t.main
 /// 整数・`bool` だけの構造体の `derive [ToJson]` は、ネイティブ (LLVM) まで下ろせて、`run` と出力が一致する。
 #[test]
 fn derive_to_json_of_a_scalar_struct_builds_native() {
-    let src = "type t.P derive [ToJson] pub\n    ok: bool\n    x: u32\n    y: i64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n    let p = t.P { ok: true, x: 1u32, y: -2i64 }\n    match std.json.to_string(&p) {\n        Ok(s) => std.io.print_line(s.as_str())?\n        Err(_e) => std.io.print_line(\"err\")?\n    }\n    Ok(())\nend t.main\n";
+    let src = "type t.P derive [ToJson] pub\n    ok: bool\n    x: u32\n    y: i64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let p = t.P { ok: true, x: 1u32, y: -2i64 }\n    match std.json.to_string(&p) {\n        Ok(s) => std.io.print_line(s.as_str())?\n        Err(_e) => std.io.print_line(\"err\")?\n    }\n    Ok(())\nend t.main\n";
     let t = Tmp::new("derive_json_native", src);
     let r = run(&["run"], &t.0);
     assert_eq!(text(&r.stdout), "{\"ok\":true,\"x\":1,\"y\":-2}\n", "{}", text(&r.stderr));
@@ -367,7 +367,7 @@ fn derive_to_json_of_a_scalar_struct_builds_native() {
 #[test]
 fn arena_stale_handles_return_none() {
     let src = "enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub\n    Alloc(alloc.alloc.AllocError)\n    Io(std.io.Error)\nend t.Error\n\n\
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may\n    \
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may\n    \
 let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)\n    \
 let h0 = a.insert(1u32)?\n    \
 let h1 = a.insert(2u32)?\n    \
@@ -422,7 +422,7 @@ core.check.is_true(a.get(s1).is_some())\n        \
 r = r.wrapping_add(1usize)\n    \
 }\n    \
 Ok(())\nend t.rounds\n\n\
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may\n    \
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may\n    \
 t.rounds(20usize)?\n    \
 std.io.print_line(\"arena drop ok\")?\n    \
 Ok(())\nend t.main\n";

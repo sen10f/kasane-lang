@@ -22,7 +22,7 @@ fn shortener.router.lookup(db: &shortener.store.Store, path: &str) -> Result<sho
     }
 end shortener.router.lookup
 
-fn shortener.router.route(db: &mut shortener.store.Store, request: &shortener.http.Request) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs] panics never pub
+fn shortener.router.route(db: &mut shortener.store.Store, request: &shortener.http.Request) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs.write] panics never pub
     let path = request.path.as_str()
     match request.method {
         http.Method.Get => {
@@ -45,7 +45,7 @@ fn shortener.router.route(db: &mut shortener.store.Store, request: &shortener.ht
     }
 end shortener.router.route
 
-fn shortener.router.shorten(db: &mut shortener.store.Store, body: &str) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs] panics never
+fn shortener.router.shorten(db: &mut shortener.store.Store, body: &str) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs.write] panics never
     let url = body.trim()
     if !store.is_valid_url(url) {
         return shortener.router.error_response(400u16, "invalid url")
@@ -60,7 +60,7 @@ fn shortener.router.shorten(db: &mut shortener.store.Store, body: &str) -> Resul
     }
 end shortener.router.shorten
 
-fn shortener.router.test_call(db: &mut shortener.store.Store, method: shortener.http.Method, path: &str, body: &str) -> shortener.http.Response uses [alloc, io.fs] panics may
+fn shortener.router.test_call(db: &mut shortener.store.Store, method: shortener.http.Method, path: &str, body: &str) -> shortener.http.Response uses [alloc, io.fs.write] panics may
     let copy_path = match std.string.String.from_str(path) {
         Ok(s) => s
         Err(_e) => core.panic.panic("alloc")

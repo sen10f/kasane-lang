@@ -75,7 +75,7 @@ fn ksn_fix_removes_pub_from_impls_method() {
     let src = "trait t.Shape pub\n    fn area(self: &Self) -> i64 uses [] panics never\nend t.Shape\n\n\
                type t.Sq pub\n    side: i64\nend t.Sq\n\n\
                impl t.Shape for t.Sq\nfn t.Sq.area(self: &t.Sq) -> i64 uses [] panics never impls t.Shape pub\n    self.side\nend t.Sq.area\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"x\")\nend t.main\n";
+               fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"x\")\nend t.main\n";
     let t = Tmp::new_raw("fix_e1123", src);
     let c = run(&["check", "--json"], &t.0);
     let cout = text(&c.stdout);
@@ -240,7 +240,7 @@ end t.fill
 
 "#;
     let body = "    let mut b = alloc.string.String.new(std.alloc.SYSTEM)\n    let mut c = alloc.string.String.new(std.alloc.SYSTEM)\n    match t.fill(&mut b) {\n        Ok(_u) => ()\n        Err(_e) => ()\n    }\n    std.io.print_line(b.as_str())?\n    match c.push_display(&b) {\n        Ok(_u) => ()\n        Err(_e) => ()\n    }\n    if b == c {\n        std.io.print_line(\"same\")?\n    }\n    match c.push_debug(&b) {\n        Ok(_u) => ()\n        Err(_e) => ()\n    }\n    std.io.print_line(c.as_str())?\n";
-    let full = format!("{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", prefix, body);
+    let full = format!("{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", prefix, body);
     let t = Tmp::new("fmt_builder_both", &full);
     let o = run(&["run"], &t.0);
     let ran = text(&o.stdout);
@@ -366,8 +366,8 @@ fn token_spacing_binary_prefix_generic_and_arrow() {
 fn list_order_in_headers_is_fixed_by_fmt_and_is_an_error_in_check() {
     // uses・capture の並び (D14): fmt が並べ替え、check は E0020。
     let body = "    std.io.print_line(\"x\")?\n    core.mem.drop(std.fs.exists(\"x.txt\"))\n    Ok(())\nend t.main\n";
-    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.fs, io.console] panics never\n{}", body);
-    let want = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console, io.fs] panics never\n{}", body);
+    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.fs.read, io.console.out] panics never\n{}", body);
+    let want = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console.out, io.fs.read] panics never\n{}", body);
     fmt_roundtrip("order_uses", &src, &want);
     let src = wrap_body("    let a = 1u32\n    let b = 2u32\n    let f = fn() -> u32 capture [&b, &a] {\n        *a + *b\n    }\n    core.check.eq(f(), 3u32)\n");
     let want = wrap_body("    let a = 1u32\n    let b = 2u32\n    let f = fn() -> u32 capture [&a, &b] {\n        *a + *b\n    }\n    core.check.eq(f(), 3u32)\n");
@@ -582,7 +582,7 @@ fn ksn_fix_e2023_adds_missing_reference_to_argument() {
 /// 呼び出し元の `uses` に足りない効果を追加する (E4001)。`pub` の関数はAPIを変えるので直さない。
 #[test]
 fn ksn_fix_e4001_adds_missing_effect_to_uses() {
-    let src = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
+    let src = "fn t.callee() -> u8 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
                fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
                fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("fix_e4001", src);
@@ -591,7 +591,7 @@ fn ksn_fix_e4001_adds_missing_effect_to_uses() {
     assert!(codes(&cout).iter().any(|c| c == "E4001"), "{}", cout);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
-    assert!(fixed.contains("fn t.caller() -> u8 uses [io.console] panics never"), "{}", fixed);
+    assert!(fixed.contains("fn t.caller() -> u8 uses [io.console.out] panics never"), "{}", fixed);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     let again = run(&["fix"], &t.0);
     assert!(!text(&again.stdout).contains("applied 1 fix(es)"), "{}", text(&again.stdout));
@@ -1242,7 +1242,7 @@ fn fix_does_not_apply_did_you_mean_core_cmp_max() {
 
 /// 100 文字を超える行の `let` への括り出し (fmt_hoist.rs)。`ksn fmt` が縮め、`check` が通り、`run` の出力が同じ。
 fn hoist_case(name: &str, body: &str) -> (String, String) {
-    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n{}\n    Ok(())\nend t.main\n", body);
+    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n{}\n    Ok(())\nend t.main\n", body);
     let t = Tmp::new_raw(name, &src);
     let o = run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
@@ -1337,7 +1337,7 @@ fn fmt_folds_a_long_match_arm_header() {
 #[test]
 fn fmt_hoists_leading_call_arguments_in_order() {
     let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    a.wrapping_add(b).wrapping_add(c).wrapping_add(d)\nend t.add4\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n    let base = 1000000000000u64\n    let total = t.add4(base.wrapping_add(2000000000000u64), base.wrapping_mul(3u64), base.wrapping_sub(4000000000000u64), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
+               fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1000000000000u64\n    let total = t.add4(base.wrapping_add(2000000000000u64), base.wrapping_mul(3u64), base.wrapping_sub(4000000000000u64), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
     let t = Tmp::new_raw("hoist_call", src);
     run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
@@ -1352,7 +1352,7 @@ fn fmt_hoists_leading_call_arguments_in_order() {
 fn fmt_hoists_struct_fields_array_elements_and_match_scrutinee() {
     let src = "type t.P\n    first: u64\n    second: u64\n    third: u64\nend t.P\n\n\
                fn t.mk(a: u64) -> Option<u64> uses [] panics never\n    Some(a)\nend t.mk\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let big = 1000000000000u64\n\
+               fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let big = 1000000000000u64\n\
                \x20   let p = t.P { first: big.wrapping_add(2000000000000u64), second: big.wrapping_mul(3000000007u64), third: big.wrapping_sub(1u64) }\n\
                \x20   let arr = [big.wrapping_add(2000000000000u64), big.wrapping_mul(3000000007u64), big.wrapping_sub(1u64), big.wrapping_sub(9u64)]\n\
                \x20   let got_value_of_the_match = match t.mk(big.wrapping_add(p.first).wrapping_add(p.second).wrapping_add(p.third)) {\n        Some(v) => v\n        None => 0u64\n    }\n\
@@ -1367,7 +1367,7 @@ fn fmt_hoists_struct_fields_array_elements_and_match_scrutinee() {
 
 #[test]
 fn fmt_fixes_what_it_can_and_keeps_e0055_for_the_rest() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let c = 7u32\n    let ok = c < 1u32 || c > 2048u32 || c == 5u32 || c == 6u32 || c == 9u32 || c == 10u32 || c == 11u32 || c == 12u32\n    let r = (c + c * 7777777u32 + c * 88888888u32 + c) * 3u32 + 100000000000u32 + 100000000000u32 + 100000000000u32 + 100000000000u32\n    core.mem.drop(ok)\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let c = 7u32\n    let ok = c < 1u32 || c > 2048u32 || c == 5u32 || c == 6u32 || c == 9u32 || c == 10u32 || c == 11u32 || c == 12u32\n    let r = (c + c * 7777777u32 + c * 88888888u32 + c) * 3u32 + 100000000000u32 + 100000000000u32 + 100000000000u32 + 100000000000u32\n    core.mem.drop(ok)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("hoist_partial", src);
     let o = run(&["fmt"], &t.0);
     let out = text(&o.stdout);
@@ -1445,7 +1445,7 @@ fn underscore_name_of_drop_value_or_guard_is_rejected_and_named_form_passes() {
     let bad = format!(
         "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)\n\n{D6_TYPES}\
 fn t.take(_d: t.D) -> () uses [] panics never\n    ()\nend t.take\n\n\
-fn t.main() -> () uses [thread] panics never\n    let _g = t.M.lock()\n    let _z = t.D {{\n        n: 3u32\n    }}\n    let f = fn(_c: t.D) -> () capture [] {{\n        ()\n    }}\n    f(t.D {{\n        n: 7u32\n    }})\n    t.take(t.D {{\n        n: 4u32\n    }})\n    let n = Some(5u32)\n    if let Some(_k) = n {{\n        ()\n    }}\nend t.main\n"
+fn t.main() -> () uses [state] panics never\n    let _g = t.M.lock()\n    let _z = t.D {{\n        n: 3u32\n    }}\n    let f = fn(_c: t.D) -> () capture [] {{\n        ()\n    }}\n    f(t.D {{\n        n: 7u32\n    }})\n    t.take(t.D {{\n        n: 4u32\n    }})\n    let n = Some(5u32)\n    if let Some(_k) = n {{\n        ()\n    }}\nend t.main\n"
     );
     let t = Tmp::new_raw("underscore_drop_bad", &bad);
     let o = run(&["check", "--json"], &t.0);
@@ -1460,7 +1460,7 @@ fn t.main() -> () uses [thread] panics never\n    let _g = t.M.lock()\n    let _
     let good = format!(
         "static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)\n\n{D6_TYPES}\
 fn t.take(d: t.D) -> () uses [] panics never\n    core.mem.drop(d)\nend t.take\n\n\
-fn t.main() -> () uses [thread] panics never\n    let g = t.M.lock()\n    t.take(t.D {{\n        n: 4u32\n    }})\n    core.mem.drop(g)\nend t.main\n"
+fn t.main() -> () uses [state] panics never\n    let g = t.M.lock()\n    t.take(t.D {{\n        n: 4u32\n    }})\n    core.mem.drop(g)\nend t.main\n"
     );
     let t = Tmp::new_raw("underscore_drop_good", &good);
     run(&["fmt"], &t.0);
@@ -1591,8 +1591,8 @@ fn b2_bool_if_with_a_char() {
 fn b2_sorts_uses_on_an_extern_with_link() {
     b2_case(
         "b2_extern_uses",
-        "extern t.each(f: fn(i32) -> () uses [io.fs, io.console] panics may) -> () uses [] panics never link \"c:each\"\n",
-        "uses [io.console, io.fs]",
+        "extern t.each(f: fn(i32) -> () uses [io.fs, io.console.out] panics may) -> () uses [] panics never link \"c:each\"\n",
+        "uses [io.console.out, io.fs]",
         false,
     );
 }
@@ -1601,12 +1601,12 @@ fn b2_sorts_uses_on_an_extern_with_link() {
 fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
     b2_keeps(
         "b2_keep_lits",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    std.io.print_line(\"if c { true } else { false } *&x\")?\n    Ok(())\nend t.main\n",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    std.io.print_line(\"if c { true } else { false } *&x\")?\n    Ok(())\nend t.main\n",
     );
     b2_keeps(
         "b2_keep_guard",
         "fn t.big(n: u32) -> bool uses [] panics never\n    n > 3u32\nend t.big\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let r = match core.option.Option.Some(5u32) {\n        Some(_n) if t.big(_n) => \"big\"\n        _ => \"small\"\n    }\n    std.io.print_line(r)?\n    Ok(())\nend t.main\n",
+         fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let r = match core.option.Option.Some(5u32) {\n        Some(_n) if t.big(_n) => \"big\"\n        _ => \"small\"\n    }\n    std.io.print_line(r)?\n    Ok(())\nend t.main\n",
     );
 }
 
@@ -1699,7 +1699,7 @@ fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
 /// 広げるのは明示の `ksn fix --weaken` だけ。診断の案内も `--weaken` を示す。切 (既定) の `ksn fix` は今と同じに広げる (上の 2 本)。
 #[test]
 fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
-    let e4001 = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
+    let e4001 = "fn t.callee() -> u8 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
                  fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let e4002 = "fn t.callee() -> u8 uses [] panics may\n    core.panic.panic(\"x\")\nend t.callee\n\n\
@@ -1707,7 +1707,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
                  fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let env = [("KSN_1B", "noweaken"), ("KSN_CHECK_CACHE", "0")];
     for (name, src, code, want) in [
-        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console] panics never"),
+        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console.out] panics never"),
         ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may"),
     ] {
         let t = Tmp::new_raw(name, src);
@@ -1732,7 +1732,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
 #[test]
 fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
     let body = "    f(x)\nend t.ap\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let k = t.ap(\n        fn(n: u32) -> u32 capture [] {\n            core.mem.drop(std.io.print_line(\"x\"))\n            n.wrapping_add(1u32)\n        },\n        2u32,\n    )\n    core.mem.drop(k)\n    Ok(())\nend t.main\n";
+               fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let k = t.ap(\n        fn(n: u32) -> u32 capture [] {\n            core.mem.drop(std.io.print_line(\"x\"))\n            n.wrapping_add(1u32)\n        },\n        2u32,\n    )\n    core.mem.drop(k)\n    Ok(())\nend t.main\n";
     let explicit = "fn t.ap[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [EF] panics PF\n";
     let src = format!("fn t.ap[F: core.ops.Fn<(u32,), u32>](f: F, x: u32) -> u32 uses [] panics never\n{}", body);
     let t = Tmp::new_raw("ef9_elided", &src);
@@ -1763,7 +1763,7 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
 
 /// EF9 (A8・決定 40) と EF9b: 欄に効果実引数を省いた `dyn` を持つ型 (改修計画 A8 の `app.Router` の形) を、`ksn fix` が効果変数
 /// `E`・`P` で総称にし、型の定義・impl 行・その型のメソッドの署名まで展開して check を通す。使う側は型に効果実引数を書き
-/// (`&t.Router<[io.console], may>`)、検査器は受け手の型の効果実引数からメソッドの `E`・`P` を当てはめる。
+/// (`&t.Router<[io.console.out], may>`)、検査器は受け手の型の効果実引数からメソッドの `E`・`P` を当てはめる。
 #[test]
 fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
     let src = "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\n\
@@ -1792,13 +1792,13 @@ fn ksn_fix_expands_dyn_fields_into_effect_generic_types() {
         assert!(fixed.contains(want), "{}\n---\n{}", want, fixed);
     }
     // 使う側: 受け手の型の効果実引数で `run` の `E`・`P` が決まる (`P` を宣言しない呼び出し元でも E4002 にならない)。
-    let user = "\nfn t.go(r: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    r.run(1u32)\nend t.go\n";
+    let user = "\nfn t.go(r: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    r.run(1u32)\nend t.go\n";
     fs::write(t.0.join("src/t.ksnl"), format!("{}{}", fixed, user)).unwrap();
     assert_eq!(run_with_env(&["fmt"], &t.0, &env).status.code(), Some(0));
     let o = run_with_env(&["check"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     // 宣言が狭い呼び出し元は、当てはめた効果で E4001 / E4002 になる。
-    let narrow = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("-> u32 uses [io.console] panics may\n    r.run", "-> u32 uses [] panics never\n    r.run");
+    let narrow = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap().replace("-> u32 uses [io.console.out] panics may\n    r.run", "-> u32 uses [] panics never\n    r.run");
     fs::write(t.0.join("src/t.ksnl"), narrow).unwrap();
     let c = text(&run_with_env(&["check"], &t.0, &env).stdout);
     assert!(c.contains("E4001") && c.contains("io.console"), "{}", c);

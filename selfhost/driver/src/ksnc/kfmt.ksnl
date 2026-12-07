@@ -11,7 +11,7 @@ fn ksnc.kfmt.line(pre: &str, path: &str) -> std.string.String uses [alloc] panic
     s
 end ksnc.kfmt.line
 
-fn ksnc.kfmt.run(dir: &str, check: bool) -> Result<usize, ksnc.Failure> uses [alloc, io.console, io.fs] panics may pub
+fn ksnc.kfmt.run(dir: &str, check: bool) -> Result<usize, ksnc.Failure> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may pub
     let own_src = resolve.manifest.join(dir, "src")?
     let mut srcs = std.vec.Vec.new()
     resolve.load.collect(own_src.as_str(), "", true, &mut srcs)?

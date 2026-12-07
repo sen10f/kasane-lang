@@ -1,4 +1,4 @@
-fn bench.count_lines(path: &str) -> Result<u32, std.io.Error> uses [alloc, io.fs] panics never
+fn bench.count_lines(path: &str) -> Result<u32, std.io.Error> uses [alloc, io.fs.read] panics never
     let mut buf = std.vec.Vec.new()
     let got = with mut f = std.fs.open(path)? close core.mem.drop(f.close()) {
         std.fs.read_to_end(&mut f, &mut buf)

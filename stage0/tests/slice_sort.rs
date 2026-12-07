@@ -81,7 +81,7 @@ type t.P derive [Debug, Clone, Copy] pub
     idx: u32
 end t.P
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let sizes = [0usize, 1usize, 2usize, 3usize, 11usize, 12usize, 13usize, 25usize]
     let big = [100usize, 257usize, 1000usize]
     t.sizes(&sizes)?
@@ -89,7 +89,7 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
     Ok(())
 end t.main
 
-fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut si = 0usize
     while si < sizes.len() {
         let n = match sizes.get(si) {
@@ -106,7 +106,7 @@ fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console] pani
     Ok(())
 end t.sizes
 
-fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut w = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut u = alloc.vec.Vec.new(std.alloc.SYSTEM)
@@ -374,13 +374,13 @@ fn t.insertion_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses,
     }
 end t.insertion_by
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let sizes = [0usize, 1usize, 2usize, 7usize, 1000usize]
     t.sizes(&sizes)?
     Ok(())
 end t.main
 
-fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     for si in core.iter.range(0usize, sizes.len()) {
         let n = match sizes.get(si) {
             Some(x) => *x
@@ -391,7 +391,7 @@ fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console] pani
     Ok(())
 end t.sizes
 
-fn t.shapes(n: usize) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.shapes(n: usize) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     for shape in core.iter.range(0u32, 4u32) {
         t.u32_case(n, shape)?
         t.rec_case(n, shape)?
@@ -399,7 +399,7 @@ fn t.shapes(n: usize) -> Result<(), t.Error> uses [alloc, io.console] panics may
     Ok(())
 end t.shapes
 
-fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut r = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut state = 12345u64.wrapping_add(u64.from_usize(n))
@@ -486,7 +486,7 @@ fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     Ok(())
 end t.u32_case
 
-fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut r = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut state = 12345u64.wrapping_add(u64.from_usize(n))

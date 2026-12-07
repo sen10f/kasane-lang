@@ -85,7 +85,7 @@ extern t.vec2_scale(v: t.Vec2, k: f32) -> t.Vec2 uses [] panics never link "LIB:
 
 extern t.vec2d_add(a: t.Vec2d, b: t.Vec2d) -> t.Vec2d uses [] panics never link "LIB:vec2d_add"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = unsafe "ffi" "small" {
         t.small_add(t.Small {
             a: 1i32

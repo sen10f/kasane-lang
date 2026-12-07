@@ -139,11 +139,11 @@ type t.D
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     t.mark(self.id)
 end t.D.drop
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out, state] panics may
     let a = t.D {
         id: 1u64
     }
@@ -182,12 +182,12 @@ fn t.main() -> () uses [io.console] panics may
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 
-fn t.mark(n: u64) -> () uses [] panics never
+fn t.mark(n: u64) -> () uses [state] panics never
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
 end t.mark
 
-fn t.take(d: t.D) -> () uses [] panics never
+fn t.take(d: t.D) -> () uses [state] panics never
     core.mem.drop(d.id)
     t.mark(7u64)
 end t.take
@@ -200,15 +200,15 @@ type t.D
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     t.mark(self.id)
 end t.D.drop
 
-fn t.keep[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](_f: F) -> () uses [] panics never
+fn t.keep[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](_f: F) -> () uses [state] panics never
     t.mark(7u64)
 end t.keep
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out, state] panics may
     let a = t.D {
         id: 1u64
     }
@@ -238,12 +238,12 @@ fn t.main() -> () uses [io.console] panics may
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 
-fn t.mark(n: u64) -> () uses [] panics never
+fn t.mark(n: u64) -> () uses [state] panics never
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
 end t.mark
 
-fn t.once[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E] panics P
+fn t.once[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [state, E] panics P
     f()
     t.mark(7u64)
 end t.once
@@ -251,7 +251,7 @@ end t.once
 
 const P3: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, thread] panics never
+fn t.main() -> () uses [io.console.out, state] panics never
     let g = t.S.lock()
     {
         let h = g
@@ -266,7 +266,7 @@ end t.main
 
 const P5: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, thread] panics never
+fn t.main() -> () uses [io.console.out, state] panics never
     let g = t.S.lock()
     t.take(g)
     let g2 = t.S.lock()
@@ -281,7 +281,7 @@ end t.take
 
 const P6: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, thread] panics never
+fn t.main() -> () uses [io.console.out, state] panics never
     let g = t.S.lock()
     let c = fn() -> () capture [move g] {
         core.mem.drop(*g.get())
@@ -302,20 +302,20 @@ type t.D
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     t.p(self.id)
 end t.D.drop
 
-fn t.p(n: u64) -> () uses [] panics never
+fn t.p(n: u64) -> () uses [state] panics never
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
 end t.p
 
-fn t.yes() -> bool uses [] panics never
+fn t.yes() -> bool uses [state] panics never
     t.LOG.load(core.sync.Ordering.SeqCst) < 1_000_000_000_000u64
 end t.yes
 
-fn t.fin(want: u64) -> () uses [io.console] panics may
+fn t.fin(want: u64) -> () uses [io.console.out, state] panics may
     let v = t.LOG.load(core.sync.Ordering.SeqCst)
     core.check.eq(v, want)
     core.mem.drop(std.io.print_line("ok"))
@@ -327,7 +327,7 @@ const P7: &str = r#"fn t.ignore[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: pa
     t.p(7u64)
 end t.ignore
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let a = t.D {
         id: 1u64
     }
@@ -350,7 +350,7 @@ fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E
     t.p(8u64)
 end t.outer
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let a = t.D {
         id: 1u64
     }
@@ -365,7 +365,7 @@ end t.main
 
 const P9: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, thread] panics never
+fn t.main() -> () uses [io.console.out, state] panics never
     let g = t.S.lock()
     {
         let c = fn() -> () capture [move g] {

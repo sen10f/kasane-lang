@@ -2,7 +2,7 @@ import shortener.http
 
 const shortener.tests.loopback.POOL_DB: &str = "shortener-test-pool.tmp"
 
-fn shortener.tests.loopback.fan_out(listener: &std.net.TcpListener, target: &str, left: usize, total: usize, workers: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn shortener.tests.loopback.fan_out(listener: &std.net.TcpListener, target: &str, left: usize, total: usize, workers: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs.read, io.fs.write, io.net.connect, state, thread] panics may
     if left == 0usize {
         let db = shortener.store.Store.load(shortener.tests.loopback.POOL_DB)?
         return shortener.pool.serve(listener, db, total, workers)
@@ -19,7 +19,7 @@ fn shortener.tests.loopback.fan_out(listener: &std.net.TcpListener, target: &str
     }
 end shortener.tests.loopback.fan_out
 
-fn shortener.tests.loopback.listen() -> std.net.TcpListener uses [io.net] panics may
+fn shortener.tests.loopback.listen() -> std.net.TcpListener uses [io.net.listen] panics may
     match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
         Err(_e) => core.panic.panic("listen failed")
@@ -33,7 +33,7 @@ fn shortener.tests.loopback.memory() -> shortener.store.Store uses [alloc] panic
     }
 end shortener.tests.loopback.memory
 
-fn shortener.tests.loopback.send(listener: &std.net.TcpListener, db: &mut shortener.store.Store, method: &str, path: &str, body: &str) -> shortener.http.Reply uses [alloc, io.fs, io.net] panics may
+fn shortener.tests.loopback.send(listener: &std.net.TcpListener, db: &mut shortener.store.Store, method: &str, path: &str, body: &str) -> shortener.http.Reply uses [alloc, io.fs.write, io.net.connect] panics may
     let text = match http.build_request(method, path, body) {
         Ok(t) => t
         Err(_e) => core.panic.panic("build failed")

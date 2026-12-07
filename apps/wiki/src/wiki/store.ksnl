@@ -11,7 +11,7 @@ fn wiki.store.PageStore.current_path(self: &wiki.store.PageStore, name: &str) ->
     p
 end wiki.store.PageStore.current_path
 
-fn wiki.store.PageStore.list_pages(self: &mut wiki.store.PageStore) -> Result<std.vec.Vec<std.string.String>, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.list_pages(self: &mut wiki.store.PageStore) -> Result<std.vec.Vec<std.string.String>, wiki.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut out = std.vec.Vec.new()
     if !std.fs.exists(self.pages_dir.as_str()) {
         return Ok(out)
@@ -33,7 +33,7 @@ fn wiki.store.PageStore.list_pages(self: &mut wiki.store.PageStore) -> Result<st
     Ok(out)
 end wiki.store.PageStore.list_pages
 
-fn wiki.store.PageStore.load_latest(self: &mut wiki.store.PageStore, name: &str) -> Option<std.string.String> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.load_latest(self: &mut wiki.store.PageStore, name: &str) -> Option<std.string.String> uses [alloc, io.fs.read] panics never pub
     if !wiki.store.PageStore.sanitize_name(name) {
         return None
     }
@@ -71,7 +71,7 @@ fn wiki.store.PageStore.load_latest(self: &mut wiki.store.PageStore, name: &str)
     self.load_version(name, version)
 end wiki.store.PageStore.load_latest
 
-fn wiki.store.PageStore.load_version(self: &mut wiki.store.PageStore, name: &str, version: usize) -> Option<std.string.String> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.load_version(self: &mut wiki.store.PageStore, name: &str, version: usize) -> Option<std.string.String> uses [alloc, io.fs.read] panics never pub
     if !wiki.store.PageStore.sanitize_name(name) {
         return None
     }
@@ -85,7 +85,7 @@ fn wiki.store.PageStore.load_version(self: &mut wiki.store.PageStore, name: &str
     }
 end wiki.store.PageStore.load_version
 
-fn wiki.store.PageStore.new(data_dir: &str) -> Result<wiki.store.PageStore, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.new(data_dir: &str) -> Result<wiki.store.PageStore, wiki.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never pub
     let saved = std.string.String.from_str(data_dir)?
     let mut pages = std.string.String.from_str(data_dir)?
     core.mem.drop(pages.push_str("/pages"))
@@ -96,7 +96,7 @@ fn wiki.store.PageStore.new(data_dir: &str) -> Result<wiki.store.PageStore, wiki
     })
 end wiki.store.PageStore.new
 
-fn wiki.store.PageStore.next_version(self: &mut wiki.store.PageStore, name: &str) -> Result<u64, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.next_version(self: &mut wiki.store.PageStore, name: &str) -> Result<u64, wiki.error.Error> uses [alloc, io.fs.read] panics never pub
     let versions = self.page_versions(name)?
     let mut max = 0u64
     let mut i = 0usize
@@ -121,7 +121,7 @@ fn wiki.store.PageStore.page_dir(self: &wiki.store.PageStore, name: &str) -> std
     p
 end wiki.store.PageStore.page_dir
 
-fn wiki.store.PageStore.page_exists(self: &wiki.store.PageStore, name: &str) -> bool uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.page_exists(self: &wiki.store.PageStore, name: &str) -> bool uses [alloc, io.fs.read] panics never pub
     if !wiki.store.PageStore.sanitize_name(name) {
         return false
     }
@@ -138,7 +138,7 @@ fn wiki.store.PageStore.page_path(self: &wiki.store.PageStore, name: &str, versi
     p
 end wiki.store.PageStore.page_path
 
-fn wiki.store.PageStore.page_versions(self: &mut wiki.store.PageStore, name: &str) -> Result<std.vec.Vec<u64>, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.page_versions(self: &mut wiki.store.PageStore, name: &str) -> Result<std.vec.Vec<u64>, wiki.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut out = std.vec.Vec.new()
     let dir = self.page_dir(name)
     if !std.fs.exists(dir.as_str()) {
@@ -172,7 +172,7 @@ fn wiki.store.PageStore.page_versions(self: &mut wiki.store.PageStore, name: &st
     Ok(out)
 end wiki.store.PageStore.page_versions
 
-fn wiki.store.PageStore.read_text_file(path: &str) -> Result<std.string.String, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.read_text_file(path: &str) -> Result<std.string.String, wiki.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -200,7 +200,7 @@ fn wiki.store.PageStore.sanitize_name(name: &str) -> bool uses [] panics never p
     true
 end wiki.store.PageStore.sanitize_name
 
-fn wiki.store.PageStore.save_version(self: &mut wiki.store.PageStore, name: &str, content: &str, version: u64) -> Result<(), wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.store.PageStore.save_version(self: &mut wiki.store.PageStore, name: &str, content: &str, version: u64) -> Result<(), wiki.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never pub
     if !wiki.store.PageStore.sanitize_name(name) {
         return Err(error.Error.BadRequest)
     }
@@ -214,7 +214,7 @@ fn wiki.store.PageStore.save_version(self: &mut wiki.store.PageStore, name: &str
     Ok(())
 end wiki.store.PageStore.save_version
 
-fn wiki.store.PageStore.write_atomic_str(path: &str, text: &str) -> Result<(), wiki.error.Error> uses [alloc, io.fs] panics never
+fn wiki.store.PageStore.write_atomic_str(path: &str, text: &str) -> Result<(), wiki.error.Error> uses [alloc, io.fs.write] panics never
     std.fs.write_atomic(path, text.as_bytes())?
     Ok(())
 end wiki.store.PageStore.write_atomic_str

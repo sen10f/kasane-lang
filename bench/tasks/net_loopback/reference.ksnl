@@ -1,4 +1,4 @@
-fn bench.loopback_len(msg: &str) -> usize uses [alloc, io.net] panics never
+fn bench.loopback_len(msg: &str) -> usize uses [alloc, io.net.connect, io.net.listen] panics never
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
         Err(_) => return 0usize

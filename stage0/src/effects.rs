@@ -223,6 +223,10 @@ pub fn covers_v(ver: u32, by: &[String], eff: &str) -> bool {
         o == eff
             || is_below(eff, o)
             || (ver >= 2 && eff == IO_HANDLE && row(o).map_or(false, |r| r.v2 == Leaf) && (is_below(o, IO) || o == "process.spawn"))
+            // 版 2 で拒む親 (E4032) は、直すまでの間だけ旧い意味 (展開表 (b)) で覆う。`io.net` の関数が取っ手の操作
+            // (io.handle) を呼んでも E4001 にせず、`ksn fix` の E4025 と E4032 の直しが葉に移す (`thread` は版 2 でも葉なので
+            // `state` を覆わない。新しく要る性質の葉は `--weaken` で足す)。
+            || (ver >= 2 && row(o).map_or(false, |r| r.v2 == Parent) && v1_to_v2(o).contains(&eff))
     })
 }
 
@@ -298,12 +302,10 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             Op::Write { .. }
             | Op::NetAccept { .. }
             | Op::NetFlush { .. }
-            | Op::NetClose { .. }
             | Op::NetLocalPort { .. }
             | Op::NetRead { .. }
             | Op::NetWrite { .. }
             | Op::NetSys { .. }
-            | Op::FsClose { .. }
             | Op::FsFlush { .. }
             | Op::FsSync { .. }
             | Op::FsRead { .. }
@@ -320,6 +322,8 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             Op::TimeNowNs { mono: true } => &["time.mono"],
             Op::TimeNowNs { mono: false } => &["time.wall"],
             Op::Exit { .. } => &["process.exit"],
+            // close は葉を持たない (細分化 3 章・6.1。linear の後始末で、取っ手の型を持つ者だけが呼べる)。
+            Op::NetClose { .. } | Op::FsClose { .. } => return None,
             _ => return None,
         };
         // 版 2 の文面は呼ぶ側 (kir.rs) が命令の文面から作る。
@@ -413,6 +417,10 @@ mod tests {
         assert!(!covers_v(2, &s(&["io.handle"]), "io.fs.read"));
         assert!(!covers_v(2, &s(&["state"]), "io.handle"));
         assert!(covers_v(2, &s(&["io"]), "io.fs.read"));
+        // 親は直すまでの間だけ旧い意味で覆う (io.net は取っ手の操作も)。thread は葉なので state を覆わない。
+        assert!(covers_v(2, &s(&["io.net"]), "io.handle"));
+        assert!(covers_v(2, &s(&["process"]), "process.exit"));
+        assert!(!covers_v(2, &s(&["thread"]), "state"));
     }
 
     #[test]

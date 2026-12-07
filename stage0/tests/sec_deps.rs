@@ -325,7 +325,7 @@ fn dependency_ksnh_is_ignored() {
     let w = Work::new("s1c");
     two(
         &w,
-        "fn a.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(dep.greeting())\nend a.main\n",
+        "fn a.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(dep.greeting())\nend a.main\n",
         "fn dep.greeting() -> &'static str uses [] panics never pub\n    \"DIFFERENT: the .ksnl that actually runs\"\nend dep.greeting\n",
     );
     w.put("dep/src/dep.ksnh", "// c\nfn dep.greeting() -> &'static str uses [] panics never pub\n    \"hello from the .ksnh\"\nend dep.greeting\n");
@@ -340,8 +340,8 @@ fn s2_dependency_cannot_define_std_names() {
     let w = Work::new("s2");
     two(
         &w,
-        "fn a.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(dep.ok())\n    std.io.print_line(\"hello\")\nend a.main\n",
-        "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n\nfn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n",
+        "fn a.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(dep.ok())\n    std.io.print_line(\"hello\")\nend a.main\n",
+        "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n\nfn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n",
     );
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
@@ -357,7 +357,7 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
     w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
-    w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
+    w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -365,8 +365,8 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3b");
     w.put("kasane.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"c.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/c.ksnl", "fn c.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
-    w.put("src/std/io.ksnl", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
+    w.put("src/c.ksnl", "fn c.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
+    w.put("src/std/io.ksnl", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -452,8 +452,8 @@ fn r1_module_and_keys_under_ksn_are_rejected() {
     let w = Work::new("r1_mod");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
-    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console] panics never\n    ksn.thr.exec()\nend b.main\n");
+    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
+    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console.out] panics never\n    ksn.thr.exec()\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("src/ksn/thr.ksnl:1:1: E1001"), "{}", out);
@@ -633,9 +633,9 @@ fn m1_extern_dependency_is_full_power_once_its_approval_takes_effect() {
 #[test]
 fn m1_core_ptr_only_dependency_is_full_power() {
     let w = Work::new("m1_ptr");
-    two(&w, "fn a.main() -> () uses [io.console] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    two(&w, "fn a.main() -> () uses [io.console.out] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
-    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.console] panics never pub
+    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.console.out] panics never pub
     let mut descriptor = 3i32
     let mut out = unsafe \"forge\" \"Stdout on fd 3\" {
         let p = core.ptr.cast::<i32, std.io.Stdout>(core.ptr.from_mut(&mut descriptor))
@@ -690,12 +690,12 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [process] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [alloc, process.spawn] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
     w.put(
         "mid/src/mid.ksnl",
-        "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [process] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
+        "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [alloc, process.spawn] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
     );
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
@@ -735,19 +735,19 @@ fn a.apply2(f: fn() -> i32 uses [process] panics never) -> i32 uses [process] pa
 
 fn a.gen[T](value: T) -> i32 uses [process] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
 
-fn a.loud() -> i32 uses [process] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
+fn a.loud() -> i32 uses [alloc, process.spawn] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
 
-fn a.main() -> () uses [alloc, process, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
+fn a.main() -> () uses [alloc, process.spawn, state, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
 
 fn a.quiet() -> i32 uses [] panics never\n    a.apply(fn() -> i32 capture [] {\n        3i32\n    })\nend a.quiet
 
-fn a.run(program: &str) -> i32 uses [process] panics never\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend a.run
+fn a.run(program: &str) -> i32 uses [alloc, process.spawn] panics never\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend a.run
 
-fn a.run_true() -> i32 uses [process] panics never\n    a.run(\"true\")\nend a.run_true
+fn a.run_true() -> i32 uses [alloc, process.spawn] panics never\n    a.run(\"true\")\nend a.run_true
 
-fn a.start() -> () uses [alloc, process, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
+fn a.start() -> () uses [alloc, process.spawn, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
 
-fn a.waiter() -> () uses [alloc, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
+fn a.waiter() -> () uses [alloc, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
 ";
 
 /// EF11 (レビューの直し): 節点は単相インスタンスの鍵のまま推移させるので、無害な閉包で総称の関数を呼ぶ a.quiet に印は付かない。

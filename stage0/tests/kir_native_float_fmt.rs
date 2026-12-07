@@ -5,7 +5,7 @@
 mod common;
 use common::*;
 
-const SRC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+const SRC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.p64(0x0000000000000001u64)?
     t.p64(0x0000000000000002u64)?
     t.p64(0x000fffffffffffffu64)?
@@ -49,7 +49,7 @@ const SRC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.con
     Ok(())
 end t.main
 
-fn t.p32(bits: u32) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p32(bits: u32) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let x = core.num.f32.from_bits(bits)
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
@@ -59,7 +59,7 @@ fn t.p32(bits: u32) -> Result<(), std.io.Error> uses [alloc, io.console] panics 
     Ok(())
 end t.p32
 
-fn t.p64(bits: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p64(bits: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let x = core.num.f64.from_bits(bits)
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
@@ -122,7 +122,7 @@ fn native_float_fmt_exponent_sweep() {
 /// `print_line` は本文と改行を 1 回の書き込みで出す (`write.nl`)。
 #[test]
 fn native_print_line_threads_do_not_tear() {
-    let src = r#"fn t.worker(id: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, io.console, thread] panics may
+    let src = r#"fn t.worker(id: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, io.console.out, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move id] {
@@ -146,7 +146,7 @@ fn native_print_line_threads_do_not_tear() {
     }
 end t.worker
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may
     let h0 = t.worker(0u32)
     let h1 = t.worker(1u32)
     let h2 = t.worker(2u32)

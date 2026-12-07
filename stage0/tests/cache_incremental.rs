@@ -107,7 +107,7 @@ fn the_json_example_runs_natively_through_the_native_build() {
 fn clif_map_methods_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)",
         "    core.mem.drop(match m.insert(3u32, 30u32) {",
         "        Ok(_o) => 0u8",
@@ -199,7 +199,7 @@ fn the_llvm_backend_compiles_map_get_mut_and_hashmap_iter() {
 fn clif_sync_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console, thread] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, thread] panics may",
         "    let m = std.sync.Mutex.new(5u32)",
         "    let mut g = m.lock()",
         "    core.check.eq(*g.get(), 5u32)",
@@ -480,7 +480,7 @@ fn the_ffi_shapes_example_builds_its_c_library_and_passes_in_both_backends() {
 fn clif_hashmap_index_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    match t.run() {",
         "        Ok(_u) => core.check.eq(1u8, 1u8)",
         "        Err(_e) => core.panic.panic(\"oom\")",
@@ -582,11 +582,11 @@ fn the_hashmap_index_stays_consistent_across_growth_removal_and_reinsertion() {
 fn ffi_same_symbol_with_two_signatures_falls_back_without_a_crash() {
     // 同じ link 名を別のシグネチャで 2 つ宣言しても、内部で panic しない。LLVM では `declare` の二重定義で clang が失敗するので、
     // その失敗が理由付きで報告され、バンドルへ退避する。
-    let src = "extern t.abs32(x: i32) -> i32 link \"c:abs\"
+    let src = "extern t.abs32(x: i32) -> i32 uses [] panics never link \"c:abs\"
 
-extern t.abs64(x: i64) -> i64 link \"c:abs\"
+extern t.abs64(x: i64) -> i64 uses [] panics never link \"c:abs\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe \"libc\" \"a\" {
         t.abs32(0i32 - 5i32)
     }
@@ -622,7 +622,7 @@ end t.main
 #[test]
 fn bundle_launcher_is_executable_and_location_independent() {
     use std::os::unix::fs::PermissionsExt;
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let n = 42u32
     let mut f = core.fmt.Formatter.new(16usize)
     core.mem.drop(n.display_fmt(&mut f))
@@ -935,7 +935,7 @@ fn t.call(x: Option<i128>) -> u32 uses [] panics never
     }
 end t.call
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.call(None), 3u32)
     std.io.print_line(\"x\")
 end t.main
@@ -970,7 +970,7 @@ end t.main
 /// 3-2: clang が無いときも、リリースは退避せず E9040 で止まる (デバッグは理由を出して退避する)。
 #[test]
 fn release_build_without_clang_fails_instead_of_bundling() {
-    let t = Tmp::new("release_no_clang", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend t.main\n");
+    let t = Tmp::new("release_no_clang", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend t.main\n");
     let cache = scratch::Scratch::at(format!("ksn_cache_{}_release_no_clang", std::process::id()));
     let build = |extra: &[&str]| {
         let mut args = vec!["build", "--untrusted-toolchain"];
@@ -1203,7 +1203,7 @@ fn check_cache_follows_edits_to_a_definition_and_its_dependents() {
         // 呼ぶ側だけを直す。
         (mk_a("b.other(x)"), mk_b("(x: u32) -> bool uses [] panics never", "true")),
         // 呼ばれる側の効果を宣言と食い違わせる。
-        (mk_a("b.other(x)"), mk_b("(x: u32) -> bool uses [io.console] panics never", "true")),
+        (mk_a("b.other(x)"), mk_b("(x: u32) -> bool uses [io.console.out] panics never", "true")),
         // 構文の誤り、正規形でない並び、未知の名前。
         (mk_a("b.nope(x)"), mk_b("(x: u32) -> u32 uses [] panics never", "x")),
         (mk_a("b.base(x"), mk_b("(x: u32) -> u32 uses [] panics never", "x")),
@@ -1340,7 +1340,7 @@ fn check_cache_per_definition_edits_match_uncached() {
     // 別の定義の外部面を変える: 呼ばれる側の戻り値型・引数・効果・pub・名前・型のフィールド。
     def_cache_step("callee returns bool", &t, &cache, &ed("fn t.alpha(x: u32) -> u32", "fn t.alpha(x: u32) -> bool"));
     def_cache_step("callee arity", &t, &cache, &ed("fn t.alpha(x: u32)", "fn t.alpha(x: u32, y: u32)"));
-    def_cache_step("callee uses io", &t, &cache, &ed("fn t.alpha(x: u32) -> u32 uses []", "fn t.alpha(x: u32) -> u32 uses [io.console]"));
+    def_cache_step("callee uses io", &t, &cache, &ed("fn t.alpha(x: u32) -> u32 uses []", "fn t.alpha(x: u32) -> u32 uses [io.console.out]"));
     def_cache_step("callee renamed", &t, &cache, &ed("fn t.alpha(x: u32)", "fn t.delta(x: u32)"));
     def_cache_step("field renamed", &t, &cache, &ed("    a: u32\n    b: u32\nend", "    a: u32\n    c: u32\nend"));
     def_cache_step("field type", &t, &cache, &ed("    b: u32\nend", "    b: bool\nend"));
@@ -1370,7 +1370,7 @@ fn check_cache_line_mutations_match_uncached() {
         seed ^= seed << 17;
         (seed % n as u64) as usize
     };
-    let swaps = [("u32", "bool"), ("x", "y"), ("t.alpha", "t.beta"), ("uses []", "uses [io.console]"), (" pub", ""), ("let ", "let mut "), ("(", "(("), (")", "")];
+    let swaps = [("u32", "bool"), ("x", "y"), ("t.alpha", "t.beta"), ("uses []", "uses [io.console.out]"), (" pub", ""), ("let ", "let mut "), ("(", "(("), (")", "")];
     for i in 0..48 {
         let mut v: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
         // 1 つの入力に 1〜2 個の変異を重ねる。
@@ -1578,7 +1578,7 @@ fn check_cache_parallel_processes_agree() {
 /// `T: alloc.alloc.TryClone` のジェネリック関数経由でも複製できる。`run` と `build` (LLVM → 下ろせなければバンドル) の出力が一致する。
 #[test]
 fn derive_try_clone_runs_and_builds_alike() {
-    let src = "type t.P derive [Debug, Clone, Copy, TryClone] pub\n    x: u32\n    y: u32\nend t.P\n\nenum t.E derive [TryClone] pub\n    A(u32)\n    B(t.P)\nend t.E\n\ntype t.W derive [TryClone] pub\n    p: t.P\n    n: u32\nend t.W\n\nfn t.dup[T: alloc.alloc.TryClone](v: &T) -> Result<T, alloc.alloc.AllocError> uses [alloc] panics never\n    v.try_clone()\nend t.dup\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    let w = t.W { p: t.P { x: 1u32, y: 2u32 }, n: 3u32 }\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    core.mem.drop(match v.push(w) {\n        Ok(_u) => 0u8\n        Err(_e) => 1u8\n    })\n    core.mem.drop(match t.dup(&v) {\n        Ok(c) => {\n            core.check.eq(c.len(), 1usize)\n            std.io.print_line(\"ok\")\n        }\n        Err(_e) => std.io.print_line(\"err\")\n    })\n    core.mem.drop(match v.try_clone() {\n        Ok(c) => core.check.eq(c.len(), 1usize)\n        Err(_e) => core.check.eq(1u8, 2u8)\n    })\n    core.mem.drop(match t.dup(&t.E.B(t.P { x: 1u32, y: 2u32 })) {\n        Ok(_c) => std.io.print_line(\"e ok\")\n        Err(_e) => std.io.print_line(\"err\")\n    })\n    Ok(())\nend t.main\n";
+    let src = "type t.P derive [Debug, Clone, Copy, TryClone] pub\n    x: u32\n    y: u32\nend t.P\n\nenum t.E derive [TryClone] pub\n    A(u32)\n    B(t.P)\nend t.E\n\ntype t.W derive [TryClone] pub\n    p: t.P\n    n: u32\nend t.W\n\nfn t.dup[T: alloc.alloc.TryClone](v: &T) -> Result<T, alloc.alloc.AllocError> uses [alloc] panics never\n    v.try_clone()\nend t.dup\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let w = t.W { p: t.P { x: 1u32, y: 2u32 }, n: 3u32 }\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    core.mem.drop(match v.push(w) {\n        Ok(_u) => 0u8\n        Err(_e) => 1u8\n    })\n    core.mem.drop(match t.dup(&v) {\n        Ok(c) => {\n            core.check.eq(c.len(), 1usize)\n            std.io.print_line(\"ok\")\n        }\n        Err(_e) => std.io.print_line(\"err\")\n    })\n    core.mem.drop(match v.try_clone() {\n        Ok(c) => core.check.eq(c.len(), 1usize)\n        Err(_e) => core.check.eq(1u8, 2u8)\n    })\n    core.mem.drop(match t.dup(&t.E.B(t.P { x: 1u32, y: 2u32 })) {\n        Ok(_c) => std.io.print_line(\"e ok\")\n        Err(_e) => std.io.print_line(\"err\")\n    })\n    Ok(())\nend t.main\n";
     let t = Tmp::new("derive_try_clone_ok", src);
     let chk = run(&["check"], &t.0);
     assert_eq!(chk.status.code(), Some(0), "{}{}", text(&chk.stdout), text(&chk.stderr));

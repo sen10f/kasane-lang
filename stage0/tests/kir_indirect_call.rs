@@ -35,7 +35,7 @@ fn t.calc() -> i32 uses [] panics never
     t.apply(a, 3i32).wrapping_add(t.apply(b, 10i32))
 end t.calc
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
     let r = t.calc()
     std.io.print_line("applied")?
     std.process.exit(r)
@@ -46,7 +46,7 @@ fn deep(k: u64) -> String {
     format!(
         "type t.R pub\n    f: fn(u64) -> u64 uses [] panics never\nend t.R\n\n\
          fn t.down(n: u64) -> u64 uses [] panics never\n    if n == 0u64 {{\n        return 0u64\n    }}\n    let r = t.R {{\n        f: t.down\n    }}\n    let g = r.f\n    g(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         k
     )
 }
@@ -236,12 +236,12 @@ fn t.quiet() -> u64 uses [] panics never
     1u64
 end t.quiet
 
-fn t.loud() -> u64 uses [io.console] panics may
+fn t.loud() -> u64 uses [io.console.out] panics may
     std.io.print_line("loud").unwrap()
     2u64
 end t.loud
 
-fn t.show(n: i64) -> () uses [alloc, io.console] panics may
+fn t.show(n: i64) -> () uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()
     s.push_i64(n).unwrap()
     std.io.print_line(s.as_str()).unwrap()
@@ -251,8 +251,8 @@ end t.show
 const WIDEN_CASES: [(&str, &str, &str); 4] = [
     (
         "letmut",
-        r#"fn t.main() -> () uses [alloc, io.console] panics may
-    let mut q: fn() -> u64 uses [io.console] panics may = t.quiet
+        r#"fn t.main() -> () uses [alloc, io.console.out] panics may
+    let mut q: fn() -> u64 uses [io.console.out] panics may = t.quiet
     let a = q()
     q = t.loud
     let b = q()
@@ -265,7 +265,7 @@ end t.main
     ),
     (
         "vec",
-        r#"fn t.main() -> () uses [alloc, io.console] panics may
+        r#"fn t.main() -> () uses [alloc, io.console.out] panics may
     let mut v: std.vec.Vec<fn(i64) -> i64 uses [] panics never> = std.vec.Vec.new()
     v.push(t.add).unwrap()
     v.push(t.dbl).unwrap()
@@ -293,7 +293,7 @@ fn t.at(x: i64, i: usize) -> i64 uses [] panics may
     a[i]
 end t.at
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     t.show(t.run_op(t.Op.Fun(t.add), 1i64))
 end t.main
 "#,
@@ -305,7 +305,7 @@ end t.main
     Some(t.add)
 end t.opt
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let f = match t.opt() {
         Some(g) => g(2i64)
         None => 0i64
@@ -326,7 +326,7 @@ const WIDEN_CASES2: [(&str, &str, &str); 3] = [
     ((t.add, 5i64), 1i64)
 end t.pp
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let (q, m) = t.pp()
     let (_f, n) = q
     t.show(n + m)
@@ -340,7 +340,7 @@ end t.main
     p: (fn(i64) -> i64 uses [] panics may, i64)
 end t.S
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let s = t.S {
         p: (t.add, 5i64)
     }
@@ -358,13 +358,13 @@ end t.main
     r
 end t.r1
 
-fn t.r2() -> Result<fn() -> u64 uses [io.console] panics may, u64> uses [suspend] panics never
-    let r: Result<fn() -> u64 uses [io.console] panics may, u64> = Ok(t.loud)
+fn t.r2() -> Result<fn() -> u64 uses [io.console.out] panics may, u64> uses [suspend] panics never
+    let r: Result<fn() -> u64 uses [io.console.out] panics may, u64> = Ok(t.loud)
     std.task.yield_now()
     r
 end t.r2
 
-fn t.go() -> () uses [alloc, io.console, suspend] panics may
+fn t.go() -> () uses [alloc, io.console.out, suspend] panics may
     let a = match t.r1() {
         Ok(f) => f()
         Err(e) => e
@@ -378,7 +378,7 @@ fn t.go() -> () uses [alloc, io.console, suspend] panics may
     std.io.print_line(s.as_str()).unwrap()
 end t.go
 
-fn t.main() -> () uses [alloc, io.console, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.go()
     })

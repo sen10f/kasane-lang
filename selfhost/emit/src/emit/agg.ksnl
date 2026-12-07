@@ -12,7 +12,7 @@ type emit.agg.Var derive [Clone, Copy] pub
     count: usize pub
 end emit.agg.Var
 
-fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc] panics may pub
     let vstart = g.tab.foffs.len()
     let inner = emit.util.inner(emit.util.after(tok, emit.util.open_pos(tok)))
     let mut vcount = 0usize
@@ -44,7 +44,7 @@ fn emit.agg.field(g: &emit.G, agg: usize, variant: usize, j: usize) -> (usize, u
     (*g.tab.foffs.get(k).unwrap_or(&0usize), *g.tab.ftys.get(k).unwrap_or(&0usize))
 end emit.agg.field
 
-fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub
+fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [] panics may pub
     let k = emit.ty.get(g, t)
     if k.kind == emit.ty.K_UNIT {
         core.panic.panic("unit-typed field is not supported")
@@ -59,7 +59,7 @@ fn emit.agg.get(g: &emit.G, id: usize) -> emit.agg.Agg uses [] panics may pub
     }
 end emit.agg.get
 
-fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc] panics may pub
     let (head, rest) = match line.split_once("{") {
         Some(p) => p
         None => core.panic.panic("internal: aggregate line without body")
@@ -115,7 +115,7 @@ fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console
     }
 end emit.agg.parse_line
 
-fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc] panics may pub
     let (left, right) = match tok.split_once("@") {
         Some(p) => p
         None => return
@@ -162,7 +162,7 @@ fn emit.agg.size_bits(g: &emit.G, id: usize) -> usize uses [] panics may pub
     s.wrapping_mul(8usize)
 end emit.agg.size_bits
 
-fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub
+fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [] panics may pub
     let k = emit.ty.get(g, t)
     if k.kind == emit.ty.K_UNIT {
         0usize

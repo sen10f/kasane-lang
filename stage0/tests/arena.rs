@@ -48,7 +48,7 @@ fn t.drop_rounds(rounds: usize) -> () uses [alloc] panics never
     }
 end t.drop_rounds
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut arena = alloc.arena.Arena.new(std.alloc.SYSTEM)
     core.check.is_true(arena.is_empty())
     core.check.eq(arena.len(), 0usize)
@@ -137,7 +137,7 @@ fn t.Node.drop(self: &mut t.Node) -> () uses [] panics never impls core.ops.Drop
     ()
 end t.Node.drop
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     let n0 = a.insert(t.Node { name: 0u32, kids: alloc.vec.Vec.new(std.alloc.SYSTEM) })?
     let n1 = a.insert(t.Node { name: 1u32, kids: alloc.vec.Vec.new(std.alloc.SYSTEM) })?

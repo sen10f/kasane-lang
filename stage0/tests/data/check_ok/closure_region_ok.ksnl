@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let s = t.mk("hello, this is a long heap string")
     let mut owned: Option<std.string.String> = None
     let f = fn(sl: &mut Option<std.string.String>) -> () capture [&s] {

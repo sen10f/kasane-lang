@@ -1,6 +1,6 @@
 const t.GREETING: &str = "hello"
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let s = t.GREETING
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,

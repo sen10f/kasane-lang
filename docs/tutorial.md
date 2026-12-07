@@ -29,13 +29,13 @@ docs/tutorial/1/
 `src/hello.ksnl` の内容は次のとおりです。
 
 ```kasane
-fn hello.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("こんにちは、Kasane!")?
     Ok(())
 end hello.main
 ```
 
-関数の見出しは、戻り値、効果、panic の契約を表します。この例はコンソール出力だけを使うので `uses [io.console]`、panic しないので `panics never` と宣言しています。本文の `?` は、標準出力の `Result` が失敗した場合に `Err` を返す演算子です。
+関数の見出しは、戻り値、効果、panic の契約を表します。この例はコンソール出力だけを使うので `uses [io.console.out]`、panic しないので `panics never` と宣言しています。本文の `?` は、標準出力の `Result` が失敗した場合に `Err` を返す演算子です。
 
 ### 実行
 
@@ -119,7 +119,7 @@ fn wordcount.count_text(text: &str) -> Result<std.collections.HashMap<std.string
     Ok(counts)
 end wordcount.count_text
 
-fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.fs] panics never
+fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console.out, io.fs.read] panics never
     let text = wordcount.read_file("sample.txt")?
     let counts = wordcount.count_text(text.as_str())?
     wordcount.print_count(&counts, "Kasane")?
@@ -132,7 +132,7 @@ fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.f
     Ok(())
 end wordcount.main
 
-fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console] panics never
+fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console.out] panics never
     let count = match counts.get_str(word) {
         Some(value) => *value
         None => 0usize
@@ -145,7 +145,7 @@ fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usi
     Ok(())
 end wordcount.print_count
 
-fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs] panics never
+fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -215,7 +215,7 @@ fn httpserver.address(port: u16) -> Result<std.string.String, httpserver.Error> 
     Ok(address)
 end httpserver.address
 
-fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect] panics never
     let port = listener.local_port()?
     let address = httpserver.address(port)?
     with mut client = std.net.connect(address.as_str())? close core.mem.drop(client.close()) {
@@ -236,7 +236,7 @@ fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.
     Ok(())
 end httpserver.exchange
 
-fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     with listener = std.net.listen("127.0.0.1:0")? close core.mem.drop(listener.close()) {
         httpserver.exchange(&listener)?
     }
@@ -244,7 +244,7 @@ fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io
     Ok(())
 end httpserver.main
 
-fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.net] panics never
+fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.handle] panics never
     let body = "Hello, Kasane!\n"
     let head = "Content-Type: text/plain; charset=utf-8\r\n"
     let bytes = std.http.render(200u16, head, body.as_bytes(), request.keep_alive())?
@@ -548,7 +548,7 @@ ui_event  = { path = "../../ui/kasane/event" }
 ### ソース（主要部）
 
 ```ksnl fragment
-fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let root_style = ui.layout.Style.default()
     let root = tree.push_node(root_style)
@@ -608,7 +608,7 @@ Kasane には `Rc` / `Arc` はありません。複数の場所から同じ値�
 `insert` で取っ手を作り、`get` / `get_mut` で借り、`remove` で捨てます。`remove` した取っ手は「弱い参照」と同じで `get` は `None` を返します。スロットが再利用されると世代が 1 つ上がるので、古い取っ手も当たらず、後の `insert` で作った取っ手と区別されます。
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     core.check.is_true(a.is_empty())
     core.check.eq(a.len(), 0usize)
@@ -651,7 +651,7 @@ end t.oom
 `HashSet<T>` は `new`・`insert`・`remove`・`contains`・`len`・`is_empty`・`iter` を持ち、要素が `String` のときは `contains_str` / `remove_str` のように `&str` を渡す（`&String` で引くと E2054）。`BtreeMap<K, V>` は `iter` で鍵の順に走査し、`range(&lo, &hi)` で半開区間 `[lo, hi)` を、`first` / `last` で両端を取ります。
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.collections.HashSet.new(std.alloc.SYSTEM)
     core.check.eq(s.is_empty(), true)
     core.check.eq(s.insert(7u32), Ok(true))
@@ -666,7 +666,7 @@ end t.main
 ```
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = std.collections.BtreeMap.new()
     core.mem.drop(b.insert(1u32, 10u32))
     core.mem.drop(b.insert(2u32, 20u32))
@@ -703,7 +703,7 @@ extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut ()
 
 extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "acc:acc_twice"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut acc = t.Acc { total: 0i32, count: 0i32 }
     let mut cb = fn(x: i32) -> () capture [&mut acc] {
         acc.total = acc.total.wrapping_add(x)

@@ -2,7 +2,7 @@ import shortener_https.error
 import shortener_https.serve
 import shortener_https.store
 
-fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env, io.console, io.fs, io.net, time] panics never
+fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env.args, io.console.err, io.fs.read, io.fs.write, io.net.listen, time.wall] panics never
     if std.env.arg_count() < 5usize {
         core.mem.drop(std.log.error("usage", &[("args", "address connections db cert key")]))
         return Err(error.Error.BadRequest)
@@ -34,7 +34,7 @@ fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc
     Ok(())
 end shortener_https.main
 
-fn shortener_https.run(address: &str, connections: usize, db_path: &str, cert: &str, key: &str) -> Result<usize, shortener_https.error.Error> uses [alloc, io.console, io.fs, io.net, time] panics never
+fn shortener_https.run(address: &str, connections: usize, db_path: &str, cert: &str, key: &str) -> Result<usize, shortener_https.error.Error> uses [alloc, io.console.err, io.fs.read, io.fs.write, io.net.listen, time.wall] panics never
     with acceptor = std.tls.TlsAcceptor.load(cert, key)? close core.mem.drop(acceptor.close()) {
         with listener = std.net.listen(address)? close core.mem.drop(listener.close()) {
             shortener_https.serve_listener(&listener, &acceptor, connections, db_path)
@@ -42,7 +42,7 @@ fn shortener_https.run(address: &str, connections: usize, db_path: &str, cert: &
     }
 end shortener_https.run
 
-fn shortener_https.serve_listener(listener: &std.net.TcpListener, acceptor: &std.tls.TlsAcceptor, connections: usize, db_path: &str) -> Result<usize, shortener_https.error.Error> uses [alloc, io.console, io.fs, io.net, time] panics never
+fn shortener_https.serve_listener(listener: &std.net.TcpListener, acceptor: &std.tls.TlsAcceptor, connections: usize, db_path: &str) -> Result<usize, shortener_https.error.Error> uses [alloc, io.console.err, io.fs.read, io.fs.write, time.wall] panics never
     let mut db = store.Store.load(db_path)?
     let port = listener.local_port()?
     let mut text = std.string.String.new()

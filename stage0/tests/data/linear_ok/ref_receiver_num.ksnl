@@ -2,7 +2,7 @@ fn t.flt(x: &f64) -> f64 uses [] panics never
     x.sqrt().min(100.0f64).max(1.0f64)
 end t.flt
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = 77u32
     let r = t.step(&mut s)
     let q = t.shared(&s)

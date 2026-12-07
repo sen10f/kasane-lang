@@ -12,7 +12,7 @@ fn check_form(name: &str, src: &str, want: &str) {
 /// `vm` が偽: VM は `Vec<Option<_>>` の格納 (`mem.store`) をまだ書けないので、tree と native だけ比べる。
 fn check_form_on(name: &str, src: &str, want: &str, vm: bool) {
     let src = &src
-        .replace("fn t.main() -> () uses [io.console] panics may", "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may")
+        .replace("fn t.main() -> () uses [io.console.out] panics may", "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may")
         .replace("    std.io.print_line(\"ok\")\n", "    match std.io.print_line(\"ok\") {\n        Ok(_x) => Ok(())\n        Err(_e) => core.panic.panic(\"io\")\n    }\n");
     let t = Tmp::new(name, src);
     let tree = run(&["run", "--engine=tree"], &t.0);
@@ -40,7 +40,7 @@ fn option_ok_or() {
     v.ok_or(7u8)
 end t.pick
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let a = t.pick(Some(5u32))
     let b = t.pick(None)
     core.check.eq(a, Ok(5u32))
@@ -73,7 +73,7 @@ fn t.step(bs: &mut [t.Body]) -> () uses [] panics may
     }
 end t.step
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let mut bs = [t.Body {
         x: 0.0f64
         v: 0.0f64
@@ -111,7 +111,7 @@ fn match_on_ref_option_items() {
     total
 end t.sum
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(Some(5u32)))
     core.mem.drop(v.push(None))
@@ -144,7 +144,7 @@ fn get_on_nested_array() {
     None
 end t.find
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let g = [[1u8, 2u8, 3u8], [4u8, 5u8, 6u8], [7u8, 8u8, 9u8]]
     core.check.eq(t.find(&g, 6u8), Some((1usize, 2usize)))
     core.check.eq(t.find(&g, 0u8), None)
@@ -168,7 +168,7 @@ fn for_enumerate_destructuring() {
     total
 end t.weighted
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let a = [10u32, 20u32, 30u32]
     let mut total = 0usize
     for (i, x) in core.iter.enumerate(a.iter()) {

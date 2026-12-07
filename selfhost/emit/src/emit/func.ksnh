@@ -1,5 +1,5 @@
 // (3) 組み立て: 関数の見出し・入口 (`entry` `so` `go`)・各ブロックの phi と本体を、`g.outs.fns` の末尾へ足す。
-fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc] panics may pub
     let rt = g.flags.ret
     let p0 = *g.lay.bpst.get(0usize).unwrap_or(&0usize)
     let p1 = *g.lay.bpst.get(1usize).unwrap_or(&0usize)
@@ -45,7 +45,7 @@ fn emit.func.block_copy(g: &emit.G, k: usize) -> std.string.String uses [alloc] 
 end emit.func.block_copy
 
 // (2) 本体: ブロックごとに命令を `g.buf.cur` へ書き、終わりに `g.flow.blocks` へ積む。到達できないブロックは中身を書かない。
-fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub
     let mut k = i.wrapping_add(1usize)
     let mut state = 0usize
     while k < j {
@@ -59,7 +59,7 @@ fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: us
 end emit.func.body
 
 // 本体の 1 行。状態: 0 = まだ見出しがない、1 = 書く、2 = 到達できないブロック (書かない)。
-fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [alloc, io.console, process] panics may pub
+fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [alloc] panics may pub
     if emit.func.is_header(l) {
         if state != 0usize {
             emit.func.flush_block(g)
@@ -81,7 +81,7 @@ fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [all
 end emit.func.body_line
 
 // 命令・終端の 1 行を書く。
-fn emit.func.body_text(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.body_text(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub
     if l.starts_with("%") {
         emit.inst.inst(g, l)
     } else if l.starts_with("br") || l.starts_with("ret") || l.starts_with("unreachable") {
@@ -105,7 +105,7 @@ fn emit.func.edge_at(g: &emit.G, e: usize) -> emit.Edge uses [] panics may pub
 end emit.func.edge_at
 
 // 1 関数 (`text` の `starts` で `i` 行目が `fn` 行、`j` 行目が `end` 行) を LLVM の関数として `g.outs.fns` へ足す。
-fn emit.func.emit_fn(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.emit_fn(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub
     emit.reset_fn(g)
     g.misc.fidx = g.misc.fidx.wrapping_add(1usize)
     let head = emit.line_at(text, starts, i)
@@ -148,7 +148,7 @@ fn emit.func.key_of(l: &str) -> &str uses [] panics never pub
 end emit.func.key_of
 
 // 引数 `q` (ブロック `k` の `q - q0` 番目) の phi 1 行。
-fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc] panics may pub
     let j = q.wrapping_sub(q0)
     let vid = *g.lay.bpar.get(q).unwrap_or(&0usize)
     let tid = *g.lay.bpty.get(q).unwrap_or(&0usize)
@@ -184,7 +184,7 @@ fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [
 end emit.func.phi_one
 
 // ブロック `k` の引数の phi。入口 (0) は `go` からの `%argN` を先頭の辺にする。
-fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc] panics may pub
     let q0 = *g.lay.bpst.get(k).unwrap_or(&0usize)
     let q1 = *g.lay.bpst.get(k.wrapping_add(1usize)).unwrap_or(&0usize)
     for q in core.iter.range(q0, q1) {
@@ -200,7 +200,7 @@ fn emit.func.push_bool(v: &mut std.vec.Vec<bool>, x: bool) -> () uses [alloc] pa
 end emit.func.push_bool
 
 // 引数 `%v: T` を一つ登録する。
-fn emit.func.push_param(g: &mut emit.G, item: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.push_param(g: &mut emit.G, item: &str) -> () uses [alloc] panics may pub
     let vid = emit.util.vid(emit.util.nth(item, ":", 0usize))
     let tid = emit.ty.parse(g, emit.util.nth(item, ":", 1usize))
     emit.util.vec_set(&mut g.lay.vty, vid, tid)
@@ -266,7 +266,7 @@ fn emit.func.ret_text(head: &str) -> &str uses [] panics may pub
 end emit.func.ret_text
 
 // (1) 走査: 値の型 (`vty`)、ブロックの引数 (`bpar` / `bpty` / `bpst`)、後続 (`succ`)。
-fn emit.func.scan(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.scan(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub
     let mut k = i.wrapping_add(1usize)
     let mut cur = 0usize
     while k < j {
@@ -290,7 +290,7 @@ fn emit.func.scan_br_if(g: &mut emit.G, l: &str, cur: usize) -> () uses [alloc] 
 end emit.func.scan_br_if
 
 // 命令の型の登録 `%D: T = ...`。
-fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub
     let dst = emit.util.vid(emit.util.nth(l, ":", 0usize))
     let before_eq = emit.util.nth(l, "=", 0usize)
     let tid = emit.ty.parse(g, emit.util.nth(before_eq, ":", 1usize))
@@ -298,7 +298,7 @@ fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, pr
 end emit.func.scan_def
 
 // 1 行の走査。今のブロックの番号 `cur` を返す (見出しなら新しいブロックの番号)。
-fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc, io.console, process] panics may pub
+fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc] panics may pub
     if emit.func.is_header(l) {
         let bidx = emit.func.header_index(l)
         emit.func.push_usize(&mut g.lay.bpst, g.lay.bpar.len())
@@ -320,7 +320,7 @@ fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc
 end emit.func.scan_line
 
 // 見出し `bN(%1: T, %2: U):` の引数を登録する。
-fn emit.func.scan_params(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.scan_params(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub
     let r = emit.util.after(l, emit.util.open_pos(l).wrapping_add(1usize))
     let inner = match r.strip_suffix("):") {
         Some(x) => x
@@ -343,7 +343,7 @@ fn emit.func.store_key(g: &mut emit.G, head: &str) -> () uses [alloc] panics may
 end emit.func.store_key
 
 // `fn ... ret=T` の戻り値の型を `g.flags.ret` へ入れる。
-fn emit.func.store_ret(g: &mut emit.G, head: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.store_ret(g: &mut emit.G, head: &str) -> () uses [alloc] panics may pub
     let t = emit.func.ret_text(head)
     g.flags.ret = emit.ty.parse(g, t)
 end emit.func.store_ret
@@ -354,7 +354,7 @@ fn emit.func.target(tok: &str) -> usize uses [] panics never pub
 end emit.func.target
 
 // 関数の仮引数 `T %argN` (入口ブロックの引数の並び)。
-fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [alloc] panics may pub
     for p in core.iter.range(p0, p1) {
         if p > p0 {
             emit.w(g, ", ")

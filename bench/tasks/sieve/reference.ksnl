@@ -1,4 +1,4 @@
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let primes = bench.sieve(30usize)
     core.check.eq(primes.len(), 30usize)
     match primes.get(0usize) {

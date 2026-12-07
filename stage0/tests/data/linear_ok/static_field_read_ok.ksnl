@@ -6,7 +6,7 @@ fn t.Q.rest(self: &t.Q) -> &'static str uses [] panics never
     self.src
 end t.Q.rest
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     let q = t.Q {
         src: "hello"
     }

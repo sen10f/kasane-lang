@@ -1,7 +1,7 @@
 // KIR への下ろし (修正プラン 5-5 の下ろしの段)。使い方: ksn run -- PKG_DIR STD_DIR FQN...
 // 出力: Rust 版 `ksn kir FQN` と同じ形 (`kir 1`、集成体の行、関数の並び) の KIR のテキスト。
 // 下ろせなかった関数は `unsupported FQN: 理由` の行にして、本体は出さない。
-fn lower.main() -> Result<(), resolve.Failure> uses [alloc, env, io.console, io.fs] panics may
+fn lower.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.console.out, io.fs.read] panics may
     let pkg = match std.env.arg(0usize) {
         Some(s) => s
         None => return Ok(())

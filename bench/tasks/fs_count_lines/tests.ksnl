@@ -1,4 +1,4 @@
-fn bench.test_put(path: &str, text: &str) -> () uses [io.fs] panics may
+fn bench.test_put(path: &str, text: &str) -> () uses [io.fs.write] panics may
     match std.fs.create(path) {
         Ok(f) => {
             let mut g = f

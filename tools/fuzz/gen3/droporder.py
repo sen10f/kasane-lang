@@ -424,10 +424,10 @@ class _Gen:
             "fn %s(d: %s) -> %s uses [] panics never\n    d\nend %s" % (p("pass"), p("D"), p("D"), p("pass")),
             "fn %s(d: &%s) -> u64 uses [] panics never\n    d.id\nend %s" % (p("peek"), p("D"), p("peek")),
             "fn %s() -> u64 uses [] panics never\n    %s.swap(0u64, core.sync.Ordering.SeqCst)\nend %s" % (p("take"), log, p("take")),
-            "fn %s(tag: &str, v: u64) -> () uses [alloc, io.console] panics never\n"
+            "fn %s(tag: &str, v: u64) -> () uses [alloc, io.console.out] panics never\n"
             "    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(tag))\n    core.mem.drop(s.push_str(\" \"))\n"
             "    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend %s" % (p("show"), p("show")),
-            "fn %s(tag: &str, r: Result<u64, u64>) -> () uses [alloc, io.console] panics never\n    match r {\n"
+            "fn %s(tag: &str, r: Result<u64, u64>) -> () uses [alloc, io.console.out] panics never\n    match r {\n"
             "        Ok(v) => %s(tag, v)\n        Err(e) => %s(tag, e.wrapping_add(1000u64))\n    }\nend %s"
             % (p("showr"), p("show"), p("show"), p("showr")),
             "type %s\n    items: std.vec.Vec<%s>\n    tail: Option<%s>\n    id: u64\nend %s" % (p("H"), p("D"), p("D"), p("H")),
@@ -460,7 +460,7 @@ class _Gen:
             uses = len(re.findall(r"\b%s\b" % nm, text)) - len(re.findall(r"^\s*%s = " % nm, text, re.M))
             if uses == 1:
                 text = re.sub(r"\b%s\b" % nm, "_" + nm, text)
-        return "fn %s(c: bool, k: u64) -> Result<u64, u64> uses [alloc, io.console] panics may\n%s\nend %s" % (
+        return "fn %s(c: bool, k: u64) -> Result<u64, u64> uses [alloc, io.console.out] panics may\n%s\nend %s" % (
             name, text, name)
 
 

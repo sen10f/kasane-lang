@@ -582,7 +582,7 @@ fn test_both_runs_a_test_without_uses_that_calls_alloc_and_console_functions_on_
         return;
     }
     let src = format!(
-        "{}\nfn t.main.collect(n: u32) -> usize uses [alloc, io.console] panics may\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    match v.push(n) {{\n        Ok(_) => ()\n        Err(_e) => core.panic.panic(\"oom\")\n    }}\n    core.mem.drop(std.io.print_line(\"collected\"))\n    v.len()\nend t.main.collect\n\n\
+        "{}\nfn t.main.collect(n: u32) -> usize uses [alloc, io.console.out] panics may\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    match v.push(n) {{\n        Ok(_) => ()\n        Err(_e) => core.panic.panic(\"oom\")\n    }}\n    core.mem.drop(std.io.print_line(\"collected\"))\n    v.len()\nend t.main.collect\n\n\
          test t.main.test_alloc_and_console_callees\n    core.check.eq(t.main.collect(3u32), 1usize)\nend t.main.test_alloc_and_console_callees\n\n\
          test t.main.test_alloc_and_console_callees_fail\n    core.check.eq(t.main.collect(3u32), 2usize)\nend t.main.test_alloc_and_console_callees_fail\n",
         BOTH_SRC
@@ -1015,7 +1015,7 @@ fn run_passes_args_after_dash_dash_to_program() {
     // `ksn run -- A B` → args = ["A", "B"] → arg_count = 2 → exit 0
     // `ksn run --` → args = [] → arg_count = 0 → exit 0
     // `ksn run A B` → args = ["A", "B"] → arg_count = 2 → exit 0
-    let src = "fn t.main() -> () uses [env, process] panics never\n    let c = std.env.arg_count()\n    if c == 2usize {\n        std.process.exit(0i32)\n    } else if c == 0usize {\n        std.process.exit(0i32)\n    } else {\n        std.process.exit(1i32)\n    }\nend t.main\n";
+    let src = "fn t.main() -> () uses [env.args, process.exit] panics never\n    let c = std.env.arg_count()\n    if c == 2usize {\n        std.process.exit(0i32)\n    } else if c == 0usize {\n        std.process.exit(0i32)\n    } else {\n        std.process.exit(1i32)\n    }\nend t.main\n";
     let t = Tmp::new("run_argv", src);
     let o = run(&["run", "--", "A", "B"], &t.0);
     assert_eq!(o.status.code(), Some(0), "run -- A B: stdout={} stderr={}", text(&o.stdout), text(&o.stderr));

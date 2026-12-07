@@ -14,7 +14,7 @@ const SRC: &str = r#"enum t.Ev pub
     Tick(usize)
 end t.Ev
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = std.vec.Vec.new()
     v.push(3u8).unwrap()
     v.push(4u8).unwrap()
@@ -99,7 +99,7 @@ fn t.set(ev: &mut t.Ev) -> () uses [alloc] panics may
     }
 end t.set
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = std.vec.Vec.new()
     v.push(3u8).unwrap()
     v.push(4u8).unwrap()

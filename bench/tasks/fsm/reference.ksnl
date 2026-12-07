@@ -4,7 +4,7 @@ enum bench.State derive [Debug, Clone, Copy, PartialEq, Eq] pub
     C
 end bench.State
 
-fn bench.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(bench.run_fsm(&[65u8, 66u8]), bench.State.C)
     core.check.eq(bench.run_fsm(&[65u8, 65u8]), bench.State.A)
     core.check.eq(bench.run_fsm(&[66u8, 65u8]), bench.State.B)

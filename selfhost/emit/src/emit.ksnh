@@ -165,7 +165,7 @@ fn emit.line_starts(text: &str) -> std.vec.Vec<usize> uses [alloc] panics may pu
     starts
 end emit.line_starts
 
-fn emit.main() -> () uses [alloc, env, io.console, io.fs, process] panics may pub
+fn emit.main() -> () uses [alloc, env.args, io.console.out, io.fs.read] panics may pub
     let path = match std.env.arg(0usize) {
         Some(p) => p
         None => core.panic.panic("usage: emit <kir-file> <entry-fqn>")
@@ -191,7 +191,7 @@ fn emit.main() -> () uses [alloc, env, io.console, io.fs, process] panics may pu
 end emit.main
 
 // モジュール全体: 集成体の表 → 関数ごと → 固定の本体、の順に `g.outs.out` を組む。
-fn emit.module(g: &mut emit.G, text: &str, entry: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.module(g: &mut emit.G, text: &str, entry: &str) -> () uses [alloc] panics may pub
     let starts = emit.line_starts(text)
     let n = starts.len()
     let mut i = 0usize
@@ -329,7 +329,7 @@ fn emit.newlab(g: &mut emit.G) -> usize uses [] panics never pub
 end emit.newlab
 
 // ファイルを全部読む (`parse` の `read_file` と同じ形)。
-fn emit.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never pub
+fn emit.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs.read] panics never pub
     let mut buf = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut buf)?)

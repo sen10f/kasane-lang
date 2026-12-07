@@ -53,7 +53,7 @@ fn check_codes(t: &Tmp) -> (i32, Vec<String>) {
 
 #[test]
 fn entry_must_be_a_string() {
-    let t = Tmp::new_raw("entrytype", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("entrytype", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(t.0.join("kasane.toml"), TOML.replace("entry = \"t.main\"", "entry = 123")).unwrap();
     let (rc, cs) = check_codes(&t);
     assert_eq!(rc, 1);
@@ -62,7 +62,7 @@ fn entry_must_be_a_string() {
 
 #[test]
 fn lock_unknown_keys_are_rejected() {
-    let t = Tmp::new_raw("lockkey1", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("lockkey1", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     // 最上位の知らないキー。
     fs::write(t.0.join("kasane.lock"), "version = 1\nextra = 2\n").unwrap();
     let (rc, cs) = check_codes(&t);
@@ -108,7 +108,7 @@ fn lock_hash_of_path_deps_is_checked() {
 
 #[test]
 fn lexical_rules_match_ksnl() {
-    let t = Tmp::new_raw("lockbom", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("lockbom", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     // BOM (E0004)。
     let mut toml = String::from("\u{feff}");
     toml.push_str(TOML);
@@ -146,14 +146,14 @@ fn deviations_are_rejected_by_check() {
         TOML.trim_end_matches('\n').to_string(),
     ];
     for (i, toml) in tomls.iter().enumerate() {
-        let t = Tmp::new_raw(&format!("deviate{}", i), "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+        let t = Tmp::new_raw(&format!("deviate{}", i), "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
         fs::write(t.0.join("kasane.toml"), toml).unwrap();
         let (rc, cs) = check_codes(&t);
         assert_eq!(rc, 1, "{}", toml);
         assert!(cs.iter().any(|c| c == "E0020"), "{}: {:?}", toml, cs);
     }
     // 点付きキー (全部が点付きなら意味は同じなので、E0020 で正規形に直させる)。
-    let t = Tmp::new_raw("deviatedot", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("deviatedot", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(
         t.0.join("kasane.toml"),
         "package.name = \"t\"\npackage.version = \"0.1.0\"\npackage.edition = 1\npackage.entry = \"t.main\"\n",
@@ -196,7 +196,7 @@ fn fmt_normalizes_and_is_idempotent() {
 #[test]
 fn fmt_preserves_comments() {
     let toml = "# the package\n[package]\nname = \"t\" # main\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
-    let t = Tmp::new_raw("fmtcomment", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("fmtcomment", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(t.0.join("kasane.toml"), toml).unwrap();
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));

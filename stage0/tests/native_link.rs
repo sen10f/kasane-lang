@@ -19,7 +19,7 @@ int ext_val(void) { return 21; }
 
 const ADD_SRC: &str = r#"extern t.add3(x: i32) -> i32 uses [] panics never link "add:add3"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "static archive" {
         t.add3(39i32)
     }
@@ -31,7 +31,7 @@ end t.main
 
 const EXT_SRC: &str = r#"extern t.ext_val() -> i32 uses [] panics never link "ext:ext_val"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "dynamic library" {
         t.ext_val()
     }
@@ -234,7 +234,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 const DEP_LIB: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"ext\"]\n\n[dependencies]\n";
 const DEP_SRC: &str = "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n";
-const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(dep.one(), 1u32)\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend app.main\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(dep.one(), 1u32)\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend app.main\n";
 
 struct Fx {
     w: Work,

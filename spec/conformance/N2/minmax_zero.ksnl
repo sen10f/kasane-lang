@@ -6,7 +6,7 @@ fn t.id32(x: f32) -> f32 uses [] panics never
     x
 end t.id32
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let nz = -0.0f64
     let pz = 0.0f64
     let nan = 0.0f64 / 0.0f64

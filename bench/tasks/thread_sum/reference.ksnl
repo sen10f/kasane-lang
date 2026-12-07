@@ -1,4 +1,4 @@
-fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, thread] panics never
+fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, state, thread] panics never
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [move n] {

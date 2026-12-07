@@ -5,6 +5,6 @@ fn t.main() -> () uses [] panics never
     f()
 end t.main
 
-fn t.say() -> () uses [io.console] panics never
+fn t.say() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("hi"))
 end t.say

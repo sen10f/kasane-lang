@@ -19,7 +19,7 @@ fn t.show(s: &mut std.string.String, tag: &str, v: u64) -> () uses [alloc] panic
     s.push_str(\"\\n\").unwrap()
 end t.show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()
     let sn = f64.from_bits(0x7FF0000000000001u64)
     let neg = f64.from_bits(0xFFF8000000000123u64)
@@ -70,7 +70,7 @@ fn nan_through_extern_c_matches_between_interpreter_and_native() {
 
 extern t.sqrt(x: f64) -> f64 uses [] panics never link \"m:sqrt\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, alloc] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, alloc] panics may
     let mut s = std.string.String.new()
     let a = unsafe \"libc\" \"fabs of a NaN\" {
         t.fabs(f64.from_bits(0xFFF0000000000001u64))
@@ -118,7 +118,7 @@ const STORE_SRC: &str = "type t.P
     y: f32
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()
     let p = t.P {
         x: f64.from_bits(0xFFF8000000000123u64)

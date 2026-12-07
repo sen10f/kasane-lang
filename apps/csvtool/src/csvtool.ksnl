@@ -3,7 +3,7 @@ import csvtool.error
 
 const csvtool.USAGE: &str = "usage: csvtool <summary|groupby|head|select|count|cols> <path> [column...]"
 
-fn csvtool.main() -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.main() -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     if std.env.arg_count() < 2usize {
         std.io.print_line(csvtool.USAGE)?
         return Err(error.usage())

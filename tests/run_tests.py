@@ -167,7 +167,7 @@ r = subprocess.run(['cargo', 'test', '--release', '--features', 'test-hooks', '-
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
 step('stage0: cargo test --features test-hooks (interp_parity)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
-HR = """fn hr.main() -> Result<(), std.io.Error> uses [io.console, thread, time] panics never
+HR = """fn hr.main() -> Result<(), std.io.Error> uses [io.console.out, time.mono] panics never
     for _ in core.iter.range(0u8, 80u8) {
         let r = hr.msg()
         core.mem.drop(r)
@@ -176,7 +176,7 @@ HR = """fn hr.main() -> Result<(), std.io.Error> uses [io.console, thread, time]
     Ok(())
 end hr.main
 
-fn hr.msg() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hr.msg() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("v1")
 end hr.msg
 """

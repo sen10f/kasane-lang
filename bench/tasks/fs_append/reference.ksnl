@@ -1,4 +1,4 @@
-fn bench.append_and_size(path: &str, text: &str) -> Result<usize, std.io.Error> uses [alloc, io.fs] panics never
+fn bench.append_and_size(path: &str, text: &str) -> Result<usize, std.io.Error> uses [alloc, io.fs.read, io.fs.write] panics never
     let written = with mut f = std.fs.open_append(path)? close core.mem.drop(f.close()) {
         f.write(text.as_bytes())
     }

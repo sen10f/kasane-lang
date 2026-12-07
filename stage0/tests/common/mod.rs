@@ -57,9 +57,19 @@ impl Tmp {
         t
     }
 
-    /// 効果の宣言 (`uses` / `panics`) を本体の効果にそろえる (`ksn fix` の E4020 / E4025 だけ)。
+    /// 効果の宣言 (`uses` / `panics`) を本体の効果にそろえる (`ksn fix` の E4020 / E4025 と、親の名前を葉にする E4032 だけ)。
+    /// 版 2 で初めて要る `state` (Atomic・ロック・チャネル・join) だけが足りない (E4001 がすべて `state`) ときは、
+    /// `ksn fix --weaken` の E4001 で足す。ほかの効果の E4001 を確かめる試験の入力は直さない。
     pub fn effects(&self) {
-        let _ = Command::new(exe()).arg("fix").env("KSN_FIX_ONLY", "E4020,E4025").current_dir(&self.0).output();
+        let _ = Command::new(exe()).arg("fix").env("KSN_FIX_ONLY", "E4020,E4025,E4032").current_dir(&self.0).output();
+        let c = Command::new(exe()).args(["check", "--json"]).current_dir(&self.0).output();
+        let out = c.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        let e4001: Vec<&str> = out.lines().filter(|l| l.contains("\"code\": \"E4001\"")).collect();
+        if !e4001.is_empty() && e4001.iter().all(|l| l.contains("effect `state`")) {
+            for _ in 0..2 {
+                let _ = Command::new(exe()).args(["fix", "--weaken"]).env("KSN_FIX_ONLY", "E4001,E4025").current_dir(&self.0).output();
+            }
+        }
     }
 
     /// 書き方は 1 通り (E0020) なので、試験の入力は `ksn fmt` の出力にそろえる。`fmt` を通さずに試すときは `Tmp::new_raw`。
@@ -122,7 +132,7 @@ pub fn codes(json: &str) -> Vec<String> {
 
 pub fn main_wrap(prefix: &str, body: &str) -> String {
     format!(
-        "{}fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n{}    Ok(())\nend t.main\n",
+        "{}fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n{}    Ok(())\nend t.main\n",
         prefix, body
     )
 }
@@ -195,7 +205,7 @@ fn t.tr.Show.t.ty.P.show(self: &t.ty.P) -> u32 uses [] panics never impls t.tr.S
     1u32
 end t.tr.Show.t.ty.P.show
 ";
-pub const TRAIT_SIDE_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+pub const TRAIT_SIDE_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let s = alloc.string.String.from_str(std.alloc.SYSTEM, \"abc\").unwrap()
     let p = t.ty.P { a: 4u32 }
     let n = 7u32
@@ -251,7 +261,7 @@ pub fn clif_program(last_check: &str) -> String {
         "    (a && !b) || (b && !a)",
         "end t.both",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    core.check.eq(t.fib(10u32), 55u32)",
         "    core.check.eq(t.sign(0i32.wrapping_sub(5i32)), 0i32.wrapping_sub(1i32))",
         "    core.check.eq(t.sign(7i32), 1i32)",
@@ -397,7 +407,7 @@ pub fn clif_arith_program(tail: &str) -> String {
         "    w * h + 0.5f64",
         "end t.area",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    core.check.eq(t.add8(200u8, 55u8), 255u8)",
         "    core.check.eq(t.mixed(7i32, 5i32), 16i32 + 2i32)",
         "    core.check.eq(t.mixed(0i32 - 7i32, 5i32), 0i32 - 21i32)",
@@ -477,7 +487,7 @@ pub fn clif_struct_program(tail: &str) -> String {
         "    }",
         "end t.classify",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let p = t.make(3i32, 4i32)",
         "    core.check.eq(p.sum(), 7i32)",
         "    core.check.eq(p.x, 3i32)",
@@ -570,7 +580,7 @@ pub fn clif_option_program(tail: &str) -> String {
         "    }",
         "end t.pair_sum",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    core.check.eq(t.describe(t.find(9u32, 4u32)), 105u32)",
         "    core.check.eq(t.describe(t.find(1u32, 4u32)), 0u32)",
         "    core.check.eq(t.res_val(t.parse(21u32)), 42u32)",
@@ -619,7 +629,7 @@ pub fn clif_vec_program(tail: &str) -> String {
         "    acc",
         "end t.sum",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let v = t.fill(5u32)",
         "    core.check.eq(v.len(), 5usize)",
         "    core.check.eq(t.sum(&v), 30u32)",
@@ -721,7 +731,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "    total".to_string(),
         "end t.looping".to_string(),
         String::new(),
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may".to_string(),
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may".to_string(),
         "    let g = t.greeting(\"world\")".to_string(),
         "    core.mem.drop(std.io.print_line(g.as_str()))".to_string(),
         "    core.check.eq(g.as_str(), \"hello, world\")".to_string(),
@@ -822,7 +832,7 @@ pub fn clif_slice_program(tail: &str) -> String {
         "    s[0usize] = 0u32",
         "end t.zero_first",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let v = t.make(4u32)",
         "    let s = v.as_slice()",
         "    core.check.eq(s.len(), 4usize)",
@@ -895,7 +905,7 @@ pub fn clif_tuple_program(tail: &str) -> String {
         "    (flag, n)",
         "end t.swap",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let p = t.P { x: 1i32, y: 2i32 }",
         "    let q = t.P { x: 1i32, y: 2i32 }",
         "    core.check.eq(p, q)",
@@ -945,7 +955,7 @@ pub fn clif_methods_program(tail: &str) -> String {
         "    }",
         "end t.Phase.next",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    core.check.eq(250u8.checked_add(5u8), Some(255u8))",
         "    core.check.eq(250u8.checked_add(6u8), None)",
         "    core.check.eq(3u32.checked_sub(4u32), None)",
@@ -1000,7 +1010,7 @@ pub fn clif_mutref_program(tail: &str) -> String {
         "    v",
         "end t.make",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut n = 5u32",
         "    t.bump(&mut n)",
         "    t.bump(&mut n)",
@@ -1071,7 +1081,7 @@ pub fn clif_try_program(tail: &str) -> String {
         "    Ok(b)",
         "end t.twice",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    core.check.eq(t.twice(3u32), Ok(12u32))",
         "    core.check.eq(t.twice(0u32), Err(7u8))",
         "    core.check.eq(t.sum_two(2u32, 5u32), Some(7u32))",
@@ -1116,7 +1126,7 @@ pub fn clif_closure_program(tail: &str) -> String {
         "    alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "end t.fresh",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    core.check.eq(t.evens_sum(7i32), 120i32)",
         "    let twice = fn(n: i32) -> i32 capture [] {",
         "        n.wrapping_mul(2i32)",
@@ -1180,7 +1190,7 @@ pub fn clif_iterator_program(tail: &str) -> String {
         "    Some(v)",
         "end t.Upto.next",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let mut it = t.Upto { cur: 0u32, stop: 4u32 }",
         "    let mut acc = 0u32",
         "    for n in it {",
@@ -1224,7 +1234,7 @@ pub fn clif_std_program(tail: &str) -> String {
         "    alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "end t.fresh",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let arr = [1u8, 2u8, 3u8, 4u8, 5u8]",
         "    core.check.eq(arr.len(), 5usize)",
         "    core.check.eq(arr.get(7usize), None)",
@@ -1278,7 +1288,7 @@ pub fn clif_std_program(tail: &str) -> String {
 pub fn clif_map_program(tail: &str) -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)",
         "    core.mem.drop(match m.insert(\"a\", 1u8) {",
         "        Ok(_old) => 0u8",
@@ -1360,7 +1370,7 @@ pub fn clif_generic_program(tail: &str) -> String {
         "    b",
         "end t.pick",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let p = t.Pair { first: 1u32, second: true }",
         "    let q = p.swap()",
         "    core.check.eq(q.first, true)",
@@ -1392,7 +1402,7 @@ pub fn clif_fn_bound_program(tail: &str) -> String {
         "    f(x)",
         "end t.apply",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let triple = fn(n: u32) -> u32 capture [] {",
         "        n.wrapping_mul(3u32)",
         "    }",
@@ -1453,7 +1463,7 @@ pub fn clif_capture_program(tail: &str) -> String {
         "    f(x)",
         "end t.apply",
         "",
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let base = 100u32",
         "    let add_base = fn(n: u32) -> u32 capture [&base] {",
         "        n.wrapping_add(*base)",
@@ -1500,15 +1510,15 @@ pub fn clif_capture_program(tail: &str) -> String {
     .join(&nl)
 }
 
-pub const FFI_SRC: &str = "extern t.abs(x: i32) -> i32 link \"c:abs\"
+pub const FFI_SRC: &str = "extern t.abs(x: i32) -> i32 uses [] panics never link \"c:abs\"
 
-extern t.free(pointer: *mut u8) -> () link \"c:free\"
+extern t.free(pointer: *mut u8) -> () uses [] panics never link \"c:free\"
 
-extern t.malloc(size: usize) -> *mut u8 link \"c:malloc\"
+extern t.malloc(size: usize) -> *mut u8 uses [] panics never link \"c:malloc\"
 
-extern t.strlen(text: *const u8) -> usize link \"c:strlen\"
+extern t.strlen(text: *const u8) -> usize uses [] panics never link \"c:strlen\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe \"libc\" \"abs of a literal\" {
         t.abs(0i32 - 5i32)
     }
@@ -1590,7 +1600,7 @@ fn t.R.get(self: &t.R) -> u32 uses [] panics never
     self.id
 end t.R.get
 
-fn t.R.new(id: u32) -> t.R uses [io.console] panics never
+fn t.R.new(id: u32) -> t.R uses [io.console.out] panics never
     core.mem.drop(if id == 1u32 {
         std.io.print_line("open 1")
     } else {
@@ -1603,14 +1613,14 @@ fn t.R.new(id: u32) -> t.R uses [io.console] panics never
     t.R { id: id }
 end t.R.new
 
-fn t.R.open(id: u32) -> Result<t.R, u8> uses [io.console] panics never
+fn t.R.open(id: u32) -> Result<t.R, u8> uses [io.console.out] panics never
     if id == 0u32 {
         return Err(9u8)
     }
     Ok(t.R.new(id))
 end t.R.open
 
-fn t.R.shut(self: t.R) -> () uses [io.console] panics never
+fn t.R.shut(self: t.R) -> () uses [io.console.out] panics never
     core.mem.drop(if self.id == 1u32 {
         std.io.print_line("shut 1")
     } else {
@@ -1623,7 +1633,7 @@ fn t.R.shut(self: t.R) -> () uses [io.console] panics never
     core.mem.drop(self.id)
 end t.R.shut
 
-fn t.early_return(n: u32) -> u32 uses [io.console] panics never
+fn t.early_return(n: u32) -> u32 uses [io.console.out] panics never
     with r = t.R.new(1u32) close r.shut() {
         if n == 0u32 {
             return 100u32
@@ -1639,7 +1649,7 @@ fn t.fail(n: u32) -> Result<u32, u8> uses [] panics never
     Ok(n)
 end t.fail
 
-fn t.in_loops(n: u32) -> u32 uses [io.console] panics never
+fn t.in_loops(n: u32) -> u32 uses [io.console.out] panics never
     with r = t.R.new(1u32) close r.shut() {
         for i in core.iter.range(0u32, 5u32) {
             let mut j = 0u32
@@ -1654,7 +1664,7 @@ fn t.in_loops(n: u32) -> u32 uses [io.console] panics never
     }
 end t.in_loops
 
-fn t.loop_exits() -> u32 uses [io.console] panics never
+fn t.loop_exits() -> u32 uses [io.console.out] panics never
     let mut total = 0u32
     for i in core.iter.range(0u32, 5u32) {
         with r = t.R.new(i.wrapping_add(1u32)) close r.shut() {
@@ -1670,7 +1680,7 @@ fn t.loop_exits() -> u32 uses [io.console] panics never
     total
 end t.loop_exits
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.early_return(0u32), 100u32)
     core.check.eq(t.early_return(2u32), 3u32)
     core.check.eq(t.in_loops(2u32), 20u32)
@@ -1683,7 +1693,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
     Ok(())
 end t.main
 
-fn t.nested(n: u32) -> Result<u32, u8> uses [io.console] panics never
+fn t.nested(n: u32) -> Result<u32, u8> uses [io.console.out] panics never
     let v = with a = t.R.open(1u32)? close a.shut() {
         let w = with b = t.R.open(2u32)? close b.shut() {
             let c = t.fail(n)?
@@ -1694,7 +1704,7 @@ fn t.nested(n: u32) -> Result<u32, u8> uses [io.console] panics never
     Ok(v)
 end t.nested
 
-fn t.tail_unit(n: u32) -> Result<(), u8> uses [io.console] panics never
+fn t.tail_unit(n: u32) -> Result<(), u8> uses [io.console.out] panics never
     with r = t.R.open(n)? close r.shut() {
         core.mem.drop(r.get())
         Ok(())
@@ -1915,7 +1925,7 @@ extern t.ldiv(numer: i64, denom: i64) -> t.LongDiv link "c:ldiv"
 
 extern t.strlen(text: *const u8) -> usize link "c:strlen"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let d = unsafe "libc" "div returns a struct in rax" {
         t.div(17i32, 5i32)
     }
@@ -2166,14 +2176,14 @@ end t.rte_half32
 
 // ---- 入出力と入口 (設計_KIR.md 12): `write`、`ksn build --backend llvm`、`main` の `Err` の表示 ----
 
-pub const IO_SAY: &str = "fn t.say() -> bool uses [io.console] panics never
+pub const IO_SAY: &str = "fn t.say() -> bool uses [io.console.out] panics never
     match std.io.print_line(\"hi there\") {
         Ok(_) => true
         Err(_) => false
     }
 end t.say
 
-fn t.twice() -> u8 uses [io.console] panics never
+fn t.twice() -> u8 uses [io.console.out] panics never
     let a = std.io.print_line(\"one\")
     let b = std.io.print_line(\"two\")
     match a {
@@ -2185,7 +2195,7 @@ fn t.twice() -> u8 uses [io.console] panics never
     }
 end t.twice
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(\"main\")
 end t.main
 ";
@@ -2479,7 +2489,7 @@ end t.reassign
 
 /// `KIR_OWN_FNS` に `main` を付けたパッケージを作る。
 pub fn kir_own_pkg(name: &str, main_body: &str) -> Tmp {
-    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", main_body);
+    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", main_body);
     Tmp::new(name, &format!("{}{}", KIR_OWN_FNS, main))
 }
 
@@ -2992,7 +3002,7 @@ pub fn kir_review_cases(tag: &str, fns: &str, f: &str, cases: &[(&[&str], &str, 
     let items: Vec<(usize, &(&[&str], &str, &str, &str))> = cases.iter().enumerate().collect();
     par_map(&items, |(i, (args, call, lit, want))| {
         let main = format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    let r = {}\n    core.check.eq(r, {})\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let r = {}\n    core.check.eq(r, {})\n    Ok(())\nend t.main\n",
             call, lit
         );
         let t = Tmp::new(&format!("kir_review_{}_{}", tag, i), &format!("{}\n{}", fns, main));
@@ -3052,7 +3062,7 @@ fn t.error_of(text: &str) -> std.json.Error uses [alloc] panics may
     }
 end t.error_of
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let text = t.sample_text()
     let doc = match t.decode(text.as_str()) {
         Ok(d) => d

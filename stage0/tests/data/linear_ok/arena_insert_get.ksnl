@@ -3,7 +3,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     core.check.is_true(a.is_empty())
     core.check.eq(a.len(), 0usize)

@@ -16,7 +16,7 @@ fn resolve.load.base(name: &str) -> &str uses [] panics never pub
     }
 end resolve.load.base
 
-fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs] panics never stack 4096 pub
+fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs.read] panics never stack 4096 pub
     let ents = std.fs.read_dir(dir)?
     for e in ents.as_slice().iter() {
         let name = e.name.as_str()
@@ -48,7 +48,7 @@ fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.String, al
     Ok(m)
 end resolve.load.module_of
 
-fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs] panics never pub
+fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs.read] panics never pub
     let mut buf = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut buf)?)

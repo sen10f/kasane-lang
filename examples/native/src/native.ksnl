@@ -22,7 +22,7 @@ fn native.half(n: u64) -> u64 uses [] panics never
     r
 end native.half
 
-fn native.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn native.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(native.collatz(27u64), 111u32)
     std.io.print_line("native ok")
 end native.main

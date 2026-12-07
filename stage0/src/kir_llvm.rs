@@ -3439,7 +3439,7 @@ impl<'a> Fe<'a> {
                     FsK::OpenAppend => self.t(format!("call i64 @ksn_rt_sys_open(ptr {}, i64 {}, i32 2, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::CreateTemp => self.t(format!("call i64 @ksn_rt_sys_open(ptr {}, i64 {}, i32 3, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::Stat => self.t(format!("call i64 @ksn_rt_sys_stat(ptr {}, i64 {}, i32 {}, ptr {})", pl[0].0, pl[0].1, self.r(args[1]), ep)),
-                    FsK::OpenDir => self.t(format!("call i64 @ksn_rt_sys_opendir(ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, ep)),
+                    FsK::OpenDir | FsK::OpenWriteDir => self.t(format!("call i64 @ksn_rt_sys_opendir(ptr {}, i64 {}, ptr {})", pl[0].0, pl[0].1, ep)),
                     FsK::OpenBeneath => {
                         let dirfd = self.r(args[0]);
                         self.t(format!("call i64 @ksn_rt_sys_openbeneath(i32 {}, ptr {}, i64 {}, ptr {})", dirfd, pl[0].0, pl[0].1, ep))

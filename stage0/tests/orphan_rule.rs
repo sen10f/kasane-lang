@@ -93,7 +93,7 @@ fn orl.ty.P.is_small(self: &orl.ty.P) -> bool uses [] panics never impls orl.tr.
 end orl.ty.P.is_small
 ";
 
-const APP_MAIN: &str = "fn app.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const APP_MAIN: &str = "fn app.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(v.push(1u32))
     core.check.eq(v.is_small(), true)
@@ -210,7 +210,7 @@ fn a_local_trait_impl_for_a_foreign_type_must_be_in_the_trait_module_in_one_pack
         true,
         "",
         &[
-            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
+            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
             ("src/app/tr.ksnl", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
             ("src/app/wrong.ksnl", "impl app.tr.Show for u32\nfn app.wrong.u32.show(self: &u32) -> u32 uses [] panics never impls app.tr.Show\n    *self\nend app.wrong.u32.show\n"),
         ],
@@ -233,7 +233,7 @@ fn a_blanket_impl_must_be_in_the_trait_module() {
         true,
         "",
         &[
-            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
+            ("src/app.ksnl", "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n"),
             ("src/app/tr.ksnl", "trait app.tr.Show pub\n    fn show(self: &Self) -> u32 uses [] panics never\nend app.tr.Show\n"),
             ("src/app/wrong.ksnl", "impl[T] app.tr.Show for T\nfn app.tr.Show.blanket.show[T](self: &T) -> u32 uses [] panics never impls app.tr.Show\n    1u32\nend app.tr.Show.blanket.show\n"),
         ],

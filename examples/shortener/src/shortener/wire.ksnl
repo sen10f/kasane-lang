@@ -3,7 +3,7 @@ import shortener.http
 
 const shortener.wire.MAX_REPLY: usize = 65_536usize
 
-fn shortener.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, shortener.error.Error> uses [alloc, io.net] panics never
+fn shortener.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, shortener.error.Error> uses [alloc, io.handle] panics never
     let mut chunk = [0u8; 512]
     let n = stream.read(&mut chunk)?
     for i in core.iter.range(0usize, n) {
@@ -15,7 +15,7 @@ fn shortener.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.
     Ok(n)
 end shortener.wire.read_chunk
 
-fn shortener.wire.read_request(stream: &mut std.net.TcpStream) -> Result<shortener.http.Request, shortener.error.Error> uses [alloc, io.net] panics never pub
+fn shortener.wire.read_request(stream: &mut std.net.TcpStream) -> Result<shortener.http.Request, shortener.error.Error> uses [alloc, io.handle] panics never pub
     let mut data = std.vec.Vec.new()
     let mut head_end = 0usize
     loop {
@@ -60,7 +60,7 @@ fn shortener.wire.read_request(stream: &mut std.net.TcpStream) -> Result<shorten
     })
 end shortener.wire.read_request
 
-fn shortener.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.vec.Vec<u8>, shortener.error.Error> uses [alloc, io.net] panics never pub
+fn shortener.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.vec.Vec<u8>, shortener.error.Error> uses [alloc, io.handle] panics never pub
     let mut data = std.vec.Vec.new()
     loop {
         if shortener.wire.read_chunk(stream, &mut data)? == 0usize {
@@ -73,7 +73,7 @@ fn shortener.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.ve
     Ok(data)
 end shortener.wire.read_to_close
 
-fn shortener.wire.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), shortener.error.Error> uses [io.net] panics never pub
+fn shortener.wire.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), shortener.error.Error> uses [io.handle] panics never pub
     let mut sent = 0usize
     while sent < data.len() {
         let rest = match data.sub(sent, data.len()) {

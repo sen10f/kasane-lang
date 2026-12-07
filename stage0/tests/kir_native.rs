@@ -142,7 +142,7 @@ fn clif_deque_program() -> String {
         "    alloc.collections.VecDeque.new(std.alloc.SYSTEM)".to_string(),
         "end t.fresh_s".to_string(),
         String::new(),
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may".to_string(),
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may".to_string(),
         "    let mut q = t.fresh()".to_string(),
         "    core.check.eq(q.is_empty(), true)".to_string(),
         "    core.check.eq(q.len(), 0usize)".to_string(),
@@ -278,7 +278,7 @@ fn the_llvm_backend_runs_vecdeque_like_the_interpreter() {
 #[test]
 fn a_split_iterator_held_in_a_variable_runs_natively() {
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let mut it = \"a,b\".split(\",\")",
         "    core.check.eq(it.next(), Some(\"a\"))",
         "    core.check.eq(it.next(), Some(\"b\"))",
@@ -402,7 +402,7 @@ fn the_llvm_backend_compiles_arrays_take_remove_conversions_and_char_methods() {
 fn clif_trunc_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let nan = core.num.f64.NAN",
         "    let inf = core.num.f64.INFINITY",
         "    let ninf = core.num.f64.NEG_INFINITY",
@@ -443,7 +443,7 @@ fn clif_trunc_program() -> String {
         "    Ok(())",
         "end t.main",
         "",
-        "fn t.show_i32(x: f64) -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.show_i32(x: f64) -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    match x.trunc_to_i32() {",
         "        Some(7i32) => std.io.print_line(\"i32 7\")",
         "        Some(2147483647i32) => std.io.print_line(\"i32 max\")",
@@ -452,7 +452,7 @@ fn clif_trunc_program() -> String {
         "    }",
         "end t.show_i32",
         "",
-        "fn t.show_u8(x: f64) -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.show_u8(x: f64) -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    match x.trunc_to_u8() {",
         "        Some(42u8) => std.io.print_line(\"u8 42\")",
         "        Some(200u8) => std.io.print_line(\"u8 200\")",
@@ -529,7 +529,7 @@ fn the_llvm_backend_passes_capturing_closures_to_generic_functions() {
 fn ffi_interpreter_calls_c_functions_with_integer_arguments() {
     let src = "extern t.abs(x: i32) -> i32 uses [] panics never link \"c:abs\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe \"libc\" \"abs of a literal\" {
         t.abs(0i32 - 7i32)
     }
@@ -698,7 +698,7 @@ extern t.sqrtf(x: f32) -> f32 uses [] panics never link "m:sqrtf"
 
 extern t.fabsf(x: f32) -> f32 uses [] panics never link "m:fabsf"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "square root" {
         t.sqrt(9.0f64)
     }
@@ -807,7 +807,7 @@ fn owned_ok_or_frees_the_receiver_when_the_argument_returns_early() {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.round(0u32), 22u64)
     core.check.eq(t.round(1u32), 7u64)
     std.io.print_line("ok_or try ok")?
@@ -874,7 +874,7 @@ fn native_box_of_a_scalar_runs_in_the_native_build() {
         return;
     }
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    match alloc.boxed.Box.new(std.alloc.SYSTEM, 4i64) {",
         "        Ok(b) => core.check.eq(*b.as_ref(), 4i64)",
         "        Err(_e) => core.panic.panic(\"oom\")",
@@ -1041,7 +1041,7 @@ fn ffi_check_codes(name: &str, src: &str, modules: &str) -> Vec<String> {
 fn ffi_boundary_diagnostics_report_exactly_their_own_code() {
     let main = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     // E5004: 関数型 (C のコールバック) が `uses [] panics never` でない
-    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () uses [] panics never link \"c:each\"\n\n{}", main);
+    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console.out] panics may) -> () uses [] panics never link \"c:each\"\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5004", &e, "t"), ["E5004"]);
     // E5005: 渡した関数が `panics may`
     let f = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () uses [] panics never link \"c:each\"\n\n\
@@ -1085,7 +1085,7 @@ fn ffi_unsafe_permission_errors_are_still_enforced_with_callbacks_and_structs() 
 fn launcher_works_via_symlink() {
     // 起動スクリプトがシンボリックリンク経由だと `cd: can't cd` に
     // なっていた (#C)。自分の実体をシンボリックリンクを辿って求める。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("symlink_launcher", src);
     assert_eq!(
         run(&["build"], &t.0).status.code(),
@@ -1179,7 +1179,7 @@ extern t.free_f64(pointer: *mut f64) -> () uses [] panics never link "c:free"
 
 extern t.free_f32(pointer: *mut f32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "f64 argument and result" {
         t.k_scale(1.5f64, 2i32, 0.25f64)
     }
@@ -1240,7 +1240,7 @@ fn ffi_interpreter_passes_and_returns_floats_and_reads_writes_pointers() {
 fn ffi_interpreter_float_mismatch_fails_at_runtime() {
     let src = r#"extern t.k_half(x: f32) -> f32 uses [] panics never link "ksn_helpers:k_half"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let h = unsafe "libc" "f32 result" {
         t.k_half(3.0f32)
     }
@@ -1264,7 +1264,7 @@ extern t.k_alloc_i32(n: usize) -> *mut i32 uses [] panics never link "ksn_helper
 
 extern t.free_i32(pointer: *mut i32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = unsafe "libc" "allocate i32 values" {
         t.k_alloc_i32(3usize)
     }
@@ -1301,7 +1301,7 @@ fn run_unsafe_pkg(name: &str, src: &str) -> (Tmp, Output) {
 #[test]
 fn ptr_more_place_pointers_alias_their_places_and_null_is_detected() {
     // from_mut / from_ref は場所を指す。書き込みは場所に届き、from_ref は後の書き込みも見る。null_mut::<T>() は is_null で null と分かる。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut x = 41i32
     let n: *mut i32 = unsafe "ptr" "make or convert a raw pointer" {
         core.ptr.null_mut::<i32>()
@@ -1395,7 +1395,7 @@ fn ptr_more_access_past_a_pinned_value_panics() {
     ];
     for (name, body) in cases {
         let src = format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let mut x = 1i32\n    unsafe \"libc\" \"past end\" {{\n        {}\n    }}\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let mut x = 1i32\n    unsafe \"libc\" \"past end\" {{\n        {}\n    }}\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
             body
         );
         let (_t, r) = run_unsafe_pkg(name, &src);
@@ -1430,7 +1430,7 @@ extern t.k_alloc_i32(n: usize) -> *mut i32 uses [] panics never link "ksn_helper
 
 extern t.free_i32(pointer: *mut i32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = unsafe "libc" "allocate" {
         t.k_alloc_i32(1usize)
     }
@@ -1465,7 +1465,7 @@ fn ptr_more_place_pointer_is_passed_to_c_as_a_pinned_copy() {
     // `from_mut` の結果 (C に見せる写しを指すポインタ) は、そのまま extern に渡せる (3.8: 呼び出しの前後で元の値と同期する)。
     let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 uses [] panics never link "ksn_helpers:k_sum_i32"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut x = 5i32
     unsafe "libc" "place to C" {
         core.check.eq(t.k_sum_i32(core.ptr.as_const(core.ptr.from_mut(&mut x)), 1usize), 5i32)
@@ -1512,7 +1512,7 @@ extern t.malloc(n: usize) -> *mut u8 uses [] panics never link "c:malloc"
 
 extern t.snprintf(buf: *mut u8, n: usize, fmt: *const u8, x: f64) -> i32 uses [] panics never link "c:snprintf"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let buf = unsafe "libc" "allocate the output buffer" {
         t.malloc(64usize)
     }
@@ -1639,7 +1639,7 @@ fn ffi_integer_argument_for_float_parameter_is_e2023() {
     // 整数の値を f32 / f64 の引数に渡すのは型が合わないので、黙って変換せず E2023 で止まる。
     let src = r#"extern t.k_half(x: f32) -> f32 uses [] panics never link "ksn_helpers:k_half"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let h = unsafe "libc" "integer for f32" {
         t.k_half(3i32)
     }
@@ -1660,7 +1660,7 @@ end t.main
 fn ffi_integer_argument_for_f64_parameter_is_e2023() {
     let src = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 uses [] panics never link "ksn_helpers:k_scale"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "integer for f64" {
         t.k_scale(1i32, 2i32, 0.25f64)
     }
@@ -1947,7 +1947,7 @@ fn raw_ptr_extern_mut_parameter_rejects_a_const_pointer() {
     // extern 宣言の `*mut u8` 引数へ `*const u8` (from_ref) を渡すと E2023。
     let src = "extern t.free(pointer: *mut u8) -> () uses [] panics never link \"c:free\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let b: u8 = 1u8
     unsafe \"libc\" \"free a const pointer\" {
         t.free(core.ptr.from_ref(&b))
@@ -2096,7 +2096,7 @@ extern t.k_small_bump(p: t.Small) -> t.Small uses [] panics never link "ksn_help
 
 extern t.k_sum_then(a: f64, p: t.Dbl2, b: f64) -> f64 uses [] panics never link "ksn_helpers:k_sum_then"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let e = unsafe "libc" "eight" {
         t.k_eight_add(t.Eight { a: 1i32, b: 2i32 }, 10i32)
     }
@@ -2221,7 +2221,7 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
     for w in ["i8", "i16", "i32", "i64", "i128"] {
         let src = format!(
             "fn t.rem(a: {w}, b: {w}) -> {w} uses [] panics may\n    a % b\nend t.rem\n\n\
-             fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    \
+             fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    \
              core.mem.drop(t.rem(core.num.{w}.MIN, -1{w}))\n    Ok(())\nend t.main\n",
             w = w
         );
@@ -2282,7 +2282,7 @@ fn t.dbl(a: u8) -> u8 uses [] panics never
     z.wrapping_add(z)
 end t.dbl
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 {}    Ok(())
 end t.main
 
@@ -2373,7 +2373,7 @@ fn llvm_build_owned_strings_rings_and_moves_match_run() {
     // `String.push_str` / `push(char)`、`&mut self` の構造体のフィールドの Vec (`get` / `get_mut`)、分解、フィールドからの移動、
     // `Vec<String>` を含む `main` が、`ksn run` と同じ表示・終了コードで LLVM から作れる (設計_KIR.md 13.7)。
     let body = "    core.check.eq(t.str_build(50usize), 100usize)\n    core.check.eq(t.str_chars(), 2031u32)\n    core.check.eq(t.ring_run(3usize), 528u32)\n    core.check.eq(t.pair_run(2u32), 13usize)\n    core.check.eq(t.destruct_struct(4u32), 7usize)\n    core.check.eq(t.field_move_reassign(4u32), 6usize)\n    core.check.eq(t.vs_run(5u32), 20usize)\n    core.check.eq(t.names_push(4u32), 4usize)\n    core.check.eq(t.mode_run(), 2u32)\n    core.mem.drop(std.io.print_line(\"owned ok\"))\n";
-    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
     let t = Tmp::new("llvm_build_owned", &format!("{}{}", KIR_OWN2_FNS, main));
     if let Some((r, n)) = llvm_build_and_run(&t) {
         assert_eq!(text(&r.stdout), "owned ok\n");
@@ -2384,7 +2384,7 @@ fn llvm_build_owned_strings_rings_and_moves_match_run() {
 #[test]
 fn llvm_build_main_err_prints_debug_and_exits_1() {
     // `Err(e)` は stderr に `Error: <Debug>` と改行、終了コード 1 (木走査と同じ)。std.io.Error の Debug も同じ。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(\"before\")?
     let e = std.io.Error { kind: std.io.ErrorKind.BrokenPipe, code: 32i32 }
     Err(e)
@@ -2457,7 +2457,7 @@ fn llvm_build_panic_keeps_the_panic_exit_code_and_message() {
     x + 200u8
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     std.io.print_line(\"start\")?
     let y = t.bump(100u8)
     match y {
@@ -2498,7 +2498,7 @@ fn t.call(x: Option<i128>) -> u32 uses [] panics never
     }
 end t.call
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.call(None), 3u32)
     std.io.print_line(\"x\")
 end t.main
@@ -2566,7 +2566,7 @@ fn struct_value_order_is_declaration_order() {
     b: u8
 end t.P
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let x = t.P { b: 1u8, a: 2u8 }
     let y = t.P { a: 2u8, b: 1u8 }
     core.check.eq(x == y, true)
@@ -2636,10 +2636,12 @@ fn final_review_opt_folds_saturating_like_the_reference() {
 fn elided_fn_effects_carry_the_closure_effect_to_the_caller() {
     let leak = "        core.mem.drop(std.io.print_line(\"x\"))\n        7";
     let t = Tmp::new("elide_leak", &elide_main("", "never", leak));
+    run(&["fix"], &t.0); // 省略形は E4036 (EF4)。fix が明示の形に書き出す。
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
     assert!(text(&o.stderr).contains("E4001") || text(&o.stdout).contains("E4001"), "{}{}", text(&o.stdout), text(&o.stderr));
-    let t = Tmp::new("elide_ok", &elide_main("io.console", "never", leak));
+    let t = Tmp::new("elide_ok", &elide_main("io.console.out", "never", leak));
+    run(&["fix"], &t.0); // 省略形は E4036 (EF4)。fix が明示の形に書き出す。
     for args in [&["check"][..], &["run"][..], &["fmt", "--check"][..]] {
         let o = run(args, &t.0);
         assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", args, text(&o.stdout), text(&o.stderr));
@@ -2686,7 +2688,7 @@ fn linear_ok_programs_build_native_and_match_run() {
 #[test]
 fn huge_alloc_requests_are_err_not_wrapped() {
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "    core.mem.drop(v.push(1u64))",
         "    match v.reserve(2305843009213693952usize) {",
@@ -2714,7 +2716,7 @@ fn huge_alloc_requests_are_err_not_wrapped() {
 /// 長い形 `core.num.<T>.try_from_<S>(..)` / `from_<S>(..)` は、短い形と同じに KIR へ下ろせ、ネイティブの出力が `ksn run` と一致する。
 #[test]
 fn long_form_num_conversions_lower_to_kir_and_match_the_interpreter() {
-    let src = r#"fn t.main() -> () uses [io.console] panics may
+    let src = r#"fn t.main() -> () uses [io.console.out] panics may
     let a = core.num.u32.try_from_u64(5u64)
     let b = core.num.u64.from_u32(7u32)
     let c = 4000000000u32.wrapping_add(300000000u32)

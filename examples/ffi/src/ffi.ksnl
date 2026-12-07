@@ -24,7 +24,7 @@ fn ffi.cube_root(x: f64) -> f64 uses [] panics never
     }
 end ffi.cube_root
 
-fn ffi.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn ffi.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut v = [5i32, 3i32, 9i32, 1i32, 7i32]
     ffi.sort_ints(&mut v)
     core.check.eq(v[0usize], 1i32)

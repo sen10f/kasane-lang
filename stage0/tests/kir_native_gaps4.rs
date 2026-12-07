@@ -20,14 +20,14 @@ fn check(name: &str, src: &str) -> String {
 /// core.str の完全修飾 find / rfind (マルチバイトのバイト位置)
 #[test]
 fn native_str_find_rfind_multibyte() {
-    let out = check("g4_str_find_rfind_multibyte", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let out = check("g4_str_find_rfind_multibyte", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match core.str.find("aéa", "é") {
         Some(n) => t.p_u64(u64.from_usize(n))?
         None => std.io.print_line("find none")?
@@ -53,14 +53,14 @@ end t.main
 /// core.str の完全修飾 eq_ignore_ascii_case
 #[test]
 fn native_str_eq_ignore_ascii_case() {
-    let out = check("g4_str_eq_ignore_ascii_case", r#"fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let out = check("g4_str_eq_ignore_ascii_case", r#"fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_bool
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.p_bool(core.str.eq_ignore_ascii_case("A", "a"))?
     t.p_bool(core.str.eq_ignore_ascii_case("abc", "ABC"))?
     t.p_bool(core.str.eq_ignore_ascii_case("É", "é"))?
@@ -80,7 +80,7 @@ fn native_take_count() {
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let n = core.iter.count(core.iter.take(core.iter.range(0u64, 100u64), 7usize))
     let m = u64.from_usize(n)
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
@@ -100,7 +100,7 @@ fn native_long_chain() {
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         core.iter.take(
             core.iter.filter(
@@ -138,7 +138,7 @@ fn native_filter_take_count() {
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let n = core.iter.count(
         core.iter.take(
             core.iter.filter(
@@ -167,7 +167,7 @@ fn native_big_chain() {
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         core.iter.take(
             core.iter.map(
@@ -220,7 +220,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         t.Upto2 { cur: 0u64, stop: 4u64 },
         0u64,
@@ -260,7 +260,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         core.iter.filter(
             t.Upto10 { cur: 0u64, stop: 4u64 },
@@ -305,7 +305,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         t.Upto11 { cur: 5u64, stop: 5u64 },
         7u64,
@@ -347,7 +347,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut it = t.Upto4 { cur: 0u64, stop: 4u64 }
     let mut acc = 0u64
     for x in it {
@@ -395,7 +395,7 @@ fn t.list_sum(o: &Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>) -> i64 
     }
 end t.list_sum
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut head: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>> = None
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.list_push(&mut head, 10i64) {
@@ -455,7 +455,7 @@ fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.Syste
     Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Branch(v, Some(c)))?)
 end t.build
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(30u32, 0i64) {
         Ok(root) => {
@@ -507,7 +507,7 @@ fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.Syste
     Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(200u32, 0i64) {
         Ok(root) => {
@@ -559,7 +559,7 @@ fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.Syste
     Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(4u32, 10i64) {
         Ok(root) => {
@@ -613,7 +613,7 @@ fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.Syste
     Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(100u32, 0i64) {
         Ok(root) => {
@@ -673,7 +673,7 @@ fn t.list_sum(o: &Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>) -> i64 
     }
 end t.list_sum
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let mut head: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>> = None
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.list_push(&mut head, 1i64) {
@@ -726,7 +726,7 @@ fn native_char_literal_patterns() {
     }
 end t.char_case
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(t.char_case('é'))?
     std.io.print_line(t.char_case('日'))?
     std.io.print_line(t.char_case('😀'))?
@@ -741,14 +741,14 @@ end t.main
 /// chars() の中の char のリテラルパターン
 #[test]
 fn native_chars_char_pattern_loop() {
-    let out = check("g4_chars_char_pattern_loop", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let out = check("g4_chars_char_pattern_loop", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut n = 0u64
     for c in "é日é😀".chars() {
         match c {
@@ -774,7 +774,7 @@ fn native_map_capture() {
     Io(std.io.Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let base = 10u64
     let total = core.iter.fold(
         core.iter.map(
@@ -802,14 +802,14 @@ end t.main
 fn native_take_boundaries() {
     let out = check(
         "g4_take_bounds",
-        r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+        r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let a = core.iter.count(core.iter.take(core.iter.range(0u64, 10u64), 0usize))
     t.p_u64(u64.from_usize(a))?
     let b = core.iter.count(core.iter.take(core.iter.range(0u64, 3u64), 99usize))
@@ -852,7 +852,7 @@ end t.main
 fn native_option_refs_scalar_and_vec() {
     let out = check(
         "g4_opt_refs",
-        r#"fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+        r#"fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
@@ -874,7 +874,7 @@ fn t.take(o: &mut Option<i64>) -> Option<i64> uses [] panics never
     core.mem.replace(o, None)
 end t.take
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut x: Option<i64> = None
     t.p_i64(t.get(&x))?
     t.set(&mut x, 41i64)
@@ -896,14 +896,14 @@ end t.main
 fn native_i128_u128_constants() {
     let out = check(
         "g4_int128_consts",
-        r#"fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+        r#"fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_bool
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.p_bool(core.num.i128.MIN.wrapping_sub(1i128) == core.num.i128.MAX)?
     t.p_bool(core.num.i128.MAX.wrapping_add(1i128) == core.num.i128.MIN)?
     t.p_bool(core.num.u128.MAX.wrapping_add(1u128) == core.num.u128.MIN)?

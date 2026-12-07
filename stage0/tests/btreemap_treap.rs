@@ -23,7 +23,7 @@ const SRC: &str = r#"fn t.same(b: &alloc.collections.BtreeMap<u64, u64, std.allo
     i == r.len()
 end t.same
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     let mut r: alloc.vec.Vec<u64, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut s = 88172645463325252u64

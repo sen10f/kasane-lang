@@ -10,7 +10,7 @@ mod common;
 use common::*;
 
 /// `io.console` で 1 行出す `t.say` (`print_line` の `Result` を捨てる定型)。
-const SAY: &str = "fn t.say(text: &str) -> () uses [io.console] panics never
+const SAY: &str = "fn t.say(text: &str) -> () uses [io.console.out] panics never
     match std.io.print_line(text) {
         Ok(u) => u
         Err(_e) => ()
@@ -46,7 +46,7 @@ fn check_codes(name: &str, src: &str) -> Vec<String> {
 #[test]
 fn yield_alternates_two_tasks() {
     let src = with_say(
-        "fn t.worker_a() -> u32 uses [io.console, suspend] panics may
+        "fn t.worker_a() -> u32 uses [io.console.out, suspend] panics may
     let mut i = 0u32
     while i < 3u32 {
         t.say(\"A\")
@@ -56,7 +56,7 @@ fn yield_alternates_two_tasks() {
     7u32
 end t.worker_a
 
-fn t.worker_b() -> u32 uses [io.console, suspend] panics may
+fn t.worker_b() -> u32 uses [io.console.out, suspend] panics may
     let mut i = 0u32
     while i < 3u32 {
         t.say(\"B\")
@@ -66,7 +66,7 @@ fn t.worker_b() -> u32 uses [io.console, suspend] panics may
     9u32
 end t.worker_b
 
-fn t.body() -> () uses [io.console, suspend] panics may
+fn t.body() -> () uses [io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.worker_a()
@@ -88,7 +88,7 @@ fn t.body() -> () uses [io.console, suspend] panics may
     t.say(\"body done\")
 end t.body
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -110,7 +110,7 @@ fn suspend_fn_return_value_and_block_on_result() {
     5u32
 end t.five
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     let v = std.task.block_on(fn() -> u32 capture [] {
         t.five()
     })
@@ -129,7 +129,7 @@ end t.main
 #[test]
 fn block_on_drains_unjoined_tasks() {
     let src = with_say(
-        "fn t.tick(n: u32) -> () uses [io.console, suspend] panics never
+        "fn t.tick(n: u32) -> () uses [io.console.out, suspend] panics never
     let mut i = 0u32
     while i < n {
         std.task.yield_now()
@@ -138,7 +138,7 @@ fn block_on_drains_unjoined_tasks() {
     t.say(\"unjoined task finished\")
 end t.tick
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(fn() -> () capture [] {
             t.tick(2u32)
@@ -171,7 +171,7 @@ fn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096
     1u32.wrapping_add(t.rec(n.wrapping_sub(1u32)))
 end t.rec
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let mut hs = 0u32
         let mut j = 0u32
@@ -209,7 +209,7 @@ fn panic_in_task_aborts_with_101() {
     core.panic.panic(\"boom in task\")
 end t.boom
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(fn() -> u32 capture [] {
             t.boom()
@@ -227,7 +227,7 @@ end t.main
 /// join されなかったタスクの panic も、`block_on` の終わりで根へ届いて 101 になる。
 #[test]
 fn unjoined_task_panic_reaches_block_on() {
-    let src = "fn t.main() -> () uses [suspend] panics may
+    let src = "fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(fn() -> () capture [] {
             std.task.yield_now()
@@ -244,7 +244,7 @@ end t.main
 /// `block_on` の外で `spawn_local` すると実行時の panic (実行器がない)。
 #[test]
 fn spawn_outside_block_on_panics() {
-    let src = "fn t.main() -> () uses [suspend] panics may
+    let src = "fn t.main() -> () uses [alloc, suspend] panics may
     let a = std.task.spawn_local(fn() -> u32 capture [] {
         7u32
     })
@@ -261,7 +261,7 @@ end t.main
 /// 閉包を局所に束縛して渡す形は検査を通り、実行時に止まる。
 #[test]
 fn nested_block_on_panics() {
-    let src = "fn t.main() -> () uses [suspend] panics may
+    let src = "fn t.main() -> () uses [alloc, suspend] panics may
     let g = fn() -> () capture [] {
         std.task.block_on(fn() -> () capture [] {
             std.task.yield_now()
@@ -279,7 +279,7 @@ end t.main
 #[test]
 fn yield_outside_executor_returns() {
     let src = with_say(
-        "fn t.main() -> () uses [io.console, suspend] panics never
+        "fn t.main() -> () uses [io.console.out, suspend] panics never
     std.task.yield_now()
     t.say(\"yielded\")
 end t.main
@@ -456,7 +456,7 @@ fn t.call(w: &dyn t.Waiter<[suspend], may>) -> u32 uses [suspend] panics may
     a.wrapping_add(1u32)
 end t.call
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     let p = t.Pause { n: 4u32 }
     let r = std.task.block_on(fn() -> u32 capture [move p] {
         t.call(&p)
@@ -511,7 +511,7 @@ fn fn_bound_suspend_closure_runs_under_block_on() {
     f()
 end t.apply
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> u32 capture [] {
         t.apply(fn() -> u32 capture [] {
             std.task.yield_now()
@@ -537,7 +537,7 @@ fn fn_bound_suspend_closure_from_pure_caller_is_e4001() {
     f()
 end t.apply
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let r = t.apply(fn() -> u32 capture [] {
         std.task.yield_now()
         3u32
@@ -556,7 +556,7 @@ end t.main
 #[test]
 fn cancel_suspended_task_stops_at_its_suspension_point() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console, suspend] panics may
+        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("a1")
@@ -582,7 +582,7 @@ fn cancel_suspended_task_stops_at_its_suspension_point() {
     }
 end t.body
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -599,7 +599,7 @@ end t.main
 #[test]
 fn cancel_unstarted_task_never_runs_its_body() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console, suspend] panics may
+        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("never")
@@ -610,7 +610,7 @@ fn cancel_unstarted_task_never_runs_its_body() {
     t.say("cancelled")
 end t.body
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -626,7 +626,7 @@ end t.main
 /// 枠に解放の要る値 (`Vec`) を中断をまたいで持つタスクの取り消しは E4022 (枠の値を後始末できない)。
 #[test]
 fn cancel_of_task_holding_vec_across_suspension_is_e4022() {
-    let src = r#"fn t.body() -> () uses [suspend] panics may
+    let src = r#"fn t.body() -> () uses [alloc, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
@@ -637,7 +637,7 @@ fn cancel_of_task_holding_vec_across_suspension_is_e4022() {
     a.cancel()
 end t.body
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -655,7 +655,7 @@ fn cancel_of_task_calling_user_suspending_fn_is_e4022() {
     1u32
 end t.step
 
-fn t.body() -> () uses [suspend] panics may
+fn t.body() -> () uses [alloc, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.step()
@@ -664,7 +664,7 @@ fn t.body() -> () uses [suspend] panics may
     a.cancel()
 end t.body
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -681,7 +681,7 @@ fn cancel_of_handle_from_parameter_is_e4022() {
     h.cancel()
 end t.kill
 
-fn t.body() -> () uses [suspend] panics may
+fn t.body() -> () uses [alloc, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             std.task.yield_now()
@@ -691,7 +691,7 @@ fn t.body() -> () uses [suspend] panics may
     t.kill(a)
 end t.body
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -731,7 +731,7 @@ fn cancel_of_scalar_task_is_accepted_by_check() {
     x.wrapping_add(y)
 end t.add
 
-fn t.body() -> () uses [suspend] panics may
+fn t.body() -> () uses [alloc, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             let mut i = 0u32
@@ -746,7 +746,7 @@ fn t.body() -> () uses [suspend] panics may
     a.cancel()
 end t.body
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -760,7 +760,7 @@ end t.main
 #[test]
 fn cancel_task_waiting_in_join_stops_it() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console, suspend] panics may
+        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
     let b = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("b1")
@@ -779,7 +779,7 @@ fn cancel_task_waiting_in_join_stops_it() {
     t.say("after")
 end t.body
 
-fn t.main() -> () uses [io.console, suspend] panics may
+fn t.main() -> () uses [io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })

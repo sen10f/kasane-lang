@@ -13,7 +13,7 @@ type emit.agg.Var derive [Clone, Copy] pub
 end emit.agg.Var
 
 // 列挙型の変種 `k` (`Name(型@off,型@off)`) を登録する。
-fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc] panics may pub
     let vstart = g.tab.foffs.len()
     let inner = emit.util.inner(emit.util.after(tok, emit.util.open_pos(tok)))
     let mut vcount = 0usize
@@ -47,7 +47,7 @@ fn emit.agg.field(g: &emit.G, agg: usize, variant: usize, j: usize) -> (usize, u
 end emit.agg.field
 
 // フィールドの幅 (ビット) = `size_of * 8`。単位型のフィールドは置けない。
-fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub
+fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [] panics may pub
     let k = emit.ty.get(g, t)
     if k.kind == emit.ty.K_UNIT {
         core.panic.panic("unit-typed field is not supported")
@@ -63,7 +63,7 @@ fn emit.agg.get(g: &emit.G, id: usize) -> emit.agg.Agg uses [] panics may pub
 end emit.agg.get
 
 // 定義行 `agg#N struct|tuple|enum NAME size=S align=A {body}` を読む。`agg#` で始まる行だけを渡す。
-fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc] panics may pub
     let (head, rest) = match line.split_once("{") {
         Some(p) => p
         None => core.panic.panic("internal: aggregate line without body")
@@ -120,7 +120,7 @@ fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console
 end emit.agg.parse_line
 
 // フィールド `[名前:]型@オフセット` (列挙型では `型@オフセット`) を一つ足す。`@` が無ければ何もしない。
-fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc, io.console, process] panics may pub
+fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc] panics may pub
     let (left, right) = match tok.split_once("@") {
         Some(p) => p
         None => return
@@ -169,7 +169,7 @@ fn emit.agg.size_bits(g: &emit.G, id: usize) -> usize uses [] panics may pub
 end emit.agg.size_bits
 
 // 型 `t` の大きさ (バイト) (Rust 版の `kir::size_of` と同じ)。
-fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub
+fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [] panics may pub
     let k = emit.ty.get(g, t)
     if k.kind == emit.ty.K_UNIT {
         0usize

@@ -11,13 +11,13 @@ type t.W
 end t.W
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.D.drop
 
 impl core.ops.Drop for t.W
-fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
+fn t.W.drop(self: &mut t.W) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.W.drop
@@ -26,7 +26,7 @@ fn t.eat(d: t.D) -> u64 uses [] panics never
     d.id
 end t.eat
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
     t.s_fn_move()
     core.check.eq(t.take(), 12u64)
     t.s_fn_once_unused()
@@ -59,6 +59,6 @@ fn t.s_fn_once_unused() -> () uses [] panics never
     }
 end t.s_fn_once_unused
 
-fn t.take() -> u64 uses [] panics never
+fn t.take() -> u64 uses [state] panics never
     t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
 end t.take

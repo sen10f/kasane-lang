@@ -60,7 +60,7 @@ fn hello.double(n: i32) -> i32 uses [] panics never
     n.wrapping_add(n)
 end hello.double
 
-fn hello.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("double: 4")?
     Ok(())
 end hello.main
@@ -126,6 +126,10 @@ ksn build --release
 - `std.task.block_on_threads` の VM は、本物の並列ではなく 1 本のスレッドの協調で動きます（`sleep`・空の `recv`・満杯の `send`・ロックの待ち・`join` で切り替わります）。タスクの閉包がチャネルの端 (`Sender` / `Receiver`) を取り込む形は、まだ木走査へ退避し、他のタスクを待つと deadlock（101）になることがあります。また、ロックや時刻・`sleep` を呼ばない空回りの `loop` は、他のタスクに切り替わりません。こうした形は `ksn build` のネイティブでは動きます。
 - VM の `block_on_threads` で、ロックを持ったまま `std.thread.sleep` するタスクがあると、ほかのタスクがそのロックを待つ間に誤って deadlock（101）と判断されることがあります。ネイティブ（`ksn build`）では正しく動きます。
 - `dyn` 型・クロージャの C 関数ポインタ渡し（`core.ffi.trampoline` が必要）など、一部は未対応または制限あり。
+
+### 効果の 22 葉への移行
+
+効果は 22 個の葉 (`io.fs.read`・`io.console.out`・`io.handle`・`time.wall` など) だけで書きます。前の名前 (`io.fs`・`io.console`・`time` などの親) で書いたコードは E4032 になるので、パッケージの直下で `ksn fix --weaken` を 1 回打って移してください (関数の見出しは本体の葉ちょうどに、共有状態の操作に新しく要る `state` などは `--weaken` で足します)。欄の無い `extern` は E4034 で、`ksn fix` は埋めないので、外の関数の振る舞いを確かめて `uses [..] panics ..` を手で書きます。`Fn*` 境界の効果実引数の省略は E4036 で、`ksn fix` が明示の形に書き出します。`Fn*` 境界の効果実引数は葉の並び `[..]` か宣言した効果変数で、panic の実引数は `never`・`may`・宣言した panic 変数で書きます (角括弧の無い名前 `state` は E4033、親の名前 `process` は E4032 で、葉が 1 つに決まれば `ksn fix` が `[..]` に直します)。公開の関数に新しく要る葉の E4001 は素の `ksn fix` では直らず、文面が `ksn fix --weaken` を示します。
 
 ## 7. 問題の報告方法
 

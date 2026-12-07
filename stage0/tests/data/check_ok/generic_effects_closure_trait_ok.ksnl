@@ -10,8 +10,8 @@ type t.W[X: t.Tr<E, P>, E: uses, P: panics]
     x: X
 end t.W
 
-impl t.Tr<[io.console], may> for t.A
-fn t.A.go(self: &t.A) -> () uses [] panics never impls t.Tr<[io.console], may>
+impl t.Tr<[io.console.out], may> for t.A
+fn t.A.go(self: &t.A) -> () uses [io.console.out] panics may impls t.Tr<[io.console.out], may>
     core.panic.panic("boom")
 end t.A.go
 

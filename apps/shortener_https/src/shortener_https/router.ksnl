@@ -49,7 +49,7 @@ fn shortener_https.router.reply(status: u16, body: std.string.String, location: 
     }
 end shortener_https.router.reply
 
-fn shortener_https.router.route(db: &mut shortener_https.store.Store, method: &str, path: &str, body: &str) -> Result<shortener_https.router.Reply, shortener_https.error.Error> uses [alloc, io.fs] panics never pub
+fn shortener_https.router.route(db: &mut shortener_https.store.Store, method: &str, path: &str, body: &str) -> Result<shortener_https.router.Reply, shortener_https.error.Error> uses [alloc, io.fs.write] panics never pub
     if method == "GET" {
         if path == "/stats" {
             let stats = json.stats_body(db.len())?
@@ -71,7 +71,7 @@ fn shortener_https.router.route(db: &mut shortener_https.store.Store, method: &s
     shortener_https.router.error_reply(405u16, "method not allowed")
 end shortener_https.router.route
 
-fn shortener_https.router.shorten(db: &mut shortener_https.store.Store, body: &str) -> Result<shortener_https.router.Reply, shortener_https.error.Error> uses [alloc, io.fs] panics never
+fn shortener_https.router.shorten(db: &mut shortener_https.store.Store, body: &str) -> Result<shortener_https.router.Reply, shortener_https.error.Error> uses [alloc, io.fs.write] panics never
     let url = body.trim()
     if !store.is_valid_url(url) {
         return shortener_https.router.error_reply(400u16, "invalid url")
@@ -91,7 +91,7 @@ fn shortener_https.router.shorten(db: &mut shortener_https.store.Store, body: &s
     }
 end shortener_https.router.shorten
 
-fn shortener_https.router.test_call(db: &mut shortener_https.store.Store, method: &str, path: &str, body: &str) -> shortener_https.router.Reply uses [alloc, io.fs] panics may
+fn shortener_https.router.test_call(db: &mut shortener_https.store.Store, method: &str, path: &str, body: &str) -> shortener_https.router.Reply uses [alloc, io.fs.write] panics may
     match shortener_https.router.route(db, method, path, body) {
         Ok(r) => r
         Err(_e) => core.panic.panic("route failed")

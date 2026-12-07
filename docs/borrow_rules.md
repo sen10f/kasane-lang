@@ -284,12 +284,12 @@ type t.S
     other: std.string.String
 end t.S
 
-fn t.consume(s: std.string.String) -> () uses [io.console] panics never
+fn t.consume(s: std.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
 end t.consume
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let x = t.mks()
     let r = &x.name
     core.mem.drop(t.peek(r))
@@ -310,7 +310,7 @@ fn t.mks() -> t.S uses [alloc] panics never
     }
 end t.mks
 
-fn t.peek(s: &std.string.String) -> usize uses [io.console] panics never
+fn t.peek(s: &std.string.String) -> usize uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     s.len()
 end t.peek
@@ -321,12 +321,12 @@ end t.peek
 **却下されるプログラム** (`docs/borrow_rules/K6_ng.ksnl`):
 
 ```ksnl fragment
-fn t.consume(s: alloc.string.String) -> () uses [io.console] panics never
+fn t.consume(s: alloc.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
 end t.consume
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let s = t.mk()
     let r = &s
     t.consume(s)
@@ -677,11 +677,11 @@ E3050: cannot hold a borrow of `x` across a suspension point: `r` is used after 
 **正しいプログラム** (`docs/borrow_rules/K12_ok.ksnl`):
 
 ```
-fn t.log() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.log() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("x")
 end t.log
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     t.log()?
     core.mem.drop(t.sum(1u8, 2u8))
     Ok(())
@@ -702,7 +702,7 @@ fn t.main() -> () uses [] panics never
     f()
 end t.main
 
-fn t.say() -> () uses [io.console] panics never
+fn t.say() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("hi"))
 end t.say
 ```
@@ -713,7 +713,7 @@ end t.say
 E4001: f uses effect `io.console` not declared by the caller
 ```
 
-**修正.** 呼び出し元の `uses` に `io.console` を加える（`uses [io.console]`）。`panics` も同様に `never`/`may` を本体に合わせる（`ksn fix` が宣言を書き直す）。
+**修正.** 呼び出し元の `uses` に `io.console` を加える（`uses [io.console.out]`）。`panics` も同様に `never`/`may` を本体に合わせる（`ksn fix` が宣言を書き直す）。
 
 ---
 
@@ -810,7 +810,7 @@ enum t.Error derive [Debug, Clone, Copy, PartialEq, Eq, From] pub
     Utf8(core.str.Utf8Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console, io.fs] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     with mut f = std.fs.create("/tmp/opencode/ksn_sample.dat")? close core.mem.drop(f.close()) {
         core.mem.drop(f.write("hello".as_bytes())?)
     }

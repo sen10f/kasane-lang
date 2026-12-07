@@ -35,7 +35,7 @@ fn t.App.get(self: &t.App) -> () uses [] panics never
     self.model
 end t.App.get
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, alloc] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, alloc] panics may
     let mut a = t.App.new(())
     a.apply(())
     a.apply(a.get())
@@ -81,7 +81,7 @@ type t.P derive [PartialEq]
     m: u64
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = t.P { z: (), k: t.K { n: 1u64 }, m: 5u64 }
     let b = t.P { z: (), k: t.K { n: 2u64 }, m: 5u64 }
     let c = t.P { z: (), k: t.K { n: 1u64 }, m: 5u64 }

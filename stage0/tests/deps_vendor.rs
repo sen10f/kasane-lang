@@ -96,7 +96,7 @@ fn gl_repo(w: &Work) -> (PathBuf, String, String, String) {
 const GL_V1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n";
 const GL_V11: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.triple(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(3u32)\nend gl.triple\n";
 const GL_V12: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.quad(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(4u32)\nend gl.quad\n";
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 /// `app` を作り、`gl` を `version` で依存させる。
 fn app_with_version(w: &Work, url: &str, range: &str) -> PathBuf {

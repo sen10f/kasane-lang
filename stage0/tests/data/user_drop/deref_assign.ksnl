@@ -10,12 +10,12 @@ type t.H
 end t.H
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.D.drop
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state] panics may
     let mut x = t.D {
         id: 1u64
     }
@@ -70,6 +70,6 @@ fn t.s(text: &str) -> std.string.String uses [alloc] panics may
     std.string.String.from_str(text).unwrap()
 end t.s
 
-fn t.take() -> u64 uses [] panics never
+fn t.take() -> u64 uses [state] panics never
     t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
 end t.take

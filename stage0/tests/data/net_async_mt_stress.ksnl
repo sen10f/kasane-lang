@@ -1,14 +1,6 @@
 static t.SUM: std.sync.Mutex<usize> = std.sync.Mutex.new(0usize) pub
 
-fn t.tiny(i: usize) -> usize uses [thread] panics never
-    let mut g = t.SUM.lock()
-    let r = g.get_mut()
-    *r = r.wrapping_add(i.wrapping_add(1usize))
-    core.mem.drop(g)
-    i
-end t.tiny
-
-fn t.batch(base: usize, count: usize) -> usize uses [thread] panics may
+fn t.batch(base: usize, count: usize) -> usize uses [alloc, state] panics may
     for i in core.iter.range(0usize, count) {
         let id = base.wrapping_add(i)
         let _h = std.task.spawn(
@@ -20,7 +12,7 @@ fn t.batch(base: usize, count: usize) -> usize uses [thread] panics may
     count
 end t.batch
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let spawned = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,
@@ -38,8 +30,16 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread
     )
     core.check.eq(spawned, 1000usize)
     let fin = t.SUM.lock()
-    core.check.eq(*fin.get(), 5000050000usize)
+    core.check.eq(*fin.get(), 5_000_050_000usize)
     core.mem.drop(fin)
     std.io.print_line("stress done")?
     Ok(())
 end t.main
+
+fn t.tiny(i: usize) -> usize uses [state] panics never
+    let mut g = t.SUM.lock()
+    let r = g.get_mut()
+    *r = r.wrapping_add(i.wrapping_add(1usize))
+    core.mem.drop(g)
+    i
+end t.tiny

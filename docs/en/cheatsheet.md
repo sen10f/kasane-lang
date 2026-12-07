@@ -135,12 +135,14 @@ end app.add.test_basic
 | Form | Meaning |
 | --- | --- |
 | `uses []` | no side effects |
-| `uses [io.console]` | console output |
+| `uses [io.console.out]` | console output |
 | `uses [alloc]` | heap allocation (`Vec.push` and so on) |
 | `panics never` | does not panic (indexing `a[i]`, integer `+ - * / %`, and calls to `panics may` functions are not allowed) |
 | `panics may` | may panic |
 
 The effects of a callee must be included in the caller's declaration (E4001 / E4002).
+
+Write effects with the 22 leaves only. Leaves that need approval: `io.fs.read`, `io.fs.write`, `io.net.connect`, `io.net.listen`, `io.console.in`, `io.console.out`, `io.console.err`, `io.display`, `io.clipboard.read`, `io.clipboard.write`, `process.spawn`, `env.args`, `env.vars`. Property leaves: `io.handle` (reading, writing and closing a handle you already opened: `File.read`, `TcpStream.write`, `Child.wait` and so on), `process.exit`, `time.mono` (`Instant`, `sleep`), `time.wall` (`SystemTime`, `std.log`), `rand`, `thread`, `state` (Atomic, locks, channels, `join`), `suspend`, `alloc`. A parent name such as `io.fs` or `io.console` is E4032 and an unknown name is E4033. A function that receives a handle (`&mut std.fs.File`, `&mut std.net.TcpStream`) declares `io.handle`, not the leaf that opened it. Code written for the previous effect names is migrated with `ksn fix --weaken` (run once).
 
 `uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them). A function in `impls` must match the effects promised on the `impl` line.
 For unimplemented places, use `core.panic.panic("todo")`, and for unreachable places `core.panic.panic("unreachable")` (`core.panic.todo` was removed on 2026-11-21 and `core.panic.unreachable` on 2026-12-02. E2057, fixed by `ksn fix`).
@@ -205,7 +207,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end app.Error
 
-fn app.fill(v: &mut std.vec.Vec<u8>) -> Result<(), app.Error> uses [alloc, io.console] panics never
+fn app.fill(v: &mut std.vec.Vec<u8>) -> Result<(), app.Error> uses [alloc, io.console.out] panics never
     v.push(1u8)?
     std.io.print_line("filled")?
     Ok(())
@@ -290,10 +292,10 @@ trait app.Handler[E: uses, P: panics] pub
 end app.Handler
 
 type app.Slot
-    handler: std.boxed.Box<dyn app.Handler<[io.console], never> + 'static>
+    handler: std.boxed.Box<dyn app.Handler<[io.console.out], never> + 'static>
 end app.Slot
 
-fn app.Bus.register[H: app.Handler<[io.console], never>](self: &mut app.Bus, h: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
+fn app.Bus.register[H: app.Handler<[io.console.out], never>](self: &mut app.Bus, h: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let b = std.boxed.Box.new(h)?
     self.slots.push(app.Slot {
         handler: alloc.boxed.Box.into_dyn(b)
@@ -315,7 +317,7 @@ end app.Bus.register
 - A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + `Cons(i64, std.boxed.Box<t.L>)`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
 - A type that implements `Drop` (by hand or via `derive`) cannot be destructured by a pattern that binds its fields by owned value (E3002. Match through a reference, as in `match &p { t.Q { v: v, kid: _k } => *v }`, or pass it whole to `core.mem.drop(p)`).
 - The entry returns only `()` or `Result<(), E>` (`Err(e)` prints `Error: <e>` to stderr and exits with 1; any other type is E4016). To choose the exit code, use `std.process.exit(n)`.
-- The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.
+- The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.
 - A recursive `panics never` function gets `stack <bytes>` right after `panics never` in its header:
 
 ```
@@ -332,7 +334,7 @@ end app.fact
 
 - Clean up resources with `with name = initializer close cleanup-expression { body }`. In the body, `?` / `return` / `break` / `continue` can be used, and on every exit the `close` expression runs exactly once. The `close` expression consumes the binding and returns `()`. Do not move the binding in the body.
   ```
-  fn app.head(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.fs] panics never
+  fn app.head(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.fs.read] panics never
       with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
           file.read(buf)?
       }
@@ -340,7 +342,7 @@ end app.fact
   ```
 - For a file you write, end the body with `f.sync()?` (or `f.flush()?` if durability is not needed), and return a write failure with `?`. A failure of `close` may be discarded (the same for files opened for reading and for sockets after completion).
   ```
-  fn app.save(path: &str, data: &[u8]) -> Result<(), std.io.Error> uses [io.fs] panics never
+  fn app.save(path: &str, data: &[u8]) -> Result<(), std.io.Error> uses [io.fs.write] panics never
       with mut file = std.fs.create(path)? close core.mem.drop(file.close()) {
           core.mem.drop(file.write(data)?)
           file.sync()?
@@ -350,7 +352,7 @@ end app.fact
   ```
 - Open files that you serve rooted at a directory (anything that escapes with `..`, absolute paths, and any symlink are rejected): open the root with `std.fs.Dir.open(root)`, and open files with `root.open_file_beneath(rel)`. Reading uses `read_to_end_limited(max)`, which returns `Err` when the limit is exceeded (it also stops a growing file). Do not join paths as in `std.fs.open(root.join(rel))`. `metadata` and `read_to_end_limited` are currently supported only on the tree walker (`ksn run`) (not yet on native).
   ```
-  fn app.serve(root: &std.fs.Dir, rel: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never
+  fn app.serve(root: &std.fs.Dir, rel: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs.read] panics never
       with mut file = root.open_file_beneath(rel)? close core.mem.drop(file.close()) {
           file.read_to_end_limited(1048576usize)
       }
@@ -412,7 +414,7 @@ end t.worker
 
 ### Handling many connections on one thread (`accept_async` / `read_async` / `write_async`)
 
-- `std.net.TcpListener.accept_async(&self)`, `TcpStream.read_async(&mut self, &mut buf)` and `write_async(&mut self, &buf)` are suspension points with `uses [io.net, suspend]`, in the same form as the blocking versions (`accept` / `read` / `write`). Use them inside `std.task.block_on`. File descriptor numbers, epoll and EAGAIN do not appear. Borrows are arguments, so you can call them while holding `&mut buf`.
+- `std.net.TcpListener.accept_async(&self)`, `TcpStream.read_async(&mut self, &mut buf)` and `write_async(&mut self, &buf)` are suspension points with `uses [io.net.listen, suspend]`, in the same form as the blocking versions (`accept` / `read` / `write`). Use them inside `std.task.block_on`. File descriptor numbers, epoll and EAGAIN do not appear. Borrows are arguments, so you can call them while holding `&mut buf`.
 - Use one task per connection with `std.task.spawn_local(fn() -> usize capture [move conn] { ... })` (`TcpStream` is linear, but the closures of `block_on` / `spawn_local` can capture linear values). `block_on` does not return until all tasks have finished.
 - Timeouts work as they are with `set_read_timeout(ms)` / `set_read_deadline(ms)`, and give `Err(e)` with `e.kind == std.io.ErrorKind.TimedOut`. `write_async` writes up to 16384 bytes at a time (the return value is the number written; resend the rest with `while`).
 - Outside the executor they do not wait, and behave the same as the blocking versions. Native on Windows is E9040, and wasm32 is unsupported. Example: `stage0/tests/data/net_async.ksnl` (an echo of 256 connections).
@@ -420,17 +422,17 @@ end t.worker
 ## Time, calendar, logging
 
 ```ksnl fragment
-let now = std.time.SystemTime.now()                  // uses [time]。UNIX 時刻 (ナノ秒) の値
+let now = std.time.SystemTime.now()                  // uses [time.wall]。UNIX 時刻 (ナノ秒) の値
 let secs = now.unix_seconds()                         // i64（UNIX 秒、床）
 let d = std.datetime.from_unix_seconds(secs)          // UTC の DateTime { year, month, day, hour, minute, second, nanos }
 let text = d.to_rfc3339()?                            // Result<String, AllocError>: "2026-11-14T10:20:30Z"
 let p = std.datetime.parse_rfc3339("2000-02-29T00:00:00+09:00")  // Result<DateTime, std.datetime.Error>（UTC に直す）
-std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console, time]。戻り値は Result<(), std.io.Error>
+std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.err, time.wall]。戻り値は Result<(), std.io.Error>
 ```
 
 - `DateTime.now()` is the current UTC. All fields of `DateTime` are `i64`. Parsing (`parse_rfc3339`) checks the range of the fields.
 - The parse errors are `std.datetime.Error.Eof(position)` `Unexpected(position)` `OutOfRange(start of field)` `Trailing(position)` (the position is a byte index).
-- `std.log.debug` / `warn` / `error` have the same form. The output is one line like `{"ts":"…","level":"info","msg":"started","port":"8080"}`, written to standard error. `std.io.write_stderr(&[u8])` is a single write to standard error (`uses [io.console]`).
+- `std.log.debug` / `warn` / `error` have the same form. The output is one line like `{"ts":"…","level":"info","msg":"started","port":"8080"}`, written to standard error. `std.io.write_stderr(&[u8])` is a single write to standard error (`uses [io.console.err]`).
 - Floor division of integers (rounds negative numbers toward the smaller value) is `std.time.div_floor(a, b)` / `std.time.rem_floor(a, b)`. In a `panics never` function, use these instead of `/` and `%`.
 
 ## Commands
@@ -489,7 +491,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Tls(std.tls.Error)
 end app.Error
 
-fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen] panics never
     with acceptor = std.tls.TlsAcceptor.load("cert.pem", "key.pem")? close acceptor.close() {
         with mut listener = std.net.listen("127.0.0.1:8443")? close core.mem.drop(listener.close()) {
             let conn = listener.accept()?
@@ -510,7 +512,7 @@ fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
     Ok(())
 end app.serve
 
-fn app.client() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.client() -> Result<(), app.Error> uses [alloc, io.fs.read, io.fs.write, io.net.connect] panics never
     let conn = std.tls.connect_with("127.0.0.1:8443", "localhost", "cert.pem")?
     core.mem.drop(conn.close())
     Ok(())
@@ -540,7 +542,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Net(std.net.Error)
 end app.Error
 
-fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), app.Error> uses [alloc, io.fs.read] panics never
     stream.set_read_deadline(5000u64)?
     stream.set_write_deadline(5000u64)?
     let mut decoder = std.http.Decoder.new(8192usize, 65_536usize)
@@ -575,7 +577,7 @@ fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), 
     Ok(())
 end app.handle
 
-fn app.main() -> Result<(), app.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn app.main() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen, state, thread] panics may
     with mut listener = std.net.listen("127.0.0.1:8080")? close core.mem.drop(listener.close()) {
         let (jobs, queue) = std.sync.channel(std.alloc.SYSTEM, 64usize)?
         let q1 = queue.clone()
@@ -615,7 +617,7 @@ fn app.main() -> Result<(), app.Error> uses [alloc, io.fs, io.net, thread] panic
     }
 end app.main
 
-fn app.worker(first: std.sync.Receiver<std.net.TcpStream>, root: &'static str) -> () uses [alloc, io.fs, io.net, thread] panics never
+fn app.worker(first: std.sync.Receiver<std.net.TcpStream>, root: &'static str) -> () uses [alloc, io.fs.read, state] panics never
     let mut queue = first
     loop {
         match queue.recv() {

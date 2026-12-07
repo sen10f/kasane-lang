@@ -9,7 +9,7 @@ fn shortener.client.address(port: u16) -> Result<std.string.String, shortener.er
     Ok(out)
 end shortener.client.address
 
-fn shortener.client.exchange(listener: &std.net.TcpListener, db: &mut shortener.store.Store, request: &str) -> Result<shortener.http.Reply, shortener.error.Error> uses [alloc, io.fs, io.net] panics never pub
+fn shortener.client.exchange(listener: &std.net.TcpListener, db: &mut shortener.store.Store, request: &str) -> Result<shortener.http.Reply, shortener.error.Error> uses [alloc, io.fs.write, io.net.connect] panics never pub
     let port = listener.local_port()?
     let target = shortener.client.address(port)?
     with mut stream = std.net.connect(target.as_str())? close core.mem.drop(stream.close()) {
@@ -20,7 +20,7 @@ fn shortener.client.exchange(listener: &std.net.TcpListener, db: &mut shortener.
     }
 end shortener.client.exchange
 
-fn shortener.client.queued_pair(listener: &std.net.TcpListener, db: &mut shortener.store.Store) -> Result<(shortener.http.Reply, shortener.http.Reply), shortener.error.Error> uses [alloc, io.fs, io.net] panics never pub
+fn shortener.client.queued_pair(listener: &std.net.TcpListener, db: &mut shortener.store.Store) -> Result<(shortener.http.Reply, shortener.http.Reply), shortener.error.Error> uses [alloc, io.fs.write, io.net.connect] panics never pub
     let port = listener.local_port()?
     let target = shortener.client.address(port)?
     let one = http.build_request("POST", "/shorten", "http://q.test/1")?

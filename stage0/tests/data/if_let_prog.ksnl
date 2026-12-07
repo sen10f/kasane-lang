@@ -26,7 +26,7 @@ fn t.kind_code(k: t.Kind) -> u32 uses [] panics never
     }
 end t.kind_code
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut n = 0u32
     if let Some(x) = Some(5u32) {
         n = x

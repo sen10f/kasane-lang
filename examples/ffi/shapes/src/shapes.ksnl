@@ -53,7 +53,7 @@ fn shapes.grown(r: shapes.Rect, d: f64) -> shapes.Rect uses [] panics never
     copy
 end shapes.grown
 
-fn shapes.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn shapes.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let r = shapes.rect(0.0f64, 0.0f64, 3.0f64, 2.0f64)
     core.check.eq(shapes.area(r), 6.0f64)
     core.check.eq(shapes.area(shapes.grown(r, 1.0f64)), 20.0f64)

@@ -16,7 +16,7 @@ use std::process::{Command, Output, Stdio};
 
 use common::*;
 
-const PROG: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+const PROG: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(\"no clang ok\"))
     Ok(())
 end t.main

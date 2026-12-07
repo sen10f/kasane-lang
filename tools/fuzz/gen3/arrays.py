@@ -40,7 +40,7 @@ class G:
     def helpers(self):
         u = self.u
         self.defs.append(
-            "fn t.%s_pu(tag: &str, x: u64) -> () uses [alloc, io.console] panics never\n"
+            "fn t.%s_pu(tag: &str, x: u64) -> () uses [alloc, io.console.out] panics never\n"
             "    let mut s = std.string.String.new()\n"
             "    core.mem.drop(s.push_str(tag))\n"
             "    core.mem.drop(s.push_str(\"=\"))\n"
@@ -48,7 +48,7 @@ class G:
             "    core.mem.drop(std.io.print_line(s.as_str()))\n"
             "end t.%s_pu" % (u, u))
         self.defs.append(
-            "fn t.%s_pi(tag: &str, x: i64) -> () uses [alloc, io.console] panics never\n"
+            "fn t.%s_pi(tag: &str, x: i64) -> () uses [alloc, io.console.out] panics never\n"
             "    let mut s = std.string.String.new()\n"
             "    core.mem.drop(s.push_str(tag))\n"
             "    core.mem.drop(s.push_str(\"=\"))\n"

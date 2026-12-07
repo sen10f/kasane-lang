@@ -138,7 +138,21 @@ fn as_cast_src_type(lines: &[String], line: usize, name: &str) -> Option<String>
 }
 
 /// 診断 (`code`, `msg`, 位置 `line`) に対する修正案。無ければ空。
+/// `ksn fix --weaken` の間だけ立てる: 効果を広げる直し (E4001・E4002) を `pub` の関数にも当てる (段 2a の EF4。版 2 への
+/// 移行で新しく要る性質の葉 `state`・`alloc` を公開の関数にも足す。人が打つ明示の操作だけが公開の API を広げる)。
+pub static WEAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
+    fixes_w(WEAKEN.load(std::sync::atomic::Ordering::Relaxed), code, msg, file, line, col, lines)
+}
+
+/// 直しが `ksn fix --weaken` のときだけ当たるか (公開の関数の宣言を広げる E4001・E4002)。素の `ksn fix` が何も直さない
+/// 診断にも、直し方 (`--weaken`) を文面で示すため (cli.rs の attach_fixes)。
+pub fn only_with_weaken(code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> bool {
+    fixes_for(code, msg, file, line, col, lines).is_empty() && !fixes_w(true, code, msg, file, line, col, lines).is_empty()
+}
+
+fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
     let get = |n: usize| lines.get(n.wrapping_sub(1)).map(|s| s.as_str());
     match code {
         "E1108" => {
@@ -733,14 +747,14 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let arg = &text[a0..a1];
             vec![span(file, line, text, a0, a1, format!("{}{}", kind as char, arg))]
         }
-        // 呼び出し元の `uses` に足りない効果を追加する (E4001)。APIを変えるので `pub` の関数は直さない。
+        // 呼び出し元の `uses` に足りない効果を追加する (E4001)。APIを変えるので `pub` の関数は `--weaken` の時だけ直す。
         "E4001" => {
             let re = Regex::new(r"uses effect `([^`]+)`").unwrap();
             let Some(c) = re.captures(msg) else { return vec![] };
             let eff = &c[1];
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) {
+            if is_pub_header(text) && !weaken {
                 return vec![];
             }
             let re = Regex::new(r"uses \[([^\]]*)\]").unwrap();
@@ -758,11 +772,11 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let b1 = char_idx(text, m.end());
             vec![span(file, h, text, b0, b1, new)]
         }
-        // 呼び出し元の `panics never` を `panics may` にする (E4002)。APIを変えるので `pub` の関数は直さない。
+        // 呼び出し元の `panics never` を `panics may` にする (E4002)。APIを変えるので `pub` の関数は `--weaken` の時だけ直す。
         "E4002" => {
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) {
+            if is_pub_header(text) && !weaken {
                 return vec![];
             }
             let re = Regex::new(r"\bpanics never\b").unwrap();

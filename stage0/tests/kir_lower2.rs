@@ -31,7 +31,7 @@ end t.at
         ("t.f_at", "t.at(\"hello world\", \"wor\")", "Some(6usize)", "Some(6)"),
     ];
     let mut src = String::from(helpers);
-    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, body, want, _) in cases {
         src.push_str(&format!("\nfn {}() -> Option<usize> uses [] panics never\n    {}\nend {}\n", f, body, f));
         main.push_str(&format!("    core.check.eq({}(), {})\n", f, want));
@@ -72,7 +72,7 @@ fn kir_char_methods_match_tree_walker() {
         ("t.from_max", "char.try_from_u32(1114111u32).is_some()"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n");
     for (f, expr) in cases {
         src.push_str(&format!("fn {}() -> bool uses [] panics never\n    {}\nend {}\n\n", f, expr, f));
         main.push_str(&format!("    core.check.eq({}(), true)\n", f));
@@ -101,7 +101,7 @@ fn kir_tuple_eq_matches_tree_walker() {
         ("t.t_opt_none", "\"novalue\".split_once(\"=\") == None"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n");
     for (f, body) in cases {
         src.push_str(&format!("fn {}() -> bool uses [] panics never\n    {}\nend {}\n\n", f, body, f));
         main.push_str(&format!("    core.check.eq({}(), true)\n", f));
@@ -263,7 +263,7 @@ fn kir_btree_map_matches_tree_walker() {
     true"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, body) in cases {
         src.push_str(&format!("fn {}() -> bool uses [alloc] panics may\n{}\nend {}\n\n", f, body, f));
         main.push_str(&format!("    core.check.eq({}(), true)\n", f));
@@ -293,7 +293,7 @@ fn kir_push_i64_matches_tree_walker() {
         ("t.p_grow", "-7i64", "abcdefghijklmnopqrstuvwxyz0123456789-7"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, v, want) in cases {
         let prefix = if *f == "t.p_grow" { "abcdefghijklmnopqrstuvwxyz0123456789" } else { "x" };
         src.push_str(&format!(
@@ -323,7 +323,7 @@ fn kir_push_bytes_matches_tree_walker() {
         ("t.p_bad", "core.mem.drop(b.push_bytes(b\"\\xff\"))\n    b.push_bytes(b\"\\xff\").is_ok()", "false"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, body, want) in cases {
         src.push_str(&format!(
             "fn {}() -> bool uses [alloc] panics may\n    let mut b = alloc.string.String.new(std.alloc.SYSTEM)\n    {}\nend {}\n\n",
@@ -359,7 +359,7 @@ fn kir_parse_matches_tree_walker() {
         ("t.p_u8_neg", "match u8.parse(\"-1\") {\n        Ok(_) => false\n        Err(_) => true\n    }"),
     ];
     let mut src = String::new();
-    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n");
+    let mut main = String::from("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n");
     for (f, body) in cases {
         src.push_str(&format!("fn {}() -> bool uses [] panics never\n    {}\nend {}\n\n", f, body, f));
         main.push_str(&format!("    core.check.eq({}(), true)\n", f));
@@ -974,7 +974,7 @@ end t.a_wshr64
 fn scalar_pkg(name: &str, body: &str) -> Tmp {
     Tmp::new(
         name,
-        &format!("{}fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n{}    Ok(())\nend t.main\n", SCALAR_FNS, body),
+        &format!("{}fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n{}    Ok(())\nend t.main\n", SCALAR_FNS, body),
     )
 }
 
@@ -1214,7 +1214,7 @@ fn t.for_ref_check() -> u32 uses [] panics may
     t.for_ref(&[1u32, 2u32, 3u32])
 end t.for_ref_check
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.use_it(), 60u32)
     core.check.eq(t.pass_slice(), 30u32)
     core.check.eq(t.for_ref(&[1u32, 2u32, 3u32]), 6u32)
@@ -1351,7 +1351,7 @@ fn t.null_check() -> bool uses [] panics never
     }
 end t.null_check
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.abs_extern(-7i32), 7i32)
     core.check.eq(t.ptr_rw(), 99i32)
     core.check.is_true(t.null_check())
@@ -1664,7 +1664,7 @@ fn kir_scalar_probes_match_tree_walker() {
     for (f, want, _) in cases {
         main.push_str(&format!("    core.check.eq({}(), {})\n", f, want));
     }
-    let t = Tmp::new("kir_scalar_probes", &format!("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n{}    Ok(())\nend t.main\n\n{}", main, SCALAR_PROBES));
+    let t = Tmp::new("kir_scalar_probes", &format!("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n{}    Ok(())\nend t.main\n\n{}", main, SCALAR_PROBES));
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "tree-walker:\n{}", text(&o.stderr));
     for (f, _, want) in cases {
@@ -2339,7 +2339,7 @@ fn kir_agg_get_match_tree_walker() {
     for (i, (f, args, lit, want)) in cases.iter().enumerate() {
         let call = format!("{}({})", f, args.join(", "));
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_agg_get_{}", i), &format!("{}{}", fns, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -2621,7 +2621,7 @@ fn kir_own_more_match_tree_walker() {
             n => format!("{}u32", n),
         }).collect::<Vec<_>>().join(", "));
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_own_more_{}", i), &format!("{}{}", KIR_OWN2_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));

@@ -62,7 +62,7 @@ fn hello.double(n: i32) -> i32 uses [] panics never
     n.wrapping_add(n)
 end hello.double
 
-fn hello.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("double: 4")?
     Ok(())
 end hello.main
@@ -130,6 +130,10 @@ Output: `double: 4`. At the end of the build, `built: target/release/hello (nati
 - On the VM, `std.task.block_on_threads` runs cooperatively on one thread rather than in parallel (it switches at `sleep`, an empty `recv`, a full `send`, lock waits and `join`). Programs whose task closures capture a channel end (`Sender` / `Receiver`) still fall back to the tree walker and may report a deadlock (101) when one task waits for another, and a busy `loop` that never calls a lock, the clock or `sleep` does not yield to other tasks. Such programs work in native builds (`ksn build`).
 - On the VM, `block_on_threads` may wrongly report a deadlock (101) when a task sleeps (`std.thread.sleep`) while holding a lock that another task is waiting for. Native builds (`ksn build`) behave correctly.
 - Some features are unsupported or limited, such as `dyn` types and passing closures as C function pointers (which needs `core.ffi.trampoline`).
+
+### Migrating to the 22 effect leaves
+
+Effects are written with the 22 leaves only (`io.fs.read`, `io.console.out`, `io.handle`, `time.wall` and so on). Code written with the previous names (parents such as `io.fs`, `io.console`, `time`) is E4032; run `ksn fix --weaken` once in the package directory to migrate it (function headers get exactly the body's leaves, and `--weaken` adds newly required leaves such as `state` for shared-state operations). An `extern` without an effect clause is E4034 and `ksn fix` does not fill it in: check what the foreign function does and write `uses [..] panics ..` by hand. Omitted effect arguments of an `Fn*` bound are E4036; `ksn fix` writes the explicit form. The effect argument of an `Fn*` bound is a list of leaves `[..]` or a declared effect variable, and its panic argument is `never`, `may` or a declared panic variable (a bare name such as `state` is E4033 and a parent such as `process` is E4032; `ksn fix` rewrites it to `[..]` when the leaves are determined). An E4001 for a leaf newly required by a public function is not fixed by plain `ksn fix`; its message points to `ksn fix --weaken`.
 
 ## 7. How to report problems
 

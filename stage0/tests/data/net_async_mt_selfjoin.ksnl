@@ -6,7 +6,7 @@ static t.SLOT: std.sync.Mutex<t.Slot> = std.sync.Mutex.new(t.Slot {
     h: None
 }) pub
 
-fn t.waiter() -> usize uses [suspend, thread] panics may
+fn t.waiter() -> usize uses [state, suspend] panics may
     loop {
         let mut g = t.SLOT.lock()
         let slot = g.get_mut()
@@ -23,7 +23,7 @@ fn t.waiter() -> usize uses [suspend, thread] panics may
     }
 end t.waiter
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, state, suspend, thread] panics may
     let r = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,

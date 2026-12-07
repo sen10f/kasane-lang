@@ -764,6 +764,9 @@ pub enum FsK {
     ReadDir,
     /// `open_dir(path)`: ディレクトリを読み取りで開く。結果は `Result<std.fs.Dir, std.io.Error>`。ディレクトリでなければ ENOTDIR。
     OpenDir,
+    /// `open_write_dir(path)`: 書きの Dir (`std.fs.WriteDir`) を開く。記述子と実行は `OpenDir` と同じで、効果の葉だけが違う
+    /// (読みの Dir は io.fs.read、書きの Dir は io.fs.write。細分化 3 章)。結果は `Result<std.fs.WriteDir, std.io.Error>`。
+    OpenWriteDir,
     /// `open_beneath(dir, rel)`: `dir` (記述子 i32) の下だけを開く。`..`・絶対・どの symlink も拒む。結果は `Result<std.fs.File, std.io.Error>`。
     OpenBeneath,
     /// `create_beneath(dir, rel)`: 書きの Dir (`std.fs.WriteDir`) の下だけに作る (あれば切り詰める)。規則は `OpenBeneath` と同じ。結果は `Result<std.fs.File, std.io.Error>`。
@@ -788,6 +791,7 @@ impl FsK {
             FsK::Stat => "stat",
             FsK::ReadDir => "read_dir",
             FsK::OpenDir => "open_dir",
+            FsK::OpenWriteDir => "open_write_dir",
             FsK::OpenBeneath => "open_beneath",
             FsK::CreateBeneath => "create_beneath",
             FsK::AppendBeneath => "append_beneath",
@@ -798,7 +802,7 @@ impl FsK {
     pub fn arity(self) -> usize {
         match self {
             FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
-            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::CreateTemp => 1,
+            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::CreateTemp => 1,
             FsK::ReadDir => 3,
         }
     }
@@ -811,7 +815,7 @@ impl FsK {
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 12] = [
+    pub const ALL: [FsK; 13] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -819,6 +823,7 @@ impl FsK {
         FsK::Stat,
         FsK::ReadDir,
         FsK::OpenDir,
+        FsK::OpenWriteDir,
         FsK::OpenBeneath,
         FsK::CreateBeneath,
         FsK::AppendBeneath,
@@ -2877,6 +2882,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
     // 生成の補助 (表の鍵と `origin = rt` の組) の本体の効果は、自分の宣言ではなく注釈の和と照らす ((ii))。
     let gen_self = m.is_gen(f);
     let fu: HashSet<&str> = if gen_self { notes.0.clone() } else { f.uses.iter().map(|s| s.as_str()).collect() };
+    // 呼び出しの uses は版の包含 (`covers_v`) で照らす (版 2 では io.* の葉と process.spawn が io.handle を覆う。検査器と同じ)。
+    let fu_v: Vec<String> = fu.iter().map(|s| s.to_string()).collect();
+    let covered = |u: &str| fu.contains(u) || crate::effects::covers(&fu_v, u);
     let f_may = if gen_self { notes.1 } else { f.may_panic };
     let check_target = |t: &Target| -> Result<(), String> {
         let b = f.blocks.get(t.0).ok_or_else(|| format!("{}: 移動先 b{} がない", f.key, t.0))?;
@@ -3436,7 +3444,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let ok = match kind {
                             FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
                             FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
@@ -3615,7 +3623,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);
-                        if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {
+                        if let Some(u) = g.uses.iter().find(|u| !covered(u.as_str())) {
                             if !gen && !uses_premise && !f.key.starts_with(STATIC_FN) {
                                 return Err(format!("{} の uses {} が呼び出し元にない", callee, u));
                             }
@@ -3631,7 +3639,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if sig.may && !f.may_panic {
                             return Err("panics never の関数が panics may の関数値を呼ぶ".into());
                         }
-                        if let Some(u) = sig.uses.iter().find(|u| !fu.contains(u.as_str())) {
+                        if let Some(u) = sig.uses.iter().find(|u| !covered(u.as_str())) {
                             return Err(format!("関数値の uses {} が呼び出し元にない", u));
                         }
                     }
@@ -3943,7 +3951,6 @@ mod tests {
             (Op::NetRead { sock: 0, buf: 0, len: 0 }, "io.handle", Some("io.net.connect")),
             (Op::NetWrite { sock: 0, buf: 0, len: 0 }, "io.handle", None),
             (Op::NetFlush { sock: 0 }, "io.handle", None),
-            (Op::NetClose { sock: 0 }, "io.handle", None),
             (Op::NetLocalPort { sock: 0 }, "io.handle", None),
             (ns(NetK::Resolve), "io.net.connect", None),
             (ns(NetK::UdpSendTo), "io.net.connect", None),
@@ -3963,13 +3970,13 @@ mod tests {
             (fs(FsK::Stat), "io.fs.read", None),
             (fs(FsK::ReadDir), "io.fs.read", None),
             (fs(FsK::OpenDir), "io.fs.read", None),
+            (fs(FsK::OpenWriteDir), "io.fs.write", None),
             (fs(FsK::OpenBeneath), "io.handle", Some("io.fs.read")),
             (fs(FsK::CreateBeneath), "io.handle", Some("io.fs.write")),
             (fs(FsK::AppendBeneath), "io.handle", None),
             (fs(FsK::FStat), "io.handle", None),
             (Op::FsRead { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.fs.read")),
             (Op::FsWrite { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.console.err")),
-            (Op::FsClose { fd: 0 }, "io.handle", None),
             (Op::FsFlush { fd: 0 }, "io.handle", None),
             (Op::FsSync { fd: 0 }, "io.handle", None),
             (pf(ProcFn::New), "alloc", None),
@@ -4001,6 +4008,8 @@ mod tests {
         }
         // 効果を求めない命令は版 2 でも行が無い。
         assert!(op_rule(&Op::HeapFree(0), 2).is_none());
+        // close は葉を持たない (細分化 3 章の表)。
+        assert!(op_rule(&Op::NetClose { sock: 0 }, 2).is_none() && op_rule(&Op::FsClose { fd: 0 }, 2).is_none());
         assert!(op_rule(&Op::Abort, 2).is_none());
         // 版 1 の列は前の判定のまま (名前の完全一致。親の io では通さない)。
         let (need, msg) = op_rule(&Op::FsOpen { path: 0 }, 1).unwrap();

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use common::*;
 
-const MAIN: &str = r#"fn sample.main.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const MAIN: &str = r#"fn sample.main.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "ffi" "typedef は元の型に解決される" {
         sample.sample_add(3u64, 4u64)
     }
@@ -103,7 +103,8 @@ fn bindgen_pkg(name: &str) -> Option<Tmp> {
     Some(t)
 }
 
-/// 生成物の extern に、利用者が外の関数を確かめて書く効果の欄 (`uses [] panics never`) を書く (E4034 は fix が埋めない)。
+/// 生成物の extern に、利用者が外の関数を確かめて書く効果の欄 (`uses [] panics may`。生成した包みの `panics may` と
+/// そろえる) を書く (E4034 は fix が埋めない)。
 /// `.ksnh` と `.ksnl` の両方に書く (strip の関係 E9050 を保つ)。
 #[cfg(unix)]
 fn fill_fields(dir: &std::path::Path) {
@@ -120,7 +121,7 @@ fn fill_fields(dir: &std::path::Path) {
         let out: Vec<String> = s
             .split('\n')
             .map(|l| match (l.starts_with("extern "), l.rfind(" link \"")) {
-                (true, Some(k)) if !l[..k].rsplit(')').next().unwrap_or("").contains("panics") => format!("{} uses [] panics never{}", &l[..k], &l[k..]),
+                (true, Some(k)) if !l[..k].rsplit(')').next().unwrap_or("").contains("panics") => format!("{} uses [] panics may{}", &l[..k], &l[k..]),
                 _ => l.to_string(),
             })
             .collect();
@@ -236,7 +237,7 @@ fn bindgen_c_rejects_bad_arguments() {
 
 const ENV_TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main.main\"\n\n[unsafe]\nmodules = [\"t.c\", \"t.main\"]\n\n[dependencies]\n";
 
-const ENV_MAIN: &str = r#"fn t.main.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const ENV_MAIN: &str = r#"fn t.main.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.c.MINI_LIMIT, 42i32)
     let r = unsafe "ffi" "bindgen の生成物を呼ぶ" {
         t.c.mini_add(1i32, 2i32)

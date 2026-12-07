@@ -12,13 +12,13 @@ fn t.fail(code: i32) -> std.io.Error uses [] panics never
     }
 end t.fail
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     t.ok_unit(t.round_trip())
     t.ok_unit(t.many())
     std.io.print_line("net ok")
 end t.main
 
-fn t.many() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+fn t.many() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
         Err(_) => return Err(t.fail(1i32))
@@ -73,7 +73,7 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     }
 end t.ok_unit
 
-fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
         Err(_) => return Err(t.fail(1i32))
@@ -133,7 +133,7 @@ fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] p
     Ok(())
 end t.round_trip
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))

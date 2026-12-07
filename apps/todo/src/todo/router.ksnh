@@ -9,7 +9,7 @@ const todo.router.SESSION_COOKIE_MAX_AGE: u64 = 3600u64 pub
 const todo.router.SESSION_COOKIE_NAME: &str = "session" pub
 
 // セッショントークンからユーザー ID を解決する。期限切れセッションは削除する。
-fn todo.router.authenticate_user(db: &mut todo.store.Store, token: &str, now: i64) -> Result<i64, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.router.authenticate_user(db: &mut todo.store.Store, token: &str, now: i64) -> Result<i64, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     match db.find_session(token) {
         Some(s) => {
             if s.expires_at <= now {
@@ -22,7 +22,7 @@ fn todo.router.authenticate_user(db: &mut todo.store.Store, token: &str, now: i6
     }
 end todo.router.authenticate_user
 
-fn todo.router.create(db: &mut todo.store.Store, owner_id: i64, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs, time] panics never
+fn todo.router.create(db: &mut todo.store.Store, owner_id: i64, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write, time.wall] panics never
     let doc = std.json.parse(body).map_err(error.from_json)?
     let root = doc.root()
     let (title, created_at) = model.from_create_value(&doc, root).map_err(error.from_json)?
@@ -94,7 +94,7 @@ fn todo.router.list_all(db: &todo.store.Store, q: &str, page: usize, page_size: 
     Ok(http.json_response(200u16, body))
 end todo.router.list_all
 
-fn todo.router.login(db: &mut todo.store.Store, body: &str, ttl_seconds: u64) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs, rand, time] panics never pub
+fn todo.router.login(db: &mut todo.store.Store, body: &str, ttl_seconds: u64) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write, rand, time.wall] panics never pub
     let doc = std.json.parse(body).map_err(error.from_json)?
     let root = doc.root()
     let username_v = std.json.decode_field(&doc, root, "username", 0usize)?
@@ -124,7 +124,7 @@ fn todo.router.login(db: &mut todo.store.Store, body: &str, ttl_seconds: u64) ->
     Ok(response)
 end todo.router.login
 
-fn todo.router.logout(db: &mut todo.store.Store, token: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.router.logout(db: &mut todo.store.Store, token: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     core.mem.drop(db.remove_session(token)?)
     let body = std.string.String.new()
     let mut response = http.json_response(200u16, body)
@@ -134,7 +134,7 @@ fn todo.router.logout(db: &mut todo.store.Store, token: &str) -> Result<todo.htt
     Ok(response)
 end todo.router.logout
 
-fn todo.router.patch(db: &mut todo.store.Store, _owner_id: i64, id: i64, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs] panics never
+fn todo.router.patch(db: &mut todo.store.Store, _owner_id: i64, id: i64, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write] panics never
     let doc = std.json.parse(body).map_err(error.from_json)?
     let root = doc.root()
     let done_v = std.json.decode_field(&doc, root, "done", 0usize)?
@@ -229,7 +229,7 @@ fn todo.router.read_page_size(query: &str) -> usize uses [alloc] panics never
     }
 end todo.router.read_page_size
 
-fn todo.router.register(db: &mut todo.store.Store, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs, rand, time] panics never pub
+fn todo.router.register(db: &mut todo.store.Store, body: &str) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write, rand, time.wall] panics never pub
     let doc = std.json.parse(body).map_err(error.from_json)?
     let root = doc.root()
     let username_v = std.json.decode_field(&doc, root, "username", 0usize)?
@@ -247,7 +247,7 @@ fn todo.router.register(db: &mut todo.store.Store, body: &str) -> Result<todo.ht
     Ok(http.json_response(201u16, s))
 end todo.router.register
 
-fn todo.router.remove_one(db: &mut todo.store.Store, id: i64) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs] panics never
+fn todo.router.remove_one(db: &mut todo.store.Store, id: i64) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write] panics never
     match db.remove(id) {
         Ok(_u) => {
             let empty = std.string.String.new()
@@ -258,7 +258,7 @@ fn todo.router.remove_one(db: &mut todo.store.Store, id: i64) -> Result<todo.htt
     }
 end todo.router.remove_one
 
-fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs, rand, time] panics never pub
+fn todo.router.route(db: &mut todo.store.Store, request: &todo.http.Request) -> Result<todo.http.Response, todo.error.Error> uses [alloc, io.fs.write, rand, time.wall] panics never pub
     let now = std.datetime.DateTime.now().unix_seconds()
     let (base_path, query) = todo.router.split_query(request.path.as_str())
     let path = base_path.as_str()
@@ -447,7 +447,7 @@ fn todo.router.store_len(db: &todo.store.Store) -> usize uses [] panics never pu
     db.len()
 end todo.router.store_len
 
-fn todo.router.test_call(db: &mut todo.store.Store, method: todo.http.Method, path: &str, body: &str, cookie: &str) -> todo.http.Response uses [alloc, io.fs, rand, time] panics may
+fn todo.router.test_call(db: &mut todo.store.Store, method: todo.http.Method, path: &str, body: &str, cookie: &str) -> todo.http.Response uses [alloc, io.fs.write, rand, time.wall] panics may
     let copy_path = match std.string.String.from_str(path) {
         Ok(s) => s
         Err(_e) => core.panic.panic("alloc")

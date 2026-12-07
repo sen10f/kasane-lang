@@ -17,7 +17,7 @@ use common::*;
 #[test]
 fn p1_call_result_does_not_panic() {
     let src = "\
-fn t.eff() -> () uses [io.console] panics never
+fn t.eff() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(\"x\"))
 end t.eff
 

@@ -32,14 +32,14 @@ fn t.count(xs: &[u8]) -> usize uses [] panics never
     xs.len()
 end t.count
 
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.p_u64(u64.from_u32(t.total(&[])))?
     t.p_u64(u64.from_u32(t.total(&[1u32, 2u32, 4000000000u32])))?
     t.p_u64(u64.from_usize(t.count(&[])))?
@@ -89,14 +89,14 @@ fn t.name(x: u32) -> Result<u32, alloc.string.String<std.alloc.System>> uses [al
     }
 end t.name
 
-fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_i64
 
-fn t.show(r: Result<u32, i64>) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.show(r: Result<u32, i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match r {
         Ok(v) => t.p_i64(i64.from_u32(v))?
         Err(e) => t.p_i64(e)?
@@ -104,7 +104,7 @@ fn t.show(r: Result<u32, i64>) -> Result<(), std.io.Error> uses [alloc, io.conso
     Ok(())
 end t.show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let r: Result<u32, i64> = Ok(7u32)
     t.show(r.map(t.inc))?
     let r2: Result<u32, i64> = Err(-3i64)
@@ -145,7 +145,7 @@ end t.main
 /// `String.join` (複数・1 つ・空・マルチバイト・長い連結)
 #[test]
 fn native_g5_string_join() {
-    let out = check("g5_string_join", r#"fn t.show(r: Result<alloc.string.String<std.alloc.System>, alloc.alloc.AllocError>) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let out = check("g5_string_join", r#"fn t.show(r: Result<alloc.string.String<std.alloc.System>, alloc.alloc.AllocError>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match r {
         Ok(s) => {
             std.io.print_line(s.as_str())?
@@ -158,7 +158,7 @@ fn native_g5_string_join() {
     Ok(())
 end t.show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let parts = ["one", "two", "three"]
     t.show(alloc.string.String.join(std.alloc.SYSTEM, &parts, ", "))?
     let one = ["x"]
@@ -192,7 +192,7 @@ fn t.by_len(a: &alloc.string.String<std.alloc.System>, b: &alloc.string.String<s
     a.len().cmp(&b.len())
 end t.by_len
 
-fn t.dump(v: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.dump(v: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut out = alloc.string.String.new(std.alloc.SYSTEM)
     for s in v.iter() {
         core.mem.drop(out.push_str(s.as_str()))
@@ -202,7 +202,7 @@ fn t.dump(v: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.Sys
     Ok(())
 end t.dump
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     t.add(&mut v, "pear")
     t.add(&mut v, "apple")
@@ -233,14 +233,14 @@ end t.main
 /// `enumerate` と `Vec.iter()` を元にした `fold` / `count`、組の累積
 #[test]
 fn native_g5_iter_forms() {
-    let out = check("g5_iter_forms", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let out = check("g5_iter_forms", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut nums = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(nums.push(5u64))
     core.mem.drop(nums.push(9u64))
@@ -321,7 +321,7 @@ fn native_g5_vec_box() {
     Ok(())
 end t.fill
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     match t.fill(&mut v, 20u32) {
         Ok(()) => {
@@ -404,14 +404,14 @@ fn t.bump_all(b: &mut dyn t.Bump) -> u32 uses [] panics never
     x.wrapping_add(b.bump())
 end t.bump_all
 
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_u64
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let a = t.A { n: 9u32 }
     let b = t.B { k: 6u32, j: 7u32 }
     let h: &dyn t.Tr<[], never> = &a
@@ -459,7 +459,7 @@ type t.Item derive [ToJson] pub
     tags: alloc.vec.Vec<u32, std.alloc.System>
 end t.Item
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut tags = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(tags.push(1u32))
     core.mem.drop(tags.push(2u32))
@@ -504,7 +504,7 @@ fn native_g5_empty_array_get() {
     }
 end t.first
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &t.first(&[])))
     core.mem.drop(alloc.fmt.write(&mut s, &t.first(&[7u8])))

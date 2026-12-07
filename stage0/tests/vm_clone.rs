@@ -12,7 +12,7 @@ const SRC: &str = r#"type t.P derive [Clone, Copy]
     x: u32
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str("hello clone"))
     let mut owned: Option<std.string.String> = None

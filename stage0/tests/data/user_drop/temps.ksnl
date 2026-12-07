@@ -11,13 +11,13 @@ type t.W
 end t.W
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.D.drop
 
 impl core.ops.Drop for t.W
-fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
+fn t.W.drop(self: &mut t.W) -> () uses [state] panics never impls core.ops.Drop
     let old = t.LOG.load(core.sync.Ordering.SeqCst)
     t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
 end t.W.drop
@@ -30,7 +30,7 @@ fn t.eat(d: t.D) -> u64 uses [] panics never
     d.id
 end t.eat
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state] panics may
     t.s_ref_temp()
     core.check.eq(t.take(), 123u64)
     t.s_mut_ref()
@@ -88,7 +88,7 @@ fn t.s_ref_temp() -> () uses [] panics may
     core.mem.drop(t.mk(3u64).id)
 end t.s_ref_temp
 
-fn t.s_vec_for() -> () uses [alloc] panics may
+fn t.s_vec_for() -> () uses [alloc] panics never
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(t.mk(1u64)))
     core.mem.drop(v.push(t.mk(2u64)))
@@ -119,6 +119,6 @@ fn t.s_with_return(c: bool) -> u64 uses [] panics never
     r
 end t.s_with_return
 
-fn t.take() -> u64 uses [] panics never
+fn t.take() -> u64 uses [state] panics never
     t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
 end t.take

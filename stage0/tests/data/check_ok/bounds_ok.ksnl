@@ -9,7 +9,7 @@ trait t.Handler[E: uses, P: panics] pub
 end t.Handler
 
 type t.Slot
-    handler: std.boxed.Box<dyn t.Handler<[io.console], never> + 'static>
+    handler: std.boxed.Box<dyn t.Handler<[io.console.out], never> + 'static>
 end t.Slot
 
 impl t.Handler<[], never> for t.Counter
@@ -24,7 +24,7 @@ fn t.main() -> () uses [alloc] panics never
     }))
 end t.main
 
-fn t.wrap[H: t.Handler<[io.console], never> + 'static](handler: H) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
+fn t.wrap[H: t.Handler<[io.console.out], never> + 'static](handler: H) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
     let b = boxed.Box.new(std.alloc.SYSTEM, handler)?
     Ok(t.Slot {
         handler: b.into_dyn()

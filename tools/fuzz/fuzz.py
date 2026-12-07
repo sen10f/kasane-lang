@@ -479,7 +479,7 @@ def gen_program(rng, pid):
     else:
         push = "core.mem.drop(s.push_i64(fuzz.target(%s)))" % main_args
     main_lines = [
-        "fn fuzz.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn fuzz.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut s = alloc.string.String.new(std.alloc.SYSTEM)",
         "    %s" % push,
     ]

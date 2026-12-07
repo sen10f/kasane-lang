@@ -74,7 +74,7 @@ where
 }
 
 const REG_URL: &str = "https://example.org/registry.git";
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
 const PKG_SRC: &str = "fn foo.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend foo.main\n";
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -449,7 +449,7 @@ end foo.f
     let pkg1 = make_pkg_src(&w, "pkg-100", "1.0.0", &format!("{}
 {}", PKG_SRC, f));
     publish(&pkg1, "1.0.0", &w);
-    let wide = "fn foo.f() -> u32 uses [io.console] panics may pub
+    let wide = "fn foo.f() -> u32 uses [io.console.out] panics may pub
     core.mem.drop(std.io.print_line(\"x\"))
     core.check.is_true(true)
     1u32

@@ -3,7 +3,7 @@ version = 2
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
+hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 unsafe_modules = []
 [[package.api]]

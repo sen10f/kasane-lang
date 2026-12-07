@@ -46,7 +46,7 @@ fn shared_capture_of_string_ref() {
 /// FnOnce の本体の `drop(g)` で外れる (呼んだ後に取り直せる)。呼ばれない閉包のガードはスコープの終わりで外れる。
 const GUARD_BODY: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, thread] panics never
+fn t.main() -> () uses [io.console.out, thread] panics never
     let g = t.S.lock()
     let c = fn() -> () capture [move g] {
         core.mem.drop(std.io.print_line("in c"))
@@ -68,7 +68,7 @@ end t.main
 /// Fn の閉包は呼んでもガードを持ち続け、別名へ移した閉包の `drop` で外れる。
 const GUARD_FN: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.main() -> () uses [io.console, suspend, thread] panics may
+fn t.main() -> () uses [alloc, io.console.out, state, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(fn() -> () capture [] {
             t.w()
@@ -78,7 +78,7 @@ fn t.main() -> () uses [io.console, suspend, thread] panics may
     })
 end t.main
 
-fn t.w() -> () uses [io.console, suspend, thread] panics may
+fn t.w() -> () uses [alloc, io.console.out, state, suspend] panics may
     let g = t.S.lock()
     let c = fn() -> () capture [move g] {
         core.mem.drop(std.io.print_line("fn c"))
@@ -96,7 +96,7 @@ fn t.w() -> () uses [io.console, suspend, thread] panics may
 end t.w
 "#;
 
-const STR_REF: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const STR_REF: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str("abc"))
     let ra = &s
@@ -131,7 +131,7 @@ fn closure_as_block_if_match_value_is_refused() {
     refused("vlc_match_val", MATCH_VAL, "m1\n", "match の腕の値になるクロージャ");
 }
 
-const BLOCK_VAL: &str = r#"fn t.main() -> () uses [io.console] panics never
+const BLOCK_VAL: &str = r#"fn t.main() -> () uses [io.console.out] panics never
     let c = {
         let n = 5u32
         fn() -> () capture [move n] {
@@ -144,7 +144,7 @@ const BLOCK_VAL: &str = r#"fn t.main() -> () uses [io.console] panics never
 end t.main
 "#;
 
-const IF_VAL: &str = r#"fn t.main() -> () uses [io.console] panics never
+const IF_VAL: &str = r#"fn t.main() -> () uses [io.console.out] panics never
     let k = 3u32
     let c = if k > 1u32 {
         fn() -> () capture [] {
@@ -159,7 +159,7 @@ const IF_VAL: &str = r#"fn t.main() -> () uses [io.console] panics never
 end t.main
 "#;
 
-const MATCH_VAL: &str = r#"fn t.main() -> () uses [io.console] panics never
+const MATCH_VAL: &str = r#"fn t.main() -> () uses [io.console.out] panics never
     let d = match 1u32 {
         1u32 => fn() -> () capture [] {
             core.mem.drop(std.io.print_line("m1"))

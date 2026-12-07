@@ -13,7 +13,7 @@ fn t.Node.drop(self: &mut t.Node) -> () uses [] panics never impls core.ops.Drop
     ()
 end t.Node.drop
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     let n0 = a.insert(t.Node {
         name: 0u32

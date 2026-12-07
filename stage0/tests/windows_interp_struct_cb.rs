@@ -201,7 +201,7 @@ fn gen_ksn() -> String {
     k.push_str("extern t.cb_s8(f: fn(t.S8) -> t.S8 uses [] panics never, s: t.S8) -> t.S8 link \"LIB:cb_s8\"\n");
     k.push_str("extern t.cb_s16(f: fn(t.S16) -> t.S16 uses [] panics never, s: t.S16) -> t.S16 link \"LIB:cb_s16\"\n");
     k.push_str("extern t.cb_s24(f: fn(t.S24) -> t.S24 uses [] panics never, s: t.S24) -> t.S24 link \"LIB:cb_s24\"\n");
-    k.push_str("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n");
+    k.push_str("fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n");
     k.push_str("    unsafe \"ffi\" \"struct by value on Win64\" {\n");
     k.push_str("        core.check.eq(t.size_s4(), 4.0f64)\n");
     k.push_str("        core.check.eq(t.size_s8(), 8.0f64)\n");

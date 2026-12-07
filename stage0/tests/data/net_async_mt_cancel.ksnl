@@ -1,6 +1,6 @@
 static t.COUNT: std.sync.Mutex<usize> = std.sync.Mutex.new(0usize) pub
 
-fn t.bump(i: usize) -> usize uses [thread] panics never
+fn t.bump(i: usize) -> usize uses [state] panics never
     let mut g = t.COUNT.lock()
     let r = g.get_mut()
     *r = r.wrapping_add(1usize)
@@ -8,7 +8,7 @@ fn t.bump(i: usize) -> usize uses [thread] panics never
     i
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, suspend, thread] panics may
     let r = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,

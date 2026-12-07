@@ -35,7 +35,7 @@ fn size_of_parity() {
     n: u64
 end t.Ev
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     let a8 = core.mem.size_of::<u8>()
     let a16 = core.mem.size_of::<u16>()

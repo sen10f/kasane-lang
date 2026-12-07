@@ -3,7 +3,7 @@ import shortener.http
 import shortener.router
 import shortener.wire
 
-fn shortener.server.respond(stream: &mut std.net.TcpStream, db: &mut shortener.store.Store) -> Result<(), shortener.error.Error> uses [alloc, io.fs, io.net] panics never pub
+fn shortener.server.respond(stream: &mut std.net.TcpStream, db: &mut shortener.store.Store) -> Result<(), shortener.error.Error> uses [alloc, io.fs.write] panics never pub
     let response = match wire.read_request(stream) {
         Ok(request) => router.route(db, &request)?
         Err(error.Error.BadRequest) => router.error_response(400u16, "bad request")?
@@ -14,14 +14,14 @@ fn shortener.server.respond(stream: &mut std.net.TcpStream, db: &mut shortener.s
     wire.write_all(stream, text.as_str().as_bytes())
 end shortener.server.respond
 
-fn shortener.server.serve(listener: &std.net.TcpListener, db: &mut shortener.store.Store, count: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs, io.net] panics never pub
+fn shortener.server.serve(listener: &std.net.TcpListener, db: &mut shortener.store.Store, count: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs.write] panics never pub
     for _i in core.iter.range(0usize, count) {
         shortener.server.serve_one(listener, db)?
     }
     Ok(count)
 end shortener.server.serve
 
-fn shortener.server.serve_one(listener: &std.net.TcpListener, db: &mut shortener.store.Store) -> Result<(), shortener.error.Error> uses [alloc, io.fs, io.net] panics never pub
+fn shortener.server.serve_one(listener: &std.net.TcpListener, db: &mut shortener.store.Store) -> Result<(), shortener.error.Error> uses [alloc, io.fs.write] panics never pub
     let handled = with mut stream = listener.accept()? close core.mem.drop(stream.close()) {
         shortener.server.respond(&mut stream, db)
     }

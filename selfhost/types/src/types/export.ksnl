@@ -4,7 +4,7 @@ type types.export.Out pub
     cx: types.chk.Ctx pub
 end types.export.Out
 
-fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs] panics never pub
+fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs.read] panics never pub
     let env = types.env.load(pkg, std_dir)?
     let mut ar = types.ty.new()?
     let mut cx = types.chk.new()?

@@ -2,7 +2,7 @@ fn t.div(a: i32, b: i32) -> i32 uses [] panics may
     a / b
 end t.div
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     std.io.print_line("start")?
     core.check.eq(t.div(-2_147_483_648i32, -1i32), 0i32)
     Ok(())

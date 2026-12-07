@@ -34,7 +34,7 @@ fn ref_destructure_mut_struct() {
 fn mut_self_ref_return_on_plain_local() {
     three_way("vlr_get_mut", include_str!("data/check_ok/shared_write_generic_ref_ok.ksnl"));
     // 返った参照を通した書き込みが元の局所に届く
-    let src = "type t.Cell\n    n: u64\nend t.Cell\n\nfn t.Cell.get_mut(self: &mut t.Cell) -> &mut u64 uses [] panics never\n    &mut self.n\nend t.Cell.get_mut\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let mut c = t.Cell {\n        n: 0u64\n    }\n    *c.get_mut() = 5u64\n    core.check.eq(c.n, 5u64)\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let src = "type t.Cell\n    n: u64\nend t.Cell\n\nfn t.Cell.get_mut(self: &mut t.Cell) -> &mut u64 uses [] panics never\n    &mut self.n\nend t.Cell.get_mut\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let mut c = t.Cell {\n        n: 0u64\n    }\n    *c.get_mut() = 5u64\n    core.check.eq(c.n, 5u64)\n    std.io.print_line(\"ok\")\nend t.main\n";
     assert_eq!(three_way("vlr_get_mut_write", src), "ok\n");
 }
 
@@ -57,7 +57,7 @@ fn t.Cell.get_mut(self: &mut t.Cell) -> &mut u64 uses [] panics never
     &mut self.n
 end t.Cell.get_mut
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut c = t.Cell {
         n: 0u64
     }
@@ -107,7 +107,7 @@ fn t.P.pk(self: &mut t.P) -> Option<&mut u32> uses [] panics never
     Some(&mut self.a)
 end t.P.pk
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     let mut p = t.P {
         a: 1u32
         q: t.Q {

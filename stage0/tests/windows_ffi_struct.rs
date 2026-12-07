@@ -236,14 +236,14 @@ fn gen_ksn(ts: &[S]) -> String {
     }
     for s in ts {
         let (n, l) = (s.name, s.name.to_lowercase());
-        writeln!(k, "extern t.make_{}(seed: i32) -> t.{} link \"LIB:make_{}\"\n", l, n, l).unwrap();
-        writeln!(k, "extern t.sum_{}(s: t.{}) -> f64 link \"LIB:sum_{}\"\n", l, n, l).unwrap();
-        writeln!(k, "extern t.echo_{}(s: t.{}) -> t.{} link \"LIB:echo_{}\"\n", l, n, n, l).unwrap();
-        writeln!(k, "extern t.cb_{}(f: fn(t.{}) -> t.{} uses [] panics never, s: t.{}) -> t.{} link \"LIB:cb_{}\"\n", l, n, n, n, n, l).unwrap();
-        writeln!(k, "extern t.bump_{}(p: *mut t.{}) -> () link \"LIB:bump_{}\"\n", l, n, l).unwrap();
-        writeln!(k, "extern t.spill_{}(a: i64, b: i64, s: t.{}, c: i64, d: f64) -> f64 link \"LIB:spill_{}\"\n", l, n, l).unwrap();
-        writeln!(k, "extern t.pair_{}(s: t.{}, a: i64, t: t.{}, b: f64) -> f64 link \"LIB:pair_{}\"\n", l, n, n, l).unwrap();
-        writeln!(k, "extern t.size_{}() -> f64 link \"LIB:size_{}\"\n", l, l).unwrap();
+        writeln!(k, "extern t.make_{}(seed: i32) -> t.{} uses [] panics never link \"LIB:make_{}\"\n", l, n, l).unwrap();
+        writeln!(k, "extern t.sum_{}(s: t.{}) -> f64 uses [] panics never link \"LIB:sum_{}\"\n", l, n, l).unwrap();
+        writeln!(k, "extern t.echo_{}(s: t.{}) -> t.{} uses [] panics never link \"LIB:echo_{}\"\n", l, n, n, l).unwrap();
+        writeln!(k, "extern t.cb_{}(f: fn(t.{}) -> t.{} uses [] panics never, s: t.{}) -> t.{} uses [] panics never link \"LIB:cb_{}\"\n", l, n, n, n, n, l).unwrap();
+        writeln!(k, "extern t.bump_{}(p: *mut t.{}) -> () uses [] panics never link \"LIB:bump_{}\"\n", l, n, l).unwrap();
+        writeln!(k, "extern t.spill_{}(a: i64, b: i64, s: t.{}, c: i64, d: f64) -> f64 uses [] panics never link \"LIB:spill_{}\"\n", l, n, l).unwrap();
+        writeln!(k, "extern t.pair_{}(s: t.{}, a: i64, t: t.{}, b: f64) -> f64 uses [] panics never link \"LIB:pair_{}\"\n", l, n, n, l).unwrap();
+        writeln!(k, "extern t.size_{}() -> f64 uses [] panics never link \"LIB:size_{}\"\n", l, l).unwrap();
         // コールバック: 欄すべてに 1 を足して返す。
         writeln!(k, "fn t.cbfn_{}(s: t.{}) -> t.{} uses [] panics never", l, n, n).unwrap();
         writeln!(k, "    let mut r = s").unwrap();
@@ -280,7 +280,7 @@ fn gen_ksn(ts: &[S]) -> String {
         k.push_str(&check_fields("m", &s.fields, 21, ""));
         writeln!(k, "end t.test_{}\n", l).unwrap();
     }
-    writeln!(k, "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may").unwrap();
+    writeln!(k, "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may").unwrap();
     for s in ts {
         writeln!(k, "    t.test_{}()", s.name.to_lowercase()).unwrap();
     }

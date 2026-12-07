@@ -77,7 +77,7 @@ fn lib_src(name: &str) -> String {
     format!("fn {n}.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend {n}.double\n", n = name)
 }
 
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 /// タグ付きの依存リポジトリ `name` を作る。`versions` の各版に 1 コミットずつ、タグ `v<版>` を打つ。
 /// 戻り値は (リポジトリの場所, url, 各版のコミット)。`kasane.toml` の版はタグと一致させる。

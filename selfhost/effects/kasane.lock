@@ -3,7 +3,7 @@ version = 2
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
+hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 unsafe_modules = []
 [[package.api]]
@@ -630,7 +630,7 @@ sig = "fn parse.ty.ty(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> use
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
+hash = "sha256:4a5b5f491b18bd38c125b28206162b78c6df2607f76dad090a4fcb80ce4509ac"
 deps = ["parse"]
 unsafe_modules = []
 [[package.api]]
@@ -934,7 +934,7 @@ sig = "fn resolve.walk.verdict(r: resolve.scope.Res, mode: usize) -> usize uses 
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:d12d1881bb8232e6d6f8be5bb7009dee1c1bb6793cc6e22a8da49ec9b350c374"
+hash = "sha256:16d989141ae57ceca64f2de9b260002449291d44c737d38d21adc70c589c0ec3"
 deps = ["parse", "resolve"]
 unsafe_modules = []
 [[package.api]]

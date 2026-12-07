@@ -11,7 +11,7 @@ fn assert_native_release(name: &str, src: &str) {
 }
 
 const SHOW: &str = r#"
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
@@ -22,7 +22,7 @@ end t.p_u64
 #[test]
 fn native_string_replace_matches_interpreter() {
     let src = format!(
-        r#"fn t.rep(text: &str, from: &str, to: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.rep(text: &str, from: &str, to: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match alloc.string.String.replace(std.alloc.SYSTEM, text, from, to) {{
         Ok(r) => std.io.print_line(r.as_str())?
         Err(_e) => std.io.print_line("err")?
@@ -30,7 +30,7 @@ fn native_string_replace_matches_interpreter() {
     Ok(())
 end t.rep
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.rep("a\r\nb\r\n", "\r\n", "\n")?
     t.rep("aaa", "aa", "b")?
     t.rep("aaaa", "aa", "")?
@@ -55,7 +55,7 @@ end t.main
 #[test]
 fn native_local_chars_iterator_and_char_patterns_match_interpreter() {
     let src = format!(
-        r#"fn t.digits(body: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.digits(body: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut it = body.chars()
     let mut int_part = 0u64
     let mut frac = 0u64
@@ -82,7 +82,7 @@ fn native_local_chars_iterator_and_char_patterns_match_interpreter() {
     Ok(())
 end t.digits
 
-fn t.codes(s: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.codes(s: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut it = s.chars()
     let mut n = 0u64
     let mut sum = 0u64
@@ -100,7 +100,7 @@ fn t.codes(s: &str) -> Result<(), std.io.Error> uses [alloc, io.console] panics 
     Ok(())
 end t.codes
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.codes("")?
     t.codes("abc")?
     t.codes("é")?
@@ -145,7 +145,7 @@ fn t.build(text: &str) -> Result<usize, alloc.alloc.AllocError> uses [alloc] pan
     Ok(rows.len())
 end t.build
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match t.build("a,b\nc,d\n\n") {{
         Ok(n) => t.p_u64(u64.from_usize(n))?
         Err(_e) => std.io.print_line("err")?
@@ -166,7 +166,7 @@ end t.main
 #[test]
 fn native_checked_neg_matches_interpreter() {
     let src = format!(
-        r#"fn t.show(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.show(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match v {{
         Some(x) => {{
             let mut s = alloc.string.String.new(std.alloc.SYSTEM)
@@ -178,7 +178,7 @@ fn native_checked_neg_matches_interpreter() {
     Ok(())
 end t.show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match core.num.i8.MIN.checked_neg() {{
         Some(_) => std.io.print_line("i8 some")?
         None => std.io.print_line("i8 none")?
@@ -213,12 +213,12 @@ end t.main
 #[test]
 fn native_fully_qualified_numeric_slice_and_char_calls_match_interpreter() {
     let src = format!(
-        r#"fn t.bits(x: f64) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.bits(x: f64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.p_u64(x.to_bits())?
     Ok(())
 end t.bits
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.bits(core.num.f64.sin(0.5f64))?
     t.bits(core.num.f64.cos(0.5f64))?
     t.bits(core.num.f64.exp(1.0f64))?
