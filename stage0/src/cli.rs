@@ -4981,6 +4981,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             }
             match given.get(&pkg.name) {
                 Some(t) if *t != token => refused.push(format!("{}: the token {} does not match the current diff of the root [scope] (it changed or the token is wrong)", pkg.name, t)),
+                Some(_) if accept_flag && g4 && !by_root => refused.push(format!("{}: G4 is on (/etc/ksn/policy.toml has approvals = \"root\"), so the root [scope] widening counts only when a person approves it as root: `sudo ksn approve {}@{}`", pkg.name, pkg.name, token)),
                 Some(_) if accept_flag => scope_write = Some(now_scope_v.clone()),
                 None if accept_flag => refused.push(format!("{}: the root [scope] widened, so it needs the token of its current diff", pkg.name)),
                 _ => {}

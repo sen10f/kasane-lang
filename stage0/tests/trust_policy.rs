@@ -102,7 +102,7 @@ impl Drop for Work {
 const ROOT_TOML: &str = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
 const MAIN: &str = "fn a.main() -> () uses [io.console.out] panics never\n    core.mem.drop(dep.raw.pid())\n    core.mem.drop(std.io.print_line(\"hi\"))\nend a.main\n";
 const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nmodules = [\"dep.raw\"]\n\n[dependencies]\n";
-const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"\n\nfn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
 
 /// 根 `a` と、自分の `[unsafe] modules` で extern を呼ぶ依存 `dep` (全権の面 unsafe・link を持つ)。根に `[trusted]` は無い。
 fn setup(name: &str) -> Work {
@@ -281,6 +281,9 @@ fn g4_gated_approval_needs_root_approve() {
 #[test]
 fn g4_widening_written_by_hand_is_stopped_and_writable_record_is_ignored() {
     let w = approved("g4_hand");
+    // L3: 依存の要承認の葉は根の [allow] の行の分だけ (広げる葉は範囲の無い env.args にする)。
+    let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &toml.replacen("\n[dependencies]", "\n[allow]\ndep = [\"env.args\", \"io.console.out\"]\n\n[dependencies]", 1));
     w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out] panics never pub
     core.mem.drop(std.io.print_line(\"x\"))
 end dep.say
@@ -293,7 +296,7 @@ end dep.say
     // G4 を外した間に、効果の広がりと面の変化をトークンで承認する (AI も打てる。本体より広い uses の E4025 はここでは見ない)。
     w.set_policy("effects = []
 ");
-    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [io.console.out, io.fs.read] panics never pub
+    w.put("dep/src/dep.ksnl", "fn dep.say() -> () uses [env.args, io.console.out] panics never pub
     core.mem.drop(std.io.print_line(\"x\"))
 end dep.say
 ");
@@ -331,8 +334,9 @@ fn g4_dependency_added_after_the_baseline_needs_a_record() {
     let say = |uses: &str| format!("fn dep2.say() -> () uses [{}] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\nend dep2.say\n", uses);
     w.put("dep2/kasane.toml", "[package]\nname = \"dep2\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
     w.put("dep2/kasane.lock", "version = 1\n");
-    w.put("dep2/src/dep2.ksnl", &say("io.console"));
+    w.put("dep2/src/dep2.ksnl", &say("io.console.out"));
     let toml = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    let toml = toml.replacen("\n[dependencies]", "\n[allow]\ndep2 = [\"env.args\", \"io.console.out\"]\n\n[dependencies]", 1);
     w.put("a/kasane.toml", &toml.replace("dep = { path = \"../dep\" }", "dep = { path = \"../dep\" }\ndep2 = { path = \"../dep2\" }"));
     // G4 の下では初めての依存も `sudo ksn approve` のトークンで記録する (update は記録しない)。
     let _ = w.ksn(&["update"]);
@@ -349,7 +353,7 @@ fn g4_dependency_added_after_the_baseline_needs_a_record() {
     assert_eq!(rc, 0, "{}", out);
     // G4 を外した間に広がりをトークンで lock に書く (AI も打てる)。有効に戻すと記録からの広がりとして止まる。
     w.set_policy("effects = []\n");
-    w.put("dep2/src/dep2.ksnl", &say("io.console, io.fs"));
+    w.put("dep2/src/dep2.ksnl", &say("env.args, io.console.out"));
     let _ = first::update(&|a: &[&str]| w.ksn(a));
     let d = w.ksn(&["lock", "--diff"]);
     let tok = lock_token::token(&String::from_utf8_lossy(&d.stdout), "dep2").unwrap();
@@ -450,7 +454,7 @@ fn diff_is_colored_on_a_terminal_only() {
     assert!(colored.contains("\u{1b}[32m+    unsafe \"pid\" \"call ") && colored.contains("\\u{001B}[32m\"\u{1b}[22;27m {\u{1b}[0m"), "{}", colored);
     assert!(colored.contains("\u{1b}[36m@@") && colored.contains("\u{1b}[1;31m[E9063]\u{1b}[0m"), "{}", colored);
     // 色の無い行 (文脈の行) には色の符号を付けない。
-    assert!(colored.contains("\n     extern dep.raw.getpid() -> i32 link \"c:getpid\"\n"), "{}", colored);
+    assert!(colored.contains("\n     extern dep.raw.getpid() -> i32 uses [] panics never link \"c:getpid\"\n"), "{}", colored);
     let strip = |s: &str| {
         let mut it = s.split('\u{1b}');
         let mut o = it.next().unwrap().to_string();
@@ -495,11 +499,11 @@ fn capability_summary_says_what_the_change_adds() {
     let (out, _) = w.out(&["lock", "--diff"]);
     assert!(out.contains("uses of C functions (calls and references): dep.raw.getpid 1 -> 2") && out.contains("=> no new C function"), "{}", out);
     let uid = more.replace("        dep.raw.getpid()\n    }", "        core.mem.drop(dep.raw.getuid())\n        dep.raw.getpid()\n    }")
-        + "\nextern dep.raw.getuid() -> i32 link \"c:getuid\"\n";
+        + "\nextern dep.raw.getuid() -> i32 uses [] panics never link \"c:getuid\"\n";
     w.put("dep/src/dep/raw.ksnl", &uid);
     let _ = first::update(&|a: &[&str]| w.ksn(a));
     let (out, _) = w.out(&["lock", "--diff"]);
-    assert!(out.contains("C functions (extern): added `extern dep.raw.getuid() -> i32 link \"c:getuid\"`"), "{}", out);
+    assert!(out.contains("C functions (extern): added `extern dep.raw.getuid() -> i32 uses [] panics never link \"c:getuid\"`"), "{}", out);
     assert!(out.contains("dep.raw.getuid 0 -> 1") && out.contains("=> NEW: C function dep.raw.getuid, first use of dep.raw.getuid"), "{}", out);
     let _ = fs::remove_dir_all(w.dir.join("cache/surfaces"));
     let (out, _) = w.out(&["lock", "--diff"]);
