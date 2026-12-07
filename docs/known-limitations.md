@@ -115,4 +115,4 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - GPU の装置は同時に 1 つだけです (使っている間の 2 つ目の `Gpu.create` は `Err`)。
 - 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
 - 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
-- 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。
+- 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。グリフの覆い・位置と四角のつなぎ目の直しの後、`ui/golden/linux-llvmpipe/text.png` は作り直していません (直す前の誤った絵のままです)。Noto Sans CJK のある環境で `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` を回して作り直す必要があります。

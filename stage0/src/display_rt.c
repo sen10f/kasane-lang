@@ -604,7 +604,7 @@ static const WGPUFlags WGPUColorWriteMask_All = 0xF;
 #define WGPULoadOp_Load 0x00000001u
 #define WGPULoadOp_Clear 0x00000002u
 #define WGPUMipmapFilterMode_Linear 0x00000002u
-#define WGPUPrimitiveTopology_TriangleStrip 0x00000005u
+#define WGPUPrimitiveTopology_TriangleList 0x00000004u
 #define WGPUSamplerBindingType_Filtering 0x00000002u
 #define WGPUStoreOp_Store 0x00000001u
 #define WGPUTextureDimension_2D 0x00000002u
@@ -984,6 +984,8 @@ typedef struct {
     WGPURenderPipeline rect_pipe;
     WGPURenderPipeline glyph_pipe;
     int32_t width, height;
+    WGPUColor clear;   /* begin の背景色 */
+    int pending_clear; /* begin の後、まだ背景で塗っていない */
 } DisplayGpu;
 
 static DisplayGpu g_gpu;
@@ -1183,7 +1185,7 @@ static const char *fs_glyph_wgsl =
     "fn fs_main(@builtin(position) frag_pos : vec4<f32>,\n"
     "           @location(0) uv : vec2<f32>,\n"
     "           @location(1) color : vec4<f32>) -> @location(0) vec4<f32> {\n"
-    "  let a = textureSample(atlas_texture, atlas_sampler, uv).a;\n"
+    "  let a = textureSample(atlas_texture, atlas_sampler, uv).r;\n"
     "  return vec4<f32>(color.rgb, color.a * a);\n"
     "}\n";
 
@@ -1236,7 +1238,7 @@ static WGPURenderPipeline make_pipeline(WGPUDevice dev, const char *vs_src, cons
     fs.targets = &target;
 
     WGPUPrimitiveState prim = {0};
-    prim.topology = WGPUPrimitiveTopology_TriangleStrip;
+    prim.topology = WGPUPrimitiveTopology_TriangleList;
 
     WGPUMultisampleState ms = {.count = 1, .mask = 0xFFFFFFFF};
 
@@ -1261,12 +1263,13 @@ static WGPURenderPipeline make_pipeline(WGPUDevice dev, const char *vs_src, cons
 }
 
 /* 論理 px (左上原点, Y 下方向) → NDC (-1..1, Y 上方向)。 */
-static void to_ndc(int32_t w, int32_t h, float x, float y, float sx, float sy, float *out_x, float *out_y) {
+static void to_ndc(int32_t w, int32_t h, float x, float y, float *out_x, float *out_y) {
     *out_x = (2.0f * x / (float)w) - 1.0f;
-    *out_x += (2.0f * sx / (float)w);
     *out_y = 1.0f - (2.0f * y / (float)h);
-    *out_y -= (2.0f * sy / (float)h);
 }
+
+/* 四角の 4 隅 (左上, 左下, 右上, 右下 の順) を TriangleList の 2 枚の三角形の 6 頂点に並べる順。 */
+static const int QUAD_ORDER[6] = {0, 1, 2, 2, 1, 3};
 
 static WGPUTexture make_offscreen(int32_t w, int32_t h) {
     WGPUTextureDescriptor tex_desc = {0};
@@ -1415,14 +1418,13 @@ int32_t ksn_rt_display_gpu_resize(void *dev, int32_t w, int32_t h) {
     return 0;
 }
 
-/* 1 フレームを始める。背景は draw_rects が (0.1, 0.1, 0.1, 1) で塗る (色の引数は今は使わない)。成功で 0。 */
+/* 1 フレームを始める。begin の後の最初の draw_rects / draw_glyphs が、先に描画先を色 (r, g, b, a) で塗る。成功で 0。 */
 int32_t ksn_rt_display_gpu_begin(void *dev, float r, float g, float b, float a) {
     DISPLAY_LOCK();
-    (void)r;
-    (void)g;
-    (void)b;
-    (void)a;
-    return (g_gpu_ready && dev == &g_gpu) ? 0 : 1;
+    if (!g_gpu_ready || dev != &g_gpu) return 1;
+    g_gpu.clear = (WGPUColor){.r = r, .g = g, .b = b, .a = a};
+    g_gpu.pending_clear = 1;
+    return 0;
 }
 
 static WGPUTextureView offscreen_view(void) {
@@ -1436,8 +1438,9 @@ static WGPUTextureView offscreen_view(void) {
     });
 }
 
-/* 4 頂点 × n 個の頂点列 vb を、管路 pipe で描画先に描く。clear なら先に背景で塗る。 */
-static void draw_strips(float *vb, size_t vbuf_size, size_t n, WGPURenderPipeline pipe, int clear) {
+/* 6 頂点 × n 個の頂点列 vb (TriangleList) を、管路 pipe で描画先に描く。begin の後の最初の描画なら先に背景で塗る。 */
+static void draw_quads(float *vb, size_t vbuf_size, size_t n, WGPURenderPipeline pipe) {
+    int clear = g_gpu.pending_clear;
     WGPUBuffer vb_handle = upload_vertices(vb, vbuf_size);
     if (!vb_handle) return;
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(g_gpu.device, NULL);
@@ -1447,7 +1450,7 @@ static void draw_strips(float *vb, size_t vbuf_size, size_t n, WGPURenderPipelin
     att.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
     att.loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load;
     att.storeOp = WGPUStoreOp_Store;
-    att.clearValue = clear ? (WGPUColor){.r = 0.1, .g = 0.1, .b = 0.1, .a = 1.0} : (WGPUColor){0};
+    att.clearValue = clear ? g_gpu.clear : (WGPUColor){0};
 
     WGPURenderPassDescriptor rp_desc = {0};
     rp_desc.colorAttachmentCount = 1;
@@ -1455,11 +1458,11 @@ static void draw_strips(float *vb, size_t vbuf_size, size_t n, WGPURenderPipelin
 
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder, &rp_desc);
     wgpuRenderPassEncoderSetPipeline(pass, pipe);
-    if (!clear) wgpuRenderPassEncoderSetBindGroup(pass, 0, g_gpu.bind_group, 0, NULL);
+    if (pipe == g_gpu.glyph_pipe) wgpuRenderPassEncoderSetBindGroup(pass, 0, g_gpu.bind_group, 0, NULL);
     wgpuRenderPassEncoderSetViewport(pass, 0.0f, 0.0f, (float)g_gpu.width, (float)g_gpu.height, 0.0f, 1.0f);
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)g_gpu.width, (uint32_t)g_gpu.height);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, vb_handle, 0, vbuf_size);
-    wgpuRenderPassEncoderDraw(pass, (uint32_t)(n * 4), 1, 0, 0);
+    wgpuRenderPassEncoderDraw(pass, (uint32_t)(n * 6), 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
 
@@ -1469,38 +1472,39 @@ static void draw_strips(float *vb, size_t vbuf_size, size_t n, WGPURenderPipelin
     wgpuCommandEncoderRelease(encoder);
     wgpuBufferRelease(vb_handle);
     wgpuTextureViewRelease(att.view);
+    g_gpu.pending_clear = 0;
 }
 
-/* 角丸四角を n 枚描く。描画先を背景で塗ってから描く (呼ぶたびに塗り直す。ui と同じ)。 */
+/* 角丸四角を n 枚描く。前に描いたものの上に重ねる (begin の後の最初の描画なら先に背景で塗る)。 */
 void ksn_rt_display_gpu_draw_rects(void *dev, const ksn_display_Rect *rects, size_t n) {
     DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !rects || n == 0) return;
-    /* 1 四角 = 4 頂点 (TriangleStrip)、11 float/頂点: 位置 (x, y)、範囲 (rmin_x, rmin_y, rmax_x, rmax_y)、radius、RGBA。
+    /* 1 四角 = 6 頂点 (TriangleList の 2 枚)、11 float/頂点: 位置 (x, y)、範囲 (rmin_x, rmin_y, rmax_x, rmax_y)、radius、RGBA。
        断片シェーダーは frag_pos.xy (画素の空間) と範囲を比べるので、範囲と半径は画素で渡す。 */
-    size_t vbuf_size = n * 4 * 11 * 4;
+    size_t vbuf_size = n * 6 * 11 * 4;
     float *vb = (float *)malloc(vbuf_size);
     if (!vb) return;
     size_t vi = 0;
     for (size_t i = 0; i < n; i++) {
         const ksn_display_Rect *rc = &rects[i];
         float x0, y0;
-        to_ndc(g_gpu.width, g_gpu.height, rc->x, rc->y, 0.0f, 0.0f, &x0, &y0);
+        to_ndc(g_gpu.width, g_gpu.height, rc->x, rc->y, &x0, &y0);
         float nx = (2.0f * rc->w / (float)g_gpu.width);
         float ny = (2.0f * rc->h / (float)g_gpu.height);
         float rmin_x = rc->x, rmin_y = rc->y;
         float rmax_x = rc->x + rc->w, rmax_y = rc->y + rc->h;
         float r_px = rc->r;
-        /* TriangleStrip: 左上, 左下, 右上, 右下。 */
+        /* 左上, 左下, 右上, 右下。 */
         float v[4][11] = {
-            {x0, y0 - ny, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
             {x0, y0, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
-            {x0 + nx, y0 - ny, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
+            {x0, y0 - ny, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
             {x0 + nx, y0, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
+            {x0 + nx, y0 - ny, rmin_x, rmin_y, rmax_x, rmax_y, r_px, rc->cr, rc->cg, rc->cb, rc->ca},
         };
-        for (int k = 0; k < 4; k++)
-            for (int j = 0; j < 11; j++) vb[vi++] = v[k][j];
+        for (int k = 0; k < 6; k++)
+            for (int j = 0; j < 11; j++) vb[vi++] = v[QUAD_ORDER[k]][j];
     }
-    draw_strips(vb, vbuf_size, n, g_gpu.rect_pipe, 1);
+    draw_quads(vb, vbuf_size, n, g_gpu.rect_pipe);
     free(vb);
 }
 
@@ -1521,31 +1525,31 @@ void ksn_rt_display_gpu_atlas_upload(void *dev, int32_t w, int32_t h, const uint
     wgpuQueueWriteTexture(g_gpu.queue, &dst, pixels, (size_t)w * (size_t)h, &layout, &size);
 }
 
-/* グリフを n 枚描く (atlas_upload の後)。前に描いたものの上に重ねる。 */
+/* グリフを n 枚描く (atlas_upload の後)。前に描いたものの上に重ねる (begin の後の最初の描画なら先に背景で塗る)。 */
 void ksn_rt_display_gpu_draw_glyphs(void *dev, const ksn_display_GlyphQuad *quads, size_t n) {
     DISPLAY_LOCK();
     if (!g_gpu_ready || dev != &g_gpu || !quads || n == 0) return;
-    size_t vbuf_size = n * 4 * 10 * 4;
+    size_t vbuf_size = n * 6 * 10 * 4;
     float *vb = (float *)malloc(vbuf_size);
     if (!vb) return;
     size_t vi = 0;
     for (size_t i = 0; i < n; i++) {
         const ksn_display_GlyphQuad *q = &quads[i];
         float x0, y0;
-        to_ndc(g_gpu.width, g_gpu.height, q->x, q->y, q->w, q->h, &x0, &y0);
+        to_ndc(g_gpu.width, g_gpu.height, q->x, q->y, &x0, &y0);
         float nx = (2.0f * q->w / (float)g_gpu.width);
         float ny = (2.0f * q->h / (float)g_gpu.height);
-        /* TriangleStrip: 左上, 左下, 右上, 右下。UV はアトラス (Y 下方向)。 */
+        /* 左上, 左下, 右上, 右下。UV はアトラス (Y 下方向)。 */
         float vs[4][10] = {
             {x0, y0, q->u0, q->v0, q->u1, q->v1, q->cr, q->cg, q->cb, q->ca},
             {x0, y0 - ny, q->u0, q->v1, q->u1, q->v1, q->cr, q->cg, q->cb, q->ca},
             {x0 + nx, y0, q->u1, q->v0, q->u1, q->v1, q->cr, q->cg, q->cb, q->ca},
             {x0 + nx, y0 - ny, q->u1, q->v1, q->u1, q->v1, q->cr, q->cg, q->cb, q->ca},
         };
-        for (int k = 0; k < 4; k++)
-            for (int j = 0; j < 10; j++) vb[vi++] = vs[k][j];
+        for (int k = 0; k < 6; k++)
+            for (int j = 0; j < 10; j++) vb[vi++] = vs[QUAD_ORDER[k]][j];
     }
-    draw_strips(vb, vbuf_size, n, g_gpu.glyph_pipe, 0);
+    draw_quads(vb, vbuf_size, n, g_gpu.glyph_pipe);
     free(vb);
 }
 
@@ -1667,9 +1671,28 @@ typedef struct FtFaceRec {
     short underline_position;
     short underline_thickness;
     FtGlyphSlotRec *glyph;
+    struct FtSizeRec *size;
 } FtFaceRec;
+/* FT_SizeRec と FT_Size_Metrics (大きさに合わせた 26.6 の値)。 */
+typedef struct FtSizeMetrics {
+    unsigned short x_ppem;
+    unsigned short y_ppem;
+    long x_scale;
+    long y_scale;
+    long ascender;
+    long descender;
+    long height;
+    long max_advance;
+} FtSizeMetrics;
+typedef struct FtSizeRec {
+    void *face;
+    FtGeneric generic;
+    FtSizeMetrics metrics;
+} FtSizeRec;
 _Static_assert(sizeof(long) != 8 || offsetof(FtFaceRec, height) == 142, "FT_FaceRec.height");
 _Static_assert(sizeof(long) != 8 || offsetof(FtFaceRec, glyph) == 152, "FT_FaceRec.glyph");
+_Static_assert(sizeof(long) != 8 || offsetof(FtFaceRec, size) == 160, "FT_FaceRec.size");
+_Static_assert(sizeof(long) != 8 || offsetof(FtSizeRec, metrics) + offsetof(FtSizeMetrics, height) == 64, "FT_SizeRec.metrics.height");
 _Static_assert(sizeof(long) != 8 || offsetof(FtGlyphSlotRec, bitmap) == 152, "FT_GlyphSlotRec.bitmap");
 _Static_assert(sizeof(long) != 8 || offsetof(FtGlyphSlotRec, bitmap_left) == 192, "FT_GlyphSlotRec.bitmap_left");
 #define FT_LOAD_RENDER (1L << 2)
@@ -1845,12 +1868,12 @@ int32_t ksn_rt_display_text_raster(const uint8_t *font_path, size_t font_len, fl
     return 0;
 }
 
-/* 行の高さ (面の height を 64 で割ったもの。ui の今の値)。フォントが読めなければ size_px。 */
+/* 行の高さ (size_px に合わせた FT_Size_Metrics の height。26.6 なので 64 で割る)。フォントが読めなければ size_px。 */
 float ksn_rt_display_text_line_height(const uint8_t *font_path, size_t font_len, float size_px, uint32_t face_index) {
     DISPLAY_LOCK();
     FontEntry *f = load_font(font_path, font_len, size_px, face_index);
     if (!f) return size_px;
-    return (float)f->face->height / 64.0f;
+    return (float)f->face->size->metrics.height / 64.0f;
 }
 
 #else /* Linux 以外: 窓・GPU・文字はまだ無い。作る関数は失敗を返す (png_write だけは上で使える)。 */
