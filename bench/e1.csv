@@ -27,6 +27,11 @@ date,tag,run,lang,model,tasks,pass1,pass4,canon1,answers1,diag_per_task,codes1,p
 20261207-183101,e1-1b-all,1,kasane,inkling-2-small,23,23,23,12,23,0.0,,672879,52922,48856,,"b2,d3,divlit,c2diag,noweaken,rn,constsize",,,,0/3
 20261207-190016,e1-1b-off,2,kasane,nemotron-3.5-lightning-30b-a3b,26,8,21,4,23,1.5,E4004:8 E2024:8 E0002:5 E2020:4 E2044:3 E2023:2 E1101:2 E3030:2 E3003:2 E2021:1 E1021:1 E1108:1,1449217,808458,798400,,,,,,0/6
 20261207-221318,e1-1b-off,2,kasane,inkling-2-small,23,21,23,13,23,0.087,E1020:1 E1021:1,725450,45151,40550,,,,,,0/3
+20261207-223940,e1-1b-c2,2,kasane,nemotron-3.5-lightning-30b-a3b,26,11,20,11,24,1.5,E4004:9 E2024:8 E0059:6 E2025:3 E2023:3 E3001:2 E4003:2 E0002:2 E1021:1 E2020:1 E0056:1 E2036:1,1520323,829728,817741,,"divlit,c2diag",,,,0/6
+20261207-230755,e1-1b-all,2,kasane,nemotron-3.5-lightning-30b-a3b,26,6,20,6,25,1.692,E2024:8 E0059:7 E4004:7 E0002:5 E2020:4 E2023:4 E1020:3 E4003:2 E2025:1 E3001:1 E2036:1 E4001:1,1788518,922457,906637,,"b2,d3,divlit,c2diag,noweaken,rn,constsize",,,,1/6
+20261207-232901,e1-1b-off,3,kasane,nemotron-3.5-lightning-30b-a3b,26,12,23,8,25,0.962,E4004:11 E0059:3 E4003:3 E1021:2 E0002:2 E1020:1 E2023:1 E1101:1 E2036:1,1344725,708761,696884,,,,,,0/6
+20261207-235000,e1-1b-c2,3,kasane,nemotron-3.5-lightning-30b-a3b,26,10,19,5,24,1.154,E4004:9 E0002:5 E2020:5 E0059:3 E2023:2 E0042:2 E1021:1 E1108:1 E1101:1 E2036:1,1575103,800815,785679,,"divlit,c2diag",,,,0/6
+20261208-002059,e1-1b-all,3,kasane,nemotron-3.5-lightning-30b-a3b,26,9,21,10,26,1.962,E4004:16 E2020:5 E4001:4 E1021:3 E0002:3 E2024:2 E2023:2 E4003:2 E3030:2 E2044:2 E2052:2 E2027:2 E0059:1 E3001:1 E0042:1 E1101:1 E2036:1 E3003:1,1549927,809125,797801,,"b2,d3,divlit,c2diag,noweaken,rn,constsize",,,,3/6
 20261207-222917,e1-1a-rescore-off,1,kasane,inkling-2-small,24,24,,12,24,0.0,,,,,20261206-181358-full-e1-1a-inkling-2-small-r1.json,,,,,0/4
 20261207-222923,e1-1a-rescore-off,2,kasane,inkling-2-small,24,22,,14,24,0.042,E1108:1,,,,20261206-202049-full-e1-1a-inkling-2-small-r2.json,,,,,0/4
 20261207-222927,e1-1a-rescore-off,3,kasane,inkling-2-small,22,21,,11,22,0.045,E1021:1,,,,20261206-231649-full-e1-1a-inkling-2-small-r3.json,,,,,0/2
