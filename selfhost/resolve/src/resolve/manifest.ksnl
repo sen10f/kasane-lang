@@ -36,7 +36,7 @@ fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub
     }
 end resolve.manifest.quoted
 
-fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs] panics never pub
+fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs.read] panics never pub
     let path = resolve.manifest.join(dir, "kasane.toml")?
     let bytes = resolve.load.read_bytes(path.as_str())?
     let text = match core.str.from_utf8(bytes.as_slice()) {

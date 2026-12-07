@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> usize capture [] {
         let mut total = 0usize
         for i in core.iter.range(0usize, 200usize) {

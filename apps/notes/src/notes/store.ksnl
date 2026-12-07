@@ -8,7 +8,7 @@ type notes.store.Store pub
     notes: std.vec.Vec<notes.note.Note>
 end notes.store.Store
 
-fn notes.store.Store.add(self: &mut notes.store.Store, memo: notes.note.Note) -> Result<i64, notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.store.Store.add(self: &mut notes.store.Store, memo: notes.note.Note) -> Result<i64, notes.error.Error> uses [alloc, io.fs.write] panics never pub
     let id = self.next_id()?
     let mut n = memo
     n.id = id
@@ -42,7 +42,7 @@ fn notes.store.Store.len(self: &notes.store.Store) -> usize uses [] panics never
     self.notes.len()
 end notes.store.Store.len
 
-fn notes.store.Store.load(dir: &str) -> Result<notes.store.Store, notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.store.Store.load(dir: &str) -> Result<notes.store.Store, notes.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never pub
     match std.fs.create_dir_all(dir) {
         Ok(_u) => {
         }
@@ -109,7 +109,7 @@ fn notes.store.Store.path(self: &notes.store.Store) -> &str uses [] panics never
     self.dir.as_str()
 end notes.store.Store.path
 
-fn notes.store.Store.remove(self: &mut notes.store.Store, id: i64) -> Result<(), notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.store.Store.remove(self: &mut notes.store.Store, id: i64) -> Result<(), notes.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = notes.store.index_of(self, id)?
     core.mem.drop(self.notes.remove(index))
     let path = notes.store.note_path(self.dir.as_str(), id)?
@@ -117,7 +117,7 @@ fn notes.store.Store.remove(self: &mut notes.store.Store, id: i64) -> Result<(),
     Ok(())
 end notes.store.Store.remove
 
-fn notes.store.Store.save_note(self: &notes.store.Store, n: &notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.store.Store.save_note(self: &notes.store.Store, n: &notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.fs.write] panics never pub
     let path = notes.store.note_path(self.dir.as_str(), n.id)?
     let text = notes.store.note_to_json(n)?
     std.fs.write_atomic(path.as_str(), text.as_bytes())?
@@ -159,7 +159,7 @@ fn notes.store.Store.search_ids(self: &notes.store.Store, q: &str) -> Result<std
     Ok(out)
 end notes.store.Store.search_ids
 
-fn notes.store.Store.set(self: &mut notes.store.Store, id: i64, u: notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.fs] panics never pub
+fn notes.store.Store.set(self: &mut notes.store.Store, id: i64, u: notes.note.Note) -> Result<(), notes.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = notes.store.index_of(self, id)?
     {
         let n = match self.get_at(index) {
@@ -283,7 +283,7 @@ fn notes.store.note_to_json(n: &notes.note.Note) -> Result<std.string.String, al
     Ok(out)
 end notes.store.note_to_json
 
-fn notes.store.read_text(path: &str) -> Result<std.string.String, notes.error.Error> uses [alloc, io.fs] panics never
+fn notes.store.read_text(path: &str) -> Result<std.string.String, notes.error.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -293,7 +293,7 @@ fn notes.store.read_text(path: &str) -> Result<std.string.String, notes.error.Er
     Ok(text)
 end notes.store.read_text
 
-fn notes.store.remove_dir_all(path: &str) -> Result<(), notes.error.Error> uses [alloc, io.fs] panics never stack 256
+fn notes.store.remove_dir_all(path: &str) -> Result<(), notes.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never stack 256
     if !std.fs.exists(path) {
         return Ok(())
     }
@@ -322,7 +322,7 @@ fn notes.store.string_copy(s: &std.string.String) -> Result<std.string.String, a
     std.string.String.from_str(s.as_str())
 end notes.store.string_copy
 
-fn notes.store.test_reset_dir() -> Result<(), notes.error.Error> uses [alloc, io.fs] panics never
+fn notes.store.test_reset_dir() -> Result<(), notes.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never
     notes.store.remove_dir_all(notes.store.TEST_DIR)?
     std.fs.create_dir_all(notes.store.TEST_DIR)?
     Ok(())

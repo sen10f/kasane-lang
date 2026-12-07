@@ -1,7 +1,7 @@
 import wiki.markdown
 import wiki.store
 
-fn wiki.link.backlinks_for(page_store: &mut wiki.store.PageStore, name: &str) -> Result<std.vec.Vec<std.string.String>, wiki.error.Error> uses [alloc, io.fs] panics never pub
+fn wiki.link.backlinks_for(page_store: &mut wiki.store.PageStore, name: &str) -> Result<std.vec.Vec<std.string.String>, wiki.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut out = std.vec.Vec.new()
     let pages = page_store.list_pages()?
     let mut i = 0usize

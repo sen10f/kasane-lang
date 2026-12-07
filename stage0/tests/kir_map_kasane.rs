@@ -122,7 +122,7 @@ fn t.Store.count(self: &t.Store, key: &str) -> u32 uses [alloc] panics never pub
     }
 end t.Store.count
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = t.Store.new()
     let words = ["a", "b", "a", "c", "a"]
     let mut i = 0usize
@@ -152,7 +152,7 @@ end t.main
 fn get_mut_writes_back_and_iteration_keeps_insertion_order() {
     let out = same(
         "order",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut k = 0u32
     while k < 12u32 {
@@ -201,7 +201,7 @@ end t.main
 fn btreemap_of_integers_insert_get_remove_runs_natively() {
     let out = same(
         "btree",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     let mut k = 0u32
     while k < 20u32 {

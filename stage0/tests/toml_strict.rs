@@ -55,7 +55,7 @@ fn check_codes(t: &Tmp) -> (i32, Vec<String>) {
 
 #[test]
 fn entry_must_be_a_string() {
-    let t = Tmp::new_raw("entrytype", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("entrytype", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(t.0.join("kasane.toml"), TOML.replace("entry = \"t.main\"", "entry = 123")).unwrap();
     let (rc, cs) = check_codes(&t);
     assert_eq!(rc, 1);
@@ -64,7 +64,7 @@ fn entry_must_be_a_string() {
 
 #[test]
 fn lock_unknown_keys_are_rejected() {
-    let t = Tmp::new_raw("lockkey1", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("lockkey1", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     // 最上位の知らないキー。
     fs::write(t.0.join("kasane.lock"), "version = 1\nextra = 2\n").unwrap();
     let (rc, cs) = check_codes(&t);
@@ -110,7 +110,7 @@ fn lock_hash_of_path_deps_is_checked() {
 
 #[test]
 fn lexical_rules_match_ksnl() {
-    let t = Tmp::new_raw("lockbom", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("lockbom", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     // BOM (E0004)。
     let mut toml = String::from("\u{feff}");
     toml.push_str(TOML);
@@ -148,14 +148,14 @@ fn deviations_are_rejected_by_check() {
         TOML.trim_end_matches('\n').to_string(),
     ];
     for (i, toml) in tomls.iter().enumerate() {
-        let t = Tmp::new_raw(&format!("deviate{}", i), "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+        let t = Tmp::new_raw(&format!("deviate{}", i), "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
         fs::write(t.0.join("kasane.toml"), toml).unwrap();
         let (rc, cs) = check_codes(&t);
         assert_eq!(rc, 1, "{}", toml);
         assert!(cs.iter().any(|c| c == "E0020"), "{}: {:?}", toml, cs);
     }
     // 点付きキー (全部が点付きなら意味は同じなので、E0020 で正規形に直させる)。
-    let t = Tmp::new_raw("deviatedot", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("deviatedot", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(
         t.0.join("kasane.toml"),
         "package.name = \"t\"\npackage.version = \"0.1.0\"\npackage.edition = 1\npackage.entry = \"t.main\"\n",
@@ -198,7 +198,7 @@ fn fmt_normalizes_and_is_idempotent() {
 #[test]
 fn fmt_preserves_comments() {
     let toml = "# the package\n[package]\nname = \"t\" # main\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
-    let t = Tmp::new_raw("fmtcomment", "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
+    let t = Tmp::new_raw("fmtcomment", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")\nend t.main\n");
     fs::write(t.0.join("kasane.toml"), toml).unwrap();
     let o = run(&["fmt"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -218,7 +218,9 @@ fn update_writes_canonical_lock() {
     let lock = fs::read_to_string(t.0.join("kasane.lock")).unwrap();
     // L2: path 依存も hash と api の記録を持つ (正規形かは check の E0020 で見る)。
     let head = DEP_LOCK.replace("../lib", &dep_rel()).replace("deps = []\n", "hash = \"sha256:");
-    assert!(lock.starts_with(&head) && lock.contains("\ndeps = []\ntrusted = {}\n"), "{}", lock);
+    // L5: 版の行の後に前提 (ksn・stdlib・effect_table) が入る。
+    let (ver, rest) = head.split_once('\n').unwrap();
+    assert!(lock.starts_with(ver) && lock.contains("\neffect_table = 2\n") && lock.contains(rest) && lock.contains("\ndeps = []\ntrusted = {}\n"), "{}", lock);
     let (rc, cs) = check_codes(&t);
     assert_eq!(rc, 0, "{:?}", cs);
 }

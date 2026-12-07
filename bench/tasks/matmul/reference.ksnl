@@ -4,7 +4,7 @@ type bench.Matrix pub
     data: std.vec.Vec<i32>
 end bench.Matrix
 
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut da = std.vec.Vec.new()
     match da.push(1i32) {
         Ok(_) => ()

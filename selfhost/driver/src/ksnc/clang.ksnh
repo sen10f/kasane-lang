@@ -1,5 +1,5 @@
 // 引数 i 番目 (無ければ空)。
-fn ksnc.clang.at(i: usize) -> &'static str uses [env] panics never pub
+fn ksnc.clang.at(i: usize) -> &'static str uses [env.args] panics never pub
     ksnc.tool.env_or_arg(i)
 end ksnc.clang.at
 
@@ -9,7 +9,7 @@ fn ksnc.clang.new_list() -> std.vec.Vec<&'static str> uses [] panics never pub
 end ksnc.clang.new_list
 
 // ksn が渡した引数を読み、clang の引数を組み直して実行する。
-fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics never pub
+fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars, io.console.err, io.fs.read, io.fs.write, process.spawn] panics never pub
     let root = ksnc.tool.env_or("KSNC_ROOT")
     if root == "" {
         ksnc.tool.say_err("ksnc: KSNC_ROOT がない (ksnc build が付ける)\n")?

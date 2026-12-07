@@ -17,7 +17,7 @@ test bench.Inventory.test_add_existing_keeps_price
             qty: 0u32
             price: 100u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     let fin: Result<(), bench.InvError> = Ok(())
     fin
@@ -101,7 +101,7 @@ test bench.Inventory.test_remove_present_and_missing
             qty: 3u32
             price: 120u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     core.check.eq(inv.count(), 0usize)
     core.check.eq(inv.remove("pen"), Err(bench.InvError.NotFound))
@@ -120,7 +120,7 @@ test bench.Inventory.test_restock
             qty: 0u32
             price: 100u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     inv.restock("pen", 1u32)?
     match inv.take("pen", 1u32) {
@@ -128,7 +128,7 @@ test bench.Inventory.test_restock
             qty: 0u32
             price: 100u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     let fin: Result<(), bench.InvError> = Ok(())
     fin
@@ -158,14 +158,14 @@ test bench.Inventory.test_take_normal
             qty: 6u32
             price: 100u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     match inv.take("pen", 6u32) {
         Ok(item) => core.check.eq(item, bench.Item {
             qty: 0u32
             price: 100u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     let fin: Result<(), bench.InvError> = Ok(())
     fin
@@ -188,7 +188,7 @@ test bench.Inventory.test_take_zero_from_empty_stock
             qty: 0u32
             price: 500u32
         })
-        Err(_e) => core.check.eq(0usize, 1usize)
+        Err(_) => core.check.eq(0usize, 1usize)
     }
     core.check.eq(inv.take("pen", 1u32), Err(bench.InvError.Insufficient(1u32)))
     let fin: Result<(), bench.InvError> = Ok(())

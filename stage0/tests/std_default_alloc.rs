@@ -13,7 +13,7 @@ use common::*;
 // `run` とネイティブの出力が一致する。
 #[test]
 fn std_default_alloc_short_names_run_agree_with_native() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v: std.vec.Vec<u8> = std.vec.Vec.new()
     match v.push(1u8) {
         Ok(()) => ()
@@ -55,7 +55,7 @@ end t.main
 // fmt --check / check が通る。
 #[test]
 fn fmt_rewrites_alloc_long_form_to_short() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     match v.push(1u8) {
         Ok(()) => ()
@@ -81,7 +81,7 @@ end t.main
 // E0020 (整形の誤り) になる。
 #[test]
 fn long_form_alloc_type_reports_e0020() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     std.io.print_line("vec ok")?
     Ok(())
@@ -193,7 +193,7 @@ fn e2001_alloc_ctor_missing_allocator_hint_and_fix() {
 /// 短縮型名は文字列・ハッシュマップなど他の確保器付き型でも型検査を通る。
 #[test]
 fn short_names_of_other_alloc_types_are_accepted() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m: std.collections.HashMap<u8, u8> = std.collections.HashMap.new()
     match m.insert(1u8, 2u8) {
         Ok(_old) => ()

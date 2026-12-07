@@ -5,7 +5,7 @@ use common::*;
 use std::io::Read;
 use std::process::{Command, Stdio};
 
-const ARGS_SRC: &str = r#"fn t.main() -> () uses [alloc, env, io.console] panics may
+const ARGS_SRC: &str = r#"fn t.main() -> () uses [alloc, env.args, io.console.out] panics may
     let mut i = 0usize
     while i < std.env.arg_count() {
         if let Some(a) = std.env.arg(i) {
@@ -29,7 +29,7 @@ fn engine_flag_after_double_dash_reaches_the_program() {
 
 #[test]
 fn sigterm_keeps_piped_stdout_lines() {
-    let src = r#"fn t.main() -> () uses [alloc, io.console, thread, time] panics may
+    let src = r#"fn t.main() -> () uses [io.console.out, time.mono] panics may
     std.io.print_line("started").unwrap()
     std.thread.sleep(30000u64)
 end t.main

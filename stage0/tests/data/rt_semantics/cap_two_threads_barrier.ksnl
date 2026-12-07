@@ -1,6 +1,6 @@
 static t.READY: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
 
-fn t.wait_both() -> () uses [] panics never
+fn t.wait_both() -> () uses [state] panics never
     core.mem.drop(t.READY.fetch_add(1u64, core.sync.Ordering.SeqCst))
     loop {
         if t.READY.load(core.sync.Ordering.SeqCst) >= 2u64 {
@@ -9,7 +9,7 @@ fn t.wait_both() -> () uses [] panics never
     }
 end t.wait_both
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     std.io.print_line("start")?
     let a = std.thread.spawn(
         std.alloc.SYSTEM,

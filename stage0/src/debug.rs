@@ -674,9 +674,12 @@ impl Interp {
         if d.uses.is_empty() { Ok(()) } else { self.const_fail(&d.name) }
     }
 
+    /// 組み込みのメソッド (本体の無い定義) を呼ぶ所の検査。本体のある同じ名前のメソッド (`t.A.len`) は型で解決した
+    /// 呼び出し (`call_def`) の側で見るので、ここでは数えない (段 2a の EF4 で Atomic の操作が `state` を持ち、
+    /// 無関係な利用者のメソッドの効果で `"abcd".len()` が拒まれていた)。
     pub(crate) fn const_guard_method(&mut self, name: &str) -> Result<(), Ctl> {
         match self.p.method_idx.get(name) {
-            Some(c) if c.iter().all(|&i| self.p.defs[i].uses.is_empty()) => Ok(()),
+            Some(c) if c.iter().filter(|&&i| self.p.defs[i].body.is_none()).all(|&i| self.p.defs[i].uses.is_empty()) => Ok(()),
             Some(_) => self.const_fail(&format!(".{}()", name)),
             None => Ok(()),
         }

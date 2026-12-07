@@ -1,4 +1,4 @@
-fn t.main() -> () uses [alloc, env, io.console] panics may
+fn t.main() -> () uses [alloc, env.args, io.console.out] panics may
     let n = match std.env.arg(0usize) {
         Some(s) => usize.parse(s).unwrap_or(0usize)
         None => 1000usize

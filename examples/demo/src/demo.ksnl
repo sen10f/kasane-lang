@@ -17,7 +17,7 @@ fn demo.fib(n: u32) -> u32 uses [] panics never stack 4096 pub
     demo.fib(n.wrapping_sub(1u32)).wrapping_add(demo.fib(n.wrapping_sub(2u32)))
 end demo.fib
 
-fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut c = demo.Counter {
         count: 0u32
     }

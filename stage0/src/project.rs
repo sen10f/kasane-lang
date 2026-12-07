@@ -581,9 +581,11 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
             }
         }
     }
+    // L2: `[allow]`・`[scope]` の形 (葉の意味と上限は根の検査 allow_scope::check)。
+    crate::allow_scope::validate(m, &mut errs);
     if let Some(t) = m.as_table() {
         for k in t.keys() {
-            if !["package", "dependencies", "unsafe", "native", "trusted"].contains(&k.as_str()) {
+            if !["package", "dependencies", "unsafe", "native", "trusted", "allow", "scope"].contains(&k.as_str()) {
                 errs.push(e("E9007", format!("unknown table {}", k)));
             }
         }
@@ -1298,12 +1300,67 @@ pub const LOCK_VERSION: i64 = 4;
 pub fn lock_upgrade_error(v: &toml::Value) -> Option<(String, String)> {
     let ver = v.get("version").and_then(|x| x.as_integer())?;
     let has = v.get("package").and_then(|p| p.as_array()).is_some_and(|a| !a.is_empty());
+    // L5: 版 4 の lock の前提 (ksn の版・標準ライブラリの hash・葉の表の版) が今と違うか、記録の鍵が欠けていれば E9048 (信頼の変換の決定 15、Q19)。
+    if ver == LOCK_VERSION && has {
+        let diff: Vec<String> = lock_premises()
+            .iter()
+            .filter(|(k, now)| v.get(*k) != Some(now))
+            .map(|(k, now)| format!("{} {} (this ksn: {})", k, v.get(*k).map_or("missing".to_string(), |x| x.to_string()), now))
+            .collect();
+        let missing: Vec<String> = v
+            .get("package")
+            .and_then(|p| p.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let m = crate::lockapi::recs_missing(e);
+                (!m.is_empty()).then(|| format!("{} has no {}", e.get("name").and_then(|n| n.as_str()).unwrap_or("?"), m.join(", ")))
+            })
+            .collect();
+        if !diff.is_empty() || !missing.is_empty() {
+            return Some(("E9048".to_string(), format!(
+                "kasane.lock was written for other premises ({}); run `ksn lock --upgrade`: when the dependencies are unchanged it rewrites the premises and the records without a token, otherwise a person reviews `ksn lock --diff` and accepts each changed dependency with the token it prints. The root kasane.toml needs its [trusted] and [allow] rows first, which `ksn fix` does not write",
+                diff.into_iter().chain(missing).collect::<Vec<_>>().join("; ")
+            )));
+        }
+    }
     ((1..LOCK_VERSION).contains(&ver) && has).then(|| {
         ("E9048".to_string(), format!(
             "kasane.lock is version {}, but this ksn checks and writes version {} (the unsafe module names moved into `trusted = {{ unsafe = {{ modules = [..] }} }}` of each [[package]]); run `ksn lock --upgrade`: it rewrites the recorded api, unsafe modules and native libraries as version {} without accepting anything new, and a dependency without a record then stops until a person reviews `ksn lock --diff` and accepts it. A dependency that uses unsafe or native code also needs its row under [trusted] in the root kasane.toml, which `ksn fix` does not write",
             ver, LOCK_VERSION, LOCK_VERSION
         ))
     })
+}
+
+/// L5: 標準ライブラリの hash (読み込む `.sig`・`.ksnl`・`.ksnh` の相対パスと中身、パスの順)。lock の最上位の `stdlib`。
+/// shortcut: 使った部分でなく標準ライブラリ全体の hash。標準ライブラリのどこかを変えると全 lock が E9048 になる (Q19 の代価)。
+pub fn stdlib_hash() -> String {
+    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    H.get_or_init(|| {
+        let dir = stdlib_dir();
+        let mut files = vec![];
+        walk_files(&dir, &["sig", "ksnl", "ksnh"], &mut files);
+        let mut rel: Vec<(String, PathBuf)> = files.into_iter().map(|p| (p.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default(), p)).collect();
+        rel.sort();
+        let mut h = Sha256::new();
+        for (r, p) in rel {
+            h.update(r.as_bytes());
+            h.update([0u8]);
+            h.update(fs::read(&p).unwrap_or_default());
+            h.update([0u8]);
+        }
+        format!("sha256:{}", h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>())
+    })
+    .clone()
+}
+
+/// L5: lock の最上位の前提 (`ksn`・`stdlib`・`effect_table`) の今の値。
+pub fn lock_premises() -> [(&'static str, toml::Value); 3] {
+    [
+        ("ksn", toml::Value::String(env!("CARGO_PKG_VERSION").into())),
+        ("stdlib", toml::Value::String(stdlib_hash())),
+        ("effect_table", toml::Value::Integer(crate::effects::EFFECT_TABLE_VERSION as i64)),
+    ]
 }
 
 /// `root` の `kasane.lock` に `lock_upgrade_error` を当てる (読めなければ `None`。形の誤りは verify_lock が出す)。
@@ -1321,6 +1378,8 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
         return errs;
     }
     if !lock.exists() {
+        // L5: 依存の無いパッケージも、lock を消して根の `[scope]` の広がりの門を越えない (lock が無ければ範囲は空と比べる)。
+        errs.extend(scope_gate(pkg, None));
         return errs;
     }
     let bad = |m: String| ("E9021".to_string(), format!("kasane.toml and kasane.lock disagree: {}; run `ksn update`", m));
@@ -1431,12 +1490,33 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
                         &crate::lockapi::unsafe_of(dp),
                         &old_nat,
                         &crate::lockapi::native_of(dp),
+                        crate::lockapi::recorded_source(e).is_some_and(|h| try_package_hash(&dp.root).is_ok_and(|a| a == h)),
                     ));
                 }
             }
         }
     }
+    errs.extend(scope_gate(pkg, v.get("scope")));
     errs
+}
+
+/// L5: 根の `[scope]` と lock の写し (`old`) の比べ。広がりは門 (根の名前のトークン)、狭まりは知らせ (`ksn lock --upgrade` が書く)。
+fn scope_gate(pkg: &Package, old: Option<&toml::Value>) -> Option<(String, String)> {
+    let now = crate::allow_scope::scope_of(&pkg.manifest);
+    let (wider, narrower) = crate::allow_scope::scope_diff(&crate::allow_scope::scope_of_lock(old), &now);
+    if !wider.is_empty() {
+        Some(("E9060".into(), format!("the root [scope] widened since kasane.lock: {}; a person reviews `ksn lock --diff`, then accepts it with the token that prints: `ksn lock --accept {}@<token>`", wider.join("; "), pkg.name)))
+    } else if !narrower.is_empty() {
+        Some(("note".into(), format!("the root [scope] narrowed since kasane.lock: {} (not gated; `ksn lock --upgrade` records it)", narrower.join("; "))))
+    } else {
+        None
+    }
+}
+
+/// L4: lock の比べ方の知らせ (性質の葉の追加と、ソースが同じままの狭まり。門に掛けず `ksn lock --upgrade` が書き直す)。
+/// verify_lock の `note` の行で、check_lock は誤りにしない。
+pub fn lock_notes(pkg: &Package, deps: &[Package]) -> Vec<String> {
+    verify_lock(pkg, deps).into_iter().filter(|(c, _)| c == "note").map(|(_, m)| format!("note: {}", m)).collect()
 }
 
 /// `file` が標準ライブラリのファイルか。ディスクの `spec/stdlib` だけでなく、実行体に埋め込んだ標準ライブラリを

@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "kvlib"
@@ -6,6 +9,10 @@ source = "path+../kvlib"
 hash = "sha256:e47602ca660383c2415e8b0090c863d1507c9a3d4637cc9d20688a3f5da2f7fa"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = [] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "kvlib.lookup.count"
 sig = "fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub"

@@ -1,12 +1,12 @@
 type t.H
-    f: fn() -> () uses [io.console] panics never
+    f: fn() -> () uses [io.console.out] panics never
 end t.H
 
 fn t.boom() -> () uses [] panics may
     core.panic.panic("b")
 end t.boom
 
-fn t.eff() -> () uses [io.console] panics never
+fn t.eff() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("x"))
 end t.eff
 

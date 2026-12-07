@@ -1,4 +1,4 @@
-fn vecstr.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn vecstr.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = std.vec.Vec.new()
     let s = std.string.String.from_str("hello")
     match s {

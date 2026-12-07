@@ -1,4 +1,4 @@
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     match std.fs.create("rsrc.txt") {
         Ok(f) => {
             let mut g = f
@@ -23,7 +23,7 @@ fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] pani
     Ok(())
 end bench.main
 
-fn bench.resource(path: &str) -> Result<usize, std.io.Error> uses [alloc, io.fs] panics may
+fn bench.resource(path: &str) -> Result<usize, std.io.Error> uses [alloc, io.fs.read] panics may
     let n = with mut f = std.fs.open(path)? close core.mem.drop(f.close()) {
         let mut buf = std.vec.Vec.new()
         match std.fs.read_to_end(&mut f, &mut buf) {

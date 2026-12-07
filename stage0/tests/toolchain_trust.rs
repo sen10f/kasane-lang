@@ -68,7 +68,7 @@ fn t.call(x: Option<i128>) -> u32 uses [] panics never
     }
 end t.call
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.call(None), 3u32)
     std.io.print_line(\"x\")
 end t.main

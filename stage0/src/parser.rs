@@ -469,7 +469,13 @@ impl Parser {
                 while self.is_op(".") {
                     self.i += 1;
                     nm.push('.');
-                    nm.push_str(&self.name_tok()?);
+                    // 効果の葉 `io.console.in` の最後の区切りはキーワード `in` (段 2a の EF4)。
+                    if self.is_kw("in") {
+                        self.i += 1;
+                        nm.push_str("in");
+                    } else {
+                        nm.push_str(&self.name_tok()?);
+                    }
                 }
                 out.push(V::S(nm));
                 if !self.accept_op(",") {

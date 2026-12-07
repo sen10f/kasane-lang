@@ -52,7 +52,7 @@ fn tree_vs_vm(name: &str, src: &str, native: bool) -> (Option<i32>, String) {
 
 #[test]
 fn place_pointers_cast_and_add_agree() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = [1i32, 2i32, 3i32]
     unsafe "ptr" "place pointers" {
         let n: *mut i32 = core.ptr.null_mut::<i32>()
@@ -75,7 +75,7 @@ end t.main
 fn null_and_out_of_pin_accesses_panic_like_the_tree_walker() {
     let wrap = |body: &str| {
         format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let mut x = 1i32\n    let mut a = [1i32, 2i32, 3i32]\n    core.mem.drop(std.io.print_line(\"start\"))\n    unsafe \"ptr\" \"bad\" {{\n        {}\n    }}\n    core.check.eq(x + a[0usize], 2i32)\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let mut x = 1i32\n    let mut a = [1i32, 2i32, 3i32]\n    core.mem.drop(std.io.print_line(\"start\"))\n    unsafe \"ptr\" \"bad\" {{\n        {}\n    }}\n    core.check.eq(x + a[0usize], 2i32)\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
             body
         )
     };
@@ -102,7 +102,7 @@ fn null_and_out_of_pin_accesses_panic_like_the_tree_walker() {
 fn ambiguous_pins_and_retyping_casts_fall_back_to_the_tree_walker() {
     let main = |body: &str| {
         format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = [1i32, 2i32, 3i32, 4i32]
     unsafe \"ptr\" \"s\" {{
 {}
@@ -120,7 +120,7 @@ end t.main
     }
 end t.pin
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = [1i32, 2i32, 3i32, 4i32]
     let p0 = t.pin(&mut a[0usize])
     let p1 = t.pin(&mut a[1usize])
@@ -180,9 +180,9 @@ end t.main
 /// せず、内部エラー (終了コード 3) で止まる。木走査は値ごとの写しなので通る。
 #[test]
 fn overlapping_pins_with_extern_stop_the_vm_loudly() {
-    let src = r#"extern t.labs(x: i64) -> i64 link "c:labs"
+    let src = r#"extern t.labs(x: i64) -> i64 uses [] panics never link "c:labs"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = [1i32, 2i32, 3i32, 4i32]
     unsafe "ptr" "s" {
         core.check.eq(t.labs(-3i64), 3i64)

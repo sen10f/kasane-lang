@@ -5,7 +5,7 @@ enum t.E derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end t.E
 
-fn t.main() -> Result<(), t.E> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), t.E> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     let h: alloc.arena.Handle<&'static str> = a.insert(t.GREET)?
     match a.get(h) {

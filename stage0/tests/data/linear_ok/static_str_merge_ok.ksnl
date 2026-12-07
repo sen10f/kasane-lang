@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, state, thread] panics may
     let a = match std.env.arg(0usize) {
         Some(t) => t
         None => "none"

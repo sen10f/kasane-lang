@@ -764,6 +764,9 @@ pub enum FsK {
     ReadDir,
     /// `open_dir(path)`: ディレクトリを読み取りで開く。結果は `Result<std.fs.Dir, std.io.Error>`。ディレクトリでなければ ENOTDIR。
     OpenDir,
+    /// `open_write_dir(path)`: 書きの Dir (`std.fs.WriteDir`) を開く。記述子と実行は `OpenDir` と同じで、効果の葉だけが違う
+    /// (読みの Dir は io.fs.read、書きの Dir は io.fs.write。細分化 3 章)。結果は `Result<std.fs.WriteDir, std.io.Error>`。
+    OpenWriteDir,
     /// `open_beneath(dir, rel)`: `dir` (記述子 i32) の下だけを開く。`..`・絶対・どの symlink も拒む。結果は `Result<std.fs.File, std.io.Error>`。
     OpenBeneath,
     /// `create_beneath(dir, rel)`: 書きの Dir (`std.fs.WriteDir`) の下だけに作る (あれば切り詰める)。規則は `OpenBeneath` と同じ。結果は `Result<std.fs.File, std.io.Error>`。
@@ -788,6 +791,7 @@ impl FsK {
             FsK::Stat => "stat",
             FsK::ReadDir => "read_dir",
             FsK::OpenDir => "open_dir",
+            FsK::OpenWriteDir => "open_write_dir",
             FsK::OpenBeneath => "open_beneath",
             FsK::CreateBeneath => "create_beneath",
             FsK::AppendBeneath => "append_beneath",
@@ -798,7 +802,7 @@ impl FsK {
     pub fn arity(self) -> usize {
         match self {
             FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
-            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::CreateTemp => 1,
+            FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::CreateTemp => 1,
             FsK::ReadDir => 3,
         }
     }
@@ -811,7 +815,7 @@ impl FsK {
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 12] = [
+    pub const ALL: [FsK; 13] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -819,6 +823,7 @@ impl FsK {
         FsK::Stat,
         FsK::ReadDir,
         FsK::OpenDir,
+        FsK::OpenWriteDir,
         FsK::OpenBeneath,
         FsK::CreateBeneath,
         FsK::AppendBeneath,
@@ -1301,6 +1306,10 @@ pub struct Module {
     /// 総称の pub の関数の宣言 (効果変数つきの署名。本体は持たない。信頼の変換 2.2 の 7、段 2a の EF12)。FQN の順。
     /// 文面では `decl` の行と、その下にインスタンスごとの `inst` の行。
     pub decls: Vec<Decl>,
+    /// 根の kasane.toml の `[scope]` の正規形 (葉, 項目。段 2b の L2b。下ろしが根の manifest から作る定数で、段 2 の直後の
+    /// 範囲の照合 (R1〜R5) も同じ置き場を使う)。env.vars の前置き `{ prefix = "P" }` は `=P` (名前に `=` は書けない)。
+    /// 文面では `scope <葉> <項目の JSON の配列>` の行。
+    pub scope: Vec<(String, Vec<String>)>,
 }
 
 /// 総称の pub の関数の宣言。`uses` は具体名と効果変数を整列して持ち (中断 `suspend` があれば `alloc` も。`intern_sig` と同じ)、
@@ -1459,6 +1468,7 @@ impl Module {
             depth: self.depth,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
+            scope: self.scope.clone(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
                 .decls
@@ -1904,6 +1914,9 @@ pub fn print_module(m: &Module) -> String {
     }
     for k in &m.gen {
         s.push_str(&format!("gen {}\n", k));
+    }
+    for (leaf, items) in &m.scope {
+        s.push_str(&format!("scope {} {}\n", leaf, serde_json::to_string(items).unwrap_or_default()));
     }
     if !m.aggs.is_empty() {
         s.push('\n');
@@ -2583,6 +2596,14 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         gen.push(k.to_string());
         it.next();
     }
+    // 根の `[scope]` (`scope <葉> <JSON の配列>`。L2b)。
+    let mut scope: Vec<(String, Vec<String>)> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("scope ") else { break };
+        let (leaf, items) = r.split_once(' ').ok_or_else(|| perr(n, "scope の行が scope <葉> <配列> の形でない"))?;
+        scope.push((leaf.to_string(), serde_json::from_str(items).map_err(|_| perr(n, "scope の項目が文字列の JSON の配列でない"))?));
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2758,7 +2779,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs, decls })
+    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -2877,6 +2898,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
     // 生成の補助 (表の鍵と `origin = rt` の組) の本体の効果は、自分の宣言ではなく注釈の和と照らす ((ii))。
     let gen_self = m.is_gen(f);
     let fu: HashSet<&str> = if gen_self { notes.0.clone() } else { f.uses.iter().map(|s| s.as_str()).collect() };
+    // 呼び出しの uses は版の包含 (`covers_v`) で照らす (版 2 では io.* の葉と process.spawn が io.handle を覆う。検査器と同じ)。
+    let fu_v: Vec<String> = fu.iter().map(|s| s.to_string()).collect();
+    let covered = |u: &str| fu.contains(u) || crate::effects::covers(&fu_v, u);
     let f_may = if gen_self { notes.1 } else { f.may_panic };
     let check_target = |t: &Target| -> Result<(), String> {
         let b = f.blocks.get(t.0).ok_or_else(|| format!("{}: 移動先 b{} がない", f.key, t.0))?;
@@ -3436,7 +3460,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let ok = match kind {
                             FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
                             FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
@@ -3615,7 +3639,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);
-                        if let Some(u) = g.uses.iter().find(|u| !fu.contains(u.as_str())) {
+                        if let Some(u) = g.uses.iter().find(|u| !covered(u.as_str())) {
                             if !gen && !uses_premise && !f.key.starts_with(STATIC_FN) {
                                 return Err(format!("{} の uses {} が呼び出し元にない", callee, u));
                             }
@@ -3631,7 +3655,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if sig.may && !f.may_panic {
                             return Err("panics never の関数が panics may の関数値を呼ぶ".into());
                         }
-                        if let Some(u) = sig.uses.iter().find(|u| !fu.contains(u.as_str())) {
+                        if let Some(u) = sig.uses.iter().find(|u| !covered(u.as_str())) {
                             return Err(format!("関数値の uses {} が呼び出し元にない", u));
                         }
                     }
@@ -3943,7 +3967,6 @@ mod tests {
             (Op::NetRead { sock: 0, buf: 0, len: 0 }, "io.handle", Some("io.net.connect")),
             (Op::NetWrite { sock: 0, buf: 0, len: 0 }, "io.handle", None),
             (Op::NetFlush { sock: 0 }, "io.handle", None),
-            (Op::NetClose { sock: 0 }, "io.handle", None),
             (Op::NetLocalPort { sock: 0 }, "io.handle", None),
             (ns(NetK::Resolve), "io.net.connect", None),
             (ns(NetK::UdpSendTo), "io.net.connect", None),
@@ -3963,13 +3986,13 @@ mod tests {
             (fs(FsK::Stat), "io.fs.read", None),
             (fs(FsK::ReadDir), "io.fs.read", None),
             (fs(FsK::OpenDir), "io.fs.read", None),
+            (fs(FsK::OpenWriteDir), "io.fs.write", None),
             (fs(FsK::OpenBeneath), "io.handle", Some("io.fs.read")),
             (fs(FsK::CreateBeneath), "io.handle", Some("io.fs.write")),
             (fs(FsK::AppendBeneath), "io.handle", None),
             (fs(FsK::FStat), "io.handle", None),
             (Op::FsRead { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.fs.read")),
             (Op::FsWrite { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.console.err")),
-            (Op::FsClose { fd: 0 }, "io.handle", None),
             (Op::FsFlush { fd: 0 }, "io.handle", None),
             (Op::FsSync { fd: 0 }, "io.handle", None),
             (pf(ProcFn::New), "alloc", None),
@@ -4001,6 +4024,8 @@ mod tests {
         }
         // 効果を求めない命令は版 2 でも行が無い。
         assert!(op_rule(&Op::HeapFree(0), 2).is_none());
+        // close は葉を持たない (細分化 3 章の表)。
+        assert!(op_rule(&Op::NetClose { sock: 0 }, 2).is_none() && op_rule(&Op::FsClose { fd: 0 }, 2).is_none());
         assert!(op_rule(&Op::Abort, 2).is_none());
         // 版 1 の列は前の判定のまま (名前の完全一致。親の io では通さない)。
         let (need, msg) = op_rule(&Op::FsOpen { path: 0 }, 1).unwrap();
@@ -4042,11 +4067,15 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] };
+        // L2b: 根の `[scope]` の行も往復する (env.vars の前置きは `=P`)。
+        let scope = vec![("env.vars".to_string(), vec!["HOME".to_string(), "=MY APP_".to_string()]), ("io.fs.read".to_string(), vec!["./data".to_string()])];
+        let m = Module { funcs: vec![f], scope, ..Default::default() };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
+        assert!(text.contains("scope env.vars [\"HOME\",\"=MY APP_\"]\n"), "{}", text);
         let back = parse_module(&text).expect("parse");
         assert_eq!(back.funcs[0].blocks, m.funcs[0].blocks);
+        assert_eq!(back.scope, m.scope);
         assert!(verify_module(&back).is_empty(), "{:?}", verify_module(&back));
         // panics never の関数に panic は検査で落ちる
         let mut never = back.clone();
@@ -4375,7 +4404,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
+        Module { funcs: vec![f], aggs: vec![p, s], ..Default::default() }
     }
 
     #[test]
@@ -4521,7 +4550,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
+        Module { funcs: vec![f], ..Default::default() }
     }
 
     #[test]
@@ -4614,7 +4643,8 @@ end t.bad
 
     #[test]
     fn write_reads_back_and_needs_io_console() {
-        // `write fd, data` は読み直せ、`uses [io.console]` の関数だけが持てる (設計_KIR.md 12.2)。
+        // `write fd, data` は読み直せ、取っ手の操作 (io.handle。io.console.* などの io の葉が覆う) を持つ関数だけが持てる
+        // (設計_KIR.md 12.2、段 2a の EF4 で版 2)。
         let src = |uses: &str| {
             format!(
                 "kir 1
@@ -4635,11 +4665,11 @@ end t.w
 "
             )
         };
-        let m = parse_module(&src("io.console")).expect("読める");
+        let m = parse_module(&src("io.console.out")).expect("読める");
         assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
-        assert_eq!(print_module(&m), src("io.console"));
+        assert_eq!(print_module(&m), src("io.console.out"));
         let bad = verify_module(&parse_module(&src("")).expect("読める"));
-        assert!(bad.iter().any(|(_, msg)| msg.contains("write は uses [io.console]")), "{:?}", bad);
+        assert!(bad.iter().any(|(_, msg)| msg.contains("は uses [io.handle] の関数だけ")), "{:?}", bad);
     }
 
     /// 段 2a の EF12: 総称の pub の関数の宣言 (`decl`) とインスタンスの実引数 (`inst`) は読み直せ、各インスタンスは宣言に実引数を

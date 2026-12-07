@@ -12,7 +12,7 @@ fn t.Grid.mark(self: &mut t.Grid, i: usize) -> bool uses [] panics never
     }
 end t.Grid.mark
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut g = t.Grid {
         alive: [false; 64]
     }

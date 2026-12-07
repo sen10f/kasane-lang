@@ -5,7 +5,7 @@ import shortener.server
 import shortener.store
 import shortener.wire
 
-fn shortener.pool.accept_all(listener: &std.net.TcpListener, jobs: &std.sync.Sender<std.net.TcpStream>, count: usize) -> Result<usize, shortener.error.Error> uses [io.net, thread] panics never
+fn shortener.pool.accept_all(listener: &std.net.TcpListener, jobs: &std.sync.Sender<std.net.TcpStream>, count: usize) -> Result<usize, shortener.error.Error> uses [io.handle, state] panics never
     let mut accepted = 0usize
     while count == 0usize || accepted < count {
         let stream = listener.accept()?
@@ -19,7 +19,7 @@ fn shortener.pool.accept_all(listener: &std.net.TcpListener, jobs: &std.sync.Sen
     Ok(accepted)
 end shortener.pool.accept_all
 
-fn shortener.pool.respond(stream: &mut std.net.TcpStream, give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>) -> Result<(), shortener.error.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn shortener.pool.respond(stream: &mut std.net.TcpStream, give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>) -> Result<(), shortener.error.Error> uses [alloc, io.fs.write, state] panics may
     let response = match wire.read_request(stream) {
         Ok(request) => shortener.pool.route(give, take, &request)?
         Err(error.Error.BadRequest) => router.error_response(400u16, "bad request")?
@@ -30,14 +30,14 @@ fn shortener.pool.respond(stream: &mut std.net.TcpStream, give: &std.sync.Sender
     wire.write_all(stream, text.as_str().as_bytes())
 end shortener.pool.respond
 
-fn shortener.pool.route(give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>, request: &shortener.http.Request) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs, thread] panics may
+fn shortener.pool.route(give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>, request: &shortener.http.Request) -> Result<shortener.http.Response, shortener.error.Error> uses [alloc, io.fs.write, state] panics may
     let mut db = take.recv().unwrap()
     let routed = router.route(&mut db, request)
     core.mem.drop(give.send(db))
     routed
 end shortener.pool.route
 
-fn shortener.pool.run(left: usize, listener: &std.net.TcpListener, count: usize, jobs: std.sync.Sender<std.net.TcpStream>, queue: std.sync.Receiver<std.net.TcpStream>, give: std.sync.Sender<shortener.store.Store>, take: std.sync.Receiver<shortener.store.Store>) -> Result<usize, shortener.error.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn shortener.pool.run(left: usize, listener: &std.net.TcpListener, count: usize, jobs: std.sync.Sender<std.net.TcpStream>, queue: std.sync.Receiver<std.net.TcpStream>, give: std.sync.Sender<shortener.store.Store>, take: std.sync.Receiver<shortener.store.Store>) -> Result<usize, shortener.error.Error> uses [alloc, io.fs.write, io.handle, state, thread] panics may
     if left == 0usize {
         let accepted = shortener.pool.accept_all(listener, &jobs, count)
         core.mem.drop(jobs)
@@ -68,7 +68,7 @@ fn shortener.pool.run(left: usize, listener: &std.net.TcpListener, count: usize,
     inner
 end shortener.pool.run
 
-fn shortener.pool.serve(listener: &std.net.TcpListener, db: shortener.store.Store, count: usize, workers: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs, io.net, thread] panics may pub
+fn shortener.pool.serve(listener: &std.net.TcpListener, db: shortener.store.Store, count: usize, workers: usize) -> Result<usize, shortener.error.Error> uses [alloc, io.fs.write, io.handle, state, thread] panics may pub
     let (give, take) = std.sync.channel::<store.Store, std.alloc.System>(std.alloc.SYSTEM, 1usize)?
     core.mem.drop(give.send(db))
     let (jobs, queue) = std.sync.channel::<std.net.TcpStream, std.alloc.System>(
@@ -78,14 +78,14 @@ fn shortener.pool.serve(listener: &std.net.TcpListener, db: shortener.store.Stor
     shortener.pool.run(workers, listener, count, jobs, queue, give, take)
 end shortener.pool.serve
 
-fn shortener.pool.serve_one(stream: std.net.TcpStream, give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>) -> Result<(), shortener.error.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn shortener.pool.serve_one(stream: std.net.TcpStream, give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>) -> Result<(), shortener.error.Error> uses [alloc, io.fs.write, state] panics may
     let handled = with mut open = stream close core.mem.drop(open.close()) {
         shortener.pool.respond(&mut open, give, take)
     }
     server.settle(handled)
 end shortener.pool.serve_one
 
-fn shortener.pool.worker(first: std.sync.Receiver<std.net.TcpStream>, give: std.sync.Sender<shortener.store.Store>, take: std.sync.Receiver<shortener.store.Store>) -> u64 uses [alloc, io.fs, io.net, thread] panics may
+fn shortener.pool.worker(first: std.sync.Receiver<std.net.TcpStream>, give: std.sync.Sender<shortener.store.Store>, take: std.sync.Receiver<shortener.store.Store>) -> u64 uses [alloc, io.fs.write, state] panics may
     let mut queue = first
     let mut served = 0u64
     loop {

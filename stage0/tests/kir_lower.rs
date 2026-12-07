@@ -392,7 +392,7 @@ fn kir_env_arg_count_arg_match_tree_walker() {
     // 終了コードが一致すること。
     // (`ksn kir --run/--native` は引数を整数/bool として解釈するため、文字列引数を
     // 使う `std.env` の検査には `ksn run` と生のネイティブ実行ファイルを比較する。)
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [env, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [env.args, env.vars, io.console.out] panics may
     let n = std.env.arg_count()
     core.check.eq(n, 2usize)
     match std.env.arg(0usize) {
@@ -457,11 +457,11 @@ fn kir_fs_create_open_read_remove_match_tree_walker() {
     let tmp = Tmp::new("kir_fs_tmp", "fn t.main() -> () uses [] panics never\n    core.mem.drop(0u32)\nend t.main\n");
     let path_str = tmp.0.join("fs_test.bin").to_string_lossy().replace('\\', "/");
     let src = format!(r#"
-fn t.main() -> () uses [io.fs] panics may
+fn t.main() -> () uses [io.fs.read, io.fs.write] panics may
     core.check.eq(t.f(), 0u32)
 end t.main
 
-fn t.f() -> u32 uses [io.fs] panics may
+fn t.f() -> u32 uses [io.fs.read, io.fs.write] panics may
     match std.fs.exists("{path_str}") {{
         true => {{
             core.check.eq(1u8, 2u8)
@@ -543,11 +543,11 @@ fn kir_fs_read_to_end_matches_tree_walker() {
         let total = n + 3;
         let src = format!(
             r#"
-fn t.main() -> () uses [alloc, io.fs] panics may
+fn t.main() -> () uses [alloc, io.fs.read] panics may
     core.check.eq(t.f(), 0u32)
 end t.main
 
-fn t.f() -> u32 uses [alloc, io.fs] panics may
+fn t.f() -> u32 uses [alloc, io.fs.read] panics may
     let mut data = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(data.push(1u8))
     core.mem.drop(data.push(2u8))
@@ -743,7 +743,7 @@ fn kir_lower_examples_and_perf_functions_match_tree_walker() {
 fn kir_str_methods_and_bstr_match_tree_walker() {
     // `&str` の `starts_with` / `ends_with` / `eq` とバイト列リテラル `b"..."`。
     // 木走査は `t.main` の `core.check.eq` で検査し、KIR は整数/bool を返す関数を `--run` で比べる。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(\"abc\".starts_with(\"ab\"), true)\n    core.check.eq(\"abc\".starts_with(\"bc\"), false)\n    core.check.eq(\"abc\".starts_with(\"\"), true)\n    core.check.eq(\"\".starts_with(\"\"), true)\n    core.check.eq(\"abc\".ends_with(\"bc\"), true)\n    core.check.eq(\"abc\".ends_with(\"ab\"), false)\n    core.check.eq(\"abc\".ends_with(\"\"), true)\n    core.check.eq(\"abc\".ends_with(\"abcd\"), false)\n    core.check.eq(\"abc\".eq(\"abc\"), true)\n    core.check.eq(\"abc\".eq(\"abd\"), false)\n    core.check.eq(match core.str.from_utf8(b\"abc\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }, true)\n    core.check.eq(match core.str.from_utf8(b\"\\xc3\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }, false)\n    Ok(())\nend t.main\n\nfn t.bstr_test() -> bool uses [] panics may\n    b\"abc\".len() == 3usize && b\"abc\"[0] == 97u8\nend t.bstr_test\n\nfn t.str_test() -> bool uses [] panics never\n    \"abc\".starts_with(\"ab\") && \"abc\".starts_with(\"bc\") == false && \"abc\".eq(\"abc\") && !\"abc\".eq(\"abd\")\nend t.str_test\n\nfn t.utf8_ok() -> bool uses [] panics never\n    match core.str.from_utf8(b\"abc\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }\nend t.utf8_ok\n\nfn t.utf8_bad() -> bool uses [] panics never\n    match core.str.from_utf8(b\"\\xc3\") {\n        Ok(_t) => false\n        Err(_e) => true\n    }\nend t.utf8_bad\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(\"abc\".starts_with(\"ab\"), true)\n    core.check.eq(\"abc\".starts_with(\"bc\"), false)\n    core.check.eq(\"abc\".starts_with(\"\"), true)\n    core.check.eq(\"\".starts_with(\"\"), true)\n    core.check.eq(\"abc\".ends_with(\"bc\"), true)\n    core.check.eq(\"abc\".ends_with(\"ab\"), false)\n    core.check.eq(\"abc\".ends_with(\"\"), true)\n    core.check.eq(\"abc\".ends_with(\"abcd\"), false)\n    core.check.eq(\"abc\".eq(\"abc\"), true)\n    core.check.eq(\"abc\".eq(\"abd\"), false)\n    core.check.eq(match core.str.from_utf8(b\"abc\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }, true)\n    core.check.eq(match core.str.from_utf8(b\"\\xc3\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }, false)\n    Ok(())\nend t.main\n\nfn t.bstr_test() -> bool uses [] panics may\n    b\"abc\".len() == 3usize && b\"abc\"[0] == 97u8\nend t.bstr_test\n\nfn t.str_test() -> bool uses [] panics never\n    \"abc\".starts_with(\"ab\") && \"abc\".starts_with(\"bc\") == false && \"abc\".eq(\"abc\") && !\"abc\".eq(\"abd\")\nend t.str_test\n\nfn t.utf8_ok() -> bool uses [] panics never\n    match core.str.from_utf8(b\"abc\") {\n        Ok(_t) => true\n        Err(_e) => false\n    }\nend t.utf8_ok\n\nfn t.utf8_bad() -> bool uses [] panics never\n    match core.str.from_utf8(b\"\\xc3\") {\n        Ok(_t) => false\n        Err(_e) => true\n    }\nend t.utf8_bad\n";
     let t = Tmp::new("kir_str_methods", src);
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "check: {}", text(&o.stderr));
@@ -1792,7 +1792,7 @@ fn t.pick(flag: bool) -> Result<u16, u16> uses [] panics never
 end t.pick
 "#;
 
-const OPTRES_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const OPTRES_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.half(8u32), Some(4u32))
     core.check.eq(t.half(7u32), None)
     core.check.eq(t.first_half(8u32), Some(3u32))
@@ -2064,7 +2064,7 @@ fn t.or_default(n: i64) -> i64 uses [] panics may
 end t.or_default
 "#;
 
-const OPTRES_AGG_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const OPTRES_AGG_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.px(3i64), 7i64)
     core.check.eq(t.px(0i64), 0i64)
     core.check.eq(t.first_x(3i64), 3i64)
@@ -2382,7 +2382,7 @@ end t.str_mk
         ("t.vec_has_yes", "true"),
         ("t.vec_has_no", "false"),
     ];
-    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, want) in cases {
         main.push_str(&format!("    core.check.eq({}(), {})\n", f, want));
     }
@@ -2432,8 +2432,8 @@ fn fixed_runtime_helpers_carry_their_real_effects() {
     assert!(head("ksn.thr.mlock").contains(" uses=[] panics=may "), "{}", out);
     assert!(head("ksn.thr.new").contains(" uses=[alloc] panics=may "), "{}", out);
     assert!(head("ksn.thr.start").contains(" uses=[thread] panics=never "), "{}", out);
-    assert!(head("ksn.thr.exec").contains(" uses=[alloc,thread] "), "{}", out);
-    assert!(head("ksn.thr.join").contains(" uses=[alloc,thread] "), "{}", out);
+    assert!(head("ksn.thr.exec").contains(" uses=[alloc,state,thread] "), "{}", out);
+    assert!(head("ksn.thr.join").contains(" uses=[alloc,state,thread] "), "{}", out);
     // `ksn.notes` は部分モジュールが落とした関数の注釈の和を持つ入れ物で、補助ではない (F3d)。
     assert!(!out.lines().any(|l| l.starts_with("fn ksn.") && !l.starts_with("fn ksn.notes ") && l.contains("io.net")), "{}", out);
 }
@@ -2465,7 +2465,7 @@ fn spawn_and_frame_new_carry_effect_notes() {
     }
     let t = Tmp::new(
         "t.effnote_task",
-        "fn t.work() -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    7u32\nend t.work\n\nfn t.main() -> () uses [io.console, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work()\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
+        "fn t.work() -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    7u32\nend t.work\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work()\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
     );
     // `--opt` は async のプログラムで以前から通らない (小さな関数のインライン化が panics never の poll に panic を入れる) ので、最適化なしだけ見る。
     {

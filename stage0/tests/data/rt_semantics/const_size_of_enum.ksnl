@@ -5,12 +5,12 @@ enum t.E
     B(u32)
 end t.E
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     t.say(t.D == 1usize)?
     Ok(())
 end t.main
 
-fn t.say(same: bool) -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.say(same: bool) -> Result<(), std.io.Error> uses [io.console.out] panics never
     if same {
         std.io.print_line("same")?
     } else {

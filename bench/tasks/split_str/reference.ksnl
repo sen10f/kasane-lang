@@ -1,4 +1,4 @@
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let r = bench.split_str("a,b,c", ",")
     core.check.eq(r.len(), 3usize)
     match r.get(0usize) {

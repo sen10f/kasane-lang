@@ -5,14 +5,14 @@ fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
     s
 end t.addr
 
-fn t.closed_port() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics never
+fn t.closed_port() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
-        Err(_e) => return Err(t.fail(1i32))
+        Err(_) => return Err(t.fail(1i32))
     }
     let port = match listener.local_port() {
         Ok(p) => p
-        Err(_e) => 0u16
+        Err(_) => 0u16
     }
     // 同じ番号をもう一度 bind すると使用中。
     let busy = t.addr(port)
@@ -63,7 +63,7 @@ fn t.fail(code: i32) -> std.io.Error uses [] panics never
     }
 end t.fail
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     t.ok_unit(t.closed_port())
     std.io.print_line("net errors ok")
 end t.main
@@ -76,7 +76,7 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     }
 end t.ok_unit
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))

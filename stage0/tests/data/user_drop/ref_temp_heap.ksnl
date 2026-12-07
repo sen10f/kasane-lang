@@ -6,7 +6,7 @@ fn t.len(v: &std.vec.Vec<u8>) -> usize uses [] panics never
     v.len()
 end t.len
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut i = 0usize
     let mut total = 0usize
     while i < 5usize {

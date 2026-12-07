@@ -199,7 +199,7 @@ fn native_channel_clone_and_close_free_every_allocation_exactly_once() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-const THREAD_SRC: &str = r#"fn t.in_order() -> u64 uses [alloc, thread] panics may
+const THREAD_SRC: &str = r#"fn t.in_order() -> u64 uses [alloc, state, thread] panics may
     let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         10u64
     }) {
@@ -217,7 +217,7 @@ const THREAD_SRC: &str = r#"fn t.in_order() -> u64 uses [alloc, thread] panics m
     x.wrapping_mul(100u64).wrapping_add(y)
 end t.in_order
 
-fn t.reversed() -> u64 uses [alloc, thread] panics may
+fn t.reversed() -> u64 uses [alloc, state, thread] panics may
     let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         10u64
     }) {
@@ -242,12 +242,12 @@ fn t.reversed() -> u64 uses [alloc, thread] panics may
     x.wrapping_mul(10000u64).wrapping_add(y.wrapping_mul(100u64)).wrapping_add(z)
 end t.reversed
 
-fn t.say(n: u32) -> u32 uses [io.console] panics never
+fn t.say(n: u32) -> u32 uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("thread"))
     n
 end t.say
 
-fn t.order_print() -> u32 uses [alloc, io.console, thread] panics may
+fn t.order_print() -> u32 uses [alloc, io.console.out, state, thread] panics may
     let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
         t.say(1u32)
     }) {
@@ -275,7 +275,7 @@ fn t.order_print() -> u32 uses [alloc, io.console, thread] panics may
     ra.wrapping_mul(100u32).wrapping_add(r.wrapping_mul(10u32)).wrapping_add(rc)
 end t.order_print
 
-fn t.moved(k: u32) -> u32 uses [alloc, thread] panics may
+fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
     let mut n = k
     let h = match std.thread.spawn(
         std.alloc.SYSTEM,
@@ -291,7 +291,7 @@ fn t.moved(k: u32) -> u32 uses [alloc, thread] panics may
     r.wrapping_add(n)
 end t.moved
 
-fn t.string_result() -> usize uses [alloc, thread] panics may
+fn t.string_result() -> usize uses [alloc, state, thread] panics may
     let h = match std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> alloc.string.String<std.alloc.System> capture [] {
@@ -309,7 +309,7 @@ fn t.string_result() -> usize uses [alloc, thread] panics may
     n
 end t.string_result
 
-fn t.vec_result() -> usize uses [alloc, thread] panics may
+fn t.vec_result() -> usize uses [alloc, state, thread] panics may
     let h = match std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> alloc.vec.Vec<u32, std.alloc.System> capture [] {
@@ -333,7 +333,7 @@ end t.vec_result
 #[test]
 fn kir_thread_spawn_join_match_tree_walker() {
     // join の順 (生成順・逆順)、join の時まで走らない遅延、join しないハンドル、結果が Vec / String、move の取り込み。
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.in_order(), 1020u64)\n    core.check.eq(t.reversed(), 102030u64)\n    core.check.eq(t.order_print(), 123u32)\n    core.check.eq(t.moved(1u32), 102u32)\n    core.check.eq(t.string_result(), 5usize)\n    core.check.eq(t.vec_result(), 3usize)\n    Ok(())\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.in_order(), 1020u64)\n    core.check.eq(t.reversed(), 102030u64)\n    core.check.eq(t.order_print(), 123u32)\n    core.check.eq(t.moved(1u32), 102u32)\n    core.check.eq(t.string_result(), 5usize)\n    core.check.eq(t.vec_result(), 3usize)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_thread", &format!("{}{}", THREAD_SRC, main));
     let tw = run(&["run"], &t.0);
     assert_eq!(tw.status.code(), Some(0), "tree-walker main\n{}{}", text(&tw.stdout), text(&tw.stderr));
@@ -387,7 +387,7 @@ fn t.job(id: u32) -> t.Job uses [alloc] panics never
     t.Job { id: id, name: t.word(id), data: t.nums(id) }
 end t.job
 
-fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
+fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<alloc.string.String<std.alloc.System>, std.alloc.System>(
         std.alloc.SYSTEM,
         4usize,
@@ -423,7 +423,7 @@ fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
     Ok(total)
 end t.str_pipe
 
-fn t.str_pipe_value() -> usize uses [alloc, thread] panics may
+fn t.str_pipe_value() -> usize uses [alloc, state, thread] panics may
     match t.str_pipe() {
         Ok(n) => n
         Err(_e) => 0usize
@@ -568,7 +568,7 @@ fn t.rng_ref() -> u64 uses [] panics may
     a ^ b
 end t.rng_ref
 
-fn t.bump(n: u32) -> () uses [thread] panics may
+fn t.bump(n: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < n {
         let mut guard = t.TOTAL.lock()
@@ -578,7 +578,7 @@ fn t.bump(n: u32) -> () uses [thread] panics may
     }
 end t.bump
 
-fn t.mutex_adds() -> u64 uses [thread] panics may
+fn t.mutex_adds() -> u64 uses [state] panics may
     t.bump(10u32)
     t.bump(5u32)
     let total = t.TOTAL.lock()
@@ -587,7 +587,7 @@ fn t.mutex_adds() -> u64 uses [thread] panics may
     v
 end t.mutex_adds
 
-fn t.produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [thread] panics may
+fn t.produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < count {
         core.mem.drop(match tx.send(from + i) {
@@ -598,7 +598,7 @@ fn t.produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [thread
     }
 end t.produce
 
-fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move tx, move from, move count] {
@@ -611,7 +611,7 @@ fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thre
     }
 end t.spawn_producer
 
-fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
+fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let producer = t.spawn_producer(tx, 1u32, 100u32)
@@ -628,14 +628,14 @@ fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
     Ok(sum)
 end t.pipe
 
-fn t.pipe_sum() -> u32 uses [alloc, thread] panics may
+fn t.pipe_sum() -> u32 uses [alloc, state, thread] panics may
     match t.pipe() {
         Ok(n) => n
         Err(_e) => 0u32
     }
 end t.pipe_sum
 
-fn t.same_thread() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
+fn t.same_thread() -> Result<u32, std.io.Error> uses [alloc, state] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx2 = tx.clone()
@@ -658,14 +658,14 @@ fn t.same_thread() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
     Ok(sum * 10u32 + n)
 end t.same_thread
 
-fn t.same_thread_sum() -> u32 uses [alloc, thread] panics may
+fn t.same_thread_sum() -> u32 uses [alloc, state] panics may
     match t.same_thread() {
         Ok(n) => n
         Err(_e) => 0u32
     }
 end t.same_thread_sum
 
-fn t.send_after_close() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
+fn t.send_after_close() -> Result<u32, std.io.Error> uses [alloc, state] panics never
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
     let (tx, rx) = made.map_err(t.oom)?
     core.mem.drop(rx)
@@ -675,14 +675,14 @@ fn t.send_after_close() -> Result<u32, std.io.Error> uses [alloc, thread] panics
     }
 end t.send_after_close
 
-fn t.send_after_close_value() -> u32 uses [alloc, thread] panics may
+fn t.send_after_close_value() -> u32 uses [alloc, state] panics never
     match t.send_after_close() {
         Ok(n) => n
         Err(_e) => 1u32
     }
 end t.send_after_close_value
 
-fn t.two_producers() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
+fn t.two_producers() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx2 = tx.clone()
@@ -702,14 +702,14 @@ fn t.two_producers() -> Result<u32, std.io.Error> uses [alloc, thread] panics ma
     Ok(order)
 end t.two_producers
 
-fn t.two_producers_order() -> u32 uses [alloc, thread] panics may
+fn t.two_producers_order() -> u32 uses [alloc, state, thread] panics may
     match t.two_producers() {
         Ok(n) => n
         Err(_e) => 1u32
     }
 end t.two_producers_order
 
-fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
+fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, state] panics never
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
     let (tx, rx) = made.map_err(t.oom)?
     let got = match rx.recv() {
@@ -720,14 +720,14 @@ fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, thread] panics may
     Ok(got)
 end t.empty_recv
 
-fn t.empty_recv_value() -> u32 uses [alloc, thread] panics may
+fn t.empty_recv_value() -> u32 uses [alloc, state] panics never
     match t.empty_recv() {
         Ok(n) => n
         Err(_e) => 1u32
     }
 end t.empty_recv_value
 
-fn t.loop_spawn() -> u32 uses [alloc, thread] panics may
+fn t.loop_spawn() -> u32 uses [alloc, state, thread] panics may
     let mut total = 0u32
     let mut i = 0u32
     while i < 3u32 {
@@ -749,7 +749,7 @@ end t.loop_spawn
 
 #[test]
 fn kir_sync_values_match_tree_walker() {
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.mutex_adds(), 20u64)\n    core.check.eq(t.pipe_sum(), 5050u32)\n    core.check.eq(t.same_thread_sum(), 3213u32)\n    core.check.eq(t.send_after_close_value(), 7u32)\n    core.check.eq(t.two_producers_order(), 7u32)\n    core.check.eq(t.empty_recv_value(), 0u32)\n    core.check.eq(t.loop_spawn(), 33u32)\n    Ok(())\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.mutex_adds(), 20u64)\n    core.check.eq(t.pipe_sum(), 5050u32)\n    core.check.eq(t.same_thread_sum(), 3213u32)\n    core.check.eq(t.send_after_close_value(), 7u32)\n    core.check.eq(t.two_producers_order(), 7u32)\n    core.check.eq(t.empty_recv_value(), 0u32)\n    core.check.eq(t.loop_spawn(), 33u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_sync", &format!("{}{}", SYNC_SRC, main));
     let tw = run(&["run"], &t.0);
     assert_eq!(tw.status.code(), Some(101), "木走査: 空の recv は送り手が生きたまま deadlock\n{}{}", text(&tw.stdout), text(&tw.stderr));
@@ -785,11 +785,11 @@ fn kir_sync_values_match_tree_walker() {
     }
     // 木走査との値の一致: Rng の値を木走査の `core.check.eq` へ埋め込んで確かめる。
     let want = text(&run(&["kir", "t.rng_values", "--run"], &t.0).stdout).trim().to_string();
-    let m = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.rng_values(), {}u64)\n    Ok(())\nend t.main\n", want);
+    let m = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.rng_values(), {}u64)\n    Ok(())\nend t.main\n", want);
     let t2 = Tmp::new("kir_sync_rng", &format!("{}{}", SYNC_SRC, m));
     assert_eq!(run(&["run"], &t2.0).status.code(), Some(0), "Rng の値が木走査と違う ({})", want);
     let want = text(&run(&["kir", "t.rng_ref", "--run"], &t.0).stdout).trim().to_string();
-    let m = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.rng_ref(), {}u64)\n    Ok(())\nend t.main\n", want);
+    let m = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.rng_ref(), {}u64)\n    Ok(())\nend t.main\n", want);
     let t3 = Tmp::new("kir_sync_rng2", &format!("{}{}", SYNC_SRC, m));
     assert_eq!(run(&["run"], &t3.0).status.code(), Some(0), "Rng (&mut の引数) の値が木走査と違う ({})", want);
 }
@@ -808,7 +808,7 @@ fn kir_chan_aggregate_elements_match_tree_walker() {
     for (i, (f, lit)) in cases.iter().enumerate() {
         let call = if *f == "t.struct_loop_value" { format!("{}(6u32)", f) } else { format!("{}()", f) };
         let lit = if *f == "t.struct_loop_value" { "45usize" } else { *lit };
-        let main = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq({}, {})\n    Ok(())\nend t.main\n", call, lit);
+        let main = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq({}, {})\n    Ok(())\nend t.main\n", call, lit);
         let t = Tmp::new(&format!("kir_chan_agg_{}", i), &format!("{}{}", CHAN_AGG_SRC, main));
         let tw = run(&["run"], &t.0);
         assert_eq!(tw.status.code(), Some(0), "木走査: {}\n{}{}", call, text(&tw.stdout), text(&tw.stderr));
@@ -824,7 +824,7 @@ fn kir_chan_aggregate_elements_match_tree_walker() {
 
 #[test]
 fn kir_sync_empty_recv_with_live_sender_deadlocks_like_the_tree_walker() {
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.empty_recv_value(), 0u32)\n    Ok(())\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.empty_recv_value(), 0u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_sync_dead", &format!("{}{}", SYNC_SRC, main));
     let tw = run(&["run"], &t.0);
     assert_eq!(tw.status.code(), Some(101));
@@ -838,7 +838,7 @@ fn kir_sync_empty_recv_with_live_sender_deadlocks_like_the_tree_walker() {
 
 const REAL_THREADS_SRC: &str = r#"static t.COUNTER: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.add_many(n: u32) -> () uses [thread] panics may
+fn t.add_many(n: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < n {
         let g = t.COUNTER.lock()
@@ -851,7 +851,7 @@ fn t.add_many(n: u32) -> () uses [thread] panics may
     }
 end t.add_many
 
-fn t.contend(left: u32, per: u32) -> u64 uses [alloc, thread] panics may
+fn t.contend(left: u32, per: u32) -> u64 uses [alloc, state, thread] panics may
     if left == 0u32 {
         t.add_many(per)
         return 0u64
@@ -868,7 +868,7 @@ fn t.contend(left: u32, per: u32) -> u64 uses [alloc, thread] panics may
     inner + v
 end t.contend
 
-fn t.contended() -> u64 uses [alloc, thread] panics may
+fn t.contended() -> u64 uses [alloc, state, thread] panics may
     let spawned = t.contend(7u32, 2000u32)
     let total = t.COUNTER.lock()
     let v = *total.get()
@@ -876,7 +876,7 @@ fn t.contended() -> u64 uses [alloc, thread] panics may
     v + spawned * 1000000u64
 end t.contended
 
-fn t.fan(left: u32) -> u64 uses [alloc, thread] panics may
+fn t.fan(left: u32) -> u64 uses [alloc, state, thread] panics may
     if left == 0u32 {
         return 0u64
     }
@@ -891,15 +891,15 @@ fn t.fan(left: u32) -> u64 uses [alloc, thread] panics may
     inner + v
 end t.fan
 
-fn t.fan40() -> u64 uses [alloc, thread] panics may
+fn t.fan40() -> u64 uses [alloc, state, thread] panics may
     t.fan(40u32)
 end t.fan40
 
-fn t.fan300() -> u64 uses [alloc, thread] panics may
+fn t.fan300() -> u64 uses [alloc, state, thread] panics may
     t.fan(300u32)
 end t.fan300
 
-fn t.pc_produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [thread] panics may
+fn t.pc_produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < count {
         core.mem.drop(match tx.send(from + i) {
@@ -910,7 +910,7 @@ fn t.pc_produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [thr
     }
 end t.pc_produce
 
-fn t.pc_sum() -> u32 uses [alloc, thread] panics may
+fn t.pc_sum() -> u32 uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = match made {
         Ok(p) => p
@@ -953,7 +953,7 @@ fn kir_native_threads_are_real_pthreads() {
     if !clang_available() {
         return;
     }
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.fan40(), 820u64)\n    core.check.eq(t.fan300(), 45150u64)\n    core.check.eq(t.contended(), 7016000u64)\n    core.check.eq(t.pc_sum(), 749500u32)\n    Ok(())\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.fan40(), 820u64)\n    core.check.eq(t.fan300(), 45150u64)\n    core.check.eq(t.contended(), 7016000u64)\n    core.check.eq(t.pc_sum(), 749500u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_real_threads", &format!("{}{}", REAL_THREADS_SRC, main));
     let tw = run(&["run"], &t.0);
     assert_eq!(tw.status.code(), Some(0), "木走査 main\n{}{}", text(&tw.stdout), text(&tw.stderr));
@@ -1022,7 +1022,7 @@ fn kir_native_threads_have_no_data_races_under_threadsanitizer() {
         assert_eq!(r.status.code(), Some(0), "{}: {}", name, err);
     }
     // 2. 300 本・Mutex の競合・2 生産者 1 消費者 (`kir_native_threads_are_real_pthreads` と同じプログラム)。
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.check.eq(t.fan300(), 45150u64)\n    Ok(())\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.fan300(), 45150u64)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_tsan_threads", &format!("{}{}", REAL_THREADS_SRC, main));
     for (f, want) in [("t.fan300", "45150"), ("t.contended", "7016000"), ("t.pc_sum", "749500")] {
         let mut c = Command::new(exe());

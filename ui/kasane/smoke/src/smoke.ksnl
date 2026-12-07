@@ -1,4 +1,4 @@
-fn smoke.main() -> () uses [alloc, io.console, io.fs] panics may
+fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs.write] panics may
     let mut gpu = match std.display.Gpu.create(160i32, 120i32) {
         Ok(g) => g
         Err(_) => {

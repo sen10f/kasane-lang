@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, thread, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, env.vars, io.console.out, time.mono] panics may
     let count = std.env.arg_count()
     let mut line = std.string.String.new()
     line.push_str("args=").map_err(t.oom)?

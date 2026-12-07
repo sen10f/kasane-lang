@@ -17,7 +17,7 @@ fn vm_runs(name: &str, src: &str, want: &str) {
 fn for_tuple_pattern_over_an_array() {
     vm_runs(
         "vmc_for_tuple",
-        r#"fn t.main() -> () uses [io.console] panics may
+        r#"fn t.main() -> () uses [io.console.out] panics may
     let v = [(1u32, 2u32), (3u32, 4u32)]
     let mut s = 0u32
     for (a, b) in v {
@@ -37,7 +37,7 @@ fn option_array_with_const_length() {
         "vmc_opt_array",
         r#"const t.N: usize = 3usize
 
-fn t.main() -> () uses [io.console] panics may
+fn t.main() -> () uses [io.console.out] panics may
     let d: [Option<u32>; t.N] = [None; t.N]
     let e = [Some(1u32), None]
     let mut n = 0usize

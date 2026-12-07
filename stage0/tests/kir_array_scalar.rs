@@ -104,7 +104,7 @@ fn t.vec_sum() -> f64 uses [alloc] panics never
     s
 end t.vec_sum
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.f64_sum(), 3.0f64)
     core.check.eq(t.f64_index(), 2.25f64)
     core.check.eq(t.f64_len(), 2usize)

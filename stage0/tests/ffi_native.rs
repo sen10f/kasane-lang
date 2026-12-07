@@ -204,7 +204,7 @@ fn gen_ksn(ts: &[S], lib: &str) -> String {
         let l = n.to_lowercase();
         macro_rules! ext {
             ($name:expr, $params:expr, $ret:expr) => {
-                writeln!(k, "extern t.{}_{}({}) -> {} link \"{}:{}_{}\"\n", $name, l, $params, $ret, lib, $name, l).unwrap()
+                writeln!(k, "extern t.{}_{}({}) -> {} uses [] panics never link \"{}:{}_{}\"\n", $name, l, $params, $ret, lib, $name, l).unwrap()
             };
         }
         ext!("make", "seed: i32", format!("t.{}", n));
@@ -290,7 +290,7 @@ fn gen_ksn(ts: &[S], lib: &str) -> String {
         k.push_str(&check_fields("g2", 60));
         writeln!(k, "end t.test_{l}\n").unwrap();
     }
-    writeln!(k, "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may").unwrap();
+    writeln!(k, "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may").unwrap();
     for s in ts {
         writeln!(k, "    t.test_{}()", s.name.to_lowercase()).unwrap();
     }
@@ -411,7 +411,7 @@ fn callback_with_struct_by_value_matches_native_on_x86_64() {
     y: i32
 end t.Pair
 
-extern t.run_cb(p: t.Pair, f: fn(t.Pair, *mut t.Pair) -> () uses [] panics never, u: *mut t.Pair) -> () link "LIBPATH:run_cb"
+extern t.run_cb(p: t.Pair, f: fn(t.Pair, *mut t.Pair) -> () uses [] panics never, u: *mut t.Pair) -> () uses [] panics never link "LIBPATH:run_cb"
 
 fn t.collect(p: t.Pair, u: *mut t.Pair) -> () uses [] panics never
     unsafe "callback" "accumulate through the user pointer" {
@@ -423,7 +423,7 @@ fn t.collect(p: t.Pair, u: *mut t.Pair) -> () uses [] panics never
     }
 end t.collect
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut acc = t.Pair { x: 0i32, y: 0i32 }
     let ap = unsafe "ffi" "pointer to accumulator" {
         core.ptr.from_mut(&mut acc)
@@ -491,7 +491,7 @@ fn callback_24_byte_struct_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24(p: t.S24, f: fn(t.S24, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24"
+extern t.run_cb24(p: t.S24, f: fn(t.S24, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24"
 
 fn t.cb24(p: t.S24, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "24 byte struct" {
@@ -502,7 +502,7 @@ fn t.cb24(p: t.S24, u: *mut t.S24) -> () uses [] panics never
     }
 end t.cb24
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
@@ -567,7 +567,7 @@ fn callback_32_byte_struct_matches_native_on_x86_64() {
     e: i64
 end t.S32
 
-extern t.run_cb32(p: t.S32, f: fn(t.S32, *mut t.S32) -> () uses [] panics never, u: *mut t.S32) -> () link "LIBPATH:run_cb32"
+extern t.run_cb32(p: t.S32, f: fn(t.S32, *mut t.S32) -> () uses [] panics never, u: *mut t.S32) -> () uses [] panics never link "LIBPATH:run_cb32"
 
 fn t.cb32(p: t.S32, u: *mut t.S32) -> () uses [] panics never
     unsafe "callback" "32 byte struct" {
@@ -580,7 +580,7 @@ fn t.cb32(p: t.S32, u: *mut t.S32) -> () uses [] panics never
     }
 end t.cb32
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a32 = t.S32 { a: 0i64, b: 0i64, c: 0i64, d: 0i64, e: 0i64 }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a32)
@@ -645,7 +645,7 @@ fn callback_memory_struct_then_register_args_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24i(p: t.S24, extra: i64, f: fn(t.S24, i64, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24i"
+extern t.run_cb24i(p: t.S24, extra: i64, f: fn(t.S24, i64, *mut t.S24) -> () uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24i"
 
 fn t.cb24i(p: t.S24, extra: i64, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "memory struct then register args" {
@@ -655,7 +655,7 @@ fn t.cb24i(p: t.S24, extra: i64, u: *mut t.S24) -> () uses [] panics never
     }
 end t.cb24i
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
@@ -717,7 +717,7 @@ fn callback_return_24_byte_struct_matches_native_on_x86_64() {
     z: i64
 end t.S24
 
-extern t.run_cb24ret(p: t.S24, f: fn(t.S24) -> t.S24 uses [] panics never, u: *mut t.S24) -> () link "LIBPATH:run_cb24ret"
+extern t.run_cb24ret(p: t.S24, f: fn(t.S24) -> t.S24 uses [] panics never, u: *mut t.S24) -> () uses [] panics never link "LIBPATH:run_cb24ret"
 
 fn t.cb24ret(p: t.S24) -> t.S24 uses [] panics never
     unsafe "callback" "return 24 byte struct" {
@@ -725,7 +725,7 @@ fn t.cb24ret(p: t.S24) -> t.S24 uses [] panics never
     }
 end t.cb24ret
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
@@ -808,10 +808,10 @@ uint8_t c_read(const uint8_t *p, int n) { return p[n - 1]; }
         .expect("spawn cc");
     assert!(o.status.success(), "cc: {}", text(&o.stderr));
     let src = format!(
-        r#"extern t.c_read(p: *const u8, n: i32) -> u8 link "{}:c_read"
-extern t.c_write(p: *mut u8, n: i32) -> () link "{}:c_write"
+        r#"extern t.c_read(p: *const u8, n: i32) -> u8 uses [] panics never link "{}:c_read"
+extern t.c_write(p: *mut u8, n: i32) -> () uses [] panics never link "{}:c_write"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut buf = [0u8; 16]
     unsafe "ffi" "write" {{
         t.c_write(core.ptr.from_mut(&mut buf), 16i32)

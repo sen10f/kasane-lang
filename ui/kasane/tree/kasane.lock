@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "ui_layout"
@@ -6,6 +9,10 @@ source = "path+../layout"
 hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """

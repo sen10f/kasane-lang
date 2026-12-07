@@ -11,7 +11,7 @@ const LIMIT: u64 = 100_000;
 fn src(k: u64) -> String {
     format!(
         "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {{\n        return 0u64\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         k
     )
 }

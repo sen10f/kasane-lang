@@ -47,7 +47,7 @@ fn emit.ty.is_signed(g: &emit.G, id: usize) -> bool uses [] panics may pub
 end emit.ty.is_signed
 
 // 値の LLVM の型を `out` へ書く (`text_of` の本体)。
-fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub
+fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc] panics may pub
     let t = emit.ty.get(g, id)
     if t.kind == emit.ty.K_UNIT {
         emit.util.push_str(out, "i8")
@@ -65,7 +65,7 @@ fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () us
 end emit.ty.lty_into
 
 // メモリ上の型を `out` へ書く (`bool` は `i8`)。
-fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub
+fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc] panics may pub
     if emit.ty.get(g, id).kind == emit.ty.K_BOOL {
         emit.util.push_str(out, "i8")
     } else {
@@ -74,7 +74,7 @@ fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () us
 end emit.ty.mty_into
 
 // 型の文字列を読んで、表に入れた番号を返す。未対応の型 (浮動小数など) は `emit.fail`。
-fn emit.ty.parse(g: &mut emit.G, s: &str) -> usize uses [alloc, io.console, process] panics may pub
+fn emit.ty.parse(g: &mut emit.G, s: &str) -> usize uses [alloc] panics may pub
     if s == "unit" {
         return emit.ty.push(g, emit.ty.K_UNIT, 0u32, false, false, 0usize, 0usize)
     }
@@ -176,7 +176,7 @@ fn emit.ty.push(g: &mut emit.G, kind: u32, bits: u32, signed: bool, mutbl: bool,
 end emit.ty.push
 
 // `Option` / `Result` の枠 (ペイロードの最大の幅、64 以上)。
-fn emit.ty.slot(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub
+fn emit.ty.slot(g: &emit.G, id: usize) -> usize uses [] panics may pub
     let t = emit.ty.get(g, id)
     let mut m = 64usize
     if t.kind == emit.ty.K_OPT {
@@ -235,7 +235,7 @@ fn emit.ty.split_top(s: &str) -> (&str, &str) uses [] panics may pub
 end emit.ty.split_top
 
 // 型 `id` の LLVM の型の文字列 (`mem` なら `bool` を `i8` にする)。`g` は読むだけ。
-fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [alloc, io.console, process] panics may pub
+fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [alloc] panics may pub
     let mut out = emit.util.new_str()
     if mem {
         emit.ty.mty_into(g, id, &mut out)
@@ -246,7 +246,7 @@ fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [
 end emit.ty.text_of
 
 // 値の大きさ (ビット)。集成体は `size * 8`、`Option` / `Result` は `1 + 枠`。
-fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub
+fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [] panics may pub
     let t = emit.ty.get(g, id)
     if t.kind == emit.ty.K_UNIT {
         0usize
@@ -264,13 +264,13 @@ fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [io.console, process] pani
 end emit.ty.vbits
 
 // 値の LLVM の型 (`lty`)。
-fn emit.ty.wlty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.ty.wlty(g: &mut emit.G, id: usize) -> () uses [alloc] panics may pub
     let s = emit.ty.text_of(g, id, false)
     emit.w(g, s.as_str())
 end emit.ty.wlty
 
 // メモリ上の型 (`mty`)。`bool` は 1 バイト (`i8`) として置く。
-fn emit.ty.wmty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.ty.wmty(g: &mut emit.G, id: usize) -> () uses [alloc] panics may pub
     let s = emit.ty.text_of(g, id, true)
     emit.w(g, s.as_str())
 end emit.ty.wmty

@@ -29,13 +29,13 @@ The `entry` in `kasane.toml` is `hello.main`, so the entry point is `hello.main`
 The contents of `src/hello.ksnl` are as follows.
 
 ```kasane
-fn hello.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("こんにちは、Kasane!")?
     Ok(())
 end hello.main
 ```
 
-The function header expresses the return value, the effects, and the panic contract. This example uses only console output, so it declares `uses [io.console]`, and it does not panic, so it declares `panics never`. The `?` in the body is an operator that returns `Err` if the `Result` of the standard output fails.
+The function header expresses the return value, the effects, and the panic contract. This example uses only console output, so it declares `uses [io.console.out]`, and it does not panic, so it declares `panics never`. The `?` in the body is an operator that returns `Err` if the `Result` of the standard output fails.
 
 ### Run
 
@@ -119,7 +119,7 @@ fn wordcount.count_text(text: &str) -> Result<std.collections.HashMap<std.string
     Ok(counts)
 end wordcount.count_text
 
-fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.fs] panics never
+fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console.out, io.fs.read] panics never
     let text = wordcount.read_file("sample.txt")?
     let counts = wordcount.count_text(text.as_str())?
     wordcount.print_count(&counts, "Kasane")?
@@ -132,7 +132,7 @@ fn wordcount.main() -> Result<(), wordcount.Error> uses [alloc, io.console, io.f
     Ok(())
 end wordcount.main
 
-fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console] panics never
+fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc, io.console.out] panics never
     let count = match counts.get_str(word) {
         Some(value) => *value
         None => 0usize
@@ -145,7 +145,7 @@ fn wordcount.print_count(counts: &std.collections.HashMap<std.string.String, usi
     Ok(())
 end wordcount.print_count
 
-fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs] panics never
+fn wordcount.read_file(path: &str) -> Result<std.string.String, wordcount.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -215,7 +215,7 @@ fn httpserver.address(port: u16) -> Result<std.string.String, httpserver.Error> 
     Ok(address)
 end httpserver.address
 
-fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect] panics never
     let port = listener.local_port()?
     let address = httpserver.address(port)?
     with mut client = std.net.connect(address.as_str())? close core.mem.drop(client.close()) {
@@ -236,7 +236,7 @@ fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.
     Ok(())
 end httpserver.exchange
 
-fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     with listener = std.net.listen("127.0.0.1:0")? close core.mem.drop(listener.close()) {
         httpserver.exchange(&listener)?
     }
@@ -244,7 +244,7 @@ fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io
     Ok(())
 end httpserver.main
 
-fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.net] panics never
+fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.handle] panics never
     let body = "Hello, Kasane!\n"
     let head = "Content-Type: text/plain; charset=utf-8\r\n"
     let bytes = std.http.render(200u16, head, body.as_bytes(), request.keep_alive())?
@@ -444,7 +444,7 @@ end tutorial_bindgen.area
 
 An `extern` is visible only from inside its module, so it gets a `raw_` prefix, and a `pub fn` wrapper (wrapped in `unsafe "bindgen" "..."`) makes it callable from outside. Integer constants from `#define` become `const`s of the smallest integer type, enums become a `const` for each element, structs become `layout c`, and function pointers become `fn(..) -> ..`. Bit-fields, `union`, variadic arguments, `static`/`inline` functions and the like are skipped, and the reason is left in a comment at the top.
 
-After generation, add `main` to the same module and put the package name (= the prefix) in `[unsafe] modules`.
+After generation, add `main` to the same module and put the package name (= the prefix) in `[unsafe] modules`. bindgen does not know the effects of the C functions, so it writes no effect field on an `extern`. Between the return type and `link` of each `extern`, write the effect leaves and the panic that the C function uses (`-> f64 uses [] panics never link "demo:area"`; E4034 without them).
 
 ### Run
 
@@ -550,7 +550,7 @@ ui_event  = { path = "../../ui/kasane/event" }
 ### Source (main parts)
 
 ```ksnl fragment
-fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn tutorial_ui.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tree = ui.layout.Tree.new()
     let root_style = ui.layout.Style.default()
     let root = tree.push_node(root_style)
@@ -610,7 +610,7 @@ Kasane has no `Rc` / `Arc`. When you want to share the same value from several p
 Create a handle with `insert`, borrow with `get` / `get_mut`, and discard with `remove`. A handle that has been `remove`d behaves like a "weak reference", and `get` returns `None`. When a slot is reused, its generation goes up by one, so an old handle does not match, and is distinguished from the handle created by the later `insert`.
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     core.check.is_true(a.is_empty())
     core.check.eq(a.len(), 0usize)
@@ -653,7 +653,7 @@ After `h1` is `remove`d, `3u32` goes into the same slot and `h2 != h1` (the gene
 `HashSet<T>` has `new`, `insert`, `remove`, `contains`, `len`, `is_empty` and `iter`, and when the element is a `String`, you pass a `&str`, as in `contains_str` / `remove_str` (looking up with `&String` is E2054). `BtreeMap<K, V>` iterates in key order with `iter`, takes the half-open interval `[lo, hi)` with `range(&lo, &hi)`, and takes the two ends with `first` / `last`.
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.collections.HashSet.new(std.alloc.SYSTEM)
     core.check.eq(s.is_empty(), true)
     core.check.eq(s.insert(7u32), Ok(true))
@@ -668,7 +668,7 @@ end t.main
 ```
 
 ```kasane
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = std.collections.BtreeMap.new()
     core.mem.drop(b.insert(1u32, 10u32))
     core.mem.drop(b.insert(2u32, 20u32))
@@ -705,7 +705,7 @@ extern t.acc_ticks(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut ()
 
 extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut (), a: i32, b: i32) -> () link "acc:acc_twice"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut acc = t.Acc { total: 0i32, count: 0i32 }
     let mut cb = fn(x: i32) -> () capture [&mut acc] {
         acc.total = acc.total.wrapping_add(x)

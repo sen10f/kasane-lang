@@ -122,7 +122,7 @@ fn t.bump(c: &mut t.Cell<u32>) -> () uses [] panics never
     c.count = c.count.wrapping_add(1u32)
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut c = t.Cell.new(7u32)
     core.check.eq(*c.get(), 7u32)
     t.bump(&mut c)
@@ -153,7 +153,7 @@ fn t.set(c: &mut t.Cu) -> () uses [] panics never
     *r = 9u32
 end t.set
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut d = t.Cu { value: 7u32, count: 0u32 }
     t.set(&mut d)
     core.check.eq(d.value, 9u32)
@@ -162,11 +162,11 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-const PROG: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const PROG: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.run()
 end t.main
 
-fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = b.as_slice()
     let mut i = 0usize
     let mut sum = 0u32
@@ -184,7 +184,7 @@ fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> 
     std.io.print_line("show")
 end t.show
 
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = match alloc.raw.Buf.with_capacity(std.alloc.SYSTEM, 3usize) {
         Ok(b) => b
         Err(_e) => core.panic.panic("oom")
@@ -227,7 +227,7 @@ fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
 end t.run
 "#;
 
-const BYTES: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const BYTES: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = match alloc.raw.Buf.with_capacity(std.alloc.SYSTEM, 8usize) {
         Ok(b) => b
         Err(_e) => core.panic.panic("oom")
@@ -283,7 +283,7 @@ fn t.item(text: &str, n: u32) -> t.Item uses [alloc] panics may
     t.Item { name: s, n: n }
 end t.item
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = match alloc.raw.Buf.with_capacity(std.alloc.SYSTEM, 4usize) {
         Ok(b) => b
         Err(_e) => core.panic.panic("oom")
@@ -330,7 +330,7 @@ const VEC_KASANE: &str = r#"fn t.name(text: &str) -> alloc.string.String<std.all
     s
 end t.name
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut i = 0u32
     while i < 20u32 {
@@ -389,7 +389,7 @@ fn vec_methods_written_in_kasane_match_the_builtin_ones_natively() {
 /// 木走査の `Vec` の基本メソッドは Kasane 版の本体を通る (`Vec` の値は `{ buf }` の構造体、`Buf` の格納は組み込み)。
 /// 容量の規則 (`cap * 2 + 4` で増やす、`reserve` は必要量と `cap * 2 + 4` の大きいほう) と範囲外の `insert` の結果を固定する。
 const VEC_TREE: &str = r#"
-fn t.line(label: &str, n: usize) -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.line(label: &str, n: usize) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match s.push_str(label) {
         Ok(_) => ()
@@ -403,7 +403,7 @@ fn t.line(label: &str, n: usize) -> Result<(), std.io.Error> uses [alloc, io.con
     Ok(())
 end t.line
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let made = alloc.vec.Vec.with_capacity(std.alloc.SYSTEM, 10usize)
     match made {
         Ok(v0) => {

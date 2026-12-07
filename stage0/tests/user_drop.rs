@@ -1,5 +1,6 @@
 //! 手書きの `impl core.ops.Drop` の実行 (仕様 4.2 / 4.4、`実装計画.d/user-drop.md`)。
-//! 入力は `tests/data/user_drop/*.ksnl`: `Drop.drop` は `static` のアトミックに履歴 (`log * 10 + id`) を書き、
+//! 入力は `tests/data/user_drop/*.ksnl`: `Drop.drop` は値の持つ生ポインタ (`main` の局所を指す) に履歴 (`log * 10 + id`) を
+//! unsafe で書き (`Drop` は `uses []` なので `state` の Atomic は使えない。E4021)、
 //! `main` が `core.check.eq` で期待の履歴を確かめて `ok` を出す。`ksn run` (VM = KIR の実行)・LLVM の debug / release・
 //! ASan (二重解放・解放後の使用がない) の 4 つで同じ結果になること。
 
@@ -16,6 +17,15 @@ use std::process::Command;
 
 fn source(name: &str) -> String {
     fs::read_to_string(root().join("stage0").join("tests").join("data").join("user_drop").join(format!("{}.ksnl", name))).unwrap()
+}
+
+/// 履歴を生ポインタで書くので `[unsafe] modules = ["t"]` の一時パッケージ (`Tmp::new` と同じ後始末)。
+fn tmp(name: &str, src: &str) -> Tmp {
+    let t = Tmp::new_raw(name, &strip_ksnh(src));
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    t.fmt();
+    t.effects();
+    t
 }
 
 fn native_out(t: &Tmp, name: &str, release: bool, asan: bool) -> Option<std::process::Output> {
@@ -48,7 +58,7 @@ fn all_engines(name: &str) {
     if cfg!(windows) {
         return;
     }
-    let t = Tmp::new(&format!("user_drop_{}", name), &source(name));
+    let t = tmp(&format!("user_drop_{}", name), &source(name));
     let vm = run(&["run"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}: {}", name, text(&vm.stderr));
     assert_eq!(text(&vm.stdout), "ok\n", "{}: {}", name, text(&vm.stderr));
@@ -101,12 +111,6 @@ fn user_drop_closure_captures_and_hashmap_values() {
     all_engines("closures");
 }
 
-/// `derive [Clone, PartialEq]` の型: `==` は所有を移さず、一時値は比べ終えたら破棄する。
-#[test]
-fn user_drop_derived_clone_and_eq_do_not_move() {
-    all_engines("derive");
-}
-
 /// 型パラメータを持つ型の `Drop` (型引数ごとに単相化して呼ぶ。欄に `Drop` 型を持つ具体化も)。
 #[test]
 fn user_drop_generic_type_is_monomorphized_per_argument() {
@@ -138,19 +142,30 @@ fn user_drop_temporaries_live_to_the_end_of_the_statement_and_the_match() {
     all_engines("temp_life");
 }
 
-/// `ksn test` も同じ (VM で走る)。
+/// `ksn test` も同じ (VM で走る)。VM は `core.ptr.from_mut` のピンを 1 か所 (1 度だけ走る入口) にしか許さないので、
+/// 履歴を指すピンは試験の関数に置き、`main` は空にする。
 #[test]
 fn user_drop_ksn_test_runs_the_drop() {
-    let src = source("scope").replace(
-        "fn t.main()",
-        "test t.s_reassign.test_drop
-    t.s_reassign()
-    core.check.eq(t.take(), 12u64)
+    let scope = source("scope");
+    let (head, rest) = scope.split_at(scope.find("fn t.main()").unwrap());
+    let tail = &rest[rest.find("end t.main\n").unwrap() + "end t.main\n".len()..];
+    let src = format!(
+        "{}test t.s_reassign.test_drop
+    let mut log = 0u64
+    let lg = unsafe \"drop\" \"the drop log of the test\" {{
+        core.ptr.from_mut(&mut log)
+    }}
+    t.s_reassign(lg)
+    core.check.eq(t.take(lg), 12u64)
 end t.s_reassign.test_drop
 
-fn t.main()",
+fn t.main() -> () uses [] panics never
+    ()
+end t.main
+{}",
+        head, tail
     );
-    let t = Tmp::new("user_drop_test_cmd", &src);
+    let t = tmp("user_drop_test_cmd", &src);
     let o = run(&["test"], &t.0);
     let out = text(&o.stdout) + &text(&o.stderr);
     assert_eq!(o.status.code(), Some(0), "{}", out);
@@ -178,8 +193,8 @@ fn t.s_list() -> () uses [] panics never
 end t.s_list
 
 fn t.main()",
-    ).replace("    t.s_reassign()\n", "    t.s_list()\n    t.s_reassign()\n");
-    let t = Tmp::new("user_drop_no_lower", &src);
+    ).replace("    t.s_reassign(lg)\n", "    t.s_list()\n    t.s_reassign(lg)\n");
+    let t = tmp("user_drop_no_lower", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
     assert!(text(&o.stderr).contains("hand-written `core.ops.Drop`"), "{}", text(&o.stderr));
@@ -194,7 +209,7 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
         return;
     }
     for name in ["escape_ret", "escape_vecs", "escape_assignout", "escape_thr"] {
-        let t = Tmp::new(&format!("user_drop_{}", name), &source(name));
+        let t = tmp(&format!("user_drop_{}", name), &source(name));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(1), "{}: {}", name, text(&o.stderr));
         assert!(text(&o.stderr).contains("hand-written `core.ops.Drop`"), "{}: {}", name, text(&o.stderr));

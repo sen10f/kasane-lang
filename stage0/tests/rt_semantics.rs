@@ -131,7 +131,7 @@ fn total_cmp_orders_floats_totally_in_vm_and_native() {
 /// VM と debug・release のネイティブで同じ結果になる (下ろしは前から通していた。検査だけが E4004 で止めていた)。
 #[test]
 fn divlit_positive_literal_division_agrees_in_vm_and_native() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.q(-7i32, 0u64), -3i32 + 1i32)\n    core.check.eq(t.q(-2147483648i32, 13u64), -1073741824i32 + 5i32)\n    core.check.eq(t.q(9i32, 18446744073709551615u64), 4i32 + 7i32)\n    std.io.print_line(\"divlit ok\")?\n    Ok(())\nend t.main\n\nfn t.q(a: i32, b: u64) -> i32 uses [] panics never\n    let h = a / 2i32\n    let r = b % 8u64\n    if r == 7u64 {\n        h.wrapping_add(7i32)\n    } else if r == 5u64 {\n        h.wrapping_add(5i32)\n    } else {\n        h.wrapping_add(a % 2i32).wrapping_add(2i32)\n    }\nend t.q\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.q(-7i32, 0u64), -3i32 + 1i32)\n    core.check.eq(t.q(-2147483648i32, 13u64), -1073741824i32 + 5i32)\n    core.check.eq(t.q(9i32, 18446744073709551615u64), 4i32 + 7i32)\n    std.io.print_line(\"divlit ok\")?\n    Ok(())\nend t.main\n\nfn t.q(a: i32, b: u64) -> i32 uses [] panics never\n    let h = a / 2i32\n    let r = b % 8u64\n    if r == 7u64 {\n        h.wrapping_add(7i32)\n    } else if r == 5u64 {\n        h.wrapping_add(5i32)\n    } else {\n        h.wrapping_add(a % 2i32).wrapping_add(2i32)\n    }\nend t.q\n";
     let t = Tmp::new_raw("rtsem_divlit", src);
     let env = [("KSN_1B", "divlit"), ("KSN_CHECK_CACHE", "0")];
     let _ = run_with_env(&["fmt"], &t.0, &env);
@@ -174,7 +174,7 @@ fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
     assert_eq!(o.status.code(), Some(1), "{}", out);
     assert!(out.contains("\"code\": \"E4024\"") && out.contains("t.D") && out.contains("size_of"), "{}", out);
     // 一致する型 (基本型・参照・基本型だけの構造体) は今どおり評価する。
-    let ok = "const t.N: usize = 16usize / core.mem.size_of::<t.P>()\n\ntype t.P\n    a: u32\n    b: u64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    if t.N == 1usize {\n        std.io.print_line(\"one\")?\n    }\n    Ok(())\nend t.main\n";
+    let ok = "const t.N: usize = 16usize / core.mem.size_of::<t.P>()\n\ntype t.P\n    a: u32\n    b: u64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    if t.N == 1usize {\n        std.io.print_line(\"one\")?\n    }\n    Ok(())\nend t.main\n";
     let t = Tmp::new("constsize_ok", ok);
     let env = [("KSN_CHECK_CACHE", "0"), ("KSN_1B", "constsize")];
     let o = run_with_env(&["check", "--json"], &t.0, &env);
@@ -191,7 +191,7 @@ fn constsize_rejects_fat_refs_and_128_bit_fields() {
     let src = |k: u32, ty: &str| {
         format!(
             "const t.D: usize = 10usize / ({}usize - core.mem.size_of::<{}>())\n\ntype t.P\n    a: u8\n    b: u128\nend t.P\n\n\
-             fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    if t.D == 1usize {{\n        std.io.print_line(\"one\")?\n    }}\n    Ok(())\nend t.main\n",
+             fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    if t.D == 1usize {{\n        std.io.print_line(\"one\")?\n    }}\n    Ok(())\nend t.main\n",
             k, ty
         )
     };
@@ -326,7 +326,7 @@ fn only_the_first_of_two_thread_panics_is_written() {
 /// `&mut &mut u32` は KIR に下ろせないので、退避を受け入れると VM とネイティブの列が木走査・バンドルの結果で通ってしまう。
 #[test]
 fn all3_does_not_accept_a_fallback() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.spin(), 2u32)\n    std.io.print_line(\"ran\")?\n    Ok(())\nend t.main\n\nfn t.spin() -> u32 uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let mut q = &mut a\n    let mut r = &mut b\n    core.mem.swap(&mut q, &mut r)\n    *q\nend t.spin\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.spin(), 2u32)\n    std.io.print_line(\"ran\")?\n    Ok(())\nend t.main\n\nfn t.spin() -> u32 uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let mut q = &mut a\n    let mut r = &mut b\n    core.mem.swap(&mut q, &mut r)\n    *q\nend t.spin\n";
     let t = Tmp::new("rtsem_all3_fallback", src);
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all3(&t))) {
         // ネイティブの列 (Linux) はバンドルへの退避で失敗する。
@@ -344,7 +344,7 @@ fn all3_does_not_accept_a_fallback() {
 /// `panic: a` で切れていた。今は長さで渡す)。
 #[test]
 fn a_nul_in_a_panic_message_is_escaped_the_same_in_every_engine() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    std.io.print_line(\"start\")?\n    core.panic.panic(\"a\\0b\")\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    std.io.print_line(\"start\")?\n    core.panic.panic(\"a\\0b\")\nend t.main\n";
     let t = Tmp::new("rtsem_panic_nul", src);
     for (engine, mut c) in all3(&t) {
         let r = c.output().unwrap();

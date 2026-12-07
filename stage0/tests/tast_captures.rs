@@ -229,7 +229,7 @@ fn for_pattern_binds_the_borrow_of_the_iterated_value() {
     assert!(got.is_empty(), "正しい for が拒まれた: {:?}", got);
 }
 
-const EFF_HEAD: &str = "fn t.main() -> () uses [] panics never\n    t.run()\nend t.main\n\nfn t.loud() -> u32 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u32\nend t.loud\n\nfn t.quiet() -> u32 uses [] panics never\n    1u32\nend t.quiet\n\nfn t.strict[F: core.ops.Fn<(), u32, [], never>](f: F) -> u32 uses [] panics never\n    f.call(())\nend t.strict\n\nfn t.apply(p: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    p()\nend t.apply\n\n";
+const EFF_HEAD: &str = "fn t.main() -> () uses [] panics never\n    t.run()\nend t.main\n\nfn t.loud() -> u32 uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u32\nend t.loud\n\nfn t.quiet() -> u32 uses [] panics never\n    1u32\nend t.quiet\n\nfn t.strict[F: core.ops.Fn<(), u32, [], never>](f: F) -> u32 uses [] panics never\n    f.call(())\nend t.strict\n\nfn t.apply(p: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    p()\nend t.apply\n\n";
 
 #[test]
 fn closure_effect_over_the_bound_is_rejected_in_many_spellings() {
@@ -264,8 +264,8 @@ fn closure_effect_within_the_bound_is_accepted() {
     }
     // 呼び出す側が効果を宣言していれば、境界が許す範囲で通る。
     let src = format!(
-        "{}fn t.wide[F: core.ops.Fn<(), u32, [io.console], never>](f: F) -> u32 uses [io.console] panics never\n    f.call(())\nend t.wide\n\nfn t.run() -> () uses [io.console] panics never\n    core.mem.drop(t.wide(t.loud))\n    let g = fn() -> u32 capture [] {{\n        t.loud()\n    }}\n    core.mem.drop(g())\nend t.run\n",
-        EFF_HEAD.replacen("fn t.main() -> () uses []", "fn t.main() -> () uses [io.console]", 1)
+        "{}fn t.wide[F: core.ops.Fn<(), u32, [io.console.out], never>](f: F) -> u32 uses [io.console.out] panics never\n    f.call(())\nend t.wide\n\nfn t.run() -> () uses [io.console.out] panics never\n    core.mem.drop(t.wide(t.loud))\n    let g = fn() -> u32 capture [] {{\n        t.loud()\n    }}\n    core.mem.drop(g())\nend t.run\n",
+        EFF_HEAD.replacen("fn t.main() -> () uses []", "fn t.main() -> () uses [io.console.out]", 1)
     );
     let got = new_codes("tast_cap2_eff_declared", &src, &["E4001", "E4002"]);
     assert!(got.is_empty(), "効果を宣言した呼び出しが拒まれた: {:?}", got);

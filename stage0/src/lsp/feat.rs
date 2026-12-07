@@ -280,7 +280,7 @@ impl Server {
         // `uses [` の中。
         if let Some(p) = before.rfind("uses [") {
             if !before[p..].contains(']') {
-                let mut effs: Vec<String> = crate::effects::names(crate::effects::EFFECT_TABLE_VERSION).iter().map(|s| s.to_string()).collect();
+                let mut effs: Vec<String> = crate::effects::leaves(crate::effects::EFFECT_TABLE_VERSION).iter().map(|s| s.to_string()).collect();
                 for d in &prog.defs {
                     effs.extend(d.uses.iter().filter(|e| !crate::check::is_effect_var(e)).cloned());
                 }

@@ -14,7 +14,7 @@ fn assert_native_release(name: &str, src: &str) {
 /// the checked_* / saturating_* / wrapping_neg / trunc_to_* families, including path-constant receivers (core.num.i64.MIN.checked_div(-1)); boundaries: i64::MIN / -1, shift 64, NaN, inf, 2^63, 2^64。
 #[test]
 fn native_checked_trunc_and_const_receivers_match_interpreter() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.show_opt_i64(core.num.i64.MIN.checked_div(-1i64))?
     t.show_opt_i64(core.num.i64.MIN.checked_rem(-1i64))?
     t.show_opt_i64(core.num.i64.MAX.checked_div(-1i64))?
@@ -62,7 +62,7 @@ fn native_checked_trunc_and_const_receivers_match_interpreter() {
     Ok(())
 end t.main
 
-fn t.show_opt_i64(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.show_opt_i64(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match v {
         Some(x) => {
             let mut s = alloc.string.String.new(std.alloc.SYSTEM)
@@ -74,7 +74,7 @@ fn t.show_opt_i64(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.co
     Ok(())
 end t.show_opt_i64
 
-fn t.show_opt_u64(v: Option<u64>) -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.show_opt_u64(v: Option<u64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match v {
         Some(x) => {
             let mut s = alloc.string.String.new(std.alloc.SYSTEM)
@@ -101,7 +101,7 @@ end t.tag_u8
 /// core.str.from_utf8(&[..]) / (&local_array)。
 #[test]
 fn native_from_utf8_of_array_literals_matches_interpreter() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     match core.str.from_utf8(&[0xffu8, 0xfeu8]) {
         Ok(_) => std.io.print_line("ok")?
         Err(_) => std.io.print_line("err")?
@@ -130,7 +130,7 @@ fn native_vec_with_capacity_huge_is_err_like_interpreter() {
     alloc.vec.Vec.with_capacity(std.alloc.SYSTEM, core.num.usize.MAX)
 end t.huge_vec
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match t.huge_vec() {
         Ok(v) => {
             core.mem.drop(v)
@@ -149,7 +149,7 @@ end t.main
 /// Vec.sub(0, 3) on len 2 -> None。
 #[test]
 fn native_vec_sub_out_of_range_and_reversed_match_interpreter() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(match v.push(1u8) {
         Ok(()) => {
@@ -179,7 +179,7 @@ end t.main
 /// Vec.sub(2, 1) -> None。
 #[test]
 fn native_vec_sub_reversed_matches_interpreter() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(match v.push(1u8) {
         Ok(()) => {
@@ -221,7 +221,7 @@ fn t.count(self: &t.Env) -> usize uses [] panics never
     n
 end t.count
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut items = alloc.vec.Vec.new(std.alloc.SYSTEM)
     match alloc.string.String.from_str(std.alloc.SYSTEM, "abc") {
         Ok(s) => {
@@ -257,7 +257,7 @@ fn native_for_over_mut_param_vec_of_strings_matches_interpreter() {
     n
 end t.fill
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut items = alloc.vec.Vec.new(std.alloc.SYSTEM)
     match alloc.string.String.from_str(std.alloc.SYSTEM, "abcd") {
         Ok(s) => {
@@ -301,7 +301,7 @@ fn native_for_over_as_slice_of_returned_vec_of_strings_matches_interpreter() {
     items
 end t.names
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let v = t.names()
     let mut n = 0usize
     for a in v.as_slice().iter() {
@@ -339,7 +339,7 @@ fn t.neg(s: &t.Stats) -> i64 uses [] panics may
     }
 end t.neg
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = t.Stats { sum: 10i64, n: 4i64 }
     let b = t.Stats { sum: core.num.i64.MIN, n: 0i64 - 1i64 }
     let c = t.Stats { sum: 5i64, n: 0i64 }

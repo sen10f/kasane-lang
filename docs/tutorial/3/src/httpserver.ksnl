@@ -12,7 +12,7 @@ fn httpserver.address(port: u16) -> Result<std.string.String, httpserver.Error> 
     Ok(address)
 end httpserver.address
 
-fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect] panics never
     let port = listener.local_port()?
     let address = httpserver.address(port)?
     with mut client = std.net.connect(address.as_str())? close core.mem.drop(client.close()) {
@@ -33,7 +33,7 @@ fn httpserver.exchange(listener: &std.net.TcpListener) -> Result<(), httpserver.
     Ok(())
 end httpserver.exchange
 
-fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io.net] panics never
+fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     with listener = std.net.listen("127.0.0.1:0")? close core.mem.drop(listener.close()) {
         httpserver.exchange(&listener)?
     }
@@ -41,7 +41,7 @@ fn httpserver.main() -> Result<(), httpserver.Error> uses [alloc, io.console, io
     Ok(())
 end httpserver.main
 
-fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.net] panics never
+fn httpserver.send_response(stream: &mut std.net.TcpStream, request: &std.http.Request) -> Result<(), httpserver.Error> uses [alloc, io.handle] panics never
     let body = "Hello, Kasane!\n"
     let head = "Content-Type: text/plain; charset=utf-8\r\n"
     let bytes = std.http.render(200u16, head, body.as_bytes(), request.keep_alive())?

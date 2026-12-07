@@ -535,7 +535,7 @@ fn nll_accepts_a_tuple_borrow_dropped_before_the_conflict() {
 
 /// 診断が 1 件もないこと (他の検査も含めて) を確かめる。
 fn nll_clean(name: &str, prefix: &str, b: &[&str]) {
-    let src = main_wrap(prefix, &body(b)).replace("uses [io.console]", "uses [alloc, io.console]");
+    let src = main_wrap(prefix, &body(b)).replace("uses [io.console.out]", "uses [alloc, io.console.out]");
     let t = Tmp::new(name, &src);
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}: {}", name, text(&o.stdout));
@@ -694,7 +694,7 @@ fn nll_store_keeps_every_borrow_pushed_into_one_container() {
             "core.check.eq(v.len(), 2usize)",
             "x = 2u8",
             "core.check.eq(x, 2u8)",
-        ])).replace("uses [io.console]", "uses [alloc, io.console]");
+        ])).replace("uses [io.console.out]", "uses [alloc, io.console.out]");
     let t = Tmp::new("nll_store_two_ok", &src);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(codes(&out).iter().any(|c| c == "E3060"), "{}", out);
@@ -1934,10 +1934,10 @@ fn lin_result_try_and_generic_literal_consumed_are_ok() {
 
 // ---- 4.6 (型表): 標準ライブラリのジェネリック型のメソッドの戻り値を捨てる式文 (E2042) ----
 
-/// `Vec<u8>` の値 `v` を作る本体 (`alloc` の効果を使うので main は `uses [alloc, io.console]`)。
+/// `Vec<u8>` の値 `v` を作る本体 (`alloc` の効果を使うので main は `uses [alloc, io.console.out]`)。
 fn tdisc_src(extra: &str, b: &[&str]) -> String {
     format!(
-        "{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    let mut v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)\n{}    Ok(())\nend t.main\n",
+        "{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)\n{}    Ok(())\nend t.main\n",
         extra,
         body(b)
     )

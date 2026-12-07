@@ -1,4 +1,4 @@
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     match char.try_from_u32(127u32) {
         Some(ch) => {
             let mut s = std.string.String.new()

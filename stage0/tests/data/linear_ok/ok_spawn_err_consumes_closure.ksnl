@@ -9,7 +9,7 @@ fn t.L.close(self: t.L) -> u64 uses [] panics never
     n
 end t.L.close
 
-fn t.main() -> () uses [alloc, thread] panics never
+fn t.main() -> () uses [alloc, state, thread] panics never
     let l = t.mk(1u64)
     let h = std.thread.spawn(
         std.alloc.SYSTEM,

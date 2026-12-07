@@ -4,7 +4,7 @@ type t.H
     f: fn() -> () uses [suspend] panics never
 end t.H
 
-fn t.main() -> () uses [suspend, thread] panics may
+fn t.main() -> () uses [alloc, state, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let h = t.H {
             f: t.susp

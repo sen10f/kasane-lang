@@ -31,6 +31,11 @@ fn strip_one_ref(ty: &str) -> &str {
 }
 
 /// 診断のある行より上の、最も近い関数ヘッダ行 (`fn ... uses [...] ...`)。行番号は1始まり。
+/// 診断の行を持つ関数が `core.ops.Drop` の impl のメソッド (`uses [] panics never` で固定) か。
+pub fn in_drop_impl(lines: &[String], line: usize) -> bool {
+    caller_header(lines, line).and_then(|h| lines.get(h - 1)).is_some_and(|t| t.contains("impls core.ops.Drop"))
+}
+
 fn caller_header(lines: &[String], line: usize) -> Option<usize> {
     let mut n = line.saturating_sub(1);
     while n > 0 {
@@ -138,9 +143,36 @@ fn as_cast_src_type(lines: &[String], line: usize, name: &str) -> Option<String>
 }
 
 /// 診断 (`code`, `msg`, 位置 `line`) に対する修正案。無ければ空。
+/// `ksn fix --weaken` の間だけ立てる: 効果を広げる直し (E4001・E4002) を `pub` の関数にも当てる (段 2a の EF4。版 2 への
+/// 移行で新しく要る性質の葉 `state`・`alloc` を公開の関数にも足す。人が打つ明示の操作だけが公開の API を広げる)。
+pub static WEAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
+    fixes_w(WEAKEN.load(std::sync::atomic::Ordering::Relaxed), code, msg, file, line, col, lines)
+}
+
+/// 直しが `ksn fix --weaken` のときだけ当たるか (公開の関数の宣言を広げる E4001・E4002)。素の `ksn fix` が何も直さない
+/// 診断にも、直し方 (`--weaken`) を文面で示すため (cli.rs の attach_fixes)。
+pub fn only_with_weaken(code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> bool {
+    fixes_for(code, msg, file, line, col, lines).is_empty() && !fixes_w(true, code, msg, file, line, col, lines).is_empty()
+}
+
+fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
     let get = |n: usize| lines.get(n.wrapping_sub(1)).map(|s| s.as_str());
     match code {
+        // L2: `[allow]` の性質の葉 (と子が性質の葉だけの親) は、行の配列から消す (書き方は 1 通り)。未知の葉は直さない。
+        "E9047" => {
+            let Some(name) = msg.split('`').nth(1).filter(|_| msg.ends_with("; remove it")) else { return vec![] };
+            let Some(text) = get(line) else { return vec![] };
+            let item = format!("\"{}\"", name);
+            let (Some(open), Some(close)) = (text.find('['), text.rfind(']')) else { return vec![] };
+            if !text[open..close].contains(&item) {
+                return vec![];
+            }
+            let kept: Vec<&str> = text[open + 1..close].split(',').map(str::trim).filter(|x| !x.is_empty() && *x != item).collect();
+            let new = format!("{}[{}]{}", &text[..open], kept.join(", "), &text[close + 1..]);
+            vec![Fix { file: file.into(), line, col: 1, end_line: line, end_col: text.chars().count() + 1, replace: new }]
+        }
         "E1108" => {
             // 整数の `to_<整数型>` (types.rs の int_to_hint): `r.to_u32()` を `u32.from_u8(r)` にする。
             // 受け手は直前の単純な名前だけ、呼び出しはその行に 1 回だけのときに限る。
@@ -617,12 +649,33 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let b1c = char_idx(text, close + 1);
             vec![span(file, line, text, b0c, b1c, format!(" {{ {} }}", inner.trim()))]
         }
+        // 効果の親の名前 (E4032): 関数の見出しなら E4025 の直し (本体の葉) が先に当たる (cli.rs の cmd_fix が E4032 を後回しに
+        // する)。残った所 (本体の決まらない関数・型の位置) は、親の下の葉 (文面の最後の `..`) に置き換える。同じ能力を細かく
+        // 書くだけなので広げではない (stage2-steps.md 0.2 の 1)。
+        "E4032" | "E4033" => {
+            let Some(text) = get(line) else { return vec![] };
+            let re = Regex::new(r"effect `([^`]+)`").unwrap();
+            let Some(name) = re.captures(msg).map(|c| c[1].to_string()) else { return vec![] };
+            let want = if code == "E4032" {
+                msg.rsplit_once("otherwise `").and_then(|(_, r)| r.strip_suffix('`')).map(String::from)
+            } else {
+                msg.split_once("did you mean `").and_then(|(_, r)| r.split_once('`')).map(|(x, _)| x.to_string())
+            };
+            let Some(want) = want else { return vec![] };
+            let bf = text.char_indices().nth(col.saturating_sub(1)).map_or(text.len(), |x| x.0);
+            let bt = bf + name.len();
+            if text.get(bf..bt) != Some(name.as_str()) {
+                return vec![];
+            }
+            vec![span(file, line, text, bf, bt, want)]
+        }
         "E4025" | "E4020" => {
             let Some(text) = get(line) else { return vec![] };
             let Some(want) = msg.rsplit_once("write `").and_then(|(_, r)| r.strip_suffix('`')) else { return vec![] };
             if code == "E4025" {
+                // 関数自身の欄は行の最後の `uses [..] panics ..` (前のものは引数・戻り値の関数型の欄)。
                 let re = Regex::new(r"uses \[[^\]]*\] panics [A-Za-z]+").unwrap();
-                let Some(m) = re.find(text) else { return vec![] };
+                let Some(m) = re.find_iter(text).last() else { return vec![] };
                 return vec![span(file, line, text, m.start(), m.end(), want.to_string())];
             }
             // 省略: `stack` / `impls` / `pub` の前 (無ければ行末) に ` uses [..] panics ..` を足す。
@@ -712,18 +765,20 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let arg = &text[a0..a1];
             vec![span(file, line, text, a0, a1, format!("{}{}", kind as char, arg))]
         }
-        // 呼び出し元の `uses` に足りない効果を追加する (E4001)。APIを変えるので `pub` の関数は直さない。
+        // 呼び出し元の `uses` に足りない効果を追加する (E4001)。APIを変えるので `pub` の関数は `--weaken` の時だけ直す。
         "E4001" => {
             let re = Regex::new(r"uses effect `([^`]+)`").unwrap();
             let Some(c) = re.captures(msg) else { return vec![] };
             let eff = &c[1];
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) {
+            // `core.ops.Drop.drop` は `uses [] panics never` で固定なので、広げると直せない E4021 に替わるだけ。
+            if (is_pub_header(text) && !weaken) || text.contains("impls core.ops.Drop") {
                 return vec![];
             }
             let re = Regex::new(r"uses \[([^\]]*)\]").unwrap();
-            let Some(m) = re.find(text) else { return vec![] };
+            // 関数自身の欄は行の最後の `uses [..]` (前のものは引数の関数型の欄)。
+            let Some(m) = re.find_iter(text).last() else { return vec![] };
             let mut effs: Vec<&str> = m.as_str()[6..].trim_end_matches(']').split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
             if effs.iter().any(|&e| e == eff) {
                 return vec![];
@@ -736,15 +791,16 @@ pub fn fixes_for(code: &str, msg: &str, file: &str, line: usize, col: usize, lin
             let b1 = char_idx(text, m.end());
             vec![span(file, h, text, b0, b1, new)]
         }
-        // 呼び出し元の `panics never` を `panics may` にする (E4002)。APIを変えるので `pub` の関数は直さない。
+        // 呼び出し元の `panics never` を `panics may` にする (E4002)。APIを変えるので `pub` の関数は `--weaken` の時だけ直す。
         "E4002" => {
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) {
+            // `core.ops.Drop.drop` は `uses [] panics never` で固定なので、広げると直せない E4021 に替わるだけ。
+            if (is_pub_header(text) && !weaken) || text.contains("impls core.ops.Drop") {
                 return vec![];
             }
             let re = Regex::new(r"\bpanics never\b").unwrap();
-            let Some(m) = re.find(text) else { return vec![] };
+            let Some(m) = re.find_iter(text).last() else { return vec![] };
             let b0 = char_idx(text, m.start());
             let b1 = char_idx(text, m.end());
             vec![span(file, h, text, b0, b1, "panics may".to_string())]

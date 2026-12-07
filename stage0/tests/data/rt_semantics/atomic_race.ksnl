@@ -1,4 +1,4 @@
-fn t.job(data: &str) -> u64 uses [alloc, io.fs] panics may
+fn t.job(data: &str) -> u64 uses [alloc, io.fs.write] panics may
     let mut ok = 0u64
     let mut i = 0u32
     while i < 30u32 {
@@ -14,7 +14,7 @@ fn t.job(data: &str) -> u64 uses [alloc, io.fs] panics may
     ok
 end t.job
 
-fn t.spawn_a() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs, thread] panics may
+fn t.spawn_a() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs.write, thread] panics may
     match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         t.job("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     }) {
@@ -23,7 +23,7 @@ fn t.spawn_a() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.f
     }
 end t.spawn_a
 
-fn t.spawn_b() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs, thread] panics may
+fn t.spawn_b() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs.write, thread] panics may
     match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         t.job("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
     }) {
@@ -32,7 +32,7 @@ fn t.spawn_b() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.f
     }
 end t.spawn_b
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.write, state, thread] panics may
     let a = t.spawn_a()
     let b = t.spawn_b()
     let total = a.join() + b.join()

@@ -171,9 +171,9 @@ fn large_struct_by_value_extern_compiles_on_windows() {
     c: i32
 end t.Big
 
-extern t.big_id(a: t.Big) -> t.Big link \"msvcrt.dll:big_id\"
+extern t.big_id(a: t.Big) -> t.Big uses [] panics never link \"msvcrt.dll:big_id\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = unsafe \"ffi\" \"big\" {
         t.big_id(t.Big { a: 1i32, b: 2i32, c: 3i32 })
     }
@@ -204,9 +204,9 @@ fn dynamic_load_of_a_dll_symbol_works_on_windows() {
         return;
     }
     // `link "lib.dll:名前"` は LoadLibraryA / GetProcAddress で引く。msvcrt の `abs` を呼ぶ。
-    let src = "extern t.c_abs(x: i32) -> i32 link \"msvcrt.dll:abs\"
+    let src = "extern t.c_abs(x: i32) -> i32 uses [] panics never link \"msvcrt.dll:abs\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let v = unsafe \"ffi\" \"abs\" {
         t.c_abs(-7i32)
     }
@@ -245,19 +245,19 @@ fn std_process_works_on_windows() {
     let helper = native_exe(&text(&o.stdout), &cd);
     let helper_str = format!("Z:{}", helper.to_string_lossy());
 
-    let src = r#"fn t.helper(mode: &str) -> std.process.Command uses [process] panics never
+    let src = r#"fn t.helper(mode: &str) -> std.process.Command uses [alloc] panics never
     let mut c = std.process.Command.new("HELPER")
     c.arg(mode)
     c
 end t.helper
 
-fn t.inherit(c: std.process.Command) -> Result<i32, std.io.Error> uses [process] panics never
+fn t.inherit(c: std.process.Command) -> Result<i32, std.io.Error> uses [process.spawn] panics never
     let child = c.spawn()?
     let st = child.wait()?
     Ok(st.code)
 end t.inherit
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut a = t.helper("args")
     a.arg("a b")
     a.arg("c\"d")

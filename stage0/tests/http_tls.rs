@@ -476,7 +476,7 @@ fn https_app_native_serves_the_same_replies() {
 #[cfg(unix)]
 #[test]
 fn ffi_dynamic_load_failure_is_a_panic_101() {
-    let src = "extern t.nope(x: i32) -> i32 link \"ksnnosuch:nope\"\n\nfn t.main() -> () uses [] panics may\n    let v = unsafe \"t\" \"the library does not exist\" {\n        t.nope(1i32)\n    }\n    core.mem.drop(v)\nend t.main\n";
+    let src = "extern t.nope(x: i32) -> i32 uses [] panics never link \"ksnnosuch:nope\"\n\nfn t.main() -> () uses [] panics may\n    let v = unsafe \"t\" \"the library does not exist\" {\n        t.nope(1i32)\n    }\n    core.mem.drop(v)\nend t.main\n";
     let native_toml = TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\nnative = true\n\n[native]\ndynamic = [\"ksnnosuch\"]\nsearch = [\".\"]\n\n[dependencies]", 1);
     let check = |dir: &Path| {
         fs::write(dir.join("kasane.toml"), &native_toml).unwrap();

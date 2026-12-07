@@ -64,12 +64,15 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn manifest(name: &str, entry: bool, deps: &str) -> String {
     let e = if entry { format!("entry = \"{}.main\"\n", name) } else { String::new() };
-    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n{}", name, e, deps)
+    // L3: 依存は [allow] の行の分しか要承認の葉を使えない (fixture の依存は io.console.out を使う)。
+    let rows: String = deps.lines().filter_map(|l| l.split_once(" = ")).map(|(d, _)| format!("{} = [\"io.console.out\"]\n", d.trim())).collect();
+    let allow = if rows.is_empty() { String::new() } else { format!("\n[allow]\n{}", rows) };
+    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}{}\n[dependencies]\n{}", name, e, allow, deps)
 }
 
 /// 依存 `gl` の 1 版目。
-const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.pi() -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n";
-const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(gl.double(21u32), 42u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(gl.double(21u32), 42u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 struct Fx {
     w: Work,
@@ -227,7 +230,7 @@ fn version_4_without_api_fails() {
 #[test]
 fn widened_effects_stop_with_e9060_until_accepted() {
     let f = setup("widen");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
     for sub in ["check", "build", "test", "run"] {
         let o = f.w.ksn(&[sub], &f.app);
         assert_eq!(o.status.code(), Some(1), "{}: {}", sub, all(&o));
@@ -255,7 +258,7 @@ fn changed_or_removed_signatures_stop_with_e9061() {
 #[test]
 fn narrowed_and_added_definitions_stop_with_e9062() {
     let f = setup("narrow");
-    f.bump(&GL1.replace("fn gl.pi() -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi", "fn gl.pi() -> u32 uses [] panics never pub\n    3u32\nend gl.pi"));
+    f.bump(&GL1.replace("fn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi", "fn gl.pi() -> u32 uses [] panics never pub\n    3u32\nend gl.pi"));
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9062"), "{}", all(&o));
@@ -292,7 +295,7 @@ end pl.one
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
-    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
+    write(&w.path("pl/src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
     core.mem.drop(std.io.print_line(\"x\"))
     core.check.is_true(true)
     1u32

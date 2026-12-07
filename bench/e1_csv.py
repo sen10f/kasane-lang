@@ -7,8 +7,8 @@
 - `diag_per_task`: 1 回目の答案に `ksn fmt` と `ksn fix` を当てた後に残る診断の符号の数の、課題あたりの平均 (決定 9 の門の値)。
 - `codes1`: 1 回目の失敗の符号の分布 (`E0002:3 E4004:2` の形、多い順)。
 - `rescore`・`ksn_1b`・`ksn_2a`・`ffi_used` は結果の JSON にあれば写す (採点し直しと段 1b・2a の切り替え、FFI の課題)。
-- `shadow1`: 段 2a の影 (`KSN_2A=shadow` の採点し直し) で、1 回目の答案の最初の check が出した出るはずの符号の分布
-  (attempts[0].shadow。無ければ空)。
+- `shadow1`: 段 2a の影の採点し直し (影の切り替えは EF4 で消した。過去の結果の JSON にだけある) で、1 回目の答案の
+  最初の check が出した出るはずの符号の分布 (attempts[0].shadow。無ければ空)。
 - `effect_err1`: 効果の宣言の誤り率。io・thread・net・time・FFI の課題 (EFFECT_TASKS) のうち、1 回目の答案の符号
   (codes と、あれば shadow) に E4001・E4025・E4032 のどれかがある課題の数 / その課題の数 (stage2-steps.md の 2aM)。
 """

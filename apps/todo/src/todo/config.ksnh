@@ -48,7 +48,7 @@ fn todo.config.default() -> Result<todo.config.Config, todo.error.Error> uses [a
 end todo.config.default
 
 // 設定ファイルを読み込む。ファイルがないときは規定値を返す。
-fn todo.config.load(path: &str) -> Result<todo.config.Config, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.config.load(path: &str) -> Result<todo.config.Config, todo.error.Error> uses [alloc, io.fs.read] panics never pub
     if !std.fs.exists(path) {
         return todo.config.default()
     }
@@ -116,7 +116,7 @@ fn todo.config.read_usize_field(doc: &std.json.Doc, v: std.json.Value, name: &st
 end todo.config.read_usize_field
 
 // store.read_text と同じ読み込みをここで行う (store は model に依存するため循環を避ける)。
-fn todo.config.store_read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs] panics never
+fn todo.config.store_read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)

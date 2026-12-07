@@ -62,12 +62,15 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn manifest(name: &str, entry: bool, deps: &str) -> String {
     let e = if entry { format!("entry = \"{}.main\"\n", name) } else { String::new() };
-    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n{}", name, e, deps)
+    // L3: 依存は [allow] の行の分しか要承認の葉を使えない (fixture の依存は io.console.out を使う)。
+    let rows: String = deps.lines().filter_map(|l| l.split_once(" = ")).map(|(d, _)| format!("{} = [\"io.console.out\"]\n", d.trim())).collect();
+    let allow = if rows.is_empty() { String::new() } else { format!("\n[allow]\n{}", rows) };
+    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}{}\n[dependencies]\n{}", name, e, allow, deps)
 }
 
 /// 依存 `gl` の 1 版目。`double` は引数 1 つ、`pi` は `panics may`。
-const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.pi() -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n";
-const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(gl.double(21u32), 42u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(gl.double(21u32), 42u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 struct Fx {
     w: Work,
@@ -106,7 +109,7 @@ impl Fx {
         git(&self.repo, &["commit", "--quiet", "-m", "v2"]);
         let rev = git(&self.repo, &["rev-parse", "HEAD"]);
         let m = manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", self.url, rev));
-        write(&self.app.join("kasane.toml"), &m.replace("[dependencies]", &format!("{}[dependencies]", self.trusted())));
+        write(&self.app.join("kasane.toml"), &m.replace("[allow]", &format!("{}[allow]", self.trusted())));
         let o = self.w.ksn(&["update", "gl"], &self.app);
         assert_eq!(o.status.code(), Some(0), "update gl: {}", all(&o));
     }
@@ -127,7 +130,7 @@ impl Fx {
         let end = at + out[at..].find("}`").unwrap() + 1;
         let line = format!("[trusted]\n{}\n\n", &out[at..end]);
         let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
-        let t = if self.trusted().is_empty() { t.replacen("[dependencies]", &format!("{}[dependencies]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
+        let t = if self.trusted().is_empty() { t.replacen("[allow]", &format!("{}[allow]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
         write(&self.app.join("kasane.toml"), &t);
     }
     fn check(&self) -> Output {
@@ -155,7 +158,7 @@ fn update_writes_version_2_with_the_public_headers() {
     assert!(lock.starts_with("version = 4\n"), "{}", lock);
     assert!(lock.contains("[[package.api]]") && lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert!(lock.contains("fn gl.double(x: u32) -> u32 uses [] panics never pub"), "{}", lock);
-    assert!(lock.contains("fn gl.pi() -> u32 uses [io.console] panics may pub"), "{}", lock);
+    assert!(lock.contains("fn gl.pi() -> u32 uses [io.console.out] panics may pub"), "{}", lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     let first = lock.clone();
     assert_eq!(first::update(&|a: &[&str]| f.w.ksn(a, &f.app)).status.code(), Some(0));
@@ -165,13 +168,13 @@ fn update_writes_version_2_with_the_public_headers() {
 #[test]
 fn widened_effects_stop_with_e9060_until_accepted() {
     let f = setup("widen");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
     for sub in ["check", "build", "test", "run"] {
         let o = f.w.ksn(&[sub], &f.app);
         assert_eq!(o.status.code(), Some(1), "{}: {}", sub, all(&o));
         let out = all(&o);
         assert!(out.contains("E9060") && !out.contains("E9061") && !out.contains("E9062"), "{}: {}", sub, out);
-        assert!(out.contains("- fn gl.double") && out.contains("+ fn gl.double") && out.contains("uses [io.console]"), "{}: {}", sub, out);
+        assert!(out.contains("- fn gl.double") && out.contains("+ fn gl.double") && out.contains("uses [io.console.out]"), "{}: {}", sub, out);
     }
     // `--diff` は書かずに差分だけ。
     let before = f.lock();
@@ -182,7 +185,7 @@ fn widened_effects_stop_with_e9060_until_accepted() {
     // `panics never` → `may` も広がり。広がりは `--diff` のトークンで承認する (G1)。
     let o = f.accept_token();
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
-    assert!(f.lock().contains("uses [io.console] panics never pub"));
+    assert!(f.lock().contains("uses [io.console.out] panics never pub"));
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
@@ -210,7 +213,7 @@ fn panics_never_to_may_and_a_new_extern_are_widenings() {
 }
 
 /// `pub` の無い extern。link 名を替えると呼ぶ C の関数が替わる。
-const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 link \"c:abs\"\n";
+const GL_EXTERN: &str = "extern gl.c_abs(x: i32) -> i32 uses [] panics never link \"c:abs\"\n";
 
 #[test]
 fn removed_extern_is_e9062_and_a_changed_link_name_is_e9060() {
@@ -255,7 +258,7 @@ fn g2_accept_writes_the_trusted_hash() {
     assert_eq!(toml(), before);
     assert!(!toml().contains("[trusted]"), "{}", toml());
     // 承認待ちの `{}` (S5): `--diff` が面の全文を出し、名前だけの承認は門で止まり、トークンの承認が hash を書く。
-    write(&f.app.join("kasane.toml"), &before.replacen("[dependencies]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    write(&f.app.join("kasane.toml"), &before.replacen("[allow]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[allow]", 1));
     let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
     assert!(d.contains("awaits approval") && d.contains("=== extern:gl.c_abs (1 line)") && d.contains("c:abs") && d.contains("=== kasane.toml#unsafe.modules (1 line)\n        1 | gl"), "{}", d);
     let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
@@ -296,7 +299,7 @@ fn changed_or_removed_signatures_stop_with_e9061() {
 #[test]
 fn narrowed_and_added_definitions_stop_with_e9062() {
     let f = setup("narrow");
-    f.bump(&GL1.replace("fn gl.pi() -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi", "fn gl.pi() -> u32 uses [] panics never pub\n    3u32\nend gl.pi"));
+    f.bump(&GL1.replace("fn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi", "fn gl.pi() -> u32 uses [] panics never pub\n    3u32\nend gl.pi"));
     let out = all(&f.check());
     assert!(out.contains("E9062") && !out.contains("E9060") && !out.contains("E9061"), "{}", out);
     assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
@@ -309,7 +312,7 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
     assert!(out.contains("E9062") && out.contains("gl.extra") && out.contains("was added"), "{}", out);
     // 非公開の関数・本体だけの変更は止めない。
     let h = setup("private");
-    h.bump(&format!("{}\nfn gl.hidden() -> u32 uses [io.console] panics may\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    5u32\nend gl.hidden\n", GL1.replace("x.wrapping_mul(2u32)", "x.wrapping_add(x)")));
+    h.bump(&format!("{}\nfn gl.hidden() -> u32 uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    5u32\nend gl.hidden\n", GL1.replace("x.wrapping_mul(2u32)", "x.wrapping_add(x)")));
     assert_eq!(h.check().status.code(), Some(0), "{}", all(&h.check()));
 }
 
@@ -332,7 +335,7 @@ end pl.one
     let lock = f.lock();
     assert!(lock.contains("fqn = \"pl.one\""), "{}", lock);
     assert_eq!(f.w.ksn(&["lock", "--accept", "pl"], &f.app).status.code(), Some(0));
-    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console] panics may pub
+    write(&pl.join("src/pl.ksnl"), "fn pl.one() -> u32 uses [io.console.out] panics may pub
     core.mem.drop(std.io.print_line(\"x\"))
     core.check.is_true(true)
     1u32
@@ -446,7 +449,7 @@ fn explain_knows_the_new_codes() {
 #[test]
 fn g1_gated_changes_need_the_token_of_the_current_diff() {
     let f = setup("token");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
     let before = f.lock();
     for args in [&["lock", "--accept", "gl"][..], &["lock", "--accept", "--all"][..], &["lock", "--accept", "gl@00000000"][..], &["lock", "--accept", "gl@zz"][..]] {
         let o = f.w.ksn(args, &f.app);
@@ -460,13 +463,13 @@ fn g1_gated_changes_need_the_token_of_the_current_diff() {
     let old = token(&d, "gl").unwrap_or_else(|| panic!("no token:\n{}", d));
     assert_eq!(token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "gl").as_deref(), Some(old.as_str()), "the token is stable");
     // 差分が変わると古いトークンは通らない。
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    x.wrapping_mul(2u32)"));
     let before = f.lock();
     let o = f.w.ksn(&["lock", "--accept", &old], &f.app);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));
     assert_eq!(f.lock(), before);
     assert_eq!(f.accept_token().status.code(), Some(0));
-    assert!(f.lock().contains("uses [io.console] panics may pub"), "{}", f.lock());
+    assert!(f.lock().contains("uses [io.console.out] panics may pub"), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     // E9062 だけなら名前だけで通る (トークンも通る)。
     let g = setup("token_narrow");
@@ -502,7 +505,7 @@ fn l6_reviewed_from_is_written_by_the_approval_after_a_diff() {
     let toml = || fs::read_to_string(f.app.join("kasane.toml")).unwrap();
     f.allow_unsafe();
     f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
-    write(&f.app.join("kasane.toml"), &toml().replacen("[dependencies]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    write(&f.app.join("kasane.toml"), &toml().replacen("[allow]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[allow]", 1));
     assert_eq!(f.accept_token().status.code(), Some(0));
     let first = toml();
     assert!(first.contains("link = { hash = \"sha256:") && !first.contains("reviewed_from"), "{}", first);

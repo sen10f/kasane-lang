@@ -11,7 +11,7 @@ fn t.bump(arr: &mut [t.Node]) -> () uses [] panics never
     }
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = [t.Node {
         v: 1u32
     }]

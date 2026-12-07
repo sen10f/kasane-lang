@@ -16,7 +16,7 @@ end t.mk
 
 fn prog(body: &str) -> String {
     format!(
-        "{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend t.main\n",
+        "{}fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend t.main\n",
         MK, body
     )
 }

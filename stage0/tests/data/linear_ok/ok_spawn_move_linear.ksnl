@@ -10,7 +10,7 @@ fn t.close(r: t.Res) -> u32 uses [] panics never
     }
 end t.close
 
-fn t.drain(first: std.sync.Receiver<t.Res>) -> u32 uses [thread] panics never
+fn t.drain(first: std.sync.Receiver<t.Res>) -> u32 uses [state] panics never
     let mut rx = first
     let mut sum = 0u32
     loop {
@@ -39,7 +39,7 @@ fn t.open() -> t.Res uses [] panics never
     }
 end t.open
 
-fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses [alloc, thread] panics never
+fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses [alloc, state, thread] panics never
     let more = rx.clone()
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
@@ -65,7 +65,7 @@ fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses 
     }
 end t.pool
 
-fn t.return_resource() -> u32 uses [alloc, thread] panics never
+fn t.return_resource() -> u32 uses [alloc, state, thread] panics never
     let r = t.open()
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,

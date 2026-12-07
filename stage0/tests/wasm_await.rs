@@ -162,7 +162,7 @@ fn await_js_panics_in_the_tree_walker() {
     std.task.await_js(1u32)
 end t.wait
 
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let v = t.wait()
         core.mem.drop(v)

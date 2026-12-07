@@ -1,11 +1,18 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
+hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "parse.Failure"
 sig = """
@@ -700,9 +707,13 @@ term = "may_diverge"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
+hash = "sha256:598278140554e057b3a0605af8e7d39a33e24c3fc9208e421332095f53511605"
 deps = ["parse"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.fs"], verified = ["alloc", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "resolve.Failure"
 sig = """
@@ -754,7 +765,7 @@ sig = "fn resolve.load.base(name: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.collect"
-sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs] panics never stack 4096 pub"
+sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs.read] panics never stack 4096 pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.module_of"
@@ -762,7 +773,7 @@ sig = "fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.Str
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.read_bytes"
-sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.src"
@@ -796,7 +807,7 @@ sig = "fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.manifest.read"
-sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.parse_file"
@@ -1071,9 +1082,13 @@ term = "may_diverge"
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:d12d1881bb8232e6d6f8be5bb7009dee1c1bb6793cc6e22a8da49ec9b350c374"
+hash = "sha256:7f55ae944f7b4a0e3671d93f3e682916309e714cf788ac2b95177bc8f1353427"
 deps = ["parse", "resolve"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.fs"], verified = ["alloc", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "types.check.all"
 sig = "fn types.check.all(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
@@ -1236,7 +1251,7 @@ sig = "fn types.env.key_of(env: &types.env.Env, file: usize, name: &str) -> Resu
 term = "may_diverge"
 [[package.api]]
 fqn = "types.env.load"
-sig = "fn types.env.load(pkg: &str, std_dir: &str) -> Result<types.env.Env, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn types.env.load(pkg: &str, std_dir: &str) -> Result<types.env.Env, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "types.env.lookup"
@@ -1276,7 +1291,7 @@ type types.export.Out pub
 end types.export.Out"""
 [[package.api]]
 fqn = "types.export.run"
-sig = "fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "types.export.ty_of"

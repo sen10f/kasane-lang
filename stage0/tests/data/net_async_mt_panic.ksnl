@@ -3,7 +3,7 @@ fn t.boom() -> usize uses [suspend] panics may
     core.panic.panic("worker boom")
 end t.boom
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend, thread] panics may
     let r = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,

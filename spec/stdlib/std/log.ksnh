@@ -23,7 +23,7 @@ fn std.log.Level.name(self: std.log.Level) -> &'static str uses [] panics never 
 end std.log.Level.name
 
 // 1 行分の JSON (末尾に改行を付ける) を作る。`ts` は現在の UTC 時刻。確保の失敗は `AllocError` のまま返す。
-fn std.log.build_line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc, time] panics never
+fn std.log.build_line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc, time.wall] panics never
     let mut out = std.string.String.new()
     let now = std.datetime.DateTime.now()
     let ts = now.to_rfc3339()?
@@ -49,12 +49,12 @@ fn std.log.build_line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) 
     Ok(out)
 end std.log.build_line
 
-fn std.log.debug(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never pub
+fn std.log.debug(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     std.log.emit(std.log.Level.Debug, msg, fields)
 end std.log.debug
 
 // 1 行 (改行付き) を標準エラーへ書き切る (部分的に書かれたら残りを続けて書く)。
-fn std.log.emit(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never pub
+fn std.log.emit(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     let line = std.log.line(level, msg, fields)?
     let bytes = line.as_bytes()
     let mut done = 0usize
@@ -73,17 +73,17 @@ fn std.log.emit(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Res
     Ok(())
 end std.log.emit
 
-fn std.log.error(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never pub
+fn std.log.error(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     std.log.emit(std.log.Level.Error, msg, fields)
 end std.log.error
 
-fn std.log.info(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never pub
+fn std.log.info(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     std.log.emit(std.log.Level.Info, msg, fields)
 end std.log.info
 
 // 1 行分の JSON (末尾に改行)。確保の失敗は `OutOfMemory` の `std.io.Error` に写す。
 // 欄の鍵が `ts` `level` `msg` と重なると `InvalidInput` になる。
-fn std.log.line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<std.string.String, std.io.Error> uses [alloc, time] panics never pub
+fn std.log.line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<std.string.String, std.io.Error> uses [alloc, time.wall] panics never pub
     let mut i = 0usize
     while i < fields.len() {
         match fields.get(i) {
@@ -110,6 +110,6 @@ fn std.log.oom() -> std.io.Error uses [] panics never
     }
 end std.log.oom
 
-fn std.log.warn(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never pub
+fn std.log.warn(msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     std.log.emit(std.log.Level.Warn, msg, fields)
 end std.log.warn

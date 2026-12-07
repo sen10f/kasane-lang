@@ -1,4 +1,4 @@
-fn golden.finish(gpu: std.display.Gpu, out: &str) -> () uses [io.console, io.fs] panics never
+fn golden.finish(gpu: std.display.Gpu, out: &str) -> () uses [io.console.out, io.display, io.fs.write] panics never
     let mut g = gpu
     g.finish()
     let mut rgba = [0u8; 76_800]
@@ -13,7 +13,7 @@ fn golden.finish(gpu: std.display.Gpu, out: &str) -> () uses [io.console, io.fs]
     core.mem.drop(std.io.print_line("golden OK"))
 end golden.finish
 
-fn golden.main() -> () uses [alloc, env, io.console, io.fs] panics may
+fn golden.main() -> () uses [alloc, env.args, io.console.out, io.display, io.fs.read, io.fs.write] panics may
     if std.env.arg_count() < 3usize {
         core.mem.drop(std.io.print_line("usage: ksn run golden.main <scene> <出力 PNG>"))
         return
@@ -61,7 +61,7 @@ fn golden.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, a: f32, b: f32, c: f32
     }
 end golden.mk_rect
 
-fn golden.open() -> Option<std.display.Gpu> uses [io.console] panics never
+fn golden.open() -> Option<std.display.Gpu> uses [io.console.out, io.display] panics never
     match std.display.Gpu.create(160i32, 120i32) {
         Ok(g) => {
             let mut gpu = g
@@ -75,7 +75,7 @@ fn golden.open() -> Option<std.display.Gpu> uses [io.console] panics never
     }
 end golden.open
 
-fn golden.scene_alpha(out: &str) -> () uses [io.console, io.fs] panics never
+fn golden.scene_alpha(out: &str) -> () uses [io.console.out, io.display, io.fs.write] panics never
     let mut gpu = match golden.open() {
         Some(g) => g
         None => return
@@ -96,7 +96,7 @@ fn golden.scene_alpha(out: &str) -> () uses [io.console, io.fs] panics never
     golden.finish(gpu, out)
 end golden.scene_alpha
 
-fn golden.scene_clip(out: &str) -> () uses [io.console, io.fs] panics never
+fn golden.scene_clip(out: &str) -> () uses [io.console.out, io.display, io.fs.write] panics never
     let mut gpu = match golden.open() {
         Some(g) => g
         None => return
@@ -117,7 +117,7 @@ fn golden.scene_clip(out: &str) -> () uses [io.console, io.fs] panics never
     golden.finish(gpu, out)
 end golden.scene_clip
 
-fn golden.scene_rect(out: &str) -> () uses [io.console, io.fs] panics never
+fn golden.scene_rect(out: &str) -> () uses [io.console.out, io.display, io.fs.write] panics never
     let mut gpu = match golden.open() {
         Some(g) => g
         None => return
@@ -136,7 +136,7 @@ fn golden.scene_rect(out: &str) -> () uses [io.console, io.fs] panics never
     golden.finish(gpu, out)
 end golden.scene_rect
 
-fn golden.scene_round_border(out: &str) -> () uses [io.console, io.fs] panics never
+fn golden.scene_round_border(out: &str) -> () uses [io.console.out, io.display, io.fs.write] panics never
     let mut gpu = match golden.open() {
         Some(g) => g
         None => return
@@ -157,7 +157,7 @@ fn golden.scene_round_border(out: &str) -> () uses [io.console, io.fs] panics ne
     golden.finish(gpu, out)
 end golden.scene_round_border
 
-fn golden.scene_text(out: &str) -> () uses [alloc, io.console, io.fs] panics may
+fn golden.scene_text(out: &str) -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs.write] panics may
     let mut gpu = match golden.open() {
         Some(g) => g
         None => return

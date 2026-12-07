@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
     std.io.print_line("start")?
     std.process.abort()
 end t.main

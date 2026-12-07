@@ -6,7 +6,7 @@ fn t.deep(n: u64) -> u64 uses [] panics never stack 1_000_000
     }
 end t.deep
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     core.mem.drop(std.io.print_line("start"))
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,

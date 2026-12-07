@@ -68,7 +68,7 @@ fn realtime.Ring.push(self: &mut realtime.Ring, v: u32) -> bool uses [] panics n
     true
 end realtime.Ring.push
 
-fn realtime.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn realtime.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut ring = realtime.Ring.new(3usize)
     core.check.eq(ring.push(10u32), true)
     core.check.eq(ring.push(20u32), true)

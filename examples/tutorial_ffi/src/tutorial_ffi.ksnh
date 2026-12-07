@@ -38,7 +38,7 @@ fn tutorial_ffi.grown(r: tutorial_ffi.Rect, d: f64) -> tutorial_ffi.Rect uses []
     copy
 end tutorial_ffi.grown
 
-fn tutorial_ffi.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn tutorial_ffi.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let r = tutorial_ffi.rect(0.0f64, 0.0f64, 3.0f64, 2.0f64)
     core.check.eq(tutorial_ffi.area(r), 6.0f64)
     core.check.eq(tutorial_ffi.area(tutorial_ffi.grown(r, 1.0f64)), 20.0f64)

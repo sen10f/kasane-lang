@@ -170,7 +170,7 @@ fn unsupported_std_features_fail_with_a_reason() {
     assert!(both(&o).contains("E9040") && both(&o).contains("スレッド"), "{}", both(&o));
 
     // ファイル (std.fs)
-    let fs_src = "fn t.main() -> Result<(), std.io.Error> uses [io.fs] panics never\n    let e = std.fs.exists(\"x.txt\")\n    core.mem.drop(e)\n    Ok(())\nend t.main\n";
+    let fs_src = "fn t.main() -> Result<(), std.io.Error> uses [io.fs.read] panics never\n    let e = std.fs.exists(\"x.txt\")\n    core.mem.drop(e)\n    Ok(())\nend t.main\n";
     let f = Tmp::new("wasm_fs", fs_src);
     let o = run(&["build", "--target", TRIPLE], &f.0);
     assert_eq!(o.status.code(), Some(1), "{}", both(&o));
@@ -198,7 +198,7 @@ fn usize_wraps_at_the_target_width() {
         eprintln!("skipped: node / wasm-ld-20 / clang のどれかがない");
         return;
     }
-    let src = "fn t.show(v: u64) -> () uses [alloc, io.console] panics never\n    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend t.show\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n    let z = 0usize\n    let w = z.wrapping_sub(1usize)\n    t.show(u64.from_usize(w))\n    Ok(())\nend t.main\n";
+    let src = "fn t.show(v: u64) -> () uses [alloc, io.console.out] panics never\n    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend t.show\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let z = 0usize\n    let w = z.wrapping_sub(1usize)\n    t.show(u64.from_usize(w))\n    Ok(())\nend t.main\n";
     let t = Tmp::new("wasm_usize_wrap", src);
     let nat = run_native(&build_host(&t.0));
     let wasm = run_wasm(&build_wasm(&t.0));
@@ -222,7 +222,7 @@ static t.P: (u64, u64) = (7u64, 8u64)
 
 static t.C: core.sync.AtomicU64 = core.sync.AtomicU64.new(3u64)
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics never
     core.mem.drop(t.C.fetch_add(2u64, core.sync.Ordering.SeqCst))
     let r = &t.N
     let rp = &t.P
@@ -249,11 +249,11 @@ fn exit_codes_and_messages_match_native() {
         return;
     }
     // panic: 添字が範囲外 (usize の添字と長さの文言)
-    let idx = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
+    let idx = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
     // Err: 入口が Err を返す
-    let err = "fn t.main() -> Result<(), u8> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"before\"))\n    Err(7u8)\nend t.main\n";
+    let err = "fn t.main() -> Result<(), u8> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"before\"))\n    Err(7u8)\nend t.main\n";
     // スタック: 呼び出しの深さが上限 (100000) を超える
-    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        t.down(n.wrapping_sub(1u32)).wrapping_add(1u32)\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200000u32))\n    Ok(())\nend t.main\n";
+    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        t.down(n.wrapping_sub(1u32)).wrapping_add(1u32)\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200000u32))\n    Ok(())\nend t.main\n";
     let cases = [
         ("wasm_exit_panic", idx, 101, "panic: index out of bounds: the len is 2 but the index is 5\n"),
         ("wasm_exit_err", err, 1, "Error: 7\n"),
@@ -279,7 +279,7 @@ fn module_abi_has_only_the_documented_imports_and_exports() {
         return;
     }
     // 出力と panic の両方を持つプログラム: import は 2 つとも使われる。
-    let io_panic = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
+    let io_panic = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
     let t = Tmp::new("wasm_abi", io_panic);
     let wasm = build_wasm(&t.0);
     let o = Command::new("node").arg(runner()).arg("--abi").arg(&wasm).output().expect("spawn node");
@@ -345,6 +345,7 @@ fn linear_ok_on_wasm32_matches_native() {
 fn host_resource(src: &str) -> Option<&'static str> {
     for (pat, why) in [
         ("std.thread.", "スレッド"),
+        ("std.sync.", "スレッド"),
         ("std.fs.", "ファイル"),
         ("std.process.", "プロセス"),
         ("std.env.", "環境"),
@@ -366,7 +367,7 @@ fn host_resource(src: &str) -> Option<&'static str> {
     // 効果の宣言 (`uses [...]`) にホストの資源があるもの。
     for line in src.lines().filter(|l| l.contains("uses [")) {
         let inner = line.split("uses [").nth(1).and_then(|s| s.split(']').next()).unwrap_or("");
-        if inner.split(',').map(|e| e.trim()).any(|e| matches!(e, "thread" | "io.fs" | "io.net" | "process" | "env" | "time")) {
+        if inner.split(',').map(|e| e.trim()).any(|e| e == "thread" || ["io.fs.", "io.net.", "process.", "env.", "time."].iter().any(|p| e.starts_with(p))) {
             return Some("効果");
         }
     }

@@ -288,7 +288,8 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
             if lw.vty(path) != lw.fat_ty() {
                 return lw.err(line, "std.fs.open_dir_raw のパスは &str ではない");
             }
-            (Op::FsSys { kind: FsK::OpenDir, args: vec![path] }, Ty::Res(Pay::Agg(dir), ioerr))
+            let kind = if name == "std.fs.WriteDir.open" { FsK::OpenWriteDir } else { FsK::OpenDir };
+            (Op::FsSys { kind, args: vec![path] }, Ty::Res(Pay::Agg(dir), ioerr))
         }
         "std.fs.open_beneath_raw" => {
             if args.len() != 2 {

@@ -130,7 +130,7 @@ fn unsupported_features_fail_with_a_reason_on_wasi() {
     assert!(both(&o).contains("E9040") && both(&o).contains("std.net"), "{}", both(&o));
 
     // 外部コマンド (std.process)
-    let proc_src = "fn t.main() -> Result<(), std.io.Error> uses [process] panics never\n    let c = std.process.Command.new(\"true\")\n    let child = c.spawn()?\n    core.mem.drop(child.wait()?)\n    Ok(())\nend t.main\n";
+    let proc_src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, process.spawn] panics never\n    let c = std.process.Command.new(\"true\")\n    let child = c.spawn()?\n    core.mem.drop(child.wait()?)\n    Ok(())\nend t.main\n";
     let p = Tmp::new("wasi_process", proc_src);
     let o = run(&["build", "--target", TRIPLE], &p.0);
     assert_eq!(o.status.code(), Some(1), "{}", both(&o));
@@ -161,7 +161,7 @@ fn module_abi_is_wasi_preview1() {
         eprintln!("skipped: node / wasm-ld-20 / clang のどれかがない");
         return;
     }
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"hi\"))\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"hi\"))\n    Ok(())\nend t.main\n";
     let t = Tmp::new("wasi_abi", src);
     let wasm = build_wasi(&t.0);
     let o = Command::new("node").arg(runner()).arg("--abi").arg(&wasm).output().expect("spawn node");
@@ -184,9 +184,9 @@ fn exit_codes_and_messages_match_native_on_wasi() {
         eprintln!("skipped: node / wasm-ld-20 / clang のどれかがない");
         return;
     }
-    let idx = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
-    let err = "fn t.main() -> Result<(), u8> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"before\"))\n    Err(7u8)\nend t.main\n";
-    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        t.down(n.wrapping_sub(1u32)).wrapping_add(1u32)\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200000u32))\n    Ok(())\nend t.main\n";
+    let idx = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"before\"))\n    let v = t.pick(5usize)\n    core.mem.drop(v)\n    Ok(())\nend t.main\n\nfn t.pick(i: usize) -> u8 uses [] panics may\n    let a = [1u8, 2u8]\n    a[i]\nend t.pick\n";
+    let err = "fn t.main() -> Result<(), u8> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"before\"))\n    Err(7u8)\nend t.main\n";
+    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        t.down(n.wrapping_sub(1u32)).wrapping_add(1u32)\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200000u32))\n    Ok(())\nend t.main\n";
     let cases = [
         ("wasi_exit_panic", idx, 101, "panic: index out of bounds: the len is 2 but the index is 5\n"),
         ("wasi_exit_err", err, 1, "Error: 7\n"),
@@ -279,7 +279,7 @@ fn linear_ok_on_wasi_matches_native() {
 /// ソースで、WASI でも対応しないホストの資源 (スレッド・ソケット・プロセス) を使うか。使うならその理由 (外す根拠)。
 /// `std.net.Error` は型なので使うには数えない。ファイル・環境・時刻は WASI で使えるので外さない。
 fn host_resource(src: &str) -> Option<&'static str> {
-    for (pat, why) in [("std.thread.", "スレッド"), ("std.process.", "プロセス")] {
+    for (pat, why) in [("std.thread.", "スレッド"), ("std.sync.", "スレッド"), ("std.process.", "プロセス")] {
         if src.contains(pat) {
             return Some(why);
         }
@@ -296,7 +296,7 @@ fn host_resource(src: &str) -> Option<&'static str> {
     // 効果の宣言 (`uses [...]`) にスレッド・ソケット・プロセスがあるもの。
     for line in src.lines().filter(|l| l.contains("uses [")) {
         let inner = line.split("uses [").nth(1).and_then(|s| s.split(']').next()).unwrap_or("");
-        if inner.split(',').map(|e| e.trim()).any(|e| matches!(e, "thread" | "io.net" | "process")) {
+        if inner.split(',').map(|e| e.trim()).any(|e| e == "thread" || e.starts_with("io.net.") || e.starts_with("process.")) {
             return Some("効果");
         }
     }
@@ -346,7 +346,7 @@ const FS_PROGRAM: &str = r#"fn t.kind_num(k: std.io.ErrorKind) -> i64 uses [] pa
     }
 end t.kind_num
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -354,7 +354,7 @@ fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show
 
-fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panics never
+fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": kind "))
@@ -364,7 +364,7 @@ fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panic
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show_err
 
-fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console] panics never
+fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console.out] panics never
     if b {
         t.show(label, 1i64)
     } else {
@@ -401,21 +401,21 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     }
 end t.ok_unit
 
-fn t.open_missing() -> () uses [alloc, io.console, io.fs] panics may
+fn t.open_missing() -> () uses [alloc, io.console.out, io.fs.read] panics may
     match std.fs.open("no_such_file.txt") {
         Ok(h) => t.ok_unit(h.close())
         Err(e) => t.show_err("open missing", e)
     }
 end t.open_missing
 
-fn t.write_file(path: &str, body: &[u8]) -> () uses [io.fs] panics may
+fn t.write_file(path: &str, body: &[u8]) -> () uses [io.fs.write] panics may
     let mut f = t.ok_file(std.fs.create(path))
     core.mem.drop(t.ok_size(f.write(body)))
     t.ok_unit(f.sync())
     t.ok_unit(f.close())
 end t.write_file
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, rand, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, env.vars, io.console.out, io.fs.read, io.fs.write, rand, time.wall] panics may
     match std.env.arg(0usize) {
         Some(a) => std.io.print_line(a)?
         None => std.io.print_line("no arg0")?

@@ -20,7 +20,7 @@ fn more_str.is_palindrome(s: &str) -> bool uses [] panics never pub
     true
 end more_str.is_palindrome
 
-fn more_str.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn more_str.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(more_str.is_palindrome("abba"), true)
     core.check.eq(more_str.is_palindrome("abc"), false)
     core.check.eq(more_str.is_palindrome(""), true)

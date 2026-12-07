@@ -93,7 +93,7 @@ def check(d, env):
                 continue
             # W9040 (KSN_1B=d3 で出る非致命の下ろせない形) は、致命の診断が消えて下ろしまで進んだかで出たり消えたりする。
             # 判定は変えず、下ろしの差は (3) の「未対応」で見るので比べない。
-            if it['code'] == 'W9040':
+            if it.get('code') in (None, 'W9040'):  # code の無い行は全権の印などの note (段 2a の EF4 で既定になった)
                 continue
             (fixable if it.get('fix') else codes)[it['code']] += 1
     kir, unsup = norm_kir(err)
@@ -120,9 +120,10 @@ def one_data(job):
     diffs = []
     if b['crashed'] and not a['crashed']:
         diffs.append('crash')
-    # fmt と fix が消す符号: 直しの付いていた診断・E0020・fix の後に消えた字句と書き方の誤り (E00xx。fmt が直す)。
+    # fmt と fix が消す符号: 直しの付いていた診断・E0020・E4036 (fix が省略形を明示の形に書き出す。診断に直しの印は付かない)・
+    # fix の後に消えた字句と書き方の誤り (E00xx。fmt が直す)。
     b_all = b['codes'] + b['fixable']
-    drop = set(a['fixable']) | {'E0020'} | {c for c in a['codes'] if c.startswith('E00') and c not in b_all}
+    drop = set(a['fixable']) | {'E0020', 'E4036'} | {c for c in a['codes'] if c.startswith('E00') and c not in b_all}
     # 符号ごとの件数で比べる (集合だと、同じ符号の診断が増えたり減ったりしても見えない)。
     before = sorted(c for c in a['codes'].elements() if c not in drop)
     after = sorted(c for c in b_all.elements() if c not in drop)

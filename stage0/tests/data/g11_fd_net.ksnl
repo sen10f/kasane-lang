@@ -5,7 +5,7 @@ fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
     s
 end t.addr
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen] panics may
     let mut i = 0usize
     let mut n = 0usize
     while i < 600usize {
@@ -17,7 +17,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics 
     Ok(())
 end t.main
 
-fn t.tcp_round() -> usize uses [alloc, io.net] panics may
+fn t.tcp_round() -> usize uses [alloc, io.net.connect, io.net.listen] panics may
     let l = match std.net.listen("127.0.0.1:0") {
         Ok(v) => v
         Err(_) => core.panic.panic("listen failed")
@@ -59,7 +59,7 @@ fn t.tcp_round() -> usize uses [alloc, io.net] panics may
     n
 end t.tcp_round
 
-fn t.udp_round() -> usize uses [alloc, io.net] panics may
+fn t.udp_round() -> usize uses [alloc, io.net.connect, io.net.listen] panics may
     let u = match std.net.UdpSocket.bind("127.0.0.1:0") {
         Ok(v) => v
         Err(_) => core.panic.panic("UdpSocket.bind failed")

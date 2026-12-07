@@ -1,7 +1,7 @@
-extern t.raw_timer_start(ms: i32) -> u32 link "env:ksn_timer_start"
+extern t.raw_timer_start(ms: i32) -> u32 uses [] panics never link "env:ksn_timer_start"
 
 // 先に two 個のタイマーを作り、遅い方を先に待つ。速い方の結果は、待つ前に JS から届く (結果の置き場に残る)。
-fn t.buffered() -> () uses [io.console, suspend] panics may
+fn t.buffered() -> () uses [io.console.out, suspend] panics may
     let slow = t.timer_start(30i32)
     let fast = t.timer_start(0i32)
     let a = std.task.await_js(slow)
@@ -12,7 +12,7 @@ fn t.buffered() -> () uses [io.console, suspend] panics may
     }
 end t.buffered
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.say("waiting")
         let a = t.wait_value(10i32)
@@ -26,7 +26,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
     Ok(())
 end t.main
 
-fn t.say(text: &str) -> () uses [io.console] panics never
+fn t.say(text: &str) -> () uses [io.console.out] panics never
     match std.io.print_line(text) {
         Ok(u) => u
         Err(_) => ()

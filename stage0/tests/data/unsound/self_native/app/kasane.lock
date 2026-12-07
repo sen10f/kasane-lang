@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "dep"
@@ -7,6 +10,10 @@ hash = "sha256:58a1d4f1ec0493b05abfb2fe69349354226877d886352c9aecf7c1bf7bac1b9a"
 deps = []
 native_libs = ["m"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = [] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "dep.one"
 sig = "fn dep.one() -> u32 uses [] panics never pub"

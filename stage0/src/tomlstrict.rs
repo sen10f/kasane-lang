@@ -110,6 +110,22 @@ fn bare_key(t: &str) -> Option<&str> {
     (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(k)
 }
 
+/// 行頭の引用符付きのキー (`"io.fs.read" = ...` の `io.fs.read`。`[allow]`・`[scope]` の点つきの名前)。
+fn quoted_key(t: &str) -> Option<&str> {
+    let rest = t.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    rest[end + 1..].trim_start().starts_with('=').then(|| &rest[..end])
+}
+
+/// 正規形のキー: 裸で書けるもの (`[A-Za-z0-9_-]`) は裸、ほか (点つきの名前) は引用符で囲む。
+fn emit_key(k: &str) -> String {
+    if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        k.to_string()
+    } else {
+        canon_str(k)
+    }
+}
+
 /// 行の内容の後のコメント (`# ...`)。文字列の中の `#` は数えない。
 fn trailing_comment(t: &str) -> Option<&str> {
     let (mut in_str, mut esc) = (false, false);
@@ -156,10 +172,10 @@ fn finish(lines: Vec<String>) -> String {
 /// コメントの割り当て。既知のキーの行だけを拾い、ほかの行のコメントは次のキー (または末尾) に回す。
 fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
     let keys_of = |t: &str| -> HashSet<&str> { v.get(t).and_then(|d| d.as_table()).map(|t| t.keys().map(|k| k.as_str()).collect()).unwrap_or_default() };
-    let (deps, trusted) = (keys_of("dependencies"), keys_of("trusted"));
+    let (deps, trusted, allow) = (keys_of("dependencies"), keys_of("trusted"), keys_of("allow"));
     let mut a: Anchors = HashMap::new();
     let mut pending: Vec<String> = vec![];
-    let mut section = "";
+    let mut section = String::new();
     for line in raw.split('\n') {
         let t = line.trim();
         if t.is_empty() {
@@ -171,19 +187,23 @@ fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
         }
         if t.starts_with('[') {
             let name = t.trim_matches(|c| c == '[' || c == ']').trim();
-            if matches!(name, "package" | "unsafe" | "native" | "trusted" | "dependencies") {
+            // L2: `[scope.<依存>]` の節は `scope.<依存>` (引用符は外す)。
+            let name = name.replace('"', "");
+            if matches!(name.as_str(), "package" | "unsafe" | "native" | "trusted" | "allow" | "scope" | "dependencies") || name.starts_with("scope.") {
                 section = name;
-                flush(&mut a, &mut pending, name);
+                flush(&mut a, &mut pending, &section);
             }
             continue;
         }
-        if let Some(k) = bare_key(t) {
-            let known = match section {
+        if let Some(k) = bare_key(t).or_else(|| quoted_key(t)) {
+            let known = match section.as_str() {
                 "package" => matches!(k, "name" | "version" | "edition" | "entry"),
                 "unsafe" => matches!(k, "modules" | "native"),
                 "native" => matches!(k, "static" | "dynamic" | "search"),
                 "dependencies" => deps.contains(k),
                 "trusted" => trusted.contains(k),
+                "allow" => allow.contains(k),
+                s if s == "scope" || s.starts_with("scope.") => true,
                 _ => false,
             };
             if known {
@@ -236,7 +256,7 @@ fn emit_manifest(v: &Value, a: &Anchors) -> String {
             }
         }
     }
-    // 節の順は package, unsafe, native, trusted, dependencies。
+    // 節の順は package, unsafe, native, trusted, allow, scope, dependencies (L2)。
     if let Some(d) = v.get("trusted").and_then(|x| x.as_table()) {
         blank(&mut lines);
         put(&mut lines, a, "trusted");
@@ -244,6 +264,36 @@ fn emit_manifest(v: &Value, a: &Anchors) -> String {
         for (dn, dv) in d {
             put(&mut lines, a, &format!("trusted.{}", dn));
             lines.push(format!("{} = {}", dn, emit_inline_table(dv)));
+        }
+    }
+    // L2: `[allow]` (名前 → 葉の配列)・`[scope]` (葉 → 範囲の配列) と `[scope.<依存>]`。キーの順は名前順 (toml の表の順)。
+    if let Some(d) = v.get("allow").and_then(|x| x.as_table()) {
+        blank(&mut lines);
+        put(&mut lines, a, "allow");
+        lines.push("[allow]".into());
+        for (k, val) in d {
+            put(&mut lines, a, &format!("allow.{}", k));
+            lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+        }
+    }
+    if let Some(d) = v.get("scope").and_then(|x| x.as_table()) {
+        if d.values().any(|x| !x.is_table()) || d.is_empty() {
+            blank(&mut lines);
+            put(&mut lines, a, "scope");
+            lines.push("[scope]".into());
+            for (k, val) in d.iter().filter(|(_, x)| !x.is_table()) {
+                put(&mut lines, a, &format!("scope.{}", k));
+                lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+            }
+        }
+        for (dn, dt) in d.iter().filter_map(|(k, x)| Some((k, x.as_table()?))) {
+            blank(&mut lines);
+            put(&mut lines, a, &format!("scope.{}", dn));
+            lines.push(format!("[scope.{}]", emit_key(dn)));
+            for (k, val) in dt {
+                put(&mut lines, a, &format!("scope.{}.{}", dn, k));
+                lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+            }
         }
     }
     if let Some(d) = v.get("dependencies").and_then(|x| x.as_table()) {
@@ -350,7 +400,9 @@ fn canon_str(s: &str) -> String {
 // ------------------------------------------------------------ kasane.lock
 
 /// 版 4 の最上位の鍵 (信頼の変換 3.5)。`ruleset` は段 3 の予約 (書かれていれば受ける)。
-const V4_TOP: [&str; 4] = ["ksn", "stdlib", "effect_table", "ruleset"];
+/// `scope` は L5 の根の `[scope]` の写し (表)。
+/// `full_power` は L9 の根の `[scope]` の全権の印 (io.fs.write が /proc・/sys・/dev を覆う項目)。
+const V4_TOP: [&str; 6] = ["ksn", "stdlib", "effect_table", "scope", "full_power", "ruleset"];
 /// 版 4 の `[[package]]` の記録の鍵 (正規形の順)。`panic_points`・`props` は段 3 の予約。
 /// `unsafe_modules` は版 4 では無く、モジュール名は `trusted = { unsafe = { modules = [..] } }` に移った。
 const V4_PKG: [&str; 9] = ["trusted", "full_power", "effects", "allow_expand", "externs", "unsafe_blocks", "panic_points", "props", "native_libs"];
@@ -447,6 +499,8 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         let known = match k {
             "name" | "source" | "registry" | "repository" | "version" | "hash" | "deps" | "native_libs" => true,
             "unsafe_modules" => !v4,
+            // L4: 記録 (api) を取ったときのソースの hash (`hash` と違うときだけ書く。`ksn update` が記録を保ったまま hash を進めたとき)。
+            "recorded_from" => v4,
             _ => v4 && V4_PKG.contains(&k),
         };
         match k {
@@ -483,11 +537,27 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
             let ok = match v.get(k) {
                 None => true,
                 Some(x) if k == "effect_table" => x.as_integer().is_some(),
+                Some(x) if k == "scope" => x.as_table().is_some(),
+                Some(x) if k == "full_power" => x.as_array().is_some(),
                 Some(x) => x.as_str().is_some(),
             };
             if !ok {
                 findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of kasane.lock has the wrong type", k) });
             }
+        }
+        // L5・L9: 最上位の `scope` は範囲を付ける葉 → 正規形の項目の配列、`full_power` は文字列の配列。
+        if let Some(t) = v.get("scope").and_then(|x| x.as_table()) {
+            let leaves = crate::allow_scope::scoped_leaves();
+            for (k, x) in t {
+                if !leaves.contains(&k.as_str()) {
+                    findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key scope.{} in kasane.lock", k) });
+                } else if !x.as_array().is_some_and(|a| a.iter().all(|i| crate::allow_scope::norm_item(k, i).is_ok_and(|n| n.to_value() == *i))) {
+                    findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("scope.{} of kasane.lock must be an array of normal-form scope items", k) });
+                }
+            }
+        }
+        if v.get("full_power").is_some_and(|x| !strs(x)) {
+            findings.push(Finding { code: "E9021", line: 1, col: 1, msg: "full_power of kasane.lock must be an array of strings".into() });
         }
     }
     // L2 / L3: deps の中身と native_libs の形。位置は生の文面の行。
@@ -542,6 +612,10 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 }
             }
         }
+        // L5: 記録の鍵の中身の形 (知らない鍵は E9007、型の誤りは E9021。黙って受けない)。
+        if v4 {
+            rec_shape(findings, n, e);
+        }
         // 停止の印は total か may_diverge だけ (ほかの値は比べられないので黙って受けない)。
         for ap in e.get("api").and_then(|a| a.as_array()).into_iter().flatten() {
             if let Some(t) = ap.get("term").filter(|t| !matches!(t.as_str(), Some("total" | "may_diverge"))) {
@@ -563,6 +637,51 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
     }
     flush(&mut a, &mut pending, "");
     a
+}
+
+fn strs(x: &Value) -> bool {
+    x.as_array().is_some_and(|a| a.iter().all(|s| s.is_str()))
+}
+
+/// L5: `[[package]]` の記録 (`full_power`・`effects`・`allow_expand`・`externs`・`unsafe_blocks`) の形 (lockapi::records_of の書く形)。
+fn rec_shape(findings: &mut Vec<Finding>, n: &str, e: &Value) {
+    fn table(findings: &mut Vec<Finding>, n: &str, what: String, x: &Value, keys: Option<&[&str]>, ok: &dyn Fn(&str, &Value) -> bool) {
+        let Some(t) = x.as_table() else {
+            findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of {} must be a table", what, n) });
+            return;
+        };
+        for (k, y) in t {
+            if keys.is_some_and(|ks| !ks.contains(&k.as_str())) {
+                findings.push(Finding { code: "E9007", line: 1, col: 1, msg: format!("unknown key {}.{} in [[package]] {} of kasane.lock", what, k, n) });
+            } else if !ok(k, y) {
+                findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{}.{} of {} has the wrong form", what, k, n) });
+            }
+        }
+    }
+    let any_strs = |_: &str, y: &Value| strs(y);
+    let any_str = |_: &str, y: &Value| y.is_str();
+    if let Some(x) = e.get("full_power") {
+        table(findings, n, "full_power".into(), x, Some(&["why", "fns"]), &any_strs);
+    }
+    if let Some(x) = e.get("effects") {
+        table(findings, n, "effects".into(), x, Some(&["verified", "declared", "parents"]), &any_strs);
+    }
+    if let Some(x) = e.get("allow_expand") {
+        table(findings, n, "allow_expand".into(), x, None, &any_strs);
+    }
+    let ext = |k: &str, y: &Value| if k == "uses" { strs(y) } else { y.is_str() };
+    for (key, keys) in [("externs", &["fqn", "link", "symbol", "uses", "panics", "enforce"][..]), ("unsafe_blocks", &["fqn", "tag", "reason", "body"][..])] {
+        match e.get(key).map(|x| x.as_array()) {
+            None => {}
+            Some(None) => findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of {} must be an array of tables", key, n) }),
+            Some(Some(a)) => {
+                for (i, x) in a.iter().enumerate() {
+                    let ok: &dyn Fn(&str, &Value) -> bool = if key == "externs" { &ext } else { &any_str };
+                    table(findings, n, format!("{}[{}]", key, i), x, Some(keys), ok);
+                }
+            }
+        }
+    }
 }
 
 /// L6: `[[package]]` に `deps` がない。
@@ -606,6 +725,9 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
             keys.push("version");
         }
         keys.push("hash");
+        if ver >= 4 {
+            keys.push("recorded_from");
+        }
         keys.push("deps");
         for k in keys {
             if let Some(val) = e.get(k) {
@@ -768,6 +890,23 @@ mod tests {
         assert!(crate::project::validate_manifest(&m).iter().any(|(c, _)| c == "E9012"));
     }
 
+    /// L2: `[allow]`・`[scope]` の正規形 (節の順は trusted の後・dependencies の前、点つきのキーは引用符、`[scope.<依存>]` は
+    /// `[scope]` の後) と不動点。読めない範囲の字面は E9012 で整形しない。
+    #[test]
+    fn allow_and_scope_are_canonical() {
+        let head = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\n";
+        let raw = format!("{}\n[dependencies]\nd = {{ path = \"../d\" }}\n\n[scope.d]\n\"env.vars\" = [{{ prefix = \"D_\" }}]\n\n[scope]\n\"env.vars\" = [\"HOME\", {{ prefix = \"\" }}]\n\n[allow]\n\"t.sys\" = [\"process.spawn\"]\nd = [\"env\"]\n", head);
+        let want = format!("{}\n[allow]\nd = [\"env\"]\n\"t.sys\" = [\"process.spawn\"]\n\n[scope]\n\"env.vars\" = [\"HOME\", {{ prefix = \"\" }}]\n\n[scope.d]\n\"env.vars\" = [{{ prefix = \"D_\" }}]\n\n[dependencies]\nd = {{ path = \"../d\" }}\n", head);
+        assert_eq!(analyze(Kind::Manifest, &raw).canon.as_deref(), Some(want.as_str()));
+        let an = analyze(Kind::Manifest, &want);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| &f.msg).collect::<Vec<_>>());
+        for bad in ["[scope]\n\"io.fs.read\" = [\"a\\\\b\"]\n", "[scope]\n\"rand\" = [\"x\"]\n", "[allow]\nd = \"io\"\n", "[scope]\n\"env.vars\" = [{ name = \"X\" }]\n"] {
+            let m: Value = format!("{}\n{}", head, bad).parse().unwrap();
+            assert!(crate::project::validate_manifest(&m).iter().any(|(c, _)| c == "E9012"), "{}", bad);
+            assert!(analyze(Kind::Manifest, &format!("{}\n{}", head, bad)).canon.is_none());
+        }
+    }
+
     /// `[native]` の正規形: 節の順は `package, unsafe, native, dependencies`、キーの順は `static, dynamic, search`。
     #[test]
     fn native_section_is_canonical() {
@@ -885,6 +1024,13 @@ mod tests {
             ("trusted = { link = 1 }\n", "E9021"),
             ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = \"forever\"\n", "E9021"),
             ("trusted = {}\n[[package.api]]\nfqn = \"x.f\"\nsig = \"fn x.f() -> () uses [] panics never pub\"\nterm = 3\n", "E9021"),
+            ("trusted = {}\nfull_power = { fns = 3, why = [] }\n", "E9021"),
+            ("trusted = {}\nfull_power = { bogus = \"x\", why = [] }\n", "E9007"),
+            ("trusted = {}\neffects = { declared = 7 }\n", "E9021"),
+            ("trusted = {}\neffects = { zz = [] }\n", "E9007"),
+            ("trusted = {}\nexterns = [5]\n", "E9021"),
+            ("trusted = {}\nunsafe_blocks = [{ fqn = \"x.f\", bogus = \"y\" }]\n", "E9007"),
+            ("trusted = {}\nallow_expand = { io = 1 }\n", "E9021"),
         ] {
             let an = analyze(Kind::Lock, &format!("{}{}", head, bad));
             assert!(find(&an, code), "{}: {:?}", bad, an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());

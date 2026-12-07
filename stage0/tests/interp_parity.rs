@@ -47,7 +47,7 @@ fn t.hello() -> alloc.string.String<std.alloc.System> uses [alloc] panics never
     }
 end t.hello
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let p = t.Named { name: alloc.string.String.new(std.alloc.SYSTEM) }
     let other = t.hello()
     let r = p.pick(other.as_str())
@@ -69,7 +69,7 @@ const B4: &str = r#"fn t.hello() -> alloc.string.String<std.alloc.System> uses [
     }
 end t.hello
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics never
     let s = t.hello()
     match std.sync.channel(std.alloc.SYSTEM, 2usize) {
         Ok((tx, rx)) => {
@@ -111,7 +111,7 @@ fn t.wrap(x: &t.Res) -> &t.Res uses [] panics never
     x
 end t.wrap
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let p = with r = t.mk() close r.shut() {
         t.wrap(&r)
     }
@@ -143,7 +143,7 @@ fn t.f4(p: &mut t.P) -> () uses [] panics never
     }
 end t.f4
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let a = alloc.string.String.new(std.alloc.SYSTEM)
     let mut p = t.P { x: &a, y: None }
     let s = match alloc.string.String.from_str(std.alloc.SYSTEM, "hello") {
@@ -171,7 +171,7 @@ fn dead_read_panics_h3() {
 #[test]
 fn dead_marks_do_not_touch_live_values() {
     // 正しいプログラム: drop したあとに同じ値を読まない。複製・別の String・Vec の drop は、他の値を巻き込まない。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let a = match alloc.string.String.from_str(std.alloc.SYSTEM, "abc") {
         Ok(s) => s
         Err(_e) => return Ok(())
@@ -205,7 +205,7 @@ const REFBIND_IFLET_MUT_REF_BIND_MISMATCH: &str = r#"fn t.bump(opt: &mut Option<
     }
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut opt = Some(5i32)
     core.check.eq(t.bump(&mut opt, 3i32), true)
     std.io.print_line("iflet_mut ok")
@@ -233,7 +233,7 @@ const REFBIND_FP_MATCH_ASSIGN_PROBE: &str = r#"fn t.bump_match(opt: &mut Option<
     }
 end t.bump_match
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut opt = Some(5i32)
     core.check.eq(t.bump_match(&mut opt, 3i32), true)
     std.io.print_line("match_assign ok")
@@ -265,7 +265,7 @@ fn t.bump_kind(k: &mut t.Kind, d: i32) -> () uses [] panics never
     }
 end t.bump_kind
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut k = t.Kind.A(5i32)
     t.bump_kind(&mut k, 3i32)
     match k {
@@ -322,7 +322,7 @@ fn t.rd(o: &Option<i32>) -> i32 uses [] panics never
     }
 end t.rd
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut p = (1i32, 2i32)
     t.tup(&mut p)
     let (x, y) = p
@@ -380,7 +380,7 @@ fn scope_end_marks_do_not_touch_live_values() {
     }
 end t.mk
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let n = {
         let s = t.mk("hello")
         s.len()

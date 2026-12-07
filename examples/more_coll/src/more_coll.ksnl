@@ -22,7 +22,7 @@ fn more_coll.count_bytes(text: &str) -> std.collections.HashMap<u8, u32> uses [a
     m
 end more_coll.count_bytes
 
-fn more_coll.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn more_coll.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = std.vec.Vec.new()
     match v.push(3u32) {
         Ok(_) => ()

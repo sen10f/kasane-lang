@@ -15,15 +15,15 @@ type std.fs.Metadata derive [Debug, Clone, Copy, PartialEq, Eq] pub
     modified_ns: u64 pub
 end std.fs.Metadata
 
-fn std.fs.File.metadata(self: &std.fs.File) -> Result<std.fs.Metadata, std.io.Error> uses [io.fs] panics never pub
+fn std.fs.File.metadata(self: &std.fs.File) -> Result<std.fs.Metadata, std.io.Error> uses [io.handle] panics never pub
     std.fs.metadata_fd(self)
 end std.fs.File.metadata
 
-fn std.fs.File.read_to_end_limited(self: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never pub
+fn std.fs.File.read_to_end_limited(self: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.handle] panics never pub
     std.fs.read_to_end_limited_raw(self, max)
 end std.fs.File.read_to_end_limited
 
-fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs] panics never pub
+fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never pub
     let bytes = path.as_bytes()
     let total = bytes.len()
     let mut i = 1usize
@@ -47,7 +47,7 @@ fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs] pa
     Ok(())
 end std.fs.create_dir_all
 
-fn std.fs.make_dir_if_absent(path: &str) -> Result<(), std.io.Error> uses [io.fs] panics never
+fn std.fs.make_dir_if_absent(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] panics never
     match std.fs.create_dir(path) {
         Ok(_) => Ok(())
         Err(e) => {
@@ -62,7 +62,7 @@ fn std.fs.make_dir_if_absent(path: &str) -> Result<(), std.io.Error> uses [io.fs
     }
 end std.fs.make_dir_if_absent
 
-fn std.fs.metadata(path: &str) -> Result<std.fs.Metadata, std.io.Error> uses [io.fs] panics never pub
+fn std.fs.metadata(path: &str) -> Result<std.fs.Metadata, std.io.Error> uses [io.fs.read] panics never pub
     let size = std.fs.stat_raw(path, 0u32)?
     let code = std.fs.stat_raw(path, 1u32)?
     let modified = std.fs.stat_raw(path, 2u32)?
@@ -78,7 +78,7 @@ fn std.fs.metadata(path: &str) -> Result<std.fs.Metadata, std.io.Error> uses [io
     })
 end std.fs.metadata
 
-fn std.fs.metadata_fd(file: &std.fs.File) -> Result<std.fs.Metadata, std.io.Error> uses [io.fs] panics never
+fn std.fs.metadata_fd(file: &std.fs.File) -> Result<std.fs.Metadata, std.io.Error> uses [io.handle] panics never
     let size = std.fs.stat_fd_raw(file, 0u32)?
     let code = std.fs.stat_fd_raw(file, 1u32)?
     let modified = std.fs.stat_fd_raw(file, 2u32)?
@@ -101,7 +101,7 @@ fn std.fs.oom() -> std.io.Error uses [] panics never
     }
 end std.fs.oom
 
-fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Error> uses [alloc, io.fs] panics never pub
+fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Error> uses [alloc, io.fs.read] panics never pub
     let mut raw: std.vec.Vec<u8> = std.vec.Vec.new()
     core.mem.drop(std.fs.read_dir_raw(path, &mut raw)?)
     let bytes = raw.as_slice()
@@ -153,7 +153,7 @@ fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Er
     Ok(out)
 end std.fs.read_dir
 
-fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never
+fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.handle] panics never
     let mut out = std.vec.Vec.new()
     let mut chunk = [0u8; 4096]
     let mut one = [0u8; 1]
@@ -198,7 +198,7 @@ fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<
     }
 end std.fs.read_to_end_limited_raw
 
-fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> uses [alloc, io.fs] panics never pub
+fn std.fs.write_atomic(path: &str, bytes: &[u8]) -> Result<(), std.io.Error> uses [alloc, io.fs.write] panics never pub
     let mut name = std.vec.Vec.new()
     match name.extend_from_slice(path.as_bytes()) {
         Ok(_u) => {

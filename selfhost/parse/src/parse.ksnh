@@ -98,7 +98,7 @@ fn parse.error_text(src: &[u8], path: &str, line: usize, pos: usize, code: u32, 
     Ok(out)
 end parse.error_text
 
-fn parse.main() -> Result<(), parse.Failure> uses [alloc, env, io.console, io.fs] panics never
+fn parse.main() -> Result<(), parse.Failure> uses [alloc, env.args, io.console.out, io.fs.read] panics never
     let n = std.env.arg_count()
     let mut kinds = false
     for k in core.iter.range(0usize, n) {
@@ -114,7 +114,7 @@ fn parse.main() -> Result<(), parse.Failure> uses [alloc, env, io.console, io.fs
     Ok(())
 end parse.main
 
-fn parse.process(path: &str, kinds: bool) -> Result<(), parse.Failure> uses [alloc, io.console, io.fs] panics never
+fn parse.process(path: &str, kinds: bool) -> Result<(), parse.Failure> uses [alloc, io.console.out, io.fs.read] panics never
     let buf = parse.read_file(path)?
     let src = buf.as_slice()
     match parse.analyze(src, path, path.ends_with(".sig"), kinds)? {
@@ -179,7 +179,7 @@ fn parse.push_range(out: &mut std.string.String, src: &[u8], a: usize, b: usize)
     }
 end parse.push_range
 
-fn parse.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never
+fn parse.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs.read] panics never
     let mut buf = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut buf)?)

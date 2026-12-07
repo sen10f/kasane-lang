@@ -6,7 +6,7 @@ fn t.grow(a: &mut std.vec.Vec<u64>, b: &std.vec.Vec<u64>) -> Result<(), alloc.al
     Ok(())
 end t.grow
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = std.vec.Vec.new()
     let mut b = std.vec.Vec.new()
     for i in core.iter.range(0u64, 6u64) {

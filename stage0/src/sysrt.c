@@ -2072,7 +2072,25 @@ void ksn_rt_sys_proc_cmd(i32 id, i32 sel, const u8 *a, u64 an, const u8 *b, u64 
     }
 }
 
+/* 根の `[scope]` の env.vars の名前と前置き (`=P`) の NULL 終端の表 (段 2b の L2b)。ネイティブの IR が spawn の前に
+ * ksn_rt_sys_scope_env で渡す (渡さないプログラムでは NULL)。子には基本の組とこの表に当たる変数を渡す。 */
+static const char *const *ksn_scope_env_tbl = NULL;
+void ksn_rt_sys_scope_env(const char *const *t) { ksn_scope_env_tbl = t; }
+
 #ifndef _WIN32
+/* `KEY=VALUE` の KEY が `[scope]` の env.vars の名前 (完全一致) か前置きに当たるか。 */
+static int child_env_scope(const char *e) {
+    if (!ksn_scope_env_tbl) return 0;
+    const char *eq = strchr(e, '=');
+    if (!eq) return 0;
+    size_t kl = (size_t)(eq - e);
+    for (const char *const *s = ksn_scope_env_tbl; *s; s++) {
+        if ((*s)[0] == '=') { size_t pl = strlen(*s + 1); if (pl <= kl && strncmp(e, *s + 1, pl) == 0) return 1; }
+        else if (strlen(*s) == kl && strncmp(e, *s, kl) == 0) return 1;
+    }
+    return 0;
+}
+
 /* `KEY=VALUE` の KEY が基本の組の名前か。 */
 static int child_env_base(const char *e) {
     for (const char *const *b = ksn_child_env_base; *b; b++) {
@@ -2091,7 +2109,7 @@ static char **build_env(pcmd *c, char ***own, u64 *nown) {
     *own = (char **)calloc(c->nenv + 1, sizeof(char *));
     *nown = 0;
     if (!ev || !*own) { free(ev); free(*own); *own = NULL; return NULL; }
-    if (!c->clear) for (u64 i = 0; i < base; i++) if (child_env_base(environ[i])) ev[n++] = environ[i];
+    if (!c->clear) for (u64 i = 0; i < base; i++) if (child_env_base(environ[i]) || child_env_scope(environ[i])) ev[n++] = environ[i];
     for (u64 i = 0; i < c->nenv; i++) {
         penv *x = &c->env[i];
         size_t kl = strlen(x->k);
@@ -2310,6 +2328,20 @@ static int wchild_env_base(const wchar_t *e) {
             if (ch != (wchar_t)(unsigned char)(*b)[i]) break;
         }
         if (i == l && e[l] == L'=') return 1;
+    }
+    /* 根の `[scope]` の env.vars (段 2b の L2b)。名前は大文字小文字を区別せず ASCII の範囲で比べる。
+     * shortcut: ASCII でない名前は UTF-16 と UTF-8 を字ごとに比べないので当たらない。要るなら名前を UTF-16 に変換して比べる。 */
+    if (ksn_scope_env_tbl) for (const char *const *s = ksn_scope_env_tbl; *s; s++) {
+        int pre = (*s)[0] == '=';
+        const char *b = *s + pre;
+        size_t l = strlen(b), i = 0;
+        for (; i < l; i++) {
+            wchar_t ch = e[i], bc = (wchar_t)(unsigned char)b[i];
+            if (ch >= L'a' && ch <= L'z') ch -= L'a' - L'A';
+            if (bc >= L'a' && bc <= L'z') bc -= L'a' - L'A';
+            if (ch != bc || ch == L'=' || ch == 0) break;
+        }
+        if (i == l && (pre ? 1 : e[l] == L'=')) return 1;
     }
     return 0;
 }

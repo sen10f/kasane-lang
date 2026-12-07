@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.err, io.console.out] panics may
     loop {
         match std.io.print_line("line") {
             Ok(_) => continue

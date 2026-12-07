@@ -3,6 +3,7 @@ fp block mutref_implicit_reborrow_concrete#3
 fp closure borrow_dead_then_move_receiver#0
 fp closure const_promotion_p02#0
 fp closure const_promotion_p10#0
+fp closure fn_conv_wider_decl#0
 fp closure fnonce_call_once#0
 fp closure linear_destructure_by_ref_then_shut#0
 fp closure move_self_forms#0

@@ -488,6 +488,8 @@ pub struct Prog {
     pub tls: Vec<(usize, usize)>,
     /// 呼び出しの深さの上限 (`Module::depth` から。0 は既定)。
     pub depth: u64,
+    /// 根の `[scope]` の env.vars の名前と前置き (`=P`)。spawn の子に基本の組と一緒に渡す (段 2b の L2b、`Module::scope` から)。
+    pub scope_env: Vec<String>,
 }
 
 impl Prog {

@@ -1,4 +1,4 @@
-fn t.cancel_round() -> usize uses [process] panics never
+fn t.cancel_round() -> usize uses [alloc] panics never
     let mut c = std.process.Command.new("/bin/echo")
     c.arg("never runs")
     c.stdout_piped()
@@ -6,7 +6,7 @@ fn t.cancel_round() -> usize uses [process] panics never
     1usize
 end t.cancel_round
 
-fn t.kill_round() -> usize uses [process] panics may
+fn t.kill_round() -> usize uses [alloc, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/sleep")
     c.arg("10")
     c.stdin_piped()
@@ -23,7 +23,7 @@ fn t.kill_round() -> usize uses [process] panics may
     1usize
 end t.kill_round
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut i = 0usize
     let mut n = 0usize
     while i < 300usize {
@@ -36,7 +36,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics
     Ok(())
 end t.main
 
-fn t.missing_round() -> usize uses [alloc, process] panics may
+fn t.missing_round() -> usize uses [alloc, process.spawn] panics may
     let mut n = 0usize
     let mut c = std.process.Command.new("/no/such/ksn-program")
     c.stdin_piped()
@@ -63,7 +63,7 @@ fn t.missing_round() -> usize uses [alloc, process] panics may
     n
 end t.missing_round
 
-fn t.output_round() -> usize uses [alloc, process] panics may
+fn t.output_round() -> usize uses [alloc, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/sh")
     c.arg("-c")
     c.arg("printf abc; printf xy >&2")
@@ -78,7 +78,7 @@ fn t.output_round() -> usize uses [alloc, process] panics may
     1usize
 end t.output_round
 
-fn t.pipe_round() -> usize uses [process] panics may
+fn t.pipe_round() -> usize uses [alloc, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/cat")
     c.stdin_piped()
     c.stdout_piped()
@@ -107,7 +107,7 @@ fn t.pipe_round() -> usize uses [process] panics may
     1usize
 end t.pipe_round
 
-fn t.wait_round() -> usize uses [process] panics may
+fn t.wait_round() -> usize uses [alloc, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/true")
     c.stdin_piped()
     c.stdout_piped()

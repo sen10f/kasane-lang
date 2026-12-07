@@ -7,12 +7,12 @@ mod common;
 use common::*;
 
 const SRC: &str = "type t.A pub\n    n: usize\nend t.A\n\n\
-impl std.io.Read<[io.console]> for t.A\n\
-fn t.A.read(self: &mut t.A, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.console] panics never impls std.io.Read<[io.console]>\n    core.mem.drop(std.io.print_line(\"got\"))\n    core.mem.drop(buffer)\n    Ok(self.n)\nend t.A.read\n\n\
+impl std.io.Read<[io.console.out]> for t.A\n\
+fn t.A.read(self: &mut t.A, buffer: &mut [u8]) -> Result<usize, std.io.Error> uses [io.console.out] panics never impls std.io.Read<[io.console.out]>\n    core.mem.drop(std.io.print_line(\"got\"))\n    core.mem.drop(buffer)\n    Ok(self.n)\nend t.A.read\n\n\
 fn t.use_it[R: linear + std.io.Read<[E]>, E: uses](r: &mut R) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    match r.read(&mut b) {\n        Ok(n) => n\n        Err(_e) => 0usize\n    }\nend t.use_it\n\n\
 fn t.unused[T](x: T) -> T uses [] panics never pub\n    x\nend t.unused\n\n\
 fn t.helper(k: usize) -> usize uses [] panics never pub\n    k.wrapping_add(1usize)\nend t.helper\n\n\
-fn t.main() -> () uses [io.console] panics never\n    let mut a = t.A {\n        n: 7usize\n    }\n    let k = t.use_it(&mut a)\n    core.mem.drop(t.helper(k))\nend t.main\n";
+fn t.main() -> () uses [io.console.out] panics never\n    let mut a = t.A {\n        n: 7usize\n    }\n    let k = t.use_it(&mut a)\n    core.mem.drop(t.helper(k))\nend t.main\n";
 
 /// 総称の pub の関数の宣言とインスタンスの実引数が KIR の文面にあり、インスタンスの無い宣言は隠しの行で 0 と数えられる。
 #[test]
@@ -20,7 +20,7 @@ fn generic_pub_decls_are_in_kir_and_instance_less_ones_are_counted() {
     let t = Tmp::new_strict("effect_link_decl", SRC);
     let k = text(&run(&["kir", "t.main"], &t.0).stdout);
     assert!(k.lines().any(|l| l == "decl t.use_it [type R,uses E] uses[E] panics never"), "{}", k);
-    assert!(k.lines().any(|l| l == "inst t.use_it<t.A> E=[io.console]"), "{}", k);
+    assert!(k.lines().any(|l| l == "inst t.use_it<t.A> E=[io.console.out]"), "{}", k);
     // 部分モジュール (`ksn kir`) にはインスタンスの無い宣言を出さない。
     assert!(!k.contains("decl t.unused"), "{}", k);
     let c = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_DECL_STATS", "1")]);

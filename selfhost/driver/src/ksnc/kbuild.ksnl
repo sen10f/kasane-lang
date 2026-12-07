@@ -1,4 +1,4 @@
-fn ksnc.kbuild.make(dir: &str, root: &str, std_dir: &str, release: bool, target: &str) -> Result<(), ksnc.Failure> uses [alloc, env, io.console, io.fs, process] panics may pub
+fn ksnc.kbuild.make(dir: &str, root: &str, std_dir: &str, release: bool, target: &str) -> Result<(), ksnc.Failure> uses [alloc, env.vars, io.console.err, io.console.out, io.fs.read, io.fs.write, process.spawn] panics may pub
     if target != "host" {
         ksnc.tool.say_err("ksnc: --stages=kasane は --target host だけ対応する\n")?
         return Err(ksnc.Failure.Tool)

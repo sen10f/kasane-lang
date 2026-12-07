@@ -10,12 +10,12 @@ use common::{run, run_with_env, text, Tmp};
 
 /// `ksn fmt` の出力と同じ形の入力 (E0020 にならないように、そのまま書く)。連鎖した `std.io.stdout().flush()` は、
 /// 今の下ろしが段階 1 の対象外として拒む (メソッドの連鎖の受け手)。`std.thread.sleep` は下ろせるようになったので使わない。
-const SLEEP: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+const SLEEP: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     t.nap()?
     Ok(())
 end t.main
 
-fn t.nap() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.stdout().flush()?
     Ok(())
 end t.nap
@@ -112,7 +112,7 @@ const D3_UNWRAP_OR: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses
     s.len()
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let s = match std.string.String.from_str("abc") {
         Ok(v) => v
         Err(_) => return Ok(())
@@ -134,7 +134,7 @@ const D3_MAP: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usize> us
     })
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let s = match std.string.String.from_str("abc") {
         Ok(v) => v
         Err(_) => return Ok(())
@@ -195,7 +195,7 @@ const D3_UNWRAP_OR_FIXED: &str = r#"fn t.f(o: Option<std.string.String>) -> usiz
     s.len()
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let n = t.f(None)
     if n == 1usize {
         std.io.print_line("one")?
@@ -212,7 +212,7 @@ const D3_MAP_FIXED: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usi
     }
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     if t.f(None) is None {
         std.io.print_line("none")?
     }

@@ -3,7 +3,7 @@ fn t.after(s: &str, n: usize) -> &str uses [] panics never
     s.trim()
 end t.after
 
-fn t.channel_owned() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics never
+fn t.channel_owned() -> Result<(), std.io.Error> uses [alloc, io.console.out, state] panics never
     match std.sync.channel(std.alloc.SYSTEM, 2usize) {
         Ok((tx, rx)) => {
             let s = std.string.String.new()
@@ -30,7 +30,7 @@ fn t.closure_after() -> u32 uses [] panics never
     seen.wrapping_add(x)
 end t.closure_after
 
-fn t.guarded(m: &std.sync.Mutex<u32>) -> u32 uses [thread] panics never
+fn t.guarded(m: &std.sync.Mutex<u32>) -> u32 uses [state] panics never
     let g = m.lock()
     let r = g.get()
     *r

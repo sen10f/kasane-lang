@@ -19,10 +19,10 @@ type plugins.Logger pub
 end plugins.Logger
 
 type plugins.Slot
-    handler: std.boxed.Box<dyn plugins.Handler<[io.console], never> + 'static>
+    handler: std.boxed.Box<dyn plugins.Handler<[io.console.out], never> + 'static>
 end plugins.Slot
 
-fn plugins.Bus.dispatch(self: &mut plugins.Bus, event: &str) -> u32 uses [io.console] panics may pub
+fn plugins.Bus.dispatch(self: &mut plugins.Bus, event: &str) -> u32 uses [io.console.out] panics may pub
     let mut total = 0u32
     let mut i = 0usize
     while i < self.handlers.len() {
@@ -38,7 +38,7 @@ fn plugins.Bus.new() -> plugins.Bus uses [] panics never pub
     }
 end plugins.Bus.new
 
-fn plugins.Bus.register[H: plugins.Handler<[io.console], never>](self: &mut plugins.Bus, handler: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
+fn plugins.Bus.register[H: plugins.Handler<[io.console.out], never>](self: &mut plugins.Bus, handler: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let b = boxed.Box.new(std.alloc.SYSTEM, handler)?
     self.handlers.push(plugins.Slot {
         handler: boxed.Box.into_dyn(b)
@@ -52,8 +52,8 @@ fn plugins.Counter.handle(self: &mut plugins.Counter, _event: &str) -> u32 uses 
     self.seen
 end plugins.Counter.handle
 
-impl plugins.Handler<[io.console], never> for plugins.Logger
-fn plugins.Logger.handle(self: &mut plugins.Logger, event: &str) -> u32 uses [io.console] panics never impls plugins.Handler<[io.console], never>
+impl plugins.Handler<[io.console.out], never> for plugins.Logger
+fn plugins.Logger.handle(self: &mut plugins.Logger, event: &str) -> u32 uses [io.console.out] panics never impls plugins.Handler<[io.console.out], never>
     self.calls = self.calls.wrapping_add(1u32)
     match std.io.print_line(event) {
         Ok(_) => self.calls
@@ -61,7 +61,7 @@ fn plugins.Logger.handle(self: &mut plugins.Logger, event: &str) -> u32 uses [io
     }
 end plugins.Logger.handle
 
-fn plugins.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn plugins.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match plugins.run() {
         Ok(total) => core.check.eq(total, 6u32)
         Err(_e) => core.panic.panic("out of memory")
@@ -69,7 +69,7 @@ fn plugins.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics ma
     std.io.print_line("plugins ok")
 end plugins.main
 
-fn plugins.run() -> Result<u32, alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn plugins.run() -> Result<u32, alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let mut bus = plugins.Bus.new()
     let prefix = std.string.String.from_str("log")?
     bus.register(plugins.Counter {

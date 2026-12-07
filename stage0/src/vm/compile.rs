@@ -62,7 +62,7 @@ enum CmpOpnd {
 
 /// KIR のモジュール全体をバイトコードにする。
 pub fn compile(m: &Module, lines: &HashMap<String, crate::kir_lower::FnLines>) -> Result<Prog, String> {
-    let mut prog = Prog { aggs: m.aggs.clone(), depth: m.depth, ..Default::default() };
+    let mut prog = Prog { aggs: m.aggs.clone(), depth: m.depth, scope_env: crate::allow_scope::env_names(&m.scope), ..Default::default() };
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     for f in &m.funcs {
         let vf = if f.link.is_some() {
@@ -908,7 +908,7 @@ impl<'a> Fc<'a> {
                     FsK::OpenAppend => 3,
                     FsK::Stat => 4,
                     FsK::ReadDir => 5,
-                    FsK::OpenDir => 6,
+                    FsK::OpenDir | FsK::OpenWriteDir => 6,
                     FsK::OpenBeneath => 7,
                     FsK::FStat => 8,
                     FsK::CreateBeneath => 9,

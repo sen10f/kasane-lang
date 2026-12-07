@@ -1,6 +1,6 @@
 static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)
 
-fn t.a() -> () uses [suspend, thread] panics never
+fn t.a() -> () uses [state, suspend] panics never
     let mut g = t.S.lock()
     *g.get_mut() = 1u32
     core.mem.drop(g)

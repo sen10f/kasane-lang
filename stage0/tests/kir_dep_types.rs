@@ -65,7 +65,7 @@ fn lib.pick(p: lib.Pt, s: lib.Shape) -> lib.Shape uses [] panics never pub
 end lib.pick
 ";
 
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = lib.make(3u32)
     let n0 = p.sum()
     let s = lib.pick(lib.make(3u32), lib.Shape.Edge)

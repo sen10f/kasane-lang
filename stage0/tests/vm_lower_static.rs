@@ -29,7 +29,7 @@ fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
 }
 
 const SHOW: &str = r#"
-fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(k))
     core.mem.drop(s.push_str("="))
@@ -83,7 +83,7 @@ fn t.mk_rec() -> t.Rec const uses [] panics never
     }
 end t.mk_rec
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let rp = t.getp()
     let ra = t.geta()
     let rr = t.getr()
@@ -131,7 +131,7 @@ fn t.get() -> &'static t.Holder uses [] panics never
     &t.H
 end t.get
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let r1 = &t.H
     let old = r1.c.fetch_add(1u64, core.sync.Ordering.SeqCst)
     t.show("old", old)
@@ -195,7 +195,7 @@ fn t.worker() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread
     }
 end t.worker
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may
     let a = t.worker()
     let b = t.worker()
     let c = t.worker()
@@ -233,7 +233,7 @@ static t.N: u64 = 5u64
 
 static t.A: [u32; 3] = [1u32, 2u32, 3u32]
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     unsafe "ptr" "compare addresses" {
         let p = core.ptr.from_ref(&t.P)
         let q = core.ptr.from_ref(&t.P)
@@ -282,7 +282,7 @@ type t.Reg
     count: u64
 end t.Reg
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let v = t.S
     t.show("count", v.count)
     let rs = &t.S
@@ -325,7 +325,7 @@ fn t.clobber(n: u64) -> u64 uses [] panics may
     z[0usize].wrapping_add(z[15usize])
 end t.clobber
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = t.A
     a[1usize] = 50u64
     let b = t.A
@@ -358,7 +358,7 @@ const STR_ARR: &str = r#"static t.NAMES: [&str; 3] = ["ab", "cd", "ef"]
 
 static t.T: &[u64; 3] = &[1u64, 2u64, 3u64]
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let n = t.NAMES
     std.io.print_line(n[1usize])?
     let r = &t.NAMES
@@ -400,7 +400,7 @@ fn t.inner() -> &'static t.Inner uses [] panics never
     &o.inner
 end t.inner
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut tot = 0u64
     for i in core.iter.range(0u64, 5u64) {
         let r = t.inner()
@@ -461,7 +461,7 @@ fn t.first[T: core.ops.Copy](a: &[T; 3]) -> T uses [] panics may
     a[0usize]
 end t.first
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may
     let x = t.worker(1u64)
     let y = t.worker(10u64)
     x.join()
@@ -521,7 +521,7 @@ type t.Holder
     n: core.sync.AtomicU64
 end t.Holder
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let r1 = &t.K
     core.mem.drop(r1.n.fetch_add(1u64, core.sync.Ordering.SeqCst))
     let r2 = &t.K
@@ -542,7 +542,7 @@ type t.Holder
     n: core.sync.AtomicU64
 end t.Holder
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let k = t.K
     let r1 = &k
     core.mem.drop(r1.n.fetch_add(1u64, core.sync.Ordering.SeqCst))
@@ -578,7 +578,7 @@ fn t.get() -> &'static [u64; 3] uses [] panics never
     t.T
 end t.get
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let r = t.get()
     if r[1usize] == 2u64 {
         std.io.print_line("ok")?
@@ -589,7 +589,7 @@ end t.main
 
 const TUPLE_ARR: &str = r#"static t.TA: ([u64; 3], u64) = ([1u64, 2u64, 3u64], 4u64)
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let (a, b) = t.TA
     if b == 4u64 && a[1usize] == 2u64 {
         std.io.print_line("ok")?

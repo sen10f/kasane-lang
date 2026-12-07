@@ -1,8 +1,8 @@
-fn t.main() -> () uses [alloc, io.net] panics may
+fn t.main() -> () uses [alloc, io.net.connect, io.net.listen] panics may
     t.net_roundtrip()
 end t.main
 
-fn t.net_roundtrip() -> () uses [alloc, io.net] panics may
+fn t.net_roundtrip() -> () uses [alloc, io.net.connect, io.net.listen] panics may
     match std.net.listen("127.0.0.1:0") {
         Ok(l) => {
             let port = match l.local_port() {

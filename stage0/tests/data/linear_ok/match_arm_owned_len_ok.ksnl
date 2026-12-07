@@ -6,6 +6,6 @@ fn t.count(s: &str) -> usize uses [alloc] panics never
     n
 end t.count
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("main")
 end t.main

@@ -33,12 +33,12 @@ fn t.classify(s: &std.string.String) -> t.Tok uses [] panics never
     }
 end t.classify
 
-fn t.consume(s: std.string.String) -> () uses [io.console] panics never
+fn t.consume(s: std.string.String) -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     core.mem.drop(s)
 end t.consume
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let s = t.mk()
     let tk = t.classify(&s)
     t.consume(s)
@@ -59,7 +59,7 @@ fn t.mks() -> t.S uses [alloc] panics never
     }
 end t.mks
 
-fn t.peek(s: &std.string.String) -> usize uses [io.console] panics never
+fn t.peek(s: &std.string.String) -> usize uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
     s.len()
 end t.peek

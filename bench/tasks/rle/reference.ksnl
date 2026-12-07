@@ -3,7 +3,7 @@ type bench.Run derive [Debug, Clone, Copy, PartialEq, Eq] pub
     count: u32
 end bench.Run
 
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let r = bench.rle("aaabbc")
     core.check.eq(r.len(), 3usize)
     match r.get(0usize) {

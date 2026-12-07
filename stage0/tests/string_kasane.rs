@@ -13,7 +13,7 @@ const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\ne
 
 /// 文字列の基本メソッド (`push` / `push_str` / `push_u64` / `push_i64` / `push_bytes` / `as_str` / `len` / `clear` / `is_empty`) の全部を通す。
 /// 符号化は 1・2・3・4 バイトの文字すべて、整数は最大・最小・0・負の数を含む。
-const PROG: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const PROG: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(\"héllo\"))
     core.mem.drop(s.push('€'))
@@ -120,7 +120,7 @@ fn string_kasane_push_str_is_a_kasane_instance_natively() {
 }
 
 /// `as_str` の結果は、書き換えの後で新しい内容を返す (木走査の直前の結果の共有が古くならないこと)。3 つの経路で同じ。
-const INTERLEAVE: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+const INTERLEAVE: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(\"ab\"))
     std.io.print_line(s.as_str())?
@@ -153,7 +153,7 @@ fn string_kasane_as_str_sees_later_writes_in_all_paths() {
 
 /// 木走査の `String` の格納は `Buf<u8>` の本体 (`alloc/string.ksnl`) と共有される。無効な UTF-8 は `push_bytes` が拒み、
 /// 拒まれた書き込みは格納を変えない。`clear` の後の書き直しは `as_str` に見える (直前の `as_str` の結果を使い回さない)。
-const TREE_BUF: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+const TREE_BUF: &str = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(\"ab\"))
     std.io.print_line(s.as_str())?

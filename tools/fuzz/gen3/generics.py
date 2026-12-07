@@ -3,7 +3,7 @@
 扱う機能: 型引数を持つ関数、トレイト境界 (core.cmp.Ord・core.ops.Fn・利用者のトレイト)、Fn 境界の効果と panics の変数 (`E: uses, P: panics`)、
 効果引数を含む明示の型引数 (`::<u32, []>`・`::<never>`)、総称の構造体・列挙型とそのメソッド、
 `&dyn Tr` と `Box<dyn Tr + 'static>` の vtable 呼び出し、型引数ごとに単相化される再帰 (`stack N`)、
-総称の型の手書き Drop (破棄の順序を static の履歴で見る)。
+総称の型の手書き Drop (破棄の順序を、値に持たせた生のポインタの履歴で見る)。
 
 `gen(rng, uid)` は fuzz3.py の断片の形 `{'defs', 'body', 'unsafe'}` を返す。
 """
@@ -452,7 +452,7 @@ end %s""" % (pong, st, ping, pong))
                 self.emit(self.show("spin", "%s::<%s>(%s, %s)" % (spin, p, num(n, "u32"), self.lit("u64")), "u64"))
             elif k == 1:
                 ty = self.ity()
-                e = self.r.choice(["[]", "[]", "[alloc]", "[io.console]"])
+                e = self.r.choice(["[]", "[]", "[alloc]", "[io.console.out]"])
                 self.emit(self.show("run", "%s::<%s, %s>(%s)" % (run, ty, e, self.lit(ty)), ty))
             elif k == 2:
                 ty = self.ity()
@@ -573,12 +573,25 @@ end %s.pop""" % (st, st, st))
 
     # ---- 機能: 総称の型の手書き Drop (破棄の順序) ----
     def f_drop(self):
-        log, d, w, idf, eat = self.nm("LOG"), self.nm("D"), self.nm("W"), self.nm("id"), self.nm("eat")
-        self.defs.append("static %s: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)" % log)
-        self.defs.append("type %s\n    id: u64\nend %s" % (d, d))
-        self.defs.append("type %s[T]\n    v: T\n    tag: u64\nend %s" % (w, w))
-        rec = """    let old = %s.load(core.sync.Ordering.SeqCst)
-    %s.store(old.wrapping_mul(10u64).wrapping_add(self.%%s), core.sync.Ordering.SeqCst)""" % (log, log)
+        # Drop は `uses [] panics never` で固定なので、履歴は値に持たせた生のポインタ (main の局所を指す fuzz3 の
+        # drop_lg) に unsafe で書く
+        self.droplog = True
+        note, rd, d, w, idf, eat = self.nm("note"), self.nm("rdlog"), self.nm("D"), self.nm("W"), self.nm("id"), self.nm("eat")
+        log = "%s(drop_lg)" % rd
+        self.defs.append("""fn %s(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by main" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+    }
+end %s""" % (note, note))
+        self.defs.append("""fn %s(log: *mut u64) -> u64 uses [] panics never
+    unsafe "drop" "read the drop log owned by main" {
+        core.ptr.read(core.ptr.as_const(log))
+    }
+end %s""" % (rd, rd))
+        self.defs.append("type %s\n    id: u64\n    log: *mut u64\nend %s" % (d, d))
+        self.defs.append("type %s[T]\n    v: T\n    tag: u64\n    log: *mut u64\nend %s" % (w, w))
+        rec = "    %s(self.log, self.%%s)" % note
         self.defs.append("""impl core.ops.Drop for %s
 fn %s.drop(self: &mut %s) -> () uses [] panics never impls core.ops.Drop
 %s
@@ -597,10 +610,10 @@ end %s.drop""" % (w, w, w, rec % "tag", w))
             if (k <= 1 or not live) and ids:
                 v = self.loc("d")
                 i = ids.pop()
-                e = "%s {\n    id: %s\n}" % (d, num(i, "u64"))
+                e = "%s {\n    id: %s\n    log: drop_lg\n}" % (d, num(i, "u64"))
                 if k == 1 and ids:
                     j = ids.pop()
-                    e = "%s {\n    v: %s\n    tag: %s\n}" % (w, e.replace("\n", "\n    "), num(j, "u64"))
+                    e = "%s {\n    v: %s\n    tag: %s\n    log: drop_lg\n}" % (w, e.replace("\n", "\n    "), num(j, "u64"))
                 if self.r.random() < 0.4:
                     e = "%s(%s)" % (idf, e)
                 self.emit("let %s = %s" % (v, e))
@@ -611,20 +624,20 @@ end %s.drop""" % (w, w, w, rec % "tag", w))
             elif k == 3 and live and ids:
                 v = live.pop(self.r.randrange(len(live)))
                 q = self.loc("d")
-                self.emit("let %s = %s {\n    v: %s\n    tag: %s\n}" % (q, w, v, num(ids.pop(), "u64")))
+                self.emit("let %s = %s {\n    v: %s\n    tag: %s\n    log: drop_lg\n}" % (q, w, v, num(ids.pop(), "u64")))
                 live.append(q)
             else:
-                self.emit(self.show("log", "%s.load(core.sync.Ordering.SeqCst)" % log, "u64"))
+                self.emit(self.show("log", log, "u64"))
         self.r.shuffle(live)
         for v in live[: self.r.randint(0, len(live))]:
             self.emit("core.mem.drop(%s)" % v)
-        self.emit(self.show("log", "%s.load(core.sync.Ordering.SeqCst)" % log, "u64"))
+        self.emit(self.show("log", log, "u64"))
 
     def helpers(self):
         out = []
         for name, ty, push in [("pu", "u64", "push_u64")] + ([("pi", "i64", "push_i64")] if self.need_pi else []):
             f = self.nm(name)
-            out.append("""fn %s(tag: &str, v: %s) -> () uses [alloc, io.console] panics never
+            out.append("""fn %s(tag: &str, v: %s) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(tag))
     core.mem.drop(s.%s(v))
@@ -640,7 +653,8 @@ def gen(rng, uid):
     g = G(rng, uid)
     for f in rng.sample(FEATURES, rng.choice([1, 1, 2, 2, 3])):
         getattr(g, f)()
-    return {"defs": "\n\n".join(g.defs + g.helpers()), "body": g.body, "unsafe": False}
+    dl = getattr(g, "droplog", False)
+    return {"defs": "\n\n".join(g.defs + g.helpers()), "body": g.body, "unsafe": dl, "droplog": dl}
 
 
 if __name__ == "__main__":
@@ -649,7 +663,7 @@ if __name__ == "__main__":
     import re
     for i in range(300):
         s = gen(random.Random(i), "a%d" % i)
-        assert set(s) == {"defs", "body", "unsafe"} and isinstance(s["body"], list), s
+        assert set(s) == {"defs", "body", "unsafe", "droplog"} and isinstance(s["body"], list), s
         for name in re.findall(r"^(?:fn|type|enum|trait|static) (t\.[\w.]+)", s["defs"], re.M):
             assert name.startswith("t.a%d_" % i), name
         for l in s["defs"].split("\n") + s["body"]:

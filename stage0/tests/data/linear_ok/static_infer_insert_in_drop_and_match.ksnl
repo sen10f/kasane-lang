@@ -1,6 +1,6 @@
 const t.PAGE_NOT_FOUND: &str = "page not found"
 
-fn t.main() -> () uses [alloc, io.console] panics never
+fn t.main() -> () uses [alloc, io.console.out] panics never
     let mut pages = std.collections.HashMap.new()
     let top1 = std.string.String.from_str("top page")
     match top1 {

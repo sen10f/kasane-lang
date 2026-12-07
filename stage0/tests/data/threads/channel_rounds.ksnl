@@ -1,4 +1,4 @@
-fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.net, thread] panics never
+fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [state] panics never
     let mut rx = first
     let mut sum = 0u32
     loop {
@@ -17,12 +17,12 @@ fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.net, thr
     sum
 end t.drain
 
-fn t.handle(stream: std.net.TcpStream) -> u32 uses [io.net] panics never
+fn t.handle(stream: std.net.TcpStream) -> u32 uses [] panics never
     core.mem.drop(stream.close())
     1u32
 end t.handle
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     t.ok_unit(t.threads())
     let mut i = 0u32
     while i < ROUNDS_N {
@@ -60,7 +60,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, thread] panics may
+fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, state] panics may
     let mut i = 1u32
     while i <= count {
         core.mem.drop(match tx.send(t.message(i)) {
@@ -71,7 +71,7 @@ fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [a
     }
 end t.produce
 
-fn t.round() -> Result<(), std.io.Error> uses [alloc, io.net, thread] panics may
+fn t.round() -> Result<(), std.io.Error> uses [alloc, state] panics may
     let made = std.sync.channel::<alloc.string.String, std.alloc.System>(std.alloc.SYSTEM, 8usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx_b = tx.clone()
@@ -95,7 +95,7 @@ fn t.round() -> Result<(), std.io.Error> uses [alloc, io.net, thread] panics may
     Ok(())
 end t.round
 
-fn t.threads() -> Result<(), std.io.Error> uses [alloc, thread] panics may
+fn t.threads() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<alloc.string.String, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx_b = tx.clone()

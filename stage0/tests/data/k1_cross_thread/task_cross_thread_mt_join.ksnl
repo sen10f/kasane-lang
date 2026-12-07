@@ -1,4 +1,4 @@
-fn t.main() -> () uses [alloc, suspend, thread] panics may
+fn t.main() -> () uses [alloc, state, suspend, thread] panics may
     let h = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,

@@ -16,7 +16,7 @@ fn bench.insertion_sort(xs: &mut std.vec.Vec<u32>) -> () uses [] panics never pu
     }
 end bench.insertion_sort
 
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = std.vec.Vec.new()
     match v.push(5u32) {
         Ok(_) => ()

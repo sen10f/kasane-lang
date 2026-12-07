@@ -3,7 +3,7 @@ import todo.http
 
 const todo.wire.MAX_REPLY: usize = 65_536usize
 
-fn todo.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, todo.error.Error> uses [alloc, io.net] panics never pub
+fn todo.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u8>) -> Result<usize, todo.error.Error> uses [alloc, io.handle] panics never pub
     let mut chunk = [0u8; 512]
     let n = stream.read(&mut chunk)?
     for i in core.iter.range(0usize, n) {
@@ -15,7 +15,7 @@ fn todo.wire.read_chunk(stream: &mut std.net.TcpStream, data: &mut std.vec.Vec<u
     Ok(n)
 end todo.wire.read_chunk
 
-fn todo.wire.read_request(stream: &mut std.net.TcpStream) -> Result<todo.http.Request, todo.error.Error> uses [alloc, io.net] panics never pub
+fn todo.wire.read_request(stream: &mut std.net.TcpStream) -> Result<todo.http.Request, todo.error.Error> uses [alloc, io.handle] panics never pub
     let mut data = std.vec.Vec.new()
     let mut head_end = 0usize
     loop {
@@ -61,7 +61,7 @@ fn todo.wire.read_request(stream: &mut std.net.TcpStream) -> Result<todo.http.Re
     })
 end todo.wire.read_request
 
-fn todo.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.vec.Vec<u8>, todo.error.Error> uses [alloc, io.net] panics never pub
+fn todo.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.vec.Vec<u8>, todo.error.Error> uses [alloc, io.handle] panics never pub
     let mut data = std.vec.Vec.new()
     loop {
         if todo.wire.read_chunk(stream, &mut data)? == 0usize {
@@ -74,7 +74,7 @@ fn todo.wire.read_to_close(stream: &mut std.net.TcpStream) -> Result<std.vec.Vec
     Ok(data)
 end todo.wire.read_to_close
 
-fn todo.wire.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), todo.error.Error> uses [io.net] panics never pub
+fn todo.wire.write_all(stream: &mut std.net.TcpStream, data: &[u8]) -> Result<(), todo.error.Error> uses [io.handle] panics never pub
     let mut sent = 0usize
     while sent < data.len() {
         let rest = match data.sub(sent, data.len()) {

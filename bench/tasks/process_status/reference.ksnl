@@ -1,4 +1,4 @@
-fn bench.exit_code(program: &str) -> i32 uses [process] panics never
+fn bench.exit_code(program: &str) -> i32 uses [alloc, process.spawn] panics never
     let mut command = std.process.Command.new(program)
     command.stdin_null()
     command.stdout_null()

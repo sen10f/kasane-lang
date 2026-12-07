@@ -15,7 +15,7 @@ fn check(name: &str, src: &str) -> String {
 /// `std.log.warn` / `info` を呼ぶ (以前は「呼び先 std.log.info が未対応」で E9040)
 #[test]
 fn native_g12_log() {
-    let out = check("g12_log", r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, time] panics never
+    let out = check("g12_log", r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.err, io.console.out, time.wall] panics never
     std.log.warn("careful", &[("k", "v")])?
     std.log.info("started", &[("port", "8080"), ("mode", "dev")])?
     std.io.print_line("done")?
@@ -33,7 +33,7 @@ fn native_g12_debug_string_and_derive() {
     b: bool
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str("hi\n"))
     let mut out = alloc.string.String.new(std.alloc.SYSTEM)

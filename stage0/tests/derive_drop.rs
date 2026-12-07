@@ -108,7 +108,7 @@ fn t.full(depth: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics
     Ok(t.T.Two(l, depth, r))
 end t.full
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut k = 0i64
     while k < {rounds}i64 {{
         match t.chain({n}i64) {{

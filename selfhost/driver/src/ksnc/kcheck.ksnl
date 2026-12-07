@@ -112,7 +112,7 @@ fn ksnc.kcheck.effects(tout: &types.export.Out) -> Result<ksnc.front.Text, ksnc.
     })
 end ksnc.kcheck.effects
 
-fn ksnc.kcheck.run(dir: &str, std_dir: &str) -> Result<ksnc.front.Text, ksnc.Failure> uses [alloc, io.fs] panics never pub
+fn ksnc.kcheck.run(dir: &str, std_dir: &str) -> Result<ksnc.front.Text, ksnc.Failure> uses [alloc, io.fs.read] panics never pub
     let mut all = ksnc.front.text(dir, std_dir)?
     let tout = types.export.run(dir, std_dir)?
     all.text.push_str(tout.cx.rep.out.as_str())?

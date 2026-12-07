@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics may
     let path = match std.env.arg(0usize) {
         Some(p) => p
         None => "x"

@@ -1,32 +1,4 @@
-fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
-    std.io.Error {
-        kind: std.io.ErrorKind.OutOfMemory
-        code: 0i32
-    }
-end t.oom
-
-fn t.producer(tx: std.sync.Sender<u64>, id: u64) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
-    let spawned = std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> () capture [move tx, move id] {
-            let mut seq = 0u64
-            while seq < 100000u64 {
-                let v = id * 4294967296u64 + seq
-                core.mem.drop(match tx.send(v) {
-                    Ok(_) => 0u32
-                    Err(_e) => core.panic.panic("send failed")
-                })
-                seq = seq + 1u64
-            }
-        },
-    )
-    match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
-end t.producer
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u64, std.alloc.System>(std.alloc.SYSTEM, 64usize)
     let (tx, rx) = made.map_err(t.oom)?
     let h0 = t.producer(tx.clone(), 0u64)
@@ -60,8 +32,8 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics 
     loop {
         match rx.recv() {
             Ok(v) => {
-                let id = v / 4294967296u64
-                let seq = v % 4294967296u64
+                let id = v / 4_294_967_296u64
+                let seq = v % 4_294_967_296u64
                 match next.get_mut(usize.from_u64(id)) {
                     Some(cell) => {
                         core.check.eq(*cell, seq)
@@ -91,8 +63,36 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics 
     h13.join()
     h14.join()
     h15.join()
-    core.check.eq(count, 1600000u64)
-    core.check.eq(sum, 16u64 * 4999950000u64)
+    core.check.eq(count, 1_600_000u64)
+    core.check.eq(sum, 16u64 * 4_999_950_000u64)
     core.mem.drop(std.io.print_line("channel stress ok"))
     Ok(())
 end t.main
+
+fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
+    std.io.Error {
+        kind: std.io.ErrorKind.OutOfMemory
+        code: 0i32
+    }
+end t.oom
+
+fn t.producer(tx: std.sync.Sender<u64>, id: u64) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
+    let spawned = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> () capture [move id, move tx] {
+            let mut seq = 0u64
+            while seq < 100_000u64 {
+                let v = id * 4_294_967_296u64 + seq
+                core.mem.drop(match tx.send(v) {
+                    Ok(_) => 0u32
+                    Err(_e) => core.panic.panic("send failed")
+                })
+                seq = seq + 1u64
+            }
+        },
+    )
+    match spawned {
+        Ok(h) => h
+        Err(_e) => core.panic.panic("spawn failed")
+    }
+end t.producer

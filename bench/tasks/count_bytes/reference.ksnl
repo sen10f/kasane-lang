@@ -24,7 +24,7 @@ fn bench.count_bytes(text: &str) -> std.collections.HashMap<u8, u32> uses [alloc
     m
 end bench.count_bytes
 
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let m = bench.count_bytes("aba")
     match m.get(&97u8) {
         Some(v) => core.check.eq(*v, 2u32)

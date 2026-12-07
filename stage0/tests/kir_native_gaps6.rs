@@ -43,7 +43,7 @@ fn t.mk(x: &str) -> Result<alloc.string.String<std.alloc.System>, alloc.alloc.Al
     alloc.string.String.from_str(std.alloc.SYSTEM, x)
 end t.mk
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let tt = t.mk("T")?
     let a = t.mk("aa")?
     let b = t.mk("b\"b")?
@@ -99,7 +99,7 @@ fn t.tags1(x: alloc.string.String<std.alloc.System>) -> Result<alloc.vec.Vec<all
     Ok(v)
 end t.tags1
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let tt = t.mk("t")?
     let x = t.mk("x")?
     let n = t.mk("n")?
@@ -140,7 +140,7 @@ fn vec_try_clone_native() {
     alloc.string.String.from_str(std.alloc.SYSTEM, x)
 end t.mk
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     v.push(7u64)?
     v.push(8u64)?
@@ -194,7 +194,7 @@ fn t.P.display_fmt(self: &t.P, f: &mut core.fmt.Formatter) -> Result<(), core.fm
     Ok(())
 end t.P.display_fmt
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let p = t.P { x: 42u64 }
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     alloc.fmt.debug(&mut s, &p)?
@@ -215,7 +215,7 @@ end t.main
 fn atomics_native() {
     check_gap(
         "ngaps_atomics",
-        r#"fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+        r#"fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let a = core.sync.AtomicU64.new(7u64)
     a.store(9u64, core.sync.Ordering.SeqCst)
     let old = a.swap(11u64, core.sync.Ordering.SeqCst)
@@ -288,7 +288,7 @@ end t.main
     y: f32
 end t.Vec2
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let a = t.Vec2 { x: -0.0f32, y: 2.5f32 }
     let b = t.Vec2 { x: 0.0f32, y: 2.5f32 }
     core.check.eq(a, b)
@@ -338,7 +338,7 @@ fn t.first(v: &alloc.vec.Vec<Option<u64>, std.alloc.System>) -> Option<u64> uses
     }
 end t.first
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let mut a = t.Arena.new()
     let n = a.get_ref().insert(1u64)
     core.mem.drop(n)
@@ -426,7 +426,7 @@ fn t.fl(x: f32) -> u64 uses [] panics never
     }
 end t.fl
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics may
     let zero = t.Ev { kind: 0i32, x: 0.0f32, n: 0u64 }
     let mut arr = [zero; 4]
     arr[1] = t.Ev { kind: 1i32, x: 1.5f32, n: 5u64 }

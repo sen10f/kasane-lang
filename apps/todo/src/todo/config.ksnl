@@ -34,7 +34,7 @@ fn todo.config.default() -> Result<todo.config.Config, todo.error.Error> uses [a
     })
 end todo.config.default
 
-fn todo.config.load(path: &str) -> Result<todo.config.Config, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.config.load(path: &str) -> Result<todo.config.Config, todo.error.Error> uses [alloc, io.fs.read] panics never pub
     if !std.fs.exists(path) {
         return todo.config.default()
     }
@@ -99,7 +99,7 @@ fn todo.config.read_usize_field(doc: &std.json.Doc, v: std.json.Value, name: &st
     }
 end todo.config.read_usize_field
 
-fn todo.config.store_read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs] panics never
+fn todo.config.store_read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)

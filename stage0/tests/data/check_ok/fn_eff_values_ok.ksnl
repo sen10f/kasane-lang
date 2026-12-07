@@ -1,4 +1,4 @@
-fn t.main() -> () uses [io.console] panics never
+fn t.main() -> () uses [io.console.out] panics never
     let mut g = t.say
     g = t.say
     g()
@@ -8,7 +8,7 @@ fn t.main() -> () uses [io.console] panics never
             x.cmp(y)
         },
     )
-    let k = fn(q: fn() -> () uses [io.console] panics never) -> () capture [] {
+    let k = fn(q: fn() -> () uses [io.console.out] panics never) -> () capture [] {
         q()
     }
     k(t.quiet)
@@ -18,6 +18,6 @@ end t.main
 fn t.quiet() -> () uses [] panics never
 end t.quiet
 
-fn t.say() -> () uses [io.console] panics never
+fn t.say() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("hi"))
 end t.say

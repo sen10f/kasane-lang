@@ -70,51 +70,51 @@ type std.display.Window linear pub
     win: *mut u8
 end std.display.Window
 
-extern std.display.c_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 uses [] panics never link "ksn_rt_display_clipboard_get"
+extern std.display.c_clipboard_get(win: *mut u8, buf: *mut u8, cap: u64) -> u64 uses [io.clipboard.read] panics never link "ksn_rt_display_clipboard_get"
 
-extern std.display.c_clipboard_set(win: *mut u8, text: *const u8, len: u64) -> bool uses [] panics never link "ksn_rt_display_clipboard_set"
+extern std.display.c_clipboard_set(win: *mut u8, text: *const u8, len: u64) -> bool uses [io.clipboard.write] panics never link "ksn_rt_display_clipboard_set"
 
-extern std.display.c_cursor_set(win: *mut u8, shape: i32) -> bool uses [] panics never link "ksn_rt_display_cursor_set"
+extern std.display.c_cursor_set(win: *mut u8, shape: i32) -> bool uses [io.display] panics never link "ksn_rt_display_cursor_set"
 
-extern std.display.c_display_scale(win: *mut u8) -> f32 uses [] panics never link "ksn_rt_display_display_scale"
+extern std.display.c_display_scale(win: *mut u8) -> f32 uses [io.display] panics never link "ksn_rt_display_display_scale"
 
-extern std.display.c_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () uses [] panics never link "ksn_rt_display_gpu_atlas_upload"
+extern std.display.c_gpu_atlas_upload(dev: *mut u8, w: i32, h: i32, pixels: *const u8) -> () uses [io.display] panics never link "ksn_rt_display_gpu_atlas_upload"
 
-extern std.display.c_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 uses [] panics never link "ksn_rt_display_gpu_begin"
+extern std.display.c_gpu_begin(dev: *mut u8, r: f32, g: f32, b: f32, a: f32) -> i32 uses [io.display] panics never link "ksn_rt_display_gpu_begin"
 
-extern std.display.c_gpu_create(w: i32, h: i32) -> *mut u8 uses [] panics never link "ksn_rt_display_gpu_create"
+extern std.display.c_gpu_create(w: i32, h: i32) -> *mut u8 uses [io.display] panics never link "ksn_rt_display_gpu_create"
 
-extern std.display.c_gpu_destroy(dev: *mut u8) -> () uses [] panics never link "ksn_rt_display_gpu_destroy"
+extern std.display.c_gpu_destroy(dev: *mut u8) -> () uses [io.display] panics never link "ksn_rt_display_gpu_destroy"
 
-extern std.display.c_gpu_draw_glyphs(dev: *mut u8, quads: *const std.display.GlyphQuad, n: u64) -> () uses [] panics never link "ksn_rt_display_gpu_draw_glyphs"
+extern std.display.c_gpu_draw_glyphs(dev: *mut u8, quads: *const std.display.GlyphQuad, n: u64) -> () uses [io.display] panics never link "ksn_rt_display_gpu_draw_glyphs"
 
-extern std.display.c_gpu_draw_rects(dev: *mut u8, rects: *const std.display.Rect, n: u64) -> () uses [] panics never link "ksn_rt_display_gpu_draw_rects"
+extern std.display.c_gpu_draw_rects(dev: *mut u8, rects: *const std.display.Rect, n: u64) -> () uses [io.display] panics never link "ksn_rt_display_gpu_draw_rects"
 
-extern std.display.c_gpu_end(dev: *mut u8) -> () uses [] panics never link "ksn_rt_display_gpu_end"
+extern std.display.c_gpu_end(dev: *mut u8) -> () uses [io.display] panics never link "ksn_rt_display_gpu_end"
 
-extern std.display.c_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 uses [] panics never link "ksn_rt_display_gpu_readback"
+extern std.display.c_gpu_readback(dev: *mut u8, out: *mut u8, cap: u64) -> u64 uses [io.display] panics never link "ksn_rt_display_gpu_readback"
 
-extern std.display.c_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 uses [] panics never link "ksn_rt_display_gpu_resize"
+extern std.display.c_gpu_resize(dev: *mut u8, w: i32, h: i32) -> i32 uses [io.display] panics never link "ksn_rt_display_gpu_resize"
 
-extern std.display.c_png_write(path: *const u8, path_len: u64, w: i32, h: i32, rgba: *const u8) -> i32 uses [io.fs] panics never link "ksn_rt_display_png_write"
+extern std.display.c_png_write(path: *const u8, path_len: u64, w: i32, h: i32, rgba: *const u8) -> i32 uses [io.fs.write] panics never link "ksn_rt_display_png_write"
 
-extern std.display.c_poll_events(win: *mut u8, out: *mut std.display.Event, cap: u64, pool: *mut u8, pool_cap: u64) -> u64 uses [] panics never link "ksn_rt_display_poll_events"
+extern std.display.c_poll_events(win: *mut u8, out: *mut std.display.Event, cap: u64, pool: *mut u8, pool_cap: u64) -> u64 uses [io.display] panics never link "ksn_rt_display_poll_events"
 
-extern std.display.c_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never link "ksn_rt_display_text_input_start"
+extern std.display.c_text_input_start(win: *mut u8, x: i32, y: i32, w: i32, h: i32) -> () uses [io.display] panics never link "ksn_rt_display_text_input_start"
 
-extern std.display.c_text_input_stop(win: *mut u8) -> () uses [] panics never link "ksn_rt_display_text_input_stop"
+extern std.display.c_text_input_stop(win: *mut u8) -> () uses [io.display] panics never link "ksn_rt_display_text_input_stop"
 
-extern std.display.c_text_line_height(font: *const u8, font_len: u64, size_px: f32, face: u32) -> f32 uses [alloc, io.fs] panics never link "ksn_rt_display_text_line_height"
+extern std.display.c_text_line_height(font: *const u8, font_len: u64, size_px: f32, face: u32) -> f32 uses [alloc, io.fs.read] panics never link "ksn_rt_display_text_line_height"
 
-extern std.display.c_text_raster(font: *const u8, font_len: u64, size_px: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [alloc, io.fs] panics never link "ksn_rt_display_text_raster"
+extern std.display.c_text_raster(font: *const u8, font_len: u64, size_px: f32, face: u32, glyph_id: u32, w: *mut i32, h: *mut i32, left: *mut i32, top: *mut i32, buf: *mut u8, cap: u64) -> i32 uses [alloc, io.fs.read] panics never link "ksn_rt_display_text_raster"
 
-extern std.display.c_text_shape(font: *const u8, font_len: u64, size_px: f32, face: u32, utf8: *const u8, utf8_len: u64, out: *mut std.display.ShapedGlyph, cap: u64) -> u64 uses [alloc, io.fs] panics never link "ksn_rt_display_text_shape"
+extern std.display.c_text_shape(font: *const u8, font_len: u64, size_px: f32, face: u32, utf8: *const u8, utf8_len: u64, out: *mut std.display.ShapedGlyph, cap: u64) -> u64 uses [alloc, io.fs.read] panics never link "ksn_rt_display_text_shape"
 
-extern std.display.c_window_create(title: *const u8, title_len: u64, w: i32, h: i32) -> *mut u8 uses [] panics never link "ksn_rt_display_window_create"
+extern std.display.c_window_create(title: *const u8, title_len: u64, w: i32, h: i32) -> *mut u8 uses [io.display] panics never link "ksn_rt_display_window_create"
 
-extern std.display.c_window_destroy(win: *mut u8) -> () uses [] panics never link "ksn_rt_display_window_destroy"
+extern std.display.c_window_destroy(win: *mut u8) -> () uses [io.display] panics never link "ksn_rt_display_window_destroy"
 
-fn std.display.Gpu.atlas_upload(self: &mut std.display.Gpu, w: i32, h: i32, pixels: &[u8]) -> Result<(), std.display.Error> uses [] panics never pub
+fn std.display.Gpu.atlas_upload(self: &mut std.display.Gpu, w: i32, h: i32, pixels: &[u8]) -> Result<(), std.display.Error> uses [io.display] panics never pub
     if w <= 0i32 || h <= 0i32 || w > 1024i32 || h > 1024i32 {
         return Err(std.display.Error.BadSize)
     }
@@ -132,7 +132,7 @@ fn std.display.Gpu.atlas_upload(self: &mut std.display.Gpu, w: i32, h: i32, pixe
     Ok(())
 end std.display.Gpu.atlas_upload
 
-fn std.display.Gpu.begin(self: &mut std.display.Gpu, r: f32, g: f32, b: f32, a: f32) -> Result<(), std.display.Error> uses [] panics never pub
+fn std.display.Gpu.begin(self: &mut std.display.Gpu, r: f32, g: f32, b: f32, a: f32) -> Result<(), std.display.Error> uses [io.display] panics never pub
     let code = unsafe "display" "the device is live" {
         std.display.c_gpu_begin(self.dev, r, g, b, a)
     }
@@ -143,7 +143,7 @@ fn std.display.Gpu.begin(self: &mut std.display.Gpu, r: f32, g: f32, b: f32, a: 
     }
 end std.display.Gpu.begin
 
-fn std.display.Gpu.close(self: std.display.Gpu) -> () uses [] panics never pub
+fn std.display.Gpu.close(self: std.display.Gpu) -> () uses [io.display] panics never pub
     let std.display.Gpu {
         dev: dev
     } = self
@@ -152,7 +152,7 @@ fn std.display.Gpu.close(self: std.display.Gpu) -> () uses [] panics never pub
     }
 end std.display.Gpu.close
 
-fn std.display.Gpu.create(w: i32, h: i32) -> Result<std.display.Gpu, std.display.Error> uses [] panics never pub
+fn std.display.Gpu.create(w: i32, h: i32) -> Result<std.display.Gpu, std.display.Error> uses [io.display] panics never pub
     if w <= 0i32 || h <= 0i32 {
         return Err(std.display.Error.BadSize)
     }
@@ -167,7 +167,7 @@ fn std.display.Gpu.create(w: i32, h: i32) -> Result<std.display.Gpu, std.display
     })
 end std.display.Gpu.create
 
-fn std.display.Gpu.draw_glyphs(self: &mut std.display.Gpu, quads: &[std.display.GlyphQuad]) -> () uses [] panics never pub
+fn std.display.Gpu.draw_glyphs(self: &mut std.display.Gpu, quads: &[std.display.GlyphQuad]) -> () uses [io.display] panics never pub
     if quads.is_empty() {
         return
     }
@@ -178,7 +178,7 @@ fn std.display.Gpu.draw_glyphs(self: &mut std.display.Gpu, quads: &[std.display.
     }
 end std.display.Gpu.draw_glyphs
 
-fn std.display.Gpu.draw_rects(self: &mut std.display.Gpu, rects: &[std.display.Rect]) -> () uses [] panics never pub
+fn std.display.Gpu.draw_rects(self: &mut std.display.Gpu, rects: &[std.display.Rect]) -> () uses [io.display] panics never pub
     if rects.is_empty() {
         return
     }
@@ -189,13 +189,13 @@ fn std.display.Gpu.draw_rects(self: &mut std.display.Gpu, rects: &[std.display.R
     }
 end std.display.Gpu.draw_rects
 
-fn std.display.Gpu.finish(self: &mut std.display.Gpu) -> () uses [] panics never pub
+fn std.display.Gpu.finish(self: &mut std.display.Gpu) -> () uses [io.display] panics never pub
     unsafe "display" "the device is live" {
         std.display.c_gpu_end(self.dev)
     }
 end std.display.Gpu.finish
 
-fn std.display.Gpu.readback(self: &mut std.display.Gpu, out: &mut [u8]) -> usize uses [] panics never pub
+fn std.display.Gpu.readback(self: &mut std.display.Gpu, out: &mut [u8]) -> usize uses [io.display] panics never pub
     let cap = u64.from_usize(out.len())
     let got = unsafe "display" "the C side writes at most cap bytes" {
         let p = core.ptr.from_mut(out)
@@ -204,7 +204,7 @@ fn std.display.Gpu.readback(self: &mut std.display.Gpu, out: &mut [u8]) -> usize
     usize.from_u64(got)
 end std.display.Gpu.readback
 
-fn std.display.Gpu.resize(self: &mut std.display.Gpu, w: i32, h: i32) -> Result<(), std.display.Error> uses [] panics never pub
+fn std.display.Gpu.resize(self: &mut std.display.Gpu, w: i32, h: i32) -> Result<(), std.display.Error> uses [io.display] panics never pub
     if w <= 0i32 || h <= 0i32 {
         return Err(std.display.Error.BadSize)
     }
@@ -218,7 +218,7 @@ fn std.display.Gpu.resize(self: &mut std.display.Gpu, w: i32, h: i32) -> Result<
     }
 end std.display.Gpu.resize
 
-fn std.display.Window.close(self: std.display.Window) -> () uses [] panics never pub
+fn std.display.Window.close(self: std.display.Window) -> () uses [io.display] panics never pub
     let std.display.Window {
         win: win
     } = self
@@ -227,19 +227,19 @@ fn std.display.Window.close(self: std.display.Window) -> () uses [] panics never
     }
 end std.display.Window.close
 
-fn std.display.Window.cursor_set(self: &std.display.Window, shape: i32) -> bool uses [] panics never pub
+fn std.display.Window.cursor_set(self: &std.display.Window, shape: i32) -> bool uses [io.display] panics never pub
     unsafe "display" "shape is an SDL_SystemCursor value; SDL rejects unknown values" {
         std.display.c_cursor_set(self.win, shape)
     }
 end std.display.Window.cursor_set
 
-fn std.display.Window.display_scale(self: &std.display.Window) -> f32 uses [] panics never pub
+fn std.display.Window.display_scale(self: &std.display.Window) -> f32 uses [io.display] panics never pub
     unsafe "display" "the window is live" {
         std.display.c_display_scale(self.win)
     }
 end std.display.Window.display_scale
 
-fn std.display.Window.open(title: &str, w: i32, h: i32) -> Result<std.display.Window, std.display.Error> uses [] panics never pub
+fn std.display.Window.open(title: &str, w: i32, h: i32) -> Result<std.display.Window, std.display.Error> uses [io.display] panics never pub
     if w <= 0i32 || h <= 0i32 {
         return Err(std.display.Error.BadSize)
     }
@@ -257,19 +257,19 @@ fn std.display.Window.open(title: &str, w: i32, h: i32) -> Result<std.display.Wi
     })
 end std.display.Window.open
 
-fn std.display.Window.text_input_start(self: &std.display.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [] panics never pub
+fn std.display.Window.text_input_start(self: &std.display.Window, x: i32, y: i32, w: i32, h: i32) -> () uses [io.display] panics never pub
     unsafe "display" "the window is live" {
         std.display.c_text_input_start(self.win, x, y, w, h)
     }
 end std.display.Window.text_input_start
 
-fn std.display.Window.text_input_stop(self: &std.display.Window) -> () uses [] panics never pub
+fn std.display.Window.text_input_stop(self: &std.display.Window) -> () uses [io.display] panics never pub
     unsafe "display" "the window is live" {
         std.display.c_text_input_stop(self.win)
     }
 end std.display.Window.text_input_stop
 
-fn std.display.clipboard_get(win: &std.display.Window, buf: &mut [u8]) -> usize uses [] panics never pub
+fn std.display.clipboard_get(win: &std.display.Window, buf: &mut [u8]) -> usize uses [io.clipboard.read] panics never pub
     let cap = u64.from_usize(buf.len())
     let got = unsafe "display" "the C side writes at most cap bytes" {
         let p = core.ptr.from_mut(buf)
@@ -278,7 +278,7 @@ fn std.display.clipboard_get(win: &std.display.Window, buf: &mut [u8]) -> usize 
     usize.from_u64(got)
 end std.display.clipboard_get
 
-fn std.display.clipboard_set(win: &std.display.Window, text: &[u8]) -> bool uses [] panics never pub
+fn std.display.clipboard_set(win: &std.display.Window, text: &[u8]) -> bool uses [io.clipboard.write] panics never pub
     let n = u64.from_usize(text.len())
     unsafe "display" "the C side copies n bytes" {
         let p = core.ptr.from_ref(text)
@@ -292,7 +292,7 @@ fn std.display.is_null(pointer: *mut u8) -> bool uses [] panics never
     }
 end std.display.is_null
 
-fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs] panics never pub
+fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs.read] panics never pub
     let font = font_path.as_bytes()
     let n = u64.from_usize(font.len())
     unsafe "display" "the C side copies n bytes of the path" {
@@ -301,7 +301,7 @@ fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses
     }
 end std.display.line_height
 
-fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), std.display.Error> uses [io.fs] panics never pub
+fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), std.display.Error> uses [io.fs.write] panics never pub
     let wu = match u64.try_from_i32(w) {
         Ok(v) => v
         Err(_) => return Err(std.display.Error.BadSize)
@@ -328,7 +328,7 @@ fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), 
     }
 end std.display.png_write
 
-fn std.display.poll_events(win: &std.display.Window, out: &mut [std.display.Event], pool: &mut [u8]) -> usize uses [] panics never pub
+fn std.display.poll_events(win: &std.display.Window, out: &mut [std.display.Event], pool: &mut [u8]) -> usize uses [io.display] panics never pub
     let cap = u64.from_usize(out.len())
     let pool_cap = u64.from_usize(pool.len())
     let got = unsafe "display" "the C side writes at most cap events and pool_cap bytes" {
@@ -339,7 +339,7 @@ fn std.display.poll_events(win: &std.display.Window, out: &mut [std.display.Even
     usize.from_u64(got)
 end std.display.poll_events
 
-fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<std.display.GlyphBitmap, std.display.Error> uses [alloc, io.fs] panics never pub
+fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<std.display.GlyphBitmap, std.display.Error> uses [alloc, io.fs.read] panics never pub
     let font = font_path.as_bytes()
     let fn_len = u64.from_usize(font.len())
     let cap = u64.from_usize(buf.len())
@@ -367,7 +367,7 @@ fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: 
     })
 end std.display.raster_glyph
 
-fn std.display.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> usize uses [alloc, io.fs] panics never pub
+fn std.display.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> usize uses [alloc, io.fs.read] panics never pub
     if out.is_empty() {
         return 0usize
     }

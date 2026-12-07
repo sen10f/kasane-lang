@@ -3,6 +3,6 @@ enum boxtree.Expr pub
     Neg(std.boxed.Box<boxtree.Expr>)
 end boxtree.Expr
 
-fn boxtree.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn boxtree.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line("x")
 end boxtree.main

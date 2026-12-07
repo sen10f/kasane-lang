@@ -16,7 +16,7 @@ fn exe() -> &'static str {
 // 壁時計に依存しない: `spin` は KIR に下ろせて VM で実際に走り、60 回繰り返すので
 // リロード（ウォッチャは 200 ms 毎にpoll、書き換え後すぐに着く）が着くまで必ず走り続ける。
 // 書き換え後は新版（v2）が出るまで終了しない（本テストでは最初の v1 を待ってから書き換える）。
-const HR: &str = "fn hr.main() -> Result<(), std.io.Error> uses [io.console] panics never
+const HR: &str = "fn hr.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     for _ in core.iter.range(0u64, 60u64) {
         let r = hr.msg()
         core.mem.drop(r)
@@ -26,7 +26,7 @@ const HR: &str = "fn hr.main() -> Result<(), std.io.Error> uses [io.console] pan
     Ok(())
 end hr.main
 
-fn hr.msg() -> Result<(), std.io.Error> uses [io.console] panics never
+fn hr.msg() -> Result<(), std.io.Error> uses [io.console.out] panics never
     core.mem.drop(std.io.print_line(\"v1\"))
     Ok(())
 end hr.msg
@@ -167,7 +167,7 @@ fn vm_hot_reload_applies_an_added_function() {
     let d = package(HR);
     // 関数の追加を即時に反映する: 新しい関数 `hr.extra` を、書き換えた `hr.msg` が呼ぶ。
     let edited = format!(
-        "{}\nfn hr.extra() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"v2\")\nend hr.extra\n",
+        "{}\nfn hr.extra() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"v2\")\nend hr.extra\n",
         HR.replace("std.io.print_line(\"v1\")", "hr.extra()")
     );
     let r = run_watch(&d, &edited);
@@ -185,8 +185,8 @@ fn vm_hot_reload_asks_for_restart_on_a_header_change() {
     let d = package(HR);
     // 引数の追加などヘッダ変更は再起動を促すだけで反映しない。
     let edited = HR.replace("v1", "v2")
-        .replace("fn hr.msg() -> Result<(), std.io.Error> uses [io.console] panics never",
-                 "fn hr.msg(x: u64) -> Result<(), std.io.Error> uses [io.console] panics never")
+        .replace("fn hr.msg() -> Result<(), std.io.Error> uses [io.console.out] panics never",
+                 "fn hr.msg(x: u64) -> Result<(), std.io.Error> uses [io.console.out] panics never")
         .replace("let r = hr.msg()", "let r = hr.msg(0u64)");
     let r = run_watch(&d, &edited);
     let _ = fs::remove_dir_all(&d);
@@ -220,7 +220,7 @@ fn vm_hot_reload_keeps_old_code_when_the_new_body_cannot_be_lowered() {
 fn vm_hot_reload_reports_e9065_and_keeps_old_code() {
     let d = package(HR);
     let edited = format!(
-        "{}\nfn hr.extra() -> Result<(), std.io.Error> uses [io.console] panics never pub\n    std.io.print_line(\"v2\")\nend hr.extra\n",
+        "{}\nfn hr.extra() -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    std.io.print_line(\"v2\")\nend hr.extra\n",
         HR.replace("std.io.print_line(\"v1\")", "hr.extra()")
     );
     let r = run_watch_env(&d, &edited, &["--engine=vm"], &[("KSN_TEST_WIDEN_USES", "hr.extra")]);

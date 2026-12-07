@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "dep"
@@ -6,6 +9,10 @@ source = "path+../dep"
 hash = "sha256:951454836f6ef7e849c1eee7f0d7749fd527fd3985f058514e74be49b4134084"
 deps = []
 trusted = { unsafe = { modules = ["dep"] } }
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = [] }
+externs = []
+unsafe_blocks = [{ body = "sha256:3af36acec328aa76534a4979b87dd31d6bc86855bd191de1fc04adca0bcaad16", fqn = "dep.quiet", reason = "reinterpret the effect of a fn value", tag = "fnval" }]
 [[package.api]]
 fqn = "dep.Loud"
 sig = """

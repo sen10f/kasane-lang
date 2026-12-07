@@ -1,25 +1,37 @@
-static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
 type t.D
     id: u64
+    log: *mut u64
 end t.D
+
+impl core.marker.Send for t.D
 
 impl core.ops.Drop for t.D
 fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+    t.note(self.log, self.id)
 end t.D.drop
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
-    let h = t.start()
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
+    let h = t.start(lg)
     core.check.eq(h.join(), 1u64)
     std.io.print_line("ok")?
     Ok(())
 end t.main
 
-fn t.start() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, thread] panics may
+fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+    }
+end t.note
+
+fn t.start(lg: *mut u64) -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, thread] panics may
     let d = t.D {
         id: 1u64
+        log: lg
     }
     let f = fn() -> u64 capture [move d] {
         d.id

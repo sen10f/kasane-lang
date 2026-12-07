@@ -543,7 +543,7 @@ fn vis_fixture(name: &str) -> Pkg {
     fs::write(src.join("kasane.lock"), "version = 1\n").unwrap();
     fs::write(
         src.join("src/v.ksnl"),
-        "import v.shape\n\nfn v.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let s = shape.make(3u32)\n    core.check.eq(shape.area(&s), 9u32)\n    core.check.eq(shape.side_twice(&s), 6u32)\n    std.io.print_line(\"ok\")?\n    Ok(())\nend v.main\n",
+        "import v.shape\n\nfn v.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let s = shape.make(3u32)\n    core.check.eq(shape.area(&s), 9u32)\n    core.check.eq(shape.side_twice(&s), 6u32)\n    std.io.print_line(\"ok\")?\n    Ok(())\nend v.main\n",
     )
     .unwrap();
     fs::write(

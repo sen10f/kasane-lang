@@ -7,7 +7,13 @@ use std::process::Output;
 /// `ksn update` を打ち、成功して初めての依存があれば `ksn lock --diff` のトークンでそれだけを承認する。update の出力を返す。
 #[allow(dead_code)]
 pub fn update(run: &dyn Fn(&[&str]) -> Output) -> Output {
-    let o = run(&["update"]);
+    let mut o = run(&["update"]);
+    // L5: 手で書いた版 4 の lock (前提の `ksn`・`stdlib`・`effect_table` が無い) は、案内どおり `ksn lock --upgrade` で前提を書いてから update する。
+    if o.status.code() != Some(0) && String::from_utf8_lossy(&o.stderr).contains("other premises") {
+        if run(&["lock", "--upgrade"]).status.code() == Some(0) {
+            o = run(&["update"]);
+        }
+    }
     if o.status.code() != Some(0) {
         return o;
     }

@@ -12,7 +12,7 @@ const SRC: &str = r#"type t.P derive [Clone, Copy]
     x: u32
 end t.P
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str("hello clone"))
     let mut owned: Option<std.string.String> = None
@@ -52,7 +52,9 @@ const WANT: &str = "hello clone\nhello clone!\nsum ok\n";
 fn clone_forms_agree_tree_vm_native() {
     let t = Tmp::new("vm_clone", SRC);
     let chk = run(&["check"], &t.0);
-    assert!(text(&chk.stdout).trim().is_empty() && chk.status.success(), "check: {}{}", text(&chk.stdout), text(&chk.stderr));
+    // 根の `ksn check` は効果の決まらない `clone` (組み込みの `Option` / `&String` の受け手) を E4035 の警告にする (EF4)。誤りは無い。
+    let only_e4035 = text(&chk.stdout).lines().filter(|l| l.starts_with("src/")).all(|l| l.contains("E4035 (non-fatal)"));
+    assert!(only_e4035 && chk.status.success(), "check: {}{}", text(&chk.stdout), text(&chk.stderr));
     let tree = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(text(&tree.stdout), WANT, "{}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);

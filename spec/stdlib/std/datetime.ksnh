@@ -20,7 +20,7 @@ enum std.datetime.Error derive [Debug, Clone, Copy, PartialEq, Eq] pub
 end std.datetime.Error
 
 // 現在の UTC の日時。
-fn std.datetime.DateTime.now() -> std.datetime.DateTime uses [time] panics never pub
+fn std.datetime.DateTime.now() -> std.datetime.DateTime uses [time.wall] panics never pub
     let t = std.time.SystemTime.now()
     std.datetime.from_system_time(&t)
 end std.datetime.DateTime.now

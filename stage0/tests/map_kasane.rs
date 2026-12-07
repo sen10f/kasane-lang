@@ -83,7 +83,7 @@ fn scr.model_find(keys: &alloc.vec.Vec<u32, std.alloc.System>, key: u32) -> Opti
     None
 end scr.model_find
 
-fn scr.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn scr.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let cells0 = alloc.raw.Buf.new(std.alloc.SYSTEM)
     let slots0 = 0usize
     let mut m = scr.HashMap { cells: cells0, slots: slots0, dead: 0usize }

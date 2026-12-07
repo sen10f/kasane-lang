@@ -1,4 +1,4 @@
-fn t.eff() -> () uses [io.console] panics never
+fn t.eff() -> () uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("x"))
 end t.eff
 
@@ -6,7 +6,7 @@ fn t.go() -> () uses [] panics never
     let mk = fn() -> fn() -> () uses [] panics never capture [] {
         t.pure
     }
-    let mk2 = fn() -> fn() -> () uses [io.console] panics never capture [] {
+    let mk2 = fn() -> fn() -> () uses [io.console.out] panics never capture [] {
         t.pure
     }
     let f = mk()

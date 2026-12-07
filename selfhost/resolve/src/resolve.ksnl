@@ -4,7 +4,7 @@ enum resolve.Failure derive [Debug, Clone, Copy, PartialEq, From] pub
     Manifest
 end resolve.Failure
 
-fn resolve.main() -> Result<(), resolve.Failure> uses [alloc, env, io.console, io.fs] panics never
+fn resolve.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.console.out, io.fs.read] panics never
     let pkg = match std.env.arg(0usize) {
         Some(s) => s
         None => return Ok(())

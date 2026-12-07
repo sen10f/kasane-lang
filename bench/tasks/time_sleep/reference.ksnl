@@ -1,4 +1,4 @@
-fn bench.sleep_at_least(ms: u64) -> bool uses [thread, time] panics never
+fn bench.sleep_at_least(ms: u64) -> bool uses [time.mono] panics never
     let start = std.time.Instant.now()
     std.thread.sleep(ms)
     let waited = start.elapsed()

@@ -135,12 +135,14 @@ end app.add.test_basic
 | Form | Meaning |
 | --- | --- |
 | `uses []` | no side effects |
-| `uses [io.console]` | console output |
+| `uses [io.console.out]` | console output |
 | `uses [alloc]` | heap allocation (`Vec.push` and so on) |
 | `panics never` | does not panic (indexing `a[i]`, integer `+ - * / %`, and calls to `panics may` functions are not allowed) |
 | `panics may` | may panic |
 
 The effects of a callee must be included in the caller's declaration (E4001 / E4002).
+
+Write effects with the 22 leaves only. Leaves that need approval: `io.fs.read`, `io.fs.write`, `io.net.connect`, `io.net.listen`, `io.console.in`, `io.console.out`, `io.console.err`, `io.display`, `io.clipboard.read`, `io.clipboard.write`, `process.spawn`, `env.args`, `env.vars`. Property leaves: `io.handle` (reading, writing and closing a handle you already opened: `File.read`, `TcpStream.write`, `Child.wait` and so on), `process.exit`, `time.mono` (`Instant`, `sleep`), `time.wall` (`SystemTime`, `std.log`), `rand`, `thread`, `state` (Atomic, locks, channels, `join`), `suspend`, `alloc`. A parent name such as `io.fs` or `io.console` is E4032 and an unknown name is E4033. A function that receives a handle (`&mut std.fs.File`, `&mut std.net.TcpStream`) declares `io.handle`, not the leaf that opened it. Code written for the previous effect names is migrated with `ksn fix --weaken` (run once).
 
 `uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them). A function in `impls` must match the effects promised on the `impl` line.
 For unimplemented places, use `core.panic.panic("todo")`, and for unreachable places `core.panic.panic("unreachable")` (`core.panic.todo` was removed on 2026-11-21 and `core.panic.unreachable` on 2026-12-02. E2057, fixed by `ksn fix`).
@@ -205,7 +207,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Io(std.io.Error)
 end app.Error
 
-fn app.fill(v: &mut std.vec.Vec<u8>) -> Result<(), app.Error> uses [alloc, io.console] panics never
+fn app.fill(v: &mut std.vec.Vec<u8>) -> Result<(), app.Error> uses [alloc, io.console.out] panics never
     v.push(1u8)?
     std.io.print_line("filled")?
     Ok(())
@@ -276,7 +278,7 @@ let total = core.iter.fold(
 
 - List the outer bindings that the body uses in `capture [&a, move b]`. A name in `&a` is a `&T` in the body, so use `*a` for the value (`move b` stays `b`).
 - Writing a reference captured with `capture [&a]` (or a reference derived from it) into the place that a closure parameter points to (including `*sl = Some(a.as_str())`, `mem.replace`, nested closures, and through a `&mut` that was `move`d) is an error (E3030). The borrow of a capture can flow only into the closure's return value and the body's locals. To write it into a parameter, use an owned value (`a.clone()`).
-- A higher-order function can be written as `fn app.ap[F: core.ops.Fn<(usize,), u8>](f: F) -> u8 uses [] panics never`. If you omit the effect arguments `E, P` of an `Fn*` bound, the `uses` / `panics` of the closure you pass propagate to the caller as they are (the same as `uses [E] panics P`). Only when you want to restrict the effects, write it explicitly as `Fn<(usize,), u8, [], never>`. Only one bound per function can be omitted.
+- A higher-order function is written as `fn app.ap[F: core.ops.Fn<(usize,), u8, EF, PF>, EF: uses, PF: panics](f: F) -> u8 uses [EF] panics PF`. The `uses` / `panics` of the closure you pass reach the caller through `EF` / `PF`. The effect arguments `E, P` of an `Fn*` bound cannot be omitted (E4036; `ksn fix` writes this form). To restrict the effects, write them concretely, as in `Fn<(usize,), u8, [], never>`.
 
 ## Trait objects (`dyn`) and `Box<dyn>`
 
@@ -290,10 +292,10 @@ trait app.Handler[E: uses, P: panics] pub
 end app.Handler
 
 type app.Slot
-    handler: std.boxed.Box<dyn app.Handler<[io.console], never> + 'static>
+    handler: std.boxed.Box<dyn app.Handler<[io.console.out], never> + 'static>
 end app.Slot
 
-fn app.Bus.register[H: app.Handler<[io.console], never>](self: &mut app.Bus, h: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
+fn app.Bus.register[H: app.Handler<[io.console.out], never>](self: &mut app.Bus, h: H) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let b = std.boxed.Box.new(h)?
     self.slots.push(app.Slot {
         handler: alloc.boxed.Box.into_dyn(b)
@@ -315,7 +317,7 @@ end app.Bus.register
 - A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + `Cons(i64, std.boxed.Box<t.L>)`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
 - A type that implements `Drop` (by hand or via `derive`) cannot be destructured by a pattern that binds its fields by owned value (E3002. Match through a reference, as in `match &p { t.Q { v: v, kid: _k } => *v }`, or pass it whole to `core.mem.drop(p)`).
 - The entry returns only `()` or `Result<(), E>` (`Err(e)` prints `Error: <e>` to stderr and exits with 1; any other type is E4016). To choose the exit code, use `std.process.exit(n)`.
-- The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.
+- The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.
 - A recursive `panics never` function gets `stack <bytes>` right after `panics never` in its header:
 
 ```
@@ -332,7 +334,7 @@ end app.fact
 
 - Clean up resources with `with name = initializer close cleanup-expression { body }`. In the body, `?` / `return` / `break` / `continue` can be used, and on every exit the `close` expression runs exactly once. The `close` expression consumes the binding and returns `()`. Do not move the binding in the body.
   ```
-  fn app.head(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.fs] panics never
+  fn app.head(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.fs.read] panics never
       with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
           file.read(buf)?
       }
@@ -340,7 +342,7 @@ end app.fact
   ```
 - For a file you write, end the body with `f.sync()?` (or `f.flush()?` if durability is not needed), and return a write failure with `?`. A failure of `close` may be discarded (the same for files opened for reading and for sockets after completion).
   ```
-  fn app.save(path: &str, data: &[u8]) -> Result<(), std.io.Error> uses [io.fs] panics never
+  fn app.save(path: &str, data: &[u8]) -> Result<(), std.io.Error> uses [io.fs.write] panics never
       with mut file = std.fs.create(path)? close core.mem.drop(file.close()) {
           core.mem.drop(file.write(data)?)
           file.sync()?
@@ -350,7 +352,7 @@ end app.fact
   ```
 - Open files that you serve rooted at a directory (anything that escapes with `..`, absolute paths, and any symlink are rejected): open the root with `std.fs.Dir.open(root)`, and open files with `root.open_file_beneath(rel)`. Reading uses `read_to_end_limited(max)`, which returns `Err` when the limit is exceeded (it also stops a growing file). Do not join paths as in `std.fs.open(root.join(rel))`. `metadata` and `read_to_end_limited` are currently supported only on the tree walker (`ksn run`) (not yet on native).
   ```
-  fn app.serve(root: &std.fs.Dir, rel: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never
+  fn app.serve(root: &std.fs.Dir, rel: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs.read] panics never
       with mut file = root.open_file_beneath(rel)? close core.mem.drop(file.close()) {
           file.read_to_end_limited(1048576usize)
       }
@@ -362,7 +364,7 @@ end app.fact
 - A package with an effective unsafe or link permission or a `[native]` table (the root and dependencies alike, except std, core and alloc) has full power (it can do anything, and its effects are only declared). `ksn check` shows it in one line, `note: full power (…): ui [unsafe, link, native]; via full power: demo via ui` (`full_power` and `via_full_power` with `--json`). "Via" follows the transitive dependencies. It is display only and does not change whether the check passes.
 - Types that own heap memory (`std.vec.Vec` and so on) implement `alloc.alloc.TryClone` (`try_clone(&self) -> Result<Self, alloc.alloc.AllocError> uses [alloc]`) rather than `Clone`. It is generated, in the order `derive [Debug, Clone, Copy, TryClone]`, when every field is `TryClone`, and otherwise E2036. It can be used in generic functions with `T: alloc.alloc.TryClone`, and a `Clone` type also has `TryClone`.
 - JSON (`std.json`): `derive [ToJson, FromJson]` (the order within `derive` is `..., From, ToJson, FromJson`). `std.json.to_string(&x)` is `Result<String, AllocError>`; parse with `std.json.parse(text)` → `Doc`, and `T.from_json(&doc, doc.root())` is `Result<T, std.json.Error>` (`FromJson` is an associated function and cannot be called from a type parameter). `Doc.value_at(doc, at)` gets a `Value` at any position (`None` if out of range), and `Value.index()` gets the current position (the `doc`/`at` fields of `Value` are private). A struct is `{"x":1}`, and an enum is `"V"` / `{"V":value}` / `{"V":[value, ..]}`. Fields can be only integers, `bool`, `std.string.String`, `Vec<T, System>`, `Option<T>`, and types with ToJson/FromJson (anything else is E2036). Only types consisting of integers and `bool` can be lowered to native.
-- FFI (`examples/ffi`): `extern app.c_abs(x: i32) -> i32 link "c:abs"` (calls only inside `unsafe "name" "reason" { .. }`). `link` must be `"<library>:symbol"`, and the library is the logical name `c` (libc), `m` (libm) or a name listed in the `[native]` table of kasane.toml (`foo` for the static archive `native/libfoo.a`; a dynamic `foo` is loaded at run time from `libfoo.so` under search). `link "abs"` without a library is E1031, and a path or file name (`./libfoo.so`, `libc.so.6`) or a name not in `[native]` is E1032 (the wasm `env:` and the Windows `msvcrt` are outside this rule). `ksn bindgen --c` requires `--link <name>`. A mismatch of numeric types in a call to an `extern` is also E2023 (no silent conversion. Go through an explicit conversion such as `u64.try_from_i32(x)`). A `link` with a dynamic name does `dlopen` / `dlsym` at run time (failure is exit code 101). A C struct is `type app.P layout c derive [Clone, Copy]` (passed by value, returned by value, and `*mut app.P`). For a C callback, write `fn(*const i32, *const i32) -> i32 uses [] panics never` as the parameter, and pass `app.compare` or a closure with no captures (pass `void *` user data as `*mut app.Acc`). For an array or slice, use `core.ptr.from_mut(&mut v)` to get a pointer to the first element.
+- FFI (`examples/ffi`): `extern app.c_abs(x: i32) -> i32 uses [] panics never link "c:abs"` (calls only inside `unsafe "name" "reason" { .. }`). Between the return type and `link`, always write the effect leaves and the panic that the C function uses (E4034 without them; `uses [io.fs.read]` for a C function that reads files). `link` must be `"<library>:symbol"`, and the library is the logical name `c` (libc), `m` (libm) or a name listed in the `[native]` table of kasane.toml (`foo` for the static archive `native/libfoo.a`; a dynamic `foo` is loaded at run time from `libfoo.so` under search). `link "abs"` without a library is E1031, and a path or file name (`./libfoo.so`, `libc.so.6`) or a name not in `[native]` is E1032 (the wasm `env:` and the Windows `msvcrt` are outside this rule). `ksn bindgen --c` requires `--link <name>`. A mismatch of numeric types in a call to an `extern` is also E2023 (no silent conversion. Go through an explicit conversion such as `u64.try_from_i32(x)`). A `link` with a dynamic name does `dlopen` / `dlsym` at run time (failure is exit code 101). A C struct is `type app.P layout c derive [Clone, Copy]` (passed by value, returned by value, and `*mut app.P`). For a C callback, write `fn(*const i32, *const i32) -> i32 uses [] panics never` as the parameter, and pass `app.compare` or a closure with no captures (pass `void *` user data as `*mut app.Acc`). For an array or slice, use `core.ptr.from_mut(&mut v)` to get a pointer to the first element.
 - Reserved words (cannot be used as variable names): `fn type enum trait impl const static extern test end import let mut if else match loop while for in break continue return true false self Self pub uses panics unsafe move with dyn blanket never may async await where ref as` and the names of primitive types. `stack depth derive linear layout requires capture link impls close is` can also be used as identifiers (`close` is special only in the position of `with`).
 - Functions of `extern` and `core.ptr` cannot be used as values (E5003): they cannot be put in a variable, a field, a closure, a return value, or an `if let` binding (the same inside `unsafe`). Calls to both `extern` and `core.ptr` are only inside `unsafe "name" "reason" { .. }` (just `unsafe {` is E0002). Callbacks passed to C (a function-type parameter) are excluded.
 - Shared state (such as a server's store): `static app.STORE: std.sync.Mutex<app.Store> = std.sync.Mutex.new(app.mk())`. `app.mk` is a `const fn` with no arguments (built with `Vec.new(std.alloc.SYSTEM)` and the like). `let mut g = app.STORE.lock()` → `let s = g.get_mut()`, then `s.n = ...`, `s.items.push(..)`. For mostly-read data use `std.sync.RwLock` (the same form: `read()` → `get()`, `write()` → `get()` / `get_mut()`). A guard is held until the end of the binding (or `core.mem.drop(g)`), and the reference from `get()` cannot escape the guard (E3030).
@@ -392,7 +394,7 @@ end app.fact
 - Scheduling is deterministic (round-robin in id order). Native (LLVM) and wasm32 give the same result as the tree walker (a function with `uses [suspend]` is converted into a state machine at each suspension point). A suspending function that returns `Result`, and `?`, are lowered as well (a form that puts `Option<Result<..>>` in the frame is E9040). Cancellation (`Task.cancel`, stage 4 of 5.6) and suspension that waits for a JS Promise on wasm32 (`std.task.await_js`, stage 5) are implemented. `await_js` can be used only in wasm32 builds (the tree walker panics because there is no JS counterpart, and native is E9040).
 
 ```
-fn t.main() -> () uses [suspend] panics may
+fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(
             fn() -> u32 capture [] {
@@ -412,7 +414,7 @@ end t.worker
 
 ### Handling many connections on one thread (`accept_async` / `read_async` / `write_async`)
 
-- `std.net.TcpListener.accept_async(&self)`, `TcpStream.read_async(&mut self, &mut buf)` and `write_async(&mut self, &buf)` are suspension points with `uses [io.net, suspend]`, in the same form as the blocking versions (`accept` / `read` / `write`). Use them inside `std.task.block_on`. File descriptor numbers, epoll and EAGAIN do not appear. Borrows are arguments, so you can call them while holding `&mut buf`.
+- `std.net.TcpListener.accept_async(&self)`, `TcpStream.read_async(&mut self, &mut buf)` and `write_async(&mut self, &buf)` are suspension points with `uses [io.net.listen, suspend]`, in the same form as the blocking versions (`accept` / `read` / `write`). Use them inside `std.task.block_on`. File descriptor numbers, epoll and EAGAIN do not appear. Borrows are arguments, so you can call them while holding `&mut buf`.
 - Use one task per connection with `std.task.spawn_local(fn() -> usize capture [move conn] { ... })` (`TcpStream` is linear, but the closures of `block_on` / `spawn_local` can capture linear values). `block_on` does not return until all tasks have finished.
 - Timeouts work as they are with `set_read_timeout(ms)` / `set_read_deadline(ms)`, and give `Err(e)` with `e.kind == std.io.ErrorKind.TimedOut`. `write_async` writes up to 16384 bytes at a time (the return value is the number written; resend the rest with `while`).
 - Outside the executor they do not wait, and behave the same as the blocking versions. Native on Windows is E9040, and wasm32 is unsupported. Example: `stage0/tests/data/net_async.ksnl` (an echo of 256 connections).
@@ -420,17 +422,17 @@ end t.worker
 ## Time, calendar, logging
 
 ```ksnl fragment
-let now = std.time.SystemTime.now()                  // uses [time]。UNIX 時刻 (ナノ秒) の値
+let now = std.time.SystemTime.now()                  // uses [time.wall]。UNIX 時刻 (ナノ秒) の値
 let secs = now.unix_seconds()                         // i64（UNIX 秒、床）
 let d = std.datetime.from_unix_seconds(secs)          // UTC の DateTime { year, month, day, hour, minute, second, nanos }
 let text = d.to_rfc3339()?                            // Result<String, AllocError>: "2026-11-14T10:20:30Z"
 let p = std.datetime.parse_rfc3339("2000-02-29T00:00:00+09:00")  // Result<DateTime, std.datetime.Error>（UTC に直す）
-std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console, time]。戻り値は Result<(), std.io.Error>
+std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.err, time.wall]。戻り値は Result<(), std.io.Error>
 ```
 
 - `DateTime.now()` is the current UTC. All fields of `DateTime` are `i64`. Parsing (`parse_rfc3339`) checks the range of the fields.
 - The parse errors are `std.datetime.Error.Eof(position)` `Unexpected(position)` `OutOfRange(start of field)` `Trailing(position)` (the position is a byte index).
-- `std.log.debug` / `warn` / `error` have the same form. The output is one line like `{"ts":"…","level":"info","msg":"started","port":"8080"}`, written to standard error. `std.io.write_stderr(&[u8])` is a single write to standard error (`uses [io.console]`).
+- `std.log.debug` / `warn` / `error` have the same form. The output is one line like `{"ts":"…","level":"info","msg":"started","port":"8080"}`, written to standard error. `std.io.write_stderr(&[u8])` is a single write to standard error (`uses [io.console.err]`).
 - Floor division of integers (rounds negative numbers toward the smaller value) is `std.time.div_floor(a, b)` / `std.time.rem_floor(a, b)`. In a `panics never` function, use these instead of `/` and `%`.
 
 ## Commands
@@ -489,7 +491,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Tls(std.tls.Error)
 end app.Error
 
-fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen] panics never
     with acceptor = std.tls.TlsAcceptor.load("cert.pem", "key.pem")? close acceptor.close() {
         with mut listener = std.net.listen("127.0.0.1:8443")? close core.mem.drop(listener.close()) {
             let conn = listener.accept()?
@@ -510,7 +512,7 @@ fn app.serve() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
     Ok(())
 end app.serve
 
-fn app.client() -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.client() -> Result<(), app.Error> uses [alloc, io.fs.read, io.fs.write, io.net.connect] panics never
     let conn = std.tls.connect_with("127.0.0.1:8443", "localhost", "cert.pem")?
     core.mem.drop(conn.close())
     Ok(())
@@ -540,7 +542,7 @@ enum app.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Net(std.net.Error)
 end app.Error
 
-fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), app.Error> uses [alloc, io.fs, io.net] panics never
+fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), app.Error> uses [alloc, io.fs.read] panics never
     stream.set_read_deadline(5000u64)?
     stream.set_write_deadline(5000u64)?
     let mut decoder = std.http.Decoder.new(8192usize, 65_536usize)
@@ -575,7 +577,7 @@ fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), 
     Ok(())
 end app.handle
 
-fn app.main() -> Result<(), app.Error> uses [alloc, io.fs, io.net, thread] panics may
+fn app.main() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen, state, thread] panics may
     with mut listener = std.net.listen("127.0.0.1:8080")? close core.mem.drop(listener.close()) {
         let (jobs, queue) = std.sync.channel(std.alloc.SYSTEM, 64usize)?
         let q1 = queue.clone()
@@ -615,7 +617,7 @@ fn app.main() -> Result<(), app.Error> uses [alloc, io.fs, io.net, thread] panic
     }
 end app.main
 
-fn app.worker(first: std.sync.Receiver<std.net.TcpStream>, root: &'static str) -> () uses [alloc, io.fs, io.net, thread] panics never
+fn app.worker(first: std.sync.Receiver<std.net.TcpStream>, root: &'static str) -> () uses [alloc, io.fs.read, state] panics never
     let mut queue = first
     loop {
         match queue.recv() {
@@ -648,7 +650,7 @@ end app.worker
 ```
 static app.HITS: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn app.hit() -> u64 uses [thread] panics never
+fn app.hit() -> u64 uses [state] panics never
     let mut guard = app.HITS.lock()
     let cur = *guard.get()
     let next = cur.wrapping_add(1u64)
@@ -674,14 +676,14 @@ std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む
 ```
 
 - `Command` / `Child` are linear: `spawn` / `wait` / `output` consume them. `output` collects standard output and standard error into a `Vec` and returns an `ExitStatus`. `write_stdin` / `read_stdout` / `read_stderr` can be used only when a pipe was opened, as with `stdout_piped`. To leave a process running, use `spawn()` → `Child` (`id` `kill` `close_stdin` `wait`).
-- A child gets only the base set of the parent's environment (PATH, HOME, LANG, LC_ALL, LC_CTYPE, TZ, TMPDIR, TERM; on Windows also 8 names such as SYSTEMROOT). Pass any other variable (an API key, say) explicitly with `cmd.env("KEY", value)`. `env_clear()` removes the base set too.
+- A child gets only the base set of the parent's environment (PATH, HOME, LANG, LC_ALL, LC_CTYPE, TZ, TMPDIR, TERM; on Windows also 8 names such as SYSTEMROOT) and the names and prefixes in the root `[scope]` `"env.vars"`. Pass any other variable (an API key, say) explicitly with `cmd.env("KEY", value)`. `env_clear()` removes the base set too.
 - If you just want to stop, use `std.process.exit(code)` / `std.process.abort()` (they return `!`; `abort` exits with 101).
 - `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
 
 ## Targets and wasm32
 
 ```ksnl fragment
-extern app.alert(text_ptr: *const u8, text_len: usize) -> () link "env:alert"
+extern app.alert(text_ptr: *const u8, text_len: usize) -> () uses [] panics never link "env:alert"
 ```
 
 - `ksn build --target` accepts `x86_64-linux-gnu` (omitted / host), `aarch64-linux-gnu` (the C development files are in `/usr/aarch64-linux-gnu`, overridable with `KSN_SYSROOT` only under the flag `--untrusted-toolchain`; setting it without the flag is E9044), `wasm32-unknown-unknown` (plain wasm), and `wasm32-wasi` (WASI preview 1). The output goes to `target/<triple>/<debug|release>/`. An unsupported triple gives E9040 with a reason.
@@ -699,8 +701,9 @@ extern app.alert(text_ptr: *const u8, text_len: usize) -> () link "env:alert"
 
 ## Dependency locking (`kasane.lock` version 4)
 
-- For a dependency (all three kinds: `git`, `registry`, and `path`), in addition to `hash`, the full text of the headers of public definitions (including `uses` / `panics`) and the headers of all `extern`s, `pub` or not (with their `link` names), are recorded. If you raise the dependency's version and its public effects or signatures change, it stops: effects widened, an `extern` added, or a `link` name changed is E9060, a signature changed or removed is E9061, narrowed, added, or an `extern` removed is E9062 (all fatal. They show the old `-` and the new `+` headers).
+- For a dependency (all three kinds: `git`, `registry`, and `path`), in addition to `hash`, the full text of the headers of public definitions (including `uses` / `panics`) and the headers of all `extern`s, `pub` or not (with their `link` names), are recorded. If you raise the dependency's version and its public effects or signatures change, it stops: effects widened, an `extern` added, or a `link` name changed is E9060, a signature changed or removed is E9061, narrowed, added, or an `extern` removed is E9062 (all fatal. They show the old `-` and the new `+` headers). The lock records the premises `ksn`, `stdlib`, and `effect_table` and a copy `scope` of the root `[scope]` at the top, and `full_power`, `effects`, `externs`, and `unsafe_blocks` (and `allow_expand`) per dependency; if the premises differ from now it is E9048 (`ksn lock --upgrade` fixes it without a token while the dependencies are unchanged). A dependency's public function that newly gets a full power mark and a widening of the root `[scope]` are gated by the token (`[scope]` with `ksn lock --accept <root>@<token>`). Effects are compared per list (`uses`, `impls T<[..]>`, `<[..]>`, function-value types), so rewriting only a list is not E9061. Adding only property leaves, and narrowing while the dependency's source is unchanged (refinement), give only a `note:` line, and `ksn lock --upgrade` rewrites the record. When the source is unchanged but a leaf needing approval appears, it is E9060 with its own wording.
 - `ksn lock --diff` (show the difference and a token `<dependency>@<8 hex digits>` per dependency without writing; under a heading per dependency it shows the code such as `[E9063]` with a plain explanation, what the surface is, and a unified diff per file between the approved surface and the current one; when the approved contents are neither in this machine's cache `<KSN_CACHE_DIR>/surfaces/` nor next to the G4 record in `/etc/ksn/approvals/surfaces/`, and for a first approval, it shows the whole current surface with line numbers; a surface that neither the root `[trusted]` nor the policy approves gets an `[unapproved]` line and its whole text, and the token appears once a person writes a pending entry such as `dep = { unsafe = {} }`; with G4 the diff is taken from the root-owned record; control, bidirectional, zero-width and other invisible characters are shown as `\u{XXXX}` with a warning; on a terminal the diff is colored, `-` red and `+` green, with the changed words inside a line in reverse video, unless `NO_COLOR` is set; right under the dependency heading, a summary of what changed in what it can do, which ksn counts from the approved and the current surface (C functions added or changed and how often they are used (calls and function values), unsafe modules and the number of `unsafe`, native code, changed unsafe sources), ends with `=> NEW: …` or `=> no new …`) → a person reviews → `ksn lock --accept <dependency>@<token>`. A widening (E9060), a changed `[trusted]` surface hash (E9063) or a new full-power mark needs the token; the bare name and `--accept --all` are refused (and so is a stale token once the diff changes). Accepting with the token also writes the current surface hash into the `[trusted]` items of the root that a person wrote (a pending `{}` or an expired hash; a person writes the name and the items, and `ksn fix` and the LSP do not write them). With only E9061 or E9062, `ksn lock --accept <dependency>` (`--accept --all`) is enough. Inside the policy `/etc/ksn/policy.toml` (owned by root; an `effects = [...]` bound and a `[trusted]` of the same form as the root's), a full-power dependency that is not in the root's `[trusted]` is approved (`note: approved by: dep (policy sha256:…)` from check); outside it, E5001 and E9024 show only what is outside. It does not apply to a dependency a person wrote in `[trusted]`. When the policy has `approvals = "root"` (G4), a gated approval counts only when `sudo ksn approve <dependency>@<token>` records it in the root-owned `/etc/ksn/approvals/`; `ksn lock --accept` is refused, and a widening of the lock or `[trusted]` that is not in the record, or a dependency without a record that the policy does not cover, stops with E9064 (right after enabling it, a person reviews the current state and runs `sudo ksn approve --baseline`). This assumes that the AI's account has no sudo and that the ksn executable is owned by root (WSL breaks it with `wsl -u root`; approvals are per machine; a plugin's or hook's denial is guidance, not protection). `ksn update` does not rewrite recorded signatures and does not record a first dependency either (a first dependency is recorded only with the token of `ksn lock --diff`; the bare name and `--all` are refused). A git or registry dependency's `[native] static` stops with E9024, so put the C library in the root `[native] static`. A version 1 to 3 lock with dependency records stops with E9048: run `ksn lock --upgrade` (it keeps the records and moves them to version 4; a dependency without a record then goes through `--diff` and `--accept`). Version 4 writes a dependency's unsafe module names as `trusted = { unsafe = { modules = [..] } }` and a termination mark `term = "total"` / `"may_diverge"` (G13) for each non-generic pub function (total to may_diverge is E9060, the reverse is E9062; a version 4 record without marks stops with E9048, and `ksn lock --upgrade` fills them in when the dependency is unchanged; otherwise only the token approval writes them. A dyn call is may_diverge). `path` dependencies are recorded too, so editing one stops with E9022 (record it again with `ksn update`; if its signatures or effects changed, E9060-E9062 follow).
+- The root `kasane.toml` has `[allow]` (the bound of leaves that need approval, per dependency or module: `dep = ["io.fs.read"]`; a parent abbreviation such as `["io.fs"]` expands to its approval children; a property leaf is E9047 and `ksn fix` removes it) and `[scope]` (the scopes of the six leaves that take one: `"io.fs.read" = ["./data"]`, `"io.net.connect" = ["api.example.com:443"]`, `"io.net.listen" = ["127.0.0.1:0"]`, `"process.spawn" = ["git"]`, `"env.vars" = ["HOME", { prefix = "MYAPP_" }]`). When the effects of a dependency's public functions and impls exceed its row, or a root module's function exceeds its own row, that is E9045 (`ksn lock --accept` does not pass it; a person widens the row; a dependency without a row may use no approval leaf). Allowing a scoped leaf without its `[scope]` key is E9046 (to allow everything write it explicitly, such as `"/"`). `[scope.<dependency>]` is reserved and check says so in a `note:` line. An `"io.fs.write"` scope that explicitly covers `/proc`, `/sys`, or `/dev` gets a full power mark (`"/"` does not cover them). When the root writes no row of its own, the root has no bound and no scope. Scopes are not yet enforced at run time.
 
 ## Addendum: briefly verified forms
 

@@ -1,6 +1,6 @@
 static threads.TOTAL: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn threads.add_worker(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn threads.add_worker(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move rounds] {
@@ -19,7 +19,7 @@ fn threads.add_worker(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System
     }
 end threads.add_worker
 
-fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [] {
@@ -76,7 +76,7 @@ fn threads.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end threads.oom
 
-fn threads.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [thread] panics may
+fn threads.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [state] panics may
     let mut i = 1u32
     while i <= count {
         match tx.send(i) {

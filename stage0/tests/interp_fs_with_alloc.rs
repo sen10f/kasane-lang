@@ -13,7 +13,7 @@ const SRC: &str = r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, Eq, Fro
     Utf8(core.str.Utf8Error)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console, io.fs] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     with mut f = std.fs.create("PATH")? close core.mem.drop(f.close()) {
         core.mem.drop(f.write("hello".as_bytes())?)
     }
@@ -46,7 +46,7 @@ const SRC_BUILTINS: &str = r#"enum t.Error derive [Debug, Clone, Copy, PartialEq
     Alloc(alloc.alloc.AllocError)
 end t.Error
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console, io.fs, process] panics may
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out, io.fs.read, process.spawn] panics may
     let mut dv: std.vec.Vec<u8> = std.vec.Vec.new()
     let n = std.fs.read_dir_raw("DIR", &mut dv)?
     core.check.eq(n, 7usize)

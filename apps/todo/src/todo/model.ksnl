@@ -111,7 +111,7 @@ fn todo.model.extra_to_json(extra: &todo.model.TodoExtra) -> Result<std.string.S
     Ok(out)
 end todo.model.extra_to_json
 
-fn todo.model.from_create_value(doc: &std.json.Doc, value: std.json.Value) -> Result<(std.string.String, std.string.String), std.json.Error> uses [alloc, time] panics never pub
+fn todo.model.from_create_value(doc: &std.json.Doc, value: std.json.Value) -> Result<(std.string.String, std.string.String), std.json.Error> uses [alloc, time.wall] panics never pub
     let title_v = std.json.decode_field(doc, value, "title", 0usize)?
     let title = std.json.decode_string(doc, title_v)?
     if title.len() > todo.model.MAX_TITLE {

@@ -15,7 +15,7 @@
   indent  インデント深さ (3.1, 4.6)
   unused  未使用の変数・引数・import、_ 始まりの使用 (5.4, 4.6)
   pub     pub な定義のヘッダが非公開の型を参照 (3.1)
-  attr    uses の冗長 (io と io.fs) など (5.1)
+  attr    uses の要素の重複など (5.1)
 """
 import re
 import sys
@@ -280,10 +280,6 @@ class Lint:
                 var = [e for e in els if e and e[0].isupper()]
                 if els != sorted(conc) + var:
                     self.err('order', n, f'uses list order: {els}')
-                for a in conc:
-                    for b in conc:
-                        if a != b and b.startswith(a + '.'):
-                            self.err('attr', n, f'redundant uses: {a} includes {b}')
                 if len(set(els)) != len(els):
                     self.err('attr', n, 'duplicate uses element')
             m = re.search(r'\bderive \[([^\]]*)\]', text)

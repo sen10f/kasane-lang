@@ -5,7 +5,7 @@ fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
     s
 end t.addr
 
-fn t.client_round(cert: &str, key: &str) -> usize uses [alloc, io.fs, io.net, process, thread, time] panics may
+fn t.client_round(cert: &str, key: &str) -> usize uses [alloc, io.fs.read, io.net.connect, io.net.listen, process.spawn, time.mono] panics may
     let free = match std.net.listen("127.0.0.1:0") {
         Ok(v) => v
         Err(_) => core.panic.panic("listen failed")
@@ -62,7 +62,7 @@ fn t.client_round(cert: &str, key: &str) -> usize uses [alloc, io.fs, io.net, pr
     n
 end t.client_round
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, io.net, process, thread, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out, io.fs.read, io.net.connect, io.net.listen, process.spawn, time.mono] panics may
     let cert = match std.env.arg(0usize) {
         Some(a) => a
         None => core.panic.panic("usage: <cert.pem> <key.pem>")
@@ -91,7 +91,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, io.
     Ok(())
 end t.main
 
-fn t.server_round(l: &std.net.TcpListener, port: u16, cert: &str, key: &str) -> usize uses [alloc, io.fs, io.net, process] panics may
+fn t.server_round(l: &std.net.TcpListener, port: u16, cert: &str, key: &str) -> usize uses [alloc, io.fs.read, io.net.connect, process.spawn] panics may
     let acceptor = match std.tls.TlsAcceptor.load(cert, key) {
         Ok(a) => a
         Err(_) => core.panic.panic("TlsAcceptor.load failed")

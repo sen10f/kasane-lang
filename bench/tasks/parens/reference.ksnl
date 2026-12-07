@@ -1,4 +1,4 @@
-fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn bench.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(bench.parens_balanced("()[]{}"), true)
     core.check.eq(bench.parens_balanced("([{}])"), true)
     core.check.eq(bench.parens_balanced("(]"), false)

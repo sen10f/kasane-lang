@@ -1,6 +1,6 @@
-extern t.raw_timer_start(ms: i32) -> u32 link "env:ksn_timer_start"
+extern t.raw_timer_start(ms: i32) -> u32 uses [] panics never link "env:ksn_timer_start"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.say("waiting")
         let later = t.timer_start(40i32)
@@ -16,7 +16,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console, suspend] panics may
     Ok(())
 end t.main
 
-fn t.say(text: &str) -> () uses [io.console] panics never
+fn t.say(text: &str) -> () uses [io.console.out] panics never
     match std.io.print_line(text) {
         Ok(u) => u
         Err(_) => ()

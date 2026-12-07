@@ -63,7 +63,7 @@ fn collection_helpers_agree_across_tree_vm_and_native() {
     assert!(out.ends_with("end\n"), "{}", out);
 }
 
-const STRINGS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const STRINGS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = "  hello, world  "
     std.io.print_line(s.trim())?
     std.io.print_line(s.trim_start())?
@@ -88,7 +88,7 @@ const STRINGS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.consol
 end t.main
 "#;
 
-const NUMBERS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const NUMBERS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = 200u8
     core.check.eq(a.wrapping_add(100u8), 44u8)
     core.check.eq(a.checked_add(100u8), None)
@@ -142,7 +142,7 @@ const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> alloc.collections.H
     m
 end t.count_bytes
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     match v.push(3u32) {
         Ok(_) => ()
@@ -169,7 +169,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
 end t.main
 "#;
 
-const FS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.fs, io.console] panics may
+const FS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     let dir = "@DIR@"
     std.fs.create_dir_all(dir)?
     let p = "@DIR@/a.txt"
@@ -194,7 +194,7 @@ end t.main
 /// `std.rand.fill_secure` (OS の乱数) は値が毎回違うので、長さと「全部 0 ではない」だけを 3 つの入口で比べる。
 #[test]
 fn rand_fill_agrees_across_tree_vm_and_native() {
-    const RAND: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [rand, io.console] panics may
+    const RAND: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [rand, io.console.out] panics may
     let mut buf = [0u8; 32]
     std.rand.fill_secure(&mut buf)?
     core.check.eq(buf.len(), 32usize)
@@ -265,7 +265,7 @@ fn t.put(slot: &mut Option<u8>) -> () uses [] panics never
     *slot = Some(3u8)
 end t.put
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut o: Option<u8> = None
     t.put(&mut o)
     match o {
@@ -299,7 +299,7 @@ end t.main
 /// `std.process` (`echo`・`true`・存在しないプログラム) を 3 つの入口で比べる。VM は子プロセスを `posix_spawnp`・`waitpid` 相当 (Rust の `std::process`) で動かす。
 #[test]
 fn process_helpers_agree_across_tree_vm_and_native() {
-    const PROC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    const PROC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut cmd = std.process.Command.new("echo")
     cmd.arg("hi")
     cmd.arg("there")

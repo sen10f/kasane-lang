@@ -5,7 +5,7 @@ fn t.bits_at(v: &[f64], i: usize) -> u64 uses [] panics may
     }
 end t.bits_at
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let nan = 0.0f64 / 0.0f64
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(2.5f64))

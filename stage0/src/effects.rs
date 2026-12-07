@@ -1,14 +1,13 @@
 //! 効果の名前の表 (段 2a の EF1、docs/plan/実装計画.d/stage2-steps.md・設計_エフェクトの細分化.md の 2 章・5.3・6.3)。
 //! 効果の名前・包含・約め・名前の検査はすべてこの表から引く (前は文法・kir_lower・lsp に一覧が 3 つ、包含の前方一致が
 //! check.rs と lockapi.rs に、約めが effects_exact.rs と infer.rs に写しがあった)。
-//! 版 1 は今の 11 個の名前、版 2 は細分化の 22 葉。今の版は `EFFECT_TABLE_VERSION` (1)。版 1 のままでは受理を変えない
-//! (版 1 の `covers` は今の前方一致そのもので、版 2 の包含 (io.handle) は版 2 でだけ効く)。版 2 は段 2a の影
-//! (`KSN_2A=shadow`) と試験だけが引き、既定にするのは EF4。
+//! 版 1 は前の 11 個の名前、版 2 は細分化の 22 葉。今の版は `EFFECT_TABLE_VERSION` (2。段 2a の EF4 で版 2 に移った)。
+//! 版 1 の列は、旧い申告を版 2 に写す展開表 (b) と、版 1 の判定を残す単体の試験だけが引く (旧い表へ戻す道は無い)。
 
 use std::collections::BTreeSet;
 
 /// 今の葉の表の版。lock 版 4 の `effect_table` に書く (段 2b)。
-pub const EFFECT_TABLE_VERSION: u32 = 1;
+pub const EFFECT_TABLE_VERSION: u32 = 2;
 
 /// spawn の子に既定で渡す環境の基本の組 (細分化 4.4、段 2a の EF13)。`CHILD_ENV_VERSION`・`CHILD_ENV_BASE`・
 /// `CHILD_ENV_WINDOWS` (Windows でだけ足す組)。正本は sysrt.c の表で、build.rs が写す (Rust と C で同じ表)。
@@ -48,7 +47,8 @@ pub const IO: &str = "io";
 pub const IO_FS: &str = "io.fs";
 pub const IO_NET: &str = "io.net";
 pub const IO_CONSOLE: &str = "io.console";
-// 版 2 だけの葉 (影と試験で使う)。
+// 版 2 だけの葉。
+pub const TIME_MONO: &str = "time.mono";
 pub const IO_HANDLE: &str = "io.handle";
 pub const STATE: &str = "state";
 
@@ -149,7 +149,7 @@ pub fn leaves(ver: u32) -> Vec<&'static str> {
     TABLE.iter().filter(|r| role(r, ver) == Leaf).map(|r| r.name).collect()
 }
 
-/// 版 `ver` で知っている名前 (葉と親、表の順)。文法の `effect_name` は版 1 のこの一覧と一致する (spec/tools/check_all.py)。
+/// 版 `ver` で知っている名前 (葉と親、表の順)。文法の `effect_name` は今の版のこの一覧と一致する (spec/tools/check_all.py)。
 pub fn names(ver: u32) -> Vec<&'static str> {
     TABLE.iter().filter(|r| role(r, ver) != No).map(|r| r.name).collect()
 }
@@ -223,6 +223,10 @@ pub fn covers_v(ver: u32, by: &[String], eff: &str) -> bool {
         o == eff
             || is_below(eff, o)
             || (ver >= 2 && eff == IO_HANDLE && row(o).map_or(false, |r| r.v2 == Leaf) && (is_below(o, IO) || o == "process.spawn"))
+            // 版 2 で拒む親 (E4032) は、直すまでの間だけ旧い意味 (展開表 (b)) で覆う。`io.net` の関数が取っ手の操作
+            // (io.handle) を呼んでも E4001 にせず、`ksn fix` の E4025 と E4032 の直しが葉に移す (`thread` は版 2 でも葉なので
+            // `state` を覆わない。新しく要る性質の葉は `--weaken` で足す)。
+            || (ver >= 2 && row(o).map_or(false, |r| r.v2 == Parent) && v1_to_v2(o).contains(&eff))
     })
 }
 
@@ -298,12 +302,10 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             Op::Write { .. }
             | Op::NetAccept { .. }
             | Op::NetFlush { .. }
-            | Op::NetClose { .. }
             | Op::NetLocalPort { .. }
             | Op::NetRead { .. }
             | Op::NetWrite { .. }
             | Op::NetSys { .. }
-            | Op::FsClose { .. }
             | Op::FsFlush { .. }
             | Op::FsSync { .. }
             | Op::FsRead { .. }
@@ -320,6 +322,8 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             Op::TimeNowNs { mono: true } => &["time.mono"],
             Op::TimeNowNs { mono: false } => &["time.wall"],
             Op::Exit { .. } => &["process.exit"],
+            // close は葉を持たない (細分化 3 章・6.1。linear の後始末で、取っ手の型を持つ者だけが呼べる)。
+            Op::NetClose { .. } | Op::FsClose { .. } => return None,
             _ => return None,
         };
         // 版 2 の文面は呼ぶ側 (kir.rs) が命令の文面から作る。
@@ -397,11 +401,11 @@ mod tests {
 
     #[test]
     fn covers_is_the_old_prefix_match_in_version_1() {
-        assert!(covers(&s(&["io"]), "io.fs"));
-        assert!(covers(&s(&["io.fs"]), "io.fs"));
-        assert!(!covers(&s(&["io.fs"]), "io"));
-        assert!(!covers(&s(&["io.f"]), "io.fs"));
-        assert!(!covers(&s(&["io.fs.read"]), "io.handle"));
+        assert!(covers_v(1, &s(&["io"]), "io.fs"));
+        assert!(covers_v(1, &s(&["io.fs"]), "io.fs"));
+        assert!(!covers_v(1, &s(&["io.fs"]), "io"));
+        assert!(!covers_v(1, &s(&["io.f"]), "io.fs"));
+        assert!(!covers_v(1, &s(&["io.fs.read"]), "io.handle"));
     }
 
     #[test]
@@ -413,6 +417,10 @@ mod tests {
         assert!(!covers_v(2, &s(&["io.handle"]), "io.fs.read"));
         assert!(!covers_v(2, &s(&["state"]), "io.handle"));
         assert!(covers_v(2, &s(&["io"]), "io.fs.read"));
+        // 親は直すまでの間だけ旧い意味で覆う (io.net は取っ手の操作も)。thread は葉なので state を覆わない。
+        assert!(covers_v(2, &s(&["io.net"]), "io.handle"));
+        assert!(covers_v(2, &s(&["process"]), "process.exit"));
+        assert!(!covers_v(2, &s(&["thread"]), "state"));
     }
 
     #[test]
@@ -437,6 +445,58 @@ mod tests {
         assert_eq!(check_name("aloc", 2), NameCheck::Unknown(vec!["alloc"]));
         assert_eq!(check_name("io.file.read", 2), NameCheck::Unknown(vec!["io.fs.read", "io.clipboard.read"]));
         assert_eq!(check_name("network", 2), NameCheck::Unknown(vec![]));
+    }
+
+    /// 段 2a の EF4: 標準ライブラリの宣言は版 2 の葉だけを書き (親・知らない名前が無い)、主な関数は細分化 3 章の表の葉を持つ
+    /// (前は spec/stdlib/leaves_v2.toml の行で照らした。EF4 で .sig・.ksnl に写して表を消した)。
+    #[test]
+    fn stdlib_headers_use_version_2_leaves() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/stdlib");
+        let mut heads: std::collections::HashMap<String, Vec<String>> = Default::default();
+        let mut stack = vec![root];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if !matches!(p.extension().and_then(|x| x.to_str()), Some("sig" | "ksnl" | "ksnh")) {
+                    continue;
+                }
+                for l in std::fs::read_to_string(&p).unwrap().lines() {
+                    for part in l.split("uses [").skip(1) {
+                        let names = part.split(']').next().unwrap_or("");
+                        for n in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                            assert_eq!(check_name(n, 2), NameCheck::Ok, "{}: {}", p.display(), l);
+                        }
+                    }
+                    let Some(rest) = l.trim_start().strip_prefix("fn ") else { continue };
+                    let name: String = rest.chars().take_while(|c| *c != '(' && *c != '[').collect();
+                    if let Some(u) = l.rsplit(" uses [").next().and_then(|x| x.split(']').next()) {
+                        heads.insert(name, u.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect());
+                    }
+                }
+            }
+        }
+        let g = |k: &str| heads.get(k).unwrap_or_else(|| panic!("{} が無い", k)).join(",");
+        assert_eq!(g("std.fs.open"), "io.fs.read");
+        assert_eq!(g("std.fs.File.read"), "io.handle");
+        assert_eq!(g("std.process.Command.new"), "alloc");
+        assert_eq!(g("std.process.Command.spawn"), "process.spawn");
+        assert_eq!(g("std.process.exit"), "process.exit");
+        assert_eq!(g("std.io.print_line"), "io.console.out");
+        assert_eq!(g("std.io.stdin"), "io.console.in");
+        assert_eq!(g("std.env.arg"), "env.args");
+        assert_eq!(g("std.env.var"), "env.vars");
+        assert_eq!(g("std.time.Instant.now"), "time.mono");
+        assert_eq!(g("std.time.system_nanos"), "time.wall");
+        assert_eq!(g("std.log.info"), "alloc,io.console.err,time.wall");
+        assert_eq!(g("std.display.Window.open"), "io.display");
+        assert_eq!(g("std.display.clipboard_get"), "io.clipboard.read");
+        assert_eq!(g("std.display.png_write"), "io.fs.write");
+        assert_eq!(g("std.display.shape_text"), "alloc,io.fs.read");
+        assert_eq!(g("std.tls.connect"), "alloc,io.net.connect");
     }
 
     #[test]

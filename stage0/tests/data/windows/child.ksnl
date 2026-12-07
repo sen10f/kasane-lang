@@ -1,4 +1,4 @@
-fn h.main() -> Result<(), std.io.Error> uses [env, io.console, process] panics may
+fn h.main() -> Result<(), std.io.Error> uses [env.args, env.vars, io.console.in, io.console.out, process.exit] panics may
     let mode = match std.env.arg(0usize) {
         Some(m) => m
         None => "none"

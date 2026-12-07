@@ -46,7 +46,7 @@ fn t.bytes(a: &str, b: &str) -> bool uses [] panics never\n    a.as_bytes() == b
     for (i, (f, args, lit, want)) in cases.iter().enumerate() {
         let call = format!("{}({})", f, args);
         let src = format!(
-            "{}\nfn t.go() -> bool uses [] panics never\n    {}\nend t.go\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(t.go(), {})\n    Ok(())\nend t.main\n",
+            "{}\nfn t.go() -> bool uses [] panics never\n    {}\nend t.go\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.go(), {})\n    Ok(())\nend t.main\n",
             fns, call, lit
         );
         let t = Tmp::new(&format!("kir_eq_op_{}", i), &src);
@@ -104,7 +104,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.
 
 #[test]
 fn kir_unwrap_on_option_of_borrowed_owning_elem_is_refused_with_a_reason() {
-    let src = format!("{}\nfn t.uw(n: u32) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    let g = v.get(0usize)\n    g.unwrap().len()\nend t.uw\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    core.check.eq(t.uw(2u32), 3usize)\n    Ok(())\nend t.main\n", KIR_LETGET_FNS);
+    let src = format!("{}\nfn t.uw(n: u32) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    let g = v.get(0usize)\n    g.unwrap().len()\nend t.uw\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.uw(2u32), 3usize)\n    Ok(())\nend t.main\n", KIR_LETGET_FNS);
     let t = Tmp::new("kir_letget_unwrap", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
@@ -282,7 +282,7 @@ fn kir_let_get_of_owning_elems_matches_tree_walker() {
         let last = args.len() - 1;
         let call = format!("{}({})", f, args.iter().enumerate().map(|(k, a)| if args.len() == 2 && k == last { format!("{}usize", a) } else { format!("{}u32", a) }).collect::<Vec<_>>().join(", "));
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_letget_{}", i), &format!("{}{}", KIR_LETGET_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -474,7 +474,7 @@ fn kir_borrow_owned_elems_match_tree_walker() {
         let last = args.len() - 1;
         let call = format!("{}({})", f, args.iter().enumerate().map(|(k, a)| if args.len() == 2 && k == last { format!("{}usize", a) } else { format!("{}u32", a) }).collect::<Vec<_>>().join(", "));
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_borrow_{}", i), &format!("{}{}", KIR_BORROW_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -489,7 +489,7 @@ fn kir_borrow_owned_elems_match_tree_walker() {
 #[test]
 fn kir_borrow_owned_elems_out_of_range_index_panics_like_tree_walker() {
     // 範囲外の添字 `v[i]` は、借用を作る前の境界の検査で panic する (終了コード 101)。
-    let main = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    core.check.eq(t.idx_str(3u32, 5usize), 3usize)\n    Ok(())\nend t.main\n";
+    let main = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.idx_str(3u32, 5usize), 3usize)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_borrow_oob", &format!("{}{}", KIR_BORROW_FNS, main));
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "tree-walker: {}", text(&o.stderr));
@@ -1016,7 +1016,7 @@ end t.strs
 "##;
 
 fn kir_map_pkg(name: &str, main_body: &str) -> Tmp {
-    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", main_body);
+    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", main_body);
     Tmp::new(name, &format!("{}\n{}", KIR_MAP_FNS, main))
 }
 
@@ -1346,7 +1346,7 @@ end t.e1
 fn kir_net_roundtrip() {
     // ポート 0 で bind し、実際のポートを得て connect し、同一スレッド内で数バイトをやり取りする。
     // listen の後なら accept の前でも connect は成功する。
-    let fns = "fn t.net_roundtrip() -> () uses [alloc, io.net] panics may\n    match std.net.listen(\"127.0.0.1:0\") {\n        Ok(l) => {\n            let port = match l.local_port() {\n                Ok(p) => p\n                Err(_e) => core.panic.panic(\"local_port failed\")\n            }\n            core.check.eq((port == 0u16), false)\n            let mut address = alloc.string.String.new(std.alloc.SYSTEM)\n            match address.push_str(\"127.0.0.1:\") {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"push_str failed\")\n            }\n            match address.push_u64(u64.from_u16(port)) {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"push_u64 failed\")\n            }\n            let a = address.as_str()\n            match std.net.connect(a) {\n                Ok(c) => {\n                    let mut s = c\n                    match s.write(\"hello\".as_bytes()) {\n                        Ok(_n) => ()\n                        Err(_e) => core.panic.panic(\"write failed\")\n                    }\n                    match s.close() {\n                        Ok(_u) => ()\n                        Err(_e) => core.panic.panic(\"close failed\")\n                    }\n                }\n                Err(_e) => core.panic.panic(\"connect failed\")\n            }\n            match l.accept() {\n                Ok(accepted) => {\n                    let mut s2 = accepted\n                    match s2.write(\"hi\".as_bytes()) {\n                        Ok(_n) => ()\n                        Err(_e) => core.panic.panic(\"server write failed\")\n                    }\n                    match s2.close() {\n                        Ok(_u) => ()\n                        Err(_e) => core.panic.panic(\"close2 failed\")\n                    }\n                }\n                Err(_e) => core.panic.panic(\"accept failed\")\n            }\n            match l.close() {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"close3 failed\")\n            }\n        }\n        Err(_e) => core.panic.panic(\"listen failed\")\n    }\nend t.net_roundtrip\n\nfn t.main() -> () uses [alloc, io.net] panics may\n    t.net_roundtrip()\nend t.main\n";
+    let fns = "fn t.net_roundtrip() -> () uses [alloc, io.net.connect, io.net.listen] panics may\n    match std.net.listen(\"127.0.0.1:0\") {\n        Ok(l) => {\n            let port = match l.local_port() {\n                Ok(p) => p\n                Err(_e) => core.panic.panic(\"local_port failed\")\n            }\n            core.check.eq((port == 0u16), false)\n            let mut address = alloc.string.String.new(std.alloc.SYSTEM)\n            match address.push_str(\"127.0.0.1:\") {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"push_str failed\")\n            }\n            match address.push_u64(u64.from_u16(port)) {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"push_u64 failed\")\n            }\n            let a = address.as_str()\n            match std.net.connect(a) {\n                Ok(c) => {\n                    let mut s = c\n                    match s.write(\"hello\".as_bytes()) {\n                        Ok(_n) => ()\n                        Err(_e) => core.panic.panic(\"write failed\")\n                    }\n                    match s.close() {\n                        Ok(_u) => ()\n                        Err(_e) => core.panic.panic(\"close failed\")\n                    }\n                }\n                Err(_e) => core.panic.panic(\"connect failed\")\n            }\n            match l.accept() {\n                Ok(accepted) => {\n                    let mut s2 = accepted\n                    match s2.write(\"hi\".as_bytes()) {\n                        Ok(_n) => ()\n                        Err(_e) => core.panic.panic(\"server write failed\")\n                    }\n                    match s2.close() {\n                        Ok(_u) => ()\n                        Err(_e) => core.panic.panic(\"close2 failed\")\n                    }\n                }\n                Err(_e) => core.panic.panic(\"accept failed\")\n            }\n            match l.close() {\n                Ok(_u) => ()\n                Err(_e) => core.panic.panic(\"close3 failed\")\n            }\n        }\n        Err(_e) => core.panic.panic(\"listen failed\")\n    }\nend t.net_roundtrip\n\nfn t.main() -> () uses [alloc, io.net.connect, io.net.listen] panics may\n    t.net_roundtrip()\nend t.main\n";
     let t = Tmp::new("kir_net_roundtrip", fns);
     let tw = run(&["run"], &t.0);
     assert_eq!(tw.status.code(), Some(0), "tree-walker: {}\n{}", text(&tw.stderr), text(&tw.stdout));
@@ -1358,15 +1358,15 @@ fn kir_net_roundtrip() {
 /// 読んだ長さと先頭バイトを返す。`?` の失敗の型は `std.net.Error` (listen / accept / local_port / close)。木走査と一致する値は 5104 (5 バイト、先頭 'h' = 104)。
 #[test]
 fn kir_net_refs_pass_sockets_by_reference() {
-    let fns = r#"fn t.port_of(l: &std.net.TcpListener) -> Result<u16, std.net.Error> uses [io.net] panics never
+    let fns = r#"fn t.port_of(l: &std.net.TcpListener) -> Result<u16, std.net.Error> uses [io.handle] panics never
     l.local_port()
 end t.port_of
 
-fn t.send(s: &mut std.net.TcpStream, data: &[u8]) -> Result<usize, std.io.Error> uses [io.net] panics never
+fn t.send(s: &mut std.net.TcpStream, data: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
     s.write(data)
 end t.send
 
-fn t.recv(s: &mut std.net.TcpStream, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net] panics never
+fn t.recv(s: &mut std.net.TcpStream, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
     s.read(buf)
 end t.recv
 
@@ -1377,7 +1377,7 @@ fn t.first_byte(buf: &[u8]) -> usize uses [] panics never
     }
 end t.first_byte
 
-fn t.exchange() -> usize uses [alloc, io.net] panics may
+fn t.exchange() -> usize uses [alloc, io.net.connect, io.net.listen] panics may
     let mut address = alloc.string.String.new(std.alloc.SYSTEM)
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
@@ -1428,7 +1428,7 @@ fn t.exchange() -> usize uses [alloc, io.net] panics may
     n.wrapping_mul(1000usize).wrapping_add(first)
 end t.exchange
 
-fn t.bad_listen() -> Result<usize, std.net.Error> uses [io.net] panics never
+fn t.bad_listen() -> Result<usize, std.net.Error> uses [io.net.listen] panics never
     let l = std.net.listen("not an address")?
     match l.close() {
         Ok(_u) => Ok(1usize)
@@ -1496,7 +1496,7 @@ end t.sum_arr
 /// `--opt` のインライン化は `extern` (本体が仮の `unreachable`) を展開しない。
 #[test]
 fn kir_opt_does_not_inline_extern() {
-    let src = "extern t.abs(x: i32) -> i32 link \"c:abs\"\n\nfn t.abs_extern(x: i32) -> i32 uses [] panics never\n    unsafe \"abs\" \"libc abs\" {\n        t.abs(x)\n    }\nend t.abs_extern\n\nfn t.main() -> () uses [] panics may\n    core.check.eq(t.abs_extern(-7i32), 7i32)\nend t.main\n";
+    let src = "extern t.abs(x: i32) -> i32 uses [] panics never link \"c:abs\"\n\nfn t.abs_extern(x: i32) -> i32 uses [] panics never\n    unsafe \"abs\" \"libc abs\" {\n        t.abs(x)\n    }\nend t.abs_extern\n\nfn t.main() -> () uses [] panics may\n    core.check.eq(t.abs_extern(-7i32), 7i32)\nend t.main\n";
     let t = Tmp::new("kir_opt_extern", src);
     fs::write(
         t.0.join("kasane.toml"),
@@ -1770,7 +1770,7 @@ fn kir_for_by_value_over_owning_elems_matches_tree_walker() {
             args.iter().enumerate().map(|(k, a)| if k == 1 && args.len() == 2 && *f == "t.for_break" { format!("{}usize", a) } else { format!("{}u32", a) }).collect::<Vec<_>>().join(", ")
         );
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_ownfor_{}", i), &format!("{}\n{}\n{}", KIR_BORROW_FNS, KIR_OWNFOR_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -1899,7 +1899,7 @@ fn kir_mut_borrow_of_owning_elems_matches_tree_walker() {
             args.iter().enumerate().map(|(k, a)| if two && k == 1 { format!("{}usize", a) } else { format!("{}u32", a) }).collect::<Vec<_>>().join(", ")
         );
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_ownmut_{}", i), &format!("{}\n{}\n{}", KIR_BORROW_FNS, KIR_OWNMUT_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -1914,7 +1914,7 @@ fn kir_mut_borrow_of_owning_elems_matches_tree_walker() {
 #[test]
 fn kir_mut_borrow_of_owning_elems_out_of_range_panics_like_tree_walker() {
     for (f, args) in [("t.idx_field", ["3", "5"]), ("t.idx_assign", ["3", "9"])] {
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    core.check.eq({}({}u32, {}usize), 0usize)\n    Ok(())\nend t.main\n", f, args[0], args[1]);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq({}({}u32, {}usize), 0usize)\n    Ok(())\nend t.main\n", f, args[0], args[1]);
         let t = Tmp::new("kir_ownmut_oob", &format!("{}\n{}\n{}", KIR_BORROW_FNS, KIR_OWNMUT_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(101), "tree-walker: {}", text(&o.stderr));
@@ -1957,7 +1957,7 @@ fn kir_with_exits_match_tree_walker() {
     ];
     for (i, (f, arg, lit, want)) in cases.iter().enumerate() {
         let body = format!("    core.check.eq({}({}u32), {})\n", f, arg, lit);
-        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.net] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_with_exits_{}", i), &format!("{}\n{}", KIR_WITH_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker {}({}): {}", f, arg, text(&o.stderr));
@@ -2311,7 +2311,7 @@ fn kir_box_dyn_match_tree_walker() {
     for (i, (f, args, lit, want)) in cases.iter().enumerate() {
         let call = format!("{}({})", f, args.join(", "));
         let body = format!("    core.check.eq({}, {})\n", call, lit);
-        let main = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+        let main = format!("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
         let t = Tmp::new(&format!("kir_box_dyn_{}", i), &format!("{}{}", KIR_DYN_FNS, main));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "tree-walker: {}\n{}{}", call, text(&o.stdout), text(&o.stderr));
@@ -2331,7 +2331,7 @@ fn kir_box_dyn_match_tree_walker() {
 #[test]
 fn kir_box_dyn_dispatch_uses_a_per_trait_helper_without_new_ops() {
     // `dyn` のメソッド呼び出しは vtable の番号で分岐する補助関数 `dyn.call.<Tr>.<m>`、解放は `dyn.drop`。
-    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    core.check.eq(t.dyn_vec(5u32), 28u32)\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.dyn_vec(5u32), 28u32)\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("kir_box_dyn_dump", &format!("{}{}", KIR_DYN_FNS, main));
     let o = run(&["kir", "t.dyn_vec"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
@@ -2361,7 +2361,7 @@ fn t.via_ref() -> u32 uses [alloc] panics never
     }
 end t.via_ref
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.via_ref(), 9u32)
     std.io.print_line(\"ok\")
 end t.main
@@ -2520,7 +2520,7 @@ end t.mk_s
         ),
     ];
     let mut src = String::from(helpers);
-    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n");
+    let mut main = String::from("\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n");
     for (f, body) in cases {
         src.push_str(&format!("fn {}() -> bool uses [alloc] panics may\n{}\nend {}\n\n", f, body, f));
         main.push_str(&format!("    core.check.eq({}(), true)\n", f));
@@ -2605,7 +2605,7 @@ fn t.differs() -> () uses [alloc] panics may
 end t.differs
 
 "#;
-    let main = "fn t.main() -> Result<(), std.io.Error> uses [io.console, alloc] panics may\n    t.same()\n    t.differs()\n    Ok(())\nend t.main\n";
+    let main = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, alloc] panics may\n    t.same()\n    t.differs()\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_check_eq_string", &format!("{}{}", src, main));
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "tree-walker\n{}", text(&o.stderr));
@@ -2713,7 +2713,7 @@ fn kir_copy_elem_fields_match_tree_walker() {
     for (i, (f, args, lit, want)) in cases.iter().enumerate() {
         let call = format!("{}({})", f, args.iter().map(|a| format!("{}usize", a)).collect::<Vec<_>>().join(", "));
         let main = format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n    core.check.eq({}, {})\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq({}, {})\n    Ok(())\nend t.main\n",
             call, lit
         );
         let t = Tmp::new(&format!("kir_copy_elem_{}", i), &format!("{}{}", KIR_COPY_ELEM_FNS, main));
@@ -3045,25 +3045,25 @@ fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
     let cmd = |u: &str, pre: &str| format!("fn t.main() -> () uses [{u}] panics never\n    let h = std.process.Command.new(\"/bin/true\")\n{pre}@C@end t.main\n");
     // (メソッド, 手本の本体 (`@C@` が消費の行), 消費の行)
     let samples: Vec<(&str, String, &str)> = vec![
-        ("std.fs.Dir.close", open("io.fs", "std.fs.Dir.open(\".\")"), close),
-        ("std.fs.File.close", open("io.fs", "std.fs.open(\"x\")"), close),
-        ("std.fs.WriteDir.close", open("io.fs", "std.fs.WriteDir.open(\".\")"), close),
-        ("std.net.TcpListener.close", open("io.net", "std.net.listen(\"127.0.0.1:0\")"), close),
-        ("std.net.TcpStream.close", open("io.net", "std.net.connect(\"127.0.0.1:1\")"), close),
-        ("std.net.UdpSocket.close", open("io.net", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
-        ("std.tls.TlsStream.close", open("alloc, io.fs, io.net", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
-        ("std.tls.TlsAcceptor.close", open("alloc, io.fs", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
+        ("std.fs.Dir.close", open("io.fs.read", "std.fs.Dir.open(\".\")"), close),
+        ("std.fs.File.close", open("io.fs.read", "std.fs.open(\"x\")"), close),
+        ("std.fs.WriteDir.close", open("io.fs.write", "std.fs.WriteDir.open(\".\")"), close),
+        ("std.net.TcpListener.close", open("io.net.listen", "std.net.listen(\"127.0.0.1:0\")"), close),
+        ("std.net.TcpStream.close", open("io.net.connect", "std.net.connect(\"127.0.0.1:1\")"), close),
+        ("std.net.UdpSocket.close", open("io.net.listen", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
+        ("std.tls.TlsStream.close", open("alloc, io.handle, io.net.connect", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
+        ("std.tls.TlsAcceptor.close", open("alloc, io.fs.read", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
         (
             "std.process.Child.wait",
-            "fn t.main() -> () uses [process] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
+            "fn t.main() -> () uses [alloc, io.handle, process.spawn] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
             "            core.mem.drop(h.wait())\n",
         ),
-        ("std.process.Command.cancel", cmd("process", ""), "    h.cancel()\n"),
-        ("std.process.Command.spawn", cmd("process", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
-        ("std.process.Command.output", cmd("alloc, process", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
+        ("std.process.Command.cancel", cmd("alloc", ""), "    h.cancel()\n"),
+        ("std.process.Command.spawn", cmd("alloc, io.handle, process.spawn", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
+        ("std.process.Command.output", cmd("alloc, process.spawn", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
         (
             "std.thread.JoinHandle.join",
-            "fn t.main() -> () uses [alloc, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
+            "fn t.main() -> () uses [alloc, state, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
             "            let _n = h.join()\n",
         ),
     ];
@@ -3461,7 +3461,7 @@ end t.main
 #[test]
 fn borrowck_switch_never_drops_ast_diagnostics() {
     let src = {
-        "type t.W\n    n: core.sync.AtomicU64\nend t.W\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n    let w = t.W {\n        n: core.sync.AtomicU64.new(0u64)\n    }\n    core.mem.drop(w.n.fetch_add(5u64, core.sync.Ordering.SeqCst))\n    let s = t.mk(\"aaaa\")\n    let r = s.as_str()\n    core.mem.drop(s)\n    core.mem.drop(std.io.print_line(r))\n    Ok(())\nend t.main\n\nfn t.mk(text: &str) -> std.string.String uses [alloc] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(text))\n    s\nend t.mk\n".to_string()
+        "type t.W\n    n: core.sync.AtomicU64\nend t.W\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state] panics never\n    let w = t.W {\n        n: core.sync.AtomicU64.new(0u64)\n    }\n    core.mem.drop(w.n.fetch_add(5u64, core.sync.Ordering.SeqCst))\n    let s = t.mk(\"aaaa\")\n    let r = s.as_str()\n    core.mem.drop(s)\n    core.mem.drop(std.io.print_line(r))\n    Ok(())\nend t.main\n\nfn t.mk(text: &str) -> std.string.String uses [alloc] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(text))\n    s\nend t.mk\n".to_string()
     };
     let t = Tmp::new("borrowck_switch", &src);
     let cache = scratch::Scratch::at(format!("ksn_bcsw_cache_{}", std::process::id()));

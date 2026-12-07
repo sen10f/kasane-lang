@@ -1,4 +1,4 @@
-fn t.fetch(address: &str, ca: &str) -> Result<std.vec.Vec<u8>, std.tls.Error> uses [alloc, io.fs, io.net] panics never
+fn t.fetch(address: &str, ca: &str) -> Result<std.vec.Vec<u8>, std.tls.Error> uses [alloc, io.fs.read, io.net.connect] panics never
     let conn = std.tls.connect_with(address, "localhost", ca)?
     let mut tls = conn
     let request = "GET /stats HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
@@ -22,7 +22,7 @@ fn t.fetch(address: &str, ca: &str) -> Result<std.vec.Vec<u8>, std.tls.Error> us
     Ok(out)
 end t.fetch
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, io.net] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out, io.fs.read, io.net.connect] panics may
     let address = match std.env.arg(0usize) {
         Some(a) => a
         None => core.panic.panic("usage: client <address> <ca.pem>")
@@ -34,7 +34,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, env, io.console, io.fs, io.
     match t.fetch(address, ca) {
         Ok(bytes) => match core.str.from_utf8(bytes.as_slice()) {
             Ok(text) => match text.split_once("\r\n") {
-                Some((first, _rest)) => std.io.print_line(first)?
+                Some((first, _)) => std.io.print_line(first)?
                 None => std.io.print_line("no status line")?
             }
             Err(_e) => std.io.print_line("not utf-8")?

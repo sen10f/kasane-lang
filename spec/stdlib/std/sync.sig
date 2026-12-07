@@ -46,7 +46,7 @@ impl[T: linear + core.marker.Send] core.marker.Send for std.sync.Receiver<T>
 impl[T: linear + core.marker.Send] core.marker.Send for std.sync.Sender<T>
 impl[T: linear + core.marker.Send] core.marker.Sync for std.sync.Sender<T>
 
-fn std.sync.Mutex.lock['a, T](self: &'a std.sync.Mutex<T>) -> std.sync.MutexGuard<'a, T> uses [thread] panics never pub
+fn std.sync.Mutex.lock['a, T](self: &'a std.sync.Mutex<T>) -> std.sync.MutexGuard<'a, T> uses [state] panics never pub
 fn std.sync.Mutex.new[T](value: T) -> std.sync.Mutex<T> const uses [] panics never pub
 impl['a, T] core.ops.Drop for std.sync.MutexGuard<'a, T>
 fn std.sync.MutexGuard.drop[T](self: &mut std.sync.MutexGuard<T>) -> () uses [] panics never impls core.ops.Drop
@@ -56,10 +56,10 @@ fn std.sync.Receiver.clone[T: linear](self: &std.sync.Receiver<T>) -> std.sync.R
 fn std.sync.Receiver.close[T: linear](self: std.sync.Receiver<T>) -> Result<(), std.sync.Receiver<T>> uses [] panics never pub
 impl[T] core.ops.Drop for std.sync.Receiver<T>
 fn std.sync.Receiver.drop[T](self: &mut std.sync.Receiver<T>) -> () uses [] panics never impls core.ops.Drop
-fn std.sync.Receiver.recv[T: linear](self: &std.sync.Receiver<T>) -> Result<T, std.sync.RecvError> uses [thread] panics never pub
+fn std.sync.Receiver.recv[T: linear](self: &std.sync.Receiver<T>) -> Result<T, std.sync.RecvError> uses [state] panics never pub
 fn std.sync.RwLock.new[T](value: T) -> std.sync.RwLock<T> const uses [] panics never pub
-fn std.sync.RwLock.read['a, T](self: &'a std.sync.RwLock<T>) -> std.sync.RwLockReadGuard<'a, T> uses [thread] panics never pub
-fn std.sync.RwLock.write['a, T](self: &'a std.sync.RwLock<T>) -> std.sync.RwLockWriteGuard<'a, T> uses [thread] panics never pub
+fn std.sync.RwLock.read['a, T](self: &'a std.sync.RwLock<T>) -> std.sync.RwLockReadGuard<'a, T> uses [state] panics never pub
+fn std.sync.RwLock.write['a, T](self: &'a std.sync.RwLock<T>) -> std.sync.RwLockWriteGuard<'a, T> uses [state] panics never pub
 impl['a, T] core.ops.Drop for std.sync.RwLockReadGuard<'a, T>
 fn std.sync.RwLockReadGuard.drop[T](self: &mut std.sync.RwLockReadGuard<T>) -> () uses [] panics never impls core.ops.Drop
 fn std.sync.RwLockReadGuard.get[T](self: &std.sync.RwLockReadGuard<T>) -> &T uses [] panics never pub
@@ -70,7 +70,7 @@ fn std.sync.RwLockWriteGuard.get_mut[T](self: &mut std.sync.RwLockWriteGuard<T>)
 fn std.sync.Sender.clone[T: linear](self: &std.sync.Sender<T>) -> std.sync.Sender<T> uses [] panics never pub
 impl[T: linear] core.ops.Drop for std.sync.Sender<T>
 fn std.sync.Sender.drop[T: linear](self: &mut std.sync.Sender<T>) -> () uses [] panics never impls core.ops.Drop
-fn std.sync.Sender.send[T: linear](self: &std.sync.Sender<T>, value: T) -> Result<(), std.sync.SendError<T>> uses [thread] panics never pub
+fn std.sync.Sender.send[T: linear](self: &std.sync.Sender<T>, value: T) -> Result<(), std.sync.SendError<T>> uses [state] panics never pub
 /// `capacity` は待っている要素の上限 (0 は 1 として扱う。待ち合わせではない)。満杯の `Sender.send` は、`Receiver.recv` が
 /// 空きを作るか受信側が全部落ちる (`Err(SendError { value })`) まで待つ。全員が待てば deadlock (101)。
 /// 協調実行 (木走査・KIR 実行器) は、保留のスレッドか同じチャネルの `recv` で止まった上の枠が

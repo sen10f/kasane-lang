@@ -49,7 +49,7 @@ fn app.misc.apply[F: core.ops.Fn<(i32,), i32, E, P>, E: uses, P: panics](f: F) -
     f(1i32)
 end app.misc.apply
 
-fn app.misc.call_all(items: &[i32], _h: &dyn std.net.Handler<[io.net], never> + 'static, g: fn(i32) -> i32 uses [] panics never) -> i32 uses [] panics never pub
+fn app.misc.call_all(items: &[i32], _h: &dyn std.net.Handler<[io.handle], never> + 'static, g: fn(i32) -> i32 uses [] panics never) -> i32 uses [] panics never pub
     let _doubled = core.iter.map(
         items.iter(),
         fn(x: &i32) -> i32 capture [move g] {

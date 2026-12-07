@@ -60,7 +60,7 @@ fn tour.loops() -> u32 uses [] panics never pub
     total
 end tour.loops
 
-fn tour.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn tour.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(tour.floats(), 7.0)
     core.check.eq(tour.ints(), 5u8)
     core.check.eq(tour.loops(), 110u32)

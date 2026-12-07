@@ -6,8 +6,8 @@ trait t.Tr[E: uses, P: panics]
     fn m(self: &Self) -> () uses [E] panics P
 end t.Tr
 
-impl t.Tr<[io.console], never> for t.Boxed
-fn t.Boxed.m(self: &Self) -> () uses [io.console] panics never impls t.Tr<[io.console], never>
+impl t.Tr<[io.console.out], never> for t.Boxed
+fn t.Boxed.m(self: &Self) -> () uses [io.console.out] panics never impls t.Tr<[io.console.out], never>
     core.mem.drop(std.io.print_line("x"))
 end t.Boxed.m
 

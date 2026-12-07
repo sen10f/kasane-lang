@@ -1,4 +1,4 @@
-fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty: usize) -> () uses [alloc, io.console, process] panics may pub
+fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty: usize) -> () uses [alloc] panics may pub
     emit.util.push_str(&mut g.outs.out, "; ksn kir llvm 1 (Kasane emitter)\n\n")
     emit.util.push_str(&mut g.outs.out, "declare i32 @dprintf(i32, ptr, ...)\ndeclare void @exit(i32) noreturn\n")
     emit.util.push_str(&mut g.outs.out, "declare ptr @malloc(i64)\ndeclare ptr @realloc(ptr, i64)\n")

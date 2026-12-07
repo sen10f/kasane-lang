@@ -22,7 +22,7 @@ end t.spin
 /// 入口が `t.spin` を呼ぶ (入口ごと VM に下ろせない)。走ったら `ran` を出す。
 fn main_calls_spin() -> String {
     format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.spin(), 2u32)
     std.io.print_line(\"ran\")?
     Ok(())

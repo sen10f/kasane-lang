@@ -336,7 +336,7 @@ mod tests {
     }
 
     fn judged(funcs: Vec<Func>) -> HashMap<String, Vec<String>> {
-        judge(&Module { funcs, aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] })
+        judge(&Module { funcs, ..Default::default() })
     }
 
     #[test]

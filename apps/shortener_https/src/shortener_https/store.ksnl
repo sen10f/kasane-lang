@@ -6,7 +6,7 @@ type shortener_https.store.Store pub
     urls: std.vec.Vec<std.string.String>
 end shortener_https.store.Store
 
-fn shortener_https.store.Store.add(self: &mut shortener_https.store.Store, url: &str) -> Result<std.string.String, shortener_https.error.Error> uses [alloc, io.fs] panics never pub
+fn shortener_https.store.Store.add(self: &mut shortener_https.store.Store, url: &str) -> Result<std.string.String, shortener_https.error.Error> uses [alloc, io.fs.write] panics never pub
     let code_text = code.for_index(u64.from_usize(self.urls.len()))?
     let copy = std.string.String.from_str(url)?
     self.urls.push(copy)?
@@ -23,7 +23,7 @@ fn shortener_https.store.Store.len(self: &shortener_https.store.Store) -> usize 
     self.urls.len()
 end shortener_https.store.Store.len
 
-fn shortener_https.store.Store.load(path: &str) -> Result<shortener_https.store.Store, shortener_https.error.Error> uses [alloc, io.fs] panics never pub
+fn shortener_https.store.Store.load(path: &str) -> Result<shortener_https.store.Store, shortener_https.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut store = shortener_https.store.Store.new("")?
     if std.fs.exists(path) {
         let text = shortener_https.store.read_text(path)?
@@ -85,7 +85,7 @@ fn shortener_https.store.Store.render(self: &shortener_https.store.Store) -> Res
     Ok(out)
 end shortener_https.store.Store.render
 
-fn shortener_https.store.Store.save(self: &shortener_https.store.Store) -> Result<(), shortener_https.error.Error> uses [alloc, io.fs] panics never pub
+fn shortener_https.store.Store.save(self: &shortener_https.store.Store) -> Result<(), shortener_https.error.Error> uses [alloc, io.fs.write] panics never pub
     if self.path.is_empty() {
         return Ok(())
     }
@@ -119,7 +119,7 @@ fn shortener_https.store.is_valid_url(url: &str) -> bool uses [] panics never pu
     true
 end shortener_https.store.is_valid_url
 
-fn shortener_https.store.read_text(path: &str) -> Result<std.string.String, shortener_https.error.Error> uses [alloc, io.fs] panics never
+fn shortener_https.store.read_text(path: &str) -> Result<std.string.String, shortener_https.error.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -129,14 +129,14 @@ fn shortener_https.store.read_text(path: &str) -> Result<std.string.String, shor
     Ok(text)
 end shortener_https.store.read_text
 
-fn shortener_https.store.test_add(store: &mut shortener_https.store.Store, url: &str) -> std.string.String uses [alloc, io.fs] panics may
+fn shortener_https.store.test_add(store: &mut shortener_https.store.Store, url: &str) -> std.string.String uses [alloc, io.fs.write] panics may
     match store.add(url) {
         Ok(c) => c
         Err(_e) => core.panic.panic("add failed")
     }
 end shortener_https.store.test_add
 
-fn shortener_https.store.test_load(path: &str) -> shortener_https.store.Store uses [alloc, io.fs] panics may
+fn shortener_https.store.test_load(path: &str) -> shortener_https.store.Store uses [alloc, io.fs.read] panics may
     match shortener_https.store.Store.load(path) {
         Ok(s) => s
         Err(_e) => core.panic.panic("load failed")
@@ -158,7 +158,7 @@ fn shortener_https.store.test_path(name: &str) -> std.string.String uses [alloc]
     path
 end shortener_https.store.test_path
 
-fn shortener_https.store.write_all(file: &mut std.fs.File, data: &[u8]) -> Result<(), shortener_https.error.Error> uses [io.fs] panics never
+fn shortener_https.store.write_all(file: &mut std.fs.File, data: &[u8]) -> Result<(), shortener_https.error.Error> uses [io.handle] panics never
     let mut sent = 0usize
     while sent < data.len() {
         let rest = match data.sub(sent, data.len()) {

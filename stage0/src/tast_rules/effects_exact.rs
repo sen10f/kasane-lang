@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 
 use crate::check::{covers, is_effect_var, is_panic_var, Diag};
+use crate::parser::V;
 use crate::program::{Def, Program};
 use crate::tast::{Callee, TExpr, TKind, Tast};
 use crate::types::Ty;
@@ -484,8 +485,225 @@ fn same_uses(decl: &[String], act: &BTreeSet<String>) -> bool {
     reduce(decl) == reduce(&a)
 }
 
+/// 欄の無い extern で、E4034 の例外 (処理系の panic の入口) に当たるもの (信頼の変換 2.2 の 4)。
+const E4034_EXEMPT: &[&str] = &["core.panic.rt_panic"];
+
+/// 型の構文の中の `dyn Tr` で、効果・panic の型パラメータを持つトレイトの実引数を省いたもの (段 2a の EF4 で必須にした。E4036)。
+fn dyn_omissions(p: &Program, file: &str, v: &V, out: &mut Vec<String>) {
+    match v {
+        V::L(xs) => {
+            if xs.first().map_or(false, |x| matches!(x, V::S(s) if s == "dyn")) {
+                let tr = crate::check::st(crate::check::tel(crate::check::tel(v, 1), 0));
+                let written = crate::check::items(crate::check::tel(crate::check::tel(v, 1), 1)).iter().filter(|a| crate::check::tag(a) != "life").count();
+                let segs: Vec<String> = tr.split('.').map(|s| s.to_string()).collect();
+                let fq = match p.resolve(&segs, file).map(|r| r.target) {
+                    Some(crate::program::Target::Type(i)) => p.defs[i].name.clone(),
+                    _ => tr.clone(),
+                };
+                if let Some(t) = p.defs.iter().find(|d| d.kw == "trait" && d.name == fq) {
+                    let want = t.generics.iter().filter(|g| g.0 != "life").count();
+                    if t.generics.iter().any(|g| g.0 == "uses" || g.0 == "panics") && written < want && !out.contains(&tr) {
+                        out.push(tr);
+                    }
+                }
+            }
+            xs.iter().for_each(|x| dyn_omissions(p, file, x, out));
+        }
+        V::Node(_, xs, _, _) => xs.iter().for_each(|x| dyn_omissions(p, file, x, out)),
+        _ => {}
+    }
+}
+
+/// 段 2a の EF4 で既定にした宣言の検査: 欄の無い extern (E4034)、`Fn*` 境界・`dyn` の効果実引数の省略 (E4036)。
+fn decl_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
+    let leaves = crate::effects::leaves(crate::effects::EFFECT_TABLE_VERSION).join(", ");
+    for &di in user {
+        let d = &p.defs[di];
+        let (ln, col) = crate::parser::unpack_pos(d.line);
+        let mk = |code: &str, msg: String| Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line: ln, col, msg };
+        if d.kw == "extern" && d.panics.is_none() && !E4034_EXEMPT.contains(&d.name.as_str()) {
+            out.push(mk("E4034", format!("extern {} (link `{}`) has no `uses [..] panics ..`: write the effects of the foreign function after the return type (`ksn fix` does not fill them in; the leaves are {}). An effect that needs approval must also be allowed by the package that uses it", d.name, d.link, leaves)));
+        }
+        if d.kw == "fn" && d.generics.iter().any(|g| g.1.starts_with("E$")) {
+            out.push(mk("E4036", format!("{}: the `Fn*` bound omits its effect arguments; write them explicitly (`F: core.ops.Fn<(..), R, EF, PF>` with `EF: uses, PF: panics`, `uses [.., EF]` and `panics PF`) (`ksn fix` で直せる)", d.name)));
+        }
+        let mut miss = vec![];
+        for (_, t) in &d.params {
+            dyn_omissions(p, &d.file, t, &mut miss);
+        }
+        dyn_omissions(p, &d.file, &d.ret, &mut miss);
+        for (_, t, _) in &d.fields {
+            dyn_omissions(p, &d.file, t, &mut miss);
+        }
+        for (_, ts) in &d.variants {
+            ts.iter().for_each(|t| dyn_omissions(p, &d.file, t, &mut miss));
+        }
+        if let Some(b) = &d.body {
+            dyn_omissions(p, &d.file, b, &mut miss);
+        }
+        for tr in miss {
+            out.push(mk("E4036", format!("{}: `dyn {}` omits the effect arguments of the trait; write them (`dyn {}<E, P>` with effect variables of the type or function, or concrete `uses [..]` and `never` / `may`)", d.name, tr, tr)));
+        }
+        bare_fn_bound_args(d, out);
+    }
+}
+
+/// `Fn*` 境界の効果・panic の実引数は `[..]`・`never` / `may`・宣言した変数だけ。角括弧の無い名前 (`process`・`state`・
+/// 宣言の無い `X`) は、検査器がどの効果にも数えず素通りしていた (name_checks は `[..]` の中しか見ない) ので拒む。
+/// 親の名前は E4032、ほかは E4033。葉か綴りの近い葉が 1 つなら、`ksn fix` が `[..]` の並びに置き換える。
+fn bare_fn_bound_args(d: &Def, out: &mut Vec<Diag>) {
+    use crate::check::{items, st, tag, tel};
+    use crate::effects::{check_name, NameCheck, EFFECT_TABLE_VERSION as VER};
+    let (ln, def_col) = crate::parser::unpack_pos(d.line);
+    let text = std::fs::read_to_string(&d.file).ok().and_then(|t| t.lines().nth(ln.wrapping_sub(1)).map(String::from)).unwrap_or_default();
+    // 名前の列: 見出しの行で `, 名前,` か `, 名前>` の形で最初に現れる所 (無ければ定義の列。fix は名前が一致しなければ当てない)。
+    let col_of = |nm: &str| [",", ">"].iter().find_map(|end| text.find(&format!(", {}{}", nm, end))).map_or(def_col, |b| text[..b + 2].chars().count() + 1);
+    let mut scopes: Vec<Vec<&(String, String, V)>> = vec![d.generics.iter().collect()];
+    for (_, mg) in &d.trait_method_generics {
+        scopes.push(d.generics.iter().chain(mg.iter()).collect());
+    }
+    let mut seen: Vec<String> = vec![];
+    for gs in &scopes {
+        for g in gs.iter().filter(|g| g.0 == "type") {
+            for b in items(&g.2) {
+                let V::L(bx) = b else { continue };
+                if !st(&bx[0]).starts_with("core.ops.Fn") {
+                    continue;
+                }
+                let targs = items(tel(b, 1));
+                for (k, kind) in [(2usize, "uses"), (3, "panics")] {
+                    let Some(v) = targs.get(k).filter(|v| tag(v) == "named") else { continue };
+                    let nm = st(tel(v, 1));
+                    if gs.iter().any(|x| x.0 == kind && x.1 == nm) || seen.contains(&nm) {
+                        continue;
+                    }
+                    seen.push(nm.clone());
+                    let col = col_of(&nm);
+                    let diag = |code: &str, msg: String| Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line: ln, col, msg };
+                    let at = format!("in the `Fn*` bound of `{}` in {}", g.1, d.name);
+                    if kind == "panics" {
+                        out.push(diag("E4033", format!("panic argument `{}` {} is not `never`, `may` or a panic variable declared by the function (`{}: panics`)", nm, at, nm)));
+                        continue;
+                    }
+                    let msg = match check_name(&nm, VER) {
+                        _ if is_effect_var(&nm) => format!("declare `{}: uses` on the function or write a list of leaves `[..]`", nm),
+                        NameCheck::Parent(_) => {
+                            let fb = crate::effects::reduce_v(VER, &crate::effects::v1_to_v2(&nm).iter().map(|x| x.to_string()).collect::<Vec<_>>());
+                            out.push(diag("E4032", format!("effect `{}` {} is a parent name written without `[..]`; an effect argument is a list of leaves or an effect variable. Write the leaves the closure may use, otherwise `[{}]`", nm, at, fb.join(", "))));
+                            continue;
+                        }
+                        NameCheck::Ok => format!("did you mean `[{}]`? (`ksn fix` replaces it)", nm),
+                        NameCheck::Unknown(c) => match c.as_slice() {
+                            [one] => format!("did you mean `[{}]`? (`ksn fix` replaces it)", one),
+                            [] => format!("write a list of leaves `[..]` (the leaves are {})", crate::effects::leaves(VER).join(", ")),
+                            more => format!("did you mean one of {}? (write it in `[..]`)", more.iter().map(|x| format!("`[{}]`", x)).collect::<Vec<_>>().join(", ")),
+                        },
+                    };
+                    out.push(diag("E4033", format!("effect `{}` {} is neither a list `[..]` nor an effect variable declared by the function: {}", nm, at, msg)));
+                }
+            }
+        }
+    }
+}
+
+/// 段 2a の EF4: 効果の並びに書いた名前を表の今の版で検査する。親の名前 (`io.fs`) は E4032、知らない名前は E4033。
+/// 見る並びは `uses [..]` (関数・extern・関数型・トレイトのメソッド) と、型実引数の `<[..]`・`, [..]` (`Fn<.., [..], P>`)。
+/// `, [..]` は配列の字面と区別がつかないので、名前がすべて表の名前のときだけ見る (知らない名前は `uses` と `<[` でだけ拒む)。
+fn name_checks(p: &Program, user: &[usize], out: &mut Vec<Diag>) {
+    use crate::effects::{check_name, NameCheck, EFFECT_TABLE_VERSION as VER};
+    let mut files: Vec<&str> = user.iter().map(|&i| p.defs[i].file.as_str()).filter(|f| f.ends_with(".ksnl") || f.ends_with(".ksnh")).collect();
+    files.sort();
+    files.dedup();
+    for f in files {
+        let Ok(text) = std::fs::read_to_string(f) else { continue };
+        let Ok(toks) = crate::lexer::lex(&text) else { continue };
+        let owner_def = |line: usize| {
+            user.iter().map(|&i| &p.defs[i]).filter(|d| d.file == f && crate::parser::unpack_pos(d.line).0 <= line).max_by_key(|d| crate::parser::unpack_pos(d.line).0)
+        };
+        let owner = |line: usize| -> String { owner_def(line).map_or(String::new(), |d| d.name.clone()) };
+        // 効果変数 (大文字の名前) は、その行を持つ関数・型・トレイト (メソッドの型パラメータを含む) が `X: uses` で宣言したものだけ。
+        // 宣言の無い名前はどの効果にも当てはまらず数えられないので、副作用が消えて受理されていた。
+        let undeclared_var = |n: &str, line: usize| {
+            is_effect_var(n)
+                && !owner_def(line).is_some_and(|d| d.generics.iter().chain(d.trait_method_generics.iter().flat_map(|(_, g)| g.iter())).any(|g| g.0 == "uses" && g.1 == n))
+        };
+        let is = |k: usize, kind: &str, t: &str| toks.get(k).is_some_and(|x| x.kind == kind && x.text == t);
+        for k in 0..toks.len() {
+            if !is(k, "op", "[") || k == 0 {
+                continue;
+            }
+            let pt = &toks[k - 1];
+            let sure = (pt.text == "uses" && matches!(pt.kind, "kw" | "ident")) || (pt.kind == "op" && pt.text == "<");
+            if !sure && !(pt.kind == "op" && pt.text == ",") {
+                continue;
+            }
+            // 名前 (`a.b.c`) を `,` で区切った並びを `]` まで読む。形が違えば効果の並びでない。
+            let mut names: Vec<(String, usize, usize)> = vec![];
+            let mut j = k + 1;
+            let mut ok = true;
+            while !is(j, "op", "]") {
+                let Some(t0) = toks.get(j).filter(|t| matches!(t.kind, "ident" | "upper" | "kw")) else {
+                    ok = false;
+                    break;
+                };
+                let (ln, col) = (t0.line, t0.col);
+                let mut nm = t0.text.clone();
+                j += 1;
+                while is(j, "op", ".") && toks.get(j + 1).is_some_and(|t| matches!(t.kind, "ident" | "kw")) {
+                    nm.push('.');
+                    nm.push_str(&toks[j + 1].text);
+                    j += 2;
+                }
+                names.push((nm, ln, col));
+                if is(j, "op", ",") {
+                    j += 1;
+                } else if !is(j, "op", "]") {
+                    ok = false;
+                    break;
+                }
+            }
+            if !ok {
+                continue;
+            }
+            if !sure {
+                // `, [..]` は後ろが `, never|may|変数` か `>` のときだけ効果実引数とみなす。
+                let after = toks.get(j + 1);
+                let next = toks.get(j + 2);
+                let tail = after.is_some_and(|t| t.kind == "op" && t.text == ">")
+                    || (after.is_some_and(|t| t.kind == "op" && t.text == ",") && next.is_some_and(|t| t.text == "never" || t.text == "may" || t.kind == "upper"));
+                if !tail || names.iter().any(|(n, _, _)| matches!(check_name(n, VER), NameCheck::Unknown(_))) {
+                    continue;
+                }
+            }
+            for (n, ln, col) in names {
+                let mk = |code: &str, msg: String| Diag { file: f.to_string(), code: code.into(), fqn: owner(ln), line: ln, col, msg };
+                match check_name(&n, VER) {
+                    NameCheck::Ok if undeclared_var(&n, ln) => {
+                        out.push(mk("E4033", format!("effect variable `{}` is not declared by {}; declare `{}: uses` on the function, type or trait, or write the leaves `[..]`", n, owner(ln), n)));
+                    }
+                    NameCheck::Ok => {}
+                    NameCheck::Parent(ch) => {
+                        let fb = crate::effects::reduce_v(VER, &crate::effects::v1_to_v2(&n).iter().map(|x| x.to_string()).collect::<Vec<_>>());
+                        out.push(mk("E4032", format!("effect `{}` is a parent name; `uses` and effect arguments take leaves only ({}). Write the leaves the code needs; `ksn fix` writes the body's leaves on a function header, otherwise `{}`", n, ch.join(", "), fb.join(", "))));
+                    }
+                    NameCheck::Unknown(c) => {
+                        let hint = match c.as_slice() {
+                            [] => format!("the leaves are {}", crate::effects::leaves(VER).join(", ")),
+                            [one] => format!("did you mean `{}`? (`ksn fix` replaces it)", one),
+                            more => format!("did you mean one of {}?", more.iter().map(|x| format!("`{}`", x)).collect::<Vec<_>>().join(", ")),
+                        };
+                        out.push(mk("E4033", format!("unknown effect `{}`: {}", n, hint)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
     let mut out = vec![];
+    decl_checks(p, user, &mut out);
+    name_checks(p, user, &mut out);
     for &di in user {
         let d = &p.defs[di];
         if d.kw != "fn" || d.body.is_none() {
@@ -554,6 +772,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             None if a.may || a.pvars.len() > 1 => "may",
             None => a.pvars.iter().next().map_or("never", |s| s.as_str()),
         };
+        // 除いた決まらない呼び出しは panic しうるとみなす (E4002 は実体化できない panic 変数を `may` と数えるので、`panics may` を
+        // `never` へ縮める案を出すと fix が往復する)。
+        let pw = if dmay && pvar.is_none() && !a.sites.is_empty() { "may" } else { pw };
         // 省略形の境界から補った変数 (`P$F`) は書けないので案を示せない (上と同じ)。
         if pw.contains('$') {
             continue;
@@ -568,7 +789,11 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         let narrow_uses = a.uses.iter().any(|e| !covers(&d.uses, e));
         let narrow = narrow_uses || (pvar.is_none() && pw != "never" && !dmay);
         let show = |u: &[String], p: &str| {
-            let mut l = reduce(u);
+            // 呼び先が版 1 の親の名前 (E4032) を宣言しているうちは、案の親を同じ能力の葉に開く (親のまま書くと E4032 になる)。
+            // `ksn fix` は呼び先の E4032 で葉にした後で比べ直すので、案より狭くなりうる。
+            let parent = |e: &String| matches!(crate::effects::check_name(e, crate::effects::EFFECT_TABLE_VERSION), crate::effects::NameCheck::Parent(_));
+            let u: Vec<String> = u.iter().flat_map(|e| if parent(e) { crate::effects::v1_to_v2(e).into_iter().map(String::from).collect() } else { vec![e.clone()] }).collect();
+            let mut l = reduce(&u);
             l.extend(vars.iter().cloned());
             format!("uses [{}] panics {}", l.join(", "), p)
         };
@@ -592,10 +817,6 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
     // 計測: 調べた関数の数 (決まらない関数が 0 のときも行が出るので、tests/uncertain_floor.py が古い ksn と見分けられる)。
     if std::env::var_os("KSN_D5_STATS").is_some() {
         eprintln!("D5N\t{}", user.iter().filter(|&&i| p.defs[i].kw == "fn" && p.defs[i].body.is_some()).count());
-    }
-    // 段 2a の影 (`KSN_2A=shadow`): 版 2 の葉の推論の行を stderr に出すだけで、診断は変えない (leaves_v2.rs)。
-    if crate::rule2a::shadow() {
-        crate::leaves_v2::shadow(p, user, tast);
     }
     // EF11: 関数単位の全権の印を求めるときだけ、TAST の呼び出しの辺を残す (集めていなければ何もしない)。
     crate::leaves_v2::graph_record(p, tast);

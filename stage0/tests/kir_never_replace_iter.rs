@@ -32,19 +32,19 @@ fn native_matches_run(name: &str, src: &str, want_out: &str, want_code: i32) {
 /// `!` の関数を `match` の腕で使う (発散する腕)。終了コードは `std.process.exit` の値。
 #[test]
 fn a_never_returning_fn_in_a_match_arm_exits_with_its_code() {
-    let src = r#"fn t.fail(msg: &str, code: i32) -> ! uses [io.console, process] panics never
+    let src = r#"fn t.fail(msg: &str, code: i32) -> ! uses [io.console.out, process.exit] panics never
     core.mem.drop(std.io.print_line(msg))
     std.process.exit(code)
 end t.fail
 
-fn t.pick(o: Option<u32>) -> u32 uses [io.console, process] panics never
+fn t.pick(o: Option<u32>) -> u32 uses [io.console.out, process.exit] panics never
     match o {
         Some(x) => x.wrapping_add(1u32)
         None => t.fail("none", 2i32)
     }
 end t.pick
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics may
     core.check.eq(t.pick(Some(4u32)), 5u32)
     std.io.print_line("picked")?
     let _v = t.pick(None)
@@ -58,18 +58,18 @@ end t.main
 /// `!` の関数が `!` の関数を呼ぶ連なり。終了コードは計算した値。
 #[test]
 fn a_never_returning_fn_can_call_another_never_returning_fn() {
-    let src = r#"fn t.bail(code: i32) -> ! uses [process] panics never
+    let src = r#"fn t.bail(code: i32) -> ! uses [process.exit] panics never
     std.process.exit(code.wrapping_add(40i32))
 end t.bail
 
-fn t.check_all(n: u32) -> ! uses [process] panics never
+fn t.check_all(n: u32) -> ! uses [process.exit] panics never
     if n > 3u32 {
         t.bail(2i32)
     }
     t.bail(1i32)
 end t.check_all
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
     std.io.print_line("start")?
     t.check_all(9u32)
 end t.main
@@ -80,7 +80,7 @@ end t.main
 /// `std.process.exit(0)` は正常な終わりと同じ終了コードを返す。ループの後ろにあっても、前の出力は残る。
 #[test]
 fn process_exit_with_zero_after_a_loop_keeps_the_output() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics never
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
     let mut i = 0u32
     loop {
         i = i.wrapping_add(1u32)
@@ -103,7 +103,7 @@ fn core_mem_replace_and_swap_on_scalars_run_natively() {
     core.mem.replace(r, 9u32)
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut a = 1u32
     let old = t.bump(&mut a)
     core.check.eq(old, 1u32)
@@ -132,7 +132,7 @@ fn t.put(s: &mut alloc.string.String<std.alloc.System>, v: alloc.string.String<s
     core.mem.replace(s, v)
 end t.put
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut x = alloc.string.String.from_str(std.alloc.SYSTEM, "a").unwrap()
     let old = core.mem.replace(&mut x, alloc.string.String.from_str(std.alloc.SYSTEM, "b").unwrap())
     std.io.print_line(old.as_str())?
@@ -155,7 +155,7 @@ end t.main
 /// `swap` で所有物 (String・Vec) を入れ替える。
 #[test]
 fn core_mem_swap_exchanges_owned_strings_and_vecs() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.string.String.from_str(std.alloc.SYSTEM, "left").unwrap()
     let mut b = alloc.string.String.from_str(std.alloc.SYSTEM, "right").unwrap()
     core.mem.swap(&mut a, &mut b)
@@ -196,7 +196,7 @@ fn for_over_a_split_value_supports_break_and_continue() {
     n
 end t.count_words
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.count_words("a,,b,stop,c"), 2usize)
     core.check.eq(t.count_words("x,,,"), 1usize)
     std.io.print_line("split ok")?
@@ -222,7 +222,7 @@ fn for_over_a_chars_value_supports_break_and_continue() {
     n
 end t.count_chars
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.count_chars("banana"), 3u32)
     core.check.eq(t.count_chars("bzb"), 1u32)
     core.check.eq(t.count_chars("héllo"), 5u32)
@@ -248,7 +248,7 @@ fn for_over_slice_iter_of_a_parameter_supports_break_and_continue() {
     found
 end t.first_over
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(match v.push(1u32) {
         Ok(_) => 0u8
@@ -274,7 +274,7 @@ end t.main
 /// 値の `split` の受け手が式 (`text.trim()`) のとき。
 #[test]
 fn for_over_a_split_of_a_trimmed_value_runs_natively() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let text = " a,bb ,ccc "
     let mut n = 0usize
     for w in text.trim().split(",") {

@@ -23,7 +23,7 @@ fn cross_ready() -> bool {
     cfg!(all(target_arch = "x86_64", target_os = "linux"))
 }
 
-const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    Ok(())\nend t.main\n";
+const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    Ok(())\nend t.main\n";
 
 /// `ksn build --target <t> --emit obj <file>` で作った目的ファイルが Mach-O (`cf fa ed fe`) か。
 #[test]

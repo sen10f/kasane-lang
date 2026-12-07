@@ -534,7 +534,7 @@ fn fmt.leading_kw(l: &str) -> &str uses [] panics never pub
     }
 end fmt.leading_kw
 
-fn fmt.main() -> Result<(), fmt.Failure> uses [alloc, env, io.console, io.fs] panics never
+fn fmt.main() -> Result<(), fmt.Failure> uses [alloc, env.args, io.console.out, io.fs.read] panics never
     let n = std.env.arg_count()
     for k in core.iter.range(0usize, n) {
         match std.env.arg(k) {
@@ -696,7 +696,7 @@ fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failure> uses
     Ok(std.string.String.from_str(name_str)?)
 end fmt.name_of
 
-fn fmt.process(path: &str) -> Result<(), fmt.Failure> uses [alloc, io.console, io.fs] panics never pub
+fn fmt.process(path: &str) -> Result<(), fmt.Failure> uses [alloc, io.console.out, io.fs.read] panics never pub
     let mut buf = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut buf)?)

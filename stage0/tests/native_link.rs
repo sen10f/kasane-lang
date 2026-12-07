@@ -19,9 +19,9 @@ const ADD_C: &str = r#"int add3(int x) { return x + 3; }
 int ext_val(void) { return 21; }
 "#;
 
-const ADD_SRC: &str = r#"extern t.add3(x: i32) -> i32 link "add:add3"
+const ADD_SRC: &str = r#"extern t.add3(x: i32) -> i32 uses [] panics never link "add:add3"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "static archive" {
         t.add3(39i32)
     }
@@ -31,9 +31,9 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
 end t.main
 "#;
 
-const EXT_SRC: &str = r#"extern t.ext_val() -> i32 link "ext:ext_val"
+const EXT_SRC: &str = r#"extern t.ext_val() -> i32 uses [] panics never link "ext:ext_val"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "dynamic library" {
         t.ext_val()
     }
@@ -236,7 +236,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 const DEP_LIB: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[unsafe]\nnative = true\n\n[native]\ndynamic = [\"ext\"]\n\n[dependencies]\n";
 const DEP_SRC: &str = "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n";
-const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(dep.one(), 1u32)\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend app.main\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(dep.one(), 1u32)\n    core.mem.drop(std.io.print_line(\"ok\"))\n    Ok(())\nend app.main\n";
 
 struct Fx {
     w: Work,
@@ -432,7 +432,7 @@ fn t7_link_names_are_scoped_to_the_declaring_package() {
     let path = f.app.join("kasane.toml");
     let toml = fs::read_to_string(&path).unwrap().replacen("[trusted]", "[unsafe]\nmodules = [\"app\"]\n\n[trusted]", 1);
     fs::write(&path, toml).unwrap();
-    let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
+    let src = |link: &str| format!("extern app.c_abs(x: i32) -> i32 uses [] panics never link \"{}\"\n\n{}", link, APP.replace("    core.check.eq(dep.one(), 1u32)\n", "    core.check.eq(dep.one(), 1u32)\n    let v = unsafe \"app\" \"call C\" {\n        app.c_abs(-3i32)\n    }\n    core.check.eq(v, 3i32)\n"));
     write(&f.app.join("src/app.ksnl"), &src("ext:abs"));
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));

@@ -85,14 +85,14 @@ fn csvtool.cmd.append_row(out: &mut std.string.String, fields: &std.vec.Vec<std.
     Ok(())
 end csvtool.cmd.append_row
 
-fn csvtool.cmd.arg_at(index: usize) -> Result<&'static str, csvtool.error.Error> uses [env] panics never pub
+fn csvtool.cmd.arg_at(index: usize) -> Result<&'static str, csvtool.error.Error> uses [env.args] panics never pub
     match std.env.arg(index) {
         Some(s) => Ok(s)
         None => Err(error.usage())
     }
 end csvtool.cmd.arg_at
 
-fn csvtool.cmd.cols(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.cols(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let tbl = csvtool.cmd.load_table(path)?
     let h = tbl.header.as_slice()
@@ -112,7 +112,7 @@ fn csvtool.cmd.cols(start: usize) -> Result<(), csvtool.error.Error> uses [alloc
     Ok(())
 end csvtool.cmd.cols
 
-fn csvtool.cmd.count(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.count(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let tbl = csvtool.cmd.load_table(path)?
     let mut s = std.string.String.new()
@@ -121,7 +121,7 @@ fn csvtool.cmd.count(start: usize) -> Result<(), csvtool.error.Error> uses [allo
     Ok(())
 end csvtool.cmd.count
 
-fn csvtool.cmd.groupby(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.groupby(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let key_spec = csvtool.cmd.arg_at(start.wrapping_add(1usize))?
     let val_spec = csvtool.cmd.arg_at(start.wrapping_add(2usize))?
@@ -147,7 +147,7 @@ fn csvtool.cmd.grow_one(cur: usize, text: &str) -> usize uses [] panics never pu
     cur
 end csvtool.cmd.grow_one
 
-fn csvtool.cmd.head(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.head(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let n_text = csvtool.cmd.arg_at(start.wrapping_add(1usize))?
     let n = match usize.parse(n_text) {
@@ -174,7 +174,7 @@ fn csvtool.cmd.head(start: usize) -> Result<(), csvtool.error.Error> uses [alloc
     Ok(())
 end csvtool.cmd.head
 
-fn csvtool.cmd.load_table(path: &str) -> Result<csvtool.table.Table, csvtool.error.Error> uses [alloc, io.fs] panics never pub
+fn csvtool.cmd.load_table(path: &str) -> Result<csvtool.table.Table, csvtool.error.Error> uses [alloc, io.fs.read] panics never pub
     let text = csvtool.cmd.read_text(path)?
     let delim = parse.sniff_delim(path, text.as_str())
     parse.parse_text(text.as_str(), delim)
@@ -189,7 +189,7 @@ fn csvtool.cmd.pad(text: &str, width: usize) -> Result<std.string.String, alloc.
     Ok(out)
 end csvtool.cmd.pad
 
-fn csvtool.cmd.print_stats(list: &std.vec.Vec<csvtool.agg.Group>, title: &str) -> Result<(), csvtool.error.Error> uses [alloc, io.console] panics never pub
+fn csvtool.cmd.print_stats(list: &std.vec.Vec<csvtool.agg.Group>, title: &str) -> Result<(), csvtool.error.Error> uses [alloc, io.console.out] panics never pub
     let mut w = csvtool.cmd.Widths.new(title)
     let n = list.len()
     for i in core.iter.range(0usize, n) {
@@ -236,7 +236,7 @@ fn csvtool.cmd.push_col(out: &mut std.string.String, text: &str, width: usize) -
     Ok(())
 end csvtool.cmd.push_col
 
-fn csvtool.cmd.read_text(path: &str) -> Result<std.string.String, csvtool.error.Error> uses [alloc, io.fs] panics never pub
+fn csvtool.cmd.read_text(path: &str) -> Result<std.string.String, csvtool.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
@@ -246,7 +246,7 @@ fn csvtool.cmd.read_text(path: &str) -> Result<std.string.String, csvtool.error.
     Ok(text)
 end csvtool.cmd.read_text
 
-fn csvtool.cmd.resolve_cols(tbl: &csvtool.table.Table, start: usize) -> Result<std.vec.Vec<usize>, csvtool.error.Error> uses [alloc, env] panics never pub
+fn csvtool.cmd.resolve_cols(tbl: &csvtool.table.Table, start: usize) -> Result<std.vec.Vec<usize>, csvtool.error.Error> uses [alloc, env.args] panics never pub
     let mut cols = std.vec.Vec.new()
     let mut i = start.wrapping_add(1usize)
     let n = std.env.arg_count()
@@ -269,7 +269,7 @@ fn csvtool.cmd.resolve_cols(tbl: &csvtool.table.Table, start: usize) -> Result<s
     Ok(cols)
 end csvtool.cmd.resolve_cols
 
-fn csvtool.cmd.select(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.select(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let tbl = csvtool.cmd.load_table(path)?
     let cols = csvtool.cmd.resolve_cols(&tbl, start)?
@@ -353,7 +353,7 @@ fn csvtool.cmd.stat_texts(g: &csvtool.agg.Group) -> Result<std.vec.Vec<std.strin
     Ok(cells)
 end csvtool.cmd.stat_texts
 
-fn csvtool.cmd.summary(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env, io.console, io.fs] panics never pub
+fn csvtool.cmd.summary(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
     let tbl = csvtool.cmd.load_table(path)?
     let cols = csvtool.cmd.resolve_cols(&tbl, start)?
@@ -384,13 +384,13 @@ fn csvtool.cmd.summary(start: usize) -> Result<(), csvtool.error.Error> uses [al
     Ok(())
 end csvtool.cmd.summary
 
-fn csvtool.cmd.test_reset_dir() -> Result<(), csvtool.error.Error> uses [io.fs] panics never
+fn csvtool.cmd.test_reset_dir() -> Result<(), csvtool.error.Error> uses [io.fs.read, io.fs.write] panics never
     core.mem.drop(std.fs.remove_file(".csvtool-test-data/people.csv"))
     std.fs.create_dir_all(csvtool.cmd.TEST_DIR)?
     Ok(())
 end csvtool.cmd.test_reset_dir
 
-fn csvtool.cmd.test_write_sample() -> Result<(), csvtool.error.Error> uses [alloc, io.fs] panics never
+fn csvtool.cmd.test_write_sample() -> Result<(), csvtool.error.Error> uses [alloc, io.fs.write] panics never
     let text = "name,age,city\nalice,30,tokyo\nbob,25,osaka\ncarol,35,tokyo\n"
     let s = std.string.String.from_str(text)?
     std.fs.write_atomic(".csvtool-test-data/people.csv", s.as_bytes())?

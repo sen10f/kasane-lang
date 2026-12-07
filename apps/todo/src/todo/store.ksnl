@@ -24,7 +24,7 @@ type todo.store.Store pub
     sessions: std.vec.Vec<todo.model.Session>
 end todo.store.Store
 
-fn todo.store.Store.add(self: &mut todo.store.Store, title: &str, created_at: &str, owner_id: i64) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.add(self: &mut todo.store.Store, title: &str, created_at: &str, owner_id: i64) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     if title.len() > todo.store.MAX_TITLE {
         return Err(error.Error.BadRequest)
     }
@@ -74,7 +74,7 @@ fn todo.store.Store.add(self: &mut todo.store.Store, title: &str, created_at: &s
     }
 end todo.store.Store.add
 
-fn todo.store.Store.add_extra(self: &mut todo.store.Store, id: i64, updated_at: &str, tags: std.vec.Vec<std.string.String>, deadline: std.string.String, owner_id: i64) -> Result<&todo.model.TodoExtra, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.add_extra(self: &mut todo.store.Store, id: i64, updated_at: &str, tags: std.vec.Vec<std.string.String>, deadline: std.string.String, owner_id: i64) -> Result<&todo.model.TodoExtra, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = self.index_of(id)?
     {
         let e = match self.extras.get_mut(index) {
@@ -98,7 +98,7 @@ fn todo.store.Store.add_extra(self: &mut todo.store.Store, id: i64, updated_at: 
     }
 end todo.store.Store.add_extra
 
-fn todo.store.Store.add_session(self: &mut todo.store.Store, token: &str, user_id: i64, expires_at: i64) -> Result<&todo.model.Session, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.add_session(self: &mut todo.store.Store, token: &str, user_id: i64, expires_at: i64) -> Result<&todo.model.Session, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let token_copy = std.string.String.from_str(token)?
     let new_session = model.Session {
         token: token_copy
@@ -121,7 +121,7 @@ fn todo.store.Store.add_session(self: &mut todo.store.Store, token: &str, user_i
     }
 end todo.store.Store.add_session
 
-fn todo.store.Store.add_user(self: &mut todo.store.Store, username: &str, password_hash: &str, salt: &str, created_at: &str) -> Result<&todo.model.User, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.add_user(self: &mut todo.store.Store, username: &str, password_hash: &str, salt: &str, created_at: &str) -> Result<&todo.model.User, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     if self.find_user_by_username(username) is Some(_) {
         return Err(error.Error.BadRequest)
     }
@@ -162,7 +162,7 @@ fn todo.store.Store.add_user(self: &mut todo.store.Store, username: &str, passwo
     }
 end todo.store.Store.add_user
 
-fn todo.store.Store.append_history(self: &mut todo.store.Store, action: &str, todo_id: i64, user_id: i64, ts: &str) -> Result<(), todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.append_history(self: &mut todo.store.Store, action: &str, todo_id: i64, user_id: i64, ts: &str) -> Result<(), todo.error.Error> uses [alloc, io.fs.write] panics never pub
     if self.users_path.is_empty() {
         return Ok(())
     }
@@ -187,7 +187,7 @@ fn todo.store.Store.append_history(self: &mut todo.store.Store, action: &str, to
     Ok(())
 end todo.store.Store.append_history
 
-fn todo.store.Store.delete_expired_sessions(self: &mut todo.store.Store, now: i64) -> Result<usize, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.delete_expired_sessions(self: &mut todo.store.Store, now: i64) -> Result<usize, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let mut removed = 0usize
     let mut i = 0usize
     while i < self.sessions.len() {
@@ -362,7 +362,7 @@ fn todo.store.Store.list_users(self: &todo.store.Store) -> Result<std.string.Str
     Ok(out)
 end todo.store.Store.list_users
 
-fn todo.store.Store.load(path: &str, users_path: &str) -> Result<todo.store.Store, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.load(path: &str, users_path: &str) -> Result<todo.store.Store, todo.error.Error> uses [alloc, io.fs.read] panics never pub
     let mut store = todo.store.Store.new(path, users_path)?
     if std.fs.exists(path) {
         let text = todo.store.read_text(path)?
@@ -436,14 +436,14 @@ fn todo.store.Store.parse_users_into(self: &mut todo.store.Store, text: &str) ->
     Ok(())
 end todo.store.Store.parse_users_into
 
-fn todo.store.Store.remove(self: &mut todo.store.Store, id: i64) -> Result<(), todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.remove(self: &mut todo.store.Store, id: i64) -> Result<(), todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = self.index_of(id)?
     core.mem.drop(self.todos.remove(index))
     core.mem.drop(self.extras.remove(index))
     self.save()
 end todo.store.Store.remove
 
-fn todo.store.Store.remove_session(self: &mut todo.store.Store, token: &str) -> Result<(), todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.remove_session(self: &mut todo.store.Store, token: &str) -> Result<(), todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let all = self.sessions.as_slice()
     let mut found = None
     for i in core.iter.range(0usize, all.len()) {
@@ -463,7 +463,7 @@ fn todo.store.Store.remove_session(self: &mut todo.store.Store, token: &str) -> 
     }
 end todo.store.Store.remove_session
 
-fn todo.store.Store.save(self: &todo.store.Store) -> Result<(), todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.save(self: &todo.store.Store) -> Result<(), todo.error.Error> uses [alloc, io.fs.write] panics never pub
     if self.path.is_empty() {
         return Ok(())
     }
@@ -472,7 +472,7 @@ fn todo.store.Store.save(self: &todo.store.Store) -> Result<(), todo.error.Error
     Ok(())
 end todo.store.Store.save
 
-fn todo.store.Store.save_users(self: &todo.store.Store) -> Result<(), todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.save_users(self: &todo.store.Store) -> Result<(), todo.error.Error> uses [alloc, io.fs.write] panics never pub
     if self.users_path.is_empty() {
         return Ok(())
     }
@@ -537,7 +537,7 @@ fn todo.store.Store.search(self: &todo.store.Store, q: &str, page: usize, page_s
     Ok(out)
 end todo.store.Store.search
 
-fn todo.store.Store.set_done(self: &mut todo.store.Store, id: i64, done: bool) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.set_done(self: &mut todo.store.Store, id: i64, done: bool) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = self.index_of(id)?
     {
         let t = match self.todos.get_mut(index) {
@@ -588,7 +588,7 @@ fn todo.store.Store.stats(self: &todo.store.Store) -> Result<todo.store.Stats, t
     })
 end todo.store.Store.stats
 
-fn todo.store.Store.toggle(self: &mut todo.store.Store, id: i64) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.toggle(self: &mut todo.store.Store, id: i64) -> Result<&todo.model.Todo, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = self.index_of(id)?
     {
         let t = match self.todos.get_mut(index) {
@@ -609,7 +609,7 @@ fn todo.store.Store.toggle(self: &mut todo.store.Store, id: i64) -> Result<&todo
     }
 end todo.store.Store.toggle
 
-fn todo.store.Store.update_extra(self: &mut todo.store.Store, id: i64, updated_at: &str, tags: std.vec.Vec<std.string.String>, deadline: std.string.String, owner_id: i64) -> Result<&todo.model.TodoExtra, todo.error.Error> uses [alloc, io.fs] panics never pub
+fn todo.store.Store.update_extra(self: &mut todo.store.Store, id: i64, updated_at: &str, tags: std.vec.Vec<std.string.String>, deadline: std.string.String, owner_id: i64) -> Result<&todo.model.TodoExtra, todo.error.Error> uses [alloc, io.fs.write] panics never pub
     let index = self.index_of(id)?
     {
         let e = match self.extras.get_mut(index) {
@@ -633,7 +633,7 @@ fn todo.store.Store.update_extra(self: &mut todo.store.Store, id: i64, updated_a
     }
 end todo.store.Store.update_extra
 
-fn todo.store.read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs] panics never
+fn todo.store.read_text(path: &str) -> Result<std.string.String, todo.error.Error> uses [alloc, io.fs.read] panics never
     let mut data = std.vec.Vec.new()
     with mut file = std.fs.open(path)? close core.mem.drop(file.close()) {
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)

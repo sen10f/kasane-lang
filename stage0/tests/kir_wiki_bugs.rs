@@ -39,7 +39,7 @@ fn asan_run(t: &Tmp, name: &str) -> Option<Output> {
 /// 報告 1: `fill_secure` を何度も回し、そのたびに文字列リテラルを作って関数へ渡す。ASan でも報告がない。
 #[test]
 fn fill_secure_then_literal_arguments_are_intact() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, rand] panics may
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, rand] panics may
     let mut i = 0usize
     while i < 60usize {
         let n = i % 40usize + 1usize
@@ -62,7 +62,7 @@ fn fill_secure_then_literal_arguments_are_intact() {
     Ok(())
 end t.main
 
-fn t.show(s: &str) -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.show(s: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(s)?
     Ok(())
 end t.show
@@ -85,7 +85,7 @@ fn sort_on_empty_slices_does_not_crash() {
     let cases: &[(&str, &str)] = &[
         (
             "wiki_bug_sort_empty_vec",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.slice.sort(v.as_mut_slice())
     std.io.print_line(\"sorted\")?
@@ -95,7 +95,7 @@ end t.main
         ),
         (
             "wiki_bug_sort_empty_array",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     let mut a = [0u32; 0]
     core.slice.sort(&mut a)
     std.io.print_line(\"sorted\")?
@@ -105,7 +105,7 @@ end t.main
         ),
         (
             "wiki_bug_sort_truncated_and_reserved",
-            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+            "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(v.push(5u32))
     core.mem.drop(v.truncate(0usize))
@@ -122,7 +122,7 @@ end t.main
         ),
         (
             "wiki_bug_sort_empty_arg",
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
     t.srt(v.as_mut_slice())
     std.io.print_line(\"sorted\")?
@@ -149,7 +149,7 @@ fn kasane_side_vec_methods_and_trait_impls_lower_natively() {
     fn show(self: &Self) -> u32 uses [] panics never
 end t.Show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(v.push(1u8))
     let n = v.show()

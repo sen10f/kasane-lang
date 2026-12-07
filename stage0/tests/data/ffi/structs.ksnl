@@ -51,41 +51,41 @@ type t.Vec2d layout c derive [Clone, Copy]
     y: f64
 end t.Vec2d
 
-extern t.big_make(a: i64) -> t.Big link "LIB:big_make"
+extern t.big_make(a: i64) -> t.Big uses [] panics never link "LIB:big_make"
 
-extern t.big_scale(b: t.Big, k: i64) -> t.Big link "LIB:big_scale"
+extern t.big_scale(b: t.Big, k: i64) -> t.Big uses [] panics never link "LIB:big_scale"
 
-extern t.big_sum(b: t.Big) -> i64 link "LIB:big_sum"
+extern t.big_sum(b: t.Big) -> i64 uses [] panics never link "LIB:big_sum"
 
-extern t.f3_make(a: f32) -> t.F3 link "LIB:f3_make"
+extern t.f3_make(a: f32) -> t.F3 uses [] panics never link "LIB:f3_make"
 
-extern t.f3_sum(f: t.F3) -> f32 link "LIB:f3_sum"
+extern t.f3_sum(f: t.F3) -> f32 uses [] panics never link "LIB:f3_sum"
 
-extern t.mixed_make(a: i64, b: f64) -> t.Mixed link "LIB:mixed_make"
+extern t.mixed_make(a: i64, b: f64) -> t.Mixed uses [] panics never link "LIB:mixed_make"
 
-extern t.mixed_sum(m: t.Mixed) -> f64 link "LIB:mixed_sum"
+extern t.mixed_sum(m: t.Mixed) -> f64 uses [] panics never link "LIB:mixed_sum"
 
-extern t.nested_make(a: i32, b: i32, d: f64) -> t.Nested link "LIB:nested_make"
+extern t.nested_make(a: i32, b: i32, d: f64) -> t.Nested uses [] panics never link "LIB:nested_make"
 
-extern t.nested_sum(n: t.Nested) -> f64 link "LIB:nested_sum"
+extern t.nested_sum(n: t.Nested) -> f64 uses [] panics never link "LIB:nested_sum"
 
-extern t.padded_make(c: i8, s: i16, i: i32, d: f64) -> t.Padded link "LIB:padded_make"
+extern t.padded_make(c: i8, s: i16, i: i32, d: f64) -> t.Padded uses [] panics never link "LIB:padded_make"
 
-extern t.padded_sum(p: t.Padded) -> f64 link "LIB:padded_sum"
+extern t.padded_sum(p: t.Padded) -> f64 uses [] panics never link "LIB:padded_sum"
 
-extern t.small_add(a: t.Small, b: t.Small) -> t.Small link "LIB:small_add"
+extern t.small_add(a: t.Small, b: t.Small) -> t.Small uses [] panics never link "LIB:small_add"
 
-extern t.small_free(s: *mut t.Small) -> () link "LIB:small_free"
+extern t.small_free(s: *mut t.Small) -> () uses [] panics never link "LIB:small_free"
 
-extern t.small_inc(s: *mut t.Small) -> () link "LIB:small_inc"
+extern t.small_inc(s: *mut t.Small) -> () uses [] panics never link "LIB:small_inc"
 
-extern t.small_new(a: i32, b: i32) -> *mut t.Small link "LIB:small_new"
+extern t.small_new(a: i32, b: i32) -> *mut t.Small uses [] panics never link "LIB:small_new"
 
-extern t.vec2_scale(v: t.Vec2, k: f32) -> t.Vec2 link "LIB:vec2_scale"
+extern t.vec2_scale(v: t.Vec2, k: f32) -> t.Vec2 uses [] panics never link "LIB:vec2_scale"
 
-extern t.vec2d_add(a: t.Vec2d, b: t.Vec2d) -> t.Vec2d link "LIB:vec2d_add"
+extern t.vec2d_add(a: t.Vec2d, b: t.Vec2d) -> t.Vec2d uses [] panics never link "LIB:vec2d_add"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = unsafe "ffi" "small" {
         t.small_add(t.Small {
             a: 1i32

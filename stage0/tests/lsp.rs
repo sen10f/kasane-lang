@@ -907,7 +907,7 @@ fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
     a.wrapping_add(b)
 end t.add
 
-fn t.main() -> u32 uses [io.console] panics never pub
+fn t.main() -> u32 uses [io.console.out] panics never pub
     let x: u32 = t.add(1u32, 2u32)
     x.wrapping_add(3u32)
 end t.main
@@ -950,7 +950,7 @@ fn semantic_tokens_and_legend() {
     assert!(has_tok(&toks, 1, 4, 1, "parameter"), "{:?}", toks);
     assert!(has_tok(&toks, 1, 6, 12, "method"), "{:?}", toks);
     assert!(has_tok(&toks, 1, 19, 1, "parameter"), "{:?}", toks);
-    // uses [io.console]: 効果。
+    // uses [io.console.out]: 効果。
     assert!(has_tok(&toks, 4, 49 - 11, 2, "macro") || toks.iter().any(|x| x.0 == 4 && x.3 == "macro"), "{:?}", toks);
     // 局所 x、整数の接尾辞。
     assert!(has_tok(&toks, 6, 4, 1, "variable"), "{:?}", toks);
@@ -1004,7 +1004,7 @@ fn completion_receiver_effects_and_locals() {
     // `uses [` の中: 効果名。
     let r = c.call("textDocument/completion", at(&uri, 4, 31));
     let ls = labels(&r);
-    assert!(ls.contains(&"io.console".to_string()) && ls.contains(&"alloc".to_string()), "{:?}", ls);
+    assert!(ls.contains(&"io.console.out".to_string()) && ls.contains(&"alloc".to_string()), "{:?}", ls);
     // 識別子: 引数と局所。
     let r = c.call("textDocument/completion", at(&uri, 6, 4));
     let ls = labels(&r);

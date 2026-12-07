@@ -55,10 +55,33 @@ fn both(name: &str, src: &str, want: &str) {
 
 /// `both` に、`ksn run` とネイティブの実行の環境へ `envs` を足したもの。
 fn both_env(name: &str, src: &str, want: &str, envs: &[(&str, &str)]) {
+    both_env_toml(name, src, "", want, envs)
+}
+
+/// `both_env` の、kasane.toml の `[package]` の後に `mid` (`[scope]` など) を挟んだもの。
+fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &str)]) {
     let t = Tmp::new(name, src);
-    let o = Command::new(exe()).arg("run").envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
-    assert_eq!(o.status.code(), Some(0), "{name} run: {}\n{}", text(&o.stdout), text(&o.stderr));
-    assert_eq!(text(&o.stdout), want, "{name} run output");
+    if !mid.is_empty() {
+        fs::write(t.0.join("kasane.toml"), TOML.replace("
+
+[dependencies]
+", &format!("
+{}
+[dependencies]
+", mid))).unwrap();
+        // L5: 根の `[scope]` の写しの広がりは根の名前のトークンの門 (人の承認の代わりに今の差分のトークンで承認する)。
+        let d = text(&run(&["lock", "--diff"], &t.0).stdout);
+        if let Some(i) = d.find("ksn lock --accept t@") {
+            let tok = &d[i + "ksn lock --accept ".len()..i + "ksn lock --accept t@".len() + 8];
+            assert_eq!(run(&["lock", "--accept", tok], &t.0).status.code(), Some(0), "{name}: accept the root scope");
+        }
+    }
+    // VM と木走査 (木走査は allow_scope::root_table() の大域から範囲を引く)。
+    for args in [&["run"][..], &["run", "--engine=tree"][..]] {
+        let o = Command::new(exe()).args(args).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
+        assert_eq!(o.status.code(), Some(0), "{name} {args:?}: {}\n{}", text(&o.stdout), text(&o.stderr));
+        assert_eq!(text(&o.stdout), want, "{name} {args:?} output");
+    }
     let b = run(&["build", "--backend", "llvm"], &t.0);
     let bout = text(&b.stdout) + &text(&b.stderr);
     assert_eq!(b.status.code(), Some(0), "{name} build: {bout}");
@@ -76,7 +99,7 @@ fn both_env(name: &str, src: &str, want: &str, envs: &[(&str, &str)]) {
 
 #[test]
 fn echo_output_is_captured() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/echo")
     c.arg("hello")
     c.arg("world")
@@ -96,7 +119,7 @@ end t.main
 
 #[test]
 fn shell_exit_code_stderr_env_and_cwd() {
-    let src = r#"fn t.run_sh(script: &str, key: &str, value: &str, dir: &str) -> Result<(i32, usize, usize), std.io.Error> uses [alloc, process] panics never
+    let src = r#"fn t.run_sh(script: &str, key: &str, value: &str, dir: &str) -> Result<(i32, usize, usize), std.io.Error> uses [alloc, process.spawn] panics never
     let mut c = std.process.Command.new("/bin/sh")
     c.arg("-c")
     c.arg(script)
@@ -110,7 +133,7 @@ fn shell_exit_code_stderr_env_and_cwd() {
     Ok((st.code, out.len(), er.len()))
 end t.run_sh
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let (a, ao, ae) = t.run_sh("printf abc; printf xy >&2; exit 3", "KSN_A", "1", "/")?
     core.check.eq(a, 3i32)
     core.check.eq(ao, 3usize)
@@ -129,7 +152,7 @@ end t.main
 
 #[test]
 fn pipes_feed_cat_through_stdin_and_stdout() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut c = std.process.Command.new("/bin/cat")
     c.stdin_piped()
     c.stdout_piped()
@@ -178,7 +201,7 @@ end t.main
 
 #[test]
 fn wait_reports_exit_code_and_signal() {
-    let src = r#"fn t.status(script: &str) -> Result<std.process.ExitStatus, std.io.Error> uses [process] panics never
+    let src = r#"fn t.status(script: &str) -> Result<std.process.ExitStatus, std.io.Error> uses [alloc, process.spawn] panics never
     let mut c = std.process.Command.new("/bin/sh")
     c.arg("-c")
     c.arg(script)
@@ -188,7 +211,7 @@ fn wait_reports_exit_code_and_signal() {
     child.wait()
 end t.status
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let a = t.status("exit 7")?
     core.check.eq(a.code, 7i32)
     core.check.eq(a.signal, 0i32)
@@ -204,7 +227,7 @@ end t.main
 
 #[test]
 fn missing_program_is_an_error_value() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let c = std.process.Command.new("/no/such/ksn-program")
     core.mem.drop(match c.spawn() {
         Ok(child) => {
@@ -247,7 +270,7 @@ end t.main
 #[test]
 fn child_gets_only_the_base_environment_and_explicit_env() {
     // 段 2a の EF13 (細分化 4.4): 子に渡る親の環境は基本の組 (PATH・HOME など) だけ。Command.env は足し、env_clear は基本の組も消す。
-    let src = r#"fn t.say(b: bool, yes: &str, no: &str) -> Result<(), std.io.Error> uses [io.console] panics never
+    let src = r#"fn t.say(b: bool, yes: &str, no: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never
     if b {
         std.io.print_line(yes)?
     } else {
@@ -256,7 +279,7 @@ fn child_gets_only_the_base_environment_and_explicit_env() {
     Ok(())
 end t.say
 
-fn t.show(clear: bool) -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+fn t.show(clear: bool) -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut c = std.process.Command.new("/usr/bin/env")
     if clear {
         c.env_clear()
@@ -276,7 +299,7 @@ fn t.show(clear: bool) -> Result<(), std.io.Error> uses [alloc, io.console, proc
     Ok(())
 end t.show
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     t.show(false)?
     t.show(true)?
     Ok(())
@@ -286,9 +309,50 @@ end t.main
 }
 
 #[test]
+fn child_gets_the_scope_env_vars_names() {
+    // 段 2b の L2b (細分化 4.4): 根の `[scope]` の env.vars の名前と前置きの変数も子に渡る。書いていない親の変数は渡らない。
+    let src = r#"fn t.say(b: bool, yes: &str, no: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never
+    if b {
+        std.io.print_line(yes)?
+    } else {
+        std.io.print_line(no)?
+    }
+    Ok(())
+end t.say
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
+    let mut c = std.process.Command.new("/usr/bin/env")
+    let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut er = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let st = c.output(&mut out, &mut er)?
+    core.check.eq(st.code, 0i32)
+    let text = match core.str.from_utf8(out.as_slice()) {
+        Ok(s) => s
+        Err(_) => ""
+    }
+    t.say(text.contains("KSN_L2B_NAME=n"), "name", "no name")?
+    t.say(text.contains("KSN_L2B_PRE_X=p"), "prefix", "no prefix")?
+    t.say(text.contains("KSN_L2B_OTHER="), "other", "no other")?
+    t.say(text.contains("PATH="), "path", "no path")?
+    Ok(())
+end t.main
+"#;
+    let mid = "
+[scope]
+\"env.vars\" = [\"KSN_L2B_NAME\", { prefix = \"KSN_L2B_PRE_\" }]
+";
+    let envs = [("KSN_L2B_NAME", "n"), ("KSN_L2B_PRE_X", "p"), ("KSN_L2B_OTHER", "o")];
+    both_env_toml("proc_env_scope", src, mid, "name
+prefix
+no other
+path
+", &envs);
+}
+
+#[test]
 fn env_rejects_bad_keys_and_keeps_good_ones() {
     // O-07: `=` を含む鍵や空の鍵は `spawn`/`output` が `InvalidInput` で拒む (interp もネイティブも同じ)。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut er = alloc.vec.Vec.new(std.alloc.SYSTEM)
     let mut c = std.process.Command.new("/bin/echo")
@@ -323,7 +387,7 @@ end t.main
 
 #[test]
 fn inherited_stdout_reaches_the_parent_in_order() {
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console, process] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
     core.mem.drop(std.io.print_line("before"))
     let mut c = std.process.Command.new("/bin/echo")
     c.arg("child")
@@ -341,7 +405,7 @@ end t.main
 #[test]
 fn cancel_discards_a_command_and_threads_spawn_concurrently() {
     // 実スレッド (ネイティブ) と併用しても、設定表と起動が安全なこと。4 本のスレッドがそれぞれ 20 回 `/bin/echo` を起動して出力を数える。
-    let src = r#"fn t.job(n: u32) -> u64 uses [alloc, process] panics may
+    let src = r#"fn t.job(n: u32) -> u64 uses [alloc, process.spawn] panics may
     let mut sum = 0u64
     let mut i = 0u32
     while i < n {
@@ -366,7 +430,7 @@ fn cancel_discards_a_command_and_threads_spawn_concurrently() {
     sum
 end t.job
 
-fn t.spawn_job() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, process, thread] panics may
+fn t.spawn_job() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, process.spawn, thread] panics may
     match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         t.job(20u32)
     }) {
@@ -375,7 +439,7 @@ fn t.spawn_job() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, pr
     }
 end t.spawn_job
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, process, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn, state, thread] panics may
     let mut c = std.process.Command.new("/bin/echo")
     c.arg("never runs")
     c.cancel()

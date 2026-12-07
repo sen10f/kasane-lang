@@ -5531,9 +5531,16 @@ impl<'a> Checker<'a> {
             // 明示型引数 `f::<never>` で `never` に実体化されて呼ばれたときだけ `never` と同じに扱う
             // (閉包の推論で実体化される `P` は types.rs の中にあり、ここからは見えない: 残る穴)。
             let generic_p = |v: &str| d.generics.iter().any(|g| g.0 == "panics" && g.1 == v);
+            // `Fn*` 境界の panic の実引数の変数 (`F: Fn<.., EF, PF>` の `PF`) は、渡す閉包が `panics never` なら `never` に
+            // 実体化されるので、読み替えた `P$F` と同じに `never` と数える (段 2a の EF4。省略形を明示の形に移しても判定が変わらない)。
+            let fn_bound_p = |v: &str| {
+                d.generics.iter().any(|g| {
+                    g.0 == "type" && items(&g.2).iter().any(|b| matches!(b, V::L(bx) if st(&bx[0]).starts_with("core.ops.Fn")) && items(tel(b, 1)).get(3).map_or(false, |x| tag(x) == "named" && st(tel(x, 1)) == v))
+                })
+            };
             let never = match d.panics.as_deref() {
                 Some("never") => true,
-                Some(v) => (v.starts_with("P$") && generic_p(v)) || (is_panic_var(v) && generic_p(v) && self.never_inst.contains(&n)),
+                Some(v) => (v.starts_with("P$") && generic_p(v)) || (is_panic_var(v) && generic_p(v) && (self.never_inst.contains(&n) || fn_bound_p(v))),
                 None => false,
             };
             self.d = i;

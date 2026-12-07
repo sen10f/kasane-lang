@@ -854,9 +854,8 @@ fn bare_std_types(lines: Vec<String>) -> Vec<String> {
 /// 型パラメータの名前から決める (`F` → `EF`・`PF`)。省略した境界が 2 つ以上・`panics` が変数・名前がぶつかる形は触らない
 /// (検査器が E0002 で明示を求める形と、人が名前を選ぶ形)。`uses` を書いていない関数 (E4020。推論の扱いが違う) と、
 /// トレイトの impl のメソッド (`impls`。トレイト側の宣言と効果変数の数を照らすので E1122 になる) も触らない。
-/// `skip` は書き換えない関数の名前 (cli.rs の cmd_fix が E4010 の関数を渡す: 読み替えた `P$F` は E4010・E4011 で `never` と
-/// 同じに数えるが、利用者の書いた `PF` は数えないので、書き出すと再帰の `stack` の要求が黙って消える。`stack` を持つ関数も
-/// 同じ理由 (E4011 になる) で、explicit_fn_bound が触らない)。
+/// `skip` は書き換えない関数の名前。再帰の `stack` の判定 (E4010・E4011) は、読み替えた `P$F` と利用者の書いた `Fn*` 境界の
+/// `PF` を同じに `never` と数える (段 2a の EF4) ので、`stack` を持つ関数と E4010 の出る関数も書き出す。
 pub fn fn_bound_effects(text: &str, skip: &dyn Fn(&str) -> bool) -> String {
     text.split('\n')
         .map(|l| {
@@ -955,9 +954,6 @@ fn explicit_fn_bound(l: &str) -> Option<String> {
     let b = a + tail[a..].find(']')?;
     let pk = tail[b..].find(" panics ").map(|x| b + x + " panics ".len());
     match pk.map(|x| tail[x..].split_whitespace().next().unwrap_or("").to_string()).as_deref() {
-        // `stack N` を持つ再帰の関数は、読み替えた `P$F` なら `never` と同じに数えて `stack` を許すが、利用者の `PF` は
-        // 数えない (E4011 になる)。書き換えると判定が変わるので触らない。
-        Some("never") if tail[b..].contains(" stack ") => return None,
         Some("never") => {
             let x = pk.unwrap_or(0);
             tail.replace_range(x..x + "never".len(), &p);
@@ -1140,7 +1136,6 @@ mod tests {
             "fn t.id[T](v: T) -> T uses [] panics never",
             "fn t.inf[F: core.ops.Fn<(), u8>](f: F) -> u8",
             "fn t.T.m[F: core.ops.Fn<(), u8>](self: &t.T, f: F) -> u8 uses [] panics never impls t.Tr",
-            "fn t.rec[F: core.ops.Fn<(), u8>](f: F) -> u8 uses [] panics never stack 4096",
             "    fn t.indented[F: core.ops.Fn<(), u8>](f: F) -> u8 uses [] panics never",
         ] {
             assert_eq!(x(l), None, "{}", l);

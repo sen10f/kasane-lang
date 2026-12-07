@@ -144,7 +144,7 @@ fn clif_deque_program() -> String {
         "    alloc.collections.VecDeque.new(std.alloc.SYSTEM)".to_string(),
         "end t.fresh_s".to_string(),
         String::new(),
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may".to_string(),
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may".to_string(),
         "    let mut q = t.fresh()".to_string(),
         "    core.check.eq(q.is_empty(), true)".to_string(),
         "    core.check.eq(q.len(), 0usize)".to_string(),
@@ -280,7 +280,7 @@ fn the_llvm_backend_runs_vecdeque_like_the_interpreter() {
 #[test]
 fn a_split_iterator_held_in_a_variable_runs_natively() {
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let mut it = \"a,b\".split(\",\")",
         "    core.check.eq(it.next(), Some(\"a\"))",
         "    core.check.eq(it.next(), Some(\"b\"))",
@@ -404,7 +404,7 @@ fn the_llvm_backend_compiles_arrays_take_remove_conversions_and_char_methods() {
 fn clif_trunc_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let nan = core.num.f64.NAN",
         "    let inf = core.num.f64.INFINITY",
         "    let ninf = core.num.f64.NEG_INFINITY",
@@ -445,7 +445,7 @@ fn clif_trunc_program() -> String {
         "    Ok(())",
         "end t.main",
         "",
-        "fn t.show_i32(x: f64) -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.show_i32(x: f64) -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    match x.trunc_to_i32() {",
         "        Some(7i32) => std.io.print_line(\"i32 7\")",
         "        Some(2147483647i32) => std.io.print_line(\"i32 max\")",
@@ -454,7 +454,7 @@ fn clif_trunc_program() -> String {
         "    }",
         "end t.show_i32",
         "",
-        "fn t.show_u8(x: f64) -> Result<(), std.io.Error> uses [io.console] panics may",
+        "fn t.show_u8(x: f64) -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    match x.trunc_to_u8() {",
         "        Some(42u8) => std.io.print_line(\"u8 42\")",
         "        Some(200u8) => std.io.print_line(\"u8 200\")",
@@ -529,9 +529,9 @@ fn the_llvm_backend_passes_capturing_closures_to_generic_functions() {
 
 #[test]
 fn ffi_interpreter_calls_c_functions_with_integer_arguments() {
-    let src = "extern t.abs(x: i32) -> i32 link \"c:abs\"
+    let src = "extern t.abs(x: i32) -> i32 uses [] panics never link \"c:abs\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe \"libc\" \"abs of a literal\" {
         t.abs(0i32 - 7i32)
     }
@@ -609,35 +609,35 @@ int main(void) {
 
 /// ドライバと同じ入力で同じ C の関数を呼ぶ Kasane のプログラム (出力を突き合わせる)。
 #[cfg(unix)]
-const FFI_FLOAT_SRC: &str = r#"extern t.add_f(a: f32, b: f32) -> f32 link "ffitest:add_f"
+const FFI_FLOAT_SRC: &str = r#"extern t.add_f(a: f32, b: f32) -> f32 uses [] panics never link "ffitest:add_f"
 
-extern t.add_d(a: f64, b: f64) -> f64 link "ffitest:add_d"
+extern t.add_d(a: f64, b: f64) -> f64 uses [] panics never link "ffitest:add_d"
 
-extern t.mix_i(n: i32, x: f64, y: f32) -> f64 link "ffitest:mix_i"
+extern t.mix_i(n: i32, x: f64, y: f32) -> f64 uses [] panics never link "ffitest:mix_i"
 
-extern t.mix2(a: f64, b: i32, c: f32, d: f64) -> f64 link "ffitest:mix2"
+extern t.mix2(a: f64, b: i32, c: f32, d: f64) -> f64 uses [] panics never link "ffitest:mix2"
 
-extern t.six(a: f64, b: f64, c: f64, d: f64, e: f64, f: f32) -> f64 link "ffitest:six"
+extern t.six(a: f64, b: f64, c: f64, d: f64, e: f64, f: f32) -> f64 uses [] panics never link "ffitest:six"
 
-extern t.six_i(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> f64 link "ffitest:six_i"
+extern t.six_i(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> f64 uses [] panics never link "ffitest:six_i"
 
-extern t.scale_i(x: f32) -> i32 link "ffitest:scale_i"
+extern t.scale_i(x: f32) -> i32 uses [] panics never link "ffitest:scale_i"
 
-extern t.alloc_d() -> *mut f64 link "ffitest:alloc_d"
+extern t.alloc_d() -> *mut f64 uses [] panics never link "ffitest:alloc_d"
 
-extern t.store_d(pointer: *mut f64, value: f64) -> () link "ffitest:store_d"
+extern t.store_d(pointer: *mut f64, value: f64) -> () uses [] panics never link "ffitest:store_d"
 
-extern t.load_d(pointer: *const f64) -> f64 link "ffitest:load_d"
+extern t.load_d(pointer: *const f64) -> f64 uses [] panics never link "ffitest:load_d"
 
-extern t.free(pointer: *mut f64) -> () link "c:free"
+extern t.free(pointer: *mut f64) -> () uses [] panics never link "c:free"
 
-extern t.bits_f(x: f32) -> u64 link "ffitest:bits_f"
+extern t.bits_f(x: f32) -> u64 uses [] panics never link "ffitest:bits_f"
 
-extern t.bits_d(x: f64) -> u64 link "ffitest:bits_d"
+extern t.bits_d(x: f64) -> u64 uses [] panics never link "ffitest:bits_d"
 
-extern t.emit(v: u64) -> () link "ffitest:emit"
+extern t.emit(v: u64) -> () uses [] panics never link "ffitest:emit"
 
-extern t.ffi_done() -> () link "ffitest:ffi_done"
+extern t.ffi_done() -> () uses [] panics never link "ffitest:ffi_done"
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     unsafe "libc" "floats and raw pointers" {
@@ -694,13 +694,13 @@ fn ffi_interpreter_extern_calls_and_raw_pointers_work() {
 
 #[test]
 fn ffi_interpreter_returns_floats_from_libc_math() {
-    let src = r#"extern t.sqrt(x: f64) -> f64 link "m:sqrt"
+    let src = r#"extern t.sqrt(x: f64) -> f64 uses [] panics never link "m:sqrt"
 
-extern t.sqrtf(x: f32) -> f32 link "m:sqrtf"
+extern t.sqrtf(x: f32) -> f32 uses [] panics never link "m:sqrtf"
 
-extern t.fabsf(x: f32) -> f32 link "m:fabsf"
+extern t.fabsf(x: f32) -> f32 uses [] panics never link "m:fabsf"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "square root" {
         t.sqrt(9.0f64)
     }
@@ -809,7 +809,7 @@ fn owned_ok_or_frees_the_receiver_when_the_argument_returns_early() {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.round(0u32), 22u64)
     core.check.eq(t.round(1u32), 7u64)
     std.io.print_line("ok_or try ok")?
@@ -876,7 +876,7 @@ fn native_box_of_a_scalar_runs_in_the_native_build() {
         return;
     }
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    match alloc.boxed.Box.new(std.alloc.SYSTEM, 4i64) {",
         "        Ok(b) => core.check.eq(*b.as_ref(), 4i64)",
         "        Err(_e) => core.panic.panic(\"oom\")",
@@ -1043,27 +1043,27 @@ fn ffi_check_codes(name: &str, src: &str, modules: &str) -> Vec<String> {
 fn ffi_boundary_diagnostics_report_exactly_their_own_code() {
     let main = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     // E5004: 関数型 (C のコールバック) が `uses [] panics never` でない
-    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console] panics may) -> () link \"c:each\"\n\n{}", main);
+    let e = format!("extern t.each(f: fn(i32) -> i32 uses [io.console.out] panics may) -> () uses [] panics never link \"c:each\"\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5004", &e, "t"), ["E5004"]);
     // E5005: 渡した関数が `panics may`
-    let f = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
+    let f = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () uses [] panics never link \"c:each\"\n\n\
              fn t.twice(x: i32) -> i32 uses [] panics may\n    x + 1i32\nend t.twice\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    unsafe \"ffi\" \"callback\" {\n        t.each(t.twice)\n    }\n    Ok(())\nend t.main\n";
     assert_eq!(ffi_check_codes("ffi_e5005", f, "t"), ["E5005"]);
     // E5005: panic するクロージャ
-    let g = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
+    let g = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () uses [] panics never link \"c:each\"\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    unsafe \"ffi\" \"callback\" {\n        t.each(fn(x: i32) -> i32 capture [] {\n            core.panic.panic(\"boom\")\n        })\n    }\n    Ok(())\nend t.main\n";
     assert!(ffi_check_codes("ffi_e5005c", g, "t").contains(&"E5005".to_string()));
     // E5006: `layout c` のフィールドが C の型でない
     let h = format!("type t.Rec layout c\n    name: alloc.string.String<std.alloc.System>\nend t.Rec\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5006", &h, "t"), ["E5006"]);
     // E5007: `layout c` でない構造体を `extern` に渡す
-    let i = format!("type t.Pair\n    a: i32\n    b: i32\nend t.Pair\n\nextern t.take(p: t.Pair) -> () link \"c:take\"\n\n{}", main);
+    let i = format!("type t.Pair\n    a: i32\n    b: i32\nend t.Pair\n\nextern t.take(p: t.Pair) -> () uses [] panics never link \"c:take\"\n\n{}", main);
     assert_eq!(ffi_check_codes("ffi_e5007", &i, "t"), ["E5007"]);
     // 正しい形は通る (`layout c` の構造体と効果なしのコールバック)
     let ok = format!(
         "type t.Pair layout c derive [Clone, Copy]\n    a: i32\n    b: i32\nend t.Pair\n\n\
-         extern t.take(p: t.Pair, f: fn(i32) -> i32 uses [] panics never) -> () link \"c:take\"\n\n{}",
+         extern t.take(p: t.Pair, f: fn(i32) -> i32 uses [] panics never) -> () uses [] panics never link \"c:take\"\n\n{}",
         main
     );
     assert!(ffi_check_codes("ffi_ok", &ok, "t").is_empty());
@@ -1072,7 +1072,7 @@ fn ffi_boundary_diagnostics_report_exactly_their_own_code() {
 #[test]
 fn ffi_unsafe_permission_errors_are_still_enforced_with_callbacks_and_structs() {
     // E5003: `extern` の呼び出しは `unsafe` ブロックの中だけ (コールバックを渡す呼び出しでも)
-    let a = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () link \"c:each\"\n\n\
+    let a = "extern t.each(f: fn(i32) -> i32 uses [] panics never) -> () uses [] panics never link \"c:each\"\n\n\
              fn t.id(x: i32) -> i32 uses [] panics never\n    x\nend t.id\n\n\
              fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    t.each(t.id)\n    Ok(())\nend t.main\n";
     assert_eq!(ffi_check_codes("ffi_e5003", a, "t"), ["E5003"]);
@@ -1087,7 +1087,7 @@ fn ffi_unsafe_permission_errors_are_still_enforced_with_callbacks_and_structs() 
 fn launcher_works_via_symlink() {
     // 起動スクリプトがシンボリックリンク経由だと `cd: can't cd` に
     // なっていた (#C)。自分の実体をシンボリックリンクを辿って求める。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("symlink_launcher", src);
     assert_eq!(
         run(&["build"], &t.0).status.code(),
@@ -1161,27 +1161,27 @@ fn run_with_c_helpers(dir: &Path, so: &Path) -> Output {
     Command::new(exe()).arg("run").current_dir(dir).env("LD_PRELOAD", so).output().unwrap()
 }
 
-const FFI_FLOAT_SRC_M: &str = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "ksn_helpers:k_scale"
+const FFI_FLOAT_SRC_M: &str = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 uses [] panics never link "ksn_helpers:k_scale"
 
-extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
+extern t.k_half(x: f32) -> f32 uses [] panics never link "ksn_helpers:k_half"
 
-extern t.k_mix(a: i32, b: f32, c: f64, d: i64) -> f64 link "ksn_helpers:k_mix"
+extern t.k_mix(a: i32, b: f32, c: f64, d: i64) -> f64 uses [] panics never link "ksn_helpers:k_mix"
 
-extern t.k_mix_f32(a: f32, b: i32, c: f32, d: f64) -> f32 link "ksn_helpers:k_mix_f32"
+extern t.k_mix_f32(a: f32, b: i32, c: f32, d: f64) -> f32 uses [] panics never link "ksn_helpers:k_mix_f32"
 
-extern t.k_alloc_f64(n: usize) -> *mut f64 link "ksn_helpers:k_alloc_f64"
+extern t.k_alloc_f64(n: usize) -> *mut f64 uses [] panics never link "ksn_helpers:k_alloc_f64"
 
-extern t.k_alloc_f32(n: usize) -> *mut f32 link "ksn_helpers:k_alloc_f32"
+extern t.k_alloc_f32(n: usize) -> *mut f32 uses [] panics never link "ksn_helpers:k_alloc_f32"
 
-extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "ksn_helpers:k_sum_f64"
+extern t.k_sum_f64(values: *const f64, n: usize) -> f64 uses [] panics never link "ksn_helpers:k_sum_f64"
 
-extern t.k_fill_f32(values: *mut f32, n: usize, v: f32) -> () link "ksn_helpers:k_fill_f32"
+extern t.k_fill_f32(values: *mut f32, n: usize, v: f32) -> () uses [] panics never link "ksn_helpers:k_fill_f32"
 
-extern t.free_f64(pointer: *mut f64) -> () link "c:free"
+extern t.free_f64(pointer: *mut f64) -> () uses [] panics never link "c:free"
 
-extern t.free_f32(pointer: *mut f32) -> () link "c:free"
+extern t.free_f32(pointer: *mut f32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "f64 argument and result" {
         t.k_scale(1.5f64, 2i32, 0.25f64)
     }
@@ -1240,9 +1240,9 @@ fn ffi_interpreter_passes_and_returns_floats_and_reads_writes_pointers() {
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_interpreter_float_mismatch_fails_at_runtime() {
-    let src = r#"extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
+    let src = r#"extern t.k_half(x: f32) -> f32 uses [] panics never link "ksn_helpers:k_half"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let h = unsafe "libc" "f32 result" {
         t.k_half(3.0f32)
     }
@@ -1260,13 +1260,13 @@ end t.main
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_interpreter_writes_and_reads_i32_pointers_across_c() {
-    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "ksn_helpers:k_sum_i32"
+    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 uses [] panics never link "ksn_helpers:k_sum_i32"
 
-extern t.k_alloc_i32(n: usize) -> *mut i32 link "ksn_helpers:k_alloc_i32"
+extern t.k_alloc_i32(n: usize) -> *mut i32 uses [] panics never link "ksn_helpers:k_alloc_i32"
 
-extern t.free_i32(pointer: *mut i32) -> () link "c:free"
+extern t.free_i32(pointer: *mut i32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = unsafe "libc" "allocate i32 values" {
         t.k_alloc_i32(3usize)
     }
@@ -1303,7 +1303,7 @@ fn run_unsafe_pkg(name: &str, src: &str) -> (Tmp, Output) {
 #[test]
 fn ptr_more_place_pointers_alias_their_places_and_null_is_detected() {
     // from_mut / from_ref は場所を指す。書き込みは場所に届き、from_ref は後の書き込みも見る。null_mut::<T>() は is_null で null と分かる。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut x = 41i32
     let n: *mut i32 = unsafe "ptr" "make or convert a raw pointer" {
         core.ptr.null_mut::<i32>()
@@ -1397,7 +1397,7 @@ fn ptr_more_access_past_a_pinned_value_panics() {
     ];
     for (name, body) in cases {
         let src = format!(
-            "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    let mut x = 1i32\n    unsafe \"libc\" \"past end\" {{\n        {}\n    }}\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
+            "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let mut x = 1i32\n    unsafe \"libc\" \"past end\" {{\n        {}\n    }}\n    core.mem.drop(std.io.print_line(\"after\"))\n    Ok(())\nend t.main\n",
             body
         );
         let (_t, r) = run_unsafe_pkg(name, &src);
@@ -1426,13 +1426,13 @@ end t.main
 fn ptr_more_cast_reinterprets_c_memory_and_null_goes_to_c() {
     // C が確保した i32 の領域を `cast::<i32, u8>` で読み替えると、リトルエンディアンのバイト列になる。
     // `null_mut::<f64>()` は C へ 0 として渡る (C 側は n = 0 なので読まない)。
-    let src = r#"extern t.k_sum_f64(values: *const f64, n: usize) -> f64 link "ksn_helpers:k_sum_f64"
+    let src = r#"extern t.k_sum_f64(values: *const f64, n: usize) -> f64 uses [] panics never link "ksn_helpers:k_sum_f64"
 
-extern t.k_alloc_i32(n: usize) -> *mut i32 link "ksn_helpers:k_alloc_i32"
+extern t.k_alloc_i32(n: usize) -> *mut i32 uses [] panics never link "ksn_helpers:k_alloc_i32"
 
-extern t.free_i32(pointer: *mut i32) -> () link "c:free"
+extern t.free_i32(pointer: *mut i32) -> () uses [] panics never link "c:free"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = unsafe "libc" "allocate" {
         t.k_alloc_i32(1usize)
     }
@@ -1465,9 +1465,9 @@ end t.main
 #[cfg(target_os = "linux")]
 fn ptr_more_place_pointer_is_passed_to_c_as_a_pinned_copy() {
     // `from_mut` の結果 (C に見せる写しを指すポインタ) は、そのまま extern に渡せる (3.8: 呼び出しの前後で元の値と同期する)。
-    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 link "ksn_helpers:k_sum_i32"
+    let src = r#"extern t.k_sum_i32(values: *const i32, n: usize) -> i32 uses [] panics never link "ksn_helpers:k_sum_i32"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut x = 5i32
     unsafe "libc" "place to C" {
         core.check.eq(t.k_sum_i32(core.ptr.as_const(core.ptr.from_mut(&mut x)), 1usize), 5i32)
@@ -1504,17 +1504,17 @@ double k_va_sum(int32_t n, ...) {
 #[cfg(target_os = "linux")]
 fn ffi_variadic_c_functions_receive_float_arguments() {
     // `snprintf` (可変長) に f64 を渡すと、呼び出し側が `%al` を設定しないと値が 0 になる。
-    let src = r#"extern t.free_u8(pointer: *mut u8) -> () link "c:free"
+    let src = r#"extern t.free_u8(pointer: *mut u8) -> () uses [] panics never link "c:free"
 
-extern t.k_fmt_f1() -> *const u8 link "ksn_helpers:k_fmt_f1"
+extern t.k_fmt_f1() -> *const u8 uses [] panics never link "ksn_helpers:k_fmt_f1"
 
-extern t.k_va_sum(n: i32, x: f64, y: f64) -> f64 link "ksn_helpers:k_va_sum"
+extern t.k_va_sum(n: i32, x: f64, y: f64) -> f64 uses [] panics never link "ksn_helpers:k_va_sum"
 
-extern t.malloc(n: usize) -> *mut u8 link "c:malloc"
+extern t.malloc(n: usize) -> *mut u8 uses [] panics never link "c:malloc"
 
-extern t.snprintf(buf: *mut u8, n: usize, fmt: *const u8, x: f64) -> i32 link "c:snprintf"
+extern t.snprintf(buf: *mut u8, n: usize, fmt: *const u8, x: f64) -> i32 uses [] panics never link "c:snprintf"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let buf = unsafe "libc" "allocate the output buffer" {
         t.malloc(64usize)
     }
@@ -1639,9 +1639,9 @@ end t.main
 #[cfg(target_os = "linux")]
 fn ffi_integer_argument_for_float_parameter_is_e2023() {
     // 整数の値を f32 / f64 の引数に渡すのは型が合わないので、黙って変換せず E2023 で止まる。
-    let src = r#"extern t.k_half(x: f32) -> f32 link "ksn_helpers:k_half"
+    let src = r#"extern t.k_half(x: f32) -> f32 uses [] panics never link "ksn_helpers:k_half"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let h = unsafe "libc" "integer for f32" {
         t.k_half(3i32)
     }
@@ -1660,9 +1660,9 @@ end t.main
 #[test]
 #[cfg(target_os = "linux")]
 fn ffi_integer_argument_for_f64_parameter_is_e2023() {
-    let src = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 link "ksn_helpers:k_scale"
+    let src = r#"extern t.k_scale(x: f64, n: i32, y: f64) -> f64 uses [] panics never link "ksn_helpers:k_scale"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "libc" "integer for f64" {
         t.k_scale(1i32, 2i32, 0.25f64)
     }
@@ -1947,9 +1947,9 @@ end t.main
 #[test]
 fn raw_ptr_extern_mut_parameter_rejects_a_const_pointer() {
     // extern 宣言の `*mut u8` 引数へ `*const u8` (from_ref) を渡すと E2023。
-    let src = "extern t.free(pointer: *mut u8) -> () link \"c:free\"
+    let src = "extern t.free(pointer: *mut u8) -> () uses [] panics never link \"c:free\"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let b: u8 = 1u8
     unsafe \"libc\" \"free a const pointer\" {
         t.free(core.ptr.from_ref(&b))
@@ -2078,27 +2078,27 @@ type t.Small layout c pub
     c: i16
 end t.Small
 
-extern t.k_big_make(a: i64) -> t.Big3 link "ksn_helpers:k_big_make"
+extern t.k_big_make(a: i64) -> t.Big3 uses [] panics never link "ksn_helpers:k_big_make"
 
-extern t.k_big_sum(p: t.Big3, n: i64) -> i64 link "ksn_helpers:k_big_sum"
+extern t.k_big_sum(p: t.Big3, n: i64) -> i64 uses [] panics never link "ksn_helpers:k_big_sum"
 
-extern t.k_dbl_scale(p: t.Dbl2, s: f64) -> t.Dbl2 link "ksn_helpers:k_dbl_scale"
+extern t.k_dbl_scale(p: t.Dbl2, s: f64) -> t.Dbl2 uses [] panics never link "ksn_helpers:k_dbl_scale"
 
-extern t.k_eight_add(p: t.Eight, k: i32) -> t.Eight link "ksn_helpers:k_eight_add"
+extern t.k_eight_add(p: t.Eight, k: i32) -> t.Eight uses [] panics never link "ksn_helpers:k_eight_add"
 
-extern t.k_flt_twice(p: t.Flt2) -> t.Flt2 link "ksn_helpers:k_flt_twice"
+extern t.k_flt_twice(p: t.Flt2) -> t.Flt2 uses [] panics never link "ksn_helpers:k_flt_twice"
 
-extern t.k_mixed_bump(p: t.Mixed, n: i64) -> t.Mixed link "ksn_helpers:k_mixed_bump"
+extern t.k_mixed_bump(p: t.Mixed, n: i64) -> t.Mixed uses [] panics never link "ksn_helpers:k_mixed_bump"
 
-extern t.k_mixed_rev_bump(p: t.MixedRev) -> t.MixedRev link "ksn_helpers:k_mixed_rev_bump"
+extern t.k_mixed_rev_bump(p: t.MixedRev) -> t.MixedRev uses [] panics never link "ksn_helpers:k_mixed_rev_bump"
 
-extern t.k_seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, p: t.Big3, z: i64) -> i64 link "ksn_helpers:k_seven"
+extern t.k_seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, p: t.Big3, z: i64) -> i64 uses [] panics never link "ksn_helpers:k_seven"
 
-extern t.k_small_bump(p: t.Small) -> t.Small link "ksn_helpers:k_small_bump"
+extern t.k_small_bump(p: t.Small) -> t.Small uses [] panics never link "ksn_helpers:k_small_bump"
 
-extern t.k_sum_then(a: f64, p: t.Dbl2, b: f64) -> f64 link "ksn_helpers:k_sum_then"
+extern t.k_sum_then(a: f64, p: t.Dbl2, b: f64) -> f64 uses [] panics never link "ksn_helpers:k_sum_then"
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let e = unsafe "libc" "eight" {
         t.k_eight_add(t.Eight { a: 1i32, b: 2i32 }, 10i32)
     }
@@ -2223,7 +2223,7 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
     for w in ["i8", "i16", "i32", "i64", "i128"] {
         let src = format!(
             "fn t.rem(a: {w}, b: {w}) -> {w} uses [] panics may\n    a % b\nend t.rem\n\n\
-             fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    \
+             fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    \
              core.mem.drop(t.rem(core.num.{w}.MIN, -1{w}))\n    Ok(())\nend t.main\n",
             w = w
         );
@@ -2284,7 +2284,7 @@ fn t.dbl(a: u8) -> u8 uses [] panics never
     z.wrapping_add(z)
 end t.dbl
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 {}    Ok(())
 end t.main
 
@@ -2375,7 +2375,7 @@ fn llvm_build_owned_strings_rings_and_moves_match_run() {
     // `String.push_str` / `push(char)`、`&mut self` の構造体のフィールドの Vec (`get` / `get_mut`)、分解、フィールドからの移動、
     // `Vec<String>` を含む `main` が、`ksn run` と同じ表示・終了コードで LLVM から作れる (設計_KIR.md 13.7)。
     let body = "    core.check.eq(t.str_build(50usize), 100usize)\n    core.check.eq(t.str_chars(), 2031u32)\n    core.check.eq(t.ring_run(3usize), 528u32)\n    core.check.eq(t.pair_run(2u32), 13usize)\n    core.check.eq(t.destruct_struct(4u32), 7usize)\n    core.check.eq(t.field_move_reassign(4u32), 6usize)\n    core.check.eq(t.vs_run(5u32), 20usize)\n    core.check.eq(t.names_push(4u32), 4usize)\n    core.check.eq(t.mode_run(), 2u32)\n    core.mem.drop(std.io.print_line(\"owned ok\"))\n";
-    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may\n{}    Ok(())\nend t.main\n", body);
+    let main = format!("fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n{}    Ok(())\nend t.main\n", body);
     let t = Tmp::new("llvm_build_owned", &format!("{}{}", KIR_OWN2_FNS, main));
     if let Some((r, n)) = llvm_build_and_run(&t) {
         assert_eq!(text(&r.stdout), "owned ok\n");
@@ -2386,7 +2386,7 @@ fn llvm_build_owned_strings_rings_and_moves_match_run() {
 #[test]
 fn llvm_build_main_err_prints_debug_and_exits_1() {
     // `Err(e)` は stderr に `Error: <Debug>` と改行、終了コード 1 (木走査と同じ)。std.io.Error の Debug も同じ。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     std.io.print_line(\"before\")?
     let e = std.io.Error { kind: std.io.ErrorKind.BrokenPipe, code: 32i32 }
     Err(e)
@@ -2459,7 +2459,7 @@ fn llvm_build_panic_keeps_the_panic_exit_code_and_message() {
     x + 200u8
 end t.bump
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     std.io.print_line(\"start\")?
     let y = t.bump(100u8)
     match y {
@@ -2500,7 +2500,7 @@ fn t.call(x: Option<i128>) -> u32 uses [] panics never
     }
 end t.call
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.call(None), 3u32)
     std.io.print_line(\"x\")
 end t.main
@@ -2568,7 +2568,7 @@ fn struct_value_order_is_declaration_order() {
     b: u8
 end t.P
 
-fn t.main() -> () uses [alloc, io.console] panics may
+fn t.main() -> () uses [alloc, io.console.out] panics may
     let x = t.P { b: 1u8, a: 2u8 }
     let y = t.P { a: 2u8, b: 1u8 }
     core.check.eq(x == y, true)
@@ -2638,10 +2638,12 @@ fn final_review_opt_folds_saturating_like_the_reference() {
 fn elided_fn_effects_carry_the_closure_effect_to_the_caller() {
     let leak = "        core.mem.drop(std.io.print_line(\"x\"))\n        7";
     let t = Tmp::new("elide_leak", &elide_main("", "never", leak));
+    run_with_env(&["fix"], &t.0, &[("KSN_FIX_ONLY", "E4036")]); // 省略形は E4036 (EF4)。fix は明示の形に書き出すだけ (E4001 は直さない)。
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
     assert!(text(&o.stderr).contains("E4001") || text(&o.stdout).contains("E4001"), "{}{}", text(&o.stdout), text(&o.stderr));
-    let t = Tmp::new("elide_ok", &elide_main("io.console", "never", leak));
+    let t = Tmp::new("elide_ok", &elide_main("io.console.out", "never", leak));
+    run(&["fix"], &t.0); // 省略形は E4036 (EF4)。fix が明示の形に書き出す。
     for args in [&["check"][..], &["run"][..], &["fmt", "--check"][..]] {
         let o = run(args, &t.0);
         assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", args, text(&o.stdout), text(&o.stderr));
@@ -2688,7 +2690,7 @@ fn linear_ok_programs_build_native_and_match_run() {
 #[test]
 fn huge_alloc_requests_are_err_not_wrapped() {
     let src = [
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "    core.mem.drop(v.push(1u64))",
         "    match v.reserve(2305843009213693952usize) {",
@@ -2716,7 +2718,7 @@ fn huge_alloc_requests_are_err_not_wrapped() {
 /// 長い形 `core.num.<T>.try_from_<S>(..)` / `from_<S>(..)` は、短い形と同じに KIR へ下ろせ、ネイティブの出力が `ksn run` と一致する。
 #[test]
 fn long_form_num_conversions_lower_to_kir_and_match_the_interpreter() {
-    let src = r#"fn t.main() -> () uses [io.console] panics may
+    let src = r#"fn t.main() -> () uses [io.console.out] panics may
     let a = core.num.u32.try_from_u64(5u64)
     let b = core.num.u64.from_u32(7u32)
     let c = 4000000000u32.wrapping_add(300000000u32)

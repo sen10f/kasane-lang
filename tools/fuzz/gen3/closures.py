@@ -9,7 +9,8 @@
 - 命名規約があるので、関数は t.<uid>_x、型は t.<Uid>X (UpperCamelCase)、static は t.<UID>_X とする。
 - 手書きの Drop があるパッケージは KIR でしか走らない (木走査の参照も KIR になる) ので、
   ブロック・if・match の値になるクロージャ (VM に下ろせない) とは同じ断片に入れない。
-- Drop は効果を持てないので、static の AtomicU64 に履歴 (log * 10 + id) を書き、main で表示する。
+- Drop は `uses [] panics never` で固定 (static の Atomic の state も使えない) なので、値に持たせた生のポインタ
+  (main の局所を指す fuzz3 の drop_lg) に履歴 (log * 10 + id) を unsafe で書き、main で表示する。
 """
 
 OPS = ["wrapping_add", "wrapping_mul", "wrapping_sub", "rotate_left_n", "xor", "max", "min"]
@@ -76,7 +77,7 @@ class G:
     # ---- 定義 ----
     def d_show(self):
         self.defs["show"] = (
-            "fn t.%s_show(tag: &str, v: u64) -> Result<(), std.io.Error> uses [alloc, io.console] panics never\n"
+            "fn t.%s_show(tag: &str, v: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n"
             "    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n"
             "    core.mem.drop(s.push_str(tag))\n"
             '    core.mem.drop(s.push_str("="))\n'
@@ -89,18 +90,26 @@ class G:
             return
         u, T, S = self.u, self.T, self.S
         self.defs["drop"] = (
-            "static t.%s_LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)\n\n"
-            "type t.%sDr\n    id: u64\nend t.%sDr\n\n"
-            "impl core.ops.Drop for t.%sDr\n"
-            "fn t.%sDr.drop(self: &mut t.%sDr) -> () uses [] panics never impls core.ops.Drop\n"
-            "    let old = t.%s_LOG.load(core.sync.Ordering.SeqCst)\n"
-            "    t.%s_LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)\n"
-            "end t.%sDr.drop" % (S, T, T, T, T, T, S, S, T))
+            "type t.{T}Dr\n    id: u64\n    log: *mut u64\nend t.{T}Dr\n\n"
+            "fn t.{u}_note(log: *mut u64, id: u64) -> () uses [] panics never\n"
+            "    unsafe \"drop\" \"append to the drop log owned by main\" {{\n"
+            "        let old = core.ptr.read(core.ptr.as_const(log))\n"
+            "        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))\n"
+            "    }}\nend t.{u}_note\n\n"
+            "fn t.{u}_read(log: *mut u64, reset: bool) -> u64 uses [] panics never\n"
+            "    unsafe \"drop\" \"read the drop log owned by main\" {{\n"
+            "        let v = core.ptr.read(core.ptr.as_const(log))\n"
+            "        if reset {{\n            core.ptr.write(log, 0u64)\n        }}\n        v\n"
+            "    }}\nend t.{u}_read\n\n"
+            "impl core.ops.Drop for t.{T}Dr\n"
+            "fn t.{T}Dr.drop(self: &mut t.{T}Dr) -> () uses [] panics never impls core.ops.Drop\n"
+            "    t.{u}_note(self.log, self.id)\n"
+            "end t.{T}Dr.drop".format(T=T, u=u))
         self.drop = True
 
     def log(self, tag):
         # 履歴を表示して空にする (どの区間で落ちたかが分かる)
-        self.emit(self.show(tag, "t.%s_LOG.swap(0u64, core.sync.Ordering.SeqCst)" % self.S))
+        self.emit(self.show(tag, "t.%s_read(drop_lg, true)" % self.u))
 
     def d_pt(self):
         self.defs.setdefault("pt", "type t.%sPt derive [Clone, Copy]\n    a: u64\n    b: u64\nend t.%sPt" % (self.T, self.T))
@@ -368,7 +377,7 @@ class G:
         ids = list(range(1, 10))
         self.r.shuffle(ids)
         k = self.r.randint(0, 3)
-        mk = lambda d, i: ["let %s = t.%sDr {" % (d, self.T), "    id: %du64" % i, "}"]
+        mk = lambda d, i: ["let %s = t.%sDr {" % (d, self.T), "    id: %du64" % i, "    log: drop_lg", "}"]
         d1, c1 = self.fresh("d"), self.fresh("c")
         if k == 0:
             # ブロックの終わりで落ちる (宣言の逆順)。片方は呼んで消費する
@@ -383,7 +392,7 @@ class G:
                 calls.append("    %s()" % c2)
             self.r.shuffle(calls)
             self.emit(*calls)
-            self.emit("    " + self.show("in", "t.%s_LOG.load(core.sync.Ordering.SeqCst)" % self.S))
+            self.emit("    " + self.show("in", "t.%s_read(drop_lg, false)" % self.u))
             self.emit("}")
             self.log("blk")
         elif k == 1:
@@ -416,7 +425,7 @@ class G:
             v = self.fresh("v")
             self.emit("{", "    let mut %s = std.vec.Vec.new()" % v)
             for i in ids[:self.r.randint(1, 3)]:
-                self.emit("    core.mem.drop(%s.push(t.%sDr {" % (v, self.T), "        id: %du64" % i, "    }))")
+                self.emit("    core.mem.drop(%s.push(t.%sDr {" % (v, self.T), "        id: %du64" % i, "        log: drop_lg", "    }))")
             self.emit("    let %s = fn() -> u64 capture [move %s] {" % (c1, v),
                       "        u64.from_usize(%s.len())" % v, "    }")
             self.emit("    " + self.show(c1, "%s()" % c1))
@@ -438,7 +447,7 @@ class G:
         for _ in range(self.r.randint(1 if self.nokir else 2, 4)):
             self.r.choice(pool)()
         defs = sorted(self.defs.items(), key=lambda kv: (kv[0] != "drop", kv[0] != "pt", kv[0]))
-        return {"defs": "\n\n".join(d for _, d in defs), "body": self.body, "unsafe": False}
+        return {"defs": "\n\n".join(d for _, d in defs), "body": self.body, "unsafe": self.drop, "droplog": self.drop}
 
 
 def gen(rng, uid):

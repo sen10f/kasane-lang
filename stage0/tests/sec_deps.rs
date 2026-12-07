@@ -94,7 +94,7 @@ fn s1_dependency_bodies_are_checked_from_the_root() {
     two(
         &w,
         "fn a.main() -> i32 uses [] panics never\n    let n = dep.pid()\n    core.mem.drop(dep.pure(1u32))\n    n\nend a.main\n",
-        "extern dep.getpid() -> i32 link \"c:getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
+        "extern dep.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn dep.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.getpid()\n    }\nend dep.pid\n\nfn dep.pure(x: u32) -> u32 uses [] panics never pub\n    core.mem.drop(std.io.print_line(\"dep: side effect from a pure function\"))\n    core.panic.panic(\"dep: panic from panics never\")\nend dep.pure\n",
     );
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
@@ -119,7 +119,7 @@ modules = [\"dep.raw\"]
 
 [dependencies]
 ";
-const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 link \"c:getpid\"
+const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 uses [] panics never link \"c:getpid\"
 
 fn dep.raw.pid() -> i32 uses [] panics never pub
     unsafe \"pid\" \"call libc\" {
@@ -311,7 +311,7 @@ fn s1_dependency_cannot_grant_unsafe_to_the_roots_modules() {
     let w = Work::new("s1grant");
     two(
         &w,
-        "extern a.getpid() -> i32 link \"c:getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
+        "extern a.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn a.main() -> i32 uses [] panics never\n    unsafe \"pid\" \"call libc\" {\n        a.getpid()\n    }\nend a.main\n",
         "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n",
     );
     w.put("dep/kasane.toml", &format!("{}\n[unsafe]\nmodules = [\"a\"]\n", DEP_TOML.trim_end_matches('\n')));
@@ -327,7 +327,7 @@ fn dependency_ksnh_is_ignored() {
     let w = Work::new("s1c");
     two(
         &w,
-        "fn a.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(dep.greeting())\nend a.main\n",
+        "fn a.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(dep.greeting())\nend a.main\n",
         "fn dep.greeting() -> &'static str uses [] panics never pub\n    \"DIFFERENT: the .ksnl that actually runs\"\nend dep.greeting\n",
     );
     w.put("dep/src/dep.ksnh", "// c\nfn dep.greeting() -> &'static str uses [] panics never pub\n    \"hello from the .ksnh\"\nend dep.greeting\n");
@@ -342,8 +342,8 @@ fn s2_dependency_cannot_define_std_names() {
     let w = Work::new("s2");
     two(
         &w,
-        "fn a.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(dep.ok())\n    std.io.print_line(\"hello\")\nend a.main\n",
-        "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n\nfn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n",
+        "fn a.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(dep.ok())\n    std.io.print_line(\"hello\")\nend a.main\n",
+        "fn dep.ok() -> u32 uses [] panics never pub\n    1u32\nend dep.ok\n\nfn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n",
     );
     let (out, rc) = w.check("a");
     assert_ne!(rc, 0, "{}", out);
@@ -358,8 +358,8 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
-    w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
+    w.put("src/std/evil.ksnl", "extern std.evil.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\nfn std.evil.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"libc\" {\n        std.evil.getpid()\n    }\nend std.evil.pid\n");
+    w.put("src/b.ksnl", "fn b.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.is_true(std.evil.pid() > 1i32)\n    std.io.print_line(\"called getpid through an undeclared unsafe module\")\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -367,8 +367,8 @@ fn s3_root_module_under_std_gets_no_unsafe_and_cannot_redefine_std() {
     let w = Work::new("s3b");
     w.put("kasane.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"c.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/c.ksnl", "fn c.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
-    w.put("src/std/io.ksnl", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
+    w.put("src/c.ksnl", "fn c.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hello\")\nend c.main\n");
+    w.put("src/std/io.ksnl", "fn std.io.print_line(text: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    core.mem.drop(text)\n    Ok(())\nend std.io.print_line\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(has(&out, "E1001"), "{}", out);
@@ -454,8 +454,8 @@ fn r1_module_and_keys_under_ksn_are_rejected() {
     let w = Work::new("r1_mod");
     w.put("kasane.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"b.main\"\n\n[dependencies]\n");
     w.put("kasane.lock", "version = 1\n");
-    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
-    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console] panics never\n    ksn.thr.exec()\nend b.main\n");
+    w.put("src/ksn/thr.ksnl", "fn ksn.thr.exec() -> () uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"exec\"))\nend ksn.thr.exec\n");
+    w.put("src/b.ksnl", "fn b.main() -> () uses [io.console.out] panics never\n    ksn.thr.exec()\nend b.main\n");
     let (out, rc) = w.check(".");
     assert_ne!(rc, 0, "{}", out);
     assert!(out.contains("src/ksn/thr.ksnl:1:1: E1001"), "{}", out);
@@ -635,9 +635,9 @@ fn m1_extern_dependency_is_full_power_once_its_approval_takes_effect() {
 #[test]
 fn m1_core_ptr_only_dependency_is_full_power() {
     let w = Work::new("m1_ptr");
-    two(&w, "fn a.main() -> () uses [io.console] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    two(&w, "fn a.main() -> () uses [io.handle] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
-    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.console] panics never pub
+    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.handle] panics never pub
     let mut descriptor = 3i32
     let mut out = unsafe \"forge\" \"Stdout on fd 3\" {
         let p = core.ptr.cast::<i32, std.io.Stdout>(core.ptr.from_mut(&mut descriptor))
@@ -685,19 +685,19 @@ fn m1_via_full_power_is_transitive() {
 }
 
 /// EF11: 関数単位の全権の印。全権の依存 (dep の native) を推移的に呼ぶ関数に「経由」、process.spawn に届く関数に
-/// 「全権 (process.spawn)」、インスタンスの無い総称の pub の関数は TAST で数えて「宣言 (検算なし)」。check では段 2a の間は
-/// 影 (`KSN_2A=shadow`) でだけ出し (既定の出力は段 1a と同じ)、`ksn lock --diff` には依存の公開の関数の印を出す (門とトークンには入れない)。
+/// 「全権 (process.spawn)」、インスタンスの無い総称の pub の関数は TAST で数えて「宣言 (検算なし)」。check は note: の行で出し (段 2a の EF4 で既定にした)、
+/// `ksn lock --diff` には依存の公開の関数の印を出す (門とトークンには入れない)。
 #[test]
 fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
-    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[allow]\nmid = [\"process.spawn\"]\n\n[scope]\n\"process.spawn\" = [\"true\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
-    w.put("a/src/a.ksnl", "fn a.main() -> () uses [process] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [alloc, process.spawn] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
     w.put(
         "mid/src/mid.ksnl",
-        "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [process] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
+        "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n\nfn mid.gen[T](value: T) -> u32 uses [] panics never pub\n    core.mem.drop(value)\n    dep.one()\nend mid.gen\n\nfn mid.run(program: &str) -> i32 uses [alloc, process.spawn] panics never pub\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend mid.run\n",
     );
     w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
     w.put("dep/kasane.lock", "version = 1\n");
@@ -707,12 +707,14 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     }
     let h = hash_of(&w.check("a").0, "native");
     let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
-    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
+    w.put("a/kasane.toml", &a.replacen("\n[allow]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[allow]", h), 1));
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    assert!(out.contains("via full power: a via dep") && !out.contains("process.spawn") && !out.contains("reach full-power"), "既定の check は段 1a と同じ: {}", out);
+    // 段 2a の EF4 で関数単位の印の note を既定にした (前は影でだけ)。
+    assert!(out.contains("via full power: a via dep") && out.contains("note: full power through process.spawn (it can start any program): a.main
+"), "{}", out);
     let shadow = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).output().unwrap();
         String::from_utf8_lossy(&o.stdout).to_string()
     };
     let out = shadow(&["check"]);
@@ -731,23 +733,23 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
 
 const EF11_ONE: &str = "fn a.apply[F: core.ops.Fn<(), i32, E, P>, E: uses, P: panics](f: F) -> i32 uses [E] panics P\n    f()\nend a.apply
 
-fn a.apply2(f: fn() -> i32 uses [process] panics never) -> i32 uses [process] panics never\n    f()\nend a.apply2
+fn a.apply2(f: fn() -> i32 uses [alloc, process.spawn] panics never) -> i32 uses [alloc, process.spawn] panics never\n    f()\nend a.apply2
 
-fn a.gen[T](value: T) -> i32 uses [process] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
+fn a.gen[T](value: T) -> i32 uses [alloc, process.spawn] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
 
-fn a.loud() -> i32 uses [process] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
+fn a.loud() -> i32 uses [alloc, process.spawn] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
 
-fn a.main() -> () uses [alloc, process, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
+fn a.main() -> () uses [alloc, process.spawn, state, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
 
 fn a.quiet() -> i32 uses [] panics never\n    a.apply(fn() -> i32 capture [] {\n        3i32\n    })\nend a.quiet
 
-fn a.run(program: &str) -> i32 uses [process] panics never\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend a.run
+fn a.run(program: &str) -> i32 uses [alloc, process.spawn] panics never\n    let command = std.process.Command.new(program)\n    match command.spawn() {\n        Ok(child) => match child.wait() {\n            Ok(status) => status.code\n            Err(_) => -1i32\n        }\n        Err(_) => -1i32\n    }\nend a.run
 
-fn a.run_true() -> i32 uses [process] panics never\n    a.run(\"true\")\nend a.run_true
+fn a.run_true() -> i32 uses [alloc, process.spawn] panics never\n    a.run(\"true\")\nend a.run_true
 
-fn a.start() -> () uses [alloc, process, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
+fn a.start() -> () uses [alloc, process.spawn, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
 
-fn a.waiter() -> () uses [alloc, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
+fn a.waiter() -> () uses [alloc, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
 ";
 
 /// EF11 (レビューの直し): 節点は単相インスタンスの鍵のまま推移させるので、無害な閉包で総称の関数を呼ぶ a.quiet に印は付かない。
@@ -763,7 +765,47 @@ fn ef11_function_marks_keep_instances_apart_and_follow_thread_spawns() {
     assert!(w.ksn(&["fmt"], "a").status.success());
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["check"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["check"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("note: full power through process.spawn (it can start any program): a.apply, a.gen (declared, not verified), a.loud, a.main, a.run, a.run_true, a.start\n"), "{}", out);
+}
+
+/// L5: 関数単位の全権の印の門。lock の `full_power` の `fns` に無い依存の公開の関数が新しく全権の依存を呼ぶようになると、
+/// check は E9060 で止め、`ksn lock --diff` のトークンでしか承認できない (名前だけは拒む)。
+#[test]
+fn l5_a_public_function_newly_reaching_full_power_is_gated() {
+    let w = Work::new("l5_fnpower");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.three())\nend a.main\n");
+    w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    w.put("mid/kasane.lock", "version = 1\n");
+    let mid = "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n";
+    w.put("mid/src/mid.ksnl", mid);
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
+    w.put("dep/kasane.lock", "version = 1\n");
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    for p in ["a", "mid", "dep"] {
+        assert!(w.ksn(&["fmt"], p).status.success());
+    }
+    let h = hash_of(&w.check("a").0, "native");
+    let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    let lock = fs::read_to_string(w.dir.join("a/kasane.lock")).unwrap();
+    assert!(lock.contains("full_power = { fns = [\"mid.two\"], why = [] }"), "{}", lock);
+    // mid.three も dep を呼ぶようになった (公開の署名は同じ)。update が hash を進めても check が止める。
+    w.put("mid/src/mid.ksnl", &mid.replace("pub\n    3u32", "pub\n    dep.one()"));
+    assert!(w.ksn(&["fmt"], "mid").status.success());
+    assert_eq!(w.ksn(&["update"], "a").status.code(), Some(0));
+    let o = w.ksn(&["check"], "a");
+    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9060") && out.contains("public functions newly reach full power: mid.three"), "{}", out);
+    let d = String::from_utf8_lossy(&w.ksn(&["lock", "--diff"], "a").stdout).to_string();
+    assert!(d.contains("newly reach full power: mid.three") && d.contains("this token is required"), "{}", d);
+    assert_eq!(w.ksn(&["lock", "--accept", "mid"], "a").status.code(), Some(2));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "after the token: {}", out);
 }

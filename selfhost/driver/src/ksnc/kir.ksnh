@@ -8,7 +8,7 @@ type ksnc.kir.Kir pub
 end ksnc.kir.Kir
 
 // 入口 `entry` (FQN) から届く関数を下ろす。パッケージの読み込みは selfhost/types の env (resolve と同じ読み込み)。
-fn ksnc.kir.lower(dir: &str, std_dir: &str, entry: &str) -> Result<ksnc.kir.Kir, ksnc.Failure> uses [alloc, io.fs] panics may pub
+fn ksnc.kir.lower(dir: &str, std_dir: &str, entry: &str) -> Result<ksnc.kir.Kir, ksnc.Failure> uses [alloc, io.fs.read] panics may pub
     // lower.main と同じ手順: 型検査の出力 (env・arena・検査文脈) から下ろしの文脈を作る。
     let tout = types.export.run(dir, std_dir)?
     let env = tout.env

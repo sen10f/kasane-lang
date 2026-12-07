@@ -132,6 +132,13 @@ impl Interp {
                     c.env(k, v);
                 }
             }
+            // 根の `[scope]` の env.vars の名前と前置きの変数も渡す (段 2b の L2b)。
+            let scope = crate::allow_scope::env_names(&crate::allow_scope::root_table());
+            for (k, v) in std::env::vars_os() {
+                if k.to_str().is_some_and(|k| crate::allow_scope::env_in_scope(&scope, k)) {
+                    c.env(k, v);
+                }
+            }
         }
         for (k, v) in &spec.env {
             match v {

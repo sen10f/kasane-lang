@@ -24,7 +24,7 @@ fn t.f3(x: u64) -> u64 uses [] panics never
     x.wrapping_add(1u64)
 end t.f3
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = t.f1(1u64)
     core.check.eq(a, 11u64)
     std.io.print_line(\"inline ok\")?

@@ -5,7 +5,7 @@ import wiki.store
 const wiki.DEMO_ADDR: &str = "127.0.0.1:0"
 
 // デモ: ローカルでサーバを立ち上げ、いくつかのリクエストを送って応答を確認する。
-fn wiki.demo() -> Result<(), wiki.error.Error> uses [alloc, io.console, io.fs, io.net, rand, time] panics never
+fn wiki.demo() -> Result<(), wiki.error.Error> uses [alloc, io.console.err, io.console.out, io.fs.read, io.fs.write, io.net.listen, rand, time.wall] panics never
     let mut csrf_tokens = csrf.CsrfManager.new()?
     with listener = std.net.listen(wiki.DEMO_ADDR)? close core.mem.drop(listener.close()) {
         let mut page_store = store.PageStore.new("/tmp/wiki-test-demo")?
@@ -21,7 +21,7 @@ end wiki.demo
 
 // ウィキのエントリポイント。引数なしでデモ（自己接続テスト）を実行し、
 // 引数がある場合はアドレスとデータディレクトリを指定してサーバを起動する。
-fn wiki.main() -> Result<(), wiki.error.Error> uses [alloc, env, io.console, io.fs, io.net, rand, time] panics never
+fn wiki.main() -> Result<(), wiki.error.Error> uses [alloc, env.args, io.console.err, io.console.out, io.fs.read, io.fs.write, io.net.listen, rand, time.wall] panics never
     if std.env.arg_count() == 0usize {
         return wiki.demo()
     }
@@ -31,7 +31,7 @@ end wiki.main
 // path で示すディレクトリ（存在すれば中身ごと）を削除する。
 // remove_dir_all は無いので、read_dir で中を走査してファイルは remove_file、
 // ディレクトリは再帰的に remove_dir_all してから remove_dir する。
-fn wiki.remove_dir_all(path: &str) -> Result<(), wiki.error.Error> uses [alloc, io.fs] panics never stack 256 pub
+fn wiki.remove_dir_all(path: &str) -> Result<(), wiki.error.Error> uses [alloc, io.fs.read, io.fs.write] panics never stack 256 pub
     if !std.fs.exists(path) {
         return Ok(())
     }
@@ -59,7 +59,7 @@ fn wiki.remove_dir_all(path: &str) -> Result<(), wiki.error.Error> uses [alloc, 
 end wiki.remove_dir_all
 
 // CLI: アドレスとデータディレクトリを受け取ってサーバを起動する。
-fn wiki.serve_cli() -> Result<(), wiki.error.Error> uses [alloc, env, io.console, io.fs, io.net, rand, time] panics never
+fn wiki.serve_cli() -> Result<(), wiki.error.Error> uses [alloc, env.args, io.console.err, io.fs.read, io.fs.write, io.net.listen, rand, time.wall] panics never
     let address = match std.env.arg(0usize) {
         Some(a) => a
         None => return Err(wiki.error.Error.BadRequest)

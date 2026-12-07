@@ -134,27 +134,88 @@ pub fn covered(e: &str, by: &[String]) -> bool {
     crate::effects::covers(by, e)
 }
 
-#[derive(Debug, PartialEq)]
-enum Eff {
-    Same,
-    Wider,
-    Narrower,
+/// L4 (細分化 6.3): 署名の中のすべての効果の並び (`uses [..]`・`impls T<[..]>`・`impl T<[..]> for`・境界と総称の実引数の
+/// `<[..]>`・関数値の型の `uses [..]`) と `panics X` を切り出す: (並びを `#` にした残りの字面, 並び, panics)。
+/// `<[..]>` は中身がすべて効果の名前か、ヘッダが `X: uses` で宣言した効果変数のときだけ効果の並びとみなす (`Box<[u8]>` を取らない)。
+fn effect_lists(sig: &str) -> (String, Vec<Vec<String>>, Vec<String>) {
+    let vars: Vec<&str> = sig
+        .match_indices(": uses")
+        .filter_map(|(i, _)| {
+            let head = &sig[..i];
+            let st = head.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |j| j + 1);
+            Some(&head[st..]).filter(|v| v.starts_with(|c: char| c.is_ascii_uppercase()))
+        })
+        .collect();
+    let effect_name = |x: &str| vars.contains(&x) || crate::effects::row(x).is_some();
+    let (mut out, mut lists, mut panics) = (String::new(), vec![], vec![]);
+    let mut rest = sig;
+    loop {
+        let a = rest.find("uses [").filter(|&i| i == 0 || !rest[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')).map(|i| (i, i + "uses [".len()));
+        let b = rest.find("<[").map(|i| (i, i + 2));
+        let c = rest.find("panics ").filter(|&i| i == 0 || rest[..i].ends_with(' ')).map(|i| (i, i + "panics ".len()));
+        let Some((_, open, kind)) = [(a, 'u'), (b, '<'), (c, 'p')].into_iter().filter_map(|(x, k)| x.map(|(i, o)| (i, o, k))).min_by_key(|x| x.0) else { break };
+        if kind == 'p' {
+            let w = &rest[open..];
+            let n = w.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(w.len());
+            if matches!(&w[..n], "never" | "may") {
+                panics.push(w[..n].to_string());
+                out.push_str(&rest[..open]);
+                out.push('#');
+                rest = &w[n..];
+            } else {
+                out.push_str(&rest[..open]);
+                rest = w;
+            }
+            continue;
+        }
+        let Some(close) = rest[open..].find(']') else { break };
+        let items: Vec<String> = rest[open..open + close].split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+        if kind == '<' && !items.iter().all(|x| effect_name(x)) {
+            out.push_str(&rest[..open]);
+            rest = &rest[open..];
+            continue;
+        }
+        lists.push(items);
+        out.push_str(&rest[..open]);
+        out.push('#');
+        rest = &rest[open + close..];
+    }
+    out.push_str(rest);
+    (out, lists, panics)
 }
 
-/// 効果だけが違うとき、広がったか狭まったか (どちらでもある・読めないときは `None` = 署名の変化)。
-fn effect_change(old: &str, new: &str) -> Option<Eff> {
-    let (os, ou, op) = split_effects(old)?;
-    let (ns, nu, np) = split_effects(new)?;
-    if os != ns || old.lines().count() != new.lines().count() || old.lines().skip(1).ne(new.lines().skip(1)) {
+/// 効果だけが違うときの変化 (効果の並びの外の字面が違う・読めないときは `None` = 署名の変化)。
+#[derive(Debug, Default, PartialEq)]
+struct Change {
+    /// 新しく覆われなくなった要承認の葉・親・効果変数 (門)。
+    approval: Vec<String>,
+    /// 新しく足された性質の葉 (知らせるだけ)。
+    props: Vec<String>,
+    /// panics が never から may などへ広がった (門)。
+    panics: bool,
+    /// どこかが狭まった。
+    narrower: bool,
+}
+
+fn effect_change(old: &str, new: &str) -> Option<Change> {
+    let (os, ol, op) = effect_lists(old);
+    let (ns, nl, np) = effect_lists(new);
+    if os != ns || ol.len() != nl.len() || op.len() != np.len() || (ol.is_empty() && op.is_empty()) {
         return None;
     }
-    let wider = nu.iter().any(|e| !covered(e, &ou)) || (op == "never" && np != "never") || (op != np && np == "may");
-    let narrower = ou.iter().any(|e| !covered(e, &nu)) || (np == "never" && op != "never");
-    Some(match (wider, narrower) {
-        (true, _) => Eff::Wider,
-        (false, true) => Eff::Narrower,
-        _ => Eff::Same,
-    })
+    let mut c = Change::default();
+    for (o, n) in ol.iter().zip(&nl) {
+        for e in n.iter().filter(|e| !covered(e, o)) {
+            let prop = crate::effects::row(e).is_some_and(|r| r.kind == crate::effects::Kind::Prop);
+            if prop { &mut c.props } else { &mut c.approval }.push(e.clone());
+        }
+        c.narrower |= o.iter().any(|e| !covered(e, n));
+    }
+    for (o, n) in op.iter().zip(&np) {
+        c.panics |= o == "never" && n != "never";
+        c.narrower |= n == "never" && o != "never";
+    }
+    Some(c)
 }
 
 fn indent(s: &str, mark: &str) -> String {
@@ -180,6 +241,7 @@ pub fn compare(
     now_unsafe: &[String],
     old_native: &[String],
     now_native: &[String],
+    same_source: bool,
 ) -> Vec<(String, String)> {
     let mut out = vec![];
     let (hint, gate) = accept_hints(pkg);
@@ -203,14 +265,49 @@ pub fn compare(
             None if k.starts_with("extern:") => out.push(("E9062".into(), format!("{}: extern {} was removed{}\n{}", pkg, &k[7..], hint, indent(ov, "-")))),
             None => out.push(("E9061".into(), format!("{}: public definition {} was removed{}\n{}", pkg, k, hint, indent(ov, "-")))),
             Some(nv) if nv != ov => {
-                let (code, what) = match effect_change(ov, nv) {
+                let ch = effect_change(ov, nv);
+                let what: String;
+                let code = match &ch {
                     // 呼ぶ C の関数が替わるのは入口が増えるのと同じ重さ。
-                    _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => ("E9060", "link name changed"),
-                    Some(Eff::Wider) => ("E9060", "effects widened"),
-                    Some(Eff::Narrower) => ("E9062", "effects narrowed"),
-                    Some(Eff::Same) | None => ("E9061", "signature changed"),
+                    _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => {
+                        what = "link name changed of".into();
+                        "E9060"
+                    }
+                    // L4: 依存のソースが同じなのに要承認の葉が見えたのは、葉の表 (と検査器) の版上げで初めて見えたもの。文面を分けて門に掛ける。
+                    Some(c) if (!c.approval.is_empty() || c.panics) && same_source => {
+                        what = format!("effects first visible with the effect table version {} (the dependency's source is unchanged: {}) of", crate::effects::EFFECT_TABLE_VERSION, if c.approval.is_empty() { "panics".to_string() } else { c.approval.join(", ") });
+                        "E9060"
+                    }
+                    Some(c) if !c.approval.is_empty() || c.panics => {
+                        what = "effects widened of".into();
+                        "E9060"
+                    }
+                    // 性質の葉の追加は知らせるだけ (承認の対象外。time.wall は壁時計を読むので目立たせる)。
+                    Some(c) if !c.props.is_empty() && (!c.narrower || same_source) => {
+                        let wall = if c.props.iter().any(|p| p == "time.wall") { " (time.wall: it now reads the wall clock)" } else { "" };
+                        what = format!("property leaves {} added{} (not gated; `ksn lock --upgrade` records them) to", c.props.join(", "), wall);
+                        "note"
+                    }
+                    // 精密化 (信頼の変換の決定 31): ソースが同じで狭まったのは版の更新によるもの。知らせて `ksn lock --upgrade` が門なしに書き直す。
+                    Some(c) if c.narrower && same_source => {
+                        what = "effects refined (narrowed with the dependency's source unchanged; not gated; `ksn lock --upgrade` records them) of".into();
+                        "note"
+                    }
+                    Some(c) if c.narrower || !c.props.is_empty() => {
+                        what = "effects narrowed of".into();
+                        "E9062"
+                    }
+                    _ => {
+                        what = "signature changed of".into();
+                        "E9061"
+                    }
                 };
-                out.push((code.into(), format!("{}: {} of {}{}\n{}\n{}", pkg, what, k, if code == "E9060" { &gate } else { &hint }, indent(ov, "-"), indent(nv, "+"))));
+                let tail = match code {
+                    "E9060" => gate.as_str(),
+                    "note" => "",
+                    _ => hint.as_str(),
+                };
+                out.push((code.into(), format!("{}: {} {}{}\n{}\n{}", pkg, what, k, tail, indent(ov, "-"), indent(nv, "+"))));
             }
             _ => {}
         }
@@ -226,6 +323,11 @@ pub fn compare(
         }
     }
     out
+}
+
+/// L4: 記録 (api) を取ったときの依存のソースの hash (`recorded_from`、無ければ `hash`)。
+pub fn recorded_source(e: &toml::Value) -> Option<&str> {
+    e.get("recorded_from").or_else(|| e.get("hash")).and_then(|h| h.as_str())
 }
 
 /// ロックの `[[package]]` の `api` / unsafe のモジュール / `native_libs` を読む。記録の無いもの (版 1 など) は `None`。
@@ -257,7 +359,7 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
 /// 版 4 の `native_libs`・`trusted`・`[[package.api]]` の行 (tomlstrict の emit_lock と同じ順と形)。
 /// `trusted` は根の `[trusted]` のこの依存の行 `row` の写し (項目・`hash`・`reviewed_from`。L6) に unsafe のモジュール名を足したもの。
 /// `terms` は総称でない pub の関数の停止の印 (L7)。`sig` の後に `term` を書く。
-pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>, terms: &Terms) -> Vec<String> {
+pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>, terms: &Terms, recs: &Recs) -> Vec<String> {
     let q = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mut l = vec![];
     if !nat.is_empty() {
@@ -271,6 +373,12 @@ pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::
         }
     }
     l.push(format!("trusted = {}", crate::tomlstrict::emit_any(&toml::Value::Table(t))));
+    // L5: 記録の鍵 (tomlstrict の emit_lock と同じ順)。
+    for k in REC_KEYS {
+        if let Some(v) = recs.get(k) {
+            l.push(format!("{} = {}", k, crate::tomlstrict::emit_any(v)));
+        }
+    }
     for (f, s) in api {
         l.push("[[package.api]]".into());
         l.push(format!("fqn = {}", q(f)));
@@ -307,4 +415,204 @@ pub fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::
             (n.to_string(), (w.clone(), via))
         })
         .collect()
+}
+
+
+/// L5: `[[package]]` の記録の鍵 (render_api が `trusted` の後に書く順。`panic_points`・`props` は段 3)。
+pub const REC_KEYS: [&str; 5] = ["full_power", "effects", "allow_expand", "externs", "unsafe_blocks"];
+
+/// L5: 依存の記録 (信頼の変換 3.5)。鍵 → 値。`allow_expand` は根の `[allow]` の行が親の略記を使うときだけ。
+pub type Recs = BTreeMap<String, toml::Value>;
+
+fn strs<I: IntoIterator<Item = S>, S: Into<String>>(v: I) -> toml::Value {
+    toml::Value::Array(v.into_iter().map(|s| toml::Value::String(s.into())).collect())
+}
+
+fn table(kv: Vec<(&str, toml::Value)>) -> toml::Value {
+    toml::Value::Table(kv.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+/// `unsafe "名前" "理由" { .. }` の本体 (最初の `{` から対応する `}` まで) の行。
+/// shortcut: 波括弧を数えるだけで文字列と文字の中の `{`・`}` を区別しない。本体の hash の食い違いは面の hash (E9063) でも止まる。
+fn block_body(lines: &[String], at: usize) -> String {
+    let (mut depth, mut started, mut out) = (0i64, false, String::new());
+    for l in &lines[at..] {
+        let l = l.trim_end_matches('\r');
+        let from = if started { 0 } else { l.find("unsafe \"").unwrap_or(0) };
+        for ch in l[from..].chars() {
+            if ch == '{' {
+                depth += 1;
+                started = true;
+            } else if ch == '}' {
+                depth -= 1;
+            }
+        }
+        out.push_str(&l[from..]);
+        out.push('\n');
+        if started && depth <= 0 {
+            break;
+        }
+    }
+    out
+}
+
+/// L5: 依存の記録を作る。`why` はパッケージ単位の全権の印、`fns` は全権の印のある公開の関数 (関数単位。EF11)、
+/// `row` は根の `[allow]` のこの依存の行 (親の略記の展開を `allow_expand` に固定する)。
+pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[String]>) -> Recs {
+    use sha2::{Digest, Sha256};
+    let mut r = Recs::new();
+    r.insert("full_power".into(), table(vec![("why", strs(why.iter().copied())), ("fns", strs(fns.iter().cloned()))]));
+    let (mut verified, mut declared) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let (mut externs, mut blocks) = (vec![], vec![]);
+    for s in dp.sources.iter().filter(|s| !s.is_test) {
+        for d in &s.defs {
+            if d.kw == "extern" {
+                declared.extend(d.uses.iter().cloned());
+                let symbol = d.name.rsplit('.').next().unwrap_or(&d.name).to_string();
+                let mut kv = vec![("fqn", toml::Value::String(d.name.clone()))];
+                if let Some(l) = link_of(&d.header) {
+                    kv.push(("link", toml::Value::String(l.to_string())));
+                }
+                kv.push(("symbol", toml::Value::String(symbol)));
+                kv.push(("uses", strs(d.uses.iter().cloned())));
+                kv.push(("panics", toml::Value::String(d.panics.clone().unwrap_or_else(|| "may".into()))));
+                // shortcut: 段 2 の直後 (R6) の強制はプロセス全体の表だけなので、どの extern も "process" と書く。関数単位の強制が入れば分ける。
+                kv.push(("enforce", toml::Value::String("process".into())));
+                externs.push(table(kv));
+            } else if d.kw == "fn" && (is_pub_header(&d.header) || d.has_impls) {
+                verified.extend(d.uses.iter().cloned());
+            }
+            if d.kw != "fn" || d.line == 0 {
+                continue;
+            }
+            for i in d.line - 1..d.end_line.min(s.lines.len()) {
+                let t = &s.lines[i];
+                let Some(at) = t.find("unsafe \"") else { continue };
+                let q: Vec<&str> = t[at + "unsafe ".len()..].split('"').collect();
+                if q.len() < 4 {
+                    continue;
+                }
+                let body: String = Sha256::digest(block_body(&s.lines, i).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+                blocks.push(table(vec![("fqn", toml::Value::String(d.name.clone())), ("tag", toml::Value::String(q[1].into())), ("reason", toml::Value::String(q[3].into())), ("body", toml::Value::String(format!("sha256:{}", body)))]));
+            }
+        }
+    }
+    let parents: std::collections::BTreeSet<&str> = verified.iter().chain(&declared).flat_map(|e| std::iter::successors(crate::effects::row(e).and_then(|r| r.parent), |p| crate::effects::row(p).and_then(|r| r.parent))).collect();
+    r.insert("effects".into(), table(vec![("verified", strs(verified.iter().cloned())), ("declared", strs(declared.iter().cloned())), ("parents", strs(parents.iter().copied()))]));
+    if let Some(row) = row {
+        let ex: Vec<(&str, toml::Value)> = row.iter().filter(|n| crate::effects::row(n).is_some_and(|r| r.v2 == crate::effects::Role::Parent)).map(|n| (n.as_str(), strs(crate::effects::expand_allow(n)))).collect();
+        if !ex.is_empty() {
+            r.insert("allow_expand".into(), table(ex));
+        }
+    }
+    r.insert("externs".into(), toml::Value::Array(externs));
+    r.insert("unsafe_blocks".into(), toml::Value::Array(blocks));
+    r
+}
+
+/// 親の略記の展開を記録に固定する: `now` の `allow_expand` のうち、`old` に記録のある親は記録の展開を保つ
+/// (葉の表の版上げで増えた子を `--upgrade` や名前だけの承認が黙って足さない。足すのは人が行に子を書くこと)。
+pub fn keep_expand(old: &Recs, now: &mut Recs) {
+    let Some(o) = old.get("allow_expand").and_then(|t| t.as_table()) else { return };
+    if let Some(n) = now.get_mut("allow_expand").and_then(|t| t.as_table_mut()) {
+        for (k, v) in n.iter_mut() {
+            if let Some(x) = o.get(k) {
+                *v = x.clone();
+            }
+        }
+    }
+}
+
+/// lock の `[[package]]` の記録の鍵を読む。
+pub fn read_recs(e: &toml::Value) -> Recs {
+    REC_KEYS.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect()
+}
+
+/// L5: 記録の鍵の欠け (`allow_expand` は任意)。版 4 の記録 (`trusted` がある) で欠けていれば E9048 に回す。
+pub fn recs_missing(e: &toml::Value) -> Vec<&'static str> {
+    if e.get("trusted").is_none() {
+        return vec![];
+    }
+    REC_KEYS.iter().copied().filter(|k| *k != "allow_expand" && e.get(*k).is_none()).collect()
+}
+
+/// L5: 関数単位の全権の印の増加 (記録の `full_power.fns` に無い公開の関数が新しく印を持つ)。門 (E9060) に掛ける。
+pub fn new_full_power_fns(old: &Recs, now: &Recs) -> Vec<String> {
+    let fns = |r: &Recs| -> Vec<String> { r.get("full_power").and_then(|f| f.get("fns")).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    let was = fns(old);
+    fns(now).into_iter().filter(|f| !was.contains(f)).collect()
+}
+
+/// L5: `ksn lock --diff` の依存ごとの要約: 記録の効果と今の効果を親の単位で並べた行 (変わった親だけ)。
+pub fn parent_summary(old: &Recs, now: &Recs) -> Vec<String> {
+    let leaves = |r: &Recs| -> std::collections::BTreeSet<String> {
+        let e = r.get("effects");
+        ["verified", "declared"].iter().flat_map(|k| e.and_then(|e| e.get(*k)).and_then(|a| a.as_array()).cloned().unwrap_or_default()).filter_map(|x| x.as_str().map(String::from)).collect()
+    };
+    let (o, n) = (leaves(old), leaves(now));
+    let top = |e: &str| -> String { std::iter::successors(Some(e.to_string()), |x| crate::effects::row(x).and_then(|r| r.parent).map(String::from)).last().unwrap_or_default() };
+    let mut by: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    for e in n.difference(&o) {
+        by.entry(top(e)).or_default().0.push(e.clone());
+    }
+    for e in o.difference(&n) {
+        by.entry(top(e)).or_default().1.push(e.clone());
+    }
+    by.into_iter()
+        .map(|(p, (add, rm))| {
+            let mut parts = vec![];
+            if !add.is_empty() {
+                parts.push(format!("+{}", add.join(" +")));
+            }
+            if !rm.is_empty() {
+                parts.push(format!("-{}", rm.join(" -")));
+            }
+            format!("effects under {}: {}", p, parts.join(" "))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn api(sig: &str) -> Api {
+        vec![("d.f".to_string(), sig.to_string())]
+    }
+
+    fn codes(old: &str, new: &str, same: bool) -> Vec<String> {
+        compare("d", &api(old), &[], &api(new), &[], &[], &[], same).into_iter().map(|(c, _)| c).collect()
+    }
+
+    #[test]
+    fn every_effect_list_is_cut_out() {
+        let (rest, lists, panics) = effect_lists("fn d.f[E: uses](w: impl std.io.Write<[io.fs.write]>, g: fn() -> () uses [E]) -> Box<[u8]> uses [alloc, E] panics may pub");
+        assert_eq!(rest, "fn d.f[E: uses](w: impl std.io.Write<[#]>, g: fn() -> () uses [#]) -> Box<[u8]> uses [#] panics # pub");
+        assert_eq!(lists, vec![vec!["io.fs.write".to_string()], vec!["E".to_string()], vec!["alloc".to_string(), "E".to_string()]]);
+        assert_eq!(panics, vec!["may".to_string()]);
+        assert!(effect_change("type d.T impls std.io.Write<[io.fs]>", "type d.T impls std.io.Write<[io.fs]> x").is_none());
+    }
+
+    #[test]
+    fn changes_are_classified_by_6_3() {
+        // impls の効果の並びだけの書き換えは署名の変化 (E9061) にしない。旧い親 io.fs から io.handle は狭まり。
+        let (o, n) = ("type d.T impls std.io.Write<[io.fs]>", "type d.T impls std.io.Write<[io.handle]>");
+        assert_eq!(codes(o, n, true), vec!["note"]);
+        assert_eq!(codes(o, n, false), vec!["E9062"]);
+        // stdlib の付け替えで生えた性質の葉 (state・alloc) は、依存が変わっていてもいなくても知らせるだけ。
+        let o = "fn d.f() -> u32 uses [io.fs.read] panics may pub";
+        for same in [true, false] {
+            assert_eq!(codes(o, "fn d.f() -> u32 uses [alloc, io.fs.read, state] panics may pub", same), vec!["note"]);
+        }
+        assert!(compare("d", &api(o), &[], &api("fn d.f() -> u32 uses [io.fs.read, time.wall] panics may pub"), &[], &[], &[], false)[0].1.contains("wall clock"));
+        // 要承認の葉の追加は門。ソースが同じなら文面を分ける。
+        let w = "fn d.f() -> u32 uses [io.display, io.fs.read] panics may pub";
+        let v = compare("d", &api(o), &[], &api(w), &[], &[], &[], true);
+        assert!(v[0].0 == "E9060" && v[0].1.contains("first visible") && v[0].1.contains("io.display"), "{:?}", v);
+        let v = compare("d", &api(o), &[], &api(w), &[], &[], &[], false);
+        assert!(v[0].0 == "E9060" && v[0].1.contains("effects widened"), "{:?}", v);
+        assert_eq!(codes("fn d.f() -> u32 uses [] panics never pub", "fn d.f() -> u32 uses [] panics may pub", false), vec!["E9060"]);
+        // 効果の外の字面が違えば E9061。
+        assert_eq!(codes(o, "fn d.f() -> u64 uses [io.fs.read] panics may pub", true), vec!["E9061"]);
+    }
 }

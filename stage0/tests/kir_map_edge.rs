@@ -85,7 +85,7 @@ fn prog(main: &str) -> String {
 fn growth_across_many_resizes_keeps_every_entry_and_insertion_order() {
     let out = same(
         "growth",
-        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut i = 0u64
     while i < 40_000u64 {
@@ -120,7 +120,7 @@ end t.main
 fn remove_then_reinsert_moves_the_entry_to_the_end() {
     let out = same(
         "reinsert",
-        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut i = 0u64
     while i < 5_000u64 {
@@ -171,7 +171,7 @@ end t.main
 fn iteration_order_after_removals_skips_tombstones_and_survives_growth() {
     let out = same(
         "removals",
-        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut i = 0u64
     while i < 3_000u64 {
@@ -207,7 +207,7 @@ end t.main
 fn random_churn_in_a_dense_table_matches_a_model() {
     let out = same(
         "churn",
-        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
     let mut model = [0u64; 1024]
     let mut x = 12_345u64

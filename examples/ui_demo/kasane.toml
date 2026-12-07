@@ -4,5 +4,12 @@ version = "0.1.0"
 edition = 1
 entry = "demo.main"
 
+[allow]
+ui = ["io.clipboard.read", "io.clipboard.write", "io.display", "io.fs.read", "io.fs.write"]
+
+[scope]
+"io.fs.read" = ["/usr/share/fonts"]
+"io.fs.write" = ["/tmp/opencode"]
+
 [dependencies]
 ui = { path = "../../ui/kasane" }

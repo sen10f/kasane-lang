@@ -25,7 +25,7 @@ end t.show
 #[test]
 fn rand_from_seed_sequence_matches_tree_walker_and_native_and_splitmix64() {
     let src = format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut r = std.rand.Rng.from_seed(42u64)
     let mut i = 0u32
     while i < 4u32 {{
@@ -55,7 +55,7 @@ end t.main
 /// 局所の `Rng` を `loop` の中で進めると、状態は次の周に残る。木走査とネイティブの結果が一致し、連続する値が同じにならない。
 #[test]
 fn rand_state_advances_across_loop_iterations_in_native() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut r = std.rand.Rng.from_seed(7u64)
     let a = r.next_u64()
     let mut i = 0u32
@@ -86,7 +86,7 @@ end t.main
 /// 2 つの `from_entropy` の最初の値も違う。
 #[test]
 fn rand_entropy_and_fill_secure_differ_between_calls() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console, rand] panics may
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, rand] panics may
     let mut a = [0u8; 16]
     let mut b = [0u8; 16]
     let r1 = std.rand.fill_secure(&mut a)
@@ -115,7 +115,7 @@ end t.main
 #[test]
 fn rand_from_entropy_seeds_are_not_a_fixed_constant() {
     let src = format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, rand] panics may
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, rand] panics may
     let mut x = std.rand.Rng.from_entropy()
     let s = t.show(x.next_u64())
     std.io.print_line(s.as_str())?
@@ -138,7 +138,7 @@ end t.main
 #[test]
 fn rand_reference_executor_agrees_with_tree_walker_for_a_seeded_function() {
     let src = format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     std.io.print_line(t.show(t.seq(42u64)).as_str())?
     Ok(())
 end t.main
@@ -175,7 +175,7 @@ fn t.fresh(n: u32) -> t.Store uses [] panics never
     t.Store { tok: None, name: Some(nm), n: n }
 end t.fresh
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = t.fresh(3u32)
     core.check.eq(t.take_len(t.fresh(1u32)), 0usize)
     let mut s2 = t.Store { tok: Some(t.mk(10u32)), name: None, n: 4u32 }
@@ -232,7 +232,7 @@ fn option_vec_field_reference_executor_reads_back_the_payload() {
     }
 end t.count
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.count(3u32), 5usize)
     std.io.print_line(\"ok\")?
     Ok(())
@@ -292,7 +292,7 @@ fn t.fresh(k: u32) -> t.Store uses [alloc] panics never
     t.Store { tok: Some(t.mk(k)), name: Some(nm), n: k }
 end t.fresh
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut i = 0u32
     while i < 2000u32 {
         let mut s = t.fresh(i)

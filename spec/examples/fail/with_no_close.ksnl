@@ -1,4 +1,4 @@
-fn app.x.f(path: &str) -> Result<(), std.io.Error> uses [io.fs] panics never
+fn app.x.f(path: &str) -> Result<(), std.io.Error> uses [io.fs.read] panics never
     with file = std.fs.open(path)? {
         core.mem.drop(file)
     }

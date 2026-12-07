@@ -1,4 +1,4 @@
-extern t.run_once(f: fn() -> () uses [] panics never) -> () link "LIB:run_once"
+extern t.run_once(f: fn() -> () uses [] panics never) -> () uses [] panics never link "LIB:run_once"
 
 fn t.deep(n: u64) -> u64 uses [] panics never stack 1_000_000
     if n == 0u64 {
@@ -8,7 +8,7 @@ fn t.deep(n: u64) -> u64 uses [] panics never stack 1_000_000
     }
 end t.deep
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
     core.mem.drop(std.io.print_line("start"))
     unsafe "ffi" "callback that overflows the stack" {
         t.run_once(t.recurse)

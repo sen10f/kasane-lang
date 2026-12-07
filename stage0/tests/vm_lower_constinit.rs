@@ -8,9 +8,18 @@ mod common;
 use common::{build_native_strict, run, text, Tmp};
 use std::process::Command;
 
+/// 状態を持つ static に初期化式が触れる形を拒んだか。版 2 (段 2a の EF4) では Atomic の操作が `state` を持つので、
+/// `const fn` (`uses []` だけ) や初期化式から呼ぶ所で先に E2038・E4001 になることが多い。E4026 なら名前 `what` も見る。
+fn rejected_stateful(ok: bool, out: &str, what: &str) -> bool {
+    !ok && ((out.contains("E4026") && out.contains(what)) || out.contains("E2038") || (out.contains("E4001") && out.contains("effect `state`")))
+}
+
 /// 木走査・VM・ネイティブ (release) の (標準出力, 標準エラー, 終了コード) を比べ、木走査のものを返す。
 fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
     let t = Tmp::new(name, src);
+    // Tmp::new が効果の宣言をそろえた (版 2 の state を足した) ソースをネイティブにも使う。
+    let fixed = std::fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
+    let src = fixed.as_str();
     let tree = run(&["run", "--engine=tree"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
@@ -67,7 +76,7 @@ fn t.g(x: u64) -> u64 const uses [] panics may
     x - 1u64
 end t.g
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.A, 2u8)
     core.check.eq(t.K, 2u32)
     core.check.eq(t.S, 2u32)
@@ -98,7 +107,7 @@ fn init_touching_stateful_static_is_rejected() {
                 let t = Tmp::new(&format!("{}_{}_{}", name, kw, how), &src);
                 let r = run(&["check"], &t.0);
                 let out = text(&r.stdout) + &text(&r.stderr);
-                assert!(!r.status.success() && out.contains("E4026") && out.contains("t.HITS"), "{} {} {}: {}", name, kw, how, out);
+                assert!(rejected_stateful(r.status.success(), &out, "t.HITS"), "{} {} {}: {}", name, kw, how, out);
             }
         }
     }
@@ -119,7 +128,7 @@ fn untaken_branch_touching_stateful_static_is_rejected() {
     let t = Tmp::new("constinit_untaken", UNTAKEN);
     let r = run(&["check"], &t.0);
     let out = text(&r.stdout) + &text(&r.stderr);
-    assert!(!r.status.success() && out.contains("E4026") && out.contains("through `t.peek`"), "{}", out);
+    assert!(rejected_stateful(r.status.success(), &out, "through `t.peek`"), "{}", out);
 }
 
 const UNTAKEN: &str = r#"const t.K: u64 = t.peek()
@@ -128,7 +137,7 @@ static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
 
 static t.ON: bool = false
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.K, 0u64)
     std.io.print_line("ok")?
     Ok(())
@@ -158,10 +167,10 @@ fn dep_init_touching_stateful_static_is_rejected() {
     assert!(u.status.success(), "ksn update: {}", text(&u.stderr));
     let r = run(&["check"], &t.0);
     let out = text(&r.stdout) + &text(&r.stderr);
-    assert!(!r.status.success() && out.contains("E4026") && out.contains("d.HITS"), "{}", out);
+    assert!(rejected_stateful(r.status.success(), &out, "d.HITS"), "{}", out);
 }
 
-const DEP_APP: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+const DEP_APP: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(d.K, 0u64)
     std.io.print_line("ok")?
     Ok(())
@@ -187,11 +196,11 @@ fn address_and_fn_value_of_stateful_static_are_allowed() {
 
 const ADDR_ONLY: &str = r#"static t.C: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
 
-const t.F: fn() -> u64 uses [] panics never = t.peek
+const t.F: fn() -> u64 uses [state] panics never = t.peek
 
 static t.R: &core.sync.AtomicU64 = &t.C
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.mem.drop(t.R.fetch_add(1u64, core.sync.Ordering.SeqCst))
     core.check.eq(t.C.load(core.sync.Ordering.SeqCst), 1u64)
     let f = t.F
@@ -209,10 +218,10 @@ end t.peek
 #[test]
 fn implicit_calls_touching_stateful_static_are_rejected() {
     for (name, src, via) in [("constinit_for", IMPL_FOR, "t.Up.next"), ("constinit_eq", IMPL_EQ, "t.W.eq"), ("constinit_drop", IMPL_DROP, "t.G.drop")] {
-        let t = Tmp::new(name, src);
+        let t = Tmp::new_strict(name, src); // 版 2 の state を足す後始末をすると、トレイトの `uses []` を超える E4021 になる
         let r = run(&["check"], &t.0);
         let out = text(&r.stdout) + &text(&r.stderr);
-        assert!(!r.status.success() && out.contains("E4026") && out.contains(via), "{}: {}", name, out);
+        assert!(rejected_stateful(r.status.success(), &out, via), "{}: {}", name, out);
     }
 }
 
@@ -253,7 +262,7 @@ fn t.f() -> u64 const uses [] panics never
     s
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.show("a", t.K)
     t.show("b", t.K)
     t.show("c", t.K)
@@ -261,7 +270,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
     Ok(())
 end t.main
 
-fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(k))
     core.mem.drop(s.push_str("="))
@@ -294,7 +303,7 @@ fn t.f() -> u64 const uses [] panics never
     }
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.show("a", t.K)
     t.show("b", t.K)
     t.show("c", t.K)
@@ -302,7 +311,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
     Ok(())
 end t.main
 
-fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(k))
     core.mem.drop(s.push_str("="))
@@ -332,7 +341,7 @@ fn t.f() -> u64 const uses [] panics never
     7u64
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.show("a", t.K)
     t.show("b", t.K)
     t.show("c", t.K)
@@ -340,7 +349,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
     Ok(())
 end t.main
 
-fn t.show(k: &str, v: u64) -> () uses [alloc, io.console] panics never
+fn t.show(k: &str, v: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(k))
     core.mem.drop(s.push_str("="))
@@ -361,7 +370,7 @@ fn t.A.len(self: &t.A) -> u64 uses [] panics never
     t.C.load(core.sync.Ordering.SeqCst).wrapping_add(self.x)
 end t.A.len
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.mem.drop(t.C.fetch_add(1u64, core.sync.Ordering.SeqCst))
     let a = t.A {
         x: 1u64
@@ -377,7 +386,7 @@ const ATOMIC_MAY: &str = r#"static t.HITS: core.sync.AtomicU64 = core.sync.Atomi
 
 static t.SNAP: u64 = t.HITS.load(core.sync.Ordering.SeqCst)
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.SNAP, 0u64)
     std.io.print_line("ok")?
     Ok(())
@@ -392,7 +401,7 @@ fn t.calm() -> u64 uses [] panics never
     t.SNAP
 end t.calm
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.calm(), 0u64)
     std.io.print_line("ok")?
     Ok(())
@@ -415,7 +424,7 @@ fn t.f(x: u64) -> u64 const uses [] panics may
     x * 7u64
 end t.f
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, thread] panics may
     core.mem.drop(t.HITS.fetch_add(t.K, core.sync.Ordering.SeqCst))
     core.check.eq(t.HITS.load(core.sync.Ordering.SeqCst), 21u64)
     core.check.eq(t.calm(), 21u64)
