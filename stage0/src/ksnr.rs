@@ -164,7 +164,13 @@ impl Cx {
                 Item::Const(c) => Some(c.ident.to_string()),
                 Item::Static(s) => Some(s.ident.to_string()),
                 Item::Use(u) => {
-                    self.collect_use(&u.tree);
+                    self.collect_use(&u.tree, true);
+                    None
+                }
+                Item::Mod(m) if m.ident == "tests" && is_cfg_test(&m.attrs) => {
+                    if let Some((_, inner)) = &m.content {
+                        self.collect_names(inner);
+                    }
                     None
                 }
                 _ => None,
@@ -175,13 +181,19 @@ impl Cx {
         }
     }
 
-    fn collect_use(&mut self, t: &syn::UseTree) {
+    /// `use crate::..`・`self::..`・`super::..` で取り込んだ名前だけ imports に入れる。
+    /// 標準ライブラリの名前は FQN に写す (STD_TYPES) ので入れない。
+    fn collect_use(&mut self, t: &syn::UseTree, root: bool) {
         match t {
-            syn::UseTree::Path(p) => self.collect_use(&p.tree),
-            syn::UseTree::Name(n) => {
+            syn::UseTree::Path(p) => {
+                if !root || matches!(p.ident.to_string().as_str(), "crate" | "self" | "super") {
+                    self.collect_use(&p.tree, false);
+                }
+            }
+            syn::UseTree::Name(n) if !root => {
                 self.imports.insert(n.ident.to_string());
             }
-            syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.collect_use(i)),
+            syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.collect_use(i, root)),
             _ => {}
         }
     }
@@ -220,12 +232,16 @@ impl Cx {
                 }
                 Item::Mod(m) => {
                     // `#[cfg(test)] mod tests { .. }` だけ受け、中の `use super::*;` は写さない。
-                    if m.attrs.iter().any(|a| a.path().is_ident("cfg")) && m.ident == "tests" {
+                    if m.ident == "tests" && is_cfg_test(&m.attrs) {
                         if let Some((_, items)) = &m.content {
                             for ti in items {
-                                if let Item::Fn(func) = ti {
-                                    if func.attrs.iter().any(|a| a.path().is_ident("test")) {
-                                        tests.push(self.test_fn(func));
+                                match ti {
+                                    Item::Fn(func) if func.attrs.iter().any(|a| a.path().is_ident("test")) => tests.push(self.test_fn(func)),
+                                    // 試験の補助 fn は ordinary な fn として写す (cfg(test) の区別は Kasane に無い)。
+                                    Item::Fn(func) => fns.push(self.fn_item(func, None, None)),
+                                    Item::Use(u) if matches!(&u.tree, syn::UseTree::Path(p) if p.ident == "super" && matches!(&*p.tree, syn::UseTree::Glob(_))) => {}
+                                    other => {
+                                        self.outside(other, "`mod tests` の中は `use super::*;`・fn だけ受ける");
                                     }
                                 }
                             }
@@ -291,7 +307,16 @@ impl Cx {
                 // `use super::*` 相当の試験用の取り込みは写さない。
                 match self.use_path(&pre) {
                     Some(p) => out.push(format!("import {}", p)),
-                    None => {}
+                    None if matches!(pre[0].as_str(), "std" | "core" | "alloc") => {
+                        // FQN で書く規則 (設計 2.1)。表にある名前は使う側で FQN に写す。
+                        let last = pre.last().unwrap();
+                        if !STD_TYPES.iter().any(|(k, _)| k == last) {
+                            self.diag("E0070", at, &format!("標準ライブラリの `{}` は写しの表に無い (FQN で書く)", pre.join("::")), Some("FQN で直接書く"));
+                        }
+                    }
+                    None => {
+                        self.diag("E0070", at, &format!("外部クレートの `use {}` は書けない", pre.join("::")), Some("`crate::..` か標準ライブラリの名前にする"));
+                    }
                 }
             }
             syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.use_tree(i, pre.clone(), at, out)),
@@ -306,6 +331,7 @@ impl Cx {
     fn use_path(&self, p: &[String]) -> Option<String> {
         match p.first().map(String::as_str) {
             Some("crate") => Some(p[1..].join(".")),
+            Some("self") => Some(format!("{}.{}", self.module, p[1..].join("."))),
             Some("super") => {
                 let mut m: Vec<&str> = self.module.split('.').collect();
                 m.pop();
@@ -327,6 +353,10 @@ impl Cx {
             _ => unreachable!(),
         };
         let doc = self.doc(attrs, 0, false);
+        for a in attrs.iter().filter(|a| !a.path().is_ident("doc")) {
+            let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
+            self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
+        }
         let t = self.ty(ty);
         let v = self.expr(e, 0);
         format!("{}{} {}: {} = {}{}", doc, kw, self.fqn(&ident.to_string()), t, v, if self.vis(vis) { " pub" } else { "" })
@@ -354,7 +384,7 @@ impl Cx {
                 }
             } else if a.path().is_ident("linear") {
                 linear = true;
-            } else if !(a.path().is_ident("doc") || a.path().is_ident("test") || a.path().is_ident("cfg")) {
+            } else if !(a.path().is_ident("doc") || a.path().is_ident("test")) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
@@ -431,7 +461,7 @@ impl Cx {
                     if f.default.is_some() {
                         self.diag("E0070", f, "トレイトの既定メソッドは書けない", Some("型引数 (`Iterator<T, E, P>`) にする"));
                     }
-                    let (head, b) = self.sig(&f.sig, &f.attrs, Some(""));
+                    let (head, b) = self.sig(&f.sig, &f.attrs, Some(""), &syn::Generics::default());
                     let (u, p) = self.decl_effects(&b);
                     out.push_str(&format!("    {}{}\n", head.replacen("fn ", "fn ", 1), format!(" uses {} panics {}", u, p)));
                 }
@@ -496,6 +526,12 @@ impl Cx {
     fn test_fn(&mut self, f: &syn::ItemFn) -> String {
         let name = self.fqn(&f.sig.ident.to_string());
         let doc = self.doc(&f.attrs, 0, false);
+        for a in &f.attrs {
+            if !(a.path().is_ident("doc") || a.path().is_ident("test")) {
+                let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
+                self.diag("E0070", a, &format!("試験 fn の属性 `#[{}]` は写せない (黙って無視せず拒む)", n), None);
+            }
+        }
         self.scopes.push(vec![]);
         let body = self.block_lines(&f.block.stmts, 1);
         self.scopes.pop();
@@ -508,9 +544,8 @@ impl Cx {
 
     #[allow(clippy::too_many_arguments)]
     fn fn_item_parts(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], block: &syn::Block, vis: &syn::Visibility, owner: Option<&str>, tr: Option<&str>, outer: &syn::Generics) -> String {
-        let _ = outer;
         let doc = self.doc(attrs, 0, false);
-        let (head, b) = self.sig(sig, attrs, owner);
+        let (head, b) = self.sig(sig, attrs, owner, outer);
         // 本体のある fn の上限は横の表へ。`stack`・`depth` は header に書く。
         let fqn = self.header_fqn(sig, owner);
         if b.panics.is_some() || b.uses.is_some() {
@@ -547,7 +582,8 @@ impl Cx {
     fn header_fqn(&self, sig: &syn::Signature, owner: Option<&str>) -> String {
         match owner {
             Some("") => sig.ident.to_string(), // トレイトの中の宣言は名前だけ
-            Some(o) => format!("{}.{}", o, sig.ident),
+            // 持ち主の型の総称引数 (`t.Stack<T>`) は FQN に入れない。
+            Some(o) => format!("{}.{}", o.split('<').next().unwrap_or(o), sig.ident),
             None => self.fqn(&sig.ident.to_string()),
         }
     }
@@ -566,7 +602,7 @@ impl Cx {
     }
 
     /// `fn FQN[G](params) -> T` (uses・panics・stack・pub の前まで) と、`#[uses]`・`#[panics]` の上限。
-    fn sig(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], owner: Option<&str>) -> (String, Bound) {
+    fn sig(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], owner: Option<&str>, outer: &syn::Generics) -> (String, Bound) {
         for (what, bad) in [("async fn", sig.asyncness.is_some()), ("unsafe fn", sig.unsafety.is_some()), ("戻り値の位置の可変長引数", sig.variadic.is_some())] {
             if bad {
                 self.outside(sig, what);
@@ -591,13 +627,19 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "cfg", "must_use", "inline"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "test", "must_use", "inline"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
         }
         let fqn = self.header_fqn(sig, owner);
-        let g = self.generics(&sig.generics);
+        // impl の総称引数は fn の総称引数の前に足す (`fn t.Stack.len[T: Clone](..)`)。
+        let mut all = outer.clone();
+        all.params.extend(sig.generics.params.iter().cloned());
+        if let Some(w) = &sig.generics.where_clause {
+            all.where_clause.get_or_insert(syn::WhereClause { where_token: w.where_token, predicates: Default::default() }).predicates.extend(w.predicates.iter().cloned());
+        }
+        let g = self.generics(&all);
         let mut ps = vec![];
         for a in &sig.inputs {
             match a {
@@ -790,6 +832,8 @@ impl Cx {
                 }
                 out = m;
             }
+            // 局所 (引数・let) が同名なら、それは局所を指す (fn・const への道筋に書き換えない)。
+            f if expr && n == 1 && self.scopes.iter().flatten().any(|(k, _)| k == f) => {}
             f if self.names.contains(f) && !self.imports.contains(f) => {
                 out = vec![self.module.clone()];
                 out.extend(parts.iter().cloned());
@@ -861,6 +905,8 @@ impl Cx {
                     let tup = if names.len() == 1 { names[0].clone() } else { format!("({})", names.join(", ")) };
                     return format!("{i}let {tup} = match {v} {{\n{i}    {p} => {tup}\n{i}    _ => {e}\n{i}}}\n");
                 }
+                // 初期化式は新しい束縛が入る前の幕で写す (`let area = area(&s);` の右辺は fn)。
+                let v = self.expr(&init.expr, n);
                 let mut names = vec![];
                 Self::pat_names(pat, &mut names);
                 for nm in &names {
@@ -870,7 +916,6 @@ impl Cx {
                     Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => (pi.mutability.is_some(), pi.ident.to_string()),
                     other => (false, self.pat(other)),
                 };
-                let v = self.expr(&init.expr, n);
                 let t = ty.map(|t| format!(": {}", t)).unwrap_or_default();
                 format!("{i}let {}{p}{t} = {v}\n", if mutq { "mut " } else { "" })
             }
@@ -919,9 +964,9 @@ impl Cx {
                     syn::UnOp::Deref(_) => "*",
                     _ => "",
                 };
-                format!("{}{}", op, self.expr(&u.expr, n))
+                format!("{}{}", op, self.operand(&u.expr, n))
             }
-            Expr::Reference(r) => format!("&{}{}", if r.mutability.is_some() { "mut " } else { "" }, self.expr(&r.expr, n)),
+            Expr::Reference(r) => format!("&{}{}", if r.mutability.is_some() { "mut " } else { "" }, self.operand(&r.expr, n)),
             Expr::Binary(b) => self.binary(b, n),
             Expr::Assign(a) => format!("{} = {}", self.expr(&a.left, n), self.expr(&a.right, n)),
             Expr::Call(c) => {
@@ -931,11 +976,11 @@ impl Cx {
             }
             Expr::MethodCall(m) => self.method_call(m, n),
             Expr::Field(f) => match &f.member {
-                syn::Member::Named(id) => format!("{}.{}", self.expr(&f.base, n), id),
+                syn::Member::Named(id) => format!("{}.{}", self.operand(&f.base, n), id),
                 syn::Member::Unnamed(_) => self.diag("E0065", f, "タプルの添字 `p.0` は書けない", Some("パターンで取り出す: `let (a, b) = p`")),
             },
-            Expr::Index(i) => format!("{}[{}]", self.expr(&i.expr, n), self.expr(&i.index, n)),
-            Expr::Try(t) => format!("{}?", self.expr(&t.expr, n)),
+            Expr::Index(i) => format!("{}[{}]", self.operand(&i.expr, n), self.expr(&i.index, n)),
+            Expr::Try(t) => format!("{}?", self.operand(&t.expr, n)),
             Expr::Tuple(t) => {
                 if t.elems.is_empty() {
                     return "()".into();
@@ -969,6 +1014,23 @@ impl Cx {
         }
     }
 
+    /// 単項・演算子の項・受け手・欄の土台の位置の式。`is` を含む写し (`.is_some()`・`matches!`) は括弧で囲む。
+    fn operand(&mut self, e: &Expr, n: usize) -> String {
+        let s = self.expr(e, n);
+        if is_cmp_form(e) { format!("({})", s) } else { s }
+    }
+
+    /// `is` の左辺は bor 水準以上でなければならないので、それより弱い式は括弧で囲む。
+    fn is_lhs(&mut self, e: &Expr, n: usize) -> String {
+        let s = self.expr(e, n);
+        let weak = match e {
+            Expr::Binary(b) => matches!(b.op, BinOp::And(_) | BinOp::Or(_) | BinOp::Eq(_) | BinOp::Ne(_) | BinOp::Lt(_) | BinOp::Le(_) | BinOp::Gt(_) | BinOp::Ge(_)),
+            Expr::Assign(_) | Expr::Range(_) | Expr::Closure(_) | Expr::Cast(_) | Expr::If(_) | Expr::Match(_) | Expr::Return(_) | Expr::Break(_) => true,
+            _ => is_cmp_form(e),
+        };
+        if weak { format!("({})", s) } else { s }
+    }
+
     fn binary(&mut self, b: &syn::ExprBinary, n: usize) -> String {
         let (op, compound) = match b.op {
             BinOp::Add(_) => ("+", false),
@@ -999,8 +1061,9 @@ impl Cx {
                 return self.diag("E0072", b, "`<<`・`>>` は Rust ではシフト量が幅以上で debug が panic、Kasane には演算子が無い", Some("`wrapping_shl`・`checked_shl`"));
             }
         };
-        let l = self.expr(&b.left, n);
-        let r = self.expr(&b.right, n);
+        // `is` は比較の水準で非結合なので、`&&`・`||` 以外の演算子の項では括弧で囲む。
+        let logic = op == "&&" || op == "||";
+        let (l, r) = if logic { (self.expr(&b.left, n), self.expr(&b.right, n)) } else { (self.operand(&b.left, n), self.operand(&b.right, n)) };
         if compound {
             // 左辺を 2 回書くので、評価しなおして結果が変わらない場所 (名前と欄の連鎖) だけ受ける。
             if !pure_place(&b.left) {
@@ -1024,10 +1087,10 @@ impl Cx {
                 _ => None,
             };
             if let Some(p) = pat {
-                return format!("{} is {}", self.expr(&m.receiver, n), p);
+                return format!("{} is {}", self.is_lhs(&m.receiver, n), p);
             }
         }
-        let r = self.expr(&m.receiver, n);
+        let r = self.operand(&m.receiver, n);
         let tf = match &m.turbofish {
             Some(t) => {
                 let a = self.generic_args(&syn::PathArguments::AngleBracketed(syn::AngleBracketedGenericArguments {
@@ -1091,7 +1154,7 @@ impl Cx {
                         if matches!(p, Pat::Or(_)) {
                             return self.outside(m, "`matches!` の or パターン");
                         }
-                        format!("{} is {}", self.expr(&e, n), self.pat(&p))
+                        format!("{} is {}", self.is_lhs(&e, n), self.pat(&p))
                     }
                     Err(_) => self.outside(m, "`matches!` の引数"),
                 }
@@ -1310,6 +1373,19 @@ fn prim_of(t: &Type) -> Option<String> {
             PRIMS.contains(&n.as_str()).then_some(n)
         }
         _ => None,
+    }
+}
+
+/// 属性が `#[cfg(test)]` ちょうどか。
+fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| a.path().is_ident("cfg") && a.parse_args::<syn::Ident>().map_or(false, |i| i == "test"))
+}
+
+fn is_cmp_form(e: &Expr) -> bool {
+    match e {
+        Expr::MethodCall(m) => m.args.is_empty() && m.turbofish.is_none() && matches!(m.method.to_string().as_str(), "is_some" | "is_none" | "is_ok" | "is_err"),
+        Expr::Macro(m) => m.mac.path.is_ident("matches"),
+        _ => false,
     }
 }
 

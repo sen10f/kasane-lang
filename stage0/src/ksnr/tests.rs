@@ -139,3 +139,48 @@ fn syntax_error_has_position() {
     assert_eq!(d[0].code, "E0070");
     assert_eq!(d[0].line, 1);
 }
+
+#[test]
+fn std_use_maps_to_fqn_and_others_are_rejected() {
+    let r = ok("use std::collections::HashMap; pub fn f(m: &HashMap<u32, u32>) -> u32 { 1 }", "t");
+    assert!(r.contains("m: &std.collections.HashMap<u32, u32>"), "{}", r);
+    assert!(!r.contains("import"), "{}", r);
+    let r = ok("use self::other::Foo; pub fn f(x: Foo) -> u32 { 1 }", "t");
+    assert!(r.starts_with("import t.other.Foo"), "{}", r);
+    assert!(err("use serde::Serialize; fn f() {}").iter().any(|d| d.code == "E0070"));
+    assert!(err("use std::fmt::Formatter; fn f() {}").iter().any(|d| d.code == "E0070"));
+}
+
+#[test]
+fn impl_generics_move_to_fn_and_not_into_fqn() {
+    let r = ok("pub struct Stack<T> { items: Vec<T> } impl<T: Clone> Stack<T> { pub fn len(&self) -> u32 { 0 } }", "t");
+    assert!(r.contains("fn t.Stack.len[T: core.ops.Clone](self: &t.Stack<T>) -> u32 pub 0 end t.Stack.len"), "{}", r);
+}
+
+#[test]
+fn locals_shadow_fn_names() {
+    let r = ok("pub fn max(a: u32, b: u32) -> u32 { a } pub fn g(max: u32) -> u32 { let m = max; m }", "t");
+    assert!(r.contains("let m = max m end t.g"), "{}", r);
+    let r = ok("pub fn area(s: u32) -> u32 { s } pub fn g(s: u32) -> u32 { let a = area(s); a }", "t");
+    assert!(r.contains("let a = t.area(s)"), "{}", r);
+}
+
+#[test]
+fn is_forms_are_parenthesized_in_operand_positions() {
+    let r = ok("fn f(x: Option<u32>, y: bool) -> bool { !x.is_some() && y }", "t");
+    assert!(r.contains("!(x is Some(_)) && y"), "{}", r);
+    let r = ok("fn f(x: Option<u32>, b: bool) -> bool { b == x.is_some() }", "t");
+    assert!(r.contains("b == (x is Some(_))"), "{}", r);
+    let r = ok("fn f(x: u32, b: bool) -> bool { matches!(x == 1, true) && b }", "t");
+    assert!(r.contains("(x == 1) is true && b"), "{}", r);
+}
+
+#[test]
+fn cfg_and_test_attrs_are_not_silently_dropped() {
+    assert!(err("#[cfg(windows)] pub fn w() -> u32 { 1 }").iter().any(|d| d.code == "E0070"));
+    assert!(err("#[cfg(windows)] mod tests { }").iter().any(|d| d.code == "E0070"));
+    assert!(err("#[cfg(test)] mod tests { #[test] #[should_panic] fn t1() {} }").iter().any(|d| d.code == "E0070"));
+    let r = ok("#[cfg(test)] mod tests { use super::*; fn helper() -> u32 { 1 } #[test] fn t1() { assert_eq!(helper(), 1u32); } }", "t");
+    assert!(r.contains("fn t.helper() -> u32 1 end t.helper"), "{}", r);
+    assert!(r.contains("core.check.eq(t.helper(), 1u32)"), "{}", r);
+}

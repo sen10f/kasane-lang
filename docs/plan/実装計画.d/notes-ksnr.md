@@ -19,3 +19,4 @@
 - ファイルの場所からのモジュール名の決定 (`src/demo/shape.ksnr` → `demo.shape`)・`mod x;` の存在確認は未実装 (module を引数で受けるだけ)。
 - `rustisms.rs`・`surface_fix.rs` の書き換えは、移し終えて全コーパスの往復試験が通るまで消さない (手順 1 の「移してから消す」の後半)。
 - `Cargo.lock`: `syn` 2.0.117 と `proc-macro2`・`quote` の版 (1.0.106・1.0.45) が足された (serde_derive 用の syn 3 の項は据え置き)。
+- レビュー指摘 5 件の根本修正: (1) `use std::..`・外部クレートの `use` を黙って落とさず、std の名前は imports に入れず STD_TYPES で FQN に写し (表に無い std 名・外部クレートは E0070)、`use self::..` を import に写す。(2) impl の総称引数を fn の総称引数の前に足し、FQN の持ち主から型引数を外す (`fn t.Stack.len[T: ..](self: &t.Stack<T>)`)。(3) 局所 (引数・let) が同名の fn・const に当たる時は局所を指し、`let` の初期化式は束縛を足す前の幕で写す。(4) `.is_some()` 等・`matches!` の `is` 形は単項・二項 (`&&`・`||` 以外)・受け手・欄・添字・`?` の位置で括弧で囲み、`matches!` の左辺も弱い式は括弧で囲む。(5) `#[cfg(..)]` は `#[cfg(test)] mod tests` だけ受け、他の cfg は E0070。`mod tests` の補助 fn は通常の fn に写し、試験 fn の `#[should_panic]`・`#[ignore]` などと const の未知の属性は E0070 で拒む。
