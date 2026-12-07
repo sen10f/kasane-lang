@@ -72,6 +72,7 @@ tests = [
   "lock_v2.rs::g1_gated_changes_need_the_token_of_the_current_diff",
   "lock_v2.rs::g1_a_new_full_power_mark_is_gated",
   "lock_v2.rs::g2_accept_writes_the_trusted_hash",
+  "lock_v2.rs::l6_reviewed_from_is_written_by_the_approval_after_a_diff",
   "lsp.rs::g2_fix_and_lsp_do_not_write_trusted",
   "sec_deps.rs::t1_root_trusted_is_accepted_and_a_dependency_trusted_has_no_effect",
   "packages.rs::ui_has_no_unsafe_or_native_and_hashes_as_a_dependency",

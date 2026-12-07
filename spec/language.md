@@ -737,7 +737,7 @@ kasane-registry.git/
   - `native`: 依存の `[native]` の表と、`static` のアーカイブと同じディレクトリ（直下）の C・C++・アセンブリのソースと作る手順（`Makefile` など）。アーカイブのバイト列は入れない。認めると、依存の `[native]` を受ける。
 - 面の連結の形は `hash` の算出と同じ。依存の版を上げても面が変わらなければ承認は続き、変われば失効する（E9063。旧 → 新の hash と変わった部品の名前を出す）。
 - 承認の無い依存の `unsafe` と `extern` はE5001、`[native]` はE9024で止まる。文面は「根の `[trusted]` に無い」「項目が無い」「承認待ち」「承認が失効した」を言い分け、今の面の hash を並べた書くべき 1 行を示す。
-- hash の無い `{}`（`dep = { unsafe = {} }`）は承認待ちで、承認ではない。項目の無い行、中身があるのに `hash` の無い項目、`reviewed_from` はE9012。
+- hash の無い `{}`（`dep = { unsafe = {} }`）は承認待ちで、承認ではない。項目の無い行、中身があるのに `hash` の無い項目、`sha256:` の形でない `hash`・`reviewed_from` はE9012。`reviewed_from` は差分を見た承認の元の面の hash で、失効した項目（E9063）をトークンで承認したときだけ `ksn lock --accept` が書く（初めての承認では書かない）。lock の各 `[[package]]` の `trusted` は根の `[trusted]` のその依存の行の写しで、`reviewed_from` も写す。
 - 依存名と項目を書くのは人だけである。`ksn fix` と LSP は `[trusted]` を書かない。hash は、人が書いた項目（承認待ちの `{}`・失効した hash）に、トークンでの承認（8.1.2）が今の値を書く。人が診断の示す hash を書き写してもよい。
 - **全権の印。** 効いている許可（根は自分の `[unsafe] modules` と `[native]`、依存は根の `[trusted]`（または枠）の `unsafe`・`link`・`native` の承認）を持つパッケージ（`core`・`alloc`・`std` を除く）は、何でもできるので全権の印を持つ。それに依存するパッケージには「全権の依存を経由」の印が付く。`ksn check` は印があるとき 1 行の要約（`note: full power (…): …; via full power: …`）を出し、`ksn unsafe` は各パッケージに `full power:` の行を出す。印は表示と承認の門（8.1.2）にだけ使い、`ksn check` の合否は変えない。
 

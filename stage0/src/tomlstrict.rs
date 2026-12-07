@@ -271,7 +271,7 @@ fn emit_value(v: &Value) -> String {
 }
 
 /// lock の版 4 の記録の値 (文字列・整数・真偽・配列・インラインの表を 1 行に)。表の鍵は名前順 (toml の表の順)。
-fn emit_any(v: &Value) -> String {
+pub fn emit_any(v: &Value) -> String {
     match v {
         Value::String(s) => canon_str(s),
         Value::Array(a) => format!("[{}]", a.iter().map(emit_any).collect::<Vec<_>>().join(", ")),
@@ -702,13 +702,19 @@ mod tests {
         assert_eq!(an.canon.as_deref(), Some(pending.as_str()));
         let t = crate::project::trusted_of(&pending.parse::<Value>().unwrap());
         assert!(t["dep"].get("unsafe") == Some(&None) && t["dep"].get("link") == Some(&Some(h.clone())));
-        // 形の誤り: 項目の無い行・hash の無い項目・知らない項目・reviewed_from (段 2b まで)・hash の形。
+        // L6: 差分を見た承認の `reviewed_from` は受けて正規形 (鍵は名前順) に残す。
+        let reviewed = ok.replace(&format!("unsafe = {{ hash = \"{h}\" }}"), &format!("unsafe = {{ hash = \"{h}\", reviewed_from = \"{h}\" }}"));
+        let an = analyze(Kind::Manifest, &reviewed);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| (&f.code, &f.msg)).collect::<Vec<_>>());
+        assert_eq!(an.canon.as_deref(), Some(reviewed.as_str()));
+        // 形の誤り: 項目の無い行・hash の無い項目・知らない項目・reviewed_from の形・reviewed_from だけ・hash の形。
         for (bad, code) in [
             ("dep = {}".to_string(), "E9012"),
             ("dep = { unsafe = { by = \"me\" } }".into(), "E9012"),
             ("dep = { unsafe = true }".into(), "E9012"),
             (format!("dep = {{ io = {{ hash = \"{h}\" }} }}"), "E9007"),
-            (format!("dep = {{ unsafe = {{ hash = \"{h}\", reviewed_from = \"{h}\" }} }}"), "E9012"),
+            (format!("dep = {{ unsafe = {{ hash = \"{h}\", reviewed_from = \"sha256:00\" }} }}"), "E9012"),
+            (format!("dep = {{ unsafe = {{ reviewed_from = \"{h}\" }} }}"), "E9012"),
             (format!("dep = {{ unsafe = {{ hash = \"{h}\", by = \"me\" }} }}"), "E9007"),
             ("dep = { unsafe = { hash = \"sha256:00\" } }".into(), "E9012"),
             (format!("dep = {{ unsafe = {{ hash = \"{}\" }} }}", h.to_uppercase()), "E9012"),

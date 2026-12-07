@@ -217,17 +217,21 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
 }
 
 /// 版 4 の `native_libs`・`trusted`・`[[package.api]]` の行 (tomlstrict の emit_lock と同じ順と形)。
-pub fn render_api(api: &Api, uns: &[String], nat: &[String]) -> Vec<String> {
+/// `trusted` は根の `[trusted]` のこの依存の行 `row` の写し (項目・`hash`・`reviewed_from`。L6) に unsafe のモジュール名を足したもの。
+pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>) -> Vec<String> {
     let q = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mut l = vec![];
     if !nat.is_empty() {
         l.push(format!("native_libs = [{}]", nat.iter().map(|x| q(x)).collect::<Vec<_>>().join(", ")));
     }
-    if uns.is_empty() {
-        l.push("trusted = {}".to_string());
-    } else {
-        l.push(format!("trusted = {{ unsafe = {{ modules = [{}] }} }}", uns.iter().map(|x| q(x)).collect::<Vec<_>>().join(", ")));
+    let mut t = row.and_then(|r| r.as_table()).cloned().unwrap_or_default();
+    if !uns.is_empty() {
+        let u = t.entry("unsafe").or_insert_with(|| toml::Value::Table(Default::default()));
+        if let Some(u) = u.as_table_mut() {
+            u.insert("modules".into(), toml::Value::Array(uns.iter().map(|m| toml::Value::String(m.clone())).collect()));
+        }
     }
+    l.push(format!("trusted = {}", crate::tomlstrict::emit_any(&toml::Value::Table(t))));
     for (f, s) in api {
         l.push("[[package.api]]".into());
         l.push(format!("fqn = {}", q(f)));

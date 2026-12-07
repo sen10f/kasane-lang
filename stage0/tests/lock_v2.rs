@@ -442,3 +442,32 @@ fn g1_a_new_full_power_mark_is_gated() {
     let o = f.w.ksn(&["lock", "--diff"], &f.app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
 }
+
+/// L6: 差分を見た承認 (失効した `[trusted]` の項目を `ksn lock --accept 依存@<トークン>` で書き直す) だけが `reviewed_from` に
+/// 差分の元の面の hash を書く。初めての承認 (承認待ちの `{}`) では書かない。lock の `trusted` は根の行の写し。
+#[test]
+fn l6_reviewed_from_is_written_by_the_approval_after_a_diff() {
+    let f = setup("l6_reviewed");
+    let toml = || fs::read_to_string(f.app.join("kasane.toml")).unwrap();
+    f.allow_unsafe();
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
+    write(&f.app.join("kasane.toml"), &toml().replacen("[dependencies]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    let first = toml();
+    assert!(first.contains("link = { hash = \"sha256:") && !first.contains("reviewed_from"), "{}", first);
+    let link = |t: &str| t.split("link = { hash = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let old = link(&first);
+    assert!(f.lock().contains(&format!("trusted = {{ link = {{ hash = \"{}\" }}, unsafe = {{ hash = \"sha256:", old)) && f.lock().contains("modules = [\"gl\"]"), "{}", f.lock());
+    // 面が変わった (link 名): 差分を見せた E9063 の承認は、元の hash を reviewed_from に書く。
+    f.bump(&format!("{}\n{}", GL1, GL_EXTERN.replace("c:abs", "c:labs")));
+    assert!(all(&f.check()).contains("E9063"), "{}", all(&f.check()));
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    let t = toml();
+    let now = link(&t);
+    assert!(now != old && t.contains(&format!("link = {{ hash = \"{}\", reviewed_from = \"{}\" }}", now, old)), "{}", t);
+    // unsafe の面 (モジュールのソース) も変わったので、同じく元の hash を書く。
+    let old_unsafe = first.split("unsafe = { hash = \"").nth(1).unwrap().split('"').next().unwrap();
+    assert!(t.contains(&format!("reviewed_from = \"{}\" }} }}", old_unsafe)), "{}", t);
+    assert!(f.lock().contains(&format!("reviewed_from = \"{}\"", old)), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}

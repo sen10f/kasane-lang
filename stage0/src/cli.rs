@@ -4536,7 +4536,7 @@ fn cmd_update(args: &[String]) -> i32 {
             return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", o, pkg.name) });
         }
     }
-    match write_lock(&root, &deps, &old, only.as_deref(), &[], true) {
+    match write_lock(&root, &deps, &old, only.as_deref(), &[], true, &pkg.manifest) {
         Ok(()) => {
             // 版の変化を出す (`名前 旧版 -> 新版`)。新しく入った依存は旧版を「(なし)」とする。
             for d in deps.iter().filter(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) {
@@ -4562,6 +4562,7 @@ fn write_lock(
     only: Option<&str>,
     accept: &[String],
     record_new: bool,
+    manifest: &toml::Value,
 ) -> Result<(), ProjectError> {
     let mut lines = vec![format!("version = {}", crate::project::LOCK_VERSION), String::new()];
     let mut sorted: Vec<&Package> = deps.iter().collect();
@@ -4603,7 +4604,8 @@ fn write_lock(
             }
             _ => (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp)),
         };
-        lines.extend(crate::lockapi::render_api(&api, &uns, &nat));
+        // `trusted` は根の `[trusted]` の行の写し (L6。承認が書いた後の kasane.toml の値)。
+        lines.extend(crate::lockapi::render_api(&api, &uns, &nat, manifest.get("trusted").and_then(|t| t.get(&dp.name))));
         lines.push(String::new());
     }
     let text = lines.join("\n").trim_end().to_string() + "\n";
@@ -4688,7 +4690,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let approved = crate::policy::trusted(&pkg, &deps);
     let mut changed = false;
     let mut refused: Vec<String> = vec![];
-    let mut writes: Vec<(String, String, String)> = vec![];
+    let mut writes: Vec<TrustedWrite> = vec![];
     let on = color_on();
     for dp in deps.iter().filter(|d| targets.contains(&d.name)) {
         let now = (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp));
@@ -4856,7 +4858,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         for (code, msg, _) in &lines {
             h.update(format!("{}: {}\n", code, msg).as_bytes());
         }
-        h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2).join("\n").as_bytes());
+        h.update(crate::lockapi::render_api(&now.0, &now.1, &now.2, None).join("\n").as_bytes());
         h.update(format!("{:?}{:?}", cur, bases).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
         let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending");
@@ -4875,7 +4877,13 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
                 for (item, h) in &cur {
                     let at = format!("{}: the {} surface", dp.name, item);
                     if h.starts_with("sha256:") && lines.iter().any(|(c, m, _)| (c == "E9063" || c == "pending") && m.starts_with(&at)) {
-                        writes.push((dp.name.clone(), item.clone(), h.clone()));
+                        // L6: 差分を見せた失効 (E9063) の承認だけ、その差分の元の面の hash を `reviewed_from` に書く (初めての承認では書かない)。
+                        let from = lines
+                            .iter()
+                            .any(|(c, m, _)| c == "E9063" && m.starts_with(&at))
+                            .then(|| bases.iter().find(|(i, _)| *i == item.as_str()).and_then(|(_, b)| b.clone()))
+                            .flatten();
+                        writes.push((dp.name.clone(), item.clone(), h.clone(), from));
                     }
                 }
             }
@@ -4901,29 +4909,56 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     }
     let accept: Vec<String> = if upgrade && !accept_flag { vec![] } else { targets };
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
-    match write_lock(&root, &deps, &old, Some("\u{0}"), &accept, !upgrade).and_then(|_| write_trusted(&root, &writes)) {
+    // `[trusted]` の書き換えを先に値で作り、lock の `trusted` の写しに同じ値を使う (L6)。ファイルは lock、kasane.toml の順に書く。
+    let res = trusted_written(&root, &writes).and_then(|m| {
+        write_lock(&root, &deps, &old, Some("\u{0}"), &accept, !upgrade, m.as_ref().map_or(&pkg.manifest, |(v, _)| v))?;
+        match m {
+            Some((v, raw)) => write_trusted_manifest(&root, &v, &raw),
+            None => Ok(()),
+        }
+    });
+    match res {
         Ok(()) => 0,
         Err(e) => fail(e),
     }
 }
 
-/// G2: 根の kasane.toml の `[trusted]` の項目に、承認した面の hash を書く (tomlstrict の正規形で、コメントを保ち、
-/// 一時ファイルからの rename で原子的に)。書くのは `ksn lock --accept 依存@<トークン>` だけ (`ksn fix` と LSP は書かない)。
-fn write_trusted(root: &Path, writes: &[(String, String, String)]) -> Result<(), ProjectError> {
+/// 承認が根の `[trusted]` に書く 1 件: (依存, 項目, 今の面の hash, 差分の元の面の hash)。
+type TrustedWrite = (String, String, String, Option<String>);
+
+/// G2: 根の kasane.toml の `[trusted]` の項目に、承認した面の hash を書いた値 (書くものが無ければ `None`)。
+/// L6: 差分を見た承認 (失効の E9063) は `reviewed_from` に差分の元の面の hash を書き、初めての承認 (承認待ちの `{}`) では書かない。
+/// 書くのは `ksn lock --accept 依存@<トークン>` だけ (`ksn fix` と LSP は書かない)。
+fn trusted_written(root: &Path, writes: &[TrustedWrite]) -> Result<Option<(toml::Value, String)>, ProjectError> {
     if writes.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let bad = |m: String| ProjectError { code: "E9019".into(), msg: m };
     let path = root.join("kasane.toml");
     let raw = fs::read_to_string(&path).map_err(|e| bad(format!("cannot read kasane.toml: {}", e)))?;
     let mut v: toml::Value = raw.parse().map_err(|e| bad(format!("cannot parse kasane.toml: {}", e)))?;
-    for (dn, item, h) in writes {
+    for (dn, item, h, from) in writes {
         if let Some(t) = v.get_mut("trusted").and_then(|t| t.get_mut(dn)).and_then(|t| t.get_mut(item)).and_then(|t| t.as_table_mut()) {
             t.insert("hash".into(), toml::Value::String(h.clone()));
+            match from {
+                Some(f) if f != h => {
+                    t.insert("reviewed_from".into(), toml::Value::String(f.clone()));
+                }
+                _ => {
+                    t.remove("reviewed_from");
+                }
+            }
         }
     }
+    Ok(Some((v, raw)))
+}
+
+/// 書き換えた kasane.toml を tomlstrict の正規形で、コメントを保ち、一時ファイルからの rename で原子的に書く。
+fn write_trusted_manifest(root: &Path, v: &toml::Value, raw: &str) -> Result<(), ProjectError> {
+    let bad = |m: String| ProjectError { code: "E9019".into(), msg: m };
+    let path = root.join("kasane.toml");
     let tmp = root.join(format!("kasane.toml.tmp{}", std::process::id()));
-    fs::write(&tmp, crate::tomlstrict::emit_manifest_from(&v, &raw)).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| {
+    fs::write(&tmp, crate::tomlstrict::emit_manifest_from(v, raw)).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         bad(format!("cannot write kasane.toml: {}", e))
     })

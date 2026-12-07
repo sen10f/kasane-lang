@@ -567,8 +567,9 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
                             match k.as_str() {
                                 "hash" if hv.as_str().map_or(false, is_sha256) => {}
                                 "hash" => errs.push(e("E9012", format!("trusted.{}.{}.hash must be \"sha256:\" and 64 lowercase hexadecimal digits", dn, item))),
-                                // 差分を見た承認の記録は段 2b (`ksn lock --diff` が書く) まで受けない。
-                                "reviewed_from" => errs.push(e("E9012", format!("trusted.{}.{}.reviewed_from is not accepted yet", dn, item))),
+                                // 差分を見た承認の元の面の hash (L6。書くのは `ksn lock --accept 依存@<トークン>` だけ)。
+                                "reviewed_from" if hv.as_str().map_or(false, is_sha256) => {}
+                                "reviewed_from" => errs.push(e("E9012", format!("trusted.{}.{}.reviewed_from must be \"sha256:\" and 64 lowercase hexadecimal digits", dn, item))),
                                 _ => errs.push(e("E9007", format!("unknown key trusted.{}.{}.{}", dn, item, k))),
                             }
                         }
