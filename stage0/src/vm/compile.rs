@@ -914,6 +914,12 @@ impl<'a> Fc<'a> {
                     FsK::CreateBeneath => 9,
                     FsK::AppendBeneath => 10,
                     FsK::CreateTemp => 11,
+                    FsK::OpenDirBeneath => 12,
+                    FsK::AtBeneath => 13,
+                    FsK::RenameBeneath => 14,
+                    FsK::ReadDirAt => 15,
+                    FsK::Cwd => 16,
+                    FsK::TempBeneath => 17,
                 };
                 let at = |i: usize| -> S { args.get(i).map_or(0, |v| self.s(*v)) };
                 Ins::FsSys { d, kind: k, a: at(0), b: at(1), c: at(2) }

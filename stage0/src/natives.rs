@@ -28,8 +28,8 @@ pub const NATIVE_NAMES: &[&str] = &[
     "alloc.boxed.Box.new", "alloc.boxed.Box.into_dyn", "std.time.Instant.now", "std.time.system_nanos", "std.time.Duration.from_millis", "std.thread.spawn", "std.thread.spawn_deep",
     "std.thread.sleep", "std.thread.yield_now", "std.sync.channel", "std.sync.Mutex.new", "std.sync.RwLock.new", "core.sync.AtomicBool.new", "core.sync.AtomicU64.new", "core.sync.AtomicUsize.new",
     "std.task.block_on", "std.task.block_on_threads", "std.task.spawn", "std.task.spawn_local", "std.task.yield_now", "std.task.await_js", "std.task.wait_io",
-    "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.exists", "std.fs.remove_file", "std.fs.open", "std.fs.open_dir_raw", "std.fs.Dir.open", "std.fs.WriteDir.open", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
-    "std.fs.create", "std.fs.read_to_end", "std.fs.open_append", "std.fs.create_temp_raw", "std.fs.rename", "std.fs.create_dir", "std.fs.remove_dir", "std.fs.stat_raw", "std.fs.read_dir_raw", "std.net.connect", "std.net.listen", "std.net.UdpSocket.bind", "std.net.resolve_raw", "std.process.Command.new",
+    "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.os_exists", "std.fs.os_remove_file", "std.fs.os_open", "std.fs.os_open_dir", "std.fs.os_open_write_dir", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
+    "std.fs.os_create", "std.fs.read_to_end", "std.fs.os_open_append", "std.fs.os_create_temp", "std.fs.os_rename", "std.fs.os_create_dir", "std.fs.os_remove_dir", "std.fs.os_stat", "std.fs.os_read_dir", "std.fs.os_cwd", "std.fs.scope_table_raw", "std.net.connect", "std.net.listen", "std.net.UdpSocket.bind", "std.net.resolve_raw", "std.process.Command.new",
     "std.net.connect_timeout",
 ];
 
@@ -620,7 +620,12 @@ impl Interp {
             self.const_guard_native(name)?;
         }
         let a0 = args.first().cloned().unwrap_or(Val::Unit);
+        // R1: OS の取得 `std.fs.os_*` は前の公開の原始操作と同じ実体。木走査は範囲つきの io.fs.* を起動時に止める
+        // (interp の入口) ので、範囲の表は常に空で、作業ディレクトリも要らない。
+        let name = if name.starts_with("std.fs.os_") { crate::fs_beneath::fs_os_name(name).unwrap_or(name) } else { name };
         match name {
+            "std.fs.scope_table_raw" => Ok(s_val("")),
+            "std.fs.os_cwd" => Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported)))),
             "core.mem.drop" => Ok(Val::Unit),
             "core.mem.swap" => {
                 if let (Val::Ref(a), Val::Ref(b)) = (&args[0], &args[1]) {
@@ -2339,6 +2344,10 @@ impl Interp {
                     }
                     Err(e) => err(io_error(&e)),
                 })
+            }
+            // R1: 範囲の照合が使う beneath の操作。木走査は範囲つきの io.fs.* を起動時に止めるので持たない (VM へ寄せる)。
+            "open_dir_beneath" | "read_dir_raw" | "make_dir_beneath" | "remove_beneath" | "remove_dir_beneath" | "rename_beneath" | "temp_beneath" => {
+                Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported))))
             }
             _ => panic(format!("no method {} on File", name)),
         }

@@ -310,7 +310,10 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
             | Op::FsSync { .. }
             | Op::FsRead { .. }
             | Op::FsWrite { .. }
-            | Op::FsSys { kind: FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat, .. }
+            | Op::FsSys {
+                kind: FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt | FsK::Cwd | FsK::TempBeneath,
+                ..
+            }
             | Op::Proc { f: ProcFn::Wait | ProcFn::Kill, .. } => &[IO_HANDLE],
             Op::Proc { f: ProcFn::Spawn | ProcFn::Output, .. } => &["process.spawn"],
             Op::Proc { .. } => &[ALLOC],

@@ -570,9 +570,56 @@ pub fn notes(pkg: &Package) -> Vec<String> {
     out
 }
 
+/// R1: io.fs.read・io.fs.write の範囲の表 (std.fs の入口の Kasane の本体が `std.fs.scope_table_raw` で読む定数)。
+/// 1 行目は `R`/`-` と `W`/`-` (その葉のキーが `[scope]` にあるか。無い葉は照合しない)、2 行目から `r` か `w` に続けて根の
+/// 絶対パス (字面の正規化。`./` はパッケージの根 `base` から。`/` そのものは空)。どちらのキーも無ければ空 (照合しない)。
+pub fn fs_table(m: &Value, base: &std::path::Path) -> String {
+    let sc = scope_of(m);
+    let (r, w) = (sc.get("io.fs.read"), sc.get("io.fs.write"));
+    if r.is_none() && w.is_none() {
+        return String::new();
+    }
+    let mut out = format!("{}{}\n", if r.is_some() { 'R' } else { '-' }, if w.is_some() { 'W' } else { '-' });
+    for (tag, items) in [('r', r), ('w', w)] {
+        for it in items.into_iter().flatten() {
+            let Item::Lit(s) = it else { continue };
+            let joined = if s.starts_with('/') { s.clone() } else { format!("{}/{}", base.display(), s) };
+            let Ok(abs) = norm_path(&joined) else { continue };
+            out.push(tag);
+            out.push_str(if abs == "/" { "" } else { &abs });
+            out.push('\n');
+        }
+    }
+    out
+}
+
+static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+/// 根のパッケージを読んだときに範囲の表を置く (cli の load_all)。パッケージの根は symlink を解いた絶対パス
+/// (実行時の getcwd と同じ形にそろえるため)。
+pub fn set_fs_table(pkg: &Package) {
+    let base = std::fs::canonicalize(&pkg.root).unwrap_or_else(|_| pkg.root.clone());
+    *FS_TABLE.write().unwrap_or_else(|e| e.into_inner()) = fs_table(&pkg.manifest, &base);
+}
+
+/// 今の範囲の表 (空なら照合しない)。
+pub fn fs_table_now() -> String {
+    FS_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fs_table_joins_relative_roots_and_marks_keys() {
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./data\", \"/\"]\n\"io.net.connect\" = [\"a.b:1\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p/q")), "R-\nr/p/q/data\nr\n");
+        let m: Value = toml::from_str("[scope]\n\"io.fs.write\" = [\"../o\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p/q")), "-W\nw/p/o\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = [\"HOME\"]\n").unwrap();
+        assert_eq!(fs_table(&m, std::path::Path::new("/p")), "");
+    }
 
     fn n(leaf: &str, s: &str) -> Result<String, String> {
         norm_item(leaf, &Value::String(s.into())).map(|i| i.show())

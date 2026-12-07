@@ -28,7 +28,7 @@ Windows 版の `ksn.exe` の VM は、`extern` の呼び出しとコールバッ
 
 ## `[allow]` と `[scope]`
 
-根の `kasane.toml` の `[scope]` (範囲を付ける 6 葉の範囲) は、書式と正規形と、`[allow]` で許した範囲の葉にキーがあること (E9046) までを確かめます。範囲の外の取得を実行時に `Err` にする照合はまだありません (段 2 の直後)。依存ごとの範囲 `[scope.<依存>]` は書式だけを受けて予約し、check が `note:` で知らせます (段 5 の後まで、範囲は依存を区別せずプログラム全体の和です)。根が自分の行を `[allow]` に書かないときは、根の上限は無く範囲も求めません (Q18)。
+根の `kasane.toml` の `[scope]` (範囲を付ける 6 葉の範囲) は、書式と正規形と、`[allow]` で許した範囲の葉にキーがあること (E9046) までを確かめます。`io.fs.read`・`io.fs.write` の範囲は、std.fs の入口 (Kasane で書いた本体 1 つ) が実行時に照合し、範囲の外のパスは `PermissionDenied`、根の下は根の Dir から beneath で開きます (読みは木の中の symlink を辿り、書きはどの symlink も辿らない。`"/"` でも /proc・/sys・/dev とその下の擬似 FS は含まない)。強制するのは VM (`ksn run`・`ksn test`) と Linux のネイティブだけで、木走査 (`--engine=tree`) は起動時に 101 で止め、Windows のネイティブは `ksn build` が止めます (Unsupported)。wasm は範囲を書いたときの照合後の取得が `Err` (ENOSYS) になり、範囲つきでは std.fs が使えません。根の Dir は取得ごとに開き直し (遅延の preopen の持ち越しはまだ無い)、`rename` の両端が別の根の下なら `InvalidInput` です。`io.net.*`・`process.spawn`・`env.vars` の照合はまだありません (段 2 の直後の R2〜R4)。依存ごとの範囲 `[scope.<依存>]` は書式だけを受けて予約し、check が `note:` で知らせます (段 5 の後まで、範囲は依存を区別せずプログラム全体の和です)。根が自分の行を `[allow]` に書かないときは、根の上限は無く範囲も求めません (Q18)。
 
 ## S4 の検査器移行
 
@@ -56,7 +56,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 機能ごとの対応は [実行系の対応表](engine-matrix.md) にまとめました。要点: `ksn run` / `ksn test` は VM が既定 (VM に下ろせない形は理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する)、`ksn build` は LLVM で、下ろせない形はデバッグのバンドルへ退避し、リリースは E9040 で失敗します。
 
-根つきのファイルの操作 (`std.fs.Dir.open_file_beneath`、書きの Dir `std.fs.WriteDir` の `create_beneath`・`append_beneath`) は Unix だけで、Windows と wasm では `Err` (Unsupported・ENOSYS) を返します。`WriteDir` の消す・名前を変える・ディレクトリを作る操作はまだありません。
+根つきのファイルの操作 (`std.fs.Dir.open_file_beneath`、書きの Dir `std.fs.WriteDir` の `create_beneath`・`append_beneath`) は Unix だけで、Windows と wasm では `Err` (Unsupported・ENOSYS) を返します。
 
 ## 効果の決まらない呼び出し (E4035) と効果変数で総称にした型
 

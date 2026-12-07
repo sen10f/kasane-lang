@@ -1543,8 +1543,8 @@ impl<'a> Vm<'a> {
                     // kind: 0 rename・1 create_dir・2 remove_dir・3 open_append・4 stat・5 read_dir・6 open_dir・7 open_beneath・8 fstat・9 create_beneath・10 append_beneath・11 create_temp (kir_exec の `FsK` と同じ)。
                     // 7・9・10 は a が記述子、b がパス。8 は a が記述子、b が field。
                     let p0 = match *kind {
-                        7 | 9 | 10 => std::str::from_utf8(Self::fat_bytes(rp, *b as usize)?).unwrap_or("").to_string(),
-                        8 => String::new(),
+                        7 | 9 | 10 | 12 | 13 | 14 => std::str::from_utf8(Self::fat_bytes(rp, *b as usize)?).unwrap_or("").to_string(),
+                        8 | 15 | 16 | 17 => String::new(),
                         _ => std::str::from_utf8(Self::fat_bytes(rp, *a as usize)?).unwrap_or("").to_string(),
                     };
                     let res: std::io::Result<u64> = match *kind {
@@ -1558,6 +1558,47 @@ impl<'a> Vm<'a> {
                             };
                             opened.map(|f| self.new_file(f) as u64)
                         }
+                        // R1: 範囲の照合の後の beneath の操作 (a が根の Dir の記述子、b・c がパスか引数)。
+                        12 | 13 | 14 | 15 | 17 => {
+                            let dirfd = r!(*a) as i32 as i128;
+                            let p1 = if *kind == 14 { std::str::from_utf8(Self::fat_bytes(rp, *c as usize)?).unwrap_or("").to_string() } else { String::new() };
+                            let (cv, bv) = (r!(*c), r!(*b));
+                            let mut tm = if *kind == 17 { Self::fat_bytes(rp, *b as usize)?.to_vec() } else { vec![] };
+                            let res = match self.files.get(&dirfd) {
+                                None => Err(std::io::Error::from(std::io::ErrorKind::InvalidInput)),
+                                Some(dir) => match *kind {
+                                    12 => crate::fs_beneath::open_dir_beneath(dir, &p0, cv != 0).map(|f| (Some(f), 0)),
+                                    13 => crate::fs_beneath::at_beneath(dir, &p0, cv).map(|_| (None, 0)),
+                                    14 => crate::fs_beneath::rename_beneath(dir, &p0, &p1).map(|_| (None, 0)),
+                                    17 => crate::fs_beneath::temp_beneath(dir, &mut tm).map(|f| (Some(f), 0)),
+                                    _ => crate::fs_beneath::list_dir(&crate::fs_beneath::fd_path(dir)).and_then(|out| {
+                                        if !out.is_empty() && out.len() <= cv as usize {
+                                            let dst = addr(bv, out.len()).map_err(std::io::Error::other)?;
+                                            unsafe { std::ptr::copy_nonoverlapping(out.as_ptr(), dst as *mut u8, out.len()) };
+                                        }
+                                        Ok((None, out.len() as u64))
+                                    }),
+                                },
+                            };
+                            if *kind == 17 {
+                                let src = Self::fat_bytes(rp, *b as usize)?;
+                                if src.len() == tm.len() && !src.is_empty() {
+                                    unsafe { std::ptr::copy_nonoverlapping(tm.as_ptr(), src.as_ptr() as *mut u8, src.len()) };
+                                }
+                            }
+                            res.map(|(f, n)| match f {
+                                Some(f) => self.new_file(f) as u64,
+                                None => n,
+                            })
+                        }
+                        16 => crate::fs_beneath::cwd_bytes().and_then(|out| {
+                            let (bv, cv) = (r!(*a), r!(*b));
+                            if !out.is_empty() && out.len() <= cv as usize {
+                                let dst = addr(bv, out.len()).map_err(std::io::Error::other)?;
+                                unsafe { std::ptr::copy_nonoverlapping(out.as_ptr(), dst as *mut u8, out.len()) };
+                            }
+                            Ok(out.len() as u64)
+                        }),
                         8 => {
                             let fd = r!(*a) as i32 as i128;
                             let field = r!(*b);

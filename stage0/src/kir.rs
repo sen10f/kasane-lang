@@ -779,6 +779,21 @@ pub enum FsK {
     /// O_CREAT|O_EXCL で新しく作る (あれば別の名前でやり直す。symlink は辿らない)。埋めた名前は `template` に残る。
     /// `std.fs.write_atomic` の一時名 (細分化 5.5)。結果は `Result<std.fs.File, std.io.Error>`。
     CreateTemp,
+    /// R1: `open_dir_beneath(dir, rel, write: u32)`: `dir` の下のディレクトリを開く (読みは RESOLVE_BENEATH、`write` が 1 なら
+    /// RESOLVE_NO_SYMLINKS も)。procfs・sysfs・/dev に入るなら EACCES。結果は `Result<std.fs.Dir か std.fs.WriteDir, std.io.Error>`。
+    OpenDirBeneath,
+    /// R1: `at_beneath(dir, rel, op: u32)`: 書きの Dir の下の unlinkat (op 0)・unlinkat(AT_REMOVEDIR) (1)・mkdirat (2)。
+    /// 親までを RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS で開いてから最後の成分に当てる。結果は `Result<(), std.io.Error>`。
+    AtBeneath,
+    /// R1: `rename_beneath(dir, from, to)`: 書きの Dir の下の renameat (規則は `AtBeneath` と同じ)。結果は `Result<(), std.io.Error>`。
+    RenameBeneath,
+    /// R1: `read_dir_at(dir, buf, cap)`: 開いている Dir の中身 (`ReadDir` と同じ並び)。結果は `Result<usize, std.io.Error>`。
+    ReadDirAt,
+    /// R1: `cwd(buf, cap)`: 今の作業ディレクトリの絶対パスを `buf` (容量 `cap`) へ書き、長さを返す (`cap` を超えたら書かない)。
+    /// 結果は `Result<usize, std.io.Error>`。
+    Cwd,
+    /// R1: `temp_beneath(dir, template)`: 書きの Dir の下に `CreateTemp` と同じ規則で作る (symlink は辿らない)。
+    TempBeneath,
 }
 
 impl FsK {
@@ -797,25 +812,32 @@ impl FsK {
             FsK::AppendBeneath => "append_beneath",
             FsK::FStat => "fstat",
             FsK::CreateTemp => "create_temp",
+            FsK::OpenDirBeneath => "open_dir_beneath",
+            FsK::AtBeneath => "at_beneath",
+            FsK::RenameBeneath => "rename_beneath",
+            FsK::ReadDirAt => "read_dir_at",
+            FsK::Cwd => "cwd",
+            FsK::TempBeneath => "temp_beneath",
         }
     }
     pub fn arity(self) -> usize {
         match self {
-            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat => 2,
+            FsK::Rename | FsK::Stat | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::FStat | FsK::Cwd | FsK::TempBeneath => 2,
             FsK::CreateDir | FsK::RemoveDir | FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::CreateTemp => 1,
-            FsK::ReadDir => 3,
+            FsK::ReadDir | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt => 3,
         }
     }
     /// fat (`&str`) のパスの引数の位置。`OpenBeneath` は `args[0]` が記述子 (i32)、`args[1]` がパス。`FStat` はパスを取らない。
     pub fn path_slots(self) -> &'static [usize] {
         match self {
             FsK::Rename => &[0, 1],
-            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath => &[1],
-            FsK::FStat => &[],
+            FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::TempBeneath => &[1],
+            FsK::RenameBeneath => &[1, 2],
+            FsK::FStat | FsK::ReadDirAt | FsK::Cwd => &[],
             _ => &[0],
         }
     }
-    pub const ALL: [FsK; 13] = [
+    pub const ALL: [FsK; 19] = [
         FsK::Rename,
         FsK::CreateDir,
         FsK::RemoveDir,
@@ -829,7 +851,21 @@ impl FsK {
         FsK::AppendBeneath,
         FsK::FStat,
         FsK::CreateTemp,
+        FsK::OpenDirBeneath,
+        FsK::AtBeneath,
+        FsK::RenameBeneath,
+        FsK::ReadDirAt,
+        FsK::Cwd,
+        FsK::TempBeneath,
     ];
+    /// 記述子 (i32) を `args[0]` に取る種類。
+    pub fn takes_dirfd(self) -> bool {
+        matches!(self, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::OpenDirBeneath | FsK::AtBeneath | FsK::RenameBeneath | FsK::ReadDirAt | FsK::TempBeneath)
+    }
+    /// 記述子を結果に返す (結果の Ok が `{ descriptor }` の集成体の) 種類。
+    pub fn returns_handle(self) -> bool {
+        matches!(self, FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp | FsK::OpenDirBeneath | FsK::TempBeneath)
+    }
 }
 
 /// `Op::NetSys` の種類 (`std.net` の原始操作のうち、`listen` / `connect` / `accept` / `read` / `write` / `flush` / `close` / `local_port` 以外)。
@@ -3443,13 +3479,13 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             }
                         }
                         let ok = match kind {
-                            FsK::Rename | FsK::CreateDir | FsK::RemoveDir => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
-                            FsK::OpenAppend | FsK::OpenDir | FsK::OpenWriteDir | FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath | FsK::CreateTemp => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
+                            FsK::Rename | FsK::CreateDir | FsK::RemoveDir | FsK::AtBeneath | FsK::RenameBeneath => matches!(i.ty, Ty::Res(Pay::Unit, e) if is_io_error(m, e.ty())),
+                            k if k.returns_handle() => matches!(i.ty, Ty::Res(Pay::Agg(_), e) if is_io_error(m, e.ty())),
                             FsK::Stat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[1])? == Ty::U32,
                             FsK::FStat => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())) && ty_of(args[0])? == Ty::I32 && ty_of(args[1])? == Ty::U32,
-                            FsK::ReadDir => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
+                            _ => matches!(i.ty, Ty::Res(_, e) if is_io_error(m, e.ty())),
                         };
-                        if matches!(kind, FsK::OpenBeneath | FsK::CreateBeneath | FsK::AppendBeneath) && ty_of(args[0])? != Ty::I32 {
+                        if kind.takes_dirfd() && ty_of(args[0])? != Ty::I32 {
                             return Err("fs.open_beneath の記述子は i32 のはず".into());
                         }
                         if !ok {
@@ -3975,6 +4011,12 @@ mod tests {
             (fs(FsK::CreateBeneath), "io.handle", Some("io.fs.write")),
             (fs(FsK::AppendBeneath), "io.handle", None),
             (fs(FsK::FStat), "io.handle", None),
+            (fs(FsK::OpenDirBeneath), "io.handle", None),
+            (fs(FsK::AtBeneath), "io.handle", None),
+            (fs(FsK::RenameBeneath), "io.handle", None),
+            (fs(FsK::ReadDirAt), "io.handle", None),
+            (fs(FsK::Cwd), "io.handle", None),
+            (fs(FsK::TempBeneath), "io.handle", None),
             (Op::FsRead { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.fs.read")),
             (Op::FsWrite { fd: 0, buf: 0, len: 0 }, "io.handle", Some("io.console.err")),
             (Op::FsFlush { fd: 0 }, "io.handle", None),

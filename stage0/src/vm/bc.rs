@@ -317,7 +317,7 @@ pub enum Ins {
     FsOpen { d: S, path: S, create: bool },
     FsExists { d: S, path: S },
     FsRemove { d: S, path: S },
-    /// `kind`: 0 rename・1 create_dir・2 remove_dir・3 open_append・4 stat・5 read_dir・6 open_dir・7 open_beneath・8 fstat・9 create_beneath・10 append_beneath・11 create_temp。`a` `b` `c` は引数の slot (使わなければ 0)。
+    /// `kind`: 0 rename・1 create_dir・2 remove_dir・3 open_append・4 stat・5 read_dir・6 open_dir・7 open_beneath・8 fstat・9 create_beneath・10 append_beneath・11 create_temp・12 open_dir_beneath・13 at_beneath・14 rename_beneath・15 read_dir_at・16 cwd・17 temp_beneath (R1)。`a` `b` `c` は引数の slot (使わなければ 0)。
     FsSys { d: S, kind: u8, a: S, b: S, c: S },
     FsClose { d: S, fd: S },
     /// `flush` と `sync` はどちらも `sync_all` (kir_exec と同じ)。

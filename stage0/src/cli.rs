@@ -273,6 +273,8 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
     let mut nat = crate::project::native_libs(&pkg.manifest);
     nat.search = nat.search.iter().map(|d| pkg.root.join(d).display().to_string()).collect();
     crate::ffi::set_native_libs(&nat);
+    // R1: fs の範囲の表 (実行の下ろしだけが読む。kir_lower の `fs_scoped`)。
+    crate::allow_scope::set_fs_table(&pkg);
     let deps = load_deps(&pkg)?;
     crate::vm::tick("load_deps");
     let std = load_stdlib();
