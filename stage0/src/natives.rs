@@ -19,7 +19,7 @@ use crate::ffi::{self, CTy};
 pub const NATIVE_NAMES: &[&str] = &[
     "core.mem.drop", "core.mem.swap", "core.mem.replace", "core.mem.size_of", "core.panic.panic",
     "core.panic.todo", "core.panic.unreachable", "core.check.eq", "core.check.is_true", "std.io.print_line", "std.io.write_stderr", "std.io.stdin", "std.io.stdout", "std.io.stderr", "std.process.exit",
-    "std.process.abort", "std.env.arg", "std.env.arg_count", "std.env.var", "core.iter.range", "core.iter.map",
+    "std.process.abort", "std.env.arg", "std.env.arg_count", "std.env.os_var", "std.env.scope_table_raw", "core.iter.range", "core.iter.map",
     "core.iter.filter", "core.iter.enumerate", "core.iter.take", "core.iter.count", "core.iter.fold",
     "core.str.from_utf8", "alloc.vec.Vec.new", "alloc.raw.Buf.new", "alloc.raw.Buf.with_capacity", "alloc.vec.Vec.with_capacity", "alloc.string.String.new",
     "alloc.string.String.from_str", "alloc.string.String.replace", "alloc.string.String.join",
@@ -627,7 +627,8 @@ impl Interp {
         match name {
             "std.fs.scope_table_raw" if crate::allow_scope::fs_table_now().is_empty() => Ok(s_val("")),
             "std.net.scope_table_raw" if crate::allow_scope::net_table_now().is_empty() => Ok(s_val("")),
-            "std.fs.scope_table_raw" | "std.net.scope_table_raw" => panic(crate::allow_scope::NO_SCOPE_ENGINE),
+            "std.env.scope_table_raw" if crate::allow_scope::env_table_now().is_empty() => Ok(s_val("")),
+            "std.fs.scope_table_raw" | "std.net.scope_table_raw" | "std.env.scope_table_raw" => panic(crate::allow_scope::NO_SCOPE_ENGINE),
             "std.fs.os_cwd" => Ok(err(io_error(&std::io::Error::from(std::io::ErrorKind::Unsupported)))),
             "core.mem.drop" => Ok(Val::Unit),
             "core.mem.swap" => {
@@ -712,7 +713,7 @@ impl Interp {
                 Ok(opt(self.args.get(i).map(|s| s_val(s))))
             }
             "std.env.arg_count" => Ok(usz(self.args.len())),
-            "std.env.var" => Ok(opt(std::env::var(str_of(&a0).unwrap_or_default()).ok().map(|s| s_val(&s)))),
+            "std.env.os_var" => Ok(opt(std::env::var(str_of(&a0).unwrap_or_default()).ok().map(|s| s_val(&s)))),
             "core.iter.range" => Ok(Val::Iter(Rc::new(RefCell::new(IterV::Range { cur: dr(&args[0]), end: dr(&args[1]) })))),
             "core.iter.map" => {
                 let src = self.to_iter(&args[0])?;

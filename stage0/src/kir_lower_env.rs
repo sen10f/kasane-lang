@@ -2,7 +2,8 @@
 //!
 //! - `std.env.arg_count()`: 引数の個数。結果は `usize`。
 //! - `std.env.arg(i)`: 第 `i` 個目の引数。結果は `Option<&'static str>` (`Option<fat>`)。
-//! - `std.env.var(name)`: 環境変数の値。結果は `Option<&'static str>` (`Option<fat>`)。
+//! - `std.env.var(name)` / `std.env.os_var(name)`: 環境変数の値。結果は `Option<&'static str>` (`Option<fat>`)。
+//!   範囲 (`[scope]` の env.vars) があれば `std.env.var` は Kasane の本体 (env.ksnl) で照合してから `os_var` を呼ぶ。
 
 use crate::kir::{Op, Pay, Ty, VId};
 use crate::parser::V;
@@ -39,6 +40,21 @@ pub(super) fn env_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize)
         let res = super::fs_lower::fs_err_ty(lw, Ty::Unit);
         return Ok(Some(lw.emit(res, Op::RandFill { buf: ptr, len, fatal: false })));
     }
+    // R4: 範囲の表 (下ろしの定数。kir_lower の `env_table`)。
+    if name == "std.env.scope_table_raw" {
+        let bytes = super::env_table().into_bytes();
+        let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+        let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
+        let fat = lw.fat_ty();
+        return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
+    }
+    // R4: 範囲の表が空なら、公開の std.env.var (範囲の照合の Kasane の本体) を通らず OS の取得へ直に下ろす
+    // (範囲を書かないプログラムの KIR を変えない)。`std.env.os_var` はいつも OS の取得。
+    let name = match name {
+        "std.env.os_var" => "std.env.var",
+        "std.env.var" if !super::env_table().is_empty() => return Ok(None),
+        n => n,
+    };
     let fat = lw.fat_ty();
     let opt_fat = Ty::Opt(Pay::Agg(match fat {
         Ty::Agg(a) => a,

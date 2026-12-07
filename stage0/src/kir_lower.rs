@@ -2707,6 +2707,7 @@ thread_local! {
     static TEST_SET: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static FS_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
     static NET_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static ENV_TABLE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// 今の下ろしの fs の範囲の表 (`std.fs.scope_table_raw` の定数。空なら照合しない)。
@@ -2717,6 +2718,11 @@ pub(crate) fn fs_table() -> String {
 /// 今の下ろしの net の範囲の表 (`std.net.scope_table_raw` の定数。空なら照合しない)。
 fn net_table() -> String {
     NET_TABLE.with(|t| t.borrow().clone())
+}
+
+/// 今の下ろしの env.vars の範囲の表 (`std.env.scope_table_raw` の定数。空なら照合しない)。
+pub(crate) fn env_table() -> String {
+    ENV_TABLE.with(|t| t.borrow().clone())
 }
 
 /// R2: ソケットのメソッド名のうち命令へ直に下ろすもの。`os_send_to` は `send_to` の命令、公開の `send_to` は
@@ -2834,6 +2840,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     // R1: 実行の下ろし (入口あり) だけが fs の範囲の表を使う。検査の下ろしは表を空として公開の std.fs を命令へ直に下ろす。
     FS_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::fs_table_now() } else { String::new() });
     NET_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::net_table_now() } else { String::new() });
+    ENV_TABLE.with(|t| *t.borrow_mut() = if entry.is_some() { crate::allow_scope::env_table_now() } else { String::new() });
     LINES.with(|l| l.borrow_mut().clear());
     GEN.with(|g| g.borrow_mut().clear());
     INST_ARGS.with(|g| g.borrow_mut().clear());

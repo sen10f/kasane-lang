@@ -625,11 +625,32 @@ pub fn net_table(m: &Value) -> String {
     out
 }
 
+/// R4: env.vars の範囲の表 (std.env.var の Kasane の本体が `std.env.scope_table_raw` で読む定数)。
+/// 1 行目は `V` (キーがある)。2 行目から 1 項目 1 行で、`=` に続けて名前 (完全一致) か `*` に続けて前置き。キーが無ければ空。
+/// 改行を含む項目は書かない (閉じた側)。
+pub fn env_table(m: &Value) -> String {
+    let Some(items) = scope_of(m).get("env.vars").cloned() else { return String::new() };
+    let mut out = String::from("V\n");
+    for it in items {
+        let (tag, s) = match it {
+            Item::Lit(s) => ('=', s),
+            Item::Prefix(p) => ('*', p),
+        };
+        if !s.contains('\n') {
+            out.push(tag);
+            out.push_str(&s);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// 範囲の表があるのに照合しない実行の道 (木走査・`ksn kir --run/--native`) が止まるときの文言。
-pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* (Unsupported); use the VM (ksn run / ksn test) or a native build";
+pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars (Unsupported); use the VM (ksn run / ksn test) or a native build";
 
 static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static NET_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+static ENV_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
 /// 根のパッケージを読んだときに範囲の表を置く (cli の load_all)。パッケージの根は symlink を解いた絶対パス
 /// (実行時の getcwd と同じ形にそろえるため)。
@@ -637,6 +658,7 @@ pub fn set_scope_tables(pkg: &Package) {
     let base = std::fs::canonicalize(&pkg.root).unwrap_or_else(|_| pkg.root.clone());
     *FS_TABLE.write().unwrap_or_else(|e| e.into_inner()) = fs_table(&pkg.manifest, &base);
     *NET_TABLE.write().unwrap_or_else(|e| e.into_inner()) = net_table(&pkg.manifest);
+    *ENV_TABLE.write().unwrap_or_else(|e| e.into_inner()) = env_table(&pkg.manifest);
 }
 
 /// 今の範囲の表 (空なら照合しない)。
@@ -649,9 +671,14 @@ pub fn net_table_now() -> String {
     NET_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// 今の env.vars の範囲の表 (空なら照合しない)。
+pub fn env_table_now() -> String {
+    ENV_TABLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// 実行時に照合する範囲の表がどれかあるか (照合しない実行の道が止まる条件)。
 pub fn scoped_now() -> bool {
-    !fs_table_now().is_empty() || !net_table_now().is_empty()
+    !fs_table_now().is_empty() || !net_table_now().is_empty() || !env_table_now().is_empty()
 }
 
 #[cfg(test)]
@@ -677,6 +704,16 @@ mod tests {
         );
         let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
         assert_eq!(net_table(&m), "");
+    }
+
+    #[test]
+    fn env_table_encodes_names_and_prefixes() {
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"MYAPP_\" }]\n").unwrap();
+        assert_eq!(env_table(&m), "V\n=HOME\n*MYAPP_\n");
+        let m: Value = toml::from_str("[scope]\n\"env.vars\" = []\n").unwrap();
+        assert_eq!(env_table(&m), "V\n");
+        let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
+        assert_eq!(env_table(&m), "");
     }
 
     fn n(leaf: &str, s: &str) -> Result<String, String> {
