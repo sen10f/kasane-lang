@@ -134,27 +134,88 @@ pub fn covered(e: &str, by: &[String]) -> bool {
     crate::effects::covers(by, e)
 }
 
-#[derive(Debug, PartialEq)]
-enum Eff {
-    Same,
-    Wider,
-    Narrower,
+/// L4 (細分化 6.3): 署名の中のすべての効果の並び (`uses [..]`・`impls T<[..]>`・`impl T<[..]> for`・境界と総称の実引数の
+/// `<[..]>`・関数値の型の `uses [..]`) と `panics X` を切り出す: (並びを `#` にした残りの字面, 並び, panics)。
+/// `<[..]>` は中身がすべて効果の名前か、ヘッダが `X: uses` で宣言した効果変数のときだけ効果の並びとみなす (`Box<[u8]>` を取らない)。
+fn effect_lists(sig: &str) -> (String, Vec<Vec<String>>, Vec<String>) {
+    let vars: Vec<&str> = sig
+        .match_indices(": uses")
+        .filter_map(|(i, _)| {
+            let head = &sig[..i];
+            let st = head.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |j| j + 1);
+            Some(&head[st..]).filter(|v| v.starts_with(|c: char| c.is_ascii_uppercase()))
+        })
+        .collect();
+    let effect_name = |x: &str| vars.contains(&x) || crate::effects::row(x).is_some();
+    let (mut out, mut lists, mut panics) = (String::new(), vec![], vec![]);
+    let mut rest = sig;
+    loop {
+        let a = rest.find("uses [").filter(|&i| i == 0 || !rest[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')).map(|i| (i, i + "uses [".len()));
+        let b = rest.find("<[").map(|i| (i, i + 2));
+        let c = rest.find("panics ").filter(|&i| i == 0 || rest[..i].ends_with(' ')).map(|i| (i, i + "panics ".len()));
+        let Some((_, open, kind)) = [(a, 'u'), (b, '<'), (c, 'p')].into_iter().filter_map(|(x, k)| x.map(|(i, o)| (i, o, k))).min_by_key(|x| x.0) else { break };
+        if kind == 'p' {
+            let w = &rest[open..];
+            let n = w.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(w.len());
+            if matches!(&w[..n], "never" | "may") {
+                panics.push(w[..n].to_string());
+                out.push_str(&rest[..open]);
+                out.push('#');
+                rest = &w[n..];
+            } else {
+                out.push_str(&rest[..open]);
+                rest = w;
+            }
+            continue;
+        }
+        let Some(close) = rest[open..].find(']') else { break };
+        let items: Vec<String> = rest[open..open + close].split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+        if kind == '<' && !items.iter().all(|x| effect_name(x)) {
+            out.push_str(&rest[..open]);
+            rest = &rest[open..];
+            continue;
+        }
+        lists.push(items);
+        out.push_str(&rest[..open]);
+        out.push('#');
+        rest = &rest[open + close..];
+    }
+    out.push_str(rest);
+    (out, lists, panics)
 }
 
-/// 効果だけが違うとき、広がったか狭まったか (どちらでもある・読めないときは `None` = 署名の変化)。
-fn effect_change(old: &str, new: &str) -> Option<Eff> {
-    let (os, ou, op) = split_effects(old)?;
-    let (ns, nu, np) = split_effects(new)?;
-    if os != ns || old.lines().count() != new.lines().count() || old.lines().skip(1).ne(new.lines().skip(1)) {
+/// 効果だけが違うときの変化 (効果の並びの外の字面が違う・読めないときは `None` = 署名の変化)。
+#[derive(Debug, Default, PartialEq)]
+struct Change {
+    /// 新しく覆われなくなった要承認の葉・親・効果変数 (門)。
+    approval: Vec<String>,
+    /// 新しく足された性質の葉 (知らせるだけ)。
+    props: Vec<String>,
+    /// panics が never から may などへ広がった (門)。
+    panics: bool,
+    /// どこかが狭まった。
+    narrower: bool,
+}
+
+fn effect_change(old: &str, new: &str) -> Option<Change> {
+    let (os, ol, op) = effect_lists(old);
+    let (ns, nl, np) = effect_lists(new);
+    if os != ns || ol.len() != nl.len() || op.len() != np.len() || (ol.is_empty() && op.is_empty()) {
         return None;
     }
-    let wider = nu.iter().any(|e| !covered(e, &ou)) || (op == "never" && np != "never") || (op != np && np == "may");
-    let narrower = ou.iter().any(|e| !covered(e, &nu)) || (np == "never" && op != "never");
-    Some(match (wider, narrower) {
-        (true, _) => Eff::Wider,
-        (false, true) => Eff::Narrower,
-        _ => Eff::Same,
-    })
+    let mut c = Change::default();
+    for (o, n) in ol.iter().zip(&nl) {
+        for e in n.iter().filter(|e| !covered(e, o)) {
+            let prop = crate::effects::row(e).is_some_and(|r| r.kind == crate::effects::Kind::Prop);
+            if prop { &mut c.props } else { &mut c.approval }.push(e.clone());
+        }
+        c.narrower |= o.iter().any(|e| !covered(e, n));
+    }
+    for (o, n) in op.iter().zip(&np) {
+        c.panics |= o == "never" && n != "never";
+        c.narrower |= n == "never" && o != "never";
+    }
+    Some(c)
 }
 
 fn indent(s: &str, mark: &str) -> String {
@@ -180,6 +241,7 @@ pub fn compare(
     now_unsafe: &[String],
     old_native: &[String],
     now_native: &[String],
+    same_source: bool,
 ) -> Vec<(String, String)> {
     let mut out = vec![];
     let (hint, gate) = accept_hints(pkg);
@@ -203,14 +265,49 @@ pub fn compare(
             None if k.starts_with("extern:") => out.push(("E9062".into(), format!("{}: extern {} was removed{}\n{}", pkg, &k[7..], hint, indent(ov, "-")))),
             None => out.push(("E9061".into(), format!("{}: public definition {} was removed{}\n{}", pkg, k, hint, indent(ov, "-")))),
             Some(nv) if nv != ov => {
-                let (code, what) = match effect_change(ov, nv) {
+                let ch = effect_change(ov, nv);
+                let what: String;
+                let code = match &ch {
                     // 呼ぶ C の関数が替わるのは入口が増えるのと同じ重さ。
-                    _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => ("E9060", "link name changed"),
-                    Some(Eff::Wider) => ("E9060", "effects widened"),
-                    Some(Eff::Narrower) => ("E9062", "effects narrowed"),
-                    Some(Eff::Same) | None => ("E9061", "signature changed"),
+                    _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => {
+                        what = "link name changed of".into();
+                        "E9060"
+                    }
+                    // L4: 依存のソースが同じなのに要承認の葉が見えたのは、葉の表 (と検査器) の版上げで初めて見えたもの。文面を分けて門に掛ける。
+                    Some(c) if (!c.approval.is_empty() || c.panics) && same_source => {
+                        what = format!("effects first visible with the effect table version {} (the dependency's source is unchanged: {}) of", crate::effects::EFFECT_TABLE_VERSION, if c.approval.is_empty() { "panics".to_string() } else { c.approval.join(", ") });
+                        "E9060"
+                    }
+                    Some(c) if !c.approval.is_empty() || c.panics => {
+                        what = "effects widened of".into();
+                        "E9060"
+                    }
+                    // 性質の葉の追加は知らせるだけ (承認の対象外。time.wall は壁時計を読むので目立たせる)。
+                    Some(c) if !c.props.is_empty() && (!c.narrower || same_source) => {
+                        let wall = if c.props.iter().any(|p| p == "time.wall") { " (time.wall: it now reads the wall clock)" } else { "" };
+                        what = format!("property leaves {} added{} (not gated; `ksn lock --upgrade` records them) to", c.props.join(", "), wall);
+                        "note"
+                    }
+                    // 精密化 (信頼の変換の決定 31): ソースが同じで狭まったのは版の更新によるもの。知らせて `ksn lock --upgrade` が門なしに書き直す。
+                    Some(c) if c.narrower && same_source => {
+                        what = "effects refined (narrowed with the dependency's source unchanged; not gated; `ksn lock --upgrade` records them) of".into();
+                        "note"
+                    }
+                    Some(c) if c.narrower || !c.props.is_empty() => {
+                        what = "effects narrowed of".into();
+                        "E9062"
+                    }
+                    _ => {
+                        what = "signature changed of".into();
+                        "E9061"
+                    }
                 };
-                out.push((code.into(), format!("{}: {} of {}{}\n{}\n{}", pkg, what, k, if code == "E9060" { &gate } else { &hint }, indent(ov, "-"), indent(nv, "+"))));
+                let tail = match code {
+                    "E9060" => gate.as_str(),
+                    "note" => "",
+                    _ => hint.as_str(),
+                };
+                out.push((code.into(), format!("{}: {} {}{}\n{}\n{}", pkg, what, k, tail, indent(ov, "-"), indent(nv, "+"))));
             }
             _ => {}
         }
@@ -226,6 +323,11 @@ pub fn compare(
         }
     }
     out
+}
+
+/// L4: 記録 (api) を取ったときの依存のソースの hash (`recorded_from`、無ければ `hash`)。
+pub fn recorded_source(e: &toml::Value) -> Option<&str> {
+    e.get("recorded_from").or_else(|| e.get("hash")).and_then(|h| h.as_str())
 }
 
 /// ロックの `[[package]]` の `api` / unsafe のモジュール / `native_libs` を読む。記録の無いもの (版 1 など) は `None`。
@@ -307,4 +409,49 @@ pub fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::
             (n.to_string(), (w.clone(), via))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn api(sig: &str) -> Api {
+        vec![("d.f".to_string(), sig.to_string())]
+    }
+
+    fn codes(old: &str, new: &str, same: bool) -> Vec<String> {
+        compare("d", &api(old), &[], &api(new), &[], &[], &[], same).into_iter().map(|(c, _)| c).collect()
+    }
+
+    #[test]
+    fn every_effect_list_is_cut_out() {
+        let (rest, lists, panics) = effect_lists("fn d.f[E: uses](w: impl std.io.Write<[io.fs.write]>, g: fn() -> () uses [E]) -> Box<[u8]> uses [alloc, E] panics may pub");
+        assert_eq!(rest, "fn d.f[E: uses](w: impl std.io.Write<[#]>, g: fn() -> () uses [#]) -> Box<[u8]> uses [#] panics # pub");
+        assert_eq!(lists, vec![vec!["io.fs.write".to_string()], vec!["E".to_string()], vec!["alloc".to_string(), "E".to_string()]]);
+        assert_eq!(panics, vec!["may".to_string()]);
+        assert!(effect_change("type d.T impls std.io.Write<[io.fs]>", "type d.T impls std.io.Write<[io.fs]> x").is_none());
+    }
+
+    #[test]
+    fn changes_are_classified_by_6_3() {
+        // impls の効果の並びだけの書き換えは署名の変化 (E9061) にしない。旧い親 io.fs から io.handle は狭まり。
+        let (o, n) = ("type d.T impls std.io.Write<[io.fs]>", "type d.T impls std.io.Write<[io.handle]>");
+        assert_eq!(codes(o, n, true), vec!["note"]);
+        assert_eq!(codes(o, n, false), vec!["E9062"]);
+        // stdlib の付け替えで生えた性質の葉 (state・alloc) は、依存が変わっていてもいなくても知らせるだけ。
+        let o = "fn d.f() -> u32 uses [io.fs.read] panics may pub";
+        for same in [true, false] {
+            assert_eq!(codes(o, "fn d.f() -> u32 uses [alloc, io.fs.read, state] panics may pub", same), vec!["note"]);
+        }
+        assert!(compare("d", &api(o), &[], &api("fn d.f() -> u32 uses [io.fs.read, time.wall] panics may pub"), &[], &[], &[], false)[0].1.contains("wall clock"));
+        // 要承認の葉の追加は門。ソースが同じなら文面を分ける。
+        let w = "fn d.f() -> u32 uses [io.display, io.fs.read] panics may pub";
+        let v = compare("d", &api(o), &[], &api(w), &[], &[], &[], true);
+        assert!(v[0].0 == "E9060" && v[0].1.contains("first visible") && v[0].1.contains("io.display"), "{:?}", v);
+        let v = compare("d", &api(o), &[], &api(w), &[], &[], &[], false);
+        assert!(v[0].0 == "E9060" && v[0].1.contains("effects widened"), "{:?}", v);
+        assert_eq!(codes("fn d.f() -> u32 uses [] panics never pub", "fn d.f() -> u32 uses [] panics may pub", false), vec!["E9060"]);
+        // 効果の外の字面が違えば E9061。
+        assert_eq!(codes(o, "fn d.f() -> u64 uses [io.fs.read] panics may pub", true), vec!["E9061"]);
+    }
 }

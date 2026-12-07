@@ -258,8 +258,10 @@ pub fn gate(rec: Option<&Record>, name: &str, lock: &HashMap<String, toml::Value
     }
     match (r.and_then(|e| read_api(&e.lock)), lock.get(name).and_then(read_api)) {
         (Some((oa, ou, on)), Some((a, u, n))) => {
+            // L4: 記録と lock の hash が同じなら、表の版上げで初めて見えた葉 (文面を分けた E9060) として数える。
+            let same = r.and_then(|e| crate::lockapi::recorded_source(&e.lock)).is_some_and(|h| lock.get(name).and_then(crate::lockapi::recorded_source) == Some(h));
             // compare の案内 (`ksn lock --accept`) は G4 では効かないので落とし、差の本文だけを残す。
-            out.extend(compare(name, &oa, &ou, &a, &u, &on, &n).into_iter().filter(|(c, _)| c == "E9060").map(|(_, m)| match m.find("; a person reviews") {
+            out.extend(compare(name, &oa, &ou, &a, &u, &on, &n, same).into_iter().filter(|(c, _)| c == "E9060").map(|(_, m)| match m.find("; a person reviews") {
                 Some(i) => format!("{}{}", &m[..i], m[i..].find('\n').map_or("", |j| &m[i + j..])),
                 None => m,
             }));

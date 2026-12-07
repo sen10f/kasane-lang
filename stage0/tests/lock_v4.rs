@@ -48,7 +48,7 @@ fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
     let un = if unsafe_mod { "\n[unsafe]\nmodules = [\"pl\"]\n" } else { "" };
     write(&f.pl().join("kasane.toml"), &format!("[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n", un));
     write(&f.pl().join("src/pl.ksnl"), pl_src);
-    write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\npl = { path = \"../pl\" }\n");
+    write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\npl = [\"io.console.out\"]\n\n[dependencies]\npl = { path = \"../pl\" }\n");
     write(&f.app().join("kasane.lock"), "version = 1\n");
     write(&f.app().join("src/app.ksnl"), APP);
     let o = first::update(&|a: &[&str]| f.ksn(a));
@@ -348,5 +348,45 @@ fn lock_term_two_directions() {
     assert_eq!(f.ksn(&["lock", "--accept", &t]).status.code(), Some(0));
     assert!(f.lock().contains("term = \"may_diverge\""), "{}", f.lock());
     assert_eq!(f.ksn(&["update"]).status.code(), Some(0), "{}", all(&f.ksn(&["update"])));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
+
+const PL_SAY: &str = "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n\nfn pl.say() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend pl.say\n";
+
+/// L4 (信頼の変換の決定 31): 依存のソースが同じまま記録より狭まったのは精密化で、check は知らせるだけ (門なし) で
+/// `ksn lock --upgrade` が書き直す。ソースが同じなのに要承認の葉が見えたのは、葉の表の版上げで初めて見えた葉として
+/// 文面を分けた E9060。依存の版上げ (ソースの変更) で狭まったのは今どおり E9062。
+#[test]
+fn l4_refinement_first_visible_leaves_and_dependency_narrowing() {
+    let f = setup_with("l4", false, PL_SAY);
+    let lock = f.lock();
+    let now = "sig = \"fn pl.say() -> u32 uses [io.console.out] panics may pub\"";
+    assert!(lock.contains(now), "{}", lock);
+    // 記録が広い (旧い表の親 `io` と性質の葉) → 精密化。
+    f.set_lock(&lock.replace(now, "sig = \"fn pl.say() -> u32 uses [io, state] panics may pub\""));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("note: pl: effects refined") && !all(&o).contains("E9062"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock, "--upgrade records the refinement without a token");
+    // 記録に無い要承認の葉がソースの変わらないまま見えた → 文面を分けた E9060 (トークンが要る)。
+    f.set_lock(&lock.replace(now, "sig = \"fn pl.say() -> u32 uses [] panics may pub\""));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9060") && all(&o).contains("first visible with the effect table version 2") && all(&o).contains("io.console.out"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(f.lock().contains("uses [] panics may pub"), "--upgrade does not record a gated widening: {}", f.lock());
+    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(2));
+    f.set_lock(&lock);
+    // 依存の版上げで狭まった → E9062 (名前だけの承認で通る)。
+    write(&f.pl().join("src/pl.ksnl"), &PL_SAY.replace("uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n", "uses [] panics never pub\n"));
+    assert_eq!(f.ksn(&["update"]).status.code(), Some(0), "{}", all(&f.ksn(&["update"])));
+    // update は記録を保って hash を進めるので、記録を取ったときのソースを `recorded_from` に残す。
+    assert!(f.lock().contains("recorded_from = \"sha256:"), "{}", f.lock());
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9062") && all(&o).contains("effects narrowed of pl.say"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
+    assert!(!f.lock().contains("recorded_from"), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }

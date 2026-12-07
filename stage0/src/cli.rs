@@ -373,7 +373,7 @@ fn lint_rel(s: &Source, srcroot: &str) -> String {
 }
 
 fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
-    for (code, msg) in verify_lock(pkg, deps) {
+    for (code, msg) in verify_lock(pkg, deps).into_iter().filter(|(c, _)| c != "note") {
         rep.add(&code, &msg, Some("kasane.lock"), 1, 1, true);
     }
     // G4: 枠に `approvals = "root"` があるとき、門に掛かる承認は root の持ち物の承認の記録でしか効かない (approvals.rs)。
@@ -2085,6 +2085,7 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
             if !json {
                 scope_notes = crate::allow_scope::notes(&l.pkg);
+                scope_notes.extend(crate::project::lock_notes(&l.pkg, &l.deps));
             }
             approvals = crate::policy::approvals(&l.pkg, &l.deps, json);
             g4_off = crate::approvals::off_note(&l.pkg).filter(|_| !json);
@@ -4731,6 +4732,7 @@ fn write_lock(
             None => try_package_hash(&dp.root)?,
         };
         lines.push(format!("hash = {}", toml_str(&hash)));
+        let at = lines.len();
         lines.push(format!("deps = [{}]", dn.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", ")));
         let recorded = old.get(&dp.name).and_then(crate::lockapi::read_api);
         let now_terms = terms.get(&dp.name).cloned().unwrap_or_default();
@@ -4738,11 +4740,25 @@ fn write_lock(
         let (api, uns, nat, tm) = match recorded {
             Some(r) if !accept.contains(&dp.name) => {
                 let mut t = old.get(&dp.name).map(crate::lockapi::read_terms).unwrap_or_default();
-                let old_hash = old.get(&dp.name).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
-                if t.is_empty() && fill && r == now() && old_hash.is_some() && old_hash == try_package_hash(&dp.root).ok() {
-                    t = now_terms;
+                let same = same_source(old, dp);
+                let n = now();
+                if t.is_empty() && fill && r == n && same {
+                    t = now_terms.clone();
                 }
-                (r.0, r.1, r.2, t)
+                // L4: ソースが同じで、差が知らせ (性質の葉の追加・精密化) だけなら `--upgrade` が門なしに今の記録へ書き直す。
+                let only_notes = |r: &(crate::lockapi::Api, Vec<String>, Vec<String>)| {
+                    let v = crate::lockapi::compare(&dp.name, &r.0, &r.1, &n.0, &n.1, &r.2, &n.2, true);
+                    !v.is_empty() && v.iter().all(|(c, _)| c == "note")
+                };
+                if fill && same && only_notes(&r) {
+                    (n.0, n.1, n.2, if t.is_empty() { now_terms } else { t })
+                } else {
+                    // L4: 記録を保ったまま hash を進めたら、記録を取ったときのソースを残す (精密化と依存の変化を分ける)。
+                    if let Some(src) = old.get(&dp.name).and_then(crate::lockapi::recorded_source).filter(|s| *s != hash) {
+                        lines.insert(at, format!("recorded_from = {}", toml_str(src)));
+                    }
+                    (r.0, r.1, r.2, t)
+                }
             }
             None if !accept.contains(&dp.name) => {
                 lines.push(String::new());
@@ -4759,6 +4775,11 @@ fn write_lock(
     }
     let text = lines.join("\n").trim_end().to_string() + "\n";
     fs::write(root.join("kasane.lock"), text).map_err(|e| ProjectError { code: "E9019".into(), msg: format!("cannot write kasane.lock: {}", e) })
+}
+
+/// lock の記録を取ったときのソース (`recorded_from`、無ければ `hash`) が今の依存のソースの hash と同じか (L4: 精密化と、葉の表の版上げで初めて見えた葉を分ける)。
+fn same_source(old: &std::collections::HashMap<String, toml::Value>, dp: &Package) -> bool {
+    old.get(&dp.name).and_then(crate::lockapi::recorded_source).is_some_and(|h| try_package_hash(&dp.root).is_ok_and(|a| a == h))
 }
 
 /// `ksn lock --accept <依存>[@<トークン>]... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 4) を扱う。
@@ -4859,7 +4880,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         let mut lines: Vec<(String, String, String)> = match old.get(&dp.name).and_then(crate::lockapi::read_api) {
             // 中身の空の記録 (`trusted = {}` だけの手書きでも作れる) は、今の公開の定義があれば初めての記録と同じ門に掛ける。
             Some((o, ou, on)) if !(o.is_empty() && ou.is_empty() && on.is_empty() && !now.0.is_empty()) => {
-                let mut v = crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2);
+                let mut v = crate::lockapi::compare(&dp.name, &o, &ou, &now.0, &now.1, &on, &now.2, same_source(&old, dp));
                 let old_terms = old.get(&dp.name).map(crate::lockapi::read_terms).unwrap_or_default();
                 v.extend(crate::lockapi::compare_terms(&dp.name, &old_terms, &o, &terms.get(&dp.name).cloned().unwrap_or_default()));
                 v

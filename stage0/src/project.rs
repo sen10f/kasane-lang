@@ -1433,12 +1433,19 @@ pub fn verify_lock(pkg: &Package, deps: &[Package]) -> Vec<(String, String)> {
                         &crate::lockapi::unsafe_of(dp),
                         &old_nat,
                         &crate::lockapi::native_of(dp),
+                        crate::lockapi::recorded_source(e).is_some_and(|h| try_package_hash(&dp.root).is_ok_and(|a| a == h)),
                     ));
                 }
             }
         }
     }
     errs
+}
+
+/// L4: lock の比べ方の知らせ (性質の葉の追加と、ソースが同じままの狭まり。門に掛けず `ksn lock --upgrade` が書き直す)。
+/// verify_lock の `note` の行で、check_lock は誤りにしない。
+pub fn lock_notes(pkg: &Package, deps: &[Package]) -> Vec<String> {
+    verify_lock(pkg, deps).into_iter().filter(|(c, _)| c == "note").map(|(_, m)| format!("note: {}", m)).collect()
 }
 
 /// `file` が標準ライブラリのファイルか。ディスクの `spec/stdlib` だけでなく、実行体に埋め込んだ標準ライブラリを

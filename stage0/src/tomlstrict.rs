@@ -497,6 +497,8 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         let known = match k {
             "name" | "source" | "registry" | "repository" | "version" | "hash" | "deps" | "native_libs" => true,
             "unsafe_modules" => !v4,
+            // L4: 記録 (api) を取ったときのソースの hash (`hash` と違うときだけ書く。`ksn update` が記録を保ったまま hash を進めたとき)。
+            "recorded_from" => v4,
             _ => v4 && V4_PKG.contains(&k),
         };
         match k {
@@ -656,6 +658,9 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
             keys.push("version");
         }
         keys.push("hash");
+        if ver >= 4 {
+            keys.push("recorded_from");
+        }
         keys.push("deps");
         for k in keys {
             if let Some(val) = e.get(k) {
