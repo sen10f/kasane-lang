@@ -55,7 +55,21 @@ fn both(name: &str, src: &str, want: &str) {
 
 /// `both` に、`ksn run` とネイティブの実行の環境へ `envs` を足したもの。
 fn both_env(name: &str, src: &str, want: &str, envs: &[(&str, &str)]) {
+    both_env_toml(name, src, "", want, envs)
+}
+
+/// `both_env` の、kasane.toml の `[package]` の後に `mid` (`[scope]` など) を挟んだもの。
+fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &str)]) {
     let t = Tmp::new(name, src);
+    if !mid.is_empty() {
+        fs::write(t.0.join("kasane.toml"), TOML.replace("
+
+[dependencies]
+", &format!("
+{}
+[dependencies]
+", mid))).unwrap();
+    }
     let o = Command::new(exe()).arg("run").envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
     assert_eq!(o.status.code(), Some(0), "{name} run: {}\n{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), want, "{name} run output");
@@ -283,6 +297,47 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spa
 end t.main
 "#;
     both_env("proc_env_base", src, "no secret\npath\na\nno secret\nno path\na\n", &[("KSN_SECRET_X", "s3cret")]);
+}
+
+#[test]
+fn child_gets_the_scope_env_vars_names() {
+    // 段 2b の L2b (細分化 4.4): 根の `[scope]` の env.vars の名前と前置きの変数も子に渡る。書いていない親の変数は渡らない。
+    let src = r#"fn t.say(b: bool, yes: &str, no: &str) -> Result<(), std.io.Error> uses [io.console.out] panics never
+    if b {
+        std.io.print_line(yes)?
+    } else {
+        std.io.print_line(no)?
+    }
+    Ok(())
+end t.say
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn] panics may
+    let mut c = std.process.Command.new("/usr/bin/env")
+    let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut er = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let st = c.output(&mut out, &mut er)?
+    core.check.eq(st.code, 0i32)
+    let text = match core.str.from_utf8(out.as_slice()) {
+        Ok(s) => s
+        Err(_) => ""
+    }
+    t.say(text.contains("KSN_L2B_NAME=n"), "name", "no name")?
+    t.say(text.contains("KSN_L2B_PRE_X=p"), "prefix", "no prefix")?
+    t.say(text.contains("KSN_L2B_OTHER="), "other", "no other")?
+    t.say(text.contains("PATH="), "path", "no path")?
+    Ok(())
+end t.main
+"#;
+    let mid = "
+[scope]
+\"env.vars\" = [\"KSN_L2B_NAME\", { prefix = \"KSN_L2B_PRE_\" }]
+";
+    let envs = [("KSN_L2B_NAME", "n"), ("KSN_L2B_PRE_X", "p"), ("KSN_L2B_OTHER", "o")];
+    both_env_toml("proc_env_scope", src, mid, "name
+prefix
+no other
+path
+", &envs);
 }
 
 #[test]

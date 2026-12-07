@@ -267,6 +267,8 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
     crate::vm::tick("pre");
     let pkg = load_package(root)?;
     crate::vm::tick("load_pkg");
+    // L2b: 根の `[scope]` を下ろしの定数にする (spawn の子に env.vars の名前を渡す。R1〜R5 の照合も同じ表)。
+    crate::allow_scope::set_root(&pkg.manifest);
     // `[native]` の C のライブラリを登録する (3.8)。インタプリタ (`extern` の `lib:` なしのシンボル) が
     // `dynamic` の共有ライブラリを探すのに使う。探索先はリンクと同じくパッケージのルートから (依存の分は
     // リンクせず、project.rs の native_link が依存の search から絶対パスに解いて実行時に開く)。

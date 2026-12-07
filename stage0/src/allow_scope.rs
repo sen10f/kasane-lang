@@ -382,6 +382,43 @@ pub fn dep_scopes(m: &Value) -> BTreeMap<String, Scope> {
     m.get("scope").and_then(|s| s.as_table()).map(|t| t.iter().filter_map(|(k, v)| Some((k.clone(), scope_from(v.as_table()?)))).collect()).unwrap_or_default()
 }
 
+/// 下ろしの定数にする根の `[scope]` (L2b。`load_all` が根の manifest から入れ、kir_lower が `Module::scope` に写す)。
+static ROOT_SCOPE: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// `Module::scope` の形 (葉, 項目の文字列)。env.vars の前置きは `=P` (名前に `=` は書けない)。
+pub fn flat(scope: &Scope) -> Vec<(String, Vec<String>)> {
+    scope
+        .iter()
+        .map(|(k, v)| {
+            (k.clone(), v.iter().map(|i| match i {
+                Item::Lit(s) => s.clone(),
+                Item::Prefix(p) => format!("={}", p),
+            }).collect())
+        })
+        .collect()
+}
+
+pub fn set_root(m: &Value) {
+    *ROOT_SCOPE.lock().unwrap_or_else(|e| e.into_inner()) = flat(&scope_of(m));
+}
+
+pub fn root_table() -> Vec<(String, Vec<String>)> {
+    ROOT_SCOPE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `Module::scope` の env.vars の項目 (名前と `=P` の前置き)。
+pub fn env_names(scope: &[(String, Vec<String>)]) -> Vec<String> {
+    scope.iter().find(|(k, _)| k == "env.vars").map(|(_, v)| v.clone()).unwrap_or_default()
+}
+
+/// 変数の名前 `k` が env.vars の項目 (`env_names`) に当たるか (名前の完全一致か前置き)。sysrt.c の child_env_scope と同じ。
+pub fn env_in_scope(names: &[String], k: &str) -> bool {
+    names.iter().any(|n| match n.strip_prefix('=') {
+        Some(p) => k.starts_with(p),
+        None => n == k,
+    })
+}
+
 /// `[allow]` の行 (キー → 書いた名前)。表が無ければ空。
 pub fn allow_rows(m: &Value) -> BTreeMap<String, Vec<String>> {
     m.get("allow")

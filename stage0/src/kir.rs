@@ -1306,6 +1306,10 @@ pub struct Module {
     /// 総称の pub の関数の宣言 (効果変数つきの署名。本体は持たない。信頼の変換 2.2 の 7、段 2a の EF12)。FQN の順。
     /// 文面では `decl` の行と、その下にインスタンスごとの `inst` の行。
     pub decls: Vec<Decl>,
+    /// 根の kasane.toml の `[scope]` の正規形 (葉, 項目。段 2b の L2b。下ろしが根の manifest から作る定数で、段 2 の直後の
+    /// 範囲の照合 (R1〜R5) も同じ置き場を使う)。env.vars の前置き `{ prefix = "P" }` は `=P` (名前に `=` は書けない)。
+    /// 文面では `scope <葉> <項目の JSON の配列>` の行。
+    pub scope: Vec<(String, Vec<String>)>,
 }
 
 /// 総称の pub の関数の宣言。`uses` は具体名と効果変数を整列して持ち (中断 `suspend` があれば `alloc` も。`intern_sig` と同じ)、
@@ -1464,6 +1468,7 @@ impl Module {
             depth: self.depth,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
+            scope: self.scope.clone(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
                 .decls
@@ -1909,6 +1914,9 @@ pub fn print_module(m: &Module) -> String {
     }
     for k in &m.gen {
         s.push_str(&format!("gen {}\n", k));
+    }
+    for (leaf, items) in &m.scope {
+        s.push_str(&format!("scope {} {}\n", leaf, serde_json::to_string(items).unwrap_or_default()));
     }
     if !m.aggs.is_empty() {
         s.push('\n');
@@ -2588,6 +2596,14 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         gen.push(k.to_string());
         it.next();
     }
+    // 根の `[scope]` (`scope <葉> <JSON の配列>`。L2b)。
+    let mut scope: Vec<(String, Vec<String>)> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("scope ") else { break };
+        let (leaf, items) = r.split_once(' ').ok_or_else(|| perr(n, "scope の行が scope <葉> <配列> の形でない"))?;
+        scope.push((leaf.to_string(), serde_json::from_str(items).map_err(|_| perr(n, "scope の項目が文字列の JSON の配列でない"))?));
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2763,7 +2779,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs, decls })
+    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -4051,11 +4067,15 @@ mod tests {
                 term: Term::Ret(2),
             }],
         };
-        let m = Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] };
+        // L2b: 根の `[scope]` の行も往復する (env.vars の前置きは `=P`)。
+        let scope = vec![("env.vars".to_string(), vec!["HOME".to_string(), "=MY APP_".to_string()]), ("io.fs.read".to_string(), vec!["./data".to_string()])];
+        let m = Module { funcs: vec![f], scope, ..Default::default() };
         let text = print_module(&m);
         assert!(text.contains("panic \"a\\\"b\\\\c\\nd 100%\" %0"), "{}", text);
+        assert!(text.contains("scope env.vars [\"HOME\",\"=MY APP_\"]\n"), "{}", text);
         let back = parse_module(&text).expect("parse");
         assert_eq!(back.funcs[0].blocks, m.funcs[0].blocks);
+        assert_eq!(back.scope, m.scope);
         assert!(verify_module(&back).is_empty(), "{:?}", verify_module(&back));
         // panics never の関数に panic は検査で落ちる
         let mut never = back.clone();
@@ -4384,7 +4404,7 @@ end t.p
                 term: Term::Ret(5),
             }],
         };
-        Module { funcs: vec![f], aggs: vec![p, s], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
+        Module { funcs: vec![f], aggs: vec![p, s], ..Default::default() }
     }
 
     #[test]
@@ -4530,7 +4550,7 @@ end t.c
                 },
             ],
         };
-        Module { funcs: vec![f], aggs: vec![], depth: 0, gen: vec![], sigs: vec![], decls: vec![] }
+        Module { funcs: vec![f], ..Default::default() }
     }
 
     #[test]

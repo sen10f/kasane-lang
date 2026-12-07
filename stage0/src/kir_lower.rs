@@ -3006,7 +3006,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table() };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -3076,7 +3076,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![] };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table() };
     module.decls = decls_of(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);

@@ -530,6 +530,8 @@ struct Ctx {
     parse_int: bool,
     /// C ABI の構造体の渡し方 (`kir_cabi`)。ターゲットの CPU で決まる。
     arch: crate::kir_cabi::Arch,
+    /// 根の `[scope]` の env.vars の名前と前置き (`=P`)。spawn の子に渡す (段 2b の L2b、`Module::scope` から)。
+    scope_env: Vec<String>,
 }
 
 impl Ctx {
@@ -852,7 +854,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     };
     let pure_h0 = pure_region(m, entry);
     let dscc0 = depth_sccs(m, &pure_h0);
-    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope) };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -2160,6 +2162,18 @@ impl<'a> Fe<'a> {
         match f {
             New => {
                 let (p, n) = fat(self, args[0]);
+                // L2b: 根の `[scope]` の env.vars の名前を sysrt.c の build_env に渡す (表は 1 度だけ出す。BTreeSet の decls が重複を除く)。
+                if !self.cx.scope_env.is_empty() {
+                    let mut tbl = String::new();
+                    for (k, e) in self.cx.scope_env.iter().enumerate() {
+                        tbl.push_str(&format!("@ksn.scope.env.{} = private unnamed_addr constant [{} x i8] c\"{}\\00\"\n", k, e.len() + 1, c_escape(e)));
+                    }
+                    let ptrs: Vec<String> = (0..self.cx.scope_env.len()).map(|k| format!("ptr @ksn.scope.env.{}", k)).chain(std::iter::once("ptr null".to_string())).collect();
+                    tbl.push_str(&format!("@ksn.scope.env = private constant [{} x ptr] [{}]", ptrs.len(), ptrs.join(", ")));
+                    self.cx.decl(tbl);
+                    self.cx.decl("declare void @ksn_rt_sys_scope_env(ptr)");
+                    self.line("call void @ksn_rt_sys_scope_env(ptr @ksn.scope.env)".to_string());
+                }
                 self.line(format!("{} = call i32 @ksn_rt_sys_proc_new(ptr {}, i64 {})", d, p, n));
             }
             Arg | EnvRemove | Dir | Env | EnvClear | InPiped | InNull | OutPiped | OutNull | ErrPiped | ErrNull | Cancel => {

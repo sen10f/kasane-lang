@@ -116,7 +116,7 @@ ksn build --release
 - `kasane.toml` の `[native]`（C のライブラリのリンク）を使うパッケージは、依存も含めて `[unsafe]` に `native = true` を書く必要があります（無ければ E9024）。C のライブラリは起動時にコードを実行できるためで、`ksn unsafe` で一覧できます。
 - 中央の公共パッケージレジストリはありません。`ksn publish --registry <URL>` でレジストリ（またはパス）へ公開できます。依存は `kasane.toml` のローカルパスまたは Git URL + コミットハッシュで指定します。
 - `std.net` の非同期（`accept_async` / `read_async` / `write_async`）は Linux のみです。
-- `std.process` の子には、親の環境のうち基本の組（PATH・HOME・LANG・LC_ALL・LC_CTYPE・TZ・TMPDIR・TERM。Windows では SYSTEMROOT・SYSTEMDRIVE・WINDIR・COMSPEC・PATHEXT・TEMP・TMP・USERPROFILE も）だけが渡ります。ほかの変数（API キーなど）を子に渡すには `Command.env` で明示してください。`env_clear()` は基本の組も消します。
+- `std.process` の子には、親の環境のうち基本の組（PATH・HOME・LANG・LC_ALL・LC_CTYPE・TZ・TMPDIR・TERM。Windows では SYSTEMROOT・SYSTEMDRIVE・WINDIR・COMSPEC・PATHEXT・TEMP・TMP・USERPROFILE も）と、根の `kasane.toml` の `[scope]` の `"env.vars"` に書いた名前と前置きの変数だけが渡ります。ほかの変数（API キーなど）を子に渡すには `Command.env` で明示してください。`env_clear()` は基本の組も消します。
 - `std.tls.connect` は系の CA の束を固定パス（`/etc/ssl/certs/ca-certificates.crt`・`/etc/pki/tls/certs/ca-bundle.crt`・`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`・`/etc/ssl/ca-bundle.pem`・`/etc/ssl/cert.pem`）の最初にあるものから読みます。`SSL_CERT_FILE`・`SSL_CERT_DIR` で CA を差し替える使い方は効きません。別の CA で検証するには `std.tls.connect_with` の `ca_file` に PEM を渡してください。
 - ネイティブ生成に下ろせない機能（一部の `std.tls`・FFI など）はインタプリタ同梱バンドルに退避し、`ksn build --release` では E9040 で失敗します（`--release --allow-bundle` で退避を許可）。
 - 配列は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r` の写しは元と記憶を共有しません（3 実行系で同じ）。局所の配列の配列の丸ごとの写しは KIR に下ろせず、`ksn build --release` は E9040 で失敗します（`docs/known-limitations.md`）。
