@@ -509,6 +509,8 @@ struct Ctx {
     pure_h: HashMap<String, (u64, u64)>,
     /// 呼び出しの輪に入る関数 → 輪の番号。輪の中の呼び出しは、深さを隠れた引数 (`.d` の複製) で渡す。
     dscc: HashMap<String, usize>,
+    /// 深さの記録を省く基本メソッドのインスタンス (`bare_base_insts`)。
+    bare_base: HashSet<String>,
     decls: BTreeSet<String>,
     globals: String,
     math: BTreeSet<Math>,
@@ -852,9 +854,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     } else {
         crate::kir_cabi::Arch::X86_64
     };
-    let pure_h0 = if trusted { HashMap::new() } else { pure_region(m, entry) };
+    let bare_base = bare_base_insts(m);
+    let pure_h0 = if trusted { HashMap::new() } else { pure_region(m, entry, &bare_base) };
     let dscc0 = depth_sccs(m, &pure_h0);
-    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, bare_base, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -1519,9 +1522,34 @@ fn kasane_base_inst(key: &str) -> bool {
     key.starts_with("alloc.string.String.") || key.starts_with("alloc.vec.Vec.")
 }
 
+/// 深さの記録を省いてよい基本メソッドのインスタンス: 基本メソッドどうしの直接の呼び出しで輪に入らない (輪に届かない) もの。
+/// 名前だけで「再帰しない」と読まず、呼び出しの図で確かめる。残る輪は必ず検査のある関数を通るので、深さの上限を抜けられない。
+fn bare_base_insts(m: &Module) -> HashSet<String> {
+    let base: HashSet<&str> = m.funcs.iter().filter(|f| kasane_base_inst(&f.key)).map(|f| f.key.as_str()).collect();
+    let edges: Vec<(&str, Vec<&str>)> = m.funcs.iter().filter(|f| base.contains(f.key.as_str())).map(|f| {
+        let cs = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| match &i.op {
+            Op::Call { callee, .. } if base.contains(callee.as_str()) => Some(callee.as_str()),
+            _ => None,
+        }).collect();
+        (f.key.as_str(), cs)
+    }).collect();
+    let mut ok: HashSet<String> = HashSet::new();
+    loop {
+        let before = ok.len();
+        for (k, cs) in &edges {
+            if !ok.contains(*k) && cs.iter().all(|c| ok.contains(*c)) {
+                ok.insert(k.to_string());
+            }
+        }
+        if ok.len() == before {
+            return ok;
+        }
+    }
+}
+
 /// 呼び出しの輪に入らず、輪に入る関数・FFI・関数のアドレスも使わない関数 (純粋域) → 自分を含む鎖の高さ。
 /// 入口・wasm の公開関数・`ksn.` の補助・`extern`・`fnptr` の対象は含めない。
-fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
+fn pure_region(m: &Module, entry: &str, bare: &HashSet<String>) -> HashMap<String, (u64, u64)> {
     // 1 つの関数の枠の上限 (バイト): 値 (SSA・ブロック引数・引数) の大きさの総和 + 静的な確保 + 余裕。
     // 値がすべてスタックに溢れても、確保がすべて別々でも、これを超えない (レジスタに載れば実際はもっと小さい)。
     fn frame_of(m: &Module, f: &Func) -> u64 {
@@ -1557,7 +1585,7 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
         }
     }
     // 状態: 0 = 未訪問、1 = 訪問中、2 = 済み。高さ None = 純粋でない。
-    fn go(m: &Module, idx: &HashMap<&str, usize>, taken: &BTreeSet<&str>, entry: &str, k: usize, st: &mut Vec<u8>, h: &mut Vec<Option<(u64, u64)>>) -> Option<(u64, u64)> {
+    fn go(m: &Module, idx: &HashMap<&str, usize>, taken: &BTreeSet<&str>, bare: &HashSet<String>, entry: &str, k: usize, st: &mut Vec<u8>, h: &mut Vec<Option<(u64, u64)>>) -> Option<(u64, u64)> {
         if st[k] == 2 {
             return h[k];
         }
@@ -1586,11 +1614,11 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
                             if cf.link.is_some() {
                                 continue;
                             }
-                            if kasane_base_inst(&cf.key) {
+                            if bare.contains(&cf.key) {
                                 ff = ff.max(frame_of(m, cf));
                                 continue;
                             }
-                            match go(m, idx, taken, entry, c, st, h) {
+                            match go(m, idx, taken, bare, entry, c, st, h) {
                                 Some((x, y)) => {
                                     hh = hh.max(x);
                                     ff = ff.max(y);
@@ -1614,7 +1642,7 @@ fn pure_region(m: &Module, entry: &str) -> HashMap<String, (u64, u64)> {
     let mut st = vec![0u8; n];
     let mut h: Vec<Option<(u64, u64)>> = vec![None; n];
     for k in 0..n {
-        go(m, &idx, &taken, entry, k, &mut st, &mut h);
+        go(m, &idx, &taken, bare, entry, k, &mut st, &mut h);
     }
     m.funcs.iter().enumerate().filter_map(|(k, f)| h[k].map(|x| (f.key.clone(), x))).collect()
 }
@@ -3752,7 +3780,7 @@ impl<'a> Fe<'a> {
         let mut hoisted = String::new();
         // Kasane の基本メソッドの単相インスタンス (下の先頭と戻りで深さの記録を省く)。
         let pure_f = self.cx.pure_h.contains_key(&f.key);
-        let bare = kasane_base_inst(&f.key) || (pure_f && !self.slow);
+        let bare = self.cx.bare_base.contains(&f.key) || (pure_f && !self.slow);
         self.bare_fn = bare;
         let mut texts: Vec<String> = vec![String::new(); f.blocks.len()];
         for (k, b) in f.blocks.iter().enumerate() {
@@ -3842,9 +3870,9 @@ impl<'a> Fe<'a> {
         let memattr = facts.attrs();
         // `null-pointer-is-valid`: `core.ptr.read(null)` などの null 参照を、最適化で消える未定義動作にせず、実際の fault (SIGSEGV) にする。
         // Kasane で書いた基本メソッド (`alloc/vec.ksnl` / `alloc/string.ksnl` の単相インスタンス) は、組み込みの下ろしと同じく呼び出しを残さない。
-        // 再帰せず、呼び先も有界なので、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
+        // 基本メソッドどうしの輪に入らないこと (`bare_base_insts`) を確かめたものは、呼び出しの深さの記録 (`ksn.depth`) を省いて、LLVM が展開できるようにする
         // (組み込みは呼び出しなしで展開されていたので、深さの記録の分だけ遅くなるのを防ぐ。深さの上限の検査は呼び出し側が行う)。
-        let inline = if kasane_base_inst(&f.key) { "alwaysinline " } else { "" };
+        let inline = if self.cx.bare_base.contains(&f.key) { "alwaysinline " } else { "" };
         // `.slow` 複製は深さの上限付近でしか呼ばれない: コンパイル時間を減らすため cold/min サイズにし、インライン展開もしない。
         let slow_attrs = if self.slow { "cold minsize optsize noinline " } else { "" };
         // wasm32 で公開する関数は外部リンケージの `define` にして、`wasm-export-name` で export の名前を決める (WASM ABI)。
@@ -3938,6 +3966,24 @@ mod tests {
         let text = "kir 1\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=ref<i32>\n  b0(%0: ref<i32>):\n    ret %0\nend t.r\n";
         let m = crate::kir::parse_module(text).expect("parse");
         assert!(emit(&m, "t.r").unwrap_err().contains("入口では扱えない"));
+    }
+
+    /// 基本メソッドの深さの記録の省略は名前だけで決めない: 基本メソッドどうしの輪に入る (届く) インスタンスは検査を残す。
+    #[test]
+    fn base_methods_on_a_cycle_keep_the_depth_check() {
+        let f = |k: &str, body: &str| format!("fn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n{body}end {k}\n\n");
+        let call = |k: &str| format!("    %0: i64 = call {k}()\n    ret %0\n");
+        let text = format!(
+            "kir 1\n\n{}{}{}{}",
+            f("alloc.vec.Vec.a", &call("alloc.vec.Vec.b")),
+            f("alloc.vec.Vec.b", &call("alloc.vec.Vec.a")),
+            f("alloc.vec.Vec.c", &call("alloc.vec.Vec.a")),
+            f("alloc.vec.Vec.leaf", "    %0: i64 = const.i64 0\n    ret %0\n"),
+        );
+        let m = crate::kir::parse_module(&text).expect("parse");
+        let ok = bare_base_insts(&m);
+        assert!(ok.contains("alloc.vec.Vec.leaf"), "{ok:?}");
+        assert!(!ok.contains("alloc.vec.Vec.a") && !ok.contains("alloc.vec.Vec.b") && !ok.contains("alloc.vec.Vec.c"), "{ok:?}");
     }
 }
 

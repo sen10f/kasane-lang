@@ -66,7 +66,7 @@ If you use a feature that cannot be lowered to a native executable, or the requi
 
 ## Call-depth checks in native code
 
-Native code checks the call depth and the remaining stack, and stops with `stack overflow` (102) at the limit. A trusted build (`ksn build --release` that is not wasm and has no `--untrusted-toolchain`) keeps this check in every function. Debug and wasm builds use fast copies that do the check once at the entry of an inferred pure region (a group of `panics never` functions whose depth can be estimated), but that estimate is not confirmed by the verifier, so trusted builds do not use it until its basis can be verified (stage 5). Code that calls small functions in such a region deeply and often can therefore be slightly slower in release.
+Native code checks the call depth and the remaining stack, and stops with `stack overflow` (102) at the limit. A trusted build (`ksn build --release` that is not wasm and has no `--untrusted-toolchain`) keeps this check in every function (the exception is the Vec/String base methods that the call graph shows never form a cycle among themselves; they are inlined and covered by their caller's check). Debug, wasm and `--untrusted-toolchain` builds use fast copies that do the check once at the entry of an inferred pure region (a group of functions outside any call cycle, with no indirect calls or taken addresses, whose chain height and frame size can be estimated), but that estimate is not confirmed by the verifier, so trusted builds do not use it until its basis can be verified (stage 5). Code that calls small functions in such a region deeply and often can therefore be slightly slower in release.
 
 ## External tools (`--untrusted-toolchain`)
 
