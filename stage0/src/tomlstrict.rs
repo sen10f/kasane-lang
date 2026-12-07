@@ -67,8 +67,8 @@ pub fn analyze(kind: Kind, text: &str) -> Analyzed {
         Kind::Lock => {
             let before = findings.len();
             let a = anchors_lock(&v, text, &mut findings);
-            // 構造の誤り (L1〜L6) があるときは整形しない。版 1・2・3 だけ正規形にする (fmt は版を上げない)。
-            let shape_ok = findings.len() == before && matches!(v.get("version").and_then(|x| x.as_integer()), Some(1) | Some(2) | Some(3));
+            // 構造の誤り (L1〜L6) があるときは整形しない。版 1〜4 を正規形にする (fmt は版を上げない)。
+            let shape_ok = findings.len() == before && matches!(v.get("version").and_then(|x| x.as_integer()), Some(1..=crate::project::LOCK_VERSION));
             shape_ok.then(|| emit_lock(&v, &a))
         }
     };
@@ -270,6 +270,17 @@ fn emit_value(v: &Value) -> String {
     }
 }
 
+/// lock の版 4 の記録の値 (文字列・整数・真偽・配列・インラインの表を 1 行に)。表の鍵は名前順 (toml の表の順)。
+fn emit_any(v: &Value) -> String {
+    match v {
+        Value::String(s) => canon_str(s),
+        Value::Array(a) => format!("[{}]", a.iter().map(emit_any).collect::<Vec<_>>().join(", ")),
+        Value::Table(t) if t.is_empty() => "{}".into(),
+        Value::Table(t) => format!("{{ {} }}", t.iter().map(|(k, x)| format!("{} = {}", k, emit_any(x))).collect::<Vec<_>>().join(", ")),
+        other => other.to_string(),
+    }
+}
+
 fn emit_array(v: &Value) -> String {
     let items: Vec<String> = v.as_array().map(|a| a.iter().map(emit_value).collect()).unwrap_or_default();
     format!("[{}]", items.join(", "))
@@ -328,9 +339,18 @@ fn canon_str(s: &str) -> String {
 
 // ------------------------------------------------------------ kasane.lock
 
+/// 版 4 の最上位の鍵 (信頼の変換 3.5)。`ruleset` は段 3 の予約 (書かれていれば受ける)。
+const V4_TOP: [&str; 4] = ["ksn", "stdlib", "effect_table", "ruleset"];
+/// 版 4 の `[[package]]` の記録の鍵 (正規形の順)。`panic_points`・`props` は段 3 の予約。
+/// `unsafe_modules` は版 4 では無く、モジュール名は `trusted = { unsafe = { modules = [..] } }` に移った。
+const V4_PKG: [&str; 9] = ["trusted", "full_power", "effects", "allow_expand", "externs", "unsafe_blocks", "panic_points", "props", "native_libs"];
+/// 版 4 の `[[package.api]]` の鍵。`kir` は段 3 の予約。
+const V4_API: [&str; 4] = ["fqn", "sig", "term", "kir"];
+
 /// ロックの構造の検査 (L1〜L6) とコメントの割り当て。
 /// `entries` は生の文面の `[[package]]` の順と同じ (TOML の配列は順を保つ)。
 fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
+    let v4 = v.get("version").and_then(|x| x.as_integer()) == Some(crate::project::LOCK_VERSION);
     let entries: Vec<&Value> = v.get("package").and_then(|p| p.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
     let name_of = |i: usize| -> String {
         entries.get(i).and_then(|e| e.get("name")).and_then(|n| n.as_str()).unwrap_or("~").to_string()
@@ -387,7 +407,7 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         let n = name_of(idx.wrapping_sub(1));
         if in_api {
             match k {
-                "fqn" | "sig" => flush(&mut a, &mut pending, &format!("package:{}.api.{}k", n, api_idx.wrapping_sub(1))),
+                _ if (if v4 { &V4_API[..] } else { &V4_API[..2] }).contains(&k) => flush(&mut a, &mut pending, &format!("package:{}.api.{}k", n, api_idx.wrapping_sub(1))),
                 _ => findings.push(Finding {
                     code: "E9007",
                     line: ln,
@@ -398,8 +418,8 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
             continue;
         }
         if !in_pkg {
-            if k == "version" {
-                flush(&mut a, &mut pending, "version");
+            if k == "version" || (v4 && V4_TOP.contains(&k)) {
+                flush(&mut a, &mut pending, k);
             } else if k == "package" {
                 // L5: インラインの配列表。
                 findings.push(Finding {
@@ -414,8 +434,13 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
             continue;
         }
         let n = name_of(idx.wrapping_sub(1));
+        let known = match k {
+            "name" | "source" | "registry" | "repository" | "version" | "hash" | "deps" | "native_libs" => true,
+            "unsafe_modules" => !v4,
+            _ => v4 && V4_PKG.contains(&k),
+        };
         match k {
-            "name" | "source" | "registry" | "repository" | "version" | "hash" | "deps" | "unsafe_modules" | "native_libs" => {
+            _ if known => {
                 if k == "deps" {
                     if let Some(p) = prev.as_mut() {
                         p.2 = true;
@@ -428,18 +453,32 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
                 flush(&mut a, &mut pending, &format!("package:{}.{}", n, k));
             }
             _ => {
-                // L1: [[package]] の中の知らないキー。
+                // L1: [[package]] の中の知らないキー。版 4 の `unsafe_modules` は移った先を示す。
+                let to = if k == "unsafe_modules" { "; version 4 records the module names as `trusted = { unsafe = { modules = [..] } }`" } else { "" };
                 findings.push(Finding {
                     code: "E9007",
                     line: ln,
                     col: 1,
-                    msg: format!("unknown key {} in [[package]] {} of kasane.lock", k, n),
+                    msg: format!("unknown key {} in [[package]] {} of kasane.lock{}", k, n, to),
                 });
             }
         }
     }
     if let Some((n, h, sd)) = prev.take() {
         close_entry(findings, n, h, sd);
+    }
+    // 版 4 の最上位の鍵の型 (`effect_table` は整数、ほかは文字列)。
+    if v4 {
+        for k in V4_TOP {
+            let ok = match v.get(k) {
+                None => true,
+                Some(x) if k == "effect_table" => x.as_integer().is_some(),
+                Some(x) => x.as_str().is_some(),
+            };
+            if !ok {
+                findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("{} of kasane.lock has the wrong type", k) });
+            }
+        }
     }
     // L2 / L3: deps の中身と native_libs の形。位置は生の文面の行。
     for e in &entries {
@@ -465,6 +504,10 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         }
         // L2 (段 1a): `hash` と版 2 の記録 (`unsafe_modules` / `native_libs` / `[[package.api]]`) は git・registry・path の 3 種とも持つ。
         // `native_libs` は文字列の配列 (L2 と同じ扱い)。
+        // 版 4 の `trusted` は表 (根の `[trusted]` の行の写しと unsafe のモジュール名)。
+        if e.get("trusted").is_some_and(|t| !t.is_table()) {
+            findings.push(Finding { code: "E9021", line: 1, col: 1, msg: format!("trusted of {} must be a table", n) });
+        }
         if let Some(arr) = e.get("native_libs").map(|x| x.as_array()) {
             let bad = matches!(arr, None) || arr.is_some_and(|a| a.iter().any(|x| x.as_str().is_none()));
             if bad {
@@ -498,6 +541,12 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
     put(&mut lines, a, "version");
     let ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(1);
     lines.push(format!("version = {}", ver));
+    for k in V4_TOP {
+        if let Some(x) = v.get(k) {
+            put(&mut lines, a, k);
+            lines.push(format!("{} = {}", k, emit_any(x)));
+        }
+    }
     let mut entries: Vec<&Value> = v.get("package").and_then(|p| p.as_array()).map(|x| x.iter().collect()).unwrap_or_default();
     entries.sort_by_key(|e| e.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string());
     for e in entries {
@@ -510,7 +559,7 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
         // 版 3 は `version` (git/registry 依存は必須) と `registry`/`repository` (registry 依存) を記録する。
         // 順序は name, source, [registry], [repository], [version], [hash], deps, [unsafe_modules], [native_libs], [[package.api]]。
         let mut keys: Vec<&str> = vec!["name", "source"];
-        if ver == 3 {
+        if ver >= 3 {
             if is_registry { keys.push("registry"); }
             if is_registry { keys.push("repository"); }
             keys.push("version");
@@ -545,6 +594,13 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
             items.sort();
             lines.push(format!("native_libs = [{}]", items.join(", ")));
         }
+        // 版 4 の記録 (信頼の変換 3.5 の表の順。中身を作る段の前の鍵は書かれていれば受ける)。
+        for k in &V4_PKG[..8] {
+            if let Some(x) = e.get(*k) {
+                put(&mut lines, a, &format!("{}.{}", label, k));
+                lines.push(format!("{} = {}", k, emit_any(x)));
+            }
+        }
         if let Some(apis) = e.get("api").and_then(|x| x.as_array()) {
             for (i, ap) in apis.iter().enumerate() {
                 put(&mut lines, a, &format!("{}.api.{}", label, i));
@@ -552,6 +608,11 @@ fn emit_lock(v: &Value, a: &Anchors) -> String {
                 put(&mut lines, a, &format!("{}.api.{}k", label, i));
                 lines.push(format!("fqn = {}", q(ap.get("fqn").and_then(|x| x.as_str()).unwrap_or(""))));
                 lines.push(format!("sig = {}", q(ap.get("sig").and_then(|x| x.as_str()).unwrap_or(""))));
+                for k in &V4_API[2..] {
+                    if let Some(x) = ap.get(*k) {
+                        lines.push(format!("{} = {}", k, emit_any(x)));
+                    }
+                }
             }
         }
     }

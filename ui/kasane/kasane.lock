@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "ui_event"
 source = "path+event"
 hash = "sha256:e53b81f375ed16c04b5bccf8f593997951f23168f7c3a66d92623ad6dba0383e"
 deps = ["ui_tree"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.event.Action"
 sig = """
@@ -116,7 +116,7 @@ name = "ui_layout"
 source = "path+layout"
 hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """
@@ -235,7 +235,7 @@ name = "ui_tree"
 source = "path+tree"
 hash = "sha256:3e59c8faf05a2a7564d2c40f07cdd98a77e03192eee0f5f1e20d9a024d00fc8c"
 deps = ["ui_layout"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "impl:impl ui.state.ViewState for ui.tree_test.Counter"
 sig = "impl ui.state.ViewState for ui.tree_test.Counter"

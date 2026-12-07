@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "ui_layout"
 source = "path+../layout"
 hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """

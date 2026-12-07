@@ -69,7 +69,7 @@ impl Drop for Work {
 }
 
 const ROOT_TOML: &str = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
-const ROOT_LOCK: &str = "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n";
+const ROOT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n";
 const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n";
 
 fn two(w: &Work, a_main: &str, dep_src: &str) {
@@ -404,13 +404,13 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
     let u = w.ksn(&["update"], "app");
     assert!(u.status.success(), "{}", String::from_utf8_lossy(&u.stderr));
     let (out, rc) = w.check("app");
-    assert_eq!(rc, 0, "v3 lock must pass:\n{}", out);
+    assert_eq!(rc, 0, "v4 lock must pass:\n{}", out);
     let lock = fs::read_to_string(w.dir.join("app/kasane.lock")).unwrap();
     let hash = lock.lines().find(|l| l.starts_with("hash")).unwrap().to_string();
     w.put("app/kasane.lock", &format!("version = 1\n\n[[package]]\nname = \"gl\"\nsource = \"git+file://{}#{}\"\n{}\ndeps = []\n", repo.display(), rev, hash));
     let (out, rc) = w.check("app");
     assert_ne!(rc, 0, "{}", out);
-    assert!(has(&out, "E9021"), "{}", out);
+    assert!(has(&out, "E9048"), "{}", out);
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -657,7 +657,7 @@ end dep.raw.forge
 fn m1_via_full_power_is_transitive() {
     let w = Work::new("m1_via");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[unsafe]\nmodules = [\"a\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
-    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
     w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\nend a.main\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");
@@ -689,7 +689,7 @@ fn m1_via_full_power_is_transitive() {
 fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
     w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
-    w.put("a/kasane.lock", "version = 2\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
     w.put("a/src/a.ksnl", "fn a.main() -> () uses [process] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
     w.put("mid/kasane.lock", "version = 1\n");

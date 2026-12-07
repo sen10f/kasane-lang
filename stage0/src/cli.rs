@@ -1572,7 +1572,7 @@ fn cmd_new(args: &[String]) -> i32 {
         format!("[package]\nname = \"{0}\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"{0}.main\"\n\n[dependencies]\n", name),
     )
     .unwrap();
-    fs::write(Path::new(name).join("kasane.lock"), "version = 1\n").unwrap();
+    fs::write(Path::new(name).join("kasane.lock"), format!("version = {}\n", crate::project::LOCK_VERSION)).unwrap();
     fs::write(
         Path::new(name).join("src").join(format!("{}.ksnl", name)),
         format!(
@@ -4517,6 +4517,10 @@ fn cmd_update(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => return fail(e),
     };
+    // L1: 版 1〜3 の記録は `ksn lock --upgrade` だけが版 4 に移す (update は黙って移さない)。
+    if let Some((code, msg)) = crate::project::lock_upgrade_error_at(&root) {
+        return fail(ProjectError { code, msg });
+    }
     let old = old_lock(&root);
     let mode = |n: &str| match &only {
         None => GitMode::Fresh,
@@ -4532,8 +4536,7 @@ fn cmd_update(args: &[String]) -> i32 {
             return fail(ProjectError { code: "E9017".into(), msg: format!("{} is not a dependency of {}", o, pkg.name) });
         }
     }
-    let lock_version = lock_version(&deps);
-    match write_lock_v2(&root, &deps, &old, only.as_deref(), &[], lock_version) {
+    match write_lock(&root, &deps, &old, only.as_deref(), &[], true) {
         Ok(()) => {
             // 版の変化を出す (`名前 旧版 -> 新版`)。新しく入った依存は旧版を「(なし)」とする。
             for d in deps.iter().filter(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) {
@@ -4547,25 +4550,20 @@ fn cmd_update(args: &[String]) -> i32 {
     }
 }
 
-/// 書く lock の版。`ksn update`・`ksn lock`・`ksn vendor` の 3 か所で同じ式にする (段 2b の L1 で版 4 にする所)。
-/// 版 3 は git 依存に `version` が必要。path だけなら版 2 のまま。
-fn lock_version(deps: &[Package]) -> i64 {
-    if deps.iter().any(|d| d.source.starts_with("git+") || d.source.starts_with("registry+")) { 3 } else { 2 }
-}
-
-/// `kasane.lock` を `lock_version` (2 または 3) で書く。`hash` は `fresh_hash` 以外 (`only` 指定で対象外) は既存を保つ。
-/// `api` / `unsafe_modules` は、既存の記録があれば書き換えない (承認の前に黙って新しくしない)。
-/// `accept` に挙げた依存と、記録の無い依存 (初めての記録・版 1 からの移行) は今の署名を書く。git・registry・path の 3 種とも。
-/// 版 3 では git・registry 依存に `version` (manifest の `package.version`) を記録する。
-fn write_lock_v2(
+/// `kasane.lock` を版 4 (`LOCK_VERSION`) で書く。`hash` は `fresh_hash` 以外 (`only` 指定で対象外) は既存を保つ。
+/// `api`・unsafe のモジュール・`native_libs` は、既存の記録 (版 2〜4) があれば書き換えない (承認の前に黙って新しくしない)。
+/// `accept` に挙げた依存は今の署名を書く。記録の無い依存は `record_new` のときだけ今の署名を書き (初めての記録)、
+/// そうでなければ記録を書かない (`ksn lock --upgrade` は新しい記録を承認なしに作らない。決定 7)。git・registry・path の 3 種とも。
+/// git・registry 依存には `version` (manifest の `package.version`) を記録する (版 3 から)。
+fn write_lock(
     root: &Path,
     deps: &[Package],
     old: &std::collections::HashMap<String, toml::Value>,
     only: Option<&str>,
     accept: &[String],
-    lock_version: i64,
+    record_new: bool,
 ) -> Result<(), ProjectError> {
-    let mut lines = vec![format!("version = {}", lock_version), String::new()];
+    let mut lines = vec![format!("version = {}", crate::project::LOCK_VERSION), String::new()];
     let mut sorted: Vec<&Package> = deps.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     for dp in sorted {
@@ -4578,7 +4576,7 @@ fn write_lock_v2(
         // L2: hash と api の記録は git・registry・path の 3 種とも (path の依存も同じ作業ツリーにあることを信頼の理由にしない。決定 12)。
         // 版 3: `version` は `hash` の前に書く (emit_lock と同じキー順)。レジストリ依存は `source` の直後に `registry` を書く。
         // path 依存は版を記録しない (取り出す版が無い)。
-        if lock_version == 3 && !dp.source.starts_with("path+") {
+        if !dp.source.starts_with("path+") {
             if dp.source.starts_with("registry+") {
                 let index = dp.source.strip_prefix("registry+").and_then(|s| s.rsplit_once('#')).map(|(i, _)| i).unwrap_or("");
                 lines.push(format!("registry = {}", toml_str(index)));
@@ -4599,6 +4597,10 @@ fn write_lock_v2(
         let recorded = old.get(&dp.name).and_then(crate::lockapi::read_api);
         let (api, uns, nat) = match recorded {
             Some(r) if !accept.contains(&dp.name) => r,
+            None if !record_new && !accept.contains(&dp.name) => {
+                lines.push(String::new());
+                continue;
+            }
             _ => (crate::lockapi::api_of(dp), crate::lockapi::unsafe_of(dp), crate::lockapi::native_of(dp)),
         };
         lines.extend(crate::lockapi::render_api(&api, &uns, &nat));
@@ -4608,9 +4610,10 @@ fn write_lock_v2(
     fs::write(root.join("kasane.lock"), text).map_err(|e| ProjectError { code: "E9019".into(), msg: format!("cannot write kasane.lock: {}", e) })
 }
 
-/// `ksn lock --accept <依存>[@<トークン>]... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 2/3) を扱う。
+/// `ksn lock --accept <依存>[@<トークン>]... | --all | --diff | --upgrade`: 公開の署名と効果の記録 (版 4) を扱う。
 /// `--accept` は今の公開のヘッダを記録し直す (差分を出す)。`--diff` は書かずに差分と依存ごとのトークン `依存@<8桁>` を出す。
-/// `--upgrade` は版 1/2 のロックを 3 に上げる (記録の無い git 依存に今の署名を書く。既存の記録は保つ)。
+/// `--upgrade` は版 1〜3 のロックを版 4 に書き直す (既存の記録は保って形だけを移す。記録の無い依存には記録を作らず、
+/// check が「記録なし」で止めて `--diff` と `--accept` の門に回す。決定 7)。版 1〜3 のロックのまま `--accept` は書かない (E9048)。
 /// G1 (改修計画 A6): 門に掛かる依存 (E9060 の広がり・E9063 の `[trusted]` の面の hash の変化・全権の印や経由の増加) は、
 /// 今の差分のトークンを添えた `--accept 依存@<トークン>` でしか承認できない (名前だけと `--all` は拒み、何も書かない)。
 /// E9061・E9062 だけの依存は名前だけで通る。
@@ -4660,6 +4663,12 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         Ok(d) => d,
         Err(e) => return fail(e),
     };
+    // L1: 版 1〜3 のロックは `--upgrade` だけが書く (`--diff` は読むだけなので通す)。
+    if !upgrade && accept_flag {
+        if let Some((code, msg)) = crate::project::lock_upgrade_error_at(&root) {
+            return fail(ProjectError { code, msg });
+        }
+    }
     let old = old_lock(&root);
     for n in &names {
         match deps.iter().find(|d| d.name == *n) {
@@ -4892,8 +4901,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     }
     let accept: Vec<String> = if upgrade && !accept_flag { vec![] } else { targets };
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
-    let lock_version = lock_version(&deps);
-    match write_lock_v2(&root, &deps, &old, Some("\u{0}"), &accept, lock_version).and_then(|_| write_trusted(&root, &writes)) {
+    match write_lock(&root, &deps, &old, Some("\u{0}"), &accept, !upgrade).and_then(|_| write_trusted(&root, &writes)) {
         Ok(()) => 0,
         Err(e) => fail(e),
     }
@@ -5021,15 +5029,7 @@ fn cmd_vendor() -> i32 {
         copy_distributed(&dp.root, &dest);
         let _ = fs::write(dest.join(".ksn-source"), format!("{}\n", dp.source));
     }
-    // 初めての記録: 既存のロックに git 依存の記録が全部あるのに公開の署名が無い (版 1 から) ときだけ、今の署名を書く。
-    // すでに記録があるものは書き換えない (承認は `ksn lock --accept`)。
-    let gits: Vec<&Package> = deps.iter().filter(|d| d.source.starts_with("git+")).collect();
-    if !gits.is_empty() && gits.iter().all(|d| old.contains_key(&d.name)) && gits.iter().any(|d| old.get(&d.name).and_then(crate::lockapi::read_api).is_none()) {
-        let lock_version = lock_version(&deps);
-        if let Err(e) = write_lock_v2(&root, &deps, &old, Some("\u{0}"), &[], lock_version) {
-            return fail(e);
-        }
-    }
+    // vendor は lock を書かない (L1: 版 1 からの初めての記録は `ksn lock --upgrade` と `--accept` の門を通す。決定 7)。
     0
 }
 

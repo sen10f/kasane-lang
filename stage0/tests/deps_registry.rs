@@ -309,7 +309,7 @@ fn lock_text(w: &Work) -> String {
 }
 
 #[test]
-fn resolve_writes_lock_v3_with_registry_keys_and_offline_check_passes() {
+fn resolve_writes_lock_v4_with_registry_keys_and_offline_check_passes() {
     let w = Work::new("resolve");
     make_registry(&w, "foo", "[]");
     let pkg = make_pkg(&w, "pkg-100", "1.0.0");
@@ -324,7 +324,7 @@ fn resolve_writes_lock_v3_with_registry_keys_and_offline_check_passes() {
         all(&out)
     );
     let lock = lock_text(&w);
-    assert!(lock.contains("version = 3"), "{}", lock);
+    assert!(lock.starts_with("version = 4\n"), "{}", lock);
     assert!(
         lock.contains("source = \"registry+https://example.org/registry.git#"),
         "{}",

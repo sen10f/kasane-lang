@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "parse"
 source = "path+../parse"
 hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "parse.Failure"
 sig = """

@@ -190,12 +190,15 @@ pub fn compare(
     out
 }
 
-/// ロックの `[[package]]` の `api` / `unsafe_modules` / `native_libs` を読む。記録の無いもの (版 1 など) は `None`。
+/// ロックの `[[package]]` の `api` / unsafe のモジュール / `native_libs` を読む。記録の無いもの (版 1 など) は `None`。
+/// unsafe のモジュールは版 4 では `trusted = { unsafe = { modules = [..] } }`、版 2・3 では `unsafe_modules` (信頼の変換 3.5)。
+/// 版 4 は記録のある依存に必ず `trusted` を書く (空なら `{}`) ので、`trusted` があれば記録ありとする。
 pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
     let arr = e.get("api").and_then(|a| a.as_array());
-    let uns: Vec<String> = e.get("unsafe_modules").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mods = e.get("unsafe_modules").or_else(|| e.get("trusted").and_then(|t| t.get("unsafe")).and_then(|u| u.get("modules")));
+    let uns: Vec<String> = mods.and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let nat: Vec<String> = e.get("native_libs").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    if arr.is_none() && e.get("unsafe_modules").is_none() && e.get("native_libs").is_none() {
+    if arr.is_none() && e.get("unsafe_modules").is_none() && e.get("trusted").is_none() && e.get("native_libs").is_none() {
         return None;
     }
     let api = arr
@@ -213,12 +216,17 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
     Some((api, uns, nat))
 }
 
-/// `[[package.api]]`・`unsafe_modules`・`native_libs` の行。
+/// 版 4 の `native_libs`・`trusted`・`[[package.api]]` の行 (tomlstrict の emit_lock と同じ順と形)。
 pub fn render_api(api: &Api, uns: &[String], nat: &[String]) -> Vec<String> {
     let q = |s: &str| toml::Value::String(s.to_string()).to_string();
-    let mut l = vec![format!("unsafe_modules = [{}]", uns.iter().map(|x| q(x)).collect::<Vec<_>>().join(", "))];
+    let mut l = vec![];
     if !nat.is_empty() {
         l.push(format!("native_libs = [{}]", nat.iter().map(|x| q(x)).collect::<Vec<_>>().join(", ")));
+    }
+    if uns.is_empty() {
+        l.push("trusted = {}".to_string());
+    } else {
+        l.push(format!("trusted = {{ unsafe = {{ modules = [{}] }} }}", uns.iter().map(|x| q(x)).collect::<Vec<_>>().join(", ")));
     }
     for (f, s) in api {
         l.push("[[package.api]]".into());

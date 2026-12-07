@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "borrow"
 source = "path+../borrow"
 hash = "sha256:0988881b333a4cd09f619f8ba4339f76327fa1d65ee8ba637ae5879b2baea927"
 deps = ["parse", "resolve", "types"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "borrow.base.COPY"
 sig = "const borrow.base.COPY: usize = 1usize pub"
@@ -430,7 +430,7 @@ name = "effects"
 source = "path+../effects"
 hash = "sha256:63c00d11c6b641232c4bf54c1461ae6e38fa718dd9ca02428dc535b859469a8e"
 deps = ["parse", "resolve", "types"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "effects.drop.Acc"
 sig = """
@@ -636,7 +636,7 @@ name = "emit"
 source = "path+../emit"
 hash = "sha256:08b5fa6c6c5abaae6bcf3aebab982dbf6ad50e6f04d6624c79a46dc2e92ba917"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "emit.Buf"
 sig = """
@@ -1295,7 +1295,7 @@ name = "fmt"
 source = "path+../fmt"
 hash = "sha256:9ca76be86c6985e60836153836a60adcd407a2a9fc3a26312af12ae169699f58"
 deps = ["parse"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "fmt.Def"
 sig = """
@@ -1364,7 +1364,7 @@ name = "lower"
 source = "path+../lower"
 hash = "sha256:586747df754e5999fc01cddf0f02ad20a31e0499dce0530e38ac755cc20edf8a"
 deps = ["parse", "resolve", "types"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "lower.chk.GEN"
 sig = "const lower.chk.GEN: usize = 4_294_967_294usize pub"
@@ -2464,7 +2464,7 @@ name = "parse"
 source = "path+../parse"
 hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "parse.Failure"
 sig = """
@@ -3091,7 +3091,7 @@ name = "resolve"
 source = "path+../resolve"
 hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
 deps = ["parse"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "resolve.Failure"
 sig = """
@@ -3395,7 +3395,7 @@ name = "types"
 source = "path+../types"
 hash = "sha256:d12d1881bb8232e6d6f8be5bb7009dee1c1bb6793cc6e22a8da49ec9b350c374"
 deps = ["parse", "resolve"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "types.check.all"
 sig = "fn types.check.all(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx) -> Result<(), resolve.Failure> uses [alloc] panics never pub"

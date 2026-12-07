@@ -526,7 +526,7 @@ wasm32 の JS の Promise を待つ中断（5.6 の決定 5）を実装した。
 | `ksn strip [--check]` / `ksn sync [<モジュール>] [--drop-lost\|--keep-lost] [--take ksnh\|ksnl]` | `.ksnh`（コメントを書く形）と `.ksnl` の行き来。`strip` は `.ksnh` からコメントを外して横の `.ksnl` を書く（`--check` は書かず食い違いだけ出す）。`sync` は変わった `.ksnl` の上に `.ksnh` のコメントを付け直す |
 | `ksn bindgen <定義ファイル>` / `ksn bindgen --c <header.h> [--prefix <名前>] --link <名前> -o <出力.ksnh>` | 束縛の生成。前者は wasm32 の JS との接続（7.2）、後者は C のヘッダから `extern` を作る（libclang を実行時に開く。`--link` はライブラリの名前で、パスやファイル名は拒む） |
 | `ksn vendor` | git 依存（推移的なものを含む）を取得元から取り直し、`vendor/<名前>/` に複製する。`kasane.lock` に記録があれば、その hash と照合してから複製する |
-| `ksn lock --accept <依存>[@<トークン>]…` / `--accept --all` / `--diff` / `--upgrade` | `kasane.lock`（版 2。git・registry 依存があれば版 3）の公開の署名と効果の記録を扱う（8.1）。`--diff` は書かずに、依存ごとの差分と承認のトークン `依存@<8桁>` を出す（差があれば終了コード 1）。`--accept` は今のヘッダを記録し直す（`hash` は保つ）。効果の広がり（E9060）・`[trusted]` の面の hash の変化（E9063）・全権の印や経由の増加は、`--diff` が出したトークンを添えた `--accept 依存@<トークン>` でしか承認できず、名前だけと `--all` は拒む（何も書かず終了コード 2）。トークンでの承認は、人が書いた根の `[trusted]` の項目に今の面の hash も書く。`--upgrade` は版 1・2 を上げる |
+| `ksn lock --accept <依存>[@<トークン>]…` / `--accept --all` / `--diff` / `--upgrade` | `kasane.lock`（版 4）の公開の署名と効果の記録を扱う（8.1）。`--diff` は書かずに、依存ごとの差分と承認のトークン `依存@<8桁>` を出す（差があれば終了コード 1）。`--accept` は今のヘッダを記録し直す（`hash` は保つ）。効果の広がり（E9060）・`[trusted]` の面の hash の変化（E9063）・全権の印や経由の増加は、`--diff` が出したトークンを添えた `--accept 依存@<トークン>` でしか承認できず、名前だけと `--all` は拒む（何も書かず終了コード 2）。トークンでの承認は、人が書いた根の `[trusted]` の項目に今の面の hash も書く。`--upgrade` は版 1〜3 を版 4 に移す（記録を保ち、記録の無い依存には記録を作らない。E9048） |
 | `sudo ksn approve <依存>@<トークン>…` / `sudo ksn approve --baseline` | G4（`/etc/ksn/policy.toml` に `approvals = "root"`）のときの承認。`ksn lock --accept` と同じ門を通したうえで、承認した状態を root の持ち物の `/etc/ksn/approvals/` に記録する。`--baseline` は今の `kasane.lock` と `[trusted]` をそのまま記録する（人が先に読む）。実効 uid が root でなければ終了コード 2 |
 | `ksn update [<名前>]` | 依存を再解決し `kasane.lock` を書く。`git` 依存は取得元から取り直してハッシュを記録する。`<名前>` を付けるとその依存だけを取り直し、ほかの記録は保つ。公開の署名と効果の記録が既にある依存は、その記録を書き換えない（書き換えは `ksn lock --accept`） |
 | `ksn git tags <url>` / `ksn registry index <レジストリ> <名前> [--offline]` / `ksn publish --registry <url\|パス>` / `ksn yank [--undo] --registry <url\|パス> <名前> <版>` | 版つきの依存とレジストリの道具（8.1）。`git tags` は `vMAJOR.MINOR.PATCH` のタグを版順に、`registry index` は索引の版（yanked を除く）を出す。`publish` は検査・整形・試験と版とタグを確かめて索引に 1 版を足す。`yank` は版の yanked の印を切り替える |
@@ -670,10 +670,10 @@ version    := MAJOR "." MINOR "." PATCH
   - `^`、`~`、`*`、`x`、ハイフン範囲、`||`、npm の複数形は採らない。
   - Git の候補タグは厳密に `vMAJOR.MINOR.PATCH` だけ。`v1.2` や `release-1` は版ではなく、候補にならない。
   - 同じタグ名が2つのコミットを指すときと、同じ semver に複数のコミットが該当したときは、自動選択せず重複エラーにする。
-- `kasane.lock`（TOML、コミット対象）の正規形の例（版3）:
+- `kasane.lock`（TOML、コミット対象）の正規形の例（版4）:
 
 ```toml
-version = 3
+version = 4
 
 [[package]]
 name = "ranged"
@@ -681,23 +681,23 @@ source = "git+https://example.org/ranged.git#0123456789abcdef0123456789abcdef012
 version = "1.4.0"
 hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "ranged.parse.split"
 sig = "fn ranged.parse.split(text: &str) -> Option<(&str, &str)> uses [] panics never pub"
 ```
 
-  - `[[package]]` は依存ごとに1つ（推移的な依存も平らに並べ、名前の順）。キーの順は `name, source, registry, repository, version, hash, deps, unsafe_modules, native_libs` で、その後に `[[package.api]]` を FQN のバイト順に並べる。未知のキーとインラインの `package = [...]` はE9007で、黙って無視しない。
-  - `version`（最上位）は lock の版。依存に `git`・`registry` があれば `ksn update` と `ksn lock` は版3を、`path` の依存だけなら版2を書く。依存が0件なら版1でもよい（`ksn new` は `version = 1` だけのロックを生成する）。依存があるのに版1のロックはE9021（版1は公開の署名を記録しないので、承認の門が効かない）。古い版からの移行（上の規則の版へ）は `ksn lock --upgrade` または次の `ksn update` で行う。
+  - `[[package]]` は依存ごとに1つ（推移的な依存も平らに並べ、名前の順）。キーの順は `name, source, registry, repository, version, hash, deps, native_libs, trusted` で、その後に `[[package.api]]`（`fqn, sig`）を FQN のバイト順に並べる。未知のキーとインラインの `package = [...]` はE9007で、黙って無視しない。版4の鍵は信頼の変換 3.5 の表のとおりで、中身を作る段の前の鍵（最上位の `ksn, stdlib, effect_table, ruleset`、`[[package]]` の `full_power, effects, allow_expand, externs, unsafe_blocks, panic_points, props`、`[[package.api]]` の `term, kir`）は書かれていれば受け、この順で正規形に残す（省いたことと空の値は区別する）。版4に `unsafe_modules` は無く（E9007）、依存の `[unsafe] modules` は `trusted = { unsafe = { modules = [..] } }` に書く。
+  - `version`（最上位）は lock の版。`ksn update`・`ksn lock`・`ksn new` は版4を書く。版1〜3の lock は読めるが、`[[package]]` を持つものは `ksn check`・`ksn update`・`ksn lock --accept` がE9048で止まる。`ksn lock --upgrade` が記録（`api`・`unsafe_modules`・`native_libs`）を保ったまま形だけ版4に移し、新しいものは承認しない。記録の無い依存（版1から）には記録を作らないので、続く check が「記録なし」（E9021）で止まり、人が `ksn lock --diff` を見て `ksn lock --accept` で記録する。`[[package]]` の無い版1〜3の lock（依存の無いパッケージの `version = 1`）は移す記録が無いのでそのまま受ける。
   - `git` 依存の `source` は manifest の URL ではなく、**解決後の commit**。`git+URL#COMMIT` とし、`tag` を動かしても lock 済み build は変わらない。
   - `registry` 依存の `source` は `registry+<索引のURL>#<commit>` で、`registry = "<索引のURL>"` と取得元のリポジトリ `repository = "<URL>"` も記録し、索引の由来を残す。
   - `path` 依存の `source` は `path+<相対パス>`（常にルートパッケージのディレクトリからの正規化済み相対パス。`..` 可、`/` 区切り）。
-  - 版3の `version`（`[[package]]` の中）は選んだ package の `kasane.toml` の `package.version`。`git`・`registry` 依存は必須で、食い違いはE9021。`path` 依存は版を記録しない。
+  - 版3・4の `version`（`[[package]]` の中）は選んだ package の `kasane.toml` の `package.version`。`git`・`registry` 依存は必須で、食い違いはE9021。`path` 依存は版を記録しない。
   - `hash` は `git`・`registry`・`path` の3種とも持つ（下記の算出）。commit ID だけでなく分配バイト列も固定する。`path` 依存も同じ作業ツリーにあることを信頼の理由にせず記録して照らすので、本体を編集するとE9022で止まり、`ksn update` で記録し直す。
   - `deps` は依存先の `kasane.toml` の `[dependencies]` のキーの並び。
   - 制約文を lock に複製しない。選択済み `version` が manifest の制約を満たすかを検査器が確認する。
   - `ksn update`、`ksn lock`（`--accept` / `--upgrade`）と `sudo ksn approve`（8.1.4）だけが lock を書く。直接編集した lock は正規形からの差分でE0020、`kasane.toml` との食い違いでE9021にする。
-- 版2・3では、3種の依存とも `hash` に加えて**公開の定義の正規のヘッダの全文**を `[[package.api]]`（`fqn` と `sig`、FQN のバイト順）で記録し、`unsafe_modules` に依存の `[unsafe] modules` を、`native_libs` に依存の `[native]` の C のライブラリ（`static` のパスと `dynamic` の名前を合わせてバイト順、空なら書かない）を記録する（3.8）。記録の対象は `pub` の `fn` / `type` / `enum` / `trait` / `const` / `static`（`type` / `enum` / `trait` は欄・バリアント・メソッドを含む全体）、`impl` 行、トレイトの `impls` の関数のヘッダ（`uses` / `panics` を含む）と、`pub` に関係なくすべての `extern`（鍵 `extern:<FQN>`、`link` 名つきのヘッダ）。`ksn check` / `build` / `test` / `run` は、依存の今の公開のヘッダと記録を比べ、効果が広がった（`uses` が増えた・`panics never` → `may`・`unsafe_modules` が増えた・`extern` が増えた・`extern` の `link` 名が変わった・`native_libs` が増えた）ならE9060、署名が変わった・公開の定義が消えたならE9061、狭まった・公開の定義が増えた・`extern` が消えた・`unsafe_modules` や `native_libs` が減ったならE9062で止める（すべて致命。前 `-` と今 `+` のヘッダの差分を出す。狭まりと追加も、基準を最新に保つために止める）。受け入れ方は8.1.2。`ksn update` は `source` / `hash` / `deps` / `version` を更新するが、記録のある `api`・`unsafe_modules`・`native_libs` は書き換えない（記録の無い依存の初回だけ書く）。記録の無い依存はE9021。
+- 版2〜4では、3種の依存とも `hash` に加えて**公開の定義の正規のヘッダの全文**を `[[package.api]]`（`fqn` と `sig`、FQN のバイト順）で記録し、`trusted` の `unsafe` の `modules`（版2・3は `unsafe_modules`。以下まとめて `unsafe_modules` と書く）に依存の `[unsafe] modules` を、`native_libs` に依存の `[native]` の C のライブラリ（`static` のパスと `dynamic` の名前を合わせてバイト順、空なら書かない）を記録する（3.8）。記録の対象は `pub` の `fn` / `type` / `enum` / `trait` / `const` / `static`（`type` / `enum` / `trait` は欄・バリアント・メソッドを含む全体）、`impl` 行、トレイトの `impls` の関数のヘッダ（`uses` / `panics` を含む）と、`pub` に関係なくすべての `extern`（鍵 `extern:<FQN>`、`link` 名つきのヘッダ）。`ksn check` / `build` / `test` / `run` は、依存の今の公開のヘッダと記録を比べ、効果が広がった（`uses` が増えた・`panics never` → `may`・`unsafe_modules` が増えた・`extern` が増えた・`extern` の `link` 名が変わった・`native_libs` が増えた）ならE9060、署名が変わった・公開の定義が消えたならE9061、狭まった・公開の定義が増えた・`extern` が消えた・`unsafe_modules` や `native_libs` が減ったならE9062で止める（すべて致命。前 `-` と今 `+` のヘッダの差分を出す。狭まりと追加も、基準を最新に保つために止める）。受け入れ方は8.1.2。`ksn update` は `source` / `hash` / `deps` / `version` を更新するが、記録のある `api`・`unsafe_modules`・`native_libs` は書き換えない（記録の無い依存の初回だけ書く。`ksn lock --upgrade` は書かない）。記録の無い依存はE9021。
 - 取ってきた依存先（`git`・`registry` 依存）の `kasane.toml` が手元を指す依存（`path` 依存か、URL が `https://` でも `ssh://` でもない `git` 依存。ローカルパス・`file://` は `ksn` を起動した場所や利用者の手元の任意のリポジトリを指せる）を持つとE9013（手元を指す依存を持てるのはルートとその `path` 依存先だけ）。`ksn publish` も、出版するパッケージがそうした依存を持てば同じE9013で拒む。
 - `hash` の算出: 対象は、パッケージルート直下の `kasane.toml` と `src/` 配下の `*.ksnl` と `[native] static` のアーカイブ（`vendor/` `target/` `kasane.lock` は含めない）。パッケージルートは `git` 依存ではリポジトリルート（サブディレクトリ指定は不可）。パスはルートからの相対（先頭 `./` なし、`/` 区切り）で、UTF-8バイト列順に並べる。各ファイルを「パス, 0x00, 内容長(u64 LE), 生バイト列」で連結してSHA-256を取り、`sha256:` + 小文字16進64桁で記す。内容はバイト列のまま（改行変換なし。CRLFは3.7でE0001）。対象のファイルと途中のディレクトリのシンボリックリンクはE9016。
 - `kasane.toml` と `kasane.lock` の食い違い（依存集合・`source`・`version`・`deps` の不一致、記録の欠け）はE9021、依存のハッシュ不一致はE9022で、`ksn check` / `build` が失敗する。依存が1つ以上あるのにロックが無い場合は作成せず、E9020で `ksn update` を促す（依存0件ではロックなしでも通る）。ロックの更新は `ksn update [<名前>]`（名前が依存に無ければE9017）と `ksn lock --accept` / `--upgrade`（署名の記録のみ）が行う。

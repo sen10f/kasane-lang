@@ -1,11 +1,11 @@
-version = 2
+version = 4
 
 [[package]]
 name = "parse"
 source = "path+../parse"
 hash = "sha256:74f7996a91a1ba13c00fdbf6fc89fbffe1fae5a754f95d0fd61085bab92ace08"
 deps = []
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "parse.Failure"
 sig = """
@@ -632,7 +632,7 @@ name = "resolve"
 source = "path+../resolve"
 hash = "sha256:24fae6c7f3fa6abb8f594427037eb09e5f66197f8b3ff185bee08cc26a6824c1"
 deps = ["parse"]
-unsafe_modules = []
+trusted = {}
 [[package.api]]
 fqn = "resolve.Failure"
 sig = """

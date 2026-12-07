@@ -150,7 +150,7 @@ use lock_token::token;
 fn update_writes_version_2_with_the_public_headers() {
     let f = setup("record");
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n"), "{}", lock);
+    assert!(lock.starts_with("version = 4\n"), "{}", lock);
     assert!(lock.contains("[[package.api]]") && lock.contains("fqn = \"gl.double\""), "{}", lock);
     assert!(lock.contains("fn gl.double(x: u32) -> u32 uses [] panics never pub"), "{}", lock);
     assert!(lock.contains("fn gl.pi() -> u32 uses [io.console] panics may pub"), "{}", lock);
@@ -347,35 +347,36 @@ fn version_1_locks_are_read_and_upgraded() {
     // 版 1 の形 (api なし) に戻す。
     let v1: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .filter(|l| !l.starts_with("version = \""))
         .map(|l| format!("{}\n", l))
         .collect::<String>()
-        .replacen("version = 3", "version = 1", 1);
+        .replacen("version = 4", "version = 1", 1);
     write(&f.app.join("kasane.lock"), &v1);
-    // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4)。
+    // 版 1 は api の記録を持たず承認の関門 (E9060-E9062) を無効にするので、git 依存があるとき check は止める (S4・L1 の E9048)。
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
-    assert!(all(&o).contains("E9021") && all(&o).contains("version 1"), "{}", all(&o));
+    assert!(all(&o).contains("E9048") && all(&o).contains("version 1"), "{}", all(&o));
+    // `vendor` は lock を書かない (版 1 からの初めての記録は `--upgrade` と `--accept` の門を通す。決定 7)。
+    assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
+    assert_eq!(f.lock(), v1);
     let o = f.w.ksn(&["lock", "--upgrade"], &f.app);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     let lock = f.lock();
-    assert!(lock.starts_with("version = 3\n") && lock.contains("fqn = \"gl.double\""), "{}", lock);
+    assert!(lock.starts_with("version = 4\n") && !lock.contains("fqn = \"gl.double\""), "{}", lock);
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0));
-    // 版 3 で api の記録が欠けていれば止める。
-    let v3_no_api: String = f.lock()
+    // 版 4 で api の記録が欠けていれば止める。
+    let v4_no_api: String = f.lock()
         .lines()
-        .take_while(|l| !l.starts_with("unsafe_modules"))
+        .take_while(|l| !l.starts_with("trusted"))
         .map(|l| format!("{}\n", l))
         .collect::<String>();
-    write(&f.app.join("kasane.lock"), &v3_no_api);
+    write(&f.app.join("kasane.lock"), &v4_no_api);
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9021") && all(&o).contains("no recorded api"), "{}", all(&o));
-    // 初めての `vendor` でも記録される。
-    write(&f.app.join("kasane.lock"), &v1);
-    assert_eq!(f.w.ksn(&["vendor"], &f.app).status.code(), Some(0));
-    assert!(f.lock().contains("fqn = \"gl.double\""), "{}", f.lock());
 }
 
 #[test]

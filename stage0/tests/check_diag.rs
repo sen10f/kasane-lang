@@ -280,7 +280,7 @@ fn new_creates_checkable_package() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let p = base.join("app");
     assert!(p.join("kasane.toml").exists() && p.join("kasane.lock").exists() && p.join("src").is_dir());
-    assert_eq!(fs::read_to_string(p.join("kasane.lock")).unwrap().trim(), "version = 1");
+    assert_eq!(fs::read_to_string(p.join("kasane.lock")).unwrap().trim(), "version = 4");
     assert_eq!(run(&["check"], &p).status.code(), Some(0));
     assert_eq!(run(&["run"], &p).status.code(), Some(0));
     let _ = fs::remove_dir_all(&base);

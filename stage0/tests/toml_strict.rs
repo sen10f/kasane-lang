@@ -44,7 +44,7 @@ fn with_dep(name: &str, toml: &str, lock: &str) -> (Tmp, std::path::PathBuf) {
     (t, libdir)
 }
 const DEP_TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n";
-const DEP_LOCK: &str = "version = 2\n\n[[package]]\nname = \"lib\"\nsource = \"path+../lib\"\ndeps = []\n";
+const DEP_LOCK: &str = "version = 4\n\n[[package]]\nname = \"lib\"\nsource = \"path+../lib\"\ndeps = []\n";
 
 fn check_codes(t: &Tmp) -> (i32, Vec<String>) {
     let o = run(&["check", "--json"], &t.0);
@@ -216,7 +216,7 @@ fn update_writes_canonical_lock() {
     let lock = fs::read_to_string(t.0.join("kasane.lock")).unwrap();
     // L2: path 依存も hash と api の記録を持つ (正規形かは check の E0020 で見る)。
     let head = DEP_LOCK.replace("../lib", &dep_rel()).replace("deps = []\n", "hash = \"sha256:");
-    assert!(lock.starts_with(&head) && lock.contains("\ndeps = []\nunsafe_modules = []\n"), "{}", lock);
+    assert!(lock.starts_with(&head) && lock.contains("\ndeps = []\ntrusted = {}\n"), "{}", lock);
     let (rc, cs) = check_codes(&t);
     assert_eq!(rc, 0, "{:?}", cs);
 }
