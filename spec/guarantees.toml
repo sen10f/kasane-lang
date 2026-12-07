@@ -290,9 +290,12 @@ name = "停止 (一部)"
 scope = "単相化の後の KIR で total と判定した関数 (輪が無い・閉路は数え上げのループだけ・間接呼び出しと extern と待つ操作が無い・呼び先も total)。全権の印の面を使う関数と全権のパッケージを推移的に呼ぶ関数は除く"
 not_guaranteed = "時間の上界。may_diverge の関数の停止。OS の呼び出しの中で止まらないこと。spawn した子が止まること"
 strength = { now = "未", stage3 = "検算 (前提つき: 待たない基本操作の分類)", stage5 = "検算 (前提つき: 待たない基本操作の分類)", stage6 = "検算 (前提つき: 待たない基本操作の分類)" }
-tests = []
+tests = [
+  "lock_v4.rs::term_marks_by_construct",
+  "lock_v4.rs::lock_term_two_directions",
+]
 status = "未"
-reason = "total の判定と lock の term がまだ無い (前段の判定は段 2b、検算は段 3)"
+reason = "前段の判定 (支配の検査) と lock の term は段 2b で入ったが、強さと status を前段にするのは段 2b の区切り (2bV)。検算は段 3"
 
 [[guarantee]]
 id = "G14"

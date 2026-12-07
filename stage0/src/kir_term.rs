@@ -1,6 +1,6 @@
 //! G13 (停止の一部) の判定の部品 (設計_信頼の変換.md 2.13)。関数ごとに may_diverge の理由を返し、理由が空なら total。
-//! fail-closed で、分からない形はすべて理由を付ける。段 2b の L7 から、閉路は支配の検査で数え上げのループか確かめる
-//! (隠しの `KSN_TERM_STATS` は基準線の計測)。
+//! fail-closed で、分からない形はすべて理由を付ける。段 2b の L7 から、閉路は支配の検査で数え上げのループか確かめ、
+//! 依存の総称でない pub の関数の印を lock の `[[package.api]] term` に書いて承認の門に掛ける (隠しの `KSN_TERM_STATS` は基準線の計測)。
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,6 +30,33 @@ pub fn stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
             eprintln!("TERM	{}	{}	unlowered", d.file, k);
         }
     }
+}
+
+/// L7 (2.13 の「範囲と印」): 依存パッケージごとの、総称でない pub の関数の停止の印 (`"total"` か `"may_diverge"`)。
+/// 依存の定義を根にして KIR に下ろし (呼び先だけ)、`judge` で決める。下ろせなかった関数は may_diverge (fail-closed)。
+/// 総称の関数 (型・効果・const の引数を持つもの) は載せない (インスタンスは証明書で出す)。
+pub fn dep_terms(p: &crate::program::Program, deps: &[crate::project::Package]) -> HashMap<String, crate::lockapi::Terms> {
+    let owner: HashMap<&str, &str> = deps.iter().flat_map(|d| d.sources.iter().map(move |s| (s.path.as_str(), d.name.as_str()))).collect();
+    let pick: Vec<(usize, &str)> = p
+        .defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.kw == "fn" && d.body.is_some() && d.header.split_whitespace().last() == Some("pub") && d.generics.iter().all(|g| g.0 == "life"))
+        .filter_map(|(i, d)| owner.get(d.file.as_str()).map(|&n| (i, n)))
+        .collect();
+    let mut out: HashMap<String, crate::lockapi::Terms> = HashMap::new();
+    if pick.is_empty() {
+        return out;
+    }
+    let idx: Vec<usize> = pick.iter().map(|x| x.0).collect();
+    let lo = crate::kir_lower::lower_user_lazy(p, &idx);
+    let j = judge(&lo.module);
+    for (i, dn) in pick {
+        let name = &p.defs[i].name;
+        let t = if j.get(name).is_some_and(|w| w.is_empty()) { "total" } else { "may_diverge" };
+        out.entry(dn.to_string()).or_default().insert(name.clone(), t.to_string());
+    }
+    out
 }
 
 /// 待たない実行時の補助 (スレッドの生成・解放・atomic)。子の本体は数えない (2.13 の規則 5)。

@@ -28,33 +28,43 @@ end ui.event.Ctx"""
 [[package.api]]
 fqn = "ui.event.Ctx.blur"
 sig = "fn ui.event.Ctx.blur(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_next"
 sig = "fn ui.event.Ctx.focus_next(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_previous"
 sig = "fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.get_capture"
 sig = "fn ui.event.Ctx.get_capture(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.get_focus"
 sig = "fn ui.event.Ctx.get_focus(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.new"
 sig = "fn ui.event.Ctx.new() -> ui.event.Ctx uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.release_capture"
 sig = "fn ui.event.Ctx.release_capture(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.set_capture"
 sig = "fn ui.event.Ctx.set_capture(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.set_focus"
 sig = "fn ui.event.Ctx.set_focus(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Ctx.tab_push"
 sig = "fn ui.event.Ctx.tab_push(self: &mut ui.event.Ctx, node: usize) -> () uses [alloc] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.Event"
 sig = """
@@ -86,6 +96,7 @@ end ui.event.Modifiers"""
 [[package.api]]
 fqn = "ui.event.Modifiers.default"
 sig = "fn ui.event.Modifiers.default() -> ui.event.Modifiers uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.View"
 sig = """
@@ -95,15 +106,19 @@ end ui.event.View"""
 [[package.api]]
 fqn = "ui.event.hit_test"
 sig = "fn ui.event.hit_test(layout: &ui.layout.Tree, root: usize, x: f32, y: f32) -> Option<usize> uses [] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.rect_contains"
 sig = "fn ui.event.rect_contains(rect: ui.layout.Rect, x: f32, y: f32) -> bool uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.event.replay"
 sig = "fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, _x: f32, _y: f32) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event.route"
 sig = "fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, event: &ui.event.Event, x: f32, y: f32) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.event_test.Target"
 sig = """
@@ -172,6 +187,7 @@ end ui.layout.Size"""
 [[package.api]]
 fqn = "ui.layout.Size.default"
 sig = "fn ui.layout.Size.default() -> ui.layout.Size uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Space"
 sig = """
@@ -183,6 +199,7 @@ end ui.layout.Space"""
 [[package.api]]
 fqn = "ui.layout.Space.default"
 sig = "fn ui.layout.Space.default() -> ui.layout.Space uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Style"
 sig = """
@@ -198,6 +215,7 @@ end ui.layout.Style"""
 [[package.api]]
 fqn = "ui.layout.Style.default"
 sig = "fn ui.layout.Style.default() -> ui.layout.Style uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree"
 sig = """
@@ -208,27 +226,35 @@ end ui.layout.Tree"""
 [[package.api]]
 fqn = "ui.layout.Tree.child_at"
 sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.child_count"
 sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.layout"
 sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.push_child"
 sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.push_node"
 sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
+term = "total"
 [[package.api]]
 fqn = "ui.layout.Tree.rect"
 sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"
+term = "total"
 
 [[package]]
 name = "ui_tree"
@@ -326,36 +352,47 @@ end ui.tree.Tree"""
 [[package.api]]
 fqn = "ui.tree.Tree.child_at"
 sig = "fn ui.tree.Tree.child_at(self: &ui.tree.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.child_count"
 sig = "fn ui.tree.Tree.child_count(self: &ui.tree.Tree, node: usize) -> usize uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.commit"
 sig = "fn ui.tree.Tree.commit(self: &mut ui.tree.Tree, root: usize, elements: &std.vec.Vec<ui.tree.Element>, root_elem: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.find_key"
 sig = "fn ui.tree.Tree.find_key(self: &ui.tree.Tree, key: u64) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.new"
 sig = "fn ui.tree.Tree.new() -> ui.tree.Tree uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.node_at"
 sig = "fn ui.tree.Tree.node_at(self: &ui.tree.Tree, index: usize) -> Option<&ui.tree.Node> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.parent_of"
 sig = "fn ui.tree.Tree.parent_of(self: &ui.tree.Tree, node: usize) -> Option<usize> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "ui.tree.Tree.push_child"
 sig = "fn ui.tree.Tree.push_child(self: &mut ui.tree.Tree, parent: usize, child: usize) -> bool uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.push_node"
 sig = "fn ui.tree.Tree.push_node(self: &mut ui.tree.Tree, kind: ui.tree.ViewKind, style: ui.layout.Style, key: Option<u64>) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.state_ref"
 sig = "fn ui.tree.Tree.state_ref(self: &ui.tree.Tree) -> &ui.state.Arena<ui.tree.StateEntry, std.alloc.System> uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.Tree.state_tick"
 sig = "fn ui.tree.Tree.state_tick(self: &mut ui.tree.Tree, h: ui.state.Handle) -> () uses [] panics never pub"
+term = "total"
 [[package.api]]
 fqn = "ui.tree.View"
 sig = """

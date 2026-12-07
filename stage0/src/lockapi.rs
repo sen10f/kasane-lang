@@ -10,6 +10,39 @@ use crate::project::{unsafe_modules, Package};
 /// 公開の定義 1 つ = (FQN または `impl:<行>`, 正規のヘッダの全文)。FQN のバイト順。
 pub type Api = Vec<(String, String)>;
 
+/// L7 (G13): 総称でない pub の関数の停止の印 (FQN → `"total"` か `"may_diverge"`)。lock の `[[package.api]] term`。
+pub type Terms = BTreeMap<String, String>;
+
+/// lock の `[[package]]` の `[[package.api]]` の `term` を読む (書かれていなければ空)。
+pub fn read_terms(e: &toml::Value) -> Terms {
+    e.get("api")
+        .and_then(|a| a.as_array())
+        .map(|a| a.iter().filter_map(|i| Some((i.get("fqn")?.as_str()?.to_string(), i.get("term")?.as_str()?.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+/// L7: 停止の印の記録 (`old`) と今 (`now`) を比べる。total → may_diverge は広がり (E9060、トークンが要る)、
+/// may_diverge → total は狭まり (E9062)。記録に印が 1 つも無い (L7 より前の版 4) なら E9048 で `ksn lock --upgrade` に回す。
+pub fn compare_terms(pkg: &str, old: &Terms, now: &Terms) -> Vec<(String, String)> {
+    let (hint, gate) = accept_hints(pkg);
+    if old.is_empty() {
+        return if now.is_empty() {
+            vec![]
+        } else {
+            vec![("E9048".into(), format!("{}: kasane.lock records no term (total or may_diverge, G13) for its public functions; run `ksn lock --upgrade`, which records them when the dependency is unchanged", pkg))]
+        };
+    }
+    let mut out = vec![];
+    for (f, t) in now {
+        match (old.get(f).map(String::as_str), t.as_str()) {
+            (Some("total"), "may_diverge") => out.push(("E9060".to_string(), format!("{}: {} may now diverge (it was total; G13){}", pkg, f, gate))),
+            (Some("may_diverge"), "total") => out.push(("E9062".to_string(), format!("{}: {} is now total (it was may_diverge; G13){}", pkg, f, hint))),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn is_pub_header(h: &str) -> bool {
     h.split_whitespace().last() == Some("pub")
 }
@@ -218,7 +251,8 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
 
 /// 版 4 の `native_libs`・`trusted`・`[[package.api]]` の行 (tomlstrict の emit_lock と同じ順と形)。
 /// `trusted` は根の `[trusted]` のこの依存の行 `row` の写し (項目・`hash`・`reviewed_from`。L6) に unsafe のモジュール名を足したもの。
-pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>) -> Vec<String> {
+/// `terms` は総称でない pub の関数の停止の印 (L7)。`sig` の後に `term` を書く。
+pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>, terms: &Terms) -> Vec<String> {
     let q = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mut l = vec![];
     if !nat.is_empty() {
@@ -236,6 +270,9 @@ pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::
         l.push("[[package.api]]".into());
         l.push(format!("fqn = {}", q(f)));
         l.push(format!("sig = {}", q(s)));
+        if let Some(t) = terms.get(f) {
+            l.push(format!("term = {}", q(t)));
+        }
     }
     l
 }

@@ -10,3 +10,4 @@ trusted = {}
 [[package.api]]
 fqn = "dep.one"
 sig = "fn dep.one() -> u32 uses [] panics never pub"
+term = "total"

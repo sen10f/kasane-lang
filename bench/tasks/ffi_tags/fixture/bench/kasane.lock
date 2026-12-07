@@ -10,6 +10,7 @@ trusted = { link = { hash = "sha256:dd2197dbe77dd495e8be759c35490b86cefc3331b451
 [[package.api]]
 fqn = "cmix.tag"
 sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "extern:cmix.c_tag"
 sig = 'extern cmix.c_tag(x: u64) -> u64 link "cmix:cmix_tag"'

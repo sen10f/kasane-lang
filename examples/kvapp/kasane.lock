@@ -9,9 +9,12 @@ trusted = {}
 [[package.api]]
 fqn = "kvlib.lookup.count"
 sig = "fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "kvlib.lookup.find"
 sig = "fn kvlib.lookup.find['a](text: &'a str, key: &str) -> Option<&'a str> uses [] panics never pub"
+term = "may_diverge"
 [[package.api]]
 fqn = "kvlib.parse.split_line"
 sig = "fn kvlib.parse.split_line(line: &str) -> Option<(&str, &str)> uses [] panics never pub"
+term = "may_diverge"

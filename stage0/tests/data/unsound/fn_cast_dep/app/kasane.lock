@@ -21,3 +21,4 @@ end dep.Quiet"""
 [[package.api]]
 fqn = "dep.quiet"
 sig = "fn dep.quiet() -> () uses [] panics never pub"
+term = "may_diverge"
