@@ -14,7 +14,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
         Ok(handle) => {
             let _n = handle.join()
         }
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     Ok(())
 end t.main

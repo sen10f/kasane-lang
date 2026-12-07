@@ -10,10 +10,10 @@ fn t.channel_owned() -> Result<(), std.io.Error> uses [alloc, io.console, thread
             core.mem.drop(tx.send(s))
             match rx.recv() {
                 Ok(x) => std.io.print_line(x.as_str())?
-                Err(_e) => std.io.print_line("closed")?
+                Err(_) => std.io.print_line("closed")?
             }
         }
-        Err(_e) => std.io.print_line("alloc")?
+        Err(_) => std.io.print_line("alloc")?
     }
     Ok(())
 end t.channel_owned
