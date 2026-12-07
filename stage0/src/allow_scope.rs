@@ -247,7 +247,7 @@ pub fn norm_item(leaf: &str, v: &Value) -> Result<Item, String> {
     Ok(Item::Lit(lit))
 }
 
-fn hostport_parts(s: &str) -> (&str, (u16, u16)) {
+pub(crate) fn hostport_parts(s: &str) -> (&str, (u16, u16)) {
     let (a, p) = s.rsplit_once(':').unwrap_or((s, "0"));
     let port = match p.split_once('-') {
         Some((x, y)) => (x.parse().unwrap_or(0), y.parse().unwrap_or(0)),

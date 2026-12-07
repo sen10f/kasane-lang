@@ -89,7 +89,11 @@ fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() 
         let o = build(&t, &cache, &["--release"], &[]);
         ok(&o);
         assert!(text(&o.stdout).contains("native executable:"), "{}", text(&o.stdout));
-        assert_eq!(trust(&t, "release"), "trusted = true\n");
+        let tr = trust(&t, "release");
+        assert!(tr.starts_with("trusted = true\n"), "{tr}");
+        // R6: G14 の表の版と hash (io.console.out だけの hello の表)。キャッシュを再利用した回も同じ値。
+        assert!(tr.contains("confine = \"sha256:") && tr.contains("confine_abi = 4\n") && tr.contains("confine_version = 1\n"), "{tr}");
+        assert_eq!(tr, trust(&t, "release"));
         assert!(!text(&o.stdout).contains("untrusted output"), "{}", text(&o.stdout));
         // `.ksn-artifact` は今までどおり。
         assert_eq!(fs::read_to_string(t.0.join("target/release/.ksn-artifact")).unwrap(), "native\n");
@@ -98,7 +102,7 @@ fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() 
         let o = build(&t, &cache, &[], &[]);
         ok(&o);
         assert!(text(&o.stdout).contains("untrusted output: debug"), "{}", text(&o.stdout));
-        assert_eq!(trust(&t, "debug"), "trusted = false\nreason = \"debug\"\n");
+        assert!(trust(&t, "debug").starts_with("trusted = false\nreason = \"debug\"\n"), "{}", trust(&t, "debug"));
     }
     let o = build(&t, &cache, &["--release", FLAG], &[]);
     ok(&o);
@@ -191,7 +195,7 @@ fn a_replaced_stdlib_is_e9044_without_the_flag() {
     let same = root().join("spec").join("stdlib");
     let o = build(&t, &cache, &["--release"], &[("KSN_STDLIB", same.to_str().unwrap())]);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    assert_eq!(trust(&t, "release"), "trusted = true\n");
+    assert!(trust(&t, "release").starts_with("trusted = true\n"));
     let alt = t.0.join("altstd");
     copy_tree(&same, &alt);
     let sig = alt.join("core").join("num.sig");

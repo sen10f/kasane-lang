@@ -60,6 +60,7 @@ mod grammar;
 mod lint;
 mod lockapi;
 mod allow_scope;
+mod confine;
 mod lsp;
 mod policy;
 mod approvals;
