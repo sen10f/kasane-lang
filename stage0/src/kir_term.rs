@@ -1,6 +1,6 @@
 //! G13 (停止の一部) の前段 (設計_信頼の変換.md 2.13)。判定そのものは検算器の部品 `kverify::term::judge` で、ここは
 //! 依存の総称でない pub の関数の印を lock の `[[package.api]] term` に書く (承認の門に掛ける) のと、隠しの計測
-//! (`KSN_TERM_STATS`・`KSN_DEPTH_STATS`) だけを持つ。
+//! (`KSN_TERM_STATS`・`KSN_DEPTH_STATS`・`KSN_MEM_STATS`) だけを持つ。
 
 use std::collections::{HashMap, HashSet};
 
@@ -74,6 +74,36 @@ pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]
             };
             eprintln!("DEPTH	{}	{}	{}	{}", file, root, kind, v);
         }
+    }
+}
+
+/// 隠しの計測 `KSN_MEM_STATS=1` (型つきの Ptr を入れるかの材料、設計_信頼の変換.md 2.1 の 1・8 章の 26): 最終の KIR (TERMV と同じく
+/// kir_opt の後に文面から読み直したもの) の関数ごとに `MEM	<ファイル>	<鍵>	<user|stdlib|stdlib-inst|rt>	<命令>.<分類>=<数>,…` を
+/// stderr に出す (tests/mem_stats.py が数える。分類は `kverify::memstats`)。`stdlib-inst` は鍵に型引数のある std の単相インスタンス。合否は変えない。
+pub fn mem_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
+    if std::env::var_os("KSN_MEM_STATS").is_none() {
+        return;
+    }
+    let Some(p) = prog else { return };
+    let lo = crate::kir_lower::lower_user(p, user);
+    let m = match crate::kir_opt::optimize(&lo.module).and_then(|m| crate::kir::parse_module(&crate::kir::print_module(&m))) {
+        Ok(m) => m,
+        Err(e) => return eprintln!("MEMERR	{}", e.replace(['\t', '\n'], " ")),
+    };
+    for f in &m.funcs {
+        let c = crate::kverify::memstats::count(f, &m.aggs);
+        if c.is_empty() {
+            continue;
+        }
+        let o = match f.origin {
+            crate::kir::Origin::User => "user",
+            crate::kir::Origin::Stdlib if f.key.contains('<') => "stdlib-inst",
+            crate::kir::Origin::Stdlib => "stdlib",
+            crate::kir::Origin::Rt => "rt",
+        };
+        let file = lo.lines.get(&f.key).map_or("?", |l| l.file.as_str());
+        let cs: Vec<String> = c.iter().map(|((k, w), n)| format!("{}.{}={}", k, w, n)).collect();
+        eprintln!("MEM	{}	{}	{}	{}", file, f.key, o, cs.join(","));
     }
 }
 

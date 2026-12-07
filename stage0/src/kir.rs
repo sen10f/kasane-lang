@@ -2060,8 +2060,9 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
         return r;
     }
     if let Some(r) = rhs.strip_prefix("call ") {
-        let open = r.find('(').ok_or_else(|| perr(line, "call に ( がない"))?;
         let close = r.rfind(')').ok_or_else(|| perr(line, "call に ) がない"))?;
+        // 呼び先の鍵は型引数にタプル `(usize,usize)` を含みうるので、引数の ( は末尾の ) に対応する最後の ( で取る (引数は値番号だけ)。
+        let open = r[..close].rfind('(').ok_or_else(|| perr(line, "call に ( がない"))?;
         return Ok(Op::Call { callee: r[..open].to_string(), args: parse_vals(&r[open + 1..close], line)? });
     }
     if let Some(r) = rhs.strip_prefix("calli ") {
@@ -4189,6 +4190,16 @@ end t.p
     #[test]
     fn parse_rejects_other_versions() {
         assert!(parse_module("kir 2\n").is_err());
+    }
+
+    /// 呼び先の鍵にタプルの型引数 (`Vec.push<(usize,usize),..>`) があっても、call の文面は往復で保たれる (ui/kasane/app の最終の KIR が読めなかった)。
+    #[test]
+    fn call_to_a_key_with_a_tuple_round_trips() {
+        for c in ["g<(usize,usize),A>", "h<(u8,(i32,bool))>"] {
+            let op = parse_rhs(&format!("call {}(%1, %2)", c), Ty::Unit, 1).expect("parse");
+            assert_eq!(op, Op::Call { callee: c.into(), args: vec![1, 2] });
+            assert_eq!(parse_rhs(&format!("call {}()", c), Ty::Unit, 1).expect("parse"), Op::Call { callee: c.into(), args: vec![] });
+        }
     }
 
     /// F3a: 出どころは `origin=stdlib`・`origin=rt` だけを書き、往復で保たれる。`user` は省く形だけが正で、書けば拒む。
