@@ -424,11 +424,11 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for m in crate::approvals::check(pkg, deps, &old_lock(&pkg.root)) {
         rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
     }
-    // L10: 旧拡張子 `.ksnl` が残っている (E9049。`ksn fix` が改名する)。
-    for f in crate::project::stale_ksnl(&pkg.root) {
+    // L10: 旧拡張子 `.ksnl` が残っている (E9049。`ksn fix` が改名する)。 // ksnl-keep
+    for f in crate::project::stale_ksnl(&pkg.root) { // ksnl-keep
         let rel = f.strip_prefix(&pkg.root).unwrap_or(&f).display().to_string();
         let twin = f.with_extension("ksn").exists();
-        let msg = if twin { format!("{}: 同じモジュールの `.ksn` もある。どちらかを消す (`ksn fix` は改名しない)", rel) } else { format!("{}: 拡張子が旧い `.ksnl`。`ksn fix` が `.ksn` に改名する (中身は変えない)", rel) };
+        let msg = if twin { format!("{}: 同じモジュールの `.ksn` もある。どちらかを消す (`ksn fix` は改名しない)", rel) } else { format!("{}: 拡張子が旧い `.ksnl`。`ksn fix` が `.ksn` に改名する (中身は変えない)", rel) }; // ksnl-keep
         rep.add("E9049", &msg, Some(&rel), 1, 1, true);
     }
     // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
@@ -2558,9 +2558,9 @@ fn cmd_fix(weaken: bool) -> i32 {
     crate::fixes::WEAKEN.store(weaken, std::sync::atomic::Ordering::Relaxed);
     // 証明できる `wrapping_*` の場所は検査が数える。差分検査の再利用で検査が飛ばされないよう、この間は切る。
     std::env::set_var("KSN_CHECK_CACHE", "0");
-    // L10: `.ksnl` を `.ksn` に改名する (中身は変えない。同じモジュールの `.ksn` があるものは E9049 のまま残す)。
+    // L10: `.ksnl` を `.ksn` に改名する (中身は変えない。同じモジュールの `.ksn` があるものは E9049 のまま残す)。 // ksnl-keep
     if let Ok(root) = find_root() {
-        for f in crate::project::stale_ksnl(Path::new(&root)) {
+        for f in crate::project::stale_ksnl(Path::new(&root)) { // ksnl-keep
             let to = f.with_extension("ksn");
             if !to.exists() && fs::rename(&f, &to).is_ok() {
                 total += 1;

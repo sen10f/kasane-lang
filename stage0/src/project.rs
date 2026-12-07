@@ -605,11 +605,11 @@ fn walk_files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
-/// L10: パッケージの `src/`・`tests/` に残った旧拡張子 `.ksnl` のファイル (E9049。`ksn fix` が `.ksn` に改名する)。
-pub fn stale_ksnl(root: &Path) -> Vec<PathBuf> {
+/// L10: パッケージの `src/`・`tests/` に残った旧拡張子 `.ksnl` のファイル (E9049。`ksn fix` が `.ksn` に改名する)。 // ksnl-keep
+pub fn stale_ksnl(root: &Path) -> Vec<PathBuf> { // ksnl-keep
     let mut ps = vec![];
     for d in ["src", "tests"] {
-        walk_files(&root.join(d), &["ksnl"], &mut ps);
+        walk_files(&root.join(d), &["ksnl"], &mut ps); // ksnl-keep
     }
     ps.sort();
     ps

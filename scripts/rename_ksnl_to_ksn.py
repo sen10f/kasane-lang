@@ -32,7 +32,8 @@ def main():
             s = open(f, encoding="utf-8", newline="").read()
         except (UnicodeDecodeError, OSError):
             continue
-        t = WORD.sub("ksn", s)
+        # `ksnl-keep` を含む行 (E9049 など旧拡張子そのものを扱う処理系の行) は書き換えない。
+        t = "".join(l if "ksnl-keep" in l else WORD.sub("ksn", l) for l in s.splitlines(keepends=True))
         if t != s:
             open(f, "w", encoding="utf-8", newline="").write(t)
     if phase == "all":
