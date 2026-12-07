@@ -644,7 +644,7 @@ exact = { git = "https://example.org/exact.git", version = "=1.2.3" }
 registry_pkg = { registry = "https://example.org/kasane-registry.git", version = ">=1.0.0, <2.0.0" }
 ```
 
-- `kasane.toml` に書ける表は `package`・`unsafe`・`native`・`trusted`・`dependencies` だけで、他の表と未知のキーはE9007。節の順は `package, unsafe, native, trusted, dependencies` が正規形（`ksn fmt` / E0020。`kasane.toml` と `kasane.lock` も `.ksnl` と同じく `ksn check` が正規形と比べる）。
+- `kasane.toml` に書ける表は `package`・`unsafe`・`native`・`trusted`・`allow`・`scope`・`dependencies` だけで、他の表と未知のキーはE9007。節の順は `package, unsafe, native, trusted, allow, scope, dependencies` が正規形（`[scope.<依存>]` は `[scope]` の後。`[allow]`・`[scope]` のキーは名前の順で、点を含む名前は引用符で囲む）（`ksn fmt` / E0020。`kasane.toml` と `kasane.lock` も `.ksnl` と同じく `ksn check` が正規形と比べる）。
 - `[package]` の `name` は最上位モジュール名と一致させる（3.6）。`[a-z][a-z0-9_]*` で（違反はE9003）、予約語（3.7）と予約の名前 `core`・`alloc`・`std`・`ksn` は不可（E9004）。`version` は `MAJOR.MINOR.PATCH`（0 以外の先頭 0、pre-release、build metadata は不可。違反はE9005）。`edition` は整数（違反はE9006）。`entry` は実行可能パッケージのみに書く文字列で（文字列でなければE9007）、省略するとライブラリ。
 - `[unsafe]` は省略でき、`modules`（モジュール名の配列）で `unsafe`・`extern`・生ポインタの使用を許すモジュールを列挙する（3.5）。各要素は `[a-z][a-z0-9_]*` を `.` でつないだモジュール名で、自パッケージのモジュール（最上位成分がパッケージ名）でなければならない（形の誤りはE9012）。依存が自分の `[unsafe] modules` に挙げたモジュールは、根の `[trusted]` が認めたとき（または枠が覆うとき）だけ効く（8.1.1、8.1.3）。存在しない入口（`ksn run`）はE9030、未知のキーはE9007。
 - `[native]` を持つパッケージ（依存を含む）は `[unsafe]` に `native = true` を書いて明示する（無ければE9024。C のライブラリは起動時にコードを実行できる）。依存の `[native]` は、さらに根の `[trusted]` の `native` の承認が要る（8.1.1）。`ksn unsafe` は `[native]` の全ライブラリを列挙する。`[native] static` のアーカイブは `hash` の対象（差し替えはE9022）。
@@ -773,6 +773,31 @@ kasane-registry.git/
 - 有効にした直後で記録が無ければ、人が今の `kasane.lock` と `[trusted]` を見たうえで `sudo ksn approve --baseline` を打ち、今の状態を記録する。
 - 記録とその置き場が root の持ち物でない、または group か other が書ける記録は、無いものとして警告を出す。
 - 前提は 8.1.3 と同じ（AI のアカウントに sudo が無い、`sudo` で走らせる ksn の実行体が root の持ち物、WSL では破れる）。承認の記録はリポジトリと一緒に動かないので、機械ごと・CI ごとに承認する。
+
+#### 8.1.5 `[allow]` と `[scope]` (要承認の葉の上限と範囲)
+
+根の `kasane.toml` だけに効く（依存の `kasane.toml` の `[allow]`・`[scope]` は形だけ確かめる）。
+
+```toml
+[allow]
+app = ["env.args", "io.console.out", "io.fs.read", "io.fs.write"]
+dep_a = ["io.fs"]
+
+[scope]
+"io.fs.read" = ["./data", "/usr/share/fonts"]
+"io.fs.write" = ["./out"]
+"env.vars" = ["HOME", { prefix = "MYAPP_" }]
+
+[scope.dep_a]
+"io.fs.read" = ["/usr/share/fonts"]
+```
+
+- `[allow]` のキーは依存名か自パッケージ（とそのモジュール）の名前で、値は要承認の 13 葉（5.1 の「要承認の葉」）か、その親の略記（`io`・`io.fs`・`io.net`・`io.console`・`io.clipboard`・`process`・`env`）の配列。親は要承認の子の葉だけに展開して読む。性質の 9 葉と子が性質の葉だけの親（`time`）はE9047（`ksn fix` が消す）、知らない名前もE9047（近い葉を候補に出す。直さない）。キーが依存でも自パッケージの名前でもなければE9012。
+- `[scope]` のキーは範囲を付ける 6 葉（`io.fs.read`・`io.fs.write`・`io.net.connect`・`io.net.listen`・`process.spawn`・`env.vars`）で、値は範囲の配列。字面は 1 つの関数で正規形にして比べる。パスはパッケージの根からの相対（`./data`）か絶対パスで、`.`・`..`・重なった `/` を成分単位で畳む（symlink は辿らない。`./data` は `./data/x` を含み `./database` を含まない）。宛先は `host:port`・`IP:port`・`CIDR:port`（ポートは数か `a-b`）で、名前は小文字にして末尾の `.` を除き、IPv4 を写した IPv6（`::ffff:10.0.0.1`）は IPv4 に戻し、IPv4 互換の形（`::10.0.0.1`）は拒む。待ち受けは IP の字面だけで（`:0` は OS が選ぶ空きポート）、名前と CIDR は書けない。コマンドは名前か絶対パス。環境変数は名前か `{ prefix = "…" }`（`{ prefix = "" }` はすべて）。glob は無い。読めない字面と 6 葉以外のキーはE9012。
+- 範囲を付ける葉を `[allow]` のどの行かで許したのに `[scope]` に同じキーが無ければE9046（キーが無いことを「全部」とも「何も無し」とも読まない。全部を許すときは `"/"`・`"0.0.0.0/0:1-65535"` と `"::/0:1-65535"`・`{ prefix = "" }` と明示で書く。`"/"` も /proc・/sys・/dev を含まず、check は注意を `note:` で出す）。文面は、根の本体の取得点の呼び出しに書いた文字列のリテラルを候補として示す。
+- `[scope.<依存>]` は書式だけを受け、check が `note:` で「依存ごとの範囲は段 5 の後に強制する。今は全体の和で照合する」と知らせる。依存の範囲が根の `[scope]` の外ならE9046。依存でない名前はE9012。
+- 根に自分の行が無いときは、根の上限は無く範囲も求めない（今と同じ）。
+- 範囲の実行時の照合（範囲の外の取得を `Err` にする）はまだ無い（段 2 の直後）。
 
 ### 8.2 標準ライブラリの最小構成
 

@@ -581,9 +581,11 @@ pub fn validate_manifest(m: &toml::Value) -> Vec<(String, String)> {
             }
         }
     }
+    // L2: `[allow]`・`[scope]` の形 (葉の意味と上限は根の検査 allow_scope::check)。
+    crate::allow_scope::validate(m, &mut errs);
     if let Some(t) = m.as_table() {
         for k in t.keys() {
-            if !["package", "dependencies", "unsafe", "native", "trusted"].contains(&k.as_str()) {
+            if !["package", "dependencies", "unsafe", "native", "trusted", "allow", "scope"].contains(&k.as_str()) {
                 errs.push(e("E9007", format!("unknown table {}", k)));
             }
         }

@@ -110,6 +110,22 @@ fn bare_key(t: &str) -> Option<&str> {
     (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(k)
 }
 
+/// 行頭の引用符付きのキー (`"io.fs.read" = ...` の `io.fs.read`。`[allow]`・`[scope]` の点つきの名前)。
+fn quoted_key(t: &str) -> Option<&str> {
+    let rest = t.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    rest[end + 1..].trim_start().starts_with('=').then(|| &rest[..end])
+}
+
+/// 正規形のキー: 裸で書けるもの (`[A-Za-z0-9_-]`) は裸、ほか (点つきの名前) は引用符で囲む。
+fn emit_key(k: &str) -> String {
+    if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        k.to_string()
+    } else {
+        canon_str(k)
+    }
+}
+
 /// 行の内容の後のコメント (`# ...`)。文字列の中の `#` は数えない。
 fn trailing_comment(t: &str) -> Option<&str> {
     let (mut in_str, mut esc) = (false, false);
@@ -156,10 +172,10 @@ fn finish(lines: Vec<String>) -> String {
 /// コメントの割り当て。既知のキーの行だけを拾い、ほかの行のコメントは次のキー (または末尾) に回す。
 fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
     let keys_of = |t: &str| -> HashSet<&str> { v.get(t).and_then(|d| d.as_table()).map(|t| t.keys().map(|k| k.as_str()).collect()).unwrap_or_default() };
-    let (deps, trusted) = (keys_of("dependencies"), keys_of("trusted"));
+    let (deps, trusted, allow) = (keys_of("dependencies"), keys_of("trusted"), keys_of("allow"));
     let mut a: Anchors = HashMap::new();
     let mut pending: Vec<String> = vec![];
-    let mut section = "";
+    let mut section = String::new();
     for line in raw.split('\n') {
         let t = line.trim();
         if t.is_empty() {
@@ -171,19 +187,23 @@ fn anchors_manifest(v: &Value, raw: &str) -> Anchors {
         }
         if t.starts_with('[') {
             let name = t.trim_matches(|c| c == '[' || c == ']').trim();
-            if matches!(name, "package" | "unsafe" | "native" | "trusted" | "dependencies") {
+            // L2: `[scope.<依存>]` の節は `scope.<依存>` (引用符は外す)。
+            let name = name.replace('"', "");
+            if matches!(name.as_str(), "package" | "unsafe" | "native" | "trusted" | "allow" | "scope" | "dependencies") || name.starts_with("scope.") {
                 section = name;
-                flush(&mut a, &mut pending, name);
+                flush(&mut a, &mut pending, &section);
             }
             continue;
         }
-        if let Some(k) = bare_key(t) {
-            let known = match section {
+        if let Some(k) = bare_key(t).or_else(|| quoted_key(t)) {
+            let known = match section.as_str() {
                 "package" => matches!(k, "name" | "version" | "edition" | "entry"),
                 "unsafe" => matches!(k, "modules" | "native"),
                 "native" => matches!(k, "static" | "dynamic" | "search"),
                 "dependencies" => deps.contains(k),
                 "trusted" => trusted.contains(k),
+                "allow" => allow.contains(k),
+                s if s == "scope" || s.starts_with("scope.") => true,
                 _ => false,
             };
             if known {
@@ -236,7 +256,7 @@ fn emit_manifest(v: &Value, a: &Anchors) -> String {
             }
         }
     }
-    // 節の順は package, unsafe, native, trusted, dependencies。
+    // 節の順は package, unsafe, native, trusted, allow, scope, dependencies (L2)。
     if let Some(d) = v.get("trusted").and_then(|x| x.as_table()) {
         blank(&mut lines);
         put(&mut lines, a, "trusted");
@@ -244,6 +264,36 @@ fn emit_manifest(v: &Value, a: &Anchors) -> String {
         for (dn, dv) in d {
             put(&mut lines, a, &format!("trusted.{}", dn));
             lines.push(format!("{} = {}", dn, emit_inline_table(dv)));
+        }
+    }
+    // L2: `[allow]` (名前 → 葉の配列)・`[scope]` (葉 → 範囲の配列) と `[scope.<依存>]`。キーの順は名前順 (toml の表の順)。
+    if let Some(d) = v.get("allow").and_then(|x| x.as_table()) {
+        blank(&mut lines);
+        put(&mut lines, a, "allow");
+        lines.push("[allow]".into());
+        for (k, val) in d {
+            put(&mut lines, a, &format!("allow.{}", k));
+            lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+        }
+    }
+    if let Some(d) = v.get("scope").and_then(|x| x.as_table()) {
+        if d.values().any(|x| !x.is_table()) || d.is_empty() {
+            blank(&mut lines);
+            put(&mut lines, a, "scope");
+            lines.push("[scope]".into());
+            for (k, val) in d.iter().filter(|(_, x)| !x.is_table()) {
+                put(&mut lines, a, &format!("scope.{}", k));
+                lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+            }
+        }
+        for (dn, dt) in d.iter().filter_map(|(k, x)| Some((k, x.as_table()?))) {
+            blank(&mut lines);
+            put(&mut lines, a, &format!("scope.{}", dn));
+            lines.push(format!("[scope.{}]", emit_key(dn)));
+            for (k, val) in dt {
+                put(&mut lines, a, &format!("scope.{}.{}", dn, k));
+                lines.push(format!("{} = {}", emit_key(k), emit_any(val)));
+            }
         }
     }
     if let Some(d) = v.get("dependencies").and_then(|x| x.as_table()) {
@@ -766,6 +816,23 @@ mod tests {
         }
         let m: Value = format!("trusted = 1\n{}", TOML).parse().unwrap();
         assert!(crate::project::validate_manifest(&m).iter().any(|(c, _)| c == "E9012"));
+    }
+
+    /// L2: `[allow]`・`[scope]` の正規形 (節の順は trusted の後・dependencies の前、点つきのキーは引用符、`[scope.<依存>]` は
+    /// `[scope]` の後) と不動点。読めない範囲の字面は E9012 で整形しない。
+    #[test]
+    fn allow_and_scope_are_canonical() {
+        let head = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\n";
+        let raw = format!("{}\n[dependencies]\nd = {{ path = \"../d\" }}\n\n[scope.d]\n\"env.vars\" = [{{ prefix = \"D_\" }}]\n\n[scope]\n\"env.vars\" = [\"HOME\", {{ prefix = \"\" }}]\n\n[allow]\n\"t.sys\" = [\"process.spawn\"]\nd = [\"env\"]\n", head);
+        let want = format!("{}\n[allow]\nd = [\"env\"]\n\"t.sys\" = [\"process.spawn\"]\n\n[scope]\n\"env.vars\" = [\"HOME\", {{ prefix = \"\" }}]\n\n[scope.d]\n\"env.vars\" = [{{ prefix = \"D_\" }}]\n\n[dependencies]\nd = {{ path = \"../d\" }}\n", head);
+        assert_eq!(analyze(Kind::Manifest, &raw).canon.as_deref(), Some(want.as_str()));
+        let an = analyze(Kind::Manifest, &want);
+        assert!(an.findings.is_empty(), "{:?}", an.findings.iter().map(|f| &f.msg).collect::<Vec<_>>());
+        for bad in ["[scope]\n\"io.fs.read\" = [\"a\\\\b\"]\n", "[scope]\n\"rand\" = [\"x\"]\n", "[allow]\nd = \"io\"\n", "[scope]\n\"env.vars\" = [{ name = \"X\" }]\n"] {
+            let m: Value = format!("{}\n{}", head, bad).parse().unwrap();
+            assert!(crate::project::validate_manifest(&m).iter().any(|(c, _)| c == "E9012"), "{}", bad);
+            assert!(analyze(Kind::Manifest, &format!("{}\n{}", head, bad)).canon.is_none());
+        }
     }
 
     /// `[native]` の正規形: 節の順は `package, unsafe, native, dependencies`、キーの順は `static, dynamic, search`。

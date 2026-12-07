@@ -1,0 +1,149 @@
+//! 段 2b の L2・L3・L9 (設計_エフェクトの細分化.md 4 章・6.3、docs/plan/実装計画.d/stage2-steps.md の 2 章):
+//! 根の kasane.toml の `[allow]` (要承認の葉の上限) と `[scope]` (範囲を付ける 6 葉の範囲)。依存は path だけ。
+
+#[path = "common/first.rs"]
+mod first;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+struct Fx {
+    dir: PathBuf,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        scratch::remove(&self.dir);
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn all(o: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).replace("\r\n", "\n")
+}
+
+const HEAD: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n";
+const DEPS: &str = "\n[dependencies]\npl = { path = \"../pl\" }\n";
+/// 依存 `pl`: 要承認の葉を使わない関数と、ファイルを読む関数 (io.fs.read) を持つ。
+const PL: &str = "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n\nfn pl.peek() -> bool uses [io.fs.read] panics never pub\n    std.fs.exists(\"/etc/hostname\")\nend pl.peek\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+
+impl Fx {
+    /// 根 `app` (manifest の `[package]` の後に `mid` を挟む) と path の依存 `pl`。lock は `ksn update` で書く。
+    fn new(name: &str, mid: &str) -> Fx {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("ksn_allow_{}_{}_{}", std::process::id(), name, n));
+        let _ = fs::remove_dir_all(&dir);
+        let f = Fx { dir };
+        write(&f.dir.join("pl/kasane.toml"), "[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
+        write(&f.dir.join("pl/src/pl.ksnl"), PL);
+        f.set_manifest(mid);
+        write(&f.app().join("kasane.lock"), "version = 1\n");
+        write(&f.app().join("src/app.ksnl"), APP);
+        let o = first::update(&|a: &[&str]| f.ksn(a));
+        assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
+        f
+    }
+    fn app(&self) -> PathBuf {
+        self.dir.join("app")
+    }
+    fn set_manifest(&self, mid: &str) {
+        write(&self.app().join("kasane.toml"), &format!("{}{}{}", HEAD, mid, DEPS));
+    }
+    fn manifest(&self) -> String {
+        fs::read_to_string(self.app().join("kasane.toml")).unwrap()
+    }
+    fn ksn(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(self.app()).env("KSN_CACHE_DIR", self.dir.join("cache")).output().expect("spawn ksn")
+    }
+}
+
+/// 正規形の不動点と節の順 (package・unsafe・native・trusted・allow・scope・dependencies)。キーは名前順、点つきの名前は引用符。
+#[test]
+fn canonical_form_and_section_order() {
+    let f = Fx::new("canon", "");
+    let raw = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\npl = { path = \"../pl\" }\n\n[scope.pl]\n\"io.fs.read\" = [\"/etc\"]\n\n[scope]\n# 読むのは /etc だけ\n\"io.fs.read\" = [\"/etc\"]\n\n[allow]\npl = [\"io.fs.read\"]\napp = [\"io.console.out\"]\n";
+    write(&f.app().join("kasane.toml"), raw);
+    assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
+    let want = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\napp = [\"io.console.out\"]\npl = [\"io.fs.read\"]\n\n[scope]\n# 読むのは /etc だけ\n\"io.fs.read\" = [\"/etc\"]\n\n[scope.pl]\n\"io.fs.read\" = [\"/etc\"]\n\n[dependencies]\npl = { path = \"../pl\" }\n";
+    assert_eq!(f.manifest(), want);
+    // 不動点: もう一度 fmt しても同じ。check は通り、`[scope.<依存>]` は知らせるだけ。
+    assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
+    assert_eq!(f.manifest(), want);
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("note: [scope.pl] is read but not enforced per dependency until after stage 5"), "{}", all(&o));
+}
+
+/// 親の略記は要承認の子に展開して読む (`io.fs` → io.fs.read・io.fs.write) ので、範囲のキーは両方要る。
+#[test]
+fn parent_abbreviation_expands_to_approval_leaves() {
+    let f = Fx::new("parent", "\n[allow]\npl = [\"io.fs\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n");
+    let o = f.ksn(&["check", "--json"]);
+    let s = all(&o);
+    assert!(s.contains("E9046") && s.contains("io.fs.write") && !s.contains("io.fs.read, but"), "{}", s);
+    f.set_manifest("\n[allow]\npl = [\"io.fs\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n\"io.fs.write\" = [\"./out\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}
+
+/// E9046: 範囲を付ける葉を許したのに `[scope]` に同じキーが無い。文面は取得点のリテラルを候補に出す。
+#[test]
+fn missing_scope_key_is_e9046_with_candidates() {
+    let f = Fx::new("e9046", "\n[allow]\npl = [\"io.fs.read\"]\n");
+    let o = f.ksn(&["check"]);
+    let s = all(&o);
+    assert_eq!(o.status.code(), Some(1), "{}", s);
+    assert!(s.contains("E9046") && s.contains("[scope] has no \"io.fs.read\" key"), "{}", s);
+    // 根の本体の std.fs の呼び出しのリテラルが候補に出る。
+    write(&f.app().join("src/app.ksnl"), &APP.replace("    std.io.print_line(\"ok\")\n", "    std.io.print_line(\"ok\")\n    core.mem.drop(std.fs.exists(\"data/in.txt\"))\n").replace("[io.console.out]", "[io.console.out, io.fs.read]"));
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("Literals in the source that may belong there: \"data/in.txt\""), "{}", s);
+    // 依存の範囲が根の範囲の外なら止める。
+    f.set_manifest("\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"./data\"]\n\n[scope.pl]\n\"io.fs.read\" = [\"./database\"]\n");
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9046") && s.contains("./database is outside the root [scope]"), "{}", s);
+}
+
+/// E9047: 性質の葉は `ksn fix` が消す。知らない名前は候補を出すだけで直さない。
+#[test]
+fn property_and_unknown_leaves_are_e9047() {
+    let f = Fx::new("e9047", "\n[allow]\npl = [\"state\", \"io.console.out\", \"time\"]\n");
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9047") && s.contains("`state` is a property leaf"), "{}", s);
+    assert!(s.contains("`time` has only property leaves"), "{}", s);
+    let o = f.ksn(&["fix"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(f.manifest().contains("pl = [\"io.console.out\"]\n"), "{}", f.manifest());
+    f.set_manifest("\n[allow]\npl = [\"io.fs.raed\"]\n");
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9047") && s.contains("did you mean io.fs.read"), "{}", s);
+    let _ = f.ksn(&["fix"]);
+    assert!(f.manifest().contains("io.fs.raed"), "an unknown leaf is not fixed: {}", f.manifest());
+}
+
+/// 範囲の字面: 読めない字面は E9012 (理由つき)、キーにならない葉も E9012。`"/"` は注意を出す。
+#[test]
+fn scope_literals_are_checked() {
+    let f = Fx::new("lit", "");
+    f.set_manifest("\n[scope]\n\"io.net.listen\" = [\"localhost:8080\"]\n");
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9012") && s.contains("io.net.listen takes an IP literal"), "{}", s);
+    f.set_manifest("\n[scope]\n\"io.console.out\" = [\"x\"]\n");
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9012") && s.contains("`io.console.out` takes no scope"), "{}", s);
+    f.set_manifest("\n[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"\" }]\n\"io.fs.read\" = [\"/\"]\n\"io.net.connect\" = [\"::ffff:10.0.0.1:5432\", \"Example.COM.:443\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("note: [scope] \"io.fs.read\" = [\"/\"] covers every file of this user"), "{}", all(&o));
+}

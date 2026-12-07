@@ -26,6 +26,10 @@ Windows 版の `ksn.exe` の VM は、`extern` の呼び出しとコールバッ
 
 ベンチの FFI の課題 `ffi_tags` の雛形 (`bench/tasks/ffi_tags/fixture/`) の `[trusted]` と `kasane.lock` は、利用者の承認 (Q7) により AI が `ksn lock --accept` で書いたものです。G4 が有効な機械 (`/etc/ksn/policy.toml` の `approvals = "root"`) では人の承認の記録が無いので、この課題は check で止まります。
 
+## `[allow]` と `[scope]`
+
+根の `kasane.toml` の `[scope]` (範囲を付ける 6 葉の範囲) は、書式と正規形と、`[allow]` で許した範囲の葉にキーがあること (E9046) までを確かめます。範囲の外の取得を実行時に `Err` にする照合はまだありません (段 2 の直後)。依存ごとの範囲 `[scope.<依存>]` は書式だけを受けて予約し、check が `note:` で知らせます (段 5 の後まで、範囲は依存を区別せずプログラム全体の和です)。根が自分の行を `[allow]` に書かないときは、根の上限は無く範囲も求めません (Q18)。
+
 ## S4 の検査器移行
 
 S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST から行う作業）は統合済みです（コミット `97178d39`）。`KSN_CHECKER` の既定は `s4`（新しい検査 TAST）。`KSN_CHECKER=old|new|shadow` は 1 リリースだけ受け付けますが、同じ検査器が走り非推奨の旨を出力します。旧い検査器は取り外されました。

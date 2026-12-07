@@ -57,6 +57,7 @@ mod bindgen_c;
 mod grammar;
 mod lint;
 mod lockapi;
+mod allow_scope;
 mod lsp;
 mod policy;
 mod approvals;

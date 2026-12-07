@@ -369,6 +369,10 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
     for m in crate::approvals::check(pkg, deps, &old_lock(&pkg.root)) {
         rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
     }
+    // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
+    for d in crate::allow_scope::check(pkg, deps) {
+        rep.add(d.code, &d.msg, Some(&d.file), d.line, 1, true);
+    }
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
     for (label, kind) in [("kasane.toml", crate::tomlstrict::Kind::Manifest), ("kasane.lock", crate::tomlstrict::Kind::Lock)] {
         let Some(t) = crate::project::read_text(&norm(&pkg.root.join(label))) else { continue };
@@ -2046,12 +2050,16 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     // EF11: 関数単位の全権の印 (段 2a の EF4 で既定にした。前は影 `KSN_2A=shadow` でだけ出していた)。
     let fn_power = true;
     let mut fn_notes = vec![];
+    let mut scope_notes = vec![];
     if fn_power {
         crate::leaves_v2::graph_begin();
     }
     match find_root().and_then(|r| {
         full_check(&r, &mut rep, false).map(|(l, prog, user)| {
             marks = crate::unsafe_report::summary(&crate::unsafe_report::full_power(&l.pkg, &l.deps), json);
+            if !json {
+                scope_notes = crate::allow_scope::notes(&l.pkg);
+            }
             approvals = crate::policy::approvals(&l.pkg, &l.deps, json);
             g4_off = crate::approvals::off_note(&l.pkg).filter(|_| !json);
             crate::vm::tick("full_check_end");
@@ -2090,7 +2098,7 @@ fn cmd_check_opts(json: bool, native: bool, allow: bool) -> i32 {
     if let Some(s) = marks {
         println!("{}", s);
     }
-    for s in &fn_notes {
+    for s in fn_notes.iter().chain(&scope_notes) {
         println!("{}", s);
     }
     // 承認が人 (`[trusted]`) か枠 (G3、と枠の hash) か。枠が承認したときだけ出す。

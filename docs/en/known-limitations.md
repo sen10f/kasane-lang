@@ -26,6 +26,10 @@ The gate of `ksn lock --accept` (a first dependency, E9060, E9063 and a new full
 
 The `[trusted]` table and `kasane.lock` of the template of the benchmark FFI task `ffi_tags` (`bench/tasks/ffi_tags/fixture/`) were written by an AI with `ksn lock --accept`, as the user approved (Q7). On a machine with G4 on (`approvals = "root"` in `/etc/ksn/policy.toml`) there is no record of a person's approval, so this task stops at check.
 
+## `[allow]` and `[scope]`
+
+For the `[scope]` of the root `kasane.toml` (the scopes of the six leaves that take one), ksn checks the form, the normal form, and that every scoped leaf allowed in `[allow]` has its key (E9046). Nothing yet turns an acquisition outside the scope into an `Err` at run time (that comes right after stage 2). A per-dependency scope `[scope.<dependency>]` is only read and reserved, and check says so in a `note:` line (until after stage 5 a scope does not tell dependencies apart; it is the union for the whole program). When the root writes no row of its own in `[allow]`, the root has no bound and needs no scope (Q18).
+
 ## S4 checker migration
 
 S4 (the work of moving the checker onto the TAST (typed AST) and lowering to KIR from the TAST) has been integrated (commit `97178d39`). The default of `KSN_CHECKER` is `s4` (the new TAST-based checks). `KSN_CHECKER=old|new|shadow` is accepted for one more release, but the same checker runs and a deprecation notice is printed. The old checker has been removed.

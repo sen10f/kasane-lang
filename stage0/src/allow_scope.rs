@@ -1,0 +1,629 @@
+//! 段 2b の L2 (docs/plan/実装計画.d/stage2-steps.md の 2 章、設計_エフェクトの細分化.md 4 章・6.3 の (a)):
+//! 根の kasane.toml の `[allow]` (依存・モジュールごとの要承認の葉の上限) と `[scope]` (範囲を付ける 6 葉の範囲)。
+//! 効くのは根の manifest だけ (依存の kasane.toml の `[allow]`・`[scope]` は形だけ確かめる)。
+//! 範囲の字面の正規形はこの 1 か所の関数 (`norm_item`) で作り、lock と後の証明書が同じ形を使う (細分化 11 章の 20)。
+//! 範囲の実行時の照合は段 2 の直後 (R1〜R5) で、ここでは書式・正規形・上限と範囲の有無の検査だけを行う。
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use toml::Value;
+
+use crate::effects::{self, Kind};
+use crate::project::Package;
+
+/// 範囲の 1 項目の正規形。`Prefix` は env.vars の `{ prefix = "…" }` だけ。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Item {
+    Lit(String),
+    Prefix(String),
+}
+
+impl Item {
+    /// lock に写す値 (文字列か `{ prefix = "…" }`)。
+    pub fn to_value(&self) -> Value {
+        match self {
+            Item::Lit(s) => Value::String(s.clone()),
+            Item::Prefix(p) => {
+                let mut t = toml::map::Map::new();
+                t.insert("prefix".into(), Value::String(p.clone()));
+                Value::Table(t)
+            }
+        }
+    }
+    /// 人に見せる形。
+    pub fn show(&self) -> String {
+        match self {
+            Item::Lit(s) => s.clone(),
+            Item::Prefix(p) => format!("{{ prefix = {:?} }}", p),
+        }
+    }
+}
+
+/// 葉 → 正規形の範囲 (葉の名前の順、項目は書いた順で重複を除く)。
+pub type Scope = BTreeMap<String, Vec<Item>>;
+
+/// 範囲を付ける葉 (細分化 4.1 の 6 葉。effects.rs の表の `scoped`)。
+pub fn scoped_leaves() -> Vec<&'static str> {
+    effects::TABLE.iter().filter(|r| r.scoped).map(|r| r.name).collect()
+}
+
+fn is_name(s: &str) -> bool {
+    let mut cs = s.chars();
+    matches!(cs.next(), Some(c) if c.is_ascii_lowercase()) && cs.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn is_module_name(s: &str) -> bool {
+    !s.is_empty() && s.split('.').all(is_name)
+}
+
+/// パスの字面の正規形 (細分化 4.2)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない)。
+/// 絶対パスは `/` から、相対パスはパッケージの根 (kasane.toml のある場所) から: `./a/b`、根そのものは `.`、根より上は `../a`。
+fn norm_path(s: &str) -> Result<String, String> {
+    if s.is_empty() {
+        return Err("a path must not be empty (write \".\" for the package root or \"/\" for the whole file system)".into());
+    }
+    if s.contains('\\') {
+        return Err(format!("`{}`: use `/` as the path separator", s));
+    }
+    if s.contains('\0') {
+        return Err("a path must not contain NUL".into());
+    }
+    if s.starts_with('~') {
+        return Err(format!("`{}`: `~` is not expanded; write an absolute path or a path from the package root", s));
+    }
+    let abs = s.starts_with('/');
+    let mut comps: Vec<&str> = vec![];
+    let mut up = 0usize;
+    for c in s.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                if comps.pop().is_none() && !abs {
+                    up += 1;
+                }
+            }
+            c => comps.push(c),
+        }
+    }
+    Ok(if abs {
+        format!("/{}", comps.join("/"))
+    } else if up > 0 {
+        let mut v: Vec<&str> = vec![".."; up];
+        v.extend(comps);
+        v.join("/")
+    } else if comps.is_empty() {
+        ".".into()
+    } else {
+        format!("./{}", comps.join("/"))
+    })
+}
+
+/// 成分の並び (正規形のパスから)。`/` は空、`.` は空。
+fn path_comps(p: &str) -> (bool, Vec<&str>) {
+    let abs = p.starts_with('/');
+    (abs, p.split('/').filter(|c| !c.is_empty() && *c != ".").collect())
+}
+
+/// ポートの字面 (`N` か `a-b`)。正規形は `N` (a == b のときも) か `a-b`。
+fn norm_port(s: &str, zero_ok: bool) -> Result<(u16, u16), String> {
+    let num = |x: &str| -> Result<u16, String> {
+        if x.is_empty() || !x.bytes().all(|b| b.is_ascii_digit()) || (x.len() > 1 && x.starts_with('0')) {
+            return Err(format!("`{}` is not a port number", x));
+        }
+        x.parse::<u16>().map_err(|_| format!("`{}` is not a port number (0 to 65535)", x))
+    };
+    let (a, b) = match s.split_once('-') {
+        Some((a, b)) => (num(a)?, num(b)?),
+        None => {
+            let n = num(s)?;
+            (n, n)
+        }
+    };
+    if a > b {
+        return Err(format!("port range `{}` runs backwards", s));
+    }
+    if (a == 0 || b == 0) && !(zero_ok && a == 0 && b == 0) {
+        return Err(if zero_ok { "port 0 (\"the OS picks a free port\") is written alone, not in a range".into() } else { "port 0 is only for io.net.listen (\"the OS picks a free port\")".to_string() });
+    }
+    Ok((a, b))
+}
+
+fn show_port((a, b): (u16, u16)) -> String {
+    if a == b {
+        a.to_string()
+    } else {
+        format!("{}-{}", a, b)
+    }
+}
+
+/// IP の正規形: IPv4 を写した IPv6 (`::ffff:10.0.0.1`) は IPv4 に戻し、IPv4 互換 (`::10.0.0.1`) は古い移行の形として拒む。
+fn norm_ip(ip: IpAddr) -> Result<IpAddr, String> {
+    match ip {
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return Ok(IpAddr::V4(v4));
+            }
+            let s = v6.segments();
+            if s[..6].iter().all(|x| *x == 0) && !(s[6] == 0 && s[7] <= 1) {
+                return Err(format!("`{}` is an IPv4-compatible IPv6 address (a deprecated form); write the IPv4 address", v6));
+            }
+            Ok(ip)
+        }
+        v4 => Ok(v4),
+    }
+}
+
+/// `host:port`・`IP:port`・`CIDR:port` の正規形。名前は小文字にして末尾の `.` を除く。IPv6 は `[..]` で囲んでも囲まなくてもよい
+/// (正規形は囲まない。ポートは最後の `:` の後)。`listen` は IP の字面だけ (名前と CIDR は書けない)。
+fn norm_hostport(s: &str, listen: bool) -> Result<String, String> {
+    let (addr, port) = s.rsplit_once(':').ok_or_else(|| format!("`{}` needs a port (`host:port`)", s))?;
+    let port = show_port(norm_port(port, listen)?);
+    let addr = addr.strip_prefix('[').and_then(|a| a.strip_suffix(']')).unwrap_or(addr);
+    if addr.is_empty() {
+        return Err(format!("`{}` needs an address before the port", s));
+    }
+    if let Some((ip, len)) = addr.split_once('/') {
+        if listen {
+            return Err(format!("`{}`: io.net.listen takes the exact address to bind, not a CIDR", s));
+        }
+        let ip: IpAddr = ip.parse().map_err(|_| format!("`{}`: `{}` is not an IP address", s, ip))?;
+        if len.is_empty() || !len.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("`{}`: `{}` is not a prefix length", s, len));
+        }
+        let len: u32 = len.parse().map_err(|_| format!("`{}`: bad prefix length", s))?;
+        let (ip, len) = match ip {
+            IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some() && len >= 96 => (IpAddr::V4(v6.to_ipv4_mapped().unwrap()), len - 96),
+            IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some() => return Err(format!("`{}`: an IPv4-mapped prefix shorter than 96 bits", s)),
+            ip => (norm_ip(ip)?, len),
+        };
+        let net = match ip {
+            IpAddr::V4(v4) if len <= 32 => IpAddr::V4(Ipv4Addr::from(u32::from(v4) & if len == 0 { 0 } else { u32::MAX << (32 - len) })),
+            IpAddr::V6(v6) if len <= 128 => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & if len == 0 { 0 } else { u128::MAX << (128 - len) })),
+            _ => return Err(format!("`{}`: prefix length {} is too long", s, len)),
+        };
+        return Ok(format!("{}/{}:{}", net, len, port));
+    }
+    if let Ok(ip) = addr.parse::<IpAddr>() {
+        return Ok(format!("{}:{}", norm_ip(ip)?, port));
+    }
+    if listen {
+        return Err(format!("`{}`: io.net.listen takes an IP literal (a name would need a lookup); write 127.0.0.1, 0.0.0.0, ::1 or ::", s));
+    }
+    let name = addr.to_ascii_lowercase();
+    let name = name.strip_suffix('.').unwrap_or(&name);
+    if name.is_empty() || name.split('.').any(|l| l.is_empty() || l.starts_with('-') || l.ends_with('-') || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+        return Err(format!("`{}`: `{}` is not a host name, an IP address or a CIDR", s, addr));
+    }
+    Ok(format!("{}:{}", name, port))
+}
+
+/// 範囲の 1 項目の正規形 (細分化 4.2)。誤りは直し方を含む文面。
+pub fn norm_item(leaf: &str, v: &Value) -> Result<Item, String> {
+    if leaf == "env.vars" {
+        if let Some(t) = v.as_table() {
+            let p = match (t.len(), t.get("prefix").and_then(|p| p.as_str())) {
+                (1, Some(p)) => p,
+                _ => return Err("an env.vars table item is `{ prefix = \"MYAPP_\" }`".into()),
+            };
+            if p.contains('=') || p.contains('\0') {
+                return Err(format!("env.vars prefix {:?} must not contain `=` or NUL", p));
+            }
+            return Ok(Item::Prefix(p.to_string()));
+        }
+    }
+    let Some(s) = v.as_str() else {
+        return Err(if leaf == "env.vars" { "an env.vars item is a name or `{ prefix = \"MYAPP_\" }`".into() } else { format!("a {} item is a string", leaf) });
+    };
+    let lit = match leaf {
+        "io.fs.read" | "io.fs.write" => norm_path(s)?,
+        "io.net.connect" => norm_hostport(s, false)?,
+        "io.net.listen" => norm_hostport(s, true)?,
+        "process.spawn" => {
+            if s.starts_with('/') {
+                norm_path(s)?
+            } else if s.is_empty() || s.contains('/') || s.contains('\\') || s.contains('\0') {
+                return Err(format!("process.spawn item {:?} is a command name (no `/`) or an absolute path", s));
+            } else {
+                s.to_string()
+            }
+        }
+        "env.vars" => {
+            if s.is_empty() || s.contains('=') || s.contains('\0') {
+                return Err(format!("env.vars name {:?} must be non-empty without `=` or NUL (a prefix is `{{ prefix = \"…\" }}`)", s));
+            }
+            s.to_string()
+        }
+        _ => return Err(format!("`{}` takes no scope", leaf)),
+    };
+    Ok(Item::Lit(lit))
+}
+
+fn hostport_parts(s: &str) -> (&str, (u16, u16)) {
+    let (a, p) = s.rsplit_once(':').unwrap_or((s, "0"));
+    let port = match p.split_once('-') {
+        Some((x, y)) => (x.parse().unwrap_or(0), y.parse().unwrap_or(0)),
+        None => {
+            let n = p.parse().unwrap_or(0);
+            (n, n)
+        }
+    };
+    (a, port)
+}
+
+/// 正規形のアドレス `a` (IP・CIDR・名前) が `b` を含むか。
+fn addr_covers(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let net = |x: &str| -> Option<(IpAddr, u32)> {
+        match x.split_once('/') {
+            Some((ip, l)) => Some((ip.parse().ok()?, l.parse().ok()?)),
+            None => {
+                let ip: IpAddr = x.parse().ok()?;
+                Some((ip, if ip.is_ipv4() { 32 } else { 128 }))
+            }
+        }
+    };
+    let (Some((ai, al)), Some((bi, bl))) = (net(a), net(b)) else { return false };
+    if al > bl {
+        return false;
+    }
+    match (ai, bi) {
+        (IpAddr::V4(x), IpAddr::V4(y)) => al == 0 || (u32::from(x) ^ u32::from(y)) >> (32 - al) == 0,
+        (IpAddr::V6(x), IpAddr::V6(y)) => al == 0 || (u128::from(x) ^ u128::from(y)) >> (128 - al) == 0,
+        _ => false,
+    }
+}
+
+/// 正規形の `wide` が `narrow` を覆うか (範囲の拡大の門・依存の範囲が根の範囲の内側か)。
+pub fn covers(leaf: &str, wide: &Item, narrow: &Item) -> bool {
+    match (wide, narrow) {
+        (Item::Prefix(p), Item::Lit(n)) | (Item::Prefix(p), Item::Prefix(n)) => n.starts_with(p.as_str()),
+        (Item::Lit(_), Item::Prefix(_)) => false,
+        (Item::Lit(w), Item::Lit(n)) => match leaf {
+            "io.fs.read" | "io.fs.write" => {
+                let ((wa, wc), (na, nc)) = (path_comps(w), path_comps(n));
+                wa == na && nc.starts_with(&wc) && !(w.starts_with("..") ^ n.starts_with(".."))
+            }
+            "io.net.connect" | "io.net.listen" => {
+                let ((wa, wp), (na, np)) = (hostport_parts(w), hostport_parts(n));
+                addr_covers(wa, na) && wp.0 <= np.0 && np.1 <= wp.1
+            }
+            _ => w == n,
+        },
+    }
+}
+
+/// `narrow` のうち `wide` のどれにも覆われない項目。
+pub fn not_covered<'a>(leaf: &str, wide: &[Item], narrow: &'a [Item]) -> Vec<&'a Item> {
+    narrow.iter().filter(|n| !wide.iter().any(|w| covers(leaf, w, n))).collect()
+}
+
+/// `[allow]`・`[scope]` の形の検査 (validate_manifest から。値の型・キーの名前・範囲の字面)。葉の意味 (性質の葉・未知の葉・
+/// 範囲のキーの有無・上限) は根の検査 (`check`) が行の位置つきで出す。
+pub fn validate(m: &Value, errs: &mut Vec<(String, String)>) {
+    let e = |c: &str, s: String| (c.to_string(), s);
+    if let Some(a) = m.get("allow") {
+        match a.as_table() {
+            None => errs.push(e("E9012", "[allow] must be a table of dependency or module names to arrays of leaves".into())),
+            Some(t) => {
+                for (k, v) in t {
+                    if !is_module_name(k) {
+                        errs.push(e("E9012", format!("allow: `{}` must be a dependency name or a module name of this package", k)));
+                    }
+                    if !v.as_array().is_some_and(|a| a.iter().all(|x| x.is_str())) {
+                        errs.push(e("E9012", format!("allow.{} must be an array of leaf names such as [\"io.fs.read\"]", k)));
+                    }
+                }
+            }
+        }
+    }
+    let Some(s) = m.get("scope") else { return };
+    let Some(t) = s.as_table() else {
+        errs.push(e("E9012", "[scope] must be a table of leaves to arrays of scopes".into()));
+        return;
+    };
+    let leaves = scoped_leaves();
+    let leaf_table = |path: &str, t: &toml::map::Map<String, Value>, errs: &mut Vec<(String, String)>| {
+        for (k, v) in t {
+            if !leaves.contains(&k.as_str()) {
+                errs.push(e("E9012", format!("{}: `{}` takes no scope; the keys are {}", path, k, leaves.join(", "))));
+                continue;
+            }
+            let Some(arr) = v.as_array() else {
+                errs.push(e("E9012", format!("{}.\"{}\" must be an array", path, k)));
+                continue;
+            };
+            for it in arr {
+                if let Err(m) = norm_item(k, it) {
+                    errs.push(e("E9012", format!("{}.\"{}\": {}", path, k, m)));
+                }
+            }
+        }
+    };
+    for (k, v) in t {
+        match v {
+            Value::Table(dt) => {
+                if !is_name(k) {
+                    errs.push(e("E9012", format!("scope: `{}` must be a dependency name ([scope.<dependency>])", k)));
+                }
+                leaf_table(&format!("scope.{}", k), dt, errs);
+            }
+            _ => leaf_table("scope", &std::iter::once((k.clone(), v.clone())).collect(), errs),
+        }
+    }
+}
+
+/// 正規形の範囲 (`[scope]` の葉のキーか `[scope.<依存>]` の表)。読めない項目は落とす (validate が先に止める)。
+fn scope_from(t: &toml::map::Map<String, Value>) -> Scope {
+    let mut out = Scope::new();
+    for (k, v) in t {
+        let Some(arr) = v.as_array() else { continue };
+        let mut items: Vec<Item> = vec![];
+        for it in arr.iter().filter_map(|x| norm_item(k, x).ok()) {
+            if !items.contains(&it) {
+                items.push(it);
+            }
+        }
+        out.insert(k.clone(), items);
+    }
+    out
+}
+
+/// 根の `[scope]` (依存ごとの表を除く) の正規形。
+pub fn scope_of(m: &Value) -> Scope {
+    let t: toml::map::Map<String, Value> = m.get("scope").and_then(|s| s.as_table()).map(|t| t.iter().filter(|(_, v)| v.is_array()).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    scope_from(&t)
+}
+
+/// `[scope.<依存>]` の表 (書式だけ。強制は段 5 の後)。
+pub fn dep_scopes(m: &Value) -> BTreeMap<String, Scope> {
+    m.get("scope").and_then(|s| s.as_table()).map(|t| t.iter().filter_map(|(k, v)| Some((k.clone(), scope_from(v.as_table()?)))).collect()).unwrap_or_default()
+}
+
+/// `[allow]` の行 (キー → 書いた名前)。表が無ければ空。
+pub fn allow_rows(m: &Value) -> BTreeMap<String, Vec<String>> {
+    m.get("allow")
+        .and_then(|a| a.as_table())
+        .map(|t| t.iter().map(|(k, v)| (k.clone(), v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())).collect())
+        .unwrap_or_default()
+}
+
+/// 行の名前を要承認の葉に展開する (細分化 6.3 の展開表 (a))。返すのは (葉の和 (表の順), 親の略記 → 展開した葉)。
+/// 性質の葉・知らない名前・子に要承認の葉の無い親は落とす (`check` が E9047 で止める)。
+pub fn expand_row(row: &[String]) -> (Vec<&'static str>, BTreeMap<String, Vec<&'static str>>) {
+    let mut leaves: Vec<&'static str> = vec![];
+    let mut parents = BTreeMap::new();
+    for n in row {
+        let x = effects::expand_allow(n);
+        if effects::row(n).is_some_and(|r| r.v2 == effects::Role::Parent) && !x.is_empty() {
+            parents.insert(n.clone(), x.clone());
+        }
+        leaves.extend(x);
+    }
+    let order = effects::leaves(effects::EFFECT_TABLE_VERSION);
+    leaves.sort_by_key(|l| order.iter().position(|o| o == l));
+    leaves.dedup();
+    (leaves, parents)
+}
+
+/// 根の検査の診断 1 件 (kasane.toml の行か、根のソースの行)。
+pub struct Diag {
+    pub code: &'static str,
+    pub msg: String,
+    pub file: String,
+    pub line: usize,
+}
+
+/// kasane.toml の `[sec]` の節の中で `key` の行 (1 始まり。見つからなければ節の見出しか 1)。
+fn line_of(text: &str, sec: &str, key: &str) -> usize {
+    let mut cur = String::new();
+    let mut head = 1;
+    for (i, l) in text.lines().enumerate() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            cur = t.trim_matches(|c| c == '[' || c == ']').trim().replace('"', "");
+            if cur == sec {
+                head = i + 1;
+            }
+            continue;
+        }
+        if cur == sec {
+            if let Some((k, _)) = t.split_once('=') {
+                if k.trim().trim_matches('"') == key {
+                    return i + 1;
+                }
+            }
+        }
+    }
+    head
+}
+
+/// 範囲のキーが無いときの候補: 根のソースの、その葉の取得点の呼び出しに書いた文字列のリテラル (std.fs.open("data/x") など)。
+fn candidates(pkg: &Package, leaf: &str) -> Vec<String> {
+    let callees: &[&str] = match leaf {
+        "io.fs.read" | "io.fs.write" => &["fs."],
+        "io.net.connect" => &["connect"],
+        "io.net.listen" => &["listen", "bind"],
+        "process.spawn" => &["Command.new"],
+        "env.vars" => &["env.var"],
+        _ => &[],
+    };
+    let mut out: Vec<String> = vec![];
+    for s in pkg.sources.iter().filter(|s| !s.is_test) {
+        for l in &s.lines {
+            for c in callees {
+                let mut rest = l.as_str();
+                while let Some(i) = rest.find(c) {
+                    rest = &rest[i + c.len()..];
+                    let Some(q) = rest.find("(\"") else { break };
+                    if rest[..q].contains(' ') {
+                        continue;
+                    }
+                    let lit: String = rest[q + 2..].chars().take_while(|c| *c != '"').collect();
+                    if !lit.is_empty() && !out.contains(&lit) {
+                        out.push(lit);
+                    }
+                }
+            }
+        }
+    }
+    out.truncate(5);
+    out
+}
+
+/// L2: 根の `[allow]`・`[scope]` の意味の検査 (E9047・E9046・E9012)。依存の名前と根のモジュールを知る必要があるので
+/// validate_manifest ではなく check の流れ (cli.rs の check_lock) から呼ぶ。
+pub fn check(pkg: &Package, deps: &[Package]) -> Vec<Diag> {
+    let m = &pkg.manifest;
+    let text = crate::project::read_text(&crate::project::norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
+    let mut out: Vec<Diag> = vec![];
+    let toml_diag = |code: &'static str, msg: String, line: usize| Diag { code, msg, file: "kasane.toml".into(), line };
+    let rows = allow_rows(m);
+    let is_dep = |k: &str| deps.iter().any(|d| d.name == k);
+    let is_root_module = |k: &str| k == pkg.name || k.starts_with(&format!("{}.", pkg.name));
+    for (k, names) in &rows {
+        let line = line_of(&text, "allow", k);
+        if !is_dep(k) && !is_root_module(k) {
+            out.push(toml_diag("E9012", format!("allow: `{}` is neither a dependency nor a module of {}", k, pkg.name), line));
+        }
+        for n in names {
+            let why = match effects::row(n) {
+                Some(r) if r.v2 == effects::Role::Leaf && r.kind == Kind::Approve => continue,
+                Some(r) if r.v2 == effects::Role::Leaf => format!("`{}` is a property leaf, which is always allowed; remove it", n),
+                Some(r) if r.v2 == effects::Role::Parent && !effects::expand_allow(n).is_empty() => continue,
+                Some(r) if r.v2 == effects::Role::Parent => format!("`{}` has only property leaves ({}), which are always allowed; remove it", n, effects::children(n, effects::EFFECT_TABLE_VERSION).join(", ")),
+                _ => {
+                    let c: Vec<&str> = effects::candidates(n, effects::EFFECT_TABLE_VERSION).into_iter().filter(|c| effects::row(c).is_some_and(|r| r.kind == Kind::Approve)).collect();
+                    let hint = if c.is_empty() { String::new() } else { format!(" (did you mean {}?)", c.join(", ")) };
+                    let all: Vec<&str> = effects::TABLE.iter().filter(|r| r.kind == Kind::Approve).map(|r| r.name).collect();
+                    format!("`{}` is not a leaf that needs approval{}; the leaves are {}", n, hint, all.join(", "))
+                }
+            };
+            out.push(toml_diag("E9047", format!("allow.{}: {}", k, why), line));
+        }
+    }
+    // E9046: 範囲を付ける葉を許したのに `[scope]` に同じキーが無い (全許可にも黙った全拒否にもしない。細分化 4.1)。
+    let scope = scope_of(m);
+    let mut told: Vec<&str> = vec![];
+    for (k, names) in &rows {
+        for leaf in expand_row(names).0 {
+            if !effects::row(leaf).is_some_and(|r| r.scoped) || scope.contains_key(leaf) || told.contains(&leaf) {
+                continue;
+            }
+            told.push(leaf);
+            let cand = candidates(pkg, leaf);
+            let cand = if cand.is_empty() { String::new() } else { format!(" Literals in the source that may belong there: {}.", cand.iter().map(|c| format!("{:?}", c)).collect::<Vec<_>>().join(", ")) };
+            let all = match leaf {
+                "io.fs.read" | "io.fs.write" => " To allow everything, write it explicitly: \"/\" (it still excludes /proc, /sys and /dev; \"/\" lets it read every file of this user).",
+                "io.net.connect" => " To allow everything, write it explicitly: \"0.0.0.0/0:1-65535\" and \"::/0:1-65535\".",
+                "env.vars" => " To allow every variable, write it explicitly: { prefix = \"\" }.",
+                _ => " List the commands it may start.",
+            };
+            out.push(toml_diag("E9046", format!("allow.{} allows {}, but [scope] has no \"{}\" key: write the {} it may use under [scope] (a missing key is neither \"everything\" nor \"nothing\").{}{}", k, leaf, leaf, what(leaf), all, cand), line_of(&text, "allow", k)));
+        }
+    }
+    // `[scope.<依存>]`: 書式だけ。依存の範囲は根の範囲の内側でなければならない (細分化 4.5)。
+    for (dn, ds) in dep_scopes(m) {
+        let line = line_of(&text, &format!("scope.{}", dn), "");
+        if !is_dep(&dn) {
+            out.push(toml_diag("E9012", format!("scope.{}: {} is not a dependency of {}", dn, dn, pkg.name), line));
+            continue;
+        }
+        for (leaf, items) in &ds {
+            let root = scope.get(leaf).map(Vec::as_slice).unwrap_or(&[]);
+            let outside = not_covered(leaf, root, items);
+            if !outside.is_empty() {
+                out.push(toml_diag("E9046", format!("scope.{}.\"{}\": {} is outside the root [scope] \"{}\"; a dependency's scope must lie inside the root's", dn, leaf, outside.iter().map(|i| i.show()).collect::<Vec<_>>().join(", "), leaf), line_of(&text, &format!("scope.{}", dn), leaf)));
+            }
+        }
+    }
+    out
+}
+
+fn what(leaf: &str) -> &'static str {
+    match leaf {
+        "io.fs.read" | "io.fs.write" => "directories (\"./data\", \"/usr/share/fonts\")",
+        "io.net.connect" => "destinations (\"api.example.com:443\", \"10.0.0.0/8:5432\")",
+        "io.net.listen" => "addresses to bind (\"127.0.0.1:8080\", \"127.0.0.1:0\")",
+        "process.spawn" => "commands (\"git\", \"/usr/bin/cc\")",
+        _ => "variable names (\"HOME\", { prefix = \"MYAPP_\" })",
+    }
+}
+
+/// L2: check の `note:` の行 (符号なし。合否は変えない): `[scope.<依存>]` が予約だけであること、fs の `"/"` の注意。
+pub fn notes(pkg: &Package) -> Vec<String> {
+    let mut out = vec![];
+    let ds = dep_scopes(&pkg.manifest);
+    if !ds.is_empty() {
+        out.push(format!(
+            "note: [scope.{}] is read but not enforced per dependency until after stage 5; scopes are matched as the union of the whole program (the root [scope])",
+            ds.keys().cloned().collect::<Vec<_>>().join("], [scope.")
+        ));
+    }
+    for (leaf, items) in scope_of(&pkg.manifest) {
+        if leaf.starts_with("io.fs.") && items.contains(&Item::Lit("/".into())) {
+            out.push(format!("note: [scope] \"{}\" = [\"/\"] covers every file of this user (not /proc, /sys or /dev; adding /proc explicitly also defeats the env.vars and env.args approvals)", leaf));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn n(leaf: &str, s: &str) -> Result<String, String> {
+        norm_item(leaf, &Value::String(s.into())).map(|i| i.show())
+    }
+
+    #[test]
+    fn literal_normal_forms() {
+        assert_eq!(n("io.fs.read", "./data/").unwrap(), "./data");
+        assert_eq!(n("io.fs.read", "data//x/./y/..").unwrap(), "./data/x");
+        assert_eq!(n("io.fs.read", "./").unwrap(), ".");
+        assert_eq!(n("io.fs.read", "./a/../../b").unwrap(), "../b");
+        assert_eq!(n("io.fs.write", "/usr//share/../lib/").unwrap(), "/usr/lib");
+        assert_eq!(n("io.fs.write", "/..").unwrap(), "/");
+        assert!(n("io.fs.read", "~/x").is_err());
+        assert!(n("io.fs.read", "a\\b").is_err());
+        assert_eq!(n("io.net.connect", "API.Example.com.:443").unwrap(), "api.example.com:443");
+        assert_eq!(n("io.net.connect", "::ffff:10.0.0.1:5432").unwrap(), "10.0.0.1:5432");
+        assert_eq!(n("io.net.connect", "[::ffff:10.0.0.1]:5432").unwrap(), "10.0.0.1:5432");
+        assert!(n("io.net.connect", "::10.0.0.1:5432").is_err());
+        assert_eq!(n("io.net.connect", "10.1.2.3/8:5432").unwrap(), "10.0.0.0/8:5432");
+        assert_eq!(n("io.net.connect", "::/0:1-65535").unwrap(), "::/0:1-65535");
+        assert_eq!(n("io.net.connect", "[2001:db8:0::1]:443").unwrap(), "2001:db8::1:443");
+        assert_eq!(n("io.net.connect", "h:80-80").unwrap(), "h:80");
+        assert!(n("io.net.connect", "h:0").is_err());
+        assert!(n("io.net.connect", "h:90-80").is_err());
+        assert!(n("io.net.connect", "h").is_err());
+        assert_eq!(n("io.net.listen", "127.0.0.1:0").unwrap(), "127.0.0.1:0");
+        assert!(n("io.net.listen", "localhost:8080").is_err());
+        assert!(n("io.net.listen", "10.0.0.0/8:80").is_err());
+        assert_eq!(n("process.spawn", "git").unwrap(), "git");
+        assert_eq!(n("process.spawn", "/usr//bin/cc").unwrap(), "/usr/bin/cc");
+        assert!(n("process.spawn", "./tool").is_err());
+        assert!(n("env.vars", "A=B").is_err());
+        let mut t = toml::map::Map::new();
+        t.insert("prefix".into(), Value::String(String::new()));
+        assert_eq!(norm_item("env.vars", &Value::Table(t)).unwrap(), Item::Prefix(String::new()));
+    }
+
+    #[test]
+    fn coverage_by_components() {
+        let l = |s: &str| Item::Lit(s.into());
+        assert!(covers("io.fs.read", &l("./data"), &l("./data/x")));
+        assert!(!covers("io.fs.read", &l("./data"), &l("./database")));
+        assert!(covers("io.fs.read", &l("/"), &l("/etc")));
+        assert!(!covers("io.fs.read", &l("/"), &l("./x")));
+        assert!(!covers("io.fs.read", &l("."), &l("../x")));
+        assert!(covers("io.net.connect", &l("10.0.0.0/8:1-65535"), &l("10.2.3.4:443")));
+        assert!(!covers("io.net.connect", &l("10.0.0.0/8:443"), &l("11.2.3.4:443")));
+        assert!(!covers("io.net.connect", &l("h:443"), &l("h:80")));
+        assert!(covers("env.vars", &Item::Prefix("MY".into()), &l("MYAPP_X")));
+        assert!(covers("env.vars", &Item::Prefix(String::new()), &Item::Prefix("A".into())));
+        assert!(!covers("env.vars", &l("A"), &Item::Prefix("A".into())));
+    }
+}

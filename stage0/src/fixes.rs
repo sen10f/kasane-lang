@@ -155,6 +155,19 @@ pub fn only_with_weaken(code: &str, msg: &str, file: &str, line: usize, col: usi
 fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
     let get = |n: usize| lines.get(n.wrapping_sub(1)).map(|s| s.as_str());
     match code {
+        // L2: `[allow]` の性質の葉 (と子が性質の葉だけの親) は、行の配列から消す (書き方は 1 通り)。未知の葉は直さない。
+        "E9047" => {
+            let Some(name) = msg.split('`').nth(1).filter(|_| msg.ends_with("; remove it")) else { return vec![] };
+            let Some(text) = get(line) else { return vec![] };
+            let item = format!("\"{}\"", name);
+            let (Some(open), Some(close)) = (text.find('['), text.rfind(']')) else { return vec![] };
+            if !text[open..close].contains(&item) {
+                return vec![];
+            }
+            let kept: Vec<&str> = text[open + 1..close].split(',').map(str::trim).filter(|x| !x.is_empty() && *x != item).collect();
+            let new = format!("{}[{}]{}", &text[..open], kept.join(", "), &text[close + 1..]);
+            vec![Fix { file: file.into(), line, col: 1, end_line: line, end_col: text.chars().count() + 1, replace: new }]
+        }
         "E1108" => {
             // 整数の `to_<整数型>` (types.rs の int_to_hint): `r.to_u32()` を `u32.from_u8(r)` にする。
             // 受け手は直前の単純な名前だけ、呼び出しはその行に 1 回だけのときに限る。
