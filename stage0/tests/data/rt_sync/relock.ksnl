@@ -1,6 +1,6 @@
 static t.M: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.go() -> () uses [thread] panics may
+fn t.go() -> () uses [state] panics may
     let g = t.M.lock()
     core.check.eq(*g.get(), 0u64)
     let h = t.M.lock()

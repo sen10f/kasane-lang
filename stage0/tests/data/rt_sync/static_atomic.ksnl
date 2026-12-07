@@ -4,7 +4,7 @@ static t.HITS: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
 
 static t.SLOTS: core.sync.AtomicUsize = core.sync.AtomicUsize.new(7usize) pub
 
-fn t.bump(arg: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.bump(arg: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move arg] {

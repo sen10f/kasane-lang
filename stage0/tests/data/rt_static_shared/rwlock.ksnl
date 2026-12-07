@@ -5,7 +5,7 @@ type t.Cfg
     names: std.vec.Vec<u64>
 end t.Cfg
 
-fn t.go() -> () uses [alloc, thread] panics may
+fn t.go() -> () uses [alloc, state, thread] panics may
     let h0 = t.worker(true)
     let h1 = t.worker(true)
     let h2 = t.worker(false)
@@ -35,7 +35,7 @@ fn t.mk() -> t.Cfg const uses [] panics never
     }
 end t.mk
 
-fn t.worker(writer: bool) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.worker(writer: bool) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move writer] {

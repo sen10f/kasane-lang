@@ -33,7 +33,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.producer(tx: std.sync.Sender<u32>, base: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.producer(tx: std.sync.Sender<u32>, base: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move base, move tx] {

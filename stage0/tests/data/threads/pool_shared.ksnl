@@ -45,7 +45,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.spawn_one(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.spawn_one(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     match std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move reply, move rx] {
         t.work(rx, reply)
     }) {
@@ -54,7 +54,7 @@ fn t.spawn_one(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> std.t
     }
 end t.spawn_one
 
-fn t.work(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> () uses [thread] panics may
+fn t.work(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> () uses [state] panics may
     loop {
         match rx.recv() {
             Ok(n) => {

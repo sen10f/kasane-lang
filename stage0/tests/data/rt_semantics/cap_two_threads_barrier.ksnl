@@ -1,6 +1,6 @@
 static t.READY: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)
 
-fn t.wait_both() -> () uses [] panics never
+fn t.wait_both() -> () uses [state] panics never
     core.mem.drop(t.READY.fetch_add(1u64, core.sync.Ordering.SeqCst))
     loop {
         if t.READY.load(core.sync.Ordering.SeqCst) >= 2u64 {

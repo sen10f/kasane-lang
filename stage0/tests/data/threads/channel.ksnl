@@ -81,7 +81,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [thread] panics may
+fn t.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [state] panics may
     let mut i = 1u32
     while i <= count {
         core.mem.drop(match tx.send(i.wrapping_mul(i)) {

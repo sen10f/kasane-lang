@@ -60,7 +60,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, thread] panics may
+fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, state] panics may
     let mut i = 1u32
     while i <= count {
         core.mem.drop(match tx.send(t.message(i)) {
@@ -95,7 +95,7 @@ fn t.round() -> Result<(), std.io.Error> uses [alloc, state] panics may
     Ok(())
 end t.round
 
-fn t.threads() -> Result<(), std.io.Error> uses [alloc, thread] panics may
+fn t.threads() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<alloc.string.String, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx_b = tx.clone()

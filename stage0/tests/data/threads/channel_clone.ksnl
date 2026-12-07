@@ -70,7 +70,7 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
     }
 end t.oom
 
-fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, thread] panics may
+fn t.produce(tx: std.sync.Sender<alloc.string.String>, count: u32) -> () uses [alloc, state] panics may
     let mut i = 1u32
     while i <= count {
         core.mem.drop(match tx.send(t.message(i)) {

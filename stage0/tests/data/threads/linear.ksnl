@@ -5,7 +5,7 @@ fn t.addr(port: u16) -> std.string.String uses [alloc] panics never
     s
 end t.addr
 
-fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, rounds: u32) -> () uses [thread] panics may
+fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, rounds: u32) -> () uses [state] panics may
     let mut i = 0u32
     while i < rounds {
         core.mem.drop(match state_rx.recv() {

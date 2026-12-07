@@ -17,7 +17,7 @@ fn t.sleeper() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, threa
     }
 end t.sleeper
 
-fn t.go() -> () uses [alloc, thread, time.mono, time.wall] panics may
+fn t.go() -> () uses [alloc, state, thread, time.mono] panics may
     let h = t.sleeper()
     let g = t.COUNTER.lock()
     std.thread.sleep(100u64)

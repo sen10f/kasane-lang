@@ -2,7 +2,7 @@ static t.A: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
 static t.B: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.waiter(k: u64) -> u64 uses [thread, time.mono, time.wall] panics may
+fn t.waiter(k: u64) -> u64 uses [state, time.mono] panics may
     loop {
         let g = t.A.lock()
         let v = *g.get()

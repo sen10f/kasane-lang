@@ -1,6 +1,6 @@
 static t.COUNTER: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.adder(arg: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
+fn t.adder(arg: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move arg] {
