@@ -29,7 +29,7 @@ fn check_with_raw_ptrs_allowed(name: &str, src: &str) -> (Option<i32>, Vec<Strin
 /// `spawn` の本体の形 (戻り値を join して捨てる) を共通にする。`capture` の節と本体だけを変える。
 fn spawn_program(prelude: &str, capture: &str, body: &str) -> String {
     format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may\n\
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may\n\
          {prelude}    let spawned = std.thread.spawn(\n\
          \x20       std.alloc.SYSTEM,\n\
          \x20       fn() -> u32 capture [{capture}] {{\n\

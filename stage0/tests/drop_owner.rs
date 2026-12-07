@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
+const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[unsafe]\nmodules = [\"t\"]\n\n[dependencies]\n";
 
 fn run(args: &[&str], cwd: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(cwd).output().expect("spawn ksn")
@@ -100,7 +100,7 @@ fn fnonce_closure_never_called_drops_at_callee_end() {
 fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
     let fwd = P8.to_string();
     let fwd_fn = P8.replace("core.ops.FnOnce", "core.ops.Fn");
-    let maybe = P7.replace("(_f: F)", "(f: F)").replace("    t.p(7u64)\n", "    if t.yes() {\n        f()\n    }\n    t.p(7u64)\n");
+    let maybe = P7.replace("_f: F)", "f: F)").replace("    t.p(lg, 7u64)\n", "    if t.yes(lg) {\n        f()\n    }\n    t.p(lg, 7u64)\n");
     for (n, p, why) in [("fwd", fwd, "呼ぶ以外に使う"), ("fwd_fn", fwd_fn, "呼ぶ以外に使う"), ("maybe", maybe, "必ず呼ぶとは限らない")] {
         let t = Tmp::new(n, &format!("{}{}", PRE, p));
         for args in [&["run", "--engine=vm"][..], &["build", "--release"][..]] {
@@ -132,120 +132,141 @@ fn tree_walker_releases_guard_passed_by_value_or_captured() {
     }
 }
 
-const P1: &str = r#"static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
-type t.D
+const P1: &str = r#"type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    t.mark(self.id)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.mark(self.log, self.id)
 end t.D.drop
 
-fn t.main() -> () uses [io.console.out, state] panics may
+fn t.main() -> () uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
     let a = t.D {
         id: 1u64
+        log: lg
     }
     {
         let b = a
         core.mem.drop(b.id)
-        t.mark(5u64)
+        t.mark(lg, 5u64)
     }
-    t.mark(6u64)
+    t.mark(lg, 6u64)
     let a2 = t.D {
         id: 2u64
+        log: lg
     }
-    t.take(a2)
-    t.mark(8u64)
+    t.take(lg, a2)
+    t.mark(lg, 8u64)
     let a3 = t.D {
         id: 3u64
+        log: lg
     }
     {
         let c = fn() -> () capture [move a3] {
             core.mem.drop(a3.id)
         }
         c()
-        t.mark(4u64)
+        t.mark(lg, 4u64)
     }
-    t.mark(9u64)
+    t.mark(lg, 9u64)
     let a4 = t.D {
         id: 1u64
+        log: lg
     }
     let c4 = fn() -> () capture [move a4] {
         core.mem.drop(a4.id)
     }
     core.mem.drop(c4)
-    t.mark(2u64)
-    let v = t.LOG.load(core.sync.Ordering.SeqCst)
+    t.mark(lg, 2u64)
+    let v = unsafe "drop" "read the drop log" {
+        core.ptr.read(core.ptr.as_const(lg))
+    }
     core.check.eq(v, 51_672_843_912u64)
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 
-fn t.mark(n: u64) -> () uses [state] panics never
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
+fn t.mark(log: *mut u64, n: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+    }
 end t.mark
 
-fn t.take(d: t.D) -> () uses [state] panics never
+fn t.take(lg: *mut u64, d: t.D) -> () uses [] panics never
     core.mem.drop(d.id)
-    t.mark(7u64)
+    t.mark(lg, 7u64)
 end t.take
 "#;
 
-const P2: &str = r#"static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
-type t.D
+const P2: &str = r#"type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    t.mark(self.id)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.mark(self.log, self.id)
 end t.D.drop
 
-fn t.keep[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](_f: F) -> () uses [state] panics never
-    t.mark(7u64)
+fn t.keep[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](lg: *mut u64, _f: F) -> () uses [] panics never
+    t.mark(lg, 7u64)
 end t.keep
 
-fn t.main() -> () uses [io.console.out, state] panics may
+fn t.main() -> () uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
     let a = t.D {
         id: 1u64
+        log: lg
     }
     let c = fn() -> () capture [move a] {
         core.mem.drop(a.id)
     }
-    t.keep(c)
-    t.mark(8u64)
+    t.keep(lg, c)
+    t.mark(lg, 8u64)
     let a2 = t.D {
         id: 2u64
+        log: lg
     }
     let c2 = fn() -> () capture [move a2] {
         core.mem.drop(a2)
     }
-    t.once(c2)
-    t.mark(8u64)
+    t.once(lg, c2)
+    t.mark(lg, 8u64)
     let a3 = t.D {
         id: 3u64
+        log: lg
     }
     let c3 = fn() -> () capture [move a3] {
         core.mem.drop(a3)
     }
     c3()
-    t.mark(9u64)
-    let v = t.LOG.load(core.sync.Ordering.SeqCst)
+    t.mark(lg, 9u64)
+    let v = unsafe "drop" "read the drop log" {
+        core.ptr.read(core.ptr.as_const(lg))
+    }
     core.check.eq(v, 71_827_839u64)
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 
-fn t.mark(n: u64) -> () uses [state] panics never
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
+fn t.mark(log: *mut u64, n: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+    }
 end t.mark
 
-fn t.once[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [state, E] panics P
+fn t.once[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](lg: *mut u64, f: F) -> () uses [E] panics P
     f()
-    t.mark(7u64)
+    t.mark(lg, 7u64)
 end t.once
 "#;
 
@@ -294,72 +315,89 @@ fn t.main() -> () uses [io.console.out, state] panics never
 end t.main
 "#;
 
-/// 手書きの Drop の値 (捨てると番号を LOG に足す) と結果の確かめ。
-const PRE: &str = r#"static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
-type t.D
+/// 手書きの Drop の値 (捨てると番号を、値の持つ生ポインタが指す `main` の局所の履歴に足す) と結果の確かめ。
+/// `Drop` は `uses []` なので `state` の Atomic は使えない (E4021)。
+const PRE: &str = r#"type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    t.p(self.id)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.p(self.log, self.id)
 end t.D.drop
 
-fn t.p(n: u64) -> () uses [state] panics never
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(n), core.sync.Ordering.SeqCst)
+fn t.p(log: *mut u64, n: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+    }
 end t.p
 
-fn t.yes() -> bool uses [state] panics never
-    t.LOG.load(core.sync.Ordering.SeqCst) < 1_000_000_000_000u64
+fn t.yes(lg: *mut u64) -> bool uses [] panics never
+    let v = unsafe "drop" "read the drop log" {
+        core.ptr.read(core.ptr.as_const(lg))
+    }
+    v < 1_000_000_000_000u64
 end t.yes
 
-fn t.fin(want: u64) -> () uses [io.console.out, state] panics may
-    let v = t.LOG.load(core.sync.Ordering.SeqCst)
+fn t.fin(lg: *mut u64, want: u64) -> () uses [io.console.out] panics may
+    let v = unsafe "drop" "read the drop log" {
+        core.ptr.read(core.ptr.as_const(lg))
+    }
     core.check.eq(v, want)
     core.mem.drop(std.io.print_line("ok"))
 end t.fin
 
 "#;
 
-const P7: &str = r#"fn t.ignore[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](_f: F) -> () uses [E] panics P
-    t.p(7u64)
+const P7: &str = r#"fn t.ignore[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](lg: *mut u64, _f: F) -> () uses [E] panics P
+    t.p(lg, 7u64)
 end t.ignore
 
 fn t.main() -> () uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
     let a = t.D {
         id: 1u64
+        log: lg
     }
     let c = fn() -> () capture [move a] {
         core.mem.drop(a)
     }
-    t.ignore(c)
-    t.p(8u64)
-    t.fin(718u64)
+    t.ignore(lg, c)
+    t.p(lg, 8u64)
+    t.fin(lg, 718u64)
 end t.main
 "#;
 
-const P8: &str = r#"fn t.inner[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E] panics P
+const P8: &str = r#"fn t.inner[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](lg: *mut u64, f: F) -> () uses [E] panics P
     f()
-    t.p(7u64)
+    t.p(lg, 7u64)
 end t.inner
 
-fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](f: F) -> () uses [E] panics P
-    t.inner(f)
-    t.p(8u64)
+fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](lg: *mut u64, f: F) -> () uses [E] panics P
+    t.inner(lg, f)
+    t.p(lg, 8u64)
 end t.outer
 
 fn t.main() -> () uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
     let a = t.D {
         id: 1u64
+        log: lg
     }
-    let c = fn() -> () capture [move a] {
-        t.p(a.id.wrapping_add(2u64))
+    let c = fn() -> () capture [move a, move lg] {
+        t.p(lg, a.id.wrapping_add(2u64))
     }
-    t.outer(c)
-    t.p(9u64)
-    t.fin(31789u64)
+    t.outer(lg, c)
+    t.p(lg, 9u64)
+    t.fin(lg, 31789u64)
 end t.main
 "#;
 

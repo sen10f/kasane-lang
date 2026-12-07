@@ -766,6 +766,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             None if a.may || a.pvars.len() > 1 => "may",
             None => a.pvars.iter().next().map_or("never", |s| s.as_str()),
         };
+        // 除いた決まらない呼び出しは panic しうるとみなす (E4002 は実体化できない panic 変数を `may` と数えるので、`panics may` を
+        // `never` へ縮める案を出すと fix が往復する)。
+        let pw = if dmay && pvar.is_none() && !a.sites.is_empty() { "may" } else { pw };
         // 省略形の境界から補った変数 (`P$F`) は書けないので案を示せない (上と同じ)。
         if pw.contains('$') {
             continue;

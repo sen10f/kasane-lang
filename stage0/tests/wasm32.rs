@@ -345,6 +345,7 @@ fn linear_ok_on_wasm32_matches_native() {
 fn host_resource(src: &str) -> Option<&'static str> {
     for (pat, why) in [
         ("std.thread.", "スレッド"),
+        ("std.sync.", "スレッド"),
         ("std.fs.", "ファイル"),
         ("std.process.", "プロセス"),
         ("std.env.", "環境"),
@@ -366,7 +367,7 @@ fn host_resource(src: &str) -> Option<&'static str> {
     // 効果の宣言 (`uses [...]`) にホストの資源があるもの。
     for line in src.lines().filter(|l| l.contains("uses [")) {
         let inner = line.split("uses [").nth(1).and_then(|s| s.split(']').next()).unwrap_or("");
-        if inner.split(',').map(|e| e.trim()).any(|e| matches!(e, "thread" | "io.fs" | "io.net" | "process" | "env" | "time")) {
+        if inner.split(',').map(|e| e.trim()).any(|e| e == "thread" || ["io.fs.", "io.net.", "process.", "env.", "time."].iter().any(|p| e.starts_with(p))) {
             return Some("効果");
         }
     }

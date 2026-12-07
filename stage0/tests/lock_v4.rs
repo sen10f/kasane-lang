@@ -33,7 +33,7 @@ fn all(o: &Output) -> String {
 }
 
 const PL: &str = "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
-const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 /// 根 `app` と path の依存 `pl` (`unsafe` が真なら `[unsafe] modules = ["pl"]`)。`ksn update` で lock を書く。
 fn setup(name: &str, unsafe_mod: bool) -> Fx {
@@ -139,7 +139,7 @@ fn version_3_lock_stops_with_upgrade_hint() {
     // `[[package]]` の無い版 1〜3 の lock は移す記録が無いので止めない (依存の無いパッケージ)。
     let g = setup("v1_empty", false);
     write(&g.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\n");
-    write(&g.app().join("src/app.ksnl"), "fn app.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    std.io.print_line(\"ok\")\nend app.main\n");
+    write(&g.app().join("src/app.ksnl"), "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n");
     for v in ["version = 1\n", "version = 2\n", "version = 3\n"] {
         g.set_lock(v);
         assert_eq!(g.check().status.code(), Some(0), "{}: {}", v, all(&g.check()));
@@ -240,7 +240,7 @@ fn t.even(n: u64) -> bool uses [] panics never stack 4096\n    if n == 0u64 {\n 
 fn t.fact(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        1u64\n    } else {\n        n.wrapping_mul(t.fact(n.wrapping_sub(1u64)))\n    }\nend t.fact\n\n\
 fn t.main() -> () uses [] panics never\n    core.mem.drop(t.sum_range(3u64))\nend t.main\n\n\
 fn t.odd(n: u64) -> bool uses [] panics never stack 4096\n    if n == 0u64 {\n        false\n    } else {\n        t.even(n.wrapping_sub(1u64))\n    }\nend t.odd\n\n\
-fn t.recv_one() -> u32 uses [alloc, thread] panics never\n    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)\n    match made {\n        Ok((tx, rx)) => {\n            core.mem.drop(tx.send(5u32))\n            match rx.recv() {\n                Ok(n) => n\n                Err(_) => 0u32\n            }\n        }\n        Err(_) => 0u32\n    }\nend t.recv_one\n\n\
+fn t.recv_one() -> u32 uses [alloc, state] panics never\n    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)\n    match made {\n        Ok((tx, rx)) => {\n            core.mem.drop(tx.send(5u32))\n            match rx.recv() {\n                Ok(n) => n\n                Err(_) => 0u32\n            }\n        }\n        Err(_) => 0u32\n    }\nend t.recv_one\n\n\
 fn t.spin() -> u64 uses [] panics never\n    let mut i = 0u64\n    loop {\n        i = i.wrapping_add(1u64)\n        if i > 10u64 {\n            break\n        }\n    }\n    i\nend t.spin\n\n\
 fn t.sum_range(n: u64) -> u64 uses [] panics never\n    let mut s = 0u64\n    for i in core.iter.range(0u64, n) {\n        s = s.wrapping_add(i)\n    }\n    s\nend t.sum_range\n\n\
 fn t.sum_vec(v: std.vec.Vec<u64>) -> u64 uses [] panics never\n    let mut s = 0u64\n    for x in v {\n        s = s.wrapping_add(x)\n    }\n    s\nend t.sum_vec\n";

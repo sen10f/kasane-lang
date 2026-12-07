@@ -47,15 +47,15 @@ def base_of(text):
 
 
 def split_list(text):
-    """`io.fs, time` -> ['io.fs', 'time']（効果集合の要素）"""
+    """`io.fs.read, time.mono` -> ['io.fs.read', 'time.mono']（効果集合の要素）"""
     return [x.strip() for x in text.split(',') if x.strip()]
 
 
 def covered(caller, eff):
-    """ksn check の covers と同じ: 効果変数 (大文字) は覆う扱い。具体名は階層の部分型 (io ⊇ io.fs)。"""
+    """ksn check の covers と同じ: 効果変数 (大文字) は覆う扱い。具体名は版 2 の葉で、同じ名前だけが覆う (親の名前は E4032)。"""
     if eff[:1].isupper():
         return True
-    return any(eff == c or eff.startswith(c + '.') for c in caller)
+    return eff in caller
 
 
 def main():
@@ -121,7 +121,7 @@ def main():
                 tb, gb = base_of(tr), base_of(tg)
                 owner = PRIM_HOME.get(gb, gb)
                 impl_lines.append((f, n, tb, gb, owner))
-                # 実引数 (`Read<[io.fs]>` の `[io.fs]`)。効果の規則 (4.3 / 5.1) に使う。
+                # 実引数 (`Read<[io.handle]>` の `[io.handle]`)。効果の規則 (4.3 / 5.1) に使う。
                 targs = []
                 if '<' in tr and '>' in tr:
                     targs = lint.split_top(tr[tr.index('<') + 1:tr.rindex('>')])

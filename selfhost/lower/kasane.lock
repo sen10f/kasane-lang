@@ -700,7 +700,7 @@ term = "may_diverge"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:4a5b5f491b18bd38c125b28206162b78c6df2607f76dad090a4fcb80ce4509ac"
+hash = "sha256:598278140554e057b3a0605af8e7d39a33e24c3fc9208e421332095f53511605"
 deps = ["parse"]
 trusted = {}
 [[package.api]]
@@ -1071,7 +1071,7 @@ term = "may_diverge"
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:16d989141ae57ceca64f2de9b260002449291d44c737d38d21adc70c589c0ec3"
+hash = "sha256:59780e5735efb5ead16da483780a541d9de5a32c592c7872fa3f0ae872b699af"
 deps = ["parse", "resolve"]
 trusted = {}
 [[package.api]]

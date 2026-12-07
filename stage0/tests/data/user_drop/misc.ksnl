@@ -1,12 +1,11 @@
-static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
 type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 enum t.E
     A(t.D)
-    B(u64)
+    B(u64, *mut u64)
 end t.E
 
 type t.V
@@ -18,24 +17,25 @@ type t.W
     x: t.D
     y: t.D
     id: u64
+    log: *mut u64
 end t.W
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.D.drop
 
 impl core.ops.Drop for t.E
-fn t.E.drop(self: &mut t.E) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(8u64), core.sync.Ordering.SeqCst)
+fn t.E.drop(self: &mut t.E) -> () uses [] panics never impls core.ops.Drop
+    match self {
+        t.E.A(d) => t.note(d.log, 8u64)
+        t.E.B(_, log) => t.note(*log, 8u64)
+    }
 end t.E.drop
 
 impl core.ops.Drop for t.W
-fn t.W.drop(self: &mut t.W) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.W.drop
 
 fn t.eat(d: t.D) -> u64 uses [] panics never
@@ -46,53 +46,65 @@ fn t.ignore(d: t.D) -> () uses [] panics never
     core.mem.drop(&d)
 end t.ignore
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state] panics may
-    t.s_enum(true)
-    core.check.eq(t.take(), 81u64)
-    t.s_enum(false)
-    core.check.eq(t.take(), 8u64)
-    t.s_pass()
-    core.check.eq(t.take(), 213u64)
-    t.s_assign_loop()
-    core.check.eq(t.take(), 123u64)
-    t.s_continue()
-    core.check.eq(t.take(), 6_128_394u64)
-    t.s_tuple()
-    core.check.eq(t.take(), 12u64)
-    t.s_struct_vec()
-    core.check.eq(t.take(), 123u64)
-    t.s_cond_loop()
-    core.check.eq(t.take(), 123u64)
-    t.s_destructure()
-    core.check.eq(t.take(), 21u64)
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
+    t.s_enum(lg, true)
+    core.check.eq(t.take(lg), 81u64)
+    t.s_enum(lg, false)
+    core.check.eq(t.take(lg), 8u64)
+    t.s_pass(lg)
+    core.check.eq(t.take(lg), 213u64)
+    t.s_assign_loop(lg)
+    core.check.eq(t.take(lg), 123u64)
+    t.s_continue(lg)
+    core.check.eq(t.take(lg), 6_128_394u64)
+    t.s_tuple(lg)
+    core.check.eq(t.take(lg), 12u64)
+    t.s_struct_vec(lg)
+    core.check.eq(t.take(lg), 123u64)
+    t.s_cond_loop(lg)
+    core.check.eq(t.take(lg), 123u64)
+    t.s_destructure(lg)
+    core.check.eq(t.take(lg), 21u64)
     std.io.print_line("ok")?
     Ok(())
 end t.main
 
-fn t.mk(id: u64) -> t.D uses [] panics never
+fn t.mk(lg: *mut u64, id: u64) -> t.D uses [] panics never
     t.D {
         id: id
+        log: lg
     }
 end t.mk
+
+fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+    }
+end t.note
 
 fn t.pass(d: t.D) -> t.D uses [] panics never
     d
 end t.pass
 
-fn t.s_assign_loop() -> () uses [] panics may
-    let mut x = t.mk(0u64)
+fn t.s_assign_loop(lg: *mut u64) -> () uses [] panics may
+    let mut x = t.mk(lg, 0u64)
     let mut i = 1u64
     while i < 4u64 {
-        x = t.mk(i)
+        x = t.mk(lg, i)
         i = i + 1u64
     }
     core.mem.drop(x.id)
 end t.s_assign_loop
 
-fn t.s_cond_loop() -> () uses [] panics may
+fn t.s_cond_loop(lg: *mut u64) -> () uses [] panics may
     let mut i = 0u64
     while i < 3u64 {
-        let d = t.mk(i + 1u64)
+        let d = t.mk(lg, i + 1u64)
         if i == 1u64 {
             t.ignore(d)
         }
@@ -100,59 +112,63 @@ fn t.s_cond_loop() -> () uses [] panics may
     }
 end t.s_cond_loop
 
-fn t.s_continue() -> () uses [] panics may
+fn t.s_continue(lg: *mut u64) -> () uses [] panics may
     let mut i = 0u64
     while i < 4u64 {
         i = i + 1u64
-        let d = t.mk(i)
+        let d = t.mk(lg, i)
         core.mem.drop(&d)
         if i == 2u64 {
             continue
         }
-        let e = t.mk(i + 5u64)
+        let e = t.mk(lg, i + 5u64)
         core.mem.drop(&e)
     }
 end t.s_continue
 
-fn t.s_destructure() -> () uses [] panics never
-    let o = (t.mk(1u64), t.mk(2u64))
+fn t.s_destructure(lg: *mut u64) -> () uses [] panics never
+    let o = (t.mk(lg, 1u64), t.mk(lg, 2u64))
     let (a, b) = o
     core.mem.drop(b)
     core.mem.drop(a.id)
 end t.s_destructure
 
-fn t.s_enum(c: bool) -> () uses [] panics never
+fn t.s_enum(lg: *mut u64, c: bool) -> () uses [] panics never
     let e = if c {
-        t.E.A(t.mk(1u64))
+        t.E.A(t.mk(lg, 1u64))
     } else {
-        t.E.B(2u64)
+        t.E.B(2u64, lg)
     }
     core.mem.drop(&e)
 end t.s_enum
 
-fn t.s_pass() -> () uses [] panics never
-    let a = t.pass(t.pass(t.mk(1u64)))
-    t.ignore(t.mk(2u64))
+fn t.s_pass(lg: *mut u64) -> () uses [] panics never
+    let a = t.pass(t.pass(t.mk(lg, 1u64)))
+    t.ignore(t.mk(lg, 2u64))
     t.ignore(a)
-    core.mem.drop(t.mk(3u64).id)
+    core.mem.drop(t.mk(lg, 3u64).id)
 end t.s_pass
 
-fn t.s_struct_vec() -> () uses [alloc] panics never
+fn t.s_struct_vec(lg: *mut u64) -> () uses [alloc] panics never
     let mut items = std.vec.Vec.new()
-    core.mem.drop(items.push(t.mk(1u64)))
-    core.mem.drop(items.push(t.mk(2u64)))
+    core.mem.drop(items.push(t.mk(lg, 1u64)))
+    core.mem.drop(items.push(t.mk(lg, 2u64)))
     let v = t.V {
         items: items
-        tail: Some(t.mk(3u64))
+        tail: Some(t.mk(lg, 3u64))
     }
     core.mem.drop(&v)
 end t.s_struct_vec
 
-fn t.s_tuple() -> () uses [] panics never
-    let p = (t.mk(1u64), t.mk(2u64))
+fn t.s_tuple(lg: *mut u64) -> () uses [] panics never
+    let p = (t.mk(lg, 1u64), t.mk(lg, 2u64))
     core.mem.drop(p)
 end t.s_tuple
 
-fn t.take() -> u64 uses [state] panics never
-    t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
+fn t.take(lg: *mut u64) -> u64 uses [] panics never
+    unsafe "drop" "read and reset the drop log owned by the test" {
+        let v = core.ptr.read(core.ptr.as_const(lg))
+        core.ptr.write(lg, 0u64)
+        v
+    }
 end t.take

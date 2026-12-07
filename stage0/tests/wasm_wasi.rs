@@ -279,7 +279,7 @@ fn linear_ok_on_wasi_matches_native() {
 /// ソースで、WASI でも対応しないホストの資源 (スレッド・ソケット・プロセス) を使うか。使うならその理由 (外す根拠)。
 /// `std.net.Error` は型なので使うには数えない。ファイル・環境・時刻は WASI で使えるので外さない。
 fn host_resource(src: &str) -> Option<&'static str> {
-    for (pat, why) in [("std.thread.", "スレッド"), ("std.process.", "プロセス")] {
+    for (pat, why) in [("std.thread.", "スレッド"), ("std.sync.", "スレッド"), ("std.process.", "プロセス")] {
         if src.contains(pat) {
             return Some(why);
         }
@@ -296,7 +296,7 @@ fn host_resource(src: &str) -> Option<&'static str> {
     // 効果の宣言 (`uses [...]`) にスレッド・ソケット・プロセスがあるもの。
     for line in src.lines().filter(|l| l.contains("uses [")) {
         let inner = line.split("uses [").nth(1).and_then(|s| s.split(']').next()).unwrap_or("");
-        if inner.split(',').map(|e| e.trim()).any(|e| matches!(e, "thread" | "io.net" | "process")) {
+        if inner.split(',').map(|e| e.trim()).any(|e| e == "thread" || e.starts_with("io.net.") || e.starts_with("process.")) {
             return Some("効果");
         }
     }

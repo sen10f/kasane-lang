@@ -98,7 +98,7 @@ fn the_kir_has_fnaddr_and_calli() {
 /// 関数値の型の欄に入れる所は署名を広げる `bitcast` になる。
 #[test]
 fn fn_values_carry_their_signature_in_the_kir() {
-    let src = BASIC.replace("    f: fn(i32) -> i32 uses [] panics never\n", "    f: fn(i32) -> i32 uses [] panics may\n").replace("fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never", "fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics may").replace("fn t.calc() -> i32 uses [] panics never", "fn t.calc() -> i32 uses [] panics may");
+    let src = BASIC.replace("    f: fn(i32) -> i32 uses [] panics never\n", "    f: fn(i32) -> i32 uses [] panics may\n").replace("fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never", "fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics may").replace("fn t.calc() -> i32 uses [] panics never", "fn t.calc() -> i32 uses [] panics may").replace("uses [io.console.out, process.exit] panics never", "uses [io.console.out, process.exit] panics may");
     let t = Tmp::new_strict("icall_sig", &src);
     let o = run(&["kir", "t.calc"], &t.0);
     let s = text(&o.stdout);

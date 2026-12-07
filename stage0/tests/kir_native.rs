@@ -2638,7 +2638,7 @@ fn final_review_opt_folds_saturating_like_the_reference() {
 fn elided_fn_effects_carry_the_closure_effect_to_the_caller() {
     let leak = "        core.mem.drop(std.io.print_line(\"x\"))\n        7";
     let t = Tmp::new("elide_leak", &elide_main("", "never", leak));
-    run(&["fix"], &t.0); // 省略形は E4036 (EF4)。fix が明示の形に書き出す。
+    run_with_env(&["fix"], &t.0, &[("KSN_FIX_ONLY", "E4036")]); // 省略形は E4036 (EF4)。fix は明示の形に書き出すだけ (E4001 は直さない)。
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
     assert!(text(&o.stderr).contains("E4001") || text(&o.stdout).contains("E4001"), "{}{}", text(&o.stdout), text(&o.stderr));

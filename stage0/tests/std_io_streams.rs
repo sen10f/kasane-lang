@@ -6,7 +6,7 @@ use common::*;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
+const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.err, io.console.in, io.console.out] panics never
     let mut input = std.io.stdin()
     let mut out = std.io.stdout()
     let mut err = std.io.stderr()

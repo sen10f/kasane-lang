@@ -71,7 +71,7 @@ fn native_yield_alternation_and_join_match_interpreter() {
     tag + 10u32
 end t.worker
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> u32 capture [] {
         let a = std.task.spawn_local(fn() -> u32 capture [] {
             t.worker(1u32)
@@ -111,7 +111,7 @@ fn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096
     1u32.wrapping_add(t.rec(n.wrapping_sub(1u32)))
 end t.rec
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let mut hs = 0u32
         let mut j = 0u32
@@ -174,7 +174,7 @@ fn t.work(seed: u32) -> u32 uses [suspend] panics may
     }
 end t.work
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> u32 capture [] {
         let h = std.task.spawn_local(fn() -> u32 capture [] {
             t.work(4u32)
@@ -211,7 +211,7 @@ fn native_panic_in_task_exits_101() {
     v
 end t.boom
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let h = std.task.spawn_local(fn() -> u32 capture [] {
             t.boom(0u32)
@@ -232,7 +232,7 @@ end t.main
 fn native_nested_block_on_panics_101() {
     // 直接の入れ子は検査が E4023 で止める。閉包を局所に受けて渡す形は実行時の panic (101) のまま。
     let src = with_say(
-        "fn t.main() -> () uses [io.console.out, suspend] panics may
+        "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let g = fn() -> () capture [] {
         std.task.block_on(fn() -> () capture [] {
             t.say(\"inner\")
@@ -250,7 +250,7 @@ end t.main
 #[test]
 fn native_spawn_outside_block_on_panics_101() {
     let src = with_say(
-        "fn t.main() -> () uses [io.console.out, suspend] panics may
+        "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     t.say(\"start\")
     let _h = std.task.spawn_local(fn() -> u32 capture [] {
         3u32
@@ -344,7 +344,7 @@ fn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never
     }
 end t.work
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> Result<u32, u32> capture [] {
         t.work(1u32)
     })
@@ -397,7 +397,7 @@ fn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never
     Ok(a.wrapping_add(b))
 end t.work
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> Result<u32, u32> capture [] {
         t.work(1u32)
     })
@@ -434,7 +434,7 @@ end t.main
 #[test]
 fn native_cancel_matches_interpreter() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
+        r#"fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("a1")
@@ -467,7 +467,7 @@ fn native_cancel_matches_interpreter() {
     }
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -482,7 +482,7 @@ end t.main
 #[test]
 fn native_cancel_of_joining_task_matches_interpreter() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
+        r#"fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let b = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("b1")
@@ -501,7 +501,7 @@ fn native_cancel_of_joining_task_matches_interpreter() {
     t.say("after")
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -516,7 +516,7 @@ end t.main
 #[test]
 fn stale_task_from_earlier_block_on_panics_101() {
     let src = with_say(
-        "fn t.mk() -> std.task.Task<alloc.string.String<std.alloc.System>> uses [] panics may
+        "fn t.mk() -> std.task.Task<alloc.string.String<std.alloc.System>> uses [alloc] panics may
     std.task.block_on(fn() -> std.task.Task<alloc.string.String<std.alloc.System>> capture [] {
         std.task.spawn_local(
             fn() -> alloc.string.String<std.alloc.System> capture [] {
@@ -550,7 +550,7 @@ end t.main
 #[test]
 fn stale_task_big_id_panic_message_matches_interpreter() {
     let src = with_say(
-        "fn t.mk() -> std.task.Task<alloc.string.String<std.alloc.System>> uses [] panics may
+        "fn t.mk() -> std.task.Task<alloc.string.String<std.alloc.System>> uses [alloc] panics may
     std.task.block_on(fn() -> std.task.Task<alloc.string.String<std.alloc.System>> capture [] {
         std.task.spawn_local(
             fn() -> alloc.string.String<std.alloc.System> capture [] {
@@ -585,7 +585,7 @@ end t.main
 #[test]
 fn cancel_unknown_task_panics_101() {
     let src = with_say(
-        "fn t.body() -> () uses [io.console.out, suspend] panics may
+        "fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say(\"a1\")
@@ -607,7 +607,7 @@ fn cancel_unknown_task_panics_101() {
     t.say(\"after cancel\")
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })

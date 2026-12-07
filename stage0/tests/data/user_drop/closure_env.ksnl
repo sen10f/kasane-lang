@@ -1,49 +1,59 @@
-static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
 type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 type t.W
     x: t.D
     y: t.D
     id: u64
+    log: *mut u64
 end t.W
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.D.drop
 
 impl core.ops.Drop for t.W
-fn t.W.drop(self: &mut t.W) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.W.drop
 
 fn t.eat(d: t.D) -> u64 uses [] panics never
     d.id
 end t.eat
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
-    t.s_fn_move()
-    core.check.eq(t.take(), 12u64)
-    t.s_fn_once_unused()
-    core.check.eq(t.take(), 3u64)
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
+    t.s_fn_move(lg)
+    core.check.eq(t.take(lg), 12u64)
+    t.s_fn_once_unused(lg)
+    core.check.eq(t.take(lg), 3u64)
     std.io.print_line("ok")?
     Ok(())
 end t.main
 
-fn t.mk(id: u64) -> t.D uses [] panics never
+fn t.mk(lg: *mut u64, id: u64) -> t.D uses [] panics never
     t.D {
         id: id
+        log: lg
     }
 end t.mk
 
-fn t.s_fn_move() -> () uses [] panics never
-    let d = t.mk(1u64)
-    let e = t.mk(2u64)
+fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+    }
+end t.note
+
+fn t.s_fn_move(lg: *mut u64) -> () uses [] panics never
+    let d = t.mk(lg, 1u64)
+    let e = t.mk(lg, 2u64)
     let f = fn() -> u64 capture [move d] {
         d.id
     }
@@ -52,13 +62,17 @@ fn t.s_fn_move() -> () uses [] panics never
     core.mem.drop(e.id)
 end t.s_fn_move
 
-fn t.s_fn_once_unused() -> () uses [] panics never
-    let d = t.mk(3u64)
+fn t.s_fn_once_unused(lg: *mut u64) -> () uses [] panics never
+    let d = t.mk(lg, 3u64)
     let _f = fn() -> () capture [move d] {
         core.mem.drop(d)
     }
 end t.s_fn_once_unused
 
-fn t.take() -> u64 uses [state] panics never
-    t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
+fn t.take(lg: *mut u64) -> u64 uses [] panics never
+    unsafe "drop" "read and reset the drop log owned by the test" {
+        let v = core.ptr.read(core.ptr.as_const(lg))
+        core.ptr.write(lg, 0u64)
+        v
+    }
 end t.take

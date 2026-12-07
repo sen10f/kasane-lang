@@ -3045,25 +3045,25 @@ fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
     let cmd = |u: &str, pre: &str| format!("fn t.main() -> () uses [{u}] panics never\n    let h = std.process.Command.new(\"/bin/true\")\n{pre}@C@end t.main\n");
     // (メソッド, 手本の本体 (`@C@` が消費の行), 消費の行)
     let samples: Vec<(&str, String, &str)> = vec![
-        ("std.fs.Dir.close", open("io.fs", "std.fs.Dir.open(\".\")"), close),
-        ("std.fs.File.close", open("io.fs", "std.fs.open(\"x\")"), close),
-        ("std.fs.WriteDir.close", open("io.fs", "std.fs.WriteDir.open(\".\")"), close),
-        ("std.net.TcpListener.close", open("io.net", "std.net.listen(\"127.0.0.1:0\")"), close),
-        ("std.net.TcpStream.close", open("io.net", "std.net.connect(\"127.0.0.1:1\")"), close),
-        ("std.net.UdpSocket.close", open("io.net", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
-        ("std.tls.TlsStream.close", open("alloc, io.fs, io.net", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
-        ("std.tls.TlsAcceptor.close", open("alloc, io.fs", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
+        ("std.fs.Dir.close", open("io.fs.read", "std.fs.Dir.open(\".\")"), close),
+        ("std.fs.File.close", open("io.fs.read", "std.fs.open(\"x\")"), close),
+        ("std.fs.WriteDir.close", open("io.fs.write", "std.fs.WriteDir.open(\".\")"), close),
+        ("std.net.TcpListener.close", open("io.net.listen", "std.net.listen(\"127.0.0.1:0\")"), close),
+        ("std.net.TcpStream.close", open("io.net.connect", "std.net.connect(\"127.0.0.1:1\")"), close),
+        ("std.net.UdpSocket.close", open("io.net.listen", "std.net.UdpSocket.bind(\"127.0.0.1:0\")"), close),
+        ("std.tls.TlsStream.close", open("alloc, io.handle, io.net.connect", "std.tls.connect(\"127.0.0.1:1\", \"x\")"), close),
+        ("std.tls.TlsAcceptor.close", open("alloc, io.fs.read", "std.tls.TlsAcceptor.load(\"c\", \"k\")"), "            h.close()\n"),
         (
             "std.process.Child.wait",
-            "fn t.main() -> () uses [process] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
+            "fn t.main() -> () uses [alloc, io.handle, process.spawn] panics never\n    let command = std.process.Command.new(\"/bin/true\")\n    match command.spawn() {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.mem.drop(_e)\n    }\nend t.main\n".to_string(),
             "            core.mem.drop(h.wait())\n",
         ),
-        ("std.process.Command.cancel", cmd("process", ""), "    h.cancel()\n"),
-        ("std.process.Command.spawn", cmd("process", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
-        ("std.process.Command.output", cmd("alloc, process", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
+        ("std.process.Command.cancel", cmd("alloc", ""), "    h.cancel()\n"),
+        ("std.process.Command.spawn", cmd("alloc, io.handle, process.spawn", ""), "    match h.spawn() {\n        Ok(c) => core.mem.drop(c.wait())\n        Err(_e) => core.mem.drop(_e)\n    }\n"),
+        ("std.process.Command.output", cmd("alloc, process.spawn", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
         (
             "std.thread.JoinHandle.join",
-            "fn t.main() -> () uses [alloc, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
+            "fn t.main() -> () uses [alloc, state, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
             "            let _n = h.join()\n",
         ),
     ];

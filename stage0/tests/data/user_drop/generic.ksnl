@@ -1,68 +1,84 @@
-static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
-
 type t.D
     id: u64
+    log: *mut u64
 end t.D
 
 type t.G[T]
     v: T
     tag: u64
+    log: *mut u64
 end t.G
 
 type t.W
     x: t.D
     y: t.D
     id: u64
+    log: *mut u64
 end t.W
 
 impl core.ops.Drop for t.D
-fn t.D.drop(self: &mut t.D) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.D.drop
 
 impl[T] core.ops.Drop for t.G<T>
-fn t.G.drop[T](self: &mut t.G<T>) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.tag), core.sync.Ordering.SeqCst)
+fn t.G.drop[T](self: &mut t.G<T>) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.tag)
 end t.G.drop
 
 impl core.ops.Drop for t.W
-fn t.W.drop(self: &mut t.W) -> () uses [state] panics never impls core.ops.Drop
-    let old = t.LOG.load(core.sync.Ordering.SeqCst)
-    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)
+fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
+    t.note(self.log, self.id)
 end t.W.drop
 
 fn t.eat(d: t.D) -> u64 uses [] panics never
     d.id
 end t.eat
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
-    t.s_gen()
-    core.check.eq(t.take(), 817u64)
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let mut log = 0u64
+    let lg = unsafe "drop" "the drop log of the test" {
+        core.ptr.from_mut(&mut log)
+    }
+    t.s_gen(lg)
+    core.check.eq(t.take(lg), 817u64)
     std.io.print_line("ok")?
     Ok(())
 end t.main
 
-fn t.mk(id: u64) -> t.D uses [] panics never
+fn t.mk(lg: *mut u64, id: u64) -> t.D uses [] panics never
     t.D {
         id: id
+        log: lg
     }
 end t.mk
 
-fn t.s_gen() -> () uses [] panics never
+fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+    }
+end t.note
+
+fn t.s_gen(lg: *mut u64) -> () uses [] panics never
     let a = t.G {
         v: 5u32
         tag: 7u64
+        log: lg
     }
     core.mem.drop(&a)
     let b = t.G {
-        v: t.mk(1u64)
+        v: t.mk(lg, 1u64)
         tag: 8u64
+        log: lg
     }
     core.mem.drop(&b)
 end t.s_gen
 
-fn t.take() -> u64 uses [state] panics never
-    t.LOG.swap(0u64, core.sync.Ordering.SeqCst)
+fn t.take(lg: *mut u64) -> u64 uses [] panics never
+    unsafe "drop" "read and reset the drop log owned by the test" {
+        let v = core.ptr.read(core.ptr.as_const(lg))
+        core.ptr.write(lg, 0u64)
+        v
+    }
 end t.take

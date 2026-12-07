@@ -278,7 +278,7 @@ let total = core.iter.fold(
 
 - List the outer bindings that the body uses in `capture [&a, move b]`. A name in `&a` is a `&T` in the body, so use `*a` for the value (`move b` stays `b`).
 - Writing a reference captured with `capture [&a]` (or a reference derived from it) into the place that a closure parameter points to (including `*sl = Some(a.as_str())`, `mem.replace`, nested closures, and through a `&mut` that was `move`d) is an error (E3030). The borrow of a capture can flow only into the closure's return value and the body's locals. To write it into a parameter, use an owned value (`a.clone()`).
-- A higher-order function can be written as `fn app.ap[F: core.ops.Fn<(usize,), u8>](f: F) -> u8 uses [] panics never`. If you omit the effect arguments `E, P` of an `Fn*` bound, the `uses` / `panics` of the closure you pass propagate to the caller as they are (the same as `uses [E] panics P`). Only when you want to restrict the effects, write it explicitly as `Fn<(usize,), u8, [], never>`. Only one bound per function can be omitted.
+- A higher-order function is written as `fn app.ap[F: core.ops.Fn<(usize,), u8, EF, PF>, EF: uses, PF: panics](f: F) -> u8 uses [EF] panics PF`. The `uses` / `panics` of the closure you pass reach the caller through `EF` / `PF`. The effect arguments `E, P` of an `Fn*` bound cannot be omitted (E4036; `ksn fix` writes this form). To restrict the effects, write them concretely, as in `Fn<(usize,), u8, [], never>`.
 
 ## Trait objects (`dyn`) and `Box<dyn>`
 

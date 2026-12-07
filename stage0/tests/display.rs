@@ -218,10 +218,10 @@ fn gpu_draws_quads_in_place_and_line_height_scales() {
         .into_iter()
         .find(|p| std::path::Path::new(p).exists());
     let (lh, uses) = match font {
-        Some(f) => (LH_SRC.replace("@FONT@", f), "alloc, io.console, io.fs"),
+        Some(f) => (LH_SRC.replace("@FONT@", f), "alloc, io.console.out, io.display, io.fs.read"),
         None => {
             eprintln!("SKIP: フォントが無いので line_height は確かめない");
-            (String::new(), "io.console")
+            (String::new(), "io.console.out, io.display")
         }
     };
     let t = Tmp::new("display_gpu", &GPU_SRC.replace("@LH@", &lh).replace("@USES@", uses));

@@ -1917,13 +1917,13 @@ type t.LongDiv layout c pub
     rem: i64
 end t.LongDiv
 
-extern t.div(numer: i32, denom: i32) -> t.DivT link "c:div"
+extern t.div(numer: i32, denom: i32) -> t.DivT uses [] panics never link "c:div"
 
-extern t.inet_ntoa(a: t.InAddr) -> *mut u8 link "c:inet_ntoa"
+extern t.inet_ntoa(a: t.InAddr) -> *mut u8 uses [] panics never link "c:inet_ntoa"
 
-extern t.ldiv(numer: i64, denom: i64) -> t.LongDiv link "c:ldiv"
+extern t.ldiv(numer: i64, denom: i64) -> t.LongDiv uses [] panics never link "c:ldiv"
 
-extern t.strlen(text: *const u8) -> usize link "c:strlen"
+extern t.strlen(text: *const u8) -> usize uses [] panics never link "c:strlen"
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let d = unsafe "libc" "div returns a struct in rax" {

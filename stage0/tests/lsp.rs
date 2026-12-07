@@ -1004,7 +1004,7 @@ fn completion_receiver_effects_and_locals() {
     // `uses [` の中: 効果名。
     let r = c.call("textDocument/completion", at(&uri, 4, 31));
     let ls = labels(&r);
-    assert!(ls.contains(&"io.console".to_string()) && ls.contains(&"alloc".to_string()), "{:?}", ls);
+    assert!(ls.contains(&"io.console.out".to_string()) && ls.contains(&"alloc".to_string()), "{:?}", ls);
     // 識別子: 引数と局所。
     let r = c.call("textDocument/completion", at(&uri, 6, 4));
     let ls = labels(&r);

@@ -94,8 +94,15 @@ fn s03_try_side_effect_runs_once_and_both_compares() {
 
 #[test]
 fn s03_drop_package_try_test_runs_on_vm() {
-    let src = "static t.LOG: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub\n\ntype t.D\n    id: u64\nend t.D\n\nimpl core.ops.Drop for t.D\nfn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop\n    let old = t.LOG.load(core.sync.Ordering.SeqCst)\n    t.LOG.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)\nend t.D.drop\n\nfn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_a_drop\n    let d = t.D {\n        id: 3u64\n    }\n    core.mem.drop(d)\n    core.check.eq(t.LOG.load(core.sync.Ordering.SeqCst), 3u64)\nend t.main.test_a_drop\n\ntest t.main.test_b_try\n    let d = t.D {\n        id: 4u64\n    }\n    let n = u64.parse(\"zz\")?\n    core.check.eq(n, d.id)\nend t.main.test_b_try\n";
-    let o = go("stab03f", src, &["test"]);
+    // `Drop` は `uses []` なので `state` の Atomic は使えない (E4021)。履歴は値の持つ生ポインタ (試験の局所を指す) に書き、
+    // VM が許すピンは 1 か所なので、履歴を見ない試験の値は null を持つ (null なら書かない)。
+    let src = "type t.D\n    id: u64\n    log: *mut u64\nend t.D\n\nimpl core.ops.Drop for t.D\nfn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop\n    unsafe \"drop\" \"append to the drop log owned by the test\" {\n        if !core.ptr.is_null(core.ptr.as_const(self.log)) {\n            let old = core.ptr.read(core.ptr.as_const(self.log))\n            core.ptr.write(self.log, old.wrapping_mul(10u64).wrapping_add(self.id))\n        }\n    }\nend t.D.drop\n\nfn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_a_drop\n    let mut log = 0u64\n    let lg = unsafe \"drop\" \"the drop log of the test\" {\n        core.ptr.from_mut(&mut log)\n    }\n    let d = t.D {\n        id: 3u64\n        log: lg\n    }\n    core.mem.drop(d)\n    let v = unsafe \"drop\" \"read the drop log\" {\n        core.ptr.read(core.ptr.as_const(lg))\n    }\n    core.check.eq(v, 3u64)\nend t.main.test_a_drop\n\ntest t.main.test_b_try\n    let d = t.D {\n        id: 4u64\n        log: unsafe \"drop\" \"no drop log\" {\n            core.ptr.null_mut()\n        }\n    }\n    let n = u64.parse(\"zz\")?\n    core.check.eq(n, d.id)\nend t.main.test_b_try\n";
+    let t = Tmp::new_raw("stab03f", src);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    t.fmt();
+    let o = run(&["test"], &t.0);
+    let o = (o.status.code(), text(&o.stdout), text(&o.stderr));
+    let _ = fs::remove_dir_all(&t.0);
     assert_eq!(o.0, Some(1), "{:?}", o);
     assert!(o.1.contains("test t.main.test_a_drop ... ok"), "{:?}", o);
     assert!(o.1.contains("test t.main.test_b_try ... FAILED: returned Err(ParseIntError { kind: 0 })"), "{:?}", o);

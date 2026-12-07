@@ -1,6 +1,6 @@
 static t.X: u32 = t.f()
 
-fn t.f() -> u32 uses [process] panics never
+fn t.f() -> u32 uses [alloc, io.handle, process.spawn] panics never
     let mut c = std.process.Command.new("/bin/touch")
     c.arg("/tmp/ksn_constinit_user_fn_process")
     match c.spawn() {

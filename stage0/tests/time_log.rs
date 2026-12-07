@@ -255,7 +255,7 @@ end t.main
 #[test]
 fn log_reserved_field_keys_are_rejected() {
     // L-03: `ts`/`level`/`msg` を欄の鍵にすると `InvalidInput` (水準・時刻の偽装を防ぐ)。
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, time] panics may
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.err, io.console.out, time.wall] panics may
     core.mem.drop(match std.log.info("started", &[("level", "error")]) {
         Ok(()) => std.io.print_line("log: accepted")
         Err(e) => {
@@ -309,22 +309,22 @@ end t.main
 
 #[test]
 fn reading_the_clock_needs_the_time_effect() {
-    // `std.time.SystemTime.now` は `uses [time]`。宣言のない `main` からは呼べない (E4001)。
+    // `std.time.SystemTime.now` は `uses [time.wall]`。宣言のない `main` からは呼べない (E4001)。
     let (codes, out) = check_codes("time_effect", &["core.mem.drop(std.time.SystemTime.now())"]);
     assert!(codes.iter().any(|c| c == "E4001"), "{}", out);
 }
 
 #[test]
-fn stderr_writes_are_allowed_under_io_console() {
-    // `std.io.write_stderr` は `uses [io.console.out]` の関数から呼べる (E4001 にならない)。
-    let (codes, out) = check_codes("stderr_effect_ok", &["core.mem.drop(std.io.write_stderr(\"x\".as_bytes()))"]);
-    assert!(!codes.iter().any(|c| c == "E4001"), "{}", out);
+fn stderr_writes_need_io_console_err() {
+    // 版 2 の葉: `std.io.write_stderr` は `uses [io.console.err]`。`uses [io.console.out]` だけの関数からは呼べない (E4001)。
+    let (codes, out) = check_codes("stderr_effect", &["core.mem.drop(std.io.write_stderr(\"x\".as_bytes()))"]);
+    assert!(codes.iter().any(|c| c == "E4001") && out.contains("io.console.err"), "{}", out);
 }
 
 #[test]
 fn system_time_values_compare_in_clock_order() {
     // `SystemTime` は値で `Ord` を持つ。普通の走行では、後に読んだ時刻が前の時刻より小さくならない。
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time] panics never
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time.wall] panics never
     let a = std.time.SystemTime.now()
     let b = std.time.SystemTime.now()
     if a.unix_nanos() <= b.unix_nanos() {

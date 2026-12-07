@@ -1,5 +1,5 @@
 trait app.effect_impl.Act pub
-    fn act(self: &Self) -> u8 uses [io.console] panics never
+    fn act(self: &Self) -> u8 uses [io.console.out] panics never
 end app.effect_impl.Act
 
 type app.effect_impl.Ui pub
@@ -7,6 +7,6 @@ type app.effect_impl.Ui pub
 end app.effect_impl.Ui
 
 impl app.effect_impl.Act for app.effect_impl.Ui
-fn app.effect_impl.Ui.act(self: &app.effect_impl.Ui) -> u8 uses [io] panics never impls app.effect_impl.Act
+fn app.effect_impl.Ui.act(self: &app.effect_impl.Ui) -> u8 uses [io.console.err] panics never impls app.effect_impl.Act
     self.n
 end app.effect_impl.Ui.act

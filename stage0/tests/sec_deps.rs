@@ -635,9 +635,9 @@ fn m1_extern_dependency_is_full_power_once_its_approval_takes_effect() {
 #[test]
 fn m1_core_ptr_only_dependency_is_full_power() {
     let w = Work::new("m1_ptr");
-    two(&w, "fn a.main() -> () uses [io.console.out] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    two(&w, "fn a.main() -> () uses [io.handle] panics never\n    dep.raw.forge()\nend a.main\n", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
     w.put("dep/kasane.toml", DEP_UNSAFE_TOML);
-    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.console.out] panics never pub
+    w.put("dep/src/dep/raw.ksnl", "fn dep.raw.forge() -> () uses [io.handle] panics never pub
     let mut descriptor = 3i32
     let mut out = unsafe \"forge\" \"Stdout on fd 3\" {
         let p = core.ptr.cast::<i32, std.io.Stdout>(core.ptr.from_mut(&mut descriptor))
@@ -685,8 +685,8 @@ fn m1_via_full_power_is_transitive() {
 }
 
 /// EF11: 関数単位の全権の印。全権の依存 (dep の native) を推移的に呼ぶ関数に「経由」、process.spawn に届く関数に
-/// 「全権 (process.spawn)」、インスタンスの無い総称の pub の関数は TAST で数えて「宣言 (検算なし)」。check では段 2a の間は
-/// 影 (`KSN_2A=shadow`) でだけ出し (既定の出力は段 1a と同じ)、`ksn lock --diff` には依存の公開の関数の印を出す (門とトークンには入れない)。
+/// 「全権 (process.spawn)」、インスタンスの無い総称の pub の関数は TAST で数えて「宣言 (検算なし)」。check は note: の行で出し (段 2a の EF4 で既定にした)、
+/// `ksn lock --diff` には依存の公開の関数の印を出す (門とトークンには入れない)。
 #[test]
 fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
@@ -714,7 +714,7 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     assert!(out.contains("via full power: a via dep") && out.contains("note: full power through process.spawn (it can start any program): a.main
 "), "{}", out);
     let shadow = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).output().unwrap();
         String::from_utf8_lossy(&o.stdout).to_string()
     };
     let out = shadow(&["check"]);
@@ -733,9 +733,9 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
 
 const EF11_ONE: &str = "fn a.apply[F: core.ops.Fn<(), i32, E, P>, E: uses, P: panics](f: F) -> i32 uses [E] panics P\n    f()\nend a.apply
 
-fn a.apply2(f: fn() -> i32 uses [process] panics never) -> i32 uses [process] panics never\n    f()\nend a.apply2
+fn a.apply2(f: fn() -> i32 uses [alloc, process.spawn] panics never) -> i32 uses [alloc, process.spawn] panics never\n    f()\nend a.apply2
 
-fn a.gen[T](value: T) -> i32 uses [process] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
+fn a.gen[T](value: T) -> i32 uses [alloc, process.spawn] panics never pub\n    core.mem.drop(value)\n    a.apply2(a.run_true)\nend a.gen
 
 fn a.loud() -> i32 uses [alloc, process.spawn] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
 
@@ -765,7 +765,7 @@ fn ef11_function_marks_keep_instances_apart_and_follow_thread_spawns() {
     assert!(w.ksn(&["fmt"], "a").status.success());
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
-    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["check"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).env("KSN_2A", "shadow").output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_ksn")).args(["check"]).current_dir(w.dir.join("a")).env("KSN_CACHE_DIR", w.dir.join("cache")).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("note: full power through process.spawn (it can start any program): a.apply, a.gen (declared, not verified), a.loud, a.main, a.run, a.run_true, a.start\n"), "{}", out);
 }

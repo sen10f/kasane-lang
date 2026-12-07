@@ -218,7 +218,7 @@ end t.peek
 #[test]
 fn implicit_calls_touching_stateful_static_are_rejected() {
     for (name, src, via) in [("constinit_for", IMPL_FOR, "t.Up.next"), ("constinit_eq", IMPL_EQ, "t.W.eq"), ("constinit_drop", IMPL_DROP, "t.G.drop")] {
-        let t = Tmp::new(name, src);
+        let t = Tmp::new_strict(name, src); // 版 2 の state を足す後始末をすると、トレイトの `uses []` を超える E4021 になる
         let r = run(&["check"], &t.0);
         let out = text(&r.stdout) + &text(&r.stderr);
         assert!(rejected_stateful(r.status.success(), &out, via), "{}: {}", name, out);

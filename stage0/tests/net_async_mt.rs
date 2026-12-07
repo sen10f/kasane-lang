@@ -48,7 +48,7 @@ fn stress_src(batches: usize, per: usize) -> String {
         .replace("core.iter.range(0usize, 1000usize)", &format!("core.iter.range(0usize, {}usize)", batches))
         .replace("b.wrapping_mul(100usize)", &format!("b.wrapping_mul({}usize)", per))
         .replace("t.batch(base, 100usize)", &format!("t.batch(base, {}usize)", per))
-        .replace("5000050000usize", &format!("{}usize", n * (n + 1) / 2))
+        .replace("5_000_050_000usize", &format!("{}usize", n * (n + 1) / 2))
 }
 
 fn echo_src(clients: usize) -> String {

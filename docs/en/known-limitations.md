@@ -38,6 +38,8 @@ Execution is carried out by KIR (the VM for `ksn run` / `ksn test`, native for `
 
 Taking a field of a `Drop` type out with `let s = g.s` is rejected with E3002. Even if you explicitly pass `--engine=tree`, a package with a hand-written `Drop` runs on the VM. The debugger (`ksn debug` / `ksn dap`) also runs on the VM, so you can debug a package with a hand-written `Drop` (only the `--engine=tree` debugger is refused, because it does not run `Drop`).
 
+`drop` is `uses []` (from version 2 of the effect table, operations on Atomics and locks require `state`, so `drop` cannot write to them). To observe the order of drops, a test passes a raw pointer created once in the entry (`core.ptr.from_mut`) through the values and writes to it inside an `unsafe` block (`stage0/tests/data/user_drop/`). The test that checked drops of a type with a derived `Clone` / `PartialEq` was removed: written with a raw pointer field, it needs to compare raw pointers, call a hand-written `PartialEq.eq`, or clone nested aggregates, none of which the KIR lowering supports yet.
+
 ## Known holes in the checker
 
 By convention, code that must not pass is placed in `stage0/tests/data/unsound/`, one case per file, and the ones that cannot be closed yet are listed in `KNOWN_HOLES` in `stage0/tests/check_diag.rs`.
@@ -87,6 +89,8 @@ A run writes only one `panic: ...` or entry `Error: ...` line. Control character
 ## Initializer purity (E4026)
 
 A `const` / `static` initializer that can reach a stateful `static` (a type that contains an Atomic, Mutex, or RwLock) is rejected, even inside a branch that is not evaluated (the check is conservative). Placing the address of a stateful `static` as a value is accepted only where the path from the initializer's root goes through array, tuple, and struct construction only (`static t.R: &core.sync.AtomicU64 = &t.C`). It is rejected inside an enum constructor such as `Some(&t.C)` or through a function that returns `&t.C`. Method calls inside a dependency's function bodies count every method of the same name as a candidate, so a dependency that has a same-named method that reads state can cause a rejection.
+
+From version 2 of the effect table (stage 2a), operations on Atomics and locks require `state`. A `const fn`, and any function called from an initializer, must be `uses []`, so a form that goes through a function that reads state stops first with E2038, and E4026 rarely appears. E4026 is left for forms such as reading a stateful `static` directly in the initializer (`const t.K: u64 = t.HITS.load(..)`).
 
 ## Remaining drop-timing gaps (semantics baseline D1-D4)
 

@@ -66,7 +66,7 @@ fn t.worker_b() -> u32 uses [io.console.out, suspend] panics may
     9u32
 end t.worker_b
 
-fn t.body() -> () uses [io.console.out, suspend] panics may
+fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.worker_a()
@@ -88,7 +88,7 @@ fn t.body() -> () uses [io.console.out, suspend] panics may
     t.say(\"body done\")
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -110,7 +110,7 @@ fn suspend_fn_return_value_and_block_on_result() {
     5u32
 end t.five
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let v = std.task.block_on(fn() -> u32 capture [] {
         t.five()
     })
@@ -138,7 +138,7 @@ fn block_on_drains_unjoined_tasks() {
     t.say(\"unjoined task finished\")
 end t.tick
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let a = std.task.spawn_local(fn() -> () capture [] {
             t.tick(2u32)
@@ -171,7 +171,7 @@ fn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096
     1u32.wrapping_add(t.rec(n.wrapping_sub(1u32)))
 end t.rec
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         let mut hs = 0u32
         let mut j = 0u32
@@ -329,7 +329,7 @@ fn pure_fn_is_accepted_where_suspend_is_allowed() {
     x
 end t.pure
 
-fn t.main() -> () uses [] panics may
+fn t.main() -> () uses [alloc] panics may
     let v = t.pure(3u32)
     let w = std.task.block_on(fn() -> u32 capture [] {
         t.pure(v)
@@ -456,7 +456,7 @@ fn t.call(w: &dyn t.Waiter<[suspend], may>) -> u32 uses [suspend] panics may
     a.wrapping_add(1u32)
 end t.call
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let p = t.Pause { n: 4u32 }
     let r = std.task.block_on(fn() -> u32 capture [move p] {
         t.call(&p)
@@ -511,7 +511,7 @@ fn fn_bound_suspend_closure_runs_under_block_on() {
     f()
 end t.apply
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> u32 capture [] {
         t.apply(fn() -> u32 capture [] {
             std.task.yield_now()
@@ -556,7 +556,7 @@ end t.main
 #[test]
 fn cancel_suspended_task_stops_at_its_suspension_point() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
+        r#"fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("a1")
@@ -582,7 +582,7 @@ fn cancel_suspended_task_stops_at_its_suspension_point() {
     }
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -599,7 +599,7 @@ end t.main
 #[test]
 fn cancel_unstarted_task_never_runs_its_body() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
+        r#"fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let a = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("never")
@@ -610,7 +610,7 @@ fn cancel_unstarted_task_never_runs_its_body() {
     t.say("cancelled")
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
@@ -760,7 +760,7 @@ end t.main
 #[test]
 fn cancel_task_waiting_in_join_stops_it() {
     let src = with_say(
-        r#"fn t.body() -> () uses [io.console.out, suspend] panics may
+        r#"fn t.body() -> () uses [alloc, io.console.out, suspend] panics may
     let b = std.task.spawn_local(
         fn() -> u32 capture [] {
             t.say("b1")
@@ -779,7 +779,7 @@ fn cancel_task_waiting_in_join_stops_it() {
     t.say("after")
 end t.body
 
-fn t.main() -> () uses [io.console.out, suspend] panics may
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
         t.body()
     })
