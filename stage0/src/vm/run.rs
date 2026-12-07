@@ -373,11 +373,32 @@ impl<'a> Vm<'a> {
             Ty::Agg(_) => super::cabi::cty_of(&prog.aggs, cf.ret).ok(),
             _ => None,
         };
-        let sret = matches!(&ret_ct, Some(ct) if crate::ffi::classify(ct) == crate::ffi::Pass::Memory);
+        // Win64 は引数の位置でレジスタが決まり (GP と XMM を別々に数えない)、構造体の渡し方も大きさで決まる。
+        let win = cfg!(all(target_arch = "x86_64", target_os = "windows"));
+        let sret = match &ret_ct {
+            Some(ct) if win => !crate::ffi::win64_by_value(ct),
+            Some(ct) => crate::ffi::classify(ct) == crate::ffi::Pass::Memory,
+            None => false,
+        };
         let (mut gi, mut si) = (usize::from(sret), 0);
         let mut so = 0usize;
         let mut args: Vec<u64> = vec![];
         for t in &cf.ptys {
+            if win {
+                let w = super::cabi::win64_cb_word(gi, matches!(t, Ty::F32 | Ty::F64), gp, sse, stack);
+                gi += 1;
+                if let Ty::Agg(ai) = t {
+                    let ct = super::cabi::cty_of(&prog.aggs, *t).unwrap_or_else(|e| self.die(3, Some(format!("ksn: vm: {}", e))));
+                    args.extend(super::cabi::win64_cb_agg(&ct, w, slots_of(&prog.aggs, Ty::Agg(*ai)) as usize));
+                } else {
+                    args.push(match t {
+                        Ty::F32 => w & 0xffff_ffff,
+                        Ty::F64 | Ty::Ptr | Ty::FnPtr(_) => w,
+                        t => t.wrap(w as i128) as u64,
+                    });
+                }
+                continue;
+            }
             if let Ty::Agg(ai) = t {
                 let ct = super::cabi::cty_of(&prog.aggs, *t).unwrap_or_else(|e| self.die(3, Some(format!("ksn: vm: {}", e))));
                 let n = slots_of(&prog.aggs, Ty::Agg(*ai)) as usize;
