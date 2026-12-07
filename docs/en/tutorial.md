@@ -358,9 +358,9 @@ type tutorial_ffi.Rect layout c derive [Clone, Copy]
     max: tutorial_ffi.Point
 end tutorial_ffi.Rect
 
-extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 link "ffi:rect_area"
-extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () link "ffi:rect_grow"
-extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () link "ffi:rect_each_vertex"
+extern tutorial_ffi.rect_area(r: tutorial_ffi.Rect) -> f64 uses [] panics never link "ffi:rect_area"
+extern tutorial_ffi.rect_grow(r: *mut tutorial_ffi.Rect, d: f64) -> () uses [] panics never link "ffi:rect_grow"
+extern tutorial_ffi.rect_each_vertex(r: tutorial_ffi.Rect, f: fn(f64, f64, *mut tutorial_ffi.Acc) -> () uses [] panics never, user: *mut tutorial_ffi.Acc) -> () uses [] panics never link "ffi:rect_each_vertex"
 ```
 
 Take a raw pointer to a local struct with `core.ptr.from_mut`, and read and write the callback's user data with `core.ptr.read` / `core.ptr.write`. Keep all of this inside `unsafe "ffi" "..."` blocks.

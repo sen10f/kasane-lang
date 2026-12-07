@@ -6,7 +6,7 @@ import shortener_https.store
 // `connections` が 0 なら止めずに待つ。接続 1 本ごとに TLS の握手をし、その上で keep-alive の
 // 要求を順に処理する。ログは標準エラーに 1 行 1 件の JSON。証明書とキーは PEM。
 // アドレスのポートが 0 なら、実際に使ったポートを `listening` のログに書く。
-fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env, io.console, io.fs, io.net, time] panics may
+fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env, io.console, io.fs, io.net, time] panics never
     if std.env.arg_count() < 5usize {
         core.mem.drop(std.log.error("usage", &[("args", "address connections db cert key")]))
         return Err(error.Error.BadRequest)

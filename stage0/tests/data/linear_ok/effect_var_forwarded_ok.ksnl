@@ -19,7 +19,7 @@ fn t.apply[E: uses](f: fn() -> () uses [E] panics never) -> () uses [E] panics n
     f()
 end t.apply
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
     core.mem.drop(t.apply(t.quiet))
     Ok(())
 end t.main

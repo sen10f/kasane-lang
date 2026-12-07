@@ -5353,18 +5353,21 @@ fn stdlib_bodies_have_no_diagnostics() {
 }
 
 /// `KSN_D5_STATS=1` (隠し機能、tests/uncertain_floor.py が読む) は、D5 が決まらないで黙った関数を
-/// `D5U<TAB>ファイル<TAB>関数<TAB>理由,..` で stderr に出す。標準ライブラリには extern の包みがあるので `extern` の行がある。
-/// 切り替えが無いときは出さない。
+/// `D5U<TAB>ファイル<TAB>関数<TAB>理由,..` で stderr に出す。欄の無い extern を呼ぶ包みは `extern` の行になる
+/// (標準ライブラリの extern は EF17 ですべて欄を持つので、ここでは利用者のパッケージで見る)。切り替えが無いときは出さない。
 #[test]
 fn d5_stats_lists_uncertain_functions_by_reason() {
-    let std_dir = root().join("spec").join("stdlib");
-    let std = std_dir.to_str().unwrap();
-    let o = run_with_env(&["check-stdlib"], &root(), &[("KSN_STDLIB", std), ("KSN_D5_STATS", "1")]);
+    let src = "extern t.c_labs(x: i64) -> i64 link \"c:labs\"\n\n\
+fn t.l(x: i64) -> i64 uses [] panics never\n    unsafe \"labs\" \"C の labs\" {\n        t.c_labs(x)\n    }\nend t.l\n\n\
+fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_strict("d5_stats", src);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
     let err = text(&o.stderr);
     let rows: Vec<Vec<&str>> = err.lines().filter(|l| l.starts_with("D5U\t")).map(|l| l.split('\t').collect()).collect();
     assert!(!rows.is_empty() && rows.iter().all(|r| r.len() == 4 && !r[3].is_empty()), "{}", err);
-    assert!(rows.iter().any(|r| r[3].split(',').any(|x| x == "extern")), "{}", err);
-    let o = run_with_env(&["check-stdlib"], &root(), &[("KSN_STDLIB", std)]);
+    assert!(rows.iter().any(|r| r[2] == "t.l" && r[3].split(',').any(|x| x == "extern")), "{}", err);
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     assert!(!text(&o.stderr).contains("D5U\t"), "{}", text(&o.stderr));
 }
 
@@ -5918,15 +5921,14 @@ fn t.main() -> () uses [io.console] panics never\n    let mut a = t.A {\n       
     assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "got\n".to_string()), "{}", text(&o.stderr));
     let k = text(&run(&["kir", "t.main"], &t.0).stdout);
     assert!(k.lines().any(|l| l.contains(" key=t.use_it<t.A> ") && l.contains("uses=[io.console]")), "{}", k);
-    // 呼び出し元の宣言が impl の効果より狭い形は、検査は今も通す (当てはまらない効果変数を covers が黙って通す既知の穴。
-    // unbound_effect_var_stays_silent) が、KIR はインスタンスの uses で照らして下ろさない (前は E を落として下ろした)。
+    // 呼び出し元の宣言が impl の効果より狭い形は、検査も境界の impl から E を当てはめて E4001 にする (EF17。前は検査が
+    // 通し KIR だけがインスタンスの uses で照らして拒んでいた)。
     let narrow = src.replace("fn t.main() -> () uses [io.console] panics never", "fn t.main() -> () uses [] panics never");
     let t2 = Tmp::new_strict("bound_eff_narrow", &narrow);
-    let o = run(&["kir", "t.main"], &t2.0);
-    let all = text(&o.stdout) + &text(&o.stderr);
-    assert!(all.contains("t.use_it<t.A> の uses io.console が呼び出し元にない"), "{}", all);
-    // E を 2 つの境界が共有し、片方の実引数が型パラメータの値なら、具体的な型の impl から E が当てはまっても決まらない
-    // (型パラメータの値の impl の効果は数えていない。D5 は effect-var-callee-type-param で黙る)。
+    let c = text(&run_with_env(&["check"], &t2.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert!(c.contains("E4001") && c.contains("t.use_it uses effect `io.console` not declared by the caller"), "{}", c);
+    // E を 2 つの境界が共有し、片方の実引数が呼び出し元の型パラメータの値なら、呼び出し元の境界の実引数で当てはめる
+    // (呼び出し元の変数・具体名を流す形。EF17 で決まるようになった)。
     let two = format!(
         "{}\nfn t.both[R: linear + std.io.Read<[E]>, Q: linear + std.io.Read<[E]>, E: uses](r: &mut R, q: &mut Q) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    let x = match r.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    let y = match q.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    x.wrapping_add(y)\nend t.both\n\n\
 fn t.via[Q2: linear + std.io.Read<[io.console]>](a: &mut t.A, q: &mut Q2) -> usize uses [io.console] panics never pub\n    t.both(a, q)\nend t.via\n",
@@ -5935,7 +5937,7 @@ fn t.via[Q2: linear + std.io.Read<[io.console]>](a: &mut t.A, q: &mut Q2) -> usi
     let t3 = Tmp::new_strict("bound_eff_param", &two);
     let c = run_with_env(&["check"], &t3.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
-    assert!(text(&c.stderr).lines().any(|l| l.starts_with("D5U\t") && l.contains("t.via") && l.contains("effect-var-callee-type-param")), "{}", text(&c.stderr));
+    assert!(!text(&c.stderr).lines().any(|l| l.starts_with("D5U\t") && l.contains("t.via")), "{}", text(&c.stderr));
 }
 
 /// 段 2a の EF10: extern に効果の欄 `uses .. panics ..` を書ける。欄のある extern を呼ぶ関数の効果は宣言から推移し
@@ -5971,7 +5973,8 @@ fn t.wide(x: i32) -> i32 uses [time] panics never\n    unsafe \"abs\" \"C の ab
     assert!(after.contains("extern t.c_labs(x: i64) -> i64 link \"c:labs\""), "{}", after);
 }
 
-/// 処理系の panic の入口 (core.panic.rt_panic) だけは欄が無くても E4034 にしない。std の extern (tls) には出る。
+/// 処理系の panic の入口 (core.panic.rt_panic) だけは欄が無くても E4034 にしない。std の extern は EF17 ですべて欄を持つ
+/// (tls の extern は包みの宣言と同じ欄にした) ので、影でも E4034 は出ない。
 #[test]
 fn stdlib_externs_without_field_are_e4034_in_shadow_except_rt_panic() {
     let t = Tmp::new("stdlib_e4034", "fn t.main() -> () uses [] panics never\n    ()\nend t.main\n");
@@ -5979,5 +5982,126 @@ fn stdlib_externs_without_field_are_e4034_in_shadow_except_rt_panic() {
     let head = &sh[..sh.len().min(2000)];
     let row = |f: &str| sh.lines().find(|l| l.starts_with("D2A\t") && l.split('\t').nth(2) == Some(f)).map(|l| l.split('\t').nth(4).unwrap().to_string());
     assert!(!row("core.panic.rt_panic").is_some_and(|c| c.contains("E4034")), "{}", head);
-    assert!(sh.lines().any(|l| l.starts_with("D2A\t") && l.contains("std.tls.") && l.ends_with("E4034")), "{}", head);
+    assert!(row("std.tls.c_ssl_read").is_some(), "{}", head);
+    assert!(!sh.lines().any(|l| l.starts_with("D2A\t") && l.ends_with("E4034")), "{}", head);
+}
+
+/// 段 2a の EF17 (改修計画 A2・Q20): D5 は決まらない呼び出し 1 つだけを除いて宣言と比べ、その呼び出しを E4035 にする。
+/// 依存として読まれるパッケージでは E4035 は誤り (と、除いた残りとの E4025)。根のパッケージでは警告だが、段 2a の間は影
+/// (`KSN_2A=shadow`) でだけ出し、既定では関数ごと黙る (check の出力を段 1a と比べるため。EF4 で既定に)。
+#[test]
+fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
+    // `for` が効果変数を持つアダプタの `next` を暗に呼ぶ形は決まらない (for-next-effect-var)。宣言の io.net は本体のどこにも無い。
+    let lib = |m: &str| format!("fn {m}.sum() -> u32 uses [io.net] panics never pub\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {{\n        i\n    }}) {{\n        s = s.wrapping_add(x)\n    }}\n    s\nend {m}.sum\n");
+    let t = Tmp::new("ef17_root", &format!("{}\nfn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n", lib("t")));
+    let env = [("KSN_CHECK_CACHE", "0")];
+    let o = run_with_env(&["check", "--json"], &t.0, &env);
+    assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), String::new()), "既定の根は黙る: {}", text(&o.stderr));
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]);
+    let out = text(&o.stdout);
+    assert!(out.lines().any(|l| l.contains("\"E4035\"") && l.contains("\"fatal\": false") && l.contains("for-next-effect-var")), "{}", out);
+    // 決まらない呼び出しを除いた本体 (`uses []`) より宣言が広いので E4025 (改修計画 A2 の「起きる問題」の 1 つ目)。
+    assert!(out.lines().any(|l| l.contains("\"E4025\"") && l.contains("t.sum") && l.contains("write `uses [] panics never`")), "{}", out);
+    // 依存として読むと E4035 は誤り。
+    let r = Tmp::new_strict("ef17_dep", "fn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(dep.sum())\n    Ok(())\nend t.main\n");
+    let dep = r.0.join("dep");
+    fs::create_dir_all(dep.join("src")).unwrap();
+    fs::write(dep.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+    fs::write(dep.join("src/dep.ksnl"), lib("dep")).unwrap();
+    fs::write(r.0.join("kasane.toml"), format!("{}dep = {{ path = \"dep\" }}\n", TOML)).unwrap();
+    run(&["update"], &r.0);
+    let o = run_with_env(&["check", "--json"], &r.0, &env);
+    let out = text(&o.stdout);
+    assert_ne!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.lines().any(|l| l.contains("\"E4035\"") && l.contains("\"fatal\": true") && l.contains("dep.sum")), "{}", out);
+    // 改修計画 A2 の 2 つ目: 閉包を受ける関数の宣言の具体名 (io.net) は、効果変数を持つ宣言でも本体の具体名と比べる。
+    let t = Tmp::new_strict("ef17_closure", "fn t.apply[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [io.net, EF] panics PF pub\n    f(x)\nend t.apply\n\nfn t.main() -> Result<(), std.io.Error> uses [io.net] panics never\n    core.mem.drop(t.apply(fn(n: u32) -> u32 capture [] {\n        n\n    }, 1u32))\n    Ok(())\nend t.main\n");
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
+    assert!(out.lines().any(|l| l.contains("\"E4025\"") && l.contains("t.apply") && l.contains("write `uses [EF] panics PF`")), "{}", out);
+}
+
+/// EF17: 前は決まらないとして D5 が黙った形を、検査器が当てはめて決める (型の注釈や完全修飾が要らない形)。
+/// 関数の項目を渡す `map_err`・`dyn Tr<..>` の実引数・型パラメータの受け手のメソッド・組み込みの比較・明示型引数。
+#[test]
+fn d5_determines_fn_items_dyn_args_bound_receivers_and_explicit_targs() {
+    let src = "trait t.Tr[E: uses, P: panics]\n    fn m(self: &Self) -> u32 uses [E] panics P\nend t.Tr\n\n\
+fn t.bad(e: u32) -> u32 uses [] panics never\n    e\nend t.bad\n\n\
+fn t.cmp_it[T: core.cmp.Ord](a: &T, b: &T) -> bool uses [] panics never\n    match a.cmp(b) {\n        core.cmp.Ordering.Less => true\n        core.cmp.Ordering.Equal => false\n        core.cmp.Ordering.Greater => false\n    }\nend t.cmp_it\n\n\
+fn t.g[E: uses]() -> u8 uses [E] panics never\n    1u8\nend t.g\n\n\
+fn t.lift(r: Result<u32, u32>) -> Result<u32, u32> uses [] panics never\n    r.map_err(t.bad)\nend t.lift\n\n\
+fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.lift(Ok(1u32)))\n    core.mem.drop(t.cmp_it(&1u32, &2u32))\n    core.mem.drop(t.g::<[]>())\n    core.mem.drop(5u32.cmp(&6u32))\n    Ok(())\nend t.main\n\n\
+fn t.relay[E: uses, P: panics](h: &dyn t.Tr<E, P>) -> u32 uses [E] panics P\n    t.take(h)\nend t.relay\n\n\
+fn t.take[E: uses, P: panics](h: &dyn t.Tr<E, P>) -> u32 uses [E] panics P\n    h.m()\nend t.take\n";
+    let t = Tmp::new_strict("ef17_determined", src);
+    let o = run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_D5_STATS", "1")]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(!text(&o.stderr).lines().any(|l| l.starts_with("D5U\t")), "{}", text(&o.stderr));
+    // 決まった効果で宣言の広すぎも見える: map_err に渡した関数の項目は `uses []` なので、`uses [io.fs]` は E4025。
+    let wide = src.replace("fn t.lift(r: Result<u32, u32>) -> Result<u32, u32> uses [] panics never", "fn t.lift(r: Result<u32, u32>) -> Result<u32, u32> uses [io.fs] panics never");
+    let t = Tmp::new_strict("ef17_determined_wide", &wide);
+    let c = text(&run_with_env(&["check"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert!(c.contains("E4025") && c.contains("t.lift"), "{}", c);
+}
+
+/// EF17 の直し (レビュー): 名前つきの型に書いた効果実引数は型の同一性に入らないので、EF9b の当てはめが信じる前に、広い効果の
+/// 値を狭い効果の型へ移す所 (実引数・if の合流) を E4001 / E4002 で止める。呼び出し元の効果変数だけを書いた型 (`Router<E2, P2>`)、
+/// 呼び出し元の型パラメータの境界を流す形 (`Q: Rd<[io.console]>`・`X: Rd<[E2]>` を `R: Rd<[E]>` へ) も E4001 で当てはめる
+/// (直す前はどれも黙って通った)。
+#[test]
+fn effect_args_of_named_types_and_bound_flows_are_checked() {
+    let src = "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.launder(r: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    t.quiet(r)\nend t.launder\n\nfn t.merge(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let r = if c {\n        a\n    } else {\n        b\n    }\n    t.quiet(r)\nend t.merge\n\nfn t.relay[E2: uses, P2: panics](r: &t.Router<E2, P2>) -> u32 uses [] panics may\n    r.run(1u32)\nend t.relay\n\ntrait t.Rd[E: uses]\n    fn rd(self: &mut Self) -> u32 uses [E] panics never\nend t.Rd\n\nfn t.one[R: t.Rd<[E]>, E: uses](r: &mut R) -> u32 uses [E] panics never\n    r.rd()\nend t.one\n\nfn t.via2[Q: t.Rd<[io.console]>](q: &mut Q) -> u32 uses [] panics never\n    t.one(q)\nend t.via2\n\nfn t.flow[X: t.Rd<[E2]>, E2: uses](x: &mut X) -> u32 uses [] panics never\n    t.one(x)\nend t.flow\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let t = Tmp::new_strict("ef17_rv_named", src);
+    // 影 (`KSN_2A=shadow`) なら根の E4035 (決まらない呼び出し) も見える。
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
+    let has = |code: &str, fqn: &str, word: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)) && l.contains(word));
+    assert!(has("E4001", "t.launder", "io.console") && has("E4002", "t.launder", "panics may"), "{}", out);
+    // 注釈の無い合流の値は型に書いた効果実引数を信じない (fail-closed): 決まらない呼び出し。
+    assert!(has("E4035", "t.merge", "effect-arg-unknown"), "{}", out);
+    assert!(has("E4001", "t.relay", "`E2`"), "{}", out);
+    assert!(has("E4001", "t.via2", "io.console"), "{}", out);
+    assert!(has("E4001", "t.flow", "`E2`"), "{}", out);
+    assert!(!out.lines().any(|l| l.contains("\"fqn\": \"t.quiet\"") || l.contains("\"fqn\": \"t.one\"")), "{}", out);
+}
+
+/// EF17 の直し (レビュー): 根の決まらない呼び出し (E4035。根では警告) があっても、const / static の初期化式の検査 (E4024) を飛ばさない。
+#[test]
+fn root_undetermined_call_does_not_skip_const_init_checks() {
+    let t = Tmp::new_strict("ef17_rv_const", "const t.X: u32 = 1u32 / 0u32\n\nfn t.sum() -> u32 uses [] panics never\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {\n        i\n    }) {\n        s = s.wrapping_add(x)\n    }\n    s\nend t.sum\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n");
+    for env in [vec![("KSN_CHECK_CACHE", "0")], vec![("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]] {
+        let o = run_with_env(&["check"], &t.0, &env);
+        assert!(text(&o.stdout).contains("E4024"), "{:?}: {}{}", env, text(&o.stdout), text(&o.stderr));
+    }
+}
+
+/// EF17 の再レビュー: 型に書いた効果実引数を当てはめに使うのは、仮引数と注釈つきの `let` の束縛をそのまま使う値だけ (fail-closed)。
+/// 合流で広い型へ入れる正しい形 (c6・c9。腕の順によらない) は通り、列挙子 (d3)・配列 (d2)・組のパターン (c5)・戻り値 (k)・欄 (ko) を
+/// 経た値は決まらない呼び出し (E4035) になる (直す前は c6・c9 が E4001 / E4002 になり、ほかは黙って通った)。
+#[test]
+fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
+    let t = Tmp::new_strict("ef17_rv_trust", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.me[E: uses, P: panics](self: &t.Router<E, P>) -> &t.Router<E, P> uses [] panics never\n    self\nend t.Router.me\n\ntype t.Outer[E: uses, P: panics]\n    r: t.Router<E, P>\nend t.Outer\n\nenum t.W\n    One(t.Router<[], never>)\nend t.W\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.loud(r: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    r.run(1u32)\nend t.loud\n\nfn t.c6(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    let r: &t.Router<[io.console], may> = if c {\n        a\n    } else {\n        b\n    }\n    r.run(1u32)\nend t.c6\n\nfn t.c9(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    t.loud(if c {\n        a\n    } else {\n        b\n    })\nend t.c9\n\nfn t.d3(b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    match t.W.One(b) {\n        t.W.One(r) => t.quiet(&r)\n    }\nend t.d3\n\nfn t.d2(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics may\n    let rs = [a, b]\n    t.quiet(rs[1usize])\nend t.d2\n\nfn t.c5(b: &t.Router<[io.console], may>) -> u32 uses [] panics may\n    let (x, n): (&t.Router<[], never>, u32) = (b, 1u32)\n    x.run(n)\nend t.c5\n\nfn t.k[E: uses, P: panics](r: &t.Router<[io.console], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(r.me().run(1u32))\nend t.k\n\nfn t.ko[E: uses, P: panics](o: &t.Outer<[io.console], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(o.r.run(1u32))\nend t.ko\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
+    let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
+    for f in ["t.c6", "t.c9", "t.quiet", "t.loud"] {
+        assert!(!has("E4001", f) && !has("E4002", f) && !has("E4035", f) && !has("E4025", f), "{}: {}", f, out);
+    }
+    for f in ["t.c5", "t.d2", "t.d3", "t.k", "t.ko"] {
+        assert!(has("E4035", f), "{}: {}", f, out);
+    }
+    // 呼び出し元と同じ名前の panic 変数でも、束ねられない呼び先の変数は取り違えない。
+    assert!(has("E4002", "t.k") && has("E4002", "t.ko"), "{}", out);
+}
+
+/// EF17 の再々レビュー: 型の効果実引数を信じるのは `mut` で無い束縛で型に `&mut` を含まない値だけ (書き換えられない値)。
+/// 注釈の無い `&mut` の別名 (h・a1)、総称の `&mut T` (swap の a2・replace の a3・利用者の put の a4)、`&mut self` のメソッド (a6) で
+/// 広い値に書き換えた束縛と、同じ効果変数が複数の実引数から食い違って当てはまる形 (q) は、当てはめずに決まらない呼び出し
+/// (E4035) と束ねられない panic 変数の E4002 になる (直す前はどれも黙って通った)。一致する形 (ok) は通る。
+#[test]
+fn effect_args_are_trusted_only_from_bindings_that_cannot_be_rewritten() {
+    let t = Tmp::new_strict("ef17_rv_mut", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.both[E: uses, P: panics](self: &t.Router<E, P>, o: &t.Router<E, P>) -> u32 uses [E] panics P\n    self.run(o.run(1u32))\nend t.Router.both\n\nfn t.Router.set[E: uses, P: panics](self: &mut t.Router<E, P>, o: t.Router<E, P>) -> () uses [] panics never\n    self.handlers = o.handlers\nend t.Router.set\n\nfn t.put[T](x: &mut T, v: T) -> () uses [] panics never\n    *x = v\nend t.put\n\nfn t.h(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    let p = &mut r\n    *p = b\n    r.run(1u32)\nend t.h\n\nfn t.a1(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    let q = &mut *r\n    *q = b\n    r.run(1u32)\nend t.a1\n\nfn t.a2(r: &mut t.Router<[], never>, w: &mut t.Router<[io.console], may>) -> u32 uses [] panics never\n    core.mem.swap(r, w)\n    r.run(1u32)\nend t.a2\n\nfn t.a3(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    let _old = core.mem.replace(r, b)\n    r.run(1u32)\nend t.a3\n\nfn t.a4(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    t.put(&mut r, b)\n    r.run(1u32)\nend t.a4\n\nfn t.a6(r: &mut t.Router<[], never>, b: t.Router<[io.console], may>) -> u32 uses [] panics never\n    r.set(b)\n    r.run(1u32)\nend t.a6\n\nfn t.q(a: &t.Router<[], never>, b: &t.Router<[io.console], may>) -> u32 uses [] panics never\n    b.both(a)\nend t.q\n\nfn t.ok(a: &t.Router<[io.console], may>, b: &t.Router<[io.console], may>) -> u32 uses [io.console] panics may\n    a.both(b)\nend t.ok\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0"), ("KSN_2A", "shadow")]).stdout);
+    let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
+    for f in ["t.h", "t.a1", "t.a2", "t.a3", "t.a4", "t.a6", "t.q"] {
+        assert!(has("E4035", f) && has("E4002", f), "{}: {}", f, out);
+    }
+    assert!(!out.lines().any(|l| l.contains("\"fqn\": \"t.ok\"")), "{}", out);
 }

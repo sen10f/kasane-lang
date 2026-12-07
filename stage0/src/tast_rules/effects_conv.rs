@@ -478,6 +478,12 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 _ => {}
             }
         });
+        // 型に書いた効果実引数 (`Router<[io.console], may>`) を信じる束縛へ入る値は、受け側が覆うかを比べる (effects_inst の `flows`)。
+        for (line, v) in super::effects_inst::flows(p, d, &b.body) {
+            if let super::effects_inst::Verdict::Bad(v) = v {
+                ck.push(v, line);
+            }
+        }
         for (code, msg, line) in ck.found {
             let line = if line != 0 { line } else { crate::parser::unpack_pos(d.line).0 };
             let dg = Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line, col: 0, msg };

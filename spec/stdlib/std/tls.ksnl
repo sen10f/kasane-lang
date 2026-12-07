@@ -31,51 +31,53 @@ type std.tls.TlsStream linear pub
     tcp: std.net.TcpStream
 end std.tls.TlsStream
 
-extern std.tls.c_err_get_error() -> u64 link "libcrypto.so.3:ERR_get_error"
+extern std.tls.c_err_get_error() -> u64 uses [] panics never link "libcrypto.so.3:ERR_get_error"
 
-extern std.tls.c_ssl_accept(ssl: *mut u8) -> i32 link "libssl.so.3:SSL_accept"
+extern std.tls.c_ssl_accept(ssl: *mut u8) -> i32 uses [] panics never link "libssl.so.3:SSL_accept"
 
-extern std.tls.c_ssl_connect(ssl: *mut u8) -> i32 link "libssl.so.3:SSL_connect"
+extern std.tls.c_ssl_connect(ssl: *mut u8) -> i32 uses [] panics never link "libssl.so.3:SSL_connect"
 
-extern std.tls.c_ssl_ctrl(ssl: *mut u8, cmd: i32, larg: i64, parg: *const u8) -> i64 link "libssl.so.3:SSL_ctrl"
+extern std.tls.c_ssl_ctrl(ssl: *mut u8, cmd: i32, larg: i64, parg: *const u8) -> i64 uses [] panics never link "libssl.so.3:SSL_ctrl"
 
-extern std.tls.c_ssl_ctx_check_private_key(ctx: *mut u8) -> i32 link "libssl.so.3:SSL_CTX_check_private_key"
+extern std.tls.c_ssl_ctx_check_private_key(ctx: *mut u8) -> i32 uses [] panics never link "libssl.so.3:SSL_CTX_check_private_key"
 
-extern std.tls.c_ssl_ctx_ctrl(ctx: *mut u8, cmd: i32, larg: i64, parg: *mut u8) -> i64 link "libssl.so.3:SSL_CTX_ctrl"
+extern std.tls.c_ssl_ctx_ctrl(ctx: *mut u8, cmd: i32, larg: i64, parg: *mut u8) -> i64 uses [] panics never link "libssl.so.3:SSL_CTX_ctrl"
 
-extern std.tls.c_ssl_ctx_free(ctx: *mut u8) -> () link "libssl.so.3:SSL_CTX_free"
+extern std.tls.c_ssl_ctx_free(ctx: *mut u8) -> () uses [] panics never link "libssl.so.3:SSL_CTX_free"
 
-extern std.tls.c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 link "libssl.so.3:SSL_CTX_load_verify_locations"
+extern std.tls.c_ssl_ctx_load_system_ca(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 uses [] panics never link "libssl.so.3:SSL_CTX_load_verify_locations"
 
-extern std.tls.c_ssl_ctx_new(method: *const u8) -> *mut u8 link "libssl.so.3:SSL_CTX_new"
+extern std.tls.c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_load_verify_locations"
 
-extern std.tls.c_ssl_ctx_set_verify(ctx: *mut u8, mode: i32, callback: *mut u8) -> () link "libssl.so.3:SSL_CTX_set_verify"
+extern std.tls.c_ssl_ctx_new(method: *const u8) -> *mut u8 uses [] panics never link "libssl.so.3:SSL_CTX_new"
 
-extern std.tls.c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32 link "libssl.so.3:SSL_CTX_use_certificate_chain_file"
+extern std.tls.c_ssl_ctx_set_verify(ctx: *mut u8, mode: i32, callback: *mut u8) -> () uses [] panics never link "libssl.so.3:SSL_CTX_set_verify"
 
-extern std.tls.c_ssl_ctx_use_private_key_file(ctx: *mut u8, file: *const u8, kind: i32) -> i32 link "libssl.so.3:SSL_CTX_use_PrivateKey_file"
+extern std.tls.c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_use_certificate_chain_file"
 
-extern std.tls.c_ssl_free(ssl: *mut u8) -> () link "libssl.so.3:SSL_free"
+extern std.tls.c_ssl_ctx_use_private_key_file(ctx: *mut u8, file: *const u8, kind: i32) -> i32 uses [io.fs] panics never link "libssl.so.3:SSL_CTX_use_PrivateKey_file"
 
-extern std.tls.c_ssl_get_error(ssl: *mut u8, ret: i32) -> i32 link "libssl.so.3:SSL_get_error"
+extern std.tls.c_ssl_free(ssl: *mut u8) -> () uses [] panics never link "libssl.so.3:SSL_free"
 
-extern std.tls.c_ssl_get_verify_result(ssl: *mut u8) -> i64 link "libssl.so.3:SSL_get_verify_result"
+extern std.tls.c_ssl_get_error(ssl: *mut u8, ret: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_get_error"
 
-extern std.tls.c_ssl_new(ctx: *mut u8) -> *mut u8 link "libssl.so.3:SSL_new"
+extern std.tls.c_ssl_get_verify_result(ssl: *mut u8) -> i64 uses [] panics never link "libssl.so.3:SSL_get_verify_result"
 
-extern std.tls.c_ssl_read(ssl: *mut u8, buffer: *mut u8, num: i32) -> i32 link "libssl.so.3:SSL_read"
+extern std.tls.c_ssl_new(ctx: *mut u8) -> *mut u8 uses [] panics never link "libssl.so.3:SSL_new"
 
-extern std.tls.c_ssl_set1_host(ssl: *mut u8, host: *const u8) -> i32 link "libssl.so.3:SSL_set1_host"
+extern std.tls.c_ssl_read(ssl: *mut u8, buffer: *mut u8, num: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_read"
 
-extern std.tls.c_ssl_set_fd(ssl: *mut u8, fd: i32) -> i32 link "libssl.so.3:SSL_set_fd"
+extern std.tls.c_ssl_set1_host(ssl: *mut u8, host: *const u8) -> i32 uses [] panics never link "libssl.so.3:SSL_set1_host"
 
-extern std.tls.c_ssl_shutdown(ssl: *mut u8) -> i32 link "libssl.so.3:SSL_shutdown"
+extern std.tls.c_ssl_set_fd(ssl: *mut u8, fd: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_set_fd"
 
-extern std.tls.c_ssl_write(ssl: *mut u8, buffer: *const u8, num: i32) -> i32 link "libssl.so.3:SSL_write"
+extern std.tls.c_ssl_shutdown(ssl: *mut u8) -> i32 uses [io.net] panics never link "libssl.so.3:SSL_shutdown"
 
-extern std.tls.c_tls_client_method() -> *const u8 link "libssl.so.3:TLS_client_method"
+extern std.tls.c_ssl_write(ssl: *mut u8, buffer: *const u8, num: i32) -> i32 uses [] panics never link "libssl.so.3:SSL_write"
 
-extern std.tls.c_tls_server_method() -> *const u8 link "libssl.so.3:TLS_server_method"
+extern std.tls.c_tls_client_method() -> *const u8 uses [] panics never link "libssl.so.3:TLS_client_method"
+
+extern std.tls.c_tls_server_method() -> *const u8 uses [] panics never link "libssl.so.3:TLS_server_method"
 
 fn std.tls.TlsAcceptor.accept(self: &std.tls.TlsAcceptor, tcp: std.net.TcpStream) -> Result<std.tls.TlsStream, std.tls.Error> uses [io.net] panics never pub
     let fd = tcp.fd()
@@ -311,7 +313,7 @@ end std.tls.ctx_load_ca
 fn std.tls.ctx_system_ca(ctx: *mut u8, path: &str) -> bool uses [] panics never
     let file = std.tls.byte_ptr(path.as_bytes())
     let loaded = unsafe "tls" "SSL_CTX_load_verify_locations reads the fixed system CA bundle" {
-        std.tls.c_ssl_ctx_load_verify_locations(ctx, file, core.ptr.null_mut())
+        std.tls.c_ssl_ctx_load_system_ca(ctx, file, core.ptr.null_mut())
     }
     if loaded == 1i32 {
         return true

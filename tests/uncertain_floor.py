@@ -46,12 +46,16 @@ def parse(err):
     return out
 
 
-def run(args, cwd):
+def run(args, cwd, need_stats=False):
     r = subprocess.run([KSN] + args, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=ENV)
     # 検査器が落ちると行が出ず件数が 0 に見えて通ってしまうので、異常終了はここで止める。
     if r.returncode < 0 or 'panicked at' in r.stderr:
         print(f'uncertain floor: ksn {" ".join(args)} が {cwd} で異常終了した (rc={r.returncode})')
         print(r.stderr[-800:])
+        sys.exit(2)
+    # 検査器は KSN_D5_STATS のとき、調べた関数の数の `D5N` の行を必ず出す (決まらない関数が 0 でも)。無ければ古い ksn。
+    if need_stats and not any(ln.startswith('D5N\t') for ln in r.stderr.splitlines()):
+        print(f'uncertain floor: ksn {" ".join(args)} が D5N の行を出さない (KSN_D5_STATS の無い古い ksn か)')
         sys.exit(2)
     return parse(r.stderr)
 
@@ -68,11 +72,7 @@ def main():
     if not os.path.isfile(KSN):
         print(f'uncertain floor: ksn が無い ({KSN})。先に cd stage0 && cargo build --release')
         return 2
-    got = {'stdlib': count(run(['check-stdlib'], ROOT))}
-    if got['stdlib']['functions'] == 0:
-        # 標準ライブラリには extern の包みがあり必ず行が出る。0 は KSN_D5_STATS が効いていない (古い実行体など)。
-        print('uncertain floor: check-stdlib が D5U の行を 1 つも出さない (KSN_D5_STATS の無い古い ksn か)')
-        return 2
+    got = {'stdlib': count(run(['check-stdlib'], ROOT, need_stats=True))}
     for g in GROUPS[1:]:
         found = {}
         for d in packages(g):

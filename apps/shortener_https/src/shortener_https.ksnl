@@ -2,7 +2,7 @@ import shortener_https.error
 import shortener_https.serve
 import shortener_https.store
 
-fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env, io.console, io.fs, io.net, time] panics may
+fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc, env, io.console, io.fs, io.net, time] panics never
     if std.env.arg_count() < 5usize {
         core.mem.drop(std.log.error("usage", &[("args", "address connections db cert key")]))
         return Err(error.Error.BadRequest)

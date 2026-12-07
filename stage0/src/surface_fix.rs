@@ -971,6 +971,121 @@ fn explicit_fn_bound(l: &str) -> Option<String> {
     Some(format!("fn {}[{}, {}: uses, {}: panics]{}", head, gens.join(","), e, p, tail))
 }
 
+/// EF9 (A8・決定 40): 欄に効果実引数を省いた `dyn Tr` (`Tr[E: uses, P: panics]`) を持つ型 `ty` を、効果変数で総称にする。
+/// 型の見出しに `gens` (`E: uses, P: panics`)、欄と `ty` のメソッドの署名の `dyn Tr` に `<E, P>` (`traits` の対)、impl 行と
+/// メソッドの署名の `ty` に `<eargs>` を足す。`ty` を引数に受けるメソッド (トレイトの impl のメソッドを除く) は、`uses` に
+/// `e` (効果変数。無ければ空) を足し、`panics never` を `p` (panic 変数) にする (`may` はそのまま。`stack` を持つものは触らない)。
+/// 呼び出し側の `ty` の型 (`r: &ty`) は触らない: 効果実引数は使う側が決める (`&ty<[io.console], may>`)。
+pub fn dyn_field_effects(text: &str, ty: &str, traits: &[(String, String)], gens: &str, eargs: &str, e: &str, p: &str) -> String {
+    let id = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    // `dyn Tr` の後ろに `<` が無いものだけに実引数を足す。
+    let add_dyn = |s: &str| {
+        let mut s = s.to_string();
+        for (tr, a) in traits {
+            let pat = format!("dyn {}", tr);
+            let mut from = 0;
+            while let Some(k) = s[from..].find(&pat).map(|k| k + from) {
+                let end = k + pat.len();
+                if s[end..].chars().next().map_or(true, |c| !id(c) && c != '<') {
+                    s.insert_str(end, &format!("<{}>", a));
+                }
+                from = end;
+            }
+        }
+        s
+    };
+    // 語として現れる `ty` (前後が名前の文字でない。後ろに `<` があるものは書き済み) に実引数を足す。
+    let add_ty = |s: &str| {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(k) = rest.find(ty) {
+            let before = if k > 0 { rest[..k].chars().last() } else { out.chars().last() };
+            let after = rest[k + ty.len()..].chars().next();
+            out.push_str(&rest[..k + ty.len()]);
+            if before.map_or(true, |c| !id(c)) && after.map_or(true, |c| !id(c) && c != '<') {
+                out.push_str(&format!("<{}>", eargs));
+            }
+            rest = &rest[k + ty.len()..];
+        }
+        out.push_str(rest);
+        out
+    };
+    // 名前の直後の `[..]` に足すか、`[..]` を作る。
+    let add_gens = |head: &str, rest: &str| -> String {
+        if let Some(r) = rest.strip_prefix('[') {
+            let mut depth = 1i32;
+            for (i, c) in r.char_indices() {
+                match c {
+                    '[' | '<' | '(' => depth += 1,
+                    ']' | ')' => depth -= 1,
+                    '>' if !r[..i].ends_with('-') => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    return format!("{}[{}, {}]{}", head, &r[..i], gens, &r[i + 1..]);
+                }
+            }
+            format!("{}{}", head, rest)
+        } else {
+            format!("{}[{}]{}", head, gens, rest)
+        }
+    };
+    let mut in_type = false;
+    let mut out = vec![];
+    for l in text.split('\n') {
+        let mut l = l.to_string();
+        if let Some(r) = l.strip_prefix(&format!("type {}", ty)) {
+            if r.is_empty() || r.starts_with(' ') || r.starts_with('[') {
+                l = add_gens(&format!("type {}", ty), r);
+                in_type = true;
+            }
+        } else if in_type {
+            if l == format!("end {}", ty) {
+                in_type = false;
+            } else {
+                l = add_dyn(&l);
+            }
+        } else if l.starts_with("impl ") && l.ends_with(&format!(" for {}", ty)) {
+            l = format!("impl[{}]{}<{}>", gens, &l["impl".len()..], eargs);
+        } else if let Some(r) = l.strip_prefix(&format!("fn {}.", ty)) {
+            let n: usize = r.chars().take_while(|c| c.is_alphanumeric() || *c == '_').map(char::len_utf8).sum();
+            let head = format!("fn {}.{}", ty, &r[..n]);
+            let sig = add_ty(&add_dyn(&r[n..]));
+            // 引数の列 (最初の `(` から対の `)` まで) に `ty<..>` があれば、`ty` を受けるメソッド。
+            let params = sig.find('(').and_then(|o| {
+                let mut d = 0i32;
+                sig[o..].char_indices().find_map(|(i, c)| {
+                    d += match c {
+                        '(' => 1,
+                        ')' => -1,
+                        _ => 0,
+                    };
+                    (d == 0).then(|| &sig[o..o + i])
+                })
+            });
+            let takes = params.map_or(false, |ps| ps.contains(&format!("{}<{}>", ty, eargs)));
+            let mut sig = add_gens(&head, &sig)[head.len()..].to_string();
+            if takes && !sig.contains(" impls ") {
+                if let Some(k) = sig.rfind(" uses [") {
+                    let a = k + " uses [".len();
+                    if let Some(b) = sig[a..].find(']').map(|x| x + a) {
+                        let pk = sig[b..].find(" panics never").map(|x| x + b);
+                        if let (Some(x), false) = (pk, p.is_empty() || sig[b..].contains(" stack ")) {
+                            sig.replace_range(x + " panics ".len()..x + " panics never".len(), p);
+                        }
+                        if !e.is_empty() && !sig[a..b].split(',').any(|x| x.trim() == e) {
+                            sig.insert_str(b, &if sig[a..b].trim().is_empty() { e.to_string() } else { format!(", {}", e) });
+                        }
+                    }
+                }
+            }
+            l = format!("{}{}", head, sig);
+        }
+        out.push(l);
+    }
+    out.join("\n")
+}
+
 /// 生の文面にすべての表面の書き換えを、動かなくなるまで当てる。
 pub fn rewrite(text: &str) -> String {
     let mut cur = text.to_string();
