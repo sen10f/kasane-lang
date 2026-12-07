@@ -161,7 +161,8 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, tk: &crate::types::TypeCk
     let mut out: Vec<Diag> = vec![];
     for &di in user {
         let d = &p.defs[di];
-        if d.kw != "fn" {
+        // test の本体と const / static の初期化式も TAST に本体を持つ (旧の E2030 は捨てるので、ここで見ないと抜ける)。
+        if !matches!(d.kw.as_str(), "fn" | "test" | "const" | "static") {
             continue;
         }
         let Some(b) = tast.bodies.get(&di) else { continue };

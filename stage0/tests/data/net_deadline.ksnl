@@ -141,7 +141,61 @@ fn t.checks() -> () uses [alloc, io.console, io.net] panics never
         }
         Err(e) => t.show_net_err("listen", e)
     }
+    t.reuse_checks()
 end t.checks
+
+fn t.reuse_checks() -> () uses [alloc, io.console, io.net] panics never
+    match std.net.listen("127.0.0.1:0") {
+        Ok(l) => {
+            match l.local_port() {
+                Ok(port) => {
+                    let mut addr = std.string.String.new()
+                    core.mem.drop(addr.push_str("127.0.0.1:"))
+                    core.mem.drop(addr.push_u64(u64.from_u16(port)))
+                    t.reuse_read(&l, addr.as_str())
+                }
+                Err(e) => t.show_net_err("local_port", e)
+            }
+            core.mem.drop(l.close())
+        }
+        Err(e) => t.show_net_err("listen", e)
+    }
+end t.reuse_checks
+
+fn t.reuse_read(l: &std.net.TcpListener, addr: &str) -> () uses [alloc, io.console, io.net] panics never
+    match std.net.connect(addr) {
+        Ok(c1) => {
+            core.mem.drop(c1.set_read_deadline(0u64))
+            core.mem.drop(c1.close())
+        }
+        Err(e) => t.show_net_err("connect 1", e)
+    }
+    match std.net.connect(addr) {
+        Ok(c2) => {
+            let mut c = c2
+            match l.accept() {
+                Ok(s1) => core.mem.drop(s1.close())
+                Err(e) => t.show_net_err("accept 1", e)
+            }
+            match l.accept() {
+                Ok(s2) => {
+                    let mut s = s2
+                    let out = [120u8; 1]
+                    core.mem.drop(s.write(&out))
+                    let mut buf = [0u8; 1]
+                    match c.read(&mut buf) {
+                        Ok(n) => t.show("reused fd read", t.flag(n == 1usize))
+                        Err(e) => t.show_err("reused fd read", e)
+                    }
+                    core.mem.drop(s.close())
+                }
+                Err(e) => t.show_net_err("accept 2", e)
+            }
+            core.mem.drop(c.close())
+        }
+        Err(e) => t.show_net_err("connect 2", e)
+    }
+end t.reuse_read
 
 fn t.pair_options(c: std.net.TcpStream) -> () uses [alloc, io.console, io.net] panics never
     match c.set_nodelay(true) {

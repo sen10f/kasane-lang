@@ -1,0 +1,21 @@
+type t.Href
+    n: i32
+end t.Href
+
+fn t.get(x: &i32, h: t.Href) -> &i32 uses [] panics never
+    core.mem.drop(h)
+    x
+end t.get
+
+fn t.main() -> () uses [] panics never
+    let h = t.make(1i32, 2i32)
+    let v = 3i32
+    let r = t.get(&v, h)
+    core.mem.drop(r)
+end t.main
+
+fn t.make(a: i32, b: i32) -> t.Href uses [] panics never
+    t.Href {
+        n: a.wrapping_add(b)
+    }
+end t.make

@@ -53,6 +53,8 @@ fn check_lines(out: &str) {
     has("nodelay ok: 1");
     has("write deadline ok: 1");
     has("clear deadlines ok: 1");
+    // 閉じたソケットの期限が、同じ番号を引き継いだソケットに残らない (3.3.1-d2)。
+    has("reused fd read: 1");
 }
 
 /// 木走査とネイティブの両方で、期限つきの接続・受理・ソケット設定が期待どおり。

@@ -36,7 +36,16 @@ impl Work {
         self.dir.join(rel)
     }
     fn ksn(&self, args: &[&str], cwd: &Path) -> Output {
-        Command::new(exe()).args(args).current_dir(cwd).env("KSN_CACHE_DIR", &self.cache).output().expect("spawn ksn")
+        // 取ってきた依存先の git 依存は https:// か ssh:// だけ (E9013) なので、`https://example.test/` をこの作業場所に向ける。
+        Command::new(exe())
+            .args(args)
+            .current_dir(cwd)
+            .env("KSN_CACHE_DIR", &self.cache)
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", format!("url.file://{}/.insteadOf", self.dir.to_string_lossy().replace('\\', "/")))
+            .env("GIT_CONFIG_VALUE_0", "https://example.test/")
+            .output()
+            .expect("spawn ksn")
     }
 }
 impl Drop for Work {
@@ -574,10 +583,35 @@ fn git_dependency_with_a_path_dependency_is_rejected() {
     assert!(code_in(&o, "E9013"), "{}", all(&o));
 }
 
+/// 8.1 の E9013: 取ってきた依存先の git 依存の URL がローカルパス (相対・絶対・file://) なら拒む。相対パスは
+/// ksn を起動した場所から解決されるので、利用者の手元の任意のリポジトリを依存として読むことになる。
+#[test]
+fn git_dependency_with_a_local_git_dependency_is_rejected() {
+    let w = Work::new("git_localgit");
+    let (abs, r2) = make_git_pkg(&w.path("secret"), "inner", "", &[("src/inner.ksnl", "fn inner.k() -> u32 uses [] panics never pub\n    5u32\nend inner.k\n")]);
+    git(&w.path("secret"), &["tag", "v0.1.0"]);
+    let abs_path = abs.trim_start_matches("file://").to_string();
+    let deps = [
+        "inner = { git = \"../secret\", version = \">=0.1.0\" }\n".to_string(),
+        format!("inner = {{ git = \"{}\", rev = \"{}\" }}\n", abs_path, r2),
+        format!("inner = {{ git = \"{}\", rev = \"{}\" }}\n", abs, r2),
+    ];
+    for (i, dep) in deps.iter().enumerate() {
+        let (u1, r1) = make_git_pkg(&w.path(&format!("outer_repo{}", i)), "outer", dep, &[("src/outer.ksnl", "const outer.X: u32 = 1u32 pub\n")]);
+        let app = w.path(&format!("app{}", i));
+        make_pkg(&app, "app", false, &format!("outer = {{ git = \"{}\", rev = \"{}\" }}\n", u1, r1), &[("src/app.ksnl", "const app.X: u32 = 1u32 pub\n")]);
+        let o = w.ksn(&["update"], &app);
+        assert_eq!(o.status.code(), Some(2), "{}: {}", dep, all(&o));
+        assert!(code_in(&o, "E9013"), "{}: {}", dep, all(&o));
+    }
+}
+
 #[test]
 fn git_dependency_of_a_git_dependency_is_vendored_flat() {
     let w = Work::new("git_git");
     let (u2, r2) = make_git_pkg(&w.path("inner_repo"), "inner", "", &[("src/inner.ksnl", "fn inner.k() -> u32 uses [] panics never pub\n    5u32\nend inner.k\n")]);
+    assert!(u2.starts_with("file://"));
+    let u2 = "https://example.test/inner_repo";
     let outer_src = "fn outer.k() -> u32 uses [] panics never pub\n    inner.k()\nend outer.k\n";
     let (u1, r1) = make_git_pkg(&w.path("outer_repo"), "outer", &format!("inner = {{ git = \"{}\", rev = \"{}\" }}\n", u2, r2), &[("src/outer.ksnl", outer_src)]);
     let app = w.path("app");

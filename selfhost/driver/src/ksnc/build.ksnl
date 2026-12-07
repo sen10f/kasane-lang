@@ -45,6 +45,7 @@ fn ksnc.build.make(ksn: &str, root: &str, dir: &str, release: bool, target: &str
     ksnc.tool.expect_ok("ksnc: ksnc-cache を消せない\n", rm_st.code, &rm_out, &rm_err)?
     let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("build")
+    cmd.arg("--untrusted-toolchain")
     if release {
         cmd.arg("--release")
     }
@@ -56,6 +57,8 @@ fn ksnc.build.make(ksn: &str, root: &str, dir: &str, release: bool, target: &str
     cmd.env("KSNC_CLANG", real.as_str())
     cmd.env("KSN_CLANG", self_exe.as_str())
     cmd.env("KSNC_SHIM", "1")
+    cmd.env("KSN_CODEGEN", "clang")
+    cmd.env("KSN_LINKER", "external")
     cmd.env("KSNC_ROOT", root)
     cmd.env("KSN_CACHE_DIR", cache.as_str())
     let mut out = std.vec.Vec.new()

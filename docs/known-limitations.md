@@ -18,6 +18,8 @@
 
 全権の印 (`ksn check` の `note: full power` の行と `ksn unsafe` の `full power:` の行) はパッケージ単位の表示と extern の `link` は `"<ライブラリ>:記号"` が必須で、ライブラリは論理名 `c`（libc）・`m`（libm）か、宣言したパッケージの `[native]` に挙げた名前だけです（lib の無い形は E1031、パス・ファイル名・`[native]` に無い名前は E1032。wasm の `env:` と Windows の `msvcrt` は制限の外）。確かめるのは書き方だけで、VM は `c`・`m` と static の名前の記号をホストのプロセスと `[native] dynamic` のライブラリから引くので、別のライブラリの同じ名前の記号に解決することは止めません。dynamic の名前は `ksn build` で `-l` としてつなぐので、つなぐときにライブラリが要ります（ELF は `--as-needed` なので、実行時に引くだけのライブラリは起動に要りません）。標準ライブラリのファイル（`rt_panic`・`std.tls` の `libssl.so.3`）は検査の対象外です。
 
+Windows 版の `ksn.exe` の VM は、`extern` の呼び出しとコールバックを Microsoft x64 の規約 (引数の位置で決まるレジスタ、1・2・4・8 バイト以外の構造体は複製へのポインタと sret) で行います。割り当ては Linux の上で同じ規約の関数を呼ぶ単体試験で確かめていますが、Windows の実機と wine での確認はまだです。木走査 (`--engine=tree`) のコールバックは今も System V の数え方で引数を読むので、Windows では整数と浮動小数を混ぜた引数や 1・2・4・8 バイト以外の構造体を受け渡すコールバックを誤ります (木走査は廃止予定なので直しません)。
+
 `ksn lock --accept` の門だけに使います。check の合否を変えず、`kasane.lock` や証明書にはまだ載りません。全権の依存を推移的に呼ぶ関数の葉に「申告」の印を移す関数単位の推移は段 2 からです。
 
 `ksn lock --accept` の門 (E9060・E9063・全権の印や経由の増加はトークン `依存@<8桁>` が要る) は、古い差分や読んでいない差分を誤って承認することを止めるだけです。トークンは `ksn lock --diff` の出力から誰でも (AI も) 読めるので、人の承認を AI が代わりに打つことは止まりません。前の印は `kasane.lock` の記録 (`unsafe_modules`・extern・`native_libs`・`deps`) から求めるので、`ksn update` が書き直した `deps` に新しく現れた全権の依存の経由は増加として見えません。`ksn update` と `ksn lock --upgrade` が記録の無い依存に初めて記録を書くときも門に掛かりません。`ksn lock --diff` が差分に使う承認した面の中身は、利用者ごとの ksn のキャッシュ (`<KSN_CACHE_DIR>/surfaces/`) にだけあり、ksn がその面の hash を求めたとき (承認の前の `ksn lock --diff` や check) に書かれます。G4 が有効なときは、`sudo ksn approve` が承認した面の中身を root の持ち物の記録の隣 (`/etc/ksn/approvals/surfaces/`) にも置くので、root の画面でもキャッシュの掃除の後でもその機械では差分が出ます。G4 が無効なとき (と G4 の基準 `--baseline` より前の承認) は、別の機械・別の利用者 (`sudo` で HOME が変わる root を含む。root はキャッシュに書きません)・キャッシュの掃除 (`KSN_CACHE_MAX`) の後では承認した中身が無いので、差分の代わりに今の全文を出します。中身を機械の間で運ぶ形は未定です。保存庫は AI も書けるので、hash の合う通常のファイルだけを 64 MiB まで読みます (FIFO などは無いものとします)。G4 が無効なとき、差分の基準は根の `[trusted]` の hash なので、AI が自分で保存庫に入れた中身に `[trusted]` を向けると差分を小さく見せられます (G4 が無効なら AI は承認そのものを打てるので、守りの差はありません)。G4 が有効なときの基準は root の持ち物の承認の記録の hash です。差分の上の「できることの変化」の要約は字句で数えます: C の関数の使用は extern の FQN そのものの道 (呼び出しと関数の値) だけを数え、数えるのは unsafe のモジュールのソースだけです。生のポインタなど extern を使わない unsafe の操作と、C のソースの中身は数えないので、`=> no new …` は「差分を読まなくてよい」ではなく、「新しく増えた C の関数・ライブラリ・unsafe のモジュール・`unsafe` は無い。変わった所は差分で読む」という意味です。緑の `=> no change in what it can do` は面がまったく同じで、門の他の行 (E9060・E9064) も無いときだけ出ます。
@@ -39,6 +41,10 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 ## 既知の検査の穴
 
 通ってはいけないコードは `stage0/tests/data/unsound/` に 1 ファイル 1 ケースで置き、まだ塞げないものは `stage0/tests/check_diag.rs` の `KNOWN_HOLES` に載せる慣習です。
+
+## `core.ffi.trampoline` に渡せる閉包の形
+
+踏み台に渡す閉包の効果 (`uses [] panics never`、E5005) は型で決めますが、閉包の型の同一性は効果を見ないため、書き換えうる値は fail-closed で拒みます。渡せるのは、`let` と代入でクロージャ式 (と `if` / `match` の枝のクロージャ式) だけを束ねた局所 `x` の `&mut x` で、`x` を直接の呼び出しと踏み台の実引数以外に使わないもの、または境界が `core.ops.FnMut<(A,), R, [], never>` の型パラメータの値です。ほかの関数に `&mut x` を貸す・別の変数から写す・欄に入れるなどの形は、効果が `[]`・`never` でも E5005 になります。
 
 ## 実行系ごとの対応
 
@@ -115,4 +121,4 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - GPU の装置は同時に 1 つだけです (使っている間の 2 つ目の `Gpu.create` は `Err`)。
 - 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
 - 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
-- 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。
+- 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。グリフの覆い・位置と四角のつなぎ目の直しの後、`ui/golden/linux-llvmpipe/text.png` は作り直していません (直す前の誤った絵のままです)。作り直すと、グリフのほかに背景も変わります。この場面は `draw_glyphs` だけを呼ぶので、直す前は背景が一度も塗られず透明な黒 (0, 0, 0, 0) でしたが、今は `begin` の色 (灰色 0.1) で塗られます。Noto Sans CJK のある環境で `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` を回して作り直す必要があります。

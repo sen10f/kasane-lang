@@ -23,7 +23,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast, _tk: &TypeCk) -> Vec<Diag
         out.extend(sig_elision(p, di));
         let Some(b) = tast.bodies.get(&di) else { continue };
         let d = &p.defs[di];
-        if d.kw != "fn" {
+        // test の本体も見る (旧の E3030 は捨てるので、ここで見ないと抜ける)。const / static の初期化式はリテラルの参照を
+        // 'static へ昇格するので (仕様 language.md)、末尾の値を関数の戻り値とみなす W にはかけない。
+        if !matches!(d.kw.as_str(), "fn" | "test") {
             continue;
         }
         let mut w = W::new(p, di, b);
@@ -98,8 +100,11 @@ fn sig_elision(p: &Program, di: usize) -> Vec<Diag> {
             ));
         } else {
             let head = d.header.split(" uses ").next().unwrap_or("");
-            if !head.contains('\'') && d.ret.dump().contains("ref") {
-                let refs = d.params.iter().filter(|q| q.1.dump().contains("ref")).count();
+            // 参照を含むかは型で見る (`dump` の部分文字列では `t.Href` などの型名を参照と取り違える)。
+            let gn = d.gnames();
+            let has_ref = |t: &V| super::borrows::has_ref(&from_v(t, &gn));
+            if !head.contains('\'') && has_ref(&d.ret) {
+                let refs = d.params.iter().filter(|q| has_ref(&q.1)).count();
                 let selfref = d.params.first().map_or(false, |q| q.0 == "self" && tag(&q.1) == "ref");
                 if !selfref && refs != 1 {
                     out.push(sig_diag(p, di, format!("{}: lifetime of the returned reference cannot be elided; declare lifetimes", d.name)));

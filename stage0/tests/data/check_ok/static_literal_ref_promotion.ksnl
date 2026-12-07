@@ -1,0 +1,9 @@
+static t.X: &u32 = &10u32
+const t.Y: &i32 = &(3i32 + 4i32)
+const t.A: &[i32] = &[1i32, 2i32]
+
+fn t.main() -> () uses [] panics never
+    core.mem.drop(*t.X)
+    core.mem.drop(*t.Y)
+    core.mem.drop(t.A.len())
+end t.main
