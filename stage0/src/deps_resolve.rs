@@ -84,6 +84,7 @@ fn walk(
         if *dn == root.name {
             return Err(err("E9015", format!("dependency cycle: {} depends back on the root package {}", pkg.name, root.name)));
         }
+        crate::project::check_remote_dep(pkg, dn, dv)?;
         if let (Some(range), Some(url), None) = (
             dv.get("version").and_then(|v| v.as_str()),
             dv.get("git").and_then(|g| g.as_str()),

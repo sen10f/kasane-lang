@@ -229,6 +229,12 @@ fn publish(pkg: &Path, version: &str, w: &Work) -> Output {
         ],
     );
     assert!(out.status.success(), "publish failed: {}", all(&out));
+    add_index_entry(pkg, version, w);
+    out
+}
+
+/// `ksn publish` が索引に書くのと同じエントリを、索引の bare リポジトリへ直に足す。
+fn add_index_entry(pkg: &Path, version: &str, w: &Work) {
     // URL レジストリは `ksn publish` が push しない（shortcut：コミットまで作って止める）ので、
     // ここで索引のコミットを bare リポジトリへ反映する（publish と同じエントリ内容）。
     let dir = pkg.file_name().unwrap().to_str().unwrap();
@@ -248,7 +254,6 @@ fn publish(pkg: &Path, version: &str, w: &Work) -> Output {
         }
         body.push(']');
     });
-    out
 }
 
 fn yank(w: &Work, name: &str, version: &str) -> Output {
@@ -471,7 +476,7 @@ end foo.f
 }
 
 /// 8.1 の E9013: registry の依存先も、git の依存先と同じく path 依存を持てない
-/// (持てば置き場所のキャッシュから上へたどった任意のディレクトリを依存として読む)。
+/// (持てば置き場所のキャッシュから上へたどった任意のディレクトリを依存として読む)。出版する側も拒む。
 #[test]
 fn registry_dependency_with_a_path_dependency_is_e9013() {
     let w = Work::new("reg_path");
@@ -481,9 +486,38 @@ fn registry_dependency_with_a_path_dependency_is_e9013() {
     write(&bar.join("kasane.toml"), "[package]\nname = \"bar\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n");
     write(&bar.join("src").join("bar.ksnl"), "fn bar.one() -> u32 uses [] panics never pub\n    1u32\nend bar.one\n");
     let pkg = make_pkg_deps(&w, "pkg-100", "1.0.0", PKG_SRC, "bar = { path = \"../bar\" }\n");
-    publish(&pkg, "1.0.0", &w);
+    let out = w.ksn(&["publish", "--registry", REG_URL], &pkg);
+    assert_ne!(out.status.code(), Some(0), "{}", all(&out));
+    assert!(all(&out).contains("E9013"), "{}", all(&out));
+    // 手で索引に載せられても、利用者の側で読まない。
+    add_index_entry(&pkg, "1.0.0", &w);
     write_app(&w, ">=1.0.0, <2.0.0");
     let out = w.ksn(&["update"], &w.app());
     assert_ne!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("E9013"), "{}", all(&out));
+}
+
+/// 8.1 の E9013: 取ってきた依存先の git 依存の URL がローカルパス (相対・絶対・file://) なら、利用者の手元の
+/// 任意のリポジトリを読むことになるので拒む。
+#[test]
+fn registry_dependency_with_a_local_git_dependency_is_e9013() {
+    for url in ["../secret", "/tmp/secret", "file:///tmp/secret"] {
+        let w = Work::new("reg_localgit");
+        make_registry(&w, "foo", "[]");
+        let deps = format!("bar = {{ git = \"{url}\", rev = \"{}\" }}\n", "0".repeat(40));
+        let pkg = w.dir.join("pkg-100");
+        write(&pkg.join("kasane.toml"), &format!("[package]\nname = \"foo\"\nversion = \"1.0.0\"\nedition = 1\nentry = \"foo.main\"\n\n[dependencies]\n{deps}"));
+        write(&pkg.join("src").join("foo.ksnl"), PKG_SRC);
+        git(&pkg, &["init", "--quiet", "-b", "main"]);
+        git(&pkg, &["add", "-A"]);
+        git(&pkg, &["commit", "--quiet", "-m", "init"]);
+        git(&pkg, &["tag", "v1.0.0"]);
+        let bare = w.repos.join("pkg-100.git");
+        git(&w.dir, &["clone", "--quiet", "--bare", pkg.to_str().unwrap(), bare.to_str().unwrap()]);
+        add_index_entry(&pkg, "1.0.0", &w);
+        write_app(&w, ">=1.0.0, <2.0.0");
+        let out = w.ksn(&["update"], &w.app());
+        assert_ne!(out.status.code(), Some(0), "{url}: {}", all(&out));
+        assert!(all(&out).contains("E9013"), "{url}: {}", all(&out));
+    }
 }

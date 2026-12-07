@@ -369,7 +369,7 @@ python3 -I compare.py --group all      # 約 105 秒
 
 2026-11-15。ブランチ `selfhost/driver`。新規は `selfhost/driver/` と、この節の追記だけ (`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と `selfhost/` の他の部品は変えていない)。
 
-結論を先に: **ビルドのドライバ `ksnc` は Kasane で書けて、`ksnc build --release` で自分自身を作れる (3 段の不動点を確認)。** 読み込みと名前解決は `selfhost/resolve` (Kasane 製) を使う。検査と LLVM IR への下ろしは Rust 版 `ksn` の中で行い、実行ファイルを作る clang の段だけを `ksnc` が担う。作った実行ファイルは、Rust 版 `ksn build --release` とバイト単位で同一 (下の 10.3 章)。
+結論を先に: **ビルドのドライバ `ksnc` は Kasane で書けて、`ksnc build --release` で自分自身を作れる (3 段の不動点を確認)。** 読み込みと名前解決は `selfhost/resolve` (Kasane 製) を使う。検査と LLVM IR への下ろしは Rust 版 `ksn` の中で行い、実行ファイルを作る clang の段だけを `ksnc` が担う。作った実行ファイルは、2026-11-15 の測定で当時の Rust 版 `ksn build --release` (既定が clang の経路) とバイト単位で同一だった (下の 11.3 章)。今の `ksn build --release` の既定は組み込みの LLVM と lld なのでこの一致は言えず、比べる相手は同じ旗と環境変数で作った `ksn build --untrusted-toolchain --release` になる (11.2 章。今の形では測り直していない)。
 
 ### 11.1 構成と使い方
 

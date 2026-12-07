@@ -5112,6 +5112,15 @@ fn cmd_publish(rest: &[String]) -> i32 {
         eprintln!("ksn: E9005: package.name and package.version are required");
         return 1;
     }
+    // 8.1: 出版したパッケージは取ってきた依存先になるので、手元を指す依存があれば利用者の側で必ず E9013 になる。
+    if let Some(deps) = m.get("dependencies").and_then(|d| d.as_table()) {
+        for (dn, dv) in deps {
+            if let Some(what) = crate::project::local_dep(dv) {
+                eprintln!("ksn: E9013: cannot publish {name}: its dependency {dn} has {what}; a published package may only have registry dependencies and git dependencies on https:// or ssh:// URLs");
+                return 1;
+            }
+        }
+    }
     // git working tree が clean であること
     match git_run(&["-C", &root_s, "status", "--porcelain"]) {
         Ok(s) if s.is_empty() => {}
