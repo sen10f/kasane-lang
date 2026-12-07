@@ -339,8 +339,8 @@ pub fn scan(text: &str) -> Vec<Hit> {
                 });
             }
         }
-        // 行が長すぎる (100 文字超。定義のヘッダ行と文字列を含む行を除く)
-        if t.chars().count() > 100 && !t.contains('"') && !matches!(first, "fn" | "type" | "enum" | "trait" | "impl" | "const" | "static" | "extern" | "test" | "import" | "end") {
+        // 行が長すぎる (100 文字超。定義のヘッダ行と文字列を含む行を除く)。`t` は文字列を伏せた後なので、文字列の有無は元の行で見る。
+        if t.chars().count() > 100 && !line.contains('"') && !matches!(first, "fn" | "type" | "enum" | "trait" | "impl" | "const" | "static" | "extern" | "test" | "import" | "end") {
             hits.push(Hit {
                 code: "E0055",
                 line: ln,

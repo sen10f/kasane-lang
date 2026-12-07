@@ -2480,8 +2480,10 @@ fn cmd_fix(weaken: bool) -> i32 {
                 by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
+        // 広げる直しを当てない間は E4025 も当てない (足りない宣言から求めた E4025 が、正しく宣言した呼び出し元を狭めるため)。
+        let held = !weaken && rep.items.iter().any(|i| widens(&i.code));
         for it in &rep.items {
-            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) {
+            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) || (held && it.code == "E4025") {
                 continue;
             }
             for f in &it.fix {

@@ -529,6 +529,17 @@ fn fmt_does_not_rewrite_and_points_at_the_original_line_when_a_long_line_remains
     assert!(written.find("fn t.aa()").unwrap() < written.find("fn t.zz()").unwrap(), "{written}");
 }
 
+/// 同じ定義に別の構文の誤り (`+=`) があっても、文字列を含む長い行には E0055 を出さない (explain のとおり)。
+/// 直す前は rustisms が文字列を伏せた行で引用符を探していたので、`+=` を直すと消える E0055 が出ていた。
+#[test]
+fn long_line_with_a_string_gets_no_e0055_even_beside_a_syntax_error() {
+    let long = format!("    std.io.print_line(\"{}\")?\n", "a".repeat(90));
+    let src = format!("fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    let mut n = 0u32\n    n += 1u32\n    core.mem.drop(n)\n{long}    Ok(())\nend t.main\n");
+    let t = Tmp::new_raw("long_string_e0045", &src);
+    let out = text(&run(&["check"], &t.0).stdout);
+    assert!(out.contains("E0045") && !out.contains("E0055"), "{out}");
+}
+
 /// match の腕の末尾の `,` は `ksn fmt` が消す (G53 の `;` と同じ)。腕の本体の中の呼び出し・
 /// 構造体リテラル・配列・タプルの `,` は消さない。チェックは 0 件になり、もう 1 回かけても変わらない。
 #[test]
@@ -1711,26 +1722,29 @@ fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
 fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
     let e4001 = "fn t.callee() -> u8 uses [io.console] panics never\n    core.mem.drop(std.io.print_line(\"x\"))\n    1u8\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
-                 fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
+                 fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let e4002 = "fn t.callee() -> u8 uses [] panics may\n    core.panic.panic(\"x\")\nend t.callee\n\n\
                  fn t.caller() -> u8 uses [] panics never\n    core.mem.drop(t.callee())\n    1u8\nend t.caller\n\n\
                  fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.caller())\n    Ok(())\nend t.main\n";
     let env = [("KSN_CHECK_CACHE", "0")];
-    for (name, src, code, want) in [
-        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console] panics never"),
-        ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may"),
+    for (name, src, code, want, main) in [
+        ("noweaken_e4001", e4001, "E4001", "fn t.caller() -> u8 uses [io.console] panics never", "uses [io.console] panics never"),
+        ("noweaken_e4002", e4002, "E4002", "fn t.caller() -> u8 uses [] panics may", "uses [] panics may"),
     ] {
         let t = Tmp::new_raw(name, src);
         let o = run_with_env(&["fix"], &t.0, &env);
-        // 狭める直し (E4025。main の `panics may` → `never`) は当ててよい。呼び出し元のヘッダは広げない。
+        // 呼び出し元のヘッダは広げない。足りない宣言から求めた E4025 で、正しく宣言した main を狭めもしない
+        // (広げる直しが残る間は E4025 を当てない。直す前は main を `uses []`・`panics never` に書き換えていた)。
         let now = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
         assert!(now.contains("fn t.caller() -> u8 uses [] panics never") && !now.contains(want), "{}: ヘッダを広げた: {}\n{}", name, text(&o.stdout), now);
+        let main_head = format!("fn t.main() -> Result<(), std.io.Error> {}", main);
+        assert!(now.contains(&main_head), "{}: main を狭めた: {}", name, now);
         let c = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
         let line = c.lines().find(|l| l.contains(&format!("\"code\": \"{}\"", code))).unwrap_or_else(|| panic!("{}: {} が残らない: {}", name, code, c));
         assert!(line.contains("ksn fix --weaken"), "{}: {}", name, line);
         assert_eq!(run_with_env(&["fix", "--weaken"], &t.0, &env).status.code(), Some(0));
         let fixed = fs::read_to_string(t.0.join("src/t.ksnl")).unwrap();
-        assert!(fixed.contains(want), "{}: {}", name, fixed);
+        assert!(fixed.contains(want) && fixed.contains(&main_head), "{}: {}", name, fixed);
         assert_eq!(run_with_env(&["check"], &t.0, &env).status.code(), Some(0), "{}", name);
     }
 }

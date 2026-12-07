@@ -137,12 +137,12 @@ end app.add.test_basic
 | `uses []` | no side effects |
 | `uses [io.console]` | console output |
 | `uses [alloc]` | heap allocation (`Vec.push` and so on) |
-| `panics never` | does not panic (indexing `a[i]`, integer `+ - * / %`, and calls to `panics may` functions are not allowed) |
+| `panics never` | does not panic (indexing `a[i]`, integer `+ - *`, `/ %` by anything but a positive integer literal, and calls to `panics may` functions are not allowed) |
 | `panics may` | may panic |
 
 The effects of a callee must be included in the caller's declaration (E4001 / E4002).
 
-`uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them). A function in `impls` must match the effects promised on the `impl` line.
+`uses` and `panics` are required on every function (omitting them is E4020), and must match the effects of the body exactly (E4025; `ksn fix` writes them. It widens a missing declaration for E4001 / E4002 only with `ksn fix --weaken`). A function in `impls` must match the effects promised on the `impl` line.
 For unimplemented places, use `core.panic.panic("todo")`, and for unreachable places `core.panic.panic("unreachable")` (`core.panic.todo` was removed on 2026-11-21 and `core.panic.unreachable` on 2026-12-02. E2057, fixed by `ksn fix`).
 
 ## Integers
@@ -441,7 +441,7 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console,
 | `ksn check --signatures-only` | Checks a `fn` with no body (`end` right after the header) as a declaration without a body (interface first. It looks at signatures, types, bounds and imports, and skips the checks that depend on the body). `build` / `run` / `test` do not accept it (E0067) |
 
 | `ksn check --native` | The same as `ksn check` (an alias). `ksn check` points out forms that cannot be lowered to native (KIR): those with a rewrite as the error `E9041` (with the rewrite), the others as the non-fatal warning `W9040` |
-| `ksn fix` | Apply suggested fixes and format |
+| `ksn fix [--weaken]` | Apply suggested fixes and format (`--weaken`: also apply the fixes that widen `uses` / `panics` for E4001 / E4002) |
 | `ksn fmt [--check]` | Format into the canonical form |
 | `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (`--release`; debug falls back to the bundle with the interpreter). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
 | `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker and the reason is written to stderr. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` does not fall back: it prints the reason and fails) |
