@@ -109,12 +109,22 @@ fn widens(code: &str) -> bool {
 /// 各診断に修正案を付ける (ソースは診断のファイルから読む)。
 fn attach_fixes(items: &mut [Item]) {
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();
+    // L3 (LLM-5): 根の `[allow]` に行のあるモジュールでは、直しは上限の中の葉しか書かない。
+    let manifest = find_root().ok().and_then(|r| crate::project::read_manifest(&r).ok());
     for it in items.iter_mut() {
         let Some(file) = it.file.clone() else { continue };
         let lines = cache
             .entry(file.clone())
             .or_insert_with(|| read_text(&file).unwrap_or_default().split(char::from(10u8)).map(String::from).collect());
         it.fix = crate::fixes::fixes_for(&it.code, &it.message, &file, it.line, it.col, lines);
+        let bound = manifest.as_ref().and_then(|m| Some((m, m.get("package")?.get("name")?.as_str()?))).and_then(|(m, n)| crate::allow_scope::bound_for(m, n, &crate::allow_scope::module_of_rel(&file)?));
+        if let Some(b) = bound {
+            let over: Vec<&str> = it.fix.iter().flat_map(|f| crate::allow_scope::fix_over(&b, &f.replace)).collect();
+            if !over.is_empty() {
+                it.fix.clear();
+                it.message.push_str(&format!(" (not fixed: the [allow] row of this module does not allow {}; a person widens the row or the function changes)", over.join(", ")));
+            }
+        }
         // 機械的に直せる診断は、人の読む文面の末尾にその旨を足す (code・並び順は変えない)。
         // 段 1b の C2b (`KSN_1B=noweaken`): 効果と panics を広げる直しは `ksn fix --weaken` だけが当てる。
         let note = if widens(&it.code) && crate::rule1b::rule_on("noweaken") { WEAKEN_NOTE } else { FIXABLE_NOTE };
@@ -372,7 +382,8 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
         rep.add("E9064", &m, Some("kasane.lock"), 1, 1, true);
     }
     // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
-    for d in crate::allow_scope::check(pkg, deps) {
+    // L3: 上限を超えた依存と根のモジュール (E9045。`ksn lock --accept` では通らない)。
+    for d in crate::allow_scope::check(pkg, deps).into_iter().chain(crate::allow_scope::bounds(pkg, deps)) {
         rep.add(d.code, &d.msg, Some(&d.file), d.line, 1, true);
     }
     // `kasane.toml` / `kasane.lock` も `.ksnl` と同じ字句と整形の規則に従う (設計_tomlとlockの書き方.md 7 章)。
@@ -576,6 +587,19 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
             continue;
         }
         let fatal = !(d.code == "E4035" && root_files.contains(d.file.as_str()));
+        // L3: 上限の行のある根のモジュールの効果の決まらない関数は、上限を超えたものとして扱う (E9045)。
+        if !fatal && crate::allow_scope::module_of_rel(&rel(&d.file)).is_some_and(|m| crate::allow_scope::bound_for(&l.pkg.manifest, &l.pkg.name, &m).is_some()) {
+            rep.items.push(Item {
+                code: "E9045".into(),
+                fatal: true,
+                fqn: if d.fqn == "-" { None } else { Some(d.fqn.clone()) },
+                file: Some(rel(&d.file)),
+                line: d.line,
+                col: d.col,
+                message: format!("{} has a call whose effects are not decided (E4035), so it counts as beyond the [allow] row of its module: give the callee a type or a full name", if d.fqn == "-" { "this function" } else { d.fqn.as_str() }),
+                fix: vec![],
+            });
+        }
         if !fatal && erring.contains(&d.fqn) {
             continue;
         }

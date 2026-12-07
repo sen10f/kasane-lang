@@ -579,6 +579,105 @@ pub fn check(pkg: &Package, deps: &[Package]) -> Vec<Diag> {
     out
 }
 
+fn approval(n: &str) -> bool {
+    effects::row(n).is_some_and(|r| r.v2 == effects::Role::Leaf && r.kind == Kind::Approve)
+}
+
+/// `src/a/b.ksnl` → `a.b` (根の `src/` の下のファイルだけ。`tests/` は上限の外)。
+pub fn module_of_rel(file: &str) -> Option<String> {
+    let r = file.strip_prefix("src/")?;
+    let r = r.strip_suffix(".ksnl").or_else(|| r.strip_suffix(".ksnh"))?;
+    Some(r.replace('/', "."))
+}
+
+/// L3: 根のモジュール `module` の上限 (`[allow]` の行のうち、モジュール名の成分で最も長く一致するキーの展開)。
+/// 一致する行が無ければ `None` (根が自分の行を書かないときは上限なし。Q18)。
+pub fn bound_for(m: &Value, pkg: &str, module: &str) -> Option<Vec<&'static str>> {
+    let rows = allow_rows(m);
+    rows.iter()
+        .filter(|(k, _)| (k.as_str() == pkg || k.starts_with(&format!("{}.", pkg))) && (module == k.as_str() || module.starts_with(&format!("{}.", k))))
+        .max_by_key(|(k, _)| k.len())
+        .map(|(_, row)| expand_row(row).0)
+}
+
+/// 効果の並び `uses` のうち、上限 `bound` に無い要承認の葉 (重複なし)。
+pub fn over(bound: &[&str], uses: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = uses.iter().filter(|u| approval(u) && !bound.contains(&u.as_str())).cloned().collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// L3 (LLM-5): 直しの置き換えの文面 `replace` が書く要承認の葉のうち、上限 `bound` に無いもの (`ksn fix` はそれを書かない)。
+pub fn fix_over(bound: &[&str], replace: &str) -> Vec<&'static str> {
+    let tok = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_';
+    effects::TABLE
+        .iter()
+        .filter(|r| r.v2 == effects::Role::Leaf && r.kind == Kind::Approve && !bound.contains(&r.name))
+        .filter(|r| replace.match_indices(r.name).any(|(i, _)| !replace[..i].ends_with(tok) && !replace[i + r.name.len()..].starts_with(tok)))
+        .map(|r| r.name)
+        .collect()
+}
+
+/// L3: 上限 (`[allow]` の行) を超えた依存と根のモジュール (E9045)。依存の葉は、その依存の `src/` の公開の関数と trait の実装の
+/// `uses` (D5 で本体と一致したヘッダなので、非公開の補助と extern (申告) の葉も推移して入る。依存の入口の非公開の main は数えない) の要承認の葉の和で、行の無い依存の上限は空 (要承認の葉なし。
+/// 細分化 4.1)。根は自分の行のあるモジュールだけを照らす (Q18)。上限を書き換えるのは kasane.toml の差分だけで、
+/// `ksn lock --accept` (名前でもトークンでも) では通らない (lock の記録と関係なく check がここで止める)。
+/// 依存の uncertain (E4035) は依存では誤りで先に止まる。根の uncertain は cli.rs が行のあるモジュールで E9045 にする。
+pub fn bounds(pkg: &Package, deps: &[Package]) -> Vec<Diag> {
+    let m = &pkg.manifest;
+    let text = crate::project::read_text(&crate::project::norm(&pkg.root.join("kasane.toml"))).unwrap_or_default();
+    let rows = allow_rows(m);
+    let mut out = vec![];
+    for dp in deps {
+        let bound = rows.get(&dp.name).map(|r| expand_row(r).0).unwrap_or_default();
+        let mut used: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for d in dp.sources.iter().filter(|s| !s.is_test).flat_map(|s| s.defs.iter()).filter(|d| d.kw == "fn" && (d.header.split_whitespace().last() == Some("pub") || d.has_impls)) {
+            for l in over(&bound, &d.uses) {
+                used.entry(l).or_default().push(d.name.clone());
+            }
+        }
+        if used.is_empty() {
+            continue;
+        }
+        let line = if rows.contains_key(&dp.name) { line_of(&text, "allow", &dp.name) } else { line_of(&text, "allow", "") };
+        let what: Vec<String> = used.iter().map(|(l, fs)| format!("{} (in {}{})", l, fs[0], if fs.len() > 1 { format!(" and {} more", fs.len() - 1) } else { String::new() })).collect();
+        let row = match rows.get(&dp.name) {
+            Some(r) => format!("its [allow] row {:?}", r),
+            None => "it has no [allow] row, so it may use no leaf that needs approval".to_string(),
+        };
+        out.push(Diag {
+            code: "E9045",
+            msg: format!(
+                "dependency {} uses {}, beyond the bound of the root kasane.toml ({}): a person reviews why it needs them and widens its row, e.g. `{} = [{}]` under [allow] (`ksn lock --accept` does not pass this, and `ksn fix` does not write [allow])",
+                dp.name,
+                what.join(", "),
+                row,
+                dp.name,
+                rows.get(&dp.name).cloned().unwrap_or_default().into_iter().chain(used.keys().cloned()).map(|x| format!("{:?}", x)).collect::<Vec<_>>().join(", ")
+            ),
+            file: "kasane.toml".into(),
+            line,
+        });
+    }
+    for s in pkg.sources.iter().filter(|s| !s.is_test) {
+        let Some(module) = s.defs.first().map(|d| d.module.clone()) else { continue };
+        let Some(bound) = bound_for(m, &pkg.name, &module) else { continue };
+        for d in s.defs.iter().filter(|d| d.kw == "fn" || d.kw == "extern") {
+            let o = over(&bound, &d.uses);
+            if !o.is_empty() {
+                out.push(Diag {
+                    code: "E9045",
+                    msg: format!("{} uses {}, beyond the [allow] row for {} in kasane.toml ({}): change the function, or a person widens the row (`ksn fix` does not write leaves beyond the bound)", d.name, o.join(", "), module, bound.join(", ")),
+                    file: crate::cli::rel(&s.path),
+                    line: d.line,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn what(leaf: &str) -> &'static str {
     match leaf {
         "io.fs.read" | "io.fs.write" => "directories (\"./data\", \"/usr/share/fonts\")",

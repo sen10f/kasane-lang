@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = 1
 entry = "effects.main"
 
+[allow]
+resolve = ["io.fs.read"]
+types = ["io.fs.read"]
+
+[scope]
+"io.fs.read" = ["/"]
+
 [dependencies]
 parse = { path = "../parse" }
 resolve = { path = "../resolve" }

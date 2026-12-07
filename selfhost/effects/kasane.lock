@@ -1071,7 +1071,7 @@ term = "may_diverge"
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:59780e5735efb5ead16da483780a541d9de5a32c592c7872fa3f0ae872b699af"
+hash = "sha256:7f55ae944f7b4a0e3671d93f3e682916309e714cf788ac2b95177bc8f1353427"
 deps = ["parse", "resolve"]
 trusted = {}
 [[package.api]]

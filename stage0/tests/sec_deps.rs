@@ -690,7 +690,7 @@ fn m1_via_full_power_is_transitive() {
 #[test]
 fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     let w = Work::new("ef11");
-    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[allow]\nmid = [\"process.spawn\"]\n\n[scope]\n\"process.spawn\" = [\"true\"]\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
     w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
     w.put("a/src/a.ksnl", "fn a.main() -> () uses [alloc, process.spawn] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.run(\"true\"))\nend a.main\n\nfn a.idle() -> u32 uses [] panics never\n    mid.three()\nend a.idle\n");
     w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
@@ -707,7 +707,7 @@ fn ef11_function_marks_follow_calls_to_full_power_and_process_spawn() {
     }
     let h = hash_of(&w.check("a").0, "native");
     let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
-    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
+    w.put("a/kasane.toml", &a.replacen("\n[allow]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[allow]", h), 1));
     let (out, rc) = w.check("a");
     assert_eq!(rc, 0, "{}", out);
     // 段 2a の EF4 で関数単位の印の note を既定にした (前は影でだけ)。

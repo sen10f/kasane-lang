@@ -106,7 +106,7 @@ fn missing_scope_key_is_e9046_with_candidates() {
     assert_eq!(o.status.code(), Some(1), "{}", s);
     assert!(s.contains("E9046") && s.contains("[scope] has no \"io.fs.read\" key"), "{}", s);
     // 根の本体の std.fs の呼び出しのリテラルが候補に出る。
-    write(&f.app().join("src/app.ksnl"), &APP.replace("    std.io.print_line(\"ok\")\n", "    std.io.print_line(\"ok\")\n    core.mem.drop(std.fs.exists(\"data/in.txt\"))\n").replace("[io.console.out]", "[io.console.out, io.fs.read]"));
+    write(&f.app().join("src/app.ksnl"), &APP.replace("    std.io.print_line(\"ok\")\n", "    core.mem.drop(std.fs.exists(\"data/in.txt\"))\n    std.io.print_line(\"ok\")\n").replace("[io.console.out]", "[io.console.out, io.fs.read]"));
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("Literals in the source that may belong there: \"data/in.txt\""), "{}", s);
     // 依存の範囲が根の範囲の外なら止める。
@@ -118,13 +118,13 @@ fn missing_scope_key_is_e9046_with_candidates() {
 /// E9047: 性質の葉は `ksn fix` が消す。知らない名前は候補を出すだけで直さない。
 #[test]
 fn property_and_unknown_leaves_are_e9047() {
-    let f = Fx::new("e9047", "\n[allow]\npl = [\"state\", \"io.console.out\", \"time\"]\n");
+    let f = Fx::new("e9047", "\n[allow]\npl = [\"state\", \"io.fs.read\", \"time\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n");
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("E9047") && s.contains("`state` is a property leaf"), "{}", s);
     assert!(s.contains("`time` has only property leaves"), "{}", s);
     let o = f.ksn(&["fix"]);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
-    assert!(f.manifest().contains("pl = [\"io.console.out\"]\n"), "{}", f.manifest());
+    assert!(f.manifest().contains("pl = [\"io.fs.read\"]\n"), "{}", f.manifest());
     f.set_manifest("\n[allow]\npl = [\"io.fs.raed\"]\n");
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("E9047") && s.contains("did you mean io.fs.read"), "{}", s);
@@ -142,8 +142,55 @@ fn scope_literals_are_checked() {
     f.set_manifest("\n[scope]\n\"io.console.out\" = [\"x\"]\n");
     let s = all(&f.ksn(&["check"]));
     assert!(s.contains("E9012") && s.contains("`io.console.out` takes no scope"), "{}", s);
-    f.set_manifest("\n[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"\" }]\n\"io.fs.read\" = [\"/\"]\n\"io.net.connect\" = [\"::ffff:10.0.0.1:5432\", \"Example.COM.:443\"]\n");
+    f.set_manifest("\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"\" }]\n\"io.fs.read\" = [\"/\"]\n\"io.net.connect\" = [\"::ffff:10.0.0.1:5432\", \"Example.COM.:443\"]\n");
     let o = f.ksn(&["check"]);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
     assert!(all(&o).contains("note: [scope] \"io.fs.read\" = [\"/\"] covers every file of this user"), "{}", all(&o));
+}
+
+/// L3: 上限を超える依存は E9045 で、lock の承認 (名前でもトークンでも) では通らない。上限を書き換えるのは
+/// kasane.toml の差分だけ (段 2b の終わりの条件)。行の無い依存は要承認の葉なし。
+#[test]
+fn dependency_beyond_the_bound_is_e9045_and_accept_does_not_pass() {
+    let f = Fx::new("e9045", "");
+    let o = f.ksn(&["check"]);
+    let s = all(&o);
+    assert_eq!(o.status.code(), Some(1), "{}", s);
+    assert!(s.contains("E9045") && s.contains("dependency pl uses io.fs.read (in pl.peek)") && s.contains("no [allow] row"), "{}", s);
+    let _ = f.ksn(&["lock", "--accept", "pl"]);
+    let _ = f.ksn(&["lock", "--accept", "--all"]);
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    let at = "lock --accept pl@";
+    if let Some(i) = d.find(at) {
+        let tok = d[i + "lock --accept ".len()..i + at.len() + 8].to_string();
+        let _ = f.ksn(&["lock", "--accept", &tok]);
+    }
+    assert!(all(&f.ksn(&["check"])).contains("E9045"), "accepting the lock must not pass E9045");
+    // 行が別の葉だけでも止まる。行に足せば (と範囲のキーを書けば) 通る。
+    f.set_manifest("\n[allow]\npl = [\"io.fs.write\"]\n\n[scope]\n\"io.fs.write\" = [\"./out\"]\n");
+    assert!(all(&f.ksn(&["check"])).contains("E9045"));
+    f.set_manifest("\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}
+
+/// L3 (LLM-5): 根のモジュールの行は上限として効き、`ksn fix` は上限を超える葉を書かない。行の無い根は上限なし (Q18)。
+#[test]
+fn root_row_bounds_the_module_and_fix_stays_inside() {
+    let f = Fx::new("rootrow", "\n[allow]\napp = [\"io.console.out\"]\npl = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    // 本体が io.fs.read を使うようにすると、E4001 の直しは上限を超えるので当てない。ヘッダに書けば E9045。
+    let body = APP.replace("    std.io.print_line(\"ok\")\n", "    core.mem.drop(std.fs.exists(\"/etc/hostname\"))\n    std.io.print_line(\"ok\")\n");
+    write(&f.app().join("src/app.ksnl"), &body);
+    let s = all(&f.ksn(&["fix"]));
+    assert!(s.contains("not fixed: the [allow] row of this module does not allow io.fs.read"), "{}", s);
+    assert!(!fs::read_to_string(f.app().join("src/app.ksnl")).unwrap().contains("io.fs.read"), "fix wrote a leaf beyond the bound");
+    write(&f.app().join("src/app.ksnl"), &body.replace("[io.console.out]", "[io.console.out, io.fs.read]"));
+    let s = all(&f.ksn(&["check"]));
+    assert!(s.contains("E9045") && s.contains("app.main uses io.fs.read, beyond the [allow] row for app"), "{}", s);
+    // 根の行を消すと上限なし (依存の行は要る)。
+    f.set_manifest("\n[allow]\npl = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"/etc\"]\n");
+    let o = f.ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
 }

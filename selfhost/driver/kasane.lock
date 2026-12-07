@@ -3,7 +3,7 @@ version = 4
 [[package]]
 name = "borrow"
 source = "path+../borrow"
-hash = "sha256:6be645902d5fbaa75aef703afdad8a5da30a4e09feb5021e37b9c609ef2b009d"
+hash = "sha256:a7a38705780b89ce5cbc2863221d4ca697216c2d721c35b7a11e11d32d8033a1"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 [[package.api]]
@@ -522,7 +522,7 @@ term = "may_diverge"
 [[package]]
 name = "effects"
 source = "path+../effects"
-hash = "sha256:ad317f7b0021580596d1184740ba1589b59910cd3b9ca1fc82b9da70b66544d6"
+hash = "sha256:57a5d473b26d731761063ad5129a239ed24a18fdc192443624bb9664fc7b0940"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 [[package.api]]
@@ -1688,7 +1688,7 @@ term = "may_diverge"
 [[package]]
 name = "lower"
 source = "path+../lower"
-hash = "sha256:f48f9836c94583fc7a8d06cad97870ac18a2ee399484ab647b76e8904f150671"
+hash = "sha256:ef4b040424af819f82cb3c9a1f6674c0d0129b54fe519bf5ad490442a2511bc1"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 [[package.api]]
@@ -4182,7 +4182,7 @@ term = "total"
 [[package]]
 name = "types"
 source = "path+../types"
-hash = "sha256:59780e5735efb5ead16da483780a541d9de5a32c592c7872fa3f0ae872b699af"
+hash = "sha256:7f55ae944f7b4a0e3671d93f3e682916309e714cf788ac2b95177bc8f1353427"
 deps = ["parse", "resolve"]
 trusted = {}
 [[package.api]]

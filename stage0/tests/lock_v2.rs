@@ -62,7 +62,10 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn manifest(name: &str, entry: bool, deps: &str) -> String {
     let e = if entry { format!("entry = \"{}.main\"\n", name) } else { String::new() };
-    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n{}", name, e, deps)
+    // L3: 依存は [allow] の行の分しか要承認の葉を使えない (fixture の依存は io.console.out を使う)。
+    let rows: String = deps.lines().filter_map(|l| l.split_once(" = ")).map(|(d, _)| format!("{} = [\"io.console.out\"]\n", d.trim())).collect();
+    let allow = if rows.is_empty() { String::new() } else { format!("\n[allow]\n{}", rows) };
+    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}{}\n[dependencies]\n{}", name, e, allow, deps)
 }
 
 /// 依存 `gl` の 1 版目。`double` は引数 1 つ、`pi` は `panics may`。
@@ -106,7 +109,7 @@ impl Fx {
         git(&self.repo, &["commit", "--quiet", "-m", "v2"]);
         let rev = git(&self.repo, &["rev-parse", "HEAD"]);
         let m = manifest("app", true, &format!("gl = {{ git = \"{}\", rev = \"{}\" }}\n", self.url, rev));
-        write(&self.app.join("kasane.toml"), &m.replace("[dependencies]", &format!("{}[dependencies]", self.trusted())));
+        write(&self.app.join("kasane.toml"), &m.replace("[allow]", &format!("{}[allow]", self.trusted())));
         let o = self.w.ksn(&["update", "gl"], &self.app);
         assert_eq!(o.status.code(), Some(0), "update gl: {}", all(&o));
     }
@@ -127,7 +130,7 @@ impl Fx {
         let end = at + out[at..].find("}`").unwrap() + 1;
         let line = format!("[trusted]\n{}\n\n", &out[at..end]);
         let t = fs::read_to_string(self.app.join("kasane.toml")).unwrap();
-        let t = if self.trusted().is_empty() { t.replacen("[dependencies]", &format!("{}[dependencies]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
+        let t = if self.trusted().is_empty() { t.replacen("[allow]", &format!("{}[allow]", line), 1) } else { t.replacen(&self.trusted(), &line, 1) };
         write(&self.app.join("kasane.toml"), &t);
     }
     fn check(&self) -> Output {
@@ -255,7 +258,7 @@ fn g2_accept_writes_the_trusted_hash() {
     assert_eq!(toml(), before);
     assert!(!toml().contains("[trusted]"), "{}", toml());
     // 承認待ちの `{}` (S5): `--diff` が面の全文を出し、名前だけの承認は門で止まり、トークンの承認が hash を書く。
-    write(&f.app.join("kasane.toml"), &before.replacen("[dependencies]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    write(&f.app.join("kasane.toml"), &before.replacen("[allow]", "[trusted]\n# a person reviewed gl\ngl = { link = {}, unsafe = {} }\n\n[allow]", 1));
     let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
     assert!(d.contains("awaits approval") && d.contains("=== extern:gl.c_abs (1 line)") && d.contains("c:abs") && d.contains("=== kasane.toml#unsafe.modules (1 line)\n        1 | gl"), "{}", d);
     let o = f.w.ksn(&["lock", "--accept", "gl"], &f.app);
@@ -502,7 +505,7 @@ fn l6_reviewed_from_is_written_by_the_approval_after_a_diff() {
     let toml = || fs::read_to_string(f.app.join("kasane.toml")).unwrap();
     f.allow_unsafe();
     f.bump(&format!("{}\n{}", GL1, GL_EXTERN));
-    write(&f.app.join("kasane.toml"), &toml().replacen("[dependencies]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[dependencies]", 1));
+    write(&f.app.join("kasane.toml"), &toml().replacen("[allow]", "[trusted]\ngl = { link = {}, unsafe = {} }\n\n[allow]", 1));
     assert_eq!(f.accept_token().status.code(), Some(0));
     let first = toml();
     assert!(first.contains("link = { hash = \"sha256:") && !first.contains("reviewed_from"), "{}", first);

@@ -64,7 +64,10 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn manifest(name: &str, entry: bool, deps: &str) -> String {
     let e = if entry { format!("entry = \"{}.main\"\n", name) } else { String::new() };
-    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n{}", name, e, deps)
+    // L3: 依存は [allow] の行の分しか要承認の葉を使えない (fixture の依存は io.console.out を使う)。
+    let rows: String = deps.lines().filter_map(|l| l.split_once(" = ")).map(|(d, _)| format!("{} = [\"io.console.out\"]\n", d.trim())).collect();
+    let allow = if rows.is_empty() { String::new() } else { format!("\n[allow]\n{}", rows) };
+    format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}{}\n[dependencies]\n{}", name, e, allow, deps)
 }
 
 /// 依存 `gl` の 1 版目。
