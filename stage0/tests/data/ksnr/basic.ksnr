@@ -1,0 +1,87 @@
+//! 写しの核の通し試験: 表面 (種類 1) と、型が字面から分かる範囲の推論 (種類 2、接尾辞・uses・panics は後ろの段が埋める)。
+
+pub enum Shape {
+    Circle(u32),
+    Rect(u32, u32),
+    Unit,
+}
+
+#[derive(Debug, Clone)]
+pub struct Counter {
+    count: u32,
+}
+
+pub trait Area {
+    fn area(&self) -> u32;
+}
+
+impl Counter {
+    pub fn bump(&mut self) {
+        self.count += 1;
+    }
+}
+
+impl Area for Counter {
+    fn area(&self) -> u32 {
+        self.count
+    }
+}
+
+#[stack(4096)]
+pub fn fib(n: u32) -> u32 {
+    if n < 2 {
+        return n;
+    }
+    fib(n.wrapping_sub(1)).wrapping_add(fib(n.wrapping_sub(2)))
+}
+
+pub fn size(s: Shape) -> u32 {
+    match s {
+        Shape::Circle(r) => r.wrapping_mul(2),
+        Shape::Rect(w, h) => w.wrapping_mul(h),
+        Shape::Unit => 0,
+    }
+}
+
+pub fn small(n: u32) -> bool {
+    match n {
+        0 | 1 | 2 => true,
+        _ => false,
+    }
+}
+
+pub fn widen(x: u32) -> u64 {
+    x as u64
+}
+
+pub fn sum(n: u32) -> u32 {
+    let mut total: u32 = 0;
+    for i in 0..n {
+        total += i;
+    }
+    total
+}
+
+pub fn first_or(o: Option<u32>) -> u32 {
+    if o.is_none() {
+        return 7;
+    }
+    let mut r = 0;
+    if let Some(v) = o {
+        r = v;
+    }
+    r
+}
+
+pub fn main() {
+    let mut c = Counter { count: 0 };
+    c.bump();
+    assert_eq!(c.area(), 1);
+    assert_eq!(fib(10), 55);
+    assert_eq!(sum(5), 10);
+    assert_eq!(widen(3), 3);
+    assert!(small(1));
+    assert_eq!(size(Shape::Rect(2, 3)), 6);
+    assert_eq!(first_or(None), 7);
+    assert!(matches!(Some(1u32), Some(_)));
+}

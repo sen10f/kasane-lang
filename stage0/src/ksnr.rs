@@ -1,0 +1,1363 @@
+//! `.ksnr` (Rust の部分集合) → 正規形 `.ksn` の写しの核 (設計_入力言語と拡張子 6.2 の 1 の「字面の段」)。
+//!
+//! 出すのは「生の正規形」(内部だけの形): `uses`・`panics` と整数の接尾辞と閉包の型・capture は省いたまま。
+//! 後ろの段 (`ksn fix` 相当の推論の直し・`ksn fmt`) が埋めて整える。ここが受け持つのは写し方の
+//! 種類 1 (表面: 字面だけで決まる) と、型が字面から分かる範囲の種類 2。Rust の意味と Kasane の意味が
+//! 一致すると 1 行で言えない形 (種類 3) は黙って選ばず、`.ksnr` の行・列で E0072 を出して主案を示す。
+//! 部分集合の外は E0070、型が字面から決まらない形 (推論の段へ回す) は E0073。
+//! 写す道具は信頼の外 (設計 1.3): ここの誤りは「検査を通らない `.ksn`」か「意図と違う `.ksn`」として現れるだけ。
+//!
+//! 範囲外 (手順 2 以降): ソースマップ・`//` コメントの保存・閉包・種類 3 の対応表・逆変換・既存 CLI への配線。
+
+#![allow(dead_code)] // ponytail: 配線 (手順 2 以降) までは隠しの入口と試験だけが使う
+
+use std::collections::HashSet;
+use syn::spanned::Spanned;
+use syn::{BinOp, Expr, Item, Lit, Pat, Stmt, Type};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diag {
+    pub code: &'static str,
+    pub line: usize,
+    pub col: usize,
+    pub msg: String,
+    /// 主案 (そのまま貼れる `.ksnr` の書き方)。
+    pub fix: Option<String>,
+}
+
+/// `#[panics(..)]`・`#[uses(..)]` の上限。生の正規形には書かず横の表に持つ (設計 6.2 の 1)。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Bound {
+    pub fqn: String,
+    pub panics: Option<String>,
+    pub uses: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Translation {
+    pub raw: String,
+    pub bounds: Vec<Bound>,
+}
+
+/// `src` (`.ksnr` の文面) を、モジュール `module` (例 `demo`・`demo.shape`) の生の正規形へ写す。
+pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
+    let file = syn::parse_file(src).map_err(|e| {
+        let s = e.span().start();
+        vec![Diag { code: "E0070", line: s.line, col: s.column + 1, msg: format!("Rust として読めない: {}", e), fix: None }]
+    })?;
+    let mut cx = Cx::new(module);
+    cx.collect_names(&file.items);
+    let out = cx.file(&file);
+    if cx.diags.is_empty() {
+        Ok(Translation { raw: out, bounds: cx.bounds })
+    } else {
+        Err(cx.diags)
+    }
+}
+
+/// 隠しの入口 `ksn ksnr-translate <file.ksnr> <module>`: 生の正規形を標準出力へ、診断は標準エラーへ (行:列 符号 文面)。
+/// 手順 2 以降 (ソースマップ・`ksn fmt` への組み込み) が入るまでの、試験と手作業の確認用。
+pub fn cmd(args: &[String]) -> i32 {
+    let (Some(path), Some(module)) = (args.first(), args.get(1)) else {
+        eprintln!("使い方: ksn ksnr-translate <file.ksnr> <module>");
+        return 2;
+    };
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{}: {}", path, e);
+            return 2;
+        }
+    };
+    match translate(&src, module) {
+        Ok(t) => {
+            print!("{}", t.raw);
+            for b in &t.bounds {
+                eprintln!("bound {} panics={:?} uses={:?}", b.fqn, b.panics, b.uses);
+            }
+            0
+        }
+        Err(ds) => {
+            for d in ds {
+                eprintln!("{}:{}:{}: {} {}{}", path, d.line, d.col, d.code, d.msg, d.fix.map(|f| format!("\n  主案: {}", f)).unwrap_or_default());
+            }
+            1
+        }
+    }
+}
+
+const STD_TYPES: &[(&str, &str)] = &[
+    ("Vec", "std.vec.Vec"),
+    ("String", "std.string.String"),
+    ("HashMap", "std.collections.HashMap"),
+    ("BTreeMap", "std.collections.BtreeMap"),
+    ("VecDeque", "std.collections.VecDeque"),
+    ("Box", "std.boxed.Box"),
+    ("Eq", "core.cmp.Eq"),
+    ("Ord", "core.cmp.Ord"),
+    ("PartialEq", "core.cmp.PartialEq"),
+    ("PartialOrd", "core.cmp.PartialOrd"),
+    ("Clone", "core.ops.Clone"),
+    ("Copy", "core.ops.Copy"),
+    ("Drop", "core.ops.Drop"),
+    ("Fn", "core.ops.Fn"),
+    ("FnMut", "core.ops.FnMut"),
+    ("FnOnce", "core.ops.FnOnce"),
+    ("Debug", "core.fmt.Debug"),
+    ("Display", "core.fmt.Display"),
+    ("Send", "core.marker.Send"),
+    ("Sync", "core.marker.Sync"),
+    ("Hash", "core.hash.Hash"),
+    ("Iterator", "core.iter.Iterator"),
+];
+
+const PRIMS: &[&str] = &["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char"];
+
+struct Cx {
+    module: String,
+    /// この file で宣言した項目の名前 (fn・型・const・static・trait)。
+    names: HashSet<String>,
+    /// `use` で取り込んだ名前 (`use crate::demo::shape;` の `shape`)。
+    imports: HashSet<String>,
+    self_ty: Option<String>,
+    /// 局所名の幕 (let の重ね書きの検出と `as` の型引き用)。
+    scopes: Vec<Vec<(String, Option<String>)>>,
+    diags: Vec<Diag>,
+    bounds: Vec<Bound>,
+}
+
+fn ind(n: usize) -> String {
+    "    ".repeat(n)
+}
+
+fn pos<T: Spanned>(t: &T) -> (usize, usize) {
+    let s = t.span().start();
+    (s.line, s.column + 1)
+}
+
+impl Cx {
+    fn new(module: &str) -> Cx {
+        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![] }
+    }
+
+    fn diag<T: Spanned>(&mut self, code: &'static str, at: &T, msg: &str, fix: Option<&str>) -> String {
+        let (line, col) = pos(at);
+        self.diags.push(Diag { code, line, col, msg: msg.to_string(), fix: fix.map(String::from) });
+        "<error>".to_string()
+    }
+
+    fn outside<T: Spanned>(&mut self, at: &T, what: &str) -> String {
+        self.diag("E0070", at, &format!("Kasane の部分集合の外の Rust の形: {}", what), None)
+    }
+
+    fn fqn(&self, name: &str) -> String {
+        format!("{}.{}", self.module, name)
+    }
+
+    fn collect_names(&mut self, items: &[Item]) {
+        for it in items {
+            let n = match it {
+                Item::Fn(f) => Some(f.sig.ident.to_string()),
+                Item::Struct(s) => Some(s.ident.to_string()),
+                Item::Enum(e) => Some(e.ident.to_string()),
+                Item::Trait(t) => Some(t.ident.to_string()),
+                Item::Const(c) => Some(c.ident.to_string()),
+                Item::Static(s) => Some(s.ident.to_string()),
+                Item::Use(u) => {
+                    self.collect_use(&u.tree);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(n) = n {
+                self.names.insert(n);
+            }
+        }
+    }
+
+    fn collect_use(&mut self, t: &syn::UseTree) {
+        match t {
+            syn::UseTree::Path(p) => self.collect_use(&p.tree),
+            syn::UseTree::Name(n) => {
+                self.imports.insert(n.ident.to_string());
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.collect_use(i)),
+            _ => {}
+        }
+    }
+
+    // ---- ファイルと項目 ----
+
+    fn file(&mut self, f: &syn::File) -> String {
+        let mut imports = vec![];
+        let mut consts = vec![];
+        let mut types = vec![];
+        let mut impl_only = vec![];
+        let mut fns = vec![];
+        let mut tests = vec![];
+        let mdoc = self.doc(&f.attrs, 0, true);
+        for it in &f.items {
+            match it {
+                Item::Use(u) => {
+                    let s = self.use_item(u);
+                    imports.extend(s);
+                }
+                Item::Const(_) | Item::Static(_) => consts.push(self.const_item(it)),
+                Item::Struct(s) => types.push(self.struct_item(s)),
+                Item::Enum(e) => types.push(self.enum_item(e)),
+                Item::Trait(t) => types.push(self.trait_item(t)),
+                Item::Fn(func) => {
+                    if func.attrs.iter().any(|a| a.path().is_ident("test")) {
+                        tests.push(self.test_fn(func));
+                    } else {
+                        fns.push(self.fn_item(func, None, None));
+                    }
+                }
+                Item::Impl(i) => {
+                    let (only, fs) = self.impl_item(i);
+                    impl_only.extend(only);
+                    fns.extend(fs);
+                }
+                Item::Mod(m) => {
+                    // `#[cfg(test)] mod tests { .. }` だけ受け、中の `use super::*;` は写さない。
+                    if m.attrs.iter().any(|a| a.path().is_ident("cfg")) && m.ident == "tests" {
+                        if let Some((_, items)) = &m.content {
+                            for ti in items {
+                                if let Item::Fn(func) = ti {
+                                    if func.attrs.iter().any(|a| a.path().is_ident("test")) {
+                                        tests.push(self.test_fn(func));
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        self.outside(m, "`mod` (子モジュールはファイルの場所で決まる。`#[cfg(test)] mod tests` だけ受ける)");
+                    }
+                }
+                other => {
+                    let w = match other {
+                        Item::Type(_) => "型の別名 `type X = ..` は展開して書く (E0063)",
+                        Item::Macro(_) => "項目の位置のマクロ",
+                        Item::ForeignMod(_) => "extern ブロック (この段では未対応)",
+                        _ => "この項目",
+                    };
+                    self.outside(other, w);
+                }
+            }
+        }
+        let mut groups: Vec<Vec<String>> = vec![];
+        if !mdoc.is_empty() {
+            groups.push(vec![mdoc.trim_end().to_string()]);
+        }
+        for g in [imports, consts, types, impl_only, fns, tests] {
+            if !g.is_empty() {
+                groups.push(g);
+            }
+        }
+        let mut s = groups.iter().map(|g| g.join("\n\n")).collect::<Vec<_>>().join("\n\n");
+        s.push('\n');
+        s
+    }
+
+    /// `///`・`//!` (`#[doc]`) の検査だけ行い、正規形には書かない (`.ksn` にコメントは置けない。E0059)。
+    /// 説明の行き先 (`.ksnr` に残す・写しの横の表に持つ) は手順 2 のソースマップと一緒に決める。
+    fn doc(&mut self, attrs: &[syn::Attribute], _n: usize, inner: bool) -> String {
+        for a in attrs {
+            if !a.path().is_ident("doc") || matches!(a.style, syn::AttrStyle::Inner(_)) != inner {
+                continue;
+            }
+            let ok = matches!(&a.meta, syn::Meta::NameValue(nv) if matches!(&nv.value, Expr::Lit(syn::ExprLit { lit: Lit::Str(_), .. })));
+            if !ok {
+                self.outside(a, "手書きの `#[doc]`");
+            }
+        }
+        String::new()
+    }
+
+    fn use_item(&mut self, u: &syn::ItemUse) -> Vec<String> {
+        let mut out = vec![];
+        self.use_tree(&u.tree, vec![], u, &mut out);
+        out
+    }
+
+    fn use_tree<T: Spanned>(&mut self, t: &syn::UseTree, mut pre: Vec<String>, at: &T, out: &mut Vec<String>) {
+        match t {
+            syn::UseTree::Path(p) => {
+                pre.push(p.ident.to_string());
+                self.use_tree(&p.tree, pre, at, out);
+            }
+            syn::UseTree::Name(n) => {
+                pre.push(n.ident.to_string());
+                // `use super::*` 相当の試験用の取り込みは写さない。
+                match self.use_path(&pre) {
+                    Some(p) => out.push(format!("import {}", p)),
+                    None => {}
+                }
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.use_tree(i, pre.clone(), at, out)),
+            _ => {
+                self.outside(at, "`use` の `*`・`as`");
+            }
+        }
+    }
+
+    /// `crate::demo::shape` → `demo.shape`。標準ライブラリの項目 (`std::..`・`core::..`) の `use` は
+    /// FQN で書く規則 (設計 2.1) なので import には写さず None。
+    fn use_path(&self, p: &[String]) -> Option<String> {
+        match p.first().map(String::as_str) {
+            Some("crate") => Some(p[1..].join(".")),
+            Some("super") => {
+                let mut m: Vec<&str> = self.module.split('.').collect();
+                m.pop();
+                m.extend(p[1..].iter().map(String::as_str));
+                Some(m.join("."))
+            }
+            _ => None,
+        }
+    }
+
+    fn vis(&self, v: &syn::Visibility) -> bool {
+        matches!(v, syn::Visibility::Public(_))
+    }
+
+    fn const_item(&mut self, it: &Item) -> String {
+        let (kw, vis, ident, ty, e, attrs) = match it {
+            Item::Const(c) => ("const", &c.vis, &c.ident, &*c.ty, &*c.expr, &c.attrs),
+            Item::Static(s) => ("static", &s.vis, &s.ident, &*s.ty, &*s.expr, &s.attrs),
+            _ => unreachable!(),
+        };
+        let doc = self.doc(attrs, 0, false);
+        let t = self.ty(ty);
+        let v = self.expr(e, 0);
+        format!("{}{} {}: {} = {}{}", doc, kw, self.fqn(&ident.to_string()), t, v, if self.vis(vis) { " pub" } else { "" })
+    }
+
+    fn derives_and_flags(&mut self, attrs: &[syn::Attribute]) -> String {
+        let mut s = String::new();
+        let mut derive = vec![];
+        let mut linear = false;
+        for a in attrs {
+            if a.path().is_ident("derive") {
+                let r = a.parse_nested_meta(|m| {
+                    derive.push(m.path.get_ident().map(|i| i.to_string()).unwrap_or_default());
+                    Ok(())
+                });
+                if r.is_err() {
+                    self.outside(a, "`#[derive(..)]` の引数");
+                }
+            } else if a.path().is_ident("repr") {
+                let ok = a.parse_args::<syn::Ident>().map(|i| i == "C").unwrap_or(false);
+                if ok {
+                    s.push_str(" layout c");
+                } else {
+                    self.diag("E0070", a, "受ける `#[repr]` は `#[repr(C)]` だけ", None);
+                }
+            } else if a.path().is_ident("linear") {
+                linear = true;
+            } else if !(a.path().is_ident("doc") || a.path().is_ident("test") || a.path().is_ident("cfg")) {
+                let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
+                self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
+            }
+        }
+        if !derive.is_empty() {
+            s.push_str(&format!(" derive [{}]", derive.join(", ")));
+        }
+        if linear {
+            s.push_str(" linear");
+        }
+        s
+    }
+
+    fn struct_item(&mut self, s: &syn::ItemStruct) -> String {
+        let name = self.fqn(&s.ident.to_string());
+        let doc = self.doc(&s.attrs, 0, false);
+        let flags = self.derives_and_flags(&s.attrs);
+        let g = self.generics(&s.generics);
+        if s.generics.lifetimes().next().is_some() {
+            self.diag("E3060", &s.generics, "参照を欄に持つ型・寿命つきの型宣言は書けない", Some("所有する型 (`String`) にする"));
+        }
+        let mut out = format!("{}type {}{}{}{}\n", doc, name, g, flags, if self.vis(&s.vis) { " pub" } else { "" });
+        match &s.fields {
+            syn::Fields::Named(n) if !n.named.is_empty() => {
+                for f in &n.named {
+                    let t = self.ty(&f.ty);
+                    out.push_str(&format!("    {}: {}{}\n", f.ident.as_ref().unwrap(), t, if self.vis(&f.vis) { " pub" } else { "" }));
+                }
+            }
+            _ => {
+                self.diag("E0070", s, "タプル構造体・単位構造体・欄の無い構造体は書けない", Some("名前つきの欄にする"));
+            }
+        }
+        out.push_str(&format!("end {}", name));
+        out
+    }
+
+    fn enum_item(&mut self, e: &syn::ItemEnum) -> String {
+        let name = self.fqn(&e.ident.to_string());
+        let doc = self.doc(&e.attrs, 0, false);
+        let flags = self.derives_and_flags(&e.attrs);
+        let g = self.generics(&e.generics);
+        let mut out = format!("{}enum {}{}{}{}\n", doc, name, g, flags, if self.vis(&e.vis) { " pub" } else { "" });
+        for v in &e.variants {
+            if v.discriminant.is_some() {
+                self.diag("E0070", v, "判別値 `A = 1` は書けない", Some("型を並べた要素にする"));
+            }
+            match &v.fields {
+                syn::Fields::Unit => out.push_str(&format!("    {}\n", v.ident)),
+                syn::Fields::Unnamed(u) => {
+                    let ts: Vec<String> = u.unnamed.iter().map(|f| self.ty(&f.ty)).collect();
+                    out.push_str(&format!("    {}({})\n", v.ident, ts.join(", ")));
+                }
+                syn::Fields::Named(_) => {
+                    self.diag("E0070", v, "欄つきの列挙の要素 `A { x: u32 }` は書けない", Some("型を並べた要素か、構造体を中に持つ"));
+                }
+            }
+        }
+        out.push_str(&format!("end {}", name));
+        out
+    }
+
+    fn trait_item(&mut self, t: &syn::ItemTrait) -> String {
+        let name = self.fqn(&t.ident.to_string());
+        let doc = self.doc(&t.attrs, 0, false);
+        let g = self.generics(&t.generics);
+        let req: Vec<String> = t.supertraits.iter().filter_map(|b| self.bound(b)).collect();
+        let req = if req.is_empty() { String::new() } else { format!(" requires {}", req.join(", ")) };
+        let mut out = format!("{}trait {}{}{}{}\n", doc, name, g, req, if self.vis(&t.vis) { " pub" } else { "" });
+        let saved = self.self_ty.replace("Self".to_string());
+        for it in &t.items {
+            match it {
+                syn::TraitItem::Fn(f) => {
+                    if f.default.is_some() {
+                        self.diag("E0070", f, "トレイトの既定メソッドは書けない", Some("型引数 (`Iterator<T, E, P>`) にする"));
+                    }
+                    let (head, b) = self.sig(&f.sig, &f.attrs, Some(""));
+                    let (u, p) = self.decl_effects(&b);
+                    out.push_str(&format!("    {}{}\n", head.replacen("fn ", "fn ", 1), format!(" uses {} panics {}", u, p)));
+                }
+                other => {
+                    self.outside(other, "関連型・関連定数");
+                }
+            }
+        }
+        self.self_ty = saved;
+        out.push_str(&format!("end {}", name));
+        out
+    }
+
+    /// 本体の無い所 (トレイトの宣言) の `uses [..] panics ..`。属性が無ければ `[]`・`never` (設計 3.1)。
+    fn decl_effects(&self, b: &Bound) -> (String, String) {
+        (format!("[{}]", b.uses.clone().unwrap_or_default().join(", ")), b.panics.clone().unwrap_or("never".into()))
+    }
+
+    fn impl_item(&mut self, i: &syn::ItemImpl) -> (Vec<String>, Vec<String>) {
+        if i.unsafety.is_some() {
+            self.diag("E0070", i, "`unsafe impl` は書けない (Send・Sync は型から求める)", Some("消す"));
+        }
+        let ty = self.ty(&i.self_ty);
+        let tr = i.trait_.as_ref().map(|(neg, p, _)| {
+            if neg.is_some() {
+                self.outside(p, "否定の impl");
+            }
+            self.path_type(p)
+        });
+        let g = self.generics(&i.generics);
+        let saved = self.self_ty.replace(ty.clone());
+        let mut only = vec![];
+        let mut fns = vec![];
+        let mut any = false;
+        for it in &i.items {
+            match it {
+                syn::ImplItem::Fn(f) => {
+                    any = true;
+                    let s = self.fn_item_parts(&f.sig, &f.attrs, &f.block, &f.vis, Some(&ty), tr.as_deref(), &i.generics);
+                    match &tr {
+                        Some(t) => fns.push(format!("impl{} {} for {}\n{}", g_prefix(&g), t, ty, s)),
+                        None => fns.push(s),
+                    }
+                }
+                other => {
+                    self.outside(other, "関連型・関連定数");
+                }
+            }
+        }
+        if !any {
+            match &tr {
+                Some(t) => only.push(format!("impl{} {} for {}", g_prefix(&g), t, ty)),
+                None => {
+                    self.outside(i, "メソッドの無い固有の impl");
+                }
+            }
+        }
+        self.self_ty = saved;
+        (only, fns)
+    }
+
+    fn test_fn(&mut self, f: &syn::ItemFn) -> String {
+        let name = self.fqn(&f.sig.ident.to_string());
+        let doc = self.doc(&f.attrs, 0, false);
+        self.scopes.push(vec![]);
+        let body = self.block_lines(&f.block.stmts, 1);
+        self.scopes.pop();
+        format!("{}test {}\n{}end {}", doc, name, body, name)
+    }
+
+    fn fn_item(&mut self, f: &syn::ItemFn, owner: Option<&str>, tr: Option<&str>) -> String {
+        self.fn_item_parts(&f.sig, &f.attrs, &f.block, &f.vis, owner, tr, &syn::Generics::default())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fn_item_parts(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], block: &syn::Block, vis: &syn::Visibility, owner: Option<&str>, tr: Option<&str>, outer: &syn::Generics) -> String {
+        let _ = outer;
+        let doc = self.doc(attrs, 0, false);
+        let (head, b) = self.sig(sig, attrs, owner);
+        // 本体のある fn の上限は横の表へ。`stack`・`depth` は header に書く。
+        let fqn = self.header_fqn(sig, owner);
+        if b.panics.is_some() || b.uses.is_some() {
+            self.bounds.push(Bound { fqn: fqn.clone(), ..b.clone() });
+        }
+        let mut h = head;
+        for a in attrs {
+            for (k, kw) in [("stack", "stack"), ("depth", "depth")] {
+                if a.path().is_ident(k) {
+                    match a.parse_args::<syn::LitInt>() {
+                        Ok(n) => h.push_str(&format!(" {} {}", kw, n.base10_digits())),
+                        Err(_) => {
+                            self.diag("E0070", a, &format!("`#[{}(N)]` の N は整数", k), None);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(t) = tr {
+            h.push_str(&format!(" impls {}", t));
+        }
+        if self.vis(vis) {
+            h.push_str(" pub");
+        }
+        self.scopes.push(vec![]);
+        for (n, t) in self.param_names(sig) {
+            self.scopes.last_mut().unwrap().push((n, t));
+        }
+        let body = self.block_lines(&block.stmts, 1);
+        self.scopes.pop();
+        format!("{}{}\n{}end {}", doc, h, body, fqn)
+    }
+
+    fn header_fqn(&self, sig: &syn::Signature, owner: Option<&str>) -> String {
+        match owner {
+            Some("") => sig.ident.to_string(), // トレイトの中の宣言は名前だけ
+            Some(o) => format!("{}.{}", o, sig.ident),
+            None => self.fqn(&sig.ident.to_string()),
+        }
+    }
+
+    fn param_names(&self, sig: &syn::Signature) -> Vec<(String, Option<String>)> {
+        sig.inputs
+            .iter()
+            .filter_map(|a| match a {
+                syn::FnArg::Typed(t) => match &*t.pat {
+                    Pat::Ident(i) => Some((i.ident.to_string(), prim_of(&t.ty))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `fn FQN[G](params) -> T` (uses・panics・stack・pub の前まで) と、`#[uses]`・`#[panics]` の上限。
+    fn sig(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], owner: Option<&str>) -> (String, Bound) {
+        for (what, bad) in [("async fn", sig.asyncness.is_some()), ("unsafe fn", sig.unsafety.is_some()), ("戻り値の位置の可変長引数", sig.variadic.is_some())] {
+            if bad {
+                self.outside(sig, what);
+            }
+        }
+        let mut b = Bound::default();
+        for a in attrs {
+            if a.path().is_ident("panics") {
+                match a.parse_args::<syn::Ident>() {
+                    Ok(i) if i == "never" || i == "may" || is_upper_var(&i.to_string()) => b.panics = Some(i.to_string()),
+                    _ => {
+                        self.diag("E0070", a, "`#[panics(never)]`・`#[panics(may)]`・`#[panics(P)]` のどれかで書く", Some("#[panics(never)]"));
+                    }
+                }
+            } else if a.path().is_ident("uses") {
+                let mut u = vec![];
+                let r = a.parse_args_with(syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated);
+                match r {
+                    Ok(ps) => ps.iter().for_each(|p| u.push(p.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>().join("."))),
+                    Err(_) => {
+                        self.diag("E0070", a, "`#[uses(io::console, alloc)]` の形で書く", None);
+                    }
+                }
+                b.uses = Some(u);
+            } else if !["doc", "stack", "depth", "test", "cfg", "must_use", "inline"].iter().any(|k| a.path().is_ident(k)) {
+                let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
+                self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
+            }
+        }
+        let fqn = self.header_fqn(sig, owner);
+        let g = self.generics(&sig.generics);
+        let mut ps = vec![];
+        for a in &sig.inputs {
+            match a {
+                syn::FnArg::Receiver(r) => {
+                    let st = self.self_ty.clone().unwrap_or_else(|| "Self".into());
+                    let t = if r.colon_token.is_some() {
+                        self.ty(&r.ty)
+                    } else if let Some((_, lt)) = &r.reference {
+                        let l = lt.as_ref().map(|l| format!("'{} ", l.ident)).unwrap_or_default();
+                        format!("&{}{}{}", l, if r.mutability.is_some() { "mut " } else { "" }, st)
+                    } else {
+                        if r.mutability.is_some() {
+                            self.outside(r, "`mut self` (引数の `mut`)");
+                        }
+                        st
+                    };
+                    ps.push(format!("self: {}", t));
+                }
+                syn::FnArg::Typed(t) => {
+                    let name = match &*t.pat {
+                        Pat::Ident(i) if i.by_ref.is_none() && i.subpat.is_none() => {
+                            if i.mutability.is_some() {
+                                self.diag("E0073", i, "引数の `mut` は本体の先頭での束縛し直しに写す (推論の段で対応)", Some("本体の先頭で `let mut x = x;` と書く"));
+                            }
+                            i.ident.to_string()
+                        }
+                        other => self.outside(other, "引数のパターン"),
+                    };
+                    ps.push(format!("{}: {}", name, self.ty(&t.ty)));
+                }
+            }
+        }
+        let ret = match &sig.output {
+            syn::ReturnType::Default => "()".to_string(),
+            syn::ReturnType::Type(_, t) => self.ty(t),
+        };
+        (format!("fn {}{}({}) -> {}", fqn, g, ps.join(", "), ret), b)
+    }
+
+    fn generics(&mut self, g: &syn::Generics) -> String {
+        let mut ps = vec![];
+        let wh: Vec<&syn::WherePredicate> = g.where_clause.iter().flat_map(|w| w.predicates.iter()).collect();
+        for p in &g.params {
+            match p {
+                syn::GenericParam::Lifetime(l) => ps.push(format!("'{}", l.lifetime.ident)),
+                syn::GenericParam::Const(c) => ps.push(format!("const {}: {}", c.ident, self.ty(&c.ty))),
+                syn::GenericParam::Type(t) => {
+                    let mut bs: Vec<String> = t.bounds.iter().filter_map(|b| self.bound(b)).collect();
+                    for w in &wh {
+                        if let syn::WherePredicate::Type(pt) = w {
+                            if matches!(&pt.bounded_ty, Type::Path(tp) if tp.path.is_ident(&t.ident)) {
+                                bs.extend(pt.bounds.iter().filter_map(|b| self.bound(b)));
+                            }
+                        }
+                    }
+                    if bs.is_empty() {
+                        ps.push(t.ident.to_string());
+                    } else {
+                        ps.push(format!("{}: {}", t.ident, bs.join(" + ")));
+                    }
+                }
+            }
+        }
+        if ps.is_empty() {
+            String::new()
+        } else {
+            format!("[{}]", ps.join(", "))
+        }
+    }
+
+    fn bound(&mut self, b: &syn::TypeParamBound) -> Option<String> {
+        match b {
+            syn::TypeParamBound::Trait(t) => {
+                if t.paren_token.is_some() || !matches!(t.modifier, syn::TraitBoundModifier::None) || t.lifetimes.is_some() {
+                    self.outside(t, "境界の `?`・括弧・`for<..>`");
+                    return None;
+                }
+                let one = t.path.get_ident().map(|i| i.to_string());
+                match one.as_deref() {
+                    Some("uses") | Some("panics") | Some("linear") => one,
+                    _ => Some(self.path_type(&t.path)),
+                }
+            }
+            syn::TypeParamBound::Lifetime(l) => Some(format!("'{}", l.ident)),
+            other => {
+                self.outside(other, "この境界");
+                None
+            }
+        }
+    }
+
+    // ---- 型 ----
+
+    fn ty(&mut self, t: &Type) -> String {
+        match t {
+            Type::Path(p) if p.qself.is_none() => self.path_type(&p.path),
+            Type::Reference(r) => {
+                let l = r.lifetime.as_ref().map(|l| format!("'{} ", l.ident)).unwrap_or_default();
+                let inner = match &*r.elem {
+                    Type::Slice(s) => format!("[{}]", self.ty(&s.elem)),
+                    other => self.ty(other),
+                };
+                format!("&{}{}{}", l, if r.mutability.is_some() { "mut " } else { "" }, inner)
+            }
+            Type::Slice(_) => self.outside(t, "素のスライス型 (`&[T]` で書く)"),
+            Type::Array(a) => format!("[{}; {}]", self.ty(&a.elem), self.const_expr(&a.len)),
+            Type::Tuple(tu) if tu.elems.is_empty() => "()".into(),
+            Type::Tuple(tu) => {
+                let v: Vec<String> = tu.elems.iter().map(|e| self.ty(e)).collect();
+                if v.len() == 1 { format!("({},)", v[0]) } else { format!("({})", v.join(", ")) }
+            }
+            Type::Never(_) => "!".into(),
+            Type::Paren(p) => self.ty(&p.elem),
+            Type::Ptr(p) => format!("*{} {}", if p.mutability.is_some() { "mut" } else { "const" }, self.ty(&p.elem)),
+            Type::TraitObject(o) => {
+                let bs: Vec<String> = o.bounds.iter().filter_map(|b| self.bound(b)).collect();
+                format!("dyn {}", bs.join(" + "))
+            }
+            Type::ImplTrait(_) => self.diag("E0070", t, "`impl Trait` は書けない", Some("型引数にするか `Box<dyn ..>` にする")),
+            Type::BareFn(_) => self.diag("E0073", t, "fn ポインタ型は効果 (`uses`・`panics`) を決める必要がある", Some("型引数 `F: Fn(..) -> ..` にする")),
+            _ => self.outside(t, "この型"),
+        }
+    }
+
+    fn const_expr(&mut self, e: &Expr) -> String {
+        match e {
+            Expr::Lit(_) | Expr::Path(_) | Expr::Paren(_) => self.expr(e, 0),
+            _ => self.outside(e, "配列長は整数・定数の名前だけ"),
+        }
+    }
+
+    fn generic_args(&mut self, a: &syn::PathArguments) -> String {
+        match a {
+            syn::PathArguments::None => String::new(),
+            syn::PathArguments::AngleBracketed(ab) => {
+                let v: Vec<String> = ab
+                    .args
+                    .iter()
+                    .map(|g| match g {
+                        syn::GenericArgument::Type(t) => self.ty(t),
+                        syn::GenericArgument::Lifetime(l) => format!("'{}", l.ident),
+                        syn::GenericArgument::Const(e) => self.const_expr(e),
+                        other => self.outside(other, "関連型の指定"),
+                    })
+                    .collect();
+                format!("<{}>", v.join(", "))
+            }
+            syn::PathArguments::Parenthesized(p) => self.outside(p, "`Fn(A) -> B` の括弧の形 (`Fn<(A,), B, E, P>` で書く)"),
+        }
+    }
+
+    /// 型・トレイトの道筋。名前の解決: `Self`・この file の宣言・取り込んだ名前・std の表・`crate`/`self`/`super`。
+    fn path_type(&mut self, p: &syn::Path) -> String {
+        let segs = self.path_segments(p, false);
+        segs
+    }
+
+    fn path_segments(&mut self, p: &syn::Path, expr: bool) -> String {
+        let n = p.segments.len();
+        let mut parts: Vec<String> = vec![];
+        for (i, s) in p.segments.iter().enumerate() {
+            let id = s.ident.to_string();
+            if !matches!(s.arguments, syn::PathArguments::None) && i + 1 < n {
+                return self.outside(s, "道筋の途中の総称引数 (最後の要素にだけ付ける)");
+            }
+            parts.push(id);
+        }
+        if p.leading_colon.is_some() {
+            return self.outside(p, "先頭の `::`");
+        }
+        let args = self.generic_args(&p.segments.last().unwrap().arguments);
+        let args = if expr && !args.is_empty() { format!("::{}", args) } else { args };
+        let first = parts[0].clone();
+        let mut out: Vec<String> = parts.clone();
+        match first.as_str() {
+            "Self" if self.self_ty.is_some() => {
+                out = vec![self.self_ty.clone().unwrap()];
+                out.extend(parts[1..].iter().cloned());
+            }
+            "crate" => out = parts[1..].to_vec(),
+            "self" if n > 1 => {
+                out = self.module.split('.').map(String::from).collect();
+                out.extend(parts[1..].iter().cloned());
+            }
+            "super" => {
+                let mut m: Vec<String> = self.module.split('.').map(String::from).collect();
+                m.pop();
+                for x in &parts[1..] {
+                    m.push(x.clone());
+                }
+                out = m;
+            }
+            f if self.names.contains(f) && !self.imports.contains(f) => {
+                out = vec![self.module.clone()];
+                out.extend(parts.iter().cloned());
+            }
+            f if !self.imports.contains(f) && !PRIMS.contains(&f) => {
+                if let Some((_, full)) = STD_TYPES.iter().find(|(k, _)| *k == f) {
+                    out = vec![full.to_string()];
+                    out.extend(parts[1..].iter().cloned());
+                }
+            }
+            _ => {}
+        }
+        format!("{}{}", out.join("."), args)
+    }
+
+    // ---- 文・式 ----
+
+    fn block_lines(&mut self, stmts: &[Stmt], n: usize) -> String {
+        let mut out = String::new();
+        for s in stmts {
+            out.push_str(&self.stmt(s, n));
+        }
+        out
+    }
+
+    fn declare<T: Spanned>(&mut self, at: &T, name: &str, ty: Option<String>) {
+        if self.scopes.iter().flatten().any(|(n, _)| n == name) && !name.starts_with('_') {
+            self.diag("E0070", at, &format!("同じ名前 `{}` の `let` の重ね (シャドーイング) は書けない", name), Some("別の名前にする"));
+        }
+        if let Some(s) = self.scopes.last_mut() {
+            s.push((name.to_string(), ty));
+        }
+    }
+
+    fn pat_names(p: &Pat, out: &mut Vec<String>) {
+        match p {
+            Pat::Ident(i) => out.push(i.ident.to_string()),
+            Pat::Tuple(t) => t.elems.iter().for_each(|e| Self::pat_names(e, out)),
+            Pat::TupleStruct(t) => t.elems.iter().for_each(|e| Self::pat_names(e, out)),
+            Pat::Struct(s) => s.fields.iter().for_each(|f| Self::pat_names(&f.pat, out)),
+            Pat::Reference(r) => Self::pat_names(&r.pat, out),
+            Pat::Type(t) => Self::pat_names(&t.pat, out),
+            _ => {}
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt, n: usize) -> String {
+        let i = ind(n);
+        match s {
+            Stmt::Local(l) => {
+                let Some(init) = &l.init else {
+                    return format!("{}{}\n", i, self.diag("E0070", l, "束縛を後に回す `let x;` は書けない", Some("初期化して書く")));
+                };
+                let (pat, ty) = match &l.pat {
+                    Pat::Type(pt) => (&*pt.pat, Some(self.ty(&pt.ty))),
+                    p => (p, None),
+                };
+                let prim = if let Pat::Type(pt) = &l.pat { prim_of(&pt.ty) } else { self.expr_prim(&init.expr) };
+                if let Some((_, els)) = &init.diverge {
+                    // let else → match。初期化式は 1 回だけ評価され、else の腕は発散する。
+                    let v = self.expr(&init.expr, n + 1);
+                    let e = self.expr(els, n + 1);
+                    let mut names = vec![];
+                    Self::pat_names(pat, &mut names);
+                    for nm in &names {
+                        self.declare(l, nm, None);
+                    }
+                    let p = self.pat(pat);
+                    let tup = if names.len() == 1 { names[0].clone() } else { format!("({})", names.join(", ")) };
+                    return format!("{i}let {tup} = match {v} {{\n{i}    {p} => {tup}\n{i}    _ => {e}\n{i}}}\n");
+                }
+                let mut names = vec![];
+                Self::pat_names(pat, &mut names);
+                for nm in &names {
+                    self.declare(l, nm, if names.len() == 1 { prim.clone() } else { None });
+                }
+                let (mutq, p) = match pat {
+                    Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => (pi.mutability.is_some(), pi.ident.to_string()),
+                    other => (false, self.pat(other)),
+                };
+                let v = self.expr(&init.expr, n);
+                let t = ty.map(|t| format!(": {}", t)).unwrap_or_default();
+                format!("{i}let {}{p}{t} = {v}\n", if mutq { "mut " } else { "" })
+            }
+            Stmt::Expr(e, _) => format!("{}{}\n", i, self.expr(e, n)),
+            Stmt::Item(it) => format!("{}{}\n", i, self.outside(it, "関数の中の項目")),
+            Stmt::Macro(m) => {
+                let e = Expr::Macro(syn::ExprMacro { attrs: m.attrs.clone(), mac: m.mac.clone() });
+                format!("{}{}\n", i, self.expr(&e, n))
+            }
+        }
+    }
+
+    fn block(&mut self, b: &syn::Block, n: usize) -> String {
+        self.scopes.push(vec![]);
+        let body = self.block_lines(&b.stmts, n + 1);
+        self.scopes.pop();
+        format!("{{\n{}{}}}", body, ind(n))
+    }
+
+    fn expr_prim(&self, e: &Expr) -> Option<String> {
+        match e {
+            Expr::Lit(syn::ExprLit { lit: Lit::Int(i), .. }) if PRIMS.contains(&i.suffix()) => Some(i.suffix().to_string()),
+            Expr::Path(p) if p.path.segments.len() == 1 => {
+                let n = p.path.segments[0].ident.to_string();
+                self.scopes.iter().rev().flatten().rev().find(|(k, _)| *k == n).and_then(|(_, t)| t.clone())
+            }
+            Expr::Paren(p) => self.expr_prim(&p.expr),
+            Expr::Cast(c) => prim_of(&c.ty),
+            _ => None,
+        }
+    }
+
+    fn expr(&mut self, e: &Expr, n: usize) -> String {
+        match e {
+            Expr::Lit(l) => match &l.lit {
+                Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Char(_) | Lit::Byte(_) | Lit::ByteStr(_) => lit_text(&l.lit),
+                Lit::Str(_) if !lit_text(&l.lit).starts_with('r') => lit_text(&l.lit),
+                _ => self.outside(l, "この種類のリテラル (raw 文字列・C 文字列)"),
+            },
+            Expr::Path(p) if p.qself.is_none() => self.path_segments(&p.path, true),
+            Expr::Paren(p) => format!("({})", self.expr(&p.expr, n)),
+            Expr::Unary(u) => {
+                let op = match u.op {
+                    syn::UnOp::Neg(_) => "-",
+                    syn::UnOp::Not(_) => "!",
+                    syn::UnOp::Deref(_) => "*",
+                    _ => "",
+                };
+                format!("{}{}", op, self.expr(&u.expr, n))
+            }
+            Expr::Reference(r) => format!("&{}{}", if r.mutability.is_some() { "mut " } else { "" }, self.expr(&r.expr, n)),
+            Expr::Binary(b) => self.binary(b, n),
+            Expr::Assign(a) => format!("{} = {}", self.expr(&a.left, n), self.expr(&a.right, n)),
+            Expr::Call(c) => {
+                let f = self.expr(&c.func, n);
+                let a: Vec<String> = c.args.iter().map(|x| self.expr(x, n)).collect();
+                format!("{}({})", f, a.join(", "))
+            }
+            Expr::MethodCall(m) => self.method_call(m, n),
+            Expr::Field(f) => match &f.member {
+                syn::Member::Named(id) => format!("{}.{}", self.expr(&f.base, n), id),
+                syn::Member::Unnamed(_) => self.diag("E0065", f, "タプルの添字 `p.0` は書けない", Some("パターンで取り出す: `let (a, b) = p`")),
+            },
+            Expr::Index(i) => format!("{}[{}]", self.expr(&i.expr, n), self.expr(&i.index, n)),
+            Expr::Try(t) => format!("{}?", self.expr(&t.expr, n)),
+            Expr::Tuple(t) => {
+                if t.elems.is_empty() {
+                    return "()".into();
+                }
+                let v: Vec<String> = t.elems.iter().map(|x| self.expr(x, n)).collect();
+                if v.len() == 1 { format!("({},)", v[0]) } else { format!("({})", v.join(", ")) }
+            }
+            Expr::Array(a) => format!("[{}]", a.elems.iter().map(|x| self.expr(x, n)).collect::<Vec<_>>().join(", ")),
+            Expr::Repeat(r) => format!("[{}; {}]", self.expr(&r.expr, n), self.const_expr(&r.len)),
+            Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => self.block(&b.block, n),
+            Expr::Unsafe(u) => self.diag("E0070", u, "`unsafe { .. }` は理由の 2 つの文字列が要る (`safety!` の対応は次の段)", None),
+            Expr::If(i) => self.if_expr(i, n),
+            Expr::Match(m) => self.match_expr(m, n),
+            Expr::Loop(l) if l.label.is_none() => format!("loop {}", self.block(&l.body, n)),
+            Expr::While(w) if w.label.is_none() => self.while_expr(w, n),
+            Expr::ForLoop(f) if f.label.is_none() => self.for_expr(f, n),
+            Expr::Break(b) if b.label.is_none() && b.expr.is_none() => "break".into(),
+            Expr::Break(b) => self.diag("E0070", b, "値つきの `break`・ラベルは書けない", Some("`let mut` と `break` にする")),
+            Expr::Continue(c) if c.label.is_none() => "continue".into(),
+            Expr::Return(r) => match &r.expr {
+                Some(x) => format!("return {}", self.expr(x, n)),
+                None => "return".into(),
+            },
+            Expr::Struct(s) => self.struct_lit(s, n),
+            Expr::Cast(c) => self.cast(c, n),
+            Expr::Macro(m) => self.macro_expr(m, n),
+            Expr::Closure(c) => self.diag("E0073", c, "閉包は引数の型と capture を型検査で求める (意味の段。この段では未対応)", None),
+            Expr::Range(r) => self.diag("E0070", r, "範囲式は `for x in a..b` の位置だけ受ける", None),
+            Expr::Await(a) => self.diag("E0070", a, "`.await` は書けない", Some("`std.task.spawn_local`・`join_task`")),
+            other => self.outside(other, "この式"),
+        }
+    }
+
+    fn binary(&mut self, b: &syn::ExprBinary, n: usize) -> String {
+        let (op, compound) = match b.op {
+            BinOp::Add(_) => ("+", false),
+            BinOp::Sub(_) => ("-", false),
+            BinOp::Mul(_) => ("*", false),
+            BinOp::Div(_) => ("/", false),
+            BinOp::Rem(_) => ("%", false),
+            BinOp::And(_) => ("&&", false),
+            BinOp::Or(_) => ("||", false),
+            BinOp::BitXor(_) => ("^", false),
+            BinOp::BitAnd(_) => ("&", false),
+            BinOp::BitOr(_) => ("|", false),
+            BinOp::Eq(_) => ("==", false),
+            BinOp::Lt(_) => ("<", false),
+            BinOp::Le(_) => ("<=", false),
+            BinOp::Ne(_) => ("!=", false),
+            BinOp::Ge(_) => (">=", false),
+            BinOp::Gt(_) => (">", false),
+            BinOp::AddAssign(_) => ("+", true),
+            BinOp::SubAssign(_) => ("-", true),
+            BinOp::MulAssign(_) => ("*", true),
+            BinOp::DivAssign(_) => ("/", true),
+            BinOp::RemAssign(_) => ("%", true),
+            BinOp::BitXorAssign(_) => ("^", true),
+            BinOp::BitAndAssign(_) => ("&", true),
+            BinOp::BitOrAssign(_) => ("|", true),
+            _ => {
+                return self.diag("E0072", b, "`<<`・`>>` は Rust ではシフト量が幅以上で debug が panic、Kasane には演算子が無い", Some("`wrapping_shl`・`checked_shl`"));
+            }
+        };
+        let l = self.expr(&b.left, n);
+        let r = self.expr(&b.right, n);
+        if compound {
+            // 左辺を 2 回書くので、評価しなおして結果が変わらない場所 (名前と欄の連鎖) だけ受ける。
+            if !pure_place(&b.left) {
+                return self.diag("E0072", b, "複合代入の左辺が呼び出し・添字を含む (`x = x + y` に写すと評価が 2 回になる)", Some("左辺を `let` に取ってから `x = x + y` と書く"));
+            }
+            format!("{} = {} {} {}", l, l, op, r)
+        } else {
+            format!("{} {} {}", l, op, r)
+        }
+    }
+
+    fn method_call(&mut self, m: &syn::ExprMethodCall, n: usize) -> String {
+        let name = m.method.to_string();
+        // `.is_some()` → `is Some(_)` (E2055)。
+        if m.args.is_empty() && m.turbofish.is_none() {
+            let pat = match name.as_str() {
+                "is_some" => Some("Some(_)"),
+                "is_none" => Some("None"),
+                "is_ok" => Some("Ok(_)"),
+                "is_err" => Some("Err(_)"),
+                _ => None,
+            };
+            if let Some(p) = pat {
+                return format!("{} is {}", self.expr(&m.receiver, n), p);
+            }
+        }
+        let r = self.expr(&m.receiver, n);
+        let tf = match &m.turbofish {
+            Some(t) => {
+                let a = self.generic_args(&syn::PathArguments::AngleBracketed(syn::AngleBracketedGenericArguments {
+                    colon2_token: None,
+                    lt_token: t.lt_token,
+                    args: t.args.clone(),
+                    gt_token: t.gt_token,
+                }));
+                format!("::{}", a)
+            }
+            None => String::new(),
+        };
+        let a: Vec<String> = m.args.iter().map(|x| self.expr(x, n)).collect();
+        format!("{}.{}{}({})", r, name, tf, a.join(", "))
+    }
+
+    fn cast(&mut self, c: &syn::ExprCast, n: usize) -> String {
+        let to = match prim_of(&c.ty) {
+            Some(t) => t,
+            None => return self.outside(c, "`as` の先が基本型でない"),
+        };
+        let v = self.expr(&c.expr, n);
+        let Some(from) = self.expr_prim(&c.expr) else {
+            return self.diag("E0073", c, "`as` の元の型が字面から決まらない (型検査の後の段で `T.from_S(x)` か `T.try_from_S(x)?` を選ぶ)", Some("元の式に型を付ける (`let x: u32 = ..`・接尾辞)"));
+        };
+        if from == to {
+            return v;
+        }
+        if lossless(&from, &to) {
+            return format!("{}.from_{}({})", to, from, v);
+        }
+        let fix = format!("{}.try_from_{}({})?", to, from, v);
+        self.diag("E0072", c, &format!("`{} as {}` は切り詰め・飽和・符号の変換になりうる (Kasane の `try_from_*` は Result を返す)", from, to), Some(&fix))
+    }
+
+    fn macro_expr(&mut self, m: &syn::ExprMacro, n: usize) -> String {
+        let name = m.mac.path.get_ident().map(|i| i.to_string()).unwrap_or_default();
+        let args = || m.mac.parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated);
+        match name.as_str() {
+            "assert_eq" | "assert" | "panic" | "todo" | "unreachable" => {
+                let Ok(a) = args() else { return self.outside(m, "このマクロの引数") };
+                let v: Vec<&Expr> = a.iter().collect();
+                match (name.as_str(), v.len()) {
+                    ("assert_eq", 2) => format!("core.check.eq({}, {})", self.expr(v[0], n), self.expr(v[1], n)),
+                    ("assert", 1) => format!("core.check.is_true({})", self.expr(v[0], n)),
+                    ("panic", 1) if matches!(v[0], Expr::Lit(syn::ExprLit { lit: Lit::Str(_), .. })) => format!("core.panic.panic({})", self.expr(v[0], n)),
+                    ("todo", 0) => "core.panic.panic(\"todo\")".into(),
+                    ("unreachable", 0) => "core.panic.panic(\"unreachable\")".into(),
+                    _ => self.outside(m, "このマクロの引数の形 (`panic!` は固定の文字列だけ)"),
+                }
+            }
+            "matches" => {
+                let parsed = m.mac.parse_body_with(|s: syn::parse::ParseStream| {
+                    let e: Expr = s.parse()?;
+                    s.parse::<syn::Token![,]>()?;
+                    let p = syn::Pat::parse_multi_with_leading_vert(s)?;
+                    Ok((e, p))
+                });
+                match parsed {
+                    Ok((e, p)) => {
+                        if matches!(p, Pat::Or(_)) {
+                            return self.outside(m, "`matches!` の or パターン");
+                        }
+                        format!("{} is {}", self.expr(&e, n), self.pat(&p))
+                    }
+                    Err(_) => self.outside(m, "`matches!` の引数"),
+                }
+            }
+            "println" | "print" | "eprintln" | "format" | "vec" | "write" | "writeln" => self.diag(
+                "E0072",
+                m,
+                &format!("`{}!` は失敗の扱いが Rust と違う (Kasane の関数は Result を返す)", name),
+                Some(match name.as_str() {
+                    "println" => "std::io::print_line(..)?",
+                    "vec" => "std::vec::Vec::new() と push(..)?",
+                    _ => "Kasane の関数 (`std::io::print_line` など)",
+                }),
+            ),
+            _ => self.outside(m, &format!("マクロ `{}!` (受けるのは assert_eq・assert・panic・todo・unreachable・matches)", name)),
+        }
+    }
+
+    fn cond(&mut self, e: &Expr, n: usize) -> String {
+        // 先頭式では struct リテラルを括弧で囲む (`expr_nostruct`)。
+        let s = self.expr(e, n);
+        if contains_struct_lit(e) { format!("({})", s) } else { s }
+    }
+
+    fn if_expr(&mut self, i: &syn::ExprIf, n: usize) -> String {
+        self.scopes.push(vec![]);
+        let head = match &*i.cond {
+            Expr::Let(l) => {
+                let mut names = vec![];
+                Self::pat_names(&l.pat, &mut names);
+                let v = self.cond(&l.expr, n);
+                let p = self.pat(&l.pat);
+                for nm in &names {
+                    self.declare(l, nm, None);
+                }
+                format!("if let {} = {}", p, v)
+            }
+            c => format!("if {}", self.cond(c, n)),
+        };
+        let then = self.block(&i.then_branch, n);
+        self.scopes.pop();
+        let els = match &i.else_branch {
+            None => String::new(),
+            Some((_, e)) => match &**e {
+                Expr::If(ei) => format!(" else {}", self.if_expr(ei, n)),
+                Expr::Block(b) => format!(" else {}", self.block(&b.block, n)),
+                other => format!(" else {}", self.outside(other, "else の中身")),
+            },
+        };
+        format!("{} {}{}", head, then, els)
+    }
+
+    fn match_expr(&mut self, m: &syn::ExprMatch, n: usize) -> String {
+        let scrut = self.cond(&m.expr, n);
+        let mut out = format!("match {} {{\n", scrut);
+        for arm in &m.arms {
+            if let Some((_, g)) = &arm.guard {
+                self.diag("E0070", g, "match のガード `if` は書けない", Some("腕の中の `if`・`is`"));
+            }
+            self.scopes.push(vec![]);
+            let mut names = vec![];
+            Self::pat_names(&arm.pat, &mut names);
+            for nm in &names {
+                self.declare(&arm.pat, nm, None);
+            }
+            let body = match &*arm.body {
+                Expr::Block(b) if b.label.is_none() => self.block(&b.block, n + 1),
+                e => self.expr(e, n + 1),
+            };
+            self.scopes.pop();
+            let pats: Vec<&Pat> = match &arm.pat {
+                Pat::Or(o) => o.cases.iter().collect(),
+                p => vec![p],
+            };
+            for p in pats {
+                out.push_str(&format!("{}{} => {}\n", ind(n + 1), self.pat(p), body));
+            }
+        }
+        out.push_str(&format!("{}}}", ind(n)));
+        out
+    }
+
+    fn while_expr(&mut self, w: &syn::ExprWhile, n: usize) -> String {
+        match &*w.cond {
+            Expr::Let(l) => {
+                // while let P = e { body } → loop { match e { P => { body } _ => break } }
+                let v = self.cond(&l.expr, n + 1);
+                self.scopes.push(vec![]);
+                let mut names = vec![];
+                Self::pat_names(&l.pat, &mut names);
+                for nm in &names {
+                    self.declare(l, nm, None);
+                }
+                let p = self.pat(&l.pat);
+                let body = self.block(&w.body, n + 2);
+                self.scopes.pop();
+                let (i1, i2) = (ind(n + 1), ind(n + 2));
+                let _ = i2;
+                format!("loop {{\n{i1}match {v} {{\n{i2}{p} => {body}\n{i2}_ => break\n{i1}}}\n{}}}", ind(n), i1 = i1, i2 = ind(n + 2))
+            }
+            c => format!("while {} {}", self.cond(c, n), self.block(&w.body, n)),
+        }
+    }
+
+    fn for_expr(&mut self, f: &syn::ExprForLoop, n: usize) -> String {
+        let it = match &*f.expr {
+            Expr::Range(r) => match (&r.start, &r.end, &r.limits) {
+                (Some(a), Some(b), syn::RangeLimits::HalfOpen(_)) => format!("core.iter.range({}, {})", self.expr(a, n), self.expr(b, n)),
+                _ => self.diag("E0070", r, "`for` の範囲は `a..b` だけ受ける", None),
+            },
+            Expr::Reference(r) => format!("{}.{}()", self.expr(&r.expr, n), if r.mutability.is_some() { "iter_mut" } else { "iter" }),
+            other => self.cond(other, n),
+        };
+        self.scopes.push(vec![]);
+        let mut names = vec![];
+        Self::pat_names(&f.pat, &mut names);
+        for nm in &names {
+            self.declare(&f.pat, nm, None);
+        }
+        let p = self.pat(&f.pat);
+        let body = self.block(&f.body, n);
+        self.scopes.pop();
+        format!("for {} in {} {}", p, it, body)
+    }
+
+    fn struct_lit(&mut self, s: &syn::ExprStruct, n: usize) -> String {
+        if s.rest.is_some() || s.qself.is_some() {
+            return self.outside(s, "構造体リテラルの `..base`");
+        }
+        let name = self.path_segments(&s.path, false);
+        let mut out = format!("{} {{\n", name);
+        for f in &s.fields {
+            let syn::Member::Named(id) = &f.member else { return self.outside(f, "タプル構造体のリテラル") };
+            let v = if f.colon_token.is_none() { id.to_string() } else { self.expr(&f.expr, n + 1) };
+            out.push_str(&format!("{}{}: {}\n", ind(n + 1), id, v));
+        }
+        out.push_str(&format!("{}}}", ind(n)));
+        out
+    }
+
+    // ---- パターン ----
+
+    fn pat(&mut self, p: &Pat) -> String {
+        match p {
+            Pat::Wild(_) => "_".into(),
+            Pat::Lit(l) => match &l.lit {
+                Lit::Str(_) | Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Char(_) | Lit::Byte(_) => lit_text(&l.lit),
+                _ => self.outside(l, "このリテラルのパターン"),
+            },
+            Pat::Ident(i) => {
+                if i.by_ref.is_some() || i.subpat.is_some() {
+                    return self.diag("E0070", i, "`ref`・`@` のパターンは書けない", Some("腕の中の `if`・`is`"));
+                }
+                if i.mutability.is_some() {
+                    return self.diag("E0073", i, "パターンの中の `mut` は別名の `let mut` に写す (型が Copy か元の値を使わないことの確認が要る)", Some("`let mut` を腕の中で書く"));
+                }
+                let id = i.ident.to_string();
+                // 大文字始まりの単独名 (`None`・この file の定数) は列挙子・定数。
+                if id.chars().next().map_or(false, |c| c.is_uppercase()) && self.names.contains(&id) { self.fqn(&id) } else { id }
+            }
+            Pat::Path(pp) => self.path_segments(&pp.path, false),
+            Pat::TupleStruct(t) => {
+                let v: Vec<String> = t.elems.iter().map(|e| self.pat(e)).collect();
+                format!("{}({})", self.path_segments(&t.path, false), v.join(", "))
+            }
+            Pat::Tuple(t) => format!("({})", t.elems.iter().map(|e| self.pat(e)).collect::<Vec<_>>().join(", ")),
+            Pat::Reference(r) => format!("&{}", self.pat(&r.pat)),
+            Pat::Paren(pp) => self.pat(&pp.pat),
+            Pat::Struct(s) => {
+                if s.rest.is_some() {
+                    return self.diag("E0070", s, "構造体パターンの `..` は書けない", Some("すべての欄を書く"));
+                }
+                let name = self.path_segments(&s.path, false);
+                let mut out = format!("{} {{\n", name);
+                for f in &s.fields {
+                    let syn::Member::Named(id) = &f.member else { return self.outside(f, "タプルの欄のパターン") };
+                    let sub = self.pat(&f.pat);
+                    out.push_str(&format!("    {}: {}\n", id, sub));
+                }
+                out.push('}');
+                out
+            }
+            Pat::Or(_) => self.outside(p, "入れ子の or パターン (腕の最上位だけ受ける)"),
+            Pat::Range(_) | Pat::Slice(_) | Pat::Rest(_) => self.diag("E0070", p, "範囲・スライス・`..` のパターンは書けない", Some("腕の中の `if`・`is`")),
+            other => self.outside(other, "このパターン"),
+        }
+    }
+}
+
+/// リテラルの元の字面 (接尾辞・`_` 区切り・エスケープをそのまま)。
+fn lit_text(l: &Lit) -> String {
+    match l {
+        Lit::Str(x) => x.token().to_string(),
+        Lit::ByteStr(x) => x.token().to_string(),
+        Lit::Byte(x) => x.token().to_string(),
+        Lit::Char(x) => x.token().to_string(),
+        Lit::Int(x) => x.token().to_string(),
+        Lit::Float(x) => x.token().to_string(),
+        Lit::Bool(x) => x.value.to_string(),
+        _ => "<lit>".to_string(),
+    }
+}
+
+fn g_prefix(g: &str) -> String {
+    g.to_string()
+}
+
+fn is_upper_var(s: &str) -> bool {
+    s.chars().next().map_or(false, |c| c.is_ascii_uppercase())
+}
+
+fn prim_of(t: &Type) -> Option<String> {
+    match t {
+        Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
+            let n = p.path.segments[0].ident.to_string();
+            PRIMS.contains(&n.as_str()).then_some(n)
+        }
+        _ => None,
+    }
+}
+
+fn pure_place(e: &Expr) -> bool {
+    match e {
+        Expr::Path(_) => true,
+        Expr::Field(f) => pure_place(&f.base),
+        Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => pure_place(&u.expr),
+        Expr::Paren(p) => pure_place(&p.expr),
+        _ => false,
+    }
+}
+
+fn contains_struct_lit(e: &Expr) -> bool {
+    match e {
+        Expr::Struct(_) => true,
+        Expr::Binary(b) => contains_struct_lit(&b.left) || contains_struct_lit(&b.right),
+        Expr::Unary(u) => contains_struct_lit(&u.expr),
+        Expr::Field(f) => contains_struct_lit(&f.base),
+        Expr::MethodCall(m) => contains_struct_lit(&m.receiver) || m.args.iter().any(contains_struct_lit),
+        Expr::Call(c) => contains_struct_lit(&c.func) || c.args.iter().any(contains_struct_lit),
+        _ => false,
+    }
+}
+
+/// `to.from_<from>` が情報を失わず在る組 (usize・isize は 8・16・32 ビットの元だけ。幅が環境で変わる側へは広げない)。
+fn lossless(from: &str, to: &str) -> bool {
+    let bits = |t: &str| -> Option<(u32, bool)> {
+        Some(match t {
+            "i8" => (8, true),
+            "i16" => (16, true),
+            "i32" => (32, true),
+            "i64" => (64, true),
+            "i128" => (128, true),
+            "u8" => (8, false),
+            "u16" => (16, false),
+            "u32" => (32, false),
+            "u64" => (64, false),
+            "u128" => (128, false),
+            _ => return None,
+        })
+    };
+    match (bits(from), bits(to)) {
+        (Some((fb, fs)), Some((tb, ts))) => (fs == ts && tb > fb) || (!fs && ts && tb > fb),
+        (Some((fb, fs)), None) => (to == "usize" && !fs && fb <= 32) || (to == "isize" && fb <= 16 || to == "isize" && fs && fb <= 32),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;
