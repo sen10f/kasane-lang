@@ -161,31 +161,13 @@ def extract_code(text):
     return None
 
 
-# 段 2a の影 (KSN_2A=shadow) の行 `D2A\t..` は出力から外し (LLM に渡さない)、スレッドごとに最初の `ksn check` の分だけを
-# SHADOW.codes に残す (rescore.py が答案ごとの出るはずの符号として読む。stage2-steps.md の 2aS)。
-SHADOW = threading.local()
-
-
-def take_shadow(args, err):
-    keep, codes = [], []
-    for ln in err.splitlines(keepends=True):
-        f = ln.rstrip('\n').split('\t')
-        if len(f) == 5 and f[0] == 'D2A':
-            codes += [x for x in f[4].split(',') if x]
-        else:
-            keep.append(ln)
-    if args[:1] == ['check'] and getattr(SHADOW, 'codes', None) is None and os.environ.get('KSN_2A'):
-        SHADOW.codes = codes
-    return ''.join(keep)
-
-
 def run_ksn(args, cwd, timeout=120):
     try:
         r = subprocess.run([EXE] + args, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace',
                            timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, f'ksn {args[0]} が {timeout} 秒でタイムアウトした'
-    return r.returncode, (r.stdout + take_shadow(args, r.stderr))
+    return r.returncode, (r.stdout + r.stderr)
 
 
 def run_ksn_retry(args, cwd, tries=3):
@@ -581,8 +563,6 @@ def main():
     }
     if os.environ.get('KSN_1B'):  # 段 1b の規則の切り替え (e1_csv.py の列 ksn_1b)。無いときは今までの JSON のまま
         summary['ksn_1b'] = os.environ['KSN_1B']
-    if os.environ.get('KSN_2A'):  # 段 2a の影 (e1_csv.py の列 ksn_2a)
-        summary['ksn_2a'] = os.environ['KSN_2A']
     os.makedirs(a.out_dir, exist_ok=True)
     name = time.strftime('%Y%m%d-%H%M%S') + f"-{a.docs}{('-' + a.tag) if a.tag else ''}.json"
     path = os.path.join(a.out_dir, name)

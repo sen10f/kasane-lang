@@ -75,12 +75,6 @@ pub fn file_key(rel: &str, text: &str, own_len: bool) -> String {
         h.update(b"|ksn1b:");
         h.update(tag.as_bytes());
     }
-    // 段 2a の影 (`KSN_2A`) も同じ所で混ぜる。今の影は lint の層の結果を変えないが、E4032・E4033 を lint に置くときに要る。
-    let tag2 = crate::rule2a::cache_tag();
-    if !tag2.is_empty() {
-        h.update(b"|ksn2a:");
-        h.update(tag2.as_bytes());
-    }
     hex(&h.finalize())
 }
 

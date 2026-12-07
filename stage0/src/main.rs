@@ -44,7 +44,6 @@ mod kir_suspend;
 mod kir_term;
 mod d3_table;
 mod rule1b;
-mod rule2a;
 mod effects;
 mod leaves_v2;
 mod kir_scalar;

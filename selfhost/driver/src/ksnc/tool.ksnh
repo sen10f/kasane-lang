@@ -104,7 +104,6 @@ fn ksnc.tool.ksn_cmd(ksn: &str) -> std.process.Command uses [alloc, env.vars] pa
     ksnc.tool.pass(&mut cmd, "KSN_CACHE_DIR")
     ksnc.tool.pass(&mut cmd, "KSN_CHECK_CACHE")
     ksnc.tool.pass(&mut cmd, "KSN_1B")
-    ksnc.tool.pass(&mut cmd, "KSN_2A")
     ksnc.tool.pass(&mut cmd, "XDG_CACHE_HOME")
     cmd
 end ksnc.tool.ksn_cmd
