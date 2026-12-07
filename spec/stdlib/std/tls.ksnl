@@ -109,6 +109,9 @@ fn std.tls.TlsAcceptor.close(self: std.tls.TlsAcceptor) -> () uses [] panics nev
 end std.tls.TlsAcceptor.close
 
 fn std.tls.TlsAcceptor.load(cert_file: &str, key_file: &str) -> Result<std.tls.TlsAcceptor, std.tls.Error> uses [alloc, io.fs.read] panics never pub
+    if std.fs.scope_on(false) {
+        return Err(std.tls.Error.Io(std.fs.scope_denied()))
+    }
     let cert = std.tls.c_string(cert_file)?
     let key = std.tls.c_string(key_file)?
     let ctx = std.tls.new_ctx(std.tls.server_method())
@@ -249,6 +252,9 @@ fn std.tls.connect_session(ssl: *mut u8) -> i32 uses [io.handle] panics never
 end std.tls.connect_session
 
 fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs.read, io.net.connect] panics never pub
+    if !ca_file.is_empty() && std.fs.scope_on(false) {
+        return Err(std.tls.Error.Io(std.fs.scope_denied()))
+    }
     let host_name = std.tls.c_string(host)?
     let ca_path = std.tls.c_string(ca_file)?
     let tcp = std.net.connect(address)?

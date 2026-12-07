@@ -51,6 +51,18 @@ pub fn run_with_env(args: &[&str], cwd: &Path, env: &[(&str, &str)]) -> Output {
     cmd.output().expect("spawn ksn")
 }
 
+/// L5: 根の `[scope]` の拡大は lock の承認が要る (E9060)。`ksn lock --diff` の `--accept <名前>@<トークン>` を拾って承認する
+/// (人の承認の代わり。拡大が無ければ何もしない)。範囲を書いた根の kasane.toml を作るたびに、実行の前に呼ぶ。
+pub fn accept_root_scope(cwd: &Path) {
+    let d = text(&run(&["lock", "--diff"], cwd).stdout);
+    if let Some(i) = d.find("ksn lock --accept ") {
+        let a = &d[i + "ksn lock --accept ".len()..];
+        let tok: String = a.chars().take_while(|c| c.is_alphanumeric() || *c == '@' || *c == '_' || *c == '-').collect();
+        let o = run(&["lock", "--accept", &tok], cwd);
+        assert_eq!(o.status.code(), Some(0), "accept the root scope: {}{}", text(&o.stdout), text(&o.stderr));
+    }
+}
+
 pub fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).replace("\r\n", "\n")
 }

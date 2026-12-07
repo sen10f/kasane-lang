@@ -48,6 +48,7 @@ fn pkg(name: &str, scope: Option<&str>) -> Tmp {
     if let Some(sc) = scope {
         let allow = "[allow]\nt = [\"io.console.out\", \"env.vars\"]\n\n[scope]\n\"env.vars\" = ";
         fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}{}\n\n[dependencies]", allow, sc), 1)).unwrap();
+        accept_root_scope(&t.0);
     }
     t
 }

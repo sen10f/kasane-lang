@@ -124,6 +124,7 @@ fn scoped_pkg(name: &str, scope: &str) -> Tmp {
     let t = Tmp::new(name, SCOPE_SRC);
     let allow = "[allow]\nt = [\"io.console.out\", \"io.net.connect\", \"io.net.listen\"]\n\n";
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}{}\n[dependencies]", allow, scope), 1)).unwrap();
+    accept_root_scope(&t.0);
     t
 }
 
@@ -215,6 +216,7 @@ fn net_without_scope_is_unchanged_and_tree_walk_stops_with_scope() {
     assert_eq!(text(&o.stdout), "listen name: ok\n", "{}", text(&o.stderr));
     let allow = "[allow]\nt = [\"io.console.out\", \"io.net.listen\"]\n\n[scope]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n\n";
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}[dependencies]", allow), 1)).unwrap();
+    accept_root_scope(&t.0);
     let o = run(&["run"], &t.0);
     assert_eq!(text(&o.stdout), "listen name: err\n", "{}", text(&o.stderr));
     let o = run(&["test", "--engine=tree"], &t.0);

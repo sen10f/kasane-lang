@@ -199,6 +199,7 @@ fn pkg(name: &str, scope: &str, main: &str) -> Pkg {
     fs::write(d.join("kasane.lock"), "version = 1\n").unwrap();
     fs::write(d.join("src").join("t.ksnl"), format!("{}\n{}", SAY, main)).unwrap();
     let _ = run(&["fmt"], &d);
+    common::accept_root_scope(&d);
     fs::write(d.join("secret.txt"), "secret").unwrap();
     fs::create_dir_all(d.join("data").join("sub")).unwrap();
     fs::create_dir_all(d.join("w")).unwrap();
@@ -419,4 +420,43 @@ fn fs_scope_stops_kir_run() {
         assert_eq!(o.status.code(), Some(101), "{}: {}{}", mode, text(&o.stdout), err);
         assert!(err.contains("do not enforce the [scope]"), "{}", err);
     }
+}
+
+/// std.display (フォントと PNG の書き出し) と std.tls (証明書・鍵・CA のファイル) は C の側がパスを開くので、
+/// std.fs の範囲を通せない。範囲があればパスが範囲の中でも開かずに拒む (閉じた側)。範囲が無ければ今までどおり。
+const C_PATH_MAIN: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics never
+    match std.tls.TlsAcceptor.load("data/a.txt", "data/a.txt") {
+        Ok(a) => {
+            a.close()
+            t.say("tls load", "ok")
+        }
+        Err(std.tls.Error.Io(e)) => t.say("tls load", t.kind(e))
+        Err(_e) => t.say("tls load", "load")
+    }
+    let px = [0u8; 4]
+    match std.display.png_write("out/x.png", 1i32, 1i32, &px) {
+        Ok(_u) => t.say("png", "ok")
+        Err(_e) => t.say("png", "failed")
+    }
+    if std.display.line_height("data/a.txt", 0u32, 12.0f32) == 12.0f32 {
+        t.say("font", "unread")
+    }
+    Ok(())
+end t.main
+"#;
+
+#[test]
+fn fs_scope_refuses_paths_opened_by_c_in_display_and_tls() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let p = pkg("cpath", SCOPE, C_PATH_MAIN);
+    fs::create_dir_all(p.0.join("out")).unwrap();
+    assert_eq!(vm_output(&p), "tls load: denied\npng: failed\nfont: unread\n");
+    assert!(!p.0.join("out/x.png").exists());
+    let n = pkg("cpath_none", "", C_PATH_MAIN);
+    let toml = fs::read_to_string(n.0.join("kasane.toml")).unwrap();
+    fs::write(n.0.join("kasane.toml"), toml.replace("[allow]\nt = [\"io.console.out\", \"io.fs.read\", \"io.fs.write\"]\n\n", "")).unwrap();
+    fs::create_dir_all(n.0.join("out")).unwrap();
+    assert_eq!(vm_output(&n), "tls load: load\npng: ok\nfont: unread\n");
 }

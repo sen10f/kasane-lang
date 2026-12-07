@@ -84,7 +84,7 @@ fn std.net.TcpStream.write_async(self: &mut std.net.TcpStream, buffer: &[u8]) ->
 end std.net.TcpStream.write_async
 
 fn std.net.UdpSocket.bind(address: &str) -> Result<std.net.UdpSocket, std.net.Error> uses [io.net.listen] panics never pub
-    std.net.scope_net(std.net.scope_addr(address, true))?
+    std.net.scope_net(std.net.scope_addr(address, true, true))?
     std.net.UdpSocket.os_bind(address)
 end std.net.UdpSocket.bind
 
@@ -109,7 +109,7 @@ fn std.net.UdpSocket.recv_from(self: &std.net.UdpSocket, buffer: &mut [u8], from
 end std.net.UdpSocket.recv_from
 
 fn std.net.UdpSocket.send_to(self: &std.net.UdpSocket, buffer: &[u8], address: &str) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
-    std.net.scope_io(std.net.scope_addr(address, false))?
+    std.net.scope_io(std.net.scope_addr(address, false, true))?
     self.os_send_to(buffer, address)
 end std.net.UdpSocket.send_to
 
@@ -121,12 +121,12 @@ fn std.net.at(s: &[u8], i: usize) -> usize uses [] panics never
 end std.net.at
 
 fn std.net.connect(address: &str) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
-    std.net.scope_net(std.net.scope_addr(address, false))?
+    std.net.scope_net(std.net.scope_addr(address, false, false))?
     std.net.os_connect(address)
 end std.net.connect
 
 fn std.net.connect_timeout(address: &str, ms: u64) -> Result<std.net.TcpStream, std.net.Error> uses [io.net.connect] panics never pub
-    std.net.scope_net(std.net.scope_addr(address, false))?
+    std.net.scope_net(std.net.scope_addr(address, false, false))?
     std.net.os_connect_timeout(address, ms)
 end std.net.connect_timeout
 
@@ -270,7 +270,7 @@ fn std.net.line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name
 end std.net.line_hit
 
 fn std.net.listen(address: &str) -> Result<std.net.TcpListener, std.net.Error> uses [io.net.listen] panics never pub
-    std.net.scope_net(std.net.scope_addr(address, true))?
+    std.net.scope_net(std.net.scope_addr(address, true, false))?
     std.net.os_listen(address)
 end std.net.listen
 
@@ -280,6 +280,14 @@ fn std.net.oom() -> std.io.Error uses [] panics never
         code: 0i32
     }
 end std.net.oom
+
+fn std.net.own_key(port: usize, udp: bool) -> usize uses [] panics never
+    if udp {
+        port.wrapping_add(65536usize)
+    } else {
+        port
+    }
+end std.net.own_key
 
 fn std.net.parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usize) -> bool uses [] panics never
     let mut part = 0usize
@@ -401,12 +409,12 @@ end std.net.resolve
 
 fn std.net.resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std.io.Error> uses [io.net.connect] panics never pub
     if std.net.scope_on(false) {
-        std.net.scope_io(std.net.scope_code(host, 65536usize, false))?
+        std.net.scope_io(std.net.scope_code(host, 65536usize, false, false))?
     }
     std.net.os_resolve_raw(host, port, out)
 end std.net.resolve_raw
 
-fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [io.handle] panics never
+fn std.net.scope_addr(address: &str, listen: bool, udp: bool) -> i32 uses [io.handle] panics never
     if !std.net.scope_on(listen) {
         return 0i32
     }
@@ -421,13 +429,13 @@ fn std.net.scope_addr(address: &str, listen: bool) -> i32 uses [io.handle] panic
             if port > 65535usize {
                 return 22i32
             }
-            std.net.scope_code(host, port, listen)
+            std.net.scope_code(host, port, listen, udp)
         }
         None => 22i32
     }
 end std.net.scope_addr
 
-fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [io.handle] panics never
+fn std.net.scope_code(host: &str, port: usize, listen: bool, udp: bool) -> i32 uses [io.handle] panics never
     let mut h = host
     if let Some(x) = host.strip_prefix("[") {
         if let Some(y) = x.strip_suffix("]") {
@@ -458,7 +466,7 @@ fn std.net.scope_code(host: &str, port: usize, listen: bool) -> i32 uses [io.han
             s = i.wrapping_add(1usize)
         }
     }
-    if !listen && t.get(2usize) == Some(&b'S') && fam == 4usize && std.net.val(&ip, 0usize) == 127usize && std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize && std.net.val(&ip, 3usize) == 1usize && port <= 65535usize && std.net.os_own_port(port) {
+    if !listen && t.get(2usize) == Some(&b'S') && fam == 4usize && std.net.val(&ip, 0usize) == 127usize && std.net.val(&ip, 1usize) == 0usize && std.net.val(&ip, 2usize) == 0usize && std.net.val(&ip, 3usize) == 1usize && port <= 65535usize && std.net.os_own_port(std.net.own_key(port, udp)) {
         return 0i32
     }
     13i32

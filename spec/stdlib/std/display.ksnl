@@ -293,6 +293,9 @@ fn std.display.is_null(pointer: *mut u8) -> bool uses [] panics never
 end std.display.is_null
 
 fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs.read] panics never pub
+    if std.fs.scope_on(false) {
+        return size_px
+    }
     let font = font_path.as_bytes()
     let n = u64.from_usize(font.len())
     unsafe "display" "the C side copies n bytes of the path" {
@@ -302,6 +305,9 @@ fn std.display.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses
 end std.display.line_height
 
 fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), std.display.Error> uses [io.fs.write] panics never pub
+    if std.fs.scope_on(true) {
+        return Err(std.display.Error.Failed)
+    }
     let wu = match u64.try_from_i32(w) {
         Ok(v) => v
         Err(_) => return Err(std.display.Error.BadSize)
@@ -340,6 +346,9 @@ fn std.display.poll_events(win: &std.display.Window, out: &mut [std.display.Even
 end std.display.poll_events
 
 fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<std.display.GlyphBitmap, std.display.Error> uses [alloc, io.fs.read] panics never pub
+    if std.fs.scope_on(false) {
+        return Err(std.display.Error.Failed)
+    }
     let font = font_path.as_bytes()
     let fn_len = u64.from_usize(font.len())
     let cap = u64.from_usize(buf.len())
@@ -368,7 +377,7 @@ fn std.display.raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: 
 end std.display.raster_glyph
 
 fn std.display.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> usize uses [alloc, io.fs.read] panics never pub
-    if out.is_empty() {
+    if out.is_empty() || std.fs.scope_on(false) {
         return 0usize
     }
     let font = font_path.as_bytes()

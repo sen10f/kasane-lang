@@ -817,8 +817,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
         return Err(format!("KIR の検査に通らない ({}): {}", k, e));
     }
     // R1: Windows には beneath が無いので、範囲つきの io.fs.* はネイティブに下ろさない (退避の木走査も起動時に止める)。
-    if program && is_windows(target) && !crate::allow_scope::fs_table_now().is_empty() {
-        return Err("[scope] の io.fs.read・io.fs.write は Windows では未対応 (Unsupported)".into());
+    // macOS も、ランタイムが /proc・/sys・/dev の除外 (special_fs) と範囲つきの read_dir (readdirat) を持たないので止める。
+    if program && (is_windows(target) || is_macos(target)) && !crate::allow_scope::fs_table_now().is_empty() {
+        let os = if is_windows(target) { "Windows" } else { "macOS" };
+        return Err(format!("[scope] の io.fs.read・io.fs.write は {} では未対応 (Unsupported)", os));
     }
     // R3: Windows の CreateProcessW の照合は未実装なので、範囲つきの process.spawn もネイティブに下ろさない。
     if program && is_windows(target) && !crate::allow_scope::spawn_table_now().is_empty() {

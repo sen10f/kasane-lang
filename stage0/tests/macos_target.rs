@@ -54,6 +54,27 @@ fn macos_obj_is_macho() {
     }
 }
 
+/// 根の `[scope]` に io.fs.* があれば、macOS 向けのネイティブは作らない (ランタイムに /proc・/sys・/dev の除外と
+/// 範囲つきの read_dir が無く、Linux と同じ照合にならないため。Windows と同じ扱い)。
+#[test]
+fn macos_refuses_fs_scope() {
+    if !cross_ready() {
+        return;
+    }
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.fs.read] panics may\n    let f = std.fs.open(\"data/a.txt\")?\n    f.close()\nend t.main\n";
+    let scope = "[allow]\nt = [\"io.fs.read\"]\n\n[scope]\n\"io.fs.read\" = [\"./data\"]\n\n";
+    for t in TARGETS {
+        let tmp = Tmp::new("macos_scope", src);
+        fs::write(tmp.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}[dependencies]", scope), 1)).unwrap();
+        accept_root_scope(&tmp.0);
+        let obj = tmp.0.join("t.o");
+        let o = run(&["build", "--target", t, "--emit", "obj", obj.to_str().unwrap()], &tmp.0);
+        let log = text(&o.stdout) + &text(&o.stderr);
+        assert_ne!(o.status.code(), Some(0), "{}: 範囲つきでも macOS 向けを作った\n{}", t, log);
+        assert!(log.contains("macOS では未対応"), "{}: {}", t, log);
+    }
+}
+
 /// `KSN_SYSROOT` (macOS SDK) なしで macOS 向けをリンクしようとすると、SDK を名指しして失敗する。
 #[test]
 fn macos_link_needs_sdk() {

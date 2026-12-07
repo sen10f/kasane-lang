@@ -50,6 +50,22 @@ test t.main.test_deny_listen_fixed_port
     }
 end t.main.test_deny_listen_fixed_port
 
+test t.main.test_deny_tcp_to_own_udp_port
+    let u = std.net.UdpSocket.bind("127.0.0.1:0")?
+    let port = match u.local_port() {
+        Ok(p) => p
+        Err(_) => 0u16
+    }
+    match std.net.connect(t.addr(port).as_str()) {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            core.check.eq(0i32, 13i32)
+        }
+        Err(e) => core.check.eq(e.code, 13i32)
+    }
+    u.close()?
+end t.main.test_deny_tcp_to_own_udp_port
+
 test t.main.test_deny_write_outside
     match std.fs.create("/tmp/ksn-r5-outside") {
         Ok(f) => {

@@ -20,7 +20,8 @@ fn passed(o: &std::process::Output, n: usize) -> String {
 }
 
 /// 範囲を書いたパッケージの `ksn test` で、一時ディレクトリの読み書きと loopback (TCP・UDP) の試験が通り、
-/// 試験ごとの一時ディレクトリは前の試験のものと別で、範囲の外 (一時ディレクトリの外・別の口・固定のポートの listen) は拒む。
+/// 試験ごとの一時ディレクトリは前の試験のものと別で、範囲の外 (一時ディレクトリの外・別の口・固定のポートの listen・
+/// 自分が UDP で bind した番号への TCP の接続) は拒む。
 /// VM と LLVM の debug のネイティブ (`--both`) で同じ結果。
 #[test]
 fn ksn_test_adds_temp_dir_and_loopback_to_the_scope() {
@@ -29,12 +30,13 @@ fn ksn_test_adds_temp_dir_and_loopback_to_the_scope() {
     }
     let t = Tmp::new("scopetest", SRC);
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}[dependencies]", SCOPE), 1)).unwrap();
+    accept_root_scope(&t.0);
     assert_eq!(run(&["fmt"], &t.0).status.code(), Some(0));
     let o = run(&["test", "--engine=vm"], &t.0);
-    passed(&o, 7);
+    passed(&o, 8);
     let o = run(&["test", "--both"], &t.0);
-    let log = passed(&o, 7);
-    assert!(log.contains("compared with: llvm 7, bundle fallback 0"), "{}", log);
+    let log = passed(&o, 8);
+    assert!(log.contains("compared with: llvm 8, bundle fallback 0"), "{}", log);
 }
 
 /// 範囲を書いていないパッケージの `ksn test` でも、一時ディレクトリと loopback の試験が通る。

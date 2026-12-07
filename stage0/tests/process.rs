@@ -69,15 +69,12 @@ fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &s
 {}
 [dependencies]
 ", mid))).unwrap();
-        // L5: 根の `[scope]` の写しの広がりは根の名前のトークンの門 (人の承認の代わりに今の差分のトークンで承認する)。
-        let d = text(&run(&["lock", "--diff"], &t.0).stdout);
-        if let Some(i) = d.find("ksn lock --accept t@") {
-            let tok = &d[i + "ksn lock --accept ".len()..i + "ksn lock --accept t@".len() + 8];
-            assert_eq!(run(&["lock", "--accept", tok], &t.0).status.code(), Some(0), "{name}: accept the root scope");
-        }
+        // L5: 根の `[scope]` の写しの広がりは lock の承認が要る (人の代わりに今の差分のトークンで承認する)。
+        common::accept_root_scope(&t.0);
     }
-    // VM と木走査 (木走査は allow_scope::root_table() の大域から範囲を引く)。
-    for args in [&["run"][..], &["run", "--engine=tree"][..]] {
+    // VM と木走査。範囲のあるパッケージの木走査は R1〜R4 で止まる (scope_env.rs・scope_fs.rs が確かめる) ので VM だけ。
+    let engines: &[&[&str]] = if mid.is_empty() { &[&["run"], &["run", "--engine=tree"]] } else { &[&["run"]] };
+    for args in engines.iter().copied() {
         let o = Command::new(exe()).args(args).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
         assert_eq!(o.status.code(), Some(0), "{name} {args:?}: {}\n{}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout), want, "{name} {args:?} output");
@@ -538,6 +535,7 @@ fn spawn_scope_matches_absolute_paths_and_ignores_a_shadowing_path() {
     }
     let t = Tmp::new("proc_scope", SCOPE_SRC);
     fs::write(t.0.join("kasane.toml"), scoped_toml("[\"echo\", \"/bin/sh\"]")).unwrap();
+    common::accept_root_scope(&t.0);
     let path = "/usr/bin:/bin";
     let want = "echo : ok\n/usr/bin/echo : ok\n/usr/bin/../bin//echo : ok\n./echo /usr/bin: ok\n/bin/sh : ok\n./sh /usr/bin: denied\n\
                 cat : denied\nno-such-ksn-program : not found\noutput ok\noutput cat: denied\n";
@@ -584,9 +582,11 @@ fn spawn_scope_lets_the_process_status_reference_pass_when_listed() {
     let t = Tmp::new("proc_scope_bench", &src);
     let toml = |scope: &str| scoped_toml(scope).replace("entry = \"t.main\"\n", "").replace("\"io.console.out\", ", "");
     fs::write(t.0.join("kasane.toml"), toml("[\"/bin/true\", \"/bin/false\"]")).unwrap();
+    common::accept_root_scope(&t.0);
     let o = run(&["test"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}\n{}", text(&o.stdout), text(&o.stderr));
     fs::write(t.0.join("kasane.toml"), toml("[]")).unwrap();
+    common::accept_root_scope(&t.0);
     let o = run(&["test"], &t.0);
     assert_ne!(o.status.code(), Some(0), "空の範囲で /bin/true が起動できた: {}", text(&o.stdout));
 }

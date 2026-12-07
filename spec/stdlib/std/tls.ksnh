@@ -126,6 +126,10 @@ end std.tls.TlsAcceptor.close
 
 // PEM の証明書チェーンと秘密鍵を読む。秘密鍵が証明書と合わなければ `Load`。
 fn std.tls.TlsAcceptor.load(cert_file: &str, key_file: &str) -> Result<std.tls.TlsAcceptor, std.tls.Error> uses [alloc, io.fs.read] panics never pub
+    // C (OpenSSL) がパスを開くので std.fs の範囲を通せない。io.fs.read の範囲があれば開かずに拒む (閉じた側)。
+    if std.fs.scope_on(false) {
+        return Err(std.tls.Error.Io(std.fs.scope_denied()))
+    }
     let cert = std.tls.c_string(cert_file)?
     let key = std.tls.c_string(key_file)?
     let ctx = std.tls.new_ctx(std.tls.server_method())
@@ -273,6 +277,10 @@ end std.tls.connect_session
 // クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら系の CA 束 (固定パス。無ければ Err(Load(0)))。
 // `host` は証明書の名前と照合する (SNI にも使う)。
 fn std.tls.connect_with(address: &str, host: &str, ca_file: &str) -> Result<std.tls.TlsStream, std.tls.Error> uses [alloc, io.fs.read, io.net.connect] panics never pub
+    // CA のファイルも OpenSSL が開くので、io.fs.read の範囲があれば拒む (空なら系の CA で、固定パスの読み)。
+    if !ca_file.is_empty() && std.fs.scope_on(false) {
+        return Err(std.tls.Error.Io(std.fs.scope_denied()))
+    }
     let host_name = std.tls.c_string(host)?
     let ca_path = std.tls.c_string(ca_file)?
     let tcp = std.net.connect(address)?

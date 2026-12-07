@@ -1268,13 +1268,16 @@ i64 ksn_rt_sys_local_port(i32 fd, i32 *e) {
     return fail_net(e);
 }
 
-/* R5 (ksn test の自動の範囲): このプロセスに、ポート port で listen 中の TCP か bind した UDP のソケットがあるか。
+/* R5 (ksn test の自動の範囲): key が port ならポート port で listen 中の TCP、65536 + port なら bind した UDP のソケットが
+   このプロセスにあり、127.0.0.1 から届く (bind 先が 127.0.0.1 か全アドレス) か。TCP と UDP の口は別の空間なので混ぜない。
    記述子を順に getsockname で見る (試験の connect の照合のときだけ呼ばれる)。Windows はソケットが記述子でないので常に 0。 */
-i32 ksn_rt_sys_net_own_port(i64 port) {
+i32 ksn_rt_sys_net_own_port(i64 key) {
 #ifdef _WIN32
-    (void)port;
+    (void)key;
     return 0;
 #else
+    int udp = key > 65535;
+    i64 port = udp ? key - 65536 : key;
     if (port <= 0 || port > 65535) return 0;
     long max = sysconf(_SC_OPEN_MAX);
     if (max < 0 || max > 65536) max = 65536;
@@ -1282,12 +1285,27 @@ i32 ksn_rt_sys_net_own_port(i64 port) {
         struct sockaddr_storage ss;
         ksn_sl len = sizeof ss;
         if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) continue;
-        int p = ss.ss_family == AF_INET ? ntohs(((struct sockaddr_in *)&ss)->sin_port)
-              : ss.ss_family == AF_INET6 ? ntohs(((struct sockaddr_in6 *)&ss)->sin6_port) : -1;
-        if (p != port) continue;
+        int p = -1, reach = 0;
+        if (ss.ss_family == AF_INET) {
+            struct sockaddr_in *a4 = (struct sockaddr_in *)&ss;
+            uint32_t ip = ntohl(a4->sin_addr.s_addr);
+            p = ntohs(a4->sin_port);
+            reach = ip == 0x7f000001u || ip == 0;
+        } else if (ss.ss_family == AF_INET6) {
+            struct sockaddr_in6 *a6 = (struct sockaddr_in6 *)&ss;
+            static const unsigned char any6[16] = {0}, lo4[16] = {0,0,0,0,0,0,0,0,0,0,0xff,0xff,127,0,0,1};
+            p = ntohs(a6->sin6_port);
+            reach = memcmp(&a6->sin6_addr, any6, 16) == 0 || memcmp(&a6->sin6_addr, lo4, 16) == 0;
+        }
+        if (p != port || !reach) continue;
         int v = 0;
         ksn_sl vl = sizeof v;
-        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &v, &vl) == 0 && v == SOCK_DGRAM) return 1;
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &v, &vl) != 0) continue;
+        if (udp) {
+            if (v == SOCK_DGRAM) return 1;
+            continue;
+        }
+        if (v != SOCK_STREAM) continue;
         vl = sizeof v;
         if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &v, &vl) == 0 && v) return 1;
     }

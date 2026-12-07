@@ -65,10 +65,17 @@ enum NetSock {
     Udp(UdpSocket),
 }
 
-/// R5: ソケットが listen 中の TCP か UDP で、ポート `port` に bind しているか (`NetK::OwnPort`。VM も同じ判定)。
-pub(crate) fn own_port_of(listener: Option<&TcpListener>, udp: Option<&UdpSocket>, port: i128) -> bool {
-    let a = listener.map(|l| l.local_addr()).or(udp.map(|u| u.local_addr()));
-    port > 0 && matches!(a, Some(Ok(x)) if x.port() as i128 == port)
+/// R5: `key` が port なら listen 中の TCP、65536 + port なら bind した UDP のソケットが、その口で 127.0.0.1 から届くか
+/// (`NetK::OwnPort`。VM も同じ判定)。TCP と UDP の口は別の空間で、127.0.0.1 か全アドレス以外に bind した口へは
+/// 127.0.0.1 の接続が届かず同じ番号を別のプロセスが持てるので、プロトコルと bind 先も見る。
+pub(crate) fn own_port_of(listener: Option<&TcpListener>, udp: Option<&UdpSocket>, key: i128) -> bool {
+    let a = if key > 65535 { udp.map(|u| u.local_addr()) } else { listener.map(|l| l.local_addr()) };
+    let port = if key > 65535 { key - 65536 } else { key };
+    let reach = |ip: std::net::IpAddr| match ip {
+        std::net::IpAddr::V4(v) => v == std::net::Ipv4Addr::LOCALHOST || v.is_unspecified(),
+        std::net::IpAddr::V6(v) => v.is_unspecified() || v.to_ipv4_mapped() == Some(std::net::Ipv4Addr::LOCALHOST),
+    };
+    port > 0 && matches!(a, Some(Ok(x)) if x.port() as i128 == port && reach(x.ip()))
 }
 
 fn own_port(s: &NetSock, port: i128) -> bool {
