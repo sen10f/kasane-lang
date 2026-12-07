@@ -141,7 +141,8 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
     }
     if has("process.spawn") {
         if spawn.is_empty() {
-            add("/", "rx");
+            // 実行は x だけで足りる (カーネルが ELF を読む)。r を足すと io.fs.read の [scope] の絞りが規則の和で無効になる。
+            add("/", "x");
         } else {
             for p in spawn.lines().skip(1) {
                 add(p, "x");
@@ -250,7 +251,7 @@ mod tests {
     fn each_leaf_lifts_its_denials_and_adds_rules() {
         let p = mk(&["process.spawn"], "");
         assert!(!p.deny.contains(&"execve") && p.deny.contains(&"socket"));
-        assert_eq!(fs_of(&p, "/"), Some("rx"));
+        assert_eq!(fs_of(&p, "/"), Some("x"));
         assert_eq!(fs_of(&p, "/usr/lib"), Some("rx"));
         let p = mk(&["io.net.connect"], "");
         assert!(!p.deny.contains(&"socket") && p.deny.contains(&"execve"));
@@ -289,6 +290,10 @@ mod tests {
         let p = mk(&["io.net.connect", "io.net.listen"], "[scope]\n\"io.net.connect\" = [\"example.com:443\", \"10.0.0.0/8:8000-8002\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n");
         assert_eq!(p.connect, Net::Ports(vec![(443, 443), (8000, 8002)]));
         assert_eq!(p.listen, Net::Ports(vec![(0, 0)]));
+        // spawn に範囲が無くても io.fs.read の [scope] は根に読みを広げない。
+        let p = mk(&["io.fs.read", "process.spawn"], "[scope]\n\"io.fs.read\" = [\"./data\"]\n");
+        assert_eq!(fs_of(&p, "/"), Some("x"));
+        assert_eq!(fs_of(&p, "/p/data"), Some("r"));
         if std::path::Path::new("/bin/sh").is_file() {
             let p = mk(&["process.spawn"], "[scope]\n\"process.spawn\" = [\"sh\"]\n");
             assert_eq!(fs_of(&p, "/bin/sh"), Some("x"));
