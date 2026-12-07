@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "borrow"
@@ -6,6 +9,10 @@ source = "path+../borrow"
 hash = "sha256:a7a38705780b89ce5cbc2863221d4ca697216c2d721c35b7a11e11d32d8033a1"
 deps = ["parse", "resolve", "types"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "borrow.base.COPY"
 sig = "const borrow.base.COPY: usize = 1usize pub"
@@ -525,6 +532,10 @@ source = "path+../effects"
 hash = "sha256:57a5d473b26d731761063ad5129a239ed24a18fdc192443624bb9664fc7b0940"
 deps = ["parse", "resolve", "types"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "effects.drop.Acc"
 sig = """
@@ -777,6 +788,10 @@ source = "path+../emit"
 hash = "sha256:a3b30e295aaf34257fe0ad89b5acae054fd5ae082c5967b1a124c5c767c43d81"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["env", "io", "io.console", "io.fs"], verified = ["alloc", "env.args", "io.console.out", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "emit.Buf"
 sig = """
@@ -883,7 +898,7 @@ type emit.agg.Var derive [Clone, Copy] pub
 end emit.agg.Var"""
 [[package.api]]
 fqn = "emit.agg.enum_variant"
-sig = "fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.agg.enum_variant(g: &mut emit.G, id: usize, k: usize, tok: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.field"
@@ -891,7 +906,7 @@ sig = "fn emit.agg.field(g: &emit.G, agg: usize, variant: usize, j: usize) -> (u
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.field_w"
-sig = "fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub"
+sig = "fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.get"
@@ -899,11 +914,11 @@ sig = "fn emit.agg.get(g: &emit.G, id: usize) -> emit.agg.Agg uses [] panics may
 term = "total"
 [[package.api]]
 fqn = "emit.agg.parse_line"
-sig = "fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.push_field"
-sig = "fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.agg.push_field(g: &mut emit.G, tok: &str, _variant: bool) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.push_var"
@@ -915,7 +930,7 @@ sig = "fn emit.agg.size_bits(g: &emit.G, id: usize) -> usize uses [] panics may 
 term = "total"
 [[package.api]]
 fqn = "emit.agg.size_of"
-sig = "fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [io.console, process] panics may pub"
+sig = "fn emit.agg.size_of(g: &emit.G, t: usize) -> usize uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.agg.var"
@@ -931,7 +946,7 @@ sig = "fn emit.edge(g: &mut emit.G, to: usize, j: usize, v: usize) -> () uses [a
 term = "total"
 [[package.api]]
 fqn = "emit.func.assemble"
-sig = "fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.block_copy"
@@ -939,15 +954,15 @@ sig = "fn emit.func.block_copy(g: &emit.G, k: usize) -> std.string.String uses [
 term = "total"
 [[package.api]]
 fqn = "emit.func.body"
-sig = "fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.body(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.body_line"
-sig = "fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.body_line(g: &mut emit.G, l: &str, state: usize) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.body_text"
-sig = "fn emit.func.body_text(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.body_text(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.copy_str"
@@ -959,7 +974,7 @@ sig = "fn emit.func.edge_at(g: &emit.G, e: usize) -> emit.Edge uses [] panics ma
 term = "total"
 [[package.api]]
 fqn = "emit.func.emit_fn"
-sig = "fn emit.func.emit_fn(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.emit_fn(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.flush_block"
@@ -979,11 +994,11 @@ sig = "fn emit.func.key_of(l: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.phi_one"
-sig = "fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.phis"
-sig = "fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.push_bool"
@@ -991,7 +1006,7 @@ sig = "fn emit.func.push_bool(v: &mut std.vec.Vec<bool>, x: bool) -> () uses [al
 term = "total"
 [[package.api]]
 fqn = "emit.func.push_param"
-sig = "fn emit.func.push_param(g: &mut emit.G, item: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.push_param(g: &mut emit.G, item: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.push_succs"
@@ -1015,7 +1030,7 @@ sig = "fn emit.func.ret_text(head: &str) -> &str uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.scan"
-sig = "fn emit.func.scan(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.scan(g: &mut emit.G, text: &str, starts: &std.vec.Vec<usize>, i: usize, j: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.scan_br_if"
@@ -1023,15 +1038,15 @@ sig = "fn emit.func.scan_br_if(g: &mut emit.G, l: &str, cur: usize) -> () uses [
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.scan_def"
-sig = "fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.scan_def(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.scan_line"
-sig = "fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.scan_line(g: &mut emit.G, l: &str, cur: usize) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.scan_params"
-sig = "fn emit.func.scan_params(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.scan_params(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.store_key"
@@ -1039,7 +1054,7 @@ sig = "fn emit.func.store_key(g: &mut emit.G, head: &str) -> () uses [alloc] pan
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.store_ret"
-sig = "fn emit.func.store_ret(g: &mut emit.G, head: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.store_ret(g: &mut emit.G, head: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.target"
@@ -1047,7 +1062,7 @@ sig = "fn emit.func.target(tok: &str) -> usize uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.func.write_params"
-sig = "fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.global"
@@ -1063,7 +1078,7 @@ sig = "fn emit.inst.addr_at(g: &mut emit.G, p: usize, off: usize) -> usize uses 
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.alloca"
-sig = "fn emit.inst.alloca(g: &mut emit.G, dst: usize, ty: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.alloca(g: &mut emit.G, dst: usize, ty: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.arg_text"
@@ -1071,7 +1086,7 @@ sig = "fn emit.inst.arg_text(tok: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.arith"
-sig = "fn emit.inst.arith(g: &mut emit.G, dst: usize, ty: usize, op: &str, mode: &str, _s1: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.arith(g: &mut emit.G, dst: usize, ty: usize, op: &str, mode: &str, _s1: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.bare_ptr"
@@ -1083,39 +1098,39 @@ sig = "fn emit.inst.begin_tmp(g: &mut emit.G, t: usize) -> () uses [alloc] panic
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.bitcast"
-sig = "fn emit.inst.bitcast(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.bitcast(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.bitnot"
-sig = "fn emit.inst.bitnot(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.bitnot(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.bool_op"
-sig = "fn emit.inst.bool_op(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.bool_op(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.call"
-sig = "fn emit.inst.call(g: &mut emit.G, dst: usize, ty: usize, rest: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.call(g: &mut emit.G, dst: usize, ty: usize, rest: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.cmp"
-sig = "fn emit.inst.cmp(g: &mut emit.G, dst: usize, cc: &str, _ty: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.cmp(g: &mut emit.G, dst: usize, cc: &str, _ty: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.const_int"
-sig = "fn emit.inst.const_int(g: &mut emit.G, ty: usize, v: i128) -> usize uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.const_int(g: &mut emit.G, ty: usize, v: i128) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.conv"
-sig = "fn emit.inst.conv(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.conv(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.copy_from"
-sig = "fn emit.inst.copy_from(g: &mut emit.G, dst: usize, t: usize, x: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.copy_from(g: &mut emit.G, dst: usize, t: usize, x: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.decl_overflow"
-sig = "fn emit.inst.decl_overflow(g: &mut emit.G, sg: &str, op: &str, ty: usize, w: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.decl_overflow(g: &mut emit.G, sg: &str, op: &str, ty: usize, w: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.def_head"
@@ -1127,7 +1142,7 @@ sig = "fn emit.inst.edges_of(g: &mut emit.G, to: usize, args: &str) -> () uses [
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.env_arg"
-sig = "fn emit.inst.env_arg(g: &mut emit.G, dst: usize, ty: usize, k: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.env_arg(g: &mut emit.G, dst: usize, ty: usize, k: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.env_arg_count"
@@ -1147,7 +1162,7 @@ sig = "fn emit.inst.fat_parts(g: &mut emit.G, data: usize) -> (usize, usize) use
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.field"
-sig = "fn emit.inst.field(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.field(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.fieldaddr"
@@ -1159,11 +1174,11 @@ sig = "fn emit.inst.frame(g: &mut emit.G, dst: usize, size: usize) -> () uses [a
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.from_bits"
-sig = "fn emit.inst.from_bits(g: &mut emit.G, dst: usize, ty: usize, x: usize, w: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.from_bits(g: &mut emit.G, dst: usize, ty: usize, x: usize, w: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.fs"
-sig = "fn emit.inst.fs(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.fs(g: &mut emit.G, dst: usize, ty: usize, op: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.global"
@@ -1179,7 +1194,7 @@ sig = "fn emit.inst.heap_free(g: &mut emit.G, p: usize) -> () uses [alloc] panic
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.icmp"
-sig = "fn emit.inst.icmp(g: &mut emit.G, dst: usize, pred: &str, ty: usize, a: usize, b: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.icmp(g: &mut emit.G, dst: usize, pred: &str, ty: usize, a: usize, b: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.index_check"
@@ -1187,35 +1202,35 @@ sig = "fn emit.inst.index_check(g: &mut emit.G, i: usize, len: usize) -> () uses
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.inst"
-sig = "fn emit.inst.inst(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.inst(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.int_text"
-sig = "fn emit.inst.int_text(g: &mut emit.G, dst: usize, t: usize, lit: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.int_text(g: &mut emit.G, dst: usize, t: usize, lit: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.konst"
-sig = "fn emit.inst.konst(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, lit: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.konst(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, lit: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.load"
-sig = "fn emit.inst.load(g: &mut emit.G, dst: usize, ty: usize, p: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.load(g: &mut emit.G, dst: usize, ty: usize, p: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.make"
-sig = "fn emit.inst.make(g: &mut emit.G, dst: usize, ty: usize, s1: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.make(g: &mut emit.G, dst: usize, ty: usize, s1: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.mem_load"
-sig = "fn emit.inst.mem_load(g: &mut emit.G, dst: usize, ty: usize, p: usize, off: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.mem_load(g: &mut emit.G, dst: usize, ty: usize, p: usize, off: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.mem_store"
-sig = "fn emit.inst.mem_store(g: &mut emit.G, p: usize, off: usize, v: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.mem_store(g: &mut emit.G, p: usize, off: usize, v: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.minmax"
-sig = "fn emit.inst.minmax(g: &mut emit.G, dst: usize, ty: usize, max: bool, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.minmax(g: &mut emit.G, dst: usize, ty: usize, max: bool, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.name_fv"
@@ -1223,7 +1238,7 @@ sig = "fn emit.inst.name_fv(g: &mut emit.G, prefix: &str, dst: usize) -> std.str
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.neg"
-sig = "fn emit.inst.neg(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, mode: &str, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.neg(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, mode: &str, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.pack_const"
@@ -1239,7 +1254,7 @@ sig = "fn emit.inst.panic(g: &mut emit.G, dst: usize, rest: &str) -> () uses [al
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.payload"
-sig = "fn emit.inst.payload(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.payload(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.place"
@@ -1251,15 +1266,15 @@ sig = "fn emit.inst.pow2(w: usize) -> i128 uses [] panics never pub"
 term = "total"
 [[package.api]]
 fqn = "emit.inst.ptr_add"
-sig = "fn emit.inst.ptr_add(g: &mut emit.G, dst: usize, p: usize, o: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.ptr_add(g: &mut emit.G, dst: usize, p: usize, o: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.setfield"
-sig = "fn emit.inst.setfield(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.setfield(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.shift"
-sig = "fn emit.inst.shift(g: &mut emit.G, dst: usize, ty: usize, left: bool, args: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.shift(g: &mut emit.G, dst: usize, ty: usize, left: bool, args: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.static_bytes"
@@ -1267,19 +1282,19 @@ sig = "fn emit.inst.static_bytes(g: &mut emit.G, dst: usize, hex: &str) -> () us
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.store"
-sig = "fn emit.inst.store(g: &mut emit.G, p: usize, v: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.store(g: &mut emit.G, p: usize, v: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.tag"
-sig = "fn emit.inst.tag(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.tag(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.term"
-sig = "fn emit.inst.term(g: &mut emit.G, l: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.term(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.to_bits"
-sig = "fn emit.inst.to_bits(g: &mut emit.G, fty: usize, v: usize) -> usize uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.to_bits(g: &mut emit.G, fty: usize, v: usize) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.trap"
@@ -1299,11 +1314,11 @@ sig = "fn emit.inst.vt(g: &emit.G, v: usize) -> usize uses [] panics never pub"
 term = "total"
 [[package.api]]
 fqn = "emit.inst.wrap_opt"
-sig = "fn emit.inst.wrap_opt(g: &mut emit.G, dst: usize, ty: usize, tag: bool, a: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.wrap_opt(g: &mut emit.G, dst: usize, ty: usize, tag: bool, a: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.inst.write"
-sig = "fn emit.inst.write(g: &mut emit.G, dst: usize, ty: usize, fd: usize, data: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.inst.write(g: &mut emit.G, dst: usize, ty: usize, fd: usize, data: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.label"
@@ -1323,11 +1338,11 @@ sig = "fn emit.line_starts(text: &str) -> std.vec.Vec<usize> uses [alloc] panics
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.main"
-sig = "fn emit.main() -> () uses [alloc, env, io.console, io.fs, process] panics may pub"
+sig = "fn emit.main() -> () uses [alloc, env.args, io.console.out, io.fs.read] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.module"
-sig = "fn emit.module(g: &mut emit.G, text: &str, entry: &str) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.module(g: &mut emit.G, text: &str, entry: &str) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.new_g"
@@ -1339,7 +1354,7 @@ sig = "fn emit.newlab(g: &mut emit.G) -> usize uses [] panics never pub"
 term = "total"
 [[package.api]]
 fqn = "emit.read_file"
-sig = "fn emit.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs] panics never pub"
+sig = "fn emit.read_file(path: &str) -> Result<std.vec.Vec<u8>, std.io.Error> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.reset_fn"
@@ -1347,7 +1362,7 @@ sig = "fn emit.reset_fn(g: &mut emit.G) -> () uses [] panics never pub"
 term = "total"
 [[package.api]]
 fqn = "emit.rt.assemble"
-sig = "fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.rt.assemble(g: &mut emit.G, entry: &str, nparams: usize, res: bool, rty: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.rt.cstr"
@@ -1422,15 +1437,15 @@ sig = "fn emit.ty.is_signed(g: &emit.G, id: usize) -> bool uses [] panics may pu
 term = "total"
 [[package.api]]
 fqn = "emit.ty.lty_into"
-sig = "fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.lty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.mty_into"
-sig = "fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.mty_into(g: &emit.G, id: usize, out: &mut std.string.String) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.parse"
-sig = "fn emit.ty.parse(g: &mut emit.G, s: &str) -> usize uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.parse(g: &mut emit.G, s: &str) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.push"
@@ -1438,7 +1453,7 @@ sig = "fn emit.ty.push(g: &mut emit.G, kind: u32, bits: u32, signed: bool, mutbl
 term = "total"
 [[package.api]]
 fqn = "emit.ty.slot"
-sig = "fn emit.ty.slot(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub"
+sig = "fn emit.ty.slot(g: &emit.G, id: usize) -> usize uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.split_top"
@@ -1446,19 +1461,19 @@ sig = "fn emit.ty.split_top(s: &str) -> (&str, &str) uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.text_of"
-sig = "fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.text_of(g: &emit.G, id: usize, mem: bool) -> std.string.String uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.vbits"
-sig = "fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [io.console, process] panics may pub"
+sig = "fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.wlty"
-sig = "fn emit.ty.wlty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.wlty(g: &mut emit.G, id: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.ty.wmty"
-sig = "fn emit.ty.wmty(g: &mut emit.G, id: usize) -> () uses [alloc, io.console, process] panics may pub"
+sig = "fn emit.ty.wmty(g: &mut emit.G, id: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "emit.util.after"
@@ -1607,6 +1622,10 @@ source = "path+../fmt"
 hash = "sha256:ed8d99ea3b435ff5d157d9f87b7bfcc0ad60506c71fbcf7cc63fc4c0408c02c8"
 deps = ["parse"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.console", "io.fs"], verified = ["alloc", "io.console.out", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "fmt.Def"
 sig = """
@@ -1674,7 +1693,7 @@ sig = "fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failur
 term = "may_diverge"
 [[package.api]]
 fqn = "fmt.process"
-sig = "fn fmt.process(path: &str) -> Result<(), fmt.Failure> uses [alloc, io.console, io.fs] panics never pub"
+sig = "fn fmt.process(path: &str) -> Result<(), fmt.Failure> uses [alloc, io.console.out, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "fmt.scan_defs"
@@ -1691,6 +1710,10 @@ source = "path+../lower"
 hash = "sha256:ef4b040424af819f82cb3c9a1f6674c0d0129b54fe519bf5ad490442a2511bc1"
 deps = ["parse", "resolve", "types"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "lower.chk.GEN"
 sig = "const lower.chk.GEN: usize = 4_294_967_294usize pub"
@@ -3117,6 +3140,10 @@ source = "path+../parse"
 hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "parse.Failure"
 sig = """
@@ -3814,6 +3841,10 @@ source = "path+../resolve"
 hash = "sha256:598278140554e057b3a0605af8e7d39a33e24c3fc9208e421332095f53511605"
 deps = ["parse"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.fs"], verified = ["alloc", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "resolve.Failure"
 sig = """
@@ -3865,7 +3896,7 @@ sig = "fn resolve.load.base(name: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.collect"
-sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs] panics never stack 4096 pub"
+sig = "fn resolve.load.collect(dir: &str, pfx: &str, own: bool, out: &mut std.vec.Vec<resolve.load.Src>) -> Result<(), resolve.Failure> uses [alloc, io.fs.read] panics never stack 4096 pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.module_of"
@@ -3873,7 +3904,7 @@ sig = "fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.Str
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.read_bytes"
-sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.load.read_bytes(path: &str) -> Result<std.vec.Vec<u8>, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.load.src"
@@ -3907,7 +3938,7 @@ sig = "fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.manifest.read"
-sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn resolve.manifest.read(dir: &str) -> Result<resolve.manifest.Pkg, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "resolve.parse_file"
@@ -4185,6 +4216,10 @@ source = "path+../types"
 hash = "sha256:7f55ae944f7b4a0e3671d93f3e682916309e714cf788ac2b95177bc8f1353427"
 deps = ["parse", "resolve"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.fs"], verified = ["alloc", "io.fs.read"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "types.check.all"
 sig = "fn types.check.all(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &mut types.chk.Ctx) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
@@ -4347,7 +4382,7 @@ sig = "fn types.env.key_of(env: &types.env.Env, file: usize, name: &str) -> Resu
 term = "may_diverge"
 [[package.api]]
 fqn = "types.env.load"
-sig = "fn types.env.load(pkg: &str, std_dir: &str) -> Result<types.env.Env, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn types.env.load(pkg: &str, std_dir: &str) -> Result<types.env.Env, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "types.env.lookup"
@@ -4387,7 +4422,7 @@ type types.export.Out pub
 end types.export.Out"""
 [[package.api]]
 fqn = "types.export.run"
-sig = "fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs] panics never pub"
+sig = "fn types.export.run(pkg: &str, std_dir: &str) -> Result<types.export.Out, resolve.Failure> uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
 [[package.api]]
 fqn = "types.export.ty_of"

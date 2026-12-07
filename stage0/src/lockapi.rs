@@ -359,7 +359,7 @@ pub fn read_api(e: &toml::Value) -> Option<(Api, Vec<String>, Vec<String>)> {
 /// 版 4 の `native_libs`・`trusted`・`[[package.api]]` の行 (tomlstrict の emit_lock と同じ順と形)。
 /// `trusted` は根の `[trusted]` のこの依存の行 `row` の写し (項目・`hash`・`reviewed_from`。L6) に unsafe のモジュール名を足したもの。
 /// `terms` は総称でない pub の関数の停止の印 (L7)。`sig` の後に `term` を書く。
-pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>, terms: &Terms) -> Vec<String> {
+pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::Value>, terms: &Terms, recs: &Recs) -> Vec<String> {
     let q = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mut l = vec![];
     if !nat.is_empty() {
@@ -373,6 +373,12 @@ pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::
         }
     }
     l.push(format!("trusted = {}", crate::tomlstrict::emit_any(&toml::Value::Table(t))));
+    // L5: 記録の鍵 (tomlstrict の emit_lock と同じ順)。
+    for k in REC_KEYS {
+        if let Some(v) = recs.get(k) {
+            l.push(format!("{} = {}", k, crate::tomlstrict::emit_any(v)));
+        }
+    }
     for (f, s) in api {
         l.push("[[package.api]]".into());
         l.push(format!("fqn = {}", q(f)));
@@ -407,6 +413,148 @@ pub fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::
             }
             let via = seen.into_iter().filter(|d| why.get(d.as_str()).is_some_and(|w| !w.is_empty())).collect();
             (n.to_string(), (w.clone(), via))
+        })
+        .collect()
+}
+
+
+/// L5: `[[package]]` の記録の鍵 (render_api が `trusted` の後に書く順。`panic_points`・`props` は段 3)。
+pub const REC_KEYS: [&str; 5] = ["full_power", "effects", "allow_expand", "externs", "unsafe_blocks"];
+
+/// L5: 依存の記録 (信頼の変換 3.5)。鍵 → 値。`allow_expand` は根の `[allow]` の行が親の略記を使うときだけ。
+pub type Recs = BTreeMap<String, toml::Value>;
+
+fn strs<I: IntoIterator<Item = S>, S: Into<String>>(v: I) -> toml::Value {
+    toml::Value::Array(v.into_iter().map(|s| toml::Value::String(s.into())).collect())
+}
+
+fn table(kv: Vec<(&str, toml::Value)>) -> toml::Value {
+    toml::Value::Table(kv.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+/// `unsafe "名前" "理由" { .. }` の本体 (最初の `{` から対応する `}` まで) の行。
+/// shortcut: 波括弧を数えるだけで文字列と文字の中の `{`・`}` を区別しない。本体の hash の食い違いは面の hash (E9063) でも止まる。
+fn block_body(lines: &[String], at: usize) -> String {
+    let (mut depth, mut started, mut out) = (0i64, false, String::new());
+    for l in &lines[at..] {
+        let l = l.trim_end_matches('\r');
+        let from = if started { 0 } else { l.find("unsafe \"").unwrap_or(0) };
+        for ch in l[from..].chars() {
+            if ch == '{' {
+                depth += 1;
+                started = true;
+            } else if ch == '}' {
+                depth -= 1;
+            }
+        }
+        out.push_str(&l[from..]);
+        out.push('\n');
+        if started && depth <= 0 {
+            break;
+        }
+    }
+    out
+}
+
+/// L5: 依存の記録を作る。`why` はパッケージ単位の全権の印、`fns` は全権の印のある公開の関数 (関数単位。EF11)、
+/// `row` は根の `[allow]` のこの依存の行 (親の略記の展開を `allow_expand` に固定する)。
+pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[String]>) -> Recs {
+    use sha2::{Digest, Sha256};
+    let mut r = Recs::new();
+    r.insert("full_power".into(), table(vec![("why", strs(why.iter().copied())), ("fns", strs(fns.iter().cloned()))]));
+    let (mut verified, mut declared) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let (mut externs, mut blocks) = (vec![], vec![]);
+    for s in dp.sources.iter().filter(|s| !s.is_test) {
+        for d in &s.defs {
+            if d.kw == "extern" {
+                declared.extend(d.uses.iter().cloned());
+                let symbol = d.name.rsplit('.').next().unwrap_or(&d.name).to_string();
+                let mut kv = vec![("fqn", toml::Value::String(d.name.clone()))];
+                if let Some(l) = link_of(&d.header) {
+                    kv.push(("link", toml::Value::String(l.to_string())));
+                }
+                kv.push(("symbol", toml::Value::String(symbol)));
+                kv.push(("uses", strs(d.uses.iter().cloned())));
+                kv.push(("panics", toml::Value::String(d.panics.clone().unwrap_or_else(|| "may".into()))));
+                // shortcut: 段 2 の直後 (R6) の強制はプロセス全体の表だけなので、どの extern も "process" と書く。関数単位の強制が入れば分ける。
+                kv.push(("enforce", toml::Value::String("process".into())));
+                externs.push(table(kv));
+            } else if d.kw == "fn" && (is_pub_header(&d.header) || d.has_impls) {
+                verified.extend(d.uses.iter().cloned());
+            }
+            if d.kw != "fn" || d.line == 0 {
+                continue;
+            }
+            for i in d.line - 1..d.end_line.min(s.lines.len()) {
+                let t = &s.lines[i];
+                let Some(at) = t.find("unsafe \"") else { continue };
+                let q: Vec<&str> = t[at + "unsafe ".len()..].split('"').collect();
+                if q.len() < 4 {
+                    continue;
+                }
+                let body: String = Sha256::digest(block_body(&s.lines, i).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+                blocks.push(table(vec![("fqn", toml::Value::String(d.name.clone())), ("tag", toml::Value::String(q[1].into())), ("reason", toml::Value::String(q[3].into())), ("body", toml::Value::String(format!("sha256:{}", body)))]));
+            }
+        }
+    }
+    let parents: std::collections::BTreeSet<&str> = verified.iter().chain(&declared).flat_map(|e| std::iter::successors(crate::effects::row(e).and_then(|r| r.parent), |p| crate::effects::row(p).and_then(|r| r.parent))).collect();
+    r.insert("effects".into(), table(vec![("verified", strs(verified.iter().cloned())), ("declared", strs(declared.iter().cloned())), ("parents", strs(parents.iter().copied()))]));
+    if let Some(row) = row {
+        let ex: Vec<(&str, toml::Value)> = row.iter().filter(|n| crate::effects::row(n).is_some_and(|r| r.v2 == crate::effects::Role::Parent)).map(|n| (n.as_str(), strs(crate::effects::expand_allow(n)))).collect();
+        if !ex.is_empty() {
+            r.insert("allow_expand".into(), table(ex));
+        }
+    }
+    r.insert("externs".into(), toml::Value::Array(externs));
+    r.insert("unsafe_blocks".into(), toml::Value::Array(blocks));
+    r
+}
+
+/// lock の `[[package]]` の記録の鍵を読む。
+pub fn read_recs(e: &toml::Value) -> Recs {
+    REC_KEYS.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect()
+}
+
+/// L5: 記録の鍵の欠け (`allow_expand` は任意)。版 4 の記録 (`trusted` がある) で欠けていれば E9048 に回す。
+pub fn recs_missing(e: &toml::Value) -> Vec<&'static str> {
+    if e.get("trusted").is_none() {
+        return vec![];
+    }
+    REC_KEYS.iter().copied().filter(|k| *k != "allow_expand" && e.get(*k).is_none()).collect()
+}
+
+/// L5: 関数単位の全権の印の増加 (記録の `full_power.fns` に無い公開の関数が新しく印を持つ)。門 (E9060) に掛ける。
+pub fn new_full_power_fns(old: &Recs, now: &Recs) -> Vec<String> {
+    let fns = |r: &Recs| -> Vec<String> { r.get("full_power").and_then(|f| f.get("fns")).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    let was = fns(old);
+    fns(now).into_iter().filter(|f| !was.contains(f)).collect()
+}
+
+/// L5: `ksn lock --diff` の依存ごとの要約: 記録の効果と今の効果を親の単位で並べた行 (変わった親だけ)。
+pub fn parent_summary(old: &Recs, now: &Recs) -> Vec<String> {
+    let leaves = |r: &Recs| -> std::collections::BTreeSet<String> {
+        let e = r.get("effects");
+        ["verified", "declared"].iter().flat_map(|k| e.and_then(|e| e.get(*k)).and_then(|a| a.as_array()).cloned().unwrap_or_default()).filter_map(|x| x.as_str().map(String::from)).collect()
+    };
+    let (o, n) = (leaves(old), leaves(now));
+    let top = |e: &str| -> String { std::iter::successors(Some(e.to_string()), |x| crate::effects::row(x).and_then(|r| r.parent).map(String::from)).last().unwrap_or_default() };
+    let mut by: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    for e in n.difference(&o) {
+        by.entry(top(e)).or_default().0.push(e.clone());
+    }
+    for e in o.difference(&n) {
+        by.entry(top(e)).or_default().1.push(e.clone());
+    }
+    by.into_iter()
+        .map(|(p, (add, rm))| {
+            let mut parts = vec![];
+            if !add.is_empty() {
+                parts.push(format!("+{}", add.join(" +")));
+            }
+            if !rm.is_empty() {
+                parts.push(format!("-{}", rm.join(" -")));
+            }
+            format!("effects under {}: {}", p, parts.join(" "))
         })
         .collect()
 }

@@ -298,7 +298,7 @@ fn write_app(w: &Work, range: &str) {
     write(
         &app.join("kasane.toml"),
         &format!(
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[dependencies]\nfoo = {{ registry = \"{REG_URL}\", version = \"{range}\" }}\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\nfoo = [\"io.console.out\"]\n\n[dependencies]\nfoo = {{ registry = \"{REG_URL}\", version = \"{range}\" }}\n",
         ),
     );
     fs::write(app.join("src").join("app.ksnl"), APP_SRC).unwrap();

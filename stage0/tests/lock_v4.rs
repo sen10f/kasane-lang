@@ -81,8 +81,14 @@ impl Fx {
 fn version_4_lock_is_canonical_fixpoint() {
     let f = setup("canon", false);
     let lock = f.lock();
-    assert!(lock.starts_with("version = 4\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:"), "{}", lock);
-    assert!(lock.contains("deps = []\ntrusted = {}\n[[package.api]]\nfqn = \"pl.one\"\n"), "{}", lock);
+    // L5: 最上位に前提 (ksn の版・標準ライブラリの hash・葉の表の版) を、`trusted` の後に記録の鍵を書く。
+    assert!(lock.starts_with(&format!("version = 4\nksn = \"{}\"\nstdlib = \"sha256:", env!("CARGO_PKG_VERSION"))), "{}", lock);
+    assert!(lock.contains("\neffect_table = 2\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:"), "{}", lock);
+    assert!(
+        lock.contains("deps = []\ntrusted = {}\nfull_power = { fns = [], why = [] }\neffects = { declared = [], parents = [], verified = [] }\nexterns = []\nunsafe_blocks = []\n[[package.api]]\nfqn = \"pl.one\"\n"),
+        "{}",
+        lock
+    );
     assert!(!lock.contains("unsafe_modules"), "{}", lock);
     // check は lock の正規形も見る (E0020)。ksn fmt も変えない。update をもう一度打っても同じ。
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
@@ -213,11 +219,8 @@ fn reserved_stage3_keys_are_accepted() {
     let f = setup("reserved", false);
     let v4 = f.lock();
     let full = v4
-        .replacen("version = 4\n", "version = 4\nksn = \"b1\"\nstdlib = \"sha256:00\"\neffect_table = 1\nruleset = \"r1\"\n", 1)
-        .replace(
-            "trusted = {}\n",
-            "trusted = {}\nfull_power = []\neffects = [\"alloc\"]\nallow_expand = {}\nexterns = []\nunsafe_blocks = []\npanic_points = 0\nprops = []\n",
-        )
+        .replacen("effect_table = 2\n", "effect_table = 2\nruleset = \"r1\"\n", 1)
+        .replace("unsafe_blocks = []\n", "unsafe_blocks = []\npanic_points = 0\nprops = []\n")
         .replace("term = \"total\"\n", "term = \"total\"\nkir = \"sha256:00\"\n");
     assert!(full.contains("term = \"total\"\nkir = "), "{}", full);
     f.set_lock(&full);
@@ -226,7 +229,9 @@ fn reserved_stage3_keys_are_accepted() {
     assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
     assert_eq!(f.lock(), full, "fmt keeps the reserved keys and their empty values");
     // 並びが違えば E0020 (正規形は信頼の変換 3.5 の表の順)。
-    f.set_lock(&full.replace("ksn = \"b1\"\nstdlib = \"sha256:00\"\n", "stdlib = \"sha256:00\"\nksn = \"b1\"\n"));
+    let ksn_line = full.lines().nth(1).unwrap().to_string();
+    let std_line = full.lines().nth(2).unwrap().to_string();
+    f.set_lock(&full.replacen(&format!("{}\n{}\n", ksn_line, std_line), &format!("{}\n{}\n", std_line, ksn_line), 1));
     assert!(all(&f.check()).contains("E0020"), "{}", all(&f.check()));
 }
 
@@ -389,4 +394,57 @@ fn l4_refinement_first_visible_leaves_and_dependency_narrowing() {
     assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
     assert!(!f.lock().contains("recorded_from"), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
+
+/// L5: 前提 (ksn の版・標準ライブラリの hash・葉の表の版) が今と違う lock は E9048 で止まり、依存が変わっていなければ
+/// `ksn lock --upgrade` がトークンなしで書き直す。
+#[test]
+fn l5_other_premises_stop_with_e9048_and_upgrade_rewrites_them() {
+    let f = setup("l5prem", false);
+    let lock = f.lock();
+    for (from, to) in [
+        (format!("ksn = \"{}\"", env!("CARGO_PKG_VERSION")), "ksn = \"0.0.9\"".to_string()),
+        ("effect_table = 2".to_string(), "effect_table = 1".to_string()),
+    ] {
+        f.set_lock(&lock.replacen(&from, &to, 1));
+        let o = f.check();
+        assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+        assert!(all(&o).contains("E9048") && all(&o).contains("other premises") && all(&o).contains("ksn lock --upgrade"), "{}", all(&o));
+        assert_eq!(f.ksn(&["update"]).status.code(), Some(2), "update stops too");
+        assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+        assert_eq!(f.lock(), lock, "{} -> {}", from, to);
+    }
+    // 記録の鍵の欠けも E9048 で、依存が同じなら --upgrade が埋める。
+    let bare: String = lock.lines().filter(|l| !l.starts_with("effects = ")).map(|l| format!("{}\n", l)).collect();
+    f.set_lock(&bare);
+    assert!(all(&f.check()).contains("pl has no effects"), "{}", all(&f.check()));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock);
+}
+
+/// L5: 根の `[scope]` は lock の最上位の `scope` に写す。広がり (根の追加) は根の名前のトークンの門、狭まりは知らせるだけ。
+#[test]
+fn l5_widening_the_root_scope_is_gated_and_narrowing_is_not() {
+    let f = setup("l5scope", false);
+    let toml = fs::read_to_string(f.app().join("kasane.toml")).unwrap();
+    let with = |items: &str| toml.replacen("\n[dependencies]", &format!("\n[scope]\n\"io.fs.read\" = [{}]\n\n[dependencies]", items), 1);
+    write(&f.app().join("kasane.toml"), &with("\"./data\""));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(1), "{}", all(&o));
+    assert!(all(&o).contains("E9060") && all(&o).contains("the root [scope] widened since kasane.lock: io.fs.read ./data"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--accept", "app"]).status.code(), Some(2), "the bare name is refused");
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    let at = d.find("ksn lock --accept app@").unwrap_or_else(|| panic!("{}", d)) + "ksn lock --accept ".len();
+    assert_eq!(f.ksn(&["lock", "--accept", &d[at..at + 12]]).status.code(), Some(0));
+    assert!(f.lock().contains("scope = { \"io.fs.read\" = [\"./data\"] }"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 足す (根の追加) と門、狭める (./data → ./data/in) と知らせるだけ。
+    write(&f.app().join("kasane.toml"), &with("\"./data\", \"/etc\""));
+    assert!(all(&f.check()).contains("widened since kasane.lock: io.fs.read /etc"), "{}", all(&f.check()));
+    write(&f.app().join("kasane.toml"), &with("\"./data/in\""));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(all(&o).contains("note: the root [scope] narrowed since kasane.lock: io.fs.read ./data"), "{}", all(&o));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert!(f.lock().contains("scope = { \"io.fs.read\" = [\"./data/in\"] }"), "{}", f.lock());
 }

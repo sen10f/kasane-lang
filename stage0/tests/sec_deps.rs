@@ -769,3 +769,43 @@ fn ef11_function_marks_keep_instances_apart_and_follow_thread_spawns() {
     let out = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(out.contains("note: full power through process.spawn (it can start any program): a.apply, a.gen (declared, not verified), a.loud, a.main, a.run, a.run_true, a.start\n"), "{}", out);
 }
+
+/// L5: 関数単位の全権の印の門。lock の `full_power` の `fns` に無い依存の公開の関数が新しく全権の依存を呼ぶようになると、
+/// check は E9060 で止め、`ksn lock --diff` のトークンでしか承認できない (名前だけは拒む)。
+#[test]
+fn l5_a_public_function_newly_reaching_full_power_is_gated() {
+    let w = Work::new("l5_fnpower");
+    w.put("a/kasane.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"a.main\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n");
+    w.put("a/kasane.lock", "version = 4\n\n[[package]]\nname = \"dep\"\nsource = \"path+../dep\"\ndeps = []\n\n[[package]]\nname = \"mid\"\nsource = \"path+../mid\"\ndeps = [\"dep\"]\n");
+    w.put("a/src/a.ksnl", "fn a.main() -> () uses [] panics never\n    core.mem.drop(mid.two())\n    core.mem.drop(mid.three())\nend a.main\n");
+    w.put("mid/kasane.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    w.put("mid/kasane.lock", "version = 1\n");
+    let mid = "fn mid.two() -> u32 uses [] panics never pub\n    dep.one()\nend mid.two\n\nfn mid.three() -> u32 uses [] panics never pub\n    3u32\nend mid.three\n";
+    w.put("mid/src/mid.ksnl", mid);
+    w.put("dep/kasane.toml", &dep_native("dynamic = [\"m\"]"));
+    w.put("dep/kasane.lock", "version = 1\n");
+    w.put("dep/src/dep.ksnl", "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n");
+    for p in ["a", "mid", "dep"] {
+        assert!(w.ksn(&["fmt"], p).status.success());
+    }
+    let h = hash_of(&w.check("a").0, "native");
+    let a = fs::read_to_string(w.dir.join("a/kasane.toml")).unwrap();
+    w.put("a/kasane.toml", &a.replacen("\n[dependencies]", &format!("\n[trusted]\ndep = {{ native = {{ hash = \"{}\" }} }}\n\n[dependencies]", h), 1));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "{}", out);
+    let lock = fs::read_to_string(w.dir.join("a/kasane.lock")).unwrap();
+    assert!(lock.contains("full_power = { fns = [\"mid.two\"], why = [] }"), "{}", lock);
+    // mid.three も dep を呼ぶようになった (公開の署名は同じ)。update が hash を進めても check が止める。
+    w.put("mid/src/mid.ksnl", &mid.replace("pub\n    3u32", "pub\n    dep.one()"));
+    assert!(w.ksn(&["fmt"], "mid").status.success());
+    assert_eq!(w.ksn(&["update"], "a").status.code(), Some(0));
+    let o = w.ksn(&["check"], "a");
+    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9060") && out.contains("public functions newly reach full power: mid.three"), "{}", out);
+    let d = String::from_utf8_lossy(&w.ksn(&["lock", "--diff"], "a").stdout).to_string();
+    assert!(d.contains("newly reach full power: mid.three") && d.contains("this token is required"), "{}", d);
+    assert_eq!(w.ksn(&["lock", "--accept", "mid"], "a").status.code(), Some(2));
+    let (out, rc) = w.check("a");
+    assert_eq!(rc, 0, "after the token: {}", out);
+}

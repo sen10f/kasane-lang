@@ -218,7 +218,9 @@ fn update_writes_canonical_lock() {
     let lock = fs::read_to_string(t.0.join("kasane.lock")).unwrap();
     // L2: path 依存も hash と api の記録を持つ (正規形かは check の E0020 で見る)。
     let head = DEP_LOCK.replace("../lib", &dep_rel()).replace("deps = []\n", "hash = \"sha256:");
-    assert!(lock.starts_with(&head) && lock.contains("\ndeps = []\ntrusted = {}\n"), "{}", lock);
+    // L5: 版の行の後に前提 (ksn・stdlib・effect_table) が入る。
+    let (ver, rest) = head.split_once('\n').unwrap();
+    assert!(lock.starts_with(ver) && lock.contains("\neffect_table = 2\n") && lock.contains(rest) && lock.contains("\ndeps = []\ntrusted = {}\n"), "{}", lock);
     let (rc, cs) = check_codes(&t);
     assert_eq!(rc, 0, "{:?}", cs);
 }

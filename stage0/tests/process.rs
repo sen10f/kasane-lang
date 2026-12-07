@@ -69,6 +69,12 @@ fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &s
 {}
 [dependencies]
 ", mid))).unwrap();
+        // L5: 根の `[scope]` の写しの広がりは根の名前のトークンの門 (人の承認の代わりに今の差分のトークンで承認する)。
+        let d = text(&run(&["lock", "--diff"], &t.0).stdout);
+        if let Some(i) = d.find("ksn lock --accept t@") {
+            let tok = &d[i + "ksn lock --accept ".len()..i + "ksn lock --accept t@".len() + 8];
+            assert_eq!(run(&["lock", "--accept", tok], &t.0).status.code(), Some(0), "{name}: accept the root scope");
+        }
     }
     let o = Command::new(exe()).arg("run").envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
     assert_eq!(o.status.code(), Some(0), "{name} run: {}\n{}", text(&o.stdout), text(&o.stderr));

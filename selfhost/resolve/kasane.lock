@@ -1,4 +1,7 @@
 version = 4
+ksn = "0.1.0-alpha.1"
+stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+effect_table = 2
 
 [[package]]
 name = "parse"
@@ -6,6 +9,10 @@ source = "path+../parse"
 hash = "sha256:133fba114431755789fab4341cc619b756f1b4783447e7af13ed16cd0f90975a"
 deps = []
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = [], verified = ["alloc"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "parse.Failure"
 sig = """

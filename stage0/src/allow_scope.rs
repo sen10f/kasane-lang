@@ -377,6 +377,24 @@ pub fn scope_of(m: &Value) -> Scope {
     scope_from(&t)
 }
 
+/// L5: lock の最上位の `scope` (根の `[scope]` の正規形の字面。Q21: 絶対パスへの解決は `ksn build` で、lock は字面を写す)。
+pub fn scope_value(sc: &Scope) -> Value {
+    Value::Table(sc.iter().map(|(k, v)| (k.clone(), Value::Array(v.iter().map(Item::to_value).collect()))).collect())
+}
+
+/// lock の `scope` を読む (無ければ空)。
+pub fn scope_of_lock(v: Option<&Value>) -> Scope {
+    v.and_then(|x| x.as_table()).map(scope_from).unwrap_or_default()
+}
+
+/// L5: `now` の範囲のうち `old` に覆われない項目 (`葉 項目`。広がり = 門) と、`old` のうち `now` に覆われない項目 (狭まり = 知らせ)。
+pub fn scope_diff(old: &Scope, now: &Scope) -> (Vec<String>, Vec<String>) {
+    let side = |a: &Scope, b: &Scope| -> Vec<String> {
+        b.iter().flat_map(|(k, v)| not_covered(k, a.get(k).map_or(&[][..], |x| x.as_slice()), v).into_iter().map(move |i| format!("{} {}", k, i.show()))).collect()
+    };
+    (side(old, now), side(now, old))
+}
+
 /// `[scope.<依存>]` の表 (書式だけ。強制は段 5 の後)。
 pub fn dep_scopes(m: &Value) -> BTreeMap<String, Scope> {
     m.get("scope").and_then(|s| s.as_table()).map(|t| t.iter().filter_map(|(k, v)| Some((k.clone(), scope_from(v.as_table()?)))).collect()).unwrap_or_default()

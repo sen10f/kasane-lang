@@ -63,8 +63,23 @@ impl Fx {
     fn manifest(&self) -> String {
         fs::read_to_string(self.app().join("kasane.toml")).unwrap()
     }
-    fn ksn(&self, args: &[&str]) -> Output {
+    fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ksn")).args(args).current_dir(self.app()).env("KSN_CACHE_DIR", self.dir.join("cache")).output().expect("spawn ksn")
+    }
+    /// `check`・`fix` の前に、根の `[scope]` の広がりの門 (L5) を人の代わりにトークンで承認する (このファイルの関心は `[allow]`・`[scope]` の意味)。
+    fn ksn(&self, args: &[&str]) -> Output {
+        if matches!(args.first(), Some(&"check") | Some(&"fix")) {
+            self.accept_scope();
+        }
+        self.run(args)
+    }
+    fn accept_scope(&self) {
+        let d = all(&self.run(&["lock", "--diff"]));
+        if let Some(i) = d.find("ksn lock --accept app@") {
+            let t = &d[i + "ksn lock --accept ".len()..i + "ksn lock --accept app@".len() + 8];
+            let o = self.run(&["lock", "--accept", t]);
+            assert_eq!(o.status.code(), Some(0), "accept the root scope: {}", all(&o));
+        }
     }
 }
 
