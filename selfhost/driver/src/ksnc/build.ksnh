@@ -54,6 +54,8 @@ fn ksnc.build.make(ksn: &str, root: &str, dir: &str, release: bool, target: &str
     ksnc.tool.expect_ok("ksnc: ksnc-cache を消せない\n", rm_st.code, &rm_out, &rm_err)?
     let mut cmd = ksnc.tool.ksn_cmd(ksn)
     cmd.arg("build")
+    // ksn は外の道具の環境変数 (KSN_CLANG など) を旗なしでは読まず E9044 で止まる。
+    cmd.arg("--untrusted-toolchain")
     if release {
         cmd.arg("--release")
     }
@@ -65,6 +67,9 @@ fn ksnc.build.make(ksn: &str, root: &str, dir: &str, release: bool, target: &str
     cmd.env("KSNC_CLANG", real.as_str())
     cmd.env("KSN_CLANG", self_exe.as_str())
     cmd.env("KSNC_SHIM", "1")
+    // 組み込みの LLVM と lld を外し、IR と実行時の C を 1 回の `clang -x ir … -o <実行ファイル>` で渡させる (shim が読む形)。
+    cmd.env("KSN_CODEGEN", "clang")
+    cmd.env("KSN_LINKER", "external")
     cmd.env("KSNC_ROOT", root)
     cmd.env("KSN_CACHE_DIR", cache.as_str())
     let mut out = std.vec.Vec.new()

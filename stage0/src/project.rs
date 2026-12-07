@@ -912,9 +912,10 @@ pub(crate) fn locate_dep(root: &Package, pkg: &Package, dn: &str, dv: &toml::Val
         return perr("E9040", format!("dependency {}: registry version resolution is not implemented yet", dn));
     }
     if let Some(p) = dv.get("path").and_then(|p| p.as_str()) {
-        // 8.1: git 依存先は git 依存だけを持てる。
-        if pkg.source.starts_with("git+") {
-            return perr("E9013", format!("git dependency {} has a path dependency {}; a git dependency may only depend on git dependencies", pkg.name, dn));
+        // 8.1: path 依存を持てるのは手元のパッケージ (ルートと path 依存先) だけ。git・registry など取ってきた先が持てば、
+        // 置き場所 (キャッシュ) から上へたどった任意のディレクトリを読むことになる。
+        if !(pkg.source.is_empty() || pkg.source.starts_with("path+")) {
+            return perr("E9013", format!("remote dependency {} ({}) has a path dependency {}; a git or registry dependency may not have path dependencies", pkg.name, pkg.source, dn));
         }
         let d = normalize_path(&pkg.root.join(p));
         let source = format!("path+{}", relative_path(&norm(&d), &norm(&root.root)));

@@ -395,11 +395,11 @@ ksn build --release                              # Rust 版で ksnc を作る (�
 | 2 名前解決 | Kasane | `selfhost/resolve`: 名前の診断 (誤りがあれば表示して失敗) |
 | 3 検査 | Rust | `ksn check` (型・効果・借用) |
 | 4 下ろし | Rust | `ksn build` の中の KIR → LLVM IR (下の 10.4 章 1) |
-| 5 実行ファイル | Kasane | `ksnc` の clang 段。`ksn` が `KSN_CLANG` で `ksnc` (この実行ファイル) を呼ぶ |
+| 5 実行ファイル | Kasane | `ksnc` の clang 段。`ksn build --untrusted-toolchain` が `KSN_CODEGEN=clang`・`KSN_LINKER=external` の下で `KSN_CLANG` の `ksnc` (この実行ファイル) を呼ぶ |
 
-差し替え方: 段 1・2 は `front.ksnl` の 1 関数、段 3 は `build.ksnl` の `check`、段 4・5 は `build.ksnl` の `make` が `ksn build` を呼ぶ入口と `clang.ksnl` の `shim`。段 5 を Rust 版に戻すには `KSN_CLANG` を外せばよい (ksn の既定の clang が動く)。
+差し替え方: 段 1・2 は `front.ksnl` の 1 関数、段 3 は `build.ksnl` の `check`、段 4・5 は `build.ksnl` の `make` が `ksn build` を呼ぶ入口と `clang.ksnl` の `shim`。段 5 を Rust 版に戻すには `make` の `ksn build` から旗と環境変数 (`KSN_CLANG`・`KSN_CODEGEN`・`KSN_LINKER`) を外せばよい (ksn の既定の組み込みの LLVM と lld が動く)。
 
-段 4・5 の仕組み: `ksn build` が LLVM IR を作ると clang を呼ぶ。その呼び先を `KSN_CLANG=<ksnc>` と `KSNC_SHIM=1` で `ksnc` にする。`ksnc` は `KSNC_SHIM` が付いていれば clang の段として動き、引数 (`-x ir <IR>`・`-o <実行ファイル>`・最適化の段階) を読み、ランタイム C (`stage0/src/kir_rt.c`・`sysrt.c`) を `<名前>.ll.rt.c` などの名前で隣に写して、clang を起動する。ksn が同じ名前の一時ファイルを書くので、実行ファイルに埋まる文字列も同じになる。
+段 4・5 の仕組み: 今の `ksn build` の既定は組み込みの LLVM と lld で、clang を呼ばない。外の道具を差し替える環境変数は旗 `--untrusted-toolchain` があるときだけ読み、旗なしで設定されていれば E9044 で止まる (段 1c の U1)。そこで `make` は `ksn build --untrusted-toolchain` に `KSN_CODEGEN=clang` (IR を組み込みの LLVM で目的ファイルにしない) と `KSN_LINKER=external` (組み込みの lld でつながない) を渡し、IR と実行時の C を 1 回の `clang -x ir <IR> -x c … -o <実行ファイル>` で作らせる。その呼び先を `KSN_CLANG=<ksnc>` と `KSNC_SHIM=1` で `ksnc` にする。成果物は旗ありのビルドなので信頼しない印 (`untrusted-toolchain`) が付く。`ksnc` は `KSNC_SHIM` が付いていれば clang の段として動き、引数 (`-x ir <IR>`・`-o <実行ファイル>`・最適化の段階) を読み、ランタイム C (`stage0/src/kir_rt.c`・`sysrt.c`) を `<名前>.ll.rt.c` などの名前で隣に写して、clang を起動する。ksn が同じ名前の一時ファイルを書くので、実行ファイルに埋まる文字列も同じになる。
 
 ### 11.3 確かめ
 
@@ -411,6 +411,8 @@ ksn build --release                              # Rust 版で ksnc を作る (�
 | `examples/tour` の `--target x86_64-linux-gnu` | Rust 版とバイト単位で同一 |
 | 不動点 (`ksnc` が `ksnc` を作る) | 0 段 (Rust 版で作ったもの) → 1 段 (それで作ったもの) → 2 段 (1 段で作ったもの)。**3 つのバイト列がすべて同一** |
 | 診断 | `resolve/broken/undef` で `ksnc check` が 11 件の名前解決の誤りを出して終了コード 1 |
+
+上の表は 2026-11-15 の測定で、当時の `ksn build --release` の既定は clang の経路だった。今の既定は組み込みの LLVM と lld なので、バイト単位で比べる相手は同じ旗と環境変数で作った `ksn build --untrusted-toolchain --release` (`KSN_CODEGEN=clang`・`KSN_LINKER=external`) になる (今の形では測り直していない)。
 
 ksnc が作ったものの確かめは、比べる前に `ksn` のビルドキャッシュを空にする必要があった (10.4 章 2)。最初の比べ方では、16 件中 16 件が `cache hit` で Rust 版の実行ファイルを写しただけになり、一致の数が意味を持たなかった。
 
