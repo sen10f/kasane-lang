@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
     let (a_tx, a_rx) = made.map_err(t.oom)?
     let made2 = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)

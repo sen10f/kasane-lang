@@ -7,7 +7,7 @@ fn t.go() -> () uses [thread] panics may
     core.check.eq(*h.get(), 0u64)
 end t.go
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may
     t.go()
     std.io.print_line("relocked")?
     Ok(())

@@ -22,7 +22,7 @@ fn t.go() -> () uses [alloc, thread] panics may
     core.check.eq(s.names.len(), 4000usize)
 end t.go
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     t.go()
     std.io.print_line("rw ok")?
     Ok(())

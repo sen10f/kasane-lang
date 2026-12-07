@@ -1,4 +1,4 @@
-fn t.finish(file: std.fs.File, count: &mut u32) -> () uses [io.fs] panics never
+fn t.finish(file: std.fs.File, count: &mut u32) -> () uses [] panics never
     core.mem.drop(file.close())
     *count = count.saturating_add(1u32)
 end t.finish
@@ -7,7 +7,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 
-fn t.save(path: &str, data: &[u8], count: &mut u32) -> Result<(), std.io.Error> uses [io.fs] panics never
+fn t.save(path: &str, data: &[u8], count: &mut u32) -> Result<(), std.io.Error> uses [io.fs.write] panics never
     with mut file = std.fs.create(path)? close t.finish(file, count) {
         core.mem.drop(file.write(data)?)
         file.sync()?
@@ -15,7 +15,7 @@ fn t.save(path: &str, data: &[u8], count: &mut u32) -> Result<(), std.io.Error> 
     Ok(())
 end t.save
 
-fn t.sync_only(path: &str, count: &mut u32) -> Result<(), std.io.Error> uses [io.fs] panics never
+fn t.sync_only(path: &str, count: &mut u32) -> Result<(), std.io.Error> uses [io.fs.write] panics never
     with mut file = std.fs.create(path)? close t.finish(file, count) {
         file.sync()?
     }

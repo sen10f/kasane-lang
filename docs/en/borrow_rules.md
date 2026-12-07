@@ -707,13 +707,13 @@ fn t.say() -> () uses [io.console.out] panics never
 end t.say
 ```
 
-`t.say()` has the effect `io.console`, but `t.main` declares `uses []`, so in `ksn check`:
+`t.say()` has the effect `io.console.out`, but `t.main` declares `uses []`, so in `ksn check`:
 
 ```ksnl fragment
-E4001: f uses effect `io.console` not declared by the caller
+E4001: f uses effect `io.console.out` not declared by the caller
 ```
 
-**Fix.** Add `io.console` to the caller's `uses` (`uses [io.console.out]`). For `panics` as well, match `never`/`may` to the body (`ksn fix` rewrites the declarations).
+**Fix.** Add `io.console.out` to the caller's `uses` (`uses [io.console.out]`). For `panics` as well, match `never`/`may` to the body (`ksn fix` rewrites the declarations).
 
 ---
 

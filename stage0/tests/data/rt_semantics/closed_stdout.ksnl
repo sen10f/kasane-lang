@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [io.console.err, io.console.out] panics may
     match std.io.print_line("x") {
         Ok(_) => core.panic.panic("print_line on a closed stdout succeeded")
         Err(e) => core.check.eq(e.code, 9i32)

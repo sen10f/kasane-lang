@@ -7,7 +7,7 @@ fn t.len(k: &std.string.String) -> usize uses [] panics never
     k.len()
 end t.len
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never
     let s = alloc.string.String.from_str(std.alloc.SYSTEM, "one")?
     let c = t.Cell.Entry(1u32, s)
     let mut out = std.string.String.new()

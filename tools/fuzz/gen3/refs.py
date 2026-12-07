@@ -4,7 +4,8 @@
 入れ子の欄への代入 (a.b.c = v)、欄への &mut を局所に持っての書き込み、&mut 越しの構造体の分解と束縛越しの書き込み、
 self: &mut を取り &mut 欄・Option<&T>・Option<&mut T> を返すメソッド (局所に対して / &mut 引数に対して)、
 呼び出しをまたいで局所に持つ参照、&T と T の core.check.eq、参照のタプル、Vec / 配列の get_mut、
-mem.swap / mem.replace、&mut 越しの Drop 付きの欄の置き換え (Drop の順を static に記録) を乱択で組み合わせる。
+mem.swap / mem.replace、&mut 越しの Drop 付きの欄の置き換え (Drop の順を、値に持たせた生のポインタ (main の局所を
+指す fuzz3 の drop_lg) に unsafe で記録。Drop は `uses [] panics never` で固定) を乱択で組み合わせる。
 各段の後で全欄を 1 行に出力し、意味の違いが stdout に出るようにする。
 型名は UpperCamelCase が要るので t.<UID>P の形 (uid の先頭を大文字に)、関数・局所は <uid>_ で始める。
 """
@@ -121,19 +122,23 @@ def setup(c):
         pf += "    arr: [u32; %d]\n" % c.arr
     if c.drop:
         pf += "    dr: %sD\n" % T
-        log = "%s_LOG" % c.u.upper()
-        c.log = "t." + log
-        c.defs.append("static t.%s: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64)" % log)
-        c.defs.append("type %sD\n    id: u64\nend %sD" % (T, T))
+        c.defs.append("type %sD\n    id: u64\n    log: *mut u64\nend %sD" % (T, T))
+        c.defs.append("fn %s(log: *mut u64, id: u64) -> () uses [] panics never\n"
+                      "    unsafe \"drop\" \"append to the drop log owned by main\" {\n"
+                      "        let old = core.ptr.read(core.ptr.as_const(log))\n"
+                      "        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))\n"
+                      "    }\nend %s" % (c.fn("note"), c.fn("note")))
         c.defs.append("impl core.ops.Drop for %sD\n"
                       "fn %sD.drop(self: &mut %sD) -> () uses [] panics never impls core.ops.Drop\n"
-                      "    let old = %s.load(core.sync.Ordering.SeqCst)\n"
-                      "    %s.store(old.wrapping_mul(10u64).wrapping_add(self.id), core.sync.Ordering.SeqCst)\n"
-                      "end %sD.drop" % (T, T, T, c.log, c.log, T))
-        c.defs.append("fn %s(tag: &str) -> () uses [] panics never\n"
-                      "    %s(tag, %s.swap(0u64, core.sync.Ordering.SeqCst))\n"
-                      "end %s" % (c.fn("log"), c.fn("pu"), c.log, c.fn("log")))
-        c.defs.append("fn %s(id: u64) -> %sD uses [] panics never\n    %sD {\n        id: id\n    }\nend %s"
+                      "    %s(self.log, self.id)\n"
+                      "end %sD.drop" % (T, T, T, c.fn("note"), T))
+        c.defs.append("fn %s(tag: &str, log: *mut u64) -> () uses [] panics never\n"
+                      "    let v = unsafe \"drop\" \"read and reset the drop log owned by main\" {\n"
+                      "        let v = core.ptr.read(core.ptr.as_const(log))\n"
+                      "        core.ptr.write(log, 0u64)\n        v\n    }\n"
+                      "    %s(tag, v)\n"
+                      "end %s" % (c.fn("log"), c.fn("pu"), c.fn("log")))
+        c.defs.append("fn %s(log: *mut u64, id: u64) -> %sD uses [] panics never\n    %sD {\n        id: id\n        log: log\n    }\nend %s"
                       % (c.fn("mkd"), T, T, c.fn("mkd")))
     c.defs.append("type %sP\n%send %sP" % (T, pf, T))
     # mk
@@ -143,8 +148,8 @@ def setup(c):
     if c.arr:
         lit += "        arr: [0u32; %d]\n" % c.arr
     if c.drop:
-        params += ", id: u64"
-        lit += "        dr: %s(id)\n" % c.fn("mkd")
+        params += ", id: u64, log: *mut u64"
+        lit += "        dr: %s(log, id)\n" % c.fn("mkd")
     c.defs.append("fn %s(%s) -> %sP uses [] panics never\n    %sP {\n%s    }\nend %s"
                   % (c.fn("mk"), params, T, T, lit, c.fn("mk")))
     # dump: 全欄を 1 行に
@@ -173,7 +178,7 @@ def mk_call(c):
     td = c.ty
     args =[c.lit(td[k]) for k in "abden"]
     if c.drop:
-        args.append("%du64" % c.next_id)
+        args += ["%du64" % c.next_id, "drop_lg"]
         c.next_id = c.next_id % 9 + 1
     return "%s(%s)" % (c.fn("mk"), ", ".join(args))
 
@@ -259,7 +264,7 @@ def f_destructure(c):
             stmts.append("    *x = x.wrapping_add(%s)" % c.lit("u32", nonzero=True))
             stmts.append("}")
         elif f == "dr" and use:
-            stmts.append("*%s = %s(%du64)" % (b, c.fn("mkd"), c.next_id))
+            stmts.append("*%s = %s(%s.log, %du64)" % (b, c.fn("mkd"), b, c.next_id))
             c.next_id = c.next_id % 9 + 1
         elif t == "Q" and use:
             stmts.append("%s(%s, %s)" % (need_setq(c), b, c.lit(c.ty["b"])))
@@ -288,7 +293,7 @@ def f_destructure(c):
     c.destr = getattr(c, "destr", []) + [(name[len(c.u) + 1:], lvl, kty)]
     c.body.append("%s(%s, %s)" % (c.fn(name[len(c.u) + 1:]), arg, c.lit(kty)))
     if c.drop and lvl == 0:
-        c.body.append('%s("dlog")' % c.fn("log"))
+        c.body.append('%s("dlog", drop_lg)' % c.fn("log"))
     dump(c, "destr")
 
 
@@ -445,7 +450,7 @@ def f_viaparam(c):
         c.body.append("%s(%s, %s)" % (c.fn(nm), r, c.lit(ta)))
         c.body.append("%s(%s, %s)" % (c.fn(nm), r, c.lit(ta)))
     if c.drop and any("de" in s for s in st):
-        c.body.append('%s("vlog")' % c.fn("log"))
+        c.body.append('%s("vlog", drop_lg)' % c.fn("log"))
     dump(c, "via")
 
 
@@ -557,9 +562,9 @@ def f_tuple(c):
         c.body.append("let %s = core.mem.replace(&mut %s.%s, %s)" % (o, c.p, path, c.lit(ty)))
         c.body.append(c.pr(o, ty, o))
         if c.drop:
-            c.body.append("core.mem.drop(core.mem.replace(&mut %s.dr, %s(%du64)))" % (c.p, c.fn("mkd"), c.next_id))
+            c.body.append("core.mem.drop(core.mem.replace(&mut %s.dr, %s(drop_lg, %du64)))" % (c.p, c.fn("mkd"), c.next_id))
             c.next_id = c.next_id % 9 + 1
-            c.body.append('%s("rlog")' % c.fn("log"))
+            c.body.append('%s("rlog", drop_lg)' % c.fn("log"))
     dump(c, "tup")
 
 
@@ -587,7 +592,7 @@ def f_getmut(c):
     body2 = ["            e.q.b = %s" % c.upd(tb, "e.q.b", "e.q.b"),
              "            e.q.c.e = %s" % c.upd(c.ty["e"], "e.q.c.e", "e.q.c.e")]
     if c.drop and c.r.random() < 0.5:
-        body2.append("            e.dr = %s(%du64)" % (c.fn("mkd"), c.next_id))
+        body2.append("            e.dr = %s(e.dr.log, %du64)" % (c.fn("mkd"), c.next_id))
         c.next_id = c.next_id % 9 + 1
     c.defs.append("fn %s(v: &mut std.vec.Vec<%sP>, i: usize) -> () uses [] panics never\n"
                   "    match v.as_mut_slice().get_mut(i) {\n        Some(e) => {\n%s\n        }\n"
@@ -602,11 +607,11 @@ def f_getmut(c):
     for _ in range(c.r.randint(1, 3)):
         c.body.append("%s(&mut %s, %dusize)" % (c.fn(nm), v, c.r.randrange(cnt + 1)))
     if c.drop:
-        c.body.append('%s("vglog")' % c.fn("log"))
+        c.body.append('%s("vglog", drop_lg)' % c.fn("log"))
     c.body.append("%s(&%s)" % (c.fn("vdump"), v))
     if c.drop:
         c.body.append("core.mem.drop(%s)" % v)
-        c.body.append('%s("vdrop")' % c.fn("log"))
+        c.body.append('%s("vdrop", drop_lg)' % c.fn("log"))
 
 
 def f_drop(c):
@@ -617,21 +622,21 @@ def f_drop(c):
     for _ in range(c.r.randint(1, 3)):
         k = c.r.randrange(3)
         if k == 0:
-            c.body.append("%s.dr = %s(%du64)" % (p, c.fn("mkd"), c.next_id))
+            c.body.append("%s.dr = %s(drop_lg, %du64)" % (p, c.fn("mkd"), c.next_id))
         elif k == 1:
             r = c.fresh("rd")
             c.body.append("let mut %s = &mut %s" % (r, p))
-            c.body.append("%s.dr = %s(%du64)" % (r, c.fn("mkd"), c.next_id))
+            c.body.append("%s.dr = %s(drop_lg, %du64)" % (r, c.fn("mkd"), c.next_id))
         else:
             o = c.fresh("od")
-            c.body.append("let %s = core.mem.replace(&mut %s.dr, %s(%du64))" % (o, p, c.fn("mkd"), c.next_id))
+            c.body.append("let %s = core.mem.replace(&mut %s.dr, %s(drop_lg, %du64))" % (o, p, c.fn("mkd"), c.next_id))
             c.body.append('%s("od", %s.id)' % (c.fn("pu"), o))
             c.body.append("core.mem.drop(%s)" % o)
         c.next_id = c.next_id % 9 + 1
-        c.body.append('%s("dlog")' % c.fn("log"))
+        c.body.append('%s("dlog", drop_lg)' % c.fn("log"))
     if c.r.random() < 0.4:
         c.body.append("%s = %s" % (p, mk_call(c)))
-        c.body.append('%s("whole")' % c.fn("log"))
+        c.body.append('%s("whole", drop_lg)' % c.fn("log"))
     dump(c, "drop")
 
 
@@ -648,8 +653,8 @@ def gen(rng, uid):
         f(c)
     if c.drop:
         c.body.append("core.mem.drop(%s)" % c.p)
-        c.body.append('%s("end")' % c.fn("log"))
-    return {"defs": "\n\n".join(c.defs), "body": c.body, "unsafe": False}
+        c.body.append('%s("end", drop_lg)' % c.fn("log"))
+    return {"defs": "\n\n".join(c.defs), "body": c.body, "unsafe": c.drop, "droplog": c.drop}
 
 
 if __name__ == "__main__":  # 自己検査: 生成が例外なく回り、名前が uid で始まる

@@ -68,7 +68,7 @@ fn t.go() -> () uses [alloc, thread] panics may
     core.check.eq(s.map.len(), 500usize)
 end t.go
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     t.go()
     std.io.print_line("store ok")?
     Ok(())

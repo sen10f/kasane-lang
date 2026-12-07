@@ -31,6 +31,11 @@ fn strip_one_ref(ty: &str) -> &str {
 }
 
 /// 診断のある行より上の、最も近い関数ヘッダ行 (`fn ... uses [...] ...`)。行番号は1始まり。
+/// 診断の行を持つ関数が `core.ops.Drop` の impl のメソッド (`uses [] panics never` で固定) か。
+pub fn in_drop_impl(lines: &[String], line: usize) -> bool {
+    caller_header(lines, line).and_then(|h| lines.get(h - 1)).is_some_and(|t| t.contains("impls core.ops.Drop"))
+}
+
 fn caller_header(lines: &[String], line: usize) -> Option<usize> {
     let mut n = line.saturating_sub(1);
     while n > 0 {
@@ -754,7 +759,8 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             let eff = &c[1];
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) && !weaken {
+            // `core.ops.Drop.drop` は `uses [] panics never` で固定なので、広げると直せない E4021 に替わるだけ。
+            if (is_pub_header(text) && !weaken) || text.contains("impls core.ops.Drop") {
                 return vec![];
             }
             let re = Regex::new(r"uses \[([^\]]*)\]").unwrap();
@@ -776,7 +782,8 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
         "E4002" => {
             let Some(h) = caller_header(lines, line) else { return vec![] };
             let Some(text) = get(h) else { return vec![] };
-            if is_pub_header(text) && !weaken {
+            // `core.ops.Drop.drop` は `uses [] panics never` で固定なので、広げると直せない E4021 に替わるだけ。
+            if (is_pub_header(text) && !weaken) || text.contains("impls core.ops.Drop") {
                 return vec![];
             }
             let re = Regex::new(r"\bpanics never\b").unwrap();

@@ -1,4 +1,4 @@
-fn t.big_listing() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.big_listing() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     t.ok_unit(std.fs.create_dir("d/big"))
     let mut i = 0usize
     while i < 400usize {
@@ -40,7 +40,7 @@ fn t.byte(v: &alloc.vec.Vec<u8, std.alloc.System>, i: usize) -> u8 uses [] panic
     }
 end t.byte
 
-fn t.dirs() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.dirs() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     t.ok_unit(std.fs.create_dir("d"))
     t.fail_unit("create_dir twice", std.fs.create_dir("d"))
     t.fail_unit("create_dir without parent", std.fs.create_dir("d/x/y"))
@@ -68,14 +68,14 @@ fn t.drop_res(r: Result<alloc.vec.Vec<std.fs.DirEntry, std.alloc.System>, std.io
     }
 end t.drop_res
 
-fn t.fail_unit(label: &str, r: Result<(), std.io.Error>) -> () uses [alloc, io.console] panics never
+fn t.fail_unit(label: &str, r: Result<(), std.io.Error>) -> () uses [alloc, io.console.out] panics never
     match r {
         Ok(_u) => t.show(label, 0i64)
         Err(e) => t.show_err(label, e)
     }
 end t.fail_unit
 
-fn t.files() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.files() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     let mut a = t.ok_file(std.fs.open_append("d/log.txt"))
     t.show("append 1", t.num(t.ok_size(a.write(b"ab"))))
     t.ok_unit(a.close())
@@ -118,7 +118,7 @@ fn t.files() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics 
     Ok(())
 end t.files
 
-fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console] panics never
+fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console.out] panics never
     if b {
         t.show(label, 1i64)
     } else {
@@ -149,7 +149,7 @@ fn t.kind_of(k: std.fs.FileKind) -> i64 uses [] panics never
     }
 end t.kind_of
 
-fn t.listing() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.listing() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     let f = t.ok_file(std.fs.create("d/Zed"))
     t.ok_unit(f.close())
     let g = t.ok_file(std.fs.create("d/abc"))
@@ -164,7 +164,7 @@ fn t.listing() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panic
     Ok(())
 end t.listing
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     t.ok_unit(t.dirs())
     t.ok_unit(t.files())
     t.ok_unit(t.listing())
@@ -209,14 +209,14 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     }
 end t.ok_unit
 
-fn t.opt(label: &str, v: Option<&str>) -> () uses [alloc, io.console] panics never
+fn t.opt(label: &str, v: Option<&str>) -> () uses [alloc, io.console.out] panics never
     match v {
         Some(s) => t.say(label, s)
         None => t.say(label, "<none>")
     }
 end t.opt
 
-fn t.paths() -> () uses [alloc, io.console] panics never
+fn t.paths() -> () uses [alloc, io.console.out] panics never
     t.opt("parent a/b/c", std.path.parent("a/b/c"))
     t.opt("parent /a", std.path.parent("/a"))
     t.opt("parent /", std.path.parent("/"))
@@ -253,7 +253,7 @@ fn t.paths() -> () uses [alloc, io.console] panics never
     }
 end t.paths
 
-fn t.read_all(path: &str) -> Result<alloc.vec.Vec<u8, std.alloc.System>, std.io.Error> uses [alloc, io.fs] panics may
+fn t.read_all(path: &str) -> Result<alloc.vec.Vec<u8, std.alloc.System>, std.io.Error> uses [alloc, io.fs.read] panics may
     let mut f = std.fs.open(path)?
     let mut out = alloc.vec.Vec.new(std.alloc.SYSTEM)
     core.mem.drop(std.fs.read_to_end(&mut f, &mut out))
@@ -261,7 +261,7 @@ fn t.read_all(path: &str) -> Result<alloc.vec.Vec<u8, std.alloc.System>, std.io.
     Ok(out)
 end t.read_all
 
-fn t.say(label: &str, text: &str) -> () uses [alloc, io.console] panics never
+fn t.say(label: &str, text: &str) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -269,7 +269,7 @@ fn t.say(label: &str, text: &str) -> () uses [alloc, io.console] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.say
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -277,7 +277,7 @@ fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show
 
-fn t.show_entries(label: &str, entries: &alloc.vec.Vec<std.fs.DirEntry, std.alloc.System>) -> () uses [alloc, io.console] panics may
+fn t.show_entries(label: &str, entries: &alloc.vec.Vec<std.fs.DirEntry, std.alloc.System>) -> () uses [alloc, io.console.out] panics may
     let mut i = 0usize
     while i < entries.len() {
         if let Some(en) = entries.get(i) {
@@ -293,7 +293,7 @@ fn t.show_entries(label: &str, entries: &alloc.vec.Vec<std.fs.DirEntry, std.allo
     }
 end t.show_entries
 
-fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panics never
+fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": kind "))
@@ -303,7 +303,7 @@ fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panic
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show_err
 
-fn t.tmp_left(dir: &str) -> Result<bool, std.io.Error> uses [alloc, io.fs] panics may
+fn t.tmp_left(dir: &str) -> Result<bool, std.io.Error> uses [alloc, io.fs.read] panics may
     let entries = std.fs.read_dir(dir)?
     let mut found = false
     let mut j = 0usize

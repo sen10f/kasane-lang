@@ -1,4 +1,4 @@
-fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console] panics never
+fn t.flag(label: &str, b: bool) -> () uses [alloc, io.console.out] panics never
     if b {
         t.show(label, 1i64)
     } else {
@@ -21,13 +21,13 @@ fn t.kind_num(k: std.io.ErrorKind) -> i64 uses [] panics never
     }
 end t.kind_num
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     t.ok_unit(t.round_trip())
     t.ok_unit(t.many())
     std.io.print_line("fs ok")
 end t.main
 
-fn t.many() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.many() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     let mut i = 0usize
     let mut total = 0usize
     while i < 3000usize {
@@ -74,7 +74,7 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     }
 end t.ok_unit
 
-fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] panics may
+fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics may
     let mut f = t.ok_file(std.fs.create("ksn_native_fs.txt"))
     let n = t.ok_size(f.write(b"hello, file"))
     t.show("written", t.num(n))
@@ -140,7 +140,7 @@ fn t.round_trip() -> Result<(), std.io.Error> uses [alloc, io.console, io.fs] pa
     Ok(())
 end t.round_trip
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -148,7 +148,7 @@ fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show
 
-fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panics never
+fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": kind "))

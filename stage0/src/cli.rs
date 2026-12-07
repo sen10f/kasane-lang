@@ -99,6 +99,7 @@ fn fix_json(fixes: &[crate::fixes::Fix]) -> String {
 
 /// 修正案がある診断の文面の末尾に足す旨 (人の読む文面だけ)。
 const FIXABLE_NOTE: &str = " (`ksn fix` で直せる)";
+const DROP_NOTE: &str = " (`core.ops.Drop.drop` は `uses [] panics never` で固定で広げられない。効果を `drop` の外へ移すか、値から届くメモリに記録する: `ksn explain E4021`)";
 const WEAKEN_NOTE: &str = " (`ksn fix --weaken` で宣言を広げて直せる。広げずに済むなら本体を直す)";
 
 /// 呼び出し元の `uses` / `panics` を広げる直し (E4001・E4002)。
@@ -120,6 +121,11 @@ fn attach_fixes(items: &mut [Item]) {
         let note = if widens(&it.code) && crate::rule1b::rule_on("noweaken") { WEAKEN_NOTE } else { FIXABLE_NOTE };
         if !it.fix.is_empty() && !it.message.ends_with(note) {
             it.message.push_str(note);
+        }
+        // `Drop.drop` は広げられないので、直し方を文面で示す (E4021 の explain と同じ)。
+        if it.fix.is_empty() && widens(&it.code) && crate::fixes::in_drop_impl(lines, it.line) && !it.message.ends_with(DROP_NOTE) {
+            it.message.push_str(DROP_NOTE);
+            continue;
         }
         // 公開の関数を広げる直しは `--weaken` だけが当てる (素の `ksn fix` は当てない) ので、修正案は付けずに直し方だけ示す。
         if it.fix.is_empty() && widens(&it.code) && !it.message.ends_with(WEAKEN_NOTE) && crate::fixes::only_with_weaken(&it.code, &it.message, &file, it.line, it.col, lines) {

@@ -119,7 +119,7 @@ fn t.leak() -> () uses [alloc] panics may
     core.check.eq(vs.len(), 1usize)
 end t.leak
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut v = t.Kvec.new(std.alloc.SYSTEM)
     for i in core.iter.range(0u32, 10u32) {
         core.check.eq(v.push(i), Ok(()))

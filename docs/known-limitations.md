@@ -58,7 +58,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 効果の宣言と本体の完全一致 (E4025) は、効果の決まらない呼び出し (効果変数を持つアダプタを暗に呼ぶ `for`・型の決まらない式など) だけを除いて比べ、その呼び出しを E4035 にします。依存として読まれるパッケージでは誤りです。根のパッケージでは `ksn check` の警告です (`run`・`test`・`build` には出しません)。効果変数を持つ宣言は具体名の部分だけを比べ、変数の部分 (本体がその変数を流しているか) は比べません。トレイトの impl 行を impl の全メソッドの本体の和と比べることはまだしていません。
 
-欄に `dyn` を持つ型を効果変数で総称にした形 (`type app.Router[E: uses, P: panics]`) は検査を通りますが、効果・panic の型パラメータを持つ型は KIR に下ろせません (`ksn run` は木走査へ退避し、`ksn build --release` は E9040)。型の効果実引数は、型の注釈に書いた値からだけ当てはめます (推論した型からは当てはめないので、注釈の無い値のメソッドを `panics never` の関数から呼ぶと E4002 になります)。効果実引数を当てはめに使うのは仮引数と注釈つきの `let` の束縛をそのまま使う、書き換えられない値 (`let mut` でなく、型に `&mut` を含まない) だけで、`&mut app.Router<..>` の受け手・仮引数や `let mut` の値のメソッドの呼び出し、欄・戻り値・パターン・列挙子・配列・注釈の無い合流を経た値のメソッドの呼び出しや、そうした値を効果実引数を書いた仮引数・`let` へ入れる所は、効果の決まらない呼び出し (E4035。根では段 2a の間は影でだけ見える) になります (値の効果を型の同一性で運ぶ形 (型の効果実引数を型の同一性・単一化に入れる案) で、効果の 22 葉への移行 (EF4) と同じ回に解きます)。型パラメータを持つ型と、メソッドに `E`・`P` という総称が既にある型は、`ksn fix` が欄の `dyn` を展開しません。
+欄に `dyn` を持つ型を効果変数で総称にした形 (`type app.Router[E: uses, P: panics]`) は検査を通りますが、効果・panic の型パラメータを持つ型は KIR に下ろせません (`ksn run` は木走査へ退避し、`ksn build --release` は E9040)。型の効果実引数は、型の注釈に書いた値からだけ当てはめます (推論した型からは当てはめないので、注釈の無い値のメソッドを `panics never` の関数から呼ぶと E4002 になります)。効果実引数を当てはめに使うのは仮引数と注釈つきの `let` の束縛をそのまま使う、書き換えられない値 (`let mut` でなく、型に `&mut` を含まない) だけで、`&mut app.Router<..>` の受け手・仮引数や `let mut` の値のメソッドの呼び出し、欄・戻り値・パターン・列挙子・配列・注釈の無い合流を経た値のメソッドの呼び出しや、そうした値を効果実引数を書いた仮引数・`let` へ入れる所は、効果の決まらない呼び出し (E4035。根では `ksn check` の警告) になります (値の効果を型の同一性で運ぶ形 (型の効果実引数を型の同一性・単一化に入れる案) で解く予定ですが、効果の 22 葉への移行 (EF4) には入れず、枝 stage2a-leaves-wip0 に残してあります)。型パラメータを持つ型と、メソッドに `E`・`P` という総称が既にある型は、`ksn fix` が欄の `dyn` を展開しません。
 
 ## インタプリタへの退避
 
@@ -123,6 +123,6 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - 実体は Linux x86_64 だけです。ほかの OS では窓・GPU・文字の関数が失敗 (`Unavailable`・0) を返します (PNG の書き出しはどこでも動きます)。wasm では使えません。
 - 外部ライブラリ (libSDL3.so.0・libwgpu_native.so・libfreetype.so.6・libharfbuzz.so.0) は初めて要るときに系の名前で dlopen します。LD_LIBRARY_PATH か系の探し先に置いてください。無ければ作る関数が `Err(Unavailable)` か 0 を返し、panic しません。wgpu-native は `ui/tools/fetch_wgpu.sh` がピンした版と SHA-256 で `~/ksn-deps` の下に取ってきます。
 - GPU の装置は同時に 1 つだけです (使っている間の 2 つ目の `Gpu.create` は `Err`)。
-- 版 1 の効果は、窓・GPU・クリップボードが `uses []`、ファイルを書く `png_write` が `uses [io.fs.read, io.fs.write]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs.read, io.fs.write]` です (版 1 に io.display・io.clipboard の名前が無いため)。版 2 の葉 (io.display・io.clipboard.read/write・io.fs.write・io.fs.read) は EF4 で写します。
+- 効果 (効果の表の版 2) は、窓・GPU・事象が `io.display`、クリップボードが `io.clipboard.read` / `io.clipboard.write`、ファイルを書く `png_write` が `uses [io.fs.write]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs.read]` です。
 - 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
 - 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。グリフの覆い・位置と四角のつなぎ目の直しの後、`ui/golden/linux-llvmpipe/text.png` は作り直していません (直す前の誤った絵のままです)。作り直すと、グリフのほかに背景も変わります。この場面は `draw_glyphs` だけを呼ぶので、直す前は背景が一度も塗られず透明な黒 (0, 0, 0, 0) でしたが、今は `begin` の色 (灰色 0.1) で塗られます。Noto Sans CJK のある環境で `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` を回して作り直す必要があります。

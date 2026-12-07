@@ -14,7 +14,7 @@ fn t.waiter() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread
     }
 end t.waiter
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread, time.mono] panics may
     let g = t.COUNTER.lock()
     let h0 = t.waiter()
     let h1 = t.waiter()

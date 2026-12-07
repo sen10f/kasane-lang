@@ -9,7 +9,7 @@ fn t.wait_both() -> () uses [] panics never
     }
 end t.wait_both
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     std.io.print_line("start")?
     let a = std.thread.spawn(
         std.alloc.SYSTEM,

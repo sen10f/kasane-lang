@@ -38,7 +38,7 @@ fn t.last_piece_is(text: &str, sep: &str, want: &str) -> bool uses [] panics nev
     ok
 end t.last_piece_is
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.run() is Ok(_), true)
     core.mem.drop(std.io.print_line("str ext ok"))
     Ok(())

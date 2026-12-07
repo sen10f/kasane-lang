@@ -21,7 +21,7 @@ fn t.kind_num(k: std.io.ErrorKind) -> i64 uses [] panics never
     }
 end t.kind_num
 
-fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
+fn t.show(label: &str, n: i64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": "))
@@ -29,7 +29,7 @@ fn t.show(label: &str, n: i64) -> () uses [alloc, io.console] panics never
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show
 
-fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panics never
+fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": kind "))
@@ -39,7 +39,7 @@ fn t.show_err(label: &str, e: std.io.Error) -> () uses [alloc, io.console] panic
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show_err
 
-fn t.show_net_err(label: &str, e: std.net.Error) -> () uses [alloc, io.console] panics never
+fn t.show_net_err(label: &str, e: std.net.Error) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str(label))
     core.mem.drop(s.push_str(": net code "))
@@ -47,14 +47,14 @@ fn t.show_net_err(label: &str, e: std.net.Error) -> () uses [alloc, io.console] 
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.show_net_err
 
-fn t.main() -> () uses [alloc, env, io.console, io.net] panics never
+fn t.main() -> () uses [alloc, env.vars, io.console.out, io.net.connect, io.net.listen] panics never
     match std.env.var("KSN_DL_PORT") {
         Some(p) => t.slow_server(p)
         None => t.checks()
     }
 end t.main
 
-fn t.slow_server(port: &str) -> () uses [alloc, io.console, io.net] panics never
+fn t.slow_server(port: &str) -> () uses [alloc, io.console.out, io.net.listen] panics never
     let mut addr = std.string.String.new()
     core.mem.drop(addr.push_str("127.0.0.1:"))
     core.mem.drop(addr.push_str(port))
@@ -70,7 +70,7 @@ fn t.slow_server(port: &str) -> () uses [alloc, io.console, io.net] panics never
     }
 end t.slow_server
 
-fn t.trickle_read(s0: std.net.TcpStream) -> () uses [alloc, io.console, io.net] panics never
+fn t.trickle_read(s0: std.net.TcpStream) -> () uses [alloc, io.console.out] panics never
     let mut s = s0
     match s.set_read_deadline(300u64) {
         Ok(_u) => t.show("deadline set", 1i64)
@@ -99,7 +99,7 @@ fn t.trickle_read(s0: std.net.TcpStream) -> () uses [alloc, io.console, io.net] 
     core.mem.drop(s.close())
 end t.trickle_read
 
-fn t.checks() -> () uses [alloc, io.console, io.net] panics never
+fn t.checks() -> () uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     match std.net.connect_timeout("127.0.0.1:1", 500u64) {
         Ok(c) => {
             core.mem.drop(c.close())
@@ -144,7 +144,7 @@ fn t.checks() -> () uses [alloc, io.console, io.net] panics never
     t.reuse_checks()
 end t.checks
 
-fn t.reuse_checks() -> () uses [alloc, io.console, io.net] panics never
+fn t.reuse_checks() -> () uses [alloc, io.console.out, io.net.connect, io.net.listen] panics never
     match std.net.listen("127.0.0.1:0") {
         Ok(l) => {
             match l.local_port() {
@@ -162,7 +162,7 @@ fn t.reuse_checks() -> () uses [alloc, io.console, io.net] panics never
     }
 end t.reuse_checks
 
-fn t.reuse_read(l: &std.net.TcpListener, addr: &str) -> () uses [alloc, io.console, io.net] panics never
+fn t.reuse_read(l: &std.net.TcpListener, addr: &str) -> () uses [alloc, io.console.out, io.net.connect] panics never
     match std.net.connect(addr) {
         Ok(c1) => {
             core.mem.drop(c1.set_read_deadline(0u64))
@@ -197,7 +197,7 @@ fn t.reuse_read(l: &std.net.TcpListener, addr: &str) -> () uses [alloc, io.conso
     }
 end t.reuse_read
 
-fn t.pair_options(c: std.net.TcpStream) -> () uses [alloc, io.console, io.net] panics never
+fn t.pair_options(c: std.net.TcpStream) -> () uses [alloc, io.console.out] panics never
     match c.set_nodelay(true) {
         Ok(_u) => t.show("nodelay ok", 1i64)
         Err(e) => t.show_err("set_nodelay", e)

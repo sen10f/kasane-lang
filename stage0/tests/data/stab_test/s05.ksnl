@@ -5,7 +5,7 @@ fn t.d(n: u64) -> u64 uses [] panics may
     t.d(n - 1u64) + 1u64
 end t.d
 
-fn t.main() -> () uses [alloc, env, io.console] panics may
+fn t.main() -> () uses [alloc, env.args, io.console.out] panics may
     let n = match std.env.arg(0usize) {
         Some(s) => u64.parse(s).unwrap_or(0u64)
         None => 0u64

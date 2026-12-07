@@ -1,6 +1,6 @@
 static t.FLAG: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread, time] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, suspend, thread] panics may
     let r = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,
@@ -32,7 +32,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, suspend, thread
     Ok(())
 end t.main
 
-fn t.show(x: u64) -> () uses [alloc, io.console] panics never
+fn t.show(x: u64) -> () uses [alloc, io.console.out] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_u64(x))
     core.mem.drop(std.io.print_line(s.as_str()))

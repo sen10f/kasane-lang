@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(2.0f64))
     core.mem.drop(v.push(1.0f64))

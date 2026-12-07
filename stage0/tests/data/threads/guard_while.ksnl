@@ -7,7 +7,7 @@ fn t.below(limit: u64) -> bool uses [thread] panics never
     r < limit
 end t.below
 
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     while t.below(3u64) {
         let mut g = t.M.lock()
         let r = g.get_mut()

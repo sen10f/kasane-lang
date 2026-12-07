@@ -707,13 +707,13 @@ fn t.say() -> () uses [io.console.out] panics never
 end t.say
 ```
 
-`t.say()` は `io.console` 効果を持つが、`t.main` は `uses []` と宣言しているため、`ksn check` で：
+`t.say()` は `io.console.out` 効果を持つが、`t.main` は `uses []` と宣言しているため、`ksn check` で：
 
 ```ksnl fragment
-E4001: f uses effect `io.console` not declared by the caller
+E4001: f uses effect `io.console.out` not declared by the caller
 ```
 
-**修正.** 呼び出し元の `uses` に `io.console` を加える（`uses [io.console.out]`）。`panics` も同様に `never`/`may` を本体に合わせる（`ksn fix` が宣言を書き直す）。
+**修正.** 呼び出し元の `uses` に `io.console.out` を加える（`uses [io.console.out]`）。`panics` も同様に `never`/`may` を本体に合わせる（`ksn fix` が宣言を書き直す）。
 
 ---
 

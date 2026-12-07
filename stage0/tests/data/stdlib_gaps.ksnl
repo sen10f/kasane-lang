@@ -3,7 +3,7 @@ type t.Rec derive [Debug] pub
     xs: std.vec.Vec<u32>
 end t.Rec
 
-fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console] panics never
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never
     let mut m = std.collections.HashMap.new()
     let one = alloc.string.String.from_str(std.alloc.SYSTEM, "one")?
     core.mem.drop(m.insert(one, 1u32)?)
