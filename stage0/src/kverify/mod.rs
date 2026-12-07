@@ -3,3 +3,4 @@
 
 pub mod callgraph;
 pub mod depth;
+pub mod term;

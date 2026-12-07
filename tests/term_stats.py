@@ -7,6 +7,8 @@
 `TERM<TAB>ファイル<TAB>鍵<TAB>total|理由,..` を読み、1 つの関数は群の中で 1 回だけ数える。理由は種類 (`:` の前) でまとめる。
 `--update` で tests/term_baseline.json に書く。`--check` は門 (段 2b の L7 から run_tests.py が呼ぶ): 群ごとの total の割合が
 基準線の割合を下回ったら終了コード 1 (判定を弱めたり total の形を壊したりした変更を止める。上がったら `--update` で基準線を上げる)。
+段 3 の照合: 同じ実行で出る `TERMV<TAB>ファイル<TAB>鍵<TAB>前段<TAB>最終` (最終の KIR = kir_opt の後に文面から読み直したもの
+への同じ判定) を数え、total かどうかが前段と食い違う関数を群ごとに出す (段 3 の終わりの条件。基準線には入れない)。
 前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
 import json
@@ -28,8 +30,11 @@ OUT = os.path.join(ROOT, 'tests', 'term_baseline.json')
 ENV = dict(os.environ, KSN_TERM_STATS='1', KSN_CHECK_CACHE='0', KSN_STDLIB=os.path.join(ROOT, 'spec', 'stdlib'))
 
 
-def run(cwd):
-    """{(ファイル, 鍵): 理由の文字列}。"""
+VERIFY = {}  # 群 → {(ファイル, 鍵): (前段, 最終)}。run が埋める。
+
+
+def run(cwd, group=None):
+    """{(ファイル, 鍵): 理由の文字列}。TERMV の行は VERIFY[group] に入れる。"""
     r = subprocess.run([KSN, 'check'], cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=ENV)
     if r.returncode < 0 or 'panicked at' in r.stderr:
         print(f'term stats: ksn check が {cwd} で異常終了した (rc={r.returncode})')
@@ -40,6 +45,8 @@ def run(cwd):
         f = ln.split('\t')
         if len(f) == 4 and f[0] == 'TERM':
             out[(os.path.normpath(os.path.join(cwd, f[1])), f[2])] = f[3]
+        elif len(f) == 5 and f[0] == 'TERMV' and group:
+            VERIFY.setdefault(group, {})[(os.path.normpath(os.path.join(cwd, f[1])), f[2])] = (f[3], f[4])
     return out
 
 
@@ -55,7 +62,7 @@ def bench():
             if t.get('tests'):
                 src += '\n' + t['tests'].rstrip('\n') + '\n'
             open(os.path.join(td, 'src', 'bench.ksnl'), 'w', newline='\n', encoding='utf-8').write(src)
-            for (_, k), w in run(td).items():
+            for (_, k), w in run(td, t['id']).items():
                 found[(t['id'], k)] = w
     return found
 
@@ -83,7 +90,7 @@ def main():
     for g in ['apps', 'examples']:
         found = {}
         for d in uf.packages(g):
-            found.update(run(d))
+            found.update(run(d, g))
         got[g] = found
     got['bench'] = bench()
     if not any(got.values()):
@@ -97,6 +104,21 @@ def main():
         print(f"term: {g}: total {c['total']}/{c['functions']} ({100 * c['total'] / n:.1f}%) " + ', '.join(f'{k} {v}' for k, v in c.items() if k not in ('functions', 'total')))
         for k, v in list(iters.items())[:8]:
             print(f'  loop-iter {k}: {v}')
+    vbad = []
+    for g in got:
+        v = {k: x for grp, m in VERIFY.items() if grp == g or (g == 'bench' and grp not in got) for k, x in m.items()}
+        diff = sorted((k, a, b) for k, (a, b) in v.items() if (a == 'total') != (b == 'total'))
+        # 既知の穴: KIR の文面は extern の link を持たないので、読み直した最終の KIR では extern が仮の本体 (unreachable) の
+        # total に見え、理由が extern・via-extern だけの関数が total になる (段 3 の残り。docs/checker-rule-map.md)。
+        ext = [d for d in diff if d[2] == 'total' and set(d[1].split(',')) <= {'extern', 'via-extern'}]
+        other = [d for d in diff if d not in ext]
+        print(f'term verify: {g}: 前段と最終の KIR の total の一致 {len(v) - len(diff)}/{len(v)} (extern の link が文面に無い分 {len(ext)}、その他 {len(other)})')
+        for (fl, k), a, b in other:
+            print(f'  {os.path.basename(fl)} {k}: 前段 {a} / 最終 {b}')
+            vbad.append(k)
+    if '--check' in sys.argv[1:] and vbad:
+        print(f'term stats: 前段と最終の KIR の判定が extern 以外で {len(vbad)} 件食い違う')
+        return 1
     if '--check' in sys.argv[1:]:
         base = json.load(open(OUT, encoding='utf-8'))
         bad = []
