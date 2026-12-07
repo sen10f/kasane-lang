@@ -106,6 +106,41 @@ fn widens(code: &str) -> bool {
     matches!(code, "E4001" | "E4002")
 }
 
+/// 未解決の E4001・E4002 を本体に持つ関数を呼ぶ関数の E4025 の (ファイル, 行)。文面で見る: 誤りのある関数の名前の
+/// 最後の部分を `.名前(` で呼ぶ本体を持つ関数を選ぶ (メソッドの呼び出しも拾うので、多めに止めることはある)。
+fn held_e4025(items: &[Item]) -> std::collections::HashSet<(String, usize)> {
+    let fn_name = |l: &str| {
+        let r = l.trim_start().strip_prefix("fn ")?;
+        Some(r.split(|c| c == '(' || c == '[').next()?.rsplit('.').next()?.to_string())
+    };
+    let read = |f: &str| fs::read_to_string(f).unwrap_or_default();
+    let mut bad: std::collections::HashSet<String> = Default::default();
+    for it in items.iter().filter(|i| widens(&i.code)) {
+        let Some(f) = &it.file else { continue };
+        let text = read(f);
+        let lines: Vec<&str> = text.lines().collect();
+        if let Some(n) = (0..it.line.min(lines.len())).rev().find_map(|k| fn_name(lines[k])) {
+            bad.insert(n);
+        }
+    }
+    if bad.is_empty() {
+        return Default::default();
+    }
+    items
+        .iter()
+        .filter(|i| i.code == "E4025")
+        .filter_map(|it| {
+            let f = it.file.as_ref()?;
+            let text = read(f);
+            let lines: Vec<&str> = text.lines().collect();
+            let own = fn_name(lines.get(it.line.checked_sub(1)?)?)?;
+            let body: Vec<&str> = lines.get(it.line..)?.iter().take_while(|l| !l.trim_start().starts_with("end ")).copied().collect();
+            let calls = |b: &String| *b != own && body.iter().any(|l| l.contains(&format!(".{}(", b)));
+            bad.iter().any(calls).then(|| (f.clone(), it.line))
+        })
+        .collect()
+}
+
 /// 各診断に修正案を付ける (ソースは診断のファイルから読む)。
 fn attach_fixes(items: &mut [Item]) {
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();
@@ -2480,10 +2515,12 @@ fn cmd_fix(weaken: bool) -> i32 {
                 by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
-        // 広げる直しを当てない間は E4025 も当てない (足りない宣言から求めた E4025 が、正しく宣言した呼び出し元を狭めるため)。
-        let held = !weaken && rep.items.iter().any(|i| widens(&i.code));
+        // 広げる直しを当てない間は、未解決の E4001・E4002 のある呼び先から決まる E4025 も当てない (足りない宣言から求めた
+        // E4025 が、正しく宣言した呼び出し元を狭めるため)。試験の入力をそろえる `KSN_FIX_ONLY` は、頼まれた直しをそのまま当てる。
+        let held = if !weaken && only.is_none() { held_e4025(&rep.items) } else { Default::default() };
         for it in &rep.items {
-            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) || (held && it.code == "E4025") {
+            let hold = it.code == "E4025" && it.file.as_ref().map_or(false, |f| held.contains(&(f.clone(), it.line)));
+            if only.as_ref().map_or(false, |o| !o.contains(&it.code)) || (widens(&it.code) && !weaken) || hold {
                 continue;
             }
             for f in &it.fix {
