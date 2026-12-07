@@ -536,7 +536,10 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             continue;
         }
         let dmay = d.panics.as_deref() == Some("may");
-        let may_ok = pvar.is_some() || dmay == a.may;
+        // 宣言が panic 変数を持つ関数は、本体がその変数を流す (具体の `may` には数えない) ので、`panics may` を `never` へ
+        // 狭める案は出さない (fix がそれに従うと宣言が本体より狭くなる)。
+        let flows_pvar = d.generics.iter().any(|g| g.0 == "panics");
+        let may_ok = pvar.is_some() || dmay == a.may || (dmay && flows_pvar);
         if same_uses(&d.uses, &a.uses) && may_ok {
             continue;
         }
