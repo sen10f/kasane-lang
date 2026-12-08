@@ -1,0 +1,4 @@
+# 意味の基準 N1: str の Debug は制御文字を char の Debug と同じ規則 (Rust の escape_debug) で逃がす
+xfail = "VM・ネイティブとも \\n・引用符・バックスラッシュ以外の制御文字を素通しする (設計_意味の基準.md N1。stage0 の直しが残り)"
+stdout ="\"a\\tb\\rc\\nd\"\n\"q\\\"s\\\\e\\u{1b}z\\0y\\u{7f}\"\n\"caf\u00e9 \\u{200b}\"\n"
+exit = 0

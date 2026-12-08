@@ -1,0 +1,17 @@
+fn t.dbg(s: &str) -> std.string.String uses [alloc] panics never
+    let mut v = std.string.String.new()
+    core.mem.drop(v.push_str(s))
+    let mut out = std.string.String.new()
+    core.mem.drop(alloc.fmt.debug(&mut out, &v))
+    out
+end t.dbg
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let a = t.dbg("a\tb\rc\nd")
+    std.io.print_line(a.as_str())?
+    let b = t.dbg("q\"s\\e\u{1b}z\0y\u{7f}")
+    std.io.print_line(b.as_str())?
+    let c = t.dbg("café \u{200b}")
+    std.io.print_line(c.as_str())?
+    Ok(())
+end t.main
