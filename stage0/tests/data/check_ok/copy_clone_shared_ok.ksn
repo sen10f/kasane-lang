@@ -12,8 +12,8 @@ fn t.main() -> () uses [] panics never
     let c = o.clone()
     let (a, b) = t.pair(&p)
     let n = 3u32
-    let f = fn() -> u32 capture [&n] {
-        *n
+    let f = fn() -> u32 capture [move n] {
+        n
     }
     let (g, h) = t.pair(f)
     let (q, r) = t.pair(p)
