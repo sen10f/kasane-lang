@@ -1,0 +1,29 @@
+# 効果の葉の表 (版つき)。正本は stage0/src/effects.rs の TABLE で、ここはその今の版の葉の名前の写し。
+# spec/tools/check_all.py が version と leaves を effects.rs の EFFECT_TABLE_VERSION と TABLE の葉に過不足なく照らす。
+# 証明書の ruleset の「葉の表の版」は実装の EFFECT_TABLE_VERSION で、ビルドに埋めたこの表の version と一致することを試験が見る。
+version = 2
+source = "stage0/src/effects.rs"
+leaves = [
+    "alloc",
+    "env.args",
+    "env.vars",
+    "io.clipboard.read",
+    "io.clipboard.write",
+    "io.console.err",
+    "io.console.in",
+    "io.console.out",
+    "io.display",
+    "io.fs.read",
+    "io.fs.write",
+    "io.handle",
+    "io.net.connect",
+    "io.net.listen",
+    "process.exit",
+    "process.spawn",
+    "rand",
+    "state",
+    "suspend",
+    "thread",
+    "time.mono",
+    "time.wall",
+]

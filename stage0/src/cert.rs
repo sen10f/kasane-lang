@@ -13,6 +13,44 @@ pub const FILE: &str = "kasane.cert";
 const MAGIC: &str = "# kasane.cert";
 const LEDGER: &str = include_str!("../../spec/guarantees.toml");
 
+/// 規則の一覧 `spec/rules/` の正規の文面 (名前順。配布物に spec/ は無いのでビルドに埋める)。信頼の変換 3.4。
+const RULE_FILES: &[(&str, &str)] = &[
+    ("axioms.toml", include_str!("../../spec/rules/axioms.toml")),
+    ("canon.toml", include_str!("../../spec/rules/canon.toml")),
+    ("effects.toml", include_str!("../../spec/rules/effects.toml")),
+    ("kverify.toml", include_str!("../../spec/rules/kverify.toml")),
+    ("proof.toml", include_str!("../../spec/rules/proof.toml")),
+    ("ruleset.toml", include_str!("../../spec/rules/ruleset.toml")),
+];
+
+/// 規則の一覧の正規の文面の hash (ファイル名と長さで区切って 1 本にする。1 字でも変われば変わる)。
+pub fn rules_hash(files: &[(&str, &str)]) -> String {
+    sha(&files.iter().map(|(n, t)| format!("{}\0{}\0{}\0", n, t.len(), t)).collect::<String>())
+}
+
+/// `ruleset` の文面: edition・規則の版の番号 (`ruleset.toml`)・葉の表の版 (実装)・規則の一覧の hash。
+fn ruleset_of(files: &[(&str, &str)]) -> String {
+    let idx: toml::Value = files.iter().find(|(n, _)| *n == "ruleset.toml").and_then(|(_, t)| toml::from_str(t).ok()).expect("spec/rules/ruleset.toml");
+    let n = |k: &str| idx.get(k).and_then(|v| v.as_integer()).unwrap_or(-1);
+    format!("edition={};rules={};effect_table={};rules_hash={}", n("edition"), n("rules_version"), crate::effects::EFFECT_TABLE_VERSION, rules_hash(files))
+}
+
+/// この ksn の規則の集合の識別子 (証明書の `ident.ruleset`)。
+pub fn ruleset_id() -> String {
+    ruleset_of(RULE_FILES)
+}
+
+/// 証明書を読む側の最初の照合: `ident.ruleset` がこの ksn のものと同じか。違えば別の規則の集合のもので、検算に進まず止める。
+pub fn check_ruleset(cert: &str) -> Result<(), String> {
+    let v: toml::Value = toml::from_str(cert).map_err(|e| format!("E9068: kasane.cert cannot be read: {}", e))?;
+    let theirs = v.get("ident").and_then(|i| i.get("ruleset")).and_then(|r| r.as_str()).unwrap_or("");
+    let ours = ruleset_id();
+    if theirs == ours {
+        return Ok(());
+    }
+    Err(format!("E9068: kasane.cert was made under a different ruleset (certificate: {}, this ksn: {}); rebuild it with `ksn build --release`", if theirs.is_empty() { "none" } else { theirs }, ours))
+}
+
 /// 証明書に載せる、ビルドの外の入力 (cli が集める)。
 pub struct Ctx {
     pub entry: String,
@@ -115,7 +153,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let _ = writeln!(w, "format = 1\ntrusted = true\n");
     let _ = writeln!(w, "[ident]");
     let _ = writeln!(w, "ksn = {}\nbuild_id = {}", q(crate::cli::VERSION), q(env!("KSN_BUILD_ID")));
-    let _ = writeln!(w, "ruleset = {}", q(&format!("effect_table={};ledger={}", crate::effects::EFFECT_TABLE_VERSION, &sha(LEDGER)[..16])));
+    let _ = writeln!(w, "ruleset = {}", q(&ruleset_id()));
     let _ = writeln!(w, "stdlib = {}\ntarget = {}\nsysroot = \"未記録\"\n", q(&c.stdlib), q(&c.target));
 
     // 1a: 確かめていない性質と前提の要約を識別子の直後に置く。
@@ -185,4 +223,53 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
 /// 手書きの `kasane.cert` を消さないための印 (先頭の行)。
 pub fn is_generated(s: &str) -> bool {
     s.starts_with(MAGIC)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(name: &str, f: impl Fn(&str) -> String) -> Vec<(&'static str, String)> {
+        RULE_FILES.iter().map(|(n, t)| (*n, if *n == name { f(t) } else { t.to_string() })).collect()
+    }
+
+    fn id_of(v: &[(&'static str, String)]) -> String {
+        ruleset_of(&v.iter().map(|(n, t)| (*n, t.as_str())).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn ruleset_has_four_elements() {
+        let r = ruleset_id();
+        let k: Vec<&str> = r.split(';').map(|p| p.split('=').next().unwrap()).collect();
+        assert_eq!(k, ["edition", "rules", "effect_table", "rules_hash"], "{}", r);
+        assert!(r.contains(&format!("effect_table={}", crate::effects::EFFECT_TABLE_VERSION)), "{}", r);
+        assert!(r.ends_with(&rules_hash(RULE_FILES)) && rules_hash(RULE_FILES).len() == 64, "{}", r);
+    }
+
+    #[test]
+    fn effects_table_file_agrees_with_the_implementation() {
+        let t = RULE_FILES.iter().find(|(n, _)| *n == "effects.toml").unwrap().1;
+        let v: toml::Value = toml::from_str(t).unwrap();
+        assert_eq!(v["version"].as_integer(), Some(crate::effects::EFFECT_TABLE_VERSION as i64));
+    }
+
+    #[test]
+    fn changing_one_char_of_any_rule_file_changes_the_ruleset() {
+        let base = ruleset_id();
+        for (n, _) in RULE_FILES {
+            assert_ne!(id_of(&with(n, |t| format!("{} ", t))), base, "{}", n);
+            assert_ne!(id_of(&with(n, |t| t.replacen('e', "f", 1))), base, "{}", n);
+        }
+    }
+
+    #[test]
+    fn a_certificate_of_another_ruleset_is_refused_first() {
+        let ok = format!("[ident]\nruleset = {}\n", q(&ruleset_id()));
+        assert!(check_ruleset(&ok).is_ok());
+        let other = format!("[ident]\nruleset = {}\n", q(&id_of(&with("proof.toml", |t| format!("{}#\n", t)))));
+        let e = check_ruleset(&other).unwrap_err();
+        assert!(e.starts_with("E9068") && e.contains("different ruleset"), "{}", e);
+        assert!(check_ruleset("[ident]\nksn = \"x\"\n").unwrap_err().contains("none"));
+        assert!(check_ruleset("not toml [").unwrap_err().starts_with("E9068"));
+    }
 }

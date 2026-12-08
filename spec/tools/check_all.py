@@ -10,6 +10,7 @@
 7. KIR の検査が名前の前置きで免除しない (F3d)
 8. 「仕様 n.m」の参照が spec/language.md の節を指す (D1)
 9. 文法の effect_name が効果の表 (stage0/src/effects.rs) と一致する (EF1)
+10. spec/rules/ の規則の表が実装 (explain.rs の符号・kverify の検査・葉の表) と過不足なく一致する (信頼の変換 3.4)
 """
 import glob
 import os
@@ -156,6 +157,72 @@ m = re.search(r'effect_name\s*=(.*?);', gram, re.S)
 in_gram = re.findall(r'"([a-z.]+)"', m.group(1)) if m else []
 step(f'grammar: effect_name matches the effect table version {ver} ({len(table)} names)', sorted(in_gram) == sorted(table) and len(table) > 0,
      f'grammar={sorted(in_gram)} table={sorted(table)}')
+
+# 10. 規則の表 spec/rules/ (信頼の変換 3.4) が実装の符号・検査・葉の表と過不足なく一致する
+import tomllib  # noqa: E402
+
+ROOT = os.path.dirname(SPEC)
+
+
+def rules_problems():
+    bad = []
+
+    def rd(p):
+        return open(os.path.join(ROOT, p), encoding='utf8').read()
+
+    def load(n):
+        return tomllib.loads(rd('spec/rules/' + n))
+
+    def isf(p):
+        return os.path.isfile(os.path.join(ROOT, p))
+
+    idx = load('ruleset.toml')
+    ondisk = sorted(os.path.basename(p) for p in glob.glob('rules/*.toml') if not p.endswith('ruleset.toml'))
+    if sorted(idx['tables']) != ondisk:
+        bad.append(f'ruleset.toml tables {sorted(idx["tables"])} != files {ondisk}')
+    all_codes = set(re.findall(r'^\s*\("(E\d{4})"', rd('stage0/src/explain.rs'), re.M))
+    for n in ('proof.toml', 'kverify.toml'):
+        for r in load(n)['rule']:
+            if r.get('code') and r['code'] not in all_codes:
+                bad.append(f'{n} {r["id"]}: code {r["code"]} not in explain.rs')
+            if not (isf(r['file']) and r['sym'] in rd(r['file'])):
+                bad.append(f'{n} {r["id"]}: {r["sym"]!r} not in {r["file"]}')
+    canon = load('canon.toml')
+    ids = [r['id'] for n in ('proof.toml', 'kverify.toml') for r in load(n)['rule']] + [r['id'] for r in canon['rule']]
+    if len(ids) != len(set(ids)):
+        bad.append('duplicate rule id')
+    # kverify の部品 (測定だけの memstats 以外) が、検算器の表に 1 つ以上ある
+    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/mod.rs'))) - {'memstats'}
+    used = {os.path.basename(r['file'])[:-3] for r in load('kverify.toml')['rule']}
+    if not mods <= used:
+        bad.append(f'kverify modules without a rule: {sorted(mods - used)}')
+    seen = list(canon['excluded'])
+    for r in canon['rule']:
+        seen += r['codes']
+        if r.get('retired'):
+            continue
+        for f in r['files']:
+            if not isf(f):
+                bad.append(f'canon.toml {r["id"]}: no file {f}')
+        for c in r['codes']:
+            if not any(c in rd(f) for f in r['files'] if isf(f)):
+                bad.append(f'canon.toml {r["id"]}: {c} not in its files')
+    want = {c for c in all_codes if c.startswith('E00')}
+    if sorted(seen) != sorted(want):
+        bad.append(f'canon.toml codes differ from explain.rs E00xx: only table={sorted(set(seen) - want)} only explain={sorted(want - set(seen))} (or a code is listed twice)')
+    ef = load('effects.toml')
+    leaves = sorted(m.group(1) for m in re.finditer(r'row!\("([a-z.]+)", \w+, Leaf, ', eff))
+    if ef['version'] != ver:
+        bad.append(f'effects.toml version {ef["version"]} != EFFECT_TABLE_VERSION {ver}')
+    if sorted(ef['leaves']) != leaves:
+        bad.append(f'effects.toml leaves differ from effects.rs: {sorted(set(ef["leaves"]) ^ set(leaves))}')
+    if load('axioms.toml')['status'] != '未整備' and not load('axioms.toml').get('axiom'):
+        bad.append('axioms.toml: status 整備 without axiom rows')
+    return bad
+
+
+_p = rules_problems()
+step('rules: spec/rules/ tables match explain.rs codes, kverify checks, effect table', not _p, '\n'.join(_p))
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')
