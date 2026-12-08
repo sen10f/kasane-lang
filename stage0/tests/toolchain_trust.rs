@@ -92,7 +92,7 @@ fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() 
         let tr = trust(&t, "release");
         assert!(tr.starts_with("trusted = true\n"), "{tr}");
         // R6: G14 の表の版と hash (io.console.out だけの hello の表)。キャッシュを再利用した回も同じ値。
-        assert!(tr.contains("confine = \"sha256:") && tr.contains("confine_abi = 4\n") && tr.contains("confine_version = 1\n"), "{tr}");
+        assert!(tr.contains("confine = \"sha256:") && tr.contains("confine_abi = 4\n") && tr.contains("confine_version = 2\n"), "{tr}");
         assert_eq!(tr, trust(&t, "release"));
         assert!(!text(&o.stdout).contains("untrusted output"), "{}", text(&o.stdout));
         // `.ksn-artifact` は今までどおり。

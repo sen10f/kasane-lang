@@ -308,7 +308,10 @@ char **ksn_rt_argv = 0;
 #define g_argc ksn_rt_argc
 #define g_argv ksn_rt_argv
 
-i64 ksn_rt_sys_arg_count(void) { return g_argc > 0 ? (i64)(g_argc - 1) : 0; }
+/* R7: env.args の葉が無いとき `ksn_rt_confine` が立てる (引数を見せない)。 */
+int ksn_rt_confine_noargs = 0;
+
+i64 ksn_rt_sys_arg_count(void) { return g_argc > 0 && !ksn_rt_confine_noargs ? (i64)(g_argc - 1) : 0; }
 
 /* `std.env.arg(i)`: 範囲内なら NUL 終端の文字列 (長さは *len)、範囲外なら 0。 */
 i64 ksn_rt_sys_arg(i64 i, i64 *len) {
@@ -711,3 +714,271 @@ void ksn_rt_diag_panic_index(unsigned long long len, unsigned long long ix) {
     snprintf(m, sizeof m, "panic: index out of bounds: the len is %llu but the index is %llu", len, ix);
     ksn_rt_diag_panic(m);
 }
+
+#if defined(__linux__) && !defined(__wasm__)
+/* ---- R7: G14 の強制 (docs/plan/実装計画.d/stage2-steps.md R7、設計_信頼の変換.md 2.14) ----
+ * `ksn build` が足す定数 `ksn_rt_confine_tab` (stage0/src/confine.rs の `render` の文面そのもの) を、`.preinit_array` で main より前に読んで掛ける。
+ * 順: ABI の確かめ → argv・environ の消去 → fd 0・1 を /dev/null → io.fs.write の根を作る → no_new_privs → Landlock → seccomp。
+ * 掛けられなければ 101 で止める (黙って弱くしない)。実行時に外す口は無い。表が無い (confine を足さない道: ksn kir --native など) ときは何もしない。 */
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+extern const char ksn_rt_confine_tab[] __attribute__((weak));
+#ifndef SYS_io_uring_setup
+#define SYS_io_uring_setup 425
+#endif
+
+typedef struct { uint64_t fs, net; } ksn_ll_attr;
+typedef struct { uint64_t access; int32_t fd; } __attribute__((packed)) ksn_ll_beneath;
+typedef struct { uint64_t access, port; } ksn_ll_port;
+typedef struct { uint16_t code; uint8_t jt, jf; uint32_t k; } ksn_bpf_insn;
+typedef struct { uint16_t len; ksn_bpf_insn *filter; } ksn_bpf_prog;
+
+#ifndef O_PATH
+#define O_PATH 010000000
+#endif
+#define KSN_LL_X (1ull << 0)
+#define KSN_LL_WF (1ull << 1)
+#define KSN_LL_RF (1ull << 2)
+#define KSN_LL_RD (1ull << 3)
+#define KSN_LL_TR (1ull << 14)
+#define KSN_LL_ALL_FS ((1ull << 15) - 1)
+#define KSN_LL_FILE (KSN_LL_X | KSN_LL_WF | KSN_LL_RF | KSN_LL_TR)
+
+static void ksn_confine_fail(const char *what, int err) {
+    char m[512];
+    if (err) {
+        snprintf(m, sizeof m, "panic: cannot confine this program (G14): %s: %s", what, strerror(err));
+    } else {
+        snprintf(m, sizeof m, "panic: cannot confine this program (G14): %s", what);
+    }
+    ksn_rt_diag_panic(m);
+}
+
+/* `p` から始まる 1 行 (改行まで) の長さを `*n` に、次の行の頭を `*next` に入れる。 */
+static const char *ksn_confine_line(const char *p, size_t *n, const char **next) {
+    const char *e = strchr(p, '\n');
+    *n = e ? (size_t)(e - p) : strlen(p);
+    *next = e ? e + 1 : p + *n;
+    return p;
+}
+
+static int ksn_confine_is(const char *l, size_t n, const char *key) {
+    size_t k = strlen(key);
+    return n >= k && memcmp(l, key, k) == 0 && (n == k || l[k] == ' ');
+}
+
+/* `l` (長さ n) の `skip` バイトの後ろを NUL 終端の写しにして `b` に入れる。 */
+static void ksn_confine_tail(char *b, size_t cap, const char *l, size_t n, size_t skip) {
+    if (n - skip >= cap) ksn_confine_fail("a path in the table is too long", 0);
+    memcpy(b, l + skip, n - skip);
+    b[n - skip] = 0;
+}
+
+static void ksn_confine_mkdirs(char *b) {
+    size_t n = strlen(b);
+    for (size_t i = 1; i <= n; i++) {
+        if (b[i] == '/' || b[i] == 0) {
+            char c = b[i];
+            b[i] = 0;
+            if (mkdir(b, 0777) != 0 && errno != EEXIST) ksn_confine_fail(b, errno);
+            b[i] = c;
+        }
+    }
+}
+
+static uint64_t ksn_confine_rights(const char *r, size_t n) {
+    uint64_t a = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (r[i] == 'r') a |= KSN_LL_RF | KSN_LL_RD;
+        /* 書き: 書き込み・切り詰め・REFER (13)・消す (4,5)・作る (6-12)。根の Dir を O_RDONLY で開く実行時 (sysrt.c) のため READ_DIR も要る。 */
+        if (r[i] == 'w') a |= KSN_LL_RD | KSN_LL_WF | KSN_LL_TR | (1ull << 13) | (0x7full << 4) | (0x7full << 6);
+        if (r[i] == 'x') a |= KSN_LL_X;
+    }
+    return a;
+}
+
+/* `net <connect|listen> <any|ports ...>` の行を分ける。`*rest` は `any` か `ports ...`。 */
+static void ksn_confine_net(const char *l, size_t n, int *is_connect, const char **rest) {
+    *is_connect = n > 4 && l[4] == 'c';
+    *rest = l + (*is_connect ? 12 : 11);
+    if (*rest > l + n) *rest = l + n;
+}
+
+/* `ports` の文面 (`80,443,1000-2000`) の各ポートに rule を足す。 */
+static void ksn_confine_ports(int rs, uint64_t access, const char *s, size_t n) {
+    char b[4096];
+    ksn_confine_tail(b, sizeof b, s, n, 0);
+    for (char *p = b; *p;) {
+        char *e;
+        long lo = strtol(p, &e, 10), hi = lo;
+        if (e == p) break;
+        if (*e == '-') hi = strtol(e + 1, &e, 10);
+        for (long q = lo; q <= hi; q++) {
+            ksn_ll_port r = {access, (uint64_t)q};
+            if (syscall(445, rs, 2, &r, 0) != 0) ksn_confine_fail("landlock_add_rule (port)", errno);
+        }
+        p = *e == ',' ? e + 1 : e;
+    }
+}
+
+/* 名前の番号。表に無い名前は掛けないより止める (黙って弱くしない)。 */
+static long ksn_confine_nr(const char *n, size_t len) {
+#define KSN_NR(x) if (strlen(#x) == len && memcmp(n, #x, len) == 0) return SYS_##x;
+    KSN_NR(ptrace) KSN_NR(process_vm_readv) KSN_NR(process_vm_writev) KSN_NR(io_uring_setup) KSN_NR(bpf) KSN_NR(mount)
+    KSN_NR(unshare) KSN_NR(setns) KSN_NR(kexec_load) KSN_NR(kexec_file_load) KSN_NR(init_module) KSN_NR(finit_module)
+    KSN_NR(perf_event_open) KSN_NR(execve) KSN_NR(execveat) KSN_NR(socket)
+#undef KSN_NR
+    return -1;
+}
+
+/* `.preinit_array` の時点では libc の `environ` がまだ空なので、環境は引数の `envp` から読む・消す (envp の配列は後で `environ` になる)。 */
+static void ksn_rt_confine(int argc, char **argv, char **envp) {
+    const char *tab = ksn_rt_confine_tab;
+    if (!tab) return;
+    long want = 99;
+    int clear_args = 0, clear_env = 0, nul_in = 0, nul_out = 0;
+    size_t n;
+    const char *next;
+    for (const char *p = tab; *p; p = next) {
+        const char *l = ksn_confine_line(p, &n, &next);
+        if (ksn_confine_is(l, n, "confine")) {
+            const char *a = strstr(l, " abi ");
+            if (a && a < l + n) want = strtol(a + 5, 0, 10);
+        }
+        clear_args |= ksn_confine_is(l, n, "clear-args");
+        clear_env |= ksn_confine_is(l, n, "clear-env");
+        nul_in |= ksn_confine_is(l, n, "null-stdin");
+        nul_out |= ksn_confine_is(l, n, "null-stdout");
+    }
+    /* 1. ABI。下限に足りなければ 101。 */
+    long abi = syscall(444, 0, 0, 1);
+#ifdef KSN_TEST_HOOKS
+    /* 試験専用 (test-hooks の機能のビルドだけ): ABI を偽って「足りないカーネル」を再現する。リリースのビルドには無い。 */
+    for (char **e = envp; e && *e; e++) {
+        if (strncmp(*e, "KSN_TEST_FAKE_LANDLOCK_ABI=", 27) == 0) abi = strtol(*e + 27, 0, 10);
+    }
+#endif
+    if (abi < want) {
+        char m[160];
+        snprintf(m, sizeof m, "the kernel's Landlock ABI is %ld but %ld is required (Linux 6.7 or later)", abi < 0 ? 0L : abi, want);
+        ksn_confine_fail(m, 0);
+    }
+    /* 2. argv・environ の消去 (/proc/self/cmdline・environ にも残さない)。 */
+    if (clear_args) {
+        ksn_rt_confine_noargs = 1;
+        for (int i = 1; i < argc; i++) memset(argv[i], 0, strlen(argv[i]));
+    }
+    if (clear_env) {
+        /* 基本の組と範囲の env.vars (`keep-env =名前` / `*前置き`) だけを前に詰めて残し、ほかは字面ごと消す。 */
+        char **w = envp;
+        for (char **e = envp; e && *e; e++) {
+            const char *eq = strchr(*e, '=');
+            size_t kl = eq ? (size_t)(eq - *e) : strlen(*e);
+            int keep = 0;
+            for (const char *p = tab; *p && !keep; p = next) {
+                const char *l = ksn_confine_line(p, &n, &next);
+                if (!ksn_confine_is(l, n, "keep-env") || n < 11) continue;
+                size_t pl = n - 10;
+                keep = l[9] == '=' ? (pl == kl && strncmp(*e, l + 10, kl) == 0) : (pl <= kl && strncmp(*e, l + 10, pl) == 0);
+            }
+            if (keep) *w++ = *e;
+            else memset(*e, 0, strlen(*e));
+        }
+        if (envp) *w = 0;
+    }
+    /* 3. fd 0・1 を /dev/null へ。 */
+    for (int fd = 0; fd < 2; fd++) {
+        if (!(fd ? nul_out : nul_in)) continue;
+        int z = open("/dev/null", fd ? O_WRONLY : O_RDONLY);
+        if (z < 0 || dup2(z, fd) < 0) ksn_confine_fail("/dev/null", errno);
+        if (z != fd) close(z);
+    }
+    /* 4. io.fs.write の根を作る。 */
+    char path[4096];
+    for (const char *p = tab; *p; p = next) {
+        const char *l = ksn_confine_line(p, &n, &next);
+        if (ksn_confine_is(l, n, "mkdir") && n > 6) {
+            ksn_confine_tail(path, sizeof path, l, n, 6);
+            ksn_confine_mkdirs(path);
+        }
+    }
+    /* 5. no_new_privs。 */
+    if (prctl(38, 1, 0, 0, 0) != 0) ksn_confine_fail("no_new_privs", errno);
+    /* 6. Landlock。網は `any` でない側だけ扱い (規則に無いポートが拒まれる)、`any` は扱わない。 */
+    ksn_ll_attr at = {KSN_LL_ALL_FS, 0};
+    for (const char *p = tab; *p; p = next) {
+        const char *l = ksn_confine_line(p, &n, &next);
+        if (ksn_confine_is(l, n, "net")) {
+            int is_connect;
+            const char *rest;
+            ksn_confine_net(l, n, &is_connect, &rest);
+            if (!(rest + 3 <= l + n && memcmp(rest, "any", 3) == 0)) at.net |= is_connect ? 2 : 1;
+        }
+    }
+    int rs = (int)syscall(444, &at, sizeof at, 0);
+    if (rs < 0) ksn_confine_fail("landlock_create_ruleset", errno);
+    for (const char *p = tab; *p; p = next) {
+        const char *l = ksn_confine_line(p, &n, &next);
+        if (ksn_confine_is(l, n, "fs") && n > 5) {
+            const char *sp = memchr(l + 3, ' ', n - 3);
+            if (!sp) continue;
+            ksn_confine_tail(path, sizeof path, l, n, (size_t)(sp + 1 - l));
+            /* 起動時に無い根には規則を置かない (決定 49)。 */
+            int fd = open(path, O_PATH | O_CLOEXEC);
+            if (fd < 0) continue;
+            struct stat st;
+            uint64_t acc = ksn_confine_rights(l + 3, (size_t)(sp - (l + 3)));
+            if (fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode)) acc &= KSN_LL_FILE;
+            ksn_ll_beneath r = {acc, fd};
+            if (acc && syscall(445, rs, 1, &r, 0) != 0) ksn_confine_fail(path, errno);
+            close(fd);
+        } else if (ksn_confine_is(l, n, "net")) {
+            int is_connect;
+            const char *rest;
+            ksn_confine_net(l, n, &is_connect, &rest);
+            if (rest + 6 <= l + n && memcmp(rest, "ports ", 6) == 0) ksn_confine_ports(rs, is_connect ? 2 : 1, rest + 6, (size_t)(l + n - (rest + 6)));
+        }
+    }
+    if (syscall(446, rs, 0) != 0) ksn_confine_fail("landlock_restrict_self", errno);
+    close(rs);
+    /* 7. seccomp (拒否表)。 */
+    ksn_bpf_insn f[96];
+    int k = 0, nd = 0;
+    long nrs[64];
+    for (const char *p = tab; *p; p = next) {
+        const char *l = ksn_confine_line(p, &n, &next);
+        if (ksn_confine_is(l, n, "deny") && n > 5) {
+            long nr = ksn_confine_nr(l + 5, n - 5);
+            if (nr < 0 || nd >= 64) ksn_confine_fail("a system call in the deny table is unknown to this runtime", 0);
+            nrs[nd++] = nr;
+        }
+    }
+#if defined(__x86_64__)
+    uint32_t arch = 0xC000003E;
+#elif defined(__aarch64__)
+    uint32_t arch = 0xC00000B7;
+#else
+#error "ksn_rt_confine: unsupported architecture"
+#endif
+    f[k++] = (ksn_bpf_insn){0x20, 0, 0, 4};
+    f[k++] = (ksn_bpf_insn){0x15, 1, 0, arch};
+    f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x80000000u};
+    f[k++] = (ksn_bpf_insn){0x20, 0, 0, 0};
+#if defined(__x86_64__)
+    /* x32 の番号 (0x40000000 以上) は拒否表をすり抜けるので殺す。 */
+    f[k++] = (ksn_bpf_insn){0x45, 0, 1, 0x40000000u};
+    f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x80000000u};
+#endif
+    for (int i = 0; i < nd; i++) f[k++] = (ksn_bpf_insn){0x15, (uint8_t)(nd - i), 0, (uint32_t)nrs[i]};
+    f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x7fff0000u};
+    f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x00050000u | EPERM};
+    ksn_bpf_prog prog = {(uint16_t)k, f};
+    if (prctl(22, 2, &prog) != 0) ksn_confine_fail("seccomp", errno);
+}
+__attribute__((section(".preinit_array"), used)) static void (*ksn_rt_confine_p)(int, char **, char **) = ksn_rt_confine;
+#endif

@@ -91,6 +91,11 @@ fn same_on_aarch64(dir: &Path, what: &str) {
         .stdin(Stdio::null())
         .output()
         .expect("run aarch64 native under qemu-aarch64");
+    // R7: qemu-user は Landlock の系を転送しないので強制を掛けられず 101 で止まる (本物のカーネルでは掛かる)。ここでは比べられない。
+    if ar.status.code() == Some(101) && text(&ar.stderr).contains("cannot confine this program (G14)") {
+        eprintln!("{}: skip: qemu-user has no Landlock", what);
+        return;
+    }
     assert_eq!(text(&ar.stdout), text(&hr.stdout), "{}: stdout (aarch64 under qemu / x86_64)", what);
     assert_eq!(ar.status.code(), hr.status.code(), "{}: exit code (aarch64 under qemu / x86_64)", what);
 }

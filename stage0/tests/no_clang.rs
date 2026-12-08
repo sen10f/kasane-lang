@@ -85,6 +85,12 @@ fn aarch64_build_is_native_without_clang() {
     assert_eq!(b.status.code(), Some(0), "{}{}", out, text(&b.stderr));
     let native = exe_line(&out, &t.0);
     let r = Command::new("qemu-aarch64").arg("-L").arg(&sysroot).arg(&native).output().unwrap();
+    // R7: qemu-user は Landlock の系を転送しないので強制を掛けられず 101 で止まる (本物のカーネルでは掛かる)。
+    if r.status.code() == Some(101) && text(&r.stderr).contains("cannot confine this program (G14)") {
+        eprintln!("skip: qemu-user has no Landlock");
+        let _ = fs::remove_dir_all(cache.parent().unwrap());
+        return;
+    }
     assert_eq!(text(&r.stdout), "no clang ok\n", "{}", text(&r.stderr));
     assert_eq!(r.status.code(), Some(0));
     let _ = fs::remove_dir_all(cache.parent().unwrap());
