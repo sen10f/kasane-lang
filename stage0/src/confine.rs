@@ -17,9 +17,9 @@ pub const CONFINE_VERSION: u32 = 2;
 /// 要る Landlock の ABI の下限 (TCP のポートを絞れる ABI 4)。
 pub const CONFINE_ABI: u32 = 4;
 
-/// 常に拒む (信頼の変換 2.14)。
+/// 常に拒む (信頼の変換 2.14)。pidfd_getfd は ptrace と同じ検査で他プロセスの fd を複製できるので拒む (pidfd_open は fd を得るだけで単独では害が無いので残す)。
 pub const ALWAYS_DENY: &[&str] = &[
-    "ptrace", "process_vm_readv", "process_vm_writev", "io_uring_setup", "bpf", "mount", "unshare", "setns",
+    "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd", "io_uring_setup", "bpf", "mount", "unshare", "setns",
     "kexec_load", "kexec_file_load", "init_module", "finit_module", "perf_event_open",
 ];
 
@@ -305,6 +305,7 @@ mod tests {
         for d in ALWAYS_DENY.iter().chain(&["execve", "execveat", "socket"]) {
             assert!(p.deny.contains(d), "{d}");
         }
+        assert!(p.deny.contains(&"pidfd_getfd") && !p.deny.contains(&"pidfd_open"));
         assert_eq!(p.connect, Net::Ports(vec![]));
         assert!(p.clear_args && p.clear_env && p.null_stdin && p.null_stdout);
         assert_eq!(fs_of(&p, "/"), None);

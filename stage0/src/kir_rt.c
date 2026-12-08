@@ -779,13 +779,18 @@ static void ksn_confine_tail(char *b, size_t cap, const char *l, size_t n, size_
     b[n - skip] = 0;
 }
 
+/* 作れない根は止めずに続ける (決定 49: 規則を置かなければ Landlock の下でその根には触れず fail-closed のまま)。 */
 static void ksn_confine_mkdirs(char *b) {
     size_t n = strlen(b);
     for (size_t i = 1; i <= n; i++) {
         if (b[i] == '/' || b[i] == 0) {
             char c = b[i];
             b[i] = 0;
-            if (mkdir(b, 0777) != 0 && errno != EEXIST) ksn_confine_fail(b, errno);
+            if (mkdir(b, 0777) != 0 && errno != EEXIST) {
+                fprintf(stderr, "ksn: cannot create the io.fs.write root %s (%s); it stays inaccessible. Add a writable path to [scope] \"io.fs.write\".\n", b, strerror(errno));
+                b[i] = c;
+                return;
+            }
             b[i] = c;
         }
     }
@@ -827,9 +832,12 @@ static void ksn_confine_ports(int rs, uint64_t access, const char *s, size_t n) 
 }
 
 /* 名前の番号。表に無い名前は掛けないより止める (黙って弱くしない)。 */
+#ifndef SYS_pidfd_getfd
+#define SYS_pidfd_getfd 438
+#endif
 static long ksn_confine_nr(const char *n, size_t len) {
 #define KSN_NR(x) if (strlen(#x) == len && memcmp(n, #x, len) == 0) return SYS_##x;
-    KSN_NR(ptrace) KSN_NR(process_vm_readv) KSN_NR(process_vm_writev) KSN_NR(io_uring_setup) KSN_NR(bpf) KSN_NR(mount)
+    KSN_NR(ptrace) KSN_NR(process_vm_readv) KSN_NR(process_vm_writev) KSN_NR(pidfd_getfd) KSN_NR(io_uring_setup) KSN_NR(bpf) KSN_NR(mount)
     KSN_NR(unshare) KSN_NR(setns) KSN_NR(kexec_load) KSN_NR(kexec_file_load) KSN_NR(init_module) KSN_NR(finit_module)
     KSN_NR(perf_event_open) KSN_NR(execve) KSN_NR(execveat) KSN_NR(socket)
 #undef KSN_NR
