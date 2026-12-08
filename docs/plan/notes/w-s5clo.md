@@ -19,15 +19,19 @@
 - `pack(f)` (`pack_closure`): 環境をヒープへ確保して取り込み (スカラー・`&str`/スライスの {ptr,len}・`move` した Vec/String のヘッダ 3 語。元のヘッダは null にして取り込み側の解放を止める) を移し、環境から読んで本体を呼ぶ橋 `<鍵>$pk` を作る。本体と橋の効果は関数値の署名にそろえる。確保の失敗は `Err` を返せるが、いまの KIR は `Box.new` と同じく失敗を起こさない (`Ok` だけ)。
 - **環境は解放しない** (shortcut)。型を消した関数値は検査器上 `Copy` (`fn(..)` は常に Copy) で、`t.pair[T: Copy]` のような複製を下ろしの側で数えられない。解放を足すと二重解放になりうるため、メモリを返さない (リークする) 代わりに安全な側へ倒した。環境の寿命を持つなら、型を消した関数値のうち環境を持つものを `Copy` にしない (検査器の規則) か、環境に参照数を持たせる必要がある。ASan の漏れ検査には引っかかる。
 
-## 通した試験
+## 通した試験・退避の件数
 
-- check_borrow (`closure_capturing_a_reference_cannot_be_stored_or_returned`)。KIR・effects は未着手のため他は触っていない。
+- 退避の件数 (`tests/engine_compare.py`、dev-fast ではなく release の ksn): skip 2 → 1、理由 2 種 → 1 種 (`t.pair(f)` が下りた。残りは `t.fill` の const パラメータ)。不一致 0。`tests/vm_fallback_floor.json` を `skip: 1` に下げた。
+- `--tier fast` の前回の失敗 16 本のうち、E4040・E3060 の総称経由の規則が標準ライブラリの関数 (`std.thread.spawn` の `SpawnError<F>` など) に誤って当たったものを直し (threads・chan_bounded・rt_*・spawn_send・kir_native_*・net_async_mt・wasm_spa は通った)、`vm_lower_closures`・`check_borrow` (新規 `closure_with_env_becoming_a_value_needs_pack` を含む)・`vm_lower_static`・`d3_table` を通した。`user_drop` の `escape_ret` は E4040 で拒まれる形に試験を直した。
+- 通っていない・取り込み側が見るもの: (1) `ui_parity` ほか lock を持つパッケージ: 標準ライブラリに `spec/stdlib/alloc/closure.sig` を足したので stdlib の hash が変わり、`kasane.lock` が E9048 になる。リポジトリの lock は書き換えていない (指示)。取り込み側で `ksn lock --upgrade` (ui・selfhost・examples/ui_demo など) が要る。(2) `net_more` の `net_scope_with_only_cidrs_refuses_names` は UDP の bind がこの環境で `os` エラーになる環境依存 (変更と無関係)。(3) `spec/tools/check_all.py` の guidance は E4037 の `ksn fix` の主張で失敗 (この変更と無関係の既存の失敗)。
 
-## 残り
+## 残り (この枝でやっていない)
 
-- 案 A (または別案) の決定 → effects・型付けの `pack` と暗黙の変換の拒否 (診断の符号と `explain.rs`)、KIR の閉包値、試験の書き換え、退避の件数の更新、各文書 (日英・`spec/language.md` の閉包の節)・CHANGELOG・設計書。
-
-- 副作用: `linear_ok/flow_default_ok.ksn` の `t.closure_after` は `capture [&x]` の閉包を `t.pair` に通していたので `capture [move x]` に書き換えた (決定どおり)。check_borrow は 124 件通る。`--tier fast` ・閉包系の他の試験 (vm_lower_closures・engine_compare など) は未実行。
+- 環境の解放 (上の shortcut)。型を消した関数値 (`fn(..)`) の `Copy` を、環境を持つものについて外すか、環境に参照数を持たせる。ASan の漏れ検査は未実施 (環境は漏れる)。
+- `ksn fix` による pack の自動挿入 (戻り値の `Result` 化と呼び出し側の `?`)。E4040 の文面が直し方を示す。
+- 全プログラムで型を消した関数値を組にする (FFI のコールバック `fn#` を C へ渡す形を分けてから)。いまは pack を使うプログラムだけ。
+- pack できる取り込みの型の拡張 (集成体・入れ子の閉包・ガード)。いまはスカラー・`&str`・`move` した `Vec` / `String`。ほかは下ろせない理由を出して木走査へ退避。
+- 上の「各文書に書く文面」の取り込み、CHANGELOG・設計書。
 
 ## 各文書に書く文面 (取り込み側が写す)
 
