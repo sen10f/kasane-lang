@@ -186,8 +186,10 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
         deny,
         clear_args: !has("env.args"),
         clear_env: !has("env.vars"),
+        // 基本の組は子へ渡すためだけに残す (process.spawn が無ければ HOME・PATH も見せない)。
         keep_env: BASE_ENV
             .iter()
+            .filter(|_| has("process.spawn"))
             .map(|n| format!("={}", n))
             .chain(sc.get("env.vars").into_iter().flatten().map(|i| match i {
                 Item::Lit(s) => format!("={}", s),
@@ -285,6 +287,8 @@ mod tests {
             assert!(p.keep_env.iter().any(|e| e == k), "{k}");
         }
         assert!(render(&p).contains("keep-env *MYAPP_\n"));
+        let q = mk(&[], "[scope]\n\"env.vars\" = [\"HOME\"]\n");
+        assert_eq!(q.keep_env, vec!["=HOME".to_string()], "process.spawn が無ければ基本の組は残さない");
     }
 
     #[test]

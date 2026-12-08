@@ -50,6 +50,7 @@ int open_in(void) {{ return opn("{ok}"); }}
 int connect_ok(void) {{ return conn({po}); }}
 int connect_bad(void) {{ return conn({pb}); }}
 int env_probe(void) {{ return getenv("CONFINE_PROBE") ? 1 : 0; }}
+int base_env_probe(void) {{ return (getenv("HOME") || getenv("PATH")) ? 1 : 0; }}
 int do_socket(void) {{ int s = socket(AF_INET, SOCK_STREAM, 0); if (s < 0) return errno; close(s); return 0; }}
 int do_exec(void) {{
     char *argv[] = {{"/bin/true", 0}};
@@ -128,7 +129,7 @@ fn full_authority_extern_cannot_leave_its_scope() {
 /// 葉を 1 つも持たない (`uses []`) extern は、open・socket・execve のどれも拒まれ、環境変数 (env.vars なし) も見えない。
 #[test]
 fn extern_without_leaves_gets_nothing() {
-    let calls = [("open_out", EACCES), ("do_socket", EPERM), ("do_exec", EPERM), ("env_probe", 0)];
+    let calls = [("open_out", EACCES), ("do_socket", EPERM), ("do_exec", EPERM), ("env_probe", 0), ("base_env_probe", 0)];
     let (t, p) = build_pkg("confine_bare", "", "", "", &calls, 1, 2);
     let o = run_exe(&p, &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));

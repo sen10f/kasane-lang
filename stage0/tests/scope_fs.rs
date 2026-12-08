@@ -97,7 +97,7 @@ fn t.write(label: &str, path: &str, append: bool) -> () uses [alloc, io.console.
 end t.write
 "#;
 
-/// 範囲: 読みは `./data` と `./out`、書きは `./out` と `./w`。`./out` は起動時に無い。
+/// 範囲: 読みは `./data` と `./out`、書きは `./out` と `./w`。`./out` は起動時に在る (どちらの実行系も根を先に用意する)。
 const MAIN: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read, io.fs.write] panics never
     t.read("read in", "data/a.txt")
     t.read("read nested", "./data/sub/../a.txt")
@@ -203,6 +203,8 @@ fn pkg(name: &str, scope: &str, main: &str) -> Pkg {
     fs::write(d.join("secret.txt"), "secret").unwrap();
     fs::create_dir_all(d.join("data").join("sub")).unwrap();
     fs::create_dir_all(d.join("w")).unwrap();
+    // 仕様: io.fs.write の根は起動時に在る (ネイティブは Landlock のため起動前に作る)。VM も同じ状態から始めて、根そのものの create_dir は両方で AlreadyExists (os)。
+    fs::create_dir_all(d.join("out")).unwrap();
     fs::write(d.join("data").join("a.txt"), "hello").unwrap();
     #[cfg(unix)]
     {
@@ -244,8 +246,7 @@ fn native_run(p: &Pkg, bin: &Path) -> String {
     c.current_dir(&p.0);
     let o = bounded(c);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    // R7: 強制ありのネイティブは起動前に io.fs.write の根を作る (Landlock は後から作れない)。根そのものの create_dir は AlreadyExists (os) になる。
-    text(&o.stdout).replace("create root: os\n", "create root: ok\n").replace("mkdir root: os\n", "mkdir root: ok\n")
+    text(&o.stdout)
 }
 
 fn check_scoped(p: &Pkg, out: &str) {
@@ -266,7 +267,7 @@ fn check_scoped(p: &Pkg, out: &str) {
         "create read root: denied",
         "create symlink out: os",
         "append symlink out: os",
-        "create root: ok",
+        "create root: os",
         "create in: ok",
         "append in: ok",
         "create_dir_all: ok",
@@ -294,7 +295,7 @@ fn check_scoped(p: &Pkg, out: &str) {
 }
 
 /// 範囲の外の open・create・remove・rename が同じ Err (PermissionDenied)、`..` と木の外への symlink での脱出が Err、
-/// 起動時に無い `./out` を後から作って書けることを、VM と LLVM の debug のネイティブで確かめる。
+/// 起動時の `./out` の下へ書けることを、VM と LLVM の debug のネイティブで確かめる。
 #[test]
 fn fs_scope_confines_reads_and_writes_in_vm_and_native() {
     if !cfg!(target_os = "linux") {
@@ -371,7 +372,7 @@ fn fs_scope_stat_uses_path_open_and_dots_are_names() {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let want = "exists fifo: true\nmetadata fifo: ok\nexists noread: true\nmetadata noread: ok\nexists link in: true\nexists link out: false\nmkdir root: ok\nmkdir dots: ok\nmkdir under dots: ok\n";
+    let want = "exists fifo: true\nmetadata fifo: ok\nexists noread: true\nmetadata noread: ok\nexists link in: true\nexists link out: false\nmkdir root: os\nmkdir dots: ok\nmkdir under dots: ok\n";
     for (name, native) in [("statvm", false), ("statnative", true)] {
         let p = pkg(name, SCOPE, STAT_MAIN);
         // ksn build はパッケージの木のファイルを開くので、FIFO はビルドの後に作る。

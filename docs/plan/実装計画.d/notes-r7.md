@@ -36,3 +36,8 @@
 - 実行時に clang で kir_rt.c をコンパイルする退避の道 (ビットコードが無いとき) は test-hooks の定義を渡さない。
 - UDP と UNIX ソケットの宛先は Landlock の網の規則の外 (ABI 4 は TCP だけ)。
 - 承認が要る lock の変更は無い (`ksn lock --accept` は当てていない)。
+
+## 指摘の反映 (R7 レビュー)
+
+- keep-env: 基本の組 (PATH・HOME・LANG・LC_ALL・LC_CTYPE・TZ・TMPDIR・TERM) は process.spawn がある時だけ残す。env.vars が無く process.spawn も無い全権の extern からは HOME・PATH も getenv で見えない。試験 extern_without_leaves_gets_nothing に base_env_probe を足した。
+- io.fs.write の根: ネイティブは Landlock のため起動前に根を作る。VM との不一致を出力の文字列置換で消さず、「根は起動時に在る」を仕様として試験の準備 (pkg()) で VM 側にも根を作り、根そのものの create_dir は両実行系で AlreadyExists (os) と固定した。置換は削除。
