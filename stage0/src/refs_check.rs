@@ -372,7 +372,7 @@ impl<'a> Scan<'a> {
         let mut tainted: HashSet<String> = HashSet::new();
         let mut i = 0;
         // クロージャ式 = `fn ( .. ) -> T capture [ .. ]`。`capture` を持たない `fn(..)` は型
-        let mut lits: Vec<(usize, bool)> = Vec::new();
+        let mut lits: Vec<(usize, bool, usize)> = Vec::new();
         while i < n {
             if self.toks[i].kind == "kw" && self.toks[i].text == "fn" && i + 1 < n && is_op(&self.toks[i + 1], "(") {
                 let mut j = skip_group(&self.toks, i + 1);
@@ -395,14 +395,20 @@ impl<'a> Scan<'a> {
                 if j + 1 < n && self.toks[j].text == "capture" && is_op(&self.toks[j + 1], "[") {
                     let close = skip_group(&self.toks, j + 1);
                     let by_ref = self.toks[j + 1..close].iter().any(|t| is_op(t, "&") || is_op(t, "&&"));
-                    lits.push((i, by_ref));
+                    let body_end = if close < n && is_op(&self.toks[close], "{") { skip_group(&self.toks, close) } else { close };
+                    lits.push((i, by_ref, body_end));
                 }
             }
             i += 1;
         }
-        for (start, by_ref) in lits {
+        for (start, by_ref, body_end) in lits {
             if !by_ref {
                 continue;
+            }
+            // 関数から返す形: `return fn ..` と、関数の本体の最後の式 (閉じた後に `end`)。
+            let tail = body_end + 1 < n && self.toks[body_end].kind == "nl" && self.toks[body_end + 1].kind == "kw" && self.toks[body_end + 1].text == "end";
+            if tail || (start > 0 && self.toks[start - 1].kind == "kw" && self.toks[start - 1].text == "return") {
+                self.hit("closure", start, closure_ret_msg());
             }
             // 直前の語で使われ方を決める
             let prev = if start > 0 { Some(start - 1) } else { None };
@@ -563,6 +569,10 @@ impl<'a> Scan<'a> {
         }
         false
     }
+}
+
+fn closure_ret_msg() -> String {
+    "a closure that captures a reference (`capture [&x]` / `[&mut x]`) cannot be returned from a function (references are second-class values); capture by `move` an owned value instead".to_string()
 }
 
 fn closure_msg() -> String {

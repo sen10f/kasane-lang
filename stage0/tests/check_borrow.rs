@@ -717,6 +717,27 @@ fn array_and_slice_elements_cannot_be_references() {
 }
 
 #[test]
+fn closure_capturing_a_reference_cannot_be_stored_or_returned() {
+    // 参照を取り込む閉包は参照と同じ二級の値 (E3060): 渡してその場で呼ぶのはよいが、欄・容れ物に入れる・関数から返すのは拒む。
+    let main = "fn t.main() -> () uses [] panics never\n    let n = 3u32\n    core.mem.drop(t.mk(&n)())\nend t.main\n\n";
+    let cases = [
+        ("clos_ret_param", format!("{}fn t.mk(x: &u32) -> fn() -> u32 uses [] panics never uses [] panics never\n    fn() -> u32 capture [&x] {{\n        *x\n    }}\nend t.mk\n", main)),
+        ("clos_ret_return_kw", format!("{}fn t.mk(x: &u32) -> fn() -> u32 uses [] panics never uses [] panics never\n    return fn() -> u32 capture [&x] {{\n        *x\n    }}\nend t.mk\n", main)),
+        ("clos_in_field", "type t.H\n    f: fn() -> u32 uses [] panics never\nend t.H\n\nfn t.main() -> () uses [] panics never\n    let n = 3u32\n    let h = t.H {\n        f: fn() -> u32 capture [&n] {\n            *n\n        }\n    }\n    core.mem.drop((h.f)())\nend t.main\n".to_string()),
+    ];
+    for (name, src) in &cases {
+        let t = Tmp::new(name, src);
+        let out = text(&run(&["check", "--json"], &t.0).stdout);
+        assert!(codes(&out).iter().any(|c| c == "E3060"), "{}: {}", name, out);
+    }
+    // 渡してその場で呼ぶ・値を取り込む閉包を返すのはよい。
+    let ok = "fn t.apply(f: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    f()\nend t.apply\n\nfn t.owned() -> fn() -> usize uses [] panics never uses [] panics never\n    let s = std.string.String.new()\n    fn() -> usize capture [move s] {\n        s.len()\n    }\nend t.owned\n\nfn t.main() -> () uses [] panics never\n    let n = 3u32\n    core.mem.drop(t.apply(fn() -> u32 capture [&n] {\n        *n\n    }))\n    core.mem.drop(t.owned()())\nend t.main\n";
+    let t = Tmp::new("clos_ok", ok);
+    let out = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(!codes(&out).iter().any(|c| c == "E3060"), "{}", out);
+}
+
+#[test]
 fn nll_mem_replace_with_a_dead_holder_is_accepted() {
     // 旧は `&'static` 欄に局所 `a` の借用を入れる `t.H { r: &a }` を通していたが、これは穴 (`'static` 欄への局所の借用)。
     // s4 は E3030 で拒む (2026-11-20 の切り替え)。
