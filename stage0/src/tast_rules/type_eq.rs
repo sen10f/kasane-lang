@@ -932,6 +932,10 @@ impl<'a> W<'a> {
         if concrete && !ok {
             self.diag("E2023", format!("the {} literal pattern cannot match a value of type `{}` (expected {})", kind, scrut.show(), what), line);
         }
+        if kind == "float" {
+            // 浮動小数のリテラルのパターンは `-0.0` に当たり NaN に当たらない (意味の基準 N4)。比較は ==・total_cmp で書く。
+            self.diag("E2023", "a float literal cannot be a pattern (it matches -0.0 but never NaN); compare with `==` or `a.total_cmp(b)` in an `if`".to_string(), line);
+        }
         if let Some(s) = q.lit.get(1) {
             if let Ty::Prim(w) = base {
                 if w != s && INTS.iter().chain(["f32", "f64"].iter()).any(|x| x == w) {

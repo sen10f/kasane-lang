@@ -874,7 +874,7 @@ impl Program {
             }
             "impl" => {
                 let tgt = match &d.impl_for {
-                    V::L(xs) if matches!(xs.first(), Some(V::S(k)) if k == "named") => text(&xs[1]),
+                    V::L(xs) if matches!(xs.first(), Some(V::S(k)) if k == "named" || k == "prim") => text(&xs[1]),
                     V::L(xs) => text(&xs[0]),
                     other => other.dump(),
                 };

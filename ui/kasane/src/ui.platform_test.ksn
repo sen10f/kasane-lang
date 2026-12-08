@@ -143,7 +143,11 @@ test ui.platform_test.Target.test_translate_pointer_down
     ev.key = 1i32
     let pool = [0u8; 4]
     let got = ui.platform.translate_event(&ev, &pool)
-    core.check.is_true(got is Some(ui.event.Event.PointerDown(10.0f32, 20.0f32, 1u8)))
+    let mut ok = false
+    if let Some(ui.event.Event.PointerDown(x, y, z)) = got {
+        ok = x == 10.0f32 && y == 20.0f32 && z == 1u8
+    }
+    core.check.is_true(ok)
 end ui.platform_test.Target.test_translate_pointer_down
 
 test ui.platform_test.Target.test_translate_pointer_move
@@ -153,7 +157,11 @@ test ui.platform_test.Target.test_translate_pointer_move
     ev.y = 7.0f32
     let pool = [0u8; 4]
     let got = ui.platform.translate_event(&ev, &pool)
-    core.check.is_true(got is Some(ui.event.Event.PointerMove(5.0f32, 7.0f32)))
+    let mut ok = false
+    if let Some(ui.event.Event.PointerMove(x, y)) = got {
+        ok = x == 5.0f32 && y == 7.0f32
+    }
+    core.check.is_true(ok)
 end ui.platform_test.Target.test_translate_pointer_move
 
 test ui.platform_test.Target.test_translate_pointer_up
@@ -164,7 +172,11 @@ test ui.platform_test.Target.test_translate_pointer_up
     ev.key = 1i32
     let pool = [0u8; 4]
     let got = ui.platform.translate_event(&ev, &pool)
-    core.check.is_true(got is Some(ui.event.Event.PointerUp(10.0f32, 20.0f32, 1u8)))
+    let mut ok = false
+    if let Some(ui.event.Event.PointerUp(x, y, z)) = got {
+        ok = x == 10.0f32 && y == 20.0f32 && z == 1u8
+    }
+    core.check.is_true(ok)
 end ui.platform_test.Target.test_translate_pointer_up
 
 test ui.platform_test.Target.test_translate_quit
@@ -182,7 +194,11 @@ test ui.platform_test.Target.test_translate_resize
     ev.h = 100i32
     let pool = [0u8; 4]
     let got = ui.platform.translate_event(&ev, &pool)
-    core.check.is_true(got is Some(ui.event.Event.Resize(200.0f32, 100.0f32)))
+    let mut ok = false
+    if let Some(ui.event.Event.Resize(x, y)) = got {
+        ok = x == 200.0f32 && y == 100.0f32
+    }
+    core.check.is_true(ok)
 end ui.platform_test.Target.test_translate_resize
 
 test ui.platform_test.Target.test_translate_text_input
@@ -217,7 +233,11 @@ test ui.platform_test.Target.test_translate_wheel
     ev.wheel_y = 2.5f32
     let pool = [0u8; 4]
     let got = ui.platform.translate_event(&ev, &pool)
-    core.check.is_true(got is Some(ui.event.Event.Wheel(1.0f32, 2.0f32, 0.5f32, 2.5f32)))
+    let mut ok = false
+    if let Some(ui.event.Event.Wheel(x, y, z, w)) = got {
+        ok = x == 1.0f32 && y == 2.0f32 && z == 0.5f32 && w == 2.5f32
+    }
+    core.check.is_true(ok)
 end ui.platform_test.Target.test_translate_wheel
 
 test ui.platform_test.Target.test_window_open_close_headless

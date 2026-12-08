@@ -1,0 +1,11 @@
+fn t.main() -> () uses [] panics never
+    core.mem.drop(t.pick(1.0f64, 2.0f64))
+end t.main
+
+fn t.pick[T: core.num.Int](a: T, b: T) -> T uses [] panics never
+    if a < b {
+        a
+    } else {
+        b
+    }
+end t.pick

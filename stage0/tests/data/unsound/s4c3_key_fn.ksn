@@ -1,0 +1,9 @@
+fn t.k[T: core.cmp.Ord](a: T) -> T uses [] panics never
+    a
+end t.k
+
+fn t.main() -> () uses [] panics never
+    let _f = t.k(fn(a: u32) -> u32 capture [] {
+        a
+    })
+end t.main

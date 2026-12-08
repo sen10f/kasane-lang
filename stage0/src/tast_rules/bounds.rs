@@ -8,6 +8,10 @@ use crate::program::{Def, Program};
 use crate::tast::*;
 use crate::types::{from_v, param_bound_implies, Ty};
 
+const UNIT_TRAITS: &[&str] = &[
+    "core.fmt.Debug", "core.ops.Clone", "core.ops.Copy", "alloc.alloc.TryClone", "core.cmp.PartialEq", "core.cmp.Eq", "core.cmp.PartialOrd", "core.cmp.Ord", "core.hash.Hash",
+];
+
 struct B<'a> {
     tk: &'a crate::types::TypeCk<'a>,
     p: &'a Program,
@@ -27,6 +31,13 @@ impl<'a> B<'a> {
         self.p.defs[i].derive.iter().any(|x| DERIVE_TRAITS.iter().any(|(k, v)| k == x && *v == tr))
     }
 
+    /// `dyn n` が `tr` を満たすか (n 自身か、n の requires を推移的にたどって tr)。
+    fn dyn_has(&self, n: &str, tr: &str, depth: usize) -> bool {
+        let Some(&i) = resolve_trait_fqn(self.p, n).as_ref().and_then(|f| self.p.types.get(f)) else { return true };
+        let d = &self.p.defs[i];
+        d.name == tr || (depth < 8 && d.requires.iter().any(|(r, _)| resolve_trait_fqn(self.p, r).map_or(true, |f| f == tr || self.dyn_has(&f, tr, depth + 1))))
+    }
+
     fn unsatisfied(&self, t: &Ty, tr: &str) -> Option<Ty> {
         match t {
             Ty::Named(n, args, _) => {
@@ -35,7 +46,8 @@ impl<'a> B<'a> {
                     "Result" => "core.result.Result".to_string(),
                     _ => n.clone(),
                 };
-                let &i = self.p.types.get(n)?;
+                // C3: 宣言の無い型は満たさない (fail-closed)。
+                let Some(&i) = self.p.types.get(n) else { return Some(t.clone()) };
                 if !self.implements(n, tr) {
                     return Some(t.clone());
                 }
@@ -66,11 +78,18 @@ impl<'a> B<'a> {
                 gs.iter().zip(args).filter(|(g, _)| g.0 == "type").find_map(|(_, a)| self.unsatisfied(a.strip(), tr))
             }
             Ty::Param(pn) => (param_bound_implies(self.p, self.caller, pn, tr) == Some(false)).then(|| t.clone()),
-            Ty::Prim(p) if !(tr.starts_with("core.") || tr.starts_with("alloc.") || tr.starts_with("std.")) => {
+            // C3: 基本型は .sig の表 (`impl Tr for prim`、`spec/stdlib/core/prim.sig` など) に無い組を満たさない (fail-closed)。
+            Ty::Prim(p) => {
                 let has = self.p.impls.contains(&(tr.to_string(), p.clone())) || self.p.impls.contains(&(tr.to_string(), "blanket".to_string()));
                 (!has).then(|| t.clone())
             }
-            Ty::Prim(p) if p == "f32" || p == "f64" => matches!(tr, "core.cmp.Eq" | "core.cmp.Ord" | "core.hash.Hash").then(|| t.clone()),
+            // `()`・生ポインタは比較・複製・出力だけ。Display は持たない。
+            Ty::Unit | Ty::Ptr(..) => (!UNIT_TRAITS.contains(&tr)).then(|| t.clone()),
+            // クロージャ (Copy・Clone は呼び出し側の `marker_unsat` が見る) は比較・ハッシュ・Display できない。Debug は `SpawnError<F>` のように閉包を抱える型の unwrap が要るので通す (中身は出さない)。
+            Ty::Closure { .. } => (!(tr.starts_with("core.ops.Fn") || matches!(tr, "core.ops.Copy" | "core.ops.Clone" | "alloc.alloc.TryClone" | "core.fmt.Debug"))).then(|| t.clone()),
+            // `dyn Tr` は Tr 自身とその requires だけ。
+            Ty::Dyn(n, ..) => (!self.dyn_has(n, tr, 0)).then(|| t.clone()),
+            Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) if tr == "core.fmt.Display" => Some(t.clone()),
             Ty::Tuple(ts) => ts.iter().find_map(|x| self.unsatisfied(x.strip(), tr)),
             Ty::Array(x, _) | Ty::Slice(x) => self.unsatisfied(x.strip(), tr),
             _ => None,

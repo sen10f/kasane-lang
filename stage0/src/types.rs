@@ -3305,10 +3305,12 @@ impl<'a> TypeCk<'a> {
         }
     }
 
-    /// `Ord` の提供メソッド (`min` / `max`) を持つか。基本型と未確定の型は黙って通す (保守側)。
+    /// `Ord` の提供メソッド (`min` / `max`) を持つか。未確定の型は黙って通す (保守側)。基本型は .sig の表
+    /// (`spec/stdlib/core/prim.sig` の `impl core.cmp.Ord for ..`) に従う (整数・浮動小数の `min` / `max` は num.sig の関数が先に解く)。
     /// 利用者の型・標準の型は `derive` に `Ord` があるときだけ持つ。
     fn ord_provides(&self, t: &Ty) -> bool {
         match t {
+            Ty::Prim(p) => self.p.impls.contains(&("core.cmp.Ord".to_string(), p.clone())),
             Ty::Named(n, _, _) => self.p.types.get(n).map_or(true, |&i| self.p.defs[i].derive.iter().any(|x| x == "Ord")),
             _ => true,
         }
