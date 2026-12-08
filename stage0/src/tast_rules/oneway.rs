@@ -422,7 +422,8 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
                         });
                     // 総称は、型引数がすべて引数の型から決まるときだけ (戻り値だけに現れる型引数は関数値にすると決まらない)。
                     let generic_ok = def.generics.iter().all(|g| g.0 == "type" || g.0 == "life") && gnames.iter().all(|g| def.params.iter().any(|(_, pv)| words(&crate::types::from_v(pv, &Default::default()).show()).iter().any(|w| w == g)));
-                    if def.kw == "fn" && generic_ok && !def.is_method() && in_order && same_sig && !params.iter().any(|q| cp.first() == Some(&q.name)) && cp.join(".") == def.name {
+                    // `std.task.*` (`yield_now` など) は KIR の下ろしが呼びの形でだけ扱う中断点で、関数値にすると下ろせない (「std.task の引数は引数のない閉包」) ので、閉包のままを正とする。
+                    if def.kw == "fn" && !def.name.starts_with("std.task.") && generic_ok && !def.is_method() && in_order && same_sig && !params.iter().any(|q| cp.first() == Some(&q.name)) && cp.join(".") == def.name {
                         found.push((e.line, 0, "E2073", format!("this closure only calls `{}` with its own parameters: write the function `{}` itself", def.name, def.name)));
                     }
                 }
