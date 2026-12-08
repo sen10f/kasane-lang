@@ -1108,7 +1108,8 @@ impl<'a> Lw<'a> {
                 self.p.types.get(nm).map_or(false, |&i| self.p.defs[i].derive.iter().any(|x| x == "Copy"))
             }
             Src::Array(el, _) | Src::Slice(el) => self.src_is_copy(el),
-            Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) | Src::Closure { .. } => true,
+            Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) => true,
+            Src::Closure { id, .. } => id.is_some(),
         }
     }
 

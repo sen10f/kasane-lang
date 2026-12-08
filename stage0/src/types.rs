@@ -613,7 +613,8 @@ pub(crate) fn marker_unsat(t: &Ty, caps: &dyn Fn(&str) -> Option<Vec<(String, Ty
         Ty::Tuple(xs) => xs.iter().find_map(|x| marker_unsat(x, caps, leaf)),
         Ty::Array(x, _) | Ty::Slice(x) => marker_unsat(x, caps, leaf),
         Ty::Closure { cap, id, .. } => {
-            if *cap == Cap::FnOnce {
+            // 型を消した関数値は `alloc.closure.pack` の環境を持ちうる所有の値 (Copy でも Clone でもない)。
+            if *cap == Cap::FnOnce || id.is_none() {
                 return Some(t.clone());
             }
             let cs = id.as_ref().and_then(|n| caps(n))?;

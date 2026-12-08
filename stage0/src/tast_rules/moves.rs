@@ -193,6 +193,10 @@ impl<'a> W<'a> {
                 if *cap == Cap::FnOnce {
                     return false;
                 }
+                // 型を消した関数値 (`fn(..)`) は `alloc.closure.pack` の環境を持ちうるので所有の値 (移動する。複製は `try_clone`)。
+                if id.is_none() {
+                    return false;
+                }
                 match id.as_ref().and_then(|n| self.tk.side.closure_caps.get(n)) {
                     Some(cs) => cs.iter().all(|c| match c.kind.as_str() {
                         "&mut" => false,

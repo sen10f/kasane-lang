@@ -739,6 +739,27 @@ fn closure_capturing_a_reference_cannot_be_stored_or_returned() {
 }
 
 #[test]
+fn packed_closure_is_an_owned_value() {
+    // pack で包んだ閉包 (型を消した fn 値) は所有の値: 移動し、Copy を求める総称へは渡せず、使用後の使用は誤り。
+    let pre = "fn t.take(f: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    f()\nend t.take\n\nfn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n\n";
+    let body = |b: &str| format!("{}fn t.main() -> () uses [alloc] panics never\n    let n = 3u32\n    match alloc.closure.pack(fn() -> u32 capture [move n] {{\n        n\n    }}) {{\n        Ok(f) => {{\n{}\n        }}\n        Err(_) => ()\n    }}\nend t.main\n", pre, b);
+    let bad = [
+        ("pk_pair", body("            let (a, b) = t.pair(f)\n            core.mem.drop(a() + b())")),
+        ("pk_twice", body("            let a = t.take(f)\n            core.mem.drop(a + t.take(f))")),
+    ];
+    for (name, src) in &bad {
+        let t = Tmp::new(name, src);
+        let o = run(&["check", "--json"], &t.0);
+        let out = format!("{}{}", text(&o.stdout), text(&o.stderr));
+        assert!(!o.status.success(), "{}: {}", name, out);
+    }
+    let ok = body("            core.mem.drop(t.take(f))");
+    let t = Tmp::new("pk_once", &ok);
+    let o = run(&["check", "--json"], &t.0);
+    assert!(o.status.success(), "{}", text(&o.stdout));
+}
+
+#[test]
 fn closure_with_env_becoming_a_value_needs_pack() {
     // 取り込みを持つ閉包を、型を消した関数値 (戻り値・総称の T・if/match の合流・ブロックの値) にするのは E4040。
     // `alloc.closure.pack(f)?` を通す形と、取り込みのない閉包は通る。

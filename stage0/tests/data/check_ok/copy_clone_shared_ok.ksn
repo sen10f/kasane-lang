@@ -16,8 +16,8 @@ fn t.main() -> () uses [alloc] panics never
         n
     }) {
         Ok(f) => {
-            let (g, h) = t.pair(f)
-            g() == h()
+            let g = f
+            g() == 3u32
         }
         Err(_) => false
     }
