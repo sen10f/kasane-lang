@@ -117,10 +117,6 @@ pub fn cmd(args: &[String]) -> i32 {
         eprintln!("usage: ksn verify-bin <binary> [--cert <kasane.cert>] [--attestation <file>] [--rebuild]");
         return 2;
     };
-    if rebuild {
-        eprintln!("ksn: verify-bin --rebuild is not implemented yet (rebuilding and comparing byte for byte is not available; nothing was verified)");
-        return 1;
-    }
     // 既定の証明書は、バイナリの位置からさかのぼって最初に kasane.toml があるパッケージの根の kasane.cert (今いるディレクトリに依らない)。
     let cert_p = match cert_p {
         Some(p) => p,
@@ -143,10 +139,16 @@ pub fn cmd(args: &[String]) -> i32 {
             return 1;
         }
     }
-    match verify(Path::new(bin_p), cert_p, att_p.map(PathBuf::from)) {
+    let att_p = att_p.map(PathBuf::from);
+    match verify(Path::new(bin_p), cert_p, att_p.clone()).and_then(|()| if rebuild { rebuild_check(Path::new(bin_p), cert_p, att_p) } else { Ok(()) }) {
         Ok(()) => {
             println!("verify-bin: ok ({}): the embedded certificate hash matches the certificate, and the attestation matches the binary", bin_p);
-            println!("verify-bin: not checked: rebuild (--rebuild); the sysroot is not pinned; the attestation is unsigned");
+            if rebuild {
+                println!("verify-bin: rebuilt from the certificate's inputs with the same ksn and sysroot hash: the binary, the certificate and the attestation are byte-identical");
+                println!("verify-bin: not checked: the attestation is unsigned; reproduction holds only for this ksn and this sysroot hash");
+            } else {
+                println!("verify-bin: not checked: rebuild (--rebuild); the attestation is unsigned");
+            }
             0
         }
         Err(e) => {
@@ -186,4 +188,60 @@ fn verify(bin_p: &Path, cert_p: &str, att_p: Option<PathBuf>) -> Result<(), Stri
         return Err("the sysroot identifier in the attestation differs from the binary".into());
     }
     Ok(())
+}
+
+/// `--rebuild`: 証明書のあるパッケージを別の場所に写し、同じ ksn で `build --release` を作り直して、バイナリ・証明書・出どころの記録が
+/// バイト一致するかを見る (設計 2.9 の (3))。同じ ksn の識別子と同じ sysroot の hash のときに限る。違えば「別の ksn で作った」「sysroot が違う」
+/// と言って止める (一致しなくても偽ではないので、一致の主張をしない)。パッケージの外の path の依存は写せず、作り直しが失敗する。
+fn rebuild_check(bin_p: &Path, cert_p: &str, att_p: Option<PathBuf>) -> Result<(), String> {
+    let cert = std::fs::read_to_string(cert_p).map_err(|e| format!("cannot read the certificate {}: {}", cert_p, e))?;
+    let (ksn, bid) = (ident(&cert, "ksn"), ident(&cert, "build_id"));
+    if (ksn.as_str(), bid.as_str()) != (crate::cli::VERSION, env!("KSN_BUILD_ID")) {
+        return Err(format!("--rebuild needs the ksn that built the binary ({} {}); this ksn is {} {}", ksn, bid, crate::cli::VERSION, env!("KSN_BUILD_ID")));
+    }
+    let sys = ident(&cert, "sysroot");
+    let target = ident(&cert, "target");
+    let tgt = if target == "host" { None } else { Some(crate::kir_llvm::target_of(&target).ok_or(format!("the certificate names an unknown target `{}`", target))?) };
+    let now = crate::lld::sysroot_id(tgt);
+    if sys != now || sys.starts_with("unpinned") {
+        return Err(format!("--rebuild reproduces only with the same sysroot hash (certificate: {}, this machine: {}); the binary is not shown to differ, but nothing is verified", sys, now));
+    }
+    let root = Path::new(cert_p).parent().filter(|p| p.join("kasane.toml").is_file()).map(Path::to_path_buf).or_else(|| std::fs::canonicalize(bin_p).ok()?.ancestors().skip(1).find(|d| d.join("kasane.toml").is_file()).map(Path::to_path_buf)).ok_or("--rebuild needs the package root (kasane.toml next to the certificate)")?;
+    let tmp = std::env::temp_dir().join(format!("ksn-rebuild-{}", std::process::id()));
+    let work = tmp.join("pkg");
+    let _ = std::fs::remove_dir_all(&tmp);
+    crate::cli::copy_tree(&root, &work, &["target"]);
+    let r = (|| {
+        let mut c = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        c.arg("build").arg("--release").current_dir(&work).env("KSN_CACHE_DIR", tmp.join("cache"));
+        if target != "host" {
+            c.args(["--target", &target]);
+        }
+        for n in crate::toolchain::TOOL_ENV.iter().chain(&["KSN_STDLIB"]) {
+            c.env_remove(n);
+        }
+        let o = c.output().map_err(|e| format!("cannot run the rebuild: {}", e))?;
+        let out = String::from_utf8_lossy(&o.stdout).into_owned();
+        if !o.status.success() {
+            return Err(format!("the rebuild failed: {}{}", out.trim(), String::from_utf8_lossy(&o.stderr).trim()));
+        }
+        let rel = out.lines().find_map(|l| l.strip_prefix("native executable: ")).ok_or("the rebuild produced no native executable")?;
+        let nb = std::fs::read(work.join(rel.trim())).map_err(|e| format!("cannot read the rebuilt binary: {}", e))?;
+        let (ob, nc) = (std::fs::read(bin_p).map_err(|e| e.to_string())?, std::fs::read_to_string(work.join(crate::cert::FILE)).unwrap_or_default());
+        let file = bin_p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+        let oa = std::fs::read_to_string(att_p.unwrap_or_else(|| attestation_path(bin_p))).unwrap_or_default();
+        let mut bad = vec![];
+        if nc != cert {
+            bad.push("the rebuilt certificate differs");
+        }
+        if nb != ob {
+            bad.push("the rebuilt binary differs");
+        }
+        if attestation(&nc, &nb, &file) != oa {
+            bad.push("the rebuilt attestation differs");
+        }
+        if bad.is_empty() { Ok(()) } else { Err(format!("{} byte for byte (sources, kasane.lock or the build is not reproducible)", bad.join(", "))) }
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
 }

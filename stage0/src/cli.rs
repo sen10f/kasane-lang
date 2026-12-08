@@ -5920,7 +5920,7 @@ fn copy_distributed(src: &Path, dst: &Path) {
     }
 }
 
-fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) {
+pub(crate) fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) {
     let _ = fs::create_dir_all(dst);
     if let Ok(rd) = fs::read_dir(src) {
         for e in rd.flatten() {
@@ -6489,6 +6489,7 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>, g: &
         native_libs: pkgs.iter().flat_map(|p| { let n = crate::project::native_libs(&p.manifest); n.archives.into_iter().chain(n.dynamic) }).collect(),
         confine,
         stdlib: crate::project::stdlib_hash(),
+        sysroot: String::new(),
         uncertain: g.uncertain,
         root_sources: g.root_sources,
         dep_sources: g.dep_sources,
@@ -7118,6 +7119,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     let mut embed = None;
     let m = match cert {
         Some(j) => {
+            j.ctx.sysroot = crate::lld::sysroot_id(tg.ir);
             let text = crate::kir::print_module(&m);
             let m2 = crate::kir::parse_module(&text).map_err(|e| BuildFail::Tool(format!("E9067: the KIR text does not read back (compiler bug, please report): {}", e)))?;
             let c = crate::cert::make(&m2, &text, &j.ctx).map_err(|w| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; "))))?;

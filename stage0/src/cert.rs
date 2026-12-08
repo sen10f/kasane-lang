@@ -74,6 +74,8 @@ pub struct Ctx {
     /// G14 の表の hash (Linux のネイティブだけ。`None` は強制なし)。
     pub confine: Option<String>,
     pub stdlib: String,
+    /// G10: sysroot の識別子 (リンクが読む crt・libgcc・libc の中身の hash。下ろしの直前に cli が入れる)。
+    pub sysroot: String,
     /// G7: D5 の uncertain (E4035) を持つ根の関数の数。証明書は止めず、G7 の欄に数で載せる (3.2)。
     pub uncertain: usize,
     /// G7: 根の `.ksn` (テストを除く) の数。受理の条件 `fmt(s) == s` は cli が確かめ済み (違えば証明書は出ない)。
@@ -196,7 +198,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let _ = writeln!(w, "[ident]");
     let _ = writeln!(w, "ksn = {}\nbuild_id = {}", q(crate::cli::VERSION), q(env!("KSN_BUILD_ID")));
     let _ = writeln!(w, "ruleset = {}", q(&ruleset_id()));
-    let _ = writeln!(w, "stdlib = {}\ntarget = {}\nsysroot = \"未記録\"\n", q(&c.stdlib), q(&c.target));
+    let _ = writeln!(w, "stdlib = {}\ntarget = {}\nsysroot = {}\n", q(&c.stdlib), q(&c.target), q(&c.sysroot));
 
     // 1a: 確かめていない性質と前提の要約を識別子の直後に置く。
     let unverified: Vec<String> = rows.iter().filter(|r| get(r, "strength").contains("未") || get(r, "status") != "済").map(|r| format!("{} {}", get(r, "id"), get(r, "status"))).collect();
@@ -263,7 +265,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
         "ヒープの量の静的な上界と G12 の外のスタックの上界",
         "検査のときに走る const の評価の上限 (打ち切られた初期化式は E4024 で止まる。照合の外の初期化式の数は G7 の欄ではなく前提 const_unchecked)",
         "下ろしの正しさ (適合試験と差分の網で担保。検算器は確かめない)",
-        "再現 (--rebuild のバイト一致) と sysroot の固定 (証明書の hash の埋め込みと出どころの記録は済。G10 は一部)",
+        "再現の保証の範囲 (sysroot の hash を固定し `ksn verify-bin --rebuild` で同じ ksn・同じ sysroot の hash のときに限りバイト一致を確かめる。musl の静的リンクと記録の署名は未。G10 は前段)",
     ]));
     Ok(o)
 }
