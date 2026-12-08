@@ -1829,7 +1829,12 @@ impl<'a> TypeCk<'a> {
                 self.diag("E2020", format!("type mismatch in {}: the branches have different reference mutability: {} and {}; write `&*` / `&mut *` explicitly so both are the same", what, w, g), line);
             }
         }
-        self.merge_closure_eff(a, b)
+        // 別々のクロージャの合流は、どちらでもない型を消した関数型 (`id: None`)。
+        let m = self.merge_closure_eff(a, b);
+        match (self.resolve(a), self.resolve(b), m) {
+            (Ty::Closure { id: Some(x), .. }, Ty::Closure { id: Some(y), .. }, Ty::Closure { args, ret, cap, eff, .. }) if x != y => Ty::Closure { args, ret, cap, id: None, eff },
+            (_, _, m) => m,
+        }
     }
 
     /// 実際の効果を和にする (`uses` の和、`may` はどちらか `may` なら `may`)。
@@ -3284,15 +3289,6 @@ impl<'a> TypeCk<'a> {
         let r = self.inst(&Self::inst_regions(call_id, &sig_ret), &mut map);
         self.note_type_args(call_id, d, &map);
         self.box_hooks(d, &map, line);
-        // `alloc.closure.pack(f)`: 戻り値の `Result` の中は、`f` と同じ引数・戻り値・効果の型を消した関数型 (`id: None`)。
-        if d.name == "alloc.closure.pack" {
-            if let Ty::Named(n, mut a, rg) = r {
-                if let Some(Ty::Closure { args, ret, cap, eff, .. }) = a.first().map(|x| self.deep(x)) {
-                    a[0] = Ty::Closure { args, ret, cap, id: None, eff };
-                }
-                return Ty::Named(n, a, rg);
-            }
-        }
         r
     }
 
@@ -5856,6 +5852,15 @@ impl<'a> TypeCk<'a> {
         }
         self.note_type_args(call_id, d, &map);
         self.box_hooks(d, &map, line);
+        // `alloc.closure.pack(f)`: 戻り値の `Result` の中は、`f` と同じ引数・戻り値・効果の型を消した関数型 (`id: None`)。
+        if d.name == "alloc.closure.pack" {
+            if let Ty::Named(n, mut a, rg) = self.deep(&r) {
+                if let Some(Ty::Closure { args, ret, cap, eff, .. }) = a.first().map(|x| self.deep(x)) {
+                    a[0] = Ty::Closure { args, ret, cap, id: None, eff };
+                }
+                return Ty::Named(n, a, rg);
+            }
+        }
         r
     }
 

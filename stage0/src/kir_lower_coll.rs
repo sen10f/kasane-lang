@@ -104,6 +104,8 @@ pub(crate) struct CollCx {
     pub(crate) kinds: BTreeMap<usize, Kind>,
     /// スロット番号 → 関数値 (`fn(..)` 型、実行時は `ptr`) の型。`let f = b.on_click` の `f` を `f(x)` と呼ぶ間接呼び出しに使う。
     pub(crate) fnptr_tys: BTreeMap<usize, Src>,
+    /// 値の位置 (ブロックの最後・`match` の腕) に置かれたクロージャ式の節の番号。関数の番地の値にする (`closure_value`)。
+    pub(crate) closure_val: std::collections::BTreeSet<u32>,
     /// 固定長配列への参照のスロット → 要素数 N (`&[T; N]` / `&mut [T; N]` のパラメータと、
     /// アドレスを取られた配列の局所変数)。長さは型から分かるので定数として扱う。
     pub(crate) arr_len: BTreeMap<usize, u32>,
@@ -132,6 +134,8 @@ pub(crate) struct CollCx {
     /// クロージャの取り込みの値 → 取り込み側のスコープが持つ、`move` した手書きの `Drop` を含む値の場所。
     /// クロージャの値を手放した時点 (`core.mem.drop(c)`・値で渡した呼び出しの後) で破棄する (D2)。
     pub(crate) cap_holds: std::collections::HashMap<VId, Owned>,
+    /// `move` で取り込んだ Vec / String を取り込み側の所有に移して作ったヘッダ (`capture_values` の `adopt`)。`alloc.closure.pack` が環境へ移す。
+    pub(crate) cap_owned_hdr: std::collections::BTreeSet<VId>,
     /// 関数の入口で確保する `alloca` (ブロック 0 の先頭に置く)。
     pub(crate) allocas: Vec<Inst>,
     /// 借用の (`&Vec` などの) 変数のスロット。所有しないので、移動の検査と解放の対象にしない。
@@ -219,6 +223,7 @@ pub(crate) fn value_ty(lw: &Lw, t: &Src) -> Option<Ty> {
         Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
+        Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
         Src::Closure { .. } => Some(Ty::Unit),
         _ => None,
     }
@@ -4223,6 +4228,164 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     Ok(Some(lw.unit()))
 }
 
+/// 値の位置のクロージャ式: 取り込みがなければ本体の関数の番地 (型を消した `fn(..)` の値)。取り込みがあれば下ろさない。
+pub(crate) fn closure_value(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
+    let line = nline(e);
+    closure_lit(lw, e)?;
+    if !lw.coll.caps.get(&nid(e)).map_or(true, |c| c.0.is_empty()) {
+        return lw.err(line, "環境を持つクロージャを値にするには alloc.closure.pack が要る");
+    }
+    let Some(Src::Closure { eff, .. }) = table_ty(lw, e) else { return lw.err(line, "クロージャの型が決まらない") };
+    let t = lw.aggs.borrow_mut().fn_ty(&eff);
+    let fp = lw.emit(t, Op::FnAddr { callee: closure_key(lw, nid(e)) });
+    Ok(Some(wrap_fn(lw, fp)))
+}
+
+/// `alloc.closure.pack(f)`: 環境 (取り込んだ値) をヒープへ移し、`{本体の橋の番地, 環境の番地}` の組を `Ok` で返す。
+/// 橋 (`<鍵>$pk`) は環境の番地を先頭の引数に取り、環境から取り込みを読んで本体 (取り込みを先頭の引数に取る) を呼ぶ。
+/// 環境の取り込みは 1 つ 8 バイトの境で並べる: スカラーは値、`&str` / スライスは {ptr, len}、`move` した Vec / String は
+/// ヘッダの 3 語 (元のヘッダは null にして取り込み側の解放を止める。本体へは環境の中のヘッダの番地を渡す)。
+/// shortcut: 環境は解放しない (型を消した関数値は `Copy` なので複製の数を数えられず、二重解放を避けるため)。所有を足すとき直す。
+pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
+    let line = nline(e);
+    if args.len() != 1 {
+        return lw.err(line, "alloc.closure.pack の引数は 1 つのはず");
+    }
+    let a = &args[0];
+    let rt = lw.ty_of(e)?;
+    let Ty::Res(pa, _) = rt else { return lw.err(line, "alloc.closure.pack の結果の型が Result でない") };
+    let Some(sig) = lw.aggs.borrow().clo_of(pa.ty()) else { return lw.err(line, "alloc.closure.pack: 型を消した関数値の表現が使えない") };
+    // すでに型を消した関数値ならそのまま包む。
+    if matches!(table_ty(lw, a), Some(Src::Closure { id: None, .. })) {
+        let Some(v) = lw.expr(a)? else { return Ok(None) };
+        let v = lw.coerce_fn(v, pa.ty());
+        return Ok(Some(lw.emit(rt, Op::Ok(v))));
+    }
+    let kind = if nname(a) == "Closure" {
+        closure_lit(lw, a)?;
+        closure_kind_from_table(lw, a)
+    } else {
+        local_slot(lw, a).and_then(|s| lw.coll.kinds.get(&s).cloned())
+    };
+    let Some(Kind::Closure { key, args: ats, ret, caps, cap_tys }) = kind else {
+        return lw.err(line, "alloc.closure.pack の引数はクロージャの変数か式だけ段階 1 の対象");
+    };
+    // 取り込みの並び: (値, 型, 種類)。種類 0 = スカラー、1 = fat、2 = ヘッダ。
+    let fat = lw.fat_ty();
+    let mut layout: Vec<(VId, Ty, u8, u32)> = vec![];
+    let mut size = 0u32;
+    for (v, t) in caps.iter().zip(&cap_tys) {
+        let (kind, sz) = if lw.coll.cap_owned_hdr.contains(v) {
+            (2, 24)
+        } else if *t == fat {
+            (1, 16)
+        } else if size_of(*t).is_some() && !matches!(t, Ty::I128 | Ty::U128) {
+            (0, 8)
+        } else {
+            return lw.err(line, "alloc.closure.pack: この取り込みの型は環境に置けない (段階 1 の対象外)");
+        };
+        layout.push((*v, *t, kind, size));
+        size += sz;
+    }
+    let n = lw.emit(Ty::Usize, Op::Const(size.max(8) as i128));
+    let env = lw.emit(Ty::Ptr, Op::HeapAlloc(n));
+    for (v, t, kind, off) in &layout {
+        match kind {
+            0 => {
+                lw.emit(Ty::Unit, Op::MemStore { ty: *t, p: env, off: *off, v: *v });
+            }
+            1 => {
+                let p = lw.emit(Ty::Ptr, Op::Field { a: *v, off: 0 });
+                let l = lw.emit(Ty::Usize, Op::Field { a: *v, off: 8 });
+                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: env, off: *off, v: p });
+                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: env, off: off + 8, v: l });
+            }
+            _ => {
+                let h = move_hdr(lw, *v);
+                for (k, ft) in [Ty::Ptr, Ty::Usize, Ty::Usize].into_iter().enumerate() {
+                    let w = lw.emit(ft, Op::Field { a: h, off: 8 * k as u32 });
+                    lw.emit(Ty::Unit, Op::MemStore { ty: ft, p: env, off: off + 8 * k as u32, v: w });
+                }
+            }
+        }
+    }
+    // 本体と橋の効果は、型を消した関数値の署名 (検査器が閉包の効果から決めたもの) にそろえる。
+    let (suses, smay) = {
+        let t = lw.aggs.borrow();
+        (t.sigs[sig as usize].uses.clone(), t.sigs[sig as usize].may)
+    };
+    for (f, _) in lw.coll.extra.iter_mut() {
+        if f.key == key {
+            f.uses = suses.clone();
+            f.may_panic = smay;
+        }
+    }
+    // 橋
+    let bkey = format!("{}$pk", key);
+    let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+    child.subst = lw.subst.clone();
+    child.mono_done = lw.mono_done.clone();
+    child.mono_shared = lw.mono_shared.clone();
+    child.coll.prefix = lw.coll.prefix.clone();
+    child.ret = ret;
+    let mut ptys = vec![Ty::Ptr];
+    ptys.extend(ats.iter().copied());
+    let (b0, pv) = child.new_block(&ptys);
+    debug_assert_eq!(b0, 0);
+    child.cur = Some(0);
+    let benv = pv[0];
+    let mut cargs: Vec<VId> = vec![];
+    for (_, t, kind, off) in &layout {
+        let v = match kind {
+            0 => child.emit(*t, Op::MemLoad { p: benv, off: *off }),
+            1 => {
+                let p = child.emit(Ty::Ptr, Op::MemLoad { p: benv, off: *off });
+                let l = child.emit(Ty::Usize, Op::MemLoad { p: benv, off: off + 8 });
+                child.emit(fat, Op::Make { variant: None, fields: vec![p, l] })
+            }
+            _ => {
+                let o = child.emit(Ty::Usize, Op::Const(*off as i128));
+                child.emit(Ty::Ptr, Op::PtrAdd { p: benv, off: o })
+            }
+        };
+        cargs.push(v);
+    }
+    cargs.extend(pv[1..].iter().copied());
+    child.callees.insert(key.clone());
+    let r = child.emit(ret, Op::Call { callee: key.clone(), args: cargs });
+    child.terminate(Term::Ret(r));
+    child.flush_allocas();
+    let mut blocks: Vec<Block> = child.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+    finish(&mut blocks, std::mem::take(&mut child.coll.allocas));
+    KEY_EFF.with(|k| k.borrow_mut().insert(bkey.clone(), (suses.clone(), smay)));
+    let func = Func {
+        fqn: bkey.clone(),
+        key: bkey.clone(),
+        uses: suses,
+        may_panic: smay,
+        stack: None,
+        ret,
+        link: None,
+        origin: super::origin_of(&lw.def.file),
+        blocks,
+    };
+    lw.coll.extra.push((func, child.callees));
+    let fp = lw.emit(Ty::FnPtr(sig), Op::FnAddr { callee: bkey });
+    let pair = lw.emit(pa.ty(), Op::Make { variant: None, fields: vec![fp, env] });
+    Ok(Some(lw.emit(rt, Op::Ok(pair))))
+}
+
+/// 関数の番地 `fp` を、型を消した関数値にする (組の表現のプログラムでは環境なし (null) の組)。
+pub(crate) fn wrap_fn(lw: &mut Lw, fp: VId) -> VId {
+    let Ty::FnPtr(sig) = lw.vty(fp) else { return fp };
+    if !lw.aggs.borrow().clo_pair {
+        return fp;
+    }
+    let t = lw.aggs.borrow_mut().clo_sig(sig);
+    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    lw.emit(t, Op::Make { variant: None, fields: vec![fp, null] })
+}
+
 /// 取り込みの 1 項目。`vals` は呼び出し側の値 (クロージャの値は、その取り込みの値の列)、`tys` はその型。
 struct CapItem {
     name: String,
@@ -4303,6 +4466,7 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                         out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how: CapHow::Own(k.clone()) });
                     } else {
                         let h = adopt(lw, v);
+                        lw.coll.cap_owned_hdr.insert(h);
                         out.push(CapItem { name, vals: vec![h], tys: vec![Ty::Ptr], how: CapHow::Borrow(k.clone()) });
                     }
                 }

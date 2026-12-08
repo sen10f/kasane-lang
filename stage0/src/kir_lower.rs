@@ -721,9 +721,11 @@ impl<'a> Lw<'a> {
 
     /// `match` の振り分け: 対象が `Option` / `Result` なら `match_` (タグの判定)、それ以外は `match_e` (集成体・スカラーの腕)。
     fn match_any(&mut self, e: &V) -> LR<Option<VId>> {
-        // 腕の値のクロージャは `block` と同じ理由で下ろせない。
-        if items(&nf(e)[1]).iter().any(|a| items(a).last().map_or(false, |b| nname(b) == "Closure")) {
-            return self.err(nline(e), "match の腕の値になるクロージャは段階 1 の対象外");
+        // 腕の値のクロージャ (取り込みなし) は関数の番地 (`block` と同じ)。
+        for a in items(&nf(e)[1]) {
+            if let Some(b) = items(a).last().filter(|b| nname(b) == "Closure") {
+                self.coll.closure_val.insert(nid(b));
+            }
         }
         let scrut = nf(e)[0].clone();
         if let Some(r) = own::match_get_mut(self, e) {
@@ -1018,6 +1020,7 @@ impl<'a> Lw<'a> {
             "Try" => self.try_(e),
             "Index" => coll::index_read(self, e),
             "For" => coll::for_expr(self, e),
+            "Closure" if self.coll.closure_val.contains(&nid(e)) => coll::closure_value(self, e),
             "Closure" => coll::closure_lit(self, e),
             "ArrayE" if items(&nf(e)[0]).is_empty() => Ok(Some(self.empty_array())),
             "ArrayE" => self.array_lit(e).map(|o| o.map(|(v, _)| v)),
@@ -1204,7 +1207,8 @@ impl<'a> Lw<'a> {
         if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn, id: None, .. })) {
             if let Some(coll::Kind::Closure { key, .. }) = coll::fn_item_kind(self, e) {
                 let t = coll::fn_item_ty(self, &key);
-                return Ok(self.emit(t, Op::FnAddr { callee: key }));
+                let fp = self.emit(t, Op::FnAddr { callee: key });
+                return Ok(coll::wrap_fn(self, fp));
             }
         }
         if segs.len() == 1 {
@@ -1964,7 +1968,7 @@ impl<'a> Lw<'a> {
         }
         let Some(fv) = self.expr(&f[0])? else { return Ok(None) };
         // 効果は値の型の署名 (`fn#`) が持つ。呼び出しの位置の型の効果と同じ署名でなければ下ろさない (署名で照らす前提が崩れる)。
-        if self.vty(fv) != self.aggs.borrow_mut().fn_ty(eff) {
+        if self.vty(fv) != self.aggs.borrow_mut().fn_val_ty(eff) {
             return self.err(line, "関数値の呼び出し: 値の型が呼び出しの位置の関数値の型 (fn#) と違う");
         }
         let mut vs = vec![];
@@ -1987,7 +1991,27 @@ impl<'a> Lw<'a> {
                 return self.err(line, "関数値の引数の型が合わない");
             }
         }
-        Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs })))
+        let Some(sig) = self.aggs.borrow().clo_of(self.vty(fv)) else {
+            return Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs })));
+        };
+        // 組の表現: 環境の番地が null なら番地だけの呼び出し、そうでなければ環境を先頭の引数に足す。
+        let code = self.emit(Ty::FnPtr(sig), Op::Field { a: fv, off: 0 });
+        let env = self.emit(Ty::Ptr, Op::Field { a: fv, off: 8 });
+        let null = self.emit(Ty::Ptr, Op::Const(0));
+        let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+        let carry = rt != Ty::Unit;
+        let (nb, _) = self.new_block(&[]);
+        let (eb, _) = self.new_block(&[]);
+        let (jb, jp) = self.new_block(&if carry { vec![rt] } else { vec![] });
+        self.branch(c, (nb, vec![]), (eb, vec![]));
+        self.cur = Some(nb);
+        let r1 = self.emit(rt, Op::CallIndirect { f: code, args: vs.clone() });
+        self.goto(jb, if carry { vec![r1] } else { vec![] });
+        self.cur = Some(eb);
+        let r2 = self.emit(rt, Op::CallIndirect { f: code, args: std::iter::once(env).chain(vs).collect() });
+        self.goto(jb, if carry { vec![r2] } else { vec![] });
+        self.cur = Some(jb);
+        Ok(Some(if carry { jp[0] } else { self.unit() }))
     }
 
     pub(super) fn call_def(&mut self, e: &V, di: usize, args: &[V], line: usize) -> LR<Option<VId>> {
@@ -2196,8 +2220,9 @@ impl<'a> Lw<'a> {
     fn block(&mut self, e: &V) -> LR<Option<VId>> {
         let stmts = items(&nf(e)[0]);
         // クロージャの値は unit で、取り込みと本体は `let` の束縛が式の節から引く。ブロック (if の枝) の値にすると失われる。
+        // 値になるクロージャ (取り込みなし) は関数の番地。環境つきは `alloc.closure.pack` を通す (検査器が E4040 で求める)。
         if let Some(s) = stmts.last().filter(|s| nname(s) == "ExprStmt" && nname(&nf(s)[0]) == "Closure") {
-            return self.err(nline(s), "ブロック・if の値になるクロージャは段階 1 の対象外");
+            self.coll.closure_val.insert(nid(&nf(s)[0]));
         }
         self.scopes.push(vec![]);
         let mut out: Option<VId> = None;
@@ -2424,6 +2449,7 @@ impl<'a> Lw<'a> {
         };
         self.cur = Some(tb);
         if let Some(v) = self.expr(&f[1])? {
+            let v = if carry { self.coerce_fn(v, res.unwrap()) } else { v };
             if carry && self.vty(v) != res.unwrap() {
                 return self.err(line, "if の then 枝の型が結果の型と違う");
             }
@@ -2442,8 +2468,9 @@ impl<'a> Lw<'a> {
             let args = join_args(self, v);
             self.goto(jb, args);
         } else if let Some(v) = self.expr(&f[2])? {
+            let v = if carry { self.coerce_fn(v, res.unwrap()) } else { v };
             if res.is_some() && self.vty(v) != res.unwrap() {
-                return self.err(line, "if の else 枝の型が結果の型と違う");
+                return self.err(line, format!("if の else 枝の型が結果の型と違う ({:?} / {:?})", self.vty(v), res));
             }
             let args = join_args(self, Some(v));
             self.goto(jb, args);
@@ -2690,6 +2717,15 @@ pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
 
 /// `lower_user` に加えて、`entry` (入口の関数の FQN) が `Result<T, E>` を返すなら、`E` の Debug 表示の関数 (`<E>.$debug`) も作る。
 /// 作れない (`derive [Debug]` がない、未対応の型を含むなど) ときは、入口を未対応にする (理由付き)。
+/// `alloc.closure.pack` の名前の経路を含むか。
+fn mentions_pack(v: &V) -> bool {
+    match v {
+        V::Node(n, fs, _, _) => (*n == "Path" && strs(&fs[0]) == ["alloc", "closure", "pack"]) || fs.iter().any(mentions_pack),
+        V::L(xs) => xs.iter().any(mentions_pack),
+        _ => false,
+    }
+}
+
 pub fn lower_program(p: &Program, user: &[usize], entry: Option<&str>) -> Lowered {
     lower_defs(p, user, entry, None)
 }
@@ -2905,6 +2941,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let tys = if lazy { type_table_lazy(p) } else { type_table(p, user, test_def) };
     crate::vm::tick("ll_types");
     let aggs = RefCell::new(agg::AggTab::new(&agg_user));
+    // `alloc.closure.pack` を呼ぶプログラムだけ、型を消した関数値を {番地, 環境} の組で持つ (使わないプログラムの下ろしは変えない)。
+    aggs.borrow_mut().clo_pair = p.defs.iter().any(|d| d.kw == "fn" && d.body.as_ref().map_or(false, mentions_pack));
     // `std.net.listen`/`connect`/`accept` が返すソケット集成体と、その失敗の `std.net.Error` を、誰も参照しなくても型表に入れる。
     for name in ["std.net.TcpListener", "std.net.TcpStream", "std.net.UdpSocket", "std.net.Shutdown", "std.net.Error"] {
         if let Some(di) = p.defs.iter().position(|d| d.name == name) {
