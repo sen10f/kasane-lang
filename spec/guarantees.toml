@@ -279,13 +279,17 @@ id = "G10"
 name = "再現と出どころ"
 scope = "信頼のビルド"
 not_guaranteed = "sysroot の hash が違うときの一致"
-strength = { now = "未", stage3 = "未", stage5 = "前段 (同じ sysroot の hash のときに限る)", stage6 = "前段 (同じ sysroot の hash のときに限る)" }
+strength = { now = "未", stage3 = "未 (証明書の hash の埋め込みと出どころの記録は済。sysroot の固定と再現は未)", stage5 = "前段 (同じ sysroot の hash のときに限る)", stage6 = "前段 (同じ sysroot の hash のときに限る)" }
 tests = [
   "kir_lower2.rs::kir_llvm_output_is_deterministic_and_reads_as_ir",
   "certificate.rs::same_input_gives_byte_identical_certificate",
+  "verify_bin.rs::embedded_note_and_attestation_verify",
+  "verify_bin.rs::tampering_is_rejected",
+  "verify_bin.rs::two_builds_are_byte_identical",
+  "verify_bin.rs::untrusted_build_has_no_attestation",
 ]
 status = "一部"
-reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバイナリのバイト列を比べる試験、証明書の hash の埋め込み、出どころの記録は無い (段 0 の F8 の測定、再現の CI は段 5)"
+reason = "信頼のビルドのバイナリに証明書の hash・ksn・sysroot の識別子を埋め (ELF の .note.kasane、PE・Mach-O は節)、横に in-toto の出どころの記録 (<バイナリ>.intoto.json、署名なし) を置き、ksn verify-bin が両方を照らす。同じ入力の 2 回のビルドでバイナリと記録がバイト一致する (ELF で確認。PE・Mach-O の節は未実機確認)。未: sysroot の固定 (crt・libgcc の hash、musl の静的リンク。今の sysroot の識別子は「未記録」)、verify-bin --rebuild (作り直してバイト一致)、再現の CI (段 5)"
 
 [[guarantee]]
 id = "G11"
