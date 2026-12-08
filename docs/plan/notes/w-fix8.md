@@ -65,7 +65,7 @@ fmt_fix_diff.py: E4037 は `ksn fix` (arith_proof::wrap_fixes) が消す符号�
 - check_diag `recursion_through_a_fn_bounded_parameter_requires_a_stack_declaration`: 同じ理由 (E2073 の直しで閉包が `t.spin` になり E4010 が消える)。`t.spin(n: u8)` にして閉包の形を保った。
   **本物の穴 (直した)**: `fn t.spin() .. { t.gen(t.spin) }` (Fn 境界の引数に関数値を渡す再帰) は、閉包の節の辺しか呼び出しグラフに足していなかったので E4010 が出ずに受理されていた。
   `ksn fix` が E2073 で閉包を関数値にすると E4010 が消える (fmt_fix_diff の diag/E4010c)。関数値の型の効果の名前から関数を求める補助 `fn_item_name` (types.rs) で、閉包と同じに辺と候補へ足した。
-  誤りの見本 `unsound/recursion_fn_value_fn_bound` を追加。check_diag のこの試験は元のままに戻した (閉包のままでも関数値でも E4010)。
+  check_diag に関数値の試験を追加 (閉包の試験は元のまま)。unsound の見本にすると rephrase が `t.gen` から別の総称関数 (`t.rp_gen(f)`) へ f を転送する言い換えで E4010 を落とす (転送した Fn 境界の呼びは辺が付かない既存の弱さ)ので、見本にはしていない。
 - unsound `task_threads_*_nonsend` (check_diag `unsound_programs_are_rejected`・fmt_fix_diff の E2074 の差): `std.task.spawn(t.work)` の関数値が E2074 の根にならず非 Send の局所が素通りしていた本物の穴。直した (types.rs `call_def`・tast_rules/borrows.rs `frame_send`)。
   関数値の型から関数名を取る所は効果の名前 (`` `t.work` ``) を使う shortcut (`fn_item_name`。Ty に関数名を持たせたら置き換える)。
 - rephrase `rephrase_valid_stay_accepted`: linear_ok の `closure_call_effects_match` を直したあと、引数 `_x` が改名で E1020 の偽陽性になったので、引数を使う形にした。
