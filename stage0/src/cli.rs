@@ -6388,11 +6388,23 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>) -> c
 
 /// 信頼のビルドなら `kasane.cert` を根に置く。そうでなければ (debug・bundle・wasm・untrusted-toolchain) 作らず、前のビルドの
 /// 生成物が残っていれば消す (古い証明書が今の成果物のものに見えないように。手書きは印で見分けて消さない)。
-fn finish_cert(root: &Path, reason: Option<&str>, job: &Option<CertJob>) {
+fn finish_cert(root: &Path, reason: Option<&str>, job: &Option<CertJob>, exe: &Path) {
     let path = root.join(crate::cert::FILE);
+    let att = crate::provenance::attestation_path(exe);
     match (reason, job.as_ref().and_then(|j| j.out.as_deref())) {
-        (None, Some(t)) if fs::write(&path, t).is_ok() => println!("certificate: {}", crate::cert::FILE),
+        (None, Some(t)) if fs::write(&path, t).is_ok() => {
+            println!("certificate: {}", crate::cert::FILE);
+            // 出どころの記録はバイナリができた後 (バイナリの SHA-256 を持つ)。書けなければ古いものを残さない。
+            let file = exe.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            match fs::read(exe).map(|b| crate::provenance::attestation(t, &b, &file)) {
+                Ok(a) if fs::write(&att, &a).is_ok() => println!("attestation: {}", rel(&norm(&att))),
+                _ => {
+                    let _ = fs::remove_file(&att);
+                }
+            }
+        }
         _ => {
+            let _ = fs::remove_file(&att);
             if fs::read_to_string(&path).is_ok_and(|t| crate::cert::is_generated(&t)) {
                 let _ = fs::remove_file(&path);
             }
@@ -6848,7 +6860,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             Ok(()) => {
                 println!("native executable: {}", rel(&norm(&exe)));
                 write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt), &confine_lines(&l, true, tgt));
-                finish_cert(&l.pkg.root, untrusted_reason(true, release, allow_bundle, tgt), &cert_job);
+                finish_cert(&l.pkg.root, untrusted_reason(true, release, allow_bundle, tgt), &cert_job, &exe);
                 println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
                 0
             }
@@ -6886,7 +6898,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
     }
     write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt), &confine_lines(&l, native_ok, tgt));
-    finish_cert(&l.pkg.root, untrusted_reason(native_ok, release, allow_bundle, tgt), &cert_job);
+    finish_cert(&l.pkg.root, untrusted_reason(native_ok, release, allow_bundle, tgt), &cert_job, &exe);
     if native_ok && skip_bundle {
         println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
     } else if native_ok {
@@ -6974,11 +6986,13 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     let m = lo.module.reachable_from(&refs);
     // 信頼のビルド: KIR の文面を印字して読み戻し、検算器が確かめた文面と kir_llvm が翻訳するものを同じにする (SOUND-9)。
     // 検算器が拒む形は証明書も下ろしも出さず止める (fail-closed、E9067)。
+    let mut embed = None;
     let m = match cert {
         Some(j) => {
             let text = crate::kir::print_module(&m);
             let m2 = crate::kir::parse_module(&text).map_err(|e| BuildFail::Tool(format!("E9067: the KIR text does not read back (compiler bug, please report): {}", e)))?;
             let c = crate::cert::make(&m2, &text, &j.ctx).map_err(|w| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; "))))?;
+            embed = Some(crate::provenance::embed_ir(&c, crate::kir_llvm::is_windows(tg.ir), crate::kir_llvm::is_macos(tg.ir)));
             j.out = Some(c);
             m2
         }
@@ -6986,6 +7000,10 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     };
     // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
     let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    // G10: 証明書の hash・ksn・sysroot の識別子をバイナリに埋める (証明書の本文は埋めない)。
+    if let Some(e) = embed {
+        ll.push_str(&e);
+    }
     // R7: G14 の表を定数として埋め込む (`.preinit_array` の `ksn_rt_confine` が読む。実行時に外す口は無い)。
     if let Some(t) = confine {
         crate::kir_llvm::embed_confine(&mut ll, t);
@@ -7668,6 +7686,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "explain" => cmd_explain(&rest),
         "ksnr-translate" => crate::ksnr::cmd(&rest),
         "ksnr-reverse" => crate::ksnr_rev::cmd(&rest),
+        "verify-bin" => crate::provenance::cmd(&rest),
         "bindgen" => {
             if rest.iter().any(|a| a == "--c") {
                 crate::bindgen_c::cmd_bindgen_c(&rest)

@@ -169,6 +169,8 @@
 - **終わりの条件 (追加)**: 全パッケージに `.ksnr` があり、写し直しの一致の検査が run_tests.py に入る。`.ksnh` が 0 本。
 - **実施の記録: 証明書の初版 (枝 w/cert)**。置き場は設計 3.2 のとおり根の `kasane.cert` (tomlstrict の 1 通りに寄せた TOML。生成の印の 1 行目つき)、中身の順は識別子 → 要約 (1a) → ソース → 性質 (G1〜G14) → 前提 → 根 → 確かめていない性質。作るのは `llvm_exe` (KIR の文面を印字して読み戻した検算の入力 = kir_llvm の翻訳の入力) と `cert.rs`。出す条件は `untrusted_reason` が `None` の組だけで、拒むときは E9067。検算器が拒む形・根から届く未下ろしは fail-closed。まだ入っていない fail-closed の条件 (`fmt(s) == s` の受理条件、依存の写し直し、const の評価の打ち切り、`panics never` の示せない関数、uncertain の件数の G7 の欄) と、lock 版 4 の段 3 のキー、バイナリへの hash の埋め込み (G10)、`.ksn-trust` の confine 行の移行は未。推奨の無い決定として、`ruleset` は仮に「葉の表の版 + 台帳の hash」とし (正式な規則の一覧 `spec/rules/` は未)、署名はしていない。
 
+- **実施の記録: 証明書とバイナリの結び (G10、枝 w/g10)**。バイナリに証明書の hash (`sha256:<hex>`)・ksn の識別子 (版 + build_id)・sysroot の識別子 (証明書の `[ident]` の値。今は「未記録」) だけを埋める (ELF は `.note.kasane` の note、PE は `.ksnprov`、Mach-O は `__DATA,__ksn_prov`。IR の定数に `llvm.used` で置くので、証明書を作る `llvm_exe` の中で済み、LLVM 無しの構成にも影響しない。wasm は信頼のビルドの対象外で埋めない)。記録はバイナリの横の `<バイナリ>.intoto.json` (in-toto Statement v1 + SLSA provenance v1。subject にバイナリの SHA-256、resolvedDependencies に証明書の SHA-256、internalParameters に ksn・sysroot。署名なし。時刻・パスは入れない)。`finish_cert` が証明書と同じ扱いで書く・消す。`ksn verify-bin <バイナリ> [--cert] [--attestation]` は埋めた hash と `kasane.cert`、バイナリと記録を照らし、失敗は E9068。`--rebuild` は未実装と出して失敗する。実装は `provenance.rs`、試験は `verify_bin.rs`。実物で確かめたのは ELF (試験) と PE (x86_64-windows-gnu のクロスで verify-bin が通る) まで。未: sysroot の固定 (crt・libgcc の hash、musl の静的リンク)、`--rebuild`、再現の CI、Mach-O の実機確認。推奨の無い決定として、記録の名前は `<バイナリ>.intoto.json`、埋め込みの読みは印の文字列の探索 (ちょうど 1 つ) とした。
+
 ### 段 4〜段 7 (改修計画 4 章と信頼の変換 7.3 のとおり)
 
 - 段 4: 型 (区別型・境界の fail-closed・Wrapping・Secret)。
