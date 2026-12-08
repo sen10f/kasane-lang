@@ -3,8 +3,8 @@ fn t.ok() -> u32 uses [alloc] panics never
     core.mem.drop(m.insert(1u32, std.string.String.new()))
     let r = m.get_mut(&1u32)
     if let Some(v) = r {
-        let c = fn() -> usize capture [&mut v] {
-            0usize
+        let c = fn() -> () capture [&mut v] {
+            v.clear()
         }
         core.mem.drop(c)
         core.mem.drop(m.insert(2u32, std.string.String.new()))

@@ -57,10 +57,20 @@ impl Translation {
             let (Some(u), Some(p)) = (&b.uses, &b.panics) else { continue };
             for l in lines.iter_mut() {
                 let Some(rest) = l.strip_prefix(&format!("fn {}", b.fqn)) else { continue };
-                if !(rest.starts_with('(') || rest.starts_with('[')) || l.contains(" uses [") {
+                if !(rest.starts_with('(') || rest.starts_with('[')) {
                     continue;
                 }
-                let from = l.rfind(" -> ").map_or(0, |i| i + 4);
+                // 引数の `)` の後ろの ` -> ` から先が戻り値の型と関数自身の属性 (引数・戻り値の fn ポインタ型の `uses [..]` と区別する)。
+                let open = l.find('(').unwrap_or(0);
+                let mut depth = 0i32;
+                let close = l[open..].char_indices().find_map(|(i, c)| {
+                    depth += (c == '(') as i32 - (c == ')') as i32;
+                    (depth == 0).then_some(open + i)
+                });
+                let Some(from) = close.and_then(|c| l[c..].find(" -> ").map(|i| c + i + 4)) else { continue };
+                if l[from..].matches(" uses [").count() > l[from..].matches("fn(").count() {
+                    continue;
+                }
                 let at = [" impls ", " stack ", " depth "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
                 l.insert_str(at, &format!(" uses [{}] panics {}", u.join(", "), p));
                 break;
@@ -102,9 +112,30 @@ fn strip_marks(raw: &str) -> (String, Vec<(usize, usize)>) {
     (out, map)
 }
 
+fn unraw_gen(ts: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    use proc_macro2::TokenTree as TT;
+    ts.into_iter()
+        .map(|t| match t {
+            TT::Group(g) => {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), unraw_gen(g.stream()));
+                ng.set_span(g.span());
+                TT::Group(ng)
+            }
+            TT::Ident(i) if i.to_string() == "r#gen" => TT::Ident(proc_macro2::Ident::new("gen", i.span())),
+            t => t,
+        })
+        .collect()
+}
+
 /// `src` (`.ksnr` の文面) を、モジュール `module` (例 `demo`・`demo.shape`) の生の正規形へ写す。
 pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
-    let file = syn::parse_file(src).map_err(|e| {
+    let toks = src.parse::<proc_macro2::TokenStream>();
+    // `r#gen` (Rust 2024 の予約語を名前に使う生識別子) は `gen` に戻して読む。他の `r#` は ident_tokens が拒む。
+    let parsed = match &toks {
+        Ok(ts) => syn::parse2::<syn::File>(unraw_gen(ts.clone())),
+        Err(_) => syn::parse_file(src),
+    };
+    let file = parsed.map_err(|e| {
         let s = e.span().start();
         if let Some((line, col)) = ksn_form(src) {
             return vec![Diag { code: "E0071", line, col, msg: "これは `.ksn` の形である。`.ksnr` は Rust の形で書く".into(), fix: Some(ksn_form_fix(src, module)) }];
@@ -112,7 +143,7 @@ pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
         vec![Diag { code: "E0070", line: s.line, col: s.column + 1, msg: format!("Rust として読めない: {}", e), fix: None }]
     })?;
     let mut cx = Cx::new(module);
-    if let Ok(ts) = src.parse::<proc_macro2::TokenStream>() {
+    if let Ok(ts) = toks {
         cx.ident_tokens(ts);
     }
     cx.collect_names(&file.items);
@@ -210,6 +241,8 @@ struct Cx {
     force_star: bool,
     /// `*` を足さない名前の位置 (式の住所): 閉包の末尾の式・呼び出しの関数の位置 (既存の `.ksn` は `x`・`c()` と書く)。
     plain_paths: HashSet<usize>,
+    /// `let mut x` の名前 (閉包の末尾の `x` に `*` を足すかの判定に使う。変更する名前は名前のまま返す形に寄せる)。
+    mut_names: HashSet<String>,
     /// 呼び出しの引数の位置の名前 (型が基本型と分かるときだけ `*` を足す。他は `&&T` → `&T` の強制に任せる)。
     arg_paths: HashSet<usize>,
     /// この file の `&mut self` のメソッド名 (閉包が `&mut` で取り込むかの判定用)。
@@ -333,7 +366,7 @@ fn pos<T: Spanned>(t: &T) -> (usize, usize) {
 
 impl Cx {
     fn new(module: &str) -> Cx {
-        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false, caps: vec![], no_star: false, force_star: false, plain_paths: HashSet::new(), arg_paths: HashSet::new(), mut_methods: HashSet::new() }
+        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false, caps: vec![], no_star: false, force_star: false, plain_paths: HashSet::new(), mut_names: HashSet::new(), arg_paths: HashSet::new(), mut_methods: HashSet::new() }
     }
 
     fn diag<T: Spanned>(&mut self, code: &'static str, at: &T, msg: &str, fix: Option<&str>) -> String {
@@ -354,9 +387,9 @@ impl Cx {
                 proc_macro2::TokenTree::Ident(i) => {
                     let n = i.to_string();
                     if n == "gen" {
-                        self.diag("E0070", &i, "名前 `gen` は Rust 2024 の予約語なので `.ksnr` に書けない (Kasane では使える名前だが、`.ksnr` は Rust 2024 として読む。設計 2.3)", Some("別の名前にする"));
+                        self.diag("E0070", &i, "名前 `gen` は Rust 2024 の予約語なので生識別子 `r#gen` と書く (Kasane の名前は `gen` のまま写す。設計 2.3)", Some("`r#gen` と書く"));
                     }
-                    if n.starts_with("r#") || !n.is_ascii() {
+                    if (n.starts_with("r#") && n != "r#gen") || !n.is_ascii() {
                         self.diag("E0070", &i, &format!("名前 `{}` は書けない (`r#` つき・非 ASCII の識別子は Kasane の字句に無い)", n), Some("別の名前 (ASCII) にする"));
                     }
                 }
@@ -422,7 +455,8 @@ impl Cx {
             };
             if let Some(n) = n {
                 // モジュール・関数・型の段は RESERVED_NAMES (パッケージ名と FQN の段) に掛かる。
-                if crate::project::RESERVED_NAMES.contains(&n.as_str()) {
+                // 文脈キーワード (`derive`・`linear`・`layout`・`capture` など) は `.ksn` の字句で名前のまま読め、検査器も受ける。
+                if crate::project::RESERVED_NAMES.contains(&n.as_str()) && !crate::lexer::is_contextual(&n) {
                     self.diag("E0070", it, &format!("名前 `{}` は Kasane の予約名で `.ksn` に書けない", n), Some("別の名前にする"));
                 }
                 self.names.insert(n);
@@ -972,7 +1006,11 @@ impl Cx {
                 syn::FnArg::Receiver(r) => {
                     let st = self.self_ty.clone().unwrap_or_else(|| "Self".into());
                     let t = if r.colon_token.is_some() {
-                        self.ty(&r.ty)
+                        // `self: &Self` と書いた形は `Self` のまま写す (持ち主の型の名前にしない)。
+                        let saved = self.self_ty.take();
+                        let t = self.ty(&r.ty);
+                        self.self_ty = saved;
+                        t
                     } else if let Some((_, lt)) = &r.reference {
                         let l = lt.as_ref().map(|l| format!("'{} ", l.ident)).unwrap_or_default();
                         format!("&{}{}{}", l, if r.mutability.is_some() { "mut " } else { "" }, st)
@@ -1071,7 +1109,9 @@ impl Cx {
                     Type::Slice(s) => format!("[{}]", self.ty(&s.elem)),
                     other => self.ty(other),
                 };
-                format!("&{}{}{}", l, if r.mutability.is_some() { "mut " } else { "" }, inner)
+                // `&&` は 1 つの字句なので、参照の参照は `& &T` と離す。
+                let gap = if l.is_empty() && r.mutability.is_none() && inner.starts_with('&') { " " } else { "" };
+                format!("&{}{}{}{}", l, if r.mutability.is_some() { "mut " } else { "" }, gap, inner)
             }
             Type::Slice(_) => self.outside(t, "素のスライス型 (`&[T]` で書く)"),
             Type::Array(a) => format!("[{}; {}]", self.ty(&a.elem), self.const_expr(&a.len)),
@@ -1322,7 +1362,12 @@ impl Cx {
                     self.declare(l, nm, if names.len() == 1 { prim.clone() } else { None });
                 }
                 let (mutq, p) = match pat {
-                    Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => (pi.mutability.is_some(), pi.ident.to_string()),
+                    Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => {
+                        if pi.mutability.is_some() {
+                            self.mut_names.insert(pi.ident.to_string());
+                        }
+                        (pi.mutability.is_some(), pi.ident.to_string())
+                    }
                     other => (false, self.pat(other)),
                 };
                 let t = ty.map(|t| format!(": {}", t)).unwrap_or_default();
@@ -1719,7 +1764,11 @@ impl Cx {
             e => Some(e),
         };
         if let Some(Expr::Path(p)) = tail {
-            self.plain_paths.insert(p as *const syn::ExprPath as usize);
+            // 基本型と分かっている外の名前を借りて返すなら `*` を足す (`|| n` → `capture [&n] { *n }`)。それ以外は名前そのまま。
+            let prim_cap = !moves && p.path.get_ident().is_some_and(|i| outer.contains(&i.to_string()) && !self.mut_names.contains(&i.to_string()) && self.is_prim_name(&i.to_string()));
+            if !prim_cap {
+                self.plain_paths.insert(p as *const syn::ExprPath as usize);
+            }
         }
         let depth = self.scopes.len();
         self.scopes.push(vec![]);

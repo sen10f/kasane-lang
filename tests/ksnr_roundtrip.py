@@ -301,45 +301,53 @@ def main():
 
     # 2 周目: 見出しの uses・panics だけが違う関数は、推論で戻らない所 (設計 9.1 の表の uncertain・決定 4) なので、
     # その関数の宣言を `#[uses(..)]`・`#[panics(..)]` に残して逆変換し直し、もう一度写して確かめる (直せたものは effects_kept に数える)。
-    retry = {}
-    for rel in sel:
-        r = results[rel]
-        if r['stage'] != 'mismatch':
-            continue
-        orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
-        a_eff, b_eff = hdr_eff(orig), hdr_eff(r['got'])
-        diffs = sorted(k for k in a_eff if k in b_eff and a_eff[k] != b_eff[k])
-        if diffs:
-            retry[rel] = diffs
-    s2 = {}
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for rel, res in zip(retry, ex.map(lambda rel: stage1(rel, ','.join(retry[rel])), retry)):
-            s2[rel] = res
-    pk2 = collections.defaultdict(list)
-    lone2 = []
-    for rel, (module, raw, notes, fail) in s2.items():
-        if fail:
-            continue
-        pkg = pkg_of(rel, tomls)
-        if rel in pk_all.get(pkg, []):
-            pk2[pkg].append((rel, raw))
-        else:
-            lone2.append((rel, module, raw))
-    got2 = {}
-    for pkg, items in pk2.items():
-        got2.update(run_pkg(pkg, items))
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for rel, g in ex.map(lambda t: run_lone(t[0], *t[1], tag='lone2'), enumerate(lone2)):
-            got2[rel] = g
-    for rel, g in got2.items():
-        r = results[rel]
-        orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
-        if g == orig:
-            r.update(stage='match', why='', effects_kept=len(retry[rel]))
-        else:
-            r.update(why=classify(orig, g), diff=first_diff(orig, g))
-    for r in results.values():
-        r.pop('got', None)
+    for rnd in (1, 2):
+        retry = {}
+        for rel in sel:
+            r = results[rel]
+            if r['stage'] != 'mismatch' or 'got' not in r:
+                continue
+            orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+            a_eff, b_eff = hdr_eff(orig), hdr_eff(r['got'])
+            diffs = sorted(k for k in a_eff if k in b_eff and a_eff[k] != b_eff[k])
+            if rnd == 2 and classify(orig, r['got']).startswith('uses/panics'):
+                # 3 周目: まだ uses・panics の差だけなら、推論の順序に依る (uncertain の組) ので、そのファイルの全関数の宣言を残す。
+                diffs = sorted(a_eff)
+            if diffs:
+                retry[rel] = diffs
+        s2 = {}
+        with cf.ThreadPoolExecutor(a.jobs) as ex:
+            for rel, res in zip(retry, ex.map(lambda rel: stage1(rel, ','.join(retry[rel])), retry)):
+                s2[rel] = res
+        pk2 = collections.defaultdict(list)
+        lone2 = []
+        for rel, (module, raw, notes, fail) in s2.items():
+            if fail:
+                continue
+            pkg = pkg_of(rel, tomls)
+            if rel in pk_all.get(pkg, []):
+                pk2[pkg].append((rel, raw))
+            else:
+                lone2.append((rel, module, raw))
+        got2 = {}
+        for pkg, items in pk2.items():
+            got2.update(run_pkg(pkg, items))
+        with cf.ThreadPoolExecutor(a.jobs) as ex:
+            for rel, g in ex.map(lambda t: run_lone(t[0], *t[1], tag='lone2'), enumerate(lone2)):
+                got2[rel] = g
+        for rel, g in got2.items():
+            r = results[rel]
+            orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+            if g == orig:
+                r.update(stage='match', why='', effects_kept=len(retry[rel]))
+            else:
+                r.update(why=classify(orig, g), diff=first_diff(orig, g), got=g)
+    for rel, r in results.items():
+        g = r.pop('got', None)
+        if g is not None and a.report:  # 不一致の写し直しの結果は、報告の隣の <report>.d/ に置く (差を見る用)
+            gp = os.path.join(a.report + '.d', rel)
+            os.makedirs(os.path.dirname(gp), exist_ok=True)
+            open(gp, 'w', encoding='utf-8').write(g)
 
     n_all = len(sel)
     cnt = collections.Counter(r['stage'] for r in results.values())

@@ -49,6 +49,14 @@ impl T {
     fn is(&self, s: &str) -> bool {
         self.k != K::Str && self.k != K::Chr && self.s == s
     }
+    /// 出力の字面。`gen` は Rust 2024 の予約語なので生識別子で写す (設計 2.3)。
+    fn text(&self) -> &str {
+        if self.k == K::Id && self.s == "gen" {
+            "r#gen"
+        } else {
+            &self.s
+        }
+    }
 }
 
 const OPS2: &[&str] = &["=>", "->", "==", "!=", "<=", ">=", "&&", "||", "::", ".."];
@@ -139,7 +147,7 @@ fn render(ts: &[T], base: usize) -> String {
         } else if t.sp {
             s.push(' ');
         }
-        s.push_str(&t.s);
+        s.push_str(t.text());
     }
     s
 }
@@ -151,7 +159,7 @@ fn flat(ts: &[T]) -> String {
         if i > 0 && (t.sp || t.nl.is_some()) {
             s.push(' ');
         }
-        s.push_str(&t.s);
+        s.push_str(t.text());
     }
     s
 }
@@ -203,7 +211,12 @@ impl Rev<'_> {
                 segs = f;
             }
             if segs.len() > self.module.len() && segs[..self.module.len()] == self.module[..] && (segs.len() == self.module.len() + 1 || upper(&segs[self.module.len()])) {
-                segs.drain(..self.module.len());
+                // 局所名と衝突する (`http.server(&mut server)`) ときは、接頭辞を落とさず `crate::` から書く。
+                if locals.contains(&segs[self.module.len()]) {
+                    segs.insert(0, "crate".to_string());
+                } else {
+                    segs.drain(..self.module.len());
+                }
             }
             let mut first = ts[i].clone();
             first.s = segs.join("::");
@@ -465,8 +478,22 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
     // 戻り値の型: 深さ 0 の属性の語 (`const`・`uses`・`stack`・`depth`・`impls`・`pub`) まで。
     let st = i;
     let mut d = 0i32;
+    // 戻り値の型が fn ポインタ型なら、その型自身の `uses [..] panics X` が先に来る (関数の属性と区別する)。
+    let mut fn_types = 0usize;
     while i < ts.len() {
         let t = &ts[i];
+        if d == 0 && t.k == K::Id && t.s == "fn" && ts.get(i + 1).is_some_and(|n| n.is("(")) {
+            fn_types += 1;
+        }
+        if d == 0 && fn_types > 0 && t.k == K::Id && t.s == "uses" && ts.get(i + 1).is_some_and(|n| n.is("[")) {
+            if let Some(c) = find_close(&ts, i + 1) {
+                if ts.get(c + 1).is_some_and(|n| n.is("panics")) {
+                    fn_types -= 1;
+                    i = c + 3;
+                    continue;
+                }
+            }
+        }
         match t.s.as_str() {
             "(" | "[" if t.k == K::Op => d += 1,
             ")" | "]" if t.k == K::Op => d -= 1,
@@ -998,8 +1025,34 @@ fn convert_closures(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
             i += 1;
             continue;
         }
+        // `fn(..) -> R uses [..] panics X` は fn ポインタ型 (閉包の頭に `uses` は無い)。
+        let is_fn_type = |c: usize| {
+            // `)` の後ろを、`capture`・`{` (閉包の頭の終わり) か式・型の終わりまで読み、戻り値の中の fn ポインタ型の数より `uses` が多ければ型。
+            let (mut j, mut d, mut fns, mut uses) = (c + 1, 0i32, 0usize, 0usize);
+            while j < ts.len() {
+                let t = &ts[j];
+                if t.k == K::Op {
+                    match t.s.as_str() {
+                        "(" | "[" => d += 1,
+                        ")" | "]" if d == 0 => break,
+                        ")" | "]" => d -= 1,
+                        "=" | "," | ";" | "{" if d == 0 => break,
+                        _ => {}
+                    }
+                } else if t.k == K::Id && d == 0 {
+                    match t.s.as_str() {
+                        "capture" => break,
+                        "fn" if ts.get(j + 1).is_some_and(|n| n.is("(")) => fns += 1,
+                        "uses" => uses += 1,
+                        _ => {}
+                    }
+                }
+                j += 1;
+            }
+            uses > fns
+        };
         if ts[i].is("fn") && ts.get(i + 1).is_some_and(|t| t.is("(")) {
-            if let Some(c) = find_close(&ts, i + 1) {
+            if let Some(c) = find_close(&ts, i + 1).filter(|&c| !is_fn_type(c)) {
                 notes.push("closure");
                 // capture の欄を先に読む。
                 let (mut moves, mut borrows): (usize, Vec<String>) = (0, vec![]);
@@ -1496,6 +1549,8 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
                         rv.notes.push("test_name");
                         continue;
                     };
+                    // 残りが数字で始まる (`test_99999`) と識別子にならないので、`test_` を残す (写すとき `test_` で始まれば足さない)。
+                    let fname = if fname.starts_with(|c: char| c.is_ascii_digit()) { last } else { fname };
                     (format!("#[test({})]", tgt), fname.to_string())
                 };
                 let b = rv.body_text(body, &[], 4);
@@ -1530,7 +1585,11 @@ impl Rev<'_> {
             let ty = self.type_text(&p[colon + 1..]);
             if pn == "self" {
                 let o = owner.unwrap_or("Self");
-                let simple = if ty == o || ty == "Self" {
+                // 持ち主の型の中で `Self` と書いた形は、`self: &Self` のまま残す (`&self` は持ち主の型の名前に写る)。
+                let literal_self = owner.is_some() && matches!(ty.as_str(), "Self" | "&Self" | "&mut Self");
+                let simple = if literal_self {
+                    None
+                } else if ty == o || ty == "Self" {
                     Some("self".to_string())
                 } else if ty == format!("&{}", o) || ty == "&Self" {
                     Some("&self".to_string())

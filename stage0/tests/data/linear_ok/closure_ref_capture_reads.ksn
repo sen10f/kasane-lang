@@ -12,6 +12,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     t.consume(s)
     let mut m = t.mk()
     let g = fn() -> usize capture [&mut m] {
+        m.clear()
         m.len()
     }
     core.mem.drop(g())
