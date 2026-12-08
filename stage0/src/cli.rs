@@ -7601,6 +7601,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "context" => cmd_context(&rest),
         "explain" => cmd_explain(&rest),
         "ksnr-translate" => crate::ksnr::cmd(&rest),
+        "ksnr-reverse" => crate::ksnr_rev::cmd(&rest),
         "bindgen" => {
             if rest.iter().any(|a| a == "--c") {
                 crate::bindgen_c::cmd_bindgen_c(&rest)

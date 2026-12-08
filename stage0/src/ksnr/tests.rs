@@ -243,3 +243,103 @@ fn rejects_ksn_form() {
     let d = err("fn f() {");
     assert_eq!(d[0].code, "E0070");
 }
+
+// ---- 手順 3: 種類 3 の診断・名前の対応表・設計の表に行の無かった形 ----
+
+#[test]
+fn const_fn_maps_to_const_marker() {
+    // `const fn` は `-> T const` に写す (どちらも定数の評価に使える関数)。以前は黙って落ちていた。
+    let r = ok("pub const fn f() -> u32 { 1 }", "m");
+    assert!(r.contains("fn m.f() -> u32 const pub"), "{}", r);
+}
+
+#[test]
+fn rust_2024_reserved_gen_is_rejected_but_contextual_words_are_names() {
+    // `gen` は Rust 2024 の予約語 (設計 2.3 の末尾): 局所名・関数名・欄名のどこでも拒む。
+    has("fn f() { let gen = 1; }", "E0070");
+    has("fn gen() {}", "E0070");
+    // 文脈キーワード (is・depth・close) は写した `.ksn` の字句で名前のまま読める (ksn check で確認した)。拒む位置は無い。
+    let r = ok("fn f(is: Option<u32>, close: u32, depth: u32) -> bool { let stack = close; is.is_some() && stack == depth }", "m");
+    assert!(r.contains("is is Some(_) && stack == depth"), "{}", r);
+}
+
+#[test]
+fn e0071_main_fix_is_the_rewritten_rust_form() {
+    let d = err("fn m.f(n: u32) -> u32 uses [] panics never pub\n    n.wrapping_add(1u32)\nend m.f\n");
+    assert_eq!(d[0].code, "E0071");
+    let fix = d[0].fix.clone().unwrap();
+    assert!(fix.contains("pub fn f(n: u32) -> u32 {") && fix.contains("n.wrapping_add(1u32)"), "{}", fix);
+    // 写し直した形は、そのまま `.ksnr` として通る。
+    let body: String = fix.lines().skip(1).collect::<Vec<_>>().join("\n");
+    assert!(translate(&body, "m").is_ok(), "{}", body);
+}
+
+#[test]
+fn semantic_choice_rows_of_4_2() {
+    // unwrap・expect・添字は、明示の `#[panics(never)]` の中でだけ止める (外では推論が `panics may` を書く)。
+    has("#[panics(never)] fn f(o: Option<u32>) -> u32 { o.unwrap() }", "E0072");
+    has("#[panics(never)] fn f(v: &[u32]) -> u32 { v[0] }", "E0072");
+    ok("fn f(o: Option<u32>) -> u32 { o.unwrap() }", "m");
+    // Result を捨てる `v.push(x);` は `?` か drop を書かせる。
+    let d = err("fn f(v: &mut Vec<u32>) { v.push(1); }");
+    assert_eq!((d[0].code, d[0].fix.as_deref()), ("E0072", Some("v.push(1)?")));
+    ok("fn f(v: &mut Vec<u32>) -> Result<(), E> { v.push(1)?; Ok(()) }", "m");
+    // String::from・to_string は確保の失敗が Result になる。
+    let d = err("fn f(s: &str) { let a = String::from(s); }");
+    assert_eq!((d[0].code, d[0].fix.as_deref()), ("E0072", Some("std::string::String::from_str(s)?")));
+    has("fn f(s: &str) { let a = s.to_string(); }", "E0072");
+    // `let _ = place` は動かさない (Kasane の drop は動かす)。
+    has("fn f(x: u32) { let _ = x; }", "E0072");
+    ok("fn f(x: u32) { let _ = g(x); }", "m");
+}
+
+#[test]
+fn test_attr_names_the_target() {
+    let r = ok("pub fn fib(n: u32) -> u32 { n } #[test(fib)] fn ten() { assert_eq!(fib(1), 1); } #[test(fib)] fn test_two() { assert_eq!(fib(2), 2); }", "demo");
+    assert!(r.contains("test demo.fib.test_ten") && r.contains("test demo.fib.test_two"), "{}", r);
+    let r = ok("struct S { a: u32 } impl S { fn add(&self) -> u32 { 1 } } #[test(S::add)] fn t1() { }", "m");
+    assert!(r.contains("test m.S.add.test_t1"), "{}", r);
+    let r = ok("#[test] fn plain() { }", "m");
+    assert!(r.contains("test m.plain"), "{}", r);
+}
+
+#[test]
+fn closures_without_captures_are_written_with_types() {
+    let r = ok("fn f() -> u32 { let g = |a: u32, b: u32| -> u32 { a }; g(1, 2) }", "m");
+    assert!(r.contains("fn(a: u32, b: u32) -> u32 capture [] {"), "{}", r);
+    // 外の束縛を使う閉包の capture は型検査で決める (推論の段)。型注釈の無い閉包も同じ。
+    let d = err("fn f(k: u32) -> u32 { let g = |a: u32| -> u32 { a + k }; g(1) }");
+    assert_eq!(d[0].code, "E0073");
+    assert!(d[0].msg.contains('k'), "{:?}", d);
+    has("fn f() -> u32 { let g = |a| a; 1 }", "E0073");
+}
+
+#[test]
+fn effect_set_and_fn_pointer_type_macros() {
+    let r = ok("fn f<H: Handler<uses![io::console], never>>(h: H) {}", "m");
+    assert!(r.contains("H: Handler<[io.console], never>"), "{}", r);
+    let r = ok("fn f(g: fn_t!(fn(u32) -> u32, uses![], never)) {}", "m");
+    assert!(r.contains("g: fn(u32) -> u32 uses [] panics never"), "{}", r);
+    has("fn f(g: fn(u32) -> u32) {}", "E0073");
+}
+
+#[test]
+fn unsafe_block_takes_its_reason_from_safety_macro() {
+    let r = ok("fn f(p: *const u32) -> u32 { unsafe { safety!(\"ptr\", \"p is valid\"); core::ptr::read(p) } }", "m");
+    assert!(r.contains("unsafe \"ptr\" \"p is valid\" {"), "{}", r);
+    has("fn f(p: *const u32) -> u32 { unsafe { core::ptr::read(p) } }", "E0070");
+    has("fn f(p: *const u32) -> u32 { unsafe { safety!(\"a\"); core::ptr::read(p) } }", "E0070");
+}
+
+#[test]
+fn with_attr_wraps_the_rest_of_the_block() {
+    let r = ok("fn f(path: &str) -> u32 { { #[with(close = core::mem::drop(file))] let mut file = open(path); read(&mut file) } }", "m");
+    assert!(r.contains("with mut file = open(path) close core.mem.drop(file) {"), "{}", r);
+    assert!(!r.contains("{ with"), "{}", r);
+}
+
+#[test]
+fn std_module_use_becomes_import() {
+    let r = ok("use std::fs; pub fn f() -> u32 { fs::size() }", "m");
+    assert!(r.starts_with("import std.fs") && r.contains("fs.size()"), "{}", r);
+}
