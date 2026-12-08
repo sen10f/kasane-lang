@@ -1,0 +1,33 @@
+static t.L: std.sync.RwLock<u64> = std.sync.RwLock.new(0u64) pub
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread, time.mono] panics may
+    let mut i = 0u32
+    while i < 150u32 {
+        t.round(18u64 + u64.from_u32(i % 5u32))
+        i = i + 1u32
+    }
+    core.mem.drop(std.io.print_line("rw wake ok"))
+    Ok(())
+end t.main
+
+fn t.round(ms: u64) -> () uses [alloc, state, thread, time.mono] panics may
+    let g = t.L.write()
+    let worker = t.spawn_writer()
+    std.thread.sleep(ms)
+    core.mem.drop(g)
+    worker.join()
+end t.round
+
+fn t.spawn_writer() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
+    let spawned = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> () capture [] {
+            let mut g = t.L.write()
+            *g.get_mut() = *g.get() + 1u64
+        },
+    )
+    match spawned {
+        Ok(handle) => handle
+        Err(_) => core.panic.panic("spawn failed")
+    }
+end t.spawn_writer

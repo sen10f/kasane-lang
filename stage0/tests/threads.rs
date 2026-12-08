@@ -1214,6 +1214,22 @@ fn threads_native_channel_stress_two_cpus_never_reports_a_false_deadlock() {
     }
 }
 
+/// 錠を持つ main が解いてすぐ join に入ると、錠を待っていた子 (時間つきの待ちで数えられたまま) と合わせて「全員待ち」に見え、
+/// 子が取れるのに偽の deadlock の panic で落ちていた (RwLock の待ち・join の待ち)。20 回で 0 回。
+#[test]
+fn threads_native_rwlock_release_then_join_never_reports_a_false_deadlock() {
+    if cfg!(not(target_os = "linux")) {
+        return;
+    }
+    let t = threads_pkg("rwlock_wake_race", "rwwake");
+    let p = threads_build(&t, true);
+    for i in 0..20 {
+        let r = output_within(Command::new(&p), 300);
+        assert_eq!(r.status.code(), Some(0), "run {}: {}", i, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "rw wake ok\n");
+    }
+}
+
 /// `KSN_TEST_SPAWN_FAIL` (試験用の旗。木走査だけ): `spawn` の失敗はクロージャを `SpawnError` で返し、`Err` の腕がそれを走らせて取り込んだ線形値を消費する。
 /// KIR の実行系 (VM・ネイティブ) の `spawn` は失敗しない (表が満杯なら panic) ので、旗は木走査だけが見る。
 #[test]

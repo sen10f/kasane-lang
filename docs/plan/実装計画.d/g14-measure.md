@@ -33,9 +33,9 @@
 | 項目 | 結果 |
 |---|---|
 | パッケージ数 | 27 (apps 6、examples 20、selfhost/driver 1) |
-| `ksn test --both` が強制ありで落ちるもの、強制なしと違うもの | 0・0 (`examples/tutorial_ffi` の 2 本は強制なしでも「`rect_from` が `libffi.so` に無い」で落ちる。強制と無関係) |
+| `ksn test --both` が強制ありで落ちるもの、強制なしと違うもの | 0・0 (`examples/tutorial_ffi` の 2 本は強制なしでも「`rect_from` が `libffi.so` に無い」で落ちたが、測定のやり方の誤り。下の行) |
 | 実行体の終了コード・出力が強制ありとなしで違うもの | 0 (最初の測定で `apps/shortener_https` が違うと出たのは、1 行の JSON の時刻の差だった。正規化して同じ) |
-| 強制なしでも動かないもの (強制と無関係) | `apps/todo_spa` (wasm の `env` を読めず 101)、`examples/tutorial_bindgen` (`libdemo.so` が無く 101)、`examples/tutorial_ffi` (101)、`examples/kvlib` (実行体が 2 で終わる。原因は調べていない)。どれも強制ありと同じ結果 |
+| 強制なしでも動かないもの (強制と無関係) | 4 つとも処理系・例の誤りではなく測定のやり方の側。`examples/tutorial_ffi`・`examples/tutorial_bindgen` は先に各ディレクトリの `sh build.sh` で C の共有ライブラリ (`libffi.so`・`libdemo.so`) を作る前提で、作らずに走らせたため落ちた (tutorial_ffi は `search = ["."]` に libffi.so が無く、システムの別の `libffi.so` が引かれて `rect_from` が無いと出た)。build.sh の後は `ksn test` 2 本・`ksn run` とも通る。`apps/todo_spa` は wasm 用 (`web/` の boot.mjs が `env` を差す) でネイティブでは `env` を読めず 101 になるのが仕様。`examples/kvlib` は `entry` の無いライブラリで、`ksn build` は「ライブラリなので bundle」を作り、実行体を引数なしで走らせると 2 で終わるのが仕様 (`ksn test` は 4 本通る)。どれも強制ありと同じ結果。`run_tests.py` は apps の `check`・`fmt --check` (todo_spa を含む) を回すが、`examples/tutorial_*`・`kvlib` の `test` は含まない |
 | 引数なしで使い方を出して 1 で終わるもの (同じ) | `apps/csvtool`、`apps/shortener_https`、`selfhost/driver` |
 | 8 秒で時間切れ (サーバー。同じ) | `apps/wiki` (124) |
 
