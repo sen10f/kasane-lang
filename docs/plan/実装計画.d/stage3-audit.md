@@ -1,0 +1,38 @@
+# 段 3 の項目の照合 (2026-12-08、枝 w/s3rest)
+
+改修計画 (docs/design/設計_改修計画.md 4 章の段 3) と trust-overhaul.md の段 3 の項目を、実装と試験に照らした表。「済」は根拠のコードか試験がある、「一部」は一部だけある、「未」は痕跡が無い (この照合では実装の有無を grep と CHANGELOG で見ただけで、全コーパスでの再実行はしていない)。`.ksnr` の項目と証明書の fail-closed・lock のキー・G7 は別の枝が進めているので、ここでは状態だけ書く。
+
+| 項目 | 状態 | 根拠 |
+|---|---|---|
+| 信頼のビルドで pure_region による深さの検査の省略を使わず、省いた関数を 0 にする (3.3) | 済 | `kir_llvm::emit_program(.., trusted)` が `pure_h` を空にする。隠しの計測 `KSN_DEPTH_STATS=1` が `DEPTHSKIP omitted=<数> trusted=<真偽>` を出し、試験 `kir_inline_depth.rs::the_trusted_build_omits_zero_depth_checks` が信頼のビルド 0・`--untrusted-toolchain` 1 以上を確かめる。IR に `.w`/`.slow` が無い `the_trusted_build_has_no_dispatched_region` |
+| const の評価の照合 (5.5 の 1、決定 41) | 済 | `stage0/src/const_xcheck.rs` (S3-6)、E9066、試験 `stage0/tests/const_xcheck.rs`。全コーパスの食い違い 0 の確かめは CHANGELOG S3-6 |
+| MemLoad・MemStore を origin ごとに数え、型つきの Ptr で検算になる割合を測る (決定 26・45) | 済 (測定) | `kverify/memstats.rs`・`KSN_MEM_STATS`・`tests/mem_stats.py` (S3-5)。数は設計_信頼の変換.md 2.1 の 1 の「測った数」と docs/decisions/README.md に記録: MemLoad・MemStore は user 94.5%・総称でない std 77.6%・std のインスタンス 95.3%・rt 68.1% が検算になる形、PtrAdd と要素の bitcast は数 %。入れるかの決定は閾値が無いので未決 (段 5 の前に利用者が決める) |
+| 検算器の部品置き場・呼び出しの木と SCC (G12・G13 で共有) | 済 | `kverify/callgraph.rs` (S3-1)。kir_opt の recursive_keys・kir_llvm の depth_sccs を寄せた |
+| G12 の (d) 根ごとの深さの上界 D(r) か上界の無い理由 | 済 | `kverify/depth.rs` (S3-3) |
+| G13 の total の判定 (検算器) | 済 | `kverify/term.rs` (S3-4)。前段の判定との全コーパスの一致は CHANGELOG の S3-4 |
+| 検算器が下ろしと型推論を参照しない | 一部 | `kverify/` は `crate::kir` だけに依存 (S3-1)。verify_func 本体 (kir.rs) の切り出しは未 |
+| 静的な支配木の検査 | 済 | `kverify/dom.rs` (S3-7) |
+| 下ろしきりの検算 (G8) | 済 | `unlowered` の行 (S3-8) |
+| VEC_REFS を KIR の属性にする・kir_borrowck の Unknown を検算器で誤りにする | 未 | `kir.rs` に VEC_REFS の痕跡のみ。属性化の実装なし |
+| KIR の Func の origin を文面に書き、stdlib の hash・公理の表・信頼の表と照らす | 一部 | origin は文面にある (memstats が使う)。hash の照合・公理の表 (`spec/rules/axioms.toml` は「未整備」)・信頼の表は未 |
+| 検算器の行数の実測 (決定 39) | 一部 | `kverify/` は 1,032 行 (この日の実測。verify_func を含めた切り出しの後に 2.0.1 と比べ直す) |
+| lock と証明書の効果を検算器の受理した KIR から取る | 未 | |
+| F6 ruleset と `spec/rules/` | 済 | `spec/rules/` 5 表 + `ruleset.toml`、`cert::check_ruleset`、E9068 |
+| F4 証明書の初版 (G1〜G14 の欄) | 済 | `cert.rs`、E9067、`stage0/tests/certificate.rs` |
+| fail-closed の条件 (`fmt(s)==s` の受理、依存の写し直し、const の打ち切り、`panics never` の示せない関数、G7 の件数) | 一部 | 検算器の拒否・退避は済。ほかは別の枝 (trust-overhaul.md の証明書の記録) |
+| lock 版 4 の段 3 のキー (ruleset・api.kir・panic_points・props) | 未 | 別の枝 |
+| G10 (バイナリへの hash の埋め込み・`ksn verify-bin`) | 済 | `provenance.rs`、`stage0/tests/verify_bin.rs`。`--rebuild`・sysroot の固定は未 |
+| 所有の注記の設計文書 | 未 | docs/design に無い |
+| B3 (揺れの台帳と KIR の hash の一覧。台帳に無い受理で CI が落ちる) | 未 | 台帳・CI の検査の痕跡なし |
+| B5 の残り (len の影を TAST へ・fmt を単体の関数に) / B2 の最終形 (`fmt(s)==s` を受理の条件に。見送り分岐 0) | 未 | cert.rs の記録も未と書く。fmt.rs の見送り分岐 (:879・:1319 など) は残る |
+| B6 (正規形の表・案内の文面の検査・fix の TAST 化・.sig を規則 O に) | 一部 | `spec/rules/canon.toml` (正規形 8 行) と check_all.py の 10 番は済。案内の文面のコード片の検査・fix の TAST 化は未 |
+| B4 (`let _名前`・E2073 の拡張・メソッドを値として渡す形) | 一部 | E2073 (explain.rs:129) はあり、拡張・残りは未確認 |
+| 証明: 数え上げの while を for にする規則 | 済 | `tast_rules/oneway.rs:475` (E2070) |
+| 証明: 段 A0・A-1・A-2 | 未 | 算術の証明は `arith_proof::ENABLED=false` (アルファで切った) |
+| `.ksnr` (E2) 全体・`.ksnh` 0 本 | 別の枝 | 触らない。trust-overhaul.md の対象の範囲の決定のとおり |
+| E1 の検証 (fix 後に残る診断・前段が通して検算器が拒んだ件数) | 未 | |
+
+## 段 3 を閉じるのに残るもの
+
+- 改修計画の終わりの条件のうち: 台帳 (B3)・正規形の表の全行の試験と案内の文面の検査 (B6)・全コーパスで `fmt(s)==s` と見送り分岐 0 (B2・B5)・証明の段 A の条件・fail-closed の全条件・G7 の件数・lock 版 4 のキー・検算器が下ろしに依らない切り出し (verify_func・VEC_REFS・origin の照合)・型つきの Ptr を入れるかの決定の記録 (測定は済、決定が未)。
+- `.ksnr` の全パッケージの写し直しの一致と `.ksnh` 0 本は別の枝。

@@ -97,6 +97,24 @@ fn the_trusted_build_has_no_dispatched_region() {
     assert!(body.contains("@ksn.depth"), "t.c1 should keep the depth check: {}", body);
 }
 
+/// 隠しの計測 `KSN_DEPTH_STATS=1` が、深さの検査を省いた関数の数を出す: 信頼のビルドは 0、`--untrusted-toolchain` は 1 以上。
+#[test]
+fn the_trusted_build_omits_zero_depth_checks() {
+    let omitted = |extra: &[&str], name: &str| -> u64 {
+        let t = Tmp::new(name, &src(5));
+        let mut args = vec!["build", "--release"];
+        args.extend_from_slice(extra);
+        args.extend_from_slice(&["--emit-llvm", "out.ll"]);
+        let o = run_with_env(&args, &t.0, &[("KSN_DEPTH_STATS", "1")]);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        let err = text(&o.stderr);
+        let l = err.lines().find(|l| l.starts_with("DEPTHSKIP ")).unwrap_or_else(|| panic!("no DEPTHSKIP: {}", err));
+        l.split("omitted=").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(omitted(&[], "depth_stats_trusted"), 0);
+    assert!(omitted(&["--untrusted-toolchain"], "depth_stats_untrusted") >= 1);
+}
+
 /// 鎖の関数が 2 MB の局所の配列を持つとき、残りの検査は鎖の枠の上限を見て遅い道へ回る。
 /// スレッドの再帰が底に近づいても、ネイティブは SIGSEGV (終了コードなし) ではなく `stack overflow` (102) で止まる。
 #[test]

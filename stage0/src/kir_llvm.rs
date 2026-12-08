@@ -873,6 +873,10 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     let bare_base = bare_base_insts(m);
     let pure_h0 = if trusted { HashMap::new() } else { pure_region(m, entry, &bare_base) };
     let dscc0 = depth_sccs(m, &pure_h0);
+    // 隠しの計測: 深さの検査を省いた (純粋域の) 関数の数。信頼のビルドでは 0 (段 3・信頼の変換 3.3)。
+    if std::env::var_os("KSN_DEPTH_STATS").is_some() {
+        eprintln!("DEPTHSKIP omitted={} trusted={}", pure_h0.len(), trusted);
+    }
     let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, bare_base, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope) };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
