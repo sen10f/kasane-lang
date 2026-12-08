@@ -91,6 +91,10 @@ fn has_unsafe(v: &crate::parser::V) -> bool {
     false
 }
 
+/// 直前の `check` の、照合の外の数 (集成体・下ろせない・外へ届く) と、手数の上限で打ち切られた数。信頼のビルドの受理の条件と証明書が読む。
+pub static LAST_UNCHECKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static LAST_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// 照合の件数 (隠しの CONSTX の行)。
 #[derive(Default, Debug, PartialEq)]
 pub struct Stats {
@@ -103,6 +107,8 @@ pub struct Stats {
 
 /// `vals` (定義の添字と木走査の値) を kir_exec の評価と照らす。食い違いごとに E9066 を返す。`limit` は 1 つの初期化式の手数の上限。
 pub fn check(p: &Program, user: &[usize], vals: &[(usize, Val)], limit: u64) -> Vec<Diag> {
+    LAST_UNCHECKED.store(0, std::sync::atomic::Ordering::Relaxed);
+    LAST_LIMIT.store(0, std::sync::atomic::Ordering::Relaxed);
     if vals.is_empty() {
         return vec![];
     }
@@ -177,6 +183,8 @@ pub fn check(p: &Program, user: &[usize], vals: &[(usize, Val)], limit: u64) -> 
         });
     }
     *crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = saved;
+    LAST_UNCHECKED.store(st.agg + st.outside + st.unlowered, std::sync::atomic::Ordering::Relaxed);
+    LAST_LIMIT.store(st.limit, std::sync::atomic::Ordering::Relaxed);
     if std::env::var_os("KSN_CONST_STATS").is_some_and(|v| !v.is_empty() && v != "0") {
         for n in &notes {
             eprintln!("{}", n);

@@ -386,6 +386,9 @@ pub fn render_api(api: &Api, uns: &[String], nat: &[String], row: Option<&toml::
         if let Some(t) = terms.get(f) {
             l.push(format!("term = {}", q(t)));
         }
+        if let Some(k) = recs.get(API_KIR).and_then(|t| t.get(f)).and_then(|v| v.as_str()) {
+            l.push(format!("kir = {}", q(k)));
+        }
     }
     l
 }
@@ -419,7 +422,13 @@ pub fn lock_marks(old: &std::collections::HashMap<String, toml::Value>) -> std::
 
 
 /// L5: `[[package]]` の記録の鍵 (render_api が `trusted` の後に書く順。`panic_points`・`props` は段 3)。
-pub const REC_KEYS: [&str; 5] = ["full_power", "effects", "allow_expand", "externs", "unsafe_blocks"];
+pub const REC_KEYS: [&str; 7] = ["full_power", "effects", "allow_expand", "externs", "unsafe_blocks", "panic_points", "props"];
+
+/// 欠けても E9048 にしない鍵 (任意、または段 3 で書き始めた鍵。版は上げず、読む側は省かれた鍵を受ける。信頼の変換 3.5)。
+const REC_OPTIONAL: [&str; 3] = ["allow_expand", "panic_points", "props"];
+
+/// `Recs` の中の `[[package.api]]` の `kir` の置き場 (FQN → `sha256:..`)。`REC_KEYS` には入れず `render_api` が api の項に書く。
+pub const API_KIR: &str = "api_kir";
 
 /// L5: 依存の記録 (信頼の変換 3.5)。鍵 → 値。`allow_expand` は根の `[allow]` の行が親の略記を使うときだけ。
 pub type Recs = BTreeMap<String, toml::Value>;
@@ -510,6 +519,48 @@ pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[Stri
     r
 }
 
+/// 段 3 の記録 (信頼の変換 3.5 の表): `panic_points` (`panics may` の pub の関数ごとの本体の panic の点の数)・`api.kir`
+/// (総称でない pub の関数の KIR の hash。`lock` を作ったときの下ろし (最適化前) の `print_func`)・`props` (性質の強さと前提の要約)。
+/// `m` は依存と根を下ろした KIR (下ろせなければ `None` で、`panic_points`・`api.kir` は書かない)。台帳より強い強さは書かない。
+pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, why: &[&str]) {
+    use sha2::{Digest, Sha256};
+    if let Some(m) = m {
+        let (mut points, mut kirs) = (vec![], vec![]);
+        for d in dp.sources.iter().filter(|s| !s.is_test).flat_map(|s| &s.defs) {
+            let public = d.header.split_whitespace().last() == Some("pub") || d.has_impls;
+            if d.kw != "fn" || d.body.is_none() || !public || !d.generics.iter().all(|g| g.0 == "life") {
+                continue;
+            }
+            let Some(f) = m.funcs.iter().find(|f| f.key == d.name && f.origin == crate::kir::Origin::User) else { continue };
+            let h: String = Sha256::digest(crate::kir::print_func(f).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+            kirs.push((d.name.as_str(), toml::Value::String(format!("sha256:{}", h))));
+            if f.may_panic {
+                points.push((d.name.as_str(), toml::Value::Integer(crate::kir::panic_points(f) as i64)));
+            }
+        }
+        if !kirs.is_empty() {
+            r.insert(API_KIR.into(), table(kirs));
+        }
+        if !points.is_empty() {
+            r.insert("panic_points".into(), table(points));
+        }
+    }
+    let mut asm: Vec<String> = unsafe_modules(&dp.manifest).into_iter().map(|m| format!("unsafe_module {}", m)).collect();
+    let name_of = |t: &str, k: &str| r.get(t).and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| x.get(k)?.as_str().map(String::from)).collect::<Vec<_>>();
+    asm.extend(name_of("externs", "fqn").into_iter().map(|f| format!("extern {}", f)));
+    asm.extend(r.get("unsafe_blocks").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| Some(format!("unsafe_block {} {}", x.get("fqn")?.as_str()?, x.get("tag")?.as_str()?))));
+    let nat = crate::project::native_libs(&dp.manifest);
+    asm.extend(nat.archives.into_iter().chain(nat.dynamic).map(|l| format!("native_lib {}", l)));
+    let strength = crate::cert::stage3_strengths(&["G1", "G2", "G4", "G6", "G13"])
+        .into_iter()
+        .map(|(id, s)| if why.is_empty() || !matches!(id.as_str(), "G1" | "G2") { (id, s) } else { (id, "範囲外 (全権の印のパッケージ)".to_string()) })
+        .map(|(id, s)| (id, toml::Value::String(s)))
+        .collect::<Vec<_>>();
+    r.insert("props".into(), toml::Value::Table(
+        [("strength".to_string(), toml::Value::Table(strength.into_iter().collect())), ("assumptions".to_string(), strs(asm))].into_iter().collect(),
+    ));
+}
+
 /// 親の略記の展開を記録に固定する: `now` の `allow_expand` のうち、`old` に記録のある親は記録の展開を保つ
 /// (葉の表の版上げで増えた子を `--upgrade` や名前だけの承認が黙って足さない。足すのは人が行に子を書くこと)。
 pub fn keep_expand(old: &Recs, now: &mut Recs) {
@@ -525,7 +576,12 @@ pub fn keep_expand(old: &Recs, now: &mut Recs) {
 
 /// lock の `[[package]]` の記録の鍵を読む。
 pub fn read_recs(e: &toml::Value) -> Recs {
-    REC_KEYS.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect()
+    let mut r: Recs = REC_KEYS.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect();
+    let kirs: Vec<(&str, &str)> = e.get("api").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|i| Some((i.get("fqn")?.as_str()?, i.get("kir")?.as_str()?))).collect();
+    if !kirs.is_empty() {
+        r.insert(API_KIR.into(), table(kirs.into_iter().map(|(k, v)| (k, toml::Value::String(v.into()))).collect()));
+    }
+    r
 }
 
 /// L5: 記録の鍵の欠け (`allow_expand` は任意)。版 4 の記録 (`trusted` がある) で欠けていれば E9048 に回す。
@@ -533,7 +589,7 @@ pub fn recs_missing(e: &toml::Value) -> Vec<&'static str> {
     if e.get("trusted").is_none() {
         return vec![];
     }
-    REC_KEYS.iter().copied().filter(|k| *k != "allow_expand" && e.get(*k).is_none()).collect()
+    REC_KEYS.iter().copied().filter(|k| !REC_OPTIONAL.contains(k) && e.get(*k).is_none()).collect()
 }
 
 /// L5: 関数単位の全権の印の増加 (記録の `full_power.fns` に無い公開の関数が新しく印を持つ)。門 (E9060) に掛ける。

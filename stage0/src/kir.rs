@@ -1918,6 +1918,12 @@ fn fmt_term(t: &Term) -> String {
     }
 }
 
+/// 関数の本体の panic の点の数 (自分の本体の `panic`・`index.check`・`abort`・溢れで止まる算術の命令。呼び先は数えない)。
+/// lock の `panic_points` と証明書の G4 の欄が使う。
+pub fn panic_points(f: &Func) -> usize {
+    f.blocks.iter().flat_map(|b| &b.insts).filter(|i| matches!(i.op, Op::Panic { .. } | Op::IndexCheck { .. } | Op::Abort | Op::Arith { mode: Mode::Trap, .. })).count()
+}
+
 /// 1 関数を `kir 1` の本文として出す (版の行は付けない)。
 pub fn print_func(f: &Func) -> String {
     let mut s = String::new();

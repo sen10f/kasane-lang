@@ -156,3 +156,113 @@ fn same_input_gives_byte_identical_certificate() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(cert(&t.0).as_deref(), Some(a.as_str()), "別のキャッシュで作り直し");
 }
+
+#[path = "common/first.rs"]
+mod first;
+
+fn facts(v: &toml::Value, id: &str) -> Vec<String> {
+    prop(v, id)["facts"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn g1_g4_g7_g9_g14_carry_facts_from_the_verifier_and_the_build() {
+    let (t, c) = release("cert_facts");
+    let v = parsed(&c);
+    // G1: 型・SSA・支配の通過のほかに、生のメモリ命令を持つ関数の数 (origin ごと) と全権の印のパッケージ数。
+    let g1 = facts(&v, "G1");
+    assert!(g1.len() >= 3 && g1[1].contains("mem.load") && g1[1].contains("利用者") && g1[2].contains("全権の印"), "{:?}", g1);
+    // G4: panics may の利用者の関数に残る panic の点。算術の証明はアルファでは切ってあると書く (示せない 0 とは書かない)。
+    let g4 = facts(&v, "G4");
+    assert!(g4.iter().any(|f| f.contains("panic の点")) && g4.iter().any(|f| f.contains("アルファでは切って")), "{:?}", g4);
+    // G7: 受理の条件 fmt(s) == s の根のソース数と、D5 の uncertain の数 (この入力は 0)。
+    let g7 = facts(&v, "G7");
+    assert!(g7[0].contains("根の .ksn 1 本が fmt(s) == s"), "{:?}", g7);
+    assert!(g7.iter().any(|f| f.contains("D5 の uncertain") && f.contains(": 0 ")), "{:?}", g7);
+    assert!(prop(&v, "G7")["strength"].as_str().unwrap().starts_with("前段"), "強さは台帳のまま");
+    // G9: lock の照合の結果。依存の無いパッケージは対象なしと書く。
+    assert!(facts(&v, "G9")[0].contains("依存 0 本"), "{:?}", facts(&v, "G9"));
+    // G14: confine の行を証明書へ移した。`.ksn-trust` の値と同じ (Linux のネイティブ)。`.ksn-trust` は残す (debug の理由の印と試験が読む)。
+    let trust = fs::read_to_string(t.0.join("target/release/.ksn-trust")).unwrap();
+    let g14 = prop(&v, "G14");
+    let line = |k: &str| trust.lines().find_map(|l| l.strip_prefix(&format!("{} = ", k))).map(|x| x.trim_matches('"').to_string());
+    assert_eq!(g14["confine"].as_str().map(String::from), line("confine"), "{}", trust);
+    assert_eq!(g14["confine_abi"].as_integer().map(|n| n.to_string()), line("confine_abi"));
+    assert_eq!(g14["confine_version"].as_integer().map(|n| n.to_string()), line("confine_version"));
+}
+
+#[test]
+fn non_canonical_source_stops_the_trusted_build_and_leaves_no_certificate() {
+    // 余分な空行 (fmt(s) != s)。検査の E0020 が先に止めるので、証明書は出ず、前の証明書も残さない。
+    let t = Tmp::new_raw("cert_noncanon", &format!("{}\n", SRC));
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_ne!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(cert(&t.0).is_none());
+}
+
+const PL: &str = "fn pl.div(a: u32, b: u32) -> u32 uses [] panics may pub\n    a / b\nend pl.div\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
+const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    core.mem.drop(pl.div(4u32, 2u32))\n    std.io.print_line(\"ok\")\nend app.main\n";
+
+/// 根 `app` と path の依存 `pl`。`ksn update` で lock を書く。
+fn with_dep(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ksn_cert2_{}_{}", std::process::id(), name));
+    let _ = fs::remove_dir_all(&dir);
+    for (p, s) in [
+        ("pl/kasane.toml", "[package]\nname = \"pl\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n"),
+        ("pl/src/pl.ksn", PL),
+        ("app/kasane.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\npl = []\n\n[dependencies]\npl = { path = \"../pl\" }\n"),
+        ("app/kasane.lock", "version = 1\n"),
+        ("app/src/app.ksn", APP),
+    ] {
+        fs::create_dir_all(dir.join(p).parent().unwrap()).unwrap();
+        fs::write(dir.join(p), s).unwrap();
+    }
+    let run = |a: &[&str]| Command::new(exe()).args(a).current_dir(dir.join("app")).env("KSN_CACHE_DIR", dir.join("cache")).output().unwrap();
+    let o = first::update(&run);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    dir
+}
+
+#[test]
+fn lock_v4_carries_the_stage3_keys_and_the_certificate_reports_the_lock_check() {
+    let dir = with_dep("lock");
+    let app = dir.join("app");
+    let lock = fs::read_to_string(app.join("kasane.lock")).unwrap();
+    let v = parsed(&lock);
+    // 最上位の ruleset は証明書の ident.ruleset と同じ。
+    let ruleset = v["ruleset"].as_str().expect("ruleset");
+    assert!(ruleset.starts_with("edition=") && ruleset.contains(";rules_hash="), "{}", ruleset);
+    let pl = &v["package"][0];
+    // panic_points: panics may の pub の関数だけ (a / b の溢れ・ゼロ割りの点)。
+    assert!(pl["panic_points"]["pl.div"].as_integer().is_some_and(|n| n >= 1), "{}", lock);
+    assert!(pl["panic_points"].get("pl.one").is_none(), "{}", lock);
+    // api.kir: 総称でない pub の関数ごとの KIR の hash。
+    let kirs: Vec<(&str, &str)> = pl["api"].as_array().unwrap().iter().filter_map(|a| Some((a["fqn"].as_str()?, a["kir"].as_str()?))).collect();
+    assert!(kirs.len() == 2 && kirs.iter().all(|(_, h)| h.starts_with("sha256:") && h.len() == 71), "{}", lock);
+    // props: 台帳の stage3 の強さ (全権の印の無い依存は G1・G2 もそのまま) と前提の一覧。
+    assert!(pl["props"]["strength"]["G13"].as_str().is_some_and(|s| s.starts_with("検算")), "{}", lock);
+    assert!(pl["props"]["assumptions"].as_array().is_some_and(|a| a.is_empty()), "{}", lock);
+    // 正規形の不動点で、check も通る。省かれた段 3 の鍵 (古い版 4) も受ける。
+    let ksn = |a: &[&str]| Command::new(exe()).args(a).current_dir(&app).env("KSN_CACHE_DIR", dir.join("cache")).output().unwrap();
+    let o = ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let o = ksn(&["fmt", "--check"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let stripped: String = lock.lines().filter(|l| !l.starts_with("ruleset = ") && !l.starts_with("panic_points = ") && !l.starts_with("props = ") && !l.starts_with("kir = ")).map(|l| format!("{}\n", l)).collect();
+    fs::write(app.join("kasane.lock"), &stripped).unwrap();
+    let o = ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // 別の ruleset の lock は E9048 で止まり、`ksn lock --upgrade` に案内する。
+    fs::write(app.join("kasane.lock"), lock.replace(ruleset, "edition=1;rules=0;effect_table=0;rules_hash=x")).unwrap();
+    let o = ksn(&["check"]);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(all.contains("E9048") && all.contains("ruleset"), "{}", all);
+    fs::write(app.join("kasane.lock"), &lock).unwrap();
+    // 信頼のビルドの証明書の G9 は lock の照合の結果と ruleset の一致を書く。
+    let o = ksn(&["build", "--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let c = parsed(&cert(&app).expect("cert"));
+    let g9 = facts(&c, "G9");
+    assert!(g9[0].contains("照合済み") && g9[0].contains("依存 1 本") && g9[0].contains("この ksn と一致"), "{:?}", g9);
+    assert_eq!(c["ident"]["ruleset"].as_str(), Some(ruleset));
+    let _ = fs::remove_dir_all(&dir);
+}

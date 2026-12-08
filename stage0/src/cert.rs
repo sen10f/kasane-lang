@@ -6,12 +6,21 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::kir::{Module, Origin};
+use crate::kir::{Module, Op, Origin};
 use crate::kverify::{depth, lowered, term};
 
 pub const FILE: &str = "kasane.cert";
 const MAGIC: &str = "# kasane.cert";
 const LEDGER: &str = include_str!("../../spec/guarantees.toml");
+
+/// 台帳の保証 `ids` の、段 3 の確かめ方の強さ (lock の `props` が使う。台帳より強くは書かない)。
+pub fn stage3_strengths(ids: &[&str]) -> Vec<(String, String)> {
+    let ledger: toml::Value = toml::from_str(LEDGER).expect("spec/guarantees.toml");
+    ledger["guarantee"].as_array().into_iter().flatten().filter_map(|r| {
+        let id = r.get("id")?.as_str()?;
+        ids.contains(&id).then(|| (id.to_string(), r["strength"].get("stage3").and_then(|v| v.as_str()).unwrap_or("未").to_string()))
+    }).collect()
+}
 
 /// 規則の一覧 `spec/rules/` の正規の文面 (名前順。配布物に spec/ は無いのでビルドに埋める)。信頼の変換 3.4。
 const RULE_FILES: &[(&str, &str)] = &[
@@ -65,6 +74,16 @@ pub struct Ctx {
     /// G14 の表の hash (Linux のネイティブだけ。`None` は強制なし)。
     pub confine: Option<String>,
     pub stdlib: String,
+    /// G7: D5 の uncertain (E4035) を持つ根の関数の数。証明書は止めず、G7 の欄に数で載せる (3.2)。
+    pub uncertain: usize,
+    /// G7: 根の `.ksn` (テストを除く) の数。受理の条件 `fmt(s) == s` は cli が確かめ済み (違えば証明書は出ない)。
+    pub root_sources: usize,
+    /// G7: 依存の `.ksn` の数と、利用者の規則で写し直すと文面が変わるものの数 (写し直しの不動点でなければ cli が止める)。
+    pub dep_sources: (usize, usize),
+    /// G7: 検査のときの const の評価の照合の外 (集成体・下ろせない・extern/unsafe/process に届く) の数。
+    pub const_unchecked: usize,
+    /// G9: lock の照合の結果 (cli が kasane.lock を照らした結果の 1 行)。
+    pub lock: String,
 }
 
 fn q(s: &str) -> String {
@@ -114,6 +133,11 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let verified: BTreeSet<&str> = m.funcs.iter().filter(|f| f.link.is_none()).flat_map(|f| f.uses.iter().map(|s| s.as_str())).collect();
     let declared: BTreeSet<&str> = m.funcs.iter().filter(|f| f.link.is_some()).flat_map(|f| f.uses.iter().map(|s| s.as_str())).collect();
     let externs: Vec<(&str, &str)> = m.funcs.iter().filter_map(|f| f.link.as_deref().map(|l| (f.key.as_str(), l))).collect();
+    let mem_funcs = |o: Origin| by_origin(o).filter(|f| f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::MemLoad { .. } | Op::MemStore { .. }))).count();
+    let may_points: usize = by_origin(Origin::User)
+        .filter(|f| f.may_panic)
+        .map(crate::kir::panic_points)
+        .sum();
     let pure_user = by_origin(Origin::User).filter(|f| f.uses.iter().all(|u| u == "alloc")).count();
     let inst = by_origin(Origin::Stdlib).filter(|f| f.key.contains('<')).count();
     let dbound = depth::bounds(m, &roots, &builtin);
@@ -128,19 +152,36 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     // 保証ごとの、検算器の事実 (文字列の行)。台帳に無い事実は書かない。
     let fact = |id: &str| -> Vec<String> {
         match id {
-            "G1" => vec![format!("KIR の型・SSA・支配の検査を通過 (関数 {})", m.funcs.len())],
+            "G1" => vec![
+                format!("KIR の型・SSA・支配の検査を通過 (関数 {})", m.funcs.len()),
+                format!("生のメモリ命令 (mem.load・mem.store) を含む関数: 利用者 {}・標準ライブラリ {}・ランタイム {} (型つきの Ptr での型と範囲の検算は段 5 まで未)", mem_funcs(Origin::User), mem_funcs(Origin::Stdlib), mem_funcs(Origin::Rt)),
+                format!("全権の印のパッケージ {} 本 (これらの中身は G1 の範囲外)", full.len()),
+            ],
             "G2" => vec![
                 format!("検証した葉の和 (検算器が命令から集計) = {}", qs(verified.iter())),
                 format!("申告の葉の和 (extern {} 本。検算なし) = {}", externs.len(), qs(declared.iter())),
                 format!("[scope] の行 {} 本 (実行系ごとの強制の有無は G14)", m.scope.len()),
             ],
-            "G4" => vec![format!("利用者の関数 {} のうち panics never は {} (範囲は宣言した関数だけ)", user, user_never)],
+            "G4" => vec![
+                format!("利用者の関数 {} のうち panics never は {} (範囲は宣言した関数だけ)", user, user_never),
+                format!("panics may の利用者の関数に残る panic の点 (panic・index.check・abort・溢れで止まる算術の命令): {}", may_points),
+                "確かめた段: 構文 (算術の証明 (E4) はアルファでは切っており、示せない関数の数は未計測)".to_string(),
+            ],
             "G6" => vec![format!("利用者の関数 {} のうち uses が alloc だけ以下のもの {}", user, pure_user)],
+            "G7" => vec![
+                format!("根の .ksn {} 本が fmt(s) == s を満たす (受理の条件。満たさなければ証明書は出ない)", c.root_sources),
+                format!("依存の .ksn {} 本のうち、利用者の規則で写し直すと文面が変わるもの {} (写し直しが不動点でなければ証明書は出ない)", c.dep_sources.0, c.dep_sources.1),
+                format!("D5 の uncertain (効果の決まらない呼び出し E4035) を持つ根の関数: {} (証明書は止めない。G7 の欄の数。下限の表で減らす)", c.uncertain),
+            ],
+            "G9" => vec![
+                c.lock.clone(),
+                format!("パッケージ {} 本の package_hash を [[package]] に記録 (path・git・registry とも同じ扱い)", c.packages.len()),
+            ],
             "G8" => vec![format!("下ろしきり: 根 {} 本から届く未下ろし 0・印と本体の食い違い 0 (全体の未下ろしの印 {})", roots.len(), m.unlowered.len())],
             "G12" => vec![format!("上界のある根 {}/{}。入口 {}。バイト数 (s) は未", bounded, roots.len(), entry_depth)],
             "G13" => vec![format!("total と判定した関数: 利用者 {}/{}、全体 {}/{}", user_total, user, all_total, m.funcs.len())],
             "G14" => vec![match &c.confine {
-                Some(h) => format!("強制の表の hash {}", h),
+                Some(h) => format!("強制の表: hash sha256:{}、confine_abi {}、confine_version {} (`.ksn-trust` の confine の行と同じ値)", h, crate::confine::CONFINE_ABI, crate::confine::CONFINE_VERSION),
                 None => "強制なし (対象が Linux のネイティブでない)".into(),
             }],
             _ => vec![],
@@ -179,6 +220,11 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
         if !reason.is_empty() {
             let _ = writeln!(w, "reason = {}", q(&reason));
         }
+        if id == "G14" {
+            if let Some(h) = &c.confine {
+                let _ = writeln!(w, "confine = {}\nconfine_abi = {}\nconfine_version = {}", q(&format!("sha256:{}", h)), crate::confine::CONFINE_ABI, crate::confine::CONFINE_VERSION);
+            }
+        }
         let _ = writeln!(w, "facts = {}", qs(fact(&id)));
         let _ = writeln!(w, "not_guaranteed = {}", q(&get(r, "not_guaranteed")));
     }
@@ -200,6 +246,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     }
     asm("generated_helper", format!("{} 本", m.gen.len()), "下ろしが作る生成の補助の効果の注釈 (前段)".into());
     asm("std_instance_origin", format!("{} 本", inst), "総称の std のインスタンスの origin は照らせない".into());
+    asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
     asm("exemption", "CONST_FN・STATIC_FN".into(), "名前による効果・panic の免除 (段 5 まで)".into());
     asm("exemption", "user のパッケージの帰属".into(), "KIR の user の関数のパッケージは前段の下ろしが決める (段 5 で照合)".into());
     asm("stdlib_axiom", "未整備".into(), "標準ライブラリの公理の表・証明書は段 5 (4.3)".into());
@@ -213,7 +260,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
         "停止のうち G13 の外 (may_diverge の停止・時間の上界)",
         "可用性 (101・102 の fail-stop は DoS を防がない)",
         "ヒープの量の静的な上界と G12 の外のスタックの上界",
-        "検査のときに走る const の評価の上限 (E9066 の照合は通過済みだが評価の打ち切りは範囲外)",
+        "検査のときに走る const の評価の上限 (打ち切られた初期化式は E4024 で止まる。照合の外の初期化式の数は G7 の欄ではなく前提 const_unchecked)",
         "下ろしの正しさ (適合試験と差分の網で担保。検算器は確かめない)",
         "再現 (--rebuild のバイト一致) と sysroot の固定 (証明書の hash の埋め込みと出どころの記録は済。G10 は一部)",
     ]));

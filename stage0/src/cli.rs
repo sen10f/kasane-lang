@@ -638,6 +638,9 @@ fn full_check_loaded(mut l: Loaded, rep: &mut Report, run_mode: bool, take_std: 
     };
     // 同じ呼び出しに対する E1108 は、名前だけの検査と型に基づく検査が両方出しうる。最初の 1 件だけ残す。
     let mut seen_1108: std::collections::HashSet<(String, usize, usize)> = Default::default();
+    // G7: 根 (テストを除く) の D5 の uncertain の関数の数。信頼のビルドの証明書の G7 の欄に載せる (止めない)。
+    let root_srcs: std::collections::HashSet<&str> = l.pkg.sources.iter().filter(|s| !s.is_test).map(|s| s.path.as_str()).collect();
+    ROOT_UNCERTAIN.store(diags.iter().filter(|d| d.code == "E4035" && root_srcs.contains(d.file.as_str())).map(|d| d.fqn.as_str()).collect::<std::collections::HashSet<_>>().len(), std::sync::atomic::Ordering::Relaxed);
     // 根の E4035 の警告は、同じ関数にほかの誤り (名前の解決の失敗など) があれば出さない (呼び先が決まらないのはその誤りのため)。
     // 効果の誤り (E40xx) は呼び先が決まった上での誤りなので、決まらない呼び出しの警告と並べて出す。
     let erring: std::collections::HashSet<String> = diags.iter().filter(|d| !d.code.starts_with("E40")).map(|d| d.fqn.clone()).collect();
@@ -739,7 +742,9 @@ fn with_dep_terms(pkg: Package, deps: Vec<Package>) -> Result<(Package, Vec<Pack
             let public: std::collections::HashSet<&str> = dp.sources.iter().flat_map(|s| s.defs.iter()).filter(|d| d.header.split_whitespace().last() == Some("pub") || d.has_impls).map(|d| d.name.as_str()).collect();
             let fns: Vec<String> = marks.iter().filter(|m| m.pkg == dp.name && public.contains(m.fqn.as_str()) && (m.spawn || !m.via.is_empty())).map(|m| m.fqn.clone()).collect();
             let why: Vec<&str> = pkg_marks.iter().find(|m| m.name == dp.name).map(|m| m.why.clone()).unwrap_or_default();
-            (dp.name.clone(), crate::lockapi::records_of(dp, &why, &fns, rows.get(&dp.name).map(|r| r.as_slice())))
+            let mut r = crate::lockapi::records_of(dp, &why, &fns, rows.get(&dp.name).map(|r| r.as_slice()));
+            crate::lockapi::add_stage3(&mut r, dp, lo.as_ref().map(|x| &x.module), &why);
+            (dp.name.clone(), r)
         })
         .collect();
     Ok((l.pkg, l.deps, t, recs))
@@ -2134,6 +2139,7 @@ fn dep_fn_power(root: &Path, targets: &[String]) -> Vec<String> {
 }
 
 /// 根のパッケージの E4035 (警告) を出すか。`ksn check` だけが立てる (段 2a の EF4。決定 15)。
+static ROOT_UNCERTAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static ROOT_WARN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn cmd_check(json: bool) -> i32 {
@@ -3595,7 +3601,7 @@ fn run_in_bundle(root: &Path, fqn: &str, l: &Loaded) -> Option<String> {
     // 既存のバンドルは、今のキー (ksn 本体・ソース) で作られたものだけ使う。
     // 存在だけで判定すると、ソースや ksn を変えても古いバンドルで走ってしまう。
     // 鍵は `cmd_build(&[])` が `BUILD_STAMP` に書くものと同じ (既定の backend は llvm)。
-    let want = build_key(l, false, "host", "llvm");
+    let want = build_key(l, false, "host", "llvm", &trust_gate_none());
     let fresh = fs::read_to_string(bdir.join(BUILD_STAMP)).map_or(false, |s| s.trim() == want);
     if !(fresh && bdir.join(exe_name()).exists()) && cmd_build(&[], Some(l)) != 0 {
         return Some("build failed".into());
@@ -4885,6 +4891,10 @@ fn write_lock(
             lines.push(format!("full_power = {}", crate::tomlstrict::emit_any(&toml::Value::Array(fp.into_iter().map(toml::Value::String).collect()))));
         }
     }
+    // 段 3: 規則の集合の識別子 (tomlstrict の V4_TOP の最後)。前提と同じく依存があるときだけ。
+    if !deps.is_empty() {
+        lines.push(format!("ruleset = {}", crate::tomlstrict::emit_any(&toml::Value::String(crate::cert::ruleset_id()))));
+    }
     lines.push(String::new());
     let mut sorted: Vec<&Package> = deps.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
@@ -5085,7 +5095,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     let on = color_on();
     // L5: `--diff` の先頭に前提 (ksn の版・標準ライブラリの hash・葉の表の版) の差分を 1 行ずつ出す。
     if diff && !deps.is_empty() {
-        for (k, now) in crate::project::lock_premises() {
+        for (k, now) in crate::project::lock_premises().into_iter().chain(std::iter::once(("ruleset", toml::Value::String(crate::cert::ruleset_id())))) {
             let was = old_lock_top(&root, k);
             if was.as_ref() != Some(&now) {
                 println!("premise {}: {} -> {}", k, was.map_or("(none)".to_string(), |x| x.to_string()), now);
@@ -6365,7 +6375,74 @@ struct CertJob {
     out: Option<String>,
 }
 
-fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>) -> crate::cert::Ctx {
+/// 信頼のビルドの受理の条件 (設計 3.2 の fail-closed のうち cli が見る分) と、証明書の G7・G9 の欄の入力。
+/// 止める理由 `stop` が 1 つでもあれば証明書は出ず下ろさない (E9070)。`uncertain` は止めず数だけ載せる。
+struct Gate {
+    stop: Vec<String>,
+    uncertain: usize,
+    root_sources: usize,
+    dep_sources: (usize, usize),
+    const_unchecked: usize,
+    lock: String,
+}
+
+/// リリースでない呼び出し (キーに入れない) 用の空の値。
+fn trust_gate_none() -> Gate {
+    Gate { stop: vec![], uncertain: 0, root_sources: 0, dep_sources: (0, 0), const_unchecked: 0, lock: String::new() }
+}
+
+fn trust_gate(l: &Loaded) -> Gate {
+    let mut g = Gate { stop: vec![], uncertain: ROOT_UNCERTAIN.load(std::sync::atomic::Ordering::Relaxed), root_sources: 0, dep_sources: (0, 0), const_unchecked: 0, lock: String::new() };
+    fn texts(p: &Package) -> Vec<&str> {
+        p.sources.iter().filter(|s| !s.is_test).map(|s| s.text.as_str()).collect()
+    }
+    // 根: fmt(s) == s (fmt が畳めずに残した形は fmt の不動点なのでここに当たらない)。
+    let own_len = crate::fmt::own_len_method(&texts(&l.pkg));
+    for s in l.pkg.sources.iter().filter(|s| !s.is_test) {
+        g.root_sources += 1;
+        if s.error.is_none() && crate::fmt::format_source_prog(&s.text, &s.path, own_len) != s.text {
+            g.stop.push(format!("{} is not in canonical form (fmt(s) != s); run `ksn fmt`", rel(&s.path)));
+        }
+    }
+    // 依存: 利用者の規則で写し直した像が不動点であること。写し直しで文面が変わる数は証明書に載せる。
+    for dp in &l.deps {
+        let own_len = crate::fmt::own_len_method(&texts(dp));
+        for s in dp.sources.iter().filter(|s| !s.is_test && !s.path.ends_with(".ksnh")) {
+            g.dep_sources.0 += 1;
+            let once = crate::fmt::format_source_prog(&s.text, &s.path, own_len);
+            if once != s.text {
+                g.dep_sources.1 += 1;
+            }
+            if s.error.is_some() || crate::fmt::format_source_prog(&once, &s.path, own_len) != once {
+                g.stop.push(format!("dependency {}: {} cannot be rewritten into canonical form by this ksn (its image is not a fixed point of fmt)", dp.name, rel(&s.path)));
+            }
+        }
+    }
+    // const の初期化式の評価: 木走査の打ち切りは E4024 で検査が先に止める。KIR の参照実行だけが手数の上限に達したものはここで止める。
+    g.const_unchecked = crate::const_xcheck::LAST_UNCHECKED.load(std::sync::atomic::Ordering::Relaxed);
+    let cut = crate::const_xcheck::LAST_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+    if cut > 0 {
+        g.stop.push(format!("the evaluation of {} const / static initializer(s) was cut off by the step limit in the KIR reference executor", cut));
+    }
+    // G9: lock の照合は検査 (check_lock) が通っている。ruleset の記録の有無も書く。
+    let v = old_lock_top(&l.pkg.root, "version").and_then(|v| v.as_integer());
+    g.lock = match (l.deps.is_empty(), v) {
+        (true, _) => "依存 0 本 (照合する [[package]] なし)".to_string(),
+        (false, v) => format!(
+            "kasane.lock (版 {}) と照合済み: 依存 {} 本の hash・署名・効果の記録が今のソースと一致 (食い違えば E90xx で止まる)。lock の ruleset: {}",
+            v.map_or("?".into(), |v| v.to_string()),
+            l.deps.len(),
+            match old_lock_top(&l.pkg.root, "ruleset").and_then(|r| r.as_str().map(String::from)) {
+                Some(r) if r == crate::cert::ruleset_id() => "この ksn と一致",
+                Some(_) => "この ksn と不一致",
+                None => "記録なし (`ksn lock --upgrade` で書く)",
+            }
+        ),
+    };
+    g
+}
+
+fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>, g: &Gate) -> crate::cert::Ctx {
     let ver = |p: &Package| p.manifest.get("package").and_then(|x| x.get("version")).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let mut deps: Vec<&Package> = l.deps.iter().collect();
     deps.sort_by(|a, b| a.name.cmp(&b.name));
@@ -6383,6 +6460,11 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>) -> c
         native_libs: pkgs.iter().flat_map(|p| { let n = crate::project::native_libs(&p.manifest); n.archives.into_iter().chain(n.dynamic) }).collect(),
         confine,
         stdlib: crate::project::stdlib_hash(),
+        uncertain: g.uncertain,
+        root_sources: g.root_sources,
+        dep_sources: g.dep_sources,
+        const_unchecked: g.const_unchecked,
+        lock: g.lock.clone(),
     }
 }
 
@@ -6437,7 +6519,7 @@ const BUILD_STAMP: &str = ".build-key";
 /// パッケージと依存のソース、stdlib、ksn 本体のバイト列。
 /// バックエンドは出力が違うので (llvm と c) キーに入れる。clang を差し替えたり引数を変えたりしても前の成果物が `cache hit` で出ないように、
 /// clang 自体もキーに含める。
-fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
+fn build_key(l: &Loaded, release: bool, target: &str, backend: &str, gate: &Gate) -> String {
     let mut h = Sha256::new();
     let edition = l.pkg.manifest["package"].get("edition").map(|e| e.to_string()).unwrap_or_default();
     let clang = crate::toolchain::tool_env("KSN_CLANG").unwrap_or_else(|| "clang".to_string());
@@ -6451,6 +6533,10 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
     h.update(format!("|confine={}", crate::confine::hash(&confine_plan(l, false))).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
         h.update(format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()).as_bytes());
+    }
+    // 証明書の G7・G9・const の欄は検査の結果と kasane.lock の照合で決まるので、リリースではキーに入れる (キャッシュした証明書が古くならない)。
+    if release {
+        h.update(format!("|gate={}|{}|{:?}|{}|{}", gate.uncertain, gate.root_sources, gate.dep_sources, gate.const_unchecked, gate.lock).as_bytes());
     }
     h.update(package_hash(&l.pkg.root).as_bytes());
     // 同じ内容でもルートが違えば実行時に焼き込む絶対パス (`Def.link` からの dlopen パスなど) が違う。
@@ -6697,7 +6783,16 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
     }
     let kind = if release { "release" } else { "debug" };
-    let key = build_key(&l, release, &target, &backend);
+    // 信頼のビルドの受理の条件 (証明書の fail-closed、設計 3.2)。満たさなければ証明書も下ろしも出さない。
+    let gate = if release { trust_gate(&l) } else { trust_gate_none() };
+    if release && l.pkg.entry().is_some() && untrusted_reason(true, release, allow_bundle, tgt).is_none() && !gate.stop.is_empty() {
+        for w in &gate.stop {
+            eprintln!("ksn: E9070: {}", w);
+        }
+        eprintln!("ksn: E9070: the trusted build (`ksn build --release`) is not issued; fix the above, or build without a certificate (`--untrusted-toolchain` or a debug build)");
+        return 1;
+    }
+    let key = build_key(&l, release, &target, &backend, &gate);
     let (cdir, _nocache_guard) = safe_cache_dir();
     // 起動のたびに、古い識別子の `ksn` の共有実体を掃除する (ksn を作り直すたびに 1 本ずつ増えないように)。
     prune_shared(&cdir, env!("KSN_BUILD_ID"));
@@ -6815,7 +6910,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     let stored = cached.join(ARTIFACT_DIR).join(exe.file_name().expect("exe has a file name"));
     // 信頼のビルドの証明書は成果物の隣 (`<名前>.cert`) に保存してあり、無ければキャッシュを使わず作り直す。
     let mut cert_job = (entry.is_some() && untrusted_reason(true, release, allow_bundle, tgt).is_none())
-        .then(|| CertJob { ctx: cert_ctx(&l, &target, entry.as_deref().unwrap_or(""), confine_target(tgt).then(|| crate::confine::hash(&confine_plan(&l, false)))), out: None });
+        .then(|| CertJob { ctx: cert_ctx(&l, &target, entry.as_deref().unwrap_or(""), confine_target(tgt).then(|| crate::confine::hash(&confine_plan(&l, false))), &gate), out: None });
     let reused = entry.is_some() && artifact_intact(&stored, &stored) && (cert_job.is_none() || stored.with_extension("cert").is_file()) && fs::copy(&stored, &exe).is_ok() && artifact_intact(&stored, &exe);
     let native: Result<(), String> = match &entry {
         _ if reused => {

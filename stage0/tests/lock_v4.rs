@@ -32,6 +32,11 @@ fn all(o: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).replace("\r\n", "\n")
 }
 
+/// lock の最上位の `ruleset` の値 (今の ksn のもの)。
+fn ruleset_id(lock: &str) -> String {
+    lock.lines().find_map(|l| l.strip_prefix("ruleset = \"")).map(|r| r.trim_end_matches('"').to_string()).expect("ruleset in the lock")
+}
+
 const PL: &str = "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
 const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
 
@@ -83,9 +88,11 @@ fn version_4_lock_is_canonical_fixpoint() {
     let lock = f.lock();
     // L5: 最上位に前提 (ksn の版・標準ライブラリの hash・葉の表の版) を、`trusted` の後に記録の鍵を書く。
     assert!(lock.starts_with(&format!("version = 4\nksn = \"{}\"\nstdlib = \"sha256:", env!("CARGO_PKG_VERSION"))), "{}", lock);
-    assert!(lock.contains("\neffect_table = 2\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:"), "{}", lock);
+    // 段 3: `ruleset` が最上位の最後、`props`・`kir` が記録の最後に付く (panic_points は panics may の pub の関数が無いので省かれる)。
+    assert!(lock.contains(&format!("\neffect_table = 2\nruleset = \"{}\"\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:", ruleset_id(&lock))), "{}", lock);
     assert!(
-        lock.contains("deps = []\ntrusted = {}\nfull_power = { fns = [], why = [] }\neffects = { declared = [], parents = [], verified = [] }\nexterns = []\nunsafe_blocks = []\n[[package.api]]\nfqn = \"pl.one\"\n"),
+        lock.contains("deps = []\ntrusted = {}\nfull_power = { fns = [], why = [] }\neffects = { declared = [], parents = [], verified = [] }\nexterns = []\nunsafe_blocks = []\nprops = { assumptions = [], strength = {")
+            && lock.contains("[[package.api]]\nfqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\nkir = \"sha256:"),
         "{}",
         lock
     );
@@ -217,9 +224,10 @@ fn unknown_key_in_v4_is_e9007() {
 #[test]
 fn reserved_stage3_keys_are_accepted() {
     let f = setup("reserved", false);
-    let v4 = f.lock();
+    // 今の ksn は段 3 の鍵を書くので、まず外して (省かれた版 4)、予約の形 (空の値・別の hash) で書き直す。`ruleset` は書かれていれば
+    // 今の ksn のものと同じでなければならない (違えば E9048) ので、そのまま残す。
+    let v4: String = f.lock().lines().filter(|l| !l.starts_with("props = ") && !l.starts_with("kir = ")).map(|l| format!("{}\n", l)).collect();
     let full = v4
-        .replacen("effect_table = 2\n", "effect_table = 2\nruleset = \"r1\"\n", 1)
         .replace("unsafe_blocks = []\n", "unsafe_blocks = []\npanic_points = 0\nprops = []\n")
         .replace("term = \"total\"\n", "term = \"total\"\nkir = \"sha256:00\"\n");
     assert!(full.contains("term = \"total\"\nkir = "), "{}", full);
