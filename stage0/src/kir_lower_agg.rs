@@ -50,6 +50,7 @@ pub fn is_kasane_std_generic(name: &str) -> bool {
             | "alloc.collections.BtreeNode"
             | "alloc.collections.HashSet"
             | "alloc.collections.HashSetIter"
+            | "std.secret.Secret"
             | "alloc.arena.Arena"
             | "alloc.arena.Handle"
             | "alloc.arena.Slot"
