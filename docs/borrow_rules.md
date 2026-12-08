@@ -560,12 +560,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
-    let spawned = std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [] {
-            t.worker()
-        },
-    )
+    let spawned = std.thread.spawn(std.alloc.SYSTEM, t.worker)
     let handle = match spawned {
         Ok(h) => h
         Err(_) => core.panic.panic("spawn failed")
@@ -580,7 +575,7 @@ fn t.worker() -> u32 uses [] panics never
 end t.worker
 ```
 
-`capture []` で外側の局所変数を取り込まず、`'static` な関数 `t.worker` だけを呼ぶ。
+閉包を作らず、外側の局所変数を取り込まない `'static` な関数値 `t.worker` をそのまま渡す。
 
 **却下されるプログラム** (`docs/borrow_rules/K10_ng.ksn`):
 
