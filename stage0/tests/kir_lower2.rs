@@ -814,7 +814,7 @@ fn t.walk(n: i32) -> i32 uses [] panics never
     while i < n {
         acc.x = acc.x.wrapping_add(i)
         acc.y = acc.y.wrapping_add(1i32)
-        i = i.wrapping_add(1i32)
+        i = i + 1i32
     }
     acc.x.wrapping_mul(100i32).wrapping_add(acc.y)
 end t.walk
@@ -1093,7 +1093,7 @@ end t.bump_w
 fn t.down(p: &mut i32, n: i32) -> () uses [] panics never stack 128
     if n > 0i32 {
         t.bump_w(p)
-        t.down(p, n.wrapping_sub(1i32))
+        t.down(p, n - 1i32)
     }
 end t.down
 
@@ -1844,7 +1844,7 @@ fn t.apply_n[F: core.ops.Fn<(u64,), u64, E, P>, E: uses, P: panics](f: F, n: u64
     let mut i = 0u64
     while i < n {
         acc = acc.wrapping_add(f(i))
-        i = i.wrapping_add(1u64)
+        i = i + 1u64
     }
     acc
 end t.apply_n
@@ -2157,7 +2157,7 @@ fn t.digits(src: &[u8], pos: usize) -> usize uses [] panics never
         match src.get(i) {
             Some(c) => {
                 if *c >= b'0' && *c <= b'9' {
-                    i = i + 1usize
+                    i = i.wrapping_add(1usize)
                 } else {
                     break
                 }
@@ -2178,7 +2178,7 @@ fn t.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never
         match src.get(i) {
             Some(c) => {
                 if *c == b' ' || *c == b'\\n' || *c == b'\\t' || *c == b'\\r' {
-                    i = i + 1usize
+                    i = i.wrapping_add(1usize)
                 } else {
                     break
                 }
@@ -2460,7 +2460,7 @@ fn kir_array_literal_in_a_long_loop_does_not_grow_the_native_stack() {
         for x in [1u64, 2u64, 3u64, 4u64] {
             acc = acc.wrapping_add(x)
         }
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     acc
 end t.sum

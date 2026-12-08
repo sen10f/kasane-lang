@@ -139,6 +139,15 @@ pub struct EffInfo {
     pub name: String,
 }
 
+/// 関数値の型 (`fn_item_ty` が作る `id` の無い `Ty::Closure`) から関数の名前を求める。
+/// shortcut: 関数値の型は関数の名前を持たないので、効果の名前 (`` `t.work` ``) から取る。型に関数の名前を持たせたら置き換える。
+fn fn_item_name(t: &Ty) -> Option<String> {
+    match t {
+        Ty::Closure { id: None, eff: Eff(Some(EffInfo { decl: false, name, .. })), .. } if name.len() > 2 && name.starts_with('`') && name.ends_with('`') => Some(name[1..name.len() - 1].to_string()),
+        _ => None,
+    }
+}
+
 impl PartialEq for Eff {
     fn eq(&self, _: &Eff) -> bool {
         true
@@ -5644,11 +5653,12 @@ impl<'a> TypeCk<'a> {
                     self.task_roots.push((self.cur, node));
                 }
                 // 関数値 (`std.task.spawn(t.work)`。E2073 が閉包の代わりに書かせる形) は取り込みが無く、関数そのものが枠の `Send` (E2074) の根になる。
-                // shortcut: 関数値の型は節の id を持たないので、効果の名前 (`` `t.work` ``) から関数を求める。型に関数の名前を持たせたら置き換える。
-                Some(Ty::Closure { id: None, eff: Eff(Some(EffInfo { decl: false, name, .. })), .. }) if name.len() > 2 && name.starts_with('`') && name.ends_with('`') => {
-                    self.task_roots.push((self.cur, name[1..name.len() - 1].to_string()));
+                Some(cl) => {
+                    if let Some(n) = fn_item_name(&cl) {
+                        self.task_roots.push((self.cur, n));
+                    }
                 }
-                _ => {}
+                None => {}
             }
         }
         self.add_edge(d.name.clone());
@@ -5740,7 +5750,15 @@ impl<'a> TypeCk<'a> {
         // どちらかが分からなければ黙る (辺を足さない)。渡されたクロージャは、呼び出し先の本体の
         // 中のパラメータ呼び出し (型に基づく解決) の候補としても覚える。
         for (k, name) in &fn_args {
-            let Some(Ty::Closure { id: Some(node), .. }) = closures.get(k) else { continue };
+            // 閉包の節、または関数値 (`t.gen(t.spin)`。E2073 が閉包の代わりに書かせる形) の関数そのものが候補。
+            let node: String = match closures.get(k) {
+                Some(Ty::Closure { id: Some(node), .. }) => node.clone(),
+                Some(cl) => match fn_item_name(cl) {
+                    Some(n) => n,
+                    None => continue,
+                },
+                None => continue,
+            };
             self.fn_closures.entry((d.name.clone(), name.clone())).or_default().push(node.clone());
             let local = d.params[*k].0.clone();
             if self.callee_calls_param(d, &local) {
