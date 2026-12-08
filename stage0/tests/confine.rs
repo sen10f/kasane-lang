@@ -53,6 +53,10 @@ int wr_root(void) {{ int f = open("{out}/x", O_WRONLY | O_CREAT, 0600); if (f < 
 int env_probe(void) {{ return getenv("CONFINE_PROBE") ? 1 : 0; }}
 int base_env_probe(void) {{ return (getenv("HOME") || getenv("PATH")) ? 1 : 0; }}
 int do_socket(void) {{ int s = socket(AF_INET, SOCK_STREAM, 0); if (s < 0) return errno; close(s); return 0; }}
+int do_udp(void) {{ int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return errno; close(s); return 0; }}
+int do_unix(void) {{ int s = socket(AF_UNIX, SOCK_STREAM, 0); if (s < 0) return errno; close(s); return 0; }}
+int do_tcp(void) {{ int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0); if (s < 0) return errno; close(s); return 0; }}
+int do_sctp(void) {{ int s = socket(AF_INET, SOCK_STREAM, 132); if (s < 0) return errno; close(s); return 0; }}
 int do_exec(void) {{
     char *argv[] = {{"/bin/true", 0}};
     execve("/bin/true", argv, 0);
@@ -126,6 +130,22 @@ fn full_authority_extern_cannot_leave_its_scope() {
     let o = run_exe(&p, &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), "confine ok\n");
+}
+
+/// 範囲つきの網 (IP だけ) は UDP と UNIX ソケットの socket を拒み (宛先は seccomp で見られないので型で絞る)、TCP は通す。
+/// 範囲が名前なら UDP (DNS) は通すが UNIX は拒む。
+#[test]
+fn scoped_net_denies_udp_and_unix_sockets() {
+    let allow = "[allow]\nt = [\"io.console.out\", \"io.net.connect\"]\n\n";
+    let run = |name: &str, scope: &str, calls: &[(&str, i32)]| {
+        let (t, p) = build_pkg(name, "io.net.connect", allow, scope, calls, 1, 2);
+        let o = run_exe(&p, &t.0);
+        assert_eq!(o.status.code(), Some(0), "{name}: {}{}", text(&o.stdout), text(&o.stderr));
+    };
+    run("confine_sock_ip", "[scope]\n\"io.net.connect\" = [\"127.0.0.1:9\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0), ("do_sctp", EPERM)]);
+    run("confine_sock_name", "[scope]\n\"io.net.connect\" = [\"example.com:443\"]\n", &[("do_udp", 0), ("do_unix", EPERM), ("do_tcp", 0)]);
+    // 範囲なしは書けない (E9046)。全部を許す明示の字面 (spec/language.md) も IP の範囲なので同じく絞られる。
+    run("confine_sock_all", "[scope]\n\"io.net.connect\" = [\"0.0.0.0/0:1-65535\", \"::/0:1-65535\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0)]);
 }
 
 /// 葉を 1 つも持たない (`uses []`) extern は、open・socket・execve のどれも拒まれ、環境変数 (env.vars なし) も見えない。

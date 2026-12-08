@@ -77,15 +77,15 @@ pub fn lex(src: &[u8], toks: &mut std::vec::Vec<parse::tok::Tok>) -> Result<(), 
 fn line(toks: &mut std::vec::Vec<parse::tok::Tok>, src: &[u8], ls: usize, le: usize, line: usize) -> Result<(), parse::err::Error> {
     let mut i = ls;
     while i < le && at(src, i) == b' ' {
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     if i >= le {
         return Ok(())
     }
-    if at(src, i) == b'/' && at(src, i.wrapping_add(1usize)) == b'/' {
+    if at(src, i) == b'/' && at(src, i + 1usize) == b'/' {
         return Ok(())
     }
-    if at(src, i) == b'.' && at(src, i.wrapping_add(1usize)) != b'.' {
+    if at(src, i) == b'.' && at(src, i + 1usize) != b'.' {
         if crate::parse::lex::last(toks).kind == parse::tok::Kind::Nl {
             core::mem::drop(toks.pop())
         }
@@ -93,7 +93,7 @@ fn line(toks: &mut std::vec::Vec<parse::tok::Tok>, src: &[u8], ls: usize, le: us
     while i < le {
         let c = at(src, i);
         if c == b' ' {
-            i = i.wrapping_add(1usize);
+            i = i + 1usize;
             continue
         }
         let nx = at(src, i.wrapping_add(1usize));
@@ -214,7 +214,7 @@ fn number(src: &[u8], i: usize, le: usize, neg: bool) -> (usize, bool) {
             j = skip_digits(src, j1, le, false)
         }
         if j < le && at(src, j) == b'e' {
-            let mut k = j.wrapping_add(1usize);
+            let mut k = j + 1usize;
             let sign = at(src, k);
             if sign == b'-' || sign == b'+' {
                 k = k.wrapping_add(1usize)
@@ -295,10 +295,10 @@ fn quote(src: &[u8], i: usize, le: usize, line: usize, is_b: bool) -> Result<(pa
                     break
                 }
                 if at(src, m) == b'}' {
-                    k = m.wrapping_add(1usize);
+                    k = m + 1usize;
                     break
                 }
-                m = m.wrapping_add(1usize)
+                m = m + 1usize
             }
         } else {
             k = j.wrapping_add(2usize)
@@ -306,13 +306,13 @@ fn quote(src: &[u8], i: usize, le: usize, line: usize, is_b: bool) -> Result<(pa
     }
     if k < le && at(src, k) == b'\'' && j < le {
         if is_b {
-            return Ok((parse::tok::Kind::Byte, k.wrapping_add(1usize)))
+            return Ok((parse::tok::Kind::Byte, k + 1usize))
         }
-        return Ok((parse::tok::Kind::Char, k.wrapping_add(1usize)))
+        return Ok((parse::tok::Kind::Char, k + 1usize))
     }
     let mut m = i.wrapping_add(1usize);
     while m < le && is_lifetime_char(at(src, m)) {
-        m = m.wrapping_add(1usize)
+        m = m + 1usize
     }
     if m > i.wrapping_add(1usize) && is_lower(at(src, i.wrapping_add(1usize))) {
         return Ok((parse::tok::Kind::Life, m))
@@ -328,7 +328,7 @@ fn skip_digits(src: &[u8], from: usize, le: usize, hex: bool) -> usize {
         if !ok {
             break
         }
-        j = j.wrapping_add(1usize)
+        j = j + 1usize
     }
     j
 }
@@ -348,7 +348,7 @@ fn string(src: &[u8], i: usize, le: usize, line: usize) -> Result<usize, parse::
             check_escape(src, j, line)?;
             j = j.wrapping_add(2usize)
         } else {
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
     }
     Ok(j.wrapping_add(1usize))
@@ -371,7 +371,7 @@ fn utf8_len(c: u8) -> usize {
 fn word(toks: &mut std::vec::Vec<parse::tok::Tok>, src: &[u8], i: usize, le: usize, line: usize) -> Result<usize, parse::err::Error> {
     let mut j = i;
     while j < le && is_word(at(src, j)) {
-        j = j.wrapping_add(1usize)
+        j = j + 1usize
     }
     let w = match src.sub(i, j) {
         Some(b) => b,

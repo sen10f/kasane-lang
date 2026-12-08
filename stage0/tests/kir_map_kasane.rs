@@ -134,7 +134,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
                 core.panic.panic("alloc")
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     core.check.eq(s.count("a"), 3u32)
     core.check.eq(s.count("b"), 1u32)

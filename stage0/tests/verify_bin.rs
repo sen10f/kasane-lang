@@ -76,10 +76,6 @@ fn embedded_note_and_attestation_verify() {
     assert_eq!(o.status.code(), Some(1));
     assert!(text(&o.stderr).contains("--cert"), "{}", text(&o.stderr));
     let _ = fs::remove_file(&out);
-    // --rebuild は未実装と出して失敗する。
-    let o = verify(&t.0, &bin, &["--rebuild"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(text(&o.stderr).contains("not implemented"), "{}", text(&o.stderr));
 }
 
 #[test]
@@ -135,4 +131,52 @@ fn untrusted_build_has_no_attestation() {
     let o = build(&t.0, &t.0.join("cache"), &[]);
     assert_eq!(o.status.code(), Some(0));
     assert!(!att(&bin).exists());
+}
+
+/// sysroot の識別子は実際の中身の hash (「未記録」でない)。同じ機械なら 2 回で同じ値で、バイナリの埋め込み・記録と証明書が一致する。
+#[test]
+fn sysroot_id_is_a_content_hash() {
+    let t = Tmp::new("vb_sysroot", SRC);
+    let bin = release(&t.0, "cache", &[]);
+    let cert: toml::Value = fs::read_to_string(t.0.join("kasane.cert")).unwrap().parse().unwrap();
+    let id = cert["ident"]["sysroot"].as_str().unwrap().to_string();
+    assert!(id.starts_with("sha256:") && id.len() == 7 + 64, "sysroot = {}", id);
+    assert!(find(&fs::read(&bin).unwrap(), format!("sysroot={}\n", id).as_bytes()).is_some(), "埋め込み");
+    assert!(fs::read_to_string(att(&bin)).unwrap().contains(&id), "記録");
+    release(&t.0, "cache2", &[]);
+    let again: toml::Value = fs::read_to_string(t.0.join("kasane.cert")).unwrap().parse().unwrap();
+    assert_eq!(again["ident"]["sysroot"].as_str(), Some(id.as_str()));
+}
+
+/// `--rebuild`: 別の場所に写して作り直し、バイナリ・証明書・記録がバイト一致する。作り直しの前に落ちる改変は従来どおり (hash の不一致)。
+#[test]
+fn rebuild_matches_byte_for_byte() {
+    let t = Tmp::new("vb_rebuild", SRC);
+    let bin = release(&t.0, "cache", &[]);
+    let o = verify(&t.0, &bin, &["--rebuild"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).contains("byte-identical"), "{}", text(&o.stdout));
+    // 元の成果物は触らない。
+    assert!(verify(&t.0, &bin, &[]).status.code() == Some(0));
+    // バイナリの改変は --rebuild の前の照合で落ちる。
+    let mut b = fs::read(&bin).unwrap();
+    *b.last_mut().unwrap() ^= 1;
+    fs::write(&bin, &b).unwrap();
+    let o = verify(&t.0, &bin, &["--rebuild"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("E9069"), "{}", text(&o.stderr));
+}
+
+/// 証明書の hash を合わせたまま sysroot の識別子だけ違う証明書 (別の機械で作ったもの) は、一致を主張せず止まる。
+#[test]
+fn rebuild_refuses_a_different_sysroot() {
+    let t = Tmp::new("vb_rebuild_sys", SRC);
+    let bin = release(&t.0, "cache", &[]);
+    let cert = fs::read_to_string(t.0.join("kasane.cert")).unwrap();
+    let id = cert.lines().find_map(|l| l.strip_prefix("sysroot = \"")).unwrap().trim_end_matches('"').to_string();
+    let fake = cert.replacen(&id, &format!("sha256:{}", "0".repeat(64)), 1);
+    fs::write(t.0.join("fake.cert"), &fake).unwrap();
+    // 埋め込み・記録は元の証明書のものなので、通常の照合が先に落ちる (どちらも「通らない」ことを確かめる)。
+    let o = verify(&t.0, &bin, &["--rebuild", "--cert", t.0.join("fake.cert").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
 }

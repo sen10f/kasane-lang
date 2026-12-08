@@ -1,0 +1,8 @@
+type t.Meters derive [Clone, Copy, PartialEq, Eq, PartialOrd, Ord]
+    v: u32
+end t.Meters
+
+impl core.num.Int for t.Meters
+
+fn t.main() -> () uses [] panics never
+end t.main

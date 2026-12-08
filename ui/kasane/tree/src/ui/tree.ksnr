@@ -93,7 +93,7 @@ impl Tree {
                 Ok(_) => (),
                 Err(e) => return Err(e),
             }
-            ei = ei.wrapping_add(1usize)
+            ei = ei + 1usize
         }
         let mut used = std::vec::Vec::new();
         ei = 0usize;
@@ -102,7 +102,7 @@ impl Tree {
                 Ok(_) => (),
                 Err(e) => return Err(e),
             }
-            ei = ei.wrapping_add(1usize)
+            ei = ei + 1usize
         }
         let mut new_kids = std::vec::Vec::new();
         let elem_children = &element.children;
@@ -183,7 +183,7 @@ impl Tree {
                     Ok(_) => (),
                     Err(e) => return Err(e),
                 }
-                ni = ni.wrapping_add(1usize)
+                ni = ni + 1usize
             }
         }
         Ok(root)
@@ -199,7 +199,7 @@ impl Tree {
             if n.key == Some(key) {
                 return Some(i)
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         None
     }
@@ -235,9 +235,9 @@ impl Tree {
                 if kid == node {
                     return Some(p)
                 }
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
-            p = p.wrapping_add(1usize)
+            p = p + 1usize
         }
         None
     }

@@ -1184,6 +1184,11 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
+            // C5: `core.num.Int` は閉じたトレイト。整数 12 型への実装は標準ライブラリの `.sig` だけが持つ。
+            if tb == "core.num.Int" {
+                self.diag("E2034", "manual impl of core.num.Int is not allowed; it is a closed trait implemented only for the 12 integer types by the standard library (C5)".to_string(), i, 0);
+                continue;
+            }
             if !req.contains_key(&tb) {
                 continue;
             }
@@ -1437,6 +1442,25 @@ impl<'a> Checker<'a> {
                             }
                         }
                         self.diag("E2036", msg, i, 0);
+                    }
+                }
+            }
+            // C3: 欄・ペイロードに f32・f64 を持つ型は Eq・Ord・Hash を derive できない (NaN があり全順序・同値でないので、
+            // 基本型の境界の検査 (E2030) をすり抜けて構造体の欄から戻るのを防ぐ。意味の基準 N4)。
+            {
+                let tys: Vec<V> = if d.kw == "type" {
+                    d.fields.iter().map(|f| f.1.clone()).collect()
+                } else {
+                    d.variants.iter().flat_map(|v| v.1.clone()).collect()
+                };
+                if tys.iter().any(has_float_v) {
+                    for dv in d.derive.iter().filter(|x| matches!(x.as_str(), "Eq" | "Ord" | "Hash")) {
+                        self.diag(
+                            "E2036",
+                            format!("derive [{}] on {}: a field is a floating-point type (f32 / f64), which has no `{}` (NaN is unordered and not equal to itself); drop `{}` from the derive list and compare the field with `total_cmp`", dv, d.name, dv, dv),
+                            i,
+                            0,
+                        );
                     }
                 }
             }
@@ -1765,7 +1789,7 @@ impl<'a> Checker<'a> {
                     _ => continue,
                 }
                 code = "E1122";
-                msg = format!("field {} of {} is private to module {} (add `pub` to the field to use it from {})", r.name, n, td.module, wmod);
+                msg = format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", r.name, n, td.module, td.module);
             } else {
                 // 標準の型のメソッドは `.sig` にある (V1: `pub` の無い `TcpStream.fd` などを std の外から呼ばせない)。
                 let key = format!("{}.{}", n, r.name);
@@ -1819,7 +1843,7 @@ impl<'a> Checker<'a> {
                 }
                 if let Some((_, _, false)) = td.fields.iter().find(|f| f.0 == field) {
                     if seen.insert((i, pos, field.clone())) {
-                        let msg = format!("field {} of {} is private to module {} (add `pub` to the field to use it from {})", field, fq, td.module, d.module);
+                        let msg = format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", field, fq, td.module, td.module);
                         self.diag("E1122", msg, i, pos);
                     }
                 }
@@ -4000,6 +4024,15 @@ impl<'a> Checker<'a> {
         // 証明できる `wrapping_*` を `ksn fix` が直せるよう、`panics never` の関数は先に証明を回す。
         if never_like(d.panics.as_deref()) {
             self.arith_ensure(di);
+            // 溢れないと示せる所の `wrapping_add(c)` / `wrapping_sub(k)` は `+` / `-` と書く (E4037。`ksn fix` が直す)。
+            if crate::arith_proof::PROVEN_WRAPPING_IS_ERROR {
+                let mut ws: Vec<(usize, String, &str, String)> = self.arith[&di].values().filter(|x| !x.unsigned_only).filter_map(|x| x.wrap.clone()).collect();
+                ws.sort();
+                for (line, recv, op, lit) in ws {
+                    let (sym, name) = if op == "add" { ("+", "add") } else { ("-", "sub") };
+                    self.tdiag("E4037", format!("`{recv}.wrapping_{name}({lit})` cannot overflow here (a dominating condition proves it), so write `{recv} {sym} {lit}`; `ksn fix` rewrites it"), line);
+                }
+            }
         }
         self.names = d.gnames();
         let mut env: Env = d.params.iter().cloned().collect();
@@ -5775,6 +5808,18 @@ fn is_self_ty(t: &V) -> bool {
     match tag(t).as_str() {
         "self" => true,
         "ref" => tag(tel(t, 2)) == "self",
+        _ => false,
+    }
+}
+
+/// 型 V のどこかに `f32` / `f64` を含むか (参照・配列・スライス・タプル・型引数をたどる)。
+fn has_float_v(t: &V) -> bool {
+    match tag(t).as_str() {
+        "prim" => matches!(st(tel(t, 1)).as_str(), "f32" | "f64"),
+        "named" => items(tel(t, 2)).iter().any(|a| matches!(a, V::L(_)) && has_float_v(a)),
+        "ref" => has_float_v(tel(t, 2)),
+        "array" | "slice" => has_float_v(tel(t, 1)),
+        "tuple" => items(tel(t, 1)).iter().any(has_float_v),
         _ => false,
     }
 }

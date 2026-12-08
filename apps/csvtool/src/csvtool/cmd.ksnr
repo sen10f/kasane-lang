@@ -185,7 +185,7 @@ pub fn head(start: usize) -> Result<(), csvtool::error::Error> {
             },
             None => core::mem::drop(0u8),
         }
-        r = r.wrapping_add(1usize)
+        r = r + 1usize
     }
     Ok(())
 }
@@ -282,7 +282,7 @@ pub fn resolve_cols(tbl: &csvtool::table::Table, start: usize) -> Result<std::ve
             },
             Err(_) => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     if cols.is_empty() {
         let w = tbl.width();

@@ -163,7 +163,7 @@ fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
         return Err(invalid())
     }
     let d = os_open_write_dir(scope_text(h))?;
-    let r = match buf.sub_mut(rl.wrapping_add(1usize), h.len) {
+    let r = match buf.sub_mut(rl + 1usize, h.len) {
         Some(rel) => d.temp_beneath(rel),
         None => Err(invalid()),
     };
@@ -171,7 +171,7 @@ fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
     let tl = template.len();
     let mut k = 0usize;
     while k < tl && template.get(tl.wrapping_sub(k).wrapping_sub(1usize)) != Some(&b'/') {
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     if k <= h.len {
         if let Some(src) = buf.sub(h.len.wrapping_sub(k), h.len) {
@@ -342,13 +342,13 @@ pub fn read_dir(path: &str) -> Result<std::vec::Vec<DirEntry>, std::io::Error> {
             },
             None => FileKind::Other,
         };
-        let start = i.wrapping_add(1usize);
+        let start = i + 1usize;
         let mut j = start;
         while j < total {
             if bytes.get(j) == Some(&0u8) {
                 break
             }
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
         let name_bytes = match bytes.sub(start, j) {
             Some(s) => s,
@@ -600,7 +600,7 @@ fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
     if cl == 2usize && dot && c.get(1usize) == Some(&b'.') {
         let mut k = n;
         while k > 0usize {
-            k = k.wrapping_sub(1usize);
+            k = k - 1usize;
             if buf.get(k) == Some(&b'/') {
                 return Some(k)
             }
@@ -634,7 +634,7 @@ fn scope_rel(buf: &[u8], h: ScopeHit) -> Result<&str, std::io::Error> {
     if rl >= h.len {
         return Ok("")
     }
-    match buf.sub(rl.wrapping_add(1usize), h.len) {
+    match buf.sub(rl + 1usize, h.len) {
         Some(x) => match core::str::from_utf8(x) {
             Ok(s) => Ok(s),
             Err(_) => Err(invalid()),

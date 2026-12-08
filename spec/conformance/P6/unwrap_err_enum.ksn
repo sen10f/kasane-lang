@@ -1,0 +1,14 @@
+enum t.Bad derive [Debug] pub
+    Code(u32)
+    Pair(u32, bool)
+end t.Bad
+
+fn t.get() -> Result<u32, t.Bad> uses [] panics never
+    Err(t.Bad.Pair(7u32, true))
+end t.get
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    std.io.print_line("start")?
+    core.check.eq(t.get().unwrap(), 0u32)
+    Ok(())
+end t.main

@@ -381,6 +381,64 @@ fn char_escape_table() -> Vec<u8> {
     out
 }
 
+/// `c` (u32) が Rust の `{:?}` で `\u{..}` に逃がす文字なら `esc`、そうでなければ `not_esc` へ分かれる (今のブロックを終端にする)。
+fn scan_esc(b: &mut Fb, c: VId, esc: usize, not_esc: usize) {
+    // Rust の `{:?}` が `\u{..}` に逃がす文字 (表示できない文字・結合文字など) は、昇順の範囲の表 (u32 の組) を先頭から探す。
+    let tbytes = char_escape_table();
+    let nranges = (tbytes.len() / 8) as i128;
+    let table = b.emit(Ty::Ptr, Op::StaticBytes(tbytes));
+    let (scan, sv) = b.block(&[Ty::Usize]);
+    let zero = b.c(Ty::Usize, 0);
+    b.goto(scan, vec![zero]);
+    b.at(scan);
+    let nr = b.c(Ty::Usize, nranges);
+    let end = b.cmp(Cc::Ge, Ty::Usize, sv[0], nr);
+    let (body, _) = b.block(&[]);
+    b.br_if(end, not_esc, body);
+    b.at(body);
+    let eight = b.c(Ty::Usize, 8);
+    let off = b.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: sv[0], b: eight });
+    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: table, off });
+    let rlo = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 0 });
+    let rhi = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 4 });
+    let below = b.cmp(Cc::Lt, Ty::U32, c, rlo);
+    let (chk, _) = b.block(&[]);
+    b.br_if(below, not_esc, chk);
+    b.at(chk);
+    let inside = b.cmp(Cc::Le, Ty::U32, c, rhi);
+    let (next, _) = b.block(&[]);
+    b.br_if(inside, esc, next);
+    b.at(next);
+    let one = b.c(Ty::Usize, 1);
+    let i1 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: sv[0], b: one });
+    b.goto(scan, vec![i1]);
+}
+
+/// `\u{..}` (16 進、先頭の 0 は省く) を書く。
+fn put_uesc(b: &mut Fb, c: VId) {
+    b.s("\\u{");
+    for sh in [20i128, 16, 12, 8, 4, 0] {
+        let d = if sh == 0 {
+            bit(b, BoolOp::And, c, 15)
+        } else {
+            let t = shr(b, c, sh);
+            let (w, _) = b.block(&[]);
+            let (skip, _) = b.block(&[]);
+            let kz = b.c(Ty::U32, 0);
+            let nz = b.cmp(Cc::Ne, Ty::U32, t, kz);
+            b.br_if(nz, w, skip);
+            b.at(w);
+            let d = bit(b, BoolOp::And, t, 15);
+            hex_digit(b, d);
+            b.goto(skip, vec![]);
+            b.at(skip);
+            continue;
+        };
+        hex_digit(b, d);
+    }
+    b.s("}");
+}
+
 fn char_fn(fat: Ty) -> Func {
     let mut b = Fb::new_d(&[Ty::U32], fat);
     let c = b.v;
@@ -399,59 +457,11 @@ fn char_fn(fat: Ty) -> Func {
         b.goto(close, vec![]);
         b.at(no);
     }
-    // Rust の `{:?}` が `\u{..}` に逃がす文字 (表示できない文字・結合文字など) は、昇順の範囲の表 (u32 の組) を先頭から探す。
-    let tbytes = char_escape_table();
-    let nranges = (tbytes.len() / 8) as i128;
-    let table = b.emit(Ty::Ptr, Op::StaticBytes(tbytes));
-    let (scan, sv) = b.block(&[Ty::Usize]);
     let (esc, _) = b.block(&[]);
     let (not_ctl, _) = b.block(&[]);
-    let zero = b.c(Ty::Usize, 0);
-    b.goto(scan, vec![zero]);
-    b.at(scan);
-    let nr = b.c(Ty::Usize, nranges);
-    let end = b.cmp(Cc::Ge, Ty::Usize, sv[0], nr);
-    let (body, _) = b.block(&[]);
-    b.br_if(end, not_ctl, body);
-    b.at(body);
-    let eight = b.c(Ty::Usize, 8);
-    let off = b.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: sv[0], b: eight });
-    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: table, off });
-    let rlo = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 0 });
-    let rhi = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 4 });
-    let below = b.cmp(Cc::Lt, Ty::U32, c, rlo);
-    let (chk, _) = b.block(&[]);
-    b.br_if(below, not_ctl, chk);
-    b.at(chk);
-    let inside = b.cmp(Cc::Le, Ty::U32, c, rhi);
-    let (next, _) = b.block(&[]);
-    b.br_if(inside, esc, next);
-    b.at(next);
-    let one = b.c(Ty::Usize, 1);
-    let i1 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: sv[0], b: one });
-    b.goto(scan, vec![i1]);
+    scan_esc(&mut b, c, esc, not_ctl);
     b.at(esc);
-    b.s("\\u{");
-    for sh in [20i128, 16, 12, 8, 4, 0] {
-        let d = if sh == 0 {
-            bit(&mut b, BoolOp::And, c, 15)
-        } else {
-            let t = shr(&mut b, c, sh);
-            let (w, _) = b.block(&[]);
-            let (skip, _) = b.block(&[]);
-            let kz = b.c(Ty::U32, 0);
-            let nz = b.cmp(Cc::Ne, Ty::U32, t, kz);
-            b.br_if(nz, w, skip);
-            b.at(w);
-            let d = bit(&mut b, BoolOp::And, t, 15);
-            hex_digit(&mut b, d);
-            b.goto(skip, vec![]);
-            b.at(skip);
-            continue;
-        };
-        hex_digit(&mut b, d);
-    }
-    b.s("}");
+    put_uesc(&mut b, c);
     b.goto(close, vec![]);
     b.at(not_ctl);
     // UTF-8 (1 〜 4 バイト)。バイトは u32 の下位 8 ビットを順に書く (次の書き込みが上位を上書きする。値は 256 未満)。
@@ -508,7 +518,65 @@ fn char_fn(fat: Ty) -> Func {
     b.finish(&key("char"))
 }
 
-fn str_fn(fat: Ty) -> Func {
+/// 文字の先頭を指す `p` から UTF-8 の 1 文字を読み、`\u{..}` に逃がす文字なら書いてそのバイト数を、そうでなければ 0 を返す (`str` の Debug 用)。
+fn esc_fn(fat: Ty) -> Func {
+    let mut b = Fb::new_d(&[Ty::Ptr], fat);
+    let p = b.v;
+    let b0 = b.emit(Ty::U8, Op::MemLoad { p, off: 0 });
+    let b0 = b.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
+    let (dec, dv) = b.block(&[Ty::U32, Ty::U32]);
+    // 先頭バイトの値で 1〜4 バイトに分け、符号位置 c をまとめて dec へ渡す。
+    for (limit, n) in [(0x80i128, 1usize), (0xE0, 2), (0xF0, 3), (0x100, 4)] {
+        let (yes, no) = if n == 4 {
+            (b.cur, usize::MAX)
+        } else {
+            let kl = b.c(Ty::U32, limit);
+            let small = b.cmp(Cc::Lt, Ty::U32, b0, kl);
+            let (yes, _) = b.block(&[]);
+            let (no, _) = b.block(&[]);
+            b.br_if(small, yes, no);
+            b.at(yes);
+            (yes, no)
+        };
+        let mask = [0x7fi128, 0x1f, 0x0f, 0x07][n - 1];
+        let m = bit(&mut b, BoolOp::And, b0, mask);
+        let mut c = shl(&mut b, m, 6 * (n as i128 - 1));
+        for k in 1..n {
+            let x = b.emit(Ty::U8, Op::MemLoad { p, off: k as u32 });
+            let x = b.emit(Ty::U32, Op::Conv { src: Ty::U8, a: x });
+            let low6 = bit(&mut b, BoolOp::And, x, 0x3f);
+            let part = shl(&mut b, low6, 6 * (n as i128 - 1 - k as i128));
+            c = b.emit(Ty::U32, Op::Bool(BoolOp::Or, c, part));
+        }
+        let nn = b.c(Ty::U32, n as i128);
+        b.goto(dec, vec![c, nn]);
+        if no != usize::MAX {
+            b.at(no);
+        }
+    }
+    let (esc, _) = b.block(&[]);
+    let (not_esc, _) = b.block(&[]);
+    b.at(dec);
+    scan_esc(&mut b, dv[0], esc, not_esc);
+    b.at(esc);
+    put_uesc(&mut b, dv[0]);
+    let n = b.emit(Ty::Usize, Op::Conv { src: Ty::U32, a: dv[1] });
+    b.term(Term::Ret(n));
+    b.at(not_esc);
+    let z = b.c(Ty::Usize, 0);
+    b.term(Term::Ret(z));
+    b.build(&key("str.esc"), Ty::Usize, true)
+}
+
+/// `c` の `n` ビット左シフト。
+fn shl(b: &mut Fb, c: VId, n: i128) -> VId {
+    let k = b.c(Ty::U32, n);
+    b.emit(Ty::U32, Op::Shift { left: true, a: c, n: k })
+}
+
+/// `&str` の Debug。Rust の `{:?}` と同じ: `\` `"` `\n` `\t` `\r` `\0` は名前の逃れ、他の制御文字・DEL・表示できない文字は `\u{..}`。
+/// 区間 `[st, i)` はそのまま書き、逃がす文字の所で区間を切る。`esc` は `esc_fn` の鍵。
+fn str_fn(fat: Ty, esc: &str) -> Func {
     let mut b = Fb::new_d(&[fat], fat);
     b.s("\"");
     let ptr = b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 });
@@ -516,6 +584,8 @@ fn str_fn(fat: Ty) -> Func {
     let (lp, lv) = b.block(&[Ty::Usize, Ty::Usize]);
     let (body, bv) = b.block(&[Ty::Usize, Ty::Usize]);
     let (spec, sv) = b.block(&[Ty::Usize, Ty::Usize, Ty::U8]);
+    let (chk, kv) = b.block(&[Ty::Usize, Ty::Usize, Ty::U8]);
+    let (cand, cv) = b.block(&[Ty::Usize, Ty::Usize]);
     let (next, nv) = b.block(&[Ty::Usize, Ty::Usize]);
     let (end, ev) = b.block(&[Ty::Usize]);
     let z = b.c(Ty::Usize, 0);
@@ -526,8 +596,10 @@ fn str_fn(fat: Ty) -> Func {
     b.at(body);
     let bp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: bv[0] });
     let ch = b.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
+    // 名前のある逃れ (`\` `"` `\n` `\t` `\r` `\0`)
+    let names: [(i128, &str); 6] = [(0x5c, "\\\\"), (0x22, "\\\""), (0x0a, "\\n"), (0x09, "\\t"), (0x0d, "\\r"), (0x00, "\\0")];
     let mut special: Option<VId> = None;
-    for code in [0x5c, 0x22, 0x0a] {
+    for (code, _) in names {
         let k = b.c(Ty::U8, code);
         let hit = b.cmp(Cc::Eq, Ty::U8, ch, k);
         special = Some(match special {
@@ -535,37 +607,64 @@ fn str_fn(fat: Ty) -> Func {
             Some(s) => b.emit(Ty::Bool, Op::Bool(BoolOp::Or, s, hit)),
         });
     }
-    b.term(Term::BrIf(special.expect("条件"), (spec, vec![bv[0], bv[1], ch]), (next, vec![bv[0], bv[1]])));
+    b.term(Term::BrIf(special.expect("条件"), (spec, vec![bv[0], bv[1], ch]), (chk, vec![bv[0], bv[1], ch])));
     b.at(spec);
     // 区間 [st, i) を書き、逃れを書いて、次の位置から区間を始め直す
     let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: sv[1] });
     let rl = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sv[0], b: sv[1] });
     b.put(rp, rl);
-    let k5c = b.c(Ty::U8, 0x5c);
-    let is_bs = b.cmp(Cc::Eq, Ty::U8, sv[2], k5c);
-    let (bs, _) = b.block(&[]);
-    let (not_bs, _) = b.block(&[]);
     let (after, _) = b.block(&[]);
-    b.br_if(is_bs, bs, not_bs);
-    b.at(bs);
-    b.s("\\\\");
-    b.goto(after, vec![]);
-    b.at(not_bs);
-    let k22 = b.c(Ty::U8, 0x22);
-    let is_q = b.cmp(Cc::Eq, Ty::U8, sv[2], k22);
-    let (q, _) = b.block(&[]);
-    let (nl, _) = b.block(&[]);
-    b.br_if(is_q, q, nl);
-    b.at(q);
-    b.s("\\\"");
-    b.goto(after, vec![]);
-    b.at(nl);
-    b.s("\\n");
-    b.goto(after, vec![]);
+    for (k, (code, text)) in names.iter().enumerate() {
+        if k + 1 == names.len() {
+            b.s(text);
+            b.goto(after, vec![]);
+            break;
+        }
+        let kc = b.c(Ty::U8, *code);
+        let hit = b.cmp(Cc::Eq, Ty::U8, sv[2], kc);
+        let (yes, _) = b.block(&[]);
+        let (no, _) = b.block(&[]);
+        b.br_if(hit, yes, no);
+        b.at(yes);
+        b.s(text);
+        b.goto(after, vec![]);
+        b.at(no);
+    }
     b.at(after);
     let one = b.c(Ty::Usize, 1);
     let i1 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: sv[0], b: one });
     b.goto(lp, vec![i1, i1]);
+    // 他の制御文字 (< 0x20)・DEL・非 ASCII の先頭バイトは、文字を読んで逃がすか確かめる
+    b.at(chk);
+    let k20 = b.c(Ty::U8, 0x20);
+    let k7f = b.c(Ty::U8, 0x7f);
+    let kc2 = b.c(Ty::U8, 0xC2);
+    let c1 = b.cmp(Cc::Lt, Ty::U8, kv[2], k20);
+    let c2 = b.cmp(Cc::Eq, Ty::U8, kv[2], k7f);
+    let c3 = b.cmp(Cc::Ge, Ty::U8, kv[2], kc2);
+    let c12 = b.emit(Ty::Bool, Op::Bool(BoolOp::Or, c1, c2));
+    let c123 = b.emit(Ty::Bool, Op::Bool(BoolOp::Or, c12, c3));
+    b.term(Term::BrIf(c123, (cand, vec![kv[0], kv[1]]), (next, vec![kv[0], kv[1]])));
+    b.at(cand);
+    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: cv[1] });
+    let rl = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: cv[0], b: cv[1] });
+    b.put(rp, rl);
+    let cp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: cv[0] });
+    let args = b.sargs(vec![cp]);
+    let n = b.emit(Ty::Usize, Op::Call { callee: esc.to_string(), args });
+    let zero = b.c(Ty::Usize, 0);
+    let plain = b.cmp(Cc::Eq, Ty::Usize, n, zero);
+    let (pl, _) = b.block(&[]);
+    let (es, _) = b.block(&[]);
+    b.br_if(plain, pl, es);
+    b.at(pl);
+    // 逃がさない文字: 区間をここから始め直し、先頭の 1 バイトを進める (続きのバイトは < 0xC2 で素通し)
+    let one = b.c(Ty::Usize, 1);
+    let i1 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: cv[0], b: one });
+    b.goto(lp, vec![i1, cv[0]]);
+    b.at(es);
+    let i2 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: cv[0], b: n });
+    b.goto(lp, vec![i2, i2]);
     b.at(next);
     let one = b.c(Ty::Usize, 1);
     let i2 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: nv[0], b: one });
@@ -661,12 +760,23 @@ impl<'a> Gen<'a> {
     }
 
     fn scalar(&mut self, name: &str, f: impl FnOnce() -> Func) -> String {
+        self.scalar_dep(name, "", f)
+    }
+
+    /// `&str` の Debug の関数 (と、逃がす文字を調べる呼び先) を作り、鍵を返す。
+    fn str_key(&mut self, fat: Ty) -> String {
+        let ek = self.scalar("str.esc", || esc_fn(fat));
+        self.scalar_dep("str", &ek, || str_fn(fat, &ek))
+    }
+
+    /// `scalar` で、呼び先 `callee` (空なら無し) も組にする。
+    fn scalar_dep(&mut self, name: &str, callee: &str, f: impl FnOnce() -> Func) -> String {
         let k = key(name);
         if self.done.insert(k.clone()) {
             let mut func = f();
             func.key = k.clone();
             func.fqn = k.clone();
-            self.add(func, BTreeSet::new());
+            self.add(func, if callee.is_empty() { BTreeSet::new() } else { [callee.to_string()].into_iter().collect() });
         }
         k
     }
@@ -696,7 +806,7 @@ impl<'a> Gen<'a> {
             (Src::Prim(_), t) if t.is_int() => Ok(self.scalar(&t.name(), || int_fn(t, fat))),
             // `f32` / `f64` の Debug は Display と同じ文字列。
             (Src::Prim(_), t) if t.is_float() => Ok(self.scalar(&format!("{}.disp", t.name()), || float_fn(t, fat))),
-            (_, t) if is_str(src, t, fat) => Ok(self.scalar("str", || str_fn(fat))),
+            (_, t) if is_str(src, t, fat) => Ok(self.str_key(fat)),
             (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr)) => Ok(self.string_debug(t, fat)),
             // `Vec<T>` (T は `need` が表示できる型なら何でも): 先頭の {ptr, len} を `&[T]` の表示 (`[a, b]`) へ渡す。
             (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr)) => {
@@ -866,7 +976,7 @@ impl<'a> Gen<'a> {
         if !self.done.insert(k.clone()) {
             return k;
         }
-        let sk = self.scalar("str", || str_fn(fat));
+        let sk = self.str_key(fat);
         let mut b = Fb::new_d(&[ty], fat);
         let (p, l) = if ty == Ty::Ptr {
             (b.emit(Ty::Ptr, Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))

@@ -171,9 +171,9 @@ fn g1_g4_g7_g9_g14_carry_facts_from_the_verifier_and_the_build() {
     // G1: 型・SSA・支配の通過のほかに、生のメモリ命令を持つ関数の数 (origin ごと) と全権の印のパッケージ数。
     let g1 = facts(&v, "G1");
     assert!(g1.len() >= 3 && g1[1].contains("mem.load") && g1[1].contains("利用者") && g1[2].contains("全権の印"), "{:?}", g1);
-    // G4: panics may の利用者の関数に残る panic の点。算術の証明はアルファでは切ってあると書く (示せない 0 とは書かない)。
+    // G4: panics may の利用者の関数に残る panic の点。算術の証明は検算器が確かめた `+` / `-` だけで、確かめた段は構文のままと書く (証明とは書かない)。
     let g4 = facts(&v, "G4");
-    assert!(g4.iter().any(|f| f.contains("panic の点")) && g4.iter().any(|f| f.contains("アルファでは切って")), "{:?}", g4);
+    assert!(g4.iter().any(|f| f.contains("panic の点")) && g4.iter().any(|f| f.contains("検算器が確かめた分だけ")), "{:?}", g4);
     // G7: 受理の条件 fmt(s) == s の根のソース数と、D5 の uncertain の数 (この入力は 0)。
     let g7 = facts(&v, "G7");
     assert!(g7[0].contains("根の .ksn 1 本が fmt(s) == s"), "{:?}", g7);
@@ -278,4 +278,49 @@ fn lock_v4_carries_the_stage3_keys_and_the_certificate_reports_the_lock_check() 
     assert!(g9[0].contains("照合済み") && g9[0].contains("依存 1 本") && g9[0].contains("この ksn と一致"), "{:?}", g9);
     assert_eq!(c["ident"]["ruleset"].as_str(), Some(ruleset));
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 信頼のビルドの関門 E9070 が単独で当たる入力: 木走査の評価 (E4024 の上限) は通り、KIR の参照実行だけが手数の上限に届く const。
+/// 根のソースは正規形なので E0020 は先に止めない。隠しの KSN_CONST_KIR_STEP_LIMIT で KIR 側の上限だけを下げて作る。
+#[test]
+fn const_cut_off_in_the_kir_executor_stops_only_the_trusted_build() {
+    let src = "const t.L: i64 = t.sum(2000i64)\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.L)\n    Ok(())\nend t.main\n\nfn t.sum(n: i64) -> i64 const uses [] panics may\n    let mut s = 0i64\n    let mut i = 0i64\n    while i < n {\n        s = s + i\n        i = i + 1i64\n    }\n    s\nend t.sum\n";
+    let t = Tmp::new("cert_constcut", src);
+    let cache = t.0.join("cache");
+    let go = |args: &[&str], limit: Option<&str>| {
+        let mut c = Command::new(exe());
+        c.args(args).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).env("KSN_CHECK_CACHE", "0");
+        if let Some(l) = limit {
+            c.env("KSN_CONST_KIR_STEP_LIMIT", l);
+        }
+        c.output().unwrap()
+    };
+    // 既定の上限なら信頼のビルドは通り、証明書が出る。
+    let ok = go(&["build", "--release"], None);
+    assert_eq!(ok.status.code(), Some(0), "{}{}", text(&ok.stdout), text(&ok.stderr));
+    assert!(cert(&t.0).is_some());
+    // KIR 側だけが打ち切られると、検査 (木走査) は通ったまま E9070 で止まり、前の証明書も残さない。
+    let o = go(&["build", "--release"], Some("100"));
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), err);
+    assert!(err.contains("E9070") && err.contains("cut off by the step limit"), "{}", err);
+    assert!(!err.contains("E4024") && !err.contains("E0020"), "{}", err);
+    assert!(cert(&t.0).is_none(), "止めたビルドは古い証明書を残さない");
+}
+
+/// D5 の uncertain (効果の決まらない呼び出し E4035) を根に持つ入力 (`clone` の受け手が組み込みの `Option` / `&String`。ネイティブに下ろせる) の
+/// 信頼のビルドは止まらず、証明書の G7 の欄にその数 (1 以上) が載る。0 のままなら数え方 (cli.rs の ROOT_UNCERTAIN) が壊れている。
+#[test]
+fn g7_counts_root_functions_with_an_undetermined_call() {
+    let src = "type t.P derive [Clone, Copy]\n    x: u32\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(\"hello clone\"))\n    let mut owned: Option<std.string.String> = None\n    let f = fn(sl: &mut Option<std.string.String>) -> () capture [&s] {\n        *sl = Some(s.clone())\n    }\n    f(&mut owned)\n    if let Some(c) = owned {\n        std.io.print_line(c.as_str())?\n    }\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("cert_uncertain", src);
+    let chk = text(&run(&["check"], &t.0).stdout);
+    assert!(chk.contains("E4035"), "前提: この入力は E4035 を持つ: {}", chk);
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let v = parsed(&cert(&t.0).expect("uncertain は証明書を止めない"));
+    let g7 = facts(&v, "G7");
+    let f = g7.iter().find(|f| f.contains("D5 の uncertain")).unwrap_or_else(|| panic!("{:?}", g7));
+    let n: usize = f.split("根の関数: ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{}", f));
+    assert!(n >= 1, "{}", f);
 }

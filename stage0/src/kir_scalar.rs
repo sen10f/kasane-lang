@@ -210,7 +210,7 @@ pub fn not_int(ty: Ty, x: i128) -> i128 {
 }
 
 /// 変換。整数どうしは値をそのまま保つ (検査が型の範囲に入る組だけを許す)。整数から浮動小数は最も近い値へ丸める
-/// (`u128` は符号なしとして、`f32` は `f64` を経由して丸める。木走査の `from_*_nearest` と同じ)。
+/// (`u128` は符号なしとして、`f32` へも 1 回で丸める)。
 pub fn conv(src: Ty, dst: Ty, a: i128) -> i128 {
     if src.is_int() && dst.is_int() {
         // 狭める変換 (`try_from_*` が範囲を確かめた後に使う) は、LLVM の trunc と同じく下位のビットを取る。
@@ -230,6 +230,11 @@ pub fn conv(src: Ty, dst: Ty, a: i128) -> i128 {
         return v.clamp(dst.min(), dst.max());
     }
     if src.is_int() {
+        if dst == Ty::F32 {
+            // f64 を経由すると二段の丸めになるので、整数から 1 回で f32 へ丸める (LLVM の sitofp / uitofp float と同じ)。
+            let f = if src == Ty::U128 { a as u128 as f32 } else { a as f32 };
+            return f.to_bits() as i128;
+        }
         let x = if src == Ty::U128 { a as u128 as f64 } else { a as f64 };
         return from_f64(dst, x);
     }
@@ -306,9 +311,9 @@ mod tests {
     }
 
     #[test]
-    fn int_to_float_rounds_through_f64_for_f32() {
-        // 木走査の from_i64_nearest (f32): i64 → f64 → f32 の二段の丸め。
-        let v = (1i128 << 53) + 1;
-        assert_eq!(conv(Ty::I64, Ty::F32, v), ((v as f64) as f32).to_bits() as i128);
+    fn int_to_f32_rounds_once() {
+        // i64 → f32 は 1 回の丸め (f64 経由だと 2^56+2^32+1 が 2^56 に落ちる)。
+        let v = (1i128 << 56) + (1i128 << 32) + 1;
+        assert_eq!(conv(Ty::I64, Ty::F32, v), 0x5B800001);
     }
 }

@@ -13,12 +13,14 @@ impl Counter {
     }
 }
 
+#[uses()]
+#[panics(never)]
 #[stack(4096)]
 pub fn fib(n: u32) -> u32 {
     if n < 2u32 {
         return n
     }
-    fib(n.wrapping_sub(1u32)).wrapping_add(fib(n.wrapping_sub(2u32)))
+    fib(n - 1u32).wrapping_add(fib(n - 2u32))
 }
 
 fn main() -> Result<(), std::io::Error> {

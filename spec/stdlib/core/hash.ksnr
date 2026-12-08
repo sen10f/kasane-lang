@@ -22,7 +22,7 @@ impl Hasher for Fnv64 {
             if let Some(b) = bytes.get(i) {
                 self.state = (self.state ^ u64.from_u8(*b)).wrapping_mul(1_099_511_628_211u64)
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
     }
 }

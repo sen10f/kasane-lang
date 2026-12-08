@@ -1,14 +1,14 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:2a1ce3dc21fc8c8185e58dcf20829f8889d1b993366220cca2ef3b228fb51798"
+stdlib = "sha256:230074d2c4add04b86d8ffa0c65c71f159ad6508281df43eb5ee6968b21befd9"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=5c133dd0e93ea732345ac1651546abb074676bd2c48ecc0be7d1ea24f77a02ec"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
 
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:91bdad8bf201c900a821ea9bdaf8764b2527252a94faa5e4c0845d7b8fc53308"
+hash = "sha256:04a2ebda180e74c76fb46cf1833014681e7f28e7f07e6ee689d6f8656fabe17c"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }

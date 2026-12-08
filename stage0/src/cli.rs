@@ -1437,7 +1437,9 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     }
     // 照合は木走査の評価がどれも panic しなかったときだけ (E4024 があれば止まるので照らす意味が無い)。
     if out.is_empty() {
-        out.extend(crate::const_xcheck::check(&rc, user, &vals, CONST_STEP_LIMIT));
+        // 隠しの KSN_CONST_KIR_STEP_LIMIT は KIR 側の手数の上限だけを下げる (試験用。木走査の E4024 が先に止めない形で信頼のビルドの E9070 を確かめる)。
+        let kir_limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).map_or(CONST_STEP_LIMIT, |v| v.min(CONST_STEP_LIMIT));
+        out.extend(crate::const_xcheck::check(&rc, user, &vals, kir_limit));
     }
     drop(vals);
     match Rc::try_unwrap(rc) {
@@ -2098,6 +2100,12 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 Some((n, m)) if n.parse::<usize>().is_ok() => (n.parse::<usize>().unwrap_or(1), m),
                 _ => (d.line, why.as_str()),
             };
+            // 前段が溢れないと示した `+` / `-` に検算器 (K12) が証拠を読めないのは、前段か下ろしの不具合 (退避せずに止める)。
+            if msg.contains(crate::kverify::arith::K12_MARK) {
+                let text = format!("{} (処理系の不具合: 前段が溢れないと示した `+` / `-` の証拠を検算器が確かめられない。報告してください)", msg);
+                rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
+                continue;
+            }
             let row = crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower);
             let (code, text) = match row {
                 Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),
@@ -2672,11 +2680,6 @@ fn cmd_fix(weaken: bool) -> i32 {
         let only: Option<Vec<String>> = std::env::var("KSN_FIX_ONLY").ok().map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
         // 溢れないと証明できる `wrapping_add(c)` / `wrapping_sub(k)` は `+` / `-` に直す (arith_proof.rs)。診断は出ない形なので別に集める。
         let wrap_fixes = crate::arith_proof::wrap_fixes();
-        if only.is_none() {
-            for f in wrap_fixes {
-                by_file.entry(f.file.clone()).or_default().push(f);
-            }
-        }
         // 親の名前 (E4032) の直し (親の下の葉に置き換える) は、ほかの直しが無くなった回にだけ当てる。関数の見出しでは
         // E4025 の直しが本体の葉ちょうどに書き換えるので、そちらを先にする (段 2a の EF4)。
         let mut parents: Vec<crate::fixes::Fix> = vec![];
@@ -2694,6 +2697,12 @@ fn cmd_fix(weaken: bool) -> i32 {
                 } else {
                     by_file.entry(f.file.clone()).or_default().push(f.clone());
                 }
+            }
+        }
+        // 位置が重なる直し (リテラルの型の接尾辞など) と同じ回に当てると文面が壊れるので、ほかの直しが無い回にだけ当てる。
+        if only.is_none() && by_file.is_empty() {
+            for f in wrap_fixes {
+                by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
         let apply_all = |by_file: HashMap<String, Vec<crate::fixes::Fix>>| {
@@ -5920,7 +5929,7 @@ fn copy_distributed(src: &Path, dst: &Path) {
     }
 }
 
-fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) {
+pub(crate) fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) {
     let _ = fs::create_dir_all(dst);
     if let Ok(rd) = fs::read_dir(src) {
         for e in rd.flatten() {
@@ -6489,6 +6498,7 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>, g: &
         native_libs: pkgs.iter().flat_map(|p| { let n = crate::project::native_libs(&p.manifest); n.archives.into_iter().chain(n.dynamic) }).collect(),
         confine,
         stdlib: crate::project::stdlib_hash(),
+        sysroot: String::new(),
         uncertain: g.uncertain,
         root_sources: g.root_sources,
         dep_sources: g.dep_sources,
@@ -6558,6 +6568,8 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str, gate: &Gate
     h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
     // R3: process.spawn の範囲はビルドの時の PATH で絶対パスになって成果物に焼き込まれるので、解決した表をキーに入れる。
     h.update(format!("|spawn={}", crate::allow_scope::spawn_table_now()).as_bytes());
+    // G10: 証明書・埋め込みに載る sysroot の識別子 (リンクが読む crt・libgcc・libc の hash)。変われば作り直す (古い識別子の成果物を再利用しない)。
+    h.update(format!("|sysroot={}", crate::lld::sysroot_id(if target == "host" { None } else { crate::kir_llvm::target_of(target) })).as_bytes());
     // R7: 強制の表も成果物に焼き込まれる。
     h.update(format!("|confine={}", crate::confine::hash(&confine_plan(l, false))).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
@@ -6819,6 +6831,11 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             eprintln!("ksn: E9070: {}", w);
         }
         eprintln!("ksn: E9070: the trusted build (`ksn build --release`) is not issued; fix the above, or build without a certificate (`--untrusted-toolchain` or a debug build)");
+        // 前のビルドの証明書が今の入力のものに見えないように、生成した印のあるものは消す (手書きは消さない)。
+        let cp = l.pkg.root.join(crate::cert::FILE);
+        if fs::read_to_string(&cp).is_ok_and(|t| crate::cert::is_generated(&t)) {
+            let _ = fs::remove_file(&cp);
+        }
         return 1;
     }
     let key = build_key(&l, release, &target, &backend, &gate);
@@ -7113,6 +7130,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     let mut embed = None;
     let m = match cert {
         Some(j) => {
+            j.ctx.sysroot = crate::lld::sysroot_id(tg.ir);
             let text = crate::kir::print_module(&m);
             let m2 = crate::kir::parse_module(&text).map_err(|e| BuildFail::Tool(format!("E9067: the KIR text does not read back (compiler bug, please report): {}", e)))?;
             let c = crate::cert::make(&m2, &text, &j.ctx).map_err(|w| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; "))))?;

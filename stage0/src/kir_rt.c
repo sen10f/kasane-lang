@@ -955,8 +955,8 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
     if (syscall(446, rs, 0) != 0) ksn_confine_fail("landlock_restrict_self", errno);
     close(rs);
     /* 7. seccomp (拒否表)。 */
-    ksn_bpf_insn f[96];
-    int k = 0, nd = 0;
+    ksn_bpf_insn f[128];
+    int k = 0, nd = 0, s_unix = 0, s_udp = 0, s_inet = 0;
     long nrs[64];
     for (const char *p = tab; *p; p = next) {
         const char *l = ksn_confine_line(p, &n, &next);
@@ -964,6 +964,12 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
             long nr = ksn_confine_nr(l + 5, n - 5);
             if (nr < 0 || nd >= 64) ksn_confine_fail("a system call in the deny table is unknown to this runtime", 0);
             nrs[nd++] = nr;
+        }
+        if (ksn_confine_is(l, n, "sock") && n > 5) {
+            if (n == 9 && memcmp(l + 5, "unix", 4) == 0) s_unix = 1;
+            else if (n == 8 && memcmp(l + 5, "udp", 3) == 0) s_udp = 1;
+            else if (n == 9 && memcmp(l + 5, "inet", 4) == 0) s_inet = 1;
+            else ksn_confine_fail("an unknown socket rule in the table", 0);
         }
     }
 #if defined(__x86_64__)
@@ -982,9 +988,57 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
     f[k++] = (ksn_bpf_insn){0x45, 0, 1, 0x40000000u};
     f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x80000000u};
 #endif
-    for (int i = 0; i < nd; i++) f[k++] = (ksn_bpf_insn){0x15, (uint8_t)(nd - i), 0, (uint32_t)nrs[i]};
+    /* 拒否は末尾の ERRNO へ飛ぶ。飛び先は組み終えてから直す (fix[] = 命令の番号と、jt か jf か、飛び先が ALLOW か)。 */
+    int fix[96][3], nf = 0;
+#define KSN_JMP(idx, isjf, toallow) do { fix[nf][0] = (idx); fix[nf][1] = (isjf); fix[nf][2] = (toallow); nf++; } while (0)
+    for (int i = 0; i < nd; i++) {
+        KSN_JMP(k, 0, 0);
+        f[k++] = (ksn_bpf_insn){0x15, 0, 0, (uint32_t)nrs[i]};
+    }
+    /* socket(domain, type, protocol) は引数がレジスタなので見られる (sockaddr は見られないので宛先は絞れない)。
+     * unix: AF_UNIX を拒む。inet: AF_INET・AF_INET6 を拒む。
+     * udp: AF_INET・AF_INET6 で、type (SOCK_NONBLOCK 等の旗を除く) が SOCK_STREAM 以外、または protocol が 0・IPPROTO_TCP 以外 (SCTP・MPTCP) を拒む。 */
+    if (s_unix || s_udp || s_inet) {
+        KSN_JMP(k, 1, 1);
+        f[k++] = (ksn_bpf_insn){0x15, 0, 0, (uint32_t)SYS_socket};
+        f[k++] = (ksn_bpf_insn){0x20, 0, 0, 16};
+        if (s_unix) {
+            KSN_JMP(k, 0, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 1};
+        }
+        if (s_inet) {
+            KSN_JMP(k, 0, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 2};
+            KSN_JMP(k, 0, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 10};
+        }
+        if (s_udp) {
+            f[k++] = (ksn_bpf_insn){0x15, 1, 0, 2};
+            KSN_JMP(k, 1, 1);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 10};
+            f[k++] = (ksn_bpf_insn){0x20, 0, 0, 24};
+            f[k++] = (ksn_bpf_insn){0x54, 0, 0, 0xf};
+            KSN_JMP(k, 1, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 1};
+            f[k++] = (ksn_bpf_insn){0x20, 0, 0, 32};
+            KSN_JMP(k, 0, 1);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 0};
+            KSN_JMP(k, 0, 1);
+            KSN_JMP(k, 1, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 6};
+        }
+    }
+    int allow_at = k;
     f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x7fff0000u};
+    int deny_at = k;
     f[k++] = (ksn_bpf_insn){0x06, 0, 0, 0x00050000u | EPERM};
+    for (int i = 0; i < nf; i++) {
+        int d = (fix[i][2] ? allow_at : deny_at) - fix[i][0] - 1;
+        if (d < 0 || d > 255) ksn_confine_fail("seccomp program too large", 0);
+        if (fix[i][1]) f[fix[i][0]].jf = (uint8_t)d;
+        else f[fix[i][0]].jt = (uint8_t)d;
+    }
+#undef KSN_JMP
     ksn_bpf_prog prog = {(uint16_t)k, f};
     if (prctl(22, 2, &prog) != 0) ksn_confine_fail("seccomp", errno);
 }

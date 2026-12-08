@@ -35,8 +35,8 @@ fn analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<Outcome, Fa
 // バイト位置の桁 (1 始まり、文字数)。
 fn col_of(src: &[u8], pos: usize) -> usize {
     let mut ls = pos;
-    while ls > 0usize && parse::lex::at(src, ls.wrapping_sub(1usize)) != b'\n' {
-        ls = ls.wrapping_sub(1usize)
+    while ls > 0usize && parse::lex::at(src, ls - 1usize) != b'\n' {
+        ls = ls - 1usize
     }
     let mut col = 1usize;
     for i in core::iter::range(ls, pos) {

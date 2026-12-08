@@ -1,0 +1,3 @@
+type t.P derive [PartialEq, Eq, PartialOrd, Ord, Hash]
+    x: f64
+end t.P

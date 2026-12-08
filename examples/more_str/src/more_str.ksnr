@@ -1,3 +1,5 @@
+#[uses()]
+#[panics(never)]
 pub fn is_palindrome(s: &str) -> bool {
     let bytes = s.as_bytes();
     let mut lo = 0usize;
@@ -9,7 +11,7 @@ pub fn is_palindrome(s: &str) -> bool {
                     if *a != *b {
                         return false
                     }
-                    lo = lo.wrapping_add(1usize);
+                    lo = lo + 1usize;
                     hi = hi.wrapping_sub(1usize)
                 },
                 None => break,

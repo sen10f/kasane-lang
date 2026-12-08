@@ -2,6 +2,7 @@
 //! `crate::kir` と表 (`effects`・`kir_axioms`) だけに依存し、下ろし・型推論・TAST を参照しない (検算器が検算の対象の実装を信じないため)。
 //! `verify` は型と SSA の検査 (`verify_module` / `verify_func`) で、もと `kir.rs` にあったもの。
 
+pub mod arith;
 pub mod callgraph;
 pub mod depth;
 pub mod dom;
@@ -19,6 +20,7 @@ mod tests {
     fn verifier_closure_depends_only_on_kir_tables() {
         const ALLOWED: &[&str] = &["kir", "kverify", "effects", "kir_axioms", "ptrwidth"];
         let files: &[(&str, &str)] = &[
+            ("kverify/arith.rs", include_str!("arith.rs")),
             ("kverify/callgraph.rs", include_str!("callgraph.rs")),
             ("kverify/depth.rs", include_str!("depth.rs")),
             ("kverify/dom.rs", include_str!("dom.rs")),

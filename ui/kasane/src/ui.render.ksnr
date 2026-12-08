@@ -145,12 +145,16 @@ impl GpuCtx {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn batch(list: &[Item], rects: &mut [std::display::Rect], glyphs: &mut [std::display::GlyphQuad]) -> (usize, usize) {
     let nr = batch_rects(list, rects);
     let ng = batch_glyphs(list, glyphs);
     (nr, ng)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn batch_glyphs(list: &[Item], out: &mut [std::display::GlyphQuad]) -> usize {
     let mut wi = 0usize;
     let mut i = 0usize;
@@ -174,11 +178,13 @@ pub fn batch_glyphs(list: &[Item], out: &mut [std::display::GlyphQuad]) -> usize
             },
             None => return wi,
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     wi
 }
 
+#[uses()]
+#[panics(never)]
 pub fn batch_rects(list: &[Item], out: &mut [std::display::Rect]) -> usize {
     let empty = Clip {
         x: 0.0f32,
@@ -207,7 +213,7 @@ pub fn batch_rects(list: &[Item], out: &mut [std::display::Rect]) -> usize {
                     stack_len = stack_len.wrapping_add(1usize)
                 },
                 Item::ClipPop => if stack_len > 0usize {
-                    stack_len = stack_len.wrapping_sub(1usize)
+                    stack_len = stack_len - 1usize
                 },
                 Item::GlyphRun(_) => {
                 },
@@ -216,7 +222,7 @@ pub fn batch_rects(list: &[Item], out: &mut [std::display::Rect]) -> usize {
             },
             None => return wi,
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     wi
 }
@@ -232,6 +238,8 @@ pub fn current_clip(stack: &[Clip], stack_len: usize) -> Option<Clip> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn emit_glyph(g: GlyphRun, out: &mut [std::display::GlyphQuad], wi: usize) -> usize {
     if wi >= out.len() {
         return wi
@@ -252,9 +260,11 @@ pub fn emit_glyph(g: GlyphRun, out: &mut [std::display::GlyphQuad], wi: usize) -
     slot.cg = g.color.cg;
     slot.cb = g.color.cb;
     slot.ca = g.color.ca;
-    wi.wrapping_add(1usize)
+    wi + 1usize
 }
 
+#[uses()]
+#[panics(never)]
 pub fn emit_image(im: ImageItem, out: &mut [std::display::GlyphQuad], wi: usize) -> usize {
     if wi >= out.len() {
         return wi
@@ -275,9 +285,11 @@ pub fn emit_image(im: ImageItem, out: &mut [std::display::GlyphQuad], wi: usize)
     slot.cg = im.color.cg;
     slot.cb = im.color.cb;
     slot.ca = im.color.ca;
-    wi.wrapping_add(1usize)
+    wi + 1usize
 }
 
+#[uses()]
+#[panics(never)]
 pub fn emit_rect(rect: &RectItem, clip: Option<Clip>, out: &mut [std::display::Rect], wi: usize) -> usize {
     let target = match clip {
         Some(c) => intersect(rect, &c),
@@ -303,9 +315,11 @@ pub fn emit_rect(rect: &RectItem, clip: Option<Clip>, out: &mut [std::display::R
     slot.cg = r.style.fill.cg;
     slot.cb = r.style.fill.cb;
     slot.ca = r.style.fill.ca;
-    wi.wrapping_add(1usize)
+    wi + 1usize
 }
 
+#[uses()]
+#[panics(never)]
 pub fn emit_shadow(s: Shadow, clip: Option<Clip>, out: &mut [std::display::Rect], wi: usize) -> usize {
     let border = rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32);
     let c = s.color;

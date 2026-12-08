@@ -1046,7 +1046,7 @@ fn oneway_identity_self_comparison_and_sub_are_constants() {
 
 #[test]
 fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
-    let src = "fn t.a(y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    while i < y {\n        core.mem.drop(i)\n        i = i.wrapping_add(1u32)\n    }\n    i\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    while i < y {\n        core.mem.drop(i)\n        i = i + 1u32\n    }\n    i\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     let t = Tmp::new_raw("oneway_while_keep", src);
     assert_eq!(run(&["check", "--json"], &t.0).status.code(), Some(0));
 }
@@ -1055,6 +1055,18 @@ fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
 fn oneway_unmutated_let_mut_becomes_let() {
     let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = x\n    w = w.wrapping_add(1u32)\n    z.wrapping_add(w)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_let_mut", src, "E2072", "let z = x\n    let mut w = x");
+}
+
+#[test]
+fn oneway_zero_arg_closure_becomes_the_function_value() {
+    let src = "fn t.one() -> u32 uses [] panics never\n    1u32\nend t.one\n\nfn t.a() -> u32 uses [] panics never\n    let f = fn() -> u32 capture [] {\n        t.one()\n    }\n    f()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_closure0", src, "E2073", "let f = t.one\n");
+}
+
+#[test]
+fn oneway_closure_over_generic_fn_becomes_the_function_value() {
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32) -> u32 capture [] {\n        t.id(p)\n    }\n    f(x)\nend t.a\n\nfn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_closure_gen", src, "E2073", "let f = t.id\n");
 }
 
 #[test]
@@ -1970,4 +1982,23 @@ end t.main
     assert!(fixed.contains("fn t.sum() -> u32 uses [] panics may"), "{}{}", String::from_utf8_lossy(&o.stdout), fixed);
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));
+}
+
+/// 正規形の表 (spec/rules/canon.toml) の符号のうち、他の試験が名指ししていなかったものが、実際に出ること (check_all.py の 11 番が各符号の試験の有無を見る)。
+#[test]
+fn canon_codes_without_a_round_trip_are_reported() {
+    let main = "fn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let cases: [(&str, String); 6] = [
+        ("E0046", "fn t.main() -> () uses [] panics never\n    if true\n        ()\n    end\nend t.main\n".into()),
+        ("E0051", "fn t.main() -> () uses [alloc] panics never\n    let v = std.vec.Vec<u8>.new()\n    ()\nend t.main\n".into()),
+        ("E0063", format!("type t.X = u8\n\n{main}")),
+        ("E0064", "fn t.main() -> () uses [] panics never\n    ()\nend fn t.main\n".into()),
+        ("E0065", "fn t.main() -> u8 uses [] panics never\n    let p = (1u8, 2u8)\n    p.0\nend t.main\n".into()),
+        ("E0066", "fn t.end() -> () uses [] panics never\n    ()\nend t.end\n".into()),
+    ];
+    for (code, src) in cases {
+        let t = Tmp::new_raw(&format!("canon_{code}"), &src);
+        let o = text(&run(&["check", "--json"], &t.0).stdout);
+        assert!(codes(&o).iter().any(|c| c == code), "{code} not reported:\n{o}");
+    }
 }

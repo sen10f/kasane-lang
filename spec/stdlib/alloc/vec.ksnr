@@ -59,7 +59,7 @@ impl Vec {
                     return true
                 }
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         false
     }
@@ -112,7 +112,7 @@ impl Vec {
                     Err(error) => return Err(error),
                 }
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         Ok(())
     }

@@ -166,7 +166,7 @@ pub fn text_of(pool: &[u8], off: u32, len: u32) -> std::vec::Vec<u8> {
             Ok(_) => (),
             Err(_) => (),
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     out
 }

@@ -2,15 +2,17 @@ fn at(xs: &std::vec::Vec<u32>, i: usize) -> u32 {
     *xs.as_slice().get(i).unwrap_or(&0u32)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn insertion_sort(xs: &mut std::vec::Vec<u32>) {
     let n = xs.len();
     for i in core::iter::range(1usize, n) {
         let key = at(xs, i);
         let mut j = i;
-        while j > 0usize && at(xs, j.wrapping_sub(1usize)) > key {
-            let prev = at(xs, j.wrapping_sub(1usize));
+        while j > 0usize && at(xs, j - 1usize) > key {
+            let prev = at(xs, j - 1usize);
             set(xs, j, prev);
-            j = j.wrapping_sub(1usize)
+            j = j - 1usize
         }
         set(xs, j, key)
     }

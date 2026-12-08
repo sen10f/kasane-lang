@@ -167,16 +167,16 @@ pub fn alive(cx: &Cx, h: usize) -> bool {
             return true
         }
         if borrow::base::is_kw_tok(&cx.p, k, parse::tok::KW_LET) {
-            let j = if borrow::base::is_kw_tok(&cx.p, k.wrapping_add(1usize), parse::tok::KW_MUT) {
+            let j = if borrow::base::is_kw_tok(&cx.p, k + 1usize, parse::tok::KW_MUT) {
                 k.wrapping_add(2usize)
             } else {
-                k.wrapping_add(1usize)
+                k + 1usize
             };
             if resolve::ast::tok_text(&cx.p, cx.src.as_slice(), j) == name {
                 return false
             }
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     false
 }
@@ -252,7 +252,7 @@ pub fn find_text(cx: &Cx, s: &str) -> usize {
     let n = cx.dat.locs.len();
     let mut k = n;
     while k > 0usize {
-        k = k.wrapping_sub(1usize);
+        k = k - 1usize;
         let l = loc(cx, k);
         if resolve::ast::text(cx.src.as_slice(), l.a, l.b) == s {
             return k.wrapping_add(1usize)
@@ -530,7 +530,7 @@ pub fn snap(cx: &Cx) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
 // 根の直後の位置 e1 (識別子の終わり) から道を切り出す。
 pub fn tail_from(src: &[u8], b: usize, e1: usize) -> (usize, usize) {
     if e1 < b && borrow::walk::is_dot_at(src, e1) {
-        return (e1.wrapping_add(1usize), b)
+        return (e1 + 1usize, b)
     }
     (0usize, 0usize)
 }

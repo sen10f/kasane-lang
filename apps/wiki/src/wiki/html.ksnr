@@ -61,7 +61,7 @@ pub fn history_view(name: &str, versions: &[u64]) -> Result<std::string::String,
     out.push_str("</h1><ul>")?;
     let mut i = versions.len();
     while i > 0usize {
-        let at = i.wrapping_sub(1usize);
+        let at = i - 1usize;
         match versions.get(at) {
             Some(v) => {
                 out.push_str("<li><a href=\"/history/")?;
@@ -173,7 +173,7 @@ pub fn page_view(name: &str, content_html: &str, versions: &[u64], backlinks: &[
     out.push_str("<h2>履歴</h2><ul>")?;
     let mut i = versions.len();
     while i > 0usize {
-        let at = i.wrapping_sub(1usize);
+        let at = i - 1usize;
         match versions.get(at) {
             Some(v) => {
                 out.push_str("<li><a href=\"/history/")?;

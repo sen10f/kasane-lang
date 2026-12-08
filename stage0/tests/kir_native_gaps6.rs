@@ -419,10 +419,12 @@ fn t.name(e: &t.Ev) -> u64 uses [] panics never
 end t.name
 
 fn t.fl(x: f32) -> u64 uses [] panics never
-    match x {
-        1.5f32 => 1u64
-        0.0f32 => 2u64
-        _ => 3u64
+    if x == 1.5f32 {
+        1u64
+    } else if x == 0.0f32 {
+        2u64
+    } else {
+        3u64
     }
 end t.fl
 
@@ -436,7 +438,7 @@ fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] p
     while i < 4usize {
         let g = arr[i]
         total = total + t.name(&g) + g.n + t.fl(g.x)
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let mut sz = 0u64
     if core.mem.size_of::<t.Ev>() >= 8usize {

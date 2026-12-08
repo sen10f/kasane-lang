@@ -135,6 +135,8 @@ fn exchange(listener: &std::net::TcpListener, address: &str) -> Result<usize, Er
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn find_end(buf: &[u8]) -> Option<usize> {
     let len = buf.len();
     let mut i = 0usize;
@@ -147,13 +149,15 @@ fn find_end(buf: &[u8]) -> Option<usize> {
     None
 }
 
+#[uses()]
+#[panics(never)]
 fn has_prefix(buf: &[u8], at: usize, lit: &[u8]) -> bool {
     let mut i = 0usize;
     while i < lit.len() {
         if buf.get(at.wrapping_add(i)) != lit.get(i) {
             return false
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     true
 }
@@ -183,6 +187,8 @@ fn main() -> Result<(), Error> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn parse_request_line(buf: &[u8]) -> Result<Request, Error> {
     if !has_prefix(buf, 0usize, b"GET /") {
         return Err(Error::BadRequest)
@@ -234,6 +240,8 @@ fn read_chunk(stream: &mut std::net::TcpStream, data: &mut std::vec::Vec<u8>) ->
     Ok(())
 }
 
+#[uses(alloc, io::handle)]
+#[panics(never)]
 fn read_head(stream: &mut std::net::TcpStream, data: &mut std::vec::Vec<u8>) -> Result<usize, Error> {
     loop {
         read_chunk(stream, data)?;

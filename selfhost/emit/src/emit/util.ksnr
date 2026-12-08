@@ -74,7 +74,7 @@ pub fn dec(s: &str) -> usize {
         };
         if c >= 48u8 && c <= 57u8 {
             v = v.wrapping_mul(10usize).wrapping_add(usize.from_u8(c).wrapping_sub(48usize));
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         } else {
             going = false
         }
@@ -104,7 +104,7 @@ pub fn digit(d: usize) -> &'static str {
 pub fn digit_of(r: i128) -> usize {
     let mut k = 0usize;
     while k < 9usize && r != i128.from_usize(k) {
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     k
 }
@@ -194,9 +194,9 @@ pub fn lit_i128(s: &str) -> i128 {
             None => 0u8,
         };
         if c >= 48u8 && c <= 57u8 {
-            v = v.wrapping_mul(10i128).wrapping_add(i128.from_u8(c.wrapping_sub(48u8)))
+            v = v.wrapping_mul(10i128).wrapping_add(i128.from_u8(c - 48u8))
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     if neg {
         0i128.wrapping_sub(v)

@@ -159,7 +159,7 @@ impl List {
                 if *key == 38u32 {
                     match self.sel {
                         Some(s) => if s > 0usize {
-                            self.sel = Some(s.wrapping_sub(1usize));
+                            self.sel = Some(s - 1usize);
                             changed = true
                         },
                         None => if self.rc > 0usize {
@@ -293,7 +293,7 @@ impl TextInput {
                     Some(_) => (),
                     None => break,
                 }
-                removed = removed.wrapping_add(1usize)
+                removed = removed + 1usize
             }
             self.caret = lo;
             self.ss = lo;
@@ -323,7 +323,7 @@ impl TextInput {
                     Some(_) => (),
                     None => break,
                 }
-                removed = removed.wrapping_add(1usize)
+                removed = removed + 1usize
             }
             self.caret = lo;
             self.ss = lo;
@@ -355,7 +355,7 @@ impl TextInput {
                     Err(_) => (),
                 }
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         let comp = self.comp.as_slice();
         let mut j = 0usize;
@@ -366,7 +366,7 @@ impl TextInput {
                     Err(_) => (),
                 }
             }
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
         let mut rest = self.caret;
         let n = text.len();
@@ -377,7 +377,7 @@ impl TextInput {
                     Err(_) => (),
                 }
             }
-            rest = rest.wrapping_add(1usize)
+            rest = rest + 1usize
         }
         out
     }
@@ -451,7 +451,7 @@ impl TextInput {
                             Err(_) => (),
                         }
                     }
-                    k = k.wrapping_add(1usize)
+                    k = k + 1usize
                 }
                 ui::event::Action::Redraw
             },
@@ -510,7 +510,7 @@ impl TextInput {
                 Some(_) => (),
                 None => break,
             }
-            removed = removed.wrapping_add(1usize)
+            removed = removed + 1usize
         }
         let mut k = 0usize;
         while k < bytes.len() {
@@ -522,7 +522,7 @@ impl TextInput {
                 Ok(_) => (),
                 Err(_) => (),
             }
-            k = k.wrapping_add(1usize)
+            k = k + 1usize
         }
         self.caret = lo.wrapping_add(bytes.len());
         self.ss = self.caret;
@@ -575,7 +575,7 @@ pub fn utf8_next_boundary(bytes: &[u8], idx: usize) -> usize {
 pub fn utf8_prev_boundary(bytes: &[u8], idx: usize) -> usize {
     let mut i = idx;
     while i > 0usize {
-        i = i.wrapping_sub(1usize);
+        i = i - 1usize;
         let b = match bytes.get(i) {
             Some(v) => *v,
             None => 0u8,

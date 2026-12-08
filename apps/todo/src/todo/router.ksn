@@ -158,7 +158,7 @@ fn todo.router.query_param(query: &str, name: &str) -> Option<std.string.String>
             None => return None
         }
         if eq_pos > 0usize {
-            let prev_start = eq_pos.wrapping_sub(1usize)
+            let prev_start = eq_pos - 1usize
             let (_, prev_rest) = match query.split_at(prev_start) {
                 Some(pair) => pair
                 None => return None

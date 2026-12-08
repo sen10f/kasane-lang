@@ -115,7 +115,7 @@ impl UdpSocket {
             if raw.get(stop) == Some(&0u8) {
                 break
             }
-            stop = stop.wrapping_add(1usize)
+            stop = stop + 1usize
         }
         let text = text_range(&raw, 0usize, stop)?;
         from.clear();
@@ -172,7 +172,7 @@ fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
         if c < 48usize || c > 57usize {
             return bad
         }
-        v = v.wrapping_mul(10usize).wrapping_add(c.wrapping_sub(48usize))
+        v = v.wrapping_mul(10usize).wrapping_add(c - 48usize)
     }
     if v > max {
         bad
@@ -195,13 +195,13 @@ fn hexnum(s: &[u8], from: usize, to: usize) -> usize {
 #[panics(never)]
 fn hexval(c: usize) -> usize {
     if c >= 48usize && c <= 57usize {
-        return c.wrapping_sub(48usize)
+        return c - 48usize
     }
     if c >= 97usize && c <= 102usize {
-        return c.wrapping_sub(87usize)
+        return c - 87usize
     }
     if c >= 65usize && c <= 70usize {
-        return c.wrapping_sub(55usize)
+        return c - 55usize
     }
     16usize
 }
@@ -345,7 +345,7 @@ fn parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usize) -> b
                 return false
             }
             put(out, at.wrapping_add(part), v);
-            part = part.wrapping_add(1usize);
+            part = part + 1usize;
             start = i.wrapping_add(1usize)
         }
     }
@@ -373,7 +373,7 @@ fn parse_v6(s: &[u8], out: &mut [usize]) -> bool {
             if at(s, j) == 46usize {
                 dot = true
             }
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
         if dot {
             if j != n || k > 12usize || !parse_v4(s, i, n, out, k) {

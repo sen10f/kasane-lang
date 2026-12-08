@@ -7,10 +7,10 @@ fn bench.insertion_sort(xs: &mut std.vec.Vec<u32>) -> () uses [] panics never pu
     for i in core.iter.range(1usize, n) {
         let key = bench.at(xs, i)
         let mut j = i
-        while j > 0usize && bench.at(xs, j.wrapping_sub(1usize)) > key {
-            let prev = bench.at(xs, j.wrapping_sub(1usize))
+        while j > 0usize && bench.at(xs, j - 1usize) > key {
+            let prev = bench.at(xs, j - 1usize)
             bench.set(xs, j, prev)
-            j = j.wrapping_sub(1usize)
+            j = j - 1usize
         }
         bench.set(xs, j, key)
     }

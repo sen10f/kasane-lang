@@ -190,6 +190,8 @@ impl Store {
         Ok(())
     }
 
+    #[uses(alloc, io::fs::write)]
+    #[panics(never)]
     pub fn delete_expired_sessions(&mut self, now: i64) -> Result<usize, todo::error::Error> {
         let mut removed = 0usize;
         let mut i = 0usize;
@@ -200,7 +202,7 @@ impl Store {
                     core::mem::drop(self.sessions.remove(i));
                     removed = removed.saturating_add(1usize)
                 } else {
-                    i = i.wrapping_add(1usize)
+                    i = i + 1usize
                 },
                 None => return Err(error::Error::Corrupt),
             }

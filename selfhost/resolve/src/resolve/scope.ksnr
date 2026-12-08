@@ -111,7 +111,7 @@ pub fn find(t: &resolve::table::Table, st: &St, name: &str) -> Result<Res, alloc
     let imp = st.import_index(first);
     let mut key = std::string::String::new();
     if imp > 0usize {
-        match st.fulls.as_slice().get(imp.wrapping_sub(1usize)) {
+        match st.fulls.as_slice().get(imp - 1usize) {
             Some(f) => key.push_str(f.as_str())?,
             None => core::mem::drop(0u8),
         }

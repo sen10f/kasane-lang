@@ -26,7 +26,7 @@ pub fn shim() -> Result<(), ksnc::Failure> {
     while i < n {
         let a = at(i);
         if a == "-x" {
-            let kind = at(i.wrapping_add(1usize));
+            let kind = at(i + 1usize);
             let file = at(i.wrapping_add(2usize));
             if kind == "ir" {
                 ir = file
@@ -37,17 +37,17 @@ pub fn shim() -> Result<(), ksnc::Failure> {
             }
             i = i.wrapping_add(3usize)
         } else if a == "-o" {
-            exe = at(i.wrapping_add(1usize));
+            exe = at(i + 1usize);
             i = i.wrapping_add(2usize)
         } else if a == "-O1" || a == "-O2" {
             opt = a;
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         } else {
             // -lm と -pthread は下で付け直す。そのほか (--target=… や sysroot の探索先) は渡す。
             if a != "-lm" && a != "-pthread" && a != "-Wno-override-module" {
                 extra.push(a)?
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
     }
     if ir == "" || exe == "" {

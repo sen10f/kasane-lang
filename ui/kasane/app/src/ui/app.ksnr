@@ -31,6 +31,8 @@ pub struct Rect {
 }
 
 impl App {
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn apply(&mut self, new_model: (), elements: &std::vec::Vec<ui::tree::Element>, root_elem: usize) -> Result<Frame, alloc::alloc::AllocError> {
         self.model = new_model;
         let mut patch = Patch::new();
@@ -60,7 +62,7 @@ impl App {
                 None => break,
             };
             dirty = dirty.union(&self.node_rect_at(n));
-            add_i = add_i.wrapping_add(1usize)
+            add_i = add_i + 1usize
         }
         let mut ch_i = 0usize;
         while ch_i < patch.changed.len() {
@@ -69,7 +71,7 @@ impl App {
                 None => break,
             };
             dirty = dirty.union(&self.node_rect_at(n));
-            ch_i = ch_i.wrapping_add(1usize)
+            ch_i = ch_i + 1usize
         }
         let mut mv_i = 0usize;
         while mv_i < patch.moved.len() {
@@ -79,7 +81,7 @@ impl App {
             };
             let (node, _pos) = n;
             dirty = dirty.union(&self.node_rect_at(node));
-            mv_i = mv_i.wrapping_add(1usize)
+            mv_i = mv_i + 1usize
         }
         let mut rm_i = 0usize;
         while rm_i < patch.removed.len() {
@@ -88,7 +90,7 @@ impl App {
                 None => break,
             };
             dirty = dirty.union(&self.node_rect_at(n));
-            rm_i = rm_i.wrapping_add(1usize)
+            rm_i = rm_i + 1usize
         }
         self.dirty = dirty;
         self.frame = self.frame.wrapping_add(1u64);
@@ -100,6 +102,8 @@ impl App {
         })
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     #[stack(4096)]
     pub fn diff_children(&mut self, parent: usize, new_children: &std::vec::Vec<usize>, elements: &std::vec::Vec<ui::tree::Element>, patch: &mut Patch) -> Result<(), alloc::alloc::AllocError> {
         let existing = {
@@ -115,7 +119,7 @@ impl App {
                         Ok(_) => (),
                         Err(e) => return Err(e),
                     }
-                    ei = ei.wrapping_add(1usize)
+                    ei = ei + 1usize
                 }
             }
             tmp
@@ -129,7 +133,7 @@ impl App {
                 Ok(_) => (),
                 Err(e) => return Err(e),
             }
-            ti = ti.wrapping_add(1usize)
+            ti = ti + 1usize
         }
         let mut new_kids = std::vec::Vec::new();
         for ci in core::iter::range(0usize, new_count) {
@@ -245,7 +249,7 @@ impl App {
                     Ok(_) => (),
                     Err(e) => return Err(e),
                 }
-                ni = ni.wrapping_add(1usize)
+                ni = ni + 1usize
             }
         }
         ti = 0usize;
@@ -264,7 +268,7 @@ impl App {
                     Err(e) => return Err(e),
                 }
             }
-            ti = ti.wrapping_add(1usize)
+            ti = ti + 1usize
         }
         Ok(())
     }

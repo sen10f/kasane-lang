@@ -916,8 +916,8 @@ fn parse_unicode(src: &[u8], pos: usize, out: &mut std::string::String) -> Resul
         if low < 56_320u32 || low > 57_343u32 {
             return Err(Error::BadEscape(pos))
         }
-        let high_bits = first.wrapping_sub(55_296u32).wrapping_shl(10u32);
-        code = 65_536u32.wrapping_add(high_bits).wrapping_add(low.wrapping_sub(56_320u32));
+        let high_bits = (first - 55_296u32).wrapping_shl(10u32);
+        code = 65_536u32.wrapping_add(high_bits).wrapping_add(low - 56_320u32);
         next = next.wrapping_add(6usize)
     }
     match char.try_from_u32(code) {

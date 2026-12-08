@@ -32,6 +32,8 @@ fn main() -> Result<(), std::io::Error> {
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn rle(text: &str) -> std::vec::Vec<Run> {
     let mut out = std::vec::Vec::new();
     let bytes = text.as_bytes();
@@ -41,12 +43,12 @@ pub fn rle(text: &str) -> std::vec::Vec<Run> {
         match bytes.get(i) {
             Some(c) => {
                 let mut count = 1u32;
-                let mut j = i.wrapping_add(1usize);
+                let mut j = i + 1usize;
                 while j < n {
                     match bytes.get(j) {
                         Some(d) => if *d == *c {
                             count = count.wrapping_add(1u32);
-                            j = j.wrapping_add(1usize)
+                            j = j + 1usize
                         } else {
                             break
                         },

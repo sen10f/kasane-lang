@@ -45,7 +45,7 @@ const GROW: &str = "fn t.work(n: usize) -> usize uses [alloc] panics never pub
     let mut i = 0usize
     while i < n {
         core.mem.drop(s.push_str(\"ab\"))
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     s.len()
 end t.work

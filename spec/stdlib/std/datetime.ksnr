@@ -59,7 +59,7 @@ impl DateTime {
             let mut width = 9usize;
             while width > 1usize && std::time::rem_floor(frac, 10i64) == 0i64 {
                 frac = std::time::div_floor(frac, 10i64);
-                width = width.wrapping_sub(1usize)
+                width = width - 1usize
             }
             push_digits(&mut out, frac, width)?
         }
@@ -95,7 +95,7 @@ pub fn date_of_days(days: i64) -> DateTime {
     let c5 = std::time::div_floor(mp.wrapping_mul(153i64).wrapping_add(2i64), 5i64);
     let day = doy.wrapping_sub(c5).wrapping_add(1i64);
     let month = if mp >= 10i64 {
-        mp.wrapping_sub(9i64)
+        mp - 9i64
     } else {
         mp.wrapping_add(3i64)
     };
@@ -120,7 +120,7 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let era = std::time::div_floor(y, 400i64);
     let yoe = y.wrapping_sub(era.wrapping_mul(400i64));
     let mp = if month > 2i64 {
-        month.wrapping_sub(3i64)
+        month - 3i64
     } else {
         month.wrapping_add(9i64)
     };
@@ -280,7 +280,7 @@ pub fn parse_rfc3339(text: &str) -> Result<DateTime, Error> {
                 Some(d) => {
                     if kept < 9usize {
                         nanos = nanos.wrapping_mul(10i64).wrapping_add(d);
-                        kept = kept.wrapping_add(1usize)
+                        kept = kept + 1usize
                     }
                     at = at.wrapping_add(1usize)
                 },
@@ -294,7 +294,7 @@ pub fn parse_rfc3339(text: &str) -> Result<DateTime, Error> {
         }
         while kept < 9usize {
             nanos = nanos.wrapping_mul(10i64);
-            kept = kept.wrapping_add(1usize)
+            kept = kept + 1usize
         }
     }
     let mut offset = 0i64;

@@ -13,7 +13,7 @@ use toml::Value;
 use crate::allow_scope::{self, Item};
 
 /// 表の版。規則・拒否表・文面の形を変えたら上げる。
-pub const CONFINE_VERSION: u32 = 2;
+pub const CONFINE_VERSION: u32 = 3;
 /// 要る Landlock の ABI の下限 (TCP のポートを絞れる ABI 4)。
 pub const CONFINE_ABI: u32 = 4;
 
@@ -77,6 +77,10 @@ pub struct Plan {
     pub connect: Net,
     pub listen: Net,
     pub deny: Vec<&'static str>,
+    /// socket の引数 (domain・type) で拒む組 (seccomp は sockaddr の中身を見られないので、宛先でなく socket の型で絞る)。
+    /// `unix` = AF_UNIX を拒む、`udp` = AF_INET・AF_INET6 の TCP 以外 (UDP・SCTP・MPTCP など。protocol も照らす) を拒む、
+    /// `inet` = AF_INET・AF_INET6 を全部拒む (表示の葉だけで網の葉が無いとき。画面に要るのは UNIX ソケットだけ)。
+    pub deny_sock: Vec<&'static str>,
     pub clear_args: bool,
     pub clear_env: bool,
     /// `clear_env` でも残す環境変数 (`=名前` か `*前置き`。基本の組と、根の `[scope]` の env.vars は子に渡るので残す)。
@@ -100,6 +104,11 @@ pub fn effect_sum<'a>(pkgs: impl IntoIterator<Item = &'a crate::project::Package
         .filter(|u| crate::effects::row(u).is_some_and(|r| r.v2 == crate::effects::Role::Leaf))
         .cloned()
         .collect()
+}
+
+fn is_ip_host(h: &str) -> bool {
+    let h = h.split('/').next().unwrap_or(h).trim_matches(['[', ']']);
+    h.parse::<std::net::IpAddr>().is_ok()
 }
 
 fn port_ranges(items: &[Item]) -> Vec<(u16, u16)> {
@@ -178,7 +187,24 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
             deny.extend(*calls);
         }
     }
+    // Landlock (ABI 4) は TCP しか絞らず UDP・UNIX ソケットの宛先を見ない。網の葉がすべて範囲つきなら、範囲に書けない型の socket を拒む (fail-closed)。
+    // UNIX: 表示の葉 (io.display は UNIX で表示サーバへつなぐ) が無いとき。UDP: 範囲が IP・CIDR だけのとき (名前の解決は UDP の DNS を使うので、名前があれば拒めない)。
+    let net_leaves: Vec<&str> = ["io.net.connect", "io.net.listen"].into_iter().filter(|l| has(l)).collect();
+    let scoped = !net_leaves.is_empty() && net_leaves.iter().all(|l| sc.contains_key(*l));
+    let mut deny_sock: Vec<&'static str> = vec![];
+    if net_leaves.is_empty() && has("io.display") {
+        deny_sock.push("inet");
+    }
+    if scoped {
+        if !has("io.display") {
+            deny_sock.push("unix");
+        }
+        if net_leaves.iter().all(|l| sc[*l].iter().all(|i| matches!(i, Item::Lit(s) if is_ip_host(allow_scope::hostport_parts(s).0)))) {
+            deny_sock.push("udp");
+        }
+    }
     Plan {
+        deny_sock,
         fs: rules.into_iter().map(|(p, r)| (p, ['r', 'w', 'x'].iter().filter(|c| r.contains(c)).collect())).collect(),
         mkdirs: mkdirs.into_iter().collect(),
         connect: net("io.net.connect"),
@@ -240,6 +266,12 @@ pub fn render(p: &Plan) -> String {
     deny.dedup();
     for d in deny {
         let _ = writeln!(s, "deny {}", d);
+    }
+    let mut ds = p.deny_sock.clone();
+    ds.sort();
+    ds.dedup();
+    for d in ds {
+        let _ = writeln!(s, "sock {}", d);
     }
     if p.clear_env {
         for e in &p.keep_env {
@@ -368,11 +400,27 @@ mod tests {
     }
 
     #[test]
+    fn scoped_net_denies_unix_and_udp_sockets() {
+        let sock = |p: &Plan| render(p).lines().filter(|l| l.starts_with("sock ")).collect::<Vec<_>>().join("|");
+        let ips = "[scope]\n\"io.net.connect\" = [\"10.0.0.0/8:80\", \"::1:443\"]\n";
+        assert_eq!(sock(&mk(&["io.net.connect"], ips)), "sock udp|sock unix");
+        // 名前の範囲は UDP の DNS を使うので UDP は拒めない。表示の葉があれば UNIX も拒めない。
+        let name = "[scope]\n\"io.net.connect\" = [\"example.com:443\"]\n";
+        assert_eq!(sock(&mk(&["io.net.connect"], name)), "sock unix");
+        assert_eq!(sock(&mk(&["io.net.connect", "io.display"], ips)), "sock udp");
+        // 範囲が無い (絞らない) 葉があれば何も足さない。網の葉が無いときは socket ごと拒む。
+        assert_eq!(sock(&mk(&["io.net.connect"], "")), "");
+        assert_eq!(sock(&mk(&["io.net.connect", "io.net.listen"], ips)), "");
+        assert_eq!(sock(&mk(&[], ips)), "");
+        assert_eq!(sock(&mk(&["io.display"], "")), "sock inet");
+    }
+
+    #[test]
     fn hash_is_stable_and_follows_content() {
         let a = mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/a\"]\n");
         assert_eq!(hash(&a), hash(&mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/a\"]\n")));
         assert_ne!(hash(&a), hash(&mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/b\"]\n")));
-        assert!(render(&a).starts_with("confine v2 abi 4\n"));
+        assert!(render(&a).starts_with("confine v3 abi 4\n"));
         assert!(trust_lines(&a).contains("confine_abi = 4"));
     }
 }

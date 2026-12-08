@@ -163,6 +163,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'fold_floo
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('tests/fold_floor.py (W0020 の件数が増えない)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
+# 10d2. 1 本化の台帳 (B3): 同じ意味の複数の書き方の件数が tests/oneway_ledger.json より増えない。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'oneway_ledger.py')],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('tests/oneway_ledger.py (書き方の揺れの件数が台帳より増えない)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+
 # 10e. 下ろせない形の理由がどれも D3 の表にある (段 1b の D3-3)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'd3_tally.py'), '--jobs', '8'],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')

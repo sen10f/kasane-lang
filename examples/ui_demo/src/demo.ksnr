@@ -76,7 +76,7 @@ pub fn bytes(s: &str) -> std::vec::Vec<u8> {
             Ok(_) => (),
             Err(_) => (),
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     out
 }
@@ -95,7 +95,7 @@ pub fn clone_bytes(bytes: &std::vec::Vec<u8>) -> std::vec::Vec<u8> {
             Ok(_) => (),
             Err(_) => (),
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     out
 }
@@ -184,7 +184,7 @@ pub fn parse_usize(s: &str) -> usize {
         if v >= 48u8 && v <= 57u8 {
             n = n.wrapping_mul(10usize).wrapping_add(usize.from_u8(v).wrapping_sub(48usize))
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     n
 }
@@ -210,7 +210,7 @@ pub fn push_text(app: &mut App, bytes: &std::vec::Vec<u8>) {
             Ok(_) => (),
             Err(_) => (),
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
 }
 

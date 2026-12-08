@@ -42,6 +42,7 @@
 | 線形の消費義務 | E2032 E3001 E3004 E3005 E3021 | `check.rs` (`check_linear`・`tc_stmt`・`visit`・`count_lifetime`) | 文の並びの走査に結び付く。移動の規則 (`moves.rs`) とは別に残る |
 | 参照は二級 | E3060 | `check.rs::typeck`、`refs_check.rs` | 型の宣言と使用の位置の字句検査 |
 | 効果・再帰 | E4003 E4004 E4010〜E4016 E4022 E4023 | `check.rs` (`app`・`visit`・`check_declarations`・`check_nested_block_on`) | 呼び出し図の走査 (効果の宣言と `stack N`)。厳密版は `effects_exact.rs` |
+| `panics never` の整数 `+` `-` の溢れの証明 (段 A-1・A-2) | E4004 (示せない形)・E4037 (証明できる `wrapping_add(c)` / `wrapping_sub(k)`。`ksn fix` が `+` `-` に直す) | 前段: `arith_proof.rs::prove` (P1・P2。受理の絞り込み)。下ろし: `kir_lower.rs::arith_proven` が `Trap` のまま下ろす。検算器: `kverify/arith.rs::unproven` (K12。支配する分岐の辺の条件から溢れないことを SSA の値で確かめ直し、確かめられなければ `verify_module` が関数を拒む) | 前段が通して検算器が拒む形は関数単位の下ろしの失敗 (W9040 / `--release` は E9040)。`v.len()` の項は取り下げ (AR2) |
 | unsafe・FFI・Send | E5001〜E5011 | `check.rs` (`check_unsafe_surface`・`check_extern_sig`・`check_callback_args`・`check_layout_c`・`check_send_sync_site`) | 宣言・署名の形の検査 |
 | 依存の unsafe の承認 | E5001 (文面) E9063 | `cli.rs::unsafe_grants` (`project::trusted_of`・`project::surface_hashes`) | 許可の組を作る所 1 か所で、依存の `[unsafe] modules` を根の `[trusted]` の hash と照らす。E5001 の 4 か所の文面は、依存のファイルなら `full_check_loaded` が承認の状態を足す |
 | 依存の `[native]` の承認 | E9024 (根の承認の文面) E9063 | `cli.rs::native_grants` (`full_check_loaded` から。`project::trusted_of`・`project::surface_hashes`) | 依存の `[native]` を根の `[trusted]` の `native` の hash (native の面) と照らす。依存自身の `[unsafe] native = true` は `project::validate_manifest` の E9024 のまま |

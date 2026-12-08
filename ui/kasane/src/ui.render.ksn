@@ -162,7 +162,7 @@ fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [std.display.GlyphQ
             }
             None => return wi
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     wi
 end ui.render.batch_glyphs
@@ -195,7 +195,7 @@ fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) 
                     stack_len = stack_len.wrapping_add(1usize)
                 }
                 ui.render.Item.ClipPop => if stack_len > 0usize {
-                    stack_len = stack_len.wrapping_sub(1usize)
+                    stack_len = stack_len - 1usize
                 }
                 ui.render.Item.GlyphRun(_) => {
                 }
@@ -204,7 +204,7 @@ fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) 
             }
             None => return wi
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     wi
 end ui.render.batch_rects
@@ -240,7 +240,7 @@ fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad]
     slot.cg = g.color.cg
     slot.cb = g.color.cb
     slot.ca = g.color.ca
-    wi.wrapping_add(1usize)
+    wi + 1usize
 end ui.render.emit_glyph
 
 fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub
@@ -263,7 +263,7 @@ fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQua
     slot.cg = im.color.cg
     slot.cb = im.color.cb
     slot.ca = im.color.ca
-    wi.wrapping_add(1usize)
+    wi + 1usize
 end ui.render.emit_image
 
 fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub
@@ -291,7 +291,7 @@ fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, 
     slot.cg = r.style.fill.cg
     slot.cb = r.style.fill.cb
     slot.ca = r.style.fill.ca
-    wi.wrapping_add(1usize)
+    wi + 1usize
 end ui.render.emit_rect
 
 fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub

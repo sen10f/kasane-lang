@@ -38,7 +38,7 @@ pub fn add(start: usize) -> Result<(), notes::error::Error> {
             },
             None => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let memo = note::Note::new(0i64, title, body, tags, created_at.as_str())?;
     let mut db = load_store()?;
@@ -125,7 +125,7 @@ pub fn export(path_index: usize, format_index: usize) -> Result<(), notes::error
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         out.push_str("]")?;
         std::fs::write_atomic(path, out.as_bytes())?
@@ -160,7 +160,7 @@ pub fn export(path_index: usize, format_index: usize) -> Result<(), notes::error
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         std::fs::write_atomic(path, out.as_bytes())?
     } else {

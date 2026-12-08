@@ -213,7 +213,7 @@ impl Tree {
             basis_sum = basis_sum + basis;
             grow_sum = grow_sum + cstyle.gr;
             shrink_sum = shrink_sum + cstyle.sr;
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         let gap_count = core::num::f32::from_usize_nearest(count.wrapping_sub(1usize));
         let gap_total = style.space.gap * gap_count;
@@ -257,7 +257,7 @@ impl Tree {
             let hi = max_main.unwrap_or(core::num::f32::INFINITY);
             let size = raw.max(lo).min(hi);
             total = total + size;
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         let justify_raw = content_main - total - gap_total;
         let justify_free = justify_raw.max(0.0f32);
@@ -267,7 +267,7 @@ impl Tree {
             JustifyContent::Center => (justify_free / 2.0f32, style.space.gap),
             JustifyContent::SpaceBetween => {
                 let b = if count > 1usize {
-                    justify_free / core::num::f32::from_usize_nearest(count.wrapping_sub(1usize))
+                    justify_free / core::num::f32::from_usize_nearest(count - 1usize)
                 } else {
                     0.0f32
                 };
@@ -340,7 +340,7 @@ impl Tree {
             };
             self.layout_at(ci, cx, cy, cw_child, ch_child);
             cursor = main_pos + size + mar + between;
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
     }
 

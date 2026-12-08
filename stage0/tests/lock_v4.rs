@@ -256,7 +256,7 @@ fn reserved_stage3_keys_are_accepted() {
 #[test]
 fn term_marks_by_construct() {
     let f = setup("term_kinds", false);
-    let src = "fn t.down(n: u64) -> u64 uses [] panics never\n    let mut i = n\n    while i > 0u64 {\n        i = i.wrapping_sub(1u64)\n    }\n    i\nend t.down\n\n\
+    let src = "fn t.down(n: u64) -> u64 uses [] panics never\n    let mut i = n\n    while i > 0u64 {\n        i = i - 1u64\n    }\n    i\nend t.down\n\n\
 fn t.even(n: u64) -> bool uses [] panics never stack 4096\n    if n == 0u64 {\n        true\n    } else {\n        t.odd(n.wrapping_sub(1u64))\n    }\nend t.even\n\n\
 fn t.fact(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        1u64\n    } else {\n        n.wrapping_mul(t.fact(n.wrapping_sub(1u64)))\n    }\nend t.fact\n\n\
 fn t.main() -> () uses [] panics never\n    core.mem.drop(t.sum_range(3u64))\nend t.main\n\n\
@@ -295,7 +295,7 @@ fn lock_term_dyn_call_may_diverge() {
 }
 
 const PL_TERM: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut s = 0u64\n    for i in core.iter.range(0u64, n) {\n        s = s.wrapping_add(i)\n    }\n    s\nend pl.f\n\nfn pl.id[T](x: T) -> T uses [] panics never pub\n    x\nend pl.id\n\nfn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n";
-const PL_F_WHILE: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut i = n\n    while i > 0u64 {\n        i = i.wrapping_sub(1u64)\n    }\n    i\nend pl.f\n";
+const PL_F_WHILE: &str = "fn pl.f(n: u64) -> u64 uses [] panics never pub\n    let mut i = n\n    while i > 0u64 {\n        i = i - 1u64\n    }\n    i\nend pl.f\n";
 
 /// L7: lock の `[[package.api]] term` は総称でない pub の関数だけに書き、依存の total → may_diverge は E9060 (トークンの門)、
 /// may_diverge → total は E9062 (名前で通る)。印の無い記録は E9048 で、依存が変わっていなければ `--upgrade` が埋める。

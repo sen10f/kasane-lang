@@ -85,15 +85,26 @@ fn newest_gcc_dir(base: &Path, file: &str) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
-/// ELF の実行ファイルをつなぐ lld の引数。`objs` は目的ファイル、`name` は `x86_64-linux-gnu` / `aarch64-linux-gnu`、`root` はクロスのときの sysroot。
-/// PIE と動的リンクの glibc (実行時の `dlopen` を保つ)。crt・libgcc が見つからなければ、入れるべき package を示して失敗する。
-/// `nat` は `[native]` の追加のリンクの引数 (`-L`・静的アーカイブ・`-l`、3.8)。目的ファイルの後ろに置く (アーカイブは参照する側より後ろが必要)。
-pub fn elf_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path, nat: &[String]) -> Result<Vec<String>, String> {
-    let (emul, dynld, deb, gccbase, host) = match name {
+/// (emulation, dynamic linker, Debian の三つ組, gcc の置き場, ホストか)。
+fn elf_params(name: &str, root: Option<&str>) -> Result<(&'static str, &'static str, &'static str, &'static str, bool), String> {
+    Ok(match name {
         "x86_64-linux-gnu" => ("elf_x86_64", "/lib64/ld-linux-x86-64.so.2", "x86_64-linux-gnu", "/usr/lib/gcc/x86_64-linux-gnu", root.is_none()),
         "aarch64-linux-gnu" => ("aarch64linux", "/lib/ld-linux-aarch64.so.1", "aarch64-linux-gnu", if root.is_none() { "/usr/lib/gcc/aarch64-linux-gnu" } else { "/usr/lib/gcc-cross/aarch64-linux-gnu" }, root.is_none()),
         _ => return Err(format!("組み込みの lld は {} を知らない", name)),
-    };
+    })
+}
+
+/// ELF のリンクが読む sysroot の場所 (crt と libgcc の版の置き場)。
+struct ElfFiles {
+    libdirs: Vec<PathBuf>,
+    gcc: PathBuf,
+    crt1: PathBuf,
+    crti: PathBuf,
+    crtn: PathBuf,
+}
+
+fn elf_files(name: &str, root: Option<&str>) -> Result<ElfFiles, String> {
+    let (_, _, deb, gccbase, host) = elf_params(name, root)?;
     let (libdirs, hint): (Vec<PathBuf>, &str) = if host {
         ([format!("/usr/lib/{}", deb), format!("/lib/{}", deb), "/usr/lib64".into(), "/usr/lib".into()].iter().map(PathBuf::from).collect(), "libc6-dev")
     } else {
@@ -107,6 +118,15 @@ pub fn elf_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path, na
     // Arch は `x86_64-pc-linux-gnu`、Fedora 系は `x86_64-redhat-linux` に gcc の crt・libgcc を置く。
     let alt: &[&str] = if root.is_none() && name == "x86_64-linux-gnu" { &["/usr/lib/gcc/x86_64-pc-linux-gnu", "/usr/lib/gcc/x86_64-redhat-linux"] } else { &[] };
     let gcc = std::iter::once(gccbase).chain(alt.iter().copied()).find_map(|b| newest_gcc_dir(Path::new(b), "crtbeginS.o")).ok_or_else(|| format!("{}/<版>/crtbeginS.o が見つからない: {} を入れる", gccbase, if host { "gcc (libgcc-*-dev)" } else { "gcc-aarch64-linux-gnu" }))?;
+    Ok(ElfFiles { libdirs, gcc, crt1, crti, crtn })
+}
+
+/// ELF の実行ファイルをつなぐ lld の引数。`objs` は目的ファイル、`name` は `x86_64-linux-gnu` / `aarch64-linux-gnu`、`root` はクロスのときの sysroot。
+/// PIE と動的リンクの glibc (実行時の `dlopen` を保つ)。crt・libgcc が見つからなければ、入れるべき package を示して失敗する。
+/// `nat` は `[native]` の追加のリンクの引数 (`-L`・静的アーカイブ・`-l`、3.8)。目的ファイルの後ろに置く (アーカイブは参照する側より後ろが必要)。
+pub fn elf_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path, nat: &[String]) -> Result<Vec<String>, String> {
+    let (emul, dynld, _, _, _) = elf_params(name, root)?;
+    let ElfFiles { libdirs, gcc, crt1, crti, crtn } = elf_files(name, root)?;
     let mut a: Vec<String> = ["-z", "relro", "--hash-style=gnu", "--build-id", "--eh-frame-hdr", "-m", emul, "-pie", "-dynamic-linker", dynld].iter().map(|s| s.to_string()).collect();
     a.push("-o".into());
     a.push(exe.display().to_string());
@@ -134,17 +154,8 @@ pub fn elf_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path, na
     Ok(a)
 }
 
-/// Windows (MinGW-w64) の実行ファイルをつなぐ lld の引数。`root` は mingw-w64 の sysroot (crt・import ライブラリ。既定 /usr/x86_64-w64-mingw32)。
-/// libgcc 等は `/usr/lib/gcc/x86_64-w64-mingw32/<版>-posix` (winpthreads を使う posix の構成) から探す。無ければ入れるべき package を示して失敗する。
-pub fn mingw_args(root: Option<&str>, objs: &[PathBuf], exe: &Path, nat: &[String]) -> Result<Vec<String>, String> {
-    let r = PathBuf::from(root.unwrap_or("/usr/x86_64-w64-mingw32"));
-    let libdir = r.join("lib");
-    let hint = "mingw-w64 (gcc-mingw-w64-x86-64-posix と mingw-w64-x86-64-dev) を入れる";
-    let crt2 = libdir.join("crt2.o");
-    if !crt2.exists() {
-        return Err(format!("{} が見つからない: {}", crt2.display(), hint));
-    }
-    // `13-posix` のような名前のうち版が最も新しく crtbegin.o を持つもの。
+/// `13-posix` のような名前のうち版が最も新しく crtbegin.o を持つ mingw-w64 の gcc の置き場。
+fn mingw_gcc_dir() -> Option<PathBuf> {
     let gccbase = Path::new("/usr/lib/gcc/x86_64-w64-mingw32");
     let mut best: Option<(Vec<u32>, PathBuf)> = None;
     for e in std::fs::read_dir(gccbase).ok().into_iter().flatten().flatten() {
@@ -157,7 +168,21 @@ pub fn mingw_args(root: Option<&str>, objs: &[PathBuf], exe: &Path, nat: &[Strin
             }
         }
     }
-    let gcc = best.map(|(_, p)| p).ok_or_else(|| format!("{}/<版>-posix/crtbegin.o が見つからない: {}", gccbase.display(), hint))?;
+    best.map(|(_, p)| p)
+}
+
+/// Windows (MinGW-w64) の実行ファイルをつなぐ lld の引数。`root` は mingw-w64 の sysroot (crt・import ライブラリ。既定 /usr/x86_64-w64-mingw32)。
+/// libgcc 等は `/usr/lib/gcc/x86_64-w64-mingw32/<版>-posix` (winpthreads を使う posix の構成) から探す。無ければ入れるべき package を示して失敗する。
+pub fn mingw_args(root: Option<&str>, objs: &[PathBuf], exe: &Path, nat: &[String]) -> Result<Vec<String>, String> {
+    let r = PathBuf::from(root.unwrap_or("/usr/x86_64-w64-mingw32"));
+    let libdir = r.join("lib");
+    let hint = "mingw-w64 (gcc-mingw-w64-x86-64-posix と mingw-w64-x86-64-dev) を入れる";
+    let crt2 = libdir.join("crt2.o");
+    if !crt2.exists() {
+        return Err(format!("{} が見つからない: {}", crt2.display(), hint));
+    }
+    let gccbase = Path::new("/usr/lib/gcc/x86_64-w64-mingw32");
+    let gcc = mingw_gcc_dir().ok_or_else(|| format!("{}/<版>-posix/crtbegin.o が見つからない: {}", gccbase.display(), hint))?;
     let mut a: Vec<String> = ["-m", "i386pep", "--enable-auto-image-base"].iter().map(|s| s.to_string()).collect();
     a.push("-o".into());
     a.push(exe.display().to_string());
@@ -229,4 +254,50 @@ pub fn darwin_args(name: &str, root: Option<&str>, objs: &[PathBuf], exe: &Path,
     a.push("-lSystem".into());
     a.push(lib_dir.join("crtn.o").display().to_string());
     Ok(a)
+}
+
+/// sysroot の識別子 (G10、信頼の変換 2.9 の (b))。リンクが読む crt・libgcc・libc の中身を順に hash し、まとめた hash を
+/// `sha256:<hex>` で返す (絶対パスは入れない。同じ中身なら置き場が違っても同じ値)。信頼のビルドが対象にする ELF と MinGW だけ。
+/// 読めない・見つからないときと、sysroot を持たない対象 (wasm・macOS) は `unpinned:<理由>`: 証明書にそのまま載り、再現は保証しない。
+pub fn sysroot_id(target: Option<crate::kir_llvm::Target>) -> String {
+    use sha2::{Digest, Sha256};
+    let cross = target.is_some();
+    let Some(t) = target.or_else(crate::kir_llvm::host_target) else { return "unpinned:no-target".into() };
+    let mut files: Vec<(String, PathBuf)> = vec![];
+    if crate::kir_llvm::is_windows(Some(t)) {
+        let r = PathBuf::from(if t.sysroot.is_empty() { "/usr/x86_64-w64-mingw32" } else { t.sysroot });
+        let Some(gcc) = mingw_gcc_dir() else { return "unpinned:mingw-gcc-missing".into() };
+        for f in ["crt2.o", "libmingw32.a", "libmingwex.a", "libmsvcrt.a", "libwinpthread.a"] {
+            files.push((f.into(), r.join("lib").join(f)));
+        }
+        for f in ["crtbegin.o", "crtend.o", "libgcc.a", "libgcc_eh.a"] {
+            files.push((f.into(), gcc.join(f)));
+        }
+    } else if crate::kir_llvm::is_wasm(Some(t)) || crate::kir_llvm::is_macos(Some(t)) {
+        return format!("unpinned:{}", t.name);
+    } else {
+        let root = (cross && !t.sysroot.is_empty()).then_some(t.sysroot);
+        let Ok(ElfFiles { libdirs, gcc, crt1, crti, crtn }) = elf_files(t.name, root) else { return "unpinned:crt-missing".into() };
+        files.extend([("Scrt1.o", crt1), ("crti.o", crti), ("crtn.o", crtn)].map(|(n, p)| (n.to_string(), p)));
+        for f in ["crtbeginS.o", "crtendS.o", "libgcc.a", "libgcc_s.so", "libgcc_s.so.1"] {
+            files.push((f.into(), gcc.join(f)));
+        }
+        // 無いファイルがあってもよい (配布物ごとに libc の分け方が違う)。有無は hash に入る。
+        for f in ["libc.so", "libc.so.6", "libc_nonshared.a", "libm.so", "libm.so.6", "libpthread.a"] {
+            if let Some(p) = first_existing(&libdirs, f) {
+                files.push((f.into(), p));
+            }
+        }
+    }
+    let mut h = Sha256::new();
+    h.update(format!("ksn-sysroot-v1\n{}\n", t.name));
+    for (n, p) in files {
+        // 無い部品は印だけを入れる (必須の部品が無ければ、リンクがそれを名指しして失敗する)。
+        let d = match std::fs::read(&p) {
+            Ok(b) => crate::parser::hex(&Sha256::digest(b)),
+            Err(_) => "-".into(),
+        };
+        h.update(format!("{} {}\n", n, d));
+    }
+    format!("sha256:{}", crate::parser::hex(&h.finalize()))
 }

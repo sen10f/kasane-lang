@@ -1,3 +1,5 @@
+#[uses(alloc)]
+#[panics(never)]
 pub fn count_bytes(text: &str) -> std::collections::HashMap<u8, u32> {
     let mut m = std::collections::HashMap::new();
     let bytes = text.as_bytes();
@@ -14,7 +16,7 @@ pub fn count_bytes(text: &str) -> std::collections::HashMap<u8, u32> {
                     },
                     Err(_) => (),
                 }
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             },
             None => break,
         }

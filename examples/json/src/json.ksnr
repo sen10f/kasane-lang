@@ -23,6 +23,8 @@ pub enum Node {
     Str(usize, usize),
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut items = std::vec::Vec::new();
@@ -55,6 +57,8 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
     Ok((at, close.wrapping_add(1usize)))
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn compact(text: &str) -> Result<std::string::String, Error> {
     let (doc, root) = parse(text)?;
     let mut out = std::string::String::new();
@@ -77,6 +81,8 @@ fn digits(src: &[u8], pos: usize) -> usize {
     i
 }
 
+#[uses()]
+#[panics(never)]
 fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
     match src.get(pos.wrapping_add(1usize)) {
         None => Err(Error::Eof),
@@ -93,7 +99,7 @@ fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
                     },
                     None => return Err(Error::Eof),
                 }
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             }
             Ok(stop)
         },
@@ -134,6 +140,8 @@ fn literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Res
     }
 }
 
+#[uses(alloc, io::console::out)]
+#[panics(never)]
 fn main() -> Result<(), Error> {
     let text = "{ \"name\": \"kasane\", \"tags\": [\"a\", \"b\"], \"n\": -12.5e3, \"ok\": true, \"none\": null }";
     let out = compact(text)?;
@@ -177,6 +185,8 @@ fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     Ok((at, i))
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut items = std::vec::Vec::new();
@@ -218,6 +228,8 @@ fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     Ok((at, close.wrapping_add(1usize)))
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn parse(text: &str) -> Result<(Doc, usize), Error> {
     let src = text.as_bytes();
     let links = std::vec::Vec::new();
@@ -275,6 +287,8 @@ fn skip_ws(src: &[u8], pos: usize) -> usize {
     i
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut i = pos.wrapping_add(1usize);
     loop {
@@ -296,6 +310,8 @@ fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     Ok((at, i.wrapping_add(1usize)))
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn value(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     match src.get(pos) {

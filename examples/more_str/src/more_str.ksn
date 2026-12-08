@@ -9,7 +9,7 @@ fn more_str.is_palindrome(s: &str) -> bool uses [] panics never pub
                     if *a != *b {
                         return false
                     }
-                    lo = lo.wrapping_add(1usize)
+                    lo = lo + 1usize
                     hi = hi.wrapping_sub(1usize)
                 }
                 None => break

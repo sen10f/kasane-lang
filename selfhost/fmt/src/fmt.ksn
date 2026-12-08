@@ -25,7 +25,7 @@ fn fmt.def_range(d: &fmt.Def, lines: &std.vec.Vec<std.string.String>) -> (usize,
     let mut s = d.line.wrapping_sub(1usize)
     let ls = lines.as_slice()
     while s > 0usize {
-        let prev = match ls.get(s.wrapping_sub(1usize)) {
+        let prev = match ls.get(s - 1usize) {
             Some(x) => x.as_str()
             None => break
         }
@@ -39,7 +39,7 @@ fn fmt.def_range(d: &fmt.Def, lines: &std.vec.Vec<std.string.String>) -> (usize,
             None => 0u8
         }
         if b0 == 47u8 && b1 == 47u8 {
-            s = s.wrapping_sub(1usize)
+            s = s - 1usize
         } else {
             break
         }
@@ -62,10 +62,10 @@ fn fmt.def_text(s: usize, e: usize, lines: &std.vec.Vec<std.string.String>) -> R
             None => break
         }
         out.push_str(l)?
-        if k.wrapping_add(1usize) < e {
+        if k + 1usize < e {
             out.push('\n')?
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     Ok(out)
 end fmt.def_text
@@ -433,12 +433,12 @@ fn fmt.is_end_line(l: &str, name: &str) -> bool uses [] panics never pub
         let nameb = name.as_bytes()
         let mut end_pos = lb.len()
         while end_pos > 4usize {
-            let c = match lb.get(end_pos.wrapping_sub(1usize)) {
+            let c = match lb.get(end_pos - 1usize) {
                 Some(x) => *x
                 None => 0u8
             }
             if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
-                end_pos = end_pos.wrapping_sub(1usize)
+                end_pos = end_pos - 1usize
             } else {
                 break
             }
@@ -459,7 +459,7 @@ fn fmt.is_end_line(l: &str, name: &str) -> bool uses [] panics never pub
                 if lc != nc {
                     return false
                 }
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             }
             true
         }
@@ -488,7 +488,7 @@ fn fmt.is_kw_line(l: &str, kw: &str) -> bool uses [] panics never pub
             if lc != pc {
                 same = false
             }
-            k = k.wrapping_add(1usize)
+            k = k + 1usize
         }
         if !same {
             false
@@ -549,7 +549,7 @@ fn fmt.mechanical(src: &str) -> Result<std.vec.Vec<std.string.String>, fmt.Failu
         let bytes = l.as_bytes()
         let mut trimmed_len = bytes.len()
         while trimmed_len > 0usize {
-            trimmed_len = trimmed_len.wrapping_sub(1usize)
+            trimmed_len = trimmed_len - 1usize
             let c = match bytes.get(trimmed_len) {
                 Some(x) => *x
                 None => break
@@ -567,7 +567,7 @@ fn fmt.mechanical(src: &str) -> Result<std.vec.Vec<std.string.String>, fmt.Failu
                 None => 0u8
             }
             if c == 9u8 {
-                tabs = tabs.wrapping_add(1usize)
+                tabs = tabs + 1usize
             } else {
                 break
             }
@@ -576,7 +576,7 @@ fn fmt.mechanical(src: &str) -> Result<std.vec.Vec<std.string.String>, fmt.Failu
         let mut t2 = 0usize
         while t2 < tabs.wrapping_mul(4usize) {
             buf.push(32u8)?
-            t2 = t2.wrapping_add(1usize)
+            t2 = t2 + 1usize
         }
         for ci in core.iter.range(tabs, trimmed_len) {
             let c = match bytes.get(ci) {
@@ -635,7 +635,7 @@ fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failure> uses
         if lc != pc {
             same = false
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     let mut start = kl
     if same && kw != "impl" {
@@ -645,7 +645,7 @@ fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failure> uses
                 None => break
             }
             if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
-                start = start.wrapping_add(1usize)
+                start = start + 1usize
             } else {
                 break
             }
@@ -666,7 +666,7 @@ fn fmt.name_of(kw: &str, l: &str) -> Result<std.string.String, fmt.Failure> uses
             let is_id1 = c >= 48u8 && c <= 57u8 || c >= 65u8 && c <= 90u8
             let is_id = is_id1 || c == 95u8 || c >= 97u8 && c <= 122u8 || c == 46u8
             if is_id {
-                end_pos = end_pos.wrapping_add(1usize)
+                end_pos = end_pos + 1usize
             } else {
                 break
             }
@@ -728,7 +728,7 @@ fn fmt.scan_defs(lines: &[std.string.String]) -> Result<std.vec.Vec<fmt.Def>, fm
         }
         let kw = fmt.leading_kw(s.as_str())
         if kw == "" {
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
             continue
         }
         let ln = i.wrapping_add(1usize)
@@ -778,7 +778,7 @@ fn fmt.sort_def_indices(ds: &[fmt.Def], idxs: &mut [usize]) -> () uses [] panics
     for i in core.iter.range(0usize, n) {
         let mut j = i
         while j > 0usize {
-            let left = match idxs.get(j.wrapping_sub(1usize)) {
+            let left = match idxs.get(j - 1usize) {
                 Some(x) => *x
                 None => break
             }
@@ -795,7 +795,7 @@ fn fmt.sort_def_indices(ds: &[fmt.Def], idxs: &mut [usize]) -> () uses [] panics
                 None => break
             }
             if ld.name.cmp(&rd.name) == core.cmp.Ordering.Greater {
-                let a = j.wrapping_sub(1usize)
+                let a = j - 1usize
                 match idxs.get_mut(a) {
                     Some(lref) => {
                         *lref = right
@@ -808,7 +808,7 @@ fn fmt.sort_def_indices(ds: &[fmt.Def], idxs: &mut [usize]) -> () uses [] panics
                     }
                     None => break
                 }
-                j = j.wrapping_sub(1usize)
+                j = j - 1usize
             } else {
                 break
             }

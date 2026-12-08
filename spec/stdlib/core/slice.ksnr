@@ -33,7 +33,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         let x = *a.get(i).unwrap_or(&0u8);
         let y = *b.get(i).unwrap_or(&0u8);
         diff = diff | x ^ y;
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     diff == 0u8
 }
@@ -44,12 +44,12 @@ fn heap_s<T: core::cmp::Ord>(s: &mut [T], lo: usize, hi: usize) {
     let n = hi.wrapping_sub(lo);
     let mut start = n.wrapping_shr(1u32);
     while start > 0usize {
-        start = start.wrapping_sub(1usize);
+        start = start - 1usize;
         sift_s(s, lo, start, n)
     }
     let mut stop = n;
     while stop > 1usize {
-        stop = stop.wrapping_sub(1usize);
+        stop = stop - 1usize;
         swap_s(s, lo, lo.wrapping_add(stop));
         sift_s(s, lo, 0usize, stop)
     }
@@ -125,7 +125,7 @@ fn intro_s<T: core::cmp::Ord>(s: &mut [T], lo0: usize, hi0: usize, depth0: u32) 
                 break
             }
             swap_s(s, i, j);
-            i = i.wrapping_add(1usize);
+            i = i + 1usize;
             j = j.wrapping_sub(1usize)
         }
         swap_s(s, lo, j);
@@ -199,7 +199,7 @@ fn reverse_range<T>(s: &mut [T], from: usize, to: usize) {
             },
             Err(_) => return,
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
 }
 
@@ -220,7 +220,7 @@ fn sift_down_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: use
         if child >= stop {
             return
         }
-        let next = child.wrapping_add(1usize);
+        let next = child + 1usize;
         if next < stop && less_at(&*s, f, child, next) {
             child = next
         }
@@ -246,7 +246,7 @@ fn sift_s<T: core::cmp::Ord>(s: &mut [T], base: usize, from: usize, stop: usize)
         if child >= stop {
             return
         }
-        let next = child.wrapping_add(1usize);
+        let next = child + 1usize;
         if next < stop && lt_s(&*s, base.wrapping_add(child), base.wrapping_add(next)) {
             child = next
         }
@@ -320,12 +320,12 @@ pub fn sort_unstable_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>
     let n = self.len();
     let mut start = n.wrapping_shr(1u32);
     while start > 0usize {
-        start = start.wrapping_sub(1usize);
+        start = start - 1usize;
         sift_down_by(self, &compare, start, n)
     }
     let mut stop = n;
     while stop > 1usize {
-        stop = stop.wrapping_sub(1usize);
+        stop = stop - 1usize;
         match self.swap(0usize, stop) {
             Ok(_done) => {
             },

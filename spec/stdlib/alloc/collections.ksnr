@@ -428,27 +428,15 @@ impl BtreeMap {
     }
 }
 
-impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
+impl HashMap {
     #[uses()]
     #[panics(never)]
-    fn next(&mut self) -> Option<(&'a K, &'a V)> {
-        if self.position == self.stop {
-            return None
-        }
-        let nodes = self.nodes;
-        match nodes.get(self.position) {
-            Some(node) => {
-                self.position = node.next;
-                let kr = &node.entry.key;
-                let vr = &node.entry.value;
-                Some((kr, vr))
-            },
-            None => None,
-        }
+    pub fn with_seed<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(allocator: A, seed: u64) -> HashMap<K, V, A> {
+        let mut map = HashMap::new_empty(allocator);
+        map.seed = seed;
+        map
     }
-}
 
-impl HashMap {
     #[uses()]
     #[panics(never)]
     fn base<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
@@ -506,7 +494,7 @@ impl HashMap {
     #[uses()]
     #[panics(never)]
     fn find<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> Option<usize> {
-        let h = hash_key(key);
+        let h = hash_key(key, self.seed);
         self.find_hashed(h, key)
     }
 
@@ -554,7 +542,7 @@ impl HashMap {
     #[uses()]
     #[panics(never)]
     fn find_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<usize> {
-        let h = hash_str(key);
+        let h = hash_str(key, self.seed);
         let slots = self.slots;
         if slots == 0usize {
             return None
@@ -685,7 +673,7 @@ impl HashMap {
     #[uses(alloc)]
     #[panics(never)]
     pub fn insert<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: K, value: V) -> Result<Option<V>, alloc::alloc::AllocError> {
-        let h = hash_key(&key);
+        let h = hash_key(&key, self.seed);
         match self.find_hashed(h, &key) {
             Some(p) => match self.cells.get_mut(p) {
                 Some(cell) => {
@@ -708,7 +696,7 @@ impl HashMap {
                         code: 1u32,
                     })
                 }
-                if used.wrapping_add(1usize).wrapping_mul(2usize) > self.slots {
+                if (used + 1usize).wrapping_mul(2usize) > self.slots {
                     if self.dead > 0usize {
                         self.compact()
                     }
@@ -844,6 +832,7 @@ impl HashMap {
             cells: cells,
             slots: 0usize,
             dead: 0usize,
+            seed: 0u64,
         }
     }
 
@@ -982,7 +971,27 @@ impl HashMap {
                     Err(_) => return,
                 }
             }
-            a = a.wrapping_add(1usize)
+            a = a + 1usize
+        }
+    }
+}
+
+impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
+    #[uses()]
+    #[panics(never)]
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        if self.position == self.stop {
+            return None
+        }
+        let nodes = self.nodes;
+        match nodes.get(self.position) {
+            Some(node) => {
+                self.position = node.next;
+                let kr = &node.entry.key;
+                let vr = &node.entry.value;
+                Some((kr, vr))
+            },
+            None => None,
         }
     }
 }
@@ -1113,8 +1122,10 @@ impl<'a, T> core::iter::Iterator<&'a T, uses![], never> for HashSetIter<'a, T> {
 
 #[uses()]
 #[panics(never)]
-fn hash_key<K: core::hash::Hash>(key: &K) -> usize {
-    let mut state = core::hash::Fnv64::new();
+fn hash_key<K: core::hash::Hash>(key: &K, seed: u64) -> usize {
+    let mut state = core::hash::Fnv64 {
+        state: 14_695_981_039_346_656_037u64 ^ seed,
+    };
     key.hash(&mut state);
     // 索引には下位 32 ビットを使う (どの型幅のターゲットでも `usize` に収まる)。
     match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
@@ -1125,8 +1136,10 @@ fn hash_key<K: core::hash::Hash>(key: &K) -> usize {
 
 #[uses()]
 #[panics(never)]
-fn hash_str(key: &str) -> usize {
-    let mut state = core::hash::Fnv64::new();
+fn hash_str(key: &str, seed: u64) -> usize {
+    let mut state = core::hash::Fnv64 {
+        state: 14_695_981_039_346_656_037u64 ^ seed,
+    };
     key.hash(&mut state);
     match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
         Ok(lo) => usize.from_u32(lo),

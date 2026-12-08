@@ -1803,7 +1803,7 @@ fn t.find(n: usize) -> usize uses [] panics never
                 return i.wrapping_add(j)
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     0usize
 end t.find
@@ -2157,7 +2157,7 @@ fn t.digits(src: &[u8], pos: usize) -> usize uses [] panics never
         match src.get(i) {
             Some(c) => {
                 if *c >= b'0' && *c <= b'9' {
-                    i = i.wrapping_add(1usize)
+                    i = i + 1usize
                 } else {
                     break
                 }
@@ -2178,7 +2178,7 @@ fn t.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never
         match src.get(i) {
             Some(c) => {
                 if *c == b' ' || *c == b'\\n' || *c == b'\\t' || *c == b'\\r' {
-                    i = i.wrapping_add(1usize)
+                    i = i + 1usize
                 } else {
                     break
                 }
