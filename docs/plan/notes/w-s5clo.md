@@ -27,3 +27,5 @@
 ## 残り
 
 - 案 A (または別案) の決定 → effects・型付けの `pack` と暗黙の変換の拒否 (診断の符号と `explain.rs`)、KIR の閉包値、試験の書き換え、退避の件数の更新、各文書 (日英・`spec/language.md` の閉包の節)・CHANGELOG・設計書。
+
+- 副作用: `linear_ok/flow_default_ok.ksn` の `t.closure_after` は `capture [&x]` の閉包を `t.pair` に通していたので `capture [move x]` に書き換えた (決定どおり)。check_borrow は 124 件通る。`--tier fast` ・閉包系の他の試験 (vm_lower_closures・engine_compare など) は未実行。

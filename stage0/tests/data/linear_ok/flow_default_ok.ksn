@@ -20,7 +20,7 @@ end t.channel_owned
 
 fn t.closure_after() -> u32 uses [] panics never
     let mut x = 1u32
-    let c = fn() -> u32 capture [&x] {
+    let c = fn() -> u32 capture [move x] {
         x
     }
     let pr = t.pair(c)
