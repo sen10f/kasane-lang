@@ -527,7 +527,7 @@ python3 -I compare.py --group diag && python3 -I compare.py --group unsound
 
 ### 12.8 型の表 (効果・借用へ出す)
 
-2026-11-15。ブランチ `selfhost/type-export`。新規は `types/src/types/rec.ksn` (表) と `types/src/types/export.ksn` (`types.export.run`)、既存の変更は `infer.ksn`・`check.ksn`・`chk.ksn` の記録だけ。`types.main` の診断は変えていない。
+2026-11-15。ブランチ `selfhost/type-export`。新規は `types/src/types/rec.ksnl` (表) と `types/src/types/export.ksnl` (`types.export.run`)、既存の変更は `infer.ksnl`・`check.ksnl`・`chk.ksnl` の記録だけ。`types.main` の診断は変えていない。 <!-- ksnl-keep -->
 
 - 記録: `types.infer.expr` を、本体の `expr_in` を呼んで節の型を書く包みにした。`pat` は束縛パターンの型、関数の引数 (Param 節) は宣言の型を書く。呼び出しは `types.rec.resolved` で種別と解決先 (env の項目 + 1) を置き、包みで節に書く。局所に続くフィールド (`p.x`) は種別 5 と記録する (構文木で `s.len()` と `p.x` が同じ `Path` になる問題 (12.4 の 2) は、種別で区別する形で読める)。
 - 読み出し: `types.export.run(pkg, std_dir)` が `Out { env, ar, cx }` を返す。節の型は `types.rec.ty_of(&out.cx.rec, 単位, 節)` で取り、`types.ty.find` で束縛をたどる。単位の添字は `out.env.srcs` と揃う。
@@ -918,9 +918,9 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 1. **下ろしの範囲** (表の 5): 型の下ろし (`Option` `Result` `Vec` `String` 参照) と、署名だけの標準ライブラリの呼び出しが、ほぼすべての関数に当たる。`ksnc` 自身を作るにはこの 2 つが要る (表の 8)。
 2. **借用の誤検出 (let の経路)**: 直した (17.8)。同じ呼び出しの形は 17.7、`let a = &mut c.ar` と `let b = &c.tc` を順に書く形は 17.8。
-3. **構文解析の不足 (`is` を引数に書く形)** (解決): `o is Some(_)` を呼び出しの引数に書くと、`selfhost/parse` が `expected ')'` で止まっていた (`stage0/tests/data/unsound/is_linear_payload_discarded.ksn`。Rust 版は通す。`cmp_expr` で `is` パターンを処理し `Match` ノードに下ろす形で直した。unsound の取りこぼしは解消)。
+3. **構文解析の不足 (`is` を引数に書く形)** (解決): `o is Some(_)` を呼び出しの引数に書くと、`selfhost/parse` が `expected ')'` で止まっていた (`stage0/tests/data/unsound/is_linear_payload_discarded.ksnl`。Rust 版は通す。`cmp_expr` で `is` パターンを処理し `Match` ノードに下ろす形で直した。unsound の取りこぼしは解消)。 <!-- ksnl-keep -->
 4. **検査の不足** (表の 3(b)): E4013 は 17.7 で直した。
-5. **IR を外へ出す入口がない** (11.4 章 1 と同じ): `ksn` に IR を外へ出す CLI がない。`ksnc` は `emit.module` を直接呼び、`lower.main` の手順は表示しない版 (`kir.ksn`) に写した。
+5. **IR を外へ出す入口がない** (11.4 章 1 と同じ): `ksn` に IR を外へ出す CLI がない。`ksnc` は `emit.module` を直接呼び、`lower.main` の手順は表示しない版 (`kir.ksnl`) に写した。 <!-- ksnl-keep -->
 6. **Kasane の `build` の検査は、Rust の検査より寛容** (表の 3 の残り): 型・効果・借用の検査で、Kasane 版が見落とすものは、`kasane` の `build` でも通る。`unsound/` の一部がそれ。
 
 ### 17.6 まだ確かめていないこと
@@ -945,20 +945,20 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 ### 17.8 借用の誤検出 (let の経路の欄)
 
-2026-11-15。ブランチ `selfhost/borrow-fields`。`selfhost/borrow` の借用の状態を (根の局所, 欄の道) で持つ形にした。新規は無し (`selfhost/borrow/src/borrow/cx.ksn` と `walk.ksn` の修正と、この節の追記だけ)。
+2026-11-15。ブランチ `selfhost/borrow-fields`。`selfhost/borrow` の借用の状態を (根の局所, 欄の道) で持つ形にした。新規は無し (`selfhost/borrow/src/borrow/cx.ksnl` と `walk.ksnl` の修正と、この節の追記だけ)。 <!-- ksnl-keep -->
 
 - 原因: 借用 `Br` が根の局所だけを持ち、`access` が根単位で競合を見ていたので、`let a = &mut c.ar` の後の `let b = &c.tc` が E3010 になった。
 - 直し: `Br` に欄の道 `ps`・`pe` (ソース上の範囲。空は根全体) を足し、`access_at` は道が前置関係で重なるときだけ競合とする (`paths_overlap`)。道は `place_path` が式から求める (添字より先は見ない: `c.v[i].x` は `v`。関数名 `c.ar.len` は受け手の `ar`)。同じ呼び出しの組 (17.7) も同じ道の判定を使う。`first_field` と `same_field` は消した。
 - 確かめ: 手で作った例 (`h1` = `let a = &mut c.ar; let b = &c.tc`、`&mut c.ar` と `c.tc = ..` など 10 本) は Rust 版と一致。`compare.py --group all` は修正前と同一 (誤検出 0、拒否の一致 54、DIFF の一覧は不変、undec 96)。`selfhost/borrow` 自身の undec は 3 のまま。
 - 別に見つけたもの (直していない):
   1. **`borrow.base.block_end` は関数の本体の終わりを正しく求めない。** 本体が `fn ... end` (波括弧を持たない) のとき、本体の中の最初の波括弧の組 (例: 構造体リテラル `t.C { .. }`) の閉じで本体が終わったとみなす。そのため、後の文で使われる借り手が「もう使われない」と判定され、E3010 を取りこぼす (`let mut c = t.C { .. }` の関数で `let a = &mut c; let b = &c; *a = ..` が通る。Rust 版は E3010)。取りこぼしの方向で、誤検出ではない。
-  2. **`selfhost/driver` が HEAD で作れない**: `src/ksnc/kir.ksn` の `lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item` の引数の数が `selfhost/lower` と合わない (E2001)。この節の変更とは無関係。そのため `ksnc check --stages=both` の 34/34 は今回は測れず、代わりに借用の段を 32 パッケージ (examples 16・apps 3・selfhost 13) で Rust 版 `ksn check` と比べ、E30xx が両方 0 件で一致した。
-  3. `selfhost/borrow` の `ksn check` が HEAD で通らなかった (E2042: `walk.ksn` の `if ln.kind == Index { expr(..)? }` の値を捨てていた)。`core.mem.drop` で捨てる形に直した。
+  2. **`selfhost/driver` が HEAD で作れない**: `src/ksnc/kir.ksnl` の `lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item` の引数の数が `selfhost/lower` と合わない (E2001)。この節の変更とは無関係。そのため `ksnc check --stages=both` の 34/34 は今回は測れず、代わりに借用の段を 32 パッケージ (examples 16・apps 3・selfhost 13) で Rust 版 `ksn check` と比べ、E30xx が両方 0 件で一致した。 <!-- ksnl-keep -->
+  3. `selfhost/borrow` の `ksn check` が HEAD で通らなかった (E2042: `walk.ksnl` の `if ln.kind == Index { expr(..)? }` の値を捨てていた)。`core.mem.drop` で捨てる形に直した。 <!-- ksnl-keep -->
 
 ### 17.9 driver の API 合わせと再発防止 (2026-11-15、ブランチ `selfhost/driver-api`)
 
-- 原因: `selfhost/lower` の公開の関数 (`lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item`) の引数が、型の表を使う拡張で変わったのに、`ksnc/kir.ksn` が古い呼び方のままだった (E2001)。また `lower.cx.Glob` の欄名が変わっていた (`names` → `nms`、`texts` → `tx`)。
-- 直し: `ksnc/kir.ksn` を `lower.main` と同じ手順に合わせた (`types.export.run` → `lower.cx.new(tout.ar, tout.cx)` → `lower.expr.enqueue` → `name_of`・`item_at`・`subs_at`・`ret_at` → `lower.func.lower_item(.., key, &subs, ret)`)。`selfhost/lower` は変えていない。ドライバが呼ぶ関数は、この段が使うものだけ。
+- 原因: `selfhost/lower` の公開の関数 (`lower.cx.new`・`lower.expr.enqueue`・`lower.func.lower_item`) の引数が、型の表を使う拡張で変わったのに、`ksnc/kir.ksnl` が古い呼び方のままだった (E2001)。また `lower.cx.Glob` の欄名が変わっていた (`names` → `nms`、`texts` → `tx`)。 <!-- ksnl-keep -->
+- 直し: `ksnc/kir.ksnl` を `lower.main` と同じ手順に合わせた (`types.export.run` → `lower.cx.new(tout.ar, tout.cx)` → `lower.expr.enqueue` → `name_of`・`item_at`・`subs_at`・`ret_at` → `lower.func.lower_item(.., key, &subs, ret)`)。`selfhost/lower` は変えていない。ドライバが呼ぶ関数は、この段が使うものだけ。 <!-- ksnl-keep -->
 - 測り直し (`selfhost/lower` の統合 `1fa7f31` を取り込んだ後):
   - `compare.py check --pkgs all`: 35 パッケージ中 35 が一致 (17.3 の表の 3 行目)。
   - `compare.py build`: linear_ok 123 件のうち 81 件が作れ、すべて Rust 版と一致 (17.3 の表の 5〜7 行目)。
@@ -974,7 +974,7 @@ python3 -I compare.py build [--limit N] [-v]         # linear_ok を作って、
 
 ## 18. KIR への下ろしの段 (2): 型の表を使い、Option / Result / 参照 を下ろす (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-2` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `selfhost/lower/src/lower/opt.ksn` と、この節の追記だけ。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-2` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `selfhost/lower/src/lower/opt.ksnl` と、この節の追記だけ。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **式ごとの型の推論のやり直しをやめ、型検査の表 (`types.export.run` の `types.rec.ty_of` / `callee_of`) から型と呼び出しの解決先を取る。** 局所の並びは下ろしの側で持つ。その上で `Option` / `Result` / `?` / 参照 (`&`・`&mut`・`*`・参照越しのフィールド) / 借用される局所のスロット / 列挙子の構築 / Option・Result の `match` / 整数の定数 / 値のない変種を下ろした。`Vec` / `String` (基本メソッドの単相インスタンス) と総称関数の単相化、`str` は未着手。
 
@@ -1018,7 +1018,7 @@ python3 -I compare.py --group examples --mine native                # 一致 6 /
 
 ## 19. KIR への下ろしの段 (3): 総称・文字列・入出力・for・Vec・メソッド (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-3` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `src/lower/inst.ksn` `io.ksn` `loops.ksn` `vec.ksn`、既存の変更は `expr.ksn` `opt.ksn` `tyk.ksn` `cx.ksn` `func.ksn` `lower.ksn`。他の部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-3` (`dev/plan` から)。`selfhost/lower/` を直した。新規は `src/lower/inst.ksnl` `io.ksnl` `loops.ksnl` `vec.ksnl`、既存の変更は `expr.ksnl` `opt.ksnl` `tyk.ksnl` `cx.ksnl` `func.ksnl` `lower.ksnl`。他の部品は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **総称の関数とメソッドの単相化、`&str`、`std.io.print_line`、整数の範囲の `for`、フィールドへの代入、利用者のメソッド (自動参照)、`Vec` (`new` `push` `pop` `len` `is_empty` と `v[i]`) を下ろした。** `examples/demo` と `tour` はまだ全部は下ろせない (残りは 19.3 章)。
 
@@ -1070,7 +1070,7 @@ python3 -I compare.py --group examples --mine native               # 一致 11 /
 
 ## 20. KIR への下ろしの段 (4a): 標準ライブラリの呼び出し (修正プラン 5-5)
 
-2026-11-15。ブランチ `selfhost/lower-std` (`dev/plan` から)。新規は `selfhost/lower/src/lower/std_calls.ksn` (`lower.std_calls`) と、この節の追記だけ。既存の変更は、呼び出しの分岐と E2042 の修正 (下の 20.4 章) で、`expr.ksn` と `opt.ksn` に数行。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。
+2026-11-15。ブランチ `selfhost/lower-std` (`dev/plan` から)。新規は `selfhost/lower/src/lower/std_calls.ksnl` (`lower.std_calls`) と、この節の追記だけ。既存の変更は、呼び出しの分岐と E2042 の修正 (下の 20.4 章) で、`expr.ksnl` と `opt.ksnl` に数行。`stage0/`・`examples/`・`spec/`・`apps/`・`bench/`・`perf/` と他の `selfhost/` 部品は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **本体のない標準の宣言のうち、Rust 版が KIR の命令に下ろすものを表 (`lower.std_calls`) で下ろした。** 表は 7 件 (自由関数 2・メソッド 5)。呼び出し側は、解決先の FQN が表にあるときだけそこへ回す。`linear_ok` の一致は 119 → **120**、下ろせた関数は 301 → **302**。`examples` の下ろせた関数は 35 → **39** (一致は 11 のまま)。端から端まで (emit → clang → 実行) で Rust 版と一致する本は 51 件のまま、差は 0 件。
 
@@ -1126,7 +1126,7 @@ python3 -I compare.py --group examples --mine native               # 一致 11 /
 
 ### 20.4 処理系・部品の修正 (この段の基底で必要だったもの)
 
-- **E2042 (文の位置の `if` の値の捨て)**: この基底の `ksn check` が、`selfhost/lower` の 3 箇所で E2042 を出し、ビルドできなかった (`dev/plan` にある検査が、この枝より後に入ったため)。直し方は 3 箇所の `if` の then 枝の末尾の値を `core.mem.drop(...)` で捨てる形 (`expr.ksn` の `matchx`・`retx`・`unary` の 3 箇所)。意味は変えていない。`stage0/` は変えていない。
+- **E2042 (文の位置の `if` の値の捨て)**: この基底の `ksn check` が、`selfhost/lower` の 3 箇所で E2042 を出し、ビルドできなかった (`dev/plan` にある検査が、この枝より後に入ったため)。直し方は 3 箇所の `if` の then 枝の末尾の値を `core.mem.drop(...)` で捨てる形 (`expr.ksnl` の `matchx`・`retx`・`unary` の 3 箇所)。意味は変えていない。`stage0/` は変えていない。 <!-- ksnl-keep -->
 - 処理系の不足は 20.3 章 1・2 のとおり。`ksn build --release` の E9040 の根の理由は、この段でも先頭に出ない (16 章 14.5 章 3 と同じ)。
 
 ### 20.5 確かめ方
@@ -1234,7 +1234,7 @@ python3 -I compare.py --group examples --mine native             # demo 2/4, tou
 
 ### 22.4 処理系の不足 (stage0。直していない)
 
-1. **`for x in v.as_slice().iter()` が、`v` が参照引数 (`&Vec<String>`) のとき `ksn build --release` で「要素の借用の種類 (Vec / String) が分からない」になり、LLVM に下ろせない。** `v` が局所の `Vec<usize>` のときは通る。再現 (`selfhost/lower/src/lower/cx.ksn` の `mlist_in` を一時的に次の形にしたとき):
+1. **`for x in v.as_slice().iter()` が、`v` が参照引数 (`&Vec<String>`) のとき `ksn build --release` で「要素の借用の種類 (Vec / String) が分からない」になり、LLVM に下ろせない。** `v` が局所の `Vec<usize>` のときは通る。再現 (`selfhost/lower/src/lower/cx.ksnl` の `mlist_in` を一時的に次の形にしたとき): <!-- ksnl-keep -->
    ```
    fn lower.cx.f(names: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> usize uses [] panics may
        let mut n = 0usize
@@ -1260,7 +1260,7 @@ python3 -I compare.py --group examples --mine native             # 一致 22 / �
 
 ## 23. KIR への下ろしの段 (4d)
 
-2026-11-16。ブランチ `selfhost/lower-4d` (`selfhost/lower-4c` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/own.ksn`・`lower/chk.ksn`、既存の `cx` `expr` `opt` `func` `inst` `tyk`、`lower.ksn`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4d` (`selfhost/lower-4c` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/own.ksnl`・`lower/chk.ksnl`、既存の `cx` `expr` `opt` `func` `inst` `tyk`、`lower.ksnl`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **所有の注釈 (`own.*`) が Rust 版と同じ規則で出るようになり、`linear_ok` の一致が 136 → 201、`examples` が 22 → 31、`demo` は 3/4 になった。** `core.check.eq` の呼び出し側と、`$eq` / `$debug` の生成も入った。`Vec` / `String` の形 (22.3 の 2 つ目) は手を付けていない。
 
@@ -1316,7 +1316,7 @@ python3 -I compare.py --group examples --mine native             # 一致 31 / �
 
 ## 24. KIR への下ろしの段 (4e)
 
-2026-11-16。ブランチ `selfhost/lower-4e` (`selfhost/lower-4d` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/vec.ksn`・`tyk` `opt` `expr` `loops` `std_calls` `func`、`lower.ksn`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4e` (`selfhost/lower-4d` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/vec.ksnl`・`tyk` `opt` `expr` `loops` `std_calls` `func`、`lower.ksnl`) とこの章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **`Vec` / `String` の形を Rust 版に揃えた** (局所は枠 `frame.bytes 24`、`&Vec` / `&String` は `ptr`、メソッドは生成した小関数の呼び出し、出口で解放)。`linear_ok` の一致が 201 → **345**、`examples` が 31 → **37**、端から端まで 91/98 → **98/98** (22.4 の 3 の `i192` で clang が通らない形も直った)。
 
@@ -1366,7 +1366,7 @@ python3 -I compare.py --group examples --mine native             # 一致 37 / �
 
 ## 25. KIR への下ろしの段 (4f)
 
-2026-11-16。ブランチ `selfhost/lower-4f` (`selfhost/lower-4e` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/expr` `opt` `std_calls` `chk` `tyk` `vec`、`lower.ksn`) と `selfhost/lower/compare.py`、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4f` (`selfhost/lower-4e` の先頭から)。触ったのは `selfhost/lower/src/` (`lower/expr` `opt` `std_calls` `chk` `tyk` `vec`、`lower.ksnl`) と `selfhost/lower/compare.py`、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **`selfhost/parse` 自身を下ろす比較を始め、`compare.py --group parse` で 155 関数のうち 134 が Rust 版 (`ksn kir`) と一致する形になった** (開始時は 36)。下ろせた数は 135 で、残り 20 の理由は 25.3 に載せた。`linear_ok` は一致 345 → 347、`examples` は一致 37 → 44、端から端まで 98/98 のまま。前の段の 24.3 の最初の項目 (構造体などの「移したかの印」`frame.bytes 1`) は、手を付けられなかった (25.3)。
 
@@ -1473,7 +1473,7 @@ python3 -I compare.py --group examples --mine native                 # 一致 44
 
 | 関数 | 理由 |
 | --- | --- |
-| `parse.cur.new` (差) | 所有物を持つ構造体 (`parse.ast.Ast`) の局所 `ast` を構造体へ移すとき、Rust 版は「移したか」の印 (`frame.bytes 1`) を入口に作り、束縛で `true`・移した所で `false`、出口で印を読んで残りの欄 (`Vec` の ptr) を解放する枝を作る。`kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写しが要る。`linear_ok` の食い違い約 20 件も同じ理由。`own.ksn` は `own.consume` などの注釈だけで、値の解放はまだ無い |
+| `parse.cur.new` (差) | 所有物を持つ構造体 (`parse.ast.Ast`) の局所 `ast` を構造体へ移すとき、Rust 版は「移したか」の印 (`frame.bytes 1`) を入口に作り、束縛で `true`・移した所で `false`、出口で印を読んで残りの欄 (`Vec` の ptr) を解放する枝を作る。`kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写しが要る。`linear_ok` の食い違い約 20 件も同じ理由。`own.ksnl` は `own.consume` などの注釈だけで、値の解放はまだ無い | <!-- ksnl-keep -->
 | `parse.process` `parse.main` `parse.read_file` | `str.ends_with` (インラインのループ)・`std.env.arg` (`Option<&str>`)・クロージャ。どれも所有物 (`Vec`) の解放とセットで、上の印が先 |
 | `parse.summary` `parse.error_text` | `String.push_u64` と、所有物の解放 |
 | `parse.push_range` | `core.str.from_utf8` (`Result<&str, Utf8Error>`) |
@@ -1499,13 +1499,13 @@ python3 -I compare.py --group examples --mine native                 # 一致 49
 
 ## 27. KIR への下ろしの段 (4h)
 
-2026-11-16。ブランチ `selfhost/lower-4h` (`selfhost/lower-4g` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/drop.ksn`、ほか `lower/expr` `opt` `own` `pat` `loops` `std_calls` `str` `vec` `tyk` `func` `cx`)、`selfhost/lower/e2e.py` と `e2e_parse.py` (新規)、`selfhost/emit/src/emit/` (`inst` `rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4h` (`selfhost/lower-4g` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/drop.ksnl`、ほか `lower/expr` `opt` `own` `pat` `loops` `std_calls` `str` `vec` `tyk` `func` `cx`)、`selfhost/lower/e2e.py` と `e2e_parse.py` (新規)、`selfhost/emit/src/emit/` (`inst` `rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **`selfhost/parse` の 155 関数のうち 154 が下ろせて、154 が Rust 版 (`ksn kir`) と一致する形になった** (前の段は 144 / 145)。残る 1 本は `parse.read_file` (`with` と `fs.*`) で、下ろせない。それ以外の 154 関数を下ろした KIR を、`emit` → clang でネイティブにして走らせ、Rust 版でビルドした同じ本と標準出力・終了コードを比べると、**174 本の入力 × `--kinds` の有無 = 348 回のすべてで一致した** (27.3 の変形つき)。`linear_ok` は一致 347 → **363**、`examples` は一致 49 → **57**。
 
 ### 27.1 下ろしたもの・直したもの
 
-- **所有物を持つ値の「移したかの印」と解放** (新規 `lower/drop.ksn`。Rust 版 `kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写し): 構造体・列挙型・`Option` / `Result` の局所 (`Vec` / `String` の局所は従来どおり枠) は、束縛の前に `frame.bytes 1` の枠を作り (`lower.drop.pre`)、束縛の後で `const.bool true` と `mem.store.bool` で印を立てる (`lower.drop.mark`)。値として読んで移したとき (`lower.expr.path` の非 Copy の読み・`self` で受ける呼び出し・非 Copy を束縛する腕) に印を落とす (`lower.drop.moved`)。出口 (本体の終わり・`return`・`?`・`break` / `continue`・ブロックの終わり) では、`mem.load.bool` → `br_if` → 解放 → 合流の形で、印が立っているときだけ値を解放する (`lower.drop.exit`)。解放 (`lower.drop.value`) は構造体なら欄を逆順に、`Option` / `Result` はタグで枝を分けて、列挙型は所有物を持つ変種ごとにタグを比べて、`Vec` / `String` は `field +0` の `heap.free` (Rust 版と同じ並び)。`parse.cur.new` の差と、`linear_ok` の食い違いの約 20 件はこれで消えた。
+- **所有物を持つ値の「移したかの印」と解放** (新規 `lower/drop.ksnl`。Rust 版 `kir_lower_coll.rs` の `Owned::Val` と `drop_value` の写し): 構造体・列挙型・`Option` / `Result` の局所 (`Vec` / `String` の局所は従来どおり枠) は、束縛の前に `frame.bytes 1` の枠を作り (`lower.drop.pre`)、束縛の後で `const.bool true` と `mem.store.bool` で印を立てる (`lower.drop.mark`)。値として読んで移したとき (`lower.expr.path` の非 Copy の読み・`self` で受ける呼び出し・非 Copy を束縛する腕) に印を落とす (`lower.drop.moved`)。出口 (本体の終わり・`return`・`?`・`break` / `continue`・ブロックの終わり) では、`mem.load.bool` → `br_if` → 解放 → 合流の形で、印が立っているときだけ値を解放する (`lower.drop.exit`)。解放 (`lower.drop.value`) は構造体なら欄を逆順に、`Option` / `Result` はタグで枝を分けて、列挙型は所有物を持つ変種ごとにタグを比べて、`Vec` / `String` は `field +0` の `heap.free` (Rust 版と同じ並び)。`parse.cur.new` の差と、`linear_ok` の食い違いの約 20 件はこれで消えた。 <!-- ksnl-keep -->
 - **枠の並び**: 入口の先頭には `frame.bytes` (`24` と `1`) を先に、`alloca` をその後に、どちらも作った順で集める (Rust 版の並び。`lower.func.body_text`)。ブロックの終わりは、所有する局所の解放を逆順に出してから、所有しないスロットの `scope.end` を逆順に出す (`lower.expr.end_locals`)。
 - **`match` の対象の所有** (Rust 版の `scrut_begin` / `scrut_arm`): 対象が呼び出し・`?` の結果 (一時の値) で所有物を持つとき、所有物を束縛しない腕の頭 (束縛の後) で値を丸ごと解放する (`lower.drop.arm_head`)。束縛する腕は束縛した変数が引き継ぎ、束縛を確かめる読み直し (`payload` / `field`) だけを出す。`Option` / `Result` の腕で所有物を束縛するときは、束縛を条件のブロックで先に行う (Rust 版と同じ)。腕の中で作った局所は、腕の終わりで解放して `scope.end` する (これまでは何もしなかった)。
 - **入れ子の腕** (`lower.opt.nested`): `Err(parse.err.Error.Syntax(a, b, c, d))` のように、`Option` / `Result` の中が列挙型の変種のパターンのとき、内側のタグを `icmp.eq.i32` で比べ、束ねる欄ごとに `field` と `const.bool true` と `and.bool` を重ねた条件にする。
@@ -1559,7 +1559,7 @@ python3 -I e2e_parse.py                                              # selfhost/
 
 ## 28. KIR への下ろしの段 (4i)
 
-2026-11-16。ブランチ `selfhost/lower-4i` (`selfhost/lower-4h` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/fs.ksn`、ほか `lower/expr` `drop` `vec` `cx` `std_calls` `opt` `func`)、`selfhost/lower/e2e_parse.py`、`selfhost/emit/src/` (`emit.ksn` `emit/inst` `emit/rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。
+2026-11-16。ブランチ `selfhost/lower-4i` (`selfhost/lower-4h` の先頭から)。触ったのは `selfhost/lower/src/` (新規 `lower/fs.ksnl`、ほか `lower/expr` `drop` `vec` `cx` `std_calls` `opt` `func`)、`selfhost/lower/e2e_parse.py`、`selfhost/emit/src/` (`emit.ksnl` `emit/inst` `emit/rt`)、この章だけ。`stage0/`・`examples/`・テストの期待値は変えていない。 <!-- ksnl-keep -->
 
 結論を先に: **`selfhost/parse` を変形なしで丸ごと下ろせて (155 関数すべて)、155 関数すべてが Rust 版 (`ksn kir`) と一致する形になった** (前の段は 154 / 154。残りの 1 本 `parse.read_file` は `with` と `std.fs.*`)。下ろした KIR をそのまま `emit` → clang でネイティブにして走らせ、Rust 版でビルドした同じ本と比べると、**examples・linear_ok・broken の 174 本のファイル名を引数に渡した 348 回 (`--kinds` の有無) と、存在しないファイル名を渡した 2 回の、350 回すべてで標準出力と終了コードが一致した** (前の段は `read_file` を消した写しで 348 / 348)。`linear_ok` の一致 363 / 下ろせた 403、`examples` の一致 57 / 下ろせた 65、端から端まで `linear_ok` 99 / 99 は変わらない (退行なし)。
 

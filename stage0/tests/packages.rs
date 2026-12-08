@@ -268,6 +268,49 @@ fn dependency_tests_dir_is_not_loaded() {
     assert_eq!(w.ksn(&["run"], &app).status.code(), Some(0));
 }
 
+// ------------------------------------------------------------ L10 旧拡張子 (E9049)
+
+const OLD_SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"t ok\")\nend t.main\n";
+
+#[test]
+fn stale_ksnl_is_e9049_and_fix_renames_it() { // ksnl-keep
+    let w = Work::new("l10_fix");
+    let root = w.path("t");
+    make_pkg(&root, "t", true, "", &[("src/t.ksnl", OLD_SRC)]); // ksnl-keep
+    let o = w.ksn(&["check"], &root);
+    assert!(code_in(&o, "E9049"), "{}", all(&o));
+    w.ksn(&["fix"], &root);
+    assert!(root.join("src/t.ksn").exists() && !root.join("src/t.ksnl").exists()); // ksnl-keep
+    let o = w.ksn(&["check"], &root);
+    assert!(!code_in(&o, "E9049"), "{}", all(&o));
+}
+
+#[test]
+fn fix_does_not_rename_when_ksn_twin_exists() {
+    let w = Work::new("l10_twin");
+    let root = w.path("t");
+    make_pkg(&root, "t", true, "", &[("src/t.ksnl", OLD_SRC), ("src/t.ksn", OLD_SRC)]); // ksnl-keep
+    w.ksn(&["fix"], &root);
+    assert!(root.join("src/t.ksnl").exists()); // ksnl-keep
+    assert!(code_in(&w.ksn(&["check"], &root), "E9049"));
+}
+
+#[test]
+fn dependency_ksnl_is_not_read_and_reports_e9049() { // ksnl-keep
+    let w = Work::new("l10_dep");
+    let lib = w.path("lib");
+    make_pkg(&lib, "pl", false, "", &[("src/pl.ksnl", "fn pl.one() -> u32 uses [] panics never pub\n    1u32\nend pl.one\n")]); // ksnl-keep
+    let app = w.path("app");
+    let main = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(pl.one(), 1u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
+    make_pkg(&app, "app", true, "pl = { path = \"../lib\" }\n", &[("src/app.ksn", main)]);
+    first::update(&|a: &[&str]| w.ksn(a, &app));
+    let o = w.ksn(&["check"], &app);
+    let out = all(&o);
+    assert!(out.contains("E9049") && out.contains("再公開"), "{}", out);
+    w.ksn(&["fix"], &app);
+    assert!(lib.join("src/pl.ksnl").exists(), "依存は改名しない"); // ksnl-keep
+}
+
 // ------------------------------------------------------------ 依存パッケージ
 
 fn git(dir: &Path, args: &[&str]) -> String {

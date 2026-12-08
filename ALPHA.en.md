@@ -140,7 +140,7 @@ Effects are written with the 22 leaves only (`io.fs.read`, `io.console.out`, `io
 A package with dependencies migrates in this order.
 
 1. **A dependency that uses unsafe or native code stops unless the root `kasane.toml` has a `[trusted]` row for it** (E5001 for the unsafe surface, E9063 when the surface changes, E9024 for `[native]`). `ksn fix` does not write this row. A person who has reviewed the dependency writes the line the message shows (`dep = { unsafe = { hash = "sha256:…" } }`, plus `link` if it has an `extern` and `native` if it has `[native]`).
-2. Run `ksn fix` in the package root. It renames the old extension `.ksnl` (E9049) to `.ksn` without changing the contents (a file whose module also has a `.ksn` is not renamed; delete one of them).
+2. Run `ksn fix` in the package root. It renames the old extension `.ksnl` (E9049) to `.ksn` without changing the contents (a file whose module also has a `.ksn` is not renamed; delete one of them). <!-- ksnl-keep -->
 3. A person writes `[allow]` (the bound of approval leaves per dependency or module; exceeding it is E9045 and `ksn lock --accept` does not pass it) and `[scope]` (the scopes of the six leaves that take one; an allowed leaf without a key is E9046) next to `[trusted]` in the root `kasane.toml`. A property leaf in `[allow]` is E9047 (`ksn fix` removes it). If the root writes no row of its own, it has no bound and no scope. `[scope.<dependency>]` is only reserved (`docs/en/known-limitations.md`).
 4. Run `ksn lock --upgrade` to move the lock to version 4 and the current premises (ksn version, stdlib hash, effect table) (E9048; it moves what is recorded and accepts nothing new). Then read `ksn lock --diff` and a person accepts with `ksn lock --accept <dependency>@<token>`.
 

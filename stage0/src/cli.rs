@@ -431,6 +431,15 @@ fn check_lock(pkg: &Package, deps: &[Package], rep: &mut Report) {
         let msg = if twin { format!("{}: 同じモジュールの `.ksn` もある。どちらかを消す (`ksn fix` は改名しない)", rel) } else { format!("{}: 拡張子が旧い `.ksnl`。`ksn fix` が `.ksn` に改名する (中身は変えない)", rel) }; // ksnl-keep
         rep.add("E9049", &msg, Some(&rel), 1, 1, true);
     }
+    // 依存の `.ksnl` は読まない。`.ksnl` だけの依存は空のパッケージになるので、再公開が要ることを案内する (E9049)。 // ksnl-keep
+    for d in deps {
+        let stale = crate::project::stale_ksnl(&d.root); // ksnl-keep
+        if let Some(f) = stale.first() {
+            let rel = f.strip_prefix(&pkg.root).unwrap_or(f).display().to_string();
+            let msg = format!("依存 `{}` に旧拡張子 `.ksnl` のファイルがある ({} 件。例 {})。依存の `.ksnl` は読まない。依存の作者が `.ksn` に直して再公開する (ksn fix は依存を直さない)", d.name, stale.len(), rel); // ksnl-keep
+            rep.add("E9049", &msg, Some(&rel), 1, 1, true);
+        }
+    }
     // L2: 根の `[allow]`・`[scope]` の意味 (E9047・E9046・E9012)。
     // L3: 上限を超えた依存と根のモジュール (E9045。`ksn lock --accept` では通らない)。
     for d in crate::allow_scope::check(pkg, deps).into_iter().chain(crate::allow_scope::bounds(pkg, deps, &old_lock(&pkg.root))) {

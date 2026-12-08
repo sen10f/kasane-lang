@@ -9,7 +9,7 @@
 """
 import re, subprocess, sys, os
 
-SKIP_PREFIX = ("CHANGELOG.md", "bench/結果.md", "docs/plan/", "docs/design/", "docs/decisions/",
+SKIP_PREFIX = ("CHANGELOG.md", "bench/結果.md", "docs/plan/", "docs/design/", "docs/decisions/", "docs/spec-provisional.md",
                "scripts/rename_ksnl_to_ksn.py", "docs/known-limitations-history")
 TOOL_PREFIX = ("stage0/src/", "stage0/test_support/", "scripts/", "tests/", "spec/tools/", "editors/", "tools/",
                "bench/", "perf/", ".gitattributes")
