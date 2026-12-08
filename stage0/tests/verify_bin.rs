@@ -66,6 +66,16 @@ fn embedded_note_and_attestation_verify() {
     assert_eq!(a["subject"][0]["digest"]["sha256"].as_str().map(str::len), Some(64));
     let o = verify(&t.0, &bin, &[]);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // 既定の証明書はバイナリの位置からさかのぼったパッケージの根のもの: パッケージの外で実行しても通る。
+    let o = verify(&std::env::temp_dir(), &bin, &[]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // パッケージの外に置いたバイナリは --cert が要る。
+    let out = std::env::temp_dir().join(format!("vb_outside_{}", std::process::id()));
+    fs::copy(&bin, &out).unwrap();
+    let o = verify(&t.0, &out, &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("--cert"), "{}", text(&o.stderr));
+    let _ = fs::remove_file(&out);
     // --rebuild は未実装と出して失敗する。
     let o = verify(&t.0, &bin, &["--rebuild"]);
     assert_eq!(o.status.code(), Some(1));

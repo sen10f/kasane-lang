@@ -121,7 +121,21 @@ pub fn cmd(args: &[String]) -> i32 {
         eprintln!("ksn: verify-bin --rebuild is not implemented yet (rebuilding and comparing byte for byte is not available; nothing was verified)");
         return 1;
     }
-    let cert_p = cert_p.as_deref().unwrap_or("kasane.cert");
+    // 既定の証明書は、バイナリの位置からさかのぼって最初に kasane.toml があるパッケージの根の kasane.cert (今いるディレクトリに依らない)。
+    let cert_p = match cert_p {
+        Some(p) => p,
+        None => {
+            let abs = std::fs::canonicalize(bin_p).unwrap_or_else(|_| PathBuf::from(bin_p));
+            match abs.ancestors().skip(1).find(|d| d.join("kasane.toml").is_file()) {
+                Some(d) => d.join("kasane.cert").to_string_lossy().into_owned(),
+                None => {
+                    eprintln!("ksn: E9069: verify-bin failed: no kasane.toml above {}; pass the certificate with --cert <kasane.cert>", bin_p);
+                    return 1;
+                }
+            }
+        }
+    };
+    let cert_p = cert_p.as_str();
     // 設計 3.4: 別の規則の集合の証明書は、照合の前に E9068 で止める (読めない・TOML でない証明書は verify が hash の不一致の E9069 で報告する)。
     if let Some(c) = std::fs::read_to_string(cert_p).ok().filter(|c| c.parse::<toml::Value>().is_ok()) {
         if let Err(e) = crate::cert::check_ruleset(&c) {
