@@ -9,7 +9,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065c
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:91bdad8bf201c900a821ea9bdaf8764b2527252a94faa5e4c0845d7b8fc53308"
+hash = "sha256:04a2ebda180e74c76fb46cf1833014681e7f28e7f07e6ee689d6f8656fabe17c"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -781,7 +781,7 @@ kir = "sha256:cfe7955cccf60a2b5a9e67b80102d1ddefca715b6c74973323f76693f1a23ed9"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:949e7646dea1a97927ad5a6449787bd98233c6ff471813ddc12a4628a8e59d8f"
+hash = "sha256:4a34117b2024b61d4ea744bf0d4f9636acd7d3c7b71d0bf1f6fdb6cea2c6d87a"
 deps = ["parse"]
 trusted = {}
 full_power = { fns = [], why = [] }

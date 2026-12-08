@@ -8,7 +8,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065c
 [[package]]
 name = "ui_layout"
 source = "path+../layout"
-hash = "sha256:eaa49cdb2eed63af0d5b26232d25446eac19a529b542f350a5f91e6247615369"
+hash = "sha256:ee2a25a5d145bb4fb8aa670114f63287960430a5fe38edb11e8c46b886d755ad"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
