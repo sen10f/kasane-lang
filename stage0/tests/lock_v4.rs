@@ -448,3 +448,31 @@ fn l5_widening_the_root_scope_is_gated_and_narrowing_is_not() {
     assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
     assert!(f.lock().contains("scope = { \"io.fs.read\" = [\"./data/in\"] }"), "{}", f.lock());
 }
+
+/// 回帰: L5 より前の記録 (full_power・effects・externs・unsafe_blocks の無い版 4) の path 依存のソースが記録の後に変わり、
+/// 根の `[scope]` も広がったとき、`--upgrade` は書かず (依存が変わった)、`--accept` も `--upgrade` を求めて拒まれて詰んだ。
+/// 今は `--diff` のトークンで `--accept` が通り、承認した依存の hash も今に進む。門 (トークン) は弱めない。
+#[test]
+fn pre_l5_record_with_changed_source_and_widened_scope_is_accepted_by_token() {
+    let f = setup("prel5", false);
+    let rec_keys = ["full_power", "effects", "externs", "unsafe_blocks"];
+    let stripped: String = f.lock().lines().filter(|l| !rec_keys.iter().any(|k| l.starts_with(&format!("{} = ", k)))).map(|l| format!("{}\n", l)).collect();
+    assert_ne!(stripped, f.lock(), "the fixture lock has no L5 record keys to strip");
+    f.set_lock(&stripped);
+    write(&f.pl().join("src/pl.ksn"), &format!("{}\n\nfn pl.two() -> u32 uses [] panics never\n    2u32\nend pl.two\n", PL.trim_end()));
+    let toml = fs::read_to_string(f.app().join("kasane.toml")).unwrap();
+    write(&f.app().join("kasane.toml"), &toml.replace("[dependencies]", "[scope]\n\"io.fs.read\" = [\"/usr/share/fonts\"]\n\n[dependencies]"));
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    let d = all(&f.ksn(&["lock", "--diff"]));
+    let tok = |name: &str| {
+        let at = d.find(&format!("ksn lock --accept {}@", name)).unwrap_or_else(|| panic!("no token for {}: {}", name, d)) + "ksn lock --accept ".len();
+        d[at..d[at..].find('`').map_or(d.len(), |e| at + e)].to_string()
+    };
+    // 名前だけは拒む (門は弱めない)。
+    assert_eq!(f.ksn(&["lock", "--accept", "pl", "app"]).status.code(), Some(2));
+    let o = f.ksn(&["lock", "--accept", &tok("pl"), &tok("app")]);
+    assert_eq!(o.status.code(), Some(0), "{}\n{}", all(&o), d);
+    assert!(!all(&o).contains("run `ksn lock --upgrade`"), "{}", all(&o));
+    let o = f.check();
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}

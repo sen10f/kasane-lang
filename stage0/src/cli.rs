@@ -4898,7 +4898,10 @@ fn write_lock(
             let ver = dp.manifest.get("package").and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
             lines.push(format!("version = {}", toml_str(ver)));
         }
-        let kept = only.filter(|o| *o != dp.name).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
+        // hash は既存を保つ (ソースの差はトークンに結ばれず、承認のついでに複製の改ざんを受け入れない。進めるのは `ksn update`)。
+        // 例外は L5 前の記録で `--accept` が通る経路 (`fill`) の path 依存だけ。update も E9048 で止まって詰むので、承認した依存の hash を今のものにする。
+        let advance = fill && dp.source.starts_with("path+") && accept.contains(&dp.name);
+        let kept = only.filter(|o| *o != dp.name && !advance).and_then(|_| old.get(&dp.name)).and_then(|e| e.get("hash")).and_then(|h| h.as_str()).map(String::from);
         let hash = match kept {
             Some(h) => h,
             None => try_package_hash(&dp.root)?,
@@ -5033,9 +5036,16 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         Err(e) => return fail(e),
     };
     // L1: 版 1〜3 のロックは `--upgrade` だけが書く (`--diff` は読むだけなので通す)。
+    // 版 4 の前提・記録の鍵の欠け (L5) は、依存が変わっていれば --upgrade が書けず、--upgrade を求めて詰むので、--accept も通す
+    // (トークンの門はそのまま。名指しでない依存は --upgrade と同じく、変わっていないものだけ記録を埋める)。
+    let stale_v4 = old_lock_top(&root, "version").and_then(|v| v.as_integer()) == Some(crate::project::LOCK_VERSION);
+    let mut fill = upgrade;
     if !upgrade && accept_flag {
         if let Some((code, msg)) = crate::project::lock_upgrade_error_at(&root) {
-            return fail(ProjectError { code, msg });
+            if !stale_v4 {
+                return fail(ProjectError { code, msg });
+            }
+            fill = true;
         }
     }
     let old = old_lock(&root);
@@ -5347,7 +5357,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
     // `hash` は既存の記録を保つ (署名の承認で、複製の改ざんを黙って受け入れない)。
     // `[trusted]` の書き換えを先に値で作り、lock の `trusted` の写しに同じ値を使う (L6)。ファイルは lock、kasane.toml の順に書く。
     let res = trusted_written(&root, &writes).and_then(|m| {
-        write_lock(&root, &deps, &old, Some("\u{0}"), &accept, m.as_ref().map_or(&pkg.manifest, |(v, _)| v), &terms, &recs, scope_write.as_ref(), upgrade)?;
+        write_lock(&root, &deps, &old, Some("\u{0}"), &accept, m.as_ref().map_or(&pkg.manifest, |(v, _)| v), &terms, &recs, scope_write.as_ref(), fill)?;
         match m {
             Some((v, raw)) => write_trusted_manifest(&root, &v, &raw),
             None => Ok(()),
