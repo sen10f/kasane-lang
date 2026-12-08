@@ -399,7 +399,7 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
                 }
             }
         }
-        TKind::Closure { params, captures, body, written } if captures.is_empty() && written.is_empty() && !params.is_empty() => {
+        TKind::Closure { params, captures, body, written } if captures.is_empty() && written.is_empty() => {
             let call = match &body.kind {
                 TKind::Block(ss) if ss.len() == 1 => match &ss[0] {
                     TStmt::Expr(x) => Some(x),
@@ -413,8 +413,16 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
                     let def = &p.defs[*d];
                     let TKind::Path(cp) = &callee.kind else { return };
                     let in_order = args.len() == params.len() && args.iter().zip(params.iter()).all(|(a, q)| path_is(a, &[q.name.as_str()]));
-                    let same_sig = def.params.len() == params.len() && def.params.iter().zip(params.iter()).all(|((_, pv), q)| crate::types::from_v(pv, &Default::default()).show() == q.ty.show());
-                    if def.kw == "fn" && def.generics.is_empty() && !def.is_method() && in_order && same_sig && !params.iter().any(|q| cp.first() == Some(&q.name)) && cp.join(".") == def.name {
+                    let words = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '_').map(str::to_string).collect::<Vec<_>>();
+                    let gnames: Vec<&str> = def.generics.iter().filter(|(k, _, _)| k == "type").map(|(_, g, _)| g.as_str()).collect();
+                    let same_sig = def.params.len() == params.len()
+                        && def.params.iter().zip(params.iter()).all(|((_, pv), q)| {
+                            let dt = crate::types::from_v(pv, &Default::default()).show();
+                            dt == q.ty.show() || words(&dt).iter().any(|w| gnames.contains(&w.as_str()))
+                        });
+                    // 総称は、型引数がすべて引数の型から決まるときだけ (戻り値だけに現れる型引数は関数値にすると決まらない)。
+                    let generic_ok = def.generics.iter().all(|g| g.0 == "type" || g.0 == "life") && gnames.iter().all(|g| def.params.iter().any(|(_, pv)| words(&crate::types::from_v(pv, &Default::default()).show()).iter().any(|w| w == g)));
+                    if def.kw == "fn" && generic_ok && !def.is_method() && in_order && same_sig && !params.iter().any(|q| cp.first() == Some(&q.name)) && cp.join(".") == def.name {
                         found.push((e.line, 0, "E2073", format!("this closure only calls `{}` with its own parameters: write the function `{}` itself", def.name, def.name)));
                     }
                 }

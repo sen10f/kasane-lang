@@ -946,7 +946,7 @@ fn oneway_negated_float_comparison_is_kept() {
 
 #[test]
 fn oneway_turbofish_decided_by_arguments_is_removed() {
-    let src = "fn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.a(n: u32) -> u32 uses [] panics never\n    t.id::<u32>(n)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32) -> u32 capture [] {\n        t.id(p)\n    }\n    f(x)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n\nfn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n";
     oneway_round_trip("oneway_turbofish", src, "E2067", "t.id(n)");
 }
 
@@ -955,7 +955,7 @@ fn oneway_turbofish_nested_on_one_line_is_removed() {
     // 同一行にネストした 2 つの `::<` がある。内側のみ引数で型が決まり、
     // 外側は受け手の型から決まるので対象外。列指定で内側の `::<` だけを外す。
     // 列不明のフォールバックは `::<` が複数ある行を直さない。
-    let src = "fn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.main() -> () uses [] panics never\n    let x = t.id::<u32>(t.id::<u32>(1u32))\n    core.mem.drop(x)\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32) -> u32 capture [] {\n        t.id(p)\n    }\n    f(x)\nend t.a\n\nfn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_turbofish_nested", src, "E2067", "t.id::<u32>(t.id(1u32))");
 }
 
@@ -1055,6 +1055,18 @@ fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
 fn oneway_unmutated_let_mut_becomes_let() {
     let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = x\n    w = w.wrapping_add(1u32)\n    z.wrapping_add(w)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_let_mut", src, "E2072", "let z = x\n    let mut w = x");
+}
+
+#[test]
+fn oneway_zero_arg_closure_becomes_the_function_value() {
+    let src = "fn t.one() -> u32 uses [] panics never\n    1u32\nend t.one\n\nfn t.a() -> u32 uses [] panics never\n    let f = fn() -> u32 capture [] {\n        t.one()\n    }\n    f()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_closure0", src, "E2073", "let f = t.one\n");
+}
+
+#[test]
+fn oneway_closure_over_generic_fn_becomes_the_function_value() {
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32) -> u32 capture [] {\n        t.id(p)\n    }\n    f(x)\nend t.a\n\nfn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_closure_gen", src, "E2073", "let f = t.id\n");
 }
 
 #[test]
