@@ -2,6 +2,7 @@
 //!
 //! - 引数が `&str` のクロージャの本体で `a.len()` (引数に種類を結び付ける)。
 //! - `panics never` の関数が使う定数 `&(3i32 + 4i32)` (両辺が整数リテラルで溢れない算術)。
+//! - 所有物を持つ `Option` の `map` / `unwrap_or` (局所を移し、使わない側を 1 回だけ解放する。Drop の出力の回数で見る)。
 //! - `self: &S<T>` を持つ総称関数を経路 `t.expose(&s, fn ..)` で呼び、クロージャごとに単相化する。
 
 #[allow(dead_code, unused_imports)]
@@ -39,6 +40,12 @@ fn const_literal_arith_in_panics_never() {
 #[test]
 fn method_like_generic_with_closure() {
     three_way("s5d3_expose", EXPOSE, "7\n");
+}
+
+#[test]
+fn owned_option_map_and_unwrap_or() {
+    let src = include_str!("data/check_ok/d3_fix_rows_ok.ksn");
+    three_way("s5d3_fix_rows", src, "uwor some 3\nuwor none 1\nmap some 4\nmap none\n");
 }
 
 const STR_PARAM: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may

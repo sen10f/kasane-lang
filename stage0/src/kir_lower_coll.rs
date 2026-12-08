@@ -4182,8 +4182,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         }
     }
     for (((n, v), t), st_) in names.iter().zip(pv[nc..].iter()).zip(ats.iter()).zip(args.iter()) {
-        child.bind_let(n, *v, *t);
-        bind_param_kind(&mut child, n, st_);
+        bind_param(&mut child, n, *v, *t, st_);
         if matches!(st_, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
             if let Some(sl) = child.lookup(n) {
                 child.coll.fnptr_tys.insert(sl, st_.clone());

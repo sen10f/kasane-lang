@@ -228,3 +228,13 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
         }
     }
 }
+
+/// 所有物を持つ `Option` の `map` / `unwrap_or` (局所を移す・使わない側を 1 回だけ破棄する)。VM が木走査へ退避せず、ネイティブ (ASan の漏れ検査つき) と同じ。
+#[test]
+fn user_drop_owned_option_map_and_unwrap_or() {
+    all_engines("option_map_unwrap_or");
+    let t = tmp("user_drop_opt_vm", &source("option_map_unwrap_or"));
+    let vm = run(&["run", "--engine=vm"], &t.0);
+    assert!(!text(&vm.stderr).contains("vm engine skipped"), "{}", text(&vm.stderr));
+    assert_eq!(text(&vm.stdout), "ok\n");
+}

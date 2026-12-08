@@ -1888,7 +1888,7 @@ impl<'a> Lw<'a> {
         if matches!(callee_name.as_str(), "core.option.Option.map" | "core.option.Option.and_then") && args.len() == 2 {
             let Some(recv) = self.expr(&args[0])? else { return Ok(None) };
             if matches!(self.vty(recv), Ty::Opt(_)) {
-                return self.opt_map(e, recv, callee_name.ends_with("and_then"), &args[1..]);
+                return self.opt_map(e, recv, callee_name.ends_with("and_then"), &args[1..], false);
             }
         }
         if matches!(callee_name.as_str(), "core.option.Option.unwrap_or" | "core.result.Result.unwrap_or") && args.len() == 2 {

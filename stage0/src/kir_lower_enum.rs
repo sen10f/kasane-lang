@@ -220,6 +220,12 @@ impl<'a> Lw<'a> {
                 let local = super::coll::val_slot_of(self, s);
                 let args = items(&f[1]).to_vec();
                 if matches!(self.vty(recv), Ty::Opt(_) | Ty::Res(..)) {
+                    // 所有物を持つ値の `unwrap_or` は局所を移す (ペイロードは結果へ、捨てる側の既定値を解放する)。
+                    if segs[1] == "unwrap_or" && local && super::coll::owns(self, self.vty(recv)) {
+                        let r = super::coll::path_read(self, s);
+                        self.own_emit(&segs[0], s, crate::kir::OwnKind::Consume);
+                        return Some(self.optres_on(e, r, false, &segs[1], &args));
+                    }
                     return Some(self.optres_on(e, recv, local, &segs[1], &args));
                 }
             }
@@ -239,7 +245,16 @@ impl<'a> Lw<'a> {
                 let recv = super::coll::path_peek(self, s);
                 if matches!(self.vty(recv), Ty::Opt(_)) {
                     let args = items(&f[1]).to_vec();
-                    return Some(self.opt_map(e, recv, segs[1] == "and_then", &args));
+                    // 所有物を持つ `Option` の局所は移す (ペイロードは関数が所有する。`Res` の map と同じ読みと消費)。
+                    let consumed = super::coll::owns(self, self.vty(recv));
+                    let recv = if consumed {
+                        let r = super::coll::path_read(self, s);
+                        self.own_emit(&segs[0], s, crate::kir::OwnKind::Consume);
+                        r
+                    } else {
+                        recv
+                    };
+                    return Some(self.opt_map(e, recv, segs[1] == "and_then", &args, consumed));
                 }
                 if matches!(self.vty(recv), Ty::Res(..)) {
                     let recv = if super::coll::owns(self, self.vty(recv)) {
@@ -405,6 +420,13 @@ impl<'a> Lw<'a> {
         let args = items(&f[2]).to_vec();
         let Some(recv) = self.expr_peek(&f[0])? else { return Ok(None) };
         let local = super::coll::val_slot(self, &f[0]).is_some();
+        if m == "unwrap_or" && local && super::coll::owns(self, self.vty(recv)) {
+            if let (Some(s), Some(n)) = (super::coll::local_slot(self, &f[0]), super::path1(&f[0])) {
+                let r = super::coll::path_read(self, s);
+                self.own_emit(&n, s, crate::kir::OwnKind::Consume);
+                return self.optres_on(e, r, false, m, &args);
+            }
+        }
         self.optres_on(e, recv, local, m, &args)
     }
 
@@ -423,11 +445,12 @@ impl<'a> Lw<'a> {
         };
         let is_opt = matches!(rt, Ty::Opt(_));
         if super::coll::owns(self, rt) {
-            if m == "unwrap_or" {
+            // Result は Err の欄を捨てる解放が要るので Option だけ。
+            if m == "unwrap_or" && (local || !is_opt) {
                 return self.err(line, "所有物を持つ Option / Result の unwrap_or は段階 1 の対象外 (捨てる側の解放が要る)");
             }
-            // 一時の値は、タグを読んだ後で解放する (局所変数は移さず、スコープの終わりに解放する)。
-            if !local {
+            // 一時の値は、タグを読んだ後で解放する (局所変数は移さず、スコープの終わりに解放する)。`unwrap_or` は値が結果へ移る (呼び側が消費済み)。
+            if !local && m != "unwrap_or" {
                 super::coll::drop_value(self, recv, rt);
             }
         }
@@ -458,6 +481,10 @@ impl<'a> Lw<'a> {
         self.branch(good, (yes, vec![]), (no, vec![]));
         self.cur = Some(yes);
         let pv = self.emit(pay_ty, Op::Payload(recv));
+        // 所有物: 値を持つ枝では使わない既定値を、持たない枝では (空の) 値の側を解放しない (ペイロードは無い)。
+        if super::coll::owns(self, rt) {
+            super::coll::drop_value(self, d, pay_ty);
+        }
         self.goto(join, vec![pv]);
         self.cur = Some(no);
         self.goto(join, vec![d]);
@@ -467,7 +494,7 @@ impl<'a> Lw<'a> {
 
     /// `o.map(f)` / `o.and_then(f)` (`o` は所有物を持たない `Option`、`f` は捕獲のないクロージャか関数の項目)。
     /// `Some(x)` は `Some(f(x))` (`and_then` は `f(x)` そのもの)、`None` は `None`。
-    pub(super) fn opt_map(&mut self, e: &V, recv: VId, and_then: bool, args: &[V]) -> LR<Option<VId>> {
+    pub(super) fn opt_map(&mut self, e: &V, recv: VId, and_then: bool, args: &[V], consumed: bool) -> LR<Option<VId>> {
         let line = nline(e);
         let name = if and_then { "and_then" } else { "map" };
         if args.len() != 1 {
@@ -477,7 +504,7 @@ impl<'a> Lw<'a> {
         let (Ty::Opt(p0), Ty::Opt(p1)) = (self.vty(recv), rt) else {
             return self.err(line, format!("{} の受け手と結果が Option でない", name));
         };
-        if super::coll::owns(self, self.vty(recv)) || super::coll::owns(self, rt) {
+        if super::coll::owns(self, rt) || (!consumed && super::coll::owns(self, self.vty(recv))) {
             return self.err(line, format!("所有物を持つ Option の {} は段階 1 の対象外", name));
         }
         let (key, fargs, fret) = super::coll::callable(self, &args[0])?;
