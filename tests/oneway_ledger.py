@@ -24,8 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, 'tests', 'oneway_ledger.json')
 NL = '\n'
 
-# 誤りの見本 (受理されない入力) は数えない。
-REJECT_DIRS = ('stage0/tests/data/unsound/', 'stage0/tests/data/reject', 'stage0/tests/data/bad', 'docs/borrow_rules/')
+# 誤りの見本 (受理されない入力) は数えない。適合試験のうち unwrap の panic の文面そのものを確かめる入力 (spec/conformance/P6/unwrap_err*) も、
+# unwrap が題材なので書き方の揺れとして数えない。
+REJECT_DIRS = ('stage0/tests/data/unsound/', 'stage0/tests/data/reject', 'stage0/tests/data/bad', 'docs/borrow_rules/', 'spec/conformance/P6/unwrap_err')
 GROUPS = [('stdlib', 'spec/stdlib/'), ('bench', 'bench/'), ('apps', 'apps/'), ('ui', 'ui/'), ('selfhost', 'selfhost/'),
           ('examples', 'examples/'), ('spec', 'spec/'), ('tests-ok', 'stage0/tests/data/linear_ok/'),
           ('tests-other', 'stage0/tests/'), ('other', '')]
