@@ -191,7 +191,7 @@ def pkgs_linear_ok(tmp):
     for name in sorted(os.listdir(d)):
         if not name.endswith(".ksn"):
             continue
-        p = os.path.join(tmp, name[:-5])
+        p = os.path.join(tmp, name[:-4])
         os.makedirs(os.path.join(p, "src"), exist_ok=True)
         with open(os.path.join(p, "kasane.toml"), "w") as f:
             f.write(TOML)

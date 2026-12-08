@@ -185,7 +185,7 @@ def jobs(work, only):
                 name = f'{sub}/{f}'
                 if not f.endswith('.ksn') or (only and only not in name):
                     continue
-                d = os.path.join(work, mode, sub, f[:-5])
+                d = os.path.join(work, mode, sub, f[:-4])
                 src = open(os.path.join(src_dir, f), encoding='utf-8', newline='').read()
                 pkg_dir(d, src, 't.ksn')
                 pkg_dir(d + '_orig', src, 't.ksn')

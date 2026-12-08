@@ -72,7 +72,7 @@ def jobs(work):
     lin = os.path.join(ROOT, 'stage0', 'tests', 'data', 'linear_ok')
     for f in sorted(os.listdir(lin)):
         if f.endswith('.ksn'):
-            d = os.path.join(work, 'linear_ok', f[:-5])
+            d = os.path.join(work, 'linear_ok', f[:-4])
             pkg(d, LIN_TOML, open(os.path.join(lin, f), encoding='utf-8').read(), 't.ksn')
             js.append(('linear_ok', d))
     return js

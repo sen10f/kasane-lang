@@ -35,13 +35,13 @@ def collect(work, groups, gen_n, seed, limit):
     jobs = []
     if 'linear_ok' in groups:
         for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/linear_ok/*.ksn'))):
-            d = os.path.join(work, 'linear_ok', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('linear_ok/' + os.path.basename(p), d))
+            d = os.path.join(work, 'linear_ok', os.path.basename(p)[:-4]); wrap_single(p, d); jobs.append(('linear_ok/' + os.path.basename(p), d))
     if 'check_ok' in groups:
         for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/check_ok/*.ksn'))):
-            d = os.path.join(work, 'check_ok', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('check_ok/' + os.path.basename(p), d))
+            d = os.path.join(work, 'check_ok', os.path.basename(p)[:-4]); wrap_single(p, d); jobs.append(('check_ok/' + os.path.basename(p), d))
     if 'llvm_attrs' in groups:
         for p in sorted(glob.glob(os.path.join(ROOT, 'stage0/tests/data/llvm_attrs/*.ksn'))):
-            d = os.path.join(work, 'llvm_attrs', os.path.basename(p)[:-5]); wrap_single(p, d); jobs.append(('llvm_attrs/' + os.path.basename(p), d))
+            d = os.path.join(work, 'llvm_attrs', os.path.basename(p)[:-4]); wrap_single(p, d); jobs.append(('llvm_attrs/' + os.path.basename(p), d))
     for g in ('examples', 'perf'):
         if g in groups:
             if g == 'examples' and os.path.isdir(os.path.join(ROOT, 'ui')) and not os.path.isdir(os.path.join(work, 'ui')):

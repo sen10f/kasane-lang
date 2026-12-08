@@ -111,17 +111,17 @@ def cases(group):
         base = os.path.join(data, "linear_ok")
         for n in sorted(os.listdir(base)):
             if n.endswith(".ksn"):
-                out.append(("linear_ok/" + n, single(tmp, "lo_" + n[:-5], read_text(os.path.join(base, n))), True))
+                out.append(("linear_ok/" + n, single(tmp, "lo_" + n[:-4], read_text(os.path.join(base, n))), True))
     if group in ("diag", "all"):
         base = os.path.join(data, "diag")
         for n in sorted(os.listdir(base)):
             if n.startswith("E30") and n.endswith(".ksn"):
-                out.append(("diag/" + n, single(tmp, "dg_" + n[:-5], read_text(os.path.join(base, n))), False))
+                out.append(("diag/" + n, single(tmp, "dg_" + n[:-4], read_text(os.path.join(base, n))), False))
     if group in ("unsound", "all"):
         base = os.path.join(data, "unsound")
         for n in sorted(os.listdir(base)):
             if n.endswith(".ksn"):
-                out.append(("unsound/" + n, single(tmp, "us_" + n[:-5], read_text(os.path.join(base, n))), False))
+                out.append(("unsound/" + n, single(tmp, "us_" + n[:-4], read_text(os.path.join(base, n))), False))
     return out, tmp
 
 

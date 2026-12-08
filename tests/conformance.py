@@ -47,7 +47,7 @@ def compare(engine, got, exp):
 
 def job(src):
     name = os.path.relpath(src, os.path.join(ROOT, 'spec/conformance'))
-    exp = tomllib.load(open(src[:-5] + '.expect.toml', 'rb'))
+    exp = tomllib.load(open(src[:-4] + '.expect.toml', 'rb'))
     if set(exp) - KEYS:
         return name, [f'.expect.toml に知らない欄: {sorted(set(exp) - KEYS)}']
     d = tempfile.mkdtemp(prefix='ksn_conf_')
@@ -71,7 +71,7 @@ def job(src):
 only = set(filter(None, a.only.split(',')))
 srcs = sorted(s for s in glob.glob(os.path.join(ROOT, 'spec/conformance/*/*.ksn'))
               if not only or os.path.basename(os.path.dirname(s)) in only)
-missing = [s for s in srcs if not os.path.exists(s[:-5] + '.expect.toml')]
+missing = [s for s in srcs if not os.path.exists(s[:-4] + '.expect.toml')]
 if not srcs:
     sys.exit('照らす入力が 0 件 (--only の誤り?)')
 if missing:

@@ -27,7 +27,7 @@ def one(item):
 items = []
 for sub in ("unsound", "linear_ok", "diag"):
     for f in sorted(glob.glob(f"{ROOT}/stage0/tests/data/{sub}/*.ksn")):
-        d = os.path.join(tmp, "p", sub + "_" + os.path.basename(f)[:-5])
+        d = os.path.join(tmp, "p", sub + "_" + os.path.basename(f)[:-4])
         os.makedirs(d + "/src")
         open(d + "/kasane.toml", "w").write(TOML)
         open(d + "/kasane.lock", "w").write("version = 1\n")
