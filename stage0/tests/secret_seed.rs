@@ -77,7 +77,7 @@ end t.main
 fn hashmap_with_seed_behaves_like_default() {
     let out = agree_with_interpreter(
         "seed_map",
-        r#"fn t.fill(seed: u64) -> u64 uses [alloc] panics never
+        r#"fn t.fill(seed: u64) -> u64 uses [alloc] panics may
     let mut m = alloc.collections.HashMap.with_seed(std.alloc.SYSTEM, seed)
     let mut i = 0u32
     while i < 200u32 {

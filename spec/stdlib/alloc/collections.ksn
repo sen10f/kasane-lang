@@ -999,9 +999,7 @@ fn alloc.collections.HashSetIter.next[T](self: &mut alloc.collections.HashSetIte
 end alloc.collections.HashSetIter.next
 
 fn alloc.collections.hash_key[K: core.hash.Hash](key: &K, seed: u64) -> usize uses [] panics never
-    let mut state = core.hash.Fnv64 {
-        state: 14_695_981_039_346_656_037u64 ^ seed
-    }
+    let mut state = core.hash.Fnv64.with_seed(seed)
     key.hash(&mut state)
     match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
         Ok(lo) => usize.from_u32(lo)
@@ -1010,9 +1008,7 @@ fn alloc.collections.hash_key[K: core.hash.Hash](key: &K, seed: u64) -> usize us
 end alloc.collections.hash_key
 
 fn alloc.collections.hash_str(key: &str, seed: u64) -> usize uses [] panics never
-    let mut state = core.hash.Fnv64 {
-        state: 14_695_981_039_346_656_037u64 ^ seed
-    }
+    let mut state = core.hash.Fnv64.with_seed(seed)
     key.hash(&mut state)
     match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
         Ok(lo) => usize.from_u32(lo)

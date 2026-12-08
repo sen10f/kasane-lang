@@ -18,6 +18,12 @@ fn core.hash.Fnv64.new() -> core.hash.Fnv64 const uses [] panics never pub
     }
 end core.hash.Fnv64.new
 
+fn core.hash.Fnv64.with_seed(seed: u64) -> core.hash.Fnv64 const uses [] panics never pub
+    core.hash.Fnv64 {
+        state: 14_695_981_039_346_656_037u64 ^ seed
+    }
+end core.hash.Fnv64.with_seed
+
 fn core.hash.Fnv64.write_bytes(self: &mut core.hash.Fnv64, bytes: &[u8]) -> () uses [] panics never impls core.hash.Hasher
     let mut i = 0usize
     while i < bytes.len() {
