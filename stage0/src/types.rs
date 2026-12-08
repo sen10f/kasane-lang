@@ -3208,6 +3208,7 @@ impl<'a> TypeCk<'a> {
         for (i, _) in &fit {
             let d = &self.p.defs[*i];
             self.note_static_args(d, 1, args, &arg_stat, line);
+            self.note_closure_generic_escape(d, 1, args, line);
         }
         let with_self: Vec<Ty> = std::iter::once(recv.clone()).chain(args.iter().cloned()).collect();
         let effs: Vec<(String, Vec<String>, Option<String>, Vec<String>, Option<String>)> = fit
@@ -5625,6 +5626,7 @@ impl<'a> TypeCk<'a> {
         let arg_ids = std::mem::take(&mut self.side.arg_ids);
         let d = &self.p.defs[i];
         self.note_static_args(d, 0, argt, &arg_stat, line);
+        self.note_closure_generic_escape(d, 0, argt, line);
         // 5.5: spawn に渡したクロージャの取り込みは `Send` でなければならない (推論の終わりに見る)。
         if d.name == "std.thread.spawn" || d.name == "std.thread.spawn_deep" {
             if let Some(Ty::Closure { id: Some(node), .. }) = argt.get(1).map(|a| self.resolve(a)) {
@@ -6159,6 +6161,29 @@ impl<'a> TypeCk<'a> {
             } else if mentions_param(&from_v(&p.1, &gn), &bounded) {
                 self.static_checks.push((a.clone(), origin, line, format!("the argument `{}` of `{}` (a `'static` bound)", p.0, d.name)));
             }
+        }
+    }
+
+    /// 参照を取り込む閉包 (`capture [&x]` / `[&mut x]`) は二級の値 (4.1、E3060): 総称の型引数 `T` に束縛されて戻り値へ出る
+    /// (`t.pair(f)` が `(T, T)` を返す) 形を拒む。引数に渡してその場で呼ぶ形 (戻り値に `T` が出ない) は通る。
+    fn note_closure_generic_escape(&mut self, d: &Def, off: usize, argt: &[Ty], line: usize) {
+        let gn = d.gnames();
+        let (sig_ps, sig_ret) = Self::sig_elided(d, &gn);
+        for (k, a) in argt.iter().enumerate() {
+            let Some(p) = sig_ps.get(k + off) else { break };
+            let escapes = gn.iter().any(|g| mentions_param(p, &HashSet::from([g.clone()])) && mentions_param(&sig_ret, &HashSet::from([g.clone()])));
+            if escapes && self.closure_holds_ref(a) {
+                self.diag("E3060", format!("a closure that captures a reference (`capture [&x]`) flows through the type parameter of `{}` out of the call (references are second-class values); capture by `move` or pass it only for an immediate call", d.name), line);
+            }
+        }
+    }
+
+    /// 型 (タプルは中も) が、参照を取り込む閉包か。
+    fn closure_holds_ref(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Closure { id: Some(node), .. } => self.closure_caps.get(&node).map_or(false, |c| c.iter().any(|(k, _, _)| k == "&" || k == "&mut")),
+            Ty::Tuple(xs) => xs.iter().any(|x| self.closure_holds_ref(x)),
+            _ => false,
         }
     }
 

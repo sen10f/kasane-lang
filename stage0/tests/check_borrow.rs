@@ -724,6 +724,7 @@ fn closure_capturing_a_reference_cannot_be_stored_or_returned() {
         ("clos_ret_param", format!("{}fn t.mk(x: &u32) -> fn() -> u32 uses [] panics never uses [] panics never\n    fn() -> u32 capture [&x] {{\n        *x\n    }}\nend t.mk\n", main)),
         ("clos_ret_return_kw", format!("{}fn t.mk(x: &u32) -> fn() -> u32 uses [] panics never uses [] panics never\n    return fn() -> u32 capture [&x] {{\n        *x\n    }}\nend t.mk\n", main)),
         ("clos_in_field", "type t.H\n    f: fn() -> u32 uses [] panics never\nend t.H\n\nfn t.main() -> () uses [] panics never\n    let n = 3u32\n    let h = t.H {\n        f: fn() -> u32 capture [&n] {\n            *n\n        }\n    }\n    core.mem.drop((h.f)())\nend t.main\n".to_string()),
+        ("clos_generic_pair", "fn t.main() -> () uses [] panics never\n    let n = 3u32\n    let f = fn() -> u32 capture [&n] {\n        *n\n    }\n    let (g, h) = t.pair(f)\n    core.mem.drop(g() == h())\nend t.main\n\nfn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n".to_string()),
     ];
     for (name, src) in &cases {
         let t = Tmp::new(name, src);
