@@ -2,6 +2,7 @@ version = 4
 ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
 
 [[package]]
 name = "kvlib"
@@ -13,15 +14,19 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = [], verified = [] }
 externs = []
 unsafe_blocks = []
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "kvlib.lookup.count"
 sig = "fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:3adf918e1f0ecdaae5e9d1f615f3d593a639da81895e264604900bc6336b6a80"
 [[package.api]]
 fqn = "kvlib.lookup.find"
 sig = "fn kvlib.lookup.find['a](text: &'a str, key: &str) -> Option<&'a str> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:d1b7770230d52d900dad3113e46e554e1470a2f74b61abe4b882b4f8add2ad20"
 [[package.api]]
 fqn = "kvlib.parse.split_line"
 sig = "fn kvlib.parse.split_line(line: &str) -> Option<(&str, &str)> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:ac1d7a254ee1e72677317103997b45145249dd071fe91be23ac913d94dc89b87"

@@ -247,8 +247,21 @@ fn lock_v4_carries_the_stage3_keys_and_the_certificate_reports_the_lock_check() 
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     let o = ksn(&["fmt", "--check"]);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let stripped: String = lock.lines().filter(|l| !l.starts_with("ruleset = ") && !l.starts_with("panic_points = ") && !l.starts_with("props = ") && !l.starts_with("kir = ")).map(|l| format!("{}\n", l)).collect();
+    // `ruleset` が無い lock (依存あり) も E9048 で止まり、省かれた段 3 のキー (panic_points・props・kir) は受ける。
+    let no_ruleset: String = lock.lines().filter(|l| !l.starts_with("ruleset = ")).map(|l| format!("{}\n", l)).collect();
+    fs::write(app.join("kasane.lock"), &no_ruleset).unwrap();
+    let o = ksn(&["check"]);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(all.contains("E9048") && all.contains("ruleset missing"), "{}", all);
+    let stripped: String = lock.lines().filter(|l| !l.starts_with("panic_points = ") && !l.starts_with("props = ") && !l.starts_with("kir = ")).map(|l| format!("{}\n", l)).collect();
     fs::write(app.join("kasane.lock"), &stripped).unwrap();
+    let o = ksn(&["check"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // `ksn lock --upgrade` は ruleset と段 3 のキーを埋め直し、承認は要らない。
+    fs::write(app.join("kasane.lock"), &no_ruleset).unwrap();
+    let o = ksn(&["lock", "--upgrade"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(fs::read_to_string(app.join("kasane.lock")).unwrap(), lock, "upgrade restores ruleset and stage 3 keys");
     let o = ksn(&["check"]);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     // 別の ruleset の lock は E9048 で止まり、`ksn lock --upgrade` に案内する。

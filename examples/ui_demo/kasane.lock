@@ -3,6 +3,7 @@ ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
 
 [[package]]
 name = "ui"
@@ -14,6 +15,8 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = ["io", "io.clipboard", "io.fs"], verified = ["alloc", "io.clipboard.read", "io.clipboard.write", "io.display", "io.fs.read", "io.fs.write"] }
 externs = []
 unsafe_blocks = []
+panic_points = { "ui.render.render_checksum" = 2, "ui.text.measure" = 1 }
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "ui.platform.EV_IME_COMMIT"
 sig = "const ui.platform.EV_IME_COMMIT: i32 = 12i32 pub"
@@ -72,6 +75,7 @@ end ui.platform.Window"""
 fqn = "ui.platform.blank_event"
 sig = "fn ui.platform.blank_event() -> std.display.Event uses [] panics never pub"
 term = "total"
+kir = "sha256:c49ba3e1e35e524a914b3aee473a17091d9bcd26171302aed2a4bf42cfc2f9da"
 [[package.api]]
 fqn = "ui.platform.clipboard_get"
 sig = "fn ui.platform.clipboard_get(win: &ui.platform.Window) -> std.vec.Vec<u8> uses [alloc, io.clipboard.read] panics may pub"
@@ -88,6 +92,7 @@ term = "may_diverge"
 fqn = "ui.platform.modifiers_from"
 sig = "fn ui.platform.modifiers_from(mods: i32) -> ui.event.Modifiers uses [] panics never pub"
 term = "total"
+kir = "sha256:2bbd9c8b88aa4d8327e3765e7b7df1466eaff98a0967998fc2ea3c5e6ca72811"
 [[package.api]]
 fqn = "ui.platform.poll_events"
 sig = "fn ui.platform.poll_events(win: &ui.platform.Window) -> std.vec.Vec<ui.event.Event> uses [alloc, io.display] panics may pub"
@@ -104,18 +109,22 @@ term = "may_diverge"
 fqn = "ui.platform.text_of"
 sig = "fn ui.platform.text_of(pool: &[u8], off: u32, len: u32) -> std.vec.Vec<u8> uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:183520b6245e52d3f02f1cb50d1d1acf3b6a6f774f2c57c40847a63286b662b9"
 [[package.api]]
 fqn = "ui.platform.translate_event"
 sig = "fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui.event.Event> uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:8c82a72d0f0dfd56d9d77c922a0de18281b890a781679140a2510e52ef765832"
 [[package.api]]
 fqn = "ui.platform.window_close"
 sig = "fn ui.platform.window_close(self: ui.platform.Window) -> () uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:ac60d2f87ffedcd74e3465559036d7fe0b03289c1d15ce0e99c82f5dfc2a441e"
 [[package.api]]
 fqn = "ui.platform.window_create"
 sig = "fn ui.platform.window_create(title: &str, w: i32, h: i32) -> ui.platform.Window uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:ba3e6ce04c046cc68c1c32976c943a04acd1e500c4e2381fda2d8680d5796433"
 [[package.api]]
 fqn = "ui.platform.window_display_scale"
 sig = "fn ui.platform.window_display_scale(win: &ui.platform.Window) -> f32 uses [io.display] panics never pub"
@@ -124,6 +133,7 @@ term = "may_diverge"
 fqn = "ui.platform.window_is_null"
 sig = "fn ui.platform.window_is_null(win: &ui.platform.Window) -> bool uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:cf9cbf39fe76bba63813b14e29d23228bc1771d97a90b5f354baaadc7bc69fb0"
 [[package.api]]
 fqn = "ui.platform_test.Target"
 sig = """
@@ -134,6 +144,7 @@ end ui.platform_test.Target"""
 fqn = "ui.platform_test.zero_ev"
 sig = "fn ui.platform_test.zero_ev() -> std.display.Event uses [] panics never pub"
 term = "total"
+kir = "sha256:5a6bcff364291b582490c2ddfbef1a7cbb532c2539c40a43be7e1e090b5d2378"
 [[package.api]]
 fqn = "ui.render.Clip"
 sig = """
@@ -170,34 +181,42 @@ end ui.render.GpuCtx"""
 fqn = "ui.render.GpuCtx.begin"
 sig = "fn ui.render.GpuCtx.begin(self: &mut ui.render.GpuCtx, r: f32, g: f32, b: f32, a: f32) -> i32 uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:704b242fa4f6b16cc365933ac33bc94e417ade297a9abe04a3ad5b47da466a8a"
 [[package.api]]
 fqn = "ui.render.GpuCtx.close"
 sig = "fn ui.render.GpuCtx.close(self: ui.render.GpuCtx) -> () uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:6f213fcbc7b1656eba9e8161c0a7219c4ecd1534c38abda8d6cb437d22894f39"
 [[package.api]]
 fqn = "ui.render.GpuCtx.create"
 sig = "fn ui.render.GpuCtx.create(w: i32, h: i32) -> Result<ui.render.GpuCtx, ui.render.GpuError> uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:6ec3baa96cfc789ad7fafa803679275d18d7217ac81b6bf058ea353777bee6e1"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_glyphs"
 sig = "fn ui.render.GpuCtx.draw_glyphs(self: &mut ui.render.GpuCtx, glyphs: &[std.display.GlyphQuad]) -> () uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:336635d9db3c33a7bab5f57dbe44fd52d976287a2259ba6b1dae4410e6eb4f40"
 [[package.api]]
 fqn = "ui.render.GpuCtx.draw_rects"
 sig = "fn ui.render.GpuCtx.draw_rects(self: &mut ui.render.GpuCtx, rects: &[std.display.Rect]) -> () uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:639300df829c60edc8bb6829711273cb8bacf3f9fb952892d853a35048c6aca5"
 [[package.api]]
 fqn = "ui.render.GpuCtx.finish"
 sig = "fn ui.render.GpuCtx.finish(self: &mut ui.render.GpuCtx) -> () uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:0b075ddf9cc7129f0281a9b12def35c8dbf488a09db1ce41ee02b4d7ad5962c7"
 [[package.api]]
 fqn = "ui.render.GpuCtx.png_write"
 sig = "fn ui.render.GpuCtx.png_write(self: &mut ui.render.GpuCtx, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 uses [io.fs.write] panics never pub"
 term = "may_diverge"
+kir = "sha256:ec62ab174887d5fa3f808c17e413c2cf4b0b31b218bc538b416c48ece6fdf2d9"
 [[package.api]]
 fqn = "ui.render.GpuCtx.readback"
 sig = "fn ui.render.GpuCtx.readback(self: &mut ui.render.GpuCtx, out: &mut [u8]) -> u64 uses [io.display] panics never pub"
 term = "may_diverge"
+kir = "sha256:3494fbe601a78e486dbdc68ecfdb4e3d228b4e71b682bd7fe73d7cc3adfe56d5"
 [[package.api]]
 fqn = "ui.render.GpuError"
 sig = """
@@ -275,74 +294,92 @@ end ui.render.Shadow"""
 fqn = "ui.render.batch"
 sig = "fn ui.render.batch(list: &[ui.render.Item], rects: &mut [std.display.Rect], glyphs: &mut [std.display.GlyphQuad]) -> (usize, usize) uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:dedaf5590983c00ed240be6f9eced9876739d51893def713173ea18e573a14f3"
 [[package.api]]
 fqn = "ui.render.batch_glyphs"
 sig = "fn ui.render.batch_glyphs(list: &[ui.render.Item], out: &mut [std.display.GlyphQuad]) -> usize uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:5e4f8847710ce844625772dcfcf2f3a6ec681b04689bb78b8c405e36c4d3ee18"
 [[package.api]]
 fqn = "ui.render.batch_rects"
 sig = "fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) -> usize uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:81969d03e29137f863c81484e8b4ca495e0b21a3976d0375a1245e0fe937b09c"
 [[package.api]]
 fqn = "ui.render.current_clip"
 sig = "fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<ui.render.Clip> uses [] panics never pub"
 term = "total"
+kir = "sha256:fc95b2350a2af37fe96b15216b262a08ea5b3d2bc323b2249b6cb3cb15908959"
 [[package.api]]
 fqn = "ui.render.emit_glyph"
 sig = "fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:33ccfc84fe492a93d6708ff8b64cfde31466134f22ccda8af622ed69363d7dd2"
 [[package.api]]
 fqn = "ui.render.emit_image"
 sig = "fn ui.render.emit_image(im: ui.render.ImageItem, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:75bd22a8577761174bb9dcf91b35fdcd67a1118b0c9bb8fd73a1aaa21f304261"
 [[package.api]]
 fqn = "ui.render.emit_rect"
 sig = "fn ui.render.emit_rect(rect: &ui.render.RectItem, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:36812c23cc836e409ddc5788ff4af86bf83f4a6269ebc7e2624177fce537111b"
 [[package.api]]
 fqn = "ui.render.emit_shadow"
 sig = "fn ui.render.emit_shadow(s: ui.render.Shadow, clip: Option<ui.render.Clip>, out: &mut [std.display.Rect], wi: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:c9061541aef827180282c2ec89e929b6dcc5eb4e89c14d9ed114fe811b3ef522"
 [[package.api]]
 fqn = "ui.render.intersect"
 sig = "fn ui.render.intersect(rect: &ui.render.RectItem, clip: &ui.render.Clip) -> Option<ui.render.RectItem> uses [] panics never pub"
 term = "total"
+kir = "sha256:9e0328d4f7dd4b2f8502ffdfcfeca03e54c6da946d18dacdbebf05871997597c"
 [[package.api]]
 fqn = "ui.render.mk_clip"
 sig = "fn ui.render.mk_clip(x: f32, y: f32, w: f32, h: f32) -> ui.render.Clip uses [] panics never pub"
 term = "total"
+kir = "sha256:153513a824ff533771a4b91c73fa80944a2a0ba0aa069b06eec321249e07da40"
 [[package.api]]
 fqn = "ui.render.mk_rect"
 sig = "fn ui.render.mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, fill: ui.render.Rgba) -> ui.render.RectItem uses [] panics never pub"
 term = "total"
+kir = "sha256:d7db392a8857705bd4bf0ab53ab5fd649e8710934bc320bac01aeb500d790d81"
 [[package.api]]
 fqn = "ui.render.mk_shadow"
 sig = "fn ui.render.mk_shadow(x: f32, y: f32, w: f32, h: f32, radius: f32, color: ui.render.Rgba, dx: f32, dy: f32) -> ui.render.Shadow uses [] panics never pub"
 term = "total"
+kir = "sha256:c47884a43dca8c8e0327cdcf78e4708fe7c5a0bbad0571062ea4a080f72866ff"
 [[package.api]]
 fqn = "ui.render.render_checksum"
 sig = "fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]) -> u64 uses [io.display] panics may pub"
 term = "may_diverge"
+kir = "sha256:265bd94a1cde943b4c0f4dafb9181e7d887af81edfab430446e454624b83a837"
 [[package.api]]
 fqn = "ui.render.rgba"
 sig = "fn ui.render.rgba(cr: f32, cg: f32, cb: f32, ca: f32) -> ui.render.Rgba uses [] panics never pub"
 term = "total"
+kir = "sha256:90d9fe7bed51d3d5bd522bfee04c27aa2570ae2af170dab74949fbb1870fe4e8"
 [[package.api]]
 fqn = "ui.render.scene_borders"
 sig = "fn ui.render.scene_borders(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:6d68e52f9982e3d32de5675d4769ed7420409057910367b545473953121d10c2"
 [[package.api]]
 fqn = "ui.render.scene_clip"
 sig = "fn ui.render.scene_clip(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:7ab50466c15dfb0cfc7333340f470cf010ed56de0cd1540f50ee862735de7ab3"
 [[package.api]]
 fqn = "ui.render.scene_rects"
 sig = "fn ui.render.scene_rects(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:8058c22350c70201a63292e4ccf20c150dba4e434a69ba2375168ccc985ef201"
 [[package.api]]
 fqn = "ui.render.scene_shadow"
 sig = "fn ui.render.scene_shadow(list: &mut std.vec.Vec<ui.render.Item>) -> () uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:968ff0c3c740eacd7b7254bba28ff3dabc336da2044aec08b75f39cd187b52a0"
 [[package.api]]
 fqn = "ui.text.AtlasCell"
 sig = """
@@ -380,30 +417,37 @@ end ui.text.Line"""
 fqn = "ui.text.break_lines"
 sig = "fn ui.text.break_lines(advances: &[f32], classes: &[ui.text.BreakClass], width: f32, out: &mut [ui.text.Line]) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:c49f628e74467c3251927511b16a82bc5ff73a30d95dd03b3b2376f22f4353b8"
 [[package.api]]
 fqn = "ui.text.line_height"
 sig = "fn ui.text.line_height(font_path: &str, face: u32, size_px: f32) -> f32 uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
+kir = "sha256:b726b55c97b9fe47a5875ed5537ab1f1bc92e3de57410f996a040f2b40fee58d"
 [[package.api]]
 fqn = "ui.text.measure"
 sig = "fn ui.text.measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) uses [alloc, io.fs.read] panics may pub"
 term = "may_diverge"
+kir = "sha256:2ae9fc85d2268946d52ec2165c379bb0a408b7783135ae96de53eb4df1d5ba56"
 [[package.api]]
 fqn = "ui.text.measure_wrapped"
 sig = "fn ui.text.measure_wrapped(advances: &[f32], classes: &[ui.text.BreakClass], line_height: f32, width: f32, out: &mut [ui.text.Line]) -> (f32, f32) uses [] panics never pub"
 term = "total"
+kir = "sha256:b04876f0b7a7c3a9a56671d4df385099147d55ad7b75e7a8916c0d272a9c4fde"
 [[package.api]]
 fqn = "ui.text.pack_atlas"
 sig = "fn ui.text.pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [ui.text.AtlasCell]) -> bool uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:9a84d7875ba1b9996ab12a2a9b96e154c61f0992c3a025706055980a87651d2e"
 [[package.api]]
 fqn = "ui.text.shape_text"
 sig = "fn ui.text.shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std.display.ShapedGlyph]) -> u64 uses [alloc, io.fs.read] panics never pub"
 term = "may_diverge"
+kir = "sha256:6712585e1758fe410c94c8fd66314ec2045e8374f884b0933ecabf0514e90ca8"
 [[package.api]]
 fqn = "ui.text.zero_glyph"
 sig = "fn ui.text.zero_glyph() -> std.display.ShapedGlyph uses [] panics never pub"
 term = "total"
+kir = "sha256:06d56a5faea3bdcb9b02b491ec0066e9da38d283d57cada9a522b85561704018"
 
 [[package]]
 name = "ui_event"
@@ -415,6 +459,7 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = [], verified = ["alloc"] }
 externs = []
 unsafe_blocks = []
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "ui.event.Action"
 sig = """
@@ -438,42 +483,52 @@ end ui.event.Ctx"""
 fqn = "ui.event.Ctx.blur"
 sig = "fn ui.event.Ctx.blur(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:f7a1ba8cdbc39b00bb4dcd6e7c4ee3aaa031a7338275858cf229ce9a51b85c2b"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_next"
 sig = "fn ui.event.Ctx.focus_next(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:bb3f674d593f755f33d6987c98d386bdaf81dfb24cd1f22434032cc524e9b2c4"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_previous"
 sig = "fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:4165eee639ff6a51ccff90cf6e1c56fc77bbb6a47929745b2d1dfccb4486bba0"
 [[package.api]]
 fqn = "ui.event.Ctx.get_capture"
 sig = "fn ui.event.Ctx.get_capture(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
 term = "total"
+kir = "sha256:aeaa1726b6c0f4abf762a3bfa7a19067ea628e3043760e0571cf50e6db817e90"
 [[package.api]]
 fqn = "ui.event.Ctx.get_focus"
 sig = "fn ui.event.Ctx.get_focus(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
 term = "total"
+kir = "sha256:2def37a986871561f4e0f969796fd2c7b10fdb3d567b8111470c112f5f35bb66"
 [[package.api]]
 fqn = "ui.event.Ctx.new"
 sig = "fn ui.event.Ctx.new() -> ui.event.Ctx uses [] panics never pub"
 term = "total"
+kir = "sha256:5e0a81dadf74372c46316eba82c49349af15a0e6dd513d1e6919903544a4adde"
 [[package.api]]
 fqn = "ui.event.Ctx.release_capture"
 sig = "fn ui.event.Ctx.release_capture(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:3e20883f1cda0da687959e20c38400906a03f86e6ef4598cd7c8a118ce1e1ad1"
 [[package.api]]
 fqn = "ui.event.Ctx.set_capture"
 sig = "fn ui.event.Ctx.set_capture(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:6348527061b73f54b17e30429527d88f62a07e6e991da82a265943be0d65a8c5"
 [[package.api]]
 fqn = "ui.event.Ctx.set_focus"
 sig = "fn ui.event.Ctx.set_focus(self: &mut ui.event.Ctx, node: usize) -> () uses [] panics never pub"
 term = "total"
+kir = "sha256:4d05135371d722e270706292b9f903c00708cf0d77e72f2040d7d61996894809"
 [[package.api]]
 fqn = "ui.event.Ctx.tab_push"
 sig = "fn ui.event.Ctx.tab_push(self: &mut ui.event.Ctx, node: usize) -> () uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:28bf85361e04fe2deef1b72f1be3af3bc0c8a94486859e0fd7c1511a180813ff"
 [[package.api]]
 fqn = "ui.event.Event"
 sig = """
@@ -506,6 +561,7 @@ end ui.event.Modifiers"""
 fqn = "ui.event.Modifiers.default"
 sig = "fn ui.event.Modifiers.default() -> ui.event.Modifiers uses [] panics never pub"
 term = "total"
+kir = "sha256:f3f242a533e087de97b6879cf725b2101c8e7c2eab780327ef4ffada9a61bada"
 [[package.api]]
 fqn = "ui.event.View"
 sig = """
@@ -516,18 +572,22 @@ end ui.event.View"""
 fqn = "ui.event.hit_test"
 sig = "fn ui.event.hit_test(layout: &ui.layout.Tree, root: usize, x: f32, y: f32) -> Option<usize> uses [] panics never stack 4096 pub"
 term = "may_diverge"
+kir = "sha256:54ca16b52f7cd3c6373ec3aac0c258153aa3e7a60821650e46bdd2c27e7e50fb"
 [[package.api]]
 fqn = "ui.event.rect_contains"
 sig = "fn ui.event.rect_contains(rect: ui.layout.Rect, x: f32, y: f32) -> bool uses [] panics never pub"
 term = "total"
+kir = "sha256:de8755b15debba2ed42cf80abd9e53c539c97d60a01b9a3724fcac2296877ea0"
 [[package.api]]
 fqn = "ui.event.replay"
 sig = "fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, _x: f32, _y: f32) -> () uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:050eb054fb868338498b3c9adaa4b4a705fdd9755e1bf9217f0d27e999e2f3c7"
 [[package.api]]
 fqn = "ui.event.route"
 sig = "fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, event: &ui.event.Event, x: f32, y: f32) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:780be8f123cfdeb35906106a324c5d74ebd1ccdbf89bd7b098de8521373b880d"
 [[package.api]]
 fqn = "ui.event_test.Target"
 sig = """
@@ -545,6 +605,8 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = [], verified = ["alloc"] }
 externs = []
 unsafe_blocks = []
+panic_points = { "ui.layout.Tree.push_child" = 2, "ui.layout.Tree.push_node" = 2 }
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """
@@ -601,6 +663,7 @@ end ui.layout.Size"""
 fqn = "ui.layout.Size.default"
 sig = "fn ui.layout.Size.default() -> ui.layout.Size uses [] panics never pub"
 term = "total"
+kir = "sha256:d2aa3d8fa1f22e06b1466f023e69ce71a21b87e34c0ba8345f001da3f9e2924b"
 [[package.api]]
 fqn = "ui.layout.Space"
 sig = """
@@ -613,6 +676,7 @@ end ui.layout.Space"""
 fqn = "ui.layout.Space.default"
 sig = "fn ui.layout.Space.default() -> ui.layout.Space uses [] panics never pub"
 term = "total"
+kir = "sha256:0561b50a7fe80e9826bd0ddd893155700330fc42242482f87201b361d5b14f56"
 [[package.api]]
 fqn = "ui.layout.Style"
 sig = """
@@ -629,6 +693,7 @@ end ui.layout.Style"""
 fqn = "ui.layout.Style.default"
 sig = "fn ui.layout.Style.default() -> ui.layout.Style uses [] panics never pub"
 term = "total"
+kir = "sha256:30377b7cd2b20a3f23f84aec5b0ab8cd5e8a5bb6d16f5b6eecad54a08298f961"
 [[package.api]]
 fqn = "ui.layout.Tree"
 sig = """
@@ -640,34 +705,42 @@ end ui.layout.Tree"""
 fqn = "ui.layout.Tree.child_at"
 sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
 term = "total"
+kir = "sha256:cec87e60ddddb8159d0a2f56e0c9ad343c6b0b23e571a63098160249a60c74a4"
 [[package.api]]
 fqn = "ui.layout.Tree.child_count"
 sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:f184b072269b2e9ac3d30716fe9d85b2107c455295ed82d74ccc4d493591f164"
 [[package.api]]
 fqn = "ui.layout.Tree.layout"
 sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:10e4c76cbb4738d957c600de22dea462e0c15a39492baaa642b3cf01619347b7"
 [[package.api]]
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
 term = "may_diverge"
+kir = "sha256:de5bb6fa7446ae1fa2358fa51f95ed034199201ae97b42bee96f83e5178991b2"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
 term = "total"
+kir = "sha256:b5516d7e4ceb08f9092bce62ca91365d630f23adbba99e41cd6334a6dfccb6ec"
 [[package.api]]
 fqn = "ui.layout.Tree.push_child"
 sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
 term = "total"
+kir = "sha256:7e0e25d0c5cb63027bb9083298774b3d2b5318190b2e99ce9de042e5925ffff2"
 [[package.api]]
 fqn = "ui.layout.Tree.push_node"
 sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
 term = "total"
+kir = "sha256:fe309672413f18b2e0b707d3c88df1ab1beaf7cd34229df8fe136a4a8cebf37c"
 [[package.api]]
 fqn = "ui.layout.Tree.rect"
 sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"
 term = "total"
+kir = "sha256:030171e17ac4bcc2ec18461a0233841e3d5d5d2e1e4301e399a4977b7694b24d"
 
 [[package]]
 name = "ui_tree"
@@ -679,6 +752,8 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = [], verified = ["alloc"] }
 externs = []
 unsafe_blocks = []
+panic_points = { "ui.tree_test.LeafView.render" = 1 }
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "impl:impl ui.state.ViewState for ui.tree_test.Counter"
 sig = "impl ui.state.ViewState for ui.tree_test.Counter"
@@ -770,46 +845,57 @@ end ui.tree.Tree"""
 fqn = "ui.tree.Tree.child_at"
 sig = "fn ui.tree.Tree.child_at(self: &ui.tree.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
 term = "total"
+kir = "sha256:2dad546aa03763cf2a740f4a3160dd0e52b94d35c61ac624fa49055d229204b3"
 [[package.api]]
 fqn = "ui.tree.Tree.child_count"
 sig = "fn ui.tree.Tree.child_count(self: &ui.tree.Tree, node: usize) -> usize uses [] panics never pub"
 term = "total"
+kir = "sha256:a21aa632e23d4e3eb340812a775d12d25151f8ce8fc298ced6ab143320adcb79"
 [[package.api]]
 fqn = "ui.tree.Tree.commit"
 sig = "fn ui.tree.Tree.commit(self: &mut ui.tree.Tree, root: usize, elements: &std.vec.Vec<ui.tree.Element>, root_elem: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
 term = "may_diverge"
+kir = "sha256:eb79667a08509d78518985759e7b00063720833d07e27b95f6b22bfef30c2423"
 [[package.api]]
 fqn = "ui.tree.Tree.find_key"
 sig = "fn ui.tree.Tree.find_key(self: &ui.tree.Tree, key: u64) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:49508e4656379ff8893b2087ceab176d630c1977f6b0889c660dec48eb5f65ae"
 [[package.api]]
 fqn = "ui.tree.Tree.new"
 sig = "fn ui.tree.Tree.new() -> ui.tree.Tree uses [] panics never pub"
 term = "total"
+kir = "sha256:1c0f50ee4c286c88bb9b455df3dfaef41238fb5625c49c0d409181536ef534d0"
 [[package.api]]
 fqn = "ui.tree.Tree.node_at"
 sig = "fn ui.tree.Tree.node_at(self: &ui.tree.Tree, index: usize) -> Option<&ui.tree.Node> uses [] panics never pub"
 term = "total"
+kir = "sha256:282be190c257ea6158700e99f670967722176661da4f38d1f409aad20c55e24c"
 [[package.api]]
 fqn = "ui.tree.Tree.parent_of"
 sig = "fn ui.tree.Tree.parent_of(self: &ui.tree.Tree, node: usize) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:43c7c301498e676faac6428d53ae0445b16d426a9b1260dd7d1796d8ff337e00"
 [[package.api]]
 fqn = "ui.tree.Tree.push_child"
 sig = "fn ui.tree.Tree.push_child(self: &mut ui.tree.Tree, parent: usize, child: usize) -> bool uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:9032ab9f522a3c8489c1dc1d354ad96add70731c181f261afd977aaa00ec0e5d"
 [[package.api]]
 fqn = "ui.tree.Tree.push_node"
 sig = "fn ui.tree.Tree.push_node(self: &mut ui.tree.Tree, kind: ui.tree.ViewKind, style: ui.layout.Style, key: Option<u64>) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
 term = "total"
+kir = "sha256:69f42a89c2b93b448cb2a71529b0b84f409c3b785b21ca2d47d1a970a89e758d"
 [[package.api]]
 fqn = "ui.tree.Tree.state_ref"
 sig = "fn ui.tree.Tree.state_ref(self: &ui.tree.Tree) -> &ui.state.Arena<ui.tree.StateEntry, std.alloc.System> uses [] panics never pub"
 term = "total"
+kir = "sha256:dcbd38900def5944b10e1a64eb1d2e0e25ecedb81d90517cb13a850cc7ecec25"
 [[package.api]]
 fqn = "ui.tree.Tree.state_tick"
 sig = "fn ui.tree.Tree.state_tick(self: &mut ui.tree.Tree, h: ui.state.Handle) -> () uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:32dc3d6b8ef0f0c621c1021c1f219cae6e8b8e764a0f42cded3ee07fcda64038"
 [[package.api]]
 fqn = "ui.tree.View"
 sig = """
@@ -833,6 +919,7 @@ end ui.tree_test.Counter"""
 [[package.api]]
 fqn = "ui.tree_test.Counter.tick"
 sig = "fn ui.tree_test.Counter.tick(self: &mut ui.tree_test.Counter) -> () uses [] panics never impls ui.state.ViewState"
+kir = "sha256:4ca9992f3bf7aa16b48ab2bd251d07f02cb22194a54ea1db463c9f4b42adb4a4"
 [[package.api]]
 fqn = "ui.tree_test.LeafView"
 sig = """
@@ -843,6 +930,7 @@ end ui.tree_test.LeafView"""
 [[package.api]]
 fqn = "ui.tree_test.LeafView.render"
 sig = "fn ui.tree_test.LeafView.render(self: &ui.tree_test.LeafView, sink: &mut std.vec.Vec<ui.tree.Element>) -> usize uses [alloc] panics may impls ui.tree.View<[alloc], may>"
+kir = "sha256:e8cf69cbbe51b8d4c6b5f8303f12e38cd9f65f7205bfc2f1a9fdb0195b6b5336"
 [[package.api]]
 fqn = "ui.tree_test.Suite"
 sig = """

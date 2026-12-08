@@ -2,6 +2,7 @@ version = 4
 ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
 
 [[package]]
 name = "cmix"
@@ -14,10 +15,12 @@ full_power = { fns = [], why = ["unsafe", "link", "native"] }
 effects = { declared = [], parents = [], verified = [] }
 externs = [{ enforce = "process", fqn = "cmix.c_tag", link = "cmix:cmix_tag", panics = "never", symbol = "c_tag", uses = [] }]
 unsafe_blocks = [{ body = "sha256:68d05fa0ca241ee9655fb95710f034b6ea09eb59092727e20b3c8a2af73c25c4", fqn = "cmix.tag", reason = "cmix_tag is a pure function of its argument", tag = "cmix" }]
+props = { assumptions = ["unsafe_module cmix", "extern cmix.c_tag", "unsafe_block cmix.tag cmix", "native_lib cmix"], strength = { G1 = "範囲外 (全権の印のパッケージ)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "範囲外 (全権の印のパッケージ)", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "cmix.tag"
 sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:2f86a5b251fd55c2fc7cca1f0b342150c45e44b49086aab69e320ee20af58b8c"
 [[package.api]]
 fqn = "extern:cmix.c_tag"
 sig = 'extern cmix.c_tag(x: u64) -> u64 uses [] panics never link "cmix:cmix_tag"'

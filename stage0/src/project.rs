@@ -1317,10 +1317,11 @@ pub fn lock_upgrade_error(v: &toml::Value) -> Option<(String, String)> {
             .filter(|(k, now)| v.get(*k) != Some(now))
             .map(|(k, now)| format!("{} {} (this ksn: {})", k, v.get(*k).map_or("missing".to_string(), |x| x.to_string()), now))
             .collect();
-        // 段 3: `ruleset` は書かれていれば今の ksn のものと同じでなければならない (省かれた lock は受ける。信頼の変換 3.5)。
+        // 段 3: 依存を持つ lock の `ruleset` は今の ksn のものと同じでなければならない (無くても E9048。信頼の変換 3.5、利用者の決定 2026-12-08)。
+        let rs = crate::cert::ruleset_id();
         let diff: Vec<String> = diff
             .into_iter()
-            .chain(v.get("ruleset").filter(|r| r.as_str() != Some(crate::cert::ruleset_id().as_str())).map(|r| format!("ruleset {} (this ksn: {})", r, crate::cert::ruleset_id())))
+            .chain(v.get("ruleset").filter(|r| r.as_str() != Some(rs.as_str())).map(|r| format!("ruleset {} (this ksn: {})", r, rs)).or_else(|| v.get("ruleset").is_none().then(|| format!("ruleset missing (this ksn: {})", rs))))
             .collect();
         let missing: Vec<String> = v
             .get("package")

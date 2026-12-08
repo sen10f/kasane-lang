@@ -2,6 +2,7 @@ version = 4
 ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
 
 [[package]]
 name = "ui_layout"
@@ -13,6 +14,8 @@ full_power = { fns = [], why = [] }
 effects = { declared = [], parents = [], verified = ["alloc"] }
 externs = []
 unsafe_blocks = []
+panic_points = { "ui.layout.Tree.push_child" = 2, "ui.layout.Tree.push_node" = 2 }
+props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支配まで)", G13 = "検算 (前提つき: 待たない基本操作の分類)", G2 = "検算 (前提つき: CONST_FN・STATIC_FN の免除、総称の std のインスタンスの origin、生成の補助の効果の注釈、user の関数のパッケージの帰属。(a)) + 申告 ((b)・(e))", G4 = "構文 + 証明 (段 A-2 の後。証拠 E1〜E4 の (i)(ii))", G6 = "検算 (前提つき: G2 と同じ免除)" } }
 [[package.api]]
 fqn = "ui.layout.AlignItems"
 sig = """
@@ -69,6 +72,7 @@ end ui.layout.Size"""
 fqn = "ui.layout.Size.default"
 sig = "fn ui.layout.Size.default() -> ui.layout.Size uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:55d71234c88945d6178c215a8e297c0f0d1ff6b1164355d2b1de5e5e9ec845bb"
 [[package.api]]
 fqn = "ui.layout.Space"
 sig = """
@@ -81,6 +85,7 @@ end ui.layout.Space"""
 fqn = "ui.layout.Space.default"
 sig = "fn ui.layout.Space.default() -> ui.layout.Space uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:b0c30ee932338e247c0bd7b8ca7095c1e78f7cf58dc597a485dd248d25561446"
 [[package.api]]
 fqn = "ui.layout.Style"
 sig = """
@@ -97,6 +102,7 @@ end ui.layout.Style"""
 fqn = "ui.layout.Style.default"
 sig = "fn ui.layout.Style.default() -> ui.layout.Style uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:8fd8907c736bbb32e16f81816a24d20288d6da69a30f97e89d34a58400479b90"
 [[package.api]]
 fqn = "ui.layout.Tree"
 sig = """
@@ -108,31 +114,39 @@ end ui.layout.Tree"""
 fqn = "ui.layout.Tree.child_at"
 sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:94f667a398a77cc3176a6106193e0c1e043b5c5f49d301fdab1b525c13c8f983"
 [[package.api]]
 fqn = "ui.layout.Tree.child_count"
 sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:19d9ca366a89943ed5ec791c0e8e8e30eb88d4cc72f82c2d949c5af24e68fdba"
 [[package.api]]
 fqn = "ui.layout.Tree.layout"
 sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:2c0cb7d27f8224937c1b32522e72b8eabe47f47608a604b9b5f2e05a9e0f828e"
 [[package.api]]
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
 term = "may_diverge"
+kir = "sha256:3a1f760a83daad0eb26dedfc2f87d618ad4621759ab5a6ab4b25fa9ff0825517"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:6bb034525804cc8670bc441eab2748a5bb7a2ec32dac0d110af91334afc85c75"
 [[package.api]]
 fqn = "ui.layout.Tree.push_child"
 sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
 term = "may_diverge"
+kir = "sha256:1a1544ae8ffd38816adc2c32a25c2d4d95161cf553c16d5bb7c8e810d03474d9"
 [[package.api]]
 fqn = "ui.layout.Tree.push_node"
 sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
 term = "may_diverge"
+kir = "sha256:1280dd78f5cc255256cece353a230b01dfb1097b93dfa814a044219b985fe897"
 [[package.api]]
 fqn = "ui.layout.Tree.rect"
 sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"
 term = "may_diverge"
+kir = "sha256:5c7bb09bd246ace039c3a88793882a121fa868d0c09258ac02aad626080fcdb8"
