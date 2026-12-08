@@ -5,9 +5,12 @@ end t.loud
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let m = core.iter.map(core.iter.range(0i32, 3i32), t.loud)
-    let f = core.iter.filter(m, fn(a: &i32) -> bool capture [] {
-        true
-    })
+    let f = core.iter.filter(
+        m,
+        fn(a: &i32) -> bool capture [] {
+            true
+        },
+    )
     for x in f {
         core.mem.drop(x)
     }

@@ -7,11 +7,9 @@ fn t.main() -> () uses [alloc, suspend, thread] panics may
         std.alloc.SYSTEM,
         4usize,
         fn() -> () capture [] {
-            let h = std.task.spawn(
-                fn() -> () capture [] {
-                    t.work()
-                },
-            )
+            let h = std.task.spawn(fn() -> () capture [] {
+                t.work()
+            })
             h.join_task()
         },
     )

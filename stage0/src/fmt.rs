@@ -903,6 +903,11 @@ fn fix_syntax(path: &str, own_len: bool, lines: &mut Vec<String>) {
                         }
                         continue;
                     }
+                    // 1 文だけのブロックを外す書き換え (`P => {` + 1 文 + `}` → `P => 文`) は、結果が 100 文字を超えて縮められないなら
+                    // 元のブロックの形が正規形 (見送りではなく規則。設計_書き方は1通り.md 12 章の 2026-12-08 の項)。
+                    if matches!(parts.as_slice(), [Part::Dedent(..)]) {
+                        continue;
+                    }
                     let first = chars[ls..e0].iter().collect::<String>().lines().next().unwrap_or("").trim().to_string();
                     fold_skip(ln, FOLD_SYNTAX, first);
                     continue;
@@ -1056,6 +1061,8 @@ pub fn format_source_with(text: &str, path: &str, canon: bool, own_len: bool) ->
     }
     if canon {
         fix_syntax(path, own_len, &mut lines);
+        // 閉包が最後の引数の呼び出しの折り返し (書き換えの後。D8 の `T.m(x, ..)` → `x.m(..)` などが引数の並びを組み直すので、その後に整える)。
+        call_closures(&mut lines);
         // 括り出した行は、もう一度整形して正規形にそろえる (不動点)。
         if crate::fmt_hoist::hoist_long_lines(&mut lines) {
             let again = lines.join("\n") + "\n";
@@ -1221,6 +1228,140 @@ pub fn format_source_with(text: &str, path: &str, canon: bool, own_len: bool) ->
         res.extend(tail);
     }
     if res.is_empty() { String::new() } else { res.join("\n") + "\n" }
+}
+
+/// 閉包が最後の引数で本体が複数行の呼び出しの正規形 (2026-12-08 の決定)。閉包が唯一の引数なら閉包の頭を呼び出しの行に置く
+/// (`f(fn(x) -> T capture [] {` … `})`)。他の引数もあるなら 1 行に 1 引数で、末尾に `,` (`f(` / 引数 `,` / `fn .. {` … `},` / `)`)。
+/// 旧い形 (唯一の引数を 1 つずつ改行・他の引数と頭を同じ行に置く) をこの形に寄せる。
+fn call_closures(lines: &mut Vec<String>) {
+    let mut i = 0;
+    while i < lines.len() {
+        if !closure_hug(lines, i) {
+            closure_split(lines, i);
+        }
+        i += 1;
+    }
+}
+
+/// 100 文字を超える閉包の頭の行 (`.. f(a, fn(..) -> T capture [..] {`) を、`call_closures` が 100 文字以内に折れるか (fix_syntax の見送りの判定)。
+pub(crate) fn closure_head_folds(line: &str) -> bool {
+    let n = ind(line);
+    let mut v = vec![line.to_string(), format!("{}    x", pad(n)), format!("{}}})", pad(n))];
+    closure_split(&mut v, 0) && v.iter().all(|l| l.chars().count() <= 100)
+}
+
+fn closure_head_line(t: &str) -> bool {
+    t.starts_with("fn(") && t.ends_with('{') && t.contains(" capture [")
+}
+
+/// 唯一の引数の閉包を 1 つずつ改行した形を、頭を呼び出しの行に置く形にする。頭が 100 文字を超えるなら、そのまま。
+fn closure_hug(lines: &mut Vec<String>, i: usize) -> bool {
+    let head = lines[i].trim_end();
+    let Some(next) = lines.get(i + 1) else { return false };
+    if head.trim_start().starts_with("//") || !head.ends_with('(') || !closure_head_line(next.trim()) {
+        return false;
+    }
+    let (n, m) = (ind(&lines[i]), ind(next));
+    let hugged = format!("{}{}", head, next.trim());
+    if m != n + 4 || hugged.chars().count() > 100 {
+        return false;
+    }
+    let Some(j) = (i + 2..lines.len()).find(|&k| !lines[k].trim().is_empty() && ind(&lines[k]) <= m) else { return false };
+    let Some(after) = lines.get(j + 1) else { return false };
+    if lines[j].trim() != "}," || ind(&lines[j]) != m || ind(after) != n || !after.trim_start().starts_with(')') {
+        return false;
+    }
+    let close = format!("{}}}{}", pad(n), after.trim());
+    for k in i + 2..j {
+        if !lines[k].trim().is_empty() {
+            lines[k] = lines[k][4..].to_string();
+        }
+    }
+    lines[j + 1] = close;
+    lines.remove(j);
+    lines[i] = hugged;
+    lines.remove(i + 1);
+    true
+}
+
+/// 他の引数もある呼び出しの最後の閉包の頭が呼び出しの行にあれば、引数を 1 行に 1 つずつ改行する。
+fn closure_split(lines: &mut Vec<String>, i: usize) -> bool {
+    let line = lines[i].clone();
+    let t = line.trim_end();
+    if t.trim_start().starts_with(['/', '}']) || !t.ends_with('{') || !t.contains(" capture [") {
+        return false;
+    }
+    let Some(toks) = lex_line(t) else { return false };
+    let toks: Vec<Tok> = toks.into_iter().filter(|k| k.kind != "nl" && k.kind != "eof").collect();
+    let chars: Vec<char> = t.chars().collect();
+    let end = |k: &Tok| k.col - 1 + k.text.chars().count();
+    let depth_of = |k: &Tok| match k.text.as_str() {
+        "(" | "[" | "{" if k.kind == "op" => 1i32,
+        ")" | "]" | "}" if k.kind == "op" => -1,
+        _ => 0,
+    };
+    // 閉包の頭: `,` の直後の `fn` で、あとに `capture` が来るもの。唯一の引数 (`(` の直後) は、行が 100 文字を超えるときだけ
+    // (書き換えで頭が長くなった行を 1 つずつ改行の形に戻す)。
+    let long = t.chars().count() > 100;
+    let Some(f) = (1..toks.len()).find(|&f| {
+        let before = toks[f - 1].kind == "op" && (toks[f - 1].text == "," || long && toks[f - 1].text == "(");
+        toks[f].kind == "kw" && toks[f].text == "fn" && before && toks[f..].iter().any(|k| k.text == "capture")
+    }) else {
+        return false;
+    };
+    let mut stack: Vec<usize> = vec![];
+    for (k, tk) in toks[..f].iter().enumerate() {
+        match depth_of(tk) {
+            1 => stack.push(k),
+            -1 => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    // 外側の `(` がちょうど 1 つ (呼び出しの括弧) で、頭の中の括弧は閉じている。
+    let [p] = stack[..] else { return false };
+    if toks[p].text != "(" || toks[f..toks.len() - 1].iter().map(depth_of).sum::<i32>() != 0 {
+        return false;
+    }
+    let n = ind(&line);
+    let Some(j) = (i + 1..lines.len()).find(|&k| !lines[k].trim().is_empty() && ind(&lines[k]) <= n) else { return false };
+    let Some(rest) = lines[j].trim_start().strip_prefix('}').and_then(|r| r.strip_prefix(')')) else { return false };
+    if ind(&lines[j]) != n {
+        return false;
+    }
+    let rest = rest.to_string();
+    // 閉包より前の引数を深さ 0 の `,` で分ける。
+    let (mut args, mut start, mut depth) = (vec![], p + 1, 0i32);
+    for k in p + 1..f {
+        let d = depth_of(&toks[k]);
+        depth += d;
+        if depth == 0 && d == 0 && toks[k].kind == "op" && toks[k].text == "," {
+            if start < k {
+                args.push((start, k));
+            }
+            start = k + 1;
+        }
+    }
+    if start < f - 1 {
+        args.push((start, f - 1));
+    }
+    if args.is_empty() && toks[f - 1].text == "," {
+        return false;
+    }
+    let mut out: Vec<String> = vec![chars[..end(&toks[p])].iter().collect::<String>().trim_end().to_string()];
+    for (a, b) in args {
+        let text: String = chars[toks[a].col - 1..end(&toks[b - 1])].iter().collect();
+        out.push(format!("{}    {},", pad(n), text.trim()));
+    }
+    out.push(format!("{}    {}", pad(n), chars[toks[f].col - 1..].iter().collect::<String>().trim()));
+    for k in i + 1..j {
+        out.push(if lines[k].trim().is_empty() { lines[k].clone() } else { format!("    {}", lines[k]) });
+    }
+    out.push(format!("{}    }},", pad(n)));
+    out.push(format!("{}){}", pad(n), rest));
+    lines.splice(i..=j, out);
+    true
 }
 
 fn ind(l: &str) -> usize {

@@ -4,11 +4,9 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics 
     if true {
         let s = t.mk()
         let mut guard = t.SLOT.lock()
-        *guard.get_mut() = Some(
-            fn() -> usize capture [&s] {
-                s.len()
-            },
-        )
+        *guard.get_mut() = Some(fn() -> usize capture [&s] {
+            s.len()
+        })
     }
     let guard2 = t.SLOT.lock()
     match guard2.get() {

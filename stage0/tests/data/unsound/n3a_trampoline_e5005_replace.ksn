@@ -6,9 +6,12 @@ fn t.go() -> () uses [] panics may
     let mut cb = fn(x: i64) -> () capture [&mut n] {
         n = n.wrapping_add(x)
     }
-    let old = core.mem.replace(&mut cb, fn(x: i64) -> () capture [&mut m] {
-        core.panic.panic("boom")
-    })
+    let old = core.mem.replace(
+        &mut cb,
+        fn(x: i64) -> () capture [&mut m] {
+            core.panic.panic("boom")
+        },
+    )
     core.mem.drop(old)
     let (f, user) = unsafe "ffi" "t" {
         core.ffi.trampoline(&mut cb)

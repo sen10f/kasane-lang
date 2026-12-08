@@ -3,11 +3,9 @@ fn t.main() -> () uses [io.console.out] panics never
     g = t.say
     g()
     let mut a = [3u32, 1u32, 2u32]
-    a.as_mut_slice().sort_by(
-        fn(x: &u32, y: &u32) -> core.cmp.Ordering capture [] {
-            x.cmp(y)
-        },
-    )
+    a.as_mut_slice().sort_by(fn(x: &u32, y: &u32) -> core.cmp.Ordering capture [] {
+        x.cmp(y)
+    })
     let k = fn(q: fn() -> () uses [io.console.out] panics never) -> () capture [] {
         q()
     }

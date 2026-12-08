@@ -1657,8 +1657,9 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
 end t.main
 "#;
 
-/// 腕の 1 文のブロックを 1 行の腕にすると、閉包の頭 (`{` で終わる) の行が 101 文字になり、畳めない。
-const B2_UNFOLDABLE: &str = r#"
+/// 腕の 1 文のブロックを 1 行の腕にすると、閉包の頭 (`{` で終わる) の行が 101 文字になる。閉包が最後の引数の呼び出しは
+/// 引数を 1 行に 1 つずつ改行する形 (規則 C9) に折れるので、畳める。
+const B2_CLOSURE_HEAD: &str = r#"
 fn t.apply(x: u64, f: fn(u64) -> u64 uses [] panics never) -> u64 uses [] panics never
     f(x)
 end t.apply
@@ -1694,23 +1695,84 @@ fn b2_rewrite_over_100_columns_is_folded() {
 }
 
 #[test]
-fn b2_unfoldable_rewrite_is_skipped_with_w0020() {
-    let src = B2_UNFOLDABLE.trim_start();
-    let t = Tmp::new_raw("b2_fold_skip", src);
-    let cache = std::env::temp_dir().join(format!("ksn_b2_fold_cache_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&cache);
-    let env = [("KSN_CHECK_CACHE", "1"), ("KSN_CACHE_DIR", cache.to_str().unwrap())];
-    // 1 回目は検査し、2 回目はキャッシュから再利用する。どちらでも W0020 だけで通る。
-    for round in 0..2 {
-        let o = run_with_env(&["check", "--json"], &t.0, &env);
-        let out = text(&o.stdout);
-        assert_eq!(o.status.code(), Some(0), "{}: {}", round, out);
-        assert!(out.contains("\"code\": \"W0020\"") && out.contains("\"fatal\": false"), "{}: {}", round, out);
-        assert!(!out.contains("E0020"), "{}: {}", round, out);
-    }
+fn b2_closure_head_over_100_columns_is_folded() {
+    let src = B2_CLOSURE_HEAD.trim_start();
+    let t = Tmp::new_raw("b2_fold_closure", src);
+    assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
+    let got = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
+    assert!(got.lines().all(|l| l.chars().count() <= 100), "{}", got);
+    assert!(got.contains("        0u64 => t.apply(\n            value_with_a_rather_long_name_for_the_test_xy,\n            fn(x: u64) -> u64 capture [] {\n"), "{}", got);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert!(!text(&o.stdout).contains("W0020") && !text(&o.stdout).contains("E0020"), "{}", text(&o.stdout));
+    // 2 回目の fmt は何も変えない。
     run_with_env(&["fmt"], &t.0, &B2_ON);
-    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), src, "畳めない書き換えは見送る");
-    let _ = fs::remove_dir_all(&cache);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), got);
+}
+
+/// 唯一の引数の閉包を 1 つずつ改行した形を頭を呼び出しの行に置く形にし、他の引数もある呼び出しは 1 行に 1 引数にする (規則 C9)。
+#[test]
+fn closure_last_argument_has_one_canonical_form() {
+    let src = r#"
+fn t.apply(x: u64, f: fn(u64) -> u64 uses [] panics never) -> u64 uses [] panics never
+    f(x)
+end t.apply
+
+fn t.run(f: fn(u64) -> u64 uses [] panics never) -> u64 uses [] panics never
+    f(1u64)
+end t.run
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let a = t.run(
+        fn(x: u64) -> u64 capture [] {
+            x
+        },
+    )
+    let b = t.apply(2u64, fn(x: u64) -> u64 capture [] {
+        x
+    })
+    core.mem.drop(a)
+    core.mem.drop(b)
+    Ok(())
+end t.main
+"#
+    .trim_start();
+    let want = "    let a = t.run(fn(x: u64) -> u64 capture [] {\n        x\n    })\n    let b = t.apply(\n        2u64,\n        fn(x: u64) -> u64 capture [] {\n            x\n        },\n    )\n";
+    let t = Tmp::new_raw("closure_canon", src);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert!(text(&o.stdout).contains("E0020"), "{}", text(&o.stdout));
+    assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
+    let got = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
+    assert!(got.contains(want), "{}", got);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    assert!(!text(&o.stdout).contains("E0020"), "{}", text(&o.stdout));
+    run_with_env(&["fmt"], &t.0, &B2_ON);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), got);
+}
+
+/// 腕の 1 文のブロックを 1 行の腕にすると 100 文字を超え、縮められない (`+` の連なり) ときは、元のブロックの形が正規形
+/// (書き換えの見送りではなく規則。W0020 も E0020 も出さない)。
+#[test]
+fn b2_one_statement_arm_block_stays_when_the_one_line_form_is_too_long() {
+    let src = r#"
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    let aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1u64
+    let total = match aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {
+        0u64 => {
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + 1u64 + 1u64 + 1u64
+        }
+        _ => 0u64
+    }
+    core.mem.drop(total)
+    Ok(())
+end t.main
+"#
+    .trim_start();
+    let t = Tmp::new_raw("b2_arm_block_stays", src);
+    let o = run_with_env(&["check", "--json"], &t.0, &B2_ON);
+    let out = text(&o.stdout);
+    assert!(!out.contains("W0020") && !out.contains("E0020"), "{}", out);
+    run_with_env(&["fmt"], &t.0, &B2_ON);
+    assert_eq!(fs::read_to_string(t.0.join("src/t.ksn")).unwrap(), src, "ブロックの形のまま");
 }
 
 /// 1 文のブロックの腕を畳んだ形 (`Some(b) => f(` の後の行で `b` を使う) を、check の未使用の束縛の判定 (lint) が

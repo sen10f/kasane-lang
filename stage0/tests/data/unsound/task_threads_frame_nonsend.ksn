@@ -21,11 +21,9 @@ fn t.main() -> () uses [alloc, suspend, thread] panics may
         std.alloc.SYSTEM,
         2usize,
         fn() -> u32 capture [] {
-            let h = std.task.spawn(
-                fn() -> u32 capture [] {
-                    t.work()
-                },
-            )
+            let h = std.task.spawn(fn() -> u32 capture [] {
+                t.work()
+            })
             h.join_task()
         },
     )
