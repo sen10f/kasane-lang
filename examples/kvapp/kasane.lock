@@ -2,7 +2,8 @@ version = 4
 ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
+kir_hash = 2
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=08e3eb53f23d160757af97aa21b18ed059152d2e74311d5cadd91b9364056d69"
 
 [[package]]
 name = "kvlib"
@@ -29,4 +30,4 @@ kir = "sha256:d1b7770230d52d900dad3113e46e554e1470a2f74b61abe4b882b4f8add2ad20"
 fqn = "kvlib.parse.split_line"
 sig = "fn kvlib.parse.split_line(line: &str) -> Option<(&str, &str)> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:ac1d7a254ee1e72677317103997b45145249dd071fe91be23ac913d94dc89b87"
+kir = "sha256:bbc1a5d571389d0cfd0a05c6c2aa97183f0238a2ca7c7050e8115d6f21aeec5f"
