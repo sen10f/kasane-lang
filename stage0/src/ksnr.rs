@@ -86,7 +86,7 @@ pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     let file = syn::parse_file(src).map_err(|e| {
         let s = e.span().start();
         if let Some((line, col)) = ksn_form(src) {
-            return vec![Diag { code: "E0071", line, col, msg: "これは `.ksn` の形である。`.ksnr` は Rust の形で書く".into(), fix: Some("`end 名前`・`uses [..]`・FQN の `fn a.b(`・`import` を使わず、Rust の `fn f() { .. }`・`use ..;` で書く".into()) }];
+            return vec![Diag { code: "E0071", line, col, msg: "これは `.ksn` の形である。`.ksnr` は Rust の形で書く".into(), fix: Some(ksn_form_fix(src, module)) }];
         }
         vec![Diag { code: "E0070", line: s.line, col: s.column + 1, msg: format!("Rust として読めない: {}", e), fix: None }]
     })?;
@@ -178,6 +178,21 @@ struct Cx {
     scopes: Vec<Vec<(String, Option<String>)>>,
     diags: Vec<Diag>,
     bounds: Vec<Bound>,
+    /// 今の fn が明示の `#[panics(never)]` を持つ (unwrap・添字を止める。設計 4.2)。
+    never: bool,
+}
+
+/// E0071 の主案: 入力を写し直した Rust の形 (そのまま貼れる)。逆変換が読めない形のときだけ固定の案内にする。
+fn ksn_form_fix(src: &str, module: &str) -> String {
+    const GENERIC: &str = "`end 名前`・`uses [..]`・FQN の `fn a.b(`・`import` を使わず、Rust の `fn f() { .. }`・`use ..;` で書く";
+    match crate::ksnr_rev::reverse(src, module, &HashSet::new()) {
+        Ok((rust, _)) => {
+            let lines: Vec<&str> = rust.lines().collect();
+            let head = lines.iter().take(40).copied().collect::<Vec<_>>().join("\n");
+            format!("次の形に書き直す (`.ksn` を写し直した Rust の形){}\n{}", if lines.len() > 40 { " (先頭 40 行)" } else { "" }, head)
+        }
+        Err(_) => GENERIC.to_string(),
+    }
 }
 
 /// `.ksn` の形 (`end 名前`・`uses [`・FQN の `fn a.b(`・`import`) の行を生テキストから探す。syn が読めなかったときだけ呼ぶ。
@@ -212,7 +227,7 @@ fn pos<T: Spanned>(t: &T) -> (usize, usize) {
 
 impl Cx {
     fn new(module: &str) -> Cx {
-        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![] }
+        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false }
     }
 
     fn diag<T: Spanned>(&mut self, code: &'static str, at: &T, msg: &str, fix: Option<&str>) -> String {
@@ -232,6 +247,9 @@ impl Cx {
                 proc_macro2::TokenTree::Group(g) => self.ident_tokens(g.stream()),
                 proc_macro2::TokenTree::Ident(i) => {
                     let n = i.to_string();
+                    if n == "gen" {
+                        self.diag("E0070", &i, "名前 `gen` は Rust 2024 の予約語なので `.ksnr` に書けない (Kasane では使える名前だが、`.ksnr` は Rust 2024 として読む。設計 2.3)", Some("別の名前にする"));
+                    }
                     if n.starts_with("r#") || !n.is_ascii() {
                         self.diag("E0070", &i, &format!("名前 `{}` は書けない (`r#` つき・非 ASCII の識別子は Kasane の字句に無い)", n), Some("別の名前 (ASCII) にする"));
                     }
@@ -283,12 +301,26 @@ impl Cx {
             syn::UseTree::Path(p) => {
                 if !root || matches!(p.ident.to_string().as_str(), "crate" | "self" | "super") {
                     self.collect_use(&p.tree, false);
+                } else if matches!(p.ident.to_string().as_str(), "std" | "core" | "alloc") {
+                    self.collect_std_use(&p.tree);
                 }
             }
             syn::UseTree::Name(n) if !root => {
                 self.imports.insert(n.ident.to_string());
             }
             syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.collect_use(i, root)),
+            _ => {}
+        }
+    }
+
+    /// 標準ライブラリのモジュールの取り込み (`use std::fs;` の `fs`。最後が小文字の名前だけ。型の名前は STD_TYPES が受け持つ)。
+    fn collect_std_use(&mut self, t: &syn::UseTree) {
+        match t {
+            syn::UseTree::Path(p) => self.collect_std_use(&p.tree),
+            syn::UseTree::Name(n) if n.ident.to_string().starts_with(|c: char| c.is_ascii_lowercase()) => {
+                self.imports.insert(n.ident.to_string());
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|i| self.collect_std_use(i)),
             _ => {}
         }
     }
@@ -403,9 +435,11 @@ impl Cx {
                 match self.use_path(&pre) {
                     Some(p) => out.push(format!("import {}", p)),
                     None if matches!(pre[0].as_str(), "std" | "core" | "alloc") => {
-                        // FQN で書く規則 (設計 2.1)。表にある名前は使う側で FQN に写す。
+                        // FQN で書く規則 (設計 2.1)。表にある名前は使う側で FQN に写す。小文字のモジュールは `import` に写す。
                         let last = pre.last().unwrap();
-                        if !STD_TYPES.iter().any(|(k, _)| k == last) {
+                        if pre.len() >= 2 && last.starts_with(|c: char| c.is_ascii_lowercase()) {
+                            out.push(format!("import {}", pre.join(".")));
+                        } else if !STD_TYPES.iter().any(|(k, _)| k == last) {
                             self.diag("E0070", at, &format!("標準ライブラリの `{}` は写しの表に無い (FQN で書く)", pre.join("::")), Some("FQN で直接書く"));
                         }
                     }
@@ -629,7 +663,16 @@ impl Cx {
     }
 
     fn test_fn(&mut self, f: &syn::ItemFn) -> String {
-        let name = self.fqn(&f.sig.ident.to_string());
+        // `#[test(f)] fn name()` → `test <f の FQN>.test_<name>` (`name` が `test_` で始まれば足さない。設計 3.1)。
+        let id = f.sig.ident.to_string();
+        let tgt = f.attrs.iter().find(|a| a.path().is_ident("test") && matches!(a.meta, syn::Meta::List(_)));
+        let name = match tgt {
+            Some(a) => match a.parse_args::<syn::Path>() {
+                Ok(p) => format!("{}.{}", self.path_segments(&p, false), if id.starts_with("test_") { id } else { format!("test_{}", id) }),
+                Err(_) => self.diag("E0070", a, "`#[test(対象の fn)]` の形で書く", Some("#[test(f)]")),
+            },
+            None => self.fqn(&id),
+        };
         let doc = self.doc(&f.attrs, 0, false);
         for a in &f.attrs {
             if !(a.path().is_ident("doc") || a.path().is_ident("test")) {
@@ -679,7 +722,9 @@ impl Cx {
         for (n, t) in self.param_names(sig) {
             self.scopes.last_mut().unwrap().push((n, t));
         }
+        let saved_never = std::mem::replace(&mut self.never, b.panics.as_deref() == Some("never"));
         let body = self.block_lines(&block.stmts, 1);
+        self.never = saved_never;
         self.scopes.pop();
         format!("{}{}\n{}end {}", doc, h, body, fqn)
     }
@@ -782,7 +827,9 @@ impl Cx {
             syn::ReturnType::Default => "()".to_string(),
             syn::ReturnType::Type(_, t) => self.ty(t),
         };
-        (format!("fn {}{}({}) -> {}", fqn, g, ps.join(", "), ret), b)
+        // `const fn` は `-> T const` に写す (どちらも「定数の評価に使える関数」。設計 3.1 の表に行を足した)。
+        let c = if sig.constness.is_some() { " const" } else { "" };
+        (format!("fn {}{}({}) -> {}{}", fqn, g, ps.join(", "), ret, c), b)
     }
 
     fn generics(&mut self, g: &syn::Generics) -> String {
@@ -865,9 +912,42 @@ impl Cx {
                 format!("dyn {}", bs.join(" + "))
             }
             Type::ImplTrait(_) => self.diag("E0070", t, "`impl Trait` は書けない", Some("型引数にするか `Box<dyn ..>` にする")),
-            Type::BareFn(_) => self.diag("E0073", t, "fn ポインタ型は効果 (`uses`・`panics`) を決める必要がある", Some("型引数 `F: Fn(..) -> ..` にする")),
+            Type::BareFn(_) => self.diag("E0073", t, "fn ポインタ型は効果 (`uses`・`panics`) を決める必要がある", Some("`fn_t!(fn(..) -> .., uses![..], never)` と書くか、型引数 `F: Fn(..) -> ..` にする")),
+            Type::Macro(m) => self.type_macro(m),
             _ => self.outside(t, "この型"),
         }
+    }
+
+    /// 型の位置のマクロ: `uses![io::console, alloc]` → `[io.console, alloc]`、`fn_t!(fn(T) -> U, uses![..], never)` → `fn(T) -> U uses [..] panics never` (設計 3.1)。
+    fn type_macro(&mut self, m: &syn::TypeMacro) -> String {
+        if m.mac.path.is_ident("uses") {
+            return match m.mac.parse_body_with(syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated) {
+                Ok(ps) => format!("[{}]", ps.iter().map(|p| p.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>().join(".")).collect::<Vec<_>>().join(", ")),
+                Err(_) => self.outside(m, "`uses![..]` の引数 (効果の名前を `::` で並べる)"),
+            };
+        }
+        if m.mac.path.is_ident("fn_t") {
+            let r = m.mac.parse_body_with(|s: syn::parse::ParseStream| {
+                let f: Type = s.parse()?;
+                s.parse::<syn::Token![,]>()?;
+                let u: Type = s.parse()?;
+                s.parse::<syn::Token![,]>()?;
+                let p: syn::Ident = s.parse()?;
+                Ok((f, u, p))
+            });
+            return match r {
+                Ok((Type::BareFn(f), u, p)) => {
+                    let ins: Vec<String> = f.inputs.iter().map(|a| self.ty(&a.ty)).collect();
+                    let out = match &f.output {
+                        syn::ReturnType::Default => "()".to_string(),
+                        syn::ReturnType::Type(_, t) => self.ty(t),
+                    };
+                    format!("fn({}) -> {} uses {} panics {}", ins.join(", "), out, self.ty(&u), p)
+                }
+                _ => self.outside(m, "`fn_t!(fn(T) -> U, uses![..], never)` の形"),
+            };
+        }
+        self.outside(m, "型の位置のマクロ (受けるのは `uses!`・`fn_t!`)")
     }
 
     fn const_expr(&mut self, e: &Expr) -> String {
@@ -959,11 +1039,45 @@ impl Cx {
 
     fn block_lines(&mut self, stmts: &[Stmt], n: usize) -> String {
         let mut out = String::new();
-        for s in stmts {
+        for (k, s) in stmts.iter().enumerate() {
             out.push_str(&mark(s));
+            // `#[with(close = f)] let [mut] x = e;` は、ブロックの残りの文を本体にした `with` に写す (設計 3.1)。
+            if let Stmt::Local(l) = s {
+                if let Some(a) = l.attrs.iter().find(|a| a.path().is_ident("with")) {
+                    out.push_str(&self.with_stmt(l, a, &stmts[k + 1..], n));
+                    return out;
+                }
+            }
             out.push_str(&self.stmt(s, n));
         }
         out
+    }
+
+    fn with_stmt(&mut self, l: &syn::Local, a: &syn::Attribute, rest: &[Stmt], n: usize) -> String {
+        let i = ind(n);
+        let parsed = a.parse_args_with(|s: syn::parse::ParseStream| {
+            let id: syn::Ident = s.parse()?;
+            s.parse::<syn::Token![=]>()?;
+            let e: Expr = s.parse()?;
+            Ok((id, e))
+        });
+        let (Ok((key, close)), Some(init)) = (parsed, &l.init) else {
+            return format!("{}{}\n", i, self.diag("E0070", a, "`#[with(close = 式)] let x = e;` の形で書く", Some("#[with(close = core::mem::drop(x))]")));
+        };
+        let (mutq, name) = match &l.pat {
+            Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => (pi.mutability.is_some(), pi.ident.to_string()),
+            other => return format!("{}{}\n", i, self.outside(other, "`#[with]` の let の束縛 (名前だけ)")),
+        };
+        if key != "close" || init.diverge.is_some() || matches!(l.pat, Pat::Type(_)) {
+            return format!("{}{}\n", i, self.diag("E0070", a, "`#[with(close = 式)]` の型注釈つき・`let else` の let は書けない", None));
+        }
+        let v = self.expr(&init.expr, n);
+        self.scopes.push(vec![]);
+        self.declare(l, &name, None);
+        let c = self.expr(&close, n);
+        let body = self.block_lines(rest, n + 1);
+        self.scopes.pop();
+        format!("{i}with {}{name} = {v} close {c} {{\n{body}{i}}}\n", if mutq { "mut " } else { "" })
     }
 
     fn declare<T: Spanned>(&mut self, at: &T, name: &str, ty: Option<String>) {
@@ -1002,6 +1116,9 @@ impl Cx {
                 let Some(init) = &l.init else {
                     return format!("{}{}\n", i, self.diag("E0070", l, "束縛を後に回す `let x;` は書けない", Some("初期化して書く")));
                 };
+                if matches!(&l.pat, Pat::Wild(_)) && pure_place(&init.expr) {
+                    return format!("{}{}\n", i, self.diag("E0072", l, "`let _ = place` は Rust では何も動かさないが、Kasane の `core.mem.drop` は動かす", Some("何もしないなら消す。捨てるなら `core::mem::drop(x)`")));
+                }
                 let (pat, ty) = match &l.pat {
                     Pat::Type(pt) => (&*pt.pat, Some(self.ty(&pt.ty))),
                     p => (p, None),
@@ -1033,6 +1150,16 @@ impl Cx {
                 };
                 let t = ty.map(|t| format!(": {}", t)).unwrap_or_default();
                 format!("{i}let {}{p}{t} = {v}\n", if mutq { "mut " } else { "" })
+            }
+            Stmt::Expr(Expr::MethodCall(m), Some(_)) if m.method == "push" && m.args.len() == 1 => {
+                let r = self.expr(&m.receiver, n);
+                let a = self.expr(&m.args[0], n);
+                let fix = format!("{}.push({})?", r, a);
+                format!("{}{}\n", i, self.diag("E0072", m, "`push` は Result を返すが、`;` で捨てている (Rust では `#[must_use]` の警告だけ)", Some(&fix)))
+            }
+            Stmt::Expr(Expr::Block(b), _) if b.label.is_none() && b.attrs.is_empty() && matches!(b.block.stmts.first(), Some(Stmt::Local(l)) if l.attrs.iter().any(|a| a.path().is_ident("with"))) => {
+                // むき出しのブロックの先頭が `#[with]` の let なら、ブロックを消して with の本体にする。
+                self.block_lines(&b.block.stmts, n)
             }
             Stmt::Expr(e, _) => format!("{}{}\n", i, self.expr(e, n)),
             Stmt::Item(it) => format!("{}{}\n", i, self.outside(it, "関数の中の項目")),
@@ -1084,16 +1211,23 @@ impl Cx {
             Expr::Reference(r) => format!("&{}{}", if r.mutability.is_some() { "mut " } else { "" }, self.operand(&r.expr, n)),
             Expr::Binary(b) => self.binary(b, n),
             Expr::Assign(a) => format!("{} = {}", self.expr(&a.left, n), self.expr(&a.right, n)),
+            Expr::Call(c) if matches!(&*c.func, Expr::Path(p) if p.path.segments.len() == 2 && p.path.segments[0].ident == "String" && p.path.segments[1].ident == "from") && c.args.len() == 1 => {
+                let a = self.expr(&c.args[0], n);
+                let fix = format!("std::string::String::from_str({})?", a);
+                self.diag("E0072", c, "`String::from` は Rust では確保の失敗で abort だが、Kasane の `String.from_str` は Result を返す", Some(&fix))
+            }
             Expr::Call(c) => {
                 let f = self.expr(&c.func, n);
-                let a: Vec<String> = c.args.iter().map(|x| self.expr(x, n)).collect();
-                format!("{}({})", f, a.join(", "))
+                let d = n + usize::from(c.args.iter().any(|x| matches!(x, Expr::Closure(_))));
+                let a: Vec<String> = c.args.iter().map(|x| self.expr(x, d)).collect();
+                format!("{}({})", f, wrap_args(&a, n))
             }
             Expr::MethodCall(m) => self.method_call(m, n),
             Expr::Field(f) => match &f.member {
                 syn::Member::Named(id) => format!("{}.{}", self.operand(&f.base, n), id),
                 syn::Member::Unnamed(_) => self.diag("E0065", f, "タプルの添字 `p.0` は書けない", Some("パターンで取り出す: `let (a, b) = p`")),
             },
+            Expr::Index(i) if self.never => self.diag("E0072", i, "添字 `v[i]` は範囲外で panic するが、この fn は `#[panics(never)]` (E4003)", Some("`v.get(i)` を `match` する。または `#[panics(may)]` にする")),
             Expr::Index(i) => format!("{}[{}]", self.operand(&i.expr, n), self.expr(&i.index, n)),
             Expr::Try(t) => format!("{}?", self.operand(&t.expr, n)),
             Expr::Tuple(t) => {
@@ -1106,7 +1240,7 @@ impl Cx {
             Expr::Array(a) => format!("[{}]", a.elems.iter().map(|x| self.expr(x, n)).collect::<Vec<_>>().join(", ")),
             Expr::Repeat(r) => format!("[{}; {}]", self.expr(&r.expr, n), self.const_expr(&r.len)),
             Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => self.block(&b.block, n),
-            Expr::Unsafe(u) => self.diag("E0070", u, "`unsafe { .. }` は理由の 2 つの文字列が要る (`safety!` の対応は次の段)", None),
+            Expr::Unsafe(u) => self.unsafe_block(u, n),
             Expr::If(i) => self.if_expr(i, n),
             Expr::Match(m) => self.match_expr(m, n),
             Expr::Loop(l) if l.label.is_none() => format!("loop {}", self.block(&l.body, n)),
@@ -1122,7 +1256,7 @@ impl Cx {
             Expr::Struct(s) => self.struct_lit(s, n),
             Expr::Cast(c) => self.cast(c, n),
             Expr::Macro(m) => self.macro_expr(m, n),
-            Expr::Closure(c) => self.diag("E0073", c, "閉包は引数の型と capture を型検査で求める (意味の段。この段では未対応)", None),
+            Expr::Closure(c) => self.closure(c, n),
             Expr::Range(r) => self.diag("E0070", r, "範囲式は `for x in a..b` の位置だけ受ける", None),
             Expr::Await(a) => self.diag("E0070", a, "`.await` は書けない", Some("`std.task.spawn_local`・`join_task`")),
             other => self.outside(other, "この式"),
@@ -1192,6 +1326,15 @@ impl Cx {
 
     fn method_call(&mut self, m: &syn::ExprMethodCall, n: usize) -> String {
         let name = m.method.to_string();
+        // 設計 4.2: Rust では確保の失敗は abort・失敗しない呼び出しが、Kasane では Result を返す。
+        if name == "to_string" && m.args.is_empty() {
+            let r = self.expr(&m.receiver, n);
+            let fix = format!("std::string::String::from_str({})?", r);
+            return self.diag("E0072", m, "`to_string()` は Rust では確保の失敗で abort だが、Kasane の `String.from_str` は Result を返す", Some(&fix));
+        }
+        if self.never && matches!(name.as_str(), "unwrap" | "expect") {
+            return self.diag("E0072", m, &format!("`{}()` は panic しうるが、この fn は `#[panics(never)]` (E4003)", name), Some("`?` か `match` で取り出す。または `#[panics(may)]` にする"));
+        }
         // `.is_some()` → `is Some(_)` (E2055)。
         if m.args.is_empty() && m.turbofish.is_none() {
             let pat = match name.as_str() {
@@ -1218,8 +1361,9 @@ impl Cx {
             }
             None => String::new(),
         };
-        let a: Vec<String> = m.args.iter().map(|x| self.expr(x, n)).collect();
-        format!("{}.{}{}({})", r, name, tf, a.join(", "))
+        let d = n + usize::from(m.args.iter().any(|x| matches!(x, Expr::Closure(_))));
+        let a: Vec<String> = m.args.iter().map(|x| self.expr(x, d)).collect();
+        format!("{}.{}{}({})", r, name, tf, wrap_args(&a, n))
     }
 
     fn cast(&mut self, c: &syn::ExprCast, n: usize) -> String {
@@ -1292,6 +1436,75 @@ impl Cx {
         // 先頭式では struct リテラルを括弧で囲む (`expr_nostruct`)。
         let s = self.expr(e, n);
         if contains_struct_lit(e) { format!("({})", s) } else { s }
+    }
+
+    /// `unsafe { safety!("分類", "理由"); .. }` → `unsafe "分類" "理由" { .. }` (設計 3.1)。`safety!` は先頭の文にちょうど 1 つ、引数は文字列リテラル 2 つだけ。
+    fn unsafe_block(&mut self, u: &syn::ExprUnsafe, n: usize) -> String {
+        let first = match u.block.stmts.first() {
+            Some(Stmt::Macro(m)) if m.mac.path.is_ident("safety") => Some(m.mac.clone()),
+            Some(Stmt::Expr(Expr::Macro(m), _)) if m.mac.path.is_ident("safety") => Some(m.mac.clone()),
+            _ => None,
+        };
+        let Some(mac) = first else {
+            return self.diag("E0070", u, "`unsafe` ブロックの先頭の文は `safety!(\"分類\", \"理由\");` でなければならない", Some("unsafe { safety!(\"分類\", \"理由\"); .. }"));
+        };
+        let args = mac.parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated);
+        let lits: Option<Vec<String>> = args.ok().and_then(|a| {
+            let v: Vec<String> = a.iter().filter_map(|e| if let Expr::Lit(syn::ExprLit { lit: Lit::Str(_), .. }) = e { Some(lit_text(match e { Expr::Lit(l) => &l.lit, _ => unreachable!() })) } else { None }).collect();
+            (v.len() == 2 && a.len() == 2).then_some(v)
+        });
+        let Some(l) = lits else {
+            return self.diag("E0070", u, "`safety!` の引数は文字列リテラル 2 つだけ", Some("safety!(\"分類\", \"理由\")"));
+        };
+        if u.block.stmts[1..].iter().any(|st| matches!(st, Stmt::Macro(m) if m.mac.path.is_ident("safety"))) {
+            return self.diag("E0070", u, "`safety!` は unsafe ブロックごとにちょうど 1 つ", None);
+        }
+        self.scopes.push(vec![]);
+        let body = self.block_lines(&u.block.stmts[1..], n + 1);
+        self.scopes.pop();
+        format!("unsafe {} {} {{\n{}{}}}", l[0], l[1], body, ind(n))
+    }
+
+    /// 型注釈つきで外の束縛を取り込まない閉包だけ写す。`capture` は型検査 (借りか move か) で決めるので、外の名前を使う閉包は E0073。
+    fn closure(&mut self, c: &syn::ExprClosure, n: usize) -> String {
+        if c.asyncness.is_some() || c.constness.is_some() || c.movability.is_some() || c.capture.is_some() {
+            return self.diag("E0073", c, "`move`・`async`・`static` の閉包は capture を型検査で決める (推論の段)", None);
+        }
+        let mut ps = vec![];
+        let mut pnames = vec![];
+        for p in &c.inputs {
+            match p {
+                Pat::Type(pt) => match &*pt.pat {
+                    Pat::Ident(i) if i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none() => {
+                        pnames.push(i.ident.to_string());
+                        ps.push(format!("{}: {}", i.ident, self.ty(&pt.ty)));
+                    }
+                    other => return self.outside(other, "閉包の引数のパターン"),
+                },
+                other => return self.diag("E0073", other, "閉包の引数の型は型検査で求める (推論の段)。この段では `|x: T|` と書く", Some("`|x: T| -> R { .. }`")),
+            }
+        }
+        let ret = match &c.output {
+            syn::ReturnType::Type(_, t) => self.ty(t),
+            syn::ReturnType::Default => return self.diag("E0073", c, "閉包の戻り値の型は型検査で求める (推論の段)。この段では `-> R` を書く", Some("`|x: T| -> R { .. }`")),
+        };
+        // 外の束縛を使うか (欄・メソッドの名前は除く)。
+        let mut used = vec![];
+        idents_of(syn::__private::ToTokens::to_token_stream(&*c.body), &mut used, false);
+        let outer: Vec<String> = used.into_iter().filter(|u| !pnames.contains(u) && self.scopes.iter().flatten().any(|(k, _)| k == u)).collect();
+        if !outer.is_empty() {
+            return self.diag("E0073", c, &format!("閉包が外の束縛 ({}) を使う。capture (借りか move か) は型検査で決める (推論の段)", outer.join("・")), None);
+        }
+        self.scopes.push(vec![]);
+        for nm in &pnames {
+            self.declare(c, nm, None);
+        }
+        let body = match &*c.body {
+            Expr::Block(b) if b.label.is_none() => self.block(&b.block, n),
+            e => format!("{{\n{}{}\n{}}}", ind(n + 1), self.expr(e, n + 1), ind(n)),
+        };
+        self.scopes.pop();
+        format!("fn({}) -> {} capture [] {}", ps.join(", "), ret, body)
     }
 
     fn if_expr(&mut self, i: &syn::ExprIf, n: usize) -> String {
@@ -1460,6 +1673,32 @@ impl Cx {
 }
 
 /// リテラルの元の字面 (接尾辞・`_` 区切り・エスケープをそのまま)。
+/// 引数に複数行の閉包を含む呼び出しは、1 引数 1 行の折り返しの形 (正規形の args_wrap) で書く。
+fn wrap_args(a: &[String], n: usize) -> String {
+    if a.iter().any(|x| x.starts_with("fn(") && x.contains('\n')) {
+        let i = ind(n + 1);
+        format!("\n{}\n{}", a.iter().map(|x| format!("{}{},", i, x)).collect::<Vec<_>>().join("\n"), ind(n))
+    } else {
+        a.join(", ")
+    }
+}
+
+fn idents_of(ts: proc_macro2::TokenStream, out: &mut Vec<String>, mut after_dot: bool) {
+    for t in ts {
+        match t {
+            proc_macro2::TokenTree::Group(g) => idents_of(g.stream(), out, false),
+            proc_macro2::TokenTree::Ident(i) => {
+                if !after_dot {
+                    out.push(i.to_string());
+                }
+                after_dot = false;
+            }
+            proc_macro2::TokenTree::Punct(p) => after_dot = p.as_char() == '.',
+            _ => after_dot = false,
+        }
+    }
+}
+
 fn lit_text(l: &Lit) -> String {
     match l {
         Lit::Str(x) => x.token().to_string(),

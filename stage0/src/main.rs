@@ -15,6 +15,7 @@ mod headers;
 mod lexer;
 mod ksnh;
 mod ksnr;
+mod ksnr_rev;
 mod ksnh_sync;
 mod lexrules;
 mod arith_proof;
