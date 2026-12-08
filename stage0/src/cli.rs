@@ -2700,7 +2700,8 @@ fn cmd_fix(weaken: bool) -> i32 {
             }
         }
         // 位置が重なる直し (リテラルの型の接尾辞など) と同じ回に当てると文面が壊れるので、ほかの直しが無い回にだけ当てる。
-        if only.is_none() && by_file.is_empty() {
+        // `KSN_FIX_ONLY=E4037` は、この `+` / `-` への書き換え (E4037 の直し) だけを当てる。
+        if only.as_ref().map_or(true, |o| o.iter().any(|c| c == "E4037")) && by_file.is_empty() {
             for f in wrap_fixes {
                 by_file.entry(f.file.clone()).or_default().push(f);
             }

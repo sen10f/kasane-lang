@@ -2212,6 +2212,25 @@ fn recursion_through_a_fn_bounded_parameter_requires_a_stack_declaration() {
 }
 
 #[test]
+fn recursion_through_a_fn_value_passed_to_a_fn_bounded_parameter_requires_a_stack_declaration() {
+    // 閉包の代わりに関数値 (`t.gen(t.spin)`。E2073 が書かせる形) を渡しても、呼び出し先の `f.call` が候補になる。
+    let src = [
+        "fn t.gen[F: core.ops.Fn<(), (), [], never>](f: F) -> () uses [] panics never",
+        "    f.call(())",
+        "end t.gen",
+        "",
+        "fn t.spin() -> () uses [] panics never",
+        "    t.gen(t.spin)",
+        "end t.spin",
+        "",
+    ]
+    .join("\n");
+    let t = Tmp::new("fn_value_rec", &main_wrap(&src, ""));
+    let out = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(codes(&out).iter().any(|c| c == "E4010"), "{}", out);
+}
+
+#[test]
 fn a_trivial_closure_argument_keeps_the_generic_non_recursive() {
     // 呼び出し先がパラメータを呼んでも、渡したクロージャが再帰しなければ E4010 にはならない。
     let nl = char::from(10u8).to_string();

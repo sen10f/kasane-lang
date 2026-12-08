@@ -68,7 +68,7 @@ end t.spin
 fn t.count(n: u32) -> u32 uses [] panics never
     let mut i = 0u32
     while i < n {
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     i
 end t.count
@@ -1466,7 +1466,7 @@ fn t.sum(n: i64) -> i64 uses [] panics never pub
     let mut i = 0i64
     while i < n {
         a.add(i)
-        i = i.wrapping_add(1i64)
+        i = i + 1i64
     }
     t.via_ref(&mut a)
     t.via_deref(&mut a)
@@ -1478,7 +1478,7 @@ fn t.outer(n: i64) -> i64 uses [] panics never pub
     let mut i = 0i64
     while i < n {
         o.bump(i)
-        i = i.wrapping_add(1i64)
+        i = i + 1i64
     }
     o.acc.get()
 end t.outer
@@ -1488,7 +1488,7 @@ fn t.hits(n: i64) -> u32 uses [] panics never pub
     let mut i = 0i64
     while i < n {
         o.bump(i)
-        i = i.wrapping_add(1i64)
+        i = i + 1i64
     }
     o.hits
 end t.hits
@@ -2466,7 +2466,7 @@ fn spawn_and_frame_new_carry_effect_notes() {
     }
     let t = Tmp::new(
         "t.effnote_task",
-        "fn t.work() -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    7u32\nend t.work\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work()\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
+        "fn t.work(n: u32) -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    n\nend t.work\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work(7u32)\n        })\n        h.join_task()\n    })\n    if r == 7u32 {\n        core.mem.drop(std.io.print_line(\"ok\"))\n    }\nend t.main\n",
     );
     // `--opt` は async のプログラムで以前から通らない (小さな関数のインライン化が panics never の poll に panic を入れる) ので、最適化なしだけ見る。
     {

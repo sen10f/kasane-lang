@@ -195,6 +195,8 @@ fn frame_send(p: &Program, tk: &TypeCk, frames: &[(usize, Vec<(usize, String, bo
     }
     let mut reach: BTreeSet<String> = BTreeSet::new();
     let mut stack: Vec<String> = tk.task_roots.iter().map(|(_, n)| n.clone()).collect();
+    // 根が関数 (関数値のタスク) なら、その関数自身の枠も対象。
+    reach.extend(stack.iter().cloned());
     while let Some(n) = stack.pop() {
         if let Some(es) = tk.edges.get(&n) {
             for e in es {

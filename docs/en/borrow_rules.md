@@ -560,12 +560,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 
 ```
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
-    let spawned = std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [] {
-            t.worker()
-        },
-    )
+    let spawned = std.thread.spawn(std.alloc.SYSTEM, t.worker)
     let handle = match spawned {
         Ok(h) => h
         Err(_) => core.panic.panic("spawn failed")
@@ -580,7 +575,7 @@ fn t.worker() -> u32 uses [] panics never
 end t.worker
 ```
 
-With `capture []`, no outer local variable is captured, and only the `'static` function `t.worker` is called.
+No closure is made: the `'static` function value `t.worker`, which captures no outer local variable, is passed as is.
 
 **Rejected program** (`docs/borrow_rules/K10_ng.ksn`):
 

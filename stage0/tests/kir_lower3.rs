@@ -125,7 +125,7 @@ fn t.names(n: u32) -> alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.a
         let mut s = alloc.string.String.new(std.alloc.SYSTEM)
         core.mem.drop(s.push_str(\"abc\"))
         core.mem.drop(v.push(s))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.names
@@ -137,7 +137,7 @@ fn t.items(n: u32) -> alloc.vec.Vec<t.Item, std.alloc.System> uses [alloc] panic
         let mut s = alloc.string.String.new(std.alloc.SYSTEM)
         core.mem.drop(s.push_str(\"ab\"))
         core.mem.drop(v.push(t.Item { name: s, v: i }))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.items
@@ -310,7 +310,7 @@ fn t.names(n: u32) -> alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.a
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.names
@@ -320,7 +320,7 @@ fn t.items(n: u32) -> alloc.vec.Vec<t.Item, std.alloc.System> uses [alloc] panic
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.Item { name: t.word(), v: i }))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.items
@@ -373,7 +373,7 @@ fn t.sum_scalar(n: u32) -> u32 uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(i))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     let mut total = 0u32
     for x in &v {
@@ -1708,7 +1708,7 @@ fn t.for_break(n: u32, k: usize) -> usize uses [alloc] panics never
         if seen >= k {
             break
         }
-        seen = seen.wrapping_add(1usize).wrapping_add(it.name.len())
+        seen = (seen + 1usize).wrapping_add(it.name.len())
     }
     seen
 end t.for_break

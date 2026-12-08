@@ -201,7 +201,12 @@ fn net_scope_with_only_cidrs_refuses_names() {
     let t = scoped_pkg("netscope_cidr", "[scope]\n\"io.net.connect\" = [\"127.0.0.0/8:1-65535\"]\n\"io.net.listen\" = [\"127.0.0.1:0\"]\n");
     let vm = scoped_vm(&t);
     expect_lines(&vm, &["connect loopback ip: ok", "connect localhost: denied", "resolve localhost: denied", "resolve loopback ip: ok"]);
-    assert_eq!(scoped_native(&t), vm, "VM とネイティブの出力が違う");
+    // 範囲が IP・CIDR だけのネイティブは seccomp で UDP の socket そのものを拒む (G14 の `sock udp`。w-g14net.md)。VM は宛先で照合する
+    // ので UDP の行だけが違う (ネイティブは bind が OS の誤りになり、その先の送信は走らない)。UDP 以外の行は同じ。
+    let native = scoped_native(&t);
+    expect_lines(&native, &["udp bind loopback: os", "udp bind any: denied"]);
+    let no_udp = |s: &str| s.lines().filter(|l| !l.starts_with("udp ")).collect::<Vec<_>>().join("\n");
+    assert_eq!(no_udp(&native), no_udp(&vm), "UDP 以外の行で VM とネイティブの出力が違う");
 }
 
 /// 範囲を書かないパッケージは今までどおり (名前の listen も通る)。範囲を書いたパッケージは木走査の試験で照合なしに走らない。

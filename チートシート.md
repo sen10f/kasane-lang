@@ -396,9 +396,7 @@ end app.fact
 ```
 fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
-        let a = std.task.spawn_local(fn() -> u32 capture [] {
-            t.worker()
-        })
+        let a = std.task.spawn_local(t.worker)
         let r = a.join_task()
         core.mem.drop(r)
     })

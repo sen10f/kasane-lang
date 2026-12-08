@@ -146,8 +146,11 @@ impl<'a> Cx<'a> {
                     let mut fs = self.val_facts(v, truth, depth + 1);
                     fs.extend(self.facts_at(p));
                     // 辺の時点の値は、辺の後 (`jb` の引数の付け替え・`jb` の中・`jb` に支配される閉路の本体) で作り直されうる。
-                    // 事実に現れる値は定数か、定義が `jb` を真に支配するものだけを残す (そうでない値は、jb に着いた時点の値と同じとは限らない)。
-                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.defblk.get(v).is_some_and(|&db| db != jb && self.dom.dominates(db, jb))));
+                    // 事実に現れる値は定数か、定義が `jb` に支配されない (`jb` 自身も含めない) ものだけを残す。
+                    // `jb` の最後の通過より後に定義 `db` を通るには、`jb` を通らずに `db` へ着く道が要る。`jb` は使いを支配するので、
+                    // そのような `db` は `jb` に支配される。支配されない値は、最後の通過の時点のものがそのまま使いに届く
+                    // (`a && b` の右辺の中で定義した値 `b.len()` の `i < len` もここで残る)。
+                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.defblk.get(v).is_some_and(|&db| !self.dom.dominates(jb, db))));
                     acc = Some(match acc {
                         None => fs,
                         Some(prev) => prev.into_iter().filter(|x| fs.contains(x)).collect(),
@@ -340,5 +343,12 @@ mod tests {
         // 大きい引き数 (x >= 3 のとき x - 4) は拒む。
         let big = "    %2: u8 = const.u8 3\n    %3: bool = icmp.ge.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %5: u8 = const.u8 4\n    %4: u8 = sub.u8.trap %0, %5\n    ret %4\n  b2():\n    ret %2\n";
         assert_eq!(errs(&module(ARGS, big)).len(), 1);
+    }
+
+    /// `while going && i < len(..)` の形: 右辺 (`b3`) で定義した `%12` は合流 `b4` に支配されないので、`i < %12` の事実は合流の先に届く。
+    #[test]
+    fn facts_with_values_defined_on_one_edge_of_a_short_circuit_join_survive() {
+        let body = "    %2: u8 = const.u8 0\n    %3: bool = const.bool true\n    br b1(%2, %3)\n  b1(%4: u8, %5: bool):\n    %6: bool = const.bool false\n    br_if %5, b2(), b3(%6)\n  b2():\n    %7: bool = icmp.lt.u8 %4, %1\n    br b3(%7)\n  b3(%8: bool):\n    br_if %8, b4(), b5()\n  b4():\n    %9: u8 = const.u8 1\n    %10: u8 = add.u8.trap %4, %9\n    br b1(%10, %3)\n  b5():\n    ret %4\n";
+        assert!(errs(&module(ARGS, body)).is_empty(), "{:?}", errs(&module(ARGS, body)));
     }
 }

@@ -1691,7 +1691,7 @@ fn t.in_loops(n: u32) -> u32 uses [io.console.out] panics never
                 if i == n {
                     return i.wrapping_mul(10u32).wrapping_add(j)
                 }
-                j = j.wrapping_add(1u32)
+                j = j + 1u32
             }
         }
         r.get()
@@ -2289,7 +2289,7 @@ fn t.make(n: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics ne
                 break
             }
         }
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.make
@@ -2430,7 +2430,7 @@ fn t.churn(n: u32) -> usize uses [alloc] panics never
         let v = t.make(3u32)
         core.mem.drop(t.make(2u32))
         total = total.wrapping_add(v.len())
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     total
 end t.churn
@@ -2441,7 +2441,7 @@ fn t.churn_exit(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         let v = t.make(i)
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
         if i == 3u32 {
             continue
         }
@@ -2534,7 +2534,7 @@ pub const KIR_CLOSURE_FNS: &str = "fn t.apply[F: core.ops.Fn<(u64,), u64, E, P>,
     let mut i = 0u64
     while i < n {
         acc = acc.wrapping_add(f(i))
-        i = i.wrapping_add(1u64)
+        i = i + 1u64
     }
     acc
 end t.apply
@@ -2669,7 +2669,7 @@ fn t.make(n: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics ne
                 break
             }
         }
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v
 end t.make
@@ -2685,7 +2685,7 @@ fn t.vs_run(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     let mut total = v.len()
     loop {
@@ -2706,7 +2706,7 @@ fn t.vs_clear(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v.clear()
     core.mem.drop(v.push(t.word()))
@@ -2718,7 +2718,7 @@ fn t.vs_keep(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     v.len()
 end t.vs_keep
@@ -2732,7 +2732,7 @@ fn t.names_run(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     let names = t.Names { items: v }
     t.names_len(names)
@@ -2743,7 +2743,7 @@ fn t.names_push(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(names.items.push(t.word()))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     names.items.len()
 end t.names_push
@@ -2753,7 +2753,7 @@ fn t.vv_run(n: u32) -> usize uses [alloc] panics never
     let mut i = 0u32
     while i < n {
         core.mem.drop(v.push(t.make(i)))
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     let mut total = 0usize
     loop {
@@ -2784,7 +2784,7 @@ fn t.str_build(n: usize) -> usize uses [alloc] panics never
                 break
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     s.len()
 end t.str_build
@@ -2856,7 +2856,7 @@ fn t.ring_new(cap: usize) -> t.Ring uses [alloc] panics never
                 break
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     t.Ring { items: items, head: 0usize, len: 0usize, cap: cap }
 end t.ring_new
@@ -2912,7 +2912,7 @@ fn t.ring_run(cap: usize) -> u32 uses [alloc] panics never
                 }
             }
         }
-        i = i.wrapping_add(1u32)
+        i = i + 1u32
     }
     loop {
         match t.ring_pop(&mut r) {

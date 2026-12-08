@@ -121,9 +121,10 @@ def one_data(job):
     if b['crashed'] and not a['crashed']:
         diffs.append('crash')
     # fmt と fix が消す符号: 直しの付いていた診断・E0020・E4036 (fix が省略形を明示の形に書き出す。診断に直しの印は付かない)・
+    # E4037 (fix が溢れないと証明できる wrapping_* を + / - に書き換える。arith_proof::wrap_fixes で、診断に直しの印は付かない)・
     # fix の後に消えた字句と書き方の誤り (E00xx。fmt が直す)。
     b_all = b['codes'] + b['fixable']
-    drop = set(a['fixable']) | {'E0020', 'E4036'} | {c for c in a['codes'] if c.startswith('E00') and c not in b_all}
+    drop = set(a['fixable']) | {'E0020', 'E4036', 'E4037'} | {c for c in a['codes'] if c.startswith('E00') and c not in b_all}
     # 符号ごとの件数で比べる (集合だと、同じ符号の診断が増えたり減ったりしても見えない)。
     before = sorted(c for c in a['codes'].elements() if c not in drop)
     after = sorted(c for c in b_all.elements() if c not in drop)

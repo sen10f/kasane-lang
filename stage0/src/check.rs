@@ -5474,16 +5474,26 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let args = items(&nf(n)[1]);
-                if !matches!(self.callee_target(&nf(n)[0], &Env::new()), Some((ref t, _)) if t == B) || args.len() != 1 || nname(&args[0]) != "Closure" {
+                if !matches!(self.callee_target(&nf(n)[0], &Env::new()), Some((ref t, _)) if t == B) || args.len() != 1 {
                     continue;
                 }
+                // 見る所: 閉包なら本体の呼び出しの呼び先と、その引数に置いた関数値。関数値 (`block_on(t.inner)`、`spawn_local(t.inner)`) なら
+                // その関数そのもの (閉包を関数値に書き換える E2073 の直しの後でも、同じ入れ子を拒む)。
                 let mut inner = vec![];
-                walk(&args[0], &mut inner);
-                for c in inner {
-                    if nname(c) != "Call" || std::ptr::eq(c, n) {
-                        continue;
+                let mut sites: Vec<&V> = vec![];
+                if nname(&args[0]) == "Closure" {
+                    walk(&args[0], &mut inner);
+                    for c in inner {
+                        if nname(c) == "Call" && !std::ptr::eq(c, n) {
+                            sites.push(&nf(c)[0]);
+                            sites.extend(items(&nf(c)[1]).iter());
+                        }
                     }
-                    let Some((t, _)) = self.callee_target(&nf(c)[0], &Env::new()) else { continue };
+                } else {
+                    sites.push(&args[0]);
+                }
+                for c in sites {
+                    let Some((t, _)) = self.callee_target(c, &Env::new()) else { continue };
                     let hit = t == B || {
                         let mut seen = BTreeSet::new();
                         self.reaches(&t, B, &mut seen, &mut memo)
