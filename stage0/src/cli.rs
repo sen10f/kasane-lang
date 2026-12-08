@@ -124,6 +124,17 @@ fn held_e4025(items: &[Item]) -> std::collections::HashSet<(String, usize)> {
             bad.insert(n);
         }
     }
+    // uses・panics をまだ書いていない関数 (`.ksnr` の写し・推論の段の入力) を呼ぶ関数の E4025 も保留する。呼び先の uses が決まる前の
+    // 値から求めた E4025 は、宣言を正しく広く書いた呼び出し元を狭めるため (設計 6.2 の 3: 呼び先から先に決める不動点)。
+    for f in items.iter().filter(|i| i.code == "E4025").filter_map(|i| i.file.as_ref()).collect::<std::collections::BTreeSet<_>>() {
+        for l in read(f).lines() {
+            if l.starts_with("fn ") && !l.contains(" uses [") {
+                if let Some(n) = fn_name(l) {
+                    bad.insert(n);
+                }
+            }
+        }
+    }
     if bad.is_empty() {
         return Default::default();
     }

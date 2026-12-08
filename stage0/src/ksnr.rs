@@ -47,6 +47,27 @@ impl Translation {
     pub fn ksnr_pos(&self, raw_line: usize) -> Option<(usize, usize)> {
         self.map.get(raw_line.checked_sub(1)?).copied()
     }
+
+    /// 横の表 (`#[uses(..)]`・`#[panics(..)]`) を、本体のある関数の見出しの `uses [..] panics ..` に書く。両方そろった関数だけ
+    /// (文法は uses と panics を対でしか省けない。設計 6.2 の 1)。効果変数 (`uses [E] panics P`) は推論できないのでこれで決まる。
+    /// 書かない関数の uses・panics は後ろの推論 (`ksn fix`) が決める。照合 (宣言が実際より広くないか) は検査器の E4025 の仕事。
+    pub fn with_bounds(&self) -> String {
+        let mut lines: Vec<String> = self.raw.lines().map(String::from).collect();
+        for b in &self.bounds {
+            let (Some(u), Some(p)) = (&b.uses, &b.panics) else { continue };
+            for l in lines.iter_mut() {
+                let Some(rest) = l.strip_prefix(&format!("fn {}", b.fqn)) else { continue };
+                if !(rest.starts_with('(') || rest.starts_with('[')) || l.contains(" uses [") {
+                    continue;
+                }
+                let from = l.rfind(" -> ").map_or(0, |i| i + 4);
+                let at = [" impls ", " stack ", " depth "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
+                l.insert_str(at, &format!(" uses [{}] panics {}", u.join(", "), p));
+                break;
+            }
+        }
+        lines.join("\n") + if self.raw.ends_with('\n') { "\n" } else { "" }
+    }
 }
 
 const MARK_OPEN: char = '\u{1}';
@@ -120,7 +141,8 @@ pub fn cmd(args: &[String]) -> i32 {
     };
     match translate(&src, module) {
         Ok(t) => {
-            print!("{}", t.raw);
+            // `--apply-bounds`: 横の表の効果を見出しに書いた形で出す (往復の道具 tests/ksnr_roundtrip.py が使う)。
+            print!("{}", if args.iter().any(|a| a == "--apply-bounds") { t.with_bounds() } else { t.raw.clone() });
             if args.iter().any(|a| a == "--map") {
                 for (i, (l, c)) in t.map.iter().enumerate() {
                     eprintln!("map {} {}:{}", i + 1, l, c);
@@ -180,6 +202,90 @@ struct Cx {
     bounds: Vec<Bound>,
     /// 今の fn が明示の `#[panics(never)]` を持つ (unwrap・添字を止める。設計 4.2)。
     never: bool,
+    /// 借りて取り込む閉包の本体の中: (閉包の本体の幕の深さ, 借りて取り込んだ名前)。値の位置の使用に `*` を足す (設計 6.2 の 3)。
+    caps: Vec<(usize, HashSet<String>)>,
+    /// 受け手・欄・添字の土台の名前には `*` を足さない (自動の参照外し)。
+    no_star: bool,
+    /// 代入・複合代入の左辺の名前は型に関わらず `*` を足す。
+    force_star: bool,
+    /// `*` を足さない名前の位置 (式の住所): 閉包の末尾の式・呼び出しの関数の位置 (既存の `.ksn` は `x`・`c()` と書く)。
+    plain_paths: HashSet<usize>,
+    /// 呼び出しの引数の位置の名前 (型が基本型と分かるときだけ `*` を足す。他は `&&T` → `&T` の強制に任せる)。
+    arg_paths: HashSet<usize>,
+    /// この file の `&mut self` のメソッド名 (閉包が `&mut` で取り込むかの判定用)。
+    mut_methods: HashSet<String>,
+}
+
+/// 標準ライブラリの `&mut self` のメソッド (spec/stdlib の `self: &mut`)。閉包の本体で `x.m(..)` と呼ぶ名前を `&mut` で取り込む印。
+const MUT_METHODS: &[&str] = &[
+    "append", "as_mut", "as_mut_slice", "clear", "compact", "copy_from", "dedup", "extend_from_slice", "get_mut", "grow", "insert", "next", "next_u64", "pop", "pop_back",
+    "pop_front", "push", "push_back", "push_bytes", "push_front", "push_str", "push_u64", "push_i64", "remove", "reserve", "resize", "reverse", "sort", "sort_unstable", "swap",
+    "swap_remove", "take", "truncate", "write", "write_str", "write_bytes", "flush", "read", "feed", "finish", "sub_mut", "rotate_up", "set_link", "step", "drop",
+];
+
+/// 閉包の本体の字句の中で `&mut` で取り込むべき名前 (代入・複合代入・`&mut x`・`&mut self` のメソッド呼び出しの土台)。
+fn mutated_names(ts: proc_macro2::TokenStream, outer: &HashSet<String>, mm: &HashSet<String>, out: &mut HashSet<String>) {
+    use proc_macro2::TokenTree as TT;
+    let v: Vec<TT> = ts.into_iter().collect();
+    let p = |i: usize| -> Option<char> {
+        match v.get(i) {
+            Some(TT::Punct(p)) => Some(p.as_char()),
+            _ => None,
+        }
+    };
+    for (i, t) in v.iter().enumerate() {
+        match t {
+            TT::Group(g) => mutated_names(g.stream(), outer, mm, out),
+            TT::Ident(id) if outer.contains(&id.to_string()) && !(i > 0 && p(i - 1) == Some('.')) => {
+                let name = id.to_string();
+                // `&mut x`
+                if i >= 2 && matches!(&v[i - 1], TT::Ident(m) if m == "mut") && p(i - 2) == Some('&') {
+                    out.insert(name);
+                    continue;
+                }
+                // 土台の後ろの `[..]` と `.欄` をたどる。
+                let mut j = i + 1;
+                let mut last_method = None;
+                loop {
+                    match v.get(j) {
+                        Some(TT::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Bracket => j += 1,
+                        Some(TT::Punct(d)) if d.as_char() == '.' => match (v.get(j + 1), v.get(j + 2)) {
+                            (Some(TT::Ident(m)), Some(TT::Group(g))) if g.delimiter() == proc_macro2::Delimiter::Parenthesis => {
+                                last_method = Some(m.to_string());
+                                j += 3;
+                            }
+                            (Some(TT::Ident(_)), _) => {
+                                last_method = None;
+                                j += 2;
+                            }
+                            _ => break,
+                        },
+                        _ => break,
+                    }
+                    if let Some(m) = &last_method {
+                        // メソッドの呼び出しで終わる: `&mut self` のメソッドなら変更。続く `.` があれば先へ。
+                        if p(j) != Some('.') {
+                            if MUT_METHODS.contains(&m.as_str()) || mm.contains(m) {
+                                out.insert(name.clone());
+                            }
+                            break;
+                        }
+                    }
+                }
+                // 代入・複合代入 (`==`・`=>` は除く)。
+                let assign = match (p(j), p(j + 1), p(j + 2)) {
+                    (Some('='), n, _) => !matches!(n, Some('=') | Some('>')),
+                    (Some('+' | '-' | '*' | '/' | '%' | '^' | '&' | '|'), Some('='), _) => true,
+                    (Some('<'), Some('<'), Some('=')) | (Some('>'), Some('>'), Some('=')) => true,
+                    _ => false,
+                };
+                if assign && last_method.is_none() {
+                    out.insert(name);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// E0071 の主案: 入力を写し直した Rust の形 (そのまま貼れる)。逆変換が読めない形のときだけ固定の案内にする。
@@ -227,7 +333,7 @@ fn pos<T: Spanned>(t: &T) -> (usize, usize) {
 
 impl Cx {
     fn new(module: &str) -> Cx {
-        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false }
+        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false, caps: vec![], no_star: false, force_star: false, plain_paths: HashSet::new(), arg_paths: HashSet::new(), mut_methods: HashSet::new() }
     }
 
     fn diag<T: Spanned>(&mut self, code: &'static str, at: &T, msg: &str, fix: Option<&str>) -> String {
@@ -265,6 +371,28 @@ impl Cx {
 
     fn collect_names(&mut self, items: &[Item]) {
         for it in items {
+            let is_mut_self = |sig: &syn::Signature| matches!(sig.inputs.first(), Some(syn::FnArg::Receiver(r)) if r.reference.is_some() && r.mutability.is_some());
+            match it {
+                Item::Impl(im) => {
+                    for x in &im.items {
+                        if let syn::ImplItem::Fn(f) = x {
+                            if is_mut_self(&f.sig) {
+                                self.mut_methods.insert(f.sig.ident.to_string());
+                            }
+                        }
+                    }
+                }
+                Item::Trait(t) => {
+                    for x in &t.items {
+                        if let syn::TraitItem::Fn(f) = x {
+                            if is_mut_self(&f.sig) {
+                                self.mut_methods.insert(f.sig.ident.to_string());
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
             let n = match it {
                 Item::Fn(f) => Some(f.sig.ident.to_string()),
                 Item::Struct(s) => Some(s.ident.to_string()),
@@ -1246,7 +1374,17 @@ impl Cx {
                 Lit::Str(_) if !lit_text(&l.lit).starts_with('r') => lit_text(&l.lit),
                 _ => self.outside(l, "この種類のリテラル (raw 文字列・C 文字列)"),
             },
-            Expr::Path(p) if p.qself.is_none() => self.path_segments(&p.path, true),
+            Expr::Path(p) if p.qself.is_none() => {
+                let addr = p as *const syn::ExprPath as usize;
+                let single = p.path.segments.len() == 1 && p.path.leading_colon.is_none();
+                let name = if single { p.path.segments[0].ident.to_string() } else { String::new() };
+                let forced = std::mem::take(&mut self.force_star);
+                let star = single
+                    && (forced && self.caps.last().is_some_and(|(_, set)| set.contains(&name)) && !self.no_star
+                        || (self.is_borrowed_cap(&name) && !self.plain_paths.contains(&addr) && (!self.arg_paths.contains(&addr) || self.is_prim_name(&name))));
+                self.no_star = false;
+                format!("{}{}", if star { "*" } else { "" }, self.path_segments(&p.path, true))
+            }
             Expr::Paren(p) => format!("({})", self.expr(&p.expr, n)),
             Expr::Unary(u) => {
                 let op = match u.op {
@@ -1259,26 +1397,29 @@ impl Cx {
             }
             Expr::Reference(r) => format!("&{}{}", if r.mutability.is_some() { "mut " } else { "" }, self.operand(&r.expr, n)),
             Expr::Binary(b) => self.binary(b, n),
-            Expr::Assign(a) => format!("{} = {}", self.expr(&a.left, n), self.expr(&a.right, n)),
+            Expr::Assign(a) => format!("{} = {}", self.lhs(&a.left, n), self.expr(&a.right, n)),
             Expr::Call(c) if matches!(&*c.func, Expr::Path(p) if p.path.segments.len() == 2 && p.path.segments[0].ident == "String" && p.path.segments[1].ident == "from") && c.args.len() == 1 => {
                 let a = self.expr(&c.args[0], n);
                 let fix = format!("std::string::String::from_str({})?", a);
                 self.diag("E0072", c, "`String::from` は Rust では確保の失敗で abort だが、Kasane の `String.from_str` は Result を返す", Some(&fix))
             }
             Expr::Call(c) => {
+                if let Expr::Path(p) = &*c.func {
+                    self.plain_paths.insert(p as *const syn::ExprPath as usize);
+                }
                 let f = self.expr(&c.func, n);
                 let hug = hugs_last_closure(&c.args);
                 let d = n + usize::from(!hug && c.args.iter().any(|x| matches!(x, Expr::Closure(_))));
-                let a: Vec<String> = c.args.iter().map(|x| self.expr(x, d)).collect();
+                let a: Vec<String> = c.args.iter().map(|x| self.arg(x, d)).collect();
                 format!("{}({})", f, wrap_args(&a, n, hug))
             }
             Expr::MethodCall(m) => self.method_call(m, n),
             Expr::Field(f) => match &f.member {
-                syn::Member::Named(id) => format!("{}.{}", self.operand(&f.base, n), id),
+                syn::Member::Named(id) => format!("{}.{}", self.base(&f.base, n), id),
                 syn::Member::Unnamed(_) => self.diag("E0065", f, "タプルの添字 `p.0` は書けない", Some("パターンで取り出す: `let (a, b) = p`")),
             },
             Expr::Index(i) if self.never => self.diag("E0072", i, "添字 `v[i]` は範囲外で panic するが、この fn は `#[panics(never)]` (E4003)", Some("`v.get(i)` を `match` する。または `#[panics(may)]` にする")),
-            Expr::Index(i) => format!("{}[{}]", self.operand(&i.expr, n), self.expr(&i.index, n)),
+            Expr::Index(i) => format!("{}[{}]", self.base(&i.expr, n), self.expr(&i.index, n)),
             Expr::Try(t) => format!("{}?", self.operand(&t.expr, n)),
             Expr::Tuple(t) => {
                 if t.elems.is_empty() {
@@ -1368,7 +1509,13 @@ impl Cx {
         };
         // `is` は比較の水準で非結合なので、`&&`・`||` 以外の演算子の項では括弧で囲む。
         let logic = op == "&&" || op == "||";
-        let (l, r) = if logic { (self.expr(&b.left, n), self.expr(&b.right, n)) } else { (self.operand(&b.left, n), self.operand(&b.right, n)) };
+        let (l, r) = if logic {
+            (self.expr(&b.left, n), self.expr(&b.right, n))
+        } else if compound {
+            (self.lhs(&b.left, n), self.operand(&b.right, n))
+        } else {
+            (self.operand(&b.left, n), self.operand(&b.right, n))
+        };
         if compound {
             // 左辺を 2 回書くので、評価しなおして結果が変わらない場所 (名前と欄の連鎖) だけ受ける。
             if !pure_place(&b.left) {
@@ -1400,11 +1547,12 @@ impl Cx {
                 "is_err" => Some("Err(_)"),
                 _ => None,
             };
-            if let Some(p) = pat {
+            // 受け手が単純な名前のときだけ `is` に写す (検査器の E2055 の直しと同じ範囲。呼び出しの結果などは `.is_none()` のまま既存の `.ksn` にある)。
+            if let Some(p) = pat.filter(|_| matches!(&*m.receiver, Expr::Path(p) if p.qself.is_none() && p.path.segments.len() == 1)) {
                 return format!("{} is {}", self.is_lhs(&m.receiver, n), p);
             }
         }
-        let r = self.operand(&m.receiver, n);
+        let r = self.base(&m.receiver, n);
         let tf = match &m.turbofish {
             Some(t) => {
                 let a = self.generic_args(&syn::PathArguments::AngleBracketed(syn::AngleBracketedGenericArguments {
@@ -1419,7 +1567,7 @@ impl Cx {
         };
         let hug = hugs_last_closure(&m.args);
         let d = n + usize::from(!hug && m.args.iter().any(|x| matches!(x, Expr::Closure(_))));
-        let a: Vec<String> = m.args.iter().map(|x| self.expr(x, d)).collect();
+        let a: Vec<String> = m.args.iter().map(|x| self.arg(x, d)).collect();
         format!("{}.{}{}({})", r, name, tf, wrap_args(&a, n, hug))
     }
 
@@ -1522,10 +1670,11 @@ impl Cx {
         format!("unsafe {} {} {{\n{}{}}}", l[0], l[1], body, ind(n))
     }
 
-    /// 型注釈つきで外の束縛を取り込まない閉包だけ写す。`capture` は型検査 (借りか move か) で決めるので、外の名前を使う閉包は E0073。
+    /// 型注釈つきの閉包を写す。外の束縛を使うなら capture を組み立てる (設計 6.2 の 3): `move` なら全部 `move x`、そうでなければ借りて取り込み
+    /// (本体で変更する名前は `&mut x`、他は `&x`。本体の値の位置の使用には `*` を足す)。並びは名前順。
     fn closure(&mut self, c: &syn::ExprClosure, n: usize) -> String {
-        if c.asyncness.is_some() || c.constness.is_some() || c.movability.is_some() || c.capture.is_some() {
-            return self.diag("E0073", c, "`move`・`async`・`static` の閉包は capture を型検査で決める (推論の段)", None);
+        if c.asyncness.is_some() || c.constness.is_some() || c.movability.is_some() {
+            return self.diag("E0073", c, "`async`・`static` の閉包は書けない", None);
         }
         let mut ps = vec![];
         let mut pnames = vec![];
@@ -1547,12 +1696,36 @@ impl Cx {
         };
         // 外の束縛を使うか (欄・メソッドの名前は除く)。
         let mut used = vec![];
-        idents_of(syn::__private::ToTokens::to_token_stream(&*c.body), &mut used, false);
-        let outer: Vec<String> = used.into_iter().filter(|u| !pnames.contains(u) && self.scopes.iter().flatten().any(|(k, _)| k == u)).collect();
-        if !outer.is_empty() {
-            return self.diag("E0073", c, &format!("閉包が外の束縛 ({}) を使う。capture (借りか move か) は型検査で決める (推論の段)", outer.join("・")), None);
+        let body_ts = syn::__private::ToTokens::to_token_stream(&*c.body);
+        idents_of(body_ts.clone(), &mut used, false);
+        let mut outer: Vec<String> = used.into_iter().filter(|u| !pnames.contains(u) && self.scopes.iter().flatten().any(|(k, _)| k == u)).collect();
+        outer.sort();
+        outer.dedup();
+        let moves = c.capture.is_some();
+        let outer_set: HashSet<String> = outer.iter().cloned().collect();
+        let mut muts = HashSet::new();
+        if !moves {
+            mutated_names(body_ts, &outer_set, &self.mut_methods, &mut muts);
         }
+        let cap: Vec<String> = outer
+            .iter()
+            .map(|o| if moves { format!("move {}", o) } else if muts.contains(o) { format!("&mut {}", o) } else { format!("&{}", o) })
+            .collect();
+        let tail = match &*c.body {
+            Expr::Block(b) => match b.block.stmts.last() {
+                Some(Stmt::Expr(e, None)) => Some(e),
+                _ => None,
+            },
+            e => Some(e),
+        };
+        if let Some(Expr::Path(p)) = tail {
+            self.plain_paths.insert(p as *const syn::ExprPath as usize);
+        }
+        let depth = self.scopes.len();
         self.scopes.push(vec![]);
+        if !moves && !outer.is_empty() {
+            self.caps.push((depth, outer_set));
+        }
         for nm in &pnames {
             self.declare(c, nm, None);
         }
@@ -1560,8 +1733,52 @@ impl Cx {
             Expr::Block(b) if b.label.is_none() => self.block(&b.block, n),
             e => format!("{{\n{}{}\n{}}}", ind(n + 1), self.expr(e, n + 1), ind(n)),
         };
+        if !moves && !outer.is_empty() {
+            self.caps.pop();
+        }
         self.scopes.pop();
-        format!("fn({}) -> {} capture [] {}", ps.join(", "), ret, body)
+        format!("fn({}) -> {} capture [{}] {}", ps.join(", "), ret, cap.join(", "), body)
+    }
+
+    /// 借りて取り込んだ名前の値の位置の使用か (本体の幕で同名を束縛し直していない)。
+    fn is_borrowed_cap(&self, name: &str) -> bool {
+        if self.no_star {
+            return false;
+        }
+        match self.caps.last() {
+            Some((depth, set)) => set.contains(name) && !self.scopes[*depth..].iter().flatten().any(|(k, _)| k == name),
+            None => false,
+        }
+    }
+
+    /// 名前の型が基本型と分かっている (接尾辞つきのリテラル・型注釈からの初期化。`scopes` の型)。
+    fn is_prim_name(&self, name: &str) -> bool {
+        self.scopes.iter().rev().flatten().rev().find(|(k, _)| k == name).is_some_and(|(_, t)| t.is_some())
+    }
+
+    /// 代入の左辺: 名前なら借りて取り込んだものに必ず `*` を足す。
+    fn lhs(&mut self, e: &Expr, n: usize) -> String {
+        self.force_star = matches!(e, Expr::Path(p) if p.qself.is_none() && p.path.segments.len() == 1);
+        let s = self.operand(e, n);
+        self.force_star = false;
+        s
+    }
+
+    /// 呼び出しの引数の式を写す。名前そのものの引数は arg_paths に入れる。
+    fn arg(&mut self, e: &Expr, n: usize) -> String {
+        if let Expr::Path(p) = e {
+            self.arg_paths.insert(p as *const syn::ExprPath as usize);
+        }
+        self.expr(e, n)
+    }
+
+    /// 受け手・欄・添字の土台: 名前だけなら `*` を足さない。
+    fn base(&mut self, e: &Expr, n: usize) -> String {
+        let plain = matches!(e, Expr::Path(p) if p.qself.is_none() && p.path.segments.len() == 1);
+        self.no_star = plain;
+        let s = self.operand(e, n);
+        self.no_star = false;
+        s
     }
 
     fn if_expr(&mut self, i: &syn::ExprIf, n: usize) -> String {
@@ -1673,7 +1890,7 @@ impl Cx {
         let mut out = format!("{} {{\n", name);
         for f in &s.fields {
             let syn::Member::Named(id) = &f.member else { return self.outside(f, "タプル構造体のリテラル") };
-            let v = if f.colon_token.is_none() { id.to_string() } else { self.expr(&f.expr, n + 1) };
+            let v = self.expr(&f.expr, n + 1);
             out.push_str(&format!("{}{}: {}\n", ind(n + 1), id, v));
         }
         out.push_str(&format!("{}}}", ind(n)));

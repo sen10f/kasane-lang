@@ -162,6 +162,8 @@ pub struct Rev<'a> {
     /// `import std.fs` など標準ライブラリのモジュールの取り込み: 短い名前 → FQN。
     std_imports: Vec<(String, String)>,
     pub notes: Vec<&'static str>,
+    /// 推論で戻らない関数 (FQN): `#[uses(..)]`・`#[panics(..)]` に宣言を残す (設計 9.1 の表の「uncertain」・決定 4)。
+    keep_effects: HashSet<String>,
 }
 
 fn upper(s: &str) -> bool {
@@ -220,6 +222,34 @@ impl Rev<'_> {
     }
 }
 
+/// 効果の集合 `a.b, c` → `uses![a::b, c]` の字句列。
+fn effect_set_tokens(inner: &[T], sp: bool, nl: Option<usize>) -> Vec<T> {
+    let mut out = vec![];
+    let mut m = T::new("uses!", K::Id, sp);
+    m.nl = nl;
+    out.push(m);
+    out.push(T::new("[", K::Op, false));
+    let mut first = true;
+    let mut cur = String::new();
+    for x in inner {
+        if x.is(",") {
+            out.push(T::new(&cur, K::Id, !first));
+            out.push(T::new(",", K::Op, false));
+            cur.clear();
+            first = false;
+        } else if x.is(".") {
+            cur.push_str("::");
+        } else {
+            cur.push_str(&x.s);
+        }
+    }
+    if !cur.is_empty() {
+        out.push(T::new(&cur, K::Id, !first));
+    }
+    out.push(T::new("]", K::Op, false));
+    out
+}
+
 /// 型の字面の直し: 型引数の位置の効果の集合 `[io.console]` → `uses![io::console]`、`&dyn A + 'static` → `&(dyn A + 'static)`。
 fn fix_types(ts: Vec<T>) -> Vec<T> {
     let mut out: Vec<T> = vec![];
@@ -238,32 +268,53 @@ fn fix_types(ts: Vec<T>) -> Vec<T> {
             if let Some(c) = find_close(&ts, i) {
                 let inner = &ts[i + 1..c];
                 if inner.iter().all(|x| x.k == K::Id || x.is(",") || x.is(".")) {
-                    let mut m = T::new("uses!", K::Id, t.sp);
-                    m.nl = t.nl;
-                    out.push(m);
-                    out.push(T::new("[", K::Op, false));
-                    let mut first = true;
-                    let mut cur = String::new();
-                    for x in inner {
-                        if x.is(",") {
-                            let mut e = T::new(&cur, K::Id, !first);
-                            e.sp = !first;
-                            out.push(e);
-                            out.push(T::new(",", K::Op, false));
-                            cur.clear();
-                            first = false;
-                        } else if x.is(".") {
-                            cur.push_str("::");
-                        } else {
-                            cur.push_str(&x.s);
-                        }
-                    }
-                    if !cur.is_empty() {
-                        out.push(T::new(&cur, K::Id, !first));
-                    }
-                    out.push(T::new("]", K::Op, false));
+                    out.extend(effect_set_tokens(inner, t.sp, t.nl));
                     i = c + 1;
                     continue;
+                }
+            }
+        }
+        if t.is("fn") && t.k == K::Id && ts.get(i + 1).is_some_and(|x| x.is("(")) {
+            if let Some(c) = find_close(&ts, i + 1) {
+                // 戻り値の型 (あれば) は深さ 0 の `uses` まで。
+                let mut j = c + 1;
+                let mut d = 0i32;
+                while j < ts.len() && !(d == 0 && ts[j].is("uses") && ts[j].k == K::Id) {
+                    match ts[j].s.as_str() {
+                        "(" | "[" | "<" if ts[j].k == K::Op => d += 1,
+                        ")" | "]" | ">" if ts[j].k == K::Op && !(j > 0 && ts[j - 1].is("-")) => {
+                            d -= 1;
+                            if d < 0 {
+                                break;
+                            }
+                        }
+                        "," | "=" | "{" | ";" if d == 0 => break,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                if j + 1 < ts.len() && ts[j].is("uses") && ts[j + 1].is("[") {
+                    if let Some(c2) = find_close(&ts, j + 1) {
+                        if ts.get(c2 + 1).is_some_and(|x| x.is("panics")) && ts.get(c2 + 2).is_some_and(|x| x.k == K::Id) {
+                            let mut head = T::new("fn_t", K::Id, t.sp);
+                            head.nl = t.nl;
+                            out.push(head);
+                            out.push(T::new("!", K::Op, false));
+                            out.push(T::new("(", K::Op, false));
+                            let mut f = t.clone();
+                            f.sp = false;
+                            f.nl = None;
+                            out.push(f);
+                            out.extend(fix_types(ts[i + 1..j].to_vec()));
+                            out.push(T::new(",", K::Op, false));
+                            out.extend(effect_set_tokens(&ts[j + 2..c2], true, None));
+                            out.push(T::new(",", K::Op, false));
+                            out.push(T::new(&ts[c2 + 2].s, K::Id, true));
+                            out.push(T::new(")", K::Op, false));
+                            i = c2 + 3;
+                            continue;
+                        }
+                    }
                 }
             }
         }
@@ -929,15 +980,78 @@ fn convert_unsafe(ts: Vec<T>) -> Vec<T> {
 }
 
 /// `fn(a: T) -> R capture [..] {` → `|a: T| -> R {` (本体の `{` は Block と決めておく)。
+/// capture の組み立て直し (設計 9.1) の逆: 全部 `move x` なら閉包の頭に `move` を付け、`&x`・`&mut x` (借りて取り込む) の名前は
+/// 本体の値の位置の `*x` から `*` を外す (Rust の慣用の形)。借りと move が混ざった組は戻せないので `move` を付けず、`*` だけ外す。
 fn convert_closures(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
+    let mut ts = ts;
+    let mut del = vec![false; ts.len()];
     let mut out: Vec<T> = vec![];
     let mut i = 0;
     while i < ts.len() {
+        if del[i] {
+            // 外した `*` の前の空白・改行は次の字句が引き継ぐ。
+            if i + 1 < ts.len() {
+                let (sp, nl) = (ts[i].sp, ts[i].nl);
+                ts[i + 1].sp = sp;
+                ts[i + 1].nl = nl;
+            }
+            i += 1;
+            continue;
+        }
         if ts[i].is("fn") && ts.get(i + 1).is_some_and(|t| t.is("(")) {
             if let Some(c) = find_close(&ts, i + 1) {
                 notes.push("closure");
+                // capture の欄を先に読む。
+                let (mut moves, mut borrows): (usize, Vec<String>) = (0, vec![]);
+                let mut j = c + 1;
+                while j < ts.len() && !ts[j].is("capture") && !ts[j].is("{") {
+                    j += 1;
+                }
+                if ts.get(j).is_some_and(|t| t.is("capture")) {
+                    if let Some(cc) = find_close(&ts, j + 1) {
+                        let mut ent_start = true;
+                        let mut kind_borrow = false;
+                        for t in &ts[j + 2..cc] {
+                            if t.is(",") {
+                                ent_start = true;
+                            } else if ent_start && t.is("&") {
+                                kind_borrow = true;
+                                ent_start = false;
+                            } else if ent_start && t.is("move") {
+                                kind_borrow = false;
+                                moves += 1;
+                                ent_start = false;
+                            } else if t.k == K::Id && t.s != "mut" {
+                                if kind_borrow {
+                                    borrows.push(t.s.clone());
+                                }
+                                kind_borrow = false;
+                            }
+                        }
+                        // 本体の `{ .. }` の値の位置の `*x` の `*` を外す印。
+                        if !borrows.is_empty() && ts.get(cc + 1).is_some_and(|t| t.is("{")) {
+                            let ob = cc + 1;
+                            if let Some(cb) = find_close(&ts, ob) {
+                                for k in ob + 1..cb {
+                                    let p = &ts[k - 1];
+                                    let prev_operand = matches!(p.k, K::Num | K::Str | K::Chr) || p.is(")") || p.is("]") || (p.k == K::Id && !matches!(p.s.as_str(), "return" | "in" | "if" | "match" | "else" | "while" | "let"));
+                                    if ts[k].is("*") && !prev_operand && ts.get(k + 1).is_some_and(|n| n.k == K::Id && borrows.contains(&n.s)) {
+                                        del[k] = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut bar1 = T::new("|", K::Op, ts[i].sp);
                 bar1.nl = ts[i].nl;
+                if moves > 0 && borrows.is_empty() {
+                    let mut mv = T::new("move", K::Id, ts[i].sp);
+                    mv.nl = ts[i].nl;
+                    out.push(mv);
+                    bar1.nl = None;
+                    bar1.sp = true;
+                }
                 out.push(bar1);
                 out.extend(ts[i + 2..c].iter().cloned().map(|mut t| {
                     t.nl = None;
@@ -1143,6 +1257,11 @@ fn bare_name(p: &[T]) -> String {
 }
 
 pub fn reverse(src: &str, module: &str, roots: &HashSet<String>) -> Result<(String, Vec<&'static str>), String> {
+    reverse_keep(src, module, roots, &HashSet::new())
+}
+
+/// `keep` の関数 (FQN) は、効果変数でなくても uses・panics を属性に残す。
+pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &HashSet<String>) -> Result<(String, Vec<&'static str>), String> {
     let items = parse_items(src)?;
     let mut roots = roots.clone();
     roots.extend(["core", "alloc", "std"].map(String::from));
@@ -1157,7 +1276,7 @@ pub fn reverse(src: &str, module: &str, roots: &HashSet<String>) -> Result<(Stri
             roots.insert(last);
         }
     }
-    let mut rv = Rev { module: module.split('.').map(String::from).collect(), roots: &roots, std_imports, notes: vec![] };
+    let mut rv = Rev { module: module.split('.').map(String::from).collect(), roots: &roots, std_imports, notes: vec![], keep_effects: keep.clone() };
     // 型の総称の個数 (impl の型引数を決める)。
     let mut arity: Vec<(String, Vec<String>)> = vec![];
     for it in &items {
@@ -1439,6 +1558,14 @@ impl Rev<'_> {
         for l in &f.lead {
             s.push_str(&format!("{}{}\n", pad, l));
         }
+        // 効果変数 (`uses [E] panics P`) は推論で戻らないので `#[uses(..)]`・`#[panics(..)]` に残す (設計 9.1 の表)。
+        let uses_var = f.uses.as_ref().is_some_and(|u| u.iter().any(|x| x.starts_with(|c: char| c.is_ascii_uppercase()) && !x.contains('.')));
+        let panics_var = f.panics.as_ref().is_some_and(|p| p != "never" && p != "may");
+        if uses_var || panics_var || self.keep_effects.contains(&f.fqn) {
+            if let (Some(u), Some(p)) = (&f.uses, &f.panics) {
+                s.push_str(&format!("{}#[uses({})]\n{}#[panics({})]\n", pad, u.iter().map(|x| x.replace('.', "::")).collect::<Vec<_>>().join(", "), pad, p));
+            }
+        }
         if let Some(st) = &f.stack {
             s.push_str(&format!("{}#[stack({})]\n", pad, st));
         }
@@ -1479,7 +1606,9 @@ pub fn cmd(args: &[String]) -> i32 {
         module.clone()
     };
     let roots: HashSet<String> = args.iter().position(|a| a == "--roots").and_then(|i| args.get(i + 1)).map(|r| r.split(',').map(String::from).collect()).unwrap_or_default();
-    match reverse(&src, &module, &roots) {
+    // `--effects a.f,a.g`: 推論で戻らない関数の宣言を属性に残す (tests/ksnr_roundtrip.py の 2 周目)。
+    let keep: HashSet<String> = args.iter().position(|a| a == "--effects").and_then(|i| args.get(i + 1)).map(|r| r.split(',').map(String::from).collect()).unwrap_or_default();
+    match reverse_keep(&src, &module, &roots, &keep) {
         Ok((s, notes)) => {
             print!("{}", s);
             eprintln!("module {}", module);
@@ -1536,6 +1665,20 @@ mod tests {
         assert!(r.contains("let g = |a: u32| -> u32 {\n        a\n    };"), "{}", r);
         assert!(r.contains("{\n        #[with(close = core::mem::drop(x))]\n        let mut x = open(1u32);\n        use_it(&mut x)\n    }"), "{}", r);
         assert!(r.contains("unsafe { safety!(\"ptr\", \"p is valid\");\n        core::ptr::read(p)\n    }"), "{}", r);
+    }
+
+    #[test]
+    fn fn_pointer_type_with_effects_becomes_fn_t_macro() {
+        let r = rev("fn t.f(g: fn(u32) -> u32 uses [io.console] panics never, n: u32) -> u32 uses [] panics never\n    g(n)\nend t.f\n", "t");
+        assert!(r.contains("g: fn_t!(fn(u32) -> u32, uses![io::console], never), n: u32"), "{}", r);
+    }
+
+    #[test]
+    fn closure_capture_is_dropped_into_idiom() {
+        // 借りて取り込む閉包: 値の位置の `*x` から `*` を外す (`*total = ..` は `total = ..`)。move の閉包は `move` を付ける。
+        let r = rev("fn t.f(k: u32) -> u32 uses [] panics never\n    let mut total = 0u32\n    let g = fn(n: u32) -> u32 capture [&k, &mut total] {\n        *total = total.wrapping_add(n)\n        k.wrapping_add(*total)\n    }\n    let h = fn(n: u32) -> u32 capture [move k] {\n        n\n    }\n    g(1u32)\nend t.f\n", "t");
+        assert!(r.contains("total = total.wrapping_add(n);") && r.contains("k.wrapping_add(total)"), "{}", r);
+        assert!(r.contains("let h = move |n: u32| -> u32 {"), "{}", r);
     }
 
     #[test]

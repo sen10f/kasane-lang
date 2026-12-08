@@ -307,10 +307,16 @@ fn test_attr_names_the_target() {
 fn closures_without_captures_are_written_with_types() {
     let r = ok("fn f() -> u32 { let g = |a: u32, b: u32| -> u32 { a }; g(1, 2) }", "m");
     assert!(r.contains("fn(a: u32, b: u32) -> u32 capture [] {"), "{}", r);
-    // 外の束縛を使う閉包の capture は型検査で決める (推論の段)。型注釈の無い閉包も同じ。
-    let d = err("fn f(k: u32) -> u32 { let g = |a: u32| -> u32 { a + k }; g(1) }");
-    assert_eq!(d[0].code, "E0073");
-    assert!(d[0].msg.contains('k'), "{:?}", d);
+    // 外の束縛を使う閉包は capture を組み立てる (設計 6.2 の 3): 借りて取り込み、値の位置の使用に `*` を足す。
+    let r = ok("fn f(k: u32) -> u32 { let g = |a: u32| -> u32 { a.wrapping_add(k) }; g(1) }", "m");
+    assert!(r.contains("capture [&k]") && r.contains("a.wrapping_add(*k)"), "{}", r);
+    // 本体で変更する名前は `&mut`。メソッドの受け手・欄の土台には `*` を足さない。
+    let r = ok("fn f(k: u32) -> u32 { let mut total = 0u32; let mut g = |n: u32| -> u32 { total = total.wrapping_add(n); k }; g(1) }", "m");
+    assert!(r.contains("capture [&k, &mut total]") && r.contains("*total = total.wrapping_add(n)"), "{}", r);
+    // `move` は全部 `move x` で、`*` は足さない。
+    let r = ok("fn f(s: u32) -> u32 { let g = move |a: u32| -> u32 { a.wrapping_add(s) }; g(1) }", "m");
+    assert!(r.contains("capture [move s]") && r.contains("a.wrapping_add(s)"), "{}", r);
+    // 型注釈の無い閉包は推論の段 (E0073)。
     has("fn f() -> u32 { let g = |a| a; 1 }", "E0073");
 }
 
@@ -367,4 +373,23 @@ fn struct_pattern_is_one_line() {
 fn with_as_let_initializer() {
     let r = ok("fn f(p: u32) -> u32 { let h = { #[with(close = core::mem::drop(x))] let x = open(p); use_it(&x) }; h }", "m");
     assert!(r.contains("let h = with x = open(p) close core.mem.drop(x) {"), "{}", r);
+}
+
+#[test]
+fn with_bounds_writes_declared_effects_into_the_header() {
+    // 横の表の効果 (効果変数) は見出しに書く。表の無い関数は推論 (`ksn fix`) に任せて省いたまま。
+    let t = translate("#[uses(E)] #[panics(P)] pub fn ap<E: uses, P: panics>(n: u32) -> u32 { n } fn plain(n: u32) -> u32 { n }", "m").unwrap();
+    let w = t.with_bounds();
+    assert!(w.contains("fn m.ap[E: uses, P: panics](n: u32) -> u32 uses [E] panics P pub"), "{}", w);
+    assert!(w.contains("fn m.plain(n: u32) -> u32\n"), "{}", w);
+}
+
+#[test]
+fn borrowed_capture_star_rules() {
+    // 閉包の末尾の式と呼び出しの関数の位置は `*` を足さない。型が分からない名前の引数も足さない (`&&T` → `&T` の強制)。
+    let r = ok("fn f(s: String, x: u32, c: fn_t!(fn() -> u32, uses![], never)) -> u32 { let g = |a: u32| -> u32 { h(&s); c(); x }; g(1) }", "m");
+    assert!(r.contains("capture [&c, &s, &x]") && r.contains("c()") && !r.contains("*c()") && r.contains("c() x }"), "{}", r);
+    // 代入・複合代入の左辺は型に関わらず `*` を足す。
+    let r = ok("fn f() -> u32 { let mut n = 0; let mut g = |a: u32| -> u32 { n += 1; n = n + a; a }; g(1) }", "m");
+    assert!(r.contains("*n = *n + 1") && r.contains("*n = *n + a"), "{}", r);
 }
