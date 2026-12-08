@@ -326,7 +326,7 @@ examples/tutorial_ffi/
 ├── c/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
 └── src/
-    ├── tutorial_ffi.ksnh  (コメント付き。正のソース)
+    ├── tutorial_ffi.ksnr  (コメント付きの入力。.ksn は写し直した正規形)
     └── tutorial_ffi.ksn  (`ksn strip` で生成。コメント無しの正規形)
 ```
 
@@ -388,7 +388,7 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 
 ### 補足
 
-- `.ksn` にはコメントを書けない（E0059）。コメントは `.ksnh` に書き、`ksn strip` で `.ksn` を生成します（両方コミットします）。
+- `.ksn` にはコメントを書けない（E0059）。コメントは `.ksnr`（Rust の部分集合の入力言語）に書き、写し直した結果が `.ksn` と一致することを `tests/ksnr_roundtrip.py --strict` で確かめます（両方コミットします）。旧来の `.ksnh` と `ksn strip` は非推奨で、次の版で廃止します。
 - `link` のライブラリは論理名 `c`（libc）・`m`（libm）か `[native]` に挙げた名前だけを書けます。lib の無い `link "rect_area"` は E1031、パス（`./libffi.so`）やファイル名（`libffi.so`）は E1032 です。static のアーカイブ（`[native] static = ["native/libfoo.a"]`）は名前 `foo` で書き、リンク時に解決します。
 
 ## 5. `ksn bindgen --c` で C の見出しからバインディングを生成

@@ -1,5 +1,5 @@
 pub trait Iterator<T, E: uses, P: panics> {
     #[uses(E)]
     #[panics(P)]
-    fn next(self: &mut Self) -> Option<T>;
+    fn next(&mut self) -> Option<T>;
 }

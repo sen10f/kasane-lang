@@ -41,7 +41,7 @@ pub struct Modifiers {
 }
 
 pub trait View {
-    fn on_event(self: &Self, event: &Event, ctx: &mut Ctx) -> Action;
+    fn on_event(&self, event: &Event, ctx: &mut Ctx) -> Action;
 }
 
 impl Ctx {

@@ -20,8 +20,8 @@ pub struct Pricer {
 pub trait Rule<E: uses, P: panics> {
     #[uses(E)]
     #[panics(P)]
-    fn apply(self: &Self, price: u32) -> u32;
-    fn kind(self: &Self) -> RuleKind;
+    fn apply(&self, price: u32) -> u32;
+    fn kind(&self) -> RuleKind;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

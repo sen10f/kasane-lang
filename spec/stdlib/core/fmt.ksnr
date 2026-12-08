@@ -1,9 +1,9 @@
 pub trait Debug {
-    fn debug_fmt(self: &Self, f: &mut Formatter) -> Result<(), Error>;
+    fn debug_fmt(&self, f: &mut Formatter) -> Result<(), Error>;
 }
 
 pub trait Display {
-    fn display_fmt(self: &Self, f: &mut Formatter) -> Result<(), Error>;
+    fn display_fmt(&self, f: &mut Formatter) -> Result<(), Error>;
 }
 
 #[derive(Debug, Clone, Copy)]

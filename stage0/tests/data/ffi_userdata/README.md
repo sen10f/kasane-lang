@@ -21,7 +21,7 @@ void acc_twice(acc_fn f, void *user, int a, int b);    /* a, b をこの順に�
 
 `user` は C が受け渡しするだけ。捕まえたクロージャを渡すと、その環境へのポインタが `user` になる。
 
-## Kasane 側と期待される出力 (`main.ksnh` / `main.ksn`)
+## Kasane 側と期待される出力 (`main.ksnr` / `main.ksn`)
 
 `&mut acc` を捕まえたクロージャを 2 回 (1..=10 と 5, 7) 渡し、累積を確かめる。
 

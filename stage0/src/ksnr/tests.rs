@@ -399,3 +399,14 @@ fn borrowed_capture_star_rules() {
     let r = ok("fn f() -> u32 { let mut n = 0; let mut g = |a: u32| -> u32 { n += 1; n = n + a; a }; g(1) }", "m");
     assert!(r.contains("*n = *n + 1") && r.contains("*n = *n + a"), "{}", r);
 }
+
+#[test]
+fn long_array_lines_wrap_one_element_per_line() {
+    // 100 文字を超える `let x = [..]` は、要素 1 つ 1 行にする (`ksn fmt` は文字列を含む行を縮めない)。
+    let items: Vec<String> = (0..8).map(|i| format!("(\"key_number_{}\", {})", i, i)).collect();
+    let r = ok(&format!("fn f() {{ let xs = [{}]; core::mem::drop(xs) }}", items.join(", ")), "m");
+    assert!(r.contains("let xs = [ (\"key_number_0\", 0), (\"key_number_1\", 1),") && r.contains("(\"key_number_7\", 7), ] core"), "{}", r);
+    // 収まる配列は 1 行のまま。
+    let r = ok("fn f() { let xs = [(\"a\", 1), (\"b\", 2)]; core::mem::drop(xs) }", "m");
+    assert!(r.contains("let xs = [(\"a\", 1), (\"b\", 2)]"), "{}", r);
+}

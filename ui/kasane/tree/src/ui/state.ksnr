@@ -14,7 +14,7 @@ pub enum State {
 }
 
 pub trait ViewState {
-    fn tick(self: &mut Self);
+    fn tick(&mut self);
 }
 
 impl<T, A: alloc::alloc::Allocator> Arena<T, A> {

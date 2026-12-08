@@ -80,6 +80,72 @@ impl Translation {
     }
 }
 
+/// 100 文字を超える行の `... = [a, b, c]` は、要素 1 つ 1 行の形 (`[` / 要素 `,` / `]`) にする (`ksn fmt` は文字列を含む行を縮めないので、
+/// 正規形の折り返し (fmt_hoist.rs の fold_expr と同じ形) をここで書く)。行の表 `map` は増えた行に元の行の位置を引き継ぐ。
+fn wrap_long_arrays((raw, map): (String, Vec<(usize, usize)>)) -> (String, Vec<(usize, usize)>) {
+    let (mut out, mut om) = (String::new(), vec![]);
+    for (i, line) in raw.split_inclusive('\n').enumerate() {
+        let l = line.trim_end_matches('\n');
+        let at = map.get(i).copied().unwrap_or((1, 1));
+        if let Some(parts) = long_array_parts(l) {
+            for p in parts {
+                out.push_str(&p);
+                out.push('\n');
+                om.push(at);
+            }
+        } else {
+            out.push_str(line);
+            om.push(at);
+        }
+    }
+    (out, om)
+}
+
+fn long_array_parts(l: &str) -> Option<Vec<String>> {
+    if l.chars().count() <= 100 || !l.ends_with(']') {
+        return None;
+    }
+    let indent = l.len() - l.trim_start().len();
+    let open = l.find(" = [").map(|i| i + 4)?;
+    let inner = &l[open..l.len() - 1];
+    let (mut depth, mut instr, mut esc, mut start) = (0i32, false, false, 0usize);
+    let mut elems = vec![];
+    for (i, c) in inner.char_indices() {
+        if instr {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                instr = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => instr = true,
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                elems.push(inner[start..i].trim().to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = inner[start..].trim();
+    if !last.is_empty() {
+        elems.push(last.to_string());
+    }
+    if elems.len() < 2 || depth != 0 || instr {
+        return None;
+    }
+    let pad = " ".repeat(indent);
+    let mut v = vec![l[..open].to_string()];
+    v.extend(elems.iter().map(|e| format!("{}    {},", pad, e)));
+    v.push(format!("{}]", pad));
+    Some(v)
+}
+
 const MARK_OPEN: char = '\u{1}';
 const MARK_CLOSE: char = '\u{2}';
 
@@ -131,9 +197,10 @@ fn unraw_gen(ts: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
 pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     let toks = src.parse::<proc_macro2::TokenStream>();
     // `r#gen` (Rust 2024 の予約語を名前に使う生識別子) は `gen` に戻して読む。他の `r#` は ident_tokens が拒む。
+    // (組み直した Group は開き括弧・閉じ括弧の位置を失い、複数行の配列などの字面の判定が変わるので、`r#gen` があるときだけ組み直す。)
     let parsed = match &toks {
-        Ok(ts) => syn::parse2::<syn::File>(unraw_gen(ts.clone())),
-        Err(_) => syn::parse_file(src),
+        Ok(ts) if src.contains("r#gen") => syn::parse2::<syn::File>(unraw_gen(ts.clone())),
+        _ => syn::parse_file(src),
     };
     let file = parsed.map_err(|e| {
         let s = e.span().start();
@@ -149,7 +216,7 @@ pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     cx.collect_names(&file.items);
     let out = cx.file(&file);
     if cx.diags.is_empty() {
-        let (raw, map) = strip_marks(&out);
+        let (raw, map) = wrap_long_arrays(strip_marks(&out));
         Ok(Translation { raw, bounds: cx.bounds, map })
     } else {
         Err(cx.diags)
@@ -243,6 +310,8 @@ struct Cx {
     plain_paths: HashSet<usize>,
     /// `let mut x` の名前 (閉包の末尾の `x` に `*` を足すかの判定に使う。変更する名前は名前のまま返す形に寄せる)。
     mut_names: HashSet<String>,
+    /// `let x = ..` の名前 (引数は含まない)。
+    let_names: HashSet<String>,
     /// 呼び出しの引数の位置の名前 (型が基本型と分かるときだけ `*` を足す。他は `&&T` → `&T` の強制に任せる)。
     arg_paths: HashSet<usize>,
     /// この file の `&mut self` のメソッド名 (閉包が `&mut` で取り込むかの判定用)。
@@ -366,7 +435,7 @@ fn pos<T: Spanned>(t: &T) -> (usize, usize) {
 
 impl Cx {
     fn new(module: &str) -> Cx {
-        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false, caps: vec![], no_star: false, force_star: false, plain_paths: HashSet::new(), mut_names: HashSet::new(), arg_paths: HashSet::new(), mut_methods: HashSet::new() }
+        Cx { module: module.to_string(), names: HashSet::new(), imports: HashSet::new(), self_ty: None, scopes: vec![], diags: vec![], bounds: vec![], never: false, caps: vec![], no_star: false, force_star: false, plain_paths: HashSet::new(), mut_names: HashSet::new(), let_names: HashSet::new(), arg_paths: HashSet::new(), mut_methods: HashSet::new() }
     }
 
     fn diag<T: Spanned>(&mut self, code: &'static str, at: &T, msg: &str, fix: Option<&str>) -> String {
@@ -1363,6 +1432,7 @@ impl Cx {
                 }
                 let (mutq, p) = match pat {
                     Pat::Ident(pi) if pi.by_ref.is_none() && pi.subpat.is_none() => {
+                        self.let_names.insert(pi.ident.to_string());
                         if pi.mutability.is_some() {
                             self.mut_names.insert(pi.ident.to_string());
                         }
@@ -1765,7 +1835,7 @@ impl Cx {
         };
         if let Some(Expr::Path(p)) = tail {
             // 基本型と分かっている外の名前を借りて返すなら `*` を足す (`|| n` → `capture [&n] { *n }`)。それ以外は名前そのまま。
-            let prim_cap = !moves && p.path.get_ident().is_some_and(|i| outer.contains(&i.to_string()) && !self.mut_names.contains(&i.to_string()) && self.is_prim_name(&i.to_string()));
+            let prim_cap = !moves && p.path.get_ident().is_some_and(|i| outer.contains(&i.to_string()) && !self.mut_names.contains(&i.to_string()) && self.let_names.contains(&i.to_string()) && self.is_prim_name(&i.to_string()));
             if !prim_cap {
                 self.plain_paths.insert(p as *const syn::ExprPath as usize);
             }

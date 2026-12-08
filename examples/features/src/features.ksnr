@@ -1,7 +1,7 @@
 const LIMIT: u32 = 3u32;
 
 pub trait Area {
-    fn area(self: &Self) -> i64;
+    fn area(&self) -> i64;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

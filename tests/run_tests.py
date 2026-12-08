@@ -147,6 +147,12 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'attr_diff
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('tests/attr_diff.py --fast', r.returncode == 0, r.stdout + r.stderr)
 
+# 10b2. .ksnr の写し直しの一致 (設計 9.2。段 3 の終わりの条件)。全コーパスの .ksn を .ksnr に逆変換し、写し直して fix・fmt をかけた結果が
+#       元とバイト一致すること (検査器が受け入れる fix・fmt の不動点の .ksn が分母)・全パッケージの .ksnr が今の .ksn と合っていること。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'ksnr_roundtrip.py'), '--strict', '--jobs', str(os.cpu_count() or 4)],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('tests/ksnr_roundtrip.py --strict', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+
 # 10c. fmt と fix が判定を変えないことの差分試験 (段 1b の B5a。既知の差は tests/fmt_fix_diff_known.json)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'fmt_fix_diff.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')

@@ -182,6 +182,8 @@ pub struct Rev<'a> {
     pub notes: Vec<&'static str>,
     /// 推論で戻らない関数 (FQN): `#[uses(..)]`・`#[panics(..)]` に宣言を残す (設計 9.1 の表の「uncertain」・決定 4)。
     keep_effects: HashSet<String>,
+    /// このモジュールの項目 (fn・型・定数) の名前。同名のパッケージ名で始まる道筋は `crate::` から書く。
+    own_items: HashSet<String>,
 }
 
 fn upper(s: &str) -> bool {
@@ -220,13 +222,18 @@ impl Rev<'_> {
                 f.extend(segs[1..].iter().cloned());
                 segs = f;
             }
+            let mut drained = false;
             if segs.len() > self.module.len() && segs[..self.module.len()] == self.module[..] && (segs.len() == self.module.len() + 1 || upper(&segs[self.module.len()])) {
                 // 局所名と衝突する (`http.server(&mut server)`) ときは、接頭辞を落とさず `crate::` から書く。
                 if locals.contains(&segs[self.module.len()]) {
                     segs.insert(0, "crate".to_string());
                 } else {
                     segs.drain(..self.module.len());
+                    drained = true;
                 }
+            }
+            if !drained && segs.len() > 1 && segs[0] != "crate" && self.own_items.contains(&segs[0]) {
+                segs.insert(0, "crate".to_string());
             }
             let mut first = ts[i].clone();
             first.s = segs.iter().map(|x| if x == "gen" { "r#gen" } else { x.as_str() }).collect::<Vec<_>>().join("::");
@@ -1344,7 +1351,20 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
             roots.insert(last);
         }
     }
-    let mut rv = Rev { module: module.split('.').map(String::from).collect(), roots: &roots, std_imports, notes: vec![], keep_effects: keep.clone() };
+    let mut rv = Rev { module: module.split('.').map(String::from).collect(), roots: &roots, std_imports, notes: vec![], keep_effects: keep.clone(), own_items: HashSet::new() };
+    for it in &items {
+        let fq = match it {
+            Item::Fn(f) => Some(f.fqn.clone()),
+            Item::Type(t) => Some(t.name.clone()),
+            Item::Trait(t) => Some(t.name.clone()),
+            _ => None,
+        };
+        if let Some(q) = fq {
+            if let Some(n) = q.strip_prefix(&format!("{}.", module)) {
+                rv.own_items.insert(n.to_string());
+            }
+        }
+    }
     // 型の総称の個数 (impl の型引数を決める)。
     let mut arity: Vec<(String, Vec<String>)> = vec![];
     for it in &items {
@@ -1602,7 +1622,7 @@ impl Rev<'_> {
             if pn == "self" {
                 let o = owner.unwrap_or("Self");
                 // 持ち主の型の中で `Self` と書いた形は、`self: &Self` のまま残す (`&self` は持ち主の型の名前に写る)。
-                let literal_self = owner.is_some() && matches!(ty.as_str(), "Self" | "&Self" | "&mut Self");
+                let literal_self = owner.is_some_and(|o| o != "Self") && matches!(ty.as_str(), "Self" | "&Self" | "&mut Self");
                 let simple = if literal_self {
                     None
                 } else if ty == o || ty == "Self" {

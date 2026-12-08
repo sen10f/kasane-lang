@@ -25,7 +25,7 @@ pub struct Tree {
 pub trait View<E: uses, P: panics> {
     #[uses(E)]
     #[panics(P)]
-    fn render(self: &Self, sink: &mut std::vec::Vec<Element>) -> usize;
+    fn render(&self, sink: &mut std::vec::Vec<Element>) -> usize;
 }
 
 #[derive(Debug, Clone, Copy)]

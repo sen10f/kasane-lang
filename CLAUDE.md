@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 概要
 
-Kasane (`ksn`) は「弱い LLM がまともにコーディングできる」ことを狙った実験的なシステム言語とその処理系。Rust の構文に Koka 風のエフェクトと Ada 風の型システムを載せている。書き方は原則 1 通り (`docs/design/設計_書き方は1通り.md`)、診断は直し方まで示し、`ksn fix` / `ksn fmt` が機械的に直す。ソースは `.ksn`、人がコメントを書く形式は `.ksnh` (配布できるのは `.ksn` だけ)。版は `0.1.0-alpha.1`。
+Kasane (`ksn`) は「弱い LLM がまともにコーディングできる」ことを狙った実験的なシステム言語とその処理系。Rust の構文に Koka 風のエフェクトと Ada 風の型システムを載せている。書き方は原則 1 通り (`docs/design/設計_書き方は1通り.md`)、診断は直し方まで示し、`ksn fix` / `ksn fmt` が機械的に直す。ソースは `.ksn`、人がコメントを書く形式は `.ksnr` (Rust の部分集合の入力言語。配布できるのは `.ksn` だけ。`.ksnh` は非推奨で、リポジトリには無い)。版は `0.1.0-alpha.1`。
 
 文書・コメント・コミットメッセージはすべて日本語 (英語版は `README.en.md`・`ALPHA.en.md`・`docs/en/`)。コミットメッセージは「何をなぜ直したか」を 1 段落で書く既存の形に合わせる。
 

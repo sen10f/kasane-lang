@@ -12,28 +12,28 @@ pub fn lower(dir: &str, std_dir: &str, entry: &str) -> Result<Kir, ksnc::Failure
     // lower.main と同じ手順: 型検査の出力 (env・arena・検査文脈) から下ろしの文脈を作る。
     let tout = types::export::run(dir, std_dir)?;
     let env = tout.env;
-    let mut c = lower::cx::new(tout.ar, tout.cx)?;
+    let mut c = crate::lower::cx::new(tout.ar, tout.cx)?;
     let none = std::vec::Vec::new();
-    lower::expr::enqueue(&mut c, entry, types::env::get_def(&env.tab, entry), none, 0usize)?;
+    crate::lower::expr::enqueue(&mut c, entry, types::env::get_def(&env.tab, entry), none, 0usize)?;
     // 呼ばれた関数を順に下ろす (下ろす途中で呼び出し先が増える)。
     let mut i = 0usize;
     while i < c.g.nms.len() {
-        let key = lower::cx::name_of(&c, i)?;
-        let it = lower::cx::item_at(&c, i);
-        let subs = lower::cx::subs_at(&c, i)?;
-        let ret = lower::cx::ret_at(&c, i);
+        let key = crate::lower::cx::name_of(&c, i)?;
+        let it = crate::lower::cx::item_at(&c, i);
+        let subs = crate::lower::cx::subs_at(&c, i)?;
+        let ret = crate::lower::cx::ret_at(&c, i);
         if it == 0usize {
-            lower::func::record(&mut c, "", "定義がない")?
+            crate::lower::func::record(&mut c, "", "定義がない")?
         } else if types::infer::item_kind(&env, it - 1usize) != parse::ast::Kind::FnDef {
-            lower::func::record(&mut c, "", "関数でない")?
+            crate::lower::func::record(&mut c, "", "関数でない")?
         } else {
-            lower::func::lower_item(&env, &mut c, it - 1usize, key.as_str(), &subs, ret)?
+            crate::lower::func::lower_item(&env, &mut c, it - 1usize, key.as_str(), &subs, ret)?
         }
         i = i + 1usize
     }
     let mut out = std::string::String::new();
     out.push_str("kir 1\n\n")?;
-    let aggs = lower::tyk::agg_lines(&env, &mut c)?;
+    let aggs = crate::lower::tyk::agg_lines(&env, &mut c)?;
     out.push_str(aggs.as_str())?;
     if !c.g.aggs.is_empty() {
         out.push('\n')?
@@ -57,9 +57,9 @@ pub fn lower(dir: &str, std_dir: &str, entry: &str) -> Result<Kir, ksnc::Failure
                 if pick == c.g.nms.len() {
                     pick = k
                 } else {
-                    let a = lower::cx::name_of(&c, k)?;
-                    let b = lower::cx::name_of(&c, pick)?;
-                    if lower::cx::lt(a.as_str(), b.as_str()) {
+                    let a = crate::lower::cx::name_of(&c, k)?;
+                    let b = crate::lower::cx::name_of(&c, pick)?;
+                    if crate::lower::cx::lt(a.as_str(), b.as_str()) {
                         pick = k
                     }
                 }
@@ -85,11 +85,11 @@ pub fn lower(dir: &str, std_dir: &str, entry: &str) -> Result<Kir, ksnc::Failure
             None => false,
         };
         let text = match c.g.tx.as_slice().get(pick) {
-            Some(s) => lower::cx::own(s.as_str())?,
+            Some(s) => crate::lower::cx::own(s.as_str())?,
             None => std::string::String::new(),
         };
         let nm = match c.g.nms.as_slice().get(pick) {
-            Some(s) => lower::cx::own(s.as_str())?,
+            Some(s) => crate::lower::cx::own(s.as_str())?,
             None => std::string::String::new(),
         };
         if ok {

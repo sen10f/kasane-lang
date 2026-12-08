@@ -9,7 +9,7 @@ There is basically one way to write anything, diagnostics tell you how to fix th
 
 Honestly, it isn't designed for humans to write by hand, so it is absurdly verbose and hard to read.
 
-The toolchain is written in Rust. A single `ksn` binary with LLVM and lld built in produces native output for Linux (x86_64, aarch64), Windows and WASM (experimental). The source extension is `.ksn`; the format in which humans write comments is `.ksnh`.
+The toolchain is written in Rust. A single `ksn` binary with LLVM and lld built in produces native output for Linux (x86_64, aarch64), Windows and WASM (experimental). The source extension is `.ksn`; the format in which humans write comments is `.ksnr` (a Rust-subset input language; `.ksnh` is deprecated and removed one release after the one that ships `.ksnr`).
 
 This split puts verifiability of future libraries and packages first: it keeps unintended code from slipping into modules an LLM generated, and keeps third parties from sneaking in malware.
 As a rule, only `.ksn` files can be distributed as packages.
@@ -90,7 +90,7 @@ An official VS Code extension, for what it's worth, is in `editors/vscode/`. Run
 npm install && npm run compile
 ```
 
-in `editors/vscode/` to build a `.vsix`, then install it from VS Code with "Extensions: Install from VSIX..." (put the `ksn` executable on your `PATH`, or set its path in the `kasane.ksnPath` setting). It provides syntax highlighting for `.ksn` / `.ksnh`, and, through `ksn lsp`, diagnostics, completion, hover, go to definition, references, rename, formatting, quick fixes, and format on save.
+in `editors/vscode/` to build a `.vsix`, then install it from VS Code with "Extensions: Install from VSIX..." (put the `ksn` executable on your `PATH`, or set its path in the `kasane.ksnPath` setting). It provides syntax highlighting for `.ksn` / `.ksnr`, and, through `ksn lsp`, diagnostics, completion, hover, go to definition, references, rename, formatting, quick fixes, and format on save.
 
 In other editors, you can use the LSP and DAP servers built into the toolchain from any LSP-capable or DAP-capable client.
 

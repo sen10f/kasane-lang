@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
+stdlib = "sha256:2a1ce3dc21fc8c8185e58dcf20829f8889d1b993366220cca2ef3b228fb51798"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/"] }

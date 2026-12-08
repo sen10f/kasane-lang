@@ -4337,6 +4337,7 @@ fn cmd_rename(args: &[String]) -> i32 {
 
 /// `ksn strip [--check]`: `.ksnh` からコメントの行を外して、横の `.ksn` を書く (`--check` は書かず食い違いだけ報告)。
 fn cmd_strip(args: &[String]) -> i32 {
+    eprintln!("warning: `ksn {}` is deprecated: humans now write comments in `.ksnr` (the Rust-form input); `.ksnh`, `ksn strip` and `ksn sync` will be removed one release after `.ksnr` ships (docs/design/設計_入力言語と拡張子.md 8.1)", "strip");
     if let Some(msg) = unknown_flag(args, &["--check"], false) {
         eprintln!("{}", msg);
         return 2;
@@ -4373,6 +4374,7 @@ fn cmd_strip(args: &[String]) -> i32 {
 
 /// `ksn sync [モジュール] [--drop-lost | --keep-lost] [--take ksnh|ksn]`: LLM が変えた `.ksn` の上に `.ksnh` のコメントを付け直す。
 fn cmd_sync(args: &[String]) -> i32 {
+    eprintln!("warning: `ksn {}` is deprecated: humans now write comments in `.ksnr` (the Rust-form input); `.ksnh`, `ksn strip` and `ksn sync` will be removed one release after `.ksnr` ships (docs/design/設計_入力言語と拡張子.md 8.1)", "sync");
     let (mut drop_lost, mut keep_lost) = (false, false);
     let mut take: Option<String> = None;
     let mut module: Option<String> = None;
