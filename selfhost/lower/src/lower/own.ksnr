@@ -76,6 +76,8 @@ pub fn id(c: &lower::cx::Cx, k: usize) -> usize {
 }
 
 // 型が Copy か (決まらない型・参照・型パラメータは Copy とみなす)。
+#[uses(alloc)]
+#[panics(may)]
 pub fn is_copy(env: &types::env::Env, c: &lower::cx::Cx, t: usize) -> bool {
     let f = types::ty::find(&c.ar, t);
     let n = types::ty::node(&c.ar, f);

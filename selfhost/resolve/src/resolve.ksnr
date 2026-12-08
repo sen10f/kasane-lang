@@ -5,6 +5,8 @@ pub enum Failure {
     Manifest,
 }
 
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 fn main() -> Result<(), Failure> {
     let pkg = match std::env::arg(0usize) {
         Some(s) => s,

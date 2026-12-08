@@ -279,6 +279,8 @@ pub fn strip(ar: &Arena, id: usize) -> usize {
 
 // 単一化。どちらかが未知・仮の型・! なら一致とみなす (fail-open)。参照は段数を見ず、中身を比べる。
 // 変数は束縛する。成功なら true。型の不一致だけ false を返す。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn unify(ar: &mut Arena, x: usize, y: usize) -> Result<bool, alloc::alloc::AllocError> {
     let a = find(ar, x);
@@ -358,6 +360,8 @@ pub fn unify(ar: &mut Arena, x: usize, y: usize) -> Result<bool, alloc::alloc::A
     Ok(true)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn unify_list(ar: &mut Arena, xs: usize, ys: usize, n: usize) -> Result<bool, alloc::alloc::AllocError> {
     for k in core::iter::range(0usize, n) {

@@ -20,6 +20,8 @@ pub fn base(name: &str) -> &str {
 }
 
 // dir の下のソースを集める。pfx はこのディレクトリのモジュール名 (ルートなら空)。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 #[stack(4096)]
 pub fn collect(dir: &str, pfx: &str, own: bool, out: &mut std::vec::Vec<Src>) -> Result<(), resolve::Failure> {
     let ents = std::fs::read_dir(dir)?;

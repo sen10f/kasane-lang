@@ -71,6 +71,8 @@ pub fn decl_ret(env: &types::env::Env, c: &mut lower::cx::Cx, item: usize) -> Re
 }
 
 // 型の中に型引数 (K.Param) があるか。
+#[uses()]
+#[panics(may)]
 pub fn has_param(c: &lower::cx::Cx, t: usize) -> bool {
     let f = types::ty::find(&c.ar, t);
     let n = types::ty::node(&c.ar, f);
@@ -92,6 +94,8 @@ pub fn has_param(c: &lower::cx::Cx, t: usize) -> bool {
 
 // 項目 (FnDef) が総称か: 署名に型引数の並びがあるか、宣言の引数 (self を含む) に型引数があるとき
 // (総称の型の impl の中のメソッド)。
+#[uses()]
+#[panics(may)]
 pub fn is_generic(env: &types::env::Env, c: &lower::cx::Cx, item: usize) -> bool {
     let file = types::infer::item_file(env, item);
     let node = types::infer::item_node(env, item);
@@ -236,6 +240,8 @@ pub fn method_args(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur:
 
 // 型の注釈 tn (構文) と、それに対応する型 d (型引数を含む) から、名前 (型引数の名前) と番号の組を集める。
 // 注釈の `T` / `&T` の形だけを見る (他の形は読まない)。
+#[uses(alloc)]
+#[panics(may)]
 pub fn names_of(c: &lower::cx::Cx, cp: &parse::cur::P, src: &[u8], tn: usize, d: usize, out: &mut std::vec::Vec<std::string::String>, nos: &mut std::vec::Vec<usize>) -> Result<(), resolve::Failure> {
     let tnode = parse::ast::get(&cp.ast, tn);
     let df = types::ty::find(&c.ar, d);

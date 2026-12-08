@@ -401,12 +401,10 @@ fn borrowed_capture_star_rules() {
 }
 
 #[test]
-fn long_array_lines_wrap_one_element_per_line() {
-    // 100 文字を超える `let x = [..]` は、要素 1 つ 1 行にする (`ksn fmt` は文字列を含む行を縮めない)。
-    let items: Vec<String> = (0..8).map(|i| format!("(\"key_number_{}\", {})", i, i)).collect();
-    let r = ok(&format!("fn f() {{ let xs = [{}]; core::mem::drop(xs) }}", items.join(", ")), "m");
-    assert!(r.contains("let xs = [ (\"key_number_0\", 0), (\"key_number_1\", 1),") && r.contains("(\"key_number_7\", 7), ] core"), "{}", r);
-    // 収まる配列は 1 行のまま。
+fn multiline_array_keeps_one_element_per_line() {
+    // `.ksnr` で複数行に書いた配列は要素 1 つ 1 行に写し、1 行の配列は 1 行のまま (どちらも正規形の不動点)。
+    let r = ok("fn f() { let xs = [\n(\"a\", 1),\n(\"b\", 2),\n]; core::mem::drop(xs) }", "m");
+    assert!(r.contains("let xs = [ (\"a\", 1), (\"b\", 2), ] core"), "{}", r);
     let r = ok("fn f() { let xs = [(\"a\", 1), (\"b\", 2)]; core::mem::drop(xs) }", "m");
     assert!(r.contains("let xs = [(\"a\", 1), (\"b\", 2)]"), "{}", r);
 }

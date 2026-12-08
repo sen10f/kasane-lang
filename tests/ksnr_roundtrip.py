@@ -22,7 +22,7 @@ fix・fmt を当てられないので `skipped` (これも分母に入れない)
 
 使い方: python3 tests/ksnr_roundtrip.py [--ksn BIN] [--jobs N] [--only 部分文字列] [--report FILE] [--strict] [--write]
   --strict: 一致率 (分母は対象外を除いたもの) が 100% 未満か、リポジトリの .ksnr が今の .ksn から作り直した形と違う (無い) なら終了コード 1
-  --write: 無い .ksnr を作る (横に .ksnh があればコメントごと逆変換する。ある .ksnr は上書きしない)
+  --write: 無い .ksnr を作り (横に .ksnh があればコメントごと逆変換する)、コードが古い .ksnr は人が足したコメントを残して作り直した形に合わせる
 """
 import argparse, collections, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
 
@@ -106,6 +106,37 @@ def first_diff(orig, got):
 def no_cm(t):
     """コメントの行 (`//` で始まる行) を除く。コメントは人が足すので、作り直した形との比べには入れない。"""
     return [l for l in t.splitlines() if not l.strip().startswith('//')]
+
+
+def merge_comments(old, new):
+    """作り直した形 new (コメント無し) に、人が足した old のコメントの行を戻す。コメントは、直後のコードの行に付ける (属性 `#[..]` の行の前へ)。"""
+    import difflib
+    ol = old.splitlines()
+    oc = [i for i, l in enumerate(ol) if not l.strip().startswith('//')]
+    nl = [l for l in new.splitlines() if not l.strip().startswith('//')]
+    sm = difflib.SequenceMatcher(None, [ol[i] for i in oc], nl, autojunk=False)
+    pos = {}  # old のコード行の番号 → nl の番号
+    for a, b, n in sm.get_matching_blocks():
+        for k in range(n):
+            pos[oc[a + k]] = b + k
+    before = collections.defaultdict(list)  # nl の番号 → その前に置くコメント
+    pend = []
+    for i, l in enumerate(ol):
+        if l.strip().startswith('//'):
+            pend.append(l)
+        else:
+            if pend and i in pos:
+                j = pos[i]
+                while j > 0 and nl[j - 1].lstrip().startswith('#['):
+                    j -= 1
+                before[j].extend(pend)
+            pend = []
+    out = []
+    for j, l in enumerate(nl):
+        out.extend(before.get(j, []))
+        out.append(l)
+    out.extend(pend)
+    return '\n'.join(out) + '\n'
 
 
 def main():
@@ -382,8 +413,12 @@ def main():
                 shutil.copyfile(os.path.join(kdir, rel + 'r'), dst)
             else:
                 stale.append((rel, '.ksnr が無い'))
+        elif no_cm(open(dst, encoding='utf-8').read()) != no_cm(new_text) and a.write:
+            # 人が足したコメントを残して、コードだけ作り直した形に合わせる。
+            old_text = open(dst, encoding='utf-8').read()
+            open(dst, 'w', encoding='utf-8').write(merge_comments(old_text, new_text))
         elif no_cm(open(dst, encoding='utf-8').read()) != no_cm(new_text):
-            # コメントの入った .ksnr は人が書く正本なので、上書きしない (手で直すか、消して --write で作り直す)。
+            # 
             stale.append((rel, '.ksnr のコードが今の .ksn から作り直した形と違う'))
     n_all = len(sel)
     cnt = collections.Counter(r['stage'] for r in results.values())
@@ -416,7 +451,7 @@ def main():
     for rel, why in stale[:20]:
         print(f'  古い .ksnr: {rel}r ({why})')
     if stale:
-        print(f'.ksnr が古い・無いもの {len(stale)} 本: 無いものは `python3 tests/ksnr_roundtrip.py --write` で作る。違うものは .ksnr を .ksn に合わせて直す (消して --write でも可。コメントは付け直す)')
+        print(f'.ksnr が古い・無いもの {len(stale)} 本: `python3 tests/ksnr_roundtrip.py --write` で作る・合わせ直す (人が足したコメントは残る)')
     return 0 if (not a.strict or (cnt['match'] == n and not stale)) else 1
 
 

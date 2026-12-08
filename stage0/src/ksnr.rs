@@ -80,72 +80,6 @@ impl Translation {
     }
 }
 
-/// 100 文字を超える行の `... = [a, b, c]` は、要素 1 つ 1 行の形 (`[` / 要素 `,` / `]`) にする (`ksn fmt` は文字列を含む行を縮めないので、
-/// 正規形の折り返し (fmt_hoist.rs の fold_expr と同じ形) をここで書く)。行の表 `map` は増えた行に元の行の位置を引き継ぐ。
-fn wrap_long_arrays((raw, map): (String, Vec<(usize, usize)>)) -> (String, Vec<(usize, usize)>) {
-    let (mut out, mut om) = (String::new(), vec![]);
-    for (i, line) in raw.split_inclusive('\n').enumerate() {
-        let l = line.trim_end_matches('\n');
-        let at = map.get(i).copied().unwrap_or((1, 1));
-        if let Some(parts) = long_array_parts(l) {
-            for p in parts {
-                out.push_str(&p);
-                out.push('\n');
-                om.push(at);
-            }
-        } else {
-            out.push_str(line);
-            om.push(at);
-        }
-    }
-    (out, om)
-}
-
-fn long_array_parts(l: &str) -> Option<Vec<String>> {
-    if l.chars().count() <= 100 || !l.ends_with(']') {
-        return None;
-    }
-    let indent = l.len() - l.trim_start().len();
-    let open = l.find(" = [").map(|i| i + 4)?;
-    let inner = &l[open..l.len() - 1];
-    let (mut depth, mut instr, mut esc, mut start) = (0i32, false, false, 0usize);
-    let mut elems = vec![];
-    for (i, c) in inner.char_indices() {
-        if instr {
-            if esc {
-                esc = false;
-            } else if c == '\\' {
-                esc = true;
-            } else if c == '"' {
-                instr = false;
-            }
-            continue;
-        }
-        match c {
-            '"' => instr = true,
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => {
-                elems.push(inner[start..i].trim().to_string());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    let last = inner[start..].trim();
-    if !last.is_empty() {
-        elems.push(last.to_string());
-    }
-    if elems.len() < 2 || depth != 0 || instr {
-        return None;
-    }
-    let pad = " ".repeat(indent);
-    let mut v = vec![l[..open].to_string()];
-    v.extend(elems.iter().map(|e| format!("{}    {},", pad, e)));
-    v.push(format!("{}]", pad));
-    Some(v)
-}
-
 const MARK_OPEN: char = '\u{1}';
 const MARK_CLOSE: char = '\u{2}';
 
@@ -216,7 +150,7 @@ pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     cx.collect_names(&file.items);
     let out = cx.file(&file);
     if cx.diags.is_empty() {
-        let (raw, map) = wrap_long_arrays(strip_marks(&out));
+        let (raw, map) = strip_marks(&out);
         Ok(Translation { raw, bounds: cx.bounds, map })
     } else {
         Err(cx.diags)
@@ -1542,6 +1476,12 @@ impl Cx {
                 }
                 let v: Vec<String> = t.elems.iter().map(|x| self.expr(x, n)).collect();
                 if v.len() == 1 { format!("({},)", v[0]) } else { format!("({})", v.join(", ")) }
+            }
+            // 要素が複数行に書かれた配列 (`.ksnr` の `[` と `]` が別の行) は、要素 1 つ 1 行の形に写す (正規形は文字列を含む長い行を縮めないので、
+            // 1 行の配列と複数行の配列のどちらも不動点になる。字面をそのまま引き継ぐ)。
+            Expr::Array(a) if a.elems.len() > 1 && a.bracket_token.span.open().start().line != a.bracket_token.span.close().start().line => {
+                let es: Vec<String> = a.elems.iter().map(|x| format!("{}{},\n", ind(n + 1), self.expr(x, n + 1))).collect();
+                format!("[\n{}{}]", es.concat(), ind(n))
             }
             Expr::Array(a) => format!("[{}]", a.elems.iter().map(|x| self.expr(x, n)).collect::<Vec<_>>().join(", ")),
             Expr::Repeat(r) => format!("[{}; {}]", self.expr(&r.expr, n), self.const_expr(&r.len)),

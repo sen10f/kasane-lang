@@ -319,6 +319,8 @@ pub fn is_fat_ty(c: &lower::cx::Cx, t: usize) -> bool {
 }
 
 // 総称の型 (引数のある構造体・列挙型) か。Option と Result は別に扱う。
+#[uses()]
+#[panics(may)]
 pub fn is_generic_adt(env: &types::env::Env, c: &lower::cx::Cx, f: usize) -> bool {
     let n = types::ty::node(&c.ar, f);
     if n.k != types::ty::K::Adt || n.c == 0usize {
