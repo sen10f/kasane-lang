@@ -79,12 +79,16 @@ pub struct Rep {
 }
 
 // 局所 idx の根全体への使い方 kind を記録する (欄の道は空 = すべての欄と重なる)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn access(cx: &mut Cx, idx: usize, kind: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     access_at(cx, idx, kind, tok, 0usize, 0usize)
 }
 
 // 局所 idx の欄の道 [ps, pe) への使い方 kind を記録する。移動済み・消費済みの使用、借用の競合を E3002・E3003・E3010 で報告する。
 // 競合は借用の欄の道と重なるときだけ (`c.ar` を借りている間の `c.tc` の使用は競合しない)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn access_at(cx: &mut Cx, idx: usize, kind: usize, tok: usize, ps: usize, pe: usize) -> Result<(), alloc::alloc::AllocError> {
     let l = loc(cx, idx);
     if kind != K_WRITE {
@@ -152,6 +156,8 @@ pub fn add_borrow(cx: &mut Cx, k: usize, target: usize, mutb: usize, ps: usize, 
 
 // 借り手 h が、トークン tok の後でまだ使われるか。深さ h.depth の現在の文の後から、閉じ位置までを見る。
 // 同じ名前の `let` が先に出たら、もう別の束縛なので使われない。
+#[uses()]
+#[panics(never)]
 pub fn alive(cx: &Cx, h: usize) -> bool {
     let l = loc(cx, h);
     let from = match cx.dat.nexts.as_slice().get(l.dp) {
@@ -242,12 +248,16 @@ pub fn empty_loc() -> Loc {
 }
 
 // 名前の範囲が src の [a, b) と同じ局所の番号 + 1 (最も内側。無ければ 0)。
+#[uses()]
+#[panics(never)]
 pub fn find(cx: &Cx, a: usize, b: usize) -> usize {
     let s = resolve::ast::text(cx.src.as_slice(), a, b);
     find_text(cx, s)
 }
 
 // 名前 (文字列) で局所を引く (最も内側の番号 + 1、無ければ 0)。
+#[uses()]
+#[panics(never)]
 pub fn find_text(cx: &Cx, s: &str) -> usize {
     let n = cx.dat.locs.len();
     let mut k = n;
@@ -380,6 +390,8 @@ pub fn new(p: parse::cur::P, src: std::vec::Vec<u8>, path: &str) -> Result<Cx, a
 }
 
 // 名前 [a, b) の欄の道 (path の access に渡す)。関数名 (CALLNAME) は最後の成分 (メソッド名) を外した受け手の道。
+#[uses()]
+#[panics(never)]
 pub fn path_fields(src: &[u8], a: usize, b: usize, ctx: usize) -> (usize, usize) {
     if ctx == borrow::walk::CALLNAME {
         let (ps, pe) = tail_path(src, a, b);
@@ -414,6 +426,8 @@ pub fn paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usize) -> 
 // 式 e の根の下の欄の道 [開始, 終わり) (根の直後の `.` の次から道の終わりまで)。根そのもの (`c`) は (0, 0)。
 // 添字 (`c.v[i]`) は根の全体を借りるので、添字より先の欄は見ない (`c.v[i].x` は `v`)。
 // 道は同じソースの続きなので、範囲のまま比べる。
+#[uses()]
+#[panics(never)]
 #[stack(8192)]
 pub fn place_path(cx: &Cx, e: usize) -> (usize, usize) {
     if e == 0usize {
@@ -438,6 +452,8 @@ pub fn place_path(cx: &Cx, e: usize) -> (usize, usize) {
 }
 
 // 式の根となる局所 (番号 + 1、無ければ 0)。フィールド・添字をたどり、参照の外しは根としない。
+#[uses()]
+#[panics(never)]
 #[stack(8192)]
 pub fn place_root(cx: &Cx, e: usize) -> usize {
     let n = parse::ast::get(&cx.p.ast, e);
@@ -528,6 +544,8 @@ pub fn snap(cx: &Cx) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
 }
 
 // 根の直後の位置 e1 (識別子の終わり) から道を切り出す。
+#[uses()]
+#[panics(never)]
 pub fn tail_from(src: &[u8], b: usize, e1: usize) -> (usize, usize) {
     if e1 < b && borrow::walk::is_dot_at(src, e1) {
         return (e1 + 1usize, b)
@@ -536,6 +554,8 @@ pub fn tail_from(src: &[u8], b: usize, e1: usize) -> (usize, usize) {
 }
 
 // 名前の範囲 [a, b) (`c.ar.x`) の根の直下の道 [開始, 終わり) (`ar.x`)。根だけなら (0, 0)。
+#[uses()]
+#[panics(never)]
 pub fn tail_path(src: &[u8], a: usize, b: usize) -> (usize, usize) {
     tail_from(src, b, borrow::walk::ident_end(src, a))
 }

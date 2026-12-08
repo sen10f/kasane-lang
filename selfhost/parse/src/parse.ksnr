@@ -11,6 +11,8 @@ pub enum Outcome {
 }
 
 // 字句解析と構文解析。
+#[uses(alloc)]
+#[panics(never)]
 fn analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<Outcome, Failure> {
     let mut toks = std::vec::Vec::new();
     match parse::lex::lex(src, &mut toks) {
@@ -33,6 +35,8 @@ fn analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<Outcome, Fa
 }
 
 // バイト位置の桁 (1 始まり、文字数)。
+#[uses()]
+#[panics(never)]
 fn col_of(src: &[u8], pos: usize) -> usize {
     let mut ls = pos;
     while ls > 0usize && parse::lex::at(src, ls - 1usize) != b'\n' {
@@ -82,6 +86,8 @@ fn def_kind(kind: parse::ast::Kind) -> &'static str {
 }
 
 // エラー 1 件を `error パス:行:桁: 説明 [期待]` にする。
+#[uses(alloc)]
+#[panics(never)]
 fn error_text(src: &[u8], path: &str, line: usize, pos: usize, code: u32, want: u32) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut out = std::string::String::new();
     out.push_str("error ")?;
@@ -99,6 +105,8 @@ fn error_text(src: &[u8], path: &str, line: usize, pos: usize, code: u32, want: 
     Ok(out)
 }
 
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 fn main() -> Result<(), Failure> {
     let n = std::env::arg_count();
     let mut kinds = false;
@@ -115,6 +123,8 @@ fn main() -> Result<(), Failure> {
     Ok(())
 }
 
+#[uses(alloc, io::console::out, io::fs::read)]
+#[panics(never)]
 fn process(path: &str, kinds: bool) -> Result<(), Failure> {
     let buf = read_file(path)?;
     let src = buf.as_slice();

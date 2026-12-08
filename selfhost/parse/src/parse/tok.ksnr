@@ -202,6 +202,8 @@ pub fn new(kind: Kind, code: u32, start: usize, stop: usize, line: usize) -> Tok
 }
 
 // 記号・予約語の符号を `'名前'` として追記する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn push_code_name(out: &mut std::string::String, code: u32) -> Result<(), alloc::alloc::AllocError> {
     out.push('\'')?;
     let ops2 = "=> -> == != <= >= && || ::";

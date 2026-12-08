@@ -9,6 +9,8 @@ pub fn new_list() -> std::vec::Vec<&'static str> {
 }
 
 // ksn が渡した引数を読み、clang の引数を組み直して実行する。
+#[uses(alloc, env::args, env::vars, io::console::err, io::fs::read, io::fs::write, process::spawn)]
+#[panics(never)]
 pub fn shim() -> Result<(), ksnc::Failure> {
     let root = ksnc::tool::env_or("KSNC_ROOT");
     if root == "" {

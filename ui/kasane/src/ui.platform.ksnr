@@ -153,6 +153,8 @@ pub fn text_input_stop(win: &Window) {
 }
 
 // text_pool の [off, off+len) バイトを Vec<u8> に写す。純粋関数。
+#[uses(alloc)]
+#[panics(never)]
 pub fn text_of(pool: &[u8], off: u32, len: u32) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::new();
     let mut i = usize.from_u32(off);
@@ -172,6 +174,8 @@ pub fn text_of(pool: &[u8], off: u32, len: u32) -> std::vec::Vec<u8> {
 }
 
 // std.display.Event（＋ text_pool）を ui.event.Event に変換する。事象がないときは None。
+#[uses(alloc)]
+#[panics(never)]
 pub fn translate_event(ev: &std::display::Event, pool: &[u8]) -> Option<ui::event::Event> {
     match ev.event_type {
         EV_QUIT => Some(ui::event::Event::Quit),

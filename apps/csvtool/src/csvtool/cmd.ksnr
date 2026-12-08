@@ -134,6 +134,8 @@ pub fn count(start: usize) -> Result<(), csvtool::error::Error> {
 
 // ---- groupby ----
 // csvtool groupby <path> <keycol> <valuecol>
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn groupby(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
     let key_spec = arg_at(start.wrapping_add(1usize))?;
@@ -163,6 +165,8 @@ pub fn grow_one(cur: usize, text: &str) -> usize {
 
 // ---- head ----
 // csvtool head <path> <n>
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn head(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
     let n_text = arg_at(start.wrapping_add(1usize))?;
@@ -270,6 +274,8 @@ pub fn read_text(path: &str) -> Result<std::string::String, csvtool::error::Erro
 }
 
 // 列指定を解釈する (引数がなければ全列。指定の中に見つからない列があれば BadColumn)。
+#[uses(alloc, env::args)]
+#[panics(never)]
 pub fn resolve_cols(tbl: &csvtool::table::Table, start: usize) -> Result<std::vec::Vec<usize>, csvtool::error::Error> {
     let mut cols = std::vec::Vec::new();
     let mut i = start.wrapping_add(1usize);
@@ -295,6 +301,8 @@ pub fn resolve_cols(tbl: &csvtool::table::Table, start: usize) -> Result<std::ve
 
 // ---- select ----
 // csvtool select <path> <column...>
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn select(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
     let tbl = load_table(path)?;
@@ -382,6 +390,8 @@ pub fn stat_texts(g: &csvtool::agg::Group) -> Result<std::vec::Vec<std::string::
 
 // ---- summary ----
 // csvtool summary <path> [column...]  (列を指定しなければ全列)
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn summary(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
     let tbl = load_table(path)?;

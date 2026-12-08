@@ -1,4 +1,6 @@
 // 1 ファイルの関数定義をすべて検査する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn check_file(tab: &borrow::base::Tab, cx: &mut borrow::cx::Cx) -> Result<(), alloc::alloc::AllocError> {
     let mut ds = std::vec::Vec::new();
     for d in cx.p.ast.defs.as_slice().iter() {
@@ -14,6 +16,8 @@ pub fn check_file(tab: &borrow::base::Tab, cx: &mut borrow::cx::Cx) -> Result<()
 }
 
 // 関数定義 d 1 件を検査する (本体がない宣言は読まない)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn check_fn(tab: &borrow::base::Tab, cx: &mut borrow::cx::Cx, d: usize) -> Result<(), alloc::alloc::AllocError> {
     let fnode = parse::ast::get(&cx.p.ast, d);
     if fnode.d == 0usize {

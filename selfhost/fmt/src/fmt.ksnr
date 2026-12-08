@@ -24,6 +24,8 @@ pub fn def_new(kw: std::string::String, name: std::string::String, line: usize, 
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn def_range(d: &Def, lines: &std::vec::Vec<std::string::String>) -> (usize, usize) {
     let mut s = d.line.wrapping_sub(1usize);
     let ls = lines.as_slice();
@@ -55,6 +57,8 @@ pub fn def_range(d: &Def, lines: &std::vec::Vec<std::string::String>) -> (usize,
     (s, e)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn def_text(s: usize, e: usize, lines: &std::vec::Vec<std::string::String>) -> Result<std::string::String, Failure> {
     let mut out = std::string::String::new();
     let mut k = s;
@@ -73,6 +77,8 @@ pub fn def_text(s: usize, e: usize, lines: &std::vec::Vec<std::string::String>) 
     Ok(out)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn format_source(text: &str) -> Result<std::string::String, Failure> {
     let lines = mechanical(text)?;
     let defs = scan_defs(lines.as_slice())?;
@@ -404,6 +410,8 @@ pub fn has_impls_attr(header: &str) -> bool {
     false
 }
 
+#[uses()]
+#[panics(never)]
 pub fn is_end_line(l: &str, name: &str) -> bool {
     let lb = l.as_bytes();
     let mut ok = true;
@@ -469,6 +477,8 @@ pub fn is_end_line(l: &str, name: &str) -> bool {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn is_kw_line(l: &str, kw: &str) -> bool {
     let kl = kw.as_bytes().len();
     let ll = l.as_bytes().len();
@@ -509,6 +519,8 @@ pub fn is_kw_line(l: &str, kw: &str) -> bool {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn leading_kw(l: &str) -> &str {
     if is_kw_line(l, "import") {
         "import"
@@ -535,6 +547,8 @@ pub fn leading_kw(l: &str) -> &str {
     }
 }
 
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 fn main() -> Result<(), Failure> {
     let n = std::env::arg_count();
     for k in core::iter::range(0usize, n) {
@@ -546,6 +560,8 @@ fn main() -> Result<(), Failure> {
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failure> {
     let mut out = std::vec::Vec::new();
     for l in src.split("\n") {
@@ -620,6 +636,8 @@ pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failu
     Ok(out)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn name_of(kw: &str, l: &str) -> Result<std::string::String, Failure> {
     let kl = kw.as_bytes().len();
     let lb = l.as_bytes();
@@ -697,6 +715,8 @@ pub fn name_of(kw: &str, l: &str) -> Result<std::string::String, Failure> {
     Ok(std::string::String::from_str(name_str)?)
 }
 
+#[uses(alloc, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn process(path: &str) -> Result<(), Failure> {
     let mut buf = std::vec::Vec::new();
     {
@@ -719,6 +739,8 @@ pub fn process(path: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Failure> {
     let n = lines.len();
     let mut out = std::vec::Vec::new();
@@ -778,6 +800,8 @@ pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Fa
     Ok(out)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn sort_def_indices(ds: &[Def], idxs: &mut [usize]) {
     let n = idxs.len();
     for i in core::iter::range(0usize, n) {

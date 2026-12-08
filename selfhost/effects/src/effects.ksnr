@@ -1,3 +1,5 @@
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 fn main() -> Result<(), resolve::Failure> {
     let pkg = match std::env::arg(0usize) {
         Some(s) => s,

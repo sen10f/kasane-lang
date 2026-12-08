@@ -20,6 +20,8 @@ pub struct Stats {
 
 impl Stats {
     // 1 つのフィールドを統計に加える。数字として読めないフィールドは行数だけ数える。
+    #[uses()]
+    #[panics(never)]
     pub fn add(&mut self, text: &str) {
         self.rows = self.rows.wrapping_add(1i64);
         match parse_num(text) {
@@ -62,6 +64,8 @@ impl Stats {
 }
 
 // 1 つの列を表全体で集計する (欠けているセルは行数に入れない)。
+#[uses()]
+#[panics(never)]
 pub fn column_stats(tbl: &csvtool::table::Table, col: usize) -> Result<Stats, csvtool::error::Error> {
     let mut st = Stats::new();
     let n = tbl.height();
@@ -144,6 +148,8 @@ pub fn fmt_scaled(value: i64) -> Result<std::string::String, alloc::alloc::Alloc
 }
 
 // キーでグループに分けて、値の列を集計し、キーの順に整列して返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn groupby(tbl: &csvtool::table::Table, key_col: usize, val_col: usize) -> Result<std::vec::Vec<Group>, csvtool::error::Error> {
     let mut groups = groups_new();
     let n = tbl.height();
@@ -198,6 +204,8 @@ fn groups_new() -> std::vec::Vec<Group> {
 
 // 数字のフィールドを 0.01 単位の整数にして読む ("-3.5" -> -350)。
 // 小数第 3 位以下は切り捨て、大きすぎる値や数字以外は None。
+#[uses()]
+#[panics(never)]
 pub fn parse_num(text: &str) -> Option<i64> {
     let t = text.trim();
     if t.is_empty() {

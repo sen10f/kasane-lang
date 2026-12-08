@@ -94,6 +94,8 @@ impl FocusManager {
     /// `removed` を所属スコープから外す。焦点ノードなら「次の兄弟 → 前の兄弟 → なし（blur）」
     /// の順に復帰させる。焦点でないノードなら焦点は変えず、ノードだけを外す。
     /// 新しい焦点ノード（焦点が消えたら None）を返す。
+    #[uses()]
+    #[panics(never)]
     pub fn focus_after_remove(&mut self, removed: usize) -> Option<usize> {
         let mut scope_i: Option<usize> = None;
         let mut node_pos: Option<usize> = None;
@@ -169,6 +171,8 @@ impl FocusManager {
 
     /// 矢印キーによる移動。現在のスコープの並び方向に沿うキーだけが次の／前のノードへ
     /// 移動し、軸に直交する方向や端では何も変えない（折り返さない）。
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn focus_move(&mut self, dir: Dir) -> bool {
         let focus = match self.focus {
             Some(f) => f,
@@ -230,6 +234,8 @@ impl FocusManager {
 
     /// 現在のスコープ内で Tab を一度押したのと同じ：次の Tab 順序のノードへ移り、末尾で先頭に戻る。
     /// 焦点が最も内側のモーダルスコープの中にあるときは、そのスコープを出ない。
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn focus_next(&mut self) -> bool {
         let focus = match self.focus {
             Some(f) => f,
@@ -286,6 +292,8 @@ impl FocusManager {
     }
 
     /// 現在のスコープ内で Shift+Tab を一度押したのと同じ：前の Tab 順序のノードへ移り、先頭で末尾に戻る。
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn focus_previous(&mut self) -> bool {
         let focus = match self.focus {
             Some(f) => f,
@@ -529,6 +537,8 @@ impl FocusManager {
     }
 
     /// スコープ `scope_id` の Tab 順序：tab_index 昇順、同値は文書順、負は除外。
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn tab_order(&self, scope_id: usize) -> std::vec::Vec<usize> {
         let s = match self.scope_ref(scope_id) {
             Some(v) => v,

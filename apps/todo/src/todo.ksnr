@@ -53,6 +53,8 @@ fn serve_cli() -> Result<(), todo::error::Error> {
     report(n)
 }
 
+#[uses(alloc, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
 fn serve_in_turn(address: &str, count: usize, path: &str) -> Result<usize, todo::error::Error> {
     {
         #[with(close = core::mem::drop(listener.close()))]

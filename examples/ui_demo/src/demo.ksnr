@@ -63,6 +63,8 @@ impl App {
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn bytes(s: &str) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::new();
     let b = s.as_bytes();
@@ -82,6 +84,8 @@ pub fn bytes(s: &str) -> std::vec::Vec<u8> {
 }
 
 // 1 つのバイト列をコピーした Vec を作る。
+#[uses(alloc)]
+#[panics(never)]
 pub fn clone_bytes(bytes: &std::vec::Vec<u8>) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::new();
     let bs = bytes.as_slice();
@@ -172,6 +176,8 @@ fn main() -> Result<(), std::io::Error> {
     Ok(())
 }
 
+#[uses()]
+#[panics(never)]
 pub fn parse_usize(s: &str) -> usize {
     let b = s.as_bytes();
     let mut n = 0usize;
@@ -198,6 +204,8 @@ pub fn push_rect(list: &mut std::vec::Vec<ui::render::Item>, r: ui::render::Rect
 }
 
 // 1 つのバイト列を app.text の末尾へ追加する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn push_text(app: &mut App, bytes: &std::vec::Vec<u8>) {
     let bs = bytes.as_slice();
     let mut k = 0usize;
@@ -285,6 +293,8 @@ pub fn render_frame(app: &App, gpu_ctx: &mut ui::render::GpuCtx, path: &str) {
 }
 
 // スクリプト化した事象列（決定的）。各要素をフレーム番号順に再生する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn script() -> std::vec::Vec<ui::event::Event> {
     let mut evs = std::vec::Vec::new();
     // フレーム 1: IME 合成中（"こ"）
@@ -333,6 +343,8 @@ pub fn script() -> std::vec::Vec<ui::event::Event> {
 }
 
 // 事象をアプリ状態とウィジェットに適用し、描画が必要なら Redraw を返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -> ui::event::Action {
     let ix = INPUT_X;
     let iy = INPUT_Y;

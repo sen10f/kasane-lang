@@ -7,6 +7,8 @@ const MAX_BODY: usize = 65_536usize;
 const MAX_HEAD: usize = 8192usize;
 
 // 要求 1 件に答える。返すのは接続を保つか (`Connection` の判定)。
+#[uses(alloc, io::console::err, io::fs::read, io::fs::write, rand, time::wall)]
+#[panics(never)]
 fn answer(stream: &mut std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, request: &std::http::Request) -> Result<bool, wiki::error::Error> {
     let keep = request.keep_alive();
     let method = request.method.as_str();
@@ -29,6 +31,8 @@ pub fn close_stream(stream: std::net::TcpStream) -> Result<(), wiki::error::Erro
 // 1 本の TCP 接続の中で、要求を順に処理する (keep-alive)。返すのは処理した要求の数。
 // 要求の解析と応答の組み立ては `std.http`、ログは `std.log` (1 行 1 件の JSON)。
 // 途中で失敗しても、接続は必ず閉じる (線形な値の消費)。
+#[uses(alloc, io::console::err, io::fs::read, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn connection(conn: std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<usize, wiki::error::Error> {
     let mut stream = conn;
     let max_head = MAX_HEAD;
@@ -95,6 +99,8 @@ fn send(stream: &mut std::net::TcpStream, reply: &wiki::router::Reply, keep: boo
 }
 
 // 待ち受けを開き、ページストアと CSRF マネージャを作って、要求を受け付ける。
+#[uses(alloc, io::console::err, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
 pub fn serve(address: &str, data_dir: &str) -> Result<(), wiki::error::Error> {
     {
         #[with(close = core::mem::drop(listener.close()))]
@@ -115,6 +121,8 @@ pub fn serve(address: &str, data_dir: &str) -> Result<(), wiki::error::Error> {
 
 // 要求を読んで答える。接続が閉じるか、接続を保たない要求まで続ける。返すのは処理した要求の数。
 // `std.http.read_request` で 1 件ずつ読む。
+#[uses(alloc, io::console::err, io::fs::read, io::fs::write, rand, time::wall)]
+#[panics(never)]
 fn serve_all(stream: &mut std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, decoder: &mut std::http::Decoder) -> Result<usize, wiki::error::Error> {
     let mut served = 0usize;
     let mut more = true;
@@ -137,6 +145,8 @@ fn serve_all(stream: &mut std::net::TcpStream, page_store: &mut wiki::store::Pag
 }
 
 // 1 件の要求を読んで答える。`connections == 0` なら止まらずに待つ。
+#[uses(alloc, io::console::err, io::fs::read, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn serve_listener(listener: &std::net::TcpListener, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, connections: usize) -> Result<usize, wiki::error::Error> {
     let mut accepted = 0usize;
     let mut served = 0usize;

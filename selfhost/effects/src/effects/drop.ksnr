@@ -36,6 +36,8 @@ pub fn acc_new() -> Result<Acc, alloc::alloc::AllocError> {
 }
 
 // 再帰する型 (閉路に乗る型) で Drop がないものに E4013 を出す。診断は定義の行で、パスは定義のあるファイル。
+#[uses(alloc)]
+#[panics(never)]
 pub fn check(acc: &mut effects::walk::Acc, tout: &types::export::Out) -> Result<(), resolve::Failure> {
     let mut d = acc_new()?;
     let mut i = 0usize;

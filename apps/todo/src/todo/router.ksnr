@@ -94,6 +94,8 @@ fn list_all(db: &todo::store::Store, q: &str, page: usize, page_size: usize) -> 
     Ok(http::json_response(200u16, body))
 }
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn login(db: &mut todo::store::Store, body: &str, ttl_seconds: u64) -> Result<todo::http::Response, todo::error::Error> {
     let doc = std::json::parse(body).map_err(error::from_json)?;
     let root = doc.root();
@@ -147,6 +149,8 @@ fn patch(db: &mut todo::store::Store, _owner_id: i64, id: i64, body: &str) -> Re
     Ok(http::json_response(200u16, s))
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn query_param(query: &str, name: &str) -> Option<std::string::String> {
     let mut start = 0usize;
     while start < query.len() {
@@ -209,6 +213,8 @@ pub fn query_param(query: &str, name: &str) -> Option<std::string::String> {
     None
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn read_page(query: &str) -> usize {
     match query_param(query, "page") {
         Some(s) => match usize.parse(s.as_str()) {
@@ -219,6 +225,8 @@ fn read_page(query: &str) -> usize {
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn read_page_size(query: &str) -> usize {
     match query_param(query, "page_size") {
         Some(s) => match usize.parse(s.as_str()) {
@@ -229,6 +237,8 @@ fn read_page_size(query: &str) -> usize {
     }
 }
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn register(db: &mut todo::store::Store, body: &str) -> Result<todo::http::Response, todo::error::Error> {
     let doc = std::json::parse(body).map_err(error::from_json)?;
     let root = doc.root();
@@ -258,6 +268,8 @@ fn remove_one(db: &mut todo::store::Store, id: i64) -> Result<todo::http::Respon
     }
 }
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn route(db: &mut todo::store::Store, request: &todo::http::Request) -> Result<todo::http::Response, todo::error::Error> {
     let now = std::datetime::DateTime::now().unix_seconds();
     let (base_path, query) = split_query(request.path.as_str());

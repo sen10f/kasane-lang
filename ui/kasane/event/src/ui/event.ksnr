@@ -187,6 +187,8 @@ impl Modifiers {
     }
 }
 
+#[uses()]
+#[panics(never)]
 #[stack(4096)]
 pub fn hit_test(layout: &ui::layout::Tree, root: usize, x: f32, y: f32) -> Option<usize> {
     let root_rect = layout.rect(root);
@@ -216,6 +218,8 @@ pub fn rect_contains(rect: ui::layout::Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 }
 
+#[uses()]
+#[panics(never)]
 pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root: usize, _x: f32, _y: f32) {
     let len = events.len();
     for i in core::iter::range(0usize, len) {
@@ -250,6 +254,8 @@ pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout:
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn route(ctx: &Ctx, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root: usize, event: &Event, x: f32, y: f32) -> Option<usize> {
     match event {
         Event::PointerMove(px, py) => match ctx.capture {

@@ -5,6 +5,8 @@ use crate::wiki::store;
 const DEMO_ADDR: &str = "127.0.0.1:0";
 
 // デモ: ローカルでサーバを立ち上げ、いくつかのリクエストを送って応答を確認する。
+#[uses(alloc, io::console::err, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
 fn demo() -> Result<(), wiki::error::Error> {
     let mut csrf_tokens = csrf::CsrfManager::new()?;
     {
@@ -23,6 +25,8 @@ fn demo() -> Result<(), wiki::error::Error> {
 
 // ウィキのエントリポイント。引数なしでデモ（自己接続テスト）を実行し、
 // 引数がある場合はアドレスとデータディレクトリを指定してサーバを起動する。
+#[uses(alloc, env::args, io::console::err, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
 fn main() -> Result<(), wiki::error::Error> {
     if std::env::arg_count() == 0usize {
         return demo()
@@ -62,6 +66,8 @@ pub fn remove_dir_all(path: &str) -> Result<(), wiki::error::Error> {
 }
 
 // CLI: アドレスとデータディレクトリを受け取ってサーバを起動する。
+#[uses(alloc, env::args, io::console::err, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
 fn serve_cli() -> Result<(), wiki::error::Error> {
     let address = match std::env::arg(0usize) {
         Some(a) => a,

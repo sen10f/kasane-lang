@@ -124,6 +124,8 @@ pub fn measure_wrapped(advances: &[f32], classes: &[BreakClass], line_height: f3
     (w, h)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [AtlasCell]) -> bool {
     let n = ws.len();
     let mut x = pad;

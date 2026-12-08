@@ -62,6 +62,8 @@ pub fn bin_at(p: &parse::cur::P, src: &[u8], acc: &mut Acc, cx: Cx, n: parse::as
 }
 
 // 波括弧の中の文の並び。ブロックの入口と出口で局所束縛を揃える。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn block(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, b: usize) -> Result<(), resolve::Failure> {
     let n = parse::ast::get(&p.ast, b);
@@ -89,6 +91,8 @@ pub fn bump(acc: &mut Acc, k: usize) {
 }
 
 // 呼び出し `f(..)` (callee は Path)。名前を解決して、定義が分かるものだけ callee に渡す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn call_path(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &resolve::scope::St, cx: Cx, acc: &mut Acc, call: parse::ast::Node, callee: parse::ast::Node, e: usize) -> Result<(), resolve::Failure> {
     let name = resolve::ast::text(src, callee.a, callee.b);
     let r = resolve::scope::find(t, st, name)?;
@@ -184,6 +188,8 @@ pub fn callee(fs: &effects::fns::Fns, cx: Cx, acc: &mut Acc, line: usize, ix: us
 }
 
 // 閉包: 見えるのはキャプチャと引数だけ (resolve.walk.closure と同じ)。本体の呼び出しは closure に数える。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn closure(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, n: parse::ast::Node) -> Result<(), resolve::Failure> {
     let inner = Cx {
@@ -226,6 +232,8 @@ pub fn diag(acc: &mut Acc, code: &str, line: usize, msg: &str, name: &str) -> Re
 }
 
 // 式 1 つ。種類ごとに子を見る (resolve.walk.ex と同じ並び)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn ex(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, e: usize) -> Result<(), resolve::Failure> {
     let n = parse::ast::get(&p.ast, e);
@@ -346,6 +354,8 @@ pub fn ex(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, 
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn ex_list(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, l: usize) -> Result<(), resolve::Failure> {
     for j in core::iter::range(0usize, resolve::ast::count(p, l)) {
@@ -355,6 +365,8 @@ pub fn ex_list(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur
 }
 
 // 関数 1 本の本体 (FnDef の node n)。ヘッダの効果と panic を文脈にして走査する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn fn_body(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, fi: usize, n: parse::ast::Node, acc: &mut Acc) -> Result<(), resolve::Failure> {
     let info = effects::fns::at(fs, fi);
     let sg = parse::ast::get(&p.ast, n.c);
@@ -447,6 +459,8 @@ pub fn is_var(eff: &str) -> bool {
 }
 
 // 名前 name の解決の鍵 (scope.find と同じ規則: 先頭成分が import なら完全名に置き換える)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn key_of(st: &resolve::scope::St, name: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
     let (first, rest) = match name.split_once(".") {
         Some((a, b)) => (a, b),
@@ -509,6 +523,8 @@ pub fn pat(p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, pt: usize
 }
 
 // 候補 (自パッケージの panics never で stack のない関数) のうち、呼び出しの辺で自分に戻るものを探す (幅優先)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc::alloc::AllocError> {
     let mut seen = std::vec::Vec::new();
     let mut work = std::vec::Vec::new();
@@ -543,6 +559,8 @@ pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc
 }
 
 // 文: let は初期化式を見てから束縛する。それ以外は式。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn stmt(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, s: usize) -> Result<(), resolve::Failure> {
     let n = parse::ast::get(&p.ast, s);

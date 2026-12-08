@@ -4,6 +4,8 @@ pub struct CsrfManager {
 }
 
 impl CsrfManager {
+    #[uses(alloc, rand)]
+    #[panics(never)]
     pub fn generate_token(&mut self) -> Result<std::string::String, wiki::error::Error> {
         let mut buf = std::vec::Vec::new();
         for _ in core::iter::range(0usize, 32usize) {
@@ -58,6 +60,8 @@ impl CsrfManager {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn hex_digit(v: u8) -> char {
     if v < 10u8 {
         match char.try_from_u32(u32.from_u8(b'0'.wrapping_add(v))) {

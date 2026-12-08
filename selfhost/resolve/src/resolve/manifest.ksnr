@@ -42,6 +42,8 @@ pub fn quoted(v: &str) -> &str {
 }
 
 // kasane.toml を読む。dir はパッケージのディレクトリ。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn read(dir: &str) -> Result<Pkg, resolve::Failure> {
     let path = join(dir, "kasane.toml")?;
     let bytes = resolve::load::read_bytes(path.as_str())?;

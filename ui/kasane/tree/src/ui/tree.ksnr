@@ -54,6 +54,8 @@ impl Tree {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     #[stack(4096)]
     pub fn commit(&mut self, root: usize, elements: &std::vec::Vec<Element>, root_elem: usize) -> Result<usize, alloc::alloc::AllocError> {
         let element = match elements.as_slice().get(root_elem) {
@@ -189,6 +191,8 @@ impl Tree {
         Ok(root)
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn find_key(&self, key: u64) -> Option<usize> {
         let mut i = 0usize;
         while i < self.nodes.len() {
@@ -219,6 +223,8 @@ impl Tree {
         self.nodes.get(index)
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn parent_of(&self, node: usize) -> Option<usize> {
         let mut p = 0usize;
         while p < self.nodes.len() {

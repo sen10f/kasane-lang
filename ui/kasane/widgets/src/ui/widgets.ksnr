@@ -116,6 +116,8 @@ impl List {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn on_event(&mut self, event: &ui::event::Event, _ctx: &mut ui::event::Ctx) -> ui::event::Action {
         match event {
             ui::event::Event::Wheel(_, dy, _, _) => {
@@ -284,6 +286,8 @@ impl TextInput {
         self.caret.wrapping_add(self.comp.len())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn delete_backspace(&mut self) {
         let (lo, hi) = self.sel_range();
         if lo != hi {
@@ -314,6 +318,8 @@ impl TextInput {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn delete_forward(&mut self) {
         let (lo, hi) = self.sel_range();
         if lo != hi {
@@ -344,6 +350,8 @@ impl TextInput {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn display(&self) -> std::vec::Vec<u8> {
         let mut out = std::vec::Vec::new();
         let text = self.text.as_slice();
@@ -382,6 +390,8 @@ impl TextInput {
         out
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn move_left(&mut self) {
         let (lo, hi) = self.sel_range();
         self.caret = if lo != hi {
@@ -419,6 +429,8 @@ impl TextInput {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn on_event(&mut self, event: &ui::event::Event, _ctx: &mut ui::event::Ctx) -> ui::event::Action {
         match event {
             ui::event::Event::FocusGained => {
@@ -502,6 +514,8 @@ impl TextInput {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn replace_sel(&mut self, bytes: &[u8]) {
         let (lo, hi) = self.sel_range();
         let mut removed = 0usize;
@@ -572,6 +586,8 @@ pub fn utf8_next_boundary(bytes: &[u8], idx: usize) -> usize {
     n
 }
 
+#[uses()]
+#[panics(never)]
 pub fn utf8_prev_boundary(bytes: &[u8], idx: usize) -> usize {
     let mut i = idx;
     while i > 0usize {

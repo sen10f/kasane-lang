@@ -13,6 +13,8 @@ pub struct Reply {
 }
 
 // `Name` の編集フォームを表示する (CSRF トークン付き)。
+#[uses(alloc, io::fs::read, rand)]
+#[panics(never)]
 fn edit_page(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, name: &str) -> Result<Reply, wiki::error::Error> {
     let token = csrf_tokens.generate_token()?;
     let content = match page_store.load_latest(name) {
@@ -43,6 +45,8 @@ pub fn error_reply(status: u16, message: &str) -> Result<Reply, wiki::error::Err
 }
 
 // `Name` の履歴を表示する。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 fn history_page(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -70,6 +74,8 @@ fn list_pages(page_store: &mut wiki::store::PageStore) -> Result<Reply, wiki::er
 }
 
 // 新規作成フォームを表示する (CSRF トークン付き)。
+#[uses(alloc, rand)]
+#[panics(never)]
 fn new_page(csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<Reply, wiki::error::Error> {
     let token = csrf_tokens.generate_token()?;
     let body = html::edit_form("New Page", "", token.as_str())?;
@@ -155,6 +161,8 @@ pub fn reply(status: u16, body: std::string::String, location: std::string::Stri
 }
 
 // 要求 1 件の経路。`method` と `path` は要求行のまま、`body` は本体の文字列。
+#[uses(alloc, io::fs::read, io::fs::write, rand)]
+#[panics(never)]
 pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, body: &str, csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<Reply, wiki::error::Error> {
     // `path` は `std.rand.fill_secure` の呼び出し後に文字列引数として渡されると
     // 処理系側で破損することがあるため、すぐヒープ文字列にコピーして以降はそのコピーを使う。
@@ -327,6 +335,8 @@ fn search_pages(page_store: &mut wiki::store::PageStore, query: &str) -> Result<
 }
 
 // `Name` のページを表示する。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 fn show_page(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -348,6 +358,8 @@ fn show_page(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Repl
 }
 
 // `Name` の指定版を表示する。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 fn show_version(page_store: &mut wiki::store::PageStore, name: &str, version: usize) -> Result<Reply, wiki::error::Error> {
     let content = match page_store.load_version(name, version) {
         Some(c) => c,

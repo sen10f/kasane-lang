@@ -10,6 +10,8 @@ pub fn check_root(cx: &mut borrow::cx::Cx, k: usize, tok: usize) -> Result<(), a
 }
 
 // 戻り値の式 e を検査する。Some・Ok・Err は中身を見る。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn escape(cx: &mut borrow::cx::Cx, e: usize) -> Result<(), alloc::alloc::AllocError> {
     if e == 0usize {

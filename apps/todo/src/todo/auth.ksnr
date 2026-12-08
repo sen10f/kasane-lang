@@ -2,6 +2,8 @@ use alloc::string;
 use crate::todo::error;
 
 // バイト列を 16 進数文字列に変換する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn bytes_to_hex(bytes: &[u8]) -> Result<std::string::String, todo::error::Error> {
     let mut out = std::string::String::new();
     let mut i = 0usize;
@@ -29,6 +31,8 @@ pub fn concat_strings(a: &str, b: &str) -> Result<std::string::String, todo::err
 }
 
 // バイト列を単純なハッシュ関数 (FNV-1a 風) で u64 にハッシュする。
+#[uses()]
+#[panics(never)]
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
     let mut h = 0u64;
     let mut i = 0usize;
@@ -45,6 +49,8 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 // パスワードを salt とともにハッシュし、16 文字の 16 進数文字列を返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn hash_password(password: &str, salt: &str) -> Result<std::string::String, todo::error::Error> {
     let combined = concat_strings(password, salt)?;
     let digest = hash_bytes(combined.as_bytes());
@@ -52,18 +58,24 @@ pub fn hash_password(password: &str, salt: &str) -> Result<std::string::String, 
     Ok(s)
 }
 
+#[uses(alloc, rand)]
+#[panics(never)]
 pub fn make_salt() -> Result<std::string::String, todo::error::Error> {
     let mut buf = [0u8; 16];
     std::rand::fill_secure(&mut buf)?;
     bytes_to_hex(&buf)
 }
 
+#[uses(alloc, rand)]
+#[panics(never)]
 pub fn make_token() -> Result<std::string::String, todo::error::Error> {
     let mut buf = [0u8; 16];
     std::rand::fill_secure(&mut buf)?;
     bytes_to_hex(&buf)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
     if n < 10u64 {
         let code = n.wrapping_add(48u64);
@@ -89,6 +101,8 @@ pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
 }
 
 // u64 を 16 文字の 16 進数文字列に変換する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn u64_to_hex(n: u64) -> Result<std::string::String, todo::error::Error> {
     let mut out = std::string::String::new();
     for i in core::iter::range(0u32, 16u32) {
@@ -101,6 +115,8 @@ pub fn u64_to_hex(n: u64) -> Result<std::string::String, todo::error::Error> {
 }
 
 // パスワードがソルトとハッシュに一致するかを検証する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn verify(password: &str, salt: &str, digest: &str) -> bool {
     match hash_password(password, salt) {
         Ok(h) => h.as_str() == digest,

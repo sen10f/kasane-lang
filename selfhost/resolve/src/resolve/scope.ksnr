@@ -88,6 +88,8 @@ impl St {
 }
 
 // 名前 name (1 成分以上) を解決する。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn find(t: &resolve::table::Table, st: &St, name: &str) -> Result<Res, alloc::alloc::AllocError> {
     let (first, rest) = match name.split_once(".") {
@@ -171,6 +173,8 @@ pub fn lookup_key(t: &resolve::table::Table, key: &str, file: usize) -> Result<R
 }
 
 // 接頭辞が値 (列挙子・定数・静的) に解決できるなら Member (残りは型検査でメソッドとして解く)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn member(t: &resolve::table::Table, st: &St, name: &str) -> Result<Res, alloc::alloc::AllocError> {
     let pre = prefix(name)?;

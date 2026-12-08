@@ -53,6 +53,8 @@ pub fn escape(text: &str) -> Result<std::string::String, wiki::error::Error> {
     Ok(out)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn history_view(name: &str, versions: &[u64]) -> Result<std::string::String, wiki::error::Error> {
     let escaped_name = escape(name)?;
     let mut out = std::string::String::new();
@@ -151,6 +153,8 @@ pub fn page_shell(title: &str, body: &str) -> Result<std::string::String, wiki::
     Ok(out)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn page_view(name: &str, content_html: &str, versions: &[u64], backlinks: &[std::string::String]) -> Result<std::string::String, wiki::error::Error> {
     let escaped_name = escape(name)?;
     let mut out = std::string::String::new();
