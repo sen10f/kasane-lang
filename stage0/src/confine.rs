@@ -78,7 +78,8 @@ pub struct Plan {
     pub listen: Net,
     pub deny: Vec<&'static str>,
     /// socket の引数 (domain・type) で拒む組 (seccomp は sockaddr の中身を見られないので、宛先でなく socket の型で絞る)。
-    /// `unix` = AF_UNIX を拒む、`udp` = AF_INET・AF_INET6 の TCP 以外 (UDP・SCTP など) を拒む。
+    /// `unix` = AF_UNIX を拒む、`udp` = AF_INET・AF_INET6 の TCP 以外 (UDP・SCTP・MPTCP など。protocol も照らす) を拒む、
+    /// `inet` = AF_INET・AF_INET6 を全部拒む (表示の葉だけで網の葉が無いとき。画面に要るのは UNIX ソケットだけ)。
     pub deny_sock: Vec<&'static str>,
     pub clear_args: bool,
     pub clear_env: bool,
@@ -191,6 +192,9 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
     let net_leaves: Vec<&str> = ["io.net.connect", "io.net.listen"].into_iter().filter(|l| has(l)).collect();
     let scoped = !net_leaves.is_empty() && net_leaves.iter().all(|l| sc.contains_key(*l));
     let mut deny_sock: Vec<&'static str> = vec![];
+    if net_leaves.is_empty() && has("io.display") {
+        deny_sock.push("inet");
+    }
     if scoped {
         if !has("io.display") {
             deny_sock.push("unix");
@@ -408,6 +412,7 @@ mod tests {
         assert_eq!(sock(&mk(&["io.net.connect"], "")), "");
         assert_eq!(sock(&mk(&["io.net.connect", "io.net.listen"], ips)), "");
         assert_eq!(sock(&mk(&[], ips)), "");
+        assert_eq!(sock(&mk(&["io.display"], "")), "sock inet");
     }
 
     #[test]

@@ -956,7 +956,7 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
     close(rs);
     /* 7. seccomp (拒否表)。 */
     ksn_bpf_insn f[128];
-    int k = 0, nd = 0, s_unix = 0, s_udp = 0;
+    int k = 0, nd = 0, s_unix = 0, s_udp = 0, s_inet = 0;
     long nrs[64];
     for (const char *p = tab; *p; p = next) {
         const char *l = ksn_confine_line(p, &n, &next);
@@ -968,6 +968,7 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
         if (ksn_confine_is(l, n, "sock") && n > 5) {
             if (n == 9 && memcmp(l + 5, "unix", 4) == 0) s_unix = 1;
             else if (n == 8 && memcmp(l + 5, "udp", 3) == 0) s_udp = 1;
+            else if (n == 9 && memcmp(l + 5, "inet", 4) == 0) s_inet = 1;
             else ksn_confine_fail("an unknown socket rule in the table", 0);
         }
     }
@@ -995,8 +996,9 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
         f[k++] = (ksn_bpf_insn){0x15, 0, 0, (uint32_t)nrs[i]};
     }
     /* socket(domain, type, protocol) は引数がレジスタなので見られる (sockaddr は見られないので宛先は絞れない)。
-     * unix: AF_UNIX を拒む。udp: AF_INET・AF_INET6 で、type (SOCK_NONBLOCK 等の旗を除く) が SOCK_STREAM 以外を拒む。 */
-    if (s_unix || s_udp) {
+     * unix: AF_UNIX を拒む。inet: AF_INET・AF_INET6 を拒む。
+     * udp: AF_INET・AF_INET6 で、type (SOCK_NONBLOCK 等の旗を除く) が SOCK_STREAM 以外、または protocol が 0・IPPROTO_TCP 以外 (SCTP・MPTCP) を拒む。 */
+    if (s_unix || s_udp || s_inet) {
         KSN_JMP(k, 1, 1);
         f[k++] = (ksn_bpf_insn){0x15, 0, 0, (uint32_t)SYS_socket};
         f[k++] = (ksn_bpf_insn){0x20, 0, 0, 16};
@@ -1004,15 +1006,26 @@ static void ksn_rt_confine(int argc, char **argv, char **envp) {
             KSN_JMP(k, 0, 0);
             f[k++] = (ksn_bpf_insn){0x15, 0, 0, 1};
         }
+        if (s_inet) {
+            KSN_JMP(k, 0, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 2};
+            KSN_JMP(k, 0, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 10};
+        }
         if (s_udp) {
             f[k++] = (ksn_bpf_insn){0x15, 1, 0, 2};
             KSN_JMP(k, 1, 1);
             f[k++] = (ksn_bpf_insn){0x15, 0, 0, 10};
             f[k++] = (ksn_bpf_insn){0x20, 0, 0, 24};
             f[k++] = (ksn_bpf_insn){0x54, 0, 0, 0xf};
-            KSN_JMP(k, 0, 1);
             KSN_JMP(k, 1, 0);
             f[k++] = (ksn_bpf_insn){0x15, 0, 0, 1};
+            f[k++] = (ksn_bpf_insn){0x20, 0, 0, 32};
+            KSN_JMP(k, 0, 1);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 0};
+            KSN_JMP(k, 0, 1);
+            KSN_JMP(k, 1, 0);
+            f[k++] = (ksn_bpf_insn){0x15, 0, 0, 6};
         }
     }
     int allow_at = k;

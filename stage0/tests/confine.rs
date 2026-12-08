@@ -56,6 +56,7 @@ int do_socket(void) {{ int s = socket(AF_INET, SOCK_STREAM, 0); if (s < 0) retur
 int do_udp(void) {{ int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return errno; close(s); return 0; }}
 int do_unix(void) {{ int s = socket(AF_UNIX, SOCK_STREAM, 0); if (s < 0) return errno; close(s); return 0; }}
 int do_tcp(void) {{ int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0); if (s < 0) return errno; close(s); return 0; }}
+int do_sctp(void) {{ int s = socket(AF_INET, SOCK_STREAM, 132); if (s < 0) return errno; close(s); return 0; }}
 int do_exec(void) {{
     char *argv[] = {{"/bin/true", 0}};
     execve("/bin/true", argv, 0);
@@ -141,7 +142,7 @@ fn scoped_net_denies_udp_and_unix_sockets() {
         let o = run_exe(&p, &t.0);
         assert_eq!(o.status.code(), Some(0), "{name}: {}{}", text(&o.stdout), text(&o.stderr));
     };
-    run("confine_sock_ip", "[scope]\n\"io.net.connect\" = [\"127.0.0.1:9\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0)]);
+    run("confine_sock_ip", "[scope]\n\"io.net.connect\" = [\"127.0.0.1:9\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0), ("do_sctp", EPERM)]);
     run("confine_sock_name", "[scope]\n\"io.net.connect\" = [\"example.com:443\"]\n", &[("do_udp", 0), ("do_unix", EPERM), ("do_tcp", 0)]);
     run("confine_sock_any", "", &[("do_udp", 0), ("do_unix", 0), ("do_tcp", 0)]);
 }
