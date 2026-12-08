@@ -233,7 +233,7 @@ fn csvtool.agg.parse_num(text: &str) -> Option<i64> uses [] panics never pub
             Some(c) => match csvtool.agg.digit(c) {
                 Some(d) => if frac_len < 2usize {
                     frac = frac.wrapping_mul(10i64).wrapping_add(d)
-                    frac_len = frac_len.wrapping_add(1usize)
+                    frac_len = frac_len + 1usize
                 }
                 None => return None
             }

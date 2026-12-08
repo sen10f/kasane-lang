@@ -40,12 +40,12 @@ fn bench.rle(text: &str) -> std.vec.Vec<bench.Run> uses [alloc] panics never pub
         match bytes.get(i) {
             Some(c) => {
                 let mut count = 1u32
-                let mut j = i.wrapping_add(1usize)
+                let mut j = i + 1usize
                 while j < n {
                     match bytes.get(j) {
                         Some(d) => if *d == *c {
                             count = count.wrapping_add(1u32)
-                            j = j.wrapping_add(1usize)
+                            j = j + 1usize
                         } else {
                             break
                         }

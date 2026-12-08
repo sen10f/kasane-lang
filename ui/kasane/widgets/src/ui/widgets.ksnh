@@ -153,7 +153,7 @@ fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, 
             if *key == 38u32 {
                 match self.sel {
                     Some(s) => if s > 0usize {
-                        self.sel = Some(s.wrapping_sub(1usize))
+                        self.sel = Some(s - 1usize)
                         changed = true
                     }
                     None => if self.rc > 0usize {
@@ -285,7 +285,7 @@ fn ui.widgets.TextInput.delete_backspace(self: &mut ui.widgets.TextInput) -> () 
                 Some(_) => ()
                 None => break
             }
-            removed = removed.wrapping_add(1usize)
+            removed = removed + 1usize
         }
         self.caret = lo
         self.ss = lo
@@ -315,7 +315,7 @@ fn ui.widgets.TextInput.delete_forward(self: &mut ui.widgets.TextInput) -> () us
                 Some(_) => ()
                 None => break
             }
-            removed = removed.wrapping_add(1usize)
+            removed = removed + 1usize
         }
         self.caret = lo
         self.ss = lo
@@ -347,7 +347,7 @@ fn ui.widgets.TextInput.display(self: &ui.widgets.TextInput) -> std.vec.Vec<u8> 
                 Err(_) => ()
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let comp = self.comp.as_slice()
     let mut j = 0usize
@@ -358,7 +358,7 @@ fn ui.widgets.TextInput.display(self: &ui.widgets.TextInput) -> std.vec.Vec<u8> 
                 Err(_) => ()
             }
         }
-        j = j.wrapping_add(1usize)
+        j = j + 1usize
     }
     let mut rest = self.caret
     let n = text.len()
@@ -369,7 +369,7 @@ fn ui.widgets.TextInput.display(self: &ui.widgets.TextInput) -> std.vec.Vec<u8> 
                 Err(_) => ()
             }
         }
-        rest = rest.wrapping_add(1usize)
+        rest = rest + 1usize
     }
     out
 end ui.widgets.TextInput.display
@@ -443,7 +443,7 @@ fn ui.widgets.TextInput.on_event(self: &mut ui.widgets.TextInput, event: &ui.eve
                         Err(_) => ()
                     }
                 }
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             }
             ui.event.Action.Redraw
         }
@@ -502,7 +502,7 @@ fn ui.widgets.TextInput.replace_sel(self: &mut ui.widgets.TextInput, bytes: &[u8
             Some(_) => ()
             None => break
         }
-        removed = removed.wrapping_add(1usize)
+        removed = removed + 1usize
     }
     let mut k = 0usize
     while k < bytes.len() {
@@ -514,7 +514,7 @@ fn ui.widgets.TextInput.replace_sel(self: &mut ui.widgets.TextInput, bytes: &[u8
             Ok(_) => ()
             Err(_) => ()
         }
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     self.caret = lo.wrapping_add(bytes.len())
     self.ss = self.caret
@@ -566,7 +566,7 @@ end ui.widgets.utf8_next_boundary
 fn ui.widgets.utf8_prev_boundary(bytes: &[u8], idx: usize) -> usize uses [] panics never pub
     let mut i = idx
     while i > 0usize {
-        i = i.wrapping_sub(1usize)
+        i = i - 1usize
         let b = match bytes.get(i) {
             Some(v) => *v
             None => 0u8

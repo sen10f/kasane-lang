@@ -90,7 +90,7 @@ fn json.escape(src: &[u8], pos: usize) -> Result<usize, json.Error> uses [] pani
                     }
                     None => return Err(json.Error.Eof)
                 }
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             }
             Ok(stop)
         }

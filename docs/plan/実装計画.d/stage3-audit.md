@@ -28,7 +28,7 @@
 | B6 (正規形の表・案内の文面の検査・fix の TAST 化・.sig を規則 O に) | 一部 | `spec/rules/canon.toml` (正規形 8 行) と check_all.py の 10 番は済。案内の文面のコード片の検査・fix の TAST 化は未 |
 | B4 (`let _名前`・E2073 の拡張・メソッドを値として渡す形) | 一部 | E2073 (explain.rs:129) はあり、拡張・残りは未確認 |
 | 証明: 数え上げの while を for にする規則 | 済 | `tast_rules/oneway.rs:475` (E2070) |
-| 証明: 段 A0・A-1・A-2 | 未 | 算術の証明は `arith_proof::ENABLED=false` (アルファで切った) |
+| 証明: 段 A0・A-1・A-2 | 一部 (枝 w/proofA、2026-12-08) | A0 (影の測定と置き場の決定)・A-1 (KIR の検算器の証拠の確かめ `kverify/arith.rs`、K12)・A-2 (`ENABLED = true`・AR1 直し・AR2 の項を取り下げ・AR4 は `Trap` のまま下ろして検算器が確かめる・`PROVEN_WRAPPING_IS_ERROR = true` = E4037) は済。残り: `v.len() - 1` と添字 (E4003) の証明 (呼び出しの結果の同一性と「間に書き込みが無い」の証拠 E4。段 5 の型つきの Ptr・所有の注記の後)、`*`・`/`・`%`・単項 `-`、前段 (TAST) と検算器の食い違いの位置の対応 (今は関数単位の下ろしの失敗)、fuzz の判定・bench の取り直し。G4 の強さは台帳のまま「構文」 (算術の `+` `-` の一部だけ検算)。詳細は arith-range-proof.md の「段 A の実施」 |
 | `.ksnr` (E2) 全体・`.ksnh` 0 本 | 別の枝 | 触らない。trust-overhaul.md の対象の範囲の決定のとおり |
 | E1 の検証 (fix 後に残る診断・前段が通して検算器が拒んだ件数) | 未 | |
 

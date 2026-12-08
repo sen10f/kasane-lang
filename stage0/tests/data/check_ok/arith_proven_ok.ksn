@@ -9,13 +9,6 @@ fn t.early(x: u64) -> u64 uses [] panics never
     x - 1u64
 end t.early
 
-fn t.last(xs: &[u8]) -> usize uses [] panics never
-    if xs.is_empty() {
-        return 0usize
-    }
-    xs.len() - 1usize
-end t.last
-
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main

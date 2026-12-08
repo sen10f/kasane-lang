@@ -147,7 +147,7 @@ fn http.has_prefix(buf: &[u8], at: usize, lit: &[u8]) -> bool uses [] panics nev
         if buf.get(at.wrapping_add(i)) != lit.get(i) {
             return false
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     true
 end http.has_prefix

@@ -169,7 +169,7 @@ fn csvtool.cmd.head(start: usize) -> Result<(), csvtool.error.Error> uses [alloc
             }
             None => core.mem.drop(0u8)
         }
-        r = r.wrapping_add(1usize)
+        r = r + 1usize
     }
     Ok(())
 end csvtool.cmd.head
@@ -258,7 +258,7 @@ fn csvtool.cmd.resolve_cols(tbl: &csvtool.table.Table, start: usize) -> Result<s
             }
             Err(_) => core.mem.drop(0u8)
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     if cols.is_empty() {
         let w = tbl.width()

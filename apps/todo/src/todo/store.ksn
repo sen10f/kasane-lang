@@ -197,7 +197,7 @@ fn todo.store.Store.delete_expired_sessions(self: &mut todo.store.Store, now: i6
                 core.mem.drop(self.sessions.remove(i))
                 removed = removed.saturating_add(1usize)
             } else {
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
             None => return Err(error.Error.Corrupt)
         }

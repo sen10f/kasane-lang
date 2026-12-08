@@ -4000,6 +4000,15 @@ impl<'a> Checker<'a> {
         // 証明できる `wrapping_*` を `ksn fix` が直せるよう、`panics never` の関数は先に証明を回す。
         if never_like(d.panics.as_deref()) {
             self.arith_ensure(di);
+            // 溢れないと示せる所の `wrapping_add(c)` / `wrapping_sub(k)` は `+` / `-` と書く (E4037。`ksn fix` が直す)。
+            if crate::arith_proof::PROVEN_WRAPPING_IS_ERROR {
+                let mut ws: Vec<(usize, String, &str, String)> = self.arith[&di].values().filter(|x| !x.unsigned_only).filter_map(|x| x.wrap.clone()).collect();
+                ws.sort();
+                for (line, recv, op, lit) in ws {
+                    let (sym, name) = if op == "add" { ("+", "add") } else { ("-", "sub") };
+                    self.tdiag("E4037", format!("`{recv}.wrapping_{name}({lit})` cannot overflow here (a dominating condition proves it), so write `{recv} {sym} {lit}`; `ksn fix` rewrites it"), line);
+                }
+            }
         }
         self.names = d.gnames();
         let mut env: Env = d.params.iter().cloned().collect();

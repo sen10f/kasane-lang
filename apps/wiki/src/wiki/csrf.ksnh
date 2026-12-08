@@ -63,7 +63,7 @@ fn wiki.csrf.hex_digit(v: u8) -> char uses [] panics never pub
             None => '0'
         }
     } else {
-        match char.try_from_u32(u32.from_u8(b'a'.wrapping_add(v.wrapping_sub(10u8)))) {
+        match char.try_from_u32(u32.from_u8(b'a'.wrapping_add(v - 10u8))) {
             Some(c) => c
             None => 'a'
         }

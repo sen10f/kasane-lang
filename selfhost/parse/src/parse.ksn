@@ -31,8 +31,8 @@ end parse.analyze
 
 fn parse.col_of(src: &[u8], pos: usize) -> usize uses [] panics never
     let mut ls = pos
-    while ls > 0usize && parse.lex.at(src, ls.wrapping_sub(1usize)) != b'\n' {
-        ls = ls.wrapping_sub(1usize)
+    while ls > 0usize && parse.lex.at(src, ls - 1usize) != b'\n' {
+        ls = ls - 1usize
     }
     let mut col = 1usize
     for i in core.iter.range(ls, pos) {

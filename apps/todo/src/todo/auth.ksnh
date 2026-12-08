@@ -12,7 +12,7 @@ fn todo.auth.bytes_to_hex(bytes: &[u8]) -> Result<std.string.String, todo.error.
                 let lo = todo.auth.nibble_to_char(u64.from_u8(*b) & 15u64)?
                 out.push(hi)?
                 out.push(lo)?
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
             None => break
         }
@@ -36,7 +36,7 @@ fn todo.auth.hash_bytes(bytes: &[u8]) -> u64 uses [] panics never pub
         match bytes.get(i) {
             Some(b) => {
                 h = h.wrapping_mul(31u64).wrapping_add(u64.from_u8(*b))
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
             None => break
         }
@@ -76,7 +76,7 @@ fn todo.auth.nibble_to_char(n: u64) -> Result<char, todo.error.Error> uses [] pa
             None => Err(error.Error.BadRequest)
         }
     } else {
-        let code = n.wrapping_sub(10u64).wrapping_add(97u64)
+        let code = (n - 10u64).wrapping_add(97u64)
         let code32 = match u32.try_from_u64(code) {
             Ok(c32) => c32
             Err(_) => return Err(error.Error.BadRequest)

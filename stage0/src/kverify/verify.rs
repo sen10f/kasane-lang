@@ -162,7 +162,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("{} に {} は使えない", op.name(), if *mode == Mode::Wrap { "wrap" } else { "sat" }));
                         }
                         let safe_div = matches!(op, Aop::Div | Aop::Rem) && consts.get(b).map_or(false, |&c| c > 0);
-                        if *mode == Mode::Trap && !f.may_panic && !safe_div {
+                        // `+` / `-` は溢れないことの証拠を後で確かめる (`kverify::arith`。支配する分岐の条件から)。
+                        let checked_later = matches!(op, Aop::Add | Aop::Sub);
+                        if *mode == Mode::Trap && !f.may_panic && !safe_div && !checked_later {
                             return Err("panics never の関数に trap 付きの算術".into());
                         }
                         if ty_of(*a)? != i.ty || ty_of(*b)? != i.ty {
@@ -988,6 +990,10 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     // 使う値の定義がその使いを支配すること (検算器の型と SSA の規則の 1 つ目。信頼の変換 3.3)。
     let dv: Vec<(String, String)> = m.funcs.iter().filter_map(|f| crate::kverify::dom::check(f).err().map(|e| (f.key.clone(), e))).collect();
     out.extend(dv);
+    // `panics never` の関数の trap 付きの `+` / `-` は、支配する分岐の条件から溢れないことが読み取れること (証明の段 A-1)。
+    for f in m.funcs.iter().filter(|f| !f.may_panic) {
+        out.extend(crate::kverify::arith::unproven(f).into_iter().map(|e| (f.key.clone(), format!("panics never の関数の trap 付きの算術: {}", e))));
+    }
     out
 }
 
