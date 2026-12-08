@@ -1,8 +1,7 @@
 {
-  "skip": 2,
+  "skip": 1,
   "tree_timeout": 2,
   "reasons": [
-    "t.fill は const のパラメータ (M) を持つので、単相化は対象外",
-    "呼び先 t.pair の引数の型は段階 1 の対象外"
+    "t.fill は const のパラメータ (M) を持つので、単相化は対象外"
   ]
 }
