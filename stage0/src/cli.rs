@@ -6559,6 +6559,8 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str, gate: &Gate
     h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
     // R3: process.spawn の範囲はビルドの時の PATH で絶対パスになって成果物に焼き込まれるので、解決した表をキーに入れる。
     h.update(format!("|spawn={}", crate::allow_scope::spawn_table_now()).as_bytes());
+    // G10: 証明書・埋め込みに載る sysroot の識別子 (リンクが読む crt・libgcc・libc の hash)。変われば作り直す (古い識別子の成果物を再利用しない)。
+    h.update(format!("|sysroot={}", crate::lld::sysroot_id(if target == "host" { None } else { crate::kir_llvm::target_of(target) })).as_bytes());
     // R7: 強制の表も成果物に焼き込まれる。
     h.update(format!("|confine={}", crate::confine::hash(&confine_plan(l, false))).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
