@@ -3313,6 +3313,8 @@ fn cmd_test(args: &[String]) -> i32 {
     if let Some(t) = &tmp {
         crate::allow_scope::add_test_scope(&t.root.display().to_string());
     }
+    // R7: `ksn test` のネイティブにも G14 を掛ける。表は R5 の自動の範囲を足した後で作る。
+    let test_confine = confine_target(crate::kir_llvm::host_target()).then(|| crate::confine::render(&confine_plan(&l, true)));
     let vm_lowered = if use_vm || drop_forced { Some(crate::vm::lower_tests(&prog, &user, &tests)) } else { None };
     for ti in &tests {
         if let Some(t) = &mut tmp {
@@ -3378,7 +3380,7 @@ fn cmd_test(args: &[String]) -> i32 {
             if let Some(t) = &mut tmp {
                 t.next();
             }
-            match build_llvm_test(&root, &prog, &user_nat, *ti, &nat_args) {
+            match build_llvm_test(&root, &prog, &user_nat, *ti, &nat_args, test_confine.as_deref()) {
                 Ok(exe) => {
                     results.push(run_native_test(&root, &exe));
                     other = "llvm";
@@ -6299,15 +6301,37 @@ fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Opt
     }
 }
 
-/// R6: G14 の表の版と hash (`confine`・`confine_abi`)。Linux のネイティブだけ (他は強制しない)。段 3 で証明書へ移す。
+/// Linux のネイティブか (G14 の強制を掛ける対象。他は強制しない)。
+fn confine_target(tgt: Option<crate::kir_llvm::Target>) -> bool {
+    tgt.map_or(cfg!(target_os = "linux"), |t| t.triple.contains("linux")) && !crate::kir_llvm::is_wasm(tgt)
+}
+
+/// R6・R7: G14 の表。`with_tests` は `ksn test` のネイティブ (試験の uses も含める)。
+fn confine_plan(l: &Loaded, with_tests: bool) -> crate::confine::Plan {
+    let eff = crate::confine::effect_sum(std::iter::once(&l.pkg).chain(&l.deps), with_tests);
+    let mut p = crate::confine::plan(&eff, &l.pkg.manifest, &crate::allow_scope::fs_table_now(), &crate::allow_scope::spawn_table_now());
+    let nat = crate::project::native_libs(&l.pkg.manifest);
+    if !nat.dynamic.is_empty() {
+        let dirs: Vec<String> = nat.search.iter().map(|d| l.pkg.root.join(d).display().to_string()).collect();
+        crate::confine::add_native_dirs(&mut p, &dirs);
+    }
+    // `ksn test` は試験が自分で listen した口へ接続する (R5)。口は動的で表に書けないので、網の照合は実行時の範囲 (R2) に任せる。
+    if with_tests {
+        for n in [&mut p.connect, &mut p.listen] {
+            if matches!(n, crate::confine::Net::Ports(v) if !v.is_empty()) {
+                *n = crate::confine::Net::Any;
+            }
+        }
+    }
+    p
+}
+
+/// R6: G14 の表の版と hash (`confine`・`confine_abi`)。段 3 で証明書へ移す。
 fn confine_lines(l: &Loaded, native_ok: bool, tgt: Option<crate::kir_llvm::Target>) -> String {
-    let linux = tgt.map_or(cfg!(target_os = "linux"), |t| t.triple.contains("linux"));
-    if !native_ok || !linux || crate::kir_llvm::is_wasm(tgt) {
+    if !native_ok || !confine_target(tgt) {
         return String::new();
     }
-    let eff = crate::confine::effect_sum(std::iter::once(&l.pkg).chain(&l.deps));
-    let p = crate::confine::plan(&eff, &l.pkg.manifest, &crate::allow_scope::fs_table_now(), &crate::allow_scope::spawn_table_now());
-    crate::confine::trust_lines(&p)
+    crate::confine::trust_lines(&confine_plan(l, false))
 }
 
 fn write_trust(out: &Path, reason: Option<&str>, confine: &str) {
@@ -6345,6 +6369,8 @@ fn build_key(l: &Loaded, release: bool, target: &str, backend: &str) -> String {
     h.update(format!("|untrusted={}", crate::toolchain::untrusted()).as_bytes());
     // R3: process.spawn の範囲はビルドの時の PATH で絶対パスになって成果物に焼き込まれるので、解決した表をキーに入れる。
     h.update(format!("|spawn={}", crate::allow_scope::spawn_table_now()).as_bytes());
+    // R7: 強制の表も成果物に焼き込まれる。
+    h.update(format!("|confine={}", crate::confine::hash(&confine_plan(l, false))).as_bytes());
     for n in crate::toolchain::TOOL_ENV {
         h.update(format!("|{}={}", n, crate::toolchain::tool_env(n).unwrap_or_default()).as_bytes());
     }
@@ -6723,7 +6749,8 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             user.extend((0..prog.defs.len()).filter(|&i| dep_files.contains(prog.defs[i].file.as_str())));
             // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
             let t_cc = std::time::Instant::now();
-            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args);
+            let confine = confine_target(tgt).then(|| crate::confine::render(&confine_plan(&l, false)));
+            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args, confine.as_deref());
             if std::env::var_os("KSN_TIME").is_some() {
                 eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
             }
@@ -6801,9 +6828,9 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
 
 /// `ksn build --backend llvm`: 入口の関数から届く関数すべてを KIR に下ろし、LLVM IR を作って clang で実行ファイルにする (設計_KIR.md 12.3)。
 /// 下ろせない関数が 1 つでもあれば、理由を `Err` で返す (呼び出し側が既定の経路へ退避する)。
-fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String]) -> Result<(), String> {
+fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>) -> Result<(), String> {
     let lo = crate::kir_lower::lower_program(prog, user, Some(entry));
-    match llvm_exe(lo, entry, exe, release, tg, nat) {
+    match llvm_exe(lo, entry, exe, release, tg, nat, confine) {
         Ok(()) => Ok(()),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, entry, if release { Some(20) } else { None })),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6820,14 +6847,14 @@ struct Tgt {
 
 /// `ksn test --both` の LLVM 側: テスト `ti` を入口にして KIR → LLVM → clang の実行ファイルを作る (`target/test-llvm/`)。
 /// 下ろせない・clang が無いなどで作れなければ理由を返す (呼び出し側がバンドルへ退避する)。
-fn build_llvm_test(root: &Path, prog: &Program, user: &[usize], ti: usize, nat: &[String]) -> Result<PathBuf, String> {
+fn build_llvm_test(root: &Path, prog: &Program, user: &[usize], ti: usize, nat: &[String], confine: Option<&str>) -> Result<PathBuf, String> {
     let d = &prog.defs[ti];
     let lo = crate::kir_lower::lower_test(prog, user, ti);
     let dir = root.join("target").join("test-llvm");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let exe = dir.join(format!("{}_{}{}", ti, test_stem(&d.name), if cfg!(windows) { ".exe" } else { "" }));
     let _ = fs::remove_file(&exe);
-    match llvm_exe(lo, &d.name, &exe, false, Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat) {
+    match llvm_exe(lo, &d.name, &exe, false, Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat, confine) {
         Ok(()) => Ok(exe),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, &d.name, None)),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6849,7 +6876,7 @@ enum BuildFail {
 /// 下ろし済みの `lo` から、入口 `entry` の実行ファイル `exe` を作る。入口が下ろせれば `Ok(())` を返す。
 /// 入口が下ろせなければ、`lo.unsupported` にある下ろせない関数の理由を全件 `Err` で返す
 /// (呼び出し側でファイル・行を付けて出力する)。
-fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String]) -> Result<(), BuildFail> {
+fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>) -> Result<(), BuildFail> {
     if lo.module.find(entry).is_none() {
         return Err(BuildFail::Unsupported(lo.unsupported.clone()));
     }
@@ -6870,7 +6897,11 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     let refs: Vec<&str> = roots.iter().map(|s| s.as_str()).collect();
     let m = lo.module.reachable_from(&refs);
     // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
-    let ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    // R7: G14 の表を定数として埋め込む (`.preinit_array` の `ksn_rt_confine` が読む。実行時に外す口は無い)。
+    if let Some(t) = confine {
+        crate::kir_llvm::embed_confine(&mut ll, t);
+    }
     clang_ll(&ll, exe, if release { "-O3" } else { "-O1" }, tg.clang, nat).map_err(|e| BuildFail::Tool(e))
 }
 

@@ -379,6 +379,11 @@ fn structs_of_many_shapes_cross_the_c_boundary_natively_on_aarch64() {
     assert!(!out.contains("backend skipped"), "fell back:\n{}", out);
     let exe = native_exe(&text(&b.stdout), &t.0);
     let r = Command::new("qemu-aarch64").arg("-L").arg(sysroot()).arg(&exe).current_dir(&t.0).output().expect("run under qemu-aarch64");
+    // R7: qemu-user は Landlock の系を転送しないので、強制を掛けられず 101 で止まる (本物のカーネルでは掛かる)。ここでは試せない。
+    if r.status.code() == Some(101) && text(&r.stderr).contains("cannot confine this program (G14)") {
+        eprintln!("skip: qemu-user has no Landlock: {}", text(&r.stderr));
+        return;
+    }
     assert_eq!(r.status.code(), Some(0), "aarch64: {}{}", text(&r.stdout), text(&r.stderr));
     assert_eq!(text(&r.stdout), "abi ok\n");
 }

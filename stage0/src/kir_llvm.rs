@@ -1682,9 +1682,23 @@ fn depth_sccs(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<Strin
     crate::kverify::callgraph::cycles(&adj).into_iter().zip(&m.funcs).filter_map(|(c, f)| c.map(|c| (f.key.clone(), c))).collect()
 }
 
+/// R7: G14 の表の文面 (`confine::render`) を `@ksn_rt_confine_tab` (NUL 終端) として足す。kir_rt.c の `.preinit_array` の
+/// `ksn_rt_confine` がこれを読んで Landlock・seccomp を掛ける。
+pub fn embed_confine(ll: &mut String, text: &str) {
+    let mut body = String::new();
+    for b in text.bytes().chain([0]) {
+        if b.is_ascii_alphanumeric() || b" /._-,:".contains(&b) {
+            body.push(b as char);
+        } else {
+            body.push_str(&format!("\\{:02X}", b));
+        }
+    }
+    ll.push_str(&format!("\n@ksn_rt_confine_tab = constant [{} x i8] c\"{}\"\n", text.len() + 1, body));
+}
+
 /// IR が C の実行時補助を要するか。
 pub fn needs_runtime(ll: &str) -> bool {
-    ll.contains("@ksn_w_") || ll.contains("@ksn_rt_diag_") || ll.contains("@ksn_fmt_") || ll.contains("@ksn_utf8_") || ll.contains("@ksn_parse_int") || ll.contains("@ksn_rt_sys_") || ll.contains("@ksn_ext_resolve")
+    ll.contains("@ksn_rt_confine_tab") || ll.contains("@ksn_w_") || ll.contains("@ksn_rt_diag_") || ll.contains("@ksn_fmt_") || ll.contains("@ksn_utf8_") || ll.contains("@ksn_parse_int") || ll.contains("@ksn_rt_sys_") || ll.contains("@ksn_ext_resolve")
 }
 
 fn emit_main(cx: &mut Ctx, aggs: &[AggDef], f: &Func) -> R<String> {

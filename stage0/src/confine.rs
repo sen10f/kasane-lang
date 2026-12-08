@@ -13,7 +13,7 @@ use toml::Value;
 use crate::allow_scope::{self, Item};
 
 /// 表の版。規則・拒否表・文面の形を変えたら上げる。
-pub const CONFINE_VERSION: u32 = 1;
+pub const CONFINE_VERSION: u32 = 2;
 /// 要る Landlock の ABI の下限 (TCP のポートを絞れる ABI 4)。
 pub const CONFINE_ABI: u32 = 4;
 
@@ -30,8 +30,12 @@ const DENY_WITHOUT: &[(&[&str], &[&str])] = &[
 ];
 
 /// 実行時の基本表 (細分化 5.1) のうち読みが要るもの: link のライブラリ・動的リンカの読み。
-/// shortcut: link のライブラリが標準の道の外 (絶対パスの dlopen) にあると読めない。R7 で lock の link の道を足す。
+/// 標準の道の外の dlopen は `add_native_dirs` が足す。
 const LIB_DIRS: &[&str] = &["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache"];
+/// process.spawn に範囲が無いときの標準の実行ファイルの置き場 (読み・実行)。
+const EXEC_DIRS: &[&str] = &["/bin", "/usr/bin", "/usr/local/bin", "/sbin", "/usr/sbin"];
+/// env.vars が無くても残す環境変数 (子へ渡す基本の組。sysrt.c の `ksn_child_env_base` と同じ。libc の TZ・LANG などもここ)。
+const BASE_ENV: &[&str] = &["PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM"];
 /// 葉が含む操作 (細分化 5.3) のうち絞れる道。(葉, 権利, 道)。process.spawn は子の共有ライブラリの道 (改修計画 :490)。
 const LEAF_PATHS: &[(&str, &str, &str)] = &[
     ("io.net.connect", "r", "/etc/resolv.conf"),
@@ -75,13 +79,20 @@ pub struct Plan {
     pub deny: Vec<&'static str>,
     pub clear_args: bool,
     pub clear_env: bool,
+    /// `clear_env` でも残す環境変数 (`=名前` か `*前置き`。基本の組と、根の `[scope]` の env.vars は子に渡るので残す)。
+    pub keep_env: Vec<String>,
     pub null_stdin: bool,
     pub null_stdout: bool,
 }
 
 /// 根のパッケージと依存の uses (関数と extern の宣言) の和 (葉だけ)。lock の `effects` の `verified`・`declared` と同じ材料で、
 /// 非公開の入口の uses も含める (強制は 1 プロセスに表 1 つなので、実際に起きうる葉の上界を取る)。
-pub fn effect_sum<'a>(pkgs: impl IntoIterator<Item = &'a crate::project::Package>) -> BTreeSet<String> {
+/// `with_tests`: `ksn test` のネイティブ用。試験の本体は `uses` を書かず (効果は本体から求まる)、利用者の道具が何を使うかも
+/// 試験の中身次第なので、葉は全部あるものとする。強制が残るのは `[scope]` のキーがある葉の根と常に拒む表 (R5 と同じく範囲は R1〜R4 の実行時の照合が主)。
+pub fn effect_sum<'a>(pkgs: impl IntoIterator<Item = &'a crate::project::Package>, with_tests: bool) -> BTreeSet<String> {
+    if with_tests {
+        return crate::effects::leaves(crate::effects::EFFECT_TABLE_VERSION).into_iter().map(String::from).collect();
+    }
     pkgs.into_iter()
         .flat_map(|p| p.sources.iter().filter(|s| !s.is_test).flat_map(|s| s.defs.iter()))
         .filter(|d| d.kw == "fn" || d.kw == "extern")
@@ -141,11 +152,15 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
     }
     if has("process.spawn") {
         if spawn.is_empty() {
-            // 実行は x だけで足りる (カーネルが ELF を読む)。r を足すと io.fs.read の [scope] の絞りが規則の和で無効になる。
+            // 根に r を足すと io.fs.read の [scope] の絞りが規則の和で無効になるので、根は x だけにする。ただし execve は
+            // 起動する実行ファイルの読み (READ_FILE) も要る (R7 の実測、Linux 6.18) ので、標準の実行ファイルの置き場には rx を足す。
             add("/", "x");
+            for d in EXEC_DIRS {
+                add(d, "rx");
+            }
         } else {
             for p in spawn.lines().skip(1) {
-                add(p, "x");
+                add(p, "rx");
             }
         }
     }
@@ -171,9 +186,32 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
         deny,
         clear_args: !has("env.args"),
         clear_env: !has("env.vars"),
+        keep_env: BASE_ENV
+            .iter()
+            .map(|n| format!("={}", n))
+            .chain(sc.get("env.vars").into_iter().flatten().map(|i| match i {
+                Item::Lit(s) => format!("={}", s),
+                Item::Prefix(s) => format!("*{}", s),
+            }))
+            .filter(|e| !e.contains('\n'))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
         null_stdin: !has("io.console.in"),
         null_stdout: !has("io.console.out"),
     }
+}
+
+/// R7: 根の `[native] dynamic` を dlopen する探索先 (絶対パス) の読みと実行を表に足す (R6 の shortcut の解消)。
+/// 探索先の中の依存ライブラリも読めるよう、ファイルでなくディレクトリで足す。
+pub fn add_native_dirs(p: &mut Plan, dirs: &[String]) {
+    for d in dirs {
+        match p.fs.iter_mut().find(|(x, _)| x == d) {
+            Some((_, r)) => *r = ['r', 'w', 'x'].iter().filter(|c| r.contains(**c) || "rx".contains(**c)).collect(),
+            None => p.fs.push((d.clone(), "rx".into())),
+        }
+    }
+    p.fs.sort();
 }
 
 /// 表の正規の文面 (1 項目 1 行。hash の元)。
@@ -200,6 +238,11 @@ pub fn render(p: &Plan) -> String {
     deny.dedup();
     for d in deny {
         let _ = writeln!(s, "deny {}", d);
+    }
+    if p.clear_env {
+        for e in &p.keep_env {
+            let _ = writeln!(s, "keep-env {}", e);
+        }
     }
     for (k, on) in [("clear-args", p.clear_args), ("clear-env", p.clear_env), ("null-stdin", p.null_stdin), ("null-stdout", p.null_stdout)] {
         if on {
@@ -232,6 +275,24 @@ mod tests {
     }
     fn fs_of<'a>(p: &'a Plan, path: &str) -> Option<&'a str> {
         p.fs.iter().find(|(x, _)| x == path).map(|(_, r)| r.as_str())
+    }
+
+    #[test]
+    fn env_scope_and_base_names_survive_the_clear() {
+        let p = mk(&["process.spawn"], "[scope]\n\"env.vars\" = [\"HOME\", { prefix = \"MYAPP_\" }]\n");
+        assert!(p.clear_env);
+        for k in ["=PATH", "=HOME", "*MYAPP_"] {
+            assert!(p.keep_env.iter().any(|e| e == k), "{k}");
+        }
+        assert!(render(&p).contains("keep-env *MYAPP_\n"));
+    }
+
+    #[test]
+    fn native_dirs_join_the_table() {
+        let mut p = mk(&[], "");
+        add_native_dirs(&mut p, &["/p/lib".into(), "/dev/null".into()]);
+        assert_eq!(fs_of(&p, "/p/lib"), Some("rx"));
+        assert_eq!(fs_of(&p, "/dev/null"), Some("rwx"));
     }
 
     #[test]
@@ -296,7 +357,7 @@ mod tests {
         assert_eq!(fs_of(&p, "/p/data"), Some("r"));
         if std::path::Path::new("/bin/sh").is_file() {
             let p = mk(&["process.spawn"], "[scope]\n\"process.spawn\" = [\"sh\"]\n");
-            assert_eq!(fs_of(&p, "/bin/sh"), Some("x"));
+            assert_eq!(fs_of(&p, "/bin/sh"), Some("rx"));
             assert_eq!(fs_of(&p, "/"), None);
         }
     }
@@ -306,7 +367,7 @@ mod tests {
         let a = mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/a\"]\n");
         assert_eq!(hash(&a), hash(&mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/a\"]\n")));
         assert_ne!(hash(&a), hash(&mk(&["io.fs.read"], "[scope]\n\"io.fs.read\" = [\"/b\"]\n")));
-        assert!(render(&a).starts_with("confine v1 abi 4\n"));
+        assert!(render(&a).starts_with("confine v2 abi 4\n"));
         assert!(trust_lines(&a).contains("confine_abi = 4"));
     }
 }

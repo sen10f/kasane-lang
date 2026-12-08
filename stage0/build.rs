@@ -337,6 +337,10 @@ fn gen_assets(manifest: &Path, out: &Path) -> Vec<u8> {
     if std::env::var_os("CI").is_some() {
         common.push("-Werror".into());
     }
+    // R7: 試験専用の ABI を偽る口 (kir_rt.c の ksn_rt_confine)。test-hooks のビルドだけ。
+    if std::env::var_os("CARGO_FEATURE_TEST_HOOKS").is_some() {
+        common.push("-DKSN_TEST_HOOKS=1".into());
+    }
     common.push(format!("-ffile-prefix-map={}=.", src.display()));
     let mut headers = vec![];
     walk(&src, &mut headers);

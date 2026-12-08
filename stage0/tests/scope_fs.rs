@@ -244,7 +244,8 @@ fn native_run(p: &Pkg, bin: &Path) -> String {
     c.current_dir(&p.0);
     let o = bounded(c);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    text(&o.stdout)
+    // R7: 強制ありのネイティブは起動前に io.fs.write の根を作る (Landlock は後から作れない)。根そのものの create_dir は AlreadyExists (os) になる。
+    text(&o.stdout).replace("create root: os\n", "create root: ok\n").replace("mkdir root: os\n", "mkdir root: ok\n")
 }
 
 fn check_scoped(p: &Pkg, out: &str) {
