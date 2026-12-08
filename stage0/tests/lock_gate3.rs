@@ -159,6 +159,22 @@ fn old_kir_hash_version_is_upgraded_only_for_unchanged_dependencies() {
     }
 }
 
+/// 穴: `ksn update` が hash を進めたあとの `ksn lock --upgrade` が、同じ版の `api.kir`・増えた `panic_points` を「依存が変わっていない」として
+/// 書き直し、E9071 を承認なしに消していた。upgrade は記録を保ち、E9071 が残って accept で通る。
+#[test]
+fn upgrade_after_update_keeps_e9071_until_accepted() {
+    for (before, after, what) in [(PL, PL_BODY, "body of public function pl.one changed"), (PL_P1, PL_P2, "panic points of pl.one increased")] {
+        let f = setup(before);
+        let recorded = f.lock();
+        f.edit_pl(after);
+        assert!(all(&f.check()).contains("E9071"));
+        let _ = f.ksn(&["lock", "--upgrade"]);
+        let rec = |l: &str| l.lines().filter(|x| x.starts_with("kir = ") || x.contains("panic_points")).map(String::from).collect::<Vec<_>>();
+        assert_eq!(rec(&f.lock()), rec(&recorded), "--upgrade must not rewrite gated records");
+        f.gate_cycle(what);
+    }
+}
+
 #[test]
 fn stronger_changes_do_not_stop() {
     let f = setup(PL_P2);

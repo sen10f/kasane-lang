@@ -4984,7 +4984,7 @@ fn write_lock(
                 // L5: 記録の鍵の欠けも、依存が変わっていない (hash と記録が今と同じ) ときだけ `--upgrade` が埋める。
                 if fill && same && (r == n || only_notes(&r)) {
                     if let Some(x) = &now_recs {
-                        rc = x.clone();
+                        rc = crate::lockapi::upgrade_recs(&old_recs, x.clone(), crate::lockapi::kir_comparable(old_lock_top(root, "kir_hash")));
                     }
                 }
                 if fill && same && only_notes(&r) {

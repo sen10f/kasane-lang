@@ -643,6 +643,35 @@ pub fn stage3_gate(pkg: &str, old: &Recs, now: &Recs, kir_comparable: bool) -> V
     out
 }
 
+/// `--upgrade` が書く記録 (`now` を、`old` の承認を要する値で押さえたもの)。`update` は hash を進めるだけで承認ではないので、
+/// ソースの一致 (`same_source`) に頼らず、取り方の版が同じ lock の記録済みの `api.kir` と、増えた `panic_points`・弱まった `props` は
+/// `old` の値を保つ (E9071 が残り、`--accept <依存>@<トークン>` が要る)。記録の無い鍵・古い版の `api.kir`・強くなる向きだけを今の値で埋める。
+pub fn upgrade_recs(old: &Recs, mut now: Recs, kir_comparable: bool) -> Recs {
+    if let (true, Some(o), Some(n)) = (kir_comparable, old.get(API_KIR).and_then(|t| t.as_table()), now.get_mut(API_KIR).and_then(|t| t.as_table_mut())) {
+        for (f, ov) in o {
+            if n.contains_key(f) {
+                n.insert(f.clone(), ov.clone());
+            }
+        }
+    }
+    if let (Some(o), Some(n)) = (old.get("panic_points").and_then(|t| t.as_table()), now.get_mut("panic_points").and_then(|t| t.as_table_mut())) {
+        for (f, ov) in o {
+            if let (Some(a), Some(b)) = (ov.as_integer(), n.get(f).and_then(|v| v.as_integer())) {
+                if b > a {
+                    n.insert(f.clone(), ov.clone());
+                }
+            }
+        }
+    }
+    let only_props = |r: &Recs| r.iter().filter(|(k, _)| *k == "props").map(|(k, v)| (k.clone(), v.clone())).collect::<Recs>();
+    if let Some(o) = old.get("props") {
+        if !stage3_gate("", &only_props(old), &only_props(&now), false).is_empty() {
+            now.insert("props".into(), o.clone());
+        }
+    }
+    now
+}
+
 /// 親の略記の展開を記録に固定する: `now` の `allow_expand` のうち、`old` に記録のある親は記録の展開を保つ
 /// (葉の表の版上げで増えた子を `--upgrade` や名前だけの承認が黙って足さない。足すのは人が行に子を書くこと)。
 pub fn keep_expand(old: &Recs, now: &mut Recs) {
