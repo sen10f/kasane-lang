@@ -43,6 +43,9 @@ E4037 の説明が「`ksn fix` が直す」と言うのに、直しの生産者 
 
 fmt_fix_diff.py: E4037 は `ksn fix` (arith_proof::wrap_fixes) が消す符号だが診断に直しの印が付かないので、E4036 と同じに「fix が消す符号」へ数えた (表 tests/fmt_fix_diff_known.json は変えていない)。
 
+E2073 は戻り値の型も閉包と関数が同じときだけにした (tast_rules/oneway.rs `same_ret`)。`diag/E2040` (`fn() -> t.Raw capture [] { core.panic.todo() }`) は、`!` を返す
+`core.panic.todo` を関数値にすると閉包に書いた戻り値の型 (`t.Raw`) が消えて spawn の `T` が決まらず、E2040 (Send 違反) が E2044 に変わっていた (拒否は変わらないが診断が変わる)。
+
 ## 6. native ratio
 
 `linear_ok/closure_call_effects_match.ksn`・`fn_type_effects_contained.ksn` は、試験の入力そのものが E2073 に当たって `ksn build` が止まっていた。
