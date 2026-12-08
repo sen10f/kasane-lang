@@ -5,6 +5,7 @@
 ## [0.1.0-alpha.1] - 未リリース
 
 ### 信頼の変換 段 3
+- lock の段 3 のキーの変化に門を足した (枝 w/lockgate): 依存の総称でない pub 関数の `api.kir` の hash が変わる、`props` が弱まる (強さが下がる・前提が増える)、`panic_points` が増えると、`ksn check` が E9071 で止め、`ksn lock --diff` が差分とトークンを出し、`ksn lock --accept <依存>@<トークン>` でだけ記録が進む (E9060 と同じ門。名前だけと `--all` は拒む)。強くなる変化と、段 3 のキーの無い記録・初めての依存 (初回承認の門) は止めない。`ksn update` は従来どおり記録を保つので黙って書き換えない。E9071 を explain と checker-rule-map に追加。試験は `stage0/tests/lock_gate3.rs`。
 - 信頼のビルドの退行を直した (枝 w/so-fix): KIR の文面の印字・読み戻し (`print_module` / `parse_module`) が、extern 宣言のリンク名 (`Func.link`) を書かず読み戻しで `None` にしていたため、証明書の初版 (SOUND-9) で信頼のビルドが読み戻しを翻訳するようになってから、extern が本体のない通常の関数になり、`extern "C"` を呼ぶネイティブが実行時に stack overflow (102) などで落ちていた。ヘッダに `link=<名前>` を書いて読み戻すようにし、あわせて単相の鍵が空白を含む (`t.id<fn() -> ()>`) と読み戻せず E9067 になっていたので、鍵とリンク名は空白・制御文字・`%` を `%XX` に直して 1 語で書く。kir.rs に往復の単体試験 `extern_link_prints_and_reads_back` を足した。
 
 - lock の `ruleset` を厳格にした (枝 w/lockstrict): 依存を持つ版 4 の lock で最上位の `ruleset` が無いときも E9048 で止める (違うときは従来どおり。explain の E9048 に直し方 `ksn lock --upgrade` / `ksn update` を足した)。`ksn lock --upgrade` が `ruleset` と段 3 のキーを埋め、何も承認しないことを certificate の試験で確かめた。依存を持つ 20 本の lock (selfhost・ui/kasane・examples・bench の fixture・ui_parity の入力) を `--upgrade` で作り直し (承認が要るものは出なかった)、攻撃を試す unsound の入力 3 本は意図のため作り直さない。`api.kir` は最適化前の KIR の hash のままにして設計 3.5 を実装に合わせた (最適化の変更だけで全 lock が変わる偽の差分を避ける)。型つきの Ptr を段 5 で入れる利用者の決定 (2026-12-08) を decisions と設計 2.1・8 章の 26 に記録した。

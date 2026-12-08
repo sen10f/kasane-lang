@@ -293,6 +293,11 @@ end pl.one
     let out = all(&check());
     assert!(out.contains("E9022") && out.contains("ksn update"), "{}", out);
     assert_eq!(first::update(&|a: &[&str]| w.ksn(a, &app)).status.code(), Some(0));
+    // 段 3: 公開の関数の本文が変わったので E9071。署名は同じなのでトークンで承認する。
+    assert!(all(&check()).contains("E9071"), "{}", all(&check()));
+    let d = String::from_utf8_lossy(&w.ksn(&["lock", "--diff"], &app).stdout).to_string();
+    let at = d.find("ksn lock --accept pl@").expect("token") + "ksn lock --accept ".len();
+    assert_eq!(w.ksn(&["lock", "--accept", &d[at..at + 11]], &app).status.code(), Some(0));
     assert_eq!(check().status.code(), Some(0), "{}", all(&check()));
     // 効果の広がり: `ksn update` の後も記録した api と比べて E9060 で止まる。
     write(&w.path("pl/src/pl.ksn"), "fn pl.one() -> u32 uses [io.console.out] panics may pub

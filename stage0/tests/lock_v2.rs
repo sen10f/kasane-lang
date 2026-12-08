@@ -302,7 +302,12 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
     f.bump(&GL1.replace("fn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi", "fn gl.pi() -> u32 uses [] panics never pub\n    3u32\nend gl.pi"));
     let out = all(&f.check());
     assert!(out.contains("E9062") && !out.contains("E9060") && !out.contains("E9061"), "{}", out);
-    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    // 段 3: 公開の関数の本文が変わった (E9071。check は別の致命の診断があると KIR に下ろさず出さないが、--diff と --accept は見る)ので、
+    // 名前だけの承認は拒まれ、トークンで通す。
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(2));
+    let d = String::from_utf8_lossy(&f.w.ksn(&["lock", "--diff"], &f.app).stdout).to_string();
+    let at = d.find("ksn lock --accept gl@").expect("token") + "ksn lock --accept ".len();
+    assert_eq!(f.w.ksn(&["lock", "--accept", &d[at..at + 11]], &f.app).status.code(), Some(0));
     assert_eq!(f.check().status.code(), Some(0));
     let g = setup("added");
     g.bump(&format!("{}\nfn gl.extra() -> u32 uses [] panics never pub\n    5u32\nend gl.extra\n", GL1));
@@ -310,10 +315,11 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     let out = all(&o);
     assert!(out.contains("E9062") && out.contains("gl.extra") && out.contains("was added"), "{}", out);
-    // 非公開の関数・本体だけの変更は止めない。
+    // 非公開の関数の追加は止めない。公開の関数の本体だけの変更は、署名・効果が同じでも段 3 の門 (E9071) だけが止める。
     let h = setup("private");
     h.bump(&format!("{}\nfn gl.hidden() -> u32 uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    5u32\nend gl.hidden\n", GL1.replace("x.wrapping_mul(2u32)", "x.wrapping_add(x)")));
-    assert_eq!(h.check().status.code(), Some(0), "{}", all(&h.check()));
+    let out = all(&h.check());
+    assert!(out.contains("E9071") && !out.contains("E9060") && !out.contains("E9061") && !out.contains("E9062") && !out.contains("hidden"), "{}", out);
 }
 
 #[test]
