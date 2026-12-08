@@ -1437,7 +1437,9 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     }
     // 照合は木走査の評価がどれも panic しなかったときだけ (E4024 があれば止まるので照らす意味が無い)。
     if out.is_empty() {
-        out.extend(crate::const_xcheck::check(&rc, user, &vals, CONST_STEP_LIMIT));
+        // 隠しの KSN_CONST_KIR_STEP_LIMIT は KIR 側の手数の上限だけを下げる (試験用。木走査の E4024 が先に止めない形で信頼のビルドの E9070 を確かめる)。
+        let kir_limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(CONST_STEP_LIMIT);
+        out.extend(crate::const_xcheck::check(&rc, user, &vals, kir_limit));
     }
     drop(vals);
     match Rc::try_unwrap(rc) {
@@ -6817,6 +6819,11 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             eprintln!("ksn: E9070: {}", w);
         }
         eprintln!("ksn: E9070: the trusted build (`ksn build --release`) is not issued; fix the above, or build without a certificate (`--untrusted-toolchain` or a debug build)");
+        // 前のビルドの証明書が今の入力のものに見えないように、生成した印のあるものは消す (手書きは消さない)。
+        let cp = l.pkg.root.join(crate::cert::FILE);
+        if fs::read_to_string(&cp).is_ok_and(|t| crate::cert::is_generated(&t)) {
+            let _ = fs::remove_file(&cp);
+        }
         return 1;
     }
     let key = build_key(&l, release, &target, &backend, &gate);

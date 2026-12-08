@@ -279,3 +279,31 @@ fn lock_v4_carries_the_stage3_keys_and_the_certificate_reports_the_lock_check() 
     assert_eq!(c["ident"]["ruleset"].as_str(), Some(ruleset));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 信頼のビルドの関門 E9070 が単独で当たる入力: 木走査の評価 (E4024 の上限) は通り、KIR の参照実行だけが手数の上限に届く const。
+/// 根のソースは正規形なので E0020 は先に止めない。隠しの KSN_CONST_KIR_STEP_LIMIT で KIR 側の上限だけを下げて作る。
+#[test]
+fn const_cut_off_in_the_kir_executor_stops_only_the_trusted_build() {
+    let src = "const t.L: i64 = t.sum(2000i64)\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.L)\n    Ok(())\nend t.main\n\nfn t.sum(n: i64) -> i64 const uses [] panics may\n    let mut s = 0i64\n    let mut i = 0i64\n    while i < n {\n        s = s + i\n        i = i + 1i64\n    }\n    s\nend t.sum\n";
+    let t = Tmp::new("cert_constcut", src);
+    let cache = t.0.join("cache");
+    let go = |args: &[&str], limit: Option<&str>| {
+        let mut c = Command::new(exe());
+        c.args(args).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).env("KSN_CHECK_CACHE", "0");
+        if let Some(l) = limit {
+            c.env("KSN_CONST_KIR_STEP_LIMIT", l);
+        }
+        c.output().unwrap()
+    };
+    // 既定の上限なら信頼のビルドは通り、証明書が出る。
+    let ok = go(&["build", "--release"], None);
+    assert_eq!(ok.status.code(), Some(0), "{}{}", text(&ok.stdout), text(&ok.stderr));
+    assert!(cert(&t.0).is_some());
+    // KIR 側だけが打ち切られると、検査 (木走査) は通ったまま E9070 で止まり、前の証明書も残さない。
+    let o = go(&["build", "--release"], Some("100"));
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), err);
+    assert!(err.contains("E9070") && err.contains("cut off by the step limit"), "{}", err);
+    assert!(!err.contains("E4024") && !err.contains("E0020"), "{}", err);
+    assert!(cert(&t.0).is_none(), "止めたビルドは古い証明書を残さない");
+}
