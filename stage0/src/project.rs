@@ -1370,12 +1370,14 @@ pub fn stdlib_hash() -> String {
     .clone()
 }
 
-/// L5: lock の最上位の前提 (`ksn`・`stdlib`・`effect_table`) の今の値。
-pub fn lock_premises() -> [(&'static str, toml::Value); 3] {
+/// L5: lock の最上位の前提 (`ksn`・`stdlib`・`effect_table`・`kir_hash`) の今の値。
+pub fn lock_premises() -> [(&'static str, toml::Value); 4] {
     [
         ("ksn", toml::Value::String(env!("CARGO_PKG_VERSION").into())),
         ("stdlib", toml::Value::String(stdlib_hash())),
         ("effect_table", toml::Value::Integer(crate::effects::EFFECT_TABLE_VERSION as i64)),
+        // 段 3: `api.kir` の hash の取り方の版。違う (無い・下げた) lock は E9048 で止まり、依存が変わっていなければ `ksn lock --upgrade` が門なしに書き直す。
+        ("kir_hash", toml::Value::Integer(crate::lockapi::KIR_HASH_VERSION)),
     ]
 }
 

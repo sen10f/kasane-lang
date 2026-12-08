@@ -62,6 +62,13 @@ fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
 }
 
 impl Fx {
+    /// 段 3 の門 (E9071) が掛かる変化の承認: 名前だけは拒まれ、`--diff` のトークンで通る。承認の終了コードを返す。
+    fn accept_by_token(&self) -> Option<i32> {
+        assert_eq!(self.ksn(&["lock", "--accept", "pl"]).status.code(), Some(2));
+        let d = all(&self.ksn(&["lock", "--diff"]));
+        let t = d.lines().find_map(|l| l.split('`').find(|s| s.starts_with("ksn lock --accept pl@")).map(|s| s["ksn lock --accept ".len()..].to_string())).unwrap_or_else(|| panic!("no token: {}", d));
+        self.ksn(&["lock", "--accept", &t]).status.code()
+    }
     fn app(&self) -> PathBuf {
         self.dir.join("app")
     }
@@ -89,7 +96,7 @@ fn version_4_lock_is_canonical_fixpoint() {
     // L5: 最上位に前提 (ksn の版・標準ライブラリの hash・葉の表の版) を、`trusted` の後に記録の鍵を書く。
     assert!(lock.starts_with(&format!("version = 4\nksn = \"{}\"\nstdlib = \"sha256:", env!("CARGO_PKG_VERSION"))), "{}", lock);
     // 段 3: `ruleset` が最上位の最後、`props`・`kir` が記録の最後に付く (panic_points は panics may の pub の関数が無いので省かれる)。
-    assert!(lock.contains(&format!("\neffect_table = 2\nruleset = \"{}\"\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:", ruleset_id(&lock))), "{}", lock);
+    assert!(lock.contains(&format!("\neffect_table = 2\nkir_hash = 2\nruleset = \"{}\"\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:", ruleset_id(&lock))), "{}", lock);
     assert!(
         lock.contains("deps = []\ntrusted = {}\nfull_power = { fns = [], why = [] }\neffects = { declared = [], parents = [], verified = [] }\nexterns = []\nunsafe_blocks = []\nprops = { assumptions = [], strength = {")
             && lock.contains("[[package.api]]\nfqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\nkir = \"sha256:"),
@@ -232,8 +239,9 @@ fn reserved_stage3_keys_are_accepted() {
         .replace("term = \"total\"\n", "term = \"total\"\nkir = \"sha256:00\"\n");
     assert!(full.contains("term = \"total\"\nkir = "), "{}", full);
     f.set_lock(&full);
-    let o = f.check();
-    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    // 予約の形は読める (E9007・E9048・E0020 は出ない)。`kir = "sha256:00"` は今の hash と違うので、段 3 の門 (E9071) だけが止める。
+    let o = all(&f.check());
+    assert!(o.contains("E9071") && !o.contains("E9007") && !o.contains("E9048") && !o.contains("E0020"), "{}", o);
     assert_eq!(f.ksn(&["fmt"]).status.code(), Some(0));
     assert_eq!(f.lock(), full, "fmt keeps the reserved keys and their empty values");
     // 並びが違えば E0020 (正規形は信頼の変換 3.5 の表の順)。
@@ -321,7 +329,8 @@ fn lock_term_two_directions() {
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9062") && all(&o).contains("pl.f is now total") && !all(&o).contains("E9060"), "{}", all(&o));
-    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
+    // 本文が変わったので段 3 の門 (E9071) も掛かり、トークンで通す。
+    assert_eq!(f.accept_by_token(), Some(0));
     assert_eq!(f.lock(), lock);
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
     // 印の無い記録 (L7 より前の版 4) は E9048 で止まり、依存が変わっていなければ --upgrade が今の印で埋める。
@@ -399,7 +408,7 @@ fn l4_refinement_first_visible_leaves_and_dependency_narrowing() {
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("E9062") && all(&o).contains("effects narrowed of pl.say"), "{}", all(&o));
-    assert_eq!(f.ksn(&["lock", "--accept", "pl"]).status.code(), Some(0));
+    assert_eq!(f.accept_by_token(), Some(0));
     assert!(!f.lock().contains("recorded_from"), "{}", f.lock());
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
@@ -413,6 +422,9 @@ fn l5_other_premises_stop_with_e9048_and_upgrade_rewrites_them() {
     for (from, to) in [
         (format!("ksn = \"{}\"", env!("CARGO_PKG_VERSION")), "ksn = \"0.0.9\"".to_string()),
         ("effect_table = 2".to_string(), "effect_table = 1".to_string()),
+        // 段 3: `api.kir` の hash の取り方の版を下げる・消す書き換えも、`api.kir` を比べない扱いにはならず E9048 で止まる。
+        ("kir_hash = 2".to_string(), "kir_hash = 1".to_string()),
+        ("kir_hash = 2\n".to_string(), String::new()),
     ] {
         f.set_lock(&lock.replacen(&from, &to, 1));
         let o = f.check();

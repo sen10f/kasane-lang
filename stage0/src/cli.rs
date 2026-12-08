@@ -962,7 +962,7 @@ fn sgr(on: bool, code: &str, s: &str) -> String {
 
 /// `ksn lock --diff` の行の頭のコードの印 `[E9063]` など。門に掛かるコード (`E9060`・`E9063`・`E9064`・`pending`・`unapproved`) は太字の赤、他は黄。
 fn code_tag(on: bool, code: &str) -> String {
-    let c = if matches!(code, "E9060" | "E9063" | "E9064" | "pending" | "unapproved") { "1;31" } else { "33" };
+    let c = if matches!(code, "E9060" | "E9071" | "E9063" | "E9064" | "pending" | "unapproved") { "1;31" } else { "33" };
     sgr(on, c, &format!("[{}]", code))
 }
 
@@ -2213,6 +2213,18 @@ fn cmd_check_opts(json: bool, allow: bool) -> i32 {
                     if !more.is_empty() {
                         let (_, gate) = crate::lockapi::accept_hints(&dp.name);
                         rep.add("E9060", &format!("{}: public functions newly reach full power: {}{}", dp.name, more.join(", "), gate), Some("kasane.lock"), 1, 1, true);
+                    }
+                }
+                // 段 3 (3.5): `api.kir`・`props`・`panic_points` の弱まりも門 (E9071。`ksn lock --diff` のトークン)。
+                let pkg_marks = crate::unsafe_report::full_power(&l.pkg, &l.deps);
+                let kir_ok = crate::lockapi::kir_comparable(old_lock_top(&l.pkg.root, "kir_hash"));
+                for dp in &l.deps {
+                    let Some(e) = old.get(&dp.name) else { continue };
+                    let why: Vec<&str> = pkg_marks.iter().find(|m| m.name == dp.name).map(|m| m.why.clone()).unwrap_or_default();
+                    let mut r = crate::lockapi::records_of(dp, &why, &[], None);
+                    crate::lockapi::add_stage3(&mut r, dp, lo.as_ref().map(|x| &x.module), &why);
+                    for (_, msg) in crate::lockapi::stage3_gate(&dp.name, &crate::lockapi::read_recs(e), &r, kir_ok) {
+                        rep.add("E9071", &msg, Some("kasane.lock"), 1, 1, true);
                     }
                 }
                 let ms: Vec<_> = all_marks.into_iter().filter(|m| m.pkg == l.pkg.name).collect();
@@ -5192,6 +5204,10 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
                 power.push(("E9060".into(), format!("{}: public functions newly reach full power: {}", dp.name, more.join(", "))));
             }
         }
+        // 段 3 (3.5): `api.kir`・`props`・`panic_points` の弱まり (E9071)。
+        if let Some(nr) = recs.get(&dp.name) {
+            power.extend(crate::lockapi::stage3_gate(&dp.name, &old_recs, nr, crate::lockapi::kir_comparable(old_lock_top(&root, "kir_hash"))));
+        }
         if let Some(e) = old.get(&dp.name).filter(|e| !crate::lockapi::recs_missing(e).is_empty()) {
             power.push(("E9048".into(), format!("{}: kasane.lock has no {} record for it (a lock from before L5)", dp.name, crate::lockapi::recs_missing(e).join(", "))));
         }
@@ -5289,7 +5305,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
             let now_items: Vec<(&str, &[(String, Vec<u8>)])> = parts.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
             let prev_items: Vec<(&str, &[(String, Vec<u8>)])> = prev_parts.iter().map(|(k, v)| (*k, v.as_slice())).collect();
             let prev_caps = Caps::of(&prev_items);
-            let other = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9064");
+            let other = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9071" || c == "E9064");
             for l in capability_summary(on, known.then_some(&prev_caps), &Caps::of(&now_items), other) {
                 println!("{}", l);
             }
@@ -5339,7 +5355,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         h.update(format!("{:?}{:?}", cur, bases).as_bytes());
         let token: String = h.finalize().iter().take(4).map(|b| format!("{:02x}", b)).collect();
         // E9048 (停止の印の無い記録) も門: 印は依存が変わっていないときだけ `--upgrade` が埋め、それ以外は人が今の印を見て承認する (Q19)。
-        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9063" || c == "E9064" || c == "pending" || c == "first" || c == "E9048");
+        let gated = lines.iter().any(|(c, _, _)| c == "E9060" || c == "E9071" || c == "E9063" || c == "E9064" || c == "pending" || c == "first" || c == "E9048");
         if diff && !accept_flag {
             let why = if gated { "a person reviews the diff above; this token is required" } else { "or by name" };
             let how = if g4 && gated { "sudo ksn approve" } else { "ksn lock --accept" };

@@ -719,3 +719,40 @@ fn g4_root_scope_is_compared_with_the_record() {
     let (out, rc) = w.out(&["check"]);
     assert_eq!(rc, 0, "{}", out);
 }
+
+/// 段 3 (E9071): G4 の下で、G4 を外した間に `ksn lock --accept` で通した公開関数の本文の変化は、承認の記録に無いので E9064 で止まる。
+/// `sudo ksn approve 依存@トークン` で受けると記録に載り、通る。
+#[test]
+fn g4_stage3_change_needs_a_record() {
+    let w = approved("g4_stage3");
+    let one = |body: &str| format!("fn dep.one() -> u32 uses [] panics never pub\n    {}1u32\nend dep.one\n", body);
+    // check が KIR を比べるのは根から使われる関数なので、根から呼ぶ。
+    w.put("a/src/a.ksn", &MAIN.replace("    core.mem.drop(dep.raw.pid())\n", "    core.mem.drop(dep.raw.pid())\n    core.mem.drop(dep.one())\n"));
+    w.put("dep/src/dep.ksn", &one(""));
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
+    assert_eq!(w.ksn(&["lock", "--accept", "dep"]).status.code(), Some(0));
+    w.set_policy(G4_ON);
+    assert_eq!(w.out(&["approve", "--baseline"]).1, 0);
+    assert_eq!(w.out(&["check"]).1, 0);
+    // G4 を外した間に本文を変え、トークンで通す (E9071)。
+    w.set_policy("effects = []\n");
+    w.put("dep/src/dep.ksn", &one("core.mem.drop(0u32)\n    "));
+    let _ = first::update(&|a: &[&str]| w.ksn(a));
+    let (out, _) = w.out(&["check"]);
+    assert!(has(&out, "E9071"), "{}\n{}", out, w.out(&["lock", "--diff"]).0);
+    let tok = lock_token::token(&String::from_utf8_lossy(&w.ksn(&["lock", "--diff"]).stdout), "dep").unwrap();
+    assert_eq!(w.ksn(&["lock", "--accept", &tok]).status.code(), Some(0));
+    assert_eq!(w.out(&["check"]).1, 0);
+    // G4 を有効にすると、記録に無い E9071 の通過を E9064 が見つける。
+    w.set_policy(G4_ON);
+    let (out, rc) = w.out(&["check"]);
+    assert_ne!(rc, 0, "{}", out);
+    assert!(has(&out, "E9064") && out.contains("body of public function dep.one changed"), "{}", out);
+    // `--diff` のトークンを `sudo ksn approve` で受ければ、記録に載って通る。
+    let (d, _) = w.out(&["lock", "--diff"]);
+    let at = d.find("`sudo ksn approve dep@").unwrap_or_else(|| panic!("{}", d)) + "`sudo ksn approve ".len();
+    let tok = d[at..at + "dep@".len() + 8].to_string();
+    assert_eq!(w.out(&["approve", &tok]).1, 0);
+    let (out, rc) = w.out(&["check"]);
+    assert_eq!(rc, 0, "{}", out);
+}

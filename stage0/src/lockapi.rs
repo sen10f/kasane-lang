@@ -519,6 +519,26 @@ pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[Stri
     r
 }
 
+/// 関数の KIR の文面の、下ろす範囲で変わる添字を正す: 集合型の `agg#N` の N はモジュール全体の型表の番号なので (根だけを下ろす検査と
+/// 依存も下ろす lock で違う)、関数の中の現れた順の番号に振り直す。型の区別は残る。
+fn stable_kir(text: &str) -> String {
+    let (mut out, mut seen) = (String::with_capacity(text.len()), Vec::<&str>::new());
+    let mut rest = text;
+    while let Some(i) = rest.find("agg#") {
+        out.push_str(&rest[..i + 4]);
+        rest = &rest[i + 4..];
+        let n = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let id = &rest[..n];
+        let k = seen.iter().position(|s| *s == id).unwrap_or_else(|| {
+            seen.push(id);
+            seen.len() - 1
+        });
+        out.push_str(&k.to_string());
+        rest = &rest[n..];
+    }
+    out + rest
+}
+
 /// 段 3 の記録 (信頼の変換 3.5 の表): `panic_points` (`panics may` の pub の関数ごとの本体の panic の点の数)・`api.kir`
 /// (総称でない pub の関数の KIR の hash。`lock` を作ったときの下ろし (最適化前) の `print_func`)・`props` (性質の強さと前提の要約)。
 /// `m` は依存と根を下ろした KIR (下ろせなければ `None` で、`panic_points`・`api.kir` は書かない)。台帳より強い強さは書かない。
@@ -532,7 +552,7 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
                 continue;
             }
             let Some(f) = m.funcs.iter().find(|f| f.key == d.name && f.origin == crate::kir::Origin::User) else { continue };
-            let h: String = Sha256::digest(crate::kir::print_func(f).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+            let h: String = Sha256::digest(stable_kir(&crate::kir::print_func(f)).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
             kirs.push((d.name.as_str(), toml::Value::String(format!("sha256:{}", h))));
             if f.may_panic {
                 points.push((d.name.as_str(), toml::Value::Integer(crate::kir::panic_points(f) as i64)));
@@ -559,6 +579,68 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
     r.insert("props".into(), toml::Value::Table(
         [("strength".to_string(), toml::Value::Table(strength.into_iter().collect())), ("assumptions".to_string(), strs(asm))].into_iter().collect(),
     ));
+}
+
+/// `api.kir` の hash の取り方の版 (lock の最上位の前提 `kir_hash`)。1 = 関数の文面をそのまま (集合型の番号 `agg#N` がモジュール全体の番号で、
+/// 下ろす範囲で変わった。今は書かない)、2 = `stable_kir` で `agg#N` を関数内の現れた順に振り直す。
+pub const KIR_HASH_VERSION: i64 = 2;
+
+/// lock の最上位の `kir_hash` が今の取り方の版か。
+pub fn kir_comparable(top: Option<toml::Value>) -> bool {
+    top.and_then(|v| v.as_integer()) == Some(KIR_HASH_VERSION)
+}
+
+/// 確かめ方の強さの順位 (大きいほど強い。信頼の変換 3 章の強さの表)。
+fn strength_rank(s: &str) -> u8 {
+    [("検算", 6), ("証明", 6), ("前段", 5), ("構文", 4), ("fail-stop", 4), ("申告", 3)].iter().find(|(p, _)| s.starts_with(p)).map_or(0, |(_, r)| *r)
+}
+
+/// 段 3 のキーの変化の門 (E9071。信頼の変換 3.5): 総称でない pub 関数の `api.kir` の hash の変化・`props` の弱まり (強さの低下・前提の増加)・
+/// `panic_points` の増加を、記録 `old` と今 `now` から求める。記録に無い鍵 (段 3 の前の lock・初めての依存) は比べない (初回承認と `--upgrade` の流れ)。
+/// 強くなる変化 (前提が減る・強さが上がる・点が減る) と、記録に無い関数の追加 (E9062 が見る) は止めない。
+pub fn stage3_gate(pkg: &str, old: &Recs, now: &Recs, kir_comparable: bool) -> Vec<(String, String)> {
+    let (_, gate) = accept_hints(pkg);
+    let mut out = vec![];
+    let tab = |r: &Recs, k: &str| r.get(k).and_then(|t| t.as_table()).cloned().unwrap_or_default();
+    // 取り方の版 (`kir_hash`) が今と違う lock の `api.kir` は記録が無いのと同じ扱い (E9048 が止め、`--upgrade` が書き直す)。
+    let (ok, nk) = if kir_comparable { (tab(old, API_KIR), tab(now, API_KIR)) } else { Default::default() };
+    for (f, o) in &ok {
+        if let (Some(ov), Some(nv)) = (o.as_str(), nk.get(f).and_then(|v| v.as_str())) {
+            if ov != nv {
+                out.push(("E9071".to_string(), format!("{}: the body of public function {} changed (KIR {} -> {}){}", pkg, f, ov, nv, gate)));
+            }
+        }
+    }
+    let (op, np) = (tab(old, "panic_points"), tab(now, "panic_points"));
+    for (f, o) in &op {
+        if let (Some(ov), Some(nv)) = (o.as_integer(), np.get(f).and_then(|v| v.as_integer())) {
+            if nv > ov {
+                out.push(("E9071".to_string(), format!("{}: panic points of {} increased: {} -> {}{}", pkg, f, ov, nv, gate)));
+            }
+        }
+    }
+    if let (Some(o), Some(n)) = (old.get("props"), now.get("props")) {
+        let st = |v: &toml::Value| v.get("strength").and_then(|t| t.as_table()).cloned().unwrap_or_default();
+        let (os, ns) = (st(o), st(n));
+        for (id, ov) in &os {
+            let (Some(ov), Some(nv)) = (ov.as_str(), ns.get(id).and_then(|v| v.as_str())) else { continue };
+            // 範囲外 (全権の印のパッケージ) への移りは「新しく全権」の E9060 が先に止めるので重ねない。
+            if nv.starts_with("範囲外") || ov.starts_with("範囲外") {
+                continue;
+            }
+            let weaker = strength_rank(nv) < strength_rank(ov) || (strength_rank(nv) == strength_rank(ov) && nv.contains("前提つき") && !ov.contains("前提つき"));
+            if weaker {
+                out.push(("E9071".to_string(), format!("{}: property {} got weaker: {} -> {}{}", pkg, id, ov, nv, gate)));
+            }
+        }
+        let asm = |v: &toml::Value| -> Vec<String> { v.get("assumptions").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+        let was = asm(o);
+        let more: Vec<String> = asm(n).into_iter().filter(|a| !was.contains(a)).collect();
+        if !more.is_empty() {
+            out.push(("E9071".to_string(), format!("{}: assumptions increased: {}{}", pkg, more.join(", "), gate)));
+        }
+    }
+    out
 }
 
 /// 親の略記の展開を記録に固定する: `now` の `allow_expand` のうち、`old` に記録のある親は記録の展開を保つ
@@ -670,5 +752,26 @@ mod tests {
         assert_eq!(codes("fn d.f() -> u32 uses [] panics never pub", "fn d.f() -> u32 uses [] panics may pub", false), vec!["E9060"]);
         // 効果の外の字面が違えば E9061。
         assert_eq!(codes(o, "fn d.f() -> u64 uses [io.fs.read] panics may pub", true), vec!["E9061"]);
+    }
+}
+
+#[cfg(test)]
+mod gate3_tests {
+    use super::*;
+
+    fn props(asm: &[&str]) -> Recs {
+        let strength = toml::Value::Table([("G1".to_string(), toml::Value::String("前段".into()))].into_iter().collect());
+        let mut r = Recs::new();
+        r.insert("props".into(), toml::Value::Table([("strength".to_string(), strength), ("assumptions".to_string(), strs(asm.iter().copied()))].into_iter().collect()));
+        r
+    }
+
+    #[test]
+    fn assumptions_gate_only_when_they_grow() {
+        let g = stage3_gate("d", &props(&[]), &props(&["extern d.f"]), true);
+        assert!(g.len() == 1 && g[0].0 == "E9071" && g[0].1.contains("assumptions increased: extern d.f"), "{:?}", g);
+        assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[]), true).is_empty());
+        // 記録に段 3 のキーが無ければ比べない。
+        assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"])).is_empty());
     }
 }
