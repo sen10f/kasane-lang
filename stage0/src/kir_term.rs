@@ -55,8 +55,7 @@ pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]
         return;
     }
     let Some(p) = prog else { return };
-    use crate::kir_lower::{PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN};
-    let builtin = |c: &str| crate::vm::bc::Rt::of(c).is_some() || [PTR_CHECK_READ, PTR_CHECK_WRITE, PTR_PIN].contains(&c);
+    let builtin = crate::cert::builtin;
     let tests: Vec<usize> = user.iter().copied().filter(|&i| p.defs[i].kw == "test" && p.defs[i].body.is_some() && !crate::project::is_stdlib_file(&p.defs[i].file)).collect();
     let mut runs = vec![];
     if let Some(e) = entry.and_then(|e| user.iter().find(|&&i| p.defs[i].name == e)) {

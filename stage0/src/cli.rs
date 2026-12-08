@@ -23,7 +23,7 @@ use crate::value::Ctl;
 
 mod check_text;
 
-const VERSION: &str = "0.1.0-alpha.1";
+pub(crate) const VERSION: &str = "0.1.0-alpha.1";
 
 fn lint_code(c: &str) -> &'static str {
     match c {
@@ -6150,7 +6150,7 @@ impl Drop for NoCache {
 
 /// 生成したネイティブ実行ファイルをキャッシュ entry に保存する。
 /// entry が消えた後に半端なディレクトリを作らないよう `create_dir` (非再帰) を使う。
-fn store_artifact(cdir: &Path, key: &str, exe: &Path) {
+fn store_artifact(cdir: &Path, key: &str, exe: &Path, cert: Option<&str>) {
     let cached = cdir.join(key);
     let Some(fname) = exe.file_name() else { return };
     let adir = cached.join(ARTIFACT_DIR);
@@ -6160,6 +6160,9 @@ fn store_artifact(cdir: &Path, key: &str, exe: &Path) {
     let tmp = adir.join(format!("{}.tmp", fname.to_string_lossy()));
     if fs::copy(exe, &tmp).is_ok() {
         let _ = fs::rename(&tmp, adir.join(fname));
+        if let Some(c) = cert {
+            let _ = fs::write(adir.join(fname).with_extension("cert"), c);
+        }
         write_manifest(&adir, &[MANIFEST]);
     }
     evict(cdir, key);
@@ -6354,6 +6357,47 @@ fn confine_lines(l: &Loaded, native_ok: bool, tgt: Option<crate::kir_llvm::Targe
         return String::new();
     }
     crate::confine::trust_lines(&confine_plan(l, false))
+}
+
+/// 信頼のビルドの証明書 (`kasane.cert`、段 3)。`out` は下ろしの途中 (llvm_exe) で検算器が作った文面。
+struct CertJob {
+    ctx: crate::cert::Ctx,
+    out: Option<String>,
+}
+
+fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>) -> crate::cert::Ctx {
+    let ver = |p: &Package| p.manifest.get("package").and_then(|x| x.get("version")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut deps: Vec<&Package> = l.deps.iter().collect();
+    deps.sort_by(|a, b| a.name.cmp(&b.name));
+    let pkgs: Vec<&Package> = std::iter::once(&l.pkg).chain(deps).collect();
+    let mut trusted = vec![];
+    for (d, items) in crate::policy::trusted(&l.pkg, &l.deps) {
+        trusted.extend(items.into_iter().map(|(i, from)| (d.clone(), i, from)));
+    }
+    crate::cert::Ctx {
+        entry: entry.to_string(),
+        target: target.to_string(),
+        packages: pkgs.iter().map(|p| (p.name.clone(), ver(p), package_hash(&p.root))).collect(),
+        unsafe_modules: pkgs.iter().flat_map(|p| crate::project::unsafe_modules(&p.manifest).into_iter().map(|m| (p.name.clone(), m))).collect(),
+        trusted,
+        native_libs: pkgs.iter().flat_map(|p| { let n = crate::project::native_libs(&p.manifest); n.archives.into_iter().chain(n.dynamic) }).collect(),
+        confine,
+        stdlib: crate::project::stdlib_hash(),
+    }
+}
+
+/// 信頼のビルドなら `kasane.cert` を根に置く。そうでなければ (debug・bundle・wasm・untrusted-toolchain) 作らず、前のビルドの
+/// 生成物が残っていれば消す (古い証明書が今の成果物のものに見えないように。手書きは印で見分けて消さない)。
+fn finish_cert(root: &Path, reason: Option<&str>, job: &Option<CertJob>) {
+    let path = root.join(crate::cert::FILE);
+    match (reason, job.as_ref().and_then(|j| j.out.as_deref())) {
+        (None, Some(t)) if fs::write(&path, t).is_ok() => println!("certificate: {}", crate::cert::FILE),
+        _ => {
+            if fs::read_to_string(&path).is_ok_and(|t| crate::cert::is_generated(&t)) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 fn write_trust(out: &Path, reason: Option<&str>, confine: &str) {
@@ -6757,9 +6801,17 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     let _ = fs::remove_file(&exe);
     // キャッシュに同じキーの生成物があれば複製し、コンパイルとリンクを省く。
     let stored = cached.join(ARTIFACT_DIR).join(exe.file_name().expect("exe has a file name"));
-    let reused = entry.is_some() && artifact_intact(&stored, &stored) && fs::copy(&stored, &exe).is_ok() && artifact_intact(&stored, &exe);
+    // 信頼のビルドの証明書は成果物の隣 (`<名前>.cert`) に保存してあり、無ければキャッシュを使わず作り直す。
+    let mut cert_job = (entry.is_some() && untrusted_reason(true, release, allow_bundle, tgt).is_none())
+        .then(|| CertJob { ctx: cert_ctx(&l, &target, entry.as_deref().unwrap_or(""), confine_target(tgt).then(|| crate::confine::hash(&confine_plan(&l, false)))), out: None });
+    let reused = entry.is_some() && artifact_intact(&stored, &stored) && (cert_job.is_none() || stored.with_extension("cert").is_file()) && fs::copy(&stored, &exe).is_ok() && artifact_intact(&stored, &exe);
     let native: Result<(), String> = match &entry {
-        _ if reused => Ok(()),
+        _ if reused => {
+            if let Some(j) = cert_job.as_mut() {
+                j.out = fs::read_to_string(stored.with_extension("cert")).ok();
+            }
+            Ok(())
+        }
         None => Err("library package".into()),
         Some(e) => {
             let test_files: std::collections::HashSet<&str> =
@@ -6772,7 +6824,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
             let t_cc = std::time::Instant::now();
             let confine = confine_target(tgt).then(|| crate::confine::render(&confine_plan(&l, false)));
-            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args, confine.as_deref());
+            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args, confine.as_deref(), cert_job.as_mut());
             if std::env::var_os("KSN_TIME").is_some() {
                 eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
             }
@@ -6780,11 +6832,11 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
     };
     if native.is_ok() && !reused {
-        store_artifact(&cdir, &key, &exe);
+        store_artifact(&cdir, &key, &exe, cert_job.as_ref().and_then(|j| j.out.as_deref()));
     }
     // 出した IR の検査の違反 (E9042) は処理系の不具合: debug でもバンドルへ退避せずに止める (段 1c の IR)。
     if let Err(why) = &native {
-        if why.starts_with("E9042") {
+        if why.starts_with("E9042") || why.starts_with("E9067") {
             let _ = fs::remove_dir_all(&out);
             eprintln!("ksn: {}", why);
             return 1;
@@ -6796,6 +6848,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             Ok(()) => {
                 println!("native executable: {}", rel(&norm(&exe)));
                 write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt), &confine_lines(&l, true, tgt));
+                finish_cert(&l.pkg.root, untrusted_reason(true, release, allow_bundle, tgt), &cert_job);
                 println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
                 0
             }
@@ -6833,6 +6886,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
     }
     write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt), &confine_lines(&l, native_ok, tgt));
+    finish_cert(&l.pkg.root, untrusted_reason(native_ok, release, allow_bundle, tgt), &cert_job);
     if native_ok && skip_bundle {
         println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
     } else if native_ok {
@@ -6850,9 +6904,9 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
 
 /// `ksn build --backend llvm`: 入口の関数から届く関数すべてを KIR に下ろし、LLVM IR を作って clang で実行ファイルにする (設計_KIR.md 12.3)。
 /// 下ろせない関数が 1 つでもあれば、理由を `Err` で返す (呼び出し側が既定の経路へ退避する)。
-fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>) -> Result<(), String> {
+fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>, cert: Option<&mut CertJob>) -> Result<(), String> {
     let lo = crate::kir_lower::lower_program(prog, user, Some(entry));
-    match llvm_exe(lo, entry, exe, release, tg, nat, confine) {
+    match llvm_exe(lo, entry, exe, release, tg, nat, confine, cert) {
         Ok(()) => Ok(()),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, entry, if release { Some(20) } else { None })),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6876,7 +6930,7 @@ fn build_llvm_test(root: &Path, prog: &Program, user: &[usize], ti: usize, nat: 
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let exe = dir.join(format!("{}_{}{}", ti, test_stem(&d.name), if cfg!(windows) { ".exe" } else { "" }));
     let _ = fs::remove_file(&exe);
-    match llvm_exe(lo, &d.name, &exe, false, Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat, confine) {
+    match llvm_exe(lo, &d.name, &exe, false, Tgt { ir: crate::kir_llvm::host_target(), clang: None }, nat, confine, None) {
         Ok(()) => Ok(exe),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, &d.name, None)),
         Err(BuildFail::Tool(s)) => Err(s),
@@ -6898,7 +6952,7 @@ enum BuildFail {
 /// 下ろし済みの `lo` から、入口 `entry` の実行ファイル `exe` を作る。入口が下ろせれば `Ok(())` を返す。
 /// 入口が下ろせなければ、`lo.unsupported` にある下ろせない関数の理由を全件 `Err` で返す
 /// (呼び出し側でファイル・行を付けて出力する)。
-fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>) -> Result<(), BuildFail> {
+fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>, cert: Option<&mut CertJob>) -> Result<(), BuildFail> {
     if lo.module.find(entry).is_none() {
         return Err(BuildFail::Unsupported(lo.unsupported.clone()));
     }
@@ -6918,6 +6972,18 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     }
     let refs: Vec<&str> = roots.iter().map(|s| s.as_str()).collect();
     let m = lo.module.reachable_from(&refs);
+    // 信頼のビルド: KIR の文面を印字して読み戻し、検算器が確かめた文面と kir_llvm が翻訳するものを同じにする (SOUND-9)。
+    // 検算器が拒む形は証明書も下ろしも出さず止める (fail-closed、E9067)。
+    let m = match cert {
+        Some(j) => {
+            let text = crate::kir::print_module(&m);
+            let m2 = crate::kir::parse_module(&text).map_err(|e| BuildFail::Tool(format!("E9067: the KIR text does not read back (compiler bug, please report): {}", e)))?;
+            let c = crate::cert::make(&m2, &text, &j.ctx).map_err(|w| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; "))))?;
+            j.out = Some(c);
+            m2
+        }
+        None => m,
+    };
     // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
     let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
     // R7: G14 の表を定数として埋め込む (`.preinit_array` の `ksn_rt_confine` が読む。実行時に外す口は無い)。

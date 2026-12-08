@@ -167,6 +167,7 @@
   5. `.ksnh` を `.ksnr` に移し、1 つの版の後に `.ksnh`・`ksnh_sync.rs`・`ksn strip`・`ksn sync` を消す。
   6. ベンチの答案を `.ksnr` で受ける形に変え、E1 で `.ksn` 直書きとの差を測る。
 - **終わりの条件 (追加)**: 全パッケージに `.ksnr` があり、写し直しの一致の検査が run_tests.py に入る。`.ksnh` が 0 本。
+- **実施の記録: 証明書の初版 (枝 w/cert)**。置き場は設計 3.2 のとおり根の `kasane.cert` (tomlstrict の 1 通りに寄せた TOML。生成の印の 1 行目つき)、中身の順は識別子 → 要約 (1a) → ソース → 性質 (G1〜G14) → 前提 → 根 → 確かめていない性質。作るのは `llvm_exe` (KIR の文面を印字して読み戻した検算の入力 = kir_llvm の翻訳の入力) と `cert.rs`。出す条件は `untrusted_reason` が `None` の組だけで、拒むときは E9067。検算器が拒む形・根から届く未下ろしは fail-closed。まだ入っていない fail-closed の条件 (`fmt(s) == s` の受理条件、依存の写し直し、const の評価の打ち切り、`panics never` の示せない関数、uncertain の件数の G7 の欄) と、lock 版 4 の段 3 のキー、バイナリへの hash の埋め込み (G10)、`.ksn-trust` の confine 行の移行は未。推奨の無い決定として、`ruleset` は仮に「葉の表の版 + 台帳の hash」とし (正式な規則の一覧 `spec/rules/` は未)、署名はしていない。
 
 ### 段 4〜段 7 (改修計画 4 章と信頼の変換 7.3 のとおり)
 

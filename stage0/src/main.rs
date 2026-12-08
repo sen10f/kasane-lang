@@ -44,6 +44,7 @@ mod ir_check;
 mod kir_lower;
 mod kir_opt;
 mod kir_suspend;
+mod cert;
 mod kir_term;
 mod kverify;
 mod d3_table;

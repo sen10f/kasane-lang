@@ -242,6 +242,7 @@ tests = [
   "toolchain_trust.rs::tool_env_without_the_flag_is_e9044_and_builds_nothing",
   "toolchain_trust.rs::the_flag_reads_the_tool_env_and_changes_the_build_key",
   "rt_semantics.rs::all3_does_not_accept_a_fallback",
+  "certificate.rs::certificate_facts_agree_with_the_verifier",
 ]
 status = "一部"
 reason = "検算器が KIR に退避・Unsupported の命令が無いことを確かめる試験はまだ無い (検算器は段 3)。段 1b の D3-3 で既定の check が下ろせない形を指す (書き換え先のある形は E9041、ほかは W9040)。試験の本体を下ろしの根に足すことは check の時間が 1 割を超えたので Q10 の判断待ち (KSN_1B=d3)。外の道具の環境変数は --untrusted-toolchain の下だけで読み (U1)、その成果物は trusted = false (T1)"
@@ -281,6 +282,7 @@ not_guaranteed = "sysroot の hash が違うときの一致"
 strength = { now = "未", stage3 = "未", stage5 = "前段 (同じ sysroot の hash のときに限る)", stage6 = "前段 (同じ sysroot の hash のときに限る)" }
 tests = [
   "kir_lower2.rs::kir_llvm_output_is_deterministic_and_reads_as_ir",
+  "certificate.rs::same_input_gives_byte_identical_certificate",
 ]
 status = "一部"
 reason = "LLVM IR の文面の決定性だけを見る。2 回ビルドしてバイナリのバイト列を比べる試験、証明書の hash の埋め込み、出どころの記録は無い (段 0 の F8 の測定、再現の CI は段 5)"
@@ -317,9 +319,12 @@ name = "スタックの静的な上界"
 scope = "上界のある根 (届く呼び出しの木に輪が無く、間接呼び出しの候補が閉じ、extern に Kasane の関数の番地を渡さない根)。(d) 深さはどの実行系も、(s) バイト数は Linux のネイティブだけ"
 not_guaranteed = "再帰のある根 (102 の fail-stop のまま)。extern の C が余白の外で使う分。Linux のネイティブ以外のバイト数。ヒープの量"
 strength = { now = "未", stage3 = "検算 (深さだけ。前提つき: 関数値の署名の表)", stage5 = "検算 (深さとバイト数。前提つき: LLVM の枠の大きさの表・extern の C が余白に収まること)", stage6 = "検算 (深さとバイト数。前提つき: LLVM の枠の大きさの表・extern の C が余白に収まること)" }
-tests = []
-status = "未"
-reason = "根ごとの上界を求める部品がまだ無い (段 3 で検算器に呼び出しの木と SCC を足す)。今ある depth_limit・depth_explicit の試験は 102 の fail-stop (G5) を見るもので、静的な上界は見ない"
+tests = [
+  "certificate.rs::certificate_facts_agree_with_the_verifier",
+  "kverify_depth.rs::an_acyclic_entry_does_not_overflow_at_its_bound",
+]
+status = "一部"
+reason = "根ごとの深さの上界 (kverify/depth.rs) は検算器の部品として入り、証明書 kasane.cert の根の欄と G12 の事実に載る (段 3)。残り: スタックのバイト数 (s) は段 5、spawn の閉包・タスクの poll の根の網羅の試験、上界ありの根で実行系が 102 にならないことの全実行系の試験は depth_limit の境界だけ。今ある depth_limit・depth_explicit の試験は 102 の fail-stop (G5) を見る"
 
 [[guarantee]]
 id = "G13"
@@ -330,9 +335,10 @@ strength = { now = "未", stage3 = "検算 (前提つき: 待たない基本操�
 tests = [
   "lock_v4.rs::term_marks_by_construct",
   "lock_v4.rs::lock_term_two_directions",
+  "certificate.rs::release_build_issues_a_certificate_with_every_field",
 ]
-status = "未"
-reason = "前段の判定 (支配の検査) と lock の term は段 2b で入ったが、強さと status を前段にするのは段 2b の区切り (2bV)。検算は段 3"
+status = "一部"
+reason = "前段の判定 (lock の term・段 2b) に加え、検算器 kverify/term.rs が最終の KIR から total を判定し直し (段 3)、証明書の G13 の事実に利用者の関数の total の件数が載る。残り: 判定の規則ごとの偽陰性の試験は lock_v4.rs の 2 本だけで、検算器と前段の判定の一致は隠しの計測 TERMV の照合に依る。待たない基本操作の分類は前提"
 
 [[guarantee]]
 id = "G14"
