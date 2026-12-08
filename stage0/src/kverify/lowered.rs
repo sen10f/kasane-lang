@@ -32,7 +32,7 @@ pub fn mismatches(m: &Module, builtin: &dyn Fn(&str) -> bool) -> Vec<String> {
     out
 }
 
-/// 根ごとの下ろしきり。`Ok(())` は根から届く全部が本体を持つ (または組み込み)。`Err` は `unlowered:<鍵>` と `missing:<鍵>` の整列した一覧。
+/// 根ごとの下ろしきり。`Ok(())` は根から届く全部が本体を持つ (または組み込み)。`Err` は `unlowered:<鍵>`・`missing:<鍵>`・`both:<鍵>` (本体と印の両方。偽の印) の整列した一覧。
 pub fn roots(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool) -> Vec<Result<(), Vec<String>>> {
     let idx: HashMap<&str, &crate::kir::Func> = m.funcs.iter().map(|f| (f.key.as_str(), f)).collect();
     let marks: HashSet<&str> = m.unlowered.iter().map(|u| u.0.as_str()).collect();
@@ -45,7 +45,12 @@ pub fn roots(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool) -> Vec<
                     continue;
                 }
                 match idx.get(k) {
-                    Some(f) => todo.extend(targets(f)),
+                    Some(f) => {
+                        if marks.contains(k) {
+                            why.push(format!("both:{}", k));
+                        }
+                        todo.extend(targets(f))
+                    }
                     None if marks.contains(k) => why.push(format!("unlowered:{}", k)),
                     None if builtin(k) => {}
                     None => why.push(format!("missing:{}", k)),
@@ -84,6 +89,7 @@ mod tests {
         assert_eq!(roots(&removed, &["t.root"], &no), vec![Err(vec!["missing:t.bad".to_string()])]);
         let fake = parse_module(&SRC.replace("unlowered t.bad", "unlowered t.ok")).unwrap();
         assert!(mismatches(&fake, &no).contains(&"both:t.ok".to_string()));
+        assert_eq!(roots(&fake, &["t.ok"], &no), vec![Err(vec!["both:t.ok".to_string()])]);
     }
 
     #[test]

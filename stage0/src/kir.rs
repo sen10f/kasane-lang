@@ -1517,7 +1517,7 @@ impl Module {
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
             scope: self.scope.clone(),
-            unlowered: self.unlowered.clone(),
+            unlowered: self.unlowered.iter().filter(|u| seen.contains(&u.0)).cloned().collect(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
                 .decls
