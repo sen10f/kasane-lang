@@ -186,6 +186,8 @@ pub struct Rev<'a> {
     own_items: HashSet<String>,
 }
 
+const PRIM_TYPES: &[&str] = &["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char"];
+
 fn upper(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
 }
@@ -1321,7 +1323,7 @@ impl Rev<'_> {
         let rest = &segs[m.len()..];
         match rest {
             [name] => Ok((None, name.to_string())),
-            [ty, name] if upper(ty) => Ok((Some(ty.to_string()), name.to_string())),
+            [ty, name] if upper(ty) || PRIM_TYPES.contains(ty) => Ok((Some(ty.to_string()), name.to_string())),
             _ => Err(format!("`{}` の形が (モジュール).(型).名前 でない", fqn)),
         }
     }
@@ -1407,10 +1409,20 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
                 groups.push(Group { generics: g, tr: Some(tr), ty, members: vec![] });
             }
             Item::Fn(f) => {
-                let (owner, _) = rv.split_owner(&f.fqn)?;
-                let Some(owner) = owner else { continue };
                 let tr = f.impls.as_ref().map(|t| rv.type_text(t));
                 let key = tr.clone().unwrap_or_default();
+                let owner = match rv.split_owner(&f.fqn) {
+                    Ok((o, _)) => o,
+                    Err(e) => {
+                        // 名前が (モジュール).(型).名前 の形でない impl のメソッド (`std.json.ToJson.bool.to_json`): 同じトレイトの直近の impl 行の群に入れ、
+                        // FQN は `#[fqn("..")]` で残す。
+                        let Some(gi) = by_key.iter().rev().find(|(t, _, _)| !key.is_empty() && *t == key).map(|x| x.2) else { return Err(e) };
+                        groups[gi].members.push(idx);
+                        fn_group[idx] = Some(gi);
+                        continue;
+                    }
+                };
+                let Some(owner) = owner else { continue };
                 let found = by_key.iter().find(|(t, ty, _)| *t == key && ty.split('<').next() == Some(owner.as_str())).map(|x| x.2);
                 let gi = match found {
                     Some(g) => g,
@@ -1647,11 +1659,22 @@ impl Rev<'_> {
 
     fn fn_item(&mut self, f: &FnItem, owner_ty: Option<&str>, n_outer: usize, depth: usize) -> Result<String, String> {
         let pad = "    ".repeat(depth);
-        let (_, short) = self.split_owner(&f.fqn)?;
+        let short = match self.split_owner(&f.fqn) {
+            Ok((_, s)) => s,
+            Err(_) => f.fqn.rsplit('.').next().unwrap_or(&f.fqn).to_string(),
+        };
         let (head, mut names) = self.fn_sig_outer(f, owner_ty, &short, n_outer)?;
         let mut s = String::new();
         for l in &f.lead {
             s.push_str(&format!("{}{}\n", pad, l));
+        }
+        // impl のメソッドの FQN が (持ち主の型).名前 でなければ `#[fqn("..")]` で残す (写し直しの既定の名前と比べる)。
+        if let Some(o) = owner_ty.filter(|o| *o != "Self") {
+            let base = o.split('<').next().unwrap_or(o);
+            let q = if base.contains("::") { base.replace("::", ".") } else { format!("{}.{}", self.module.join("."), base) };
+            if f.fqn != format!("{}.{}", q, short) {
+                s.push_str(&format!("{}#[fqn({:?})]\n", pad, f.fqn));
+            }
         }
         // 効果変数 (`uses [E] panics P`) は推論で戻らないので `#[uses(..)]`・`#[panics(..)]` に残す (設計 9.1 の表)。
         let uses_var = f.uses.as_ref().is_some_and(|u| u.iter().any(|x| x.starts_with(|c: char| c.is_ascii_uppercase()) && !x.contains('.')));

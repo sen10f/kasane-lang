@@ -1,3 +1,5 @@
+#[uses()]
+#[panics(never)]
 pub fn rfind(self: &str, pattern: &str) -> Option<usize> {
     let hay = self.as_bytes();
     let pat = pattern.as_bytes();

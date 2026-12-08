@@ -1,4 +1,6 @@
 impl Vec {
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn append<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, other: &mut Vec<T, A>) -> Result<(), alloc::alloc::AllocError> {
         let before = self.len();
         match self.reserve(other.len()) {
@@ -23,22 +25,32 @@ impl Vec {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn as_mut_slice<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) -> &mut [T] {
         self.buf.as_mut_slice()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn as_slice<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> &[T] {
         self.buf.as_slice()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn capacity<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> usize {
         self.buf.cap()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn clear<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) {
         self.buf.clear()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn contains<T: core::cmp::PartialEq<T>, A: alloc::alloc::Allocator>(self: &Vec<T, A>, value: &T) -> bool {
         let mut i = 0usize;
         while i < self.len() {
@@ -52,6 +64,8 @@ impl Vec {
         false
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn dedup<T: core::cmp::PartialEq<T>, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) {
         let n = self.len();
         if n < 2usize {
@@ -78,6 +92,8 @@ impl Vec {
         self.truncate(keep)
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn extend_from_slice<T: alloc::alloc::TryClone, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, source: &[T]) -> Result<(), alloc::alloc::AllocError> {
         match self.reserve(source.len()) {
             Ok(_done) => {
@@ -101,6 +117,8 @@ impl Vec {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn insert<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, index: usize, value: T) -> Result<(), InsertError> {
         if index > self.buf.len() {
             return Err(InsertError::OutOfBounds)
@@ -123,18 +141,26 @@ impl Vec {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> bool {
         self.buf.is_empty()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn len<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> usize {
         self.buf.len()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn pop<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) -> Option<T> {
         self.buf.pop()
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn push<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, value: T) -> Result<(), alloc::alloc::AllocError> {
         match self.buf.push_within_cap(value) {
             Ok(_) => Ok(()),
@@ -154,10 +180,14 @@ impl Vec {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, index: usize) -> Option<T> {
         self.buf.remove(index)
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn reserve<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, additional: usize) -> Result<(), alloc::alloc::AllocError> {
         let want = self.buf.len().wrapping_add(additional);
         let cap = self.buf.cap();
@@ -177,6 +207,8 @@ impl Vec {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn truncate<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, length: usize) {
         self.buf.truncate(length)
     }

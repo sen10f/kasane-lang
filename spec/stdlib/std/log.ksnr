@@ -15,6 +15,8 @@ pub enum Level {
 
 impl Level {
     // JSON の `level` の値。
+    #[uses()]
+    #[panics(never)]
     pub fn name(self) -> &'static str {
         match self {
             Level::Debug => "debug",
@@ -26,6 +28,8 @@ impl Level {
 }
 
 // 1 行分の JSON (末尾に改行を付ける) を作る。`ts` は現在の UTC 時刻。確保の失敗は `AllocError` のまま返す。
+#[uses(alloc, time::wall)]
+#[panics(never)]
 fn build_line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut out = std::string::String::new();
     let now = std::datetime::DateTime::now();
@@ -52,11 +56,15 @@ fn build_line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::s
     Ok(out)
 }
 
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
 pub fn debug(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
     emit(Level::Debug, msg, fields)
 }
 
 // 1 行 (改行付き) を標準エラーへ書き切る (部分的に書かれたら残りを続けて書く)。
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
 pub fn emit(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
     let line = crate::std::log::line(level, msg, fields)?;
     let bytes = line.as_bytes();
@@ -76,16 +84,22 @@ pub fn emit(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std:
     Ok(())
 }
 
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
 pub fn error(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
     emit(Level::Error, msg, fields)
 }
 
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
 pub fn info(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
     emit(Level::Info, msg, fields)
 }
 
 // 1 行分の JSON (末尾に改行)。確保の失敗は `OutOfMemory` の `std.io.Error` に写す。
 // 欄の鍵が `ts` `level` `msg` と重なると `InvalidInput` になる。
+#[uses(alloc, time::wall)]
+#[panics(never)]
 pub fn line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::string::String, std::io::Error> {
     let mut i = 0usize;
     while i < fields.len() {
@@ -106,6 +120,8 @@ pub fn line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::str
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn oom() -> std::io::Error {
     std::io::Error {
         kind: std::io::ErrorKind::OutOfMemory,
@@ -113,6 +129,8 @@ fn oom() -> std::io::Error {
     }
 }
 
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
 pub fn warn(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
     emit(Level::Warn, msg, fields)
 }

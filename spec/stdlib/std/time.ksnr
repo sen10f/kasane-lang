@@ -1,14 +1,20 @@
 impl SystemTime {
+    #[uses(time::wall)]
+    #[panics(never)]
     pub fn now() -> SystemTime {
         SystemTime {
             nanos: system_nanos(),
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn unix_nanos(&self) -> i64 {
         self.nanos
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn unix_seconds(&self) -> i64 {
         div_floor(self.nanos, 1_000_000_000i64)
     }
@@ -16,6 +22,8 @@ impl SystemTime {
 
 // 床除算 (負の数は 0 方向ではなく小さい方へ丸める)。`/` は 0 方向に切るので、負の端数だけ 1 減らす。
 // 0 で割る呼び出しは作らない (呼び出し側の定数だけ)。`panics never` のため `checked_*` を使う。
+#[uses()]
+#[panics(never)]
 pub fn div_floor(a: i64, b: i64) -> i64 {
     match a.checked_div(b) {
         Some(q) => match a.checked_rem(b) {
@@ -31,6 +39,8 @@ pub fn div_floor(a: i64, b: i64) -> i64 {
 }
 
 // 床除算の余り (`a - div_floor(a, b) * b`。`b` が正なら 0 以上 `b` 未満)。
+#[uses()]
+#[panics(never)]
 pub fn rem_floor(a: i64, b: i64) -> i64 {
     a.wrapping_sub(div_floor(a, b).wrapping_mul(b))
 }

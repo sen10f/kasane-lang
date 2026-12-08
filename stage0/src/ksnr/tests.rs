@@ -408,3 +408,12 @@ fn multiline_array_keeps_one_element_per_line() {
     let r = ok("fn f() { let xs = [(\"a\", 1), (\"b\", 2)]; core::mem::drop(xs) }", "m");
     assert!(r.contains("let xs = [(\"a\", 1), (\"b\", 2)]"), "{}", r);
 }
+
+#[test]
+fn primitive_impl_and_fqn_attribute_name_the_function() {
+    // 基本型の impl は今のモジュールの下に置く名前になり、`#[fqn("..")]` はその名前をそのまま使う (標準ライブラリの impl)。
+    let r = ok("impl f32 { pub fn total_cmp(&self, other: &f32) -> i32 { 0 } }", "core.num");
+    assert!(r.contains("fn core.num.f32.total_cmp(self: &f32, other: &f32) -> i32"), "{}", r);
+    let r = ok("impl crate::T for bool { #[fqn(\"m.T.bool.f\")] fn f(&self) -> i32 { 0 } }", "m");
+    assert!(r.contains("fn m.T.bool.f(self: &bool) -> i32") && r.contains("end m.T.bool.f"), "{}", r);
+}

@@ -1,8 +1,12 @@
 impl Arena {
+    #[uses()]
+    #[panics(never)]
     pub fn contains<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>, h: Handle<T>) -> bool {
         self.get(h).is_some()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>, h: Handle<T>) -> Option<&T> {
         match self.slots.get(h.index) {
             Some(slot) => match slot {
@@ -17,6 +21,8 @@ impl Arena {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get_mut<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, h: Handle<T>) -> Option<&mut T> {
         match self.slots.get_mut(h.index) {
             Some(slot) => match slot {
@@ -32,6 +38,8 @@ impl Arena {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn insert<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, value: T) -> Result<Handle<T>, alloc::alloc::AllocError> {
         if self.free != core::num::usize::MAX {
             let index = self.free;
@@ -91,14 +99,20 @@ impl Arena {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>) -> bool {
         self.live == 0usize
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn len<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>) -> usize {
         self.live
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn new<T, A: alloc::alloc::Allocator>(allocator: A) -> Arena<T, A> {
         let slots = alloc::raw::Buf::new(allocator);
         Arena {
@@ -108,6 +122,8 @@ impl Arena {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, h: Handle<T>) -> Option<T> {
         let free_head = self.free;
         let mut generation = 0u32;
@@ -140,6 +156,8 @@ impl Arena {
 }
 
 impl<T> core::ops::Clone for Handle<T> {
+    #[uses()]
+    #[panics(never)]
     fn clone(&self) -> Handle<T> {
         Handle {
             index: (*self).index,

@@ -1,8 +1,12 @@
 impl BtreeMap {
+    #[uses()]
+    #[panics(never)]
     pub fn contains_key<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> bool {
         self.find(key) != core::num::usize::MAX
     }
 
+    #[uses()]
+    #[panics(never)]
     fn edge<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, i: usize, which: u32) -> usize {
         match self.nodes.get(i) {
             Some(node) => if which == 0u32 {
@@ -20,6 +24,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn find<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> usize {
         let nil = core::num::usize::MAX;
         let mut cur = self.root;
@@ -44,6 +50,8 @@ impl BtreeMap {
         nil
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn first<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> Option<(&K, &V)> {
         match self.nodes.get(self.head) {
             Some(node) => {
@@ -55,6 +63,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> Option<&V> {
         match self.nodes.get(self.find(key)) {
             Some(node) => Some(&node.entry.value),
@@ -62,6 +72,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get_mut<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: &K) -> Option<&mut V> {
         let i = self.find(key);
         match self.nodes.get_mut(i) {
@@ -70,6 +82,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn insert<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: K, value: V) -> Result<Option<V>, alloc::alloc::AllocError> {
         let nil = core::num::usize::MAX;
         let mut cur = self.root;
@@ -180,10 +194,14 @@ impl BtreeMap {
         Ok(None)
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> bool {
         self.nodes.is_empty()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn iter<'a, K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &'a BtreeMap<K, V, A>) -> BtreeMapIter<'a, K, V> {
         BtreeMapIter {
             nodes: self.nodes.as_slice(),
@@ -192,6 +210,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn last<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> Option<(&K, &V)> {
         match self.nodes.get(self.tail) {
             Some(node) => {
@@ -203,10 +223,14 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn len<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> usize {
         self.nodes.len()
     }
 
+    #[uses()]
+    #[panics(never)]
     fn lower_bound<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> usize {
         let nil = core::num::usize::MAX;
         let mut cur = self.root;
@@ -236,6 +260,8 @@ impl BtreeMap {
         found
     }
 
+    #[uses()]
+    #[panics(never)]
     fn new_empty<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(allocator: A) -> BtreeMap<K, V, A> {
         let nodes = alloc::raw::Buf::new(allocator);
         BtreeMap {
@@ -247,6 +273,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn prio<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, i: usize) -> u64 {
         match self.nodes.get(i) {
             Some(node) => node.prio,
@@ -254,6 +282,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn range<'a, K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &'a BtreeMap<K, V, A>, lo: &K, hi: &K) -> BtreeMapIter<'a, K, V> {
         let nil = core::num::usize::MAX;
         let nodes = self.nodes.as_slice();
@@ -276,6 +306,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: &K) -> Option<V> {
         let nil = core::num::usize::MAX;
         let i = self.find(key);
@@ -350,6 +382,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn rotate_up<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, x: usize) {
         let p = self.edge(x, 2u32);
         let g = self.edge(p, 2u32);
@@ -375,6 +409,8 @@ impl BtreeMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn set_link<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, i: usize, which: u32, v: usize) {
         if let Some(node) = self.nodes.get_mut(i) {
             if which == 0u32 {
@@ -393,6 +429,8 @@ impl BtreeMap {
 }
 
 impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
+    #[uses()]
+    #[panics(never)]
     fn next(&mut self) -> Option<(&'a K, &'a V)> {
         if self.position == self.stop {
             return None
@@ -411,10 +449,14 @@ impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMap
 }
 
 impl HashMap {
+    #[uses()]
+    #[panics(never)]
     fn base<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
         self.slots.wrapping_shr(2u32)
     }
 
+    #[uses()]
+    #[panics(never)]
     fn compact<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>) {
         let total = self.cells.len();
         let base = self.base();
@@ -443,6 +485,8 @@ impl HashMap {
         self.dead = 0usize
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn contains_key<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> bool {
         match self.find(key) {
             Some(_) => true,
@@ -450,6 +494,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn contains_key_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> bool {
         match self.find_str(key) {
             Some(_) => true,
@@ -457,11 +503,15 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn find<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> Option<usize> {
         let h = hash_key(key);
         self.find_hashed(h, key)
     }
 
+    #[uses()]
+    #[panics(never)]
     fn find_hashed<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, h: usize, key: &K) -> Option<usize> {
         let slots = self.slots;
         if slots == 0usize {
@@ -501,6 +551,8 @@ impl HashMap {
         None
     }
 
+    #[uses()]
+    #[panics(never)]
     fn find_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<usize> {
         let h = hash_str(key);
         let slots = self.slots;
@@ -541,6 +593,8 @@ impl HashMap {
         None
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> Option<&V> {
         match self.find(key) {
             Some(p) => match self.cells.get(p) {
@@ -558,6 +612,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get_mut<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: &K) -> Option<&mut V> {
         match self.find(key) {
             Some(p) => match self.cells.get_mut(p) {
@@ -575,6 +631,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get_mut_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<&mut V> {
         match self.find_str(key) {
             Some(p) => match self.cells.get_mut(p) {
@@ -592,6 +650,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn get_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<&V> {
         match self.find_str(key) {
             Some(p) => match self.cells.get(p) {
@@ -609,6 +669,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn hash_at<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, pos: usize) -> usize {
         match self.cells.get(pos) {
             Some(cell) => match cell {
@@ -620,6 +682,8 @@ impl HashMap {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn insert<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: K, value: V) -> Result<Option<V>, alloc::alloc::AllocError> {
         let h = hash_key(&key);
         match self.find_hashed(h, &key) {
@@ -691,10 +755,14 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> bool {
         self.len() == 0usize
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn iter<'a, K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &'a HashMap<K, V, A>) -> HashMapIter<'a, K, V> {
         HashMapIter {
             cells: self.cells.as_slice(),
@@ -702,6 +770,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn lane_get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, i: usize) -> usize {
         if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
             if let HashCell::Index(a, b) = cell {
@@ -724,6 +794,8 @@ impl HashMap {
         0usize
     }
 
+    #[uses()]
+    #[panics(never)]
     fn lane_set<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, i: usize, v: usize) {
         if let Some(cell) = self.cells.get_mut(i.wrapping_shr(2u32)) {
             match cell {
@@ -758,10 +830,14 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn len<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
         self.cells.len().wrapping_sub(self.base()).wrapping_sub(self.dead)
     }
 
+    #[uses()]
+    #[panics(never)]
     fn new_empty<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(allocator: A) -> HashMap<K, V, A> {
         let cells = alloc::raw::Buf::new(allocator);
         HashMap {
@@ -771,6 +847,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn place<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, h: usize, pos: usize) {
         let slots = self.slots;
         if slots == 0usize {
@@ -788,6 +866,8 @@ impl HashMap {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     fn rebuild<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, slots: usize) -> Result<(), alloc::alloc::AllocError> {
         let old = self.base();
         let n = self.cells.len().wrapping_sub(old);
@@ -818,6 +898,8 @@ impl HashMap {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     fn reindex<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>) {
         let base = self.base();
         let total = self.cells.len();
@@ -842,6 +924,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: &K) -> Option<V> {
         match self.find(key) {
             Some(p) => match self.cells.get_mut(p) {
@@ -862,6 +946,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<V> {
         match self.find_str(key) {
             Some(p) => match self.cells.get_mut(p) {
@@ -882,6 +968,8 @@ impl HashMap {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn reverse_range<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, lo: usize, hi: usize) {
         let mut a = lo;
         let mut b = hi;
@@ -900,6 +988,8 @@ impl HashMap {
 }
 
 impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for HashMapIter<'a, K, V> {
+    #[uses()]
+    #[panics(never)]
     fn next(&mut self) -> Option<(&'a K, &'a V)> {
         loop {
             if self.position >= self.cells.len() {
@@ -927,16 +1017,22 @@ impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for HashMapI
 }
 
 impl HashSet {
+    #[uses()]
+    #[panics(never)]
     pub fn contains<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>, value: &T) -> bool {
         let m = &self.map;
         m.contains_key(value)
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn contains_str<A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashSet<alloc::string::String<B>, A>, value: &str) -> bool {
         let m = &self.map;
         m.contains_key_str(value)
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn insert<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &mut HashSet<T, A>, value: T) -> Result<bool, alloc::alloc::AllocError> {
         match self.map.insert(value, true) {
             Ok(old) => match old {
@@ -950,20 +1046,28 @@ impl HashSet {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>) -> bool {
         self.count == 0usize
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn iter<'a, T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &'a HashSet<T, A>) -> HashSetIter<'a, T> {
         HashSetIter {
             inner: self.map.iter(),
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn len<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>) -> usize {
         self.count
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn new<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(allocator: A) -> HashSet<T, A> {
         HashSet {
             map: HashMap::new(allocator),
@@ -971,6 +1075,8 @@ impl HashSet {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &mut HashSet<T, A>, value: &T) -> bool {
         match self.map.remove(value) {
             Some(_b) => {
@@ -981,6 +1087,8 @@ impl HashSet {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn remove_str<A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashSet<alloc::string::String<B>, A>, value: &str) -> bool {
         match self.map.remove_str(value) {
             Some(_b) => {
@@ -993,6 +1101,8 @@ impl HashSet {
 }
 
 impl<'a, T> core::iter::Iterator<&'a T, uses![], never> for HashSetIter<'a, T> {
+    #[uses()]
+    #[panics(never)]
     fn next(&mut self) -> Option<&'a T> {
         match self.inner.next() {
             Some((k, _)) => Some(k),
@@ -1001,6 +1111,8 @@ impl<'a, T> core::iter::Iterator<&'a T, uses![], never> for HashSetIter<'a, T> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn hash_key<K: core::hash::Hash>(key: &K) -> usize {
     let mut state = core::hash::Fnv64::new();
     key.hash(&mut state);
@@ -1011,6 +1123,8 @@ fn hash_key<K: core::hash::Hash>(key: &K) -> usize {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn hash_str(key: &str) -> usize {
     let mut state = core::hash::Fnv64::new();
     key.hash(&mut state);

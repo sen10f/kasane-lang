@@ -237,6 +237,8 @@ extern "C" {
 }
 
 impl Gpu {
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn atlas_upload(&mut self, w: i32, h: i32, pixels: &[u8]) -> Result<(), Error> {
         if w <= 0i32 || h <= 0i32 || w > 1024i32 || h > 1024i32 {
             return Err(Error::BadSize)
@@ -255,6 +257,8 @@ impl Gpu {
         Ok(())
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn begin(&mut self, r: f32, g: f32, b: f32, a: f32) -> Result<(), Error> {
         let code = unsafe { safety!("display", "the device is live");
             c_gpu_begin(self.dev, r, g, b, a)
@@ -266,6 +270,8 @@ impl Gpu {
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn close(self) {
         let Gpu {
             dev: dev,
@@ -275,6 +281,8 @@ impl Gpu {
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn create(w: i32, h: i32) -> Result<Gpu, Error> {
         if w <= 0i32 || h <= 0i32 {
             return Err(Error::BadSize)
@@ -290,6 +298,8 @@ impl Gpu {
         })
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn draw_glyphs(&mut self, quads: &[GlyphQuad]) {
         if quads.is_empty() {
             return
@@ -301,6 +311,8 @@ impl Gpu {
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn draw_rects(&mut self, rects: &[Rect]) {
         if rects.is_empty() {
             return
@@ -312,12 +324,16 @@ impl Gpu {
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn finish(&mut self) {
         unsafe { safety!("display", "the device is live");
             c_gpu_end(self.dev)
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn readback(&mut self, out: &mut [u8]) -> usize {
         let cap = u64.from_usize(out.len());
         let got = unsafe { safety!("display", "the C side writes at most cap bytes");
@@ -327,6 +343,8 @@ impl Gpu {
         usize.from_u64(got)
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn resize(&mut self, w: i32, h: i32) -> Result<(), Error> {
         if w <= 0i32 || h <= 0i32 {
             return Err(Error::BadSize)
@@ -343,6 +361,8 @@ impl Gpu {
 }
 
 impl Window {
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn close(self) {
         let Window {
             win: win,
@@ -352,18 +372,24 @@ impl Window {
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn cursor_set(&self, shape: i32) -> bool {
         unsafe { safety!("display", "shape is an SDL_SystemCursor value; SDL rejects unknown values");
             c_cursor_set(self.win, shape)
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn display_scale(&self) -> f32 {
         unsafe { safety!("display", "the window is live");
             c_display_scale(self.win)
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn open(title: &str, w: i32, h: i32) -> Result<Window, Error> {
         if w <= 0i32 || h <= 0i32 {
             return Err(Error::BadSize)
@@ -382,12 +408,16 @@ impl Window {
         })
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn text_input_start(&self, x: i32, y: i32, w: i32, h: i32) {
         unsafe { safety!("display", "the window is live");
             c_text_input_start(self.win, x, y, w, h)
         }
     }
 
+    #[uses(io::display)]
+    #[panics(never)]
     pub fn text_input_stop(&self) {
         unsafe { safety!("display", "the window is live");
             c_text_input_stop(self.win)
@@ -395,6 +425,8 @@ impl Window {
     }
 }
 
+#[uses(io::clipboard::read)]
+#[panics(never)]
 pub fn clipboard_get(win: &Window, buf: &mut [u8]) -> usize {
     let cap = u64.from_usize(buf.len());
     let got = unsafe { safety!("display", "the C side writes at most cap bytes");
@@ -404,6 +436,8 @@ pub fn clipboard_get(win: &Window, buf: &mut [u8]) -> usize {
     usize.from_u64(got)
 }
 
+#[uses(io::clipboard::write)]
+#[panics(never)]
 pub fn clipboard_set(win: &Window, text: &[u8]) -> bool {
     let n = u64.from_usize(text.len());
     unsafe { safety!("display", "the C side copies n bytes");
@@ -412,12 +446,16 @@ pub fn clipboard_set(win: &Window, text: &[u8]) -> bool {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn is_null(pointer: *mut u8) -> bool {
     unsafe { safety!("display", "compares the address only; the pointer is not dereferenced");
         core::ptr::is_null(core::ptr::as_const(pointer))
     }
 }
 
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn line_height(font_path: &str, face: u32, size_px: f32) -> f32 {
     if std::fs::scope_on(false) {
         return size_px
@@ -430,6 +468,8 @@ pub fn line_height(font_path: &str, face: u32, size_px: f32) -> f32 {
     }
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), Error> {
     if std::fs::scope_on(true) {
         return Err(Error::Failed)
@@ -460,6 +500,8 @@ pub fn png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), Error> {
     }
 }
 
+#[uses(io::display)]
+#[panics(never)]
 pub fn poll_events(win: &Window, out: &mut [Event], pool: &mut [u8]) -> usize {
     let cap = u64.from_usize(out.len());
     let pool_cap = u64.from_usize(pool.len());
@@ -471,6 +513,8 @@ pub fn poll_events(win: &Window, out: &mut [Event], pool: &mut [u8]) -> usize {
     usize.from_u64(got)
 }
 
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf: &mut [u8]) -> Result<GlyphBitmap, Error> {
     if std::fs::scope_on(false) {
         return Err(Error::Failed)
@@ -502,6 +546,8 @@ pub fn raster_glyph(font_path: &str, face: u32, size_px: f32, glyph_id: u32, buf
     })
 }
 
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [ShapedGlyph]) -> usize {
     if out.is_empty() || std::fs::scope_on(false) {
         return 0usize

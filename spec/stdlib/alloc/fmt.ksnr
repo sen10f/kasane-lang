@@ -8,6 +8,8 @@ pub struct Spec {
 }
 
 impl Spec {
+    #[uses()]
+    #[panics(never)]
     pub const fn new() -> Spec {
         Spec {
             width: 0usize,
@@ -18,30 +20,40 @@ impl Spec {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn with_fill(&self, c: char) -> Spec {
         let mut spec = *self;
         spec.fill = c;
         spec
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn with_left(&self) -> Spec {
         let mut spec = *self;
         spec.left = true;
         spec
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn with_radix(&self, base: u32) -> Spec {
         let mut spec = *self;
         spec.radix = base;
         spec
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn with_upper(&self) -> Spec {
         let mut spec = *self;
         spec.upper = true;
         spec
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn with_width(&self, count: usize) -> Spec {
         let mut spec = *self;
         spec.width = count;
@@ -49,10 +61,14 @@ impl Spec {
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn debug<A: alloc::alloc::Allocator, T: core::fmt::Debug>(b: &mut alloc::string::String<A>, x: &T) -> Result<(), alloc::alloc::AllocError> {
     b.push_debug(x)
 }
 
+#[uses()]
+#[panics(never)]
 fn digit(d: u64, upper: bool) -> char {
     let n = u32.try_from_u64(d).unwrap_or(0u32);
     let c = match n {
@@ -101,6 +117,8 @@ fn digit(d: u64, upper: bool) -> char {
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn pad<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, fill: char, count: usize) -> Result<(), alloc::alloc::AllocError> {
     for _ in core::iter::range(0usize, count) {
         b.push(fill)?
@@ -108,10 +126,14 @@ fn pad<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, fill: char,
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn write<A: alloc::alloc::Allocator, T: core::fmt::Display>(b: &mut alloc::string::String<A>, x: &T) -> Result<(), alloc::alloc::AllocError> {
     b.push_display(x)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, value: i64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     if value < 0i64 {
         let mut mag = 9_223_372_036_854_775_808u64;
@@ -124,6 +146,8 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: bool, mag: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     let radix = u64.from_u32(spec.radix);
     let mut n = 1usize;
@@ -162,6 +186,8 @@ fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: 
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn write_str<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, text: &str, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     let mut fill_n = 0usize;
     if spec.width > text.len() {
@@ -177,6 +203,8 @@ pub fn write_str<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, t
     Ok(())
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn write_u64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, value: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     write_mag(b, false, value, spec)
 }

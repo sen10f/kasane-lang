@@ -25,6 +25,8 @@ struct ScopeHit {
 }
 
 impl Dir {
+    #[uses(io::fs::read)]
+    #[panics(never)]
     pub fn open(path: &str) -> Result<Dir, std::io::Error> {
         let mut buf = [0u8; 4096];
         let h = match scope_pick(path, false, &mut buf)? {
@@ -44,16 +46,22 @@ impl Dir {
 }
 
 impl File {
+    #[uses(io::handle)]
+    #[panics(never)]
     pub fn metadata(&self) -> Result<Metadata, std::io::Error> {
         metadata_fd(self)
     }
 
+    #[uses(alloc, io::handle)]
+    #[panics(never)]
     pub fn read_to_end_limited(&mut self, max: usize) -> Result<std::vec::Vec<u8>, std::io::Error> {
         read_to_end_limited_raw(self, max)
     }
 }
 
 impl WriteDir {
+    #[uses(io::fs::write)]
+    #[panics(never)]
     pub fn open(path: &str) -> Result<WriteDir, std::io::Error> {
         let mut buf = [0u8; 4096];
         let h = match scope_pick(path, true, &mut buf)? {
@@ -72,6 +80,8 @@ impl WriteDir {
     }
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn create(path: &str) -> Result<File, std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, true, &mut buf)? {
@@ -89,6 +99,8 @@ pub fn create(path: &str) -> Result<File, std::io::Error> {
     r
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn create_dir(path: &str) -> Result<(), std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, true, &mut buf)? {
@@ -106,6 +118,8 @@ pub fn create_dir(path: &str) -> Result<(), std::io::Error> {
     r
 }
 
+#[uses(io::fs::read, io::fs::write)]
+#[panics(never)]
 pub fn create_dir_all(path: &str) -> Result<(), std::io::Error> {
     let bytes = path.as_bytes();
     let total = bytes.len();
@@ -130,6 +144,8 @@ pub fn create_dir_all(path: &str) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
     if !scope_on(true) {
         return os_create_temp(template)
@@ -167,6 +183,8 @@ fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
     r
 }
 
+#[uses(io::fs::read)]
+#[panics(never)]
 pub fn exists(path: &str) -> bool {
     if !scope_on(false) {
         return os_exists(path)
@@ -177,6 +195,8 @@ pub fn exists(path: &str) -> bool {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn invalid() -> std::io::Error {
     std::io::Error {
         kind: std::io::ErrorKind::InvalidInput,
@@ -184,6 +204,8 @@ fn invalid() -> std::io::Error {
     }
 }
 
+#[uses(io::fs::read, io::fs::write)]
+#[panics(never)]
 fn make_dir_if_absent(path: &str, last: bool) -> Result<(), std::io::Error> {
     match create_dir(path) {
         Ok(_) => Ok(()),
@@ -211,6 +233,8 @@ fn make_dir_if_absent(path: &str, last: bool) -> Result<(), std::io::Error> {
     }
 }
 
+#[uses(io::fs::read)]
+#[panics(never)]
 pub fn metadata(path: &str) -> Result<Metadata, std::io::Error> {
     let size = stat_raw(path, 0u32)?;
     let code = stat_raw(path, 1u32)?;
@@ -227,6 +251,8 @@ pub fn metadata(path: &str) -> Result<Metadata, std::io::Error> {
     })
 }
 
+#[uses(io::handle)]
+#[panics(never)]
 fn metadata_fd(file: &File) -> Result<Metadata, std::io::Error> {
     let size = stat_fd_raw(file, 0u32)?;
     let code = stat_fd_raw(file, 1u32)?;
@@ -243,6 +269,8 @@ fn metadata_fd(file: &File) -> Result<Metadata, std::io::Error> {
     })
 }
 
+#[uses()]
+#[panics(never)]
 fn oom() -> std::io::Error {
     std::io::Error {
         kind: std::io::ErrorKind::OutOfMemory,
@@ -250,6 +278,8 @@ fn oom() -> std::io::Error {
     }
 }
 
+#[uses(io::fs::read)]
+#[panics(never)]
 pub fn open(path: &str) -> Result<File, std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, false, &mut buf)? {
@@ -267,6 +297,8 @@ pub fn open(path: &str) -> Result<File, std::io::Error> {
     r
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn open_append(path: &str) -> Result<File, std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, true, &mut buf)? {
@@ -284,10 +316,14 @@ pub fn open_append(path: &str) -> Result<File, std::io::Error> {
     r
 }
 
+#[uses(io::fs::read)]
+#[panics(never)]
 pub fn open_dir_raw(path: &str) -> Result<Dir, std::io::Error> {
     Dir::open(path)
 }
 
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn read_dir(path: &str) -> Result<std::vec::Vec<DirEntry>, std::io::Error> {
     let mut raw: std::vec::Vec<u8> = std::vec::Vec::new();
     core::mem::drop(read_dir_raw(path, &mut raw)?);
@@ -340,6 +376,8 @@ pub fn read_dir(path: &str) -> Result<std::vec::Vec<DirEntry>, std::io::Error> {
     Ok(out)
 }
 
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn read_dir_raw<A: alloc::alloc::Allocator>(path: &str, out: &mut alloc::vec::Vec<u8, A>) -> Result<usize, std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, false, &mut buf)? {
@@ -364,6 +402,8 @@ pub fn read_dir_raw<A: alloc::alloc::Allocator>(path: &str, out: &mut alloc::vec
     r
 }
 
+#[uses(alloc, io::handle)]
+#[panics(never)]
 fn read_to_end_limited_raw(file: &mut File, max: usize) -> Result<std::vec::Vec<u8>, std::io::Error> {
     let mut out = std::vec::Vec::new();
     let mut chunk = [0u8; 4096];
@@ -409,6 +449,8 @@ fn read_to_end_limited_raw(file: &mut File, max: usize) -> Result<std::vec::Vec<
     }
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn remove_dir(path: &str) -> Result<(), std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, true, &mut buf)? {
@@ -426,6 +468,8 @@ pub fn remove_dir(path: &str) -> Result<(), std::io::Error> {
     r
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn remove_file(path: &str) -> Result<(), std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, true, &mut buf)? {
@@ -443,6 +487,8 @@ pub fn remove_file(path: &str) -> Result<(), std::io::Error> {
     r
 }
 
+#[uses(io::fs::write)]
+#[panics(never)]
 pub fn rename(from: &str, to: &str) -> Result<(), std::io::Error> {
     let mut a = [0u8; 4096];
     let mut b = [0u8; 4096];
@@ -465,6 +511,8 @@ pub fn rename(from: &str, to: &str) -> Result<(), std::io::Error> {
     r
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_denied() -> std::io::Error {
     std::io::Error {
         kind: std::io::ErrorKind::PermissionDenied,
@@ -472,6 +520,8 @@ fn scope_denied() -> std::io::Error {
     }
 }
 
+#[uses(io::handle)]
+#[panics(never)]
 fn scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std::io::Error> {
     let p = path.as_bytes();
     let mut n = 0usize;
@@ -508,6 +558,8 @@ fn scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std::io::Error> {
     Ok(n)
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_on(write: bool) -> bool {
     let t = scope_table_raw().as_bytes();
     if write {
@@ -517,6 +569,8 @@ fn scope_on(write: bool) -> bool {
     }
 }
 
+#[uses(io::handle)]
+#[panics(never)]
 fn scope_pick(path: &str, write: bool, buf: &mut [u8]) -> Result<Option<ScopeHit>, std::io::Error> {
     if !scope_on(write) {
         return Ok(None)
@@ -532,6 +586,8 @@ fn scope_pick(path: &str, write: bool, buf: &mut [u8]) -> Result<Option<ScopeHit
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
     let cl = c.len();
     if cl == 0usize {
@@ -571,6 +627,8 @@ fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_rel(buf: &[u8], h: ScopeHit) -> Result<&str, std::io::Error> {
     let rl = h.to.wrapping_sub(h.from);
     if rl >= h.len {
@@ -585,6 +643,8 @@ fn scope_rel(buf: &[u8], h: ScopeHit) -> Result<&str, std::io::Error> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_root(norm: &[u8], write: bool) -> Option<ScopeHit> {
     let t = scope_table_raw().as_bytes();
     let tag = if write {
@@ -624,6 +684,8 @@ fn scope_root(norm: &[u8], write: bool) -> Option<ScopeHit> {
     best
 }
 
+#[uses()]
+#[panics(never)]
 fn scope_text(h: ScopeHit) -> &'static str {
     if h.to == h.from {
         return "/"
@@ -638,6 +700,8 @@ fn scope_text(h: ScopeHit) -> &'static str {
     }
 }
 
+#[uses(io::fs::read)]
+#[panics(never)]
 pub fn stat_raw(path: &str, field: u32) -> Result<u64, std::io::Error> {
     let mut buf = [0u8; 4096];
     let h = match scope_pick(path, false, &mut buf)? {
@@ -662,6 +726,8 @@ pub fn stat_raw(path: &str, field: u32) -> Result<u64, std::io::Error> {
     r
 }
 
+#[uses(alloc, io::fs::write)]
+#[panics(never)]
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
     let mut name = std::vec::Vec::new();
     match name.extend_from_slice(path.as_bytes()) {

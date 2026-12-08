@@ -1,3 +1,5 @@
+#[uses()]
+#[panics(never)]
 pub fn extension(path: &str) -> Option<&str> {
     let name = file_name(path)?;
     match last_byte(name, b'.') {
@@ -13,6 +15,8 @@ pub fn extension(path: &str) -> Option<&str> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn file_name(path: &str) -> Option<&str> {
     let trimmed = trim_slashes(path);
     if trimmed.is_empty() || trimmed == "/" {
@@ -32,6 +36,8 @@ pub fn file_name(path: &str) -> Option<&str> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn file_stem(path: &str) -> Option<&str> {
     let name = file_name(path)?;
     match last_byte(name, b'.') {
@@ -47,10 +53,14 @@ pub fn file_stem(path: &str) -> Option<&str> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn is_absolute(path: &str) -> bool {
     path.starts_with("/")
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn join(base: &str, part: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut out = std::string::String::new();
     if part.starts_with("/") || base.is_empty() {
@@ -65,6 +75,8 @@ pub fn join(base: &str, part: &str) -> Result<std::string::String, alloc::alloc:
     Ok(out)
 }
 
+#[uses()]
+#[panics(never)]
 fn last_byte(text: &str, wanted: u8) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut i = bytes.len();
@@ -77,6 +89,8 @@ fn last_byte(text: &str, wanted: u8) -> Option<usize> {
     None
 }
 
+#[uses()]
+#[panics(never)]
 pub fn parent(path: &str) -> Option<&str> {
     let trimmed = trim_slashes(path);
     if trimmed.is_empty() || trimmed == "/" {
@@ -98,6 +112,8 @@ pub fn parent(path: &str) -> Option<&str> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn trim_slashes(path: &str) -> &str {
     // 末尾の `/` を 1 つずつ落とす (先頭の 1 文字は残す)。切るのは最後に 1 回だけにして、
     // 借用を `path` の元の位置から取る (同じ変数へ借りた値を戻すと借用検査 E3010 になる)。

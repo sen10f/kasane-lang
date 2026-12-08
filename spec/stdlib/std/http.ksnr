@@ -88,6 +88,8 @@ pub struct ResponseDecoder {
 
 impl Decoder {
     // 先頭の `used` バイトを捨てる (読み残しを先頭に詰め直す)。
+    #[uses(alloc)]
+    #[panics(never)]
     fn consume(&mut self, used: usize) -> Result<(), Error> {
         let rest = copy_tail(self.buf.as_slice(), used)?;
         self.buf.clear();
@@ -95,11 +97,15 @@ impl Decoder {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Error> {
         self.buf.extend_from_slice(bytes)?;
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn feed_part(&mut self, chunk: &[u8], n: usize) -> Result<(), Error> {
         match chunk.sub(0usize, n) {
             Some(part) => self.feed(part)?,
@@ -108,10 +114,14 @@ impl Decoder {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_empty(&self) -> bool {
         self.buf.is_empty()
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn new(max_head: usize, max_body: usize) -> Decoder {
         let buf = std::vec::Vec::new();
         Decoder {
@@ -121,6 +131,8 @@ impl Decoder {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn next(&mut self) -> Result<Option<Request>, Error> {
         let taken = take_request(self.buf.as_slice(), self.max_head, self.max_body)?;
         match taken {
@@ -134,6 +146,8 @@ impl Decoder {
 }
 
 impl Request {
+    #[uses()]
+    #[panics(never)]
     pub fn header(&self, name: &str) -> Option<&str> {
         for k in core::iter::range(0usize, self.headers.len()) {
             match self.headers.as_slice().get(k) {
@@ -146,6 +160,8 @@ impl Request {
         None
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn header_unique(&self, name: &str) -> Result<Option<&str>, Error> {
         let mut found: Option<&str> = None;
         for k in core::iter::range(0usize, self.headers.len()) {
@@ -162,6 +178,8 @@ impl Request {
         Ok(found)
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn keep_alive(&self) -> bool {
         match self.header("connection") {
             Some(v) => {
@@ -179,10 +197,14 @@ impl Request {
 }
 
 impl ResponseDecoder {
+    #[uses()]
+    #[panics(never)]
     pub fn buffered(&self) -> usize {
         self.head.len().saturating_add(self.body.len()).saturating_add(self.spare.len())
     }
 
+    #[uses()]
+    #[panics(never)]
     fn chunk_end_byte(&mut self, c: u8) -> Result<(), Error> {
         if !self.cr {
             if c == b'\r' {
@@ -204,6 +226,8 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let mut i = 0usize;
         while i < bytes.len() {
@@ -213,6 +237,8 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn feed_part(&mut self, chunk: &[u8], n: usize) -> Result<(), Error> {
         match chunk.sub(0usize, n) {
             Some(part) => self.feed(part)?,
@@ -221,6 +247,8 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn finish(&mut self) -> Result<(), Error> {
         if self.phase == 7u8 {
             return Ok(())
@@ -232,6 +260,8 @@ impl ResponseDecoder {
         Err(Error::Truncated)
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     fn finish_head(&mut self) -> Result<(), Error> {
         let resp = parse_response_head(self.head.as_slice())?;
         self.head.clear();
@@ -267,10 +297,14 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn has_response(&self) -> bool {
         self.has_head
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     fn head_byte(&mut self, c: u8) -> Result<(), Error> {
         if self.head.len() >= self.max_head {
             return Err(Error::HeadTooLarge)
@@ -282,10 +316,14 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn is_done(&self) -> bool {
         self.phase == 7u8
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn new(max_head: usize, max_body: usize) -> ResponseDecoder {
         let head = std::vec::Vec::new();
         let body = std::vec::Vec::new();
@@ -311,6 +349,8 @@ impl ResponseDecoder {
         }
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     fn push_body(&mut self, part: &[u8]) -> Result<(), Error> {
         let total = self.body_total.saturating_add(part.len());
         if total > self.max_body {
@@ -321,6 +361,8 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn reset_next(&mut self) -> Result<(), Error> {
         if self.phase != 7u8 {
             return Err(Error::Truncated)
@@ -337,10 +379,14 @@ impl ResponseDecoder {
         self.feed(rest.as_slice())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn response(&self) -> &Response {
         &self.resp
     }
 
+    #[uses()]
+    #[panics(never)]
     fn size_byte(&mut self, c: u8) -> Result<(), Error> {
         self.section = self.section.saturating_add(1usize);
         if self.section > self.max_head {
@@ -393,6 +439,8 @@ impl ResponseDecoder {
         Ok(())
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     fn step(&mut self, data: &[u8], i: usize) -> Result<usize, Error> {
         let phase = self.phase;
         let avail = data.len().saturating_sub(i);
@@ -442,6 +490,8 @@ impl ResponseDecoder {
         Ok(1usize)
     }
 
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn take_body(&mut self) -> Result<std::vec::Vec<u8>, Error> {
         let mut out = std::vec::Vec::new();
         out.extend_from_slice(self.body.as_slice())?;
@@ -449,6 +499,8 @@ impl ResponseDecoder {
         Ok(out)
     }
 
+    #[uses()]
+    #[panics(never)]
     fn trailer_byte(&mut self, c: u8) -> Result<(), Error> {
         self.section = self.section.saturating_add(1usize);
         if self.section > self.max_head {
@@ -481,6 +533,8 @@ impl ResponseDecoder {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn assemble(head: Head, body: std::vec::Vec<u8>) -> Request {
     let headers = head.headers;
     let http11 = head.http11;
@@ -495,6 +549,8 @@ fn assemble(head: Head, body: std::vec::Vec<u8>) -> Request {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn blank_response() -> Response {
     let headers = std::vec::Vec::new();
     let reason = std::string::String::new();
@@ -506,6 +562,8 @@ fn blank_response() -> Response {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn byte_at(data: &[u8], i: usize) -> u8 {
     match data.get(i) {
         Some(b) => *b,
@@ -513,6 +571,8 @@ fn byte_at(data: &[u8], i: usize) -> u8 {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn check_header(name: &str, value: &str) -> Result<(), Error> {
     if name.is_empty() {
         return Err(Error::BadRequest)
@@ -537,6 +597,8 @@ fn check_header(name: &str, value: &str) -> Result<(), Error> {
     Ok(())
 }
 
+#[uses()]
+#[panics(never)]
 fn chunk_size(data: &[u8], from: usize, to: usize, max_body: usize) -> Result<usize, Error> {
     let mut n = 0usize;
     let mut digits = 0usize;
@@ -566,6 +628,8 @@ fn chunk_size(data: &[u8], from: usize, to: usize, max_body: usize) -> Result<us
     Ok(n)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn copy_tail(data: &[u8], used: usize) -> Result<std::vec::Vec<u8>, Error> {
     let mut out = std::vec::Vec::new();
     match data.sub(used, data.len()) {
@@ -575,10 +639,14 @@ fn copy_tail(data: &[u8], used: usize) -> Result<std::vec::Vec<u8>, Error> {
     Ok(out)
 }
 
+#[uses()]
+#[panics(never)]
 fn crlf_at(data: &[u8], i: usize) -> bool {
     byte_at(data, i) == b'\r' && byte_at(data, i.saturating_add(1usize)) == b'\n'
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn decode_chunked(data: &[u8], max_body: usize, body: &mut std::vec::Vec<u8>) -> Result<Option<usize>, Error> {
     let mut pos = 0usize;
     loop {
@@ -611,6 +679,8 @@ fn decode_chunked(data: &[u8], max_body: usize, body: &mut std::vec::Vec<u8>) ->
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn ends_crlf2(data: &[u8]) -> bool {
     let n = data.len();
     let first = crlf_at(data, n.saturating_sub(4usize));
@@ -618,6 +688,8 @@ fn ends_crlf2(data: &[u8]) -> bool {
     n >= 4usize && first && second
 }
 
+#[uses()]
+#[panics(never)]
 fn find_crlf(data: &[u8], from: usize) -> Option<usize> {
     let len = data.len();
     let mut i = from;
@@ -630,6 +702,8 @@ fn find_crlf(data: &[u8], from: usize) -> Option<usize> {
     None
 }
 
+#[uses()]
+#[panics(never)]
 fn find_head_end(data: &[u8]) -> Option<usize> {
     let len = data.len();
     let mut i = 0usize;
@@ -642,6 +716,8 @@ fn find_head_end(data: &[u8]) -> Option<usize> {
     None
 }
 
+#[uses()]
+#[panics(never)]
 fn has_bad_ctl(data: &[u8]) -> bool {
     let len = data.len();
     let mut i = 0usize;
@@ -662,6 +738,8 @@ fn has_bad_ctl(data: &[u8]) -> bool {
     false
 }
 
+#[uses()]
+#[panics(never)]
 fn has_bare_ctl(data: &[u8]) -> bool {
     let len = data.len();
     let mut i = 0usize;
@@ -678,6 +756,8 @@ fn has_bare_ctl(data: &[u8]) -> bool {
     false
 }
 
+#[uses()]
+#[panics(never)]
 fn has_ctl(data: &[u8]) -> bool {
     let len = data.len();
     let mut i = 0usize;
@@ -691,6 +771,8 @@ fn has_ctl(data: &[u8]) -> bool {
     false
 }
 
+#[uses()]
+#[panics(never)]
 fn hex_value(c: u8) -> Option<usize> {
     if c >= b'0' && c <= b'9' {
         return Some(usize.from_u8(c.wrapping_sub(b'0')))
@@ -704,10 +786,14 @@ fn hex_value(c: u8) -> Option<usize> {
     None
 }
 
+#[uses()]
+#[panics(never)]
 fn is_ctl(c: u8) -> bool {
     c == 0u8 || c == 127u8 || c < 32u8 && c != 9u8
 }
 
+#[uses()]
+#[panics(never)]
 fn is_method(text: &str) -> bool {
     if text.is_empty() {
         return false
@@ -720,6 +806,8 @@ fn is_method(text: &str) -> bool {
     true
 }
 
+#[uses()]
+#[panics(never)]
 fn is_tchar(c: u8) -> bool {
     if c >= b'A' && c <= b'Z' {
         return true
@@ -742,6 +830,8 @@ fn is_tchar(c: u8) -> bool {
     false
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn parse_head(head: &[u8], max_body: usize) -> Result<Head, Error> {
     // 行末は CRLF のみ (裸の LF / CR は request smuggling の元になる)。
     if has_bad_ctl(head) {
@@ -843,6 +933,8 @@ fn parse_head(head: &[u8], max_body: usize) -> Result<Head, Error> {
     })
 }
 
+#[uses()]
+#[panics(never)]
 fn parse_length(value: &str, max_body: usize) -> Result<usize, Error> {
     if value.is_empty() {
         return Err(Error::BadRequest)
@@ -863,6 +955,8 @@ fn parse_length(value: &str, max_body: usize) -> Result<usize, Error> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn parse_resp_length(value: &str, max_body: usize) -> Result<usize, Error> {
     let bytes = value.as_bytes();
     if bytes.is_empty() {
@@ -884,6 +978,8 @@ fn parse_resp_length(value: &str, max_body: usize) -> Result<usize, Error> {
     Ok(n)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn parse_response_head(head: &[u8]) -> Result<Response, Error> {
     if has_bad_ctl(head) {
         return Err(Error::BadRequest)
@@ -961,6 +1057,8 @@ pub fn read_request<R: linear + std::io::Read<uses![E]>, E: uses>(source: &mut R
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn reason(status: u16) -> &'static str {
     match status {
         200u16 => "OK",
@@ -980,6 +1078,8 @@ pub fn reason(status: u16) -> &'static str {
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn render(status: u16, head: &str, body: &[u8], keep_alive: bool) -> Result<std::vec::Vec<u8>, Error> {
     // ステータスは HTTP の範囲 (100–599) に限る。
     if status < 100u16 || status > 599u16 {
@@ -1024,6 +1124,8 @@ pub fn render(status: u16, head: &str, body: &[u8], keep_alive: bool) -> Result<
     Ok(out)
 }
 
+#[uses()]
+#[panics(never)]
 fn response_framing(resp: &Response, max_body: usize) -> Result<(u8, usize), Error> {
     let mut n_len = 0usize;
     let mut n_te = 0usize;
@@ -1065,6 +1167,8 @@ fn response_framing(resp: &Response, max_body: usize) -> Result<(u8, usize), Err
     Ok((kind, length))
 }
 
+#[uses()]
+#[panics(never)]
 fn skip_trailers(data: &[u8], from: usize) -> Result<Option<usize>, Error> {
     let mut pos = from;
     loop {
@@ -1079,6 +1183,8 @@ fn skip_trailers(data: &[u8], from: usize) -> Result<Option<usize>, Error> {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn status_code(text: &str) -> Option<u16> {
     let b = text.as_bytes();
     if b.len() != 3usize {
@@ -1100,6 +1206,8 @@ fn status_code(text: &str) -> Option<u16> {
     Some(st)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 fn take_request(data: &[u8], max_head: usize, max_body: usize) -> Result<Option<(Request, usize)>, Error> {
     let head_end = match find_head_end(data) {
         Some(n) => n,

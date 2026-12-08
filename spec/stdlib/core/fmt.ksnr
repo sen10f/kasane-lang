@@ -18,6 +18,8 @@ pub struct Formatter {
 }
 
 impl Formatter {
+    #[uses()]
+    #[panics(never)]
     pub const fn new(limit: usize) -> Formatter {
         let mut cap = limit;
         if cap > 256usize {
@@ -30,6 +32,8 @@ impl Formatter {
         }
     }
 
+    #[uses()]
+    #[panics(never)]
     fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let stop = match self.len.checked_add(bytes.len()) {
             Some(e) => e,
@@ -58,10 +62,14 @@ impl Formatter {
         Ok(())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn write_str(&mut self, s: &str) -> Result<(), Error> {
         self.push_bytes(s.as_bytes())
     }
 
+    #[uses()]
+    #[panics(never)]
     pub fn written(&self) -> &[u8] {
         match self.buf.sub(0usize, self.len) {
             Some(part) => part,

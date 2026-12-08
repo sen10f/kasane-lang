@@ -8,10 +8,14 @@ pub trait Hasher {
 }
 
 impl Hasher for Fnv64 {
+    #[uses()]
+    #[panics(never)]
     fn finish(&self) -> u64 {
         self.state
     }
 
+    #[uses()]
+    #[panics(never)]
     fn write_bytes(&mut self, bytes: &[u8]) {
         let mut i = 0usize;
         while i < bytes.len() {
@@ -24,6 +28,8 @@ impl Hasher for Fnv64 {
 }
 
 impl Fnv64 {
+    #[uses()]
+    #[panics(never)]
     pub const fn new() -> Fnv64 {
         Fnv64 {
             state: 14_695_981_039_346_656_037u64,
@@ -31,6 +37,8 @@ impl Fnv64 {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn fnv_int(state: &mut Fnv64, x: u64, width: usize) {
     let mut v = x;
     for _ in core::iter::range(0usize, width) {

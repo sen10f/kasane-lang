@@ -1,3 +1,5 @@
+#[uses()]
+#[panics(never)]
 pub fn binary_search<T: core::cmp::Ord>(self: &[T], x: &T) -> Result<usize, usize> {
     let mut lo = 0usize;
     let mut hi = self.len();
@@ -19,6 +21,8 @@ pub fn binary_search<T: core::cmp::Ord>(self: &[T], x: &T) -> Result<usize, usiz
     Err(lo)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false
@@ -34,6 +38,8 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0u8
 }
 
+#[uses()]
+#[panics(never)]
 fn heap_s<T: core::cmp::Ord>(s: &mut [T], lo: usize, hi: usize) {
     let n = hi.wrapping_sub(lo);
     let mut start = n.wrapping_shr(1u32);
@@ -65,6 +71,8 @@ fn insertion_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: use
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn insertion_s<T: core::cmp::Ord>(s: &mut [T], from: usize, to: usize) {
     for i in core::iter::range(from.wrapping_add(1usize), to) {
         let mut j = i;
@@ -75,6 +83,8 @@ fn insertion_s<T: core::cmp::Ord>(s: &mut [T], from: usize, to: usize) {
     }
 }
 
+#[uses()]
+#[panics(never)]
 #[stack(512)]
 fn intro_s<T: core::cmp::Ord>(s: &mut [T], lo0: usize, hi0: usize, depth0: u32) {
     let mut lo = lo0;
@@ -145,6 +155,8 @@ fn less_at<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P:
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn lt_s<T: core::cmp::Ord>(s: &[T], i: usize, j: usize) -> bool {
     match s.get(i) {
         Some(a) => match s.get(j) {
@@ -159,6 +171,8 @@ fn lt_s<T: core::cmp::Ord>(s: &[T], i: usize, j: usize) -> bool {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn min_usize(a: usize, b: usize) -> usize {
     if a < b {
         a
@@ -167,10 +181,14 @@ fn min_usize(a: usize, b: usize) -> usize {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn reverse<T>(self: &mut [T]) {
     reverse_range(self, 0usize, self.len())
 }
 
+#[uses()]
+#[panics(never)]
 fn reverse_range<T>(s: &mut [T], from: usize, to: usize) {
     let mut i = from;
     let mut j = to;
@@ -185,6 +203,8 @@ fn reverse_range<T>(s: &mut [T], from: usize, to: usize) {
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn rotate_range<T>(s: &mut [T], a: usize, m: usize, b: usize) {
     reverse_range(s, a, m);
     reverse_range(s, m, b);
@@ -217,6 +237,8 @@ fn sift_down_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: use
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn sift_s<T: core::cmp::Ord>(s: &mut [T], base: usize, from: usize, stop: usize) {
     let mut root = from;
     loop {
@@ -237,6 +259,8 @@ fn sift_s<T: core::cmp::Ord>(s: &mut [T], base: usize, from: usize, stop: usize)
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn sort<T: core::cmp::Ord>(self: &mut [T]) {
     self.sort_by(|a: &T, b: &T| -> core::cmp::Ordering {
         a.cmp(b)
@@ -269,6 +293,8 @@ pub fn sort_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn sort_scalar<T: core::cmp::Ord>(self: &mut [T]) {
     let n = self.len();
     let mut depth = 0u32;
@@ -280,6 +306,8 @@ fn sort_scalar<T: core::cmp::Ord>(self: &mut [T]) {
     intro_s(self, 0usize, n, depth)
 }
 
+#[uses()]
+#[panics(never)]
 pub fn sort_unstable<T: core::cmp::Ord>(self: &mut [T]) {
     self.sort_by(|a: &T, b: &T| -> core::cmp::Ordering {
         a.cmp(b)
@@ -307,6 +335,8 @@ pub fn sort_unstable_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>
     }
 }
 
+#[uses()]
+#[panics(never)]
 fn swap_s<T>(s: &mut [T], i: usize, j: usize) {
     match s.swap(i, j) {
         Ok(_done) => {

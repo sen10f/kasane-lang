@@ -882,7 +882,7 @@ impl Cx {
         let doc = self.doc(attrs, 0, false);
         let (head, b) = self.sig(sig, attrs, owner, outer);
         // 本体のある fn の上限は横の表へ。`stack`・`depth` は header に書く。
-        let fqn = self.header_fqn(sig, owner);
+        let fqn = self.header_fqn(sig, attrs, owner);
         if b.panics.is_some() || b.uses.is_some() {
             self.bounds.push(Bound { fqn: fqn.clone(), ..b.clone() });
         }
@@ -942,9 +942,15 @@ impl Cx {
         format!("{}{}", doc, h)
     }
 
-    fn header_fqn(&self, sig: &syn::Signature, owner: Option<&str>) -> String {
+    fn header_fqn(&self, sig: &syn::Signature, attrs: &[syn::Attribute], owner: Option<&str>) -> String {
+        // `#[fqn("..")]`: 名前が (持ち主の型).名前 の形でない fn (`std.json.ToJson.bool.to_json` など標準ライブラリの impl) の FQN をそのまま書く。
+        if let Some(l) = attrs.iter().find(|a| a.path().is_ident("fqn")).and_then(|a| a.parse_args::<syn::LitStr>().ok()) {
+            return l.value();
+        }
         match owner {
             Some("") => sig.ident.to_string(), // トレイトの中の宣言は名前だけ
+            // 基本型の impl (`impl f32 {}`) の名前は今のモジュールの下に置く (`core.num.f32.total_cmp`)。
+            Some(o) if PRIMS.contains(&o) => format!("{}.{}.{}", self.module, o, sig.ident),
             // 持ち主の型の総称引数 (`t.Stack<T>`) は FQN に入れない。
             Some(o) => format!("{}.{}", o.split('<').next().unwrap_or(o), sig.ident),
             None => self.fqn(&sig.ident.to_string()),
@@ -990,12 +996,12 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name", "fqn"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
         }
-        let fqn = self.header_fqn(sig, owner);
+        let fqn = self.header_fqn(sig, attrs, owner);
         // impl の総称引数は fn の総称引数の前に足す (`fn t.Stack.len[T: Clone](..)`)。
         let mut all = outer.clone();
         all.params.extend(sig.generics.params.iter().cloned());

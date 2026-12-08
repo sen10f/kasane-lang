@@ -10,7 +10,7 @@
 分母は「検査器が受け入れる不動点の .ksn」(利用者の決定 2026-12-08。trust-overhaul.md 段 3): 元の .ksn に fix・fmt を当てても変わらず、
 かつ fix・fmt の後の `ksn check` がそのファイルに E の診断を出さないもの。それ以外 (わざと壊した入力・寿命つきの型宣言 E3060 など
 検査器が拒むもの、fix・fmt の不動点でないもの) は `excluded` (対象外) に数え、分母に入れない。標準ライブラリの単体ファイルは
-fix・fmt を当てられないので `skipped` (これも分母に入れない)。
+fix・fmt を当てられないので写しの結果を元と直接比べ、一致すれば分母に入れる。違うものは `skipped` (分母に入れない)。
 
 段階 (各ファイルは最初に落ちた段で数える。excluded・skipped はこの段階の前に分ける):
   excluded    対象外 (検査器が拒む入力・不動点でない入力)
@@ -18,7 +18,7 @@ fix・fmt を当てられないので `skipped` (これも分母に入れない)
   translate   .ksnr が ksnr::translate を通らない (診断の符号ごと)
   mismatch    写し直して fix・fmt をかけた結果が元とバイト一致しない (推論の差・構造の差などに分類)
   match       バイト一致
-  skipped     fix・fmt を当てられない (標準ライブラリの単体ファイル。分母に入れない)
+  skipped     fix・fmt を当てられず、直接比べても違う (標準ライブラリの単体ファイル。分母に入れない)
 
 使い方: python3 tests/ksnr_roundtrip.py [--ksn BIN] [--jobs N] [--only 部分文字列] [--report FILE] [--strict] [--write]
   --strict: 一致率 (分母は対象外を除いたもの) が 100% 未満か、リポジトリの .ksnr が今の .ksn から作り直した形と違う (無い) なら終了コード 1
@@ -286,11 +286,21 @@ def main():
         module, raw, notes, fail = s1[rel]
         r = results[rel]
         if rel not in pristine:
-            if fail and rel.startswith('spec/stdlib/') and fail[0] == 'reverse':
-                # 標準ライブラリの単体ファイルで、持ち主が基本型・別モジュールの型の impl (`core.num.f32.total_cmp` など)。
-                # Rust の `impl f32 {}` は利用者には書けず、fix・fmt も当てられないので往復の対象に入れない (設計 9.2)。
-                r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない・基本型/別モジュールの型の impl)')
-            elif fail:
+            orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+            if rel.startswith('spec/stdlib/') and (fail is None or fail[0] == 'reverse'):
+                # 標準ライブラリの単体ファイルには fix・fmt を当てられない (core・alloc・std の名前のパッケージは作れない) ので、
+                # 写しの結果 (`--apply-bounds`) を元とそのまま比べる。差が uses・panics だけなら、全関数の宣言を `#[uses]`・`#[panics]` に残して逆変換し直す。
+                # 基本型・別モジュールの型の impl (`core.num.f32.total_cmp`・`std.json.ToJson.bool.to_json`) も、写しが名前を決めるので往復に入る。
+                if not fail and raw == orig:
+                    r.update(stage='match', why='標準ライブラリの単体 (写しの結果を直接比べた)')
+                    continue
+                if not fail or fail[0] == 'reverse':
+                    keep = sorted(hdr_eff(orig))
+                    m2, raw2, n2, f2 = stage1(rel, ','.join(keep))
+                    if not f2 and raw2 == orig:
+                        r.update(stage='match', why='標準ライブラリの単体 (写しの結果を直接比べた)', effects_kept=len(keep))
+                        continue
+            if fail:
                 r.update(stage='reverse' if fail[0] == 'reverse' else 'translate', why=fail[1])
             else:
                 r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない)')

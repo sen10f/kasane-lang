@@ -23,6 +23,8 @@ pub enum Error {
 
 impl DateTime {
     // 現在の UTC の日時。
+    #[uses(time::wall)]
+    #[panics(never)]
     pub fn now() -> DateTime {
         let t = std::time::SystemTime::now();
         from_system_time(&t)
@@ -30,6 +32,8 @@ impl DateTime {
 
     // RFC 3339 の書き出し (`2026-11-14T10:20:30Z`、ナノ秒が 0 でなければ `.` と 9 桁の小数を付け、末尾の 0 は省く)。
     // 年は 4 桁に揃える。0000〜9999 の外の年は RFC 3339 の形にならないが、そのまま符号付きで書く。
+    #[uses(alloc)]
+    #[panics(never)]
     pub fn to_rfc3339(&self) -> Result<std::string::String, alloc::alloc::AllocError> {
         let mut out = std::string::String::new();
         if self.year < 0i64 {
@@ -64,6 +68,8 @@ impl DateTime {
     }
 
     // UNIX 秒 (ナノ秒は切り捨て)。
+    #[uses()]
+    #[panics(never)]
     pub fn unix_seconds(&self) -> i64 {
         let days = days_from_civil(self.year, self.month, self.day);
         let secs = days.wrapping_mul(86_400i64).wrapping_add(self.hour.wrapping_mul(3600i64));
@@ -72,6 +78,8 @@ impl DateTime {
 }
 
 // 紀元からの日数 `days` の日付 (年・月・日)。時刻の欄は 0 にした `DateTime` で返す。
+#[uses()]
+#[panics(never)]
 pub fn date_of_days(days: i64) -> DateTime {
     let z = days.wrapping_add(719_468i64);
     let era = std::time::div_floor(z, 146_097i64);
@@ -101,6 +109,8 @@ pub fn date_of_days(days: i64) -> DateTime {
 }
 
 // 日付 (年・月・日) から紀元 1970-01-01 からの日数。`month` は 1〜12、`day` は 1 以上。
+#[uses()]
+#[panics(never)]
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2i64 {
         year.wrapping_sub(1i64)
@@ -122,6 +132,8 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 // 月の日数。`month` が 1〜12 の外なら 0。
+#[uses()]
+#[panics(never)]
 pub fn days_in_month(year: i64, month: i64) -> i64 {
     if month == 2i64 {
         if is_leap_year(year) {
@@ -139,6 +151,8 @@ pub fn days_in_month(year: i64, month: i64) -> i64 {
 }
 
 // 数字 1 文字 (`b[at]` が `0`〜`9`) の値。
+#[uses()]
+#[panics(never)]
 fn digit_at(b: &[u8], at: usize) -> Option<i64> {
     match b.get(at) {
         Some(c) => if *c >= b'0' && *c <= b'9' {
@@ -151,6 +165,8 @@ fn digit_at(b: &[u8], at: usize) -> Option<i64> {
 }
 
 // `at` の 1 バイトが `want` か `alt` であることを確かめる。
+#[uses()]
+#[panics(never)]
 fn expect_byte(b: &[u8], at: usize, want: u8, alt: u8) -> Result<(), Error> {
     match b.get(at) {
         Some(c) => if *c == want || *c == alt {
@@ -163,11 +179,15 @@ fn expect_byte(b: &[u8], at: usize, want: u8, alt: u8) -> Result<(), Error> {
 }
 
 // 実時刻 (`std.time.SystemTime`) の UTC の日時。
+#[uses()]
+#[panics(never)]
 pub fn from_system_time(t: &std::time::SystemTime) -> DateTime {
     from_unix_nanos(t.unix_nanos())
 }
 
 // UNIX ナノ秒 (負もよい。`i64` の範囲で約 ±292 年) から UTC の日時。
+#[uses()]
+#[panics(never)]
 pub fn from_unix_nanos(nanos: i64) -> DateTime {
     let base = from_unix_seconds(std::time::div_floor(nanos, 1_000_000_000i64));
     let ns = std::time::rem_floor(nanos, 1_000_000_000i64);
@@ -175,6 +195,8 @@ pub fn from_unix_nanos(nanos: i64) -> DateTime {
 }
 
 // UNIX 秒 (1970-01-01T00:00:00Z からの秒、負もよい) から UTC の日時 (ナノ秒は 0)。
+#[uses()]
+#[panics(never)]
 pub fn from_unix_seconds(seconds: i64) -> DateTime {
     let days = std::time::div_floor(seconds, 86_400i64);
     let sod = std::time::rem_floor(seconds, 86_400i64);
@@ -185,6 +207,8 @@ pub fn from_unix_seconds(seconds: i64) -> DateTime {
 }
 
 // 閏年か (グレゴリオ暦: 4 で割れて 100 で割れない年、または 400 で割れる年)。
+#[uses()]
+#[panics(never)]
 pub fn is_leap_year(year: i64) -> bool {
     if std::time::rem_floor(year, 4i64) != 0i64 {
         return false
@@ -196,6 +220,8 @@ pub fn is_leap_year(year: i64) -> bool {
 }
 
 // 7 つの欄から `DateTime` を作る (構造体リテラルは 1 行に書く決まりなので、関数にまとめる)。
+#[uses()]
+#[panics(never)]
 pub fn make(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, n: i64) -> DateTime {
     DateTime {
         year: y,
@@ -212,6 +238,8 @@ pub fn make(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, n: i64) -> DateTime
 // 結果は UTC に直す (オフセットを引く)。小数は 9 桁まで使い、10 桁目以降は切り捨てる。
 // 閏秒 (秒 60) は受け付けない。位置は入力のバイトの添字。
 // 字面は `YYYY-MM-DDTHH:MM:SS` の固定位置 (添字 0〜18)。範囲外の欄は、その欄の先頭の添字を `OutOfRange` が指す。
+#[uses()]
+#[panics(never)]
 pub fn parse_rfc3339(text: &str) -> Result<DateTime, Error> {
     let b = text.as_bytes();
     let year = read_fixed(b, 0usize, 4usize)?;
@@ -300,6 +328,8 @@ pub fn parse_rfc3339(text: &str) -> Result<DateTime, Error> {
 }
 
 // 書き出しで 1 桁ずつ書く (`value` は 0 以上、`width` 桁。足りない上位は 0 で埋める)。
+#[uses(alloc)]
+#[panics(never)]
 fn push_digits(out: &mut std::string::String, value: i64, width: usize) -> Result<(), alloc::alloc::AllocError> {
     let mut p = 1i64;
     for _ in core::iter::range(1usize, width) {
@@ -314,6 +344,8 @@ fn push_digits(out: &mut std::string::String, value: i64, width: usize) -> Resul
 }
 
 // `at` から `count` 桁の 10 進数を読む。途中で数字でなければ、その位置の位置付きエラー。
+#[uses()]
+#[panics(never)]
 fn read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, Error> {
     let mut v = 0i64;
     for k in core::iter::range(0usize, count) {
@@ -334,6 +366,8 @@ fn read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, Error> {
 }
 
 // 時刻の欄 (時・分・秒・ナノ秒) だけを差し替えた値。
+#[uses()]
+#[panics(never)]
 pub fn with_time(base: DateTime, hour: i64, minute: i64, second: i64, nanos: i64) -> DateTime {
     make(base.year, base.month, base.day, hour, minute, second, nanos)
 }
