@@ -31,3 +31,4 @@ status は「一部」のまま。UDP・UNIX は「socket の型で絞る」形�
 - 文面の追加: 「io.display だけで網の葉が無い実行体は AF_INET・AF_INET6 の socket を拒む (TCP 経由の X11 は使えない)」。表の `sock inet` 行 (confine_version 3 のまま。未公開なので版は上げない)。
 - 追加試験: 単体の scoped_net_denies_unix_and_udp_sockets に inet、tests/confine.rs の do_sctp (IP の範囲で EPERM)。
 - 作業の worktree は /tmp/claude-1000/s/479079261808/scratchpad/g14net2 (指定の場所は agent の制約で作れなかった。取り込み後に `git worktree remove` で消す)。
+- 試験の直し: 範囲なしは E9046 で書けない (全部を許すときは "0.0.0.0/0:1-65535" と "::/0:1-65535" と明示)。この明示の字面は IP の範囲なので unix・udp とも拒まれる。試験は confine_sock_all に置き換え、toolchain_trust の confine_version を 3 に更新。

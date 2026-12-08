@@ -133,7 +133,7 @@ fn full_authority_extern_cannot_leave_its_scope() {
 }
 
 /// 範囲つきの網 (IP だけ) は UDP と UNIX ソケットの socket を拒み (宛先は seccomp で見られないので型で絞る)、TCP は通す。
-/// 範囲が名前なら UDP (DNS) は通すが UNIX は拒む。範囲の無い (絞らない) 網の葉は何も足さない。
+/// 範囲が名前なら UDP (DNS) は通すが UNIX は拒む。
 #[test]
 fn scoped_net_denies_udp_and_unix_sockets() {
     let allow = "[allow]\nt = [\"io.console.out\", \"io.net.connect\"]\n\n";
@@ -144,7 +144,8 @@ fn scoped_net_denies_udp_and_unix_sockets() {
     };
     run("confine_sock_ip", "[scope]\n\"io.net.connect\" = [\"127.0.0.1:9\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0), ("do_sctp", EPERM)]);
     run("confine_sock_name", "[scope]\n\"io.net.connect\" = [\"example.com:443\"]\n", &[("do_udp", 0), ("do_unix", EPERM), ("do_tcp", 0)]);
-    run("confine_sock_any", "", &[("do_udp", 0), ("do_unix", 0), ("do_tcp", 0)]);
+    // 範囲なしは書けない (E9046)。全部を許す明示の字面 (spec/language.md) も IP の範囲なので同じく絞られる。
+    run("confine_sock_all", "[scope]\n\"io.net.connect\" = [\"0.0.0.0/0:1-65535\", \"::/0:1-65535\"]\n", &[("do_udp", EPERM), ("do_unix", EPERM), ("do_tcp", 0)]);
 }
 
 /// 葉を 1 つも持たない (`uses []`) extern は、open・socket・execve のどれも拒まれ、環境変数 (env.vars なし) も見えない。
