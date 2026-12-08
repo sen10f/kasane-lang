@@ -47,6 +47,14 @@ strength = { now = "前段 (前提つき: CONST_FN・STATIC_FN の免除、公�
 tests = [
   "allow_scope.rs::dependency_beyond_the_bound_is_e9045_and_accept_does_not_pass",
   "allow_scope.rs::root_row_bounds_the_module_and_fix_stays_inside",
+  "scope_fs.rs::fs_scope_confines_reads_and_writes_in_vm_and_native",
+  "scope_fs.rs::fs_scope_root_excludes_proc_sys_and_dev",
+  "scope_fs.rs::fs_scope_stops_tree_walk_tests",
+  "scope_fs.rs::fs_scope_stops_kir_run",
+  "net_more.rs::net_scope_confines_connect_listen_send_to_and_resolve",
+  "net_more.rs::net_scope_with_only_cidrs_refuses_names",
+  "process.rs::spawn_scope_matches_absolute_paths_and_ignores_a_shadowing_path",
+  "scope_env.rs::env_scope_confines_var_by_name_and_prefix",
   "trust_policy.rs::surface_change_is_shown_as_a_file_diff",
   "trust_policy.rs::forged_or_missing_surface_store_falls_back_to_the_whole_text",
   "trust_policy.rs::bidi_and_control_characters_are_escaped_in_the_diff",
@@ -119,7 +127,7 @@ tests = [
   "rt_semantics.rs::a_nul_in_a_panic_message_is_escaped_the_same_in_every_engine",
 ]
 status = "一部"
-reason = "(d) の panic と入口の Err の書き出しは、段 1c の PL で VM・木走査・ネイティブとも 1 回 1 件・上限 256 バイト・制御文字と NUL のエスケープにそろえた (rt_semantics.rs の 4 本。1cV で確かめた)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、枠に approvals = \"root\" が無いと人の承認を AI が代わりに打てる。有効なとき (G4) は、門に掛かる承認は sudo ksn approve が書く root の持ち物の記録 (/etc/ksn/approvals/) でしか効かず、ksn lock --accept は拒み、記録に無い lock・[trusted] の広がりと、枠が覆わない記録の無い依存は E9064 で止める (AI に sudo が無く ksn の実行体が root の持ち物であることが前提。WSL の wsl -u root では破れる。root の持ち物と実効 uid の確かめは試験の中で作れないので approvals.rs の単体試験で引数を渡して見る)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない。KIR の関数は出どころ (origin: user・stdlib・rt) を持ち (F3a)、KIR の検査 (verify_module) は免除を名前の前置きでなく表引きで決める (F3d)。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) の行 (署名・本体の hash・uses・panic) と鍵と origin = rt の組で照らし、呼び出し元で免除するのは行の前提の印 (panic: スレッドの表の満杯・ロックの deadlock・null の検査。uses: ksn.chan.grow の alloc は通路の作成で受けた割り当て器による) だけ。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前の効果の注釈 eff.note (F3c) と照らす: 注釈はそれを含む関数の uses と panics に含まれ、補助の本体の効果は注釈の和に含まれ、補助を呼ぶ関数は関数単位の包含を見ない (部分モジュールは落とした関数の注釈の和を ksn.notes に移して保つ)。残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)。KIR の側の試験は kir.rs の単体試験 f3d_* (stage0/tests に無いので tests に載せない)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる。段 2a (EF4) から効果の表は版 2 の 22 葉で、上界はこの葉の和として書く (親の名前は E4032、未知の名前は E4033、欄の無い extern は E4034、Fn* 境界の効果実引数の省略は E4036 で止まる)。KIR の命令ごとの葉と Func.uses も同じ版 2 の葉で照らす。段 2b (L3) から、根の kasane.toml の [allow] の行は依存ごと (公開の関数と impl の検算した uses の和) と根のモジュールごとの要承認の葉の上限で、超えれば E9045 で止まり lock の承認では通らない (行の無い依存は要承認の葉を使えない。根が自分の行を書かなければ根は縛らない)。関数値の署名の効果実引数を型の同一性に入れることと、ヘッダと KIR の結び付けの検算はまだ無い"
+reason = "(d) の panic と入口の Err の書き出しは、段 1c の PL で VM・木走査・ネイティブとも 1 回 1 件・上限 256 バイト・制御文字と NUL のエスケープにそろえた (rt_semantics.rs の 4 本。1cV で確かめた)。依存の自己許可 (unsafe・link・native) は根の [trusted] の面の hash で止め、全権の印は M1 の試験で固定した。lock の広がり (E9060)・[trusted] の面の hash の変化 (E9063)・印の増加・承認待ちの {} の承認は ksn lock --diff のトークンが要り (G1)、トークンの承認だけが人の書いた [trusted] の項目に今の面の hash を書く (ksn fix と LSP は書かない。G2) 。根の [trusted] に無い全権の依存は、root の持ち物の枠 /etc/ksn/policy.toml が効果と面の hash をすべて覆うときだけ承認済みとし、人の承認からの広がりは枠の中でも止める (G3)。トークンは AI も読めるので、枠に approvals = \"root\" が無いと人の承認を AI が代わりに打てる。有効なとき (G4) は、門に掛かる承認は sudo ksn approve が書く root の持ち物の記録 (/etc/ksn/approvals/) でしか効かず、ksn lock --accept は拒み、記録に無い lock・[trusted] の広がりと、枠が覆わない記録の無い依存は E9064 で止める (AI に sudo が無く ksn の実行体が root の持ち物であることが前提。WSL の wsl -u root では破れる。root の持ち物と実効 uid の確かめは試験の中で作れないので approvals.rs の単体試験で引数を渡して見る)。extern の link は c・m か宣言したパッケージの [native] の名前だけを書け、lib の無い形とパスは拒む (T7。wasm の env: と msvcrt は制限の外)。ただし VM は c・m と static の名前をホストのプロセスと [native] dynamic から引くので、実際に解決するライブラリまでは確かめない。KIR の関数は出どころ (origin: user・stdlib・rt) を持ち (F3a)、KIR の検査 (verify_module) は免除を名前の前置きでなく表引きで決める (F3d)。本体が固定の実行時の補助は公理の表 (kir_axioms.rs、F3b) の行 (署名・本体の hash・uses・panic) と鍵と origin = rt の組で照らし、呼び出し元で免除するのは行の前提の印 (panic: スレッドの表の満杯・ロックの deadlock・null の検査。uses: ksn.chan.grow の alloc は通路の作成で受けた割り当て器による) だけ。下ろしがプログラムごとに作る生成の補助は鍵の完全一致の表 (Module の gen、origin = rt と組で引く) に載り、spawn と枠の new の命令の前の効果の注釈 eff.note (F3c) と照らす: 注釈はそれを含む関数の uses と panics に含まれ、補助の本体の効果は注釈の和に含まれ、補助を呼ぶ関数は関数単位の包含を見ない (部分モジュールは落とした関数の注釈の和を ksn.notes に移して保つ)。残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)。KIR の側の試験は kir.rs の単体試験 f3d_* (stage0/tests に無いので tests に載せない)。中断する関数の枠の補助の鍵に利用者の関数を置く形は E1103 で止まる。段 2a (EF4) から効果の表は版 2 の 22 葉で、上界はこの葉の和として書く (親の名前は E4032、未知の名前は E4033、欄の無い extern は E4034、Fn* 境界の効果実引数の省略は E4036 で止まる)。KIR の命令ごとの葉と Func.uses も同じ版 2 の葉で照らす。段 2b (L3) から、根の kasane.toml の [allow] の行は依存ごと (公開の関数と impl の検算した uses の和) と根のモジュールごとの要承認の葉の上限で、超えれば E9045 で止まり lock の承認では通らない (行の無い依存は要承認の葉を使えない。根が自分の行を書かなければ根は縛らない)。関数値の署名の効果実引数を型の同一性に入れることと、ヘッダと KIR の結び付けの検算はまだ無い 範囲 (根の [scope]) の強制は実行系ごとに違う (段 2 の直後の R1〜R4・R7・R8): Linux のネイティブは std の入口の照合に加えて OS が拒む (G14。全権の印のパッケージ・extern の C・子も受ける)。VM は std の入口の照合だけで同じ Err を返す (OS の拒否ではなく、全権の extern は走らない)。木走査 (--engine=tree) は範囲を書いたパッケージを走らせず止める。Windows・macOS・wasm は範囲を強制しない (Windows の範囲つき io.fs.* は起動時に Unsupported、wasm は WASI の path_open の前の照合だけ)。範囲を強制するのは入口の照合と G14 の 2 層で、どちらも G2 の上界 (効果の和) そのものは変えない。"
 
 [[guarantee]]
 id = "G3"
@@ -329,12 +337,21 @@ reason = "前段の判定 (支配の検査) と lock の term は段 2b で入�
 [[guarantee]]
 id = "G14"
 name = "能力の実行時の強制"
-scope = "Linux の ksn build --release の実行体。プロセス単位で、全パッケージの葉と範囲の和を Landlock・seccomp で強制する (全権の印のパッケージ・extern の C・spawn した子を含む)"
-not_guaranteed = "Linux 以外・VM・wasm。依存ごとの区別。宛先のホストと IP・UDP。ファイルの属性の読み。io.console.err と性質の葉。起動の前に走るコード。許した範囲の中での悪用"
-strength = { now = "未", stage3 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和。段 2 の直後の作業が入っていなければ未)", stage5 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)", stage6 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)" }
-tests = []
-status = "未"
-reason = "Landlock・seccomp の許可表の生成と差し込みがまだ無い (段 2 の直後)"
+scope = "Linux の ksn build --release の実行体。プロセス単位で、全パッケージの葉と範囲の和を Landlock・seccomp で強制する (全権の印のパッケージ・extern の C・spawn した子を含む)。env.args・env.vars は OS の拒否ではなく起動時の実行時の消去 (argv と environ を消す。葉が無ければ見えない)"
+not_guaranteed = "Linux 以外・VM・wasm。依存ごとの区別。宛先のホストと IP・UDP・UNIX ソケット (ABI 4 は TCP のポートだけ)。ファイルの属性の読み。io.console.err と性質の葉。起動の前に走るコード。許した範囲の中での悪用。sanitizer のビルド (KSN_CLANG_ARGS の -fsanitize。--untrusted-toolchain が要り信頼しない印が付く)。env.args・env.vars は OS が拒むのではなく、消した後に起動前のコードが読んだ分は守らない"
+strength = { now = "fail-stop (Linux のネイティブ。前提: Linux カーネルの Landlock ABI 4 以上と seccomp の filter・葉から Landlock の規則と seccomp の拒否表への写しの表・効果の和。ABI が足りなければ 101 で止まる。env.args・env.vars は実行時の消去)", stage3 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)", stage5 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)", stage6 = "fail-stop (前提つき: Linux カーネル・葉から許可表への写しの表・検算した効果の和)" }
+tests = [
+  "confine.rs::full_authority_extern_cannot_leave_its_scope",
+  "confine.rs::extern_without_leaves_gets_nothing",
+  "confine.rs::too_old_landlock_abi_exits_101",
+  "confine.rs::release_build_has_no_abi_override",
+  "confine.rs::safe_code_behaves_the_same_with_confinement",
+  "confine.rs::unwritable_write_root_does_not_block_startup",
+  "docs/design/攻撃の見本.md",
+  "docs/plan/実装計画.d/g14-measure.md",
+]
+status = "一部"
+reason = "段 2 の直後の R6・R7 (stage0/src/confine.rs の表と kir_rt.c の ksn_rt_confine を .preinit_array で起動前に掛ける) と R8 の測定で、Linux のネイティブは強制ありで apps・examples・selfhost/driver・E1 の OS の課題の参照解が強制なしと同じ出力・終了コードになる (g14-measure.md)。残り: 証明書の G14 の欄は段 3 までは台帳と .ksn-trust (confine の hash) で、CI (ubuntu-latest) と Debian 12 のカーネルの ABI は未測定 (Debian 12・Ubuntu 22.04 など ABI 4 に足りないカーネルでは実行体が 101 になる。Q22)。E1 の範囲の誤り・書き忘れの件数は LLM で測る作業で未測定。UDP・UNIX ソケットの宛先は強制しない。保証に数えるのは --release だけ。"
 
 # G11 の取っ手の型の表 (段 1a、設計_信頼の変換.md 2.11)。check_guarantees.py が、linear の型は spec/stdlib で linear と宣言されていること、
 # excluded の型は linear でなく理由があることを照らす。std に OS の取っ手の型を足したらここにも足す。

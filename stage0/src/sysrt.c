@@ -2452,6 +2452,11 @@ static int spawn_allowed(const char *table, const char *abs) {
     return 0;
 }
 
+/* G14 の案内 (決定 49): 起動が EACCES で拒まれたら、子に要る道が [scope] に無いことを標準エラーに 1 行で知らせる。 */
+static void spawn_denied_hint(const char *prog) {
+    fprintf(stderr, "ksn: process.spawn of %s was refused (EACCES). The program or a path its child needs is outside [scope]; add it to [scope] \"process.spawn\" (programs) or \"io.fs.read\" (libraries and data) in kasane.toml.\n", prog);
+}
+
 /* 無名の一時ファイル (output の受け皿)。 */
 static int anon_file(void) {
     int fd = -1;
@@ -2493,7 +2498,7 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
         int rerr = 0;
         abs = spawn_resolve(c, &rerr);
         if (!abs) { pfree(c); return fail(e, rerr); }
-        if (!spawn_allowed(c->scope, abs)) { free(abs); pfree(c); return fail(e, EACCES); }
+        if (!spawn_allowed(c->scope, abs)) { spawn_denied_hint(abs); free(abs); pfree(c); return fail(e, EACCES); }
     }
     int io[3] = { c->io[0], c->io[1], c->io[2] };
     if (capture) { io[0] = IO_NULL; io[1] = io[2] = IO_PIPED; }
@@ -2550,6 +2555,7 @@ i64 ksn_rt_sys_proc_spawn(i32 id, i32 capture, i32 *out, i32 *e) {
         for (u64 i = 0; i < c->nargs; i++) argv[i + 1] = c->args[i];
         err = abs ? posix_spawn(&pid, abs, &fa, &at, argv, ev) : posix_spawnp(&pid, c->prog, &fa, &at, argv, ev);
     }
+    if (err == EACCES) spawn_denied_hint(abs ? abs : c->prog);
     free(abs);
     if (have_fa) posix_spawn_file_actions_destroy(&fa);
     if (have_at) posix_spawnattr_destroy(&at);
