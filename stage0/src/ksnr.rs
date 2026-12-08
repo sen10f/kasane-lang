@@ -276,6 +276,14 @@ impl Cx {
                     self.collect_use(&u.tree, true);
                     None
                 }
+                Item::ForeignMod(fm) => {
+                    for fi in &fm.items {
+                        if let syn::ForeignItem::Fn(f) = fi {
+                            self.names.insert(f.sig.ident.to_string());
+                        }
+                    }
+                    None
+                }
                 Item::Mod(m) if m.ident == "tests" && is_cfg_test(&m.attrs) => {
                     if let Some((_, inner)) = &m.content {
                         self.collect_names(inner);
@@ -331,6 +339,7 @@ impl Cx {
         let mut imports = vec![];
         let mut consts = vec![];
         let mut types = vec![];
+        let mut externs = vec![];
         let mut impl_only = vec![];
         let mut fns = vec![];
         let mut tests = vec![];
@@ -357,6 +366,20 @@ impl Cx {
                     impl_only.extend(only);
                     fns.extend(fs);
                 }
+                Item::ForeignMod(fm) => {
+                    let abi_c = fm.abi.name.as_ref().is_some_and(|n| n.value() == "C");
+                    if !abi_c || fm.unsafety.is_some() {
+                        self.outside(fm, "`extern \"C\" { .. }` 以外の extern ブロック");
+                    }
+                    for fi in &fm.items {
+                        match fi {
+                            syn::ForeignItem::Fn(f) => externs.push(mark(f) + &self.extern_fn(f)),
+                            other => {
+                                self.outside(other, "extern ブロックの中は fn だけ受ける");
+                            }
+                        }
+                    }
+                }
                 Item::Mod(m) => {
                     // `#[cfg(test)] mod tests { .. }` だけ受け、中の `use super::*;` は写さない。
                     if m.ident == "tests" && is_cfg_test(&m.attrs) {
@@ -381,7 +404,6 @@ impl Cx {
                     let w = match other {
                         Item::Type(_) => "型の別名 `type X = ..` は展開して書く (E0063)",
                         Item::Macro(_) => "項目の位置のマクロ",
-                        Item::ForeignMod(_) => "extern ブロック (この段では未対応)",
                         _ => "この項目",
                     };
                     self.outside(other, w);
@@ -392,7 +414,7 @@ impl Cx {
         if !mdoc.is_empty() {
             groups.push(vec![mdoc.trim_end().to_string()]);
         }
-        for g in [imports, consts, types, impl_only, fns, tests] {
+        for g in [imports, consts, types, externs, impl_only, fns, tests] {
             if !g.is_empty() {
                 groups.push(g);
             }
@@ -729,6 +751,32 @@ impl Cx {
         format!("{}{}\n{}end {}", doc, h, body, fqn)
     }
 
+    /// `extern "C" { #[uses(..)] #[panics(P)] #[link_name = "lib:sym"] fn x(..) -> T; }` の 1 つの fn →
+    /// `extern FQN(..) -> T [uses [..] panics P] [link "lib:sym"]`。効果の欄は `#[uses]`・`#[panics]` のどちらかがあるときだけ書く
+    /// (足りない方は `uses []`・`panics never`)。extern は推論しないので横の表には持たない。
+    fn extern_fn(&mut self, f: &syn::ForeignItemFn) -> String {
+        let doc = self.doc(&f.attrs, 0, false);
+        let (head, b) = self.sig(&f.sig, &f.attrs, None, &syn::Generics::default());
+        let mut h = format!("extern {}", head.strip_prefix("fn ").unwrap_or(&head));
+        if b.uses.is_some() || b.panics.is_some() {
+            h.push_str(&format!(" uses [{}] panics {}", b.uses.unwrap_or_default().join(", "), b.panics.unwrap_or_else(|| "never".into())));
+        }
+        for a in &f.attrs {
+            if a.path().is_ident("link_name") {
+                match &a.meta {
+                    syn::Meta::NameValue(syn::MetaNameValue { value: Expr::Lit(syn::ExprLit { lit: Lit::Str(l), .. }), .. }) => h.push_str(&format!(" link {:?}", l.value())),
+                    _ => {
+                        self.diag("E0070", a, "`#[link_name = \"lib:sym\"]` の形で書く", None);
+                    }
+                }
+            }
+        }
+        if self.vis(&f.vis) {
+            self.outside(&f.vis, "extern の `pub` (extern に可視性は無い)");
+        }
+        format!("{}{}", doc, h)
+    }
+
     fn header_fqn(&self, sig: &syn::Signature, owner: Option<&str>) -> String {
         match owner {
             Some("") => sig.ident.to_string(), // トレイトの中の宣言は名前だけ
@@ -777,7 +825,7 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "must_use", "inline"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
@@ -1099,7 +1147,8 @@ impl Cx {
 
     fn pat_names(p: &Pat, out: &mut Vec<String>) {
         match p {
-            Pat::Ident(i) => out.push(i.ident.to_string()),
+            // 大文字始まりの名前 (`None` など) は束縛でなく単位の列挙子・定数のパターン。
+            Pat::Ident(i) if !i.ident.to_string().starts_with(|c: char| c.is_ascii_uppercase()) => out.push(i.ident.to_string()),
             Pat::Tuple(t) => t.elems.iter().for_each(|e| Self::pat_names(e, out)),
             Pat::TupleStruct(t) => t.elems.iter().for_each(|e| Self::pat_names(e, out)),
             Pat::Struct(s) => s.fields.iter().for_each(|f| Self::pat_names(&f.pat, out)),
@@ -1218,9 +1267,10 @@ impl Cx {
             }
             Expr::Call(c) => {
                 let f = self.expr(&c.func, n);
-                let d = n + usize::from(c.args.iter().any(|x| matches!(x, Expr::Closure(_))));
+                let hug = hugs_last_closure(&c.args);
+                let d = n + usize::from(!hug && c.args.iter().any(|x| matches!(x, Expr::Closure(_))));
                 let a: Vec<String> = c.args.iter().map(|x| self.expr(x, d)).collect();
-                format!("{}({})", f, wrap_args(&a, n))
+                format!("{}({})", f, wrap_args(&a, n, hug))
             }
             Expr::MethodCall(m) => self.method_call(m, n),
             Expr::Field(f) => match &f.member {
@@ -1239,6 +1289,12 @@ impl Cx {
             }
             Expr::Array(a) => format!("[{}]", a.elems.iter().map(|x| self.expr(x, n)).collect::<Vec<_>>().join(", ")),
             Expr::Repeat(r) => format!("[{}; {}]", self.expr(&r.expr, n), self.const_expr(&r.len)),
+            // `let x = with a = e close c { .. }`: 先頭が `#[with]` の let のブロックは with の式。
+            Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() && matches!(b.block.stmts.first(), Some(Stmt::Local(l)) if l.attrs.iter().any(|a| a.path().is_ident("with"))) => {
+                let Some(Stmt::Local(l)) = b.block.stmts.first() else { unreachable!() };
+                let a = l.attrs.iter().find(|a| a.path().is_ident("with")).unwrap();
+                self.with_stmt(l, a, &b.block.stmts[1..], n).trim().to_string()
+            }
             Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => self.block(&b.block, n),
             Expr::Unsafe(u) => self.unsafe_block(u, n),
             Expr::If(i) => self.if_expr(i, n),
@@ -1361,9 +1417,10 @@ impl Cx {
             }
             None => String::new(),
         };
-        let d = n + usize::from(m.args.iter().any(|x| matches!(x, Expr::Closure(_))));
+        let hug = hugs_last_closure(&m.args);
+        let d = n + usize::from(!hug && m.args.iter().any(|x| matches!(x, Expr::Closure(_))));
         let a: Vec<String> = m.args.iter().map(|x| self.expr(x, d)).collect();
-        format!("{}.{}{}({})", r, name, tf, wrap_args(&a, n))
+        format!("{}.{}{}({})", r, name, tf, wrap_args(&a, n, hug))
     }
 
     fn cast(&mut self, c: &syn::ExprCast, n: usize) -> String {
@@ -1648,7 +1705,7 @@ impl Cx {
                 let v: Vec<String> = t.elems.iter().map(|e| self.pat(e)).collect();
                 format!("{}({})", self.path_segments(&t.path, false), v.join(", "))
             }
-            Pat::Tuple(t) => format!("({})", t.elems.iter().map(|e| self.pat(e)).collect::<Vec<_>>().join(", ")),
+            Pat::Tuple(t) => format!("({}{})", t.elems.iter().map(|e| self.pat(e)).collect::<Vec<_>>().join(", "), if t.elems.len() == 1 { "," } else { "" }),
             Pat::Reference(r) => format!("&{}", self.pat(&r.pat)),
             Pat::Paren(pp) => self.pat(&pp.pat),
             Pat::Struct(s) => {
@@ -1656,14 +1713,13 @@ impl Cx {
                     return self.diag("E0070", s, "構造体パターンの `..` は書けない", Some("すべての欄を書く"));
                 }
                 let name = self.path_segments(&s.path, false);
-                let mut out = format!("{} {{\n", name);
+                // 1 行で書く。複数行への展開と字下げは `ksn fmt` が決める。
+                let mut fs = vec![];
                 for f in &s.fields {
                     let syn::Member::Named(id) = &f.member else { return self.outside(f, "タプルの欄のパターン") };
-                    let sub = self.pat(&f.pat);
-                    out.push_str(&format!("    {}: {}\n", id, sub));
+                    fs.push(format!("{}: {}", id, self.pat(&f.pat)));
                 }
-                out.push('}');
-                out
+                format!("{} {{ {} }}", name, fs.join(", "))
             }
             Pat::Or(_) => self.outside(p, "入れ子の or パターン (腕の最上位だけ受ける)"),
             Pat::Range(_) | Pat::Slice(_) | Pat::Rest(_) => self.diag("E0070", p, "範囲・スライス・`..` のパターンは書けない", Some("腕の中の `if`・`is`")),
@@ -1673,9 +1729,15 @@ impl Cx {
 }
 
 /// リテラルの元の字面 (接尾辞・`_` 区切り・エスケープをそのまま)。
-/// 引数に複数行の閉包を含む呼び出しは、1 引数 1 行の折り返しの形 (正規形の args_wrap) で書く。
-fn wrap_args(a: &[String], n: usize) -> String {
-    if a.iter().any(|x| x.starts_with("fn(") && x.contains('\n')) {
+/// 閉包が唯一の引数なら、閉包の頭を呼び出しの行に置く (`f(fn(x) -> T capture [] {`)。既存の `.ksn` の実測では、
+/// 他の引数が無いとき 162 対 20 でこの形、他の引数があるときは 18 対 125 で 1 引数 1 行 (args_wrap)。
+fn hugs_last_closure(args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>) -> bool {
+    args.len() == 1 && matches!(args[0], Expr::Closure(_))
+}
+
+/// 引数に複数行の閉包を含む呼び出しは、`hug` でなければ 1 引数 1 行の折り返しの形 (正規形の args_wrap) で書く。
+fn wrap_args(a: &[String], n: usize, hug: bool) -> String {
+    if !hug && a.iter().any(|x| x.starts_with("fn(") && x.contains('\n')) {
         let i = ind(n + 1);
         format!("\n{}\n{}", a.iter().map(|x| format!("{}{},", i, x)).collect::<Vec<_>>().join("\n"), ind(n))
     } else {

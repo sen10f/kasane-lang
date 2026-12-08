@@ -343,3 +343,28 @@ fn std_module_use_becomes_import() {
     let r = ok("use std::fs; pub fn f() -> u32 { fs::size() }", "m");
     assert!(r.starts_with("import std.fs") && r.contains("fs.size()"), "{}", r);
 }
+
+#[test]
+fn extern_block_becomes_extern_lines() {
+    let r = ok("extern \"C\" { #[uses(io::display)] #[panics(never)] #[link_name = \"lib:sym\"] fn get(win: *mut u8, n: u64) -> u64; fn bare(x: i32) -> i32; }", "m");
+    assert_eq!(r, norm("extern m.get(win: *mut u8, n: u64) -> u64 uses [io.display] panics never link \"lib:sym\" extern m.bare(x: i32) -> i32"));
+    has("unsafe extern \"C\" { fn f(); }", "E0070");
+}
+
+#[test]
+fn one_tuple_pattern_keeps_its_comma() {
+    let r = ok("fn f(p: (u32,)) -> u32 { let (a,) = p; a }", "m");
+    assert!(r.contains("let (a,) = p"), "{}", r);
+}
+
+#[test]
+fn struct_pattern_is_one_line() {
+    let r = ok("struct P { a: u32, b: u32 } fn f(p: P) -> u32 { let P { a: a, b: b } = p; a + b }", "m");
+    assert!(r.contains("let m.P { a: a, b: b } = p"), "{}", r);
+}
+
+#[test]
+fn with_as_let_initializer() {
+    let r = ok("fn f(p: u32) -> u32 { let h = { #[with(close = core::mem::drop(x))] let x = open(p); use_it(&x) }; h }", "m");
+    assert!(r.contains("let h = with x = open(p) close core.mem.drop(x) {"), "{}", r);
+}
