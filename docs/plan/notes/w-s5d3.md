@@ -28,6 +28,14 @@ VM が木走査へ退避する形を、下ろしを直して減らした (正規
 
 `tree_timeout` は 2 のまま (木走査だけが時間切れ。木走査の削除で消える)。`native_ratio` の下限は触っていない (測っていない)。
 
+## D3 の表への影響 (要確認)
+
+所有物を持つ Option の `unwrap_or` / `map` は下りるようになったので、`stage0/src/d3_table.rs` の fix の行 (行 147・149。E9041 と `ksn fix` の書き換え) は実際には当たらなくなった。表の行と `ksn fix` の書き換え規則は消していない (取り込み側で、行を外すか、規則を残すかを決めてほしい)。`stage0/tests/native_lowering_warn.rs` は、この 2 形を使っていた試験を、残っている正規形の行 (一時の値のフィールドからの所有物の移動) へ差し替えた。
+
+## 試験の状況
+
+`--tier fast` (174 バイナリ) は native_lowering_warn (上の差し替えで解決)、net_more の `net_scope_with_only_cidrs_refuses_names` (サンドボックスで udp bind が os error。VM とネイティブの差ではなく環境)、ui_parity (ui_layout の lock の hash 不一致 E9022。ui/ はこの枝で未変更で、起点から出ている) 以外が通った。`interp_parity` (test-hooks)・`vm_fallback`・`vm_close_reasons`・`vm_lower_*`・`user_drop` は通った。`cargo check --no-default-features --bins` も通った。`run_tests.py` の全体は回していない (枝の区切りの 1 回に回す)。
+
 ## 残り (この枝ではやっていない)
 
 - 配列の要素が参照 (4 件): KIR は「参照は集成体のフィールドに来ない」と決めている (`kir.rs` の `size_of` の注)。参照を領域に置く設計の決定が要る (アドレスを持つ `ptr` として置く案と、検査器側で拒む案)。決めてほしい。
