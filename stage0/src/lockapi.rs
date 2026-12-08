@@ -772,6 +772,6 @@ mod gate3_tests {
         assert!(g.len() == 1 && g[0].0 == "E9071" && g[0].1.contains("assumptions increased: extern d.f"), "{:?}", g);
         assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[]), true).is_empty());
         // 記録に段 3 のキーが無ければ比べない。
-        assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"])).is_empty());
+        assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"]), true).is_empty());
     }
 }
