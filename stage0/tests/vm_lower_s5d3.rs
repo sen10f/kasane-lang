@@ -3,6 +3,7 @@
 //! - 引数が `&str` のクロージャの本体で `a.len()` (引数に種類を結び付ける)。
 //! - `panics never` の関数が使う定数 `&(3i32 + 4i32)` (両辺が整数リテラルで溢れない算術)。
 //! - 所有物を持つ `Option` の `map` / `unwrap_or` (局所を移し、使わない側を 1 回だけ解放する。Drop の出力の回数で見る)。
+//! - 参照型の定数・static (`static X: &u32 = &10u32`・`const Y: &i32 = &(3i32 + 4i32)`) の読みと、定数のスライスの `A.len()`。
 //! - `self: &S<T>` を持つ総称関数を経路 `t.expose(&s, fn ..)` で呼び、クロージャごとに単相化する。
 
 #[allow(dead_code, unused_imports)]
@@ -36,6 +37,25 @@ fn closure_str_param_len() {
 fn const_literal_arith_in_panics_never() {
     three_way("s5d3_const_arith", CONST_ARITH, "7\n");
 }
+
+#[test]
+fn ref_consts_and_statics() {
+    three_way("s5d3_ref_consts", REF_CONSTS, "10 7 2\n");
+}
+
+const REF_CONSTS: &str = r#"const t.A: &[i32] = &[1i32, 2i32]
+
+static t.X: &u32 = &10u32
+
+const t.Y: &i32 = &(3i32 + 4i32)
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    if *t.X == 10u32 && *t.Y == 7i32 && t.A.len() == 2usize {
+        std.io.print_line("10 7 2")?
+    }
+    Ok(())
+end t.main
+"#;
 
 #[test]
 fn method_like_generic_with_closure() {

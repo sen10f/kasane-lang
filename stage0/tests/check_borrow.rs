@@ -560,7 +560,7 @@ fn nll_expr_accepts_disjoint_and_shared_borrows_in_one_expression() {
             "*pb = 6u8",
             "let x = 1u8",
             "t.f_use(&x, &x)",
-            "let arr = [&x, &x]",
+            "let arr = [x, x]",
             "core.check.eq(arr.len(), 2usize)",
             "let mut y = 1u8",
             "t.f_two(&mut y, &mut s.a)",
@@ -698,6 +698,22 @@ fn nll_store_keeps_every_borrow_pushed_into_one_container() {
     let t = Tmp::new("nll_store_two_ok", &src);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(codes(&out).iter().any(|c| c == "E3060"), "{}", out);
+}
+
+#[test]
+fn array_and_slice_elements_cannot_be_references() {
+    // 参照は二級の値 (E3060): 配列・スライスの要素にも置けない (リテラルの推論・型注釈・引数の型)。
+    let cases = [
+        ("array_ref_inferred", "fn t.main() -> () uses [] panics never\n    let x = 1u32\n    let a = [&x]\n    core.mem.drop(a.len())\nend t.main\n"),
+        ("array_mutref_inferred", "fn t.main() -> () uses [] panics never\n    let mut x = 1u32\n    let a = [&mut x]\n    core.mem.drop(a.len())\nend t.main\n"),
+        ("array_ref_annotated", "fn t.main() -> () uses [] panics never\n    let x = 1u32\n    let a: [&u32; 1] = [&x]\n    core.mem.drop(a.len())\nend t.main\n"),
+        ("slice_ref_param", "fn t.main() -> () uses [] panics never\n    let x = 1u32\n    let mut a = [0u32]\n    t.f(&mut a, &x)\nend t.main\n\nfn t.f['a](v: &'a mut [&'a u32], x: &'a u32) -> () uses [] panics never\n    core.mem.drop(v.len())\n    core.mem.drop(*x)\nend t.f\n"),
+    ];
+    for (name, src) in cases {
+        let t = Tmp::new(name, src);
+        let out = text(&run(&["check", "--json"], &t.0).stdout);
+        assert!(codes(&out).iter().any(|c| c == "E3060"), "{}: {}", name, out);
+    }
 }
 
 #[test]

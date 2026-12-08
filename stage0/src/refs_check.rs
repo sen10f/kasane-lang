@@ -280,6 +280,28 @@ impl<'a> Scan<'a> {
         let mut i = 0;
         while i < n {
             let t = &self.toks[i];
+            // 配列・スライスの型 `[&T; N]` / `&mut [&T]` (型注釈・引数・戻り値の位置)。要素は容れ物の欄と同じに参照を持てない。
+            if is_op(t, "[") && i > 0 && (is_op(&self.toks[i - 1], ":") || is_op(&self.toks[i - 1], "->") || is_op(&self.toks[i - 1], "&") || (self.toks[i - 1].kind == "kw" && self.toks[i - 1].text == "mut")) {
+                let close = skip_group(&self.toks, i);
+                // `&str` / `&[T]` の要素は fat の値 (推論の側でも除く)。それ以外の参照 (`&u32`・`&mut T`) を拒む。
+                let mut from = i + 1;
+                while let Some(k) = rc_in(&self.toks, from, close.saturating_sub(1)) {
+                    let fat = is_op(&self.toks[k], "&") && {
+                        let n = if self.toks.get(k + 1).is_some_and(|x| x.kind == "life") { k + 2 } else { k + 1 };
+                        self.toks.get(n).is_some_and(|x| x.text == "str" || is_op(x, "["))
+                    };
+                    if !fat {
+                        self.hit(
+                            "container",
+                            k,
+                            "an array or slice cannot hold a reference (references are second-class values); use an owned value or an index (`&'static T` is allowed)".to_string(),
+                        );
+                        break;
+                    }
+                    from = k + 1;
+                }
+            }
+            let t = &self.toks[i];
             if is_path_tok(t) {
                 let mut j = i + 1;
                 // `Vec::<T>` (式中の型引数) は `::` を挟む
@@ -569,6 +591,8 @@ pub fn inferred_container_ref(ty: &Ty, user_generic: &HashSet<String>) -> Option
         }
     }
     match ty {
+        // 配列の要素が参照 (`[&mut x]`): 参照の先が `str` / スライス / 配列のものは fat の値なので除く。
+        Ty::Array(x, _) if has_ref(x) == Some(false) => return Some(("array".to_string(), false, vec![0])),
         Ty::Named(n, args, _) => {
             let last = n.rsplit('.').next().unwrap_or("");
             if CONTAINERS.contains(&last) || user_generic.contains(last) {
@@ -902,17 +926,18 @@ pub fn check(p: &Program, user: &[usize], let_tys: &HashMap<(usize, usize, Strin
             if weak && toks_of.get(di).map_or(false, |t| static_stores_only(p, t, name, &c, &ref_args)) {
                 continue;
             }
-            out.push(Hit {
-                di: *di,
-                pos: *line,
-                msg: format!(
+            let msg = if c == "array" {
+                format!("`{}` has an array type whose elements are references (references are second-class values); hold an owned value or an index instead", name)
+            } else {
+                format!(
                     "`{}` has the inferred type `{}<..>` holding a reference (references are second-class values) and `'static` cannot be shown; annotate it (`let {}: {} = ..`, only for string literals and `'static` data such as a `const` `&str`) or hold an owned value (`String`) or an index",
                     name,
                     c,
                     name,
                     annotation_example(&c)
-                ),
-            });
+                )
+            };
+            out.push(Hit { di: *di, pos: *line, msg });
         }
     }
     out

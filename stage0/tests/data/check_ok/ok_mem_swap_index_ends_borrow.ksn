@@ -1,10 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    let mut x = 1u32
     let mut y = 2u32
-    let mut r = &mut y
-    let mut a = [&mut x]
-    core.mem.swap(&mut a[0usize], &mut r)
-    *r = 5u32
+    let mut a = [1u32]
+    core.mem.swap(&mut a[0usize], &mut y)
+    y = 5u32
+    core.mem.drop(y)
     core.mem.drop(a)
     Ok(())
 end t.main
