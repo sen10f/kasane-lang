@@ -43,3 +43,31 @@ fn semantic_choice_stops_at_ksnr_position() {
     assert!(e.contains("wrapping_shl"), "{}", e);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 生の正規形の診断の行を、`--map` の表で `.ksnr` の行へ戻せる (設計 6.2 のソースマップの 1 段目)。
+#[test]
+fn check_diagnostic_lines_map_back_to_ksnr() {
+    let dir = std::env::temp_dir().join(format!("ksnr_map_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("m.ksnr");
+    // 未使用の束縛 (E1020) の行が `.ksnr` の fn の頭か束縛の行 (4〜5) に戻る。
+    fs::write(&f, "pub fn main() {\n}\n\npub fn g() -> u32 {\n    let unused = 1u32;\n    let ok = 2u32;\n    ok\n}\n").unwrap();
+    let o = run(&["ksnr-translate", f.to_str().unwrap(), "t", "--map"], &dir);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let map: Vec<usize> = text(&o.stderr).lines().filter_map(|l| l.strip_prefix("map ")).map(|l| l.split(' ').nth(1).unwrap().split(':').next().unwrap().parse().unwrap()).collect();
+    let t = Tmp::new_raw("ksnr_map", &text(&o.stdout));
+    let chk = run(&["check"], &t.0);
+    let out = format!("{}{}", text(&chk.stdout), text(&chk.stderr));
+    let mut seen = false;
+    for l in out.lines().filter(|l| l.starts_with("src/t.ksn:")) {
+        let raw_line: usize = l.split(':').nth(1).unwrap().parse().unwrap();
+        let ksnr_line = map[raw_line - 1];
+        assert!((1..=8).contains(&ksnr_line), "{} -> {}", l, ksnr_line);
+        if l.contains("E1020") {
+            assert!((4..=5).contains(&ksnr_line), "{}", l); // 診断の位置は fn の頭 (4) か束縛 (5)
+            seen = true;
+        }
+    }
+    assert!(seen, "E1020 が出ない:\n{}", out);
+    let _ = fs::remove_dir_all(&dir);
+}

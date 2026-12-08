@@ -37,6 +37,48 @@ pub struct Bound {
 pub struct Translation {
     pub raw: String,
     pub bounds: Vec<Bound>,
+    /// ソースマップ (行単位): `raw` の i 行目 (0 始まり) → `.ksnr` の (行, 列)。文・項目・match の腕の頭で印を付け、
+    /// 印の無い行 (閉じの `}`・`end` など) は直前の印を引き継ぐ。トークン単位の対応 (設計 6.2 の 2 段目) は後の手順。
+    pub map: Vec<(usize, usize)>,
+}
+
+impl Translation {
+    /// 生の正規形の行 (1 始まり) に対応する `.ksnr` の (行, 列)。
+    pub fn ksnr_pos(&self, raw_line: usize) -> Option<(usize, usize)> {
+        self.map.get(raw_line.checked_sub(1)?).copied()
+    }
+}
+
+const MARK_OPEN: char = '\u{1}';
+const MARK_CLOSE: char = '\u{2}';
+
+/// 文・項目の頭に付ける位置の印 (`translate` の最後で取り除いて行の表にする)。
+fn mark<T: Spanned>(t: &T) -> String {
+    let (l, c) = pos(t);
+    format!("{MARK_OPEN}{l}:{c}{MARK_CLOSE}")
+}
+
+/// 印を取り除き、行ごとの `.ksnr` 位置の表を作る。
+fn strip_marks(raw: &str) -> (String, Vec<(usize, usize)>) {
+    let (mut out, mut map, mut cur) = (String::new(), vec![], (1, 1));
+    for line in raw.split_inclusive('\n') {
+        let mut rest = line;
+        let mut first = true;
+        while let Some(a) = rest.find(MARK_OPEN) {
+            let b = rest[a..].find(MARK_CLOSE).map_or(rest.len(), |b| a + b);
+            if first {
+                if let Some((l, c)) = rest[a + 1..b].split_once(':') {
+                    cur = (l.parse().unwrap_or(cur.0), c.parse().unwrap_or(cur.1));
+                }
+                first = false;
+            }
+            out.push_str(&rest[..a]);
+            rest = &rest[(b + 1).min(rest.len())..];
+        }
+        out.push_str(rest);
+        map.push(cur);
+    }
+    (out, map)
 }
 
 /// `src` (`.ksnr` の文面) を、モジュール `module` (例 `demo`・`demo.shape`) の生の正規形へ写す。
@@ -49,14 +91,15 @@ pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     cx.collect_names(&file.items);
     let out = cx.file(&file);
     if cx.diags.is_empty() {
-        Ok(Translation { raw: out, bounds: cx.bounds })
+        let (raw, map) = strip_marks(&out);
+        Ok(Translation { raw, bounds: cx.bounds, map })
     } else {
         Err(cx.diags)
     }
 }
 
 /// 隠しの入口 `ksn ksnr-translate <file.ksnr> <module>`: 生の正規形を標準出力へ、診断は標準エラーへ (行:列 符号 文面)。
-/// 手順 2 以降 (ソースマップ・`ksn fmt` への組み込み) が入るまでの、試験と手作業の確認用。
+/// `--map` で生の正規形の行 → `.ksnr` の行:列 の表 (`map 生の行 行:列`) も標準エラーへ出す。`ksn fmt` への組み込みが入るまでの、試験と手作業の確認用。
 pub fn cmd(args: &[String]) -> i32 {
     let (Some(path), Some(module)) = (args.first(), args.get(1)) else {
         eprintln!("使い方: ksn ksnr-translate <file.ksnr> <module>");
@@ -72,6 +115,11 @@ pub fn cmd(args: &[String]) -> i32 {
     match translate(&src, module) {
         Ok(t) => {
             print!("{}", t.raw);
+            if args.iter().any(|a| a == "--map") {
+                for (i, (l, c)) in t.map.iter().enumerate() {
+                    eprintln!("map {} {}:{}", i + 1, l, c);
+                }
+            }
             for b in &t.bounds {
                 eprintln!("bound {} panics={:?} uses={:?}", b.fqn, b.panics, b.uses);
             }
@@ -214,15 +262,15 @@ impl Cx {
                     let s = self.use_item(u);
                     imports.extend(s);
                 }
-                Item::Const(_) | Item::Static(_) => consts.push(self.const_item(it)),
-                Item::Struct(s) => types.push(self.struct_item(s)),
-                Item::Enum(e) => types.push(self.enum_item(e)),
-                Item::Trait(t) => types.push(self.trait_item(t)),
+                Item::Const(_) | Item::Static(_) => consts.push(mark(it) + &self.const_item(it)),
+                Item::Struct(s) => types.push(mark(s) + &self.struct_item(s)),
+                Item::Enum(e) => types.push(mark(e) + &self.enum_item(e)),
+                Item::Trait(t) => types.push(mark(t) + &self.trait_item(t)),
                 Item::Fn(func) => {
                     if func.attrs.iter().any(|a| a.path().is_ident("test")) {
-                        tests.push(self.test_fn(func));
+                        tests.push(mark(func) + &self.test_fn(func));
                     } else {
-                        fns.push(self.fn_item(func, None, None));
+                        fns.push(mark(func) + &self.fn_item(func, None, None));
                     }
                 }
                 Item::Impl(i) => {
@@ -236,9 +284,9 @@ impl Cx {
                         if let Some((_, items)) = &m.content {
                             for ti in items {
                                 match ti {
-                                    Item::Fn(func) if func.attrs.iter().any(|a| a.path().is_ident("test")) => tests.push(self.test_fn(func)),
+                                    Item::Fn(func) if func.attrs.iter().any(|a| a.path().is_ident("test")) => tests.push(mark(func) + &self.test_fn(func)),
                                     // 試験の補助 fn は ordinary な fn として写す (cfg(test) の区別は Kasane に無い)。
-                                    Item::Fn(func) => fns.push(self.fn_item(func, None, None)),
+                                    Item::Fn(func) => fns.push(mark(func) + &self.fn_item(func, None, None)),
                                     Item::Use(u) if matches!(&u.tree, syn::UseTree::Path(p) if p.ident == "super" && matches!(&*p.tree, syn::UseTree::Glob(_))) => {}
                                     other => {
                                         self.outside(other, "`mod tests` の中は `use super::*;`・fn だけ受ける");
@@ -499,12 +547,14 @@ impl Cx {
         for it in &i.items {
             match it {
                 syn::ImplItem::Fn(f) => {
-                    any = true;
                     let s = self.fn_item_parts(&f.sig, &f.attrs, &f.block, &f.vis, Some(&ty), tr.as_deref(), &i.generics);
                     match &tr {
-                        Some(t) => fns.push(format!("impl{} {} for {}\n{}", g_prefix(&g), t, ty, s)),
-                        None => fns.push(s),
+                        // impl 行は 1 つの impl につき 1 回だけ (繰り返すと E1114 の重複)。2 本目以降のメソッドは `impls` だけで足りる。
+                        Some(t) if !any => fns.push(format!("{}impl{} {} for {}\n{}", mark(f), g_prefix(&g), t, ty, s)),
+                        Some(_) => fns.push(mark(f) + &s),
+                        None => fns.push(mark(f) + &s),
                     }
+                    any = true;
                 }
                 other => {
                     self.outside(other, "関連型・関連定数");
@@ -513,7 +563,7 @@ impl Cx {
         }
         if !any {
             match &tr {
-                Some(t) => only.push(format!("impl{} {} for {}", g_prefix(&g), t, ty)),
+                Some(t) => only.push(format!("{}impl{} {} for {}", mark(i), g_prefix(&g), t, ty)),
                 None => {
                     self.outside(i, "メソッドの無い固有の impl");
                 }
@@ -854,6 +904,7 @@ impl Cx {
     fn block_lines(&mut self, stmts: &[Stmt], n: usize) -> String {
         let mut out = String::new();
         for s in stmts {
+            out.push_str(&mark(s));
             out.push_str(&self.stmt(s, n));
         }
         out
@@ -1230,7 +1281,7 @@ impl Cx {
                 p => vec![p],
             };
             for p in pats {
-                out.push_str(&format!("{}{} => {}\n", ind(n + 1), self.pat(p), body));
+                out.push_str(&format!("{}{}{} => {}\n", mark(arm), ind(n + 1), self.pat(p), body));
             }
         }
         out.push_str(&format!("{}}}", ind(n)));

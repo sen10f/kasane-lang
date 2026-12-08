@@ -184,3 +184,26 @@ fn cfg_and_test_attrs_are_not_silently_dropped() {
     assert!(r.contains("fn t.helper() -> u32 1 end t.helper"), "{}", r);
     assert!(r.contains("core.check.eq(t.helper(), 1u32)"), "{}", r);
 }
+
+#[test]
+fn source_map_points_at_ksnr_lines() {
+    // 行 1 空・2 fn・3 let・4 if・5 本体・6 閉じ・7 戻り・10 impl・11 メソッド・12 メソッド。
+    let src = "\npub fn f(n: u32) -> u32 {\n    let mut a = 0;\n    if n < 2 {\n        a += 1;\n    }\n    a\n}\n\nimpl Tr for T {\n    fn m(&self) -> u32 { 1 }\n    fn k(&self) -> u32 { 2 }\n}\n";
+    let t = translate(src, "m").unwrap();
+    let find = |needle: &str| t.raw.lines().position(|l| l.contains(needle)).unwrap() + 1;
+    assert_eq!(t.map.len(), t.raw.lines().count());
+    assert_eq!(t.ksnr_pos(find("fn m.f")), Some((2, 1)));
+    assert_eq!(t.ksnr_pos(find("let mut a")).map(|p| p.0), Some(3));
+    assert_eq!(t.ksnr_pos(find("if n < 2")).map(|p| p.0), Some(4));
+    assert_eq!(t.ksnr_pos(find("a = a + 1")).map(|p| p.0), Some(5));
+    assert_eq!(t.ksnr_pos(find("fn T.k")).map(|p| p.0), Some(12));
+    // 印は出力に残らない。
+    assert!(!t.raw.contains('\u{1}') && !t.raw.contains('\u{2}'));
+}
+
+#[test]
+fn multi_method_trait_impl_has_one_impl_line() {
+    let r = ok("impl Tr for T { fn a(&self) -> u32 { 1 } fn b(&self) -> u32 { 2 } }", "m");
+    assert_eq!(r.matches("impl Tr for T").count(), 1, "{}", r);
+    assert_eq!(r.matches("impls Tr").count(), 2, "{}", r);
+}
