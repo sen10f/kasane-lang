@@ -5638,9 +5638,17 @@ impl<'a> TypeCk<'a> {
             _ => None,
         };
         if let Some(k) = task_arg {
-            if let Some(Ty::Closure { id: Some(node), .. }) = argt.get(k).map(|a| self.resolve(a)) {
-                self.spawn_closures.push((node.clone(), line));
-                self.task_roots.push((self.cur, node));
+            match argt.get(k).map(|a| self.resolve(a)) {
+                Some(Ty::Closure { id: Some(node), .. }) => {
+                    self.spawn_closures.push((node.clone(), line));
+                    self.task_roots.push((self.cur, node));
+                }
+                // 関数値 (`std.task.spawn(t.work)`。E2073 が閉包の代わりに書かせる形) は取り込みが無く、関数そのものが枠の `Send` (E2074) の根になる。
+                // shortcut: 関数値の型は節の id を持たないので、効果の名前 (`` `t.work` ``) から関数を求める。型に関数の名前を持たせたら置き換える。
+                Some(Ty::Closure { id: None, eff: Eff(Some(EffInfo { decl: false, name, .. })), .. }) if name.len() > 2 && name.starts_with('`') && name.ends_with('`') => {
+                    self.task_roots.push((self.cur, name[1..name.len() - 1].to_string()));
+                }
+                _ => {}
             }
         }
         self.add_edge(d.name.clone());
