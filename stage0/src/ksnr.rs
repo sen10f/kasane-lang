@@ -85,9 +85,15 @@ fn strip_marks(raw: &str) -> (String, Vec<(usize, usize)>) {
 pub fn translate(src: &str, module: &str) -> Result<Translation, Vec<Diag>> {
     let file = syn::parse_file(src).map_err(|e| {
         let s = e.span().start();
+        if let Some((line, col)) = ksn_form(src) {
+            return vec![Diag { code: "E0071", line, col, msg: "これは `.ksn` の形である。`.ksnr` は Rust の形で書く".into(), fix: Some("`end 名前`・`uses [..]`・FQN の `fn a.b(`・`import` を使わず、Rust の `fn f() { .. }`・`use ..;` で書く".into()) }];
+        }
         vec![Diag { code: "E0070", line: s.line, col: s.column + 1, msg: format!("Rust として読めない: {}", e), fix: None }]
     })?;
     let mut cx = Cx::new(module);
+    if let Ok(ts) = src.parse::<proc_macro2::TokenStream>() {
+        cx.ident_tokens(ts);
+    }
     cx.collect_names(&file.items);
     let out = cx.file(&file);
     if cx.diags.is_empty() {
@@ -174,6 +180,27 @@ struct Cx {
     bounds: Vec<Bound>,
 }
 
+/// `.ksn` の形 (`end 名前`・`uses [`・FQN の `fn a.b(`・`import`) の行を生テキストから探す。syn が読めなかったときだけ呼ぶ。
+fn ksn_form(src: &str) -> Option<(usize, usize)> {
+    for (i, l) in src.lines().enumerate() {
+        let t = l.trim_start();
+        let col = l.len() - t.len() + 1;
+        let w: Vec<&str> = t.split_whitespace().collect();
+        let fqn_fn = t.strip_prefix("fn ").map_or(false, |r| {
+            let name: String = r.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').collect();
+            name.contains('.') && r[name.len()..].starts_with(['(', '<'])
+        });
+        let ksn = fqn_fn
+            || (w.len() >= 2 && w[0] == "end" && w[1].chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.'))
+            || (w.len() >= 2 && w[0] == "import" && !t.ends_with(';'))
+            || t.contains(" uses [");
+        if ksn {
+            return Some((i + 1, col));
+        }
+    }
+    None
+}
+
 fn ind(n: usize) -> String {
     "    ".repeat(n)
 }
@@ -196,6 +223,22 @@ impl Cx {
 
     fn outside<T: Spanned>(&mut self, at: &T, what: &str) -> String {
         self.diag("E0070", at, &format!("Kasane の部分集合の外の Rust の形: {}", what), None)
+    }
+
+    /// `r#` つきの名前と非 ASCII の識別子 (見た目の似た文字を含む) は `.ksnr` の行で拒む。
+    fn ident_tokens(&mut self, ts: proc_macro2::TokenStream) {
+        for t in ts {
+            match t {
+                proc_macro2::TokenTree::Group(g) => self.ident_tokens(g.stream()),
+                proc_macro2::TokenTree::Ident(i) => {
+                    let n = i.to_string();
+                    if n.starts_with("r#") || !n.is_ascii() {
+                        self.diag("E0070", &i, &format!("名前 `{}` は書けない (`r#` つき・非 ASCII の識別子は Kasane の字句に無い)", n), Some("別の名前 (ASCII) にする"));
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn fqn(&self, name: &str) -> String {
@@ -224,6 +267,10 @@ impl Cx {
                 _ => None,
             };
             if let Some(n) = n {
+                // モジュール・関数・型の段は RESERVED_NAMES (パッケージ名と FQN の段) に掛かる。
+                if crate::project::RESERVED_NAMES.contains(&n.as_str()) {
+                    self.diag("E0070", it, &format!("名前 `{}` は Kasane の予約名で `.ksn` に書けない", n), Some("別の名前にする"));
+                }
                 self.names.insert(n);
             }
         }
@@ -390,7 +437,10 @@ impl Cx {
         }
     }
 
-    fn vis(&self, v: &syn::Visibility) -> bool {
+    fn vis(&mut self, v: &syn::Visibility) -> bool {
+        if let syn::Visibility::Restricted(_) = v {
+            self.diag("E0070", v, "`pub(crate)`・`pub(super)`・`pub(in ..)` は Kasane に対応が無い", Some("`pub` にするか、書かない"));
+        }
         matches!(v, syn::Visibility::Public(_))
     }
 
@@ -401,6 +451,11 @@ impl Cx {
             _ => unreachable!(),
         };
         let doc = self.doc(attrs, 0, false);
+        if let Item::Static(st) = it {
+            if !matches!(st.mutability, syn::StaticMutability::None) {
+                self.diag("E0070", st, "`static mut` は Kasane に対応が無い", Some("`static` にして、可変な状態は値として持ち回る"));
+            }
+        }
         for a in attrs.iter().filter(|a| !a.path().is_ident("doc")) {
             let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
             self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
@@ -714,6 +769,7 @@ impl Cx {
                             if i.mutability.is_some() {
                                 self.diag("E0073", i, "引数の `mut` は本体の先頭での束縛し直しに写す (推論の段で対応)", Some("本体の先頭で `let mut x = x;` と書く"));
                             }
+                            self.reserved(i, &i.ident.to_string());
                             i.ident.to_string()
                         }
                         other => self.outside(other, "引数のパターン"),
@@ -911,11 +967,19 @@ impl Cx {
     }
 
     fn declare<T: Spanned>(&mut self, at: &T, name: &str, ty: Option<String>) {
+        self.reserved(at, name);
         if self.scopes.iter().flatten().any(|(n, _)| n == name) && !name.starts_with('_') {
             self.diag("E0070", at, &format!("同じ名前 `{}` の `let` の重ね (シャドーイング) は書けない", name), Some("別の名前にする"));
         }
         if let Some(s) = self.scopes.last_mut() {
             s.push((name.to_string(), ty));
+        }
+    }
+
+    /// 局所の名前が Kasane の予約語 (lexer の KEYWORDS) と衝突するなら拒む。
+    fn reserved<T: Spanned>(&mut self, at: &T, name: &str) {
+        if crate::lexer::KEYWORDS.contains(&name) {
+            self.diag("E0070", at, &format!("名前 `{}` は Kasane の予約語で `.ksn` に書けない", name), Some("別の名前にする"));
         }
     }
 
