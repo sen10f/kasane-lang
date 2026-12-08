@@ -19,7 +19,7 @@ use crate::parser::V;
 use super::thread_lower::{rt_call, HAS_PENDING, RUN_ONE};
 use super::{Lw, LR};
 
-const STATE: i128 = 176;
+const STATE: i128 = 184;
 /// チャネルごとのロックと待ち (ネイティブ。`kir_llvm.rs` の `ksn.chan.rt.*`)。状態の `+48` に `pthread_mutex_t` (40 バイト)、`+88` に
 /// `pthread_cond_t` (48 バイト)、`+136` に待っている数、`+144` に起こしの札の数。実行器 (協調実行) では何もしない (`wait` は保留のスレッドを 1 本走らせる)。
 const CINIT: &str = "ksn.chan.rt.init";
@@ -48,6 +48,8 @@ const LIMIT: u32 = 152;
 const SWAIT: u32 = 160;
 /// 協調実行だけ: いま `recv` で止まっている枠の数 (満杯の `send` が容量を超えて続ける根拠)。
 const RWAITC: u32 = 168;
+/// ネイティブの待ちの登録の通し番号 (`kir_llvm.rs` の `ksn.chan.rt.wait`・`waitsend`。ロックの下)。
+const ENQ: u32 = 176;
 
 fn us(lw: &mut Lw, n: i128) -> VId {
     lw.emit(Ty::Usize, Op::Const(n))
@@ -296,7 +298,7 @@ fn channel(lw: &mut Lw, e: &V, args: &[V], line: usize) -> LR<Option<VId>> {
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: st, off: BUF, v: null });
     let z = us(lw, 0);
     put(lw, st, LIMIT, limit);
-    for off in [HEAD, LEN, CAPF, SWAIT, RWAITC] {
+    for off in [HEAD, LEN, CAPF, SWAIT, RWAITC, ENQ] {
         put(lw, st, off, z);
     }
     let one = us(lw, 1);

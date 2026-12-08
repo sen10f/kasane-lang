@@ -1186,6 +1186,34 @@ fn threads_native_channel_stress_16_producers_keep_exact_sum_and_per_producer_or
     }
 }
 
+/// CPU を 2 個に絞ると、満杯の送り手が受け手の待ちの切符を横取りし (時間切れで先に起きる)、受け手が起こされたのに眠り直して
+/// 「全員待ち」と数えられ、偽の deadlock の panic で落ちていた。待ちごとの通し番号で自分の切符かを見る直しの回帰 (20 回で 0 回)。
+#[test]
+fn threads_native_channel_stress_two_cpus_never_reports_a_false_deadlock() {
+    if cfg!(not(target_os = "linux")) {
+        return;
+    }
+    let pin = |c: &mut Command| {
+        c.args(["-c", "0,1"]);
+    };
+    let mut probe = Command::new("taskset");
+    pin(&mut probe);
+    if !probe.arg("true").output().map(|o| o.status.success()).unwrap_or(false) {
+        eprintln!("skip: taskset が無いか CPU 0,1 に絞れない");
+        return;
+    }
+    let t = threads_pkg("channel_stress", "stress2cpu");
+    let p = threads_build(&t, true);
+    for i in 0..20 {
+        let mut c = Command::new("taskset");
+        pin(&mut c);
+        c.arg(&p);
+        let r = output_within(c, 300);
+        assert_eq!(r.status.code(), Some(0), "run {}: {}", i, text(&r.stderr));
+        assert_eq!(text(&r.stdout), "channel stress ok\n");
+    }
+}
+
 /// `KSN_TEST_SPAWN_FAIL` (試験用の旗。木走査だけ): `spawn` の失敗はクロージャを `SpawnError` で返し、`Err` の腕がそれを走らせて取り込んだ線形値を消費する。
 /// KIR の実行系 (VM・ネイティブ) の `spawn` は失敗しない (表が満杯なら panic) ので、旗は木走査だけが見る。
 #[test]
