@@ -7,15 +7,21 @@
 写し直した生の正規形には uses・panics・接尾辞が無いので、全リポジトリの作業用の複製の上で `ksn fix` と `ksn fmt`
 (推論の段の代わり) を当ててから、元の .ksn とバイトで比べる。リポジトリの作業木は変えない。
 
-段階 (各ファイルは最初に落ちた段で数える):
+分母は「検査器が受け入れる不動点の .ksn」(利用者の決定 2026-12-08。trust-overhaul.md 段 3): 元の .ksn に fix・fmt を当てても変わらず、
+かつ fix・fmt の後の `ksn check` がそのファイルに E の診断を出さないもの。それ以外 (わざと壊した入力・寿命つきの型宣言 E3060 など
+検査器が拒むもの、fix・fmt の不動点でないもの) は `excluded` (対象外) に数え、分母に入れない。標準ライブラリの単体ファイルは
+fix・fmt を当てられないので `skipped` (これも分母に入れない)。
+
+段階 (各ファイルは最初に落ちた段で数える。excluded・skipped はこの段階の前に分ける):
+  excluded    対象外 (検査器が拒む入力・不動点でない入力)
   reverse     逆変換が .ksnr を出せない
   translate   .ksnr が ksnr::translate を通らない (診断の符号ごと)
   mismatch    写し直して fix・fmt をかけた結果が元とバイト一致しない (推論の差・構造の差などに分類)
   match       バイト一致
-  skipped     fix・fmt を当てられない (標準ライブラリの単体ファイルなど。translate までは通った)
+  skipped     fix・fmt を当てられない (標準ライブラリの単体ファイル。分母に入れない)
 
 使い方: python3 tests/ksnr_roundtrip.py [--ksn BIN] [--jobs N] [--only 部分文字列] [--report FILE] [--strict]
-  --strict: 一致率が 100% でなければ終了コード 1 (run_tests.py に入れるのは 100% になってから)
+  --strict: 一致率 (分母は対象外を除いたもの) が 100% 未満なら終了コード 1 (run_tests.py に入れるのは 100% になってから)
 """
 import argparse, collections, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
 
@@ -30,6 +36,23 @@ def sh(cmd, cwd=None, timeout=300):
         return p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired:
         return 124, '', 'timeout'
+
+
+ERR_RE = re.compile(r'^(\S+?):\d+:\d+: (E\d{4}):', re.M)
+
+
+def err_files(ksn, cwd):
+    """`ksn check` を cwd (パッケージ直下) で回し、E の診断が出たファイル (cwd からの相対) の集合を返す。"""
+    rc, out, err = sh([ksn, 'check'], cwd=cwd)
+    return set(m.group(1) for m in ERR_RE.finditer(out + err))
+
+
+HDR_RE = re.compile(r'^fn (\S+?)[(\[].* uses \[([^\]]*)\] panics (\S+)', re.M)
+
+
+def hdr_eff(text):
+    """見出しの fn の FQN → (uses, panics)。"""
+    return {m.group(1): (m.group(2), m.group(3)) for m in HDR_RE.finditer(text)}
 
 
 def tracked():
@@ -106,10 +129,12 @@ def main():
         t = open(os.path.join(ROOT, f), encoding='utf-8').read()
         roots.update(KSN_RE.findall(t))
         roots.update(IMP_RE.findall(t))
+    pkg_name = {}
     for tm in tomls:
         m = re.search(r'^name\s*=\s*"([^"]+)"', open(os.path.join(ROOT, tm)).read(), re.M)
         if m:
             roots.add(m.group(1).replace('-', '_'))
+            pkg_name[os.path.dirname(tm)] = m.group(1).replace('-', '_')
     roots_arg = ','.join(sorted(roots))
     sel = [f for f in ksns if a.only in f]
 
@@ -120,8 +145,8 @@ def main():
     stages = {}
     kdir = os.path.join(scratch, 'ksnr')
 
-    def stage1(rel):
-        """逆変換と写し (.ksnr → 生の正規形)。戻り (module, raw, notes, fail)。"""
+    def stage1(rel, effects=''):
+        """逆変換と写し (.ksnr → 生の正規形)。戻り (module, raw, notes, fail)。effects は推論で戻らない関数 (FQN のコンマ区切り)。"""
         src = os.path.join(ROOT, rel)
         pkg = pkg_of(rel, tomls)
         module = None
@@ -130,8 +155,11 @@ def main():
             module = sub[:-4].replace('/', '.')
         elif pkg == '' and rel.startswith('src/'):
             module = rel[4:-4].replace('/', '.')
+        elif pkg is not None and pkg in pkg_name and rel.startswith((pkg + '/' if pkg else '') + 'tests/'):
+            # パッケージの tests/ の module は <パッケージ名>.tests.<パス>。
+            module = pkg_name[pkg] + '.' + rel[len(pkg) + 1 if pkg else 0:-4].replace('/', '.')
         marg = module or '-'
-        rc, out, err = sh([ksn, 'ksnr-reverse', src, marg, '--roots', roots_arg])
+        rc, out, err = sh([ksn, 'ksnr-reverse', src, marg, '--roots', roots_arg] + (['--effects', effects] if effects else []))
         m = re.search(r'^module (\S+)', err, re.M)
         module = m.group(1) if m else module
         notes = re.findall(r'^note (\S+)', err, re.M)
@@ -141,7 +169,7 @@ def main():
         kp = os.path.join(kdir, rel + 'r')
         os.makedirs(os.path.dirname(kp), exist_ok=True)
         open(kp, 'w', encoding='utf-8').write(out)
-        rc, raw, err = sh([ksn, 'ksnr-translate', kp, module])
+        rc, raw, err = sh([ksn, 'ksnr-translate', kp, module, '--apply-bounds'])
         if rc != 0:
             m = re.search(r': (E\d{4}) (.{0,70})', err)
             return module, None, notes, ('translate', (m.group(1) + ' ' + m.group(2)) if m else err.strip()[:80])
@@ -150,42 +178,23 @@ def main():
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         s1 = dict(zip(sel, ex.map(stage1, sel)))
 
-    # 単位ごとに fix・fmt。
-    pk_units = collections.defaultdict(list)
-    lone_units = []
+    # 単位の振り分け (逆変換が落ちた module 不明のファイルは仮の名前の単独ファイルとして対象外の判定だけ受ける)。
+    pk_all = collections.defaultdict(list)
+    lone_all = []
     for rel in sel:
         module, raw, notes, fail = s1[rel]
         results[rel] = {'notes': notes}
-        if fail:
-            results[rel].update(stage=fail[0], why=fail[1])
-            continue
         pkg = pkg_of(rel, tomls)
-        in_src = pkg is not None and rel.startswith((pkg + '/' if pkg else '') + 'src/')
-        if in_src and module and not module.split('.')[0] in ('core', 'alloc', 'std'):
-            pk_units[pkg].append((rel, raw))
+        in_src = pkg is not None and rel.startswith(((pkg + '/' if pkg else '') + 'src/', (pkg + '/' if pkg else '') + 'tests/'))
+        if module is None:
+            module = 'rtprobe'
+        if in_src and not module.split('.')[0] in ('core', 'alloc', 'std'):
+            pk_all[pkg].append(rel)
         else:
-            lone_units.append((rel, module, raw))
+            lone_all.append((rel, module))
 
     pristine = {}
-
-    def run_pkg(pkg, items):
-        cwd = os.path.join(work, pkg)
-        # 対照: 元の .ksn のまま fix・fmt を当てた結果 (元が不動点か)。当てた後で複製を元に戻す。
-        sh([ksn, 'fix'], cwd=cwd)
-        sh([ksn, 'fmt'], cwd=cwd)
-        for rel, _ in items:
-            pristine[rel] = open(os.path.join(work, rel), encoding='utf-8').read()
-        for f in files:
-            if (pkg == '' or f.startswith(pkg + '/')) and os.path.isfile(os.path.join(ROOT, f)) and os.path.getsize(os.path.join(ROOT, f)) <= 2_000_000:
-                shutil.copy2(os.path.join(ROOT, f), os.path.join(work, f))
-        for rel, raw in items:
-            open(os.path.join(work, rel), 'w', encoding='utf-8').write(raw)
-        sh([ksn, 'fix'], cwd=cwd)
-        sh([ksn, 'fmt'], cwd=cwd)
-        out = {}
-        for rel, _ in items:
-            out[rel] = open(os.path.join(work, rel), encoding='utf-8').read()
-        return out
+    rejected = {}
 
     def lone_dir(d, module, text):
         p = os.path.join(d, 'src', module.replace('.', '/') + '.ksn')
@@ -194,13 +203,76 @@ def main():
         open(p, 'w', encoding='utf-8').write(text)
         sh([ksn, 'fix'], cwd=d)
         sh([ksn, 'fmt'], cwd=d)
-        return open(p, encoding='utf-8').read()
+        return open(p, encoding='utf-8').read(), bool(err_files(ksn, d))
 
-    def run_lone(i, rel, module, raw):
+    def pass_a_lone(t):
+        i, (rel, module) = t
         if module.split('.')[0] in ('core', 'alloc', 'std'):
             return rel, None
-        pristine[rel] = lone_dir(os.path.join(scratch, 'lone0', str(i)), module, open(os.path.join(ROOT, rel), encoding='utf-8').read())
-        d = os.path.join(scratch, 'lone', str(i))
+        return rel, lone_dir(os.path.join(scratch, 'lone0', str(i)), module, open(os.path.join(ROOT, rel), encoding='utf-8').read())
+
+    def restore(pkg):
+        for f in files:
+            if (pkg == '' or f.startswith(pkg + '/')) and os.path.isfile(os.path.join(ROOT, f)) and os.path.getsize(os.path.join(ROOT, f)) <= 2_000_000:
+                shutil.copy2(os.path.join(ROOT, f), os.path.join(work, f))
+
+    # A: 元の .ksn に fix・fmt・check を当てて、不動点か・検査器が受け入れるかを全ファイルで決める。実パッケージは依存先が同じ複製を読むので直列。
+    for pkg, rels in pk_all.items():
+        cwd = os.path.join(work, pkg)
+        sh([ksn, 'fix'], cwd=cwd)
+        sh([ksn, 'fmt'], cwd=cwd)
+        bad = err_files(ksn, cwd)
+        for rel in rels:
+            pristine[rel] = open(os.path.join(work, rel), encoding='utf-8').read()
+            rejected[rel] = os.path.relpath(os.path.join(work, rel), cwd) in bad
+        restore(pkg)
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for rel, g in ex.map(pass_a_lone, enumerate(lone_all)):
+            if g is not None:
+                pristine[rel], rejected[rel] = g
+
+    # 分母に入るのは「不動点で検査器が受け入れる」ファイルだけ。
+    pk_units = collections.defaultdict(list)
+    lone_units = []
+    for rel in sel:
+        module, raw, notes, fail = s1[rel]
+        r = results[rel]
+        if rel not in pristine:
+            if fail:
+                r.update(stage='reverse' if fail[0] == 'reverse' else 'translate', why=fail[1])
+            else:
+                r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない)')
+            continue
+        orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+        r['fixed_point'] = pristine[rel] == orig
+        if rejected[rel] or not r['fixed_point']:
+            r.update(stage='excluded', why=('検査器が拒む入力' if rejected[rel] else 'fix・fmt の不動点でない入力'))
+            if fail:
+                r['why'] += f' ({fail[0]}: {fail[1]})'
+            continue
+        if fail:
+            r.update(stage=fail[0], why=fail[1])
+            continue
+        pkg = pkg_of(rel, tomls)
+        if any(rel in v for v in [pk_all.get(pkg, [])]):
+            pk_units[pkg].append((rel, raw))
+        else:
+            lone_units.append((rel, module, raw))
+
+    def run_pkg(pkg, items):
+        cwd = os.path.join(work, pkg)
+        for rel, raw in items:
+            open(os.path.join(work, rel), 'w', encoding='utf-8').write(raw)
+        sh([ksn, 'fix'], cwd=cwd)
+        sh([ksn, 'fmt'], cwd=cwd)
+        out = {}
+        for rel, _ in items:
+            out[rel] = open(os.path.join(work, rel), encoding='utf-8').read()
+        restore(pkg)
+        return out
+
+    def run_lone(i, rel, module, raw, tag='lone'):
+        d = os.path.join(scratch, tag, str(i))
         p = os.path.join(d, 'src', module.replace('.', '/') + '.ksn')
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(os.path.join(d, 'kasane.toml'), 'w').write(f'[package]\nname = "{module.split(".")[0]}"\nversion = "0.1.0"\nedition = 1\n\n[dependencies]\n')
@@ -210,7 +282,6 @@ def main():
         return rel, open(p, encoding='utf-8').read()
 
     got = {}
-    # 実パッケージは依存先が同じ複製を読むので直列、単独のファイルは並列。
     for pkg, items in pk_units.items():
         got.update(run_pkg(pkg, items))
     with cf.ThreadPoolExecutor(a.jobs) as ex:
@@ -220,30 +291,66 @@ def main():
         r = results[rel]
         if 'stage' in r:
             continue
-        g = got.get(rel)
-        if g is None:
-            r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない)')
-            continue
+        g = got[rel]
         orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
-        p0 = pristine.get(rel)
-        r['fixed_point'] = (p0 == orig)
         if g == orig:
             r.update(stage='match', why='')
-        elif p0 is not None and p0 != orig and g == p0:
-            r.update(stage='nonfixed', why='元の .ksn が fix・fmt の不動点でない (写しの差ではない。元を fmt した形とは一致)', diff=first_diff(orig, g))
         else:
             r.update(stage='mismatch', why=classify(orig, g), diff=first_diff(orig, g))
+            r['got'] = g
 
-    n = len(sel)
+    # 2 周目: 見出しの uses・panics だけが違う関数は、推論で戻らない所 (設計 9.1 の表の uncertain・決定 4) なので、
+    # その関数の宣言を `#[uses(..)]`・`#[panics(..)]` に残して逆変換し直し、もう一度写して確かめる (直せたものは effects_kept に数える)。
+    retry = {}
+    for rel in sel:
+        r = results[rel]
+        if r['stage'] != 'mismatch':
+            continue
+        orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+        a_eff, b_eff = hdr_eff(orig), hdr_eff(r['got'])
+        diffs = sorted(k for k in a_eff if k in b_eff and a_eff[k] != b_eff[k])
+        if diffs:
+            retry[rel] = diffs
+    s2 = {}
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for rel, res in zip(retry, ex.map(lambda rel: stage1(rel, ','.join(retry[rel])), retry)):
+            s2[rel] = res
+    pk2 = collections.defaultdict(list)
+    lone2 = []
+    for rel, (module, raw, notes, fail) in s2.items():
+        if fail:
+            continue
+        pkg = pkg_of(rel, tomls)
+        if rel in pk_all.get(pkg, []):
+            pk2[pkg].append((rel, raw))
+        else:
+            lone2.append((rel, module, raw))
+    got2 = {}
+    for pkg, items in pk2.items():
+        got2.update(run_pkg(pkg, items))
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for rel, g in ex.map(lambda t: run_lone(t[0], *t[1], tag='lone2'), enumerate(lone2)):
+            got2[rel] = g
+    for rel, g in got2.items():
+        r = results[rel]
+        orig = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+        if g == orig:
+            r.update(stage='match', why='', effects_kept=len(retry[rel]))
+        else:
+            r.update(why=classify(orig, g), diff=first_diff(orig, g))
+    for r in results.values():
+        r.pop('got', None)
+
+    n_all = len(sel)
     cnt = collections.Counter(r['stage'] for r in results.values())
-    print(f'往復 (.ksn → .ksnr → .ksn): 対象 {n} 本')
-    for k in ('match', 'nonfixed', 'mismatch', 'translate', 'reverse', 'skipped'):
+    n = n_all - cnt['excluded'] - cnt['skipped']  # 分母: 検査器が受け入れる不動点の .ksn
+    print(f'往復 (.ksn → .ksnr → .ksn): 全 {n_all} 本のうち対象外 {cnt["excluded"]} 本 (検査器が拒む・不動点でない)・標準ライブラリの単体 {cnt["skipped"]} 本を除く {n} 本が分母')
+    for k in ('match', 'mismatch', 'translate', 'reverse'):
         print(f'  {k:9} {cnt[k]:5} ({100.0 * cnt[k] / max(n, 1):.1f}%)')
-    fp = [r for r in results.values() if r.get('fixed_point')]
-    if fp:
-        print(f'元が fix・fmt の不動点のファイル {len(fp)} 本のうちバイト一致 {sum(1 for r in fp if r["stage"] == "match")} 本 ({100.0 * sum(1 for r in fp if r["stage"] == "match") / len(fp):.1f}%)')
-    print(f'バイト一致率 {100.0 * cnt["match"] / max(n, 1):.1f}%  (translate まで通った {100.0 * (cnt["match"] + cnt["mismatch"] + cnt["skipped"] + cnt["nonfixed"]) / max(n, 1):.1f}%)')
-    for st in ('reverse', 'translate', 'mismatch', 'nonfixed', 'skipped'):
+    kept = [r for r in results.values() if r.get('effects_kept')]
+    print(f'  (一致のうち、推論で戻らず `#[uses]`・`#[panics]` を残した関数を持つ {len(kept)} 本 / 残した関数 {sum(r["effects_kept"] for r in kept)} 個。残さない一致 {cnt["match"] - len(kept)} 本 = {100.0 * (cnt["match"] - len(kept)) / max(n, 1):.1f}%)')
+    print(f'バイト一致率 {100.0 * cnt["match"] / max(n, 1):.1f}%  (translate まで通った {100.0 * (cnt["match"] + cnt["mismatch"]) / max(n, 1):.1f}%)')
+    for st in ('reverse', 'translate', 'mismatch', 'excluded', 'skipped'):
         c = collections.Counter(r['why'] for r in results.values() if r['stage'] == st)
         if not c:
             continue
