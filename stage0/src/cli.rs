@@ -6312,8 +6312,11 @@ fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Opt
 }
 
 /// Linux のネイティブか (G14 の強制を掛ける対象。他は強制しない)。
+/// sanitizer のビルド (`KSN_CLANG_ARGS` の `-fsanitize*`) も外す: LeakSanitizer が /proc/<pid>/task と ptrace を要り
+/// 強制の下では必ず落ちる。`KSN_CLANG_ARGS` は `--untrusted-toolchain` が要り成果物は信頼しない印が付くので保証は弱まらない。
 fn confine_target(tgt: Option<crate::kir_llvm::Target>) -> bool {
-    tgt.map_or(cfg!(target_os = "linux"), |t| t.triple.contains("linux")) && !crate::kir_llvm::is_wasm(tgt)
+    let sanitized = crate::toolchain::tool_env("KSN_CLANG_ARGS").is_some_and(|a| a.split_whitespace().any(|x| x.starts_with("-fsanitize")));
+    tgt.map_or(cfg!(target_os = "linux"), |t| t.triple.contains("linux")) && !crate::kir_llvm::is_wasm(tgt) && !sanitized
 }
 
 /// R6・R7: G14 の表。`with_tests` は `ksn test` のネイティブ (試験の uses も含める)。
