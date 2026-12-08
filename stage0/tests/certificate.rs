@@ -307,3 +307,20 @@ fn const_cut_off_in_the_kir_executor_stops_only_the_trusted_build() {
     assert!(!err.contains("E4024") && !err.contains("E0020"), "{}", err);
     assert!(cert(&t.0).is_none(), "止めたビルドは古い証明書を残さない");
 }
+
+/// D5 の uncertain (効果の決まらない呼び出し E4035) を根に持つ入力 (`clone` の受け手が組み込みの `Option` / `&String`。ネイティブに下ろせる) の
+/// 信頼のビルドは止まらず、証明書の G7 の欄にその数 (1 以上) が載る。0 のままなら数え方 (cli.rs の ROOT_UNCERTAIN) が壊れている。
+#[test]
+fn g7_counts_root_functions_with_an_undetermined_call() {
+    let src = "type t.P derive [Clone, Copy]\n    x: u32\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(\"hello clone\"))\n    let mut owned: Option<std.string.String> = None\n    let f = fn(sl: &mut Option<std.string.String>) -> () capture [&s] {\n        *sl = Some(s.clone())\n    }\n    f(&mut owned)\n    if let Some(c) = owned {\n        std.io.print_line(c.as_str())?\n    }\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("cert_uncertain", src);
+    let chk = text(&run(&["check"], &t.0).stdout);
+    assert!(chk.contains("E4035"), "前提: この入力は E4035 を持つ: {}", chk);
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let v = parsed(&cert(&t.0).expect("uncertain は証明書を止めない"));
+    let g7 = facts(&v, "G7");
+    let f = g7.iter().find(|f| f.contains("D5 の uncertain")).unwrap_or_else(|| panic!("{:?}", g7));
+    let n: usize = f.split("根の関数: ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{}", f));
+    assert!(n >= 1, "{}", f);
+}
