@@ -1924,6 +1924,38 @@ pub fn panic_points(f: &Func) -> usize {
     f.blocks.iter().flat_map(|b| &b.insts).filter(|i| matches!(i.op, Op::Panic { .. } | Op::IndexCheck { .. } | Op::Abort | Op::Arith { mode: Mode::Trap, .. })).count()
 }
 
+/// ヘッダの値 (リンク名・鍵。`t.id<fn() -> ()>` のように空白を含みうる) を 1 語にする: 空白・制御文字・`%` は UTF-8 のバイトごとに `%XX` へ。
+fn escape_word(l: &str) -> String {
+    let mut o = String::new();
+    for c in l.chars() {
+        if c.is_whitespace() || c.is_control() || c == '%' {
+            let mut b = [0u8; 4];
+            for x in c.encode_utf8(&mut b).bytes() {
+                o.push_str(&format!("%{:02X}", x));
+            }
+        } else {
+            o.push(c);
+        }
+    }
+    o
+}
+
+fn unescape_word(v: &str) -> Option<String> {
+    let b = v.as_bytes();
+    let mut o = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            o.push(u8::from_str_radix(v.get(i + 1..i + 3)?, 16).ok()?);
+            i += 3;
+        } else {
+            o.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(o).ok()
+}
+
 /// 1 関数を `kir 1` の本文として出す (版の行は付けない)。
 pub fn print_func(f: &Func) -> String {
     let mut s = String::new();
@@ -1932,12 +1964,16 @@ pub fn print_func(f: &Func) -> String {
     s.push_str(&format!(
         "fn {} key={} uses=[{}] panics={} stack={} ret={}\n",
         f.fqn,
-        f.key,
+        escape_word(&f.key),
         uses,
         if f.may_panic { "may" } else { "never" },
         stack,
         fmt_ty(f.ret)
     ));
+    // extern のリンク名 (`lib:symbol`)。読み戻しで落とすと extern が本体のない通常の関数になり、翻訳が C の関数を呼べない。
+    if let Some(l) = &f.link {
+        s.insert_str(s.len() - 1, &format!(" link={}", escape_word(l)));
+    }
     if let Some(o) = match f.origin {
         Origin::User => None,
         Origin::Stdlib => Some("stdlib"),
@@ -2748,10 +2784,11 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         let mut stack = None;
         let mut ret = None;
         let mut origin = Origin::User;
+        let mut link = None;
         for t in toks {
             let (k, v) = t.split_once('=').ok_or_else(|| perr(n, format!("ヘッダの {} が key=value でない", t)))?;
             match k {
-                "key" => key = Some(v.to_string()),
+                "key" => key = Some(unescape_word(v).ok_or_else(|| perr(n, format!("key の値 {} が不正", v)))?),
                 "uses" => {
                     let inner = v.strip_prefix('[').and_then(|x| x.strip_suffix(']')).ok_or_else(|| perr(n, "uses が [..] でない"))?;
                     uses = Some(if inner.is_empty() { vec![] } else { inner.split(',').map(|x| x.to_string()).collect() });
@@ -2771,6 +2808,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
                     })
                 }
                 "ret" => ret = Some(parse_ty(v, n)?),
+                "link" => link = Some(unescape_word(v).filter(|l| !l.is_empty()).ok_or_else(|| perr(n, format!("link の値 {} が不正", v)))?),
                 // `user` は省く形だけが正 (書き方は 1 通り)。
                 "origin" => {
                     origin = match v {
@@ -2844,7 +2882,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             may_panic: f_may,
             stack: f_stack,
             ret: f_ret,
-            link: None,
+            link,
             origin,
             blocks,
         });
@@ -4327,6 +4365,26 @@ end t.p
         assert!(parse_module(&user).is_err());
         m.funcs[0].origin = Origin::User;
         assert!(!print_module(&m).contains("origin="));
+    }
+
+    /// extern のリンク名 (`lib:symbol`) は印字・読み戻しで保たれる (空白・`%` を含んでも)。落ちると信頼のビルドの翻訳が C の関数を呼べない。
+    #[test]
+    fn extern_link_prints_and_reads_back() {
+        for l in ["m:fabs", "sqrt", "libc.so.6:a b%c"] {
+            let mut m = sample();
+            m.funcs[0].link = Some(l.to_string());
+            m.funcs[0].origin = Origin::Rt;
+            // 鍵は単相の型引数に空白を含みうる (`t.id<fn() -> ()>`)。
+            m.funcs[0].key = "t.id<fn() -> ()>".into();
+            let text = print_module(&m);
+            let back = parse_module(&text).expect("parse");
+            assert_eq!(back.funcs[0].key, m.funcs[0].key, "{}", text);
+            assert_eq!(back.funcs[0].link.as_deref(), Some(l), "{}", text);
+            assert_eq!(back.funcs[0].origin, Origin::Rt);
+            assert_eq!(print_module(&back), text);
+        }
+        assert!(!print_module(&sample()).contains("link="));
+        assert!(parse_module(&print_module(&sample()).replacen(" ret=", " link=%zz ret=", 1)).is_err());
     }
 
     /// F3d の試験の部品: 本体が `body` の命令と `ret %9` の関数の文面 (`%9` は unit の定数)。
