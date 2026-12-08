@@ -6,7 +6,7 @@
 
 ## 1. What is Kasane?
 
-Kasane is "a contract-oriented systems language in which an LLM writes and a machine verifies" (Implementation plan 1.1). A human reads only three things: function headers (the `uses` / `panics` contracts), `test` definitions, and the public API. For bodies, the checker guarantees types, borrows and effects. The toolchain is a single binary `ksn` written in Rust, and it runs on a Linux x86_64 host. Source extensions are `.ksn` (the canonical form, without comments) and `.ksnh` (with comments, the format humans write). A published package ships only `.ksn`; a dependency's `.ksnh` is neither read nor checked (the `.ksnh` of the root package is checked against its `.ksn` with E9050).
+Kasane is "a contract-oriented systems language in which an LLM writes and a machine verifies" (Implementation plan 1.1). A human reads only three things: function headers (the `uses` / `panics` contracts), `test` definitions, and the public API. For bodies, the checker guarantees types, borrows and effects. The toolchain is a single binary `ksn` written in Rust, and it runs on a Linux x86_64 host. Source extensions are `.ksn` (the canonical form, without comments) and `.ksnr` (with comments, the Rust-subset input language humans write; `tests/ksnr_roundtrip.py --strict` checks that translating it back gives a `.ksn` that matches byte for byte). A published package ships only `.ksn`. The older `.ksnh` (a `.ksn` with comment lines) is deprecated and, together with `ksn strip` and `ksn sync`, is removed in the next release (the repository's `.ksnh` files have been moved to `.ksnr`).
 
 ## 2. Requirements
 

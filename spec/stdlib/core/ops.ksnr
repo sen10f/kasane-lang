@@ -1,0 +1,28 @@
+pub trait Clone {
+    fn clone(&self) -> Self;
+}
+
+pub trait Copy: Clone {
+}
+
+pub trait Drop {
+    fn drop(&mut self);
+}
+
+pub trait Fn<Args, R, E: uses, P: panics>: FnMut<Args, R, E, P> {
+    #[uses(E)]
+    #[panics(P)]
+    fn call(&self, args: Args) -> R;
+}
+
+pub trait FnMut<Args, R, E: uses, P: panics>: FnOnce<Args, R, E, P> {
+    #[uses(E)]
+    #[panics(P)]
+    fn call_mut(&mut self, args: Args) -> R;
+}
+
+pub trait FnOnce<Args, R, E: uses, P: panics> {
+    #[uses(E)]
+    #[panics(P)]
+    fn call_once(self, args: Args) -> R;
+}

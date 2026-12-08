@@ -1,0 +1,47 @@
+const EXPECT_ACC: i64 = 255_318i64;
+
+const N: u64 = 200_000u64;
+
+pub struct Body {
+    x: i64,
+    y: i64,
+    vx: i64,
+    vy: i64,
+}
+
+impl Body {
+    pub fn energy(&self) -> i64 {
+        self.x.wrapping_mul(3i64).wrapping_add(self.y)
+    }
+
+    pub fn step(&mut self) {
+        self.x = self.x.wrapping_add(self.vx);
+        self.y = self.y.wrapping_add(self.vy);
+        if self.x > 1000i64 || self.x < -1000i64 {
+            self.vx = self.vx.wrapping_neg()
+        }
+        if self.y > 1000i64 || self.y < -1000i64 {
+            self.vy = self.vy.wrapping_neg()
+        }
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(run(N), EXPECT_ACC);
+    Ok(())
+}
+
+pub fn run(n: u64) -> i64 {
+    let mut b = Body {
+        x: 0i64,
+        y: 0i64,
+        vx: 7i64,
+        vy: -5i64,
+    };
+    let mut acc = 0i64;
+    for _ in core::iter::range(0u64, n) {
+        b.step();
+        acc = acc.wrapping_add(b.energy())
+    }
+    acc
+}

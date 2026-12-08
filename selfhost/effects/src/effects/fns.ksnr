@@ -1,0 +1,144 @@
+pub struct Fns {
+    pub items: std::vec::Vec<Info>,
+    pub names: std::vec::Vec<std::string::String>,
+    pub eff: std::vec::Vec<std::string::String>,
+    pub map: Map,
+}
+
+// 関数の表。全ファイルの FnDef (本体の有無を問わず) を番号で持つ。FQN → 番号は HashMap。
+// ヘッダの効果 (uses) は空白区切りの文字列で持つ。`hasu` が偽なら効果と panic は本体から推論される (5.1)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Info {
+    pub file: usize,
+    pub line: usize,
+    pub body: usize,
+    pub pan: usize,
+    pub hasu: bool,
+    pub stk: bool,
+    pub own: bool,
+}
+
+pub struct Map {
+    pub m: std::collections::HashMap<std::string::String, usize>,
+}
+
+pub fn add(fs: &mut Fns, p: &parse::cur::P, src: &[u8], file: usize, own: bool, sig: bool, n: parse::ast::Node) -> Result<(), alloc::alloc::AllocError> {
+    let name = resolve::ast::text(src, n.a, n.b);
+    let key = std::string::String::from_str(name)?;
+    let dm = &fs.map.m;
+    let known = dm.contains_key_str(key.as_str());
+    if sig && known {
+        return Ok(())
+    }
+    let sg = parse::ast::get(&p.ast, n.c);
+    let at = parse::ast::get(&p.ast, sg.d);
+    let mut ul = std::string::String::new();
+    let has = at.a != 0usize;
+    if has {
+        for j in core::iter::range(0usize, resolve::ast::count(p, at.a)) {
+            let e = parse::ast::get(&p.ast, resolve::ast::item(p, at.a, j));
+            if j != 0usize {
+                ul.push(' ')?
+            }
+            ul.push_str(resolve::ast::text(src, e.a, e.b))?
+        }
+    }
+    let line = resolve::ast::line_of(p, n.tok);
+    let stk = at.d != 0usize;
+    let bd = n.d;
+    let pn = at.b;
+    let info = mk(file, line, bd, pn, has, stk, own);
+    let idx = fs.items.len();
+    fs.items.push(info)?;
+    fs.names.push(std::string::String::from_str(name)?)?;
+    fs.eff.push(ul)?;
+    let mm = &mut fs.map.m;
+    core::mem::drop(mm.insert(key, idx)?);
+    Ok(())
+}
+
+// 1 ファイルの FnDef を足す。sig の宣言は、同じ名前が既にあれば足さない (実装の方を残す)。
+pub fn add_file(fs: &mut Fns, p: &parse::cur::P, src: &[u8], file: usize, own: bool, sig: bool) -> Result<(), alloc::alloc::AllocError> {
+    for d in p.ast.defs.as_slice().iter() {
+        let n = parse::ast::get(&p.ast, *d);
+        if n.kind == parse::ast::Kind::FnDef {
+            add(fs, p, src, file, own, sig, n)?
+        }
+    }
+    Ok(())
+}
+
+pub fn at(fs: &Fns, ix: usize) -> Info {
+    match fs.items.as_slice().get(ix) {
+        Some(d) => copy(d),
+        None => none(),
+    }
+}
+
+pub fn copy(d: &Info) -> Info {
+    let hu = d.hasu;
+    let sk = d.stk;
+    mk(d.file, d.line, d.body, d.pan, hu, sk, d.own)
+}
+
+// FQN (キー) の番号。表に無ければ None。
+pub fn lookup(fs: &Fns, key: &str) -> Result<Option<usize>, alloc::alloc::AllocError> {
+    let k = std::string::String::from_str(key)?;
+    let dm = &fs.map.m;
+    match dm.get_str(k.as_str()) {
+        Some(ix) => Ok(Some(*ix)),
+        None => Ok(None),
+    }
+}
+
+// 情報 1 件を作る (引数の順は Info のフィールドの順)。
+pub fn mk(f: usize, l: usize, b: usize, p: usize, h: bool, s: bool, o: bool) -> Info {
+    Info {
+        file: f,
+        line: l,
+        body: b,
+        pan: p,
+        hasu: h,
+        stk: s,
+        own: o,
+    }
+}
+
+// 番号 ix の FQN。
+pub fn name_of(fs: &Fns, ix: usize) -> &str {
+    let empty = "";
+    match fs.names.as_slice().get(ix) {
+        Some(s) => s.as_str(),
+        None => empty,
+    }
+}
+
+pub fn new() -> Result<Fns, alloc::alloc::AllocError> {
+    let items = std::vec::Vec::new();
+    let names = std::vec::Vec::new();
+    let effs = std::vec::Vec::new();
+    let m = std::collections::HashMap::new();
+    let map = Map {
+        m: m,
+    };
+    Ok(Fns {
+        items: items,
+        names: names,
+        eff: effs,
+        map: map,
+    })
+}
+
+// 番号 ix の情報 (範囲外は本体のない空の情報)。
+pub fn none() -> Info {
+    mk(0usize, 0usize, 0usize, 0usize, false, false, false)
+}
+
+// 番号 ix の効果の列 (空白区切り)。ヘッダに uses が無ければ空。
+pub fn uses_of(fs: &Fns, ix: usize) -> &str {
+    let empty = "";
+    match fs.eff.as_slice().get(ix) {
+        Some(s) => s.as_str(),
+        None => empty,
+    }
+}

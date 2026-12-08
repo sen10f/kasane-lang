@@ -26,7 +26,7 @@ fn diagnostics_each_case_reports_its_code() {
         let code = &stem[..5];
         let t = Tmp::new_raw(&stem, &fs::read_to_string(p).unwrap());
         // 横に `<名前>.ksnh` があるケースは、それも `src/t.ksnh` に置く (コメントそのものや `.ksn` との一致を試すもの)。
-        if let Ok(h) = fs::read_to_string(p.with_extension("ksnh")) {
+        if let Ok(h) = fs::read_to_string(p.with_extension("ksnh_in")) {
             fs::write(t.0.join("src").join("t.ksnh"), h).unwrap();
         }
         let o = run(&["check", "--json"], &t.0);

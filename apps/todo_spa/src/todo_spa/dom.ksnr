@@ -1,0 +1,242 @@
+// 生成: ksn bindgen (修正プラン 5-3)。直接編集しない。module todo_spa.dom
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_append"]
+    fn raw_append(parent: u32, child: u32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_body"]
+    fn raw_body() -> u32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_by_id"]
+    fn raw_by_id(id_ptr: *const u8, id_len: usize) -> u32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_clear"]
+    fn raw_clear(node: u32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_create"]
+    fn raw_create(tag_ptr: *const u8, tag_len: usize) -> u32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_create_text"]
+    fn raw_create_text(text_ptr: *const u8, text_len: usize) -> u32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_fetch"]
+    fn raw_fetch(method_ptr: *const u8, method_len: usize, url_ptr: *const u8, url_len: usize, body_ptr: *const u8, body_len: usize, tag: u32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_fetch_body"]
+    fn raw_fetch_body(buf_ptr: *mut u8, buf_cap: usize) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_input_value"]
+    fn raw_input_value(node: u32, buf_ptr: *mut u8, buf_cap: usize) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_listen"]
+    fn raw_listen(node: u32, event_ptr: *const u8, event_len: usize, tag: u32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_remove"]
+    fn raw_remove(node: u32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_set_attr"]
+    fn raw_set_attr(node: u32, name_ptr: *const u8, name_len: usize, value_ptr: *const u8, value_len: usize);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_set_text"]
+    fn raw_set_text(node: u32, text_ptr: *const u8, text_len: usize);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_set_value"]
+    fn raw_set_value(node: u32, text_ptr: *const u8, text_len: usize);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_storage_get"]
+    fn raw_storage_get(key_ptr: *const u8, key_len: usize, buf_ptr: *mut u8, buf_cap: usize) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_dom_storage_set"]
+    fn raw_storage_set(key_ptr: *const u8, key_len: usize, value_ptr: *const u8, value_len: usize);
+}
+
+pub fn append(parent: u32, child: u32) {
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_append");
+        raw_append(parent, child)
+    }
+}
+
+pub fn body() -> u32 {
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_body");
+        raw_body()
+    }
+}
+
+pub fn by_id(id: &str) -> u32 {
+    let id_len = id.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_by_id");
+        let id_p = core::ptr::from_ref(id.as_bytes());
+        raw_by_id(id_p, id_len)
+    }
+}
+
+pub fn clear(node: u32) {
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_clear");
+        raw_clear(node)
+    }
+}
+
+pub fn create(tag: &str) -> u32 {
+    let tag_len = tag.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_create");
+        let tag_p = core::ptr::from_ref(tag.as_bytes());
+        raw_create(tag_p, tag_len)
+    }
+}
+
+pub fn create_text(text: &str) -> u32 {
+    let text_len = text.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_create_text");
+        let text_p = core::ptr::from_ref(text.as_bytes());
+        raw_create_text(text_p, text_len)
+    }
+}
+
+pub fn fetch(method: &str, url: &str, body: &str, tag: u32) {
+    let method_len = method.len();
+    let url_len = url.len();
+    let body_len = body.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_fetch");
+        let method_p = core::ptr::from_ref(method.as_bytes());
+        let url_p = core::ptr::from_ref(url.as_bytes());
+        let body_p = core::ptr::from_ref(body.as_bytes());
+        raw_fetch(method_p, method_len, url_p, url_len, body_p, body_len, tag)
+    }
+}
+
+pub fn fetch_body(buf: &mut [u8]) -> i32 {
+    let buf_cap = buf.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_fetch_body");
+        let buf_p = core::ptr::from_mut(buf);
+        raw_fetch_body(buf_p, buf_cap)
+    }
+}
+
+pub fn input_value(node: u32, buf: &mut [u8]) -> i32 {
+    let buf_cap = buf.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_input_value");
+        let buf_p = core::ptr::from_mut(buf);
+        raw_input_value(node, buf_p, buf_cap)
+    }
+}
+
+pub fn listen(node: u32, event: &str, tag: u32) {
+    let event_len = event.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_listen");
+        let event_p = core::ptr::from_ref(event.as_bytes());
+        raw_listen(node, event_p, event_len, tag)
+    }
+}
+
+pub fn remove(node: u32) {
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_remove");
+        raw_remove(node)
+    }
+}
+
+pub fn set_attr(node: u32, name: &str, value: &str) {
+    let name_len = name.len();
+    let value_len = value.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_set_attr");
+        let name_p = core::ptr::from_ref(name.as_bytes());
+        let value_p = core::ptr::from_ref(value.as_bytes());
+        raw_set_attr(node, name_p, name_len, value_p, value_len)
+    }
+}
+
+pub fn set_text(node: u32, text: &str) {
+    let text_len = text.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_set_text");
+        let text_p = core::ptr::from_ref(text.as_bytes());
+        raw_set_text(node, text_p, text_len)
+    }
+}
+
+pub fn set_value(node: u32, text: &str) {
+    let text_len = text.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_set_value");
+        let text_p = core::ptr::from_ref(text.as_bytes());
+        raw_set_value(node, text_p, text_len)
+    }
+}
+
+pub fn storage_get(key: &str, buf: &mut [u8]) -> i32 {
+    let key_len = key.len();
+    let buf_cap = buf.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_storage_get");
+        let key_p = core::ptr::from_ref(key.as_bytes());
+        let buf_p = core::ptr::from_mut(buf);
+        raw_storage_get(key_p, key_len, buf_p, buf_cap)
+    }
+}
+
+pub fn storage_set(key: &str, value: &str) {
+    let key_len = key.len();
+    let value_len = value.len();
+    unsafe { safety!("todo_spa.dom", "call the JS import ksn_dom_storage_set");
+        let key_p = core::ptr::from_ref(key.as_bytes());
+        let value_p = core::ptr::from_ref(value.as_bytes());
+        raw_storage_set(key_p, key_len, value_p, value_len)
+    }
+}

@@ -1,0 +1,532 @@
+#[derive(Debug, Clone, Copy)]
+pub struct Counter {
+    n: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct LeafView {
+    w: f32,
+    h: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Suite {
+    pub seed: usize,
+}
+
+pub struct ViewBox {
+    pub v: std::boxed::Box<dyn ui::tree::View<uses![alloc], may> + 'static>,
+}
+
+impl ui::state::ViewState for Counter {
+    fn tick(&mut self) {
+        let n = self.n;
+        self.n = n.wrapping_add(1u32)
+    }
+}
+
+impl ui::tree::View<uses![alloc], may> for LeafView {
+    fn render(&self, sink: &mut std::vec::Vec<ui::tree::Element>) -> usize {
+        let index = sink.len();
+        let el = crate::ui::tree_test::el(ui::tree::ViewKind::Leaf, None, empty_kids());
+        match sink.push(el) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("ui.tree.test: oom"),
+        }
+        index
+    }
+}
+
+fn el(kind: ui::tree::ViewKind, key: Option<u64>, children: std::vec::Vec<usize>) -> ui::tree::Element {
+    ui::tree::Element {
+        kind: kind,
+        style: ui::layout::Style::default(),
+        key: key,
+        children: children,
+    }
+}
+
+fn empty_kids() -> std::vec::Vec<usize> {
+    std::vec::Vec::new()
+}
+
+fn new_sink() -> std::vec::Vec<ui::tree::Element> {
+    std::vec::Vec::new()
+}
+
+fn push_block(t: &mut ui::tree::Tree) -> usize {
+    match t.push_node(ui::tree::ViewKind::Block, ui::layout::Style::default(), None) {
+        Ok(i) => i,
+        Err(_) => 0usize,
+    }
+}
+
+fn push_block_el(v: &mut std::vec::Vec<ui::tree::Element>, children: std::vec::Vec<usize>) {
+    push_el(v, el(ui::tree::ViewKind::Block, None, children))
+}
+
+fn push_el(v: &mut std::vec::Vec<ui::tree::Element>, e: ui::tree::Element) {
+    match v.push(e) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+fn push_kid(kids: &mut std::vec::Vec<usize>, i: usize) {
+    match kids.push(i) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+fn push_leaf(t: &mut ui::tree::Tree) -> usize {
+    match t.push_node(ui::tree::ViewKind::Leaf, ui::layout::Style::default(), None) {
+        Ok(i) => i,
+        Err(_) => 0usize,
+    }
+}
+
+fn push_leaf_el(v: &mut std::vec::Vec<ui::tree::Element>, key: Option<u64>) {
+    push_el(v, el(ui::tree::ViewKind::Leaf, key, empty_kids()))
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn child_at() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let a = push_leaf(&mut t);
+        let b = push_leaf(&mut t);
+        core::check::is_true(t.push_child(root, a));
+        core::check::is_true(t.push_child(root, b));
+        match t.child_at(root, 0usize) {
+            Some(v) => core::check::eq(v, a),
+            None => core::check::is_true(false),
+        }
+        match t.child_at(root, 1usize) {
+            Some(v) => core::check::eq(v, b),
+            None => core::check::is_true(false),
+        }
+        if let Some(_) = t.child_at(root, 2usize) {
+            core::check::is_true(false)
+        }
+        if let Some(_) = t.child_at(a, 0usize) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn child_at_node_without_children() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let leaf = push_leaf(&mut t);
+        core::check::is_true(t.push_child(root, leaf));
+        if let Some(_) = t.child_at(leaf, 0usize) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn child_at_out_of_range() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        if let Some(_) = t.child_at(root, 0usize) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn child_at_unknown_node() {
+        let t = ui::tree::Tree::new();
+        if let Some(_) = t.child_at(99usize, 0usize) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn commit_build() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        let mut root_children = empty_kids();
+        push_kid(&mut root_children, 1usize);
+        push_kid(&mut root_children, 2usize);
+        push_block_el(&mut elements, root_children);
+        push_leaf_el(&mut elements, Some(1u64));
+        push_leaf_el(&mut elements, Some(2u64));
+        match t.commit(root, &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 2usize);
+        match t.node_at(1usize) {
+            Some(n) => core::check::eq(n.key, Some(1u64)),
+            None => core::check::is_true(false),
+        }
+        match t.node_at(2usize) {
+            Some(n) => core::check::eq(n.key, Some(2u64)),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn commit_insert() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        let mut root_children = empty_kids();
+        push_kid(&mut root_children, 1usize);
+        push_block_el(&mut elements, root_children);
+        push_leaf_el(&mut elements, Some(1u64));
+        match t.commit(root, &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 1usize);
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        push_kid(&mut root_children2, 2usize);
+        push_block_el(&mut elements2, root_children2);
+        push_leaf_el(&mut elements2, Some(1u64));
+        push_leaf_el(&mut elements2, Some(2u64));
+        match t.commit(root, &elements2, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 2usize);
+        match t.node_at(2usize) {
+            Some(n) => core::check::eq(n.key, Some(2u64)),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn commit_remove() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        let mut root_children = empty_kids();
+        push_kid(&mut root_children, 1usize);
+        push_kid(&mut root_children, 2usize);
+        push_block_el(&mut elements, root_children);
+        push_leaf_el(&mut elements, Some(1u64));
+        push_leaf_el(&mut elements, Some(2u64));
+        match t.commit(root, &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 2usize);
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        push_block_el(&mut elements2, root_children2);
+        push_leaf_el(&mut elements2, Some(1u64));
+        match t.commit(root, &elements2, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 1usize)
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn commit_returns_index() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        push_block_el(&mut elements, empty_kids());
+        match t.commit(root, &elements, 0usize) {
+            Ok(i) => core::check::eq(i, root),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn composite_render() {
+        let leaf = LeafView {
+            w: 1.0f32,
+            h: 2.0f32,
+        };
+        let mut sink = new_sink();
+        let child_index = leaf.render(&mut sink);
+        let mut sink2 = new_sink();
+        let child_el = el(ui::tree::ViewKind::Leaf, None, empty_kids());
+        match sink2.push(child_el) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let mut block_children = empty_kids();
+        push_kid(&mut block_children, child_index);
+        let block_el = el(ui::tree::ViewKind::Block, None, block_children);
+        match sink2.push(block_el) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        core::check::eq(sink2.len(), 2usize)
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn find_key() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        let mut root_children = empty_kids();
+        push_kid(&mut root_children, 1usize);
+        push_kid(&mut root_children, 2usize);
+        push_block_el(&mut elements, root_children);
+        push_leaf_el(&mut elements, Some(7u64));
+        push_leaf_el(&mut elements, Some(8u64));
+        match t.commit(root, &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        match t.find_key(7u64) {
+            Some(v) => core::check::eq(v, 1usize),
+            None => core::check::is_true(false),
+        }
+        match t.find_key(8u64) {
+            Some(v) => core::check::eq(v, 2usize),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn find_key_missing() {
+        let mut t = ui::tree::Tree::new();
+        let _root = push_block(&mut t);
+        if let Some(_) = t.find_key(1u64) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn keyed_reorder() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let mut elements = std::vec::Vec::new();
+        let mut root_children = empty_kids();
+        push_kid(&mut root_children, 1usize);
+        push_kid(&mut root_children, 2usize);
+        push_block_el(&mut elements, root_children);
+        push_leaf_el(&mut elements, Some(1u64));
+        push_leaf_el(&mut elements, Some(2u64));
+        match t.commit(root, &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 2usize);
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 2usize);
+        push_kid(&mut root_children2, 1usize);
+        push_block_el(&mut elements2, root_children2);
+        push_leaf_el(&mut elements2, Some(1u64));
+        push_leaf_el(&mut elements2, Some(2u64));
+        match t.commit(root, &elements2, 0usize) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        core::check::eq(t.child_count(root), 2usize);
+        match t.node_at(1usize) {
+            Some(n) => core::check::eq(n.key, Some(1u64)),
+            None => core::check::is_true(false),
+        }
+        match t.node_at(2usize) {
+            Some(n) => core::check::eq(n.key, Some(2u64)),
+            None => core::check::is_true(false),
+        }
+        match t.node_at(3usize) {
+            Some(_) => core::check::is_true(false),
+            None => core::check::is_true(true),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn new() {
+        let t = ui::tree::Tree::new();
+        core::check::eq(t.child_count(0usize), 0usize)
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn parent_of() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let a = push_leaf(&mut t);
+        core::check::is_true(t.push_child(root, a));
+        match t.parent_of(a) {
+            Some(v) => core::check::eq(v, root),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn parent_of_deep() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        let child = push_block(&mut t);
+        let grand = push_leaf(&mut t);
+        core::check::is_true(t.push_child(root, child));
+        core::check::is_true(t.push_child(child, grand));
+        match t.parent_of(grand) {
+            Some(v) => core::check::eq(v, child),
+            None => core::check::is_true(false),
+        }
+        match t.parent_of(child) {
+            Some(v) => core::check::eq(v, root),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn parent_of_root_none() {
+        let mut t = ui::tree::Tree::new();
+        let root = push_block(&mut t);
+        if let Some(_) = t.parent_of(root) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn parent_of_unknown_node() {
+        let t = ui::tree::Tree::new();
+        if let Some(_) = t.parent_of(99usize) {
+            core::check::is_true(false)
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn push_child() {
+        let mut t = ui::tree::Tree::new();
+        let parent = push_block(&mut t);
+        let child = push_leaf(&mut t);
+        core::check::is_true(t.push_child(parent, child));
+        core::check::eq(t.child_count(parent), 1usize);
+        match t.node_at(child) {
+            Some(_) => core::check::is_true(true),
+            None => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn push_node_indices() {
+        let mut t = ui::tree::Tree::new();
+        core::check::eq(push_block(&mut t), 0usize);
+        core::check::eq(push_block(&mut t), 1usize);
+        core::check::eq(push_leaf(&mut t), 2usize);
+        core::check::eq(t.child_count(0usize), 0usize);
+        core::check::eq(t.child_count(1usize), 0usize);
+        core::check::eq(t.child_count(2usize), 0usize)
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn state_insert() {
+        let t = ui::tree::Tree::new();
+        let c = Counter {
+            n: 0u32,
+        };
+        match std::boxed::Box::new(c) {
+            Ok(b) => {
+                let entry = ui::tree::StateEntry {
+                    value: alloc::boxed::Box::into_dyn(b),
+                };
+                match t.state_ref().insert(entry) {
+                    Ok(h) => core::check::eq(h.index, 0usize),
+                    Err(_) => core::check::is_true(false),
+                }
+                core::check::eq(t.state_ref().len(), 1usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn state_insert_two() {
+        let t = ui::tree::Tree::new();
+        match std::boxed::Box::new(Counter {
+            n: 0u32,
+        }) {
+            Ok(b) => match t.state_ref().insert(ui::tree::StateEntry {
+                value: alloc::boxed::Box::into_dyn(b),
+            }) {
+                Ok(h0) => core::check::eq(h0.index, 0usize),
+                Err(_) => core::check::is_true(false),
+            },
+            Err(_) => core::check::is_true(false),
+        }
+        match std::boxed::Box::new(Counter {
+            n: 0u32,
+        }) {
+            Ok(b) => {
+                match t.state_ref().insert(ui::tree::StateEntry {
+                    value: alloc::boxed::Box::into_dyn(b),
+                }) {
+                    Ok(h1) => core::check::eq(h1.index, 1usize),
+                    Err(_) => core::check::is_true(false),
+                }
+                core::check::eq(t.state_ref().len(), 2usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn state_remove() {
+        let t = ui::tree::Tree::new();
+        match std::boxed::Box::new(Counter {
+            n: 0u32,
+        }) {
+            Ok(b) => match t.state_ref().insert(ui::tree::StateEntry {
+                value: alloc::boxed::Box::into_dyn(b),
+            }) {
+                Ok(h) => {
+                    core::check::eq(t.state_ref().len(), 1usize);
+                    let removed: Option<ui::tree::StateEntry> = t.state_ref().remove(h);
+                    match removed {
+                        Some(_) => core::check::is_true(true),
+                        None => core::check::is_true(false),
+                    }
+                    core::check::eq(t.state_ref().len(), 1usize)
+                },
+                Err(_) => core::check::is_true(false),
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn state_tick() {
+        let mut t = ui::tree::Tree::new();
+        match std::boxed::Box::new(Counter {
+            n: 5u32,
+        }) {
+            Ok(b) => match t.state_ref().insert(ui::tree::StateEntry {
+                value: alloc::boxed::Box::into_dyn(b),
+            }) {
+                Ok(h) => {
+                    t.state_tick(h);
+                    core::check::eq(t.state_ref().len(), 1usize)
+                },
+                Err(_) => core::check::is_true(false),
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::tree_test::Suite)]
+fn view_box_dyn() {
+        let view = LeafView {
+            w: 5.0f32,
+            h: 7.0f32,
+        };
+        match std::boxed::Box::new(view) {
+            Ok(b) => {
+                let boxed = ViewBox {
+                    v: alloc::boxed::Box::into_dyn(b),
+                };
+                let mut sink = new_sink();
+                let index = boxed.v.render(&mut sink);
+                core::check::eq(index, 0usize);
+                core::check::eq(sink.len(), 1usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}

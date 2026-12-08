@@ -1,0 +1,846 @@
+// selfhost/fmt: Kasane source formatter.
+// Ordering, blank lines, tabs are normalized. Name reference rewriting is not done.
+pub struct Def {
+    pub kw: std::string::String,
+    pub name: std::string::String,
+    pub line: usize,
+    pub last_line: usize,
+    pub has_impls: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Failure {
+    Io(std::io::Error),
+    Alloc(alloc::alloc::AllocError),
+}
+
+pub fn def_new(kw: std::string::String, name: std::string::String, line: usize, last_line: usize, has_impls: bool) -> Def {
+    Def {
+        kw: kw,
+        name: name,
+        line: line,
+        last_line: last_line,
+        has_impls: has_impls,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn def_range(d: &Def, lines: &std::vec::Vec<std::string::String>) -> (usize, usize) {
+    let mut s = d.line.wrapping_sub(1usize);
+    let ls = lines.as_slice();
+    while s > 0usize {
+        let prev = match ls.get(s - 1usize) {
+            Some(x) => x.as_str(),
+            None => break,
+        };
+        let pb = prev.as_bytes();
+        let b0 = match pb.get(0usize) {
+            Some(c) => *c,
+            None => 0u8,
+        };
+        let b1 = match pb.get(1usize) {
+            Some(c) => *c,
+            None => 0u8,
+        };
+        if b0 == 47u8 && b1 == 47u8 {
+            s = s - 1usize
+        } else {
+            break
+        }
+    }
+    let e = if d.last_line > 0usize {
+        d.last_line
+    } else {
+        d.line
+    };
+    (s, e)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn def_text(s: usize, e: usize, lines: &std::vec::Vec<std::string::String>) -> Result<std::string::String, Failure> {
+    let mut out = std::string::String::new();
+    let mut k = s;
+    let ls = lines.as_slice();
+    while k < e {
+        let l = match ls.get(k) {
+            Some(x) => x.as_str(),
+            None => break,
+        };
+        out.push_str(l)?;
+        if k + 1usize < e {
+            out.push('\n')?
+        }
+        k = k + 1usize
+    }
+    Ok(out)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn format_source(text: &str) -> Result<std::string::String, Failure> {
+    let lines = mechanical(text)?;
+    let defs = scan_defs(lines.as_slice())?;
+    let n = defs.len();
+    let ds = defs.as_slice();
+    let mut g0 = std::vec::Vec::new();
+    let mut g1 = std::vec::Vec::new();
+    let mut g2 = std::vec::Vec::new();
+    let mut g3 = std::vec::Vec::new();
+    let mut g4 = std::vec::Vec::new();
+    let mut g5 = std::vec::Vec::new();
+    let mut g6 = std::vec::Vec::new();
+    let mut pending = n;
+    let mut impl_has_child = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        impl_has_child.push(false)?
+    }
+    let mut fn_impl = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        fn_impl.push(n)?
+    }
+    let ihc = impl_has_child.as_mut_slice();
+    let fis = fn_impl.as_mut_slice();
+    for di in core::iter::range(0usize, n) {
+        let d = match ds.get(di) {
+            Some(x) => x,
+            None => break,
+        };
+        let kw = d.kw.as_str();
+        if kw == "impl" {
+            pending = di
+        } else if kw == "fn" && d.has_impls && pending != n {
+            if let Some(p) = ihc.get_mut(pending) {
+                *p = true
+            }
+            if let Some(p) = fis.get_mut(di) {
+                *p = pending
+            }
+        } else {
+            pending = n
+        }
+    }
+    for di2 in core::iter::range(0usize, n) {
+        let d = match ds.get(di2) {
+            Some(x) => x,
+            None => break,
+        };
+        let kw = d.kw.as_str();
+        if kw == "impl" {
+            let has_child = match ihc.get(di2) {
+                Some(x) => *x,
+                None => false,
+            };
+            if !has_child {
+                g4.push(di2)?
+            }
+        } else {
+            match group(kw) {
+                0usize => g0.push(di2)?,
+                1usize => g1.push(di2)?,
+                2usize => g2.push(di2)?,
+                3usize => g3.push(di2)?,
+                4usize => g4.push(di2)?,
+                5usize => g5.push(di2)?,
+                6usize => g6.push(di2)?,
+                _ => (),
+            }
+        }
+    }
+    let g0m = g0.as_mut_slice();
+    sort_def_indices(ds, g0m);
+    let g1m = g1.as_mut_slice();
+    sort_def_indices(ds, g1m);
+    let g2m = g2.as_mut_slice();
+    sort_def_indices(ds, g2m);
+    let g3m = g3.as_mut_slice();
+    sort_def_indices(ds, g3m);
+    let g4m = g4.as_mut_slice();
+    sort_def_indices(ds, g4m);
+    let g5m = g5.as_mut_slice();
+    sort_def_indices(ds, g5m);
+    let g6m = g6.as_mut_slice();
+    sort_def_indices(ds, g6m);
+    let mut out = std::string::String::new();
+    let mut first_chunk = true;
+    let g0len = g0.len();
+    if g0len > 0usize {
+        for ki in core::iter::range(0usize, g0len) {
+            let di3 = match g0.get(ki) {
+                Some(x) => *x,
+                None => break,
+            };
+            let d = match ds.get(di3) {
+                Some(x) => x,
+                None => break,
+            };
+            let (s, e) = def_range(d, &lines);
+            let chunk = def_text(s, e, &lines)?;
+            out.push_str(chunk.as_str())?;
+            if ki.wrapping_add(1usize) < g0len {
+                out.push('\n')?
+            }
+        }
+        first_chunk = false
+    }
+    let g1len = g1.len();
+    for ki2 in core::iter::range(0usize, g1len) {
+        let di3 = match g1.get(ki2) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if !first_chunk {
+            out.push('\n')?;
+            out.push('\n')?
+        }
+        first_chunk = false;
+        out.push_str(chunk.as_str())?
+    }
+    let g2len = g2.len();
+    for ki2b in core::iter::range(0usize, g2len) {
+        let di3 = match g2.get(ki2b) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if !first_chunk {
+            out.push('\n')?;
+            out.push('\n')?
+        }
+        first_chunk = false;
+        out.push_str(chunk.as_str())?
+    }
+    let g3len = g3.len();
+    for ki2c in core::iter::range(0usize, g3len) {
+        let di3 = match g3.get(ki2c) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if !first_chunk {
+            out.push('\n')?;
+            out.push('\n')?
+        }
+        first_chunk = false;
+        out.push_str(chunk.as_str())?
+    }
+    let g4len = g4.len();
+    for ki2d in core::iter::range(0usize, g4len) {
+        let di3 = match g4.get(ki2d) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if !first_chunk {
+            out.push('\n')?;
+            out.push('\n')?
+        }
+        first_chunk = false;
+        out.push_str(chunk.as_str())?
+    }
+    let mut emitted_impls = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        emitted_impls.push(false)?
+    }
+    let eism = emitted_impls.as_mut_slice();
+    let g5len = g5.len();
+    let mut impl_just_emitted = false;
+    for ki3 in core::iter::range(0usize, g5len) {
+        let di3 = match g5.get(ki3) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let p = match fis.get(di3) {
+            Some(x) => *x,
+            None => n,
+        };
+        if p != n {
+            let em = match eism.get(p) {
+                Some(x) => *x,
+                None => false,
+            };
+            if !em {
+                let impl_d = match ds.get(p) {
+                    Some(x) => x,
+                    None => break,
+                };
+                let (ps, pe) = def_range(impl_d, &lines);
+                let ptext = def_text(ps, pe, &lines)?;
+                if !first_chunk {
+                    out.push('\n')?;
+                    out.push('\n')?
+                }
+                first_chunk = false;
+                out.push_str(ptext.as_str())?;
+                if let Some(pp) = eism.get_mut(p) {
+                    *pp = true
+                }
+                impl_just_emitted = true
+            }
+        }
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if impl_just_emitted {
+            out.push('\n')?;
+            out.push_str(chunk.as_str())?;
+            impl_just_emitted = false
+        } else {
+            if !first_chunk {
+                out.push('\n')?;
+                out.push('\n')?
+            }
+            first_chunk = false;
+            out.push_str(chunk.as_str())?
+        }
+    }
+    let g6len = g6.len();
+    for ki4 in core::iter::range(0usize, g6len) {
+        let di3 = match g6.get(ki4) {
+            Some(x) => *x,
+            None => break,
+        };
+        let d = match ds.get(di3) {
+            Some(x) => x,
+            None => break,
+        };
+        let (s, e) = def_range(d, &lines);
+        let chunk = def_text(s, e, &lines)?;
+        if !first_chunk {
+            out.push('\n')?;
+            out.push('\n')?
+        }
+        first_chunk = false;
+        out.push_str(chunk.as_str())?
+    }
+    Ok(out)
+}
+
+pub fn group(kw: &str) -> usize {
+    if kw == "import" {
+        0usize
+    } else if kw == "const" || kw == "static" {
+        1usize
+    } else if kw == "type" || kw == "enum" || kw == "trait" {
+        2usize
+    } else if kw == "extern" {
+        3usize
+    } else if kw == "impl" {
+        4usize
+    } else if kw == "fn" {
+        5usize
+    } else {
+        6usize
+    }
+}
+
+pub fn has_body(kw: &str) -> bool {
+    kw == "fn" || kw == "type" || kw == "enum" || kw == "trait" || kw == "test"
+}
+
+pub fn has_impls_attr(header: &str) -> bool {
+    let hb = header.as_bytes();
+    let p0 = 32u8;
+    let p1 = 105u8;
+    let p2 = 109u8;
+    let p3 = 112u8;
+    let p4 = 108u8;
+    let p5 = 115u8;
+    let p6 = 32u8;
+    let mut i = 0usize;
+    while i.wrapping_add(7usize) <= hb.len() {
+        let c0 = match hb.get(i) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c1 = match hb.get(i.wrapping_add(1usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c2 = match hb.get(i.wrapping_add(2usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c3 = match hb.get(i.wrapping_add(3usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c4 = match hb.get(i.wrapping_add(4usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c5 = match hb.get(i.wrapping_add(5usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c6 = match hb.get(i.wrapping_add(6usize)) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        if c0 == p0 && c1 == p1 && c2 == p2 && c3 == p3 && c4 == p4 && c5 == p5 && c6 == p6 {
+            return true
+        }
+        i = i.wrapping_add(1usize)
+    }
+    false
+}
+
+#[uses()]
+#[panics(never)]
+pub fn is_end_line(l: &str, name: &str) -> bool {
+    let lb = l.as_bytes();
+    let mut ok = true;
+    if lb.len() < 4usize {
+        ok = false
+    } else {
+        let c0 = match lb.get(0usize) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c1 = match lb.get(1usize) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c2 = match lb.get(2usize) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let c3 = match lb.get(3usize) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        if c0 != 101u8 || c1 != 110u8 || c2 != 100u8 || c3 != 32u8 {
+            ok = false
+        }
+    }
+    if !ok {
+        false
+    } else {
+        let nameb = name.as_bytes();
+        let mut end_pos = lb.len();
+        while end_pos > 4usize {
+            let c = match lb.get(end_pos - 1usize) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
+                end_pos = end_pos - 1usize
+            } else {
+                break
+            }
+        }
+        if end_pos.wrapping_sub(4usize) != nameb.len() {
+            false
+        } else {
+            let mut k = 0usize;
+            while k < nameb.len() {
+                let lc = match lb.get(4usize.wrapping_add(k)) {
+                    Some(x) => *x,
+                    None => 0u8,
+                };
+                let nc = match nameb.get(k) {
+                    Some(x) => *x,
+                    None => 0u8,
+                };
+                if lc != nc {
+                    return false
+                }
+                k = k + 1usize
+            }
+            true
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn is_kw_line(l: &str, kw: &str) -> bool {
+    let kl = kw.as_bytes().len();
+    let ll = l.as_bytes().len();
+    if ll < kl {
+        false
+    } else {
+        let lb = l.as_bytes();
+        let kwb = kw.as_bytes();
+        let mut k = 0usize;
+        let mut same = true;
+        while k < kl && same {
+            let lc = match lb.get(k) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            let pc = match kwb.get(k) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            if lc != pc {
+                same = false
+            }
+            k = k + 1usize
+        }
+        if !same {
+            false
+        } else if ll == kl {
+            true
+        } else {
+            match lb.get(kl) {
+                Some(c) => {
+                    let v = *c;
+                    v == 32u8
+                },
+                None => false,
+            }
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn leading_kw(l: &str) -> &str {
+    if is_kw_line(l, "import") {
+        "import"
+    } else if is_kw_line(l, "const") {
+        "const"
+    } else if is_kw_line(l, "static") {
+        "static"
+    } else if is_kw_line(l, "extern") {
+        "extern"
+    } else if is_kw_line(l, "type") {
+        "type"
+    } else if is_kw_line(l, "enum") {
+        "enum"
+    } else if is_kw_line(l, "trait") {
+        "trait"
+    } else if is_kw_line(l, "impl") {
+        "impl"
+    } else if is_kw_line(l, "fn") {
+        "fn"
+    } else if is_kw_line(l, "test") {
+        "test"
+    } else {
+        ""
+    }
+}
+
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
+fn main() -> Result<(), Failure> {
+    let n = std::env::arg_count();
+    for k in core::iter::range(0usize, n) {
+        match std::env::arg(k) {
+            Some(path) => process(path)?,
+            None => return Ok(()),
+        }
+    }
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failure> {
+    let mut out = std::vec::Vec::new();
+    for l in src.split("\n") {
+        let bytes = l.as_bytes();
+        let mut trimmed_len = bytes.len();
+        while trimmed_len > 0usize {
+            trimmed_len = trimmed_len - 1usize;
+            let c = match bytes.get(trimmed_len) {
+                Some(x) => *x,
+                None => break,
+            };
+            if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
+                continue
+            }
+            trimmed_len = trimmed_len.wrapping_add(1usize);
+            break
+        }
+        let mut tabs = 0usize;
+        while tabs < trimmed_len {
+            let c = match bytes.get(tabs) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            if c == 9u8 {
+                tabs = tabs + 1usize
+            } else {
+                break
+            }
+        }
+        let mut buf = std::vec::Vec::new();
+        let mut t2 = 0usize;
+        while t2 < tabs.wrapping_mul(4usize) {
+            buf.push(32u8)?;
+            t2 = t2 + 1usize
+        }
+        for ci in core::iter::range(tabs, trimmed_len) {
+            let c = match bytes.get(ci) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            buf.push(c)?
+        }
+        let buf_slice = buf.as_slice();
+        let buf_str = match core::str::from_utf8(buf_slice) {
+            Ok(t) => t,
+            Err(_e) => {
+                let err = std::io::Error {
+                    kind: std::io::ErrorKind::InvalidInput,
+                    code: 0i32,
+                };
+                return Err(Failure::Io(err))
+            },
+        };
+        let result = std::string::String::from_str(buf_str)?;
+        out.push(result)?
+    }
+    while !out.is_empty() {
+        let len = out.len();
+        let is_empty = {
+            let os = out.as_slice();
+            match os.get(len.wrapping_sub(1usize)) {
+                Some(x) => x.as_str().is_empty(),
+                None => break,
+            }
+        };
+        if is_empty {
+            out.truncate(len.wrapping_sub(1usize))
+        } else {
+            break
+        }
+    }
+    Ok(out)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn name_of(kw: &str, l: &str) -> Result<std::string::String, Failure> {
+    let kl = kw.as_bytes().len();
+    let lb = l.as_bytes();
+    let kwb = kw.as_bytes();
+    let mut same = true;
+    let mut k = 0usize;
+    while k < kl && same {
+        let lc = match lb.get(k) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        let pc = match kwb.get(k) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        if lc != pc {
+            same = false
+        }
+        k = k + 1usize
+    }
+    let mut start = kl;
+    if same && kw != "impl" {
+        while start < lb.len() {
+            let c = match lb.get(start) {
+                Some(x) => *x,
+                None => break,
+            };
+            if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
+                start = start + 1usize
+            } else {
+                break
+            }
+        }
+    }
+    if !same {
+        start = 0usize
+    }
+    let mut end_pos = start;
+    if kw == "impl" {
+        end_pos = lb.len()
+    } else {
+        while end_pos < lb.len() {
+            let c = match lb.get(end_pos) {
+                Some(x) => *x,
+                None => 0u8,
+            };
+            let is_id1 = c >= 48u8 && c <= 57u8 || c >= 65u8 && c <= 90u8;
+            let is_id = is_id1 || c == 95u8 || c >= 97u8 && c <= 122u8 || c == 46u8;
+            if is_id {
+                end_pos = end_pos + 1usize
+            } else {
+                break
+            }
+        }
+    }
+    let mut name_buf = std::vec::Vec::new();
+    for i in core::iter::range(start, end_pos) {
+        let c = match lb.get(i) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        name_buf.push(c)?
+    }
+    let name_slice = name_buf.as_slice();
+    let name_str = match core::str::from_utf8(name_slice) {
+        Ok(t) => t,
+        Err(_e) => {
+            let err = std::io::Error {
+                kind: std::io::ErrorKind::InvalidInput,
+                code: 0i32,
+            };
+            return Err(Failure::Io(err))
+        },
+    };
+    Ok(std::string::String::from_str(name_str)?)
+}
+
+#[uses(alloc, io::console::out, io::fs::read)]
+#[panics(never)]
+pub fn process(path: &str) -> Result<(), Failure> {
+    let mut buf = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut buf)?)
+    }
+    let src = match core::str::from_utf8(buf.as_slice()) {
+        Ok(t) => t,
+        Err(_e) => {
+            let err = std::io::Error {
+                kind: std::io::ErrorKind::InvalidInput,
+                code: 0i32,
+            };
+            return Err(Failure::Io(err))
+        },
+    };
+    let formatted = format_source(src)?;
+    std::io::print_line(formatted.as_str())?;
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Failure> {
+    let n = lines.len();
+    let mut out = std::vec::Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let s = match lines.get(i) {
+            Some(x) => match std::string::String::from_str(x.as_str()) {
+                Ok(owned) => owned,
+                Err(_) => break,
+            },
+            None => break,
+        };
+        let kw = leading_kw(s.as_str());
+        if kw == "" {
+            i = i + 1usize;
+            continue
+        }
+        let ln = i.wrapping_add(1usize);
+        let name = name_of(kw, s.as_str())?;
+        let mut end_line = 0usize;
+        if has_body(kw) {
+            for j in core::iter::range(i.wrapping_add(1usize), n) {
+                let sj = match lines.get(j) {
+                    Some(x) => match std::string::String::from_str(x.as_str()) {
+                        Ok(owned) => owned,
+                        Err(_) => break,
+                    },
+                    None => break,
+                };
+                if is_end_line(sj.as_str(), name.as_str()) {
+                    end_line = j.wrapping_add(1usize);
+                    break
+                }
+            }
+            if end_line == 0usize {
+                let err = std::io::Error {
+                    kind: std::io::ErrorKind::UnexpectedEof,
+                    code: 0i32,
+                };
+                return Err(Failure::Io(err))
+            }
+        }
+        let mut has_impls = false;
+        if kw == "fn" {
+            has_impls = has_impls_attr(s.as_str())
+        }
+        let kw_str = std::string::String::from_str(kw)?;
+        let def = def_new(kw_str, name, ln, end_line, has_impls);
+        out.push(def)?;
+        let ni = if end_line > 0usize {
+            end_line
+        } else {
+            ln
+        };
+        i = ni
+    }
+    Ok(out)
+}
+
+#[uses()]
+#[panics(never)]
+pub fn sort_def_indices(ds: &[Def], idxs: &mut [usize]) {
+    let n = idxs.len();
+    for i in core::iter::range(0usize, n) {
+        let mut j = i;
+        while j > 0usize {
+            let left = match idxs.get(j - 1usize) {
+                Some(x) => *x,
+                None => break,
+            };
+            let right = match idxs.get(j) {
+                Some(x) => *x,
+                None => break,
+            };
+            let ld = match ds.get(left) {
+                Some(x) => x,
+                None => break,
+            };
+            let rd = match ds.get(right) {
+                Some(x) => x,
+                None => break,
+            };
+            if ld.name.cmp(&rd.name) == core::cmp::Ordering::Greater {
+                let a = j - 1usize;
+                match idxs.get_mut(a) {
+                    Some(lref) => {
+                        *lref = right
+                    },
+                    None => break,
+                }
+                match idxs.get_mut(j) {
+                    Some(rref) => {
+                        *rref = left
+                    },
+                    None => break,
+                }
+                j = j - 1usize
+            } else {
+                break
+            }
+        }
+    }
+}

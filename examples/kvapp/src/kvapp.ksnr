@@ -1,0 +1,21 @@
+use crate::kvlib::lookup;
+
+pub const CONFIG: &str = "# kvapp settings\nname = kasane\nmode = fast\n";
+
+pub fn has_name(config: &str) -> bool {
+    matches!(lookup::find(config, "name"), Some(_))
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(lookup::count(CONFIG), 2usize);
+    if has_name(CONFIG) {
+        return std::io::print_line("kvapp ok: name is configured")
+    }
+    std::io::print_line("kvapp: no name configured")
+}
+
+#[test(crate::kvapp::has_name)]
+fn needs_the_name_key() {
+        core::check::eq(has_name("name = world"), true);
+        core::check::eq(has_name("mode = fast"), false)
+}

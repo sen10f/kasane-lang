@@ -1,0 +1,144 @@
+pub struct Report {
+    pub text: std::string::String,
+    pub path: std::string::String,
+    pub errors: usize,
+    pub refs: usize,
+    pub sig: bool,
+}
+
+// 定義の名前。impl 行は行全体 (ksn defs と同じ)、ほかは FQN (ノードの a..b)。
+pub fn def_name<'a>(p: &parse::cur::P, src: &'a [u8], n: parse::ast::Node) -> &'a str {
+    if n.kind == parse::ast::Kind::ImplLine {
+        return line_from(src, parse::cur::peek_at(p, n.tok).start)
+    }
+    resolve::ast::text(src, n.a, n.b)
+}
+
+// 定義の一覧 (1 ファイル分)。
+pub fn defs(rep: &mut Report, p: &parse::cur::P, src: &[u8]) -> Result<(), alloc::alloc::AllocError> {
+    rep.text.push_str("== ")?;
+    rep.text.push_str(rep.path.as_str())?;
+    rep.text.push('\n')?;
+    for d in p.ast.defs.as_slice().iter() {
+        let n = parse::ast::get(&p.ast, *d);
+        rep.text.push_str(kind_word(n.kind))?;
+        rep.text.push(' ')?;
+        rep.text.push_str(def_name(p, src, n))?;
+        rep.text.push(' ')?;
+        rep.text.push_u64(u64.from_usize(resolve::ast::line_of(p, n.tok)))?;
+        rep.text.push('\n')?
+    }
+    Ok(())
+}
+
+// 診断 1 件。name は空でなければ末尾に付ける。
+pub fn diag(rep: &mut Report, code: &str, line: usize, msg: &str, name: &str) -> Result<(), alloc::alloc::AllocError> {
+    rep.text.push_str("error ")?;
+    rep.text.push_str(code)?;
+    rep.text.push(' ')?;
+    rep.text.push_str(rep.path.as_str())?;
+    rep.text.push(':')?;
+    rep.text.push_u64(u64.from_usize(line))?;
+    rep.text.push_str(": ")?;
+    rep.text.push_str(msg)?;
+    if name != "" {
+        rep.text.push(' ')?;
+        rep.text.push_str(name)?
+    }
+    rep.text.push('\n')?;
+    rep.errors = rep.errors.wrapping_add(1usize);
+    Ok(())
+}
+
+// 種別の語 (ksn defs の kw と同じ。impl は ImplLine)。
+pub fn kind_word(kind: parse::ast::Kind) -> &'static str {
+    if kind == parse::ast::Kind::ConstDef {
+        return "const"
+    }
+    if kind == parse::ast::Kind::EnumDef {
+        return "enum"
+    }
+    if kind == parse::ast::Kind::ExternDef {
+        return "extern"
+    }
+    if kind == parse::ast::Kind::FnDef {
+        return "fn"
+    }
+    if kind == parse::ast::Kind::ImplLine {
+        return "impl"
+    }
+    if kind == parse::ast::Kind::Import {
+        return "import"
+    }
+    if kind == parse::ast::Kind::StaticDef {
+        return "static"
+    }
+    if kind == parse::ast::Kind::TestDef {
+        return "test"
+    }
+    if kind == parse::ast::Kind::TraitDef {
+        return "trait"
+    }
+    if kind == parse::ast::Kind::TypeDef {
+        return "type"
+    }
+    "?"
+}
+
+// バイト位置 start から行末までの文字列 (末尾の空白を除く)。
+pub fn line_from(src: &[u8], start: usize) -> &str {
+    let mut last = start;
+    let mut stop = false;
+    for k in core::iter::range(start, src.len()) {
+        if !stop {
+            match src.get(k) {
+                Some(c) => if *c == 10u8 {
+                    stop = true
+                } else {
+                    last = k.wrapping_add(1usize)
+                },
+                None => {
+                    stop = true
+                },
+            }
+        }
+    }
+    resolve::ast::text(src, start, last).trim_end()
+}
+
+pub fn new() -> Result<Report, alloc::alloc::AllocError> {
+    let text = std::string::String::new();
+    let path = std::string::String::new();
+    let nosig = false;
+    Ok(Report {
+        text: text,
+        path: path,
+        errors: 0usize,
+        refs: 0usize,
+        sig: nosig,
+    })
+}
+
+// 以後の診断・定義の行に使うパスを設定する。
+pub fn set_path(rep: &mut Report, path: &str) -> Result<(), alloc::alloc::AllocError> {
+    rep.path.clear();
+    rep.path.push_str(path)?;
+    Ok(())
+}
+
+// 構文エラー 1 件 (パーサの符号を文言にする)。
+pub fn syntax(rep: &mut Report, line: usize, code: u32, want: u32) -> Result<(), resolve::Failure> {
+    rep.text.push_str("error PARSE ")?;
+    rep.text.push_str(rep.path.as_str())?;
+    rep.text.push(':')?;
+    rep.text.push_u64(u64.from_usize(line))?;
+    rep.text.push_str(": ")?;
+    rep.text.push_str(parse::err::message(code))?;
+    if want > 0u32 {
+        rep.text.push(' ')?;
+        parse::tok::push_code_name(&mut rep.text, want)?
+    }
+    rep.text.push('\n')?;
+    rep.errors = rep.errors.wrapping_add(1usize);
+    Ok(())
+}

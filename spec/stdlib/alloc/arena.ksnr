@@ -1,0 +1,167 @@
+impl Arena {
+    #[uses()]
+    #[panics(never)]
+    pub fn contains<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>, h: Handle<T>) -> bool {
+        self.get(h).is_some()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn get<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>, h: Handle<T>) -> Option<&T> {
+        match self.slots.get(h.index) {
+            Some(slot) => match slot {
+                Slot::Taken(g, value) => if *g == h.generation {
+                    Some(value)
+                } else {
+                    None
+                },
+                Slot::Free(_, _) => None,
+            },
+            None => None,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn get_mut<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, h: Handle<T>) -> Option<&mut T> {
+        match self.slots.get_mut(h.index) {
+            Some(slot) => match slot {
+                Slot::Taken(g, value) => if *g == h.generation {
+                    let vr: &mut T = value;
+                    Some(vr)
+                } else {
+                    None
+                },
+                Slot::Free(_, _) => None,
+            },
+            None => None,
+        }
+    }
+
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn insert<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, value: T) -> Result<Handle<T>, alloc::alloc::AllocError> {
+        if self.free != core::num::usize::MAX {
+            let index = self.free;
+            let mut generation = 0u32;
+            let mut free_head = core::num::usize::MAX;
+            match self.slots.get(index) {
+                Some(slot) => match slot {
+                    Slot::Free(g, next) => {
+                        generation = *g;
+                        free_head = *next
+                    },
+                    Slot::Taken(_g, _value) => return Err(alloc::alloc::AllocError {
+                        code: 1u32,
+                    }),
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            }
+            self.free = free_head;
+            self.live = self.live.wrapping_add(1usize);
+            match self.slots.get_mut(index) {
+                Some(slot) => {
+                    let fresh = Slot::Taken(generation, value);
+                    *slot = fresh;
+                    Ok(Handle {
+                        index: index,
+                        generation: generation,
+                    })
+                },
+                None => Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            }
+        } else {
+            if self.slots.len() >= self.slots.cap() {
+                let want = self.slots.cap().wrapping_mul(2usize).wrapping_add(4usize);
+                match self.slots.grow(want) {
+                    Ok(_grown) => {
+                    },
+                    Err(error) => return Err(error),
+                }
+            }
+            match self.slots.push_within_cap(Slot::Taken(0u32, value)) {
+                Ok(_done) => {
+                    let index = self.slots.len().wrapping_sub(1usize);
+                    self.live = self.live.wrapping_add(1usize);
+                    Ok(Handle {
+                        index: index,
+                        generation: 0u32,
+                    })
+                },
+                Err(_) => Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            }
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn is_empty<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>) -> bool {
+        self.live == 0usize
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn len<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>) -> usize {
+        self.live
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn new<T, A: alloc::alloc::Allocator>(allocator: A) -> Arena<T, A> {
+        let slots = alloc::raw::Buf::new(allocator);
+        Arena {
+            slots: slots,
+            free: core::num::usize::MAX,
+            live: 0usize,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn remove<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, h: Handle<T>) -> Option<T> {
+        let free_head = self.free;
+        let mut generation = 0u32;
+        match self.slots.get(h.index) {
+            Some(slot) => match slot {
+                Slot::Taken(g, _v2) => {
+                    generation = *g
+                },
+                Slot::Free(_, _) => return None,
+            },
+            None => return None,
+        }
+        if generation != h.generation {
+            return None
+        }
+        let bumped = generation.wrapping_add(1u32);
+        self.free = h.index;
+        self.live = self.live.wrapping_sub(1usize);
+        match self.slots.get_mut(h.index) {
+            Some(slot) => {
+                let past = core::mem::replace(slot, Slot::Free(bumped, free_head));
+                match past {
+                    Slot::Taken(_, value) => Some(value),
+                    Slot::Free(_, _) => None,
+                }
+            },
+            None => None,
+        }
+    }
+}
+
+impl<T> core::ops::Clone for Handle<T> {
+    #[uses()]
+    #[panics(never)]
+    fn clone(&self) -> Handle<T> {
+        Handle {
+            index: (*self).index,
+            generation: (*self).generation,
+        }
+    }
+}

@@ -1,0 +1,57 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    Http(std::http::Error),
+    Io(std::io::Error),
+    Net(std::net::Error),
+}
+
+fn address(port: u16) -> Result<std::string::String, Error> {
+    let mut address = std::string::String::new();
+    address.push_str("127.0.0.1:")?;
+    address.push_u64(u64.from_u16(port))?;
+    Ok(address)
+}
+
+fn exchange(listener: &std::net::TcpListener) -> Result<(), Error> {
+    let port = listener.local_port()?;
+    let address = crate::httpserver::address(port)?;
+    {
+        #[with(close = core::mem::drop(client.close()))]
+        let mut client = std::net::connect(address.as_str())?;
+        {
+            #[with(close = core::mem::drop(server.close()))]
+            let mut server = listener.accept()?;
+            let request_bytes = "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            std::http::write_all(&mut client, request_bytes.as_bytes())?;
+            let mut decoder = std::http::Decoder::new(8192usize, 65_536usize);
+            match std::http::read_request(&mut server, &mut decoder)? {
+                Some(request) => {
+                    std::io::print_line(request.method.as_str())?;
+                    std::io::print_line(request.path.as_str())?;
+                    send_response(&mut server, &request)?
+                },
+                None => return Err(Error::Http(std::http::Error::Truncated)),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Error> {
+    {
+        #[with(close = core::mem::drop(listener.close()))]
+        let listener = std::net::listen("127.0.0.1:0")?;
+        exchange(&listener)?
+    }
+    std::io::print_line("200 OK")?;
+    Ok(())
+}
+
+fn send_response(stream: &mut std::net::TcpStream, request: &std::http::Request) -> Result<(), Error> {
+    let body = "Hello, Kasane!\n";
+    let head = "Content-Type: text/plain; charset=utf-8\r\n";
+    let bytes = std::http::render(200u16, head, body.as_bytes(), request.keep_alive())?;
+    std::http::write_all(stream, bytes.as_slice())?;
+    Ok(())
+}

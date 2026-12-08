@@ -1,0 +1,613 @@
+impl TcpListener {
+    #[uses(io::handle, suspend)]
+    #[panics(never)]
+    pub fn accept_async(&self) -> Result<TcpStream, Error> {
+        loop {
+            match self.accept_timeout(0u64) {
+                Ok(conn) => return Ok(conn),
+                Err(e) => {
+                    if e.code != 110i32 {
+                        return Err(e)
+                    }
+                    if std::task::wait_io(self.descriptor, 0i32) != 0i32 {
+                        break
+                    }
+                },
+            }
+        }
+        Err(Error {
+            code: 110i32,
+        })
+    }
+}
+
+impl TcpStream {
+    #[uses(alloc, io::handle)]
+    #[panics(never)]
+    pub fn local_addr(&self) -> Result<std::string::String, std::io::Error> {
+        let mut buf = [0u8; 64];
+        let n = self.local_addr_raw(&mut buf)?;
+        text_range(&buf, 0usize, n)
+    }
+
+    #[uses(alloc, io::handle)]
+    #[panics(never)]
+    pub fn peer_addr(&self) -> Result<std::string::String, std::io::Error> {
+        let mut buf = [0u8; 64];
+        let n = self.peer_addr_raw(&mut buf)?;
+        text_range(&buf, 0usize, n)
+    }
+
+    #[uses(io::handle, suspend)]
+    #[panics(never)]
+    pub fn read_async(&mut self, buffer: &mut [u8]) -> Result<usize, std::io::Error> {
+        let mut out = Err(timed_out());
+        loop {
+            match self.read_try(buffer) {
+                Ok(n) => {
+                    out = Ok(n);
+                    break
+                },
+                Err(e) => {
+                    if e.code != 11i32 {
+                        out = Err(e);
+                        break
+                    }
+                    if std::task::wait_io(self.descriptor, 0i32) != 0i32 {
+                        break
+                    }
+                },
+            }
+        }
+        out
+    }
+
+    #[uses(io::handle, suspend)]
+    #[panics(never)]
+    pub fn write_async(&mut self, buffer: &[u8]) -> Result<usize, std::io::Error> {
+        let n = buffer.len();
+        let chunk = if n > 16_384usize {
+            16_384usize
+        } else {
+            n
+        };
+        let mut out = Err(timed_out());
+        loop {
+            let part = match buffer.sub(0usize, chunk) {
+                Some(p) => p,
+                None => return Err(timed_out()),
+            };
+            match self.write_try(part) {
+                Ok(k) => {
+                    out = Ok(k);
+                    break
+                },
+                Err(e) => {
+                    if e.code != 11i32 {
+                        out = Err(e);
+                        break
+                    }
+                    if std::task::wait_io(self.descriptor, 1i32) != 0i32 {
+                        break
+                    }
+                },
+            }
+        }
+        out
+    }
+}
+
+impl UdpSocket {
+    #[uses(io::net::listen)]
+    #[panics(never)]
+    pub fn bind(address: &str) -> Result<UdpSocket, Error> {
+        scope_net(scope_addr(address, true, true))?;
+        UdpSocket::os_bind(address)
+    }
+
+    #[uses(alloc, io::handle)]
+    #[panics(never)]
+    pub fn recv_from(&self, buffer: &mut [u8], from: &mut std::string::String) -> Result<usize, std::io::Error> {
+        let mut raw = [0u8; 128];
+        let n = self.recv_from_raw(buffer, &mut raw)?;
+        let mut stop = 0usize;
+        while stop < 128usize {
+            if raw.get(stop) == Some(&0u8) {
+                break
+            }
+            stop = stop + 1usize
+        }
+        let text = text_range(&raw, 0usize, stop)?;
+        from.clear();
+        match from.push_str(text.as_str()) {
+            Ok(_u) => {
+            },
+            Err(_) => return Err(oom()),
+        }
+        Ok(n)
+    }
+
+    #[uses(io::net::connect)]
+    #[panics(never)]
+    pub fn send_to(&self, buffer: &[u8], address: &str) -> Result<usize, std::io::Error> {
+        scope_io(scope_addr(address, false, true))?;
+        self.os_send_to(buffer, address)
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn at(s: &[u8], i: usize) -> usize {
+    match s.get(i) {
+        Some(c) => usize.from_u8(*c),
+        None => 256usize,
+    }
+}
+
+#[uses(io::net::connect)]
+#[panics(never)]
+pub fn connect(address: &str) -> Result<TcpStream, Error> {
+    scope_net(scope_addr(address, false, false))?;
+    os_connect(address)
+}
+
+#[uses(io::net::connect)]
+#[panics(never)]
+pub fn connect_timeout(address: &str, ms: u64) -> Result<TcpStream, Error> {
+    scope_net(scope_addr(address, false, false))?;
+    os_connect_timeout(address, ms)
+}
+
+#[uses()]
+#[panics(never)]
+fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
+    let bad = max.wrapping_add(1usize);
+    let n = to.wrapping_sub(from);
+    if to <= from || n > 5usize || n > 1usize && at(s, from) == 48usize {
+        return bad
+    }
+    let mut v = 0usize;
+    for i in core::iter::range(from, to) {
+        let c = at(s, i);
+        if c < 48usize || c > 57usize {
+            return bad
+        }
+        v = v.wrapping_mul(10usize).wrapping_add(c - 48usize)
+    }
+    if v > max {
+        bad
+    } else {
+        v
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn hexnum(s: &[u8], from: usize, to: usize) -> usize {
+    let mut v = 0usize;
+    for i in core::iter::range(from, to) {
+        v = v.wrapping_mul(16usize).wrapping_add(hexval(at(s, i)) & 15usize)
+    }
+    v
+}
+
+#[uses()]
+#[panics(never)]
+fn hexval(c: usize) -> usize {
+    if c >= 48usize && c <= 57usize {
+        return c - 48usize
+    }
+    if c >= 97usize && c <= 102usize {
+        return c - 87usize
+    }
+    if c >= 65usize && c <= 70usize {
+        return c - 55usize
+    }
+    16usize
+}
+
+#[uses()]
+#[panics(never)]
+fn ip_of(host: &[u8], out: &mut [usize]) -> usize {
+    let mut colon = false;
+    for i in core::iter::range(0usize, host.len()) {
+        if at(host, i) == 58usize {
+            colon = true
+        }
+    }
+    if !colon {
+        if parse_v4(host, 0usize, host.len(), out, 0usize) {
+            return 4usize
+        }
+        return 0usize
+    }
+    if !parse_v6(host, out) {
+        return 0usize
+    }
+    let mut zero = true;
+    for i in core::iter::range(0usize, 10usize) {
+        if val(out, i) != 0usize {
+            zero = false
+        }
+    }
+    if zero && val(out, 10usize) == 255usize && val(out, 11usize) == 255usize {
+        for i in core::iter::range(0usize, 4usize) {
+            let v = val(out, i.wrapping_add(12usize));
+            put(out, i, v)
+        }
+        return 4usize
+    }
+    if zero && val(out, 10usize) == 0usize && val(out, 11usize) == 0usize {
+        let high = val(out, 12usize) | val(out, 13usize) | val(out, 14usize);
+        let small = high == 0usize && val(out, 15usize) <= 1usize;
+        if !small {
+            return 1usize
+        }
+    }
+    6usize
+}
+
+#[uses()]
+#[panics(never)]
+fn line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, port: usize) -> bool {
+    let lo = hexnum(t, s.wrapping_add(2usize), s.wrapping_add(6usize));
+    let hi = hexnum(t, s.wrapping_add(6usize), s.wrapping_add(10usize));
+    if port <= 65_535usize && (port < lo || port > hi) {
+        return false
+    }
+    let kind = crate::std::net::at(t, s.wrapping_add(1usize));
+    let r = s.wrapping_add(10usize);
+    if kind == 110usize {
+        if fam != 0usize {
+            return false
+        }
+        return match t.sub(r, e) {
+            Some(x) => match core::str::from_utf8(x) {
+                Ok(n) => n.eq_ignore_ascii_case(name),
+                Err(_) => false,
+            },
+            None => false,
+        }
+    }
+    let want = if kind == 52usize {
+        4usize
+    } else {
+        6usize
+    };
+    if want != fam {
+        return false
+    }
+    let plen = hexnum(t, r, r.wrapping_add(2usize));
+    let bytes = if fam == 4usize {
+        4usize
+    } else {
+        16usize
+    };
+    for b in core::iter::range(0usize, bytes) {
+        let done = b.wrapping_mul(8usize);
+        if plen <= done {
+            return true
+        }
+        let left = plen.wrapping_sub(done);
+        let bits = if left >= 8usize {
+            8usize
+        } else {
+            left
+        };
+        let mut mask = 0usize;
+        for _k in core::iter::range(0usize, bits) {
+            mask = mask.wrapping_shr(1u32) | 128usize
+        }
+        let at = r.wrapping_add(2usize).wrapping_add(b.wrapping_mul(2usize));
+        let tb = hexnum(t, at, at.wrapping_add(2usize));
+        if (tb ^ val(ip, b)) & mask != 0usize {
+            return false
+        }
+    }
+    true
+}
+
+#[uses(io::net::listen)]
+#[panics(never)]
+pub fn listen(address: &str) -> Result<TcpListener, Error> {
+    scope_net(scope_addr(address, true, false))?;
+    os_listen(address)
+}
+
+#[uses()]
+#[panics(never)]
+fn oom() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::OutOfMemory,
+        code: 0i32,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn own_key(port: usize, udp: bool) -> usize {
+    if udp {
+        port.wrapping_add(65_536usize)
+    } else {
+        port
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usize) -> bool {
+    let mut part = 0usize;
+    let mut start = from;
+    for i in core::iter::range(from, to.wrapping_add(1usize)) {
+        if i == to || crate::std::net::at(s, i) == 46usize {
+            let v = dec(s, start, i, 255usize);
+            if v > 255usize || part >= 4usize {
+                return false
+            }
+            put(out, at.wrapping_add(part), v);
+            part = part + 1usize;
+            start = i.wrapping_add(1usize)
+        }
+    }
+    part == 4usize
+}
+
+#[uses()]
+#[panics(never)]
+fn parse_v6(s: &[u8], out: &mut [usize]) -> bool {
+    let n = s.len();
+    let mut i = 0usize;
+    let mut k = 0usize;
+    let mut gap = 99usize;
+    if at(s, 0usize) == 58usize {
+        if at(s, 1usize) != 58usize {
+            return false
+        }
+        gap = 0usize;
+        i = 2usize
+    }
+    while i < n {
+        let mut j = i;
+        let mut dot = false;
+        while j < n && at(s, j) != 58usize {
+            if at(s, j) == 46usize {
+                dot = true
+            }
+            j = j + 1usize
+        }
+        if dot {
+            if j != n || k > 12usize || !parse_v4(s, i, n, out, k) {
+                return false
+            }
+            k = k.wrapping_add(4usize);
+            i = n
+        } else {
+            let len = j.wrapping_sub(i);
+            if len == 0usize || len > 4usize || k > 14usize {
+                return false
+            }
+            let mut v = 0usize;
+            for p in core::iter::range(i, j) {
+                let h = hexval(at(s, p));
+                if h > 15usize {
+                    return false
+                }
+                v = v.wrapping_mul(16usize).wrapping_add(h)
+            }
+            put(out, k, v.wrapping_shr(8u32));
+            put(out, k.wrapping_add(1usize), v & 255usize);
+            k = k.wrapping_add(2usize);
+            if j == n {
+                i = n
+            } else if at(s, j.wrapping_add(1usize)) == 58usize {
+                if gap != 99usize {
+                    return false
+                }
+                gap = k;
+                i = j.wrapping_add(2usize)
+            } else {
+                i = j.wrapping_add(1usize);
+                if i == n {
+                    return false
+                }
+            }
+        }
+    }
+    if gap == 99usize {
+        return k == 16usize
+    }
+    if k > 14usize {
+        return false
+    }
+    let tail = k.wrapping_sub(gap);
+    for m in core::iter::range(0usize, tail) {
+        let v = val(out, k.wrapping_sub(1usize).wrapping_sub(m));
+        put(out, 15usize.wrapping_sub(m), v)
+    }
+    for m in core::iter::range(gap, 16usize.wrapping_sub(tail)) {
+        put(out, m, 0usize)
+    }
+    true
+}
+
+#[uses()]
+#[panics(never)]
+fn put(out: &mut [usize], i: usize, v: usize) {
+    if let Some(x) = out.get_mut(i) {
+        *x = v
+    }
+}
+
+#[uses(alloc, io::net::connect)]
+#[panics(never)]
+pub fn resolve(host: &str, port: u16) -> Result<std::vec::Vec<std::string::String>, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let total = resolve_raw(host, port, &mut buf)?;
+    let mut out = std::vec::Vec::new();
+    let mut start = 0usize;
+    for i in core::iter::range(0usize, total) {
+        if buf.get(i) == Some(&0u8) {
+            let s = text_range(&buf, start, i)?;
+            match out.push(s) {
+                Ok(_u) => {
+                },
+                Err(_) => return Err(oom()),
+            }
+            start = i.wrapping_add(1usize)
+        }
+    }
+    Ok(out)
+}
+
+#[uses(io::net::connect)]
+#[panics(never)]
+pub fn resolve_raw(host: &str, port: u16, out: &mut [u8]) -> Result<usize, std::io::Error> {
+    if scope_on(false) {
+        scope_io(scope_code(host, 65_536usize, false, false))?
+    }
+    os_resolve_raw(host, port, out)
+}
+
+#[uses(io::handle)]
+#[panics(never)]
+fn scope_addr(address: &str, listen: bool, udp: bool) -> i32 {
+    if !scope_on(listen) {
+        return 0i32
+    }
+    let at = match address.rfind(":") {
+        Some(i) => i,
+        None => return 22i32,
+    };
+    match address.split_at(at) {
+        Some((host, rest)) => {
+            let ps = rest.as_bytes();
+            let port = dec(ps, 1usize, ps.len(), 65_535usize);
+            if port > 65_535usize {
+                return 22i32
+            }
+            scope_code(host, port, listen, udp)
+        },
+        None => 22i32,
+    }
+}
+
+#[uses(io::handle)]
+#[panics(never)]
+fn scope_code(host: &str, port: usize, listen: bool, udp: bool) -> i32 {
+    let mut h = host;
+    if let Some(x) = host.strip_prefix("[") {
+        if let Some(y) = x.strip_suffix("]") {
+            h = y
+        }
+    }
+    let mut ip = [0usize; 16];
+    let fam = ip_of(h.as_bytes(), &mut ip);
+    if fam == 1usize || fam == 0usize && listen {
+        return 22i32
+    }
+    let name = match h.strip_suffix(".") {
+        Some(x) => x,
+        None => h,
+    };
+    let t = scope_table_raw().as_bytes();
+    let tag = if listen {
+        108usize
+    } else {
+        99usize
+    };
+    let mut s = 0usize;
+    for i in core::iter::range(0usize, t.len()) {
+        if at(t, i) == 10usize {
+            if at(t, s) == tag && line_hit(t, s, i, fam, &ip, name, port) {
+                return 0i32
+            }
+            s = i.wrapping_add(1usize)
+        }
+    }
+    let lo_a = fam == 4usize && val(&ip, 0usize) == 127usize;
+    let lo_b = val(&ip, 1usize) == 0usize && val(&ip, 2usize) == 0usize;
+    let lo_c = val(&ip, 3usize) == 1usize && port <= 65_535usize;
+    if !listen && t.get(2usize) == Some(&b'S') && lo_a && lo_b && lo_c {
+        if os_own_port(own_key(port, udp)) {
+            return 0i32
+        }
+    }
+    13i32
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_io(code: i32) -> Result<(), std::io::Error> {
+    if code == 0i32 {
+        return Ok(())
+    }
+    let kind = if code == 22i32 {
+        std::io::ErrorKind::InvalidInput
+    } else {
+        std::io::ErrorKind::PermissionDenied
+    };
+    Err(std::io::Error {
+        kind: kind,
+        code: 0i32,
+    })
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_net(code: i32) -> Result<(), Error> {
+    if code == 0i32 {
+        Ok(())
+    } else {
+        Err(Error {
+            code: code,
+        })
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_on(listen: bool) -> bool {
+    let t = scope_table_raw().as_bytes();
+    if listen {
+        t.get(1usize) == Some(&b'L')
+    } else {
+        t.get(0usize) == Some(&b'C')
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn text_range(bytes: &[u8], start: usize, last: usize) -> Result<std::string::String, std::io::Error> {
+    let mut out = std::string::String::new();
+    let part = match bytes.sub(start, last) {
+        Some(s) => s,
+        None => return Err(std::io::Error {
+            kind: std::io::ErrorKind::InvalidInput,
+            code: 0i32,
+        }),
+    };
+    match out.push_bytes(part) {
+        Ok(_u) => {
+        },
+        Err(_) => return Err(oom()),
+    }
+    Ok(out)
+}
+
+#[uses()]
+#[panics(never)]
+fn timed_out() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::TimedOut,
+        code: 110i32,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn val(s: &[usize], i: usize) -> usize {
+    match s.get(i) {
+        Some(x) => *x,
+        None => 0usize,
+    }
+}

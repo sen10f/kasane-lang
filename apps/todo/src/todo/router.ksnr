@@ -1,0 +1,556 @@
+use crate::todo::auth;
+use crate::todo::error;
+use crate::todo::http;
+use crate::todo::model;
+use crate::todo::store;
+
+pub const SESSION_COOKIE_MAX_AGE: u64 = 3600u64;
+
+pub const SESSION_COOKIE_NAME: &str = "session";
+
+// セッショントークンからユーザー ID を解決する。期限切れセッションは削除する。
+pub fn authenticate_user(db: &mut todo::store::Store, token: &str, now: i64) -> Result<i64, todo::error::Error> {
+    match db.find_session(token) {
+        Some(s) => {
+            if s.expires_at <= now {
+                core::mem::drop(db.remove_session(token)?);
+                return Err(error::Error::NotAuthenticated)
+            }
+            Ok(s.user_id)
+        },
+        None => Err(error::Error::NotAuthenticated),
+    }
+}
+
+fn create(db: &mut todo::store::Store, owner_id: i64, body: &str) -> Result<todo::http::Response, todo::error::Error> {
+    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let root = doc.root();
+    let (title, created_at) = model::from_create_value(&doc, root).map_err(error::from_json)?;
+    let added = db.add(title.as_str(), created_at.as_str(), owner_id)?;
+    let s = model::to_json(added)?;
+    Ok(http::json_response(201u16, s))
+}
+
+pub fn error_body(message: &str) -> Result<std::string::String, todo::error::Error> {
+    let mut out = std::string::String::new();
+    out.push_str("{\"error\":")?;
+    model::push_quoted(&mut out, message)?;
+    out.push_str("}")?;
+    Ok(out)
+}
+
+pub fn error_response(status: u16, message: &str) -> Result<todo::http::Response, todo::error::Error> {
+    let body = error_body(message)?;
+    Ok(http::json_response(status, body))
+}
+
+pub fn extract_session_token(cookie_header: &str) -> Option<std::string::String> {
+    let name = SESSION_COOKIE_NAME;
+    let start = match cookie_header.find(name) {
+        Some(p) => p,
+        None => return None,
+    };
+    let after_name_start = start.wrapping_add(name.len());
+    let (_, after_name) = match cookie_header.split_at(after_name_start) {
+        Some(pair) => pair,
+        None => return None,
+    };
+    if !after_name.starts_with("=") {
+        return None
+    }
+    let (_, token_value) = match after_name.split_at(1usize) {
+        Some(pair) => pair,
+        None => return None,
+    };
+    let semi = match token_value.find(";") {
+        Some(p) => p,
+        None => token_value.len(),
+    };
+    let (token_text, _) = match token_value.split_at(semi) {
+        Some(pair) => pair,
+        None => return None,
+    };
+    if token_text.is_empty() {
+        return None
+    }
+    match std::string::String::from_str(token_text) {
+        Ok(s) => Some(s),
+        Err(_) => None,
+    }
+}
+
+fn get_one(db: &todo::store::Store, id: i64) -> Result<todo::http::Response, todo::error::Error> {
+    match db.get(id) {
+        Some(t) => {
+            let s = model::to_json(t)?;
+            Ok(http::json_response(200u16, s))
+        },
+        None => error_response(404u16, "not found"),
+    }
+}
+
+fn list_all(db: &todo::store::Store, q: &str, page: usize, page_size: usize) -> Result<todo::http::Response, todo::error::Error> {
+    let body = db.search(q, page, page_size)?;
+    Ok(http::json_response(200u16, body))
+}
+
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
+pub fn login(db: &mut todo::store::Store, body: &str, ttl_seconds: u64) -> Result<todo::http::Response, todo::error::Error> {
+    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let root = doc.root();
+    let username_v = std::json::decode_field(&doc, root, "username", 0usize)?;
+    let username = std::json::decode_string(&doc, username_v)?;
+    let password_v = std::json::decode_field(&doc, root, "password", 1usize)?;
+    let password = std::json::decode_string(&doc, password_v)?;
+    let user = match db.find_user_by_username(username.as_str()) {
+        Some(u) => u,
+        None => return error_response(401u16, "invalid credentials"),
+    };
+    if !auth::verify(password.as_str(), user.salt.as_str(), user.password_hash.as_str()) {
+        return error_response(401u16, "invalid credentials")
+    }
+    let now_secs = std::datetime::DateTime::now().unix_seconds();
+    let ttl_i64 = match i64.try_from_u64(ttl_seconds) {
+        Ok(n) => n,
+        Err(_) => return error_response(400u16, "bad ttl"),
+    };
+    let expires_at = now_secs.wrapping_add(ttl_i64);
+    let token = auth::make_token()?;
+    let added = db.add_session(token.as_str(), user.id, expires_at)?;
+    let mut response = http::json_response(200u16, model::session_to_json(added)?);
+    let mut cookie_value = std::string::String::from_str("session=")?;
+    cookie_value.push_str(token.as_str())?;
+    cookie_value.push_str("; Path=/")?;
+    response.set_cookie = cookie_value;
+    Ok(response)
+}
+
+pub fn logout(db: &mut todo::store::Store, token: &str) -> Result<todo::http::Response, todo::error::Error> {
+    core::mem::drop(db.remove_session(token)?);
+    let body = std::string::String::new();
+    let mut response = http::json_response(200u16, body);
+    let cookie_text = "session=; Path=/; Max-Age=0";
+    let cookie_value = std::string::String::from_str(cookie_text)?;
+    response.set_cookie = cookie_value;
+    Ok(response)
+}
+
+fn patch(db: &mut todo::store::Store, _owner_id: i64, id: i64, body: &str) -> Result<todo::http::Response, todo::error::Error> {
+    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let root = doc.root();
+    let done_v = std::json::decode_field(&doc, root, "done", 0usize)?;
+    let done = match std::json::decode_bool(&doc, done_v) {
+        Ok(d) => d,
+        Err(_) => return error_response(400u16, "bad done"),
+    };
+    let updated = db.set_done(id, done)?;
+    let s = model::to_json(updated)?;
+    Ok(http::json_response(200u16, s))
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn query_param(query: &str, name: &str) -> Option<std::string::String> {
+    let mut start = 0usize;
+    while start < query.len() {
+        let (_, rest) = match query.split_at(start) {
+            Some(pair) => pair,
+            None => return None,
+        };
+        let eq_pos = match rest.find(name) {
+            Some(p) => start.wrapping_add(p),
+            None => return None,
+        };
+        if eq_pos > 0usize {
+            let prev_start = eq_pos - 1usize;
+            let (_, prev_rest) = match query.split_at(prev_start) {
+                Some(pair) => pair,
+                None => return None,
+            };
+            let (prev, _) = match prev_rest.split_at(1usize) {
+                Some(pair) => pair,
+                None => return None,
+            };
+            if prev != "&" {
+                start = eq_pos.wrapping_add(name.len());
+                continue
+            }
+        }
+        let after_name_start = eq_pos.wrapping_add(name.len());
+        let (_, after_name) = match query.split_at(after_name_start) {
+            Some(pair) => pair,
+            None => return None,
+        };
+        if !after_name.starts_with("=") {
+            start = after_name_start;
+            continue
+        }
+        let after_eq_start = after_name_start.wrapping_add(1usize);
+        let (_, after_eq) = match query.split_at(after_eq_start) {
+            Some(pair) => pair,
+            None => return None,
+        };
+        let amp_pos = match after_eq.find("&") {
+            Some(p) => after_eq_start.wrapping_add(p),
+            None => query.len(),
+        };
+        let value_start = after_eq_start;
+        let value_len = amp_pos.wrapping_sub(value_start);
+        let (_, value_rest) = match query.split_at(value_start) {
+            Some(pair) => pair,
+            None => return None,
+        };
+        let (value_text, _) = match value_rest.split_at(value_len) {
+            Some(pair) => pair,
+            None => return None,
+        };
+        match std::string::String::from_str(value_text) {
+            Ok(s) => return Some(s),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn read_page(query: &str) -> usize {
+    match query_param(query, "page") {
+        Some(s) => match usize.parse(s.as_str()) {
+            Ok(n) => n,
+            Err(_) => 1usize,
+        },
+        None => 1usize,
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn read_page_size(query: &str) -> usize {
+    match query_param(query, "page_size") {
+        Some(s) => match usize.parse(s.as_str()) {
+            Ok(n) => n,
+            Err(_) => store::DEFAULT_PAGE_SIZE,
+        },
+        None => store::DEFAULT_PAGE_SIZE,
+    }
+}
+
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
+pub fn register(db: &mut todo::store::Store, body: &str) -> Result<todo::http::Response, todo::error::Error> {
+    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let root = doc.root();
+    let username_v = std::json::decode_field(&doc, root, "username", 0usize)?;
+    let username = std::json::decode_string(&doc, username_v)?;
+    if username.len() > store::MAX_TITLE {
+        return error_response(400u16, "username too long")
+    }
+    let password_v = std::json::decode_field(&doc, root, "password", 1usize)?;
+    let password = std::json::decode_string(&doc, password_v)?;
+    let salt = auth::make_salt()?;
+    let hash = auth::hash_password(password.as_str(), salt.as_str())?;
+    let now = std::datetime::DateTime::now().to_rfc3339()?;
+    let added = db.add_user(username.as_str(), hash.as_str(), salt.as_str(), now.as_str())?;
+    let s = model::user_to_json(added)?;
+    Ok(http::json_response(201u16, s))
+}
+
+fn remove_one(db: &mut todo::store::Store, id: i64) -> Result<todo::http::Response, todo::error::Error> {
+    match db.remove(id) {
+        Ok(_u) => {
+            let empty = std::string::String::new();
+            Ok(http::json_response(204u16, empty))
+        },
+        Err(error::Error::NotFound) => error_response(404u16, "not found"),
+        Err(e) => Err(e),
+    }
+}
+
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
+pub fn route(db: &mut todo::store::Store, request: &todo::http::Request) -> Result<todo::http::Response, todo::error::Error> {
+    let now = std::datetime::DateTime::now().unix_seconds();
+    let (base_path, query) = split_query(request.path.as_str());
+    let path = base_path.as_str();
+    let cookie_text = request.cookie.as_str();
+    let session_token = if cookie_text.is_empty() {
+        std::string::String::new()
+    } else {
+        match extract_session_token(cookie_text) {
+            Some(t) => t,
+            None => std::string::String::new(),
+        }
+    };
+    match request.method {
+        http::Method::Get => {
+            if path == "/todos" {
+                let q_string = match query_param(query.as_str(), "q") {
+                    Some(v) => v,
+                    None => std::string::String::new(),
+                };
+                let q = q_string.as_str();
+                let page = read_page(query.as_str());
+                let page_size = read_page_size(query.as_str());
+                return list_all(db, q, page, page_size)
+            }
+            if path == "/stats" {
+                return stats(db)
+            }
+            if path.starts_with("/todos/") {
+                let id_text = match path.strip_prefix("/todos/") {
+                    Some(t) => t,
+                    None => return error_response(400u16, "bad path"),
+                };
+                let id = match i64.parse(id_text) {
+                    Ok(n) => n,
+                    Err(_) => return error_response(400u16, "bad id"),
+                };
+                return get_one(db, id)
+            }
+            error_response(404u16, "not found")
+        },
+        http::Method::Post => {
+            if path == "/todos" {
+                let owner_id = if !session_token.is_empty() {
+                    match authenticate_user(db, session_token.as_str(), now) {
+                        Ok(uid) => uid,
+                        Err(_) => return error_response(401u16, "unauthorized"),
+                    }
+                } else {
+                    return error_response(401u16, "unauthorized")
+                };
+                return create(db, owner_id, request.body.as_str())
+            }
+            if path == "/register" {
+                return register(db, request.body.as_str())
+            }
+            if path == "/login" {
+                let a = std::string::String::new();
+                let b = std::string::String::new();
+                let h = std::string::String::new();
+                let t = SESSION_COOKIE_MAX_AGE;
+                let m = 2048usize;
+                let config = todo::config::Config {
+                    addr: a,
+                    db: b,
+                    hist: h,
+                    ttl: t,
+                    max: m,
+                };
+                return login(db, request.body.as_str(), config.ttl)
+            }
+            if path == "/logout" {
+                let owner_id = if !session_token.is_empty() {
+                    match authenticate_user(db, session_token.as_str(), now) {
+                        Ok(uid) => uid,
+                        Err(_) => return error_response(401u16, "unauthorized"),
+                    }
+                } else {
+                    return error_response(401u16, "unauthorized")
+                };
+                core::mem::drop(owner_id);
+                return logout(db, session_token.as_str())
+            }
+            error_response(405u16, "method not allowed")
+        },
+        http::Method::Patch => {
+            if path.starts_with("/todos/") {
+                let owner_id = if !session_token.is_empty() {
+                    match authenticate_user(db, session_token.as_str(), now) {
+                        Ok(uid) => uid,
+                        Err(_) => return error_response(401u16, "unauthorized"),
+                    }
+                } else {
+                    return error_response(401u16, "unauthorized")
+                };
+                core::mem::drop(owner_id);
+                let id_text = match path.strip_prefix("/todos/") {
+                    Some(t) => t,
+                    None => return error_response(400u16, "bad path"),
+                };
+                let id = match i64.parse(id_text) {
+                    Ok(n) => n,
+                    Err(_) => return error_response(400u16, "bad id"),
+                };
+                return patch(db, 0i64, id, request.body.as_str())
+            }
+            error_response(405u16, "method not allowed")
+        },
+        http::Method::Delete => {
+            if path.starts_with("/todos/") {
+                let owner_id = if !session_token.is_empty() {
+                    match authenticate_user(db, session_token.as_str(), now) {
+                        Ok(uid) => uid,
+                        Err(_) => return error_response(401u16, "unauthorized"),
+                    }
+                } else {
+                    return error_response(401u16, "unauthorized")
+                };
+                core::mem::drop(owner_id);
+                let id_text = match path.strip_prefix("/todos/") {
+                    Some(t) => t,
+                    None => return error_response(400u16, "bad path"),
+                };
+                let id = match i64.parse(id_text) {
+                    Ok(n) => n,
+                    Err(_) => return error_response(400u16, "bad id"),
+                };
+                return remove_one(db, id)
+            }
+            error_response(405u16, "method not allowed")
+        },
+        http::Method::Other => error_response(405u16, "method not allowed"),
+    }
+}
+
+pub fn split_query(path: &str) -> (std::string::String, std::string::String) {
+    let qmark = path.find("?");
+    match qmark {
+        Some(p) => {
+            let (base_text, _) = match path.split_at(p) {
+                Some(pair) => pair,
+                None => (path, ""),
+            };
+            let (_, rest) = match path.split_at(p.wrapping_add(1usize)) {
+                Some(pair) => pair,
+                None => (path, ""),
+            };
+            let base_s = match std::string::String::from_str(base_text) {
+                Ok(s) => s,
+                Err(_) => std::string::String::new(),
+            };
+            let query_s = match std::string::String::from_str(rest) {
+                Ok(s) => s,
+                Err(_) => std::string::String::new(),
+            };
+            (base_s, query_s)
+        },
+        None => {
+            let base_s = match std::string::String::from_str(path) {
+                Ok(s) => s,
+                Err(_) => std::string::String::new(),
+            };
+            let query_s = std::string::String::new();
+            (base_s, query_s)
+        },
+    }
+}
+
+pub fn stats(db: &todo::store::Store) -> Result<todo::http::Response, todo::error::Error> {
+    let stats = db.stats()?;
+    let mut out = std::string::String::new();
+    out.push_str("{\"total\":")?;
+    out.push_u64(u64.from_usize(stats.total))?;
+    out.push_str(",\"completed\":")?;
+    out.push_u64(u64.from_usize(stats.completed))?;
+    out.push_str(",\"active\":")?;
+    out.push_u64(u64.from_usize(stats.active))?;
+    out.push_str(",\"users\":")?;
+    out.push_u64(u64.from_usize(stats.users))?;
+    out.push_str(",\"sessions\":")?;
+    out.push_u64(u64.from_usize(stats.sessions))?;
+    out.push_str("}")?;
+    Ok(http::json_response(200u16, out))
+}
+
+pub fn store_len(db: &todo::store::Store) -> usize {
+    db.len()
+}
+
+fn test_call(db: &mut todo::store::Store, method: todo::http::Method, path: &str, body: &str, cookie: &str) -> todo::http::Response {
+    let copy_path = match std::string::String::from_str(path) {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("alloc"),
+    };
+    let copy_body = match std::string::String::from_str(body) {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("alloc"),
+    };
+    let ck = match std::string::String::from_str(cookie) {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("alloc"),
+    };
+    let request = http::Request {
+        body: copy_body,
+        cookie: ck,
+        method: method,
+        path: copy_path,
+    };
+    match route(db, &request) {
+        Ok(r) => r,
+        Err(_) => core::panic::panic("route failed"),
+    }
+}
+
+fn test_store() -> todo::store::Store {
+    match store::Store::new("", "") {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("new failed"),
+    }
+}
+
+#[test(crate::todo::router::route)]
+fn create_get_list() {
+        let mut db = test_store();
+        core::mem::drop(db.add_session("test-token", 1i64, 9_999_999_999i64)?);
+        let r1 = test_call(&mut db, http::Method::Post, "/todos", "{\"title\":\"買い物\"}", "session=test-token");
+        core::check::eq(r1.status, 201u16);
+        let prefix1 = "{\"id\":1,\"title\":\"買い物\",\"done\":false,\"created_at\":\"2";
+        core::check::eq(r1.body.as_str().starts_with(prefix1), true);
+        let r2 = test_call(&mut db, http::Method::Get, "/todos", "", "");
+        core::check::eq(r2.status, 200u16);
+        core::check::eq(r2.body.as_str().contains("\"todos\":[{\"id\":1"), true);
+        let r3 = test_call(&mut db, http::Method::Get, "/todos/1", "", "");
+        core::check::eq(r3.status, 200u16);
+        let prefix3 = "{\"id\":1,\"title\":\"買い物\",\"done\":false";
+        core::check::eq(r3.body.as_str().starts_with(prefix3), true)
+}
+
+#[test(crate::todo::router::route)]
+fn delete_removes() {
+        let mut db = test_store();
+        core::mem::drop(db.add_session("test-token", 1i64, 9_999_999_999i64)?);
+        let d1 = test_call(&mut db, http::Method::Post, "/todos", "{\"title\":\"test\"}", "session=test-token");
+        core::mem::drop(d1);
+        let r4 = test_call(&mut db, http::Method::Delete, "/todos/1", "", "session=test-token");
+        core::check::eq(r4.status, 204u16);
+        let r5 = test_call(&mut db, http::Method::Get, "/todos/1", "", "");
+        core::check::eq(r5.status, 404u16);
+        let r6 = test_call(&mut db, http::Method::Get, "/todos", "", "");
+        core::check::eq(r6.body.as_str().contains("\"todos\":[]"), true)
+}
+
+#[test(crate::todo::router::route)]
+fn method_not_allowed() {
+        let mut db = test_store();
+        let g1 = test_call(&mut db, http::Method::Get, "/todos/1", "", "");
+        core::check::eq(g1.status, 404u16);
+        let p1 = test_call(&mut db, http::Method::Post, "/todos/1", "", "");
+        core::check::eq(p1.status, 405u16);
+        let g2 = test_call(&mut db, http::Method::Get, "/todos", "", "");
+        core::check::eq(g2.status, 200u16);
+        core::check::eq(db.len(), 0usize)
+}
+
+#[test(crate::todo::router::route)]
+fn patch_toggles_done() {
+        let mut db = test_store();
+        core::mem::drop(db.add_session("test-token", 1i64, 9_999_999_999i64)?);
+        let pt1 = test_call(&mut db, http::Method::Post, "/todos", "{\"title\":\"test\"}", "session=test-token");
+        core::mem::drop(pt1);
+        let r7 = test_call(&mut db, http::Method::Patch, "/todos/1", "{\"done\":true}", "session=test-token");
+        core::check::eq(r7.status, 200u16);
+        core::check::eq(r7.body.as_str().contains("\"done\":true"), true);
+        let r8 = test_call(&mut db, http::Method::Get, "/todos/1", "", "");
+        core::check::eq(r8.status, 200u16);
+        core::check::eq(r8.body.as_str().contains("\"done\":true"), true)
+}
+
+#[test(crate::todo::router::route)]
+fn unknown_id_is_404() {
+        let mut db = test_store();
+        let g = test_call(&mut db, http::Method::Get, "/todos/999", "", "");
+        core::check::eq(g.status, 404u16)
+}

@@ -1,0 +1,59 @@
+const EXPECT_PRIMES: u32 = 17_984u32;
+
+const EXPECT_SUM: u64 = 499_999_500_000u64;
+
+const N_SIEVE: usize = 200_000usize;
+
+const N_SUM: u64 = 1_000_000u64;
+
+pub fn count_primes(n: usize) -> Result<u32, alloc::alloc::AllocError> {
+    let mut flags = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        flags.push(true)?
+    }
+    flags[0usize] = false;
+    flags[1usize] = false;
+    let mut p = 2usize;
+    while p.wrapping_mul(p) < n {
+        let is_prime = match flags.get(p) {
+            Some(b) => *b,
+            None => false,
+        };
+        if is_prime {
+            let mut m = p.wrapping_mul(p);
+            while m < n {
+                flags[m] = false;
+                m = m.wrapping_add(p)
+            }
+        }
+        p = p.wrapping_add(1usize)
+    }
+    let mut count = 0u32;
+    for q in core::iter::range(0usize, n) {
+        let is_prime = match flags.get(q) {
+            Some(b) => *b,
+            None => false,
+        };
+        if is_prime {
+            count = count.wrapping_add(1u32)
+        }
+    }
+    Ok(count)
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(sum_to(N_SUM), EXPECT_SUM);
+    match count_primes(N_SIEVE) {
+        Ok(c) => core::check::eq(c, EXPECT_PRIMES),
+        Err(_) => core::panic::panic("oom"),
+    }
+    Ok(())
+}
+
+pub fn sum_to(n: u64) -> u64 {
+    let mut acc = 0u64;
+    for i in core::iter::range(0u64, n) {
+        acc = acc.wrapping_add(i)
+    }
+    acc
+}

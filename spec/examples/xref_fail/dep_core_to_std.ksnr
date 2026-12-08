@@ -1,0 +1,4 @@
+pub fn f(e: std::io::Error) -> i32 {
+    core::mem::drop(e);
+    1i32
+}

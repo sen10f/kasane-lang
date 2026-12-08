@@ -1,0 +1,18 @@
+const EXPECT: u64 = 196_418u64;
+
+const N: u64 = 27u64;
+
+#[uses()]
+#[panics(never)]
+#[stack(4096)]
+pub fn fib(n: u64) -> u64 {
+    if n < 2u64 {
+        return n
+    }
+    fib(n - 1u64).wrapping_add(fib(n - 2u64))
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(fib(N), EXPECT);
+    Ok(())
+}

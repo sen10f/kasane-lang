@@ -1,0 +1,45 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    A,
+    B,
+    C,
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(run_fsm(&[65u8, 66u8]), State::C);
+    core::check::eq(run_fsm(&[65u8, 65u8]), State::A);
+    core::check::eq(run_fsm(&[66u8, 65u8]), State::B);
+    core::check::eq(run_fsm(&[]), State::A);
+    std::io::print_line("fsm ok")?;
+    Ok(())
+}
+
+pub fn run_fsm(inputs: &[u8]) -> State {
+    let mut s = State::A;
+    let n = inputs.len();
+    for i in core::iter::range(0usize, n) {
+        match inputs.get(i) {
+            Some(v) => {
+                s = step(s, *v)
+            },
+            None => break,
+        }
+    }
+    s
+}
+
+pub fn step(s: State, input: u8) -> State {
+    match s {
+        State::A => if input == 65u8 {
+            State::B
+        } else {
+            State::A
+        },
+        State::B => if input == 66u8 {
+            State::C
+        } else {
+            State::A
+        },
+        State::C => State::C,
+    }
+}

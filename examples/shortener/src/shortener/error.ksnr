@@ -1,0 +1,34 @@
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadRequest,
+    Closed,
+    Corrupt,
+    Full,
+    Io(std::io::Error),
+    Mismatch,
+    Net(std::net::Error),
+    TooLarge,
+}
+
+pub fn bad_number(_value: core::num::ParseIntError) -> Error {
+    Error::BadRequest
+}
+
+pub fn bad_text(_value: core::str::Utf8Error) -> Error {
+    Error::BadRequest
+}
+
+pub fn io_failed() -> Error {
+    Error::Io(std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: 0i32,
+    })
+}
+
+pub fn push_failed(value: alloc::string::PushBytesError) -> Error {
+    match value {
+        alloc::string::PushBytesError::Alloc(a) => Error::Alloc(a),
+        alloc::string::PushBytesError::InvalidUtf8(_) => Error::BadRequest,
+    }
+}

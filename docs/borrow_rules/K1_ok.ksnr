@@ -1,0 +1,7 @@
+fn main() {
+    core::mem::drop(pair(7u32))
+}
+
+fn pair<T: core::ops::Copy>(x: T) -> (T, T) {
+    (x, x)
+}

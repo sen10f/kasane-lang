@@ -1,0 +1,252 @@
+pub const CONTEXTUAL: &str = "stack impls derive linear layout requires capture link close is";
+
+pub const CX_CAPTURE: u32 = 107u32;
+
+pub const CX_CLOSE: u32 = 109u32;
+
+pub const CX_DERIVE: u32 = 103u32;
+
+pub const CX_IMPLS: u32 = 102u32;
+
+pub const CX_LAYOUT: u32 = 105u32;
+
+pub const CX_LINEAR: u32 = 104u32;
+
+pub const CX_LINK: u32 = 108u32;
+
+pub const CX_REQUIRES: u32 = 106u32;
+
+pub const CX_STACK: u32 = 101u32;
+
+pub const ESCAPES: &str = "ntr\\0'\"xu";
+
+pub const KEYWORDS: &str = "fn type enum trait impl const static extern test end import let mut if else match loop while for in break continue return true false self Self pub uses panics unsafe move with dyn blanket never may async await where ref as";
+
+pub const KW_BLANKET: u32 = 35u32;
+
+pub const KW_BREAK: u32 = 21u32;
+
+pub const KW_CONST: u32 = 6u32;
+
+pub const KW_CONTINUE: u32 = 22u32;
+
+pub const KW_DYN: u32 = 34u32;
+
+pub const KW_ELSE: u32 = 15u32;
+
+pub const KW_END: u32 = 10u32;
+
+pub const KW_ENUM: u32 = 3u32;
+
+pub const KW_EXTERN: u32 = 8u32;
+
+pub const KW_FALSE: u32 = 25u32;
+
+pub const KW_FN: u32 = 1u32;
+
+pub const KW_FOR: u32 = 19u32;
+
+pub const KW_IF: u32 = 14u32;
+
+pub const KW_IMPL: u32 = 5u32;
+
+pub const KW_IMPORT: u32 = 11u32;
+
+pub const KW_IN: u32 = 20u32;
+
+pub const KW_IS: u32 = 110u32;
+
+pub const KW_LET: u32 = 12u32;
+
+pub const KW_LOOP: u32 = 17u32;
+
+pub const KW_MATCH: u32 = 16u32;
+
+pub const KW_MAY: u32 = 37u32;
+
+pub const KW_MOVE: u32 = 32u32;
+
+pub const KW_MUT: u32 = 13u32;
+
+pub const KW_NEVER: u32 = 36u32;
+
+pub const KW_PANICS: u32 = 30u32;
+
+pub const KW_PUB: u32 = 28u32;
+
+pub const KW_RETURN: u32 = 23u32;
+
+pub const KW_SELF: u32 = 26u32;
+
+pub const KW_SELF_TYPE: u32 = 27u32;
+
+pub const KW_STATIC: u32 = 7u32;
+
+pub const KW_TEST: u32 = 9u32;
+
+pub const KW_TRAIT: u32 = 4u32;
+
+pub const KW_TRUE: u32 = 24u32;
+
+pub const KW_TYPE: u32 = 2u32;
+
+pub const KW_UNSAFE: u32 = 31u32;
+
+pub const KW_USES: u32 = 29u32;
+
+pub const KW_WHILE: u32 = 18u32;
+
+pub const KW_WITH: u32 = 33u32;
+
+pub const OPS1: &str = "()[]{},.:;=<>+-*/%&|^!?";
+
+pub const OP_ANDAND: u32 = 307u32;
+
+pub const OP_ARROW: u32 = 302u32;
+
+pub const OP_COLONCOLON: u32 = 309u32;
+
+pub const OP_EQEQ: u32 = 303u32;
+
+pub const OP_FATARROW: u32 = 301u32;
+
+pub const OP_GE: u32 = 306u32;
+
+pub const OP_LE: u32 = 305u32;
+
+pub const OP_NE: u32 = 304u32;
+
+pub const OP_OROR: u32 = 308u32;
+
+pub const PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str";
+
+pub const PRIM_STR: u32 = 17u32;
+
+pub const SUFFIXES: &str = "i128 u128 isize usize i16 i32 i64 u16 u32 u64 i8 u8 f32 f64";
+
+pub const WILD: u32 = 200u32;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Bstr,
+    Byte,
+    Char,
+    Eof,
+    Float,
+    Ident,
+    Int,
+    Kw,
+    Life,
+    Nl,
+    Op,
+    Prim,
+    Str,
+    Upper,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tok {
+    pub code: u32,
+    pub stop: usize,
+    pub kind: Kind,
+    pub line: usize,
+    pub start: usize,
+}
+
+pub fn is_bool_kw(code: u32) -> bool {
+    code == KW_TRUE || code == KW_FALSE
+}
+
+// 名前の位置に置ける予約語 (blanket / self / Self)。
+pub fn is_name_kw(code: u32) -> bool {
+    code == KW_BLANKET || code == KW_SELF || code == KW_SELF_TYPE
+}
+
+pub fn is_panic_kw(code: u32) -> bool {
+    code == KW_NEVER || code == KW_MAY
+}
+
+// 識別子・大文字名・基本型名。
+pub fn is_plain_name(t: Tok) -> bool {
+    let k = t.kind;
+    k == Kind::Ident || k == Kind::Upper || k == Kind::Prim
+}
+
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Bstr => "bstr",
+        Kind::Byte => "byte",
+        Kind::Char => "char",
+        Kind::Eof => "eof",
+        Kind::Float => "float",
+        Kind::Ident => "ident",
+        Kind::Int => "int",
+        Kind::Kw => "kw",
+        Kind::Life => "life",
+        Kind::Nl => "nl",
+        Kind::Op => "op",
+        Kind::Prim => "prim",
+        Kind::Str => "str",
+        Kind::Upper => "upper",
+    }
+}
+
+pub fn new(kind: Kind, code: u32, start: usize, stop: usize, line: usize) -> Tok {
+    Tok {
+        code: code,
+        stop: stop,
+        kind: kind,
+        line: line,
+        start: start,
+    }
+}
+
+// 記号・予約語の符号を `'名前'` として追記する。
+#[uses(alloc)]
+#[panics(never)]
+pub fn push_code_name(out: &mut std::string::String, code: u32) -> Result<(), alloc::alloc::AllocError> {
+    out.push('\'')?;
+    let ops2 = "=> -> == != <= >= && || ::";
+    let kws = KEYWORDS;
+    let cxs = CONTEXTUAL;
+    if code >= 1000u32 {
+        let kw = code - 1000u32;
+        if kw >= 101u32 {
+            push_word(out, cxs, kw - 100u32)?
+        } else {
+            push_word(out, kws, kw)?
+        }
+    } else if code >= 301u32 {
+        push_word(out, ops2, code - 300u32)?
+    } else {
+        match char.try_from_u32(code) {
+            Some(c) => out.push(c)?,
+            None => core::mem::drop(0u8),
+        }
+    }
+    out.push('\'')
+}
+
+// 語表の n 番目 (1 始まり) の語を追記する。
+pub fn push_word(out: &mut std::string::String, table: &str, n: u32) -> Result<(), alloc::alloc::AllocError> {
+    let mut i = 0u32;
+    for w in table.split(" ") {
+        i = i.wrapping_add(1u32);
+        if i == n {
+            return out.push_str(w)
+        }
+    }
+    Ok(())
+}
+
+// 語表 (空白区切り) の中の位置 (1 始まり)。無ければ 0。
+pub fn word_code(table: &str, word: &[u8]) -> u32 {
+    let mut n = 0u32;
+    for w in table.split(" ") {
+        n = n.wrapping_add(1u32);
+        if w.as_bytes() == word {
+            return n
+        }
+    }
+    0u32
+}

@@ -1,0 +1,215 @@
+impl Vec {
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn append<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, other: &mut Vec<T, A>) -> Result<(), alloc::alloc::AllocError> {
+        let before = self.len();
+        match self.reserve(other.len()) {
+            Ok(_done) => {
+            },
+            Err(error) => return Err(error),
+        }
+        loop {
+            match other.pop() {
+                Some(x) => match self.push(x) {
+                    Ok(_done) => {
+                    },
+                    Err(error) => return Err(error),
+                },
+                None => break,
+            }
+        }
+        let after = self.len();
+        if let Some(tail) = self.as_mut_slice().sub_mut(before, after) {
+            tail.reverse()
+        }
+        Ok(())
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn as_mut_slice<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) -> &mut [T] {
+        self.buf.as_mut_slice()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn as_slice<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> &[T] {
+        self.buf.as_slice()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn capacity<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> usize {
+        self.buf.cap()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn clear<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) {
+        self.buf.clear()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn contains<T: core::cmp::PartialEq<T>, A: alloc::alloc::Allocator>(self: &Vec<T, A>, value: &T) -> bool {
+        let mut i = 0usize;
+        while i < self.len() {
+            if let Some(x) = self.as_slice().get(i) {
+                if x.eq(value) {
+                    return true
+                }
+            }
+            i = i + 1usize
+        }
+        false
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn dedup<T: core::cmp::PartialEq<T>, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) {
+        let n = self.len();
+        if n < 2usize {
+            return
+        }
+        let mut keep = 1usize;
+        for i in core::iter::range(1usize, n) {
+            let same = match self.as_slice().get(i) {
+                Some(x) => match self.as_slice().get(keep.wrapping_sub(1usize)) {
+                    Some(y) => x.eq(y),
+                    None => false,
+                },
+                None => true,
+            };
+            if !same {
+                match self.as_mut_slice().swap(keep, i) {
+                    Ok(_done) => {
+                    },
+                    Err(_) => return,
+                }
+                keep = keep.wrapping_add(1usize)
+            }
+        }
+        self.truncate(keep)
+    }
+
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn extend_from_slice<T: alloc::alloc::TryClone, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, source: &[T]) -> Result<(), alloc::alloc::AllocError> {
+        match self.reserve(source.len()) {
+            Ok(_done) => {
+            },
+            Err(error) => return Err(error),
+        }
+        let mut i = 0usize;
+        while i < source.len() {
+            if let Some(x) = source.get(i) {
+                match x.try_clone() {
+                    Ok(c) => match self.push(c) {
+                        Ok(_done) => {
+                        },
+                        Err(error) => return Err(error),
+                    },
+                    Err(error) => return Err(error),
+                }
+            }
+            i = i + 1usize
+        }
+        Ok(())
+    }
+
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn insert<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, index: usize, value: T) -> Result<(), InsertError> {
+        if index > self.buf.len() {
+            return Err(InsertError::OutOfBounds)
+        }
+        match self.buf.insert_within_cap(index, value) {
+            Ok(_) => Ok(()),
+            Err(back) => {
+                match self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize)) {
+                    Ok(_grown) => {
+                    },
+                    Err(error) => return Err(InsertError::Alloc(error)),
+                }
+                match self.buf.insert_within_cap(index, back) {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(InsertError::Alloc(alloc::alloc::AllocError {
+                        code: 1u32,
+                    })),
+                }
+            },
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn is_empty<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> bool {
+        self.buf.is_empty()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn len<T, A: alloc::alloc::Allocator>(self: &Vec<T, A>) -> usize {
+        self.buf.len()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn pop<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>) -> Option<T> {
+        self.buf.pop()
+    }
+
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn push<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, value: T) -> Result<(), alloc::alloc::AllocError> {
+        match self.buf.push_within_cap(value) {
+            Ok(_) => Ok(()),
+            Err(back) => {
+                match self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize)) {
+                    Ok(_grown) => {
+                    },
+                    Err(error) => return Err(error),
+                }
+                match self.buf.push_within_cap(back) {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(alloc::alloc::AllocError {
+                        code: 1u32,
+                    }),
+                }
+            },
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn remove<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, index: usize) -> Option<T> {
+        self.buf.remove(index)
+    }
+
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn reserve<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, additional: usize) -> Result<(), alloc::alloc::AllocError> {
+        let want = self.buf.len().wrapping_add(additional);
+        let cap = self.buf.cap();
+        if want > cap {
+            let doubled = cap.wrapping_mul(2usize).wrapping_add(4usize);
+            let target = if want > doubled {
+                want
+            } else {
+                doubled
+            };
+            match self.buf.grow(target) {
+                Ok(_grown) => {
+                },
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn truncate<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, length: usize) {
+        self.buf.truncate(length)
+    }
+}

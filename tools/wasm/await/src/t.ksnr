@@ -1,0 +1,51 @@
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_timer_start"]
+    fn raw_timer_start(ms: i32) -> u32;
+}
+
+// 先に two 個のタイマーを作り、遅い方を先に待つ。速い方の結果は、待つ前に JS から届く (結果の置き場に残る)。
+fn buffered() {
+    let slow = timer_start(30i32);
+    let fast = timer_start(0i32);
+    let a = std::task::await_js(slow);
+    say("slow done");
+    let b = std::task::await_js(fast);
+    if a + b == 14i32 {
+        say("buffered ok")
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::task::block_on(|| -> () {
+        say("waiting");
+        let a = wait_value(10i32);
+        say("first");
+        let b = wait_value(20i32);
+        if a + b == 14i32 {
+            say("both 7")
+        }
+        buffered()
+    });
+    Ok(())
+}
+
+fn say(text: &str) {
+    match std::io::print_line(text) {
+        Ok(u) => u,
+        Err(_) => (),
+    }
+}
+
+fn timer_start(ms: i32) -> u32 {
+    unsafe { safety!("t", "call the JS import ksn_timer_start (a timer that resolves later)");
+        raw_timer_start(ms)
+    }
+}
+
+// JS の Promise (タイマー) の完了を待つ (仕様 5.6 の第 5 段)。完了の値は JS が `ksn_resume` で渡す。
+fn wait_value(ms: i32) -> i32 {
+    let h = timer_start(ms);
+    std::task::await_js(h)
+}

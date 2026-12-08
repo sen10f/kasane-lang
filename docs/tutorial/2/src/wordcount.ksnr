@@ -1,0 +1,79 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    Io(std::io::Error),
+    Utf8(core::str::Utf8Error),
+}
+
+fn add_word(counts: &mut std::collections::HashMap<std::string::String, usize>, word: &str) -> Result<(), Error> {
+    match counts.get_mut_str(word) {
+        Some(count) => {
+            *count = count.wrapping_add(1usize);
+            Ok(())
+        },
+        None => {
+            let key = std::string::String::from_str(word)?;
+            match counts.insert(key, 1usize) {
+                Ok(_) => Ok(()),
+                Err(error) => Err(Error::Alloc(error)),
+            }
+        },
+    }
+}
+
+fn count_text(text: &str) -> Result<std::collections::HashMap<std::string::String, usize>, Error> {
+    let mut counts = std::collections::HashMap::new();
+    let mut word = std::string::String::new();
+    for c in text.chars() {
+        if c.is_ascii_whitespace() {
+            if !word.is_empty() {
+                add_word(&mut counts, word.as_str())?;
+                word.clear()
+            }
+        } else {
+            word.push(c)?
+        }
+    }
+    if !word.is_empty() {
+        add_word(&mut counts, word.as_str())?
+    }
+    Ok(counts)
+}
+
+fn main() -> Result<(), Error> {
+    let text = read_file("sample.txt")?;
+    let counts = count_text(text.as_str())?;
+    print_count(&counts, "Kasane")?;
+    print_count(&counts, "checks")?;
+    print_count(&counts, "Language")?;
+    let mut line = std::string::String::new();
+    line.push_str("unique words: ")?;
+    line.push_u64(u64.from_usize(counts.len()))?;
+    std::io::print_line(line.as_str())?;
+    Ok(())
+}
+
+fn print_count(counts: &std::collections::HashMap<std::string::String, usize>, word: &str) -> Result<(), Error> {
+    let count = match counts.get_str(word) {
+        Some(value) => *value,
+        None => 0usize,
+    };
+    let mut line = std::string::String::new();
+    line.push_str(word)?;
+    line.push_str(": ")?;
+    line.push_u64(u64.from_usize(count))?;
+    std::io::print_line(line.as_str())?;
+    Ok(())
+}
+
+fn read_file(path: &str) -> Result<std::string::String, Error> {
+    let mut data = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut data)?)
+    }
+    let mut text = std::string::String::new();
+    text.push_str(core::str::from_utf8(data.as_slice())?)?;
+    Ok(text)
+}

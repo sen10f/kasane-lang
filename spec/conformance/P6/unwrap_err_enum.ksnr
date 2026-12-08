@@ -1,0 +1,15 @@
+#[derive(Debug)]
+pub enum Bad {
+    Code(u32),
+    Pair(u32, bool),
+}
+
+fn get() -> Result<u32, Bad> {
+    Err(Bad::Pair(7u32, true))
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(get().unwrap(), 0u32);
+    Ok(())
+}

@@ -1,0 +1,154 @@
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Acc {
+    count: i32,
+    sum: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Rect {
+    min: Point,
+    max: Point,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Size {
+    w: i32,
+    h: i32,
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:rect_area"]
+    fn rect_area(r: Rect) -> f64;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:rect_each_vertex"]
+    fn rect_each_vertex(r: Rect, f: fn_t!(fn(f64, f64, *mut Acc) -> (), uses![], never), user: *mut Acc);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:rect_from"]
+    fn rect_from(a: Point, b: Point) -> Rect;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:rect_grow"]
+    fn rect_grow(r: *mut Rect, d: f64);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:size_area"]
+    fn size_area(s: Size) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "shapes:size_make"]
+    fn size_make(w: i32, h: i32) -> Size;
+}
+
+fn area(r: Rect) -> f64 {
+    unsafe { safety!("shapes", "struct by value (MEMORY class: 32 bytes)");
+        rect_area(r)
+    }
+}
+
+fn area_of_size(w: i32, h: i32) -> i32 {
+    unsafe { safety!("shapes", "a small struct returned in a register");
+        size_area(size_make(w, h))
+    }
+}
+
+fn grown(r: Rect, d: f64) -> Rect {
+    let mut copy = r;
+    let p = unsafe { safety!("shapes", "take a raw pointer to a local struct");
+        core::ptr::from_mut(&mut copy)
+    };
+    unsafe { safety!("shapes", "struct by pointer");
+        rect_grow(p, d)
+    }
+    copy
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let r = rect(0.0f64, 0.0f64, 3.0f64, 2.0f64);
+    core::check::eq(area(r), 6.0f64);
+    core::check::eq(area(grown(r, 1.0f64)), 20.0f64);
+    let stats = vertex_stats(r);
+    core::check::eq(stats.count, 4i32);
+    core::check::eq(stats.sum, 10.0f64);
+    core::check::eq(area_of_size(6i32, 7i32), 42i32);
+    std::io::print_line("shapes ok")
+}
+
+fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+    let a = Point {
+        x: x0,
+        y: y0,
+    };
+    let b = Point {
+        x: x1,
+        y: y1,
+    };
+    unsafe { safety!("shapes", "structs by value, returned in registers or memory");
+        rect_from(a, b)
+    }
+}
+
+fn vertex(x: f64, y: f64, user: *mut Acc) {
+    unsafe { safety!("callback", "accumulate through the user data pointer");
+        let acc = core::ptr::read(user);
+        let sum = acc.sum + x + y;
+        core::ptr::write(user, Acc {
+            count: acc.count.wrapping_add(1i32),
+            sum: sum,
+        })
+    }
+}
+
+fn vertex_stats(r: Rect) -> Acc {
+    let mut acc = Acc {
+        count: 0i32,
+        sum: 0.0f64,
+    };
+    let p = unsafe { safety!("shapes", "take a raw pointer to a local accumulator");
+        core::ptr::from_mut(&mut acc)
+    };
+    unsafe { safety!("shapes", "callback with user data");
+        rect_each_vertex(r, vertex, p)
+    }
+    acc
+}
+
+#[test(crate::shapes::area)]
+fn area() {
+        core::check::eq(area(rect(1.0f64, 1.0f64, 4.0f64, 5.0f64)), 12.0f64)
+}
+
+#[test(crate::shapes::vertex_stats)]
+fn vertices() {
+        let s = vertex_stats(rect(0.0f64, 0.0f64, 1.0f64, 1.0f64));
+        core::check::eq(s.count, 4i32);
+        core::check::eq(s.sum, 4.0f64)
+}

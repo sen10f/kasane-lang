@@ -1,0 +1,143 @@
+use crate::shortener_https::error;
+use crate::shortener_https::json;
+use crate::shortener_https::store;
+
+// 応答の中身。`location` が空でなければ `Location` ヘッダになる。
+pub struct Reply {
+    pub body: std::string::String,
+    pub location: std::string::String,
+    pub status: u16,
+}
+
+pub fn empty() -> std::string::String {
+    std::string::String::new()
+}
+
+pub fn error_reply(status: u16, message: &str) -> Result<Reply, shortener_https::error::Error> {
+    let body = json::error_body(message)?;
+    let location = empty();
+    Ok(Reply {
+        body: body,
+        location: location,
+        status: status,
+    })
+}
+
+fn lookup(db: &shortener_https::store::Store, path: &str) -> Result<Reply, shortener_https::error::Error> {
+    let code_text = match path.strip_prefix("/") {
+        Some(c) => c,
+        None => return error_reply(400u16, "bad path"),
+    };
+    match db.lookup(code_text) {
+        Some(url) => {
+            let body = json::link_body(code_text, url)?;
+            let location = std::string::String::from_str(url)?;
+            Ok(Reply {
+                body: body,
+                location: location,
+                status: 302u16,
+            })
+        },
+        None => error_reply(404u16, "not found"),
+    }
+}
+
+// 応答を組み立てる (`location` は空でなければ `Location`)。
+pub fn reply(status: u16, body: std::string::String, location: std::string::String) -> Reply {
+    Reply {
+        body: body,
+        location: location,
+        status: status,
+    }
+}
+
+// 要求 1 件の経路。`method` と `path` は要求行のまま、`body` は本体の文字列 (UTF-8 として読めたもの)。
+pub fn route(db: &mut shortener_https::store::Store, method: &str, path: &str, body: &str) -> Result<Reply, shortener_https::error::Error> {
+    if method == "GET" {
+        if path == "/stats" {
+            let stats = json::stats_body(db.len())?;
+            let location = empty();
+            let reply = crate::shortener_https::router::reply(200u16, stats, location);
+            return Ok(reply)
+        }
+        if path == "/shorten" {
+            return error_reply(405u16, "method not allowed")
+        }
+        return lookup(db, path)
+    }
+    if method == "POST" {
+        if path == "/shorten" {
+            return shorten(db, body)
+        }
+        return error_reply(405u16, "method not allowed")
+    }
+    error_reply(405u16, "method not allowed")
+}
+
+fn shorten(db: &mut shortener_https::store::Store, body: &str) -> Result<Reply, shortener_https::error::Error> {
+    let url = body.trim();
+    if !store::is_valid_url(url) {
+        return error_reply(400u16, "invalid url")
+    }
+    match db.add(url) {
+        Ok(code_text) => {
+            let out = json::link_body(code_text.as_str(), url)?;
+            let location = empty();
+            Ok(Reply {
+                body: out,
+                location: location,
+                status: 201u16,
+            })
+        },
+        Err(error::Error::Alloc(a)) => Err(error::Error::Alloc(a)),
+        Err(_) => error_reply(500u16, "storage failure"),
+    }
+}
+
+fn test_call(db: &mut shortener_https::store::Store, method: &str, path: &str, body: &str) -> Reply {
+    match route(db, method, path, body) {
+        Ok(r) => r,
+        Err(_) => core::panic::panic("route failed"),
+    }
+}
+
+fn test_store() -> shortener_https::store::Store {
+    match store::Store::new("") {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("new failed"),
+    }
+}
+
+#[test(crate::shortener_https::router::route)]
+fn get_known_code_redirects() {
+        let mut db = test_store();
+        core::mem::drop(test_call(&mut db, "POST", "/shorten", "http://a.test/x"));
+        let r = test_call(&mut db, "GET", "/1000", "");
+        core::check::eq(r.status, 302u16);
+        core::check::eq(r.location.as_str(), "http://a.test/x");
+        core::check::eq(r.body.as_str(), "{\"code\":\"1000\",\"url\":\"http://a.test/x\"}")
+}
+
+#[test(crate::shortener_https::router::route)]
+fn method_not_allowed() {
+        let mut db = test_store();
+        let posted = test_call(&mut db, "DELETE", "/shorten", "http://a.test/");
+        core::check::eq(posted.status, 405u16);
+        core::check::eq(test_call(&mut db, "PUT", "/1000", "").status, 405u16);
+        core::check::eq(test_call(&mut db, "POST", "/stats", "").status, 405u16);
+        core::check::eq(test_call(&mut db, "GET", "/shorten", "").status, 405u16);
+        core::check::eq(db.len(), 0usize)
+}
+
+#[test(crate::shortener_https::router::route)]
+fn shorten_and_stats() {
+        let mut db = test_store();
+        let r = test_call(&mut db, "POST", "/shorten", "  http://a.test/x\r\n");
+        core::check::eq(r.status, 201u16);
+        core::check::eq(r.body.as_str(), "{\"code\":\"1000\",\"url\":\"http://a.test/x\"}");
+        let ftp = test_call(&mut db, "POST", "/shorten", "ftp://a.test/");
+        core::check::eq(ftp.status, 400u16);
+        let stats = test_call(&mut db, "GET", "/stats", "");
+        core::check::eq(stats.body.as_str(), "{\"links\":1}");
+        core::check::eq(test_call(&mut db, "GET", "/1001", "").status, 404u16)
+}

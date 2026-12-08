@@ -1,0 +1,9 @@
+fn div(a: i32, b: i32) -> i32 {
+    a / b
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(div(-2_147_483_648i32, -1i32), 0i32);
+    Ok(())
+}

@@ -99,7 +99,7 @@ on `ui_layout`. `kasane.lock` is version 2 and records the hash and public API o
 each path dependency (including the transitive `ui_layout`). After editing `../tree`
 or `../layout`, `ksn check` reports E9022; run `ksn update` here to re-record them.
 
-Tests are in `src/ui/event_test.ksnh` and cover hit testing (leaf, parent/child,
+Tests are in `src/ui/event_test.ksnr` and cover hit testing (leaf, parent/child,
 nested, topmost, outside), capture during drag, focus tab order and wrap, IME
 commit routing to focus, key events with modifiers, replay determinism, and quit
 routing.

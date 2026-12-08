@@ -1,0 +1,39 @@
+const EXPECT_HITS: u32 = 5_999_000u32;
+
+const EXPECT_MISSES: u32 = 2000u32;
+
+const N: u32 = 2000u32;
+
+fn main() -> Result<(), std::io::Error> {
+    match run(N) {
+        Ok((hits, misses)) => {
+            core::check::eq(hits, EXPECT_HITS);
+            core::check::eq(misses, EXPECT_MISSES)
+        },
+        Err(_) => core::panic::panic("oom"),
+    }
+    Ok(())
+}
+
+pub fn run(n: u32) -> Result<(u32, u32), alloc::alloc::AllocError> {
+    let mut m = std::collections::HashMap::new();
+    for i in core::iter::range(0u32, n) {
+        core::mem::drop(m.insert(i, i.wrapping_mul(3u32).wrapping_add(1u32))?)
+    }
+    let mut hits = 0u32;
+    let mut misses = 0u32;
+    let mut k = 0u32;
+    let limit = n.wrapping_mul(2u32);
+    while k < limit {
+        match m.get(&k) {
+            Some(v) => {
+                hits = hits.wrapping_add(*v)
+            },
+            None => {
+                misses = misses.wrapping_add(1u32)
+            },
+        }
+        k = k.wrapping_add(1u32)
+    }
+    Ok((hits, misses))
+}

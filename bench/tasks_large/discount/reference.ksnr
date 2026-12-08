@@ -1,0 +1,165 @@
+#[derive(Debug, Clone, Copy)]
+pub struct AmountOff {
+    amount: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FreeOver {
+    threshold: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PercentOff {
+    percent: u32,
+}
+
+pub struct Pricer {
+    rules: std::vec::Vec<Slot>,
+}
+
+pub trait Rule<E: uses, P: panics> {
+    #[uses(E)]
+    #[panics(P)]
+    fn apply(&self, price: u32) -> u32;
+    fn kind(&self) -> RuleKind;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RuleKind {
+    Percent,
+    Amount,
+    Free,
+    Step,
+}
+
+struct Slot {
+    rule: std::boxed::Box<dyn Rule<uses![], never> + 'static>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StepOff {
+    step: u32,
+    off: u32,
+}
+
+impl Rule<uses![], never> for AmountOff {
+    fn apply(&self, price: u32) -> u32 {
+        match price.checked_sub(self.amount) {
+            Some(v) => v,
+            None => 0u32,
+        }
+    }
+
+    fn kind(&self) -> RuleKind {
+        RuleKind::Amount
+    }
+}
+
+impl Rule<uses![], never> for FreeOver {
+    fn apply(&self, price: u32) -> u32 {
+        if price >= self.threshold {
+            0u32
+        } else {
+            price
+        }
+    }
+
+    fn kind(&self) -> RuleKind {
+        RuleKind::Free
+    }
+}
+
+impl Rule<uses![], never> for PercentOff {
+    fn apply(&self, price: u32) -> u32 {
+        let off = match price.checked_mul(self.percent) {
+            Some(full) => match full.checked_div(100u32) {
+                Some(v) => v,
+                None => 0u32,
+            },
+            None => 0u32,
+        };
+        match price.checked_sub(off) {
+            Some(v) => v,
+            None => 0u32,
+        }
+    }
+
+    fn kind(&self) -> RuleKind {
+        RuleKind::Percent
+    }
+}
+
+impl Pricer {
+    fn add<R: Rule<uses![], never>>(&mut self, r: R) -> Result<(), alloc::alloc::AllocError> {
+        let b = std::boxed::Box::new(r)?;
+        let slot = Slot {
+            rule: alloc::boxed::Box::into_dyn(b),
+        };
+        self.rules.push(slot)?;
+        Ok(())
+    }
+
+    fn clear(&mut self) {
+        self.rules.truncate(0usize)
+    }
+
+    fn count(&self) -> usize {
+        self.rules.len()
+    }
+
+    fn kinds(&self) -> Result<std::vec::Vec<RuleKind>, alloc::alloc::AllocError> {
+        let mut out = std::vec::Vec::new();
+        let mut i = 0usize;
+        while i < self.rules.len() {
+            match self.rules.get(i) {
+                Some(slot) => out.push(slot.rule.kind())?,
+                None => break,
+            }
+            i = i.wrapping_add(1usize)
+        }
+        Ok(out)
+    }
+
+    fn new() -> Pricer {
+        Pricer {
+            rules: std::vec::Vec::new(),
+        }
+    }
+
+    fn price(&self, base: u32) -> u32 {
+        let mut p = base;
+        let mut i = 0usize;
+        while i < self.rules.len() {
+            match self.rules.get(i) {
+                Some(slot) => {
+                    p = slot.rule.apply(p);
+                    ()
+                },
+                None => break,
+            }
+            i = i.wrapping_add(1usize)
+        }
+        p
+    }
+}
+
+impl Rule<uses![], never> for StepOff {
+    fn apply(&self, price: u32) -> u32 {
+        let steps = match price.checked_div(self.step) {
+            Some(v) => v,
+            None => 0u32,
+        };
+        let off = match steps.checked_mul(self.off) {
+            Some(v) => v,
+            None => 0u32,
+        };
+        match price.checked_sub(off) {
+            Some(v) => v,
+            None => 0u32,
+        }
+    }
+
+    fn kind(&self) -> RuleKind {
+        RuleKind::Step
+    }
+}

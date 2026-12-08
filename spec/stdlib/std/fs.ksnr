@@ -1,0 +1,784 @@
+pub struct DirEntry {
+    pub name: std::string::String,
+    pub kind: FileKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    Dir,
+    File,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Metadata {
+    pub size: u64,
+    pub kind: FileKind,
+    pub modified_ns: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScopeHit {
+    from: usize,
+    to: usize,
+    len: usize,
+}
+
+impl Dir {
+    #[uses(io::fs::read)]
+    #[panics(never)]
+    pub fn open(path: &str) -> Result<Dir, std::io::Error> {
+        let mut buf = [0u8; 4096];
+        let h = match scope_pick(path, false, &mut buf)? {
+            Some(h) => h,
+            None => return os_open_dir(path),
+        };
+        let rel = scope_rel(&buf, h)?;
+        let root = scope_text(h);
+        if rel.is_empty() {
+            return os_open_dir(root)
+        }
+        let d = os_open_dir(root)?;
+        let r = d.open_dir_beneath(rel);
+        core::mem::drop(d.close());
+        r
+    }
+}
+
+impl File {
+    #[uses(io::handle)]
+    #[panics(never)]
+    pub fn metadata(&self) -> Result<Metadata, std::io::Error> {
+        metadata_fd(self)
+    }
+
+    #[uses(alloc, io::handle)]
+    #[panics(never)]
+    pub fn read_to_end_limited(&mut self, max: usize) -> Result<std::vec::Vec<u8>, std::io::Error> {
+        read_to_end_limited_raw(self, max)
+    }
+}
+
+impl WriteDir {
+    #[uses(io::fs::write)]
+    #[panics(never)]
+    pub fn open(path: &str) -> Result<WriteDir, std::io::Error> {
+        let mut buf = [0u8; 4096];
+        let h = match scope_pick(path, true, &mut buf)? {
+            Some(h) => h,
+            None => return os_open_write_dir(path),
+        };
+        let rel = scope_rel(&buf, h)?;
+        let root = scope_text(h);
+        if rel.is_empty() {
+            return os_open_write_dir(root)
+        }
+        let d = os_open_write_dir(root)?;
+        let r = d.open_dir_beneath(rel);
+        core::mem::drop(d.close());
+        r
+    }
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn create(path: &str) -> Result<File, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, true, &mut buf)? {
+        Some(h) => h,
+        None => return os_create(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_create(root)
+    }
+    let d = os_open_write_dir(root)?;
+    let r = d.create_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn create_dir(path: &str) -> Result<(), std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, true, &mut buf)? {
+        Some(h) => h,
+        None => return os_create_dir(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_create_dir(root)
+    }
+    let d = os_open_write_dir(root)?;
+    let r = d.make_dir_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::read, io::fs::write)]
+#[panics(never)]
+pub fn create_dir_all(path: &str) -> Result<(), std::io::Error> {
+    let bytes = path.as_bytes();
+    let total = bytes.len();
+    let mut i = 1usize;
+    while i <= total {
+        let at_end = i == total;
+        let is_sep = match bytes.get(i) {
+            Some(b) => *b == b'/',
+            None => false,
+        };
+        if at_end || is_sep {
+            let prefix = match path.split_at(i) {
+                Some((head, _)) => head,
+                None => path,
+            };
+            if !prefix.ends_with("/") {
+                make_dir_if_absent(prefix, at_end)?
+            }
+        }
+        i = i.wrapping_add(1usize)
+    }
+    Ok(())
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
+    if !scope_on(true) {
+        return os_create_temp(template)
+    }
+    let mut buf = [0u8; 4096];
+    let h = match core::str::from_utf8(template) {
+        Ok(path) => match scope_pick(path, true, &mut buf)? {
+            Some(h) => h,
+            None => return Err(invalid()),
+        },
+        Err(_) => return Err(invalid()),
+    };
+    let rl = h.to.wrapping_sub(h.from);
+    if rl >= h.len {
+        return Err(invalid())
+    }
+    let d = os_open_write_dir(scope_text(h))?;
+    let r = match buf.sub_mut(rl + 1usize, h.len) {
+        Some(rel) => d.temp_beneath(rel),
+        None => Err(invalid()),
+    };
+    core::mem::drop(d.close());
+    let tl = template.len();
+    let mut k = 0usize;
+    while k < tl && template.get(tl.wrapping_sub(k).wrapping_sub(1usize)) != Some(&b'/') {
+        k = k + 1usize
+    }
+    if k <= h.len {
+        if let Some(src) = buf.sub(h.len.wrapping_sub(k), h.len) {
+            if let Some(dst) = template.sub_mut(tl.wrapping_sub(k), tl) {
+                core::mem::drop(dst.copy_from(src))
+            }
+        }
+    }
+    r
+}
+
+#[uses(io::fs::read)]
+#[panics(never)]
+pub fn exists(path: &str) -> bool {
+    if !scope_on(false) {
+        return os_exists(path)
+    }
+    match stat_raw(path, 1u32) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn invalid() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::InvalidInput,
+        code: 0i32,
+    }
+}
+
+#[uses(io::fs::read, io::fs::write)]
+#[panics(never)]
+fn make_dir_if_absent(path: &str, last: bool) -> Result<(), std::io::Error> {
+    match create_dir(path) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            if e.kind == std::io::ErrorKind::AlreadyExists {
+                let is_dir = match metadata(path) {
+                    Ok(md) => md.kind == FileKind::Dir,
+                    Err(_m) => match WriteDir::open(path) {
+                        Ok(d) => {
+                            core::mem::drop(d.close());
+                            true
+                        },
+                        Err(_) => false,
+                    },
+                };
+                if is_dir {
+                    return Ok(())
+                }
+            }
+            if !last && e.kind == std::io::ErrorKind::PermissionDenied && e.code == 0i32 {
+                return Ok(())
+            }
+            Err(e)
+        },
+    }
+}
+
+#[uses(io::fs::read)]
+#[panics(never)]
+pub fn metadata(path: &str) -> Result<Metadata, std::io::Error> {
+    let size = stat_raw(path, 0u32)?;
+    let code = stat_raw(path, 1u32)?;
+    let modified = stat_raw(path, 2u32)?;
+    let kind = match code {
+        0u64 => FileKind::File,
+        1u64 => FileKind::Dir,
+        _ => FileKind::Other,
+    };
+    Ok(Metadata {
+        size: size,
+        kind: kind,
+        modified_ns: modified,
+    })
+}
+
+#[uses(io::handle)]
+#[panics(never)]
+fn metadata_fd(file: &File) -> Result<Metadata, std::io::Error> {
+    let size = stat_fd_raw(file, 0u32)?;
+    let code = stat_fd_raw(file, 1u32)?;
+    let modified = stat_fd_raw(file, 2u32)?;
+    let kind = match code {
+        0u64 => FileKind::File,
+        1u64 => FileKind::Dir,
+        _ => FileKind::Other,
+    };
+    Ok(Metadata {
+        size: size,
+        kind: kind,
+        modified_ns: modified,
+    })
+}
+
+#[uses()]
+#[panics(never)]
+fn oom() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::OutOfMemory,
+        code: 0i32,
+    }
+}
+
+#[uses(io::fs::read)]
+#[panics(never)]
+pub fn open(path: &str) -> Result<File, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, false, &mut buf)? {
+        Some(h) => h,
+        None => return os_open(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_open(root)
+    }
+    let d = os_open_dir(root)?;
+    let r = d.open_file_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn open_append(path: &str) -> Result<File, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, true, &mut buf)? {
+        Some(h) => h,
+        None => return os_open_append(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_open_append(root)
+    }
+    let d = os_open_write_dir(root)?;
+    let r = d.append_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::read)]
+#[panics(never)]
+pub fn open_dir_raw(path: &str) -> Result<Dir, std::io::Error> {
+    Dir::open(path)
+}
+
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
+pub fn read_dir(path: &str) -> Result<std::vec::Vec<DirEntry>, std::io::Error> {
+    let mut raw: std::vec::Vec<u8> = std::vec::Vec::new();
+    core::mem::drop(read_dir_raw(path, &mut raw)?);
+    let bytes = raw.as_slice();
+    let total = bytes.len();
+    let mut out = std::vec::Vec::new();
+    let mut i = 0usize;
+    while i < total {
+        let kind = match bytes.get(i) {
+            Some(b) => if *b == 0u8 {
+                FileKind::File
+            } else if *b == 1u8 {
+                FileKind::Dir
+            } else {
+                FileKind::Other
+            },
+            None => FileKind::Other,
+        };
+        let start = i + 1usize;
+        let mut j = start;
+        while j < total {
+            if bytes.get(j) == Some(&0u8) {
+                break
+            }
+            j = j + 1usize
+        }
+        let name_bytes = match bytes.sub(start, j) {
+            Some(s) => s,
+            None => return Err(oom()),
+        };
+        let mut name = std::string::String::new();
+        match name.push_bytes(name_bytes) {
+            Ok(_u) => {
+            },
+            Err(_) => return Err(std::io::Error {
+                kind: std::io::ErrorKind::InvalidInput,
+                code: 0i32,
+            }),
+        }
+        match out.push(DirEntry {
+            name: name,
+            kind: kind,
+        }) {
+            Ok(_u) => {
+            },
+            Err(_) => return Err(oom()),
+        }
+        i = j.wrapping_add(1usize)
+    }
+    Ok(out)
+}
+
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
+pub fn read_dir_raw<A: alloc::alloc::Allocator>(path: &str, out: &mut alloc::vec::Vec<u8, A>) -> Result<usize, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, false, &mut buf)? {
+        Some(h) => h,
+        None => return os_read_dir(path, out),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_read_dir(root, out)
+    }
+    let d = os_open_dir(root)?;
+    let r = match d.open_dir_beneath(rel) {
+        Ok(sub) => {
+            let v = sub.read_dir_raw(out);
+            core::mem::drop(sub.close());
+            v
+        },
+        Err(e) => Err(e),
+    };
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(alloc, io::handle)]
+#[panics(never)]
+fn read_to_end_limited_raw(file: &mut File, max: usize) -> Result<std::vec::Vec<u8>, std::io::Error> {
+    let mut out = std::vec::Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut one = [0u8; 1];
+    loop {
+        let len = out.len();
+        let gap = max.wrapping_sub(len);
+        if gap >= 4096usize {
+            let n = file.read(&mut chunk)?;
+            if n == 0usize {
+                return Ok(out)
+            }
+            let part = match chunk.sub(0usize, n) {
+                Some(s) => s,
+                None => return Err(oom()),
+            };
+            match out.extend_from_slice(part) {
+                Ok(_u) => {
+                },
+                Err(_) => return Err(oom()),
+            }
+        } else {
+            let n = file.read(&mut one)?;
+            if n == 0usize {
+                return Ok(out)
+            }
+            let part = match one.sub(0usize, n) {
+                Some(s) => s,
+                None => return Err(oom()),
+            };
+            match out.extend_from_slice(part) {
+                Ok(_u) => {
+                },
+                Err(_) => return Err(oom()),
+            }
+            if out.len() > max {
+                return Err(std::io::Error {
+                    kind: std::io::ErrorKind::Other,
+                    code: 0i32,
+                })
+            }
+        }
+    }
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn remove_dir(path: &str) -> Result<(), std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, true, &mut buf)? {
+        Some(h) => h,
+        None => return os_remove_dir(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_remove_dir(root)
+    }
+    let d = os_open_write_dir(root)?;
+    let r = d.remove_dir_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn remove_file(path: &str) -> Result<(), std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, true, &mut buf)? {
+        Some(h) => h,
+        None => return os_remove_file(path),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_remove_file(root)
+    }
+    let d = os_open_write_dir(root)?;
+    let r = d.remove_beneath(rel);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(io::fs::write)]
+#[panics(never)]
+pub fn rename(from: &str, to: &str) -> Result<(), std::io::Error> {
+    let mut a = [0u8; 4096];
+    let mut b = [0u8; 4096];
+    let ha = match scope_pick(from, true, &mut a)? {
+        Some(h) => h,
+        None => return os_rename(from, to),
+    };
+    let hb = match scope_pick(to, true, &mut b)? {
+        Some(h) => h,
+        None => return os_rename(from, to),
+    };
+    let ra = scope_rel(&a, ha)?;
+    let rb = scope_rel(&b, hb)?;
+    if ha.from != hb.from || ra.is_empty() || rb.is_empty() {
+        return Err(invalid())
+    }
+    let d = os_open_write_dir(scope_text(ha))?;
+    let r = d.rename_beneath(ra, rb);
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_denied() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::PermissionDenied,
+        code: 0i32,
+    }
+}
+
+#[uses(io::handle)]
+#[panics(never)]
+fn scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std::io::Error> {
+    let p = path.as_bytes();
+    let mut n = 0usize;
+    if p.first() != Some(&b'/') {
+        n = os_cwd(buf)?;
+        if n > buf.len() {
+            return Err(invalid())
+        }
+        if n == 1usize {
+            n = 0usize
+        }
+    }
+    let total = p.len();
+    let mut s = 0usize;
+    let mut i = 0usize;
+    while i <= total {
+        let at_sep = match p.get(i) {
+            Some(x) => *x == b'/',
+            None => true,
+        };
+        if at_sep {
+            let c = match p.sub(s, i) {
+                Some(c) => c,
+                None => return Err(invalid()),
+            };
+            n = match scope_push(buf, n, c) {
+                Some(k) => k,
+                None => return Err(invalid()),
+            };
+            s = i.wrapping_add(1usize)
+        }
+        i = i.wrapping_add(1usize)
+    }
+    Ok(n)
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_on(write: bool) -> bool {
+    let t = scope_table_raw().as_bytes();
+    if write {
+        t.get(1usize) == Some(&b'W')
+    } else {
+        t.get(0usize) == Some(&b'R')
+    }
+}
+
+#[uses(io::handle)]
+#[panics(never)]
+fn scope_pick(path: &str, write: bool, buf: &mut [u8]) -> Result<Option<ScopeHit>, std::io::Error> {
+    if !scope_on(write) {
+        return Ok(None)
+    }
+    let n = scope_norm(path, buf)?;
+    let norm = match buf.sub(0usize, n) {
+        Some(x) => x,
+        None => return Err(invalid()),
+    };
+    match scope_root(norm, write) {
+        Some(h) => Ok(Some(h)),
+        None => Err(scope_denied()),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
+    let cl = c.len();
+    if cl == 0usize {
+        return Some(n)
+    }
+    let dot = c.first() == Some(&b'.');
+    if cl == 1usize && dot {
+        return Some(n)
+    }
+    if cl == 2usize && dot && c.get(1usize) == Some(&b'.') {
+        let mut k = n;
+        while k > 0usize {
+            k = k - 1usize;
+            if buf.get(k) == Some(&b'/') {
+                return Some(k)
+            }
+        }
+        return Some(0usize)
+    }
+    match buf.get_mut(n) {
+        Some(x) => {
+            *x = b'/'
+        },
+        None => return None,
+    }
+    let start = n.wrapping_add(1usize);
+    let stop = start.wrapping_add(cl);
+    if stop < start {
+        return None
+    }
+    match buf.sub_mut(start, stop) {
+        Some(dst) => match dst.copy_from(c) {
+            Ok(_) => Some(stop),
+            Err(_) => None,
+        },
+        None => None,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_rel(buf: &[u8], h: ScopeHit) -> Result<&str, std::io::Error> {
+    let rl = h.to.wrapping_sub(h.from);
+    if rl >= h.len {
+        return Ok("")
+    }
+    match buf.sub(rl + 1usize, h.len) {
+        Some(x) => match core::str::from_utf8(x) {
+            Ok(s) => Ok(s),
+            Err(_) => Err(invalid()),
+        },
+        None => Err(invalid()),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_root(norm: &[u8], write: bool) -> Option<ScopeHit> {
+    let t = scope_table_raw().as_bytes();
+    let tag = if write {
+        b'w'
+    } else {
+        b'r'
+    };
+    let n = norm.len();
+    let mut best: Option<ScopeHit> = None;
+    let mut best_len = 0usize;
+    let total = t.len();
+    let mut s = 0usize;
+    for i in core::iter::range(0usize, total) {
+        if t.get(i) == Some(&b'\n') {
+            let from = s.wrapping_add(1usize);
+            if t.get(s) == Some(&tag) && i >= from {
+                let rl = i.wrapping_sub(from);
+                if rl <= n && (matches!(best, None) || rl > best_len) {
+                    if let Some(root) = t.sub(from, i) {
+                        if let Some(head) = norm.sub(0usize, rl) {
+                            let edge = rl == n || norm.get(rl) == Some(&b'/');
+                            if edge && core::slice::ct_eq(root, head) {
+                                best = Some(ScopeHit {
+                                    from: from,
+                                    to: i,
+                                    len: n,
+                                });
+                                best_len = rl
+                            }
+                        }
+                    }
+                }
+            }
+            s = i.wrapping_add(1usize)
+        }
+    }
+    best
+}
+
+#[uses()]
+#[panics(never)]
+fn scope_text(h: ScopeHit) -> &'static str {
+    if h.to == h.from {
+        return "/"
+    }
+    let t = scope_table_raw();
+    match t.split_at(h.to) {
+        Some((head, _tail)) => match head.split_at(h.from) {
+            Some((_, root)) => root,
+            None => "",
+        },
+        None => "",
+    }
+}
+
+#[uses(io::fs::read)]
+#[panics(never)]
+pub fn stat_raw(path: &str, field: u32) -> Result<u64, std::io::Error> {
+    let mut buf = [0u8; 4096];
+    let h = match scope_pick(path, false, &mut buf)? {
+        Some(h) => h,
+        None => return os_stat(path, field),
+    };
+    let rel = scope_rel(&buf, h)?;
+    let root = scope_text(h);
+    if rel.is_empty() {
+        return os_stat(root, field)
+    }
+    let d = os_open_dir(root)?;
+    let r = match d.open_path_beneath(rel) {
+        Ok(f) => {
+            let v = stat_fd_raw(&f, field);
+            core::mem::drop(f.close());
+            v
+        },
+        Err(e) => Err(e),
+    };
+    core::mem::drop(d.close());
+    r
+}
+
+#[uses(alloc, io::fs::write)]
+#[panics(never)]
+pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
+    let mut name = std::vec::Vec::new();
+    match name.extend_from_slice(path.as_bytes()) {
+        Ok(_u) => {
+        },
+        Err(_) => return Err(oom()),
+    }
+    match name.extend_from_slice(".ksn-tmp-XXXXXXXXXXXX".as_bytes()) {
+        Ok(_u) => {
+        },
+        Err(_) => return Err(oom()),
+    }
+    let mut file = create_temp_raw(name.as_mut_slice())?;
+    let tmp = match core::str::from_utf8(name.as_slice()) {
+        Ok(s) => s,
+        Err(_) => {
+            core::mem::drop(file.close());
+            return Err(oom())
+        },
+    };
+    match file.write(bytes) {
+        Ok(_n) => {
+        },
+        Err(e) => {
+            core::mem::drop(file.close());
+            core::mem::drop(remove_file(tmp));
+            return Err(e)
+        },
+    }
+    match file.sync() {
+        Ok(_u) => {
+        },
+        Err(e) => {
+            core::mem::drop(file.close());
+            core::mem::drop(remove_file(tmp));
+            return Err(e)
+        },
+    }
+    match file.close() {
+        Ok(_u) => {
+        },
+        Err(e) => {
+            core::mem::drop(remove_file(tmp));
+            return Err(e)
+        },
+    }
+    match rename(tmp, path) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            core::mem::drop(remove_file(tmp));
+            Err(e)
+        },
+    }
+}

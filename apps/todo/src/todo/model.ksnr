@@ -1,0 +1,439 @@
+const MAX_TAG: usize = 64usize;
+
+const MAX_TAGS: usize = 16usize;
+
+const MAX_TITLE: usize = 2048usize;
+
+#[derive(Debug)]
+pub struct Session {
+    pub token: std::string::String,
+    pub user_id: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Todo {
+    pub id: i64,
+    pub title: std::string::String,
+    pub done: bool,
+    pub created_at: std::string::String,
+}
+
+pub struct TodoExtra {
+    pub updated_at: std::string::String,
+    pub tags: std::vec::Vec<std::string::String>,
+    pub deadline: std::string::String,
+    pub owner_id: i64,
+}
+
+pub struct UpdateFields {
+    pub title: Option<std::string::String>,
+    pub done: Option<bool>,
+    pub deadline: Option<std::string::String>,
+    pub tags: Option<std::vec::Vec<std::string::String>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct User {
+    pub id: i64,
+    pub username: std::string::String,
+    pub password_hash: std::string::String,
+    pub salt: std::string::String,
+    pub created_at: std::string::String,
+}
+
+pub fn decode_array(doc: &std::json::Doc, at: usize) -> Result<std::vec::Vec<Todo>, std::json::Error> {
+    let root = std::json::decode_payload(doc.value_at(at))?;
+    let len = std::json::decode_len(doc, root)?;
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, len) {
+        let item = std::json::decode_item(doc, root, i)?;
+        out.push(from_json_value(doc, item)?)?
+    }
+    Ok(out)
+}
+
+pub fn decode_extra_array(doc: &std::json::Doc, at: usize) -> Result<std::vec::Vec<TodoExtra>, std::json::Error> {
+    let root = std::json::decode_payload(doc.value_at(at))?;
+    let len = std::json::decode_len(doc, root)?;
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, len) {
+        let item = std::json::decode_item(doc, root, i)?;
+        out.push(from_extra_json_value(doc, item)?)?
+    }
+    Ok(out)
+}
+
+pub fn decode_session_array(doc: &std::json::Doc, at: usize) -> Result<std::vec::Vec<Session>, std::json::Error> {
+    let root = std::json::decode_payload(doc.value_at(at))?;
+    let len = std::json::decode_len(doc, root)?;
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, len) {
+        let item = std::json::decode_item(doc, root, i)?;
+        out.push(from_session_json_value(doc, item)?)?
+    }
+    Ok(out)
+}
+
+pub fn decode_string_array(doc: &std::json::Doc, value: std::json::Value) -> Result<std::vec::Vec<std::string::String>, std::json::Error> {
+    let len = std::json::decode_len(doc, value)?;
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, len) {
+        let item = std::json::decode_item(doc, value, i)?;
+        let text = std::json::decode_string(doc, item)?;
+        if text.len() > MAX_TAG {
+            return Err(std::json::Error::OutOfRange)
+        }
+        out.push(text)?
+    }
+    Ok(out)
+}
+
+pub fn decode_user_array(doc: &std::json::Doc, at: usize) -> Result<std::vec::Vec<User>, std::json::Error> {
+    let root = std::json::decode_payload(doc.value_at(at))?;
+    let len = std::json::decode_len(doc, root)?;
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, len) {
+        let item = std::json::decode_item(doc, root, i)?;
+        out.push(from_user_json_value(doc, item)?)?
+    }
+    Ok(out)
+}
+
+pub fn extra_to_json(extra: &TodoExtra) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("{\"updated_at\":")?;
+    push_quoted(&mut out, extra.updated_at.as_str())?;
+    out.push_str(",\"tags\":")?;
+    write_tags(&mut out, &extra.tags)?;
+    out.push_str(",\"deadline\":")?;
+    write_deadline(&mut out, extra.deadline.as_str())?;
+    out.push_str(",\"owner_id\":")?;
+    out.push_i64(extra.owner_id)?;
+    out.push_str("}")?;
+    Ok(out)
+}
+
+pub fn from_create_value(doc: &std::json::Doc, value: std::json::Value) -> Result<(std::string::String, std::string::String), std::json::Error> {
+    let title_v = std::json::decode_field(doc, value, "title", 0usize)?;
+    let title = std::json::decode_string(doc, title_v)?;
+    if title.len() > MAX_TITLE {
+        return Err(std::json::Error::OutOfRange)
+    }
+    let now = std::datetime::DateTime::now();
+    let created_at = now.to_rfc3339()?;
+    Ok((title, created_at))
+}
+
+pub fn from_extra_json_value(doc: &std::json::Doc, value: std::json::Value) -> Result<TodoExtra, std::json::Error> {
+    let updated_v = std::json::decode_field(doc, value, "updated_at", 0usize)?;
+    let updated_at = std::json::decode_string(doc, updated_v)?;
+    let tags_v = std::json::decode_field(doc, value, "tags", 1usize)?;
+    let tags = decode_string_array(doc, tags_v)?;
+    let deadline_v = std::json::decode_field(doc, value, "deadline", 2usize)?;
+    let deadline = match std::json::decode_string(doc, deadline_v) {
+        Ok(d) => d,
+        Err(_e) => match std::string::String::from_str("") {
+            Ok(s) => s,
+            Err(_) => return Err(std::json::Error::OutOfRange),
+        },
+    };
+    let owner_v = std::json::decode_field(doc, value, "owner_id", 3usize)?;
+    let owner_id = std::json::decode_i64(doc, owner_v)?;
+    let ua = updated_at;
+    let tg = tags;
+    let dl = deadline;
+    let od = owner_id;
+    Ok(TodoExtra {
+        updated_at: ua,
+        tags: tg,
+        deadline: dl,
+        owner_id: od,
+    })
+}
+
+pub fn from_json_value(doc: &std::json::Doc, value: std::json::Value) -> Result<Todo, std::json::Error> {
+    let id_v = std::json::decode_field(doc, value, "id", 0usize)?;
+    let id = std::json::decode_i64(doc, id_v)?;
+    let title_v = std::json::decode_field(doc, value, "title", 1usize)?;
+    let title = std::json::decode_string(doc, title_v)?;
+    if title.len() > MAX_TITLE {
+        return Err(std::json::Error::OutOfRange)
+    }
+    let done_v = std::json::decode_field(doc, value, "done", 2usize)?;
+    let done = std::json::decode_bool(doc, done_v)?;
+    let created_v = std::json::decode_field(doc, value, "created_at", 3usize)?;
+    let created_at = std::json::decode_string(doc, created_v)?;
+    let i = id;
+    let t = title;
+    let d = done;
+    let ca = created_at;
+    Ok(Todo {
+        id: i,
+        title: t,
+        done: d,
+        created_at: ca,
+    })
+}
+
+pub fn from_session_json_value(doc: &std::json::Doc, value: std::json::Value) -> Result<Session, std::json::Error> {
+    let token_v = std::json::decode_field(doc, value, "token", 0usize)?;
+    let token = std::json::decode_string(doc, token_v)?;
+    let user_id_v = std::json::decode_field(doc, value, "user_id", 1usize)?;
+    let user_id = std::json::decode_i64(doc, user_id_v)?;
+    let expires_v = std::json::decode_field(doc, value, "expires_at", 2usize)?;
+    let expires_at = std::json::decode_i64(doc, expires_v)?;
+    let tk = token;
+    let uid = user_id;
+    let ea = expires_at;
+    Ok(Session {
+        token: tk,
+        user_id: uid,
+        expires_at: ea,
+    })
+}
+
+pub fn from_update_value(doc: &std::json::Doc, value: std::json::Value) -> Result<UpdateFields, std::json::Error> {
+    let title_v = std::json::decode_field(doc, value, "title", 0usize)?;
+    let title = match std::json::decode_string(doc, title_v) {
+        Ok(t) => Some(t),
+        Err(_) => None,
+    };
+    let done_v = std::json::decode_field(doc, value, "done", 1usize)?;
+    let done = match std::json::decode_bool(doc, done_v) {
+        Ok(d) => Some(d),
+        Err(_) => None,
+    };
+    let deadline_v = std::json::decode_field(doc, value, "deadline", 2usize)?;
+    let deadline = match std::json::decode_string(doc, deadline_v) {
+        Ok(d) => Some(d),
+        Err(_) => None,
+    };
+    let tags = match std::json::decode_field(doc, value, "tags", 3usize) {
+        Ok(tags_v) => Some(decode_string_array(doc, tags_v)?),
+        Err(_) => None,
+    };
+    Ok(UpdateFields {
+        title: title,
+        done: done,
+        deadline: deadline,
+        tags: tags,
+    })
+}
+
+pub fn from_user_json_value(doc: &std::json::Doc, value: std::json::Value) -> Result<User, std::json::Error> {
+    let id_v = std::json::decode_field(doc, value, "id", 0usize)?;
+    let id = std::json::decode_i64(doc, id_v)?;
+    let username_v = std::json::decode_field(doc, value, "username", 1usize)?;
+    let username = std::json::decode_string(doc, username_v)?;
+    let hash_v = std::json::decode_field(doc, value, "password_hash", 2usize)?;
+    let password_hash = std::json::decode_string(doc, hash_v)?;
+    let salt_v = std::json::decode_field(doc, value, "salt", 3usize)?;
+    let salt = std::json::decode_string(doc, salt_v)?;
+    let created_v = std::json::decode_field(doc, value, "created_at", 4usize)?;
+    let created_at = std::json::decode_string(doc, created_v)?;
+    let i = id;
+    let un = username;
+    let ph = password_hash;
+    let sl = salt;
+    let ca = created_at;
+    Ok(User {
+        id: i,
+        username: un,
+        password_hash: ph,
+        salt: sl,
+        created_at: ca,
+    })
+}
+
+fn push_digit_char(d: u8) -> char {
+    let mut base = b'0';
+    if d >= 10u8 {
+        base = b'a'.wrapping_sub(10u8)
+    }
+    let q = '?';
+    match char.try_from_u32(u32.from_u8(base.wrapping_add(d))) {
+        Some(c) => c,
+        None => q,
+    }
+}
+
+pub fn push_quoted(out: &mut std::string::String, text: &str) -> Result<(), alloc::alloc::AllocError> {
+    out.push_str("\"")?;
+    for c in text.chars() {
+        if c == '"' {
+            out.push_str("\\\"")?
+        } else if c == '\\' {
+            out.push_str("\\\\")?
+        } else if c == '\n' {
+            out.push_str("\\n")?
+        } else if c == '\r' {
+            out.push_str("\\r")?
+        } else if c == '\t' {
+            out.push_str("\\t")?
+        } else if c.to_u32() < 32u32 {
+            let high = c.to_u32().wrapping_shr(4u32);
+            let low = c.to_u32() & 15u32;
+            out.push_str("\\u00")?;
+            match u8.try_from_u32(high) {
+                Ok(d) => out.push(push_digit_char(d))?,
+                Err(_) => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+            match u8.try_from_u32(low) {
+                Ok(d) => out.push(push_digit_char(d))?,
+                Err(_) => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        } else {
+            out.push(c)?
+        }
+    }
+    out.push_str("\"")?;
+    Ok(())
+}
+
+pub fn session_to_json(session: &Session) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("{\"token\":")?;
+    push_quoted(&mut out, session.token.as_str())?;
+    out.push_str(",\"user_id\":")?;
+    out.push_i64(session.user_id)?;
+    out.push_str(",\"expires_at\":")?;
+    out.push_i64(session.expires_at)?;
+    out.push_str("}")?;
+    Ok(out)
+}
+
+fn test_extra() -> TodoExtra {
+    match std::string::String::from_str("2026-11-14T10:00:00Z") {
+        Ok(u) => {
+            let mut tags = std::vec::Vec::new();
+            match std::string::String::from_str("買い物") {
+                Ok(tag) => match tags.push(tag) {
+                    Ok(_u) => {
+                    },
+                    Err(_) => core::panic::panic("test_extra"),
+                },
+                Err(_) => core::panic::panic("test_extra"),
+            }
+            match std::string::String::from_str("2026-12-01T00:00:00Z") {
+                Ok(d) => {
+                    let dl = d;
+                    let o = 1i64;
+                    TodoExtra {
+                        updated_at: u,
+                        tags: tags,
+                        deadline: dl,
+                        owner_id: o,
+                    }
+                },
+                Err(_) => core::panic::panic("test_extra"),
+            }
+        },
+        Err(_) => core::panic::panic("test_extra"),
+    }
+}
+
+fn test_memory() -> Todo {
+    let mut title = std::string::String::new();
+    core::mem::drop(title.push_str("買い物"));
+    match std::string::String::from_str("2026-11-14T10:00:00Z") {
+        Ok(created) => Todo {
+            id: 7i64,
+            title: title,
+            done: true,
+            created_at: created,
+        },
+        Err(_) => core::panic::panic("test_memory"),
+    }
+}
+
+pub fn to_json(t: &Todo) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("{\"id\":")?;
+    out.push_i64(t.id)?;
+    out.push_str(",\"title\":")?;
+    push_quoted(&mut out, t.title.as_str())?;
+    out.push_str(",\"done\":")?;
+    if t.done {
+        out.push_str("true")?
+    } else {
+        out.push_str("false")?
+    }
+    out.push_str(",\"created_at\":")?;
+    push_quoted(&mut out, t.created_at.as_str())?;
+    out.push_str("}")?;
+    Ok(out)
+}
+
+pub fn user_to_json(user: &User) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("{\"id\":")?;
+    out.push_i64(user.id)?;
+    out.push_str(",\"username\":")?;
+    push_quoted(&mut out, user.username.as_str())?;
+    out.push_str(",\"password_hash\":")?;
+    push_quoted(&mut out, user.password_hash.as_str())?;
+    out.push_str(",\"salt\":")?;
+    push_quoted(&mut out, user.salt.as_str())?;
+    out.push_str(",\"created_at\":")?;
+    push_quoted(&mut out, user.created_at.as_str())?;
+    out.push_str("}")?;
+    Ok(out)
+}
+
+pub fn write_deadline(out: &mut std::string::String, deadline: &str) -> Result<(), alloc::alloc::AllocError> {
+    if deadline.is_empty() {
+        out.push_str("null")?
+    } else {
+        out.push_str("\"")?;
+        out.push_str(deadline)?;
+        out.push_str("\"")?
+    }
+    Ok(())
+}
+
+pub fn write_tags(out: &mut std::string::String, tags: &std::vec::Vec<std::string::String>) -> Result<(), alloc::alloc::AllocError> {
+    let all = tags.as_slice();
+    out.push('[')?;
+    for i in core::iter::range(0usize, all.len()) {
+        if i > 0usize {
+            out.push(',')?
+        }
+        match all.get(i) {
+            Some(t) => push_quoted(out, t.as_str())?,
+            None => return Err(alloc::alloc::AllocError {
+                code: 0u32,
+            }),
+        }
+    }
+    out.push(']')?;
+    Ok(())
+}
+
+#[test(crate::todo::model::extra_to_json)]
+fn shape() {
+        let e = test_extra();
+        match extra_to_json(&e) {
+            Ok(s) => {
+                let want = "{\"updated_at\":\"2026-11-14T10:00:00Z\",\"tags\":[\"買い物\"],\"deadline\":\"2026-12-01T00:00:00Z\",\"owner_id\":1}";
+                core::check::eq(s.as_str(), want)
+            },
+            Err(_) => core::panic::panic("extra_to_json"),
+        }
+}
+
+#[test(crate::todo::model::to_json)]
+fn shape() {
+        let t = test_memory();
+        match to_json(&t) {
+            Ok(s) => {
+                let want = "{\"id\":7,\"title\":\"買い物\",\"done\":true,\"created_at\":\"2026-11-14T10:00:00Z\"}";
+                core::check::eq(s.as_str(), want)
+            },
+            Err(_) => core::panic::panic("to_json"),
+        }
+}

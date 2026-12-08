@@ -1,0 +1,136 @@
+// `std.log`: 構造化ログ。1 行 1 件の JSON を標準エラーへ書く。すべて Kasane で書いた規範 (`.sig` は持たない)。
+// 例: `std.log.info("started", &[("port", "8080"), ("mode", "dev")])?` は次の 1 行を書く (改行付き):
+//   {"ts":"2026-11-14T10:20:30.123456789Z","level":"info","msg":"started","port":"8080","mode":"dev"}
+// 時刻は UTC (`std.datetime` の RFC 3339。ナノ秒の小数は末尾の 0 を省く)。値はすべて JSON の文字列として書く
+// フィールドのキーが `ts` `level` `msg` と重なると `InvalidInput` になる。
+// 水準による絞り込みはしない (呼び出し側が選ぶ)。書けなかった (確保の失敗・標準エラーへの書き込みの失敗) ときは
+// `std.io.Error` を返す。確保の失敗は `OutOfMemory`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl Level {
+    // JSON の `level` の値。
+    #[uses()]
+    #[panics(never)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Debug => "debug",
+            Level::Info => "info",
+            Level::Warn => "warn",
+            Level::Error => "error",
+        }
+    }
+}
+
+// 1 行分の JSON (末尾に改行を付ける) を作る。`ts` は現在の UTC 時刻。確保の失敗は `AllocError` のまま返す。
+#[uses(alloc, time::wall)]
+#[panics(never)]
+fn build_line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    let now = std::datetime::DateTime::now();
+    let ts = now.to_rfc3339()?;
+    out.push_str("{\"ts\":\"")?;
+    out.push_str(ts.as_str())?;
+    out.push_str("\",\"level\":\"")?;
+    out.push_str(level.name())?;
+    out.push_str("\",\"msg\":")?;
+    std::json::push_quoted(&mut out, msg)?;
+    for k in core::iter::range(0usize, fields.len()) {
+        match fields.get(k) {
+            Some((key, value)) => {
+                out.push(',')?;
+                std::json::push_quoted(&mut out, *key)?;
+                out.push(':')?;
+                std::json::push_quoted(&mut out, *value)?
+            },
+            None => return Ok(out),
+        }
+    }
+    out.push('}')?;
+    out.push('\n')?;
+    Ok(out)
+}
+
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
+pub fn debug(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
+    emit(Level::Debug, msg, fields)
+}
+
+// 1 行 (改行付き) を標準エラーへ書き切る (部分的に書かれたら残りを続けて書く)。
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
+pub fn emit(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
+    let line = crate::std::log::line(level, msg, fields)?;
+    let bytes = line.as_bytes();
+    let mut done = 0usize;
+    while done < bytes.len() {
+        match bytes.sub(done, bytes.len()) {
+            Some(rest) => {
+                let n = std::io::write_stderr(rest)?;
+                if n == 0usize {
+                    break
+                }
+                done = done.wrapping_add(n)
+            },
+            None => break,
+        }
+    }
+    Ok(())
+}
+
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
+pub fn error(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
+    emit(Level::Error, msg, fields)
+}
+
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
+pub fn info(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
+    emit(Level::Info, msg, fields)
+}
+
+// 1 行分の JSON (末尾に改行)。確保の失敗は `OutOfMemory` の `std.io.Error` に写す。
+// 欄の鍵が `ts` `level` `msg` と重なると `InvalidInput` になる。
+#[uses(alloc, time::wall)]
+#[panics(never)]
+pub fn line(level: Level, msg: &str, fields: &[(&str, &str)]) -> Result<std::string::String, std::io::Error> {
+    let mut i = 0usize;
+    while i < fields.len() {
+        match fields.get(i) {
+            Some((key, _)) => if *key == "ts" || *key == "level" || *key == "msg" {
+                return Err(std::io::Error {
+                    kind: std::io::ErrorKind::InvalidInput,
+                    code: 0i32,
+                })
+            },
+            None => break,
+        }
+        i = i + 1usize
+    }
+    match build_line(level, msg, fields) {
+        Ok(text) => Ok(text),
+        Err(_) => Err(oom()),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn oom() -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::OutOfMemory,
+        code: 0i32,
+    }
+}
+
+#[uses(alloc, io::console::err, time::wall)]
+#[panics(never)]
+pub fn warn(msg: &str, fields: &[(&str, &str)]) -> Result<(), std::io::Error> {
+    emit(Level::Warn, msg, fields)
+}

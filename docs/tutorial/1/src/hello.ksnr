@@ -1,0 +1,4 @@
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("こんにちは、Kasane!")?;
+    Ok(())
+}

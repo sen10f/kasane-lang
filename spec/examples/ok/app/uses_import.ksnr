@@ -1,0 +1,5 @@
+use core::cmp;
+
+pub fn first() -> core::cmp::Ordering {
+    cmp::Ordering::Less
+}

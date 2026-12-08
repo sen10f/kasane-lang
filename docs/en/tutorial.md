@@ -326,11 +326,11 @@ examples/tutorial_ffi/
 ├── c/
 │   └── ffi.c          (rect_area, rect_from, rect_grow, rect_each_vertex)
 └── src/
-    ├── tutorial_ffi.ksnh  (コメント付き。正のソース)
+    ├── tutorial_ffi.ksnr  (コメント付きの入力。.ksn は写し直した正規形)
     └── tutorial_ffi.ksn  (`ksn strip` で生成。コメント無しの正規形)
 ```
 
-(The parenthesized notes in the tree above are in Japanese: `ksn strip` generates the comment-free canonical `.ksn` from the commented `.ksnh`, which is the source of truth; `kasane.toml` has `[unsafe] modules = ["tutorial_ffi"]`.)
+(The parenthesized notes in the tree above are in Japanese: the commented `.ksnr` is the human input and the comment-free canonical `.ksn` is what it translates back to; `kasane.toml` has `[unsafe] modules = ["tutorial_ffi"]`.)
 
 List the module name in `[unsafe] modules` of `kasane.toml` (a module that uses `extern` / `unsafe` / `core.ptr` must be permitted here).
 
@@ -390,7 +390,7 @@ test tutorial_ffi.vertex_stats.test_vertices ... ok (both: llvm)
 
 ### Notes
 
-- Comments cannot be written in `.ksn` (E0059). Write comments in `.ksnh` and generate the `.ksn` with `ksn strip` (commit both).
+- Comments cannot be written in `.ksn` (E0059). Write comments in `.ksnr` (the Rust-subset input language); `tests/ksnr_roundtrip.py --strict` checks that translating it back matches the `.ksn` (commit both). The older `.ksnh` and `ksn strip` are deprecated and removed in the next release.
 - The library of `link` can only be the logical name `c` (libc), `m` (libm) or a name listed in `[native]`. `link "rect_area"` without a library is E1031, and a path (`./libffi.so`) or a file name (`libffi.so`) is E1032. A static archive (`[native] static = ["native/libfoo.a"]`) is written with the name `foo` and resolved at link time.
 
 ## 5. Generate bindings from a C header with `ksn bindgen --c`

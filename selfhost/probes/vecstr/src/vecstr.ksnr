@@ -1,0 +1,12 @@
+fn main() -> Result<(), std::io::Error> {
+    let mut v = std::vec::Vec::new();
+    let s = std::string::String::from_str("hello");
+    match s {
+        Ok(t) => core::mem::drop(v.push(t)),
+        Err(_) => return std::io::print_line("alloc"),
+    }
+    match v.get(0usize) {
+        Some(x) => std::io::print_line(x.as_str()),
+        None => std::io::print_line("none"),
+    }
+}

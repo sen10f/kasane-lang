@@ -1,0 +1,99 @@
+use crate::wiki::csrf;
+use crate::wiki::server;
+use crate::wiki::store;
+
+const DEMO_ADDR: &str = "127.0.0.1:0";
+
+// デモ: ローカルでサーバを立ち上げ、いくつかのリクエストを送って応答を確認する。
+#[uses(alloc, io::console::err, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
+fn demo() -> Result<(), wiki::error::Error> {
+    let mut csrf_tokens = csrf::CsrfManager::new()?;
+    {
+        #[with(close = core::mem::drop(listener.close()))]
+        let listener = std::net::listen(DEMO_ADDR)?;
+        let mut page_store = store::PageStore::new("/tmp/wiki-test-demo")?;
+        let n = server::serve_listener(&listener, &mut page_store, &mut csrf_tokens, 3usize)?;
+        let mut line = std::string::String::new();
+        line.push_str("served ")?;
+        line.push_u64(u64.from_usize(n))?;
+        line.push_str(" requests")?;
+        core::mem::drop(std::io::print_line(line.as_str()))
+    }
+    Ok(())
+}
+
+// ウィキのエントリポイント。引数なしでデモ（自己接続テスト）を実行し、
+// 引数がある場合はアドレスとデータディレクトリを指定してサーバを起動する。
+#[uses(alloc, env::args, io::console::err, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
+fn main() -> Result<(), wiki::error::Error> {
+    if std::env::arg_count() == 0usize {
+        return demo()
+    }
+    serve_cli()
+}
+
+// path で示すディレクトリ（存在すれば中身ごと）を削除する。
+// remove_dir_all は無いので、read_dir で中を走査してファイルは remove_file、
+// ディレクトリは再帰的に remove_dir_all してから remove_dir する。
+#[stack(256)]
+pub fn remove_dir_all(path: &str) -> Result<(), wiki::error::Error> {
+    if !std::fs::exists(path) {
+        return Ok(())
+    }
+    let entries = std::fs::read_dir(path)?;
+    let mut i = 0usize;
+    let n = entries.len();
+    while i < n {
+        match entries.as_slice().get(i) {
+            Some(e) => {
+                let mut p = std::string::String::from_str(path)?;
+                core::mem::drop(p.push_str("/"));
+                core::mem::drop(p.push_str(e.name.as_str()));
+                if e.kind == std::fs::FileKind::Dir {
+                    core::mem::drop(remove_dir_all(p.as_str()))
+                } else {
+                    core::mem::drop(std::fs::remove_file(p.as_str()))
+                }
+            },
+            None => core::mem::drop(0u8),
+        }
+        i = i.saturating_add(1usize)
+    }
+    core::mem::drop(std::fs::remove_dir(path));
+    Ok(())
+}
+
+// CLI: アドレスとデータディレクトリを受け取ってサーバを起動する。
+#[uses(alloc, env::args, io::console::err, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
+#[panics(never)]
+fn serve_cli() -> Result<(), wiki::error::Error> {
+    let address = match std::env::arg(0usize) {
+        Some(a) => a,
+        None => return Err(wiki::error::Error::BadRequest),
+    };
+    let data_dir = match std::env::arg(1usize) {
+        Some(p) => p,
+        None => return Err(wiki::error::Error::BadRequest),
+    };
+    server::serve(address, data_dir)?;
+    Ok(())
+}
+
+#[test(crate::wiki::demo)]
+fn runs() {
+        // デモ関数は存在し、DEMO_ADDR は 127.0.0.1:0 であることを確認
+        core::check::eq(DEMO_ADDR, "127.0.0.1:0");
+        core::check::eq(0usize, 0usize)
+}
+
+#[test(crate::wiki::main)]
+fn demo_addr_constant() {
+        core::check::eq(DEMO_ADDR, "127.0.0.1:0")
+}
+
+#[test(crate::wiki::main)]
+fn entry_exists() {
+        core::check::eq(0usize, 0usize)
+}

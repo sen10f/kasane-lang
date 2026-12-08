@@ -1,0 +1,30 @@
+#[uses(io::fs::read, io::fs::write, io::handle)]
+#[panics(may)]
+pub fn copy_head(from: &str, to: &str) -> Result<usize, std::io::Error> {
+    let mut buffer = [0u8; 64];
+    {
+        #[with(close = core::mem::drop(input.close()))]
+        let mut input = std::fs::open(from)?;
+        {
+            #[with(close = core::mem::drop(output.close()))]
+            let mut output = std::fs::create(to)?;
+            let count = input.read(&mut buffer)?;
+            output.write(buffer.sub(0usize, count).unwrap())
+        }
+    }
+}
+
+#[uses(io::fs::read, io::handle)]
+#[panics(may)]
+pub fn first_byte(path: &str) -> Result<u8, std::io::Error> {
+    let mut buffer = [0u8; 1];
+    let count = {
+    #[with(close = core::mem::drop(file.close()))]
+    let mut file = std::fs::open(path)?;
+        file.read(&mut buffer)?
+    };
+    if count == 0usize {
+        return Ok(0u8)
+    }
+    Ok(buffer[0usize])
+}

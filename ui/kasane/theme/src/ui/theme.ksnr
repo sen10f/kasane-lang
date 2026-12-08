@@ -1,0 +1,838 @@
+// ui.theme — N5d theming and styles. Pure, no GPU/FFI.
+// sRGB<->linear color conversion, deterministic alpha blending, WCAG contrast
+// ratio, light/dark design-token presets (Theme value), per-widget style
+// resolution (base -> variant -> state hovered/pressed/focused/disabled), and
+// style refinement (refine) merging partial styles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Colors {
+    pub bg: Color,
+    pub surf: Color,
+    pub on_bg: Color,
+    pub on_surf: Color,
+    pub prim: Color,
+    pub on_prim: Color,
+    pub outl: Color,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Font {
+    pub caption: f32,
+    pub body: f32,
+    pub heading: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Space {
+    pub spacing: f32,
+    pub radius_small: f32,
+    pub radius_medium: f32,
+    pub radius_large: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StateOverrides {
+    pub hovered: StylePatch,
+    pub pressed: StylePatch,
+    pub focused: StylePatch,
+    pub disabled: StylePatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Style {
+    pub background: Color,
+    pub border: Color,
+    pub border_w: f32,
+    pub radius: f32,
+    pub text: Color,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StylePatch {
+    pub background: Option<Color>,
+    pub border: Option<Color>,
+    pub border_w: Option<f32>,
+    pub radius: Option<f32>,
+    pub text: Option<Color>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub space: Space,
+    pub font: Font,
+    pub color: Colors,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WidgetState {
+    Base,
+    Hovered,
+    Pressed,
+    Focused,
+    Disabled,
+}
+
+impl Color {
+    pub fn blend(self, over: Color) -> Color {
+        // Composite `over` on top of `self` (Porter-Duff over, linear, premultiplied).
+        let oa = over.a;
+        let sa = self.a;
+        let out_a = oa + sa * (1.0f32 - oa);
+        let inv_oa = 1.0f32 - oa;
+        let r = if out_a > 0.0f32 {
+            (over.r * oa + self.r * sa * inv_oa) / out_a
+        } else {
+            0.0f32
+        };
+        let g = if out_a > 0.0f32 {
+            (over.g * oa + self.g * sa * inv_oa) / out_a
+        } else {
+            0.0f32
+        };
+        let b = if out_a > 0.0f32 {
+            (over.b * oa + self.b * sa * inv_oa) / out_a
+        } else {
+            0.0f32
+        };
+        Color {
+            r: r,
+            g: g,
+            b: b,
+            a: out_a,
+        }
+    }
+
+    pub fn linear(r: f32, g: f32, b: f32, a: f32) -> Color {
+        Color {
+            r: r,
+            g: g,
+            b: b,
+            a: a,
+        }
+    }
+
+    pub fn premul(self) -> Color {
+        Color {
+            r: self.r * self.a,
+            g: self.g * self.a,
+            b: self.b * self.a,
+            a: self.a,
+        }
+    }
+
+    pub fn relative_luminance(self) -> f32 {
+        // WCAG relative luminance of linear RGB.
+        0.2126f32 * self.r + 0.7152f32 * self.g + 0.0722f32 * self.b
+    }
+
+    pub fn srgb(r: f32, g: f32, b: f32, a: f32) -> Color {
+        let rr = srgb_to_linear(r);
+        let gg = srgb_to_linear(g);
+        let bb = srgb_to_linear(b);
+        Color {
+            r: rr,
+            g: gg,
+            b: bb,
+            a: a,
+        }
+    }
+
+    pub fn to_srgb(self) -> (f32, f32, f32, f32) {
+        let rr = linear_to_srgb(self.r);
+        let gg = linear_to_srgb(self.g);
+        let bb = linear_to_srgb(self.b);
+        (rr, gg, bb, self.a)
+    }
+
+    pub fn unpremul(self) -> Color {
+        if self.a > 0.0f32 {
+            Color {
+                r: self.r / self.a,
+                g: self.g / self.a,
+                b: self.b / self.a,
+                a: self.a,
+            }
+        } else {
+            Color {
+                r: 0.0f32,
+                g: 0.0f32,
+                b: 0.0f32,
+                a: 0.0f32,
+            }
+        }
+    }
+}
+
+pub fn button_base(theme: Theme) -> Style {
+    let bgc = theme.color.prim;
+    let brd = theme.color.outl;
+    let r = theme.space.radius_medium;
+    let t = theme.color.on_prim;
+    Style {
+        background: bgc,
+        border: brd,
+        border_w: 1.0f32,
+        radius: r,
+        text: t,
+    }
+}
+
+pub fn colors_dark() -> Colors {
+    let b = Color::srgb(0.071f32, 0.071f32, 0.071f32, 1.0f32);
+    let u = Color::srgb(0.118f32, 0.118f32, 0.118f32, 1.0f32);
+    let ob = Color::srgb(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+    let os = Color::srgb(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+    let p = Color::srgb(0.733f32, 0.525f32, 0.984f32, 1.0f32);
+    let op = Color::srgb(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+    let ol = Color::srgb(0.216f32, 0.278f32, 0.314f32, 1.0f32);
+    Colors {
+        bg: b,
+        surf: u,
+        on_bg: ob,
+        on_surf: os,
+        prim: p,
+        on_prim: op,
+        outl: ol,
+    }
+}
+
+pub fn colors_light() -> Colors {
+    let b = Color::srgb(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+    let u = Color::srgb(0.961f32, 0.961f32, 0.961f32, 1.0f32);
+    let ob = Color::srgb(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+    let os = Color::srgb(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+    let p = Color::srgb(0.384f32, 0.0f32, 0.933f32, 1.0f32);
+    let op = Color::srgb(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+    let ol = Color::srgb(0.741f32, 0.741f32, 0.741f32, 1.0f32);
+    Colors {
+        bg: b,
+        surf: u,
+        on_bg: ob,
+        on_surf: os,
+        prim: p,
+        on_prim: op,
+        outl: ol,
+    }
+}
+
+pub fn contrast_ratio(a: Color, b: Color) -> f32 {
+    let la = a.relative_luminance();
+    let lb = b.relative_luminance();
+    let bright = if la > lb {
+        la
+    } else {
+        lb
+    };
+    let dark = if la > lb {
+        lb
+    } else {
+        la
+    };
+    (bright + 0.05f32) / (dark + 0.05f32)
+}
+
+fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.0031308f32 {
+        c * 12.92f32
+    } else {
+        1.055f32 * powf(c, 1.0f32 / 2.4f32) - 0.055f32
+    }
+}
+
+fn powf(x: f32, y: f32) -> f32 {
+    if x <= 0.0f32 {
+        0.0f32
+    } else {
+        (y * x.ln()).exp()
+    }
+}
+
+pub fn refine(base: Style, patch: StylePatch) -> Style {
+    // Merge a partial style patch over base. Some fields override, None keeps base.
+    let bg = match patch.background {
+        Some(v) => v,
+        None => base.background,
+    };
+    let br = match patch.border {
+        Some(v) => v,
+        None => base.border,
+    };
+    let bw = match patch.border_w {
+        Some(v) => v,
+        None => base.border_w,
+    };
+    let ra = match patch.radius {
+        Some(v) => v,
+        None => base.radius,
+    };
+    let t = match patch.text {
+        Some(v) => v,
+        None => base.text,
+    };
+    Style {
+        background: bg,
+        border: br,
+        border_w: bw,
+        radius: ra,
+        text: t,
+    }
+}
+
+pub fn resolve(base: Style, variant: Option<StylePatch>, overrides: StateOverrides, state: WidgetState) -> Style {
+    // Resolve base -> variant -> state (hovered/pressed/focused/disabled).
+    let s = match variant {
+        Some(p) => refine(base, p),
+        None => base,
+    };
+    match state {
+        WidgetState::Base => s,
+        WidgetState::Hovered => refine(s, overrides.hovered),
+        WidgetState::Pressed => refine(s, overrides.pressed),
+        WidgetState::Focused => refine(s, overrides.focused),
+        WidgetState::Disabled => refine(s, overrides.disabled),
+    }
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045f32 {
+        c / 12.92f32
+    } else {
+        let x = (c + 0.055f32) / 1.055f32;
+        powf(x, 2.4f32)
+    }
+}
+
+pub fn theme_dark() -> Theme {
+    let s = 8.0f32;
+    let rs = 4.0f32;
+    let rm = 8.0f32;
+    let rl = 16.0f32;
+    let sp = Space {
+        spacing: s,
+        radius_small: rs,
+        radius_medium: rm,
+        radius_large: rl,
+    };
+    let fo = Font {
+        caption: 12.0f32,
+        body: 14.0f32,
+        heading: 20.0f32,
+    };
+    let c = colors_dark();
+    Theme {
+        space: sp,
+        font: fo,
+        color: c,
+    }
+}
+
+pub fn theme_light() -> Theme {
+    let s = 8.0f32;
+    let rs = 4.0f32;
+    let rm = 8.0f32;
+    let rl = 16.0f32;
+    let sp = Space {
+        spacing: s,
+        radius_small: rs,
+        radius_medium: rm,
+        radius_large: rl,
+    };
+    let fo = Font {
+        caption: 12.0f32,
+        body: 14.0f32,
+        heading: 20.0f32,
+    };
+    let c = colors_light();
+    Theme {
+        space: sp,
+        font: fo,
+        color: c,
+    }
+}
+
+#[test(crate::ui::theme::Color)]
+fn blend_half_white_over_black() {
+        let under = Color::linear(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let over = Color::linear(1.0f32, 1.0f32, 1.0f32, 0.5f32);
+        let out = under.blend(over);
+        core::check::eq(out.r, 0.5f32);
+        core::check::eq(out.g, 0.5f32);
+        core::check::eq(out.b, 0.5f32);
+        core::check::eq(out.a, 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn blend_opaque_over() {
+        let under = Color::linear(1.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let over = Color::linear(0.0f32, 1.0f32, 0.0f32, 1.0f32);
+        let out = under.blend(over);
+        core::check::eq(out.r, over.r);
+        core::check::eq(out.g, over.g);
+        core::check::eq(out.b, over.b);
+        core::check::eq(out.a, over.a)
+}
+
+#[test(crate::ui::theme::Color)]
+fn blend_transparent_over() {
+        let under = Color::linear(1.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let over = Color::linear(0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let out = under.blend(over);
+        core::check::eq(out.r, under.r);
+        core::check::eq(out.g, under.g);
+        core::check::eq(out.b, under.b);
+        core::check::eq(out.a, under.a)
+}
+
+#[test(crate::ui::theme::Color)]
+fn contrast_ordering() {
+        let white = Color::linear(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+        let black = Color::linear(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let gray = Color::linear(0.5f32, 0.5f32, 0.5f32, 1.0f32);
+        core::check::is_true(contrast_ratio(white, black) > contrast_ratio(white, gray));
+        core::check::is_true(contrast_ratio(white, gray) > 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn contrast_same_is_one() {
+        let c = Color::linear(0.3f32, 0.6f32, 0.9f32, 1.0f32);
+        core::check::eq(contrast_ratio(c, c), 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn contrast_white_black_is_21() {
+        let white = Color::linear(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+        let black = Color::linear(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let ratio = contrast_ratio(white, black);
+        core::check::is_true(ratio > 20.9f32);
+        core::check::is_true(ratio <= 21.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn linear_fields() {
+        let c = Color::linear(0.1f32, 0.2f32, 0.3f32, 0.5f32);
+        core::check::eq(c.r, 0.1f32);
+        core::check::eq(c.g, 0.2f32);
+        core::check::eq(c.b, 0.3f32);
+        core::check::eq(c.a, 0.5f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn linear_to_srgb_black() {
+        let c = Color::linear(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let (rr, gg, bb, aa) = c.to_srgb();
+        core::check::eq(rr, 0.0f32);
+        core::check::eq(gg, 0.0f32);
+        core::check::eq(bb, 0.0f32);
+        core::check::eq(aa, 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn linear_to_srgb_white() {
+        let c = Color::linear(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+        let (rr, gg, bb, aa) = c.to_srgb();
+        core::check::is_true(rr > 0.99f32);
+        core::check::is_true(gg > 0.99f32);
+        core::check::is_true(bb > 0.99f32);
+        core::check::eq(aa, 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn premul_transparent_zero() {
+        let c = Color::linear(0.3f32, 0.6f32, 0.9f32, 0.0f32);
+        let p = c.premul();
+        core::check::eq(p.r, 0.0f32);
+        core::check::eq(p.g, 0.0f32);
+        core::check::eq(p.b, 0.0f32);
+        core::check::eq(p.a, 0.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn premul_unpremul_opaque() {
+        let c = Color::linear(0.3f32, 0.6f32, 0.9f32, 1.0f32);
+        let round = c.premul().unpremul();
+        core::check::eq(round.r, c.r);
+        core::check::eq(round.g, c.g);
+        core::check::eq(round.b, c.b)
+}
+
+#[test(crate::ui::theme::Color)]
+fn relative_luminance_black() {
+        let c = Color::linear(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        core::check::eq(c.relative_luminance(), 0.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn relative_luminance_white() {
+        let c = Color::linear(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+        core::check::eq(c.relative_luminance(), 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn srgb_black() {
+        let c = Color::srgb(0.0f32, 0.0f32, 0.0f32, 1.0f32);
+        core::check::eq(c.r, 0.0f32);
+        core::check::eq(c.g, 0.0f32);
+        core::check::eq(c.b, 0.0f32);
+        core::check::eq(c.a, 1.0f32)
+}
+
+#[test(crate::ui::theme::Color)]
+fn srgb_white() {
+        let c = Color::srgb(1.0f32, 1.0f32, 1.0f32, 1.0f32);
+        core::check::eq(c.r, 1.0f32);
+        core::check::eq(c.g, 1.0f32);
+        core::check::eq(c.b, 1.0f32)
+}
+
+#[test(crate::ui::theme::Style)]
+fn button_base_uses_theme_tokens() {
+        let light = theme_light();
+        let s = button_base(light);
+        core::check::eq(s.background, light.color.prim);
+        core::check::eq(s.text, light.color.on_prim);
+        core::check::eq(s.border, light.color.outl);
+        core::check::eq(s.border_w, 1.0f32);
+        core::check::eq(s.radius, light.space.radius_medium)
+}
+
+#[test(crate::ui::theme::Style)]
+fn refine_none_keeps_base() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let x = None;
+        let y = None;
+        let patch = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let out = refine(base, patch);
+        core::check::eq(out.background, base.background);
+        core::check::eq(out.border, base.border);
+        core::check::eq(out.border_w, base.border_w);
+        core::check::eq(out.radius, base.radius);
+        core::check::eq(out.text, base.text)
+}
+
+#[test(crate::ui::theme::Style)]
+fn refine_some() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let pb = Some(Color::linear(0.7f32, 0.8f32, 0.9f32, 1.0f32));
+        let x = None;
+        let y = None;
+        let patch = StylePatch {
+            background: pb,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let out = refine(base, patch);
+        core::check::eq(out.background.r, 0.7f32);
+        core::check::eq(out.border.r, base.border.r);
+        core::check::eq(out.border_w, base.border_w);
+        core::check::eq(out.radius, base.radius);
+        core::check::eq(out.text.r, base.text.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_applies_disabled() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let x = None;
+        let y = None;
+        let dbg = Some(Color::linear(0.5f32, 0.5f32, 0.5f32, 1.0f32));
+        let d = StylePatch {
+            background: dbg,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: p0,
+            pressed: p0,
+            focused: p0,
+            disabled: d,
+        };
+        let out = resolve(base, None, overrides, WidgetState::Disabled);
+        core::check::eq(out.background.r, 0.5f32);
+        core::check::eq(out.border.r, base.border.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_applies_focused() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let x = None;
+        let y = None;
+        let bw3 = Some(3.0f32);
+        let f = StylePatch {
+            background: x,
+            border: x,
+            border_w: bw3,
+            radius: y,
+            text: x,
+        };
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: p0,
+            pressed: p0,
+            focused: f,
+            disabled: p0,
+        };
+        let out = resolve(base, None, overrides, WidgetState::Focused);
+        core::check::eq(out.border_w, 3.0f32);
+        core::check::eq(out.background.r, base.background.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_applies_hovered() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let hbg = Some(Color::linear(0.8f32, 0.8f32, 0.8f32, 1.0f32));
+        let x = None;
+        let y = None;
+        let h = StylePatch {
+            background: hbg,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: h,
+            pressed: p0,
+            focused: p0,
+            disabled: p0,
+        };
+        let out = resolve(base, None, overrides, WidgetState::Hovered);
+        core::check::eq(out.background.r, 0.8f32);
+        core::check::eq(out.border.r, base.border.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_applies_pressed() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let pbg = Some(Color::linear(0.2f32, 0.2f32, 0.2f32, 1.0f32));
+        let x = None;
+        let y = None;
+        let p = StylePatch {
+            background: pbg,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: p0,
+            pressed: p,
+            focused: p0,
+            disabled: p0,
+        };
+        let out = resolve(base, None, overrides, WidgetState::Pressed);
+        core::check::eq(out.background.r, 0.2f32);
+        core::check::eq(out.border.r, base.border.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_applies_variant() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let vbg = Some(Color::linear(0.5f32, 0.5f32, 0.5f32, 1.0f32));
+        let x = None;
+        let y = None;
+        let v = StylePatch {
+            background: vbg,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: p0,
+            pressed: p0,
+            focused: p0,
+            disabled: p0,
+        };
+        let out = resolve(base, Some(v), overrides, WidgetState::Base);
+        core::check::eq(out.background.r, 0.5f32);
+        core::check::eq(out.border.r, base.border.r)
+}
+
+#[test(crate::ui::theme::Style)]
+fn resolve_base_only() {
+        let b = Color::linear(0.1f32, 0.2f32, 0.3f32, 1.0f32);
+        let r = Color::linear(0.4f32, 0.5f32, 0.6f32, 1.0f32);
+        let t = Color::linear(0.9f32, 0.9f32, 0.9f32, 1.0f32);
+        let bw = 2.0f32;
+        let ra = 4.0f32;
+        let base = Style {
+            background: b,
+            border: r,
+            border_w: bw,
+            radius: ra,
+            text: t,
+        };
+        let x = None;
+        let y = None;
+        let p0 = StylePatch {
+            background: x,
+            border: x,
+            border_w: y,
+            radius: y,
+            text: x,
+        };
+        let overrides = StateOverrides {
+            hovered: p0,
+            pressed: p0,
+            focused: p0,
+            disabled: p0,
+        };
+        let out = resolve(base, None, overrides, WidgetState::Base);
+        core::check::eq(out, base)
+}
+
+#[test(crate::ui::theme::Theme)]
+fn light_and_dark_differ() {
+        let light = theme_light();
+        let dark = theme_dark();
+        core::check::is_true(light.color.bg.r != dark.color.bg.r);
+        core::check::is_true(light.color.prim.r != dark.color.prim.r)
+}
+
+#[test(crate::ui::theme::Theme)]
+fn theme_dark_colors() {
+        let t = theme_dark();
+        core::check::is_true(t.color.bg.r < 0.2f32);
+        core::check::is_true(t.color.on_bg.r > 0.8f32);
+        core::check::eq(t.font.heading, 20.0f32)
+}
+
+#[test(crate::ui::theme::Theme)]
+fn theme_light_colors() {
+        let t = theme_light();
+        let (rr, gg, bb, aa) = t.color.bg.to_srgb();
+        core::check::is_true(rr > 0.99f32);
+        core::check::is_true(gg > 0.99f32);
+        core::check::is_true(bb > 0.99f32);
+        core::check::eq(aa, 1.0f32);
+        core::check::eq(t.space.spacing, 8.0f32);
+        core::check::eq(t.space.radius_medium, 8.0f32);
+        core::check::eq(t.font.body, 14.0f32)
+}

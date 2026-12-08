@@ -1,0 +1,115 @@
+// 段 4 (Kasane 版): KIR への下ろし。selfhost/lower の lower.main と同じ手順
+// (入口の FQN から呼ばれた関数を順に下ろし、集成体の行・関数を名前の順に並べる) を、
+// 表示せず KIR のテキストにして返す。下ろせなかった関数は本文を出さず、理由を bad に集める。
+pub struct Kir {
+    pub text: std::string::String,
+    pub bad: std::string::String,
+    pub nbad: usize,
+}
+
+// 入口 `entry` (FQN) から届く関数を下ろす。パッケージの読み込みは selfhost/types の env (resolve と同じ読み込み)。
+pub fn lower(dir: &str, std_dir: &str, entry: &str) -> Result<Kir, ksnc::Failure> {
+    // lower.main と同じ手順: 型検査の出力 (env・arena・検査文脈) から下ろしの文脈を作る。
+    let tout = types::export::run(dir, std_dir)?;
+    let env = tout.env;
+    let mut c = crate::lower::cx::new(tout.ar, tout.cx)?;
+    let none = std::vec::Vec::new();
+    crate::lower::expr::enqueue(&mut c, entry, types::env::get_def(&env.tab, entry), none, 0usize)?;
+    // 呼ばれた関数を順に下ろす (下ろす途中で呼び出し先が増える)。
+    let mut i = 0usize;
+    while i < c.g.nms.len() {
+        let key = crate::lower::cx::name_of(&c, i)?;
+        let it = crate::lower::cx::item_at(&c, i);
+        let subs = crate::lower::cx::subs_at(&c, i)?;
+        let ret = crate::lower::cx::ret_at(&c, i);
+        if it == 0usize {
+            crate::lower::func::record(&mut c, "", "定義がない")?
+        } else if types::infer::item_kind(&env, it - 1usize) != parse::ast::Kind::FnDef {
+            crate::lower::func::record(&mut c, "", "関数でない")?
+        } else {
+            crate::lower::func::lower_item(&env, &mut c, it - 1usize, key.as_str(), &subs, ret)?
+        }
+        i = i + 1usize
+    }
+    let mut out = std::string::String::new();
+    out.push_str("kir 1\n\n")?;
+    let aggs = crate::lower::tyk::agg_lines(&env, &mut c)?;
+    out.push_str(aggs.as_str())?;
+    if !c.g.aggs.is_empty() {
+        out.push('\n')?
+    }
+    // 関数は名前の順 (選択で並べる)。
+    let mut used = std::vec::Vec::new();
+    for _k in core::iter::range(0usize, c.g.nms.len()) {
+        used.push(false)?
+    }
+    let mut firstf = true;
+    let mut bad = std::string::String::new();
+    let mut nbad = 0usize;
+    loop {
+        let mut pick = c.g.nms.len();
+        for k in core::iter::range(0usize, c.g.nms.len()) {
+            let taken = match used.as_slice().get(k) {
+                Some(x) => *x,
+                None => true,
+            };
+            if !taken {
+                if pick == c.g.nms.len() {
+                    pick = k
+                } else {
+                    let a = crate::lower::cx::name_of(&c, k)?;
+                    let b = crate::lower::cx::name_of(&c, pick)?;
+                    if crate::lower::cx::lt(a.as_str(), b.as_str()) {
+                        pick = k
+                    }
+                }
+            }
+        }
+        if pick == c.g.nms.len() {
+            break
+        }
+        // 取り出した印を付ける (組み直し)。
+        let mut nused = std::vec::Vec::new();
+        let mut q = 0usize;
+        for flag in used.as_slice().iter() {
+            if q == pick {
+                nused.push(true)?
+            } else {
+                nused.push(*flag)?
+            }
+            q = q + 1usize
+        }
+        used = nused;
+        let ok = match c.g.oks.as_slice().get(pick) {
+            Some(b) => *b,
+            None => false,
+        };
+        let text = match c.g.tx.as_slice().get(pick) {
+            Some(s) => crate::lower::cx::own(s.as_str())?,
+            None => std::string::String::new(),
+        };
+        let nm = match c.g.nms.as_slice().get(pick) {
+            Some(s) => crate::lower::cx::own(s.as_str())?,
+            None => std::string::String::new(),
+        };
+        if ok {
+            if !firstf {
+                out.push('\n')?
+            }
+            firstf = false;
+            out.push_str(text.as_str())?
+        } else {
+            bad.push_str("unsupported ")?;
+            bad.push_str(nm.as_str())?;
+            bad.push_str(": ")?;
+            bad.push_str(text.as_str())?;
+            bad.push('\n')?;
+            nbad = nbad.wrapping_add(1usize)
+        }
+    }
+    Ok(Kir {
+        text: out,
+        bad: bad,
+        nbad: nbad,
+    })
+}

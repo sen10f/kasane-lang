@@ -1,0 +1,1110 @@
+pub struct Doc {
+    links: std::vec::Vec<usize>,
+    nodes: std::vec::Vec<Node>,
+    top: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadEscape(usize),
+    BadNumber(usize),
+    Depth(usize),
+    Eof,
+    MissingField(usize),
+    MissingPayload,
+    OutOfRange,
+    Trailing(usize),
+    TypeMismatch(Kind),
+    Unexpected(usize),
+    UnknownVariant,
+}
+
+pub trait FromJson {
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Array,
+    Bool,
+    Null,
+    Number,
+    Object,
+    Str,
+}
+
+pub enum Node {
+    Array(usize, usize),
+    Bool(bool),
+    Null,
+    Number(std::string::String),
+    Object(usize, usize),
+    Str(std::string::String),
+}
+
+pub trait ToJson {
+    #[uses(alloc)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError>;
+}
+
+#[derive(Clone, Copy)]
+pub struct Value {
+    at: usize,
+}
+
+impl FromJson for bool {}
+
+impl FromJson for i16 {}
+
+impl FromJson for i32 {}
+
+impl FromJson for i64 {}
+
+impl FromJson for i8 {}
+
+impl FromJson for isize {}
+
+impl FromJson for std::string::String {}
+
+impl FromJson for u16 {}
+
+impl FromJson for u32 {}
+
+impl FromJson for u64 {}
+
+impl FromJson for u8 {}
+
+impl FromJson for usize {}
+
+impl<T: FromJson> FromJson for core::option::Option<T> {}
+
+impl<T: FromJson> FromJson for std::vec::Vec<T> {}
+
+impl Doc {
+    #[uses()]
+    #[panics(never)]
+    pub fn root(&self) -> Value {
+        Value {
+            at: self.top,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn value_at(&self, at: usize) -> Option<Value> {
+        if at >= self.nodes.len() {
+            None
+        } else {
+            Some(Value {
+                at: at,
+            })
+        }
+    }
+}
+
+impl<A: alloc::alloc::Allocator> ToJson for alloc::string::String<A> {
+    #[fqn("std.json.ToJson.alloc.string.String.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        push_quoted(out, self.as_str())
+    }
+}
+
+impl<T: ToJson, A: alloc::alloc::Allocator> ToJson for alloc::vec::Vec<T, A> {
+    #[fqn("std.json.ToJson.alloc.vec.Vec.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        let all = self.as_slice();
+        out.push('[')?;
+        for k in core::iter::range(0usize, all.len()) {
+            if k > 0usize {
+                out.push(',')?
+            }
+            match all.get(k) {
+                Some(x) => x.to_json(out)?,
+                None => return Ok(()),
+            }
+        }
+        out.push(']')
+    }
+}
+
+impl ToJson for bool {
+    #[fqn("std.json.ToJson.bool.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        if *self {
+            out.push_str("true")
+        } else {
+            out.push_str("false")
+        }
+    }
+}
+
+impl<T: ToJson> ToJson for core::option::Option<T> {
+    #[fqn("std.json.ToJson.core.option.Option.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(self: &Option<T>, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        match self {
+            Some(x) => x.to_json(out),
+            None => out.push_str("null"),
+        }
+    }
+}
+
+impl ToJson for i16 {
+    #[fqn("std.json.ToJson.i16.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_i64(i64.from_i16(*self))
+    }
+}
+
+impl ToJson for i32 {
+    #[fqn("std.json.ToJson.i32.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_i64(i64.from_i32(*self))
+    }
+}
+
+impl ToJson for i64 {
+    #[fqn("std.json.ToJson.i64.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_i64(*self)
+    }
+}
+
+impl ToJson for i8 {
+    #[fqn("std.json.ToJson.i8.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_i64(i64.from_i8(*self))
+    }
+}
+
+impl ToJson for isize {
+    #[fqn("std.json.ToJson.isize.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_i64(i64.from_isize(*self))
+    }
+}
+
+impl ToJson for Doc {
+    #[fqn("std.json.ToJson.std.json.Doc.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        write(self, self.root(), out)
+    }
+}
+
+impl ToJson for u16 {
+    #[fqn("std.json.ToJson.u16.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_u64(u64.from_u16(*self))
+    }
+}
+
+impl ToJson for u32 {
+    #[fqn("std.json.ToJson.u32.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_u64(u64.from_u32(*self))
+    }
+}
+
+impl ToJson for u64 {
+    #[fqn("std.json.ToJson.u64.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_u64(*self)
+    }
+}
+
+impl ToJson for u8 {
+    #[fqn("std.json.ToJson.u8.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_u64(u64.from_u8(*self))
+    }
+}
+
+impl ToJson for usize {
+    #[fqn("std.json.ToJson.usize.to_json")]
+    #[uses(alloc)]
+    #[panics(never)]
+    fn to_json(&self, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+        out.push_u64(u64.from_usize(*self))
+    }
+}
+
+impl Value {
+    #[uses()]
+    #[panics(never)]
+    pub fn index(&self) -> usize {
+        self.at
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn arr_at(doc: &Doc, at: usize) -> Option<(usize, usize)> {
+    match doc.nodes.as_slice().get(at) {
+        Some(Node::Array(first, count)) => Some((*first, *count)),
+        Some(Node::Bool(_)) => None,
+        Some(Node::Null) => None,
+        Some(Node::Number(_)) => None,
+        Some(Node::Object(_, _)) => None,
+        Some(Node::Str(_)) => None,
+        None => None,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn bool_at(doc: &Doc, at: usize) -> Option<bool> {
+    match doc.nodes.as_slice().get(at) {
+        Some(Node::Bool(b)) => Some(*b),
+        Some(Node::Array(_, _)) => None,
+        Some(Node::Null) => None,
+        Some(Node::Number(_)) => None,
+        Some(Node::Object(_, _)) => None,
+        Some(Node::Str(_)) => None,
+        None => None,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn char_of(code: u32) -> char {
+    char.try_from_u32(code).unwrap_or('?')
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_bool(doc: &Doc, v: Value) -> Result<bool, Error> {
+    match bool_at(doc, v.at) {
+        Some(b) => Ok(b),
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_field(doc: &Doc, v: Value, name: &str, index: usize) -> Result<Value, Error> {
+    match obj_at(doc, v.at) {
+        Some((first, pairs)) => {
+            for k in core::iter::range(0usize, pairs) {
+                let slot = first.wrapping_add(k.wrapping_mul(2usize));
+                let key = str_at(doc, link_at(doc, slot)?)?;
+                if key == name {
+                    let at = link_at(doc, slot.wrapping_add(1usize))?;
+                    return Ok(Value {
+                        at: at,
+                    })
+                }
+            }
+            Err(Error::MissingField(index))
+        },
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_i16(doc: &Doc, v: Value) -> Result<i16, Error> {
+    let text = number_text(doc, v)?;
+    match i16.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_i32(doc: &Doc, v: Value) -> Result<i32, Error> {
+    let text = number_text(doc, v)?;
+    match i32.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_i64(doc: &Doc, v: Value) -> Result<i64, Error> {
+    let text = number_text(doc, v)?;
+    match i64.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_i8(doc: &Doc, v: Value) -> Result<i8, Error> {
+    let text = number_text(doc, v)?;
+    match i8.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_isize(doc: &Doc, v: Value) -> Result<isize, Error> {
+    let text = number_text(doc, v)?;
+    match isize.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_item(doc: &Doc, v: Value, index: usize) -> Result<Value, Error> {
+    match arr_at(doc, v.at) {
+        Some((first, count)) => {
+            if index >= count {
+                return Err(Error::Eof)
+            }
+            let at = link_at(doc, first.wrapping_add(index))?;
+            Ok(Value {
+                at: at,
+            })
+        },
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_len(doc: &Doc, v: Value) -> Result<usize, Error> {
+    match arr_at(doc, v.at) {
+        Some((_, count)) => Ok(count),
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_payload(payload: Option<Value>) -> Result<Value, Error> {
+    match payload {
+        Some(x) => Ok(x),
+        None => Err(Error::MissingPayload),
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn decode_string(doc: &Doc, v: Value) -> Result<std::string::String, Error> {
+    match text_at(doc, v.at) {
+        Some(s) => {
+            let copy = std::string::String::from_str(s)?;
+            Ok(copy)
+        },
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_tuple(doc: &Doc, v: Value, count: usize) -> Result<(), Error> {
+    let len = decode_len(doc, v)?;
+    if len != count {
+        return Err(Error::TypeMismatch(Kind::Array))
+    }
+    Ok(())
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_u16(doc: &Doc, v: Value) -> Result<u16, Error> {
+    let text = number_text(doc, v)?;
+    match u16.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_u32(doc: &Doc, v: Value) -> Result<u32, Error> {
+    let text = number_text(doc, v)?;
+    match u32.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_u64(doc: &Doc, v: Value) -> Result<u64, Error> {
+    let text = number_text(doc, v)?;
+    match u64.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_u8(doc: &Doc, v: Value) -> Result<u8, Error> {
+    let text = number_text(doc, v)?;
+    match u8.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_usize(doc: &Doc, v: Value) -> Result<usize, Error> {
+    let text = number_text(doc, v)?;
+    match usize.parse(text) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(Error::OutOfRange),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn decode_variant(doc: &Doc, v: Value) -> Result<(&str, Option<Value>), Error> {
+    if matches!(text_at(doc, v.at), Some(_)) {
+        let name = str_at(doc, v.at)?;
+        return Ok((name, None))
+    }
+    match obj_at(doc, v.at) {
+        Some((first, pairs)) => {
+            if pairs != 1usize {
+                return Err(Error::TypeMismatch(Kind::Object))
+            }
+            let name = str_at(doc, link_at(doc, first)?)?;
+            let at = link_at(doc, first.wrapping_add(1usize))?;
+            Ok((name, Some(Value {
+                at: at,
+            })))
+        },
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn digits(src: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    loop {
+        match src.get(i) {
+            Some(c) => if *c >= b'0' && *c <= b'9' {
+                i = i.wrapping_add(1usize)
+            } else {
+                break
+            },
+            None => break,
+        }
+    }
+    i
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn flush(doc: &mut Doc, items: &std::vec::Vec<usize>) -> Result<(), Error> {
+    let all = items.as_slice();
+    for k in core::iter::range(0usize, all.len()) {
+        match all.get(k) {
+            Some(n) => doc.links.push(*n)?,
+            None => return Err(Error::Eof),
+        }
+    }
+    Ok(())
+}
+
+#[uses()]
+#[panics(never)]
+fn hex4(src: &[u8], pos: usize) -> Result<u32, Error> {
+    let mut value = 0u32;
+    for k in core::iter::range(0usize, 4usize) {
+        match src.get(pos.wrapping_add(k)) {
+            Some(c) => match hex_value(*c) {
+                Some(d) => {
+                    value = value.wrapping_shl(4u32) | d
+                },
+                None => return Err(Error::BadEscape(pos)),
+            },
+            None => return Err(Error::Eof),
+        }
+    }
+    Ok(value)
+}
+
+#[uses()]
+#[panics(never)]
+fn hex_char(n: u32) -> char {
+    let mut code = n.wrapping_add(87u32);
+    if n < 10u32 {
+        code = n.wrapping_add(48u32)
+    }
+    char_of(code)
+}
+
+#[uses()]
+#[panics(never)]
+fn hex_value(c: u8) -> Option<u32> {
+    if c >= b'0' && c <= b'9' {
+        return Some(u32.from_u8(c.wrapping_sub(b'0')))
+    }
+    if c >= b'a' && c <= b'f' {
+        return Some(u32.from_u8(c.wrapping_sub(b'a')).wrapping_add(10u32))
+    }
+    if c >= b'A' && c <= b'F' {
+        return Some(u32.from_u8(c.wrapping_sub(b'A')).wrapping_add(10u32))
+    }
+    None
+}
+
+#[uses()]
+#[panics(never)]
+pub fn is_null(doc: &Doc, v: Value) -> bool {
+    match doc.nodes.as_slice().get(v.at) {
+        Some(Node::Null) => true,
+        Some(Node::Array(_, _)) => false,
+        Some(Node::Bool(_)) => false,
+        Some(Node::Number(_)) => false,
+        Some(Node::Object(_, _)) => false,
+        Some(Node::Str(_)) => false,
+        None => true,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn kind_at(doc: &Doc, v: Value) -> Kind {
+    match doc.nodes.as_slice().get(v.at) {
+        Some(Node::Array(_, _)) => Kind::Array,
+        Some(Node::Bool(_)) => Kind::Bool,
+        Some(Node::Number(_)) => Kind::Number,
+        Some(Node::Object(_, _)) => Kind::Object,
+        Some(Node::Str(_)) => Kind::Str,
+        Some(Node::Null) => Kind::Null,
+        None => Kind::Null,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn link_at(doc: &Doc, slot: usize) -> Result<usize, Error> {
+    match doc.links.as_slice().get(slot) {
+        Some(n) => Ok(*n),
+        None => Err(Error::Eof),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn new_doc() -> Doc {
+    Doc {
+        links: new_links(),
+        nodes: new_nodes(),
+        top: 0usize,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn new_links() -> std::vec::Vec<usize> {
+    std::vec::Vec::new()
+}
+
+#[uses()]
+#[panics(never)]
+fn new_nodes() -> std::vec::Vec<Node> {
+    std::vec::Vec::new()
+}
+
+#[uses()]
+#[panics(never)]
+fn new_text() -> std::string::String {
+    std::string::String::new()
+}
+
+#[uses()]
+#[panics(never)]
+fn num_at(doc: &Doc, at: usize) -> Option<&str> {
+    match doc.nodes.as_slice().get(at) {
+        Some(Node::Number(s)) => Some(s.as_str()),
+        Some(Node::Array(_, _)) => None,
+        Some(Node::Bool(_)) => None,
+        Some(Node::Null) => None,
+        Some(Node::Object(_, _)) => None,
+        Some(Node::Str(_)) => None,
+        None => None,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn number_text(doc: &Doc, v: Value) -> Result<&str, Error> {
+    match num_at(doc, v.at) {
+        Some(s) => Ok(s),
+        None => Err(Error::TypeMismatch(kind_at(doc, v))),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn obj_at(doc: &Doc, at: usize) -> Option<(usize, usize)> {
+    match doc.nodes.as_slice().get(at) {
+        Some(Node::Object(first, pairs)) => Some((*first, *pairs)),
+        Some(Node::Array(_, _)) => None,
+        Some(Node::Bool(_)) => None,
+        Some(Node::Null) => None,
+        Some(Node::Number(_)) => None,
+        Some(Node::Str(_)) => None,
+        None => None,
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn parse(text: &str) -> Result<Doc, Error> {
+    let src = text.as_bytes();
+    let mut doc = new_doc();
+    let start = skip_ws(src, 0usize);
+    let (root, after) = parse_value(&mut doc, src, start, 0usize)?;
+    let tail = skip_ws(src, after);
+    if tail != src.len() {
+        return Err(Error::Trailing(tail))
+    }
+    doc.top = root;
+    Ok(doc)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+fn parse_array(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), Error> {
+    let mut items = new_links();
+    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let mut close = i;
+    if src.get(i) != Some(&b']') {
+        loop {
+            let (child, after) = parse_value(doc, src, i, depth.wrapping_add(1usize))?;
+            items.push(child)?;
+            let j = skip_ws(src, after);
+            match src.get(j) {
+                Some(b',') => {
+                    i = skip_ws(src, j.wrapping_add(1usize))
+                },
+                Some(b']') => {
+                    close = j;
+                    break
+                },
+                Some(_) => return Err(Error::Unexpected(j)),
+                None => return Err(Error::Eof),
+            }
+        }
+    }
+    let first = doc.links.len();
+    let count = items.len();
+    flush(doc, &items)?;
+    let at = push_node(doc, Node::Array(first, count))?;
+    Ok((at, close.wrapping_add(1usize)))
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn parse_escape(src: &[u8], pos: usize, out: &mut std::string::String) -> Result<usize, Error> {
+    let next = pos.wrapping_add(2usize);
+    match src.get(pos.wrapping_add(1usize)) {
+        None => Err(Error::Eof),
+        Some(b'u') => parse_unicode(src, pos, out),
+        Some(b'"') => {
+            out.push('"')?;
+            Ok(next)
+        },
+        Some(b'\\') => {
+            out.push('\\')?;
+            Ok(next)
+        },
+        Some(b'/') => {
+            out.push('/')?;
+            Ok(next)
+        },
+        Some(b'b') => {
+            out.push(char_of(8u32))?;
+            Ok(next)
+        },
+        Some(b'f') => {
+            out.push(char_of(12u32))?;
+            Ok(next)
+        },
+        Some(b'n') => {
+            out.push('\n')?;
+            Ok(next)
+        },
+        Some(b'r') => {
+            out.push('\r')?;
+            Ok(next)
+        },
+        Some(b't') => {
+            out.push('\t')?;
+            Ok(next)
+        },
+        Some(_) => Err(Error::BadEscape(pos)),
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn parse_literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Result<(usize, usize), Error> {
+    let want = word.as_bytes();
+    let stop = pos.wrapping_add(want.len());
+    match src.sub(pos, stop) {
+        Some(got) => if got == want {
+            let at = push_node(doc, node)?;
+            Ok((at, stop))
+        } else {
+            Err(Error::Unexpected(pos))
+        },
+        None => Err(Error::Eof),
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn parse_number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    let mut i = pos;
+    if src.get(i) == Some(&b'-') {
+        i = i.wrapping_add(1usize)
+    }
+    let int_end = digits(src, i);
+    if int_end == i {
+        return Err(Error::BadNumber(pos))
+    }
+    if src.get(i) == Some(&b'0') && int_end != i.wrapping_add(1usize) {
+        return Err(Error::BadNumber(pos))
+    }
+    i = int_end;
+    if src.get(i) == Some(&b'.') {
+        let frac_end = digits(src, i.wrapping_add(1usize));
+        if frac_end == i.wrapping_add(1usize) {
+            return Err(Error::BadNumber(pos))
+        }
+        i = frac_end
+    }
+    let e = src.get(i);
+    if e == Some(&b'e') || e == Some(&b'E') {
+        let mut k = i.wrapping_add(1usize);
+        let sign = src.get(k);
+        if sign == Some(&b'+') || sign == Some(&b'-') {
+            k = k.wrapping_add(1usize)
+        }
+        let exp_end = digits(src, k);
+        if exp_end == k {
+            return Err(Error::BadNumber(pos))
+        }
+        i = exp_end
+    }
+    let mut text = new_text();
+    push_range(&mut text, src, pos, i)?;
+    let at = push_node(doc, Node::Number(text))?;
+    Ok((at, i))
+}
+
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), Error> {
+    let mut items = new_links();
+    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let mut close = i;
+    if src.get(i) != Some(&b'}') {
+        loop {
+            if src.get(i) != Some(&b'"') {
+                return Err(Error::Unexpected(i))
+            }
+            let (key, after_key) = parse_string(src, i)?;
+            let key_at = push_node(doc, Node::Str(key))?;
+            let colon = skip_ws(src, after_key);
+            if src.get(colon) != Some(&b':') {
+                return Err(Error::Unexpected(colon))
+            }
+            let start = skip_ws(src, colon.wrapping_add(1usize));
+            let deeper = depth.wrapping_add(1usize);
+            let (value, after_value) = parse_value(doc, src, start, deeper)?;
+            items.push(key_at)?;
+            items.push(value)?;
+            let j = skip_ws(src, after_value);
+            match src.get(j) {
+                Some(b',') => {
+                    i = skip_ws(src, j.wrapping_add(1usize))
+                },
+                Some(b'}') => {
+                    close = j;
+                    break
+                },
+                Some(_) => return Err(Error::Unexpected(j)),
+                None => return Err(Error::Eof),
+            }
+        }
+    }
+    let first = doc.links.len();
+    let pairs = items.len().wrapping_shr(1u32);
+    flush(doc, &items)?;
+    let at = push_node(doc, Node::Object(first, pairs))?;
+    Ok((at, close.wrapping_add(1usize)))
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn parse_string(src: &[u8], pos: usize) -> Result<(std::string::String, usize), Error> {
+    let mut out = new_text();
+    let mut i = pos.wrapping_add(1usize);
+    let mut run = i;
+    loop {
+        match src.get(i) {
+            None => return Err(Error::Eof),
+            Some(b'"') => break,
+            Some(b'\\') => {
+                push_range(&mut out, src, run, i)?;
+                i = parse_escape(src, i, &mut out)?;
+                run = i
+            },
+            Some(c) => {
+                if *c < 32u8 {
+                    return Err(Error::Unexpected(i))
+                }
+                i = i.wrapping_add(1usize)
+            },
+        }
+    }
+    push_range(&mut out, src, run, i)?;
+    Ok((out, i.wrapping_add(1usize)))
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn parse_unicode(src: &[u8], pos: usize, out: &mut std::string::String) -> Result<usize, Error> {
+    let first = hex4(src, pos.wrapping_add(2usize))?;
+    let mut code = first;
+    let mut next = pos.wrapping_add(6usize);
+    if first >= 56_320u32 && first <= 57_343u32 {
+        return Err(Error::BadEscape(pos))
+    }
+    if first >= 55_296u32 && first <= 56_319u32 {
+        if src.get(next) != Some(&b'\\') || src.get(next.wrapping_add(1usize)) != Some(&b'u') {
+            return Err(Error::BadEscape(pos))
+        }
+        let low = hex4(src, next.wrapping_add(2usize))?;
+        if low < 56_320u32 || low > 57_343u32 {
+            return Err(Error::BadEscape(pos))
+        }
+        let high_bits = (first - 55_296u32).wrapping_shl(10u32);
+        code = 65_536u32.wrapping_add(high_bits).wrapping_add(low - 56_320u32);
+        next = next.wrapping_add(6usize)
+    }
+    match char.try_from_u32(code) {
+        Some(c) => {
+            out.push(c)?;
+            Ok(next)
+        },
+        None => Err(Error::BadEscape(pos)),
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+fn parse_value(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), Error> {
+    if depth > 128usize {
+        return Err(Error::Depth(pos))
+    }
+    match src.get(pos) {
+        None => Err(Error::Eof),
+        Some(b'{') => parse_object(doc, src, pos, depth),
+        Some(b'[') => parse_array(doc, src, pos, depth),
+        Some(b'"') => {
+            let (text, after) = parse_string(src, pos)?;
+            let at = push_node(doc, Node::Str(text))?;
+            Ok((at, after))
+        },
+        Some(b't') => parse_literal(doc, src, pos, "true", Node::Bool(true)),
+        Some(b'f') => parse_literal(doc, src, pos, "false", Node::Bool(false)),
+        Some(b'n') => parse_literal(doc, src, pos, "null", Node::Null),
+        Some(_) => parse_number(doc, src, pos),
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn push_control(out: &mut std::string::String, unit: u32) -> Result<(), alloc::alloc::AllocError> {
+    out.push_str("\\u00")?;
+    out.push(hex_char(unit.wrapping_shr(4u32) & 15u32))?;
+    out.push(hex_char(unit & 15u32))?;
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn push_node(doc: &mut Doc, node: Node) -> Result<usize, Error> {
+    let at = doc.nodes.len();
+    doc.nodes.push(node)?;
+    Ok(at)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn push_quoted(out: &mut std::string::String, text: &str) -> Result<(), alloc::alloc::AllocError> {
+    out.push('"')?;
+    for c in text.chars() {
+        if c == '"' {
+            out.push_str("\\\"")?
+        } else if c == '\\' {
+            out.push_str("\\\\")?
+        } else if c == '\n' {
+            out.push_str("\\n")?
+        } else if c == '\r' {
+            out.push_str("\\r")?
+        } else if c == '\t' {
+            out.push_str("\\t")?
+        } else if c.to_u32() < 32u32 {
+            push_control(out, c.to_u32())?
+        } else {
+            out.push(c)?
+        }
+    }
+    out.push('"')?;
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn push_range(out: &mut std::string::String, src: &[u8], from: usize, to: usize) -> Result<(), Error> {
+    match src.sub(from, to) {
+        Some(bytes) => match core::str::from_utf8(bytes) {
+            Ok(text) => {
+                out.push_str(text)?;
+                Ok(())
+            },
+            Err(_) => Err(Error::Unexpected(from)),
+        },
+        None => Err(Error::Eof),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn skip_ws(src: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    loop {
+        match src.get(i) {
+            Some(c) => if *c == b' ' || *c == b'\n' || *c == b'\t' || *c == b'\r' {
+                i = i.wrapping_add(1usize)
+            } else {
+                break
+            },
+            None => break,
+        }
+    }
+    i
+}
+
+#[uses()]
+#[panics(never)]
+fn str_at(doc: &Doc, at: usize) -> Result<&str, Error> {
+    match text_at(doc, at) {
+        Some(s) => Ok(s),
+        None => Err(Error::TypeMismatch(Kind::Str)),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn text_at(doc: &Doc, at: usize) -> Option<&str> {
+    match doc.nodes.as_slice().get(at) {
+        Some(Node::Str(s)) => Some(s.as_str()),
+        Some(Node::Array(_, _)) => None,
+        Some(Node::Bool(_)) => None,
+        Some(Node::Null) => None,
+        Some(Node::Number(_)) => None,
+        Some(Node::Object(_, _)) => None,
+        None => None,
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn to_string<T: ToJson>(value: &T) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = new_text();
+    value.to_json(&mut out)?;
+    Ok(out)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+pub fn write(doc: &Doc, v: Value, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+    match doc.nodes.as_slice().get(v.at) {
+        None => out.push_str("null"),
+        Some(Node::Null) => out.push_str("null"),
+        Some(Node::Bool(b)) => if *b {
+            out.push_str("true")
+        } else {
+            out.push_str("false")
+        },
+        Some(Node::Number(s)) => out.push_str(s.as_str()),
+        Some(Node::Str(s)) => push_quoted(out, s.as_str()),
+        Some(Node::Array(first, count)) => {
+            out.push('[')?;
+            for k in core::iter::range(0usize, *count) {
+                if k > 0usize {
+                    out.push(',')?
+                }
+                write_link(doc, first.wrapping_add(k), out)?
+            }
+            out.push(']')
+        },
+        Some(Node::Object(first, pairs)) => {
+            out.push('{')?;
+            for k in core::iter::range(0usize, *pairs) {
+                if k > 0usize {
+                    out.push(',')?
+                }
+                let slot = first.wrapping_add(k.wrapping_mul(2usize));
+                write_link(doc, slot, out)?;
+                out.push(':')?;
+                write_link(doc, slot.wrapping_add(1usize), out)?
+            }
+            out.push('}')
+        },
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+fn write_link(doc: &Doc, slot: usize, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+    match doc.links.as_slice().get(slot) {
+        Some(n) => write(doc, Value {
+            at: *n,
+        }, out),
+        None => Ok(()),
+    }
+}

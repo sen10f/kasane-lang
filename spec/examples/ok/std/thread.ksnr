@@ -1,0 +1,16 @@
+extern "C" {
+    #[link_name = "c:sched_yield"]
+    fn sched_yield() -> i32;
+}
+
+fn peek(p: *const u8) -> u8 {
+    unsafe { safety!("peek", "呼び出し側が p の有効性を保証する");
+        *p
+    }
+}
+
+pub fn yield_now() {
+    unsafe { safety!("yield", "sched_yield は副作用なしで常に成功する");
+        let _r = sched_yield();
+    }
+}

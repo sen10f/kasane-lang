@@ -1,0 +1,16 @@
+fn distinct_count(xs: &[u32]) -> usize {
+    let mut seen = std::collections::HashMap::new();
+    let mut i = 0usize;
+    while i < xs.len() {
+        match xs.get(i) {
+            Some(v) => match seen.insert(*v, true) {
+                Ok(_old) => {
+                },
+                Err(_) => core::panic::panic("oom"),
+            },
+            None => break,
+        }
+        i = i + 1usize
+    }
+    seen.len()
+}

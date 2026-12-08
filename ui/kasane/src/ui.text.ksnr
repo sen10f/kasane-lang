@@ -1,0 +1,552 @@
+// アトラスへの 1 グリフの配置結果。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtlasCell {
+    pub ok: bool,
+    pub rect: AtlasRect,
+}
+
+// アトラス上の矩形。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtlasRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+// グリフの行分け位置を表す区切りクラス。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BreakClass {
+    Normal,
+    Space,
+    Kinsoku,
+    ClusterCont,
+}
+
+// 1 行の区間と幅。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    pub start: usize,
+    pub to: usize,
+    pub width: f32,
+}
+
+pub fn break_lines(advances: &[f32], classes: &[BreakClass], width: f32, out: &mut [Line]) -> usize {
+    let n = advances.len();
+    let mut count = 0usize;
+    if n == 0usize {
+        return 0usize
+    }
+    let mut line_start = 0usize;
+    let mut cur_w = match advances.get(0usize) {
+        Some(a) => *a,
+        None => 0.0f32,
+    };
+    for i in core::iter::range(1usize, n) {
+        let breakable = match classes.get(i) {
+            Some(c) => match *c {
+                BreakClass::Normal => true,
+                BreakClass::Space => true,
+                BreakClass::Kinsoku => false,
+                BreakClass::ClusterCont => false,
+            },
+            None => true,
+        };
+        let ai = match advances.get(i) {
+            Some(a) => *a,
+            None => 0.0f32,
+        };
+        if breakable && cur_w + ai > width {
+            match out.get_mut(count) {
+                Some(slot) => {
+                    *slot = Line {
+                        start: line_start,
+                        to: i,
+                        width: cur_w,
+                    }
+                },
+                None => return count,
+            }
+            count = count.wrapping_add(1usize);
+            line_start = i;
+            cur_w = ai
+        } else {
+            cur_w = cur_w + ai
+        }
+    }
+    match out.get_mut(count) {
+        Some(slot) => {
+            *slot = Line {
+                start: line_start,
+                to: n,
+                width: cur_w,
+            }
+        },
+        None => return count,
+    }
+    count.wrapping_add(1usize)
+}
+
+pub fn line_height(font_path: &str, face: u32, size_px: f32) -> f32 {
+    std::display::line_height(font_path, face, size_px)
+}
+
+pub fn measure(font_path: &str, face: u32, size_px: f32, text: &str) -> (f32, f32) {
+    let zero = zero_glyph();
+    let mut glyphs = [zero; 256];
+    let n = usize.from_u64(shape_text(font_path, face, size_px, text, &mut glyphs));
+    let mut total = 0.0f32;
+    for i in core::iter::range(0usize, n) {
+        let g = glyphs[i];
+        total = total + g.x_advance
+    }
+    let h = line_height(font_path, face, size_px);
+    (total, h)
+}
+
+pub fn measure_wrapped(advances: &[f32], classes: &[BreakClass], line_height: f32, width: f32, out: &mut [Line]) -> (f32, f32) {
+    let lines = break_lines(advances, classes, width, out);
+    let mut w = 0.0f32;
+    for i in core::iter::range(0usize, lines) {
+        let l = match out.get(i) {
+            Some(v) => *v,
+            None => Line {
+                start: 0usize,
+                to: 0usize,
+                width: 0.0f32,
+            },
+        };
+        if l.width > w {
+            w = l.width
+        }
+    }
+    let h = f32.from_usize_nearest(lines) * line_height;
+    (w, h)
+}
+
+#[uses()]
+#[panics(never)]
+pub fn pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, out: &mut [AtlasCell]) -> bool {
+    let n = ws.len();
+    let mut x = pad;
+    let mut y = pad;
+    let mut row_h = 0i32;
+    let mut ok = true;
+    let mut i = 0usize;
+    while i < n {
+        let w = match ws.get(i) {
+            Some(v) => *v,
+            None => 0i32,
+        };
+        let h = match hs.get(i) {
+            Some(v) => *v,
+            None => 0i32,
+        };
+        if x != pad && x.wrapping_add(w).wrapping_add(pad) > atlas_w {
+            x = pad;
+            y = y.wrapping_add(row_h).wrapping_add(pad);
+            row_h = 0i32
+        }
+        if y.wrapping_add(h).wrapping_add(pad) > atlas_h {
+            ok = false;
+            while i < n {
+                if let Some(slot) = out.get_mut(i) {
+                    let r = AtlasRect {
+                        x: 0i32,
+                        y: 0i32,
+                        w: 0i32,
+                        h: 0i32,
+                    };
+                    *slot = AtlasCell {
+                        ok: false,
+                        rect: r,
+                    }
+                }
+                i = i + 1usize
+            }
+            return false
+        }
+        match out.get_mut(i) {
+            Some(slot) => {
+                let r = AtlasRect {
+                    x: x,
+                    y: y,
+                    w: w,
+                    h: h,
+                };
+                *slot = AtlasCell {
+                    ok: true,
+                    rect: r,
+                }
+            },
+            None => {
+                ok = false;
+                break
+            },
+        }
+        x = x.wrapping_add(w).wrapping_add(pad);
+        if h > row_h {
+            row_h = h
+        }
+        i = i.wrapping_add(1usize)
+    }
+    ok
+}
+
+pub fn shape_text(font_path: &str, face: u32, size_px: f32, text: &str, out: &mut [std::display::ShapedGlyph]) -> u64 {
+    u64.from_usize(std::display::shape_text(font_path, face, size_px, text, out))
+}
+
+// 全ゼロのグリフを作る。`layout c` の struct literal は1行に収まらないため、
+// ゼロ埋めしたバイト列を構造体として読み出す (24 = 各フィールド 4 バイト x 6)。
+pub fn zero_glyph() -> std::display::ShapedGlyph {
+    std::display::ShapedGlyph {
+        glyph_id: 0u32,
+        cluster: 0u32,
+        x_advance: 0.0f32,
+        y_advance: 0.0f32,
+        x_offset: 0.0f32,
+        y_offset: 0.0f32,
+    }
+}
+
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_empty() {
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let filled_cell = AtlasCell {
+            ok: true,
+            rect: empty_rect,
+        };
+        let mut out = [filled_cell; 1];
+        let ok = pack_atlas(&[], &[], 10i32, 10i32, 1i32, &mut out);
+        core::check::eq(ok, true)
+}
+
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_exact_fit() {
+        let ws = [50i32, 50i32];
+        let hs = [50i32, 50i32];
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let empty_cell = AtlasCell {
+            ok: false,
+            rect: empty_rect,
+        };
+        let mut out = [empty_cell; 2];
+        let ok = pack_atlas(&ws, &hs, 100i32, 100i32, 0i32, &mut out);
+        core::check::eq(ok, true);
+        core::check::eq(out[0usize].rect.x, 0i32);
+        core::check::eq(out[0usize].rect.y, 0i32);
+        core::check::eq(out[0usize].rect.w, 50i32);
+        core::check::eq(out[0usize].rect.h, 50i32);
+        core::check::eq(out[1usize].rect.x, 50i32);
+        core::check::eq(out[1usize].rect.y, 0i32);
+        core::check::eq(out[1usize].rect.w, 50i32);
+        core::check::eq(out[1usize].rect.h, 50i32)
+}
+
+// アトラス詰めの純粋関数を合成の矩形で検査する。
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_simple() {
+        let ws = [10i32, 20i32];
+        let hs = [10i32, 20i32];
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let empty_cell = AtlasCell {
+            ok: false,
+            rect: empty_rect,
+        };
+        let mut out = [empty_cell; 2];
+        let ok = pack_atlas(&ws, &hs, 100i32, 100i32, 0i32, &mut out);
+        core::check::eq(ok, true);
+        core::check::eq(out[0usize].ok, true);
+        core::check::eq(out[0usize].rect.x, 0i32);
+        core::check::eq(out[0usize].rect.y, 0i32);
+        core::check::eq(out[0usize].rect.w, 10i32);
+        core::check::eq(out[0usize].rect.h, 10i32);
+        core::check::eq(out[1usize].ok, true);
+        core::check::eq(out[1usize].rect.x, 10i32);
+        core::check::eq(out[1usize].rect.y, 0i32);
+        core::check::eq(out[1usize].rect.w, 20i32);
+        core::check::eq(out[1usize].rect.h, 20i32)
+}
+
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_vertical_overflow() {
+        let ws = [10i32];
+        let hs = [60i32];
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let filled_cell = AtlasCell {
+            ok: true,
+            rect: empty_rect,
+        };
+        let mut out = [filled_cell; 1];
+        let ok = pack_atlas(&ws, &hs, 100i32, 50i32, 0i32, &mut out);
+        core::check::eq(ok, false);
+        core::check::eq(out[0usize].ok, false)
+}
+
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_with_pad() {
+        let ws = [10i32];
+        let hs = [10i32];
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let empty_cell = AtlasCell {
+            ok: false,
+            rect: empty_rect,
+        };
+        let mut out = [empty_cell; 1];
+        let ok = pack_atlas(&ws, &hs, 100i32, 100i32, 4i32, &mut out);
+        core::check::eq(ok, true);
+        core::check::eq(out[0usize].ok, true);
+        core::check::eq(out[0usize].rect.x, 4i32);
+        core::check::eq(out[0usize].rect.y, 4i32);
+        core::check::eq(out[0usize].rect.w, 10i32);
+        core::check::eq(out[0usize].rect.h, 10i32)
+}
+
+#[test(crate::ui::text::AtlasCell)]
+fn pack_atlas_wraps_to_new_row() {
+        let ws = [60i32, 60i32];
+        let hs = [10i32, 10i32];
+        let empty_rect = AtlasRect {
+            x: 0i32,
+            y: 0i32,
+            w: 0i32,
+            h: 0i32,
+        };
+        let empty_cell = AtlasCell {
+            ok: false,
+            rect: empty_rect,
+        };
+        let mut out = [empty_cell; 2];
+        let ok = pack_atlas(&ws, &hs, 100i32, 100i32, 0i32, &mut out);
+        core::check::eq(ok, true);
+        core::check::eq(out[0usize].rect.x, 0i32);
+        core::check::eq(out[0usize].rect.y, 0i32);
+        core::check::eq(out[0usize].rect.w, 60i32);
+        core::check::eq(out[0usize].rect.h, 10i32);
+        core::check::eq(out[1usize].rect.x, 0i32);
+        core::check::eq(out[1usize].rect.y, 10i32);
+        core::check::eq(out[1usize].rect.w, 60i32);
+        core::check::eq(out[1usize].rect.h, 10i32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_all_fit_one_line() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let classes = [BreakClass::Normal; 3];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 4];
+        let n = break_lines(&advances, &classes, 100.0f32, &mut out);
+        core::check::eq(n, 1usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 3usize);
+        core::check::eq(out[0usize].width, 60.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_breaks_when_wider() {
+        let advances = [10.0f32, 20.0f32, 30.0f32, 40.0f32];
+        let classes = [BreakClass::Normal; 4];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 4];
+        let n = break_lines(&advances, &classes, 50.0f32, &mut out);
+        core::check::eq(n, 3usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 2usize);
+        core::check::eq(out[0usize].width, 30.0f32);
+        core::check::eq(out[1usize].start, 2usize);
+        core::check::eq(out[1usize].to, 3usize);
+        core::check::eq(out[1usize].width, 30.0f32);
+        core::check::eq(out[2usize].start, 3usize);
+        core::check::eq(out[2usize].to, 4usize);
+        core::check::eq(out[2usize].width, 40.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_cluster_cont_not_breakable() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let normal = BreakClass::Normal;
+        let cluster_cont = BreakClass::ClusterCont;
+        let classes = [normal, cluster_cont, normal];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 3];
+        let n = break_lines(&advances, &classes, 25.0f32, &mut out);
+        core::check::eq(n, 2usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 2usize);
+        core::check::eq(out[0usize].width, 30.0f32);
+        core::check::eq(out[1usize].start, 2usize);
+        core::check::eq(out[1usize].to, 3usize);
+        core::check::eq(out[1usize].width, 30.0f32)
+}
+
+// ブレーク位置の純粋関数を合成の進め幅で検査する。
+#[test(crate::ui::text::Line)]
+fn break_lines_empty() {
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 1];
+        let n = break_lines(&[], &[], 100.0f32, &mut out);
+        core::check::eq(n, 0usize)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_kinsoku_not_breakable() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let normal = BreakClass::Normal;
+        let kinsoku = BreakClass::Kinsoku;
+        let classes = [normal, kinsoku, normal];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 3];
+        let n = break_lines(&advances, &classes, 25.0f32, &mut out);
+        core::check::eq(n, 2usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 2usize);
+        core::check::eq(out[0usize].width, 30.0f32);
+        core::check::eq(out[1usize].start, 2usize);
+        core::check::eq(out[1usize].to, 3usize);
+        core::check::eq(out[1usize].width, 30.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_out_too_small() {
+        let advances = [10.0f32, 20.0f32];
+        let classes = [BreakClass::Normal, BreakClass::Normal];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 1];
+        let n = break_lines(&advances, &classes, 5.0f32, &mut out);
+        core::check::eq(n, 1usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 1usize);
+        core::check::eq(out[0usize].width, 10.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_single_wider_than_width() {
+        let advances = [60.0f32];
+        let classes = [BreakClass::Normal];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 2];
+        let n = break_lines(&advances, &classes, 50.0f32, &mut out);
+        core::check::eq(n, 1usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 1usize);
+        core::check::eq(out[0usize].width, 60.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn break_lines_space_breakable() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let normal = BreakClass::Normal;
+        let space = BreakClass::Space;
+        let classes = [normal, space, normal];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 4];
+        let n = break_lines(&advances, &classes, 25.0f32, &mut out);
+        core::check::eq(n, 3usize);
+        core::check::eq(out[0usize].start, 0usize);
+        core::check::eq(out[0usize].to, 1usize);
+        core::check::eq(out[0usize].width, 10.0f32);
+        core::check::eq(out[1usize].start, 1usize);
+        core::check::eq(out[1usize].to, 2usize);
+        core::check::eq(out[1usize].width, 20.0f32);
+        core::check::eq(out[2usize].start, 2usize);
+        core::check::eq(out[2usize].to, 3usize);
+        core::check::eq(out[2usize].width, 30.0f32)
+}
+
+// 折り返し幅・高さの純粋関数を検査する。
+#[test(crate::ui::text::Line)]
+fn measure_wrapped_single_line() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let classes = [BreakClass::Normal; 3];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 4];
+        let (w, h) = measure_wrapped(&advances, &classes, 10.0f32, 100.0f32, &mut out);
+        core::check::eq(w, 60.0f32);
+        core::check::eq(h, 10.0f32)
+}
+
+#[test(crate::ui::text::Line)]
+fn measure_wrapped_two_lines() {
+        let advances = [10.0f32, 20.0f32, 30.0f32];
+        let classes = [BreakClass::Normal; 3];
+        let mut out = [Line {
+            start: 0usize,
+            to: 0usize,
+            width: 0.0f32,
+        }; 4];
+        let (w, h) = measure_wrapped(&advances, &classes, 10.0f32, 45.0f32, &mut out);
+        core::check::eq(w, 30.0f32);
+        core::check::eq(h, 20.0f32)
+}
+
+// FreeType/HarfBuzz で実際に成形・計測する。フォントまたはライブラリが無ければ
+// 何も主張せずスキップ扱いとする。
+#[test(crate::ui::text::Line)]
+fn shape_and_measure_hello_kasane() {
+        let font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+        let text = "こんにちは Kasane";
+        if std::fs::exists(font_path) {
+            let zero = zero_glyph();
+            let mut glyphs = [zero; 256];
+            let n = usize.from_u64(shape_text(font_path, 0u32, 24.0f32, text, &mut glyphs));
+            core::check::is_true(n <= 256usize);
+            if n > 0usize {
+                let (w, h) = measure(font_path, 0u32, 24.0f32, text);
+                core::check::is_true(w > 0.0f32);
+                core::check::is_true(h > 0.0f32)
+            }
+        }
+}

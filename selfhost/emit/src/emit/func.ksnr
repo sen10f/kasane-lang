@@ -1,0 +1,367 @@
+// (3) 組み立て: 関数の見出し・入口 (`entry` `so` `go`)・各ブロックの phi と本体を、`g.outs.fns` の末尾へ足す。
+pub fn assemble(g: &mut emit::G) {
+    let rt = g.flags.ret;
+    let p0 = *g.lay.bpst.get(0usize).unwrap_or(&0usize);
+    let p1 = *g.lay.bpst.get(1usize).unwrap_or(&0usize);
+    let key = copy_str(&g.flags.fkey);
+    emit::w(g, "define internal ");
+    emit::ty::wlty(g, rt);
+    emit::w(g, " @\"k.");
+    emit::w(g, key.as_str());
+    emit::w(g, "\"(");
+    write_params(g, p0, p1);
+    emit::w(g, ") null_pointer_is_valid {\nentry:\n");
+    let hoisted = copy_str(&g.buf.hoisted);
+    g.buf.hoisted = std::string::String::new();
+    emit::w(g, hoisted.as_str());
+    emit::w(g, "  %depth = load i64, ptr @ksn.depth\n  %over = icmp uge i64 %depth, 2500\n");
+    emit::w(g, "  br i1 %over, label %so, label %go\nso:\n  call void @ksn.overflow()\n");
+    emit::w(g, "  unreachable\n");
+    emit::w(g, "go:\n  %depth1 = add i64 %depth, 1\n  store i64 %depth1, ptr @ksn.depth\n");
+    emit::w(g, "  br label %b0\n");
+    let nb = g.misc.nblk;
+    for k in core::iter::range(0usize, nb) {
+        if reached(g, k) {
+            emit::w(g, "b");
+            emit::wn(g, k);
+            emit::w(g, ":\n");
+            phis(g, k);
+            let blk = block_copy(g, k);
+            emit::w(g, blk.as_str())
+        }
+    }
+    emit::w(g, "}\n\n");
+    let text = copy_str(&g.buf.cur);
+    g.buf.cur = std::string::String::new();
+    emit::util::push_str(&mut g.outs.fns, text.as_str())
+}
+
+// 確定したブロック `k` の本文の複製。
+pub fn block_copy(g: &emit::G, k: usize) -> std::string::String {
+    match g.flow.blocks.get(k) {
+        Some(s) => copy_str(s),
+        None => std::string::String::new(),
+    }
+}
+
+// (2) 本体: ブロックごとに命令を `g.buf.cur` へ書き、終わりに `g.flow.blocks` へ積む。到達できないブロックは中身を書かない。
+pub fn body(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
+    let mut k = i.wrapping_add(1usize);
+    let mut state = 0usize;
+    while k < j {
+        let l = emit::line_at(text, starts, k);
+        state = body_line(g, l, state);
+        k = k.wrapping_add(1usize)
+    }
+    if state != 0usize {
+        flush_block(g)
+    }
+}
+
+// 本体の 1 行。状態: 0 = まだ見出しがない、1 = 書く、2 = 到達できないブロック (書かない)。
+pub fn body_line(g: &mut emit::G, l: &str, state: usize) -> usize {
+    if is_header(l) {
+        if state != 0usize {
+            flush_block(g)
+        }
+        let bidx = header_index(l);
+        g.misc.curfromblk = true;
+        g.misc.curnum = bidx;
+        if reached(g, bidx) {
+            1usize
+        } else {
+            2usize
+        }
+    } else if state == 1usize {
+        body_text(g, l);
+        1usize
+    } else {
+        state
+    }
+}
+
+// 命令・終端の 1 行を書く。
+pub fn body_text(g: &mut emit::G, l: &str) {
+    if l.starts_with("%") {
+        emit::inst::inst(g, l)
+    } else if l.starts_with("br") || l.starts_with("ret") || l.starts_with("unreachable") {
+        emit::inst::term(g, l)
+    }
+}
+
+// 文字列の複製 (`String` は移せないので、中身を新しい文字列へ写す)。
+pub fn copy_str(s: &std::string::String) -> std::string::String {
+    let mut out = emit::util::new_str();
+    emit::util::push_str(&mut out, s.as_str());
+    out
+}
+
+// 辺 `e` (範囲内であること)。
+pub fn edge_at(g: &emit::G, e: usize) -> emit::Edge {
+    match g.flow.edges.get(e) {
+        Some(x) => *x,
+        None => core::panic::panic("internal: edge index"),
+    }
+}
+
+// 1 関数 (`text` の `starts` で `i` 行目が `fn` 行、`j` 行目が `end` 行) を LLVM の関数として `g.outs.fns` へ足す。
+pub fn emit_fn(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
+    emit::reset_fn(g);
+    g.misc.fidx = g.misc.fidx.wrapping_add(1usize);
+    let head = emit::line_at(text, starts, i);
+    store_key(g, head);
+    store_ret(g, head);
+    scan(g, text, starts, i, j);
+    reach(g);
+    body(g, text, starts, i, j);
+    assemble(g)
+}
+
+// `g.buf.cur` の中身を `g.flow.blocks` に積み、新しい空の作業場所にする。
+pub fn flush_block(g: &mut emit::G) {
+    let done = copy_str(&g.buf.cur);
+    g.buf.cur = std::string::String::new();
+    match g.flow.blocks.push(done) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(_) => core::panic::panic("emit: out of memory"),
+    }
+}
+
+pub fn header_index(l: &str) -> usize {
+    emit::util::dec(emit::util::after(l, 1usize))
+}
+
+// `bN(...):` のブロックの見出し。
+pub fn is_header(l: &str) -> bool {
+    l.starts_with("b") && l.ends_with(":") && l.contains("(")
+}
+
+// `fn NAME key=KEY ...` の KEY。
+pub fn key_of(l: &str) -> &str {
+    match l.split_once("key=") {
+        Some(q) => {
+            let (_a, r) = q;
+            emit::util::head(r)
+        },
+        None => "?",
+    }
+}
+
+// 引数 `q` (ブロック `k` の `q - q0` 番目) の phi 1 行。
+pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
+    let j = q.wrapping_sub(q0);
+    let vid = *g.lay.bpar.get(q).unwrap_or(&0usize);
+    let tid = *g.lay.bpty.get(q).unwrap_or(&0usize);
+    emit::w(g, "  %v");
+    emit::wn(g, vid);
+    emit::w(g, " = phi ");
+    emit::ty::wlty(g, tid);
+    emit::w(g, " ");
+    let mut first = true;
+    if k == 0usize {
+        emit::w(g, "[ %arg");
+        emit::wn(g, j);
+        emit::w(g, ", %go ]");
+        first = false
+    }
+    let mut e = 0usize;
+    while e < g.flow.edges.len() {
+        let ed = edge_at(g, e);
+        if ed.to == k && ed.j == j {
+            if !first {
+                emit::w(g, ", ")
+            }
+            first = false;
+            emit::w(g, "[ ");
+            emit::wv(g, ed.v);
+            emit::w(g, ", %");
+            emit::wfrom(g, ed.fromblk, ed.num);
+            emit::w(g, " ]")
+        }
+        e = e.wrapping_add(1usize)
+    }
+    emit::w(g, "\n")
+}
+
+// ブロック `k` の引数の phi。入口 (0) は `go` からの `%argN` を先頭の辺にする。
+pub fn phis(g: &mut emit::G, k: usize) {
+    let q0 = *g.lay.bpst.get(k).unwrap_or(&0usize);
+    let q1 = *g.lay.bpst.get(k.wrapping_add(1usize)).unwrap_or(&0usize);
+    for q in core::iter::range(q0, q1) {
+        phi_one(g, k, q0, q)
+    }
+}
+
+pub fn push_bool(v: &mut std::vec::Vec<bool>, x: bool) {
+    match v.push(x) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(_) => core::panic::panic("emit: out of memory"),
+    }
+}
+
+// 引数 `%v: T` を一つ登録する。
+pub fn push_param(g: &mut emit::G, item: &str) {
+    let vid = emit::util::vid(emit::util::nth(item, ":", 0usize));
+    let tid = emit::ty::parse(g, emit::util::nth(item, ":", 1usize));
+    emit::util::vec_set(&mut g.lay.vty, vid, tid);
+    push_usize(&mut g.lay.bpar, vid);
+    push_usize(&mut g.lay.bpty, tid)
+}
+
+// ブロック `x` の後続を `stk` へ積む。
+pub fn push_succs(g: &mut emit::G, x: usize) {
+    let mut e = 0usize;
+    while e < g.flow.succ.len() {
+        let from = *g.flow.succ.get(e).unwrap_or(&0usize);
+        let to = *g.flow.succ.get(e.wrapping_add(1usize)).unwrap_or(&0usize);
+        if from == x {
+            push_usize(&mut g.flow.stk, to)
+        }
+        e = e.wrapping_add(2usize)
+    }
+}
+
+pub fn push_usize(v: &mut std::vec::Vec<usize>, x: usize) {
+    match v.push(x) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(_) => core::panic::panic("emit: out of memory"),
+    }
+}
+
+// 到達できるブロック (入口 0 から `succ` をたどる)。
+pub fn reach(g: &mut emit::G) {
+    let nb = g.misc.nblk;
+    for _ in core::iter::range(0usize, nb) {
+        push_bool(&mut g.lay.reach, false)
+    }
+    push_usize(&mut g.flow.stk, 0usize);
+    while !g.flow.stk.is_empty() {
+        let x = match g.flow.stk.pop() {
+            Some(v) => v,
+            None => 0usize,
+        };
+        if !reached(g, x) {
+            emit::util::set_bool(&mut g.lay.reach, x, true);
+            push_succs(g, x)
+        }
+    }
+}
+
+// 到達できるか。
+pub fn reached(g: &emit::G, k: usize) -> bool {
+    match g.lay.reach.get(k) {
+        Some(x) => *x,
+        None => false,
+    }
+}
+
+pub fn ret_text(head: &str) -> &str {
+    match head.split_once("ret=") {
+        Some(q) => {
+            let (_a, r) = q;
+            r.trim()
+        },
+        None => core::panic::panic("internal: function header without ret="),
+    }
+}
+
+// (1) 走査: 値の型 (`vty`)、ブロックの引数 (`bpar` / `bpty` / `bpst`)、後続 (`succ`)。
+pub fn scan(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
+    let mut k = i.wrapping_add(1usize);
+    let mut cur = 0usize;
+    while k < j {
+        let l = emit::line_at(text, starts, k);
+        cur = scan_line(g, l, cur);
+        k = k.wrapping_add(1usize)
+    }
+    push_usize(&mut g.lay.bpst, g.lay.bpar.len());
+    g.misc.nblk = g.lay.bpst.len().wrapping_sub(1usize)
+}
+
+// `br_if %c, bA(..), bB(..)` の後続。
+pub fn scan_br_if(g: &mut emit::G, l: &str, cur: usize) {
+    let r1 = emit::util::after_first(emit::util::after(l, 6usize), ", ");
+    let ta = emit::util::nth(r1, "), ", 0usize);
+    let tb = emit::util::nth(r1, "), ", 1usize);
+    push_usize(&mut g.flow.succ, cur);
+    push_usize(&mut g.flow.succ, target(ta));
+    push_usize(&mut g.flow.succ, cur);
+    push_usize(&mut g.flow.succ, target(tb))
+}
+
+// 命令の型の登録 `%D: T = ...`。
+pub fn scan_def(g: &mut emit::G, l: &str) {
+    let dst = emit::util::vid(emit::util::nth(l, ":", 0usize));
+    let before_eq = emit::util::nth(l, "=", 0usize);
+    let tid = emit::ty::parse(g, emit::util::nth(before_eq, ":", 1usize));
+    emit::util::vec_set(&mut g.lay.vty, dst, tid)
+}
+
+// 1 行の走査。今のブロックの番号 `cur` を返す (見出しなら新しいブロックの番号)。
+pub fn scan_line(g: &mut emit::G, l: &str, cur: usize) -> usize {
+    if is_header(l) {
+        let bidx = header_index(l);
+        push_usize(&mut g.lay.bpst, g.lay.bpar.len());
+        scan_params(g, l);
+        bidx
+    } else if l.starts_with("%") {
+        scan_def(g, l);
+        cur
+    } else if l.starts_with("br_if ") {
+        scan_br_if(g, l, cur);
+        cur
+    } else if l.starts_with("br ") {
+        push_usize(&mut g.flow.succ, cur);
+        push_usize(&mut g.flow.succ, target(emit::util::after(l, 3usize)));
+        cur
+    } else {
+        cur
+    }
+}
+
+// 見出し `bN(%1: T, %2: U):` の引数を登録する。
+pub fn scan_params(g: &mut emit::G, l: &str) {
+    let r = emit::util::after(l, emit::util::open_pos(l).wrapping_add(1usize));
+    let inner = match r.strip_suffix("):") {
+        Some(x) => x,
+        None => core::panic::panic("internal: block header"),
+    };
+    let np_item_lu = emit::util::piece_count(inner, ", ");
+    for kk_item_lu in core::iter::range(0usize, np_item_lu) {
+        let item = emit::util::piece_at(inner, ", ", kk_item_lu);
+        if !item.is_empty() {
+            push_param(g, item)
+        }
+    }
+}
+
+// `fn NAME key=KEY ...` の KEY を `g.flags.fkey` へ入れる。
+pub fn store_key(g: &mut emit::G, head: &str) {
+    let key = key_of(head);
+    g.flags.fkey = std::string::String::new();
+    emit::util::push_str(&mut g.flags.fkey, key)
+}
+
+// `fn ... ret=T` の戻り値の型を `g.flags.ret` へ入れる。
+pub fn store_ret(g: &mut emit::G, head: &str) {
+    let t = ret_text(head);
+    g.flags.ret = emit::ty::parse(g, t)
+}
+
+// `br` / `br_if` の対象 `bN(...)` の N。
+pub fn target(tok: &str) -> usize {
+    emit::util::dec(emit::util::after(tok, 1usize))
+}
+
+// 関数の仮引数 `T %argN` (入口ブロックの引数の並び)。
+pub fn write_params(g: &mut emit::G, p0: usize, p1: usize) {
+    for p in core::iter::range(p0, p1) {
+        if p > p0 {
+            emit::w(g, ", ")
+        }
+        let tid = *g.lay.bpty.get(p).unwrap_or(&0usize);
+        emit::ty::wlty(g, tid);
+        emit::w(g, " %arg");
+        emit::wn(g, p.wrapping_sub(p0))
+    }
+}

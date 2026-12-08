@@ -1,0 +1,324 @@
+fn accept_pub(p: &mut parse::cur::P) -> usize {
+    if parse::cur::accept_kw(p, parse::tok::KW_PUB) {
+        return 1usize
+    }
+    0usize
+}
+
+// 本体: `end` の手前までの文。Block を返す。
+fn body(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let mut stmts = std::vec::Vec::new();
+    loop {
+        parse::cur::skip_nl(p);
+        if parse::cur::is_kw(p, parse::tok::KW_END) || parse::cur::at_eof(p) {
+            break
+        }
+        stmts.push(parse::expr::stmt(p)?)?;
+        parse::cur::expect_nl(p)?
+    }
+    let l = parse::ast::list(&mut p.ast, &stmts, at)?;
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::Block, at, l)
+}
+
+// const / static: c = 型, d = 初期化式, e = pub。
+fn constant(p: &mut parse::cur::P, kind: parse::ast::Kind) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    parse::cur::expect_ch(p, b':')?;
+    let t = parse::ty::ty(p)?;
+    parse::cur::expect_ch(p, b'=')?;
+    let init = parse::expr::expr(p, false)?;
+    let vis = accept_pub(p);
+    parse::cur::expect_nl(p)?;
+    parse::ast::add6(&mut p.ast, kind, at, a, b, t, init, vis, 0usize)
+}
+
+// `derive [A, B]`。List (子は名前のトークンを a に持つ Param) を返す。
+fn derive(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    parse::cur::expect_ch(p, b'[')?;
+    let mut items = std::vec::Vec::new();
+    loop {
+        let name = parse::cur::name_tok(p)?;
+        items.push(parse::ast::add1(&mut p.ast, parse::ast::Kind::Effect, name, name)?)?;
+        if !parse::cur::accept_ch(p, b',') {
+            break
+        }
+    }
+    parse::cur::expect_ch(p, b']')?;
+    parse::ast::list(&mut p.ast, &items, at)
+}
+
+// `end FQN` を読み、名前が定義と同じか確かめる。
+fn end_name(p: &mut parse::cur::P, src: &[u8], a: usize, b: usize) -> Result<(), parse::err::Error> {
+    parse::cur::expect_kw(p, parse::tok::KW_END)?;
+    let at = parse::cur::tok(p);
+    let (c, d) = parse::cur::fqn(p)?;
+    if !same(src, a, b, c, d) {
+        return Err(parse::err::Error::Syntax(at.line, at.start, parse::err::E_END_NAME, 0u32))
+    }
+    parse::cur::expect_nl(p)
+}
+
+// extern: c = パラメータ, d = 戻り値の型, e = link の文字列トークン + 1。
+fn extern_def(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    parse::cur::expect_ch(p, b'(')?;
+    let ps = parse::ty::params(p)?;
+    parse::cur::expect_ch(p, b')')?;
+    parse::cur::expect_op(p, parse::tok::OP_ARROW)?;
+    let ret = parse::ty::ty(p)?;
+    let mut link = 0usize;
+    if parse::cur::accept_kw(p, parse::tok::CX_LINK) {
+        if parse::cur::kind(p) != parse::tok::Kind::Str {
+            return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
+        }
+        link = p.pos.wrapping_add(1usize);
+        parse::cur::advance(p)
+    }
+    parse::cur::expect_nl(p)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::ExternDef, at, a, b, ps, ret, link, 0usize)
+}
+
+// フィールド行 `名前: 型 [pub]`。FieldDecl の a = 名前, b = 型, c = pub。
+fn field(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let name = parse::cur::name_tok(p)?;
+    parse::cur::expect_ch(p, b':')?;
+    let t = parse::ty::ty(p)?;
+    let vis = accept_pub(p);
+    parse::ast::add3(&mut p.ast, parse::ast::Kind::FieldDecl, name, name, t, vis)
+}
+
+// ファイル全体を解析し、定義のノードを ast.defs に並べる。sig = true は .sig (fn に本体なし)。
+pub fn file(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<(), parse::err::Error> {
+    loop {
+        parse::cur::skip_nl(p);
+        if parse::cur::at_eof(p) {
+            break
+        }
+        let d = one(p, src, sig)?;
+        p.ast.defs.push(d)?
+    }
+    Ok(())
+}
+
+// fn: c = FnSig (a = ジェネリクス, b = パラメータ, c = 戻り値, d = Attrs), d = 本体 (.sig では 0), e = pub。
+fn fn_def(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    let generics = parse::ty::generics(p)?;
+    parse::cur::expect_ch(p, b'(')?;
+    let ps = parse::ty::params(p)?;
+    parse::cur::expect_ch(p, b')')?;
+    parse::cur::expect_op(p, parse::tok::OP_ARROW)?;
+    let ret = parse::ty::ty(p)?;
+    let attrs = parse::ty::attrs(p)?;
+    let vis = accept_pub(p);
+    parse::cur::expect_nl(p)?;
+    let sg = parse::ast::add4(&mut p.ast, parse::ast::Kind::FnSig, at, generics, ps, ret, attrs)?;
+    if sig {
+        return parse::ast::add6(&mut p.ast, parse::ast::Kind::FnDef, at, a, b, sg, 0usize, vis, 0usize)
+    }
+    let body = crate::parse::def::body(p)?;
+    end_name(p, src, a, b)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::FnDef, at, a, b, sg, body, vis, 0usize)
+}
+
+// impl 行: a, b = 行全体の範囲, c = ジェネリクス, d = トレイト参照, e = 対象の型。
+fn impl_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let start = parse::cur::start_byte(p);
+    parse::cur::advance(p);
+    let generics = parse::ty::generics(p)?;
+    let tr = parse::ty::trait_ref(p)?;
+    parse::cur::expect_kw(p, parse::tok::KW_FOR)?;
+    let t = parse::ty::ty(p)?;
+    let stop = parse::cur::prev_stop(p);
+    parse::cur::expect_nl(p)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::ImplLine, at, start, stop, generics, tr, t, 0usize)
+}
+
+// import: a, b = モジュール名の範囲。
+fn import_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    parse::cur::expect_nl(p)?;
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Import, at, a, b)
+}
+
+// 定義 1 つ。
+fn one(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::err::Error> {
+    let t = parse::cur::tok(p);
+    if t.kind != parse::tok::Kind::Kw {
+        return Err(parse::cur::fail(p, parse::err::E_TOPLEVEL, 0u32))
+    }
+    let c = t.code;
+    if c == parse::tok::KW_IMPORT {
+        return import_line(p)
+    }
+    if c == parse::tok::KW_CONST {
+        return constant(p, parse::ast::Kind::ConstDef)
+    }
+    if c == parse::tok::KW_STATIC {
+        return constant(p, parse::ast::Kind::StaticDef)
+    }
+    if c == parse::tok::KW_EXTERN {
+        return extern_def(p)
+    }
+    if c == parse::tok::KW_TYPE {
+        return record(p, src, parse::ast::Kind::TypeDef, false)
+    }
+    if c == parse::tok::KW_ENUM {
+        return record(p, src, parse::ast::Kind::EnumDef, true)
+    }
+    if c == parse::tok::KW_TRAIT {
+        return trait_def(p, src)
+    }
+    if c == parse::tok::KW_IMPL {
+        return impl_line(p)
+    }
+    if c == parse::tok::KW_FN {
+        return fn_def(p, src, sig)
+    }
+    if c == parse::tok::KW_TEST {
+        return test_def(p, src)
+    }
+    if c == parse::tok::KW_END {
+        return Err(parse::cur::fail(p, parse::err::E_UNEXPECTED_END, 0u32))
+    }
+    Err(parse::cur::fail(p, parse::err::E_TOPLEVEL, 0u32))
+}
+
+// type / enum: c = ジェネリクス, d = 項目の List, e = derive, f = フラグ。
+fn record(p: &mut parse::cur::P, src: &[u8], kind: parse::ast::Kind, is_enum: bool) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    let generics = parse::ty::generics(p)?;
+    let (derive, flags) = type_attrs(p)?;
+    parse::cur::expect_nl(p)?;
+    let mut items = std::vec::Vec::new();
+    loop {
+        parse::cur::skip_nl(p);
+        if parse::cur::is_kw(p, parse::tok::KW_END) || parse::cur::at_eof(p) {
+            break
+        }
+        if is_enum {
+            items.push(variant(p)?)?
+        } else {
+            items.push(field(p)?)?
+        }
+        parse::cur::expect_nl(p)?
+    }
+    end_name(p, src, a, b)?;
+    let l = parse::ast::list(&mut p.ast, &items, at)?;
+    parse::ast::add6(&mut p.ast, kind, at, a, b, generics, l, derive, flags)
+}
+
+// 2 つの範囲のバイト列が等しいか。
+fn same(src: &[u8], a: usize, b: usize, c: usize, d: usize) -> bool {
+    match src.sub(a, b) {
+        Some(x) => match src.sub(c, d) {
+            Some(y) => x == y,
+            None => false,
+        },
+        None => false,
+    }
+}
+
+// test: d = 本体。
+fn test_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    parse::cur::expect_nl(p)?;
+    let body = crate::parse::def::body(p)?;
+    end_name(p, src, a, b)?;
+    parse::ast::add4(&mut p.ast, parse::ast::Kind::TestDef, at, a, b, 0usize, body)
+}
+
+// trait: c = ジェネリクス, d = requires の List, e = メソッドの List, f = pub。
+fn trait_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let (a, b) = parse::cur::fqn(p)?;
+    let generics = parse::ty::generics(p)?;
+    let mut reqs = std::vec::Vec::new();
+    if parse::cur::accept_kw(p, parse::tok::CX_REQUIRES) {
+        reqs.push(parse::ty::trait_ref(p)?)?;
+        while parse::cur::accept_ch(p, b',') {
+            reqs.push(parse::ty::trait_ref(p)?)?
+        }
+    }
+    let vis = accept_pub(p);
+    parse::cur::expect_nl(p)?;
+    let mut fns = std::vec::Vec::new();
+    loop {
+        parse::cur::skip_nl(p);
+        if parse::cur::is_kw(p, parse::tok::KW_END) || parse::cur::at_eof(p) {
+            break
+        }
+        fns.push(trait_fn(p)?)?;
+        parse::cur::expect_nl(p)?
+    }
+    end_name(p, src, a, b)?;
+    let rl = parse::ast::list(&mut p.ast, &reqs, at)?;
+    let fl = parse::ast::list(&mut p.ast, &fns, at)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::TraitDef, at, a, b, generics, rl, fl, vis)
+}
+
+// トレイトの必須メソッド行 `fn 名前[..](..) -> T uses [..] panics P`。
+// TraitFn の a = 名前, b = ジェネリクス, c = パラメータ, d = 戻り値, e = Attrs。
+fn trait_fn(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    parse::cur::expect_kw(p, parse::tok::KW_FN)?;
+    let name = parse::cur::name_tok(p)?;
+    let generics = parse::ty::generics(p)?;
+    parse::cur::expect_ch(p, b'(')?;
+    let ps = parse::ty::params(p)?;
+    parse::cur::expect_ch(p, b')')?;
+    parse::cur::expect_op(p, parse::tok::OP_ARROW)?;
+    let ret = parse::ty::ty(p)?;
+    let attrs = parse::ty::attrs(p)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::TraitFn, name, name, generics, ps, ret, attrs, 0usize)
+}
+
+// type / enum の頭の属性 (layout c / derive / linear / pub)。フラグ: 1 pub, 2 linear, 4 layout c。
+// (derive の List, フラグ) を返す。
+fn type_attrs(p: &mut parse::cur::P) -> Result<(usize, usize), parse::err::Error> {
+    let mut flags = 0usize;
+    let mut derive = 0usize;
+    if parse::cur::accept_kw(p, parse::tok::CX_LAYOUT) {
+        core::mem::drop(parse::cur::name_tok(p)?);
+        flags = 4usize
+    }
+    if parse::cur::is_kw(p, parse::tok::CX_DERIVE) {
+        derive = crate::parse::def::derive(p)?
+    }
+    if parse::cur::accept_kw(p, parse::tok::CX_LINEAR) {
+        flags = flags.wrapping_add(2usize)
+    }
+    flags = flags.wrapping_add(accept_pub(p));
+    Ok((derive, flags))
+}
+
+// バリアント行 `名前 [(型, ...)]`。Variant の a = 名前, b = 型の List。
+fn variant(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let name = parse::cur::name_tok(p)?;
+    let mut items = std::vec::Vec::new();
+    if parse::cur::accept_ch(p, b'(') {
+        items.push(parse::ty::ty(p)?)?;
+        while parse::cur::accept_ch(p, b',') {
+            items.push(parse::ty::ty(p)?)?
+        }
+        parse::cur::expect_ch(p, b')')?
+    }
+    let l = parse::ast::list(&mut p.ast, &items, name)?;
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Variant, name, name, l)
+}

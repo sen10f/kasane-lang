@@ -1,0 +1,210 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spec {
+    width: usize,
+    fill: char,
+    left: bool,
+    radix: u32,
+    upper: bool,
+}
+
+impl Spec {
+    #[uses()]
+    #[panics(never)]
+    pub const fn new() -> Spec {
+        Spec {
+            width: 0usize,
+            fill: ' ',
+            left: false,
+            radix: 10u32,
+            upper: false,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn with_fill(&self, c: char) -> Spec {
+        let mut spec = *self;
+        spec.fill = c;
+        spec
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn with_left(&self) -> Spec {
+        let mut spec = *self;
+        spec.left = true;
+        spec
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn with_radix(&self, base: u32) -> Spec {
+        let mut spec = *self;
+        spec.radix = base;
+        spec
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn with_upper(&self) -> Spec {
+        let mut spec = *self;
+        spec.upper = true;
+        spec
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn with_width(&self, count: usize) -> Spec {
+        let mut spec = *self;
+        spec.width = count;
+        spec
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn debug<A: alloc::alloc::Allocator, T: core::fmt::Debug>(b: &mut alloc::string::String<A>, x: &T) -> Result<(), alloc::alloc::AllocError> {
+    b.push_debug(x)
+}
+
+#[uses()]
+#[panics(never)]
+fn digit(d: u64, upper: bool) -> char {
+    let n = u32.try_from_u64(d).unwrap_or(0u32);
+    let c = match n {
+        0u32 => '0',
+        1u32 => '1',
+        2u32 => '2',
+        3u32 => '3',
+        4u32 => '4',
+        5u32 => '5',
+        6u32 => '6',
+        7u32 => '7',
+        8u32 => '8',
+        9u32 => '9',
+        10u32 => 'a',
+        11u32 => 'b',
+        12u32 => 'c',
+        13u32 => 'd',
+        14u32 => 'e',
+        15u32 => 'f',
+        16u32 => 'g',
+        17u32 => 'h',
+        18u32 => 'i',
+        19u32 => 'j',
+        20u32 => 'k',
+        21u32 => 'l',
+        22u32 => 'm',
+        23u32 => 'n',
+        24u32 => 'o',
+        25u32 => 'p',
+        26u32 => 'q',
+        27u32 => 'r',
+        28u32 => 's',
+        29u32 => 't',
+        30u32 => 'u',
+        31u32 => 'v',
+        32u32 => 'w',
+        33u32 => 'x',
+        34u32 => 'y',
+        35u32 => 'z',
+        _ => '?',
+    };
+    if upper {
+        c.to_ascii_uppercase()
+    } else {
+        c
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn pad<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, fill: char, count: usize) -> Result<(), alloc::alloc::AllocError> {
+    for _ in core::iter::range(0usize, count) {
+        b.push(fill)?
+    }
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn write<A: alloc::alloc::Allocator, T: core::fmt::Display>(b: &mut alloc::string::String<A>, x: &T) -> Result<(), alloc::alloc::AllocError> {
+    b.push_display(x)
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, value: i64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
+    if value < 0i64 {
+        let mut mag = 9_223_372_036_854_775_808u64;
+        if value != core::num::i64::MIN {
+            mag = u64.try_from_i64(value.wrapping_neg()).unwrap_or(0u64)
+        }
+        write_mag(b, true, mag, spec)
+    } else {
+        write_mag(b, false, u64.try_from_i64(value).unwrap_or(0u64), spec)
+    }
+}
+
+#[uses(alloc)]
+#[panics(never)]
+fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: bool, mag: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
+    let radix = u64.from_u32(spec.radix);
+    let mut n = 1usize;
+    let mut div = 1u64;
+    while mag.checked_div(div).unwrap_or(0u64) >= radix {
+        div = div.wrapping_mul(radix);
+        n = n.wrapping_add(1usize)
+    }
+    let mut total = n;
+    if neg {
+        total = n.wrapping_add(1usize)
+    }
+    let mut fill_n = 0usize;
+    if spec.width > total {
+        fill_n = spec.width.wrapping_sub(total)
+    }
+    let zeros = spec.fill == '0' && !spec.left;
+    if neg && zeros {
+        b.push('-')?
+    }
+    if !spec.left {
+        pad(b, spec.fill, fill_n)?
+    }
+    if neg && !zeros {
+        b.push('-')?
+    }
+    let mut rest = mag;
+    while div > 0u64 {
+        b.push(digit(rest.checked_div(div).unwrap_or(0u64), spec.upper))?;
+        rest = rest.checked_rem(div).unwrap_or(0u64);
+        div = div.checked_div(radix).unwrap_or(0u64)
+    }
+    if spec.left {
+        pad(b, spec.fill, fill_n)?
+    }
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn write_str<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, text: &str, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
+    let mut fill_n = 0usize;
+    if spec.width > text.len() {
+        fill_n = spec.width.wrapping_sub(text.len())
+    }
+    if !spec.left {
+        pad(b, spec.fill, fill_n)?
+    }
+    b.push_str(text)?;
+    if spec.left {
+        pad(b, spec.fill, fill_n)?
+    }
+    Ok(())
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn write_u64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, value: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
+    write_mag(b, false, value, spec)
+}

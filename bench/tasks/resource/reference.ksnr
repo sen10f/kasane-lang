@@ -1,0 +1,38 @@
+fn main() -> Result<(), std::io::Error> {
+    match std::fs::create("rsrc.txt") {
+        Ok(f) => {
+            let mut g = f;
+            match g.write("hi".as_bytes()) {
+                Ok(_) => (),
+                Err(_) => (),
+            }
+            match g.sync() {
+                Ok(_) => (),
+                Err(_) => (),
+            }
+            match g.close() {
+                Ok(_) => (),
+                Err(_) => (),
+            }
+        },
+        Err(_) => (),
+    }
+    let n = resource("rsrc.txt")?;
+    core::check::eq(n, 2usize);
+    std::io::print_line("resource ok")?;
+    Ok(())
+}
+
+fn resource(path: &str) -> Result<usize, std::io::Error> {
+    let n = {
+    #[with(close = core::mem::drop(f.close()))]
+    let mut f = std::fs::open(path)?;
+        let mut buf = std::vec::Vec::new();
+        match std::fs::read_to_end(&mut f, &mut buf) {
+            Ok(_) => buf.len(),
+            Err(_) => 0usize,
+        }
+    };
+    core::check::eq(n, 2usize);
+    Ok(n)
+}

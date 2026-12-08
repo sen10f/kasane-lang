@@ -304,7 +304,8 @@ fn fold_expr(pad: usize, prefix: &str, e: &str, suffix: &str) -> Option<Vec<Stri
     for i in 0..cs.len() {
         match cs[i] {
             '(' if depth == 0 => {
-                let name_ok = i > 0 && (is_id(cs[i - 1]));
+                // 総称の明示 (`f::<T, U>(..)`) の `>` の後ろも呼び出しの頭。
+                let name_ok = i > 0 && (is_id(cs[i - 1]) || cs[i - 1] == '>' && cs[..i].iter().collect::<String>().contains("::<"));
                 if let (true, Some(c)) = (name_ok, matching(&cs, i)) {
                     let rest: String = cs[c + 1..].iter().collect();
                     let nonempty = c > i + 1;
@@ -342,7 +343,7 @@ fn fold_expr(pad: usize, prefix: &str, e: &str, suffix: &str) -> Option<Vec<Stri
 fn fold_line(line: &str) -> Option<Vec<String>> {
     let indent = line.len() - line.trim_start().len();
     let t = &line[indent..];
-    if t.starts_with("//") || t.contains('"') || t.contains("::<") || t.contains('{') && !t.ends_with(" {") || t.contains('|') {
+    if t.starts_with("//") || t.contains('"') || t.contains('{') && !t.ends_with(" {") || t.contains('|') {
         return None;
     }
     // match の腕 `P => 式`: 腕の頭 (`P => `) はそのまま、式を畳む。

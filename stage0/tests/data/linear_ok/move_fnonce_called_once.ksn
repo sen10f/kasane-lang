@@ -1,6 +1,7 @@
 fn t.main() -> () uses [] panics never
     let z = 0u32
     t.wr(fn() -> () capture [move z] {
+        core.mem.drop(z)
     })
 end t.main
 

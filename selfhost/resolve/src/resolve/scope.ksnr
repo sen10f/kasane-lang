@@ -1,0 +1,260 @@
+// 基本型の名前 (4.5)。`i32.MAX` や `u64.from_usize` の先頭に来る。
+pub const PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str";
+
+// 解決の結果。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Res {
+    Local,
+    Generic,
+    Builtin,
+    Def(parse::ast::Kind),
+    Variant,
+    Private,
+    Missing,
+    Member,
+}
+
+// 名前の解決 (仕様 3.3 の順)。名前 `a.b.c` の先頭成分 a を、
+// (1) 局所束縛 (本体の変数・引数。閉包の中は外側のうちキャプチャしたものだけ)、
+// (2) ジェネリクス引数 (ヘッダ)、
+// (3) import の末尾名 (`import app.net` の `net` → `app.net`)、
+// (4) それ以外は FQN として、の順に調べる。プレリュード (Option/Some/...) と基本型の名前は別扱い (4.2 / 4.5)。
+// 1 ファイルの解決の状態。locals[base..] が今見える局所束縛。
+pub struct St {
+    pub file: usize,
+    pub tails: std::vec::Vec<std::string::String>,
+    pub fulls: std::vec::Vec<std::string::String>,
+    pub gens: std::vec::Vec<std::string::String>,
+    pub locals: std::vec::Vec<std::string::String>,
+    pub base: usize,
+}
+
+impl St {
+    pub fn has_generic(&self, name: &str) -> bool {
+        for k in core::iter::range(0usize, self.gens.len()) {
+            match self.gens.as_slice().get(k) {
+                Some(g) => if g.as_str() == name {
+                    return true
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        false
+    }
+
+    pub fn has_local(&self, name: &str) -> bool {
+        for k in core::iter::range(self.base, self.locals.len()) {
+            match self.locals.as_slice().get(k) {
+                Some(l) => if l.as_str() == name {
+                    return true
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        false
+    }
+
+    // import の末尾名 name に一致する import の添字 + 1 (なければ 0)。
+    pub fn import_index(&self, name: &str) -> usize {
+        for j in core::iter::range(0usize, self.tails.len()) {
+            match self.tails.as_slice().get(j) {
+                Some(t) => if t.as_str() == name {
+                    return j.wrapping_add(1usize)
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        0usize
+    }
+
+    // 局所束縛の数 (ブロックの入口で取り、出口で truncate する)。
+    pub fn mark(&self) -> usize {
+        self.locals.len()
+    }
+
+    pub fn push_generic(&mut self, name: &str) -> Result<(), alloc::alloc::AllocError> {
+        self.gens.push(std::string::String::from_str(name)?)?;
+        Ok(())
+    }
+
+    pub fn push_local(&mut self, name: &str) -> Result<(), alloc::alloc::AllocError> {
+        self.locals.push(std::string::String::from_str(name)?)?;
+        Ok(())
+    }
+
+    pub fn truncate(&mut self, mark: usize) {
+        self.locals.truncate(mark)
+    }
+}
+
+// 名前 name (1 成分以上) を解決する。
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+pub fn find(t: &resolve::table::Table, st: &St, name: &str) -> Result<Res, alloc::alloc::AllocError> {
+    let (first, rest) = match name.split_once(".") {
+        Some((a, b)) => (a, b),
+        None => (name, ""),
+    };
+    if st.has_local(first) {
+        return Ok(Res::Local)
+    }
+    if st.has_generic(first) {
+        return Ok(Res::Generic)
+    }
+    let prelude = first == "Option" || first == "Some" || first == "None";
+    let prelude2 = first == "Result" || first == "Ok" || first == "Err";
+    if rest == "" && (prelude || prelude2) {
+        return Ok(Res::Builtin)
+    }
+    if is_prim(first) {
+        return Ok(Res::Builtin)
+    }
+    let imp = st.import_index(first);
+    let mut key = std::string::String::new();
+    if imp > 0usize {
+        match st.fulls.as_slice().get(imp - 1usize) {
+            Some(f) => key.push_str(f.as_str())?,
+            None => core::mem::drop(0u8),
+        }
+        if rest != "" {
+            key.push('.')?;
+            key.push_str(rest)?
+        }
+    } else {
+        key.push_str(name)?
+    }
+    let direct = lookup_key(t, key.as_str(), st.file)?;
+    if direct != Res::Missing {
+        return Ok(direct)
+    }
+    // `値.メソッド` (`threads.TOTAL.lock`、`realtime.Phase.Idle.next`) は、接頭辞が値 (定数・静的・列挙子)
+    // なら残りは型検査でメソッドとして解く。ここでは接頭辞が値かどうかだけを見る (Member)。
+    member(t, st, key.as_str())
+}
+
+pub fn is_prim(name: &str) -> bool {
+    let names = PRIMS;
+    for w in names.split(" ") {
+        if w == name {
+            return true
+        }
+    }
+    false
+}
+
+// 定義の表で FQN key を引く。別ファイルの非 pub は Private。
+pub fn lookup_key(t: &resolve::table::Table, key: &str, file: usize) -> Result<Res, alloc::alloc::AllocError> {
+    let k = std::string::String::from_str(key)?;
+    let dm = &t.defs.m;
+    match dm.get_str(k.as_str()) {
+        Some(ix) => {
+            let d = resolve::table::at(t, *ix);
+            if !d.public && d.file != file {
+                // `core` / `alloc` / `std` の標準ライブラリ定義は可視性チェックの対象外
+                // (stage0/src/check.rs と同じ)。`pub` なしでも std.http.Decoder.feed_part 等が参照できる。
+                let root = match key.split_once(".") {
+                    Some((r, _)) => r,
+                    None => key,
+                };
+                if !(root == "core" || root == "alloc" || root == "std") {
+                    return Ok(Res::Private)
+                }
+            }
+            return Ok(Res::Def(d.kind))
+        },
+        None => core::mem::drop(0u8),
+    }
+    let vm = &t.variants.m;
+    match vm.get_str(k.as_str()) {
+        Some(_) => Ok(Res::Variant),
+        None => Ok(Res::Missing),
+    }
+}
+
+// 接頭辞が値 (列挙子・定数・静的) に解決できるなら Member (残りは型検査でメソッドとして解く)。
+#[uses(alloc)]
+#[panics(never)]
+#[stack(4096)]
+pub fn member(t: &resolve::table::Table, st: &St, name: &str) -> Result<Res, alloc::alloc::AllocError> {
+    let pre = prefix(name)?;
+    if pre.is_empty() {
+        return Ok(Res::Missing)
+    }
+    let pr = find(t, st, pre.as_str())?;
+    if pr == Res::Variant {
+        return Ok(Res::Member)
+    }
+    if pr == Res::Def(parse::ast::Kind::ConstDef) {
+        return Ok(Res::Member)
+    }
+    if pr == Res::Def(parse::ast::Kind::StaticDef) {
+        return Ok(Res::Member)
+    }
+    Ok(Res::Missing)
+}
+
+// 空の状態 (ファイル番号だけ入れる)。
+pub fn mk(file: usize) -> Result<St, alloc::alloc::AllocError> {
+    let a = std::vec::Vec::new();
+    let b = std::vec::Vec::new();
+    let c = std::vec::Vec::new();
+    let d = std::vec::Vec::new();
+    Ok(St {
+        file: file,
+        tails: a,
+        fulls: b,
+        gens: c,
+        locals: d,
+        base: 0usize,
+    })
+}
+
+// ファイルの import から状態を作る。末尾名は最後の成分。
+pub fn new(file: usize, p: &parse::cur::P, src: &[u8]) -> Result<St, alloc::alloc::AllocError> {
+    let mut st = mk(file)?;
+    for d in p.ast.defs.as_slice().iter() {
+        let n = parse::ast::get(&p.ast, *d);
+        if n.kind == parse::ast::Kind::Import {
+            let full = resolve::ast::text(src, n.a, n.b);
+            let tail = resolve::ast::last_part(full);
+            st.tails.push(std::string::String::from_str(tail)?)?;
+            st.fulls.push(std::string::String::from_str(full)?)?
+        }
+    }
+    Ok(st)
+}
+
+// 末尾の成分を外した接頭辞 (`a.b.c` → `a.b`。成分が 1 つだけなら空)。
+pub fn prefix(name: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    let mut prev = "";
+    let mut has = false;
+    for c in name.split(".") {
+        if has {
+            if !out.is_empty() {
+                out.push('.')?
+            }
+            out.push_str(prev)?
+        }
+        prev = c;
+        has = true
+    }
+    Ok(out)
+}
+
+#[test(crate::resolve::scope::prefix)]
+fn drops_last() {
+        match prefix("a.b.c") {
+            Ok(p) => core::check::eq(p.as_str(), "a.b"),
+            Err(_) => core::check::eq(1u8, 2u8),
+        }
+}
+
+#[test(crate::resolve::scope::prefix)]
+fn single() {
+        match prefix("a") {
+            Ok(p) => core::check::eq(p.len(), 0usize),
+            Err(_) => core::check::eq(1u8, 2u8),
+        }
+}

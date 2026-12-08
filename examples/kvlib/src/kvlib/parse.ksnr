@@ -1,0 +1,39 @@
+fn is_comment(line: &str) -> bool {
+    line.is_empty() || line.starts_with("#")
+}
+
+pub fn split_line(line: &str) -> Option<(&str, &str)> {
+    let text = line.trim();
+    if is_comment(text) {
+        return None
+    }
+    match text.split_once("=") {
+        Some((key, value)) => {
+            let name = key.trim();
+            if name.is_empty() {
+                return None
+            }
+            Some((name, value.trim()))
+        },
+        None => None,
+    }
+}
+
+#[test(crate::kvlib::parse::split_line)]
+fn skips_comments_and_garbage() {
+        core::check::eq(matches!(split_line("# note = 1"), None), true);
+        core::check::eq(matches!(split_line(""), None), true);
+        core::check::eq(matches!(split_line("no equals sign"), None), true);
+        core::check::eq(matches!(split_line("= value"), None), true)
+}
+
+#[test(crate::kvlib::parse::split_line)]
+fn trims_both_sides() {
+        match split_line("  name =  kasane ") {
+            Some((key, value)) => {
+                core::check::eq(key, "name");
+                core::check::eq(value, "kasane")
+            },
+            None => core::panic::panic("expected a pair"),
+        }
+}

@@ -1,0 +1,20 @@
+fn id(x: i64) -> i64 {
+    x
+}
+
+fn idu(x: u64) -> u64 {
+    x
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let a = core::num::f32::from_i64_nearest(72_057_598_332_895_233i64);
+    core::check::eq(a.to_bits(), 1_535_115_265u32);
+    let b = core::num::f32::from_i64_nearest(id(72_057_598_332_895_233i64));
+    core::check::eq(b.to_bits(), 1_535_115_265u32);
+    let c = core::num::f32::from_u64_nearest(idu(72_057_598_332_895_233u64));
+    core::check::eq(c.to_bits(), 1_535_115_265u32);
+    let d = core::num::f32::from_i64_nearest(id(-72_057_598_332_895_233i64));
+    core::check::eq(d.to_bits(), 3_682_598_913u32);
+    std::io::print_line("f32 nearest ok")?;
+    Ok(())
+}

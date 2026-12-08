@@ -1,0 +1,215 @@
+struct Cursor {
+    pos: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum EvError {
+    Alloc(alloc::alloc::AllocError),
+    Syntax,
+    DivZero,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tok {
+    Num(i64),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    LParen,
+    RParen,
+}
+
+fn add_op(t: Tok) -> Option<u8> {
+    match t {
+        Tok::Num(_) => None,
+        Tok::Plus => Some(0u8),
+        Tok::Minus => Some(1u8),
+        Tok::Star => None,
+        Tok::Slash => None,
+        Tok::LParen => None,
+        Tok::RParen => None,
+    }
+}
+
+fn eval(text: &str) -> Result<i64, EvError> {
+    let toks = tokenize(text)?;
+    let mut cur = Cursor {
+        pos: 0usize,
+    };
+    let v = parse_expr(&toks, &mut cur)?;
+    if cur.pos != toks.len() {
+        return Err(EvError::Syntax)
+    }
+    Ok(v)
+}
+
+fn mul_op(t: Tok) -> Option<u8> {
+    match t {
+        Tok::Num(_) => None,
+        Tok::Plus => None,
+        Tok::Minus => None,
+        Tok::Star => Some(0u8),
+        Tok::Slash => Some(1u8),
+        Tok::LParen => None,
+        Tok::RParen => None,
+    }
+}
+
+#[stack(8192)]
+fn parse_expr(toks: &std::vec::Vec<Tok>, cur: &mut Cursor) -> Result<i64, EvError> {
+    let mut acc = parse_term(toks, cur)?;
+    loop {
+        let op = match peek(toks, cur) {
+            Some(t) => add_op(t),
+            None => None,
+        };
+        match op {
+            Some(code) => {
+                core::mem::drop(take(toks, cur));
+                let rhs = parse_term(toks, cur)?;
+                if code == 0u8 {
+                    acc = acc.wrapping_add(rhs)
+                } else {
+                    acc = acc.wrapping_sub(rhs)
+                }
+            },
+            None => break,
+        }
+    }
+    Ok(acc)
+}
+
+#[stack(8192)]
+fn parse_factor(toks: &std::vec::Vec<Tok>, cur: &mut Cursor) -> Result<i64, EvError> {
+    let t = match take(toks, cur) {
+        Some(t) => t,
+        None => return Err(EvError::Syntax),
+    };
+    if let Tok::Num(n) = t {
+        return Ok(n)
+    }
+    if let Tok::LParen = t {
+        let v = parse_expr(toks, cur)?;
+        let close = match take(toks, cur) {
+            Some(x) => x,
+            None => return Err(EvError::Syntax),
+        };
+        if let Tok::RParen = close {
+            Ok(v)
+        } else {
+            Err(EvError::Syntax)
+        }
+    } else {
+        Err(EvError::Syntax)
+    }
+}
+
+#[stack(8192)]
+fn parse_term(toks: &std::vec::Vec<Tok>, cur: &mut Cursor) -> Result<i64, EvError> {
+    let mut acc = parse_factor(toks, cur)?;
+    loop {
+        let op = match peek(toks, cur) {
+            Some(t) => mul_op(t),
+            None => None,
+        };
+        match op {
+            Some(code) => {
+                core::mem::drop(take(toks, cur));
+                let rhs = parse_factor(toks, cur)?;
+                if code == 0u8 {
+                    acc = acc.wrapping_mul(rhs)
+                } else {
+                    match acc.checked_div(rhs) {
+                        Some(v) => {
+                            acc = v;
+                            ()
+                        },
+                        None => return Err(EvError::DivZero),
+                    }
+                }
+            },
+            None => break,
+        }
+    }
+    Ok(acc)
+}
+
+fn peek(toks: &std::vec::Vec<Tok>, cur: &Cursor) -> Option<Tok> {
+    match toks.get(cur.pos) {
+        Some(t) => Some(*t),
+        None => None,
+    }
+}
+
+fn take(toks: &std::vec::Vec<Tok>, cur: &mut Cursor) -> Option<Tok> {
+    let t = match toks.get(cur.pos) {
+        Some(t) => *t,
+        None => return None,
+    };
+    cur.pos = cur.pos.wrapping_add(1usize);
+    Some(t)
+}
+
+fn tokenize(text: &str) -> Result<std::vec::Vec<Tok>, EvError> {
+    let mut toks = std::vec::Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = match bytes.get(i) {
+            Some(c) => *c,
+            None => break,
+        };
+        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 {
+            i = i.wrapping_add(1usize)
+        } else if c >= 48u8 && c <= 57u8 {
+            let mut n = 0u32;
+            let mut bad = false;
+            while i < bytes.len() {
+                let d = match bytes.get(i) {
+                    Some(d) => *d,
+                    None => break,
+                };
+                if d < 48u8 || d > 57u8 {
+                    break
+                }
+                match n.checked_mul(10u32) {
+                    Some(t) => {
+                        match t.checked_add(u32.from_u8(d.wrapping_sub(48u8))) {
+                            Some(v) => {
+                                n = v;
+                                ()
+                            },
+                            None => {
+                                bad = true;
+                                ()
+                            },
+                        }
+                        ()
+                    },
+                    None => {
+                        bad = true;
+                        ()
+                    },
+                }
+                i = i.wrapping_add(1usize)
+            }
+            if bad {
+                return Err(EvError::Syntax)
+            }
+            toks.push(Tok::Num(i64.from_u32(n)))?
+        } else {
+            match c {
+                43u8 => toks.push(Tok::Plus)?,
+                45u8 => toks.push(Tok::Minus)?,
+                42u8 => toks.push(Tok::Star)?,
+                47u8 => toks.push(Tok::Slash)?,
+                40u8 => toks.push(Tok::LParen)?,
+                41u8 => toks.push(Tok::RParen)?,
+                _ => return Err(EvError::Syntax),
+            }
+            i = i.wrapping_add(1usize)
+        }
+    }
+    Ok(toks)
+}

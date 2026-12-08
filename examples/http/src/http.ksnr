@@ -1,0 +1,307 @@
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadRequest,
+    BadResponse,
+    Closed,
+    Io(std::io::Error),
+    Net(std::net::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Request {
+    path_end: usize,
+    path_start: usize,
+}
+
+fn append_decimal(out: &mut std::string::String, n: usize) -> Result<(), Error> {
+    let mut unit = 1usize;
+    while n / unit >= 10usize {
+        unit = unit * 10usize
+    }
+    let mut rest = n;
+    while unit > 0usize {
+        let digit = rest / unit;
+        out.push_str(digit_text(digit))?;
+        rest = rest % unit;
+        unit = unit / 10usize
+    }
+    Ok(())
+}
+
+fn build_address(out: &mut std::string::String, port: u16) -> Result<(), Error> {
+    out.push_str("127.0.0.1:")?;
+    append_decimal(out, usize.from_u16(port))
+}
+
+fn build_request(out: &mut std::string::String, path: &str, host: &str) -> Result<(), Error> {
+    out.push_str("GET ")?;
+    out.push_str(path)?;
+    out.push_str(" HTTP/1.1\r\nHost: ")?;
+    out.push_str(host)?;
+    out.push_str("\r\nConnection: close\r\n\r\n")?;
+    Ok(())
+}
+
+fn build_response(out: &mut std::string::String, status: &str, body: &str) -> Result<(), Error> {
+    out.push_str("HTTP/1.1 ")?;
+    out.push_str(status)?;
+    out.push_str("\r\nContent-Type: text/plain\r\nContent-Length: ")?;
+    append_decimal(out, body.len())?;
+    out.push_str("\r\nConnection: close\r\n\r\n")?;
+    out.push_str(body)?;
+    Ok(())
+}
+
+fn client_receive(stream: &mut std::net::TcpStream) -> Result<usize, Error> {
+    let mut data = std::vec::Vec::new();
+    let head_end = read_head(stream, &mut data)?;
+    let bytes = data.as_slice();
+    if !has_prefix(bytes, 0usize, b"HTTP/1.1 200 OK\r\n") {
+        return Err(Error::BadResponse)
+    }
+    let length = content_length(bytes, head_end)?;
+    read_body(stream, &mut data, head_end.wrapping_add(length))?;
+    let full = data.as_slice();
+    if full.len() != head_end.wrapping_add(length) {
+        return Err(Error::BadResponse)
+    }
+    if !has_prefix(full, head_end, b"Hello, Kasane!") {
+        return Err(Error::BadResponse)
+    }
+    Ok(length)
+}
+
+fn client_send(stream: &mut std::net::TcpStream, host: &str) -> Result<(), Error> {
+    let mut request = std::string::String::new();
+    build_request(&mut request, "/hello", host)?;
+    write_all(stream, request.as_str().as_bytes())
+}
+
+fn content_length(buf: &[u8], head_end: usize) -> Result<usize, Error> {
+    let key = b"Content-Length: ";
+    for i in core::iter::range(0usize, head_end) {
+        if has_prefix(buf, i, key) {
+            let mut j = i.wrapping_add(key.len());
+            let mut value = 0usize;
+            let mut seen = false;
+            loop {
+                match buf.get(j) {
+                    Some(c) => if *c >= b'0' && *c <= b'9' {
+                        value = value * 10usize + usize.from_u8(c.wrapping_sub(b'0'));
+                        seen = true;
+                        j = j.wrapping_add(1usize)
+                    } else {
+                        break
+                    },
+                    None => break,
+                }
+            }
+            if seen {
+                return Ok(value)
+            }
+            return Err(Error::BadResponse)
+        }
+    }
+    Err(Error::BadResponse)
+}
+
+fn digit_text(d: usize) -> &'static str {
+    match d {
+        0usize => "0",
+        1usize => "1",
+        2usize => "2",
+        3usize => "3",
+        4usize => "4",
+        5usize => "5",
+        6usize => "6",
+        7usize => "7",
+        8usize => "8",
+        _ => "9",
+    }
+}
+
+fn exchange(listener: &std::net::TcpListener, address: &str) -> Result<usize, Error> {
+    {
+        #[with(close = core::mem::drop(client.close()))]
+        let mut client = std::net::connect(address)?;
+        {
+            #[with(close = core::mem::drop(server.close()))]
+            let mut server = listener.accept()?;
+            client_send(&mut client, address)?;
+            core::mem::drop(crate::http::server(&mut server)?);
+            client_receive(&mut client)
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn find_end(buf: &[u8]) -> Option<usize> {
+    let len = buf.len();
+    let mut i = 0usize;
+    while i.wrapping_add(4usize) <= len {
+        if has_prefix(buf, i, b"\r\n\r\n") {
+            return Some(i.wrapping_add(4usize))
+        }
+        i = i.wrapping_add(1usize)
+    }
+    None
+}
+
+#[uses()]
+#[panics(never)]
+fn has_prefix(buf: &[u8], at: usize, lit: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i < lit.len() {
+        if buf.get(at.wrapping_add(i)) != lit.get(i) {
+            return false
+        }
+        i = i + 1usize
+    }
+    true
+}
+
+fn io_failed() -> Error {
+    Error::Io(std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: 0i32,
+    })
+}
+
+fn main() -> Result<(), Error> {
+    let length = {
+    #[with(close = core::mem::drop(listener.close()))]
+    let listener = std::net::listen("127.0.0.1:0")?;
+        let port = listener.local_port()?;
+        let mut address = std::string::String::new();
+        build_address(&mut address, port)?;
+        exchange(&listener, address.as_str())?
+    };
+    let mut line = std::string::String::new();
+    line.push_str("200 OK, body bytes: ")?;
+    append_decimal(&mut line, length)?;
+    match std::io::print_line(line.as_str()) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(Error::Io(e)),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn parse_request_line(buf: &[u8]) -> Result<Request, Error> {
+    if !has_prefix(buf, 0usize, b"GET /") {
+        return Err(Error::BadRequest)
+    }
+    let path_start = 4usize;
+    let mut i = path_start;
+    loop {
+        match buf.get(i) {
+            Some(c) => {
+                if *c == b' ' {
+                    break
+                }
+                if *c == b'\r' || *c == b'\n' {
+                    return Err(Error::BadRequest)
+                }
+                i = i.wrapping_add(1usize)
+            },
+            None => return Err(Error::BadRequest),
+        }
+    }
+    if !has_prefix(buf, i, b" HTTP/1.1\r\n") {
+        return Err(Error::BadRequest)
+    }
+    Ok(Request {
+        path_end: i,
+        path_start: path_start,
+    })
+}
+
+fn read_body(stream: &mut std::net::TcpStream, data: &mut std::vec::Vec<u8>, total: usize) -> Result<(), Error> {
+    while data.len() < total {
+        read_chunk(stream, data)?
+    }
+    Ok(())
+}
+
+fn read_chunk(stream: &mut std::net::TcpStream, data: &mut std::vec::Vec<u8>) -> Result<(), Error> {
+    let mut chunk = [0u8; 64];
+    let n = stream.read(&mut chunk)?;
+    if n == 0usize {
+        return Err(Error::Closed)
+    }
+    for i in core::iter::range(0usize, n) {
+        match chunk.get(i) {
+            Some(b) => data.push(*b)?,
+            None => return Err(io_failed()),
+        }
+    }
+    Ok(())
+}
+
+#[uses(alloc, io::handle)]
+#[panics(never)]
+fn read_head(stream: &mut std::net::TcpStream, data: &mut std::vec::Vec<u8>) -> Result<usize, Error> {
+    loop {
+        read_chunk(stream, data)?;
+        match find_end(data.as_slice()) {
+            Some(stop) => return Ok(stop),
+            None => core::mem::drop(0u8),
+        }
+    }
+}
+
+fn server(stream: &mut std::net::TcpStream) -> Result<usize, Error> {
+    let mut data = std::vec::Vec::new();
+    let head_end = read_head(stream, &mut data)?;
+    let request = parse_request_line(data.as_slice())?;
+    let bytes = data.as_slice();
+    let found = bytes.sub(request.path_start, request.path_end);
+    let mut reply = std::string::String::new();
+    match found {
+        Some(path) => if path == b"/hello" {
+            build_response(&mut reply, "200 OK", "Hello, Kasane!")?
+        } else {
+            build_response(&mut reply, "404 Not Found", "Not Found")?
+        },
+        None => return Err(Error::BadRequest),
+    }
+    write_all(stream, reply.as_str().as_bytes())?;
+    Ok(head_end)
+}
+
+fn write_all(stream: &mut std::net::TcpStream, data: &[u8]) -> Result<(), Error> {
+    let n = stream.write(data)?;
+    if n != data.len() {
+        return Err(io_failed())
+    }
+    stream.flush()?;
+    Ok(())
+}
+
+#[test(crate::http::find_end)]
+fn finds_blank_line() {
+        core::check::eq(find_end(b"a\r\n\r\nbody"), Some(5usize));
+        core::check::eq(find_end(b"a\r\nb"), None)
+}
+
+#[test(crate::http::parse_request_line)]
+fn accepts_get() {
+        let line = b"GET /hello HTTP/1.1\r\nHost: x\r\n\r\n";
+        match parse_request_line(line) {
+            Ok(r) => {
+                core::check::eq(r.path_start, 4usize);
+                core::check::eq(r.path_end, 10usize)
+            },
+            Err(_) => core::panic::panic("expected Ok"),
+        }
+}
+
+#[test(crate::http::parse_request_line)]
+fn rejects_bad_lines() {
+        core::check::eq(parse_request_line(b"POST /hello HTTP/1.1\r\n"), Err(Error::BadRequest));
+        core::check::eq(parse_request_line(b"GET /hello HTTP/1.0\r\n"), Err(Error::BadRequest));
+        core::check::eq(parse_request_line(b"GET /hello"), Err(Error::BadRequest));
+        core::check::eq(parse_request_line(b"GET hello HTTP/1.1\r\n"), Err(Error::BadRequest))
+}

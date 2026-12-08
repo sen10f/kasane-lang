@@ -1,0 +1,138 @@
+#[uses()]
+#[panics(never)]
+pub fn extension(path: &str) -> Option<&str> {
+    let name = file_name(path)?;
+    match last_byte(name, b'.') {
+        Some(at) => if at == 0usize {
+            None
+        } else {
+            match name.split_at(at.wrapping_add(1usize)) {
+                Some((_, tail)) => Some(tail),
+                None => None,
+            }
+        },
+        None => None,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn file_name(path: &str) -> Option<&str> {
+    let trimmed = trim_slashes(path);
+    if trimmed.is_empty() || trimmed == "/" {
+        return None
+    }
+    let name = match last_byte(trimmed, b'/') {
+        Some(at) => match trimmed.split_at(at.wrapping_add(1usize)) {
+            Some((_, tail)) => tail,
+            None => trimmed,
+        },
+        None => trimmed,
+    };
+    if name == ".." {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn file_stem(path: &str) -> Option<&str> {
+    let name = file_name(path)?;
+    match last_byte(name, b'.') {
+        Some(at) => if at == 0usize {
+            Some(name)
+        } else {
+            match name.split_at(at) {
+                Some((head, _)) => Some(head),
+                None => None,
+            }
+        },
+        None => Some(name),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn is_absolute(path: &str) -> bool {
+    path.starts_with("/")
+}
+
+#[uses(alloc)]
+#[panics(never)]
+pub fn join(base: &str, part: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    if part.starts_with("/") || base.is_empty() {
+        out.push_str(part)?;
+        return Ok(out)
+    }
+    out.push_str(base)?;
+    if !base.ends_with("/") {
+        out.push_str("/")?
+    }
+    out.push_str(part)?;
+    Ok(out)
+}
+
+#[uses()]
+#[panics(never)]
+fn last_byte(text: &str, wanted: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = bytes.len();
+    while i > 0usize {
+        i = i - 1usize;
+        if bytes.get(i) == Some(&wanted) {
+            return Some(i)
+        }
+    }
+    None
+}
+
+#[uses()]
+#[panics(never)]
+pub fn parent(path: &str) -> Option<&str> {
+    let trimmed = trim_slashes(path);
+    if trimmed.is_empty() || trimmed == "/" {
+        return None
+    }
+    match last_byte(trimmed, b'/') {
+        Some(at) => match trimmed.split_at(at) {
+            Some((head, _tail)) => {
+                let up = trim_slashes(head);
+                if up.is_empty() {
+                    Some("/")
+                } else {
+                    Some(up)
+                }
+            },
+            None => None,
+        },
+        None => Some(""),
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn trim_slashes(path: &str) -> &str {
+    // 末尾の `/` を 1 つずつ落とす (先頭の 1 文字は残す)。切るのは最後に 1 回だけにして、
+    // 借用を `path` の元の位置から取る (同じ変数へ借りた値を戻すと借用検査 E3010 になる)。
+    let mut keep = path.len();
+    loop {
+        if keep < 2usize {
+            break
+        }
+        match path.split_at(keep - 1usize) {
+            Some((_, last)) => if last == "/" {
+                keep = keep - 1usize
+            } else {
+                break
+            },
+            None => break,
+        }
+    }
+    match path.split_at(keep) {
+        Some((head, _)) => head,
+        None => path,
+    }
+}

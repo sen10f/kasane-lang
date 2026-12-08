@@ -1,0 +1,79 @@
+pub trait Debug {
+    fn debug_fmt(&self, f: &mut Formatter) -> Result<(), Error>;
+}
+
+pub trait Display {
+    fn display_fmt(&self, f: &mut Formatter) -> Result<(), Error>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Error {
+    pub code: u32,
+}
+
+pub struct Formatter {
+    buf: [u8; 256],
+    len: usize,
+    limit: usize,
+}
+
+impl Formatter {
+    #[uses()]
+    #[panics(never)]
+    pub const fn new(limit: usize) -> Formatter {
+        let mut cap = limit;
+        if cap > 256usize {
+            cap = 256usize
+        }
+        Formatter {
+            buf: [0u8; 256],
+            len: 0usize,
+            limit: cap,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let stop = match self.len.checked_add(bytes.len()) {
+            Some(e) => e,
+            None => return Err(Error {
+                code: 1u32,
+            }),
+        };
+        if stop > self.limit {
+            return Err(Error {
+                code: 1u32,
+            })
+        }
+        let dst = match self.buf.sub_mut(self.len, stop) {
+            Some(d) => d,
+            None => return Err(Error {
+                code: 1u32,
+            }),
+        };
+        match dst.copy_from(bytes) {
+            Ok(done) => done,
+            Err(_) => return Err(Error {
+                code: 1u32,
+            }),
+        }
+        self.len = stop;
+        Ok(())
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn write_str(&mut self, s: &str) -> Result<(), Error> {
+        self.push_bytes(s.as_bytes())
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn written(&self) -> &[u8] {
+        match self.buf.sub(0usize, self.len) {
+            Some(part) => part,
+            None => &self.buf,
+        }
+    }
+}

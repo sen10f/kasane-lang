@@ -1,0 +1,4 @@
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::panic::panic("bell\u{7}esc\u{1b}[2Jrlo\u{202e}zw\u{200b}del\u{7f}nl\nend")
+}

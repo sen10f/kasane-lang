@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:0bed827d714de810b1c0e8867a22a19131f63ab6970ee95f1c72d79abba47591"
+stdlib = "sha256:230074d2c4add04b86d8ffa0c65c71f159ad6508281df43eb5ee6968b21befd9"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }

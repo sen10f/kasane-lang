@@ -1,0 +1,261 @@
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Failure {
+    Alloc(alloc::alloc::AllocError),
+    Io(std::io::Error),
+}
+
+// 1 ファイル分の結果。解析に失敗したときは Syntax (行, バイト位置, 符号, 期待)。
+pub enum Outcome {
+    Done(std::string::String),
+    Syntax(usize, usize, u32, u32),
+}
+
+// 字句解析と構文解析。
+#[uses(alloc)]
+#[panics(never)]
+fn analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<Outcome, Failure> {
+    let mut toks = std::vec::Vec::new();
+    match parse::lex::lex(src, &mut toks) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(parse::err::Error::Syntax(a, b, c, d)) => return Ok(Outcome::Syntax(a, b, c, d)),
+        Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
+    }
+    let mut p = match parse::cur::new(toks) {
+        Ok(q) => q,
+        Err(parse::err::Error::Syntax(a, b, c, d)) => return Ok(Outcome::Syntax(a, b, c, d)),
+        Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
+    };
+    match parse::def::file(&mut p, src, sig) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(parse::err::Error::Syntax(a, b, c, d)) => return Ok(Outcome::Syntax(a, b, c, d)),
+        Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
+    }
+    let out = summary(&p, src, path, kinds)?;
+    Ok(Outcome::Done(out))
+}
+
+// バイト位置の桁 (1 始まり、文字数)。
+#[uses()]
+#[panics(never)]
+fn col_of(src: &[u8], pos: usize) -> usize {
+    let mut ls = pos;
+    while ls > 0usize && parse::lex::at(src, ls - 1usize) != b'\n' {
+        ls = ls - 1usize
+    }
+    let mut col = 1usize;
+    for i in core::iter::range(ls, pos) {
+        if parse::lex::at(src, i) & 192u8 != 128u8 {
+            col = col.wrapping_add(1usize)
+        }
+    }
+    col
+}
+
+fn def_kind(kind: parse::ast::Kind) -> &'static str {
+    if kind == parse::ast::Kind::ConstDef {
+        return "const"
+    }
+    if kind == parse::ast::Kind::EnumDef {
+        return "enum"
+    }
+    if kind == parse::ast::Kind::ExternDef {
+        return "extern"
+    }
+    if kind == parse::ast::Kind::FnDef {
+        return "fn"
+    }
+    if kind == parse::ast::Kind::ImplLine {
+        return "impl"
+    }
+    if kind == parse::ast::Kind::Import {
+        return "import"
+    }
+    if kind == parse::ast::Kind::StaticDef {
+        return "static"
+    }
+    if kind == parse::ast::Kind::TestDef {
+        return "test"
+    }
+    if kind == parse::ast::Kind::TraitDef {
+        return "trait"
+    }
+    if kind == parse::ast::Kind::TypeDef {
+        return "type"
+    }
+    "?"
+}
+
+// エラー 1 件を `error パス:行:桁: 説明 [期待]` にする。
+#[uses(alloc)]
+#[panics(never)]
+fn error_text(src: &[u8], path: &str, line: usize, pos: usize, code: u32, want: u32) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("error ")?;
+    out.push_str(path)?;
+    out.push(':')?;
+    out.push_u64(u64.from_usize(line))?;
+    out.push(':')?;
+    out.push_u64(u64.from_usize(col_of(src, pos)))?;
+    out.push_str(": ")?;
+    out.push_str(parse::err::message(code))?;
+    if want > 0u32 {
+        out.push_str(" ")?;
+        parse::tok::push_code_name(&mut out, want)?
+    }
+    Ok(out)
+}
+
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
+fn main() -> Result<(), Failure> {
+    let n = std::env::arg_count();
+    let mut kinds = false;
+    for k in core::iter::range(0usize, n) {
+        match std::env::arg(k) {
+            Some(path) => if path == "--kinds" {
+                kinds = true
+            } else {
+                process(path, kinds)?
+            },
+            None => return Ok(()),
+        }
+    }
+    Ok(())
+}
+
+#[uses(alloc, io::console::out, io::fs::read)]
+#[panics(never)]
+fn process(path: &str, kinds: bool) -> Result<(), Failure> {
+    let buf = read_file(path)?;
+    let src = buf.as_slice();
+    match analyze(src, path, path.ends_with(".sig"), kinds)? {
+        Outcome::Done(text) => std::io::print_line(text.as_str())?,
+        Outcome::Syntax(line, pos, code, want) => {
+            let text = error_text(src, path, line, pos, code, want)?;
+            std::io::print_line(text.as_str())?
+        },
+    }
+    Ok(())
+}
+
+// ノード種別ごとの個数を ` 種別=個数` で 1 行に追記する (0 個は省く)。
+fn push_kinds(p: &parse::cur::P, out: &mut std::string::String) -> Result<(), alloc::alloc::AllocError> {
+    let names = parse::ast::KIND_NAMES;
+    let mut counts = std::vec::Vec::new();
+    for _w in names.split(" ") {
+        counts.push(0usize)?
+    }
+    // const / static の初期化式は ksn bodies が解析しないので数えない。定義 1 つのノードは
+    // 直前の定義のノードの次から、その定義のノード自身まで続く。
+    let mut first = 1usize;
+    for d in p.ast.defs.as_slice().iter() {
+        let kind = parse::ast::get(&p.ast, *d).kind;
+        if kind != parse::ast::Kind::ConstDef && kind != parse::ast::Kind::StaticDef {
+            for at in core::iter::range(first, d.wrapping_add(1usize)) {
+                let k = parse::ast::get(&p.ast, at).kind;
+                match counts.as_mut_slice().get_mut(parse::ast::kind_index(k)) {
+                    Some(c) => {
+                        *c = c.wrapping_add(1usize)
+                    },
+                    None => core::mem::drop(0u8),
+                }
+            }
+        }
+        first = d.wrapping_add(1usize)
+    }
+    out.push_str("\nkinds")?;
+    let mut k = 0usize;
+    for w in names.split(" ") {
+        match counts.get(k) {
+            Some(c) => if *c > 0usize {
+                out.push(' ')?;
+                out.push_str(w)?;
+                out.push('=')?;
+                out.push_u64(u64.from_usize(*c))?
+            },
+            None => core::mem::drop(0u8),
+        }
+        k = k.wrapping_add(1usize)
+    }
+    Ok(())
+}
+
+fn push_range(out: &mut std::string::String, src: &[u8], a: usize, b: usize) -> Result<(), alloc::alloc::AllocError> {
+    match src.sub(a, b) {
+        Some(bytes) => match core::str::from_utf8(bytes) {
+            Ok(text) => out.push_str(text),
+            Err(_) => out.push_str("?"),
+        },
+        None => out.push_str("?"),
+    }
+}
+
+fn read_file(path: &str) -> Result<std::vec::Vec<u8>, std::io::Error> {
+    let mut buf = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut buf)?)
+    }
+    Ok(buf)
+}
+
+// 定義ごとに「種別 名前 行番号」を 1 行、最後にノード数。
+fn summary(p: &parse::cur::P, src: &[u8], path: &str, kinds: bool) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str("== ")?;
+    out.push_str(path)?;
+    out.push('\n')?;
+    for d in p.ast.defs.as_slice().iter() {
+        let n = parse::ast::get(&p.ast, *d);
+        out.push_str(def_kind(n.kind))?;
+        out.push(' ')?;
+        push_range(&mut out, src, n.a, n.b)?;
+        out.push(' ')?;
+        out.push_u64(u64.from_usize(parse::cur::peek_at(p, n.tok).line))?;
+        out.push('\n')?
+    }
+    out.push_str("nodes ")?;
+    out.push_u64(u64.from_usize(p.ast.nodes.len()))?;
+    if kinds {
+        push_kinds(p, &mut out)?
+    }
+    Ok(out)
+}
+
+#[test(crate::parse::analyze)]
+fn defs() {
+        let src = "import a.b\n\nfn a.f(x: i32) -> i32 uses [] panics never\n    x\nend a.f\n";
+        match analyze(src.as_bytes(), "t", false, false) {
+            Ok(Outcome::Done(text)) => core::check::eq(text.as_str().starts_with("== t\nimport a.b 1\nfn a.f 3\nnodes "), true),
+            Ok(Outcome::Syntax(_, _, _, _)) => core::check::eq(1u8, 2u8),
+            Err(_) => core::check::eq(1u8, 2u8),
+        }
+}
+
+#[test(crate::parse::analyze)]
+fn end_mismatch() {
+        let src = "fn a.f() -> i32 uses [] panics never\n    1i32\nend a.g\n";
+        match analyze(src.as_bytes(), "t", false, false) {
+            Ok(Outcome::Done(_)) => core::check::eq(1u8, 2u8),
+            Ok(Outcome::Syntax(line, _b, code, _w)) => {
+                core::check::eq(line, 3usize);
+                core::check::eq(code, parse::err::E_END_NAME)
+            },
+            Err(_) => core::check::eq(1u8, 2u8),
+        }
+}
+
+#[test(crate::parse::analyze)]
+fn missing_paren() {
+        let src = "fn a.f() -> i32 uses [] panics never\n    a.g(1i32, 2i32\n    1i32\nend a.f\n";
+        match analyze(src.as_bytes(), "t", false, false) {
+            Ok(Outcome::Done(_)) => core::check::eq(1u8, 2u8),
+            Ok(Outcome::Syntax(line, _b, code, want)) => {
+                core::check::eq(line, 2usize);
+                core::check::eq(code, parse::err::E_EXPECT);
+                core::check::eq(want, 41u32)
+            },
+            Err(_) => core::check::eq(1u8, 2u8),
+        }
+}

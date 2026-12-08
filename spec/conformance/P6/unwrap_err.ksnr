@@ -1,0 +1,13 @@
+fn get(ok: bool) -> Result<u32, u32> {
+    if ok {
+        Ok(1u32)
+    } else {
+        Err(5u32)
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(get(false).unwrap(), 0u32);
+    Ok(())
+}

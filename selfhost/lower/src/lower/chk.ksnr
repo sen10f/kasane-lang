@@ -1,0 +1,627 @@
+// 生成する関数の項目の印 (項目 + 1 でない値)。
+pub const GEN: usize = 4_294_967_294usize;
+
+// `    %k: ty = op` の頭まで (op は呼び出し側が続ける)。
+pub fn d(o: &mut std::string::String, k: usize, ty: &str, op: &str) -> Result<(), resolve::Failure> {
+    o.push_str("    ")?;
+    v(o, k)?;
+    o.push_str(": ")?;
+    o.push_str(ty)?;
+    o.push_str(" = ")?;
+    o.push_str(op)?;
+    Ok(())
+}
+
+// `    %k: ty = op` で終わる行 (op に値を含まないもの)。
+pub fn d0(o: &mut std::string::String, k: usize, ty: &str, op: &str) -> Result<(), resolve::Failure> {
+    d(o, k, ty, op)?;
+    nl(o)
+}
+
+// `    %k: ty = op %a, %b` (b は 0 のとき出さない・a が usize::MAX なら op だけ)。
+pub fn d1(o: &mut std::string::String, k: usize, ty: &str, op: &str, a: usize) -> Result<(), resolve::Failure> {
+    d(o, k, ty, op)?;
+    v(o, a)?;
+    nl(o)
+}
+
+pub fn d2(o: &mut std::string::String, k: usize, ty: &str, op: &str, a: usize, b: usize) -> Result<(), resolve::Failure> {
+    d(o, k, ty, op)?;
+    v(o, a)?;
+    p(o, ", ")?;
+    v(o, b)?;
+    nl(o)
+}
+
+// `call T.$debug(v)`。
+pub fn debug(c: &mut lower::cx::Cx, key: &str, v: usize) -> Result<(), resolve::Failure> {
+    let co = lower::cx::cat2("call ", key)?;
+    let co2 = lower::cx::cat2(co.as_str(), "(")?;
+    let co3 = lower::cx::cat2(co2.as_str(), lower::cx::vs(v)?.as_str())?;
+    let co4 = lower::cx::cat2(co3.as_str(), ")")?;
+    let _d = lower::cx::def(c, "unit", co4.as_str())?;
+    Ok(())
+}
+
+// 10 進に直して書く部分。bl: 繰り返しのブロックの番号、v0: 値 (u64) の番号、k: 命令の番号の始め。
+// 終わりのブロックは bl + 1。値は `b{bl}(%v0: u64, %v0+1: usize)`。
+pub fn digits(o: &mut std::string::String, fat: &str, bl: usize, v0: usize, k: usize) -> Result<(), resolve::Failure> {
+    let i0 = v0 + 1usize;
+    p(o, "  b")?;
+    p(o, lower::cx::dec(bl)?.as_str())?;
+    p(o, "(")?;
+    v(o, v0)?;
+    p(o, ": u64, ")?;
+    v(o, i0)?;
+    l(o, ": usize):")?;
+    d0(o, k, "usize", "const.usize 1")?;
+    d2(o, k + 1usize, "usize", "sub.usize.wrap ", i0, k)?;
+    d0(o, k + 2usize, "u64", "const.u64 10")?;
+    d2(o, k + 3usize, "u64", "rem.u64.trap ", v0, k + 2usize)?;
+    d2(o, k + 4usize, "u64", "div.u64.trap ", v0, k + 2usize)?;
+    d0(o, k + 5usize, "ptr", "static.bytes 30313233343536373839")?;
+    d1(o, k + 6usize, "usize", "conv.usize.u64 ", k + 3usize)?;
+    d2(o, k + 7usize, "ptr", "ptr.add ", k + 5usize, k + 6usize)?;
+    d(o, k + 8usize, "u8", "mem.load.u8 ")?;
+    v(o, k + 7usize)?;
+    l(o, " +0")?;
+    d2(o, k + 9usize, "ptr", "ptr.add ", 1usize, k + 1usize)?;
+    d(o, k + 10usize, "unit", "mem.store.u8 ")?;
+    v(o, k + 9usize)?;
+    p(o, " +0, ")?;
+    v(o, k + 8usize)?;
+    nl(o)?;
+    d0(o, k + 11usize, "u64", "const.u64 0")?;
+    d2(o, k + 12usize, "bool", "icmp.eq.u64 ", k + 4usize, k + 11usize)?;
+    p(o, "    br_if ")?;
+    v(o, k + 12usize)?;
+    p(o, ", b")?;
+    p(o, lower::cx::dec(bl + 1usize)?.as_str())?;
+    p(o, "(")?;
+    v(o, k + 1usize)?;
+    p(o, "), b")?;
+    p(o, lower::cx::dec(bl)?.as_str())?;
+    p(o, "(")?;
+    v(o, k + 4usize)?;
+    p(o, ", ")?;
+    v(o, k + 1usize)?;
+    l(o, ")")?;
+    p(o, "  b")?;
+    p(o, lower::cx::dec(bl + 1usize)?.as_str())?;
+    p(o, "(")?;
+    v(o, k + 13usize)?;
+    l(o, ": usize):")?;
+    d2(o, k + 14usize, "ptr", "ptr.add ", 1usize, k + 13usize)?;
+    d0(o, k + 15usize, "usize", "const.usize 20")?;
+    d2(o, k + 16usize, "usize", "sub.usize.wrap ", k + 15usize, k + 13usize)?;
+    mk(o, k + 17usize, fat, k + 14usize, k + 16usize)?;
+    d1(o, k + 18usize, "unit", "eprint ", k + 17usize)?;
+    d0(o, k + 19usize, "unit", "const.unit ()")?;
+    p(o, "    ret ")?;
+    v(o, k + 19usize)?;
+    nl(o)
+}
+
+// 欄のない列挙型の `==` / `!=`: `T.$eq` を呼ぶ (`!=` は結果を `xor.bool` で反転)。
+pub fn enum_cmp(env: &types::env::Env, c: &mut lower::cx::Cx, l: lower::cx::R, r: lower::cx::R, ne: bool, t: usize) -> Result<lower::cx::R, resolve::Failure> {
+    let f = types::ty::find(&c.ar, l.t);
+    let n = types::ty::node(&c.ar, f);
+    let fqn = lower::tyk::item_fqn(env, n.a);
+    let key = lower::cx::cat2(fqn.as_str(), ".$eq")?;
+    let mut subs = std::vec::Vec::new();
+    subs.push(n.a)?;
+    lower::expr::enqueue(c, key.as_str(), GEN, subs, types::ty::BOOL)?;
+    let co = lower::cx::cat2("call ", key.as_str())?;
+    let co2 = lower::cx::cat2(co.as_str(), "(")?;
+    let co3 = lower::cx::cat2(co2.as_str(), lower::expr::two(l.v, r.v)?.as_str())?;
+    let co4 = lower::cx::cat2(co3.as_str(), ")")?;
+    let v = lower::cx::def(c, "bool", co4.as_str())?;
+    if !ne {
+        return Ok(lower::cx::R {
+            v: v,
+            t: t,
+        })
+    }
+    let tr = lower::cx::def(c, "bool", "const.bool true")?;
+    let xo = lower::cx::cat2("xor.bool ", lower::expr::two(v, tr)?.as_str())?;
+    let nv = lower::cx::def(c, "bool", xo.as_str())?;
+    Ok(lower::cx::R {
+        v: nv,
+        t: t,
+    })
+}
+
+// 固定の文字列 (16 進の綴りと長さ) を stderr へ書く。
+pub fn eprint(c: &mut lower::cx::Cx, hex: &str, len: usize) -> Result<(), resolve::Failure> {
+    let ft = fat(c)?;
+    let so = lower::cx::cat2("static.bytes ", hex)?;
+    let ptr = lower::cx::def(c, "ptr", so.as_str())?;
+    let lo = lower::cx::cat2("const.usize ", lower::cx::dec(len)?.as_str())?;
+    let ln = lower::cx::def(c, "usize", lo.as_str())?;
+    let mk = lower::cx::cat2("make(", lower::expr::two(ptr, ln)?.as_str())?;
+    let mk2 = lower::cx::cat2(mk.as_str(), ")")?;
+    let f = lower::cx::def(c, ft.as_str(), mk2.as_str())?;
+    let _e = lower::cx::def1(c, "unit", "eprint ", f)?;
+    Ok(())
+}
+
+// `core.check.eq(a, b)`: 値を比べ、違えば左右を stderr に書いて abort する (Rust 版と同じ形)。
+pub fn eq(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, t: usize) -> Result<lower::cx::R, resolve::Failure> {
+    if resolve::ast::count(p, n.b) != 2usize {
+        lower::cx::fail(c, "core.check.eq の引数の個数")?;
+        return lower::expr::dummy(c, t)
+    }
+    let a = lower::expr::expr(env, c, p, src, resolve::ast::item(p, n.b, 0usize), types::ty::UNKNOWN)?;
+    let b = lower::expr::expr(env, c, p, src, resolve::ast::item(p, n.b, 1usize), a.t)?;
+    let ty = lower::tyk::text(env, c, a.t)?;
+    let is_char = types::ty::node(&c.ar, types::ty::find(&c.ar, a.t)).k == types::ty::K::Char;
+    if is_char || !eq_ok(ty.as_str()) {
+        lower::cx::fail(c, "core.check.eq (整数と bool 以外は未対応)")?;
+        return lower::expr::dummy(c, t)
+    }
+    let none = std::vec::Vec::new();
+    let eqk = lower::cx::cat2(ty.as_str(), ".$eq")?;
+    let dbk = lower::cx::cat2(ty.as_str(), ".$debug")?;
+    lower::expr::enqueue(c, eqk.as_str(), GEN, none, types::ty::BOOL)?;
+    let none2 = std::vec::Vec::new();
+    lower::expr::enqueue(c, dbk.as_str(), GEN, none2, types::ty::UNIT)?;
+    let mut args = std::vec::Vec::new();
+    args.push(a.v)?;
+    args.push(b.v)?;
+    let co = lower::cx::cat2("call ", eqk.as_str())?;
+    let co2 = lower::cx::cat2(co.as_str(), "(")?;
+    let co3 = lower::cx::cat2(co2.as_str(), lower::cx::vlist(&args)?.as_str())?;
+    let co4 = lower::cx::cat2(co3.as_str(), ")")?;
+    let cond = lower::cx::def(c, "bool", co4.as_str())?;
+    let empty = std::vec::Vec::new();
+    let cont = lower::cx::blk(c, &empty)?;
+    let fail = lower::cx::blk(c, &empty)?;
+    let mut br = lower::cx::cat2("br_if ", lower::cx::vs(cond)?.as_str())?;
+    br.push_str(", ")?;
+    br.push_str(lower::cx::target(cont, &empty)?.as_str())?;
+    br.push_str(", ")?;
+    br.push_str(lower::cx::target(fail, &empty)?.as_str())?;
+    lower::cx::finish(c, br)?;
+    lower::cx::goto(c, fail);
+    eprint(c, "70616e69633a20617373657274696f6e206661696c65643a206c6566743a20", 31usize)?;
+    debug(c, dbk.as_str(), a.v)?;
+    eprint(c, "2c2072696768743a20", 9usize)?;
+    debug(c, dbk.as_str(), b.v)?;
+    eprint(c, "0a", 1usize)?;
+    core::mem::drop(lower::cx::def(c, "unit", "abort")?);
+    lower::cx::finish(c, lower::cx::own("unreachable")?)?;
+    lower::cx::goto(c, cont);
+    let u = lower::expr::unit(c)?;
+    Ok(lower::cx::R {
+        v: u,
+        t: types::ty::UNIT,
+    })
+}
+
+// 型の名前 ty が `core.check.eq` で扱える (整数と bool) か。
+pub fn eq_ok(ty: &str) -> bool {
+    if ty == "bool" {
+        return true
+    }
+    is_unsigned(ty) || is_signed(ty)
+}
+
+// fat (`&str` の集成体) の型の綴り。
+pub fn fat(c: &mut lower::cx::Cx) -> Result<std::string::String, resolve::Failure> {
+    let id = lower::tyk::agg_id(c, lower::tyk::FAT)?;
+    lower::cx::cat2("agg#", lower::cx::dec(id)?.as_str())
+}
+
+pub fn head(o: &mut std::string::String, ty: &str, suffix: &str, tail: &str) -> Result<(), resolve::Failure> {
+    p(o, "fn ")?;
+    p(o, ty)?;
+    p(o, suffix)?;
+    p(o, " key=")?;
+    p(o, ty)?;
+    p(o, suffix)?;
+    p(o, " uses=[] panics=")?;
+    l(o, tail)
+}
+
+pub fn is_signed(ty: &str) -> bool {
+    ty == "i8" || ty == "i16" || ty == "i32" || ty == "i64" || ty == "isize"
+}
+
+pub fn is_unsigned(ty: &str) -> bool {
+    ty == "u8" || ty == "u16" || ty == "u32" || ty == "u64" || ty == "usize"
+}
+
+pub fn l(o: &mut std::string::String, s: &str) -> Result<(), resolve::Failure> {
+    o.push_str(s)?;
+    o.push('\n')?;
+    Ok(())
+}
+
+// `    %k: fat = make(%a, %b)`。
+pub fn mk(o: &mut std::string::String, k: usize, fat: &str, a: usize, b: usize) -> Result<(), resolve::Failure> {
+    d(o, k, fat, "make(")?;
+    v(o, a)?;
+    p(o, ", ")?;
+    v(o, b)?;
+    l(o, ")")
+}
+
+pub fn nl(o: &mut std::string::String) -> Result<(), resolve::Failure> {
+    o.push('\n')?;
+    Ok(())
+}
+
+// `Option<スカラー>` の `==` / `!=`: `Option<T>.$eq` を呼ぶ。中身の `T.$eq` も作る。
+pub fn opt_cmp(env: &types::env::Env, c: &mut lower::cx::Cx, l: lower::cx::R, r: lower::cx::R, ne: bool, t: usize) -> Result<lower::cx::R, resolve::Failure> {
+    let ty = lower::tyk::text(env, c, l.t)?;
+    let mut inner = "";
+    for w in ty.as_str().split("<") {
+        inner = w
+    }
+    let mut it = "";
+    for w in inner.split(">") {
+        it = w;
+        break
+    }
+    let key = lower::cx::cat2(ty.as_str(), ".$eq")?;
+    let subs = std::vec::Vec::new();
+    lower::expr::enqueue(c, key.as_str(), GEN, subs, types::ty::BOOL)?;
+    let ik = lower::cx::cat2(it, ".$eq")?;
+    let subs2 = std::vec::Vec::new();
+    lower::expr::enqueue(c, ik.as_str(), GEN, subs2, types::ty::BOOL)?;
+    let co = lower::cx::cat2("call ", key.as_str())?;
+    let co2 = lower::cx::cat2(co.as_str(), lower::cx::cat2("(", lower::expr::two(l.v, r.v)?.as_str())?.as_str())?;
+    let v = lower::cx::def(c, "bool", lower::cx::cat2(co2.as_str(), ")")?.as_str())?;
+    if !ne {
+        return Ok(lower::cx::R {
+            v: v,
+            t: t,
+        })
+    }
+    let tr = lower::cx::def(c, "bool", "const.bool true")?;
+    let xo = lower::cx::cat2("xor.bool ", lower::expr::two(v, tr)?.as_str())?;
+    let nv = lower::cx::def(c, "bool", xo.as_str())?;
+    Ok(lower::cx::R {
+        v: nv,
+        t: t,
+    })
+}
+
+// 行の部品: 文字列 `s`、値 `%k`、行末。
+pub fn p(o: &mut std::string::String, s: &str) -> Result<(), resolve::Failure> {
+    o.push_str(s)?;
+    Ok(())
+}
+
+// 生成した関数 (`T.$eq` / `T.$debug`) を記録する。key の `.` の前が型の名前。
+pub fn record(env: &types::env::Env, c: &mut lower::cx::Cx, key: &str, subs: &std::vec::Vec<usize>) -> Result<(), resolve::Failure> {
+    if !subs.is_empty() {
+        let mut eo = std::string::String::new();
+        text_enum_eq(env, c, &mut eo, key, lower::tyk::at(subs.as_slice(), 0usize))?;
+        return lower::func::record(c, eo.as_str(), "")
+    }
+    if key == "str.$eq" {
+        let mut so = std::string::String::new();
+        text_str_eq(c, &mut so)?;
+        return lower::func::record(c, so.as_str(), "")
+    }
+    let mut ty = key;
+    for w in key.split(".") {
+        ty = w;
+        break
+    }
+    let mut o = std::string::String::new();
+    if key.ends_with("$eq") && ty.starts_with("Option<") {
+        text_opt_eq(&mut o, ty)?
+    } else if key.ends_with("$eq") {
+        text_eq(&mut o, ty)?
+    } else {
+        text_debug(c, &mut o, ty)?
+    }
+    lower::func::record(c, o.as_str(), "")
+}
+
+// 固定の文字列を stderr へ書く 4 命令 (番号 k から)。
+pub fn say(o: &mut std::string::String, fat: &str, hex: &str, len: &str, k: usize) -> Result<(), resolve::Failure> {
+    d(o, k, "ptr", "static.bytes ")?;
+    l(o, hex)?;
+    d(o, k + 1usize, "usize", "const.usize ")?;
+    l(o, len)?;
+    mk(o, k + 2usize, fat, k, k + 1usize)?;
+    d1(o, k + 3usize, "unit", "eprint ", k + 2usize)
+}
+
+// `&str` / `&[u8]` の `==` / `!=`: `str.$eq` を呼ぶ (`!=` は結果を `xor.bool` で反転)。
+pub fn str_cmp(_env: &types::env::Env, c: &mut lower::cx::Cx, l: lower::cx::R, r: lower::cx::R, ne: bool, t: usize) -> Result<lower::cx::R, resolve::Failure> {
+    let subs = std::vec::Vec::new();
+    lower::expr::enqueue(c, "str.$eq", GEN, subs, types::ty::BOOL)?;
+    let co = lower::cx::cat2("call str.$eq(", lower::expr::two(l.v, r.v)?.as_str())?;
+    let v = lower::cx::def(c, "bool", lower::cx::cat2(co.as_str(), ")")?.as_str())?;
+    if !ne {
+        return Ok(lower::cx::R {
+            v: v,
+            t: t,
+        })
+    }
+    let tr = lower::cx::def(c, "bool", "const.bool true")?;
+    let xo = lower::cx::cat2("xor.bool ", lower::expr::two(v, tr)?.as_str())?;
+    let nv = lower::cx::def(c, "bool", xo.as_str())?;
+    Ok(lower::cx::R {
+        v: nv,
+        t: t,
+    })
+}
+
+// `$debug`: bool は true / false、整数は 10 進 (負は先に `-`)。
+pub fn text_debug(c: &mut lower::cx::Cx, o: &mut std::string::String, ty: &str) -> Result<(), resolve::Failure> {
+    let fat = crate::lower::chk::fat(c)?;
+    head(o, ty, ".$debug", "may stack=- ret=unit")?;
+    if ty == "bool" {
+        l(o, "  b0(%0: bool):")?;
+        l(o, "    br_if %0, b1(), b2()")?;
+        l(o, "  b1():")?;
+        say(o, fat.as_str(), "74727565", "4", 1usize)?;
+        l(o, "    br b3()")?;
+        l(o, "  b2():")?;
+        say(o, fat.as_str(), "66616c7365", "5", 5usize)?;
+        l(o, "    br b3()")?;
+        l(o, "  b3():")?;
+        d0(o, 9usize, "unit", "const.unit ()")?;
+        l(o, "    ret %9")?;
+        l(o, "end bool.$debug")?;
+        return Ok(())
+    }
+    let signed = is_signed(ty);
+    let wide = if signed {
+        "i64"
+    } else {
+        "u64"
+    };
+    p(o, "  b0(%0: ")?;
+    p(o, ty)?;
+    l(o, "):")?;
+    d0(o, 1usize, "ptr", "frame.bytes 20")?;
+    d0(o, 2usize, "ptr", "frame.bytes 8")?;
+    let mut x = 0usize;
+    if ty != "u64" && ty != "i64" {
+        d(o, 3usize, wide, "conv.")?;
+        p(o, wide)?;
+        p(o, ".")?;
+        p(o, ty)?;
+        l(o, " %0")?;
+        x = 3usize
+    }
+    if !signed {
+        p(o, "    br b1(")?;
+        v(o, x)?;
+        l(o, ")")?;
+        l(o, "  b1(%4: u64):")?;
+        d0(o, 5usize, "usize", "const.usize 20")?;
+        l(o, "    br b2(%4, %5)")?;
+        digits(o, fat.as_str(), 2usize, 6usize, 8usize)?;
+        p(o, "end ")?;
+        p(o, ty)?;
+        l(o, ".$debug")?;
+        return Ok(())
+    }
+    d0(o, 4usize, "i64", "const.i64 0")?;
+    d(o, 5usize, "bool", "icmp.lt.i64 ")?;
+    v(o, x)?;
+    l(o, ", %4")?;
+    l(o, "    br_if %5, b2(), b3()")?;
+    l(o, "  b1(%6: u64):")?;
+    d0(o, 7usize, "usize", "const.usize 20")?;
+    l(o, "    br b4(%6, %7)")?;
+    l(o, "  b2():")?;
+    say(o, fat.as_str(), "2d", "1", 8usize)?;
+    d1(o, 12usize, "i64", "neg.i64.wrap ", x)?;
+    d(o, 13usize, "unit", "mem.store.i64 %2 +0, ")?;
+    l(o, "%12")?;
+    d0(o, 14usize, "u64", "mem.load.u64 %2 +0")?;
+    l(o, "    br b1(%14)")?;
+    l(o, "  b3():")?;
+    d(o, 15usize, "unit", "mem.store.i64 %2 +0, ")?;
+    v(o, x)?;
+    nl(o)?;
+    d0(o, 16usize, "u64", "mem.load.u64 %2 +0")?;
+    l(o, "    br b1(%16)")?;
+    digits(o, fat.as_str(), 4usize, 17usize, 19usize)?;
+    p(o, "end ")?;
+    p(o, ty)?;
+    l(o, ".$debug")
+}
+
+// 欄のない列挙型の `$eq` の本体 (Rust 版 `derive(PartialEq)` の形: 変種の番号を順に比べる)。
+pub fn text_enum_eq(env: &types::env::Env, c: &mut lower::cx::Cx, o: &mut std::string::String, key: &str, item: usize) -> Result<(), resolve::Failure> {
+    let agg = lower::tyk::agg_id(c, item)?;
+    let at = lower::cx::cat2("agg#", lower::cx::dec(agg)?.as_str())?;
+    let nv = lower::tyk::nvariants(env, item);
+    p(o, "fn ")?;
+    p(o, key)?;
+    p(o, " key=")?;
+    p(o, key)?;
+    l(o, " uses=[] panics=never stack=- ret=bool")?;
+    p(o, "  b0(%0: ")?;
+    p(o, at.as_str())?;
+    p(o, ", %1: ")?;
+    p(o, at.as_str())?;
+    l(o, "):")?;
+    d1(o, 2usize, "i32", "tag ", 0usize)?;
+    d1(o, 3usize, "i32", "tag ", 1usize)?;
+    d2(o, 4usize, "bool", "icmp.eq.i32 ", 2usize, 3usize)?;
+    l(o, "    br_if %4, b2(), b1()")?;
+    let tv = 5usize + 2usize * (nv - 1usize);
+    l(o, "  b1():")?;
+    d0(o, tv + 1usize, "bool", "const.bool false")?;
+    p(o, "    ret ")?;
+    v(o, tv + 1usize)?;
+    nl(o)?;
+    l(o, "  b2():")?;
+    if nv < 2usize {
+        l(o, "    br b3()")?
+    }
+    let mut k = 0usize;
+    while k + 1usize < nv {
+        let cb = if k == 0usize {
+            2usize
+        } else {
+            2usize * k + 3usize
+        };
+        if k > 0usize {
+            p(o, "  b")?;
+            p(o, lower::cx::dec(cb)?.as_str())?;
+            l(o, "():")?
+        }
+        if k == 0usize {
+            // b2 は上で出した。
+        }
+        d(o, 5usize + 2usize * k, "i32", "const.i32 ")?;
+        l(o, lower::cx::dec(k)?.as_str())?;
+        d2(o, 6usize + 2usize * k, "bool", "icmp.eq.i32 ", 2usize, 5usize + 2usize * k)?;
+        p(o, "    br_if ")?;
+        v(o, 6usize + 2usize * k)?;
+        p(o, ", b")?;
+        p(o, lower::cx::dec(2usize * k + 4usize)?.as_str())?;
+        p(o, "(), b")?;
+        p(o, lower::cx::dec(2usize * k + 5usize)?.as_str())?;
+        l(o, "()")?;
+        if k == 0usize {
+            // b3 (true) は最初の比べの後に置く。
+            l(o, "  b3():")?;
+            d0(o, tv, "bool", "const.bool true")?;
+            p(o, "    ret ")?;
+            v(o, tv)?;
+            nl(o)?
+        }
+        p(o, "  b")?;
+        p(o, lower::cx::dec(2usize * k + 4usize)?.as_str())?;
+        l(o, "():")?;
+        l(o, "    br b3()")?;
+        k = k + 1usize
+    }
+    if nv >= 2usize {
+        p(o, "  b")?;
+        p(o, lower::cx::dec(2usize * nv + 1usize)?.as_str())?;
+        l(o, "():")?;
+        l(o, "    br b3()")?
+    } else {
+        l(o, "  b3():")?;
+        d0(o, tv, "bool", "const.bool true")?;
+        p(o, "    ret ")?;
+        v(o, tv)?;
+        nl(o)?
+    }
+    p(o, "end ")?;
+    l(o, key)
+}
+
+pub fn text_eq(o: &mut std::string::String, ty: &str) -> Result<(), resolve::Failure> {
+    head(o, ty, ".$eq", "never stack=- ret=bool")?;
+    p(o, "  b0(%0: ")?;
+    p(o, ty)?;
+    p(o, ", %1: ")?;
+    p(o, ty)?;
+    l(o, "):")?;
+    d(o, 2usize, "bool", "icmp.eq.")?;
+    p(o, ty)?;
+    l(o, " %0, %1")?;
+    l(o, "    ret %2")?;
+    p(o, "end ")?;
+    p(o, ty)?;
+    l(o, ".$eq")
+}
+
+// `Option<T>.$eq` の本体 (Rust 版と同じ: tag を比べ、Some なら中身の `T.$eq`)。
+pub fn text_opt_eq(o: &mut std::string::String, ty: &str) -> Result<(), resolve::Failure> {
+    let mut inner = "";
+    for w in ty.split("<") {
+        inner = w
+    }
+    let mut it = "";
+    for w in inner.split(">") {
+        it = w;
+        break
+    }
+    head(o, ty, ".$eq", "never stack=- ret=bool")?;
+    p(o, "  b0(%0: ")?;
+    p(o, ty)?;
+    p(o, ", %1: ")?;
+    p(o, ty)?;
+    l(o, "):")?;
+    l(o, "    %2: bool = tag %0")?;
+    l(o, "    %3: bool = tag %1")?;
+    l(o, "    %4: bool = icmp.eq.bool %2, %3")?;
+    l(o, "    br_if %4, b4(), b3()")?;
+    l(o, "  b1():")?;
+    p(o, "    %5: ")?;
+    p(o, it)?;
+    l(o, " = payload %0")?;
+    p(o, "    %6: ")?;
+    p(o, it)?;
+    l(o, " = payload %1")?;
+    p(o, "    %7: bool = call ")?;
+    p(o, it)?;
+    l(o, ".$eq(%5, %6)")?;
+    l(o, "    br_if %7, b5(), b3()")?;
+    l(o, "  b2():")?;
+    l(o, "    %9: bool = const.bool true")?;
+    l(o, "    ret %9")?;
+    l(o, "  b3():")?;
+    l(o, "    %10: bool = const.bool false")?;
+    l(o, "    ret %10")?;
+    l(o, "  b4():")?;
+    l(o, "    br_if %2, b1(), b2()")?;
+    l(o, "  b5():")?;
+    l(o, "    %8: bool = const.bool true")?;
+    l(o, "    ret %8")?;
+    p(o, "end ")?;
+    p(o, ty)?;
+    l(o, ".$eq")
+}
+
+// `str.$eq` の本体 (Rust 版と同じ: 長さを比べ、1 バイトずつ比べる)。
+pub fn text_str_eq(c: &mut lower::cx::Cx, o: &mut std::string::String) -> Result<(), resolve::Failure> {
+    let fat = crate::lower::chk::fat(c)?;
+    head(o, "str", ".$eq", "never stack=- ret=bool")?;
+    p(o, "  b0(%0: ")?;
+    p(o, fat.as_str())?;
+    p(o, ", %1: ")?;
+    p(o, fat.as_str())?;
+    l(o, "):")?;
+    l(o, "    %2: ptr = field %0, +0")?;
+    l(o, "    %3: ptr = field %1, +0")?;
+    l(o, "    %4: usize = field %0, +8")?;
+    l(o, "    %5: usize = field %1, +8")?;
+    l(o, "    %6: bool = icmp.eq.usize %4, %5")?;
+    l(o, "    br_if %6, b3(), b1()")?;
+    l(o, "  b1():")?;
+    l(o, "    %18: bool = const.bool false")?;
+    l(o, "    ret %18")?;
+    l(o, "  b2(%7: usize):")?;
+    l(o, "    %9: bool = icmp.ge.usize %7, %4")?;
+    l(o, "    br_if %9, b5(), b4()")?;
+    l(o, "  b3():")?;
+    l(o, "    %8: usize = const.usize 0")?;
+    l(o, "    br b2(%8)")?;
+    l(o, "  b4():")?;
+    l(o, "    %10: ptr = ptr.add %2, %7")?;
+    l(o, "    %11: ptr = ptr.add %3, %7")?;
+    l(o, "    %12: u8 = mem.load.u8 %10 +0")?;
+    l(o, "    %13: u8 = mem.load.u8 %11 +0")?;
+    l(o, "    %14: bool = icmp.eq.u8 %12, %13")?;
+    l(o, "    br_if %14, b6(), b1()")?;
+    l(o, "  b5():")?;
+    l(o, "    %17: bool = const.bool true")?;
+    l(o, "    ret %17")?;
+    l(o, "  b6():")?;
+    l(o, "    %15: usize = const.usize 1")?;
+    l(o, "    %16: usize = add.usize.wrap %7, %15")?;
+    l(o, "    br b2(%16)")?;
+    l(o, "end str.$eq")
+}
+
+pub fn v(o: &mut std::string::String, k: usize) -> Result<(), resolve::Failure> {
+    o.push('%')?;
+    o.push_str(lower::cx::dec(k)?.as_str())?;
+    Ok(())
+}

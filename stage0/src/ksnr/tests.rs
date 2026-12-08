@@ -231,7 +231,7 @@ fn rejects_reserved_raw_and_non_ascii_names() {
     has("fn f() { let end = 1; }", "E0070");
     has("fn f(end: u32) {}", "E0070");
     has("fn end() {}", "E0070");
-    has("struct stack { x: u32 }", "E0070");
+    has("struct end { x: u32 }", "E0070");
     has("fn f() { let r#struct = 1; }", "E0070");
     has("fn f() { let \u{430} = 1; }", "E0070");
 }
@@ -258,6 +258,12 @@ fn rust_2024_reserved_gen_is_rejected_but_contextual_words_are_names() {
     // `gen` は Rust 2024 の予約語 (設計 2.3 の末尾): 局所名・関数名・欄名のどこでも拒む。
     has("fn f() { let gen = 1; }", "E0070");
     has("fn gen() {}", "E0070");
+    // 生識別子 `r#gen` は Kasane の名前 `gen` に写す (設計 2.3)。他の `r#` は拒むまま。
+    let r = ok("fn r#gen(x: u32) -> u32 { x }\nfn g(x: u32) -> u32 { r#gen(x) }", "m");
+    assert!(r.contains("fn m.gen(") && r.contains("m.gen(x)"), "{}", r);
+    // 項目名の文脈キーワード (derive・linear・layout・capture) は予約名の表に当たらず、そのまま名前になる。
+    let r = ok("fn derive() -> u32 { 1 }\nfn capture() -> u32 { derive() }", "m");
+    assert!(r.contains("fn m.derive(") && r.contains("fn m.capture("), "{}", r);
     // 文脈キーワード (is・depth・close) は写した `.ksn` の字句で名前のまま読める (ksn check で確認した)。拒む位置は無い。
     let r = ok("fn f(is: Option<u32>, close: u32, depth: u32) -> bool { let stack = close; is.is_some() && stack == depth }", "m");
     assert!(r.contains("is is Some(_) && stack == depth"), "{}", r);
@@ -392,4 +398,22 @@ fn borrowed_capture_star_rules() {
     // 代入・複合代入の左辺は型に関わらず `*` を足す。
     let r = ok("fn f() -> u32 { let mut n = 0; let mut g = |a: u32| -> u32 { n += 1; n = n + a; a }; g(1) }", "m");
     assert!(r.contains("*n = *n + 1") && r.contains("*n = *n + a"), "{}", r);
+}
+
+#[test]
+fn multiline_array_keeps_one_element_per_line() {
+    // `.ksnr` で複数行に書いた配列は要素 1 つ 1 行に写し、1 行の配列は 1 行のまま (どちらも正規形の不動点)。
+    let r = ok("fn f() { let xs = [\n(\"a\", 1),\n(\"b\", 2),\n]; core::mem::drop(xs) }", "m");
+    assert!(r.contains("let xs = [ (\"a\", 1), (\"b\", 2), ] core"), "{}", r);
+    let r = ok("fn f() { let xs = [(\"a\", 1), (\"b\", 2)]; core::mem::drop(xs) }", "m");
+    assert!(r.contains("let xs = [(\"a\", 1), (\"b\", 2)]"), "{}", r);
+}
+
+#[test]
+fn primitive_impl_and_fqn_attribute_name_the_function() {
+    // 基本型の impl は今のモジュールの下に置く名前になり、`#[fqn("..")]` はその名前をそのまま使う (標準ライブラリの impl)。
+    let r = ok("impl f32 { pub fn total_cmp(&self, other: &f32) -> i32 { 0 } }", "core.num");
+    assert!(r.contains("fn core.num.f32.total_cmp(self: &f32, other: &f32) -> i32"), "{}", r);
+    let r = ok("impl crate::T for bool { #[fqn(\"m.T.bool.f\")] fn f(&self) -> i32 { 0 } }", "m");
+    assert!(r.contains("fn m.T.bool.f(self: &bool) -> i32") && r.contains("end m.T.bool.f"), "{}", r);
 }

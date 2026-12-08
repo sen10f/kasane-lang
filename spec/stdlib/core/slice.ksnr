@@ -1,0 +1,414 @@
+#[uses()]
+#[panics(never)]
+pub fn binary_search<T: core::cmp::Ord>(self: &[T], x: &T) -> Result<usize, usize> {
+    let mut lo = 0usize;
+    let mut hi = self.len();
+    while lo < hi {
+        let mid = lo.wrapping_add(hi.wrapping_sub(lo).wrapping_shr(1u32));
+        match self.get(mid) {
+            Some(y) => match y.cmp(x) {
+                core::cmp::Ordering::Less => {
+                    lo = mid.wrapping_add(1usize)
+                },
+                core::cmp::Ordering::Equal => return Ok(mid),
+                core::cmp::Ordering::Greater => {
+                    hi = mid
+                },
+            },
+            None => return Err(lo),
+        }
+    }
+    Err(lo)
+}
+
+#[uses()]
+#[panics(never)]
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let mut diff = 0u8;
+    let mut i = 0usize;
+    while i < a.len() {
+        let x = *a.get(i).unwrap_or(&0u8);
+        let y = *b.get(i).unwrap_or(&0u8);
+        diff = diff | x ^ y;
+        i = i + 1usize
+    }
+    diff == 0u8
+}
+
+#[uses()]
+#[panics(never)]
+fn heap_s<T: core::cmp::Ord>(s: &mut [T], lo: usize, hi: usize) {
+    let n = hi.wrapping_sub(lo);
+    let mut start = n.wrapping_shr(1u32);
+    while start > 0usize {
+        start = start - 1usize;
+        sift_s(s, lo, start, n)
+    }
+    let mut stop = n;
+    while stop > 1usize {
+        stop = stop - 1usize;
+        swap_s(s, lo, lo.wrapping_add(stop));
+        sift_s(s, lo, 0usize, stop)
+    }
+}
+
+#[uses(E)]
+#[panics(P)]
+fn insertion_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(s: &mut [T], f: &F, from: usize, to: usize) {
+    for i in core::iter::range(from.wrapping_add(1usize), to) {
+        let mut j = i;
+        while j > from && less_at(&*s, f, j, j.wrapping_sub(1usize)) {
+            match s.swap(j, j.wrapping_sub(1usize)) {
+                Ok(_done) => {
+                },
+                Err(_) => return,
+            }
+            j = j.wrapping_sub(1usize)
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn insertion_s<T: core::cmp::Ord>(s: &mut [T], from: usize, to: usize) {
+    for i in core::iter::range(from.wrapping_add(1usize), to) {
+        let mut j = i;
+        while j > from && lt_s(&*s, j, j.wrapping_sub(1usize)) {
+            swap_s(s, j, j.wrapping_sub(1usize));
+            j = j.wrapping_sub(1usize)
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+#[stack(512)]
+fn intro_s<T: core::cmp::Ord>(s: &mut [T], lo0: usize, hi0: usize, depth0: u32) {
+    let mut lo = lo0;
+    let mut hi = hi0;
+    let mut depth = depth0;
+    loop {
+        if hi.wrapping_sub(lo) <= 16usize {
+            insertion_s(s, lo, hi);
+            return
+        }
+        if depth == 0u32 {
+            heap_s(s, lo, hi);
+            return
+        }
+        depth = depth.wrapping_sub(1u32);
+        let last = hi.wrapping_sub(1usize);
+        let mid = lo.wrapping_add(hi.wrapping_sub(lo).wrapping_shr(1u32));
+        if lt_s(&*s, mid, lo) {
+            swap_s(s, mid, lo)
+        }
+        if lt_s(&*s, last, mid) {
+            swap_s(s, last, mid)
+        }
+        if lt_s(&*s, mid, lo) {
+            swap_s(s, mid, lo)
+        }
+        swap_s(s, lo, mid);
+        let mut i = lo.wrapping_add(1usize);
+        let mut j = last;
+        loop {
+            while i <= j && lt_s(&*s, i, lo) {
+                i = i.wrapping_add(1usize)
+            }
+            while i <= j && lt_s(&*s, lo, j) {
+                j = j.wrapping_sub(1usize)
+            }
+            if i >= j {
+                break
+            }
+            swap_s(s, i, j);
+            i = i + 1usize;
+            j = j.wrapping_sub(1usize)
+        }
+        swap_s(s, lo, j);
+        if j.wrapping_sub(lo) < hi.wrapping_sub(j.wrapping_add(1usize)) {
+            intro_s(s, lo, j, depth);
+            lo = j.wrapping_add(1usize)
+        } else {
+            intro_s(s, j.wrapping_add(1usize), hi, depth);
+            hi = j
+        }
+    }
+}
+
+#[uses(E)]
+#[panics(P)]
+fn less_at<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(s: &[T], f: &F, i: usize, j: usize) -> bool {
+    match s.get(i) {
+        Some(a) => match s.get(j) {
+            Some(b) => match f.call((a, b)) {
+                core::cmp::Ordering::Less => true,
+                core::cmp::Ordering::Equal => false,
+                core::cmp::Ordering::Greater => false,
+            },
+            None => false,
+        },
+        None => false,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn lt_s<T: core::cmp::Ord>(s: &[T], i: usize, j: usize) -> bool {
+    match s.get(i) {
+        Some(a) => match s.get(j) {
+            Some(b) => match a.cmp(b) {
+                core::cmp::Ordering::Less => true,
+                core::cmp::Ordering::Equal => false,
+                core::cmp::Ordering::Greater => false,
+            },
+            None => false,
+        },
+        None => false,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn min_usize(a: usize, b: usize) -> usize {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn reverse<T>(self: &mut [T]) {
+    reverse_range(self, 0usize, self.len())
+}
+
+#[uses()]
+#[panics(never)]
+fn reverse_range<T>(s: &mut [T], from: usize, to: usize) {
+    let mut i = from;
+    let mut j = to;
+    while i < j {
+        j = j.wrapping_sub(1usize);
+        match s.swap(i, j) {
+            Ok(_done) => {
+            },
+            Err(_) => return,
+        }
+        i = i + 1usize
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn rotate_range<T>(s: &mut [T], a: usize, m: usize, b: usize) {
+    reverse_range(s, a, m);
+    reverse_range(s, m, b);
+    reverse_range(s, a, b)
+}
+
+#[uses(E)]
+#[panics(P)]
+fn sift_down_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(s: &mut [T], f: &F, from: usize, stop: usize) {
+    let mut root = from;
+    loop {
+        let mut child = root.wrapping_mul(2usize).wrapping_add(1usize);
+        if child >= stop {
+            return
+        }
+        let next = child + 1usize;
+        if next < stop && less_at(&*s, f, child, next) {
+            child = next
+        }
+        if less_at(&*s, f, root, child) {
+            match s.swap(root, child) {
+                Ok(_done) => {
+                },
+                Err(_) => return,
+            }
+            root = child
+        } else {
+            return
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn sift_s<T: core::cmp::Ord>(s: &mut [T], base: usize, from: usize, stop: usize) {
+    let mut root = from;
+    loop {
+        let mut child = root.wrapping_mul(2usize).wrapping_add(1usize);
+        if child >= stop {
+            return
+        }
+        let next = child + 1usize;
+        if next < stop && lt_s(&*s, base.wrapping_add(child), base.wrapping_add(next)) {
+            child = next
+        }
+        if lt_s(&*s, base.wrapping_add(root), base.wrapping_add(child)) {
+            swap_s(s, base.wrapping_add(root), base.wrapping_add(child));
+            root = child
+        } else {
+            return
+        }
+    }
+}
+
+#[uses()]
+#[panics(never)]
+pub fn sort<T: core::cmp::Ord>(self: &mut [T]) {
+    self.sort_by(|a: &T, b: &T| -> core::cmp::Ordering {
+        a.cmp(b)
+    })
+}
+
+#[uses(E)]
+#[panics(P)]
+pub fn sort_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(self: &mut [T], compare: F) {
+    let n = self.len();
+    let block = 12usize;
+    let mut start = 0usize;
+    while start < n {
+        let stop = min_usize(start.wrapping_add(block), n);
+        insertion_by(self, &compare, start, stop);
+        start = stop
+    }
+    let mut width = block;
+    while width < n {
+        let mut a = 0usize;
+        while a < n {
+            let m = min_usize(a.wrapping_add(width), n);
+            let b = min_usize(m.wrapping_add(width), n);
+            if m < b && less_at(&*self, &compare, m, m.wrapping_sub(1usize)) {
+                symmerge_by(self, &compare, a, m, b)
+            }
+            a = b
+        }
+        width = width.wrapping_mul(2usize)
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn sort_scalar<T: core::cmp::Ord>(self: &mut [T]) {
+    let n = self.len();
+    let mut depth = 0u32;
+    let mut k = n;
+    while k > 0usize {
+        k = k.wrapping_shr(1u32);
+        depth = depth.wrapping_add(2u32)
+    }
+    intro_s(self, 0usize, n, depth)
+}
+
+#[uses()]
+#[panics(never)]
+pub fn sort_unstable<T: core::cmp::Ord>(self: &mut [T]) {
+    self.sort_by(|a: &T, b: &T| -> core::cmp::Ordering {
+        a.cmp(b)
+    })
+}
+
+#[uses(E)]
+#[panics(P)]
+pub fn sort_unstable_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(self: &mut [T], compare: F) {
+    let n = self.len();
+    let mut start = n.wrapping_shr(1u32);
+    while start > 0usize {
+        start = start - 1usize;
+        sift_down_by(self, &compare, start, n)
+    }
+    let mut stop = n;
+    while stop > 1usize {
+        stop = stop - 1usize;
+        match self.swap(0usize, stop) {
+            Ok(_done) => {
+            },
+            Err(_) => return,
+        }
+        sift_down_by(self, &compare, 0usize, stop)
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn swap_s<T>(s: &mut [T], i: usize, j: usize) {
+    match s.swap(i, j) {
+        Ok(_done) => {
+        },
+        Err(_) => {
+        },
+    }
+}
+
+#[uses(E)]
+#[panics(P)]
+#[stack(4096)]
+fn symmerge_by<T, F: core::ops::Fn<(&T, &T), core::cmp::Ordering, E, P>, E: uses, P: panics>(s: &mut [T], f: &F, a: usize, m: usize, b: usize) {
+    if a >= m || m >= b {
+        return
+    }
+    if m.wrapping_sub(a) == 1usize {
+        let mut i = m;
+        let mut j = b;
+        while i < j {
+            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32));
+            if less_at(&*s, f, h, a) {
+                i = h.wrapping_add(1usize)
+            } else {
+                j = h
+            }
+        }
+        rotate_range(s, a, m, i);
+        return
+    }
+    if b.wrapping_sub(m) == 1usize {
+        let mut i = a;
+        let mut j = m;
+        while i < j {
+            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32));
+            if less_at(&*s, f, m, h) {
+                j = h
+            } else {
+                i = h.wrapping_add(1usize)
+            }
+        }
+        rotate_range(s, i, m, b);
+        return
+    }
+    let mid = a.wrapping_add(b).wrapping_shr(1u32);
+    let n = mid.wrapping_add(m);
+    let mut start = 0usize;
+    let mut r = 0usize;
+    if m > mid {
+        start = n.wrapping_sub(b);
+        r = mid
+    } else {
+        start = a;
+        r = m
+    }
+    let p = n.wrapping_sub(1usize);
+    while start < r {
+        let c = start.wrapping_add(r.wrapping_sub(start).wrapping_shr(1u32));
+        if less_at(&*s, f, p.wrapping_sub(c), c) {
+            r = c
+        } else {
+            start = c.wrapping_add(1usize)
+        }
+    }
+    let stop = n.wrapping_sub(start);
+    if start < m && m < stop {
+        rotate_range(s, start, m, stop)
+    }
+    if a < start && start < mid {
+        symmerge_by(s, f, a, start, mid)
+    }
+    if mid < stop && stop < b {
+        symmerge_by(s, f, mid, stop, b)
+    }
+}
