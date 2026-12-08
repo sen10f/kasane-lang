@@ -1983,3 +1983,22 @@ end t.main
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&c.stdout), String::from_utf8_lossy(&c.stderr));
 }
+
+/// 正規形の表 (spec/rules/canon.toml) の符号のうち、他の試験が名指ししていなかったものが、実際に出ること (check_all.py の 11 番が各符号の試験の有無を見る)。
+#[test]
+fn canon_codes_without_a_round_trip_are_reported() {
+    let main = "fn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let cases: [(&str, String); 6] = [
+        ("E0046", "fn t.main() -> () uses [] panics never\n    if true\n        ()\n    end\nend t.main\n".into()),
+        ("E0051", "fn t.main() -> () uses [alloc] panics never\n    let v = std.vec.Vec<u8>.new()\n    ()\nend t.main\n".into()),
+        ("E0063", format!("type t.X = u8\n\n{main}")),
+        ("E0064", "fn t.main() -> () uses [] panics never\n    ()\nend fn t.main\n".into()),
+        ("E0065", "fn t.main() -> u8 uses [] panics never\n    let p = (1u8, 2u8)\n    p.0\nend t.main\n".into()),
+        ("E0066", "fn t.end() -> () uses [] panics never\n    ()\nend t.end\n".into()),
+    ];
+    for (code, src) in cases {
+        let t = Tmp::new_raw(&format!("canon_{code}"), &src);
+        let o = text(&run(&["check", "--json"], &t.0).stdout);
+        assert!(codes(&o).iter().any(|c| c == code), "{code} not reported:\n{o}");
+    }
+}

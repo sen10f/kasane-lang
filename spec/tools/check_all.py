@@ -11,7 +11,7 @@
 8. 「仕様 n.m」の参照が spec/language.md の節を指す (D1)
 9. 文法の effect_name が効果の表 (stage0/src/effects.rs) と一致する (EF1)
 10. spec/rules/ の規則の表が実装 (explain.rs の符号・kverify の検査・葉の表) と過不足なく一致する (信頼の変換 3.4)
-11. 案内の文面 (explain.rs と診断の文字列) が示す完全修飾名が標準ライブラリに実在し、「`ksn fix` が直す」と書いた符号を直す実装がある (B6)
+11. 案内の文面 (explain.rs と診断の文字列) が示す完全修飾名が標準ライブラリに実在し、「`ksn fix` が直す」と書いた符号を直す実装があり、正規形の表の各符号を名指しする試験がある (B6)
 """
 import glob
 import os
@@ -275,11 +275,19 @@ def guidance_problems():
     for code, txt in snippets:
         if code.startswith('E') and code != 'E4004' and re.search(r'`ksn fix` が|`ksn fix`[^。]*直す', txt) and f'"{code}"' not in fixers:
             bad.append(f'{code}: explain says `ksn fix` repairs it but no fix producer mentions the code')
+    # 正規形の表の各符号 (廃止を除く) を名指しする試験が stage0/tests/ にある。E0021・E0030・E0031 は E0020 の分類名 (cli.rs) で出る符号で、試験は分類名で見ている。
+    tests = ''.join(open(f, encoding='utf8').read() for f in glob.glob(os.path.join(root, 'stage0/tests/*.rs')))
+    unnamed = {'E0021', 'E0030', 'E0031'}
+    import tomllib
+    for r in tomllib.loads(rd('spec/rules/canon.toml'))['rule']:
+        for c in ([] if r.get('retired') else r['codes']):
+            if c not in tests and c not in unnamed:
+                bad.append(f'canon.toml {r["id"]}: no test in stage0/tests/ names {c}')
     return bad
 
 
 _p = guidance_problems()
-step('guidance: names in explain/diagnostic text exist in stdlib; "ksn fix repairs" claims have a fixer', not _p, '\n'.join(_p))
+step('guidance: names in explain/diagnostic text exist in stdlib, "ksn fix repairs" claims have a fixer, canon codes have a test', not _p, '\n'.join(_p))
 
 print()
 print('ALL CHECKS PASSED' if not failures else f'{len(failures)} CHECK(S) FAILED')
