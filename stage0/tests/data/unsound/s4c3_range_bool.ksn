@@ -1,0 +1,4 @@
+fn t.main() -> () uses [] panics never
+    for _x in core.iter.range(false, true) {
+    }
+end t.main
