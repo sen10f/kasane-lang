@@ -141,7 +141,7 @@ fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.o
             }
             Err(_e) => core.panic.panic("oom")
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     v.as_mut_slice().sort_by(fn(a: &t.P, b: &t.P) -> core.cmp.Ordering capture [] {
         a.key.cmp(&b.key)
@@ -343,17 +343,17 @@ fn t.insertion_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses,
         let mut j = i
         while j > 0usize {
             match s.get(j) {
-                Some(x) => match s.get(j.wrapping_sub(1usize)) {
+                Some(x) => match s.get(j - 1usize) {
                     Some(y) => match f.call((y, x)) {
                         core.cmp.Ordering.Greater => {
-                            match s.swap(j, j.wrapping_sub(1usize)) {
+                            match s.swap(j, j - 1usize) {
                                 Ok(_done) => {
                                 }
                                 Err(_err) => {
                                     break
                                 }
                             }
-                            j = j.wrapping_sub(1usize)
+                            j = j - 1usize
                         }
                         core.cmp.Ordering.Less => {
                             break

@@ -42,7 +42,7 @@ fn t.drop_rounds(rounds: usize) -> () uses [alloc] panics never
                 }
                 Err(_e) => return
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
         r = r.wrapping_add(1usize)
     }

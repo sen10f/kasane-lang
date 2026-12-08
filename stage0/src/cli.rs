@@ -2672,11 +2672,6 @@ fn cmd_fix(weaken: bool) -> i32 {
         let only: Option<Vec<String>> = std::env::var("KSN_FIX_ONLY").ok().map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
         // 溢れないと証明できる `wrapping_add(c)` / `wrapping_sub(k)` は `+` / `-` に直す (arith_proof.rs)。診断は出ない形なので別に集める。
         let wrap_fixes = crate::arith_proof::wrap_fixes();
-        if only.is_none() {
-            for f in wrap_fixes {
-                by_file.entry(f.file.clone()).or_default().push(f);
-            }
-        }
         // 親の名前 (E4032) の直し (親の下の葉に置き換える) は、ほかの直しが無くなった回にだけ当てる。関数の見出しでは
         // E4025 の直しが本体の葉ちょうどに書き換えるので、そちらを先にする (段 2a の EF4)。
         let mut parents: Vec<crate::fixes::Fix> = vec![];
@@ -2694,6 +2689,12 @@ fn cmd_fix(weaken: bool) -> i32 {
                 } else {
                     by_file.entry(f.file.clone()).or_default().push(f.clone());
                 }
+            }
+        }
+        // 位置が重なる直し (リテラルの型の接尾辞など) と同じ回に当てると文面が壊れるので、ほかの直しが無い回にだけ当てる。
+        if only.is_none() && by_file.is_empty() {
+            for f in wrap_fixes {
+                by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
         let apply_all = |by_file: HashMap<String, Vec<crate::fixes::Fix>>| {

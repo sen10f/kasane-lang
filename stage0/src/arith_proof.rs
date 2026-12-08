@@ -92,17 +92,19 @@ fn is_local_key(k: &str, f: &Facts, poison: &HashSet<String>) -> bool {
     f.locals.contains(k) && !poison.contains(k)
 }
 
+fn root_name(t: &V) -> Option<String> {
+    match nname(t) {
+        "Path" => strs(&nf(t)[0]).first().cloned(),
+        "Field" | "Index" => root_name(&nf(t)[0]),
+        "Unary" => root_name(&nf(t)[1]),
+        "Paren" => root_name(&nf(t)[0]),
+        _ => None,
+    }
+}
+
 /// 部分木が変えうる鍵の集合。代入の根・`&mut` の根。
 fn kills(e: &V, out: &mut HashSet<String>) {
-    fn root(t: &V) -> Option<String> {
-        match nname(t) {
-            "Path" => strs(&nf(t)[0]).first().cloned(),
-            "Field" | "Index" => root(&nf(t)[0]),
-            "Unary" => root(&nf(t)[1]),
-            "Paren" => root(&nf(t)[0]),
-            _ => None,
-        }
-    }
+    let root = root_name;
     let f = nf(e);
     match nname(e) {
         "Assign" => {
@@ -489,6 +491,12 @@ fn poisoned(body: &V, out: &mut HashSet<String>) {
     if nname(body) == "Closure" {
         for k in kills_of(body) {
             out.insert(k);
+        }
+    }
+    // 番地を取った (`&x`) 名前は KIR ではメモリの場所になり、読むたびに別の値になるので事実を作らない (検算器が SSA の値で確かめられない形)。
+    if nname(body) == "Unary" && st(&nf(body)[0]).starts_with('&') {
+        if let Some(r) = root_name(&nf(body)[1]) {
+            out.insert(r);
         }
     }
     for c in children(body) {

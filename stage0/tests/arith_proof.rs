@@ -25,7 +25,7 @@ fn t.up(xs: &[u8]) -> usize uses [] panics never
     let mut acc = 0usize
     while i < xs.len() {
         acc = acc.wrapping_add(1usize)
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     acc
 end t.up

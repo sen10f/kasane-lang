@@ -134,7 +134,7 @@ const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> alloc.collections.H
                     }
                     Err(_e) => ()
                 }
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
             None => break
         }

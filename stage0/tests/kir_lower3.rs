@@ -248,7 +248,7 @@ fn t.in_loop(n: u32) -> usize uses [alloc] panics never
                 total = total.wrapping_add(100usize)
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     total
 end t.in_loop
@@ -419,7 +419,7 @@ fn t.get_loop(n: u32) -> usize uses [alloc] panics never
                 total = total.wrapping_add(100usize)
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     total
 end t.get_loop
@@ -2140,7 +2140,7 @@ fn t.box_string_r(n: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc
     let mut i = 0usize
     while i < n {
         s.push_str("ab")?
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let bx = boxed.Box.new(std.alloc.SYSTEM, s)?
     Ok(bx.as_ref().len())
@@ -2216,7 +2216,7 @@ fn t.slot_rect_tag(w: u32, n: usize) -> Result<t.Slot, alloc.alloc.AllocError> u
     let mut i = 0usize
     while i < n {
         tag.push_str("xy")?
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect { w: w, h: 3u32, tag: tag })?
     Ok(t.Slot { h: boxed.Box.into_dyn(b) })

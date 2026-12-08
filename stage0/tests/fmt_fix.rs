@@ -1046,7 +1046,7 @@ fn oneway_identity_self_comparison_and_sub_are_constants() {
 
 #[test]
 fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
-    let src = "fn t.a(y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    while i < y {\n        core.mem.drop(i)\n        i = i.wrapping_add(1u32)\n    }\n    i\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    while i < y {\n        core.mem.drop(i)\n        i = i + 1u32\n    }\n    i\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     let t = Tmp::new_raw("oneway_while_keep", src);
     assert_eq!(run(&["check", "--json"], &t.0).status.code(), Some(0));
 }

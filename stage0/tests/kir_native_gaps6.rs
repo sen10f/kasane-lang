@@ -436,7 +436,7 @@ fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] p
     while i < 4usize {
         let g = arr[i]
         total = total + t.name(&g) + g.n + t.fl(g.x)
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     let mut sz = 0u64
     if core.mem.size_of::<t.Ev>() >= 8usize {
