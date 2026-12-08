@@ -4,7 +4,7 @@ stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/"] }
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=08e3eb53f23d160757af97aa21b18ed059152d2e74311d5cadd91b9364056d69"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=5c133dd0e93ea732345ac1651546abb074676bd2c48ecc0be7d1ea24f77a02ec"
 
 [[package]]
 name = "borrow"
