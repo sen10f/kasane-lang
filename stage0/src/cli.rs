@@ -2217,12 +2217,13 @@ fn cmd_check_opts(json: bool, allow: bool) -> i32 {
                 }
                 // 段 3 (3.5): `api.kir`・`props`・`panic_points` の弱まりも門 (E9071。`ksn lock --diff` のトークン)。
                 let pkg_marks = crate::unsafe_report::full_power(&l.pkg, &l.deps);
+                let kir_ok = crate::lockapi::kir_comparable(old_lock_top(&l.pkg.root, "kir_hash"));
                 for dp in &l.deps {
                     let Some(e) = old.get(&dp.name) else { continue };
                     let why: Vec<&str> = pkg_marks.iter().find(|m| m.name == dp.name).map(|m| m.why.clone()).unwrap_or_default();
                     let mut r = crate::lockapi::records_of(dp, &why, &[], None);
                     crate::lockapi::add_stage3(&mut r, dp, lo.as_ref().map(|x| &x.module), &why);
-                    for (_, msg) in crate::lockapi::stage3_gate(&dp.name, &crate::lockapi::read_recs(e), &r) {
+                    for (_, msg) in crate::lockapi::stage3_gate(&dp.name, &crate::lockapi::read_recs(e), &r, kir_ok) {
                         rep.add("E9071", &msg, Some("kasane.lock"), 1, 1, true);
                     }
                 }
@@ -5205,7 +5206,7 @@ fn cmd_lock_as(args: &[String], by_root: bool) -> i32 {
         }
         // 段 3 (3.5): `api.kir`・`props`・`panic_points` の弱まり (E9071)。
         if let Some(nr) = recs.get(&dp.name) {
-            power.extend(crate::lockapi::stage3_gate(&dp.name, &old_recs, nr));
+            power.extend(crate::lockapi::stage3_gate(&dp.name, &old_recs, nr, crate::lockapi::kir_comparable(old_lock_top(&root, "kir_hash"))));
         }
         if let Some(e) = old.get(&dp.name).filter(|e| !crate::lockapi::recs_missing(e).is_empty()) {
             power.push(("E9048".into(), format!("{}: kasane.lock has no {} record for it (a lock from before L5)", dp.name, crate::lockapi::recs_missing(e).join(", "))));

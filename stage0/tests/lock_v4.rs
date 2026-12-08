@@ -96,7 +96,7 @@ fn version_4_lock_is_canonical_fixpoint() {
     // L5: 最上位に前提 (ksn の版・標準ライブラリの hash・葉の表の版) を、`trusted` の後に記録の鍵を書く。
     assert!(lock.starts_with(&format!("version = 4\nksn = \"{}\"\nstdlib = \"sha256:", env!("CARGO_PKG_VERSION"))), "{}", lock);
     // 段 3: `ruleset` が最上位の最後、`props`・`kir` が記録の最後に付く (panic_points は panics may の pub の関数が無いので省かれる)。
-    assert!(lock.contains(&format!("\neffect_table = 2\nruleset = \"{}\"\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:", ruleset_id(&lock))), "{}", lock);
+    assert!(lock.contains(&format!("\neffect_table = 2\nkir_hash = 2\nruleset = \"{}\"\n\n[[package]]\nname = \"pl\"\nsource = \"path+../pl\"\nhash = \"sha256:", ruleset_id(&lock))), "{}", lock);
     assert!(
         lock.contains("deps = []\ntrusted = {}\nfull_power = { fns = [], why = [] }\neffects = { declared = [], parents = [], verified = [] }\nexterns = []\nunsafe_blocks = []\nprops = { assumptions = [], strength = {")
             && lock.contains("[[package.api]]\nfqn = \"pl.one\"\nsig = \"fn pl.one() -> u32 uses [] panics never pub\"\nterm = \"total\"\nkir = \"sha256:"),
@@ -422,6 +422,9 @@ fn l5_other_premises_stop_with_e9048_and_upgrade_rewrites_them() {
     for (from, to) in [
         (format!("ksn = \"{}\"", env!("CARGO_PKG_VERSION")), "ksn = \"0.0.9\"".to_string()),
         ("effect_table = 2".to_string(), "effect_table = 1".to_string()),
+        // 段 3: `api.kir` の hash の取り方の版を下げる・消す書き換えも、`api.kir` を比べない扱いにはならず E9048 で止まる。
+        ("kir_hash = 2".to_string(), "kir_hash = 1".to_string()),
+        ("kir_hash = 2\n".to_string(), String::new()),
     ] {
         f.set_lock(&lock.replacen(&from, &to, 1));
         let o = f.check();

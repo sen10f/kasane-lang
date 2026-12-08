@@ -286,6 +286,12 @@ pub fn gate(rec: Option<&Record>, name: &str, lock: &HashMap<String, toml::Value
         if !more.is_empty() {
             out.push(format!("{}: public functions reaching full power ({}) are not in the record", name, more.join(", ")));
         }
+        // 段 3: `api.kir`・`props`・`panic_points` の弱まり (E9071) も記録と比べる。`sudo ksn approve` で受けた承認は記録に載る。
+        // 取り方の版は記録の写しに無いので、版の違う lock は E9048 が先に止める前提で、ここでは常に比べる。
+        let (_, gate_hint) = crate::lockapi::accept_hints(name);
+        for (_, m) in crate::lockapi::stage3_gate(name, &crate::lockapi::read_recs(&e.lock), &crate::lockapi::read_recs(l), true) {
+            out.push(m.replace(&gate_hint, ""));
+        }
         let (rt, lt) = (read_terms(&e.lock), read_terms(l));
         let api = read_api(l).map(|a| a.0).unwrap_or_default();
         for (f, t) in &rt {

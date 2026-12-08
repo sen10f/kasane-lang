@@ -581,6 +581,15 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
     ));
 }
 
+/// `api.kir` の hash の取り方の版 (lock の最上位の前提 `kir_hash`)。1 = 関数の文面をそのまま (集合型の番号 `agg#N` がモジュール全体の番号で、
+/// 下ろす範囲で変わった。今は書かない)、2 = `stable_kir` で `agg#N` を関数内の現れた順に振り直す。
+pub const KIR_HASH_VERSION: i64 = 2;
+
+/// lock の最上位の `kir_hash` が今の取り方の版か。
+pub fn kir_comparable(top: Option<toml::Value>) -> bool {
+    top.and_then(|v| v.as_integer()) == Some(KIR_HASH_VERSION)
+}
+
 /// 確かめ方の強さの順位 (大きいほど強い。信頼の変換 3 章の強さの表)。
 fn strength_rank(s: &str) -> u8 {
     [("検算", 6), ("証明", 6), ("前段", 5), ("構文", 4), ("fail-stop", 4), ("申告", 3)].iter().find(|(p, _)| s.starts_with(p)).map_or(0, |(_, r)| *r)
@@ -589,11 +598,12 @@ fn strength_rank(s: &str) -> u8 {
 /// 段 3 のキーの変化の門 (E9071。信頼の変換 3.5): 総称でない pub 関数の `api.kir` の hash の変化・`props` の弱まり (強さの低下・前提の増加)・
 /// `panic_points` の増加を、記録 `old` と今 `now` から求める。記録に無い鍵 (段 3 の前の lock・初めての依存) は比べない (初回承認と `--upgrade` の流れ)。
 /// 強くなる変化 (前提が減る・強さが上がる・点が減る) と、記録に無い関数の追加 (E9062 が見る) は止めない。
-pub fn stage3_gate(pkg: &str, old: &Recs, now: &Recs) -> Vec<(String, String)> {
+pub fn stage3_gate(pkg: &str, old: &Recs, now: &Recs, kir_comparable: bool) -> Vec<(String, String)> {
     let (_, gate) = accept_hints(pkg);
     let mut out = vec![];
     let tab = |r: &Recs, k: &str| r.get(k).and_then(|t| t.as_table()).cloned().unwrap_or_default();
-    let (ok, nk) = (tab(old, API_KIR), tab(now, API_KIR));
+    // 取り方の版 (`kir_hash`) が今と違う lock の `api.kir` は記録が無いのと同じ扱い (E9048 が止め、`--upgrade` が書き直す)。
+    let (ok, nk) = if kir_comparable { (tab(old, API_KIR), tab(now, API_KIR)) } else { Default::default() };
     for (f, o) in &ok {
         if let (Some(ov), Some(nv)) = (o.as_str(), nk.get(f).and_then(|v| v.as_str())) {
             if ov != nv {
@@ -758,9 +768,9 @@ mod gate3_tests {
 
     #[test]
     fn assumptions_gate_only_when_they_grow() {
-        let g = stage3_gate("d", &props(&[]), &props(&["extern d.f"]));
+        let g = stage3_gate("d", &props(&[]), &props(&["extern d.f"]), true);
         assert!(g.len() == 1 && g[0].0 == "E9071" && g[0].1.contains("assumptions increased: extern d.f"), "{:?}", g);
-        assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[])).is_empty());
+        assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[]), true).is_empty());
         // 記録に段 3 のキーが無ければ比べない。
         assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"])).is_empty());
     }

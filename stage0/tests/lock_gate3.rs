@@ -125,6 +125,40 @@ fn weaker_props_stop_until_accepted() {
     f.gate_cycle("got weaker");
 }
 
+/// `api.kir` の hash の取り方の版 (`kir_hash`): 古い版の lock は E9048 で止まり (E9071 で比べない)、依存が変わっていなければ
+/// `--upgrade` が門なしに書き直す。版を下げて依存を変えても、`--upgrade` は `api.kir` を黙って書き直さず、E9071 が残る。
+#[test]
+fn old_kir_hash_version_is_upgraded_only_for_unchanged_dependencies() {
+    let f = setup(PL);
+    let lock = f.lock();
+    assert!(lock.contains("\nkir_hash = 2\n"), "{}", lock);
+    // 依存が同じ: 版を下げて hash をでたらめにしても、E9048 → --upgrade で元に戻り、承認は要らない。
+    let old = lock.replace("kir_hash = 2", "kir_hash = 1");
+    let bogus = old.replacen("kir = \"sha256:", "kir = \"sha256:00", 1);
+    fs::write(f.app().join("kasane.lock"), &bogus).unwrap();
+    let c = all(&f.check());
+    assert!(c.contains("E9048") && c.contains("kir_hash") && !c.contains("E9071"), "{}", c);
+    assert_eq!(f.ksn(&["lock", "--upgrade"]).status.code(), Some(0));
+    assert_eq!(f.lock(), lock);
+    assert_eq!(f.check().status.code(), Some(0));
+    // 依存が変わった: 版を下げて update しても、--upgrade は api.kir を書き直さず、E9071 で止まる。
+    fs::write(f.app().join("kasane.lock"), &old).unwrap();
+    fs::write(f.pl().join("src/pl.ksn"), PL_BODY).unwrap();
+    let _ = f.ksn(&["update"]);
+    let _ = f.ksn(&["lock", "--upgrade"]);
+    let kir = |l: &str| l.lines().find(|x| x.starts_with("kir = ")).unwrap().to_string();
+    assert_eq!(kir(&f.lock()), kir(&old), "the recorded api.kir must not be rewritten without the token");
+    assert_eq!(f.check().status.code(), Some(1));
+    // 人がトークンで承認するまで通らない。
+    let _ = f.ksn(&["update"]);
+    let d = String::from_utf8_lossy(&f.ksn(&["lock", "--diff"]).stdout).to_string();
+    if let Some(at) = d.find("ksn lock --accept pl@") {
+        let t = d[at + "ksn lock --accept ".len()..][..11].to_string();
+        assert_eq!(f.ksn(&["lock", "--accept", &t]).status.code(), Some(0), "{}", d);
+        assert_ne!(kir(&f.lock()), kir(&old));
+    }
+}
+
 #[test]
 fn stronger_changes_do_not_stop() {
     let f = setup(PL_P2);

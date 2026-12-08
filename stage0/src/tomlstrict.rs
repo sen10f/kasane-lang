@@ -402,7 +402,7 @@ fn canon_str(s: &str) -> String {
 /// 版 4 の最上位の鍵 (信頼の変換 3.5)。`ruleset` は段 3 の予約 (書かれていれば受ける)。
 /// `scope` は L5 の根の `[scope]` の写し (表)。
 /// `full_power` は L9 の根の `[scope]` の全権の印 (io.fs.write が /proc・/sys・/dev を覆う項目)。
-const V4_TOP: [&str; 6] = ["ksn", "stdlib", "effect_table", "scope", "full_power", "ruleset"];
+const V4_TOP: [&str; 7] = ["ksn", "stdlib", "effect_table", "kir_hash", "scope", "full_power", "ruleset"];
 /// 版 4 の `[[package]]` の記録の鍵 (正規形の順)。`panic_points`・`props` は段 3 の予約。
 /// `unsafe_modules` は版 4 では無く、モジュール名は `trusted = { unsafe = { modules = [..] } }` に移った。
 const V4_PKG: [&str; 9] = ["trusted", "full_power", "effects", "allow_expand", "externs", "unsafe_blocks", "panic_points", "props", "native_libs"];
@@ -536,7 +536,7 @@ fn anchors_lock(v: &Value, raw: &str, findings: &mut Vec<Finding>) -> Anchors {
         for k in V4_TOP {
             let ok = match v.get(k) {
                 None => true,
-                Some(x) if k == "effect_table" => x.as_integer().is_some(),
+                Some(x) if k == "effect_table" || k == "kir_hash" => x.as_integer().is_some(),
                 Some(x) if k == "scope" => x.as_table().is_some(),
                 Some(x) if k == "full_power" => x.as_array().is_some(),
                 Some(x) => x.as_str().is_some(),
