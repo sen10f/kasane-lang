@@ -128,7 +128,7 @@ fn c_ffi_is_still_refused_on_wasm32() {
 fn bindgen_output_checks_formats_and_parses() {
     let caller = "import bgen.dom\n\nfn bgen.main() -> Result<(), std.io.Error> uses [] panics never\n    let root = dom.body()\n    let li = dom.create(\"li\")\n    dom.set_text(li, \"hi\")\n    dom.append(root, li)\n    Ok(())\nend bgen.main\n";
     let t = pkg("bgen", &[("bgen.ksn", caller)]);
-    fs::write(t.0.join("dom.bindgen"), "# テスト\nmodule bgen.dom\nksnl src/bgen/dom.ksn\njs web/dom.mjs\nop body\nop create\nop set_text\nop append\nop input_value\nop fetch\nop fetch_body\n").unwrap();
+    fs::write(t.0.join("dom.bindgen"), "# テスト\nmodule bgen.dom\nksn src/bgen/dom.ksn\njs web/dom.mjs\nop body\nop create\nop set_text\nop append\nop input_value\nop fetch\nop fetch_body\n").unwrap();
     let o = run(&["bindgen", "dom.bindgen"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", both(&o));
     let k = fs::read_to_string(t.0.join("src/bgen/dom.ksn")).unwrap();
@@ -154,12 +154,12 @@ fn bindgen_output_checks_formats_and_parses() {
 #[test]
 fn bindgen_rejects_bad_definitions() {
     let cases = [
-        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nop nope\n", "未知の操作"),
-        ("module BAD\nksnl a.ksn\njs a.mjs\nop body\n", "module は"),
-        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\n", "op が一つもない"),
+        ("module bgbad.dom\nksn a.ksn\njs a.mjs\nop nope\n", "未知の操作"),
+        ("module BAD\nksn a.ksn\njs a.mjs\nop body\n", "module は"),
+        ("module bgbad.dom\nksn a.ksn\njs a.mjs\n", "op が一つもない"),
         ("module bgbad.dom\njs a.mjs\nop body\n", "ksn が要る"),
-        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nop body\nop body\n", "二度ある"),
-        ("module bgbad.dom\nksnl a.ksn\njs a.mjs\nprefix dom\nop body\n", "prefix"),
+        ("module bgbad.dom\nksn a.ksn\njs a.mjs\nop body\nop body\n", "二度ある"),
+        ("module bgbad.dom\nksn a.ksn\njs a.mjs\nprefix dom\nop body\n", "prefix"),
     ];
     for (i, (def, want)) in cases.iter().enumerate() {
         let t = pkg(&format!("bgbad{}", i), &[]);
