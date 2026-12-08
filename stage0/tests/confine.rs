@@ -177,7 +177,8 @@ fn safe_code_behaves_the_same_with_confinement() {
     assert_eq!(text(&n.stdout), text(&vm.stdout));
 }
 
-/// io.fs.write の根の親が書けず作れなくても起動する (R7 の前と同じ)。ファイルに触れないプログラムは rc=0 で動き、その根への書きは拒まれたまま。
+/// io.fs.write の根の親が書けず作れなくても起動する (R7 の前と同じ)。ファイルに触れないプログラムは rc=0 で動き、案内を 1 行出す。
+/// 作れなかった根に規則を置かないこと (fail-closed) はここでは区別できない (根が無いので書きは ENOENT でも落ちる)。範囲の外が EACCES になることは full_authority_extern_cannot_leave_its_scope が見る。
 #[test]
 fn unwritable_write_root_does_not_block_startup() {
     use std::os::unix::fs::PermissionsExt;
@@ -187,11 +188,10 @@ fn unwritable_write_root_does_not_block_startup() {
     let _ = fs::remove_dir_all(t.0.join("out"));
     fs::set_permissions(&t.0, fs::Permissions::from_mode(0o555)).unwrap();
     let root = fs::create_dir(t.0.join("probe")).is_ok(); // root 権限なら chmod が効かず再現できない
-    if !root {
-        let o = run_exe(&p, &t.0);
-        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-        assert_eq!(text(&o.stdout), "confine ok\n");
-        assert!(text(&o.stderr).contains("cannot create the io.fs.write root"), "{}", text(&o.stderr));
-    }
-    fs::set_permissions(&t.0, fs::Permissions::from_mode(0o755)).unwrap();
+    let o = (!root).then(|| run_exe(&p, &t.0));
+    fs::set_permissions(&t.0, fs::Permissions::from_mode(0o755)).unwrap(); // assert の前に戻す (落ちても後片付けできるように)
+    let Some(o) = o else { eprintln!("skip: root 権限では chmod が効かず再現できない"); return };
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), "confine ok\n");
+    assert!(text(&o.stderr).contains("cannot create the io.fs.write root"), "{}", text(&o.stderr));
 }
