@@ -1,1 +1,0 @@
-- R6 レビュー修正: stage0/src/confine.rs で process.spawn に範囲が無いときの根 (/) の規則を rx から x に狭めた。実行は x で足り、r は io.fs.read の [scope] の絞りを Landlock の規則の和で無効にしていた。

@@ -308,6 +308,7 @@
 - **記録**: pass@1、fix の後に残る診断の課題あたり平均、1 回目の符号の分布 (影と既定の後)、**効果の宣言の誤り率** (io・thread・net・time・FFI の課題の、1 回目の E4001・E4025・E4032 の件数。改修計画 段 2a の検証で初めて測る)。
 - **判定**: 判定の採点し直しと、同じ日の LLM の測定の切と入の差に決定 9 の閾値 (pass@1 が 5 ポイント以上下がるか、残る診断が 0.5 件以上増える) を当てる。超えたら診断の文面と fix を直して枝で測り直す。決定 9 のとおり、2 回直しても (3 回目の測定でも) 超えたら Q23。
 - 予想: 葉の名前の誤り (E4032) は fix が吸う。新しい表で初めて要る性質の葉 (state・ビルダーの alloc) の E4001 は `--weaken` が要るので、ベンチの fix の後にも残る。ほかに差が出るなら E4034 (FFI の課題) と、チートシートの変わった所 (取っ手を受ける形)。
+- 実施の記録 (2026-12-08): 2aM の判定は採点し直しだけで出した (材料は `e1-1b-all` で代用)。pass@1 -2.0 pt、残る診断 +0.050 で、決定 9 の閾値の中。
 
 ### 1.2 2aV 段 2a の区切り (S)
 
@@ -399,12 +400,14 @@
 - 試験: 改名の前後で全試験の件数が同じ (vendor の直し忘れでパッケージが空になるのを捕まえる)。run_tests.py が呼ぶスクリプト (check_all・engine_compare・native_ratio・doc_examples・verify_reference・term_stats) の対象の件数も前後で同じ (check_all の files() は glob が空でも誤りにしないので、直し忘れると 0 件のまま黙って通る)。ベンチのプロンプトのファイル名 (run_bench.py:40・:45 の `src/bench.ksnl`) が変わることを 2bV の E1 の記録に注記する。`.ksn` と `.ksnl` の両方がある依存は E9049。`.ksnr` だけを書き換えた依存は hash が変わらず読まれない。B5a の差分試験で KIR が同じ。
 - 履歴の文書 (CHANGELOG の過去の項・結果.md の過去の結果・実装計画の済の項) は置換しない。
 - 当たりうる止まる条件: Q19。
+- 実施の記録 (2026-12-08): 済 (他の枝の取り込み後に `scripts/rename_ksnl_to_ksn.py all` で作り直し、`.ksnl` 0 本。lock は `ksn lock --upgrade` と `ksn update` で書き直し、承認が要るものは利用者の承認のとおり `--accept` した)。L11 は廃止 API が無く何もしなかった。
 
 **L11 廃止 API の削除 (S)**: B4 で廃止と決めた API があればこの移行に乗せる (改修計画 段 2b)。無ければ何もしない。
 
 **2bD 利用者向けの移行の文書 (文書だけ。S。L10 の後)**
 - 改修計画 段 2b の「公開アルファの利用者向けの移行 (決定 7)」。ALPHA (日英) と CHANGELOG に移行の順を書く。最初に「unsafe・native を使う依存は `[trusted]` の行が無いと止まる (fix はこの行を書かない)」(決定 7)、次に `ksn fix` で改名 → `[trusted]`・`[allow]`・`[scope]` を人が書く → `ksn lock --upgrade` と承認。
 - explain (日英) に E9045〜E9049、チートシート (日英) に `[allow]`・`[scope]` と `.ksn`、known-limitations (日英) に `[scope.<依存>]` が予約だけであること。
+- 実施の記録 (2026-12-08): 済。ALPHA (日英) の 6 章に移行の順、チートシート (日英) に旧拡張子の E9049 を足した。explain の E9045〜E9049 と known-limitations (日英) の `[scope.<依存>]` の記述は既に揃っていた。
 
 **2bV 段 2b の区切り (S)**
 - フル検証・2 回ビルドの比較。guarantees.toml の G2 (lock の効果の欄)・G9 (path を含む全依存の hash と版 4)・G13 (status を「前段」に) の tests と reason。
@@ -461,12 +464,14 @@
 - 効果の和 (L5 の `effects`)・`[scope]`・基本表 (5.1)・含む操作の表 (5.3) から、Landlock の規則 (io.fs.read・io.fs.write の根ごとの読み書きの権利、io.net.* の TCP のポート) と seccomp の拒否表 (葉ごとの拒否と、常に拒む表: ptrace・process_vm_readv/writev・io_uring_setup・bpf・mount・unshare・setns・kexec・init_module・perf_event_open) を作る。許可表の方式は採らない (信頼の変換 2.14)。process.spawn が無ければ execve を拒み、あれば Q21 の答えの置き場 (推奨では `.ksn-trust`) の絶対パスにだけ EXECUTE し、process.spawn の葉が含む操作に子の共有ライブラリの道の読み・EXECUTE を足す (改修計画 :490)。io.display は粗く絞る (細分化 5.3 の表の /dev/dri・表示サーバのソケットなど。信頼の変換 :327)。
 - 表は版つきで、hash を `.ksn-trust` に `confine` として書く (0.2 の 4)。
 - 試験: 表の生成の単体の試験 (葉ごとに規則と拒否が出る、範囲の根が規則になる)。
+- 実施の記録 (2026-12-08): 済 (`stage0/src/confine.rs`。差し込みは R7)。レビュー指摘で、process.spawn に範囲が無いときの根の規則を rx から x に狭め、R7 で「根は x、標準の置き場は rx」に改めた。
 
 **R7 `.preinit_array` での差し込み (M。R6 の後)**
 - kir_rt.c に `ksn_rt_confine` を置き、kir_llvm が `.preinit_array` に入れる (ネイティブの Linux だけ)。順は ABI の確かめ → env.args・env.vars が無ければ argv と environ を消す → io.console.in・out が無ければ fd 0・1 を /dev/null に差し替える → io.fs.write の根を作り、起動時に無い io.fs.read の根には規則を置かない (決定 49。R1 の遅延の preopen はこの後に開くだけで、書きの根を mkdirat で作る所は Landlock の前のこの段と同じ規則にそろえる) → no_new_privs → Landlock → seccomp。ABI が下限に足りなければ kir_rt.c:444-462 と同じ形で 101。違反は EACCES・EPERM で今の Result の Err に入る。
 - 切り替えはビルド時の 1 か所 (`ksn build` の既定で掛け、`ksn test` のネイティブも含む)。保証に数えるのは `--release` だけ。実行時の環境変数で外す口は作らない (決定 46)。下限の ABI の試験のためだけに、test-hooks の機能の下に ABI を偽る口を置く (リリースのビルドには無い)。
 - 試験 (新しい confine.rs、Linux のネイティブ): 全権の依存の extern の C が範囲の外を open・connect・execve すると EACCES・EPERM (攻撃の見本)。ABI を偽ると 101。safe なコードの試験は強制ありで今と同じ結果。
 - 当たりうる止まる条件: Q22。
+- 実施の記録 (2026-12-08): 済 (枝 w/r7。CHANGELOG の段 2 の直後を参照)。残りは R0b・CI と Debian 12 のカーネルの測定 (Q22)・UDP と UNIX ソケットの宛先 (ABI 4 は TCP だけ)。取り込み後に、`KSN_CLANG_ARGS` に `-fsanitize*` を含むビルド (LeakSanitizer が `/proc/<pid>/task` と ptrace を要る) は G14 の強制の対象から外した (`--untrusted-toolchain` が要り信頼しない印が付くので保証は弱まらない)。
 
 **R8 G14 の区切り (S)**
 - E1 の OS の課題 6 本 (参照解と e1-2b の 1 回目の答案) を Linux のネイティブで強制ありとなしで回し、食い違いを数える。目標は spawn を除いて 0 (LLM は呼ばない)。
