@@ -83,7 +83,7 @@ fn std.log.line(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Res
             }
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     match std.log.build_line(level, msg, fields) {
         Ok(text) => Ok(text)

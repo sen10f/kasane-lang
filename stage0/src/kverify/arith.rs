@@ -1,0 +1,344 @@
+//! `panics never` の関数の `Trap` 付きの `+` / `-` の溢れないことの確かめ (証明の段 A-1。設計_証明の導入.md 2.1)。
+//! 前段 (`arith_proof.rs`) の判定は信じず、KIR の文面だけから確かめる。検算器の入力は SSA なので「変数が途中で変わる」ことが無く、
+//! 証拠は支配する分岐の辺から取る。
+//!
+//! 証拠: `br_if %c, S, E` の `S` (または `E`) への入る辺がその 1 本だけ (到達できる前任が 1 つ。入口の 0 番は外から入るので数に入れる) なら、
+//! `S` に支配されるブロックの中では `%c` が真 (偽) だったことが成り立つ。`%c` が `cmp` (と `not`・`and`・`or`) の結果なら、そこから `x < y` などの事実が取れる。
+//! 事実の値は SSA の値で、定義が分岐を支配する (`dom::check`)。分岐から使いまでに値が作り直されることは無い:
+//! 作り直す定義 `D` は分岐を支配し、したがって `S` を支配する (`S` の入り辺は分岐の 1 本だけ) ので、`D` から `S` を通らずに `S` に支配される場所へは行けない。
+//! 確かめる形: `x + k` / `k + x` (k は 0 以上の定数) は `x` の上限 + k が型の最大以下、`x - k` は `x` の下限 - k が型の最小以上。
+//! 上限・下限は `x < y` (y が定数 c なら c - 1、そうでなければ最大 - 1)・`x <= c`・`x > y`・`x >= c`・`x == c`・`x != 最小 / 最大` から取る。
+//! 128 ビットの型・範囲外の定数は確かめない (拒む)。
+
+use std::collections::HashMap;
+
+use super::dom::{succs, Dom};
+use crate::kir::{Aop, BoolOp, Cc, Func, Mode, Op, Term, Ty, VId};
+
+/// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
+pub const K12_MARK: &str = "panics never の関数の trap 付きの算術:";
+
+#[derive(Clone, Copy, PartialEq)]
+struct Fact {
+    cc: Cc,
+    ty: Ty,
+    a: VId,
+    b: VId,
+}
+
+fn negate(cc: Cc) -> Cc {
+    match cc {
+        Cc::Lt => Cc::Ge,
+        Cc::Le => Cc::Gt,
+        Cc::Gt => Cc::Le,
+        Cc::Ge => Cc::Lt,
+        Cc::Eq => Cc::Ne,
+        Cc::Ne => Cc::Eq,
+    }
+}
+
+fn flip(cc: Cc) -> Cc {
+    match cc {
+        Cc::Lt => Cc::Gt,
+        Cc::Le => Cc::Ge,
+        Cc::Gt => Cc::Lt,
+        Cc::Ge => Cc::Le,
+        c => c,
+    }
+}
+
+fn succs_all(f: &Func, b: usize) -> Vec<usize> {
+    let ts = match &f.blocks[b].term {
+        Term::Br((t, _)) => vec![*t],
+        Term::BrIf(_, (t, _), (e, _)) => vec![*t, *e],
+        Term::Ret(_) | Term::Unreachable => vec![],
+    };
+    ts.into_iter().filter(|&t| t < f.blocks.len()).collect()
+}
+
+struct Cx<'a> {
+    f: &'a Func,
+    dom: Dom,
+    defs: HashMap<VId, &'a Op>,
+    consts: HashMap<VId, i128>,
+    /// 値 → 定義のあるブロック。
+    defblk: HashMap<VId, usize>,
+    /// ブロック引数の値 → (ブロック, 引数の位置)。
+    params: HashMap<VId, (usize, usize)>,
+    /// ブロックごとの、到達できる前任からの入る辺 (前任, 渡す引数)。
+    incoming: Vec<Vec<(usize, &'a [VId])>>,
+    /// 入る辺の数 (入口は外から 1 本入る)。
+    npred: Vec<usize>,
+    memo: Vec<Option<Vec<Fact>>>,
+    busy: Vec<bool>,
+}
+
+impl<'a> Cx<'a> {
+    fn new(f: &'a Func) -> Cx<'a> {
+        let n = f.blocks.len();
+        let dom = Dom::new(n, &|b| succs(f, b));
+        let mut defs = HashMap::new();
+        let mut consts = HashMap::new();
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            defs.insert(i.dst, &i.op);
+            if let Op::Const(v) = &i.op {
+                // 範囲外の整数の定数は (verify が拒むが) 事実にも使わない。
+                if !i.ty.is_int() || i.ty.in_range(*v) {
+                    consts.insert(i.dst, *v);
+                }
+            }
+        }
+        let mut params = HashMap::new();
+        let mut defblk = HashMap::new();
+        for (bi, b) in f.blocks.iter().enumerate() {
+            for (k, (v, _)) in b.params.iter().enumerate() {
+                params.insert(*v, (bi, k));
+                defblk.insert(*v, bi);
+            }
+            for i in &b.insts {
+                defblk.insert(i.dst, bi);
+            }
+        }
+        let mut incoming: Vec<Vec<(usize, &[VId])>> = vec![vec![]; n];
+        let mut npred = vec![0usize; n];
+        npred[0] = 1;
+        for b in (0..n).filter(|&b| dom.reachable(b)) {
+            match &f.blocks[b].term {
+                Term::Br((t, a)) if *t < n => incoming[*t].push((b, a)),
+                Term::BrIf(_, (t, a), (e, c)) => {
+                    if *t < n {
+                        incoming[*t].push((b, a));
+                    }
+                    if *e < n {
+                        incoming[*e].push((b, c));
+                    }
+                }
+                _ => {}
+            }
+            for t in succs_all(f, b) {
+                npred[t] += 1;
+            }
+        }
+        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n] }
+    }
+
+    /// 値 `c` が `truth` のときに成り立つ事実 (`cmp`・`not`・`and`・`or`・bool のブロック引数を辿る。深さの上限つき)。
+    /// bool のブロック引数 (`&&` `||` の合流) は、真偽がありうる入る辺すべてで成り立つ事実 (その辺の引数の事実 + その前任で成り立つ事実) の共通部分。
+    fn val_facts(&mut self, c: VId, truth: bool, depth: u32) -> Vec<Fact> {
+        if depth > 8 {
+            return vec![];
+        }
+        let op = self.defs.get(&c).copied();
+        match op {
+            Some(Op::Cmp { cc, ty, a, b }) if !ty.is_float() => vec![Fact { cc: if truth { *cc } else { negate(*cc) }, ty: *ty, a: *a, b: *b }],
+            Some(Op::Not(x)) => self.val_facts(*x, !truth, depth + 1),
+            Some(Op::Bool(BoolOp::And, x, y)) if truth => [self.val_facts(*x, true, depth + 1), self.val_facts(*y, true, depth + 1)].concat(),
+            Some(Op::Bool(BoolOp::Or, x, y)) if !truth => [self.val_facts(*x, false, depth + 1), self.val_facts(*y, false, depth + 1)].concat(),
+            Some(_) => vec![],
+            None => {
+                let Some(&(jb, k)) = self.params.get(&c) else { return vec![] };
+                let edges: Vec<(usize, VId)> = self.incoming[jb].iter().filter_map(|(p, a)| a.get(k).map(|v| (*p, *v))).collect();
+                let mut acc: Option<Vec<Fact>> = None;
+                for (p, v) in edges {
+                    if self.consts.get(&v).is_some_and(|&x| (x != 0) != truth) {
+                        continue;
+                    }
+                    let mut fs = self.val_facts(v, truth, depth + 1);
+                    fs.extend(self.facts_at(p));
+                    // 辺の時点の値は、辺の後 (`jb` の引数の付け替え・`jb` の中・`jb` に支配される閉路の本体) で作り直されうる。
+                    // 事実に現れる値は定数か、定義が `jb` を真に支配するものだけを残す (そうでない値は、jb に着いた時点の値と同じとは限らない)。
+                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.defblk.get(v).is_some_and(|&db| db != jb && self.dom.dominates(db, jb))));
+                    acc = Some(match acc {
+                        None => fs,
+                        Some(prev) => prev.into_iter().filter(|x| fs.contains(x)).collect(),
+                    });
+                }
+                acc.unwrap_or_default()
+            }
+        }
+    }
+
+    /// ブロック `s` に入る辺が 1 本だけのとき、その辺 (`br_if` の真か偽の側) で成り立つ事実。
+    fn edge_facts(&mut self, s: usize) -> Vec<Fact> {
+        if let Some(m) = &self.memo[s] {
+            return m.clone();
+        }
+        if self.busy[s] || s == 0 || self.npred[s] != 1 {
+            return vec![];
+        }
+        let Some(&(p, _)) = self.incoming[s].first() else { return vec![] };
+        let Term::BrIf(c, (t, _), (e, _)) = &self.f.blocks[p].term else { return vec![] };
+        let (c, truth) = (*c, *t == s);
+        if t == e {
+            return vec![];
+        }
+        self.busy[s] = true;
+        let fs = self.val_facts(c, truth, 0);
+        self.busy[s] = false;
+        self.memo[s] = Some(fs.clone());
+        fs
+    }
+
+    /// ブロック `b` を支配するブロックの辺の事実の和 (`b` の中で成り立つ)。
+    fn facts_at(&mut self, b: usize) -> Vec<Fact> {
+        let mut out = vec![];
+        for s in 0..self.f.blocks.len() {
+            if self.dom.dominates(s, b) {
+                out.extend(self.edge_facts(s));
+            }
+        }
+        out
+    }
+}
+
+/// 関数 `f` の `Trap` 付きの `+` / `-` のうち、証拠の無いものの一覧 (メッセージ)。`panics never` の関数にだけ呼ぶ。
+pub fn unproven(f: &Func) -> Vec<String> {
+    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }));
+    if !has_site || f.blocks.is_empty() {
+        return vec![];
+    }
+    let mut cx = Cx::new(f);
+    let mut bad = vec![];
+    for (bi, b) in f.blocks.iter().enumerate() {
+        if !cx.dom.reachable(bi) {
+            continue;
+        }
+        for i in &b.insts {
+            let Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b: rhs } = &i.op else { continue };
+            let facts = cx.facts_at(bi);
+            if !proven(i.ty, *op == Aop::Add, *a, *rhs, &cx.consts, &facts) {
+                bad.push(format!("{}: b{} の %{} ({} trap) に溢れないことの証拠がない", f.key, bi, i.dst, op.name()));
+            }
+        }
+    }
+    bad
+}
+
+fn proven(t: Ty, add: bool, a: VId, b: VId, consts: &HashMap<VId, i128>, facts: &[Fact]) -> bool {
+    if !t.is_int() || t.bits() > 64 {
+        return false;
+    }
+    let (min, max) = (t.min(), t.max());
+    let k_ok = |v: VId| consts.get(&v).copied().filter(|&k| k >= 0 && k <= max);
+    let (x, k) = match (k_ok(b), if add { k_ok(a) } else { None }) {
+        (Some(k), _) => (a, k),
+        (None, Some(k)) => (b, k),
+        _ => return false,
+    };
+    let (mut lo, mut hi) = (min, max);
+    if let Some(&c) = consts.get(&x) {
+        lo = c;
+        hi = c;
+    }
+    for f in facts.iter().filter(|f| f.ty == t) {
+        // `x cc y` の形にそろえる (x が右なら向きを反す)。
+        let (cc, y) = if f.a == x {
+            (f.cc, f.b)
+        } else if f.b == x {
+            (flip(f.cc), f.a)
+        } else {
+            continue;
+        };
+        let c = consts.get(&y).copied().filter(|&c| c >= min && c <= max);
+        match (cc, c) {
+            (Cc::Lt, Some(c)) => hi = hi.min(c - 1),
+            (Cc::Lt, None) => hi = hi.min(max - 1),
+            (Cc::Le, Some(c)) => hi = hi.min(c),
+            (Cc::Gt, Some(c)) => lo = lo.max(c + 1),
+            (Cc::Gt, None) => lo = lo.max(min + 1),
+            (Cc::Ge, Some(c)) => lo = lo.max(c),
+            (Cc::Eq, Some(c)) => {
+                lo = lo.max(c);
+                hi = hi.min(c);
+            }
+            (Cc::Ne, Some(c)) if c == min => lo = lo.max(min + 1),
+            (Cc::Ne, Some(c)) if c == max => hi = hi.min(max - 1),
+            _ => {}
+        }
+    }
+    if add {
+        hi + k <= max
+    } else {
+        lo - k >= min
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kir::{parse_module, Module};
+
+    fn module(args: &str, body: &str) -> Module {
+        let text = format!("kir 1\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n{args}\n{body}end t.f\n");
+        parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    fn errs(m: &Module) -> Vec<String> {
+        m.funcs.iter().flat_map(super::unproven).collect()
+    }
+
+    const ARGS: &str = "  b0(%0: u8, %1: u8):";
+
+    /// `if i < n { i + 1 } else { 0 }` は通り、条件を落とすと拒む。
+    #[test]
+    fn add_one_after_lt_is_proven_and_without_it_is_not() {
+        let ok = "    %2: bool = icmp.lt.u8 %0, %1\n    br_if %2, b1(), b2()\n  b1():\n    %3: u8 = const.u8 1\n    %4: u8 = add.u8.trap %0, %3\n    ret %4\n  b2():\n    %5: u8 = const.u8 0\n    ret %5\n";
+        assert!(errs(&module(ARGS, ok)).is_empty(), "{:?}", errs(&module(ARGS, ok)));
+        let no = "    %3: u8 = const.u8 1\n    %4: u8 = add.u8.trap %0, %3\n    ret %4\n";
+        assert_eq!(errs(&module(ARGS, no)).len(), 1);
+        // 偽の枝 (i >= n) では証拠にならない。
+        let wrong = "    %2: bool = icmp.lt.u8 %0, %1\n    br_if %2, b2(), b1()\n  b1():\n    %3: u8 = const.u8 1\n    %4: u8 = add.u8.trap %0, %3\n    ret %4\n  b2():\n    %5: u8 = const.u8 0\n    ret %5\n";
+        assert_eq!(errs(&module(ARGS, wrong)).len(), 1);
+    }
+
+    /// `a > 5 && b >= 2` の合流 (bool のブロック引数) からも、真の枝では両方の事実が取れる。`||` の偽の枝・片方しか成り立たない枝では取れない。
+    #[test]
+    fn facts_flow_through_short_circuit_joins() {
+        let and = |use_val: &str| format!("    %2: u8 = const.u8 5\n    %3: bool = icmp.gt.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = const.u8 2\n    %5: bool = icmp.ge.u8 %1, %4\n    br b3(%5)\n  b2():\n    %6: bool = const.bool false\n    br b3(%6)\n  b3(%7: bool):\n    br_if %7, b4(), b5()\n  b4():\n    %8: u8 = sub.u8.trap {use_val}, %2\n    ret %8\n  b5():\n    ret %2\n");
+        assert!(errs(&module(ARGS, &and("%0"))).is_empty(), "{:?}", errs(&module(ARGS, &and("%0"))));
+        // `b - 5` は b >= 2 だけでは足りない。
+        assert_eq!(errs(&module(ARGS, &and("%1"))).len(), 1);
+        // 真偽を取り違えて偽の枝に置くと拒む。
+        let swapped = and("%0").replace("br_if %7, b4(), b5()", "br_if %7, b5(), b4()");
+        assert_eq!(errs(&module(ARGS, &swapped)).len(), 1);
+    }
+
+    /// 閉路の合流 (bool のブロック引数) では、辺の時点の引数 (`%4`) の事実は付け替え後の `%4` の事実にならない。
+    #[test]
+    fn facts_about_a_loop_header_param_do_not_survive_the_back_edge() {
+        let body = "    %2: bool = const.bool false\n    %10: u8 = const.u8 0\n    br b1(%10, %2)\n  b1(%4: u8, %5: bool):\n    br_if %5, b2(), b3()\n  b2():\n    %6: u8 = const.u8 1\n    %7: u8 = add.u8.trap %4, %6\n    ret %7\n  b3():\n    %8: bool = icmp.lt.u8 %4, %1\n    %9: u8 = const.u8 255\n    br b1(%9, %8)\n";
+        assert_eq!(errs(&module(ARGS, body)).len(), 1);
+    }
+
+    /// 戻り辺で運ばれる事実のうち、合流先の中で定義された値 (`%6`) の事実は、次の周では別の値の話なので使わない (反証レビューの反例)。
+    #[test]
+    fn facts_about_values_defined_inside_the_loop_do_not_survive_the_back_edge() {
+        let body = "    %2: bool = const.bool false\n    %3: u8 = const.u8 0\n    br b1(%3, %2)\n  b1(%4: u8, %5: bool):\n    %6: u8 = add.u8.wrap %4, %3\n    br_if %5, b2(), b3()\n  b2():\n    %7: u8 = const.u8 1\n    %8: u8 = add.u8.trap %6, %7\n    ret %8\n  b3():\n    %9: bool = icmp.lt.u8 %6, %1\n    %10: u8 = const.u8 255\n    br b1(%10, %9)\n";
+        assert_eq!(errs(&module(ARGS, body)).len(), 1);
+    }
+
+    /// 範囲外の整数の定数は事実にも使わない (verify も拒む)。
+    #[test]
+    fn out_of_range_constants_prove_nothing() {
+        let body = "    %2: u8 = const.u8 300\n    %3: u8 = const.u8 1\n    %4: u8 = add.u8.trap %2, %3\n    ret %4\n";
+        assert_eq!(errs(&module(ARGS, body)).len(), 1);
+        let m = module(ARGS, body);
+        assert!(crate::kir::verify_module(&m).iter().any(|(_, e)| e.contains("範囲にない")), "{:?}", crate::kir::verify_module(&m));
+        let neg = "    %2: u8 = const.u8 -5\n    ret %2\n";
+        assert!(crate::kir::verify_module(&module(ARGS, neg)).iter().any(|(_, e)| e.contains("範囲にない")));
+    }
+
+    /// `x - 3` は `x >= 3` の真の枝だけ。別の値 (`%1`) の条件は証拠にならず、2 本の辺が入るブロックの事実は使わない。
+    #[test]
+    fn sub_needs_a_lower_bound_on_the_same_value_and_a_single_entry_edge() {
+        let ok = "    %2: u8 = const.u8 3\n    %3: bool = icmp.ge.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = sub.u8.trap %0, %2\n    ret %4\n  b2():\n    ret %2\n";
+        assert!(errs(&module(ARGS, ok)).is_empty(), "{:?}", errs(&module(ARGS, ok)));
+        let other = "    %2: u8 = const.u8 3\n    %3: bool = icmp.ge.u8 %1, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = sub.u8.trap %0, %2\n    ret %4\n  b2():\n    ret %2\n";
+        assert_eq!(errs(&module(ARGS, other)).len(), 1);
+        // b3 には b1 と b2 の両方から入る。事実は一方の辺のものなので使えない。
+        let join = "    %2: u8 = const.u8 3\n    %3: bool = icmp.ge.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    br b3()\n  b2():\n    br b3()\n  b3():\n    %4: u8 = sub.u8.trap %0, %2\n    ret %4\n";
+        assert_eq!(errs(&module(ARGS, join)).len(), 1);
+        // 大きい引き数 (x >= 3 のとき x - 4) は拒む。
+        let big = "    %2: u8 = const.u8 3\n    %3: bool = icmp.ge.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %5: u8 = const.u8 4\n    %4: u8 = sub.u8.trap %0, %5\n    ret %4\n  b2():\n    ret %2\n";
+        assert_eq!(errs(&module(ARGS, big)).len(), 1);
+    }
+}

@@ -139,7 +139,7 @@ fn ui.focus.FocusManager.focus_after_remove(self: &mut ui.focus.FocusManager, re
                     None => None
                 }
             } else if node_idx > 0usize {
-                match scope.nodes.get(node_idx.wrapping_sub(1usize)) {
+                match scope.nodes.get(node_idx - 1usize) {
                     Some(v) => Some(*v)
                     None => None
                 }
@@ -548,7 +548,7 @@ fn ui.focus.FocusManager.tab_order(self: &ui.focus.FocusManager, scope_id: usize
                     insert_at = j
                     break
                 }
-                j = j.wrapping_add(1usize)
+                j = j + 1usize
             }
             match order.insert(insert_at, i) {
                 Ok(_) => ()

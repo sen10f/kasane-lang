@@ -58,7 +58,7 @@ fn ui.app.App.apply(self: &mut ui.app.App, new_model: (), elements: &std.vec.Vec
             None => break
         }
         dirty = dirty.union(&self.node_rect_at(n))
-        add_i = add_i.wrapping_add(1usize)
+        add_i = add_i + 1usize
     }
     let mut ch_i = 0usize
     while ch_i < patch.changed.len() {
@@ -67,7 +67,7 @@ fn ui.app.App.apply(self: &mut ui.app.App, new_model: (), elements: &std.vec.Vec
             None => break
         }
         dirty = dirty.union(&self.node_rect_at(n))
-        ch_i = ch_i.wrapping_add(1usize)
+        ch_i = ch_i + 1usize
     }
     let mut mv_i = 0usize
     while mv_i < patch.moved.len() {
@@ -77,7 +77,7 @@ fn ui.app.App.apply(self: &mut ui.app.App, new_model: (), elements: &std.vec.Vec
         }
         let (node, _pos) = n
         dirty = dirty.union(&self.node_rect_at(node))
-        mv_i = mv_i.wrapping_add(1usize)
+        mv_i = mv_i + 1usize
     }
     let mut rm_i = 0usize
     while rm_i < patch.removed.len() {
@@ -86,7 +86,7 @@ fn ui.app.App.apply(self: &mut ui.app.App, new_model: (), elements: &std.vec.Vec
             None => break
         }
         dirty = dirty.union(&self.node_rect_at(n))
-        rm_i = rm_i.wrapping_add(1usize)
+        rm_i = rm_i + 1usize
     }
     self.dirty = dirty
     self.frame = self.frame.wrapping_add(1u64)
@@ -112,7 +112,7 @@ fn ui.app.App.diff_children(self: &mut ui.app.App, parent: usize, new_children: 
                     Ok(_) => ()
                     Err(e) => return Err(e)
                 }
-                ei = ei.wrapping_add(1usize)
+                ei = ei + 1usize
             }
         }
         tmp
@@ -126,7 +126,7 @@ fn ui.app.App.diff_children(self: &mut ui.app.App, parent: usize, new_children: 
             Ok(_) => ()
             Err(e) => return Err(e)
         }
-        ti = ti.wrapping_add(1usize)
+        ti = ti + 1usize
     }
     let mut new_kids = std.vec.Vec.new()
     for ci in core.iter.range(0usize, new_count) {
@@ -242,7 +242,7 @@ fn ui.app.App.diff_children(self: &mut ui.app.App, parent: usize, new_children: 
                 Ok(_) => ()
                 Err(e) => return Err(e)
             }
-            ni = ni.wrapping_add(1usize)
+            ni = ni + 1usize
         }
     }
     ti = 0usize
@@ -261,7 +261,7 @@ fn ui.app.App.diff_children(self: &mut ui.app.App, parent: usize, new_children: 
                 Err(e) => return Err(e)
             }
         }
-        ti = ti.wrapping_add(1usize)
+        ti = ti + 1usize
     }
     Ok(())
 end ui.app.App.diff_children

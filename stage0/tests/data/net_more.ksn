@@ -144,7 +144,7 @@ fn t.show_list(label: &str, v: &std.vec.Vec<std.string.String>) -> () uses [allo
             Some(s) => t.show_text(label, s.as_str())
             None => t.show_text(label, "<missing>")
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
 end t.show_list
 

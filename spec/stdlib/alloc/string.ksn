@@ -243,7 +243,7 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
                     }
                 }
                 if eq {
-                    k = k.wrapping_add(1usize)
+                    k = k + 1usize
                 } else {
                     same = false
                     k = m
@@ -268,7 +268,7 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
             i = i.wrapping_add(m)
             start = i
         } else {
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
     }
     if let Some((_before, rest)) = text.split_at(start) {

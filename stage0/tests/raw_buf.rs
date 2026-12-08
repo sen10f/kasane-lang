@@ -178,7 +178,7 @@ fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> 
             None => {
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     core.check.eq(sum, sum)
     std.io.print_line("show")
@@ -415,7 +415,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
                     Ok(_) => ()
                     Err(_e) => core.panic.panic("oom")
                 }
-                i = i.wrapping_add(1usize)
+                i = i + 1usize
             }
             t.line("cap=", v.capacity())?
             t.line("len=", v.len())?

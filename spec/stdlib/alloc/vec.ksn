@@ -46,7 +46,7 @@ fn alloc.vec.Vec.contains[T: core.cmp.PartialEq<T>, A: alloc.alloc.Allocator](se
                 return true
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     false
 end alloc.vec.Vec.contains
@@ -95,7 +95,7 @@ fn alloc.vec.Vec.extend_from_slice[T: alloc.alloc.TryClone, A: alloc.alloc.Alloc
                 Err(error) => return Err(error)
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     Ok(())
 end alloc.vec.Vec.extend_from_slice

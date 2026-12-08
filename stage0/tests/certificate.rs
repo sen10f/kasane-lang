@@ -171,9 +171,9 @@ fn g1_g4_g7_g9_g14_carry_facts_from_the_verifier_and_the_build() {
     // G1: 型・SSA・支配の通過のほかに、生のメモリ命令を持つ関数の数 (origin ごと) と全権の印のパッケージ数。
     let g1 = facts(&v, "G1");
     assert!(g1.len() >= 3 && g1[1].contains("mem.load") && g1[1].contains("利用者") && g1[2].contains("全権の印"), "{:?}", g1);
-    // G4: panics may の利用者の関数に残る panic の点。算術の証明はアルファでは切ってあると書く (示せない 0 とは書かない)。
+    // G4: panics may の利用者の関数に残る panic の点。算術の証明は検算器が確かめた `+` / `-` だけで、確かめた段は構文のままと書く (証明とは書かない)。
     let g4 = facts(&v, "G4");
-    assert!(g4.iter().any(|f| f.contains("panic の点")) && g4.iter().any(|f| f.contains("アルファでは切って")), "{:?}", g4);
+    assert!(g4.iter().any(|f| f.contains("panic の点")) && g4.iter().any(|f| f.contains("検算器が確かめた分だけ")), "{:?}", g4);
     // G7: 受理の条件 fmt(s) == s の根のソース数と、D5 の uncertain の数 (この入力は 0)。
     let g7 = facts(&v, "G7");
     assert!(g7[0].contains("根の .ksn 1 本が fmt(s) == s"), "{:?}", g7);

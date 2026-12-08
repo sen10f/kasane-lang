@@ -96,7 +96,7 @@ fn std.net.UdpSocket.recv_from(self: &std.net.UdpSocket, buffer: &mut [u8], from
         if raw.get(stop) == Some(&0u8) {
             break
         }
-        stop = stop.wrapping_add(1usize)
+        stop = stop + 1usize
     }
     let text = std.net.text_range(&raw, 0usize, stop)?
     from.clear()
@@ -142,7 +142,7 @@ fn std.net.dec(s: &[u8], from: usize, to: usize, max: usize) -> usize uses [] pa
         if c < 48usize || c > 57usize {
             return bad
         }
-        v = v.wrapping_mul(10usize).wrapping_add(c.wrapping_sub(48usize))
+        v = v.wrapping_mul(10usize).wrapping_add(c - 48usize)
     }
     if v > max {
         bad
@@ -161,13 +161,13 @@ end std.net.hexnum
 
 fn std.net.hexval(c: usize) -> usize uses [] panics never
     if c >= 48usize && c <= 57usize {
-        return c.wrapping_sub(48usize)
+        return c - 48usize
     }
     if c >= 97usize && c <= 102usize {
-        return c.wrapping_sub(87usize)
+        return c - 87usize
     }
     if c >= 65usize && c <= 70usize {
-        return c.wrapping_sub(55usize)
+        return c - 55usize
     }
     16usize
 end std.net.hexval
@@ -299,7 +299,7 @@ fn std.net.parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usi
                 return false
             }
             std.net.put(out, at.wrapping_add(part), v)
-            part = part.wrapping_add(1usize)
+            part = part + 1usize
             start = i.wrapping_add(1usize)
         }
     }
@@ -325,7 +325,7 @@ fn std.net.parse_v6(s: &[u8], out: &mut [usize]) -> bool uses [] panics never
             if std.net.at(s, j) == 46usize {
                 dot = true
             }
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
         if dot {
             if j != n || k > 12usize || !std.net.parse_v4(s, i, n, out, k) {

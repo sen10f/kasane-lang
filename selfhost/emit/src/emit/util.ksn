@@ -68,7 +68,7 @@ fn emit.util.dec(s: &str) -> usize uses [] panics never pub
         }
         if c >= 48u8 && c <= 57u8 {
             v = v.wrapping_mul(10usize).wrapping_add(usize.from_u8(c).wrapping_sub(48usize))
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         } else {
             going = false
         }
@@ -96,7 +96,7 @@ end emit.util.digit
 fn emit.util.digit_of(r: i128) -> usize uses [] panics never pub
     let mut k = 0usize
     while k < 9usize && r != i128.from_usize(k) {
-        k = k.wrapping_add(1usize)
+        k = k + 1usize
     }
     k
 end emit.util.digit_of
@@ -183,9 +183,9 @@ fn emit.util.lit_i128(s: &str) -> i128 uses [] panics never pub
             None => 0u8
         }
         if c >= 48u8 && c <= 57u8 {
-            v = v.wrapping_mul(10i128).wrapping_add(i128.from_u8(c.wrapping_sub(48u8)))
+            v = v.wrapping_mul(10i128).wrapping_add(i128.from_u8(c - 48u8))
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     if neg {
         0i128.wrapping_sub(v)

@@ -3,9 +3,10 @@
 //! 証明する形:
 //! - `i + 1` (と `1 + i`): 直前に支配する条件 `i < n` (`while` の条件、`if` の then / `else` の経路、`&&` の右) が成り立つとき。
 //! - `x - k` (k は整数リテラル): `x >= k`・`x > k - 1`・`k <= x`・`x > 0` (k = 1)、符号なしなら `x != 0` のあと。
-//! - `v.len() - 1`: `!v.is_empty()` や `v.len() > 0` のあと (`v.len()` を 1 つの項として扱う)。
-//! 間にその変数への代入・`&mut` の借用・(`v.len()` なら読み取り以外の使い方) があれば事実は消える。
+//! 間にその変数への代入・`&mut` の借用があれば事実は消える。項は局所の名前だけ (`v.len()` は呼ぶたびに値が変わりうるので項にしない。AR2)。
 //! 掛け算・割り算・剰余は証明しない。
+//! ここは前段の判定で、受理を決めるが信頼の土台ではない。KIR の検算器 (`kverify::arith`) が、下ろした `Trap` の `+` / `-` ごとに
+//! 支配する分岐の条件から溢れないことを SSA の値で確かめ直し、確かめられなければ関数を拒む (A-1)。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -14,13 +15,12 @@ use crate::check::{children, is_nil, items, nf, nline, nname, pat_binds, st, str
 use crate::parser::{nid, V};
 use crate::program::Def;
 
-/// 移行のための単一のスイッチ: 証明できる所の `wrapping_add` / `wrapping_sub` を誤りにするか。
-/// 今は false (check は通し、`ksn fix` が `+` / `-` に直す)。書き換えが終わったら true にする。
-pub const PROVEN_WRAPPING_IS_ERROR: bool = false;
+/// 証明できる所の `wrapping_add` / `wrapping_sub` を誤り (E4037) にするか。`ksn fix` が `+` / `-` に直す。コーパスの書き換えが終わったので true (段 A-2)。
+pub const PROVEN_WRAPPING_IS_ERROR: bool = true;
 
-/// 範囲の証明を使うか。公開アルファ (0.1.0-alpha.1) では切る: 誤った証明 (AR1: else が抜ける形の後の事実、AR2: 受け手の型を見ない len / is_empty。arith-range-proof.md) と、
-/// 証明した `+`/`-` を KIR が下ろせない件 (AR4) が残るため。切っている間は E4004 がいつも出て、`ksn fix` も書き換えない。
-pub const ENABLED: bool = false;
+/// 範囲の証明を使うか。切っていた理由 (AR1: else が抜ける形の後の事実、AR2: 受け手の型を見ない len / is_empty、AR4: 証明した `+`/`-` を KIR が下ろせない。
+/// arith-range-proof.md) は、AR1 を直し、AR2 の形 (`v.len()` の項) を取り除き、AR4 を `Trap` のまま下ろして検算器が確かめる形で解いたので入れた (段 A-2)。
+pub const ENABLED: bool = true;
 
 /// 証明できた節点。
 #[derive(Clone, Debug)]
@@ -42,22 +42,11 @@ struct Facts {
     locals: HashSet<String>,
 }
 
-fn base_of(k: &str) -> &str {
-    k.strip_suffix("#len").unwrap_or(k)
-}
-
 impl Facts {
-    /// 名前 `k` (`x`) なら `x` と `x#len` を、`x#len` ならそれだけを消す。
     fn remove_key(&mut self, k: &str) {
-        let mut ks = vec![k.to_string()];
-        if !k.ends_with("#len") {
-            ks.push(format!("{k}#len"));
-        }
-        for k in ks {
-            self.lt.remove(&k);
-            self.ge.remove(&k);
-            self.ge_u.remove(&k);
-        }
+        self.lt.remove(k);
+        self.ge.remove(k);
+        self.ge_u.remove(k);
     }
     fn remove_all(&mut self, ks: &HashSet<String>) {
         for k in ks {
@@ -74,8 +63,6 @@ impl Facts {
         *e = (*e).max(v);
     }
 }
-
-const READ_METHODS: &[&str] = &["len", "is_empty", "get", "iter", "first", "last", "contains", "starts_with", "ends_with"];
 
 fn lit_u(e: &V) -> Option<u128> {
     if nname(e) != "Lit" || st(&nf(e)[0]) != "int" {
@@ -96,49 +83,28 @@ fn path1(e: &V) -> Option<String> {
     (s.len() == 1).then(|| s[0].clone())
 }
 
-/// `v.len()` / `v.is_empty()` の形 (`Call(Path [v, m], [])` または `MCall(Path [v], m, [])`): (v, m)。
-fn recv_method(e: &V) -> Option<(String, String)> {
-    let f = nf(e);
-    match nname(e) {
-        "Call" if nname(&f[0]) == "Path" => {
-            let s = strs(&nf(&f[0])[0]);
-            (s.len() == 2 && items(&f[1]).is_empty()).then(|| (s[0].clone(), s[1].clone()))
-        }
-        "MCall" => {
-            let r = path1(&f[0])?;
-            items(&f[2]).is_empty().then(|| (r, st(&f[1])))
-        }
-        _ => None,
-    }
-}
-
-/// 項の鍵: 局所の名前 `x`、または `v.len()` の `v#len`。
+/// 項の鍵: 局所の名前 `x` だけ。`v.len()` は呼ぶたびに値が変わりうる (利用者の型の `len`・内部可変) ので項にしない (AR2)。
 fn key(e: &V) -> Option<String> {
-    if let Some(n) = path1(e) {
-        return Some(n);
-    }
-    match recv_method(e) {
-        Some((v, m)) if m == "len" => Some(format!("{v}#len")),
-        _ => None,
-    }
+    path1(e)
 }
 
 fn is_local_key(k: &str, f: &Facts, poison: &HashSet<String>) -> bool {
-    let b = base_of(k);
-    f.locals.contains(b) && !poison.contains(b)
+    f.locals.contains(k) && !poison.contains(k)
 }
 
-/// 部分木が変えうる鍵の集合。代入の根・`&mut` の根・(`v#len` は) 読み取り以外の使い方。
-fn kills(e: &V, out: &mut HashSet<String>) {
-    fn root(t: &V) -> Option<String> {
-        match nname(t) {
-            "Path" => strs(&nf(t)[0]).first().cloned(),
-            "Field" | "Index" => root(&nf(t)[0]),
-            "Unary" => root(&nf(t)[1]),
-            "Paren" => root(&nf(t)[0]),
-            _ => None,
-        }
+fn root_name(t: &V) -> Option<String> {
+    match nname(t) {
+        "Path" => strs(&nf(t)[0]).first().cloned(),
+        "Field" | "Index" => root_name(&nf(t)[0]),
+        "Unary" => root_name(&nf(t)[1]),
+        "Paren" => root_name(&nf(t)[0]),
+        _ => None,
     }
+}
+
+/// 部分木が変えうる鍵の集合。代入の根・`&mut` の根。
+fn kills(e: &V, out: &mut HashSet<String>) {
+    let root = root_name;
     let f = nf(e);
     match nname(e) {
         "Assign" => {
@@ -150,36 +116,6 @@ fn kills(e: &V, out: &mut HashSet<String>) {
             if let Some(r) = root(&f[1]) {
                 out.insert(r);
             }
-        }
-        "Path" => {
-            let s = strs(&f[0]);
-            if s.len() == 1 {
-                out.insert(format!("{}#len", s[0]));
-            }
-            return;
-        }
-        "Call" if nname(&f[0]) == "Path" => {
-            let s = strs(&nf(&f[0])[0]);
-            if s.len() == 2 && !READ_METHODS.contains(&s[1].as_str()) {
-                out.insert(format!("{}#len", s[0]));
-            }
-            if s.len() == 1 {
-                // 関数の名前: 何もしない
-            }
-            for a in items(&f[1]) {
-                kills(a, out);
-            }
-            return;
-        }
-        "MCall" if path1(&f[0]).is_some() && READ_METHODS.contains(&st(&f[1]).as_str()) => {
-            for a in items(&f[2]) {
-                kills(a, out);
-            }
-            return;
-        }
-        "Index" if path1(&f[0]).is_some() => {
-            kills(&f[1], out);
-            return;
         }
         _ => {}
     }
@@ -240,15 +176,7 @@ impl W {
                     _ => {}
                 }
             }
-            _ => {
-                if !truth {
-                    if let Some((v, m)) = recv_method(c) {
-                        if m == "is_empty" && f.locals.contains(&v) && !self.poison.contains(&v) {
-                            f.add_ge(format!("{v}#len"), 1);
-                        }
-                    }
-                }
-            }
+            _ => {}
         }
     }
 
@@ -350,13 +278,7 @@ impl W {
                     }
                     (s[0].clone(), None, s[1].clone(), items(&a[1]))
                 } else if nname(e) == "MCall" {
-                    let t = match recv_method(&a[0]) {
-                        Some((v, m)) if m == "len" => format!("{v}.len()"),
-                        _ => match path1(&a[0]) {
-                            Some(n) => n,
-                            None => return,
-                        },
-                    };
+                    let Some(t) = path1(&a[0]) else { return };
                     (t, Some(&a[0]), st(&a[1]), items(&a[2]))
                 } else {
                     return;
@@ -446,6 +368,8 @@ impl W {
                             self.facts(&c[0], false, &mut g);
                         } else if !is_nil(&c[2]) && Self::diverges(&c[2]) && !Self::diverges(&c[1]) {
                             self.facts(&c[0], true, &mut g);
+                            // then の中で変えた名前の事実は if の後ろに残らない (AR1)。
+                            g.remove_all(&kills_of(&c[1]));
                         }
                         g.remove_all(&kc);
                         for k in g.lt {
@@ -566,11 +490,29 @@ impl W {
 fn poisoned(body: &V, out: &mut HashSet<String>) {
     if nname(body) == "Closure" {
         for k in kills_of(body) {
-            out.insert(base_of(&k).to_string());
+            out.insert(k);
+        }
+        // 閉包が触る名前は KIR では環境 (メモリ) の場所になり、検算器が SSA の値で追えないので、読むだけでも事実を作らない。
+        free_names(body, out);
+    }
+    // 番地を取った (`&x`) 名前は KIR ではメモリの場所になり、読むたびに別の値になるので事実を作らない (検算器が SSA の値で確かめられない形)。
+    if nname(body) == "Unary" && st(&nf(body)[0]).starts_with('&') {
+        if let Some(r) = root_name(&nf(body)[1]) {
+            out.insert(r);
         }
     }
     for c in children(body) {
         poisoned(c, out);
+    }
+}
+
+/// 部分木に現れる 1 要素の名前 (局所の名前の候補)。
+fn free_names(e: &V, out: &mut HashSet<String>) {
+    if let Some(n) = path1(e) {
+        out.insert(n);
+    }
+    for c in children(e) {
+        free_names(c, out);
     }
 }
 
@@ -580,6 +522,10 @@ pub fn prove(d: &Def) -> HashMap<u32, Site> {
         return HashMap::new();
     }
     let Some(body) = &d.body else { return HashMap::new() };
+    // 中断する関数は枠 (メモリ) に値を移す状態機械に直されるので、検算器が SSA の値で追えない。証明しない。
+    if d.uses.iter().any(|u| u == "suspend") {
+        return HashMap::new();
+    }
     let mut poison = HashSet::new();
     poisoned(body, &mut poison);
     let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never: crate::check::never_like(d.panics.as_deref()) };
@@ -630,9 +576,11 @@ pub fn wrap_fixes() -> Vec<crate::fixes::Fix> {
             let b = l[..a].trim_end();
             let prev_ok = b.is_empty() || b.ends_with(['=', '<', '>', '(', ',', '[']) || b.ends_with("return") || b.ends_with("if") || b.ends_with("while");
             let after = l[end..].trim_start();
+            // 後ろが `.m(..)` の呼び出しなら、`+` / `-` は括弧で包む (`(n - 10u64).wrapping_add(97u64)`)。
+            let dot = after.starts_with('.') && !after.starts_with("..");
             let next_ok = after.is_empty() || after.starts_with([')', ',', ']', '}', ';', '{']) || after.starts_with("==") || after.starts_with("!=") || after.starts_with('<') || after.starts_with('>');
-            if prev_ok && next_ok {
-                found.push((a, end, arg.to_string()));
+            if prev_ok && (next_ok || dot) {
+                found.push((a, end, arg.to_string(), dot && !next_ok));
             }
             from = end;
         }
@@ -640,14 +588,17 @@ pub fn wrap_fixes() -> Vec<crate::fixes::Fix> {
             continue;
         }
         let ci = |byte: usize| l[..byte].chars().count();
-        for (a, end, arg) in found {
+        for (a, end, arg, paren) in found {
             out.push(crate::fixes::Fix {
                 file: file.clone(),
                 line,
                 col: ci(a) + 1,
                 end_line: line,
                 end_col: ci(end) + 1,
-                replace: format!("{} {} {}", recv, if op == "add" { "+" } else { "-" }, arg),
+                replace: {
+                    let e = format!("{} {} {}", recv, if op == "add" { "+" } else { "-" }, arg);
+                    if paren { format!("({e})") } else { e }
+                },
             });
         }
     }

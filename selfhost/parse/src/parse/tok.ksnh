@@ -206,14 +206,14 @@ fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<()
     let kws = parse.tok.KEYWORDS
     let cxs = parse.tok.CONTEXTUAL
     if code >= 1000u32 {
-        let kw = code.wrapping_sub(1000u32)
+        let kw = code - 1000u32
         if kw >= 101u32 {
-            parse.tok.push_word(out, cxs, kw.wrapping_sub(100u32))?
+            parse.tok.push_word(out, cxs, kw - 100u32)?
         } else {
             parse.tok.push_word(out, kws, kw)?
         }
     } else if code >= 301u32 {
-        parse.tok.push_word(out, ops2, code.wrapping_sub(300u32))?
+        parse.tok.push_word(out, ops2, code - 300u32)?
     } else {
         match char.try_from_u32(code) {
             Some(c) => out.push(c)?

@@ -78,7 +78,7 @@ fn scr.model_find(keys: &alloc.vec.Vec<u32, std.alloc.System>, key: u32) -> Opti
             None => {
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     None
 end scr.model_find

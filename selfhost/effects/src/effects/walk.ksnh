@@ -450,7 +450,7 @@ fn effects.walk.key_of(st: &resolve.scope.St, name: &str) -> Result<std.string.S
     let imp = st.import_index(first)
     let mut key = std.string.String.new()
     if imp > 0usize {
-        match st.fulls.as_slice().get(imp.wrapping_sub(1usize)) {
+        match st.fulls.as_slice().get(imp - 1usize) {
             Some(f) => key.push_str(f.as_str())?
             None => core.mem.drop(0u8)
         }
@@ -518,7 +518,7 @@ fn effects.walk.reaches(edges: &std.vec.Vec<usize>, start: usize) -> Result<bool
                 Some(v) => *v
                 None => start
             }
-            let to = match edges.as_slice().get(k.wrapping_add(1usize)) {
+            let to = match edges.as_slice().get(k + 1usize) {
                 Some(v) => *v
                 None => start
             }

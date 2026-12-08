@@ -2100,6 +2100,12 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 Some((n, m)) if n.parse::<usize>().is_ok() => (n.parse::<usize>().unwrap_or(1), m),
                 _ => (d.line, why.as_str()),
             };
+            // 前段が溢れないと示した `+` / `-` に検算器 (K12) が証拠を読めないのは、前段か下ろしの不具合 (退避せずに止める)。
+            if msg.contains(crate::kverify::arith::K12_MARK) {
+                let text = format!("{} (処理系の不具合: 前段が溢れないと示した `+` / `-` の証拠を検算器が確かめられない。報告してください)", msg);
+                rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
+                continue;
+            }
             let row = crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower);
             let (code, text) = match row {
                 Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),
@@ -2674,11 +2680,6 @@ fn cmd_fix(weaken: bool) -> i32 {
         let only: Option<Vec<String>> = std::env::var("KSN_FIX_ONLY").ok().map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
         // 溢れないと証明できる `wrapping_add(c)` / `wrapping_sub(k)` は `+` / `-` に直す (arith_proof.rs)。診断は出ない形なので別に集める。
         let wrap_fixes = crate::arith_proof::wrap_fixes();
-        if only.is_none() {
-            for f in wrap_fixes {
-                by_file.entry(f.file.clone()).or_default().push(f);
-            }
-        }
         // 親の名前 (E4032) の直し (親の下の葉に置き換える) は、ほかの直しが無くなった回にだけ当てる。関数の見出しでは
         // E4025 の直しが本体の葉ちょうどに書き換えるので、そちらを先にする (段 2a の EF4)。
         let mut parents: Vec<crate::fixes::Fix> = vec![];
@@ -2696,6 +2697,12 @@ fn cmd_fix(weaken: bool) -> i32 {
                 } else {
                     by_file.entry(f.file.clone()).or_default().push(f.clone());
                 }
+            }
+        }
+        // 位置が重なる直し (リテラルの型の接尾辞など) と同じ回に当てると文面が壊れるので、ほかの直しが無い回にだけ当てる。
+        if only.is_none() && by_file.is_empty() {
+            for f in wrap_fixes {
+                by_file.entry(f.file.clone()).or_default().push(f);
             }
         }
         let apply_all = |by_file: HashMap<String, Vec<crate::fixes::Fix>>| {

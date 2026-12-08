@@ -1,6 +1,7 @@
 # 証明の規則: `panics never` の判定の規則 (P) と、検算器の停止 (total) の判定の規則 (T)。信頼の変換 3.4。
 # 規則ごとに、実装の file に sym があること・code が explain.rs にあることを check_all.py が照らす。
-# 算術の証明 (P1〜P3) は arith_proof.rs の `ENABLED` が false の間は切れている (公開アルファ)。規則が実装にあることと、使われることは別。
+# 算術の証明: P1・P2 は前段の判定 (arith_proof.rs)。KIR の検算器が下ろした `Trap` の `+` / `-` を支配する分岐の条件から確かめ直す規則は kverify.toml の K12 (段 A-1)。
+# 前段が通しても検算器が確かめられなければ、その関数は拒まれる。P3 (`v.len() - 1`) は、呼ぶたびに値が変わりうる項なので取り下げた (AR2。欠番)。
 
 [[rule]]
 id = "P1"
@@ -12,13 +13,6 @@ sym = "pub fn prove"
 [[rule]]
 id = "P2"
 name = "x - k: x >= k などの条件のあと (符号なしは x != 0 のあとも)"
-code = "E4004"
-file = "stage0/src/arith_proof.rs"
-sym = "pub fn prove"
-
-[[rule]]
-id = "P3"
-name = "v.len() - 1: !v.is_empty() や v.len() > 0 のあと"
 code = "E4004"
 file = "stage0/src/arith_proof.rs"
 sym = "pub fn prove"

@@ -26,7 +26,7 @@ fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars
     while i < n {
         let a = ksnc.clang.at(i)
         if a == "-x" {
-            let kind = ksnc.clang.at(i.wrapping_add(1usize))
+            let kind = ksnc.clang.at(i + 1usize)
             let file = ksnc.clang.at(i.wrapping_add(2usize))
             if kind == "ir" {
                 ir = file
@@ -37,17 +37,17 @@ fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars
             }
             i = i.wrapping_add(3usize)
         } else if a == "-o" {
-            exe = ksnc.clang.at(i.wrapping_add(1usize))
+            exe = ksnc.clang.at(i + 1usize)
             i = i.wrapping_add(2usize)
         } else if a == "-O1" || a == "-O2" {
             opt = a
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         } else {
             // -lm と -pthread は下で付け直す。そのほか (--target=… や sysroot の探索先) は渡す。
             if a != "-lm" && a != "-pthread" && a != "-Wno-override-module" {
                 extra.push(a)?
             }
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
         }
     }
     if ir == "" || exe == "" {

@@ -84,15 +84,15 @@ fn bench.mat_mul(a: &bench.Matrix, b: &bench.Matrix) -> bench.Matrix uses [alloc
                 let bj = k.wrapping_mul(b.cols).wrapping_add(j)
                 let bv = *b.data.as_slice().get(bj).unwrap_or(&0i32)
                 acc = acc.wrapping_add(av.wrapping_mul(bv))
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             }
             match data.push(acc) {
                 Ok(_) => ()
                 Err(_) => ()
             }
-            j = j.wrapping_add(1usize)
+            j = j + 1usize
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     bench.Matrix {
         rows: a.rows

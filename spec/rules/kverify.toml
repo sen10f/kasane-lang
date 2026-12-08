@@ -54,3 +54,10 @@ name = "出どころ (origin) と鍵の頭の照合 (stdlib は同梱名か基�
 code = "E9067"
 file = "stage0/src/kverify/verify.rs"
 sym = "fn origin_key_mismatch"
+
+[[rule]]
+id = "K12"
+name = "panics never の trap 付きの + / - は、支配する分岐の辺の条件 (x < y・x >= k など) から溢れないことが読み取れる (証明の段 A-1)"
+code = "E9067"
+file = "stage0/src/kverify/arith.rs"
+sym = "pub fn unproven"

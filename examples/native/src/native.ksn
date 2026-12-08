@@ -16,7 +16,7 @@ fn native.half(n: u64) -> u64 uses [] panics never
     let mut r = 0u64
     let mut k = n
     while k > 1u64 {
-        k = k.wrapping_sub(2u64)
+        k = k - 2u64
         r = r.wrapping_add(1u64)
     }
     r

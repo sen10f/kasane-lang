@@ -189,7 +189,7 @@ fn ui.event.hit_test(layout: &ui.layout.Tree, root: usize, x: f32, y: f32) -> Op
     if count > 0usize {
         let mut i = count
         while i > 0usize {
-            i = i.wrapping_sub(1usize)
+            i = i - 1usize
             let child = match layout.child_at(root, i) {
                 Some(c) => c
                 None => break

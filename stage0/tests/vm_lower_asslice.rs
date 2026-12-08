@@ -45,7 +45,7 @@ fn t.sum(s: &[u8]) -> usize uses [] panics never
         if let Some(v) = s.get(i) {
             n = n.wrapping_add(usize.from_u8(*v))
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     n
 end t.sum

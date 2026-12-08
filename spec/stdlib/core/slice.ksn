@@ -29,7 +29,7 @@ fn core.slice.ct_eq(a: &[u8], b: &[u8]) -> bool uses [] panics never pub
         let x = *a.get(i).unwrap_or(&0u8)
         let y = *b.get(i).unwrap_or(&0u8)
         diff = diff | x ^ y
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
     diff == 0u8
 end core.slice.ct_eq
@@ -38,12 +38,12 @@ fn core.slice.heap_s[T: core.cmp.Ord](s: &mut [T], lo: usize, hi: usize) -> () u
     let n = hi.wrapping_sub(lo)
     let mut start = n.wrapping_shr(1u32)
     while start > 0usize {
-        start = start.wrapping_sub(1usize)
+        start = start - 1usize
         core.slice.sift_s(s, lo, start, n)
     }
     let mut stop = n
     while stop > 1usize {
-        stop = stop.wrapping_sub(1usize)
+        stop = stop - 1usize
         core.slice.swap_s(s, lo, lo.wrapping_add(stop))
         core.slice.sift_s(s, lo, 0usize, stop)
     }
@@ -112,7 +112,7 @@ fn core.slice.intro_s[T: core.cmp.Ord](s: &mut [T], lo0: usize, hi0: usize, dept
                 break
             }
             core.slice.swap_s(s, i, j)
-            i = i.wrapping_add(1usize)
+            i = i + 1usize
             j = j.wrapping_sub(1usize)
         }
         core.slice.swap_s(s, lo, j)
@@ -176,7 +176,7 @@ fn core.slice.reverse_range[T](s: &mut [T], from: usize, to: usize) -> () uses [
             }
             Err(_) => return
         }
-        i = i.wrapping_add(1usize)
+        i = i + 1usize
     }
 end core.slice.reverse_range
 
@@ -193,7 +193,7 @@ fn core.slice.sift_down_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>,
         if child >= stop {
             return
         }
-        let next = child.wrapping_add(1usize)
+        let next = child + 1usize
         if next < stop && core.slice.less_at(&*s, f, child, next) {
             child = next
         }
@@ -217,7 +217,7 @@ fn core.slice.sift_s[T: core.cmp.Ord](s: &mut [T], base: usize, from: usize, sto
         if child >= stop {
             return
         }
-        let next = child.wrapping_add(1usize)
+        let next = child + 1usize
         if next < stop && core.slice.lt_s(&*s, base.wrapping_add(child), base.wrapping_add(next)) {
             child = next
         }
@@ -281,12 +281,12 @@ fn core.slice.sort_unstable_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E,
     let n = self.len()
     let mut start = n.wrapping_shr(1u32)
     while start > 0usize {
-        start = start.wrapping_sub(1usize)
+        start = start - 1usize
         core.slice.sift_down_by(self, &compare, start, n)
     }
     let mut stop = n
     while stop > 1usize {
-        stop = stop.wrapping_sub(1usize)
+        stop = stop - 1usize
         match self.swap(0usize, stop) {
             Ok(_done) => {
             }

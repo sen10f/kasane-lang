@@ -522,6 +522,8 @@ struct Lw<'a> {
     p: &'a Program,
     tys: &'a TyIdx,
     def: &'a Def,
+    /// `panics never` の関数で溢れないと前段 (arith_proof.rs) が示せた `+` / `-` の節点 (遅延で作る)。下ろしは `Trap` のまま出し、検算器が確かめる (A-1)。
+    arith: Option<HashMap<u32, crate::arith_proof::Site>>,
     /// 集成体の型表 (全関数で共有。`lower_user` が作る)。
     aggs: &'a RefCell<agg::AggTab>,
     /// 単相インスタンスの型パラメータ名 → 具体的な型 (空なら単相の関数)。設計_KIR.md 20 章。
@@ -572,6 +574,7 @@ impl<'a> Lw<'a> {
             p,
             tys,
             def,
+            arith: None,
             aggs,
             subst: HashMap::new(),
             const_scope: None,
@@ -1433,7 +1436,8 @@ impl<'a> Lw<'a> {
                 }
                 // `panics never` の関数でも、正のリテラルでの `/` `%` は溢れも 0 除算も起きない (`x / 2usize`)。
                 let safe_div = matches!(op.as_str(), "/" | "%") && pos_int_lit(r);
-                if !safe_div && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
+                let proven = matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t);
+                if !safe_div && !proven && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
                 let aop = match op.as_str() {
@@ -1463,6 +1467,13 @@ impl<'a> Lw<'a> {
             }
             other => self.err(line, format!("演算子 {} は段階 1 の対象外", other)),
         }
+    }
+
+    /// `+` / `-` が溢れないと前段が示した節点か (check の `arith_proven` と同じ表。符号なしだけの証明は符号なしの型のときだけ)。
+    fn arith_proven(&mut self, e: &V, t: Ty) -> bool {
+        let def = self.def;
+        let site = self.arith.get_or_insert_with(|| crate::arith_proof::prove(def)).get(&nid(e));
+        site.is_some_and(|s| !s.unsigned_only || !t.signed())
     }
 
     /// `a && b` / `a || b`。右辺は必要なときだけ評価する。

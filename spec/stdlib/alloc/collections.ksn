@@ -640,7 +640,7 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
                     code: 1u32
                 })
             }
-            if used.wrapping_add(1usize).wrapping_mul(2usize) > self.slots {
+            if (used + 1usize).wrapping_mul(2usize) > self.slots {
                 if self.dead > 0usize {
                     self.compact()
                 }
@@ -889,7 +889,7 @@ fn alloc.collections.HashMap.reverse_range[K: core.cmp.Eq + core.hash.Hash, V, A
                 Err(_) => return
             }
         }
-        a = a.wrapping_add(1usize)
+        a = a + 1usize
     }
 end alloc.collections.HashMap.reverse_range
 
