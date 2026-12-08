@@ -16,3 +16,6 @@ tools/fuzz/found_borrow/
 tools/fuzz/found3/
 dist/
 stage0/target_hooks/
+
+# 証明書は機械が書く生成物 (ksn の版ごとに変わるのでこのリポジトリでは追跡しない)
+kasane.cert
