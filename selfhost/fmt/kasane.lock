@@ -1,9 +1,9 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
+stdlib = "sha256:0bed827d714de810b1c0e8867a22a19131f63ab6970ee95f1c72d79abba47591"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=5c133dd0e93ea732345ac1651546abb074676bd2c48ecc0be7d1ea24f77a02ec"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
 
 [[package]]
 name = "parse"
