@@ -49,6 +49,7 @@ int open_out(void) {{ return opn("/etc/passwd"); }}
 int open_in(void) {{ return opn("{ok}"); }}
 int connect_ok(void) {{ return conn({po}); }}
 int connect_bad(void) {{ return conn({pb}); }}
+int wr_root(void) {{ int f = open("{out}/x", O_WRONLY | O_CREAT, 0600); if (f < 0) return 0; close(f); return 1; }}
 int env_probe(void) {{ return getenv("CONFINE_PROBE") ? 1 : 0; }}
 int base_env_probe(void) {{ return (getenv("HOME") || getenv("PATH")) ? 1 : 0; }}
 int do_socket(void) {{ int s = socket(AF_INET, SOCK_STREAM, 0); if (s < 0) return errno; close(s); return 0; }}
@@ -59,6 +60,7 @@ int do_exec(void) {{
 }}
 "#,
         ok = dir.join("data").join("ok.txt").display(),
+        out = dir.join("out").display(),
         po = port_ok,
         pb = port_bad
     )
@@ -173,4 +175,23 @@ fn safe_code_behaves_the_same_with_confinement() {
     let n = run_exe(&p, &t.0);
     assert_eq!(n.status.code(), Some(0), "{}", text(&n.stderr));
     assert_eq!(text(&n.stdout), text(&vm.stdout));
+}
+
+/// io.fs.write の根の親が書けず作れなくても起動する (R7 の前と同じ)。ファイルに触れないプログラムは rc=0 で動き、その根への書きは拒まれたまま。
+#[test]
+fn unwritable_write_root_does_not_block_startup() {
+    use std::os::unix::fs::PermissionsExt;
+    let scope = "[scope]\n\"io.fs.write\" = [\"./out\"]\n";
+    let allow = "[allow]\nt = [\"io.console.out\", \"io.fs.write\"]\n\n";
+    let (t, p) = build_pkg("confine_mkdir", "io.fs.write", allow, scope, &[("wr_root", 0)], 1, 2);
+    let _ = fs::remove_dir_all(t.0.join("out"));
+    fs::set_permissions(&t.0, fs::Permissions::from_mode(0o555)).unwrap();
+    let root = fs::create_dir(t.0.join("probe")).is_ok(); // root 権限なら chmod が効かず再現できない
+    if !root {
+        let o = run_exe(&p, &t.0);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+        assert_eq!(text(&o.stdout), "confine ok\n");
+        assert!(text(&o.stderr).contains("cannot create the io.fs.write root"), "{}", text(&o.stderr));
+    }
+    fs::set_permissions(&t.0, fs::Permissions::from_mode(0o755)).unwrap();
 }
