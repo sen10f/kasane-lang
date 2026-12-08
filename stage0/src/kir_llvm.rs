@@ -2632,8 +2632,7 @@ impl<'a> Fe<'a> {
             let st = self.lt(src);
             let k = if src.signed() { "sitofp" } else { "uitofp" };
             if dst == Ty::F32 {
-                let w = self.t(format!("{} {} {} to double", k, st, v));
-                self.line(format!("{} = fptrunc double {} to float", d, w));
+                self.line(format!("{} = {} {} {} to float", d, k, st, v));
             } else {
                 self.line(format!("{} = {} {} {} to double", d, k, st, v));
             }
