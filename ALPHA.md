@@ -131,6 +131,15 @@ ksn build --release
 
 効果は 22 個の葉 (`io.fs.read`・`io.console.out`・`io.handle`・`time.wall` など) だけで書きます。前の名前 (`io.fs`・`io.console`・`time` などの親) で書いたコードは E4032 になるので、パッケージの直下で `ksn fix --weaken` を 1 回打って移してください (関数の見出しは本体の葉ちょうどに、共有状態の操作に新しく要る `state` などは `--weaken` で足します)。欄の無い `extern` は E4034 で、`ksn fix` は埋めないので、外の関数の振る舞いを確かめて `uses [..] panics ..` を手で書きます。`Fn*` 境界の効果実引数の省略は E4036 で、`ksn fix` が明示の形に書き出します。`Fn*` 境界の効果実引数は葉の並び `[..]` か宣言した効果変数で、panic の実引数は `never`・`may`・宣言した panic 変数で書きます (角括弧の無い名前 `state` は E4033、親の名前 `process` は E4032 で、葉が 1 つに決まれば `ksn fix` が `[..]` に直します)。公開の関数に新しく要る葉の E4001 は素の `ksn fix` では直らず、文面が `ksn fix --weaken` を示します。
 
+### 既存のパッケージの移行の順 (信頼の変換)
+
+依存を使うパッケージは、次の順で直します。
+
+1. **unsafe・native を使う依存は、根の `kasane.toml` の `[trusted]` の行が無いと止まります** (unsafe の面は E5001、面が変わると E9063、`[native]` は E9024)。`ksn fix` はこの行を書きません。止まった文面が示す 1 行 (`dep = { unsafe = { hash = "sha256:…" } }`。extern があれば `link`、`[native]` があれば `native` も) を、依存の中身を確かめた人が書きます。
+2. パッケージの直下で `ksn fix` を打ちます。旧拡張子 `.ksnl` (E9049) を `.ksn` に改名します (中身は変えません。同じモジュールの `.ksn` もあるものは改名しないので、どちらかを消します)。
+3. 人が `[trusted]` のほかに `[allow]` (依存・モジュールごとの要承認の葉の上限。超えると E9045、`ksn lock --accept` では通らない) と `[scope]` (範囲を付ける 6 葉の範囲。許した葉にキーが無いと E9046) を根の `kasane.toml` に書きます。`[allow]` に性質の葉などを書くと E9047 (`ksn fix` が消します)。根が自分の行を `[allow]` に書かなければ、根の上限も範囲も求めません。`[scope.<依存>]` は書式だけの予約です (`docs/known-limitations.md`)。
+4. `ksn lock --upgrade` で lock を版 4 と今の前提 (ksn の版・標準ライブラリの hash・効果の表) に移します (E9048。記録済みのものを形だけ移し、新しいものは承認しません)。続けて `ksn lock --diff` で差分を見て、人が `ksn lock --accept <依存>@<トークン>` で承認します。
+
 ## 7. 問題の報告方法
 
 バグや不明な点は、GitHub の Issues でお知らせください: https://github.com/sen10f/kasane-lang/issues

@@ -135,6 +135,15 @@ Output: `double: 4`. At the end of the build, `built: target/release/hello (nati
 
 Effects are written with the 22 leaves only (`io.fs.read`, `io.console.out`, `io.handle`, `time.wall` and so on). Code written with the previous names (parents such as `io.fs`, `io.console`, `time`) is E4032; run `ksn fix --weaken` once in the package directory to migrate it (function headers get exactly the body's leaves, and `--weaken` adds newly required leaves such as `state` for shared-state operations). An `extern` without an effect clause is E4034 and `ksn fix` does not fill it in: check what the foreign function does and write `uses [..] panics ..` by hand. Omitted effect arguments of an `Fn*` bound are E4036; `ksn fix` writes the explicit form. The effect argument of an `Fn*` bound is a list of leaves `[..]` or a declared effect variable, and its panic argument is `never`, `may` or a declared panic variable (a bare name such as `state` is E4033 and a parent such as `process` is E4032; `ksn fix` rewrites it to `[..]` when the leaves are determined). An E4001 for a leaf newly required by a public function is not fixed by plain `ksn fix`; its message points to `ksn fix --weaken`.
 
+### Migrating an existing package (the trust change)
+
+A package with dependencies migrates in this order.
+
+1. **A dependency that uses unsafe or native code stops unless the root `kasane.toml` has a `[trusted]` row for it** (E5001 for the unsafe surface, E9063 when the surface changes, E9024 for `[native]`). `ksn fix` does not write this row. A person who has reviewed the dependency writes the line the message shows (`dep = { unsafe = { hash = "sha256:…" } }`, plus `link` if it has an `extern` and `native` if it has `[native]`).
+2. Run `ksn fix` in the package root. It renames the old extension `.ksnl` (E9049) to `.ksn` without changing the contents (a file whose module also has a `.ksn` is not renamed; delete one of them).
+3. A person writes `[allow]` (the bound of approval leaves per dependency or module; exceeding it is E9045 and `ksn lock --accept` does not pass it) and `[scope]` (the scopes of the six leaves that take one; an allowed leaf without a key is E9046) next to `[trusted]` in the root `kasane.toml`. A property leaf in `[allow]` is E9047 (`ksn fix` removes it). If the root writes no row of its own, it has no bound and no scope. `[scope.<dependency>]` is only reserved (`docs/en/known-limitations.md`).
+4. Run `ksn lock --upgrade` to move the lock to version 4 and the current premises (ksn version, stdlib hash, effect table) (E9048; it moves what is recorded and accepts nothing new). Then read `ksn lock --diff` and a person accepts with `ksn lock --accept <dependency>@<token>`.
+
 ## 7. How to report problems
 
 For bugs or anything unclear, please tell us through GitHub Issues: https://github.com/sen10f/kasane-lang/issues
