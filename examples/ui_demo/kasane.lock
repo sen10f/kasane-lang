@@ -1,14 +1,19 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
+stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
+scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
 
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:fe4e8e0df0bffd3984fc989ecb7ec187a8ac87d2664d6bc45cb9b0ff6b24227b"
+hash = "sha256:672973a959156d6350b3e48dba8b22be058c8f8a5ce917457d0c02b75c0ec8da"
 deps = ["ui_event"]
 trusted = {}
+full_power = { fns = [], why = [] }
+effects = { declared = [], parents = ["io", "io.clipboard", "io.fs"], verified = ["alloc", "io.clipboard.read", "io.clipboard.write", "io.display", "io.fs.read", "io.fs.write"] }
+externs = []
+unsafe_blocks = []
 [[package.api]]
 fqn = "ui.platform.EV_IME_COMMIT"
 sig = "const ui.platform.EV_IME_COMMIT: i32 = 12i32 pub"
@@ -403,7 +408,7 @@ term = "total"
 [[package]]
 name = "ui_event"
 source = "path+../../ui/kasane/event"
-hash = "sha256:e53b81f375ed16c04b5bccf8f593997951f23168f7c3a66d92623ad6dba0383e"
+hash = "sha256:33974796ab31755fa9e11dede882faf102e4bab514a87d50dc7e74e92872b785"
 deps = ["ui_tree"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -533,7 +538,7 @@ end ui.event_test.Target"""
 [[package]]
 name = "ui_layout"
 source = "path+../../ui/kasane/layout"
-hash = "sha256:86658090dcb1d052893511261a41f859073f065df839c03ce3bea4e3582e6844"
+hash = "sha256:eaa49cdb2eed63af0d5b26232d25446eac19a529b542f350a5f91e6247615369"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -667,7 +672,7 @@ term = "total"
 [[package]]
 name = "ui_tree"
 source = "path+../../ui/kasane/tree"
-hash = "sha256:3e59c8faf05a2a7564d2c40f07cdd98a77e03192eee0f5f1e20d9a024d00fc8c"
+hash = "sha256:52d2f78136df0f06acfb2e6ac22e47a7ba4942c21760461f9f2e55a379ec5fa4"
 deps = ["ui_layout"]
 trusted = {}
 full_power = { fns = [], why = [] }

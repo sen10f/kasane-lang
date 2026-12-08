@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:129c1289b0f163093f84bb48fd6f884cefe831e70763a28ec030fb166b93b311"
+stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
 
 [[package]]
@@ -10,7 +10,7 @@ hash = "sha256:95636a6a9406ec1ae9aa07c4590bb5f60e6b071d726233bec6ca02957eb7805a"
 deps = []
 native_libs = ["cmix"]
 trusted = { link = { hash = "sha256:4193c3377423c765cb406adb1deeda8fc2a6adb56239660b27a8ceef3c17a91e", reviewed_from = "sha256:dd2197dbe77dd495e8be759c35490b86cefc3331b4513a4e7bf2d8f5689bcace" }, native = { hash = "sha256:c3b4befe46c9e0d32e834d8cbea119941c18d8298adcb8ac4c59a1cbedec293c" }, unsafe = { hash = "sha256:84944003e740d250067142dbfdbe2ae94857df496af225be7d55e45ca97a0538", modules = ["cmix"], reviewed_from = "sha256:0bc31e0a413e3c6d1cf475cf3b8d7b8553179c8870a5752e2e82a3954a134921" } }
-full_power = { fns = [], why = ["native"] }
+full_power = { fns = [], why = ["unsafe", "link", "native"] }
 effects = { declared = [], parents = [], verified = [] }
 externs = [{ enforce = "process", fqn = "cmix.c_tag", link = "cmix:cmix_tag", panics = "never", symbol = "c_tag", uses = [] }]
 unsafe_blocks = [{ body = "sha256:68d05fa0ca241ee9655fb95710f034b6ea09eb59092727e20b3c8a2af73c25c4", fqn = "cmix.tag", reason = "cmix_tag is a pure function of its argument", tag = "cmix" }]
