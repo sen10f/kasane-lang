@@ -1438,7 +1438,7 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     // 照合は木走査の評価がどれも panic しなかったときだけ (E4024 があれば止まるので照らす意味が無い)。
     if out.is_empty() {
         // 隠しの KSN_CONST_KIR_STEP_LIMIT は KIR 側の手数の上限だけを下げる (試験用。木走査の E4024 が先に止めない形で信頼のビルドの E9070 を確かめる)。
-        let kir_limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(CONST_STEP_LIMIT);
+        let kir_limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).map_or(CONST_STEP_LIMIT, |v| v.min(CONST_STEP_LIMIT));
         out.extend(crate::const_xcheck::check(&rc, user, &vals, kir_limit));
     }
     drop(vals);
