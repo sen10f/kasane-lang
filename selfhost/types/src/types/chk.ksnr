@@ -1,0 +1,120 @@
+pub struct Ctx {
+    pub file: usize,
+    pub sc: std::vec::Vec<Ent>,
+    pub pend: Pend,
+    pub ret: usize,
+    pub rep: Rep,
+    pub unknown: usize,
+    pub rec: types::rec::Rec,
+}
+
+// 検査の状態: 名前の並び (局所と総称)・整数リテラルの変数・戻り値の型・診断の文。
+pub struct Ent {
+    pub name: std::string::String,
+    pub ty: usize,
+    pub generic: bool,
+}
+
+// 関数の終わりに決める項目: 整数リテラル (行つき) と、let の束縛の型 (行つき)。
+pub struct Pend {
+    pub lits: std::vec::Vec<usize>,
+    pub lit_lines: std::vec::Vec<usize>,
+    pub lets: std::vec::Vec<usize>,
+    pub let_lines: std::vec::Vec<usize>,
+}
+
+// 診断の文の出力。sigcall は直前に完了した関数呼び出しが .sig の宣言だったか (E2042 の判定用)。
+pub struct Rep {
+    pub out: std::string::String,
+    pub path: std::string::String,
+    pub errors: usize,
+    pub sigcall: bool,
+}
+
+// 診断 1 件: `error CODE 路径:行: 内容`。
+pub fn diag(cx: &mut Ctx, code: &str, line: usize, msg: &str) -> Result<(), alloc::alloc::AllocError> {
+    cx.rep.out.push_str("error ")?;
+    cx.rep.out.push_str(code)?;
+    cx.rep.out.push(' ')?;
+    cx.rep.out.push_str(cx.rep.path.as_str())?;
+    cx.rep.out.push(':')?;
+    cx.rep.out.push_u64(u64.from_usize(line))?;
+    cx.rep.out.push_str(": ")?;
+    cx.rep.out.push_str(msg)?;
+    cx.rep.out.push('\n')?;
+    cx.rep.errors = cx.rep.errors.wrapping_add(1usize);
+    Ok(())
+}
+
+// 名前を最も内側から探す (添字 + 1、なければ 0)。
+pub fn find(cx: &Ctx, name: &str, generic: bool) -> usize {
+    let mut found = 0usize;
+    for k in core::iter::range(0usize, cx.sc.len()) {
+        match cx.sc.as_slice().get(k) {
+            Some(e) => if e.generic == generic && e.name.as_str() == name {
+                found = k.wrapping_add(1usize)
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    found
+}
+
+pub fn mark(cx: &Ctx) -> usize {
+    cx.sc.len()
+}
+
+pub fn new() -> Result<Ctx, alloc::alloc::AllocError> {
+    let sc = std::vec::Vec::new();
+    let lits = std::vec::Vec::new();
+    let lit_lines = std::vec::Vec::new();
+    let lets = std::vec::Vec::new();
+    let let_lines = std::vec::Vec::new();
+    let out = std::string::String::new();
+    let path = std::string::String::new();
+    let rep = Rep {
+        out: out,
+        path: path,
+        errors: 0usize,
+        sigcall: false,
+    };
+    let pend = Pend {
+        lits: lits,
+        lit_lines: lit_lines,
+        lets: lets,
+        let_lines: let_lines,
+    };
+    let rec = types::rec::empty()?;
+    let z = 0usize;
+    Ok(Ctx {
+        file: z,
+        sc: sc,
+        pend: pend,
+        ret: z,
+        rep: rep,
+        unknown: z,
+        rec: rec,
+    })
+}
+
+pub fn push(cx: &mut Ctx, name: &str, ty: usize, generic: bool) -> Result<(), alloc::alloc::AllocError> {
+    let nm = std::string::String::from_str(name)?;
+    cx.sc.push(Ent {
+        name: nm,
+        ty: ty,
+        generic: generic,
+    })?;
+    Ok(())
+}
+
+pub fn truncate(cx: &mut Ctx, m: usize) {
+    cx.sc.truncate(m)
+}
+
+// 添字 k (find の結果 - 1) の型。
+pub fn ty_at(cx: &Ctx, k: usize) -> usize {
+    match cx.sc.as_slice().get(k) {
+        Some(e) => e.ty,
+        None => 0usize,
+    }
+}

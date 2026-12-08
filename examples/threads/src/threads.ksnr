@@ -1,0 +1,88 @@
+pub static TOTAL: std::sync::Mutex<u64> = std::sync::Mutex::new(0u64);
+
+fn add_worker(rounds: u32) -> std::thread::JoinHandle<(), std::alloc::System> {
+    let spawned = std::thread::spawn(
+        std::alloc::SYSTEM,
+        move || -> () {
+            let mut i = 0u32;
+            while i < rounds {
+                let mut guard = TOTAL.lock();
+                let seen = *guard.get();
+                *guard.get_mut() = seen + 1u64;
+                i = i + 1u32
+            }
+        },
+    );
+    match spawned {
+        Ok(handle) => handle,
+        Err(_) => core::panic::panic("spawn failed"),
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let spawned = std::thread::spawn(
+        std::alloc::SYSTEM,
+        || -> u32 {
+            40u32.wrapping_add(2u32)
+        },
+    );
+    let handle = match spawned {
+        Ok(h) => h,
+        Err(_) => core::panic::panic("spawn failed"),
+    };
+    let answer = handle.join();
+    core::check::eq(answer, 42u32);
+    let made = std::sync::channel::<u32, std::alloc::System>(std::alloc::SYSTEM, 4usize);
+    let (tx, rx) = made.map_err(oom)?;
+    let first = add_worker(1000u32);
+    let second = add_worker(1000u32);
+    let producer_spawned = std::thread::spawn(
+        std::alloc::SYSTEM,
+        move || -> () {
+            produce(tx, 100u32)
+        },
+    );
+    let producer = match producer_spawned {
+        Ok(h) => h,
+        Err(_) => core::panic::panic("spawn failed"),
+    };
+    let mut sum = 0u32;
+    loop {
+        match rx.recv() {
+            Ok(n) => {
+                sum = sum + n
+            },
+            Err(_) => break,
+        }
+    }
+    producer.join();
+    first.join();
+    second.join();
+    core::check::eq(sum, 5050u32);
+    let total = TOTAL.lock();
+    core::check::eq(*total.get(), 2000u64);
+    core::mem::drop(total);
+    let mut rng = std::rand::Rng::from_seed(7u64);
+    let seeded = rng.next_u64();
+    let mut again = std::rand::Rng::from_seed(7u64);
+    core::check::eq(again.next_u64(), seeded);
+    std::io::print_line("threads ok")
+}
+
+fn oom(_e: alloc::alloc::AllocError) -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::OutOfMemory,
+        code: 0i32,
+    }
+}
+
+fn produce(tx: std::sync::Sender<u32>, count: u32) {
+    let mut i = 1u32;
+    while i <= count {
+        match tx.send(i) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("send failed"),
+        }
+        i = i + 1u32
+    }
+}

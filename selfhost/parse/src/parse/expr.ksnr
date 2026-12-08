@@ -1,0 +1,598 @@
+const OP_REF_MUT: usize = 1000usize;
+
+#[stack(4096)]
+fn and_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let mut l = cmp_expr(p, ns)?;
+    while parse::cur::is_op(p, parse::tok::OP_ANDAND) {
+        let op = parse::cur::tok(p);
+        parse::cur::advance(p);
+        let r = cmp_expr(p, ns)?;
+        l = bin(p, op, l, r)?
+    }
+    Ok(l)
+}
+
+// `[` で始まる式: 配列・繰り返し配列 `[x; N]`。
+#[stack(4096)]
+fn array(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let mut items = std::vec::Vec::new();
+    if parse::cur::accept_ch(p, b']') {
+        let l = parse::ast::list(&mut p.ast, &items, at)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::ArrayE, at, l)
+    }
+    let first = expr(p, false)?;
+    if parse::cur::accept_ch(p, b';') {
+        let n = parse::ty::const_expr(p)?;
+        parse::cur::expect_ch(p, b']')?;
+        return parse::ast::add2(&mut p.ast, parse::ast::Kind::ArrayRep, at, first, n)
+    }
+    items.push(first)?;
+    while parse::cur::accept_ch(p, b',') {
+        if parse::cur::is_ch(p, b']') {
+            break
+        }
+        items.push(expr(p, false)?)?
+    }
+    parse::cur::expect_ch(p, b']')?;
+    let l = parse::ast::list(&mut p.ast, &items, at)?;
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::ArrayE, at, l)
+}
+
+fn bin(p: &mut parse::cur::P, op: parse::tok::Tok, l: usize, r: usize) -> Result<usize, parse::err::Error> {
+    let at = parse::ast::get(&p.ast, l).tok;
+    parse::ast::add3(&mut p.ast, parse::ast::Kind::Bin, at, usize.from_u32(op.code), l, r)
+}
+
+// 二項演算子 5 段 (| ^ & + - * / %)。lv = 5 で単項へ。
+#[stack(4096)]
+fn bin_level(p: &mut parse::cur::P, lv: usize, ns: bool) -> Result<usize, parse::err::Error> {
+    if lv == 5usize {
+        return unary(p, ns)
+    }
+    let mut l = bin_level(p, lv.wrapping_add(1usize), ns)?;
+    loop {
+        let op = parse::cur::tok(p);
+        if op.kind != parse::tok::Kind::Op || !is_binop(lv, op.code) {
+            break
+        }
+        parse::cur::advance(p);
+        let r = bin_level(p, lv.wrapping_add(1usize), ns)?;
+        l = bin(p, op, l, r)?
+    }
+    Ok(l)
+}
+
+// `{` 文 ... `}`。Block の a = 文の List。
+#[stack(4096)]
+fn block(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    parse::cur::enter(p)?;
+    let at = p.pos;
+    parse::cur::expect_ch(p, b'{')?;
+    parse::cur::skip_nl(p);
+    let mut stmts = std::vec::Vec::new();
+    while !parse::cur::is_ch(p, b'}') {
+        stmts.push(stmt(p)?)?;
+        if !parse::cur::is_ch(p, b'}') {
+            parse::cur::expect_nl(p)?
+        }
+    }
+    parse::cur::expect_ch(p, b'}')?;
+    parse::cur::leave(p);
+    let l = parse::ast::list(&mut p.ast, &stmts, at)?;
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::Block, at, l)
+}
+
+// `(` e, ... `)`。List を返す。末尾の `,` は許す。
+#[stack(4096)]
+fn call_args(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::expect_ch(p, b'(')?;
+    let mut items = std::vec::Vec::new();
+    if !parse::cur::is_ch(p, b')') {
+        loop {
+            items.push(expr(p, false)?)?;
+            if !parse::cur::accept_ch(p, b',') {
+                break
+            }
+            if parse::cur::is_ch(p, b')') {
+                break
+            }
+        }
+    }
+    parse::cur::expect_ch(p, b')')?;
+    parse::ast::list(&mut p.ast, &items, at)
+}
+
+// キャプチャ 1 つ。Capture の a = 0 move / 1 & / 2 &mut、b = 名前のトークン。
+fn capture(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let mut mode = 0usize;
+    if !parse::cur::accept_kw(p, parse::tok::KW_MOVE) {
+        parse::cur::expect_ch(p, b'&')?;
+        mode = 1usize;
+        if parse::cur::accept_kw(p, parse::tok::KW_MUT) {
+            mode = 2usize
+        }
+    }
+    let name = parse::cur::name_tok(p)?;
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Capture, at, mode, name)
+}
+
+// `fn(params) -> T capture [..] { .. }`。
+#[stack(4096)]
+fn closure(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    parse::cur::expect_ch(p, b'(')?;
+    let ps = parse::ty::params(p)?;
+    parse::cur::expect_ch(p, b')')?;
+    parse::cur::expect_op(p, parse::tok::OP_ARROW)?;
+    let ret = parse::ty::ty(p)?;
+    parse::cur::expect_kw(p, parse::tok::CX_CAPTURE)?;
+    parse::cur::expect_ch(p, b'[')?;
+    let mut caps = std::vec::Vec::new();
+    if !parse::cur::is_ch(p, b']') {
+        loop {
+            caps.push(capture(p)?)?;
+            if !parse::cur::accept_ch(p, b',') {
+                break
+            }
+        }
+    }
+    parse::cur::expect_ch(p, b']')?;
+    let cl = parse::ast::list(&mut p.ast, &caps, at)?;
+    let body = block(p)?;
+    parse::ast::add4(&mut p.ast, parse::ast::Kind::Closure, at, ps, ret, cl, body)
+}
+
+// 比較は非結合で 1 回だけ。`式 is パターン` もここで処理する
+// (grammar.ebnf の cmp_expr と Rust 版 parser.rs の cmp_expr に合わせる)。
+#[stack(4096)]
+fn cmp_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let l = bin_level(p, 0usize, ns)?;
+    let op = parse::cur::tok(p);
+    if op.kind == parse::tok::Kind::Op && is_cmp(op.code) {
+        parse::cur::advance(p);
+        let r = bin_level(p, 0usize, ns)?;
+        return bin(p, op, l, r)
+    }
+    if parse::cur::is_kw(p, parse::tok::KW_IS) {
+        let at = parse::ast::get(&p.ast, l).tok;
+        parse::cur::advance(p);
+        let pat = parse::pat::pattern(p)?;
+        let true_lit = parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 7usize, at)?;
+        let wild_flag = parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 7usize, at)?;
+        let wild = parse::ast::add1(&mut p.ast, parse::ast::Kind::PWild, at, wild_flag)?;
+        let false_lit = parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 7usize, at)?;
+        let arm1 = parse::ast::add2(&mut p.ast, parse::ast::Kind::Arm, at, pat, true_lit)?;
+        let arm2 = parse::ast::add2(&mut p.ast, parse::ast::Kind::Arm, at, wild, false_lit)?;
+        let mut arms = std::vec::Vec::new();
+        arms.push(arm1)?;
+        arms.push(arm2)?;
+        let arm_list = parse::ast::list(&mut p.ast, &arms, at)?;
+        let m = parse::ast::add2(&mut p.ast, parse::ast::Kind::Match, at, l, arm_list)?;
+        return Ok(m)
+    }
+    Ok(l)
+}
+
+// 式。
+#[stack(4096)]
+pub fn expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    parse::cur::enter(p)?;
+    let r = expr_inner(p, ns);
+    parse::cur::leave(p);
+    r
+}
+
+#[stack(4096)]
+fn expr_inner(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let t = parse::cur::tok(p);
+    if t.kind == parse::tok::Kind::Kw {
+        if t.code == parse::tok::KW_BREAK {
+            parse::cur::advance(p);
+            return parse::ast::add0(&mut p.ast, parse::ast::Kind::Break, at)
+        }
+        if t.code == parse::tok::KW_CONTINUE {
+            parse::cur::advance(p);
+            return parse::ast::add0(&mut p.ast, parse::ast::Kind::Continue, at)
+        }
+        if t.code == parse::tok::KW_RETURN {
+            parse::cur::advance(p);
+            let k = parse::cur::kind(p);
+            let mut e = 0usize;
+            if k != parse::tok::Kind::Nl && k != parse::tok::Kind::Eof && !parse::cur::is_ch(p, b'}') {
+                e = expr(p, ns)?
+            }
+            return parse::ast::add1(&mut p.ast, parse::ast::Kind::Return, at, e)
+        }
+    }
+    or_expr(p, ns)
+}
+
+#[stack(4096)]
+fn if_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    parse::cur::enter(p)?;
+    let at = p.pos;
+    parse::cur::advance(p);
+    if parse::cur::accept_kw(p, parse::tok::KW_LET) {
+        let r = if_let_rest(p, at)?;
+        parse::cur::leave(p);
+        return Ok(r)
+    }
+    let cond = expr(p, true)?;
+    let then = block(p)?;
+    let mut els = 0usize;
+    if parse::cur::accept_kw(p, parse::tok::KW_ELSE) {
+        if parse::cur::is_kw(p, parse::tok::KW_IF) {
+            els = if_expr(p)?
+        } else {
+            els = block(p)?
+        }
+    }
+    parse::cur::leave(p);
+    parse::ast::add3(&mut p.ast, parse::ast::Kind::If, at, cond, then, els)
+}
+
+// `if let` の残り (`let` の後)。stage0/src/parser.rs と同じく `match 式 { パターン => { .. }, _ => else側 }` に下ろす。
+// else が無いときは空のブロックを入れる。
+#[stack(4096)]
+fn if_let_rest(p: &mut parse::cur::P, at: usize) -> Result<usize, parse::err::Error> {
+    let pat = parse::pat::pattern(p)?;
+    parse::cur::expect_ch(p, b'=')?;
+    let scrut = expr(p, true)?;
+    let then = block(p)?;
+    let mut els = 0usize;
+    if parse::cur::accept_kw(p, parse::tok::KW_ELSE) {
+        if parse::cur::is_kw(p, parse::tok::KW_IF) {
+            els = if_expr(p)?
+        } else {
+            els = block(p)?
+        }
+    } else {
+        let none = std::vec::Vec::new();
+        let nl = parse::ast::list(&mut p.ast, &none, at)?;
+        els = parse::ast::add1(&mut p.ast, parse::ast::Kind::Block, at, nl)?
+    }
+    let mut arms = std::vec::Vec::new();
+    arms.push(parse::ast::add2(&mut p.ast, parse::ast::Kind::Arm, at, pat, then)?)?;
+    let rest_flag = parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 7usize, at)?;
+    let rest = parse::ast::add1(&mut p.ast, parse::ast::Kind::PWild, at, rest_flag)?;
+    arms.push(parse::ast::add2(&mut p.ast, parse::ast::Kind::Arm, at, rest, els)?)?;
+    let l = parse::ast::list(&mut p.ast, &arms, at)?;
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Match, at, scrut, l)
+}
+
+fn is_binop(lv: usize, code: u32) -> bool {
+    match lv {
+        0usize => code == 124u32,
+        1usize => code == 94u32,
+        2usize => code == 38u32,
+        3usize => code == 43u32 || code == 45u32,
+        _ => code == 42u32 || code == 47u32 || code == 37u32,
+    }
+}
+
+fn is_cmp(code: u32) -> bool {
+    let two = code == parse::tok::OP_EQEQ || code == parse::tok::OP_NE;
+    let eq = code == parse::tok::OP_LE || code == parse::tok::OP_GE;
+    two || eq || code == 60u32 || code == 62u32
+}
+
+fn is_unary_op(code: u32) -> bool {
+    code == 45u32 || code == 33u32 || code == 42u32
+}
+
+// 構造体リテラルの `{` の先読み (`名前 :`)。
+fn looks_struct_lit(p: &parse::cur::P) -> bool {
+    let mut k = 1usize;
+    while parse::cur::peek(p, k).kind == parse::tok::Kind::Nl {
+        k = k.wrapping_add(1usize)
+    }
+    let a = parse::cur::peek(p, k);
+    let b = parse::cur::peek(p, k.wrapping_add(1usize));
+    a.kind == parse::tok::Kind::Ident && b.kind == parse::tok::Kind::Op && b.code == 58u32
+}
+
+#[stack(4096)]
+fn match_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let scrut = expr(p, true)?;
+    parse::cur::expect_ch(p, b'{')?;
+    parse::cur::skip_nl(p);
+    let mut arms = std::vec::Vec::new();
+    while !parse::cur::is_ch(p, b'}') {
+        let arm_at = p.pos;
+        let pat = parse::pat::pattern(p)?;
+        parse::cur::expect_op(p, parse::tok::OP_FATARROW)?;
+        let body = expr(p, false)?;
+        arms.push(parse::ast::add2(&mut p.ast, parse::ast::Kind::Arm, arm_at, pat, body)?)?;
+        parse::cur::expect_nl(p)?
+    }
+    parse::cur::expect_ch(p, b'}')?;
+    let l = parse::ast::list(&mut p.ast, &arms, at)?;
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Match, at, scrut, l)
+}
+
+#[stack(4096)]
+fn or_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let mut l = and_expr(p, ns)?;
+    while parse::cur::is_op(p, parse::tok::OP_OROR) {
+        let op = parse::cur::tok(p);
+        parse::cur::advance(p);
+        let r = and_expr(p, ns)?;
+        l = bin(p, op, l, r)?
+    }
+    Ok(l)
+}
+
+// `(` で始まる式: ユニット・括弧・タプル。
+#[stack(4096)]
+fn paren(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    if parse::cur::accept_ch(p, b')') {
+        return parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 8usize, at)
+    }
+    let first = expr(p, false)?;
+    if parse::cur::accept_ch(p, b')') {
+        return Ok(first)
+    }
+    let mut items = std::vec::Vec::new();
+    items.push(first)?;
+    while parse::cur::accept_ch(p, b',') {
+        if parse::cur::is_ch(p, b')') {
+            break
+        }
+        items.push(expr(p, false)?)?
+    }
+    parse::cur::expect_ch(p, b')')?;
+    let l = parse::ast::list(&mut p.ast, &items, at)?;
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::TupleE, at, l)
+}
+
+// 名前で始まる式: パス、`::<型引数>`、構造体リテラル。
+#[stack(4096)]
+fn path(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let start = parse::cur::start_byte(p);
+    parse::cur::advance(p);
+    while parse::cur::dot_continues(p) {
+        parse::cur::advance(p);
+        parse::cur::advance(p)
+    }
+    let stop = parse::cur::prev_stop(p);
+    let mut targs = 0usize;
+    if parse::cur::accept_op(p, parse::tok::OP_COLONCOLON) {
+        targs = parse::ty::targs(p)?
+    }
+    if !ns && parse::cur::is_ch(p, b'{') && looks_struct_lit(p) {
+        return struct_lit(p, at, start, stop)
+    }
+    parse::ast::add3(&mut p.ast, parse::ast::Kind::Path, at, start, stop, targs)
+}
+
+// 後置: `.名前` `.名前(..)` `(..)` `[..]` `?`。
+#[stack(4096)]
+fn postfix(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let mut e = primary(p, ns)?;
+    loop {
+        let t = parse::cur::tok(p);
+        if t.kind != parse::tok::Kind::Op {
+            break
+        }
+        let at = parse::ast::get(&p.ast, e).tok;
+        if t.code == 46u32 {
+            parse::cur::advance(p);
+            let name = parse::cur::name_tok(p)?;
+            let mut targs = 0usize;
+            if parse::cur::accept_op(p, parse::tok::OP_COLONCOLON) {
+                targs = parse::ty::targs(p)?
+            }
+            if parse::cur::is_ch(p, b'(') {
+                let args = call_args(p)?;
+                e = parse::ast::add4(&mut p.ast, parse::ast::Kind::MCall, at, e, name, targs, args)?
+            } else {
+                e = parse::ast::add2(&mut p.ast, parse::ast::Kind::Dot, at, e, name)?
+            }
+        } else if t.code == 40u32 {
+            let args = call_args(p)?;
+            e = parse::ast::add2(&mut p.ast, parse::ast::Kind::Call, at, e, args)?
+        } else if t.code == 91u32 {
+            parse::cur::advance(p);
+            let idx = expr(p, false)?;
+            parse::cur::expect_ch(p, b']')?;
+            e = parse::ast::add2(&mut p.ast, parse::ast::Kind::Index, at, e, idx)?
+        } else if t.code == 63u32 {
+            parse::cur::advance(p);
+            e = parse::ast::add1(&mut p.ast, parse::ast::Kind::Try, at, e)?
+        } else {
+            break
+        }
+    }
+    Ok(e)
+}
+
+#[stack(4096)]
+fn primary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let t = parse::cur::tok(p);
+    if parse::pat::is_lit_kind(t.kind) {
+        return parse::pat::lit_node(p)
+    }
+    if t.kind == parse::tok::Kind::Kw {
+        return primary_kw(p, t.code)
+    }
+    if t.kind == parse::tok::Kind::Op {
+        if t.code == 40u32 {
+            return paren(p)
+        }
+        if t.code == 91u32 {
+            return array(p)
+        }
+        if t.code == 123u32 {
+            return block(p)
+        }
+    }
+    if parse::tok::is_plain_name(t) {
+        return path(p, ns)
+    }
+    Err(parse::cur::fail(p, parse::err::E_EXPECT_EXPR, 0u32))
+}
+
+// 予約語で始まる式: true / false / self / if / match / loop / while / for / unsafe / with / fn。
+#[stack(4096)]
+fn primary_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    if parse::tok::is_bool_kw(code) {
+        return parse::pat::bool_node(p)
+    }
+    if code == parse::tok::KW_SELF {
+        let t = parse::cur::tok(p);
+        parse::cur::advance(p);
+        return parse::ast::add2(&mut p.ast, parse::ast::Kind::Path, at, t.start, t.stop)
+    }
+    if code == parse::tok::KW_IF {
+        return if_expr(p)
+    }
+    if code == parse::tok::KW_MATCH {
+        return match_expr(p)
+    }
+    if code == parse::tok::KW_FN {
+        return closure(p)
+    }
+    if code == parse::tok::KW_WITH {
+        return with_expr(p)
+    }
+    parse::cur::advance(p);
+    if code == parse::tok::KW_LOOP {
+        let b = block(p)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::Loop, at, b)
+    }
+    if code == parse::tok::KW_WHILE {
+        let cond = expr(p, true)?;
+        let b = block(p)?;
+        return parse::ast::add2(&mut p.ast, parse::ast::Kind::While, at, cond, b)
+    }
+    if code == parse::tok::KW_FOR {
+        let pat = parse::pat::pattern(p)?;
+        parse::cur::expect_kw(p, parse::tok::KW_IN)?;
+        let it = expr(p, true)?;
+        let b = block(p)?;
+        return parse::ast::add3(&mut p.ast, parse::ast::Kind::For, at, pat, it, b)
+    }
+    if code == parse::tok::KW_UNSAFE {
+        let name = p.pos;
+        if parse::cur::kind(p) != parse::tok::Kind::Str {
+            return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
+        }
+        parse::cur::advance(p);
+        let why = p.pos;
+        if parse::cur::kind(p) != parse::tok::Kind::Str {
+            return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
+        }
+        parse::cur::advance(p);
+        let b = block(p)?;
+        return parse::ast::add3(&mut p.ast, parse::ast::Kind::Unsafe, at, name, why, b)
+    }
+    p.pos = at;
+    Err(parse::cur::fail(p, parse::err::E_EXPECT_EXPR, 0u32))
+}
+
+// 文: let / 代入 / 式文。
+#[stack(4096)]
+pub fn stmt(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    if parse::cur::accept_kw(p, parse::tok::KW_LET) {
+        let mut m = 0usize;
+        if parse::cur::accept_kw(p, parse::tok::KW_MUT) {
+            m = 1usize
+        }
+        let pat = parse::pat::pattern(p)?;
+        let mut t = 0usize;
+        if parse::cur::accept_ch(p, b':') {
+            t = parse::ty::ty(p)?
+        }
+        parse::cur::expect_ch(p, b'=')?;
+        let init = expr(p, false)?;
+        return parse::ast::add4(&mut p.ast, parse::ast::Kind::Let, at, pat, m, t, init)
+    }
+    let e = expr(p, false)?;
+    if parse::cur::accept_ch(p, b'=') {
+        let r = expr(p, false)?;
+        return parse::ast::add2(&mut p.ast, parse::ast::Kind::Assign, at, e, r)
+    }
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::ExprStmt, at, e)
+}
+
+#[stack(4096)]
+fn struct_lit(p: &mut parse::cur::P, at: usize, start: usize, stop: usize) -> Result<usize, parse::err::Error> {
+    parse::cur::advance(p);
+    parse::cur::skip_nl(p);
+    let mut items = std::vec::Vec::new();
+    loop {
+        let name = parse::cur::name_tok(p)?;
+        parse::cur::expect_ch(p, b':')?;
+        let e = expr(p, false)?;
+        items.push(parse::ast::add2(&mut p.ast, parse::ast::Kind::FieldInit, name, name, e)?)?;
+        let sep = parse::cur::accept_ch(p, b',');
+        let nl = parse::cur::kind(p) == parse::tok::Kind::Nl;
+        parse::cur::skip_nl(p);
+        if parse::cur::is_ch(p, b'}') || !(sep || nl) {
+            break
+        }
+    }
+    parse::cur::skip_nl(p);
+    parse::cur::expect_ch(p, b'}')?;
+    let l = parse::ast::list(&mut p.ast, &items, at)?;
+    parse::ast::add3(&mut p.ast, parse::ast::Kind::StructLit, at, start, stop, l)
+}
+
+#[stack(4096)]
+fn unary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let t = parse::cur::tok(p);
+    if t.kind == parse::tok::Kind::Op {
+        if is_unary_op(t.code) {
+            parse::cur::advance(p);
+            let e = unary(p, ns)?;
+            return parse::ast::add2(&mut p.ast, parse::ast::Kind::Unary, at, usize.from_u32(t.code), e)
+        }
+        if t.code == 38u32 {
+            parse::cur::advance(p);
+            let mut op = 38usize;
+            if parse::cur::accept_kw(p, parse::tok::KW_MUT) {
+                op = OP_REF_MUT
+            }
+            let e = unary(p, ns)?;
+            return parse::ast::add2(&mut p.ast, parse::ast::Kind::Unary, at, op, e)
+        }
+    }
+    postfix(p, ns)
+}
+
+// `with [mut] 名前 = 初期化 close 後始末 { .. }`。With: a = 名前トークン, b = mut, c = 初期化,
+// d = 後始末, e = 本体。
+#[stack(4096)]
+fn with_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    let mut m = 0usize;
+    if parse::cur::accept_kw(p, parse::tok::KW_MUT) {
+        m = 1usize
+    }
+    let name = p.pos;
+    if parse::cur::kind(p) != parse::tok::Kind::Ident {
+        return Err(parse::cur::fail(p, parse::err::E_EXPECT_NAME, 0u32))
+    }
+    parse::cur::advance(p);
+    parse::cur::expect_ch(p, b'=')?;
+    let init = expr(p, false)?;
+    parse::cur::expect_kw(p, parse::tok::CX_CLOSE)?;
+    let cleanup = expr(p, true)?;
+    let body = block(p)?;
+    parse::ast::add6(&mut p.ast, parse::ast::Kind::With, at, name, m, init, cleanup, body, 0usize)
+}

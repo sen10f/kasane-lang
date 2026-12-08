@@ -1,0 +1,149 @@
+use alloc::string;
+
+// 1 行のフィールド列。
+pub struct Row {
+    pub fields: std::vec::Vec<std::string::String>,
+}
+
+// 読み込んだ 1 つの表。ヘッダー (先頭行) と残りの行、出力に使う区切り文字を持つ。
+pub struct Table {
+    pub header: std::vec::Vec<std::string::String>,
+    pub rows: std::vec::Vec<Row>,
+    pub delim: char,
+}
+
+impl Table {
+    // 1 セルを参照で得る (範囲外は None)。
+    pub fn cell(&self, row: usize, col: usize) -> Option<&str> {
+        let all = self.rows.as_slice();
+        match all.get(row) {
+            Some(r) => {
+                let fs = r.fields.as_slice();
+                match fs.get(col) {
+                    Some(s) => Some(s.as_str()),
+                    None => None,
+                }
+            },
+            None => None,
+        }
+    }
+
+    // 列指定 ("3" は 1 基準の番号、それ以外はヘッダー名) を 0 基準の列番号にする。
+    pub fn col_index(&self, spec: &str) -> Option<usize> {
+        match parse_index(spec) {
+            Some(n) => {
+                if n == 0usize {
+                    return None
+                }
+                let idx = n.wrapping_sub(1usize);
+                if idx < self.header.len() {
+                    return Some(idx)
+                }
+                None
+            },
+            None => name_index(self, spec),
+        }
+    }
+
+    // ヘッダーの 1 項目を参照で得る (範囲外は None)。
+    pub fn header_name(&self, col: usize) -> Option<&str> {
+        let h = self.header.as_slice();
+        match h.get(col) {
+            Some(s) => Some(s.as_str()),
+            None => None,
+        }
+    }
+
+    // 表の行数 (ヘッダーを除く)。
+    pub fn height(&self) -> usize {
+        self.rows.len()
+    }
+
+    // 表の列数 (ヘッダーの項目数)。
+    pub fn width(&self) -> usize {
+        self.header.len()
+    }
+}
+
+// ヘッダー名で列を探す (0 基準)。
+fn name_index(self: &Table, spec: &str) -> Option<usize> {
+    let h = self.header.as_slice();
+    let n = h.len();
+    for i in core::iter::range(0usize, n) {
+        match h.get(i) {
+            Some(name) => if name.as_str() == spec {
+                return Some(i)
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    None
+}
+
+// 数字だけの列指定を 1 基準の番号として読む (数字以外を含む、または空なら None)。
+fn parse_index(spec: &str) -> Option<usize> {
+    if spec.is_empty() {
+        return None
+    }
+    let mut value = 0usize;
+    for c in spec.chars() {
+        if c < '0' || c > '9' {
+            return None
+        }
+        let d = usize.from_u32(c.to_u32().wrapping_sub('0'.to_u32()));
+        match value.checked_mul(10usize) {
+            Some(m) => match m.checked_add(d) {
+                Some(v) => {
+                    value = v
+                },
+                None => return None,
+            },
+            None => return None,
+        }
+    }
+    Some(value)
+}
+
+#[test(crate::csvtool::table::Table::cell)]
+fn cell_and_bounds() {
+        let mut header = std::vec::Vec::new();
+        core::mem::drop(header.push(string::String::from_str(std::alloc::SYSTEM, "a")?));
+        let mut row = std::vec::Vec::new();
+        core::mem::drop(row.push(string::String::from_str(std::alloc::SYSTEM, "x")?));
+        core::mem::drop(row.push(string::String::from_str(std::alloc::SYSTEM, "y")?));
+        let mut rows = std::vec::Vec::new();
+        core::mem::drop(rows.push(Row {
+            fields: row,
+        })?);
+        let t = Table {
+            header: header,
+            rows: rows,
+            delim: ',',
+        };
+        core::check::eq(t.cell(0usize, 1usize), Some("y"));
+        core::check::eq(t.cell(0usize, 2usize), None);
+        core::check::eq(t.cell(1usize, 0usize), None);
+        core::check::eq(t.header_name(0usize), Some("a"));
+        core::check::eq(t.header_name(1usize), None)
+}
+
+#[test(crate::csvtool::table::Table::col_index)]
+fn name_and_number() {
+        let mut header = std::vec::Vec::new();
+        core::mem::drop(header.push(string::String::from_str(std::alloc::SYSTEM, "name")?));
+        core::mem::drop(header.push(string::String::from_str(std::alloc::SYSTEM, "amount")?));
+        let rows = std::vec::Vec::new();
+        let t = Table {
+            header: header,
+            rows: rows,
+            delim: ',',
+        };
+        core::check::eq(t.col_index("amount"), Some(1usize));
+        core::check::eq(t.col_index("2"), Some(1usize));
+        core::check::eq(t.col_index("0"), None);
+        core::check::eq(t.col_index("nope"), None);
+        core::check::eq(t.col_index("9"), None);
+        core::check::eq(t.col_index(""), None);
+        core::check::eq(t.width(), 2usize);
+        core::check::eq(t.height(), 0usize)
+}

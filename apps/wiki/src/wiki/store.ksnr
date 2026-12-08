@@ -1,0 +1,449 @@
+use crate::wiki::error;
+
+pub struct PageStore {
+    data_dir: std::string::String,
+    pages_dir: std::string::String,
+}
+
+impl PageStore {
+    pub fn current_path(&self, name: &str) -> std::string::String {
+        let mut p = self.page_dir(name);
+        core::mem::drop(p.push_str("/current"));
+        p
+    }
+
+    pub fn list_pages(&mut self) -> Result<std::vec::Vec<std::string::String>, wiki::error::Error> {
+        let mut out = std::vec::Vec::new();
+        if !std::fs::exists(self.pages_dir.as_str()) {
+            return Ok(out)
+        }
+        let entries = std::fs::read_dir(self.pages_dir.as_str())?;
+        let mut i = 0usize;
+        let n = entries.len();
+        while i < n {
+            match entries.as_slice().get(i) {
+                Some(e) => if e.kind == std::fs::FileKind::Dir {
+                    let mut cloned = std::string::String::new();
+                    core::mem::drop(cloned.push_str(e.name.as_str()));
+                    core::mem::drop(out.push(cloned)?)
+                },
+                None => core::mem::drop(0u8),
+            }
+            i = i.saturating_add(1usize)
+        }
+        // core.slice.sort はネイティブバックエンドで segfault するため未使用。
+        Ok(out)
+    }
+
+    pub fn load_latest(&mut self, name: &str) -> Option<std::string::String> {
+        if !PageStore::sanitize_name(name) {
+            return None
+        }
+        let current = self.current_path(name);
+        if !std::fs::exists(current.as_str()) {
+            let versions = match self.page_versions(name) {
+                Ok(v) => v,
+                Err(_) => return None,
+            };
+            let mut max = 0u64;
+            let mut i = 0usize;
+            let n = versions.len();
+            while i < n {
+                match versions.as_slice().get(i) {
+                    Some(v) => if *v > max {
+                        max = *v
+                    },
+                    None => core::mem::drop(0u8),
+                }
+                i = i.saturating_add(1usize)
+            }
+            if max == 0u64 {
+                return None
+            }
+            return self.load_version(name, usize.from_u64(max))
+        }
+        let ver_text = match PageStore::read_text_file(current.as_str()) {
+            Ok(t) => t,
+            Err(_) => return None,
+        };
+        let version = match usize.parse(ver_text.as_str()) {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+        self.load_version(name, version)
+    }
+
+    pub fn load_version(&mut self, name: &str, version: usize) -> Option<std::string::String> {
+        if !PageStore::sanitize_name(name) {
+            return None
+        }
+        let path = self.page_path(name, u64.from_usize(version));
+        if !std::fs::exists(path.as_str()) {
+            return None
+        }
+        match PageStore::read_text_file(path.as_str()) {
+            Ok(t) => Some(t),
+            Err(_) => None,
+        }
+    }
+
+    pub fn new(data_dir: &str) -> Result<PageStore, wiki::error::Error> {
+        let saved = std::string::String::from_str(data_dir)?;
+        let mut pages = std::string::String::from_str(data_dir)?;
+        core::mem::drop(pages.push_str("/pages"));
+        std::fs::create_dir_all(pages.as_str())?;
+        Ok(PageStore {
+            data_dir: saved,
+            pages_dir: pages,
+        })
+    }
+
+    pub fn next_version(&mut self, name: &str) -> Result<u64, wiki::error::Error> {
+        let versions = self.page_versions(name)?;
+        let mut max = 0u64;
+        let mut i = 0usize;
+        let n = versions.len();
+        while i < n {
+            match versions.as_slice().get(i) {
+                Some(v) => if *v > max {
+                    max = *v
+                },
+                None => core::mem::drop(0u8),
+            }
+            i = i.saturating_add(1usize)
+        }
+        Ok(max.saturating_add(1u64))
+    }
+
+    pub fn page_dir(&self, name: &str) -> std::string::String {
+        let mut p = std::string::String::new();
+        core::mem::drop(p.push_str(self.pages_dir.as_str()));
+        core::mem::drop(p.push_str("/"));
+        core::mem::drop(p.push_str(name));
+        p
+    }
+
+    pub fn page_exists(&self, name: &str) -> bool {
+        if !PageStore::sanitize_name(name) {
+            return false
+        }
+        std::fs::exists(self.current_path(name).as_str())
+    }
+
+    pub fn page_path(&self, name: &str, version: u64) -> std::string::String {
+        let mut p = self.page_dir(name);
+        core::mem::drop(p.push_str("/"));
+        let mut v = std::string::String::new();
+        core::mem::drop(v.push_u64(version));
+        core::mem::drop(p.push_str(v.as_str()));
+        core::mem::drop(p.push_str(".md"));
+        p
+    }
+
+    pub fn page_versions(&mut self, name: &str) -> Result<std::vec::Vec<u64>, wiki::error::Error> {
+        let mut out = std::vec::Vec::new();
+        let dir = self.page_dir(name);
+        if !std::fs::exists(dir.as_str()) {
+            return Ok(out)
+        }
+        let entries = std::fs::read_dir(dir.as_str())?;
+        let mut i = 0usize;
+        let n = entries.len();
+        while i < n {
+            match entries.as_slice().get(i) {
+                Some(e) => if e.kind == std::fs::FileKind::File {
+                    let fname = e.name.as_str();
+                    if fname.len() > 3usize && fname.ends_with(".md") {
+                        let cut = fname.len().wrapping_sub(3usize);
+                        let splitted = fname.split_at(cut);
+                        let head = match splitted {
+                            Some((h, _)) => h,
+                            None => "",
+                        };
+                        let num_text = std::string::String::from_str(head)?;
+                        match u64.parse(num_text.as_str()) {
+                            Ok(v) => core::mem::drop(out.push(v)?),
+                            Err(_) => core::mem::drop(0u8),
+                        }
+                    }
+                },
+                None => core::mem::drop(0u8),
+            }
+            i = i.saturating_add(1usize)
+        }
+        // core.slice.sort はネイティブバックエンドで segfault するため未使用。
+        Ok(out)
+    }
+
+    pub fn read_text_file(path: &str) -> Result<std::string::String, wiki::error::Error> {
+        let mut data = std::vec::Vec::new();
+        {
+            #[with(close = core::mem::drop(file.close()))]
+            let mut file = std::fs::open(path)?;
+            core::mem::drop(std::fs::read_to_end(&mut file, &mut data)?)
+        }
+        let mut text = std::string::String::new();
+        core::mem::drop(text.push_bytes(data.as_slice()));
+        Ok(text)
+    }
+
+    pub fn sanitize_name(name: &str) -> bool {
+        if name.is_empty() {
+            return false
+        }
+        if name == "." || name == ".." {
+            return false
+        }
+        for c in name.chars() {
+            if c == '/' || c == '\\' || c == '\0' {
+                return false
+            }
+            if c.to_u32() < 32u32 {
+                return false
+            }
+        }
+        true
+    }
+
+    pub fn save_version(&mut self, name: &str, content: &str, version: u64) -> Result<(), wiki::error::Error> {
+        if !PageStore::sanitize_name(name) {
+            return Err(error::Error::BadRequest)
+        }
+        std::fs::create_dir_all(self.page_dir(name).as_str())?;
+        let path = self.page_path(name, version);
+        PageStore::write_atomic_str(path.as_str(), content)?;
+        let current = self.current_path(name);
+        let mut ver_text = std::string::String::new();
+        core::mem::drop(ver_text.push_u64(version));
+        PageStore::write_atomic_str(current.as_str(), ver_text.as_str())?;
+        Ok(())
+    }
+
+    fn write_atomic_str(path: &str, text: &str) -> Result<(), wiki::error::Error> {
+        std::fs::write_atomic(path, text.as_bytes())?;
+        Ok(())
+    }
+}
+
+#[test(crate::wiki::store::PageStore::current_path)]
+fn format() {
+        let path = "/tmp/wiki-test-store-current";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let cur = page_store.current_path("Hello");
+        core::check::eq(cur.as_str(), "/tmp/wiki-test-store-current/pages/Hello/current")
+}
+
+#[test(crate::wiki::store::PageStore::list_pages)]
+fn empty_and_sorted() {
+        let path = "/tmp/wiki-test-store-list-empty";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let page_list = page_store.list_pages()?;
+        core::check::eq(page_list.len(), 0usize);
+        core::mem::drop(page_store.save_version("Beta", "b\n", 1u64)?);
+        core::mem::drop(page_store.save_version("Alpha", "a\n", 1u64)?);
+        let page_list2 = page_store.list_pages()?;
+        core::check::eq(page_list2.len(), 2usize);
+        match page_list2.as_slice().get(0usize) {
+            Some(a) => core::check::eq(a.as_str(), "Alpha"),
+            None => core::panic::panic("missing Alpha"),
+        }
+        match page_list2.as_slice().get(1usize) {
+            Some(b) => core::check::eq(b.as_str(), "Beta"),
+            None => core::panic::panic("missing Beta"),
+        }
+}
+
+#[test(crate::wiki::store::PageStore::load_latest)]
+fn nonexistent_page() {
+        let path = "/tmp/wiki-test-store-nonexistent-page";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let loaded = page_store.load_latest("NoSuch");
+        core::check::eq(matches!(loaded, None), true)
+}
+
+#[test(crate::wiki::store::PageStore::load_version)]
+fn nonexistent_version() {
+        let path = "/tmp/wiki-test-store-nonexistent-ver";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        core::mem::drop(page_store.save_version("P", "v1\n", 1u64)?);
+        let v99 = page_store.load_version("P", 99usize);
+        core::check::eq(matches!(v99, None), true)
+}
+
+#[test(crate::wiki::store::PageStore::new)]
+fn creates_pages_dir() {
+        let path = "/tmp/wiki-test-store-new-dir";
+        core::mem::drop(wiki::remove_dir_all(path));
+        match PageStore::new(path) {
+            Ok(_s) => {
+                let mut pages_path = std::string::String::from_str(path)?;
+                core::mem::drop(pages_path.push_str("/pages"));
+                core::check::eq(std::fs::exists(pages_path.as_str()), true)
+            },
+            Err(_) => core::panic::panic("new failed"),
+        }
+}
+
+#[test(crate::wiki::store::PageStore::next_version)]
+fn after_versions() {
+        let path = "/tmp/wiki-test-store-next-after";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        core::mem::drop(page_store.save_version("P", "v1\n", 1u64)?);
+        core::mem::drop(page_store.save_version("P", "v3\n", 3u64)?);
+        let next = page_store.next_version("P")?;
+        core::check::eq(next, 4u64)
+}
+
+#[test(crate::wiki::store::PageStore::next_version)]
+fn empty() {
+        let path = "/tmp/wiki-test-store-next-empty";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let next = page_store.next_version("NewPage")?;
+        core::check::eq(next, 1u64)
+}
+
+#[test(crate::wiki::store::PageStore::page_exists)]
+fn cases() {
+        let path = "/tmp/wiki-test-store-exists";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        core::check::eq(page_store.page_exists("A"), false);
+        core::mem::drop(page_store.save_version("A", "a\n", 1u64)?);
+        core::check::eq(page_store.page_exists("A"), true)
+}
+
+#[test(crate::wiki::store::PageStore::page_path)]
+fn format() {
+        let path = "/tmp/wiki-test-store-pagepath";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let pp = page_store.page_path("Hello", 5u64);
+        core::check::eq(pp.as_str(), "/tmp/wiki-test-store-pagepath/pages/Hello/5.md")
+}
+
+#[test(crate::wiki::store::PageStore::page_versions)]
+fn empty() {
+        let path = "/tmp/wiki-test-store-versions-empty";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let versions = page_store.page_versions("NoPage")?;
+        core::check::eq(versions.len(), 0usize)
+}
+
+#[test(crate::wiki::store::PageStore::sanitize_name)]
+fn cases() {
+        core::check::eq(PageStore::sanitize_name("Hello"), true);
+        core::check::eq(PageStore::sanitize_name("Hello_World"), true);
+        core::check::eq(PageStore::sanitize_name("hello-world"), true);
+        core::check::eq(PageStore::sanitize_name(""), false);
+        core::check::eq(PageStore::sanitize_name("."), false);
+        core::check::eq(PageStore::sanitize_name(".."), false);
+        core::check::eq(PageStore::sanitize_name("a/b"), false);
+        core::check::eq(PageStore::sanitize_name("a\\b"), false)
+}
+
+#[test(crate::wiki::store::PageStore::sanitize_name)]
+fn unicode_and_control() {
+        core::check::eq(PageStore::sanitize_name("Hello_World"), true);
+        core::check::eq(PageStore::sanitize_name("hello-world"), true);
+        core::check::eq(PageStore::sanitize_name("a.b"), true);
+        core::check::eq(PageStore::sanitize_name("a b"), true);
+        core::check::eq(PageStore::sanitize_name(""), false);
+        core::check::eq(PageStore::sanitize_name("."), false);
+        core::check::eq(PageStore::sanitize_name(".."), false);
+        core::check::eq(PageStore::sanitize_name("a/b"), false);
+        core::check::eq(PageStore::sanitize_name("a\\b"), false);
+        // 制御文字は拒否
+        let mut ctrl = std::string::String::new();
+        core::mem::drop(ctrl.push('a')?);
+        match char.try_from_u32(0u32) {
+            Some(nul) => core::mem::drop(ctrl.push(nul)?),
+            None => core::mem::drop(0u8),
+        }
+        core::mem::drop(ctrl.push('b')?);
+        core::check::eq(PageStore::sanitize_name(ctrl.as_str()), false)
+}
+
+#[test(crate::wiki::store::PageStore::save_version)]
+fn hello_persist_router() {
+        core::mem::drop(wiki::remove_dir_all("/tmp/wiki-test-router"));
+        let mut ps = PageStore::new("/tmp/wiki-test-router")?;
+        core::mem::drop(ps.save_version("Hello", "Hello world\n", 1u64)?);
+        let ex = ps.page_exists("Hello");
+        core::check::eq(ex, true);
+        let loaded = ps.load_latest("Hello");
+        match loaded {
+            Some(c) => core::check::eq(c.as_str(), "Hello world\n"),
+            None => core::panic::panic("load_latest returned None"),
+        }
+}
+
+#[test(crate::wiki::store::PageStore::save_version)]
+fn round_trip() {
+        let path = "/tmp/wiki-test-store-round-trip";
+        core::mem::drop(wiki::remove_dir_all(path));
+        let mut page_store = match PageStore::new(path) {
+            Ok(s) => s,
+            Err(_) => core::panic::panic("new failed"),
+        };
+        let content_v1 = "# Title\n\nbody text\n";
+        core::mem::drop(page_store.save_version("Hello", content_v1, 1u64)?);
+        core::check::eq(page_store.page_exists("Hello"), true);
+        let loaded = page_store.load_latest("Hello");
+        match loaded {
+            Some(c) => core::check::eq(c.as_str(), "# Title\n\nbody text\n"),
+            None => core::panic::panic("load_latest returned None"),
+        }
+        let v1 = page_store.load_version("Hello", 1usize);
+        match v1 {
+            Some(c) => core::check::eq(c.as_str(), "# Title\n\nbody text\n"),
+            None => core::panic::panic("load_version returned None"),
+        }
+        let content_v2 = "# Title v2\n\nbody v2\n";
+        core::mem::drop(page_store.save_version("Hello", content_v2, 2u64)?);
+        let versions = page_store.page_versions("Hello")?;
+        core::check::eq(versions.len(), 2usize);
+        match versions.as_slice().get(0usize) {
+            Some(v) => core::check::eq(*v, 1u64),
+            None => core::panic::panic("missing v1"),
+        }
+        match versions.as_slice().get(1usize) {
+            Some(v) => core::check::eq(*v, 2u64),
+            None => core::panic::panic("missing v2"),
+        }
+        let next = page_store.next_version("Hello")?;
+        core::check::eq(next, 3u64)
+}

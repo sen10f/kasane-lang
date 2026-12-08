@@ -1,0 +1,41 @@
+pub trait Hash: core::cmp::Eq {
+    fn hash<H: Hasher>(self: &Self, state: &mut H);
+}
+
+pub trait Hasher {
+    fn finish(self: &Self) -> u64;
+    fn write_bytes(self: &mut Self, bytes: &[u8]);
+}
+
+impl Hasher for Fnv64 {
+    fn finish(&self) -> u64 {
+        self.state
+    }
+
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if let Some(b) = bytes.get(i) {
+                self.state = (self.state ^ u64.from_u8(*b)).wrapping_mul(1_099_511_628_211u64)
+            }
+            i = i.wrapping_add(1usize)
+        }
+    }
+}
+
+impl Fnv64 {
+    pub const fn new() -> Fnv64 {
+        Fnv64 {
+            state: 14_695_981_039_346_656_037u64,
+        }
+    }
+}
+
+fn fnv_int(state: &mut Fnv64, x: u64, width: usize) {
+    let mut v = x;
+    for _ in core::iter::range(0usize, width) {
+        let byte = v & 255u64;
+        state.state = (state.state ^ byte).wrapping_mul(1_099_511_628_211u64);
+        v = v.wrapping_shr(8u32)
+    }
+}

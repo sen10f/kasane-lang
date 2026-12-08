@@ -1,0 +1,264 @@
+// ui.platform: std.display (窓・事象・IME・クリップボード) の上にある Kasane 層。
+// 線型の窓ハンドル Window、std.display の事象を ui.event.Event へ変換する純粋関数、
+// クリップボード・カーソル・IME テキスト入力のラッパを持つ。
+pub const EV_IME_COMMIT: i32 = 12i32;
+
+// IME の変換が確定した事象。
+pub const EV_IME_COMPOSITION: i32 = 11i32;
+
+// IME の変換が終わった事象。
+pub const EV_IME_END: i32 = 13i32;
+
+// IME の変換が始まった事象。
+pub const EV_IME_START: i32 = 10i32;
+
+// キーを押した事象。
+pub const EV_KEY_DOWN: i32 = 2i32;
+
+// キーを離した事象。
+pub const EV_KEY_UP: i32 = 3i32;
+
+// ポインターボタンを押した事象。
+pub const EV_POINTER_DOWN: i32 = 4i32;
+
+// ポインタが動いた事象。
+pub const EV_POINTER_MOVE: i32 = 6i32;
+
+// ポインターボタンを離した事象。
+pub const EV_POINTER_UP: i32 = 5i32;
+
+// 窓を閉じる事象。
+pub const EV_QUIT: i32 = 1i32;
+
+// 窓の大きさが変わった事象。
+pub const EV_RESIZE: i32 = 8i32;
+
+// テキストが入力された事象。
+pub const EV_TEXT_INPUT: i32 = 9i32;
+
+// ホイールを回した事象。
+pub const EV_WHEEL: i32 = 7i32;
+
+// SDL_Keymod の Alt ビット（std.display.Event.mods に入る）。
+pub const KMOD_ALT: i32 = 768i32;
+
+// SDL_Keymod の Ctrl ビット（std.display.Event.mods に入る）。
+pub const KMOD_CTRL: i32 = 192i32;
+
+// SDL_Keymod の Shift ビット（std.display.Event.mods に入る）。
+pub const KMOD_SHIFT: i32 = 3i32;
+
+// 窓の生ハンドル。close で 1 度だけ解放する。
+#[linear]
+pub struct Window {
+    inner: Option<std::display::Window>,
+}
+
+pub fn blank_event() -> std::display::Event {
+    std::display::Event {
+        event_type: 0i32,
+        key: 0i32,
+        mods: 0i32,
+        x: 0.0f32,
+        y: 0.0f32,
+        wheel_x: 0.0f32,
+        wheel_y: 0.0f32,
+        w: 0i32,
+        h: 0i32,
+        cursor: 0i32,
+        text_off: 0u32,
+        text_len: 0u32,
+    }
+}
+
+// クリップボードのテキストを取る（UTF-8）。見つからなければ空の Vec。
+pub fn clipboard_get(win: &Window) -> std::vec::Vec<u8> {
+    let mut buf = [0u8; 4096];
+    let n = match win.inner.as_ref() {
+        Some(w) => std::display::clipboard_get(w, &mut buf),
+        None => 0usize,
+    };
+    let mut out = std::vec::Vec::new();
+    for i in core::iter::range(0usize, n) {
+        match out.push(buf[i]) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+    }
+    out
+}
+
+// クリップボードにテキストを設定する（UTF-8。長さつきで渡す）。
+pub fn clipboard_set(win: &Window, text: &[u8]) -> bool {
+    match win.inner.as_ref() {
+        Some(w) => std::display::clipboard_set(w, text),
+        None => false,
+    }
+}
+
+// カーソルの形状を設定する。shape は SDL_SystemCursor の値（0 = デフォルト, 1 = テキスト/IME ビーム, …）。
+pub fn cursor_set(win: &Window, shape: i32) -> bool {
+    match win.inner.as_ref() {
+        Some(w) => w.cursor_set(shape),
+        None => false,
+    }
+}
+
+// 修飾キー（Shift/Ctrl/Alt）を読み出す。純粋関数なので表示を必要としない。
+pub fn modifiers_from(mods: i32) -> ui::event::Modifiers {
+    let s = mods & KMOD_SHIFT != 0i32;
+    let c = mods & KMOD_CTRL != 0i32;
+    let a = mods & KMOD_ALT != 0i32;
+    ui::event::Modifiers {
+        shift: s,
+        ctrl: c,
+        alt: a,
+    }
+}
+
+// 窓から滞っている事象を全部取り出し、ui.event.Event のリストに変換する。
+pub fn poll_events(win: &Window) -> std::vec::Vec<ui::event::Event> {
+    let mut events = std::vec::Vec::new();
+    let w = match win.inner.as_ref() {
+        Some(w) => w,
+        None => return events,
+    };
+    let mut evs = [blank_event(); 85];
+    let mut text_pool = [0u8; 4096];
+    let n = std::display::poll_events(w, &mut evs, &mut text_pool);
+    for i in core::iter::range(0usize, n) {
+        let ev = evs[i];
+        if let Some(e) = translate_event(&ev, &text_pool) {
+            match events.push(e) {
+                Ok(_) => (),
+                Err(_) => (),
+            }
+        }
+    }
+    events
+}
+
+// IME の変換領域を指定して変換を開始する（論理 px）。
+pub fn text_input_start(win: &Window, x: i32, y: i32, w: i32, h: i32) {
+    if let Some(dw) = win.inner.as_ref() {
+        dw.text_input_start(x, y, w, h)
+    }
+}
+
+// IME の変換をやめる。
+pub fn text_input_stop(win: &Window) {
+    if let Some(w) = win.inner.as_ref() {
+        w.text_input_stop()
+    }
+}
+
+// text_pool の [off, off+len) バイトを Vec<u8> に写す。純粋関数。
+pub fn text_of(pool: &[u8], off: u32, len: u32) -> std::vec::Vec<u8> {
+    let mut out = std::vec::Vec::new();
+    let mut i = usize.from_u32(off);
+    let upto = i.wrapping_add(usize.from_u32(len));
+    while i < upto {
+        let b = match pool.get(i) {
+            Some(b) => *b,
+            None => break,
+        };
+        match out.push(b) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+        i = i.wrapping_add(1usize)
+    }
+    out
+}
+
+// std.display.Event（＋ text_pool）を ui.event.Event に変換する。事象がないときは None。
+pub fn translate_event(ev: &std::display::Event, pool: &[u8]) -> Option<ui::event::Event> {
+    match ev.event_type {
+        EV_QUIT => Some(ui::event::Event::Quit),
+        EV_KEY_DOWN => {
+            let key = match u32.try_from_i32(ev.key) {
+                Ok(k) => k,
+                Err(_) => 0u32,
+            };
+            Some(ui::event::Event::KeyDown(key, modifiers_from(ev.mods)))
+        },
+        EV_KEY_UP => {
+            let key = match u32.try_from_i32(ev.key) {
+                Ok(k) => k,
+                Err(_) => 0u32,
+            };
+            Some(ui::event::Event::KeyUp(key, modifiers_from(ev.mods)))
+        },
+        EV_POINTER_DOWN => {
+            let button = match u8.try_from_i32(ev.key) {
+                Ok(b) => b,
+                Err(_) => 0u8,
+            };
+            Some(ui::event::Event::PointerDown(ev.x, ev.y, button))
+        },
+        EV_POINTER_UP => {
+            let button = match u8.try_from_i32(ev.key) {
+                Ok(b) => b,
+                Err(_) => 0u8,
+            };
+            Some(ui::event::Event::PointerUp(ev.x, ev.y, button))
+        },
+        EV_POINTER_MOVE => Some(ui::event::Event::PointerMove(ev.x, ev.y)),
+        EV_WHEEL => Some(ui::event::Event::Wheel(ev.x, ev.y, ev.wheel_x, ev.wheel_y)),
+        EV_RESIZE => {
+            let w = f32.from_i32_nearest(ev.w);
+            let h = f32.from_i32_nearest(ev.h);
+            Some(ui::event::Event::Resize(w, h))
+        },
+        EV_TEXT_INPUT => {
+            let text = text_of(pool, ev.text_off, ev.text_len);
+            Some(ui::event::Event::TextInput(text))
+        },
+        EV_IME_START => Some(ui::event::Event::IMEStart),
+        EV_IME_COMPOSITION => {
+            let text = text_of(pool, ev.text_off, ev.text_len);
+            Some(ui::event::Event::IMEUpdate(text))
+        },
+        EV_IME_COMMIT => {
+            let text = text_of(pool, ev.text_off, ev.text_len);
+            Some(ui::event::Event::IMECommit(text))
+        },
+        _ => None,
+    }
+}
+
+// 窓を閉じる。線型ハンドルをここで 1 度だけ消費する。
+pub fn window_close(self: Window) {
+    let Window {
+        inner: inner,
+    } = self;
+    match inner {
+        Some(w) => w.close(),
+        None => (),
+    }
+}
+
+// 窓を開く。タイトル・大きさは論理 px。作れなかったときも Window は返す（中身は None）。
+pub fn window_create(title: &str, w: i32, h: i32) -> Window {
+    match std::display::Window::open(title, w, h) {
+        Ok(win) => Window {
+            inner: Some(win),
+        },
+        Err(_) => Window {
+            inner: None,
+        },
+    }
+}
+
+// 表示の縮尺（論理 px への換算に使う）。
+pub fn window_display_scale(win: &Window) -> f32 {
+    match win.inner.as_ref() {
+        Some(w) => w.display_scale(),
+        None => 1.0f32,
+    }
+}
+
+// 窓を作れなかった (中身が None) かどうかを調べる。
+pub fn window_is_null(win: &Window) -> bool {
+    !(matches!(win.inner, Some(_)))
+}

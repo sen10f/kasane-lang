@@ -1,0 +1,53 @@
+#[derive(ToJson, FromJson)]
+pub struct Note {
+    pub id: i64,
+    pub title: std::string::String,
+    pub body: std::string::String,
+    pub tags: std::vec::Vec<std::string::String>,
+    pub created_at: std::string::String,
+    pub updated_at: std::string::String,
+}
+
+impl Note {
+    pub fn new(id: i64, title: &str, body: &str, tags: std::vec::Vec<std::string::String>, created_at: &str) -> Result<Note, alloc::alloc::AllocError> {
+        let t = std::string::String::from_str(title)?;
+        let b = std::string::String::from_str(body)?;
+        let c = std::string::String::from_str(created_at)?;
+        let u = std::string::String::from_str(created_at)?;
+        Ok(Note {
+            id: id,
+            title: t,
+            body: b,
+            tags: tags,
+            created_at: c,
+            updated_at: u,
+        })
+    }
+
+    fn with_updated(&mut self, updated_at: &str) -> Result<(), alloc::alloc::AllocError> {
+        let c = std::string::String::from_str(updated_at)?;
+        self.updated_at = c;
+        Ok(())
+    }
+}
+
+#[test(crate::notes::note::Note::new)]
+fn new() {
+        let mut tags = std::vec::Vec::new();
+        core::mem::drop(tags.push(std::string::String::from_str("メモ")?));
+        let n = Note::new(1i64, "タイトル", "本文", tags, "2026-11-15T00:00:00Z")?;
+        core::check::eq(n.id, 1i64);
+        core::check::eq(n.title.as_str(), "タイトル");
+        core::check::eq(n.body.as_str(), "本文");
+        core::check::eq(n.tags.len(), 1usize);
+        core::check::eq(n.created_at.as_str(), "2026-11-15T00:00:00Z")
+}
+
+#[test(crate::notes::note::Note::with_updated)]
+fn with_updated() {
+        let tags = std::vec::Vec::new();
+        let mut n = Note::new(2i64, "タイトル", "本文", tags, "2026-11-15T00:00:00Z")?;
+        n.with_updated("2026-11-16T00:00:00Z")?;
+        core::check::eq(n.updated_at.as_str(), "2026-11-16T00:00:00Z");
+        core::check::eq(n.created_at.as_str(), "2026-11-15T00:00:00Z")
+}

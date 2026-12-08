@@ -1,0 +1,59 @@
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(parens_balanced("()[]{}"), true);
+    core::check::eq(parens_balanced("([{}])"), true);
+    core::check::eq(parens_balanced("(]"), false);
+    core::check::eq(parens_balanced("([)]"), false);
+    core::check::eq(parens_balanced("("), false);
+    core::check::eq(parens_balanced(""), true);
+    std::io::print_line("parens ok")?;
+    Ok(())
+}
+
+pub fn parens_balanced(text: &str) -> bool {
+    let mut stack = std::vec::Vec::new();
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    for i in core::iter::range(0usize, n) {
+        match bytes.get(i) {
+            Some(c) => if *c == 40u8 {
+                match stack.push(*c) {
+                    Ok(_) => (),
+                    Err(_) => (),
+                }
+            } else if *c == 91u8 {
+                match stack.push(*c) {
+                    Ok(_) => (),
+                    Err(_) => (),
+                }
+            } else if *c == 123u8 {
+                match stack.push(*c) {
+                    Ok(_) => (),
+                    Err(_) => (),
+                }
+            } else if *c == 41u8 {
+                match stack.pop() {
+                    Some(v) => if v != 40u8 {
+                        return false
+                    },
+                    None => return false,
+                }
+            } else if *c == 93u8 {
+                match stack.pop() {
+                    Some(v) => if v != 91u8 {
+                        return false
+                    },
+                    None => return false,
+                }
+            } else if *c == 125u8 {
+                match stack.pop() {
+                    Some(v) => if v != 123u8 {
+                        return false
+                    },
+                    None => return false,
+                }
+            },
+            None => break,
+        }
+    }
+    stack.is_empty()
+}

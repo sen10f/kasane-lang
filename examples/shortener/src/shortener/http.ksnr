@@ -1,0 +1,423 @@
+use crate::shortener::error;
+
+const MAX_BODY: usize = 4096usize;
+
+pub const MAX_HEAD: usize = 8192usize;
+
+pub struct Head {
+    pub content_length: usize,
+    pub method: Method,
+    pub path: std::string::String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Method {
+    Get,
+    Other,
+    Post,
+}
+
+pub struct Reply {
+    pub body: std::string::String,
+    pub location: std::string::String,
+    pub status: u16,
+}
+
+pub struct Request {
+    pub body: std::string::String,
+    pub method: Method,
+    pub path: std::string::String,
+}
+
+pub struct Response {
+    pub body: std::string::String,
+    pub location: std::string::String,
+    pub status: u16,
+}
+
+pub fn build_request(method: &str, path: &str, body: &str) -> Result<std::string::String, shortener::error::Error> {
+    let mut out = std::string::String::new();
+    out.push_str(method)?;
+    out.push_str(" ")?;
+    out.push_str(path)?;
+    out.push_str(" HTTP/1.1\r\nHost: localhost\r\nContent-Length: ")?;
+    out.push_u64(u64.from_usize(body.len()))?;
+    out.push_str("\r\nConnection: close\r\n\r\n")?;
+    out.push_str(body)?;
+    Ok(out)
+}
+
+pub fn find_head_end(buf: &[u8]) -> Option<usize> {
+    let len = buf.len();
+    for i in core::iter::range(0usize, len) {
+        let stop = i.saturating_add(4usize);
+        if stop <= len {
+            match buf.sub(i, stop) {
+                Some(window) => if window == b"\r\n\r\n" {
+                    return Some(stop)
+                },
+                None => return None,
+            }
+        }
+    }
+    None
+}
+
+pub fn header_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    for line in head.split("\r\n") {
+        match line.split_once(":") {
+            Some((key, value)) => if key.eq_ignore_ascii_case(name) {
+                return Some(value.trim())
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    None
+}
+
+fn headers_well_formed(lines: &str) -> bool {
+    for line in lines.split("\r\n") {
+        if !line.is_empty() {
+            match line.split_once(":") {
+                Some((key, _value)) => if key.is_empty() || key.contains(" ") || key.contains("\t") {
+                    return false
+                },
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
+pub fn json_response(status: u16, body: std::string::String) -> Response {
+    let location = std::string::String::new();
+    Response {
+        body: body,
+        location: location,
+        status: status,
+    }
+}
+
+fn method_of(text: &str) -> Option<Method> {
+    if text.is_empty() {
+        return None
+    }
+    for c in text.chars() {
+        if c < 'A' || c > 'Z' {
+            return None
+        }
+    }
+    if text == "GET" {
+        return Some(Method::Get)
+    }
+    if text == "POST" {
+        return Some(Method::Post)
+    }
+    Some(Method::Other)
+}
+
+fn parse_content_length(head: &str) -> Result<usize, shortener::error::Error> {
+    let value = match header_value(head, "content-length") {
+        Some(v) => v,
+        None => return Ok(0usize),
+    };
+    if value.is_empty() {
+        return Err(error::Error::BadRequest)
+    }
+    for c in value.chars() {
+        if c < '0' || c > '9' {
+            return Err(error::Error::BadRequest)
+        }
+    }
+    let n = match usize.parse(value) {
+        Ok(n) => n,
+        Err(_) => return Err(error::Error::BadRequest),
+    };
+    if n > MAX_BODY {
+        return Err(error::Error::TooLarge)
+    }
+    Ok(n)
+}
+
+pub fn parse_head(head: &[u8]) -> Result<Head, shortener::error::Error> {
+    let text = core::str::from_utf8(head).map_err(error::bad_text)?;
+    let (line, headers) = match text.split_once("\r\n") {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    let (method_text, after) = match line.split_once(" ") {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    let (path, version) = match after.split_once(" ") {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    if version != "HTTP/1.1" && version != "HTTP/1.0" {
+        return Err(error::Error::BadRequest)
+    }
+    if !path.starts_with("/") {
+        return Err(error::Error::BadRequest)
+    }
+    let method = match method_of(method_text) {
+        Some(m) => m,
+        None => return Err(error::Error::BadRequest),
+    };
+    if !headers_well_formed(headers) {
+        return Err(error::Error::BadRequest)
+    }
+    let content_length = parse_content_length(headers)?;
+    let owned = std::string::String::from_str(path)?;
+    Ok(Head {
+        content_length: content_length,
+        method: method,
+        path: owned,
+    })
+}
+
+pub fn parse_reply(raw: &[u8]) -> Result<Reply, shortener::error::Error> {
+    let head_end = match find_head_end(raw) {
+        Some(n) => n,
+        None => return Err(error::Error::BadRequest),
+    };
+    let (head_bytes, body_bytes) = match raw.split_at(head_end) {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    let head = core::str::from_utf8(head_bytes).map_err(error::bad_text)?;
+    let (status_line, headers) = match head.split_once("\r\n") {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    let digits = match status_line.strip_prefix("HTTP/1.1 ") {
+        Some(rest) => rest,
+        None => return Err(error::Error::BadRequest),
+    };
+    let (code_text, _reason) = match digits.split_once(" ") {
+        Some(pair) => pair,
+        None => return Err(error::Error::BadRequest),
+    };
+    let status = match u16.parse(code_text) {
+        Ok(n) => n,
+        Err(_) => return Err(error::Error::BadRequest),
+    };
+    if parse_content_length(headers)? != body_bytes.len() {
+        return Err(error::Error::BadRequest)
+    }
+    let mut body = std::string::String::new();
+    body.push_bytes(body_bytes).map_err(error::push_failed)?;
+    let mut location = std::string::String::new();
+    match header_value(headers, "location") {
+        Some(v) => location.push_str(v)?,
+        None => core::mem::drop(0u8),
+    }
+    Ok(Reply {
+        body: body,
+        location: location,
+        status: status,
+    })
+}
+
+pub fn reason(status: u16) -> &'static str {
+    match status {
+        200u16 => "OK",
+        201u16 => "Created",
+        302u16 => "Found",
+        400u16 => "Bad Request",
+        404u16 => "Not Found",
+        405u16 => "Method Not Allowed",
+        413u16 => "Payload Too Large",
+        _ => "Internal Server Error",
+    }
+}
+
+pub fn redirect_response(location: &str, body: std::string::String) -> Result<Response, shortener::error::Error> {
+    let place = std::string::String::from_str(location)?;
+    Ok(Response {
+        body: body,
+        location: place,
+        status: 302u16,
+    })
+}
+
+pub fn render_response(response: &Response) -> Result<std::string::String, shortener::error::Error> {
+    let mut out = std::string::String::new();
+    out.push_str("HTTP/1.1 ")?;
+    out.push_u64(u64.from_u16(response.status))?;
+    out.push_str(" ")?;
+    out.push_str(reason(response.status))?;
+    out.push_str("\r\nContent-Type: application/json\r\nContent-Length: ")?;
+    out.push_u64(u64.from_usize(response.body.len()))?;
+    out.push_str("\r\n")?;
+    if !response.location.is_empty() {
+        out.push_str("Location: ")?;
+        out.push_str(response.location.as_str())?;
+        out.push_str("\r\n")?
+    }
+    out.push_str("Connection: close\r\n\r\n")?;
+    out.push_str(response.body.as_str())?;
+    Ok(out)
+}
+
+fn test_head(text: &str) -> Result<Head, shortener::error::Error> {
+    parse_head(text.as_bytes())
+}
+
+/// `Head` は `String` を持ち `PartialEq` / `Debug` を derive できないので、エラー側だけを比べるテスト用の写し。
+fn test_head_err(text: &str) -> Result<(), shortener::error::Error> {
+    match test_head(text) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn test_len(head: &str) -> Result<usize, shortener::error::Error> {
+    parse_content_length(head)
+}
+
+#[test(crate::shortener::http::build_request)]
+fn format() {
+        match build_request("POST", "/shorten", "http://a.test/") {
+            Ok(text) => {
+                let want = "POST /shorten HTTP/1.1\r\nHost: localhost\r\nContent-Length: 14\r\nConnection: close\r\n\r\nhttp://a.test/";
+                core::check::eq(text.as_str(), want)
+            },
+            Err(_) => core::panic::panic("build_request"),
+        }
+}
+
+#[test(crate::shortener::http::find_head_end)]
+fn finds_blank_line() {
+        core::check::eq(find_head_end(b"a\r\n\r\nbody"), Some(5usize));
+        core::check::eq(find_head_end(b"\r\n\r\n"), Some(4usize));
+        core::check::eq(find_head_end(b"a\r\nb\r\n"), None);
+        core::check::eq(find_head_end(b""), None)
+}
+
+#[test(crate::shortener::http::header_value)]
+fn lookup() {
+        let head = "Host: x\r\ncontent-LENGTH:  12 \r\nLocation: http://a.test/\r\n";
+        core::check::eq(header_value(head, "Content-Length"), Some("12"));
+        core::check::eq(header_value(head, "location"), Some("http://a.test/"));
+        core::check::eq(header_value(head, "x-missing"), None)
+}
+
+#[test(crate::shortener::http::parse_content_length)]
+fn values() {
+        let bad = Err(error::Error::BadRequest);
+        core::check::eq(test_len("Host: x\r\n"), Ok(0usize));
+        core::check::eq(test_len("Content-Length: 17"), Ok(17usize));
+        core::check::eq(test_len("Content-Length: 4096"), Ok(4096usize));
+        core::check::eq(test_len("Content-Length: 4097"), Err(error::Error::TooLarge));
+        core::check::eq(test_len("Content-Length: -1"), bad);
+        core::check::eq(test_len("Content-Length: +1"), bad);
+        core::check::eq(test_len("Content-Length: abc"), bad);
+        core::check::eq(test_len("Content-Length:"), bad);
+        core::check::eq(test_len("Content-Length: 99999999999999999999999999"), bad)
+}
+
+#[test(crate::shortener::http::parse_head)]
+fn accepts_requests() {
+        match test_head("GET /1000 HTTP/1.1\r\nHost: x\r\n\r\n") {
+            Ok(h) => {
+                core::check::eq(h.method, Method::Get);
+                core::check::eq(h.path.as_str(), "/1000");
+                core::check::eq(h.content_length, 0usize)
+            },
+            Err(_) => core::panic::panic("get"),
+        }
+        match test_head("POST /shorten HTTP/1.0\r\ncontent-length: 21\r\n\r\n") {
+            Ok(h) => {
+                core::check::eq(h.method, Method::Post);
+                core::check::eq(h.path.as_str(), "/shorten");
+                core::check::eq(h.content_length, 21usize)
+            },
+            Err(_) => core::panic::panic("post"),
+        }
+        match test_head("DELETE /x HTTP/1.1\r\n\r\n") {
+            Ok(h) => core::check::eq(h.method, Method::Other),
+            Err(_) => core::panic::panic("delete"),
+        }
+}
+
+#[test(crate::shortener::http::parse_head)]
+fn rejects_malformed() {
+        let bad = error::Error::BadRequest;
+        core::check::eq(matches!(test_head("GET /x HTTP/2\r\n\r\n"), Err(_)), true);
+        core::check::eq(test_head_err("GET x HTTP/1.1\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err("GET /x\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err("GET\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err("get /x HTTP/1.1\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err(" /x HTTP/1.1\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err("GET /x HTTP/1.1\r\nbroken header\r\n\r\n"), Err(bad));
+        core::check::eq(test_head_err("GET /x HTTP/1.1\r\n: v\r\n\r\n"), Err(bad));
+        let bad_length = "GET /x HTTP/1.1\r\nContent-Length: x\r\n\r\n";
+        core::check::eq(test_head_err(bad_length), Err(bad));
+        let too_long = "GET /x HTTP/1.1\r\nContent-Length: 9999\r\n\r\n";
+        core::check::eq(test_head_err(too_long), Err(error::Error::TooLarge));
+        core::check::eq(matches!(test_head(""), Err(_)), true);
+        core::check::eq(matches!(parse_head(b"GET /\xff HTTP/1.1\r\n\r\n"), Err(_)), true)
+}
+
+#[test(crate::shortener::http::parse_reply)]
+fn rejects_wrong_length() {
+        let short = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc";
+        core::check::eq(matches!(parse_reply(short), Err(_)), true);
+        let long = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nabc";
+        core::check::eq(matches!(parse_reply(long), Err(_)), true);
+        core::check::eq(matches!(parse_reply(b"HTTP/1.1 200 OK\r\n"), Err(_)), true);
+        core::check::eq(matches!(parse_reply(b"HTTP/1.1 abc OK\r\n\r\n"), Err(_)), true);
+        let found = b"HTTP/1.1 302 Found\r\nLocation: http://a.test/\r\nContent-Length: 2\r\n\r\n{}";
+        match parse_reply(found) {
+            Ok(r) => {
+                core::check::eq(r.status, 302u16);
+                core::check::eq(r.location.as_str(), "http://a.test/");
+                core::check::eq(r.body.as_str(), "{}")
+            },
+            Err(_) => core::panic::panic("302"),
+        }
+}
+
+#[test(crate::shortener::http::parse_reply)]
+fn round_trip() {
+        let body = std::string::String::new();
+        let response = json_response(404u16, body);
+        match render_response(&response) {
+            Ok(text) => match parse_reply(text.as_str().as_bytes()) {
+                Ok(r) => {
+                    core::check::eq(r.status, 404u16);
+                    core::check::eq(r.body.as_str(), "");
+                    core::check::eq(r.location.as_str(), "")
+                },
+                Err(_) => core::panic::panic("parse_reply"),
+            },
+            Err(_) => core::panic::panic("render"),
+        }
+}
+
+#[test(crate::shortener::http::render_response)]
+fn headers_and_length() {
+        let mut body = std::string::String::new();
+        core::mem::drop(body.push_str("{\"a\":1}"));
+        let response = json_response(201u16, body);
+        match render_response(&response) {
+            Ok(text) => {
+                let want = "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"a\":1}";
+                core::check::eq(text.as_str(), want)
+            },
+            Err(_) => core::panic::panic("render"),
+        }
+        let mut note = std::string::String::new();
+        core::mem::drop(note.push_str("日本"));
+        match redirect_response("http://a.test/x", note) {
+            Ok(r) => match render_response(&r) {
+                Ok(text) => {
+                    core::check::eq(text.contains("Location: http://a.test/x\r\n"), true);
+                    core::check::eq(text.contains("Content-Length: 6\r\n"), true);
+                    core::check::eq(text.starts_with("HTTP/1.1 302 Found\r\n"), true)
+                },
+                Err(_) => core::panic::panic("render 302"),
+            },
+            Err(_) => core::panic::panic("redirect"),
+        }
+}

@@ -1,0 +1,280 @@
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Action {
+    NoOp,
+    Redraw,
+    Focus(usize),
+    Capture(Option<usize>),
+    Quit,
+}
+
+pub struct Ctx {
+    focus: Option<usize>,
+    capture: Option<usize>,
+    tab_order: std::vec::Vec<usize>,
+    text: std::vec::Vec<u8>,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    PointerMove(f32, f32),
+    PointerDown(f32, f32, u8),
+    PointerUp(f32, f32, u8),
+    Wheel(f32, f32, f32, f32),
+    KeyDown(u32, Modifiers),
+    KeyUp(u32, Modifiers),
+    TextInput(std::vec::Vec<u8>),
+    IMEStart,
+    IMEUpdate(std::vec::Vec<u8>),
+    IMECommit(std::vec::Vec<u8>),
+    FocusGained,
+    FocusLost,
+    Resize(f32, f32),
+    DPIChange(f32),
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+pub trait View {
+    fn on_event(self: &Self, event: &Event, ctx: &mut Ctx) -> Action;
+}
+
+impl Ctx {
+    pub fn blur(&mut self) {
+        self.focus = None
+    }
+
+    pub fn focus_next(&mut self) {
+        let len = self.tab_order.len();
+        if len == 0usize {
+            return
+        }
+        let current = match self.focus {
+            Some(f) => f,
+            None => {
+                let first = match self.tab_order.get(0usize) {
+                    Some(v) => *v,
+                    None => return,
+                };
+                self.focus = Some(first);
+                return
+            },
+        };
+        let mut pos = 0usize;
+        let mut found = false;
+        for i in core::iter::range(0usize, len) {
+            let v = match self.tab_order.get(i) {
+                Some(v) => *v,
+                None => break,
+            };
+            if v == current {
+                pos = i;
+                found = true;
+                break
+            }
+        }
+        let next_pos = if found {
+            match pos.wrapping_add(1usize).checked_rem(len) {
+                Some(v) => v,
+                None => 0usize,
+            }
+        } else {
+            0usize
+        };
+        let next = match self.tab_order.get(next_pos) {
+            Some(v) => *v,
+            None => return,
+        };
+        self.focus = Some(next)
+    }
+
+    pub fn focus_previous(&mut self) {
+        let len = self.tab_order.len();
+        if len == 0usize {
+            return
+        }
+        let current = match self.focus {
+            Some(f) => f,
+            None => {
+                let last = match self.tab_order.get(len.wrapping_sub(1usize)) {
+                    Some(v) => *v,
+                    None => return,
+                };
+                self.focus = Some(last);
+                return
+            },
+        };
+        let mut pos = 0usize;
+        let mut found = false;
+        for i in core::iter::range(0usize, len) {
+            let v = match self.tab_order.get(i) {
+                Some(v) => *v,
+                None => break,
+            };
+            if v == current {
+                pos = i;
+                found = true;
+                break
+            }
+        }
+        let prev_pos = if found {
+            if pos == 0usize {
+                len.wrapping_sub(1usize)
+            } else {
+                pos.wrapping_sub(1usize)
+            }
+        } else {
+            len.wrapping_sub(1usize)
+        };
+        let prev = match self.tab_order.get(prev_pos) {
+            Some(v) => *v,
+            None => return,
+        };
+        self.focus = Some(prev)
+    }
+
+    pub fn get_capture(&self) -> Option<usize> {
+        self.capture
+    }
+
+    pub fn get_focus(&self) -> Option<usize> {
+        self.focus
+    }
+
+    pub fn new() -> Ctx {
+        let tab_order = std::vec::Vec::new();
+        let text = std::vec::Vec::new();
+        Ctx {
+            focus: None,
+            capture: None,
+            tab_order: tab_order,
+            text: text,
+        }
+    }
+
+    pub fn release_capture(&mut self) {
+        self.capture = None
+    }
+
+    pub fn set_capture(&mut self, node: usize) {
+        self.capture = Some(node)
+    }
+
+    pub fn set_focus(&mut self, node: usize) {
+        self.focus = Some(node)
+    }
+
+    pub fn tab_push(&mut self, node: usize) {
+        match self.tab_order.push(node) {
+            Ok(_) => (),
+            Err(_) => (),
+        }
+    }
+}
+
+impl Modifiers {
+    pub fn default() -> Modifiers {
+        Modifiers {
+            shift: false,
+            ctrl: false,
+            alt: false,
+        }
+    }
+}
+
+#[stack(4096)]
+pub fn hit_test(layout: &ui::layout::Tree, root: usize, x: f32, y: f32) -> Option<usize> {
+    let root_rect = layout.rect(root);
+    if !rect_contains(root_rect, x, y) {
+        return None
+    }
+    let count = layout.child_count(root);
+    if count > 0usize {
+        let mut i = count;
+        while i > 0usize {
+            i = i.wrapping_sub(1usize);
+            let child = match layout.child_at(root, i) {
+                Some(c) => c,
+                None => break,
+            };
+            let child_hit = hit_test(layout, child, x, y);
+            match child_hit {
+                Some(c) => return Some(c),
+                None => (),
+            }
+        }
+    }
+    Some(root)
+}
+
+pub fn rect_contains(rect: ui::layout::Rect, x: f32, y: f32) -> bool {
+    x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+}
+
+pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root: usize, _x: f32, _y: f32) {
+    let len = events.len();
+    for i in core::iter::range(0usize, len) {
+        let event = match events.get(i) {
+            Some(e) => e,
+            None => break,
+        };
+        match event {
+            Event::PointerDown(px, py, _) => {
+                let target = hit_test(layout, root, *px, *py);
+                if let Some(t) = target {
+                    ctx.set_capture(t)
+                }
+            },
+            Event::PointerUp(_, _, _) => ctx.release_capture(),
+            Event::KeyDown(key, _) => if *key == 9u32 {
+                ctx.focus_next()
+            },
+            Event::KeyUp(_, _) => (),
+            Event::TextInput(_) => (),
+            Event::IMECommit(_) => (),
+            Event::IMEStart => (),
+            Event::IMEUpdate(_) => (),
+            Event::FocusGained => (),
+            Event::FocusLost => ctx.blur(),
+            Event::PointerMove(_, _) => (),
+            Event::Wheel(_, _, _, _) => (),
+            Event::Resize(_, _) => (),
+            Event::DPIChange(_) => (),
+            Event::Quit => (),
+        }
+    }
+}
+
+pub fn route(ctx: &Ctx, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root: usize, event: &Event, x: f32, y: f32) -> Option<usize> {
+    match event {
+        Event::PointerMove(px, py) => match ctx.capture {
+            Some(cap) => Some(cap),
+            None => hit_test(layout, root, *px, *py),
+        },
+        Event::PointerDown(px, py, _) => hit_test(layout, root, *px, *py),
+        Event::PointerUp(px, py, _) => match ctx.capture {
+            Some(cap) => Some(cap),
+            None => hit_test(layout, root, *px, *py),
+        },
+        Event::Wheel(_, _, _, _) => hit_test(layout, root, x, y),
+        Event::KeyDown(_, _) => ctx.focus,
+        Event::KeyUp(_, _) => ctx.focus,
+        Event::TextInput(_) => ctx.focus,
+        Event::IMECommit(_) => ctx.focus,
+        Event::IMEStart => ctx.focus,
+        Event::IMEUpdate(_) => ctx.focus,
+        Event::FocusGained => match ctx.focus {
+            Some(_) => None,
+            None => hit_test(layout, root, x, y),
+        },
+        Event::FocusLost => None,
+        Event::Resize(_, _) => None,
+        Event::DPIChange(_) => None,
+        Event::Quit => None,
+    }
+}

@@ -1,0 +1,159 @@
+use crate::shortener::error;
+use crate::shortener::http;
+use crate::shortener::json;
+use crate::shortener::store;
+
+pub fn error_response(status: u16, message: &str) -> Result<shortener::http::Response, shortener::error::Error> {
+    let body = json::error_body(message)?;
+    Ok(http::json_response(status, body))
+}
+
+fn lookup(db: &shortener::store::Store, path: &str) -> Result<shortener::http::Response, shortener::error::Error> {
+    let code_text = match path.strip_prefix("/") {
+        Some(c) => c,
+        None => return error_response(400u16, "bad path"),
+    };
+    match db.lookup(code_text) {
+        Some(url) => {
+            let body = json::link_body(code_text, url)?;
+            http::redirect_response(url, body)
+        },
+        None => error_response(404u16, "not found"),
+    }
+}
+
+pub fn route(db: &mut shortener::store::Store, request: &shortener::http::Request) -> Result<shortener::http::Response, shortener::error::Error> {
+    let path = request.path.as_str();
+    match request.method {
+        http::Method::Get => {
+            if path == "/stats" {
+                let body = json::stats_body(db.len())?;
+                return Ok(http::json_response(200u16, body))
+            }
+            if path == "/shorten" {
+                return error_response(405u16, "method not allowed")
+            }
+            lookup(db, path)
+        },
+        http::Method::Post => {
+            if path == "/shorten" {
+                return shorten(db, request.body.as_str())
+            }
+            error_response(405u16, "method not allowed")
+        },
+        http::Method::Other => error_response(405u16, "method not allowed"),
+    }
+}
+
+fn shorten(db: &mut shortener::store::Store, body: &str) -> Result<shortener::http::Response, shortener::error::Error> {
+    let url = body.trim();
+    if !store::is_valid_url(url) {
+        return error_response(400u16, "invalid url")
+    }
+    match db.add(url) {
+        Ok(code_text) => {
+            let out = json::link_body(code_text.as_str(), url)?;
+            Ok(http::json_response(201u16, out))
+        },
+        Err(error::Error::Alloc(a)) => Err(error::Error::Alloc(a)),
+        Err(_) => error_response(500u16, "storage failure"),
+    }
+}
+
+fn test_call(db: &mut shortener::store::Store, method: shortener::http::Method, path: &str, body: &str) -> shortener::http::Response {
+    let copy_path = match std::string::String::from_str(path) {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("alloc"),
+    };
+    let copy_body = match std::string::String::from_str(body) {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("alloc"),
+    };
+    let request = http::Request {
+        body: copy_body,
+        method: method,
+        path: copy_path,
+    };
+    match route(db, &request) {
+        Ok(r) => r,
+        Err(_) => core::panic::panic("route failed"),
+    }
+}
+
+fn test_store() -> shortener::store::Store {
+    match store::Store::new("") {
+        Ok(s) => s,
+        Err(_) => core::panic::panic("new failed"),
+    }
+}
+
+#[test(crate::shortener::router::route)]
+fn get_known_code_redirects() {
+        let mut db = test_store();
+        core::mem::drop(test_call(&mut db, http::Method::Post, "/shorten", "http://a.test/x"));
+        let r = test_call(&mut db, http::Method::Get, "/1000", "");
+        core::check::eq(r.status, 302u16);
+        core::check::eq(r.location.as_str(), "http://a.test/x");
+        core::check::eq(r.body.as_str(), "{\"code\":\"1000\",\"url\":\"http://a.test/x\"}")
+}
+
+#[test(crate::shortener::router::route)]
+fn get_unknown_code_is_404() {
+        let mut db = test_store();
+        let r = test_call(&mut db, http::Method::Get, "/1000", "");
+        core::check::eq(r.status, 404u16);
+        core::check::eq(r.body.as_str(), "{\"error\":\"not found\"}");
+        core::check::eq(r.location.as_str(), "");
+        core::check::eq(test_call(&mut db, http::Method::Get, "/", "").status, 404u16);
+        core::check::eq(test_call(&mut db, http::Method::Get, "/a/b", "").status, 404u16);
+        core::check::eq(test_call(&mut db, http::Method::Get, "/%00", "").status, 404u16)
+}
+
+#[test(crate::shortener::router::route)]
+fn method_not_allowed() {
+        let mut db = test_store();
+        let other = http::Method::Other;
+        core::check::eq(test_call(&mut db, other, "/shorten", "http://a.test/").status, 405u16);
+        core::check::eq(test_call(&mut db, other, "/1000", "").status, 405u16);
+        core::check::eq(test_call(&mut db, http::Method::Post, "/stats", "").status, 405u16);
+        core::check::eq(test_call(&mut db, http::Method::Post, "/1000", "").status, 405u16);
+        core::check::eq(test_call(&mut db, http::Method::Get, "/shorten", "").status, 405u16);
+        core::check::eq(db.len(), 0usize)
+}
+
+#[test(crate::shortener::router::route)]
+fn shorten_creates_link() {
+        let mut db = test_store();
+        let r = test_call(&mut db, http::Method::Post, "/shorten", "  http://a.test/x\r\n");
+        core::check::eq(r.status, 201u16);
+        core::check::eq(r.body.as_str(), "{\"code\":\"1000\",\"url\":\"http://a.test/x\"}");
+        let r2 = test_call(&mut db, http::Method::Post, "/shorten", "https://b.test/");
+        core::check::eq(r2.status, 201u16);
+        core::check::eq(r2.body.as_str(), "{\"code\":\"1001\",\"url\":\"https://b.test/\"}");
+        core::check::eq(db.len(), 2usize)
+}
+
+#[test(crate::shortener::router::route)]
+fn shorten_rejects_bad_urls() {
+        let mut db = test_store();
+        let post = http::Method::Post;
+        core::check::eq(test_call(&mut db, post, "/shorten", "").status, 400u16);
+        core::check::eq(test_call(&mut db, post, "/shorten", "not a url").status, 400u16);
+        core::check::eq(test_call(&mut db, post, "/shorten", "ftp://a.test/").status, 400u16);
+        core::check::eq(test_call(&mut db, post, "/shorten", "http://a b/").status, 400u16);
+        let r = test_call(&mut db, post, "/shorten", "javascript:alert(1)");
+        core::check::eq(r.body.as_str(), "{\"error\":\"invalid url\"}");
+        core::check::eq(db.len(), 0usize)
+}
+
+#[test(crate::shortener::router::route)]
+fn stats_counts_links() {
+        let mut db = test_store();
+        let r0 = test_call(&mut db, http::Method::Get, "/stats", "");
+        core::check::eq(r0.status, 200u16);
+        core::check::eq(r0.body.as_str(), "{\"links\":0}");
+        core::mem::drop(test_call(&mut db, http::Method::Post, "/shorten", "http://a.test/"));
+        core::mem::drop(test_call(&mut db, http::Method::Post, "/shorten", "http://b.test/"));
+        let r2 = test_call(&mut db, http::Method::Get, "/stats", "");
+        core::check::eq(r2.body.as_str(), "{\"links\":2}")
+}

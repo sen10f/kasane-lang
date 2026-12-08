@@ -1,0 +1,63 @@
+use alloc::string;
+
+// アプリ全体で共通のエラー型。
+// `derive [From]` は `enum` だけに使える (E2050)。`From` バリアントは元のエラー型を
+// 唯一のペイロードに持つ 1 つだけに限られる (E2049)。
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    AuthFailed,
+    BadRequest,
+    Closed,
+    Config,
+    Corrupt,
+    History,
+    Io(std::io::Error),
+    Json(std::json::Error),
+    Net(std::net::Error),
+    NotAuthenticated,
+    NotFound,
+    TooLarge,
+}
+
+pub fn auth_failed() -> Error {
+    Error::AuthFailed
+}
+
+pub fn bad_number(_value: core::num::ParseIntError) -> Error {
+    Error::BadRequest
+}
+
+pub fn bad_text(_value: core::str::Utf8Error) -> Error {
+    Error::BadRequest
+}
+
+pub fn config_failed() -> Error {
+    Error::Config
+}
+
+pub fn from_json(value: std::json::Error) -> Error {
+    Error::Json(value)
+}
+
+pub fn history_failed() -> Error {
+    Error::History
+}
+
+pub fn io_failed() -> Error {
+    Error::Io(std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: 0i32,
+    })
+}
+
+pub fn not_authenticated() -> Error {
+    Error::NotAuthenticated
+}
+
+pub fn push_failed(value: alloc::string::PushBytesError) -> Error {
+    match value {
+        string::PushBytesError::Alloc(a) => Error::Alloc(a),
+        string::PushBytesError::InvalidUtf8(_) => Error::BadRequest,
+    }
+}

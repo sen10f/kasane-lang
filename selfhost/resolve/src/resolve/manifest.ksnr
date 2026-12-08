@@ -1,0 +1,91 @@
+// kasane.toml の読み取り。必要な部分だけ: [package] の name と、[dependencies] の path 依存。
+// それ以外の書式 (git 依存など) は読まない (この段では path 依存だけを使う)。
+pub struct Dep {
+    pub name: std::string::String,
+    pub path: std::string::String,
+}
+
+pub struct Pkg {
+    pub name: std::string::String,
+    pub deps: std::vec::Vec<Dep>,
+}
+
+// 依存 1 件 (名前と path)。
+pub fn dep(name: &str, path: &str) -> Result<Dep, alloc::alloc::AllocError> {
+    let n = std::string::String::from_str(name)?;
+    let p = std::string::String::from_str(path)?;
+    Ok(Dep {
+        name: n,
+        path: p,
+    })
+}
+
+// dir と rel を `/` で結ぶ。
+pub fn join(dir: &str, rel: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str(dir)?;
+    out.push('/')?;
+    out.push_str(rel)?;
+    Ok(out)
+}
+
+// `"..."` の中身 (引用符がなければそのまま)。
+pub fn quoted(v: &str) -> &str {
+    let a = match v.strip_prefix("\"") {
+        Some(s) => s,
+        None => v,
+    };
+    match a.strip_suffix("\"") {
+        Some(s) => s,
+        None => a,
+    }
+}
+
+// kasane.toml を読む。dir はパッケージのディレクトリ。
+pub fn read(dir: &str) -> Result<Pkg, resolve::Failure> {
+    let path = join(dir, "kasane.toml")?;
+    let bytes = resolve::load::read_bytes(path.as_str())?;
+    let text = match core::str::from_utf8(bytes.as_slice()) {
+        Ok(s) => s,
+        Err(_) => return Err(resolve::Failure::Manifest),
+    };
+    let mut name = std::string::String::new();
+    let mut deps = std::vec::Vec::new();
+    // 0 = その他, 1 = [package], 2 = [dependencies]
+    let mut sec = 0usize;
+    for raw in text.split("\n") {
+        let line = raw.trim();
+        if line == "[package]" {
+            sec = 1usize
+        } else if line == "[dependencies]" {
+            sec = 2usize
+        } else if line.starts_with("[") {
+            sec = 0usize
+        } else if sec == 1usize {
+            match line.split_once(" = ") {
+                Some((k, v)) => if k == "name" {
+                    name.push_str(quoted(v))?
+                },
+                None => core::mem::drop(0u8),
+            }
+        } else if sec == 2usize {
+            match line.split_once(" = ") {
+                Some((k, v)) => match v.split_once("path = ") {
+                    Some((_a, rest)) => match rest.split_once("}") {
+                        Some((body, _b)) => {
+                            let dpath = quoted(body.trim());
+                            deps.push(dep(k, dpath)?)?
+                        },
+                        None => core::mem::drop(0u8),
+                    },
+                    None => core::mem::drop(0u8),
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+    }
+    Ok(Pkg {
+        name: name,
+        deps: deps,
+    })
+}

@@ -1,0 +1,650 @@
+use crate::todo::error;
+use crate::todo::model;
+
+pub const DEFAULT_PAGE_SIZE: usize = 20usize;
+
+const MAX_HISTORY_ENTRY: usize = 4096usize;
+
+pub const MAX_TITLE: usize = 2048usize;
+
+pub struct Stats {
+    pub total: usize,
+    pub completed: usize,
+    pub active: usize,
+    pub users: usize,
+    pub sessions: usize,
+}
+
+pub struct Store {
+    path: std::string::String,
+    users_path: std::string::String,
+    todos: std::vec::Vec<todo::model::Todo>,
+    extras: std::vec::Vec<todo::model::TodoExtra>,
+    users: std::vec::Vec<todo::model::User>,
+    sessions: std::vec::Vec<todo::model::Session>,
+}
+
+impl Store {
+    pub fn add(&mut self, title: &str, created_at: &str, owner_id: i64) -> Result<&todo::model::Todo, todo::error::Error> {
+        if title.len() > MAX_TITLE {
+            return Err(error::Error::BadRequest)
+        }
+        let id_base = match i64.try_from_usize(self.todos.len()) {
+            Ok(n) => n,
+            Err(_) => return Err(error::Error::BadRequest),
+        };
+        let id = id_base.wrapping_add(1i64);
+        let title_copy = std::string::String::from_str(title)?;
+        let created_copy = std::string::String::from_str(created_at)?;
+        let created_extra = std::string::String::from_str(created_at)?;
+        let new_todo = model::Todo {
+            id: id,
+            title: title_copy,
+            done: false,
+            created_at: created_copy,
+        };
+        self.todos.push(new_todo)?;
+        let empty_tags = std::vec::Vec::new();
+        let ua = created_extra;
+        let tg = empty_tags;
+        let dl = match std::string::String::from_str("") {
+            Ok(s) => s,
+            Err(_) => return Err(error::Error::BadRequest),
+        };
+        let od = owner_id;
+        let new_extra = model::TodoExtra {
+            updated_at: ua,
+            tags: tg,
+            deadline: dl,
+            owner_id: od,
+        };
+        self.extras.push(new_extra)?;
+        match self.save() {
+            Ok(_u) => {
+                let all = self.todos.as_slice();
+                match all.last() {
+                    Some(t) => Ok(t),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => {
+                core::mem::drop(self.todos.pop());
+                core::mem::drop(self.extras.pop());
+                Err(e)
+            },
+        }
+    }
+
+    pub fn add_extra(&mut self, id: i64, updated_at: &str, tags: std::vec::Vec<std::string::String>, deadline: std::string::String, owner_id: i64) -> Result<&todo::model::TodoExtra, todo::error::Error> {
+        let index = self.index_of(id)?;
+        {
+            let e = match self.extras.get_mut(index) {
+                Some(e) => e,
+                None => return Err(error::Error::NotFound),
+            };
+            e.updated_at = std::string::String::from_str(updated_at)?;
+            e.tags = tags;
+            e.deadline = deadline;
+            e.owner_id = owner_id
+        }
+        match self.save() {
+            Ok(_u) => {
+                let all = self.extras.as_slice();
+                match all.get(index) {
+                    Some(e) => Ok(e),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn add_session(&mut self, token: &str, user_id: i64, expires_at: i64) -> Result<&todo::model::Session, todo::error::Error> {
+        let token_copy = std::string::String::from_str(token)?;
+        let new_session = model::Session {
+            token: token_copy,
+            user_id: user_id,
+            expires_at: expires_at,
+        };
+        self.sessions.push(new_session)?;
+        match self.save_users() {
+            Ok(_u) => {
+                let all = self.sessions.as_slice();
+                match all.last() {
+                    Some(s) => Ok(s),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => {
+                core::mem::drop(self.sessions.pop());
+                Err(e)
+            },
+        }
+    }
+
+    pub fn add_user(&mut self, username: &str, password_hash: &str, salt: &str, created_at: &str) -> Result<&todo::model::User, todo::error::Error> {
+        if matches!(self.find_user_by_username(username), Some(_)) {
+            return Err(error::Error::BadRequest)
+        }
+        let id_base = match i64.try_from_usize(self.users.len()) {
+            Ok(n) => n,
+            Err(_) => return Err(error::Error::BadRequest),
+        };
+        let id = id_base.wrapping_add(1i64);
+        let username_copy = std::string::String::from_str(username)?;
+        let hash_copy = std::string::String::from_str(password_hash)?;
+        let salt_copy = std::string::String::from_str(salt)?;
+        let created_copy = std::string::String::from_str(created_at)?;
+        let ui = id;
+        let un = username_copy;
+        let ph = hash_copy;
+        let sl = salt_copy;
+        let ca = created_copy;
+        let new_user = model::User {
+            id: ui,
+            username: un,
+            password_hash: ph,
+            salt: sl,
+            created_at: ca,
+        };
+        self.users.push(new_user)?;
+        match self.save_users() {
+            Ok(_u) => {
+                let all = self.users.as_slice();
+                match all.last() {
+                    Some(u) => Ok(u),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => {
+                core::mem::drop(self.users.pop());
+                Err(e)
+            },
+        }
+    }
+
+    pub fn append_history(&mut self, action: &str, todo_id: i64, user_id: i64, ts: &str) -> Result<(), todo::error::Error> {
+        if self.users_path.is_empty() {
+            return Ok(())
+        }
+        let hist_path = self.hist_path()?;
+        if hist_path.is_empty() {
+            return Ok(())
+        }
+        let mut entry = std::string::String::new();
+        entry.push_str("{\"ts\":")?;
+        model::push_quoted(&mut entry, ts)?;
+        entry.push_str(",\"action\":")?;
+        model::push_quoted(&mut entry, action)?;
+        entry.push_str(",\"todo_id\":")?;
+        entry.push_i64(todo_id)?;
+        entry.push_str(",\"user_id\":")?;
+        entry.push_i64(user_id)?;
+        entry.push_str("}\n")?;
+        {
+            #[with(close = core::mem::drop(file.close()))]
+            let mut file = std::fs::open_append(hist_path.as_str())?;
+            core::mem::drop(file.write(entry.as_bytes())?);
+            file.sync()?
+        }
+        Ok(())
+    }
+
+    pub fn delete_expired_sessions(&mut self, now: i64) -> Result<usize, todo::error::Error> {
+        let mut removed = 0usize;
+        let mut i = 0usize;
+        while i < self.sessions.len() {
+            let all = self.sessions.as_slice();
+            match all.get(i) {
+                Some(s) => if s.expires_at <= now {
+                    core::mem::drop(self.sessions.remove(i));
+                    removed = removed.saturating_add(1usize)
+                } else {
+                    i = i.wrapping_add(1usize)
+                },
+                None => return Err(error::Error::Corrupt),
+            }
+        }
+        match self.save_users() {
+            Ok(_) => Ok(removed),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn find_session(&self, token: &str) -> Option<&todo::model::Session> {
+        let all = self.sessions.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(s) => if s.token.as_str() == token {
+                    return Some(s)
+                },
+                None => return None,
+            }
+        }
+        None
+    }
+
+    pub fn find_user_by_id(&self, id: i64) -> Option<&todo::model::User> {
+        let all = self.users.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(u) => if u.id == id {
+                    return Some(u)
+                },
+                None => return None,
+            }
+        }
+        None
+    }
+
+    pub fn find_user_by_username(&self, username: &str) -> Option<&todo::model::User> {
+        let all = self.users.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(u) => if u.username.as_str() == username {
+                    return Some(u)
+                },
+                None => return None,
+            }
+        }
+        None
+    }
+
+    pub fn get(&self, id: i64) -> Option<&todo::model::Todo> {
+        let all = self.todos.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(t) => if t.id == id {
+                    return Some(t)
+                },
+                None => return None,
+            }
+        }
+        None
+    }
+
+    pub fn get_extra(&self, id: i64) -> Option<&todo::model::TodoExtra> {
+        let index = match self.index_of(id) {
+            Ok(n) => n,
+            Err(_) => return None,
+        };
+        self.extras.get(index)
+    }
+
+    pub fn hist_path(&self) -> Result<std::string::String, alloc::alloc::AllocError> {
+        let path_str = self.path.as_str();
+        let dot = match path_str.rfind(".") {
+            Some(p) => p,
+            None => path_str.len(),
+        };
+        let (base, rest) = match path_str.split_at(dot) {
+            Some((b, r)) => (b, r),
+            None => (path_str, ""),
+        };
+        let mut hist = std::string::String::new();
+        hist.push_str(base)?;
+        hist.push_str("_hist")?;
+        hist.push_str(rest)?;
+        Ok(hist)
+    }
+
+    pub fn index_of(&self, id: i64) -> Result<usize, todo::error::Error> {
+        let all = self.todos.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(t) => if t.id == id {
+                    return Ok(i)
+                },
+                None => return Err(error::Error::Corrupt),
+            }
+        }
+        Err(error::Error::NotFound)
+    }
+
+    pub fn len(&self) -> usize {
+        self.todos.len()
+    }
+
+    pub fn list(&self) -> Result<std::string::String, alloc::alloc::AllocError> {
+        let mut out = std::string::String::new();
+        out.push_str("[")?;
+        let all = self.todos.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            if i > 0usize {
+                out.push_str(",")?
+            }
+            match all.get(i) {
+                Some(t) => {
+                    let s = model::to_json(t)?;
+                    out.push_str(s.as_str())?
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        }
+        out.push_str("]")?;
+        Ok(out)
+    }
+
+    pub fn list_users(&self) -> Result<std::string::String, alloc::alloc::AllocError> {
+        let mut out = std::string::String::new();
+        out.push_str("{\"users\":[")?;
+        let all = self.users.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            if i > 0usize {
+                out.push_str(",")?
+            }
+            match all.get(i) {
+                Some(u) => {
+                    let s = model::user_to_json(u)?;
+                    out.push_str(s.as_str())?
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        }
+        out.push_str("],\"sessions\":[")?;
+        let all2 = self.sessions.as_slice();
+        for i in core::iter::range(0usize, all2.len()) {
+            if i > 0usize {
+                out.push_str(",")?
+            }
+            match all2.get(i) {
+                Some(s) => {
+                    let s2 = model::session_to_json(s)?;
+                    out.push_str(s2.as_str())?
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        }
+        out.push_str("]}")?;
+        Ok(out)
+    }
+
+    pub fn load(path: &str, users_path: &str) -> Result<Store, todo::error::Error> {
+        let mut store = Store::new(path, users_path)?;
+        if std::fs::exists(path) {
+            let text = read_text(path)?;
+            store.parse_into(text.as_str())?
+        }
+        store.path = std::string::String::from_str(path)?;
+        if std::fs::exists(users_path) {
+            let text = read_text(users_path)?;
+            store.parse_users_into(text.as_str())?
+        }
+        store.users_path = std::string::String::from_str(users_path)?;
+        Ok(store)
+    }
+
+    pub fn new(path: &str, users_path: &str) -> Result<Store, todo::error::Error> {
+        let saved = std::string::String::from_str(path)?;
+        let users_saved = std::string::String::from_str(users_path)?;
+        let ts = std::vec::Vec::new();
+        let es = std::vec::Vec::new();
+        let us = std::vec::Vec::new();
+        let ss = std::vec::Vec::new();
+        let p = saved;
+        let up = users_saved;
+        Ok(Store {
+            path: p,
+            users_path: up,
+            todos: ts,
+            extras: es,
+            users: us,
+            sessions: ss,
+        })
+    }
+
+    pub fn parse_into(&mut self, text: &str) -> Result<(), todo::error::Error> {
+        match std::json::parse(text) {
+            Ok(doc) => {
+                let root = doc.root();
+                let todos = model::decode_array(&doc, root.index())?;
+                self.todos = todos;
+                let extras_v = std::json::decode_field(&doc, root, "extras", 0usize);
+                match extras_v {
+                    Ok(ev) => {
+                        let extras = model::decode_extra_array(&doc, std::json::decode_len(&doc, ev)?);
+                        self.extras = extras?
+                    },
+                    Err(_) => core::mem::drop(0u8),
+                }
+            },
+            Err(e) => return Err(error::Error::Json(e)),
+        }
+        Ok(())
+    }
+
+    pub fn parse_users_into(&mut self, text: &str) -> Result<(), todo::error::Error> {
+        match std::json::parse(text) {
+            Ok(doc) => {
+                let root = doc.root();
+                let users = model::decode_user_array(&doc, root.index())?;
+                self.users = users;
+                let sessions_v = std::json::decode_field(&doc, root, "sessions", 0usize);
+                match sessions_v {
+                    Ok(sv) => {
+                        let sessions = model::decode_session_array(&doc, std::json::decode_len(&doc, sv)?);
+                        self.sessions = sessions?
+                    },
+                    Err(_) => core::mem::drop(0u8),
+                }
+            },
+            Err(e) => return Err(error::Error::Json(e)),
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: i64) -> Result<(), todo::error::Error> {
+        let index = self.index_of(id)?;
+        core::mem::drop(self.todos.remove(index));
+        core::mem::drop(self.extras.remove(index));
+        self.save()
+    }
+
+    pub fn remove_session(&mut self, token: &str) -> Result<(), todo::error::Error> {
+        let all = self.sessions.as_slice();
+        let mut found = None;
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(s) => if s.token.as_str() == token {
+                    found = Some(i)
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        match found {
+            Some(i) => {
+                core::mem::drop(self.sessions.remove(i));
+                self.save_users()
+            },
+            None => Ok(()),
+        }
+    }
+
+    pub fn save(&self) -> Result<(), todo::error::Error> {
+        if self.path.is_empty() {
+            return Ok(())
+        }
+        let body = self.list()?;
+        std::fs::write_atomic(self.path.as_str(), body.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn save_users(&self) -> Result<(), todo::error::Error> {
+        if self.users_path.is_empty() {
+            return Ok(())
+        }
+        let body = self.list_users()?;
+        std::fs::write_atomic(self.users_path.as_str(), body.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn search(&self, q: &str, page: usize, page_size: usize) -> Result<std::string::String, alloc::alloc::AllocError> {
+        let mut total = 0usize;
+        let all = self.todos.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(t) => if t.title.as_str().contains(q) {
+                    total = total.saturating_add(1usize)
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        }
+        let mut out = std::string::String::new();
+        out.push_str("{\"total\":")?;
+        out.push_u64(u64.from_usize(total))?;
+        out.push_str(",\"page\":")?;
+        out.push_u64(u64.from_usize(page))?;
+        out.push_str(",\"page_size\":")?;
+        out.push_u64(u64.from_usize(page_size))?;
+        out.push_str(",\"todos\":[")?;
+        let mut count = 0usize;
+        let offset = page.saturating_sub(1usize).wrapping_mul(page_size);
+        for i in core::iter::range(0usize, all.len()) {
+            if count >= page_size {
+                break
+            }
+            match all.get(i) {
+                Some(t) => {
+                    if !t.title.as_str().contains(q) {
+                        continue
+                    }
+                    let idx = total;
+                    core::mem::drop(idx);
+                    let skipped = count;
+                    core::mem::drop(skipped);
+                    if count.saturating_sub(0usize) < offset {
+                        count = count.saturating_add(1usize);
+                        continue
+                    }
+                    if i > 0usize {
+                        out.push_str(",")?
+                    }
+                    let s = model::to_json(t)?;
+                    out.push_str(s.as_str())?;
+                    count = count.saturating_add(1usize)
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 0u32,
+                }),
+            }
+        }
+        out.push_str("]}")?;
+        Ok(out)
+    }
+
+    pub fn set_done(&mut self, id: i64, done: bool) -> Result<&todo::model::Todo, todo::error::Error> {
+        let index = self.index_of(id)?;
+        {
+            let t = match self.todos.get_mut(index) {
+                Some(t) => t,
+                None => return Err(error::Error::NotFound),
+            };
+            t.done = done
+        }
+        match self.save() {
+            Ok(_u) => {
+                let all = self.todos.as_slice();
+                match all.get(index) {
+                    Some(t) => Ok(t),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn stats(&self) -> Result<Stats, todo::error::Error> {
+        let mut total = 0usize;
+        let mut completed = 0usize;
+        let all = self.todos.as_slice();
+        for i in core::iter::range(0usize, all.len()) {
+            match all.get(i) {
+                Some(t) => {
+                    total = total.saturating_add(1usize);
+                    if t.done {
+                        completed = completed.saturating_add(1usize)
+                    }
+                },
+                None => return Err(error::Error::Corrupt),
+            }
+        }
+        let active = total.saturating_sub(completed);
+        let ulen = self.users.len();
+        let slen = self.sessions.len();
+        let t = total;
+        let c = completed;
+        let a = active;
+        Ok(Stats {
+            total: t,
+            completed: c,
+            active: a,
+            users: ulen,
+            sessions: slen,
+        })
+    }
+
+    pub fn toggle(&mut self, id: i64) -> Result<&todo::model::Todo, todo::error::Error> {
+        let index = self.index_of(id)?;
+        {
+            let t = match self.todos.get_mut(index) {
+                Some(t) => t,
+                None => return Err(error::Error::NotFound),
+            };
+            t.done = !t.done
+        }
+        match self.save() {
+            Ok(_u) => {
+                let all = self.todos.as_slice();
+                match all.get(index) {
+                    Some(t) => Ok(t),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn update_extra(&mut self, id: i64, updated_at: &str, tags: std::vec::Vec<std::string::String>, deadline: std::string::String, owner_id: i64) -> Result<&todo::model::TodoExtra, todo::error::Error> {
+        let index = self.index_of(id)?;
+        {
+            let e = match self.extras.get_mut(index) {
+                Some(e) => e,
+                None => return Err(error::Error::NotFound),
+            };
+            e.updated_at = std::string::String::from_str(updated_at)?;
+            e.tags = tags;
+            e.deadline = deadline;
+            e.owner_id = owner_id
+        }
+        match self.save() {
+            Ok(_u) => {
+                let all = self.extras.as_slice();
+                match all.get(index) {
+                    Some(e) => Ok(e),
+                    None => Err(error::Error::Corrupt),
+                }
+            },
+            Err(e) => Err(e),
+        }
+    }
+}
+
+fn read_text(path: &str) -> Result<std::string::String, todo::error::Error> {
+    let mut data = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut data)?)
+    }
+    let mut text = std::string::String::new();
+    text.push_bytes(data.as_slice()).map_err(error::push_failed)?;
+    Ok(text)
+}

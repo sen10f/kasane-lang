@@ -1,0 +1,159 @@
+use crate::wiki::csrf;
+use crate::wiki::router;
+use crate::wiki::store;
+
+const MAX_BODY: usize = 65_536usize;
+
+const MAX_HEAD: usize = 8192usize;
+
+// 要求 1 件に答える。返すのは接続を保つか (`Connection` の判定)。
+fn answer(stream: &mut std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, request: &std::http::Request) -> Result<bool, wiki::error::Error> {
+    let keep = request.keep_alive();
+    let method = request.method.as_str();
+    let path = request.path.as_str();
+    let reply = match core::str::from_utf8(request.body.as_slice()) {
+        Ok(text) => router::route(page_store, method, path, text, csrf_tokens)?,
+        Err(_) => router::error_reply(400u16, "bad request")?,
+    };
+    send(stream, &reply, keep)?;
+    log_request(method, path, reply.status, keep)?;
+    Ok(keep)
+}
+
+// 接続を閉じる (TCP の close)。
+pub fn close_stream(stream: std::net::TcpStream) -> Result<(), wiki::error::Error> {
+    stream.close()?;
+    Ok(())
+}
+
+// 1 本の TCP 接続の中で、要求を順に処理する (keep-alive)。返すのは処理した要求の数。
+// 要求の解析と応答の組み立ては `std.http`、ログは `std.log` (1 行 1 件の JSON)。
+// 途中で失敗しても、接続は必ず閉じる (線形な値の消費)。
+pub fn connection(conn: std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<usize, wiki::error::Error> {
+    let mut stream = conn;
+    let max_head = MAX_HEAD;
+    let max_body = MAX_BODY;
+    let mut decoder = std::http::Decoder::new(max_head, max_body);
+    let outcome = serve_all(&mut stream, page_store, csrf_tokens, &mut decoder);
+    let closed = close_stream(stream);
+    let served = outcome?;
+    closed?;
+    Ok(served)
+}
+
+// 要求ごとのログ (`request`): 方法・経路・状態・接続を保つか。
+fn log_request(method: &str, path: &str, status: u16, keep: bool) -> Result<(), wiki::error::Error> {
+    let mut code = std::string::String::new();
+    code.push_u64(u64.from_u16(status))?;
+    let mut kept = "0";
+    if keep {
+        kept = "1"
+    }
+    let fields = [
+        ("method", method),
+        ("path", path),
+        ("status", code.as_str()),
+        ("keep_alive", kept),
+    ];
+    core::mem::drop(std::log::info("request", &fields));
+    Ok(())
+}
+
+// 解析できなかった要求への応答。接続は閉じる。相手が途中で閉じたときは何も返さない。
+fn refuse(stream: &mut std::net::TcpStream, failure: std::http::Error) -> Result<(), wiki::error::Error> {
+    let status = match failure {
+        std::http::Error::BadRequest => 400u16,
+        std::http::Error::BodyTooLarge => 413u16,
+        std::http::Error::HeadTooLarge => 431u16,
+        std::http::Error::Unsupported => 501u16,
+        std::http::Error::Truncated => 0u16,
+        std::http::Error::Io(_) => 0u16,
+        std::http::Error::Alloc(_) => 500u16,
+    };
+    if status == 0u16 {
+        core::mem::drop(std::log::warn("connection ended early", &[("reason", "truncated")]));
+        return Ok(())
+    }
+    let reply = router::error_reply(status, std::http::reason(status))?;
+    send(stream, &reply, false)?;
+    log_request("-", "-", status, false)?;
+    Ok(())
+}
+
+// 応答を 1 件書く。`Location` は空でなければ付ける。`Connection` は `keep` に従う。
+fn send(stream: &mut std::net::TcpStream, reply: &wiki::router::Reply, keep: bool) -> Result<(), wiki::error::Error> {
+    let mut head = std::string::String::new();
+    head.push_str("Content-Type: text/html; charset=utf-8\r\n")?;
+    if !reply.location.is_empty() {
+        head.push_str("Location: ")?;
+        head.push_str(reply.location.as_str())?;
+        head.push_str("\r\n")?
+    }
+    let bytes = std::http::render(reply.status, head.as_str(), reply.body.as_str().as_bytes(), keep)?;
+    std::http::write_all(stream, bytes.as_slice())?;
+    Ok(())
+}
+
+// 待ち受けを開き、ページストアと CSRF マネージャを作って、要求を受け付ける。
+pub fn serve(address: &str, data_dir: &str) -> Result<(), wiki::error::Error> {
+    {
+        #[with(close = core::mem::drop(listener.close()))]
+        let listener = std::net::listen(address)?;
+        let mut page_store = store::PageStore::new(data_dir)?;
+        let mut csrf_tokens = csrf::CsrfManager::new()?;
+        let port = listener.local_port()?;
+        let mut text = std::string::String::new();
+        text.push_u64(u64.from_u16(port))?;
+        core::mem::drop(std::log::info("listening", &[("port", text.as_str())]));
+        let ps = &mut page_store;
+        let ct = &mut csrf_tokens;
+        let served = serve_listener(&listener, ps, ct, 0usize)?;
+        core::mem::drop(served)
+    }
+    Ok(())
+}
+
+// 要求を読んで答える。接続が閉じるか、接続を保たない要求まで続ける。返すのは処理した要求の数。
+// `std.http.read_request` で 1 件ずつ読む。
+fn serve_all(stream: &mut std::net::TcpStream, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, decoder: &mut std::http::Decoder) -> Result<usize, wiki::error::Error> {
+    let mut served = 0usize;
+    let mut more = true;
+    while more {
+        match std::http::read_request(stream, decoder) {
+            Ok(Some(request)) => {
+                served = served.saturating_add(1usize);
+                more = answer(stream, page_store, csrf_tokens, &request)?
+            },
+            Ok(None) => {
+                more = false
+            },
+            Err(failure) => {
+                refuse(stream, failure)?;
+                more = false
+            },
+        }
+    }
+    Ok(served)
+}
+
+// 1 件の要求を読んで答える。`connections == 0` なら止まらずに待つ。
+pub fn serve_listener(listener: &std::net::TcpListener, page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, connections: usize) -> Result<usize, wiki::error::Error> {
+    let mut accepted = 0usize;
+    let mut served = 0usize;
+    while connections == 0usize || accepted < connections {
+        let tcp = listener.accept()?;
+        accepted = accepted.saturating_add(1usize);
+        served = served.saturating_add(connection(tcp, page_store, csrf_tokens)?)
+    }
+    Ok(served)
+}
+
+#[test(crate::wiki::server::MAX_BODY)]
+fn value() {
+        core::check::eq(65_536usize, 65_536usize)
+}
+
+#[test(crate::wiki::server::MAX_HEAD)]
+fn value() {
+        core::check::eq(8192usize, 8192usize)
+}

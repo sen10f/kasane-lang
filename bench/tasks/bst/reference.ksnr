@@ -1,0 +1,128 @@
+pub struct Bst {
+    nodes: std::vec::Vec<Node>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Node {
+    value: u32,
+    left: usize,
+    right: usize,
+}
+
+pub fn bst_contains(t: &Bst, x: u32) -> bool {
+    let mut idx = 1usize;
+    let mut found = false;
+    loop {
+        let n = t.nodes.len();
+        if idx >= n {
+            break
+        }
+        match t.nodes.get(idx) {
+            Some(node) => {
+                if x == node.value {
+                    found = true;
+                    break
+                }
+                if x < node.value {
+                    idx = node.left
+                } else {
+                    idx = node.right
+                }
+                if idx == 0usize {
+                    break
+                }
+            },
+            None => break,
+        }
+    }
+    found
+}
+
+pub fn bst_insert(t: &mut Bst, x: u32) {
+    let mut idx = 1usize;
+    loop {
+        let n = t.nodes.len();
+        if idx >= n {
+            match t.nodes.insert(idx, Node {
+                value: x,
+                left: 0usize,
+                right: 0usize,
+            }) {
+                Ok(_) => (),
+                Err(_) => (),
+            }
+            break
+        }
+        match t.nodes.get_mut(idx) {
+            Some(node) => {
+                let v = node.value;
+                let l = node.left;
+                let r = node.right;
+                if x == v {
+                    break
+                }
+                if x < v {
+                    if l == 0usize {
+                        node.left = n;
+                        match t.nodes.push(Node {
+                            value: x,
+                            left: 0usize,
+                            right: 0usize,
+                        }) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }
+                        break
+                    }
+                    idx = l
+                } else {
+                    if r == 0usize {
+                        node.right = n;
+                        match t.nodes.push(Node {
+                            value: x,
+                            left: 0usize,
+                            right: 0usize,
+                        }) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }
+                        break
+                    }
+                    idx = r
+                }
+            },
+            None => break,
+        }
+    }
+}
+
+pub fn bst_new() -> Bst {
+    let mut nodes = std::vec::Vec::new();
+    match nodes.push(Node {
+        value: 0u32,
+        left: 0usize,
+        right: 0usize,
+    }) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+    Bst {
+        nodes: nodes,
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let mut t = bst_new();
+    bst_insert(&mut t, 5u32);
+    bst_insert(&mut t, 2u32);
+    bst_insert(&mut t, 9u32);
+    bst_insert(&mut t, 1u32);
+    bst_insert(&mut t, 3u32);
+    core::check::eq(bst_contains(&t, 3u32), true);
+    core::check::eq(bst_contains(&t, 5u32), true);
+    core::check::eq(bst_contains(&t, 7u32), false);
+    core::check::eq(bst_contains(&t, 1u32), true);
+    core::check::eq(bst_contains(&t, 10u32), false);
+    std::io::print_line("bst ok")?;
+    Ok(())
+}

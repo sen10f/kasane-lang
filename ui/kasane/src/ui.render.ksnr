@@ -1,0 +1,759 @@
+#[derive(Clone, Copy)]
+pub struct Clip {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct GlyphRun {
+    atlas: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    color: Rgba,
+}
+
+#[linear]
+pub struct GpuCtx {
+    gpu: std::display::Gpu,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuError {
+    CreateFailed,
+}
+
+#[derive(Clone, Copy)]
+pub struct ImageItem {
+    texture: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    color: Rgba,
+}
+
+#[derive(Clone, Copy)]
+pub enum Item {
+    Rect(RectItem),
+    Shadow(Shadow),
+    GlyphRun(GlyphRun),
+    Image(ImageItem),
+    ClipPush(Clip),
+    ClipPop,
+}
+
+#[derive(Clone, Copy)]
+pub struct RectItem {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    style: RectStyle,
+}
+
+#[derive(Clone, Copy)]
+pub struct RectStyle {
+    fill: Rgba,
+    border: Rgba,
+    border_w: f32,
+    radius: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Rgba {
+    cr: f32,
+    cg: f32,
+    cb: f32,
+    ca: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Shadow {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    color: Rgba,
+    dx: f32,
+    dy: f32,
+}
+
+impl GpuCtx {
+    pub fn begin(&mut self, r: f32, g: f32, b: f32, a: f32) -> i32 {
+        match self.gpu.begin(r, g, b, a) {
+            Ok(_) => 0i32,
+            Err(_) => 1i32,
+        }
+    }
+
+    pub fn close(self) {
+        let GpuCtx {
+            gpu: gpu,
+            width: _w,
+            height: _h,
+        } = self;
+        gpu.close()
+    }
+
+    pub fn create(w: i32, h: i32) -> Result<GpuCtx, GpuError> {
+        match std::display::Gpu::create(w, h) {
+            Ok(gpu) => Ok(GpuCtx {
+                gpu: gpu,
+                width: w,
+                height: h,
+            }),
+            Err(_) => Err(GpuError::CreateFailed),
+        }
+    }
+
+    pub fn draw_glyphs(&mut self, glyphs: &[std::display::GlyphQuad]) {
+        self.gpu.draw_glyphs(glyphs)
+    }
+
+    pub fn draw_rects(&mut self, rects: &[std::display::Rect]) {
+        self.gpu.draw_rects(rects)
+    }
+
+    pub fn finish(&mut self) {
+        self.gpu.finish()
+    }
+
+    pub fn png_write(&mut self, path: &str, w: i32, h: i32, rgba: &[u8]) -> i32 {
+        match std::display::png_write(path, w, h, rgba) {
+            Ok(_) => 0i32,
+            Err(_) => 1i32,
+        }
+    }
+
+    pub fn readback(&mut self, out: &mut [u8]) -> u64 {
+        u64.from_usize(self.gpu.readback(out))
+    }
+}
+
+pub fn batch(list: &[Item], rects: &mut [std::display::Rect], glyphs: &mut [std::display::GlyphQuad]) -> (usize, usize) {
+    let nr = batch_rects(list, rects);
+    let ng = batch_glyphs(list, glyphs);
+    (nr, ng)
+}
+
+pub fn batch_glyphs(list: &[Item], out: &mut [std::display::GlyphQuad]) -> usize {
+    let mut wi = 0usize;
+    let mut i = 0usize;
+    while i < list.len() {
+        match list.get(i) {
+            Some(item) => match item {
+                Item::GlyphRun(g) => {
+                    wi = emit_glyph(*g, out, wi)
+                },
+                Item::Image(im) => {
+                    wi = emit_image(*im, out, wi)
+                },
+                Item::Rect(_) => {
+                },
+                Item::Shadow(_) => {
+                },
+                Item::ClipPush(_) => {
+                },
+                Item::ClipPop => {
+                },
+            },
+            None => return wi,
+        }
+        i = i.wrapping_add(1usize)
+    }
+    wi
+}
+
+pub fn batch_rects(list: &[Item], out: &mut [std::display::Rect]) -> usize {
+    let empty = Clip {
+        x: 0.0f32,
+        y: 0.0f32,
+        w: 0.0f32,
+        h: 0.0f32,
+    };
+    let mut stack = [empty; 8];
+    let mut stack_len = 0usize;
+    let slots = stack.as_mut_slice();
+    let mut wi = 0usize;
+    let mut i = 0usize;
+    while i < list.len() {
+        match list.get(i) {
+            Some(item) => match item {
+                Item::Rect(rect) => {
+                    let c = current_clip(slots, stack_len);
+                    wi = emit_rect(rect, c, out, wi)
+                },
+                Item::Shadow(s) => {
+                    let c = current_clip(slots, stack_len);
+                    wi = emit_shadow(*s, c, out, wi)
+                },
+                Item::ClipPush(c) => if let Some(slot) = slots.get_mut(stack_len) {
+                    *slot = *c;
+                    stack_len = stack_len.wrapping_add(1usize)
+                },
+                Item::ClipPop => if stack_len > 0usize {
+                    stack_len = stack_len.wrapping_sub(1usize)
+                },
+                Item::GlyphRun(_) => {
+                },
+                Item::Image(_) => {
+                },
+            },
+            None => return wi,
+        }
+        i = i.wrapping_add(1usize)
+    }
+    wi
+}
+
+pub fn current_clip(stack: &[Clip], stack_len: usize) -> Option<Clip> {
+    if stack_len == 0usize {
+        None
+    } else {
+        match stack.get(stack_len.wrapping_sub(1usize)) {
+            Some(c) => Some(*c),
+            None => None,
+        }
+    }
+}
+
+pub fn emit_glyph(g: GlyphRun, out: &mut [std::display::GlyphQuad], wi: usize) -> usize {
+    if wi >= out.len() {
+        return wi
+    }
+    let slot = match out.get_mut(wi) {
+        Some(s) => s,
+        None => return wi,
+    };
+    slot.x = g.x;
+    slot.y = g.y;
+    slot.w = g.w;
+    slot.h = g.h;
+    slot.u0 = g.u0;
+    slot.v0 = g.v0;
+    slot.u1 = g.u1;
+    slot.v1 = g.v1;
+    slot.cr = g.color.cr;
+    slot.cg = g.color.cg;
+    slot.cb = g.color.cb;
+    slot.ca = g.color.ca;
+    wi.wrapping_add(1usize)
+}
+
+pub fn emit_image(im: ImageItem, out: &mut [std::display::GlyphQuad], wi: usize) -> usize {
+    if wi >= out.len() {
+        return wi
+    }
+    let slot = match out.get_mut(wi) {
+        Some(s) => s,
+        None => return wi,
+    };
+    slot.x = im.x;
+    slot.y = im.y;
+    slot.w = im.w;
+    slot.h = im.h;
+    slot.u0 = im.u0;
+    slot.v0 = im.v0;
+    slot.u1 = im.u1;
+    slot.v1 = im.v1;
+    slot.cr = im.color.cr;
+    slot.cg = im.color.cg;
+    slot.cb = im.color.cb;
+    slot.ca = im.color.ca;
+    wi.wrapping_add(1usize)
+}
+
+pub fn emit_rect(rect: &RectItem, clip: Option<Clip>, out: &mut [std::display::Rect], wi: usize) -> usize {
+    let target = match clip {
+        Some(c) => intersect(rect, &c),
+        None => Some(*rect),
+    };
+    let r = match target {
+        Some(r) => r,
+        None => return wi,
+    };
+    if wi >= out.len() {
+        return wi
+    }
+    let slot = match out.get_mut(wi) {
+        Some(s) => s,
+        None => return wi,
+    };
+    slot.x = r.x;
+    slot.y = r.y;
+    slot.w = r.w;
+    slot.h = r.h;
+    slot.r = r.style.radius;
+    slot.cr = r.style.fill.cr;
+    slot.cg = r.style.fill.cg;
+    slot.cb = r.style.fill.cb;
+    slot.ca = r.style.fill.ca;
+    wi.wrapping_add(1usize)
+}
+
+pub fn emit_shadow(s: Shadow, clip: Option<Clip>, out: &mut [std::display::Rect], wi: usize) -> usize {
+    let border = rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let c = s.color;
+    let bw = 0.0f32;
+    let ra = s.radius;
+    let style = RectStyle {
+        fill: c,
+        border: border,
+        border_w: bw,
+        radius: ra,
+    };
+    let r = RectItem {
+        x: s.x + s.dx,
+        y: s.y + s.dy,
+        w: s.w,
+        h: s.h,
+        style: style,
+    };
+    emit_rect(&r, clip, out, wi)
+}
+
+pub fn intersect(rect: &RectItem, clip: &Clip) -> Option<RectItem> {
+    let x0 = if rect.x > clip.x {
+        rect.x
+    } else {
+        clip.x
+    };
+    let y0 = if rect.y > clip.y {
+        rect.y
+    } else {
+        clip.y
+    };
+    let x1 = if rect.x + rect.w < clip.x + clip.w {
+        rect.x + rect.w
+    } else {
+        clip.x + clip.w
+    };
+    let y1 = if rect.y + rect.h < clip.y + clip.h {
+        rect.y + rect.h
+    } else {
+        clip.y + clip.h
+    };
+    if x1 > x0 && y1 > y0 {
+        Some(RectItem {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            style: rect.style,
+        })
+    } else {
+        None
+    }
+}
+
+pub fn mk_clip(x: f32, y: f32, w: f32, h: f32) -> Clip {
+    Clip {
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+    }
+}
+
+pub fn mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, fill: Rgba) -> RectItem {
+    let border = rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let style = RectStyle {
+        fill: fill,
+        border: border,
+        border_w: 0.0f32,
+        radius: r,
+    };
+    RectItem {
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        style: style,
+    }
+}
+
+pub fn mk_shadow(x: f32, y: f32, w: f32, h: f32, radius: f32, color: Rgba, dx: f32, dy: f32) -> Shadow {
+    Shadow {
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        radius: radius,
+        color: color,
+        dx: dx,
+        dy: dy,
+    }
+}
+
+pub fn render_checksum(ctx: &mut GpuCtx, list: &[Item]) -> u64 {
+    let z = 0.0f32;
+    let q = std::display::Rect {
+        x: z,
+        y: z,
+        w: z,
+        h: z,
+        r: z,
+        cr: z,
+        cg: z,
+        cb: z,
+        ca: z,
+    };
+    let mut rects = [q; 64usize];
+    core::mem::drop(batch_rects(list, rects.as_mut_slice()));
+    core::mem::drop(ctx.begin(0.1f32, 0.1f32, 0.1f32, 1.0f32));
+    ctx.draw_rects(rects.as_slice());
+    ctx.finish();
+    let mut rgba = [0u8; 65_536];
+    let got = ctx.readback(&mut rgba);
+    let mut ck = 0u64;
+    let mut i = 0usize;
+    let limit = usize.from_u64(got);
+    while i < limit {
+        ck = ck.wrapping_mul(31u64).wrapping_add(u64.from_u8(rgba[i]));
+        i = i + 1usize
+    }
+    ck
+}
+
+pub fn rgba(cr: f32, cg: f32, cb: f32, ca: f32) -> Rgba {
+    Rgba {
+        cr: cr,
+        cg: cg,
+        cb: cb,
+        ca: ca,
+    }
+}
+
+pub fn scene_borders(list: &mut std::vec::Vec<Item>) {
+    let c0 = rgba(0.1f32, 0.5f32, 0.8f32, 1.0f32);
+    let r0 = mk_rect(20.0f32, 20.0f32, 80.0f32, 60.0f32, 12.0f32, c0);
+    match list.push(Item::Rect(r0)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+pub fn scene_clip(list: &mut std::vec::Vec<Item>) {
+    let clip0 = mk_clip(30.0f32, 30.0f32, 40.0f32, 40.0f32);
+    match list.push(Item::ClipPush(clip0)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+    let c0 = rgba(0.4f32, 0.4f32, 0.4f32, 1.0f32);
+    let r0 = mk_rect(10.0f32, 10.0f32, 100.0f32, 100.0f32, 2.0f32, c0);
+    match list.push(Item::Rect(r0)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+    match list.push(Item::ClipPop) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+pub fn scene_rects(list: &mut std::vec::Vec<Item>) {
+    let c0 = rgba(0.2f32, 0.6f32, 0.9f32, 1.0f32);
+    let r0 = mk_rect(10.0f32, 10.0f32, 50.0f32, 40.0f32, 4.0f32, c0);
+    match list.push(Item::Rect(r0)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+    let c1 = rgba(0.9f32, 0.2f32, 0.4f32, 1.0f32);
+    let r1 = mk_rect(70.0f32, 20.0f32, 60.0f32, 30.0f32, 6.0f32, c1);
+    match list.push(Item::Rect(r1)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+pub fn scene_shadow(list: &mut std::vec::Vec<Item>) {
+    let c0 = rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32);
+    let s0 = mk_shadow(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c0, 4.0f32, 4.0f32);
+    match list.push(Item::Shadow(s0)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+    let c1 = rgba(0.2f32, 0.7f32, 0.3f32, 1.0f32);
+    let r1 = mk_rect(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c1);
+    match list.push(Item::Rect(r1)) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn batch_clip() {
+        let mut list = std::vec::Vec::new();
+        let clip0 = mk_clip(30.0f32, 30.0f32, 40.0f32, 40.0f32);
+        match list.push(Item::ClipPush(clip0)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c0 = rgba(0.4f32, 0.4f32, 0.4f32, 1.0f32);
+        let r0 = mk_rect(10.0f32, 10.0f32, 100.0f32, 100.0f32, 2.0f32, c0);
+        match list.push(Item::Rect(r0)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        match list.push(Item::ClipPop) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c1 = rgba(1.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let r1 = mk_rect(50.0f32, 50.0f32, 10.0f32, 10.0f32, 0.0f32, c1);
+        match list.push(Item::Rect(r1)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let mut out = std::vec::Vec::new();
+        let z = 0.0f32;
+        let q = std::display::Rect {
+            x: z,
+            y: z,
+            w: z,
+            h: z,
+            r: z,
+            cr: z,
+            cg: z,
+            cb: z,
+            ca: z,
+        };
+        for _ in core::iter::range(0usize, 16usize) {
+            match out.push(q) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("oom"),
+            }
+        }
+        let n = batch_rects(list.as_slice(), out.as_mut_slice());
+        core::check::eq(n, 2usize);
+        match out.as_slice().get(0usize) {
+            Some(r) => {
+                core::check::eq(r.x, 30.0f32);
+                core::check::eq(r.y, 30.0f32);
+                core::check::eq(r.w, 40.0f32);
+                core::check::eq(r.h, 40.0f32)
+            },
+            None => core::panic::panic("empty"),
+        }
+        match out.as_slice().get(1usize) {
+            Some(r) => core::check::eq(r.x, 50.0f32),
+            None => core::panic::panic("empty"),
+        }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn batch_cull() {
+        let mut list = std::vec::Vec::new();
+        match list.push(Item::ClipPush(mk_clip(0.0f32, 0.0f32, 10.0f32, 10.0f32))) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c0 = rgba(1.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let r0 = mk_rect(100.0f32, 100.0f32, 10.0f32, 10.0f32, 0.0f32, c0);
+        match list.push(Item::Rect(r0)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        match list.push(Item::ClipPop) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let mut out = std::vec::Vec::new();
+        let z = 0.0f32;
+        let q = std::display::Rect {
+            x: z,
+            y: z,
+            w: z,
+            h: z,
+            r: z,
+            cr: z,
+            cg: z,
+            cb: z,
+            ca: z,
+        };
+        for _ in core::iter::range(0usize, 1usize) {
+            match out.push(q) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("oom"),
+            }
+        }
+        let n = batch_rects(list.as_slice(), out.as_mut_slice());
+        core::check::eq(n, 0usize)
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn batch_order() {
+        let mut list = std::vec::Vec::new();
+        let c0 = rgba(1.0f32, 0.0f32, 0.0f32, 1.0f32);
+        let r0 = mk_rect(0.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c0);
+        match list.push(Item::Rect(r0)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c1 = rgba(0.0f32, 1.0f32, 0.0f32, 1.0f32);
+        let r1 = mk_rect(20.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c1);
+        match list.push(Item::Rect(r1)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c2 = rgba(0.0f32, 0.0f32, 1.0f32, 1.0f32);
+        let r2 = mk_rect(40.0f32, 0.0f32, 10.0f32, 10.0f32, 0.0f32, c2);
+        match list.push(Item::Rect(r2)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let mut out = std::vec::Vec::new();
+        let z = 0.0f32;
+        let q = std::display::Rect {
+            x: z,
+            y: z,
+            w: z,
+            h: z,
+            r: z,
+            cr: z,
+            cg: z,
+            cb: z,
+            ca: z,
+        };
+        for _ in core::iter::range(0usize, 16usize) {
+            match out.push(q) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("oom"),
+            }
+        }
+        let n = batch_rects(list.as_slice(), out.as_mut_slice());
+        core::check::eq(n, 3usize);
+        match out.as_slice().get(0usize) {
+            Some(r) => core::check::eq(r.x, 0.0f32),
+            None => core::panic::panic("empty"),
+        }
+        match out.as_slice().get(1usize) {
+            Some(r) => core::check::eq(r.x, 20.0f32),
+            None => core::panic::panic("empty"),
+        }
+        match out.as_slice().get(2usize) {
+            Some(r) => core::check::eq(r.x, 40.0f32),
+            None => core::panic::panic("empty"),
+        }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn batch_shadow() {
+        let mut list = std::vec::Vec::new();
+        let c0 = rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32);
+        let s0 = mk_shadow(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c0, 4.0f32, 4.0f32);
+        match list.push(Item::Shadow(s0)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let c1 = rgba(0.2f32, 0.7f32, 0.3f32, 1.0f32);
+        let r1 = mk_rect(40.0f32, 40.0f32, 60.0f32, 50.0f32, 6.0f32, c1);
+        match list.push(Item::Rect(r1)) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        let mut out = std::vec::Vec::new();
+        let z = 0.0f32;
+        let q = std::display::Rect {
+            x: z,
+            y: z,
+            w: z,
+            h: z,
+            r: z,
+            cr: z,
+            cg: z,
+            cb: z,
+            ca: z,
+        };
+        for _ in core::iter::range(0usize, 16usize) {
+            match out.push(q) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("oom"),
+            }
+        }
+        let n = batch_rects(list.as_slice(), out.as_mut_slice());
+        core::check::eq(n, 2usize)
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn render_borders() {
+        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）";
+        match GpuCtx::create(160i32, 100i32) {
+            Ok(ctx) => {
+        #[with(close = c.close())]
+        let mut c = ctx;
+                let mut list = std::vec::Vec::new();
+                scene_borders(&mut list);
+                let ck = render_checksum(&mut c, list.as_slice());
+                let is_zero = ck == 0u64;
+                core::check::eq(is_zero, false)
+            },
+            Err(_) => core::mem::drop(std::io::print_line(gpu_skip_msg)),
+        }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn render_clip() {
+        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）";
+        match GpuCtx::create(160i32, 100i32) {
+            Ok(ctx) => {
+        #[with(close = c.close())]
+        let mut c = ctx;
+                let mut list = std::vec::Vec::new();
+                scene_clip(&mut list);
+                let ck = render_checksum(&mut c, list.as_slice());
+                let is_zero = ck == 0u64;
+                core::check::eq(is_zero, false)
+            },
+            Err(_) => core::mem::drop(std::io::print_line(gpu_skip_msg)),
+        }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn render_rects() {
+        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）";
+        match GpuCtx::create(160i32, 100i32) {
+            Ok(ctx) => {
+        #[with(close = c.close())]
+        let mut c = ctx;
+                let mut list = std::vec::Vec::new();
+                scene_rects(&mut list);
+                let ck = render_checksum(&mut c, list.as_slice());
+                let is_zero = ck == 0u64;
+                core::check::eq(is_zero, false)
+            },
+            Err(_) => core::mem::drop(std::io::print_line(gpu_skip_msg)),
+        }
+}
+
+#[test(crate::ui::render::GpuCtx)]
+fn render_shadow() {
+        let gpu_skip_msg = "SKIP: GPU ライブラリが見つかりません（headless デバイス作成に失敗）";
+        match GpuCtx::create(160i32, 100i32) {
+            Ok(ctx) => {
+        #[with(close = c.close())]
+        let mut c = ctx;
+                let mut list = std::vec::Vec::new();
+                scene_shadow(&mut list);
+                let ck = render_checksum(&mut c, list.as_slice());
+                let is_zero = ck == 0u64;
+                core::check::eq(is_zero, false)
+            },
+            Err(_) => core::mem::drop(std::io::print_line(gpu_skip_msg)),
+        }
+}

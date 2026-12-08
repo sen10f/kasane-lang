@@ -1,0 +1,3 @@
+fn main() {
+    core::mem::drop(1u32)
+}

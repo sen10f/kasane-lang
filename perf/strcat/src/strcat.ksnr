@@ -1,0 +1,19 @@
+const EXPECT_LEN: usize = 400_000usize;
+
+const N: usize = 200_000usize;
+
+pub fn build(n: usize) -> Result<usize, alloc::alloc::AllocError> {
+    let mut s = std::string::String::new();
+    for _ in core::iter::range(0usize, n) {
+        s.push_str("ab")?
+    }
+    Ok(s.len())
+}
+
+fn main() -> Result<(), std::io::Error> {
+    match build(N) {
+        Ok(len) => core::check::eq(len, EXPECT_LEN),
+        Err(_) => core::panic::panic("oom"),
+    }
+    Ok(())
+}

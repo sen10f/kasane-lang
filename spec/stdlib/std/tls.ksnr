@@ -1,0 +1,637 @@
+// `std.tls`: TLS。OpenSSL の `libssl.so.3` / `libcrypto.so.3` を `extern` で動的に読んで呼ぶ (`link "ライブラリ:名前"`)。
+// `unsafe` の許可は同梱の `std` が暗黙に持つ。どちらの共有ライブラリも無ければ、外部関数の読み込みの失敗として
+// `panic: cannot load the shared library ...` を出して終了コード 101 になる (3.8)。
+// サーバ: `TlsAcceptor.load` が PEM の証明書チェーンと秘密鍵を読み、`accept` が受けた `TcpStream` を包む。
+// クライアント: `connect` と `connect_with` は証明書とホスト名の検証を既定で行う (CA は既定の場所、
+// または `ca_file` の PEM)。検証を外す経路はない。
+// `TlsStream` の読み書きは `TcpStream` の fd の上で行い、タイムアウトは `TcpStream` の設定に従う。
+// `TlsStream` と `TlsAcceptor` は線形: `close` で消費する。
+// `TlsStream` は `std.io.Read` / `std.io.Write` を実装する。
+// 1 回の読み書きは `MAX_CHUNK` バイトまで (`i32` の長さに収めるため)。
+const MAX_CHUNK: usize = 16_384usize;
+
+const PEM_FILE: i32 = 1i32;
+
+const SET_MIN_PROTO: i32 = 123i32;
+
+const SNI_HOST_NAME: i32 = 55i32;
+
+const TLS12: i64 = 771i64;
+
+const VERIFY_PEER: i32 = 1i32;
+
+const ZERO_RETURN: i32 = 6i32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    Io(std::io::Error),
+    Load(u64),
+    Name,
+    Net(std::net::Error),
+    Ssl(i32),
+    Verify(i64),
+}
+
+// サーバの設定 (`SSL_CTX`)。`accept` の度に、この設定から接続ごとのセッションを作る。
+#[linear]
+pub struct TlsAcceptor {
+    ctx: *mut u8,
+}
+
+// TLS の接続 1 本。`tcp` の fd の上に `ssl` のセッションがある。
+#[linear]
+pub struct TlsStream {
+    ssl: *mut u8,
+    tcp: std::net::TcpStream,
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libcrypto.so.3:ERR_get_error"]
+    fn c_err_get_error() -> u64;
+}
+
+extern "C" {
+    #[uses(io::handle)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_accept"]
+    fn c_ssl_accept(ssl: *mut u8) -> i32;
+}
+
+extern "C" {
+    #[uses(io::handle)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_connect"]
+    fn c_ssl_connect(ssl: *mut u8) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_ctrl"]
+    fn c_ssl_ctrl(ssl: *mut u8, cmd: i32, larg: i64, parg: *const u8) -> i64;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_check_private_key"]
+    fn c_ssl_ctx_check_private_key(ctx: *mut u8) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_ctrl"]
+    fn c_ssl_ctx_ctrl(ctx: *mut u8, cmd: i32, larg: i64, parg: *mut u8) -> i64;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_free"]
+    fn c_ssl_ctx_free(ctx: *mut u8);
+}
+
+// 系の CA 束を固定パスから読む (Q17)。ctx_system_ca と同じく、読むことを効果に出さない。利用者の渡すパスを読む
+// c_ssl_ctx_load_verify_locations (io.fs) と同じ C の関数を、効果の欄を分けるために別の名前で宣言する。
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_load_verify_locations"]
+    fn c_ssl_ctx_load_system_ca(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32;
+}
+
+extern "C" {
+    #[uses(io::fs::read)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_load_verify_locations"]
+    fn c_ssl_ctx_load_verify_locations(ctx: *mut u8, file: *const u8, dir: *const u8) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_new"]
+    fn c_ssl_ctx_new(method: *const u8) -> *mut u8;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_set_verify"]
+    fn c_ssl_ctx_set_verify(ctx: *mut u8, mode: i32, callback: *mut u8);
+}
+
+extern "C" {
+    #[uses(io::fs::read)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_use_certificate_chain_file"]
+    fn c_ssl_ctx_use_certificate_chain_file(ctx: *mut u8, file: *const u8) -> i32;
+}
+
+extern "C" {
+    #[uses(io::fs::read)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_CTX_use_PrivateKey_file"]
+    fn c_ssl_ctx_use_private_key_file(ctx: *mut u8, file: *const u8, kind: i32) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_free"]
+    fn c_ssl_free(ssl: *mut u8);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_get_error"]
+    fn c_ssl_get_error(ssl: *mut u8, ret: i32) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_get_verify_result"]
+    fn c_ssl_get_verify_result(ssl: *mut u8) -> i64;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_new"]
+    fn c_ssl_new(ctx: *mut u8) -> *mut u8;
+}
+
+extern "C" {
+    #[uses(io::handle)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_read"]
+    fn c_ssl_read(ssl: *mut u8, buffer: *mut u8, num: i32) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_set1_host"]
+    fn c_ssl_set1_host(ssl: *mut u8, host: *const u8) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_set_fd"]
+    fn c_ssl_set_fd(ssl: *mut u8, fd: i32) -> i32;
+}
+
+extern "C" {
+    #[uses(io::handle)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_shutdown"]
+    fn c_ssl_shutdown(ssl: *mut u8) -> i32;
+}
+
+extern "C" {
+    #[uses(io::handle)]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:SSL_write"]
+    fn c_ssl_write(ssl: *mut u8, buffer: *const u8, num: i32) -> i32;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:TLS_client_method"]
+    fn c_tls_client_method() -> *const u8;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "libssl.so.3:TLS_server_method"]
+    fn c_tls_server_method() -> *const u8;
+}
+
+impl TlsAcceptor {
+    // 受けた `TcpStream` の上で TLS の握手をする。失敗したら `tcp` を閉じて理由を返す。
+    pub fn accept(&self, tcp: std::net::TcpStream) -> Result<TlsStream, Error> {
+        let fd = tcp.fd();
+        let ssl = new_session(self.ctx);
+        if is_null(ssl) {
+            return refuse(tcp, Error::Ssl(0i32))
+        }
+        if set_fd(ssl, fd) != 1i32 {
+            free_session(ssl);
+            return refuse(tcp, Error::Ssl(0i32))
+        }
+        let ret = accept_session(ssl);
+        if ret != 1i32 {
+            let failed = handshake_failure(ssl, ret);
+            free_session(ssl);
+            return refuse(tcp, failed)
+        }
+        Ok(TlsStream {
+            ssl: ssl,
+            tcp: tcp,
+        })
+    }
+
+    // サーバの設定を閉じる (接続ごとのセッションは `TlsStream.close` で解放済みであること)。
+    pub fn close(self) {
+        let TlsAcceptor {
+            ctx: ctx,
+        } = self;
+        free_ctx(ctx)
+    }
+
+    // PEM の証明書チェーンと秘密鍵を読む。秘密鍵が証明書と合わなければ `Load`。
+    pub fn load(cert_file: &str, key_file: &str) -> Result<TlsAcceptor, Error> {
+        // C (OpenSSL) がパスを開くので std.fs の範囲を通せない。io.fs.read の範囲があれば開かずに拒む (閉じた側)。
+        if std::fs::scope_on(false) {
+            return Err(Error::Io(std::fs::scope_denied()))
+        }
+        let cert = c_string(cert_file)?;
+        let key = c_string(key_file)?;
+        let ctx = new_ctx(server_method());
+        if is_null(ctx) {
+            return Err(Error::Ssl(0i32))
+        }
+        let loaded = ctx_use_cert(ctx, cert.as_slice());
+        if loaded != 1i32 {
+            let failed = Error::Load(last_error());
+            free_ctx(ctx);
+            return Err(failed)
+        }
+        let key_ok = ctx_use_key(ctx, key.as_slice());
+        if key_ok != 1i32 || ctx_check_key(ctx) != 1i32 {
+            let failed = Error::Load(last_error());
+            free_ctx(ctx);
+            return Err(failed)
+        }
+        Ok(TlsAcceptor {
+            ctx: ctx,
+        })
+    }
+}
+
+impl TlsStream {
+    // 接続の終わり: close_notify を送り (届かなくてもよい)、セッションを解放して、TCP を閉じる。
+    pub fn close(self) -> Result<(), std::net::Error> {
+        let TlsStream {
+            ssl: ssl,
+            tcp: tcp,
+        } = self;
+        shutdown_and_free(ssl);
+        tcp.close()
+    }
+}
+
+impl std::io::Write<uses![io::handle]> for TlsStream {
+    fn flush(&mut self) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+
+    fn write(&mut self, buffer: &[u8]) -> Result<usize, std::io::Error> {
+        let want = chunk_len(buffer.len());
+        let put = ssl_write(self.ssl, buffer, want);
+        if put > 0i32 {
+            return match usize.try_from_i32(put) {
+                Ok(n) => Ok(n),
+                Err(_) => Err(io_failure(0i32)),
+            }
+        }
+        Err(io_failure(failure_code(self.ssl, put)))
+    }
+}
+
+impl std::io::Read<uses![io::handle]> for TlsStream {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, std::io::Error> {
+        let want = chunk_len(buffer.len());
+        let got = ssl_read(self.ssl, buffer, want);
+        if got > 0i32 {
+            return match usize.try_from_i32(got) {
+                Ok(n) => Ok(n),
+                Err(_) => Err(io_failure(0i32)),
+            }
+        }
+        let code = failure_code(self.ssl, got);
+        if code == ZERO_RETURN {
+            return Ok(0usize)
+        }
+        Err(io_failure(code))
+    }
+}
+
+fn accept_session(ssl: *mut u8) -> i32 {
+    unsafe { safety!("tls", "SSL_accept runs the server handshake on the session's socket");
+        c_ssl_accept(ssl)
+    }
+}
+
+fn bind_host(ssl: *mut u8, host: &[u8]) -> i32 {
+    let name = byte_ptr(host);
+    let checked = unsafe { safety!("tls", "SSL_set1_host copies the NUL-terminated name");
+        c_ssl_set1_host(ssl, name)
+    };
+    let sni = unsafe { safety!("tls", "SSL_ctrl sets the SNI host name; the name is copied");
+        c_ssl_ctrl(ssl, SNI_HOST_NAME, 0i64, name)
+    };
+    if sni == 0i64 {
+        return 0i32
+    }
+    checked
+}
+
+// `value` の先頭の要素を指す (元の `Vec` の中身が生きている間だけ)。
+fn byte_ptr(value: &[u8]) -> *const u8 {
+    unsafe { safety!("tls", "the pointer names the vector's first byte; the caller keeps the vector alive");
+        core::ptr::from_ref(value)
+    }
+}
+
+// 文字列を NUL 終端のバイト列にする。文字列に NUL があれば `Name`。
+fn c_string(text: &str) -> Result<std::vec::Vec<u8>, Error> {
+    if text.contains("\0") {
+        return Err(Error::Name)
+    }
+    let mut out = std::vec::Vec::new();
+    out.extend_from_slice(text.as_bytes())?;
+    out.push(0u8)?;
+    Ok(out)
+}
+
+// 1 回の読み書きの長さ (`i32`)。`MAX_CHUNK` で打ち切る。
+fn chunk_len(n: usize) -> i32 {
+    if n > MAX_CHUNK {
+        return 16_384i32
+    }
+    match i32.try_from_usize(n) {
+        Ok(v) => v,
+        Err(_) => 16_384i32,
+    }
+}
+
+fn client_method() -> *const u8 {
+    unsafe { safety!("tls", "TLS_client_method returns a static method table");
+        c_tls_client_method()
+    }
+}
+
+// クライアント: 既定の CA で証明書とホスト名を検証して接続する。
+pub fn connect(address: &str, host: &str) -> Result<TlsStream, Error> {
+    let host_name = c_string(host)?;
+    let tcp = std::net::connect(address)?;
+    let ctx = new_ctx(client_method());
+    if is_null(ctx) {
+        return refuse(tcp, Error::Ssl(0i32))
+    }
+    set_verify(ctx);
+    if ctx_default_ca(ctx) != 1i32 {
+        free_ctx(ctx);
+        return refuse(tcp, Error::Load(0u64))
+    }
+    finish_client(tcp, ctx, host_name.as_slice())
+}
+
+fn connect_session(ssl: *mut u8) -> i32 {
+    unsafe { safety!("tls", "SSL_connect runs the client handshake on the session's socket");
+        c_ssl_connect(ssl)
+    }
+}
+
+// クライアント: `ca_file` (PEM) の CA で検証する。空文字列なら系の CA 束 (固定パス。無ければ Err(Load(0)))。
+// `host` は証明書の名前と照合する (SNI にも使う)。
+pub fn connect_with(address: &str, host: &str, ca_file: &str) -> Result<TlsStream, Error> {
+    // CA のファイルも OpenSSL が開くので、io.fs.read の範囲があれば拒む (空なら系の CA で、固定パスの読み)。
+    if !ca_file.is_empty() && std::fs::scope_on(false) {
+        return Err(Error::Io(std::fs::scope_denied()))
+    }
+    let host_name = c_string(host)?;
+    let ca_path = c_string(ca_file)?;
+    let tcp = std::net::connect(address)?;
+    let ctx = new_ctx(client_method());
+    if is_null(ctx) {
+        return refuse(tcp, Error::Ssl(0i32))
+    }
+    set_verify(ctx);
+    if ca_file.is_empty() {
+        if ctx_default_ca(ctx) != 1i32 {
+            free_ctx(ctx);
+            return refuse(tcp, Error::Load(0u64))
+        }
+    } else if ctx_load_ca(ctx, ca_path.as_slice()) != 1i32 {
+        let failed = Error::Load(last_error());
+        free_ctx(ctx);
+        return refuse(tcp, failed)
+    }
+    finish_client(tcp, ctx, host_name.as_slice())
+}
+
+fn ctx_check_key(ctx: *mut u8) -> i32 {
+    unsafe { safety!("tls", "SSL_CTX_check_private_key compares the certificate and the key");
+        c_ssl_ctx_check_private_key(ctx)
+    }
+}
+
+// 既定の CA (系の束) を固定パスの一覧の最初に読めたものから読む
+// (Debian・Ubuntu・Arch、Fedora・RHEL の 2 つ、openSUSE、Alpine・macOS の順)。
+// SSL_CERT_FILE・SSL_CERT_DIR は読まない (細分化 5.3。環境で CA を差し替えるなら connect_with の ca_file)。
+// どれも無ければ 0。
+fn ctx_default_ca(ctx: *mut u8) -> i32 {
+    if ctx_system_ca(ctx, "/etc/ssl/certs/ca-certificates.crt\0") {
+        return 1i32
+    }
+    if ctx_system_ca(ctx, "/etc/pki/tls/certs/ca-bundle.crt\0") {
+        return 1i32
+    }
+    if ctx_system_ca(ctx, "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem\0") {
+        return 1i32
+    }
+    if ctx_system_ca(ctx, "/etc/ssl/ca-bundle.pem\0") {
+        return 1i32
+    }
+    if ctx_system_ca(ctx, "/etc/ssl/cert.pem\0") {
+        return 1i32
+    }
+    0i32
+}
+
+fn ctx_load_ca(ctx: *mut u8, file: &[u8]) -> i32 {
+    let path = byte_ptr(file);
+    unsafe { safety!("tls", "SSL_CTX_load_verify_locations reads the PEM file at the NUL-ended path");
+        c_ssl_ctx_load_verify_locations(ctx, path, core::ptr::null_mut())
+    }
+}
+
+// 系の CA 束を固定パス (NUL 終端の字面) から読めたか。
+// 読めなかったときに積まれた OpenSSL のエラーは捨てる (後の失敗の符号を汚さない)。
+fn ctx_system_ca(ctx: *mut u8, path: &str) -> bool {
+    let file = byte_ptr(path.as_bytes());
+    let loaded = unsafe { safety!("tls", "SSL_CTX_load_verify_locations reads the fixed system CA bundle");
+        c_ssl_ctx_load_system_ca(ctx, file, core::ptr::null_mut())
+    };
+    if loaded == 1i32 {
+        return true
+    }
+    while last_error() != 0u64 {
+        core::mem::drop(0u8)
+    }
+    false
+}
+
+fn ctx_use_cert(ctx: *mut u8, file: &[u8]) -> i32 {
+    let path = byte_ptr(file);
+    unsafe { safety!("tls", "SSL_CTX_use_certificate_chain_file reads the PEM chain named by the path");
+        c_ssl_ctx_use_certificate_chain_file(ctx, path)
+    }
+}
+
+fn ctx_use_key(ctx: *mut u8, file: &[u8]) -> i32 {
+    let path = byte_ptr(file);
+    unsafe { safety!("tls", "SSL_CTX_use_PrivateKey_file reads the PEM key named by the path");
+        c_ssl_ctx_use_private_key_file(ctx, path, PEM_FILE)
+    }
+}
+
+// `SSL_get_error` の値 (`ret` は直前の呼び出しの戻り値)。
+fn failure_code(ssl: *mut u8, ret: i32) -> i32 {
+    unsafe { safety!("tls", "SSL_get_error only inspects the session's last result");
+        c_ssl_get_error(ssl, ret)
+    }
+}
+
+fn finish_client(tcp: std::net::TcpStream, ctx: *mut u8, host_name: &[u8]) -> Result<TlsStream, Error> {
+    let ssl = new_session(ctx);
+    free_ctx(ctx);
+    if is_null(ssl) {
+        return refuse(tcp, Error::Ssl(0i32))
+    }
+    let bound = bind_host(ssl, host_name);
+    if bound != 1i32 || set_fd(ssl, tcp.fd()) != 1i32 {
+        free_session(ssl);
+        return refuse(tcp, Error::Ssl(0i32))
+    }
+    let ret = connect_session(ssl);
+    if ret != 1i32 {
+        let failed = handshake_failure(ssl, ret);
+        free_session(ssl);
+        return refuse(tcp, failed)
+    }
+    Ok(TlsStream {
+        ssl: ssl,
+        tcp: tcp,
+    })
+}
+
+fn free_ctx(ctx: *mut u8) {
+    unsafe { safety!("tls", "SSL_CTX_free releases the context created by SSL_CTX_new");
+        c_ssl_ctx_free(ctx)
+    }
+}
+
+fn free_session(ssl: *mut u8) {
+    unsafe { safety!("tls", "SSL_free releases the session created by SSL_new");
+        c_ssl_free(ssl)
+    }
+}
+
+// 失敗したら `Verify` (検証の理由)、そうでなければ `SSL_get_error` の値を `Ssl` にする。
+fn handshake_failure(ssl: *mut u8, ret: i32) -> Error {
+    let verify = verify_result(ssl);
+    if verify != 0i64 {
+        return Error::Verify(verify)
+    }
+    Error::Ssl(failure_code(ssl, ret))
+}
+
+// `SSL_get_error` などの値を `std.io.Error` に写す (種類は `Other`、`code` に値)。
+fn io_failure(code: i32) -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: code,
+    }
+}
+
+fn is_null(pointer: *mut u8) -> bool {
+    unsafe { safety!("tls", "compares the address only; the pointer is not dereferenced");
+        core::ptr::is_null(core::ptr::as_const(pointer))
+    }
+}
+
+// 直前の OpenSSL のエラー (キューの先頭、無ければ 0)。読んだものはキューから消える。
+fn last_error() -> u64 {
+    unsafe { safety!("tls", "ERR_get_error pops the thread's error queue");
+        c_err_get_error()
+    }
+}
+
+fn new_ctx(method: *const u8) -> *mut u8 {
+    unsafe { safety!("tls", "SSL_CTX_new allocates a context from a static method table");
+        c_ssl_ctx_new(method)
+    }
+}
+
+fn new_session(ctx: *mut u8) -> *mut u8 {
+    unsafe { safety!("tls", "SSL_new allocates a session that refers to the context");
+        c_ssl_new(ctx)
+    }
+}
+
+// 失敗した握手などで `tcp` を閉じて、理由を返す。
+fn refuse(tcp: std::net::TcpStream, failed: Error) -> Result<TlsStream, Error> {
+    core::mem::drop(tcp.close());
+    Err(failed)
+}
+
+// サーバ・クライアントの方式の表 (static)。
+fn server_method() -> *const u8 {
+    unsafe { safety!("tls", "TLS_server_method returns a static method table");
+        c_tls_server_method()
+    }
+}
+
+fn set_fd(ssl: *mut u8, fd: i32) -> i32 {
+    unsafe { safety!("tls", "SSL_set_fd binds the session to the socket, which the TcpStream owns");
+        c_ssl_set_fd(ssl, fd)
+    }
+}
+
+// 証明書とホスト名の検証を有効にする (既定の経路は TLS 1.2 以上)。
+fn set_verify(ctx: *mut u8) {
+    unsafe { safety!("tls", "SSL_CTX_set_verify enables peer verification; no custom callback");
+        let no_callback: *mut u8 = core::ptr::null_mut();
+        c_ssl_ctx_set_verify(ctx, VERIFY_PEER, no_callback);
+        let no_arg: *mut u8 = core::ptr::null_mut();
+        core::mem::drop(c_ssl_ctx_ctrl(ctx, SET_MIN_PROTO, TLS12, no_arg))
+    }
+}
+
+// 接続を閉じる前の処理: close_notify を送って (失敗は無視)、セッションを解放する。
+fn shutdown_and_free(ssl: *mut u8) {
+    unsafe { safety!("tls", "SSL_shutdown sends close_notify, best effort; then the session is freed");
+        core::mem::drop(c_ssl_shutdown(ssl));
+        c_ssl_free(ssl)
+    }
+}
+
+fn ssl_read(ssl: *mut u8, buffer: &mut [u8], want: i32) -> i32 {
+    unsafe { safety!("tls", "SSL_read writes at most `want` bytes into the slice (alive for the call)");
+        c_ssl_read(ssl, core::ptr::from_mut(buffer), want)
+    }
+}
+
+fn ssl_write(ssl: *mut u8, buffer: &[u8], want: i32) -> i32 {
+    unsafe { safety!("tls", "SSL_write reads at most `want` bytes from the slice (alive for the call)");
+        c_ssl_write(ssl, core::ptr::from_ref(buffer), want)
+    }
+}
+
+fn verify_result(ssl: *mut u8) -> i64 {
+    unsafe { safety!("tls", "SSL_get_verify_result reports the outcome of the peer check");
+        c_ssl_get_verify_result(ssl)
+    }
+}

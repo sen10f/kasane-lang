@@ -1,0 +1,546 @@
+pub const K_BMUT: usize = 5usize;
+
+pub const K_BSHR: usize = 6usize;
+
+pub const K_MOVE: usize = 2usize;
+
+pub const K_PART: usize = 4usize;
+
+// 使い方の種類: 読む・移動する・全体を書く・一部を書く・可変で借りる・共有で借りる。
+pub const K_READ: usize = 1usize;
+
+pub const K_WRITE: usize = 3usize;
+
+pub const ST_CONS: usize = 3usize;
+
+pub const ST_LIVE: usize = 0usize;
+
+pub const ST_MOVED: usize = 1usize;
+
+pub const ST_UNDEC: usize = 2usize;
+
+// 借用 1 件: holder (借り手の局所) が target (借り先の局所) の欄の道 [ps, pe) を借りている (空の道は根全体)。
+#[derive(Clone, Copy)]
+pub struct Br {
+    pub holder: usize,
+    pub target: usize,
+    pub mutb: usize,
+    pub ps: usize,
+    pub pe: usize,
+}
+
+pub struct Cx {
+    pub p: parse::cur::P,
+    pub src: std::vec::Vec<u8>,
+    pub dat: Dat,
+    pub rep: Rep,
+    pub fnr: FnInfo,
+    pub tcls: std::vec::Vec<usize>,
+}
+
+// 局所と借用の表、深さごとの「次の文の先頭トークン」と「ブロックの閉じ位置」。
+pub struct Dat {
+    pub locs: std::vec::Vec<Loc>,
+    pub brs: std::vec::Vec<Br>,
+    pub nexts: std::vec::Vec<usize>,
+    pub bends: std::vec::Vec<usize>,
+    pub depth: usize,
+}
+
+// 関数の頭の情報: 戻り値が参照か、その寿命 (トークン番号、0 は省略)、省略の規則の源の局所 (1 始まり、0 は無し)。
+pub struct FnInfo {
+    pub ret_ref: usize,
+    pub ret_life: usize,
+    pub elide: usize,
+}
+
+// 局所 1 本。a・b は名前の範囲、depth は宣言したブロックの深さ、fin はそのブロックの閉じ波括弧。
+#[derive(Clone, Copy)]
+pub struct Loc {
+    pub a: usize,
+    pub b: usize,
+    pub cl: usize,
+    pub mu: usize,
+    pub rf: usize,
+    pub pa: usize,
+    pub li: usize,
+    pub ir: usize,
+    pub dp: usize,
+    pub fi: usize,
+    pub st: usize,
+}
+
+// 診断の出力と数え。
+pub struct Rep {
+    pub path: std::string::String,
+    pub out: std::string::String,
+    pub errors: usize,
+    pub undec: usize,
+}
+
+// 局所 idx の根全体への使い方 kind を記録する (欄の道は空 = すべての欄と重なる)。
+pub fn access(cx: &mut Cx, idx: usize, kind: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
+    access_at(cx, idx, kind, tok, 0usize, 0usize)
+}
+
+// 局所 idx の欄の道 [ps, pe) への使い方 kind を記録する。移動済み・消費済みの使用、借用の競合を E3002・E3003・E3010 で報告する。
+// 競合は借用の欄の道と重なるときだけ (`c.ar` を借りている間の `c.tc` の使用は競合しない)。
+pub fn access_at(cx: &mut Cx, idx: usize, kind: usize, tok: usize, ps: usize, pe: usize) -> Result<(), alloc::alloc::AllocError> {
+    let l = loc(cx, idx);
+    if kind != K_WRITE {
+        if l.st == ST_MOVED {
+            diag(cx, "E3002", tok, "移動した後の値を使う")?
+        }
+        if l.st == ST_CONS {
+            diag(cx, "E3003", tok, "消費した線形値を使う")?
+        }
+        if l.st == ST_UNDEC {
+            undec(cx)
+        }
+    }
+    let mut clash = false;
+    let nb = cx.dat.brs.len();
+    for k in core::iter::range(0usize, nb) {
+        if !clash {
+            let br = match cx.dat.brs.as_slice().get(k) {
+                Some(x) => *x,
+                None => empty_br(),
+            };
+            let writes0 = kind == K_WRITE || kind == K_PART;
+            let writes = writes0 || kind == K_MOVE;
+            let conflict = br.mutb == 1usize || writes || kind == K_BMUT;
+            let hit = br.target == idx && br.holder != idx && conflict;
+            let ov = hit && paths_overlap(cx.src.as_slice(), br.ps, br.pe, ps, pe);
+            if ov && alive(cx, br.holder) {
+                clash = true;
+                diag(cx, "E3010", tok, "借用中の値を変更・移動・借用する")?
+            }
+        }
+    }
+    if kind == K_MOVE {
+        if l.cl == borrow::base::LIN {
+            set_st(cx, idx, ST_CONS)
+        } else {
+            set_st(cx, idx, ST_MOVED)
+        }
+    }
+    if kind == K_WRITE {
+        set_st(cx, idx, ST_LIVE)
+    }
+    Ok(())
+}
+
+// 局所 k を借用の借り手にする: 借り先 target (番号) の欄の道 [ps, pe) を借り、借り手の参照先を記録する。
+pub fn add_borrow(cx: &mut Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc::alloc::AllocError> {
+    let mut l = loc(cx, k);
+    l.rf = target.wrapping_add(1usize);
+    match cx.dat.locs.as_mut_slice().get_mut(k) {
+        Some(x) => {
+            *x = l
+        },
+        None => core::mem::drop(0u8),
+    }
+    cx.dat.brs.push(Br {
+        holder: k,
+        target: target,
+        mutb: mutb,
+        ps: ps,
+        pe: pe,
+    })?;
+    Ok(())
+}
+
+// 借り手 h が、トークン tok の後でまだ使われるか。深さ h.depth の現在の文の後から、閉じ位置までを見る。
+// 同じ名前の `let` が先に出たら、もう別の束縛なので使われない。
+pub fn alive(cx: &Cx, h: usize) -> bool {
+    let l = loc(cx, h);
+    let from = match cx.dat.nexts.as_slice().get(l.dp) {
+        Some(x) => *x,
+        None => 0usize,
+    };
+    let name = resolve::ast::text(cx.src.as_slice(), l.a, l.b);
+    let mut k = from;
+    while k < l.fi {
+        let t = parse::cur::peek_at(&cx.p, k);
+        let same_text = resolve::ast::tok_text(&cx.p, cx.src.as_slice(), k) == name;
+        if t.kind == parse::tok::Kind::Ident && same_text {
+            return true
+        }
+        if borrow::base::is_kw_tok(&cx.p, k, parse::tok::KW_LET) {
+            let j = if borrow::base::is_kw_tok(&cx.p, k.wrapping_add(1usize), parse::tok::KW_MUT) {
+                k.wrapping_add(2usize)
+            } else {
+                k.wrapping_add(1usize)
+            };
+            if resolve::ast::tok_text(&cx.p, cx.src.as_slice(), j) == name {
+                return false
+            }
+        }
+        k = k.wrapping_add(1usize)
+    }
+    false
+}
+
+// 局所を一つ宣言する。戻り値は新しい番号。
+pub fn declare(cx: &mut Cx, a: usize, b: usize, cls: usize, mutb: usize, tok: usize) -> Result<usize, alloc::alloc::AllocError> {
+    let d = cx.dat.depth;
+    let fin = match cx.dat.bends.as_slice().get(d) {
+        Some(x) => *x,
+        None => 0usize,
+    };
+    let l = mk_loc(a, b, cls, mutb, d, fin);
+    let at = cx.dat.locs.len();
+    cx.dat.locs.push(l)?;
+    core::mem::drop(tok);
+    Ok(at)
+}
+
+// 名前の付いた束縛 (PBind のトークン ti) を宣言する。
+pub fn declare_tok(cx: &mut Cx, ti: usize, cls: usize, mutb: usize) -> Result<usize, alloc::alloc::AllocError> {
+    let (a, b) = borrow::base::tok_range(&cx.p, ti);
+    declare(cx, a, b, cls, mutb, ti)
+}
+
+// 診断 1 件: `error CODE パス:行: 内容`。tok の行を使う。
+pub fn diag(cx: &mut Cx, code: &str, tok: usize, msg: &str) -> Result<(), alloc::alloc::AllocError> {
+    let line = resolve::ast::line_of(&cx.p, tok);
+    cx.rep.out.push_str("error ")?;
+    cx.rep.out.push_str(code)?;
+    cx.rep.out.push(' ')?;
+    cx.rep.out.push_str(cx.rep.path.as_str())?;
+    cx.rep.out.push(':')?;
+    cx.rep.out.push_u64(u64.from_usize(line))?;
+    cx.rep.out.push_str(": ")?;
+    cx.rep.out.push_str(msg)?;
+    cx.rep.out.push('\n')?;
+    cx.rep.errors = cx.rep.errors.wrapping_add(1usize);
+    Ok(())
+}
+
+// 道の結合: 根からの道 [bs, be) (空なら根そのもの) に欄 [fs, fe) を足す。
+pub fn dot_join(bs: usize, be: usize, fs: usize, fe: usize) -> (usize, usize) {
+    if bs == be {
+        return (fs, fe)
+    }
+    (bs, fe)
+}
+
+// 空の借用 (範囲外の参照の既定)。
+pub fn empty_br() -> Br {
+    Br {
+        holder: 0usize,
+        target: 0usize,
+        mutb: 0usize,
+        ps: 0usize,
+        pe: 0usize,
+    }
+}
+
+// 空の局所 (範囲外の参照の既定)。
+pub fn empty_loc() -> Loc {
+    mk_loc(0usize, 0usize, 0usize, 0usize, 0usize, 0usize)
+}
+
+// 名前の範囲が src の [a, b) と同じ局所の番号 + 1 (最も内側。無ければ 0)。
+pub fn find(cx: &Cx, a: usize, b: usize) -> usize {
+    let s = resolve::ast::text(cx.src.as_slice(), a, b);
+    find_text(cx, s)
+}
+
+// 名前 (文字列) で局所を引く (最も内側の番号 + 1、無ければ 0)。
+pub fn find_text(cx: &Cx, s: &str) -> usize {
+    let n = cx.dat.locs.len();
+    let mut k = n;
+    while k > 0usize {
+        k = k.wrapping_sub(1usize);
+        let l = loc(cx, k);
+        if resolve::ast::text(cx.src.as_slice(), l.a, l.b) == s {
+            return k.wrapping_add(1usize)
+        }
+    }
+    0usize
+}
+
+// 式の根の下に添字があるか (`c.v[i].x` など)。
+#[stack(8192)]
+pub fn has_index(cx: &Cx, e: usize) -> bool {
+    if e == 0usize {
+        return false
+    }
+    let n = parse::ast::get(&cx.p.ast, e);
+    if n.kind == parse::ast::Kind::Index {
+        return true
+    }
+    if n.kind == parse::ast::Kind::Dot {
+        return has_index(cx, n.a)
+    }
+    false
+}
+
+// 分岐の合流: acc (none なら未確定) に cur を足す。
+pub fn join_into(cx: &Cx, acc: &mut std::vec::Vec<usize>, cur: &std::vec::Vec<usize>) {
+    for k in core::iter::range(0usize, acc.len()) {
+        let a = match acc.as_slice().get(k) {
+            Some(x) => *x,
+            None => ST_UNDEC,
+        };
+        let b = match cur.as_slice().get(k) {
+            Some(x) => *x,
+            None => ST_UNDEC,
+        };
+        let cls = loc(cx, k).cl;
+        borrow::base::set_usize(acc, k, join_st(a, b, cls))
+    }
+}
+
+// 二つの分岐の状態の合流。線形値の生存と消費が食い違うときは不明にする。
+pub fn join_st(a: usize, b: usize, cls: usize) -> usize {
+    if a == b {
+        return a
+    }
+    if a == ST_UNDEC || b == ST_UNDEC {
+        return ST_UNDEC
+    }
+    if cls == borrow::base::LIN {
+        return ST_UNDEC
+    }
+    ST_MOVED
+}
+
+// 局所 k の写し (範囲外は既定の値)。
+pub fn loc(cx: &Cx, k: usize) -> Loc {
+    match cx.dat.locs.as_slice().get(k) {
+        Some(l) => *l,
+        None => empty_loc(),
+    }
+}
+
+// 生存中の局所の状態を不明にする (移動したかもしれないとき)。
+pub fn mark_undec(cx: &mut Cx, idx: usize) {
+    let l = loc(cx, idx);
+    if l.st == ST_LIVE {
+        set_st(cx, idx, ST_UNDEC)
+    }
+}
+
+// 局所の作り方 (宣言の直後は生存、参照情報は無し)。
+pub fn mk_loc(a: usize, b: usize, cls: usize, mb: usize, dp: usize, fi: usize) -> Loc {
+    let z = 0usize;
+    Loc {
+        a: a,
+        b: b,
+        cl: cls,
+        mu: mb,
+        rf: z,
+        pa: z,
+        li: z,
+        ir: z,
+        dp: dp,
+        fi: fi,
+        st: z,
+    }
+}
+
+pub fn new(p: parse::cur::P, src: std::vec::Vec<u8>, path: &str) -> Result<Cx, alloc::alloc::AllocError> {
+    let mut nx = std::vec::Vec::new();
+    nx.push(0usize)?;
+    let mut be = std::vec::Vec::new();
+    be.push(0usize)?;
+    let vl = std::vec::Vec::new();
+    let vb = std::vec::Vec::new();
+    let dat = Dat {
+        locs: vl,
+        brs: vb,
+        nexts: nx,
+        bends: be,
+        depth: 0usize,
+    };
+    let pth = std::string::String::from_str(path)?;
+    let ob = std::string::String::new();
+    let rep = Rep {
+        path: pth,
+        out: ob,
+        errors: 0usize,
+        undec: 0usize,
+    };
+    let fnr = FnInfo {
+        ret_ref: 0usize,
+        ret_life: 0usize,
+        elide: 0usize,
+    };
+    let tcls = std::vec::Vec::new();
+    Ok(Cx {
+        p: p,
+        src: src,
+        dat: dat,
+        rep: rep,
+        fnr: fnr,
+        tcls: tcls,
+    })
+}
+
+// 名前 [a, b) の欄の道 (path の access に渡す)。関数名 (CALLNAME) は最後の成分 (メソッド名) を外した受け手の道。
+pub fn path_fields(src: &[u8], a: usize, b: usize, ctx: usize) -> (usize, usize) {
+    if ctx == borrow::walk::CALLNAME {
+        let (ps, pe) = tail_path(src, a, b);
+        return recv_path(src, ps, pe)
+    }
+    tail_path(src, a, b)
+}
+
+// 二つの欄の道 [ps, pe) と [qs, qe) が重なるか。空の道は根全体なので、すべての道と重なる。
+// 一方が他方の前置 (成分の並びの先頭) なら重なる (`ar` と `ar.x`)。`ar` と `arx` は重ならない。
+pub fn paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usize) -> bool {
+    if pe == ps || qe == qs {
+        return true
+    }
+    let lp = pe.wrapping_sub(ps);
+    let lq = qe.wrapping_sub(qs);
+    let n = borrow::base::pick(lp < lq, lp, lq);
+    for k in core::iter::range(0usize, n) {
+        let x = borrow::walk::byte_at(src, ps.wrapping_add(k));
+        let y = borrow::walk::byte_at(src, qs.wrapping_add(k));
+        if x != y {
+            return false
+        }
+    }
+    if lp == lq {
+        return true
+    }
+    let at = borrow::base::pick(lp < lq, qs.wrapping_add(n), ps.wrapping_add(n));
+    borrow::walk::byte_at(src, at) == 46u8
+}
+
+// 式 e の根の下の欄の道 [開始, 終わり) (根の直後の `.` の次から道の終わりまで)。根そのもの (`c`) は (0, 0)。
+// 添字 (`c.v[i]`) は根の全体を借りるので、添字より先の欄は見ない (`c.v[i].x` は `v`)。
+// 道は同じソースの続きなので、範囲のまま比べる。
+#[stack(8192)]
+pub fn place_path(cx: &Cx, e: usize) -> (usize, usize) {
+    if e == 0usize {
+        return (0usize, 0usize)
+    }
+    let n = parse::ast::get(&cx.p.ast, e);
+    if n.kind == parse::ast::Kind::Path {
+        return tail_path(cx.src.as_slice(), n.a, n.b)
+    }
+    if n.kind == parse::ast::Kind::Index {
+        return place_path(cx, n.a)
+    }
+    if n.kind == parse::ast::Kind::Dot {
+        if has_index(cx, n.a) {
+            return place_path(cx, n.a)
+        }
+        let (bs, be) = place_path(cx, n.a);
+        let f = parse::cur::peek_at(&cx.p, n.b);
+        return dot_join(bs, be, f.start, f.stop)
+    }
+    (0usize, 0usize)
+}
+
+// 式の根となる局所 (番号 + 1、無ければ 0)。フィールド・添字をたどり、参照の外しは根としない。
+#[stack(8192)]
+pub fn place_root(cx: &Cx, e: usize) -> usize {
+    let n = parse::ast::get(&cx.p.ast, e);
+    if n.kind == parse::ast::Kind::Path {
+        let s = resolve::ast::text(cx.src.as_slice(), n.a, n.b);
+        return find_text(cx, borrow::base::first_seg(s))
+    }
+    if n.kind == parse::ast::Kind::Dot || n.kind == parse::ast::Kind::Index {
+        return place_root(cx, n.a)
+    }
+    0usize
+}
+
+// 関数名の道 [ps, pe) (`tc.len`) の受け手の道: 最後の成分 (メソッド名) を外す。受け手が根だけなら (0, 0)。
+pub fn recv_path(src: &[u8], ps: usize, pe: usize) -> (usize, usize) {
+    let mut k = pe;
+    while k > ps {
+        k = k.wrapping_sub(1usize);
+        if borrow::walk::is_dot_at(src, k) {
+            return (ps, k)
+        }
+    }
+    (0usize, 0usize)
+}
+
+// 写しの状態へ戻す (局所の数は同じ)。
+pub fn restore(cx: &mut Cx, s: &std::vec::Vec<usize>) {
+    for k in core::iter::range(0usize, s.len()) {
+        let v = match s.as_slice().get(k) {
+            Some(x) => *x,
+            None => ST_UNDEC,
+        };
+        set_st(cx, k, v)
+    }
+}
+
+// 局所を scope の末尾で外す。消費していない線形値は E3003。mark より後の局所と、それを借りる借用を捨てる。
+pub fn scope_exit(cx: &mut Cx, mark: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
+    let n = cx.dat.locs.len();
+    for k in core::iter::range(mark, n) {
+        let l = loc(cx, k);
+        if l.cl == borrow::base::LIN && l.st == ST_LIVE && l.pa == 0usize {
+            diag(cx, "E3003", tok, "線形値を消費せずにスコープを出る")?
+        }
+    }
+    cx.dat.locs.truncate(mark);
+    let mut keep = std::vec::Vec::new();
+    for br in cx.dat.brs.as_slice().iter() {
+        if br.holder < mark && br.target < mark {
+            keep.push(*br)?
+        }
+    }
+    cx.dat.brs = keep;
+    Ok(())
+}
+
+// 局所 k の寿命の情報を書く (参照の引数・ライフタイムの記録)。
+pub fn set_ref_info(cx: &mut Cx, k: usize, isref: usize, life: usize, param: usize) {
+    let mut l = loc(cx, k);
+    l.ir = isref;
+    l.li = life;
+    l.pa = param;
+    match cx.dat.locs.as_mut_slice().get_mut(k) {
+        Some(x) => {
+            *x = l
+        },
+        None => core::mem::drop(0u8),
+    }
+}
+
+// 局所 k の状態を書き換える。
+pub fn set_st(cx: &mut Cx, k: usize, st: usize) {
+    match cx.dat.locs.as_mut_slice().get_mut(k) {
+        Some(l) => {
+            l.st = st
+        },
+        None => core::mem::drop(0u8),
+    }
+}
+
+// 局所の並び (現在の状態) の写し。分岐の前後で使う。
+pub fn snap(cx: &Cx) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
+    let mut out = std::vec::Vec::new();
+    for k in core::iter::range(0usize, cx.dat.locs.len()) {
+        out.push(loc(cx, k).st)?
+    }
+    Ok(out)
+}
+
+// 根の直後の位置 e1 (識別子の終わり) から道を切り出す。
+pub fn tail_from(src: &[u8], b: usize, e1: usize) -> (usize, usize) {
+    if e1 < b && borrow::walk::is_dot_at(src, e1) {
+        return (e1.wrapping_add(1usize), b)
+    }
+    (0usize, 0usize)
+}
+
+// 名前の範囲 [a, b) (`c.ar.x`) の根の直下の道 [開始, 終わり) (`ar.x`)。根だけなら (0, 0)。
+pub fn tail_path(src: &[u8], a: usize, b: usize) -> (usize, usize) {
+    tail_from(src, b, borrow::walk::ident_end(src, a))
+}
+
+// 判断保留を 1 件数える (誤りとは数えない)。
+pub fn undec(cx: &mut Cx) {
+    cx.rep.undec = cx.rep.undec.wrapping_add(1usize)
+}

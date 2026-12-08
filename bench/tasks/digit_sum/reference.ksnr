@@ -1,0 +1,32 @@
+#[derive(Debug, PartialEq)]
+enum ParseError {
+    Empty,
+    BadChar(u8),
+}
+
+fn digit_sum(text: &str) -> Result<u32, ParseError> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return Err(ParseError::Empty)
+    }
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(c) => {
+                if *c < 48u8 || *c > 57u8 {
+                    return Err(ParseError::BadChar(*c))
+                }
+                total = total + u32.from_u8(*c - 48u8)
+            },
+            None => break,
+        }
+        i = i + 1usize
+    }
+    Ok(total)
+}
+
+fn double_digit_sum(text: &str) -> Result<u32, ParseError> {
+    let s = digit_sum(text)?;
+    Ok(s * 2u32)
+}

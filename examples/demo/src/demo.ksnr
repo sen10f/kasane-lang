@@ -1,0 +1,54 @@
+use crate::demo::shape;
+
+const LIMIT: usize = 5usize;
+
+#[derive(Debug, Clone)]
+pub struct Counter {
+    count: u32,
+}
+
+impl Counter {
+    pub fn bump(&mut self) {
+        self.count = self.count.wrapping_add(1u32)
+    }
+}
+
+#[stack(4096)]
+pub fn fib(n: u32) -> u32 {
+    if n < 2u32 {
+        return n
+    }
+    fib(n.wrapping_sub(1u32)).wrapping_add(fib(n.wrapping_sub(2u32)))
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let mut c = Counter {
+        count: 0u32,
+    };
+    c.bump();
+    c.bump();
+    let total = core::iter::fold(
+        core::iter::range(0u32, 5u32),
+        0u32,
+        |acc: u32, x: u32| -> u32 {
+            acc.wrapping_add(x)
+        },
+    );
+    let v = shape::area(shape::Shape::Rect(3i32, 4i32));
+    let mut vec = std::vec::Vec::new();
+    match vec.push(fib(10u32)) {
+        Ok(_) => (),
+        Err(_) => core::panic::panic("oom"),
+    }
+    std::io::print_line("hello from demo")?;
+    core::check::eq(c.count, 2u32);
+    core::check::eq(total, 10u32);
+    core::check::eq(v, 12i32);
+    core::check::eq(vec.len(), 1usize);
+    Ok(())
+}
+
+#[test(crate::demo::fib)]
+fn ten() {
+        core::check::eq(fib(10u32), 55u32)
+}

@@ -1,0 +1,27 @@
+struct Stack {
+    items: std::vec::Vec<u32>,
+}
+
+impl Stack {
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    fn new() -> Stack {
+        let items = std::vec::Vec::new();
+        Stack {
+            items: items,
+        }
+    }
+
+    fn pop(&mut self) -> Option<u32> {
+        self.items.pop()
+    }
+
+    fn push(&mut self, v: u32) -> bool {
+        match self.items.push(v) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+}

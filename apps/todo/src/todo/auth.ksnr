@@ -1,0 +1,146 @@
+use alloc::string;
+use crate::todo::error;
+
+// バイト列を 16 進数文字列に変換する。
+pub fn bytes_to_hex(bytes: &[u8]) -> Result<std::string::String, todo::error::Error> {
+    let mut out = std::string::String::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(b) => {
+                let hi = nibble_to_char(u64.from_u8(*b).wrapping_shr(4u32) & 15u64)?;
+                let lo = nibble_to_char(u64.from_u8(*b) & 15u64)?;
+                out.push(hi)?;
+                out.push(lo)?;
+                i = i.wrapping_add(1usize)
+            },
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+// 2 つの String を連結した新しい String を返す。
+pub fn concat_strings(a: &str, b: &str) -> Result<std::string::String, todo::error::Error> {
+    let mut out = std::string::String::new();
+    out.push_str(a)?;
+    out.push_str(b)?;
+    Ok(out)
+}
+
+// バイト列を単純なハッシュ関数 (FNV-1a 風) で u64 にハッシュする。
+pub fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut h = 0u64;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(b) => {
+                h = h.wrapping_mul(31u64).wrapping_add(u64.from_u8(*b));
+                i = i.wrapping_add(1usize)
+            },
+            None => break,
+        }
+    }
+    h
+}
+
+// パスワードを salt とともにハッシュし、16 文字の 16 進数文字列を返す。
+pub fn hash_password(password: &str, salt: &str) -> Result<std::string::String, todo::error::Error> {
+    let combined = concat_strings(password, salt)?;
+    let digest = hash_bytes(combined.as_bytes());
+    let s = u64_to_hex(digest)?;
+    Ok(s)
+}
+
+pub fn make_salt() -> Result<std::string::String, todo::error::Error> {
+    let mut buf = [0u8; 16];
+    std::rand::fill_secure(&mut buf)?;
+    bytes_to_hex(&buf)
+}
+
+pub fn make_token() -> Result<std::string::String, todo::error::Error> {
+    let mut buf = [0u8; 16];
+    std::rand::fill_secure(&mut buf)?;
+    bytes_to_hex(&buf)
+}
+
+pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
+    if n < 10u64 {
+        let code = n.wrapping_add(48u64);
+        let code32 = match u32.try_from_u64(code) {
+            Ok(c32) => c32,
+            Err(_) => return Err(error::Error::BadRequest),
+        };
+        match char.try_from_u32(code32) {
+            Some(c) => Ok(c),
+            None => Err(error::Error::BadRequest),
+        }
+    } else {
+        let code = n.wrapping_sub(10u64).wrapping_add(97u64);
+        let code32 = match u32.try_from_u64(code) {
+            Ok(c32) => c32,
+            Err(_) => return Err(error::Error::BadRequest),
+        };
+        match char.try_from_u32(code32) {
+            Some(c) => Ok(c),
+            None => Err(error::Error::BadRequest),
+        }
+    }
+}
+
+// u64 を 16 文字の 16 進数文字列に変換する。
+pub fn u64_to_hex(n: u64) -> Result<std::string::String, todo::error::Error> {
+    let mut out = std::string::String::new();
+    for i in core::iter::range(0u32, 16u32) {
+        let shift = 15u32.wrapping_sub(i).wrapping_mul(4u32);
+        let nibble = n.wrapping_shr(shift) & 15u64;
+        let c = nibble_to_char(nibble)?;
+        out.push(c)?
+    }
+    Ok(out)
+}
+
+// パスワードがソルトとハッシュに一致するかを検証する。
+pub fn verify(password: &str, salt: &str, digest: &str) -> bool {
+    match hash_password(password, salt) {
+        Ok(h) => h.as_str() == digest,
+        Err(_) => false,
+    }
+}
+
+#[test(crate::todo::auth::hash_password)]
+fn deterministic() {
+        let salt = string::String::from_str(std::alloc::SYSTEM, "abcd1234")?;
+        let h1 = hash_password("password", salt.as_str())?;
+        let h2 = hash_password("password", salt.as_str())?;
+        core::check::eq(h1.as_str(), h2.as_str())
+}
+
+#[test(crate::todo::auth::hash_password)]
+fn differs_by_salt() {
+        let h1 = hash_password("password", "salt1")?;
+        let h2 = hash_password("password", "salt2")?;
+        core::check::eq(h1.as_str() == h2.as_str(), false)
+}
+
+#[test(crate::todo::auth::u64_to_hex)]
+fn shape() {
+        let s = u64_to_hex(0u64)?;
+        core::check::eq(s.as_str(), "0000000000000000");
+        let s2 = u64_to_hex(255u64)?;
+        core::check::eq(s2.as_str(), "00000000000000ff")
+}
+
+#[test(crate::todo::auth::verify)]
+fn correct() {
+        let salt = make_salt()?;
+        let digest = hash_password("secret", salt.as_str())?;
+        core::check::eq(verify("secret", salt.as_str(), digest.as_str()), true)
+}
+
+#[test(crate::todo::auth::verify)]
+fn wrong_password() {
+        let salt = make_salt()?;
+        let digest = hash_password("secret", salt.as_str())?;
+        core::check::eq(verify("wrong", salt.as_str(), digest.as_str()), false)
+}

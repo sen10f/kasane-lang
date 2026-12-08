@@ -1,0 +1,22 @@
+struct Parser {
+    pos: usize,
+}
+
+fn main() {
+    let src = [72u8, 105u8];
+    let mut p = Parser {
+        pos: 0usize,
+    };
+    let b = next(&mut p, &src);
+    core::mem::drop(b)
+}
+
+fn next(p: &mut Parser, src: &[u8]) -> Option<u8> {
+    match src.get(p.pos) {
+        Some(b) => {
+            p.pos = p.pos.wrapping_add(1usize);
+            Some(*b)
+        },
+        None => None,
+    }
+}

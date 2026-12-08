@@ -1,0 +1,52 @@
+// UTF-8 でない・範囲外の名前の表示用。
+pub const BAD: &str = "?";
+
+// List ノードの個数 (List でなければ 0)。
+pub fn count(p: &parse::cur::P, l: usize) -> usize {
+    let n = parse::ast::get(&p.ast, l);
+    if n.kind == parse::ast::Kind::List {
+        return n.b
+    }
+    0usize
+}
+
+// List の k 番目の子 (範囲外は 0 = Nil)。
+pub fn item(p: &parse::cur::P, l: usize, k: usize) -> usize {
+    let n = parse::ast::get(&p.ast, l);
+    match p.ast.links.as_slice().get(n.a.wrapping_add(k)) {
+        Some(x) => *x,
+        None => 0usize,
+    }
+}
+
+// 名前の末尾の成分 (`a.b.c` → `c`)。
+pub fn last_part(s: &str) -> &str {
+    let mut tail = s;
+    for c in s.split(".") {
+        tail = c
+    }
+    tail
+}
+
+// トークン ti の行番号。
+pub fn line_of(p: &parse::cur::P, ti: usize) -> usize {
+    parse::cur::peek_at(p, ti).line
+}
+
+// バイト範囲 [a, b) の文字列 (UTF-8 でなければ空)。
+pub fn text(src: &[u8], a: usize, b: usize) -> &str {
+    let bad = BAD;
+    match src.sub(a, b) {
+        Some(bytes) => match core::str::from_utf8(bytes) {
+            Ok(t) => t,
+            Err(_) => bad,
+        },
+        None => bad,
+    }
+}
+
+// トークン ti の文字列。
+pub fn tok_text<'a>(p: &parse::cur::P, src: &'a [u8], ti: usize) -> &'a str {
+    let t = parse::cur::peek_at(p, ti);
+    text(src, t.start, t.stop)
+}

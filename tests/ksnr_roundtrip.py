@@ -20,8 +20,9 @@ fix・fmt を当てられないので `skipped` (これも分母に入れない)
   match       バイト一致
   skipped     fix・fmt を当てられない (標準ライブラリの単体ファイル。分母に入れない)
 
-使い方: python3 tests/ksnr_roundtrip.py [--ksn BIN] [--jobs N] [--only 部分文字列] [--report FILE] [--strict]
-  --strict: 一致率 (分母は対象外を除いたもの) が 100% 未満なら終了コード 1 (run_tests.py に入れるのは 100% になってから)
+使い方: python3 tests/ksnr_roundtrip.py [--ksn BIN] [--jobs N] [--only 部分文字列] [--report FILE] [--strict] [--write]
+  --strict: 一致率 (分母は対象外を除いたもの) が 100% 未満か、リポジトリの .ksnr が今の .ksn から作り直した形と違う (無い) なら終了コード 1
+  --write: 無い .ksnr を作る (横に .ksnh があればコメントごと逆変換する。ある .ksnr は上書きしない)
 """
 import argparse, collections, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
 
@@ -102,6 +103,11 @@ def first_diff(orig, got):
     return ''
 
 
+def no_cm(t):
+    """コメントの行 (`//` で始まる行) を除く。コメントは人が足すので、作り直した形との比べには入れない。"""
+    return [l for l in t.splitlines() if not l.strip().startswith('//')]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--ksn', default=os.environ.get('KSN_BIN') or os.path.join(ROOT, 'stage0/target/release/ksn'))
@@ -110,6 +116,7 @@ def main():
     ap.add_argument('--report', default='')
     ap.add_argument('--strict', action='store_true')
     ap.add_argument('--keep', action='store_true')
+    ap.add_argument('--write', action='store_true', help='一致したファイルの .ksnr (横に .ksnh があればコメントつき) をリポジトリの横に書く')
     a = ap.parse_args()
     ksn = os.path.abspath(a.ksn)
     files = tracked()
@@ -144,10 +151,13 @@ def main():
     results = {}  # rel -> dict
     stages = {}
     kdir = os.path.join(scratch, 'ksnr')
+    ksnr_ok = set()  # 逆変換と写しが通った .ksnr (kdir の下に最後の版がある)
 
     def stage1(rel, effects=''):
         """逆変換と写し (.ksnr → 生の正規形)。戻り (module, raw, notes, fail)。effects は推論で戻らない関数 (FQN のコンマ区切り)。"""
         src = os.path.join(ROOT, rel)
+        if os.path.isfile(src + 'h') and not rel.startswith('stage0/tests/data/'):  # 横に .ksnh があれば、コメントごと逆変換する (設計 9.3)
+            src += 'h'
         pkg = pkg_of(rel, tomls)
         module = None
         if pkg is not None and rel.startswith(pkg + '/src/' if pkg else 'src/'):
@@ -166,6 +176,12 @@ def main():
         if rc != 0:
             e = re.search(r'^error: (.*)$', err, re.M)
             return module, None, notes, ('reverse', (e.group(1) if e else err.strip())[:80])
+        if src.endswith('.ksnh'):
+            want = [l.strip() for l in open(src, encoding='utf-8') if l.strip().startswith('//')]
+            got = [l.strip() for l in out.splitlines() if l.strip().startswith('//')]
+            norm = lambda ls: sorted(re.sub(r'^//[/!]?', '', l).strip() for l in ls)
+            if norm(want) != norm(got):
+                return module, None, notes, ('reverse', f'コメントが落ちた・増えた ({len(want)} 行 → {len(got)} 行)')
         kp = os.path.join(kdir, rel + 'r')
         os.makedirs(os.path.dirname(kp), exist_ok=True)
         open(kp, 'w', encoding='utf-8').write(out)
@@ -173,6 +189,7 @@ def main():
         if rc != 0:
             m = re.search(r': (E\d{4}) (.{0,70})', err)
             return module, None, notes, ('translate', (m.group(1) + ' ' + m.group(2)) if m else err.strip()[:80])
+        ksnr_ok.add(rel)
         return module, raw, notes, None
 
     with cf.ThreadPoolExecutor(a.jobs) as ex:
@@ -238,7 +255,11 @@ def main():
         module, raw, notes, fail = s1[rel]
         r = results[rel]
         if rel not in pristine:
-            if fail:
+            if fail and rel.startswith('spec/stdlib/') and fail[0] == 'reverse':
+                # 標準ライブラリの単体ファイルで、持ち主が基本型・別モジュールの型の impl (`core.num.f32.total_cmp` など)。
+                # Rust の `impl f32 {}` は利用者には書けず、fix・fmt も当てられないので往復の対象に入れない (設計 9.2)。
+                r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない・基本型/別モジュールの型の impl)')
+            elif fail:
                 r.update(stage='reverse' if fail[0] == 'reverse' else 'translate', why=fail[1])
             else:
                 r.update(stage='skipped', why='標準ライブラリの単体ファイル (fix・fmt を当てられない)')
@@ -349,6 +370,21 @@ def main():
             os.makedirs(os.path.dirname(gp), exist_ok=True)
             open(gp, 'w', encoding='utf-8').write(g)
 
+    # 置く対象: 一致したファイルと、標準ライブラリの単体 (fix・fmt を当てられないが .ksnh のコメントの行き先が要る) と、
+    # 横に .ksnh があって .ksnr が写せるもの (対象外でもコメントを失わない)。
+    want = [rel for rel in sel if rel in ksnr_ok and not rel.startswith('stage0/tests/data/') and (results[rel]['stage'] in ('match', 'skipped') or os.path.isfile(os.path.join(ROOT, rel + 'h')))]
+    stale = []
+    for rel in want:
+        dst = os.path.join(ROOT, rel + 'r')
+        new_text = open(os.path.join(kdir, rel + 'r'), encoding='utf-8').read()
+        if not os.path.isfile(dst):
+            if a.write:
+                shutil.copyfile(os.path.join(kdir, rel + 'r'), dst)
+            else:
+                stale.append((rel, '.ksnr が無い'))
+        elif no_cm(open(dst, encoding='utf-8').read()) != no_cm(new_text):
+            # コメントの入った .ksnr は人が書く正本なので、上書きしない (手で直すか、消して --write で作り直す)。
+            stale.append((rel, '.ksnr のコードが今の .ksn から作り直した形と違う'))
     n_all = len(sel)
     cnt = collections.Counter(r['stage'] for r in results.values())
     n = n_all - cnt['excluded'] - cnt['skipped']  # 分母: 検査器が受け入れる不動点の .ksn
@@ -377,7 +413,11 @@ def main():
         print('作業ディレクトリ:', scratch)
     else:
         shutil.rmtree(scratch, ignore_errors=True)
-    return 0 if (not a.strict or cnt['match'] == n) else 1
+    for rel, why in stale[:20]:
+        print(f'  古い .ksnr: {rel}r ({why})')
+    if stale:
+        print(f'.ksnr が古い・無いもの {len(stale)} 本: 無いものは `python3 tests/ksnr_roundtrip.py --write` で作る。違うものは .ksnr を .ksn に合わせて直す (消して --write でも可。コメントは付け直す)')
+    return 0 if (not a.strict or (cnt['match'] == n and not stale)) else 1
 
 
 if __name__ == '__main__':

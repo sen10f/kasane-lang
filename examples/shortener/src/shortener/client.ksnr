@@ -1,0 +1,46 @@
+use crate::shortener::http;
+use crate::shortener::server;
+use crate::shortener::wire;
+
+pub fn address(port: u16) -> Result<std::string::String, shortener::error::Error> {
+    let mut out = std::string::String::new();
+    out.push_str("127.0.0.1:")?;
+    out.push_u64(u64.from_u16(port))?;
+    Ok(out)
+}
+
+pub fn exchange(listener: &std::net::TcpListener, db: &mut shortener::store::Store, request: &str) -> Result<shortener::http::Reply, shortener::error::Error> {
+    let port = listener.local_port()?;
+    let target = address(port)?;
+    {
+        #[with(close = core::mem::drop(stream.close()))]
+        let mut stream = std::net::connect(target.as_str())?;
+        wire::write_all(&mut stream, request.as_bytes())?;
+        server::serve_one(listener, db)?;
+        let raw = wire::read_to_close(&mut stream)?;
+        http::parse_reply(raw.as_slice())
+    }
+}
+
+pub fn queued_pair(listener: &std::net::TcpListener, db: &mut shortener::store::Store) -> Result<(shortener::http::Reply, shortener::http::Reply), shortener::error::Error> {
+    let port = listener.local_port()?;
+    let target = address(port)?;
+    let one = http::build_request("POST", "/shorten", "http://q.test/1")?;
+    let two = http::build_request("POST", "/shorten", "http://q.test/2")?;
+    {
+        #[with(close = core::mem::drop(first.close()))]
+        let mut first = std::net::connect(target.as_str())?;
+        {
+            #[with(close = core::mem::drop(second.close()))]
+            let mut second = std::net::connect(target.as_str())?;
+            wire::write_all(&mut first, one.as_bytes())?;
+            wire::write_all(&mut second, two.as_bytes())?;
+            core::mem::drop(server::serve(listener, db, 2usize)?);
+            let raw_one = wire::read_to_close(&mut first)?;
+            let raw_two = wire::read_to_close(&mut second)?;
+            let reply_one = http::parse_reply(raw_one.as_slice())?;
+            let reply_two = http::parse_reply(raw_two.as_slice())?;
+            Ok((reply_one, reply_two))
+        }
+    }
+}

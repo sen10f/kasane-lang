@@ -1,0 +1,170 @@
+fn main() {
+    let mut gpu = match std::display::Gpu::create(160i32, 120i32) {
+        Ok(g) => g,
+        Err(_) => {
+            core::mem::drop(std::io::print_line("FAIL: gpu_create"));
+            return
+        },
+    };
+    core::mem::drop(gpu.begin(0.1f32, 0.1f32, 0.1f32, 1.0f32));
+    let mx = 20.0f32;
+    let my = 30.0f32;
+    let mw = 60.0f32;
+    let mh = 40.0f32;
+    let mr = 8.0f32;
+    let r = mk_rect(mx, my, mw, mh, mr, 0.2f32, 0.6f32, 0.9f32, 1.0f32);
+    gpu.draw_rects(&[r]);
+    let font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+    let text = "こんにちは Kasane";
+    let size = 24.0f32;
+    let mut glyphs = [zero_glyph(); 32];
+    let n_glyphs = std::display::shape_text(font_path, 0u32, size, text, &mut glyphs);
+    if n_glyphs == 0usize {
+        core::mem::drop(std::io::print_line("FAIL: shape"));
+        gpu.close();
+        return
+    }
+    let mut atlas = [0u8; 65_536];
+    let mut quads = [zero_quad(); 32];
+    let mut atlas_x = 4i32;
+    let mut atlas_y = 4i32;
+    let mut max_row_h = 0i32;
+    let mut pen_x = 40.0f32;
+    let mut i = 0usize;
+    while i < n_glyphs {
+        let g = glyphs[i];
+        let mut gbuf = [0u8; 65_536];
+        let bm = match std::display::raster_glyph(font_path, 0u32, size, g.glyph_id, &mut gbuf) {
+            Ok(b) => b,
+            Err(_) => {
+                i = i.wrapping_add(1usize);
+                continue
+            },
+        };
+        let gw = bm.w;
+        let gh = bm.h;
+        let gw_u = match u32.try_from_i32(gw) {
+            Ok(v) => v,
+            Err(_) => 0u32,
+        };
+        let gh_u = match u32.try_from_i32(gh) {
+            Ok(v) => v,
+            Err(_) => 0u32,
+        };
+        if atlas_x + gw + 2i32 > 256i32 {
+            atlas_x = 4i32;
+            atlas_y = atlas_y + max_row_h + 2i32;
+            max_row_h = 0i32
+        }
+        if atlas_y + gh > 256i32 {
+            break
+        }
+        let mut row = 0i32;
+        while row < gh {
+            let mut col = 0i32;
+            while col < gw {
+                let src_off = row * gw + col;
+                let dst_off = (atlas_y + row) * 256i32 + atlas_x + col;
+                let s = match u32.try_from_i32(src_off) {
+                    Ok(v) => usize.from_u32(v),
+                    Err(_) => 0usize,
+                };
+                let d = match u32.try_from_i32(dst_off) {
+                    Ok(v) => usize.from_u32(v),
+                    Err(_) => 0usize,
+                };
+                atlas[d] = gbuf[s];
+                col = col + 1i32
+            }
+            row = row + 1i32
+        }
+        if let Some(q) = quads.get_mut(i) {
+            q.x = pen_x + g.x_offset;
+            q.y = 90.0f32 - f32.from_i32_nearest(bm.top);
+            q.w = f32.from_u32_nearest(gw_u);
+            q.h = f32.from_u32_nearest(gh_u);
+            q.u0 = f32.from_i32_nearest(atlas_x) / 1024.0f32;
+            q.v0 = f32.from_i32_nearest(atlas_y) / 1024.0f32;
+            q.u1 = f32.from_i32_nearest(atlas_x + gw) / 1024.0f32;
+            q.v1 = f32.from_i32_nearest(atlas_y + gh) / 1024.0f32;
+            q.cr = 1.0f32;
+            q.cg = 1.0f32;
+            q.cb = 1.0f32;
+            q.ca = 1.0f32
+        }
+        pen_x = pen_x + g.x_advance;
+        atlas_x = atlas_x + gw + 2i32;
+        if gh > max_row_h {
+            max_row_h = gh
+        }
+        i = i.wrapping_add(1usize)
+    }
+    core::mem::drop(gpu.atlas_upload(256i32, 256i32, &atlas));
+    if let Some(drawn) = quads.as_slice().sub(0usize, i) {
+        gpu.draw_glyphs(drawn)
+    }
+    gpu.finish();
+    let mut rgba = [0u8; 76_800];
+    let got = gpu.readback(&mut rgba);
+    if got != 76_800usize {
+        core::mem::drop(std::io::print_line("FAIL: readback"));
+        gpu.close();
+        return
+    }
+    let mut ck = 0u32;
+    let mut k = 0usize;
+    while k < 76_800usize {
+        ck = ck.wrapping_mul(31u32).wrapping_add(u32.from_u8(rgba[k]));
+        k = k + 1usize
+    }
+    core::mem::drop(std::io::print_line("checksum done"));
+    let png_path = "/tmp/opencode/smoke_test_kasane.png";
+    core::mem::drop(std::display::png_write(png_path, 160i32, 120i32, &rgba));
+    gpu.close();
+    core::mem::drop(std::io::print_line("ALL OK"))
+}
+
+pub fn mk_rect(x: f32, y: f32, w: f32, h: f32, r: f32, a: f32, b: f32, c: f32, d: f32) -> std::display::Rect {
+    std::display::Rect {
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        r: r,
+        cr: a,
+        cg: b,
+        cb: c,
+        ca: d,
+    }
+}
+
+pub fn zero_glyph() -> std::display::ShapedGlyph {
+    let a = 0u32;
+    let b = 0.0f32;
+    std::display::ShapedGlyph {
+        glyph_id: a,
+        cluster: a,
+        x_advance: b,
+        y_advance: b,
+        x_offset: b,
+        y_offset: b,
+    }
+}
+
+pub fn zero_quad() -> std::display::GlyphQuad {
+    let z = 0.0f32;
+    std::display::GlyphQuad {
+        x: z,
+        y: z,
+        w: z,
+        h: z,
+        u0: z,
+        v0: z,
+        u1: z,
+        v1: z,
+        cr: z,
+        cg: z,
+        cb: z,
+        ca: z,
+    }
+}

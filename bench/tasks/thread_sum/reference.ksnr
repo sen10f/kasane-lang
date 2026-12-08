@@ -1,0 +1,18 @@
+fn sum_in_thread(n: u64) -> u64 {
+    let spawned = std::thread::spawn(
+        std::alloc::SYSTEM,
+        move || -> u64 {
+            let mut total = 0u64;
+            let mut i = 1u64;
+            while i <= n {
+                total = total.wrapping_add(i);
+                i = i.wrapping_add(1u64)
+            }
+            total
+        },
+    );
+    match spawned {
+        Ok(handle) => handle.join(),
+        Err(_) => 0u64,
+    }
+}

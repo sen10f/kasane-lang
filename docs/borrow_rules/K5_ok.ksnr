@@ -1,0 +1,15 @@
+fn a_two(a: &mut u32, b: &mut u32) {
+    *a = 1u32;
+    *b = 2u32
+}
+
+fn good() -> u32 {
+    let mut x = 1u32;
+    let mut y = 2u32;
+    a_two(&mut x, &mut y);
+    x.wrapping_add(y)
+}
+
+fn main() {
+    core::mem::drop(good())
+}

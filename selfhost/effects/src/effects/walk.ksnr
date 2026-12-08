@@ -1,0 +1,616 @@
+// 走査の蓄積: 診断、呼び出しの辺 (from, to の組)、判断できなかった数。
+pub struct Acc {
+    pub rep: resolve::report::Report,
+    pub edges: std::vec::Vec<usize>,
+    pub cs: std::vec::Vec<usize>,
+    pub cu: std::vec::Vec<bool>,
+    pub fnu: usize,
+    pub cnt: std::vec::Vec<usize>,
+    pub tix: std::vec::Vec<usize>,
+}
+
+// 本体の走査と効果・panic・添字・整数演算の検査。走査の並びは resolve.walk と同じ (局所束縛と名前解決も同じ)。
+// 型は見ない。判断できないもの (値の呼び出し・メソッド・効果変数・推論された宣言) は数えるだけ。
+// 関数 1 本の文脈。fi は呼び出し元の番号、inclo は閉包の本体の中 (閉包の効果は呼び出されるまで決まらない)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cx {
+    pub fi: usize,
+    pub own: bool,
+    pub hasu: bool,
+    pub pan: usize,
+    pub inclo: bool,
+}
+
+pub fn acc_new() -> Result<Acc, alloc::alloc::AllocError> {
+    let rep = resolve::report::new()?;
+    let edges = std::vec::Vec::new();
+    let cs = std::vec::Vec::new();
+    let cu = std::vec::Vec::new();
+    let mut cnt = std::vec::Vec::new();
+    for _k in core::iter::range(0usize, 10usize) {
+        cnt.push(0usize)?
+    }
+    let tix = std::vec::Vec::new();
+    Ok(Acc {
+        rep: rep,
+        edges: edges,
+        cs: cs,
+        cu: cu,
+        fnu: 0usize,
+        cnt: cnt,
+        tix: tix,
+    })
+}
+
+// 二項演算。panics never では、整数の + - * / % は E4004 (正の整数リテラルで割る / % は除く)。整数リテラルがないものは型が要る。
+pub fn bin_at(p: &parse::cur::P, src: &[u8], acc: &mut Acc, cx: Cx, n: parse::ast::Node) -> Result<(), resolve::Failure> {
+    if !cx.own || cx.inclo || cx.pan != 1usize || !is_arith(n.a) {
+        return Ok(())
+    }
+    // 段 1b の DV: 正の整数リテラルで割る `/` `%` は panic しない。
+    if (n.a == 47usize || n.a == 37usize) && is_pos_lit(p, src, n.c) {
+        return Ok(())
+    }
+    if is_int_lit(p, src, n.b) || is_int_lit(p, src, n.c) {
+        let line = resolve::ast::line_of(p, n.tok);
+        let msg = "integer operator may panic; use checked_ / wrapping_ / saturating_";
+        diag(acc, "E4004", line, msg, "")?
+    } else {
+        und(acc, cx, 5usize)
+    }
+    Ok(())
+}
+
+// 波括弧の中の文の並び。ブロックの入口と出口で局所束縛を揃える。
+#[stack(8192)]
+pub fn block(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, b: usize) -> Result<(), resolve::Failure> {
+    let n = parse::ast::get(&p.ast, b);
+    if n.kind != parse::ast::Kind::Block {
+        return ex(t, fs, p, src, st, cx, acc, b)
+    }
+    let mark = st.mark();
+    for j in core::iter::range(0usize, resolve::ast::count(p, n.a)) {
+        stmt(t, fs, p, src, st, cx, acc, resolve::ast::item(p, n.a, j))?
+    }
+    st.truncate(mark);
+    Ok(())
+}
+
+// cnt の添字: 0 解決した呼び出し (検査した)、1 値の呼び出し、2 メソッド、3 推論された宣言、4 効果・panic の変数、
+// 5 解決できない名前、6 閉包の中、7 整数演算 (型が要る)、8 再帰 (型が要る)、9 利用者の panics never の unwrap の数。
+pub fn bump(acc: &mut Acc, k: usize) {
+    match acc.cnt.as_mut_slice().get_mut(k) {
+        Some(x) => {
+            let v = *x;
+            *x = v.wrapping_add(1usize)
+        },
+        None => core::mem::drop(0u8),
+    }
+}
+
+// 呼び出し `f(..)` (callee は Path)。名前を解決して、定義が分かるものだけ callee に渡す。
+pub fn call_path(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &resolve::scope::St, cx: Cx, acc: &mut Acc, call: parse::ast::Node, callee: parse::ast::Node, e: usize) -> Result<(), resolve::Failure> {
+    let name = resolve::ast::text(src, callee.a, callee.b);
+    let r = resolve::scope::find(t, st, name)?;
+    let local = r == resolve::scope::Res::Local || r == resolve::scope::Res::Generic;
+    if local || r == resolve::scope::Res::Member {
+        // `v.unwrap()` (局所 v のメソッド) も Path + Call と書かれる。
+        if local && name.ends_with(".unwrap") {
+            return unwrap_at(p, acc, cx, call.tok)
+        }
+        // `x.m(..)` (局所 x のメソッド) は、型の表で解決できれば定義の効果と比べる。
+        let tix = tix_at(acc, e);
+        if tix != 0usize {
+            let line = resolve::ast::line_of(p, call.tok);
+            return crate::effects::walk::callee(fs, cx, acc, line, tix.wrapping_sub(1usize), name)
+        }
+        // 解決できなければ数えるだけ。型が要るので、メソッドとして数える。
+        let method = name.contains(".");
+        if method || r == resolve::scope::Res::Member {
+            und(acc, cx, 1usize)
+        } else {
+            und(acc, cx, 0usize)
+        }
+        return Ok(())
+    }
+    if r == resolve::scope::Res::Variant {
+        return Ok(())
+    }
+    let prelude = name == "Some" || name == "Ok" || name == "Err" || name == "None";
+    if r == resolve::scope::Res::Builtin && prelude {
+        return Ok(())
+    }
+    let is_fn = r == resolve::scope::Res::Def(parse::ast::Kind::FnDef) || r == resolve::scope::Res::Builtin;
+    if !is_fn {
+        und(acc, cx, 4usize);
+        return Ok(())
+    }
+    let key = key_of(st, name)?;
+    match effects::fns::lookup(fs, key.as_str())? {
+        Some(ix) => {
+            let line = resolve::ast::line_of(p, call.tok);
+            crate::effects::walk::callee(fs, cx, acc, line, ix, name)
+        },
+        None => {
+            und(acc, cx, 4usize);
+            Ok(())
+        },
+    }
+}
+
+// 呼び出し 1 件 (定義が分かったもの)。辺を足し、効果と panic を呼び出し元と比べる。
+pub fn callee(fs: &effects::fns::Fns, cx: Cx, acc: &mut Acc, line: usize, ix: usize, name: &str) -> Result<(), resolve::Failure> {
+    if !cx.inclo {
+        acc.edges.push(cx.fi)?;
+        acc.edges.push(ix)?
+    }
+    if !cx.own {
+        return Ok(())
+    }
+    if cx.inclo {
+        und(acc, cx, 0usize);
+        return Ok(())
+    }
+    if !cx.hasu {
+        return Ok(())
+    }
+    let f = effects::fns::at(fs, ix);
+    if !f.hasu {
+        und(acc, cx, 2usize);
+        return Ok(())
+    }
+    bump(acc, 0usize);
+    let cu = effects::fns::uses_of(fs, cx.fi);
+    let cal = effects::fns::uses_of(fs, ix);
+    for eff in cal.split(" ") {
+        if eff != "" {
+            if is_var(eff) {
+                und(acc, cx, 3usize)
+            } else if !covered(cu, eff) {
+                let mut m = std::string::String::new();
+                m.push_str(eff)?;
+                m.push_str(" is not declared by the caller")?;
+                diag(acc, "E4001", line, m.as_str(), name)?
+            }
+        }
+    }
+    if f.pan == 2usize && cx.pan == 1usize {
+        let msg = "callee may panic but the caller declares `panics never`";
+        diag(acc, "E4002", line, msg, name)?
+    } else if f.pan == 3usize || cx.pan == 3usize {
+        und(acc, cx, 3usize)
+    }
+    Ok(())
+}
+
+// 閉包: 見えるのはキャプチャと引数だけ (resolve.walk.closure と同じ)。本体の呼び出しは closure に数える。
+#[stack(8192)]
+pub fn closure(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, n: parse::ast::Node) -> Result<(), resolve::Failure> {
+    let inner = Cx {
+        fi: cx.fi,
+        own: cx.own,
+        hasu: cx.hasu,
+        pan: cx.pan,
+        inclo: true,
+    };
+    let saved = st.base;
+    let top = st.mark();
+    st.base = top;
+    for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
+        let cap = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
+        st.push_local(resolve::ast::tok_text(p, src, cap.b))?
+    }
+    for j in core::iter::range(0usize, resolve::ast::count(p, n.a)) {
+        let prm = parse::ast::get(&p.ast, resolve::ast::item(p, n.a, j));
+        st.push_local(resolve::ast::tok_text(p, src, prm.a))?
+    }
+    block(t, fs, p, src, st, inner, acc, n.d)?;
+    st.truncate(top);
+    st.base = saved;
+    Ok(())
+}
+
+// 呼び出し元の uses (空白区切り) が効果 eff を覆うか (5.1 の階層の部分型)。
+pub fn covered(cu: &str, eff: &str) -> bool {
+    for d in cu.split(" ") {
+        if d != "" && under(d, eff) {
+            return true
+        }
+    }
+    false
+}
+
+// 診断 1 件 (resolve.report と同じ書式)。
+pub fn diag(acc: &mut Acc, code: &str, line: usize, msg: &str, name: &str) -> Result<(), alloc::alloc::AllocError> {
+    resolve::report::diag(&mut acc.rep, code, line, msg, name)
+}
+
+// 式 1 つ。種類ごとに子を見る (resolve.walk.ex と同じ並び)。
+#[stack(8192)]
+pub fn ex(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, e: usize) -> Result<(), resolve::Failure> {
+    let n = parse::ast::get(&p.ast, e);
+    let k = n.kind;
+    if k == parse::ast::Kind::Call {
+        let callee = parse::ast::get(&p.ast, n.a);
+        if callee.kind == parse::ast::Kind::Path {
+            call_path(t, fs, p, src, st, cx, acc, n, callee, e)?
+        } else {
+            und(acc, cx, 0usize);
+            ex(t, fs, p, src, st, cx, acc, n.a)?
+        }
+        return ex_list(t, fs, p, src, st, cx, acc, n.b)
+    }
+    if k == parse::ast::Kind::MCall {
+        let mname = resolve::ast::tok_text(p, src, n.b);
+        if mname == "unwrap" {
+            unwrap_at(p, acc, cx, n.tok)?
+        } else {
+            // レシーバの型から解決したメソッドは、定義の効果と比べる。解決できなければ数えるだけ。
+            let tix = tix_at(acc, e);
+            if tix != 0usize {
+                let line = resolve::ast::line_of(p, n.tok);
+                crate::effects::walk::callee(fs, cx, acc, line, tix.wrapping_sub(1usize), mname)?
+            } else {
+                und(acc, cx, 1usize)
+            }
+        }
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        return ex_list(t, fs, p, src, st, cx, acc, n.d)
+    }
+    if k == parse::ast::Kind::Path {
+        return Ok(())
+    }
+    if k == parse::ast::Kind::Block {
+        return block(t, fs, p, src, st, cx, acc, e)
+    }
+    let b1 = k == parse::ast::Kind::Dot || k == parse::ast::Kind::Try || k == parse::ast::Kind::Return;
+    let b2 = k == parse::ast::Kind::ExprStmt || k == parse::ast::Kind::Loop;
+    if b1 || b2 {
+        return ex(t, fs, p, src, st, cx, acc, n.a)
+    }
+    if k == parse::ast::Kind::Unary {
+        let neg = n.a == 45usize && cx.pan == 1usize;
+        if neg && cx.own && !cx.inclo && !is_int_lit(p, src, n.b) {
+            und(acc, cx, 5usize)
+        }
+        return ex(t, fs, p, src, st, cx, acc, n.b)
+    }
+    if k == parse::ast::Kind::Index {
+        index_at(p, acc, cx, n.tok)?;
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        return ex(t, fs, p, src, st, cx, acc, n.b)
+    }
+    let c1 = k == parse::ast::Kind::Assign || k == parse::ast::Kind::ArrayRep;
+    if c1 {
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        return ex(t, fs, p, src, st, cx, acc, n.b)
+    }
+    if k == parse::ast::Kind::While {
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        return ex(t, fs, p, src, st, cx, acc, n.b)
+    }
+    if k == parse::ast::Kind::Bin {
+        bin_at(p, src, acc, cx, n)?;
+        ex(t, fs, p, src, st, cx, acc, n.b)?;
+        return ex(t, fs, p, src, st, cx, acc, n.c)
+    }
+    if k == parse::ast::Kind::ArrayE || k == parse::ast::Kind::TupleE {
+        return ex_list(t, fs, p, src, st, cx, acc, n.a)
+    }
+    if k == parse::ast::Kind::If {
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        ex(t, fs, p, src, st, cx, acc, n.b)?;
+        return ex(t, fs, p, src, st, cx, acc, n.c)
+    }
+    if k == parse::ast::Kind::Unsafe {
+        return ex(t, fs, p, src, st, cx, acc, n.c)
+    }
+    if k == parse::ast::Kind::For {
+        ex(t, fs, p, src, st, cx, acc, n.b)?;
+        let mark = st.mark();
+        pat(p, src, st, n.a)?;
+        ex(t, fs, p, src, st, cx, acc, n.c)?;
+        st.truncate(mark);
+        return Ok(())
+    }
+    if k == parse::ast::Kind::Match {
+        ex(t, fs, p, src, st, cx, acc, n.a)?;
+        for j in core::iter::range(0usize, resolve::ast::count(p, n.b)) {
+            let arm = parse::ast::get(&p.ast, resolve::ast::item(p, n.b, j));
+            let mark = st.mark();
+            pat(p, src, st, arm.a)?;
+            ex(t, fs, p, src, st, cx, acc, arm.b)?;
+            st.truncate(mark)
+        }
+        return Ok(())
+    }
+    if k == parse::ast::Kind::With {
+        ex(t, fs, p, src, st, cx, acc, n.c)?;
+        let mark = st.mark();
+        st.push_local(resolve::ast::tok_text(p, src, n.a))?;
+        ex(t, fs, p, src, st, cx, acc, n.d)?;
+        ex(t, fs, p, src, st, cx, acc, n.e)?;
+        st.truncate(mark);
+        return Ok(())
+    }
+    if k == parse::ast::Kind::StructLit {
+        for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
+            let fi = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
+            ex(t, fs, p, src, st, cx, acc, fi.b)?
+        }
+        return Ok(())
+    }
+    if k == parse::ast::Kind::Closure {
+        return closure(t, fs, p, src, st, cx, acc, n)
+    }
+    Ok(())
+}
+
+#[stack(8192)]
+pub fn ex_list(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, l: usize) -> Result<(), resolve::Failure> {
+    for j in core::iter::range(0usize, resolve::ast::count(p, l)) {
+        ex(t, fs, p, src, st, cx, acc, resolve::ast::item(p, l, j))?
+    }
+    Ok(())
+}
+
+// 関数 1 本の本体 (FnDef の node n)。ヘッダの効果と panic を文脈にして走査する。
+pub fn fn_body(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, fi: usize, n: parse::ast::Node, acc: &mut Acc) -> Result<(), resolve::Failure> {
+    let info = effects::fns::at(fs, fi);
+    let sg = parse::ast::get(&p.ast, n.c);
+    let at = parse::ast::get(&p.ast, sg.d);
+    let cx = Cx {
+        fi: fi,
+        own: info.own,
+        hasu: info.hasu,
+        pan: at.b,
+        inclo: false,
+    };
+    acc.fnu = 0usize;
+    let mark = st.mark();
+    for j in core::iter::range(0usize, resolve::ast::count(p, sg.b)) {
+        let prm = parse::ast::get(&p.ast, resolve::ast::item(p, sg.b, j));
+        st.push_local(resolve::ast::tok_text(p, src, prm.a))?
+    }
+    block(t, fs, p, src, st, cx, acc, n.d)?;
+    st.truncate(mark);
+    if info.own && at.b == 1usize && !info.stk {
+        acc.cs.push(fi)?;
+        acc.cu.push(acc.fnu > 0usize)?
+    }
+    Ok(())
+}
+
+// cnt の値 k。
+pub fn get(acc: &Acc, k: usize) -> usize {
+    match acc.cnt.as_slice().get(k) {
+        Some(x) => *x,
+        None => 0usize,
+    }
+}
+
+// 添字 (panics never では E4003)。
+pub fn index_at(p: &parse::cur::P, acc: &mut Acc, cx: Cx, tok: usize) -> Result<(), resolve::Failure> {
+    if !cx.own || cx.inclo {
+        return Ok(())
+    }
+    if cx.pan == 1usize {
+        let line = resolve::ast::line_of(p, tok);
+        let msg = "indexing may panic; use .get() in a `panics never` function";
+        diag(acc, "E4003", line, msg, "")?
+    } else if cx.pan == 3usize {
+        und(acc, cx, 3usize)
+    }
+    Ok(())
+}
+
+// 算術の演算子の符号 (文字コード): + - * / %。
+pub fn is_arith(op: usize) -> bool {
+    op == 43usize || op == 45usize || op == 42usize || op == 47usize || op == 37usize
+}
+
+// 整数リテラル (接尾辞つき。`1usize` など) か。式のリテラルは Lit の class 1 (整数)。
+pub fn is_int_lit(p: &parse::cur::P, src: &[u8], e: usize) -> bool {
+    let n = parse::ast::get(&p.ast, e);
+    if n.kind != parse::ast::Kind::Lit || n.a != 1usize {
+        return false
+    }
+    let t = resolve::ast::tok_text(p, src, n.b);
+    t.contains("u") || t.contains("i")
+}
+
+// 正の整数リテラルか (0 でない桁が接尾辞の前にある。16 進は a〜f も桁)。
+fn is_pos_lit(p: &parse::cur::P, src: &[u8], e: usize) -> bool {
+    if !is_int_lit(p, src, e) {
+        return false
+    }
+    let t = resolve::ast::tok_text(p, src, parse::ast::get(&p.ast, e).b);
+    let hex = t.starts_with("0x");
+    for c in t.as_bytes().iter() {
+        if *c == 117u8 || *c == 105u8 {
+            return false
+        }
+        let af = *c >= 97u8 && *c <= 102u8 || *c >= 65u8 && *c <= 70u8;
+        if *c >= 49u8 && *c <= 57u8 || hex && af {
+            return true
+        }
+    }
+    false
+}
+
+// 効果の変数 (大文字で始まる名前。`E` `P`)。
+pub fn is_var(eff: &str) -> bool {
+    match eff.as_bytes().get(0usize) {
+        Some(c) => *c >= 65u8 && *c <= 90u8,
+        None => false,
+    }
+}
+
+// 名前 name の解決の鍵 (scope.find と同じ規則: 先頭成分が import なら完全名に置き換える)。
+pub fn key_of(st: &resolve::scope::St, name: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let (first, rest) = match name.split_once(".") {
+        Some((a, b)) => (a, b),
+        None => (name, ""),
+    };
+    let imp = st.import_index(first);
+    let mut key = std::string::String::new();
+    if imp > 0usize {
+        match st.fulls.as_slice().get(imp.wrapping_sub(1usize)) {
+            Some(f) => key.push_str(f.as_str())?,
+            None => core::mem::drop(0u8),
+        }
+        if rest != "" {
+            key.push('.')?;
+            key.push_str(rest)?
+        }
+    } else {
+        key.push_str(name)?
+    }
+    Ok(key)
+}
+
+// 束縛を作るパターン。小文字の名前は局所に押す。大文字の単独の名前は列挙子・定数 (束縛しない)。
+#[stack(8192)]
+pub fn pat(p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, pt: usize) -> Result<(), resolve::Failure> {
+    let n = parse::ast::get(&p.ast, pt);
+    let k = n.kind;
+    if k == parse::ast::Kind::PBind {
+        let tk = parse::cur::peek_at(p, n.a);
+        let upper = match src.get(tk.start) {
+            Some(c) => *c >= 65u8 && *c <= 90u8,
+            None => false,
+        };
+        if !upper {
+            st.push_local(resolve::ast::text(src, tk.start, tk.stop))?
+        }
+        return Ok(())
+    }
+    if k == parse::ast::Kind::PPath || k == parse::ast::Kind::PVariant || k == parse::ast::Kind::PStruct {
+        for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
+            let sub = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
+            if k == parse::ast::Kind::PStruct {
+                pat(p, src, st, sub.b)?
+            } else {
+                pat(p, src, st, resolve::ast::item(p, n.c, j))?
+            }
+        }
+        return Ok(())
+    }
+    if k == parse::ast::Kind::PTuple {
+        for j in core::iter::range(0usize, resolve::ast::count(p, n.a)) {
+            pat(p, src, st, resolve::ast::item(p, n.a, j))?
+        }
+        return Ok(())
+    }
+    if k == parse::ast::Kind::PRef {
+        return pat(p, src, st, n.a)
+    }
+    Ok(())
+}
+
+// 候補 (自パッケージの panics never で stack のない関数) のうち、呼び出しの辺で自分に戻るものを探す (幅優先)。
+pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc::alloc::AllocError> {
+    let mut seen = std::vec::Vec::new();
+    let mut work = std::vec::Vec::new();
+    work.push(start)?;
+    loop {
+        let cur = match work.pop() {
+            Some(c) => c,
+            None => return Ok(false),
+        };
+        let mut k = 0usize;
+        while k < edges.len() {
+            let from = match edges.as_slice().get(k) {
+                Some(v) => *v,
+                None => start,
+            };
+            let to = match edges.as_slice().get(k.wrapping_add(1usize)) {
+                Some(v) => *v,
+                None => start,
+            };
+            if from == cur {
+                if to == start {
+                    return Ok(true)
+                }
+                if !seen.contains(&to) {
+                    seen.push(to)?;
+                    work.push(to)?
+                }
+            }
+            k = k.wrapping_add(2usize)
+        }
+    }
+}
+
+// 文: let は初期化式を見てから束縛する。それ以外は式。
+#[stack(8192)]
+pub fn stmt(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, cx: Cx, acc: &mut Acc, s: usize) -> Result<(), resolve::Failure> {
+    let n = parse::ast::get(&p.ast, s);
+    if n.kind == parse::ast::Kind::Let {
+        ex(t, fs, p, src, st, cx, acc, n.d)?;
+        pat(p, src, st, n.a)?;
+        return Ok(())
+    }
+    ex(t, fs, p, src, st, cx, acc, s)
+}
+
+// 節 e の型の表による解決先 (効果の表の番号 + 1、0 = 解決できず)。
+pub fn tix_at(acc: &Acc, e: usize) -> usize {
+    match acc.tix.as_slice().get(e) {
+        Some(v) => *v,
+        None => 0usize,
+    }
+}
+
+// 判断できなかった数を数える。which: 0 値の呼び出し、1 メソッド、2 推論された宣言、3 効果・panic の変数、4 解決できない名前、5 整数演算 (型が要る)。
+// 呼び出し元が自パッケージの関数のときだけ数える。閉包の本体の中は closure に数える。
+pub fn und(acc: &mut Acc, cx: Cx, which: usize) {
+    if !cx.own {
+        return
+    }
+    if which == 5usize {
+        bump(acc, 7usize);
+        return
+    }
+    acc.fnu = acc.fnu.wrapping_add(1usize);
+    if cx.inclo {
+        bump(acc, 6usize)
+    } else if which == 0usize {
+        bump(acc, 1usize)
+    } else if which == 1usize {
+        bump(acc, 2usize)
+    } else if which == 2usize {
+        bump(acc, 3usize)
+    } else if which == 3usize {
+        bump(acc, 4usize)
+    } else {
+        bump(acc, 5usize)
+    }
+}
+
+// 名前の末尾の成分を外した接頭辞の下にある効果か (`io.fs` は `io` の下、`io` 自身も含む)。
+pub fn under(root: &str, eff: &str) -> bool {
+    if root == eff {
+        return true
+    }
+    match eff.strip_prefix(root) {
+        Some(rest) => rest.starts_with("."),
+        None => false,
+    }
+}
+
+// `.unwrap()` (Option・Result の unwrap は `panics may`。レシーバの型は見ないので、利用者が panics never の
+// unwrap を定義していない限り E4002 とする。定義があれば判断できない = slot 9 で判定する)。
+pub fn unwrap_at(p: &parse::cur::P, acc: &mut Acc, cx: Cx, tok: usize) -> Result<(), resolve::Failure> {
+    if !cx.own || cx.inclo || cx.pan != 1usize {
+        return Ok(())
+    }
+    if get(acc, 9usize) > 0usize {
+        und(acc, cx, 1usize);
+        return Ok(())
+    }
+    let line = resolve::ast::line_of(p, tok);
+    let msg = "unwrap may panic (Option and Result unwrap are `panics may`)";
+    diag(acc, "E4002", line, msg, "unwrap")?;
+    Ok(())
+}

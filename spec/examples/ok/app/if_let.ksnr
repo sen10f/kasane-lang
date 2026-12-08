@@ -1,0 +1,11 @@
+pub fn is_some(o: Option<u32>) -> bool {
+    matches!(o, Some(_)) && !(matches!(o, None))
+}
+
+pub fn value_or(o: Option<u32>, fallback: u32) -> u32 {
+    if let Some(v) = o {
+        v
+    } else {
+        fallback
+    }
+}

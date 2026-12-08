@@ -1,0 +1,384 @@
+pub struct Doc {
+    links: std::vec::Vec<usize>,
+    nodes: std::vec::Vec<Node>,
+}
+
+#[derive(Debug, Clone, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadEscape(usize),
+    BadNumber(usize),
+    Eof,
+    Trailing(usize),
+    Unexpected(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Node {
+    Array(usize, usize),
+    Bool(bool),
+    Null,
+    Number(usize, usize),
+    Object(usize, usize),
+    Str(usize, usize),
+}
+
+#[stack(4096)]
+fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    let mut items = std::vec::Vec::new();
+    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    if src.get(i) == Some(&b']') {
+        let at = push_node(doc, Node::Array(doc.links.len(), 0usize))?;
+        return Ok((at, i.wrapping_add(1usize)))
+    }
+    let mut close = 0usize;
+    loop {
+        let (child, after) = value(doc, src, i)?;
+        items.push(child)?;
+        let j = skip_ws(src, after);
+        match src.get(j) {
+            Some(b',') => {
+                i = skip_ws(src, j.wrapping_add(1usize))
+            },
+            Some(b']') => {
+                close = j;
+                break
+            },
+            Some(_) => return Err(Error::Unexpected(j)),
+            None => return Err(Error::Eof),
+        }
+    }
+    let first = doc.links.len();
+    let count = items.len();
+    flush(doc, &items)?;
+    let at = push_node(doc, Node::Array(first, count))?;
+    Ok((at, close.wrapping_add(1usize)))
+}
+
+fn compact(text: &str) -> Result<std::string::String, Error> {
+    let (doc, root) = parse(text)?;
+    let mut out = std::string::String::new();
+    write(&doc, text.as_bytes(), root, &mut out)?;
+    Ok(out)
+}
+
+fn digits(src: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    loop {
+        match src.get(i) {
+            Some(c) => if *c >= b'0' && *c <= b'9' {
+                i = i.wrapping_add(1usize)
+            } else {
+                break
+            },
+            None => break,
+        }
+    }
+    i
+}
+
+fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
+    match src.get(pos.wrapping_add(1usize)) {
+        None => Err(Error::Eof),
+        Some(b'u') => {
+            let mut k = pos.wrapping_add(2usize);
+            let stop = pos.wrapping_add(6usize);
+            loop {
+                if k >= stop {
+                    break
+                }
+                match src.get(k) {
+                    Some(c) => if !is_hex(*c) {
+                        return Err(Error::BadEscape(pos))
+                    },
+                    None => return Err(Error::Eof),
+                }
+                k = k.wrapping_add(1usize)
+            }
+            Ok(stop)
+        },
+        Some(c) => if *c == b'"' || *c == b'\\' || *c == b'/' || *c == b'b' || *c == b'f' || *c == b'n' || *c == b'r' || *c == b't' {
+            Ok(pos.wrapping_add(2usize))
+        } else {
+            Err(Error::BadEscape(pos))
+        },
+    }
+}
+
+fn flush(doc: &mut Doc, items: &std::vec::Vec<usize>) -> Result<(), Error> {
+    let n = items.len();
+    for k in core::iter::range(0usize, n) {
+        match items.get(k) {
+            Some(v) => push_link(doc, *v)?,
+            None => return Err(Error::Eof),
+        }
+    }
+    Ok(())
+}
+
+fn is_hex(c: u8) -> bool {
+    c >= b'0' && c <= b'9' || c >= b'a' && c <= b'f' || c >= b'A' && c <= b'F'
+}
+
+fn literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Result<(usize, usize), Error> {
+    let want = word.as_bytes();
+    let stop = pos.wrapping_add(want.len());
+    match src.sub(pos, stop) {
+        Some(got) => if got == want {
+            let at = push_node(doc, node)?;
+            Ok((at, stop))
+        } else {
+            Err(Error::Unexpected(pos))
+        },
+        None => Err(Error::Eof),
+    }
+}
+
+fn main() -> Result<(), Error> {
+    let text = "{ \"name\": \"kasane\", \"tags\": [\"a\", \"b\"], \"n\": -12.5e3, \"ok\": true, \"none\": null }";
+    let out = compact(text)?;
+    match std::io::print_line(out.as_str()) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Error::Eof),
+    }
+}
+
+fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    let mut i = pos;
+    if src.get(i) == Some(&b'-') {
+        i = i.wrapping_add(1usize)
+    }
+    let int_end = digits(src, i);
+    if int_end == i {
+        return Err(Error::BadNumber(pos))
+    }
+    i = int_end;
+    if src.get(i) == Some(&b'.') {
+        let frac_end = digits(src, i.wrapping_add(1usize));
+        if frac_end == i.wrapping_add(1usize) {
+            return Err(Error::BadNumber(pos))
+        }
+        i = frac_end
+    }
+    let e = src.get(i);
+    if e == Some(&b'e') || e == Some(&b'E') {
+        let mut k = i.wrapping_add(1usize);
+        let sign = src.get(k);
+        if sign == Some(&b'+') || sign == Some(&b'-') {
+            k = k.wrapping_add(1usize)
+        }
+        let exp_end = digits(src, k);
+        if exp_end == k {
+            return Err(Error::BadNumber(pos))
+        }
+        i = exp_end
+    }
+    let at = push_node(doc, Node::Number(pos, i))?;
+    Ok((at, i))
+}
+
+#[stack(4096)]
+fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    let mut items = std::vec::Vec::new();
+    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    if src.get(i) == Some(&b'}') {
+        let at = push_node(doc, Node::Object(doc.links.len(), 0usize))?;
+        return Ok((at, i.wrapping_add(1usize)))
+    }
+    let mut close = 0usize;
+    loop {
+        if src.get(i) != Some(&b'"') {
+            return Err(Error::Unexpected(i))
+        }
+        let (key, after_key) = string(doc, src, i)?;
+        let colon = skip_ws(src, after_key);
+        if src.get(colon) != Some(&b':') {
+            return Err(Error::Unexpected(colon))
+        }
+        let (val, after_val) = value(doc, src, skip_ws(src, colon.wrapping_add(1usize)))?;
+        items.push(key)?;
+        items.push(val)?;
+        let j = skip_ws(src, after_val);
+        match src.get(j) {
+            Some(b',') => {
+                i = skip_ws(src, j.wrapping_add(1usize))
+            },
+            Some(b'}') => {
+                close = j;
+                break
+            },
+            Some(_) => return Err(Error::Unexpected(j)),
+            None => return Err(Error::Eof),
+        }
+    }
+    let first = doc.links.len();
+    let pairs = items.len().wrapping_shr(1u32);
+    flush(doc, &items)?;
+    let at = push_node(doc, Node::Object(first, pairs))?;
+    Ok((at, close.wrapping_add(1usize)))
+}
+
+fn parse(text: &str) -> Result<(Doc, usize), Error> {
+    let src = text.as_bytes();
+    let links = std::vec::Vec::new();
+    let nodes = std::vec::Vec::new();
+    let mut doc = Doc {
+        links: links,
+        nodes: nodes,
+    };
+    let (root, after) = value(&mut doc, src, skip_ws(src, 0usize))?;
+    let tail = skip_ws(src, after);
+    if tail != src.len() {
+        return Err(Error::Trailing(tail))
+    }
+    Ok((doc, root))
+}
+
+fn push_link(doc: &mut Doc, slot: usize) -> Result<(), Error> {
+    doc.links.push(slot)?;
+    Ok(())
+}
+
+fn push_node(doc: &mut Doc, node: Node) -> Result<usize, Error> {
+    let at = doc.nodes.len();
+    doc.nodes.push(node)?;
+    Ok(at)
+}
+
+fn push_range(out: &mut std::string::String, src: &[u8], from: usize, to: usize) -> Result<(), Error> {
+    match src.sub(from, to) {
+        Some(bytes) => match core::str::from_utf8(bytes) {
+            Ok(text) => put(out, text),
+            Err(_) => Err(Error::Unexpected(from)),
+        },
+        None => Err(Error::Eof),
+    }
+}
+
+fn put(out: &mut std::string::String, text: &str) -> Result<(), Error> {
+    out.push_str(text)?;
+    Ok(())
+}
+
+fn skip_ws(src: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    loop {
+        match src.get(i) {
+            Some(c) => if *c == b' ' || *c == b'\n' || *c == b'\t' || *c == b'\r' {
+                i = i.wrapping_add(1usize)
+            } else {
+                break
+            },
+            None => break,
+        }
+    }
+    i
+}
+
+fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    let mut i = pos.wrapping_add(1usize);
+    loop {
+        match src.get(i) {
+            None => return Err(Error::Eof),
+            Some(b'"') => break,
+            Some(b'\\') => {
+                i = escape(src, i)?
+            },
+            Some(c) => {
+                if *c < 32u8 {
+                    return Err(Error::Unexpected(i))
+                }
+                i = i.wrapping_add(1usize)
+            },
+        }
+    }
+    let at = push_node(doc, Node::Str(pos.wrapping_add(1usize), i))?;
+    Ok((at, i.wrapping_add(1usize)))
+}
+
+#[stack(4096)]
+fn value(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
+    match src.get(pos) {
+        None => Err(Error::Eof),
+        Some(b'{') => object(doc, src, pos),
+        Some(b'[') => array(doc, src, pos),
+        Some(b'"') => string(doc, src, pos),
+        Some(b't') => literal(doc, src, pos, "true", Node::Bool(true)),
+        Some(b'f') => literal(doc, src, pos, "false", Node::Bool(false)),
+        Some(b'n') => literal(doc, src, pos, "null", Node::Null),
+        Some(_) => number(doc, src, pos),
+    }
+}
+
+#[stack(4096)]
+fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> Result<(), Error> {
+    match doc.nodes.get(node) {
+        None => Err(Error::Eof),
+        Some(Node::Null) => put(out, "null"),
+        Some(Node::Bool(true)) => put(out, "true"),
+        Some(Node::Bool(false)) => put(out, "false"),
+        Some(Node::Number(a, b)) => push_range(out, src, *a, *b),
+        Some(Node::Str(a, b)) => {
+            out.push('"')?;
+            push_range(out, src, *a, *b)?;
+            out.push('"')?;
+            Ok(())
+        },
+        Some(Node::Array(first, count)) => {
+            out.push('[')?;
+            for k in core::iter::range(0usize, *count) {
+                if k > 0usize {
+                    out.push(',')?
+                }
+                write_link(doc, src, first.wrapping_add(k), out)?
+            }
+            out.push(']')?;
+            Ok(())
+        },
+        Some(Node::Object(first, pairs)) => {
+            out.push('{')?;
+            for k in core::iter::range(0usize, *pairs) {
+                if k > 0usize {
+                    out.push(',')?
+                }
+                let at = first.wrapping_add(k.wrapping_mul(2usize));
+                write_link(doc, src, at, out)?;
+                out.push(':')?;
+                write_link(doc, src, at.wrapping_add(1usize), out)?
+            }
+            out.push('}')?;
+            Ok(())
+        },
+    }
+}
+
+#[stack(4096)]
+fn write_link(doc: &Doc, src: &[u8], slot: usize, out: &mut std::string::String) -> Result<(), Error> {
+    match doc.links.get(slot) {
+        Some(node) => write(doc, src, *node, out),
+        None => Err(Error::Eof),
+    }
+}
+
+#[test(crate::json::compact)]
+fn array() {
+        core::check::eq(compact("[ 1 , 2 ,3 ]").unwrap().as_str(), "[1,2,3]")
+}
+
+#[test(crate::json::compact)]
+fn errors() {
+        core::check::eq(compact("[1,").is_err(), true);
+        core::check::eq(compact("{\"a\" 1}").is_err(), true);
+        core::check::eq(compact("[1] x").is_err(), true);
+        core::check::eq(compact("01x").is_err(), true)
+}
+
+#[test(crate::json::compact)]
+fn nested() {
+        core::check::eq(compact("{ \"a\" : [1, {\"b\": null}], \"c\": \"x\" }").unwrap().as_str(), "{\"a\":[1,{\"b\":null}],\"c\":\"x\"}")
+}
+
+#[test(crate::json::compact)]
+fn numbers() {
+        core::check::eq(compact("[-0, 1.5, 2e10, -3.25E-2]").unwrap().as_str(), "[-0,1.5,2e10,-3.25E-2]")
+}

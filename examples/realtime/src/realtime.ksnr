@@ -1,0 +1,115 @@
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Phase {
+    Idle,
+    Sampling,
+    Reporting,
+}
+
+pub struct Ring {
+    items: std::vec::Vec<u32>,
+    head: usize,
+    len: usize,
+    cap: usize,
+}
+
+impl Phase {
+    pub fn next(self) -> Phase {
+        match self {
+            Phase::Idle => Phase::Sampling,
+            Phase::Sampling => Phase::Reporting,
+            Phase::Reporting => Phase::Idle,
+        }
+    }
+}
+
+impl Ring {
+    pub fn new(cap: usize) -> Ring {
+        let mut items = std::vec::Vec::new();
+        for _ in core::iter::range(0usize, cap) {
+            match items.push(0u32) {
+                Ok(_u) => {
+                },
+                Err(_) => break,
+            }
+        }
+        Ring {
+            items: items,
+            head: 0usize,
+            len: 0usize,
+            cap: cap,
+        }
+    }
+
+    pub fn pop(&mut self) -> Option<u32> {
+        if self.len == 0usize {
+            return None
+        }
+        let v = match self.items.get(self.head) {
+            Some(x) => Some(*x),
+            None => None,
+        };
+        self.head = self.head.wrapping_add(1usize).checked_rem(self.cap).unwrap_or(0usize);
+        self.len = self.len.wrapping_sub(1usize);
+        v
+    }
+
+    pub fn push(&mut self, v: u32) -> bool {
+        if self.len >= self.cap {
+            return false
+        }
+        let slot = self.head.wrapping_add(self.len);
+        let idx = match self.cap {
+            0usize => 0usize,
+            c => slot.checked_rem(c).unwrap_or(0usize),
+        };
+        match self.items.get_mut(idx) {
+            Some(cell) => {
+                *cell = v
+            },
+            None => return false,
+        }
+        self.len = self.len.wrapping_add(1usize);
+        true
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let mut ring = Ring::new(3usize);
+    core::check::eq(ring.push(10u32), true);
+    core::check::eq(ring.push(20u32), true);
+    core::check::eq(ring.push(30u32), true);
+    core::check::eq(ring.push(40u32), false);
+    core::check::eq(ring.pop(), Some(10u32));
+    core::check::eq(ring.push(40u32), true);
+    core::check::eq(ring.pop(), Some(20u32));
+    core::check::eq(triangle(10u32), 55u32);
+    core::check::eq(Phase::Idle::next(), Phase::Sampling);
+    std::io::print_line("realtime ok")
+}
+
+#[stack(4096)]
+pub fn triangle(n: u32) -> u32 {
+    if n == 0u32 {
+        return 0u32
+    }
+    n.wrapping_add(triangle(n.wrapping_sub(1u32)))
+}
+
+#[test(crate::realtime::Phase)]
+fn cycle() {
+        let p = Phase::Idle;
+        core::check::eq(p.next().next().next(), Phase::Idle)
+}
+
+#[test(crate::realtime::Ring)]
+fn wraparound() {
+        let mut r = Ring::new(2usize);
+        core::check::eq(r.push(1u32), true);
+        core::check::eq(r.push(2u32), true);
+        core::check::eq(r.push(3u32), false);
+        core::check::eq(r.pop(), Some(1u32));
+        core::check::eq(r.push(3u32), true);
+        core::check::eq(r.pop(), Some(2u32));
+        core::check::eq(r.pop(), Some(3u32));
+        core::check::eq(r.pop(), None)
+}

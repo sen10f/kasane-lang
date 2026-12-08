@@ -1,0 +1,23 @@
+#[linear]
+pub struct L {
+    v: u32,
+}
+
+fn eat(l: L) {
+    let L {
+        v: v,
+    } = l;
+    core::mem::drop(v)
+}
+
+fn main() {
+    let l = L {
+        v: 1u32,
+    };
+    core::mem::drop(peek(&l));
+    eat(l)
+}
+
+fn peek(l: &L) -> u32 {
+    l.v
+}

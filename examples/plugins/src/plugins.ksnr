@@ -1,0 +1,99 @@
+use alloc::boxed;
+use alloc::vec;
+
+pub struct Bus {
+    handlers: std::vec::Vec<Slot>,
+}
+
+pub struct Counter {
+    seen: u32,
+}
+
+pub trait Handler<E: uses, P: panics> {
+    #[uses(E)]
+    #[panics(P)]
+    fn handle(self: &mut Self, event: &str) -> u32;
+}
+
+pub struct Logger {
+    calls: u32,
+    prefix: std::string::String,
+}
+
+struct Slot {
+    handler: std::boxed::Box<dyn Handler<uses![io::console::out], never> + 'static>,
+}
+
+impl Bus {
+    pub fn dispatch(&mut self, event: &str) -> u32 {
+        let mut total = 0u32;
+        let mut i = 0usize;
+        while i < self.handlers.len() {
+            total = total.wrapping_add(self.handlers[i].handler.handle(event));
+            i = i.wrapping_add(1usize)
+        }
+        total
+    }
+
+    pub fn new() -> Bus {
+        Bus {
+            handlers: vec::Vec::new(std::alloc::SYSTEM),
+        }
+    }
+
+    pub fn register<H: Handler<uses![io::console::out], never>>(&mut self, handler: H) -> Result<(), alloc::alloc::AllocError> {
+        let b = boxed::Box::new(std::alloc::SYSTEM, handler)?;
+        self.handlers.push(Slot {
+            handler: boxed::Box::into_dyn(b),
+        })?;
+        Ok(())
+    }
+}
+
+impl Handler<uses![], never> for Counter {
+    fn handle(&mut self, _event: &str) -> u32 {
+        self.seen = self.seen.wrapping_add(1u32);
+        self.seen
+    }
+}
+
+impl Handler<uses![io::console::out], never> for Logger {
+    fn handle(&mut self, event: &str) -> u32 {
+        self.calls = self.calls.wrapping_add(1u32);
+        match std::io::print_line(event) {
+            Ok(_) => self.calls,
+            Err(_) => 0u32,
+        }
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    match run() {
+        Ok(total) => core::check::eq(total, 6u32),
+        Err(_) => core::panic::panic("out of memory"),
+    }
+    std::io::print_line("plugins ok")
+}
+
+fn run() -> Result<u32, alloc::alloc::AllocError> {
+    let mut bus = Bus::new();
+    let prefix = std::string::String::from_str("log")?;
+    bus.register(Counter {
+        seen: 0u32,
+    })?;
+    bus.register(Logger {
+        calls: 0u32,
+        prefix: prefix,
+    })?;
+    let first = bus.dispatch("start");
+    let second = bus.dispatch("stop");
+    Ok(first.wrapping_add(second))
+}
+
+#[test(crate::plugins::run)]
+fn dispatch_sums_handler_results() {
+        match run() {
+            Ok(total) => core::check::eq(total, 6u32),
+            Err(_) => core::panic::panic("out of memory"),
+        }
+}

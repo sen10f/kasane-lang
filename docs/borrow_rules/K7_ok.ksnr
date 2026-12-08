@@ -1,0 +1,17 @@
+struct S {
+    v: u32,
+}
+
+impl S {
+    fn get(&self) -> &u32 {
+        &self.v
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let s = S {
+        v: 1u32,
+    };
+    core::mem::drop(*s.get());
+    Ok(())
+}

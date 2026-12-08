@@ -1,0 +1,23 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllocError {
+    pub code: u32,
+}
+
+pub trait Allocator {
+    #[uses(alloc)]
+    fn alloc(self: &Self, fit: Layout) -> Result<*mut u8, AllocError>;
+    fn dealloc(self: &Self, pointer: *mut u8, fit: Layout);
+    #[uses(alloc)]
+    fn realloc(self: &Self, pointer: *mut u8, old: Layout, new_size: usize) -> Result<*mut u8, AllocError>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Layout {
+    pub size: usize,
+    pub align: usize,
+}
+
+pub trait TryClone {
+    #[uses(alloc)]
+    fn try_clone(self: &Self) -> Result<Self, AllocError>;
+}

@@ -1,0 +1,1021 @@
+impl BtreeMap {
+    pub fn contains_key<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> bool {
+        self.find(key) != core::num::usize::MAX
+    }
+
+    fn edge<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, i: usize, which: u32) -> usize {
+        match self.nodes.get(i) {
+            Some(node) => if which == 0u32 {
+                node.left
+            } else if which == 1u32 {
+                node.right
+            } else if which == 2u32 {
+                node.parent
+            } else if which == 3u32 {
+                node.prev
+            } else {
+                node.next
+            },
+            None => core::num::usize::MAX,
+        }
+    }
+
+    fn find<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> usize {
+        let nil = core::num::usize::MAX;
+        let mut cur = self.root;
+        while cur != nil {
+            let mut ord = core::cmp::Ordering::Equal;
+            match self.nodes.get(cur) {
+                Some(node) => {
+                    ord = node.entry.key.cmp(key)
+                },
+                None => return nil,
+            }
+            match ord {
+                core::cmp::Ordering::Less => {
+                    cur = self.edge(cur, 1u32)
+                },
+                core::cmp::Ordering::Equal => return cur,
+                core::cmp::Ordering::Greater => {
+                    cur = self.edge(cur, 0u32)
+                },
+            }
+        }
+        nil
+    }
+
+    pub fn first<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> Option<(&K, &V)> {
+        match self.nodes.get(self.head) {
+            Some(node) => {
+                let kr = &node.entry.key;
+                let vr = &node.entry.value;
+                Some((kr, vr))
+            },
+            None => None,
+        }
+    }
+
+    pub fn get<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> Option<&V> {
+        match self.nodes.get(self.find(key)) {
+            Some(node) => Some(&node.entry.value),
+            None => None,
+        }
+    }
+
+    pub fn get_mut<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: &K) -> Option<&mut V> {
+        let i = self.find(key);
+        match self.nodes.get_mut(i) {
+            Some(node) => Some(&mut node.entry.value),
+            None => None,
+        }
+    }
+
+    pub fn insert<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: K, value: V) -> Result<Option<V>, alloc::alloc::AllocError> {
+        let nil = core::num::usize::MAX;
+        let mut cur = self.root;
+        let mut par = nil;
+        let mut went_left = false;
+        while cur != nil {
+            let mut ord = core::cmp::Ordering::Equal;
+            match self.nodes.get(cur) {
+                Some(node) => {
+                    ord = node.entry.key.cmp(&key)
+                },
+                None => return Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            }
+            match ord {
+                core::cmp::Ordering::Less => {
+                    par = cur;
+                    went_left = false;
+                    cur = self.edge(cur, 1u32)
+                },
+                core::cmp::Ordering::Equal => match self.nodes.get_mut(cur) {
+                    Some(node) => {
+                        node.entry.key = key;
+                        let old = core::mem::replace(&mut node.entry.value, value);
+                        return Ok(Some(old))
+                    },
+                    None => return Err(alloc::alloc::AllocError {
+                        code: 1u32,
+                    }),
+                },
+                core::cmp::Ordering::Greater => {
+                    par = cur;
+                    went_left = true;
+                    cur = self.edge(cur, 0u32)
+                },
+            }
+        }
+        let fresh_index = self.nodes.len();
+        let mut before = nil;
+        let mut after = nil;
+        if par != nil {
+            if went_left {
+                after = par;
+                before = self.edge(par, 3u32)
+            } else {
+                before = par;
+                after = self.edge(par, 4u32)
+            }
+        }
+        let mut state = self.seed;
+        state = state ^ state.wrapping_shl(13u32);
+        state = state ^ state.wrapping_shr(7u32);
+        state = state ^ state.wrapping_shl(17u32);
+        self.seed = state;
+        let fresh = BtreeNode {
+            entry: MapEntry {
+                key: key,
+                value: value,
+            },
+            left: nil,
+            right: nil,
+            parent: par,
+            prev: before,
+            next: after,
+            prio: state.wrapping_mul(11_400_714_819_323_198_485u64),
+        };
+        match self.nodes.push_within_cap(fresh) {
+            Ok(_) => {
+            },
+            Err(back) => {
+                let want = self.nodes.cap().wrapping_mul(2usize).wrapping_add(4usize);
+                match self.nodes.grow(want) {
+                    Ok(_grown) => {
+                    },
+                    Err(error) => return Err(error),
+                }
+                match self.nodes.push_within_cap(back) {
+                    Ok(_) => {
+                    },
+                    Err(_) => return Err(alloc::alloc::AllocError {
+                        code: 1u32,
+                    }),
+                }
+            },
+        }
+        if par == nil {
+            self.root = fresh_index
+        } else if went_left {
+            self.set_link(par, 0u32, fresh_index)
+        } else {
+            self.set_link(par, 1u32, fresh_index)
+        }
+        if before == nil {
+            self.head = fresh_index
+        } else {
+            self.set_link(before, 4u32, fresh_index)
+        }
+        if after == nil {
+            self.tail = fresh_index
+        } else {
+            self.set_link(after, 3u32, fresh_index)
+        }
+        while par != nil && self.prio(fresh_index) > self.prio(par) {
+            self.rotate_up(fresh_index);
+            par = self.edge(fresh_index, 2u32)
+        }
+        Ok(None)
+    }
+
+    pub fn is_empty<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> bool {
+        self.nodes.is_empty()
+    }
+
+    pub fn iter<'a, K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &'a BtreeMap<K, V, A>) -> BtreeMapIter<'a, K, V> {
+        BtreeMapIter {
+            nodes: self.nodes.as_slice(),
+            position: self.head,
+            stop: core::num::usize::MAX,
+        }
+    }
+
+    pub fn last<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> Option<(&K, &V)> {
+        match self.nodes.get(self.tail) {
+            Some(node) => {
+                let kr = &node.entry.key;
+                let vr = &node.entry.value;
+                Some((kr, vr))
+            },
+            None => None,
+        }
+    }
+
+    pub fn len<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>) -> usize {
+        self.nodes.len()
+    }
+
+    fn lower_bound<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, key: &K) -> usize {
+        let nil = core::num::usize::MAX;
+        let mut cur = self.root;
+        let mut found = nil;
+        while cur != nil {
+            let mut ord = core::cmp::Ordering::Equal;
+            match self.nodes.get(cur) {
+                Some(node) => {
+                    ord = node.entry.key.cmp(key)
+                },
+                None => return found,
+            }
+            match ord {
+                core::cmp::Ordering::Less => {
+                    cur = self.edge(cur, 1u32)
+                },
+                core::cmp::Ordering::Equal => {
+                    found = cur;
+                    cur = self.edge(cur, 0u32)
+                },
+                core::cmp::Ordering::Greater => {
+                    found = cur;
+                    cur = self.edge(cur, 0u32)
+                },
+            }
+        }
+        found
+    }
+
+    fn new_empty<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(allocator: A) -> BtreeMap<K, V, A> {
+        let nodes = alloc::raw::Buf::new(allocator);
+        BtreeMap {
+            nodes: nodes,
+            root: core::num::usize::MAX,
+            head: core::num::usize::MAX,
+            tail: core::num::usize::MAX,
+            seed: 7_046_029_254_386_353_131u64,
+        }
+    }
+
+    fn prio<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &BtreeMap<K, V, A>, i: usize) -> u64 {
+        match self.nodes.get(i) {
+            Some(node) => node.prio,
+            None => 0u64,
+        }
+    }
+
+    pub fn range<'a, K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &'a BtreeMap<K, V, A>, lo: &K, hi: &K) -> BtreeMapIter<'a, K, V> {
+        let nil = core::num::usize::MAX;
+        let nodes = self.nodes.as_slice();
+        match lo.cmp(hi) {
+            core::cmp::Ordering::Less => BtreeMapIter {
+                nodes: nodes,
+                position: self.lower_bound(lo),
+                stop: self.lower_bound(hi),
+            },
+            core::cmp::Ordering::Equal => BtreeMapIter {
+                nodes: nodes,
+                position: nil,
+                stop: nil,
+            },
+            core::cmp::Ordering::Greater => BtreeMapIter {
+                nodes: nodes,
+                position: nil,
+                stop: nil,
+            },
+        }
+    }
+
+    pub fn remove<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, key: &K) -> Option<V> {
+        let nil = core::num::usize::MAX;
+        let i = self.find(key);
+        if i == nil {
+            return None
+        }
+        loop {
+            let l = self.edge(i, 0u32);
+            let r = self.edge(i, 1u32);
+            if l == nil && r == nil {
+                break
+            }
+            let mut c = l;
+            if l == nil {
+                c = r
+            } else if r != nil && self.prio(r) > self.prio(l) {
+                c = r
+            }
+            self.rotate_up(c)
+        }
+        let p = self.edge(i, 2u32);
+        if p == nil {
+            self.root = nil
+        } else if self.edge(p, 0u32) == i {
+            self.set_link(p, 0u32, nil)
+        } else {
+            self.set_link(p, 1u32, nil)
+        }
+        let before = self.edge(i, 3u32);
+        let after = self.edge(i, 4u32);
+        if before == nil {
+            self.head = after
+        } else {
+            self.set_link(before, 4u32, after)
+        }
+        if after == nil {
+            self.tail = before
+        } else {
+            self.set_link(after, 3u32, before)
+        }
+        let last = self.nodes.len().wrapping_sub(1usize);
+        let taken = self.nodes.swap_remove(i);
+        if i != last {
+            let l = self.edge(i, 0u32);
+            let r = self.edge(i, 1u32);
+            let q = self.edge(i, 2u32);
+            let b = self.edge(i, 3u32);
+            let a = self.edge(i, 4u32);
+            self.set_link(l, 2u32, i);
+            self.set_link(r, 2u32, i);
+            if q == nil {
+                self.root = i
+            } else if self.edge(q, 0u32) == last {
+                self.set_link(q, 0u32, i)
+            } else {
+                self.set_link(q, 1u32, i)
+            }
+            if b == nil {
+                self.head = i
+            } else {
+                self.set_link(b, 4u32, i)
+            }
+            if a == nil {
+                self.tail = i
+            } else {
+                self.set_link(a, 3u32, i)
+            }
+        }
+        match taken {
+            Some(node) => Some(node.entry.value),
+            None => None,
+        }
+    }
+
+    fn rotate_up<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, x: usize) {
+        let p = self.edge(x, 2u32);
+        let g = self.edge(p, 2u32);
+        if self.edge(p, 0u32) == x {
+            let b = self.edge(x, 1u32);
+            self.set_link(p, 0u32, b);
+            self.set_link(b, 2u32, p);
+            self.set_link(x, 1u32, p)
+        } else {
+            let b = self.edge(x, 0u32);
+            self.set_link(p, 1u32, b);
+            self.set_link(b, 2u32, p);
+            self.set_link(x, 0u32, p)
+        }
+        self.set_link(p, 2u32, x);
+        self.set_link(x, 2u32, g);
+        if g == core::num::usize::MAX {
+            self.root = x
+        } else if self.edge(g, 0u32) == p {
+            self.set_link(g, 0u32, x)
+        } else {
+            self.set_link(g, 1u32, x)
+        }
+    }
+
+    fn set_link<K: core::cmp::Ord, V, A: alloc::alloc::Allocator>(self: &mut BtreeMap<K, V, A>, i: usize, which: u32, v: usize) {
+        if let Some(node) = self.nodes.get_mut(i) {
+            if which == 0u32 {
+                node.left = v
+            } else if which == 1u32 {
+                node.right = v
+            } else if which == 2u32 {
+                node.parent = v
+            } else if which == 3u32 {
+                node.prev = v
+            } else {
+                node.next = v
+            }
+        }
+    }
+}
+
+impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        if self.position == self.stop {
+            return None
+        }
+        let nodes = self.nodes;
+        match nodes.get(self.position) {
+            Some(node) => {
+                self.position = node.next;
+                let kr = &node.entry.key;
+                let vr = &node.entry.value;
+                Some((kr, vr))
+            },
+            None => None,
+        }
+    }
+}
+
+impl HashMap {
+    fn base<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
+        self.slots.wrapping_shr(2u32)
+    }
+
+    fn compact<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>) {
+        let total = self.cells.len();
+        let base = self.base();
+        let mut w = base;
+        for r in core::iter::range(base, total) {
+            let live = match self.cells.get(r) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_, _, _) => true,
+                    HashCell::Empty => false,
+                    HashCell::Index(_, _) => false,
+                },
+                None => false,
+            };
+            if live {
+                if r != w {
+                    match self.cells.as_mut_slice().swap(r, w) {
+                        Ok(_done) => {
+                        },
+                        Err(_) => return,
+                    }
+                }
+                w = w.wrapping_add(1usize)
+            }
+        }
+        self.cells.truncate(w);
+        self.dead = 0usize
+    }
+
+    pub fn contains_key<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> bool {
+        match self.find(key) {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    pub fn contains_key_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> bool {
+        match self.find_str(key) {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    fn find<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> Option<usize> {
+        let h = hash_key(key);
+        self.find_hashed(h, key)
+    }
+
+    fn find_hashed<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, h: usize, key: &K) -> Option<usize> {
+        let slots = self.slots;
+        if slots == 0usize {
+            return None
+        }
+        let mask = slots.wrapping_sub(1usize);
+        let base = self.base();
+        let himask = 4_294_967_295usize ^ mask;
+        let mut i = h & mask;
+        for _ in core::iter::range(0usize, slots) {
+            let w = self.lane_get(i);
+            let e = w & mask;
+            if e == 0usize {
+                return None
+            }
+            if (w ^ h) & himask != 0usize {
+                i = i.wrapping_add(1usize) & mask;
+                continue
+            }
+            let p = base.wrapping_add(e).wrapping_sub(1usize);
+            if let Some(found) = self.cells.get(p) {
+                match found {
+                    HashCell::Entry(eh, ek, _ev) => {
+                        let same = ek.eq(key);
+                        if *eh == h && same {
+                            return Some(p)
+                        }
+                    },
+                    HashCell::Empty => {
+                    },
+                    HashCell::Index(_q, _qh) => {
+                    },
+                }
+            }
+            i = i.wrapping_add(1usize) & mask
+        }
+        None
+    }
+
+    fn find_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<usize> {
+        let h = hash_str(key);
+        let slots = self.slots;
+        if slots == 0usize {
+            return None
+        }
+        let mask = slots.wrapping_sub(1usize);
+        let base = self.base();
+        let himask = 4_294_967_295usize ^ mask;
+        let mut i = h & mask;
+        for _ in core::iter::range(0usize, slots) {
+            let w = self.lane_get(i);
+            let e = w & mask;
+            if e == 0usize {
+                return None
+            }
+            if (w ^ h) & himask != 0usize {
+                i = i.wrapping_add(1usize) & mask;
+                continue
+            }
+            let p = base.wrapping_add(e).wrapping_sub(1usize);
+            if let Some(found) = self.cells.get(p) {
+                match found {
+                    HashCell::Entry(eh, ek, _ev) => {
+                        let same = key.eq(ek.as_str());
+                        if *eh == h && same {
+                            return Some(p)
+                        }
+                    },
+                    HashCell::Empty => {
+                    },
+                    HashCell::Index(_q, _qh) => {
+                    },
+                }
+            }
+            i = i.wrapping_add(1usize) & mask
+        }
+        None
+    }
+
+    pub fn get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, key: &K) -> Option<&V> {
+        match self.find(key) {
+            Some(p) => match self.cells.get(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_h, _k, v) => {
+                        let vr = v;
+                        Some(vr)
+                    },
+                    HashCell::Empty => None,
+                    HashCell::Index(_, _) => None,
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn get_mut<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: &K) -> Option<&mut V> {
+        match self.find(key) {
+            Some(p) => match self.cells.get_mut(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_h, _k, v) => {
+                        let vr: &mut V = v;
+                        Some(vr)
+                    },
+                    HashCell::Empty => None,
+                    HashCell::Index(_, _) => None,
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn get_mut_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<&mut V> {
+        match self.find_str(key) {
+            Some(p) => match self.cells.get_mut(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_h, _k, v) => {
+                        let vr: &mut V = v;
+                        Some(vr)
+                    },
+                    HashCell::Empty => None,
+                    HashCell::Index(_, _) => None,
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn get_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<&V> {
+        match self.find_str(key) {
+            Some(p) => match self.cells.get(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_h, _k, v) => {
+                        let vr = v;
+                        Some(vr)
+                    },
+                    HashCell::Empty => None,
+                    HashCell::Index(_, _) => None,
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    fn hash_at<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, pos: usize) -> usize {
+        match self.cells.get(pos) {
+            Some(cell) => match cell {
+                HashCell::Entry(h, _, _) => *h,
+                HashCell::Empty => 0usize,
+                HashCell::Index(_, _) => 0usize,
+            },
+            None => 0usize,
+        }
+    }
+
+    pub fn insert<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: K, value: V) -> Result<Option<V>, alloc::alloc::AllocError> {
+        let h = hash_key(&key);
+        match self.find_hashed(h, &key) {
+            Some(p) => match self.cells.get_mut(p) {
+                Some(cell) => {
+                    let fresh = HashCell::Entry(h, key, value);
+                    let old = core::mem::replace(cell, fresh);
+                    match old {
+                        HashCell::Entry(_, _, ov) => Ok(Some(ov)),
+                        HashCell::Empty => Ok(None),
+                        HashCell::Index(_, _) => Ok(None),
+                    }
+                },
+                None => Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            },
+            None => {
+                let used = self.cells.len().wrapping_sub(self.base());
+                if used >= 4_294_967_294usize {
+                    return Err(alloc::alloc::AllocError {
+                        code: 1u32,
+                    })
+                }
+                if used.wrapping_add(1usize).wrapping_mul(2usize) > self.slots {
+                    if self.dead > 0usize {
+                        self.compact()
+                    }
+                    let n = self.len();
+                    if n.wrapping_add(1usize).wrapping_mul(2usize) > self.slots {
+                        let want = if self.slots > 4usize {
+                            self.slots.wrapping_mul(2usize)
+                        } else {
+                            8usize
+                        };
+                        match self.rebuild(want) {
+                            Ok(_done) => {
+                            },
+                            Err(error) => return Err(error),
+                        }
+                    } else {
+                        self.reindex()
+                    }
+                }
+                let fresh = HashCell::Entry(h, key, value);
+                match self.cells.push_within_cap(fresh) {
+                    Ok(_done) => {
+                    },
+                    Err(back) => {
+                        let want = self.cells.cap().wrapping_mul(2usize).wrapping_add(4usize);
+                        match self.cells.grow(want) {
+                            Ok(_grown) => {
+                            },
+                            Err(error) => return Err(error),
+                        }
+                        match self.cells.push_within_cap(back) {
+                            Ok(_done) => {
+                            },
+                            Err(_) => return Err(alloc::alloc::AllocError {
+                                code: 1u32,
+                            }),
+                        }
+                    },
+                }
+                let pos = self.cells.len().wrapping_sub(1usize);
+                self.place(h, pos);
+                Ok(None)
+            },
+        }
+    }
+
+    pub fn is_empty<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> bool {
+        self.len() == 0usize
+    }
+
+    pub fn iter<'a, K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &'a HashMap<K, V, A>) -> HashMapIter<'a, K, V> {
+        HashMapIter {
+            cells: self.cells.as_slice(),
+            position: self.base(),
+        }
+    }
+
+    fn lane_get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, i: usize) -> usize {
+        if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
+            if let HashCell::Index(a, b) = cell {
+                let word = if i & 3usize < 2usize {
+                    *a
+                } else {
+                    *b
+                };
+                let lane = if i & 1usize == 1usize {
+                    word.wrapping_shr(32u32)
+                } else {
+                    word
+                };
+                match u32.try_from_u64(lane & 4_294_967_295u64) {
+                    Ok(low) => return usize.from_u32(low),
+                    Err(_) => return 0usize,
+                }
+            }
+        }
+        0usize
+    }
+
+    fn lane_set<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, i: usize, v: usize) {
+        if let Some(cell) = self.cells.get_mut(i.wrapping_shr(2u32)) {
+            match cell {
+                HashCell::Index(a, b) => {
+                    let odd = i & 1usize == 1usize;
+                    let keep = if odd {
+                        4_294_967_295u64
+                    } else {
+                        18_446_744_069_414_584_320u64
+                    };
+                    let narrow = match u32.try_from_usize(v) {
+                        Ok(low) => low,
+                        Err(_) => 0u32,
+                    };
+                    let wide = u64.from_u32(narrow);
+                    let put = if odd {
+                        wide.wrapping_shl(32u32)
+                    } else {
+                        wide
+                    };
+                    if i & 3usize < 2usize {
+                        *a = *a & keep | put
+                    } else {
+                        *b = *b & keep | put
+                    }
+                },
+                HashCell::Empty => {
+                },
+                HashCell::Entry(_, _, _) => {
+                },
+            }
+        }
+    }
+
+    pub fn len<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
+        self.cells.len().wrapping_sub(self.base()).wrapping_sub(self.dead)
+    }
+
+    fn new_empty<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(allocator: A) -> HashMap<K, V, A> {
+        let cells = alloc::raw::Buf::new(allocator);
+        HashMap {
+            cells: cells,
+            slots: 0usize,
+            dead: 0usize,
+        }
+    }
+
+    fn place<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, h: usize, pos: usize) {
+        let slots = self.slots;
+        if slots == 0usize {
+            return
+        }
+        let mask = slots.wrapping_sub(1usize);
+        let v = h & (4_294_967_295usize ^ mask) | pos.wrapping_sub(self.base()).wrapping_add(1usize);
+        let mut i = h & mask;
+        for _ in core::iter::range(0usize, slots) {
+            if self.lane_get(i) == 0usize {
+                self.lane_set(i, v);
+                return
+            }
+            i = i.wrapping_add(1usize) & mask
+        }
+    }
+
+    fn rebuild<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, slots: usize) -> Result<(), alloc::alloc::AllocError> {
+        let old = self.base();
+        let n = self.cells.len().wrapping_sub(old);
+        let total = slots.wrapping_shr(2u32).wrapping_add(n);
+        if total > self.cells.cap() {
+            match self.cells.grow(total.wrapping_mul(2usize)) {
+                Ok(_grown) => {
+                },
+                Err(error) => return Err(error),
+            }
+        }
+        while self.cells.len() < total {
+            match self.cells.push_within_cap(HashCell::Empty) {
+                Ok(_done) => {
+                },
+                Err(_) => return Err(alloc::alloc::AllocError {
+                    code: 1u32,
+                }),
+            }
+        }
+        // 古い添字の区間と増やした空きの区間を入れ替えて、組の列を slots の後ろへ送る (挿入順は保つ)。
+        let mid = old.wrapping_add(n);
+        self.reverse_range(old, mid);
+        self.reverse_range(mid, total);
+        self.reverse_range(old, total);
+        self.slots = slots;
+        self.reindex();
+        Ok(())
+    }
+
+    fn reindex<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>) {
+        let base = self.base();
+        let total = self.cells.len();
+        for i in core::iter::range(0usize, base) {
+            if let Some(slot) = self.cells.get_mut(i) {
+                *slot = HashCell::Index(0u64, 0u64)
+            }
+        }
+        for p in core::iter::range(base, total) {
+            let live = match self.cells.get(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_, _, _) => true,
+                    HashCell::Empty => false,
+                    HashCell::Index(_, _) => false,
+                },
+                None => false,
+            };
+            if live {
+                let h = self.hash_at(p);
+                self.place(h, p)
+            }
+        }
+    }
+
+    pub fn remove<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, key: &K) -> Option<V> {
+        match self.find(key) {
+            Some(p) => match self.cells.get_mut(p) {
+                Some(cell) => {
+                    let old = core::mem::replace(cell, HashCell::Empty);
+                    match old {
+                        HashCell::Entry(_, _, v) => {
+                            self.dead = self.dead.wrapping_add(1usize);
+                            Some(v)
+                        },
+                        HashCell::Empty => None,
+                        HashCell::Index(_, _) => None,
+                    }
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn remove_str<V, A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashMap<alloc::string::String<B>, V, A>, key: &str) -> Option<V> {
+        match self.find_str(key) {
+            Some(p) => match self.cells.get_mut(p) {
+                Some(cell) => {
+                    let old = core::mem::replace(cell, HashCell::Empty);
+                    match old {
+                        HashCell::Entry(_, _, v) => {
+                            self.dead = self.dead.wrapping_add(1usize);
+                            Some(v)
+                        },
+                        HashCell::Empty => None,
+                        HashCell::Index(_, _) => None,
+                    }
+                },
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    fn reverse_range<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, lo: usize, hi: usize) {
+        let mut a = lo;
+        let mut b = hi;
+        while a < b {
+            b = b.wrapping_sub(1usize);
+            if a < b {
+                match self.cells.as_mut_slice().swap(a, b) {
+                    Ok(_done) => {
+                    },
+                    Err(_) => return,
+                }
+            }
+            a = a.wrapping_add(1usize)
+        }
+    }
+}
+
+impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for HashMapIter<'a, K, V> {
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        loop {
+            if self.position >= self.cells.len() {
+                return None
+            }
+            let p = self.position;
+            self.position = p.wrapping_add(1usize);
+            let cells = self.cells;
+            match cells.get(p) {
+                Some(cell) => match cell {
+                    HashCell::Entry(_h, k, v) => {
+                        let kr = k;
+                        let vr = v;
+                        return Some((kr, vr))
+                    },
+                    HashCell::Empty => {
+                    },
+                    HashCell::Index(_q, _qh) => {
+                    },
+                },
+                None => return None,
+            }
+        }
+    }
+}
+
+impl HashSet {
+    pub fn contains<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>, value: &T) -> bool {
+        let m = &self.map;
+        m.contains_key(value)
+    }
+
+    pub fn contains_str<A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &HashSet<alloc::string::String<B>, A>, value: &str) -> bool {
+        let m = &self.map;
+        m.contains_key_str(value)
+    }
+
+    pub fn insert<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &mut HashSet<T, A>, value: T) -> Result<bool, alloc::alloc::AllocError> {
+        match self.map.insert(value, true) {
+            Ok(old) => match old {
+                Some(_) => Ok(false),
+                None => {
+                    self.count = self.count.wrapping_add(1usize);
+                    Ok(true)
+                },
+            },
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn is_empty<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>) -> bool {
+        self.count == 0usize
+    }
+
+    pub fn iter<'a, T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &'a HashSet<T, A>) -> HashSetIter<'a, T> {
+        HashSetIter {
+            inner: self.map.iter(),
+        }
+    }
+
+    pub fn len<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &HashSet<T, A>) -> usize {
+        self.count
+    }
+
+    pub fn new<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(allocator: A) -> HashSet<T, A> {
+        HashSet {
+            map: HashMap::new(allocator),
+            count: 0usize,
+        }
+    }
+
+    pub fn remove<T: core::cmp::Eq + core::hash::Hash, A: alloc::alloc::Allocator>(self: &mut HashSet<T, A>, value: &T) -> bool {
+        match self.map.remove(value) {
+            Some(_b) => {
+                self.count = self.count.wrapping_sub(1usize);
+                true
+            },
+            None => false,
+        }
+    }
+
+    pub fn remove_str<A: alloc::alloc::Allocator, B: alloc::alloc::Allocator>(self: &mut HashSet<alloc::string::String<B>, A>, value: &str) -> bool {
+        match self.map.remove_str(value) {
+            Some(_b) => {
+                self.count = self.count.wrapping_sub(1usize);
+                true
+            },
+            None => false,
+        }
+    }
+}
+
+impl<'a, T> core::iter::Iterator<&'a T, uses![], never> for HashSetIter<'a, T> {
+    fn next(&mut self) -> Option<&'a T> {
+        match self.inner.next() {
+            Some((k, _)) => Some(k),
+            None => None,
+        }
+    }
+}
+
+fn hash_key<K: core::hash::Hash>(key: &K) -> usize {
+    let mut state = core::hash::Fnv64::new();
+    key.hash(&mut state);
+    // 索引には下位 32 ビットを使う (どの型幅のターゲットでも `usize` に収まる)。
+    match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
+        Ok(lo) => usize.from_u32(lo),
+        Err(_) => 0usize,
+    }
+}
+
+fn hash_str(key: &str) -> usize {
+    let mut state = core::hash::Fnv64::new();
+    key.hash(&mut state);
+    match u32.try_from_u64(state.finish() & 4_294_967_295u64) {
+        Ok(lo) => usize.from_u32(lo),
+        Err(_) => 0usize,
+    }
+}

@@ -1,0 +1,274 @@
+pub const COPY: usize = 1usize;
+
+pub const LIN: usize = 3usize;
+
+pub const MOVE: usize = 2usize;
+
+pub const MREF: usize = 5usize;
+
+// `&mut e` の演算子の符号 (parse.expr.OP_REF_MUT は非公開なので同じ値を置く。`&` は 38)。
+pub const OP_REF_MUT: usize = 1000usize;
+
+pub const SREF: usize = 4usize;
+
+pub const UNK: usize = 0usize;
+
+// パッケージの型と関数の表 (末尾の名前から引く。同じ名前が二つあれば不明にする)。
+pub struct Tab {
+    pub tnames: std::vec::Vec<std::string::String>,
+    pub tcls: std::vec::Vec<usize>,
+    pub fnames: std::vec::Vec<std::string::String>,
+    pub fcls: std::vec::Vec<usize>,
+}
+
+// 開き波括弧 open に対応する閉じ波括弧のトークン番号 (見つからなければトークン数)。
+pub fn block_end(p: &parse::cur::P, open: usize) -> usize {
+    let n = p.toks.len();
+    let mut depth = 0usize;
+    for k in core::iter::range(open, n) {
+        if is_op_tok(p, k, 123u32) {
+            depth = depth.wrapping_add(1usize)
+        }
+        if is_op_tok(p, k, 125u32) {
+            depth = depth.wrapping_sub(1usize);
+            if depth == 0usize {
+                return k
+            }
+        }
+    }
+    n
+}
+
+// 複数の要素 (Option の引数・組の要素) の分類を合わせる。不明が一つでもあれば不明。
+pub fn combine(a: usize, b: usize) -> usize {
+    let x = norm(a);
+    let y = norm(b);
+    if x == UNK || y == UNK {
+        return UNK
+    }
+    if x == LIN || y == LIN {
+        return LIN
+    }
+    if x == MOVE || y == MOVE {
+        return MOVE
+    }
+    COPY
+}
+
+// 名前の最初の成分 (`a.b.c` → `a`)。
+pub fn first_seg(s: &str) -> &str {
+    for c in s.split(".") {
+        return c
+    }
+    s
+}
+
+// 真なら 1、偽なら 0。
+pub fn flag(c: bool) -> usize {
+    if c {
+        return 1usize
+    }
+    0usize
+}
+
+// 関数の戻り値の分類 (末尾の名前から引く)。
+pub fn fn_lookup(tab: &Tab, name: &str) -> usize {
+    let n = tab.fnames.len();
+    for k in core::iter::range(0usize, n) {
+        let same = match tab.fnames.as_slice().get(k) {
+            Some(s) => s.as_str() == name,
+            None => false,
+        };
+        if same {
+            return match tab.fcls.as_slice().get(k) {
+                Some(c) => *c,
+                None => UNK,
+            }
+        }
+    }
+    UNK
+}
+
+// 標準の所有コンテナ (要素を持ち、移動する)。
+pub fn is_container(name: &str) -> bool {
+    if name == "String" || name == "Vec" || name == "Box" || name == "HashMap" {
+        return true
+    }
+    if name == "BtreeMap" || name == "HashSet" || name == "BtreeSet" || name == "VecDeque" {
+        return true
+    }
+    name == "Rc" || name == "Arc"
+}
+
+// トークンの符号が予約語 code か。
+pub fn is_kw_tok(p: &parse::cur::P, ti: usize, code: u32) -> bool {
+    let t = parse::cur::peek_at(p, ti);
+    t.kind == parse::tok::Kind::Kw && t.code == code
+}
+
+// 記号 (ASCII の符号) か。
+pub fn is_op_tok(p: &parse::cur::P, ti: usize, code: u32) -> bool {
+    let t = parse::cur::peek_at(p, ti);
+    t.kind == parse::tok::Kind::Op && t.code == code
+}
+
+// トークンの種類が文字列リテラルか。
+pub fn is_str_tok(p: &parse::cur::P, ti: usize) -> bool {
+    parse::cur::peek_at(p, ti).kind == parse::tok::Kind::Str
+}
+
+// 参照は値として見たとき、共有なら Copy、可変なら移動する。
+pub fn norm(c: usize) -> usize {
+    if c == SREF {
+        return COPY
+    }
+    if c == MREF {
+        return MOVE
+    }
+    c
+}
+
+// 条件に応じて a か b を返す (一行の if 式の代わり)。
+pub fn pick(c: bool, a: usize, b: usize) -> usize {
+    if c {
+        return a
+    }
+    b
+}
+
+// 関数の表に名前を入れる (同名は不明)。
+pub fn put_fn(tab: &mut Tab, name: &str, cls: usize) -> Result<(), alloc::alloc::AllocError> {
+    let n = tab.fnames.len();
+    for k in core::iter::range(0usize, n) {
+        let same = match tab.fnames.as_slice().get(k) {
+            Some(s) => s.as_str() == name,
+            None => false,
+        };
+        if same {
+            set_usize(&mut tab.fcls, k, UNK);
+            return Ok(())
+        }
+    }
+    tab.fnames.push(std::string::String::from_str(name)?)?;
+    tab.fcls.push(cls)?;
+    Ok(())
+}
+
+// 型の表に名前を入れる。既にあれば不明 (0) にする。
+pub fn put_ty(tab: &mut Tab, name: &str, cls: usize) -> Result<(), alloc::alloc::AllocError> {
+    let n = tab.tnames.len();
+    for k in core::iter::range(0usize, n) {
+        let same = match tab.tnames.as_slice().get(k) {
+            Some(s) => s.as_str() == name,
+            None => false,
+        };
+        if same {
+            set_usize(&mut tab.tcls, k, UNK);
+            return Ok(())
+        }
+    }
+    tab.tnames.push(std::string::String::from_str(name)?)?;
+    tab.tcls.push(cls)?;
+    Ok(())
+}
+
+// Vec<usize> の k 番目を書き換える (範囲外は何もしない)。
+pub fn set_usize(v: &mut std::vec::Vec<usize>, k: usize, val: usize) {
+    match v.as_mut_slice().get_mut(k) {
+        Some(x) => {
+            *x = val
+        },
+        None => core::mem::drop(0u8),
+    }
+}
+
+pub fn tab_new() -> Tab {
+    let tn = std::vec::Vec::new();
+    let tc = std::vec::Vec::new();
+    let fnm = std::vec::Vec::new();
+    let fc = std::vec::Vec::new();
+    Tab {
+        tnames: tn,
+        tcls: tc,
+        fnames: fnm,
+        fcls: fc,
+    }
+}
+
+// 節の範囲のトークン (開始・終わりのバイト位置)。
+pub fn tok_range(p: &parse::cur::P, ti: usize) -> (usize, usize) {
+    let t = parse::cur::peek_at(p, ti);
+    (t.start, t.stop)
+}
+
+// 型の節の分類 (型の注釈から)。t は型の節の番号 (0 は注釈なし = 不明)。
+#[stack(8192)]
+pub fn ty_cls(tab: &Tab, p: &parse::cur::P, src: &[u8], t: usize) -> usize {
+    if t == 0usize {
+        return UNK
+    }
+    let n = parse::ast::get(&p.ast, t);
+    if n.kind == parse::ast::Kind::TPrim || n.kind == parse::ast::Kind::TPtr {
+        return COPY
+    }
+    if n.kind == parse::ast::Kind::TNever || n.kind == parse::ast::Kind::TFn {
+        return COPY
+    }
+    if n.kind == parse::ast::Kind::TRef {
+        if n.b == 1usize {
+            return MREF
+        }
+        return SREF
+    }
+    if n.kind == parse::ast::Kind::TArray {
+        return norm(ty_cls(tab, p, src, n.a))
+    }
+    if n.kind == parse::ast::Kind::TTuple {
+        let mut acc = COPY;
+        let cnt = resolve::ast::count(p, n.a);
+        for k in core::iter::range(0usize, cnt) {
+            let it = resolve::ast::item(p, n.a, k);
+            let c = ty_cls(tab, p, src, it);
+            acc = combine(acc, c)
+        }
+        return acc
+    }
+    if n.kind == parse::ast::Kind::TNamed {
+        let name = resolve::ast::text(src, n.a, n.b);
+        let last = resolve::ast::last_part(name);
+        if is_container(last) {
+            return MOVE
+        }
+        if last == "Option" || last == "Result" {
+            let mut acc = COPY;
+            let cnt = resolve::ast::count(p, n.c);
+            for k in core::iter::range(0usize, cnt) {
+                let it = resolve::ast::item(p, n.c, k);
+                if parse::ast::get(&p.ast, it).kind != parse::ast::Kind::TArgLife {
+                    acc = combine(acc, ty_cls(tab, p, src, it))
+                }
+            }
+            return acc
+        }
+        return ty_lookup(tab, last)
+    }
+    UNK
+}
+
+// 型の名前 (末尾の成分) の分類。知らなければ不明。
+pub fn ty_lookup(tab: &Tab, name: &str) -> usize {
+    let n = tab.tnames.len();
+    for k in core::iter::range(0usize, n) {
+        let same = match tab.tnames.as_slice().get(k) {
+            Some(s) => s.as_str() == name,
+            None => false,
+        };
+        if same {
+            return match tab.tcls.as_slice().get(k) {
+                Some(c) => *c,
+                None => UNK,
+            }
+        }
+    }
+    UNK
+}

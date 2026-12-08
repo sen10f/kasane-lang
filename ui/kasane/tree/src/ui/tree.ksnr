@@ -1,0 +1,285 @@
+pub struct Element {
+    pub kind: ViewKind,
+    pub style: ui::layout::Style,
+    pub key: Option<u64>,
+    pub children: std::vec::Vec<usize>,
+}
+
+pub struct Node {
+    pub kind: ViewKind,
+    pub style: ui::layout::Style,
+    pub key: Option<u64>,
+    state: Option<ui::state::Handle>,
+}
+
+pub struct StateEntry {
+    pub value: std::boxed::Box<dyn ui::state::ViewState + 'static>,
+}
+
+pub struct Tree {
+    nodes: std::vec::Vec<Node>,
+    kids: std::vec::Vec<std::vec::Vec<usize>>,
+    state: ui::state::Arena<StateEntry, std::alloc::System>,
+}
+
+pub trait View<E: uses, P: panics> {
+    #[uses(E)]
+    #[panics(P)]
+    fn render(self: &Self, sink: &mut std::vec::Vec<Element>) -> usize;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ViewKind {
+    Text,
+    Block,
+    Leaf,
+}
+
+impl Tree {
+    pub fn child_at(&self, node: usize, i: usize) -> Option<usize> {
+        let kids = match self.kids.get(node) {
+            Some(k) => k,
+            None => return None,
+        };
+        match kids.as_slice().get(i) {
+            Some(v) => Some(*v),
+            None => None,
+        }
+    }
+
+    pub fn child_count(&self, node: usize) -> usize {
+        match self.kids.get(node) {
+            Some(kids) => kids.len(),
+            None => 0usize,
+        }
+    }
+
+    #[stack(4096)]
+    pub fn commit(&mut self, root: usize, elements: &std::vec::Vec<Element>, root_elem: usize) -> Result<usize, alloc::alloc::AllocError> {
+        let element = match elements.as_slice().get(root_elem) {
+            Some(e) => e,
+            None => return Ok(root),
+        };
+        match self.nodes.get_mut(root) {
+            Some(node) => {
+                node.kind = element.kind;
+                node.style = element.style;
+                node.key = element.key
+            },
+            None => return Ok(root),
+        }
+        let existing = match self.kids.get(root) {
+            Some(kids) => kids,
+            None => return Ok(root),
+        };
+        let existing_count = existing.len();
+        let mut existing_indices = std::vec::Vec::new();
+        let mut existing_keys = std::vec::Vec::new();
+        let mut ei = 0usize;
+        while ei < existing_count {
+            let kid_index = match existing.as_slice().get(ei) {
+                Some(v) => *v,
+                None => break,
+            };
+            let key = match self.nodes.get(kid_index) {
+                Some(n) => n.key,
+                None => None,
+            };
+            match existing_indices.push(kid_index) {
+                Ok(_) => (),
+                Err(e) => return Err(e),
+            }
+            match existing_keys.push(key) {
+                Ok(_) => (),
+                Err(e) => return Err(e),
+            }
+            ei = ei.wrapping_add(1usize)
+        }
+        let mut used = std::vec::Vec::new();
+        ei = 0usize;
+        while ei < existing_count {
+            match used.push(false) {
+                Ok(_) => (),
+                Err(e) => return Err(e),
+            }
+            ei = ei.wrapping_add(1usize)
+        }
+        let mut new_kids = std::vec::Vec::new();
+        let elem_children = &element.children;
+        let children_len = elem_children.len();
+        for ci in core::iter::range(0usize, children_len) {
+            let child_index = match elem_children.as_slice().get(ci) {
+                Some(v) => *v,
+                None => break,
+            };
+            let child_element = match elements.as_slice().get(child_index) {
+                Some(v) => v,
+                None => break,
+            };
+            let key = child_element.key;
+            let kind = child_element.kind;
+            let style = child_element.style;
+            let kid = match key {
+                Some(k) => {
+                    let mut found: Option<usize> = None;
+                    for ti in core::iter::range(0usize, existing_count) {
+                        let used_flag = match used.as_slice().get(ti) {
+                            Some(v) => *v,
+                            None => false,
+                        };
+                        if !used_flag {
+                            let existing_kid = match existing_indices.as_slice().get(ti) {
+                                Some(v) => *v,
+                                None => break,
+                            };
+                            let existing_key = match existing_keys.as_slice().get(ti) {
+                                Some(v) => *v,
+                                None => break,
+                            };
+                            if existing_key == Some(k) {
+                                found = Some(existing_kid);
+                                if let Some(f) = used.as_mut_slice().get_mut(ti) {
+                                    *f = true
+                                }
+                                break
+                            }
+                        }
+                    }
+                    match found {
+                        Some(reused) => reused,
+                        None => {
+                            let new_node = self.push_node(kind, style, key)?;
+                            match self.commit(new_node, elements, child_index) {
+                                Ok(_) => (),
+                                Err(e) => return Err(e),
+                            }
+                            new_node
+                        },
+                    }
+                },
+                None => {
+                    let new_node = self.push_node(kind, style, key)?;
+                    match self.commit(new_node, elements, child_index) {
+                        Ok(_) => (),
+                        Err(e) => return Err(e),
+                    }
+                    new_node
+                },
+            };
+            match new_kids.push(kid) {
+                Ok(_) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(kids) = self.kids.get_mut(root) {
+            kids.clear();
+            let mut ni = 0usize;
+            while ni < new_kids.len() {
+                let v = match new_kids.as_slice().get(ni) {
+                    Some(v) => *v,
+                    None => break,
+                };
+                match kids.push(v) {
+                    Ok(_) => (),
+                    Err(e) => return Err(e),
+                }
+                ni = ni.wrapping_add(1usize)
+            }
+        }
+        Ok(root)
+    }
+
+    pub fn find_key(&self, key: u64) -> Option<usize> {
+        let mut i = 0usize;
+        while i < self.nodes.len() {
+            let n = match self.nodes.get(i) {
+                Some(v) => v,
+                None => break,
+            };
+            if n.key == Some(key) {
+                return Some(i)
+            }
+            i = i.wrapping_add(1usize)
+        }
+        None
+    }
+
+    pub fn new() -> Tree {
+        let nodes = std::vec::Vec::new();
+        let kids = std::vec::Vec::new();
+        let state = ui::state::Arena::new(std::alloc::SYSTEM);
+        Tree {
+            nodes: nodes,
+            kids: kids,
+            state: state,
+        }
+    }
+
+    pub fn node_at(&self, index: usize) -> Option<&Node> {
+        self.nodes.get(index)
+    }
+
+    pub fn parent_of(&self, node: usize) -> Option<usize> {
+        let mut p = 0usize;
+        while p < self.nodes.len() {
+            let kids = match self.kids.get(p) {
+                Some(k) => k,
+                None => break,
+            };
+            let mut i = 0usize;
+            while i < kids.len() {
+                let kid = match kids.as_slice().get(i) {
+                    Some(v) => *v,
+                    None => break,
+                };
+                if kid == node {
+                    return Some(p)
+                }
+                i = i.wrapping_add(1usize)
+            }
+            p = p.wrapping_add(1usize)
+        }
+        None
+    }
+
+    pub fn push_child(&mut self, parent: usize, child: usize) -> bool {
+        match self.kids.get_mut(parent) {
+            Some(kids) => match kids.push(child) {
+                Ok(_) => true,
+                Err(_) => false,
+            },
+            None => false,
+        }
+    }
+
+    pub fn push_node(&mut self, kind: ViewKind, style: ui::layout::Style, key: Option<u64>) -> Result<usize, alloc::alloc::AllocError> {
+        let index = self.nodes.len();
+        let node = Node {
+            kind: kind,
+            style: style,
+            key: key,
+            state: None,
+        };
+        match self.nodes.push(node) {
+            Ok(_) => (),
+            Err(e) => return Err(e),
+        }
+        let kids_vec = std::vec::Vec::new();
+        match self.kids.push(kids_vec) {
+            Ok(_) => (),
+            Err(e) => return Err(e),
+        }
+        Ok(index)
+    }
+
+    pub fn state_ref(&self) -> &ui::state::Arena<StateEntry, std::alloc::System> {
+        &self.state
+    }
+
+    pub fn state_tick(&mut self, h: ui::state::Handle) {
+        if let Some(entry) = self.state.get_mut(h) {
+            let vs = entry.value.as_mut();
+            vs.tick()
+        }
+    }
+}

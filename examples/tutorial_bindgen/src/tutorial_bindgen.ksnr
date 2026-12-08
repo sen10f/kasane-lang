@@ -1,0 +1,66 @@
+// ksn bindgen --c の生成物 (module tutorial_bindgen)。直接編集しない
+// 飛ばしたもの: #define DEMO_H は飛ばした: 整数定数でない ()
+pub const BLUE: u32 = 2u32;
+
+pub const GREEN: u32 = 1u32;
+
+pub const MAX_POINTS: i32 = 100i32;
+
+pub const RED: u32 = 0u32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    x: f64,
+    y: f64,
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "demo:area"]
+    fn raw_area(p: Point) -> f64;
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "demo:for_each"]
+    fn raw_for_each(p: Point, cb: fn_t!(fn(f64, f64, *mut u8) -> (), uses![], never), user: *mut u8);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "demo:make_point"]
+    fn raw_make_point(x: f64, y: f64) -> Point;
+}
+
+pub fn area(p: Point) -> f64 {
+    unsafe { safety!("bindgen", "C の関数 area を呼ぶ");
+        raw_area(p)
+    }
+}
+
+pub fn for_each(p: Point, cb: fn_t!(fn(f64, f64, *mut u8) -> (), uses![], never), user: *mut u8) {
+    unsafe { safety!("bindgen", "C の関数 for_each を呼ぶ");
+        raw_for_each(p, cb, user)
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let p = make_point(3.0f64, 4.0f64);
+    core::check::eq(area(p), 12.0f64);
+    core::check::eq(MAX_POINTS, 100i32);
+    core::check::eq(RED, 0u32);
+    core::check::eq(GREEN, 1u32);
+    core::check::eq(BLUE, 2u32);
+    std::io::print_line("tutorial_bindgen ok")?;
+    Ok(())
+}
+
+pub fn make_point(x: f64, y: f64) -> Point {
+    unsafe { safety!("bindgen", "C の関数 make_point を呼ぶ");
+        raw_make_point(x, y)
+    }
+}

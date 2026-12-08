@@ -1,0 +1,22 @@
+// 失敗の種類。HTTP の解析 (`std.http`)、ソケット、ファイル、ストレージを一つにまとめる。
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadRequest,
+    Corrupt,
+    Http(std::http::Error),
+    Io(std::io::Error),
+    Net(std::net::Error),
+    NotFound,
+}
+
+pub fn bad_number(_value: core::num::ParseIntError) -> Error {
+    Error::BadRequest
+}
+
+pub fn io_failed() -> Error {
+    Error::Io(std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: 0i32,
+    })
+}

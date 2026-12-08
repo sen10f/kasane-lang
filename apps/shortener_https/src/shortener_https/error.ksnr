@@ -1,0 +1,31 @@
+// 失敗の種類。HTTP の解析 (`std.http`)、TLS (`std.tls`)、ソケット、ファイル、保存の形式を一つにまとめる。
+#[derive(Debug, Clone, Copy, PartialEq, From)]
+pub enum Error {
+    Alloc(alloc::alloc::AllocError),
+    BadRequest,
+    Corrupt,
+    Full,
+    Http(std::http::Error),
+    Io(std::io::Error),
+    Mismatch,
+    Net(std::net::Error),
+    Tls(std::tls::Error),
+}
+
+pub fn bad_number(_value: core::num::ParseIntError) -> Error {
+    Error::BadRequest
+}
+
+pub fn io_failed() -> Error {
+    Error::Io(std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: 0i32,
+    })
+}
+
+pub fn push_failed(value: alloc::string::PushBytesError) -> Error {
+    match value {
+        alloc::string::PushBytesError::Alloc(a) => Error::Alloc(a),
+        alloc::string::PushBytesError::InvalidUtf8(_) => Error::BadRequest,
+    }
+}

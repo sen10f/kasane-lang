@@ -1,0 +1,1078 @@
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AlignItems {
+    Start,
+    End,
+    Center,
+    Stretch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FlexDirection {
+    Row,
+    Column,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum JustifyContent {
+    Start,
+    End,
+    Center,
+    SpaceBetween,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Node {
+    style: Style,
+    rect: Rect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Size {
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+    pub mnw: Option<f32>,
+    pub mxw: Option<f32>,
+    pub mnh: Option<f32>,
+    pub mxh: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Space {
+    pub pad: f32,
+    pub mar: f32,
+    pub gap: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Style {
+    pub dir: FlexDirection,
+    pub jus: JustifyContent,
+    pub ali: AlignItems,
+    pub gr: f32,
+    pub sr: f32,
+    pub size: Size,
+    pub space: Space,
+}
+
+pub struct Tree {
+    nodes: std::vec::Vec<Node>,
+    kids: std::vec::Vec<std::vec::Vec<usize>>,
+}
+
+impl Size {
+    pub fn default() -> Size {
+        Size {
+            w: None,
+            h: None,
+            mnw: None,
+            mxw: None,
+            mnh: None,
+            mxh: None,
+        }
+    }
+}
+
+impl Space {
+    pub fn default() -> Space {
+        Space {
+            pad: 0.0f32,
+            mar: 0.0f32,
+            gap: 0.0f32,
+        }
+    }
+}
+
+impl Style {
+    pub fn default() -> Style {
+        let dir = FlexDirection::Row;
+        let jus = JustifyContent::Start;
+        let ali = AlignItems::Start;
+        let gr = 0.0f32;
+        let sr = 0.0f32;
+        let size = Size::default();
+        let space = Space::default();
+        Style {
+            dir: dir,
+            jus: jus,
+            ali: ali,
+            gr: gr,
+            sr: sr,
+            size: size,
+            space: space,
+        }
+    }
+}
+
+impl Tree {
+    pub fn child_at(&self, node: usize, i: usize) -> Option<usize> {
+        match self.kids.get(node) {
+            Some(kids) => match kids.get(i) {
+                Some(c) => Some(*c),
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn child_count(&self, node: usize) -> usize {
+        match self.kids.get(node) {
+            Some(kids) => kids.len(),
+            None => 0usize,
+        }
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn layout(&mut self, root: usize, avail_w: f32, avail_h: f32) {
+        self.layout_at(root, 0.0f32, 0.0f32, avail_w, avail_h)
+    }
+
+    #[uses()]
+    #[panics(never)]
+    #[stack(4096)]
+    pub fn layout_at(&mut self, node: usize, x: f32, y: f32, aw: f32, ah: f32) {
+        match self.nodes.get_mut(node) {
+            Some(n) => {
+                n.rect = Rect {
+                    x: x,
+                    y: y,
+                    width: aw,
+                    height: ah,
+                }
+            },
+            None => return,
+        }
+        let current = match self.node_at(node) {
+            Some(n) => n,
+            None => return,
+        };
+        let style = current.style;
+        let pad = style.space.pad;
+        let cw = aw - pad * 2.0f32;
+        let ch = ah - pad * 2.0f32;
+        let content_w = cw.max(0.0f32);
+        let content_h = ch.max(0.0f32);
+        let count = self.child_count(node);
+        if count == 0usize {
+            return
+        }
+        let is_row = match style.dir {
+            FlexDirection::Row => true,
+            FlexDirection::Column => false,
+        };
+        let content_main = if is_row {
+            content_w
+        } else {
+            content_h
+        };
+        let content_cross = if is_row {
+            content_h
+        } else {
+            content_w
+        };
+        let content_start_main = if is_row {
+            x + pad
+        } else {
+            y + pad
+        };
+        let content_start_cross = if is_row {
+            y + pad
+        } else {
+            x + pad
+        };
+        let mut basis_sum = 0.0f32;
+        let mut grow_sum = 0.0f32;
+        let mut shrink_sum = 0.0f32;
+        let mut i = 0usize;
+        while i < count {
+            let ci = match self.child_at(node, i) {
+                Some(c) => c,
+                None => break,
+            };
+            let cstyle = match self.node_at(ci) {
+                Some(n) => n.style,
+                None => Style::default(),
+            };
+            let fixed_main = if is_row {
+                cstyle.size.w
+            } else {
+                cstyle.size.h
+            };
+            let basis = match fixed_main {
+                Some(v) => v,
+                None => 0.0f32,
+            };
+            basis_sum = basis_sum + basis;
+            grow_sum = grow_sum + cstyle.gr;
+            shrink_sum = shrink_sum + cstyle.sr;
+            i = i.wrapping_add(1usize)
+        }
+        let gap_count = core::num::f32::from_usize_nearest(count.wrapping_sub(1usize));
+        let gap_total = style.space.gap * gap_count;
+        let free = content_main - basis_sum - gap_total;
+        let gs = grow_sum;
+        let ss = shrink_sum;
+        let mut total = 0.0f32;
+        i = 0usize;
+        while i < count {
+            let ci = match self.child_at(node, i) {
+                Some(c) => c,
+                None => break,
+            };
+            let cstyle = match self.node_at(ci) {
+                Some(n) => n.style,
+                None => Style::default(),
+            };
+            let fixed_main = if is_row {
+                cstyle.size.w
+            } else {
+                cstyle.size.h
+            };
+            let basis = match fixed_main {
+                Some(v) => v,
+                None => 0.0f32,
+            };
+            let min_main = if is_row {
+                cstyle.size.mnw
+            } else {
+                cstyle.size.mnh
+            };
+            let max_main = if is_row {
+                cstyle.size.mxw
+            } else {
+                cstyle.size.mxh
+            };
+            let gr = cstyle.gr;
+            let sr = cstyle.sr;
+            let raw = main_size(basis, free, gs, gr, ss, sr);
+            let lo = min_main.unwrap_or(0.0f32);
+            let hi = max_main.unwrap_or(core::num::f32::INFINITY);
+            let size = raw.max(lo).min(hi);
+            total = total + size;
+            i = i.wrapping_add(1usize)
+        }
+        let justify_raw = content_main - total - gap_total;
+        let justify_free = justify_raw.max(0.0f32);
+        let (leading, between) = match style.jus {
+            JustifyContent::Start => (0.0f32, style.space.gap),
+            JustifyContent::End => (justify_free, style.space.gap),
+            JustifyContent::Center => (justify_free / 2.0f32, style.space.gap),
+            JustifyContent::SpaceBetween => {
+                let b = if count > 1usize {
+                    justify_free / core::num::f32::from_usize_nearest(count.wrapping_sub(1usize))
+                } else {
+                    0.0f32
+                };
+                (0.0f32, b)
+            },
+        };
+        let mut cursor = content_start_main + leading;
+        i = 0usize;
+        while i < count {
+            let ci = match self.child_at(node, i) {
+                Some(c) => c,
+                None => break,
+            };
+            let cstyle = match self.node_at(ci) {
+                Some(n) => n.style,
+                None => Style::default(),
+            };
+            let fixed_main = if is_row {
+                cstyle.size.w
+            } else {
+                cstyle.size.h
+            };
+            let basis = match fixed_main {
+                Some(v) => v,
+                None => 0.0f32,
+            };
+            let min_main = if is_row {
+                cstyle.size.mnw
+            } else {
+                cstyle.size.mnh
+            };
+            let max_main = if is_row {
+                cstyle.size.mxw
+            } else {
+                cstyle.size.mxh
+            };
+            let gr = cstyle.gr;
+            let sr = cstyle.sr;
+            let raw = main_size(basis, free, gs, gr, ss, sr);
+            let lo = min_main.unwrap_or(0.0f32);
+            let hi = max_main.unwrap_or(core::num::f32::INFINITY);
+            let size = raw.max(lo).min(hi);
+            let fixed_cross = if is_row {
+                cstyle.size.h
+            } else {
+                cstyle.size.w
+            };
+            let raw_cross = crate::ui::layout::cross_size(fixed_cross, content_cross, style.ali);
+            let min_cross = if is_row {
+                cstyle.size.mnh
+            } else {
+                cstyle.size.mnw
+            };
+            let max_cross = if is_row {
+                cstyle.size.mxh
+            } else {
+                cstyle.size.mxw
+            };
+            let clo = min_cross.unwrap_or(0.0f32);
+            let chi = max_cross.unwrap_or(core::num::f32::INFINITY);
+            let cross_size = raw_cross.max(clo).min(chi);
+            let mar = cstyle.space.mar;
+            let main_pos = cursor + mar;
+            let off = cross_offset(cross_size, content_cross, style.ali);
+            let cross_pos = content_start_cross + off + mar;
+            let (cx, cy, cw_child, ch_child) = if is_row {
+                (main_pos, cross_pos, size, cross_size)
+            } else {
+                (cross_pos, main_pos, cross_size, size)
+            };
+            self.layout_at(ci, cx, cy, cw_child, ch_child);
+            cursor = main_pos + size + mar + between;
+            i = i.wrapping_add(1usize)
+        }
+    }
+
+    pub fn new() -> Tree {
+        let nodes = std::vec::Vec::new();
+        let kids = std::vec::Vec::new();
+        Tree {
+            nodes: nodes,
+            kids: kids,
+        }
+    }
+
+    fn node_at(&self, index: usize) -> Option<Node> {
+        match self.nodes.get(index) {
+            Some(n) => Some(*n),
+            None => None,
+        }
+    }
+
+    pub fn push_child(&mut self, parent: usize, child: usize) {
+        match self.kids.get_mut(parent) {
+            Some(kids) => match kids.push(child) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("ui.layout: out of memory"),
+            },
+            None => core::panic::panic("ui.layout: unknown parent"),
+        }
+    }
+
+    pub fn push_node(&mut self, style: Style) -> usize {
+        let index = self.nodes.len();
+        let rect = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 0.0f32,
+            height: 0.0f32,
+        };
+        let node = Node {
+            style: style,
+            rect: rect,
+        };
+        match self.nodes.push(node) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("ui.layout: out of memory"),
+        }
+        let kids_vec = std::vec::Vec::new();
+        match self.kids.push(kids_vec) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("ui.layout: out of memory"),
+        }
+        index
+    }
+
+    pub fn rect(&self, index: usize) -> Rect {
+        match self.nodes.get(index) {
+            Some(n) => n.rect,
+            None => Rect {
+                x: 0.0f32,
+                y: 0.0f32,
+                width: 0.0f32,
+                height: 0.0f32,
+            },
+        }
+    }
+}
+
+fn cross_offset(cross_size: f32, content_cross: f32, align: AlignItems) -> f32 {
+    match align {
+        AlignItems::Start => 0.0f32,
+        AlignItems::End => content_cross - cross_size,
+        AlignItems::Center => (content_cross - cross_size) / 2.0f32,
+        AlignItems::Stretch => 0.0f32,
+    }
+}
+
+fn cross_size(fixed: Option<f32>, content_cross: f32, align: AlignItems) -> f32 {
+    match fixed {
+        Some(v) => v,
+        None => match align {
+            AlignItems::Start => 0.0f32,
+            AlignItems::End => 0.0f32,
+            AlignItems::Center => 0.0f32,
+            AlignItems::Stretch => content_cross,
+        },
+    }
+}
+
+fn main_size(basis: f32, free: f32, grow_sum: f32, grow: f32, shrink_sum: f32, shrink: f32) -> f32 {
+    if free > 0.0f32 {
+        if grow_sum > 0.0f32 {
+            basis + free * grow / grow_sum
+        } else {
+            basis
+        }
+    } else if free < 0.0f32 {
+        if shrink_sum > 0.0f32 {
+            let overflow = 0.0f32 - free;
+            let reduced = basis - overflow * shrink / shrink_sum;
+            reduced.max(0.0f32)
+        } else {
+            basis
+        }
+    } else {
+        basis
+    }
+}
+
+#[test(crate::ui::layout::Tree)]
+fn column_align_end() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.dir = FlexDirection::Column;
+        r.ali = AlignItems::End;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        s1.size.h = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 400.0f32);
+        let e0 = Rect {
+            x: 200.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 100.0f32,
+        };
+        let e1 = Rect {
+            x: 200.0f32,
+            y: 100.0f32,
+            width: 100.0f32,
+            height: 100.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn column_grow_stretch() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.dir = FlexDirection::Column;
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.gr = 1.0f32;
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.gr = 1.0f32;
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 200.0f32, 400.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 200.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 0.0f32,
+            y: 200.0f32,
+            width: 200.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn column_pad_offset() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.dir = FlexDirection::Column;
+        r.ali = AlignItems::Stretch;
+        r.space.pad = 10.0f32;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(50.0f32);
+        let c0 = tree.push_node(s0);
+        tree.push_child(root, c0);
+        tree.layout(root, 200.0f32, 300.0f32);
+        let e0 = Rect {
+            x: 10.0f32,
+            y: 10.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn nesting() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut c0s = Style::default();
+        c0s.dir = FlexDirection::Column;
+        c0s.ali = AlignItems::Stretch;
+        c0s.size.w = Some(150.0f32);
+        let c0 = tree.push_node(c0s);
+        let mut c1s = Style::default();
+        c1s.size.w = Some(150.0f32);
+        let c1 = tree.push_node(c1s);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        let mut g0 = Style::default();
+        g0.size.h = Some(100.0f32);
+        let gc0 = tree.push_node(g0);
+        let mut g1 = Style::default();
+        g1.size.h = Some(100.0f32);
+        let gc1 = tree.push_node(g1);
+        tree.push_child(c0, gc0);
+        tree.push_child(c0, gc1);
+        tree.layout(root, 400.0f32, 300.0f32);
+        let er = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 400.0f32,
+            height: 300.0f32,
+        };
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 150.0f32,
+            height: 300.0f32,
+        };
+        let e1 = Rect {
+            x: 150.0f32,
+            y: 0.0f32,
+            width: 150.0f32,
+            height: 300.0f32,
+        };
+        let eg0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 150.0f32,
+            height: 100.0f32,
+        };
+        let eg1 = Rect {
+            x: 0.0f32,
+            y: 100.0f32,
+            width: 150.0f32,
+            height: 100.0f32,
+        };
+        core::check::eq(tree.rect(root), er);
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1);
+        core::check::eq(tree.rect(gc0), eg0);
+        core::check::eq(tree.rect(gc1), eg1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_align_center() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Center;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(50.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        s1.size.h = Some(50.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 75.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        let e1 = Rect {
+            x: 100.0f32,
+            y: 75.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_align_end() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::End;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(50.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        s1.size.h = Some(50.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 150.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        let e1 = Rect {
+            x: 100.0f32,
+            y: 150.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_align_stretch_fixed_wins() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(50.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        s1.size.h = Some(50.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        let e1 = Rect {
+            x: 100.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_gap() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        r.space.gap = 20.0f32;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        let mut s2 = Style::default();
+        s2.size.w = Some(100.0f32);
+        let c2 = tree.push_node(s2);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.push_child(root, c2);
+        tree.layout(root, 500.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 120.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e2 = Rect {
+            x: 240.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1);
+        core::check::eq(tree.rect(c2), e2)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_grow_stretch() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.gr = 1.0f32;
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.gr = 1.0f32;
+        let c1 = tree.push_node(s1);
+        let mut s2 = Style::default();
+        s2.gr = 1.0f32;
+        let c2 = tree.push_node(s2);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.push_child(root, c2);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 100.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e2 = Rect {
+            x: 200.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1);
+        core::check::eq(tree.rect(c2), e2)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_justify_center() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.jus = JustifyContent::Center;
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 50.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 150.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_justify_end() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.jus = JustifyContent::End;
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 100.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 200.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_justify_space_between() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.jus = JustifyContent::SpaceBetween;
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        let mut s2 = Style::default();
+        s2.size.w = Some(100.0f32);
+        let c2 = tree.push_node(s2);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.push_child(root, c2);
+        tree.layout(root, 400.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 150.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e2 = Rect {
+            x: 300.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1);
+        core::check::eq(tree.rect(c2), e2)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_margin() {
+        let mut tree = Tree::new();
+        let r = Style::default();
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(100.0f32);
+        s0.space.mar = 10.0f32;
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(100.0f32);
+        s1.size.h = Some(100.0f32);
+        s1.space.mar = 10.0f32;
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 400.0f32, 300.0f32);
+        let e0 = Rect {
+            x: 10.0f32,
+            y: 10.0f32,
+            width: 100.0f32,
+            height: 100.0f32,
+        };
+        let e1 = Rect {
+            x: 130.0f32,
+            y: 10.0f32,
+            width: 100.0f32,
+            height: 100.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_max_width() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(200.0f32);
+        s0.size.mxw = Some(100.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(200.0f32);
+        s1.size.mxw = Some(100.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 100.0f32,
+            y: 0.0f32,
+            width: 100.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_min_width() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(20.0f32);
+        s0.size.mnw = Some(60.0f32);
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(20.0f32);
+        s1.size.mnw = Some(60.0f32);
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 60.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 60.0f32,
+            y: 0.0f32,
+            width: 60.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_pad_grow() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        r.space.pad = 20.0f32;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.gr = 1.0f32;
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.gr = 1.0f32;
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 400.0f32, 300.0f32);
+        let e0 = Rect {
+            x: 20.0f32,
+            y: 20.0f32,
+            width: 180.0f32,
+            height: 260.0f32,
+        };
+        let e1 = Rect {
+            x: 200.0f32,
+            y: 20.0f32,
+            width: 180.0f32,
+            height: 260.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_pad_offset() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        r.space.pad = 10.0f32;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(100.0f32);
+        s0.size.h = Some(50.0f32);
+        let c0 = tree.push_node(s0);
+        tree.push_child(root, c0);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 10.0f32,
+            y: 10.0f32,
+            width: 100.0f32,
+            height: 50.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0)
+}
+
+#[test(crate::ui::layout::Tree)]
+fn row_shrink() {
+        let mut tree = Tree::new();
+        let mut r = Style::default();
+        r.ali = AlignItems::Stretch;
+        let root = tree.push_node(r);
+        let mut s0 = Style::default();
+        s0.size.w = Some(200.0f32);
+        s0.sr = 1.0f32;
+        let c0 = tree.push_node(s0);
+        let mut s1 = Style::default();
+        s1.size.w = Some(200.0f32);
+        s1.sr = 1.0f32;
+        let c1 = tree.push_node(s1);
+        tree.push_child(root, c0);
+        tree.push_child(root, c1);
+        tree.layout(root, 300.0f32, 200.0f32);
+        let e0 = Rect {
+            x: 0.0f32,
+            y: 0.0f32,
+            width: 150.0f32,
+            height: 200.0f32,
+        };
+        let e1 = Rect {
+            x: 150.0f32,
+            y: 0.0f32,
+            width: 150.0f32,
+            height: 200.0f32,
+        };
+        core::check::eq(tree.rect(c0), e0);
+        core::check::eq(tree.rect(c1), e1)
+}

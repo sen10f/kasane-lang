@@ -21,6 +21,8 @@ enum K {
     Chr,
     Life,
     Op,
+    /// 行ぜんぶがコメント (`//` で始まる行)。
+    Cmt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,6 +68,14 @@ fn lex(text: &str) -> Vec<T> {
     for line in text.lines() {
         let indent = line.len() - line.trim_start().len();
         let cs: Vec<char> = line.trim_start().chars().collect();
+        if cs.starts_with(&['/', '/']) {
+            // 本体の中の `///` は何にも付かない (Rust では外側の属性になり読めない) ので `//` にする (設計 9.3)。
+            let c = line.trim();
+            let mut t = T::new(&if c.starts_with("///") { format!("//{}", &c[3..]) } else { c.to_string() }, K::Cmt, false);
+            t.nl = Some(indent);
+            out.push(t);
+            continue;
+        }
         let mut i = 0;
         let mut first = true;
         let mut sp = false;
@@ -219,7 +229,7 @@ impl Rev<'_> {
                 }
             }
             let mut first = ts[i].clone();
-            first.s = segs.join("::");
+            first.s = segs.iter().map(|x| if x == "gen" { "r#gen" } else { x.as_str() }).collect::<Vec<_>>().join("::");
             out.push(first);
             i = j;
         }
@@ -782,7 +792,7 @@ fn local_names(params: &[String], body: &[T]) -> HashSet<String> {
     let mut i = 0;
     while i < body.len() {
         let t = &body[i];
-        if t.k == K::Id && matches!(t.s.as_str(), "let" | "for") {
+        if t.k == K::Id && matches!(t.s.as_str(), "let" | "for" | "with") {
             let end = (i + 1..body.len()).find(|&j| body[j].is("=") || body[j].is("in") || (t.s == "let" && body[j].is(":"))).unwrap_or(body.len());
             bind(body, i + 1, end, &mut s);
         }
@@ -1168,8 +1178,13 @@ fn terminators(ts: Vec<T>) -> Vec<T> {
     let mut adds: Vec<Option<&'static str>> = vec![None; n];
     for li in 0..n {
         let line = lines[li].clone();
-        let next_cont = lines.get(li + 1).is_some_and(|l| l[0].is(".") || l[0].is("else"));
-        let next_close = lines.get(li + 1).map_or(true, |l| l[0].is("}"));
+        if line[0].k == K::Cmt {
+            continue;
+        }
+        // 次の行は、コメントの行を飛ばして見る。
+        let nxt = (li + 1..n).find(|&j| lines[j][0].k != K::Cmt);
+        let next_cont = nxt.is_some_and(|j| lines[j][0].is(".") || lines[j][0].is("else"));
+        let next_close = nxt.map_or(true, |j| lines[j][0].is("}"));
         let mut idx = 0;
         // 行頭の `}` は直前に開いた枠を閉じる (親の文の続き)。
         if !line[0].is("}") && !stack.last().unwrap().in_unit {
@@ -1576,6 +1591,7 @@ impl Rev<'_> {
 
     fn fn_sig_outer(&mut self, f: &FnItem, owner: Option<&str>, short: &str, n_outer: usize) -> Result<(String, Vec<String>), String> {
         let name = short.rsplit('.').next().unwrap_or(short);
+        let name = if name == "gen" { "r#gen" } else { name };
         let g: Vec<Vec<T>> = f.generics.iter().skip(n_outer).cloned().collect();
         let mut ps = vec![];
         let mut names = vec![];

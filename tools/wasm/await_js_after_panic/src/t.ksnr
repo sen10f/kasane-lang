@@ -1,0 +1,40 @@
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "env:ksn_timer_start"]
+    fn raw_timer_start(ms: i32) -> u32;
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::task::block_on(|| -> () {
+        say("waiting");
+        let later = timer_start(40i32);
+        core::mem::drop(later);
+        let a = wait_value(5i32);
+        if a == 7i32 {
+            say("got 7, now panic");
+            core::panic::panic("boom")
+        }
+        say("body end")
+    });
+    say("main end");
+    Ok(())
+}
+
+fn say(text: &str) {
+    match std::io::print_line(text) {
+        Ok(u) => u,
+        Err(_) => (),
+    }
+}
+
+fn timer_start(ms: i32) -> u32 {
+    unsafe { safety!("t", "call the JS import ksn_timer_start (a timer that resolves later)");
+        raw_timer_start(ms)
+    }
+}
+
+fn wait_value(ms: i32) -> i32 {
+    let h = timer_start(ms);
+    std::task::await_js(h)
+}

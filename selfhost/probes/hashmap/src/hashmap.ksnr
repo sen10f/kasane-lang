@@ -1,0 +1,19 @@
+fn main() -> Result<(), std::io::Error> {
+    let mut m = std::collections::HashMap::new();
+    let mut name = std::string::String::new();
+    core::mem::drop(name.push_str("fn"));
+    core::mem::drop(m.insert(name, 1usize));
+    let key = std::string::String::from_str("fn");
+    match key {
+        Ok(k) => match m.get_str(k.as_str()) {
+            Some(v) => {
+                if *v == 1usize {
+                    return std::io::print_line("found")
+                }
+                std::io::print_line("wrong")
+            },
+            None => std::io::print_line("missing"),
+        },
+        Err(_) => std::io::print_line("alloc"),
+    }
+}

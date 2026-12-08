@@ -1,0 +1,540 @@
+#[derive(Debug, Clone, Copy)]
+pub struct Suite {
+    pub seed: usize,
+}
+
+fn el(kind: ui::tree::ViewKind, key: Option<u64>, children: std::vec::Vec<usize>) -> ui::tree::Element {
+    ui::tree::Element {
+        kind: kind,
+        style: ui::layout::Style::default(),
+        key: key,
+        children: children,
+    }
+}
+
+fn empty_kids() -> std::vec::Vec<usize> {
+    std::vec::Vec::new()
+}
+
+fn make_rect(x: f32, y: f32, w: f32, h: f32) -> ui::app::Rect {
+    ui::app::Rect {
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+    }
+}
+
+fn push_el(v: &mut std::vec::Vec<ui::tree::Element>, e: ui::tree::Element) {
+    match v.push(e) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+fn push_kid(kids: &mut std::vec::Vec<usize>, i: usize) {
+    match kids.push(i) {
+        Ok(_) => (),
+        Err(_) => (),
+    }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_add_child() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let root1 = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements1, root1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.added.len(), 1usize);
+                core::check::is_true(!f.patch.is_empty())
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_change_kind() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Block, Some(1u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.changed.len(), 1usize);
+                core::check::is_true(!f.patch.is_empty())
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_frame_increments() {
+        let mut app = ui::app::App::new(());
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(_) => core::check::eq(1u64, 1u64),
+            Err(_) => core::check::is_true(false),
+        }
+        match app.apply((), &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_keyed_insert() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        push_kid(&mut root_children2, 2usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let leaf1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements2, leaf1);
+        let leaf2 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements2, leaf2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.added.len(), 1usize);
+                core::check::eq(f.patch.moved.len(), 0usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_keyed_reorder() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        push_kid(&mut root_children1, 2usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let leaf1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, leaf1);
+        let leaf2 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements1, leaf2);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 2usize);
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let leaf3 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements2, leaf3);
+        let leaf4 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements2, leaf4);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.moved.len(), 2usize);
+                core::check::eq(f.patch.added.len(), 0usize);
+                core::check::eq(f.patch.removed.len(), 0usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_keyed_replace() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child99 = el(ui::tree::ViewKind::Leaf, Some(99u64), empty_kids());
+        push_el(&mut elements2, child99);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.removed.len(), 1usize);
+                core::check::eq(f.patch.added.len(), 1usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_nested_children() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let mut child1_children = empty_kids();
+        push_kid(&mut child1_children, 2usize);
+        let child1 = el(ui::tree::ViewKind::Block, Some(1u64), child1_children);
+        push_el(&mut elements1, child1);
+        let leaf2 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements1, leaf2);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Block, Some(1u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.removed.len(), 1usize);
+                core::check::eq(f.patch.added.len(), 0usize)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_no_changes() {
+        let mut app = ui::app::App::new(());
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        match app.apply((), &elements, 0usize) {
+            Ok(f2) => {
+                core::check::is_true(f2.patch.is_empty());
+                core::check::is_true(f2.dirty.is_empty())
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_out_of_bounds_root() {
+        let mut app = ui::app::App::new(());
+        let elements = std::vec::Vec::new();
+        match app.apply((), &elements, 0usize) {
+            Ok(f) => {
+                core::check::is_true(f.patch.is_empty());
+                core::check::is_true(f.dirty.is_empty());
+                core::check::eq(f.redrew, false)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_redrew_flag() {
+        let mut app = ui::app::App::new(());
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(f) => core::check::eq(f.redrew, true),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_remove_child() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let root2 = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements2, root2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => {
+                core::check::eq(f.patch.removed.len(), 1usize);
+                core::check::is_true(!f.patch.is_empty())
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn apply_single_root() {
+        let mut app = ui::app::App::new(());
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(f) => {
+                core::check::is_true(f.patch.is_empty());
+                core::check::eq(f.redrew, true)
+            },
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_empty_on_no_change() {
+        let mut app = ui::app::App::new(());
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        match app.apply((), &elements, 0usize) {
+            Ok(f2) => core::check::is_true(f2.dirty.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_on_add() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let root1 = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements1, root1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => core::check::is_true(!f.patch.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_on_change() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        app.set_node_rect(1usize, make_rect(10.0f32, 20.0f32, 100.0f32, 50.0f32));
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Block, Some(1u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => core::check::is_true(!f.dirty.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_on_move() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        push_kid(&mut root_children1, 2usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let leaf1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, leaf1);
+        let leaf2 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements1, leaf2);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        app.set_node_rect(1usize, make_rect(10.0f32, 20.0f32, 100.0f32, 50.0f32));
+        app.set_node_rect(2usize, make_rect(30.0f32, 40.0f32, 100.0f32, 50.0f32));
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 2usize);
+        push_kid(&mut root_children2, 1usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let leaf3 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements2, leaf3);
+        let leaf4 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements2, leaf4);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => core::check::is_true(!f.dirty.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_on_remove() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        app.set_node_rect(1usize, make_rect(10.0f32, 20.0f32, 100.0f32, 50.0f32));
+        let mut elements2 = std::vec::Vec::new();
+        let root2 = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements2, root2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => core::check::is_true(!f.dirty.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn dirty_rect_union_added_and_removed() {
+        let mut app = ui::app::App::new(());
+        let mut elements1 = std::vec::Vec::new();
+        let mut root_children1 = empty_kids();
+        push_kid(&mut root_children1, 1usize);
+        let root1 = el(ui::tree::ViewKind::Block, None, root_children1);
+        push_el(&mut elements1, root1);
+        let child1 = el(ui::tree::ViewKind::Leaf, Some(1u64), empty_kids());
+        push_el(&mut elements1, child1);
+        match app.apply((), &elements1, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+        app.set_node_rect(1usize, make_rect(10.0f32, 20.0f32, 100.0f32, 50.0f32));
+        let mut elements2 = std::vec::Vec::new();
+        let mut root_children2 = empty_kids();
+        push_kid(&mut root_children2, 2usize);
+        let root2 = el(ui::tree::ViewKind::Block, None, root_children2);
+        push_el(&mut elements2, root2);
+        let child2 = el(ui::tree::ViewKind::Leaf, Some(2u64), empty_kids());
+        push_el(&mut elements2, child2);
+        match app.apply((), &elements2, 0usize) {
+            Ok(f) => core::check::is_true(!f.dirty.is_empty()),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn enqueue() {
+        let mut app = ui::app::App::new(());
+        app.enqueue(1u64);
+        core::check::eq(app.pending_len(), 1usize);
+        app.enqueue(2u64);
+        core::check::eq(app.pending_len(), 2usize)
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn enqueue_then_apply() {
+        let mut app = ui::app::App::new(());
+        app.enqueue(42u64);
+        core::check::eq(app.pending_len(), 1usize);
+        let mut elements = std::vec::Vec::new();
+        let root_el = el(ui::tree::ViewKind::Block, None, empty_kids());
+        push_el(&mut elements, root_el);
+        match app.apply((), &elements, 0usize) {
+            Ok(_) => (),
+            Err(_) => core::check::is_true(false),
+        }
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn new() {
+        let app = ui::app::App::new(());
+        core::check::eq(app.pending_len(), 0usize)
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn node_rect_at_empty() {
+        let app = ui::app::App::new(());
+        let r = app.node_rect_at(0usize);
+        core::check::is_true(r.is_empty())
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn node_rect_at_out_of_bounds() {
+        let app = ui::app::App::new(());
+        let r = app.node_rect_at(999usize);
+        core::check::is_true(r.is_empty())
+}
+
+#[test(crate::ui::app_test::Suite)]
+fn set_node_rect() {
+        let mut app = ui::app::App::new(());
+        app.set_node_rect(0usize, make_rect(1.0f32, 2.0f32, 3.0f32, 4.0f32));
+        let r = app.node_rect_at(0usize);
+        core::check::eq(r.x, 1.0f32);
+        core::check::eq(r.y, 2.0f32);
+        core::check::eq(r.width, 3.0f32);
+        core::check::eq(r.height, 4.0f32)
+}

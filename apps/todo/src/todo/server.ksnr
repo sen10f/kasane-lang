@@ -1,0 +1,50 @@
+use crate::todo::error;
+use crate::todo::http;
+use crate::todo::router;
+use crate::todo::wire;
+
+pub fn respond(stream: &mut std::net::TcpStream, db: &mut todo::store::Store) -> Result<(), todo::error::Error> {
+    let response = match wire::read_request(stream) {
+        Ok(request) => router::route(db, &request)?,
+        Err(error::Error::BadRequest) => router::error_response(400u16, "bad request")?,
+        Err(error::Error::TooLarge) => router::error_response(413u16, "payload too large")?,
+        Err(other) => return Err(other),
+    };
+    let text = http::render_response(&response)?;
+    wire::write_all(stream, text.as_str().as_bytes())
+}
+
+pub fn serve(listener: &std::net::TcpListener, db: &mut todo::store::Store, count: usize) -> Result<usize, todo::error::Error> {
+    for _i in core::iter::range(0usize, count) {
+        serve_one(listener, db)?
+    }
+    Ok(count)
+}
+
+pub fn serve_one(listener: &std::net::TcpListener, db: &mut todo::store::Store) -> Result<(), todo::error::Error> {
+    let handled = {
+    #[with(close = core::mem::drop(stream.close()))]
+    let mut stream = listener.accept()?;
+        respond(&mut stream, db)
+    };
+    settle(handled)
+}
+
+pub fn settle(handled: Result<(), todo::error::Error>) -> Result<(), todo::error::Error> {
+    match handled {
+        Ok(_) => Ok(()),
+        Err(error::Error::Alloc(a)) => Err(error::Error::Alloc(a)),
+        Err(error::Error::AuthFailed) => Ok(()),
+        Err(error::Error::BadRequest) => Ok(()),
+        Err(error::Error::Closed) => Ok(()),
+        Err(error::Error::Config) => Err(error::Error::Config),
+        Err(error::Error::Corrupt) => Err(error::Error::Corrupt),
+        Err(error::Error::History) => Err(error::Error::History),
+        Err(error::Error::Io(_)) => Ok(()),
+        Err(error::Error::Json(_)) => Ok(()),
+        Err(error::Error::Net(_)) => Ok(()),
+        Err(error::Error::NotAuthenticated) => Ok(()),
+        Err(error::Error::NotFound) => Ok(()),
+        Err(error::Error::TooLarge) => Ok(()),
+    }
+}

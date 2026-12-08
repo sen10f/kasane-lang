@@ -1,0 +1,147 @@
+pub fn bool_node(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 7usize, at)
+}
+
+pub fn is_lit_kind(kind: parse::tok::Kind) -> bool {
+    lit_class(kind) > 0usize
+}
+
+pub fn lit_class(kind: parse::tok::Kind) -> usize {
+    match kind {
+        parse::tok::Kind::Int => 1usize,
+        parse::tok::Kind::Float => 2usize,
+        parse::tok::Kind::Str => 3usize,
+        parse::tok::Kind::Char => 4usize,
+        parse::tok::Kind::Byte => 5usize,
+        parse::tok::Kind::Bstr => 6usize,
+        parse::tok::Kind::Ident => 0usize,
+        parse::tok::Kind::Upper => 0usize,
+        parse::tok::Kind::Prim => 0usize,
+        parse::tok::Kind::Kw => 0usize,
+        parse::tok::Kind::Life => 0usize,
+        parse::tok::Kind::Nl => 0usize,
+        parse::tok::Kind::Op => 0usize,
+        parse::tok::Kind::Eof => 0usize,
+    }
+}
+
+// 現在位置のリテラルトークンを Lit ノードにする。
+pub fn lit_node(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let class = lit_class(parse::cur::kind(p));
+    parse::cur::advance(p);
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, class, at)
+}
+
+// 名前で始まるパターン: `_`、束縛、パス、`V(..)`、`S { f: p }`。
+#[stack(4096)]
+fn named(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let t = parse::cur::tok(p);
+    if t.kind == parse::tok::Kind::Ident && t.code == parse::tok::WILD {
+        parse::cur::advance(p);
+        return parse::ast::add0(&mut p.ast, parse::ast::Kind::PWild, at)
+    }
+    let start = t.start;
+    let mut segs = 1usize;
+    parse::cur::advance(p);
+    while parse::cur::is_ch(p, b'.') && parse::tok::is_plain_name(parse::cur::peek(p, 1usize)) {
+        parse::cur::advance(p);
+        parse::cur::advance(p);
+        segs = segs.wrapping_add(1usize)
+    }
+    let stop = parse::cur::prev_stop(p);
+    if parse::cur::accept_ch(p, b'(') {
+        let mut items = std::vec::Vec::new();
+        items.push(pattern(p)?)?;
+        while parse::cur::accept_ch(p, b',') {
+            items.push(pattern(p)?)?
+        }
+        parse::cur::expect_ch(p, b')')?;
+        let l = parse::ast::list(&mut p.ast, &items, at)?;
+        return parse::ast::add3(&mut p.ast, parse::ast::Kind::PVariant, at, start, stop, l)
+    }
+    if parse::cur::accept_ch(p, b'{') {
+        parse::cur::skip_nl(p);
+        let mut items = std::vec::Vec::new();
+        loop {
+            let name = parse::cur::name_tok(p)?;
+            parse::cur::expect_ch(p, b':')?;
+            let sub = pattern(p)?;
+            items.push(parse::ast::add2(&mut p.ast, parse::ast::Kind::PField, name, name, sub)?)?;
+            let sep = parse::cur::accept_ch(p, b',');
+            let nl = parse::cur::kind(p) == parse::tok::Kind::Nl;
+            parse::cur::skip_nl(p);
+            if parse::cur::is_ch(p, b'}') || !(sep || nl) {
+                break
+            }
+        }
+        parse::cur::skip_nl(p);
+        parse::cur::expect_ch(p, b'}')?;
+        let l = parse::ast::list(&mut p.ast, &items, at)?;
+        return parse::ast::add3(&mut p.ast, parse::ast::Kind::PStruct, at, start, stop, l)
+    }
+    if segs == 1usize && t.kind == parse::tok::Kind::Ident {
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::PBind, at, at)
+    }
+    parse::ast::add2(&mut p.ast, parse::ast::Kind::PPath, at, start, stop)
+}
+
+// パターン。
+#[stack(4096)]
+pub fn pattern(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    parse::cur::enter(p)?;
+    let r = pattern_inner(p);
+    parse::cur::leave(p);
+    r
+}
+
+#[stack(4096)]
+fn pattern_inner(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    let t = parse::cur::tok(p);
+    if is_lit_kind(t.kind) {
+        let l = lit_node(p)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::PLit, at, l)
+    }
+    if t.kind == parse::tok::Kind::Kw && parse::tok::is_bool_kw(t.code) {
+        let l = bool_node(p)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::PLit, at, l)
+    }
+    if t.kind == parse::tok::Kind::Op && t.code == 38u32 {
+        parse::cur::advance(p);
+        let inner = pattern(p)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::PRef, at, inner)
+    }
+    if t.kind == parse::tok::Kind::Op && t.code == 40u32 {
+        return tuple(p)
+    }
+    if parse::tok::is_plain_name(t) {
+        return named(p)
+    }
+    Err(parse::cur::fail(p, parse::err::E_EXPECT_PATTERN, 0u32))
+}
+
+// `(` p, ... `)`: ユニットまたはタプルのパターン。
+#[stack(4096)]
+fn tuple(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
+    let at = p.pos;
+    parse::cur::advance(p);
+    if parse::cur::accept_ch(p, b')') {
+        let u = parse::ast::add2(&mut p.ast, parse::ast::Kind::Lit, at, 8usize, at)?;
+        return parse::ast::add1(&mut p.ast, parse::ast::Kind::PLit, at, u)
+    }
+    let mut items = std::vec::Vec::new();
+    items.push(pattern(p)?)?;
+    while parse::cur::accept_ch(p, b',') {
+        if parse::cur::is_ch(p, b')') {
+            break
+        }
+        items.push(pattern(p)?)?
+    }
+    parse::cur::expect_ch(p, b')')?;
+    let l = parse::ast::list(&mut p.ast, &items, at)?;
+    parse::ast::add1(&mut p.ast, parse::ast::Kind::PTuple, at, l)
+}

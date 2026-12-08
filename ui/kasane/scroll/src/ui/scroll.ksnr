@@ -1,0 +1,267 @@
+// ui.scroll — N5c スクロールコンテナ (ui.scroll)。
+// ビューポートとコンテンツサイズからオフセットを管理し、ホイールと
+// トラックパッド入力 (ピクセル / 行単位)、慣性スクロール、ビューへの
+// 収め、スクロールバーのサム形状とドラッグ、入れ子の連鎖を f32 の
+// 固定刻みで決定的に計算する。GPU・FFI 不使用。全関数
+// `uses [] panics never`。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Axis {
+    Vertical,
+    Horizontal,
+    Both,
+}
+
+// スクロールの状態。慣性速度は tick の引数・戻り値で外部に持つため、
+// 欄は axis / ビューポート / コンテンツ / オフセットの 7 つ。
+#[derive(Debug, Clone, Copy)]
+pub struct Ctx {
+    pub axis: Axis,
+    pub vw: f32,
+    pub vh: f32,
+    pub cw: f32,
+    pub ch: f32,
+    pub ox: f32,
+    pub oy: f32,
+}
+
+impl Ctx {
+    // オフセットを [0, max_scroll] にクランプする。
+    pub fn clamp(&mut self) {
+        let (mx, my) = self.max_scroll();
+        self.ox = self.ox.max(0.0f32).min(mx);
+        self.oy = self.oy.max(0.0f32).min(my)
+    }
+
+    pub fn content(&self) -> (f32, f32) {
+        (self.cw, self.ch)
+    }
+
+    // スクロールできる最大オフセット (各軸)。コンテンツがビューポートに
+    // 収まるときは 0。
+    pub fn max_scroll(&self) -> (f32, f32) {
+        ((self.cw - self.vw).max(0.0f32), (self.ch - self.vh).max(0.0f32))
+    }
+
+    pub fn new(vw: f32, vh: f32, cw: f32, ch: f32, axis: Axis) -> Ctx {
+        let z = 0.0f32;
+        let mut s = Ctx {
+            axis: axis,
+            vw: vw,
+            vh: vh,
+            cw: cw,
+            ch: ch,
+            ox: z,
+            oy: z,
+        };
+        s.clamp();
+        s
+    }
+
+    pub fn offset(&self) -> (f32, f32) {
+        (self.ox, self.oy)
+    }
+
+    // ホイール事象のピクセルデルタを取り込む。Wheel 以外なら false。
+    pub fn on_wheel(&mut self, event: &ui::event::Event) -> bool {
+        if let ui::event::Event::Wheel(_x, _y, dx, dy) = event {
+            self.scroll_by(*dx, *dy)
+        } else {
+            false
+        }
+    }
+
+    // ピクセル単位のデルタでスクロールする (ホイールなど)。軸マスクで無効な
+    // 方向は無視し、端でクランプする。オフセットが変わったら true。
+    pub fn scroll_by(&mut self, dx: f32, dy: f32) -> bool {
+        let nx = match self.axis {
+            Axis::Vertical => self.ox,
+            Axis::Horizontal => self.ox + dx,
+            Axis::Both => self.ox + dx,
+        };
+        let ny = match self.axis {
+            Axis::Vertical => self.oy + dy,
+            Axis::Horizontal => self.oy,
+            Axis::Both => self.oy + dy,
+        };
+        self.set_offset(nx, ny)
+    }
+
+    pub fn scroll_into_view(&mut self, rx: f32, ry: f32, rw: f32, rh: f32) -> bool {
+        let (mx, my) = self.max_scroll();
+        let mut ox = self.ox;
+        let mut oy = self.oy;
+        let y_ok = match self.axis {
+            Axis::Vertical => true,
+            Axis::Both => true,
+            Axis::Horizontal => false,
+        };
+        let x_ok = match self.axis {
+            Axis::Horizontal => true,
+            Axis::Both => true,
+            Axis::Vertical => false,
+        };
+        if y_ok {
+            if ry < oy {
+                oy = ry
+            } else if ry + rh > oy + self.vh {
+                oy = ry + rh - self.vh
+            }
+        }
+        if x_ok {
+            if rx < ox {
+                ox = rx
+            } else if rx + rw > ox + self.vw {
+                ox = rx + rw - self.vw
+            }
+        }
+        ox = ox.max(0.0f32).min(mx);
+        oy = oy.max(0.0f32).min(my);
+        let changed = ox != self.ox || oy != self.oy;
+        self.ox = ox;
+        self.oy = oy;
+        changed
+    }
+
+    // 行単位のデルタでスクロールする (トラックパッドなど)。line_h は 1 行の
+    // 幅/高さ (px) でピクセルに換算して scroll_by に渡す。
+    pub fn scroll_lines(&mut self, dx_lines: f32, dy_lines: f32, line_h: f32) -> bool {
+        self.scroll_by(dx_lines * line_h, dy_lines * line_h)
+    }
+
+    pub fn set_offset(&mut self, x: f32, y: f32) -> bool {
+        let ox0 = self.ox;
+        let oy0 = self.oy;
+        self.ox = match self.axis {
+            Axis::Vertical => self.ox,
+            Axis::Horizontal => x,
+            Axis::Both => x,
+        };
+        self.oy = match self.axis {
+            Axis::Vertical => y,
+            Axis::Horizontal => self.oy,
+            Axis::Both => y,
+        };
+        self.clamp();
+        self.ox != ox0 || self.oy != oy0
+    }
+
+    // 慣性スクロールを固定刻み (1/60 秒) だけ進める。vx / vy は現在の速度
+    // (px/秒) で、戻り値は (まだ動いているか, 新しい vx, 新しい vy)。同じ初速
+    // なら常に同じ軌跡になる (決定的)。速度は毎刻み v *= 0.90 で減衰し、
+    // |v| <= 0.5 で停止する (停止した軸の速度は 0 に戻す)。
+    pub fn tick(&mut self, vx: f32, vy: f32) -> (bool, f32, f32) {
+        let dt = 1.0f32 / 60.0f32;
+        let decay = 0.9f32;
+        let floor = 0.5f32;
+        let mut moving = false;
+        let vx2 = vx * decay;
+        let vy2 = vy * decay;
+        let mut nvx = vx;
+        let mut nvy = vy;
+        let y_ok = match self.axis {
+            Axis::Vertical => true,
+            Axis::Both => true,
+            Axis::Horizontal => false,
+        };
+        let x_ok = match self.axis {
+            Axis::Horizontal => true,
+            Axis::Both => true,
+            Axis::Vertical => false,
+        };
+        if y_ok {
+            if vy2 > floor || vy2 < 0.0f32 - floor {
+                moving = true;
+                self.oy = self.oy + vy2 * dt;
+                nvy = vy2
+            } else {
+                nvy = 0.0f32
+            }
+        } else {
+            nvy = 0.0f32
+        }
+        if x_ok {
+            if vx2 > floor || vx2 < 0.0f32 - floor {
+                moving = true;
+                self.ox = self.ox + vx2 * dt;
+                nvx = vx2
+            } else {
+                nvx = 0.0f32
+            }
+        } else {
+            nvx = 0.0f32
+        }
+        self.clamp();
+        (moving, nvx, nvy)
+    }
+
+    pub fn viewport(&self) -> (f32, f32) {
+        (self.vw, self.vh)
+    }
+}
+
+pub fn chain(dy: f32, inner_off: f32, inner_max: f32, outer_off: f32, outer_max: f32) -> (f32, f32) {
+    let mut inner = inner_off + dy;
+    if inner < 0.0f32 {
+        inner = 0.0f32
+    }
+    if inner > inner_max {
+        inner = inner_max
+    }
+    let consumed = inner - inner_off;
+    let left = dy - consumed;
+    let mut outer = outer_off + left;
+    if outer < 0.0f32 {
+        outer = 0.0f32
+    }
+    if outer > outer_max {
+        outer = outer_max
+    }
+    (inner, outer)
+}
+
+pub fn chain_x(dx: f32, inner_off: f32, inner_max: f32, outer_off: f32, outer_max: f32) -> (f32, f32) {
+    chain(dx, inner_off, inner_max, outer_off, outer_max)
+}
+
+pub fn max_scroll_amount(content: f32, viewport: f32) -> f32 {
+    (content - viewport).max(0.0f32)
+}
+
+pub fn scroll_into_view_pure(offset: f32, start: f32, finish: f32, viewport: f32, limit: f32) -> f32 {
+    let mut o = offset;
+    if start < o {
+        o = start
+    } else if finish > o + viewport {
+        o = finish - viewport
+    }
+    o.max(0.0f32).min(limit)
+}
+
+pub fn thumb_geometry(content: f32, viewport: f32, offset: f32) -> (f32, f32) {
+    let max_scroll = (content - viewport).max(0.0f32);
+    if max_scroll <= 0.0f32 {
+        return (0.0f32, viewport)
+    }
+    let mut len = viewport / content * viewport;
+    if len > viewport {
+        len = viewport
+    }
+    let pos = offset / max_scroll * (viewport - len);
+    (pos, len)
+}
+
+pub fn thumb_to_offset(pos: f32, content: f32, viewport: f32) -> f32 {
+    let max_scroll = (content - viewport).max(0.0f32);
+    if max_scroll <= 0.0f32 {
+        return 0.0f32
+    }
+    let mut len = viewport / content * viewport;
+    if len > viewport {
+        len = viewport
+    }
+    let track = viewport - len;
+    if track <= 0.0f32 {
+        return 0.0f32
+    }
+    pos / track * max_scroll
+}

@@ -1,0 +1,277 @@
+pub const K_AGG: u32 = 5u32;
+
+pub const K_BOOL: u32 = 2u32;
+
+pub const K_INT: u32 = 1u32;
+
+pub const K_OPT: u32 = 6u32;
+
+pub const K_PTR: u32 = 3u32;
+
+pub const K_REF: u32 = 4u32;
+
+pub const K_RES: u32 = 7u32;
+
+pub const K_UNIT: u32 = 0u32;
+
+#[derive(Clone, Copy)]
+pub struct Ty {
+    pub kind: u32,
+    pub bits: u32,
+    pub signed: bool,
+    pub mutbl: bool,
+    pub a: usize,
+    pub b: usize,
+}
+
+// 型 `id` の記録。
+pub fn get(g: &emit::G, id: usize) -> Ty {
+    match g.tab.tys.get(id) {
+        Some(t) => *t,
+        None => core::panic::panic("internal: type id out of range"),
+    }
+}
+
+// 整数の幅 (ビット)。整数以外は 0。
+pub fn int_bits(g: &emit::G, id: usize) -> usize {
+    let t = get(g, id);
+    if t.kind == K_INT {
+        usize.from_u32(t.bits)
+    } else {
+        0usize
+    }
+}
+
+// 符号付きの整数か。
+pub fn is_signed(g: &emit::G, id: usize) -> bool {
+    get(g, id).signed
+}
+
+// 値の LLVM の型を `out` へ書く (`text_of` の本体)。
+pub fn lty_into(g: &emit::G, id: usize, out: &mut std::string::String) {
+    let t = get(g, id);
+    if t.kind == K_UNIT {
+        emit::util::push_str(out, "i8")
+    } else if t.kind == K_BOOL {
+        emit::util::push_str(out, "i1")
+    } else if t.kind == K_INT {
+        emit::util::push_str(out, "i");
+        emit::util::push_num(out, usize.from_u32(t.bits))
+    } else if t.kind == K_PTR || t.kind == K_REF {
+        emit::util::push_str(out, "ptr")
+    } else {
+        emit::util::push_str(out, "i");
+        emit::util::push_num(out, vbits(g, id))
+    }
+}
+
+// メモリ上の型を `out` へ書く (`bool` は `i8`)。
+pub fn mty_into(g: &emit::G, id: usize, out: &mut std::string::String) {
+    if get(g, id).kind == K_BOOL {
+        emit::util::push_str(out, "i8")
+    } else {
+        lty_into(g, id, out)
+    }
+}
+
+// 型の文字列を読んで、表に入れた番号を返す。未対応の型 (浮動小数など) は `emit.fail`。
+pub fn parse(g: &mut emit::G, s: &str) -> usize {
+    if s == "unit" {
+        return push(g, K_UNIT, 0u32, false, false, 0usize, 0usize)
+    }
+    if s == "bool" {
+        return push(g, K_BOOL, 1u32, false, false, 0usize, 0usize)
+    }
+    if s == "ptr" {
+        return push(g, K_PTR, 64u32, false, false, 0usize, 0usize)
+    }
+    if s == "i8" {
+        return push(g, K_INT, 8u32, true, false, 0usize, 0usize)
+    }
+    if s == "i16" {
+        return push(g, K_INT, 16u32, true, false, 0usize, 0usize)
+    }
+    if s == "i32" {
+        return push(g, K_INT, 32u32, true, false, 0usize, 0usize)
+    }
+    if s == "i64" || s == "isize" {
+        return push(g, K_INT, 64u32, true, false, 0usize, 0usize)
+    }
+    if s == "i128" {
+        return push(g, K_INT, 128u32, true, false, 0usize, 0usize)
+    }
+    if s == "u8" {
+        return push(g, K_INT, 8u32, false, false, 0usize, 0usize)
+    }
+    if s == "u16" {
+        return push(g, K_INT, 16u32, false, false, 0usize, 0usize)
+    }
+    if s == "u32" {
+        return push(g, K_INT, 32u32, false, false, 0usize, 0usize)
+    }
+    if s == "u64" || s == "usize" {
+        return push(g, K_INT, 64u32, false, false, 0usize, 0usize)
+    }
+    if s == "u128" {
+        return push(g, K_INT, 128u32, false, false, 0usize, 0usize)
+    }
+    match s.strip_prefix("agg#") {
+        Some(rest) => {
+            let ai = emit::util::dec(rest);
+            return push(g, K_AGG, 0u32, false, false, ai, 0usize)
+        },
+        None => core::mem::drop(0u8),
+    }
+    match s.strip_prefix("mutref<") {
+        Some(rest) => {
+            let inner = emit::util::strip_gt(rest);
+            let p = parse(g, inner);
+            return push(g, K_REF, 64u32, false, true, p, 0usize)
+        },
+        None => core::mem::drop(0u8),
+    }
+    match s.strip_prefix("ref<") {
+        Some(rest) => {
+            let inner = emit::util::strip_gt(rest);
+            let p = parse(g, inner);
+            return push(g, K_REF, 64u32, false, false, p, 0usize)
+        },
+        None => core::mem::drop(0u8),
+    }
+    match s.strip_prefix("Option<") {
+        Some(rest) => {
+            let inner = emit::util::strip_gt(rest);
+            let p = parse(g, inner);
+            return push(g, K_OPT, 0u32, false, false, p, 0usize)
+        },
+        None => core::mem::drop(0u8),
+    }
+    match s.strip_prefix("Result<") {
+        Some(rest) => {
+            let inner = emit::util::strip_gt(rest);
+            let (x, y) = split_top(inner);
+            let a = parse(g, x);
+            let b = parse(g, y);
+            return push(g, K_RES, 0u32, false, false, a, b)
+        },
+        None => core::mem::drop(0u8),
+    }
+    core::panic::panic("unsupported type in KIR (floats and others are not in this emitter yet)")
+}
+
+pub fn push(g: &mut emit::G, kind: u32, bits: u32, signed: bool, mutbl: bool, a: usize, b: usize) -> usize {
+    let at = g.tab.tys.len();
+    let t = Ty {
+        kind: kind,
+        bits: bits,
+        signed: signed,
+        mutbl: mutbl,
+        a: a,
+        b: b,
+    };
+    match g.tab.tys.push(t) {
+        Ok(_) => core::mem::drop(0u8),
+        Err(_) => core::panic::panic("emit: out of memory"),
+    }
+    at
+}
+
+// `Option` / `Result` の枠 (ペイロードの最大の幅、64 以上)。
+pub fn slot(g: &emit::G, id: usize) -> usize {
+    let t = get(g, id);
+    let mut m = 64usize;
+    if t.kind == K_OPT {
+        let w = vbits(g, t.a);
+        if w > m {
+            m = w
+        }
+    }
+    if t.kind == K_RES {
+        let w1 = vbits(g, t.a);
+        let w2 = vbits(g, t.b);
+        if w1 > m {
+            m = w1
+        }
+        if w2 > m {
+            m = w2
+        }
+    }
+    m
+}
+
+// `a, b` を最上位のカンマで二つに分ける (括弧 `<>` の深さで数える)。
+pub fn split_top(s: &str) -> (&str, &str) {
+    let b = s.as_bytes();
+    let mut depth = 0u32;
+    let mut i = 0usize;
+    while i < b.len() {
+        let c = match b.get(i) {
+            Some(x) => *x,
+            None => 0u8,
+        };
+        if c == 60u8 {
+            depth = depth.wrapping_add(1u32)
+        }
+        if c == 62u8 {
+            depth = depth.wrapping_sub(1u32)
+        }
+        if c == 44u8 && depth == 0u32 {
+            match s.split_at(i) {
+                Some(q) => {
+                    let (x, y) = q;
+                    match y.split_at(1usize) {
+                        Some(q3) => {
+                            let (_c, z) = q3;
+                            return (x, z)
+                        },
+                        None => core::panic::panic("internal: bad type pair"),
+                    }
+                },
+                None => core::panic::panic("internal: bad type pair"),
+            }
+        }
+        i = i.wrapping_add(1usize)
+    }
+    core::panic::panic("internal: missing comma in Result type")
+}
+
+// 型 `id` の LLVM の型の文字列 (`mem` なら `bool` を `i8` にする)。`g` は読むだけ。
+pub fn text_of(g: &emit::G, id: usize, mem: bool) -> std::string::String {
+    let mut out = emit::util::new_str();
+    if mem {
+        mty_into(g, id, &mut out)
+    } else {
+        lty_into(g, id, &mut out)
+    }
+    out
+}
+
+// 値の大きさ (ビット)。集成体は `size * 8`、`Option` / `Result` は `1 + 枠`。
+pub fn vbits(g: &emit::G, id: usize) -> usize {
+    let t = get(g, id);
+    if t.kind == K_UNIT {
+        0usize
+    } else if t.kind == K_BOOL {
+        1usize
+    } else if t.kind == K_INT {
+        usize.from_u32(t.bits)
+    } else if t.kind == K_PTR || t.kind == K_REF {
+        64usize
+    } else if t.kind == K_AGG {
+        emit::agg::size_bits(g, t.a)
+    } else {
+        1usize.wrapping_add(slot(g, id))
+    }
+}
+
+// 値の LLVM の型 (`lty`)。
+pub fn wlty(g: &mut emit::G, id: usize) {
+    let s = text_of(g, id, false);
+    emit::w(g, s.as_str())
+}
+
+// メモリ上の型 (`mty`)。`bool` は 1 バイト (`i8`) として置く。
+pub fn wmty(g: &mut emit::G, id: usize) {
+    let s = text_of(g, id, true);
+    emit::w(g, s.as_str())
+}

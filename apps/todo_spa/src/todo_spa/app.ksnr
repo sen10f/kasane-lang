@@ -1,0 +1,299 @@
+use crate::todo_spa::dom;
+use crate::todo_spa::model;
+
+// 状態は持たない。正は apps/todo のサーバで、localStorage (ITEMS_KEY) は最後に受け取った一覧の写し。
+// 操作のたびにサーバへ送り、完了の通知 (ksn_fetch_done) を受けてから一覧を取り直す。
+// イベントの tag は `id * 4 + 種類` (種類 0 = 追加、1 = 完了の切り替え、2 = 削除)。
+// 試験用の固定の利用者 (ログインの画面はない)。起動のたびに登録し (既にあれば 400 で無視)、ログインして cookie を受ける。
+const ACCOUNT: &str = "{\"username\":\"demo\",\"password\":\"demo-pass\"}";
+
+const API_KEY: &str = "todo_spa.api";
+
+const ITEMS_KEY: &str = "todo_spa.items";
+
+const TAG_LIST: u32 = 1u32;
+
+const TAG_LOGIN: u32 = 4u32;
+
+const TAG_MUT: u32 = 2u32;
+
+const TAG_REG: u32 = 3u32;
+
+fn add_item() -> Result<(), alloc::alloc::AllocError> {
+    let input = dom::by_id("todo-input");
+    let mut buf = [0u8; 512];
+    let n = dom::input_value(input, &mut buf);
+    let text = text_of(&buf, n)?;
+    let trimmed = text.as_str().trim();
+    if trimmed.is_empty() {
+        status("題を入れてください");
+        return Ok(())
+    }
+    let mut body = std::string::String::new();
+    body.push_str("{\"title\":\"")?;
+    model::push_json_text(&mut body, trimmed)?;
+    body.push_str("\"}")?;
+    dom::set_value(input, "");
+    send("POST", "/todos", body.as_str(), TAG_MUT)
+}
+
+// 画面の骨組み。部品は id で引く (`by_id`)。
+fn build_ui() {
+    let body = dom::body();
+    let title = dom::create("h1");
+    dom::set_text(title, "TODO");
+    dom::append(body, title);
+    let input = dom::create("input");
+    dom::set_attr(input, "id", "todo-input");
+    dom::set_attr(input, "placeholder", "やること");
+    dom::append(body, input);
+    let add = dom::create("button");
+    dom::set_attr(add, "id", "todo-add");
+    dom::set_text(add, "追加");
+    dom::listen(add, "click", 0u32);
+    dom::append(body, add);
+    let status = dom::create("p");
+    dom::set_attr(status, "id", "todo-status");
+    dom::append(body, status);
+    let list = dom::create("ul");
+    dom::set_attr(list, "id", "todo-list");
+    dom::append(body, list)
+}
+
+fn decimal(id: u32) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut s = std::string::String::new();
+    s.push_u64(u64.from_u32(id))?;
+    Ok(s)
+}
+
+fn delete_item(id: u32) -> Result<(), alloc::alloc::AllocError> {
+    let want = decimal(id)?;
+    let mut path = std::string::String::new();
+    path.push_str("/todos/")?;
+    path.push_str(want.as_str())?;
+    send("DELETE", path.as_str(), "", TAG_MUT)
+}
+
+// 一覧 (cache) の中で id が `want` の行の完了の状態。
+fn find_done(cache: &str, want: &str) -> Option<bool> {
+    for line in cache.split("\n") {
+        match model::split_line(line) {
+            None => core::mem::drop(line),
+            Some((id, done, raw)) => {
+                core::mem::drop(raw);
+                if id == want {
+                    return Some(done == "1")
+                }
+            },
+        }
+    }
+    None
+}
+
+// ログイン: 成功すると、サーバの Set-Cookie の session を以後の要求が運ぶ (ブラウザは自動で付ける)。
+fn login() -> Result<(), alloc::alloc::AllocError> {
+    send("POST", "/login", ACCOUNT, TAG_LOGIN)
+}
+
+pub fn on_event(tag: u32) -> Result<(), alloc::alloc::AllocError> {
+    let id = tag / 4u32;
+    let kind = tag % 4u32;
+    if kind == 0u32 {
+        add_item()
+    } else if kind == 1u32 {
+        toggle_item(id)
+    } else {
+        delete_item(id)
+    }
+}
+
+pub fn on_fetch(tag: u32, status: i32) -> Result<(), alloc::alloc::AllocError> {
+    let ok = status >= 200i32 && status < 300i32;
+    if tag == TAG_REG {
+        login()?
+    } else if tag == TAG_LOGIN {
+        if ok {
+            refresh()?
+        } else {
+            status_code("ログインできない", status)?
+        }
+    } else if status == 401i32 {
+        crate::todo_spa::app::status("ログインが切れた。ログインし直す");
+        login()?
+    } else if tag == TAG_LIST {
+        if ok {
+            on_list_body()?
+        } else {
+            status_code("一覧を取得できない", status)?;
+            show_cache()?
+        }
+    } else if ok {
+        refresh()?
+    } else {
+        status_code("操作に失敗", status)?
+    }
+    Ok(())
+}
+
+// 一覧の取得が成功したとき: 本体を読んで localStorage に写し、表示する。
+fn on_list_body() -> Result<(), alloc::alloc::AllocError> {
+    let mut buf = [0u8; 16_384];
+    let n = dom::fetch_body(&mut buf);
+    if n < 0i32 || n > 16_384i32 {
+        status("一覧が大きすぎる (16 KiB まで)");
+        return Ok(())
+    }
+    let text = text_of(&buf, n)?;
+    let lines = model::from_server(text.as_str())?;
+    write_cache(lines.as_str())?;
+    show_cache()?;
+    status("同期しました");
+    Ok(())
+}
+
+// `storage_get` の結果を文字列にする。無い・大きすぎるときは空。
+fn read_storage(key: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut buf = [0u8; 16_384];
+    let n = dom::storage_get(key, &mut buf);
+    text_of(&buf, n)
+}
+
+fn refresh() -> Result<(), alloc::alloc::AllocError> {
+    send("GET", "/todos", "", TAG_LIST)
+}
+
+fn render(lines: &str) -> Result<(), alloc::alloc::AllocError> {
+    let list = dom::by_id("todo-list");
+    dom::clear(list);
+    for line in lines.split("\n") {
+        match model::split_line(line) {
+            None => core::mem::drop(line),
+            Some((id, done, raw)) => render_item(list, id, done == "1", raw)?,
+        }
+    }
+    Ok(())
+}
+
+// 一覧の 1 件を、ul の子 li として作る。id が数でなければ飛ばす。
+fn render_item(list: u32, id_text: &str, done: bool, raw: &str) -> Result<(), alloc::alloc::AllocError> {
+    match u32.parse(id_text) {
+        Err(e) => {
+            core::mem::drop(e);
+            Ok(())
+        },
+        Ok(id) => {
+            let title = model::unescape(raw)?;
+            let mut label = std::string::String::new();
+            if done {
+                label.push_str("✓ ")?
+            }
+            label.push_str(title.as_str())?;
+            let li = dom::create("li");
+            let span = dom::create("span");
+            dom::set_text(span, label.as_str());
+            dom::append(li, span);
+            let toggle = dom::create("button");
+            let mut toggle_text = "完了";
+            if done {
+                toggle_text = "未完了に戻す"
+            }
+            dom::set_text(toggle, toggle_text);
+            dom::listen(toggle, "click", id * 4u32 + 1u32);
+            dom::append(li, toggle);
+            let del = dom::create("button");
+            dom::set_text(del, "削除");
+            dom::listen(del, "click", id * 4u32 + 2u32);
+            dom::append(li, del);
+            dom::append(list, li);
+            Ok(())
+        },
+    }
+}
+
+// サーバへ送る。`path` は `/todos` か `/todos/<id>`。完了は ksn_fetch_done で知らされる。
+// 接頭辞は localStorage の API_KEY (空なら同じ場所から)。
+fn send(method: &str, path: &str, body: &str, tag: u32) -> Result<(), alloc::alloc::AllocError> {
+    let base = read_storage(API_KEY)?;
+    let mut url = std::string::String::new();
+    url.push_str(base.as_str())?;
+    url.push_str(path)?;
+    dom::fetch(method, url.as_str(), body, tag);
+    Ok(())
+}
+
+// localStorage の一覧を表示する。
+fn show_cache() -> Result<(), alloc::alloc::AllocError> {
+    let cache = read_storage(ITEMS_KEY)?;
+    render(cache.as_str())
+}
+
+pub fn start() -> Result<(), alloc::alloc::AllocError> {
+    build_ui();
+    show_cache()?;
+    send("POST", "/register", ACCOUNT, TAG_REG)?;
+    Ok(())
+}
+
+fn status(message: &str) {
+    dom::set_text(dom::by_id("todo-status"), message)
+}
+
+fn status_code(message: &str, code: i32) -> Result<(), alloc::alloc::AllocError> {
+    let mut text = std::string::String::new();
+    text.push_str(message)?;
+    text.push_str(" (")?;
+    text.push_i64(i64.from_i32(code))?;
+    text.push_str(")")?;
+    status(text.as_str());
+    Ok(())
+}
+
+// バッファの先頭 `n` バイトを UTF-8 の文字列にする (負・範囲外・不正なら空)。
+fn text_of(buf: &[u8], n: i32) -> Result<std::string::String, alloc::alloc::AllocError> {
+    match usize.try_from_i32(n) {
+        Err(e) => {
+            core::mem::drop(e);
+            Ok(std::string::String::new())
+        },
+        Ok(len) => match buf.sub(0usize, len) {
+            None => Ok(std::string::String::new()),
+            Some(bytes) => match core::str::from_utf8(bytes) {
+                Err(e) => {
+                    core::mem::drop(e);
+                    Ok(std::string::String::new())
+                },
+                Ok(text) => std::string::String::from_str(text),
+            },
+        },
+    }
+}
+
+fn toggle_item(id: u32) -> Result<(), alloc::alloc::AllocError> {
+    let cache = read_storage(ITEMS_KEY)?;
+    let want = decimal(id)?;
+    match find_done(cache.as_str(), want.as_str()) {
+        None => {
+            status("項目が見つからない");
+            Ok(())
+        },
+        Some(done) => {
+            let mut body = "{\"done\":true}";
+            if done {
+                body = "{\"done\":false}"
+            }
+            let mut path = std::string::String::new();
+            path.push_str("/todos/")?;
+            path.push_str(want.as_str())?;
+            send("PATCH", path.as_str(), body, TAG_MUT)
+        },
+    }
+}
+
+fn write_cache(lines: &str) -> Result<(), alloc::alloc::AllocError> {
+    if lines.len() > 16_384usize {
+        status("一覧が大きすぎる (16 KiB まで)")
+    } else {
+        dom::storage_set(ITEMS_KEY, lines)
+    }
+    Ok(())
+}

@@ -1,0 +1,403 @@
+use crate::notes::error;
+use crate::notes::note;
+
+const TEST_DIR: &str = "/tmp/ksn-notes-test-data";
+
+pub struct Store {
+    dir: std::string::String,
+    notes: std::vec::Vec<notes::note::Note>,
+}
+
+impl Store {
+    pub fn add(&mut self, memo: notes::note::Note) -> Result<i64, notes::error::Error> {
+        let id = self.next_id()?;
+        let mut n = memo;
+        n.id = id;
+        self.save_note(&n)?;
+        core::mem::drop(self.notes.push(n)?);
+        Ok(id)
+    }
+
+    pub fn all_notes_len(&self) -> usize {
+        self.notes.len()
+    }
+
+    pub fn get(&self, id: i64) -> Option<&notes::note::Note> {
+        for memo in self.notes.iter() {
+            if memo.id == id {
+                return Some(memo)
+            }
+        }
+        None
+    }
+
+    pub fn get_at(&self, index: usize) -> Option<&notes::note::Note> {
+        let all = self.notes.as_slice();
+        match all.get(index) {
+            Some(n) => Some(n),
+            None => None,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.notes.len()
+    }
+
+    pub fn load(dir: &str) -> Result<Store, notes::error::Error> {
+        match std::fs::create_dir_all(dir) {
+            Ok(_u) => {
+            },
+            Err(e) => return Err(error::Error::Io(e)),
+        }
+        let mut store = Store::new(dir)?;
+        let entries = std::fs::read_dir(dir)?;
+        let all = entries.as_slice();
+        let n = all.len();
+        for i in core::iter::range(0usize, n) {
+            match all.get(i) {
+                Some(e) => if e.kind == std::fs::FileKind::File {
+                    let name = e.name.as_str();
+                    if name.len() > 5usize && name.ends_with(".json") {
+                        let base = match name.split_at(name.len().wrapping_sub(5usize)) {
+                            Some((b, _)) => b,
+                            None => name,
+                        };
+                        match i64.parse(base) {
+                            Ok(id) => {
+                                let path = note_path(store.dir.as_str(), id)?;
+                                match read_text(path.as_str()) {
+                                    Ok(text) => match std::json::parse(text.as_str()) {
+                                        Ok(doc) => match note::Note::from_json(&doc, doc.root()) {
+                                            Ok(parsed) => core::mem::drop(store.notes.push(parsed)?),
+                                            Err(_) => core::mem::drop(0u8),
+                                        },
+                                        Err(_) => core::mem::drop(0u8),
+                                    },
+                                    Err(_) => core::mem::drop(0u8),
+                                }
+                            },
+                            Err(_) => core::mem::drop(0u8),
+                        }
+                    }
+                },
+                None => return Err(error::Error::Corrupt),
+            }
+        }
+        Ok(store)
+    }
+
+    pub fn new(dir: &str) -> Result<Store, notes::error::Error> {
+        let d = std::string::String::from_str(dir)?;
+        let ns = std::vec::Vec::new();
+        let r = Store {
+            dir: d,
+            notes: ns,
+        };
+        Ok(r)
+    }
+
+    pub fn next_id(&self) -> Result<i64, notes::error::Error> {
+        let mut max = 0i64;
+        for memo in self.notes.iter() {
+            if memo.id > max {
+                max = memo.id
+            }
+        }
+        Ok(max.wrapping_add(1i64))
+    }
+
+    pub fn path(&self) -> &str {
+        self.dir.as_str()
+    }
+
+    pub fn remove(&mut self, id: i64) -> Result<(), notes::error::Error> {
+        let index = index_of(self, id)?;
+        core::mem::drop(self.notes.remove(index));
+        let path = note_path(self.dir.as_str(), id)?;
+        std::fs::remove_file(path.as_str())?;
+        Ok(())
+    }
+
+    pub fn save_note(&self, n: &notes::note::Note) -> Result<(), notes::error::Error> {
+        let path = note_path(self.dir.as_str(), n.id)?;
+        let text = note_to_json(n)?;
+        std::fs::write_atomic(path.as_str(), text.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn search_ids(&self, q: &str) -> Result<std::vec::Vec<i64>, notes::error::Error> {
+        let mut out = std::vec::Vec::new();
+        let n = self.notes.len();
+        for i in core::iter::range(0usize, n) {
+            match self.get_at(i) {
+                Some(memo) => {
+                    let mut matched = false;
+                    if memo.title.as_str().contains(q) {
+                        matched = true
+                    }
+                    if !matched && memo.body.as_str().contains(q) {
+                        matched = true
+                    }
+                    if !matched {
+                        let tg = memo.tags.as_slice();
+                        let m = tg.len();
+                        for j in core::iter::range(0usize, m) {
+                            match tg.get(j) {
+                                Some(tag) => if tag.as_str().contains(q) {
+                                    matched = true
+                                },
+                                None => core::mem::drop(0u8),
+                            }
+                        }
+                    }
+                    if matched {
+                        core::mem::drop(out.push(memo.id)?)
+                    }
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn set(&mut self, id: i64, u: notes::note::Note) -> Result<(), notes::error::Error> {
+        let index = index_of(self, id)?;
+        {
+            let n = match self.get_at(index) {
+                Some(n) => n,
+                None => return Err(error::Error::NotFound),
+            };
+            core::mem::drop(n)
+        }
+        let title = u.title;
+        let body = u.body;
+        let tags = u.tags;
+        let created_at = u.created_at;
+        let title_s = title.as_str();
+        let body_s = body.as_str();
+        let created_s = created_at.as_str();
+        let mut replaced = note::Note::new(0i64, title_s, body_s, tags, created_s)?;
+        replaced.id = id;
+        self.save_note(&replaced)?;
+        core::mem::drop(self.notes.remove(index));
+        core::mem::drop(self.notes.push(replaced)?);
+        Ok(())
+    }
+
+    pub fn tagged_ids(&self, tag: &str) -> Result<std::vec::Vec<i64>, notes::error::Error> {
+        let mut out = std::vec::Vec::new();
+        let n = self.notes.len();
+        for i in core::iter::range(0usize, n) {
+            match self.get_at(i) {
+                Some(memo) => {
+                    let tg = memo.tags.as_slice();
+                    let m = tg.len();
+                    for j in core::iter::range(0usize, m) {
+                        match tg.get(j) {
+                            Some(t) => if t.as_str() == tag {
+                                core::mem::drop(out.push(memo.id)?);
+                                break
+                            },
+                            None => core::mem::drop(0u8),
+                        }
+                    }
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn tags(&self) -> Result<std::vec::Vec<std::string::String>, alloc::alloc::AllocError> {
+        let mut out = std::vec::Vec::new();
+        let n = self.notes.len();
+        for i in core::iter::range(0usize, n) {
+            match self.get_at(i) {
+                Some(memo) => {
+                    let tg = memo.tags.as_slice();
+                    let m = tg.len();
+                    for j in core::iter::range(0usize, m) {
+                        match tg.get(j) {
+                            Some(g) => {
+                                let mut found = false;
+                                let o = out.as_slice();
+                                let o_len = o.len();
+                                for k in core::iter::range(0usize, o_len) {
+                                    match o.get(k) {
+                                        Some(existing) => if *existing == *g {
+                                            found = true
+                                        },
+                                        None => core::mem::drop(0u8),
+                                    }
+                                }
+                                if !found {
+                                    let c = std::string::String::from_str(g.as_str())?;
+                                    core::mem::drop(out.push(c)?)
+                                }
+                            },
+                            None => core::mem::drop(0u8),
+                        }
+                    }
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        Ok(out)
+    }
+}
+
+pub fn index_of(store: &Store, id: i64) -> Result<usize, notes::error::Error> {
+    let n = store.notes.len();
+    for i in core::iter::range(0usize, n) {
+        match store.get_at(i) {
+            Some(memo) => if memo.id == id {
+                return Ok(i)
+            },
+            None => return Err(error::Error::Corrupt),
+        }
+    }
+    Err(error::Error::NotFound)
+}
+
+fn note_path(dir: &str, id: i64) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut p = std::string::String::from_str(dir)?;
+    match p.push_str("/") {
+        Ok(_u) => {
+        },
+        Err(e) => return Err(e),
+    }
+    match p.push_i64(id) {
+        Ok(_u) => {
+        },
+        Err(e) => return Err(e),
+    }
+    match p.push_str(".json") {
+        Ok(_u) => {
+        },
+        Err(e) => return Err(e),
+    }
+    Ok(p)
+}
+
+// 1 メモを JSON オブジェクトとしてシリアライズする（derive [ToJson] の to_json）。
+pub fn note_to_json(n: &notes::note::Note) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    n.to_json(&mut out)?;
+    Ok(out)
+}
+
+fn read_text(path: &str) -> Result<std::string::String, notes::error::Error> {
+    let mut data = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut data)?)
+    }
+    let mut text = std::string::String::new();
+    text.push_bytes(data.as_slice()).map_err(error::push_failed)?;
+    Ok(text)
+}
+
+#[stack(256)]
+fn remove_dir_all(path: &str) -> Result<(), notes::error::Error> {
+    if !std::fs::exists(path) {
+        return Ok(())
+    }
+    let entries = std::fs::read_dir(path)?;
+    let n = entries.len();
+    for i in core::iter::range(0usize, n) {
+        match entries.as_slice().get(i) {
+            Some(e) => {
+                let mut p = std::string::String::from_str(path)?;
+                core::mem::drop(p.push_str("/"));
+                core::mem::drop(p.push_str(e.name.as_str()));
+                if e.kind == std::fs::FileKind::Dir {
+                    core::mem::drop(remove_dir_all(p.as_str()))
+                } else {
+                    core::mem::drop(std::fs::remove_file(p.as_str()))
+                }
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    core::mem::drop(std::fs::remove_dir(path));
+    Ok(())
+}
+
+fn string_copy(s: &std::string::String) -> Result<std::string::String, alloc::alloc::AllocError> {
+    std::string::String::from_str(s.as_str())
+}
+
+// ディレクトリ（存在すれば中身ごと）を削除する。
+fn test_reset_dir() -> Result<(), notes::error::Error> {
+    remove_dir_all(TEST_DIR)?;
+    std::fs::create_dir_all(TEST_DIR)?;
+    Ok(())
+}
+
+#[test(crate::notes::store::Store::new)]
+fn reset_and_load() {
+        test_reset_dir()?;
+        let mut store = Store::load(TEST_DIR)?;
+        core::check::eq(store.len(), 0usize);
+        let mut tags = std::vec::Vec::new();
+        core::mem::drop(tags.push(std::string::String::from_str("仕事")?));
+        let n = note::Note::new(0i64, "打ち合わせ", "プロジェクトの打ち合わせ", tags, "2026-11-15T09:00:00Z")?;
+        let id = store.add(n)?;
+        core::check::eq(id, 1i64);
+        core::check::eq(store.len(), 1usize);
+        let loaded = Store::load(TEST_DIR)?;
+        core::check::eq(loaded.len(), 1usize);
+        let got = loaded.get(1i64);
+        match got {
+            Some(memo) => {
+                core::check::eq(memo.title.as_str(), "打ち合わせ");
+                core::check::eq(memo.tags.len(), 1usize)
+            },
+            None => core::panic::panic("note not found"),
+        }
+}
+
+#[test(crate::notes::store::Store::search_ids)]
+fn search_and_tags() {
+        test_reset_dir()?;
+        let mut store = Store::load(TEST_DIR)?;
+        let mut tags1 = std::vec::Vec::new();
+        core::mem::drop(tags1.push(std::string::String::from_str("仕事")?));
+        core::mem::drop(tags1.push(std::string::String::from_str("緊急")?));
+        let note1 = note::Note::new(0i64, "打ち合わせ", "プロジェクトの打ち合わせ", tags1, "2026-11-15T09:00:00Z")?;
+        core::mem::drop(store.add(note1)?);
+        let mut tags2 = std::vec::Vec::new();
+        core::mem::drop(tags2.push(std::string::String::from_str("買い物")?));
+        let note2 = note::Note::new(0i64, "牛乳を買う", "午後3時に牛乳を買う", tags2, "2026-11-15T15:00:00Z")?;
+        core::mem::drop(store.add(note2)?);
+        let found = store.search_ids("牛乳")?;
+        core::check::eq(found.len(), 1usize);
+        let all_tags = store.tags()?;
+        core::check::eq(all_tags.len(), 3usize);
+        let tagged = store.tagged_ids("仕事")?;
+        core::check::eq(tagged.len(), 1usize)
+}
+
+#[test(crate::notes::store::Store::set)]
+fn set_and_remove() {
+        test_reset_dir()?;
+        let mut store = Store::load(TEST_DIR)?;
+        let tags = std::vec::Vec::new();
+        let memo = note::Note::new(0i64, "元", "本文", tags, "2026-11-15T09:00:00Z")?;
+        let id = store.add(memo)?;
+        let mut tags2 = std::vec::Vec::new();
+        core::mem::drop(tags2.push(std::string::String::from_str("変更")?));
+        let u = note::Note::new(0i64, "変更後", "新しい本文", tags2, "2026-11-16T09:00:00Z")?;
+        store.set(id, u)?;
+        let got = store.get(id);
+        match got {
+            Some(found) => {
+                core::check::eq(found.title.as_str(), "変更後");
+                core::check::eq(found.body.as_str(), "新しい本文")
+            },
+            None => core::panic::panic("note not found"),
+        }
+        store.remove(id)?;
+        core::check::eq(store.len(), 0usize)
+}

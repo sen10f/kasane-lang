@@ -1,0 +1,85 @@
+fn addr(port: u16) -> std::string::String {
+    let mut s = std::string::String::new();
+    core::mem::drop(s.push_str("127.0.0.1:"));
+    core::mem::drop(s.push_u64(u64.from_u16(port)));
+    s
+}
+
+fn closed_port() -> Result<(), std::io::Error> {
+    let listener = match std::net::listen("127.0.0.1:0") {
+        Ok(l) => l,
+        Err(_) => return Err(fail(1i32)),
+    };
+    let port = match listener.local_port() {
+        Ok(p) => p,
+        Err(_) => 0u16,
+    };
+    // 同じ番号をもう一度 bind すると使用中。
+    let busy = crate::t::addr(port);
+    match std::net::listen(busy.as_str()) {
+        Ok(other) => {
+            core::mem::drop(other.close());
+            show("second bind", 0i64)
+        },
+        Err(e) => show("second bind code", i64.from_i32(e.code)),
+    }
+    core::mem::drop(listener.close());
+    let addr = crate::t::addr(port);
+    match std::net::connect(addr.as_str()) {
+        Ok(c) => {
+            core::mem::drop(c.close());
+            show("connect to a closed port", 0i64)
+        },
+        Err(e) => show("connect to a closed port code", i64.from_i32(e.code)),
+    }
+    match std::net::connect("not an address") {
+        Ok(c) => {
+            core::mem::drop(c.close());
+            show("bad address", 0i64)
+        },
+        Err(e) => show("bad address code", i64.from_i32(e.code)),
+    }
+    match std::net::connect("127.0.0.1:99999") {
+        Ok(c) => {
+            core::mem::drop(c.close());
+            show("bad port", 0i64)
+        },
+        Err(e) => show("bad port code", i64.from_i32(e.code)),
+    }
+    match std::net::listen("127.0.0.1") {
+        Ok(l) => {
+            core::mem::drop(l.close());
+            show("address without a port", 0i64)
+        },
+        Err(e) => show("address without a port code", i64.from_i32(e.code)),
+    }
+    Ok(())
+}
+
+fn fail(code: i32) -> std::io::Error {
+    std::io::Error {
+        kind: std::io::ErrorKind::Other,
+        code: code,
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    ok_unit(closed_port());
+    std::io::print_line("net errors ok")
+}
+
+fn ok_unit(r: Result<(), std::io::Error>) {
+    match r {
+        Ok(_u) => {
+        },
+        Err(_e) => core::panic::panic("unexpected I/O error"),
+    }
+}
+
+fn show(label: &str, n: i64) {
+    let mut s = std::string::String::new();
+    core::mem::drop(s.push_str(label));
+    core::mem::drop(s.push_str(": "));
+    core::mem::drop(s.push_i64(n));
+    core::mem::drop(std::io::print_line(s.as_str()))
+}

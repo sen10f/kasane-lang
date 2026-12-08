@@ -1,0 +1,207 @@
+use alloc::string;
+use crate::csvtool::table;
+
+const ST_FIELD: u8 = 0u8;
+
+const ST_QUOTE: u8 = 3u8;
+
+const ST_QUOTED: u8 = 2u8;
+
+const ST_TEXT: u8 = 1u8;
+
+// 区切り文字でテキストを表に分解する。`"..."` で囲んだフィールドは区切り文字・
+// 改行・`""` (エスケープされた引用符) を含められる。空行は読み飛ばす。
+// `data.delim` には引数の区切り文字をそのまま入れる。
+pub fn parse_text(text: &str, delim: char) -> Result<csvtool::table::Table, csvtool::error::Error> {
+    let clean = alloc::string::String::replace(std::alloc::SYSTEM, text, "\r\n", "\n")?;
+    let clean2 = alloc::string::String::replace(std::alloc::SYSTEM, clean.as_str(), "\r", "\n")?;
+    let mut rows = std::vec::Vec::new();
+    let mut field = std::string::String::new();
+    let mut row = std::vec::Vec::new();
+    let mut state = ST_FIELD;
+    for c in clean2.as_str().chars() {
+        if state == ST_FIELD {
+            if c == '"' {
+                state = ST_QUOTED
+            } else if c == delim {
+                core::mem::drop(row.push(std::string::String::new())?)
+            } else if c == '\n' {
+                if !row.is_empty() {
+                    core::mem::drop(row.push(field)?);
+                    field = std::string::String::new();
+                    core::mem::drop(rows.push(table::Row {
+                        fields: row,
+                    })?);
+                    row = std::vec::Vec::new()
+                }
+            } else {
+                core::mem::drop(field.push(c)?);
+                state = ST_TEXT
+            }
+        } else if state == ST_TEXT {
+            if c == delim {
+                core::mem::drop(row.push(field)?);
+                field = std::string::String::new();
+                state = ST_FIELD
+            } else if c == '\n' {
+                core::mem::drop(row.push(field)?);
+                field = std::string::String::new();
+                state = ST_FIELD;
+                core::mem::drop(rows.push(table::Row {
+                    fields: row,
+                })?);
+                row = std::vec::Vec::new()
+            } else {
+                core::mem::drop(field.push(c)?)
+            }
+        } else if state == ST_QUOTED {
+            if c == '"' {
+                state = ST_QUOTE
+            } else {
+                core::mem::drop(field.push(c)?)
+            }
+        } else if c == '"' {
+            // 引用の直後に他の文字が来たときは、いったん閉じて普通のフィールドとして続ける
+            core::mem::drop(field.push(c)?);
+            state = ST_QUOTED
+        } else if c == delim {
+            core::mem::drop(row.push(field)?);
+            field = std::string::String::new();
+            state = ST_FIELD
+        } else if c == '\n' {
+            core::mem::drop(row.push(field)?);
+            field = std::string::String::new();
+            state = ST_FIELD;
+            core::mem::drop(rows.push(table::Row {
+                fields: row,
+            })?);
+            row = std::vec::Vec::new()
+        } else {
+            core::mem::drop(field.push('"')?);
+            core::mem::drop(field.push(c)?);
+            state = ST_TEXT
+        }
+    }
+    if !field.is_empty() || !row.is_empty() || state != ST_FIELD {
+        core::mem::drop(row.push(field)?);
+        core::mem::drop(rows.push(table::Row {
+            fields: row,
+        })?)
+    } else {
+        core::mem::drop(field);
+        core::mem::drop(row)
+    }
+    let mut header = std::vec::Vec::new();
+    if !rows.is_empty() {
+        match rows.remove(0usize) {
+            Some(first) => {
+                header = first.fields
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    let t = table::Table {
+        header: header,
+        rows: rows,
+        delim: delim,
+    };
+    Ok(t)
+}
+
+// 区切り文字を拡張子と最初の行から決める (.tsv / .tab はタブ、.csv はカンマ、
+// それ以外は最初の行のタブとカンマの数が多いほう)。
+pub fn sniff_delim(path: &str, text: &str) -> char {
+    if path.ends_with(".tsv") || path.ends_with(".tab") {
+        return '\t'
+    }
+    if path.ends_with(".csv") {
+        return ','
+    }
+    let mut line_end = text.len();
+    match text.find("\n") {
+        Some(at) => {
+            line_end = at
+        },
+        None => core::mem::drop(0u8),
+    }
+    match text.split_at(line_end) {
+        Some((head, _tail)) => {
+            let mut tabs = 0usize;
+            let mut commas = 0usize;
+            for c in head.chars() {
+                if c == '\t' {
+                    tabs = tabs.wrapping_add(1usize)
+                }
+                if c == ',' {
+                    commas = commas.wrapping_add(1usize)
+                }
+            }
+            if tabs > 0usize && tabs >= commas {
+                return '\t'
+            }
+            ','
+        },
+        None => ',',
+    }
+}
+
+#[test(crate::csvtool::parse::parse_text)]
+fn basic_csv() {
+        let t = parse_text("name,amount\nalice,3\nbob,-2.5\n", ',')?;
+        core::check::eq(t.height(), 2usize);
+        core::check::eq(t.width(), 2usize);
+        core::check::eq(t.cell(0usize, 0usize), Some("alice"));
+        core::check::eq(t.cell(0usize, 1usize), Some("3"));
+        core::check::eq(t.cell(1usize, 1usize), Some("-2.5"));
+        core::check::eq(t.header_name(0usize), Some("name"));
+        core::check::eq(t.delim, ',')
+}
+
+#[test(crate::csvtool::parse::parse_text)]
+fn embedded_newline_and_empty_fields() {
+        let t = parse_text("a,\"x\ny\",,\nz,1,2\n", ',')?;
+        core::check::eq(t.height(), 1usize);
+        core::check::eq(t.width(), 4usize);
+        core::check::eq(t.cell(0usize, 1usize), Some("1"));
+        core::check::eq(t.header_name(1usize), Some("x\ny"));
+        core::check::eq(t.header_name(2usize), Some(""));
+        core::check::eq(t.header_name(3usize), Some(""));
+        core::check::eq(t.cell(0usize, 0usize), Some("z"));
+        core::check::eq(t.cell(0usize, 2usize), Some("2"))
+}
+
+#[test(crate::csvtool::parse::parse_text)]
+fn quoted() {
+        let t = parse_text("name,note\n\"a, b\",\"say \"\"hi\"\"\"\n", ',')?;
+        core::check::eq(t.height(), 1usize);
+        core::check::eq(t.cell(0usize, 0usize), Some("a, b"));
+        core::check::eq(t.cell(0usize, 1usize), Some("say \"hi\""))
+}
+
+#[test(crate::csvtool::parse::parse_text)]
+fn tsv_blank_and_no_newline() {
+        let t1 = parse_text("a\tb\n\n1\t2\n", '\t')?;
+        core::check::eq(t1.height(), 1usize);
+        core::check::eq(t1.width(), 2usize);
+        core::check::eq(t1.cell(0usize, 1usize), Some("2"));
+        let t2 = parse_text("a,b", ',')?;
+        core::check::eq(t2.height(), 0usize);
+        core::check::eq(t2.width(), 2usize);
+        let t3 = parse_text("", ',')?;
+        core::check::eq(t3.height(), 0usize);
+        core::check::eq(t3.width(), 0usize)
+}
+
+#[test(crate::csvtool::parse::sniff_delim)]
+fn by_path_and_content() {
+        let d1 = sniff_delim("a.tsv", "a,b");
+        core::check::eq(d1, '\t');
+        let d2 = sniff_delim("a.csv", "a\tb");
+        core::check::eq(d2, ',');
+        let d3 = sniff_delim("a.txt", "a\tb\tc");
+        core::check::eq(d3, '\t');
+        let d4 = sniff_delim("a.txt", "a,b,c");
+        core::check::eq(d4, ',');
+        let d5 = sniff_delim("a.txt", "a,b\tc");
+        core::check::eq(d5, '\t')
+}

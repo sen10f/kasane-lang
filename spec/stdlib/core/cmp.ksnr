@@ -1,0 +1,21 @@
+pub trait Eq: PartialEq<Self> {
+}
+
+pub trait Ord: Eq + PartialOrd<Self> {
+    fn cmp(self: &Self, other: &Self) -> Ordering;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ordering {
+    Less,
+    Equal,
+    Greater,
+}
+
+pub trait PartialEq<Rhs> {
+    fn eq(self: &Self, other: &Rhs) -> bool;
+}
+
+pub trait PartialOrd<Rhs>: PartialEq<Rhs> {
+    fn partial_cmp(self: &Self, other: &Rhs) -> Option<Ordering>;
+}

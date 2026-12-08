@@ -1,0 +1,36 @@
+fn id(x: f64) -> f64 {
+    x
+}
+
+fn id32(x: f32) -> f32 {
+    x
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let nz = -0.0f64;
+    let pz = 0.0f64;
+    let nan = 0.0f64 / 0.0f64;
+    core::check::eq(nz.min(pz).to_bits(), nz.to_bits());
+    core::check::eq(pz.min(nz).to_bits(), nz.to_bits());
+    core::check::eq(nz.max(pz).to_bits(), pz.to_bits());
+    core::check::eq(pz.max(nz).to_bits(), pz.to_bits());
+    core::check::eq(nan.min(1.0f64), 1.0f64);
+    core::check::eq(1.0f64.max(nan), 1.0f64);
+    core::check::eq(nan.max(nan).is_nan(), true);
+    let a = id(nz);
+    let b = id(pz);
+    let n = id(nan);
+    core::check::eq(a.min(b).to_bits(), nz.to_bits());
+    core::check::eq(b.min(a).to_bits(), nz.to_bits());
+    core::check::eq(a.max(b).to_bits(), pz.to_bits());
+    core::check::eq(b.max(a).to_bits(), pz.to_bits());
+    core::check::eq(n.min(id(2.0f64)), 2.0f64);
+    core::check::eq(id(2.0f64).max(n), 2.0f64);
+    core::check::eq(id(-1.0f64).min(id(3.0f64)), -1.0f64);
+    let c = id32(-0.0f32);
+    let d = id32(0.0f32);
+    core::check::eq(d.min(c).to_bits(), c.to_bits());
+    core::check::eq(c.max(d).to_bits(), d.to_bits());
+    std::io::print_line("minmax ok")?;
+    Ok(())
+}

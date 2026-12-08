@@ -1,0 +1,359 @@
+// 種別の並び (kind_index の順) を空白区切りで持つ。
+pub const KIND_NAMES: &str = "Arm ArrayE ArrayRep Assign Attrs Bin Block Break Call Capture Closure ConstDef ConstInt ConstPath Continue Dot Effect EnumDef ExprStmt ExternDef FieldDecl FieldInit FnDef FnSig For GParam If ImplLine Import Index Let Linear List Lit Loop MCall Match Nil PBind PField PLit PPath PRef PStruct PTuple PVariant PWild Param Path Return StaticDef StructLit TArgConst TArgEffects TArgLife TArgPanic TArray TDyn TFn TNamed TNever TPrim TPtr TRef TSelf TSlice TTuple TestDef TraitDef TraitFn TraitRef Try TupleE TypeDef Unary Unsafe Variant While With";
+
+pub struct Ast {
+    pub defs: std::vec::Vec<usize>,
+    pub links: std::vec::Vec<usize>,
+    pub nodes: std::vec::Vec<Node>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Arm,
+    ArrayE,
+    ArrayRep,
+    Assign,
+    Attrs,
+    Bin,
+    Block,
+    Break,
+    Call,
+    Capture,
+    Closure,
+    ConstDef,
+    ConstInt,
+    ConstPath,
+    Continue,
+    Dot,
+    Effect,
+    EnumDef,
+    ExprStmt,
+    ExternDef,
+    FieldDecl,
+    FieldInit,
+    FnDef,
+    FnSig,
+    For,
+    GParam,
+    If,
+    ImplLine,
+    Import,
+    Index,
+    Let,
+    Linear,
+    List,
+    Lit,
+    Loop,
+    MCall,
+    Match,
+    Nil,
+    PBind,
+    PField,
+    PLit,
+    PPath,
+    PRef,
+    PStruct,
+    PTuple,
+    PVariant,
+    PWild,
+    Param,
+    Path,
+    Return,
+    StaticDef,
+    StructLit,
+    TArgConst,
+    TArgEffects,
+    TArgLife,
+    TArgPanic,
+    TArray,
+    TDyn,
+    TFn,
+    TNamed,
+    TNever,
+    TPrim,
+    TPtr,
+    TRef,
+    TSelf,
+    TSlice,
+    TTuple,
+    TestDef,
+    TraitDef,
+    TraitFn,
+    TraitRef,
+    Try,
+    TupleE,
+    TypeDef,
+    Unary,
+    Unsafe,
+    Variant,
+    While,
+    With,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Node {
+    pub a: usize,
+    pub b: usize,
+    pub c: usize,
+    pub d: usize,
+    pub e: usize,
+    pub f: usize,
+    pub kind: Kind,
+    pub tok: usize,
+}
+
+pub fn add0(ast: &mut Ast, kind: Kind, tok: usize) -> Result<usize, parse::err::Error> {
+    push(ast, mk(kind, tok, 0usize, 0usize, 0usize, 0usize))
+}
+
+pub fn add1(ast: &mut Ast, kind: Kind, tok: usize, a: usize) -> Result<usize, parse::err::Error> {
+    push(ast, mk(kind, tok, a, 0usize, 0usize, 0usize))
+}
+
+pub fn add2(ast: &mut Ast, kind: Kind, tok: usize, a: usize, b: usize) -> Result<usize, parse::err::Error> {
+    push(ast, mk(kind, tok, a, b, 0usize, 0usize))
+}
+
+pub fn add3(ast: &mut Ast, kind: Kind, tok: usize, a: usize, b: usize, c: usize) -> Result<usize, parse::err::Error> {
+    push(ast, mk(kind, tok, a, b, c, 0usize))
+}
+
+pub fn add4(ast: &mut Ast, kind: Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> Result<usize, parse::err::Error> {
+    push(ast, mk(kind, tok, a, b, c, d))
+}
+
+// 6 個の子を持つノード (定義の頭など)。
+pub fn add6(ast: &mut Ast, kind: Kind, tok: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) -> Result<usize, parse::err::Error> {
+    let mut n = mk(kind, tok, a, b, c, d);
+    n.e = e;
+    n.f = f;
+    push(ast, n)
+}
+
+fn copy(n: &Node) -> Node {
+    Node {
+        a: n.a,
+        b: n.b,
+        c: n.c,
+        d: n.d,
+        e: n.e,
+        f: n.f,
+        kind: n.kind,
+        tok: n.tok,
+    }
+}
+
+pub fn get(ast: &Ast, at: usize) -> Node {
+    match ast.nodes.as_slice().get(at) {
+        Some(n) => copy(n),
+        None => mk(Kind::Nil, 0usize, 0usize, 0usize, 0usize, 0usize),
+    }
+}
+
+pub fn kind_index(kind: Kind) -> usize {
+    match kind {
+        Kind::Arm => 0usize,
+        Kind::ArrayE => 1usize,
+        Kind::ArrayRep => 2usize,
+        Kind::Assign => 3usize,
+        Kind::Attrs => 4usize,
+        Kind::Bin => 5usize,
+        Kind::Block => 6usize,
+        Kind::Break => 7usize,
+        Kind::Call => 8usize,
+        Kind::Capture => 9usize,
+        Kind::Closure => 10usize,
+        Kind::ConstDef => 11usize,
+        Kind::ConstInt => 12usize,
+        Kind::ConstPath => 13usize,
+        Kind::Continue => 14usize,
+        Kind::Dot => 15usize,
+        Kind::Effect => 16usize,
+        Kind::EnumDef => 17usize,
+        Kind::ExprStmt => 18usize,
+        Kind::ExternDef => 19usize,
+        Kind::FieldDecl => 20usize,
+        Kind::FieldInit => 21usize,
+        Kind::FnDef => 22usize,
+        Kind::FnSig => 23usize,
+        Kind::For => 24usize,
+        Kind::GParam => 25usize,
+        Kind::If => 26usize,
+        Kind::ImplLine => 27usize,
+        Kind::Import => 28usize,
+        Kind::Index => 29usize,
+        Kind::Let => 30usize,
+        Kind::Linear => 31usize,
+        Kind::List => 32usize,
+        Kind::Lit => 33usize,
+        Kind::Loop => 34usize,
+        Kind::MCall => 35usize,
+        Kind::Match => 36usize,
+        Kind::Nil => 37usize,
+        Kind::PBind => 38usize,
+        Kind::PField => 39usize,
+        Kind::PLit => 40usize,
+        Kind::PPath => 41usize,
+        Kind::PRef => 42usize,
+        Kind::PStruct => 43usize,
+        Kind::PTuple => 44usize,
+        Kind::PVariant => 45usize,
+        Kind::PWild => 46usize,
+        Kind::Param => 47usize,
+        Kind::Path => 48usize,
+        Kind::Return => 49usize,
+        Kind::StaticDef => 50usize,
+        Kind::StructLit => 51usize,
+        Kind::TArgConst => 52usize,
+        Kind::TArgEffects => 53usize,
+        Kind::TArgLife => 54usize,
+        Kind::TArgPanic => 55usize,
+        Kind::TArray => 56usize,
+        Kind::TDyn => 57usize,
+        Kind::TFn => 58usize,
+        Kind::TNamed => 59usize,
+        Kind::TNever => 60usize,
+        Kind::TPrim => 61usize,
+        Kind::TPtr => 62usize,
+        Kind::TRef => 63usize,
+        Kind::TSelf => 64usize,
+        Kind::TSlice => 65usize,
+        Kind::TTuple => 66usize,
+        Kind::TestDef => 67usize,
+        Kind::TraitDef => 68usize,
+        Kind::TraitFn => 69usize,
+        Kind::TraitRef => 70usize,
+        Kind::Try => 71usize,
+        Kind::TupleE => 72usize,
+        Kind::TypeDef => 73usize,
+        Kind::Unary => 74usize,
+        Kind::Unsafe => 75usize,
+        Kind::Variant => 76usize,
+        Kind::While => 77usize,
+        Kind::With => 78usize,
+    }
+}
+
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Arm => "Arm",
+        Kind::ArrayE => "ArrayE",
+        Kind::ArrayRep => "ArrayRep",
+        Kind::Assign => "Assign",
+        Kind::Attrs => "Attrs",
+        Kind::Bin => "Bin",
+        Kind::Block => "Block",
+        Kind::Break => "Break",
+        Kind::Call => "Call",
+        Kind::Capture => "Capture",
+        Kind::Closure => "Closure",
+        Kind::ConstDef => "ConstDef",
+        Kind::ConstInt => "ConstInt",
+        Kind::ConstPath => "ConstPath",
+        Kind::Continue => "Continue",
+        Kind::Dot => "Dot",
+        Kind::Effect => "Effect",
+        Kind::EnumDef => "EnumDef",
+        Kind::ExprStmt => "ExprStmt",
+        Kind::ExternDef => "ExternDef",
+        Kind::FieldDecl => "FieldDecl",
+        Kind::FieldInit => "FieldInit",
+        Kind::FnDef => "FnDef",
+        Kind::FnSig => "FnSig",
+        Kind::For => "For",
+        Kind::GParam => "GParam",
+        Kind::If => "If",
+        Kind::ImplLine => "ImplLine",
+        Kind::Import => "Import",
+        Kind::Index => "Index",
+        Kind::Let => "Let",
+        Kind::Linear => "Linear",
+        Kind::List => "List",
+        Kind::Lit => "Lit",
+        Kind::Loop => "Loop",
+        Kind::MCall => "MCall",
+        Kind::Match => "Match",
+        Kind::Nil => "Nil",
+        Kind::PBind => "PBind",
+        Kind::PField => "PField",
+        Kind::PLit => "PLit",
+        Kind::PPath => "PPath",
+        Kind::PRef => "PRef",
+        Kind::PStruct => "PStruct",
+        Kind::PTuple => "PTuple",
+        Kind::PVariant => "PVariant",
+        Kind::PWild => "PWild",
+        Kind::Param => "Param",
+        Kind::Path => "Path",
+        Kind::Return => "Return",
+        Kind::StaticDef => "StaticDef",
+        Kind::StructLit => "StructLit",
+        Kind::TArgConst => "TArgConst",
+        Kind::TArgEffects => "TArgEffects",
+        Kind::TArgLife => "TArgLife",
+        Kind::TArgPanic => "TArgPanic",
+        Kind::TArray => "TArray",
+        Kind::TDyn => "TDyn",
+        Kind::TFn => "TFn",
+        Kind::TNamed => "TNamed",
+        Kind::TNever => "TNever",
+        Kind::TPrim => "TPrim",
+        Kind::TPtr => "TPtr",
+        Kind::TRef => "TRef",
+        Kind::TSelf => "TSelf",
+        Kind::TSlice => "TSlice",
+        Kind::TTuple => "TTuple",
+        Kind::TestDef => "TestDef",
+        Kind::TraitDef => "TraitDef",
+        Kind::TraitFn => "TraitFn",
+        Kind::TraitRef => "TraitRef",
+        Kind::Try => "Try",
+        Kind::TupleE => "TupleE",
+        Kind::TypeDef => "TypeDef",
+        Kind::Unary => "Unary",
+        Kind::Unsafe => "Unsafe",
+        Kind::Variant => "Variant",
+        Kind::While => "While",
+        Kind::With => "With",
+    }
+}
+
+// 一時の添字列を links に移し、List ノードを作る。List の a = links の開始位置、b = 個数。
+pub fn list(ast: &mut Ast, items: &std::vec::Vec<usize>, tok: usize) -> Result<usize, parse::err::Error> {
+    let first = ast.links.len();
+    for v in items.as_slice().iter() {
+        ast.links.push(*v)?
+    }
+    add2(ast, Kind::List, tok, first, items.len())
+}
+
+pub fn mk(kind: Kind, tok: usize, a: usize, b: usize, c: usize, d: usize) -> Node {
+    Node {
+        a: a,
+        b: b,
+        c: c,
+        d: d,
+        e: 0usize,
+        f: 0usize,
+        kind: kind,
+        tok: tok,
+    }
+}
+
+pub fn new() -> Result<Ast, parse::err::Error> {
+    let defs = std::vec::Vec::new();
+    let links = std::vec::Vec::new();
+    let mut nodes = std::vec::Vec::new();
+    nodes.push(mk(Kind::Nil, 0usize, 0usize, 0usize, 0usize, 0usize))?;
+    Ok(Ast {
+        defs: defs,
+        links: links,
+        nodes: nodes,
+    })
+}
+
+pub fn push(ast: &mut Ast, node: Node) -> Result<usize, parse::err::Error> {
+    let at = ast.nodes.len();
+    ast.nodes.push(node)?;
+    Ok(at)
+}

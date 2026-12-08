@@ -1,0 +1,479 @@
+use crate::csvtool::agg;
+use crate::csvtool::error;
+use crate::csvtool::parse;
+
+const TEST_DIR: &str = ".csvtool-test-data";
+
+const USAGE: &str = "usage: csvtool <summary|groupby|head|select|count|cols> <path> [column...]";
+
+// 出力表の各列の幅。
+pub struct Widths {
+    pub key: usize,
+    pub count: usize,
+    pub numeric: usize,
+    pub sum: usize,
+    pub min: usize,
+    pub max: usize,
+    pub avg: usize,
+}
+
+impl Widths {
+    // 幅を表示内容に合わせて広げる。
+    pub fn grow(&mut self, g: &csvtool::agg::Group) -> Result<(), alloc::alloc::AllocError> {
+        let texts = stat_texts(g)?;
+        self.count = grow_one(self.count, text_at(&texts, 0usize));
+        self.numeric = grow_one(self.numeric, text_at(&texts, 1usize));
+        self.sum = grow_one(self.sum, text_at(&texts, 2usize));
+        self.min = grow_one(self.min, text_at(&texts, 3usize));
+        self.max = grow_one(self.max, text_at(&texts, 4usize));
+        self.avg = grow_one(self.avg, text_at(&texts, 5usize));
+        let kl = g.key.as_str().len();
+        if kl > self.key {
+            self.key = kl
+        }
+        Ok(())
+    }
+
+    pub fn new(title: &str) -> Widths {
+        let c = 5usize;
+        let n = 7usize;
+        let w = 3usize;
+        Widths {
+            key: title.len(),
+            count: c,
+            numeric: n,
+            sum: w,
+            min: w,
+            max: w,
+            avg: w,
+        }
+    }
+}
+
+// 1 行を出力用に組み立てる (区切り文字と引用符が必要な文字を含むフィールドは "..." で囲む)。
+pub fn append_field(out: &mut std::string::String, text: &str, delim: char) -> Result<(), alloc::alloc::AllocError> {
+    let mut quote = false;
+    for c in text.chars() {
+        if c == delim || c == '"' || c == '\n' {
+            quote = true
+        }
+    }
+    if quote {
+        core::mem::drop(out.push('"')?);
+        for c in text.chars() {
+            if c == '"' {
+                core::mem::drop(out.push('"')?)
+            }
+            core::mem::drop(out.push(c)?)
+        }
+        core::mem::drop(out.push('"')?)
+    } else {
+        out.push_str(text)?
+    }
+    Ok(())
+}
+
+// 1 行 (Vec<String>) を区切り文字でつないで追記する。
+pub fn append_row(out: &mut std::string::String, fields: &std::vec::Vec<std::string::String>, delim: char) -> Result<(), alloc::alloc::AllocError> {
+    let fs = fields.as_slice();
+    let n = fs.len();
+    for i in core::iter::range(0usize, n) {
+        match fs.get(i) {
+            Some(f) => {
+                if i > 0usize {
+                    core::mem::drop(out.push(delim)?)
+                }
+                append_field(out, f.as_str(), delim)?
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    Ok(())
+}
+
+// i 番目のコマンドライン引数 (無ければ Usage)。
+pub fn arg_at(index: usize) -> Result<&'static str, csvtool::error::Error> {
+    match std::env::arg(index) {
+        Some(s) => Ok(s),
+        None => Err(error::usage()),
+    }
+}
+
+// ---- cols ----
+// csvtool cols <path>
+pub fn cols(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let tbl = load_table(path)?;
+    let h = tbl.header.as_slice();
+    let n = h.len();
+    for i in core::iter::range(0usize, n) {
+        match h.get(i) {
+            Some(name) => {
+                let mut line = std::string::String::new();
+                line.push_u64(u64.from_usize(i.wrapping_add(1usize)))?;
+                core::mem::drop(line.push('\t')?);
+                line.push_str(name.as_str())?;
+                std::io::print_line(line.as_str())?
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    Ok(())
+}
+
+// ---- count ----
+// csvtool count <path>
+pub fn count(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let tbl = load_table(path)?;
+    let mut s = std::string::String::new();
+    s.push_u64(u64.from_usize(tbl.height()))?;
+    std::io::print_line(s.as_str())?;
+    Ok(())
+}
+
+// ---- groupby ----
+// csvtool groupby <path> <keycol> <valuecol>
+pub fn groupby(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let key_spec = arg_at(start.wrapping_add(1usize))?;
+    let val_spec = arg_at(start.wrapping_add(2usize))?;
+    let tbl = load_table(path)?;
+    let key_col = match tbl.col_index(key_spec) {
+        Some(c) => c,
+        None => return Err(error::bad_column()),
+    };
+    let val_col = match tbl.col_index(val_spec) {
+        Some(c) => c,
+        None => return Err(error::bad_column()),
+    };
+    let groups = agg::groupby(&tbl, key_col, val_col)?;
+    print_stats(&groups, "KEY")?;
+    Ok(())
+}
+
+// 幅を 1 つの表示テキストに合わせて広げる。
+pub fn grow_one(cur: usize, text: &str) -> usize {
+    let l = text.len();
+    if l > cur {
+        return l
+    }
+    cur
+}
+
+// ---- head ----
+// csvtool head <path> <n>
+pub fn head(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let n_text = arg_at(start.wrapping_add(1usize))?;
+    let n = match usize.parse(n_text) {
+        Ok(v) => v,
+        Err(_) => return Err(error::usage()),
+    };
+    let tbl = load_table(path)?;
+    let mut header_line = std::string::String::new();
+    append_row(&mut header_line, &tbl.header, tbl.delim)?;
+    std::io::print_line(header_line.as_str())?;
+    let total = tbl.height();
+    let mut r = 0usize;
+    while r < total && r < n {
+        match tbl.rows.as_slice().get(r) {
+            Some(row) => {
+                let mut line = std::string::String::new();
+                append_row(&mut line, &row.fields, tbl.delim)?;
+                std::io::print_line(line.as_str())?
+            },
+            None => core::mem::drop(0u8),
+        }
+        r = r.wrapping_add(1usize)
+    }
+    Ok(())
+}
+
+// ファイルを読んで表にする (区切り文字は拡張子と中身から決める)。
+pub fn load_table(path: &str) -> Result<csvtool::table::Table, csvtool::error::Error> {
+    let text = read_text(path)?;
+    let delim = parse::sniff_delim(path, text.as_str());
+    parse::parse_text(text.as_str(), delim)
+}
+
+// テキストを指定幅まで空白で埋める (幅を超えるときはそのまま)。
+pub fn pad(text: &str, width: usize) -> Result<std::string::String, alloc::alloc::AllocError> {
+    let mut out = std::string::String::new();
+    out.push_str(text)?;
+    while out.len() < width {
+        core::mem::drop(out.push(' ')?)
+    }
+    Ok(out)
+}
+
+// 統計 1 行を表示用テキストにする代わりに、表示列は stat_texts で作る。
+pub fn print_stats(list: &std::vec::Vec<csvtool::agg::Group>, title: &str) -> Result<(), csvtool::error::Error> {
+    let mut w = Widths::new(title);
+    let n = list.len();
+    for i in core::iter::range(0usize, n) {
+        match list.as_slice().get(i) {
+            Some(g) => w.grow(g)?,
+            None => core::mem::drop(0u8),
+        }
+    }
+    let mut head = std::string::String::new();
+    let t = pad(title, w.key)?;
+    head.push_str(t.as_str())?;
+    push_col(&mut head, "COUNT", w.count)?;
+    push_col(&mut head, "NUMERIC", w.numeric)?;
+    push_col(&mut head, "SUM", w.sum)?;
+    push_col(&mut head, "MIN", w.min)?;
+    push_col(&mut head, "MAX", w.max)?;
+    push_col(&mut head, "AVG", w.avg)?;
+    std::io::print_line(head.as_str())?;
+    for r in core::iter::range(0usize, n) {
+        match list.as_slice().get(r) {
+            Some(g) => {
+                let texts = stat_texts(g)?;
+                let mut line = std::string::String::new();
+                let k = pad(g.key.as_str(), w.key)?;
+                line.push_str(k.as_str())?;
+                push_col(&mut line, text_at(&texts, 0usize), w.count)?;
+                push_col(&mut line, text_at(&texts, 1usize), w.numeric)?;
+                push_col(&mut line, text_at(&texts, 2usize), w.sum)?;
+                push_col(&mut line, text_at(&texts, 3usize), w.min)?;
+                push_col(&mut line, text_at(&texts, 4usize), w.max)?;
+                push_col(&mut line, text_at(&texts, 5usize), w.avg)?;
+                std::io::print_line(line.as_str())?
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    Ok(())
+}
+
+// 出力行に "  " 区切りで 1 セル追記する。
+pub fn push_col(out: &mut std::string::String, text: &str, width: usize) -> Result<(), alloc::alloc::AllocError> {
+    out.push_str("  ")?;
+    let cell = pad(text, width)?;
+    out.push_str(cell.as_str())?;
+    Ok(())
+}
+
+// テキストファイルを全部読む。
+pub fn read_text(path: &str) -> Result<std::string::String, csvtool::error::Error> {
+    let mut data = std::vec::Vec::new();
+    {
+        #[with(close = core::mem::drop(file.close()))]
+        let mut file = std::fs::open(path)?;
+        core::mem::drop(std::fs::read_to_end(&mut file, &mut data)?)
+    }
+    let mut text = std::string::String::new();
+    text.push_bytes(data.as_slice()).map_err(error::push_failed)?;
+    Ok(text)
+}
+
+// 列指定を解釈する (引数がなければ全列。指定の中に見つからない列があれば BadColumn)。
+pub fn resolve_cols(tbl: &csvtool::table::Table, start: usize) -> Result<std::vec::Vec<usize>, csvtool::error::Error> {
+    let mut cols = std::vec::Vec::new();
+    let mut i = start.wrapping_add(1usize);
+    let n = std::env::arg_count();
+    while i < n {
+        match arg_at(i) {
+            Ok(spec) => match tbl.col_index(spec) {
+                Some(c) => core::mem::drop(cols.push(c)?),
+                None => return Err(error::bad_column()),
+            },
+            Err(_) => core::mem::drop(0u8),
+        }
+        i = i.wrapping_add(1usize)
+    }
+    if cols.is_empty() {
+        let w = tbl.width();
+        for c in core::iter::range(0usize, w) {
+            core::mem::drop(cols.push(c)?)
+        }
+    }
+    Ok(cols)
+}
+
+// ---- select ----
+// csvtool select <path> <column...>
+pub fn select(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let tbl = load_table(path)?;
+    let cols = resolve_cols(&tbl, start)?;
+    let mut header_line = std::string::String::new();
+    let cs = cols.as_slice();
+    let cn = cs.len();
+    for j in core::iter::range(0usize, cn) {
+        match cs.get(j) {
+            Some(col) => {
+                if j > 0usize {
+                    core::mem::drop(header_line.push(tbl.delim)?)
+                }
+                match tbl.header_name(*col) {
+                    Some(name) => append_field(&mut header_line, name, tbl.delim)?,
+                    None => core::mem::drop(0u8),
+                }
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    std::io::print_line(header_line.as_str())?;
+    let total = tbl.height();
+    for r in core::iter::range(0usize, total) {
+        let mut line = std::string::String::new();
+        for k in core::iter::range(0usize, cn) {
+            match cs.get(k) {
+                Some(col) => {
+                    if k > 0usize {
+                        core::mem::drop(line.push(tbl.delim)?)
+                    }
+                    let mut text = "-";
+                    match tbl.cell(r, *col) {
+                        Some(t) => {
+                            text = t
+                        },
+                        None => core::mem::drop(0u8),
+                    }
+                    append_field(&mut line, text, tbl.delim)?
+                },
+                None => core::mem::drop(0u8),
+            }
+        }
+        std::io::print_line(line.as_str())?
+    }
+    Ok(())
+}
+
+// 統計 1 行の表示用テキスト (count, numeric, sum, min, max, avg の順)。
+pub fn stat_texts(g: &csvtool::agg::Group) -> Result<std::vec::Vec<std::string::String>, alloc::alloc::AllocError> {
+    let mut cells = std::vec::Vec::new();
+    let mut count = std::string::String::new();
+    count.push_i64(g.stats.rows)?;
+    core::mem::drop(cells.push(count)?);
+    let mut numeric = std::string::String::new();
+    numeric.push_i64(g.stats.numeric)?;
+    core::mem::drop(cells.push(numeric)?);
+    let no_num = g.stats.numeric == 0i64;
+    let mut sum = std::string::String::new();
+    let mut min = std::string::String::new();
+    let mut max = std::string::String::new();
+    if g.stats.ovf {
+        sum.push_str("ovf")?;
+        min.push_str("ovf")?;
+        max.push_str("ovf")?
+    } else if no_num {
+        sum.push_str("-")?;
+        min.push_str("-")?;
+        max.push_str("-")?
+    } else {
+        let s = agg::fmt_scaled(g.stats.sum)?;
+        sum.push_str(s.as_str())?;
+        let lo = agg::fmt_scaled(g.stats.min)?;
+        min.push_str(lo.as_str())?;
+        let hi = agg::fmt_scaled(g.stats.max)?;
+        max.push_str(hi.as_str())?
+    }
+    core::mem::drop(cells.push(sum)?);
+    core::mem::drop(cells.push(min)?);
+    core::mem::drop(cells.push(max)?);
+    let avg = agg::fmt_avg(&g.stats)?;
+    core::mem::drop(cells.push(avg)?);
+    Ok(cells)
+}
+
+// ---- summary ----
+// csvtool summary <path> [column...]  (列を指定しなければ全列)
+pub fn summary(start: usize) -> Result<(), csvtool::error::Error> {
+    let path = arg_at(start)?;
+    let tbl = load_table(path)?;
+    let cols = resolve_cols(&tbl, start)?;
+    let mut list = std::vec::Vec::new();
+    let cs = cols.as_slice();
+    let cn = cs.len();
+    for j in core::iter::range(0usize, cn) {
+        match cs.get(j) {
+            Some(col) => {
+                let mut name = "";
+                match tbl.header_name(*col) {
+                    Some(nm) => {
+                        name = nm
+                    },
+                    None => core::mem::drop(0u8),
+                }
+                let st = agg::column_stats(&tbl, *col)?;
+                let key = std::string::String::from_str(name)?;
+                core::mem::drop(list.push(agg::Group {
+                    key: key,
+                    stats: st,
+                })?)
+            },
+            None => core::mem::drop(0u8),
+        }
+    }
+    print_stats(&list, "COLUMN")?;
+    Ok(())
+}
+
+// テスト用: サンプル置き場をまっさらにする。
+fn test_reset_dir() -> Result<(), csvtool::error::Error> {
+    core::mem::drop(std::fs::remove_file(".csvtool-test-data/people.csv"));
+    std::fs::create_dir_all(TEST_DIR)?;
+    Ok(())
+}
+
+// テスト用: サンプルの CSV を書き出す。
+fn test_write_sample() -> Result<(), csvtool::error::Error> {
+    let text = "name,age,city\nalice,30,tokyo\nbob,25,osaka\ncarol,35,tokyo\n";
+    let s = std::string::String::from_str(text)?;
+    std::fs::write_atomic(".csvtool-test-data/people.csv", s.as_bytes())?;
+    Ok(())
+}
+
+// 表示テキストの i 番目 (無ければ空文字列)。
+pub fn text_at(cells: &std::vec::Vec<std::string::String>, i: usize) -> &str {
+    let cs = cells.as_slice();
+    let mut text = "";
+    match cs.get(i) {
+        Some(t) => {
+            text = t.as_str()
+        },
+        None => core::mem::drop(0u8),
+    }
+    text
+}
+
+#[test(crate::csvtool::cmd::read_text)]
+fn summary_pipeline() {
+        test_reset_dir()?;
+        test_write_sample()?;
+        let text = read_text(".csvtool-test-data/people.csv")?;
+        let delim = parse::sniff_delim(".csvtool-test-data/people.csv", text.as_str());
+        core::check::eq(delim, ',');
+        let t = parse::parse_text(text.as_str(), delim)?;
+        core::check::eq(t.height(), 3usize);
+        core::check::eq(t.width(), 3usize);
+        let age = match t.col_index("age") {
+            Some(c) => c,
+            None => core::panic::panic("column not found"),
+        };
+        let st = agg::column_stats(&t, age)?;
+        core::check::eq(st.rows, 3i64);
+        core::check::eq(st.numeric, 3i64);
+        core::check::eq(st.sum, 9000i64);
+        core::check::eq(st.min, 2500i64);
+        core::check::eq(st.max, 3500i64);
+        let avg = agg::fmt_avg(&st)?;
+        core::check::eq(avg.as_str(), "30");
+        let city = match t.col_index("city") {
+            Some(c) => c,
+            None => core::panic::panic("column not found"),
+        };
+        let groups = agg::groupby(&t, city, age)?;
+        core::check::eq(groups.len(), 2usize);
+        match groups.as_slice().get(0usize) {
+            Some(g) => {
+                core::check::eq(g.key.as_str(), "osaka");
+                core::check::eq(g.stats.sum, 2500i64)
+            },
+            None => core::mem::drop(0u8),
+        }
+}

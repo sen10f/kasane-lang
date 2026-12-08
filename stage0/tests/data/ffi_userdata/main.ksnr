@@ -1,0 +1,48 @@
+// N3 (設計_ネイティブUI.md): 捕まえたクロージャを C のコールバックに渡す。
+// C の `acc_ticks` / `acc_twice` は `void (*cb)(void *user, int x)` と `void *user` を受ける。
+// 捕まえたクロージャを `f` に渡すと、その環境が user データとして C に渡る (踏み台は処理系が用意)。
+// C が値を返すまでの間、捕まえた変数はクロージャと C に貸したまま (受け取ったあとに読む)。
+struct Acc {
+    total: i32,
+    count: i32,
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "LIB:acc_ticks"]
+    fn acc_ticks(f: fn_t!(fn(*mut (), i32) -> (), uses![], never), user: *mut (), lo: i32, hi: i32);
+}
+
+extern "C" {
+    #[uses()]
+    #[panics(never)]
+    #[link_name = "LIB:acc_twice"]
+    fn acc_twice(f: fn_t!(fn(*mut (), i32) -> (), uses![], never), user: *mut (), a: i32, b: i32);
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let mut acc = Acc {
+        total: 0i32,
+        count: 0i32,
+    };
+    let mut cb = |x: i32| -> () {
+        acc.total = acc.total.wrapping_add(x);
+        acc.count = acc.count.wrapping_add(1i32)
+    };
+    let (f, user) = unsafe { safety!("ffi", "trampoline for the closure");
+        core::ffi::trampoline(&mut cb)
+    };
+    unsafe { safety!("ffi", "accumulate through the C callback");
+        acc_ticks(f, user, 1i32, 10i32)
+    }
+    core::check::eq(acc.total, 55i32);
+    core::check::eq(acc.count, 10i32);
+    unsafe { safety!("ffi", "two more calls");
+        acc_twice(f, user, 5i32, 7i32)
+    }
+    core::check::eq(acc.total, 67i32);
+    core::check::eq(acc.count, 12i32);
+    core::mem::drop(std::io::print_line("userdata ok"));
+    Ok(())
+}

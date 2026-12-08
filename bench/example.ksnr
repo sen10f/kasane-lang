@@ -1,0 +1,67 @@
+#[derive(Debug, Clone)]
+pub struct Stats {
+    total: u32,
+    count: u32,
+}
+
+impl Stats {
+    pub fn add(&mut self, v: u32) {
+        self.total = self.total + v;
+        self.count = self.count + 1u32
+    }
+
+    pub fn mean(&self) -> Option<u32> {
+        if self.count == 0u32 {
+            None
+        } else {
+            Some(self.total / self.count)
+        }
+    }
+
+    pub fn new() -> Stats {
+        Stats {
+            total: 0u32,
+            count: 0u32,
+        }
+    }
+}
+
+fn first_big(xs: &[u32], limit: u32) -> Option<u32> {
+    let mut i = 0usize;
+    let mut found = None;
+    while i < xs.len() {
+        match xs.get(i) {
+            Some(v) => if *v > limit {
+                found = Some(*v);
+                break
+            },
+            None => break,
+        }
+        i = i + 1usize
+    }
+    found
+}
+
+fn sum_even(n: u32) -> u32 {
+    let mut total = 0u32;
+    for i in core::iter::range(0u32, n) {
+        if i % 2u32 == 0u32 {
+            total = total + i
+        }
+    }
+    total
+}
+
+#[test(crate::bench::Stats)]
+fn mean() {
+        let mut s = Stats::new();
+        core::check::eq(s.mean(), None);
+        s.add(4u32);
+        s.add(8u32);
+        core::check::eq(s.mean(), Some(6u32))
+}
+
+#[test(crate::bench::sum_even)]
+fn basic() {
+        core::check::eq(sum_even(7u32), 12u32)
+}
