@@ -739,6 +739,33 @@ fn closure_capturing_a_reference_cannot_be_stored_or_returned() {
 }
 
 #[test]
+fn closure_with_env_becoming_a_value_needs_pack() {
+    // 取り込みを持つ閉包を、型を消した関数値 (戻り値・総称の T・if/match の合流・ブロックの値) にするのは E4040。
+    // `alloc.closure.pack(f)?` を通す形と、取り込みのない閉包は通る。
+    let pair = "fn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n";
+    let cases = [
+        ("env_ret", "fn t.mk() -> fn() -> usize uses [] panics never uses [] panics never\n    let s = std.string.String.new()\n    fn() -> usize capture [move s] {\n        s.len()\n    }\nend t.mk\n".to_string()),
+        ("env_generic", format!("fn t.main() -> () uses [] panics never\n    let n = 3u32\n    let (g, h) = t.pair(fn() -> u32 capture [move n] {{\n        n\n    }})\n    core.mem.drop(g() == h())\nend t.main\n\n{}", pair)),
+        ("env_if", "fn t.main() -> () uses [] panics never\n    let n = 3u32\n    let c = if n > 1u32 {\n        fn() -> u32 capture [move n] {\n            n\n        }\n    } else {\n        fn() -> u32 capture [] {\n            0u32\n        }\n    }\n    core.mem.drop(c())\nend t.main\n".to_string()),
+        ("env_block", "fn t.main() -> () uses [] panics never\n    let c = {\n        let n = 3u32\n        fn() -> u32 capture [move n] {\n            n\n        }\n    }\n    core.mem.drop(c())\nend t.main\n".to_string()),
+    ];
+    for (name, src) in &cases {
+        let t = Tmp::new(name, src);
+        let out = text(&run(&["check", "--json"], &t.0).stdout);
+        assert!(codes(&out).iter().any(|c| c == "E4040"), "{}: {}", name, out);
+    }
+    let ok = "fn t.mk() -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never\n    let s = std.string.String.new()\n    alloc.closure.pack(fn() -> usize capture [move s] {\n        s.len()\n    })\nend t.mk\n\nfn t.nocap(k: bool) -> fn() -> u32 uses [] panics never uses [] panics never\n    if k {\n        fn() -> u32 capture [] {\n            1u32\n        }\n    } else {\n        fn() -> u32 capture [] {\n            2u32\n        }\n    }\nend t.nocap\n\nfn t.main() -> () uses [alloc] panics never\n    match t.mk() {\n        Ok(f) => core.mem.drop(f())\n        Err(_) => ()\n    }\n    core.mem.drop(t.nocap(true)())\nend t.main\n";
+    let t = Tmp::new("pack_ok", ok);
+    let out = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(!codes(&out).iter().any(|c| c == "E4040" || c == "E3060"), "{}", out);
+    // 参照を取り込む閉包は pack しても E3060
+    let r = "fn t.main() -> () uses [alloc] panics never\n    let n = 3u32\n    match alloc.closure.pack(fn() -> u32 capture [&n] {\n        *n\n    }) {\n        Ok(f) => core.mem.drop(f())\n        Err(_) => ()\n    }\nend t.main\n";
+    let t = Tmp::new("pack_ref", r);
+    let out = text(&run(&["check", "--json"], &t.0).stdout);
+    assert!(codes(&out).iter().any(|c| c == "E3060"), "{}", out);
+}
+
+#[test]
 fn nll_mem_replace_with_a_dead_holder_is_accepted() {
     // 旧は `&'static` 欄に局所 `a` の借用を入れる `t.H { r: &a }` を通していたが、これは穴 (`'static` 欄への局所の借用)。
     // s4 は E3030 で拒む (2026-11-20 の切り替え)。

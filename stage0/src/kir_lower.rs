@@ -2351,6 +2351,12 @@ impl<'a> Lw<'a> {
                 coll::bind_guard(self, &name, v);
                 coll::move_guard(self, &name, moved);
                 coll::after_let(self, &name, &f[3])?;
+                // ブロックの値のクロージャ (`let c = { .. fn() .. }`): 型表の型は閉包ごとの型なので、呼び出しの型を型を消した関数型で持つ。
+                if matches!(t, Ty::FnPtr(_)) || self.aggs.borrow().clo_of(t).is_some() {
+                    if let (Some(sl), Some(Src::Closure { args, ret, eff, .. })) = (self.lookup(&name), coll::table_ty(self, &f[3])) {
+                        self.coll.fnptr_tys.entry(sl).or_insert(Src::Closure { args, ret, cap: crate::types::Cap::Fn, id: None, eff });
+                    }
+                }
                 // `let mut g = t.f`: 代入されうる関数値は、静的な種類ではなくアドレスを持つ局所にする。
                 if matches!(f.get(1), Some(V::B(true))) && matches!(t, Ty::FnPtr(_)) && coll::is_fn_item(self, &f[3]) {
                     let ft = if matches!(ann, Src::Closure { .. }) { Some(ann.clone()) } else { coll::table_ty(self, &f[3]) };

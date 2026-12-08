@@ -3,7 +3,7 @@ type t.P derive [Clone, Copy]
     y: u32
 end t.P
 
-fn t.main() -> () uses [] panics never
+fn t.main() -> () uses [alloc] panics never
     let p = t.P {
         x: 1u32
         y: 2u32
@@ -12,16 +12,21 @@ fn t.main() -> () uses [] panics never
     let c = o.clone()
     let (a, b) = t.pair(&p)
     let n = 3u32
-    let f = fn() -> u32 capture [move n] {
+    let same = match alloc.closure.pack(fn() -> u32 capture [move n] {
         n
+    }) {
+        Ok(f) => {
+            let (g, h) = t.pair(f)
+            g() == h()
+        }
+        Err(_) => false
     }
-    let (g, h) = t.pair(f)
     let (q, r) = t.pair(p)
     let v = match c {
         Some(w) => w.x
         None => 0u32
     }
-    core.mem.drop(g() == h() && q.x == r.x && a.y == b.y && v == 1u32)
+    core.mem.drop(same && q.x == r.x && a.y == b.y && v == 1u32)
 end t.main
 
 fn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never

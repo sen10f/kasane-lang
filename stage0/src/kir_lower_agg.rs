@@ -1362,6 +1362,10 @@ impl<'a> Lw<'a> {
             self.bind(&n, bv, bt);
             let Some(src) = srcs.get(&n).cloned() else { continue };
             let Some(slot) = self.lookup(&n) else { continue };
+            // 関数値 (`fn(..)` 型) の束縛: 呼び出しの型を宣言の型から引けるようにする。
+            if matches!(src, crate::types::Ty::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
+                self.coll.fnptr_tys.insert(slot, src.clone());
+            }
             if let Some(k) = super::coll::kind_of(self, &src) {
                 self.coll.kinds.insert(slot, k);
                 if matches!(src, crate::types::Ty::Ref(..)) {
