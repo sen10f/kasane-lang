@@ -3078,7 +3078,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table() };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![] };
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -3148,11 +3148,25 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table() };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad) };
     module.decls = decls_of(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
+}
+
+/// 下ろせなかった関数の一覧を KIR の `unlowered` の形 (鍵の順・重複なし・理由は 1 行で空でない・鍵に空白なし) にする。
+fn unlowered_of(bad: &[(String, String)]) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = bad
+        .iter()
+        .map(|(k, w)| {
+            let w = w.split_whitespace().collect::<Vec<_>>().join(" ");
+            (k.split_whitespace().collect::<Vec<_>>().join("_"), if w.is_empty() { "-".to_string() } else { w })
+        })
+        .collect();
+    v.sort();
+    v.dedup_by(|b, a| a.0 == b.0);
+    v
 }
 
 /// 入口 `e` の戻り値が `Result<T, E>` なら、`E` の Debug 表示の関数を `ok` に足す。

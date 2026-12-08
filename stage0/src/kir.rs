@@ -1354,6 +1354,10 @@ pub struct Module {
     /// 範囲の照合 (R1〜R5) も同じ置き場を使う)。env.vars の前置き `{ prefix = "P" }` は `=P` (名前に `=` は書けない)。
     /// 文面では `scope <葉> <項目の JSON の配列>` の行。
     pub scope: Vec<(String, Vec<String>)>,
+    /// 下ろせなかった関数 (鍵, 理由。鍵の順・重複なし。理由は 1 行)。本体が無いので `funcs` には入らず、呼び元が下ろせた形では
+    /// 呼び先として残らない (呼び元も未下ろしになる)。VM はこの関数を退避で動かし、`--release` は E9040 で止める。
+    /// 検算器 (`kverify::lowered`) が文面だけから数え、根から届くものを報告する (G8・SOUND-9)。文面では `unlowered <鍵> <理由>` の行。
+    pub unlowered: Vec<(String, String)>,
 }
 
 /// 総称の pub の関数の宣言。`uses` は具体名と効果変数を整列して持ち (中断 `suspend` があれば `alloc` も。`intern_sig` と同じ)、
@@ -1513,6 +1517,7 @@ impl Module {
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
             scope: self.scope.clone(),
+            unlowered: self.unlowered.clone(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
                 .decls
@@ -1961,6 +1966,9 @@ pub fn print_module(m: &Module) -> String {
     }
     for (leaf, items) in &m.scope {
         s.push_str(&format!("scope {} {}\n", leaf, serde_json::to_string(items).unwrap_or_default()));
+    }
+    for (k, why) in &m.unlowered {
+        s.push_str(&format!("unlowered {} {}\n", k, why));
     }
     if !m.aggs.is_empty() {
         s.push('\n');
@@ -2649,6 +2657,17 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         scope.push((leaf.to_string(), serde_json::from_str(items).map_err(|_| perr(n, "scope の項目が文字列の JSON の配列でない"))?));
         it.next();
     }
+    // 下ろせなかった関数 (`unlowered <鍵> <理由>`。鍵の順で重複なし。理由は 1 行で空でない)。
+    let mut unlowered: Vec<(String, String)> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("unlowered ") else { break };
+        let (k, why) = r.split_once(' ').filter(|(k, w)| !k.is_empty() && !w.trim().is_empty()).ok_or_else(|| perr(n, "unlowered の行が unlowered <鍵> <理由> の形でない"))?;
+        if unlowered.last().is_some_and(|p| p.0.as_str() >= k) {
+            return Err(perr(n, format!("unlowered の鍵 {} が不正 (鍵の順・重複なし)", k)));
+        }
+        unlowered.push((k.to_string(), why.trim().to_string()));
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2824,7 +2843,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope })
+    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope, unlowered })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。

@@ -4,5 +4,6 @@
 pub mod callgraph;
 pub mod depth;
 pub mod dom;
+pub mod lowered;
 pub mod memstats;
 pub mod term;

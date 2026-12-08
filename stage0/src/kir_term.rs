@@ -44,8 +44,14 @@ pub fn stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
 /// 隠しの計測 `KSN_DEPTH_STATS=1` (G12 の (d)、設計_信頼の変換.md 2.12): 根 (入口・試験・spawn の本体 `ksn.thr.site.*`) ごとに
 /// `DEPTH	<ファイル>	<根>	<entry|test|spawn>	<D|unbounded:理由,…>` を stderr に出す (tests/depth_stats.py が数える)。
 /// 根は VM の `ksn run`・`ksn test` と同じ下ろし (入口・全試験を根にした遅延の下ろし) で見る。下ろせなかった根は `unbounded:unlowered`。合否は変えない。
+///
+/// 同じ根で、隠しの計測 `KSN_LOWERED_STATS=1` (G8 の下ろしきり、設計_信頼の変換.md 2.7) は検算器 `kverify::lowered` の結果を出す。
+/// 入力は下ろした KIR を文面に印字して読み戻したものだけ (SOUND-9)。根ごとに
+/// `LOWERED	<ファイル>	<根>	<entry|test|spawn>	<ok|理由,…>` (`ok` は根から届く全部が下りている。理由は `unlowered:<鍵>`・`missing:<鍵>`)、
+/// 食い違い (印を消した/偽った文面) は `LOWERED_MISMATCH	<詳細>`、未下ろしの関数は `LOWERED_FN	<鍵>	<理由>` を出す。合否は変えない。
 pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize], entry: Option<&str>) {
-    if std::env::var_os("KSN_DEPTH_STATS").is_none() {
+    let (depth_on, lowered_on) = (std::env::var_os("KSN_DEPTH_STATS").is_some(), std::env::var_os("KSN_LOWERED_STATS").is_some());
+    if !depth_on && !lowered_on {
         return;
     }
     let Some(p) = prog else { return };
@@ -66,6 +72,25 @@ pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]
             roots.push((lo.lines.get(&f.key).map_or("?".into(), |l| l.file.clone()), f.key.clone(), "spawn"));
         }
         let keys: Vec<&str> = roots.iter().map(|r| r.1.as_str()).collect();
+        if lowered_on {
+            match crate::kir::parse_module(&crate::kir::print_module(&lo.module)) {
+                Err(e) => eprintln!("LOWERED_ERR	{}", e.replace(['\t', '\n'], " ")),
+                Ok(m) => {
+                    for e in crate::kverify::lowered::mismatches(&m, &builtin) {
+                        eprintln!("LOWERED_MISMATCH	{}", e);
+                    }
+                    for (k, w) in &m.unlowered {
+                        eprintln!("LOWERED_FN	{}	{}", k, w);
+                    }
+                    for ((file, root, kind), r) in roots.iter().zip(crate::kverify::lowered::roots(&m, &keys, &builtin)) {
+                        eprintln!("LOWERED	{}	{}	{}	{}", file, root, kind, r.map_or_else(|w| w.join(","), |_| "ok".to_string()));
+                    }
+                }
+            }
+        }
+        if !depth_on {
+            continue;
+        }
         for ((file, root, kind), b) in roots.iter().zip(crate::kverify::depth::bounds(&lo.module, &keys, &builtin)) {
             let v = match b {
                 _ if lo.module.find(root).is_none() => "unbounded:unlowered".to_string(),
