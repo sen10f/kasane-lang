@@ -19,7 +19,7 @@ pub const PRIMS: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64",
     "bool", "char", "str",
 ];
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "fn", "type", "enum", "trait", "impl", "const", "static", "extern", "test", "end", "import", "let", "mut",
     "if", "else", "match", "loop", "while", "for", "in", "break", "continue", "return", "true", "false", "self",
     "Self", "pub", "uses", "panics", "unsafe", "move", "with",

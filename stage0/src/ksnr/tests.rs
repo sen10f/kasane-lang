@@ -207,3 +207,39 @@ fn multi_method_trait_impl_has_one_impl_line() {
     assert_eq!(r.matches("impl Tr for T").count(), 1, "{}", r);
     assert_eq!(r.matches("impls Tr").count(), 2, "{}", r);
 }
+
+fn has(src: &str, code: &str) {
+    let d = err(src);
+    assert!(d.iter().any(|x| x.code == code), "{:?}", d);
+}
+
+#[test]
+fn rejects_static_mut() {
+    has("static mut Z: u32 = 0;", "E0070");
+}
+
+#[test]
+fn rejects_restricted_pub() {
+    has("pub(crate) fn f() {}", "E0070");
+    has("pub(super) fn f() {}", "E0070");
+    has("pub(in crate::a) fn f() {}", "E0070");
+    has("pub(crate) struct S { x: u32 }", "E0070");
+}
+
+#[test]
+fn rejects_reserved_raw_and_non_ascii_names() {
+    has("fn f() { let end = 1; }", "E0070");
+    has("fn f(end: u32) {}", "E0070");
+    has("fn end() {}", "E0070");
+    has("struct stack { x: u32 }", "E0070");
+    has("fn f() { let r#struct = 1; }", "E0070");
+    has("fn f() { let \u{430} = 1; }", "E0070");
+}
+
+#[test]
+fn rejects_ksn_form() {
+    has("fn m.f() -> u32 uses [] panics never\n    1\nend m.f\n", "E0071");
+    has("import std.io\n", "E0071");
+    let d = err("fn f() {");
+    assert_eq!(d[0].code, "E0070");
+}
