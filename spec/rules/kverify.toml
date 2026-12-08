@@ -6,7 +6,7 @@
 id = "K1"
 name = "型・SSA (定義の有無・ブロック・命令の型)"
 code = "E9067"
-file = "stage0/src/kir.rs"
+file = "stage0/src/kverify/verify.rs"
 sym = "fn verify_func"
 
 [[rule]]
@@ -47,3 +47,10 @@ id = "K7"
 name = "呼び出しの強連結成分 (再帰の検出。K5・K6 が使う)"
 file = "stage0/src/kverify/callgraph.rs"
 sym = "pub fn cycles"
+
+[[rule]]
+id = "K8"
+name = "出どころ (origin) と鍵の頭の照合 (stdlib は同梱名か基本型名、user は同梱名にならない)"
+code = "E9067"
+file = "stage0/src/kverify/verify.rs"
+sym = "fn origin_key_mismatch"

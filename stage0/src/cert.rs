@@ -108,7 +108,7 @@ pub fn builtin(c: &str) -> bool {
 /// 証明書の文面を作る。`text` は検算した KIR の文面 (呼び出し側が印字して読み戻した `m` の元)。
 /// 検算器が拒む・下ろしきりでない・根の深さが出せない形は fail-closed で `Err` (理由の一覧)。
 pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
-    let mut bad: Vec<String> = crate::kir::verify_module(m).into_iter().map(|(f, e)| format!("verify {}: {}", f, e)).collect();
+    let mut bad: Vec<String> = crate::kverify::verify::verify_module(m).into_iter().map(|(f, e)| format!("verify {}: {}", f, e)).collect();
     bad.extend(lowered::mismatches(m, &builtin));
     let site: Vec<&str> = m.funcs.iter().filter(|f| f.key.starts_with("ksn.thr.site.")).map(|f| f.key.as_str()).collect();
     let roots: Vec<&str> = std::iter::once(c.entry.as_str()).chain(site.iter().copied()).collect();
@@ -153,9 +153,10 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let fact = |id: &str| -> Vec<String> {
         match id {
             "G1" => vec![
-                format!("KIR の型・SSA・支配の検査を通過 (関数 {})", m.funcs.len()),
+                format!("検算器 (kverify::verify) の型・SSA・支配の検査を通過 (関数 {})。借用の時間の安全・データ競合・メモリの型と範囲は前段 (検算なし)", m.funcs.len()),
                 format!("生のメモリ命令 (mem.load・mem.store) を含む関数: 利用者 {}・標準ライブラリ {}・ランタイム {} (型つきの Ptr での型と範囲の検算は段 5 まで未)", mem_funcs(Origin::User), mem_funcs(Origin::Stdlib), mem_funcs(Origin::Rt)),
                 format!("全権の印のパッケージ {} 本 (これらの中身は G1 の範囲外)", full.len()),
+                "出どころ (origin) と鍵の頭の照合を通過 (標準ライブラリの関数の KIR の hash の照合と user の帰属の照合は段 5 まで未)".to_string(),
             ],
             "G2" => vec![
                 format!("検証した葉の和 (検算器が命令から集計) = {}", qs(verified.iter())),

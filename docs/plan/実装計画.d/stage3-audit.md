@@ -10,13 +10,13 @@
 | 検算器の部品置き場・呼び出しの木と SCC (G12・G13 で共有) | 済 | `kverify/callgraph.rs` (S3-1)。kir_opt の recursive_keys・kir_llvm の depth_sccs を寄せた |
 | G12 の (d) 根ごとの深さの上界 D(r) か上界の無い理由 | 済 | `kverify/depth.rs` (S3-3) |
 | G13 の total の判定 (検算器) | 済 | `kverify/term.rs` (S3-4)。前段の判定との全コーパスの一致は CHANGELOG の S3-4 |
-| 検算器が下ろしと型推論を参照しない | 一部 | `kverify/` は `crate::kir` だけに依存 (S3-1)。verify_func 本体 (kir.rs) の切り出しは未 |
+| 検算器が下ろしと型推論を参照しない | 済 | `verify_func`・`verify_module` を `kverify/verify.rs` へ移した (w/kvsplit)。閉包 (kverify・kir・effects・kir_axioms・ptrwidth) の `crate::` が許可の 5 つだけであることを `kverify/mod.rs` の試験と check_all.py の 7b で固定 |
 | 静的な支配木の検査 | 済 | `kverify/dom.rs` (S3-7) |
 | 下ろしきりの検算 (G8) | 済 | `unlowered` の行 (S3-8) |
-| VEC_REFS を KIR の属性にする・kir_borrowck の Unknown を検算器で誤りにする | 未 | `kir.rs` に VEC_REFS の痕跡のみ。属性化の実装なし |
-| KIR の Func の origin を文面に書き、stdlib の hash・公理の表・信頼の表と照らす | 一部 | origin は文面にある (memstats が使う)。hash の照合・公理の表 (`spec/rules/axioms.toml` は「未整備」)・信頼の表は未 |
-| 検算器の行数の実測 (決定 39) | 一部 | `kverify/` は 1,032 行 (この日の実測。verify_func を含めた切り出しの後に 2.0.1 と比べ直す) |
-| lock と証明書の効果を検算器の受理した KIR から取る | 未 | |
+| VEC_REFS を KIR の属性にする・kir_borrowck の Unknown を検算器で誤りにする | 一部 | VEC_REFS は無い (段 1c で noalias などの属性を外し、`kir_llvm.rs` の `FnFacts` は nounwind だけ。KIR の外の表から属性を決める経路は消えた)。kir_borrowck の Unknown は型つきの木 (`Program`・ヘッダ) を引くので検算器の閉包に入れられず、所有の注記 (段 5 で測ってから) が要るため未 |
+| KIR の Func の origin を文面に書き、stdlib の hash・公理の表・信頼の表と照らす | 一部 | origin は文面にあり、検算器が鍵の頭と照合する (K8)。公理の表の行との照合 (`kir_axioms::check`) と生成の補助の表の照合は済。標準ライブラリの KIR の hash の照合 (標準ライブラリの証明書。単相化・集成体の番号が入力で変わるので関数ごとの hash を固定できるのは段 5)・`spec/rules/axioms.toml` (未整備)・信頼の表との照合 (user の帰属) は段 5 |
+| 検算器の行数の実測 (決定 39) | 済 (測定) | 切り出し後 (w/kvsplit)。kverify の試験を除く本体 約 1,770 行 (うち verify.rs 1,010。設計 2.0.1 の verify_func 約 1,030 行と同じ)、KIR の文面の書き 約 330・読み 約 910 (見積もり 約 830 の合計に対し 約 1,240)、引く表 effects 525・kir_axioms 173・ptrwidth 39。核の合計は約 3,750 行で、証拠 E1〜E4・型つきの Ptr を足す前の見積もりの下側に収まる (1 万行の上限まで余裕あり) |
+| lock と証明書の効果を検算器の受理した KIR から取る | 一部 | 証明書の G2 の「検証した葉の和」は受理した KIR の `Func.uses` から取る (cert.rs)。lock の `effects` キーは lock 版 4 の段 3 のキー (別の枝) の中、ヘッダと表の照合 (内部エラー) は設計 2.2 の 7 (b) の前段側の作業で、ヘッダと `Func.uses` が下ろしの中で同じ源から出るため今は照らす差が出ない。総称の pub の関数の宣言 (決定 41) も未 |
 | F6 ruleset と `spec/rules/` | 済 | `spec/rules/` 5 表 + `ruleset.toml`、`cert::check_ruleset`、E9068 |
 | F4 証明書の初版 (G1〜G14 の欄) | 済 | `cert.rs`、E9067、`stage0/tests/certificate.rs` |
 | fail-closed の条件 (`fmt(s)==s` の受理、依存の写し直し、const の打ち切り、`panics never` の示せない関数、G7 の件数) | 一部 | 検算器の拒否・退避は済。ほかは別の枝 (trust-overhaul.md の証明書の記録) |

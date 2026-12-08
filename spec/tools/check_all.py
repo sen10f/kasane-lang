@@ -137,11 +137,21 @@ rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
 
 # 7. KIR の検査に名前の前置きによる免除が無い (F3d。残すのは CONST_FN・STATIC_FN の定数だけ)
-src = open('../stage0/src/kir.rs', encoding='utf8').read()
-lo, hi = src.index('fn note_union('), src.index('/// 記憶域の命令を全部使う関数')
-names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src[lo:hi])
+src = open('../stage0/src/kverify/verify.rs', encoding='utf8').read()
+names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src.split('#[cfg(test)]')[0])
 names += [p for p in files('../stage0/src/**/*.rs') if 'exempt_uses' in open(p, encoding='utf8').read()]
 step('kir: the verifier exempts no callee or caller by a name prefix', not names, ', '.join(names))
+
+# 7b. 検算器の閉包 (kverify/*.rs と kir・effects・kir_axioms・ptrwidth) が下ろし・型推論・TAST を参照しない (段 3。同じ検査を kverify/mod.rs の試験も持つ)
+allowed = {'kir', 'kverify', 'effects', 'kir_axioms', 'ptrwidth'}
+bad = []
+for p in files('../stage0/src/kverify/*.rs') + [f'../stage0/src/{n}.rs' for n in ('kir', 'effects', 'kir_axioms', 'ptrwidth')]:
+    code = open(p, encoding='utf8').read().split('#[cfg(test)]')[0]
+    code = '\n'.join(l.split('//')[0] for l in code.split('\n'))
+    for m_ in re.finditer(r'crate::(?:\{([^}]*)\}|(\w+))', code):
+        heads = [h.strip().split('::')[0] for h in m_.group(1).split(',')] if m_.group(1) is not None else [m_.group(2)]
+        bad += [f'{os.path.basename(p)}: crate::{h}' for h in heads if h and h not in allowed]
+step('kverify: the verifier closure depends only on kir and its tables (no lowering, inference or TAST)', not bad, ', '.join(bad))
 
 # 8. 「仕様 n.m」の参照が spec/language.md の実在する節を指す (段 0 の D1)
 rc, out = run(['tools/spec_refs.py'])
