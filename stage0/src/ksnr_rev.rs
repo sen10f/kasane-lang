@@ -297,7 +297,7 @@ fn fix_types(ts: Vec<T>) -> Vec<T> {
                 first.sp = false;
                 first.nl = None;
                 out.push(first);
-                out.extend(ts[i + 1..j].iter().cloned());
+                out.extend(fix_types(ts[i + 1..j].to_vec()));
                 out.push(T::new(")", K::Op, false));
                 i = j;
                 continue;
@@ -364,6 +364,7 @@ struct FnItem {
     stack: Option<String>,
     depth: Option<String>,
     impls: Option<Vec<T>>,
+    link: Option<String>,
     public: bool,
     body: Vec<String>,
     lead: Vec<String>,
@@ -387,7 +388,7 @@ fn fqn_at(ts: &[T], mut i: usize) -> (String, usize) {
 /// `fn FQN[G](params) -> R <属性…>` の 1 行を分解する。
 fn parse_fn_head(head: &str) -> Result<FnItem, String> {
     let ts = lex(head);
-    if ts.len() < 4 || !ts[0].is("fn") {
+    if ts.len() < 4 || !(ts[0].is("fn") || ts[0].is("extern")) {
         return Err(format!("fn の頭が読めない: {}", head));
     }
     let fqn = ts[1].s.clone();
@@ -420,13 +421,14 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
             ")" | "]" if t.k == K::Op => d -= 1,
             "<" if t.k == K::Op => d += 1,
             ">" if t.k == K::Op => d -= 1,
-            "const" | "uses" | "stack" | "depth" | "impls" | "pub" if d == 0 && t.k == K::Id => break,
+            "const" if d == 0 && t.k == K::Id && i > 0 && ts[i - 1].is("*") => {}
+            "const" | "uses" | "stack" | "depth" | "impls" | "pub" | "link" if d == 0 && t.k == K::Id => break,
             _ => {}
         }
         i += 1;
     }
     let ret = ts[st..i].to_vec();
-    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, impls: None, public: false, body: vec![], lead: vec![] };
+    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, impls: None, link: None, public: false, body: vec![], lead: vec![] };
     while i < ts.len() {
         match ts[i].s.as_str() {
             "const" => {
@@ -444,6 +446,10 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
             }
             "panics" => {
                 f.panics = Some(ts.get(i + 1).map(|t| t.s.clone()).unwrap_or_default());
+                i += 2;
+            }
+            "link" => {
+                f.link = ts.get(i + 1).map(|t| t.s.clone());
                 i += 2;
             }
             "stack" => {
@@ -497,6 +503,7 @@ enum Item {
     Trait(TraitDef),
     ImplLine(Vec<T>),
     Fn(FnItem),
+    Extern(FnItem),
     Test(String, Vec<String>, Vec<String>),
 }
 
@@ -524,7 +531,12 @@ pub fn infer_module(src: &str) -> Option<String> {
             Some(b) => b.iter().zip(m.iter()).take_while(|(a, c)| a == c).map(|(a, _)| a.clone()).collect(),
         });
     }
-    best.filter(|m| !m.is_empty()).map(|m| m.join("."))
+    // 試験だけのファイル: 試験の名前 `M.対象.test_x` の先頭の要素をモジュールとみなす (`M` 以降は `#[test(crate::M::対象)]` になり、名前は変わらない)。
+    best.filter(|m| !m.is_empty()).map(|m| m.join(".")).or_else(|| {
+        let name = src.lines().find_map(|l| l.strip_prefix("test "))?;
+        let segs: Vec<&str> = name.trim().split('.').collect();
+        (segs.len() >= 2).then(|| segs[0].to_string())
+    })
 }
 
 fn parse_items(src: &str) -> Result<Vec<Item>, String> {
@@ -662,7 +674,10 @@ fn parse_items(src: &str) -> Result<Vec<Item>, String> {
                 i = e + 1;
             }
             "extern" => {
-                return Err("extern: .ksnr の extern ブロックは写しがまだ無い".into());
+                let mut f = parse_fn_head(l)?;
+                f.lead = std::mem::take(&mut lead);
+                items.push(Item::Extern(f));
+                i += 1;
             }
             other => return Err(format!("{}: 読めない項目の頭 `{}`", i + 1, other)),
         }
@@ -734,13 +749,11 @@ fn convert_is(mut ts: Vec<T>) -> Vec<T> {
             } else if p.k == K::Id && d == 0 && matches!(p.s.as_str(), "if" | "while" | "return" | "let" | "match" | "in" | "else") {
                 break;
             }
-            // 行頭の token: 次の行が `.` で始まらなければ左辺はここまで。
-            if ts[st - 1].nl.is_some() && d == 0 && !ts[st].is(".") {
-                if st - 1 < at && !ts[st].is(".") {
-                    break;
-                }
-            }
             st -= 1;
+            // 行頭の token を含めたら、次 (上) の行が `.` で始まる連鎖でなければ左辺はここまで。
+            if ts[st].nl.is_some() && d == 0 && !ts[st].is(".") {
+                break;
+            }
         }
         // 行頭の token から始まるときは st が行頭。ここでの nl の判定は上で済ませた。
         // パターンの終わり。
@@ -792,7 +805,7 @@ fn convert_with(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
     let mut out: Vec<T> = vec![];
     let mut i = 0;
     while i < ts.len() {
-        if ts[i].is("with") && ts[i].k == K::Id && out.last().map_or(true, |p| ts[i].nl.is_some() || p.is("{")) {
+        if ts[i].is("with") && ts[i].k == K::Id && out.last().map_or(true, |p| ts[i].nl.is_some() || p.is("{") || ((p.is("=") || p.is("=>")) && p.k == K::Op)) {
             let mut d = 0i32;
             let mut close = None;
             let mut j = i + 1;
@@ -812,9 +825,37 @@ fn convert_with(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
                 j += 1;
             }
             if let Some(c) = close {
-                let end = (c + 1..ts.len()).find(|&k| ts.get(k + 1).map_or(true, |n| n.nl.is_some()));
-                if let Some(e) = end.filter(|&e| ts[e].is("{") && ts[c + 1..e].iter().all(|t| !t.is("{"))) {
-                    let mut open = T::new("{", K::Op, false);
+                // 本体の `{`: `close` 式の中の if/match/else などが使う `{` を数えて飛ばした、深さ 0 の次の `{` (行末にあるもの)。
+                let end = {
+                    let (mut d, mut pend) = (0i32, 0i32);
+                    let mut found = None;
+                    for k in c + 1..ts.len() {
+                        let t = &ts[k];
+                        if t.k == K::Id && d == 0 && matches!(t.s.as_str(), "if" | "match" | "while" | "for" | "loop") {
+                            pend += 1;
+                        } else if t.k == K::Id && d == 0 && t.s == "else" && !ts.get(k + 1).is_some_and(|n| n.is("if")) {
+                            pend += 1;
+                        }
+                        if t.k == K::Op {
+                            match t.s.as_str() {
+                                "{" if d == 0 && pend == 0 => {
+                                    found = Some(k);
+                                    break;
+                                }
+                                "{" if d == 0 => {
+                                    pend -= 1;
+                                    d += 1;
+                                }
+                                "(" | "[" | "{" => d += 1,
+                                ")" | "]" | "}" => d -= 1,
+                                _ => {}
+                            }
+                        }
+                    }
+                    found
+                };
+                if let Some(e) = end.filter(|&e| ts.get(e + 1).map_or(true, |n| n.nl.is_some())) {
+                    let mut open = T::new("{", K::Op, ts[i].nl.is_none());
                     open.nl = ts[i].nl;
                     out.push(open);
                     let ind = ts[i].nl.unwrap_or(0) + 4;
@@ -827,7 +868,10 @@ fn convert_with(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
                     for (k, t) in ts[c + 1..e].iter().enumerate() {
                         let mut t = t.clone();
                         t.sp = k == 0 || t.sp;
-                        t.nl = None;
+                        // 複数行の初期化式 (構造体リテラルなど) は行の区切りを残す (`,` の補いに要る)。
+                        if k == 0 {
+                            t.nl = None;
+                        }
                         out.push(t);
                     }
                     out.push(mk(")", K::Op, false, None));
@@ -836,7 +880,10 @@ fn convert_with(ts: Vec<T>, notes: &mut Vec<&'static str>) -> Vec<T> {
                     for (k, t) in ts[i + 1..c].iter().enumerate() {
                         let mut t = t.clone();
                         t.sp = k == 0 || t.sp;
-                        t.nl = None;
+                        // 複数行の初期化式 (構造体リテラルなど) は行の区切りを残す (`,` の補いに要る)。
+                        if k == 0 {
+                            t.nl = None;
+                        }
                         out.push(t);
                     }
                     i = e + 1;
@@ -948,6 +995,8 @@ fn terminators(ts: Vec<T>) -> Vec<T> {
     }
     let mut stack = vec![Fr { kind: Frame::Block, base: 0, in_unit: false, let_unit: false, block_like: false, start: 0 }];
     let mut paren = 0i32;
+    // 見た `match`・`if` などの語と、その時の括弧の深さ。同じ深さで次に開く `{` の種類になる (語と `{` が別の行でも効く)。
+    let mut pending: Vec<(usize, i32, Frame)> = vec![];
     let n = lines.len();
     let mut adds: Vec<Option<&'static str>> = vec![None; n];
     for li in 0..n {
@@ -970,7 +1019,21 @@ fn terminators(ts: Vec<T>) -> Vec<T> {
                     "(" | "[" => paren += 1,
                     ")" | "]" => paren -= 1,
                     "{" => {
-                        let kind = t.force.unwrap_or_else(|| {
+                        // `if let P {` の `P {` が構造体パターンか (その行の `let` の後に `=` がまだ無く、直前が大文字始まりの名前)。
+                        let pat_brace = {
+                            let lt = line[..idx].iter().rposition(|x| x.k == K::Id && x.s == "let");
+                            lt.is_some_and(|l| line[l + 1..idx].iter().all(|x| !(x.k == K::Op && x.s == "=")))
+                                && idx > 0
+                                && line[idx - 1].k == K::Id
+                                && upper(line[idx - 1].s.rsplit("::").next().unwrap_or(&line[idx - 1].s))
+                                && pending.last().is_some_and(|(d, _, _)| *d == stack.len())
+                        };
+                        let pend = if pat_brace && t.force.is_none() { None } else { pending.iter().rposition(|(d, p, _)| *d == stack.len() && *p == paren).map(|pos| {
+                            let k = pending[pos].2;
+                            pending.truncate(pos);
+                            k
+                        }) };
+                        let kind = t.force.or(pend).or(if pat_brace { Some(Frame::Struct) } else { None }).unwrap_or_else(|| {
                             let before = &line[..idx];
                             // その行の `{` より前に if/while/for/match/else/loop があればその種類。
                             let kw = before.iter().rev().find(|x| x.k == K::Id && matches!(x.s.as_str(), "match" | "if" | "while" | "for" | "loop" | "else" | "unsafe"));
@@ -991,17 +1054,21 @@ fn terminators(ts: Vec<T>) -> Vec<T> {
                     _ => {}
                 }
             }
+            if t.k == K::Id && matches!(t.s.as_str(), "match" | "if" | "while" | "for" | "loop" | "else" | "unsafe") && !(idx > 0 && (line[idx - 1].is(".") || line[idx - 1].is("::"))) {
+                pending.push((stack.len(), paren, if t.s == "match" { Frame::Match } else { Frame::Block }));
+            }
             idx += 1;
         }
         // 行末で文が終わるか。
         let last = line.last().unwrap();
+        let depth = stack.len();
         let top = stack.last_mut().unwrap();
         let cont_tail = last.k == K::Op && matches!(last.s.as_str(), "=" | "&&" | "||" | "+" | "-" | "*" | "/" | "%" | "(" | "[" | "{" | "," | "=>" | "." | "|" | "&" | "^" | "->") && !(last.is(",") && top.kind != Frame::Block && paren == top.base);
         let opens = last.is("{") || last.is("(") || last.is("[");
         if top.in_unit && paren == top.base && !next_cont && !(opens || (cont_tail && !last.is(","))) {
             let tail = next_close;
             let ends_block = last.is("}");
-            let attr_line = line[0].is("#") && last.is("]");
+            let attr_line = lines[top.start][0].is("#") && last.is("]");
             adds[li] = match top.kind {
                 Frame::Block if attr_line => None,
                 Frame::Block => {
@@ -1018,6 +1085,7 @@ fn terminators(ts: Vec<T>) -> Vec<T> {
                 }
             };
             top.in_unit = false;
+            pending.retain(|(d, _, _)| *d != depth);
         }
         let _ = top.start;
     }
@@ -1280,6 +1348,23 @@ pub fn reverse(src: &str, module: &str, roots: &HashSet<String>) -> Result<(Stri
                     out.push(rv.fn_item(f, None, 0, 0)?);
                 }
             }
+            Item::Extern(f) => {
+                let (_, short) = rv.split_owner(&f.fqn)?;
+                let (head, _) = rv.fn_sig(f, None, &short)?;
+                let mut s = f.lead.join("\n") + if f.lead.is_empty() { "" } else { "\n" };
+                s.push_str("extern \"C\" {\n");
+                if let Some(u) = &f.uses {
+                    s.push_str(&format!("    #[uses({})]\n", u.iter().map(|x| x.replace('.', "::")).collect::<Vec<_>>().join(", ")));
+                }
+                if let Some(p) = &f.panics {
+                    s.push_str(&format!("    #[panics({})]\n", p));
+                }
+                if let Some(l) = &f.link {
+                    s.push_str(&format!("    #[link_name = {}]\n", l));
+                }
+                s.push_str(&format!("    {};\n}}", head));
+                out.push(s);
+            }
             Item::Test(name, body, lead) => {
                 let rest = name.strip_prefix(&format!("{}.", module)).ok_or(format!("test `{}` は今のモジュールの名前でない", name))?;
                 let segs: Vec<&str> = rest.split('.').collect();
@@ -1465,5 +1550,24 @@ mod tests {
     fn dyn_with_plus_and_effect_args() {
         let r = rev("fn t.f(h: &dyn core.hash.Hash + 'static, g: &H<[io.console], never>) -> () uses [] panics never\n    core.mem.drop(h)\nend t.f\n", "t");
         assert!(r.contains("h: &(dyn core::hash::Hash + 'static)") && r.contains("g: &H<uses![io::console], never>"), "{}", r);
+    }
+
+    #[test]
+    fn extern_lines_become_blocks() {
+        let r = rev("extern t.get(win: *mut u8) -> u64 uses [io.display] panics never link \"lib:sym\"\n", "t");
+        assert!(r.contains("extern \"C\" {\n    #[uses(io::display)]\n    #[panics(never)]\n    #[link_name = \"lib:sym\"]\n    fn get(win: *mut u8) -> u64;\n}"), "{}", r);
+    }
+
+    #[test]
+    fn match_scrutinee_over_lines_and_with_initializer() {
+        let r = rev("fn t.f() -> u32 uses [] panics never\n    match g(fn() -> u32 capture [] {\n        1u32\n    }) {\n        Ok(h) => h\n        Err(_) => 0u32\n    }\nend t.f\n", "t");
+        assert!(r.contains("Ok(h) => h,"), "{}", r);
+        let r = rev("fn t.f() -> u32 uses [] panics never\n    let h = with mut o = a() close core.mem.drop(o) {\n        b(&mut o)\n    }\n    h\nend t.f\n", "t");
+        assert!(r.contains("let h = {\n") && r.contains("#[with(close = core::mem::drop(o))]\n") && r.contains("let mut o = a();"), "{}", r);
+    }
+
+    #[test]
+    fn test_only_file_infers_module() {
+        assert_eq!(infer_module("test bench.fib.test_big\n    1\nend bench.fib.test_big\n").as_deref(), Some("bench"));
     }
 }
