@@ -166,7 +166,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
             "G4" => vec![
                 format!("利用者の関数 {} のうち panics never は {} (範囲は宣言した関数だけ)", user, user_never),
                 format!("panics may の利用者の関数に残る panic の点 (panic・index.check・abort・溢れで止まる算術の命令): {}", may_points),
-                "確かめた段: 構文。ただし panics never の関数の `+` / `-` は、支配する分岐の条件から溢れないことを検算器が確かめた分だけ通る (確かめられなければ受理しない。上の panic の点の数がそのまま「示せない点」)。添字・`*`・`/`・`%`・単項 `-` は構文で、示せない形は拒む".to_string(),
+                "確かめた段: 構文 (台帳の G4 の強さ。証明ではない)。参考: panics never の関数の `+` / `-` は検算器が確かめた分だけ通り、確かめられない形は受理しないので、panics never の関数に示せない点は残らない。上の panic の点の数は panics may の関数のもので、示せない点の数ではない。添字・`*`・`/`・`%`・単項 `-` は構文で、示せない形は拒む".to_string(),
             ],
             "G6" => vec![format!("利用者の関数 {} のうち uses が alloc だけ以下のもの {}", user, pure_user)],
             "G7" => vec![

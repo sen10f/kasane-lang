@@ -492,6 +492,8 @@ fn poisoned(body: &V, out: &mut HashSet<String>) {
         for k in kills_of(body) {
             out.insert(k);
         }
+        // 閉包が触る名前は KIR では環境 (メモリ) の場所になり、検算器が SSA の値で追えないので、読むだけでも事実を作らない。
+        free_names(body, out);
     }
     // 番地を取った (`&x`) 名前は KIR ではメモリの場所になり、読むたびに別の値になるので事実を作らない (検算器が SSA の値で確かめられない形)。
     if nname(body) == "Unary" && st(&nf(body)[0]).starts_with('&') {
@@ -504,12 +506,26 @@ fn poisoned(body: &V, out: &mut HashSet<String>) {
     }
 }
 
+/// 部分木に現れる 1 要素の名前 (局所の名前の候補)。
+fn free_names(e: &V, out: &mut HashSet<String>) {
+    if let Some(n) = path1(e) {
+        out.insert(n);
+    }
+    for c in children(e) {
+        free_names(c, out);
+    }
+}
+
 /// 関数 `d` の本体で証明できた `+` / `-` (と `wrapping_*`) の節点。
 pub fn prove(d: &Def) -> HashMap<u32, Site> {
     if !ENABLED {
         return HashMap::new();
     }
     let Some(body) = &d.body else { return HashMap::new() };
+    // 中断する関数は枠 (メモリ) に値を移す状態機械に直されるので、検算器が SSA の値で追えない。証明しない。
+    if d.uses.iter().any(|u| u == "suspend") {
+        return HashMap::new();
+    }
     let mut poison = HashSet::new();
     poisoned(body, &mut poison);
     let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never: crate::check::never_like(d.panics.as_deref()) };

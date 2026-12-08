@@ -69,7 +69,7 @@ fn std.path.last_byte(text: &str, wanted: u8) -> Option<usize> uses [] panics ne
     let bytes = text.as_bytes()
     let mut i = bytes.len()
     while i > 0usize {
-        i = i.wrapping_sub(1usize)
+        i = i - 1usize
         if bytes.get(i) == Some(&wanted) {
             return Some(i)
         }
@@ -104,9 +104,9 @@ fn std.path.trim_slashes(path: &str) -> &str uses [] panics never
         if keep < 2usize {
             break
         }
-        match path.split_at(keep.wrapping_sub(1usize)) {
+        match path.split_at(keep - 1usize) {
             Some((_, last)) => if last == "/" {
-                keep = keep.wrapping_sub(1usize)
+                keep = keep - 1usize
             } else {
                 break
             }

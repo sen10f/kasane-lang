@@ -28,7 +28,7 @@ fn core.str.rfind(self: &str, pattern: &str) -> Option<usize> uses [] panics nev
                 }
             }
             if eq {
-                k = k.wrapping_add(1usize)
+                k = k + 1usize
             } else {
                 same = false
                 k = m

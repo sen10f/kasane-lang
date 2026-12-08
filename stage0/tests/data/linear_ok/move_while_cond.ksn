@@ -9,7 +9,7 @@ fn t.continue_after_reassign() -> () uses [] panics never
         if i == 1u8 {
             t.consume(s)
             s = t.mk()
-            i = i.wrapping_add(1u8)
+            i = i + 1u8
             continue
         }
         i = i.wrapping_add(1u8)

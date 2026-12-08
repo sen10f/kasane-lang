@@ -2098,6 +2098,12 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 Some((n, m)) if n.parse::<usize>().is_ok() => (n.parse::<usize>().unwrap_or(1), m),
                 _ => (d.line, why.as_str()),
             };
+            // 前段が溢れないと示した `+` / `-` に検算器 (K12) が証拠を読めないのは、前段か下ろしの不具合 (退避せずに止める)。
+            if msg.contains(crate::kverify::arith::K12_MARK) {
+                let text = format!("{} (処理系の不具合: 前段が溢れないと示した `+` / `-` の証拠を検算器が確かめられない。報告してください)", msg);
+                rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
+                continue;
+            }
             let row = crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower);
             let (code, text) = match row {
                 Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),

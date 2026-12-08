@@ -105,6 +105,10 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if i.ty.is_ptr() && *v != 0 {
                             return Err("ポインタの定数は null (0) だけ".into());
                         }
+                        // 整数の定数は型の範囲内 (u128 はビットパターンなので見ない)。範囲外の値を前提に溢れの証拠を読まない。
+                        if i.ty.is_int() && i.ty != Ty::U128 && !i.ty.in_range(*v) {
+                            return Err(format!("整数の定数 {} が型 {} の範囲にない", v, i.ty.name()));
+                        }
                     }
                     Op::Some(a) => {
                         let Ty::Opt(p) = i.ty else { return Err("some の結果は Option のはず".into()) };
@@ -992,7 +996,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     out.extend(dv);
     // `panics never` の関数の trap 付きの `+` / `-` は、支配する分岐の条件から溢れないことが読み取れること (証明の段 A-1)。
     for f in m.funcs.iter().filter(|f| !f.may_panic) {
-        out.extend(crate::kverify::arith::unproven(f).into_iter().map(|e| (f.key.clone(), format!("panics never の関数の trap 付きの算術: {}", e))));
+        out.extend(crate::kverify::arith::unproven(f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
     }
     out
 }

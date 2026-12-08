@@ -258,7 +258,7 @@ pub fn clif_program(last_check: &str) -> String {
         "    if n < 2u32 {",
         "        return n",
         "    }",
-        "    t.fib(n.wrapping_sub(1u32)).wrapping_add(t.fib(n.wrapping_sub(2u32)))",
+        "    t.fib(n - 1u32).wrapping_add(t.fib(n - 2u32))",
         "end t.fib",
         "",
         "fn t.sign(x: i32) -> i32 uses [] panics never",

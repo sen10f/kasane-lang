@@ -15,6 +15,9 @@ use std::collections::HashMap;
 use super::dom::{succs, Dom};
 use crate::kir::{Aop, BoolOp, Cc, Func, Mode, Op, Term, Ty, VId};
 
+/// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
+pub const K12_MARK: &str = "panics never の関数の trap 付きの算術:";
+
 #[derive(Clone, Copy, PartialEq)]
 struct Fact {
     cc: Cc,
@@ -58,6 +61,8 @@ struct Cx<'a> {
     dom: Dom,
     defs: HashMap<VId, &'a Op>,
     consts: HashMap<VId, i128>,
+    /// 値 → 定義のあるブロック。
+    defblk: HashMap<VId, usize>,
     /// ブロック引数の値 → (ブロック, 引数の位置)。
     params: HashMap<VId, (usize, usize)>,
     /// ブロックごとの、到達できる前任からの入る辺 (前任, 渡す引数)。
@@ -77,13 +82,21 @@ impl<'a> Cx<'a> {
         for i in f.blocks.iter().flat_map(|b| &b.insts) {
             defs.insert(i.dst, &i.op);
             if let Op::Const(v) = &i.op {
-                consts.insert(i.dst, *v);
+                // 範囲外の整数の定数は (verify が拒むが) 事実にも使わない。
+                if !i.ty.is_int() || i.ty.in_range(*v) {
+                    consts.insert(i.dst, *v);
+                }
             }
         }
         let mut params = HashMap::new();
+        let mut defblk = HashMap::new();
         for (bi, b) in f.blocks.iter().enumerate() {
             for (k, (v, _)) in b.params.iter().enumerate() {
                 params.insert(*v, (bi, k));
+                defblk.insert(*v, bi);
+            }
+            for i in &b.insts {
+                defblk.insert(i.dst, bi);
             }
         }
         let mut incoming: Vec<Vec<(usize, &[VId])>> = vec![vec![]; n];
@@ -106,7 +119,7 @@ impl<'a> Cx<'a> {
                 npred[t] += 1;
             }
         }
-        Cx { f, dom, defs, consts, params, incoming, npred, memo: vec![None; n], busy: vec![false; n] }
+        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n] }
     }
 
     /// 値 `c` が `truth` のときに成り立つ事実 (`cmp`・`not`・`and`・`or`・bool のブロック引数を辿る。深さの上限つき)。
@@ -132,9 +145,9 @@ impl<'a> Cx<'a> {
                     }
                     let mut fs = self.val_facts(v, truth, depth + 1);
                     fs.extend(self.facts_at(p));
-                    // 辺で `jb` の引数が付け替わるので、辺の時点の `jb` の引数についての事実は `jb` の中では別の値の話になる。
-                    let own: Vec<VId> = self.f.blocks[jb].params.iter().map(|(v, _)| *v).collect();
-                    fs.retain(|x| !own.contains(&x.a) && !own.contains(&x.b));
+                    // 辺の時点の値は、辺の後 (`jb` の引数の付け替え・`jb` の中・`jb` に支配される閉路の本体) で作り直されうる。
+                    // 事実に現れる値は定数か、定義が `jb` を真に支配するものだけを残す (そうでない値は、jb に着いた時点の値と同じとは限らない)。
+                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.defblk.get(v).is_some_and(|&db| db != jb && self.dom.dominates(db, jb))));
                     acc = Some(match acc {
                         None => fs,
                         Some(prev) => prev.into_iter().filter(|x| fs.contains(x)).collect(),
@@ -294,6 +307,24 @@ mod tests {
     fn facts_about_a_loop_header_param_do_not_survive_the_back_edge() {
         let body = "    %2: bool = const.bool false\n    %10: u8 = const.u8 0\n    br b1(%10, %2)\n  b1(%4: u8, %5: bool):\n    br_if %5, b2(), b3()\n  b2():\n    %6: u8 = const.u8 1\n    %7: u8 = add.u8.trap %4, %6\n    ret %7\n  b3():\n    %8: bool = icmp.lt.u8 %4, %1\n    %9: u8 = const.u8 255\n    br b1(%9, %8)\n";
         assert_eq!(errs(&module(ARGS, body)).len(), 1);
+    }
+
+    /// 戻り辺で運ばれる事実のうち、合流先の中で定義された値 (`%6`) の事実は、次の周では別の値の話なので使わない (反証レビューの反例)。
+    #[test]
+    fn facts_about_values_defined_inside_the_loop_do_not_survive_the_back_edge() {
+        let body = "    %2: bool = const.bool false\n    %3: u8 = const.u8 0\n    br b1(%3, %2)\n  b1(%4: u8, %5: bool):\n    %6: u8 = add.u8.wrap %4, %3\n    br_if %5, b2(), b3()\n  b2():\n    %7: u8 = const.u8 1\n    %8: u8 = add.u8.trap %6, %7\n    ret %8\n  b3():\n    %9: bool = icmp.lt.u8 %6, %1\n    %10: u8 = const.u8 255\n    br b1(%10, %9)\n";
+        assert_eq!(errs(&module(ARGS, body)).len(), 1);
+    }
+
+    /// 範囲外の整数の定数は事実にも使わない (verify も拒む)。
+    #[test]
+    fn out_of_range_constants_prove_nothing() {
+        let body = "    %2: u8 = const.u8 300\n    %3: u8 = const.u8 1\n    %4: u8 = add.u8.trap %2, %3\n    ret %4\n";
+        assert_eq!(errs(&module(ARGS, body)).len(), 1);
+        let m = module(ARGS, body);
+        assert!(crate::kir::verify_module(&m).iter().any(|(_, e)| e.contains("範囲にない")), "{:?}", crate::kir::verify_module(&m));
+        let neg = "    %2: u8 = const.u8 -5\n    ret %2\n";
+        assert!(crate::kir::verify_module(&module(ARGS, neg)).iter().any(|(_, e)| e.contains("範囲にない")));
     }
 
     /// `x - 3` は `x >= 3` の真の枝だけ。別の値 (`%1`) の条件は証拠にならず、2 本の辺が入るブロックの事実は使わない。

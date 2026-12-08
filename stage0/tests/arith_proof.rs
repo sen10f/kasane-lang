@@ -95,3 +95,52 @@ end t.pred.test_both
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
     assert!(t.0.join("kasane.cert").exists());
 }
+
+/// 検算器 (K12) が SSA の値で追えない形 (閉包が触る名前) では前段が事実を作らない: E4037 も内部エラー (E9072) も出ず、`wrapping_*` のまま通る。
+#[test]
+fn names_touched_by_a_closure_make_no_facts() {
+    let src = "fn t.cap(i: u8, n: u8) -> u8 uses [] panics never
+    let g = fn(x: u8) -> u8 capture [move i] {
+        x.wrapping_add(i)
+    }
+    if i < n {
+        core.mem.drop(g(1u8))
+        i.wrapping_add(1u8)
+    } else {
+        0u8
+    }
+end t.cap
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    core.mem.drop(t.cap(1u8, 2u8))
+    Ok(())
+end t.main
+";
+    let t = Tmp::new_strict("arith_closure", src);
+    let o = run(&["check"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(!all.contains("E4037") && !all.contains("E9072"), "{}", all);
+}
+
+/// 同じく、中断する関数 (`uses [suspend]`) は枠に値を移すので証明しない。
+#[test]
+fn suspending_functions_make_no_facts() {
+    let src = "fn t.s(i: u8, n: u8) -> u8 uses [suspend] panics never
+    std.task.yield_now()
+    if i < n {
+        i.wrapping_add(1u8)
+    } else {
+        0u8
+    }
+end t.s
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+";
+    let t = Tmp::new_strict("arith_suspend", src);
+    let o = run(&["check"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(!all.contains("E4037") && !all.contains("E9072"), "{}", all);
+}
