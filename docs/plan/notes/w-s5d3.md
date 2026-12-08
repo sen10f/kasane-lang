@@ -36,18 +36,35 @@ VM が木走査へ退避する形を、下ろしを直して減らした (正規
 
 `--tier fast` (174 バイナリ) は native_lowering_warn (上の差し替えで解決)、net_more の `net_scope_with_only_cidrs_refuses_names` (サンドボックスで udp bind が os error。VM とネイティブの差ではなく環境)、ui_parity (ui_layout の lock の hash 不一致 E9022。ui/ はこの枝で未変更で、起点から出ている) 以外が通った。`interp_parity` (test-hooks)・`vm_fallback`・`vm_close_reasons`・`vm_lower_*`・`user_drop` は通った。`cargo check --no-default-features --bins` も通った。`run_tests.py` の全体は回していない (枝の区切りの 1 回に回す)。
 
+## 続き (利用者の決定を受けて同じ枝に積んだ分)
+
+- 決定 (1) 参照を要素に持つ配列は検査器で拒む: `refs_check.rs` に、書かれた型 `[&T; N]` / `&mut [&T]` (直前が `:`・`->`・`&`・`mut` の `[`) と、推論で決まる `[&mut x]` / `[&x]` (`inferred_container_ref` の `Ty::Array`) を E3060 で拒む規則を足した。`&str` / `&[T]` の要素は fat の値なので除く (既存の `[&str; N]` の試験が通る)。該当の check_ok 4 件 (`ok_mem_replace_index_ends_borrow`・`ok_mem_replace_other_elem_ends_borrow`・`ok_mem_swap_index_ends_borrow`・`flow_region3_named_lifetime_store_ok`) は参照の配列を整数の配列と添字に書き換えた。拒む例は `check_borrow.rs` の `array_and_slice_elements_cannot_be_references`。参照の配列を前提にしていた `check_borrow.rs` の `[&x, &x]` は `[x, x]` に、`tast_borrows.rs` の `borrow_rule_conservative_on_alias_into_array_elem` (別名越しの慎重な拒否。前提が消えた) は削除した。apps・ui・selfhost・examples・perf の check と文書中の例 (doc_examples.py) に E3060 の新しい誤検出は無い。
+- 決定 (3) `t.fill[const M]` は木走査の削除と同時に外す: 触らない (floor の理由に残す)。
+- 参照型の定数・static: `static X: &u32 = &10u32` (`kir_lower_static.rs`: 場所に指す先の値を置き、読みは場所の番地を参照にする。参照は大域の領域に置けないため) と、定数のスライスの `A.len()` (`kir_lower_strord.rs`: 並べた個数に畳む。要素がリテラルのときだけ)。`const Y: &i32 = &(3i32 + 4i32)` は前段の整数リテラルの算術で下りる。試験は `vm_lower_s5d3.rs` の `ref_consts_and_statics` (木走査・VM・ネイティブ)。`static_literal_ref_promotion.ksn` の退避は消えた。
+
+退避の件数 (最新): skip 2 (`t.fill` の const パラメータ、`t.pair(f)`)。理由は 2 種。floor は skip 2 / 理由 2 種。
+
+## M3 の本体 (捕獲つきクロージャの値を総称の `T` に渡す・返す) を見送った理由
+
+規模が大きいので区切って止めた。いまの KIR の閉包は、`Src::Closure` を `Ty::Unit` の印にし、取り込みの値 (`Kind::Closure { caps }` の VId) と閉包の鍵 (`closure_key`) を **下ろしの中の記号** として持つだけで、実行時の値を持たない (`kir_lower_coll.rs` の `generic_call_with` と `call_closure`)。`t.pair(f)` は閉包を `(x, x)` のタプルに詰めて関数から返すので、記号が関数の境界・タプルの欄・分解をまたぐ。必要な設計は次のとおり。
+
+1. 閉包の型を、取り込みの型を欄に持つ集成体 (環境) + 閉包の鍵 (型表の `AggDef` に付ける) として `Ty::Agg` に写す。呼び出し `g()` は、型から鍵を引いて `closure_key` の関数を環境の欄を先頭の引数にして直接呼ぶ (閉包の本体は既に取り込みを先頭の引数に取っている)。
+2. 単相化の鍵は `show()` に閉包の鍵を含める (`mono_instance`)。同じ総称関数でも閉包ごとに別のインスタンス。
+3. 値の複製 (`Copy` の `(x, x)`) は環境の欄の複製。取り込みが所有物 (手書きの `Drop`・ガード・`FnOnce` の `once_flags`・`cap_holds`) のときの破棄の位置は D2 の規則を環境の型の破棄へ移す。
+4. VM・LLVM には新しい命令は要らない (集成体と直接呼びだけ)。`kir_verify` が環境の欄の参照 (`capture [&n]`) を許すかの確認が要る (「参照は集成体のフィールドに来ない」と衝突するので、参照を取り込む閉包は環境の欄を ptr にするか、取り込みの `&` を禁じるかの決定が要る)。
+5. 触る所: `kir_lower_coll.rs` (`closure_lit`・`capture_values`・`generic_call_with`・`call_closure`・`Kind::Closure` の全使用)、`kir_lower_agg.rs` (型の写し)、`kir_lower_mono.rs`、`kir_lower_own.rs` (破棄)、`kir_lower_thread.rs`・`kir_lower_task.rs` (spawn の閉包の取り込み)、`vm/` の確認。既存の試験 (`vm_lower_closures`・`closure` 系・`user_drop/closures.ksn`) を全部通す必要があり、1 枝に収まらない。決定 (4) の「参照を取り込む閉包」が先に決まれば着手できる。
+
 ## 残り (この枝ではやっていない)
 
-- 配列の要素が参照 (4 件): KIR は「参照は集成体のフィールドに来ない」と決めている (`kir.rs` の `size_of` の注)。参照を領域に置く設計の決定が要る (アドレスを持つ `ptr` として置く案と、検査器側で拒む案)。決めてほしい。
-- `t.fill[const M]`: `kir_lower_mono.rs` の shortcut どおり、木走査が `[x; M]` の M を解決できず、VM だけ通すと食い違うので止めている。木走査の削除 (後の段) と同時に外すのが安い。
-- `t.pair(f)` (閉包の値を総称の型引数 `T` に値で渡す・タプルに詰めて返す): M3 の本体 (KIR に閉包値 = 環境 + 関数ポインタを足す)。調整役が挙げた「総称関数に閉包の型を実引数で渡す」は、`self` が参照の形と捕獲なしの形は直したが、捕獲つきの閉包の値を `T` に束縛して複製・返す形は残る。
-- `static X: &u32 = &10u32` / `const Y: &i32 = &(..)` の参照型の定数を `*t.X` で読む形、`t.A.len()` (定数のスライス): `const_val` が `&[T]`・参照の定数を持てない。`static_literal_ref_promotion.ksn` がこれで残る。
-- M4 (spawn の署名・`KSN_TEST_SPAWN_FAIL`・`SpawnError` の除去、`block_on_threads`、tls、`mem.load` の型)、M5 (extern の値渡し・アドレス)、M6 (バンドルの廃止)、大きな値のスロット上限 (表 14): 今回は手を付けていない。参照解のヘッダの書き換えを伴う M4 は枝を分ける。
+- `t.fill[const M]`: 木走査の削除と同時 (決定済み)。
+- `t.pair(f)`: 上の設計 (M3 の本体)。決めてほしいのは、参照を取り込む閉包 (`capture [&n]`) を環境の欄に置くか。
+- D3 の fix の行 147・149 と書き換え規則: B4 でコンビネータを全部禁止する決定なので B4 の枝で消す (この枝では触っていない)。
+- M4 (spawn の署名・`KSN_TEST_SPAWN_FAIL`・`SpawnError` の除去、`block_on_threads`、tls、`mem.load` の型)、M5 (extern の値渡し・アドレス)、M6 (バンドルの廃止)、大きな値のスロット上限 (表 14): 手を付けていない。参照解のヘッダの書き換えを伴う M4 は枝を分ける。
 - 木走査の削除: 手を付けていない。
 
 ## 各文書に書く文面 (取り込み側が写す)
 
-- `docs/design/設計_VM一本化.md` 表 13 (クロージャ): 「引数の種類の結び付け、`self` が参照の総称関数を経路で呼ぶ形、所有物を持つ Option の map / unwrap_or を下ろした (段 5 D3)。残りは捕獲つきの閉包を総称の型引数へ値で渡す形 (`t.pair(f)`)」。表 4: 退避の理由は 4 種・7 件 (`engine_compare.py`)。
-- `docs/known-limitations.md`: 変更なし (退避はアルファの既知の制限の「VM が木走査へ退避する形」の件数だけ 7 件に更新)。
+- `docs/design/設計_VM一本化.md` 表 13 (クロージャ): 「引数の種類の結び付け、`self` が参照の総称関数を経路で呼ぶ形、所有物を持つ Option の map / unwrap_or を下ろした (段 5 D3)。残りは捕獲つきの閉包を総称の型引数へ値で渡す形 (`t.pair(f)`)」。表 4: 退避の理由は 2 種・2 件 (`engine_compare.py`)。参照を要素に持つ配列は検査器で拒む (E3060)。参照型の定数・static は場所に指す先の値を置いて下ろす。
+- `docs/known-limitations.md`: 変更なし (退避はアルファの既知の制限の「VM が木走査へ退避する形」の件数だけ 2 件に更新。`docs/borrow_rules.md` の K4 (E3060) に「配列・スライスの要素にも参照は置けない (`&str` / `&[T]` を除く)」を足す)。
 - `CHANGELOG.md` (段 5 D3): 上の「何をなぜ」の 1〜5 を 1 項目にまとめる。
 - `docs/engine-matrix.md`: 生成表は変わらない (適合試験は触っていない)。
