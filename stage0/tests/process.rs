@@ -550,6 +550,8 @@ fn spawn_scope_matches_absolute_paths_and_ignores_a_shadowing_path() {
     assert!(trust.contains("spawn = [\"/usr/bin/echo\", \"/bin/sh\"]"), ".ksn-trust に解決した絶対パスが無い: {trust}");
     let n = Command::new(&native).env("PATH", path).current_dir(&t.0).output().unwrap();
     assert_eq!((n.status.code(), text(&n.stdout)), (Some(0), want.to_string()), "ネイティブの出力: {}", text(&n.stderr));
+    // 範囲の外で拒まれたら、子に要る道を `[scope]` に足させる案内が標準エラーに出る (G14、決定 49)。
+    assert!(text(&n.stderr).contains("ksn: process.spawn of /usr/bin/cat was refused (EACCES)") && text(&n.stderr).contains("[scope]"), "{}", text(&n.stderr));
     // 実行の時の PATH の先頭に同名の別の道具を置いても、ビルドの時に解決した絶対パスと違うので通らない。
     let fake = t.0.join("fake");
     fs::create_dir_all(&fake).unwrap();

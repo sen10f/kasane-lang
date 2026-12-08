@@ -480,6 +480,7 @@
 - 子に要る道が範囲に無いときの EACCES の診断の文面 (`[scope]` に足させる案内。決定 49) を足す。
 - guarantees.toml の G2 (範囲の強制の有無を実行系ごとに)・G14 (status と strength を「fail-stop (Linux のネイティブ)」に。env.args・env.vars は OS の拒否ではなく「実行時の消去」と分けて書く (信頼の変換 :327))。docs の engine-matrix・known-limitations (日英。Windows・macOS・VM・wasm は範囲の外) を合わせる。
 - 当たりうる止まる条件: Q24。
+- 実施の記録 (2026-12-08): 済 (枝 w/r8。R0b を含む。CHANGELOG の段 2 の直後を参照)。強制ありとなしの食い違いは 0 (apps・examples・selfhost/driver 27 パッケージ、E1 の OS の課題 6 本の参照解。g14-measure.md)。e1-2b の 1 回目の答案が無いので参照解だけで比べ、E1 の範囲の誤り・書き忘れの件数は LLM を呼ぶので未測定。Q24 には当たらなかった。
 
 **段 2 の直後の終わりの条件の照合 (改修計画 :491)**
 
