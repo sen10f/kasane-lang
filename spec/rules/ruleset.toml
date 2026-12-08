@@ -1,0 +1,7 @@
+# 規則の集合の索引 (信頼の変換 3.4)。証明書の `ruleset` は、ここの edition・rules_version と、葉の表の版 (effects.toml の version)、
+# この索引と tables の 5 つの表の正規の文面 (6 ファイルを名前順に並べた hash) から作る。
+# 規則の意味を変えたら rules_version を上げる。1 字でも変えれば hash が変わるので、上げ忘れても別の集合として区別される。
+# spec/tools/check_all.py が、ここと実装 (explain.rs の符号・kverify の検査・葉の表) の過不足を照らす。
+edition = 1
+rules_version = 1
+tables = ["axioms.toml", "canon.toml", "effects.toml", "kverify.toml", "proof.toml"]

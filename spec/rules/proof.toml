@@ -1,0 +1,90 @@
+# 証明の規則: `panics never` の判定の規則 (P) と、検算器の停止 (total) の判定の規則 (T)。信頼の変換 3.4。
+# 規則ごとに、実装の file に sym があること・code が explain.rs にあることを check_all.py が照らす。
+# 算術の証明 (P1〜P3) は arith_proof.rs の `ENABLED` が false の間は切れている (公開アルファ)。規則が実装にあることと、使われることは別。
+
+[[rule]]
+id = "P1"
+name = "i + 1: 直前に支配する条件 i < n のとき"
+code = "E4004"
+file = "stage0/src/arith_proof.rs"
+sym = "pub fn prove"
+
+[[rule]]
+id = "P2"
+name = "x - k: x >= k などの条件のあと (符号なしは x != 0 のあとも)"
+code = "E4004"
+file = "stage0/src/arith_proof.rs"
+sym = "pub fn prove"
+
+[[rule]]
+id = "P3"
+name = "v.len() - 1: !v.is_empty() や v.len() > 0 のあと"
+code = "E4004"
+file = "stage0/src/arith_proof.rs"
+sym = "pub fn prove"
+
+[[rule]]
+id = "P4"
+name = "panics never から添字を使えない (.get を使う)"
+code = "E4003"
+file = "stage0/src/check.rs"
+sym = "E4003"
+
+[[rule]]
+id = "P5"
+name = "panics never から panics may の関数を呼べない"
+code = "E4002"
+file = "stage0/src/tast_rules/effects_inst.rs"
+sym = "E4002"
+
+[[rule]]
+id = "P6"
+name = "宣言した uses・panics が本体の効果と完全に一致する"
+code = "E4025"
+file = "stage0/src/tast_rules/effects_exact.rs"
+sym = "E4025"
+
+[[rule]]
+id = "P7"
+name = "再帰する panics never の関数には stack が要る"
+code = "E4010"
+file = "stage0/src/check.rs"
+sym = "E4010"
+
+[[rule]]
+id = "P8"
+name = "stack は再帰する panics never の関数にだけ付く"
+code = "E4011"
+file = "stage0/src/check.rs"
+sym = "E4011"
+
+[[rule]]
+id = "P9"
+name = "宣言した stack が見積もりより小さくない"
+code = "E4012"
+file = "stage0/src/check.rs"
+sym = "E4012"
+
+[[rule]]
+id = "T1"
+name = "停止: 再帰は may_diverge"
+file = "stage0/src/kverify/term.rs"
+sym = "\"recursion\""
+
+[[rule]]
+id = "T2"
+name = "停止: 数え上げでないループは may_diverge、数え上げは loop-iter"
+file = "stage0/src/kverify/term.rs"
+sym = "\"loop-iter:{}\""
+
+[[rule]]
+id = "T3"
+name = "停止: 間接呼び出し・dyn は may_diverge"
+file = "stage0/src/kverify/term.rs"
+sym = "\"indirect\""
+
+[[rule]]
+id = "T4"
+name = "停止: extern・待つ操作・suspend・本体のない呼び先は may_diverge"
+file = "stage0/src/kverify/term.rs"
+sym = "\"missing:{}\""

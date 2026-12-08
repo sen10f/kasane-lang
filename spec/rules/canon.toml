@@ -1,0 +1,54 @@
+# 正規形の表: `.ksn` の書き方を 1 通りにする規則 (fmt・言い換え・fix)。診断の符号 E00xx が正規形の規則に当たる。
+# check_all.py が、codes と excluded を合わせたものが explain.rs の E00xx 全部と過不足なく一致すること、
+# 各行の file が実在し、codes (廃止 retired を除く) がその file のどれかに現れることを照らす。
+# excluded は .ksnr (Rust の部分集合からの写し) の診断で、`.ksn` の正規形ではない。
+excluded = ["E0070", "E0071", "E0072", "E0073"]
+
+[[rule]]
+id = "C1"
+name = "字句: 書けない文字・エスケープ・NFC・UTF-8・タブ・CR・行末空白"
+codes = ["E0001", "E0004", "E0005", "E0006", "E0007"]
+files = ["stage0/src/lexrules.rs"]
+
+[[rule]]
+id = "C2"
+name = "構文と定義の終端 (end FQN)"
+codes = ["E0002", "E0003", "E0064", "E0066"]
+files = ["stage0/src/defs.rs", "stage0/src/parser.rs", "stage0/src/rustisms.rs"]
+
+[[rule]]
+id = "C3"
+name = "命名規約"
+codes = ["E0010"]
+files = ["stage0/src/lint.rs"]
+
+[[rule]]
+id = "C4"
+name = "ksn fmt の出力との一致・属性の順序・空行・インデント"
+codes = ["E0020", "E0021", "E0030", "E0031"]
+files = ["stage0/src/fmt.rs", "stage0/src/canon.rs", "stage0/src/spacing.rs", "stage0/src/cli.rs"]
+
+[[rule]]
+id = "C5"
+name = "言い換えの表: Rust の書き方を Kasane の 1 通りに (ksn fix が直す)"
+codes = ["E0040", "E0041", "E0042", "E0043", "E0044", "E0045", "E0046", "E0047", "E0048", "E0049", "E0050", "E0051", "E0052", "E0054", "E0055", "E0056", "E0057", "E0058", "E0061", "E0062", "E0063", "E0065"]
+files = ["stage0/src/rustisms.rs", "stage0/src/fixes.rs", "stage0/src/surface_fix.rs", "stage0/src/fmt_hoist.rs"]
+
+[[rule]]
+id = "C6"
+name = ".ksn にコメントを置かない (.ksnh に書く)"
+codes = ["E0059"]
+files = ["stage0/src/cli/check_text.rs"]
+
+[[rule]]
+id = "C7"
+name = "本体の無い fn は --signatures-only だけ"
+codes = ["E0067"]
+files = ["stage0/src/program.rs"]
+
+[[rule]]
+id = "C8"
+name = "廃止した符号 (構造体リテラルの欄の区切り。符号だけ残す)"
+codes = ["E0053"]
+files = []
+retired = true

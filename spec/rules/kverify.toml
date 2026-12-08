@@ -1,0 +1,49 @@
+# 検算器の規則 (検査ごと。信頼の変換 3.3)。検算器は KIR の文面を読み戻した Module だけを見る (SOUND-9)。
+# check_all.py が、file に sym があること・code が explain.rs にあることを照らす。
+# 検算器が拒むと E9067。kverify/memstats.rs は測定だけで合否を変えないのでここに無い。
+
+[[rule]]
+id = "K1"
+name = "型・SSA (定義の有無・ブロック・命令の型)"
+code = "E9067"
+file = "stage0/src/kir.rs"
+sym = "fn verify_func"
+
+[[rule]]
+id = "K2"
+name = "支配 (使う値の定義がその使いを支配する)"
+code = "E9067"
+file = "stage0/src/kverify/dom.rs"
+sym = "pub fn check"
+
+[[rule]]
+id = "K3"
+name = "下ろしきり: 印と本体・呼び先の食い違い"
+code = "E9067"
+file = "stage0/src/kverify/lowered.rs"
+sym = "pub fn mismatches"
+
+[[rule]]
+id = "K4"
+name = "下ろしきり: 根から届く未下ろし・本体のない呼び先"
+code = "E9067"
+file = "stage0/src/kverify/lowered.rs"
+sym = "pub fn roots"
+
+[[rule]]
+id = "K5"
+name = "根ごとの呼び出しの深さの上界 (G12)"
+file = "stage0/src/kverify/depth.rs"
+sym = "pub fn bounds"
+
+[[rule]]
+id = "K6"
+name = "停止 total の判定 (G13。分からない形は fail-closed)"
+file = "stage0/src/kverify/term.rs"
+sym = "pub fn judge"
+
+[[rule]]
+id = "K7"
+name = "呼び出しの強連結成分 (再帰の検出。K5・K6 が使う)"
+file = "stage0/src/kverify/callgraph.rs"
+sym = "pub fn cycles"

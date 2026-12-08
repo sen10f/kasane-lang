@@ -51,6 +51,10 @@ fn release_build_issues_a_certificate_with_every_field() {
     for k in ["ksn", "build_id", "ruleset", "stdlib", "target", "sysroot"] {
         assert!(v["ident"][k].as_str().is_some_and(|s| !s.is_empty()), "ident.{}", k);
     }
+    // ruleset は 4 つの要素 (edition・規則の版の番号・葉の表の版・規則の一覧の hash。3.4)。ユニット試験 cert::tests が hash の動きと不一致の停止を見る。
+    let keys: Vec<&str> = v["ident"]["ruleset"].as_str().unwrap().split(';').map(|p| p.split('=').next().unwrap()).collect();
+    assert_eq!(keys, ["edition", "rules", "effect_table", "rules_hash"]);
+    assert!(v["ident"]["ruleset"].as_str().unwrap().split("rules_hash=").nth(1).is_some_and(|h| h.len() == 64));
     // 要約 (確かめていない性質と前提) は識別子の直後 (1a)、性質より前に置く。
     let (i_ident, i_sum, i_src, i_prop) = (c.find("[ident]").unwrap(), c.find("[summary]").unwrap(), c.find("[source]").unwrap(), c.find("[[property]]").unwrap());
     assert!(i_ident < i_sum && i_sum < i_src && i_src < i_prop);
