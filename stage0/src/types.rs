@@ -808,6 +808,8 @@ pub struct TypeCk<'a> {
     arg_static: Vec<bool>,
     /// `'static` の境界を持つ位置へ渡した値: (型, 出どころが `'static`, 行, 説明)。関数の終わりに型が決まってから見る。
     static_checks: Vec<(Ty, bool, usize, String)>,
+    /// 検査中の関数本体の節の番号 (本体のブロックの値は戻り値の照合で見るので、ブロックの値の規則から除く)。
+    body_nid: Option<u32>,
     /// `HashMap` の `get` / `get_mut` / `contains_key` / `remove` の呼び出し (受け手の型・メソッド名・行)。定義の終わりに、
     /// キーが `String` と分かったものを E2054 にする (キーの型は後の `insert` で決まることがあるので、その場では見ない)。
     oneway_sites: Vec<(Ty, String, usize)>,
@@ -866,7 +868,7 @@ impl<'a> TypeCk<'a> {
             }
         }
         let cov = (std::env::var("KSN_TYPE_COVERAGE").as_deref() == Ok("1")).then(Default::default);
-        TypeCk { p, owners, trait_methods, diags: vec![], redundant_on: false, cur: 0, marker_def: std::cell::Cell::new(None), scopes: vec![], vars: vec![], kinds: vec![], escaped: HashSet::new(), mutable: HashSet::new(), lits: vec![], rets: vec![], let_tys: HashMap::new(), let_tys_line: HashMap::new(), susp_lines: HashSet::new(), susp_var_lines: HashSet::new(), susp_inst: HashSet::new(), let_pending: vec![], edges: Default::default(), closure_nodes: vec![], closure_seq: 0, fn_closures: HashMap::new(), param_called: HashMap::new(), closure_asts: Default::default(), eff_acc: vec![], closure_effs: HashMap::new(), cov, expr_pending: HashMap::new(), tytab: BTreeMap::new(), side: Default::default(), targs_pending: vec![], recv_log: vec![], call_sites: vec![], bound_sites: HashMap::new(), bound_hit: None, wants_tmp: None, call_res: HashMap::new(), last_fit: None, recv_start: 0, path_pos: 0, sites: vec![], site_stack: vec![], last_site: None, pat_src: None, nest: 0, cap_refs: vec![], pat_mode: None, pat_exact: false, unsize: vec![], pat_line: 0, cur_line: 0, conv_quiet: false, loop_breaks: vec![], discard_if: None, quiet_sites: HashSet::new(), local_sites: HashMap::new(), closure_caps: HashMap::new(), closure_static: HashMap::new(), spawn_closures: vec![], task_roots: vec![], fn_value_markers: vec![], arg_static: vec![], static_checks: vec![], oneway_sites: vec![], static_nodes: HashSet::new() }
+        TypeCk { p, owners, trait_methods, diags: vec![], redundant_on: false, cur: 0, marker_def: std::cell::Cell::new(None), scopes: vec![], vars: vec![], kinds: vec![], escaped: HashSet::new(), mutable: HashSet::new(), lits: vec![], rets: vec![], let_tys: HashMap::new(), let_tys_line: HashMap::new(), susp_lines: HashSet::new(), susp_var_lines: HashSet::new(), susp_inst: HashSet::new(), let_pending: vec![], edges: Default::default(), closure_nodes: vec![], closure_seq: 0, fn_closures: HashMap::new(), param_called: HashMap::new(), closure_asts: Default::default(), eff_acc: vec![], closure_effs: HashMap::new(), cov, expr_pending: HashMap::new(), tytab: BTreeMap::new(), side: Default::default(), targs_pending: vec![], recv_log: vec![], call_sites: vec![], bound_sites: HashMap::new(), bound_hit: None, wants_tmp: None, call_res: HashMap::new(), last_fit: None, recv_start: 0, path_pos: 0, sites: vec![], site_stack: vec![], last_site: None, pat_src: None, nest: 0, cap_refs: vec![], pat_mode: None, pat_exact: false, unsize: vec![], pat_line: 0, cur_line: 0, conv_quiet: false, loop_breaks: vec![], discard_if: None, quiet_sites: HashSet::new(), local_sites: HashMap::new(), closure_caps: HashMap::new(), closure_static: HashMap::new(), spawn_closures: vec![], task_roots: vec![], fn_value_markers: vec![], arg_static: vec![], static_checks: vec![], body_nid: None, oneway_sites: vec![], static_nodes: HashSet::new() }
     }
 
     /// 関数 `d` の本体が、局所名 `param` の (`Fn` 境界の) パラメータを呼んでいるか (5.3)。
@@ -1040,6 +1042,7 @@ impl<'a> TypeCk<'a> {
         // `?` のエラー型の検査のため、この関数の戻り値型を覚える (クロージャはその注釈を重ねる)。
         let ret = sig_ret;
         self.rets.push(ret.clone());
+        self.body_nid = Some(crate::parser::nid(body));
         let value = self.infer(body);
         self.rets.pop();
         {
@@ -1053,6 +1056,10 @@ impl<'a> TypeCk<'a> {
             };
             self.note_conv(&tail, &ret, &value);
             self.note_region_cstr(crate::parser::nid(body), &ret, &value, "ret");
+        }
+        {
+            let line = if nname(body) == "Block" { items(&nf(body)[0]).last().map(nline).unwrap_or(0) } else { nline(body) };
+            self.check_erase(&ret, &value, line);
         }
         if let Err(err) = self.unify2(&ret, &value) {
             {
@@ -1804,6 +1811,9 @@ impl<'a> TypeCk<'a> {
         let unknown = |t: &Ty| matches!(t, Ty::Unknown | Ty::Param(_));
         if unknown(&self.resolve(a)) || unknown(&self.resolve(b)) {
             return a.clone();
+        }
+        if matches!((self.resolve(a), self.resolve(b)), (Ty::Closure { id: Some(x), .. }, Ty::Closure { id: Some(y), .. }) if x != y) && (self.closure_has_env(a) || self.closure_has_env(b)) {
+            self.diag_erase(line);
         }
         if let Err(err) = self.unify2(a, b) {
             {
@@ -3274,6 +3284,15 @@ impl<'a> TypeCk<'a> {
         let r = self.inst(&Self::inst_regions(call_id, &sig_ret), &mut map);
         self.note_type_args(call_id, d, &map);
         self.box_hooks(d, &map, line);
+        // `alloc.closure.pack(f)`: 戻り値の `Result` の中は、`f` と同じ引数・戻り値・効果の型を消した関数型 (`id: None`)。
+        if d.name == "alloc.closure.pack" {
+            if let Ty::Named(n, mut a, rg) = r {
+                if let Some(Ty::Closure { args, ret, cap, eff, .. }) = a.first().map(|x| self.deep(x)) {
+                    a[0] = Ty::Closure { args, ret, cap, id: None, eff };
+                }
+                return Ty::Named(n, a, rg);
+            }
+        }
         r
     }
 
@@ -4294,6 +4313,10 @@ impl<'a> TypeCk<'a> {
                     if i + 1 < stmts.len() && nname(s) == "ExprStmt" && !(nname(&nf(s)[0]) == "If" && is_nil(&nf(&nf(s)[0])[2])) {
                     }
                     if i + 1 == stmts.len() && nname(s) == "ExprStmt" {
+                        // ブロックの値になる環境つきの閉包 (関数の本体の値は戻り値の照合 `check_erase` が見る)
+                        if nname(&nf(s)[0]) == "Closure" && Some(crate::parser::nid(e)) != self.body_nid && self.closure_has_env(&t) {
+                            self.diag_erase(nline(s));
+                        }
                         last = t;
                     }
                 }
@@ -4806,6 +4829,7 @@ impl<'a> TypeCk<'a> {
                         self.note_conv(&f[0], &ret, &v);
                         let ret_d = self.deep(&ret);
                         self.note_region_cstr(crate::parser::nid(&f[0]), &ret_d, &v, "ret");
+                        self.check_erase(&ret, &v, nline(e));
                         if let Err(err) = self.unify2(&ret, &v) {
                             {
                                 let (want, got) = self.ann_conflict(&ret, &v, &err).unwrap_or_else(|| Self::raw_pair(&err));
@@ -6167,15 +6191,45 @@ impl<'a> TypeCk<'a> {
     /// 参照を取り込む閉包 (`capture [&x]` / `[&mut x]`) は二級の値 (4.1、E3060): 総称の型引数 `T` に束縛されて戻り値へ出る
     /// (`t.pair(f)` が `(T, T)` を返す) 形を拒む。引数に渡してその場で呼ぶ形 (戻り値に `T` が出ない) は通る。
     fn note_closure_generic_escape(&mut self, d: &Def, off: usize, argt: &[Ty], line: usize) {
+        if d.name == "alloc.closure.pack" {
+            // 参照を取り込む閉包は `pack` でも持ち運べない (E3060)。値の取り込みは環境へ移す。
+            if argt.first().map_or(false, |a| self.closure_holds_ref(a)) {
+                self.diag("E3060", "a closure that captures a reference (`capture [&x]`) cannot be packed into a function value (references are second-class values); capture by `move`".to_string(), line);
+            }
+            return;
+        }
         let gn = d.gnames();
         let (sig_ps, sig_ret) = Self::sig_elided(d, &gn);
         for (k, a) in argt.iter().enumerate() {
             let Some(p) = sig_ps.get(k + off) else { break };
             let escapes = gn.iter().any(|g| mentions_param(p, &HashSet::from([g.clone()])) && mentions_param(&sig_ret, &HashSet::from([g.clone()])));
+            if escapes && !self.closure_holds_ref(a) && self.closure_has_env(a) {
+                self.diag_erase(line);
+            }
             if escapes && self.closure_holds_ref(a) {
                 self.diag("E3060", format!("a closure that captures a reference (`capture [&x]`) flows through the type parameter of `{}` out of the call (references are second-class values); capture by `move` or pass it only for an immediate call", d.name), line);
             }
         }
+    }
+
+    /// 取り込みを持つ閉包 (`id: Some`、`capture` が空でない) か。型を消した関数値にするには `alloc.closure.pack(f)?` を通す (E4040)。
+    fn closure_has_env(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Closure { id: Some(node), .. } => self.closure_caps.get(&node).map_or(false, |c| !c.is_empty()),
+            Ty::Tuple(xs) => xs.iter().any(|x| self.closure_has_env(x)),
+            _ => false,
+        }
+    }
+
+    /// 取り込みを持つ閉包が、`want` (型を消した関数型 `id: None`) の位置へ暗黙に入る形を E4040 で拒む。
+    fn check_erase(&mut self, want: &Ty, got: &Ty, line: usize) {
+        if matches!(self.deep(want), Ty::Closure { id: None, .. }) && self.closure_has_env(got) {
+            self.diag_erase(line);
+        }
+    }
+
+    fn diag_erase(&mut self, line: usize) {
+        self.diag("E4040", "a closure with captures becomes a type-erased function value: wrap it as `alloc.closure.pack(f)?` (the environment is heap-allocated, so the function needs `uses [alloc]` and a `Result` return)".to_string(), line);
     }
 
     /// 型 (タプルは中も) が、参照を取り込む閉包か。
