@@ -4,17 +4,20 @@ fn t.main() -> () uses [alloc, io.console.out, state, suspend, thread] panics ma
             t.mk()
         })
     })
-    let th = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [move h] {
-        std.task.block_on(fn() -> u64 capture [move h] {
-            let a = std.task.spawn_local(fn() -> (u64, u64, u64) capture [] {
-                (71_777_214_294_589_695u64, 16u64, 16u64)
+    let th = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [move h] {
+            std.task.block_on(fn() -> u64 capture [move h] {
+                let a = std.task.spawn_local(fn() -> (u64, u64, u64) capture [] {
+                    (71_777_214_294_589_695u64, 16u64, 16u64)
+                })
+                std.task.yield_now()
+                let v = h.join_task()
+                core.mem.drop(a)
+                v[0usize]
             })
-            std.task.yield_now()
-            let v = h.join_task()
-            core.mem.drop(a)
-            v[0usize]
-        })
-    }).unwrap()
+        },
+    ).unwrap()
     t.pr(th.join())
 end t.main
 

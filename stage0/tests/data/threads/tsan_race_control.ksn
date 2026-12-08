@@ -34,9 +34,12 @@ fn t.main() -> () uses [alloc, state, thread] panics may
 end t.main
 
 fn t.par[T: core.marker.Send + t.Run + 'static](x: T) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread] panics may
-    match std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move x] {
-        x.run()
-    }) {
+    match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> () capture [move x] {
+            x.run()
+        },
+    ) {
         Ok(h) => h
         Err(_) => core.panic.panic("x")
     }

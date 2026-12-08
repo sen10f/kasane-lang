@@ -1,11 +1,9 @@
 fn t.fan(base: usize, count: usize) -> usize uses [alloc, suspend] panics may
     let mut sum = 0usize
     for i in core.iter.range(0usize, count) {
-        let h = std.task.spawn(
-            fn() -> usize capture [move base, move i] {
-                t.leaf(base.wrapping_add(i))
-            },
-        )
+        let h = std.task.spawn(fn() -> usize capture [move base, move i] {
+            t.leaf(base.wrapping_add(i))
+        })
         sum = sum.wrapping_add(h.join_task())
     }
     sum
@@ -21,16 +19,12 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend, th
         std.alloc.SYSTEM,
         4usize,
         fn() -> usize capture [] {
-            let a = std.task.spawn(
-                fn() -> usize capture [] {
-                    t.fan(0usize, 100usize)
-                },
-            )
-            let b = std.task.spawn(
-                fn() -> usize capture [] {
-                    t.fan(1000usize, 100usize)
-                },
-            )
+            let a = std.task.spawn(fn() -> usize capture [] {
+                t.fan(0usize, 100usize)
+            })
+            let b = std.task.spawn(fn() -> usize capture [] {
+                t.fan(1000usize, 100usize)
+            })
             a.join_task().wrapping_add(b.join_task())
         },
     )

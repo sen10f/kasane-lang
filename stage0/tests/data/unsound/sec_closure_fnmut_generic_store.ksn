@@ -5,11 +5,9 @@ end t.feed
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
     let mut slot: Option<&str> = None
-    t.feed(
-        fn(x: &str) -> () capture [&mut slot] {
-            *slot = Some(x)
-        },
-    )
+    t.feed(fn(x: &str) -> () capture [&mut slot] {
+        *slot = Some(x)
+    })
     let other = t.mk("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
     match slot {
         Some(r) => std.io.print_line(r)?

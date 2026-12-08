@@ -11,10 +11,13 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics 
     v.push(42u64).unwrap()
     t.stash(&v[0usize])
     core.mem.drop(v)
-    let h = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        let g = t.M.lock()
-        **g.get()
-    }).unwrap()
+    let h = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            let g = t.M.lock()
+            **g.get()
+        },
+    ).unwrap()
     let mut s = std.string.String.new()
     s.push_u64(h.join()).unwrap()
     std.io.print_line(s.as_str()).unwrap()

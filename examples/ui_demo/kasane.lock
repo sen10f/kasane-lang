@@ -3,7 +3,7 @@ ksn = "0.1.0-alpha.1"
 stdlib = "sha256:4ab5e2061a7fe13ad24b7d32928e7bbebbad4b6459f56e61e32405e7c6b9f4b8"
 effect_table = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=f89b288c273ca2390ebaaa48e84290de78e5b5dad91cd9554536c7cc18cde55a"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=db373bd9c8fa37ecad24548a75b5f4c5ba18579b1f90b2e90fcef5a50a7a0529"
 
 [[package]]
 name = "ui"

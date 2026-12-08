@@ -12,11 +12,9 @@ end t.mk
 
 fn t.start() -> usize uses [alloc, state, thread] panics never
     let s = t.mk()
-    let started = t.go(
-        fn() -> usize capture [&s] {
-            s.len()
-        },
-    )
+    let started = t.go(fn() -> usize capture [&s] {
+        s.len()
+    })
     match started {
         Ok(h) => h.join()
         Err(failed) => {

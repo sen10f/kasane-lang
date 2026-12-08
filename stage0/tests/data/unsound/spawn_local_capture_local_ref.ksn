@@ -4,9 +4,7 @@ end t.mk
 
 fn t.start() -> std.task.Task<()> uses [] panics may
     let s = t.mk()
-    std.task.spawn_local(
-        fn() -> () capture [&s] {
-            core.mem.drop(s.len())
-        },
-    )
+    std.task.spawn_local(fn() -> () capture [&s] {
+        core.mem.drop(s.len())
+    })
 end t.start

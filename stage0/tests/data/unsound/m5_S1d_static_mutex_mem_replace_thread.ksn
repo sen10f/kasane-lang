@@ -7,12 +7,15 @@ fn t.main() -> () uses [alloc, io.console, thread] panics may
     core.mem.drop(v)
     let mut w = std.vec.Vec.new()
     w.push(99u64).unwrap()
-    let h = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        let g = t.M.lock()
-        let n = **g.get()
-        core.mem.drop(g)
-        n
-    }).unwrap()
+    let h = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            let g = t.M.lock()
+            let n = **g.get()
+            core.mem.drop(g)
+            n
+        },
+    ).unwrap()
     t.pr(h.join())
 end t.main
 

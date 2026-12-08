@@ -1946,8 +1946,9 @@ impl Cx {
 }
 
 /// リテラルの元の字面 (接尾辞・`_` 区切り・エスケープをそのまま)。
-/// 閉包が唯一の引数なら、閉包の頭を呼び出しの行に置く (`f(fn(x) -> T capture [] {`)。既存の `.ksn` の実測では、
-/// 他の引数が無いとき 162 対 20 でこの形、他の引数があるときは 18 対 125 で 1 引数 1 行 (args_wrap)。
+/// 閉包が唯一の引数なら、閉包の頭を呼び出しの行に置く (`f(fn(x) -> T capture [] {`)。他の引数もあれば 1 引数 1 行 (args_wrap)。
+/// 2026-12-08 の利用者の決定 (正規形は `fmt.rs` の `call_closures`) と同じ規則。頭を足した行が 100 文字を超える唯一の引数は、
+/// 後ろの `ksn fmt` が 1 つずつ改行の形に戻す。
 fn hugs_last_closure(args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>) -> bool {
     args.len() == 1 && matches!(args[0], Expr::Closure(_))
 }

@@ -992,7 +992,14 @@ fn method_call_fix(file: &str, line: usize, col: usize, lines: &[String]) -> Vec
     let rest = if commas.is_empty() { String::new() } else { txt(commas[0] + 1, close).trim_start_matches(' ').to_string() };
     let rest = rest.trim_end_matches(|c: char| c == ',').to_string();
     let recv = if needs { format!("({})", recv) } else { recv };
-    let call = format!("{}.{}({})", recv, m, rest.trim_end());
+    // 1 引数 1 行の折り返し (`T.m(` / 受け手 `,` / 残りの引数 `,` / `)`) は、行の並びのまま残す (末尾の `,` と `)` の行も)。
+    // 後ろの `ksn fmt` が、残りが閉包だけなら頭を呼び出しの行に置く形にそろえる。
+    let multi = !commas.is_empty() && txt(commas[0] + 1, close).starts_with('\n') && txt(open + 1, commas[0]).starts_with('\n');
+    let call = if multi {
+        format!("{}.{}({})", recv, m, txt(commas[0] + 1, close))
+    } else {
+        format!("{}.{}({})", recv, m, rest.trim_end())
+    };
     let (el, ec) = (cs[close].1, cs[close].2 + 1);
     vec![Fix { file: file.to_string(), line, col, end_line: el, end_col: ec, replace: call }]
 }

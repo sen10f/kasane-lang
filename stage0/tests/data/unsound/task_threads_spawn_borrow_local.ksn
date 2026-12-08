@@ -4,11 +4,9 @@ fn t.main() -> () uses [alloc, suspend, thread] panics may
         2usize,
         fn() -> u32 capture [] {
             let n = 5u32
-            let h = std.task.spawn(
-                fn() -> u32 capture [&n] {
-                    *n
-                },
-            )
+            let h = std.task.spawn(fn() -> u32 capture [&n] {
+                *n
+            })
             h.join_task()
         },
     )

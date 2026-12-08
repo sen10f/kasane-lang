@@ -396,11 +396,9 @@ end app.fact
 ```
 fn t.main() -> () uses [alloc, suspend] panics may
     std.task.block_on(fn() -> () capture [] {
-        let a = std.task.spawn_local(
-            fn() -> u32 capture [] {
-                t.worker()
-            },
-        )
+        let a = std.task.spawn_local(fn() -> u32 capture [] {
+            t.worker()
+        })
         let r = a.join_task()
         core.mem.drop(r)
     })
@@ -581,9 +579,12 @@ fn app.main() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen, s
     with mut listener = std.net.listen("127.0.0.1:8080")? close core.mem.drop(listener.close()) {
         let (jobs, queue) = std.sync.channel(std.alloc.SYSTEM, 64usize)?
         let q1 = queue.clone()
-        let spawned = std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move q1] {
-            app.worker(q1, "public")
-        })
+        let spawned = std.thread.spawn(
+            std.alloc.SYSTEM,
+            fn() -> () capture [move q1] {
+                app.worker(q1, "public")
+            },
+        )
         let h1 = match spawned {
             Ok(h) => h
             Err(failed) => {

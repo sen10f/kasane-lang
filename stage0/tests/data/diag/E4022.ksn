@@ -1,9 +1,7 @@
 fn t.body() -> () uses [suspend] panics may
-    let a = std.task.spawn_local(
-        fn() -> u32 capture [] {
-            t.wait_one()
-        },
-    )
+    let a = std.task.spawn_local(fn() -> u32 capture [] {
+        t.wait_one()
+    })
     a.cancel()
 end t.body
 
