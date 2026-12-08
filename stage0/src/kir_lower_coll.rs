@@ -2054,8 +2054,18 @@ fn generic_call(lw: &mut Lw, e: &V, di: usize) -> LR<Option<VId>> {
     let line = nline(e);
     let cd = &lw.p.defs[di];
     let f = nf(e);
-    if cd.kw != "fn" || cd.body.is_none() || cd.is_method() || !matches!(f.get(2), Some(V::Nil) | None) {
+    if cd.kw != "fn" || cd.body.is_none() || !matches!(f.get(2), Some(V::Nil) | None) {
         return lw.err(line, format!("呼び先 {} は段階 1 の対象外 (型引数の単相化は自由関数だけ)", cd.name));
+    }
+    if cd.is_method() {
+        // `t.expose(&s, fn ..)`: 参照の `self` を持つ関数を経路で呼ぶ形。先頭の引数を受け手として評価し、残りでクロージャごとに単相化する。
+        let argv = items(&f[1]);
+        let rs = argv.first().and_then(|a| lw.src_ty(a).ok()).filter(|t| matches!(t, Src::Ref(..)));
+        let Some(rs) = rs else {
+            return lw.err(line, format!("呼び先 {} は段階 1 の対象外 (型引数の単相化は自由関数だけ)", cd.name));
+        };
+        let Some(rv) = lw.expr(&argv[0])? else { return Ok(None) };
+        return generic_call_with(lw, e, di, Some((rv, rs)), &argv[1..]);
     }
     generic_call_with(lw, e, di, None, items(&f[1]))
 }
@@ -4173,6 +4183,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     }
     for (((n, v), t), st_) in names.iter().zip(pv[nc..].iter()).zip(ats.iter()).zip(args.iter()) {
         child.bind_let(n, *v, *t);
+        bind_param_kind(&mut child, n, st_);
         if matches!(st_, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
             if let Some(sl) = child.lookup(n) {
                 child.coll.fnptr_tys.insert(sl, st_.clone());

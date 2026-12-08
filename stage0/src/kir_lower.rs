@@ -1436,7 +1436,14 @@ impl<'a> Lw<'a> {
                 }
                 // `panics never` の関数でも、正のリテラルでの `/` `%` は溢れも 0 除算も起きない (`x / 2usize`)。
                 let safe_div = matches!(op.as_str(), "/" | "%") && pos_int_lit(r);
-                let proven = matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t);
+                // 両辺が整数リテラルで結果が型に収まるなら溢れない (定数の初期化子 `&(3i32 + 4i32)` を使い側へ下ろす形)。
+                let lits_fit = t.bits() < 128
+                    && [l, r].iter().all(|x| nname(x) == "Lit" && st(&nf(x)[0]) == "int")
+                    && parse_int(&nf(l)[1]).zip(parse_int(&nf(r)[1])).is_some_and(|(a, b)| {
+                        let v = match op.as_str() { "+" => a.checked_add(b), "-" => a.checked_sub(b), "*" => a.checked_mul(b), _ => None };
+                        v.is_some_and(|v| t.in_range(v))
+                    });
+                let proven = lits_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
                 if !safe_div && !proven && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
