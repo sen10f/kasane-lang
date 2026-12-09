@@ -25,7 +25,7 @@ mod contract;
 mod contract_fns;
 mod check;
 mod check_cache;
-mod const_xcheck;
+mod const_eval;
 mod cli;
 mod cli_help;
 mod ffi;

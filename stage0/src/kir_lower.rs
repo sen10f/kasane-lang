@@ -1360,24 +1360,13 @@ impl<'a> Lw<'a> {
             // 定数はコンパイル時の値なので、式を複製しても意味は変わらない (`const` は値の置き換え)。
             // static は 1 つの場所 (意味の基準 V2): 大域の場所を最初に使うとき 1 度だけ初期化し、そこから読む。
             Some(_) if static_lower::is_place_static(self, ci) => static_lower::read(self, ci, ty, nline(e)),
+            // 検査の後に kir_exec で評価したスカラーの値 (const_eval.rs。信頼の変換 5.5 の 2): `Const` 命令にする。
+            Some(_) if c.kw == "const" && (ty.is_int() || ty.is_float() || ty == Ty::Bool) && self.p.const_vals.contains_key(&ci) => {
+                Ok(self.emit(ty, Op::Const(self.p.const_vals[&ci])))
+            }
             Some(init) => {
-                // 初期化式は純粋 (意味の基準 V5、状態を持つ static に触れれば検査が E4026 で拒む) なので、使う場所ごとに評価しても木走査の 1 度だけの評価と同じ値になる。
+                // 初期化式は純粋 (意味の基準 V5、状態を持つ static に触れれば検査が E4026 で拒む) なので、使う場所ごとに評価しても 1 度だけの評価と同じ値になる。
                 self.tys.ensure(self.p, c);
-                // panics never の関数では、初期化式を関数 `ksn.const.<名前>` (panics may) に下ろして呼ぶ。
-                // 初期化式は検査で評価済み (panic なら E4024) なので、KIR の検証はこの呼び出しを免除する。
-                // 値はスカラーだけ (ptr・配列の {ptr, len} は呼び先のフレームを指しうる)。それ以外は従来どおり使う場所に式を下ろす。
-                if !self.def.panics.as_deref().map_or(true, |p| p == "may") && (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
-                    let key = format!("{}{}", kir::CONST_FN, c.name);
-                    let mut lw = Lw::new(self.p, self.tys, self.aggs, c);
-                    lw.inst_key = Some(key.clone());
-                    if let Ok(fs) = lw.lower() {
-                        if fs[0].0.ret == ty {
-                            self.coll.extra.extend(fs);
-                            self.callees.insert(key.clone());
-                            return Ok(self.emit(ty, Op::Call { callee: key, args: vec![] }));
-                        }
-                    }
-                }
                 let saved = self.const_scope.replace(c.name.clone());
                 let r = self.expr(&init.clone());
                 self.const_scope = saved;
@@ -2866,7 +2855,7 @@ pub fn lower_tests_lazy(p: &Program, user: &[usize], tests: &[usize]) -> Lowered
 }
 
 /// const・static の初期化式 `consts` (定義の添字) をそれぞれ関数 `ksn.const.<名前>` に下ろし、そこから呼ばれる先だけを下ろす
-/// (段 3 の const の評価の照合、const_xcheck.rs)。下ろせなかった初期化式は `unsupported` に鍵で載る。
+/// (const の評価、const_eval.rs)。下ろせなかった初期化式は `unsupported` に鍵で載る。
 pub fn lower_consts_lazy(p: &Program, user: &[usize], consts: &[usize]) -> Lowered {
     CONST_SET.with(|t| *t.borrow_mut() = consts.to_vec());
     let r = lower_defs_with(p, user, None, None, true);

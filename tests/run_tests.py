@@ -86,10 +86,10 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'term_stat
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('term stats: G13 の total の割合が tests/term_baseline.json を下回らない', r.returncode == 0, r.stdout + r.stderr)
 
-# 9c. 段 3 の const の評価の照合: 木走査と kir_exec の初期化式の値がコーパス全体で食い違わない (E9066 が 0)。
+# 9c. const の初期化式の評価 (kir_exec): コーパス全体で extern・unsafe・std.process に届く初期化式が 0。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'const_stats.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
-step('const stats: const の初期化式の評価が木走査と KIR で食い違わない (E9066 が 0)', r.returncode == 0, r.stdout + r.stderr)
+step('const stats: const の初期化式が extern・unsafe・std.process に届かない (拒んだ件数が 0)', r.returncode == 0, r.stdout + r.stderr)
 
 # 10. ネイティブになった割合 (速い段。cargo test より先に回す、2026-11-23)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'native_ratio.py')],

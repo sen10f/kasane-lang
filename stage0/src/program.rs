@@ -1001,6 +1001,8 @@ pub struct Program {
     pub src_diags: Vec<crate::check::Diag>,
     /// パッケージの入口 (`kasane.toml` の `entry`。ライブラリは `None`)。`depth M` を書ける関数 (E4014)。
     pub entry: Option<String>,
+    /// 検査の後に kir_exec で評価したスカラーの `const` の値 (定義の添字 → KIR の符号化。const_eval.rs)。下ろしは `Const` 命令にする。
+    pub const_vals: HashMap<usize, i128>,
 }
 
 /// `?` のエラー変換 (4.1) で、`E1` を包むバリアントを引いた結果。
