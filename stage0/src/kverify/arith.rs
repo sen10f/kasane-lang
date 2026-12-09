@@ -521,4 +521,99 @@ mod tests {
         let body = "    %2: u8 = const.u8 0\n    %3: bool = const.bool true\n    br b1(%2, %3)\n  b1(%4: u8, %5: bool):\n    %6: bool = const.bool false\n    br_if %5, b2(), b3(%6)\n  b2():\n    %7: bool = icmp.lt.u8 %4, %1\n    br b3(%7)\n  b3(%8: bool):\n    br_if %8, b4(), b5()\n  b4():\n    %9: u8 = const.u8 1\n    %10: u8 = add.u8.trap %4, %9\n    br b1(%10, %3)\n  b5():\n    ret %4\n";
         assert!(errs(&module(ARGS, body)).is_empty(), "{:?}", errs(&module(ARGS, body)));
     }
+
+    /// 契約つきの 2 関数 (`t.at(x, n)` は `pre x < n`、`t.f` が呼ぶ側) の KIR。`f_body` は `t.f` の本体 (引数 `%0 %1: u8`)。
+    fn contract_module(contracts: &str, f_body: &str) -> Module {
+        let text = format!(
+            "kir 1\n\n{contracts}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{f_body}end t.f\n"
+        );
+        parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    fn cerrs(m: &Module) -> Vec<String> {
+        m.funcs.iter().filter(|f| f.key == "t.f").flat_map(|f| super::unproven(m, f)).collect()
+    }
+
+    const AT_PRE: &str = "contract t.at pre lt p0+0 p1+0\n";
+
+    /// 呼ぶ前に `x < n` が支配していれば `pre x < n` は示せる。条件が無い・偽の枝・引数の入れ替え・比べる向きの違い・`<=` だけは拒む。
+    #[test]
+    fn call_pre_needs_the_dominating_comparison_on_the_same_values() {
+        let guarded = |cmp: &str, t: &str, e: &str, call: &str| {
+            format!("    %2: bool = icmp.{cmp}.u8 %0, %1\n    br_if %2, {t}(), {e}()\n  b1():\n    %3: u8 = call t.at({call})\n    ret %3\n  b2():\n    ret %0\n")
+        };
+        assert!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b1", "b2", "%0, %1"))).is_empty());
+        // 条件が無い。
+        assert_eq!(cerrs(&contract_module(AT_PRE, "    %3: u8 = call t.at(%0, %1)\n    ret %3\n")).len(), 1);
+        // 偽の枝 (x >= n の側)。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b2", "b1", "%0, %1"))).len(), 1);
+        // 引数の入れ替え (n < x を言わない)。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b1", "b2", "%1, %0"))).len(), 1);
+        // `<=` では `<` を言えない。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("le", "b1", "b2", "%0, %1"))).len(), 1);
+        // 向きを変えた `n > x` は同じ事実。
+        let gt = format!("    %2: bool = icmp.gt.u8 %1, %0\n    br_if %2, b1(), b2()\n  b1():\n    %3: u8 = call t.at(%0, %1)\n    ret %3\n  b2():\n    ret %0\n");
+        assert!(cerrs(&contract_module(AT_PRE, &gt)).is_empty());
+    }
+
+    /// 呼ぶ側自身の `pre` は入口の事実になる。表から落とす (偽造) と呼ぶ前の証拠も足し算の証拠も無くなって拒む。
+    #[test]
+    fn own_pre_is_an_entry_fact_and_dropping_it_is_rejected() {
+        let call = "    %3: u8 = call t.at(%0, %1)\n    ret %3\n";
+        let both = format!("{AT_PRE}contract t.f pre lt p0+0 p1+0\n");
+        assert!(cerrs(&contract_module(&both, call)).is_empty());
+        assert_eq!(cerrs(&contract_module(AT_PRE, call)).len(), 1);
+        // `pre x < n - 1` は `x < n` に弱まる (`x + 1` の溢れの証拠にもなる)。
+        let add = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    ret %3\n";
+        assert!(cerrs(&contract_module("contract t.f pre lt p0+0 p1-1\n", add)).is_empty());
+        assert_eq!(cerrs(&contract_module("", add)).len(), 1);
+        // 引数の添字が範囲外の項は事実にならない。
+        assert_eq!(cerrs(&contract_module("contract t.f pre lt p0+0 p7-1\n", add)).len(), 1);
+    }
+
+    /// `post` は各 `ret` で確かめる。結果の値を書き換えた (偽の) 本体・`post` に使う引数を取り違えた表は拒む。
+    #[test]
+    fn post_is_checked_at_every_ret() {
+        let c = "contract t.f pre lt p0+0 p1-1\ncontract t.f post lt p0+0 r+0\n";
+        let add = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    ret %3\n";
+        assert!(cerrs(&contract_module(c, add)).is_empty(), "{:?}", cerrs(&contract_module(c, add)));
+        // 結果を `x` に書き換えると `x < result` は偽。
+        assert_eq!(cerrs(&contract_module(c, "    ret %0\n")).len(), 1);
+        // 片方の `ret` だけ偽でも拒む。
+        let two = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    %4: bool = icmp.eq.u8 %0, %2\n    br_if %4, b1(), b2()\n  b1():\n    ret %0\n  b2():\n    ret %3\n";
+        assert_eq!(cerrs(&contract_module(c, two)).len(), 1);
+        // 結果が `x - 1` では `x < result` を言えない。
+        let sub = "    %2: u8 = const.u8 1\n    %3: bool = icmp.gt.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = sub.u8.trap %0, %2\n    ret %4\n  b2():\n    ret %0\n";
+        assert_eq!(cerrs(&contract_module(c, sub)).len(), 2);
+        // 溢れを折り返す足し算 (wrap) は数学上の `x + 1` ではないので、結果を `x + 1` と読まない。
+        let wrap = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.wrap %0, %2\n    ret %3\n";
+        assert_eq!(cerrs(&contract_module(c, wrap)).len(), 1);
+    }
+
+    /// 定数の引数: `d != 0` は `5` なら示せて `0` は拒む。`!=` の分岐も事実になる。`len()` の項は検算器が示さない。
+    #[test]
+    fn constants_and_len_terms() {
+        let nz = "contract t.at pre ne p0+0 #0\n";
+        let five = "    %2: u8 = const.u8 5\n    %3: u8 = call t.at(%2, %1)\n    ret %3\n";
+        let zero = "    %2: u8 = const.u8 0\n    %3: u8 = call t.at(%2, %1)\n    ret %3\n";
+        assert!(cerrs(&contract_module(nz, five)).is_empty());
+        assert_eq!(cerrs(&contract_module(nz, zero)).len(), 1);
+        let guard = "    %2: u8 = const.u8 0\n    %3: bool = icmp.ne.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = call t.at(%0, %1)\n    ret %4\n  b2():\n    ret %2\n";
+        assert!(cerrs(&contract_module(nz, guard)).is_empty());
+        let len = "contract t.at pre ge l0+0 #1\n";
+        assert_eq!(cerrs(&contract_module(len, "    %3: u8 = call t.at(%0, %1)\n    ret %3\n")).len(), 1);
+    }
+
+    /// 表の文面は往復し、不正な行は読めない。
+    #[test]
+    fn contract_lines_round_trip_and_bad_lines_are_rejected() {
+        let m = contract_module("contract t.at pre lt p0+0 p1-1\ncontract t.at post ge r-2 #0\ncontract t.f pre ne p0+0 #-3\n", "    ret %0\n");
+        assert_eq!(m.contracts.len(), 2);
+        let back = parse_module(&crate::kir::print_module(&m)).unwrap();
+        assert_eq!(back.contracts, m.contracts);
+        for bad in ["contract t.at pre lt p0 p1\n", "contract t.at pre xx p0+0 p1+0\n", "contract t.at mid lt p0+0 p1+0\n", "contract t.at post lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n", "contract t.f pre lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n"] {
+            let text = format!("kir 1\n\n{bad}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n");
+            assert!(parse_module(&text).is_err(), "{bad}");
+        }
+    }
 }

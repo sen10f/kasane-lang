@@ -1,0 +1,22 @@
+fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n
+    x
+end t.at
+
+fn t.nz(d: u32) -> u32 uses [] panics never pub
+  pre d != 0
+    d
+end t.nz
+
+fn t.f(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n - 1
+  post x < result
+    if x == 3u32 {
+        return x
+    }
+    x + 1u32
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
