@@ -21,12 +21,12 @@
 | F4 証明書の初版 (G1〜G14 の欄) | 済 | `cert.rs`、E9067、`stage0/tests/certificate.rs` |
 | fail-closed の条件 (`fmt(s)==s` の受理、依存の写し直し、const の打ち切り、`panics never` の示せない関数、G7 の件数) | 一部 | 検算器の拒否・退避は済。ほかは別の枝 (trust-overhaul.md の証明書の記録) |
 | lock 版 4 の段 3 のキー (ruleset・api.kir・panic_points・props) | 未 | 別の枝 |
-| G10 (バイナリへの hash の埋め込み・`ksn verify-bin`) | 済 | `provenance.rs`、`stage0/tests/verify_bin.rs`。`--rebuild`・sysroot の固定は未 |
-| 所有の注記の設計文書 | 未 | docs/design に無い |
-| B3 (揺れの台帳と KIR の hash の一覧。台帳に無い受理で CI が落ちる) | 未 | 台帳・CI の検査の痕跡なし |
+| G10 (バイナリへの hash の埋め込み・`ksn verify-bin`) | 済 (一部) | `provenance.rs`、`stage0/tests/verify_bin.rs`。sysroot の識別子 (中身の hash)・`--rebuild`・`tests/repro_check.py` は済 (枝 w/s5f8)。`--verify-reproducible`・`ksn audit`・ksn 自身の再現の CI・musl の静的リンクは未 |
+| 所有の注記の設計文書 | 済 | `docs/design/設計_所有の注記.md` (状態は設計案。段 5 で実装が入ったら「実装済み」へ) |
+| B3 (揺れの台帳と KIR の hash の一覧。台帳に無い受理で CI が落ちる) | 一部 (枝 w/b3) | 形の件数の台帳 `tests/oneway_ledger.py`・`oneway_ledger.json` と run_tests の照合 (10d2)、`--kir-hash` の一覧。rephrase.rs の変換での台帳は未 |
 | B5 の残り (len の影を TAST へ・fmt を単体の関数に) / B2 の最終形 (`fmt(s)==s` を受理の条件に。見送り分岐 0) | 一部 | 見送り (W0020) は全コーパス (git 追跡の `.ksn` 全部) で 0 件 (2026-12-08、枝 w/fmtclo): 閉包が最後の引数の呼び出しの折り返し (規則 C9) と、1 文のブロックの腕を外すと 100 文字を超えるときは元のブロックの形が正規形、で閉じた。引用符のある行の分岐 (:1319 など) は字句を伏せて照らす形に済。残り: len の影を TAST へ移して fmt をファイル単体で決まる関数にする (`own_len` の引数が残る)、`fold_skip` の分岐そのもの (到達する形は見つかっていない) |
 | B6 (正規形の表・案内の文面の検査・fix の TAST 化・.sig を規則 O に) | 一部 | `spec/rules/canon.toml` (正規形 8 行) と check_all.py の 10 番・11 番 (案内の文面の完全修飾名の実在・「fix が直す」の裏づけ・正規形の各符号の試験) は済 (枝 w/b6)。fix の TAST 化 (fixes.rs の行単位の正規表現を TAST の位置の書き換えへ。副作用のある式を let に括り出す共通部品) と .sig を規則 O に・.orig の削除は未。surface_fix.rs・rustisms.rs は `.ksnr` が置き換える予定なので手を入れていない |
-| B4 (`let _名前`・E2073 の拡張・メソッドを値として渡す形) | 一部 | E2073 は引数なし・総称関数を包む閉包へ拡張済 (枝 w/b6)。`let _名前` の正規形 (利用者の決定待ち。コーパスに 154 か所)・メソッドを値として渡す形の E2029 への包含・廃止 API の印は未 |
+| B4 (コンビネータの全面禁止・`let _名前`・E2073 の拡張・メソッドを値として渡す形) | 一部 (枝 w/b4) | E2076 (Option/Result のコンビネータ)・E2077 (core.iter のアダプタ)・E2078 (`let _名前`) を利用者のコードで全面禁止 (利用者の決定 2026-12-09)、台帳の対応する組は 0。E2073 は引数なし・総称関数を包む閉包へ拡張済 (枝 w/b6)。メソッドを値として渡す形・廃止 API の印は残り |
 | 証明: 数え上げの while を for にする規則 | 済 | `tast_rules/oneway.rs:475` (E2070) |
 | 証明: 段 A0・A-1・A-2 | 一部 (枝 w/proofA、2026-12-08) | A0 (影の測定と置き場の決定)・A-1 (KIR の検算器の証拠の確かめ `kverify/arith.rs`、K12)・A-2 (`ENABLED = true`・AR1 直し・AR2 の項を取り下げ・AR4 は `Trap` のまま下ろして検算器が確かめる・`PROVEN_WRAPPING_IS_ERROR = true` = E4037) は済。残り: `v.len() - 1` と添字 (E4003) の証明 (呼び出しの結果の同一性と「間に書き込みが無い」の証拠 E4。段 5 の型つきの Ptr・所有の注記の後)、`*`・`/`・`%`・単項 `-`、前段 (TAST) と検算器の食い違いの位置の対応 (今は関数単位の下ろしの失敗)、fuzz の判定・bench の取り直し。G4 の強さは台帳のまま「構文」 (算術の `+` `-` の一部だけ検算)。詳細は arith-range-proof.md の「段 A の実施」 |
 | `.ksnr` (E2) 全体・`.ksnh` 0 本 | 別の枝 | 触らない。trust-overhaul.md の対象の範囲の決定のとおり |
@@ -36,3 +36,10 @@
 
 - 改修計画の終わりの条件のうち: 台帳 (B3)・正規形の表の全行の試験と案内の文面の検査 (B6)・全コーパスで `fmt(s)==s` と見送り分岐 0 (B2・B5)・証明の段 A の条件・fail-closed の全条件・G7 の件数・lock 版 4 のキー・検算器が下ろしに依らない切り出し (verify_func・VEC_REFS・origin の照合)・型つきの Ptr を入れるかの決定の記録 (測定は済、決定が未)。
 - `.ksnr` の全パッケージの写し直しの一致と `.ksnh` 0 本は別の枝。
+
+## 段 4〜6 の実施の記録 (2026-12-09 に作業の記録を写した)
+
+- 段 4: 区別型 (C1・w/s4c1)・境界の fail-closed と `core.num.Int` (C3・C5・w/s4c3)・`Secret` と `HashMap.with_seed` (F9・w/s4f9)。
+- 段 5: 取り込みのある閉包の値 `alloc.closure.pack` / `Closure` (M3・w/s5clo)・D3 後半の退避の解消 (w/s5d3)・D2 の適合試験と engine-matrix の生成 (w/s5d2)・N1・N3 の直し (w/s5n13)・F8 の残り (w/s5f8)。
+- 段 6: 範囲型 (C1・w/s6range)・契約 `pre` / `post` (C5・w/s6contract・w/s6contract2)。
+- 段 A: `+` / `-` の証明の戻しの訂正 (w/proofA): K12 の穴 2 つ (bool 引数の合流で閉路の中の値の事実が残る・範囲外の整数定数)、check でも K12 の不一致を E9072 で致命にする、前段が閉包の触る名前・`uses [suspend]` の関数で事実を作らない、標準ライブラリの証明できる `wrapping_*` 約 40 箇所を書き換え。残りは添字 (E4003)・`v.len() - 1`・`* / %`・単項 `-` の証明、前段と検算器の食い違いの TAST 位置への引き戻し。

@@ -127,6 +127,13 @@ ksn build --release
 - VM の `block_on_threads` で、ロックを持ったまま `std.thread.sleep` するタスクがあると、ほかのタスクがそのロックを待つ間に誤って deadlock（101）と判断されることがあります。ネイティブ（`ksn build`）では正しく動きます。
 - `dyn` 型・クロージャの C 関数ポインタ渡し（`core.ffi.trampoline` が必要）など、一部は未対応または制限あり。
 
+- 区別型・範囲型の基の型は整数 12 型だけです。範囲型の `T.new(..)` は整数リテラルだけで、範囲を使う算術の証明は未実装です。契約 `pre` / `post` の静的な証明は限られた形だけです (示せない形は E4043・E4044)。
+- 環境を持つクロージャを型を消した関数値として持ち運ぶには `alloc.closure.pack(f)?` で包みます (E4040)。包んだ値は所有の `alloc.closure.Closure` (Copy / Clone でない。複製は `try_clone`) で、取り込める型はスカラー・`&str`・`move` した `Vec` / `String` です。`ksn fix` の E4040 の直しは限られた形だけです。参照を要素に持つ配列と、参照を取り込む閉包を総称の型引数に通して外へ出す形は E3060 です。
+- `std.secret.Secret<T>` は `expose` が `&T` を返す形で、0 消しと定数時間比較の保証はありません。`HashMap.with_seed` の種は反復順を変えません。
+- G14 の socket: 範囲つきの網の葉だけを持つ実行体は AF_UNIX (`io.display` が無いとき) と、範囲がすべて IP・CIDR のときの UDP などを拒みます (宛先は見ません。名前の範囲では UDP を通します)。`io.display` だけの実行体は AF_INET・AF_INET6 を拒むので TCP 経由の X11 は使えません。
+- 再現可能ビルド: sysroot の識別子は中身の hash で、musl の静的リンク・`--verify-reproducible`・`ksn audit` は未です。`ksn verify-bin --rebuild` は同じ ksn・同じ sysroot の hash のときだけ一致を確かめます。
+- Option / Result のコンビネータ (E2076)・`core.iter` のアダプタ (E2077)・`let _名前 = e` (E2078) は利用者のコードで禁止です。詳しくは [既知の制限](docs/known-limitations.md)。
+
 ### 効果の 22 葉への移行
 
 効果は 22 個の葉 (`io.fs.read`・`io.console.out`・`io.handle`・`time.wall` など) だけで書きます。前の名前 (`io.fs`・`io.console`・`time` などの親) で書いたコードは E4032 になるので、パッケージの直下で `ksn fix --weaken` を 1 回打って移してください (関数の見出しは本体の葉ちょうどに、共有状態の操作に新しく要る `state` などは `--weaken` で足します)。欄の無い `extern` は E4034 で、`ksn fix` は埋めないので、外の関数の振る舞いを確かめて `uses [..] panics ..` を手で書きます。`Fn*` 境界の効果実引数の省略は E4036 で、`ksn fix` が明示の形に書き出します。`Fn*` 境界の効果実引数は葉の並び `[..]` か宣言した効果変数で、panic の実引数は `never`・`may`・宣言した panic 変数で書きます (角括弧の無い名前 `state` は E4033、親の名前 `process` は E4032 で、葉が 1 つに決まれば `ksn fix` が `[..]` に直します)。公開の関数に新しく要る葉の E4001 は素の `ksn fix` では直らず、文面が `ksn fix --weaken` を示します。

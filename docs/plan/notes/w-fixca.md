@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w-fixca: check_all の 4 件落ちの修正
 
 - prim.sig: 1 行目の注釈を削除 (impl_line に lead コメントは付けられず、100 字超でもあった)。`fmtsig.py` で整形 (impl を UTF-8 バイト順へ)。

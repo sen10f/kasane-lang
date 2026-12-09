@@ -149,3 +149,33 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 - 効果 (効果の表の版 2) は、窓・GPU・事象が `io.display`、クリップボードが `io.clipboard.read` / `io.clipboard.write`、ファイルを書く `png_write` が `uses [io.fs.write]`、フォントを開く `shape_text`・`raster_glyph`・`line_height` が `uses [alloc, io.fs.read]` です。
 - 入口は 1 本の mutex で直列化しているので、複数のスレッドから呼べますが同時には進みません。
 - 窓・事象・IME・クリップボード (SDL3) の道は、開発の環境に SDL3 が無いので実機で試していません。文字の道は金色画像の Noto Sans CJK の代わりの字形で、VM とネイティブが同じ PNG を書くことだけを確かめています。グリフの覆い・位置と四角のつなぎ目の直しの後、`ui/golden/linux-llvmpipe/text.png` は作り直していません (直す前の誤った絵のままです)。作り直すと、グリフのほかに背景も変わります。この場面は `draw_glyphs` だけを呼ぶので、直す前は背景が一度も塗られず透明な黒 (0, 0, 0, 0) でしたが、今は `begin` の色 (灰色 0.1) で塗られます。Noto Sans CJK のある環境で `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` を回して作り直す必要があります。
+
+## 区別型・範囲型・契約
+
+- 区別型・範囲型の基の型は整数 12 型だけです (浮動小数・`bool`・`char`・構造体は不可)。1 欄の構造体の包みを区別型に直す `ksn fix` はありません。FFI (`extern`)・`bindgen` は区別型・範囲型を使いません。`Debug` の出力は `NodeId { value: 3 }` です。区別型を `HashMap` のキーにすると、派生 `Hash` の構造体と同じく KIR に下ろせず木走査 (バンドル) に退避します (W9040)。
+- 範囲型の `T.new(..)` は整数リテラルだけを受けます (const 名・式は `try_from_<基>` を通します)。範囲型の値の算術の証明は基の型の全範囲で行います (範囲を使う証明は未実装)。入れ子の範囲のパターン (`Some(0..=5)`) の網羅と `u128` の `match` の網羅は数えません (`_` が要ります)。`u128` 基の範囲型の上端は `i128::MAX` までです。
+- 契約 `pre` / `post` は公開で総称でない関数だけです。`result.len()`・128 ビットの引数・`&mut` / 所有の引数の `len()` は書けません。静的な証明は限られた形だけです: `panics never` の関数から `pre` を持つ関数を呼べるのは、呼ぶ直前に支配する条件か自分の `pre` から局所の名前・リテラルの比較として言えるときだけ (`v.len()` の項・メソッド呼び出し・関数値は示せず E4043)。`post` は全出口で引数 ± 整数が返るときだけ示せます (E4044)。`panics never` の呼び先の `pre` の確かめは KIR の下ろしだけで、木走査・バンドルへの退避では確かめません。
+- `ksn lock` の契約・範囲型の変化の門 (E9060・E9062) は署名の文字列の比べで、KIR の `contract` の表との突き合わせはありません。
+
+## 包んだ関数値 (`alloc.closure.pack`)
+
+- 環境を持つクロージャを型を消した関数値として持ち運ぶには `alloc.closure.pack(f)?` で包みます (E4040)。包んだ値は所有の `alloc.closure.Closure` で、Copy でも Clone でもありません (複製は `alloc.closure.try_clone`)。取り込める型はスカラー・`&str`・`move` した `Vec` / `String` (要素が所有物でないもの) です。ほかは下ろせない理由を出して木走査へ退避します。`ksn fix` の E4040 の直しは、戻り値の位置など限られた形だけです (呼び出し側は人が直します)。型を消した関数値を組にするのは `pack` を使うプログラムだけです。
+- 参照を要素に持つ配列 (`[&T; N]`・`[&mut x]`) は E3060 で拒みます。参照を取り込む閉包を総称の型引数 `T` に通して呼び出しの外へ出す形も E3060 です。
+
+## `Secret` と `HashMap.with_seed`
+
+- `std.secret.Secret<T>` は `Debug`・`Display`・`Clone` を持たず、`expose` は `&T` を返す形です (閉包形は KIR の単相化が対応するまで入れていません)。Drop での 0 消しと定数時間比較の保証はありません。
+- `alloc.collections.HashMap.with_seed(allocator, seed)` の種はハッシュ値だけを変えます (反復順は挿入順のまま)。既定の `new` は種 0 で、固定の種のままです。外部の入力を鍵にするときは `with_seed` を使ってください。
+
+## 能力の実行時の強制 (G14) の socket
+
+- 範囲つきの `io.net.connect` / `io.net.listen` だけを網の葉に持つ実行体は、AF_UNIX の socket (`io.display` が無いとき) と、範囲がすべて IP・CIDR のときの TCP 以外の AF_INET・AF_INET6 の socket (UDP など) を seccomp で拒みます。宛先は見ません (sockaddr は seccomp から見えません)。範囲に名前を書くと UDP (DNS) は通ります。`io.display` があるとパス名の UNIX は拒めません。
+- `io.display` だけで網の葉が無い実行体は AF_INET・AF_INET6 の socket を拒むので、TCP 経由の X11 (`DISPLAY=host:0`) は使えません (`io.net.connect` を足してください)。Wayland・ローカル X11 の UNIX ソケットは通ります。
+
+## 再現可能ビルド (G10)
+
+- sysroot の識別子は、リンクが読む crt・libgcc・libc の中身の hash です。musl の静的リンクは未で、同じ sysroot の hash のときに限り再現します。`ksn verify-bin --rebuild` は、証明書の ksn の識別子と sysroot の hash が今のものと同じときだけ一致を確かめ、違えば止まります。`kasane.toml` の path 依存がパッケージの外にあると写せず失敗します。`ksn build --verify-reproducible`・`ksn audit`・ksn 自身の再現の CI・出どころの記録の署名は未です。
+
+## 書き方の全面禁止 (B4)
+
+- Option / Result のコンビネータ (E2076)・`core.iter` のアダプタ (E2077)・`let _名前 = e` (E2078) は利用者のコードで禁止です。標準ライブラリの定義は下ろしの試験のために残してあります。`ksn fix` は E2077 を直しません。

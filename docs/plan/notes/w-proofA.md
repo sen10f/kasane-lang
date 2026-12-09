@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w/proofA の取り込みメモ (証明の段 A: A0・A-1・A-2)
 
 取り込み側が CHANGELOG・設計書・stage3-audit に写すための材料。この枝では文書本体 (CHANGELOG・設計・stage3-audit) を最後の整理で書き直していない。ただし 1 回目のコミットで書いた分 (CHANGELOG の「証明の段 A」項、stage3-audit の 1 行、arith-range-proof.md の「段 A の実施」節) が入っているので、下の「反証レビュー後の訂正」に合わせて直すこと。

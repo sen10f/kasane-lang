@@ -202,8 +202,8 @@
 | 2b | 済 (E1 は未確認) | 2026-12-08 | L1〜L10・`.ksnl`→`.ksn` の改名 (`.ksnl` 0 本)・2bD の移行の文書は 2026-12-08 に済 (stage2-steps.md の実施の記録)。stage2-steps.md が求める `e1-2b` の LLM 測定の結果は結果.md に見当たらない |
 | 2 の直後 | 一部 | 2026-12-08 | R6 (confine.rs)・R7 (起動前の差し込み)・R8 (R0b。強制あり・なしの食い違い 0) は 2026-12-08 に済。残りは CI と Debian 12 のカーネルの測定 (Q22)・UDP と UNIX ソケット (stage2-steps.md 3 章) |
 | 3 | 進行中 | | S3-1〜S3-8 (検算器の部品・信頼のビルドで pure_region を使わない・G12 の深さ・G13・MemLoad の数え・const の照合・支配の検査・下ろしきりの検算)・証明書の初版・G10・ruleset・`.ksnr` の手順 1〜4 の一部は済 (CHANGELOG の段 3)。残りは「段 3 の項目の照合」(docs/plan/実装計画.d/stage3-audit.md) |
-| 4 | 未着手 | | |
-| 5 | 未着手 | | |
+| 4 | 一部 | 2026-12-09 | 区別型 (C1)・境界の fail-closed と `core.num.Int` (C3・C5)・`Secret` と `HashMap.with_seed` (F9) は dev へ (枝 w/s4c1・w/s4c3・w/s4f9)。残りは段 4 の他の項目 |
+| 5 | 一部 | 2026-12-09 | 取り込みのある閉包の値 (`alloc.closure.pack` / `Closure`、E4040)・D3 後半の退避の解消 (skip 2 件)・D2 の適合試験 (P6・N1・N3) と engine-matrix の生成・F8 の残り (sysroot の hash・`verify-bin --rebuild`) は dev へ。残りは型つきの Ptr・const の評価の置き換え・木走査の削除 (M3 の残り・M4〜M6)・`t.fill[const M]` ほか |
 | 5 の後 | 未着手 | | 依存ごとの範囲 |
-| 6 | 未着手 | | |
+| 6 | 一部 | 2026-12-09 | 範囲型 (C1)・契約 `pre` / `post` (C5。利用者の決定で入れる) は dev へ (枝 w/s6range・w/s6contract・w/s6contract2)。証明器が範囲型の `.get()` の区間を使う道・契約の静的な証明の拡張 (`len()` の項ほか) は残り |
 | 7 | 未着手 | | |

@@ -77,3 +77,17 @@
 | 2026-12-03 | 段 1a の S5 細部 | wasm の `env:` の import と Windows の msvcrt は link の制限の外。hash の無い `{}` の `[trusted]` の行は「承認待ち」として受け、`ksn lock --diff` に面の全文を出し、承認で hash を書く | 同上 |
 | 2026-12-04 | 人の承認を AI が代わりに打てない形 | 門に掛かる承認は、root の持ち物の承認の記録 (`/etc/ksn/approvals/`、人が `sudo ksn approve` で書く) があるときだけ効く形にする (案 A)。枠に `approvals = "root"` を置いたときに有効になる。プラグインやフックの禁止 (Claude Code の管理者の設定を含む) は、コマンドの文字列の照合で `sh -c` やスクリプトで抜けられ、普通の設定は AI が書き換えられる (書き換えは実行中のセッションにも効く) ので、守りではなく正直な AI の誤りを早めに止める案内として扱う。前提は AI に sudo が無いこと (sudo の無い専用のユーザーが確実)・sudo で走らせる ksn を AI が書けないこと。WSL は `wsl -u root` で破れる。承認はリポジトリと一緒に動かない (人だけが持つ鍵の署名 (案 B) はチームで使う段で決める) | `docs/plan/実装計画.d/stage1a-steps.md` の G4 |
 | 2026-12-08 | 型つきの Ptr を段 5 で入れるか (信頼の変換 8 章の 26・改修計画の決定 45) | 入れる。段 5 で `Ty::Ptr(u32)` と区域の表、PtrAdd の型付けを入れて G1 の型と範囲を「検算 (前提つき: 区域 0・Buf の長さの不変条件)」にする。所有の注記は別に決める | 測った割合 (MemLoad・MemStore は user 94.5%・総称でない std 77.6% が検算になる形。PtrAdd と要素の bitcast は数 % でほとんどが Buf の要素) を見た利用者の決定。信頼の変換 2.1 の 1・8 章の 26 |
+| 2026-12-09 | 区別型の演算 (C1・決定 28) | 比較 (`==` `!=` `<` `<=` `>` `>=`) だけ許し、算術は `.get()` で取り出してから行う | `docs/design/設計_改修計画.md` C1、`spec/language.md` 3.1 |
+| 2026-12-09 | 範囲のパターンの区間 (C1) | `lo..=hi` の閉区間だけ (半開区間は無い)。範囲型の `match` の網羅は範囲で数える | `設計_証明の導入.md` 2.3、`spec/language.md` 3.1 |
+| 2026-12-09 | 範囲型の `try_from_<基>` の戻り値 | `Result<T, core.num.TryFromIntError>` (当初案の `Option<T>` を直す) | `設計_証明の導入.md` 2.3 |
+| 2026-12-09 | 範囲型・契約の `.ksnr` での形 | Rust に対応が無いので属性 `#[range(lo, hi)]`・`#[pre(..)]`・`#[post(..)]` | `設計_入力言語と拡張子.md`、`spec/language.md` |
+| 2026-12-09 | B4 の書き方の全面禁止 | Option/Result のコンビネータ (`map`・`and_then`・`unwrap_or`・`ok_or`・`map_err`) と core.iter のアダプタ (`map`・`filter`・`enumerate`・`take`・`fold`・`count`) を利用者のコードで禁止 (E2076・E2077)、捨てる束縛は `let _ = e` の 1 通り (`let _名前 = e` は E2078)。`unwrap`・`expect`・`is_some` 系・`Result.ok()` は対象外 | `設計_改修計画.md` B4、`設計_書き方は1通り.md`、`spec/language.md` 4.6 |
+| 2026-12-09 | 隠しの `KSN_ALLOW_B4` | debug ビルドか `test-hooks` の試験用ビルドだけが読む。配布の実行体では E2076・E2077 を出し続ける | `docs/plan/notes/w-b4gate.md` |
+| 2026-12-09 | 参照を要素に持つ配列 (D3) | 検査器で拒む (E3060。`&str` / `&[T]` の要素は除く) | `設計_VM一本化.md` 表 13 |
+| 2026-12-09 | `t.fill[const M]` の const パラメータ (D3) | 木走査の削除と同時に外す (それまで退避の理由に残す) | `設計_VM一本化.md` 表 4 |
+| 2026-12-09 | 参照を取り込む閉包 `capture [&n]` | 参照と同じ 2 級の値 (欄・容れ物・チャネル・spawn・返す・総称の `T` 経由で外へ出す形は E3060)。値で運ぶなら `capture [move n]` | `spec/language.md` 4.1、`docs/borrow_rules.md` K4 |
+| 2026-12-09 | 型を消した閉包値の環境 (M3) | 環境はヒープに置き、署名に `uses [alloc]` を要求する。確保の失敗は `Result` で返し、`pack(f)?` を明示する字面にする (E4040)。包んだ閉包は非 Copy の専用の型 `alloc.closure.Closure` (複製は明示の `try_clone`) | `設計_VM一本化.md` 表 13、`spec/language.md` 4.3 |
+| 2026-12-09 | 契約 `pre` / `post` を入れるか (C5・段 6) | 設計どおり入れる (符号は E4043〜E4045。`type_def` の `invariant` は入れない) | `設計_証明の導入.md` 2.4 |
+| 2026-12-09 | TotalF64 (全順序の浮動小数の型) | 入れない | `設計_改修計画.md` C3 |
+| 2026-12-09 | `.ksnr` の往復の分母に入れる標準ライブラリの単体 | `fix`・`fmt` を当てられない標準ライブラリの単体 (対象の 2 本) も、写しの結果を元と直接比べて分母に入れる。基本型の impl は今のモジュールの下の名前に写し、(型).名前の形でない impl のメソッド名は属性 `#[fqn("..")]` で残す | `CHANGELOG.md` (w/ksnr7) |
+| 2026-12-09 | E9071 の受け入れ | 証明の段 A の `wrapping_*` → `+` / `-` の書き換え・HashMap の欄 (seed) の追加・B4 の書き換え (コンビネータ → match・for) で変わる公開関数の KIR の hash を、`ksn lock --diff` で確かめて `ksn lock --accept <依存>@<トークン>` で受け入れる | `docs/plan/notes/w-fix8.md` 9、`w-b4.md` |

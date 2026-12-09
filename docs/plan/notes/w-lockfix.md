@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w-lockfix: `ksn update` のあとの `ksn lock --upgrade` が E9071 を承認なしに消す穴
 
 ## 原因

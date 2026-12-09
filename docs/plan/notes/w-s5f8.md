@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w/s5f8: F8 の残り (sysroot の固定・verify-bin --rebuild・再現の道具)
 
 起点 dev 006174be。実装だけ。試験は書いたが回していない。cargo check (dev-fast・--no-default-features --bins) は通した。

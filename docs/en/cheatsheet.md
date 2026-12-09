@@ -7,7 +7,7 @@
 Read this before writing. "Wrong" is a form that is stopped by the diagnostic shown; "Right" is the form that passes in the same place (verified with `ksn check`).
 
 - **Integer `+ - *`** (E4004): a `panics never` function cannot use operators that can overflow.
-  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `a.checked_add(b).ok_or(app.Error.Overflow)?`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (`saturating_*` and `wrapping_*` clamp or wrap around, which means something else, so do not use them. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
+  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `match a.checked_add(b) { Some(v) => v, None => return Err(app.Error.Overflow) }`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (`saturating_*` and `wrapping_*` clamp or wrap around, which means something else, so do not use them. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
 - **`,` after a `match` arm** (E0049): arms are separated by lines. Do not write a trailing `,`.
   - Wrong: `Some(v) => v,`　Right: `Some(v) => v`
 - **`as` casts** (E0042): there are no casts. Use `from_*` to widen and `try_from_*` (returns `Result`) to narrow.
@@ -152,9 +152,9 @@ For unimplemented places, use `core.panic.panic("todo")`, and for unreachable pl
 In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. `+` and `-` that provably cannot overflow can be written too: `i + 1` when a dominating `i < n` holds (the body of `while i < n`, the then-branch of `if i < n`), and `x - k` (k an integer literal) when `x >= k`, `x > 0` (k = 1), etc. dominates. Assigning after the condition drops the fact. `v.len() - 1` is not a term, so bind `let n = v.len()` first. A provable `x.wrapping_add(1)` is E4037 (`ksn fix` rewrites it to `x + 1`). The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. `saturating_*` (clamp) and `wrapping_*` (wrap around) mean something else, so do not use them unless that is the intent.
 
 ```ksn fragment
-let total = a.checked_add(b).ok_or(app.Error.Overflow)?
-let diff  = a.checked_sub(b).ok_or(app.Error.Underflow)?
-let prod  = a.checked_mul(b).ok_or(app.Error.Overflow)?
+let total = match a.checked_add(b) { Some(v) => v, None => return Err(app.Error.Overflow) }  // write the arms on separate lines in real code
+let diff  = match a.checked_sub(b) { Some(v) => v, None => return Err(app.Error.Underflow) }
+let prod  = match a.checked_mul(b) { Some(v) => v, None => return Err(app.Error.Overflow) }
 let wrapped = a.wrapping_add(b)   // 巻き戻しを意図
 let clamped = a.saturating_add(b) // 上端・下端で打ち止め
 ```
@@ -255,7 +255,7 @@ core.mem.drop(m.insert(key, value)?)
 let mut line = std.string.String.new()
 line.push_str("n=")?
 line.push_i64(i64.from_i32(n))?
-line.push_bytes(buf)?        // buf: &[u8]。エラーは PushBytesError（UTF-8 でなければ InvalidUtf8）。AllocError と混ぜるなら map_err(f)?
+line.push_bytes(buf)?        // buf: &[u8]。エラーは PushBytesError（UTF-8 でなければ InvalidUtf8）。AllocError と混ぜるなら `match` で `Err(e) => return Err(f(e))`
 let a = std.string.String.replace(std.alloc.SYSTEM, "a-b", "-", "+")?   // "a+b"
 let parts = ["x", "y", "z"]
 let j = std.string.String.join(std.alloc.SYSTEM, &parts, ", ")?        // "x, y, z"
@@ -721,7 +721,7 @@ fn t.long() -> u32 uses [] panics never
 end t.long
 ```
 
-### Converting the error type with `?` (`.map_err(function)?`)
+### Converting the error type with `?` (`match` and `return Err(function(e))`)
 `?` works only when the error types match exactly, or when your own error enum has `derive [From]` and a variant whose only payload is the original type. Otherwise convert with a named function. `?` on `Option` has no conversion.
 
 ```
@@ -744,7 +744,55 @@ fn t.main() -> Result<(), t.Error> uses [alloc] panics never
     Ok(())
 end t.main
 ```
-`t.conv` wraps `alloc.alloc.AllocError` as `t.Error.Alloc(e)`, and `.map_err(t.conv)?` connects it to `?`.
+`t.conv` wraps `alloc.alloc.AllocError` as `t.Error.Alloc(e)`, and `Err(e) => return Err(t.conv(e))` in the `match` connects it (`map_err` is E2076).
+
+### Distinct types, range types and contracts
+Give an integer its own type so that indices and the like cannot be mixed up. `type t.NodeId = usize pub` is a type distinct from `usize`; make one with `t.NodeId.new(i)` and read it with `.get()` (only comparisons are allowed; do arithmetic after `.get()`).
+
+```ksn
+type t.NodeId = usize pub
+
+fn t.slot(ids: &[usize], n: t.NodeId) -> usize uses [] panics may
+    ids[n.get()]
+end t.slot
+```
+
+The range of a single value such as a percentage goes in a range type, `type t.Percent = u8 range 0..=100 pub` (writing it in `pre` is E0076). Run-time values go through `t.Percent.try_from_u8(x)` (an `Err` when out of range) and are handled with `match`. A literal is `t.Percent.new(50u8)` (out of range, a variable or an expression is E2086). `match` accepts range patterns `lo..=hi` (closed only).
+
+```ksn
+type t.Percent = u8 range 0..=100 pub
+
+fn t.label(x: u8) -> u8 uses [] panics never
+    match t.Percent.try_from_u8(x) {
+        Ok(p) => match p {
+            0..=49 => 0u8
+            50..=100 => 1u8
+        }
+        Err(_) => 2u8
+    }
+end t.label
+```
+
+Relations between arguments (index or subtraction preconditions) go in `pre` / `post` continuation lines right after the header of a `pub` function. A `panics may` function checks `pre` on entry and `post` on exit at run time; a `panics never` caller must show it from a dominating condition or its own `pre`, otherwise E4043.
+
+```ksn fragment
+fn t.step(x: u32, n: u32) -> u32 uses [] panics may pub
+  pre x < n - 1
+    x + 1u32
+end t.step
+```
+
+### Returning a closure with an environment as a function value (`alloc.closure.pack`)
+To return a closure with a non-empty `capture` as an erased function value, pass it through a generic `T` out of the call, or make it the value of an `if` / `match`, wrap it with `alloc.closure.pack(f)?` (E4040). The wrapped value is an owned `alloc.closure.Closure`, called as an ordinary `f(x)`; clone it with `alloc.closure.try_clone(&f)?`. Capture by `move`, not by reference (`capture [&x]` is E3060).
+
+```ksn
+fn t.make(n: u32) -> Result<alloc.closure.Closure<fn() -> u32 uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    let f = alloc.closure.pack(fn() -> u32 capture [move n] {
+        n
+    })?
+    Ok(f)
+end t.make
+```
 
 ### Linear values (E3003 / E3006)
 A type declared `linear` is consumed exactly once on every path out of its scope.

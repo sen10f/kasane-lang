@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w-b4gate: 隠しの KSN_ALLOW_B4 を試験用のビルドだけで効かせる
 
 - `stage0/src/tast_rules/oneway.rs` の `combinator` は、`cfg!(any(debug_assertions, feature = "test-hooks"))` のときだけ `KSN_ALLOW_B4=1` を読む (`KSN_TEST_APPROVALS` と同じ作法)。配布の実行体 (release・test-hooks なし) では E2076・E2077 を出し続ける。

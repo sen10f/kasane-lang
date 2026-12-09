@@ -148,3 +148,33 @@ The stage 3 cross-check of constant evaluation (trust transformation 5.5, item 1
 - The effects (effect table version 2): the window, GPU and event functions are `io.display`, the clipboard is `io.clipboard.read` / `io.clipboard.write`, `png_write` (which writes a file) is `uses [io.fs.write]`, and `shape_text`, `raster_glyph` and `line_height` (which open a font) are `uses [alloc, io.fs.read]`.
 - Every entry point is serialized by one mutex, so the functions can be called from several threads but do not run at the same time.
 - The window, event, IME and clipboard paths (SDL3) have not been tried on real hardware, because the development environment has no SDL3. The text path has only been checked with a substitute for the golden images' Noto Sans CJK font, where the VM and native write the same PNG. After the glyph coverage, glyph position and quad seam fixes, `ui/golden/linux-llvmpipe/text.png` has not been regenerated (it still shows the wrong picture from before the fixes). Regenerating it also changes the background, not only the glyphs: the scene calls only `draw_glyphs`, so before the fixes the background was never cleared and stayed transparent black (0, 0, 0, 0); now it is cleared to the `begin` colour (grey 0.1). It has to be regenerated with `GOLDEN_UPDATE=1 ui/tools/run_golden.sh` on a machine that has Noto Sans CJK.
+
+## Distinct types, range types and contracts
+
+- The base type of a distinct or range type is one of the 12 integer types only (no floats, `bool`, `char` or structs). There is no `ksn fix` that turns a one-field wrapper struct into a distinct type. FFI (`extern`) and `bindgen` do not use distinct or range types. `Debug` prints `NodeId { value: 3 }`. A distinct type used as a `HashMap` key cannot be lowered to KIR (as with any struct with derived `Hash`) and falls back to the tree walker (W9040).
+- `T.new(..)` of a range type accepts integer literals only (go through `try_from_<base>` for const names and expressions). Proofs about range-type values are done over the full range of the base type (using the range is not implemented). Exhaustiveness is not counted for nested range patterns (`Some(0..=5)`) or for a `match` on `u128` (a `_` is required). The upper bound of a range type over `u128` is at most `i128::MAX`.
+- Contracts `pre` / `post` exist only on `pub`, non-generic functions. `result.len()`, 128-bit arguments and `len()` of a `&mut` or owned argument cannot be written. Static proof covers a limited set of forms: a `panics never` function can call a function with a `pre` only when the `pre` follows from a dominating condition or its own `pre` as a comparison of local names and literals (a `v.len()` term, a method call or a function value is not proved: E4043). A `post` is proved only when every exit returns an argument plus or minus an integer (E4044). The `pre` of a `panics never` callee is checked only by the KIR lowering, not by the tree walker or bundle fallback.
+- The `ksn lock` gate for contract and range changes (E9060, E9062) compares signature strings; it is not cross-checked against the KIR `contract` table.
+
+## Wrapped function values (`alloc.closure.pack`)
+
+- To carry a closure with an environment as an erased function value, wrap it with `alloc.closure.pack(f)?` (E4040). The wrapped value is an owned `alloc.closure.Closure`, neither Copy nor Clone (clone it with `alloc.closure.try_clone`). Captured types are limited to scalars, `&str` and moved `Vec` / `String` (whose elements own nothing); other forms are reported with a reason and fall back to the tree walker. The `ksn fix` repair for E4040 covers only a few shapes such as the return position (callers are fixed by hand). Erased function values become pairs only in programs that use `pack`.
+- Arrays whose elements are references (`[&T; N]`, `[&mut x]`) are rejected with E3060, as is passing a reference-capturing closure through a generic type parameter `T` out of the call.
+
+## `Secret` and `HashMap.with_seed`
+
+- `std.secret.Secret<T>` has no `Debug`, `Display` or `Clone`, and `expose` returns `&T` (the closure form is not provided until KIR monomorphization supports it). There is no zeroing on drop and no constant-time comparison guarantee.
+- The seed of `alloc.collections.HashMap.with_seed(allocator, seed)` changes only hash values (iteration order stays insertion order). The default `new` uses seed 0, a fixed seed. Use `with_seed` when external input is used as keys.
+
+## Runtime confinement (G14): sockets
+
+- An executable whose network leaves are all scoped `io.net.connect` / `io.net.listen` has AF_UNIX sockets (when `io.display` is absent) and, when every scope entry is an IP or CIDR, non-TCP AF_INET/AF_INET6 sockets (UDP etc.) rejected by seccomp on `socket()`. Destinations are not inspected (seccomp cannot read sockaddr). A hostname in the scope keeps UDP (DNS) open. With `io.display`, pathname UNIX sockets cannot be rejected.
+- An executable with `io.display` but no network leaf has AF_INET/AF_INET6 sockets rejected, so X11 over TCP (`DISPLAY=host:0`) does not work (add `io.net.connect`). Wayland and local X11 UNIX sockets work.
+
+## Reproducible builds (G10)
+
+- The sysroot identifier is a hash of the contents of the crt, libgcc and libc files the link reads. Static linking against musl is not done; builds reproduce only for the same sysroot hash. `ksn verify-bin --rebuild` verifies byte equality only when the ksn identifier and sysroot hash in the certificate match the current ones, and stops otherwise. A path dependency in `kasane.toml` outside the package cannot be copied, so the rebuild fails. `ksn build --verify-reproducible`, `ksn audit`, a CI for reproducing ksn itself and signing of the provenance record are not done.
+
+## Banned spellings (B4)
+
+- Option/Result combinators (E2076), `core.iter` adapters (E2077) and `let _name = e` (E2078) are banned in user code. The standard library definitions remain for the lowering tests. `ksn fix` does not repair E2077.

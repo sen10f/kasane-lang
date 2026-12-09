@@ -1,3 +1,5 @@
+写し済み (w/docs6)
+
 # w/s6contract・w/s6contract2: 関数の前後条件 `pre` / `post` (C5・設計_証明の導入 2.4〜2.6・段 6)
 
 枝 `w/s6contract` (起点 `w/s6range` の 7f15e8c5) が構文・実行時の確かめ・lock の門を入れ、枝 `w/s6contract2` (`w/s6contract` から分岐、`dev` の 6c12b2b3 を取り込み済み) が符号の付け替えと静的な証明 (前段 + 検算器 K12)・案・反例を入れた。CHANGELOG・設計書は未更新 (このメモを取り込み側が写す)。利用者が「設計どおり入れる」と決めたもの。
