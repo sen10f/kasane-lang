@@ -996,7 +996,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     out.extend(dv);
     // `panics never` の関数の trap 付きの `+` / `-` は、支配する分岐の条件から溢れないことが読み取れること (証明の段 A-1)。
     for f in m.funcs.iter().filter(|f| !f.may_panic) {
-        out.extend(crate::kverify::arith::unproven(f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
+        out.extend(crate::kverify::arith::unproven(m, f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
     }
     out
 }

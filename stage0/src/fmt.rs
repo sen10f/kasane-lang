@@ -27,6 +27,38 @@ pub fn mechanical(text: &str) -> Vec<String> {
     out
 }
 
+/// 前後条件の継続行 (ヘッダの直後の `  pre ..` / `  post ..`) を正規形にする (設計_証明の導入 2.5): `&&` は 1 行 1 項に割り、
+/// 定数は右、原子どうしでは `>`・`>=` を `<`・`<=` に向きをそろえ、`pre` を `post` の前に並べる。読めない式は触らない (検査が誤りにする)。
+fn canon_contracts(lines: &mut Vec<String>) {
+    let mut i = 0;
+    while i < lines.len() {
+        if !lines[i].starts_with("fn ") {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        let mut pre: Vec<String> = vec![];
+        let mut post: Vec<String> = vec![];
+        let mut ok = true;
+        while j < lines.len() {
+            let Some((kw, text)) = crate::contract::split_line(&lines[j]) else { break };
+            let terms = lexer::lex(&format!("{text}\n")).ok().and_then(|t| crate::parser::parse_expr_line(t).ok()).and_then(|e| crate::contract::terms_of(&e, kw == "post").ok());
+            match terms {
+                Some(ts) => (if kw == "pre" { &mut pre } else { &mut post }).extend(ts.iter().map(|t| format!("  {kw} {}", t.text()))),
+                None => ok = false,
+            }
+            j += 1;
+        }
+        if ok && j > i + 1 {
+            pre.extend(post);
+            let n = pre.len();
+            lines.splice(i + 1..j, pre);
+            i += n;
+        }
+        i += 1;
+    }
+}
+
 /// 行末にだけ付く印 (`;` と match の腕の末尾の `,`) を消してから整形する (`ksn fmt` の先頭。
 /// 設計_書き方は1通り.md 12 章)。`check` は従来どおり E0040 / E0049 (書き方の揺れなので E0020) で拒む。
 /// 見つけ方も消し方も `ksn fix` の同じコードの修正と同じ (rustisms::scan と fixes::fixes_for)。
@@ -1037,6 +1069,7 @@ pub fn format_source_with(text: &str, path: &str, canon: bool, own_len: bool) ->
     };
     let mut lines = mechanical(text);
     if canon {
+        canon_contracts(&mut lines);
         crate::fmt_struct::canon(&mut lines);
         fix_forms(&mut lines);
         // 1 行の中のトークンの間隔 (spacing.rs の表) と、デフォルト確保器の短縮名書き換え。

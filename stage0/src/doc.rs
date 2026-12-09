@@ -435,6 +435,13 @@ fn def_block(
     ));
     let src = body_text(it, full);
     out.push_str(&format!("<pre class=\"sig\"><code>{}</code></pre>", ctx.linkify(&src, &d.name)));
+    // 関数の前後条件 (ヘッダの継続行)。`contract_tags` の「契約」は効果の宣言なので、ここは前提・保証と呼んで分ける。
+    for (label, ts) in [("前提 (pre)", &d.pre), ("保証 (post)", &d.post)] {
+        if !ts.is_empty() {
+            let items: Vec<String> = ts.iter().map(|t| format!("<code>{}</code>", esc(&t.text()))).collect();
+            out.push_str(&format!("<p class=\"note\">{}: {}</p>", label, items.join(" ")));
+        }
+    }
     if d.kw == "fn" && d.inferred {
         out.push_str(&format!(
             "<p class=\"note\">ヘッダは <code>uses</code> / <code>panics</code> を省略しているため、本体から推論した契約を表示しています: {}</p>",

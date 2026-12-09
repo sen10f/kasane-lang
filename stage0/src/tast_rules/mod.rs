@@ -16,4 +16,5 @@ pub mod mutability;
 pub mod unsafe_calls;
 pub mod bounds;
 pub mod oneway;
+pub mod contract_call;
 pub mod range_lit;

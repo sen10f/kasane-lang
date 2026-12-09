@@ -19,6 +19,8 @@ mod ksnr_rev;
 mod ksnh_sync;
 mod lexrules;
 mod arith_proof;
+mod contract;
+mod contract_fns;
 mod check;
 mod check_cache;
 mod const_xcheck;

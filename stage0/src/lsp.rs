@@ -922,7 +922,7 @@ impl Server {
             let Some((l, _)) = self.ctx(&loc.root) else { return Ok(Value::Null) };
             let srcs = Self::sources(l);
             let (header, doc) = match find_fn(&srcs, &loc.fqns[0]) {
-                Some(Found::Def(d, s)) => (d.header.clone(), doc_comment(s, d)),
+                Some(Found::Def(d, s)) => (d.pre.iter().map(|t| ('p', t)).collect::<Vec<_>>().into_iter().chain(d.post.iter().map(|t| ('q', t))).fold(d.header.clone(), |a, (k, t)| format!("{a}\n  {} {}", if k == 'p' { "pre" } else { "post" }, t.text())), doc_comment(s, d)),
                 Some(Found::Line(s, ln)) => (s.lines[ln - 1].trim().to_string(), String::new()),
                 None => return Ok(Value::Null),
             };

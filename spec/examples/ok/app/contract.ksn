@@ -1,0 +1,15 @@
+fn app.contract.at(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n
+    x
+end app.contract.at
+
+fn app.contract.first(x: u32, n: u32) -> u32 uses [] panics may pub
+    app.contract.at(x, n)
+end app.contract.first
+
+fn app.contract.step(x: u32, n: u32, v: &std.vec.Vec<u8>) -> u32 uses [] panics may pub
+  pre x < n - 1
+  pre v.len() >= 1
+  post x < result
+    x + 1u32
+end app.contract.step

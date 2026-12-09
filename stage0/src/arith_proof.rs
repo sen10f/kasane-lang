@@ -13,7 +13,8 @@ use std::sync::Mutex;
 
 use crate::check::{children, is_nil, items, nf, nline, nname, pat_binds, st, strs};
 use crate::parser::{nid, V};
-use crate::program::Def;
+use crate::kir::{cc_bounds, cc_flip, cc_holds, CSide, Cc, FSide};
+use crate::program::{Def, Program, Resolved, Target};
 
 /// 証明できる所の `wrapping_add` / `wrapping_sub` を誤り (E4037) にするか。`ksn fix` が `+` / `-` に直す。コーパスの書き換えが終わったので true (段 A-2)。
 pub const PROVEN_WRAPPING_IS_ERROR: bool = true;
@@ -40,6 +41,31 @@ struct Facts {
     ge: HashMap<String, u128>,
     ge_u: HashMap<String, u128>,
     locals: HashSet<String>,
+    /// `x <= n` の上限 (契約の `pre` の証明。数学上の整数)。
+    hi: HashMap<String, i128>,
+    /// `x != k`。
+    ne: HashSet<(String, i128)>,
+    /// `a < b` / `a <= b` (局所の名前の対)。
+    lt_rel: HashSet<(String, String)>,
+    le_rel: HashSet<(String, String)>,
+    /// 入口の値のままの引数 (代入・同名の束縛で消える。`post` の `result` の式と引数を結ぶ)。
+    ent: HashSet<String>,
+}
+
+/// 契約の項の片辺: 名前 ± 定数、または定数。
+#[derive(Clone)]
+enum FL {
+    N(String, i128),
+    C(i128),
+}
+
+impl FL {
+    fn shift(&self, k: i128) -> FL {
+        match self {
+            FL::N(x, a) => FL::N(x.clone(), a + k),
+            FL::C(a) => FL::C(a + k),
+        }
+    }
 }
 
 impl Facts {
@@ -47,6 +73,11 @@ impl Facts {
         self.lt.remove(k);
         self.ge.remove(k);
         self.ge_u.remove(k);
+        self.hi.remove(k);
+        self.ent.remove(k);
+        self.ne.retain(|(n, _)| n != k);
+        self.lt_rel.retain(|(a, b)| a != k && b != k);
+        self.le_rel.retain(|(a, b)| a != k && b != k);
     }
     fn remove_all(&mut self, ks: &HashSet<String>) {
         for k in ks {
@@ -62,6 +93,10 @@ impl Facts {
         let e = self.ge.entry(k).or_insert(0);
         *e = (*e).max(v);
     }
+}
+
+fn lit_i(e: &V) -> Option<i128> {
+    lit_u(e).and_then(|n| i128::try_from(n).ok())
 }
 
 fn lit_u(e: &V) -> Option<u128> {
@@ -141,14 +176,19 @@ fn negate(op: &str) -> &'static str {
     }
 }
 
-struct W {
+struct W<'a> {
     poison: HashSet<String>,
     out: HashMap<u32, Site>,
     file: String,
     never: bool,
+    p: &'a Program,
+    /// 自分の `post` (KIR の項) と引数の名前。`post` を示す必要があるとき (`never` で `post` がある) だけ `Some`。
+    post: Option<(Vec<crate::kir::CTerm>, Vec<String>)>,
+    /// 全部の出口で `post` が示せているか (出口の形が読めない・`?` があるときは偽)。
+    post_ok: bool,
 }
 
-impl W {
+impl W<'_> {
     /// 条件 `c` が `truth` のときに成り立つ事実を足す。
     fn facts(&self, c: &V, truth: bool, f: &mut Facts) {
         let a = nf(c);
@@ -186,6 +226,7 @@ impl W {
             ">=" => self.cmp("<=", b, a, f),
             "<" => {
                 // a < b: a + 1 は溢れない。a が (リテラル k なら) b >= k + 1。
+                self.rel(Cc::Lt, a, b, f);
                 if let Some(k) = key(a) {
                     if is_local_key(&k, f, &self.poison) {
                         f.lt.insert(k);
@@ -199,13 +240,16 @@ impl W {
             }
             "<=" => {
                 // a <= b: a がリテラル k なら b >= k。
+                self.rel(Cc::Le, a, b, f);
                 if let (Some(n), Some(k)) = (lit_u(a), key(b)) {
                     if is_local_key(&k, f, &self.poison) {
                         f.add_ge(k, n);
                     }
                 }
             }
+            "==" => self.rel(Cc::Eq, a, b, f),
             "!=" => {
+                self.rel(Cc::Ne, a, b, f);
                 for (x, y) in [(a, b), (b, a)] {
                     if lit_u(x) == Some(0) {
                         if let Some(k) = key(y) {
@@ -218,6 +262,207 @@ impl W {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// 契約の証明のための事実 (名前どうしの関係・名前と定数の関係)。`a cc b` が成り立つときに足す。
+    fn rel(&self, cc: Cc, a: &V, b: &V, f: &mut Facts) {
+        let name = |e: &V, f: &Facts| key(e).filter(|k| is_local_key(k, f, &self.poison));
+        match (name(a, f), name(b, f), lit_i(a), lit_i(b)) {
+            (Some(x), Some(y), _, _) if x != y => match cc {
+                Cc::Lt => {
+                    f.lt_rel.insert((x, y));
+                }
+                Cc::Le => {
+                    f.le_rel.insert((x, y));
+                }
+                Cc::Eq => {
+                    f.le_rel.insert((x.clone(), y.clone()));
+                    f.le_rel.insert((y, x));
+                }
+                _ => {}
+            },
+            (Some(x), None, _, Some(k)) => Self::bound(cc, x, k, f),
+            (None, Some(y), Some(k), _) => Self::bound(cc_flip(cc), y, k, f),
+            _ => {}
+        }
+    }
+
+    /// `x cc k` を事実にする。
+    fn bound(cc: Cc, x: String, k: i128, f: &mut Facts) {
+        let (lo, hi) = cc_bounds(cc, k);
+        if let Some(h) = hi {
+            let e = f.hi.entry(x.clone()).or_insert(h);
+            *e = (*e).min(h);
+        }
+        if let Some(l) = lo.filter(|&l| l > 0) {
+            f.add_ge(x.clone(), l as u128);
+        }
+        if cc == Cc::Ne {
+            if k == 0 {
+                let e = f.ge_u.entry(x.clone()).or_insert(0);
+                *e = (*e).max(1);
+            }
+            f.ne.insert((x, k));
+        }
+    }
+
+    /// 契約の `pre` を入口の事実にする (検算器と同じ導出 `CTerm::entry_facts`)。
+    fn seed(&self, t: &crate::kir::CTerm, names: &[String], f: &mut Facts) {
+        let ok: HashSet<String> = names.iter().filter(|n| is_local_key(n, f, &self.poison)).cloned().collect();
+        let nm = |i: usize| names.get(i).filter(|n| ok.contains(*n)).cloned();
+        for (cc, l, r) in t.entry_facts() {
+            let FSide::P(i) = l else { continue };
+            let Some(x) = nm(i) else { continue };
+            match r {
+                FSide::P(j) => {
+                    let Some(y) = nm(j) else { continue };
+                    match cc {
+                        Cc::Lt => {
+                            f.lt_rel.insert((x.clone(), y));
+                            f.lt.insert(x);
+                        }
+                        Cc::Le => {
+                            f.le_rel.insert((x, y));
+                        }
+                        Cc::Gt => {
+                            f.lt_rel.insert((y, x));
+                        }
+                        Cc::Ge => {
+                            f.le_rel.insert((y, x));
+                        }
+                        _ => {}
+                    }
+                }
+                FSide::K(k) => Self::bound(cc, x, k, f),
+            }
+        }
+    }
+
+    /// 引数の式を契約の片辺にする: 局所の名前か整数のリテラルだけ。
+    fn arg_lin(&self, e: &V, f: &Facts) -> Option<FL> {
+        if let Some(k) = lit_i(e) {
+            return Some(FL::C(k));
+        }
+        key(e).filter(|k| is_local_key(k, f, &self.poison)).map(|k| FL::N(k, 0))
+    }
+
+    /// 項 `l cc r` が `f` の事実から言えるか (検算器の `term_holds` の部分集合)。
+    fn holds(cc: Cc, l: &FL, r: &FL, f: &Facts) -> bool {
+        match (l, r) {
+            (FL::C(a), FL::C(b)) => cc_holds(cc, Some(*a), Some(*a), *b),
+            (FL::N(x, a), FL::N(y, b)) => {
+                let (mut lo, mut hi) = if x == y { (Some(0), Some(0)) } else { (None, None) };
+                if f.lt_rel.contains(&(x.clone(), y.clone())) {
+                    hi = Some(-1);
+                } else if f.le_rel.contains(&(x.clone(), y.clone())) {
+                    hi = Some(0);
+                }
+                if f.lt_rel.contains(&(y.clone(), x.clone())) {
+                    lo = Some(1);
+                } else if f.le_rel.contains(&(y.clone(), x.clone())) {
+                    lo = Some(0);
+                }
+                cc_holds(cc, lo, hi, b - a)
+            }
+            (FL::N(x, a), FL::C(k)) => Self::var_holds(cc, x, k - a, f),
+            (FL::C(k), FL::N(y, b)) => Self::var_holds(cc_flip(cc), y, k - b, f),
+        }
+    }
+
+    fn var_holds(cc: Cc, x: &str, d: i128, f: &Facts) -> bool {
+        if cc == Cc::Ne && f.ne.contains(&(x.to_string(), d)) {
+            return true;
+        }
+        let lo = f.ge.get(x).and_then(|&g| i128::try_from(g).ok());
+        cc_holds(cc, lo, f.hi.get(x).copied(), d)
+    }
+
+    /// 呼び出し `callee(args)` の呼び先の `pre` が全部、今の事実から言えるか。
+    fn call_pre_proven(&self, e: &V, f: &Facts) -> bool {
+        let a = nf(e);
+        if nname(&a[0]) != "Path" {
+            return false;
+        }
+        let Some(Resolved { target: Target::Fn(i), .. }) = self.p.resolve(&strs(&nf(&a[0])[0]), &self.file) else { return false };
+        let cd = &self.p.defs[i];
+        let args = items(&a[1]);
+        if cd.pre.is_empty() || cd.params.len() != args.len() {
+            return false;
+        }
+        let names: Vec<String> = cd.params.iter().map(|(p, _)| p.clone()).collect();
+        cd.pre.iter().all(|t| {
+            let t = t.to_kir(&names);
+            let sub = |s: CSide| match s {
+                CSide::Param(k, o) => args.get(k).and_then(|x| self.arg_lin(x, f)).map(|l| l.shift(o)),
+                CSide::Const(k) => Some(FL::C(k)),
+                _ => None,
+            };
+            matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if Self::holds(t.cc, &l, &r, f))
+        })
+    }
+
+    /// 出口の値 `e` で `post` の全項が言えるかを確かめ、言えなければ `post_ok` を偽にする。値は引数のまま (`x`)・`x ± 整数`・整数だけ読む。
+    fn exit(&mut self, e: &V, f: &Facts) {
+        let Some((terms, names)) = self.post.clone() else { return };
+        let param = |n: &str| (f.ent.contains(n) && is_local_key(n, f, &self.poison)).then(|| n.to_string());
+        let res: Option<FL> = (|| {
+            let a = nf(e);
+            match nname(e) {
+                "Lit" => lit_i(e).map(FL::C),
+                "Path" => param(&key(e)?).map(|n| FL::N(n, 0)),
+                "Bin" if st(&a[0]) == "+" => match (key(&a[1]), lit_i(&a[2]), lit_i(&a[1]), key(&a[2])) {
+                    (Some(x), Some(k), _, _) | (_, _, Some(k), Some(x)) => param(&x).map(|n| FL::N(n, k)),
+                    _ => None,
+                },
+                "Bin" if st(&a[0]) == "-" => param(&key(&a[1])?).and_then(|n| lit_i(&a[2]).map(|k| FL::N(n, -k))),
+                _ => None,
+            }
+        })();
+        let ok = res.is_some_and(|res| {
+            terms.iter().all(|t| {
+                let sub = |s: CSide| match s {
+                    CSide::Param(k, o) => names.get(k).and_then(|n| param(n)).map(|n| FL::N(n, o)),
+                    CSide::Result(o) => Some(res.shift(o)),
+                    CSide::Const(k) => Some(FL::C(k)),
+                    CSide::Len(..) => None,
+                };
+                matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if Self::holds(t.cc, &l, &r, f))
+            })
+        });
+        self.post_ok &= ok;
+    }
+
+    /// 本体の値の位置 (`Block` の最後の式・`if` / `else` の枝) の出口を辿る。`return` は `expr` が見る。
+    fn tail(&mut self, e: &V, f: &Facts) {
+        match nname(e) {
+            "Block" => {
+                let Some((last, init)) = items(&nf(e)[0]).split_last() else { return self.post_ok = false };
+                let g = self.block(init, f.clone());
+                if nname(last) == "ExprStmt" {
+                    self.tail(&nf(last)[0], &g);
+                } else {
+                    self.post_ok = false;
+                }
+            }
+            "If" => {
+                let a = nf(e);
+                if is_nil(&a[2]) {
+                    return self.post_ok = false;
+                }
+                let kc = kills_of(&a[0]);
+                let base = f.minus(&kc);
+                let mut t = base.clone();
+                self.facts(&a[0], true, &mut t);
+                t.remove_all(&kc);
+                self.tail(&a[1], &t);
+                let mut el = base;
+                self.facts(&a[0], false, &mut el);
+                el.remove_all(&kc);
+                self.tail(&a[2], &el);
+            }
+            "Return" => {}
+            _ => self.exit(e, f),
         }
     }
 
@@ -271,6 +516,10 @@ impl W {
                 }
             }
             "Call" | "MCall" => {
+                if self.never && nname(e) == "Call" && self.call_pre_proven(e, f) {
+                    self.site(e, false, None);
+                    return;
+                }
                 let (recv_text, recv_e, name, args): (String, Option<&V>, String, &[V]) = if nname(e) == "Call" && nname(&a[0]) == "Path" {
                     let s = strs(&nf(&a[0])[0]);
                     if s.len() != 2 {
@@ -336,7 +585,7 @@ impl W {
         matches!(nname(inner), "Return" | "Break" | "Continue")
     }
 
-    fn block(&mut self, stmts: &[V], mut f: Facts) {
+    fn block(&mut self, stmts: &[V], mut f: Facts) -> Facts {
         for s in stmts {
             let a = nf(s);
             match nname(s) {
@@ -375,6 +624,13 @@ impl W {
                         for k in g.lt {
                             f.lt.insert(k);
                         }
+                        f.lt_rel.extend(g.lt_rel);
+                        f.le_rel.extend(g.le_rel);
+                        f.ne.extend(g.ne);
+                        for (k, v) in g.hi {
+                            let e = f.hi.entry(k).or_insert(v);
+                            *e = (*e).min(v);
+                        }
                         for (k, v) in g.ge {
                             f.add_ge(k, v);
                         }
@@ -390,13 +646,28 @@ impl W {
                 }
             }
         }
+        f
     }
 
     fn expr(&mut self, e: &V, f: &Facts) {
         self.node_proof(e, f);
         let a = nf(e);
         match nname(e) {
-            "Block" => self.block(items(&a[0]), f.clone()),
+            "Return" if self.post.is_some() => {
+                if is_nil(&a[0]) {
+                    self.post_ok = false;
+                } else {
+                    self.exit(&a[0], f);
+                }
+            }
+            // `?` は関数から抜ける出口になるが値の形を読まない。
+            "Try" => self.post_ok = false,
+            _ => {}
+        }
+        match nname(e) {
+            "Block" => {
+                self.block(items(&a[0]), f.clone());
+            }
             "If" => {
                 self.expr(&a[0], f);
                 let kc = kills_of(&a[0]);
@@ -516,25 +787,50 @@ fn free_names(e: &V, out: &mut HashSet<String>) {
     }
 }
 
-/// 関数 `d` の本体で証明できた `+` / `-` (と `wrapping_*`) の節点。
-pub fn prove(d: &Def) -> HashMap<u32, Site> {
+fn run<'a>(p: &'a Program, d: &Def) -> Option<W<'a>> {
     if !ENABLED {
-        return HashMap::new();
+        return None;
     }
-    let Some(body) = &d.body else { return HashMap::new() };
+    let body = d.body.as_ref()?;
     // 中断する関数は枠 (メモリ) に値を移す状態機械に直されるので、検算器が SSA の値で追えない。証明しない。
     if d.uses.iter().any(|u| u == "suspend") {
-        return HashMap::new();
+        return None;
     }
     let mut poison = HashSet::new();
     poisoned(body, &mut poison);
-    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never: crate::check::never_like(d.panics.as_deref()) };
+    let never = crate::check::never_like(d.panics.as_deref());
+    let names: Vec<String> = d.params.iter().map(|(n, _)| n.clone()).collect();
+    let post = (never && d.kw == "fn" && !d.post.is_empty()).then(|| (d.post.iter().map(|t| t.to_kir(&names)).collect(), names.clone()));
+    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never, p, post, post_ok: true };
     let mut f = Facts::default();
-    for (n, _) in &d.params {
+    for n in &names {
         f.locals.insert(n.clone());
+        if !w.poison.contains(n) {
+            f.ent.insert(n.clone());
+        }
+    }
+    // `pre` は入口で成り立つ (`panics never` の関数だけ。検算器は同じ導出を入口の事実にする)。
+    if never && d.kw == "fn" {
+        for t in &d.pre {
+            let t = t.to_kir(&names);
+            w.seed(&t, &names, &mut f);
+        }
     }
     w.expr(body, &f);
-    w.out
+    if w.post.is_some() {
+        w.tail(body, &f);
+    }
+    Some(w)
+}
+
+/// 関数 `d` の本体で証明できた `+` / `-` (と `wrapping_*`、契約の `pre` を呼ぶ前に示せた呼び出し) の節点。
+pub fn prove(p: &Program, d: &Def) -> HashMap<u32, Site> {
+    run(p, d).map(|w| w.out).unwrap_or_default()
+}
+
+/// `panics never` の関数の `post` が、全部の出口で入口の `pre` と支配する条件から示せたか。`post` が無ければ真。
+pub fn post_proven(p: &Program, d: &Def) -> bool {
+    d.post.is_empty() || run(p, d).is_some_and(|w| w.post_ok)
 }
 
 /// `ksn fix`: 証明できる `x.wrapping_add(c)` / `x.wrapping_sub(k)` を `x + c` / `x - k` に直す案。

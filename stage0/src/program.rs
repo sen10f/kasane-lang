@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::contract;
 use crate::defs;
+use crate::parser;
 use crate::lexer;
 use crate::parser::{parse_body, Parser, V};
 
@@ -38,6 +40,9 @@ pub struct Def {
     pub distinct: bool,
     /// 範囲型 `type X = u8 range 0..=100 [pub]` の閉区間 (設計_証明の導入 2.3)。`distinct` のうち範囲を持つもの。
     pub range: Option<(i128, i128)>,
+    /// 前後条件の項 (正規形。`contract.rs`)。`pre` が先、`post` が後。
+    pub pre: Vec<contract::Term>,
+    pub post: Vec<contract::Term>,
     pub fields: Vec<(String, V, bool)>,
     /// `type` の欄ごとに、欄の型文面に現れるライフタイム名 (`'` を除く。`'static` も含む)。
     /// 型の `V` はライフタイムを持たないので、欄がどの領域を運ぶかはここから読む。
@@ -252,7 +257,8 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
             impl_targs: V::Nil,
             ..Default::default()
         };
-        let body_lines: Vec<&str> = if sp.end_line > 0 { lines[sp.line..sp.end_line - 1].to_vec() } else { vec![] };
+        let mut body_lines: Vec<&str> = if sp.end_line > 0 { lines[sp.line..sp.end_line - 1].to_vec() } else { vec![] };
+        let mut nc = 0usize;
         match sp.kw.as_str() {
             "import" | "test" => {
                 p.i = 1;
@@ -294,11 +300,16 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                     d.has_impls = true;
                 }
                 elide_fn_effects(&mut d).map_err(|m| format!("E0002|{}|1|{}", sp.line, m))?;
+                // 前後条件 (ヘッダの直後の継続行。`pre` が先、`post` が後)。本体の構文解析からは外す。
+                nc = parse_contracts(&mut d, &lines, sp)?;
+                if sp.end_line > 0 {
+                    body_lines.drain(..nc);
+                }
                 // 本体の `let x: 型 = ..` の型注釈が使うライフタイム。型の抽象木には残らないので、ここで名前を集める。
                 // 宣言の有無は `check_lifetime_names` が見る (E1126)。トレイトのメソッドの名前と同じ置き場 (`field_lifetimes`) を使う。
                 let mut lts: Vec<String> = vec![];
                 for (bi, bl) in body_lines.iter().enumerate() {
-                    let bt = line_tokens(bl.trim(), 1).map_err(|e| shift_err_col(e, sp.line + bi, indent_of(bl)))?;
+                    let bt = line_tokens(bl.trim(), 1).map_err(|e| shift_err_col(e, sp.line + nc + bi, indent_of(bl)))?;
                     let Some(l) = bt.iter().position(|t| t.kind == "kw" && t.text == "let") else { continue };
                     let Some(c) = bt[l..].iter().position(|t| t.kind == "op" && t.text == ":").map(|k| k + l) else { continue };
                     let eq = bt[c..].iter().position(|t| t.kind == "op" && t.text == "=").map_or(bt.len(), |k| k + c);
@@ -552,7 +563,7 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
         }
         if (sp.kw == "fn" && !sig) || sp.kw == "test" {
             let body = body_lines.join("\n") + "\n";
-            d.body = Some(parse_body(lexer::lex(&body).map_err(|e| shift_err(e, sp.line))?, sp.line)?);
+            d.body = Some(parse_body(lexer::lex(&body).map_err(|e| shift_err(e, sp.line + nc))?, sp.line + nc)?);
         }
         Ok(d)
     };
@@ -605,6 +616,86 @@ pub(crate) fn int_bounds(t: &str) -> (i128, i128) {
 }
 
 pub(crate) const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
+
+/// ヘッダの直後の継続行 (`  pre ..` / `  post ..`) を読み、`d.pre` / `d.post` に正規形の項を入れる。読んだ行数を返す。
+/// 置き場 (`pub` の非総称の関数、`pre` が先)・書ける形 (E0074)・定数の範囲 (E0076) をここで拒む。
+fn parse_contracts(d: &mut Def, lines: &[&str], sp: &defs::DefSpan) -> R<usize> {
+    let end = if sp.end_line > 0 { sp.end_line - 1 } else { lines.len() };
+    let mut nc = 0;
+    let mut seen_post = false;
+    while sp.line + nc < end {
+        let raw = lines[sp.line + nc];
+        let Some((kw, text)) = contract::split_line(raw) else { break };
+        let ln = sp.line + nc + 1;
+        let err = |code: &str, m: &str| format!("{code}|{ln}|3|{m}");
+        let post = kw == "post";
+        if !post && seen_post {
+            return Err(err("E0075", "`pre` lines come before `post` lines"));
+        }
+        seen_post |= post;
+        if d.header.split_whitespace().last() != Some("pub") {
+            return Err(err("E0075", "`pre` / `post` can only be written on a `pub` function (a contract is part of the public API)"));
+        }
+        if !d.generics.is_empty() {
+            return Err(err("E0075", "`pre` / `post` cannot be written on a generic function yet"));
+        }
+        if d.header.split_whitespace().any(|w| w == "impls") {
+            return Err(err("E0075", "`pre` / `post` cannot be written on a trait implementation (the trait declaration cannot state them, so callers through the trait could not rely on them)"));
+        }
+        let toks = line_tokens(&text, ln)?;
+        let e = parser::parse_expr_line(toks)?;
+        let ts = contract::terms_of(&e, post).map_err(|(c, m)| err(c, &m))?;
+        for t in ts {
+            for a in [Some(&t.lhs), t.rhs.as_ref()].into_iter().flatten() {
+                match a {
+                    contract::Atom::Param(n) => {
+                        let Some((_, ty)) = d.params.iter().find(|(pn, _)| pn == n) else {
+                            return Err(err("E0074", &format!("`{n}` is not an argument of `{}`", d.name)));
+                        };
+                        if !is_small_int(ty) {
+                            return Err(err("E0074", &format!("`{n}` is not an integer argument of at most 64 bits; compare `{n}.len()` or an integer argument")));
+                        }
+                    }
+                    contract::Atom::Len(n) => {
+                        if !d.params.iter().any(|(pn, _)| pn == n) {
+                            return Err(err("E0074", &format!("`{n}` is not an argument of `{}`", d.name)));
+                        }
+                        let shared = crate::contract_fns::header_params(&d.header).iter().any(|(pn, t)| pn == n && t.starts_with('&') && !t.starts_with("&mut"));
+                        if !shared {
+                            return Err(err("E0074", &format!("`{n}.len()` needs `{n}` to be a shared reference argument (`&T`)")));
+                        }
+                    }
+                    contract::Atom::ResultLen => {
+                        return Err(err("E0074", "`result.len()` cannot be written yet (compare an integer `result` or an argument)"));
+                    }
+                    contract::Atom::Result if !is_small_int(&d.ret) => {
+                        return Err(err("E0074", "`result` is not an integer of at most 64 bits; compare `result.len()` or return a smaller integer"));
+                    }
+                    _ => {}
+                }
+            }
+            if contract::is_const_range(&t) {
+                return Err(err("E0076", &format!("`{}` bounds one value by a constant: put the range in a range type (`type t.Name = u8 range 0..=100 pub`) instead of `{kw}`", t.text())));
+            }
+            if post {
+                d.post.push(t);
+            } else {
+                d.pre.push(t);
+            }
+        }
+        nc += 1;
+    }
+    Ok(nc)
+}
+
+/// 64 ビット以下の整数型か (契約の原子にできる型)。
+fn is_small_int(t: &V) -> bool {
+    let n = match t {
+        V::L(f) if f.len() >= 2 => text(&f[1]),
+        v => text(v),
+    };
+    matches!(n.as_str(), "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize")
+}
 
 /// 区別型の `new` と `get` (本体は構造体の欄 `value` の出し入れだけ)。字面に無い定義なので行は 0 (fmt・診断・refs は読み飛ばす)。
 /// ソースの `defs` には入れず、`Program::add_def` が足す。
@@ -911,8 +1002,8 @@ impl Program {
         }
     }
 
-    pub fn add_def(&mut self, d: Def) {
-        let extra = if d.distinct { distinct_fns(&d) } else { vec![] };
+    pub fn add_def(&mut self, mut d: Def) {
+        let extra = if d.distinct { distinct_fns(&d) } else { crate::contract_fns::expand(&mut d) };
         self.add_def_one(d);
         for f in extra {
             self.add_def_one(f);

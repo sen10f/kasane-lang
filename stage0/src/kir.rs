@@ -1359,6 +1359,117 @@ pub struct Module {
     /// 呼び先として残らない (呼び元も未下ろしになる)。VM はこの関数を退避で動かし、`--release` は E9040 で止める。
     /// 検算器 (`kverify::lowered`) が文面だけから数え、根から届くものを報告する (G8・SOUND-9)。文面では `unlowered <鍵> <理由>` の行。
     pub unlowered: Vec<(String, String)>,
+    /// `panics never` の関数の契約 (鍵の順)。検算器 (K12) が、呼ぶ直前の `pre` と return の `post` を支配する分岐の事実から確かめ直す (設計_証明の導入 2.4)。
+    /// 文面では `contract <鍵> pre|post <比較> <左> <右>` の行。
+    pub contracts: Vec<Contract>,
+}
+
+/// 契約の片辺: 原子 ± 定数 (`Const` は定数だけ)。`Param` は関数の引数の添字、`Len` は `&T` の引数の `len()` (検算器は項にしない)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CSide {
+    Param(usize, i128),
+    Result(i128),
+    Len(usize, i128),
+    Const(i128),
+}
+
+/// 契約の項 1 つ: `l cc r`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CTerm {
+    pub cc: Cc,
+    pub l: CSide,
+    pub r: CSide,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contract {
+    pub key: String,
+    pub pre: Vec<CTerm>,
+    pub post: Vec<CTerm>,
+}
+
+/// 事実の片辺 (引数の添字か定数)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FSide {
+    P(usize),
+    K(i128),
+}
+
+/// `v cc d` が成り立つときの `v` の区間 (下限, 上限。`Ne` は区間にならない)。
+pub fn cc_bounds(cc: Cc, d: i128) -> (Option<i128>, Option<i128>) {
+    match cc {
+        Cc::Lt => (None, Some(d - 1)),
+        Cc::Le => (None, Some(d)),
+        Cc::Gt => (Some(d + 1), None),
+        Cc::Ge => (Some(d), None),
+        Cc::Eq => (Some(d), Some(d)),
+        Cc::Ne => (None, None),
+    }
+}
+
+/// 値が区間 `[lo, hi]` にあるとき `v cc d` が言えるか。
+pub fn cc_holds(cc: Cc, lo: Option<i128>, hi: Option<i128>, d: i128) -> bool {
+    match cc {
+        Cc::Lt => hi.is_some_and(|h| h < d),
+        Cc::Le => hi.is_some_and(|h| h <= d),
+        Cc::Gt => lo.is_some_and(|l| l > d),
+        Cc::Ge => lo.is_some_and(|l| l >= d),
+        Cc::Eq => lo == Some(d) && hi == Some(d),
+        Cc::Ne => hi.is_some_and(|h| h < d) || lo.is_some_and(|l| l > d),
+    }
+}
+
+/// `cc` を左右入れ替えたもの。
+pub fn cc_flip(cc: Cc) -> Cc {
+    match cc {
+        Cc::Lt => Cc::Gt,
+        Cc::Le => Cc::Ge,
+        Cc::Gt => Cc::Lt,
+        Cc::Ge => Cc::Le,
+        c => c,
+    }
+}
+
+impl CTerm {
+    /// `pre` を入口で成り立つ事実にしたもの (前段と検算器が同じ導出を使う)。引数どうしは `x - y` の区間、引数と定数は `x` の区間から、
+    /// オフセットなしの比較 (`Lt`・`Le`・`Gt`・`Ge`・`Ne`) に弱める。`Result`・`Len` を含む項は事実にしない。
+    pub fn entry_facts(&self) -> Vec<(Cc, FSide, FSide)> {
+        let (cc, l, r) = (self.cc, self.l, self.r);
+        let mut out = vec![];
+        match (l, r) {
+            (CSide::Param(i, a), CSide::Param(j, b)) if i != j => {
+                let (lo, hi) = cc_bounds(cc, b - a);
+                match hi {
+                    Some(h) if h <= -1 => out.push((Cc::Lt, FSide::P(i), FSide::P(j))),
+                    Some(0) => out.push((Cc::Le, FSide::P(i), FSide::P(j))),
+                    _ => {}
+                }
+                match lo {
+                    Some(l) if l >= 1 => out.push((Cc::Gt, FSide::P(i), FSide::P(j))),
+                    Some(0) => out.push((Cc::Ge, FSide::P(i), FSide::P(j))),
+                    _ => {}
+                }
+            }
+            (CSide::Param(i, a), CSide::Const(k)) => {
+                let d = k - a;
+                let (lo, hi) = cc_bounds(cc, d);
+                if let Some(h) = hi {
+                    out.push((Cc::Le, FSide::P(i), FSide::K(h)));
+                }
+                if let Some(l) = lo {
+                    out.push((Cc::Ge, FSide::P(i), FSide::K(l)));
+                }
+                if cc == Cc::Ne {
+                    out.push((Cc::Ne, FSide::P(i), FSide::K(d)));
+                }
+            }
+            (CSide::Const(k), CSide::Param(j, b)) => {
+                return CTerm { cc: cc_flip(cc), l: CSide::Param(j, b), r: CSide::Const(k) }.entry_facts();
+            }
+            _ => {}
+        }
+        out
+    }
 }
 
 /// 総称の pub の関数の宣言。`uses` は具体名と効果変数を整列して持ち (中断 `suspend` があれば `alloc` も。`intern_sig` と同じ)、
@@ -1518,6 +1629,7 @@ impl Module {
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
             scope: self.scope.clone(),
+            contracts: self.contracts.iter().filter(|c| seen.contains(&c.key)).cloned().collect(),
             unlowered: self.unlowered.iter().filter(|u| seen.contains(&u.0)).cloned().collect(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
@@ -2013,6 +2125,13 @@ pub fn print_module(m: &Module) -> String {
     for (k, why) in &m.unlowered {
         s.push_str(&format!("unlowered {} {}\n", k, why));
     }
+    for c in &m.contracts {
+        for (w, ts) in [("pre", &c.pre), ("post", &c.post)] {
+            for t in ts {
+                s.push_str(&format!("contract {} {} {} {} {}\n", c.key, w, t.cc.name(), fmt_cside(t.l), fmt_cside(t.r)));
+            }
+        }
+    }
     if !m.aggs.is_empty() {
         s.push('\n');
         for (i, d) in m.aggs.iter().enumerate() {
@@ -2036,6 +2155,32 @@ pub fn print_module(m: &Module) -> String {
         s.push_str(&print_func(f));
     }
     s
+}
+
+fn fmt_cside(s: CSide) -> String {
+    match s {
+        CSide::Param(i, k) => format!("p{}{:+}", i, k),
+        CSide::Result(k) => format!("r{:+}", k),
+        CSide::Len(i, k) => format!("l{}{:+}", i, k),
+        CSide::Const(k) => format!("#{}", k),
+    }
+}
+
+fn parse_cside(t: &str) -> Option<CSide> {
+    if let Some(k) = t.strip_prefix('#') {
+        return k.parse().ok().map(CSide::Const);
+    }
+    let split = |r: &str| -> Option<(Option<usize>, i128)> {
+        let at = r.find(['+', '-'])?;
+        let idx = if at == 0 { None } else { Some(r[..at].parse::<usize>().ok()?) };
+        Some((idx, r[at..].parse::<i128>().ok()?))
+    };
+    match t.chars().next()? {
+        'p' => split(&t[1..]).and_then(|(i, k)| Some(CSide::Param(i?, k))),
+        'l' => split(&t[1..]).and_then(|(i, k)| Some(CSide::Len(i?, k))),
+        'r' => split(&t[1..]).and_then(|(i, k)| i.is_none().then_some(CSide::Result(k))),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------- テキスト形式 (読み込み)
@@ -2711,6 +2856,28 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         unlowered.push((k.to_string(), why.trim().to_string()));
         it.next();
     }
+    // 契約 (`contract <鍵> pre|post <比較> <左> <右>`。鍵の順)。
+    let mut contracts: Vec<Contract> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("contract ") else { break };
+        let bad = || perr(n, "contract の行が contract <鍵> pre|post <比較> <左> <右> の形でない");
+        let t: Vec<&str> = r.split(' ').collect();
+        let [key, w, cc, lhs, rhs] = t[..] else { return Err(bad()) };
+        let term = CTerm { cc: parse_cc(cc).ok_or_else(bad)?, l: parse_cside(lhs).ok_or_else(bad)?, r: parse_cside(rhs).ok_or_else(bad)? };
+        if contracts.last().map_or(true, |c| c.key.as_str() != key) {
+            if contracts.last().is_some_and(|c| c.key.as_str() > key) {
+                return Err(perr(n, format!("contract の鍵 {} が不正 (鍵の順)", key)));
+            }
+            contracts.push(Contract { key: key.to_string(), ..Default::default() });
+        }
+        let c = contracts.last_mut().unwrap();
+        match w {
+            "pre" if c.post.is_empty() => c.pre.push(term),
+            "post" => c.post.push(term),
+            _ => return Err(bad()),
+        }
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -2888,7 +3055,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope, unlowered })
+    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope, unlowered, contracts })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。

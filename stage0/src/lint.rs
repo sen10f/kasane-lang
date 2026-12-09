@@ -917,6 +917,10 @@ impl Lint {
                 if l.trim().is_empty() {
                     continue;
                 }
+                // 前後条件の継続行 (`  pre ..` / `  post ..`。2 桁) は本体の字下げの対象外。
+                if crate::contract::split_line(l).is_some() {
+                    continue;
+                }
                 let n = it.body_start + k + 1;
                 let ind = l.len() - l.trim_start_matches(' ').len();
                 let s = l.trim();

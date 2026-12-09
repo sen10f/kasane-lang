@@ -130,6 +130,15 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     }
                 }
             }
+            // `pre` を持つ `panics never` の関数の呼び出しは、呼ぶ直前に実行時の確かめ (違反は panic) が入る (`kir_lower.rs::call_def`)。
+            let pre_callees: Vec<usize> = match &e.res {
+                Some(Callee::Def(ci)) => vec![*ci],
+                Some(Callee::Methods(v)) => v.clone(),
+                _ => vec![],
+            };
+            if pre_callees.iter().any(|&i| !p.defs[i].pre.is_empty() && p.defs[i].panics.as_deref() == Some("never")) {
+                a.may = true;
+            }
             let name = if let TKind::MCall { name, .. } = &e.kind { name.as_str() } else { "" };
             match &e.res {
                 Some(Callee::Def(ci)) => def_call(p, d, &tr, &p.defs[*ci], e, args, &mut a),
@@ -721,6 +730,10 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             let (ln, col) = crate::parser::unpack_pos(d.line);
             Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line: ln, col, msg }
         };
+        // 契約の確かめのために本体を移した関数 (`contract_fns.rs`)。効果は元の関数の宣言が見る。
+        if d.line == 0 && d.name.ends_with("__body") {
+            continue;
+        }
         if d.inferred {
             // 省略は誤り (D13)。推論した値を示す (決まらないときは、従来の推論の値)。
             let (u, m) = if !a.uncertain.is_empty() { (d.uses.clone(), d.panics.as_deref() == Some("may")) } else { (a.uses.iter().cloned().collect(), a.may) };

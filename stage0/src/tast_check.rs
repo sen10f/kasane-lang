@@ -48,6 +48,8 @@ pub fn check(prog: &Program, user: &[usize], unsafe_modules: &[(String, String)]
     out.extend(crate::tast_rules::unsafe_calls::check(prog, user, &tast, unsafe_modules));
     // 型パラメータの境界の充足 (規則 I の拡張)。
     out.extend(crate::tast_rules::bounds::check(prog, user, &tast, &tk));
+    // 契約 (`pre` / `post`) の義務 (規則 P)。
+    out.extend(crate::tast_rules::contract_call::check(prog, user, &tast));
     // 範囲型の `new` は範囲内の整数リテラルだけ (規則 R)。
     out.extend(crate::tast_rules::range_lit::check(prog, user, &tast));
     // 書き方は 1 通り (規則 O、設計_書き方は1通り.md 12 章)。

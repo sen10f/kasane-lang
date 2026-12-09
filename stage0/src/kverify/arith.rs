@@ -9,14 +9,18 @@
 //! 確かめる形: `x + k` / `k + x` (k は 0 以上の定数) は `x` の上限 + k が型の最大以下、`x - k` は `x` の下限 - k が型の最小以上。
 //! 上限・下限は `x < y` (y が定数 c なら c - 1、そうでなければ最大 - 1)・`x <= c`・`x > y`・`x >= c`・`x == c`・`x != 最小 / 最大` から取る。
 //! 128 ビットの型・範囲外の定数は確かめない (拒む)。
+//!
+//! 契約 (`Module.contracts`、設計_証明の導入 2.4): 同じ事実で、(1) 契約のある関数を呼ぶ直前に `pre` の各項が成り立つこと、
+//! (2) 自分に `post` があれば各 `ret` で各項が成り立つことも確かめる。自分の `pre` は入口の事実 (`CTerm::entry_facts`、前段と同じ導出)。
+//! 項は数学上の整数の比較: 値どうしは `x - y` の区間、定数との比較は `x` の型の範囲と事実の区間。`len()` の項・`result.len()` は示さない。
 
 use std::collections::HashMap;
 
 use super::dom::{succs, Dom};
-use crate::kir::{Aop, BoolOp, Cc, Func, Mode, Op, Term, Ty, VId};
+use crate::kir::{cc_bounds, cc_flip, cc_holds, Aop, BoolOp, CSide, Cc, Contract, FSide, Func, Mode, Module, Op, Term, Ty, VId};
 
 /// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
-pub const K12_MARK: &str = "panics never の関数の trap 付きの算術:";
+pub const K12_MARK: &str = "panics never の関数の算術・契約の確かめ:";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Fact {
@@ -71,10 +75,30 @@ struct Cx<'a> {
     npred: Vec<usize>,
     memo: Vec<Option<Vec<Fact>>>,
     busy: Vec<bool>,
+    /// 入口で成り立つ事実 (自分の `pre`。入口へ戻る辺があるときは空)。定数の右辺は `consts` に足した仮の値番号。
+    entry: Vec<Fact>,
+    /// 値 → 型 (引数・命令の結果)。
+    vty: HashMap<VId, Ty>,
+}
+
+/// 契約の項の片辺を値に直したもの: 値 ± 定数、または定数。
+#[derive(Clone, Copy)]
+enum Lin {
+    N(VId, i128),
+    C(i128),
+}
+
+impl Lin {
+    fn shift(self, k: i128) -> Lin {
+        match self {
+            Lin::N(x, a) => Lin::N(x, a + k),
+            Lin::C(a) => Lin::C(a + k),
+        }
+    }
 }
 
 impl<'a> Cx<'a> {
-    fn new(f: &'a Func) -> Cx<'a> {
+    fn new(f: &'a Func, me: Option<&Contract>) -> Cx<'a> {
         let n = f.blocks.len();
         let dom = Dom::new(n, &|b| succs(f, b));
         let mut defs = HashMap::new();
@@ -119,7 +143,35 @@ impl<'a> Cx<'a> {
                 npred[t] += 1;
             }
         }
-        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n] }
+        let mut vty: HashMap<VId, Ty> = f.blocks.iter().flat_map(|b| b.params.iter().copied()).collect();
+        vty.extend(f.blocks.iter().flat_map(|b| &b.insts).map(|i| (i.dst, i.ty)));
+        let mut entry = vec![];
+        if let (Some(c), true) = (me, incoming[0].is_empty()) {
+            let ps = f.params();
+            let mut next = u32::MAX;
+            for t in &c.pre {
+                for (cc, l, r) in t.entry_facts() {
+                    let FSide::P(i) = l else { continue };
+                    let Some(&(a, ty)) = ps.get(i) else { continue };
+                    if !ty.is_int() || ty.bits() > 64 {
+                        continue;
+                    }
+                    let b = match r {
+                        FSide::P(j) => match ps.get(j) {
+                            Some(&(b, tb)) if tb == ty => b,
+                            _ => continue,
+                        },
+                        FSide::K(k) => {
+                            next -= 1;
+                            consts.insert(next, k);
+                            next
+                        }
+                    };
+                    entry.push(Fact { cc, ty, a, b });
+                }
+            }
+        }
+        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty }
     }
 
     /// 値 `c` が `truth` のときに成り立つ事実 (`cmp`・`not`・`and`・`or`・bool のブロック引数を辿る。深さの上限つき)。
@@ -184,7 +236,7 @@ impl<'a> Cx<'a> {
 
     /// ブロック `b` を支配するブロックの辺の事実の和 (`b` の中で成り立つ)。
     fn facts_at(&mut self, b: usize) -> Vec<Fact> {
-        let mut out = vec![];
+        let mut out = self.entry.clone();
         for s in 0..self.f.blocks.len() {
             if self.dom.dominates(s, b) {
                 out.extend(self.edge_facts(s));
@@ -194,27 +246,149 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// 関数 `f` の `Trap` 付きの `+` / `-` のうち、証拠の無いものの一覧 (メッセージ)。`panics never` の関数にだけ呼ぶ。
-pub fn unproven(f: &Func) -> Vec<String> {
-    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }));
-    if !has_site || f.blocks.is_empty() {
+/// 関数 `f` の、証拠の無い義務の一覧 (メッセージ)。`panics never` の関数にだけ呼ぶ。義務は 3 つ。
+/// (1) `Trap` 付きの `+` / `-` が溢れない。(2) 契約 (`m.contracts`) のある関数を呼ぶ直前に、その `pre` の各項が成り立つ。
+/// (3) 自分に `post` があれば、各 `ret` でその各項が成り立つ。`pre` は入口の事実で、(1)(3) の証拠にも使う。
+pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
+    let me = m.contracts.iter().find(|c| c.key == f.key);
+    let callee_of = |op: &Op| match op {
+        Op::Call { callee, .. } => m.contracts.iter().find(|c| c.key == *callee && !c.pre.is_empty()),
+        _ => None,
+    };
+    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }) || callee_of(&i.op).is_some());
+    let has_post = me.is_some_and(|c| !c.post.is_empty());
+    if !(has_site || has_post) || f.blocks.is_empty() {
         return vec![];
     }
-    let mut cx = Cx::new(f);
+    let mut cx = Cx::new(f, me);
     let mut bad = vec![];
     for (bi, b) in f.blocks.iter().enumerate() {
         if !cx.dom.reachable(bi) {
             continue;
         }
         for i in &b.insts {
+            if let Some(c) = callee_of(&i.op) {
+                let Op::Call { callee, args } = &i.op else { continue };
+                let facts = cx.facts_at(bi);
+                let ok = c.pre.iter().all(|t| {
+                    let sub = |s: CSide| match s {
+                        CSide::Param(k, a) => args.get(k).map(|&v| cx.lin(v).shift(a)),
+                        CSide::Const(k) => Some(Lin::C(k)),
+                        _ => None,
+                    };
+                    matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
+                });
+                if !ok {
+                    bad.push(format!("{}: b{} の %{} ({} の呼び出し) の pre が支配する分岐の事実から読み取れない", f.key, bi, i.dst, callee));
+                }
+                continue;
+            }
             let Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b: rhs } = &i.op else { continue };
             let facts = cx.facts_at(bi);
             if !proven(i.ty, *op == Aop::Add, *a, *rhs, &cx.consts, &facts) {
                 bad.push(format!("{}: b{} の %{} ({} trap) に溢れないことの証拠がない", f.key, bi, i.dst, op.name()));
             }
         }
+        if let (Some(c), Term::Ret(v)) = (me, &b.term) {
+            let facts = cx.facts_at(bi);
+            let res = cx.result_lin(*v);
+            let ps = f.params();
+            let ok = c.post.iter().all(|t| {
+                let sub = |s: CSide| match s {
+                    CSide::Param(k, a) => ps.get(k).map(|&(v, _)| cx.lin(v).shift(a)),
+                    CSide::Result(a) => Some(res.shift(a)),
+                    CSide::Const(k) => Some(Lin::C(k)),
+                    CSide::Len(..) => None,
+                };
+                matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
+            });
+            if !ok {
+                bad.push(format!("{}: b{} の ret で post が支配する分岐の事実と入口の pre から読み取れない", f.key, bi));
+            }
+        }
     }
     bad
+}
+
+impl Cx<'_> {
+    /// 値を `値 ± 0` か定数にする。
+    fn lin(&self, v: VId) -> Lin {
+        self.consts.get(&v).map_or(Lin::N(v, 0), |&k| Lin::C(k))
+    }
+
+    /// `ret` の値 `v` を数学上の整数の式にする: 溢れの無い (`Trap`) `x ± 定数` は `x ± k`、定数は定数、それ以外は値そのもの。
+    fn result_lin(&self, v: VId) -> Lin {
+        if let Some(Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b }) = self.defs.get(&v).copied() {
+            match (op, self.lin(*a), self.lin(*b)) {
+                (Aop::Add, Lin::N(x, p), Lin::C(q)) | (Aop::Add, Lin::C(q), Lin::N(x, p)) => return Lin::N(x, p + q),
+                (Aop::Sub, Lin::N(x, p), Lin::C(q)) => return Lin::N(x, p - q),
+                (Aop::Add, Lin::C(p), Lin::C(q)) => return Lin::C(p + q),
+                (Aop::Sub, Lin::C(p), Lin::C(q)) => return Lin::C(p - q),
+                _ => {}
+            }
+        }
+        self.lin(v)
+    }
+
+    /// 型が 64 ビット以下の整数の値だけを扱う。
+    fn int_ty(&self, v: VId) -> Option<Ty> {
+        self.vty.get(&v).copied().filter(|t| t.is_int() && t.bits() <= 64)
+    }
+
+    /// `l cc r` が `facts` から言えるか。値どうしは `x - y` の区間 (同じ値なら 0)、片方が定数なら値の区間 (型の範囲と事実) で決める。
+    fn term_holds(&self, cc: Cc, l: Lin, r: Lin, facts: &[Fact]) -> bool {
+        match (l, r) {
+            (Lin::C(a), Lin::C(b)) => cc_holds(cc, Some(a), Some(a), b),
+            (Lin::N(x, a), Lin::N(y, b)) => {
+                let Some(t) = self.int_ty(x).filter(|t| self.int_ty(y) == Some(*t)) else { return false };
+                let (mut lo, mut hi) = if x == y { (Some(0), Some(0)) } else { (None, None) };
+                for f in facts.iter().filter(|f| f.ty == t) {
+                    let c = if (f.a, f.b) == (x, y) {
+                        f.cc
+                    } else if (f.a, f.b) == (y, x) {
+                        cc_flip(f.cc)
+                    } else {
+                        continue;
+                    };
+                    let (l2, h2) = cc_bounds(c, 0);
+                    lo = lo.max(l2);
+                    hi = match (hi, h2) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                }
+                cc_holds(cc, lo, hi, b - a)
+            }
+            (Lin::N(x, a), Lin::C(k)) => self.var_holds(cc, x, k - a, facts),
+            (Lin::C(k), Lin::N(y, b)) => self.var_holds(cc_flip(cc), y, k - b, facts),
+        }
+    }
+
+    /// `x cc d` が言えるか: `x` の型の範囲と、`x` を定数と比べる事実から作る区間 (と `x != d` の事実)。
+    fn var_holds(&self, cc: Cc, x: VId, d: i128, facts: &[Fact]) -> bool {
+        let Some(t) = self.int_ty(x) else { return false };
+        let (mut lo, mut hi) = (Some(t.min()), Some(t.max()));
+        for f in facts.iter().filter(|f| f.ty == t) {
+            let (c, y) = if f.a == x {
+                (f.cc, f.b)
+            } else if f.b == x {
+                (cc_flip(f.cc), f.a)
+            } else {
+                continue;
+            };
+            let Some(k) = self.consts.get(&y).copied().filter(|&k| k >= t.min() && k <= t.max()) else { continue };
+            if c == Cc::Ne && cc == Cc::Ne && k == d {
+                return true;
+            }
+            let (l2, h2) = cc_bounds(c, k);
+            lo = lo.max(l2);
+            hi = match (hi, h2) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        cc_holds(cc, lo, hi, d)
+    }
 }
 
 fn proven(t: Ty, add: bool, a: VId, b: VId, consts: &HashMap<VId, i128>, facts: &[Fact]) -> bool {
@@ -276,7 +450,7 @@ mod tests {
     }
 
     fn errs(m: &Module) -> Vec<String> {
-        m.funcs.iter().flat_map(super::unproven).collect()
+        m.funcs.iter().flat_map(|f| super::unproven(m, f)).collect()
     }
 
     const ARGS: &str = "  b0(%0: u8, %1: u8):";
@@ -350,5 +524,100 @@ mod tests {
     fn facts_with_values_defined_on_one_edge_of_a_short_circuit_join_survive() {
         let body = "    %2: u8 = const.u8 0\n    %3: bool = const.bool true\n    br b1(%2, %3)\n  b1(%4: u8, %5: bool):\n    %6: bool = const.bool false\n    br_if %5, b2(), b3(%6)\n  b2():\n    %7: bool = icmp.lt.u8 %4, %1\n    br b3(%7)\n  b3(%8: bool):\n    br_if %8, b4(), b5()\n  b4():\n    %9: u8 = const.u8 1\n    %10: u8 = add.u8.trap %4, %9\n    br b1(%10, %3)\n  b5():\n    ret %4\n";
         assert!(errs(&module(ARGS, body)).is_empty(), "{:?}", errs(&module(ARGS, body)));
+    }
+
+    /// 契約つきの 2 関数 (`t.at(x, n)` は `pre x < n`、`t.f` が呼ぶ側) の KIR。`f_body` は `t.f` の本体 (引数 `%0 %1: u8`)。
+    fn contract_module(contracts: &str, f_body: &str) -> Module {
+        let text = format!(
+            "kir 1\n\n{contracts}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{f_body}end t.f\n"
+        );
+        parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    fn cerrs(m: &Module) -> Vec<String> {
+        m.funcs.iter().filter(|f| f.key == "t.f").flat_map(|f| super::unproven(m, f)).collect()
+    }
+
+    const AT_PRE: &str = "contract t.at pre lt p0+0 p1+0\n";
+
+    /// 呼ぶ前に `x < n` が支配していれば `pre x < n` は示せる。条件が無い・偽の枝・引数の入れ替え・比べる向きの違い・`<=` だけは拒む。
+    #[test]
+    fn call_pre_needs_the_dominating_comparison_on_the_same_values() {
+        let guarded = |cmp: &str, t: &str, e: &str, call: &str| {
+            format!("    %2: bool = icmp.{cmp}.u8 %0, %1\n    br_if %2, {t}(), {e}()\n  b1():\n    %3: u8 = call t.at({call})\n    ret %3\n  b2():\n    ret %0\n")
+        };
+        assert!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b1", "b2", "%0, %1"))).is_empty());
+        // 条件が無い。
+        assert_eq!(cerrs(&contract_module(AT_PRE, "    %3: u8 = call t.at(%0, %1)\n    ret %3\n")).len(), 1);
+        // 偽の枝 (x >= n の側)。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b2", "b1", "%0, %1"))).len(), 1);
+        // 引数の入れ替え (n < x を言わない)。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("lt", "b1", "b2", "%1, %0"))).len(), 1);
+        // `<=` では `<` を言えない。
+        assert_eq!(cerrs(&contract_module(AT_PRE, &guarded("le", "b1", "b2", "%0, %1"))).len(), 1);
+        // 向きを変えた `n > x` は同じ事実。
+        let gt = format!("    %2: bool = icmp.gt.u8 %1, %0\n    br_if %2, b1(), b2()\n  b1():\n    %3: u8 = call t.at(%0, %1)\n    ret %3\n  b2():\n    ret %0\n");
+        assert!(cerrs(&contract_module(AT_PRE, &gt)).is_empty());
+    }
+
+    /// 呼ぶ側自身の `pre` は入口の事実になる。表から落とす (偽造) と呼ぶ前の証拠も足し算の証拠も無くなって拒む。
+    #[test]
+    fn own_pre_is_an_entry_fact_and_dropping_it_is_rejected() {
+        let call = "    %3: u8 = call t.at(%0, %1)\n    ret %3\n";
+        let both = format!("{AT_PRE}contract t.f pre lt p0+0 p1+0\n");
+        assert!(cerrs(&contract_module(&both, call)).is_empty());
+        assert_eq!(cerrs(&contract_module(AT_PRE, call)).len(), 1);
+        // `pre x < n - 1` は `x < n` に弱まる (`x + 1` の溢れの証拠にもなる)。
+        let add = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    ret %3\n";
+        assert!(cerrs(&contract_module("contract t.f pre lt p0+0 p1-1\n", add)).is_empty());
+        assert_eq!(cerrs(&contract_module("", add)).len(), 1);
+        // 引数の添字が範囲外の項は事実にならない。
+        assert_eq!(cerrs(&contract_module("contract t.f pre lt p0+0 p7-1\n", add)).len(), 1);
+    }
+
+    /// `post` は各 `ret` で確かめる。結果の値を書き換えた (偽の) 本体・`post` に使う引数を取り違えた表は拒む。
+    #[test]
+    fn post_is_checked_at_every_ret() {
+        let c = "contract t.f pre lt p0+0 p1-1\ncontract t.f post lt p0+0 r+0\n";
+        let add = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    ret %3\n";
+        assert!(cerrs(&contract_module(c, add)).is_empty(), "{:?}", cerrs(&contract_module(c, add)));
+        // 結果を `x` に書き換えると `x < result` は偽。
+        assert_eq!(cerrs(&contract_module(c, "    ret %0\n")).len(), 1);
+        // 片方の `ret` だけ偽でも拒む。
+        let two = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.trap %0, %2\n    %4: bool = icmp.eq.u8 %0, %2\n    br_if %4, b1(), b2()\n  b1():\n    ret %0\n  b2():\n    ret %3\n";
+        assert_eq!(cerrs(&contract_module(c, two)).len(), 1);
+        // 結果が `x - 1` では `x < result` を言えない。
+        let sub = "    %2: u8 = const.u8 1\n    %3: bool = icmp.gt.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = sub.u8.trap %0, %2\n    ret %4\n  b2():\n    ret %0\n";
+        assert_eq!(cerrs(&contract_module(c, sub)).len(), 2);
+        // 溢れを折り返す足し算 (wrap) は数学上の `x + 1` ではないので、結果を `x + 1` と読まない。
+        let wrap = "    %2: u8 = const.u8 1\n    %3: u8 = add.u8.wrap %0, %2\n    ret %3\n";
+        assert_eq!(cerrs(&contract_module(c, wrap)).len(), 1);
+    }
+
+    /// 定数の引数: `d != 0` は `5` なら示せて `0` は拒む。`!=` の分岐も事実になる。`len()` の項は検算器が示さない。
+    #[test]
+    fn constants_and_len_terms() {
+        let nz = "contract t.at pre ne p0+0 #0\n";
+        let five = "    %2: u8 = const.u8 5\n    %3: u8 = call t.at(%2, %1)\n    ret %3\n";
+        let zero = "    %2: u8 = const.u8 0\n    %3: u8 = call t.at(%2, %1)\n    ret %3\n";
+        assert!(cerrs(&contract_module(nz, five)).is_empty());
+        assert_eq!(cerrs(&contract_module(nz, zero)).len(), 1);
+        let guard = "    %2: u8 = const.u8 0\n    %3: bool = icmp.ne.u8 %0, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = call t.at(%0, %1)\n    ret %4\n  b2():\n    ret %2\n";
+        assert!(cerrs(&contract_module(nz, guard)).is_empty());
+        let len = "contract t.at pre ge l0+0 #1\n";
+        assert_eq!(cerrs(&contract_module(len, "    %3: u8 = call t.at(%0, %1)\n    ret %3\n")).len(), 1);
+    }
+
+    /// 表の文面は往復し、不正な行は読めない。
+    #[test]
+    fn contract_lines_round_trip_and_bad_lines_are_rejected() {
+        let m = contract_module("contract t.at pre lt p0+0 p1-1\ncontract t.at post ge r-2 #0\ncontract t.f pre ne p0+0 #-3\n", "    ret %0\n");
+        assert_eq!(m.contracts.len(), 2);
+        let back = parse_module(&crate::kir::print_module(&m)).unwrap();
+        assert_eq!(back.contracts, m.contracts);
+        for bad in ["contract t.at pre lt p0 p1\n", "contract t.at pre xx p0+0 p1+0\n", "contract t.at mid lt p0+0 p1+0\n", "contract t.at post lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n", "contract t.f pre lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n"] {
+            let text = format!("kir 1\n\n{bad}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n");
+            assert!(parse_module(&text).is_err(), "{bad}");
+        }
     }
 }

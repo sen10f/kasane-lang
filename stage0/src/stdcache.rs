@@ -134,6 +134,7 @@ impl W {
             kw, name, line, end_line, file: _, module: _, header, generics, params, ret, is_const, uses, inferred, panics, stack, depth,
             derive, linear, layout_c, distinct, range, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
             trait_effs, requires, generic_methods, trait_method_generics, trait_sig_text, impl_trait, link, impl_for, impl_targs, header_only,
+        pre: _, post: _,
         } = d;
         self.s(kw);
         self.s(name);
@@ -430,6 +431,8 @@ impl<'a> Rd<'a> {
         let impl_for = self.v()?;
         let impl_targs = self.v()?;
         Some(Def {
+            pre: vec![],
+            post: vec![],
             header_only,
             kw,
             name,

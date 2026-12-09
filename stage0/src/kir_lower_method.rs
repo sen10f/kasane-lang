@@ -330,6 +330,7 @@ impl<'a> Lw<'a> {
         }
         let mut all = vec![rv];
         all.extend(vs);
+        self.contract_pre_check(di, &all);
         self.callees.insert(callee.clone());
         let r = self.emit(ret, Op::Call { callee, args: all });
         if let Some((slot, ptr, t)) = copy_back {

@@ -190,6 +190,23 @@ fn is_pub(d: &Def) -> bool {
     d.header.split_whitespace().last() == Some("pub")
 }
 
+/// `panics never` の関数の契約 (`pre` / `post`) を KIR の表にする。検算器 (K12) が呼ぶ直前の `pre` と return の `post` を確かめ直す。
+fn contracts_of(p: &Program, m: &Module) -> Vec<kir::Contract> {
+    let mut out: Vec<kir::Contract> = vec![];
+    for d in &p.defs {
+        if d.kw != "fn" || d.body.is_none() || (d.pre.is_empty() && d.post.is_empty()) || d.panics.as_deref() != Some("never") {
+            continue;
+        }
+        if !m.funcs.iter().any(|f| f.key == d.name) || out.iter().any(|c| c.key == d.name) {
+            continue;
+        }
+        let names: Vec<String> = d.params.iter().map(|(p, _)| p.clone()).collect();
+        out.push(kir::Contract { key: d.name.clone(), pre: d.pre.iter().map(|t| t.to_kir(&names)).collect(), post: d.post.iter().map(|t| t.to_kir(&names)).collect() });
+    }
+    out.sort_by(|a, b| a.key.cmp(&b.key));
+    out
+}
+
 /// 総称の pub の関数の宣言 (EF12)。利用者・依存の関数はインスタンスが無くても置き、標準ライブラリの関数はインスタンスのあるものだけ。
 fn decls_of(p: &Program, m: &Module) -> Vec<kir::Decl> {
     let mut out: Vec<kir::Decl> = vec![];
@@ -1498,7 +1515,7 @@ impl<'a> Lw<'a> {
     /// `+` / `-` が溢れないと前段が示した節点か (check の `arith_proven` と同じ表。符号なしだけの証明は符号なしの型のときだけ)。
     fn arith_proven(&mut self, e: &V, t: Ty) -> bool {
         let def = self.def;
-        let site = self.arith.get_or_insert_with(|| crate::arith_proof::prove(def)).get(&nid(e));
+        let site = self.arith.get_or_insert_with(|| crate::arith_proof::prove(self.p, def)).get(&nid(e));
         site.is_some_and(|s| !s.unsigned_only || !t.signed())
     }
 
@@ -2092,6 +2109,11 @@ impl<'a> Lw<'a> {
                 return self.err(line, format!("呼び先 {} の引数の型が合わない", name));
             }
         }
+        // 前段が `pre` を示した呼び出し (`panics never` の呼ぶ側。検算器が確かめ直す) は実行時の確かめを足さない。
+        let (def, p) = (self.def, self.p);
+        if !self.arith.get_or_insert_with(|| crate::arith_proof::prove(p, def)).contains_key(&nid(e)) {
+            self.contract_pre_check(di, &vs);
+        }
         self.callees.insert(name.clone());
         let res = self.emit(rt, Op::Call { callee: name, args: vs });
         if diverges {
@@ -2099,6 +2121,33 @@ impl<'a> Lw<'a> {
             return Ok(None);
         }
         Ok(Some(res))
+    }
+
+    /// 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。
+    /// `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4043) が止める。`args` は呼び先の引数の並び。
+    pub(super) fn contract_pre_check(&mut self, di: usize, args: &[VId]) {
+        let cd = &self.p.defs[di];
+        if cd.pre.is_empty() || cd.panics.as_deref() != Some("never") {
+            return;
+        }
+        let (pn, names) = (format!("{}__pre", cd.name), crate::contract_fns::atoms_of(&cd.pre));
+        let why = cd.pre.iter().map(|t| t.text()).collect::<Vec<_>>().join(" && ");
+        let pa: Vec<VId> = cd.params.iter().zip(args.iter()).filter(|((p, _), _)| names.contains(p)).map(|(_, v)| *v).collect();
+        let msg = format!("pre violated in {}: {}", cd.name, why);
+        self.contract_check(&pn, pa, msg);
+    }
+
+    /// 述語 `pred` (bool を返す) を呼び、偽なら `msg` で panic する。真なら続きのブロックへ進む。
+    fn contract_check(&mut self, pred: &str, args: Vec<VId>, msg: String) {
+        self.callees.insert(pred.to_string());
+        let ok = self.emit(Ty::Bool, Op::Call { callee: pred.to_string(), args });
+        let (good, _) = self.new_block(&[]);
+        let (bad, _) = self.new_block(&[]);
+        self.branch(ok, (good, vec![]), (bad, vec![]));
+        self.cur = Some(bad);
+        self.emit(Ty::Unit, Op::Panic { msg, arg: None });
+        self.terminate(Term::Unreachable);
+        self.cur = Some(good);
     }
 
     /// `std.process.exit(code)`: 終了コード `code` (i32) で戻らずに終わる。後ろは到達しない (`Ok(None)`)。
@@ -3166,7 +3215,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
+            m.contracts = contracts_of(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -3236,8 +3286,9 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad) };
+    let mut module = Module { funcs, aggs: all_aggs, depth, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
     module.decls = decls_of(p, &module);
+    module.contracts = contracts_of(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
