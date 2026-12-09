@@ -1,0 +1,18 @@
+pub fn safe(total: u32, parts: u32) -> u32 {
+    match core::num::NonZeroU32::try_from_u32(parts) {
+        Ok(n) => share(total, n),
+        Err(_) => 0u32,
+    }
+}
+
+pub fn share(total: u32, parts: core::num::NonZeroU32) -> u32 {
+    total / parts.get()
+}
+
+pub fn slot(i: usize, n: core::num::NonZeroUsize) -> usize {
+    i % n.get()
+}
+
+pub fn three() -> core::num::NonZeroU32 {
+    core::num::NonZeroU32::new(3u32)
+}

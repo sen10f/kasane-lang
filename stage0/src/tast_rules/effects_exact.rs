@@ -77,7 +77,16 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
             }
         }
         match &e.kind {
-        TKind::Index { .. } => a.may = true,
+        // 段 6 の Below: 固定長配列 `[T; N]` を、上端が N 未満の範囲型の `x.get()` で引く添字は panic しない (E4003・下ろし・検算器と同じ判定)。
+        TKind::Index { base, index } => {
+            let below = matches!(&index.kind, TKind::MCall { recv, name, args }
+                if name == "get" && args.is_empty()
+                    && matches!(recv.ty.strip(), Ty::Named(n, _, _) if p.types.get(n).and_then(|&i| p.defs[i].range).is_some_and(|(lo, hi)|
+                        lo >= 0 && matches!(base.ty.strip(), Ty::Array(_, Some(len)) if hi >= 0 && (hi as u128) < *len))));
+            if !below {
+                a.may = true;
+            }
+        }
         // `for x in it`: ユーザーの型の反復子は `next` の効果を持つ (暗黙の呼び出し)。型が決まらなければ決まらない。
         TKind::Other { name: "For", children } => match children.first().map(|c| c.ty.strip().clone()) {
             Some(Ty::Named(n, _, _)) if p.types.contains_key(&n) && matches!(p.defs[p.types[&n]].kw.as_str(), "type" | "enum") => {

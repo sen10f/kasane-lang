@@ -1,0 +1,9 @@
+type t.Wide = usize range 0..=4 pub
+
+fn t.f(a: &[u8; 4], i: t.Wide) -> u8 uses [] panics never
+    a[i.get()]
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

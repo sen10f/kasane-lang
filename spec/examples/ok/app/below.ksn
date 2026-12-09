@@ -1,0 +1,16 @@
+type app.below.Slot = usize range 0..=7 pub
+
+fn app.below.at(a: &[u8; 8], i: app.below.Slot) -> u8 uses [] panics never pub
+    a[i.get()]
+end app.below.at
+
+fn app.below.last(a: &[u8; 8]) -> u8 uses [] panics never pub
+    app.below.at(a, app.below.Slot.new(7usize))
+end app.below.last
+
+fn app.below.pick(a: &[u8; 8], x: usize) -> u8 uses [] panics never pub
+    match app.below.Slot.try_from_usize(x) {
+        Ok(i) => app.below.at(a, i)
+        Err(_) => 0u8
+    }
+end app.below.pick

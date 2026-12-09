@@ -298,7 +298,7 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
         Op::Call { callee, .. } => m.contracts.iter().find(|c| c.key == *callee && !c.pre.is_empty()),
         _ => None,
     };
-    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub | Aop::Div | Aop::Rem, .. }) || callee_of(&i.op).is_some());
+    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub | Aop::Div | Aop::Rem, .. } | Op::IndexCheck { .. }) || callee_of(&i.op).is_some());
     let has_post = me.is_some_and(|c| !c.post.is_empty());
     if !(has_site || has_post) || f.blocks.is_empty() {
         return vec![];
@@ -323,6 +323,15 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
                 });
                 if !ok {
                     bad.push(format!("{}: b{} の %{} ({} の呼び出し) の pre が支配する分岐の事実から読み取れない", f.key, bi, i.dst, callee));
+                }
+                continue;
+            }
+            // 添字の境界検査 `index.check i, len`: `i < len` と言えること (範囲型の欄の区間・支配する分岐の比較・定数から)。`len` が定数の配列の添字だけが通る
+            // (`Vec` やスライスの長さは書き換わりうるので、長さの同一性の証拠 (設計 E4) を入れるまで示さない)。
+            if let Op::IndexCheck { i: ix, len } = &i.op {
+                let facts = cx.facts_at(bi);
+                if !(cx.consts.contains_key(len) && cx.term_holds(Cc::Lt, cx.lin(*ix), cx.lin(*len), &facts)) {
+                    bad.push(format!("{}: b{} の %{} (index.check) に i < 長さ の証拠がない", f.key, bi, i.dst));
                 }
                 continue;
             }
@@ -834,5 +843,35 @@ mod tests {
             let text = format!("kir 1\n\nagg#0 struct t.R size=1 align=1{bad} {{value:u8@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.f\n");
             assert!(parse_module(&text).is_err(), "{bad}");
         }
+    }
+
+    /// `index.check i, 長さ`: 長さが定数で、`i` が範囲型の欄の区間か支配する比較で `i < 長さ` と言えるときだけ通る (`Below`)。
+    #[test]
+    fn index_check_needs_a_constant_length_and_a_bound_below_it() {
+        let text = |range: &str, body: &str| {
+            format!(
+                "kir 1\n\nagg#0 struct t.S size=8 align=8{range} {{value:usize@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: usize, %1: usize):\n{body}end t.f\n"
+            )
+        };
+        let via_field = |len: &str| {
+            format!("    %2: usize = const.usize 3\n    %3: agg#0 = make(%2)\n    %4: usize = field %3, +0\n{len}    %6: unit = index.check %4, %5\n    %7: u8 = const.u8 0\n    ret %7\n")
+        };
+        let eight = "    %5: usize = const.usize 8\n";
+        let ok = parse_module(&text(" range=0:7", &via_field(eight))).unwrap();
+        assert!(rerrs(&ok).is_empty(), "{:?}", rerrs(&ok));
+        // 上端が長さに届く (0..=8 の添字で長さ 8)・範囲を落とした KIR は拒む。
+        assert_eq!(rerrs(&parse_module(&text(" range=0:8", &via_field(eight))).unwrap()).len(), 1);
+        assert_eq!(rerrs(&parse_module(&text("", &via_field(eight))).unwrap()).len(), 1);
+        // 長さが定数でない (引数) と拒む。
+        let by_param = "    %2: usize = const.usize 3\n    %3: agg#0 = make(%2)\n    %4: usize = field %3, +0\n    %6: unit = index.check %4, %1\n    %7: u8 = const.u8 0\n    ret %7\n";
+        assert_eq!(rerrs(&parse_module(&text(" range=0:7", by_param)).unwrap()).len(), 1);
+        // 検査のない引数は拒む。支配する比較 (`i < 8`) があれば定数の長さに対しては通る。
+        let plain = "    %5: usize = const.usize 8\n    %6: unit = index.check %0, %5\n    %7: u8 = const.u8 0\n    ret %7\n";
+        assert_eq!(rerrs(&parse_module(&text("", plain)).unwrap()).len(), 1);
+        let guarded = "    %5: usize = const.usize 8\n    %2: bool = icmp.lt.usize %0, %5\n    br_if %2, b1(), b2()\n  b1():\n    %6: unit = index.check %0, %5\n    %7: u8 = const.u8 0\n    ret %7\n  b2():\n    %8: u8 = const.u8 1\n    ret %8\n";
+        assert!(rerrs(&parse_module(&text("", guarded)).unwrap()).is_empty());
+        // 偽の枝では通らない。
+        let wrong = guarded.replace("br_if %2, b1(), b2()", "br_if %2, b2(), b1()");
+        assert_eq!(rerrs(&parse_module(&text("", &wrong)).unwrap()).len(), 1);
     }
 }

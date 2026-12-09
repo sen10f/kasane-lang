@@ -1,0 +1,9 @@
+type t.Slot = usize range 0..=3 pub
+
+fn t.f(v: &Vec<u8>, i: t.Slot) -> u8 uses [] panics never
+    v[i.get()]
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

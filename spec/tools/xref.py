@@ -73,7 +73,7 @@ def main():
         all_items.append((f, its))
         for it in its:
             kw, nm = it['kw'], it.get('name')
-            if kw in ('type', 'enum'):
+            if kw in ('type', 'distinct', 'enum'):
                 types.add(nm)
                 if kw == 'type':
                     fields[nm] = {l.strip().split(':')[0] for l in it['body'] if l.strip()}

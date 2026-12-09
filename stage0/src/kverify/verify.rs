@@ -459,9 +459,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::IndexCheck { i: ix, len } => {
-                        if !f.may_panic {
-                            return Err("panics never の関数に添字の境界検査".into());
-                        }
+                        // `panics never` の関数では、`i < len` を検算器 (K12 の `unproven`) が範囲型の欄の区間などから確かめる。
                         if i.ty != Ty::Unit || ty_of(*ix)? != Ty::Usize || ty_of(*len)? != Ty::Usize {
                             return Err("添字の境界検査は usize の被演算子のはず".into());
                         }
