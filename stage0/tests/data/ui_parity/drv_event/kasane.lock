@@ -1,14 +1,14 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:a6cc0769a3b0fd6daf8079388939f15fca05a4993693102c2eea52f5c925a395"
+stdlib = "sha256:b7e6f05d9c8fd80c3d1792f524def3a919086ac051441c6f7b7fd4e1fa3f9346"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=3213e88690e198d39b74b9aa0a030cc16065e462fcdd05411b855c4553e4f8d3"
 
 [[package]]
 name = "ui_event"
 source = "path+../../../../../ui/kasane/event"
-hash = "sha256:33974796ab31755fa9e11dede882faf102e4bab514a87d50dc7e74e92872b785"
+hash = "sha256:ffff1dfb04b69bfd09b65b07c2ac772d7b6bfc249daede6d0e339e02aba108e9"
 deps = ["ui_tree"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -154,7 +154,7 @@ end ui.event_test.Target"""
 [[package]]
 name = "ui_layout"
 source = "path+../../../../../ui/kasane/layout"
-hash = "sha256:eaa49cdb2eed63af0d5b26232d25446eac19a529b542f350a5f91e6247615369"
+hash = "sha256:40b93babcaef8fa11a944315a4b0792e5010f67ba3c9c0dc5d4c39b70c025434"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -301,7 +301,7 @@ kir = "sha256:9e1256f856b7c1e96bd6fb19f9232c368df6a6112ddfb5235d802806a27afe49"
 [[package]]
 name = "ui_tree"
 source = "path+../../../../../ui/kasane/tree"
-hash = "sha256:52d2f78136df0f06acfb2e6ac22e47a7ba4942c21760461f9f2e55a379ec5fa4"
+hash = "sha256:0e66a225976fcb07826ba903732460b4d87ba6229b874cc1c021a4670383a9bb"
 deps = ["ui_layout"]
 trusted = {}
 full_power = { fns = [], why = [] }
