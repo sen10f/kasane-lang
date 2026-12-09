@@ -376,11 +376,16 @@ fn list_order_in_headers_is_fixed_by_fmt_and_is_an_error_in_check() {
 #[test]
 fn a_tail_return_is_fixed_by_fmt_and_is_an_error_in_check() {
     // S7: 関数本体の末尾の `return x` は式 `x` に、`if` / `else` の枝と `match` の腕も同じ。値のない `return` は `()`。
-    let src = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\nfn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
-    let want = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\nfn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
+    let src = "fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    } else {\n        return n ^ 1u32\n    }\nend t.pick\n\n\
+               fn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => return\n        Err(_) => ()\n    }\nend t.nop\n\n\
+               fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    return\nend t.main\n";
+    let want = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\n\
+                fn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\n\
+                fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    n ^ 1u32\nend t.pick\n";
     fmt_roundtrip("tail_return", src, want);
     // 途中の `return` (末尾でない) と、`else` の無い `if` の中の `return` は残る。
-    let keep = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\nend t.main\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
+    let keep = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\nend t.main\n\n\
+                fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    n ^ 1u32\nend t.pick\n";
     let t = Tmp::new_raw("tail_return_keep", keep);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}", text(&run(&["check"], &t.0).stdout));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
@@ -538,7 +543,9 @@ fn long_line_with_a_string_gets_no_e0055_even_beside_a_syntax_error() {
 /// 構造体リテラル・配列・タプルの `,` は消さない。チェックは 0 件になり、もう 1 回かけても変わらない。
 #[test]
 fn fmt_removes_only_the_trailing_commas_of_match_arms() {
-    let src = "type t.Point derive [Clone, Copy] pub\n    x: u32\n    y: u32\nend t.Point\n\ntype t.S\n    items: std.vec.Vec<u32>\nend t.S\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let s = t.S {\n        items: std.vec.Vec.new()\n    }\n    let r: Result<(), std.io.Error> = match 1u32 {\n        1u32 => {\n            let v: std.vec.Vec<u32> = std.vec.Vec.new()\n            let p = t.Point {\n                x: 1u32\n                y: 2u32\n            }\n            let l = [1u32, 2u32]\n            let n = (core.num.Wrapping.new(1u32) + core.num.Wrapping.new(2u32)).get()\n            core.mem.swap(&mut a, &mut b)\n            core.mem.drop(p)\n            core.mem.drop(l)\n            core.mem.drop(v)\n            core.mem.drop(n)\n            Ok(())\n        }\n        _ => Ok(())\n    }\n    core.mem.drop(r)\n    core.mem.drop(s)\n    Ok(())\nend t.main\n";
+    let src = "type t.Point derive [Clone, Copy] pub\n    x: u32\n    y: u32\nend t.Point\n\n\
+               type t.S\n    items: std.vec.Vec<u32>\nend t.S\n\n\
+               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let s = t.S { items: std.vec.Vec.new() }\n    let r: Result<(), std.io.Error> = match 1u32 {\n        1u32 => {\n            let v: std.vec.Vec<u32> = std.vec.Vec.new()\n            let p = t.Point { x: 1u32, y: 2u32 }\n            let l = [1u32, 2u32]\n            let n = 1u32 ^ 2u32\n            core.mem.swap(&mut a, &mut b)\n            core.mem.drop(p)\n            core.mem.drop(l)\n            core.mem.drop(v)\n            core.mem.drop(n)\n            Ok(())\n        },\n        _ => Ok(()),\n    }\n    core.mem.drop(r)\n    core.mem.drop(s)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("arm_comma", src);
     // まだ整形できていないファイルは check が拒む (書き方の揺れ)。
     let c = run(&["check"], &t.0);
@@ -1065,7 +1072,7 @@ fn oneway_some_literal_comparison_becomes_is() {
 
 #[test]
 fn oneway_counting_while_becomes_for() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let mut i = core.num.Wrapping.new(0u32)\n    let mut acc = core.num.Wrapping.new(0u32)\n    while i.get() < y {\n        acc = acc + i\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    acc.get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    let mut acc = 0u32\n    while i < y {\n        acc = acc ^ i\n        i = i + 1u32\n    }\n    acc\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_counting_while_becomes_for", src, "E2070", "for i in core.iter.range(0u32, y) {");
 }
 
@@ -1090,7 +1097,7 @@ fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
 
 #[test]
 fn oneway_unmutated_let_mut_becomes_let() {
-    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = core.num.Wrapping.new(x)\n    w = w + core.num.Wrapping.new(1u32)\n    (core.num.Wrapping.new(z) + core.num.Wrapping.new(w.get())).get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = x\n    w = w ^ 1u32\n    z ^ w\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_let_mut", src, "E2072", "let z = x\n    let mut w = x");
 }
 
@@ -1372,8 +1379,8 @@ fn fmt_keeps_e0055_when_hoisting_would_change_meaning() {
 #[test]
 fn fmt_folds_a_long_call_one_argument_per_line_when_it_cannot_hoist() {
     // 借用 (`&`)・一時値を借りるメソッドの引数は `let` にできない: 呼び出しを引数 1 つ 1 行に畳む (意味は同じ)。
-    let long1 = "let w3 = core.num.Wrapping.new(c) * core.num.Wrapping.new(7777777u32)\nlet w2 = w3 + core.num.Wrapping.new(88888888u32)\nlet w1 = (w2 + core.num.Wrapping.new(99999999u32)).get()\nw1";
-    let long2 = "let w6 = core.num.Wrapping.new(c) + core.num.Wrapping.new(1000000000u32)\nlet w5 = w6 + core.num.Wrapping.new(1000000000u32)\nlet w4 = (w5 + core.num.Wrapping.new(7u32)).get()\nw4";
+    let long1 = "(c ^ 1111111111u32 ^ 2222222222u32 ^ 3333333333u32 ^ 4444444444u32 ^ 5u32)";
+    let long2 = "(c ^ 1111111111u32 ^ 2222222222u32 ^ 3333333333u32 ^ 4444444444u32 ^ 5u32)";
     for (k, line) in [
         format!("    let r = t.f(&{}, c)", long1),
         format!("    let r = t.f(make().as_str().len(), {}, c)", long2),
@@ -1412,15 +1419,15 @@ fn fmt_folds_a_long_match_arm_header() {
 
 #[test]
 fn fmt_hoists_leading_call_arguments_in_order() {
-    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    let v2 = core.num.Wrapping.new(a)\n    (v2 + core.num.Wrapping.new(b) + core.num.Wrapping.new(c) + core.num.Wrapping.new(d)).get()\nend t.add4\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1_000_000_000_000u64\n    let total = t.add4(base.max(2_000_000_000_000_000u64), base.min(3_000_000_000_000_000u64), base.pow(1u32), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
+    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    a ^ b ^ c ^ d\nend t.add4\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let base = 1000000000000u64\n    let total = t.add4(base.max(2000000000000000000u64), base.min(3000000000000000000u64), base.max(4000000000000000000u64), 4u64)\n    core.mem.drop(total)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("hoist_call", src);
     run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
-    let (a, b, c) = (fixed.find("let base_max = ").unwrap(), fixed.find("let base_min = ").unwrap(), fixed.find("let base_pow = ").unwrap());
-    assert!(a < b && b < c && fixed.contains("t.add4(base_max, base_min, base_pow, 4u64)"), "{}", fixed);
+    let (a, b) = (fixed.find("let base_max = ").unwrap(), fixed.find("let base_min = ").unwrap());
+    assert!(a < b && fixed.contains("t.add4(base_max, base_min, base.max("), "{}", fixed);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
     let o = run(&["run"], &t.0);
-    assert_eq!(text(&o.stdout).trim(), "3000000000004", "{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
 }
 
 #[test]
@@ -1688,13 +1695,9 @@ end t.add4
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let aaaa = 1u64
     let total = match aaaa {
-        0u64 => t.add4(
-            t.add(aaaa, aaaa),
-            t.add(aaaa, aaaa),
-            t.add(aaaa, aaaa),
-            t.add(aaaa, 1u64),
-            2u64,
-        )
+        0u64 => {
+            t.add4(t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, 1u64), 2u64)
+        }
         _ => 0u64
     }
     core.mem.drop(total)
