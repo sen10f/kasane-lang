@@ -2103,7 +2103,7 @@ impl<'a> Lw<'a> {
     }
 
     /// 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。
-    /// `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4040) が止める。`args` は呼び先の引数の並び。
+    /// `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4043) が止める。`args` は呼び先の引数の並び。
     pub(super) fn contract_pre_check(&mut self, di: usize, args: &[VId]) {
         let cd = &self.p.defs[di];
         if cd.pre.is_empty() || cd.panics.as_deref() != Some("never") {

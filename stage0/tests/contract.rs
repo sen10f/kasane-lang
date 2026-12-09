@@ -1,6 +1,6 @@
 //! 関数の前後条件 `pre` / `post` (設計_証明の導入 2.4・2.5、改修計画 C5・段 6) の試験。
 //! 字面 (継続行・正規形・書けない形)、実行時の確かめ (panics may の入口と出口、panics never の呼び先の pre。VM とネイティブで同じ)、
-//! 示せない義務の拒否 (E4040〜E4042)。lock の向きは `lock_v2.rs`・`lockapi.rs` の単体試験。
+//! 示せない義務の拒否 (E4043〜E4045)。lock の向きは `lock_v2.rs`・`lockapi.rs` の単体試験。
 
 #![allow(dead_code, unused_imports)]
 
@@ -159,13 +159,13 @@ fn t.bad(x: u32, n: u32) -> u32 uses [] panics never pub
 end t.bad
 ";
     let out = diag("contract_e4040", &format!("{never_caller}\n{MAIN}"));
-    assert!(out.contains("E4040"), "{out}");
+    assert!(out.contains("E4043"), "{out}");
     // panics never の関数の post も同じ (偽の post を持つ本体も通さない)。
     let out = diag("contract_e4041", &format!("fn t.f(x: u32) -> u32 uses [] panics never pub\n  post result < x\n    x\nend t.f\n\n{MAIN}"));
-    assert!(out.contains("E4041"), "{out}");
+    assert!(out.contains("E4044"), "{out}");
     // pre を持つ panics never の関数は関数値にできない。
     let out = diag("contract_e4042", &format!("fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    x\nend t.at\n\nfn t.g() -> fn(u32, u32) -> u32 uses [] panics never\n    t.at\nend t.g\n\n{MAIN}"));
-    assert!(out.contains("E4042"), "{out}");
+    assert!(out.contains("E4045"), "{out}");
 }
 
 #[test]
