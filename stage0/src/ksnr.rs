@@ -945,6 +945,29 @@ impl Cx {
         if self.vis(vis) {
             h.push_str(" pub");
         }
+        // 前後条件 `#[pre(x < n)]` / `#[post(x < result)]` (Rust に対応が無いので属性で運ぶ) はヘッダの継続行にする。
+        let mut pre = vec![];
+        let mut post = vec![];
+        for a in attrs {
+            for (k, out) in [("pre", &mut pre), ("post", &mut post)] {
+                if a.path().is_ident(k) {
+                    let text = a.parse_args::<Expr>().ok().and_then(|e| contract_text(&e));
+                    let terms = text
+                        .and_then(|t| crate::lexer::lex(&format!("{t}\n")).ok().and_then(|tk| crate::parser::parse_expr_line(tk).ok()))
+                        .and_then(|e| crate::contract::terms_of(&e, k == "post").ok());
+                    match terms {
+                        Some(ts) => out.extend(ts.iter().map(|t| format!("  {k} {}", t.text()))),
+                        None => {
+                            self.diag("E0070", a, &format!("`#[{k}(..)]` は比較と `&&` だけ (引数・`x.len()`・{}整数の線形式)", if k == "post" { "`result`・" } else { "" }), None);
+                        }
+                    }
+                }
+            }
+        }
+        for l in pre.into_iter().chain(post) {
+            h.push('\n');
+            h.push_str(&l);
+        }
         self.scopes.push(vec![]);
         for (n, t) in self.param_names(sig) {
             self.scopes.last_mut().unwrap().push((n, t));
@@ -1036,7 +1059,7 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name", "fqn"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name", "fqn", "pre", "post"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
@@ -2193,3 +2216,29 @@ fn lossless(from: &str, to: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// 契約の属性の式 (Rust の式) を ksn の式の文面にする。書ける形は比較・`&&`・`+`・`-`・引数・`x.len()`・接尾辞のない整数だけ。
+fn contract_text(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Binary(b) => {
+            let op = match b.op {
+                BinOp::Add(_) => "+",
+                BinOp::Sub(_) => "-",
+                BinOp::Lt(_) => "<",
+                BinOp::Le(_) => "<=",
+                BinOp::Gt(_) => ">",
+                BinOp::Ge(_) => ">=",
+                BinOp::Eq(_) => "==",
+                BinOp::Ne(_) => "!=",
+                BinOp::And(_) => "&&",
+                _ => return None,
+            };
+            Some(format!("{} {} {}", contract_text(&b.left)?, op, contract_text(&b.right)?))
+        }
+        Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()),
+        Expr::Lit(syn::ExprLit { lit: Lit::Int(i), .. }) if i.suffix().is_empty() => Some(i.base10_digits().to_string()),
+        Expr::Unary(syn::ExprUnary { op: syn::UnOp::Neg(_), expr, .. }) => Some(format!("-{}", contract_text(expr)?)),
+        Expr::MethodCall(m) if m.method == "len" && m.args.is_empty() => Some(format!("{}.len()", contract_text(&m.receiver)?)),
+        _ => None,
+    }
+}

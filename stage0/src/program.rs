@@ -639,9 +639,6 @@ fn parse_contracts(d: &mut Def, lines: &[&str], sp: &defs::DefSpan) -> R<usize> 
         if !d.generics.is_empty() {
             return Err(err("E0075", "`pre` / `post` cannot be written on a generic function yet"));
         }
-        if d.inferred {
-            return Err(err("E0075", "write `uses [..] panics ..` explicitly on a function with `pre` / `post` (a `panics may` function checks them at run time, a `panics never` function needs its callers to prove them)"));
-        }
         let toks = line_tokens(&text, ln)?;
         let e = parser::parse_expr_line(toks)?;
         let ts = contract::terms_of(&e, post).map_err(|(c, m)| err(c, &m))?;

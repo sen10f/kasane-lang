@@ -72,6 +72,8 @@ pub fn api_of(dp: &Package) -> Api {
                     } else {
                         d.header.trim().to_string()
                     };
+                    // 前後条件は署名の一部: ヘッダの継続行 (正規形) まで含める (設計_証明の導入 2.4)。
+                    let text = d.pre.iter().map(|t| ("pre", t)).chain(d.post.iter().map(|t| ("post", t))).fold(text, |a, (k, t)| format!("{a}\n  {k} {}", t.text()));
                     (d.name.clone(), text)
                 }
                 _ => continue,
@@ -218,6 +220,90 @@ fn effect_change(old: &str, new: &str) -> Option<Change> {
     Some(c)
 }
 
+/// 契約 (ヘッダの継続行 `  pre ..` / `  post ..`) の変化 (設計_証明の導入 2.4)。比べるのは正規形の項どうしの含意だけ
+/// (同じ左辺・同じ右辺の原子の上下限の比べ)。決められないときは安全側に「変化あり」で門に掛ける。
+#[derive(Debug, PartialEq)]
+struct ContractChange {
+    /// pre が強まった (呼ぶ側の義務が増えた) か、post が弱まった (呼ぶ側が使える事実が減った)。門。
+    gated: bool,
+    /// 契約が変わった (門でない向きだけのときは知らせる)。
+    changed: bool,
+}
+
+/// 項の文面 `lhs op rhs` を (左辺, 方向, 右辺の原子, 境界 k) にする。方向は上限 `<=` か下限 `>=` (整数なので `<` は k-1、`>` は k+1)。
+/// `==`・`!=` と読めないものは `None` (同じ文面のときだけ含意とみなす)。
+fn bound_of(t: &str) -> Option<(String, bool, String, i128)> {
+    let mut it = t.splitn(3, ' ');
+    let (l, op, r) = (it.next()?, it.next()?, it.next()?);
+    // 左辺に `.len()` の空白は無い。右辺は `atom`・`atom + k`・`atom - k`・定数。
+    let (atom, k) = if let Ok(n) = r.parse::<i128>() {
+        (String::new(), n)
+    } else if let Some((a, k)) = r.split_once(" + ") {
+        (a.to_string(), k.parse::<i128>().ok()?)
+    } else if let Some((a, k)) = r.split_once(" - ") {
+        (a.to_string(), -k.parse::<i128>().ok()?)
+    } else {
+        (r.to_string(), 0)
+    };
+    match op {
+        "<=" => Some((l.to_string(), true, atom, k)),
+        "<" => Some((l.to_string(), true, atom, k - 1)),
+        ">=" => Some((l.to_string(), false, atom, k)),
+        ">" => Some((l.to_string(), false, atom, k + 1)),
+        _ => None,
+    }
+}
+
+/// `a` が成り立てば `b` も成り立つと、字面だけで言えるか。
+fn term_implies(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    match (bound_of(a), bound_of(b)) {
+        (Some((la, ua, ra, ka)), Some((lb, ub, rb, kb))) => la == lb && ua == ub && ra == rb && if ua { ka <= kb } else { ka >= kb },
+        _ => false,
+    }
+}
+
+fn contract_lines(sig: &str) -> (Vec<&str>, Vec<&str>) {
+    let (mut pre, mut post) = (vec![], vec![]);
+    for l in sig.lines().skip(1) {
+        if let Some(t) = l.strip_prefix("  pre ") {
+            pre.push(t);
+        } else if let Some(t) = l.strip_prefix("  post ") {
+            post.push(t);
+        }
+    }
+    (pre, post)
+}
+
+fn contract_change(old: &str, new: &str) -> Option<ContractChange> {
+    // 関数の署名 (1 行目が `fn `) だけ。型の定義などの複数行には契約の行が無い。
+    if !(old.starts_with("fn ") && new.starts_with("fn ")) {
+        return None;
+    }
+    let ((op, oq), (np, nq)) = (contract_lines(old), contract_lines(new));
+    if op == np && oq == nq {
+        return None;
+    }
+    // pre: 新しい項のどれかが、古い項のどれからも導かれない = 強まった。
+    let pre_strong = np.iter().any(|n| !op.iter().any(|o| term_implies(o, n)));
+    // post: 古い項のどれかが、新しい項のどれからも導かれない = 弱まった (消えた・緩んだ)。
+    let post_weak = oq.iter().any(|o| !nq.iter().any(|n| term_implies(n, o)));
+    Some(ContractChange { gated: pre_strong || post_weak, changed: true })
+}
+
+/// 範囲型の定義 `type t.X = u8 range lo..=hi [pub]` の (基の型, 下端, 上端)。
+fn range_of(sig: &str) -> Option<(String, i128, i128)> {
+    let first = sig.lines().next()?;
+    let rest = first.strip_prefix("type ")?;
+    let (_, rhs) = rest.split_once(" = ")?;
+    let (base, r) = rhs.split_once(" range ")?;
+    let r = r.strip_suffix(" pub").unwrap_or(r);
+    let (lo, hi) = r.split_once("..=")?;
+    Some((base.to_string(), lo.parse().ok()?, hi.parse().ok()?))
+}
+
 fn indent(s: &str, mark: &str) -> String {
     s.lines().map(|l| format!("    {} {}", mark, l)).collect::<Vec<_>>().join("\n")
 }
@@ -265,9 +351,32 @@ pub fn compare(
             None if k.starts_with("extern:") => out.push(("E9062".into(), format!("{}: extern {} was removed{}\n{}", pkg, &k[7..], hint, indent(ov, "-")))),
             None => out.push(("E9061".into(), format!("{}: public definition {} was removed{}\n{}", pkg, k, hint, indent(ov, "-")))),
             Some(nv) if nv != ov => {
-                let ch = effect_change(ov, nv);
+                let cc = contract_change(ov, nv);
+                // 契約の継続行があるときは、効果の比べはヘッダの 1 行目だけで行う (契約の行の違いで効果の変化を見落とさない)。
+                let (oh, nh) = (ov.lines().next().unwrap_or(""), nv.lines().next().unwrap_or(""));
+                let ch = if cc.is_some() { effect_change(oh, nh) } else { effect_change(ov, nv) };
+                let rc = match (range_of(ov), range_of(nv)) {
+                    (Some((ob, olo, ohi)), Some((nb, nlo, nhi))) if ob == nb && (olo, ohi) != (nlo, nhi) => Some((olo, ohi, nlo, nhi)),
+                    _ => None,
+                };
                 let what: String;
                 let code = match &ch {
+                    // 契約が強まった (pre) か弱まった (post): 呼ぶ側の義務と使える事実が変わるので、効果の広がりと同じ門 (トークン)。
+                    _ if cc.as_ref().is_some_and(|c| c.gated) => {
+                        what = "contract changed (a pre condition was strengthened or a post condition weakened or dropped) of".into();
+                        "E9060"
+                    }
+                    // 範囲型の範囲が変わった: 引数では狭まりが、戻り値では広がりが呼ぶ側の前提を壊す。向きは使われ方で決まるので、安全側に門に掛ける。
+                    _ if rc.is_some() => {
+                        let (a, b, c, d) = rc.unwrap();
+                        what = format!("the range of the range type changed ({}..={} -> {}..={}; a narrower argument range or a wider result range breaks callers) of", a, b, c, d);
+                        "E9060"
+                    }
+                    // 門に掛けない向きだけ (pre が弱まった・post が強まった) は知らせて止める (名前で承認)。
+                    _ if cc.as_ref().is_some_and(|c| c.changed) && oh == nh => {
+                        what = "contract relaxed (a pre condition weakened or a post condition strengthened) of".into();
+                        "E9062"
+                    }
                     // 呼ぶ C の関数が替わるのは入口が増えるのと同じ重さ。
                     _ if k.starts_with("extern:") && link_of(ov) != link_of(nv) => {
                         what = "link name changed of".into();
@@ -781,10 +890,33 @@ mod tests {
         assert_eq!(codes("fn d.f() -> u32 uses [] panics never pub", "fn d.f() -> u32 uses [] panics may pub", false), vec!["E9060"]);
         // 効果の外の字面が違えば E9061。
         assert_eq!(codes(o, "fn d.f() -> u64 uses [io.fs.read] panics may pub", true), vec!["E9061"]);
-        // 範囲型の範囲の変化は定義の全文の違いなので E9061 (範囲が広がる・狭まる向きの区別は段 D と一緒に決める)。
-        for n in ["type d.P = u8 range 0..=50 pub", "type d.P = u8 range 0..=200 pub", "type d.P = u8 pub"] {
-            assert_eq!(codes("type d.P = u8 range 0..=100 pub", n, true), vec!["E9061"], "{n}");
+        // 範囲型の範囲の変化 (狭まる・広がる) は、向きが使われ方 (引数か戻り値か) で決まるので安全側に門 (E9060)。範囲をなくすのは署名の変化 (E9061)。
+        for n in ["type d.P = u8 range 0..=50 pub", "type d.P = u8 range 0..=200 pub"] {
+            assert_eq!(codes("type d.P = u8 range 0..=100 pub", n, true), vec!["E9060"], "{n}");
         }
+        assert_eq!(codes("type d.P = u8 range 0..=100 pub", "type d.P = u8 pub", true), vec!["E9061"]);
+    }
+
+    #[test]
+    fn contract_changes_are_gated_by_direction() {
+        let h = "fn d.f(x: u32, n: u32) -> u32 uses [] panics may pub";
+        let sig = |lines: &[&str]| lines.iter().fold(h.to_string(), |a, l| format!("{a}\n  {l}"));
+        let base = sig(&["pre x < n", "post x < result"]);
+        // pre が強まった (項を足した・きつくした)・post が弱まった (消した・緩めた) は門 (E9060)。
+        for n in [sig(&["pre x < n", "pre n >= 2", "post x < result"]), sig(&["pre x < n - 1", "post x < result"]), sig(&["pre x < n"]), sig(&["pre x < n", "post x < result + 1"])] {
+            assert_eq!(codes(&base, &n, true), vec!["E9060"], "{n}");
+        }
+        // 逆向き (pre を緩める・消す、post を足す・強める) は知らせて止めるだけ (E9062)。
+        for n in [sig(&["pre x < n + 1", "post x < result"]), sig(&["post x < result"]), sig(&["pre x < n", "post x < result", "post result != 0"]), sig(&["pre x < n", "post x < result - 1"])] {
+            assert_eq!(codes(&base, &n, true), vec!["E9062"], "{n}");
+        }
+        // 契約を足すのは pre の強まり (門)、post だけなら強まり (E9062)。同じなら何もない。
+        assert_eq!(codes(h, &sig(&["pre x < n"]), true), vec!["E9060"]);
+        assert_eq!(codes(h, &sig(&["post x < result"]), true), vec!["E9062"]);
+        assert!(codes(&base, &base, true).is_empty());
+        // 契約が変わっても、効果の広がりは見落とさない。
+        let wide = base.replace("uses []", "uses [io.display]").replace("pre x < n\n", "");
+        assert_eq!(codes(&base, &wide, false), vec!["E9060"]);
     }
 }
 

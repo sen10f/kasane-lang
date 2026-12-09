@@ -130,6 +130,15 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
                     }
                 }
             }
+            // `pre` を持つ `panics never` の関数の呼び出しは、呼ぶ直前に実行時の確かめ (違反は panic) が入る (`kir_lower.rs::call_def`)。
+            let pre_callees: Vec<usize> = match &e.res {
+                Some(Callee::Def(ci)) => vec![*ci],
+                Some(Callee::Methods(v)) => v.clone(),
+                _ => vec![],
+            };
+            if pre_callees.iter().any(|&i| !p.defs[i].pre.is_empty() && p.defs[i].panics.as_deref() == Some("never")) {
+                a.may = true;
+            }
             let name = if let TKind::MCall { name, .. } = &e.kind { name.as_str() } else { "" };
             match &e.res {
                 Some(Callee::Def(ci)) => def_call(p, d, &tr, &p.defs[*ci], e, args, &mut a),

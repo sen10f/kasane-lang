@@ -450,6 +450,8 @@ struct FnItem {
     link: Option<String>,
     public: bool,
     body: Vec<String>,
+    /// 前後条件の継続行 (`pre x < n` の `pre` と式)。`#[pre(..)]` / `#[post(..)]` に写す。
+    contracts: Vec<(&'static str, String)>,
     lead: Vec<String>,
 }
 
@@ -525,7 +527,7 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
         i += 1;
     }
     let ret = ts[st..i].to_vec();
-    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, impls: None, link: None, public: false, body: vec![], lead: vec![] };
+    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, impls: None, link: None, public: false, body: vec![], contracts: vec![], lead: vec![] };
     while i < ts.len() {
         match ts[i].s.as_str() {
             "const" => {
@@ -773,6 +775,10 @@ fn parse_items(src: &str) -> Result<Vec<Item>, String> {
                 let mut f = parse_fn_head(l)?;
                 let e = end_of(&f.fqn, i + 1)?;
                 f.body = lines[i + 1..e].iter().map(|s| s.to_string()).collect();
+                while let Some((kw, _)) = f.body.first().and_then(|l| crate::contract::split_line(l)) {
+                    let l = f.body.remove(0);
+                    f.contracts.push((kw, l.trim_start()[kw.len()..].trim().to_string()));
+                }
                 f.lead = std::mem::take(&mut lead);
                 items.push(Item::Fn(f));
                 i = e + 1;
@@ -1710,6 +1716,9 @@ impl Rev<'_> {
         }
         if let Some(d) = &f.depth {
             s.push_str(&format!("{}#[depth({})]\n", pad, d));
+        }
+        for (kw, e) in &f.contracts {
+            s.push_str(&format!("{}#[{}({})]\n", pad, kw, e));
         }
         s.push_str(&format!("{}{}{}{} {{\n", pad, if f.public { "pub " } else { "" }, if f.is_const { "const " } else { "" }, head));
         names.push("self".into());

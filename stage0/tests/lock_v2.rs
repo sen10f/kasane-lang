@@ -296,6 +296,32 @@ fn changed_or_removed_signatures_stop_with_e9061() {
     assert_eq!(g.check().status.code(), Some(0), "{}", all(&g.check()));
 }
 
+/// 契約 (`pre` / `post`。ヘッダの継続行) は署名の一部で、pre が強まる・post が弱まる変化は門 (E9060)、逆向きは知らせて止める (E9062)。
+#[test]
+fn contract_changes_are_gated_by_direction() {
+    let f = setup("contract");
+    let guarded = GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n", "fn gl.double(x: u32) -> u32 uses [] panics never pub\n  pre x != 0\n");
+    let inc = "\nfn gl.inc(x: u32) -> u32 uses [] panics may pub\n  post x < result\n    x + 1u32\nend gl.inc\n";
+    // pre を足すのは強まり (門。トークンで承認)。
+    f.bump(&format!("{}{}", guarded, inc));
+    let out = all(&f.check());
+    assert!(out.contains("E9060") && out.contains("contract changed") && out.contains("pre x != 0") && !out.contains("E9061"), "{}", out);
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    assert!(f.lock().contains("  pre x != 0") && f.lock().contains("  post x < result"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // post を外すのは弱まり (門)。
+    f.bump(&format!("{}{}", guarded, inc.replace("  post x < result\n", "")));
+    let out = all(&f.check());
+    assert!(out.contains("E9060") && out.contains("contract changed") && out.contains("gl.inc"), "{}", out);
+    assert_eq!(f.accept_token().status.code(), Some(0));
+    // pre を外すのは緩み (知らせて止める。名前で承認)。
+    f.bump(&GL1.to_string());
+    let out = all(&f.check());
+    assert!(out.contains("E9062") && out.contains("contract relaxed") && !out.contains("E9060"), "{}", out);
+    assert_eq!(f.w.ksn(&["lock", "--accept", "gl"], &f.app).status.code(), Some(0));
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+}
+
 #[test]
 fn narrowed_and_added_definitions_stop_with_e9062() {
     let f = setup("narrow");
