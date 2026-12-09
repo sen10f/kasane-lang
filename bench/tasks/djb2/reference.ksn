@@ -1,0 +1,13 @@
+fn bench.djb2(text: &str) -> u32 uses [] panics never
+    let bytes = text.as_bytes()
+    let mut h = 5381u32
+    let mut i = 0usize
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(c) => h = h.wrapping_mul(33u32).wrapping_add(u32.from_u8(*c))
+            None => break
+        }
+        i = i + 1usize
+    }
+    h
+end bench.djb2

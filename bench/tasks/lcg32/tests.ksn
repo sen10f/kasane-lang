@@ -1,0 +1,11 @@
+test bench.lcg_next.test_basic
+    core.check.eq(bench.lcg_next(0u32), 1013904223u32)
+    core.check.eq(bench.lcg_next(1u32), 1015568748u32)
+    core.check.eq(bench.lcg_next(12345u32), 87628868u32)
+    core.check.eq(bench.lcg_next(4294967295u32), 1012239698u32)
+    core.check.eq(bench.lcg_next(4000000000u32), 4056939359u32)
+    core.check.eq(bench.lcg_nth(7u32, 0u32), 7u32)
+    core.check.eq(bench.lcg_nth(1u32, 2u32), 1586005467u32)
+    core.check.eq(bench.lcg_nth(42u32, 10u32), 4271921684u32)
+    core.check.eq(bench.lcg_nth(4294967295u32, 1000u32), 2913422183u32)
+end bench.lcg_next.test_basic

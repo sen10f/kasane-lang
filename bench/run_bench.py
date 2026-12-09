@@ -525,7 +525,7 @@ def main():
     want = set(a.tasks.split(',')) if a.tasks else None
     system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs, rules_1b())
     # 雛形のある課題 (FFI の課題) は --tasks で名指ししたときだけ回す。E1 の比べ合わせの分母 (26 課題) を変えないため (手順書の 0F2)。
-    tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture')]
+    tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture') and not t.get('opt_in')]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
     ksn_at_start = exe_sha256()

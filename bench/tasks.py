@@ -15,7 +15,8 @@
 
 課題の追加の仕方は bench/README.md の「課題の追加」を参照。
 
-TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests, fixture の 6 つ
+TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests, fixture, opt_in の 7 つ
+(task.json の "opt_in": true の課題は --tasks で名指ししたときだけ回す。E1 の分母 26 課題を変えないため)
 (fixture は fixture/ のパス、無ければ None)。
 REFERENCE_ONLY は回帰用だけの id の一覧。
 """
@@ -47,6 +48,7 @@ def _load():
             'decl': meta['decl'],
             'tests': tests,
             'fixture': os.path.join(d, 'fixture') if os.path.isdir(os.path.join(d, 'fixture')) else None,
+            'opt_in': bool(meta.get('opt_in')),
         }))
     entries.sort(key=lambda x: x[0])
     return [t for _, t in entries], reference_only

@@ -1,0 +1,6 @@
+test bench.djb2.test_basic
+    core.check.eq(bench.djb2(""), 5381u32)
+    core.check.eq(bench.djb2("a"), 177670u32)
+    core.check.eq(bench.djb2("hello"), 261238937u32)
+    core.check.eq(bench.djb2("hello world, this is a long string"), 2656899721u32)
+end bench.djb2.test_basic

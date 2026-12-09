@@ -1,0 +1,10 @@
+test bench.volume_up.test_basic
+    core.check.eq(bench.volume_up(10u8, 20u8), 30u8)
+    core.check.eq(bench.volume_up(250u8, 10u8), 255u8)
+    core.check.eq(bench.volume_up(255u8, 255u8), 255u8)
+    core.check.eq(bench.volume_up(0u8, 0u8), 0u8)
+    core.check.eq(bench.volume_down(30u8, 20u8), 10u8)
+    core.check.eq(bench.volume_down(5u8, 10u8), 0u8)
+    core.check.eq(bench.volume_down(0u8, 255u8), 0u8)
+    core.check.eq(bench.volume_down(255u8, 255u8), 0u8)
+end bench.volume_up.test_basic

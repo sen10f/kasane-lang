@@ -1,0 +1,9 @@
+{
+  "id": "volume",
+  "title": "音量の上げ下げ (上限と下限で止める)",
+  "order": 30,
+  "spec": "音量は 0 から 255 の u8。volume_up は音量を step だけ上げる。255 を超える分は 255 のままにする。volume_down は音量を step だけ下げる。0 を下回る分は 0 のままにする。",
+  "decl": "fn bench.volume_up(volume: u8, step: u8) -> u8\nfn bench.volume_down(volume: u8, step: u8) -> u8",
+  "level": "basic",
+  "opt_in": true
+}
