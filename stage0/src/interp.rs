@@ -1068,6 +1068,10 @@ impl Interp {
             },
             ("-", Val::Float(x)) => Ok(Val::Float(-x)),
             ("-", Val::F32(x)) => Ok(Val::F32(-x)),
+            ("-", Val::Struct(sv)) if sv.ty == "core.num.Wrapping" => match wrap_inner(&v) {
+                Some((x, t)) => Ok(wrap_make(sv, wrap(x.wrapping_neg(), t.unwrap_or("i32")), t)),
+                None => panic("bad unary -".to_string()),
+            },
             ("!", Val::Bool(b)) => Ok(Val::Bool(!b)),
             ("!", Val::Int(x, t)) => Ok(Val::Int(wrap(!x, t.unwrap_or("i32")), *t)),
             _ => panic(format!("bad unary {}", op)),
@@ -1153,6 +1157,9 @@ impl Interp {
                 _ => return panic(format!("operator {} is not defined for integers", op)),
             };
             return Ok(Val::Int(r, ty));
+        }
+        if let Some(r) = wrap_struct_op(&op, &a, &b) {
+            return r;
         }
         panic(format!("bad operands for {}", op))
     }
@@ -2249,6 +2256,87 @@ fn unused() {
 }
 
 /// 整数の `+ - * / %`。オーバーフローとゼロ除算は panic (4.1)。u128 はビットパターンで保持している。
+/// `core.num.Wrapping<T>` / `Saturating<T>` の値の中の整数 (欄 `value`)。
+fn wrap_inner(v: &Val) -> Option<(i128, Ity)> {
+    let Val::Struct(s) = v else { return None };
+    let f = s.f.borrow();
+    match f.iter().find(|(k, _)| k == "value") {
+        Some((_, Val::Int(i, t))) => Some((*i, *t)),
+        _ => None,
+    }
+}
+
+fn wrap_make(like: &StructV, v: i128, t: Ity) -> Val {
+    Val::Struct(Rc::new(StructV { ty: like.ty.clone(), f: RefCell::new(vec![("value".into(), Val::Int(v, t))]) }))
+}
+
+/// `Wrapping<T>` / `Saturating<T>` の二項演算 (決定 29。KIR の下ろしと同じ意味: `+ - *` は巻き戻し・打ち止め、`& | ^`、`<< >>` は量を幅で丸める)。
+fn wrap_struct_op(op: &str, a: &Val, b: &Val) -> Option<Res> {
+    let Val::Struct(sa) = a else { return None };
+    let sat = match sa.ty.as_str() {
+        "core.num.Wrapping" => false,
+        "core.num.Saturating" => true,
+        _ => return None,
+    };
+    let (x, ty) = wrap_inner(a)?;
+    let t = ty.unwrap_or("i32");
+    let bw = bits(t) as u32;
+    let y = if matches!(op, "<<" | ">>") {
+        match b {
+            Val::Int(n, _) => *n,
+            _ => return None,
+        }
+    } else {
+        wrap_inner(b)?.0
+    };
+    let r = if bw == 128 {
+        let uns = !signed(t);
+        match (op, sat) {
+            ("+", false) => x.wrapping_add(y),
+            ("-", false) => x.wrapping_sub(y),
+            ("*", false) => x.wrapping_mul(y),
+            ("+", true) => if uns { (x as u128).saturating_add(y as u128) as i128 } else { x.saturating_add(y) },
+            ("-", true) => if uns { (x as u128).saturating_sub(y as u128) as i128 } else { x.saturating_sub(y) },
+            ("*", true) => if uns { (x as u128).saturating_mul(y as u128) as i128 } else { x.saturating_mul(y) },
+            ("&", _) => x & y,
+            ("|", _) => x | y,
+            ("^", _) => x ^ y,
+            ("<<", _) => x.wrapping_shl((y as u32) % bw),
+            (">>", _) => if uns { ((x as u128) >> ((y as u32) % bw)) as i128 } else { x >> ((y as u32) % bw) },
+            _ => return None,
+        }
+    } else if sat {
+        let (lo, hi) = (tmin(t), tmax(t));
+        let v = match op {
+            "+" => x.checked_add(y),
+            "-" => x.checked_sub(y),
+            "*" => x.checked_mul(y),
+            _ => return None,
+        };
+        match v {
+            Some(v) => v.clamp(lo, hi),
+            None if (x < 0) != (y < 0) => lo,
+            None => hi,
+        }
+    } else {
+        match op {
+            "+" => wrap(x.wrapping_add(y), t),
+            "-" => wrap(x.wrapping_sub(y), t),
+            "*" => wrap(x.wrapping_mul(y), t),
+            "&" => wrap(x & y, t),
+            "|" => wrap(x | y, t),
+            "^" => wrap(x ^ y, t),
+            "<<" => wrap(x.wrapping_shl((y as u32) % bw), t),
+            ">>" => {
+                let n = (y as u32) % bw;
+                if signed(t) { x >> n } else { (x & ((1i128 << bw) - 1)) >> n }
+            }
+            _ => return None,
+        }
+    };
+    Some(Ok(wrap_make(sa, r, ty)))
+}
+
 fn int_arith(op: &str, x: i128, y: i128, ty: Ity) -> Res {
     let name = match op {
         "+" => "add",

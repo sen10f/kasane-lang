@@ -1451,6 +1451,19 @@ impl Interp {
                 if s.ty == "std.time.Duration" && name == "as_nanos" {
                     return Ok(int(field(v, "nanos") as i128, "u64"));
                 }
+                // `Wrapping<T>` の `rotate_left` / `rotate_right` (決定 29。本体なしの組み込み)。量は幅で丸める。
+                if s.ty == "core.num.Wrapping" && matches!(name, "rotate_left" | "rotate_right") {
+                    if let (Some(Val::Int(x, t)), Val::Int(n, _)) = (s.f.borrow().iter().find(|(k, _)| k == "value").map(|(_, x)| x.clone()), dr(&a0)) {
+                        let ty = t.unwrap_or("i32");
+                        let b = bits(ty) as u32;
+                        let m = (n as u32) % b;
+                        let m = if name == "rotate_left" { m } else { (b - m) % b };
+                        let ux = (x as u128) & (if b == 128 { u128::MAX } else { (1u128 << b) - 1 });
+                        let r = if m == 0 { ux } else { ((ux << m) | (ux >> (b - m))) & (if b == 128 { u128::MAX } else { (1u128 << b) - 1 }) };
+                        let r = wrap(r as i128, ty);
+                        return Ok(Val::Struct(Rc::new(StructV { ty: s.ty.clone(), f: RefCell::new(vec![("value".into(), Val::Int(r, t))]) })));
+                    }
+                }
                 let d = self.debug_str(v)?;
                 panic(format!("no method {} found for value {}", name, d))
             }
