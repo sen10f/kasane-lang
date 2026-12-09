@@ -107,6 +107,10 @@ pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec
             st.unlowered += 1;
             let why = lo.unsupported.iter().find(|(k, _)| *k == key).map_or("下ろしの理由が無い", |(_, w)| w.as_str());
             notes.push(format!("CONSTX- {} unlowered: {}", d.name, why));
+            // 型が大きすぎて下ろせない = 確保量の上限を確実に超える。黙って数えず E4024 で止める (fail-closed)。
+            if why.contains("大きすぎる") {
+                out.push(diag(p, di, format!("evaluating the initializer of `{}` did not finish: its type is too large to build within {} bytes, the allocation limit of constant evaluation (4.1)", d.name, ALLOC_LIMIT)));
+            }
             continue;
         };
         if let Some(why) = outside(p, d.init.as_ref().is_some_and(has_unsafe), m, fi) {

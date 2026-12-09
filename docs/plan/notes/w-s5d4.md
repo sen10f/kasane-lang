@@ -34,3 +34,9 @@
 - `stage0/tests/const_xcheck.rs` → `const_eval.rs` (scalar の件数・panic・手数の上限・Const 命令の 4 本。確保量の上限の試験は未作成)。run_tests.py の cargo test の一覧と guarantees.toml の参照も改名。
 - certificate.rs の const_cut は E9070 から E4024 へ (止めたビルドが古い証明書を消す確認は、E9070 の関門に依っていたので外した)。rt_semantics.rs の constsize は size_of の文字列を要求しない形に直した。
 - tests/const_stats.py の列を scalar/agg/rejected/unlowered/failed に替えた。
+
+## 検証で落ちた 2 件の直し
+
+- 巨大配列反復 (`static X: [u64; 4_000_000_000] = [0u64; 4_000_000_000]`) が E4024 にならず W9040 だけで通っていた: 型が大きすぎて KIR に下ろせず (`配列が大きすぎる`・`は大きすぎる`)、評価されない道 (unlowered) に入っていたため。`const_eval::eval` で、下ろせない理由が「大きすぎる」のものは確保量の上限を確実に超えるので E4024 にした (確保せずに止まる)。const・static の両方が対象。
+- unlowered の残り 1 件 (`tests/const_stats.py` の examples): `examples/threads` の `static threads.TOTAL: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)`。`Mutex.new` が段階 1 の対象外で下ろせない。評価の失敗ではなく実行時に初期化される正当な static なので E4024 にしない (fail-closed にすると正しい例が通らなくなる)。理由が「大きさ」以外の unlowered は従来どおり黙って数える (const_unchecked の前提に載る)。Mutex.new を下ろせるようにするのは別の項目。
+- kir_opt の試験 `inline_keeps_may_panic_callee_out_of_never_caller`: `ksn.const.*` は評価専用の Module にだけ現れ、出力の KIR に残らない (実行時の呼び出しも免除も無い。集成体・static も同じ。STATIC_FN の免除だけ残る)。前半 (panics never が panics may の `ksn.const.t.K` を呼ぶ形) は免除が無いと検証が先に落ちる無意味な形なので消し、dyn の後半だけ残した。
