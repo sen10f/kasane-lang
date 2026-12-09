@@ -409,7 +409,7 @@ let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        \
 let s0 = a.insert(alloc.string.String.from_str(std.alloc.SYSTEM, \"keep\")?)?\n        \
 let s1 = a.insert(alloc.string.String.from_str(std.alloc.SYSTEM, \"drop\")?)?\n        \
 let mut w = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        \
-let _w0 = w.insert(t.Watch { n: 0u32 })?\n        \
+let _ = w.insert(t.Watch { n: 0u32 })?\n        \
 let w1 = w.insert(t.Watch { n: 1u32 })?\n        \
 let w2 = w.insert(t.Watch { n: 2u32 })?\n        \
 core.check.eq(w.len(), 3usize)\n        \

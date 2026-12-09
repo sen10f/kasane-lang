@@ -8,7 +8,10 @@ fn app.util.kind_code(h: &app.net.Header) -> u32 uses [] panics never pub
 end app.util.kind_code
 
 fn app.util.parsed(len: u32) -> Result<u32, u32> uses [] panics never pub
-    let h = net.parse(len).map_err(net.fail)?
+    let h = match net.parse(len) {
+        Ok(v) => v
+        Err(e) => return Err(net.fail(e))
+    }
     Ok(h.len)
 end app.util.parsed
 

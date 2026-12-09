@@ -52,7 +52,10 @@ fn shortener.wire.read_request(stream: &mut std.net.TcpStream) -> Result<shorten
         None => return Err(error.Error.BadRequest)
     }
     let mut body = std.string.String.new()
-    body.push_bytes(body_bytes).map_err(error.push_failed)?
+    match body.push_bytes(body_bytes) {
+        Ok(v) => v
+        Err(e) => return Err(error.push_failed(e))
+    }
     Ok(http.Request {
         body: body
         method: head.method

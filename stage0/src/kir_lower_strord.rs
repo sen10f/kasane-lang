@@ -245,6 +245,16 @@ impl<'a> Lw<'a> {
             return None;
         }
         let declared = crate::types::from_v(&self.p.defs[ci].ret, &std::collections::HashSet::new());
+        // `const A: &[T] = &[a, b]` の `A.len()` は並べた個数 (リテラルの並びなので副作用がない)。
+        if r.rest[0] == "len" && matches!(f.get(1), Some(V::L(a)) if a.is_empty()) {
+            if let (Src::Ref(_, i, _), Some(init)) = (&declared, self.p.defs[ci].init.as_ref()) {
+                let lit = if nname(init) == "Unary" { &nf(init)[1] } else { init };
+                if matches!(&**i, Src::Slice(_)) && nname(lit) == "ArrayE" && crate::check::items(&nf(lit)[0]).iter().all(|x| nname(x) == "Lit") {
+                    let n = crate::check::items(&nf(lit)[0]).len() as i128;
+                    return Some(Ok(Some(self.emit(Ty::Usize, Op::Const(n)))));
+                }
+            }
+        }
         let is_num = matches!(&declared, Src::Prim(p) if Ty::parse(p).is_some_and(|t| t.is_int() || t.is_float()));
         if !is_num {
             return None;

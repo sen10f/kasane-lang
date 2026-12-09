@@ -25,7 +25,7 @@ fn t.rw(path: &str) -> Result<(), std.io.Error> uses [io.fs.read, io.fs.write] p
     let mut f = std.fs.create(path)?
     let w = f.write(b"hi")
     f.close()?
-    let _n = w?
+    let _ = w?
     let g = std.fs.open(path)?
     g.close()
 end t.rw
@@ -115,7 +115,7 @@ test t.main.test_ok_d_udp_loopback
         Ok(b) => {
             match b.send_to(b"x", t.addr(port).as_str()) {
                 Ok(n) => core.check.eq(n, 1usize)
-                Err(_e) => core.check.eq(0usize, 1usize)
+                Err(_) => core.check.eq(0usize, 1usize)
             }
             core.mem.drop(b.close())
         }

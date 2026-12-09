@@ -240,6 +240,17 @@ impl<'a> Lw<'a> {
     /// 関数値でない・同じ署名・含まれないときは `v` のまま (型の照合は署名の添字を見ないので通り、`calli` は値の型の署名で照らす)。
     /// 組 (`(fn#a, i64)`) は欄の署名ごとに別の集成体なので、所有物を持たない組なら欄ごとに広げて `want` の組に組み直す。
     pub(super) fn coerce_fn(&mut self, v: VId, want: Ty) -> VId {
+        // 型を消した関数値の組 (`clo#<署名>`): 署名の違いは番地を変換して組み直す。
+        let (ca, cb) = (self.aggs.borrow().clo_of(self.vty(v)), self.aggs.borrow().clo_of(want));
+        if let (Some(a), Some(b)) = (ca, cb) {
+            if a == b {
+                return v;
+            }
+            let code = self.emit(Ty::FnPtr(a), Op::Field { a: v, off: 0 });
+            let env = self.emit(Ty::Ptr, Op::Field { a: v, off: 8 });
+            let code = self.coerce_fn(code, Ty::FnPtr(b));
+            return self.emit(want, Op::Make { variant: None, fields: vec![code, env] });
+        }
         if let (Ty::Agg(a), Ty::Agg(b)) = (self.vty(v), want) {
             // shortcut: 所有物を持つ組 ((fn, String) など) と Option の中の組は組み直さない (欄を移す drop の追跡が要る)、要る形が出たら足す。
             if a == b || !self.tuple_fits(Ty::Agg(a), want) || super::coll::owns(self, want) {

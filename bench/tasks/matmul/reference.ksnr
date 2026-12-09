@@ -82,9 +82,15 @@ pub fn mat_mul(a: &Matrix, b: &Matrix) -> Matrix {
             let mut k = 0usize;
             while k < a.cols {
                 let ai = i.wrapping_mul(a.cols).wrapping_add(k);
-                let av = *a.data.as_slice().get(ai).unwrap_or(&0i32);
+                let av = match a.data.as_slice().get(ai) {
+                    Some(w) => *w,
+                    None => 0i32,
+                };
                 let bj = k.wrapping_mul(b.cols).wrapping_add(j);
-                let bv = *b.data.as_slice().get(bj).unwrap_or(&0i32);
+                let bv = match b.data.as_slice().get(bj) {
+                    Some(w) => *w,
+                    None => 0i32,
+                };
                 acc = acc.wrapping_add(av.wrapping_mul(bv));
                 k = k + 1usize
             }

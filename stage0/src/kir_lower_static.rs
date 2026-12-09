@@ -69,6 +69,14 @@ fn decl_ty(lw: &Lw, di: usize) -> Option<Ty> {
     coll::value_ty(lw, &src).or_else(|| lw.conv_t(&src))
 }
 
+/// スカラーへの参照の static (`static X: &u32 = &10u32`)。場所には指す先の値を置き、読みは場所の番地を参照にする (参照は大域の領域に置けない)。
+fn ref_scalar(t: Ty) -> Option<Ty> {
+    match t {
+        Ty::Ref(_, p) if p.ty().is_int() || p.ty().is_float() || p.ty() == Ty::Bool => Some(p.ty()),
+        _ => None,
+    }
+}
+
 /// 下ろしている `ksn.static.<名前>` の static の番号 (`static_ptr` は `p.defs` の要素で `Lw` を作る)。
 fn def_index(lw: &Lw) -> usize {
     lw.p.defs.iter().position(|x| std::ptr::eq(x, lw.def)).expect("static の定義は p.defs にある")
@@ -144,6 +152,7 @@ pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
             }
             ELEMS + n * kir::size_of(&lw.aggs.borrow().defs, el)
         }
+        _ if ref_scalar(ty).is_some() => VAL + kir::size_of(&lw.aggs.borrow().defs, ref_scalar(ty).unwrap()),
         _ => VAL + kir::size_of(&lw.aggs.borrow().defs, ty),
     };
     let name = format!("{}{}", kir::STATIC_FN, d.name);
@@ -201,6 +210,9 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
             let fat = lw.emit(t, Op::Make { variant: None, fields: vec![ep, len] });
             store_at(lw, g, VAL, fat);
+        } else if let Some(pt) = ref_scalar(t) {
+            let x = lw.emit(pt, Op::Load(v));
+            store_at(lw, g, VAL, x);
         } else {
             store_at(lw, g, VAL, v);
         }
@@ -237,6 +249,9 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
         }
         let len = lw.emit(Ty::Usize, Op::Const(n as i128));
         return Ok(lw.emit(ty, Op::Make { variant: None, fields: vec![buf, len] }));
+    }
+    if ref_scalar(ty).is_some() {
+        return Ok(lw.emit(ty, Op::Bitcast { src: Ty::Ptr, a: p }));
     }
     Ok(load_at(lw, p, 0, ty))
 }

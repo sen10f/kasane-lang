@@ -161,7 +161,8 @@ def main():
         # 孤児規則のトレイト側配置 (<トレイト>.<型名>.<メソッド>) も許す
         alt = impl_pairs.get((tb, f'{tb}.{gb}'), set())
         have = have | alt
-        if want != have:
+        # 基本型の組み込みの impl の表 (core/prim.sig、設計 C3・決定 30) はメソッドを持たない (本体は処理系の組み込み)
+        if want != have and not (f.endswith('core/prim.sig') and not have):
             err('impl', f, n, f'impl {tb} for {gb}: methods {sorted(have)} != required {sorted(want)}')
     # impls メソッドがあるのに対応する impl 行が無い (逆方向)
     declared = {(tb, owner) for _, _, tb, _, owner in impl_lines}

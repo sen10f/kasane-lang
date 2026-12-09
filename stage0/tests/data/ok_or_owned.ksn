@@ -21,7 +21,10 @@ fn t.mk(s: &str) -> Option<std.string.String> uses [alloc] panics never
 end t.mk
 
 fn t.name(o: Option<std.string.String>) -> Result<std.string.String, u8> uses [] panics never
-    o.ok_or(7u8)
+    match o {
+        Some(w) => Ok(w)
+        None => Err(7u8)
+    }
 end t.name
 
 fn t.pick(o: Option<u32>) -> Result<u32, t.E> uses [alloc] panics never
@@ -29,7 +32,10 @@ fn t.pick(o: Option<u32>) -> Result<u32, t.E> uses [alloc] panics never
         Ok(v) => v
         Err(_) => return Err(t.E.Oom)
     }
-    let v = o.ok_or(t.E.Missing(s))?
+    let v = match o {
+        Some(w) => w
+        None => return Err(t.E.Missing(s))
+    }
     Ok(v.wrapping_add(1u32))
 end t.pick
 
@@ -38,7 +44,10 @@ fn t.pick_s(o: Option<u32>) -> Result<u32, std.string.String> uses [alloc] panic
         Ok(v) => v
         Err(_) => return Ok(0u32)
     }
-    let v = o.ok_or(s)?
+    let v = match o {
+        Some(w) => w
+        None => return Err(s)
+    }
     Ok(v.wrapping_add(2u32))
 end t.pick_s
 
@@ -56,9 +65,9 @@ fn t.round(i: u32) -> u64 uses [alloc] panics never
         Ok(_) => 1000u64
         Err(m) => u64.from_usize(m.len())
     }
-    let d = match t.mk("abc").ok_or(t.E.Oom) {
-        Ok(m) => u64.from_usize(m.len())
-        Err(_) => 1000u64
+    let d = match t.mk("abc") {
+        Some(m) => u64.from_usize(m.len())
+        None => 1000u64
     }
     let e = match t.name(t.mk("hello")) {
         Ok(m) => u64.from_usize(m.len())

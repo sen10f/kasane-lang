@@ -1,8 +1,14 @@
 // (3) 組み立て: 関数の見出し・入口 (`entry` `so` `go`)・各ブロックの phi と本体を、`g.outs.fns` の末尾へ足す。
 pub fn assemble(g: &mut emit::G) {
     let rt = g.flags.ret;
-    let p0 = *g.lay.bpst.get(0usize).unwrap_or(&0usize);
-    let p1 = *g.lay.bpst.get(1usize).unwrap_or(&0usize);
+    let p0 = match g.lay.bpst.get(0usize) {
+        Some(val) => *val,
+        None => 0usize,
+    };
+    let p1 = match g.lay.bpst.get(1usize) {
+        Some(val) => *val,
+        None => 0usize,
+    };
     let key = copy_str(&g.flags.fkey);
     emit::w(g, "define internal ");
     emit::ty::wlty(g, rt);
@@ -127,6 +133,8 @@ pub fn flush_block(g: &mut emit::G) {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn header_index(l: &str) -> usize {
     emit::util::dec(emit::util::after(l, 1usize))
 }
@@ -150,8 +158,14 @@ pub fn key_of(l: &str) -> &str {
 // 引数 `q` (ブロック `k` の `q - q0` 番目) の phi 1 行。
 pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
     let j = q.wrapping_sub(q0);
-    let vid = *g.lay.bpar.get(q).unwrap_or(&0usize);
-    let tid = *g.lay.bpty.get(q).unwrap_or(&0usize);
+    let vid = match g.lay.bpar.get(q) {
+        Some(val) => *val,
+        None => 0usize,
+    };
+    let tid = match g.lay.bpty.get(q) {
+        Some(val) => *val,
+        None => 0usize,
+    };
     emit::w(g, "  %v");
     emit::wn(g, vid);
     emit::w(g, " = phi ");
@@ -185,8 +199,14 @@ pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
 
 // ブロック `k` の引数の phi。入口 (0) は `go` からの `%argN` を先頭の辺にする。
 pub fn phis(g: &mut emit::G, k: usize) {
-    let q0 = *g.lay.bpst.get(k).unwrap_or(&0usize);
-    let q1 = *g.lay.bpst.get(k.wrapping_add(1usize)).unwrap_or(&0usize);
+    let q0 = match g.lay.bpst.get(k) {
+        Some(val) => *val,
+        None => 0usize,
+    };
+    let q1 = match g.lay.bpst.get(k.wrapping_add(1usize)) {
+        Some(val) => *val,
+        None => 0usize,
+    };
     for q in core::iter::range(q0, q1) {
         phi_one(g, k, q0, q)
     }
@@ -212,8 +232,14 @@ pub fn push_param(g: &mut emit::G, item: &str) {
 pub fn push_succs(g: &mut emit::G, x: usize) {
     let mut e = 0usize;
     while e < g.flow.succ.len() {
-        let from = *g.flow.succ.get(e).unwrap_or(&0usize);
-        let to = *g.flow.succ.get(e.wrapping_add(1usize)).unwrap_or(&0usize);
+        let from = match g.flow.succ.get(e) {
+            Some(val) => *val,
+            None => 0usize,
+        };
+        let to = match g.flow.succ.get(e.wrapping_add(1usize)) {
+            Some(val) => *val,
+            None => 0usize,
+        };
         if from == x {
             push_usize(&mut g.flow.stk, to)
         }
@@ -349,6 +375,8 @@ pub fn store_ret(g: &mut emit::G, head: &str) {
 }
 
 // `br` / `br_if` の対象 `bN(...)` の N。
+#[uses()]
+#[panics(never)]
 pub fn target(tok: &str) -> usize {
     emit::util::dec(emit::util::after(tok, 1usize))
 }
@@ -359,7 +387,10 @@ pub fn write_params(g: &mut emit::G, p0: usize, p1: usize) {
         if p > p0 {
             emit::w(g, ", ")
         }
-        let tid = *g.lay.bpty.get(p).unwrap_or(&0usize);
+        let tid = match g.lay.bpty.get(p) {
+            Some(val) => *val,
+            None => 0usize,
+        };
         emit::ty::wlty(g, tid);
         emit::w(g, " %arg");
         emit::wn(g, p.wrapping_sub(p0))

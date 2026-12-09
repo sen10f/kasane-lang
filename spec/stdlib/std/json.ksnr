@@ -294,7 +294,10 @@ fn bool_at(doc: &Doc, at: usize) -> Option<bool> {
 #[uses()]
 #[panics(never)]
 fn char_of(code: u32) -> char {
-    char.try_from_u32(code).unwrap_or('?')
+    match char.try_from_u32(code) {
+        Some(w) => w,
+        None => '?',
+    }
 }
 
 #[uses()]

@@ -938,6 +938,7 @@ pub enum FromVariant {
 }
 
 impl Program {
+
     /// `impl <tr><..> for <ty>` (`ty` は型の FQN) の型引数の並び。
     pub fn impl_targs_of(&self, tr: &str, ty: &str) -> Option<Vec<V>> {
         self.defs.iter().find_map(|x| {

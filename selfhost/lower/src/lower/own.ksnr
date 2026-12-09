@@ -18,7 +18,7 @@ pub fn declare(env: &types::env::Env, c: &mut lower::cx::Cx, k: usize, t: usize)
     let id = lower::expr::unit(c)?;
     set(c, k, id + 1usize)?;
     if linear {
-        let _o = lower::cx::def1(c, "unit", "own.owe ", id)?;
+        let _ = lower::cx::def1(c, "unit", "own.owe ", id)?;
     }
     Ok(())
 }
@@ -50,7 +50,7 @@ pub fn derives(env: &types::env::Env, item: usize, want: &str) -> bool {
 pub fn emit(c: &mut lower::cx::Cx, k: usize, kind: &str) -> Result<(), resolve::Failure> {
     let id = crate::lower::own::id(c, k);
     if id != 0usize {
-        let _o = lower::cx::def1(c, "unit", kind, id - 1usize)?;
+        let _ = lower::cx::def1(c, "unit", kind, id - 1usize)?;
     }
     Ok(())
 }

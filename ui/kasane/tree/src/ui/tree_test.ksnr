@@ -292,7 +292,7 @@ fn find_key() {
 #[test(crate::ui::tree_test::Suite)]
 fn find_key_missing() {
         let mut t = ui::tree::Tree::new();
-        let _root = push_block(&mut t);
+        let _ = push_block(&mut t);
         if let Some(_) = t.find_key(1u64) {
             core::check::is_true(false)
         }

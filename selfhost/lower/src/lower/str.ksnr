@@ -56,7 +56,7 @@ pub fn enc(o: &mut std::string::String, k: &mut usize, base: usize, n: usize) ->
         cs.push_str(lower::cx::dec(j)?.as_str())?;
         cs.push_str(", %")?;
         cs.push_str(lower::cx::dec(b)?.as_str())?;
-        let _q1 = row(o, k, "unit", cs.as_str())?;
+        let _ = row(o, k, "unit", cs.as_str())?;
     }
     let w = row(o, k, "usize", lower::cx::cat2("const.usize ", lower::cx::dec(n)?.as_str())?.as_str())?;
     o.push_str("    br b9(%")?;
@@ -178,8 +178,8 @@ pub fn push_char_text(o: &mut std::string::String, fq: &str, key: &str, rt: &str
     let ncap = row(o, &mut k, "usize", op2("add.usize.wrap ", s2, four)?.as_str())?;
     let p0 = row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?;
     let np = row(o, &mut k, "ptr", op2("heap.realloc ", p0, ncap)?.as_str())?;
-    let _q2 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.ptr %0 +0, %", lower::cx::dec(np)?.as_str())?.as_str())?;
-    let _q3 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +16, %", lower::cx::dec(ncap)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.ptr %0 +0, %", lower::cx::dec(np)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +16, %", lower::cx::dec(ncap)?.as_str())?.as_str())?;
     o.push_str("    br b2()\n")?;
     bh(o, 2usize, "")?;
     let p1 = row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?;
@@ -217,7 +217,7 @@ pub fn push_char_text(o: &mut std::string::String, fq: &str, key: &str, rt: &str
     hd.push_str(": usize")?;
     bh(o, 9usize, hd.as_str())?;
     let nl = row(o, &mut k, "usize", op2("add.usize.wrap ", len0, wp)?.as_str())?;
-    let _q4 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +8, %", lower::cx::dec(nl)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +8, %", lower::cx::dec(nl)?.as_str())?.as_str())?;
     let u = row(o, &mut k, "unit", "const.unit ()")?;
     let okv = row(o, &mut k, rt, lower::cx::cat2("ok %", lower::cx::dec(u)?.as_str())?.as_str())?;
     o.push_str("    ret %")?;
@@ -344,8 +344,8 @@ pub fn push_u64_text(o: &mut std::string::String, fq: &str, key: &str, rt: &str)
     let ncap = row(o, &mut k, "usize", op2("add.usize.wrap ", s2, four)?.as_str())?;
     let p0 = row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?;
     let np = row(o, &mut k, "ptr", op2("heap.realloc ", p0, ncap)?.as_str())?;
-    let _q2 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.ptr %0 +0, %", lower::cx::dec(np)?.as_str())?.as_str())?;
-    let _q3 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +16, %", lower::cx::dec(ncap)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.ptr %0 +0, %", lower::cx::dec(np)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +16, %", lower::cx::dec(ncap)?.as_str())?.as_str())?;
     o.push_str("    br b2()\n")?;
     bh(o, 2usize, "")?;
     let p1 = row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?;
@@ -401,7 +401,7 @@ pub fn push_u64_text(o: &mut std::string::String, fq: &str, key: &str, rt: &str)
     let mut sw = lower::cx::cat2("mem.store.u8 %", lower::cx::dec(dst)?.as_str())?;
     sw.push_str(" +0, %")?;
     sw.push_str(lower::cx::dec(ch)?.as_str())?;
-    let _sw = row(o, &mut k, "unit", sw.as_str())?;
+    let _ = row(o, &mut k, "unit", sw.as_str())?;
     let x2 = row(o, &mut k, "u64", op2("div.u64.trap ", x6, ten)?.as_str())?;
     let dn = row(o, &mut k, "bool", op2("icmp.eq.usize ", i1, zus)?.as_str())?;
     o.push_str("    br_if %")?;
@@ -413,7 +413,7 @@ pub fn push_u64_text(o: &mut std::string::String, fq: &str, key: &str, rt: &str)
     o.push_str(")\n")?;
     bh(o, 7usize, "")?;
     let nl = row(o, &mut k, "usize", op2("add.usize.wrap ", len0, d3)?.as_str())?;
-    let _q4 = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +8, %", lower::cx::dec(nl)?.as_str())?.as_str())?;
+    let _ = row(o, &mut k, "unit", lower::cx::cat2("mem.store.usize %0 +8, %", lower::cx::dec(nl)?.as_str())?.as_str())?;
     let u = row(o, &mut k, "unit", "const.unit ()")?;
     let okv = row(o, &mut k, rt, lower::cx::cat2("ok %", lower::cx::dec(u)?.as_str())?.as_str())?;
     o.push_str("    ret %")?;

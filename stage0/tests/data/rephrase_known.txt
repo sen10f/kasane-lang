@@ -17,8 +17,6 @@ changed hoist flow_mem_swap_same_ref_twice#1
 changed hoist flow_mem_swap_same_ref_twice#2
 changed hoist flow_reborrow_mut_arg_user_fn#1
 changed hoist mem_replace_stores_borrow#0
-changed id closure_in_hashmap_used_later#1
-changed id closure_in_vec_used_later#1
 changed id const_init_explicit_panic#0
 changed id const_init_nested_fn_panic#0
 changed id const_init_step_limit#0

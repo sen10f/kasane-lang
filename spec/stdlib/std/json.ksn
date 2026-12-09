@@ -214,7 +214,10 @@ fn std.json.bool_at(doc: &std.json.Doc, at: usize) -> Option<bool> uses [] panic
 end std.json.bool_at
 
 fn std.json.char_of(code: u32) -> char uses [] panics never
-    char.try_from_u32(code).unwrap_or('?')
+    match char.try_from_u32(code) {
+        Some(w) => w
+        None => '?'
+    }
 end std.json.char_of
 
 fn std.json.decode_bool(doc: &std.json.Doc, v: std.json.Value) -> Result<bool, std.json.Error> uses [] panics never pub

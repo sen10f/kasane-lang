@@ -2559,8 +2559,10 @@ impl<'a> Checker<'a> {
             }
             "Let" => {
                 self.visit(&f[3], locals, di, free);
-                if nname(&f[0]) == "PWild" {
-                    self.diag("E2041", "`let _ = e` is not allowed; use core.mem.drop(e)".into(), di, nline(e));
+                // 段 3 B4: `let _ = 式` が捨てる値の唯一の束縛 (`let _名前` は E2078)。式が場所 (変数・欄・添字・`*r`) のときだけ、
+                // 動かさないので捨てる時が読めず誤りのまま (`core.mem.drop(x)` と書く)。
+                if nname(&f[0]) == "PWild" && (matches!(nname(&f[3]), "Path" | "Field" | "Index") || (nname(&f[3]) == "Unary" && st(&nf(&f[3])[0]) == "*")) {
+                    self.diag("E2041", "`let _ = place` does not move the place and is not allowed; use core.mem.drop(place)".into(), di, nline(e));
                 }
                 let mut b = vec![];
                 pat_binds(&f[0], &mut b);
@@ -3449,7 +3451,7 @@ impl<'a> Checker<'a> {
             }
             crate::types::Ty::Array(el, _) | crate::types::Ty::Slice(el) => self.is_copy_ty(el),
             crate::types::Ty::Ptr(_, _) | crate::types::Ty::Const(_) | crate::types::Ty::Dyn(..) => true,
-            crate::types::Ty::Closure { .. } => true,
+            crate::types::Ty::Closure { cap, .. } => !matches!(*cap, crate::types::Cap::FnOnce | crate::types::Cap::Own),
         }
     }
 
@@ -3492,7 +3494,7 @@ impl<'a> Checker<'a> {
     }
 
     /// 段 1b の C2a: E4004 の直し方を関数の戻り値の型で 1 つにする (決定 17。saturating・wrapping は出さない)。
-    /// `Result<_, E>` は `checked_*(..).ok_or(<E の値>)?` (E が列挙型なら先頭の列挙子を入れて一覧を添える。列挙型でない E も同じ形 (承認 Q3))、
+    /// `Result<_, E>` は `match checked_*(..) { Some(v) => v, None => return Err(<E の値>) }` (E が列挙型なら先頭の列挙子を入れて一覧を添える。列挙型でない E も同じ形 (承認 Q3))、
     /// `Option` は `match` の `return None`、それ以外と閉包の本体の中は `panics may` を宣言する。
     fn e4004_one_way(&self, what: &str, name: &str) -> String {
         let cause = if matches!(name, "div" | "rem") { "(division by zero or overflow)" } else { "on overflow" };
@@ -3511,7 +3513,7 @@ impl<'a> Checker<'a> {
                         let val = |v: &(String, Vec<V>)| format!("{}.{}{}", en, v.0, if v.1.is_empty() { "" } else { "(..)" });
                         let list: Vec<String> = vs.iter().map(val).collect();
                         format!(
-                            "{}; the function returns Result, so write `{}.ok_or({})?` with the variant of `{}` for this error ({})",
+                            "{}; the function returns Result, so write `match {} {{ Some(v) => v, None => return Err({}) }}` with the variant of `{}` for this error ({})",
                             head,
                             call,
                             list[0],
@@ -3519,7 +3521,7 @@ impl<'a> Checker<'a> {
                             list.join(", ")
                         )
                     }
-                    None => format!("{}; the function returns Result, so write `{}.ok_or(<a value of {}>)?`", head, call, crate::types::from_v(e, &self.def(self.d).gnames()).show()),
+                    None => format!("{}; the function returns Result, so write `match {} {{ Some(v) => v, None => return Err(<a value of {}>) }}`", head, call, crate::types::from_v(e, &self.def(self.d).gnames()).show()),
                 }
             }
             _ => format!("{}; declare `panics may` on the function header", head),

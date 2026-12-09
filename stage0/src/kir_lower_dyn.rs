@@ -115,6 +115,8 @@ pub(super) fn try_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
     let name = canon(lw, &nf(e)[0])?;
     match name.as_str() {
         "alloc.boxed.Box.new" => Some(box_new(lw, e, &args)),
+        "alloc.closure.pack" => Some(coll::pack_closure(lw, e, &args)),
+        "alloc.closure.try_clone" => Some(coll::try_clone_closure(lw, e, &args)),
         "alloc.boxed.Box.into_dyn" => Some(into_dyn(lw, e, &args)),
         "alloc.boxed.Box.into_inner" | "alloc.boxed.Box.as_ref" | "alloc.boxed.Box.as_mut" if args.len() == 1 => {
             let m = name.rsplit('.').next().unwrap().to_string();

@@ -58,6 +58,7 @@ end t.main
 /// `Result.map` / `and_then` / `ok` (Ok と Err、局所と式の受け手、所有物のエラー)
 #[test]
 fn native_g5_result_map() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g5_result_map", r#"fn t.half(x: u32) -> Result<u32, i64> uses [] panics may
     if x % 2u32 == 0u32 {
         Ok(x / 2u32)
@@ -233,6 +234,7 @@ end t.main
 /// `enumerate` と `Vec.iter()` を元にした `fold` / `count`、組の累積
 #[test]
 fn native_g5_iter_forms() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g5_iter_forms", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))

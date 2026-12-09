@@ -1,7 +1,7 @@
 //! D3 の「対象外」の 3 分けの表 (docs/plan/実装計画.d/d3-unsupported.md) を、下ろしの理由の文から引く形にしたもの (段 1b の 1bS)。
 //! 1bS では `ksn check --native --json` の W9040 に分類と表の行を載せ、tests/d3_tally.py が数えるのに使うだけで、合否は変えない。
 //! 行の `pat` は理由の文そのもの (`{}` は下ろしが埋める所) で、md の表の 225 行のうち同じ文を 1 行にまとめた 179 行と、表の外で見つかった 4 行 (226〜229) である。
-//! fix と正規形は 11 行 (md の 12 行。83 と 84 は同じ文)。行 150 (所有物を持つ ok_or) は D3-0 で下ろしを直して消した。
+//! fix と正規形は 9 行 (md の 12 行。83 と 84 は同じ文)。行 150 (所有物を持つ ok_or) は D3-0 で下ろしを直して消し、行 147・149 (所有物を持つ Option の unwrap_or・map) は段 3 の B4 でコンビネータそのものを禁止した (E2076) ので消した。
 // shortcut: 文字列で照合する。理由に番号を振るとき (D3 の後半) に番号の照合へ移す。
 
 /// 分類。`Fix`・`Canon` は書き換え先があり、段 1b で誤り (E9041) にする候補。`Lower` は警告と `trusted = false` に留める。
@@ -33,7 +33,6 @@ pub struct Row {
 }
 
 pub const ROWS: &[Row] = &[
-    Row { pat: "match の腕の値になるクロージャは段階 1 の対象外", class: Class::Lower, row: 1, to: "" },
     Row { pat: "型 {} は段階 1 の対象外", class: Class::Lower, row: 2, to: "" },
     Row { pat: "引数の型 {} は段階 1 の対象外 ({})", class: Class::Lower, row: 3, to: "" },
     Row { pat: "戻り値の型 {} は段階 1 の対象外 ({})", class: Class::Lower, row: 4, to: "" },
@@ -67,7 +66,6 @@ pub const ROWS: &[Row] = &[
     Row { pat: "呼び先 {} の戻り値の型は段階 1 の対象外", class: Class::Lower, row: 32, to: "" },
     Row { pat: "型引数付きのメソッドは段階 1 の対象外", class: Class::Lower, row: 33, to: "" },
     Row { pat: "wrapping_* の受け手か引数が段階 1 の対象外", class: Class::Lower, row: 35, to: "" },
-    Row { pat: "ブロック・if の値になるクロージャは段階 1 の対象外", class: Class::Lower, row: 36, to: "" },
     Row { pat: "文 {} は段階 1 の対象外", class: Class::Lower, row: 37, to: "" },
     Row { pat: "行 {}: if の型 {} は段階 1 の対象外", class: Class::Lower, row: 38, to: "" },
     Row { pat: "Box の中身の型 {} は対象外", class: Class::Lower, row: 39, to: "" },
@@ -152,8 +150,6 @@ pub const ROWS: &[Row] = &[
     Row { pat: "trunc_to_{} は段階 1 の対象外 (64 ビット以下の整数だけ)", class: Class::Lower, row: 144, to: "" },
     Row { pat: "メソッド take は型 {} に対して段階 1 の対象外", class: Class::Lower, row: 145, to: "" },
     Row { pat: "メソッド {} は型 {} に対して段階 1 の対象外", class: Class::Lower, row: 146, to: "" },
-    Row { pat: "所有物を持つ Option / Result の unwrap_or は段階 1 の対象外 (捨てる側の解放が要る)", class: Class::Fix, row: 147, to: "`let d = <既定>;` の後 `match name { Some(x) => x, None => d }` (Result は `Ok(x)` / `Err(_)`)。`Some` の腕では `core.mem.drop(d)` してから x を返す" },
-    Row { pat: "所有物を持つ Option の {} は段階 1 の対象外", class: Class::Fix, row: 149, to: "`match o { Some(s) => Some(<閉包の本体>), None => None }`" },
     Row { pat: "{} を型 {} で作る形は段階 1 の対象外", class: Class::Lower, row: 151, to: "" },
     Row { pat: "リテラル {} のパターンは型 {} に対して段階 1 の対象外", class: Class::Lower, row: 155, to: "" },
     Row { pat: "パターン {} は型 {} に対して段階 1 の対象外", class: Class::Lower, row: 156, to: "" },
@@ -291,15 +287,13 @@ mod tests {
             assert!(seen.insert(r.pat), "同じ文が 2 行: {}", r.pat);
             assert_eq!(r.to.is_empty(), r.class == Class::Lower, "{}", r.row);
         }
-        assert_eq!(ROWS.iter().filter(|r| r.class != Class::Lower).count(), 11);
+        assert_eq!(ROWS.iter().filter(|r| r.class != Class::Lower).count(), 9);
     }
 
     #[test]
     fn classify_picks_the_most_specific_row() {
         let r = classify("引数の型 X は段階 1 の対象外 (Y)").unwrap();
         assert_eq!((r.row, r.class), (3, Class::Lower));
-        let r = classify("所有物を持つ Option / Result の unwrap_or は段階 1 の対象外 (捨てる側の解放が要る)").unwrap();
-        assert_eq!((r.row, r.class), (147, Class::Fix));
         assert!(classify("まったく別の理由").is_none());
         // `HashMap<u32, String>` の `get(..).unwrap()` が出す理由 (表の外で見つかった行 229。行 198 と同じ書き換え先)。
         let r = classify("Option<&T> の unwrap の結果が集成体への参照でない").unwrap();

@@ -1,9 +1,7 @@
 fn sum_of_squares(n: u32) -> u32 {
-    core::iter::fold(
-        core::iter::range(0u32, n),
-        0u32,
-        |acc: u32, x: u32| -> u32 {
-            acc + x * x
-        },
-    )
+    let mut acc = 0u32;
+    for x in core::iter::range(0u32, n) {
+        acc = acc + x * x
+    }
+    acc
 }

@@ -1,6 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(err) => return Err(t.oom(err))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [move tx] {
@@ -10,20 +13,18 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
                     Ok(_) => {
                         i = i + 1u32
                     }
-                    Err(e) => {
-                        return e.value
-                    }
+                    Err(e) => return e.value
                 }
             }
         },
     )
     let producer = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     match rx.recv() {
         Ok(n) => core.check.eq(n, 0u32)
-        Err(_e) => core.panic.panic("recv failed")
+        Err(_) => core.panic.panic("recv failed")
     }
     core.mem.drop(rx)
     let lost = producer.join()

@@ -16,7 +16,9 @@ use std::fs;
 use std::process::Command;
 
 fn source(name: &str) -> String {
-    fs::read_to_string(root().join("stage0").join("tests").join("data").join("user_drop").join(format!("{}.ksn", name))).unwrap()
+    // `option_map_unwrap_or` は利用者のコードでは E2076 の形 (標準ライブラリに残した `Option.map`・`unwrap_or` の破棄の試験) なので別の置き場。
+    let dir = if name == "option_map_unwrap_or" { "b4_banned" } else { "user_drop" };
+    fs::read_to_string(root().join("stage0").join("tests").join("data").join(dir).join(format!("{}.ksn", name))).unwrap()
 }
 
 /// 履歴を生ポインタで書くので `[unsafe] modules = ["t"]` の一時パッケージ (`Tmp::new` と同じ後始末)。
@@ -212,7 +214,13 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
         let t = tmp(&format!("user_drop_{}", name), &source(name));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(1), "{}: {}", name, text(&o.stderr));
-        assert!(text(&o.stderr).contains("hand-written `core.ops.Drop`"), "{}: {}", name, text(&o.stderr));
+        // 関数の戻り値は、環境を持つ閉包を型を消した関数値にする形なので検査器が E4040 で拒む (`alloc.closure.pack` を通す形は環境を持つ値の
+        // 解放を数えられない手書きの `Drop` の値を取り込めない)。ほかは下ろしの理由で拒む。
+        let want = if name == "escape_ret" { "E4040" } else { "hand-written `core.ops.Drop`" };
+        assert!(text(&o.stderr).contains(want) || text(&o.stdout).contains(want), "{}: {}", name, text(&o.stderr));
+        if name == "escape_ret" {
+            continue;
+        }
         for release in [false, true] {
             let cache = scratch::Scratch::at(format!("ksn_cache_user_drop_esc_{}_{}_{}", std::process::id(), name, release));
             let mut c = Command::new(exe());
@@ -227,4 +235,15 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
             let _ = fs::remove_dir_all(&cache);
         }
     }
+}
+
+/// 所有物を持つ `Option` の `map` / `unwrap_or` (局所を移す・使わない側を 1 回だけ破棄する)。VM が木走査へ退避せず、ネイティブ (ASan の漏れ検査つき) と同じ。
+#[test]
+fn user_drop_owned_option_map_and_unwrap_or() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
+    all_engines("option_map_unwrap_or");
+    let t = tmp("user_drop_opt_vm", &source("option_map_unwrap_or"));
+    let vm = run(&["run", "--engine=vm"], &t.0);
+    assert!(!text(&vm.stderr).contains("vm engine skipped"), "{}", text(&vm.stderr));
+    assert_eq!(text(&vm.stdout), "ok\n");
 }

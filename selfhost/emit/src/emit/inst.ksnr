@@ -846,7 +846,10 @@ pub fn inst(g: &mut emit::G, l: &str) {
     } else if base == "mem" {
         let t = args.trim();
         let p = emit::util::vid(emit::util::nth(t, " ", 0usize));
-        let tail = emit::util::after(t, t.find(" ").unwrap_or(t.len()));
+        let tail = emit::util::after(t, match t.find(" ") {
+            Some(val) => val,
+            None => t.len(),
+        });
         if s1 == "load" {
             mem_load(g, dst, ty, p, emit::util::off(emit::util::nth(tail, ",", 0usize)))
         } else {
@@ -1738,7 +1741,10 @@ pub fn utf8_valid(g: &mut emit::G, dst: usize, p: usize, n: usize) {
 }
 
 pub fn vt(g: &emit::G, v: usize) -> usize {
-    *g.lay.vty.get(v).unwrap_or(&0usize)
+    match g.lay.vty.get(v) {
+        Some(val) => *val,
+        None => 0usize,
+    }
 }
 
 // `Option` / `Result` の枠に載せる (Rust 版の `pay_to_slot` と `pack`)。`some` / `err` は 1、`ok` は 0 のタグ。

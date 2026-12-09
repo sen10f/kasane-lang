@@ -4,6 +4,9 @@
 //! - E2057: `core.panic.todo()`・`core.panic.unreachable()` は廃止。`core.panic.panic("..")` と書く。
 //! - E2058: `sort_unstable` / `sort_unstable_by` は廃止。`sort` / `sort_by` と書く。
 //! - E2059: `core.check.is_true(a == b)` は `core.check.eq(a, b)` と書く。
+//! - E2076: `Option` / `Result` のコンビネータ (`map` `and_then` `unwrap_or` `ok_or` `map_err`) は `match` / `if let` と書く (段 3 B4)。
+//! - E2077: `core.iter` の `map` `filter` `enumerate` `take` `fold` `count` は `for` と書く (段 3 B4)。
+//! - E2078: `let _名前 = e` は `let _ = e` と書く (段 3 B4)。
 
 use crate::check::Diag;
 use crate::program::Program;
@@ -496,6 +499,35 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
     }
 }
 
+/// E2078 の対象外: 線形かもしれない型 (型引数・`linear` の型・それを欄に持つ型)。線形の値の `let _名前 = x` は E3003 (使い切っていない) で
+/// `let _ = x` は E3006 (捨てられない) と診断が変わるので、書き換えると別の誤りに化ける。型引数は線形かもしれないので外す。
+fn maybe_linear(p: &Program, t: &Ty) -> bool {
+    fn go(p: &Program, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Param(..) => true,
+            Ty::Tuple(a) => a.iter().any(|x| go(p, x, seen)),
+            Ty::Array(x, _) | Ty::Slice(x) => go(p, x, seen),
+            Ty::Named(n, a, _) => {
+                if a.iter().any(|x| go(p, x, seen)) {
+                    return true;
+                }
+                if seen.contains(n) {
+                    return false;
+                }
+                seen.push(n.clone());
+                let Some(&i) = p.types.get(n) else { return false };
+                let d = &p.defs[i];
+                let gn = d.gnames();
+                d.linear
+                    || d.fields.iter().any(|f| go(p, &crate::types::from_v(&f.1, &gn), seen))
+                    || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &crate::types::from_v(x, &gn), seen)))
+            }
+            _ => false,
+        }
+    }
+    go(p, t, &mut vec![])
+}
+
 /// E2056: 破棄が目に見える所有物 (利用者の型で `Drop` を手書き・`derive [Drop]` したもの、ロックのガード) を
 /// (欄・タプル・型引数の中に) 値で持つ型か。参照は持たない。標準ライブラリの `Vec` などはメモリを返すだけなので対象外。
 /// `params`: 型引数 (`T`) も破棄の見える型になりうるとみなすか (match の腕だけ。腕の `_名前` は `ksn fmt` が 1 行の腕でだけ `_` に
@@ -597,6 +629,47 @@ fn underscore_drop_pats(p: &Program, pat: &TPat, fixable: bool, found: &mut Vec<
     }
 }
 
+/// E2076・E2077: 呼び先が `Option` / `Result` のコンビネータ、または `core.iter` のアダプタ・畳み込みのときの (符号, 文面)。
+/// 文面の「on `Option`」「on `Result`」と `.名前(..)` は `ksn fix` が書き換えの形を決めるのに読む。
+fn combinator(p: &Program, e: &TExpr) -> Option<(&'static str, String)> {
+    // 隠しの切り替え (試験用): 標準ライブラリに残したコンビネータ・アダプタ自身の検査・下ろしを試験するための入力は
+    // 利用者のコードとして書けないので、`KSN_ALLOW_B4=1` で E2076・E2077 を出さない (`0` なら出す。同じ試験の実行の中で打ち消すため)。利用者向けの手順ではない。
+    static ALLOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ALLOW.get_or_init(|| std::env::var("KSN_ALLOW_B4").as_deref() == Ok("1")) {
+        return None;
+    }
+    if !matches!(e.kind, TKind::Call { .. } | TKind::MCall { .. }) {
+        return None;
+    }
+    let Some(Callee::Def(id)) = &e.res else { return None };
+    let n = p.defs[*id].name.as_str();
+    for (head, ty, names) in [("core.option.Option.", "Option", &["map", "and_then", "unwrap_or", "ok_or"][..]), ("core.result.Result.", "Result", &["map", "and_then", "unwrap_or", "map_err"][..])] {
+        if let Some(m) = n.strip_prefix(head).filter(|m| names.contains(m)) {
+            let how = match m {
+                "unwrap_or" if ty == "Result" => "match x { Ok(v) => v, Err(_) => d }",
+                "unwrap_or" => "match x { Some(v) => v, None => d }",
+                "ok_or" => "match x { Some(v) => Ok(v), None => Err(e) }",
+                "map_err" => "match x { Ok(v) => Ok(v), Err(e) => Err(f(e)) }",
+                "map" if ty == "Result" => "match x { Ok(v) => Ok(f(v)), Err(e) => Err(e) }",
+                "and_then" if ty == "Result" => "match x { Ok(v) => f(v), Err(e) => Err(e) }",
+                "map" => "match x { Some(v) => Some(f(v)), None => None }",
+                _ => "match x { Some(v) => f(v), None => None }",
+            };
+            // `match` の腕は既定値・エラーの値を必要な腕でだけ評価する (`unwrap_or(d)` は常に評価して捨てる)。破棄が目に見える所有物なら
+            // 破棄の回数・時が変わるので、`ksn fix` は直さない (文面の `(manual)`)。
+            let args = match &e.kind {
+                TKind::Call { args, .. } | TKind::MCall { args, .. } => args.as_slice(),
+                _ => &[],
+            };
+            let manual = matches!(m, "unwrap_or" | "ok_or") && args.last().map_or(false, |a| owns_visible_drop(p, &a.ty, true));
+            let note = if manual { " (manual: the value's drop is observable, so evaluate it only in the arm that needs it)" } else { "" };
+            return Some(("E2076", format!("`.{m}(..)` on `{ty}` is not the canonical form: write `match` / `if let` (e.g. `{how}`){note}")));
+        }
+    }
+    let m = n.strip_prefix("core.iter.").filter(|m| matches!(*m, "map" | "filter" | "enumerate" | "take" | "fold" | "count"))?;
+    Some(("E2077", format!("`core.iter.{m}(..)` is not the canonical form: write a `for` loop")))
+}
+
 fn underscore_msg(n: &str, ty: &Ty, fixable: bool) -> String {
     let how = if fixable { "write `_` (does not bind, does not move)".to_string() } else { format!("write a name that is used (e.g. drop it with `core.mem.drop({})` where it should end)", &n[1..]) };
     format!("`{n}` binds and moves a value of `{}` whose drop is observable: {how}", ty.show())
@@ -623,7 +696,16 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         super::impl_sig::walk(&b.body, &mut |e| {
             // E2056: 束縛の所 (let・match の腕 (if let も)・for / with・閉包の引数)。
             match &e.kind {
-                TKind::Block(ss) => ss.iter().for_each(|s| if let TStmt::Let { pat, .. } = s { underscore_drop_pats(p, pat, false, &mut found) }),
+                TKind::Block(ss) => ss.iter().for_each(|s| {
+                    if let TStmt::Let { pat, .. } = s {
+                        underscore_drop_pats(p, pat, false, &mut found);
+                        if let Some(PatInfo { bind: Some((n, ty, _)), .. }) = &pat.info {
+                            if pat.kind == "PBind" && underscore_name(n) && !owns_visible_drop(p, ty, false) && !maybe_linear(p, ty) {
+                                found.push((pat.line, 0, "E2078", format!("`let {n} = e` is not the canonical form: write `let _ = e` (`{n}` is never used)")));
+                            }
+                        }
+                    }
+                }),
                 TKind::Match { arms, .. } => arms.iter().for_each(|a| underscore_drop_pats(p, &a.pat, true, &mut found)),
                 TKind::Closure { params, .. } => params.iter().filter(|q| underscore_name(&q.name) && owns_visible_drop(p, &q.ty, false)).for_each(|q| found.push((e.line, 0, "E2056", underscore_msg(&q.name, &q.ty, false)))),
                 _ => {}
@@ -631,6 +713,9 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             e.pats.iter().for_each(|pt| underscore_drop_pats(p, pt, false, &mut found));
             if let Some(m) = identity(e) {
                 found.push((e.line, 0, "E2062", m));
+            }
+            if let Some((code, m)) = combinator(p, e) {
+                found.push((e.line, 0, code, m));
             }
             shapes(p, &lin_params, e, &mut found);
             // `todo`・`unreachable` は廃止 (意味の基準 P5。KIR に下ろせず木走査だけが動いていた)。呼ぶ形も値として使う形も拒む。

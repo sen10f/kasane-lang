@@ -50,6 +50,8 @@ fp id linear_destructure_by_ref_then_shut#0
 fp id linear_ok_is_shape_test#0
 fp id linear_ok_method_on_bound#0
 fp id linear_ok_pair_fields_consumed#0
+fp id move_closure_forms#2
+fp id move_closure_forms#5
 fp id move_near_misses#4
 fp id moved_to_consumer#0
 fp id moved_to_consumer#1

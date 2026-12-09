@@ -150,6 +150,50 @@ fn lower.std_calls.ld8(c: &mut lower.cx.Cx, p: usize) -> Result<usize, resolve.F
     lower.cx.def(c, "u8", lower.cx.cat2(s.as_str(), " +0")?.as_str())
 end lower.std_calls.ld8
 
+fn lower.std_calls.lower_unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
+    if lower.tyk.ref_scalar(c, t) {
+        lower.cx.fail(c, "Option<&スカラー>.unwrap_or (未対応)")?
+        return lower.expr.dummy(c, t)
+    }
+    let recv = lower.tyk.at(vs.as_slice(), 0usize)
+    let dflt = lower.tyk.at(vs.as_slice(), 1usize)
+    let ov = lower.std_calls.val_of(env, c, recv, rty)?
+    let tt = lower.tyk.text(env, c, t)?
+    let os = lower.cx.vs(ov)?
+    let ts = lower.cx.cat2("tag ", os.as_str())?
+    let tg = lower.cx.def(c, "bool", ts.as_str())?
+    let empty = std.vec.Vec.new()
+    let sb = lower.cx.blk(c, &empty)?
+    let nb = lower.cx.blk(c, &empty)?
+    let jp = lower.cx.newval(c, tt.as_str())?
+    let mut jps = std.vec.Vec.new()
+    jps.push(jp)?
+    let jb = lower.cx.blk(c, &jps)?
+    let mut br = lower.cx.cat2("br_if ", lower.cx.vs(tg)?.as_str())?
+    br.push_str(", ")?
+    br.push_str(lower.cx.target(sb, &empty)?.as_str())?
+    br.push_str(", ")?
+    br.push_str(lower.cx.target(nb, &empty)?.as_str())?
+    lower.cx.finish(c, br)?
+    lower.cx.goto(c, sb)
+    let ps = lower.cx.cat2("payload ", os.as_str())?
+    let pv = lower.cx.def(c, tt.as_str(), ps.as_str())?
+    let mut a1 = std.vec.Vec.new()
+    a1.push(pv)?
+    let b1 = lower.cx.cat2("br ", lower.cx.target(jb, &a1)?.as_str())?
+    lower.cx.finish(c, b1)?
+    lower.cx.goto(c, nb)
+    let mut a2 = std.vec.Vec.new()
+    a2.push(dflt)?
+    let b2 = lower.cx.cat2("br ", lower.cx.target(jb, &a2)?.as_str())?
+    lower.cx.finish(c, b2)?
+    lower.cx.goto(c, jb)
+    Ok(lower.cx.R {
+        v: jp
+        t: t
+    })
+end lower.std_calls.lower_unwrap_or
+
 fn lower.std_calls.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, rty: usize, vs: &std.vec.Vec<usize>, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
     let recv = lower.tyk.at(vs.as_slice(), 0usize)
     if fqn == "alloc.string.String.as_str" {
@@ -232,7 +276,7 @@ fn lower.std_calls.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, r
         })
     }
     if fqn == "core.option.Option.unwrap_or" {
-        return lower.std_calls.unwrap_or(env, c, vs, rty, t)
+        return lower.std_calls.lower_unwrap_or(env, c, vs, rty, t)
     }
     let nop = lower.std_calls.num_op(fqn)
     if nop != "" {
@@ -497,7 +541,7 @@ fn lower.std_calls.slice_get_in(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &s
         if mode == 2usize {
             owner = recv
         }
-        let _cr = lower.cx.def(c, "unit", lower.cx.cat2("carry ", lower.expr.two(owner, ev)?.as_str())?.as_str())?
+        let _ = lower.cx.def(c, "unit", lower.cx.cat2("carry ", lower.expr.two(owner, ev)?.as_str())?.as_str())?
     } else {
         let bt = lower.tyk.bref_text(c)?
         ev = lower.cx.def(c, bt.as_str(), lower.cx.cat2("make(", lower.cx.cat2(lower.cx.vs(addr)?.as_str(), ")")?.as_str())?.as_str())?
@@ -684,50 +728,6 @@ fn lower.std_calls.str_eq_inline(c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx
         t: t
     })
 end lower.std_calls.str_eq_inline
-
-fn lower.std_calls.unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
-    if lower.tyk.ref_scalar(c, t) {
-        lower.cx.fail(c, "Option<&スカラー>.unwrap_or (未対応)")?
-        return lower.expr.dummy(c, t)
-    }
-    let recv = lower.tyk.at(vs.as_slice(), 0usize)
-    let dflt = lower.tyk.at(vs.as_slice(), 1usize)
-    let ov = lower.std_calls.val_of(env, c, recv, rty)?
-    let tt = lower.tyk.text(env, c, t)?
-    let os = lower.cx.vs(ov)?
-    let ts = lower.cx.cat2("tag ", os.as_str())?
-    let tg = lower.cx.def(c, "bool", ts.as_str())?
-    let empty = std.vec.Vec.new()
-    let sb = lower.cx.blk(c, &empty)?
-    let nb = lower.cx.blk(c, &empty)?
-    let jp = lower.cx.newval(c, tt.as_str())?
-    let mut jps = std.vec.Vec.new()
-    jps.push(jp)?
-    let jb = lower.cx.blk(c, &jps)?
-    let mut br = lower.cx.cat2("br_if ", lower.cx.vs(tg)?.as_str())?
-    br.push_str(", ")?
-    br.push_str(lower.cx.target(sb, &empty)?.as_str())?
-    br.push_str(", ")?
-    br.push_str(lower.cx.target(nb, &empty)?.as_str())?
-    lower.cx.finish(c, br)?
-    lower.cx.goto(c, sb)
-    let ps = lower.cx.cat2("payload ", os.as_str())?
-    let pv = lower.cx.def(c, tt.as_str(), ps.as_str())?
-    let mut a1 = std.vec.Vec.new()
-    a1.push(pv)?
-    let b1 = lower.cx.cat2("br ", lower.cx.target(jb, &a1)?.as_str())?
-    lower.cx.finish(c, b1)?
-    lower.cx.goto(c, nb)
-    let mut a2 = std.vec.Vec.new()
-    a2.push(dflt)?
-    let b2 = lower.cx.cat2("br ", lower.cx.target(jb, &a2)?.as_str())?
-    lower.cx.finish(c, b2)?
-    lower.cx.goto(c, jb)
-    Ok(lower.cx.R {
-        v: jp
-        t: t
-    })
-end lower.std_calls.unwrap_or
 
 fn lower.std_calls.val_of(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, rty: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub
     let vt = lower.cx.tyof(c, v)

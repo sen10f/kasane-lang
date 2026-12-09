@@ -218,7 +218,7 @@ fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
         })
         std.task.yield_now()
         t.say(\"main\")
-        let _v = h.join_task()
+        let _ = h.join_task()
         t.say(\"unreachable\")
     })
 end t.main
@@ -252,7 +252,7 @@ fn native_spawn_outside_block_on_panics_101() {
     let src = with_say(
         "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     t.say(\"start\")
-    let _h = std.task.spawn_local(fn() -> u32 capture [] {
+    let _ = std.task.spawn_local(fn() -> u32 capture [] {
         3u32
     })
     t.say(\"after spawn\")
@@ -293,7 +293,10 @@ fn t.work(n: u32) -> u32 uses [alloc, suspend] panics never
     let h = t.Holder { items: v, next: None }
     std.task.yield_now()
     let total = h.items.len()
-    let total32 = u32.try_from_usize(total).unwrap_or(0u32)
+    let total32 = match u32.try_from_usize(total) {
+        Ok(w) => w
+        Err(_) => 0u32
+    }
     n.wrapping_add(total32)
 end t.work
 

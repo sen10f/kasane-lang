@@ -25,7 +25,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "alloc.string.String.from_str", "alloc.string.String.replace", "alloc.string.String.join",
     "alloc.collections.HashMap.new", "alloc.collections.BtreeMap.new",
     "alloc.collections.VecDeque.new",
-    "alloc.boxed.Box.new", "alloc.boxed.Box.into_dyn", "std.time.Instant.now", "std.time.system_nanos", "std.time.Duration.from_millis", "std.thread.spawn", "std.thread.spawn_deep",
+    "alloc.boxed.Box.new", "alloc.boxed.Box.into_dyn", "alloc.closure.pack", "alloc.closure.try_clone", "std.time.Instant.now", "std.time.system_nanos", "std.time.Duration.from_millis", "std.thread.spawn", "std.thread.spawn_deep",
     "std.thread.sleep", "std.thread.yield_now", "std.sync.channel", "std.sync.Mutex.new", "std.sync.RwLock.new", "core.sync.AtomicBool.new", "core.sync.AtomicU64.new", "core.sync.AtomicUsize.new",
     "std.task.block_on", "std.task.block_on_threads", "std.task.spawn", "std.task.spawn_local", "std.task.yield_now", "std.task.await_js", "std.task.wait_io",
     "std.rand.Rng.from_seed", "std.rand.Rng.from_entropy", "std.rand.fill_secure", "std.fs.os_exists", "std.fs.os_remove_file", "std.fs.os_open", "std.fs.os_open_dir", "std.fs.os_open_write_dir", "std.fs.open_beneath_raw", "std.fs.stat_fd_raw",
@@ -813,6 +813,9 @@ impl Interp {
             "alloc.collections.BtreeMap.new" => Ok(Val::Map(Rc::new(RefCell::new(MapV::new("BtreeMap", vec![]))))),
             // `Box<T>` → `Box<dyn Tr>` (5.1): 実行系の値は型を持たないので、そのまま返す。
             "alloc.boxed.Box.into_dyn" => Ok(args[0].clone()),
+            // 閉包の値は実行系ではそのまま持ち運べる (環境は閉包の値が持つ)。
+            "alloc.closure.pack" => Ok(ok(args[0].clone())),
+            "alloc.closure.try_clone" => Ok(ok(deep(&args[0]))),
             "alloc.boxed.Box.new" => Ok(ok(Val::Struct(Rc::new(StructV {
                 ty: "alloc.boxed.Box".into(),
                 f: RefCell::new(vec![("value".into(), args[1].clone())]),

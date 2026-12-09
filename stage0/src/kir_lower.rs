@@ -721,9 +721,11 @@ impl<'a> Lw<'a> {
 
     /// `match` の振り分け: 対象が `Option` / `Result` なら `match_` (タグの判定)、それ以外は `match_e` (集成体・スカラーの腕)。
     fn match_any(&mut self, e: &V) -> LR<Option<VId>> {
-        // 腕の値のクロージャは `block` と同じ理由で下ろせない。
-        if items(&nf(e)[1]).iter().any(|a| items(a).last().map_or(false, |b| nname(b) == "Closure")) {
-            return self.err(nline(e), "match の腕の値になるクロージャは段階 1 の対象外");
+        // 腕の値のクロージャ (取り込みなし) は関数の番地 (`block` と同じ)。
+        for a in items(&nf(e)[1]) {
+            if let Some(b) = items(a).last().filter(|b| nname(b) == "Closure") {
+                self.coll.closure_val.insert(nid(b));
+            }
         }
         let scrut = nf(e)[0].clone();
         if let Some(r) = own::match_get_mut(self, e) {
@@ -1018,6 +1020,7 @@ impl<'a> Lw<'a> {
             "Try" => self.try_(e),
             "Index" => coll::index_read(self, e),
             "For" => coll::for_expr(self, e),
+            "Closure" if self.coll.closure_val.contains(&nid(e)) => coll::closure_value(self, e),
             "Closure" => coll::closure_lit(self, e),
             "ArrayE" if items(&nf(e)[0]).is_empty() => Ok(Some(self.empty_array())),
             "ArrayE" => self.array_lit(e).map(|o| o.map(|(v, _)| v)),
@@ -1105,7 +1108,8 @@ impl<'a> Lw<'a> {
                 self.p.types.get(nm).map_or(false, |&i| self.p.defs[i].derive.iter().any(|x| x == "Copy"))
             }
             Src::Array(el, _) | Src::Slice(el) => self.src_is_copy(el),
-            Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) | Src::Closure { .. } => true,
+            Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) => true,
+            Src::Closure { cap, .. } => !matches!(cap, crate::types::Cap::FnOnce | crate::types::Cap::Own),
         }
     }
 
@@ -1165,7 +1169,7 @@ impl<'a> Lw<'a> {
     /// 局所変数 `name` (スロット `s`) を所有の注釈で追う。束縛の位置に識別子 (unit 定数) を作る。Copy でも線形でもない型だけ。
     fn own_declare(&mut self, name: &str, s: usize, t: &Src) {
         // 関数値の束縛 (引数・パターンの束縛): 呼び出しの型 (引数・戻り値・効果) を宣言の型から引く。
-        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) && !self.coll.fnptr_tys.contains_key(&s) {
+        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) && !self.coll.fnptr_tys.contains_key(&s) {
             self.coll.fnptr_tys.insert(s, t.clone());
         }
         let linear = self.src_is_linear(t, &mut HashSet::new());
@@ -1201,10 +1205,11 @@ impl<'a> Lw<'a> {
         let segs = strs(&nf(e)[0]);
         let line = nline(e);
         // 関数の項目を値として使う (`fn(..)` 型の位置): その関数のアドレス。
-        if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn, id: None, .. })) {
+        if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. })) {
             if let Some(coll::Kind::Closure { key, .. }) = coll::fn_item_kind(self, e) {
                 let t = coll::fn_item_ty(self, &key);
-                return Ok(self.emit(t, Op::FnAddr { callee: key }));
+                let fp = self.emit(t, Op::FnAddr { callee: key });
+                return Ok(coll::wrap_fn(self, fp));
             }
         }
         if segs.len() == 1 {
@@ -1450,7 +1455,14 @@ impl<'a> Lw<'a> {
                 }
                 // `panics never` の関数でも、正のリテラルでの `/` `%` は溢れも 0 除算も起きない (`x / 2usize`)。
                 let safe_div = matches!(op.as_str(), "/" | "%") && pos_int_lit(r);
-                let proven = matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t);
+                // 両辺が整数リテラルで結果が型に収まるなら溢れない (定数の初期化子 `&(3i32 + 4i32)` を使い側へ下ろす形)。
+                let lits_fit = t.bits() < 128
+                    && [l, r].iter().all(|x| nname(x) == "Lit" && st(&nf(x)[0]) == "int")
+                    && parse_int(&nf(l)[1]).zip(parse_int(&nf(r)[1])).is_some_and(|(a, b)| {
+                        let v = match op.as_str() { "+" => a.checked_add(b), "-" => a.checked_sub(b), "*" => a.checked_mul(b), _ => None };
+                        v.is_some_and(|v| t.in_range(v))
+                    });
+                let proven = lits_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
                 if !safe_div && !proven && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
@@ -1895,7 +1907,7 @@ impl<'a> Lw<'a> {
         if matches!(callee_name.as_str(), "core.option.Option.map" | "core.option.Option.and_then") && args.len() == 2 {
             let Some(recv) = self.expr(&args[0])? else { return Ok(None) };
             if matches!(self.vty(recv), Ty::Opt(_)) {
-                return self.opt_map(e, recv, callee_name.ends_with("and_then"), &args[1..]);
+                return self.opt_map(e, recv, callee_name.ends_with("and_then"), &args[1..], false);
             }
         }
         if matches!(callee_name.as_str(), "core.option.Option.unwrap_or" | "core.result.Result.unwrap_or") && args.len() == 2 {
@@ -1943,7 +1955,7 @@ impl<'a> Lw<'a> {
             }
         }
         let t = ft.or_else(|| coll::table_ty(self, callee));
-        let Some(Src::Closure { args, ret, cap: crate::types::Cap::Fn, id: None, eff }) = t else { return None };
+        let Some(Src::Closure { args, ret, cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff }) = t else { return None };
         Some(self.indirect_call_with(e, &args, &ret, &eff))
     }
 
@@ -1969,9 +1981,20 @@ impl<'a> Lw<'a> {
         if pts.len() != args.len() {
             return self.err(line, "関数値の引数の個数が違う");
         }
-        let Some(fv) = self.expr(&f[0])? else { return Ok(None) };
+        // 呼ぶだけでは移さない (環境つきの関数値は所有の値): 局所変数の値は移さずに読む。
+        let callee_slot = if nname(&f[0]) == "Path" { Some(strs(&nf(&f[0])[0])).filter(|s| s.len() == 1).and_then(|s| self.lookup(&s[0]).map(|sl| (s[0].clone(), sl))) } else { None };
+        let fv = match callee_slot {
+            Some((n, sl)) => {
+                self.own_emit(&n, sl, kir::OwnKind::Use);
+                coll::path_peek(self, sl)
+            }
+            None => match self.expr(&f[0])? {
+                Some(v) => v,
+                None => return Ok(None),
+            },
+        };
         // 効果は値の型の署名 (`fn#`) が持つ。呼び出しの位置の型の効果と同じ署名でなければ下ろさない (署名で照らす前提が崩れる)。
-        if self.vty(fv) != self.aggs.borrow_mut().fn_ty(eff) {
+        if self.vty(fv) != self.aggs.borrow_mut().fn_val_ty(eff) {
             return self.err(line, "関数値の呼び出し: 値の型が呼び出しの位置の関数値の型 (fn#) と違う");
         }
         let mut vs = vec![];
@@ -1994,7 +2017,27 @@ impl<'a> Lw<'a> {
                 return self.err(line, "関数値の引数の型が合わない");
             }
         }
-        Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs })))
+        let Some(sig) = self.aggs.borrow().clo_of(self.vty(fv)) else {
+            return Ok(Some(self.emit(rt, Op::CallIndirect { f: fv, args: vs })));
+        };
+        // 組の表現: 環境の番地が null なら番地だけの呼び出し、そうでなければ環境を先頭の引数に足す。
+        let code = self.emit(Ty::FnPtr(sig), Op::Field { a: fv, off: 0 });
+        let env = self.emit(Ty::Ptr, Op::Field { a: fv, off: 8 });
+        let null = self.emit(Ty::Ptr, Op::Const(0));
+        let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+        let carry = rt != Ty::Unit;
+        let (nb, _) = self.new_block(&[]);
+        let (eb, _) = self.new_block(&[]);
+        let (jb, jp) = self.new_block(&if carry { vec![rt] } else { vec![] });
+        self.branch(c, (nb, vec![]), (eb, vec![]));
+        self.cur = Some(nb);
+        let r1 = self.emit(rt, Op::CallIndirect { f: code, args: vs.clone() });
+        self.goto(jb, if carry { vec![r1] } else { vec![] });
+        self.cur = Some(eb);
+        let r2 = self.emit(rt, Op::CallIndirect { f: code, args: std::iter::once(env).chain(vs).collect() });
+        self.goto(jb, if carry { vec![r2] } else { vec![] });
+        self.cur = Some(jb);
+        Ok(Some(if carry { jp[0] } else { self.unit() }))
     }
 
     pub(super) fn call_def(&mut self, e: &V, di: usize, args: &[V], line: usize) -> LR<Option<VId>> {
@@ -2231,8 +2274,9 @@ impl<'a> Lw<'a> {
     fn block(&mut self, e: &V) -> LR<Option<VId>> {
         let stmts = items(&nf(e)[0]);
         // クロージャの値は unit で、取り込みと本体は `let` の束縛が式の節から引く。ブロック (if の枝) の値にすると失われる。
+        // 値になるクロージャ (取り込みなし) は関数の番地。環境つきは `alloc.closure.pack` を通す (検査器が E4040 で求める)。
         if let Some(s) = stmts.last().filter(|s| nname(s) == "ExprStmt" && nname(&nf(s)[0]) == "Closure") {
-            return self.err(nline(s), "ブロック・if の値になるクロージャは段階 1 の対象外");
+            self.coll.closure_val.insert(nid(&nf(s)[0]));
         }
         self.scopes.push(vec![]);
         let mut out: Option<VId> = None;
@@ -2361,6 +2405,12 @@ impl<'a> Lw<'a> {
                 coll::bind_guard(self, &name, v);
                 coll::move_guard(self, &name, moved);
                 coll::after_let(self, &name, &f[3])?;
+                // ブロックの値のクロージャ (`let c = { .. fn() .. }`): 型表の型は閉包ごとの型なので、呼び出しの型を型を消した関数型で持つ。
+                if matches!(t, Ty::FnPtr(_)) || self.aggs.borrow().clo_of(t).is_some() {
+                    if let (Some(sl), Some(Src::Closure { args, ret, eff, .. })) = (self.lookup(&name), coll::table_ty(self, &f[3])) {
+                        self.coll.fnptr_tys.entry(sl).or_insert(Src::Closure { args, ret, cap: crate::types::Cap::Fn, id: None, eff });
+                    }
+                }
                 // `let mut g = t.f`: 代入されうる関数値は、静的な種類ではなくアドレスを持つ局所にする。
                 if matches!(f.get(1), Some(V::B(true))) && matches!(t, Ty::FnPtr(_)) && coll::is_fn_item(self, &f[3]) {
                     let ft = if matches!(ann, Src::Closure { .. }) { Some(ann.clone()) } else { coll::table_ty(self, &f[3]) };
@@ -2459,6 +2509,7 @@ impl<'a> Lw<'a> {
         };
         self.cur = Some(tb);
         if let Some(v) = self.expr(&f[1])? {
+            let v = if carry { self.coerce_fn(v, res.unwrap()) } else { v };
             if carry && self.vty(v) != res.unwrap() {
                 return self.err(line, "if の then 枝の型が結果の型と違う");
             }
@@ -2477,8 +2528,9 @@ impl<'a> Lw<'a> {
             let args = join_args(self, v);
             self.goto(jb, args);
         } else if let Some(v) = self.expr(&f[2])? {
+            let v = if carry { self.coerce_fn(v, res.unwrap()) } else { v };
             if res.is_some() && self.vty(v) != res.unwrap() {
-                return self.err(line, "if の else 枝の型が結果の型と違う");
+                return self.err(line, format!("if の else 枝の型が結果の型と違う ({:?} / {:?})", self.vty(v), res));
             }
             let args = join_args(self, Some(v));
             self.goto(jb, args);
@@ -2725,6 +2777,15 @@ pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
 
 /// `lower_user` に加えて、`entry` (入口の関数の FQN) が `Result<T, E>` を返すなら、`E` の Debug 表示の関数 (`<E>.$debug`) も作る。
 /// 作れない (`derive [Debug]` がない、未対応の型を含むなど) ときは、入口を未対応にする (理由付き)。
+/// `alloc.closure.pack` の名前の経路を含むか。
+fn mentions_pack(v: &V) -> bool {
+    match v {
+        V::Node(n, fs, _, _) => (*n == "Path" && matches!(strs(&fs[0]).as_slice(), [a, b, c] if a == "alloc" && b == "closure" && (c == "pack" || c == "try_clone"))) || fs.iter().any(mentions_pack),
+        V::L(xs) => xs.iter().any(mentions_pack),
+        _ => false,
+    }
+}
+
 pub fn lower_program(p: &Program, user: &[usize], entry: Option<&str>) -> Lowered {
     lower_defs(p, user, entry, None)
 }
@@ -2940,6 +3001,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     let tys = if lazy { type_table_lazy(p) } else { type_table(p, user, test_def) };
     crate::vm::tick("ll_types");
     let aggs = RefCell::new(agg::AggTab::new(&agg_user));
+    // `alloc.closure.pack` を呼ぶプログラムだけ、型を消した関数値を {番地, 環境} の組で持つ (使わないプログラムの下ろしは変えない)。
+    aggs.borrow_mut().clo_pair = p.defs.iter().any(|d| d.kw == "fn" && d.body.as_ref().map_or(false, mentions_pack));
     // `std.net.listen`/`connect`/`accept` が返すソケット集成体と、その失敗の `std.net.Error` を、誰も参照しなくても型表に入れる。
     for name in ["std.net.TcpListener", "std.net.TcpStream", "std.net.UdpSocket", "std.net.Shutdown", "std.net.Error"] {
         if let Some(di) = p.defs.iter().position(|d| d.name == name) {

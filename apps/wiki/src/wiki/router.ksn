@@ -174,9 +174,13 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
             let mut rest = std.string.String.new()
             while i < n {
                 match bytes.get(i) {
-                    Some(b) => core.mem.drop(
-                        rest.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?,
-                    )
+                    Some(b) => {
+                        let c = match char.try_from_u32(u32.from_u8(*b)) {
+                            Some(w) => w
+                            None => '?'
+                        }
+                        core.mem.drop(rest.push(c)?)
+                    }
                     None => core.mem.drop(0u8)
                 }
                 i = i.saturating_add(1usize)
@@ -204,7 +208,10 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                 while j < slash_pos {
                     match rest_bytes.get(j) {
                         Some(b) => {
-                            let c = char.try_from_u32(u32.from_u8(*b)).unwrap_or('?')
+                            let c = match char.try_from_u32(u32.from_u8(*b)) {
+                                Some(w) => w
+                                None => '?'
+                            }
                             core.mem.drop(page_name.push(c)?)
                         }
                         None => core.mem.drop(0u8)
@@ -216,7 +223,10 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                 while k < rest_len {
                     match rest_bytes.get(k) {
                         Some(b) => {
-                            let c = char.try_from_u32(u32.from_u8(*b)).unwrap_or('?')
+                            let c = match char.try_from_u32(u32.from_u8(*b)) {
+                                Some(w) => w
+                                None => '?'
+                            }
                             core.mem.drop(version_text.push(c)?)
                         }
                         None => core.mem.drop(0u8)

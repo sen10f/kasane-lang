@@ -34,6 +34,7 @@ fn check_form_on(name: &str, src: &str, want: &str, vm: bool) {
 /// 1. `Option.ok_or`。
 #[test]
 fn option_ok_or() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     check_form(
         "m4l_ok_or",
         r#"fn t.pick(v: Option<u32>) -> Result<u32, u8> uses [] panics never
@@ -158,6 +159,7 @@ end t.main
 /// 7a. `for (i, x) in core.iter.enumerate(v.iter())` (配列・Vec)。
 #[test]
 fn for_enumerate_destructuring() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     check_form(
         "m4l_enumerate",
         r#"fn t.weighted(v: &std.vec.Vec<u32>) -> usize uses [] panics never

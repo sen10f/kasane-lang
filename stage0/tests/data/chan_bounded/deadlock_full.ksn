@@ -1,6 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     core.mem.drop(tx.send(1u32))
     core.mem.drop(tx.send(2u32))
     core.mem.drop(rx)

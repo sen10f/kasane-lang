@@ -1,6 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 3usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let h0 = t.producer(tx.clone(), 0u32)
     let h1 = t.producer(tx.clone(), 1000u32)
     let h2 = t.producer(tx.clone(), 2000u32)
@@ -41,7 +44,7 @@ fn t.producer(tx: std.sync.Sender<u32>, base: u32) -> std.thread.JoinHandle<(), 
             while i < 1000u32 {
                 core.mem.drop(match tx.send(base + i) {
                     Ok(_) => 0u32
-                    Err(_e) => core.panic.panic("send failed")
+                    Err(_) => core.panic.panic("send failed")
                 })
                 i = i + 1u32
             }
@@ -49,6 +52,6 @@ fn t.producer(tx: std.sync.Sender<u32>, base: u32) -> std.thread.JoinHandle<(), 
     )
     match spawned {
         Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
 end t.producer

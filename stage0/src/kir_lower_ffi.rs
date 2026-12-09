@@ -284,7 +284,7 @@ fn extern_call(lw: &mut Lw, e: &V, d: &Def, line: usize) -> LR<Option<VId>> {
     let mut is_fn: Vec<bool> = vec![];
     for (_, t) in &d.params {
         let st = from_v(t, &gn);
-        is_fn.push(matches!(&st, Src::Closure { cap: Cap::Fn, id: None, .. }));
+        is_fn.push(matches!(&st, Src::Closure { cap: Cap::Fn | Cap::Own, id: None, .. }));
         pts.push(src_to_kir(lw, &st, line)?);
     }
     let ret = if is_nil(&d.ret) {
@@ -361,7 +361,7 @@ fn src_to_kir(lw: &Lw, t: &Src, line: usize) -> LR<Ty> {
     }
     match t {
         // `fn(...)` (取り込みの無い関数ポインタ) は C に番地として渡す。型は効果つきの署名 (`fn#`。表現は `ptr`)。
-        Src::Closure { cap: Cap::Fn, id: None, eff, .. } => Ok(lw.aggs.borrow_mut().fn_ty(eff)),
+        Src::Closure { cap: Cap::Fn | Cap::Own, id: None, eff, .. } => Ok(lw.aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
             // `*mut ()` (C の `void *user`) は不透明な番地。
             Src::Unit => Ok(Ty::Ptr),
@@ -421,7 +421,7 @@ fn src_to_kir_extern(aggs: &std::cell::RefCell<agg::AggTab>, p: &Program, file: 
     }
     match t {
         // `fn(...)` (取り込みの無い関数ポインタ) は C に番地として渡す。型は効果つきの署名 (`fn#`。表現は `ptr`)。
-        Src::Closure { cap: Cap::Fn, id: None, eff, .. } => Ok(aggs.borrow_mut().fn_ty(eff)),
+        Src::Closure { cap: Cap::Fn | Cap::Own, id: None, eff, .. } => Ok(aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
             Src::Unit => Ok(Ty::Ptr),
             Src::Prim(s) => Ty::parse(s)

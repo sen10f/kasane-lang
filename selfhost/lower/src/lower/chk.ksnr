@@ -39,7 +39,7 @@ pub fn debug(c: &mut lower::cx::Cx, key: &str, v: usize) -> Result<(), resolve::
     let co2 = lower::cx::cat2(co.as_str(), "(")?;
     let co3 = lower::cx::cat2(co2.as_str(), lower::cx::vs(v)?.as_str())?;
     let co4 = lower::cx::cat2(co3.as_str(), ")")?;
-    let _d = lower::cx::def(c, "unit", co4.as_str())?;
+    let _ = lower::cx::def(c, "unit", co4.as_str())?;
     Ok(())
 }
 
@@ -141,7 +141,7 @@ pub fn eprint(c: &mut lower::cx::Cx, hex: &str, len: usize) -> Result<(), resolv
     let mk = lower::cx::cat2("make(", lower::expr::two(ptr, ln)?.as_str())?;
     let mk2 = lower::cx::cat2(mk.as_str(), ")")?;
     let f = lower::cx::def(c, ft.as_str(), mk2.as_str())?;
-    let _e = lower::cx::def1(c, "unit", "eprint ", f)?;
+    let _ = lower::cx::def1(c, "unit", "eprint ", f)?;
     Ok(())
 }
 
