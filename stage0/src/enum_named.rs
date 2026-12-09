@@ -2,7 +2,8 @@
 //! 宣言の欄の順の位置の形 (`Call` / `PVariant`) へ書き換える。型検査・借用・移動・網羅性・KIR・VM・ネイティブは位置の
 //! payload だけを知っていればよく、名前の検査 (未知・重複・不足の欄、位置の形での構築・分解) はこの 1 か所に集める。
 //!
-//! 欄の評価順は、書いた順ではなく宣言の順になる (構造体のリテラルは書いた順)。`Program` の組み立て
+//! 欄の評価順は書いた順 (構造体のリテラルと同じ)。書いた順が宣言の順と違い、リテラル以外の欄が 2 つ以上あるときは、
+//! 書いた順の一時の `let` に束ねてから位置の形で組む。`Program` の組み立て
 //! (`cli::build_program_with`) の `derive_json::expand` と `infer::run` の前で 1 回だけ走る。
 //!
 //! 位置で 2 つ以上のペイロードを持つ列挙子 (E2088) とその使用 (E2089) も、ここで数える。`ksn fix` は欄の名前を
@@ -165,7 +166,25 @@ impl Cx<'_> {
                         }
                         if !bad {
                             let callee = ndl(pos, "Path", vec![strs(&segs), V::Nil]);
-                            *v = ndl(pos, "Call", vec![callee, V::L(args), V::Nil]);
+                            let in_order = lit.iter().map(|(n, _)| names.iter().position(|m| m == n)).is_sorted();
+                            let is_lit = |e: &V| nname_is(e, "Lit");
+                            if !in_order && lit.iter().filter(|(_, e)| !is_lit(e)).count() >= 2 {
+                                // 書いた順に束ねる。束ねた欄は宣言の位置で一時の名前の参照に置き換える。
+                                let mut stmts: Vec<V> = vec![];
+                                for (i, (n, e)) in lit.iter().enumerate() {
+                                    if is_lit(e) {
+                                        continue;
+                                    }
+                                    let tmp = format!("enum_field{}_{}", pos, i);
+                                    let pat = ndl(pos, "PBind", vec![V::S(tmp.clone()), V::B(false)]);
+                                    stmts.push(ndl(pos, "Let", vec![pat, V::B(false), V::Nil, e.clone()]));
+                                    args[names.iter().position(|m| m == n).unwrap()] = ndl(pos, "Path", vec![strs(&[tmp]), V::Nil]);
+                                }
+                                stmts.push(ndl(pos, "ExprStmt", vec![ndl(pos, "Call", vec![callee, V::L(args), V::Nil])]));
+                                *v = ndl(pos, "Block", vec![V::L(stmts)]);
+                            } else {
+                                *v = ndl(pos, "Call", vec![callee, V::L(args), V::Nil]);
+                            }
                             self.changed = true;
                             return true;
                         }
