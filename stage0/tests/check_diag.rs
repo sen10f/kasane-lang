@@ -2477,7 +2477,7 @@ fn a_wrong_slice_result_in_the_native_build_fails_the_check() {
 fn unequal_structs_in_the_native_build_fail_the_check() {
     let (_t, exe_path, out) = build_native(
         "clif_tuple_bad",
-        &clif_tuple_program("    core.check.eq(t.Kind.Box(p, true), t.Kind.Box(q, false))"),
+        &clif_tuple_program("    core.check.eq(t.Kind.Box {\n        p: p\n        flag: true\n    }, t.Kind.Box {\n        p: q\n        flag: false\n    })"),
         false,
     );
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));

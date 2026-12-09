@@ -218,7 +218,7 @@ fn derive_drop_rejects_shapes_it_cannot_drop_in_bounded_depth() {
     assert_eq!(codes(&Tmp::new("e2051_mutual", &mutual)), vec!["E2051".to_string()]);
     // 手書きの Drop との併用。
     let both = format!(
-        "enum t.L derive [Drop] pub\n    Nil\n    Cons {\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }\nend t.L\n\nimpl core.ops.Drop for t.L\n\nfn t.L.drop(self: &mut t.L) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.L.drop\n{}",
+        "enum t.L derive [Drop] pub\n    Nil\n    Cons {{\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }}\nend t.L\n\nimpl core.ops.Drop for t.L\n\nfn t.L.drop(self: &mut t.L) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.L.drop\n{}",
         main
     );
     assert_eq!(codes(&Tmp::new("e2051_both", &both)), vec!["E2051".to_string()]);
