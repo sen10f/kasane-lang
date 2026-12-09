@@ -36,6 +36,8 @@ pub struct Def {
     pub layout_c: bool,
     /// 区別型 `type X = T [pub]` (設計_改修計画 C1)。欄 `value: T` 1 つの構造体として扱い、`new`・`get` は `Program::add_def` が足す。
     pub distinct: bool,
+    /// 範囲型 `type X = u8 range 0..=100 [pub]` の閉区間 (設計_証明の導入 2.3)。`distinct` のうち範囲を持つもの。
+    pub range: Option<(i128, i128)>,
     pub fields: Vec<(String, V, bool)>,
     /// `type` の欄ごとに、欄の型文面に現れるライフタイム名 (`'` を除く。`'static` も含む)。
     /// 型の `V` はライフタイムを持たないので、欄がどの領域を運ぶかはここから読む。
@@ -318,9 +320,22 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                 if !DISTINCT_BASES.contains(&b.as_str()) {
                     return Err(format!("E0063|{}|1|a distinct type needs an integer base type (`type app.NodeId = usize pub`): `{}` is not one", sp.line, b));
                 }
+                if p.cur().kind == "ident" && p.cur().text == "range" {
+                    p.i += 1;
+                    let lo = p.range_bound().map_err(|e| format!("E0063|{}|1|{}", sp.line, e))?;
+                    if !p.accept_range_dots() {
+                        return Err(format!("E0063|{}|1|a range type is a closed interval `{} range lo..=hi` (`..=` only)", sp.line, b));
+                    }
+                    let hi = p.range_bound().map_err(|e| format!("E0063|{}|1|{}", sp.line, e))?;
+                    let (tmin, tmax) = int_bounds(&b);
+                    if lo > hi || lo < tmin || hi > tmax {
+                        return Err(format!("E0063|{}|1|the range `{}..={}` of `{}` is empty or outside the base type `{}` ({}..={})", sp.line, lo, hi, d.name, b, tmin, tmax));
+                    }
+                    d.range = Some((lo, hi));
+                }
                 p.accept_kw("pub");
                 if !matches!(p.cur().kind, "nl" | "eof") {
-                    return Err(format!("E0063|{}|1|a distinct type has no other attributes: `type {} = {} [pub]`", sp.line, d.name, b));
+                    return Err(format!("E0063|{}|1|a distinct type has no other attributes: `type {} = {} [range lo..=hi] [pub]`", sp.line, d.name, b));
                 }
                 d.distinct = true;
                 d.derive = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"].map(String::from).to_vec();
@@ -573,7 +588,23 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
     Ok(out)
 }
 
-const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
+/// 整数 12 型の最小・最大 (`isize`・`usize` は 64 ビット)。
+pub(crate) fn int_bounds(t: &str) -> (i128, i128) {
+    let bits: u32 = match t {
+        "i8" | "u8" => 8,
+        "i16" | "u16" => 16,
+        "i32" | "u32" => 32,
+        "i128" | "u128" => 128,
+        _ => 64,
+    };
+    if t.starts_with('i') {
+        (if bits == 128 { i128::MIN } else { -(1i128 << (bits - 1)) }, if bits == 128 { i128::MAX } else { (1i128 << (bits - 1)) - 1 })
+    } else {
+        (0, if bits >= 127 { i128::MAX } else { (1i128 << bits) - 1 })
+    }
+}
+
+pub(crate) const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
 
 /// 区別型の `new` と `get` (本体は構造体の欄 `value` の出し入れだけ)。字面に無い定義なので行は 0 (fmt・診断・refs は読み飛ばす)。
 /// ソースの `defs` には入れず、`Program::add_def` が足す。
@@ -584,9 +615,15 @@ fn distinct_fns(d: &Def) -> Vec<Def> {
     };
     let publ = if d.header.split_whitespace().last() == Some("pub") { " pub" } else { "" };
     let n = &d.name;
-    let src = format!(
+    let mut src = format!(
         "fn {n}.new(v: {t}) -> {n} uses [] panics never{publ}\n    {n} {{\n        value: v\n    }}\nend {n}.new\n\nfn {n}.get(self: &{n}) -> {t} uses [] panics never{publ}\n    self.value\nend {n}.get\n"
     );
+    // 範囲型: `new` は範囲内の整数リテラルだけを受ける (検査 E2086)。変数は `try_from_<基>` を通す (範囲外は Err)。
+    if let Some((lo, hi)) = d.range {
+        src += &format!(
+            "\nfn {n}.try_from_{t}(v: {t}) -> Result<{n}, core.num.TryFromIntError> uses [] panics never{publ}\n    if v < {lo}{t} || v > {hi}{t} {{\n        return Err(core.num.TryFromIntError {{\n            kind: 0u8\n        }})\n    }}\n    Ok({n} {{\n        value: v\n    }})\nend {n}.try_from_{t}\n"
+        );
+    }
     let mut fs = load_file_all(&d.file, &d.module, &src).expect("区別型の new・get は必ず読める");
     for f in fs.iter_mut() {
         f.line = 0;

@@ -132,7 +132,7 @@ impl W {
         // 全フィールドを名指しで分解する (Def にフィールドが増えたらここがコンパイルエラーになる)。
         let Def {
             kw, name, line, end_line, file: _, module: _, header, generics, params, ret, is_const, uses, inferred, panics, stack, depth,
-            derive, linear, layout_c, distinct, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
+            derive, linear, layout_c, distinct, range, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
             trait_effs, requires, generic_methods, trait_method_generics, trait_sig_text, impl_trait, link, impl_for, impl_targs, header_only,
         } = d;
         self.s(kw);
@@ -178,6 +178,10 @@ impl W {
         self.b(*linear);
         self.b(*layout_c);
         self.b(*distinct);
+        self.b(range.is_some());
+        let (lo, hi) = range.unwrap_or((0, 0));
+        self.s(&lo.to_string());
+        self.s(&hi.to_string());
         self.n(fields.len() as u64);
         for (a, t, f) in fields {
             self.s(a);
@@ -382,6 +386,9 @@ impl<'a> Rd<'a> {
         let linear = self.b()?;
         let layout_c = self.b()?;
         let distinct = self.b()?;
+        let has_range = self.b()?;
+        let (lo, hi) = (self.s()?.parse::<i128>().ok()?, self.s()?.parse::<i128>().ok()?);
+        let range = if has_range { Some((lo, hi)) } else { None };
         let n = self.len()?;
         let fields = (0..n).map(|_| Some((self.s()?, self.v()?, self.b()?))).collect::<O<Vec<_>>>()?;
         let n = self.len()?;
@@ -444,6 +451,7 @@ impl<'a> Rd<'a> {
             linear,
             layout_c,
             distinct,
+            range,
             fields,
             variants,
             elided_refs,

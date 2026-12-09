@@ -1480,6 +1480,16 @@ impl Interp {
         let v = dr(&v);
         match n {
             "PLit" => {
+                // 範囲型の値 (欄 `value` 1 つの構造体) への整数・範囲のパターンは、中の整数で比べる。
+                let v = match &v {
+                    Val::Struct(s) if s.f.borrow().len() == 1 && s.f.borrow()[0].0 == "value" && matches!(s.f.borrow()[0].1, Val::Int(..)) => s.f.borrow()[0].1.clone(),
+                    _ => v.clone(),
+                };
+                let lf = nf(&f[0]);
+                if st(&lf[0]) == "range" {
+                    let Val::Int(x, _) = &v else { return Ok(false) };
+                    return Ok(parse_int(&st(&lf[1])) <= *x && *x <= parse_int(&st(&lf[2])));
+                }
                 let lv = self.lit(&f[0]);
                 Ok(veq(&v, &lv))
             }

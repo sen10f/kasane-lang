@@ -480,12 +480,22 @@ impl<'a> Builder<'a> {
                     "float" => lf.get(1),
                     _ => None,
                 };
-                lit.push(k);
+                // 範囲のパターン `lo..=hi`: `lit` は ["range", 下端, 上端, 接尾辞 (無ければ空)]。
+                if k == "range" {
+                    lit.extend(["range".to_string(), sv(&lf[1]), sv(&lf[2]), lf.get(3).map(sv).unwrap_or_default()]);
+                }
+                if k != "range" {
+                    lit.push(k.clone());
+                }
                 if let Some(V::S(x)) = sfx {
                     lit.push(x.clone());
                 }
                 // リテラルの値 (網羅性が同じリテラルかを見る): 書いたままの木の文字列。
                 path = vec![format!("{:?}", lf)];
+                // 整数・バイトのリテラルの値 (範囲型への網羅・範囲の検査が読む)。
+                if matches!(k.as_str(), "int" | "byte") {
+                    path.push(sv(&lf[1]));
+                }
                 if let Some(V::B(b)) = lf.get(1) {
                     path.push(b.to_string());
                 }

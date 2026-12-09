@@ -1,0 +1,12 @@
+type t.Percent = u8 range 0..=100
+
+fn t.f(p: t.Percent) -> u8 uses [] panics never
+    match p {
+        0..=49 => 0u8
+        51..=100 => 1u8
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

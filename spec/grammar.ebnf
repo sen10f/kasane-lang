@@ -39,8 +39,9 @@ type_def      = lead , "type" , fqn , [ generics ] ,
                 INDENT , field , NL , { INDENT , field , NL } , "end" , fqn , NL ;
 (* 区別型 (設計_改修計画 C1・決定 28): 1 行の新しい型。元の型との暗黙の変換は無く、作るのは `T.new(v)`、取り出しは `.get()`。
    比較 (== != < <= > >=) だけを同じ区別型どうしに許す。基の型は整数 12 型だけ。
-   範囲型 (設計_証明の導入 2.3 の段 C) は distinct_base の直後に ["range" , int_lit , ".." , "=" , int_lit] を足す字面で、ここには入れない *)
-distinct_def  = lead , "type" , fqn , "=" , distinct_base , [ "pub" ] , NL ;
+   範囲型 (設計_証明の導入 2.3 の段 C) は distinct_base の直後に `range lo..=hi` (閉区間・整数リテラルで接尾辞なし) を足す字面。
+   作るのは範囲内の整数リテラル `T.new(50u8)` (範囲外・変数は E2086) と `T.try_from_<基>(x)` (範囲外は Err)、取り出しは `.get()` *)
+distinct_def  = lead , "type" , fqn , "=" , distinct_base , [ "range" , int_lit , "." , "." , "=" , int_lit ] , [ "pub" ] , NL ;
 distinct_base = "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" ;
 enum_def      = lead , "enum" , fqn , [ generics ] ,
                 [ "layout" , "c" ] , [ derive_attr ] , [ "linear" ] , [ "pub" ] , NL ,
@@ -194,11 +195,14 @@ with_expr     = "with" , [ "mut" ] , ident , "=" , expr , "close" , expr_nostruc
 
 (* ---------- パターン ---------- *)
 (* 単独の小文字 ident は束縛、それ以外の fqn は列挙子 / 定数。"mut" は let の直後にのみ置く *)
-pattern       = "_" | literal | ident | fqn
+pattern       = "_" | literal | range_pat | ident | fqn
               | fqn , "(" , pattern , { "," , pattern } , ")"
               | fqn , "{" , NL , INDENT , ident , ":" , pattern , NL , { INDENT , ident , ":" , pattern , NL } , "}"   (* いつも 1 行 1 欄。`,` は書かない *)
               | "(" , pattern , "," , [ pattern , { "," , pattern } ] , ")"   (* タプル。括弧パターンはない *)
               | "&" , pattern ;
+(* 範囲のパターン (設計_改修計画 C1・段 6): 閉区間 `lo..=hi` だけ (半開区間は無い)。整数と範囲型の match に書け、網羅は区間で数える (E2021・E2052)。
+   端は型の範囲に収まり lo <= hi (E2087) *)
+range_pat     = int_lit , "." , "." , "=" , int_lit ;
 
 (* ---------- 字句 ---------- *)
 fqn           = name , { "." , fname } ;

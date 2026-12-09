@@ -153,6 +153,12 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                     }
                 }
             }
+            if let Some(res) = range_cover(p, &scrut.ty, &pats) {
+                for (code, msg, at) in res {
+                    found.push((code, msg, at.map_or(e.line, |i| arms[i].pat.line)));
+                }
+                return;
+            }
             let mut sf: HashMap<String, BTreeSet<String>> = HashMap::new();
             for q in &pats {
                 struct_fields(q, &mut sf);
@@ -180,4 +186,92 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
         }
     }
     out
+}
+
+/// 整数・範囲型の値への `match` を、値の区間で数える (設計_証明の導入 2.3: 範囲型の網羅は範囲で数える)。
+/// 腕がすべて整数リテラル・`lo..=hi`・`_`・束縛で、対象が範囲型か、範囲のパターンが 1 つでもあるときだけ。
+/// 返すのは (符号, 文面, 腕の添字 (無ければ match の行))。それ以外の形は `None` (従来のパターン行列に任せる)。
+fn range_cover(p: &Program, ty: &Ty, pats: &[&TPat]) -> Option<Vec<(&'static str, String, Option<usize>)>> {
+    let (dom, shown) = match ty.strip() {
+        Ty::Named(n, _, _) => (p.defs[*p.types.get(n)?].range?, n.clone()),
+        // u128 の上限は i128 に入らないので、網羅を数えない (従来どおり `_` が要る)。
+        Ty::Prim(w) if w != "u128" && crate::program::DISTINCT_BASES.contains(&w.as_str()) => (crate::program::int_bounds(w), w.clone()),
+        _ => return None,
+    };
+    let is_range_ty = matches!(ty.strip(), Ty::Named(..));
+    let mut ivs: Vec<Option<(i128, i128)>> = vec![];
+    for q in pats {
+        ivs.push(match q.kind {
+            "PWild" | "PBind" => Some(dom),
+            "PLit" => match q.lit.first().map(String::as_str) {
+                Some("int" | "byte") => {
+                    let v = q.path.get(1)?.parse::<i128>().ok()?;
+                    Some((v, v))
+                }
+                Some("range") => Some((q.lit.get(1)?.parse().ok()?, q.lit.get(2)?.parse().ok()?)),
+                _ => return None,
+            },
+            _ => return None,
+        });
+    }
+    if !is_range_ty && !pats.iter().any(|q| q.lit.first().map_or(false, |k| k == "range")) {
+        return None;
+    }
+    let mut out = vec![];
+    // 覆った区間 (端を含む)。
+    let mut cov: Vec<(i128, i128)> = vec![];
+    for (i, iv) in ivs.iter().enumerate() {
+        // 空の区間・型の範囲の外は別の診断 (E2087) が報告する。数えない。
+        let Some((a, b)) = iv.filter(|(a, b)| a <= b && *a >= dom.0 && *b <= dom.1) else { continue };
+        let mut rest = vec![(a, b)];
+        for &(c, d) in &cov {
+            rest = rest
+                .into_iter()
+                .flat_map(|(x, y)| {
+                    let mut v = vec![];
+                    if d < x || c > y {
+                        v.push((x, y));
+                    } else {
+                        if x < c {
+                            v.push((x, c - 1));
+                        }
+                        if y > d {
+                            v.push((d + 1, y));
+                        }
+                    }
+                    v
+                })
+                .collect();
+        }
+        if rest.is_empty() {
+            out.push(("E2052", "unreachable `match` arm: the earlier arms already cover every value it matches".to_string(), Some(i)));
+        }
+        cov.push((a, b));
+    }
+    cov.sort();
+    // 覆われない最初の区間。
+    let mut next = dom.0;
+    let mut gap: Option<(i128, i128)> = None;
+    let mut full = false;
+    for &(c, d) in &cov {
+        if c > next {
+            gap = Some((next, c - 1));
+            break;
+        }
+        if d >= next {
+            if d >= dom.1 {
+                full = true;
+                break;
+            }
+            next = d + 1;
+        }
+    }
+    if gap.is_none() && !full {
+        gap = Some((next, dom.1));
+    }
+    if let Some((a, b)) = gap {
+        let w = if a == b { a.to_string() } else { format!("{}..={}", a, b) };
+        out.push(("E2021", format!("non-exhaustive match: pattern `{}` of `{}` is not covered", w, shown), None));
+    }
+    Some(out)
 }

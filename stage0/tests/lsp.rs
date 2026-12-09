@@ -412,6 +412,25 @@ fn distinct_type_hover_and_symbols() {
     c.shutdown();
 }
 
+/// 範囲型 (`type t.Pct = u8 range 0..=100 pub`) の hover は範囲を含む定義の 1 行、`try_from_u8` の呼び出しの上でも型の定義に飛ぶ。
+#[test]
+fn range_type_hover_and_symbols() {
+    let src = "type t.Pct = u8 range 0..=100 pub\n\nfn t.main(x: u8) -> Result<t.Pct, core.num.TryFromIntError> uses [] panics never pub\n    t.Pct.try_from_u8(x)\nend t.main\n";
+    let t = Tmp::new("range_ty", src);
+    let uri = t.uri("src/t.ksn");
+    let mut c = Client::start();
+    c.initialize(&t.0);
+    c.open(&uri, src);
+    // 3 行目 (0 始まり) の `t.Pct.try_from_u8(` の `Pct` の上。
+    let h = c.call("textDocument/hover", at(&uri, 3, 8));
+    let md = h["contents"]["value"].as_str().unwrap_or("");
+    assert!(md.contains("type t.Pct = u8 range 0..=100 pub"), "{:?}", h);
+    let syms = c.call("textDocument/documentSymbol", json!({"textDocument": tdoc(&uri)}));
+    let names: Vec<&str> = syms.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["t.Pct", "t.main"], "{:?}", syms);
+    c.shutdown();
+}
+
 #[test]
 fn rename_with_prepare() {
     let t = Tmp::new("rename", SRC_GOOD);

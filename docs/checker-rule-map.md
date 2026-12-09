@@ -19,8 +19,9 @@
 | `mutability.rs` | E3031 |
 | `effects_exact.rs` / `effects_inst.rs` / `effects_conv.rs` / `captures.rs` | E4020 E4025 / E4001 E4002 (効果の厳密・実体化ごと・変換・閉包の取り込み) |
 | `impl_sig.rs` | E1112 E1122 E2046 E4021 E4025 |
-| `type_eq.rs` / `ref_levels.rs` | E2020 E2023 E2024 |
-| `exhaustive.rs` | E2021 E2052 |
+| `type_eq.rs` / `ref_levels.rs` | E2020 E2023 E2024 E2087 (範囲のパターンの端が値の範囲の外・空) |
+| `exhaustive.rs` | E2021 E2052 (整数・範囲型の `match` は腕の区間の和で数える `range_cover`) |
+| `range_lit.rs` | E2086 (範囲型の `T.new` は範囲内の整数リテラルだけ) |
 | `bounds.rs` | E2030 |
 | `discard.rs` | E2042 |
 | `oneway.rs` | E2055〜E2073 (書き方は 1 通り系。E2056 は破棄の見える所有物 (利用者の `Drop`・`derive [Drop]`・ロックのガードと、それらを欄・型引数・標準の入れ物に持つ型。match の腕では型引数も) を `_名前` で受ける束縛 (D6)。E2069 は線形な値を値で持つ `Option` には出さない (`if let` の暗黙の `_` が E3003 になるため)) |

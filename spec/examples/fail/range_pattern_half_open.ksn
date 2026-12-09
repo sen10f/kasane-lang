@@ -1,0 +1,6 @@
+fn app.x.f(n: u8) -> u8 uses [] panics never
+    match n {
+        0..10 => 0u8
+        _ => 1u8
+    }
+end app.x.f
