@@ -169,4 +169,5 @@ Rust に対応が無いので、範囲型と同じく属性: `#[pre(x < n)]`・`
 
 ### w/s6contract2 で通した試験
 
-(値は実行の記録で、最終の報告に書く。)
+- `par_test --tier fast --profile dev-fast`: 1515 通過・1 失敗 (ui_parity。lock 由来で想定内)。check_diag は 345 通過 (反例 8 件を含む)。contract 10 件 (静的な証明の通る・示せない形の 2 件を足した)・`kverify::arith` 12 件 (K12 の契約の確かめ・偽造の 5 件を足した)。
+- `spec/tools/check_all.py`: ALL CHECKS PASSED (kverify の閉包の項を含む)。`doc_examples.py`: 失敗 0。`oneway_ledger.py`: 実行できた。`ksnr_roundtrip.py --strict`: 終了コード 0。`engine_compare.py`: 不一致 0。`cargo check --release --no-default-features --bins`: 通過。
