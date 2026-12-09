@@ -211,7 +211,7 @@ fn erase_fix(file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> 
         if !ret.starts_with("fn(") {
             return vec![];
         }
-        out.push(span(file, h, header, ret_from, own, format!("Result<{}, alloc.alloc.AllocError>", ret)));
+        out.push(span(file, h, header, ret_from, own, format!("Result<alloc.closure.Closure<{}>, alloc.alloc.AllocError>", ret)));
         out.push(span(file, close, ct, e, e, ")".to_string()));
     } else {
         if !(ret.starts_with("Result<") && ret.ends_with("alloc.alloc.AllocError>")) {

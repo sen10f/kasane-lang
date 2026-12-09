@@ -223,7 +223,7 @@ pub(crate) fn value_ty(lw: &Lw, t: &Src) -> Option<Ty> {
         Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
-        Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
+        Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
         Src::Closure { .. } => Some(Ty::Unit),
         _ => None,
     }
@@ -245,7 +245,7 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     if let Some(x) = lw.conv_t(t) {
         return Some(x);
     }
-    if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+    if let Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } = t {
         return Some(lw.aggs.borrow_mut().fn_ty(eff));
     }
     // 生ポインタ `*const T` / `*mut T` は `ptr`。
@@ -1179,7 +1179,7 @@ pub(crate) fn bind_owned(lw: &mut Lw, name: &str, v: VId, t: Ty) {
         lw.bind_let(name, v, t);
         // パターンの束縛が関数値 (`fn(..)` 型): 呼び出しの型を手がかりから引けるようにする。
         if matches!(t, Ty::FnPtr(_)) || lw.aggs.borrow().clo_of(t).is_some() {
-            if let Some(h @ Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) = lw.coll.hint.clone() {
+            if let Some(h @ Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) = lw.coll.hint.clone() {
                 if let Some(sl) = lw.lookup(name) {
                     lw.coll.fnptr_tys.insert(sl, h);
                 }
@@ -1728,7 +1728,7 @@ pub(crate) fn after_let(lw: &mut Lw, name: &str, init: &V) -> LR<()> {
         }
         return Ok(());
     }
-    if let Some(t @ Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) = table_ty(lw, init) {
+    if let Some(t @ Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) = table_ty(lw, init) {
         lw.coll.fnptr_tys.insert(slot, t);
     }
     if let Some(t) = table_ty(lw, init) {
@@ -4204,7 +4204,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     }
     for (((n, v), t), st_) in names.iter().zip(pv[nc..].iter()).zip(ats.iter()).zip(args.iter()) {
         bind_param(&mut child, n, *v, *t, st_);
-        if matches!(st_, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
+        if matches!(st_, Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) {
             if let Some(sl) = child.lookup(n) {
                 child.coll.fnptr_tys.insert(sl, st_.clone());
             }

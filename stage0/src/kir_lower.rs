@@ -1109,7 +1109,7 @@ impl<'a> Lw<'a> {
             }
             Src::Array(el, _) | Src::Slice(el) => self.src_is_copy(el),
             Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) => true,
-            Src::Closure { id, .. } => id.is_some() || !self.p.uses_pack(),
+            Src::Closure { cap, .. } => !matches!(cap, crate::types::Cap::FnOnce | crate::types::Cap::Own),
         }
     }
 
@@ -1169,7 +1169,7 @@ impl<'a> Lw<'a> {
     /// 局所変数 `name` (スロット `s`) を所有の注釈で追う。束縛の位置に識別子 (unit 定数) を作る。Copy でも線形でもない型だけ。
     fn own_declare(&mut self, name: &str, s: usize, t: &Src) {
         // 関数値の束縛 (引数・パターンの束縛): 呼び出しの型 (引数・戻り値・効果) を宣言の型から引く。
-        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn, id: None, .. }) && !self.coll.fnptr_tys.contains_key(&s) {
+        if matches!(t, Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) && !self.coll.fnptr_tys.contains_key(&s) {
             self.coll.fnptr_tys.insert(s, t.clone());
         }
         let linear = self.src_is_linear(t, &mut HashSet::new());
@@ -1205,7 +1205,7 @@ impl<'a> Lw<'a> {
         let segs = strs(&nf(e)[0]);
         let line = nline(e);
         // 関数の項目を値として使う (`fn(..)` 型の位置): その関数のアドレス。
-        if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn, id: None, .. })) {
+        if coll::is_fn_item(self, e) && matches!(coll::table_ty(self, e), Some(Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. })) {
             if let Some(coll::Kind::Closure { key, .. }) = coll::fn_item_kind(self, e) {
                 let t = coll::fn_item_ty(self, &key);
                 let fp = self.emit(t, Op::FnAddr { callee: key });
@@ -1941,7 +1941,7 @@ impl<'a> Lw<'a> {
             }
         }
         let t = ft.or_else(|| coll::table_ty(self, callee));
-        let Some(Src::Closure { args, ret, cap: crate::types::Cap::Fn, id: None, eff }) = t else { return None };
+        let Some(Src::Closure { args, ret, cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff }) = t else { return None };
         Some(self.indirect_call_with(e, &args, &ret, &eff))
     }
 
@@ -2736,7 +2736,7 @@ pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
 /// `lower_user` に加えて、`entry` (入口の関数の FQN) が `Result<T, E>` を返すなら、`E` の Debug 表示の関数 (`<E>.$debug`) も作る。
 /// 作れない (`derive [Debug]` がない、未対応の型を含むなど) ときは、入口を未対応にする (理由付き)。
 /// `alloc.closure.pack` の名前の経路を含むか。
-pub(crate) fn mentions_pack(v: &V) -> bool {
+fn mentions_pack(v: &V) -> bool {
     match v {
         V::Node(n, fs, _, _) => (*n == "Path" && matches!(strs(&fs[0]).as_slice(), [a, b, c] if a == "alloc" && b == "closure" && (c == "pack" || c == "try_clone"))) || fs.iter().any(mentions_pack),
         V::L(xs) => xs.iter().any(mentions_pack),

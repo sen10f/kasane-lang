@@ -93,7 +93,7 @@ impl<'a> B<'a> {
                     // 取り込みの能力: `Fn` は共有参照だけ、`FnMut` は値での取り込み以外まで、`FnOnce` は無条件。
                     if let Ty::Closure { cap, .. } = t {
                         let ok = match tr.as_str() {
-                            "core.ops.Fn" => *cap == crate::types::Cap::Fn,
+                            "core.ops.Fn" => matches!(*cap, crate::types::Cap::Fn | crate::types::Cap::Own),
                             "core.ops.FnMut" => *cap != crate::types::Cap::FnOnce,
                             _ => true,
                         };
@@ -118,7 +118,7 @@ impl<'a> B<'a> {
                 }
                 let found = if matches!(tr.as_str(), "core.ops.Copy" | "core.ops.Clone" | "alloc.alloc.TryClone") {
                     let caps = |n: &str| self.tk.side.closure_caps.get(n).map(|c| c.iter().map(|c| (c.kind.clone(), c.ty.clone())).collect());
-                    crate::types::marker_unsat(t0, tr == "alloc.alloc.TryClone", self.p.uses_pack(), &caps, &|x: &Ty| self.unsatisfied(x.strip(), &tr))
+                    crate::types::marker_unsat(t0, tr == "alloc.alloc.TryClone", &caps, &|x: &Ty| self.unsatisfied(x.strip(), &tr))
                 } else {
                     self.unsatisfied(t, &tr)
                 };

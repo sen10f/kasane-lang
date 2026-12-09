@@ -190,11 +190,8 @@ impl<'a> W<'a> {
             Ty::Array(x, _) | Ty::Slice(x) => self.copy(x),
             Ty::Param(n) => self.gens.iter().find(|g| &g.0 == n).map_or(true, |g| g.1),
             Ty::Closure { cap, id, .. } => {
-                if *cap == Cap::FnOnce {
-                    return false;
-                }
-                // 型を消した関数値 (`fn(..)`) は `alloc.closure.pack` の環境を持ちうるので所有の値 (移動する。複製は `try_clone`)。
-                if id.is_none() && self.p.uses_pack() {
+                // `FnOnce` と所有の関数値 (`Closure<fn(..)>`、環境を持ちうる。複製は `try_clone`) は移動する。
+                if matches!(*cap, Cap::FnOnce | Cap::Own) {
                     return false;
                 }
                 match id.as_ref().and_then(|n| self.tk.side.closure_caps.get(n)) {

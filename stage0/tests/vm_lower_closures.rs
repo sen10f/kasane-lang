@@ -145,7 +145,7 @@ fn closure_pack_try_clone_owns_a_separate_env() {
     assert_eq!(three_way("vlc_pack_clone", PACK_CLONE), "ok\n");
 }
 
-const PACK_CLONE: &str = r#"fn t.dup() -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
+const PACK_CLONE: &str = r#"fn t.dup() -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
     let mut s = std.string.String.new()
     core.mem.drop(s.push_str("hello"))
     let f = alloc.closure.pack(fn() -> usize capture [move s] {
@@ -164,7 +164,7 @@ fn t.main() -> () uses [alloc, io.console.out] panics may
 end t.main
 "#;
 
-const PACK: &str = r#"fn t.owned(n: u32, name: &str) -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
+const PACK: &str = r#"fn t.owned(n: u32, name: &str) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
     let s = std.string.String.new()
     let f = fn() -> usize capture [move s, move n, move name] {
         s.len().wrapping_add(usize.from_u32(n)).wrapping_add(name.len())
@@ -177,11 +177,11 @@ fn t.plain() -> usize uses [] panics never
     5usize
 end t.plain
 
-fn t.pick(k: bool) -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
+fn t.pick(k: bool) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
     if k {
         t.owned(10u32, "abc")
     } else {
-        Ok(t.plain)
+        alloc.closure.pack(t.plain)
     }
 end t.pick
 

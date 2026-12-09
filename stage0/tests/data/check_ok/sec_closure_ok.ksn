@@ -5,7 +5,7 @@ fn t.fill(out: &mut std.vec.Vec<usize>) -> () uses [alloc] panics never
     f("abc")
 end t.fill
 
-fn t.owned() -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
+fn t.owned() -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
     let s = std.string.String.new()
     alloc.closure.pack(fn() -> usize capture [move s] {
         s.len()

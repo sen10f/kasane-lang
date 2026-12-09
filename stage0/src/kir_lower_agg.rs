@@ -250,7 +250,7 @@ impl AggTab {
             return Ok(x);
         }
         // 関数値 `fn(..)` (取り込みなし) は関数のアドレス。Option・タプル・列挙子のペイロードにも載る。型は効果つきの署名 (`fn#`)。
-        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+        if let Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } = t {
             return Ok(self.fn_val_ty(eff));
         }
         // `String` と `String<std.alloc.System>` は同じ型 (末尾のアロケータ引数は省ける。仕様 8.2)。集成体の名前を 1 つにそろえる。
@@ -783,7 +783,7 @@ impl AggTab {
             }
         }
         // 関数値 `fn(..)` の欄 (`core.ffi.trampoline` が返す組の関数ポインタも) は、効果つきの署名の型 (`fn#`)。
-        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
+        if let Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } = t {
             return Ok(self.fn_val_ty(eff));
         }
         match self.lower_ty(p, file, t)? {
@@ -1363,7 +1363,7 @@ impl<'a> Lw<'a> {
             let Some(src) = srcs.get(&n).cloned() else { continue };
             let Some(slot) = self.lookup(&n) else { continue };
             // 関数値 (`fn(..)` 型) の束縛: 呼び出しの型を宣言の型から引けるようにする。
-            if matches!(src, crate::types::Ty::Closure { cap: crate::types::Cap::Fn, id: None, .. }) {
+            if matches!(src, crate::types::Ty::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) {
                 self.coll.fnptr_tys.insert(slot, src.clone());
             }
             if let Some(k) = super::coll::kind_of(self, &src) {

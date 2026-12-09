@@ -747,7 +747,7 @@ fn ksn_fix_wraps_an_erased_closure_with_pack() {
     assert!(o.status.success(), "{}{}", text(&o.stdout), text(&o.stderr));
     let after = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(after.contains("alloc.closure.pack(fn() -> usize capture [move s] {"), "{}", after);
-    assert!(after.contains("Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc]"), "{}", after);
+    assert!(after.contains("Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc]"), "{}", after);
     let c = run(&["check", "--json"], &t.0);
     assert!(!codes(&text(&c.stdout)).iter().any(|c| c == "E4040"), "{}", text(&c.stdout));
 }
@@ -755,10 +755,11 @@ fn ksn_fix_wraps_an_erased_closure_with_pack() {
 #[test]
 fn packed_closure_is_an_owned_value() {
     // pack で包んだ閉包 (型を消した fn 値) は所有の値: 移動し、Copy を求める総称へは渡せず、使用後の使用は誤り。
-    let pre = "fn t.take(f: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    f()\nend t.take\n\nfn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n\n";
+    let pre = "fn t.take(f: alloc.closure.Closure<fn() -> u32 uses [] panics never>) -> u32 uses [] panics never\n    f()\nend t.take\n\nfn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n\n";
     let body = |b: &str| format!("{}fn t.main() -> () uses [alloc] panics never\n    let n = 3u32\n    match alloc.closure.pack(fn() -> u32 capture [move n] {{\n        n\n    }}) {{\n        Ok(f) => {{\n{}\n        }}\n        Err(_) => ()\n    }}\nend t.main\n", pre, b);
     let bad = [
         ("pk_pair", body("            let (a, b) = t.pair(f)\n            core.mem.drop(a() + b())")),
+        ("pk_to_plain_fn", body("            core.mem.drop(t.plain(f))").replace("fn t.main()", "fn t.plain(f: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    f()\nend t.plain\n\nfn t.main()")),
         ("pk_twice", body("            let a = t.take(f)\n            core.mem.drop(a + t.take(f))")),
     ];
     for (name, src) in &bad {
@@ -789,7 +790,7 @@ fn closure_with_env_becoming_a_value_needs_pack() {
         let out = text(&run(&["check", "--json"], &t.0).stdout);
         assert!(codes(&out).iter().any(|c| c == "E4040"), "{}: {}", name, out);
     }
-    let ok = "fn t.mk() -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never\n    let s = std.string.String.new()\n    alloc.closure.pack(fn() -> usize capture [move s] {\n        s.len()\n    })\nend t.mk\n\nfn t.nocap(k: bool) -> fn() -> u32 uses [] panics never uses [] panics never\n    if k {\n        fn() -> u32 capture [] {\n            1u32\n        }\n    } else {\n        fn() -> u32 capture [] {\n            2u32\n        }\n    }\nend t.nocap\n\nfn t.main() -> () uses [alloc] panics never\n    match t.mk() {\n        Ok(f) => core.mem.drop(f())\n        Err(_) => ()\n    }\n    core.mem.drop(t.nocap(true)())\nend t.main\n";
+    let ok = "fn t.mk() -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never\n    let s = std.string.String.new()\n    alloc.closure.pack(fn() -> usize capture [move s] {\n        s.len()\n    })\nend t.mk\n\nfn t.nocap(k: bool) -> fn() -> u32 uses [] panics never uses [] panics never\n    if k {\n        fn() -> u32 capture [] {\n            1u32\n        }\n    } else {\n        fn() -> u32 capture [] {\n            2u32\n        }\n    }\nend t.nocap\n\nfn t.main() -> () uses [alloc] panics never\n    match t.mk() {\n        Ok(f) => core.mem.drop(f())\n        Err(_) => ()\n    }\n    core.mem.drop(t.nocap(true)())\nend t.main\n";
     let t = Tmp::new("pack_ok", ok);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(!codes(&out).iter().any(|c| c == "E4040" || c == "E3060"), "{}", out);

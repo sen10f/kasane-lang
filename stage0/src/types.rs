@@ -162,6 +162,8 @@ pub enum Cap {
     Fn,
     FnMut,
     FnOnce,
+    /// `alloc.closure.Closure<fn(..)>`: `alloc.closure.pack` が環境を持たせた所有の関数値 (何度でも呼べるが Copy でも Clone でもない)。
+    Own,
 }
 
 impl Ty {
@@ -223,6 +225,7 @@ impl Ty {
             Ty::Slice(t) => format!("[{}]", t.show_r()),
             Ty::Array(t, _) => format!("[{}; _]", t.show_r()),
             Ty::Ptr(m, t) => format!("{} {}", if *m { "*mut" } else { "*const" }, t.show_r()),
+            Ty::Closure { args, ret, cap: Cap::Own, .. } => format!("alloc.closure.Closure<fn({}) -> {}>", args.iter().map(|x| x.show_r()).collect::<Vec<_>>().join(", "), ret.show_r()),
             Ty::Closure { args, ret, .. } => format!("fn({}) -> {}", args.iter().map(|x| x.show_r()).collect::<Vec<_>>().join(", "), ret.show_r()),
             other => other.show(),
         }
@@ -370,6 +373,12 @@ pub fn from_v(v: &V, params: &HashSet<String>) -> Ty {
             // 効果・panic の実引数か、総称の名前 (`Router<E2, P2>` の呼び出し元の効果変数) を書いたときに持つ。
             let gvar = |a: &V| tag(a) == "named" && items(tel(a, 2)).is_empty() && params.contains(&st(tel(a, 1)));
             let effs = if targs.iter().any(|a| matches!(tag(a).as_str(), "effects" | "panic") || gvar(a)) { targs } else { vec![] };
+            // `alloc.closure.Closure<fn(..)>`: 所有の関数値 (`Ty::Closure` の `cap: Own`)。型パラメータを入れた形 (`Closure<F>`) は名義型のまま。
+            if name == "alloc.closure.Closure" {
+                if let [Ty::Closure { args, ret, id: None, eff, .. }] = args.as_slice() {
+                    return Ty::Closure { args: args.clone(), ret: ret.clone(), cap: Cap::Own, id: None, eff: eff.clone() };
+                }
+            }
             Ty::Named(name, args, Rgs(lifes, effs))
         }
         // `dyn Tr` (のトレイト名)。型引数・効果・ライフタイムは解決の対象にしない (近似)。
@@ -607,15 +616,15 @@ fn cmp_trait(name: &str) -> Option<&'static str> {
 /// `Copy` / `Clone` の境界・`.clone()` の充足 (4.2): `&mut T` と、それを含む型 (`Option<&mut T>`・タプル・配列) は Copy でも Clone でもない。
 /// 閉包は取り込みがすべて Copy / Clone のときだけ (`&x` は常に可、`&mut x` は不可、`move` は中身で決める。`FnOnce` は不可)。
 /// `caps` は閉包の式 ID から取り込みの (種別, 型) の列。`leaf` は構造で決まらない型 (基本型・名前つきの型・型パラメータ) の判定。
-pub(crate) fn marker_unsat(t: &Ty, tryc: bool, owned_fn: bool, caps: &dyn Fn(&str) -> Option<Vec<(String, Ty)>>, leaf: &dyn Fn(&Ty) -> Option<Ty>) -> Option<Ty> {
+pub(crate) fn marker_unsat(t: &Ty, tryc: bool, caps: &dyn Fn(&str) -> Option<Vec<(String, Ty)>>, leaf: &dyn Fn(&Ty) -> Option<Ty>) -> Option<Ty> {
     match t {
         Ty::Ref(m, _, _) => m.then(|| t.clone()),
-        Ty::Tuple(xs) => xs.iter().find_map(|x| marker_unsat(x, tryc, owned_fn, caps, leaf)),
-        Ty::Array(x, _) | Ty::Slice(x) => marker_unsat(x, tryc, owned_fn, caps, leaf),
+        Ty::Tuple(xs) => xs.iter().find_map(|x| marker_unsat(x, tryc, caps, leaf)),
+        Ty::Array(x, _) | Ty::Slice(x) => marker_unsat(x, tryc, caps, leaf),
         Ty::Closure { cap, id, .. } => {
-            // 型を消した関数値は `alloc.closure.pack` の環境を持ちうる所有の値 (Copy でも Clone でもない)。
+            // 所有の関数値 (`Closure<fn(..)>`) は `alloc.closure.pack` の環境を持ちうる所有の値 (Copy でも Clone でもない)。
             // (`try_clone` は環境の複製を確保するので `TryClone` だけは満たす。)
-            if *cap == Cap::FnOnce || (id.is_none() && owned_fn && !tryc) {
+            if *cap == Cap::FnOnce || (*cap == Cap::Own && !tryc) {
                 return Some(t.clone());
             }
             let cs = id.as_ref().and_then(|n| caps(n))?;
@@ -623,7 +632,7 @@ pub(crate) fn marker_unsat(t: &Ty, tryc: bool, owned_fn: bool, caps: &dyn Fn(&st
                 match k.as_str() {
                     "&mut" => return Some(t.clone()),
                     "move" => {
-                        if marker_unsat(ct, tryc, owned_fn, caps, leaf).is_some() {
+                        if marker_unsat(ct, tryc, caps, leaf).is_some() {
                             return Some(t.clone());
                         }
                     }
@@ -638,7 +647,7 @@ pub(crate) fn marker_unsat(t: &Ty, tryc: bool, owned_fn: bool, caps: &dyn Fn(&st
                     return Some(l);
                 }
             }
-            args.iter().find_map(|a| marker_unsat(a, tryc, owned_fn, caps, leaf))
+            args.iter().find_map(|a| marker_unsat(a, tryc, caps, leaf))
         }
         _ => leaf(t),
     }
@@ -2084,7 +2093,7 @@ impl<'a> TypeCk<'a> {
             }
             // `FnOnce` クロージャは一度しか呼べないので `Copy` ではない。外側のクロージャが
             // 本体でそれを呼ぶと、外側も `FnOnce` になる (cap 推論で伝える)。
-            Ty::Closure { cap, .. } if *cap == crate::types::Cap::FnOnce => Some(false),
+            Ty::Closure { cap, .. } if matches!(*cap, crate::types::Cap::FnOnce | crate::types::Cap::Own) => Some(false),
             _ => None,
         }
     }
@@ -2573,7 +2582,11 @@ impl<'a> TypeCk<'a> {
                 }
                 Ok(())
             }
-            (Ty::Closure { args: xs, ret: rx, .. }, Ty::Closure { args: ys, ret: ry, .. }) => {
+            (Ty::Closure { args: xs, ret: rx, cap: ca, id: ia, .. }, Ty::Closure { args: ys, ret: ry, cap: cb, id: ib, .. }) => {
+                // 型を消した関数値同士では、所有の関数値 (`Closure<fn(..)>`) と普通の `fn(..)` は別の型。
+                if ia.is_none() && ib.is_none() && (*ca == Cap::Own) != (*cb == Cap::Own) {
+                    return Err((a.clone(), b.clone()));
+                }
                 if xs.len() != ys.len() {
                     return Err((a.clone(), b.clone()));
                 }
@@ -3393,7 +3406,7 @@ impl<'a> TypeCk<'a> {
         }
         let found = if matches!(tr, "core.ops.Clone" | "alloc.alloc.TryClone") {
             let caps = |n: &str| self.closure_caps.get(n).map(|c| c.iter().map(|(k, _, t)| (k.clone(), self.deep(t))).collect());
-            marker_unsat(&whole, tr == "alloc.alloc.TryClone", self.p.uses_pack(), &caps, &|x: &Ty| self.unsatisfied(x.strip(), tr))
+            marker_unsat(&whole, tr == "alloc.alloc.TryClone", &caps, &|x: &Ty| self.unsatisfied(x.strip(), tr))
         } else {
             self.unsatisfied(&whole, tr)
         };
@@ -5857,8 +5870,12 @@ impl<'a> TypeCk<'a> {
         // `alloc.closure.pack(f)`: 戻り値の `Result` の中は、`f` と同じ引数・戻り値・効果の型を消した関数型 (`id: None`)。
         if d.name == "alloc.closure.pack" {
             if let Ty::Named(n, mut a, rg) = self.deep(&r) {
-                if let Some(Ty::Closure { args, ret, cap, eff, .. }) = a.first().map(|x| self.deep(x)) {
-                    a[0] = Ty::Closure { args, ret, cap, id: None, eff };
+                let inner = match a.first().map(|x| self.deep(x)) {
+                    Some(Ty::Named(c, ca, _)) if c == "alloc.closure.Closure" => ca.first().map(|x| self.deep(x)),
+                    x => x,
+                };
+                if let Some(Ty::Closure { args, ret, eff, .. }) = inner {
+                    a[0] = Ty::Closure { args, ret, cap: Cap::Own, id: None, eff };
                 }
                 return Ty::Named(n, a, rg);
             }
@@ -5893,7 +5910,7 @@ impl<'a> TypeCk<'a> {
             let _ = self.unify2(&want_ret, &ret);
             // capture の能力: `Fn` は共有参照だけ、`FnMut` は値での取り込み以外まで、`FnOnce` は無条件。
             let ok = match tr.as_str() {
-                "core.ops.Fn" => cap == Cap::Fn,
+                "core.ops.Fn" => matches!(cap, Cap::Fn | Cap::Own),
                 "core.ops.FnMut" => cap != Cap::FnOnce,
                 _ => true,
             };
@@ -6240,7 +6257,7 @@ impl<'a> TypeCk<'a> {
     }
 
     fn diag_erase(&mut self, line: usize) {
-        self.diag("E4040", "a closure with captures becomes a type-erased function value: wrap it as `alloc.closure.pack(f)?` (the environment is heap-allocated, so the function needs `uses [alloc]` and a `Result` return)".to_string(), line);
+        self.diag("E4040", "a closure with captures becomes a type-erased function value: wrap it as `alloc.closure.pack(f)?`, whose type is `alloc.closure.Closure<fn(..) -> R>` (an owned, non-Copy function value; the environment is heap-allocated, so the function needs `uses [alloc]` and a `Result` return; copy it with `alloc.closure.try_clone(&f)`)".to_string(), line);
     }
 
     /// 型 (タプルは中も) が、参照を取り込む閉包か。
