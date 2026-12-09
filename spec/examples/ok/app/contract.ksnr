@@ -3,13 +3,13 @@ pub fn at(x: u32, n: u32) -> u32 {
     x
 }
 
+pub fn first(x: u32, n: u32) -> u32 {
+    at(x, n)
+}
+
 #[pre(x < n - 1)]
 #[pre(v.len() >= 1)]
 #[post(x < result)]
 pub fn step(x: u32, n: u32, v: &std::vec::Vec<u8>) -> u32 {
     x + 1u32
-}
-
-pub fn first(x: u32, n: u32) -> u32 {
-    at(x, n)
 }

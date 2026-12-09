@@ -627,7 +627,7 @@ fn parse_contracts(d: &mut Def, lines: &[&str], sp: &defs::DefSpan) -> R<usize> 
         let raw = lines[sp.line + nc];
         let Some((kw, text)) = contract::split_line(raw) else { break };
         let ln = sp.line + nc + 1;
-        let err = |code: &str, m: &str| format!("{code}|{ln}|{}|{m}", if kw == "pre" { 3 } else { 3 });
+        let err = |code: &str, m: &str| format!("{code}|{ln}|3|{m}");
         let post = kw == "post";
         if !post && seen_post {
             return Err(err("E0075", "`pre` lines come before `post` lines"));
@@ -638,6 +638,9 @@ fn parse_contracts(d: &mut Def, lines: &[&str], sp: &defs::DefSpan) -> R<usize> 
         }
         if !d.generics.is_empty() {
             return Err(err("E0075", "`pre` / `post` cannot be written on a generic function yet"));
+        }
+        if d.header.split_whitespace().any(|w| w == "impls") {
+            return Err(err("E0075", "`pre` / `post` cannot be written on a trait implementation (the trait declaration cannot state them, so callers through the trait could not rely on them)"));
         }
         let toks = line_tokens(&text, ln)?;
         let e = parser::parse_expr_line(toks)?;

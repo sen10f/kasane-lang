@@ -333,6 +333,9 @@ class Lint:
                 if l == '':
                     continue
                 n = it['body_start'] + k + 1
+                # 前後条件の継続行 (`  pre ..` / `  post ..`。2 桁) は本体の字下げの対象外 (stage0/src/lint.rs と同じ)
+                if re.match(r'^  (pre|post) \S', l):
+                    continue
                 ind = len(l) - len(l.lstrip(' '))
                 s = l.strip()
 

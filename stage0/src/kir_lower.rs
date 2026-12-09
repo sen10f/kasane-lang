@@ -2049,15 +2049,7 @@ impl<'a> Lw<'a> {
                 return self.err(line, format!("呼び先 {} の引数の型が合わない", name));
             }
         }
-        // 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。
-        // `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4040) が止める。
-        if !cd.pre.is_empty() && cd.panics.as_deref() == Some("never") {
-            let (pn, names) = (format!("{}__pre", cd.name), crate::contract_fns::atoms_of(&cd.pre));
-            let why = cd.pre.iter().map(|t| t.text()).collect::<Vec<_>>().join(" && ");
-            let pa: Vec<VId> = cd.params.iter().zip(vs.iter()).filter(|((p, _), _)| names.contains(p)).map(|(_, v)| *v).collect();
-            let msg = format!("pre violated in {}: {}", cd.name, why);
-            self.contract_check(&pn, pa, msg);
-        }
+        self.contract_pre_check(di, &vs);
         self.callees.insert(name.clone());
         let res = self.emit(rt, Op::Call { callee: name, args: vs });
         if diverges {
@@ -2065,6 +2057,20 @@ impl<'a> Lw<'a> {
             return Ok(None);
         }
         Ok(Some(res))
+    }
+
+    /// 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。
+    /// `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4040) が止める。`args` は呼び先の引数の並び。
+    pub(super) fn contract_pre_check(&mut self, di: usize, args: &[VId]) {
+        let cd = &self.p.defs[di];
+        if cd.pre.is_empty() || cd.panics.as_deref() != Some("never") {
+            return;
+        }
+        let (pn, names) = (format!("{}__pre", cd.name), crate::contract_fns::atoms_of(&cd.pre));
+        let why = cd.pre.iter().map(|t| t.text()).collect::<Vec<_>>().join(" && ");
+        let pa: Vec<VId> = cd.params.iter().zip(args.iter()).filter(|((p, _), _)| names.contains(p)).map(|(_, v)| *v).collect();
+        let msg = format!("pre violated in {}: {}", cd.name, why);
+        self.contract_check(&pn, pa, msg);
     }
 
     /// 述語 `pred` (bool を返す) を呼び、偽なら `msg` で panic する。真なら続きのブロックへ進む。

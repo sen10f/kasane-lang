@@ -187,3 +187,56 @@ end t.main
     // `>` は `<` に向きをそろえ、`&&` は 1 行 1 項、pre が先。
     assert!(got.contains("  pre x < n - 1\n  pre v.len() >= 1\n  post x < result\n"), "{got}");
 }
+
+#[test]
+fn contracts_are_checked_across_modules() {
+    // 別のモジュールの関数の契約も、呼ぶ側の下ろしと呼ばれた側の入口で同じに確かめる。
+    let u = "fn t.u.at(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    x\nend t.u.at\n\nfn t.u.step(x: u32, n: u32) -> u32 uses [] panics may pub\n  pre x < n\n  post x < result\n    x + 1u32\nend t.u.step\n";
+    let main = "fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.check.eq(t.u.at(1u32, 5u32), 1u32)\n    core.check.eq(t.u.step(1u32, 5u32), 2u32)\n    core.check.eq(t.u.step(7u32, 5u32), 8u32)\n    Ok(())\nend t.main\n";
+    let t = tmp_files("contract_mod", &[("t.ksn", main), ("t/u.ksn", u)]);
+    let o = run(&["run"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(101), "{}", all);
+    assert!(all.contains("pre violated in t.u.step: x < n"), "{}", all);
+}
+
+#[test]
+fn method_calls_are_checked_too() {
+    // メソッド呼び出しの形 (`b.get(..)`) でも `panics never` の呼び先の `pre` を呼ぶ直前に確かめる。
+    let src = "\
+type t.Box pub
+    v: u32 pub
+end t.Box
+
+fn t.Box.get(self: &t.Box, i: u32, n: u32) -> u32 uses [] panics never pub
+  pre i < n
+    self.v
+end t.Box.get
+
+fn t.Box.put(self: &t.Box, i: u32, n: u32) -> u32 uses [] panics may pub
+  pre i < n
+    self.v
+end t.Box.put
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics may
+    let b = t.Box {
+        v: 3u32
+    }
+    core.check.eq(b.get(1u32, 5u32), 3u32)
+    core.check.eq(b.put(1u32, 5u32), 3u32)
+    core.check.eq(b.put(9u32, 5u32), 3u32)
+    Ok(())
+end t.main
+";
+    let t = Tmp::new_strict("contract_method", src);
+    let o = run(&["run"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(101), "{}", all);
+    assert!(all.contains("pre violated in t.Box.put: i < n"), "{}", all);
+    let src2 = src.replace("b.put(9u32, 5u32)", "b.get(9u32, 5u32)");
+    let t = Tmp::new_strict("contract_method2", &src2);
+    let o = run(&["run"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(101), "{}", all);
+    assert!(all.contains("pre violated in t.Box.get: i < n"), "{}", all);
+}
