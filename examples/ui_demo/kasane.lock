@@ -1,15 +1,15 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:b7e6f05d9c8fd80c3d1792f524def3a919086ac051441c6f7b7fd4e1fa3f9346"
+stdlib = "sha256:d81ead462021b6e42eb3cfeb94447daf7fd69e89eca501a1f659e8cedd5a0275"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=3213e88690e198d39b74b9aa0a030cc16065e462fcdd05411b855c4553e4f8d3"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=32144e993f327c197e390b55da39d20d98c840f3c7426d7f679a6bd6fbb7c38d"
 
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:1051740bf14de3b1871f496e9541e29c20d9da562468c4ecad3d0436803a8db6"
+hash = "sha256:4a3f37b21b0e83e248e9c7e735571ef627ab821c60349d6ef17e877914285dd8"
 deps = ["ui_event"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -453,7 +453,8 @@ kir = "sha256:4b93d741bc338e267d5ff621af5df8d3244849a85e96f0c2dd4b5a19a82eaad0"
 [[package]]
 name = "ui_event"
 source = "path+../../ui/kasane/event"
-hash = "sha256:ffff1dfb04b69bfd09b65b07c2ac772d7b6bfc249daede6d0e339e02aba108e9"
+hash = "sha256:c66f308b7ae56142d3d553798116c96eb753c26c4d66230e2e56da277a2ed9d8"
+recorded_from = "sha256:ffff1dfb04b69bfd09b65b07c2ac772d7b6bfc249daede6d0e339e02aba108e9"
 deps = ["ui_tree"]
 trusted = {}
 full_power = { fns = [], why = [] }
