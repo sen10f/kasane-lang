@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 
-const SRC: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never\n    a.wrapping_add(b)\nend t.add\n\nfn t.main() -> Result<(), u8> uses [] panics never\n    core.mem.drop(t.add(1, 2))\n    Ok(())\nend t.main\n";
+const SRC: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> Result<(), u8> uses [] panics never\n    core.mem.drop(t.add(1, 2))\n    Ok(())\nend t.main\n";
 
 fn report_rows(o: &std::process::Output) -> Vec<serde_json::Value> {
     text(&o.stdout)

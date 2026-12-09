@@ -101,16 +101,19 @@ type t.Pair[T] pub
     b: T
 end t.Pair
 
-fn t.Cell.new[T](value: T) -> t.Cell<T> uses [] panics never
-    t.Cell { value: value, count: 0u32 }
-end t.Cell.new
-
 fn t.Cell.get[T](self: &t.Cell<T>) -> &T uses [] panics never
     &self.value
 end t.Cell.get
 
+fn t.Cell.new[T](value: T) -> t.Cell<T> uses [] panics never
+    t.Cell {
+        value: value
+        count: 0u32
+    }
+end t.Cell.new
+
 fn t.Cell.slot_mut[T](self: &mut t.Cell<T>) -> &mut T uses [] panics never
-    self.count = self.count.wrapping_add(1u32)
+    self.count = (core.num.Wrapping.new(self.count) + core.num.Wrapping.new(1u32)).get()
     &mut self.value
 end t.Cell.slot_mut
 
@@ -119,7 +122,7 @@ fn t.Cell.take[T](self: t.Cell<T>) -> T uses [] panics never
 end t.Cell.take
 
 fn t.bump(c: &mut t.Cell<u32>) -> () uses [] panics never
-    c.count = c.count.wrapping_add(1u32)
+    c.count = (core.num.Wrapping.new(c.count) + core.num.Wrapping.new(1u32)).get()
 end t.bump
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
@@ -129,7 +132,10 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     *c.slot_mut() = 9u32
     core.check.eq(*c.get(), 9u32)
     core.check.eq(c.count, 2u32)
-    let p = t.Pair { a: t.Cell.new(1u64), b: 2u64 }
+    let p = t.Pair {
+        a: t.Cell.new(1u64)
+        b: 2u64
+    }
     core.check.eq(*p.a.get(), 1u64)
     let q = t.Cell.new(p)
     core.check.eq(q.get().b, 2u64)
@@ -166,28 +172,10 @@ const PROG: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.co
     t.run()
 end t.main
 
-fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let s = b.as_slice()
-    let mut i = 0usize
-    let mut sum = 0u32
-    while i < s.len() {
-        match s.get(i) {
-            Some(x) => {
-                sum = sum.wrapping_add(*x)
-            }
-            None => {
-            }
-        }
-        i = i + 1usize
-    }
-    core.check.eq(sum, sum)
-    std.io.print_line("show")
-end t.show
-
 fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut b = match alloc.raw.Buf.with_capacity(std.alloc.SYSTEM, 3usize) {
         Ok(b) => b
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.check.eq(b.len(), 0usize)
     core.check.eq(b.cap(), 3usize)
@@ -225,6 +213,24 @@ fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     std.io.print_line("done")?
     Ok(())
 end t.run
+
+fn t.show(b: &alloc.raw.Buf<u32, std.alloc.System>) -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let s = b.as_slice()
+    let mut i = 0usize
+    let mut sum = core.num.Wrapping.new(0u32)
+    while i < s.len() {
+        match s.get(i) {
+            Some(x) => {
+                sum = sum + core.num.Wrapping.new(*x)
+            }
+            None => {
+            }
+        }
+        i = i + 1usize
+    }
+    core.check.eq(sum.get(), sum.get())
+    std.io.print_line("show")
+end t.show
 "#;
 
 const BYTES: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
@@ -324,18 +330,12 @@ fn a_kasane_vec_over_buf_lowers_to_native_with_owning_elements() {
     assert_eq!(run_native("kvec", src), "ok\n");
 }
 
-const VEC_KASANE: &str = r#"fn t.name(text: &str) -> alloc.string.String<std.alloc.System> uses [alloc] panics may
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.check.eq(s.push_str(text), Ok(()))
-    s
-end t.name
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < 20u32 {
-        core.check.eq(v.push(i), Ok(()))
-        i = i.wrapping_add(1u32)
+const VEC_KASANE: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut v = std.vec.Vec.new()
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < 20u32 {
+        core.check.eq(v.push(i.get()), Ok(()))
+        i = i + core.num.Wrapping.new(1u32)
     }
     core.check.eq(v.len(), 20usize)
     core.check.eq(v.pop(), Some(19u32))
@@ -350,7 +350,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(v.len(), 3usize)
     v.clear()
     core.check.eq(v.is_empty(), true)
-    let mut names = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut names = std.vec.Vec.new()
     core.check.eq(names.push(t.name("ann")), Ok(()))
     core.check.eq(names.push(t.name("bob")), Ok(()))
     core.check.is_true(names.insert(1usize, t.name("cy")) is Ok(_))
@@ -364,6 +364,12 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     std.io.print_line("vec ok")?
     Ok(())
 end t.main
+
+fn t.name(text: &str) -> std.string.String uses [alloc] panics may
+    let mut s = std.string.String.new()
+    core.check.eq(s.push_str(text), Ok(()))
+    s
+end t.name
 "#;
 
 #[test]

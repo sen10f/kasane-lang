@@ -1269,35 +1269,7 @@ fn check_cache_survives_corruption() {
 /// 定義単位のキャッシュ: 1 ファイルに複数の定義があるとき、定義を 1 つ変える・並べ替える・上に行を足す (行がずれる)・
 /// 別の定義の外部面を変える、のどの操作でも、キャッシュあり (操作をまたいで同じ置き場) の診断が位置まで含めて
 /// キャッシュなしと一致する。
-const DEF_CACHE_BASE: &str = "\
-const t.LIMIT: u32 = 5u32
-
-type t.Pair derive [Debug, Clone] pub
-    a: u32
-    b: u32
-end t.Pair
-
-fn t.alpha(x: u32) -> u32 uses [] panics never
-    let unused = 1u32
-    x
-end t.alpha
-
-fn t.beta(x: u32) -> u32 uses [] panics never
-    t.alpha(x)
-end t.beta
-
-fn t.gamma(p: t.Pair) -> u32 uses [] panics never
-    p.a.wrapping_add(p.b)
-end t.gamma
-
-fn t.main() -> () uses [] panics never
-    let _v = t.beta(t.LIMIT)
-end t.main
-
-test t.test_alpha
-    core.check.eq(t.alpha(1u32), 1u32)
-end t.test_alpha
-";
+const DEF_CACHE_BASE: &str = "const t.LIMIT: u32 = 5u32\n\ntype t.Pair derive [Debug, Clone] pub\n    a: u32\n    b: u32\nend t.Pair\n\nfn t.alpha(x: u32) -> u32 uses [] panics never\n    let unused = 1u32\n    x\nend t.alpha\n\nfn t.beta(x: u32) -> u32 uses [] panics never\n    t.alpha(x)\nend t.beta\n\nfn t.gamma(p: t.Pair) -> u32 uses [] panics never\n    (core.num.Wrapping.new(p.a) + core.num.Wrapping.new(p.b)).get()\nend t.gamma\n\nfn t.main() -> () uses [] panics never\n    let _v = t.beta(t.LIMIT)\nend t.main\n\ntest t.test_alpha\n    core.check.eq(t.alpha(1u32), 1u32)\nend t.test_alpha\n";
 
 fn def_cache_step(label: &str, t: &Tmp, cache: &Path, text: &str) {
     fs::write(t.0.join("src").join("t.ksn"), text).unwrap();

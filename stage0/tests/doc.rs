@@ -40,47 +40,7 @@ impl Drop for Tmp {
     }
 }
 
-const SRC: &str = "\
-/// 面積を持つ図形。 <b>&amp;</b> \"q\"
-trait t.Area pub
-    fn area(self: &Self) -> i64 uses [] panics never
-end t.Area
-
-/// 正方形 (`side` は辺の長さ)。
-type t.Square pub
-    side: i64
-end t.Square
-
-impl t.Area for t.Square
-/// 面積を返す。
-fn t.Square.area(self: &t.Square) -> i64 uses [] panics never impls t.Area
-    self.side.wrapping_mul(self.side)
-end t.Square.area
-
-/// 加算 <script>alert(1)</script> & \"引用\"
-///
-/// - 項目 1
-fn t.add(a: i32, b: i32) -> i32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
-
-/// 先頭を取る。
-fn t.first(xs: &[u8]) -> u8 uses [] panics may stack 64 pub
-    xs[0usize]
-end t.first
-
-fn t.secret(a: i32) -> i32 uses [] panics never
-    t.add(a, 1i32)
-end t.secret
-
-test t.add.test_basic
-    core.check.eq(t.add(1i32, 2i32), 3i32)
-end t.add.test_basic
-
-test t.secret.test_one
-    core.check.eq(t.secret(1i32), 2i32)
-end t.secret.test_one
-";
+const SRC: &str = "/// 面積を持つ図形。 <b>&amp;</b> \"q\"\ntrait t.Area pub\n    fn area(self: &Self) -> i64 uses [] panics never\nend t.Area\n\n/// 正方形 (`side` は辺の長さ)。\ntype t.Square pub\n    side: i64\nend t.Square\n\nimpl t.Area for t.Square\n/// 面積を返す。\nfn t.Square.area(self: &t.Square) -> i64 uses [] panics never impls t.Area\n    (core.num.Wrapping.new(self.side) * core.num.Wrapping.new(self.side)).get()\nend t.Square.area\n\n/// 加算 <script>alert(1)</script> & \"引用\"\n///\n/// - 項目 1\nfn t.add(a: i32, b: i32) -> i32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\n/// 先頭を取る。\nfn t.first(xs: &[u8]) -> u8 uses [] panics may stack 64 pub\n    xs[0usize]\nend t.first\n\nfn t.secret(a: i32) -> i32 uses [] panics never\n    t.add(a, 1i32)\nend t.secret\n\ntest t.add.test_basic\n    core.check.eq(t.add(1i32, 2i32), 3i32)\nend t.add.test_basic\n\ntest t.secret.test_one\n    core.check.eq(t.secret(1i32), 2i32)\nend t.secret.test_one\n";
 
 fn walk(d: &Path, out: &mut Vec<PathBuf>) {
     if let Ok(rd) = fs::read_dir(d) {

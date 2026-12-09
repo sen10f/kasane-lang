@@ -69,7 +69,7 @@ fn manifest(name: &str, entry: bool, deps: &str) -> String {
 }
 
 /// 依存 `gl` の 1 版目。`double` は引数 1 つ、`pi` は `panics may`。
-const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\nfn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n";
+const GL1: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()\nend gl.double\n\nfn gl.old() -> u32 uses [] panics never pub\n    1u32\nend gl.old\n\nfn gl.pi() -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    3u32\nend gl.pi\n";
 const APP: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(gl.double(21u32), 42u32)\n    std.io.print_line(\"ok\")\nend app.main\n";
 
 struct Fx {

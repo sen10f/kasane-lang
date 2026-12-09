@@ -29,41 +29,7 @@ fn manifest(name: &str, entry: Option<&str>, deps: &str) -> String {
     format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = 1\n{}\n[dependencies]\n{}", name, e, deps)
 }
 
-const LIB_SRC: &str = "type lib.Pt pub
-    x: u32 pub
-    y: u32 pub
-end lib.Pt
-
-enum lib.Shape derive [Debug, Clone, Copy, PartialEq] pub
-    Dot
-    Edge
-end lib.Shape
-
-fn lib.Pt.sum(self: &lib.Pt) -> u32 uses [] panics never pub
-    self.x.wrapping_add(self.y)
-end lib.Pt.sum
-
-fn lib.Shape.weight(self: lib.Shape) -> u32 uses [] panics never pub
-    match self {
-        lib.Shape.Dot => 1u32
-        lib.Shape.Edge => 5u32
-    }
-end lib.Shape.weight
-
-fn lib.make(a: u32) -> lib.Pt uses [] panics never pub
-    lib.Pt {
-        x: a
-        y: 2u32
-    }
-end lib.make
-
-fn lib.pick(p: lib.Pt, s: lib.Shape) -> lib.Shape uses [] panics never pub
-    if p.sum() > 4u32 {
-        return s
-    }
-    lib.Shape.Dot
-end lib.pick
-";
+const LIB_SRC: &str = "type lib.Pt pub\n    x: u32 pub\n    y: u32 pub\nend lib.Pt\n\nenum lib.Shape derive [Debug, Clone, Copy, PartialEq] pub\n    Dot\n    Edge\nend lib.Shape\n\nfn lib.Pt.sum(self: &lib.Pt) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()\nend lib.Pt.sum\n\nfn lib.Shape.weight(self: lib.Shape) -> u32 uses [] panics never pub\n    match self {\n        lib.Shape.Dot => 1u32\n        lib.Shape.Edge => 5u32\n    }\nend lib.Shape.weight\n\nfn lib.make(a: u32) -> lib.Pt uses [] panics never pub\n    lib.Pt {\n        x: a\n        y: 2u32\n    }\nend lib.make\n\nfn lib.pick(p: lib.Pt, s: lib.Shape) -> lib.Shape uses [] panics never pub\n    if p.sum() > 4u32 {\n        return s\n    }\n    lib.Shape.Dot\nend lib.pick\n";
 
 const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let p = lib.make(3u32)

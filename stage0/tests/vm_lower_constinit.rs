@@ -247,19 +247,19 @@ fn t.Up.next(self: &mut t.Up) -> Option<u64> uses [] panics never impls core.ite
     if self.cur >= 1u64 {
         return None
     }
-    self.cur = self.cur.wrapping_add(1u64)
+    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
     Some(t.HITS.fetch_add(1u64, core.sync.Ordering.SeqCst))
 end t.Up.next
 
 fn t.f() -> u64 const uses [] panics never
-    let mut s = 0u64
+    let mut s = core.num.Wrapping.new(0u64)
     let it = t.Up {
         cur: 0u64
     }
     for x in it {
-        s = s.wrapping_add(x)
+        s = s + core.num.Wrapping.new(x)
     }
-    s
+    s.get()
 end t.f
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
@@ -367,7 +367,8 @@ type t.A
 end t.A
 
 fn t.A.len(self: &t.A) -> u64 uses [] panics never
-    t.C.load(core.sync.Ordering.SeqCst).wrapping_add(self.x)
+    let v10 = core.num.Wrapping.new(t.C.load(core.sync.Ordering.SeqCst))
+    (v10 + core.num.Wrapping.new(self.x)).get()
 end t.A.len
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may

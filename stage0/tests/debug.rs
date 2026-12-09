@@ -16,61 +16,9 @@ use serde_json::{json, Value};
 const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
 const WAIT: Duration = Duration::from_secs(30);
 
-const SRC: &str = "\
-type t.P derive [Debug, Clone] pub
-    x: i32
-    y: i32
-end t.P
+const SRC: &str = "type t.P derive [Debug, Clone] pub\n    x: i32\n    y: i32\nend t.P\n\nfn t.add(a: i32, b: i32) -> i32 uses [] panics never pub\n    let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    core.mem.drop(s)\n    s\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let p = t.P {\n        x: 3i32\n        y: 4i32\n    }\n    let w = t.work(p)\n    std.io.print_line(\"hello\")?\n    let mut i = core.num.Wrapping.new(0i32)\n    while i.get() < 3i32 {\n        i = i + core.num.Wrapping.new(1i32)\n    }\n    core.check.eq(w, 14i32)\n    Ok(())\nend t.main\n\nfn t.noisy() -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    std.io.print_line(\"noisy\")\nend t.noisy\n\nfn t.work(p: t.P) -> i32 uses [] panics never pub\n    let sum = t.add(p.x, p.y)\n    let twice = (core.num.Wrapping.new(sum) * core.num.Wrapping.new(2i32)).get()\n    core.mem.drop(twice)\n    twice\nend t.work\n\ntest t.add.test_basic\n    core.check.eq(t.add(1i32, 2i32), 3i32)\nend t.add.test_basic\n";
 
-fn t.add(a: i32, b: i32) -> i32 uses [] panics never pub
-    let s = a.wrapping_add(b)
-    core.mem.drop(s)
-    s
-end t.add
-
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let p = t.P {
-        x: 3i32
-        y: 4i32
-    }
-    let w = t.work(p)
-    std.io.print_line(\"hello\")?
-    let mut i = 0i32
-    while i < 3i32 {
-        i = i.wrapping_add(1i32)
-    }
-    core.check.eq(w, 14i32)
-    Ok(())
-end t.main
-
-fn t.noisy() -> Result<(), std.io.Error> uses [io.console.out] panics never pub
-    std.io.print_line(\"noisy\")
-end t.noisy
-
-fn t.work(p: t.P) -> i32 uses [] panics never pub
-    let sum = t.add(p.x, p.y)
-    let twice = sum.wrapping_mul(2i32)
-    core.mem.drop(twice)
-    twice
-end t.work
-
-test t.add.test_basic
-    core.check.eq(t.add(1i32, 2i32), 3i32)
-end t.add.test_basic
-";
-
-const SRC_PANIC: &str = "\
-fn t.boom(n: i32) -> i32 uses [] panics may pub
-    let m = n.wrapping_add(1i32)
-    core.panic.panic(\"boom\")
-    m
-end t.boom
-
-fn t.main() -> () uses [] panics may
-    let k = t.boom(41i32)
-    core.check.eq(k, 0i32)
-end t.main
-";
+const SRC_PANIC: &str = "fn t.boom(n: i32) -> i32 uses [] panics may pub\n    let m = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1i32)).get()\n    core.panic.panic(\"boom\")\n    m\nend t.boom\n\nfn t.main() -> () uses [] panics may\n    let k = t.boom(41i32)\n    core.check.eq(k, 0i32)\nend t.main\n";
 
 fn line_of(src: &str, needle: &str) -> usize {
     src.lines().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("no line with {}", needle)) + 1

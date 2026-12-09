@@ -4,63 +4,40 @@
 mod common;
 use common::*;
 
-const SRC: &str = r#"fn t.same(b: &alloc.collections.BtreeMap<u64, u64, std.alloc.System>, r: &alloc.vec.Vec<u64, std.alloc.System>) -> bool uses [] panics never
-    if b.len() != r.len() {
-        return false
-    }
-    let mut i = 0usize
-    for (k, v) in b.iter() {
-        match r.get(i) {
-            Some(x) => {
-                if *x != *k || *v != x.wrapping_mul(3u64) {
-                    return false
-                }
-            }
-            None => return false
-        }
-        i = i.wrapping_add(1usize)
-    }
-    i == r.len()
-end t.same
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut b = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
-    let mut r: alloc.vec.Vec<u64, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut s = 88172645463325252u64
-    let mut bad = 0u32
-    let mut n = 0u32
-    while n < 6000u32 {
-        s = s ^ s.wrapping_shl(13u32)
-        s = s ^ s.wrapping_shr(7u32)
-        s = s ^ s.wrapping_shl(17u32)
+const SRC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut b = std.collections.BtreeMap.new()
+    let mut r: std.vec.Vec<u64> = std.vec.Vec.new()
+    let mut s = 88_172_645_463_325_252u64
+    let mut bad = core.num.Wrapping.new(0u32)
+    let mut n = core.num.Wrapping.new(0u32)
+    while n.get() < 6000u32 {
+        s = s ^ (core.num.Wrapping.new(s) << 13u32).get()
+        s = s ^ (core.num.Wrapping.new(s) >> 7u32).get()
+        s = s ^ (core.num.Wrapping.new(s) << 17u32).get()
         let k = s % 300u64
-        let op = s.wrapping_shr(20u32) % 3u64
+        let op = (core.num.Wrapping.new(s) >> 20u32).get() % 3u64
         let mut pos = 0usize
         let mut eq = false
         while pos < r.len() {
             match r.get(pos) {
-                Some(x) => {
-                    if *x < k {
-                        pos = pos.wrapping_add(1usize)
-                    } else {
-                        if *x == k {
-                            eq = true
-                        }
-                        break
+                Some(x) => if *x < k {
+                    pos = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
+                } else {
+                    if *x == k {
+                        eq = true
                     }
+                    break
                 }
                 None => break
             }
         }
         if op < 2u64 {
-            match b.insert(k, k.wrapping_mul(3u64)) {
-                Ok(old) => {
-                    if (old is Some(_)) != eq {
-                        bad = bad.wrapping_add(1u32)
-                    }
+            match b.insert(k, (core.num.Wrapping.new(k) * core.num.Wrapping.new(3u64)).get()) {
+                Ok(old) => if (old is Some(_)) != eq {
+                    bad = bad + core.num.Wrapping.new(1u32)
                 }
                 Err(_) => {
-                    bad = bad.wrapping_add(1u32)
+                    bad = bad + core.num.Wrapping.new(1u32)
                 }
             }
             if !eq {
@@ -69,44 +46,63 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         } else {
             let got = b.remove(&k)
             if (got is Some(_)) != eq {
-                bad = bad.wrapping_add(1u32)
+                bad = bad + core.num.Wrapping.new(1u32)
             }
             if eq {
                 core.mem.drop(r.remove(pos))
             }
         }
-        if n % 25u32 == 0u32 && !t.same(&b, &r) {
-            bad = bad.wrapping_add(1u32)
+        if n.get() % 25u32 == 0u32 && !t.same(&b, &r) {
+            bad = bad + core.num.Wrapping.new(1u32)
         }
-        n = n.wrapping_add(1u32)
+        n = n + core.num.Wrapping.new(1u32)
     }
     if !t.same(&b, &r) {
-        bad = bad.wrapping_add(1u32)
+        bad = bad + core.num.Wrapping.new(1u32)
     }
-    let mut inside = 0usize
+    let mut inside = core.num.Wrapping.new(0usize)
     for (_k, _v) in b.range(&100u64, &200u64) {
-        inside = inside.wrapping_add(1usize)
+        inside = inside + core.num.Wrapping.new(1usize)
     }
-    let mut expect = 0usize
-    let mut j = 0usize
-    while j < r.len() {
-        match r.get(j) {
-            Some(x) => {
-                if *x >= 100u64 && *x < 200u64 {
-                    expect = expect.wrapping_add(1usize)
-                }
+    let mut expect = core.num.Wrapping.new(0usize)
+    let mut j = core.num.Wrapping.new(0usize)
+    while j.get() < r.len() {
+        match r.get(j.get()) {
+            Some(x) => if *x >= 100u64 && *x < 200u64 {
+                expect = expect + core.num.Wrapping.new(1usize)
             }
             None => {
             }
         }
-        j = j.wrapping_add(1usize)
+        j = j + core.num.Wrapping.new(1usize)
     }
-    core.check.eq(inside, expect)
-    core.check.eq(bad, 0u32)
+    core.check.eq(inside.get(), expect)
+    core.check.eq(bad.get(), 0u32)
     core.check.eq(b.len() > 50usize, true)
     core.mem.drop(std.io.print_line("ok"))
     Ok(())
 end t.main
+
+fn t.same(b: &std.collections.BtreeMap<u64, u64>, r: &std.vec.Vec<u64>) -> bool uses [] panics never
+    if b.len() != r.len() {
+        return false
+    }
+    let mut i = core.num.Wrapping.new(0usize)
+    for (k, v) in b.iter() {
+        match r.get(i.get()) {
+            Some(x) => {
+                let v9 = core.num.Wrapping.new(*x)
+                let w9 = (v9 * core.num.Wrapping.new(3u64)).get()
+                if *x != *k || *v != w9 {
+                    return false
+                }
+            }
+            None => return false
+        }
+        i = i + core.num.Wrapping.new(1usize)
+    }
+    i.get() == r.len()
+end t.same
 "#;
 
 #[test]

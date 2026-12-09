@@ -16,29 +16,7 @@ fn exe() -> &'static str {
 // 壁時計に依存しない: `spin` は KIR に下ろせて VM で実際に走り、60 回繰り返すので
 // リロード（ウォッチャは 200 ms 毎にpoll、書き換え後すぐに着く）が着くまで必ず走り続ける。
 // 書き換え後は新版（v2）が出るまで終了しない（本テストでは最初の v1 を待ってから書き換える）。
-const HR: &str = "fn hr.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
-    for _ in core.iter.range(0u64, 60u64) {
-        let r = hr.msg()
-        core.mem.drop(r)
-        let s = hr.spin(7_000_000u64)
-        core.mem.drop(s)
-    }
-    Ok(())
-end hr.main
-
-fn hr.msg() -> Result<(), std.io.Error> uses [io.console.out] panics never
-    core.mem.drop(std.io.print_line(\"v1\"))
-    Ok(())
-end hr.msg
-
-fn hr.spin(n: u64) -> u64 uses [] panics never
-    let mut a = 0u64
-    for k in core.iter.range(0u64, n) {
-        a = a.wrapping_add(k.wrapping_mul(3u64))
-    }
-    a.wrapping_add(2u64)
-end hr.spin
-";
+const HR: &str = "fn hr.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    for _ in core.iter.range(0u64, 60u64) {\n        let r = hr.msg()\n        core.mem.drop(r)\n        let s = hr.spin(7_000_000u64)\n        core.mem.drop(s)\n    }\n    Ok(())\nend hr.main\n\nfn hr.msg() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"v1\"))\n    Ok(())\nend hr.msg\n\nfn hr.spin(n: u64) -> u64 uses [] panics never\n    let mut a = core.num.Wrapping.new(0u64)\n    for k in core.iter.range(0u64, n) {\n        let v19 = core.num.Wrapping.new(k)\n        let w19 = (v19 * core.num.Wrapping.new(3u64)).get()\n        a = a + core.num.Wrapping.new(w19)\n    }\n    (a + core.num.Wrapping.new(2u64)).get()\nend hr.spin\n";
 
 static N: AtomicUsize = AtomicUsize::new(0);
 

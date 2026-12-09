@@ -732,7 +732,7 @@ fn canon_no_op_ref_deref_pairs_are_removed() {
 #[test]
 fn canon_integer_literals_are_decimal() {
     let src = format!(
-        "fn t.f() -> u32 uses [] panics never\n    let v = 0x10u32\n    let w = 0b1111_0000u32\n    let big = 0xFFFF_FFFF_FFFF_FFFF_FFFFu128\n    core.mem.drop(big)\n    v.wrapping_add(w)\nend t.f\n{}",
+        "fn t.f() -> u32 uses [] panics never\n    let v = 0x10u32\n    let w = 0b1111_0000u32\n    let big = 0xFFFF_FFFF_FFFF_FFFF_FFFFu128\n    core.mem.drop(big)\n    (core.num.Wrapping.new(v) + core.num.Wrapping.new(w)).get()\nend t.f\n{}",
         canon_main("t.f()")
     );
     canon_round("canon_radix", &src, &["let v = 16u32\n", "let w = 240u32\n", "1_208_925_819_614_629_174_706_175u128"], &["0x", "0b"]);
@@ -778,7 +778,7 @@ fn canon_return_else_with_let_is_left_alone() {
 #[test]
 fn canon_let_then_tail_use_becomes_the_expression() {
     let src = format!(
-        "fn t.f(x: u32) -> u32 uses [] panics never\n    let y = x.wrapping_add(1u32)\n    y\nend t.f\n{}",
+        "fn t.f(x: u32) -> u32 uses [] panics never\n    let y = (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()\n    y\nend t.f\n{}",
         canon_main("t.f(1u32)")
     );
     canon_round("canon_let_tail", &src, &["    x.wrapping_add(1u32)\nend t.f"], &["let y"]);
@@ -910,7 +910,7 @@ fn oneway_push_display_literal_becomes_push_str() {
 
 #[test]
 fn oneway_noop_wrapping_add_zero_is_removed() {
-    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    x.wrapping_add(0u32)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(0u32)).get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_noop_add", src, "E2062", "    x\nend t.a");
 }
 
@@ -922,7 +922,7 @@ fn oneway_then_some_becomes_if() {
 
 #[test]
 fn oneway_unwrap_or_becomes_match() {
-    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>, xs: &[u32]) -> u32 uses [] panics never\n    let a = o.unwrap_or(1u32)\n    let b = r.unwrap_or(2u32)\n    let c = *xs.get(0usize).unwrap_or(&3u32)\n    a.wrapping_add(b).wrapping_add(c)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>, xs: &[u32]) -> u32 uses [] panics never\n    let a = o.unwrap_or(1u32)\n    let b = r.unwrap_or(2u32)\n    let c = *xs.get(0usize).unwrap_or(&3u32)\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b) + core.num.Wrapping.new(c)).get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_unwrap_or", src, "E2076", "Err(_) => 2u32");
     let t = Tmp::new_raw("oneway_unwrap_or_deref", src);
     run_with_env(&["fix"], &t.0, &[("KSN_ALLOW_B4", "0")]);
@@ -932,7 +932,7 @@ fn oneway_unwrap_or_becomes_match() {
 
 #[test]
 fn oneway_ok_or_and_map_err_with_question_become_return_err() {
-    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>) -> Result<u32, u16> uses [] panics never\n    let a = o.ok_or(7u16)?\n    let b = r.map_err(t.conv)?\n    Ok(a.wrapping_add(b))\nend t.a\n\nfn t.conv(e: u8) -> u16 uses [] panics never\n    u16.from_u8(e)\nend t.conv\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>) -> Result<u32, u16> uses [] panics never\n    let a = o.ok_or(7u16)?\n    let b = r.map_err(t.conv)?\n    Ok((core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get())\nend t.a\n\nfn t.conv(e: u8) -> u16 uses [] panics never\n    u16.from_u8(e)\nend t.conv\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_ok_or_map_err", src, "E2076", "None => return Err(7u16)");
     let t = Tmp::new_raw("oneway_ok_or_map_err_b", src);
     run_with_env(&["fix"], &t.0, &[("KSN_ALLOW_B4", "0")]);
@@ -1072,19 +1072,19 @@ fn oneway_some_literal_comparison_becomes_is() {
 
 #[test]
 fn oneway_counting_while_becomes_for() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    let mut acc = 0u32\n    while i < y {\n        acc = acc.wrapping_add(i)\n        i = i.wrapping_add(1u32)\n    }\n    acc\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let mut i = core.num.Wrapping.new(0u32)\n    let mut acc = core.num.Wrapping.new(0u32)\n    while i.get() < y {\n        acc = acc + i\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    acc.get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_counting_while_becomes_for", src, "E2070", "for i in core.iter.range(0u32, y) {");
 }
 
 #[test]
 fn oneway_identity_bit_and_neg_forms_are_removed() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let a = x.wrapping_neg().wrapping_neg()\n    let b = a | 0u32\n    let c2 = b.wrapping_add(3u32).wrapping_sub(3u32)\n    core.mem.drop(0u8)\n    c2.max(c2)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let a = (--core.num.Wrapping.new(x)).get()\n    let b = a | 0u32\n    let v4 = core.num.Wrapping.new(b)\n    let c2 = (v4 + core.num.Wrapping.new(3u32) - core.num.Wrapping.new(3u32)).get()\n    core.mem.drop(0u8)\n    c2.max(c2)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_identity_bit_and_neg_forms_are_removed", src, "E2062", "let b = a\n");
 }
 
 #[test]
 fn oneway_identity_self_comparison_and_sub_are_constants() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    core.mem.drop(x == x)\n    core.mem.drop(x.wrapping_sub(x))\n    x\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    core.mem.drop(x == x)\n    core.mem.drop((core.num.Wrapping.new(x) - core.num.Wrapping.new(x)).get())\n    x\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_identity_self_comparison_and_sub_are_constants", src, "E2062", "core.mem.drop(true)");
 }
 
@@ -1097,7 +1097,7 @@ fn oneway_counting_while_that_uses_the_counter_afterwards_is_kept() {
 
 #[test]
 fn oneway_unmutated_let_mut_becomes_let() {
-    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = x\n    w = w.wrapping_add(1u32)\n    z.wrapping_add(w)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let mut z = x\n    let mut w = core.num.Wrapping.new(x)\n    w = w + core.num.Wrapping.new(1u32)\n    (core.num.Wrapping.new(z) + core.num.Wrapping.new(w.get())).get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_let_mut", src, "E2072", "let z = x\n    let mut w = x");
 }
 
@@ -1115,7 +1115,7 @@ fn oneway_closure_over_generic_fn_becomes_the_function_value() {
 
 #[test]
 fn oneway_trivial_closure_becomes_the_function_value() {
-    let src = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never\n    a.wrapping_add(b)\nend t.add\n\nfn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32, q: u32) -> u32 capture [] {\n        t.add(p, q)\n    }\n    f(x, x)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    let f = fn(p: u32, q: u32) -> u32 capture [] {\n        t.add(p, q)\n    }\n    f(x, x)\nend t.a\n\nfn t.add(a: u32, b: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_closure", src, "E2073", "let f = t.add\n");
 }
 
@@ -1691,9 +1691,8 @@ fn b2_does_not_rewrite_inside_literals_or_names_used_in_a_guard() {
 // ---- 段 1b の B2-2: 書き換えると 100 文字を超える行は、縮められるなら書き換えて畳み、縮められないときだけ見送って W0020。
 
 /// 腕の 1 文のブロックを 1 行の腕にすると 104 文字になるが、引数 1 つ 1 行に畳める。
-const B2_FOLDABLE: &str = r#"
-fn t.add(a: u64, b: u64) -> u64 uses [] panics never
-    a.wrapping_add(b)
+const B2_FOLDABLE: &str = r#"fn t.add(a: u64, b: u64) -> u64 uses [] panics never
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.add
 
 fn t.add4(a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 uses [] panics never
@@ -1703,9 +1702,13 @@ end t.add4
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let aaaa = 1u64
     let total = match aaaa {
-        0u64 => {
-            t.add4(t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, aaaa), t.add(aaaa, 1u64), 2u64)
-        }
+        0u64 => t.add4(
+            t.add(aaaa, aaaa),
+            t.add(aaaa, aaaa),
+            t.add(aaaa, aaaa),
+            t.add(aaaa, 1u64),
+            2u64,
+        )
         _ => 0u64
     }
     core.mem.drop(total)
@@ -2005,21 +2008,7 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
 #[test]
 fn fix_does_not_narrow_may_over_an_undetermined_call() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let src = "fn t.sum() -> u32 uses [] panics may
-    let mut s = 0u32
-    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {
-        i
-    }) {
-        s = s.wrapping_add(x)
-    }
-    s
-end t.sum
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    core.mem.drop(t.sum())
-    Ok(())
-end t.main
-";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n\nfn t.sum() -> u32 uses [] panics may\n    let mut s = core.num.Wrapping.new(0u32)\n    for x in core.iter.map(\n        core.iter.range(0u32, 2u32),\n        fn(i: u32) -> u32 capture [] {\n            i\n        },\n    ) {\n        s = s + core.num.Wrapping.new(x)\n    }\n    s.get()\nend t.sum\n";
     let t = Tmp::new_raw("fix_may_undetermined", src);
     run(&["fmt"], &t.0);
     let c = run(&["check", "--json"], &t.0);

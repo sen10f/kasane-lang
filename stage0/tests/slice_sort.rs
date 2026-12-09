@@ -81,65 +81,49 @@ type t.P derive [Debug, Clone, Copy] pub
     idx: u32
 end t.P
 
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    let sizes = [0usize, 1usize, 2usize, 3usize, 11usize, 12usize, 13usize, 25usize]
-    let big = [100usize, 257usize, 1000usize]
-    t.sizes(&sizes)?
-    t.sizes(&big)?
-    Ok(())
-end t.main
-
-fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    let mut si = 0usize
-    while si < sizes.len() {
-        let n = match sizes.get(si) {
-            Some(x) => *x
-            None => 0usize
-        }
-        let mut shape = 0u32
-        while shape < 4u32 {
-            t.case(n, shape)?
-            shape = shape.wrapping_add(1u32)
-        }
-        si = si.wrapping_add(1usize)
-    }
-    Ok(())
-end t.sizes
-
 fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut w = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut u = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut state = 12345u64.wrapping_add(u64.from_usize(n))
+    let mut v = std.vec.Vec.new()
+    let mut w = std.vec.Vec.new()
+    let mut u = std.vec.Vec.new()
+    let v40 = core.num.Wrapping.new(12_345u64)
+    let mut state = (v40 + core.num.Wrapping.new(u64.from_usize(n))).get()
     let mut i = 0usize
     while i < n {
-        let mixed = state.wrapping_mul(6364136223846793005u64)
-        state = mixed.wrapping_add(1442695040888963407u64)
-        let r = u32.try_from_u64(state.wrapping_shr(33u32) % 50u64).unwrap_or(0u32)
+        let v44 = core.num.Wrapping.new(state)
+        let mixed = (v44 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
+        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let v46 = core.num.Wrapping.new(state)
+        let w46 = (v46 >> 33u32).get()
+        let r = u32.try_from_u64(w46 % 50u64).unwrap_or(0u32)
         let k = if shape == 0u32 {
             r
         } else if shape == 1u32 {
             u32.try_from_usize(i).unwrap_or(0u32)
         } else if shape == 2u32 {
-            u32.try_from_usize(n.wrapping_sub(i)).unwrap_or(0u32)
+            let v51 = core.num.Wrapping.new(n)
+            let w51 = (v51 - core.num.Wrapping.new(i)).get()
+            u32.try_from_usize(w51).unwrap_or(0u32)
         } else {
             7u32
         }
         let idx = u32.try_from_usize(i).unwrap_or(0u32)
-        match v.push(t.P { key: k, idx: idx }) {
+        match v.push(t.P {
+            key: k
+            idx: idx
+        }) {
             Ok(_d) => {
             }
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
         match w.push(k) {
             Ok(_d) => {
             }
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
         match u.push(k) {
             Ok(_d) => {
             }
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
         i = i + 1usize
     }
@@ -161,14 +145,14 @@ fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.o
             Some(p) => {
                 core.check.eq(b, c)
                 match b {
-                    Some(bk) => {
-                        core.check.eq(p.key, *bk)
-                    }
+                    Some(bk) => core.check.eq(p.key, *bk)
                     None => core.panic.panic("b")
                 }
-                digest = digest.wrapping_mul(31u64).wrapping_add(u64.from_u32(p.key))
+                let v96 = core.num.Wrapping.new(digest)
+                let v96a = v96 * core.num.Wrapping.new(31u64)
+                digest = (v96a + core.num.Wrapping.new(u64.from_u32(p.key))).get()
                 if j > 0usize {
-                    match vs.get(j.wrapping_sub(1usize)) {
+                    match vs.get((core.num.Wrapping.new(j) - core.num.Wrapping.new(1usize)).get()) {
                         Some(q) => {
                             core.check.eq(q.key <= p.key, true)
                             if q.key == p.key {
@@ -179,18 +163,16 @@ fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.o
                     }
                 }
                 match ws.binary_search(&p.key) {
-                    Ok(f) => {
-                        core.check.eq(ws.get(f), Some(&p.key))
-                    }
-                    Err(_f) => core.panic.panic("missing")
+                    Ok(f) => core.check.eq(ws.get(f), Some(&p.key))
+                    Err(_) => core.panic.panic("missing")
                 }
             }
             None => core.panic.panic("short")
         }
-        j = j.wrapping_add(1usize)
+        j = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
     }
-    core.check.eq(ws.binary_search(&100000u32), Err(n))
-    let mut out = alloc.string.String.new(std.alloc.SYSTEM)
+    core.check.eq(ws.binary_search(&100_000u32), Err(n))
+    let mut out = std.string.String.new()
     out.push_u64(u64.from_usize(n))?
     out.push_str(" ")?
     out.push_u64(u64.from_u32(shape))?
@@ -199,6 +181,31 @@ fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.o
     std.io.print_line(out.as_str())?
     Ok(())
 end t.case
+
+fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
+    let sizes = [0usize, 1usize, 2usize, 3usize, 11usize, 12usize, 13usize, 25usize]
+    let big = [100usize, 257usize, 1000usize]
+    t.sizes(&sizes)?
+    t.sizes(&big)?
+    Ok(())
+end t.main
+
+fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
+    let mut si = core.num.Wrapping.new(0usize)
+    while si.get() < sizes.len() {
+        let n = match sizes.get(si.get()) {
+            Some(x) => *x
+            None => 0usize
+        }
+        let mut shape = core.num.Wrapping.new(0u32)
+        while shape.get() < 4u32 {
+            t.case(n, shape.get())?
+            shape = shape + core.num.Wrapping.new(1u32)
+        }
+        si = si + core.num.Wrapping.new(1usize)
+    }
+    Ok(())
+end t.sizes
 "#;
 
 const VEC: &str = r#"fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc] panics may
@@ -349,26 +356,16 @@ fn t.insertion_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses,
                             match s.swap(j, j - 1usize) {
                                 Ok(_done) => {
                                 }
-                                Err(_err) => {
-                                    break
-                                }
+                                Err(_) => break
                             }
                             j = j - 1usize
                         }
-                        core.cmp.Ordering.Less => {
-                            break
-                        }
-                        core.cmp.Ordering.Equal => {
-                            break
-                        }
+                        core.cmp.Ordering.Less => break
+                        core.cmp.Ordering.Equal => break
                     }
-                    None => {
-                        break
-                    }
+                    None => break
                 }
-                None => {
-                    break
-                }
+                None => break
             }
         }
     }
@@ -380,139 +377,47 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     Ok(())
 end t.main
 
-fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    for si in core.iter.range(0usize, sizes.len()) {
-        let n = match sizes.get(si) {
-            Some(x) => *x
-            None => 0usize
-        }
-        t.shapes(n)?
-    }
-    Ok(())
-end t.sizes
-
-fn t.shapes(n: usize) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    for shape in core.iter.range(0u32, 4u32) {
-        t.u32_case(n, shape)?
-        t.rec_case(n, shape)?
-    }
-    Ok(())
-end t.shapes
-
-fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut r = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut state = 12345u64.wrapping_add(u64.from_usize(n))
-    for i in core.iter.range(0usize, n) {
-        let mixed = state.wrapping_mul(6364136223846793005u64)
-        state = mixed.wrapping_add(1442695040888963407u64)
-        let x = u32.try_from_u64(state.wrapping_shr(33u32) % 50u64).unwrap_or(0u32)
-        let key = if shape == 0u32 {
-            x
-        } else if shape == 1u32 {
-            u32.try_from_usize(i).unwrap_or(0u32)
-        } else if shape == 2u32 {
-            u32.try_from_usize(n.wrapping_sub(i.wrapping_add(1usize))).unwrap_or(0u32)
-        } else {
-            7u32
-        }
-        match v.push(key) {
-            Ok(_done) => {
-            }
-            Err(_err) => core.panic.panic("oom")
-        }
-        match r.push(key) {
-            Ok(_done) => {
-            }
-            Err(_err) => core.panic.panic("oom")
-        }
-    }
-    let cmp_u32 = fn(a: &u32, b: &u32) -> core.cmp.Ordering capture [] {
-        a.cmp(b)
-    }
-    t.insertion_by(r.as_mut_slice(), &cmp_u32)
-    v.as_mut_slice().sort()
-    let vs = v.as_slice()
-    let rs = r.as_slice()
-    let mut ok = true
-    for j in core.iter.range(0usize, n) {
-        match rs.get(j) {
-            Some(rk) => match vs.get(j) {
-                Some(vk) => {
-                    if *rk != *vk {
-                        ok = false
-                    }
-                }
-                None => {
-                    ok = false
-                }
-            }
-            None => {
-                ok = false
-            }
-        }
-    }
-    let mut d = 0u64
-    for j in core.iter.range(0usize, n) {
-        match vs.get(j) {
-            Some(vk) => {
-                d = d.wrapping_mul(31u64).wrapping_add(u64.from_u32(*vk))
-            }
-            None => core.panic.panic("short")
-        }
-    }
-    let mut out = alloc.string.String.new(std.alloc.SYSTEM)
-    out.push_str("u32 ")?
-    out.push_str(if shape == 0u32 {
-        "random"
-    } else if shape == 1u32 {
-        "sorted"
-    } else if shape == 2u32 {
-        "reversed"
-    } else {
-        "dups"
-    })?
-    out.push_str(" ")?
-    out.push_u64(u64.from_usize(n))?
-    out.push_str(" ")?
-    out.push_u64(d)?
-    out.push_str(" ")?
-    out.push_str(if ok {
-        "ok"
-    } else {
-        "FAIL"
-    })?
-    std.io.print_line(out.as_str())?
-    Ok(())
-end t.u32_case
-
 fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut r = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut state = 12345u64.wrapping_add(u64.from_usize(n))
+    let mut v = std.vec.Vec.new()
+    let mut r = std.vec.Vec.new()
+    let v162 = core.num.Wrapping.new(12_345u64)
+    let mut state = (v162 + core.num.Wrapping.new(u64.from_usize(n))).get()
     for i in core.iter.range(0usize, n) {
-        let mixed = state.wrapping_mul(6364136223846793005u64)
-        state = mixed.wrapping_add(1442695040888963407u64)
-        let x = u32.try_from_u64(state.wrapping_shr(33u32) % 50u64).unwrap_or(0u32)
+        let v168 = core.num.Wrapping.new(state)
+        let mixed = (v168 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
+        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let v170 = core.num.Wrapping.new(state)
+        let w170 = (v170 >> 33u32).get()
+        let x = u32.try_from_u64(w170 % 50u64).unwrap_or(0u32)
         let key = if shape == 0u32 {
             x
         } else if shape == 1u32 {
             u32.try_from_usize(i).unwrap_or(0u32)
         } else if shape == 2u32 {
-            u32.try_from_usize(n.wrapping_sub(i.wrapping_add(1usize))).unwrap_or(0u32)
+            let v172 = core.num.Wrapping.new(i)
+            let w172 = (v172 + core.num.Wrapping.new(1usize)).get()
+            let v178 = core.num.Wrapping.new(n)
+            let w178 = (v178 - core.num.Wrapping.new(w172)).get()
+            u32.try_from_usize(w178).unwrap_or(0u32)
         } else {
             7u32
         }
         let idx = u32.try_from_usize(i).unwrap_or(0u32)
-        match v.push(t.Rec { key: key, idx: idx }) {
+        match v.push(t.Rec {
+            key: key
+            idx: idx
+        }) {
             Ok(_done) => {
             }
-            Err(_err) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
-        match r.push(t.Rec { key: key, idx: idx }) {
+        match r.push(t.Rec {
+            key: key
+            idx: idx
+        }) {
             Ok(_done) => {
             }
-            Err(_err) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
     }
     let cmp_rec = fn(a: &t.Rec, b: &t.Rec) -> core.cmp.Ordering capture [] {
@@ -528,10 +433,8 @@ fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     for j in core.iter.range(0usize, n) {
         match rs.get(j) {
             Some(rp) => match vs.get(j) {
-                Some(vp) => {
-                    if rp.key != vp.key || rp.idx != vp.idx {
-                        ok = false
-                    }
+                Some(vp) => if rp.key != vp.key || rp.idx != vp.idx {
+                    ok = false
                 }
                 None => {
                     ok = false
@@ -542,16 +445,16 @@ fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
             }
         }
     }
-    let mut d = 0u64
+    let mut d = core.num.Wrapping.new(0u64)
     for j in core.iter.range(0usize, n) {
         match vs.get(j) {
             Some(vp) => {
-                d = d.wrapping_mul(31u64).wrapping_add(u64.from_u32(vp.key))
+                d = d * core.num.Wrapping.new(31u64) + core.num.Wrapping.new(u64.from_u32(vp.key))
             }
             None => core.panic.panic("short")
         }
     }
-    let mut out = alloc.string.String.new(std.alloc.SYSTEM)
+    let mut out = std.string.String.new()
     out.push_str("rec ")?
     out.push_str(if shape == 0u32 {
         "random"
@@ -565,7 +468,7 @@ fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     out.push_str(" ")?
     out.push_u64(u64.from_usize(n))?
     out.push_str(" ")?
-    out.push_u64(d)?
+    out.push_u64(d.get())?
     out.push_str(" ")?
     out.push_str(if ok {
         "ok"
@@ -575,6 +478,118 @@ fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     std.io.print_line(out.as_str())?
     Ok(())
 end t.rec_case
+
+fn t.shapes(n: usize) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
+    for shape in core.iter.range(0u32, 4u32) {
+        t.u32_case(n, shape)?
+        t.rec_case(n, shape)?
+    }
+    Ok(())
+end t.shapes
+
+fn t.sizes(sizes: &[usize]) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
+    for si in core.iter.range(0usize, sizes.len()) {
+        let n = match sizes.get(si) {
+            Some(x) => *x
+            None => 0usize
+        }
+        t.shapes(n)?
+    }
+    Ok(())
+end t.sizes
+
+fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.out] panics may
+    let mut v = std.vec.Vec.new()
+    let mut r = std.vec.Vec.new()
+    let v75 = core.num.Wrapping.new(12_345u64)
+    let mut state = (v75 + core.num.Wrapping.new(u64.from_usize(n))).get()
+    for i in core.iter.range(0usize, n) {
+        let v78 = core.num.Wrapping.new(state)
+        let mixed = (v78 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
+        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let v80 = core.num.Wrapping.new(state)
+        let w80 = (v80 >> 33u32).get()
+        let x = u32.try_from_u64(w80 % 50u64).unwrap_or(0u32)
+        let key = if shape == 0u32 {
+            x
+        } else if shape == 1u32 {
+            u32.try_from_usize(i).unwrap_or(0u32)
+        } else if shape == 2u32 {
+            let v85 = core.num.Wrapping.new(i)
+            let w85 = (v85 + core.num.Wrapping.new(1usize)).get()
+            let v88 = core.num.Wrapping.new(n)
+            let w88 = (v88 - core.num.Wrapping.new(w85)).get()
+            u32.try_from_usize(w88).unwrap_or(0u32)
+        } else {
+            7u32
+        }
+        match v.push(key) {
+            Ok(_done) => {
+            }
+            Err(_) => core.panic.panic("oom")
+        }
+        match r.push(key) {
+            Ok(_done) => {
+            }
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    let cmp_u32 = fn(a: &u32, b: &u32) -> core.cmp.Ordering capture [] {
+        a.cmp(b)
+    }
+    t.insertion_by(r.as_mut_slice(), &cmp_u32)
+    v.as_mut_slice().sort()
+    let vs = v.as_slice()
+    let rs = r.as_slice()
+    let mut ok = true
+    for j in core.iter.range(0usize, n) {
+        match rs.get(j) {
+            Some(rk) => match vs.get(j) {
+                Some(vk) => if *rk != *vk {
+                    ok = false
+                }
+                None => {
+                    ok = false
+                }
+            }
+            None => {
+                ok = false
+            }
+        }
+    }
+    let mut d = core.num.Wrapping.new(0u64)
+    for j in core.iter.range(0usize, n) {
+        match vs.get(j) {
+            Some(vk) => {
+                d = d * core.num.Wrapping.new(31u64) + core.num.Wrapping.new(u64.from_u32(*vk))
+            }
+            None => core.panic.panic("short")
+        }
+    }
+    let mut out = std.string.String.new()
+    out.push_str("u32 ")?
+    out.push_str(if shape == 0u32 {
+        "random"
+    } else if shape == 1u32 {
+        "sorted"
+    } else if shape == 2u32 {
+        "reversed"
+    } else {
+        "dups"
+    })?
+    out.push_str(" ")?
+    out.push_u64(u64.from_usize(n))?
+    out.push_str(" ")?
+    out.push_u64(d.get())?
+    out.push_str(" ")?
+    out.push_str(if ok {
+        "ok"
+    } else {
+        "FAIL"
+    })?
+    std.io.print_line(out.as_str())?
+    Ok(())
+end t.u32_case
 "#;
 
 /// `sort` / `sort_by` / `sort_unstable` の 3 つの整列の結果が一致する従来の家族テスト。

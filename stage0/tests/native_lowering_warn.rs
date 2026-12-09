@@ -22,15 +22,7 @@ end t.nap
 ";
 
 /// 下ろせる形だけの入力 (整数の演算と戻り値)。警告は出ない。
-const LOWERABLE: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _ = t.add(1i32, 2i32)
-    Ok(())
-end t.main
-";
+const LOWERABLE: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _ = t.add(1i32, 2i32)\n    Ok(())\nend t.main\n";
 
 #[test]
 fn unlowerable_use_is_warned_in_check_as_non_fatal() {

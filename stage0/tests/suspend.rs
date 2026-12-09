@@ -129,25 +129,7 @@ end t.main
 #[test]
 fn block_on_drains_unjoined_tasks() {
     let src = with_say(
-        "fn t.tick(n: u32) -> () uses [io.console.out, suspend] panics never
-    let mut i = 0u32
-    while i < n {
-        std.task.yield_now()
-        i = i.wrapping_add(1u32)
-    }
-    t.say(\"unjoined task finished\")
-end t.tick
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    std.task.block_on(fn() -> () capture [] {
-        let a = std.task.spawn_local(fn() -> () capture [] {
-            t.tick(2u32)
-        })
-        t.say(\"root body done\")
-    })
-    t.say(\"after block_on\")
-end t.main
-",
+        "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    std.task.block_on(fn() -> () capture [] {\n        let a = std.task.spawn_local(fn() -> () capture [] {\n            t.tick(2u32)\n        })\n        t.say(\"root body done\")\n    })\n    t.say(\"after block_on\")\nend t.main\n\nfn t.tick(n: u32) -> () uses [io.console.out, suspend] panics never\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < n {\n        std.task.yield_now()\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    t.say(\"unjoined task finished\")\nend t.tick\n",
     );
     let (out, rc, err) = run_src("suspend_drain", &src);
     assert_eq!(rc, Some(0), "stderr: {}", err);
@@ -158,43 +140,7 @@ end t.main
 #[test]
 fn many_tasks_and_deep_suspending_recursion() {
     let src = with_say(
-        "fn t.many(tag: u32) -> u32 uses [suspend] panics never
-    std.task.yield_now()
-    tag
-end t.many
-
-fn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096
-    if n == 0u32 {
-        return 0u32
-    }
-    std.task.yield_now()
-    1u32.wrapping_add(t.rec(n.wrapping_sub(1u32)))
-end t.rec
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    std.task.block_on(fn() -> () capture [] {
-        let mut hs = 0u32
-        let mut j = 0u32
-        while j < 60u32 {
-            let h = std.task.spawn_local(fn() -> u32 capture [move j] {
-                t.many(j)
-            })
-            let v = h.join_task()
-            hs = hs.wrapping_add(v)
-            j = j.wrapping_add(1u32)
-        }
-        if hs == 1770u32 {
-            t.say(\"many ok\")
-        }
-    })
-    let r = std.task.block_on(fn() -> u32 capture [] {
-        t.rec(500u32)
-    })
-    if r == 500u32 {
-        t.say(\"rec ok\")
-    }
-end t.main
-",
+        "fn t.many(tag: u32) -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    tag\nend t.many\n\nfn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096\n    if n == 0u32 {\n        return 0u32\n    }\n    std.task.yield_now()\n    (core.num.Wrapping.new(1u32) + core.num.Wrapping.new(t.rec(n.wrapping_sub(1u32)))).get()\nend t.rec\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    std.task.block_on(fn() -> () capture [] {\n        let mut hs = core.num.Wrapping.new(0u32)\n        let mut j = core.num.Wrapping.new(0u32)\n        while j.get() < 60u32 {\n            let h = std.task.spawn_local(fn() -> u32 capture [move j.get()] {\n                t.many(j.get())\n            })\n            let v = h.join_task()\n            hs = hs + core.num.Wrapping.new(v)\n            j = j + core.num.Wrapping.new(1u32)\n        }\n        if hs.get() == 1770u32 {\n            t.say(\"many ok\")\n        }\n    })\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        t.rec(500u32)\n    })\n    if r == 500u32 {\n        t.say(\"rec ok\")\n    }\nend t.main\n",
     );
     let (out, rc, err) = run_src("suspend_many", &src);
     assert_eq!(rc, Some(0), "stderr: {}", err);
@@ -436,13 +382,13 @@ end t.main
 #[test]
 fn dyn_method_with_suspend_runs_under_block_on() {
     let src = with_say(
-        r#"trait t.Waiter[E: uses, P: panics]
-    fn wait_one(self: &Self) -> u32 uses [E] panics P
-end t.Waiter
-
-type t.Pause
+        r#"type t.Pause
     n: u32
 end t.Pause
+
+trait t.Waiter[E: uses, P: panics]
+    fn wait_one(self: &Self) -> u32 uses [E] panics P
+end t.Waiter
 
 impl t.Waiter<[suspend], may> for t.Pause
 fn t.Pause.wait_one(self: &t.Pause) -> u32 uses [suspend] panics may impls t.Waiter<[suspend], may>
@@ -453,11 +399,13 @@ end t.Pause.wait_one
 fn t.call(w: &dyn t.Waiter<[suspend], may>) -> u32 uses [suspend] panics may
     let a = w.wait_one()
     std.task.yield_now()
-    a.wrapping_add(1u32)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get()
 end t.call
 
 fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    let p = t.Pause { n: 4u32 }
+    let p = t.Pause {
+        n: 4u32
+    }
     let r = std.task.block_on(fn() -> u32 capture [move p] {
         t.call(&p)
     })
@@ -728,20 +676,18 @@ end t.main
 #[test]
 fn cancel_of_scalar_task_is_accepted_by_check() {
     let src = r#"fn t.add(x: u32, y: u32) -> u32 uses [] panics never
-    x.wrapping_add(y)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get()
 end t.add
 
 fn t.body() -> () uses [alloc, suspend] panics may
-    let a = std.task.spawn_local(
-        fn() -> u32 capture [] {
-            let mut i = 0u32
-            while i < 3u32 {
-                std.task.yield_now()
-                i = t.add(i, 1u32)
-            }
-            i
-        },
-    )
+    let a = std.task.spawn_local(fn() -> u32 capture [] {
+        let mut i = 0u32
+        while i < 3u32 {
+            std.task.yield_now()
+            i = t.add(i, 1u32)
+        }
+        i
+    })
     std.task.yield_now()
     a.cancel()
 end t.body

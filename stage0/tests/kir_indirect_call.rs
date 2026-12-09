@@ -13,12 +13,8 @@ const BASIC: &str = r#"type t.Op pub
 end t.Op
 
 fn t.add(x: i32) -> i32 uses [] panics never
-    x.wrapping_add(7i32)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(7i32)).get()
 end t.add
-
-fn t.dbl(x: i32) -> i32 uses [] panics never
-    x.wrapping_mul(2i32)
-end t.dbl
 
 fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never
     let f = o.f
@@ -32,8 +28,12 @@ fn t.calc() -> i32 uses [] panics never
     let b = t.Op {
         f: t.dbl
     }
-    t.apply(a, 3i32).wrapping_add(t.apply(b, 10i32))
+    (core.num.Wrapping.new(t.apply(a, 3i32)) + core.num.Wrapping.new(t.apply(b, 10i32))).get()
 end t.calc
+
+fn t.dbl(x: i32) -> i32 uses [] panics never
+    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2i32)).get()
+end t.dbl
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
     let r = t.calc()
@@ -182,26 +182,26 @@ const FN_IN_AGGREGATES: &str = r#"enum t.Op
 end t.Op
 
 fn t.add(x: i32) -> i32 uses [] panics never
-    x.wrapping_add(7i32)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(7i32)).get()
 end t.add
 
 fn t.main() -> () uses [] panics may
     let o = t.Op.Fun(t.add)
-    let mut r = 0i32
+    let mut r = core.num.Wrapping.new(0i32)
     match o {
         t.Op.Fun(f) => {
-            r = f(1i32)
+            r = core.num.Wrapping.new(f(1i32))
         }
         t.Op.Nop => {
-            r = 0i32
+            r = core.num.Wrapping.new(0i32)
         }
     }
     if let Some(g) = t.pick() {
-        r = r.wrapping_add(g(2i32))
+        r = r + core.num.Wrapping.new(g(2i32))
     }
     let (h, n) = t.pair()
-    r = r.wrapping_add(h(n))
-    core.check.eq(r, 29i32)
+    r = r + core.num.Wrapping.new(h(n))
+    core.check.eq(r.get(), 29i32)
 end t.main
 
 fn t.pair() -> (fn(i32) -> i32 uses [] panics never, i32) uses [] panics never
@@ -223,23 +223,22 @@ fn fn_values_inside_enums_options_and_tuples_run_on_every_engine() {
 
 /// 宣言の署名が狭い関数の項目を、広い関数値の型の位置に置く形 (EF8 で関数値の型が署名ごとの `fn#n` になってから、
 /// 下ろしの型の照合が署名の違いで落ちないこと)。注釈つきの `let mut` への付け替え・`Vec` の要素・列挙子の引数・`Some`。
-const WIDEN_PRELUDE: &str = r#"
-fn t.add(x: i64) -> i64 uses [] panics never
-    x.wrapping_add(7i64)
+const WIDEN_PRELUDE: &str = r#"fn t.add(x: i64) -> i64 uses [] panics never
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(7i64)).get()
 end t.add
 
 fn t.dbl(x: i64) -> i64 uses [] panics never
-    x.wrapping_mul(2i64)
+    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2i64)).get()
 end t.dbl
-
-fn t.quiet() -> u64 uses [] panics never
-    1u64
-end t.quiet
 
 fn t.loud() -> u64 uses [io.console.out] panics may
     std.io.print_line("loud").unwrap()
     2u64
 end t.loud
+
+fn t.quiet() -> u64 uses [] panics never
+    1u64
+end t.quiet
 
 fn t.show(n: i64) -> () uses [alloc, io.console.out] panics may
     let mut s = std.string.String.new()

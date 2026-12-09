@@ -7,14 +7,36 @@
 mod common;
 use common::*;
 
-const SCALARS: &str = r#"fn t.f64_sum() -> f64 uses [] panics never
-    let xs = [1.5f64, 2.25f64, -0.75f64]
-    let mut s = 0.0f64
+const SCALARS: &str = r#"fn t.bool_false_count() -> usize uses [] panics never
+    let bs = [true, false, true]
+    let mut n = core.num.Wrapping.new(0usize)
+    for b in bs {
+        if !b {
+            n = n + core.num.Wrapping.new(1usize)
+        }
+    }
+    n.get()
+end t.bool_false_count
+
+fn t.char_count() -> usize uses [] panics never
+    let cs = ['a', 'b', 'c']
+    let mut n = core.num.Wrapping.new(0usize)
+    for c in cs {
+        if c != 'b' {
+            n = n + core.num.Wrapping.new(1usize)
+        }
+    }
+    n.get()
+end t.char_count
+
+fn t.f32_sum() -> f32 uses [] panics never
+    let xs = [1.5f32, 2.25f32, -0.75f32]
+    let mut s = 0.0f32
     for x in xs {
         s = s + x
     }
     s
-end t.f64_sum
+end t.f32_sum
 
 fn t.f64_index() -> f64 uses [] panics may
     let xs = [1.5f64, 2.25f64, -0.75f64]
@@ -26,83 +48,23 @@ fn t.f64_len() -> usize uses [] panics never
     xs.len()
 end t.f64_len
 
-fn t.f32_sum() -> f32 uses [] panics never
-    let xs = [1.5f32, 2.25f32, -0.75f32]
-    let mut s = 0.0f32
+fn t.f64_sum() -> f64 uses [] panics never
+    let xs = [1.5f64, 2.25f64, -0.75f64]
+    let mut s = 0.0f64
     for x in xs {
         s = s + x
     }
     s
-end t.f32_sum
-
-fn t.bool_false_count() -> usize uses [] panics never
-    let bs = [true, false, true]
-    let mut n = 0usize
-    for b in bs {
-        if !b {
-            n = n.wrapping_add(1usize)
-        }
-    }
-    n
-end t.bool_false_count
-
-fn t.char_count() -> usize uses [] panics never
-    let cs = ['a', 'b', 'c']
-    let mut n = 0usize
-    for c in cs {
-        if c != 'b' {
-            n = n.wrapping_add(1usize)
-        }
-    }
-    n
-end t.char_count
+end t.f64_sum
 
 fn t.i128_sum() -> i128 uses [] panics never
     let xs = [1i128, -2i128, 3i128]
-    let mut s = 0i128
+    let mut s = core.num.Wrapping.new(0i128)
     for x in xs {
-        s = s.wrapping_add(x)
+        s = s + core.num.Wrapping.new(x)
     }
-    s
+    s.get()
 end t.i128_sum
-
-fn t.rep_f64() -> f64 uses [] panics never
-    let ys = [0.5f64; 4]
-    let mut s = 0.0f64
-    for y in ys {
-        s = s + y
-    }
-    s
-end t.rep_f64
-
-fn t.rep_f32_len() -> usize uses [] panics never
-    let ys = [2.0f32; 3]
-    ys.len()
-end t.rep_f32_len
-
-fn t.rep_u128_last() -> u128 uses [] panics may
-    let zs = [7u128; 5]
-    zs[4usize]
-end t.rep_u128_last
-
-fn t.slice_sum(xs: &[f64]) -> f64 uses [] panics never
-    let mut s = 0.0f64
-    for x in xs {
-        s = s + *x
-    }
-    s
-end t.slice_sum
-
-fn t.vec_sum() -> f64 uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(1.5f64))
-    core.mem.drop(v.push(2.25f64))
-    let mut s = 0.0f64
-    for x in v.as_slice() {
-        s = s + *x
-    }
-    s
-end t.vec_sum
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.f64_sum(), 3.0f64)
@@ -119,6 +81,44 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.eq(t.vec_sum(), 3.75f64)
     std.io.print_line("scalar arrays ok")
 end t.main
+
+fn t.rep_f32_len() -> usize uses [] panics never
+    let ys = [2.0f32; 3]
+    ys.len()
+end t.rep_f32_len
+
+fn t.rep_f64() -> f64 uses [] panics never
+    let ys = [0.5f64; 4]
+    let mut s = 0.0f64
+    for y in ys {
+        s = s + y
+    }
+    s
+end t.rep_f64
+
+fn t.rep_u128_last() -> u128 uses [] panics may
+    let zs = [7u128; 5]
+    zs[4usize]
+end t.rep_u128_last
+
+fn t.slice_sum(xs: &[f64]) -> f64 uses [] panics never
+    let mut s = 0.0f64
+    for x in xs {
+        s = s + *x
+    }
+    s
+end t.slice_sum
+
+fn t.vec_sum() -> f64 uses [alloc] panics never
+    let mut v = std.vec.Vec.new()
+    core.mem.drop(v.push(1.5f64))
+    core.mem.drop(v.push(2.25f64))
+    let mut s = 0.0f64
+    for x in v.as_slice() {
+        s = s + *x
+    }
+    s
+end t.vec_sum
 "#;
 
 /// 値を返す関数の結果 (`kir --run` の表示。浮動小数は Rust の `{}` 表記で、整数値は小数点なし) を `kir --native` と比べて確かめる。

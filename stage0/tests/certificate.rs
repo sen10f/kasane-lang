@@ -9,9 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// 関数の鎖 (再帰なし)。入口の深さの上界が出る。
-const SRC: &str = "fn t.c(x: u64) -> u64 uses [] panics never\n    x.wrapping_add(1u64)\nend t.c\n\n\
-fn t.b(x: u64) -> u64 uses [] panics never\n    t.c(x).wrapping_mul(2u64)\nend t.b\n\n\
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    std.io.print_line(\"hi\")?\n    core.mem.drop(t.b(1u64))\n    Ok(())\nend t.main\n";
+const SRC: &str = "fn t.b(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(t.c(x)) * core.num.Wrapping.new(2u64)).get()\nend t.b\n\nfn t.c(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()\nend t.c\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    std.io.print_line(\"hi\")?\n    core.mem.drop(t.b(1u64))\n    Ok(())\nend t.main\n";
 
 fn build(dir: &Path, cache: &Path, extra: &[&str]) -> std::process::Output {
     let mut c = Command::new(exe());

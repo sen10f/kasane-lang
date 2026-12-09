@@ -27,26 +27,26 @@ fn check_gap(name: &str, src: &str, want: &str) {
 fn hashset_string_iter_len_native() {
     check_gap(
         "ngaps7_hashset_str_iter",
-        r#"fn t.mk(text: &str) -> alloc.string.String uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(s.push_str(text))
-    s
-end t.mk
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut hs = alloc.collections.HashSet.new(std.alloc.SYSTEM)
     core.mem.drop(hs.insert(t.mk("aa")))
     core.mem.drop(hs.insert(t.mk("bbb")))
-    let mut total = 0usize
+    let mut total = core.num.Wrapping.new(0usize)
     for k in hs.iter() {
-        total = total.wrapping_add(k.len())
+        total = total + core.num.Wrapping.new(k.len())
     }
-    core.check.eq(total, 5usize)
+    core.check.eq(total.get(), 5usize)
     match std.io.print_line("ok") {
-        Ok(_x) => Ok(())
-        Err(_e) => core.panic.panic("io")
+        Ok(_) => Ok(())
+        Err(_) => core.panic.panic("io")
     }
 end t.main
+
+fn t.mk(text: &str) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(text))
+    s
+end t.mk
 "#,
         "ok\n",
     );
@@ -57,26 +57,26 @@ end t.main
 fn btree_map_string_iter_len_native() {
     check_gap(
         "ngaps7_btreemap_str_iter",
-        r#"fn t.mk(text: &str) -> alloc.string.String uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut bm = std.collections.BtreeMap.new()
+    core.mem.drop(bm.insert(t.mk("x"), 1u32))
+    core.mem.drop(bm.insert(t.mk("yy"), 2u32))
+    let mut ktotal = core.num.Wrapping.new(0usize)
+    for (k, _v) in bm.iter() {
+        ktotal = ktotal + core.num.Wrapping.new(k.len())
+    }
+    core.check.eq(ktotal.get(), 3usize)
+    match std.io.print_line("ok") {
+        Ok(_) => Ok(())
+        Err(_) => core.panic.panic("io")
+    }
+end t.main
+
+fn t.mk(text: &str) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
     core.mem.drop(s.push_str(text))
     s
 end t.mk
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut bm = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
-    core.mem.drop(bm.insert(t.mk("x"), 1u32))
-    core.mem.drop(bm.insert(t.mk("yy"), 2u32))
-    let mut ktotal = 0usize
-    for (k, _v) in bm.iter() {
-        ktotal = ktotal.wrapping_add(k.len())
-    }
-    core.check.eq(ktotal, 3usize)
-    match std.io.print_line("ok") {
-        Ok(_x) => Ok(())
-        Err(_e) => core.panic.panic("io")
-    }
-end t.main
 "#,
         "ok\n",
     );
@@ -87,26 +87,26 @@ end t.main
 fn vec_string_iter_len_native() {
     check_gap(
         "ngaps7_vec_str_iter",
-        r#"fn t.mk(text: &str) -> alloc.string.String uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut v = std.vec.Vec.new()
+    core.mem.drop(v.push(t.mk("foo")))
+    core.mem.drop(v.push(t.mk("barbaz")))
+    let mut vtotal = core.num.Wrapping.new(0usize)
+    for k in v.iter() {
+        vtotal = vtotal + core.num.Wrapping.new(k.len())
+    }
+    core.check.eq(vtotal.get(), 9usize)
+    match std.io.print_line("ok") {
+        Ok(_) => Ok(())
+        Err(_) => core.panic.panic("io")
+    }
+end t.main
+
+fn t.mk(text: &str) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
     core.mem.drop(s.push_str(text))
     s
 end t.mk
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(t.mk("foo")))
-    core.mem.drop(v.push(t.mk("barbaz")))
-    let mut vtotal = 0usize
-    for k in v.iter() {
-        vtotal = vtotal.wrapping_add(k.len())
-    }
-    core.check.eq(vtotal, 9usize)
-    match std.io.print_line("ok") {
-        Ok(_x) => Ok(())
-        Err(_e) => core.panic.panic("io")
-    }
-end t.main
 "#,
         "ok\n",
     );

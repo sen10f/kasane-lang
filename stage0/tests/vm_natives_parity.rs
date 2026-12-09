@@ -90,25 +90,29 @@ end t.main
 
 const NUMBERS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = 200u8
-    core.check.eq(a.wrapping_add(100u8), 44u8)
+    core.check.eq((core.num.Wrapping.new(a) + core.num.Wrapping.new(100u8)).get(), 44u8)
     core.check.eq(a.checked_add(100u8), None)
     core.check.eq(a.checked_add(10u8), Some(210u8))
-    core.check.eq(a.saturating_add(100u8), 255u8)
+    core.check.eq((core.num.Saturating.new(a) + core.num.Saturating.new(100u8)).get(), 255u8)
     core.check.eq(a.count_ones(), 3u32)
     core.check.eq(a.leading_zeros(), 0u32)
     core.check.eq(a.trailing_zeros(), 3u32)
     core.check.eq(7i32.min(3i32), 3i32)
-    core.check.eq(7i64.wrapping_mul(3i64), 21i64)
+    core.check.eq((core.num.Wrapping.new(7i64) * core.num.Wrapping.new(3i64)).get(), 21i64)
     let big = 170_141_183_460_469_231_731_687_303_715_884_105_727u128
-    core.check.eq(big.wrapping_add(2u128), 170_141_183_460_469_231_731_687_303_715_884_105_729u128)
-    core.check.eq(big.wrapping_mul(2u128).wrapping_add(2u128), 0u128)
+    let v13 = core.num.Wrapping.new(big)
+    let w13 = (v13 + core.num.Wrapping.new(2u128)).get()
+    core.check.eq(w13, 170_141_183_460_469_231_731_687_303_715_884_105_729u128)
+    let v14 = core.num.Wrapping.new(big)
+    let w14 = (v14 * core.num.Wrapping.new(2u128) + core.num.Wrapping.new(2u128)).get()
+    core.check.eq(w14, 0u128)
     let lo = -170_141_183_460_469_231_731_687_303_715_884_105_727i128
     core.check.eq(lo - 1i128, -170_141_183_460_469_231_731_687_303_715_884_105_728i128)
     core.check.eq(3u8.successor(), Some(4u8))
     core.check.eq(255u8.successor(), None)
-    core.check.eq((-2i32).successor(), Some(-1i32))
-    core.check.eq(9223372036854775807i64.successor(), None)
-    core.check.eq(big.wrapping_add(2u128) == 0u128, false)
+    core.check.eq(-2i32.successor(), Some(-1i32))
+    core.check.eq(9_223_372_036_854_775_807i64.successor(), None)
+    core.check.eq((core.num.Wrapping.new(big) + core.num.Wrapping.new(2u128)).get() == 0u128, false)
     core.check.eq(1.5f64.floor(), 1.0f64)
     core.check.eq(2.0f64.sqrt() * 2.0f64.sqrt() > 1.99f64, true)
     core.check.eq(0.0f64.is_nan(), false)
@@ -118,8 +122,8 @@ const NUMBERS: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [io.consol
 end t.main
 "#;
 
-const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> alloc.collections.HashMap<u8, u32, std.alloc.System> uses [alloc] panics never
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> std.collections.HashMap<u8, u32> uses [alloc] panics never
+    let mut m = std.collections.HashMap.new()
     let bytes = text.as_bytes()
     let mut i = 0usize
     while i < bytes.len() {
@@ -129,10 +133,10 @@ const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> alloc.collections.H
                     Ok(None) => ()
                     Ok(Some(old)) => match m.insert(*c, old.wrapping_add(1u32)) {
                         Ok(None) => ()
-                        Ok(Some(_old2)) => ()
-                        Err(_e) => ()
+                        Ok(Some(_)) => ()
+                        Err(_) => ()
                     }
-                    Err(_e) => ()
+                    Err(_) => ()
                 }
                 i = i + 1usize
             }
@@ -143,14 +147,14 @@ const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> alloc.collections.H
 end t.count_bytes
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut v = std.vec.Vec.new()
     match v.push(3u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match v.push(1u32) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.check.eq(v.len(), 2usize)
     core.check.eq(v.is_empty(), false)
@@ -230,67 +234,59 @@ fn t.bump(p: t.P) -> t.P uses [] panics never
     q
 end t.bump
 
-fn t.show(p: &t.P) -> u32 uses [] panics never
-    let mut n = 0u32
-    match p.a {
-        Some(x) => {
-            if x == 1.5f32 {
-                n = n.wrapping_add(1u32)
-            }
-        }
-        None => {
-            ()
-        }
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let mut o: Option<u8> = None
+    t.put(&mut o)
+    match o {
+        Some(v) => core.check.eq(v, 3u8)
+        None => core.check.eq(0u8, 1u8)
     }
-    match p.b {
-        Some(v) => {
-            n = n.wrapping_add(u32.from_u8(v))
-        }
-        None => {
-            n = n.wrapping_add(100u32)
-        }
+    let p = t.P {
+        a: Some(1.5f32)
+        b: None
+        d: Some(7u64)
     }
-    match p.d {
-        Some(_v) => {
-            n = n.wrapping_add(1000u32)
-        }
-        None => {
-            n = n.wrapping_add(10000u32)
-        }
+    core.check.eq(t.show(&p), 1u32 + 100u32 + 1000u32)
+    let q = t.bump(p)
+    core.check.eq(t.show(&q), 1u32 + 9u32 + 10_000u32)
+    match q.a {
+        Some(x) => core.check.eq(x, 1.5f32)
+        None => core.check.eq(0u8, 1u8)
     }
-    n
-end t.show
+    std.io.print_line("end")?
+    Ok(())
+end t.main
 
 fn t.put(slot: &mut Option<u8>) -> () uses [] panics never
     *slot = Some(3u8)
 end t.put
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut o: Option<u8> = None
-    t.put(&mut o)
-    match o {
+fn t.show(p: &t.P) -> u32 uses [] panics never
+    let mut n = core.num.Wrapping.new(0u32)
+    match p.a {
+        Some(x) => if x == 1.5f32 {
+            n = n + core.num.Wrapping.new(1u32)
+        }
+        None => ()
+    }
+    match p.b {
         Some(v) => {
-            core.check.eq(v, 3u8)
+            n = n + core.num.Wrapping.new(u32.from_u8(v))
         }
         None => {
-            core.check.eq(0u8, 1u8)
+            n = n + core.num.Wrapping.new(100u32)
         }
     }
-    let p = t.P { a: Some(1.5f32), b: None, d: Some(7u64) }
-    core.check.eq(t.show(&p), 1u32 + 100u32 + 1000u32)
-    let q = t.bump(p)
-    core.check.eq(t.show(&q), 1u32 + 9u32 + 10000u32)
-    match q.a {
-        Some(x) => {
-            core.check.eq(x, 1.5f32)
+    match p.d {
+        Some(_v) => {
+            n = n + core.num.Wrapping.new(1000u32)
         }
         None => {
-            core.check.eq(0u8, 1u8)
+            n = n + core.num.Wrapping.new(10_000u32)
         }
     }
-    std.io.print_line("end")?
-    Ok(())
-end t.main
+    n.get()
+end t.show
 "#;
     let out = three_way("vm_natives_optf", OPTF);
     assert!(out.ends_with("end\n"), "{}", out);

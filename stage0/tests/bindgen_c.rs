@@ -12,7 +12,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use common::*;
 
-const MAIN: &str = r#"fn sample.main.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+const MAIN: &str = r#"fn sample.main.cb(code: i32, _user: *mut u8) -> i32 uses [] panics never
+    (core.num.Wrapping.new(code) * core.num.Wrapping.new(10i32)).get()
+end sample.main.cb
+
+fn sample.main.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let a = unsafe "ffi" "typedef は元の型に解決される" {
         sample.sample_add(3u64, 4u64)
     }
@@ -20,7 +24,7 @@ const MAIN: &str = r#"fn sample.main.main() -> Result<(), std.io.Error> uses [io
     core.check.eq(sample.SAMPLE_MAX, 64i32)
     core.check.eq(sample.SAMPLE_MASK, 255i32)
     core.check.eq(sample.SAMPLE_NEG, -3i32)
-    core.check.eq(sample.SAMPLE_BIG, 4294967296i64)
+    core.check.eq(sample.SAMPLE_BIG, 4_294_967_296i64)
     core.check.eq(sample.SAMPLE_BLUE, 4u32)
     let r = unsafe "ffi" "構造体を値で返す" {
         sample.sample_rect(0.0f64, 0.0f64, 3.0f64, 2.0f64)
@@ -44,10 +48,6 @@ const MAIN: &str = r#"fn sample.main.main() -> Result<(), std.io.Error> uses [io
     core.mem.drop(std.io.print_line("bindgen_c ok"))
     Ok(())
 end sample.main.main
-
-fn sample.main.cb(code: i32, _user: *mut u8) -> i32 uses [] panics never
-    code.wrapping_mul(10i32)
-end sample.main.cb
 "#;
 
 const TOML: &str = "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"sample.main.main\"\n\n[unsafe]\nmodules = [\"sample\", \"sample.main\"]\n\n[dependencies]\n";

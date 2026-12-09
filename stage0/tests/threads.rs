@@ -200,71 +200,72 @@ fn native_channel_clone_and_close_free_every_allocation_exactly_once() {
 }
 
 const THREAD_SRC: &str = r#"fn t.in_order() -> u64 uses [alloc, state, thread] panics may
-    let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        10u64
-    }) {
+    let a = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            10u64
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
-    let b = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        20u64
-    }) {
+    let b = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            20u64
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let x = a.join()
     let y = b.join()
-    x.wrapping_mul(100u64).wrapping_add(y)
+    (core.num.Wrapping.new(x) * core.num.Wrapping.new(100u64) + core.num.Wrapping.new(y)).get()
 end t.in_order
 
-fn t.reversed() -> u64 uses [alloc, state, thread] panics may
-    let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        10u64
-    }) {
+fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
+    let mut n = k
+    let h = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u32 capture [move n] {
+            (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get()
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
-    let b = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        20u64
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
-    let c = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
-        30u64
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
-    let z = c.join()
-    let y = b.join()
-    let x = a.join()
-    x.wrapping_mul(10000u64).wrapping_add(y.wrapping_mul(100u64)).wrapping_add(z)
-end t.reversed
-
-fn t.say(n: u32) -> u32 uses [io.console.out] panics never
-    core.mem.drop(std.io.print_line("thread"))
-    n
-end t.say
+    n = 100u32
+    let r = h.join()
+    (core.num.Wrapping.new(r) + core.num.Wrapping.new(n)).get()
+end t.moved
 
 fn t.order_print() -> u32 uses [alloc, io.console.out, state, thread] panics may
-    let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
-        t.say(1u32)
-    }) {
+    let a = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u32 capture [] {
+            t.say(1u32)
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
-    let b = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
-        t.say(2u32)
-    }) {
+    let b = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u32 capture [] {
+            t.say(2u32)
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
-    let c = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
-        t.say(3u32)
-    }) {
+    let c = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u32 capture [] {
+            t.say(3u32)
+        },
+    ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     core.mem.drop(std.io.print_line("spawned"))
     let r = b.join()
@@ -272,36 +273,69 @@ fn t.order_print() -> u32 uses [alloc, io.console.out, state, thread] panics may
     let ra = a.join()
     let rc = c.join()
     core.mem.drop(std.io.print_line("joined all"))
-    ra.wrapping_mul(100u32).wrapping_add(r.wrapping_mul(10u32)).wrapping_add(rc)
+    let v74 = core.num.Wrapping.new(ra)
+    let v74a = v74 * core.num.Wrapping.new(100u32)
+    let v79 = core.num.Wrapping.new(r)
+    let w79 = (v79 * core.num.Wrapping.new(10u32)).get()
+    let v74b = v74a + core.num.Wrapping.new(w79)
+    (v74b + core.num.Wrapping.new(rc)).get()
 end t.order_print
 
-fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
-    let mut n = k
-    let h = match std.thread.spawn(
+fn t.reversed() -> u64 uses [alloc, state, thread] panics may
+    let a = match std.thread.spawn(
         std.alloc.SYSTEM,
-        fn() -> u32 capture [move n] {
-            n.wrapping_mul(2u32)
+        fn() -> u64 capture [] {
+            10u64
         },
     ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
-    n = 100u32
-    let r = h.join()
-    r.wrapping_add(n)
-end t.moved
+    let b = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            20u64
+        },
+    ) {
+        Ok(h) => h
+        Err(_) => core.panic.panic("spawn failed")
+    }
+    let c = match std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [] {
+            30u64
+        },
+    ) {
+        Ok(h) => h
+        Err(_) => core.panic.panic("spawn failed")
+    }
+    let z = c.join()
+    let y = b.join()
+    let x = a.join()
+    let v41 = core.num.Wrapping.new(x)
+    let v41a = v41 * core.num.Wrapping.new(10_000u64)
+    let v43 = core.num.Wrapping.new(y)
+    let w43 = (v43 * core.num.Wrapping.new(100u64)).get()
+    let v41b = v41a + core.num.Wrapping.new(w43)
+    (v41b + core.num.Wrapping.new(z)).get()
+end t.reversed
+
+fn t.say(n: u32) -> u32 uses [io.console.out] panics never
+    core.mem.drop(std.io.print_line("thread"))
+    n
+end t.say
 
 fn t.string_result() -> usize uses [alloc, state, thread] panics may
     let h = match std.thread.spawn(
         std.alloc.SYSTEM,
-        fn() -> alloc.string.String<std.alloc.System> capture [] {
-            let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+        fn() -> std.string.String capture [] {
+            let mut s = std.string.String.new()
             core.mem.drop(s.push_str("hello"))
             s
         },
     ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let s = h.join()
     let n = s.len()
@@ -312,8 +346,8 @@ end t.string_result
 fn t.vec_result() -> usize uses [alloc, state, thread] panics may
     let h = match std.thread.spawn(
         std.alloc.SYSTEM,
-        fn() -> alloc.vec.Vec<u32, std.alloc.System> capture [] {
-            let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
+        fn() -> std.vec.Vec<u32> capture [] {
+            let mut v: std.vec.Vec<u32> = std.vec.Vec.new()
             core.mem.drop(v.push(5u32))
             core.mem.drop(v.push(6u32))
             core.mem.drop(v.push(7u32))
@@ -321,7 +355,7 @@ fn t.vec_result() -> usize uses [alloc, state, thread] panics may
         },
     ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let v = h.join()
     let n = v.len()
@@ -355,60 +389,98 @@ fn kir_thread_spawn_join_match_tree_walker() {
 
 const CHAN_AGG_SRC: &str = r#"type t.Job
     id: u32
-    name: alloc.string.String<std.alloc.System>
-    data: alloc.vec.Vec<u32, std.alloc.System>
+    name: std.string.String
+    data: std.vec.Vec<u32>
 end t.Job
 
-fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
-    std.io.Error { kind: std.io.ErrorKind.OutOfMemory, code: 0i32 }
-end t.oom
-
-fn t.word(n: u32) -> alloc.string.String<std.alloc.System> uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(s.push_str("ab"))
-        i = i.wrapping_add(1u32)
+fn t.drop_strings() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
+    let made = std.sync.channel::<std.string.String, std.alloc.System>(std.alloc.SYSTEM, 2usize)
+    let (tx, rx) = made.map_err(t.oom)?
+    core.mem.drop(tx.send(t.word(3u32)))
+    core.mem.drop(tx.send(t.word(4u32)))
+    core.mem.drop(rx)
+    match tx.send(t.word(7u32)) {
+        Ok(_) => Ok(0usize)
+        Err(e) => {
+            let back = e.value
+            Ok(back.len())
+        }
     }
-    s
-end t.word
+end t.drop_strings
 
-fn t.nums(n: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(v.push(i))
-        i = i.wrapping_add(1u32)
+fn t.drop_strings_value() -> usize uses [alloc, thread] panics may
+    match t.drop_strings() {
+        Ok(v) => v
+        Err(_) => 0usize
+    }
+end t.drop_strings_value
+
+fn t.drop_unreceived() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
+    let made = std.sync.channel::<t.Job, std.alloc.System>(std.alloc.SYSTEM, 64usize)
+    let (tx, rx) = made.map_err(t.oom)?
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < 40u32 {
+        core.mem.drop(tx.send(t.job(i.get())))
+        i = i + core.num.Wrapping.new(1u32)
+    }
+    let first = match rx.recv() {
+        Ok(j) => j.data.len()
+        Err(_) => 99usize
+    }
+    Ok(first + 1usize)
+end t.drop_unreceived
+
+fn t.drop_unreceived_value() -> usize uses [alloc, thread] panics may
+    match t.drop_unreceived() {
+        Ok(v) => v
+        Err(_) => 0usize
+    }
+end t.drop_unreceived_value
+
+fn t.job(id: u32) -> t.Job uses [alloc] panics never
+    t.Job {
+        id: id
+        name: t.word(id)
+        data: t.nums(id)
+    }
+end t.job
+
+fn t.nums(n: u32) -> std.vec.Vec<u32> uses [alloc] panics never
+    let mut v = std.vec.Vec.new()
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(v.push(i.get()))
+        i = i + core.num.Wrapping.new(1u32)
     }
     v
 end t.nums
 
-fn t.job(id: u32) -> t.Job uses [alloc] panics never
-    t.Job { id: id, name: t.word(id), data: t.nums(id) }
-end t.job
+fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
+    std.io.Error {
+        kind: std.io.ErrorKind.OutOfMemory
+        code: 0i32
+    }
+end t.oom
 
 fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, state, thread] panics may
-    let made = std.sync.channel::<alloc.string.String<std.alloc.System>, std.alloc.System>(
-        std.alloc.SYSTEM,
-        4usize,
-    )
+    let made = std.sync.channel::<std.string.String, std.alloc.System>(std.alloc.SYSTEM, 4usize)
     let (tx, rx) = made.map_err(t.oom)?
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move tx] {
-            let mut i = 1u32
-            while i < 6u32 {
-                core.mem.drop(match tx.send(t.word(i)) {
-                    Ok(_u) => 0u32
-                    Err(_e) => core.panic.panic("send failed")
+            let mut i = core.num.Wrapping.new(1u32)
+            while i.get() < 6u32 {
+                core.mem.drop(match tx.send(t.word(i.get())) {
+                    Ok(_) => 0u32
+                    Err(_) => core.panic.panic("send failed")
                 })
-                i = i.wrapping_add(1u32)
+                i = i + core.num.Wrapping.new(1u32)
             }
         },
     )
     let h = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut total = 0usize
     loop {
@@ -416,7 +488,7 @@ fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, state, thread] panic
             Ok(s) => {
                 total = total + s.len()
             }
-            Err(_e) => break
+            Err(_) => break
         }
     }
     h.join()
@@ -426,15 +498,40 @@ end t.str_pipe
 fn t.str_pipe_value() -> usize uses [alloc, state, thread] panics may
     match t.str_pipe() {
         Ok(n) => n
-        Err(_e) => 0usize
+        Err(_) => 0usize
     }
 end t.str_pipe_value
 
+fn t.struct_loop(n: u32) -> Result<usize, std.io.Error> uses [alloc, thread] panics may
+    let made = std.sync.channel::<t.Job, std.alloc.System>(std.alloc.SYSTEM, 64usize)
+    let (tx, rx) = made.map_err(t.oom)?
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(tx.send(t.job(i.get())))
+        i = i + core.num.Wrapping.new(1u32)
+    }
+    core.mem.drop(tx)
+    let mut total = 0usize
+    loop {
+        match rx.recv() {
+            Ok(j) => {
+                total = total + j.name.len() + j.data.len()
+            }
+            Err(_) => break
+        }
+    }
+    Ok(total)
+end t.struct_loop
+
+fn t.struct_loop_value(n: u32) -> usize uses [alloc, thread] panics may
+    match t.struct_loop(n) {
+        Ok(v) => v
+        Err(_) => 0usize
+    }
+end t.struct_loop_value
+
 fn t.vec_same() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
-    let made = std.sync.channel::<alloc.vec.Vec<u32, std.alloc.System>, std.alloc.System>(
-        std.alloc.SYSTEM,
-        2usize,
-    )
+    let made = std.sync.channel::<std.vec.Vec<u32>, std.alloc.System>(std.alloc.SYSTEM, 2usize)
     let (tx, rx) = made.map_err(t.oom)?
     let tx2 = tx.clone()
     core.mem.drop(tx.send(t.nums(3u32)))
@@ -447,7 +544,7 @@ fn t.vec_same() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
             Ok(v) => {
                 total = total + v.len() * 10usize
             }
-            Err(_e) => break
+            Err(_) => break
         }
     }
     Ok(total)
@@ -456,117 +553,22 @@ end t.vec_same
 fn t.vec_same_value() -> usize uses [alloc, thread] panics may
     match t.vec_same() {
         Ok(n) => n
-        Err(_e) => 0usize
+        Err(_) => 0usize
     }
 end t.vec_same_value
 
-fn t.struct_loop(n: u32) -> Result<usize, std.io.Error> uses [alloc, thread] panics may
-    let made = std.sync.channel::<t.Job, std.alloc.System>(std.alloc.SYSTEM, 64usize)
-    let (tx, rx) = made.map_err(t.oom)?
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(tx.send(t.job(i)))
-        i = i.wrapping_add(1u32)
+fn t.word(n: u32) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(s.push_str("ab"))
+        i = i + core.num.Wrapping.new(1u32)
     }
-    core.mem.drop(tx)
-    let mut total = 0usize
-    loop {
-        match rx.recv() {
-            Ok(j) => {
-                total = total + j.name.len() + j.data.len()
-            }
-            Err(_e) => break
-        }
-    }
-    Ok(total)
-end t.struct_loop
-
-fn t.struct_loop_value(n: u32) -> usize uses [alloc, thread] panics may
-    match t.struct_loop(n) {
-        Ok(v) => v
-        Err(_e) => 0usize
-    }
-end t.struct_loop_value
-
-fn t.drop_unreceived() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
-    let made = std.sync.channel::<t.Job, std.alloc.System>(std.alloc.SYSTEM, 64usize)
-    let (tx, rx) = made.map_err(t.oom)?
-    let mut i = 0u32
-    while i < 40u32 {
-        core.mem.drop(tx.send(t.job(i)))
-        i = i.wrapping_add(1u32)
-    }
-    let first = match rx.recv() {
-        Ok(j) => j.data.len()
-        Err(_e) => 99usize
-    }
-    Ok(first + 1usize)
-end t.drop_unreceived
-
-fn t.drop_unreceived_value() -> usize uses [alloc, thread] panics may
-    match t.drop_unreceived() {
-        Ok(v) => v
-        Err(_e) => 0usize
-    }
-end t.drop_unreceived_value
-
-fn t.drop_strings() -> Result<usize, std.io.Error> uses [alloc, thread] panics may
-    let made = std.sync.channel::<alloc.string.String<std.alloc.System>, std.alloc.System>(
-        std.alloc.SYSTEM,
-        2usize,
-    )
-    let (tx, rx) = made.map_err(t.oom)?
-    core.mem.drop(tx.send(t.word(3u32)))
-    core.mem.drop(tx.send(t.word(4u32)))
-    core.mem.drop(rx)
-    match tx.send(t.word(7u32)) {
-        Ok(_u) => Ok(0usize)
-        Err(e) => {
-            let back = e.value
-            Ok(back.len())
-        }
-    }
-end t.drop_strings
-
-fn t.drop_strings_value() -> usize uses [alloc, thread] panics may
-    match t.drop_strings() {
-        Ok(v) => v
-        Err(_e) => 0usize
-    }
-end t.drop_strings_value
+    s
+end t.word
 "#;
 
 const SYNC_SRC: &str = r#"static t.TOTAL: std.sync.Mutex<u64> = std.sync.Mutex.new(5u64) pub
-
-fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
-    std.io.Error { kind: std.io.ErrorKind.OutOfMemory, code: 0i32 }
-end t.oom
-
-fn t.rng_values() -> u64 uses [] panics may
-    let mut rng = std.rand.Rng.from_seed(7u64)
-    let a = rng.next_u64()
-    let b = rng.next_u64()
-    let mut again = std.rand.Rng.from_seed(7u64)
-    core.check.eq(again.next_u64(), a)
-    core.check.eq(again.next_u64(), b)
-    let mut other = std.rand.Rng.from_seed(8u64)
-    core.check.eq(other.next_u64() == a, false)
-    a.wrapping_add(b)
-end t.rng_values
-
-fn t.rng_step(r: &mut std.rand.Rng) -> u64 uses [] panics never
-    r.next_u64()
-end t.rng_step
-
-fn t.rng_ref() -> u64 uses [] panics may
-    let mut rng = std.rand.Rng.from_seed(99u64)
-    let a = t.rng_step(&mut rng)
-    let b = t.rng_step(&mut rng)
-    let mut same = std.rand.Rng.from_seed(99u64)
-    core.check.eq(same.next_u64(), a)
-    core.check.eq(same.next_u64(), b)
-    a ^ b
-end t.rng_ref
 
 fn t.bump(n: u32) -> () uses [state] panics may
     let mut i = 0u32
@@ -578,6 +580,43 @@ fn t.bump(n: u32) -> () uses [state] panics may
     }
 end t.bump
 
+fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, state] panics never
+    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
+    let (tx, rx) = made.map_err(t.oom)?
+    let got = match rx.recv() {
+        Ok(n) => n
+        Err(_) => 0u32
+    }
+    core.mem.drop(tx)
+    Ok(got)
+end t.empty_recv
+
+fn t.empty_recv_value() -> u32 uses [alloc, state] panics never
+    match t.empty_recv() {
+        Ok(n) => n
+        Err(_) => 1u32
+    }
+end t.empty_recv_value
+
+fn t.loop_spawn() -> u32 uses [alloc, state, thread] panics may
+    let mut total = 0u32
+    let mut i = 0u32
+    while i < 3u32 {
+        let h = match std.thread.spawn(
+            std.alloc.SYSTEM,
+            fn() -> u32 capture [move i] {
+                i * 10u32 + 1u32
+            },
+        ) {
+            Ok(h) => h
+            Err(_) => core.panic.panic("spawn failed")
+        }
+        total = total + h.join()
+        i = i + 1u32
+    }
+    total
+end t.loop_spawn
+
 fn t.mutex_adds() -> u64 uses [state] panics may
     t.bump(10u32)
     t.bump(5u32)
@@ -587,29 +626,12 @@ fn t.mutex_adds() -> u64 uses [state] panics may
     v
 end t.mutex_adds
 
-fn t.produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [state] panics may
-    let mut i = 0u32
-    while i < count {
-        core.mem.drop(match tx.send(from + i) {
-            Ok(_u) => 0u32
-            Err(_e) => core.panic.panic("send failed")
-        })
-        i = i + 1u32
+fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
+    std.io.Error {
+        kind: std.io.ErrorKind.OutOfMemory
+        code: 0i32
     }
-end t.produce
-
-fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
-    let spawned = std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> () capture [move tx, move from, move count] {
-            t.produce(tx, from, count)
-        },
-    )
-    match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
-end t.spawn_producer
+end t.oom
 
 fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
@@ -621,7 +643,7 @@ fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
             Ok(n) => {
                 sum = sum + n
             }
-            Err(_e) => break
+            Err(_) => break
         }
     }
     producer.join()
@@ -631,9 +653,46 @@ end t.pipe
 fn t.pipe_sum() -> u32 uses [alloc, state, thread] panics may
     match t.pipe() {
         Ok(n) => n
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
 end t.pipe_sum
+
+fn t.produce(tx: std.sync.Sender<u32>, from: u32, count: u32) -> () uses [state] panics may
+    let mut i = 0u32
+    while i < count {
+        core.mem.drop(match tx.send(from + i) {
+            Ok(_) => 0u32
+            Err(_) => core.panic.panic("send failed")
+        })
+        i = i + 1u32
+    }
+end t.produce
+
+fn t.rng_ref() -> u64 uses [] panics may
+    let mut rng = std.rand.Rng.from_seed(99u64)
+    let a = t.rng_step(&mut rng)
+    let b = t.rng_step(&mut rng)
+    let mut same = std.rand.Rng.from_seed(99u64)
+    core.check.eq(same.next_u64(), a)
+    core.check.eq(same.next_u64(), b)
+    a ^ b
+end t.rng_ref
+
+fn t.rng_step(r: &mut std.rand.Rng) -> u64 uses [] panics never
+    r.next_u64()
+end t.rng_step
+
+fn t.rng_values() -> u64 uses [] panics may
+    let mut rng = std.rand.Rng.from_seed(7u64)
+    let a = rng.next_u64()
+    let b = rng.next_u64()
+    let mut again = std.rand.Rng.from_seed(7u64)
+    core.check.eq(again.next_u64(), a)
+    core.check.eq(again.next_u64(), b)
+    let mut other = std.rand.Rng.from_seed(8u64)
+    core.check.eq(other.next_u64() == a, false)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
+end t.rng_values
 
 fn t.same_thread() -> Result<u32, std.io.Error> uses [alloc, state] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
@@ -652,7 +711,7 @@ fn t.same_thread() -> Result<u32, std.io.Error> uses [alloc, state] panics may
                 sum = sum + v
                 n = n + 1u32
             }
-            Err(_e) => break
+            Err(_) => break
         }
     }
     Ok(sum * 10u32 + n)
@@ -661,7 +720,7 @@ end t.same_thread
 fn t.same_thread_sum() -> u32 uses [alloc, state] panics may
     match t.same_thread() {
         Ok(n) => n
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
 end t.same_thread_sum
 
@@ -670,7 +729,7 @@ fn t.send_after_close() -> Result<u32, std.io.Error> uses [alloc, state] panics 
     let (tx, rx) = made.map_err(t.oom)?
     core.mem.drop(rx)
     match tx.send(7u32) {
-        Ok(_u) => Ok(0u32)
+        Ok(_) => Ok(0u32)
         Err(e) => Ok(e.value)
     }
 end t.send_after_close
@@ -678,9 +737,22 @@ end t.send_after_close
 fn t.send_after_close_value() -> u32 uses [alloc, state] panics never
     match t.send_after_close() {
         Ok(n) => n
-        Err(_e) => 1u32
+        Err(_) => 1u32
     }
 end t.send_after_close_value
+
+fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
+    let spawned = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> () capture [move count, move from, move tx] {
+            t.produce(tx, from, count)
+        },
+    )
+    match spawned {
+        Ok(h) => h
+        Err(_) => core.panic.panic("spawn failed")
+    }
+end t.spawn_producer
 
 fn t.two_producers() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
@@ -694,7 +766,7 @@ fn t.two_producers() -> Result<u32, std.io.Error> uses [alloc, state, thread] pa
             Ok(n) => {
                 order = order * 2u32 + n / 10u32
             }
-            Err(_e) => break
+            Err(_) => break
         }
     }
     b.join()
@@ -705,46 +777,9 @@ end t.two_producers
 fn t.two_producers_order() -> u32 uses [alloc, state, thread] panics may
     match t.two_producers() {
         Ok(n) => n
-        Err(_e) => 1u32
+        Err(_) => 1u32
     }
 end t.two_producers_order
-
-fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, state] panics never
-    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
-    let (tx, rx) = made.map_err(t.oom)?
-    let got = match rx.recv() {
-        Ok(n) => n
-        Err(_e) => 0u32
-    }
-    core.mem.drop(tx)
-    Ok(got)
-end t.empty_recv
-
-fn t.empty_recv_value() -> u32 uses [alloc, state] panics never
-    match t.empty_recv() {
-        Ok(n) => n
-        Err(_e) => 1u32
-    }
-end t.empty_recv_value
-
-fn t.loop_spawn() -> u32 uses [alloc, state, thread] panics may
-    let mut total = 0u32
-    let mut i = 0u32
-    while i < 3u32 {
-        let h = match std.thread.spawn(
-            std.alloc.SYSTEM,
-            fn() -> u32 capture [move i] {
-                i * 10u32 + 1u32
-            },
-        ) {
-            Ok(h) => h
-            Err(_e) => core.panic.panic("spawn failed")
-        }
-        total = total + h.join()
-        i = i + 1u32
-    }
-    total
-end t.loop_spawn
 "#;
 
 #[cfg(feature = "test-hooks")]

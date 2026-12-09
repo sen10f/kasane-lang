@@ -817,21 +817,7 @@ fn owned_ok_or_frees_the_receiver_when_the_argument_returns_early() {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    core.check.eq(t.round(0u32), 22u64)
-    core.check.eq(t.round(1u32), 7u64)
-    std.io.print_line("ok_or try ok")?
-    Ok(())
-end t.main
-
-fn t.mk(s: &str) -> Option<std.string.String> uses [alloc] panics never
-    match std.string.String.from_str(s) {
-        Ok(v) => Some(v)
-        Err(_) => None
-    }
-end t.mk
-
-fn t.g(k: u32) -> Result<u8, u8> uses [] panics never
+    let src = r#"fn t.g(k: u32) -> Result<u8, u8> uses [] panics never
     if k == 0u32 {
         return Err(11u8)
     }
@@ -847,13 +833,19 @@ fn t.loc(k: u32) -> Result<u64, u8> uses [alloc] panics never
     }
 end t.loc
 
-fn t.tmp(k: u32) -> Result<u64, u8> uses [alloc] panics never
-    let r = t.mk("abcd").ok_or(t.g(k)?)
-    match r {
-        Ok(m) => Ok(u64.from_usize(m.len()))
-        Err(x) => Ok(u64.from_u8(x))
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    core.check.eq(t.round(0u32), 22u64)
+    core.check.eq(t.round(1u32), 7u64)
+    std.io.print_line("ok_or try ok")?
+    Ok(())
+end t.main
+
+fn t.mk(s: &str) -> Option<std.string.String> uses [alloc] panics never
+    match std.string.String.from_str(s) {
+        Ok(v) => Some(v)
+        Err(_) => None
     }
-end t.tmp
+end t.mk
 
 fn t.round(k: u32) -> u64 uses [alloc] panics never
     let a = match t.loc(k) {
@@ -864,8 +856,16 @@ fn t.round(k: u32) -> u64 uses [alloc] panics never
         Ok(v) => v
         Err(e) => u64.from_u8(e)
     }
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.round
+
+fn t.tmp(k: u32) -> Result<u64, u8> uses [alloc] panics never
+    let r = t.mk("abcd").ok_or(t.g(k)?)
+    match r {
+        Ok(m) => Ok(u64.from_usize(m.len()))
+        Err(x) => Ok(u64.from_u8(x))
+    }
+end t.tmp
 "#;
     let t = Tmp::new("ok_or_owned_try", src);
     let vm = run(&["run"], &t.0);
@@ -2629,9 +2629,7 @@ end t.main
 /// Fable の最終レビュー B2: 欄 (ペイロード) に集成体を持つ型の `clone()` は、`unreachable` に下ろさず未対応にする。
 #[test]
 fn final_review_nested_clone_is_unsupported_not_unreachable() {
-    let src = "type t.P derive [Clone, Copy] pub\n    x: u32\nend t.P\n\ntype t.Seg derive [Clone] pub\n    a: t.P\n    n: u32\nend t.Seg\n\n\
-fn t.c(k: u32) -> u32 uses [] panics never\n    let g = t.Seg { a: t.P { x: k }, n: 1u32 }\n    let h = g.clone()\n    h.a.x.wrapping_add(h.n)\nend t.c\n\n\
-fn t.main() -> () uses [] panics may\n    core.check.eq(t.c(4u32), 5u32)\nend t.main\n";
+    let src = "type t.P derive [Clone, Copy] pub\n    x: u32\nend t.P\n\ntype t.Seg derive [Clone] pub\n    a: t.P\n    n: u32\nend t.Seg\n\nfn t.c(k: u32) -> u32 uses [] panics never\n    let g = t.Seg {\n        a: t.P {\n            x: k\n        }\n        n: 1u32\n    }\n    let h = g.clone()\n    (core.num.Wrapping.new(h.a.x) + core.num.Wrapping.new(h.n)).get()\nend t.c\n\nfn t.main() -> () uses [] panics may\n    core.check.eq(t.c(4u32), 5u32)\nend t.main\n";
     let t = Tmp::new("final_nested_clone", src);
     assert_eq!(run(&["run"], &t.0).status.code(), Some(0));
     let k = run(&["kir", "t.c", "--run", "4"], &t.0);
@@ -2641,7 +2639,7 @@ fn t.main() -> () uses [] panics may\n    core.check.eq(t.c(4u32), 5u32)\nend t.
 /// Fable の最終レビュー M1: `--opt` の定数の畳み込みの `saturating_*` は型の最小・最大で切る (参照実行器と同じ算術)。
 #[test]
 fn final_review_opt_folds_saturating_like_the_reference() {
-    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = 200u8.saturating_add(100u8)\n    let b = 0u32.saturating_sub(1u32)\n    let c = -100i8.saturating_sub(100i8)\n    let d = u64.from_u8(a).wrapping_add(u64.from_u32(b))\n    d.wrapping_add(u64.from_u32(c.count_ones())).wrapping_add(u64.from_u32(k))\nend t.s\n";
+    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = (core.num.Saturating.new(200u8) + core.num.Saturating.new(100u8)).get()\n    let b = (core.num.Saturating.new(0u32) - core.num.Saturating.new(1u32)).get()\n    let c = -100i8.saturating_sub(100i8)\n    let d = (core.num.Wrapping.new(u64.from_u8(a)) + core.num.Wrapping.new(u64.from_u32(b))).get()\n    let v6 = core.num.Wrapping.new(d)\n    let v6a = v6 + core.num.Wrapping.new(u64.from_u32(c.count_ones()))\n    (v6a + core.num.Wrapping.new(u64.from_u32(k))).get()\nend t.s\n";
     kir_review_cases("final_sat", fns, "t.s", &[(&["0"], "t.s(0u32)", "256u64", "256")]);
     let t = Tmp::new("final_sat_opt", &format!("{}\nfn t.main() -> () uses [] panics never\nend t.main\n", fns));
     let k = kir_run(&["kir", "t.s", "--opt", "--run", "0"], &t.0);
@@ -2735,22 +2733,22 @@ fn long_form_num_conversions_lower_to_kir_and_match_the_interpreter() {
     let src = r#"fn t.main() -> () uses [io.console.out] panics may
     let a = core.num.u32.try_from_u64(5u64)
     let b = core.num.u64.from_u32(7u32)
-    let c = 4000000000u32.wrapping_add(300000000u32)
+    let c = (core.num.Wrapping.new(4_000_000_000u32) + core.num.Wrapping.new(300_000_000u32)).get()
     let d = core.num.u8.try_from_u32(300u32)
     match a {
         Ok(v) => core.check.eq(v, 5u32)
-        Err(_e) => core.panic.panic("bad")
+        Err(_) => core.panic.panic("bad")
     }
     core.check.eq(b, 7u64)
-    core.check.eq(c, 5032704u32)
+    core.check.eq(c, 5_032_704u32)
     core.check.eq(core.num.u32.from_u8(3u8), 3u32)
     match d {
-        Ok(_v) => core.panic.panic("bad2")
-        Err(_e) => ()
+        Ok(_) => core.panic.panic("bad2")
+        Err(_) => ()
     }
     match std.io.print_line("ok") {
         Ok(u) => u
-        Err(_e) => ()
+        Err(_) => ()
     }
 end t.main
 "#;

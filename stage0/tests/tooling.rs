@@ -824,19 +824,22 @@ test t.main.test_c_ops
 end t.main.test_c_ops
 
 test t.main.test_d_mul
-    let x = 100000000000i128
-    core.check.eq(x * x, 10000000000000000000000i128)
-    core.check.eq(x.checked_mul(x), Some(10000000000000000000000i128))
-    core.check.eq(x.wrapping_mul(3i128), 300000000000i128)
+    let x = 100_000_000_000i128
+    core.check.eq(x * x, 10_000_000_000_000_000_000_000i128)
+    core.check.eq(x.checked_mul(x), Some(10_000_000_000_000_000_000_000i128))
+    core.check.eq(
+        (core.num.Wrapping.new(x) * core.num.Wrapping.new(3i128)).get(),
+        300_000_000_000i128,
+    )
 end t.main.test_d_mul
 
 test t.main.test_e_cmp_shift
     let x = core.num.u128.MAX
     core.check.eq(x > 5u128, true)
-    core.check.eq(x.wrapping_add(1u128), 0u128)
+    core.check.eq((core.num.Wrapping.new(x) + core.num.Wrapping.new(1u128)).get(), 0u128)
     core.check.eq(core.num.i32.MIN < 0i32, true)
     core.check.eq(core.num.i8.MIN, -128i8)
-    core.check.eq(core.num.i16.MAX, 32767i16)
+    core.check.eq(core.num.i16.MAX, 32_767i16)
 end t.main.test_e_cmp_shift
 
 test t.main.test_f_neg_conv
@@ -844,8 +847,8 @@ test t.main.test_f_neg_conv
     core.check.eq(-x, -5i128)
     let y = i128.from_i64(-7i64)
     core.check.eq(y, -7i128)
-    let z = u128.from_u64(18446744073709551615u64)
-    core.check.eq(z.wrapping_add(1u128) > z, true)
+    let z = u128.from_u64(18_446_744_073_709_551_615u64)
+    core.check.eq((core.num.Wrapping.new(z) + core.num.Wrapping.new(1u128)).get() > z, true)
 end t.main.test_f_neg_conv
 
 test t.main.test_g_try_conv

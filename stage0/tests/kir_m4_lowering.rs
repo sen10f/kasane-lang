@@ -98,28 +98,28 @@ end t.main
 fn match_on_ref_option_items() {
     check_form_on(
         "m4l_ref_option",
-        r#"fn t.sum(v: &std.vec.Vec<Option<u32>>) -> u32 uses [] panics never
-    let mut total = 0u32
-    for x in v.iter() {
-        match x {
-            Some(n) => {
-                total = total.wrapping_add(*n)
-            }
-            None => {
-                total = total.wrapping_add(100u32)
-            }
-        }
-    }
-    total
-end t.sum
-
-fn t.main() -> () uses [io.console.out] panics may
+        r#"fn t.main() -> () uses [io.console.out] panics may
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(Some(5u32)))
     core.mem.drop(v.push(None))
     core.check.eq(t.sum(&v), 105u32)
     std.io.print_line("ok")
 end t.main
+
+fn t.sum(v: &std.vec.Vec<Option<u32>>) -> u32 uses [] panics never
+    let mut total = core.num.Wrapping.new(0u32)
+    for x in v.iter() {
+        match x {
+            Some(n) => {
+                total = total + core.num.Wrapping.new(*n)
+            }
+            None => {
+                total = total + core.num.Wrapping.new(100u32)
+            }
+        }
+    }
+    total.get()
+end t.sum
 "#,
         "ok\n",
         false,
@@ -164,27 +164,31 @@ fn for_enumerate_destructuring() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     check_form(
         "m4l_enumerate",
-        r#"fn t.weighted(v: &std.vec.Vec<u32>) -> usize uses [] panics never
-    let mut total = 0usize
-    for (i, x) in core.iter.enumerate(v.iter()) {
-        total = total.wrapping_add(i.wrapping_mul(usize.from_u32(*x)))
-    }
-    total
-end t.weighted
-
-fn t.main() -> () uses [io.console.out] panics may
+        r#"fn t.main() -> () uses [io.console.out] panics may
     let a = [10u32, 20u32, 30u32]
-    let mut total = 0usize
+    let mut total = core.num.Wrapping.new(0usize)
     for (i, x) in core.iter.enumerate(a.iter()) {
-        total = total.wrapping_add(i.wrapping_mul(usize.from_u32(*x)))
+        let v13 = core.num.Wrapping.new(i)
+        let w13 = (v13 * core.num.Wrapping.new(usize.from_u32(*x))).get()
+        total = total.wrapping_add(w13)
     }
-    core.check.eq(total, 80usize)
+    core.check.eq(total.get(), 80usize)
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(1u32))
     core.mem.drop(v.push(5u32))
     core.check.eq(t.weighted(&v), 5usize)
     std.io.print_line("ok")
 end t.main
+
+fn t.weighted(v: &std.vec.Vec<u32>) -> usize uses [] panics never
+    let mut total = core.num.Wrapping.new(0usize)
+    for (i, x) in core.iter.enumerate(v.iter()) {
+        let v4 = core.num.Wrapping.new(i)
+        let w4 = (v4 * core.num.Wrapping.new(usize.from_u32(*x))).get()
+        total = total.wrapping_add(w4)
+    }
+    total.get()
+end t.weighted
 "#,
         "ok\n",
     );

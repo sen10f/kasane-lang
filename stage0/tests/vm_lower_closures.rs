@@ -164,28 +164,7 @@ fn t.main() -> () uses [alloc, io.console.out] panics may
 end t.main
 "#;
 
-const PACK: &str = r#"fn t.owned(n: u32, name: &str) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
-    let s = std.string.String.new()
-    let f = fn() -> usize capture [move s, move n, move name] {
-        s.len().wrapping_add(usize.from_u32(n)).wrapping_add(name.len())
-    }
-    let g = alloc.closure.pack(f)?
-    Ok(g)
-end t.owned
-
-fn t.plain() -> usize uses [] panics never
-    5usize
-end t.plain
-
-fn t.pick(k: bool) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
-    if k {
-        t.owned(10u32, "abc")
-    } else {
-        alloc.closure.pack(t.plain)
-    }
-end t.pick
-
-fn t.main() -> () uses [alloc, io.console.out] panics may
+const PACK: &str = r#"fn t.main() -> () uses [alloc, io.console.out] panics may
     match t.pick(true) {
         Ok(g) => {
             core.check.eq(g(), 13usize)
@@ -199,6 +178,28 @@ fn t.main() -> () uses [alloc, io.console.out] panics may
     }
     core.mem.drop(std.io.print_line("ok"))
 end t.main
+
+fn t.owned(n: u32, name: &str) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    let s = std.string.String.new()
+    let f = fn() -> usize capture [move n, move name, move s] {
+        let v4 = core.num.Wrapping.new(s.len())
+        (v4 + core.num.Wrapping.new(usize.from_u32(n)) + core.num.Wrapping.new(name.len())).get()
+    }
+    let g = alloc.closure.pack(f)?
+    Ok(g)
+end t.owned
+
+fn t.pick(k: bool) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    if k {
+        t.owned(10u32, "abc")
+    } else {
+        alloc.closure.pack(t.plain)
+    }
+end t.pick
+
+fn t.plain() -> usize uses [] panics never
+    5usize
+end t.plain
 "#;
 
 const BLOCK_VAL: &str = r#"fn t.main() -> () uses [io.console.out] panics never

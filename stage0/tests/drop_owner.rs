@@ -194,7 +194,9 @@ end t.main
 fn t.mark(log: *mut u64, n: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+        let v63 = core.num.Wrapping.new(old)
+        let w63 = (v63 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(n)).get()
+        core.ptr.write(log, w63)
     }
 end t.mark
 
@@ -260,7 +262,9 @@ end t.main
 fn t.mark(log: *mut u64, n: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+        let v57 = core.num.Wrapping.new(old)
+        let w57 = (v57 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(n)).get()
+        core.ptr.write(log, w57)
     }
 end t.mark
 
@@ -327,10 +331,20 @@ fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
     t.p(self.log, self.id)
 end t.D.drop
 
+fn t.fin(lg: *mut u64, want: u64) -> () uses [io.console.out] panics may
+    let v = unsafe "drop" "read the drop log" {
+        core.ptr.read(core.ptr.as_const(lg))
+    }
+    core.check.eq(v, want)
+    core.mem.drop(std.io.print_line("ok"))
+end t.fin
+
 fn t.p(log: *mut u64, n: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(n))
+        let v14 = core.num.Wrapping.new(old)
+        let w14 = (v14 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(n)).get()
+        core.ptr.write(log, w14)
     }
 end t.p
 
@@ -340,15 +354,6 @@ fn t.yes(lg: *mut u64) -> bool uses [] panics never
     }
     v < 1_000_000_000_000u64
 end t.yes
-
-fn t.fin(lg: *mut u64, want: u64) -> () uses [io.console.out] panics may
-    let v = unsafe "drop" "read the drop log" {
-        core.ptr.read(core.ptr.as_const(lg))
-    }
-    core.check.eq(v, want)
-    core.mem.drop(std.io.print_line("ok"))
-end t.fin
-
 "#;
 
 const P7: &str = r#"fn t.ignore[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: panics](lg: *mut u64, _f: F) -> () uses [E] panics P
@@ -378,11 +383,6 @@ const P8: &str = r#"fn t.inner[F: core.ops.FnOnce<(), (), E, P>, E: uses, P: pan
     t.p(lg, 7u64)
 end t.inner
 
-fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](lg: *mut u64, f: F) -> () uses [E] panics P
-    t.inner(lg, f)
-    t.p(lg, 8u64)
-end t.outer
-
 fn t.main() -> () uses [io.console.out] panics may
     let mut log = 0u64
     let lg = unsafe "drop" "the drop log of the test" {
@@ -397,8 +397,13 @@ fn t.main() -> () uses [io.console.out] panics may
     }
     t.outer(lg, c)
     t.p(lg, 9u64)
-    t.fin(lg, 31789u64)
+    t.fin(lg, 31_789u64)
 end t.main
+
+fn t.outer[F: core.ops.Fn<(), (), E, P>, E: uses, P: panics](lg: *mut u64, f: F) -> () uses [E] panics P
+    t.inner(lg, f)
+    t.p(lg, 8u64)
+end t.outer
 "#;
 
 const P9: &str = r#"static t.S: std.sync.Mutex<u32> = std.sync.Mutex.new(0u32)

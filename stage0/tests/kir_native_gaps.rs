@@ -39,22 +39,26 @@ fn native_checked_trunc_and_const_receivers_match_interpreter() {
         Some(v) => core.check.eq(v, 0i32 - 4i32)
         None => std.io.print_line("i32 none")?
     }
-    core.check.eq(core.num.i32.MAX.saturating_add(1i32), core.num.i32.MAX)
-    core.check.eq(core.num.i64.MIN.wrapping_neg(), core.num.i64.MIN)
-    core.check.eq(core.num.i16.MIN.saturating_sub(1i16), core.num.i16.MIN)
+    let v26 = core.num.Saturating.new(core.num.i32.MAX)
+    let w26 = (v26 + core.num.Saturating.new(1i32)).get()
+    core.check.eq(w26, core.num.i32.MAX)
+    core.check.eq((-core.num.Wrapping.new(core.num.i64.MIN)).get(), core.num.i64.MIN)
+    let v28 = core.num.Saturating.new(core.num.i16.MIN)
+    let w28 = (v28 - core.num.Saturating.new(1i16)).get()
+    core.check.eq(w28, core.num.i16.MIN)
     t.show_opt_i64(core.num.f64.INFINITY.trunc_to_i64())?
     t.show_opt_i64(core.num.f64.NEG_INFINITY.trunc_to_i64())?
     t.show_opt_i64(core.num.f64.NAN.trunc_to_i64())?
-    t.show_opt_i64(9223372036854775807.0f64.trunc_to_i64())?
-    t.show_opt_i64(9223372036854774784.0f64.trunc_to_i64())?
-    t.show_opt_i64((0.0f64 - 9223372036854775808.0f64).trunc_to_i64())?
-    t.show_opt_u64(18446744073709551615.0f64.trunc_to_u64())?
-    t.show_opt_u64(18446744073709549568.0f64.trunc_to_u64())?
+    t.show_opt_i64(9.223372036854775807e18f64.trunc_to_i64())?
+    t.show_opt_i64(9.223372036854774784e18f64.trunc_to_i64())?
+    t.show_opt_i64((0.0f64 - 9.223372036854775808e18f64).trunc_to_i64())?
+    t.show_opt_u64(1.8446744073709551615e19f64.trunc_to_u64())?
+    t.show_opt_u64(1.8446744073709549568e19f64.trunc_to_u64())?
     t.show_opt_u64((0.0f64 - 0.5f64).trunc_to_u64())?
     t.show_opt_u64((0.0f64 - 1.0f64).trunc_to_u64())?
     core.check.eq(core.num.f64.NAN.trunc_to_u8(), None)
     core.check.eq(core.num.f32.INFINITY.trunc_to_i32(), None)
-    core.check.eq(2147483520.0f32.trunc_to_i32(), Some(2147483520i32))
+    core.check.eq(2147483520.0f32.trunc_to_i32(), Some(2_147_483_520i32))
     core.check.eq(2147483648.0f32.trunc_to_i32(), None)
     core.check.eq(255.5f64.trunc_to_u8(), Some(255u8))
     core.check.eq((0.0f64 - 127.9f64).trunc_to_i8(), Some(0i8 - 127i8))
@@ -65,7 +69,7 @@ end t.main
 fn t.show_opt_i64(v: Option<i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match v {
         Some(x) => {
-            let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+            let mut s = std.string.String.new()
             core.mem.drop(alloc.fmt.write(&mut s, &x))
             std.io.print_line(s.as_str())?
         }
@@ -77,7 +81,7 @@ end t.show_opt_i64
 fn t.show_opt_u64(v: Option<u64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     match v {
         Some(x) => {
-            let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+            let mut s = std.string.String.new()
             core.mem.drop(alloc.fmt.write(&mut s, &x))
             std.io.print_line(s.as_str())?
         }
@@ -210,32 +214,32 @@ end t.main
 #[test]
 fn native_for_over_field_vec_of_strings_matches_interpreter() {
     let src = r#"type t.Env
-    items: alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>
+    items: std.vec.Vec<std.string.String>
 end t.Env
 
 fn t.count(self: &t.Env) -> usize uses [] panics never
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for x in self.items.iter() {
-        n = n.wrapping_add(x.len())
+        n = n + core.num.Wrapping.new(x.len())
     }
-    n
+    n.get()
 end t.count
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut items = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    match alloc.string.String.from_str(std.alloc.SYSTEM, "abc") {
-        Ok(s) => {
-            match items.push(s) {
-                Ok(()) => {
-                }
-                Err(_) => {
-                }
+    let mut items = std.vec.Vec.new()
+    match std.string.String.from_str("abc") {
+        Ok(s) => match items.push(s) {
+            Ok(()) => {
+            }
+            Err(_) => {
             }
         }
         Err(_) => {
         }
     }
-    let env = t.Env { items: items }
+    let env = t.Env {
+        items: items
+    }
     core.check.eq(t.count(&env), 3usize)
     std.io.print_line("d1 ok")?
     Ok(())
@@ -249,23 +253,21 @@ end t.main
 /// for s in v.iter() (v: &mut Vec<String>)。
 #[test]
 fn native_for_over_mut_param_vec_of_strings_matches_interpreter() {
-    let src = r#"fn t.fill(v: &mut alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> usize uses [] panics never
-    let mut n = 0usize
+    let src = r#"fn t.fill(v: &mut std.vec.Vec<std.string.String>) -> usize uses [] panics never
+    let mut n = core.num.Wrapping.new(0usize)
     for s in v.iter() {
-        n = n.wrapping_add(s.len())
+        n = n + core.num.Wrapping.new(s.len())
     }
-    n
+    n.get()
 end t.fill
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut items = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    match alloc.string.String.from_str(std.alloc.SYSTEM, "abcd") {
-        Ok(s) => {
-            match items.push(s) {
-                Ok(()) => {
-                }
-                Err(_) => {
-                }
+    let mut items = std.vec.Vec.new()
+    match std.string.String.from_str("abcd") {
+        Ok(s) => match items.push(s) {
+            Ok(()) => {
+            }
+            Err(_) => {
             }
         }
         Err(_) => {
@@ -284,15 +286,24 @@ end t.main
 /// for a in v.as_slice().iter() on Vec<String>。
 #[test]
 fn native_for_over_as_slice_of_returned_vec_of_strings_matches_interpreter() {
-    let src = r#"fn t.names() -> alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System> uses [alloc] panics never
-    let mut items = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    match alloc.string.String.from_str(std.alloc.SYSTEM, "abc") {
-        Ok(s) => {
-            match items.push(s) {
-                Ok(()) => {
-                }
-                Err(_) => {
-                }
+    let src = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let v = t.names()
+    let mut n = core.num.Wrapping.new(0usize)
+    for a in v.as_slice().iter() {
+        n = n + core.num.Wrapping.new(a.as_str().len())
+    }
+    core.check.eq(n.get(), 3usize)
+    std.io.print_line("d7 ok")?
+    Ok(())
+end t.main
+
+fn t.names() -> std.vec.Vec<std.string.String> uses [alloc] panics never
+    let mut items = std.vec.Vec.new()
+    match std.string.String.from_str("abc") {
+        Ok(s) => match items.push(s) {
+            Ok(()) => {
+            }
+            Err(_) => {
             }
         }
         Err(_) => {
@@ -300,17 +311,6 @@ fn native_for_over_as_slice_of_returned_vec_of_strings_matches_interpreter() {
     }
     items
 end t.names
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let v = t.names()
-    let mut n = 0usize
-    for a in v.as_slice().iter() {
-        n = n.wrapping_add(a.as_str().len())
-    }
-    core.check.eq(n, 3usize)
-    std.io.print_line("d7 ok")?
-    Ok(())
-end t.main
 "#;
     let out = agree_with_interpreter("native_for_over_as_slice_of_returned_vec", src);
     assert_native_release("native_for_over_as_slice_of_returned_vec", src);

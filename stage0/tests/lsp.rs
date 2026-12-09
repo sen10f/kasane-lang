@@ -17,30 +17,9 @@ const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\ne
 const WAIT: Duration = Duration::from_secs(20);
 
 /// 非 ASCII (あ = BMP、😀 = BMP 外で UTF-16 では 2 単位) の後ろに誤りのある行を含む。
-const SRC_BAD: &str = "\
-/// 2 つの数を足す。
-/// 2 行目の説明。
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
+const SRC_BAD: &str = "/// 2 つの数を足す。\n/// 2 行目の説明。\nfn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [] panics never pub\n    let n = \"あ😀\".len().wrapping_ad(1usize)\n    t.add(1u32, 2u32)\nend t.main\n";
 
-fn t.main() -> u32 uses [] panics never pub
-    let n = \"あ😀\".len().wrapping_ad(1usize)
-    t.add(1u32, 2u32)
-end t.main
-";
-
-const SRC_GOOD: &str = "\
-/// 2 つの数を足す。
-/// 2 行目の説明。
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> u32 uses [] panics never pub
-    t.add(1u32, 2u32)
-end t.main
-";
+const SRC_GOOD: &str = "/// 2 つの数を足す。\n/// 2 行目の説明。\nfn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [] panics never pub\n    t.add(1u32, 2u32)\nend t.main\n";
 
 struct Tmp(PathBuf);
 impl Tmp {
@@ -462,11 +441,7 @@ fn t.main() -> u32 uses [] panics never pub
 end t.main
 ";
 
-const TWO_UTIL: &str = "\
-fn t.util.inc(a: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(1u32)
-end t.util.inc
-";
+const TWO_UTIL: &str = "fn t.util.inc(a: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get()\nend t.util.inc\n";
 
 impl Tmp {
     /// 2 ファイルのパッケージ (t と t.util)。
@@ -702,15 +677,7 @@ fn t.use_pair(p: t.other.Pair) -> u32 uses [] panics never pub
 end t.use_pair
 ";
 
-const OTHER_MOD: &str = "\
-type t.other.Pair pub
-    x: u32
-end t.other.Pair
-
-fn t.other.go(a: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(1u32)
-end t.other.go
-";
+const OTHER_MOD: &str = "\\\ntype t.other.Pair pub\n    x: u32\nend t.other.Pair\n\nfn t.other.go(a: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get()\nend t.other.go\n";
 
 #[test]
 fn hover_definition_fqn_calls_across_modules_std_and_types() {
@@ -940,16 +907,7 @@ fn hover_definition_dyn_method_calls_resolve_to_trait() {
     c.shutdown();
 }
 
-const SRC_SEM: &str = "\
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> u32 uses [io.console.out] panics never pub
-    let x: u32 = t.add(1u32, 2u32)
-    x.wrapping_add(3u32)
-end t.main
-";
+const SRC_SEM: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [io.console.out] panics never pub\n    let x: u32 = t.add(1u32, 2u32)\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(3u32)).get()\nend t.main\n";
 
 /// 意味トークンの data を (行, 桁, 長さ, 種類名, 修飾) に戻す。
 fn decode_tokens(res: &Value) -> Vec<(u32, u32, u32, String, u32)> {

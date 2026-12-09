@@ -14,46 +14,7 @@ fn dump(name: &str, src: &str, table: &str) -> Vec<String> {
     v
 }
 
-const S1C_SRC: &str = "trait t.H
-    fn handle(self: &Self) -> u32 uses [] panics never
-end t.H
-
-type t.X
-    v: u32
-end t.X
-
-impl t.H for t.X
-fn t.X.handle(self: &t.X) -> u32 uses [] panics never impls t.H
-    self.v
-end t.X.handle
-
-fn t.X.bump(self: &mut t.X) -> () uses [] panics never
-    self.v = self.v.wrapping_add(1u32)
-end t.X.bump
-
-fn t.sink(h: &dyn t.H) -> u32 uses [] panics never
-    h.handle()
-end t.sink
-
-fn t.sl(x: &[u32]) -> usize uses [] panics never
-    x.len()
-end t.sl
-
-fn t.ro(x: &t.X) -> u32 uses [] panics never
-    x.handle()
-end t.ro
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    let mut x = t.X { v: 7u32 }
-    x.bump()
-    let a = [1u32, 2u32]
-    let n = t.sl(&a)
-    let m = t.ro(&mut x)
-    let k = t.sink(&x)
-    core.check.eq(k, 7u32)
-    Ok(())
-end t.main
-";
+const S1C_SRC: &str = "trait t.H\n    fn handle(self: &Self) -> u32 uses [] panics never\nend t.H\n\ntype t.X\n    v: u32\nend t.X\n\nfn t.X.bump(self: &mut t.X) -> () uses [] panics never\n    self.v = (core.num.Wrapping.new(self.v) + core.num.Wrapping.new(1u32)).get()\nend t.X.bump\n\nimpl t.H for t.X\nfn t.X.handle(self: &t.X) -> u32 uses [] panics never impls t.H\n    self.v\nend t.X.handle\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let mut x = t.X {\n        v: 7u32\n    }\n    x.bump()\n    let a = [1u32, 2u32]\n    let n = t.sl(&a)\n    let m = t.ro(&mut x)\n    let k = t.sink(&x)\n    core.check.eq(k, 7u32)\n    Ok(())\nend t.main\n\nfn t.ro(x: &t.X) -> u32 uses [] panics never\n    x.handle()\nend t.ro\n\nfn t.sink(h: &dyn t.H) -> u32 uses [] panics never\n    h.handle()\nend t.sink\n\nfn t.sl(x: &[u32]) -> usize uses [] panics never\n    x.len()\nend t.sl\n";
 
 #[test]
 fn s1c_coercions_recorded() {
@@ -111,27 +72,7 @@ fn dump_of(name: &str, src: &str) -> String {
     text(&out.stderr)
 }
 
-const SRC: &str = "\
-type t.P derive [Debug] pub
-    x: u32
-end t.P
-
-fn t.go(p: &mut t.P, v: &[u32]) -> u32 uses [] panics may pub
-    let a = 1u32
-    let c = fn(y: u32) -> u32 capture [move a] {
-        y.wrapping_add(a)
-    }
-    p.x = c(v[0])
-    match v.len() {
-        0 => *&p.x
-        _ => a
-    }
-end t.go
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    Ok(())
-end t.main
-";
+const SRC: &str = "type t.P derive [Debug] pub\n    x: u32\nend t.P\n\nfn t.go(p: &mut t.P, v: &[u32]) -> u32 uses [] panics may pub\n    let a = 1u32\n    let c = fn(y: u32) -> u32 capture [move a] {\n        (core.num.Wrapping.new(y) + core.num.Wrapping.new(a)).get()\n    }\n    p.x = c(v[0])\n    match v.len() {\n        0 => *&p.x\n        _ => a\n    }\nend t.go\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
 
 #[test]
 fn s1e_tree_has_types_places_and_captures() {
@@ -231,35 +172,7 @@ fn side(table: &str, src: &str, name: &str) -> Vec<String> {
 
 #[test]
 fn s1a_resolved_fn_kinds() {
-    let src = "\
-trait t.Speak pub
-    fn say(self: &Self) -> i64 uses [] panics never
-end t.Speak
-
-enum t.Shape pub
-    A(u32)
-    B
-end t.Shape
-
-fn t.helper(x: u32) -> u32 uses [] panics never
-    x
-end t.helper
-
-fn t.call_dyn(s: &dyn t.Speak) -> i64 uses [] panics never
-    s.say()
-end t.call_dyn
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let a = t.helper(1u32)
-    let s = t.Shape.A(a)
-    let f = fn(x: u32) -> u32 capture [] {
-        x
-    }
-    let b = f(a)
-    let n = a.wrapping_add(b)
-    Ok(())
-end t.main
-";
+    let src = "enum t.Shape pub\n    A(u32)\n    B\nend t.Shape\n\ntrait t.Speak pub\n    fn say(self: &Self) -> i64 uses [] panics never\nend t.Speak\n\nfn t.call_dyn(s: &dyn t.Speak) -> i64 uses [] panics never\n    s.say()\nend t.call_dyn\n\nfn t.helper(x: u32) -> u32 uses [] panics never\n    x\nend t.helper\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let a = t.helper(1u32)\n    let s = t.Shape.A(a)\n    let f = fn(x: u32) -> u32 capture [] {\n        x\n    }\n    let b = f(a)\n    let n = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    Ok(())\nend t.main\n";
     let rows = side("resolved_fn", src, "s1a_kinds");
     let has = |pat: &str| rows.iter().any(|r| r.contains(pat));
     assert!(has("t.main\t") && has("Def t.helper"), "{rows:?}");

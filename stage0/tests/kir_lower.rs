@@ -54,34 +54,7 @@ fn kir_opt_values_match_tree_walker() {
 
 #[test]
 fn kir_while_and_loop_have_types() {
-    let fns = "fn t.spin(n: u32) -> u32 uses [] panics never
-    let mut i = 0u32
-    loop {
-        i = i.wrapping_add(1u32)
-        if i > n {
-            break
-        }
-    }
-    i
-end t.spin
-
-fn t.count(n: u32) -> u32 uses [] panics never
-    let mut i = 0u32
-    while i < n {
-        i = i + 1u32
-    }
-    i
-end t.count
-
-fn t.forever(n: u32) -> u32 uses [] panics never
-    loop {
-        if n == 0u32 {
-            return 1u32
-        }
-    }
-end t.forever
-
-";
+    let fns = "fn t.count(n: u32) -> u32 uses [] panics never\n    let mut i = 0u32\n    while i < n {\n        i = i + 1u32\n    }\n    i\nend t.count\n\nfn t.forever(n: u32) -> u32 uses [] panics never\n    loop {\n        if n == 0u32 {\n            return 1u32\n        }\n    }\nend t.forever\n\nfn t.spin(n: u32) -> u32 uses [] panics never\n    let mut i = core.num.Wrapping.new(0u32)\n    loop {\n        i = i + core.num.Wrapping.new(1u32)\n        if i.get() > n {\n            break\n        }\n    }\n    i.get()\nend t.spin\n";
     assert_all_typed("kir_loop_types", &main_wrap(fns, "    core.check.eq(t.spin(3u32), 4u32)\n    core.check.eq(t.count(3u32), 3u32)\n"));
 }
 
@@ -135,28 +108,10 @@ end t.bad
 
 #[test]
 fn kir_function_item_as_value_has_a_function_type() {
-    let fns = "fn t.double(x: u32) -> u32 uses [] panics never
-    x.wrapping_add(x)
-end t.double
-
-fn t.apply() -> u32 uses [] panics never
-    let f = t.double
-    f(3u32)
-end t.apply
-
-";
+    let fns = "fn t.apply() -> u32 uses [] panics never\n    let f = t.double\n    f(3u32)\nend t.apply\n\nfn t.double(x: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(x)).get()\nend t.double\n";
     assert_all_typed("kir_fn_item_typed", &main_wrap(fns, "    core.check.eq(t.apply(), 6u32)\n"));
     // 関数項目の引数の型が宣言と違えば、クロージャの呼び出しとして E2023 にする。
-    let bad = "fn t.double(x: u32) -> u32 uses [] panics never
-    x.wrapping_add(x)
-end t.double
-
-fn t.bad() -> u32 uses [] panics never
-    let f = t.double
-    f(true)
-end t.bad
-
-";
+    let bad = "fn t.bad() -> u32 uses [] panics never\n    let f = t.double\n    f(true)\nend t.bad\n\nfn t.double(x: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(x)).get()\nend t.double\n";
     let t = Tmp::new("kir_fn_item_arg_mismatch", &main_wrap(bad, ""));
     let o = run(&["check", "--json"], &t.0);
     let out = text(&o.stdout);
@@ -271,53 +226,7 @@ fn kir_iter_adapters_are_typed_through_the_impl() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // `map` / `filter` の結果の E・P (効果・panic の実引数) は型変数にならない。`enumerate` / `take` / `count` の
     // `T` は、境界 `I: Iterator<T, E, P>` の I の impl (`Range` / `Enumerate` / 利用者の型) から決まる (型変数 0)。
-    let fns = "type t.Upto pub
-    cur: u32
-    stop: u32
-end t.Upto
-
-impl core.iter.Iterator<u32, [], never> for t.Upto
-fn t.Upto.next(self: &mut t.Upto) -> Option<u32> uses [] panics never impls core.iter.Iterator<u32, [], never>
-    if self.cur < self.stop {
-        let v = self.cur
-        self.cur = self.cur.wrapping_add(1u32)
-        Some(v)
-    } else {
-        None
-    }
-end t.Upto.next
-
-fn t.chain(n: i32) -> i32 uses [] panics never
-    core.iter.fold(
-        core.iter.map(
-            core.iter.filter(
-                core.iter.range(0i32, n),
-                fn(x: &i32) -> bool capture [] {
-                    *x > 2i32
-                },
-            ),
-            fn(x: i32) -> i32 capture [] {
-                x.wrapping_mul(2i32)
-            },
-        ),
-        0i32,
-        fn(a: i32, x: i32) -> i32 capture [] {
-            a.wrapping_add(x)
-        },
-    )
-end t.chain
-
-fn t.count_it() -> usize uses [] panics never
-    core.iter.count(core.iter.enumerate(core.iter.take(core.iter.range(0u8, 9u8), 2usize)))
-end t.count_it
-
-fn t.user_sum() -> u32 uses [] panics never
-    core.iter.fold(t.Upto { cur: 0u32, stop: 4u32 }, 0u32, fn(a: u32, x: u32) -> u32 capture [] {
-        a.wrapping_add(x)
-    })
-end t.user_sum
-
-";
+    let fns = "type t.Upto pub\n    cur: u32\n    stop: u32\nend t.Upto\n\nimpl core.iter.Iterator<u32, [], never> for t.Upto\nfn t.Upto.next(self: &mut t.Upto) -> Option<u32> uses [] panics never impls core.iter.Iterator<u32, [], never>\n    if self.cur < self.stop {\n        let v = self.cur\n        self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u32)).get()\n        Some(v)\n    } else {\n        None\n    }\nend t.Upto.next\n\nfn t.chain(n: i32) -> i32 uses [] panics never\n    core.iter.fold(\n        core.iter.map(\n            core.iter.filter(\n                core.iter.range(0i32, n),\n                fn(x: &i32) -> bool capture [] {\n                    *x > 2i32\n                },\n            ),\n            fn(x: i32) -> i32 capture [] {\n                (core.num.Wrapping.new(x) * core.num.Wrapping.new(2i32)).get()\n            },\n        ),\n        0i32,\n        fn(a: i32, x: i32) -> i32 capture [] {\n            (core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get()\n        },\n    )\nend t.chain\n\nfn t.count_it() -> usize uses [] panics never\n    core.iter.count(core.iter.enumerate(core.iter.take(core.iter.range(0u8, 9u8), 2usize)))\nend t.count_it\n\nfn t.user_sum() -> u32 uses [] panics never\n    core.iter.fold(t.Upto {\n        cur: 0u32\n        stop: 4u32\n    }, 0u32, fn(a: u32, x: u32) -> u32 capture [] {\n        (core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get()\n    })\nend t.user_sum\n";
     assert_all_typed("kir_iter_adapters_typed", &main_wrap(fns, ""));
 }
 
@@ -1444,7 +1353,7 @@ type t.Outer pub
 end t.Outer
 
 fn t.Acc.add(self: &mut t.Acc, v: i64) -> () uses [] panics never pub
-    self.total = self.total.wrapping_add(v)
+    self.total = (core.num.Wrapping.new(self.total) + core.num.Wrapping.new(v)).get()
 end t.Acc.add
 
 fn t.Acc.get(self: &t.Acc) -> i64 uses [] panics never pub
@@ -1453,20 +1362,43 @@ end t.Acc.get
 
 fn t.Outer.bump(self: &mut t.Outer, v: i64) -> () uses [] panics never pub
     self.acc.add(v)
-    self.hits = self.hits.wrapping_add(1u32)
+    self.hits = (core.num.Wrapping.new(self.hits) + core.num.Wrapping.new(1u32)).get()
 end t.Outer.bump
 
-fn t.via_ref(a: &mut t.Acc) -> () uses [] panics never pub
-    a.add(2i64)
-    a.add(3i64)
-end t.via_ref
+fn t.hits(n: i64) -> u32 uses [] panics never pub
+    let mut o = t.Outer {
+        acc: t.Acc {
+            total: 1i64
+        }
+        hits: 0u32
+    }
+    let mut i = 0i64
+    while i < n {
+        o.bump(i)
+        i = i + 1i64
+    }
+    o.hits
+end t.hits
 
-fn t.via_deref(a: &mut t.Acc) -> () uses [] panics never pub
-    (*a).add(10i64)
-end t.via_deref
+fn t.outer(n: i64) -> i64 uses [] panics never pub
+    let mut o = t.Outer {
+        acc: t.Acc {
+            total: 1i64
+        }
+        hits: 0u32
+    }
+    let mut i = 0i64
+    while i < n {
+        o.bump(i)
+        i = i + 1i64
+    }
+    o.acc.get()
+end t.outer
 
 fn t.sum(n: i64) -> i64 uses [] panics never pub
-    let mut a = t.Acc { total: 0i64 }
+    let mut a = t.Acc {
+        total: 0i64
+    }
     let mut i = 0i64
     while i < n {
         a.add(i)
@@ -1477,25 +1409,14 @@ fn t.sum(n: i64) -> i64 uses [] panics never pub
     a.get()
 end t.sum
 
-fn t.outer(n: i64) -> i64 uses [] panics never pub
-    let mut o = t.Outer { acc: t.Acc { total: 1i64 }, hits: 0u32 }
-    let mut i = 0i64
-    while i < n {
-        o.bump(i)
-        i = i + 1i64
-    }
-    o.acc.get()
-end t.outer
+fn t.via_deref(a: &mut t.Acc) -> () uses [] panics never pub
+    a.add(10i64)
+end t.via_deref
 
-fn t.hits(n: i64) -> u32 uses [] panics never pub
-    let mut o = t.Outer { acc: t.Acc { total: 1i64 }, hits: 0u32 }
-    let mut i = 0i64
-    while i < n {
-        o.bump(i)
-        i = i + 1i64
-    }
-    o.hits
-end t.hits
+fn t.via_ref(a: &mut t.Acc) -> () uses [] panics never pub
+    a.add(2i64)
+    a.add(3i64)
+end t.via_ref
 "#;
 
 const METHOD_VALUE_SRC: &str = r#"type t.B
@@ -1641,33 +1562,33 @@ end t.main
     }
 }
 
-const ARRAY_SRC: &str = r#"fn t.sum_lit() -> u32 uses [] panics never pub
-    let mut s = 0u32
-    for x in [1u32, 2u32, 3u32] {
-        s = s.wrapping_add(x)
-    }
-    s
-end t.sum_lit
-
-fn t.sum_bytes() -> u8 uses [] panics never pub
-    let mut s = 0u8
-    let bs = [10u8, 20u8, 250u8]
-    for b in bs {
-        s = s.wrapping_add(b)
-    }
-    s
-end t.sum_bytes
-
-fn t.count_big(n: u8) -> u8 uses [] panics never pub
-    let mut c = 0u8
+const ARRAY_SRC: &str = r#"fn t.count_big(n: u8) -> u8 uses [] panics never pub
+    let mut c = core.num.Wrapping.new(0u8)
     let arr = [1u8, 2u8]
     for x in arr {
         if x > n {
-            c = c.wrapping_add(1u8)
+            c = c + core.num.Wrapping.new(1u8)
         }
     }
-    c
+    c.get()
 end t.count_big
+
+fn t.sum_bytes() -> u8 uses [] panics never pub
+    let mut s = core.num.Wrapping.new(0u8)
+    let bs = [10u8, 20u8, 250u8]
+    for b in bs {
+        s = s + core.num.Wrapping.new(b)
+    }
+    s.get()
+end t.sum_bytes
+
+fn t.sum_lit() -> u32 uses [] panics never pub
+    let mut s = core.num.Wrapping.new(0u32)
+    for x in [1u32, 2u32, 3u32] {
+        s = s + core.num.Wrapping.new(x)
+    }
+    s.get()
+end t.sum_lit
 "#;
 
 #[test]
@@ -1695,16 +1616,7 @@ fn kir_array_for_matches_tree_walker() {
 fn kir_array_of_aggregates_keeps_its_reason() {
     // 要素が所有物 (String) の配列は、移動と解放を扱わないので理由を付けて未対応にする
     // (所有物を持たない集成体の配列は、設計_KIR.md 17.21 で下ろした)。
-    let src = "fn t.g() -> usize uses [] panics never pub
-    let a = alloc.string.String.new(std.alloc.SYSTEM)
-    let b = alloc.string.String.new(std.alloc.SYSTEM)
-    let mut s = 0usize
-    for x in [a, b] {
-        s = s.wrapping_add(x.len())
-    }
-    s
-end t.g
-";
+    let src = "fn t.g() -> usize uses [] panics never pub\n    let a = std.string.String.new()\n    let b = std.string.String.new()\n    let mut s = core.num.Wrapping.new(0usize)\n    for x in [a, b] {\n        s = s + core.num.Wrapping.new(x.len())\n    }\n    s.get()\nend t.g\n";
     let t = Tmp::new("kir_array_agg", src);
     let o = run(&["kir", "t.g"], &t.0);
     assert_eq!(o.status.code(), Some(1));
@@ -1715,19 +1627,18 @@ end t.g
 // ---- 組み込みの Option / Result と checked_* (設計_KIR.md 11 章) ----
 
 /// Option / Result の試験用の関数。`main` の検査 (木走査) と `ksn kir --run` の両方で使う。
-const OPTRES_SRC: &str = r#"fn t.half(n: u32) -> Option<u32> uses [] panics may
-    if n % 2u32 == 0u32 {
-        Some(n / 2u32)
-    } else {
-        None
-    }
-end t.half
+const OPTRES_SRC: &str = r#"fn t.chained(a: i8, b: i8) -> Option<i8> uses [] panics never
+    let s = a.checked_mul(b)?
+    s.checked_sub(1i8)
+end t.chained
 
-fn t.first_half(n: u32) -> Option<u32> uses [] panics may
-    let h = t.half(n)?
-    let q = t.half(h)?
-    Some(q + 1u32)
-end t.first_half
+fn t.ck_div(a: i8, b: i8) -> Option<i8> uses [] panics never
+    a.checked_div(b)
+end t.ck_div
+
+fn t.ck_rem(a: i8, b: i8) -> Option<i8> uses [] panics never
+    a.checked_rem(b)
+end t.ck_rem
 
 fn t.classify(o: Option<u32>) -> u32 uses [] panics never
     match o {
@@ -1742,6 +1653,20 @@ fn t.cls(n: u32) -> u32 uses [] panics may
     t.classify(t.half(n))
 end t.cls
 
+fn t.first_half(n: u32) -> Option<u32> uses [] panics may
+    let h = t.half(n)?
+    let q = t.half(h)?
+    Some(q + 1u32)
+end t.first_half
+
+fn t.half(n: u32) -> Option<u32> uses [] panics may
+    if n % 2u32 == 0u32 {
+        Some(n / 2u32)
+    } else {
+        None
+    }
+end t.half
+
 fn t.last_even(n: u32) -> Option<u32> uses [] panics may
     let mut best = None
     let mut i = 0u32
@@ -1754,33 +1679,9 @@ fn t.last_even(n: u32) -> Option<u32> uses [] panics may
     best
 end t.last_even
 
-fn t.chained(a: i8, b: i8) -> Option<i8> uses [] panics never
-    let s = a.checked_mul(b)?
-    s.checked_sub(1i8)
-end t.chained
-
-fn t.ck_div(a: i8, b: i8) -> Option<i8> uses [] panics never
-    a.checked_div(b)
-end t.ck_div
-
-fn t.ck_rem(a: i8, b: i8) -> Option<i8> uses [] panics never
-    a.checked_rem(b)
-end t.ck_rem
-
-fn t.unit_ok(x: u8) -> Result<(), u8> uses [] panics never
-    if x > 10u8 {
-        return Err(x)
-    }
-    Ok(())
-end t.unit_ok
-
 fn t.neg(x: i64) -> Option<i64> uses [] panics never
-    Some(x.wrapping_sub(5i64))
+    Some((core.num.Wrapping.new(x) - core.num.Wrapping.new(5i64)).get())
 end t.neg
-
-fn t.pos(x: i32) -> Option<bool> uses [] panics never
-    Some(x > 0i32)
-end t.pos
 
 fn t.nothing() -> Option<u8> uses [] panics never
     None
@@ -1794,6 +1695,17 @@ fn t.pick(flag: bool) -> Result<u16, u16> uses [] panics never
     }
     r
 end t.pick
+
+fn t.pos(x: i32) -> Option<bool> uses [] panics never
+    Some(x > 0i32)
+end t.pos
+
+fn t.unit_ok(x: u8) -> Result<(), u8> uses [] panics never
+    if x > 10u8 {
+        return Err(x)
+    }
+    Ok(())
+end t.unit_ok
 "#;
 
 const OPTRES_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
@@ -1939,37 +1851,41 @@ fn kir_optres_examples_features_match_tree_walker() {
 // ---- Option / Result のペイロードに集成体・unit・入れ子を置く (設計_KIR.md 11.5) ----
 
 /// 集成体・unit・入れ子のペイロードの試験用の関数。`?` は 2 段の呼び出しを通り、`match` は構造体・列挙子の判定を含む。
-const OPTRES_AGG_SRC: &str = r#"type t.Point
-    x: i64
-    y: i64
-end t.Point
-
-enum t.Err
+const OPTRES_AGG_SRC: &str = r#"enum t.Err
     Neg(i64)
     Zero
 end t.Err
 
-fn t.find(n: i64) -> Option<t.Point> uses [] panics never
-    if n > 0i64 {
-        Some(t.Point { x: n, y: n.wrapping_add(1i64) })
-    } else {
-        None
-    }
-end t.find
+type t.Point
+    x: i64
+    y: i64
+end t.Point
 
-fn t.sum_opt(o: Option<t.Point>) -> i64 uses [] panics never
-    match o {
-        Some(p) => p.x.wrapping_add(p.y)
-        None => 0i64
-    }
-end t.sum_opt
+fn t.chain(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
+    let q = t.div(a, b)?
+    t.check(q)?
+    Ok((core.num.Wrapping.new(q) + core.num.Wrapping.new(1i64)).get())
+end t.chain
 
-fn t.first_x(n: i64) -> i64 uses [] panics never
-    match t.find(n) {
-        Some(t.Point { x: a, y: _b }) => a
-        None => 0i64
+fn t.chain2(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
+    let r = t.chain(a, b)?
+    Ok((core.num.Wrapping.new(r) * core.num.Wrapping.new(2i64)).get())
+end t.chain2
+
+fn t.check(v: i64) -> Result<(), t.Err> uses [] panics never
+    if v > 100i64 {
+        return Err(t.Err.Neg(v))
     }
-end t.first_x
+    Ok(())
+end t.check
+
+fn t.code(a: i64, b: i64) -> i64 uses [] panics may
+    match t.chain2(a, b) {
+        Ok(v) => v
+        Err(t.Err.Zero) => -1i64
+        Err(t.Err.Neg(n)) => n
+    }
+end t.code
 
 fn t.div(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
     if b == 0i64 {
@@ -1981,35 +1897,37 @@ fn t.div(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
     Ok(a / b)
 end t.div
 
-fn t.check(v: i64) -> Result<(), t.Err> uses [] panics never
-    if v > 100i64 {
-        return Err(t.Err.Neg(v))
+fn t.find(n: i64) -> Option<t.Point> uses [] panics never
+    if n > 0i64 {
+        Some(t.Point {
+            x: n
+            y: (core.num.Wrapping.new(n) + core.num.Wrapping.new(1i64)).get()
+        })
+    } else {
+        None
     }
-    Ok(())
-end t.check
+end t.find
 
-fn t.chain(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
-    let q = t.div(a, b)?
-    t.check(q)?
-    Ok(q.wrapping_add(1i64))
-end t.chain
-
-fn t.chain2(a: i64, b: i64) -> Result<i64, t.Err> uses [] panics may
-    let r = t.chain(a, b)?
-    Ok(r.wrapping_mul(2i64))
-end t.chain2
-
-fn t.code(a: i64, b: i64) -> i64 uses [] panics may
-    match t.chain2(a, b) {
-        Ok(v) => v
-        Err(t.Err.Zero) => -1i64
-        Err(t.Err.Neg(n)) => n
+fn t.first_x(n: i64) -> i64 uses [] panics never
+    match t.find(n) {
+        Some(t.Point {
+            x: a
+            y: _b
+        }) => a
+        None => 0i64
     }
-end t.code
+end t.first_x
 
-fn t.px(n: i64) -> i64 uses [] panics never
-    t.sum_opt(t.find(n))
-end t.px
+fn t.flags(n: i64) -> i64 uses [] panics may
+    let mut c = 0i64
+    if t.find(n).is_some() {
+        c = c + 1i64
+    }
+    if t.find(n).is_none() {
+        c = c + 10i64
+    }
+    c
+end t.flags
 
 fn t.nest(n: i64) -> Option<Result<i64, t.Err>> uses [] panics may
     if n == 0i64 {
@@ -2026,13 +1944,6 @@ fn t.nest_val(n: i64) -> i64 uses [] panics may
         None => -2i64
     }
 end t.nest_val
-
-fn t.unit_val(x: i64) -> i64 uses [] panics never
-    match t.check(x) {
-        Ok(()) => 1i64
-        Err(_) => 0i64
-    }
-end t.unit_val
 
 fn t.oo(n: i64) -> Option<Option<i64>> uses [] panics never
     if n == 0i64 {
@@ -2052,24 +1963,31 @@ fn t.oo_code(n: i64) -> i64 uses [] panics never
     }
 end t.oo_code
 
-fn t.flags(n: i64) -> i64 uses [] panics may
-    let mut c = 0i64
-    if t.find(n).is_some() {
-        c = c + 1i64
-    }
-    if t.find(n).is_none() {
-        c = c + 10i64
-    }
-    c
-end t.flags
-
 fn t.or_default(n: i64) -> i64 uses [] panics may
     let r = match t.div(10i64, n) {
         Ok(v) => v
-        Err(_e) => 7i64
+        Err(_) => 7i64
     }
     r
 end t.or_default
+
+fn t.px(n: i64) -> i64 uses [] panics never
+    t.sum_opt(t.find(n))
+end t.px
+
+fn t.sum_opt(o: Option<t.Point>) -> i64 uses [] panics never
+    match o {
+        Some(p) => (core.num.Wrapping.new(p.x) + core.num.Wrapping.new(p.y)).get()
+        None => 0i64
+    }
+end t.sum_opt
+
+fn t.unit_val(x: i64) -> i64 uses [] panics never
+    match t.check(x) {
+        Ok(()) => 1i64
+        Err(_) => 0i64
+    }
+end t.unit_val
 "#;
 
 const OPTRES_AGG_MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may

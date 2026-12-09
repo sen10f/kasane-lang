@@ -393,7 +393,7 @@ fn s4_lock_v1_downgrade_with_git_dependency_is_rejected() {
     fs::create_dir_all(repo.join("src")).unwrap();
     fs::write(repo.join("kasane.toml"), "[package]\nname = \"gl\"\nversion = \"1.0.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
     fs::write(repo.join("kasane.lock"), "version = 1\n").unwrap();
-    fs::write(repo.join("src/gl.ksn"), "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n").unwrap();
+    fs::write(repo.join("src/gl.ksn"), "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()\nend gl.double\n").unwrap();
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "--quiet", "-m", "one"]);

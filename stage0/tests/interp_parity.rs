@@ -198,7 +198,7 @@ end t.main
 
 const REFBIND_IFLET_MUT_REF_BIND_MISMATCH: &str = r#"fn t.bump(opt: &mut Option<i32>, delta: i32) -> bool uses [] panics never
     if let Some(v) = opt {
-        *v = v.wrapping_add(delta)
+        *v = (core.num.Wrapping.new(*v) + core.num.Wrapping.new(delta)).get()
         true
     } else {
         false
@@ -224,12 +224,10 @@ fn ref_bind_writes_through_iflet_mut_ref_bind_mismatch() {
 const REFBIND_FP_MATCH_ASSIGN_PROBE: &str = r#"fn t.bump_match(opt: &mut Option<i32>, delta: i32) -> bool uses [] panics never
     match opt {
         Some(v) => {
-            *v = v.wrapping_add(delta)
+            *v = (core.num.Wrapping.new(*v) + core.num.Wrapping.new(delta)).get()
             true
         }
-        None => {
-            false
-        }
+        None => false
     }
 end t.bump_match
 
@@ -257,10 +255,10 @@ end t.Kind
 fn t.bump_kind(k: &mut t.Kind, d: i32) -> () uses [] panics never
     match k {
         t.Kind.A(v) => {
-            *v = v.wrapping_add(d)
+            *v = (core.num.Wrapping.new(*v) + core.num.Wrapping.new(d)).get()
         }
         t.Kind.B(v) => {
-            *v = v.wrapping_add(d)
+            *v = (core.num.Wrapping.new(*v) + core.num.Wrapping.new(d)).get()
         }
     }
 end t.bump_kind
@@ -269,12 +267,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut k = t.Kind.A(5i32)
     t.bump_kind(&mut k, 3i32)
     match k {
-        t.Kind.A(v) => {
-            core.check.eq(v, 8i32)
-        }
-        t.Kind.B(_v) => {
-            core.panic.panic("wrong variant")
-        }
+        t.Kind.A(v) => core.check.eq(v, 8i32)
+        t.Kind.B(_) => core.panic.panic("wrong variant")
     }
     std.io.print_line("enum_variant ok")
 end t.main
@@ -294,22 +288,33 @@ const REFBIND_REFBIND: &str = r#"type t.S
     b: i32
 end t.S
 
-fn t.tup(p: &mut (i32, i32)) -> () uses [] panics never
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let mut p = (1i32, 2i32)
+    t.tup(&mut p)
     let (x, y) = p
-    *x = x.wrapping_add(1i32)
-    *y = y.wrapping_add(10i32)
-end t.tup
-
-fn t.st(s: &mut t.S) -> () uses [] panics never
-    let t.S { a: a, b: b } = s
-    *a = a.wrapping_add(5i32)
-    *b = b.wrapping_add(7i32)
-end t.st
+    core.check.eq(x, 2i32)
+    core.check.eq(y, 12i32)
+    let mut s = t.S {
+        a: 1i32
+        b: 2i32
+    }
+    t.st(&mut s)
+    core.check.eq(s.a, 6i32)
+    core.check.eq(s.b, 9i32)
+    let mut o = Some((1i32, 2i32))
+    t.nest(&mut o)
+    match o {
+        Some((q, _)) => core.check.eq(q, 101i32)
+        None => core.panic.panic("none")
+    }
+    core.check.eq(t.rd(&Some(4i32)), 4i32)
+    std.io.print_line("refbind ok")
+end t.main
 
 fn t.nest(o: &mut Option<(i32, i32)>) -> () uses [] panics never
     match o {
         Some((x, _y)) => {
-            *x = x.wrapping_add(100i32)
+            *x = (core.num.Wrapping.new(*x) + core.num.Wrapping.new(100i32)).get()
         }
         None => ()
     }
@@ -322,25 +327,20 @@ fn t.rd(o: &Option<i32>) -> i32 uses [] panics never
     }
 end t.rd
 
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut p = (1i32, 2i32)
-    t.tup(&mut p)
+fn t.st(s: &mut t.S) -> () uses [] panics never
+    let t.S {
+        a: a
+        b: b
+    } = s
+    *a = (core.num.Wrapping.new(*a) + core.num.Wrapping.new(5i32)).get()
+    *b = (core.num.Wrapping.new(*b) + core.num.Wrapping.new(7i32)).get()
+end t.st
+
+fn t.tup(p: &mut (i32, i32)) -> () uses [] panics never
     let (x, y) = p
-    core.check.eq(x, 2i32)
-    core.check.eq(y, 12i32)
-    let mut s = t.S { a: 1i32, b: 2i32 }
-    t.st(&mut s)
-    core.check.eq(s.a, 6i32)
-    core.check.eq(s.b, 9i32)
-    let mut o = Some((1i32, 2i32))
-    t.nest(&mut o)
-    match o {
-        Some((q, _w)) => core.check.eq(q, 101i32)
-        None => core.panic.panic("none")
-    }
-    core.check.eq(t.rd(&Some(4i32)), 4i32)
-    std.io.print_line("refbind ok")
-end t.main
+    *x = (core.num.Wrapping.new(*x) + core.num.Wrapping.new(1i32)).get()
+    *y = (core.num.Wrapping.new(*y) + core.num.Wrapping.new(10i32)).get()
+end t.tup
 "#;
 
 #[test]

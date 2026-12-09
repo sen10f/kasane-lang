@@ -6,33 +6,7 @@ use common::*;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.err, io.console.in, io.console.out] panics never
-    let mut input = std.io.stdin()
-    let mut out = std.io.stdout()
-    let mut err = std.io.stderr()
-    let mut buf = [0u8; 8]
-    let mut total = 0usize
-    loop {
-        let n = input.read(&mut buf)?
-        if n == 0usize {
-            break
-        }
-        total = total.wrapping_add(n)
-        let head = out.write(&buf)?
-        core.mem.drop(head)
-    }
-    out.flush()?
-    let w = err.write(\"seen\".as_bytes())?
-    core.mem.drop(w)
-    err.flush()?
-    if total == 20usize {
-        std.io.print_line(\"|twenty\")?
-    } else {
-        std.io.print_line(\"|other\")?
-    }
-    Ok(())
-end t.main
-";
+const SRC: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.err, io.console.in, io.console.out] panics never\n    let mut input = std.io.stdin()\n    let mut out = std.io.stdout()\n    let mut err = std.io.stderr()\n    let mut buf = [0u8; 8]\n    let mut total = core.num.Wrapping.new(0usize)\n    loop {\n        let n = input.read(&mut buf)?\n        if n == 0usize {\n            break\n        }\n        total = total + core.num.Wrapping.new(n)\n        let head = out.write(&buf)?\n        core.mem.drop(head)\n    }\n    out.flush()?\n    let w = err.write(\"seen\".as_bytes())?\n    core.mem.drop(w)\n    err.flush()?\n    if total.get() == 20usize {\n        std.io.print_line(\"|twenty\")?\n    } else {\n        std.io.print_line(\"|other\")?\n    }\n    Ok(())\nend t.main\n";
 
 fn with_stdin(mut c: Command, input: &[u8]) -> Output {
     let mut ch = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn");

@@ -63,21 +63,7 @@ end t.main
 /// `ksn check` が rc=0 にならず、E4024 を出して rc=1 にする。
 #[test]
 fn p3_stack_overflow_reports_e4024() {
-    let src = "\
-static t.X: u32 = t.deep(0u32)
-
-fn t.deep(a: u32) -> u32 const uses [] panics never stack 128
-    if a == 4_000_000_000u32 {
-        a
-    } else {
-        t.deep(a.wrapping_add(1u32))
-    }
-end t.deep
-
-fn t.main() -> () uses [] panics never
-    core.mem.drop(t.X)
-end t.main
-";
+    let src = "static t.X: u32 = t.deep(0u32)\n\nfn t.deep(a: u32) -> u32 const uses [] panics never stack 128\n    if a == 4_000_000_000u32 {\n        a\n    } else {\n        t.deep((core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get())\n    }\nend t.deep\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.X)\nend t.main\n";
     let t = Tmp::new("p3_stack_overflow", src);
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}: {}", text(&o.stdout), text(&o.stderr));
