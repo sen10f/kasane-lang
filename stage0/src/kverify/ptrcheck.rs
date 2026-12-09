@@ -307,6 +307,23 @@ mod tests {
 ";
 
     #[test]
+    fn area_table_round_trips_and_is_checked() {
+        let m = module(AREAS, GOOD);
+        assert_eq!(m.areas.len(), 3);
+        assert!(print_module(&m).contains("area#2 elems u8 8\narea#3 one u8\n"));
+        assert_eq!(parse_module(&print_module(&m)).unwrap(), m);
+        assert!(check_areas(&m).is_empty());
+        // 欄が重なる・大きさを超える・存在しない区域を指す・要素の大きさが 0 の行は表の検査で落ちる。
+        for bad in ["area#1 rec 24 0:ptr#2,4:usize", "area#1 rec 8 0:usize,8:usize", "area#1 rec 8 0:ptr#9"] {
+            let m = module(bad, "  b0():\n    %0: unit = const.unit ()\n    ret %0\n");
+            assert!(!check_areas(&m).is_empty(), "{}", bad);
+        }
+        // 表にない区域の番号を型に使う関数は verify_module が拒む。
+        let m = module("", "  b0(%0: ptr#4):\n    %1: unit = const.unit ()\n    ret %1\n");
+        assert!(!verify_module(&m).is_empty());
+    }
+
+    #[test]
     fn typed_element_read_passes() {
         assert_eq!(run(GOOD), Ok(0));
     }

@@ -68,3 +68,10 @@ name = "範囲型 (AggDef.range) の値を作る make・setfield・欄の番地�
 code = "E9067"
 file = "stage0/src/kverify/arith.rs"
 sym = "pub fn range_unproven"
+
+[[rule]]
+id = "K14"
+name = "型つきの Ptr (段 5): MemLoad・MemStore は区域の表の欄の位置と型に合い、型なしの ptr を型つきの欄へ書かない。PtrAdd が作る要素の番地は、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐の辺) を持つ。区域の表の整合。前提: Buf の長さの不変条件。型なしの Ptr の命令は数える (利用者の関数での拒否は DENY_UNTYPED_IN_USER。今は無効)"
+code = "E9067"
+file = "stage0/src/kverify/ptrcheck.rs"
+sym = "pub fn check"
