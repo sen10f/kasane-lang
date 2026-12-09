@@ -699,6 +699,58 @@ end t.show
     assert_eq!(vals, ["[7, 8]", "8", "2"], "{:?}", evs);
 }
 
+/// VM のデバッガ (DAP): 止まっていない協調ワーカーの呼び出し列と局所変数を読め、`next` の `threadId` で別のワーカーを段で進められる (5 章)。
+#[test]
+fn dap_reads_other_workers_and_steps_by_thread() {
+    let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/vm_mt_waiters.ksn")).unwrap();
+    let pkg = Pkg::new("dapworkers", &src);
+    for a in ["fix", "fmt"] {
+        let _ = Command::new(env!("CARGO_BIN_EXE_ksn")).arg(a).current_dir(&pkg.0).output();
+    }
+    let src = fs::read_to_string(pkg.0.join("src").join("t.ksn")).unwrap();
+    let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
+    let l = line_of(&src, "let g = t.A.lock()");
+    let mut d = Dap::start(&pkg);
+    d.request("initialize", json!({"linesStartAt1": true, "columnsStartAt1": true}));
+    d.request("launch", json!({"cwd": pkg.0.to_string_lossy()}));
+    d.event("initialized");
+    d.request("setBreakpoints", json!({"source": {"path": file}, "breakpoints": [{"line": l}]}));
+    d.request("configurationDone", json!({}));
+    // 1 本目のワーカーが止まったあと進め、別のワーカーが同じ行で止まったとき、1 本目は切り替え点で待っている。
+    let first = d.event("stopped")["body"]["threadId"].as_u64().unwrap();
+    d.request("continue", json!({"threadId": first}));
+    let st = d.event("stopped");
+    let tid = st["body"]["threadId"].as_u64().unwrap();
+    assert_ne!(tid, first, "{}", st);
+    let th = d.request("threads", json!({}));
+    let ids: Vec<u64> = th["body"]["threads"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect();
+    assert!(ids.len() >= 2, "{}", th);
+    // 止まっていないワーカーのどれかは、利用者のコードの呼び出し列を持ち、局所変数が読める。
+    let mut seen_other = false;
+    for id in ids.iter().filter(|&&i| i != tid) {
+        let stack = d.request("stackTrace", json!({"threadId": id}));
+        let frames = stack["body"]["stackFrames"].as_array().unwrap().clone();
+        if frames.is_empty() {
+            continue;
+        }
+        seen_other = true;
+        assert_eq!(frames[0]["source"]["path"], file.as_str(), "{}", stack);
+        let scopes = d.request("scopes", json!({"frameId": frames[0]["id"]}));
+        let vars = d.request("variables", json!({"variablesReference": scopes["body"]["scopes"][0]["variablesReference"]}));
+        assert_eq!(vars["success"], true, "{}", vars);
+    }
+    assert!(seen_other, "{}", th);
+    // 別のワーカー (1 本目) を指した `next` は、そのワーカーの次の行で止まる。
+    // (同じ行のブレークポイントは外す。ほかのワーカーが先に止まるので)
+    d.request("setBreakpoints", json!({"source": {"path": file}, "breakpoints": []}));
+    d.request("next", json!({"threadId": first}));
+    let stp = d.event("stopped");
+    assert_eq!(stp["body"]["reason"], "step", "{}", stp);
+    assert_eq!(stp["body"]["threadId"], first, "{}", stp);
+    d.request("disconnect", json!({}));
+    let _ = d.p.finish();
+}
+
 /// VM のデバッガ: `HashMap` の局所を `{k: v}` で出す。`&mut` を取った後の値 (昇格したスタックスロット) を読む (5 章)。
 #[test]
 fn print_hash_map_contents() {

@@ -23,11 +23,11 @@ pub(in crate::vm) enum CoSt {
 }
 
 pub(in crate::vm) struct Co {
-    regs: Vec<u64>,
-    frames: Vec<Frame>,
+    pub(in crate::vm) regs: Vec<u64>,
+    pub(in crate::vm) frames: Vec<Frame>,
     allocs: Vec<*mut std::ffi::c_void>,
     top: usize,
-    cur: Cur,
+    pub(in crate::vm) cur: Cur,
     tls: Vec<Vec<u8>>,
     st: CoSt,
     pub(in crate::vm) idx: usize,

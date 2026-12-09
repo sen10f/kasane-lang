@@ -64,3 +64,54 @@
 - `cargo check --profile dev-fast --no-default-features --bins` は通した。
 - 根の閉包に `spawn_arg = true` を適用した影響 (上の副作用の可能性)。
 - DAP の実接続 (VS Code) での `threads` / `column`。debug.rs の DAP 試験は通っている。
+
+## 続き (残りの穴の実装。実装だけ、全試験は未実行)
+
+### 1. `std.task` の閉包の中のブレーク・step・局所変数 (済)
+
+suspend の状態機械変換 (`kir_suspend::lower_func`) が作る `.poll` は、元の関数の命令の `dst` を改名しない (改名するのは辺の外から受ける値だけ、ブロックごと)。そこで:
+
+- 行表: 元の `FnLines` を `<鍵>.poll` に写す (`kir_lower::carry_lines`)。変換が足した命令 (中断点の `EffNote` / `.new` / `.poll` 呼び出し) は `FnLines::alias` (足した値 → 元の呼び出しの値) で元の行へ寄せる。`vm::compile::mark` が alias を引く。`Ins::Line` の `vid` も元の値番号にするので、局所変数の履歴の時刻 (`at`) の比較が元のまま効く。
+- 局所変数: 各 `poll` ブロックで見える名前を、そのブロックで作られた値か、辺で受け取った値 (`Cv::rn`) へ写し、`DbgEv::blk` / `VEv::blk` にブロック番号を付ける。`VFunc::blk_starts` (ブロックの先頭の命令番号。`blk` 付きがあるときだけ) で、`fr_vars` が今のブロックの分だけ見る。中断点より後で使われない変数は受け取られないので出ない (`a` や `base` が join 後に消える)。
+- 中断する関数は元の鍵が包み (`F` → `F.new` / `F.poll`) になるが、元の行表は消さない (変換は `settle_round` で繰り返されるため)。包みの値番号は元と重ならないので無害。`compile` の `evs` は `fc.slot` に無い値を落とす。
+- 生成されるコードは変えていない (デバッグ情報だけ)。`std.task` の枠の `.poll` のフレームは `t.main#c6.poll` のように出る (`.poll` つき)。見せ方は未調整。
+- 副作用: join の後の再開で、中断点の行 (`let got = a.join_task()`) に再入するたびにその行でも止まる (W ブロックの `.poll` 呼び出しが元の呼び出しの行に寄るため)。`step` では 1 回余分に止まりうる。
+
+### 2. 式のメソッド呼び出し (済)
+
+- 値渡しの `self`: 受け手の局所変数の生のバイト列 (集成体のスロット = 8 バイト境界で詰めた配置と同じ) を語にして渡す。`&self` / `&mut self`: 領域 (arena) の写しの番地を渡す。`&mut self` は写しの上で走るので、変数は書き換わらない (結果の値だけ出る。写しの書き換え後の姿は出さない)。
+- 構造体の引数: 局所変数 (または `&変数`) だけ。値渡しは語、参照は写しの番地。それ以外の式は拒否。
+- 候補の絞り込み: 同名の `uses [] panics never` のメソッドのうち、先頭引数の集成体 (参照でも値でも) が受け手の型と同じもの。1 つに決まらなければ拒否。
+- 遅延下ろしで VM に無かった問題: `ksn debug` (`DBG_VARS` が立つとき) は、`debug::debug_callable_def` を満たす利用者の関数を下ろしの根に足す (`kir_lower` の `entry_only`)。`vm::prepare_roots` が `reachable_from` の根にも足す。下ろせなかった・総称のメソッドは「実行中のプログラムに無い」旨の文言で断る。`debug_callable_def` = `pure_def` か、`uses [] panics never` で先頭引数が `self` の関数。
+- 他ワーカーのフレームでは呼び出しを拒否する (ネストの VM が現在のワーカーのレジスタを前提にするため)。
+- 副作用の可能性 (未検証): 根が増えるのでデバッグ時の下ろし・コンパイルが少し重くなる。`pure` の集合に `&mut self` のメソッドが入るので、`check_calls` (条件式の検査) も通る (呼べるのは上の条件を満たすときだけ)。
+
+### 3. `HashMap` の `{k: v}` (済) と `slots: 0` の読み方
+
+- `slots: 0` は読み方の間違いではなく、記録の穴だった。`let mut m = HashMap.new()` の後、`m.insert(..)` で `&mut` を取る最初の呼び出しで、`kir_lower_method.rs` の「所有物の印を持つ局所は永続のスタックスロットへ昇格」が `slots[s]` を `(ptr, ty)` に替えるが、デバッガの履歴 (`dbg_slot_changed`) を更新しておらず、`new()` 直後の (空の) 値のレジスタを読み続けていた。昇格の所で `dbg_slot_changed(s)` を足した (デバッグ時だけの記録)。ほかに `slots[s] = ..` で替える所 (`kir_lower_sync.rs:315`) は未確認。
+- 表示: `DV::Map` を足し、`from_bytes` の構造体の分岐で `alloc.collections.HashMap<K, V, A>` なら `HashCell<K, V>` の型を型表から名前で探し、`cells` の `slots / 4` 個目以降の `Entry` を最大 64 個読む。ハッシュの順 (挿入順でない)。`Index` の格子は飛ばす。DAP の子 (`children_of`) はキーの表示 → 値。キーが構造体のときの表示は未確認。
+- 型名の短縮 (`short`) が総称の実引数の `.` で切れて `System>` と出ていたのを直した。
+
+### 4. 他ワーカーのスタック・局所変数・ワーカー単位の step (DAP のみ済)
+
+- `Fr` に持ち主のワーカー `co` を足し、レジスタは `regs_for` (止まっているワーカー以外は `cos[co].regs`) から読む。止まっていないワーカーの呼び出し列は `dbg_frames_co` が `Co::cur` (切り替え点の位置) と `Co::frames` から作る。始まっていない・終わったワーカーは空。
+- DAP: `stackTrace` の `threadId` ごとに返し、フレームの id は `(co << 20) + i + 1` (ワーカー 0 は従来どおり `i + 1`)。`scopes` / `variables` / `evaluate` は id から持ち主を引く。
+- step: `Dbg::step_co` (段を数えるワーカー)。`next` / `stepIn` / `stepOut` / `continue` の `threadId` を `req_co` に取り、そのワーカーの深さで `Over` / `Out` を数える。ほかのワーカーの行では止まらない (ブレークポイントは別)。`threadId` が別のワーカーなら、止まっているワーカーも含めて全員が進み、指したワーカーが次の行に来たとき止まる。
+- 未対応: 端末版 (`threads` の後にワーカーを選ぶコマンド・他ワーカーの `bt`)。他ワーカーのフレームでの式の中の関数呼び出し (拒否)。`std.thread.spawn` は協調実行 (join まで走る) なので増えない。
+
+## 追加で足した試験 (手元で debug.rs 全 19 本、vm_task_mt 9 本通した)
+
+- `stage0/tests/debug.rs`: `breakpoint_inside_task_closures` (task の閉包の中のブレーク・局所・join 後の局所)、`print_user_method_by_value_mut_and_struct_args` (値渡し・`&mut self`・構造体の引数・呼ばれないメソッド)、`print_hash_map_contents`、`dap_reads_other_workers_and_steps_by_thread`。
+
+## 文書の文面 (追記分。取り込み側が写す)
+
+- `docs/design/設計_VM一本化.md` 5 章の上の置き換え案のうち「値渡しの self・&mut self・構造体の引数は使えない」を「値渡しの `self`・`&mut self` (写しの上で走る)・構造体の引数 (局所変数) も使える。プログラムが呼ばないメソッドも、デバッグ時は下ろしの根に足すので使える (総称は不可)」に、「`HashMap` の中身は構造体の欄のまま」を「`HashMap` は `{k: v}` (最大 64 個)」に、「止まっているワーカー以外のスタックは読めず、std.task の閉包の中にはブレークが付かない」を「DAP は止まっていないワーカーのスタック・局所変数も読め、`next` などの `threadId` でワーカー単位に進める (端末版は止まったワーカーだけ)。`std.task` の閉包の中にもブレーク・step・局所変数が付く (中断点より後で使われない変数は出ない)」に。
+- `docs/engine-matrix.md` 37 行: VM 列の括弧を「(メソッドは値渡し・`&mut self` の写し・構造体引数も可、`Vec<スカラー>`・`HashMap` の `{k: v}`、unsafe 可、task の閉包の中も可、DAP は他ワーカーも可)」に。
+- `docs/known-limitations.md`: 上の 5 章の未対応 2 件 (task の閉包・HashMap) を外し、残りは「端末版は他ワーカーを読めない」「式の中の関数呼び出しは他ワーカーのフレームでは不可」「`&mut self` の呼び出しは写しの上で走る」。
+
+## 未検証 (追記)
+
+- `cargo check --profile dev-fast` と `--no-default-features --bins` は通した。par_test・run_tests・check_all は未実行。
+- 状態機械の `poll` 以外の生成物 (`.resume` など) の行・局所変数は引き継いでいない (`.resume` は JS の完了待ちの入口だけ)。
+- DAP 実接続 (VS Code) でのワーカー切り替えの見え方。
+- `std.task` の枠の frame 名 `…#cN.poll` の見せ方 (`.poll` を落とす・`async` として出す等)。

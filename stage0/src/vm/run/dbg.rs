@@ -66,6 +66,8 @@ pub struct Fr {
     /// 行を探す命令の位置 (現在のフレームは `Line` 自身、呼び出し元は呼び出し命令)。
     pc: usize,
     base: usize,
+    /// このフレームを持つ協調ワーカー (`Vm::cur_co` と違えば、レジスタは `cos[co]` の中)。
+    co: usize,
 }
 
 pub struct Dbg {
@@ -78,6 +80,10 @@ pub struct Dbg {
     bps: Vec<Bp>,
     next_id: u32,
     mode: Mode,
+    /// 段の動き (`In` / `Over` / `Out`) を数えるワーカー。ほかのワーカーの行では止まらない。
+    step_co: usize,
+    /// DAP の `next` などが指した `threadId` のワーカー (次の `stop` で `step_co` に取り込む)。
+    req_co: Option<usize>,
     pub entry_stop: bool,
     pub started: bool,
     sel: usize,
@@ -432,13 +438,46 @@ impl<'a> Vm<'a> {
     fn dbg_frames(&self, cur: Fr, d: &Dbg) -> Vec<Fr> {
         let mut out = vec![cur];
         for fr in self.frames.iter().rev() {
-            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize });
+            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize, co: self.cur_co });
         }
+        self.retain_user(&mut out, d);
+        out
+    }
+
+    fn retain_user(&self, out: &mut Vec<Fr>, d: &Dbg) {
         out.retain(|f| {
             let file = &self.prog_of(f.vi).funcs[f.fi as usize].file;
             !file.is_empty() && d.user_files.contains(file)
         });
+    }
+
+    /// 止まっていない協調ワーカー `co` の呼び出し列 (内側が先頭)。切り替え点 (`Sched`) で待っている位置から読む。
+    /// まだ始まっていない・終わったワーカーは空。
+    fn dbg_frames_co(&self, co: usize, d: &Dbg) -> Vec<Fr> {
+        if co == self.cur_co {
+            return vec![];
+        }
+        let Some(c) = self.cos.get(co) else { return vec![] };
+        if c.cur == (0, 0, 0, 0) || self.co_finished(co) {
+            return vec![];
+        }
+        let (v, f, pc, base) = c.cur;
+        let mut out = vec![Fr { vi: v, fi: f, pc: (pc as usize).saturating_sub(1), base: base as usize, co }];
+        for fr in c.frames.iter().rev() {
+            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize, co });
+        }
+        self.retain_user(&mut out, d);
         out
+    }
+
+    /// ワーカー `co` の呼び出しの深さ (段の比較に使う)。
+    fn co_depth(&self, co: usize) -> usize {
+        if co == self.cur_co { self.frames.len() } else { self.cos.get(co).map_or(0, |c| c.frames.len()) }
+    }
+
+    /// フレーム `f` を持つワーカーのレジスタ。
+    fn regs_for(&self, f: &Fr) -> &[u64] {
+        if f.co == self.cur_co { &self.regs } else { self.cos.get(f.co).map_or(&self.regs[..], |c| &c.regs[..]) }
     }
 
     /// フレームの (行, その行の最初の命令の値番号)。
@@ -484,30 +523,30 @@ impl<'a> Vm<'a> {
     fn var_raw(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> Vec<u8> {
         let aggs = &self.prog_of(f.vi).aggs;
         if mem {
-            return read_mem(self.regs[f.base + slot as usize], size_of(aggs, ty)).unwrap_or_default();
+            return read_mem(self.regs_for(f)[f.base + slot as usize], size_of(aggs, ty)).unwrap_or_default();
         }
         let n = slots_of(aggs, ty) as usize;
-        words_to_bytes(&self.regs[f.base + slot as usize..f.base + slot as usize + n])
+        words_to_bytes(&self.regs_for(f)[f.base + slot as usize..f.base + slot as usize + n])
     }
 
     fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool, elem: Option<Ty>) -> DV {
         let aggs = &self.prog_of(f.vi).aggs;
         // 要素の型が分かっている `Vec<T>` は、ヘッダ {ptr, len, cap} から T の列として読む (String の見分けに頼らない)。
         if let (Ty::Ptr, Some(et)) = (ty, elem) {
-            let a = self.regs[f.base + slot as usize];
+            let a = self.regs_for(f)[f.base + slot as usize];
             if let Some(h) = read_mem(a, 24) {
                 return vec_typed(aggs, et, &h);
             }
         }
         if mem {
-            let a = self.regs[f.base + slot as usize];
+            let a = self.regs_for(f)[f.base + slot as usize];
             return match read_mem(a, size_of(aggs, ty)) {
                 Some(m) => from_bytes(aggs, ty, &m, 0),
                 None => DV::Opaque("<unreadable>".into()),
             };
         }
         let n = slots_of(aggs, ty) as usize;
-        let w = &self.regs[f.base + slot as usize..f.base + slot as usize + n];
+        let w = &self.regs_for(f)[f.base + slot as usize..f.base + slot as usize + n];
         from_bytes(aggs, ty, &words_to_bytes(w), 0)
     }
 
@@ -523,7 +562,7 @@ impl<'a> Vm<'a> {
             self.dbg = Some(d);
             return None;
         }
-        let cur = Fr { vi, fi, pc, base };
+        let cur = Fr { vi, fi, pc, base, co: self.cur_co };
         let depth = self.frames.len();
         let line = line as usize;
         let mut hit: Vec<u32> = vec![];
@@ -553,12 +592,13 @@ impl<'a> Vm<'a> {
             }
         }
         if reason.is_empty() {
-            let stepping = match d.mode {
-                Mode::Run => false,
-                Mode::In => true,
-                Mode::Over(n) => depth <= n,
-                Mode::Out(n) => depth < n,
-            };
+            let stepping = self.cur_co == d.step_co
+                && match d.mode {
+                    Mode::Run => false,
+                    Mode::In => true,
+                    Mode::Over(n) => depth <= n,
+                    Mode::Out(n) => depth < n,
+                };
             if !stepping {
                 self.dbg = Some(d);
                 return None;
@@ -594,7 +634,7 @@ impl<'a> Vm<'a> {
             return;
         }
         if let Some((vi, fi, pc)) = self.panic_at {
-            let cur = Fr { vi, fi, pc: pc as usize, base: self.panic_base };
+            let cur = Fr { vi, fi, pc: pc as usize, base: self.panic_base, co: self.cur_co };
             let frames = self.dbg_frames(cur, &d);
             if !frames.is_empty() {
                 d.stop(self, frames[0], "panic", message, &[]);
@@ -878,6 +918,9 @@ impl Dbg {
 
     /// 関数 `idx` を語の引数で、停止中の VM の上でネストして走らせ、結果を読む。
     fn run_idx(&mut self, vm: &mut Vm, f: &Fr, idx: u32, words: &[u64]) -> Result<DV, String> {
+        if f.co != vm.cur_co {
+            return Err("calls are not available in the frame of another worker (select a frame of the stopped worker)".into());
+        }
         let prog = vm.prog_of(f.vi);
         let func = &prog.funcs[idx as usize];
         let cur_func = &prog.funcs[f.fi as usize];
@@ -1018,6 +1061,8 @@ impl Dbg {
             bps: vec![],
             next_id: 1,
             mode: Mode::Run,
+            step_co: 0,
+            req_co: None,
             entry_stop: false,
             started: false,
             sel: 0,
@@ -1372,14 +1417,17 @@ impl Dbg {
         let frames = vm.dbg_frames(cur, self);
         self.sel = 0;
         let r = if self.dap.is_some() { self.dap_stopped(vm, &frames, reason, message, bp_ids) } else { self.term_stopped(vm, &frames, reason, message, bp_ids) };
-        let depth = vm.frames.len();
+        // 段の動きは、止まったワーカー (DAP が `threadId` で別のワーカーを指したらそのワーカー) の行と深さで数える。
+        let co = self.req_co.take().filter(|&c| c < vm.cos.len().max(1)).unwrap_or(vm.cur_co);
+        self.step_co = co;
+        let depth = vm.co_depth(co);
         self.mode = match r {
             Resume::Continue => Mode::Run,
             Resume::In => Mode::In,
             Resume::Next => Mode::Over(depth),
             Resume::Out => {
                 let ty = vm.prog_of(cur.vi).funcs[cur.fi as usize].ret;
-                self.finish = vm.frames.last().map(|fr| (ty, fr.dst, fr.base as usize));
+                self.finish = if co == vm.cur_co { vm.frames.last().map(|fr| (ty, fr.dst, fr.base as usize)) } else { None };
                 Mode::Out(depth)
             }
             Resume::Quit => Mode::Run,
@@ -1602,11 +1650,15 @@ impl Dbg {
                     respond(req, true, json!({"stackFrames": [], "totalFrames": 0}), None);
                     return DFlow::Stay;
                 };
-                // 止まっている (今走っている) ワーカーの呼び出し列だけ読める。ほかのワーカーのフレームは持ち主の入れ物にあり、まだ読まない。
-                if a["threadId"].as_u64().is_some_and(|t| t as usize != vm.dbg_tid()) {
-                    respond(req, true, json!({"stackFrames": [], "totalFrames": 0}), None);
-                    return DFlow::Stay;
-                }
+                // 止まっているワーカーは `frames`、ほかのワーカーは切り替え点で待つ位置から読む (フレームの id に持ち主の番号を載せる)。
+                let co = a["threadId"].as_u64().map_or(vm.cur_co, |t| (t as usize).saturating_sub(1));
+                let other;
+                let frames: &[Fr] = if co == vm.cur_co {
+                    frames
+                } else {
+                    other = vm.dbg_frames_co(co, self);
+                    &other
+                };
                 let start = a["startFrame"].as_u64().unwrap_or(0) as usize;
                 let levels = a["levels"].as_u64().filter(|&n| n > 0).map_or(usize::MAX, |n| n as usize);
                 let mut out = vec![];
@@ -1616,7 +1668,7 @@ impl Dbg {
                     let col = func.cols.iter().find(|c| c.0 as usize == line).map_or_else(|| self.col_of(&func.file, line), |c| c.1 as usize);
                     let name = std::path::Path::new(&func.file).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
                     out.push(json!({
-                        "id": i + 1, "name": func.key,
+                        "id": (co << 20) + i + 1, "name": func.key,
                         "source": {"name": name, "path": func.file},
                         "line": self.line_out(line), "column": self.col_out(col),
                         "presentationHint": "normal",
@@ -1625,7 +1677,7 @@ impl Dbg {
                 respond(req, true, json!({"stackFrames": out, "totalFrames": frames.len()}), None);
             }
             "scopes" => {
-                let fid = a["frameId"].as_u64().unwrap_or(1) as usize - 1;
+                let fid = (a["frameId"].as_u64().unwrap_or(1) as usize).saturating_sub(1);
                 let r = self.new_ref(VarRef::Locals(fid));
                 respond(req, true, json!({"scopes": [{"name": "Locals", "variablesReference": r, "expensive": false}]}), None);
             }
@@ -1643,6 +1695,14 @@ impl Dbg {
                 match kind {
                     Some((Some(idx), _)) => {
                         if let Some((vm, frames)) = stop.as_ref() {
+                            let other;
+                            let (co, idx) = (idx >> 20, idx & 0xFFFFF);
+                            let frames: &[Fr] = if co == vm.cur_co {
+                                frames
+                            } else {
+                                other = vm.dbg_frames_co(co, self);
+                                &other
+                            };
                             if let Some(f) = frames.get(idx) {
                                 let vals: Vec<(String, DV)> = vm.fr_vars(f).into_iter().map(|(n, ty, slot, mem, el)| (n, vm.var_value(f, ty, slot, mem, el))).collect();
                                 for (k, v) in vals {
@@ -1661,12 +1721,12 @@ impl Dbg {
                 respond(req, true, json!({"variables": out}), None);
             }
             "evaluate" => {
-                let idx = match a["frameId"].as_u64() {
-                    Some(f) if f >= 1 => f as usize - 1,
-                    _ => 0,
-                };
+                let fid = a["frameId"].as_u64().filter(|&f| f >= 1).map(|f| f as usize - 1);
                 let r = match stop.as_mut() {
-                    Some((vm, frames)) => match frames.get(idx).copied() {
+                    Some((vm, frames)) => match ({
+                        let idx = fid.unwrap_or(vm.cur_co << 20);
+                        if idx >> 20 == vm.cur_co { frames.get(idx & 0xFFFFF).copied() } else { vm.dbg_frames_co(idx >> 20, self).get(idx & 0xFFFFF).copied() }
+                    }) {
                         Some(f) => self.parse_cond(a["expression"].as_str().unwrap_or("")).and_then(|ast| self.eval(vm, &f, &ast)),
                         None => Err("no frame (the program is not stopped)".to_string()),
                     },
@@ -1687,6 +1747,7 @@ impl Dbg {
                 }
                 let body = if cmd == "continue" { json!({"allThreadsContinued": true}) } else { json!({}) };
                 respond(req, true, body, None);
+                self.req_co = a["threadId"].as_u64().map(|t| (t as usize).saturating_sub(1));
                 return DFlow::Resume(match cmd {
                     "continue" => Resume::Continue,
                     "next" => Resume::Next,
