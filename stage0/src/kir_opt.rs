@@ -115,6 +115,8 @@ fn side_effecting(op: &Op) -> bool {
         | Op::HeapFree(_)
         | Op::HeapAlloc(_)
         | Op::HeapRealloc { .. }
+        | Op::HeapAllocL(_)
+        | Op::HeapReallocL { .. }
         | Op::IndexCheck { .. }
         | Op::Alloca
         | Op::Load(_)
@@ -287,8 +289,8 @@ pub(crate) fn operands_mut(op: &mut Op) -> Vec<&mut VId> {
         Op::Carry { a, b } => vec![a, b],
         Op::PtrAdd { p, off } => vec![p, off],
         Op::MemLoad { p, .. } | Op::HeapFree(p) => vec![p],
-        Op::HeapAlloc(n) => vec![n],
-        Op::HeapRealloc { p, size } => vec![p, size],
+        Op::HeapAlloc(n) | Op::HeapAllocL(n) => vec![n],
+        Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => vec![p, size],
         Op::MemStore { p, v, .. } => vec![p, v],
         Op::IndexCheck { i, len } => vec![i, len],
         Op::Panic { arg, .. } => arg.iter_mut().collect(),

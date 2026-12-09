@@ -1,0 +1,23 @@
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may heap 1_000_000
+    let a = match t.make(600_000usize) {
+        Ok(b) => b
+        Err(_) => core.panic.panic("first")
+    }
+    t.report("second: ok", 500_000usize)?
+    core.mem.drop(a)
+    t.report("after drop: ok", 900_000usize)?
+    t.report("huge: ok", 2_000_000usize)?
+    Ok(())
+end t.main
+
+fn t.make(cap: usize) -> Result<alloc.raw.Buf<u8, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never
+    alloc.raw.Buf.with_capacity(std.alloc.SYSTEM, cap)
+end t.make
+
+fn t.report(label: &str, cap: usize) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    match t.make(cap) {
+        Ok(_) => std.io.print_line(label)?
+        Err(_) => std.io.print_line("alloc error")?
+    }
+    Ok(())
+end t.report

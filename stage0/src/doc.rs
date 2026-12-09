@@ -320,6 +320,9 @@ fn contract_tags(d: &Def) -> String {
             if let Some(n) = d.depth {
                 o.push_str(&tag("stack", &format!("depth {}", n), "呼び出しの深さの上限 (入口)"));
             }
+            if let Some(n) = d.heap {
+                o.push_str(&tag("stack", &format!("heap {}", n), "ヒープの合計の上限 (バイト。入口)"));
+            }
         }
         "type" | "enum" => {
             if d.linear {

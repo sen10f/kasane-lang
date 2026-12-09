@@ -294,7 +294,7 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
     use crate::kir::{FsK, NetK, Op, ProcFn};
     if ver >= 2 {
         let need: &'static [&'static str] = match op {
-            Op::HeapAlloc(_) | Op::HeapRealloc { .. } => &[ALLOC],
+            Op::HeapAlloc(_) | Op::HeapRealloc { .. } | Op::HeapAllocL(_) | Op::HeapReallocL { .. } => &[ALLOC],
             Op::NetListen { .. } => &["io.net.listen"],
             Op::NetConnect { .. } => &["io.net.connect"],
             Op::NetSys { kind: NetK::Resolve | NetK::UdpSendTo | NetK::ConnectTimeout, .. } => &["io.net.connect"],
@@ -333,8 +333,8 @@ pub fn op_rule(op: &crate::kir::Op, ver: u32) -> Option<(&'static [&'static str]
         return Some((need, String::new()));
     }
     let (need, msg): (&'static [&'static str], String) = match op {
-        Op::HeapAlloc(_) => (&[ALLOC], "確保 (malloc) は uses [alloc] の関数だけ".into()),
-        Op::HeapRealloc { .. } => (&[ALLOC], "再確保 (realloc) は uses [alloc] の関数だけ".into()),
+        Op::HeapAlloc(_) | Op::HeapAllocL(_) => (&[ALLOC], "確保 (malloc) は uses [alloc] の関数だけ".into()),
+        Op::HeapRealloc { .. } | Op::HeapReallocL { .. } => (&[ALLOC], "再確保 (realloc) は uses [alloc] の関数だけ".into()),
         Op::Write { .. } => (&[IO_CONSOLE], "write は uses [io.console] の関数だけ".into()),
         Op::NetListen { .. } | Op::NetConnect { .. } => (&[IO_NET], "net.listen / net.connect は uses [io.net] の関数だけ".into()),
         Op::NetAccept { .. } | Op::NetFlush { .. } | Op::NetClose { .. } | Op::NetLocalPort { .. } => {

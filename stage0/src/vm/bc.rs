@@ -274,6 +274,9 @@ pub enum Ins {
     StoreAgg { p: S, v: S, size: u32 },
     HeapAlloc { d: S, n: S },
     HeapRealloc { d: S, p: S, n: S },
+    /// `heap M` に数える確保・再確保 (`Op::HeapAllocL` / `Op::HeapReallocL`)。
+    HeapAllocL { d: S, n: S },
+    HeapReallocL { d: S, p: S, n: S },
     HeapFree { p: S },
     IndexCheck { i: S, len: S },
     /// `core.ptr.read` / `write` の前: `p` が null か、ピンの値の幅 (`PtrPin`) を越えて `w` バイトを読み書きするなら panic (木走査と同じ文言)。
@@ -488,6 +491,8 @@ pub struct Prog {
     pub tls: Vec<(usize, usize)>,
     /// 呼び出しの深さの上限 (`Module::depth` から。0 は既定)。
     pub depth: u64,
+    /// 入口のヒープの合計の上限 (`Module::heap` から。0 は上限なし)。
+    pub heap: u64,
     /// 根の `[scope]` の env.vars の名前と前置き (`=P`)。spawn の子に基本の組と一緒に渡す (段 2b の L2b、`Module::scope` から)。
     pub scope_env: Vec<String>,
 }

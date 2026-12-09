@@ -47,7 +47,7 @@ pub fn header_ret(header: &str) -> String {
     let Some(i) = header.find(") -> ") else { return "()".to_string() };
     let rest = &header[i + 5..];
     let mut end = rest.len();
-    for kw in [" uses ", " const", " panics ", " stack ", " depth ", " impls ", " pub"] {
+    for kw in [" uses ", " const", " panics ", " stack ", " depth ", " heap ", " impls ", " pub"] {
         if let Some(k) = rest.find(kw) {
             end = end.min(k);
         }

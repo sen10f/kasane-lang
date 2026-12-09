@@ -263,6 +263,7 @@ fn io_error_bytes(aggs: &[crate::kir::AggDef], kind: &str, code: i32) -> Result<
 impl<'a> Vm<'a> {
     pub fn new(prog: &'a Prog) -> Vm<'a> {
         super::arena::ensure();
+        super::arena::set_heap_max(prog.heap);
         // C の関数を呼ぶプログラムは、C が返す番地も読むので、領域の外も通す (FFI は `[unsafe]` の許可の内側)。
         // 標準ライブラリ (`std.` / `core.`) の extern は数えない (安全なプログラムで網を切らない)。
         super::arena::set_permissive(prog.ext.iter().any(|f| !(f.fqn.starts_with("std.") || f.fqn.starts_with("core."))));
@@ -1236,6 +1237,18 @@ impl<'a> Vm<'a> {
                     let old = r!(*p);
                     let nn = (r!(*n) as usize).max(1);
                     match super::arena::realloc(old as usize, nn) {
+                        Ok(q) => w!(*d, q as u64),
+                        Err(()) => return Err(bad_addr(old, nn)),
+                    }
+                }
+                Ins::HeapAllocL { d, n } => {
+                    let nn = (r!(*n) as usize).max(1);
+                    w!(*d, super::arena::alloc_lim(nn) as u64);
+                }
+                Ins::HeapReallocL { d, p, n } => {
+                    let old = r!(*p);
+                    let nn = (r!(*n) as usize).max(1);
+                    match super::arena::realloc_lim(old as usize, nn) {
                         Ok(q) => w!(*d, q as u64),
                         Err(()) => return Err(bad_addr(old, nn)),
                     }

@@ -32,6 +32,8 @@ pub struct Def {
     pub stack: Option<u64>,
     /// 入口の `depth M` (呼び出しの深さの上限。5.3)。
     pub depth: Option<u64>,
+    /// 入口の `heap M` (ヒープの合計の上限。バイト)。
+    pub heap: Option<u64>,
     pub derive: Vec<String>,
     pub linear: bool,
     /// `type` の `layout c` (C 互換の配置。3.8)
@@ -282,13 +284,16 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                 } else {
                     d.inferred = true;
                 }
-                // `stack N` と `depth M` は正規形では `stack` が先。逆順も読み、並べ替えは `ksn fmt` が直す。
+                // `stack N`・`depth M`・`heap K` は正規形では `stack`・`depth`・`heap` の順。逆順も読み、並べ替えは `ksn fmt` が直す。
                 loop {
                     if d.stack.is_none() && p.accept_kw("stack") {
                         d.stack = text(&V::N(crate::parser::split_number(&p.cur().text, false)?.0)).parse().ok();
                         p.i += 1;
                     } else if d.depth.is_none() && p.accept_kw("depth") {
                         d.depth = text(&V::N(crate::parser::split_number(&p.cur().text, false)?.0)).parse().ok();
+                        p.i += 1;
+                    } else if d.heap.is_none() && p.accept_kw("heap") {
+                        d.heap = text(&V::N(crate::parser::split_number(&p.cur().text, false)?.0)).parse().ok();
                         p.i += 1;
                     } else {
                         break;

@@ -755,7 +755,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             // 省略: `stack` / `impls` / `pub` の前 (無ければ行末) に ` uses [..] panics ..` を足す。
             let t = text.trim_end();
             let mut at = t.len();
-            for pat in [" stack ", " impls "] {
+            for pat in [" stack ", " depth ", " heap ", " impls "] {
                 if let Some(p) = t.find(pat) {
                     at = at.min(p);
                 }

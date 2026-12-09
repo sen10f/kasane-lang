@@ -71,7 +71,7 @@ impl Translation {
                 if l[from..].matches(" uses [").count() > l[from..].matches("fn(").count() {
                     continue;
                 }
-                let at = [" impls ", " stack ", " depth "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
+                let at = [" impls ", " stack ", " depth ", " heap "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
                 l.insert_str(at, &format!(" uses [{}] panics {}", u.join(", "), p));
                 break;
             }
@@ -921,14 +921,14 @@ impl Cx {
     fn fn_item_parts(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], block: &syn::Block, vis: &syn::Visibility, owner: Option<&str>, tr: Option<&str>, outer: &syn::Generics) -> String {
         let doc = self.doc(attrs, 0, false);
         let (head, b) = self.sig(sig, attrs, owner, outer);
-        // 本体のある fn の上限は横の表へ。`stack`・`depth` は header に書く。
+        // 本体のある fn の上限は横の表へ。`stack`・`depth`・`heap` は header に書く。
         let fqn = self.header_fqn(sig, attrs, owner);
         if b.panics.is_some() || b.uses.is_some() {
             self.bounds.push(Bound { fqn: fqn.clone(), ..b.clone() });
         }
         let mut h = head;
         for a in attrs {
-            for (k, kw) in [("stack", "stack"), ("depth", "depth")] {
+            for (k, kw) in [("stack", "stack"), ("depth", "depth"), ("heap", "heap")] {
                 if a.path().is_ident(k) {
                     match a.parse_args::<syn::LitInt>() {
                         Ok(n) => h.push_str(&format!(" {} {}", kw, n.base10_digits())),
@@ -1059,7 +1059,7 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name", "fqn", "pre", "post"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "heap", "test", "must_use", "inline", "link_name", "fqn", "pre", "post"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }

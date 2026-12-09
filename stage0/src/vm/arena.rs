@@ -6,7 +6,7 @@
 //! 確保は 16 バイトの見出し (大きさの区分) + 2 の冪の区分ごとの空きの一覧。`C` の関数を呼ぶ (`CallExt`) プログラムは、C が返す番地も
 //! 読むので `permissive` で領域の外も通す (FFI は `[unsafe]` の許可の内側の仕事)。
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 extern "C" {
@@ -23,6 +23,11 @@ static DEAD_ANY: AtomicBool = AtomicBool::new(false);
 /// 解放した領域を寝かせる上限 (バイト)。
 const QUARANTINE_MAX: usize = 4 << 20;
 static PERMISSIVE: AtomicBool = AtomicBool::new(false);
+
+/// 入口の `heap M` (バイト。0 は上限なし) と、`alloc_lim` / `realloc_lim` が数えた生きた要求バイトの合計 (プロセス全体。スレッドを跨いで足す)。
+/// 数えた領域は、見出しの 2 語目 (`p - 8`) に数えた要求バイトを持つ (数えていない領域は 0)。
+static HEAP_MAX: AtomicU64 = AtomicU64::new(0);
+static HEAP_USED: AtomicU64 = AtomicU64::new(0);
 
 const HDR: usize = 16;
 const NCLASS: usize = 48;
@@ -101,6 +106,7 @@ pub fn alloc(n: usize) -> usize {
     let mut g = ARENA.lock().unwrap_or_else(|e| e.into_inner());
     let a = g.get_or_insert_with(|| Arena { top: 64, quarantine: Default::default(), qbytes: 0, free: std::array::from_fn(|_| Vec::new()) });
     if let Some(p) = a.free[c].pop() {
+        unsafe { ((p - 8) as *mut u64).write(0) };
         return p;
     }
     let size = 1usize << c;
@@ -112,8 +118,80 @@ pub fn alloc(n: usize) -> usize {
     }
     a.top = end;
     let base = BASE.load(Ordering::Relaxed);
-    unsafe { ((base + start) as *mut u64).write(c as u64) };
+    unsafe {
+        ((base + start) as *mut u64).write(c as u64);
+        ((base + start + 8) as *mut u64).write(0);
+    }
     base + start + HDR
+}
+
+/// 入口の `heap M` を決めて数え直す (0 は上限なし。VM の走らせ始めに呼ぶ)。
+pub fn set_heap_max(m: u64) {
+    HEAP_MAX.store(m, Ordering::Relaxed);
+    HEAP_USED.store(0, Ordering::Relaxed);
+}
+
+/// `r` バイトを数えに足す。合計が上限を超えるなら足さずに `false` (`credit` は同時に手放す旧い領域の数えた分)。
+fn heap_reserve(r: u64, credit: u64) -> bool {
+    let max = HEAP_MAX.load(Ordering::Relaxed);
+    HEAP_USED
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |u| u.saturating_sub(credit).checked_add(r).filter(|t| *t <= max).map(|_| u + r))
+        .is_ok()
+}
+
+/// `p` の領域が数えた要求バイト。
+fn counted_at(p: usize) -> u64 {
+    unsafe { ((p - 8) as *const u64).read() }
+}
+
+/// `heap M` に数える確保。合計が上限を超えるなら 0 (null)。上限なしなら `alloc` と同じ。
+pub fn alloc_lim(n: usize) -> usize {
+    if HEAP_MAX.load(Ordering::Relaxed) == 0 {
+        return alloc(n);
+    }
+    let r = n.max(1) as u64;
+    if !heap_reserve(r, 0) {
+        return 0;
+    }
+    let p = alloc(n);
+    if p == 0 {
+        HEAP_USED.fetch_sub(r, Ordering::Relaxed);
+    } else {
+        unsafe { ((p - 8) as *mut u64).write(r) };
+    }
+    p
+}
+
+/// `heap M` に数える再確保。超えるなら `Ok(0)` (旧い領域は生きたまま)。
+pub fn realloc_lim(p: usize, n: usize) -> Result<usize, ()> {
+    if p == 0 {
+        return Ok(alloc_lim(n));
+    }
+    if HEAP_MAX.load(Ordering::Relaxed) == 0 {
+        return realloc(p, n);
+    }
+    if class_at(p).is_none() || dead(p as u64, 1) {
+        return Err(());
+    }
+    let (c, r) = (counted_at(p), n.max(1) as u64);
+    // 旧い分は realloc の中の解放が引くので、ここでは新しい分を丸ごと足す (旧い分は上限の判定だけ手放す)。
+    if !heap_reserve(r, c) {
+        return Ok(0);
+    }
+    match realloc(p, n) {
+        Ok(q) if q != 0 => {
+            if q == p {
+                // 同じ区分で動かなかった: 解放が走っていないので旧い分をここで引く。
+                HEAP_USED.fetch_sub(c, Ordering::Relaxed);
+            }
+            unsafe { ((q - 8) as *mut u64).write(r) };
+            Ok(q)
+        }
+        other => {
+            HEAP_USED.fetch_sub(r, Ordering::Relaxed);
+            other
+        }
+    }
 }
 
 /// 0 で埋めた領域。
@@ -198,6 +276,11 @@ pub fn free(p: usize) -> bool {
     let mut g = ARENA.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(a) = g.as_mut() {
         let size = 1usize << c;
+        let cnt = counted_at(p);
+        if cnt != 0 {
+            let _ = HEAP_USED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |u| Some(u.saturating_sub(cnt)));
+            unsafe { ((p - 8) as *mut u64).write(0) };
+        }
         shadow_set(p, size, true);
         DEAD_ANY.store(true, Ordering::Relaxed);
         a.quarantine.push_back((p, size, c));
@@ -331,6 +414,7 @@ pub fn restore(s: &Snapshot) {
         std::ptr::write_bytes((sh + s.shadow.len()) as *mut u8, 0, stail.min(scur.saturating_sub(s.shadow.len())));
         std::ptr::copy_nonoverlapping(s.shadow.as_ptr(), sh as *mut u8, s.shadow.len());
     }
+    HEAP_USED.store(0, Ordering::Relaxed);
     a.top = s.top;
     a.quarantine = s.quarantine.clone();
     a.qbytes = s.qbytes;

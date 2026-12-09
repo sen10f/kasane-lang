@@ -538,6 +538,8 @@ struct Ctx {
     arch: crate::kir_cabi::Arch,
     /// 根の `[scope]` の env.vars の名前と前置き (`=P`)。spawn の子に渡す (段 2b の L2b、`Module::scope` から)。
     scope_env: Vec<String>,
+    /// 入口の `heap M` (バイト。0 は上限なし。`Module::heap`)。0 でなければ、ヒープ命令は `ksn.heap.*` (16 バイトの見出しつき) を通る。
+    heap: u64,
 }
 
 impl Ctx {
@@ -877,7 +879,7 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     if std::env::var_os("KSN_DEPTH_STATS").is_some() {
         eprintln!("DEPTHSKIP omitted={} trusted={}", pure_h0.len(), trusted);
     }
-    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, bare_base, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope) };
+    let mut cx = Ctx { pure_h: pure_h0, dscc: dscc0, bare_base, decls: BTreeSet::new(), globals: String::new(), math: BTreeSet::new(), write: false, eprint: false, fmt_float: has_fmt_float, net: false, env: false, time: false, fs: false, parse_int: has_parse_int, arch, scope_env: crate::allow_scope::env_names(&m.scope), heap: m.heap };
     // `extern` 宣言は `define` ではなく `declare` として出す。本体の emission はスキップする。
     let extern_links: HashMap<String, String> = m.funcs.iter()
         .filter_map(|f| f.link.as_ref().map(|l| {
@@ -1194,6 +1196,9 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     }
     if cx.net {
         out.push_str(&net_helpers(&mut cx, &m.aggs)?);
+    }
+    if cx.heap != 0 {
+        out.push_str(&heap_helpers(cx.heap));
     }
     out.push_str(&funcs);
     out.push_str(&math);
@@ -1702,6 +1707,47 @@ pub fn embed_confine(ll: &mut String, text: &str) {
         }
     }
     ll.push_str(&format!("\n@ksn_rt_confine_tab = constant [{} x i8] c\"{}\"\n", text.len() + 1, body));
+}
+
+/// 入口の `heap M` があるときの、ヒープの確保・再確保・解放 (`ksn.heap.*`)。各領域は 16 バイトの見出し (先頭の 8 バイトに、数えた要求バイト。
+/// 数えない領域は 0) を持ち、`@ksn.heap.used` (プロセス全体の生きた要求バイトの合計) に足し引きする。数える確保・再確保は、合計が `max` を
+/// 超えるなら何もせず `null` を返す (呼び側が `Err(AllocError)` にする)。VM の `vm/arena.rs` の `alloc_lim` / `realloc_lim` と同じ規則。
+fn heap_helpers(max: u64) -> String {
+    let sz = size_ty();
+    let w = |v: &str, o: &str| if sz == "i64" { String::new() } else { format!("  {o} = zext {sz} {v} to i64\n") };
+    let n64 = if sz == "i64" { "%n" } else { "%n64" };
+    let widen = w("%n", "%n64");
+    format!(
+        "@ksn.heap.used = internal global i64 0\n\n\
+define internal ptr @ksn.heap.alloc({sz} %n, i1 %c) nounwind null_pointer_is_valid {{\nentry:\n{widen}  br i1 %c, label %chk, label %go\n\
+chk:\n  %u0 = load atomic i64, ptr @ksn.heap.used monotonic, align 8\n  br label %cas\n\
+cas:\n  %u = phi i64 [ %u0, %chk ], [ %uo, %casf ]\n  %t = add i64 %u, {n64}\n  %ovf = icmp ult i64 %t, %u\n  %big = icmp ugt i64 %t, {max}\n  %bad = or i1 %ovf, %big\n  br i1 %bad, label %fail, label %try\n\
+try:\n  %r = cmpxchg ptr @ksn.heap.used, i64 %u, i64 %t monotonic monotonic\n  %uo = extractvalue {{ i64, i1 }} %r, 0\n  %ok = extractvalue {{ i64, i1 }} %r, 1\n  br i1 %ok, label %go, label %casf\n\
+casf:\n  br label %cas\n\
+fail:\n  ret ptr null\n\
+go:\n  %tot = add {sz} %n, 16\n  %wrap = icmp ult {sz} %tot, %n\n  br i1 %wrap, label %undo, label %mal\n\
+mal:\n  %p = call ptr @malloc({sz} %tot)\n  %z = icmp eq ptr %p, null\n  br i1 %z, label %undo, label %fill\n\
+undo:\n  br i1 %c, label %undo2, label %fail\n\
+undo2:\n  %x = atomicrmw sub ptr @ksn.heap.used, i64 {n64} monotonic\n  ret ptr null\n\
+fill:\n  %cnt = select i1 %c, i64 {n64}, i64 0\n  store i64 %cnt, ptr %p, align 8\n  %pl = getelementptr i8, ptr %p, i64 16\n  ret ptr %pl\n}}\n\n\
+define internal ptr @ksn.heap.realloc(ptr %p, {sz} %n, i1 %c) nounwind null_pointer_is_valid {{\nentry:\n  %z = icmp eq ptr %p, null\n  br i1 %z, label %fresh, label %have\n\
+fresh:\n  %a = call ptr @ksn.heap.alloc({sz} %n, i1 %c)\n  ret ptr %a\n\
+have:\n{widen}  %h = getelementptr i8, ptr %p, i64 -16\n  %old = load i64, ptr %h, align 8\n  %nc = select i1 %c, i64 {n64}, i64 0\n  br label %cas\n\
+cas:\n  %u = load atomic i64, ptr @ksn.heap.used monotonic, align 8\n  br label %cas2\n\
+cas2:\n  %uu = phi i64 [ %u, %cas ], [ %uo, %casf ]\n  %lt = icmp ult i64 %uu, %old\n  %base = select i1 %lt, i64 0, i64 %uu\n  %sub = sub i64 %uu, %old\n  %b2 = select i1 %lt, i64 0, i64 %sub\n  %t = add i64 %b2, %nc\n  %ovf = icmp ult i64 %t, %b2\n  %big = icmp ugt i64 %t, {max}\n  %lim = and i1 %big, %c\n  %bad = or i1 %ovf, %lim\n  br i1 %bad, label %fail, label %try\n\
+try:\n  %r = cmpxchg ptr @ksn.heap.used, i64 %uu, i64 %t monotonic monotonic\n  %uo = extractvalue {{ i64, i1 }} %r, 0\n  %ok = extractvalue {{ i64, i1 }} %r, 1\n  br i1 %ok, label %go, label %casf\n\
+casf:\n  br label %cas2\n\
+fail:\n  ret ptr null\n\
+go:\n  %tot = add {sz} %n, 16\n  %wrap = icmp ult {sz} %tot, %n\n  br i1 %wrap, label %undo, label %re\n\
+re:\n  %q = call ptr @realloc(ptr %h, {sz} %tot)\n  %qz = icmp eq ptr %q, null\n  br i1 %qz, label %undo, label %fin\n\
+undo:\n  %x = atomicrmw add ptr @ksn.heap.used, i64 %old monotonic\n  %y = atomicrmw sub ptr @ksn.heap.used, i64 %nc monotonic\n  ret ptr null\n\
+fin:\n  store i64 %nc, ptr %q, align 8\n  %ql = getelementptr i8, ptr %q, i64 16\n  ret ptr %ql\n}}\n\n\
+define internal void @ksn.heap.free(ptr %p) nounwind null_pointer_is_valid {{\nentry:\n  %z = icmp eq ptr %p, null\n  br i1 %z, label %done, label %go\n\
+go:\n  %h = getelementptr i8, ptr %p, i64 -16\n  %cnt = load i64, ptr %h, align 8\n  %nz = icmp ne i64 %cnt, 0\n  br i1 %nz, label %sub, label %fr\n\
+sub:\n  %x = atomicrmw sub ptr @ksn.heap.used, i64 %cnt monotonic\n  br label %fr\n\
+fr:\n  call void @free(ptr %h)\n  ret void\n\
+done:\n  ret void\n}}\n\n"
+    )
 }
 
 /// IR が C の実行時補助を要するか。
@@ -2698,7 +2744,8 @@ impl<'a> Fe<'a> {
                 }
                 Op::HeapFree(p) => {
                     let pp = self.r(*p);
-                    self.line(format!("call void @free(ptr {})", pp));
+                    let free = if self.cx.heap != 0 { "@ksn.heap.free" } else { "@free" };
+                    self.line(format!("call void {}(ptr {})", free, pp));
                     Ok(())
                 }
                 Op::IndexCheck { i: ix, len } => {
@@ -3597,19 +3644,27 @@ impl<'a> Fe<'a> {
                 let n = self.lane_sz(&n);
                 self.line(format!("call void @ksn.eprint(ptr {}, {} {})", p, size_ty(), n));
             }
-            Op::HeapAlloc(n) => {
+            Op::HeapAlloc(n) | Op::HeapAllocL(n) => {
                 let nv = self.r(*n);
                 let sz = size_ty();
                 let z = self.t(format!("icmp eq {} {}, 0", sz, nv));
                 let m = self.t(format!("select i1 {}, {} 1, {} {}", z, sz, sz, nv));
-                self.line(format!("{} = call ptr @malloc({} {})", d, sz, m));
+                if self.cx.heap != 0 {
+                    self.line(format!("{} = call ptr @ksn.heap.alloc({} {}, i1 {})", d, sz, m, matches!(i.op, Op::HeapAllocL(_)) as u8));
+                } else {
+                    self.line(format!("{} = call ptr @malloc({} {})", d, sz, m));
+                }
             }
-            Op::HeapRealloc { p, size } => {
+            Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => {
                 let (pv, nv) = (self.r(*p), self.r(*size));
                 let sz = size_ty();
                 let z = self.t(format!("icmp eq {} {}, 0", sz, nv));
                 let m = self.t(format!("select i1 {}, {} 1, {} {}", z, sz, sz, nv));
-                self.line(format!("{} = call ptr @realloc(ptr {}, {} {})", d, pv, sz, m));
+                if self.cx.heap != 0 {
+                    self.line(format!("{} = call ptr @ksn.heap.realloc(ptr {}, {} {}, i1 {})", d, pv, sz, m, matches!(i.op, Op::HeapReallocL { .. }) as u8));
+                } else {
+                    self.line(format!("{} = call ptr @realloc(ptr {}, {} {})", d, pv, sz, m));
+                }
             }
         }
         Ok(())

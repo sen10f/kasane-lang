@@ -1,0 +1,24 @@
+#[heap(1_000_000)]
+fn main() -> Result<(), std::io::Error> {
+    let a = match make(600_000usize) {
+        Ok(b) => b,
+        Err(_) => core::panic::panic("first"),
+    };
+    report("second: ok", 500_000usize)?;
+    core::mem::drop(a);
+    report("after drop: ok", 900_000usize)?;
+    report("huge: ok", 2_000_000usize)?;
+    Ok(())
+}
+
+fn make(cap: usize) -> Result<alloc::raw::Buf<u8, std::alloc::System>, alloc::alloc::AllocError> {
+    alloc::raw::Buf::with_capacity(std::alloc::SYSTEM, cap)
+}
+
+fn report(label: &str, cap: usize) -> Result<(), std::io::Error> {
+    match make(cap) {
+        Ok(_) => std::io::print_line(label)?,
+        Err(_) => std::io::print_line("alloc error")?,
+    }
+    Ok(())
+}

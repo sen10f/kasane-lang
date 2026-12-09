@@ -247,7 +247,9 @@ def main():
     def lone_dir(d, module, text):
         p = os.path.join(d, 'src', module.replace('.', '/') + '.ksn')
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(os.path.join(d, 'kasane.toml'), 'w').write(f'[package]\nname = "{module.split(".")[0]}"\nversion = "0.1.0"\nedition = 1\n\n[dependencies]\n')
+        # 入口 (`fn <モジュール>.main`) を持つ単体は入口にする (入口だけに書ける `depth M`・`heap M` を通すため)。
+        entry = f'entry = "{module}.main"\n' if f'\nfn {module}.main(' in '\n' + text else ''
+        open(os.path.join(d, 'kasane.toml'), 'w').write(f'[package]\nname = "{module.split(".")[0]}"\nversion = "0.1.0"\nedition = 1\n{entry}\n[dependencies]\n')
         open(p, 'w', encoding='utf-8').write(text)
         sh([ksn, 'fix'], cwd=d)
         sh([ksn, 'fmt'], cwd=d)

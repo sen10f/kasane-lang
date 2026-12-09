@@ -802,7 +802,7 @@ impl<'a> An<'a> {
                     res = self.union_ops(args);
                 }
             }
-            Op::Const(_) | Op::StaticBytes(_) | Op::GlobalBytes { .. } | Op::HeapAlloc(_) | Op::HeapRealloc { .. } | Op::FnPtr { .. } | Op::FnAddr { .. } => {}
+            Op::Const(_) | Op::StaticBytes(_) | Op::GlobalBytes { .. } | Op::HeapAlloc(_) | Op::HeapRealloc { .. } | Op::HeapAllocL(_) | Op::HeapReallocL { .. } | Op::FnPtr { .. } | Op::FnAddr { .. } => {}
             op @ (Op::Field { .. } | Op::SetField { .. } | Op::Make { .. } | Op::Some(_) | Op::Ok(_) | Op::Err(_) | Op::Payload(_) | Op::Bitcast { .. } | Op::Conv { .. }) => {
                 // `Err` の中身を取り出す (`?` の Err の経路) など、取り出した値の型が借用を持ち得ないなら、親の借用は運ばない。
                 if carries_ty(t) && !(matches!(op, Op::Payload(_) | Op::Field { .. }) && !may_hold(self.aggs, t)) {
@@ -1194,7 +1194,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
     {
         let defs: HashMap<VId, &Inst> = f.blocks.iter().flat_map(|b| b.insts.iter()).map(|i| (i.dst, i)).collect();
         for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
-            if let Op::HeapFree(p) | Op::HeapRealloc { p, .. } = &i.op {
+            if let Op::HeapFree(p) | Op::HeapRealloc { p, .. } | Op::HeapReallocL { p, .. } = &i.op {
                 if let Some(Inst { op: Op::MemLoad { p: q, .. } | Op::Load(q), .. }) = defs.get(p) {
                     if let Some((r, _)) = place[*q as usize] {
                         owners.insert(r);
@@ -1325,7 +1325,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                 h
             };
             match &i.op {
-                Op::HeapFree(p) | Op::HeapRealloc { p, .. } => {
+                Op::HeapFree(p) | Op::HeapRealloc { p, .. } | Op::HeapReallocL { p, .. } => {
                     let loans: Set = an.org[*p as usize].iter().copied().filter(|l| matches!(l, Loan::Buf(_))).collect();
                     if !loans.is_empty() {
                         let own: Vec<VId> = loans.iter().filter_map(|l| if let Loan::Buf(r) = l { Some(*r) } else { None }).collect();
@@ -1683,7 +1683,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                 match req {
                     Req::Inval { loans, skip, holders, why } => {
                         // free されるバッファが生きている値 (またはその包み) の欄から来ているなら、それは所有者の破棄であって借用ではない。
-                        let own = if let Op::HeapFree(p) | Op::HeapRealloc { p, .. } = &i.op { ancestors(*p) } else { HashSet::new() };
+                        let own = if let Op::HeapFree(p) | Op::HeapRealloc { p, .. } | Op::HeapReallocL { p, .. } = &i.op { ancestors(*p) } else { HashSet::new() };
                         let bad = live.iter().any(|w| {
                             !skip.contains(w) && !own.contains(w) && !ancestors(*w).iter().any(|a| own.contains(a))
                                 && an.org[*w as usize].iter().any(|l| loans.contains(l))

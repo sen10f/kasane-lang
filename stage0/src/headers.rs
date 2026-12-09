@@ -102,12 +102,16 @@ fn fn_header(p: &mut Parser) -> R<String> {
     };
     let mut stack = V::Nil;
     let mut depth = V::Nil;
+    let mut heap = V::Nil;
     loop {
         if matches!(stack, V::Nil) && p.accept_kw("stack") {
             stack = V::N(split_number(&p.cur().text, false)?.0);
             p.i += 1;
         } else if matches!(depth, V::Nil) && p.accept_kw("depth") {
             depth = V::N(split_number(&p.cur().text, false)?.0);
+            p.i += 1;
+        } else if matches!(heap, V::Nil) && p.accept_kw("heap") {
+            heap = V::N(split_number(&p.cur().text, false)?.0);
             p.i += 1;
         } else {
             break;
@@ -118,7 +122,7 @@ fn fn_header(p: &mut Parser) -> R<String> {
         impls = p.trait_ref()?;
     }
     let pubf = p.accept_kw("pub");
-    Ok(nd("fn", vec![V::S(name), g, params, ret, V::B(cst), uses, V::S(pn), stack, impls, V::B(pubf), depth]).dump())
+    Ok(nd("fn", vec![V::S(name), g, params, ret, V::B(cst), uses, V::S(pn), stack, impls, V::B(pubf), depth, heap]).dump())
 }
 
 fn type_enum_header(p: &mut Parser, kw: &'static str, body: &[&str]) -> R<String> {

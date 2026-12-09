@@ -32,7 +32,7 @@ sig_fn        = lead , fn_head , NL , { contract_line } ;
 
 (* ---------- 定義 ---------- *)
 fn_head       = "fn" , fqn , [ generics ] , "(" , [ params ] , ")" , "->" , type ,
-                [ "const" ] , [ uses_attr , panics_attr ] , [ stack_attr ] , [ depth_attr ] , [ impls_attr ] , [ "pub" ] ;
+                [ "const" ] , [ uses_attr , panics_attr ] , [ stack_attr ] , [ depth_attr ] , [ heap_attr ] , [ impls_attr ] , [ "pub" ] ;
 fn_def        = lead , fn_head , NL , { contract_line } , body , "end" , fqn , NL ;
 (* 前後条件 (設計_証明の導入 2.4・2.5。公開の関数だけ)。ヘッダの直後の継続行で、1 行 1 項、`pre` が先で `post` が後。
    式の形は構文では縛らず、検査が絞る: 比較・`&&`・引数・`x.len()`・`result` (post だけ)・接尾辞なしの整数の線形式。外れた式は E0074、
@@ -80,6 +80,7 @@ effect_var    = upper_ident ;                       (* E: uses で宣言した�
 panics_attr   = "panics" , ( "never" | "may" | upper_ident ) ;
 stack_attr    = "stack" , int_dec ;
 depth_attr    = "depth" , int_dec ;               (* 入口 (kasane.toml の entry) だけ。呼び出しの深さの上限 (5.3) *)
+heap_attr     = "heap" , int_dec ;                (* 入口 (kasane.toml の entry) だけ。ヒープ (alloc.raw.Buf の確保) の合計の上限 (バイト)。超えたら AllocError (5.3) *)
 impls_attr    = "impls" , trait_ref ;
 requires_attr = "requires" , trait_ref , { "," , trait_ref } ;
 derive_attr   = "derive" , "[" , derive_name , { "," , derive_name } , "]" ;

@@ -62,7 +62,7 @@ enum CmpOpnd {
 
 /// KIR のモジュール全体をバイトコードにする。
 pub fn compile(m: &Module, lines: &HashMap<String, crate::kir_lower::FnLines>) -> Result<Prog, String> {
-    let mut prog = Prog { aggs: m.aggs.clone(), depth: m.depth, scope_env: crate::allow_scope::env_names(&m.scope), ..Default::default() };
+    let mut prog = Prog { aggs: m.aggs.clone(), depth: m.depth, heap: m.heap, scope_env: crate::allow_scope::env_names(&m.scope), ..Default::default() };
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     for f in &m.funcs {
         let vf = if f.link.is_some() {
@@ -857,6 +857,8 @@ impl<'a> Fc<'a> {
             Op::AsShared(p) | Op::Reborrow(p) | Op::Borrow { a: p, .. } => Ins::Mov { d, s: self.s(*p) },
             Op::HeapAlloc(n) => Ins::HeapAlloc { d, n: self.s(*n) },
             Op::HeapRealloc { p, size } => Ins::HeapRealloc { d, p: self.s(*p), n: self.s(*size) },
+            Op::HeapAllocL(n) => Ins::HeapAllocL { d, n: self.s(*n) },
+            Op::HeapReallocL { p, size } => Ins::HeapReallocL { d, p: self.s(*p), n: self.s(*size) },
             Op::HeapFree(p) => Ins::HeapFree { p: self.s(*p) },
             Op::IndexCheck { i, len } => Ins::IndexCheck { i: self.s(*i), len: self.s(*len) },
             Op::Utf8Valid { p, len } => Ins::Utf8Valid { d, p: self.s(*p), len: self.s(*len) },

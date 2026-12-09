@@ -446,6 +446,7 @@ struct FnItem {
     panics: Option<String>,
     stack: Option<String>,
     depth: Option<String>,
+    heap: Option<String>,
     impls: Option<Vec<T>>,
     link: Option<String>,
     public: bool,
@@ -521,13 +522,13 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
             "<" if t.k == K::Op => d += 1,
             ">" if t.k == K::Op => d -= 1,
             "const" if d == 0 && t.k == K::Id && i > 0 && ts[i - 1].is("*") => {}
-            "const" | "uses" | "stack" | "depth" | "impls" | "pub" | "link" if d == 0 && t.k == K::Id => break,
+            "const" | "uses" | "stack" | "depth" | "heap" | "impls" | "pub" | "link" if d == 0 && t.k == K::Id => break,
             _ => {}
         }
         i += 1;
     }
     let ret = ts[st..i].to_vec();
-    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, impls: None, link: None, public: false, body: vec![], contracts: vec![], lead: vec![] };
+    let mut f = FnItem { fqn: name, generics, params, ret, is_const: false, uses: None, panics: None, stack: None, depth: None, heap: None, impls: None, link: None, public: false, body: vec![], contracts: vec![], lead: vec![] };
     while i < ts.len() {
         match ts[i].s.as_str() {
             "const" => {
@@ -557,6 +558,10 @@ fn parse_fn_head(head: &str) -> Result<FnItem, String> {
             }
             "depth" => {
                 f.depth = ts.get(i + 1).map(|t| t.s.clone());
+                i += 2;
+            }
+            "heap" => {
+                f.heap = ts.get(i + 1).map(|t| t.s.clone());
                 i += 2;
             }
             "impls" => {
@@ -1716,6 +1721,9 @@ impl Rev<'_> {
         }
         if let Some(d) = &f.depth {
             s.push_str(&format!("{}#[depth({})]\n", pad, d));
+        }
+        if let Some(h) = &f.heap {
+            s.push_str(&format!("{}#[heap({})]\n", pad, h));
         }
         for (kw, e) in &f.contracts {
             s.push_str(&format!("{}#[{}({})]\n", pad, kw, e));

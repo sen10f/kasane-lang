@@ -159,7 +159,7 @@ pub(super) fn with_capacity(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     };
     let (join, jp) = lw.new_block(&[rt]);
     let bytes = checked_bytes(lw, n, sz, rt, join);
-    let p = lw.emit(Ty::Ptr, Op::HeapAlloc(bytes));
+    let p = lw.emit(Ty::Ptr, Op::HeapAllocL(bytes));
     check_non_null(lw, p, rt, join);
     let zero = usize_const(lw, 0);
     let hdr = lw.emit(vt, Op::Make { variant: None, fields: vec![p, zero, n] });
@@ -390,7 +390,7 @@ fn grow(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<
     lw.cur = Some(yes);
     let bytes = checked_bytes(lw, n, sz, rt, done);
     let old = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let np = lw.emit(Ty::Ptr, Op::HeapRealloc { p: old, size: bytes });
+    let np = lw.emit(Ty::Ptr, Op::HeapReallocL { p: old, size: bytes });
     // 失敗した realloc は元の領域を残すので、ヘッダはそのままでよい。
     check_non_null(lw, np, rt, done);
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: h, off: 0, v: np });
@@ -489,14 +489,14 @@ pub(super) fn system_alloc(lw: &mut Lw, e: &V, m: &str, args: &[V], line: usize)
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapAlloc(b)))
+        (b, lw.emit(Ty::Ptr, Op::HeapAllocL(b)))
     } else {
         let size = vs[2];
         let max = usize_const(lw, (((1u128 << (crate::ptrwidth::bits() - 1)) - 1) as i128).min(i128::MAX));
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapRealloc { p: vs[0], size: b }))
+        (b, lw.emit(Ty::Ptr, Op::HeapReallocL { p: vs[0], size: b }))
     };
     let _ = bytes;
     check_non_null(lw, p, rt, join);
