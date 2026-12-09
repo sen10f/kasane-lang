@@ -156,8 +156,9 @@ fn unify(want: &Ty, got: &Ty, inv: bool, nest: u32) -> Result<(), (Ty, Ty)> {
             }
             Ok(())
         }
-        (Ty::Closure { args: xs, ret: rx, .. }, Ty::Closure { args: ys, ret: ry, .. }) => {
-            if xs.len() != ys.len() {
+        (Ty::Closure { args: xs, ret: rx, cap: ca, id: ia, .. }, Ty::Closure { args: ys, ret: ry, cap: cb, id: ib, .. }) => {
+            // 型を消した関数値同士では、所有の関数値 (`Closure<fn(..)>`) と普通の `fn(..)` は別の型。
+            if (ia.is_none() && ib.is_none() && (*ca == crate::types::Cap::Own) != (*cb == crate::types::Cap::Own)) || xs.len() != ys.len() {
                 return err();
             }
             for (x, y) in xs.iter().zip(ys) {

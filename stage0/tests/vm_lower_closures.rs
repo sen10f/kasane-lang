@@ -109,8 +109,7 @@ const STR_REF: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io
 end t.main
 "#;
 
-/// ブロック・if・match の値になるクロージャは下ろせない (取り込みと本体を値に持ち回れない)。既定の run は理由を出して木走査へ退避し、
-/// `build --release` は E9040 で止まる (以前は VM が内部エラー、ネイティブが無限に出力・スタックあふれ)。
+/// 下ろさない形。既定の run は理由を出して木走査へ退避し、`build --release` は E9040 で止まる。
 fn refused(name: &str, src: &str, tree_out: &str, reason: &str) {
     let t = Tmp::new(name, src);
     let tree = run(&["run", "--engine=tree"], &t.0);
@@ -124,19 +123,90 @@ fn refused(name: &str, src: &str, tree_out: &str, reason: &str) {
     assert!(!b.status.success() && out.contains("E9040") && out.contains(reason), "{}: {}", name, out);
 }
 
+/// ブロック・if・match の値になるクロージャ (取り込みなし) は関数の番地の値として下りる。木走査・VM・ネイティブが同じ出力になる。
+/// 取り込みを持つクロージャは `alloc.closure.pack(f)?` を通して値にする (そうでない形は検査器が E4040 で拒む)。
 #[test]
-fn closure_as_block_if_match_value_is_refused() {
-    refused("vlc_block_val", BLOCK_VAL, "after block\nin c\n", "ブロック・if の値になるクロージャ");
-    refused("vlc_if_val", IF_VAL, "big\n", "ブロック・if の値になるクロージャ");
-    refused("vlc_match_val", MATCH_VAL, "m1\n", "match の腕の値になるクロージャ");
+fn closure_as_block_if_match_value_lowers() {
+    assert_eq!(three_way("vlc_block_val", BLOCK_VAL), "after block\nin c\n");
+    assert_eq!(three_way("vlc_if_val", IF_VAL), "big\n");
+    assert_eq!(three_way("vlc_match_val", MATCH_VAL), "m1\n");
 }
+
+/// `alloc.closure.pack(f)`: 環境 (`String` の move・スカラー・`&str`) をヒープに置いた型を消した関数値を、関数から返す・
+/// 分岐で選ぶ・関数の項目と混ぜて呼ぶ。
+#[test]
+fn closure_pack_lowers_with_heap_env() {
+    assert_eq!(three_way("vlc_pack", PACK), "ok\n");
+}
+
+/// 包んだ閉包は所有の値: 複製は明示の `alloc.closure.try_clone` で、複製は元とは別の環境を持つ (元を先に解放しても呼べる)。
+#[test]
+fn closure_pack_try_clone_owns_a_separate_env() {
+    assert_eq!(three_way("vlc_pack_clone", PACK_CLONE), "ok\n");
+}
+
+const PACK_CLONE: &str = r#"fn t.dup() -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str("hello"))
+    let f = alloc.closure.pack(fn() -> usize capture [move s] {
+        s.len()
+    })?
+    let g = alloc.closure.try_clone(&f)?
+    Ok(g)
+end t.dup
+
+fn t.main() -> () uses [alloc, io.console.out] panics may
+    match t.dup() {
+        Ok(g) => core.check.eq(g(), 5usize)
+        Err(_) => core.mem.drop(std.io.print_line("alloc"))
+    }
+    core.mem.drop(std.io.print_line("ok"))
+end t.main
+"#;
+
+const PACK: &str = r#"fn t.owned(n: u32, name: &str) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    let s = std.string.String.new()
+    let f = fn() -> usize capture [move s, move n, move name] {
+        s.len().wrapping_add(usize.from_u32(n)).wrapping_add(name.len())
+    }
+    let g = alloc.closure.pack(f)?
+    Ok(g)
+end t.owned
+
+fn t.plain() -> usize uses [] panics never
+    5usize
+end t.plain
+
+fn t.pick(k: bool) -> Result<alloc.closure.Closure<fn() -> usize uses [] panics never>, alloc.alloc.AllocError> uses [alloc] panics never
+    if k {
+        t.owned(10u32, "abc")
+    } else {
+        alloc.closure.pack(t.plain)
+    }
+end t.pick
+
+fn t.main() -> () uses [alloc, io.console.out] panics may
+    match t.pick(true) {
+        Ok(g) => {
+            core.check.eq(g(), 13usize)
+            core.check.eq(g(), 13usize)
+        }
+        Err(_) => core.mem.drop(std.io.print_line("alloc"))
+    }
+    match t.pick(false) {
+        Ok(g) => core.check.eq(g(), 5usize)
+        Err(_) => core.mem.drop(std.io.print_line("alloc"))
+    }
+    core.mem.drop(std.io.print_line("ok"))
+end t.main
+"#;
 
 const BLOCK_VAL: &str = r#"fn t.main() -> () uses [io.console.out] panics never
     let c = {
         let n = 5u32
-        fn() -> () capture [move n] {
+        core.mem.drop(n)
+        fn() -> () capture [] {
             core.mem.drop(std.io.print_line("in c"))
-            core.mem.drop(n)
         }
     }
     core.mem.drop(std.io.print_line("after block"))

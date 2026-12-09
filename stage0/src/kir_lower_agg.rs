@@ -103,6 +103,9 @@ pub struct AggTab {
     pub unit_fields: HashSet<(u32, String)>,
     /// 関数値の効果つきの署名の表 (`Ty::FnPtr` の添字。`Module::sigs` になる)。
     pub sigs: Vec<crate::kir::FnSig>,
+    /// `alloc.closure.pack` を使うプログラムでは、型を消した関数値 `fn(..)` を `{関数の番地, 環境の番地}` の組 (`clo#<署名>`) で持つ
+    /// (環境の番地が null なら環境なし。呼び出しは番地の null を見て環境を先頭の引数に足すか決める)。使わないプログラムは従来どおり番地だけ。
+    pub clo_pair: bool,
 }
 
 /// `Box<dyn Tr>` の vtable の登録 (設計_KIR.md 21 章)。vtable の「番地」は、登録順の番号 (`usize`)。
@@ -205,7 +208,7 @@ fn canon_default_alloc(t: &Src) -> Src {
 impl AggTab {
     /// `user` は利用者のパッケージの定義の添字 (`lower_user` の引数と同じ)。
     pub fn new(user: &[usize]) -> AggTab {
-        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![] }
+        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![], clo_pair: false }
     }
 
     /// 関数値の型 `fn(..) uses [..] panics ..` の効果から、署名の表の型 `fn#<添字>` を作る。効果の欄が無い型は `uses [] panics may`
@@ -218,14 +221,38 @@ impl AggTab {
         Ty::FnPtr(crate::kir::intern_sig(&mut self.sigs, &uses, may))
     }
 
+    /// 型を消した関数値の型 (署名 `sig` の番地と環境の番地の組 `clo#<sig>`)。
+    pub fn clo_sig(&mut self, sig: u32) -> Ty {
+        let name = format!("clo#{}", sig);
+        if let Some(&i) = self.by_name.get(&name) {
+            return Ty::Agg(i);
+        }
+        let fields = vec![Field { name: "code".to_string(), ty: Ty::FnPtr(sig), off: 0 }, Field { name: "env".to_string(), ty: Ty::Ptr, off: 8 }];
+        self.push(name, 16, 8, AggKind::Struct(fields))
+    }
+
+    /// 型を消した関数値を持つ型: 組の表現のプログラムでは `clo#<署名>`、それ以外は番地だけ (`fn#<署名>`)。
+    pub fn fn_val_ty(&mut self, eff: &crate::types::Eff) -> Ty {
+        match self.fn_ty(eff) {
+            Ty::FnPtr(i) if self.clo_pair => self.clo_sig(i),
+            t => t,
+        }
+    }
+
+    /// `clo#<署名>` なら、その署名の番号。
+    pub fn clo_of(&self, t: Ty) -> Option<u32> {
+        let Ty::Agg(i) = t else { return None };
+        self.defs[i as usize].name.strip_prefix("clo#")?.parse().ok()
+    }
+
     /// 推論済みの型 `t` を段階 1 の型にする。`file` は名前を解決するファイル。対象外なら理由付きで `Err`。
     pub fn lower_ty(&mut self, p: &Program, file: &str, t: &Src) -> Result<Ty, String> {
         if let Some(x) = conv(t) {
             return Ok(x);
         }
         // 関数値 `fn(..)` (取り込みなし) は関数のアドレス。Option・タプル・列挙子のペイロードにも載る。型は効果つきの署名 (`fn#`)。
-        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
-            return Ok(self.fn_ty(eff));
+        if let Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } = t {
+            return Ok(self.fn_val_ty(eff));
         }
         // `String` と `String<std.alloc.System>` は同じ型 (末尾のアロケータ引数は省ける。仕様 8.2)。集成体の名前を 1 つにそろえる。
         let canon = canon_default_alloc(t);
@@ -672,7 +699,7 @@ impl AggTab {
         match t {
             Ty::Agg(i) => {
                 let d = &self.defs[i as usize];
-                if is_vec_name(&d.name) || d.name.starts_with("dynbox<") || self.box_elems.contains_key(&i) || self.chan_kind(t).is_some() || (count_drop && self.user_drop.contains_key(&i)) {
+                if is_vec_name(&d.name) || d.name.starts_with("dynbox<") || d.name.starts_with("clo#") || self.box_elems.contains_key(&i) || self.chan_kind(t).is_some() || (count_drop && self.user_drop.contains_key(&i)) {
                     return true;
                 }
                 match &d.kind {
@@ -757,8 +784,8 @@ impl AggTab {
             }
         }
         // 関数値 `fn(..)` の欄 (`core.ffi.trampoline` が返す組の関数ポインタも) は、効果つきの署名の型 (`fn#`)。
-        if let Src::Closure { cap: crate::types::Cap::Fn, id: None, eff, .. } = t {
-            return Ok(self.fn_ty(eff));
+        if let Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } = t {
+            return Ok(self.fn_val_ty(eff));
         }
         match self.lower_ty(p, file, t)? {
             Ty::Unit => Err("ユニット型のフィールドは段階 1 の対象外".to_string()),
@@ -1336,6 +1363,10 @@ impl<'a> Lw<'a> {
             self.bind(&n, bv, bt);
             let Some(src) = srcs.get(&n).cloned() else { continue };
             let Some(slot) = self.lookup(&n) else { continue };
+            // 関数値 (`fn(..)` 型) の束縛: 呼び出しの型を宣言の型から引けるようにする。
+            if matches!(src, crate::types::Ty::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, .. }) {
+                self.coll.fnptr_tys.insert(slot, src.clone());
+            }
             if let Some(k) = super::coll::kind_of(self, &src) {
                 self.coll.kinds.insert(slot, k);
                 if matches!(src, crate::types::Ty::Ref(..)) {

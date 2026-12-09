@@ -33,7 +33,6 @@ pub struct Row {
 }
 
 pub const ROWS: &[Row] = &[
-    Row { pat: "match の腕の値になるクロージャは段階 1 の対象外", class: Class::Lower, row: 1, to: "" },
     Row { pat: "型 {} は段階 1 の対象外", class: Class::Lower, row: 2, to: "" },
     Row { pat: "引数の型 {} は段階 1 の対象外 ({})", class: Class::Lower, row: 3, to: "" },
     Row { pat: "戻り値の型 {} は段階 1 の対象外 ({})", class: Class::Lower, row: 4, to: "" },
@@ -67,7 +66,6 @@ pub const ROWS: &[Row] = &[
     Row { pat: "呼び先 {} の戻り値の型は段階 1 の対象外", class: Class::Lower, row: 32, to: "" },
     Row { pat: "型引数付きのメソッドは段階 1 の対象外", class: Class::Lower, row: 33, to: "" },
     Row { pat: "wrapping_* の受け手か引数が段階 1 の対象外", class: Class::Lower, row: 35, to: "" },
-    Row { pat: "ブロック・if の値になるクロージャは段階 1 の対象外", class: Class::Lower, row: 36, to: "" },
     Row { pat: "文 {} は段階 1 の対象外", class: Class::Lower, row: 37, to: "" },
     Row { pat: "行 {}: if の型 {} は段階 1 の対象外", class: Class::Lower, row: 38, to: "" },
     Row { pat: "Box の中身の型 {} は対象外", class: Class::Lower, row: 39, to: "" },

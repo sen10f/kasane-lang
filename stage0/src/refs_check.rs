@@ -280,6 +280,28 @@ impl<'a> Scan<'a> {
         let mut i = 0;
         while i < n {
             let t = &self.toks[i];
+            // 配列・スライスの型 `[&T; N]` / `&mut [&T]` (型注釈・引数・戻り値の位置)。要素は容れ物の欄と同じに参照を持てない。
+            if is_op(t, "[") && i > 0 && (is_op(&self.toks[i - 1], ":") || is_op(&self.toks[i - 1], "->") || is_op(&self.toks[i - 1], "&") || (self.toks[i - 1].kind == "kw" && self.toks[i - 1].text == "mut")) {
+                let close = skip_group(&self.toks, i);
+                // `&str` / `&[T]` の要素は fat の値 (推論の側でも除く)。それ以外の参照 (`&u32`・`&mut T`) を拒む。
+                let mut from = i + 1;
+                while let Some(k) = rc_in(&self.toks, from, close.saturating_sub(1)) {
+                    let fat = is_op(&self.toks[k], "&") && {
+                        let n = if self.toks.get(k + 1).is_some_and(|x| x.kind == "life") { k + 2 } else { k + 1 };
+                        self.toks.get(n).is_some_and(|x| x.text == "str" || is_op(x, "["))
+                    };
+                    if !fat {
+                        self.hit(
+                            "container",
+                            k,
+                            "an array or slice cannot hold a reference (references are second-class values); use an owned value or an index (`&'static T` is allowed)".to_string(),
+                        );
+                        break;
+                    }
+                    from = k + 1;
+                }
+            }
+            let t = &self.toks[i];
             if is_path_tok(t) {
                 let mut j = i + 1;
                 // `Vec::<T>` (式中の型引数) は `::` を挟む
@@ -350,7 +372,7 @@ impl<'a> Scan<'a> {
         let mut tainted: HashSet<String> = HashSet::new();
         let mut i = 0;
         // クロージャ式 = `fn ( .. ) -> T capture [ .. ]`。`capture` を持たない `fn(..)` は型
-        let mut lits: Vec<(usize, bool)> = Vec::new();
+        let mut lits: Vec<(usize, bool, usize)> = Vec::new();
         while i < n {
             if self.toks[i].kind == "kw" && self.toks[i].text == "fn" && i + 1 < n && is_op(&self.toks[i + 1], "(") {
                 let mut j = skip_group(&self.toks, i + 1);
@@ -373,14 +395,20 @@ impl<'a> Scan<'a> {
                 if j + 1 < n && self.toks[j].text == "capture" && is_op(&self.toks[j + 1], "[") {
                     let close = skip_group(&self.toks, j + 1);
                     let by_ref = self.toks[j + 1..close].iter().any(|t| is_op(t, "&") || is_op(t, "&&"));
-                    lits.push((i, by_ref));
+                    let body_end = if close < n && is_op(&self.toks[close], "{") { skip_group(&self.toks, close) } else { close };
+                    lits.push((i, by_ref, body_end));
                 }
             }
             i += 1;
         }
-        for (start, by_ref) in lits {
+        for (start, by_ref, body_end) in lits {
             if !by_ref {
                 continue;
+            }
+            // 関数から返す形: `return fn ..` と、関数の本体の最後の式 (閉じた後に `end`)。
+            let tail = body_end + 1 < n && self.toks[body_end].kind == "nl" && self.toks[body_end + 1].kind == "kw" && self.toks[body_end + 1].text == "end";
+            if tail || (start > 0 && self.toks[start - 1].kind == "kw" && self.toks[start - 1].text == "return") {
+                self.hit("closure", start, closure_ret_msg());
             }
             // 直前の語で使われ方を決める
             let prev = if start > 0 { Some(start - 1) } else { None };
@@ -543,6 +571,10 @@ impl<'a> Scan<'a> {
     }
 }
 
+fn closure_ret_msg() -> String {
+    "a closure that captures a reference (`capture [&x]` / `[&mut x]`) cannot be returned from a function (references are second-class values); capture by `move` an owned value instead".to_string()
+}
+
 fn closure_msg() -> String {
     "a closure that captures a reference (`capture [&x]` / `[&mut x]`) cannot be stored in a field, a container, or a channel, and cannot be spawned (references are second-class values); capture by `move` an owned value instead".to_string()
 }
@@ -569,6 +601,8 @@ pub fn inferred_container_ref(ty: &Ty, user_generic: &HashSet<String>) -> Option
         }
     }
     match ty {
+        // 配列の要素が参照 (`[&mut x]`): 参照の先が `str` / スライス / 配列のものは fat の値なので除く。
+        Ty::Array(x, _) if has_ref(x) == Some(false) => return Some(("array".to_string(), false, vec![0])),
         Ty::Named(n, args, _) => {
             let last = n.rsplit('.').next().unwrap_or("");
             if CONTAINERS.contains(&last) || user_generic.contains(last) {
@@ -902,17 +936,18 @@ pub fn check(p: &Program, user: &[usize], let_tys: &HashMap<(usize, usize, Strin
             if weak && toks_of.get(di).map_or(false, |t| static_stores_only(p, t, name, &c, &ref_args)) {
                 continue;
             }
-            out.push(Hit {
-                di: *di,
-                pos: *line,
-                msg: format!(
+            let msg = if c == "array" {
+                format!("`{}` has an array type whose elements are references (references are second-class values); hold an owned value or an index instead", name)
+            } else {
+                format!(
                     "`{}` has the inferred type `{}<..>` holding a reference (references are second-class values) and `'static` cannot be shown; annotate it (`let {}: {} = ..`, only for string literals and `'static` data such as a `const` `&str`) or hold an owned value (`String`) or an index",
                     name,
                     c,
                     name,
                     annotation_example(&c)
-                ),
-            });
+                )
+            };
+            out.push(Hit { di: *di, pos: *line, msg });
         }
     }
     out

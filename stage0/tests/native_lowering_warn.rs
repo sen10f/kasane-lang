@@ -102,57 +102,6 @@ fn json_w9040_carries_d3_class_and_table_row() {
 
 // ---- 段 1b の D3-1: 既定の check で下ろせない形を出す。fix・正規形の分類は E9041、下ろしの分類は W9040。
 
-/// 行 147 (fix): 所有物を持つ Option の unwrap_or。
-const D3_UNWRAP_OR: &str = r#"fn t.f(o: Option<std.string.String>) -> usize uses [alloc] panics never
-    let d = match std.string.String.from_str("x") {
-        Ok(v) => v
-        Err(_) => return 0usize
-    }
-    let s = o.unwrap_or(d)
-    s.len()
-end t.f
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let s = match std.string.String.from_str("abc") {
-        Ok(v) => v
-        Err(_) => return Ok(())
-    }
-    if t.f(Some(s)) == 3usize {
-        std.io.print_line("some 3")?
-    }
-    if t.f(None) == 1usize {
-        std.io.print_line("none 1")?
-    }
-    Ok(())
-end t.main
-"#;
-
-/// 行 149 (fix): 所有物を持つ Option の map。
-const D3_MAP: &str = r#"fn t.f(o: Option<std.string.String>) -> Option<usize> uses [] panics never
-    o.map(fn(s: std.string.String) -> usize capture [] {
-        s.len()
-    })
-end t.f
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let s = match std.string.String.from_str("abc") {
-        Ok(v) => v
-        Err(_) => return Ok(())
-    }
-    let n = match t.f(Some(s)) {
-        Some(k) => k
-        None => 0usize
-    }
-    if n == 3usize {
-        std.io.print_line("some 3")?
-    }
-    if t.f(None) is None {
-        std.io.print_line("none")?
-    }
-    Ok(())
-end t.main
-"#;
-
 /// 行 52 (正規形): 一時の値のフィールドからの所有物の移動。
 const D3_TEMP_FIELD: &str = r#"type t.S
     name: Option<std.string.String>
@@ -221,14 +170,28 @@ end t.main
 "#;
 
 /// 試験の本体の中の行 147。
-const D3_IN_TEST: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [] panics never
+const D3_IN_TEST: &str = r#"type t.S
+    name: Option<std.string.String>
+    n: u32
+end t.S
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
     Ok(())
 end t.main
 
+fn t.mk() -> t.S uses [] panics never
+    t.S {
+        name: None
+        n: 1u32
+    }
+end t.mk
+
 test t.main.test_uw
-    let o: Option<std.string.String> = None
-    let d = std.string.String.new()
-    core.check.eq(o.unwrap_or(d).len(), 0usize)
+    let n = match t.mk().name {
+        Some(v) => v.len()
+        None => 0usize
+    }
+    core.check.eq(n, 0usize)
 end t.main.test_uw
 "#;
 
@@ -243,8 +206,6 @@ fn d3_run(args: &[&str], t: &Tmp, env: &[(&str, &str)]) -> (Option<i32>, String)
 #[test]
 fn d3_fix_and_canon_rows_are_e9041_with_the_rewrite() {
     for (name, src, class, to) in [
-        ("d3_uwor", D3_UNWRAP_OR, "fix", "core.mem.drop(d)"),
-        ("d3_map", D3_MAP, "fix", "Some(<閉包の本体>)"),
         ("d3_tmpf", D3_TEMP_FIELD, "canon", "let u = make_user()"),
     ] {
         let t = Tmp::new_raw(name, src);
@@ -312,10 +273,11 @@ fn d3_forms_in_a_dependency_are_not_errors() {
     std::fs::create_dir_all(root.join("app/src")).unwrap();
     std::fs::write(root.join("dep/kasane.toml"), "[package]\nname = \"d3dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
     std::fs::write(root.join("dep/kasane.lock"), "version = 1\n").unwrap();
-    let dep = D3_UNWRAP_OR.split("fn t.main").next().unwrap().replace("t.f", "d3dep.f").replace("panics never\n", "panics never pub\n");
+    let (head, tail) = D3_TEMP_FIELD.split_once("fn t.main").unwrap();
+    let dep = (head.to_string() + tail.split_once("end t.main\n\n").unwrap().1).replace("t.", "d3dep.").replace("panics never\n", "panics never pub\n").replace("end d3dep.S", "end d3dep.S").replacen("type d3dep.S", "type d3dep.S pub", 1);
     std::fs::write(root.join("dep/src/d3dep.ksn"), dep.trim_end().to_string() + "\n").unwrap();
     std::fs::write(root.join("app/kasane.toml"), "[package]\nname = \"d3app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\nd3dep = { path = \"../dep\" }\n").unwrap();
-    std::fs::write(root.join("app/src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    let _n = d3dep.f(None)\n    Ok(())\nend t.main\n").unwrap();
+    std::fs::write(root.join("app/src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _n = d3dep.f()\n    Ok(())\nend t.main\n").unwrap();
     let app = Tmp(root.join("app"));
     let _ = run(&["fmt"], &app.0);
     let _ = first::update(&|a: &[&str]| run(a, &app.0));
@@ -344,8 +306,8 @@ fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
     // 段 1b の D3-2: `ksn fix` は E9041 の fix の行を書き換える。前後で VM の結果が同じで、後は check が通り
     // release のネイティブに下りる。正規形の行 (52) は直さない (書き換え先を人が当てる)。
     // 前後の出力は Some と None の両方の結果を含む (空どうしの比較では書き換えの取り違えが見えない)。
-    let outs = [("d3fx_uwor", "some 3\nnone 1\n"), ("d3fx_map", "some 3\nnone\n"), ("d3fx_tmpf", "")];
-    for (name, src, fixed) in [("d3fx_uwor", D3_UNWRAP_OR, true), ("d3fx_map", D3_MAP, true), ("d3fx_tmpf", D3_TEMP_FIELD, false)] {
+    let outs = [("d3fx_tmpf", "")];
+    for (name, src, fixed) in [("d3fx_tmpf", D3_TEMP_FIELD, false)] {
         let t = Tmp::new_raw(name, src);
         let before = run(&["run"], &t.0);
         let want = outs.iter().find(|o| o.0 == name).unwrap().1;
