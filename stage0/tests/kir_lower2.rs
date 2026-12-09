@@ -1265,7 +1265,7 @@ end t.use_it
     let msg = "index out of bounds: the len is 3 but the index is 5";
     let fns2 = "
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    let _x = t.oob()
+    let _ = t.oob()
     Ok(())
 end t.main
 
@@ -1677,7 +1677,7 @@ fn kir_scalar_probes_match_tree_walker() {
 #[test]
 fn kir_refs_panics_match_tree_walker() {
     // 参照の先への書き込みで起きた溢れは、木走査と同じ文言と終了コード (101) になること。
-    let t = refs_pkg("kir_refs_panic", "    let _x = t.overflow_via_ref(200u8)\n");
+    let t = refs_pkg("kir_refs_panic", "    let _ = t.overflow_via_ref(200u8)\n");
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "tree-walker\n{}", text(&o.stderr));
     assert!(text(&o.stderr).contains("panic: attempt to add with overflow"), "{}", text(&o.stderr));
@@ -1689,7 +1689,7 @@ fn kir_refs_panics_match_tree_walker() {
 #[test]
 fn kir_refs_text_shows_slots_and_reference_types() {
     // 出力は `kir 1` の形で、読み直して検査が通る (cli の内部検査)。スタックスロット・参照の複製・参照の型が見える。
-    let t = refs_pkg("kir_refs_text", "    let _x = t.twice(1i32)\n");
+    let t = refs_pkg("kir_refs_text", "    let _ = t.twice(1i32)\n");
     let o = run(&["kir", "t.assign_branch"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
@@ -1705,7 +1705,7 @@ fn kir_refs_text_shows_slots_and_reference_types() {
 fn kir_refs_reference_to_unsupported_pointee_keeps_its_reason() {
     // 指す先が整数・浮動小数・bool・利用者の構造体でない参照 (標準の型) は、従来どおり理由付きで未対応になる。
     let src = "fn t.first(s: &std.thread.JoinHandle<u8>) -> u8 uses [] panics never
-    let _t = s
+    core.mem.drop(s)
     0u8
 end t.first
 ";
@@ -1940,7 +1940,7 @@ fn kir_str_for_matches_tree_walker() {
 #[test]
 fn kir_coll_index_panics_like_tree_walker() {
     // 空の Vec の添字は木走査と同じ文言で panic する (終了コード 101)。
-    let t = kir_coll_pkg("kir_coll_index_panic", "    let _x = t.idx_empty()\n");
+    let t = kir_coll_pkg("kir_coll_index_panic", "    let _ = t.idx_empty()\n");
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "tree-walker");
     assert!(text(&o.stderr).contains("panic: index out of bounds: the len is 0 but the index is 5"), "{}", text(&o.stderr));
@@ -2360,7 +2360,7 @@ fn kir_agg_refs_bounds_panic_like_tree_walker() {
         ("t.vec_oob", "panic: index out of bounds: the len is 0 but the index is 0"),
     ];
     for (i, (f, msg)) in cases.iter().enumerate() {
-        let t = agg_refs_pkg(&format!("kir_agg_refs_panic_{}", i), &format!("    let _x = {}()\n", f));
+        let t = agg_refs_pkg(&format!("kir_agg_refs_panic_{}", i), &format!("    let _ = {}()\n", f));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(101), "tree-walker {}\n{}", f, text(&o.stderr));
         assert!(text(&o.stderr).contains(msg), "{}: {}", f, text(&o.stderr));
@@ -2373,7 +2373,7 @@ fn kir_agg_refs_bounds_panic_like_tree_walker() {
 #[test]
 fn kir_agg_refs_text_shows_field_addresses_and_fat_values() {
     // 集成体への参照の型 (`mutref<agg#k>`)、フィールドのアドレス (`fieldaddr`)、`&str` の値 (`fat` の `make`) が見え、読み直せる。
-    let t = agg_refs_pkg("kir_agg_refs_text", "    let _x = t.p_run(1i32, 2i32)\n");
+    let t = agg_refs_pkg("kir_agg_refs_text", "    let _ = t.p_run(1i32, 2i32)\n");
     let o = run(&["kir", "t.line_move"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
@@ -2408,7 +2408,7 @@ fn kir_agg_refs_vec_fields_are_read_through_references() {
 fn kir_agg_refs_reports_unsupported_references_with_a_reason() {
     // 指す先が標準の型の参照は、理由を付けて拒否する (要素が集成体のスライス `&[t.P]` は下ろせる)。
     let cases: &[(&str, &str, &str)] = &[
-        ("fn t.f(e: &std.thread.JoinHandle<u8>) -> u8 uses [] panics never\n    let _t = e\n    0u8\nend t.f\n", "t.f", "引数の型"),
+        ("fn t.f(e: &std.thread.JoinHandle<u8>) -> u8 uses [] panics never\n    core.mem.drop(e)\n    0u8\nend t.f\n", "t.f", "引数の型"),
     ];
     for (i, (src, f, why)) in cases.iter().enumerate() {
         let src = format!("{}\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    Ok(())\nend t.main\n", src);
@@ -2543,8 +2543,10 @@ fn kir_own_values_match_tree_walker() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_closure_captures_and_iter_pipes_match_tree_walker() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // 取り込み 4 種類 (`&x` `&mut x` `move x` と複数)、`fold` の初期値と累積、`map` → `filter` → `fold`、空の範囲。
     // (関数, 引数の型, 引数, 期待する値)
     let cases: &[(&str, &str, &str, &str)] = &[

@@ -10,7 +10,10 @@ end app.util.kind_code
 fn app.util.parsed(len: u32) -> Result<u32, u32> uses [] panics never pub
     let h = match net.parse(len) {
         Ok(v) => v
-        Err(e) => return Err(net.fail(e))
+        Err(e) => {
+            let f = net.fail
+            return Err(f(e))
+        }
     }
     Ok(h.len)
 end app.util.parsed

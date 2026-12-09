@@ -993,8 +993,16 @@ pub fn clif_methods_program(tail: &str) -> String {
         "    core.check.eq(250u8.checked_add(5u8), Some(255u8))",
         "    core.check.eq(250u8.checked_add(6u8), None)",
         "    core.check.eq(3u32.checked_sub(4u32), None)",
-        "    core.check.eq(9u32.checked_rem(4u32).unwrap_or(77u32), 1u32)",
-        "    core.check.eq(9u32.checked_div(0u32).unwrap_or(77u32), 77u32)",
+        "    let r4 = match 9u32.checked_rem(4u32) {",
+        "        Some(v) => v",
+        "        None => 77u32",
+        "    }",
+        "    core.check.eq(r4, 1u32)",
+        "    let d0 = match 9u32.checked_div(0u32) {",
+        "        Some(v) => v",
+        "        None => 77u32",
+        "    }",
+        "    core.check.eq(d0, 77u32)",
         "    core.check.eq(0i32.checked_sub(5i32), Some(0i32 - 5i32))",
         "    core.check.eq(250u8.saturating_add(10u8), 255u8)",
         "    core.check.eq(3u8.saturating_sub(9u8), 0u8)",
@@ -2477,10 +2485,18 @@ end t.try_run
 
 fn t.push_oom(n: u32) -> Result<usize, u8> uses [alloc] panics never
     let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    v.push(n).map_err(t.oom)?
-    v.push(n).map_err(fn(_x: alloc.alloc.AllocError) -> u8 capture [] {
-        2u8
-    })?
+    core.mem.drop(match v.push(n) {
+        Ok(_) => 0u8
+        Err(e) => {
+            return Err(t.oom(e))
+        }
+    })
+    core.mem.drop(match v.push(n) {
+        Ok(_) => 0u8
+        Err(_e) => {
+            return Err(2u8)
+        }
+    })
     Ok(v.len())
 end t.push_oom
 
@@ -2869,7 +2885,10 @@ fn t.ring_pop(self: &mut t.Ring) -> Option<u32> uses [] panics never
         Some(x) => Some(*x)
         None => None
     }
-    self.head = self.head.wrapping_add(1usize).checked_rem(self.cap).unwrap_or(0usize)
+    self.head = match self.head.wrapping_add(1usize).checked_rem(self.cap) {
+        Some(h) => h
+        None => 0usize
+    }
     self.len = self.len.wrapping_sub(1usize)
     v
 end t.ring_pop
@@ -2881,7 +2900,10 @@ fn t.ring_push(self: &mut t.Ring, v: u32) -> bool uses [] panics never
     let slot = self.head.wrapping_add(self.len)
     let idx = match self.cap {
         0usize => 0usize
-        c => slot.checked_rem(c).unwrap_or(0usize)
+        c => match slot.checked_rem(c) {
+            Some(r) => r
+            None => 0usize
+        }
     }
     match self.items.get_mut(idx) {
         Some(cell) => {

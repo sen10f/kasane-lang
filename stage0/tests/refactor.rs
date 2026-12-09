@@ -219,7 +219,7 @@ fn rename_function_updates_short_forms_fqns_and_tests() {
 fn rename_function_used_as_a_value() {
     let p = Pkg::fixture("fnval");
     p.rename_ok("app.net.fail", "app.net.give_up");
-    assert!(p.read("src/app/util.ksn").contains("map_err(net.give_up)"));
+    assert!(p.read("src/app/util.ksn").contains("let f = net.give_up"));
 }
 
 #[test]
@@ -330,11 +330,11 @@ fn move_function_to_another_module_adds_and_removes_imports() {
     // net -> util: util は net を import 済み。net.fail の参照 (util の短縮形) は同一モジュールの FQN になる。
     p.rename_ok("app.net.fail", "app.util.fail");
     let u = p.read("src/app/util.ksn");
-    assert!(u.contains("fn app.util.fail") && u.contains("map_err(app.util.fail)"), "{}", u);
+    assert!(u.contains("fn app.util.fail") && u.contains("let f = app.util.fail"), "{}", u);
     assert!(!p.read("src/app/net.ksn").contains("app.net.fail"));
     // util -> net へ戻す (循環しない): 参照は net の短縮形になる。
     p.rename_ok("app.util.fail", "app.net.fail");
-    assert!(p.read("src/app/util.ksn").contains("map_err(net.fail)"));
+    assert!(p.read("src/app/util.ksn").contains("let f = net.fail"));
 }
 
 #[test]

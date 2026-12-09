@@ -313,8 +313,10 @@ fn the_llvm_backend_frees_owned_values_and_compiles_string() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn the_llvm_backend_compiles_slices_and_for_loops() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     for release in [false, true] {
         let (_t, exe_path, out) = build_native(&format!("clif_slice_{}", release), &clif_slice_program("    core.check.eq(1u8, 1u8)"), release);
         let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
@@ -368,8 +370,10 @@ fn the_llvm_backend_compiles_the_question_mark_and_infers_vec_types() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn the_llvm_backend_inlines_closures_and_fuses_iterator_pipelines() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     for release in [false, true] {
         let (_t, exe_path, out) = build_native(&format!("clif_clo_{}", release), &clif_closure_program("    core.check.eq(1u8, 1u8)"), release);
         let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
@@ -379,8 +383,10 @@ fn the_llvm_backend_inlines_closures_and_fuses_iterator_pipelines() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn the_llvm_backend_runs_user_defined_iterators() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     for release in [false, true] {
         let (_t, exe_path, out) = build_native(&format!("clif_iter_{}", release), &clif_iterator_program("    core.check.eq(1u8, 1u8)"), release);
         let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
@@ -804,8 +810,10 @@ fn owned_ok_or_lowers_and_frees_in_vm_and_native() {
 
 /// D3-0 の続き: 所有物を持つ受け手の `ok_or` で、引数の中の `?` が抜けても受け手の中身が漏れない
 /// (受け手が局所のときと一時の値のとき。漏れは KIR の参照実行器が関数の終わりに誤りにする)。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn owned_ok_or_frees_the_receiver_when_the_argument_returns_early() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     if !cfg!(target_os = "linux") {
         return;
     }
@@ -2289,12 +2297,18 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 end t.main
 
 fn t.plus(o: Option<u8>) -> u8 uses [] panics may
-    let w = o.unwrap_or(255)
+    let w = match o {{
+        Some(v) => v
+        None => 255
+    }}
     w + 1
 end t.plus
 
 fn t.wrapped(o: Option<u8>) -> u8 uses [] panics never
-    let w = o.unwrap_or(255)
+    let w = match o {{
+        Some(v) => v
+        None => 255
+    }}
     w.wrapping_add(1)
 end t.wrapped
 
@@ -2313,7 +2327,7 @@ end t.wrapped.test_lit
 #[test]
 fn untyped_int_literals_take_their_inferred_type_in_the_tree_walker() {
     // 3 形とも、木走査 (`run` / `test`)・KIR (`kir --run`)・機械語 (`test --both`) の結果が一致する。
-    let t = Tmp::new("lit_types", &lit_src("    let _x = t.count(300u32)\n"));
+    let t = Tmp::new("lit_types", &lit_src("    let _ = t.count(300u32)\n"));
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(101), "{}{}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stderr).contains("panic: attempt to add with overflow"), "{}", text(&o.stderr));
@@ -2329,7 +2343,7 @@ fn untyped_int_literals_take_their_inferred_type_in_the_tree_walker() {
         assert!(out.contains("2 passed; 0 failed"), "{:?}\n{}", args, out);
     }
     // `w + 1` (`w` は u8 の 255): 木走査も overflow で panic する。
-    let t2 = Tmp::new("lit_types_plus", &lit_src("    let _x = t.plus(None)\n"));
+    let t2 = Tmp::new("lit_types_plus", &lit_src("    let _ = t.plus(None)\n"));
     let o = run(&["run"], &t2.0);
     assert_eq!(o.status.code(), Some(101), "{}{}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stderr).contains("panic: attempt to add with overflow"), "{}", text(&o.stderr));
