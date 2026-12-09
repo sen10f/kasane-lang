@@ -839,6 +839,10 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         let Some(g) = callees.get(callee.as_str()) else {
                             return Err(format!("{} の呼び先 {} がモジュールにない", k, callee));
                         };
+                        // 間接呼び出し (calli・C から) は引数の区域を照らせない (署名の表は効果だけ) ので、番地を取る関数の引数・戻り値に型つきの ptr は使えない。
+                        if g.params().iter().map(|p| p.1).chain(std::iter::once(g.ret)).any(|t| matches!(t, Ty::Ptr(k) if k != 0)) {
+                            return Err(format!("{} の呼び先 {} は型つきの ptr を引数・戻り値に持つ (間接呼び出しは区域を照らせない)", k, callee));
+                        }
                         // 番地を取った関数の効果は、値の型の署名に含まれる (含まれなければ、署名で照らす呼び出しが効果を洗う)。
                         // fnptr (C のコールバック) は C から呼ばれ、KIR の calli では呼ばない。trampoline の入口 `$tramp` の uses は
                         // 閉包と同じく包む関数の uses の写し (広い) なので照らさない。C 越しの効果は extern の宣言 (EF10) と

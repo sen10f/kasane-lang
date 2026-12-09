@@ -13,6 +13,7 @@
    - MemStore: 同じ欄に、値の型が欄の型へ流れること (型なしの `ptr` を型つきの欄へは書けない)。
    - PtrAdd: 結果が `ptr#k` (k ≥ 1) のとき、番地が `Elems { elem, len_off }` の区域で k が `One(elem)`、番地が入れ物の位置 po の欄 (`mem.load` か `field`) から読んだ値、位置が `i * size_of(elem)` (size 1 なら i)、i と「同じ入れ物の po + len_off の usize の欄」の長さを照らす証拠がその PtrAdd を支配すること。証拠は `index.check i, len` か、`icmp.lt i, len` (と等価な向き) の分岐の、その辺だけから入るブロック (for 文が出す `while i < len` の本体)。結果が `ptr` なら忘れるだけ。
    - bitcast: `ref<T>` と `ptr#k` の相互変換は区域 k が `One(T)` のとき。
+   - 間接呼び出し (calli・C のコールバック) は引数の区域を照らせない (署名の表 `sig#` は効果だけ) ので、`fnaddr` / `fnptr` の呼び先は引数・戻り値に型つきの `ptr#k` を持てない (verify.rs)。
    - 型の流れ (`flows_to`) を、引数・戻り値・ブロック引数・make/setfield・store・Some/Ok/Err の値に入れた。
 5. **前提 (証明書に名前で載せる材料)**: `ptrcheck::PREMISE_BUF` = 「Buf の長さの不変条件 (alloc.raw.Buf と、その上の総称の std の関数: 見出しの長さ ≤ 容量 ≤ 確保した要素の数)」。見出しを作り保つ std のインスタンス (区域 0) は検算しない。前提に含まれるもの (検算器が見ないもの): ptr 欄・長さ欄への書き込みの組が保たれること、`i * size` が溢れないこと (i < 長さ ≤ 確保した個数から)、確保が生きていること (時間の安全は所有の注記の仕事)。
 6. **型なしの Ptr の命令**: `ptrcheck::check` が数える (型なしの番地の MemLoad・MemStore・PtrAdd、型なしの ptr からの ref への bitcast、型なし → 型つきの bitcast)。`untyped_ops(m, f)` で関数ごとに引ける。`raw_allowed(f)` は origin が user でない (公理・下ろしの補助・std のインスタンス)。`DENY_UNTYPED_IN_USER` が true なら、利用者の関数に 1 つでもあると `UNTYPED_MARK` で始まる誤りで拒む。**今は false** (下ろしが利用者の関数を型つきで出していないので、true にすると全部落ちる)。符号 (E9073 などで拒む) への対応づけは cli.rs (触らない決まり) にあるので未配線。`全権の印` の関数は KIR に印がまだ無く (関数の帰属を持たない)、`Func` へ足す設計は未決定。

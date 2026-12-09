@@ -324,6 +324,20 @@ mod tests {
     }
 
     #[test]
+    fn address_taken_function_cannot_take_typed_ptr() {
+        // 間接呼び出しは引数の区域を照らせないので、fnaddr の呼び先は型つきの ptr を引数に持てない。
+        let text = |p: &str| {
+            format!(
+                "kir 2\nsig#0 uses[] never\n\narea#1 one u8\n\nfn t.g key=t.g uses=[] panics=never stack=- ret=unit\n  b0(%0: {p}):\n    %1: unit = const.unit ()\n    ret %1\nend t.g\n\n\
+                 fn t.m key=t.m uses=[] panics=never stack=- ret=unit\n  b0():\n    %0: fn#0 = fnaddr t.g\n    %1: unit = const.unit ()\n    ret %1\nend t.m\n"
+            )
+        };
+        assert!(verify_module(&parse_module(&text("ptr")).unwrap()).is_empty());
+        let e = verify_module(&parse_module(&text("ptr#1")).unwrap());
+        assert!(e.iter().any(|x| x.1.contains("型つきの ptr")), "{:?}", e);
+    }
+
+    #[test]
     fn typed_element_read_passes() {
         assert_eq!(run(GOOD), Ok(0));
     }
