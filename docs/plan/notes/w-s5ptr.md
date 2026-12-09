@@ -35,10 +35,11 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 
 ## 検算器の行数
 
-`python3 tests/kverify_lines.py`: 6,764 物理行 (起点 6,360 → +404。ptrcheck.rs 281、kir.rs の区域の型・文面・prune、verify.rs の流れ)。上限 1 万行。
+`python3 tests/kverify_lines.py`: 6,768 物理行 (起点 6,360 → +408。ptrcheck.rs 約 280、kir.rs の区域の型・文面・prune、verify.rs の流れ)。上限 1 万行。
 
 ## 検証
 
-- 通した: `cargo check` (既定・`--no-default-features --bins`・`--tests`)、`cargo test -p ksn-verify` (81 件。ptrcheck の試験 6 件を含む)、examples/demo の `ksn check`・`ksn test --both`。
-- 下の「par_test の結果」を参照 (取り込み側が一式を回す)。
-- **未検証**: 一式の par_test / run_tests.py、ui・apps・selfhost・examples の `check`、LLVM との一致 (`engine_compare`)、`spec/tools/check_all.py`、docs (設計_KIR.md 7 章の版・文面の記述は直していない)、explain.rs の符号 (E9073 未定義)。ptrcheck の規則を満たす実プログラム (下ろしが型を付けないため) は試験の手書き KIR だけ。
+- 通した (dev-fast、slot2。ksn を直前に作り直してから): `cargo check` (既定・`--no-default-features --bins`・`--tests`)、`cargo test -p ksn-verify` (83 件。ptrcheck の試験 8 件を含む)、`spec/tools/check_all.py` (K14 を spec/rules/kverify.toml に足した)、certificate・kverify_parity・kverify_lowered・kverify_depth・lock_gate3 (全部通る)、examples/demo の `ksn test --both`・`ksn build --release` (証明書つき)、apps/shortener_https の `ksn build --release`、apps/csvtool の `ksn check`。
+- kir_lower の `*_match_tree_walker` 4 件は落ちる。試験の入力 (CHECK_SRC など) が 2 つ以上の名前なしペイロードの列挙子を使い、検査器が E2088 で止まるため (C4 の移行漏れ。区域とは無関係。起点での再現は未確認)。kir_lower2・kir_native・kir_native_gaps の結果は本文の返り値を参照。
+- **罠 (slot2 の共有)**: `ksn` の実行体は `~/ksn-target/slot2/dev-fast/ksn` を他の枝の cargo も上書きする。cargo は自分の木では最新と見て作り直さないので、par_test / cargo test が他の枝の ksn (E2093 など、この木に無い診断を出す) を使って大量に落ちる。`touch stage0/src/main.rs` して作り直した直後に回すと通る。
+- **未検証**: 一式の par_test / run_tests.py、ui・apps・selfhost・examples の全 `check`・lock (E9071 は想定内)、`engine_compare`、docs (設計_KIR.md 7 章の版 `kir 1`・設計_信頼の変換.md の記述は直していない)、explain.rs の符号 (E9073 未定義)。ptrcheck の規則を満たす実プログラムは無く (下ろしが型を付けない)、試験は手書きの KIR (`ksn kir` が出す for 文の形を写したもの) だけ。
