@@ -1668,6 +1668,15 @@ impl Parser {
 }
 
 /// 本体(インデントされた行の並び)を Block として解析する。
+/// 1 行の式 (契約の継続行) を読む。
+pub fn parse_expr_line(toks: Vec<Tok>) -> R<V> {
+    let mut p = Parser::new(toks);
+    p.skip_nl();
+    let e = p.expr(false)?;
+    p.expect_nl()?;
+    Ok(e)
+}
+
 pub fn parse_body(mut toks: Vec<Tok>, base: usize) -> R<V> {
     for t in toks.iter_mut() {
         t.line += base;

@@ -721,6 +721,10 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
             let (ln, col) = crate::parser::unpack_pos(d.line);
             Diag { file: d.file.clone(), code: code.into(), fqn: d.name.clone(), line: ln, col, msg }
         };
+        // 契約の確かめのために本体を移した関数 (`contract_fns.rs`)。効果は元の関数の宣言が見る。
+        if d.line == 0 && d.name.ends_with("__body") {
+            continue;
+        }
         if d.inferred {
             // 省略は誤り (D13)。推論した値を示す (決まらないときは、従来の推論の値)。
             let (u, m) = if !a.uncertain.is_empty() { (d.uses.clone(), d.panics.as_deref() == Some("may")) } else { (a.uses.iter().cloned().collect(), a.may) };

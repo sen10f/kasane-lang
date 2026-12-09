@@ -2049,6 +2049,15 @@ impl<'a> Lw<'a> {
                 return self.err(line, format!("呼び先 {} の引数の型が合わない", name));
             }
         }
+        // 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。
+        // `panics may` の呼び先は入口で自分が確かめる (`contract_fns.rs`)。`panics never` の呼ぶ側は検査 (E4040) が止める。
+        if !cd.pre.is_empty() && cd.panics.as_deref() == Some("never") {
+            let (pn, names) = (format!("{}__pre", cd.name), crate::contract_fns::atoms_of(&cd.pre));
+            let why = cd.pre.iter().map(|t| t.text()).collect::<Vec<_>>().join(" && ");
+            let pa: Vec<VId> = cd.params.iter().zip(vs.iter()).filter(|((p, _), _)| names.contains(p)).map(|(_, v)| *v).collect();
+            let msg = format!("pre violated in {}: {}", cd.name, why);
+            self.contract_check(&pn, pa, msg);
+        }
         self.callees.insert(name.clone());
         let res = self.emit(rt, Op::Call { callee: name, args: vs });
         if diverges {
@@ -2056,6 +2065,19 @@ impl<'a> Lw<'a> {
             return Ok(None);
         }
         Ok(Some(res))
+    }
+
+    /// 述語 `pred` (bool を返す) を呼び、偽なら `msg` で panic する。真なら続きのブロックへ進む。
+    fn contract_check(&mut self, pred: &str, args: Vec<VId>, msg: String) {
+        self.callees.insert(pred.to_string());
+        let ok = self.emit(Ty::Bool, Op::Call { callee: pred.to_string(), args });
+        let (good, _) = self.new_block(&[]);
+        let (bad, _) = self.new_block(&[]);
+        self.branch(ok, (good, vec![]), (bad, vec![]));
+        self.cur = Some(bad);
+        self.emit(Ty::Unit, Op::Panic { msg, arg: None });
+        self.terminate(Term::Unreachable);
+        self.cur = Some(good);
     }
 
     /// `std.process.exit(code)`: 終了コード `code` (i32) で戻らずに終わる。後ろは到達しない (`Ok(None)`)。

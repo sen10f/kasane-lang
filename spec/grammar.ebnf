@@ -28,12 +28,16 @@ impl_line     = "impl" , [ generics ] , trait_ref , "for" , type , NL ;
 (* シグネチャ専用ファイル (標準ライブラリの API 一覧。拡張子 .sig)。fn は本体と end を持たず1行のヘッダのみ *)
 sig_file      = { sig_item } ;
 sig_item      = type_def | distinct_def | enum_def | trait_def | const_def | static_def | extern_def | impl_line | sig_fn ;
-sig_fn        = lead , fn_head , NL ;
+sig_fn        = lead , fn_head , NL , { contract_line } ;
 
 (* ---------- 定義 ---------- *)
 fn_head       = "fn" , fqn , [ generics ] , "(" , [ params ] , ")" , "->" , type ,
                 [ "const" ] , [ uses_attr , panics_attr ] , [ stack_attr ] , [ depth_attr ] , [ impls_attr ] , [ "pub" ] ;
-fn_def        = lead , fn_head , NL , body , "end" , fqn , NL ;
+fn_def        = lead , fn_head , NL , { contract_line } , body , "end" , fqn , NL ;
+(* 前後条件 (設計_証明の導入 2.4・2.5。公開の関数だけ)。ヘッダの直後の継続行で、1 行 1 項、`pre` が先で `post` が後。
+   式の形は構文では縛らず、検査が絞る: 比較・`&&`・引数・`x.len()`・`result` (post だけ)・接尾辞なしの整数の線形式。外れた式は E0074、
+   1 つの値の定数の範囲は E0076 (範囲型を案内)、`pub` でない・総称・効果を省略した関数は E0075。正規形 (定数は右、`>`・`>=` は `<`・`<=` に向きをそろえる) は ksn fmt が決める *)
+contract_line = INDENT , ( "pre" | "post" ) , expr , NL ;
 type_def      = lead , "type" , fqn , [ generics ] ,
                 [ "layout" , "c" ] , [ derive_attr ] , [ "linear" ] , [ "pub" ] , NL ,
                 INDENT , field , NL , { INDENT , field , NL } , "end" , fqn , NL ;
