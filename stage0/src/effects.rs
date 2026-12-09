@@ -9,14 +9,6 @@ use std::collections::BTreeSet;
 /// 今の葉の表の版。lock 版 4 の `effect_table` に書く (段 2b)。
 pub const EFFECT_TABLE_VERSION: u32 = 2;
 
-/// spawn の子に既定で渡す環境の基本の組 (細分化 4.4、段 2a の EF13)。`CHILD_ENV_VERSION`・`CHILD_ENV_BASE`・
-/// `CHILD_ENV_WINDOWS` (Windows でだけ足す組)。正本は sysrt.c の表で、build.rs が写す (Rust と C で同じ表)。
-#[allow(dead_code)]
-mod child_env {
-    include!(concat!(env!("OUT_DIR"), "/child_env.rs"));
-}
-pub use child_env::*;
-
 /// 実行時の基本表の版 (細分化 5.1、段 2a の EF15)。表を変えたら上げる (G14 の R6 と証明書に版と要約の hash で載せる)。
 #[allow(dead_code)]
 pub const RUNTIME_BASE_VERSION: u32 = 1;
@@ -454,7 +446,7 @@ mod tests {
     /// (前は spec/stdlib/leaves_v2.toml の行で照らした。EF4 で .sig・.ksn に写して表を消した)。
     #[test]
     fn stdlib_headers_use_version_2_leaves() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/stdlib");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/stdlib");
         let mut heads: std::collections::HashMap<String, Vec<String>> = Default::default();
         let mut stack = vec![root];
         while let Some(d) = stack.pop() {

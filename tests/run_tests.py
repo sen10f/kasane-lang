@@ -39,6 +39,14 @@ r = subprocess.run(['cargo', 'check', '--release', '--no-default-features', '--b
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'nodef')))
 step('stage0: cargo check --no-default-features', r.returncode == 0, r.stderr[-800:])
 
+# 0b. 検算器 (別クレート ksn-verify) が ksn と切り離して単独でビルドでき、行数が決定 39 の上限に収まること (段 5)
+r = subprocess.run(['cargo', 'check', '--release', '-p', 'ksn-verify'], cwd=os.path.join(ROOT, 'stage0'),
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('stage0: cargo check -p ksn-verify (依存なしの別クレート)', r.returncode == 0, r.stderr[-800:])
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'kverify_lines.py')],
+                   capture_output=True, text=True, encoding='utf-8')
+step('tests/kverify_lines.py (検算器の行数 <= 1 万行)', r.returncode == 0, r.stdout[-800:])
+
 # 1. 仕様の機械検証
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'spec', 'tools', 'check_all.py')],
                    capture_output=True, text=True, encoding='utf-8')

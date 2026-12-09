@@ -1878,14 +1878,14 @@ fn bytes_pipe(bytes: Vec<u8>) -> std::io::Result<std::fs::File> {
     Ok(std::fs::File::from(std::os::fd::OwnedFd::from(r)))
 }
 
-/// 子の Command。親の環境は基本の組 (`effects::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
+/// 子の Command。親の環境は基本の組 (`child_env::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
 /// `env_clear` は Rust の `Command::env_clear` で基本の組ごと消える。根の `[scope]` の env.vars の名前と前置き (`scope`) の
 /// 変数も渡す (段 2b の L2b)。
 #[cfg(unix)]
 pub(crate) fn child_command(prog: &str, scope: &[String]) -> std::process::Command {
     let mut c = std::process::Command::new(prog);
     c.env_clear();
-    for k in crate::effects::CHILD_ENV_BASE {
+    for k in crate::child_env::CHILD_ENV_BASE {
         if let Some(v) = std::env::var_os(k) {
             c.env(k, v);
         }

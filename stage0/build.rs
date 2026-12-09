@@ -446,7 +446,7 @@ fn part_raw(v: &mut Vec<u8>, name: &str, bytes: &[u8]) {
 }
 
 /// spawn の子に既定で渡す環境の基本の組 (段 2a の EF13)。正本は sysrt.c の `KSN_CHILD_ENV_VERSION` と
-/// `ksn_child_env_base`・`ksn_child_env_windows` の行で、ここから Rust の表 `OUT_DIR/child_env.rs` (effects.rs が読む) を作る。
+/// `ksn_child_env_base`・`ksn_child_env_windows` の行で、ここから Rust の表 `OUT_DIR/child_env.rs` (main.rs の child_env が読む) を作る。
 fn gen_child_env(manifest: &Path, out: &Path) {
     let c = fs::read_to_string(manifest.join("src").join("sysrt.c")).expect("sysrt.c を読めない");
     let list = |name: &str| -> String {

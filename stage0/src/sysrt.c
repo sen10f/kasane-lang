@@ -2191,7 +2191,7 @@ static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
 
 /* spawn の子に既定で渡す環境の基本の組 (細分化 4.4。段 2a の EF13)。env_clear でないとき、親の環境のうちこの名前だけを
  * 子に渡し、Command.env の分を当てる。env_clear は基本の組も消す。表は版つきで、build.rs がこの 2 行 (配列は 1 行に書く)
- * から Rust の表 (effects.rs の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
+ * から Rust の表 (main.rs の child_env の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
  * Windows の子は SystemRoot などが無いと Winsock や多くの道具が動かないので、Windows でだけ 2 つ目の組を足す。 */
 #define KSN_CHILD_ENV_VERSION 1
 static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM", NULL };

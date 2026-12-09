@@ -1,5 +1,5 @@
 //! `core.mem.size_of::<T>()` のインタプリタ結果が、ネイティブ生成の `kir::size_of` と
-//! 一致することを確かめる (stage0/src/natives.rs の `size_of_ty` と stage0/src/kir.rs の
+//! 一致することを確かめる (stage0/src/natives.rs の `size_of_ty` と stage0/src/kverify/kir.rs の
 //! `size_of` のパリティ)。
 
 mod common;
