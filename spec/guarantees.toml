@@ -194,10 +194,10 @@ tests = [
   "heap_limit.rs::exactly_the_limit_is_allowed_and_one_more_byte_is_not",
   "heap_limit.rs::growing_a_buffer_past_the_limit_fails_and_keeps_the_old_one",
   "heap_limit.rs::the_count_is_process_wide_across_threads",
-  "spec/conformance/G5/heap_limit.ksn",
+  "spec/conformance/H1/heap_limit.ksn",
 ]
 status = "一部"
-reason = "入口の heap M は入口のヘッダに書け、alloc.raw.Buf の確保 (with_capacity・grow・std.alloc.System の alloc/realloc) の生きた要求バイトの合計 (プロセス全体) が M を超えたら AllocError が VM とネイティブで揃う (適合試験 G5/heap_limit)。残り: Vec・String・チャネル・クロージャなど組み込みの下ろしの確保は数えず (今は確保の失敗を値で返せない形)、木走査 (--engine=tree) は強制しない。heap M を lock・kasane.cert には載せない"
+reason = "入口の heap M は入口のヘッダに書け、alloc.raw.Buf の確保 (with_capacity・grow・std.alloc.System の alloc/realloc) の生きた要求バイトの合計 (プロセス全体) が M を超えたら AllocError が VM とネイティブで揃う (適合試験 H1/heap_limit)。残り: Vec・String・チャネル・クロージャなど組み込みの下ろしの確保は数えず (今は確保の失敗を値で返せない形)、木走査 (--engine=tree) は強制しない。heap M を lock・kasane.cert には載せない"
 
 [[guarantee]]
 id = "G6"
