@@ -55,3 +55,14 @@
 日本語: 「素の整数は巻き戻し・打ち止めの算術を持たない。必要な値は `core.num.Wrapping<T>`・`core.num.Saturating<T>` に包んで書く (`core.num.Wrapping.new(x)`・`.get()`)。Wrapping は `+ - *`・単項 `-`・`& | ^`・`<< >>` (量は u32)・`rotate_left/right`、Saturating は `+ - *` を持ち、同じ型どうしの演算だけが通る (E2091・E2092)。素の整数の `wrapping_*`・`saturating_*` は E2093 で、`ksn fix` が書き換える。」
 
 English: "Plain integers have no wrapping or saturating arithmetic. Wrap the value in `core.num.Wrapping<T>` or `core.num.Saturating<T>` (`core.num.Wrapping.new(x)`, `.get()`). Wrapping has `+ - *`, unary `-`, `& | ^`, `<< >>` (the amount is u32) and `rotate_left/right`; Saturating has `+ - *`; only operations between the same wrapper type are accepted (E2091, E2092). The plain-integer `wrapping_*` / `saturating_*` methods are E2093, and `ksn fix` rewrites them."
+
+## 仕上げ (文書・規則の穴の担当)
+
+- E2070: 増分を `i = i + 1uN` (TAST は `Binary +`、`+=` は無い) で認めるよう oneway.rs・fixes.rs `while_fix` を直した。元の規則 (689bc233) は `wrapping_add(1)` が当時の唯一の増分の書き方だったため。`for i in range(a, b)` の本体で `i < b` が支配するので溢れない。試験は fmt_fix `oneway_counting_while_becomes_for` と diag/E2070.ksn を素のカウンタにした。
+- E2062 の `wrapping_*` 用の規則 (`[neg2]`・`[addsub]`・`[subself]`・`wrapping_shl/shr` の `[call0]`・core.num の `wrapping_add(0)` 等) はメソッドが無く死んでいたので外した (`shl`/`shr` の `[call0]` と bit0・ones・same・maxmin は残す)。Wrapping 版 (`w + Wrapping.new(0)` など) は作っていない: 使い所が薄い。必要なら別途。
+- fmt_hoist の `numeric_method` から `wrapping_`・`saturating_` を外した。`arith_proof` の E4037 は `x.wrapping_add(c)` の形を見て `ksn fix` (cli.rs) が E2093 より先に素の `+` / `-` にするので、そのまま残した (Wrapping の式には出さない: 包んだ式は意図して巻き戻す書き方なので誤りにしない)。
+- `Wrapping`・`Saturating` への `!` と `Saturating` の単項 `-` は E2092 (types.rs 単項の検査)。cli.rs のコメントは E2093。
+- tests/oneway_ledger.json の `while_counter` 343 → 347: 台帳は `while ... <` の行を正規表現で数えるだけで E2070 の検出とは無関係。増えた 4 は新しい bench 課題 (fnv1a・djb2・lcg32・adler32) の参照解の `while i < n` で、書き方の変化ではなく課題の追加。347 のまま。
+- 試験の入力が前回の機械的な変換で壊れていたものを直した: fmt_fix 6 本・arith_proof・oneway_stage3 2 本・check_diag の見本 (E0044・E0020c・E0055・E2062・E2070・capture_ref_used_as_value・W1d は異なる包みの混ぜ書きで E2024)。fmt_fix・oneway_stage3・arith_proof・wrapping_types・check_diag の `diagnostics_each_case`・`unsound_programs` は通る。
+- 残り: check_diag の 24 本ほどが失敗する (`stage0/test_support/src/lib.rs` に ksn の文字列として `wrapping_*` が 109 か所残る。例 `k.wrapping_mul(7u32) % 50u32`)。ほかに `correct_linear_programs_are_accepted` の `move_while_cond` が `+` の E4004。取り込み側で直すこと。
+- 文書: チートシート (日英)・spec/language.md (英語版は無い)・ALPHA (日英)・tutorial・borrow_rules (日英)・known-limitations (日英) を直した。selfhost/README.md・bench/結果.md は履歴なので触らない。`doc_examples.py` は 0 failure。bench の参照解は `verify_reference.py` で 31 本中 29 本 pass (残りは net_loopback の実行時の失敗と ffi_tags の E9048 の lock)。
