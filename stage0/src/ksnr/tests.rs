@@ -106,7 +106,7 @@ fn param_mut_is_deferred_to_inference() {
 #[test]
 fn outside_the_subset_is_rejected_not_ignored() {
     for (src, code) in [
-        ("struct S(u32);", "E0070"),
+        ("struct S(f64);", "E0070"),
         ("struct S;", "E0070"),
         ("#[inline_never] fn f() {}", "E0070"),
         ("#[panic(never)] fn f() {}", "E0070"),
