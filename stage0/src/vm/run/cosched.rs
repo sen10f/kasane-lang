@@ -70,6 +70,11 @@ impl<'a> Vm<'a> {
         self.mt.on && self.cos.len() > 1 && self.nested == 0
     }
 
+    /// 協調ワーカー `i` (`cos` の添字) が終わっているか (デバッガのスレッド一覧用)。
+    pub(super) fn co_finished(&self, i: usize) -> bool {
+        matches!(self.cos[i].st, CoSt::Done)
+    }
+
     fn co_done(&self, idx: usize) -> Option<bool> {
         // 項目の番号は join・release の後に使い回すので、同じ番号の一番新しいワーカーを見る。
         self.cos.iter().rfind(|c| c.idx == idx && c.idx != usize::MAX).map(|c| matches!(c.st, CoSt::Done))

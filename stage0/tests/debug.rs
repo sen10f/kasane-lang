@@ -651,3 +651,23 @@ end t.show
     let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
     assert_eq!(vals, ["[7, 8]", "8", "2"], "{:?}", evs);
 }
+
+/// VM のデバッガ: `block_on_threads` の協調ワーカーのスレッド一覧と、止まったワーカーの番号 (5 章)。
+#[test]
+fn threads_lists_cooperative_workers() {
+    let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/vm_mt_waiters.ksn")).unwrap();
+    let pkg = Pkg::new("threads", &src);
+    // 試験の入力は整形・効果の宣言が正規形とは限らないので、`ksn fmt` / `ksn fix` を通してから行を探す。
+    for a in ["fix", "fmt"] {
+        let _ = Command::new(env!("CARGO_BIN_EXE_ksn")).arg(a).current_dir(&pkg.0).output();
+    }
+    let src = fs::read_to_string(pkg.0.join("src").join("t.ksn")).unwrap();
+    let l = line_of(&src, "let g = t.A.lock()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "threads", "quit"]);
+    let ths = of(&evs, "threads");
+    assert_eq!(ths.len(), 1, "{:?}", evs);
+    let n = ths[0]["threads"].as_array().unwrap().len();
+    assert!(n >= 2, "{:?}", evs);
+    let tid = stops(&evs)[0]["thread"].as_u64().unwrap();
+    assert!(ths[0]["threads"].as_array().unwrap().iter().any(|t| t["id"] == tid), "{:?}", evs);
+}

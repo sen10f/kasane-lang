@@ -361,6 +361,19 @@ impl<'a> Vm<'a> {
         unsafe { &*self.vers[vi as usize] }
     }
 
+    /// 協調ワーカー (`block_on_threads`) を含む実行中のスレッド (番号は 1 始まりの協調ワーカーの番号、先頭が main)。
+    fn dbg_threads(&self) -> Vec<(usize, String)> {
+        if self.cos.len() <= 1 {
+            return vec![(1, "main".into())];
+        }
+        (0..self.cos.len()).filter(|&i| i == self.cur_co || !self.co_finished(i)).map(|i| (i + 1, if i == 0 { "main".to_string() } else { format!("worker {}", i) })).collect()
+    }
+
+    /// 停止中 (今走っている) のスレッドの番号。
+    fn dbg_tid(&self) -> usize {
+        self.cur_co + 1
+    }
+
     /// 現在の呼び出し列 (内側が先頭)。利用者のコードのフレームだけ。
     fn dbg_frames(&self, cur: Fr, d: &Dbg) -> Vec<Fr> {
         let mut out = vec![cur];
@@ -1046,7 +1059,7 @@ impl Dbg {
             text.push(format!("#{} {} {}:{}", i, j["function"].as_str().unwrap_or(""), j["file"].as_str().unwrap_or(""), j["line"]));
             arr.push(j);
         }
-        self.emit(json!({"event": "stack", "thread": 1, "frames": arr}), text.join("\n"));
+        self.emit(json!({"event": "stack", "thread": vm.dbg_tid(), "frames": arr}), text.join("\n"));
     }
 
     fn cmd_locals(&mut self, vm: &Vm, frames: &[Fr], arg: &str) {
@@ -1197,7 +1210,14 @@ impl Dbg {
                     self.cmd_print(vm, fr, rest);
                 }
             }
-            "threads" => self.emit(json!({"event": "threads", "threads": [{"id": 1, "name": "main"}]}), "1 main".into()),
+            "threads" => {
+                let ts: Vec<(usize, String)> = match &stop {
+                    Some((vm, _)) => vm.dbg_threads(),
+                    None => vec![(1, "main".into())],
+                };
+                let text = ts.iter().map(|(i, n)| format!("{} {}{}", i, n, if stop.as_ref().is_some_and(|(vm, _)| vm.dbg_tid() == *i) { " (stopped)" } else { "" })).collect::<Vec<_>>().join("\n");
+                self.emit(json!({"event": "threads", "threads": ts.iter().map(|(i, n)| json!({"id": i, "name": n})).collect::<Vec<_>>()}), text);
+            }
             "quit" | "q" | "exit" => return Flow::Resume(Resume::Quit),
             "" => {}
             c => self.err(&format!("unknown command `{}` (break delete breakpoints run continue step next finish bt frame locals print threads quit)", c)),
@@ -1267,7 +1287,7 @@ impl Dbg {
                 t.push_str(&format!(" ({})", message));
             }
             t.push_str(&format!("\n  {} | {}", line, src));
-            self.emit(json!({"event": "stopped", "reason": reason, "message": message, "breakpoints": bp_ids, "thread": 1, "frame": fj}), t);
+            self.emit(json!({"event": "stopped", "reason": reason, "message": message, "breakpoints": bp_ids, "thread": vm.dbg_tid(), "frame": fj}), t);
         }
         loop {
             let Some(line) = Self::read_line() else { break Resume::Quit };
@@ -1459,12 +1479,20 @@ impl Dbg {
                 respond(req, true, json!({}), None);
                 return DFlow::Run;
             }
-            "threads" => respond(req, true, json!({"threads": [{"id": 1, "name": "main"}]}), None),
+            "threads" => {
+                let ts = stop.as_ref().map_or(vec![(1, "main".to_string())], |(vm, _)| vm.dbg_threads());
+                respond(req, true, json!({"threads": ts.iter().map(|(i, n)| json!({"id": i, "name": n})).collect::<Vec<_>>()}), None);
+            }
             "stackTrace" => {
                 let Some((vm, frames)) = stop.as_ref() else {
                     respond(req, true, json!({"stackFrames": [], "totalFrames": 0}), None);
                     return DFlow::Stay;
                 };
+                // 止まっている (今走っている) ワーカーの呼び出し列だけ読める。ほかのワーカーのフレームは持ち主の入れ物にあり、まだ読まない。
+                if a["threadId"].as_u64().is_some_and(|t| t as usize != vm.dbg_tid()) {
+                    respond(req, true, json!({"stackFrames": [], "totalFrames": 0}), None);
+                    return DFlow::Stay;
+                }
                 let start = a["startFrame"].as_u64().unwrap_or(0) as usize;
                 let levels = a["levels"].as_u64().filter(|&n| n > 0).map_or(usize::MAX, |n| n as usize);
                 let mut out = vec![];
@@ -1579,7 +1607,7 @@ impl Dbg {
         dap.stopped_now = true;
         dap.refs.clear();
         let rs = if reason == "panic" { "exception" } else { reason };
-        let mut body = json!({"reason": rs, "threadId": 1, "allThreadsStopped": true});
+        let mut body = json!({"reason": rs, "threadId": vm.dbg_tid(), "allThreadsStopped": true});
         if !message.is_empty() {
             body["text"] = json!(message);
             body["description"] = json!(if reason == "panic" { format!("panic: {}", message) } else { message.to_string() });

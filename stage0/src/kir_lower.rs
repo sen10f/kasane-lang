@@ -157,6 +157,18 @@ pub struct DbgEv {
     pub elem: Option<Ty>,
 }
 
+/// 関数 `key` の行の対応と局所変数の履歴を、終わりに `Lowered::lines` へ移す表へ置く (クロージャの本体の関数も同じ)。
+pub(super) fn record_lines(key: &str, file: &str, lines: Vec<u32>, mut evs: Vec<DbgEv>, kinds: &BTreeMap<usize, coll::Kind>) {
+    for e in evs.iter_mut().filter(|e| !e.kill) {
+        if let Some(coll::Kind::Vec(Some(t))) = kinds.get(&e.slot) {
+            e.elem = Some(*t);
+        }
+    }
+    LINES.with(|l| {
+        l.borrow_mut().insert(key.to_string(), FnLines { file: file.to_string(), lines, evs });
+    });
+}
+
 thread_local! {
     static DBG_VARS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -987,15 +999,7 @@ impl<'a> Lw<'a> {
             origin: origin_of(&d.file),
             blocks,
         };
-        let mut evs = std::mem::take(&mut self.dbg_evs);
-        for e in evs.iter_mut().filter(|e| !e.kill) {
-            if let Some(coll::Kind::Vec(Some(t))) = self.coll.kinds.get(&e.slot) {
-                e.elem = Some(*t);
-            }
-        }
-        LINES.with(|l| {
-            l.borrow_mut().insert(f.key.clone(), FnLines { file: d.file.clone(), lines: std::mem::take(&mut self.line_of), evs });
-        });
+        record_lines(&f.key, &d.file, std::mem::take(&mut self.line_of), std::mem::take(&mut self.dbg_evs), &self.coll.kinds);
         let mut out = std::mem::take(&mut self.coll.extra);
         // 関数ポインタ (`FnPtr`) の指す先も呼び先に数える (遅延の下ろしが引き込むため)。
         let mut callees = self.callees;
