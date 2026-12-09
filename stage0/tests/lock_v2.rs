@@ -168,7 +168,7 @@ fn update_writes_version_2_with_the_public_headers() {
 #[test]
 fn widened_effects_stop_with_e9060_until_accepted() {
     let f = setup("widen");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()"));
     for sub in ["check", "build", "test", "run"] {
         let o = f.w.ksn(&[sub], &f.app);
         assert_eq!(o.status.code(), Some(1), "{}: {}", sub, all(&o));
@@ -192,7 +192,7 @@ fn widened_effects_stop_with_e9060_until_accepted() {
 #[test]
 fn panics_never_to_may_and_a_new_extern_are_widenings() {
     let f = setup("widen2");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [] panics may pub\n    core.check.is_true(x > 0u32)\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "fn gl.double(x: u32) -> u32 uses [] panics may pub\n    core.check.is_true(x > 0u32)\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()"));
     let out = all(&f.check());
     assert!(out.contains("E9060"), "{}", out);
     // `pub` の無い extern を足すのも E9060 (C の関数の入口は公開の関数から呼べるので、pub に関係なく記録する)。
@@ -280,7 +280,7 @@ fn g2_accept_writes_the_trusted_hash() {
 #[test]
 fn changed_or_removed_signatures_stop_with_e9061() {
     let f = setup("sig");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u64) -> u32 uses [] panics never pub\n    1u32"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "fn gl.double(x: u64) -> u32 uses [] panics never pub\n    1u32"));
     let o = f.check();
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     let out = all(&o);
@@ -387,7 +387,7 @@ fn narrowed_and_added_definitions_stop_with_e9062() {
     assert!(out.contains("E9062") && out.contains("gl.extra") && out.contains("was added"), "{}", out);
     // 非公開の関数の追加は止めない。公開の関数の本体だけの変更は、署名・効果が同じでも段 3 の門 (E9071) だけが止める。
     let h = setup("private");
-    h.bump(&format!("{}\nfn gl.hidden() -> u32 uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    5u32\nend gl.hidden\n", GL1.replace("x.wrapping_mul(2u32)", "x.wrapping_add(x)")));
+    h.bump(&format!("{}\nfn gl.hidden() -> u32 uses [io.console.out] panics may\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    5u32\nend gl.hidden\n", GL1.replace("(core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "(core.num.Wrapping.new(x) + core.num.Wrapping.new(x)).get()")));
     let out = all(&h.check());
     assert!(out.contains("E9071") && !out.contains("E9060") && !out.contains("E9061") && !out.contains("E9062") && !out.contains("hidden"), "{}", out);
 }
@@ -525,7 +525,7 @@ fn explain_knows_the_new_codes() {
 #[test]
 fn g1_gated_changes_need_the_token_of_the_current_diff() {
     let f = setup("token");
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics never pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()"));
     let before = f.lock();
     for args in [&["lock", "--accept", "gl"][..], &["lock", "--accept", "--all"][..], &["lock", "--accept", "gl@00000000"][..], &["lock", "--accept", "gl@zz"][..]] {
         let o = f.w.ksn(args, &f.app);
@@ -539,7 +539,7 @@ fn g1_gated_changes_need_the_token_of_the_current_diff() {
     let old = token(&d, "gl").unwrap_or_else(|| panic!("no token:\n{}", d));
     assert_eq!(token(&all(&f.w.ksn(&["lock", "--diff"], &f.app)), "gl").as_deref(), Some(old.as_str()), "the token is stable");
     // 差分が変わると古いトークンは通らない。
-    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    x.wrapping_mul(2u32)"));
+    f.bump(&GL1.replace("fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()", "fn gl.double(x: u32) -> u32 uses [io.console.out] panics may pub\n    core.mem.drop(std.io.print_line(\"x\"))\n    core.check.is_true(true)\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()"));
     let before = f.lock();
     let o = f.w.ksn(&["lock", "--accept", &old], &f.app);
     assert_eq!(o.status.code(), Some(2), "{}", all(&o));

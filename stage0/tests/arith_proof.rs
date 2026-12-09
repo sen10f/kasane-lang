@@ -16,14 +16,14 @@ fn fix_rewrites_only_proven_wrapping() {
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     let out = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     // `v.len()` は呼ぶたびに値が変わりうるので項にしない (AR2)。
-    assert!(out.contains("xs.len().wrapping_sub(1usize)"), "{}", out);
+    assert!(out.contains("(core.num.Wrapping.new(xs.len()) - core.num.Wrapping.new(1usize)).get()"), "{}", out);
     assert!(out.contains("x - 3u32"), "{}", out);
     // 後ろに `.m(..)` が続く形は括弧で包む。
-    assert!(out.contains("(n - 10u64).wrapping_add(97u64)"), "{}", out);
+    assert!(out.contains("(core.num.Wrapping.new(n - 10u64) + core.num.Wrapping.new(97u64)).get()"), "{}", out);
     assert!(out.contains("i = i + 1usize"), "{}", out);
     // 証明できないものはそのまま。
-    assert!(out.contains("y.wrapping_sub(3u32)"), "{}", out);
-    assert!(out.contains("acc.wrapping_add(1usize)"), "{}", out);
+    assert!(out.contains("(core.num.Wrapping.new(y) - core.num.Wrapping.new(3u32)).get()"), "{}", out);
+    assert!(out.contains("(core.num.Wrapping.new(acc) + core.num.Wrapping.new(1usize)).get()"), "{}", out);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
 }

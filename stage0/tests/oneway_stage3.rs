@@ -83,7 +83,7 @@ fn d10_redundant_parens_are_removed() {
         "    let a = 1u32\n    let b = (a * 2u32) + (a)\n    core.mem.drop((b > 1u32) && (b < 9u32))\n",
         "    let a = 1u32\n    let b = a * 2u32 + a\n    core.mem.drop(b > 1u32 && b < 9u32)\n",
     );
-    roundtrip("d10_recv", "    let a = 1u32\n    core.mem.drop((a).wrapping_add(1u32))\n", "    let a = 1u32\n    core.mem.drop(a.wrapping_add(1u32))\n");
+    roundtrip("d10_recv", "    let a = 1u32\n    core.mem.drop((core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get())\n", "    let a = 1u32\n    core.mem.drop((core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get())\n");
     roundtrip("d10_unary", "    let a = 1i32\n    core.mem.drop(-(a))\n", "    let a = 1i32\n    core.mem.drop(-a)\n");
 }
 
@@ -217,10 +217,10 @@ fn d8_method_call_form() {
     effects_fix(&t);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}", text(&run(&["check"], &t.0).stdout));
     // `u32.wrapping_add(a, b)` も同じ。
-    let t = Tmp::new_raw("d8_prim", &wrap("    let a = 1u32\n    core.mem.drop(u32.wrapping_add(a, 2u32))\n"));
+    let t = Tmp::new_raw("d8_prim", &wrap("    let a = 1u32\n    core.mem.drop((core.num.Wrapping.new(u32) + core.num.Wrapping.new(a, 2u32)).get())\n"));
     assert!(text(&run(&["check", "--json"], &t.0).stdout).contains("E2029"));
     run(&["fix"], &t.0);
-    assert!(main_src(&t).contains("core.mem.drop(a.wrapping_add(2u32))"), "{}", main_src(&t));
+    assert!(main_src(&t).contains("core.mem.drop((core.num.Wrapping.new(a) + core.num.Wrapping.new(2u32)).get())"), "{}", main_src(&t));
     // `(*r).m()` は `fmt` が `r.m()` にする。
     let src = mk("    let p = t.P { n: 1u32 }\n    let r = &p\n    core.mem.drop((*r).get())\n");
     let t = Tmp::new_raw("d8_deref", &src);

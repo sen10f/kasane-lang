@@ -294,7 +294,10 @@ fn native_g5_iter_forms() {
         (0u64, 1u64),
         fn(acc: (u64, u64), x: u64) -> (u64, u64) capture [] {
             let (s, m) = acc
-            (s.wrapping_add(x), m.wrapping_mul(x.wrapping_add(1u64)))
+            let w27 = (core.num.Wrapping.new(s) + core.num.Wrapping.new(x)).get()
+            let w19 = (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()
+            let w28 = (core.num.Wrapping.new(m) * core.num.Wrapping.new(w19)).get()
+            (w27, w28)
         },
     )
     let (f0, f1) = f

@@ -32,7 +32,10 @@ end t.main
 
 fn t.on(ev: &t.Ev) -> usize uses [] panics never
     match ev {
-        t.Ev.Text(bytes) => t.sum(bytes.as_slice()).wrapping_add(bytes.len())
+        t.Ev.Text(bytes) => {
+            let w9 = core.num.Wrapping.new(t.sum(bytes.as_slice()))
+            (w9 + core.num.Wrapping.new(bytes.len())).get()
+        }
         t.Ev.Name(s) => s.as_str().len()
         t.Ev.Tick(k) => *k
     }

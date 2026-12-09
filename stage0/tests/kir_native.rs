@@ -188,13 +188,13 @@ fn clif_deque_program() -> String {
         "        })".to_string(),
         "        if i % 3u32 == 0u32 {".to_string(),
         "            core.check.eq(q.pop_front(), Some(next))".to_string(),
-        "            next = next.wrapping_add(1u32)".to_string(),
+        "            next = (core.num.Wrapping.new(next) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "        }".to_string(),
-        "        i = i.wrapping_add(1u32)".to_string(),
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    while !q.is_empty() {".to_string(),
         "        core.check.eq(q.pop_front(), Some(next))".to_string(),
-        "        next = next.wrapping_add(1u32)".to_string(),
+        "        next = (core.num.Wrapping.new(next) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    core.check.eq(next, 1000u32)".to_string(),
         "    // 先頭に積んで末尾から取り出す (最後に入れたものが最初に出る)。".to_string(),
@@ -204,12 +204,12 @@ fn clif_deque_program() -> String {
         "            Ok(_) => 0u8".to_string(),
         "            Err(_) => 1u8".to_string(),
         "        })".to_string(),
-        "        j = j.wrapping_add(1u32)".to_string(),
+        "        j = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    let mut k = 0u32".to_string(),
         "    while k < 500u32 {".to_string(),
         "        core.check.eq(q.pop_back(), Some(k))".to_string(),
-        "        k = k.wrapping_add(1u32)".to_string(),
+        "        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    core.check.eq(q.is_empty(), true)".to_string(),
         "    // 浮動小数と、解放が要る要素 (String) も Vec と同じように扱う。".to_string(),
@@ -2273,53 +2273,7 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
 /// 辞書順 (count, dbl, main, plus, wrapped) に並べた定義。`main` の本体だけ差し替える。
 fn lit_src(main_body: &str) -> String {
     format!(
-        "fn t.count(n: u32) -> u8 uses [] panics may
-    let mut c = 0
-    let mut i = 0u32
-    while i < n {{
-        c = c + 1
-        i = i + 1u32
-    }}
-    c
-end t.count
-
-fn t.dbl(a: u8) -> u8 uses [] panics never
-    let z = if a > 1u8 {{
-        200
-    }} else {{
-        a
-    }}
-    z.wrapping_add(z)
-end t.dbl
-
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-{}    Ok(())
-end t.main
-
-fn t.plus(o: Option<u8>) -> u8 uses [] panics may
-    let w = match o {{
-        Some(v) => v
-        None => 255
-    }}
-    w + 1
-end t.plus
-
-fn t.wrapped(o: Option<u8>) -> u8 uses [] panics never
-    let w = match o {{
-        Some(v) => v
-        None => 255
-    }}
-    w.wrapping_add(1)
-end t.wrapped
-
-test t.dbl.test_lit
-    core.check.eq(t.dbl(5u8), 144u8)
-end t.dbl.test_lit
-
-test t.wrapped.test_lit
-    core.check.eq(t.wrapped(None), 0u8)
-end t.wrapped.test_lit
-",
+        "fn t.count(n: u32) -> u8 uses [] panics may\n    let mut c = 0\n    let mut i = 0u32\n    while i < n {{\n        c = c + 1\n        i = i + 1u32\n    }}\n    c\nend t.count\n\nfn t.dbl(a: u8) -> u8 uses [] panics never\n    let z = if a > 1u8 {{\n        200\n    }} else {{\n        a\n    }}\n    (core.num.Wrapping.new(z) + core.num.Wrapping.new(z)).get()\nend t.dbl\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n{}    Ok(())\nend t.main\n\nfn t.plus(o: Option<u8>) -> u8 uses [] panics may\n    let w = match o {{\n        Some(v) => v\n        None => 255\n    }}\n    w + 1\nend t.plus\n\nfn t.wrapped(o: Option<u8>) -> u8 uses [] panics never\n    let w = match o {{\n        Some(v) => v\n        None => 255\n    }}\n    (core.num.Wrapping.new(w) + core.num.Wrapping.new(1)).get()\nend t.wrapped\n\ntest t.dbl.test_lit\n    core.check.eq(t.dbl(5u8), 144u8)\nend t.dbl.test_lit\n\ntest t.wrapped.test_lit\n    core.check.eq(t.wrapped(None), 0u8)\nend t.wrapped.test_lit\n",
         main_body
     )
 }
@@ -2639,7 +2593,7 @@ fn final_review_nested_clone_is_unsupported_not_unreachable() {
 /// Fable の最終レビュー M1: `--opt` の定数の畳み込みの `saturating_*` は型の最小・最大で切る (参照実行器と同じ算術)。
 #[test]
 fn final_review_opt_folds_saturating_like_the_reference() {
-    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = (core.num.Saturating.new(200u8) + core.num.Saturating.new(100u8)).get()\n    let b = (core.num.Saturating.new(0u32) - core.num.Saturating.new(1u32)).get()\n    let c = -100i8.saturating_sub(100i8)\n    let d = (core.num.Wrapping.new(u64.from_u8(a)) + core.num.Wrapping.new(u64.from_u32(b))).get()\n    let v6 = core.num.Wrapping.new(d)\n    let v6a = v6 + core.num.Wrapping.new(u64.from_u32(c.count_ones()))\n    (v6a + core.num.Wrapping.new(u64.from_u32(k))).get()\nend t.s\n";
+    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = (core.num.Saturating.new(200u8) + core.num.Saturating.new(100u8)).get()\n    let b = (core.num.Saturating.new(0u32) - core.num.Saturating.new(1u32)).get()\n    let c = -(core.num.Saturating.new(100i8) - core.num.Saturating.new(100i8)).get()\n    let d = (core.num.Wrapping.new(u64.from_u8(a)) + core.num.Wrapping.new(u64.from_u32(b))).get()\n    let v6 = core.num.Wrapping.new(d)\n    let v6a = v6 + core.num.Wrapping.new(u64.from_u32(c.count_ones()))\n    (v6a + core.num.Wrapping.new(u64.from_u32(k))).get()\nend t.s\n";
     kir_review_cases("final_sat", fns, "t.s", &[(&["0"], "t.s(0u32)", "256u64", "256")]);
     let t = Tmp::new("final_sat_opt", &format!("{}\nfn t.main() -> () uses [] panics never\nend t.main\n", fns));
     let k = kir_run(&["kir", "t.s", "--opt", "--run", "0"], &t.0);

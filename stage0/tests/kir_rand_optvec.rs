@@ -25,22 +25,7 @@ end t.show
 #[test]
 fn rand_from_seed_sequence_matches_tree_walker_and_native_and_splitmix64() {
     let src = format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut r = std.rand.Rng.from_seed(42u64)
-    let mut i = 0u32
-    while i < 4u32 {{
-        let x = r.next_u64()
-        let s = t.show(x)
-        std.io.print_line(s.as_str())?
-        i = i.wrapping_add(1u32)
-    }}
-    let mut z = std.rand.Rng.from_seed(0u64)
-    let first = z.next_u64()
-    std.io.print_line(t.show(first).as_str())?
-    Ok(())
-end t.main
-
-{}",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut r = std.rand.Rng.from_seed(42u64)\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < 4u32 {{\n        let x = r.next_u64()\n        let s = t.show(x)\n        std.io.print_line(s.as_str())?\n        i = i + core.num.Wrapping.new(1u32)\n    }}\n    let mut z = std.rand.Rng.from_seed(0u64)\n    let first = z.next_u64()\n    std.io.print_line(t.show(first).as_str())?\n    Ok(())\nend t.main\n\n{}",
         SHOW
     );
     let out = agree_with_interpreter("rand_seq", &src);

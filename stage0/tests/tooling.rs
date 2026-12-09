@@ -623,9 +623,7 @@ fn test_both_falls_back_from_llvm_to_the_bundle_with_the_reason() {
 #[test]
 fn test_both_stack_overflow_is_exit_102_on_both_sides() {
     // 木走査は深さ上限で `Exit(102)`、LLVM は終了コード 102 (stderr に `stack overflow`)。どちらも終了の種類 `exit(102)` で比べて一致する。
-    let src = "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        return 0u64\n    }\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-               fn t.main() -> () uses [] panics never\nend t.main\n\n\
-               test t.main.test_deep\n    core.check.eq(t.down(200000u64), 200000u64)\nend t.main.test_deep\n";
+    let src = "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        return 0u64\n    }\n    let w24 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(t.down(w24)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_deep\n    core.check.eq(t.down(200000u64), 200000u64)\nend t.main.test_deep\n";
     let t = Tmp::new("both_stack_102", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
@@ -718,9 +716,7 @@ fn float_specials_and_unsigned_from_str_radix_agree_with_native() {
 #[test]
 fn i128_u128_checked_and_wrapping_native() {
     // i128 / u128 の極値 (MIN / MAX) での checked_add / wrapping_add なども機械語で比べる。
-    let src = "fn t.main() -> () uses [] panics never\nend t.main\n\n\
-        test t.main.test_i128_min\n    let m = core.num.i128.MIN\n    core.check.eq(m.wrapping_sub(1i128), core.num.i128.MAX)\n    core.check.eq(m.checked_add(-1i128), None)\nend t.main.test_i128_min\n\n\
-        test t.main.test_u128_max\n    let m = core.num.u128.MAX\n    core.check.eq(m.wrapping_add(1u128), 0u128)\n    core.check.eq(m.checked_add(1u128), None)\nend t.main.test_u128_max\n";
+    let src = "fn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_i128_min\n    let m = core.num.i128.MIN\n    let v6 = core.num.Wrapping.new(m)\n    let w6 = (v6 - core.num.Wrapping.new(1i128)).get()\n    core.check.eq(w6, core.num.i128.MAX)\n    core.check.eq(m.checked_add(-1i128), None)\nend t.main.test_i128_min\n\ntest t.main.test_u128_max\n    let m = core.num.u128.MAX\n    core.check.eq((core.num.Wrapping.new(m) + core.num.Wrapping.new(1u128)).get(), 0u128)\n    core.check.eq(m.checked_add(1u128), None)\nend t.main.test_u128_max\n";
     let t = Tmp::new("i128_u128_checked_wrapping", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
@@ -879,27 +875,7 @@ fn kir_lower_string_call_result_as_str_and_const_split_lower_and_match_run() {
     let src = format!(
         "{}\n{}",
         main_wrap("", ""),
-        "const t.main.SAMPLE: &str = \"a=b\\nc=d\\n\"
-
-fn t.main.make(s: &str) -> alloc.string.String<std.alloc.System> uses [alloc] panics never
-    let mut out = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(out.push_str(s))
-    out
-end t.main.make
-
-test t.main.test_a_call_result_as_str
-    core.check.eq(t.main.make(\"plain\").as_str(), \"plain\")
-    core.check.eq(t.main.make(\"x\").as_str().len(), 1usize)
-end t.main.test_a_call_result_as_str
-
-test t.main.test_b_const_split
-    let mut n = 0usize
-    for _line in t.main.SAMPLE.split(\"\\n\") {
-        n = n.wrapping_add(1usize)
-    }
-    core.check.eq(n, 3usize)
-end t.main.test_b_const_split
-"
+        "const t.main.SAMPLE: &str = \"a=b\\nc=d\\n\"\n\nfn t.main.make(s: &str) -> std.string.String uses [alloc] panics never\n    let mut out = std.string.String.new()\n    core.mem.drop(out.push_str(s))\n    out\nend t.main.make\n\ntest t.main.test_a_call_result_as_str\n    core.check.eq(t.main.make(\"plain\").as_str(), \"plain\")\n    core.check.eq(t.main.make(\"x\").as_str().len(), 1usize)\nend t.main.test_a_call_result_as_str\n\ntest t.main.test_b_const_split\n    let mut n = core.num.Wrapping.new(0usize)\n    for _line in t.main.SAMPLE.split(\"\\n\") {\n        n = n + core.num.Wrapping.new(1usize)\n    }\n    core.check.eq(n.get(), 3usize)\nend t.main.test_b_const_split\n"
     );
     let t = Tmp::new("kir_call_as_str_const_split", &src);
     let o = run(&["test", "--both"], &t.0);

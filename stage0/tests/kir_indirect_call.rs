@@ -44,9 +44,7 @@ end t.main
 
 fn deep(k: u64) -> String {
     format!(
-        "type t.R pub\n    f: fn(u64) -> u64 uses [] panics never\nend t.R\n\n\
-         fn t.down(n: u64) -> u64 uses [] panics never\n    if n == 0u64 {{\n        return 0u64\n    }}\n    let r = t.R {{\n        f: t.down\n    }}\n    let g = r.f\n    g(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+        "type t.R pub\n    f: fn(u64) -> u64 uses [] panics never\nend t.R\n\nfn t.down(n: u64) -> u64 uses [] panics never\n    if n == 0u64 {{\n        return 0u64\n    }}\n    let r = t.R {{\n        f: t.down\n    }}\n    let g = r.f\n    let w13 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(g(w13)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         k
     )
 }

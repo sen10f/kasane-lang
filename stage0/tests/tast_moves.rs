@@ -97,7 +97,7 @@ fn use_after_move_is_rejected_in_many_spellings() {
         ("block", "    let a = {\n        s\n    }\n    core.mem.drop(a.v)\n    core.mem.drop(s.v)\n"),
         ("one_branch", "    if c {\n        core.mem.drop(t.eat(s))\n    }\n    core.mem.drop(s.v)\n"),
         ("one_arm", "    match c {\n        true => core.mem.drop(t.eat(s))\n        false => core.mem.drop(0u32)\n    }\n    core.mem.drop(s.v)\n"),
-        ("loop", "    let mut i = 0u32\n    while i < 3u32 {\n        core.mem.drop(t.eat(s))\n        i = i.wrapping_add(1u32)\n    }\n"),
+        ("loop", "    let mut i = 0u32\n    while i < 3u32 {\n        core.mem.drop(t.eat(s))\n        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()\n    }\n"),
         ("closure", "    let f = fn() -> u32 capture [move s] {\n        t.eat(s)\n    }\n    core.mem.drop(f())\n    core.mem.drop(s.v)\n"),
         ("some", "    let o = Some(s)\n    core.mem.drop(o.is_some())\n    core.mem.drop(s.v)\n"),
     ];

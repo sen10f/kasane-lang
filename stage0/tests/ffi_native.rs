@@ -134,7 +134,7 @@ fn bump_stmts(ts: &[S], s: &S, path: &str, out: &mut Vec<String>) {
         match f {
             F::Sc(k, _) => {
                 let rd = p.replacen("r.", "s.", 1);
-                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("{}.wrapping_add(1{})", rd, k) };
+                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("{}(core.num.Wrapping.new() + core.num.Wrapping.new(1{})).get()", rd, k) };
                 out.push(format!("    {} = {}", p, v));
             }
             F::St(n) => bump_stmts(ts, find(ts, n), &p, out),
@@ -422,7 +422,9 @@ fn t.collect(p: t.Pair, u: *mut t.Pair) -> () uses [] panics never
     unsafe "callback" "accumulate through the user pointer" {
         let acc = core.ptr.read(u)
         let dx = (core.num.Wrapping.new(acc.x) + core.num.Wrapping.new(1i32)).get()
-        let dy = acc.y.wrapping_add((core.num.Wrapping.new(p.x) + core.num.Wrapping.new(p.y)).get())
+        let w4 = (core.num.Wrapping.new(p.x) + core.num.Wrapping.new(p.y)).get()
+        let w13 = (core.num.Wrapping.new(acc.y) + core.num.Wrapping.new(w4)).get()
+        let dy = w13
         let nw = t.Pair {
             x: dx
             y: dy

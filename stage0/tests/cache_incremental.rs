@@ -124,8 +124,8 @@ fn clif_map_methods_program() -> String {
         "    let mut vseq = 0u32",
         "    let mut kseq = 0u32",
         "    for (k, v) in m.iter() {",
-        "        vseq = vseq.wrapping_mul(100u32).wrapping_add(*v)",
-        "        kseq = kseq.wrapping_mul(10u32).wrapping_add(*k)",
+        "        let w1a = core.num.Wrapping.new(vseq) * core.num.Wrapping.new(100u32)\n        let w1 = (w1a + core.num.Wrapping.new(*v)).get()\n        vseq = w1",
+        "        let w2a = core.num.Wrapping.new(kseq) * core.num.Wrapping.new(10u32)\n        let w2 = (w2a + core.num.Wrapping.new(*k)).get()\n        kseq = w2",
         "    }",
         "    core.check.eq(vseq, 301020u32)",
         "    core.check.eq(kseq, 312u32)",
@@ -493,50 +493,50 @@ fn clif_hashmap_index_program() -> String {
         "    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)",
         "    let mut i = 0u32",
         "    while i < 300u32 {",
-        "        core.check.eq(m.insert(i, i.wrapping_mul(3u32))?, None)",
-        "        i = i.wrapping_add(1u32)",
+        "        let w3 = (core.num.Wrapping.new(i) * core.num.Wrapping.new(3u32)).get()\n        core.check.eq(m.insert(i, w3)?, None)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    core.check.eq(m.len(), 300usize)",
         "    i = 0u32",
         "    while i < 300u32 {",
         "        if i % 2u32 == 0u32 {",
         "            match m.remove(&i) {",
-        "                Some(v) => core.check.eq(v, i.wrapping_mul(3u32))",
+        "                Some(v) => {\n                    core.check.eq(v, (core.num.Wrapping.new(i) * core.num.Wrapping.new(3u32)).get())\n                }",
         "                None => core.panic.panic(\"missing even\")",
         "            }",
         "        }",
-        "        i = i.wrapping_add(1u32)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    core.check.eq(m.len(), 150usize)",
         "    i = 0u32",
         "    while i < 300u32 {",
         "        match m.get(&i) {",
-        "            Some(v) => core.check.eq(*v, i.wrapping_mul(3u32))",
+        "            Some(v) => {\n                core.check.eq(*v, (core.num.Wrapping.new(i) * core.num.Wrapping.new(3u32)).get())\n            }",
         "            None => core.check.eq(i % 2u32, 0u32)",
         "        }",
-        "        i = i.wrapping_add(1u32)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    i = 0u32",
         "    while i < 300u32 {",
         "        if i % 2u32 == 0u32 {",
-        "            core.check.eq(m.insert(i, i.wrapping_mul(5u32))?, None)",
+        "            let w4 = (core.num.Wrapping.new(i) * core.num.Wrapping.new(5u32)).get()\n            core.check.eq(m.insert(i, w4)?, None)",
         "        }",
-        "        i = i.wrapping_add(1u32)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    let mut j = 0u32",
         "    for (k, v) in m.iter() {",
         "        let mut want_k = 0u32",
         "        let mut want_v = 0u32",
         "        if j < 150u32 {",
-        "            want_k = j.wrapping_mul(2u32).wrapping_add(1u32)",
-        "            want_v = want_k.wrapping_mul(3u32)",
+        "            let w3 = core.num.Wrapping.new(j) * core.num.Wrapping.new(2u32)\n            let w5 = (w3 + core.num.Wrapping.new(1u32)).get()\n            want_k = w5",
+        "            want_v = (core.num.Wrapping.new(want_k) * core.num.Wrapping.new(3u32)).get()",
         "        } else {",
-        "            want_k = j.wrapping_sub(150u32).wrapping_mul(2u32)",
-        "            want_v = want_k.wrapping_mul(5u32)",
+        "            let w9 = core.num.Wrapping.new(j) - core.num.Wrapping.new(150u32)\n            want_k = (w9 * core.num.Wrapping.new(2u32)).get()",
+        "            want_v = (core.num.Wrapping.new(want_k) * core.num.Wrapping.new(5u32)).get()",
         "        }",
         "        core.check.eq(*k, want_k)",
         "        core.check.eq(*v, want_v)",
-        "        j = j.wrapping_add(1u32)",
+        "        j = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    core.check.eq(j, 300u32)",
         "    let mut s = alloc.collections.HashMap.new(std.alloc.SYSTEM)",
@@ -1741,7 +1741,7 @@ fn lsp_incremental_matches_full_check() {
     // 構文の誤り (全体検査に戻る) と回復。
     step(&mut d, "構文の誤り", "src/t/d.ksn", &mk_leaf("d", "x +"));
     step(&mut d, "構文を直す", "src/t/d.ksn", &mk_leaf("d", "x"));
-    step(&mut d, "もう一度葉を編集", "src/t/e.ksn", &mk_leaf("e", "x.wrapping_add(1u32)"));
+    step(&mut d, "もう一度葉を編集", "src/t/e.ksn", &mk_leaf("e", "(core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()"));
     drop(d);
     let log = fs::read_to_string(&err).unwrap_or_default();
     let _ = fs::remove_file(&err);
@@ -1770,7 +1770,7 @@ end app.c.f
     d.sync(&u);
     d.assert_same("初回");
     assert_eq!(d.diags.get(&d.uri("kasane.toml")), Some(&vec!["E9024".to_string()]), "{:?}", d.diags);
-    d.edit("src/app/c.ksn", &leaf("x.wrapping_add(1u32)"), 2);
+    d.edit("src/app/c.ksn", &leaf("(core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()"), 2);
     d.assert_same("葉の編集");
     drop(d);
     let log = fs::read_to_string(&err).unwrap_or_default();

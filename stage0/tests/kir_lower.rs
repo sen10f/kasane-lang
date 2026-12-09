@@ -481,7 +481,9 @@ fn t.f() -> u32 uses [alloc, io.fs.read] panics may
     core.check.eq(data.len(), {total}usize)
     let mut acc = 0u8
     for b in &data {{
-        acc = acc.wrapping_mul(31u8).wrapping_add(*b)
+        let w10 = core.num.Wrapping.new(acc) * core.num.Wrapping.new(31u8)
+        let w20 = (w10 + core.num.Wrapping.new(*b)).get()
+        acc = w20
     }}
     core.check.eq(acc, {want}u8)
     0u32

@@ -669,15 +669,7 @@ end t.main
 fn u128_full_range() {
     run_ok(
         "u128_range",
-        "    let big = 170141183460469231731687303715884105728u128\n\
-         \x20   core.check.eq(big.checked_add(big), None)\n\
-         \x20   core.check.eq(core.num.u128.MAX.wrapping_add(1u128), 0u128)\n\
-         \x20   core.check.is_true(big > 1u128)\n\
-         \x20   core.check.is_true(core.num.u128.MAX > big)\n\
-         \x20   core.check.eq(core.num.u128.MAX.saturating_add(5u128), core.num.u128.MAX)\n\
-         \x20   core.check.eq(core.num.u128.MAX.checked_sub(core.num.u128.MAX), Some(0u128))\n\
-         \x20   core.check.eq(big.checked_shr(127u32), Some(1u128))\n\
-         \x20   core.check.eq(u64.try_from_u128(big), Err(core.num.TryFromIntError { kind: 0u8 }))\n",
+        "    let big = 170141183460469231731687303715884105728u128\n    core.check.eq(big.checked_add(big), None)\n    let wm = (core.num.Wrapping.new(core.num.u128.MAX) + core.num.Wrapping.new(1u128)).get()\n    core.check.eq(wm, 0u128)\n    core.check.is_true(big > 1u128)\n    core.check.is_true(core.num.u128.MAX > big)\n    let sm = (core.num.Saturating.new(core.num.u128.MAX) + core.num.Saturating.new(5u128)).get()\n    core.check.eq(sm, core.num.u128.MAX)\n    core.check.eq(core.num.u128.MAX.checked_sub(core.num.u128.MAX), Some(0u128))\n    core.check.eq(big.checked_shr(127u32), Some(1u128))\n    core.check.eq(u64.try_from_u128(big), Err(core.num.TryFromIntError { kind: 0u8 }))\n",
     );
 }
 
@@ -1685,7 +1677,7 @@ fn try_in_a_closure_is_checked_against_the_closure_return_type() {
         "        Ok(0u32),",
         "        fn(acc: Result<u32, u8>, x: u32) -> Result<u32, u8> capture [] {",
         "            let a = acc?",
-        "            Ok(a.wrapping_add(x))",
+        "            Ok((core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get())",
         "        },",
         "    )",
         "end t.good",
@@ -1697,7 +1689,7 @@ fn try_in_a_closure_is_checked_against_the_closure_return_type() {
         "        fn(acc: u32, x: u32) -> u32 capture [] {",
         "            let r: Result<u32, u8> = Ok(x)",
         "            let v = r?",
-        "            acc.wrapping_add(v)",
+        "            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(v)).get()",
         "        },",
         "    )",
         "end t.bad",
@@ -1841,7 +1833,7 @@ fn a_trait_method_called_through_a_type_parameter_bound_is_checked() {
         "tr_ok",
         &[
             "fn t.area_of[T: t.Shape](x: &T) -> u32 uses [] panics never",
-            "    x.area().wrapping_add(x.scale(2u32))",
+            "    (core.num.Wrapping.new(x.area()) + core.num.Wrapping.new(x.scale(2u32))).get()",
             "end t.area_of",
         ],
         &["let a = 1u32", "core.mem.drop(a)"],
@@ -1908,7 +1900,7 @@ fn a_trait_method_called_through_a_dyn_object_is_checked() {
         "dyn_ok",
         &[
             "fn t.show(s: &dyn t.Shape) -> u32 uses [] panics never",
-            "    s.area().wrapping_add(s.scale(2u32))",
+            "    (core.num.Wrapping.new(s.area()) + core.num.Wrapping.new(s.scale(2u32))).get()",
             "end t.show",
         ],
         &["let a = 1u32", "core.mem.drop(a)"],
@@ -2055,7 +2047,7 @@ fn stack_pkg(name: &str, limit: u32, local: &str) -> (Vec<String>, String) {
         "    }".to_string(),
         format!("    let keep: {} = {}", local, if local.contains("u128") { "(1u128, 2u128, 3u128, 4u128)" } else { "7u32" }),
         "    core.mem.drop(keep)".to_string(),
-        "    t.deep(n.wrapping_sub(1u32))".to_string(),
+        "    t.deep((core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get())".to_string(),
         "end t.deep".to_string(),
         String::new(),
     ]
@@ -2552,12 +2544,12 @@ fn a_generic_function_calls_trait_methods_of_its_concrete_type_arguments() {
         "",
         "impl t.Area for t.Circle",
         "fn t.Circle.area(self: &t.Circle) -> u32 uses [] panics never impls t.Area",
-        "    self.r.wrapping_mul(self.r).wrapping_mul(3u32)",
+        "    let w4 = core.num.Wrapping.new(self.r) * core.num.Wrapping.new(self.r)\n    let w6 = (w4 * core.num.Wrapping.new(3u32)).get()\n    w6",
         "end t.Circle.area",
         "",
         "impl t.Area for t.Sq",
         "fn t.Sq.area(self: &t.Sq) -> u32 uses [] panics never impls t.Area",
-        "    self.side.wrapping_mul(self.side)",
+        "    (core.num.Wrapping.new(self.side) * core.num.Wrapping.new(self.side)).get()",
         "end t.Sq.area",
         "",
         "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
@@ -2572,7 +2564,7 @@ fn a_generic_function_calls_trait_methods_of_its_concrete_type_arguments() {
         "end t.main",
         "",
         "fn t.total[T: t.Area](a: &T, b: &T) -> u32",
-        "    a.area().wrapping_add(b.area())",
+        "    (core.num.Wrapping.new(a.area()) + core.num.Wrapping.new(b.area())).get()",
         "end t.total",
         "",
     ]
@@ -2835,7 +2827,7 @@ fn a_value_moved_in_a_loop_body_is_an_error_on_the_next_iteration() {
             "let mut n = 0u8",
             "while n < 2u8 {",
             "    t.take_s(s)",
-            "    n = n.wrapping_add(1u8)",
+            "    n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u8)).get()",
             "}",
         ],
     );
@@ -3266,7 +3258,7 @@ fn primitive_receivers_reject_methods_missing_from_the_signatures() {
     let o = text(&run(&["check", "--json"], &t.0).stdout);
     assert!(o.contains("E1108") && o.contains("did you mean `wrapping_add`"), "{}", o);
     // 宣言されているメソッドは通る。
-    assert!(codes_of("prim_ok", &b("core.mem.drop(x.wrapping_add(1u8))")).is_empty());
+    assert!(codes_of("prim_ok", &b("core.mem.drop((core.num.Wrapping.new(x) + core.num.Wrapping.new(1u8)).get())")).is_empty());
 }
 
 #[test]
@@ -3552,7 +3544,7 @@ end t.main
 /// `with` の診断の確認用。`t.R` と、その `get` / `shut` / `status` / `bump` を足した上に `main` の本体を置く。
 fn with_main(body: &str) -> String {
     format!(
-        "type t.R linear\n    id: u32\nend t.R\n\nfn t.R.bump(self: &mut t.R) -> () uses [] panics never\n    self.id = self.id.wrapping_add(1u32)\nend t.R.bump\n\nfn t.R.get(self: &t.R) -> u32 uses [] panics never\n    self.id\nend t.R.get\n\nfn t.R.new(id: u32) -> t.R uses [] panics never\n    t.R {{ id: id }}\nend t.R.new\n\nfn t.R.shut(self: t.R) -> () uses [] panics never\n    let t.R {{ id: id }} = self\n    core.mem.drop(id)\nend t.R.shut\n\nfn t.R.status(self: t.R) -> Result<(), std.io.Error> uses [] panics never\n    let t.R {{ id: id }} = self\n    core.mem.drop(id)\n    Ok(())\nend t.R.status\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n{}    Ok(())\nend t.main\n",
+        "type t.R linear\n    id: u32\nend t.R\n\nfn t.R.bump(self: &mut t.R) -> () uses [] panics never\n    self.id = (core.num.Wrapping.new(self.id) + core.num.Wrapping.new(1u32)).get()\nend t.R.bump\n\nfn t.R.get(self: &t.R) -> u32 uses [] panics never\n    self.id\nend t.R.get\n\nfn t.R.new(id: u32) -> t.R uses [] panics never\n    t.R {{ id: id }}\nend t.R.new\n\nfn t.R.shut(self: t.R) -> () uses [] panics never\n    let t.R {{ id: id }} = self\n    core.mem.drop(id)\nend t.R.shut\n\nfn t.R.status(self: t.R) -> Result<(), std.io.Error> uses [] panics never\n    let t.R {{ id: id }} = self\n    core.mem.drop(id)\n    Ok(())\nend t.R.status\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n{}    Ok(())\nend t.main\n",
         body
     )
 }
@@ -3709,7 +3701,7 @@ fn box_dyn_diagnostics_report_exactly_their_codes() {
 fn e0010_not_fired_for_tuple_variant_pattern_bindings() {
     // `let (t.One.V(m, n), z) = (o, k)`: `re_tup` が最初の `)` で区切ると
     // `t.One.V(m` が束縛名と誤って E0010 になる誤検出 (#B)。
-    let src = "enum t.One derive [Debug, Clone, Copy] pub\n    V(u8)\nend t.One\n\nfn t.f(o: t.One, k: u8) -> u8 uses [] panics never\n    let (t.One.V(m), z) = (o, k)\n    m.wrapping_add(z)\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.f(t.One.V(3u8), 1u8), 4u8)\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let src = "enum t.One derive [Debug, Clone, Copy] pub\n    V(u8)\nend t.One\n\nfn t.f(o: t.One, k: u8) -> u8 uses [] panics never\n    let (t.One.V(m), z) = (o, k)\n    (core.num.Wrapping.new(m) + core.num.Wrapping.new(z)).get()\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.f(t.One.V(3u8), 1u8), 4u8)\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("e0010_tup_pat", src);
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
@@ -5190,7 +5182,7 @@ end t.Q.go
 /// (sig は `panics never`)。参照実行器・機械語とも同じ。
 #[test]
 fn from_str_radix_with_bad_radix_is_err_not_panic() {
-    let fns = "fn t.r(rad: u32) -> u64 uses [] panics never\n    match u64.from_str_radix(\"10\", rad) {\n        Ok(v) => v\n        Err(e) => 1000u64.wrapping_add(u64.from_u8(e.kind))\n    }\nend t.r\n";
+    let fns = "fn t.r(rad: u32) -> u64 uses [] panics never\n    match u64.from_str_radix(\"10\", rad) {\n        Ok(v) => v\n        Err(e) => {\n            (core.num.Wrapping.new(1000u64) + core.num.Wrapping.new(u64.from_u8(e.kind))).get()\n        }\n    }\nend t.r\n";
     kir_review_cases("bad_radix", fns, "t.r", &[
         (&["1"], "t.r(1u32)", "1000u64", "1000"),
         (&["37"], "t.r(37u32)", "1000u64", "1000"),
@@ -5283,9 +5275,7 @@ fn lifetime_declared_only_in_inputs_is_e3021_unless_it_ties_inputs() {
 /// M2 (i128 に入らない桁数のエラーの種類は溢れ = 1)。木走査・参照実行器・機械語・ASan で比べる。
 #[test]
 fn final_review_split_long_sep_and_radix_edges() {
-    let fns = "fn t.sp(k: u32) -> u64 uses [] panics may\n    let mut n = 0u64\n    let s = if k == 0u32 {\n        \"a\"\n    } else {\n        \"\"\n    }\n    for p in s.split(\"\\r\\n\") {\n        n = n.wrapping_mul(10u64).wrapping_add(u64.from_usize(p.len())).wrapping_add(1u64)\n    }\n    n\nend t.sp\n\n\
-fn t.ctl(k: u32) -> u64 uses [] panics never\n    let s = if k == 0u32 {\n        \"\\u{11}2\"\n    } else {\n        \"\\u{19}\"\n    }\n    match u8.parse(s) {\n        Ok(v) => u64.from_u8(v)\n        Err(e) => 1000u64.wrapping_add(u64.from_u8(e.kind))\n    }\nend t.ctl\n\n\
-fn t.over(k: u32) -> u64 uses [] panics never\n    let s = if k == 0u32 {\n        \"1111111111111111111111111111111111111111\"\n    } else {\n        \"18446744073709551616\"\n    }\n    match u64.parse(s) {\n        Ok(_v) => 7u64\n        Err(e) => 1000u64.wrapping_add(u64.from_u8(e.kind))\n    }\nend t.over\n";
+    let fns = "fn t.sp(k: u32) -> u64 uses [] panics may\n    let mut n = 0u64\n    let s = if k == 0u32 {\n        \"a\"\n    } else {\n        \"\"\n    }\n    for p in s.split(\"\\r\\n\") {\n        let w1 = core.num.Wrapping.new(n) * core.num.Wrapping.new(10u64)\n        let w5 = w1 + core.num.Wrapping.new(u64.from_usize(p.len()))\n        let w7 = (w5 + core.num.Wrapping.new(1u64)).get()\n        n = w7\n    }\n    n\nend t.sp\n\nfn t.ctl(k: u32) -> u64 uses [] panics never\n    let s = if k == 0u32 {\n        \"\\u{11}2\"\n    } else {\n        \"\\u{19}\"\n    }\n    match u8.parse(s) {\n        Ok(v) => u64.from_u8(v)\n        Err(e) => {\n            (core.num.Wrapping.new(1000u64) + core.num.Wrapping.new(u64.from_u8(e.kind))).get()\n        }\n    }\nend t.ctl\n\nfn t.over(k: u32) -> u64 uses [] panics never\n    let s = if k == 0u32 {\n        \"1111111111111111111111111111111111111111\"\n    } else {\n        \"18446744073709551616\"\n    }\n    match u64.parse(s) {\n        Ok(_v) => 7u64\n        Err(e) => {\n            (core.num.Wrapping.new(1000u64) + core.num.Wrapping.new(u64.from_u8(e.kind))).get()\n        }\n    }\nend t.over\n";
     kir_review_cases("final_sp", fns, "t.sp", &[(&["0"], "t.sp(0u32)", "2u64", "2"), (&["1"], "t.sp(1u32)", "1u64", "1")]);
     kir_review_cases("final_ctl", fns, "t.ctl", &[(&["0"], "t.ctl(0u32)", "1000u64", "1000"), (&["1"], "t.ctl(1u32)", "1000u64", "1000")]);
     kir_review_cases("final_over", fns, "t.over", &[(&["0"], "t.over(0u32)", "1001u64", "1001"), (&["1"], "t.over(1u32)", "1001u64", "1001")]);
@@ -6095,8 +6085,7 @@ fn t.main() -> () uses [io.console.out] panics never\n    let mut a = t.A {\n   
     // E を 2 つの境界が共有し、片方の実引数が呼び出し元の型パラメータの値なら、呼び出し元の境界の実引数で当てはめる
     // (呼び出し元の変数・具体名を流す形。EF17 で決まるようになった)。
     let two = format!(
-        "{}\nfn t.both[R: linear + std.io.Read<[E]>, Q: linear + std.io.Read<[E]>, E: uses](r: &mut R, q: &mut Q) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    let x = match r.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    let y = match q.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    x.wrapping_add(y)\nend t.both\n\n\
-fn t.via[Q2: linear + std.io.Read<[io.console.out]>](a: &mut t.A, q: &mut Q2) -> usize uses [io.console.out] panics never pub\n    t.both(a, q)\nend t.via\n",
+        "{}\nfn t.both[R: linear + std.io.Read<[E]>, Q: linear + std.io.Read<[E]>, E: uses](r: &mut R, q: &mut Q) -> usize uses [E] panics never pub\n    let mut b = [0u8; 4]\n    let x = match r.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    let y = match q.read(&mut b) {{\n        Ok(n) => n\n        Err(_e) => 0usize\n    }}\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get()\nend t.both\n\nfn t.via[Q2: linear + std.io.Read<[io.console.out]>](a: &mut t.A, q: &mut Q2) -> usize uses [io.console.out] panics never pub\n    t.both(a, q)\nend t.via\n",
         src
     );
     let t3 = Tmp::new_strict("bound_eff_param", &two);
@@ -6150,7 +6139,7 @@ fn stdlib_externs_have_effect_fields_except_rt_panic() {
 fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // `for` が効果変数を持つアダプタの `next` を暗に呼ぶ形は決まらない (for-next-effect-var)。宣言の io.net は本体のどこにも無い。
-    let lib = |m: &str| format!("fn {m}.sum() -> u32 uses [io.net.connect] panics never pub\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {{\n        i\n    }}) {{\n        s = s.wrapping_add(x)\n    }}\n    s\nend {m}.sum\n");
+    let lib = |m: &str| format!("fn {m}.sum() -> u32 uses [io.net.connect] panics never pub\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {{\n        i\n    }}) {{\n        s = (core.num.Wrapping.new(s) + core.num.Wrapping.new(x)).get()\n    }}\n    s\nend {m}.sum\n");
     let t = Tmp::new_strict("ef17_root", &format!("{}\nfn t.main() -> Result<(), std.io.Error> uses [io.net.connect] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n", lib("t")));
     let env = [("KSN_CHECK_CACHE", "0")];
     let o = run_with_env(&["check", "--json"], &t.0, &env);

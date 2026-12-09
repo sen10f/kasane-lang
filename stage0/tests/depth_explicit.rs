@@ -8,8 +8,7 @@ use std::process::Command;
 
 fn src(header_tail: &str, k: u64) -> String {
     format!(
-        "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {{\n        return 0u64\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may{}\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+        "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {{\n        return 0u64\n    }}\n    let w1 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(t.down(w1)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may{}\n    core.mem.drop(std.io.print_line(\"start\"))\n    let r = t.down({}u64)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         header_tail, k
     )
 }
@@ -85,8 +84,7 @@ fn fmt_puts_stack_before_depth() {
 
 fn spawn_src(spawn: &str, depth_arg: &str, k: u64) -> String {
     format!(
-        "fn t.down(n: u64) -> u64 uses [] panics may\n    if n == 0u64 {{\n        return 0u64\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.{}(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {{\n            t.down({}u64)\n        }},\n{}    )\n    let h = match spawned {{\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }}\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+        "fn t.down(n: u64) -> u64 uses [] panics may\n    if n == 0u64 {{\n        return 0u64\n    }}\n    let w2 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(t.down(w2)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.{}(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {{\n            t.down({}u64)\n        }},\n{}    )\n    let h = match spawned {{\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }}\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         spawn, k, depth_arg
     )
 }
@@ -118,8 +116,7 @@ fn a_huge_frame_stops_with_102_before_the_os_stack_runs_out() {
     if !clang_available() || cfg!(windows) {
         return;
     }
-    let source = "fn t.big(n: u64, seed: u8) -> u64 uses [] panics may\n    let mut chunk = [seed; 20000]\n    chunk[0] = seed.wrapping_add(1u8)\n    if n == 0u64 {\n        return 0u64\n    }\n    let r = t.big(n.wrapping_sub(1u64), chunk[usize.from_u64(n % 20000u64)])\n    u64.from_u8(chunk[0]).wrapping_sub(r)\nend t.big\n\n\
-                  fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let r = t.big(90000u64, 1u8)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
+    let source = "fn t.big(n: u64, seed: u8) -> u64 uses [] panics may\n    let mut chunk = [seed; 20_000]\n    chunk[0] = (core.num.Wrapping.new(seed) + core.num.Wrapping.new(1u8)).get()\n    if n == 0u64 {\n        return 0u64\n    }\n    let v7 = core.num.Wrapping.new(n)\n    let w7 = (v7 - core.num.Wrapping.new(1u64)).get()\n    let r = t.big(w7, chunk[usize.from_u64(n % 20_000u64)])\n    (core.num.Wrapping.new(u64.from_u8(chunk[0])) - core.num.Wrapping.new(r)).get()\nend t.big\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let r = t.big(90_000u64, 1u8)\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("depthx_huge_frame", source);
     for (c, o, e) in native_runs(&t) {
         assert_eq!((c, o.as_str(), e.as_str()), (Some(102), "", "stack overflow\n"));

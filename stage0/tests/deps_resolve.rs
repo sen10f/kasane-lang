@@ -76,7 +76,7 @@ fn make_pkg(root: &Path, name: &str, version: &str, entry: bool, deps: &str, fil
 }
 
 fn lib_src(name: &str) -> String {
-    format!("fn {n}.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend {n}.double\n", n = name)
+    format!("fn {n}.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()\nend {n}.double\n", n = name)
 }
 
 const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend app.main\n";

@@ -766,7 +766,7 @@ const METHODS: &str = concat!(
     "    let f = fn(q: &t.Sq) -> u32 capture [] {\n",
     "        q.area()\n",
     "    }\n",
-    "    s.area().wrapping_add(c.area()).wrapping_add(t.total(&s)).wrapping_add(f(&s))\n",
+    "    let w7 = core.num.Wrapping.new(s.area()) + core.num.Wrapping.new(c.area())\n    let w14 = w7 + core.num.Wrapping.new(t.total(&s))\n    (w14 + core.num.Wrapping.new(f(&s))).get()\n",
     "end t.main\n",
     "\n",
     "fn t.total[T: t.Area](v: &T) -> u32 uses [] panics never\n",

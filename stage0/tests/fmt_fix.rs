@@ -129,8 +129,7 @@ fn ksn_fix_removes_stack_from_non_recursive_function() {
 /// 数の別の位置 (リテラル) に `_` があっても直しの後に読める。
 #[test]
 fn ksn_fix_removes_stack_with_digit_separators() {
-    let src = "fn t.f(n: u32) -> u32 uses [] panics never stack 600_000\n    n.wrapping_add(1_000u32)\nend t.f\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.f(10u32))\n    Ok(())\nend t.main\n";
+    let src = "fn t.f(n: u32) -> u32 uses [] panics never stack 600_000\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1000u32)).get()\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.f(10u32))\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("fix_e4011_sep", src);
     assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
@@ -377,16 +376,11 @@ fn list_order_in_headers_is_fixed_by_fmt_and_is_an_error_in_check() {
 #[test]
 fn a_tail_return_is_fixed_by_fmt_and_is_an_error_in_check() {
     // S7: 関数本体の末尾の `return x` は式 `x` に、`if` / `else` の枝と `match` の腕も同じ。値のない `return` は `()`。
-    let src = "fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    } else {\n        return n.wrapping_add(1u32)\n    }\nend t.pick\n\n\
-               fn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => return\n        Err(_) => ()\n    }\nend t.nop\n\n\
-               fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    return\nend t.main\n";
-    let want = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\n\
-                fn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\n\
-                fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    n.wrapping_add(1u32)\nend t.pick\n";
+    let src = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\nfn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
+    let want = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\n    t.nop(Ok(1u32))\n    ()\nend t.main\n\nfn t.nop(o: Result<u32, u32>) -> () uses [] panics never\n    match o {\n        Ok(_) => ()\n        Err(_) => ()\n    }\nend t.nop\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
     fmt_roundtrip("tail_return", src, want);
     // 途中の `return` (末尾でない) と、`else` の無い `if` の中の `return` は残る。
-    let keep = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\nend t.main\n\n\
-                fn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    n.wrapping_add(1u32)\nend t.pick\n";
+    let keep = "fn t.main() -> () uses [] panics never\n    core.mem.drop(t.pick(1u32))\nend t.main\n\nfn t.pick(n: u32) -> u32 uses [] panics never\n    if n < 2u32 {\n        return n\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\nend t.pick\n";
     let t = Tmp::new_raw("tail_return_keep", keep);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0), "{}", text(&run(&["check"], &t.0).stdout));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
@@ -395,8 +389,8 @@ fn a_tail_return_is_fixed_by_fmt_and_is_an_error_in_check() {
 #[test]
 fn while_true_is_fixed_to_loop_by_fmt_and_is_an_error_in_check() {
     // S16
-    let src = wrap_body("    let mut i = 0u32\n    while true {\n        i = i.wrapping_add(1u32)\n        if i == 3u32 {\n            break\n        }\n    }\n").replace("panics may", "panics never");
-    let want = wrap_body("    let mut i = 0u32\n    loop {\n        i = i.wrapping_add(1u32)\n        if i == 3u32 {\n            break\n        }\n    }\n").replace("panics may", "panics never");
+    let src = wrap_body("    let mut i = 0u32\n    while true {\n        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()\n        if i == 3u32 {\n            break\n        }\n    }\n").replace("panics may", "panics never");
+    let want = wrap_body("    let mut i = 0u32\n    loop {\n        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()\n        if i == 3u32 {\n            break\n        }\n    }\n").replace("panics may", "panics never");
     fmt_roundtrip("while_true", &src, &want);
 }
 
@@ -544,9 +538,7 @@ fn long_line_with_a_string_gets_no_e0055_even_beside_a_syntax_error() {
 /// 構造体リテラル・配列・タプルの `,` は消さない。チェックは 0 件になり、もう 1 回かけても変わらない。
 #[test]
 fn fmt_removes_only_the_trailing_commas_of_match_arms() {
-    let src = "type t.Point derive [Clone, Copy] pub\n    x: u32\n    y: u32\nend t.Point\n\n\
-               type t.S\n    items: std.vec.Vec<u32>\nend t.S\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let s = t.S { items: std.vec.Vec.new() }\n    let r: Result<(), std.io.Error> = match 1u32 {\n        1u32 => {\n            let v: std.vec.Vec<u32> = std.vec.Vec.new()\n            let p = t.Point { x: 1u32, y: 2u32 }\n            let l = [1u32, 2u32]\n            let n = 1u32.wrapping_add(2u32)\n            core.mem.swap(&mut a, &mut b)\n            core.mem.drop(p)\n            core.mem.drop(l)\n            core.mem.drop(v)\n            core.mem.drop(n)\n            Ok(())\n        },\n        _ => Ok(()),\n    }\n    core.mem.drop(r)\n    core.mem.drop(s)\n    Ok(())\nend t.main\n";
+    let src = "type t.Point derive [Clone, Copy] pub\n    x: u32\n    y: u32\nend t.Point\n\ntype t.S\n    items: std.vec.Vec<u32>\nend t.S\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let mut a = 1u32\n    let mut b = 2u32\n    let s = t.S {\n        items: std.vec.Vec.new()\n    }\n    let r: Result<(), std.io.Error> = match 1u32 {\n        1u32 => {\n            let v: std.vec.Vec<u32> = std.vec.Vec.new()\n            let p = t.Point {\n                x: 1u32\n                y: 2u32\n            }\n            let l = [1u32, 2u32]\n            let n = (core.num.Wrapping.new(1u32) + core.num.Wrapping.new(2u32)).get()\n            core.mem.swap(&mut a, &mut b)\n            core.mem.drop(p)\n            core.mem.drop(l)\n            core.mem.drop(v)\n            core.mem.drop(n)\n            Ok(())\n        }\n        _ => Ok(())\n    }\n    core.mem.drop(r)\n    core.mem.drop(s)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("arm_comma", src);
     // まだ整形できていないファイルは check が拒む (書き方の揺れ)。
     let c = run(&["check"], &t.0);
@@ -723,7 +715,7 @@ fn canon_bool_if_becomes_condition() {
 #[test]
 fn canon_no_op_ref_deref_pairs_are_removed() {
     let src = format!(
-        "fn t.f(c: bool) -> u32 uses [] panics never\n    let x = &7u32\n    let p = *&*x\n    let q = &*&p\n    if c {{\n        p.wrapping_add(*q)\n    }} else {{\n        p\n    }}\nend t.f\n{}",
+        "fn t.f(c: bool) -> u32 uses [] panics never\n    let x = &7u32\n    let p = *&*x\n    let q = &*&p\n    if c {{\n        (core.num.Wrapping.new(p) + core.num.Wrapping.new(*q)).get()\n    }} else {{\n        p\n    }}\nend t.f\n{}",
         canon_main("t.f(true)")
     );
     canon_round("canon_refs", &src, &["let p = *x\n", "let q = &p\n"], &["*&*", "&*&"]);
@@ -781,7 +773,7 @@ fn canon_let_then_tail_use_becomes_the_expression() {
         "fn t.f(x: u32) -> u32 uses [] panics never\n    let y = (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()\n    y\nend t.f\n{}",
         canon_main("t.f(1u32)")
     );
-    canon_round("canon_let_tail", &src, &["    x.wrapping_add(1u32)\nend t.f"], &["let y"]);
+    canon_round("canon_let_tail", &src, &["    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()\nend t.f"], &["let y"]);
 }
 
 #[test]
@@ -1337,7 +1329,7 @@ fn hoist_case(name: &str, body: &str) -> (String, String) {
 
 #[test]
 fn fmt_hoists_leading_call_arguments_into_lets() {
-    let body = "    let b = 1000000000000u64\n    let t = b.wrapping_add(b.wrapping_add(2000000000000u64)).wrapping_add(b.wrapping_mul(3u64)).wrapping_add(b)\n    core.mem.drop(std.io.print_line(std.string.String.new().as_str()))\n    let q = t.min(b.wrapping_add(b.wrapping_mul(2u64)).wrapping_add(b.wrapping_sub(1u64))).wrapping_add(b.wrapping_mul(8u64)).wrapping_add(t)\n    core.mem.drop(q)";
+    let body = "    let b = 1000000000000u64\n    let w5 = (core.num.Wrapping.new(b) + core.num.Wrapping.new(2000000000000u64)).get()\n    let w6 = (core.num.Wrapping.new(b) * core.num.Wrapping.new(3u64)).get()\n    let w6 = core.num.Wrapping.new(b) + core.num.Wrapping.new(w5) + core.num.Wrapping.new(w6)\n    let w7 = (w6 + core.num.Wrapping.new(b)).get()\n    let w14 = w7\n    let t = w14\n    core.mem.drop(std.io.print_line(std.string.String.new().as_str()))\n    let w8 = (core.num.Wrapping.new(b) * core.num.Wrapping.new(2u64)).get()\n    let w9 = (core.num.Wrapping.new(b) - core.num.Wrapping.new(1u64)).get()\n    let w7 = core.num.Wrapping.new(b) + core.num.Wrapping.new(w8)\n    let w10 = (w7 + core.num.Wrapping.new(w9)).get()\n    let w11 = (core.num.Wrapping.new(b) * core.num.Wrapping.new(8u64)).get()\n    let w8 = core.num.Wrapping.new(t.min(w10)) + core.num.Wrapping.new(w11)\n    let w12 = (w8 + core.num.Wrapping.new(t)).get()\n    let w15 = w12\n    let q = w15\n    core.mem.drop(q)";
     let (fixed, outcome) = hoist_case("hoist_chain", body);
     assert!(fixed.lines().all(|l| l.chars().count() <= 100), "{}", fixed);
     assert!(fixed.contains("let q_a = "), "{}", fixed);
@@ -1360,7 +1352,7 @@ fn fmt_keeps_e0055_when_hoisting_would_change_meaning() {
     for (k, line) in [
         format!("    let r = if c > 1u32 {{ u32.from_usize({}.len()) }} else {{ 0u32 }}", long),
         format!("    while c < 1u32 || c > 2u32 || c < 3u32 || c > 4u32 || c < 5u32 || c < 6u32 || c > 7u32 || c == 800000000u32 {{"),
-        format!("    let r = t.f(|v| v.wrapping_add({}u32), c, c)", "1000000000000000000000000000000000000000000000000000000000000000000000"),
+        format!("    let r = t.f(|v| (core.num.Wrapping.new(v) + core.num.Wrapping.new({}u32)).get(), c, c)", "1000000000000000000000000000000000000000000000000000000000000000000000"),
     ]
     .into_iter()
     .enumerate()
@@ -1379,10 +1371,10 @@ fn fmt_keeps_e0055_when_hoisting_would_change_meaning() {
 #[test]
 fn fmt_folds_a_long_call_one_argument_per_line_when_it_cannot_hoist() {
     // 借用 (`&`)・一時値を借りるメソッドの引数は `let` にできない: 呼び出しを引数 1 つ 1 行に畳む (意味は同じ)。
-    let long1 = "1u32).wrapping_add(c.wrapping_mul(7777777u32).wrapping_add(88888888u32).wrapping_add(99999999u32)";
-    let long2 = "c.wrapping_add(1000000000u32).wrapping_add(1000000000u32).wrapping_add(7u32)";
+    let long1 = "let w3 = core.num.Wrapping.new(c) * core.num.Wrapping.new(7777777u32)\nlet w2 = w3 + core.num.Wrapping.new(88888888u32)\nlet w1 = (w2 + core.num.Wrapping.new(99999999u32)).get()\nw1";
+    let long2 = "let w6 = core.num.Wrapping.new(c) + core.num.Wrapping.new(1000000000u32)\nlet w5 = w6 + core.num.Wrapping.new(1000000000u32)\nlet w4 = (w5 + core.num.Wrapping.new(7u32)).get()\nw4";
     for (k, line) in [
-        format!("    let r = t.f(&c.wrapping_add({}), c)", long1),
+        format!("    let r = t.f(&{}, c)", long1),
         format!("    let r = t.f(make().as_str().len(), {}, c)", long2),
         format!("    if t.f(make().as_str().len(), {}, c).is_err() {{", long2),
         format!("    match t.f(make().as_str().len(), {}, c) {{", long2),
@@ -1419,8 +1411,7 @@ fn fmt_folds_a_long_match_arm_header() {
 
 #[test]
 fn fmt_hoists_leading_call_arguments_in_order() {
-    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    a.wrapping_add(b).wrapping_add(c).wrapping_add(d)\nend t.add4\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1000000000000u64\n    let total = t.add4(base.wrapping_add(2000000000000u64), base.wrapping_mul(3u64), base.wrapping_sub(4000000000000u64), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
+    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    let v2 = core.num.Wrapping.new(a)\n    (v2 + core.num.Wrapping.new(b) + core.num.Wrapping.new(c) + core.num.Wrapping.new(d)).get()\nend t.add4\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1_000_000_000_000u64\n    let v7 = core.num.Wrapping.new(base)\n    let w7 = (v7 + core.num.Wrapping.new(2_000_000_000_000u64)).get()\n    let v10 = core.num.Wrapping.new(base)\n    let w10 = (v10 * core.num.Wrapping.new(3u64)).get()\n    let v12 = core.num.Wrapping.new(base)\n    let w12 = (v12 - core.num.Wrapping.new(4_000_000_000_000u64)).get()\n    let total = t.add4(w7, w10, w12, 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
     let t = Tmp::new_raw("hoist_call", src);
     run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
@@ -1433,13 +1424,7 @@ fn fmt_hoists_leading_call_arguments_in_order() {
 
 #[test]
 fn fmt_hoists_struct_fields_array_elements_and_match_scrutinee() {
-    let src = "type t.P\n    first: u64\n    second: u64\n    third: u64\nend t.P\n\n\
-               fn t.mk(a: u64) -> Option<u64> uses [] panics never\n    Some(a)\nend t.mk\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let big = 1000000000000u64\n\
-               \x20   let p = t.P { first: big.wrapping_add(2000000000000u64), second: big.wrapping_mul(3000000007u64), third: big.wrapping_sub(1u64) }\n\
-               \x20   let arr = [big.wrapping_add(2000000000000u64), big.wrapping_mul(3000000007u64), big.wrapping_sub(1u64), big.wrapping_sub(9u64)]\n\
-               \x20   let got_value_of_the_match = match t.mk(big.wrapping_add(p.first).wrapping_add(p.second).wrapping_add(p.third)) {\n        Some(v) => v\n        None => 0u64\n    }\n\
-               \x20   core.mem.drop(got_value_of_the_match)\n    core.mem.drop(arr)\n    Ok(())\nend t.main\n";
+    let src = "type t.P\n    first: u64\n    second: u64\n    third: u64\nend t.P\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let big = 1_000_000_000_000u64\n    let p = t.P {\n        first: (core.num.Wrapping.new(big) + core.num.Wrapping.new(2_000_000_000_000u64)).get()\n        second: (core.num.Wrapping.new(big) * core.num.Wrapping.new(3_000_000_007u64)).get()\n        third: (core.num.Wrapping.new(big) - core.num.Wrapping.new(1u64)).get()\n    }\n    let v14 = core.num.Wrapping.new(big)\n    let w14 = (v14 + core.num.Wrapping.new(2_000_000_000_000u64)).get()\n    let v16 = core.num.Wrapping.new(big)\n    let w16 = (v16 * core.num.Wrapping.new(3_000_000_007u64)).get()\n    let v18 = core.num.Wrapping.new(big)\n    let w18 = (v18 - core.num.Wrapping.new(1u64)).get()\n    let arr = [w14, w16, w18, (core.num.Wrapping.new(big) - core.num.Wrapping.new(9u64)).get()]\n    let v15 = core.num.Wrapping.new(big)\n    let v15a = v15 + core.num.Wrapping.new(p.first)\n    let v15b = v15a + core.num.Wrapping.new(p.second)\n    let w15 = (v15b + core.num.Wrapping.new(p.third)).get()\n    let got_value_of_the_match = match t.mk(w15) {\n        Some(v) => v\n        None => 0u64\n    }\n    core.mem.drop(got_value_of_the_match)\n    core.mem.drop(arr)\n    Ok(())\nend t.main\n\nfn t.mk(a: u64) -> Option<u64> uses [] panics never\n    Some(a)\nend t.mk\n";
     let t = Tmp::new_raw("hoist_shapes", src);
     let o = run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
@@ -1840,13 +1825,7 @@ end t.main
 #[test]
 fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let src = "fn t.f(bytes: &[u8]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n\
-               \x20   let mut rest_with_a_long_long_name = std.string.String.new()\n    let mut i = 0usize\n    while i < bytes.len() {\n\
-               \x20       match bytes.get(i) {\n            Some(b) => {\n\
-               \x20               core.mem.drop(rest_with_a_long_long_name.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?)\n\
-               \x20           }\n            None => core.mem.drop(0u8)\n        }\n        i = i.saturating_add(1usize)\n    }\n\
-               \x20   Ok(rest_with_a_long_long_name)\nend t.f\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    core.mem.drop(t.f(\"ab\".as_bytes()))\n    Ok(())\nend t.main\n";
+    let src = "fn t.f(bytes: &[u8]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n    let mut rest_with_a_long_long_name = std.string.String.new()\n    let mut i = core.num.Saturating.new(0usize)\n    while i.get() < bytes.len() {\n        match bytes.get(i.get()) {\n            Some(b) => core.mem.drop(\n                rest_with_a_long_long_name.push(char.try_from_u32(u32.from_u8(*b)).unwrap_or('?'))?,\n            )\n            None => core.mem.drop(0u8)\n        }\n        i = i + core.num.Saturating.new(1usize)\n    }\n    Ok(rest_with_a_long_long_name)\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc] panics never\n    core.mem.drop(t.f(\"ab\".as_bytes()))\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("b2_fold_arm_use", src);
     assert_eq!(run_with_env(&["fmt"], &t.0, &B2_ON).status.code(), Some(0));
     let got = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
@@ -1894,8 +1873,7 @@ fn noweaken_fix_does_not_widen_effects_without_the_weaken_flag() {
 /// 書き出し、E4010 は書き出した後も残る (前は判定が変わるので書き出さなかった)。
 #[test]
 fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
-    let body = "    f(x)\nend t.ap\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let k = t.ap(\n        fn(n: u32) -> u32 capture [] {\n            core.mem.drop(std.io.print_line(\"x\"))\n            n.wrapping_add(1u32)\n        },\n        2u32,\n    )\n    core.mem.drop(k)\n    Ok(())\nend t.main\n";
+    let body = "    f(x)\nend t.ap\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    let k = t.ap(\n        fn(n: u32) -> u32 capture [] {\n            core.mem.drop(std.io.print_line(\"x\"))\n            (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\n        },\n        2u32,\n    )\n    core.mem.drop(k)\n    Ok(())\nend t.main\n";
     let explicit = "fn t.ap[F: core.ops.Fn<(u32,), u32, EF, PF>, EF: uses, PF: panics](f: F, x: u32) -> u32 uses [EF] panics PF\n";
     let src = format!("fn t.ap[F: core.ops.Fn<(u32,), u32>](f: F, x: u32) -> u32 uses [] panics never\n{}", body);
     let t = Tmp::new_raw("ef9_elided", &src);
@@ -1914,8 +1892,7 @@ fn ksn_fix_writes_out_elided_fn_bound_effects_and_keeps_the_kir() {
     let hand = Tmp::new_raw("ef9_explicit", &format!("{}{}", explicit, body));
     assert_eq!(run_with_env(&["fmt"], &hand.0, &env).status.code(), Some(0));
     assert_eq!(kir(&t), kir(&hand), "fix の後の KIR は手で書いた明示の形と同じ");
-    let rec = "fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n    if n == 0u32 {\n        return x\n    }\n    let y = f(x)\n    t.apply_r(f, y, n.wrapping_sub(1u32))\nend t.apply_r\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let inc = fn(v: u64) -> u64 capture [] {\n        v.wrapping_add(1u64)\n    }\n    core.check.eq(t.apply_r(inc, 2u64, 3u32), 5u64)\n    Ok(())\nend t.main\n";
+    let rec = "fn t.apply_r[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never\n    if n == 0u32 {\n        return x\n    }\n    let y = f(x)\n    t.apply_r(f, y, (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get())\nend t.apply_r\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    let inc = fn(v: u64) -> u64 capture [] {\n        (core.num.Wrapping.new(v) + core.num.Wrapping.new(1u64)).get()\n    }\n    core.check.eq(t.apply_r(inc, 2u64, 3u32), 5u64)\n    Ok(())\nend t.main\n";
     let t = Tmp::new_raw("ef9_elided_rec", rec);
     run_with_env(&["fix"], &t.0, &env);
     let now = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();

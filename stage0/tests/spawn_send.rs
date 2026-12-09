@@ -90,7 +90,7 @@ fn struct_holding_raw_pointer_capture_is_not_send() {
 #[test]
 fn plain_value_capture_in_raw_allowed_module_is_send() {
     // 対照: 生ポインタを含まない値の取り込みは、同じパッケージで通る。
-    let src = spawn_program("    let n = 7u32\n", "move n", "            n.wrapping_add(1u32)\n");
+    let src = spawn_program("    let n = 7u32\n", "move n", "            (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\n");
     let (rc, codes, out) = check_with_raw_ptrs_allowed("plain", &src);
     assert_eq!(rc, Some(0), "expected acceptance:\n{}", out);
     assert!(codes.is_empty(), "no diagnostics expected:\n{}", out);

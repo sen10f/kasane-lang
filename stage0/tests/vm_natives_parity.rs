@@ -131,10 +131,13 @@ const COLLECTIONS: &str = r#"fn t.count_bytes(text: &str) -> std.collections.Has
             Some(c) => {
                 match m.insert(*c, 1u32) {
                     Ok(None) => ()
-                    Ok(Some(old)) => match m.insert(*c, old.wrapping_add(1u32)) {
-                        Ok(None) => ()
-                        Ok(Some(_)) => ()
-                        Err(_) => ()
+                    Ok(Some(old)) => {
+                        let w9 = (core.num.Wrapping.new(old) + core.num.Wrapping.new(1u32)).get()
+                        match m.insert(*c, w9) {
+                            Ok(None) => ()
+                            Ok(Some(_)) => ()
+                            Err(_) => ()
+                        }
                     }
                     Err(_) => ()
                 }

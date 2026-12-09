@@ -96,7 +96,7 @@ fn unsound_if_let_cases_are_rejected_for_leaking_linear_values() {
 #[test]
 fn match_still_forbids_wildcards_on_enums_but_if_let_does_not() {
     let wild = PROG.replace(
-        "    if let t.Kind.Ident(n) = k {\n        n\n    } else if let t.Kind.Pair {\n        u32_1: a\n        u32_2: b\n    } = k {\n        a.wrapping_add(b)\n    } else if let t.Kind.Eof = k {\n        1000u32\n    } else {\n        2000u32\n    }",
+        "    if let t.Kind.Ident(n) = k {\n        n\n    } else if let t.Kind.Pair {\n        u32_1: a\n        u32_2: b\n    } = k {\n        (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    } else if let t.Kind.Eof = k {\n        1000u32\n    } else {\n        2000u32\n    }",
         "    match k {\n        t.Kind.Ident(n) => n\n        _ => 2000u32\n    }",
     );
     assert_ne!(wild, PROG);

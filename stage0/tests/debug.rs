@@ -127,7 +127,7 @@ fn stops(evs: &[Value]) -> Vec<&Value> {
 #[test]
 fn breakpoint_by_line_with_stack_and_locals() {
     let pkg = Pkg::new("line", SRC);
-    let l = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let (evs, code) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "bt", "locals", "locals 1", "continue"]);
     assert_eq!(code, 0, "{:?}", evs);
     let bp = of(&evs, "breakpoint");
@@ -139,7 +139,7 @@ fn breakpoint_by_line_with_stack_and_locals() {
     assert_eq!(s[0]["frame"]["function"], "t.add");
     assert_eq!(s[0]["frame"]["line"], l);
     assert_eq!(s[0]["frame"]["file"], "src/t.ksn");
-    assert_eq!(s[0]["frame"]["source"], "let s = a.wrapping_add(b)");
+    assert_eq!(s[0]["frame"]["source"], "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     // 呼び出し列: t.add <- t.work <- t.main (行は各フレームの現在の文)
     let st = of(&evs, "stack")[0];
     let names: Vec<&str> = st["frames"].as_array().unwrap().iter().map(|f| f["function"].as_str().unwrap()).collect();
@@ -197,7 +197,7 @@ fn step_in_next_out_and_finish() {
     let pkg = Pkg::new("steps", SRC);
     let l_sum = line_of(SRC, "let sum = t.add");
     let l_twice = line_of(SRC, "let twice");
-    let l_s = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l_s = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let l_ret = l_s + 1;
     // next: 呼び出しの中に入らず次の文へ
     let (evs, _) = session(&pkg, &[], &["break t.work", "run", "next", "next", "quit"]);
@@ -406,7 +406,7 @@ impl Dap {
 fn dap_session() {
     let pkg = Pkg::new("dap", SRC);
     let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
-    let l_s = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l_s = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let mut d = Dap::start(&pkg);
     let init = d.request("initialize", json!({"adapterID": "ksn", "linesStartAt1": true, "columnsStartAt1": true}));
     assert_eq!(init["success"], true);

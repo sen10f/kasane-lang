@@ -170,7 +170,7 @@ fn for_enumerate_destructuring() {
     for (i, x) in core.iter.enumerate(a.iter()) {
         let v13 = core.num.Wrapping.new(i)
         let w13 = (v13 * core.num.Wrapping.new(usize.from_u32(*x))).get()
-        total = total.wrapping_add(w13)
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(w13)).get()
     }
     core.check.eq(total.get(), 80usize)
     let mut v = std.vec.Vec.new()
@@ -185,7 +185,7 @@ fn t.weighted(v: &std.vec.Vec<u32>) -> usize uses [] panics never
     for (i, x) in core.iter.enumerate(v.iter()) {
         let v4 = core.num.Wrapping.new(i)
         let w4 = (v4 * core.num.Wrapping.new(usize.from_u32(*x))).get()
-        total = total.wrapping_add(w4)
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(w4)).get()
     }
     total.get()
 end t.weighted

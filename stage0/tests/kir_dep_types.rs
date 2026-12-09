@@ -31,16 +31,7 @@ fn manifest(name: &str, entry: Option<&str>, deps: &str) -> String {
 
 const LIB_SRC: &str = "type lib.Pt pub\n    x: u32 pub\n    y: u32 pub\nend lib.Pt\n\nenum lib.Shape derive [Debug, Clone, Copy, PartialEq] pub\n    Dot\n    Edge\nend lib.Shape\n\nfn lib.Pt.sum(self: &lib.Pt) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()\nend lib.Pt.sum\n\nfn lib.Shape.weight(self: lib.Shape) -> u32 uses [] panics never pub\n    match self {\n        lib.Shape.Dot => 1u32\n        lib.Shape.Edge => 5u32\n    }\nend lib.Shape.weight\n\nfn lib.make(a: u32) -> lib.Pt uses [] panics never pub\n    lib.Pt {\n        x: a\n        y: 2u32\n    }\nend lib.make\n\nfn lib.pick(p: lib.Pt, s: lib.Shape) -> lib.Shape uses [] panics never pub\n    if p.sum() > 4u32 {\n        return s\n    }\n    lib.Shape.Dot\nend lib.pick\n";
 
-const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let p = lib.make(3u32)
-    let n0 = p.sum()
-    let s = lib.pick(lib.make(3u32), lib.Shape.Edge)
-    let n = n0.wrapping_add(s.weight())
-    core.check.eq(n, 10u32)
-    std.io.print_line(\"ok\")?
-    Ok(())
-end app.main
-";
+const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let p = lib.make(3u32)\n    let n0 = p.sum()\n    let s = lib.pick(lib.make(3u32), lib.Shape.Edge)\n    let n = (core.num.Wrapping.new(n0) + core.num.Wrapping.new(s.weight())).get()\n    core.check.eq(n, 10u32)\n    std.io.print_line(\"ok\")?\n    Ok(())\nend app.main\n";
 
 /// `app` (entry `app.main`) が path 依存 `lib` を持つ 2 パッケージを作る。
 fn fixture(name: &str) -> PathBuf {

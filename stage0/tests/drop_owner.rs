@@ -393,7 +393,7 @@ fn t.main() -> () uses [io.console.out] panics may
         log: lg
     }
     let c = fn() -> () capture [move a, move lg] {
-        t.p(lg, a.id.wrapping_add(2u64))
+        t.p(lg, (core.num.Wrapping.new(a.id) + core.num.Wrapping.new(2u64)).get())
     }
     t.outer(lg, c)
     t.p(lg, 9u64)

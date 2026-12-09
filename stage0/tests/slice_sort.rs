@@ -91,7 +91,9 @@ fn t.case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.console.o
     while i < n {
         let v44 = core.num.Wrapping.new(state)
         let mixed = (v44 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
-        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let w17 = core.num.Wrapping.new(mixed)
+        let w34 = (w17 + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        state = w34
         let v46 = core.num.Wrapping.new(state)
         let w46 = (v46 >> 33u32).get()
         let r = u32.try_from_u64(w46 % 50u64).unwrap_or(0u32)
@@ -385,7 +387,9 @@ fn t.rec_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     for i in core.iter.range(0usize, n) {
         let v168 = core.num.Wrapping.new(state)
         let mixed = (v168 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
-        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let w18 = core.num.Wrapping.new(mixed)
+        let w35 = (w18 + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        state = w35
         let v170 = core.num.Wrapping.new(state)
         let w170 = (v170 >> 33u32).get()
         let x = u32.try_from_u64(w170 % 50u64).unwrap_or(0u32)
@@ -506,7 +510,9 @@ fn t.u32_case(n: usize, shape: u32) -> Result<(), t.Error> uses [alloc, io.conso
     for i in core.iter.range(0usize, n) {
         let v78 = core.num.Wrapping.new(state)
         let mixed = (v78 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)).get()
-        state = (core.num.Wrapping.new(mixed) + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let w19 = core.num.Wrapping.new(mixed)
+        let w36 = (w19 + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        state = w36
         let v80 = core.num.Wrapping.new(state)
         let w80 = (v80 >> 33u32).get()
         let x = u32.try_from_u64(w80 % 50u64).unwrap_or(0u32)

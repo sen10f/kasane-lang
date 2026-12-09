@@ -92,7 +92,7 @@ fn t.chain(n: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics ne
             name: s
             next: b
         }}
-        i = i.wrapping_add(1i64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1i64)).get()
     }}
     Ok(x)
 end t.chain
@@ -108,7 +108,7 @@ fn t.comb(n: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics nev
             key: i
             right: r
         }}
-        i = i.wrapping_add(1i64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1i64)).get()
     }}
     Ok(x)
 end t.comb
@@ -117,8 +117,10 @@ fn t.full(depth: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics
     if depth == 0i64 {{
         return Ok(t.T.Leaf)
     }}
-    let l = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(depth.wrapping_sub(1i64))?)?
-    let r = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(depth.wrapping_sub(1i64))?)?
+    let w11 = (core.num.Wrapping.new(depth) - core.num.Wrapping.new(1i64)).get()
+    let l = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(w11)?)?
+    let w12 = (core.num.Wrapping.new(depth) - core.num.Wrapping.new(1i64)).get()
+    let r = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(w12)?)?
     Ok(t.T.Two {{
         left: l
         key: depth
@@ -141,7 +143,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
             Ok(x) => core.mem.drop(x)
             Err(_) => core.panic.panic("oom")
         }}
-        k = k.wrapping_add(1i64)
+        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1i64)).get()
     }}
     std.io.print_line("done")
 end t.main

@@ -399,33 +399,7 @@ Ok(())\nend t.main\n";
 /// 表示できないので、二重解放・過剰解放で落ちないこと (終了コード 0 と表示) で確かめる。
 #[test]
 fn arena_drops_owned_values_without_crashing() {
-    let src = "enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub\n    Alloc(alloc.alloc.AllocError)\n    Io(std.io.Error)\nend t.Error\n\n\
-type t.Watch derive [Debug, Clone, Copy] pub\n    n: u32\nend t.Watch\n\n\
-impl core.ops.Drop for t.Watch\nfn t.Watch.drop(self: &mut t.Watch) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.Watch.drop\n\n\
-fn t.rounds(n: usize) -> Result<(), t.Error> uses [alloc] panics may\n    \
-let mut r = 0usize\n    \
-while r < n {\n        \
-let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        \
-let s0 = a.insert(alloc.string.String.from_str(std.alloc.SYSTEM, \"keep\")?)?\n        \
-let s1 = a.insert(alloc.string.String.from_str(std.alloc.SYSTEM, \"drop\")?)?\n        \
-let mut w = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        \
-let _ = w.insert(t.Watch { n: 0u32 })?\n        \
-let w1 = w.insert(t.Watch { n: 1u32 })?\n        \
-let w2 = w.insert(t.Watch { n: 2u32 })?\n        \
-core.check.eq(w.len(), 3usize)\n        \
-core.check.is_true(w.remove(w1).is_some())\n        \
-core.check.is_true(w.remove(w2).is_some())\n        \
-core.check.is_true(w.get(w1).is_none())\n        \
-core.check.eq(w.len(), 1usize)\n        \
-core.check.is_true(a.remove(s0).is_some())\n        \
-core.check.is_true(a.get(s1).is_some())\n        \
-r = r.wrapping_add(1usize)\n    \
-}\n    \
-Ok(())\nend t.rounds\n\n\
-fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may\n    \
-t.rounds(20usize)?\n    \
-std.io.print_line(\"arena drop ok\")?\n    \
-Ok(())\nend t.main\n";
+    let src = "enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub\n    Alloc(alloc.alloc.AllocError)\n    Io(std.io.Error)\nend t.Error\n\ntype t.Watch derive [Debug, Clone, Copy] pub\n    n: u32\nend t.Watch\n\nimpl core.ops.Drop for t.Watch\nfn t.Watch.drop(self: &mut t.Watch) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.Watch.drop\n\nfn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may\n    t.rounds(20usize)?\n    std.io.print_line(\"arena drop ok\")?\n    Ok(())\nend t.main\n\nfn t.rounds(n: usize) -> Result<(), t.Error> uses [alloc] panics may\n    let mut r = core.num.Wrapping.new(0usize)\n    while r.get() < n {\n        let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        let s0 = a.insert(std.string.String.from_str(\"keep\")?)?\n        let s1 = a.insert(std.string.String.from_str(\"drop\")?)?\n        let mut w = alloc.arena.Arena.new(std.alloc.SYSTEM)\n        let _ = w.insert(t.Watch {\n            n: 0u32\n        })?\n        let w1 = w.insert(t.Watch {\n            n: 1u32\n        })?\n        let w2 = w.insert(t.Watch {\n            n: 2u32\n        })?\n        core.check.eq(w.len(), 3usize)\n        core.check.is_true(w.remove(w1).is_some())\n        core.check.is_true(w.remove(w2).is_some())\n        core.check.is_true(w.get(w1).is_none())\n        core.check.eq(w.len(), 1usize)\n        core.check.is_true(a.remove(s0).is_some())\n        core.check.is_true(a.get(s1).is_some())\n        r = r + core.num.Wrapping.new(1usize)\n    }\n    Ok(())\nend t.rounds\n";
     let t = Tmp::new("arena_drop", src);
     let r = run(&["run"], &t.0);
     assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
