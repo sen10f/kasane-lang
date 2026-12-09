@@ -358,8 +358,10 @@ pub fn debug(prog: &Program, user: &[usize], target: DebugTarget, args: &[String
         DebugTarget::Entry(e) => e.clone(),
         DebugTarget::Test(ti) => prog.defs[*ti].name.clone(),
     };
+    // `ksn run` は木走査と結果が割れうる形を木走査へ退避するが、デバッガは退避先を持たない。VM の意味 (ネイティブと同じ静的な型)
+    // で止めて見せ、割れうることだけ知らせる (ピンの判定が割れたら `Ins::PtrCheck` が内部エラーで止まる)。
     if let Some(r) = unsafe_reason(prog, &|n| n == root) {
-        return Err(r.into());
+        eprintln!("ksn: note: debugging with the VM semantics: {}", r);
     }
     kir_lower::set_debug_vars(true);
     compile::set_debug(true);

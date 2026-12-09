@@ -594,3 +594,39 @@ end t.show
     let errs: Vec<String> = of(&evs, "error").iter().map(|e| e["message"].as_str().unwrap().to_string()).collect();
     assert!(errs.iter().any(|e| e.contains("nope")), "{:?}", errs);
 }
+
+const SRC_METHOD: &str = "\
+type t.P derive [Debug, Clone] pub
+    x: i32
+    y: i32
+end t.P
+
+fn t.P.scaled(self: &t.P, k: i32) -> i32 uses [] panics never pub
+    self.sum().wrapping_mul(k)
+end t.P.scaled
+
+fn t.P.sum(self: &t.P) -> i32 uses [] panics never pub
+    self.x.wrapping_add(self.y)
+end t.P.sum
+
+fn t.main() -> () uses [] panics may
+    let p = t.P {
+        x: 3i32
+        y: 4i32
+    }
+    let n = p.sum()
+    core.check.eq(n, 7i32)
+    core.check.eq(p.scaled(2i32), 14i32)
+end t.main
+";
+
+/// 利用者の純粋なメソッド (`&self`) を式に書ける (設計_VM一本化.md 5 章)。
+#[test]
+fn print_pure_user_method_on_struct() {
+    let pkg = Pkg::new("method", SRC_METHOD);
+    let l = line_of(SRC_METHOD, "let n = p.sum()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "print p.sum()", "print p.scaled(10i32)", "print p.nope()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["7", "70"], "{:?}", evs);
+    assert_eq!(of(&evs, "error").len(), 1, "{:?}", evs);
+}

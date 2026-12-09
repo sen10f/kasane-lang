@@ -395,6 +395,16 @@ impl<'a> Vm<'a> {
         live.iter().enumerate().filter(|(i, (_, e))| by_name.get(e.name.as_str()) == Some(i)).map(|(_, (_, e))| (e.name.clone(), e.ty, e.slot, e.mem)).collect()
     }
 
+    /// 変数の値のメモリ上のバイト列 (`mem` なら番地から、レジスタ渡しなら語から)。
+    fn var_raw(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> Vec<u8> {
+        let aggs = &self.prog_of(f.vi).aggs;
+        if mem {
+            return read_mem(self.regs[f.base + slot as usize], size_of(aggs, ty)).unwrap_or_default();
+        }
+        let n = slots_of(aggs, ty) as usize;
+        words_to_bytes(&self.regs[f.base + slot as usize..f.base + slot as usize + n])
+    }
+
     fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> DV {
         let aggs = &self.prog_of(f.vi).aggs;
         if mem {
@@ -516,19 +526,25 @@ impl Dbg {
         Ok(ast)
     }
 
+    /// 名前 `m` で終わる純粋な関数があるか (メソッドの候補。型の照合は呼ぶときにする)。
+    fn has_user_method(&self, m: &str) -> bool {
+        let suffix = format!(".{}", m);
+        self.pure.iter().any(|k| k.ends_with(&suffix))
+    }
+
     fn check_calls(&self, e: &V) -> Result<(), String> {
         use crate::check::strs;
         match nname(e) {
             "Call" if nname(&nf(e)[0]) == "Path" => {
                 let segs = strs(&nf(&nf(e)[0])[0]);
-                if segs.len() >= 2 && !self.pure.contains(&segs.join(".")) && !(segs.len() == 2 && is_dbg_method(&segs[1]) && !segs[0].contains('.')) {
+                if segs.len() >= 2 && !self.pure.contains(&segs.join(".")) && !(segs.len() == 2 && (is_dbg_method(&segs[1]) || self.has_user_method(&segs[1])) && !segs[0].contains('.')) {
                     return Err(format!("`{}` is not allowed in a debugger expression: it is not `uses [] panics never` (or takes `&mut`)", segs.join(".")));
                 }
             }
             "MCall" => {
                 let m = crate::check::st(&nf(e)[1]);
-                if !matches!(m.as_str(), "len" | "is_empty" | "as_str" | "contains" | "starts_with" | "ends_with") {
-                    return Err(format!("method `{}` is not supported in a debugger expression (len is_empty as_str contains starts_with ends_with)", m));
+                if !is_dbg_method(&m) && !self.has_user_method(&m) {
+                    return Err(format!("method `{}` is not supported in a debugger expression (len is_empty as_str contains starts_with ends_with, or a pure `&self` method of the program)", m));
                 }
             }
             _ => {}
@@ -618,7 +634,10 @@ impl Dbg {
                 // `s.len()` は `s` と `len` の 2 部のパスの呼び出しとして読まれる。`s` が局所変数なら受け手 `s` の組み込みメソッド。
                 if segs.len() == 2 && !self.pure.contains(&key) {
                     if let Some(recv) = self.lookup(vm, f, &segs[0]) {
-                        return dbg_method(recv, &segs[1], &args);
+                        return match dbg_method(recv, &segs[1], &args) {
+                            Err(_) if self.has_user_method(&segs[1]) => self.call_method(vm, f, &segs[0], &segs[1], &args),
+                            r => r,
+                        };
                     }
                 }
                 self.call(vm, f, &key, &args)
@@ -627,7 +646,13 @@ impl Dbg {
                 let recv = self.eval(vm, f, &fs[0])?;
                 let name = st(&fs[1]);
                 let args: Vec<DV> = crate::check::items(&fs[2]).iter().map(|a| self.eval(vm, f, a)).collect::<Result<_, _>>()?;
-                dbg_method(recv, &name, &args)
+                match dbg_method(recv, &name, &args) {
+                    Err(e) => match (nname(&fs[0]), self.has_user_method(&name)) {
+                        ("Path", true) if strs(&nf(&fs[0])[0]).len() == 1 => self.call_method(vm, f, &strs(&nf(&fs[0])[0])[0], &name, &args),
+                        _ => Err(e),
+                    },
+                    r => r,
+                }
             }
             "Index" => {
                 let b = self.eval(vm, f, &fs[0])?;
@@ -639,6 +664,46 @@ impl Dbg {
             }
             n => Err(format!("`{}` is not allowed in a debugger expression", n)),
         }
+    }
+
+    /// 利用者の純粋なメソッド (`&self` 受け手) の呼び出し `recv.m(args)`。受け手は局所変数 `var` で、その値の生のバイト列を
+    /// 呼び出しの間だけ持つ写しに置いて番地を渡す (純粋なので書き換わらず、写しで足りる)。型は先頭引数の指す集成体の名前で決める。
+    fn call_method(&mut self, vm: &mut Vm, f: &Fr, var: &str, m: &str, args: &[DV]) -> Result<DV, String> {
+        let (ty, bytes) = vm.fr_vars(f).into_iter().find(|v| v.0 == var).map(|(_, ty, slot, mem)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", var))?;
+        let prog = vm.prog_of(f.vi);
+        let Ty::Agg(ai) = ty else { return Err(format!("method `{}` is not supported on this value in a debugger expression", m)) };
+        let suffix = format!(".{}", m);
+        let cands: Vec<u32> = prog.funcs.iter().enumerate().filter(|(_, g)| {
+            self.pure.contains(&g.key) && g.key.ends_with(&suffix) && matches!(g.ptys.first(), Some(Ty::Ref(_, p)) if p.ty() == Ty::Agg(ai))
+        }).map(|(i, _)| i as u32).collect();
+        let [idx] = cands.as_slice() else {
+            return Err(format!("no unique pure method `{}` (`uses [] panics never`, `&self`) on this value", m));
+        };
+        let func = &prog.funcs[*idx as usize];
+        if func.ptys.len() != args.len() + 1 {
+            return Err(format!("`{}` takes {} arguments", func.key, func.ptys.len() - 1));
+        }
+        // VM のメモリ検査は領域 (arena) の番地しか通さないので、写しは領域に置く。
+        let copy = super::super::arena::alloc(bytes.len().max(8));
+        if copy == 0 {
+            return Err("out of memory for the receiver copy".into());
+        }
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), copy as *mut u8, bytes.len()) };
+        let mut words: Vec<u64> = vec![copy as u64];
+        for (a, t) in args.iter().zip(func.ptys[1..].iter()) {
+            match (a, t) {
+                (DV::Int(x, _), t) if t.is_int() => words.push(*x as u64),
+                (DV::Bool(b), Ty::Bool) => words.push(*b as u64),
+                (DV::F64(x), Ty::F64) => words.push(x.to_bits()),
+                _ => {
+                    super::super::arena::free(copy);
+                    return Err("only integer, bool and float arguments are supported in a debugger call".into());
+                }
+            }
+        }
+        let r = self.run_idx(vm, f, *idx, &words);
+        super::super::arena::free(copy);
+        r
     }
 
     /// 純粋な関数 `key` を、停止中の VM の上で走らせる (ネストした実行)。
@@ -661,13 +726,20 @@ impl Dbg {
                 _ => return Err("only integer, bool and float arguments are supported in a debugger call".into()),
             }
         }
+        self.run_idx(vm, f, idx, &words)
+    }
+
+    /// 関数 `idx` を語の引数で、停止中の VM の上でネストして走らせ、結果を読む。
+    fn run_idx(&mut self, vm: &mut Vm, f: &Fr, idx: u32, words: &[u64]) -> Result<DV, String> {
+        let prog = vm.prog_of(f.vi);
+        let func = &prog.funcs[idx as usize];
         let cur_func = &prog.funcs[f.fi as usize];
         let saved_top = vm.top;
         let saved_res = vm.result.clone();
         let saved_panic = (vm.panic_at, vm.panic_base);
         vm.top = f.base + cur_func.nslots as usize + 64;
         // 呼び出し元の現在のフレームより上だけを使う (最も内側のフレームの `nslots` を超える部分)。
-        let r = vm.exec(f.vi, idx, &words, true);
+        let r = vm.exec(f.vi, idx, words, true);
         let out = vm.result.clone();
         vm.top = saved_top;
         vm.result = saved_res;
@@ -675,7 +747,8 @@ impl Dbg {
         match r {
             Ok(Outcome::Value(_)) => Ok(from_bytes(&prog.aggs, func.ret, &words_to_bytes(&out), 0)),
             Ok(Outcome::Panic(m)) => Err(format!("the call panicked: {}", m)),
-            _ => Err("the call did not finish".into()),
+            Ok(o) => Err(format!("the call did not finish ({:?})", o)),
+            Err(e) => Err(format!("the call failed ({})", e)),
         }
     }
 }
