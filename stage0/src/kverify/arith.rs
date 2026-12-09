@@ -9,6 +9,10 @@
 //! 確かめる形: `x + k` / `k + x` (k は 0 以上の定数) は `x` の上限 + k が型の最大以下、`x - k` は `x` の下限 - k が型の最小以上。
 //! 上限・下限は `x < y` (y が定数 c なら c - 1、そうでなければ最大 - 1)・`x <= c`・`x > y`・`x >= c`・`x == c`・`x != 最小 / 最大` から取る。
 //! 128 ビットの型・範囲外の定数は確かめない (拒む)。
+//!
+//! 契約 (`Module.contracts`、設計_証明の導入 2.4): 同じ事実で、(1) 契約のある関数を呼ぶ直前に `pre` の各項が成り立つこと、
+//! (2) 自分に `post` があれば各 `ret` で各項が成り立つことも確かめる。自分の `pre` は入口の事実 (`CTerm::entry_facts`、前段と同じ導出)。
+//! 項は数学上の整数の比較: 値どうしは `x - y` の区間、定数との比較は `x` の型の範囲と事実の区間。`len()` の項・`result.len()` は示さない。
 
 use std::collections::HashMap;
 
@@ -16,7 +20,7 @@ use super::dom::{succs, Dom};
 use crate::kir::{cc_bounds, cc_flip, cc_holds, Aop, BoolOp, CSide, Cc, Contract, FSide, Func, Mode, Module, Op, Term, Ty, VId};
 
 /// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
-pub const K12_MARK: &str = "panics never の関数の trap 付きの算術:";
+pub const K12_MARK: &str = "panics never の関数の算術・契約の確かめ:";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Fact {
