@@ -18,12 +18,12 @@
   "examples": {
     "counts": {
       "extern": 15,
-      "functions": 326,
+      "functions": 322,
       "indirect": 3,
       "loop": 75,
       "loop-iter": 1,
       "recursion": 17,
-      "total": 121,
+      "total": 117,
       "via-extern": 34,
       "via-indirect": 4,
       "via-loop": 108,
@@ -38,10 +38,10 @@
   "bench": {
     "counts": {
       "extern": 1,
-      "functions": 26,
+      "functions": 25,
       "loop": 9,
       "recursion": 1,
-      "total": 8,
+      "total": 7,
       "via-extern": 2,
       "via-loop": 4,
       "wait": 7
