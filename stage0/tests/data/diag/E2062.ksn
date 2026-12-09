@@ -1,5 +1,5 @@
 fn t.a(x: u32) -> u32 uses [] panics never
-    (core.num.Wrapping.new(x) + core.num.Wrapping.new(0u32)).get()
+    x | 0u32
 end t.a
 
 fn t.main() -> () uses [] panics never
