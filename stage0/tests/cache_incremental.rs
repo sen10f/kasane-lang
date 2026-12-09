@@ -1786,7 +1786,7 @@ fn derive_json_round_trips_and_builds_alike() {
     assert_eq!(chk.status.code(), Some(0), "{}{}", text(&chk.stdout), text(&chk.stderr));
     let interp = run(&["run"], &t.0);
     assert_eq!(interp.status.code(), Some(0), "{}", text(&interp.stderr));
-    let want = "{\"items\":[{\"count\":3,\"id\":-5,\"label\":\"a\\\"b\\n\",\"ok\":true}],\"name\":\"doc\",\"note\":\"n\",\"shape\":{\"Rect\":[2,3]},\"tags\":[1,null]}\n";
+    let want = "{\"items\":[{\"count\":3,\"id\":-5,\"label\":\"a\\\"b\\n\",\"ok\":true}],\"name\":\"doc\",\"note\":\"n\",\"shape\":{\"Rect\":{\"w\":2,\"h\":3}},\"tags\":[1,null]}\n";
     assert_eq!(text(&interp.stdout), want);
     let tb = run(&["test", "--both"], &t.0);
     assert_eq!(tb.status.code(), Some(0), "{}{}", text(&tb.stdout), text(&tb.stderr));

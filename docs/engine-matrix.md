@@ -80,6 +80,7 @@
 | R2 | 範囲外のリテラル・範囲型と区別型の演算・網羅の漏れ・示せない添字と除数は、実行の前に検査器が決… | 13 | ok | ok |
 | C1 | panics may の関数の pre / post の違反は、全実行系で決まった文言の pa… | 4 | ok | ok |
 | C2 | 書けない契約の式・置き場と、panics never の呼ぶ側で示せない pre・示せない p… | 8 | ok | ok |
+| H1 | 入口の heap M を超える alloc.raw.Buf の確保 (with_capacit… | 1 | ok | ok |
 
 <!-- conformance:end -->
 

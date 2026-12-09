@@ -225,6 +225,9 @@ struct ByteMem {
     blocks: BTreeMap<i128, Blk>,
     /// `Option` / `Result` の枠の幅 (`size_of`) を決めるための集成体表。
     aggs: Vec<crate::kir::AggDef>,
+    /// 入口の `heap M` (0 は上限なし) と、`HeapAllocL` / `HeapReallocL` が数えた生きた要求バイトの合計。
+    heap_max: u64,
+    heap_used: u64,
 }
 
 struct Blk {
@@ -232,11 +235,13 @@ struct Blk {
     size: usize,
     live: bool,
     pinned: bool,
+    /// `heap M` に数えた要求バイト (数えていない領域は 0)。解放で `heap_used` から引く。
+    counted: u64,
 }
 
 impl ByteMem {
     fn new() -> ByteMem {
-        ByteMem { mem: vec![], init: vec![], blocks: BTreeMap::new(), aggs: vec![] }
+        ByteMem { mem: vec![], init: vec![], blocks: BTreeMap::new(), aggs: vec![], heap_max: 0, heap_used: 0 }
     }
 
     /// 新しい領域 (`malloc` と同じく未初期化。読むまでに書かれていなければ内部エラー)。
@@ -245,7 +250,7 @@ impl ByteMem {
         self.mem.resize(off + size.max(1), POISON);
         self.init.resize(off + size.max(1), false);
         let addr = BASE + off as i128;
-        self.blocks.insert(addr, Blk { off, size, live: true, pinned });
+        self.blocks.insert(addr, Blk { off, size, live: true, pinned, counted: 0 });
         addr
     }
 
@@ -318,6 +323,7 @@ impl ByteMem {
         match self.blocks.get_mut(&addr) {
             Some(b) if b.live && !b.pinned => {
                 b.live = false;
+                self.heap_used = self.heap_used.saturating_sub(std::mem::take(&mut b.counted));
                 Ok(())
             }
             _ => Err(format!("不正な解放 {:#x}", addr)),
@@ -343,6 +349,40 @@ impl ByteMem {
         self.mem[dst..dst + n].copy_from_slice(&bytes);
         self.init[dst..dst + n].copy_from_slice(&flags);
         self.free(old)?;
+        Ok(new)
+    }
+
+    /// `heap M` に数える確保。合計が上限を超えるなら確保せず 0 (null)。
+    fn alloc_lim(&mut self, size: usize) -> i128 {
+        let n = size.max(1) as u64;
+        if self.heap_max == 0 {
+            return self.alloc(size, false);
+        }
+        if self.heap_used.checked_add(n).map_or(true, |t| t > self.heap_max) {
+            return 0;
+        }
+        let a = self.alloc(size, false);
+        self.heap_used += n;
+        self.blocks.get_mut(&a).expect("確保したばかり").counted = n;
+        a
+    }
+
+    /// `heap M` に数える再確保。超えるなら 0 を返し、旧い領域はそのまま生きる。
+    fn realloc_lim(&mut self, old: i128, size: usize) -> Result<i128, String> {
+        if old == 0 {
+            return Ok(self.alloc_lim(size));
+        }
+        if self.heap_max == 0 {
+            return self.realloc(old, size);
+        }
+        let n = size.max(1) as u64;
+        let c = self.blocks.get(&old).filter(|b| b.live && !b.pinned).map_or(0, |b| b.counted);
+        if self.heap_used.saturating_sub(c).checked_add(n).map_or(true, |t| t > self.heap_max) {
+            return Ok(0);
+        }
+        let new = self.realloc(old, size)?;
+        self.heap_used += n;
+        self.blocks.get_mut(&new).expect("確保したばかり").counted = n;
         Ok(new)
     }
 
@@ -944,6 +984,7 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
     // バイト記憶 (`ptr` の領域)。静的な領域 (`static.bytes`) は、命令の位置ごとに 1 回だけ確保する。
     let mut bm = ByteMem::new();
     bm.aggs = m.aggs.clone();
+    bm.heap_max = m.heap;
     let mut statics: HashMap<(usize, usize, usize), i128> = HashMap::new();
     let mut globals: HashMap<String, i128> = HashMap::new();
     // ソケット表 (記述子 -> ホストのソケット)。リスナとストリームは同じ番号空間を使う。
@@ -1034,6 +1075,8 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
                 }
                 Op::HeapAlloc(n) => bm.alloc(get(&stack[top], n) as usize, false),
                 Op::HeapRealloc { p, size } => bm.realloc(get(&stack[top], p), get(&stack[top], size) as usize)?,
+                Op::HeapAllocL(n) => bm.alloc_lim(get(&stack[top], n) as usize),
+                Op::HeapReallocL { p, size } => bm.realloc_lim(get(&stack[top], p), get(&stack[top], size) as usize)?,
                 Op::HeapFree(p) => {
                     bm.free(get(&stack[top], p))?;
                     0

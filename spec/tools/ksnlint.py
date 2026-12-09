@@ -322,9 +322,20 @@ class Lint:
     def check_indent(self, items):
         for it in items:
             if it['kw'] in FIELD_KINDS:
+                # 名前付きの列挙子 (C4): `Name {` の行 (4) と `}` の行 (4) の間の欄の行は 8 (stage0/src/lint.rs と同じ)
+                in_block = False
                 for k, l in enumerate(it['body']):
-                    if l and not (l.startswith('    ') and not l.startswith('     ')):
-                        self.err('indent', it['body_start'] + k + 1, 'declaration line must be indented by exactly 4')
+                    if not l:
+                        continue
+                    want = 8 if in_block and l.strip() != '}' else 4
+                    if len(l) - len(l.lstrip(' ')) != want:
+                        msg = 'a field line of a variant with named fields must be indented by exactly 8' if want == 8 else 'declaration line must be indented by exactly 4'
+                        self.err('indent', it['body_start'] + k + 1, msg)
+                    if it['kw'] == 'enum':
+                        if in_block and l.strip() == '}':
+                            in_block = False
+                        elif not in_block and l.rstrip().endswith(' {'):
+                            in_block = True
                 continue
             if it['kw'] not in BODY_KINDS or (self.sig and it['kw'] == 'fn'):
                 continue

@@ -198,7 +198,7 @@ pub fn scan(text: &str) -> Vec<Hit> {
                 });
             }
         }
-        // 複合代入のシフト `<<=` `>>=` (シフト演算子 `<<` `>>` は `core.num.Wrapping<T>` にある。型の誤りは E2089)
+        // 複合代入のシフト `<<=` `>>=` (シフト演算子 `<<` `>>` は `core.num.Wrapping<T>` にある。型の誤りは E2092)
         for op in ["<<=", ">>="] {
             if let Some(b) = t.find(op) {
                 hits.push(Hit {

@@ -27,7 +27,10 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     for x in core.iter.range(0u32, 5u32) {
         total = total + core.num.Wrapping.new(x)
     }
-    let v = shape.area(shape.Shape.Rect(3i32, 4i32))
+    let v = shape.area(shape.Shape.Rect {
+        i32_1: 3i32
+        i32_2: 4i32
+    })
     let mut vec = std.vec.Vec.new()
     match vec.push(demo.fib(10u32)) {
         Ok(_) => ()

@@ -71,7 +71,7 @@ impl Translation {
                 if l[from..].matches(" uses [").count() > l[from..].matches("fn(").count() {
                     continue;
                 }
-                let at = [" impls ", " stack ", " depth "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
+                let at = [" impls ", " stack ", " depth ", " heap "].iter().filter_map(|k| l[from..].find(k)).chain(l[from..].strip_suffix(" pub").map(|s| s.len())).min().map_or(l.len(), |i| from + i);
                 l.insert_str(at, &format!(" uses [{}] panics {}", u.join(", "), p));
                 break;
             }
@@ -799,11 +799,20 @@ impl Cx {
             match &v.fields {
                 syn::Fields::Unit => out.push_str(&format!("    {}\n", v.ident)),
                 syn::Fields::Unnamed(u) => {
+                    if u.unnamed.len() >= 2 {
+                        self.diag("E0070", v, "ペイロードが 2 つ以上の列挙の要素 `A(u32, u32)` は書けない", Some("名前つきの欄 `A { w: u32, h: u32 }` にする (C4)"));
+                    }
                     let ts: Vec<String> = u.unnamed.iter().map(|f| self.ty(&f.ty)).collect();
                     out.push_str(&format!("    {}({})\n", v.ident, ts.join(", ")));
                 }
-                syn::Fields::Named(_) => {
-                    self.diag("E0070", v, "欄つきの列挙の要素 `A { x: u32 }` は書けない", Some("型を並べた要素か、構造体を中に持つ"));
+                syn::Fields::Named(n) => {
+                    // 名前つきの欄の要素 (C4): 構造体と同じ 1 行 1 欄。`}` は要素の行の字下げ。
+                    out.push_str(&format!("    {} {{\n", v.ident));
+                    for f in &n.named {
+                        let t = self.ty(&f.ty);
+                        out.push_str(&format!("        {}: {}\n", f.ident.as_ref().unwrap(), t));
+                    }
+                    out.push_str("    }\n");
                 }
             }
         }
@@ -921,14 +930,14 @@ impl Cx {
     fn fn_item_parts(&mut self, sig: &syn::Signature, attrs: &[syn::Attribute], block: &syn::Block, vis: &syn::Visibility, owner: Option<&str>, tr: Option<&str>, outer: &syn::Generics) -> String {
         let doc = self.doc(attrs, 0, false);
         let (head, b) = self.sig(sig, attrs, owner, outer);
-        // 本体のある fn の上限は横の表へ。`stack`・`depth` は header に書く。
+        // 本体のある fn の上限は横の表へ。`stack`・`depth`・`heap` は header に書く。
         let fqn = self.header_fqn(sig, attrs, owner);
         if b.panics.is_some() || b.uses.is_some() {
             self.bounds.push(Bound { fqn: fqn.clone(), ..b.clone() });
         }
         let mut h = head;
         for a in attrs {
-            for (k, kw) in [("stack", "stack"), ("depth", "depth")] {
+            for (k, kw) in [("stack", "stack"), ("depth", "depth"), ("heap", "heap")] {
                 if a.path().is_ident(k) {
                     match a.parse_args::<syn::LitInt>() {
                         Ok(n) => h.push_str(&format!(" {} {}", kw, n.base10_digits())),
@@ -1059,7 +1068,7 @@ impl Cx {
                     }
                 }
                 b.uses = Some(u);
-            } else if !["doc", "stack", "depth", "test", "must_use", "inline", "link_name", "fqn", "pre", "post"].iter().any(|k| a.path().is_ident(k)) {
+            } else if !["doc", "stack", "depth", "heap", "test", "must_use", "inline", "link_name", "fqn", "pre", "post"].iter().any(|k| a.path().is_ident(k)) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
             }
@@ -1628,7 +1637,7 @@ impl Cx {
             BinOp::BitXorAssign(_) => ("^", true),
             BinOp::BitAndAssign(_) => ("&", true),
             BinOp::BitOrAssign(_) => ("|", true),
-            // `<<` `>>` は `core.num.Wrapping<T>` だけの演算子 (型の誤りは検査が E2089 で出す)。複合代入のシフトは持たない。
+            // `<<` `>>` は `core.num.Wrapping<T>` だけの演算子 (型の誤りは検査が E2092 で出す)。複合代入のシフトは持たない。
             BinOp::Shl(_) => ("<<", false),
             BinOp::Shr(_) => (">>", false),
             _ => {

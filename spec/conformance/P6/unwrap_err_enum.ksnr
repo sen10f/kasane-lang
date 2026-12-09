@@ -1,11 +1,17 @@
 #[derive(Debug)]
 pub enum Bad {
     Code(u32),
-    Pair(u32, bool),
+    Pair {
+        code: u32,
+        ok: bool,
+    },
 }
 
 fn get() -> Result<u32, Bad> {
-    Err(Bad::Pair(7u32, true))
+    Err(Bad::Pair {
+        code: 7u32,
+        ok: true,
+    })
 }
 
 fn main() -> Result<(), std::io::Error> {

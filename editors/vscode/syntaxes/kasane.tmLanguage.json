@@ -108,7 +108,7 @@
       "patterns": [
         {
           "name": "keyword.control.kasane",
-          "match": "\\b(?:fn|type|enum|trait|impl|test|const|static|extern|import|end|uses|panics|never|may|stack|depth|impls|pub|let|mut|if|else|match|loop|while|for|in|break|continue|return)\\b"
+          "match": "\\b(?:fn|type|enum|trait|impl|test|const|static|extern|import|end|uses|panics|never|may|stack|depth|heap|impls|pub|let|mut|if|else|match|loop|while|for|in|break|continue|return)\\b"
         },
         {
           "name": "keyword.operator.kasane",

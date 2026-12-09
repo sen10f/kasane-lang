@@ -10,15 +10,26 @@ fn capture_drag() {
         let utree = ui::tree::Tree::new();
         let mut ctx = ui::event::Ctx::new();
         let mut events = std::vec::Vec::new();
-        match events.push(ui::event::Event::PointerDown(50.0f32, 50.0f32, 1u8)) {
+        match events.push(ui::event::Event::PointerDown {
+            f32_1: 50.0f32,
+            f32_2: 50.0f32,
+            u8_1: 1u8,
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
-        match events.push(ui::event::Event::PointerMove(50.0f32, 50.0f32)) {
+        match events.push(ui::event::Event::PointerMove {
+            f32_1: 50.0f32,
+            f32_2: 50.0f32,
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
-        match events.push(ui::event::Event::PointerUp(50.0f32, 50.0f32, 1u8)) {
+        match events.push(ui::event::Event::PointerUp {
+            f32_1: 50.0f32,
+            f32_2: 50.0f32,
+            u8_1: 1u8,
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
@@ -34,7 +45,10 @@ fn capture_routes_pointer_move() {
         let utree = ui::tree::Tree::new();
         let mut ctx = ui::event::Ctx::new();
         ctx.set_capture(root);
-        let ev = ui::event::Event::PointerMove(200.0f32, 200.0f32);
+        let ev = ui::event::Event::PointerMove {
+            f32_1: 200.0f32,
+            f32_2: 200.0f32,
+        };
         let routed = ui::event::route(&ctx, &tree, &utree, root, &ev, 200.0f32, 200.0f32);
         core::check::eq(routed, Some(root))
 }
@@ -155,15 +169,26 @@ fn replay_determinism() {
         tree.layout_at(root, 0.0f32, 0.0f32, 100.0f32, 100.0f32);
         let utree = ui::tree::Tree::new();
         let mut events = std::vec::Vec::new();
-        match events.push(ui::event::Event::PointerDown(50.0f32, 50.0f32, 1u8)) {
+        match events.push(ui::event::Event::PointerDown {
+            f32_1: 50.0f32,
+            f32_2: 50.0f32,
+            u8_1: 1u8,
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
-        match events.push(ui::event::Event::KeyDown(9u32, ui::event::Modifiers::default())) {
+        match events.push(ui::event::Event::KeyDown {
+            u32_1: 9u32,
+            modifiers: ui::event::Modifiers::default(),
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
-        match events.push(ui::event::Event::PointerUp(50.0f32, 50.0f32, 1u8)) {
+        match events.push(ui::event::Event::PointerUp {
+            f32_1: 50.0f32,
+            f32_2: 50.0f32,
+            u8_1: 1u8,
+        }) {
             Ok(_) => (),
             Err(_) => (),
         }
@@ -217,7 +242,10 @@ fn route_key_down_with_modifiers() {
             ctrl: false,
             alt: false,
         };
-        let ev = ui::event::Event::KeyDown(65u32, modifiers);
+        let ev = ui::event::Event::KeyDown {
+            u32_1: 65u32,
+            modifiers: modifiers,
+        };
         let routed = ui::event::route(&ctx, &tree, &utree, root, &ev, 0.0f32, 0.0f32);
         core::check::eq(routed, Some(root))
 }

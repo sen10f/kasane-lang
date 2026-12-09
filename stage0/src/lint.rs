@@ -26,7 +26,7 @@ macro_rules! re {
 }
 
 const GROUP_IMPL_ONLY: usize = 4;
-const DERIVE_ORDER: &[&str] = &["Debug", "Clone", "Copy", "TryClone", "Drop", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "From", "ToJson", "FromJson"];
+const DERIVE_ORDER: &[&str] = &["Debug", "Clone", "Copy", "TryClone", "Drop", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "From", "Variants", "ToJson", "FromJson"];
 const PRIMS: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool",
     "char", "str",
@@ -899,9 +899,24 @@ impl Lint {
     fn indent_one(&mut self, it: &Item) {
         {
             if is_field_kind(&it.kw) {
+                // 名前付きの列挙子 (C4): `Name {` の行 (4) と `}` の行 (4) の間の欄の行は 8。
+                let mut in_block = false;
                 for (k, l) in it.body.iter().enumerate() {
-                    if !l.is_empty() && !(l.starts_with("    ") && !l.starts_with("     ")) {
-                        self.err("indent", it.body_start + k + 1, "declaration line must be indented by exactly 4".into());
+                    if l.is_empty() {
+                        continue;
+                    }
+                    let want = if in_block && l.trim() != "}" { 8 } else { 4 };
+                    let ind = l.len() - l.trim_start_matches(' ').len();
+                    if ind != want {
+                        let msg = if want == 8 { "a field line of a variant with named fields must be indented by exactly 8" } else { "declaration line must be indented by exactly 4" };
+                        self.err("indent", it.body_start + k + 1, msg.into());
+                    }
+                    if it.kw == "enum" {
+                        if in_block && l.trim() == "}" {
+                            in_block = false;
+                        } else if !in_block && l.trim_end().ends_with(" {") {
+                            in_block = true;
+                        }
                     }
                 }
                 return;

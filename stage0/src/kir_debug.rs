@@ -1197,15 +1197,20 @@ impl<'a> Gen<'a> {
                         b.at(y);
                     }
                     b.s(&v.name);
+                    // 名前付きの列挙子 (C4) は構造体と同じ `Rect { w: 1, h: 2 }`、位置のものは `Circle(1)`。
+                    let named = d.variant_fields.iter().find(|x| x.0 == v.name).map(|x| &x.1);
                     if !v.fields.is_empty() {
-                        b.s("(");
+                        b.s(if named.is_some() { " { " } else { "(" });
                         for (j, (fv, f)) in tys.iter().zip(&v.fields).enumerate() {
                             if j > 0 {
                                 b.s(", ");
                             }
+                            if let Some(ns) = named {
+                                b.s(&format!("{}: ", ns[j]));
+                            }
                             field(self, &mut b, fv, f.ty, f.off)?;
                         }
-                        b.s(")");
+                        b.s(if named.is_some() { " }" } else { ")" });
                     }
                     b.goto(done, vec![]);
                     if let Some(n) = no {

@@ -467,9 +467,16 @@ impl HashMap {
         for r in core::iter::range(base, total) {
             let live = match self.cells.get(r) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_, _, _) => true,
+                    HashCell::Entry {
+                        hash: _,
+                        key: _,
+                        value: _,
+                    } => true,
                     HashCell::Empty => false,
-                    HashCell::Index(_, _) => false,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => false,
                 },
                 None => false,
             };
@@ -538,7 +545,11 @@ impl HashMap {
             let p = (w480 + core::num::Wrapping::new(e) - core::num::Wrapping::new(1usize)).get();
             if let Some(found) = self.cells.get(p) {
                 match found {
-                    HashCell::Entry(eh, ek, _ev) => {
+                    HashCell::Entry {
+                        hash: eh,
+                        key: ek,
+                        value: _ev,
+                    } => {
                         let same = ek.eq(key);
                         if *eh == h && same {
                             return Some(p)
@@ -546,7 +557,10 @@ impl HashMap {
                     },
                     HashCell::Empty => {
                     },
-                    HashCell::Index(_q, _qh) => {
+                    HashCell::Index {
+                        lo: _q,
+                        hi: _qh,
+                    } => {
                     },
                 }
             }
@@ -581,7 +595,11 @@ impl HashMap {
             let p = (w520 + core::num::Wrapping::new(e) - core::num::Wrapping::new(1usize)).get();
             if let Some(found) = self.cells.get(p) {
                 match found {
-                    HashCell::Entry(eh, ek, _ev) => {
+                    HashCell::Entry {
+                        hash: eh,
+                        key: ek,
+                        value: _ev,
+                    } => {
                         let same = key.eq(ek.as_str());
                         if *eh == h && same {
                             return Some(p)
@@ -589,7 +607,10 @@ impl HashMap {
                     },
                     HashCell::Empty => {
                     },
-                    HashCell::Index(_q, _qh) => {
+                    HashCell::Index {
+                        lo: _q,
+                        hi: _qh,
+                    } => {
                     },
                 }
             }
@@ -604,12 +625,19 @@ impl HashMap {
         match self.find(key) {
             Some(p) => match self.cells.get(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_h, _k, v) => {
+                    HashCell::Entry {
+                        hash: _h,
+                        key: _k,
+                        value: v,
+                    } => {
                         let vr = v;
                         Some(vr)
                     },
                     HashCell::Empty => None,
-                    HashCell::Index(_, _) => None,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => None,
                 },
                 None => None,
             },
@@ -623,12 +651,19 @@ impl HashMap {
         match self.find(key) {
             Some(p) => match self.cells.get_mut(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_h, _k, v) => {
+                    HashCell::Entry {
+                        hash: _h,
+                        key: _k,
+                        value: v,
+                    } => {
                         let vr: &mut V = v;
                         Some(vr)
                     },
                     HashCell::Empty => None,
-                    HashCell::Index(_, _) => None,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => None,
                 },
                 None => None,
             },
@@ -642,12 +677,19 @@ impl HashMap {
         match self.find_str(key) {
             Some(p) => match self.cells.get_mut(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_h, _k, v) => {
+                    HashCell::Entry {
+                        hash: _h,
+                        key: _k,
+                        value: v,
+                    } => {
                         let vr: &mut V = v;
                         Some(vr)
                     },
                     HashCell::Empty => None,
-                    HashCell::Index(_, _) => None,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => None,
                 },
                 None => None,
             },
@@ -661,12 +703,19 @@ impl HashMap {
         match self.find_str(key) {
             Some(p) => match self.cells.get(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_h, _k, v) => {
+                    HashCell::Entry {
+                        hash: _h,
+                        key: _k,
+                        value: v,
+                    } => {
                         let vr = v;
                         Some(vr)
                     },
                     HashCell::Empty => None,
-                    HashCell::Index(_, _) => None,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => None,
                 },
                 None => None,
             },
@@ -679,9 +728,16 @@ impl HashMap {
     fn hash_at<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, pos: usize) -> usize {
         match self.cells.get(pos) {
             Some(cell) => match cell {
-                HashCell::Entry(h, _, _) => *h,
+                HashCell::Entry {
+                    hash: h,
+                    key: _,
+                    value: _,
+                } => *h,
                 HashCell::Empty => 0usize,
-                HashCell::Index(_, _) => 0usize,
+                HashCell::Index {
+                    lo: _,
+                    hi: _,
+                } => 0usize,
             },
             None => 0usize,
         }
@@ -694,12 +750,23 @@ impl HashMap {
         match self.find_hashed(h, &key) {
             Some(p) => match self.cells.get_mut(p) {
                 Some(cell) => {
-                    let fresh = HashCell::Entry(h, key, value);
+                    let fresh = HashCell::Entry {
+                        hash: h,
+                        key: key,
+                        value: value,
+                    };
                     let old = core::mem::replace(cell, fresh);
                     match old {
-                        HashCell::Entry(_, _, ov) => Ok(Some(ov)),
+                        HashCell::Entry {
+                            hash: _,
+                            key: _,
+                            value: ov,
+                        } => Ok(Some(ov)),
                         HashCell::Empty => Ok(None),
-                        HashCell::Index(_, _) => Ok(None),
+                        HashCell::Index {
+                            lo: _,
+                            hi: _,
+                        } => Ok(None),
                     }
                 },
                 None => Err(alloc::alloc::AllocError {
@@ -738,7 +805,11 @@ impl HashMap {
                         self.reindex()
                     }
                 }
-                let fresh = HashCell::Entry(h, key, value);
+                let fresh = HashCell::Entry {
+                    hash: h,
+                    key: key,
+                    value: value,
+                };
                 match self.cells.push_within_cap(fresh) {
                     Ok(_done) => {
                     },
@@ -786,8 +857,11 @@ impl HashMap {
     #[uses()]
     #[panics(never)]
     fn lane_get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, i: usize) -> usize {
-        if let Some(cell) = self.cells.get((core::num::Wrapping::new(i) >> 2u32).get()) {
-            if let HashCell::Index(a, b) = cell {
+        if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
+            if let HashCell::Index {
+                lo: a,
+                hi: b,
+            } = cell {
                 let word = if i & 3usize < 2usize {
                     *a
                 } else {
@@ -812,7 +886,10 @@ impl HashMap {
     fn lane_set<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &mut HashMap<K, V, A>, i: usize, v: usize) {
         if let Some(cell) = self.cells.get_mut((core::num::Wrapping::new(i) >> 2u32).get()) {
             match cell {
-                HashCell::Index(a, b) => {
+                HashCell::Index {
+                    lo: a,
+                    hi: b,
+                } => {
                     let odd = i & 1usize == 1usize;
                     let keep = if odd {
                         4_294_967_295u64
@@ -837,7 +914,11 @@ impl HashMap {
                 },
                 HashCell::Empty => {
                 },
-                HashCell::Entry(_, _, _) => {
+                HashCell::Entry {
+                    hash: _,
+                    key: _,
+                    value: _,
+                } => {
                 },
             }
         }
@@ -922,15 +1003,25 @@ impl HashMap {
         let total = self.cells.len();
         for i in core::iter::range(0usize, base) {
             if let Some(slot) = self.cells.get_mut(i) {
-                *slot = HashCell::Index(0u64, 0u64)
+                *slot = HashCell::Index {
+                    lo: 0u64,
+                    hi: 0u64,
+                }
             }
         }
         for p in core::iter::range(base, total) {
             let live = match self.cells.get(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_, _, _) => true,
+                    HashCell::Entry {
+                        hash: _,
+                        key: _,
+                        value: _,
+                    } => true,
                     HashCell::Empty => false,
-                    HashCell::Index(_, _) => false,
+                    HashCell::Index {
+                        lo: _,
+                        hi: _,
+                    } => false,
                 },
                 None => false,
             };
@@ -949,13 +1040,19 @@ impl HashMap {
                 Some(cell) => {
                     let old = core::mem::replace(cell, HashCell::Empty);
                     match old {
-                        HashCell::Entry(_, _, v) => {
-                            let w848 = core::num::Wrapping::new(self.dead);
-                            self.dead = (w848 + core::num::Wrapping::new(1usize)).get();
+                        HashCell::Entry {
+                            hash: _,
+                            key: _,
+                            value: v,
+                        } => {
+                            self.dead = self.dead.wrapping_add(1usize);
                             Some(v)
                         },
                         HashCell::Empty => None,
-                        HashCell::Index(_, _) => None,
+                        HashCell::Index {
+                            lo: _,
+                            hi: _,
+                        } => None,
                     }
                 },
                 None => None,
@@ -972,13 +1069,19 @@ impl HashMap {
                 Some(cell) => {
                     let old = core::mem::replace(cell, HashCell::Empty);
                     match old {
-                        HashCell::Entry(_, _, v) => {
-                            let w868 = core::num::Wrapping::new(self.dead);
-                            self.dead = (w868 + core::num::Wrapping::new(1usize)).get();
+                        HashCell::Entry {
+                            hash: _,
+                            key: _,
+                            value: v,
+                        } => {
+                            self.dead = self.dead.wrapping_add(1usize);
                             Some(v)
                         },
                         HashCell::Empty => None,
-                        HashCell::Index(_, _) => None,
+                        HashCell::Index {
+                            lo: _,
+                            hi: _,
+                        } => None,
                     }
                 },
                 None => None,
@@ -1027,14 +1130,21 @@ impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for HashMapI
             let cells = self.cells;
             match cells.get(p) {
                 Some(cell) => match cell {
-                    HashCell::Entry(_h, k, v) => {
+                    HashCell::Entry {
+                        hash: _h,
+                        key: k,
+                        value: v,
+                    } => {
                         let kr = k;
                         let vr = v;
                         return Some((kr, vr))
                     },
                     HashCell::Empty => {
                     },
-                    HashCell::Index(_q, _qh) => {
+                    HashCell::Index {
+                        lo: _q,
+                        hi: _qh,
+                    } => {
                     },
                 },
                 None => return None,

@@ -1,15 +1,16 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:b7e6f05d9c8fd80c3d1792f524def3a919086ac051441c6f7b7fd4e1fa3f9346"
+stdlib = "sha256:d81ead462021b6e42eb3cfeb94447daf7fd69e89eca501a1f659e8cedd5a0275"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/"] }
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=3213e88690e198d39b74b9aa0a030cc16065e462fcdd05411b855c4553e4f8d3"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=32144e993f327c197e390b55da39d20d98c840f3c7426d7f679a6bd6fbb7c38d"
 
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:04a2ebda180e74c76fb46cf1833014681e7f28e7f07e6ee689d6f8656fabe17c"
+hash = "sha256:1cfb4a29350c07a5b7f5e780ad6a852205f1a7a0b40f051c66c9324f373b464e"
+recorded_from = "sha256:04a2ebda180e74c76fb46cf1833014681e7f28e7f07e6ee689d6f8656fabe17c"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -781,7 +782,7 @@ kir = "sha256:cfe7955cccf60a2b5a9e67b80102d1ddefca715b6c74973323f76693f1a23ed9"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:4a34117b2024b61d4ea744bf0d4f9636acd7d3c7b71d0bf1f6fdb6cea2c6d87a"
+hash = "sha256:321e7ef8a69ffeb07483f4cc46cff99c3fecc0d1a5804e81adfdb765e92cf168"
 deps = ["parse"]
 trusted = {}
 full_power = { fns = [], why = [] }

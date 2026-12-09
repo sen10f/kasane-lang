@@ -1,0 +1,48 @@
+pub struct VariantMap<K: core::enums::Variants, V> {
+    values: std::vec::Vec<V>,
+}
+
+impl<K: core::enums::Variants, V: 'static> VariantMap<K, V> {
+    #[uses(alloc)]
+    #[panics(never)]
+    pub fn from_fn(nth: fn_t!(fn(usize) -> Option<K>, uses![], never), init: fn_t!(fn(&K) -> V, uses![], never)) -> Result<VariantMap<K, V>, alloc::alloc::AllocError> {
+        let mut values = std::vec::Vec::new();
+        let mut index = 0usize;
+        loop {
+            match nth(index) {
+                Some(key) => {
+                    values.push(init(&key))?;
+                    index = index.wrapping_add(1usize)
+                },
+                None => break,
+            }
+        }
+        Ok(VariantMap {
+            values: values,
+        })
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.values.as_slice().get(key.ordinal())
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub fn set(&mut self, key: &K, value: V) -> bool {
+        match self.values.as_mut_slice().get_mut(key.ordinal()) {
+            Some(slot) => {
+                *slot = value;
+                true
+            },
+            None => false,
+        }
+    }
+}

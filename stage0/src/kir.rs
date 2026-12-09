@@ -1080,6 +1080,12 @@ pub enum Op {
     HeapAlloc(VId),
     /// ヒープの再確保: 先頭 `min(旧, 新)` バイトを複写して旧い領域を解放する。`p` が `null` なら `malloc` と同じ。結果は `ptr`。`uses [alloc]` のみ。
     HeapRealloc { p: VId, size: VId },
+    /// 入口の `heap M` に数える確保 (`alloc.raw.Buf` の確保の入口だけが使う)。`HeapAlloc` と同じだが、`Module::heap` が 0 でなければ、
+    /// 数えている生きた要求バイトの合計が `heap` を超えるときは確保せず `null` を返す (呼び側が null を調べて `Err(AllocError)` にする)。
+    /// `size` は 0 のとき 1 と数える。`heap` が 0 (上限なし) なら `HeapAlloc` と同じ。
+    HeapAllocL(VId),
+    /// `HeapRealloc` の数える版 (`HeapAllocL` と同じ規則。失敗 (null) のとき旧い領域は生きたまま)。
+    HeapReallocL { p: VId, size: VId },
     /// 解放。`null` (0) は何もしない。結果は unit。
     HeapFree(VId),
     /// 添字の境界検査: `i < len` でなければ panic (文言は木走査の添字と同じ)。結果は unit。`panics may` のときだけ。
@@ -1346,6 +1352,9 @@ pub struct Module {
     pub aggs: Vec<AggDef>,
     /// 入口の主スレッドの呼び出しの深さの上限 (入口の `depth M`)。0 は既定 (`kir_exec::MAX_DEPTH`)。
     pub depth: u64,
+    /// 入口のヒープの合計の上限 (入口の `heap M`。バイト)。`HeapAlloc`・`HeapRealloc` の生きている要求バイトの合計がこれを超える確保は
+    /// 失敗 (null) になり、`alloc.raw.Buf` の下ろしが `Err(AllocError)` にする。0 は上限なし。
+    pub heap: u64,
     /// 生成の補助の表 (鍵の順)。下ろしがプログラムごとに作る補助 (`ksn.thr.exec`・`ksn.thr.site.*`・`ksn.task.*`・枠の `.new`・`.poll` など) の鍵。
     /// 鍵の完全一致と `origin = rt` の組で引く (`is_gen`)。文面では `gen <鍵>` の行 (F3c)。
     pub gen: Vec<String>,
@@ -1629,6 +1638,7 @@ impl Module {
             funcs: self.funcs.iter().filter(|f| seen.contains(&f.key)).cloned().collect(),
             aggs: self.aggs.clone(),
             depth: self.depth,
+            heap: self.heap,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
             scope: self.scope.clone(),
@@ -1978,6 +1988,8 @@ pub(crate) fn fmt_inst(i: &Inst) -> String {
         Op::HeapAlloc(n) => format!("heap.alloc {}", fmt_val(*n)),
         Op::HeapRealloc { p, size } => format!("heap.realloc {}, {}", fmt_val(*p), fmt_val(*size)),
         Op::HeapFree(p) => format!("heap.free {}", fmt_val(*p)),
+        Op::HeapAllocL(n) => format!("heap.alloc.lim {}", fmt_val(*n)),
+        Op::HeapReallocL { p, size } => format!("heap.realloc.lim {}, {}", fmt_val(*p), fmt_val(*size)),
         Op::IndexCheck { i, len } => format!("index.check {}, {}", fmt_val(*i), fmt_val(*len)),
         Op::Panic { msg, arg } => match arg {
             Some(v) => format!("panic {} {}", quote_msg(msg), fmt_val(*v)),
@@ -2119,6 +2131,9 @@ pub fn print_module(m: &Module) -> String {
     let mut s = format!("{}\n", VERSION_LINE);
     if m.depth != 0 {
         s.push_str(&format!("depth {}\n", m.depth));
+    }
+    if m.heap != 0 {
+        s.push_str(&format!("heap {}\n", m.heap));
     }
     for k in &m.gen {
         s.push_str(&format!("gen {}\n", k));
@@ -2554,6 +2569,11 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
         }
         ("heap", ["free"]) if ty == Ty::Unit => Ok(Op::HeapFree(parse_val(rest, line)?)),
         ("heap", ["alloc"]) if ty == Ty::Ptr => Ok(Op::HeapAlloc(parse_val(rest, line)?)),
+        ("heap", ["alloc", "lim"]) if ty == Ty::Ptr => Ok(Op::HeapAllocL(parse_val(rest, line)?)),
+        ("heap", ["realloc", "lim"]) if ty == Ty::Ptr => {
+            let v = operands(2)?;
+            Ok(Op::HeapReallocL { p: v[0], size: v[1] })
+        }
         ("heap", ["realloc"]) if ty == Ty::Ptr => {
             let v = operands(2)?;
             Ok(Op::HeapRealloc { p: v[0], size: v[1] })
@@ -2831,6 +2851,13 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             it.next();
         }
     }
+    let mut heap = 0u64;
+    if let Some(&(n, l)) = it.peek() {
+        if let Some(v) = l.strip_prefix("heap ") {
+            heap = v.trim().parse::<u64>().map_err(|_| perr(n, "heap の値が不正"))?;
+            it.next();
+        }
+    }
     // 生成の補助の表 (`gen <鍵>`。鍵の順で重複なし)。
     let mut gen: Vec<String> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -3059,7 +3086,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, gen, sigs, decls, scope, unlowered, contracts })
+    Ok(Module { funcs, aggs, depth, heap, gen, sigs, decls, scope, unlowered, contracts })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -3142,8 +3169,8 @@ pub(crate) fn operands(op: &Op) -> Vec<VId> {
         Op::PtrAdd { p, off } => vec![*p, *off],
         Op::Utf8Valid { p, len } => vec![*p, *len],
         Op::MemLoad { p, .. } | Op::HeapFree(p) => vec![*p],
-        Op::HeapAlloc(n) => vec![*n],
-        Op::HeapRealloc { p, size } => vec![*p, *size],
+        Op::HeapAlloc(n) | Op::HeapAllocL(n) => vec![*n],
+        Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => vec![*p, *size],
         Op::MemStore { p, v, .. } => vec![*p, *v],
         Op::IndexCheck { i, len } => vec![*i, *len],
         Op::Panic { arg, .. } => arg.iter().copied().collect(),
@@ -3270,6 +3297,8 @@ mod tests {
         let rows: Vec<(Op, &str, Option<&str>)> = vec![
             (Op::HeapAlloc(0), "alloc", None),
             (Op::HeapRealloc { p: 0, size: 0 }, "alloc", None),
+            (Op::HeapAllocL(0), "alloc", None),
+            (Op::HeapReallocL { p: 0, size: 0 }, "alloc", None),
             (Op::Write { fd: 0, data: 0, nl: false }, "io.handle", Some("io.console.out")),
             (Op::NetListen { addr: 0 }, "io.net.listen", None),
             (Op::NetConnect { addr: 0 }, "io.net.connect", None),

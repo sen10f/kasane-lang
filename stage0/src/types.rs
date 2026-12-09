@@ -291,7 +291,7 @@ const FLOATS: &[&str] = &["f32", "f64"];
 
 /// 型の構文木 (V) を `Ty` にする。`params` に含まれる名前は型パラメータ。
 /// 型の中にある内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock`) の名前。欄・変種・型引数・参照の先も見る。
-/// 素の整数から取り除いた `wrapping_*` / `saturating_*` (決定 29) の E2090 の文面。それ以外の名前は `None`。
+/// 素の整数から取り除いた `wrapping_*` / `saturating_*` (決定 29) の E2093 の文面。それ以外の名前は `None`。
 /// 文面の「integers have no `name`」は `ksn fix` (fixes.rs の `wrapping_fix`) が読む。
 pub fn removed_int_method(name: &str) -> Option<String> {
     let (kind, op) = if let Some(o) = name.strip_prefix("wrapping_") {
@@ -326,7 +326,7 @@ pub struct WrapChk {
 
 /// `ta` `op` `tb` が Wrapping / Saturating に関わるときの検査。関わらなければ `None` (通常の規則)。型は参照を外した形で渡す。
 /// 許すのは同じ型どうしの `Wrapping` の `+ - * & | ^` と `<< >>` (量は `u32`)、`Saturating` の `+ - *`、同じ型どうしの比較。
-/// 素の整数との混ぜ書き (`w + 1u64`) は E2088、持たない演算子と素の整数のシフトは E2089。
+/// 素の整数との混ぜ書き (`w + 1u64`) は E2091、持たない演算子と素の整数のシフトは E2092。
 pub fn wrap_chk(op: &str, ta: &Ty, tb: &Ty) -> Option<WrapChk> {
     fn kind(t: &Ty) -> Option<&'static str> {
         match t {
@@ -350,10 +350,10 @@ pub fn wrap_chk(op: &str, ta: &Ty, tb: &Ty) -> Option<WrapChk> {
                 let bad = matches!(tb, Ty::Prim(p) if p != "u32") || matches!(tb, Ty::Named(..));
                 done(bad.then(|| ("E2024", format!("the shift amount of `{}` on `{}` must be `u32`, found `{}`", op, ta.show(), tb.show()))))
             }
-            Some(_) => done(Some(("E2089", format!("operator `{}` is not defined for `{}`: `Saturating<T>` has only `+ - *`", op, ta.show())))),
+            Some(_) => done(Some(("E2092", format!("operator `{}` is not defined for `{}`: `Saturating<T>` has only `+ - *`", op, ta.show())))),
             None => done(known(ta).then(|| {
                 (
-                    "E2089",
+                    "E2092",
                     format!("operator `{}` is only for `core.num.Wrapping<T>`, not `{}`: use `checked_shl` / `checked_shr` (Option), or `(core.num.Wrapping.new(x) {} n).get()` when the shift should wrap", op, ta.show(), op),
                 )
             })),
@@ -365,7 +365,7 @@ pub fn wrap_chk(op: &str, ta: &Ty, tb: &Ty) -> Option<WrapChk> {
         let wk = wk.unwrap_or("Wrapping");
         return done(known(p).then(|| {
             (
-                "E2088",
+                "E2091",
                 format!("operator `{}` mixes `{}` and the plain `{}`: write the plain side as `core.num.{}.new(..)` (a literal `1u64` becomes `core.num.{}.new(1u64)`)", op, w.show(), p.show(), wk, wk),
             )
         }));
@@ -383,7 +383,7 @@ pub fn wrap_chk(op: &str, ta: &Ty, tb: &Ty) -> Option<WrapChk> {
         } else {
             "`Saturating<T>` has only `+ - *`; take the value with `.get()` for the others"
         };
-        ("E2089", format!("operator `{}` is not defined for `{}`: {}", op, ta.show(), why))
+        ("E2092", format!("operator `{}` is not defined for `{}`: {}", op, ta.show(), why))
     });
     Some(WrapChk { diag, skip_unify: false, skip_arith: true })
 }
@@ -3315,7 +3315,7 @@ impl<'a> TypeCk<'a> {
                 if let (true, Some(m)) = (int_recv, removed_int_method(name)) {
                     // 受け手が参照 (`c: &u8` の `c.wrapping_sub(..)`) のときは、直しが `*c` で包む印を付ける。
                     let m = if matches!(self.deep(recv), Ty::Ref(..)) { format!("{m} [the receiver is a reference: dereference it, `*recv`]") } else { m };
-                    self.diag("E2090", m, line);
+                    self.diag("E2093", m, line);
                 } else {
                     self.diag("E1108", format!("type `{}` has no method `{}`{}", shown, name, hint), line);
                 }

@@ -5,7 +5,10 @@ end t.D
 
 enum t.E
     A(t.D)
-    B(u64, *mut u64)
+    B {
+        u64_1: u64
+        u64_2: *mut u64
+    }
 end t.E
 
 type t.V
@@ -29,7 +32,10 @@ impl core.ops.Drop for t.E
 fn t.E.drop(self: &mut t.E) -> () uses [] panics never impls core.ops.Drop
     match self {
         t.E.A(d) => t.note(d.log, 8u64)
-        t.E.B(_, log) => t.note(*log, 8u64)
+        t.E.B {
+            u64_1: _
+            u64_2: log
+        } => t.note(*log, 8u64)
     }
 end t.E.drop
 
@@ -139,7 +145,10 @@ fn t.s_enum(lg: *mut u64, c: bool) -> () uses [] panics never
     let e = if c {
         t.E.A(t.mk(lg, 1u64))
     } else {
-        t.E.B(2u64, lg)
+        t.E.B {
+            u64_1: 2u64
+            u64_2: lg
+        }
     }
     core.mem.drop(&e)
 end t.s_enum

@@ -5,24 +5,59 @@ end parse.Failure
 
 enum parse.Outcome pub
     Done(std.string.String)
-    Syntax(usize, usize, u32, u32)
+    Syntax {
+        usize_1: usize
+        usize_2: usize
+        u32_1: u32
+        u32_2: u32
+    }
 end parse.Outcome
 
 fn parse.analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<parse.Outcome, parse.Failure> uses [alloc] panics never
     let mut toks = std.vec.Vec.new()
     match parse.lex.lex(src, &mut toks) {
         Ok(_) => core.mem.drop(0u8)
-        Err(parse.err.Error.Syntax(a, b, c, d)) => return Ok(parse.Outcome.Syntax(a, b, c, d))
+        Err(parse.err.Error.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        }) => return Ok(parse.Outcome.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
     let mut p = match parse.cur.new(toks) {
         Ok(q) => q
-        Err(parse.err.Error.Syntax(a, b, c, d)) => return Ok(parse.Outcome.Syntax(a, b, c, d))
+        Err(parse.err.Error.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        }) => return Ok(parse.Outcome.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
     match parse.def.file(&mut p, src, sig) {
         Ok(_) => core.mem.drop(0u8)
-        Err(parse.err.Error.Syntax(a, b, c, d)) => return Ok(parse.Outcome.Syntax(a, b, c, d))
+        Err(parse.err.Error.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        }) => return Ok(parse.Outcome.Syntax {
+            usize_1: a
+            usize_2: b
+            u32_1: c
+            u32_2: d
+        })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
     let out = parse.summary(&p, src, path, kinds)?
@@ -115,7 +150,12 @@ fn parse.process(path: &str, kinds: bool) -> Result<(), parse.Failure> uses [all
     let src = buf.as_slice()
     match parse.analyze(src, path, path.ends_with(".sig"), kinds)? {
         parse.Outcome.Done(text) => std.io.print_line(text.as_str())?
-        parse.Outcome.Syntax(line, pos, code, want) => {
+        parse.Outcome.Syntax {
+            usize_1: line
+            usize_2: pos
+            u32_1: code
+            u32_2: want
+        } => {
             let text = parse.error_text(src, path, line, pos, code, want)?
             std.io.print_line(text.as_str())?
         }
@@ -208,7 +248,12 @@ test parse.analyze.test_defs
     let src = "import a.b\n\nfn a.f(x: i32) -> i32 uses [] panics never\n    x\nend a.f\n"
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(text)) => core.check.eq(text.as_str().starts_with("== t\nimport a.b 1\nfn a.f 3\nnodes "), true)
-        Ok(parse.Outcome.Syntax(_, _, _, _)) => core.check.eq(1u8, 2u8)
+        Ok(parse.Outcome.Syntax {
+            usize_1: _
+            usize_2: _
+            u32_1: _
+            u32_2: _
+        }) => core.check.eq(1u8, 2u8)
         Err(_) => core.check.eq(1u8, 2u8)
     }
 end parse.analyze.test_defs
@@ -217,7 +262,12 @@ test parse.analyze.test_end_mismatch
     let src = "fn a.f() -> i32 uses [] panics never\n    1i32\nend a.g\n"
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(_)) => core.check.eq(1u8, 2u8)
-        Ok(parse.Outcome.Syntax(line, _b, code, _w)) => {
+        Ok(parse.Outcome.Syntax {
+            usize_1: line
+            usize_2: _b
+            u32_1: code
+            u32_2: _w
+        }) => {
             core.check.eq(line, 3usize)
             core.check.eq(code, parse.err.E_END_NAME)
         }
@@ -229,7 +279,12 @@ test parse.analyze.test_missing_paren
     let src = "fn a.f() -> i32 uses [] panics never\n    a.g(1i32, 2i32\n    1i32\nend a.f\n"
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(_)) => core.check.eq(1u8, 2u8)
-        Ok(parse.Outcome.Syntax(line, _b, code, want)) => {
+        Ok(parse.Outcome.Syntax {
+            usize_1: line
+            usize_2: _b
+            u32_1: code
+            u32_2: want
+        }) => {
             core.check.eq(line, 2usize)
             core.check.eq(code, parse.err.E_EXPECT)
             core.check.eq(want, 41u32)

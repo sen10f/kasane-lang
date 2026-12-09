@@ -5,12 +5,18 @@ end alloc.arena.Arena.contains
 fn alloc.arena.Arena.get[T, A: alloc.alloc.Allocator](self: &alloc.arena.Arena<T, A>, h: alloc.arena.Handle<T>) -> Option<&T> uses [] panics never pub
     match self.slots.get(h.index) {
         Some(slot) => match slot {
-            alloc.arena.Slot.Taken(g, value) => if *g == h.generation {
+            alloc.arena.Slot.Taken {
+                generation: g
+                value: value
+            } => if *g == h.generation {
                 Some(value)
             } else {
                 None
             }
-            alloc.arena.Slot.Free(_, _) => None
+            alloc.arena.Slot.Free {
+                generation: _
+                next: _
+            } => None
         }
         None => None
     }
@@ -19,13 +25,19 @@ end alloc.arena.Arena.get
 fn alloc.arena.Arena.get_mut[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.Arena<T, A>, h: alloc.arena.Handle<T>) -> Option<&mut T> uses [] panics never pub
     match self.slots.get_mut(h.index) {
         Some(slot) => match slot {
-            alloc.arena.Slot.Taken(g, value) => if *g == h.generation {
+            alloc.arena.Slot.Taken {
+                generation: g
+                value: value
+            } => if *g == h.generation {
                 let vr: &mut T = value
                 Some(vr)
             } else {
                 None
             }
-            alloc.arena.Slot.Free(_, _) => None
+            alloc.arena.Slot.Free {
+                generation: _
+                next: _
+            } => None
         }
         None => None
     }
@@ -38,11 +50,17 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
         let mut free_head = core.num.usize.MAX
         match self.slots.get(index) {
             Some(slot) => match slot {
-                alloc.arena.Slot.Free(g, next) => {
+                alloc.arena.Slot.Free {
+                    generation: g
+                    next: next
+                } => {
                     generation = *g
                     free_head = *next
                 }
-                alloc.arena.Slot.Taken(_g, _value) => return Err(alloc.alloc.AllocError {
+                alloc.arena.Slot.Taken {
+                    generation: _g
+                    value: _value
+                } => return Err(alloc.alloc.AllocError {
                     code: 1u32
                 })
             }
@@ -54,7 +72,10 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
         self.live = (core.num.Wrapping.new(self.live) + core.num.Wrapping.new(1usize)).get()
         match self.slots.get_mut(index) {
             Some(slot) => {
-                let fresh = alloc.arena.Slot.Taken(generation, value)
+                let fresh = alloc.arena.Slot.Taken {
+                    generation: generation
+                    value: value
+                }
                 *slot = fresh
                 Ok(alloc.arena.Handle {
                     index: index
@@ -75,7 +96,10 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
                 Err(error) => return Err(error)
             }
         }
-        match self.slots.push_within_cap(alloc.arena.Slot.Taken(0u32, value)) {
+        match self.slots.push_within_cap(alloc.arena.Slot.Taken {
+            generation: 0u32
+            value: value
+        }) {
             Ok(_done) => {
                 let w79 = core.num.Wrapping.new(self.slots.len())
                 let index = (w79 - core.num.Wrapping.new(1usize)).get()
@@ -114,10 +138,16 @@ fn alloc.arena.Arena.remove[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
     let mut generation = 0u32
     match self.slots.get(h.index) {
         Some(slot) => match slot {
-            alloc.arena.Slot.Taken(g, _v2) => {
+            alloc.arena.Slot.Taken {
+                generation: g
+                value: _v2
+            } => {
                 generation = *g
             }
-            alloc.arena.Slot.Free(_, _) => return None
+            alloc.arena.Slot.Free {
+                generation: _
+                next: _
+            } => return None
         }
         None => return None
     }
@@ -129,10 +159,19 @@ fn alloc.arena.Arena.remove[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
     self.live = (core.num.Wrapping.new(self.live) - core.num.Wrapping.new(1usize)).get()
     match self.slots.get_mut(h.index) {
         Some(slot) => {
-            let past = core.mem.replace(slot, alloc.arena.Slot.Free(bumped, free_head))
+            let past = core.mem.replace(slot, alloc.arena.Slot.Free {
+                generation: bumped
+                next: free_head
+            })
             match past {
-                alloc.arena.Slot.Taken(_, value) => Some(value)
-                alloc.arena.Slot.Free(_, _) => None
+                alloc.arena.Slot.Taken {
+                    generation: _
+                    value: value
+                } => Some(value)
+                alloc.arena.Slot.Free {
+                    generation: _
+                    next: _
+                } => None
             }
         }
         None => None

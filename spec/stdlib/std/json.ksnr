@@ -34,11 +34,17 @@ pub enum Kind {
 }
 
 pub enum Node {
-    Array(usize, usize),
+    Array {
+        first: usize,
+        count: usize,
+    },
     Bool(bool),
     Null,
     Number(std::string::String),
-    Object(usize, usize),
+    Object {
+        first: usize,
+        pairs: usize,
+    },
     Str(std::string::String),
 }
 
@@ -267,11 +273,17 @@ impl Value {
 #[panics(never)]
 fn arr_at(doc: &Doc, at: usize) -> Option<(usize, usize)> {
     match doc.nodes.as_slice().get(at) {
-        Some(Node::Array(first, count)) => Some((*first, *count)),
+        Some(Node::Array {
+            first: first,
+            count: count,
+        }) => Some((*first, *count)),
         Some(Node::Bool(_)) => None,
         Some(Node::Null) => None,
         Some(Node::Number(_)) => None,
-        Some(Node::Object(_, _)) => None,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => None,
         Some(Node::Str(_)) => None,
         None => None,
     }
@@ -282,10 +294,16 @@ fn arr_at(doc: &Doc, at: usize) -> Option<(usize, usize)> {
 fn bool_at(doc: &Doc, at: usize) -> Option<bool> {
     match doc.nodes.as_slice().get(at) {
         Some(Node::Bool(b)) => Some(*b),
-        Some(Node::Array(_, _)) => None,
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => None,
         Some(Node::Null) => None,
         Some(Node::Number(_)) => None,
-        Some(Node::Object(_, _)) => None,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => None,
         Some(Node::Str(_)) => None,
         None => None,
     }
@@ -593,10 +611,16 @@ fn hex_value(c: u8) -> Option<u32> {
 pub fn is_null(doc: &Doc, v: Value) -> bool {
     match doc.nodes.as_slice().get(v.at) {
         Some(Node::Null) => true,
-        Some(Node::Array(_, _)) => false,
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => false,
         Some(Node::Bool(_)) => false,
         Some(Node::Number(_)) => false,
-        Some(Node::Object(_, _)) => false,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => false,
         Some(Node::Str(_)) => false,
         None => true,
     }
@@ -606,10 +630,16 @@ pub fn is_null(doc: &Doc, v: Value) -> bool {
 #[panics(never)]
 pub fn kind_at(doc: &Doc, v: Value) -> Kind {
     match doc.nodes.as_slice().get(v.at) {
-        Some(Node::Array(_, _)) => Kind::Array,
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => Kind::Array,
         Some(Node::Bool(_)) => Kind::Bool,
         Some(Node::Number(_)) => Kind::Number,
-        Some(Node::Object(_, _)) => Kind::Object,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => Kind::Object,
         Some(Node::Str(_)) => Kind::Str,
         Some(Node::Null) => Kind::Null,
         None => Kind::Null,
@@ -658,10 +688,16 @@ fn new_text() -> std::string::String {
 fn num_at(doc: &Doc, at: usize) -> Option<&str> {
     match doc.nodes.as_slice().get(at) {
         Some(Node::Number(s)) => Some(s.as_str()),
-        Some(Node::Array(_, _)) => None,
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => None,
         Some(Node::Bool(_)) => None,
         Some(Node::Null) => None,
-        Some(Node::Object(_, _)) => None,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => None,
         Some(Node::Str(_)) => None,
         None => None,
     }
@@ -680,8 +716,14 @@ fn number_text(doc: &Doc, v: Value) -> Result<&str, Error> {
 #[panics(never)]
 fn obj_at(doc: &Doc, at: usize) -> Option<(usize, usize)> {
     match doc.nodes.as_slice().get(at) {
-        Some(Node::Object(first, pairs)) => Some((*first, *pairs)),
-        Some(Node::Array(_, _)) => None,
+        Some(Node::Object {
+            first: first,
+            pairs: pairs,
+        }) => Some((*first, *pairs)),
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => None,
         Some(Node::Bool(_)) => None,
         Some(Node::Null) => None,
         Some(Node::Number(_)) => None,
@@ -736,8 +778,11 @@ fn parse_array(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(u
     let first = doc.links.len();
     let count = items.len();
     flush(doc, &items)?;
-    let at = push_node(doc, Node::Array(first, count))?;
-    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
+    let at = push_node(doc, Node::Array {
+        first: first,
+        count: count,
+    })?;
+    Ok((at, close.wrapping_add(1usize)))
 }
 
 #[uses(alloc)]
@@ -885,8 +930,11 @@ fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(
     let first = doc.links.len();
     let pairs = (core::num::Wrapping::new(items.len()) >> 1u32).get();
     flush(doc, &items)?;
-    let at = push_node(doc, Node::Object(first, pairs))?;
-    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
+    let at = push_node(doc, Node::Object {
+        first: first,
+        pairs: pairs,
+    })?;
+    Ok((at, close.wrapping_add(1usize)))
 }
 
 #[uses(alloc)]
@@ -1062,11 +1110,17 @@ fn str_at(doc: &Doc, at: usize) -> Result<&str, Error> {
 fn text_at(doc: &Doc, at: usize) -> Option<&str> {
     match doc.nodes.as_slice().get(at) {
         Some(Node::Str(s)) => Some(s.as_str()),
-        Some(Node::Array(_, _)) => None,
+        Some(Node::Array {
+            first: _,
+            count: _,
+        }) => None,
         Some(Node::Bool(_)) => None,
         Some(Node::Null) => None,
         Some(Node::Number(_)) => None,
-        Some(Node::Object(_, _)) => None,
+        Some(Node::Object {
+            first: _,
+            pairs: _,
+        }) => None,
         None => None,
     }
 }
@@ -1093,7 +1147,10 @@ pub fn write(doc: &Doc, v: Value, out: &mut std::string::String) -> Result<(), a
         },
         Some(Node::Number(s)) => out.push_str(s.as_str()),
         Some(Node::Str(s)) => push_quoted(out, s.as_str()),
-        Some(Node::Array(first, count)) => {
+        Some(Node::Array {
+            first: first,
+            count: count,
+        }) => {
             out.push('[')?;
             for k in core::iter::range(0usize, *count) {
                 if k > 0usize {
@@ -1104,7 +1161,10 @@ pub fn write(doc: &Doc, v: Value, out: &mut std::string::String) -> Result<(), a
             }
             out.push(']')
         },
-        Some(Node::Object(first, pairs)) => {
+        Some(Node::Object {
+            first: first,
+            pairs: pairs,
+        }) => {
             out.push('{')?;
             for k in core::iter::range(0usize, *pairs) {
                 if k > 0usize {

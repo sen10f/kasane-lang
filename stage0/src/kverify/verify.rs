@@ -443,12 +443,12 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err("store の型が合わない".into());
                         }
                     }
-                    Op::HeapAlloc(n) => {
+                    Op::HeapAlloc(n) | Op::HeapAllocL(n) => {
                         if i.ty != Ty::Ptr || ty_of(*n)? != Ty::Usize {
                             return Err("malloc は usize の大きさで、結果は ptr のはず".into());
                         }
                     }
-                    Op::HeapRealloc { p, size } => {
+                    Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => {
                         if i.ty != Ty::Ptr || ty_of(*p)? != Ty::Ptr || ty_of(*size)? != Ty::Usize {
                             return Err("realloc は ptr と usize の被演算子のはず".into());
                         }

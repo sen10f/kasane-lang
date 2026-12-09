@@ -12,9 +12,19 @@ fn parse.lex.check_escape(src: &[u8], j: usize, line: usize) -> Result<(), parse
         return Ok(())
     }
     if c == 0u8 || c == b'\n' {
-        return Err(parse.err.Error.Syntax(line, j, parse.err.E_STRING, 0u32))
+        return Err(parse.err.Error.Syntax {
+            usize_1: line
+            usize_2: j
+            u32_1: parse.err.E_STRING
+            u32_2: 0u32
+        })
     }
-    Err(parse.err.Error.Syntax(line, j, parse.err.E_ESCAPE, 0u32))
+    Err(parse.err.Error.Syntax {
+        usize_1: line
+        usize_2: j
+        u32_1: parse.err.E_ESCAPE
+        u32_2: 0u32
+    })
 end parse.lex.check_escape
 
 fn parse.lex.emit(toks: &mut std.vec.Vec<parse.tok.Tok>, kind: parse.tok.Kind, code: u32, start: usize, stop: usize, line: usize) -> Result<(), parse.err.Error> uses [alloc] panics never
@@ -145,7 +155,12 @@ fn parse.lex.line(toks: &mut std.vec.Vec<parse.tok.Tok>, src: &[u8], ls: usize, 
             i = stop
             continue
         }
-        return Err(parse.err.Error.Syntax(line, i, parse.err.E_CHARACTER, 0u32))
+        return Err(parse.err.Error.Syntax {
+            usize_1: line
+            usize_2: i
+            u32_1: parse.err.E_CHARACTER
+            u32_2: 0u32
+        })
     }
     let last = parse.lex.last(toks)
     let open = last.code == 40u32 || last.code == 91u32 || last.code == 44u32
@@ -321,7 +336,12 @@ fn parse.lex.quote(src: &[u8], i: usize, le: usize, line: usize, is_b: bool) -> 
     if m > w311 && parse.lex.is_lower(parse.lex.at(src, w319)) {
         return Ok((parse.tok.Kind.Life, m))
     }
-    Err(parse.err.Error.Syntax(line, i, parse.err.E_CHAR, 0u32))
+    Err(parse.err.Error.Syntax {
+        usize_1: line
+        usize_2: i
+        u32_1: parse.err.E_CHAR
+        u32_2: 0u32
+    })
 end parse.lex.quote
 
 fn parse.lex.skip_digits(src: &[u8], from: usize, le: usize, hex: bool) -> usize uses [] panics never
@@ -341,7 +361,12 @@ fn parse.lex.string(src: &[u8], i: usize, le: usize, line: usize) -> Result<usiz
     let mut j = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     loop {
         if j >= le {
-            return Err(parse.err.Error.Syntax(line, i, parse.err.E_STRING, 0u32))
+            return Err(parse.err.Error.Syntax {
+                usize_1: line
+                usize_2: i
+                u32_1: parse.err.E_STRING
+                u32_2: 0u32
+            })
         }
         let c = parse.lex.at(src, j)
         if c == b'"' {

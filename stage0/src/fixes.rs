@@ -395,6 +395,9 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
         }
         // 構造体リテラルの欄を宣言順に並べ替える (D16)。初期化式に副作用・panic がありうる (呼び出し・添字・`?`) ときは直さない。
         "E2048" => struct_order_fix(file, msg, line, col, lines),
+        // 列挙子の欄の名前付け (C4): 宣言 (E2088) と、位置の形の構築・分解 (E2089)。名前は診断の `[fields: ..]` から読む。
+        "E2088" => variant_decl_fix(file, msg, line, lines),
+        "E2089" => variant_use_fix(file, msg, line, col, lines),
         // 受け手のあるメソッドの経路形の呼び出し (D8): `T.m(&x, a)` を `x.m(a)` にする。
         "E2029" => method_call_fix(file, line, col, lines),
         "E0049" => {
@@ -559,7 +562,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             }
             vec![span(file, line, text, indent, text.len(), format!("core.mem.drop({})", expr))]
         }
-        "E2090" => wrapping_fix(file, line, col, msg, lines),
+        "E2093" => wrapping_fix(file, line, col, msg, lines),
         "E2055" | "E2056" | "E2057" | "E2058" | "E2059" | "E2060" | "E2061" | "E2062" | "E2063" | "E2064" | "E2065" | "E2066" | "E2067" | "E2068" | "E2069" | "E2070" | "E2071" | "E2072" | "E2073" | "E2076" | "E2078" => oneway_fix(code, msg, file, line, col, lines),
         "E2042" => {
             let Some(text) = get(line) else { return vec![] };
@@ -756,7 +759,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             // 省略: `stack` / `impls` / `pub` の前 (無ければ行末) に ` uses [..] panics ..` を足す。
             let t = text.trim_end();
             let mut at = t.len();
-            for pat in [" stack ", " impls "] {
+            for pat in [" stack ", " depth ", " heap ", " impls "] {
                 if let Some(p) = t.find(pat) {
                     at = at.min(p);
                 }
@@ -1966,6 +1969,130 @@ fn d3_fix(row: u32, file: &str, line: usize, lines: &[String]) -> Option<Fix> {
     }
 }
 
+/// 診断の文面の `[fields: a, b]` を読む。
+fn variant_fields_of(msg: &str) -> Option<Vec<String>> {
+    let rest = msg.split("[fields: ").nth(1)?;
+    let list = rest.split(']').next()?;
+    let names: Vec<String> = list.split(", ").map(|x| x.trim().to_string()).collect();
+    (!names.is_empty() && names.iter().all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))).then_some(names)
+}
+
+/// 最上位 (括弧・引用符の外) の `,` で区切る。`angle` なら `<` `>` も深さに数える (型の並び用。`->` の `>` は数えない)。
+fn split_commas(s: &str, angle: bool) -> Option<Vec<String>> {
+    let cs: Vec<char> = s.chars().collect();
+    let (mut depth, mut i, mut start) = (0i32, 0usize, 0usize);
+    let mut out = vec![];
+    while i < cs.len() {
+        match cs[i] {
+            '"' => {
+                i += 1;
+                while i < cs.len() && cs[i] != '"' {
+                    i += if cs[i] == '\\' { 2 } else { 1 };
+                }
+            }
+            '\'' if i + 2 < cs.len() && (cs[i + 2] == '\'' || cs[i + 1] == '\\') => {
+                i += 2;
+                while i < cs.len() && cs[i] != '\'' {
+                    i += 1;
+                }
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '<' if angle => depth += 1,
+            '>' if angle && i > 0 && cs[i - 1] != '-' && cs[i - 1] != '=' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(cs[start..i].iter().collect::<String>().trim().to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
+    let last: String = cs[start.min(cs.len())..].iter().collect::<String>().trim().to_string();
+    if !last.is_empty() {
+        out.push(last);
+    }
+    Some(out)
+}
+
+/// E2088 の直し: `Name(T1, T2)` の 1 行を、欄の名前を付けた `Name {` ... `}` の 1 行 1 欄の形にする。
+fn variant_decl_fix(file: &str, msg: &str, line: usize, lines: &[String]) -> Vec<Fix> {
+    let (Some(vn), Some(names)) = (msg.split('`').nth(1), variant_fields_of(msg)) else { return vec![] };
+    let mut i = line;
+    while let Some(l) = lines.get(i) {
+        let t = l.trim();
+        if t.starts_with("end ") {
+            break;
+        }
+        if let Some(rest) = t.strip_prefix(vn).and_then(|r| r.strip_prefix('(')).and_then(|r| r.strip_suffix(')')) {
+            let Some(tys) = split_commas(rest, true) else { return vec![] };
+            if tys.len() != names.len() {
+                return vec![];
+            }
+            let ind = " ".repeat(l.len() - l.trim_start().len());
+            let mut out = format!("{}{} {{\n", ind, vn);
+            for (n, t) in names.iter().zip(&tys) {
+                out.push_str(&format!("{}    {}: {}\n", ind, n, t));
+            }
+            out.push_str(&format!("{}}}", ind));
+            return vec![Fix { file: file.into(), line: i + 1, col: 1, end_line: i + 1, end_col: l.chars().count() + 1, replace: out }];
+        }
+        i += 1;
+    }
+    vec![]
+}
+
+/// E2089 の直し: 1 行に収まる `Path(a, b)` (構築) / `Path(p, q)` (パターン) を `Path { 名前: a, 名前: b }` にする (整形は `ksn fmt` が 1 行 1 欄にする)。
+fn variant_use_fix(file: &str, msg: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
+    let Some(names) = variant_fields_of(msg) else { return vec![] };
+    let Some(text) = lines.get(line.wrapping_sub(1)) else { return vec![] };
+    let cs: Vec<char> = text.chars().collect();
+    let start = col.saturating_sub(1);
+    let mut i = start;
+    while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == '_' || cs[i] == '.') {
+        i += 1;
+    }
+    if i == start || cs.get(i) != Some(&'(') {
+        return vec![];
+    }
+    let (mut depth, mut j) = (0i32, i);
+    let mut close = None;
+    while j < cs.len() {
+        match cs[j] {
+            '"' => {
+                j += 1;
+                while j < cs.len() && cs[j] != '"' {
+                    j += if cs[j] == '\\' { 2 } else { 1 };
+                }
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(j);
+                    break;
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    let Some(close) = close else { return vec![] };
+    let inner: String = cs[i + 1..close].iter().collect();
+    let Some(args) = split_commas(&inner, false) else { return vec![] };
+    if args.len() != names.len() {
+        return vec![];
+    }
+    let path: String = cs[start..i].iter().collect();
+    let fields: Vec<String> = names.iter().zip(&args).map(|(n, a)| format!("{}: {}", n, a)).collect();
+    let b0 = cs[..start].iter().collect::<String>().len();
+    let b1 = cs[..=close].iter().collect::<String>().len();
+    vec![span(file, line, text, b0, b1, format!("{} {{ {} }}", path, fields.join(", ")))]
+}
+
 #[cfg(test)]
 mod d3_fix_tests {
     use super::*;
@@ -2463,7 +2590,7 @@ fn local_wrapping_fix(file: &str, line: usize, v: &str, kind: &str, lines: &[Str
     Some(plans.into_iter().map(|(n, new)| span(file, n, &lines[n - 1], 0, lines[n - 1].len(), new)).collect())
 }
 
-/// E2090: 素の整数の `recv.wrapping_add(b)` などを `Wrapping<T>` の演算子に書き換える (決定 29)。
+/// E2093: 素の整数の `recv.wrapping_add(b)` などを `Wrapping<T>` の演算子に書き換える (決定 29)。
 /// - 受け手が局所変数で、使い方が更新ばかりなら変数ごと `Wrapping<T>` にする (`local_wrapping_fix`)。
 /// - そうでなければ、同じ種類 (`wrapping_` か `saturating_`) のメソッドの連なり `a.wrapping_mul(b).wrapping_add(c)` を 1 つの式
 ///   `(core.num.Wrapping.new(a) * core.num.Wrapping.new(b) + core.num.Wrapping.new(c)).get()` にまとめる (優先順位に合わせて括弧を付ける)。

@@ -545,6 +545,7 @@ pub(crate) const DERIVE_TRAITS: &[(&str, &str)] = &[
     ("PartialOrd", "core.cmp.PartialOrd"),
     ("Ord", "core.cmp.Ord"),
     ("Hash", "core.hash.Hash"),
+    ("Variants", "core.enums.Variants"),
     ("ToJson", "std.json.ToJson"),
     ("FromJson", "std.json.FromJson"),
 ];
@@ -1462,6 +1463,12 @@ impl<'a> Checker<'a> {
                             0,
                         );
                     }
+                }
+            }
+            // C4: `Variants` はペイロードの無い列挙型だけ (E2090)。
+            if derived.contains("Variants") {
+                for why in crate::derive_variants::problems(&d) {
+                    self.diag("E2090", format!("derive [Variants] on {}: {}", d.name, why), i, 0);
                 }
             }
             // 4.3: `ToJson` / `FromJson` は、フィールドの型が JSON の形を持つときだけ (E2036)。
@@ -5593,6 +5600,13 @@ impl<'a> Checker<'a> {
                     self.tdiag("E4014", format!("`depth` is only allowed on the entry function ({})", n), 0);
                 } else if m == 0 || m > crate::kir_exec::MAX_DEPTH_LIMIT as u64 {
                     self.tdiag("E4015", format!("`depth {}` is out of range (1..={})", m, crate::kir_exec::MAX_DEPTH_LIMIT), 0);
+                }
+            }
+            if let Some(m) = d.heap {
+                if self.p.entry.as_deref() != Some(n.as_str()) {
+                    self.tdiag("E4014", format!("`heap` is only allowed on the entry function ({})", n), 0);
+                } else if m == 0 {
+                    self.tdiag("E4015", "`heap 0` is out of range (1.. bytes; omit `heap` for no limit)".to_string(), 0);
                 }
             }
             // 意味の基準 P3: 入口の戻り値は `()` か `Result<(), E>` だけ (それ以外の値は黙って捨てて 0 で終わっていた)。

@@ -7,6 +7,8 @@ mod debug;
 mod diag;
 mod derive_drop;
 mod derive_json;
+mod enum_named;
+mod derive_variants;
 mod defs;
 mod doc;
 mod exhaust;

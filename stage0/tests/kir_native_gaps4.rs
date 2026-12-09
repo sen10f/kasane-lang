@@ -111,7 +111,7 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
                 core.iter.map(
                     core.iter.range(0i64, 20i64),
                     fn(x: i64) -> i64 capture [] {
-                        (core.num.Wrapping.new(x) * core.num.Wrapping.new(2i64)).get()
+                        x.wrapping_mul(2i64)
                     },
                 ),
                 fn(x: &i64) -> bool capture [] {
@@ -122,10 +122,10 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
         ),
         0i64,
         fn(acc: i64, x: i64) -> i64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_i64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -182,21 +182,21 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
                 core.iter.filter(
                     core.iter.range(0i64, 6i64),
                     fn(x: &i64) -> bool capture [] {
-                        *x & 1i64 == 0i64
+                        (*x & 1i64) == 0i64
                     },
                 ),
                 fn(x: i64) -> i64 capture [] {
-                    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2i64)).get()
+                    x.wrapping_mul(2i64)
                 },
             ),
             2usize,
         ),
         0i64,
         fn(acc: i64, x: i64) -> i64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_i64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -210,12 +210,7 @@ end t.main
 #[test]
 fn native_custom_iter_fold() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let out = check("g4_custom_iter_fold_06", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Upto2 pub
+    let out = check("g4_custom_iter_fold_06", r#"type t.Upto2 pub
     cur: u64
     stop: u64
 end t.Upto2
@@ -226,22 +221,24 @@ fn t.Upto2.next(self: &mut t.Upto2) -> Option<u64> uses [] panics never impls co
         return None
     }
     let v = self.cur
-    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
+    self.cur = self.cur.wrapping_add(1u64)
     Some(v)
 end t.Upto2.next
 
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
+
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
-        t.Upto2 {
-            cur: 0u64
-            stop: 4u64
-        },
+        t.Upto2 { cur: 0u64, stop: 4u64 },
         0u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_u64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -255,12 +252,7 @@ end t.main
 #[test]
 fn native_custom_iter_filter_fold() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let out = check("g4_custom_iter_filter_fold_27", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Upto10 pub
+    let out = check("g4_custom_iter_filter_fold_27", r#"type t.Upto10 pub
     cur: u64
     stop: u64
 end t.Upto10
@@ -271,27 +263,29 @@ fn t.Upto10.next(self: &mut t.Upto10) -> Option<u64> uses [] panics never impls 
         return None
     }
     let v = self.cur
-    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
+    self.cur = self.cur.wrapping_add(1u64)
     Some(v)
 end t.Upto10.next
+
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
         core.iter.filter(
-            t.Upto10 {
-                cur: 0u64
-                stop: 4u64
-            },
+            t.Upto10 { cur: 0u64, stop: 4u64 },
             fn(x: &u64) -> bool capture [] {
-                *x & 1u64 == 0u64
+                (*x & 1u64) == 0u64
             },
         ),
         0u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_u64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -305,12 +299,7 @@ end t.main
 #[test]
 fn native_empty_custom_iter() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let out = check("g4_empty_custom_iter_31", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Upto11 pub
+    let out = check("g4_empty_custom_iter_31", r#"type t.Upto11 pub
     cur: u64
     stop: u64
 end t.Upto11
@@ -321,26 +310,25 @@ fn t.Upto11.next(self: &mut t.Upto11) -> Option<u64> uses [] panics never impls 
         return None
     }
     let v = self.cur
-    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
+    self.cur = self.cur.wrapping_add(1u64)
     Some(v)
 end t.Upto11.next
 
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
+
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     let total = core.iter.fold(
-        t.Upto11 {
-            cur: 5u64
-            stop: 5u64
-        },
+        t.Upto11 { cur: 5u64, stop: 5u64 },
         7u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let n = core.iter.count(t.Upto11 {
-        cur: 5u64
-        stop: 5u64
-    })
-    let mut s = std.string.String.new()
+    let n = core.iter.count(t.Upto11 { cur: 5u64, stop: 5u64 })
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_u64(total)?
     s.push_u64(u64.from_usize(n))?
     std.io.print_line(s.as_str())?
@@ -355,12 +343,7 @@ end t.main
 #[test]
 fn native_two_instances() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let out = check("g4_two_instances_17", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Upto4 pub
+    let out = check("g4_two_instances_17", r#"type t.Upto4 pub
     cur: u64
     stop: u64
 end t.Upto4
@@ -371,31 +354,30 @@ fn t.Upto4.next(self: &mut t.Upto4) -> Option<u64> uses [] panics never impls co
         return None
     }
     let v = self.cur
-    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
+    self.cur = self.cur.wrapping_add(1u64)
     Some(v)
 end t.Upto4.next
 
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
+
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut it = t.Upto4 {
-        cur: 0u64
-        stop: 4u64
-    }
-    let mut acc = core.num.Wrapping.new(0u64)
+    let mut it = t.Upto4 { cur: 0u64, stop: 4u64 }
+    let mut acc = 0u64
     for x in it {
-        acc = acc + core.num.Wrapping.new(x)
+        acc = acc.wrapping_add(x)
     }
     let total = core.iter.fold(
-        t.Upto4 {
-            cur: 0u64
-            stop: 4u64
-        },
+        t.Upto4 { cur: 0u64, stop: 4u64 },
         0u64,
         fn(acc2: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc2) + core.num.Wrapping.new(x)).get()
+            acc2.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
-    s.push_u64(acc.get())?
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+    s.push_u64(acc)?
     s.push_u64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -407,39 +389,31 @@ end t.main
 /// Option<Box<_>> の連結リストを &mut Option で付け替える
 #[test]
 fn native_box_list_build() {
-    let out = check("g4_box_list_build_03", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.ListNode derive [Drop] pub
+    let out = check("g4_box_list_build_03", r#"type t.ListNode derive [Drop] pub
     val: i64
-    next: Option<std.boxed.Box<t.ListNode>>
+    next: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>
 end t.ListNode
 
-fn t.list_push(head: &mut Option<std.boxed.Box<t.ListNode>>, v: i64) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
+fn t.list_push(head: &mut Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>, v: i64) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let old = core.mem.replace(head, None)
-    let n = alloc.boxed.Box.new(std.alloc.SYSTEM, t.ListNode {
-        val: v
-        next: old
-    })?
+    let n = alloc.boxed.Box.new(std.alloc.SYSTEM, t.ListNode { val: v, next: old })?
     *head = Some(n)
     Ok(())
 end t.list_push
 
-fn t.list_sum(o: &Option<std.boxed.Box<t.ListNode>>) -> i64 uses [] panics never stack 4096
+fn t.list_sum(o: &Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>) -> i64 uses [] panics never stack 4096
     match o {
         None => 0i64
         Some(b) => {
             let nb = b.as_ref()
-            (core.num.Wrapping.new(nb.val) + core.num.Wrapping.new(t.list_sum(&nb.next))).get()
+            nb.val.wrapping_add(t.list_sum(&nb.next))
         }
     }
 end t.list_sum
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut head: Option<std.boxed.Box<t.ListNode>> = None
-    let mut s = std.string.String.new()
+    let mut head: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>> = None
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.list_push(&mut head, 10i64) {
         Ok(()) => ()
         Err(e) => core.mem.drop(e)
@@ -458,6 +432,11 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     core.mem.drop(head)
     Ok(())
 end t.main
+
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -465,28 +444,41 @@ end t.main
 /// Box の木を &Option で読む (match o { Some(b) => .. })
 #[test]
 fn native_box_tree_basic() {
-    let out = check("g4_box_tree_basic_01", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-enum t.Node derive [Drop] pub
+    let out = check("g4_box_tree_basic_01", r#"enum t.Node derive [Drop] pub
     Leaf(i64)
-    Branch(i64, Option<std.boxed.Box<t.Node>>)
+    Branch {
+        key: i64
+        child: Option<alloc.boxed.Box<t.Node, std.alloc.System>>
+    }
 end t.Node
 
-fn t.build(depth: u32, v: i64) -> Result<std.boxed.Box<t.Node>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
-    if depth == 0u32 {
-        return Ok(std.boxed.Box.new(t.Node.Leaf(v))?)
+fn t.opt_sum(o: &Option<alloc.boxed.Box<t.Node, std.alloc.System>>) -> i64 uses [] panics never stack 4096
+    match o {
+        None => 0i64
+        Some(b) => t.node_sum(b.as_ref())
     }
-    let v24 = core.num.Wrapping.new(depth)
-    let w24 = (v24 - core.num.Wrapping.new(1u32)).get()
-    let c = t.build(w24, (core.num.Wrapping.new(v) + core.num.Wrapping.new(1i64)).get())?
-    Ok(std.boxed.Box.new(t.Node.Branch(v, Some(c)))?)
+end t.opt_sum
+
+fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
+    match n {
+        t.Node.Leaf(v) => *v
+        t.Node.Branch {
+            key: v
+            child: c
+        } => (*v).wrapping_add(t.opt_sum(c))
+    }
+end t.node_sum
+
+fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
+    if depth == 0u32 {
+        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Leaf(v))?)
+    }
+    let c = t.build(depth.wrapping_sub(1u32), v.wrapping_add(1i64))?
+    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Branch { key: v, child: Some(c) })?)
 end t.build
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(30u32, 0i64) {
         Ok(root) => {
             let sum = t.node_sum(root.as_ref())
@@ -500,19 +492,10 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     Ok(())
 end t.main
 
-fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
-    match n {
-        t.Node.Leaf(v) => *v
-        t.Node.Branch(v, c) => v.wrapping_add(t.opt_sum(c))
-    }
-end t.node_sum
-
-fn t.opt_sum(o: &Option<std.boxed.Box<t.Node>>) -> i64 uses [] panics never stack 4096
-    match o {
-        None => 0i64
-        Some(b) => t.node_sum(b.as_ref())
-    }
-end t.opt_sum
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -520,34 +503,34 @@ end t.opt_sum
 /// 深い Box の鎖 (構造体パターンの参照越しの分解)
 #[test]
 fn native_box_chain_sum_deep() {
-    let out = check("g4_box_chain_sum_deep_14", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Node derive [Drop] pub
+    let out = check("g4_box_chain_sum_deep_14", r#"type t.Node derive [Drop] pub
     val: i64
-    child: Option<std.boxed.Box<t.Node>>
+    child: Option<alloc.boxed.Box<t.Node, std.alloc.System>>
 end t.Node
 
-fn t.build(depth: u32, v: i64) -> Result<std.boxed.Box<t.Node>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
-    if depth == 0u32 {
-        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-            val: v
-            child: None
-        })?)
+fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
+    match n {
+        t.Node { val: v, child: c } => (*v).wrapping_add(t.opt_sum(c))
     }
-    let v23 = core.num.Wrapping.new(depth)
-    let w23 = (v23 - core.num.Wrapping.new(1u32)).get()
-    let c = t.build(w23, (core.num.Wrapping.new(v) + core.num.Wrapping.new(1i64)).get())?
-    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-        val: v
-        child: Some(c)
-    })?)
+end t.node_sum
+
+fn t.opt_sum(o: &Option<alloc.boxed.Box<t.Node, std.alloc.System>>) -> i64 uses [] panics never stack 4096
+    match o {
+        None => 0i64
+        Some(b) => t.node_sum(b.as_ref())
+    }
+end t.opt_sum
+
+fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
+    if depth == 0u32 {
+        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: None })?)
+    }
+    let c = t.build(depth.wrapping_sub(1u32), v.wrapping_add(1i64))?
+    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(200u32, 0i64) {
         Ok(root) => {
             let sum = t.node_sum(root.as_ref())
@@ -561,21 +544,10 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     Ok(())
 end t.main
 
-fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
-    match n {
-        t.Node {
-            val: v
-            child: c
-        } => (core.num.Wrapping.new(*v) + core.num.Wrapping.new(t.opt_sum(c))).get()
-    }
-end t.node_sum
-
-fn t.opt_sum(o: &Option<std.boxed.Box<t.Node>>) -> i64 uses [] panics never stack 4096
-    match o {
-        None => 0i64
-        Some(b) => t.node_sum(b.as_ref())
-    }
-end t.opt_sum
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -583,34 +555,34 @@ end t.opt_sum
 /// (*r.as_mut()).child の core.mem.replace
 #[test]
 fn native_box_extract_detach() {
-    let out = check("g4_box_extract_detach_16", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Node derive [Drop] pub
+    let out = check("g4_box_extract_detach_16", r#"type t.Node derive [Drop] pub
     val: i64
-    child: Option<std.boxed.Box<t.Node>>
+    child: Option<alloc.boxed.Box<t.Node, std.alloc.System>>
 end t.Node
 
-fn t.build(depth: u32, v: i64) -> Result<std.boxed.Box<t.Node>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
-    if depth == 0u32 {
-        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-            val: v
-            child: None
-        })?)
+fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
+    match n {
+        t.Node { val: v, child: c } => (*v).wrapping_add(t.opt_sum(c))
     }
-    let v23 = core.num.Wrapping.new(depth)
-    let w23 = (v23 - core.num.Wrapping.new(1u32)).get()
-    let c = t.build(w23, (core.num.Wrapping.new(v) + core.num.Wrapping.new(1i64)).get())?
-    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-        val: v
-        child: Some(c)
-    })?)
+end t.node_sum
+
+fn t.opt_sum(o: &Option<alloc.boxed.Box<t.Node, std.alloc.System>>) -> i64 uses [] panics never stack 4096
+    match o {
+        None => 0i64
+        Some(b) => t.node_sum(b.as_ref())
+    }
+end t.opt_sum
+
+fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
+    if depth == 0u32 {
+        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: None })?)
+    }
+    let c = t.build(depth.wrapping_sub(1u32), v.wrapping_add(1i64))?
+    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(4u32, 10i64) {
         Ok(root) => {
             let sum1 = t.node_sum(root.as_ref())
@@ -639,21 +611,10 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     Ok(())
 end t.main
 
-fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
-    match n {
-        t.Node {
-            val: v
-            child: c
-        } => (core.num.Wrapping.new(*v) + core.num.Wrapping.new(t.opt_sum(c))).get()
-    }
-end t.node_sum
-
-fn t.opt_sum(o: &Option<std.boxed.Box<t.Node>>) -> i64 uses [] panics never stack 4096
-    match o {
-        None => 0i64
-        Some(b) => t.node_sum(b.as_ref())
-    }
-end t.opt_sum
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -661,38 +622,25 @@ end t.opt_sum
 /// Box の鎖を 1 つずつ外して解放する
 #[test]
 fn native_box_drop_walk() {
-    let out = check("g4_box_drop_walk_23", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.Node derive [Drop] pub
+    let out = check("g4_box_drop_walk_23", r#"type t.Node derive [Drop] pub
     val: i64
-    child: Option<std.boxed.Box<t.Node>>
+    child: Option<alloc.boxed.Box<t.Node, std.alloc.System>>
 end t.Node
 
-fn t.build(depth: u32, v: i64) -> Result<std.boxed.Box<t.Node>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
+fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never stack 4096
     if depth == 0u32 {
-        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-            val: v
-            child: None
-        })?)
+        return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: None })?)
     }
-    let v10 = core.num.Wrapping.new(depth)
-    let w10 = (v10 - core.num.Wrapping.new(1u32)).get()
-    let c = t.build(w10, (core.num.Wrapping.new(v) + core.num.Wrapping.new(1i64)).get())?
-    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node {
-        val: v
-        child: Some(c)
-    })?)
+    let c = t.build(depth.wrapping_sub(1u32), v.wrapping_add(1i64))?
+    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node { val: v, child: Some(c) })?)
 end t.build
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.build(100u32, 0i64) {
         Ok(root) => {
             let mut cur = Some(root)
-            let mut count = core.num.Wrapping.new(0u32)
+            let mut count = 0u32
             loop {
                 match cur {
                     None => break
@@ -701,18 +649,23 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
                         let grand = core.mem.replace(&mut (*cc.as_mut()).child, None)
                         core.mem.drop(cc)
                         cur = grand
-                        count = count + core.num.Wrapping.new(1u32)
+                        count = count.wrapping_add(1u32)
                     }
                 }
             }
             s.push_str("count=")?
-            s.push_u64(u64.from_u32(count.get()))?
+            s.push_u64(u64.from_u32(count))?
             std.io.print_line(s.as_str())?
         }
         Err(e) => core.mem.drop(e)
     }
     Ok(())
 end t.main
+
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -720,39 +673,31 @@ end t.main
 /// 連結リストの後半を切り離す
 #[test]
 fn native_box_list_detach_half() {
-    let out = check("g4_box_list_detach_half_27", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
-    Alloc(alloc.alloc.AllocError)
-    Io(std.io.Error)
-end t.Error
-
-type t.ListNode derive [Drop] pub
+    let out = check("g4_box_list_detach_half_27", r#"type t.ListNode derive [Drop] pub
     val: i64
-    next: Option<std.boxed.Box<t.ListNode>>
+    next: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>
 end t.ListNode
 
-fn t.list_push(head: &mut Option<std.boxed.Box<t.ListNode>>, v: i64) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
+fn t.list_push(head: &mut Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>, v: i64) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let old = core.mem.replace(head, None)
-    let n = alloc.boxed.Box.new(std.alloc.SYSTEM, t.ListNode {
-        val: v
-        next: old
-    })?
+    let n = alloc.boxed.Box.new(std.alloc.SYSTEM, t.ListNode { val: v, next: old })?
     *head = Some(n)
     Ok(())
 end t.list_push
 
-fn t.list_sum(o: &Option<std.boxed.Box<t.ListNode>>) -> i64 uses [] panics never stack 4096
+fn t.list_sum(o: &Option<alloc.boxed.Box<t.ListNode, std.alloc.System>>) -> i64 uses [] panics never stack 4096
     match o {
         None => 0i64
         Some(b) => {
             let nb = b.as_ref()
-            (core.num.Wrapping.new(nb.val) + core.num.Wrapping.new(t.list_sum(&nb.next))).get()
+            nb.val.wrapping_add(t.list_sum(&nb.next))
         }
     }
 end t.list_sum
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
-    let mut head: Option<std.boxed.Box<t.ListNode>> = None
-    let mut s = std.string.String.new()
+    let mut head: Option<alloc.boxed.Box<t.ListNode, std.alloc.System>> = None
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     match t.list_push(&mut head, 1i64) {
         Ok(()) => ()
         Err(e) => core.mem.drop(e)
@@ -781,6 +726,11 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
     }
     Ok(())
 end t.main
+
+enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
+    Alloc(alloc.alloc.AllocError)
+    Io(std.io.Error)
+end t.Error
 "#);
     assert!(!out.is_empty());
 }
@@ -813,27 +763,27 @@ end t.main
 /// chars() の中の char のリテラルパターン
 #[test]
 fn native_chars_char_pattern_loop() {
-    let out = check("g4_chars_char_pattern_loop", r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut n = core.num.Wrapping.new(0u64)
+    let out = check("g4_chars_char_pattern_loop", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_u64
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut n = 0u64
     for c in "é日é😀".chars() {
         match c {
             'é' => {
-                n = n + core.num.Wrapping.new(1u64)
+                n = n.wrapping_add(1u64)
             }
             _ => {
             }
         }
     }
-    t.p_u64(n.get())?
+    t.p_u64(n)?
     Ok(())
 end t.main
-
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_u64
 "#);
     assert!(!out.is_empty());
 }
@@ -854,15 +804,15 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never
         core.iter.map(
             core.iter.range(0u64, 3u64),
             fn(x: u64) -> u64 capture [&base] {
-                (core.num.Wrapping.new(x) + core.num.Wrapping.new(*base)).get()
+                x.wrapping_add(*base)
             },
         ),
         0u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
-    let mut s = std.string.String.new()
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     s.push_u64(total)?
     std.io.print_line(s.as_str())?
     Ok(())
@@ -878,7 +828,14 @@ fn native_take_boundaries() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check(
         "g4_take_bounds",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+        r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_u64
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let a = core.iter.count(core.iter.take(core.iter.range(0u64, 10u64), 0usize))
     t.p_u64(u64.from_usize(a))?
     let b = core.iter.count(core.iter.take(core.iter.range(0u64, 3u64), 99usize))
@@ -887,7 +844,7 @@ fn native_take_boundaries() {
         core.iter.take(core.iter.take(core.iter.range(1u64, 100u64), 5usize), 3usize),
         0u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
     t.p_u64(c)?
@@ -903,7 +860,7 @@ fn native_take_boundaries() {
         ),
         0u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
+            acc.wrapping_add(x)
         },
     )
     t.p_u64(d)?
@@ -911,13 +868,6 @@ fn native_take_boundaries() {
     t.p_u64(u64.from_usize(e))?
     Ok(())
 end t.main
-
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_u64
 "#,
     );
     assert_eq!(out, "0\n3\n6\n50\n0\n");
@@ -928,32 +878,19 @@ end t.p_u64
 fn native_option_refs_scalar_and_vec() {
     let out = check(
         "g4_opt_refs",
-        r#"fn t.get(o: &Option<i64>) -> i64 uses [] panics never
-    match o {
-        None => (core.num.Wrapping.new(0i64) - core.num.Wrapping.new(1i64)).get()
-        Some(v) => *v
-    }
-end t.get
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut x: Option<i64> = None
-    t.p_i64(t.get(&x))?
-    t.set(&mut x, 41i64)
-    t.p_i64(t.get(&x))?
-    match t.take(&mut x) {
-        Some(v) => t.p_i64((core.num.Wrapping.new(v) + core.num.Wrapping.new(1i64)).get())?
-        None => t.p_i64(0i64)?
-    }
-    t.p_i64(t.get(&x))?
-    Ok(())
-end t.main
-
-fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+        r#"fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_i64
+
+fn t.get(o: &Option<i64>) -> i64 uses [] panics never
+    match o {
+        None => 0i64.wrapping_sub(1i64)
+        Some(v) => *v
+    }
+end t.get
 
 fn t.set(o: &mut Option<i64>, v: i64) -> () uses [] panics never
     *o = Some(v)
@@ -962,6 +899,19 @@ end t.set
 fn t.take(o: &mut Option<i64>) -> Option<i64> uses [] panics never
     core.mem.replace(o, None)
 end t.take
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut x: Option<i64> = None
+    t.p_i64(t.get(&x))?
+    t.set(&mut x, 41i64)
+    t.p_i64(t.get(&x))?
+    match t.take(&mut x) {
+        Some(v) => t.p_i64(v.wrapping_add(1i64))?
+        None => t.p_i64(0i64)?
+    }
+    t.p_i64(t.get(&x))?
+    Ok(())
+end t.main
 "#,
     );
     assert_eq!(out, "-1\n41\n42\n-1\n");
@@ -972,31 +922,21 @@ end t.take
 fn native_i128_u128_constants() {
     let out = check(
         "g4_int128_consts",
-        r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let v9 = core.num.Wrapping.new(core.num.i128.MIN)
-    let w9 = (v9 - core.num.Wrapping.new(1i128)).get()
-    t.p_bool(w9 == core.num.i128.MAX)?
-    let v10 = core.num.Wrapping.new(core.num.i128.MAX)
-    let w10 = (v10 + core.num.Wrapping.new(1i128)).get()
-    t.p_bool(w10 == core.num.i128.MIN)?
-    let v11 = core.num.Wrapping.new(core.num.u128.MAX)
-    let w11 = (v11 + core.num.Wrapping.new(1u128)).get()
-    t.p_bool(w11 == core.num.u128.MIN)?
-    let v12 = core.num.Wrapping.new(core.num.u128.MIN)
-    let w12 = (v12 - core.num.Wrapping.new(1u128)).get()
-    t.p_bool(w12 == core.num.u128.MAX)?
-    let v13 = core.num.Wrapping.new(0u128)
-    let w13 = (v13 - core.num.Wrapping.new(1u128)).get()
-    t.p_bool(core.num.u128.MAX == w13)?
-    Ok(())
-end t.main
-
-fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = std.string.String.new()
+        r#"fn t.p_bool(x: bool) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut s, &x))
     std.io.print_line(s.as_str())?
     Ok(())
 end t.p_bool
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    t.p_bool(core.num.i128.MIN.wrapping_sub(1i128) == core.num.i128.MAX)?
+    t.p_bool(core.num.i128.MAX.wrapping_add(1i128) == core.num.i128.MIN)?
+    t.p_bool(core.num.u128.MAX.wrapping_add(1u128) == core.num.u128.MIN)?
+    t.p_bool(core.num.u128.MIN.wrapping_sub(1u128) == core.num.u128.MAX)?
+    t.p_bool(core.num.u128.MAX == 0u128.wrapping_sub(1u128))?
+    Ok(())
+end t.main
 "#,
     );
     assert_eq!(out, "true\ntrue\ntrue\ntrue\ntrue\n");

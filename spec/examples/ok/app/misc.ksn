@@ -22,7 +22,10 @@ end app.misc.Raw
 
 enum app.misc.Shape derive [Debug] pub
     Circle(i32)
-    Rect(i32, i32)
+    Rect {
+        w: i32
+        h: i32
+    }
     Empty
 end app.misc.Shape
 
@@ -39,8 +42,11 @@ end app.misc.Point.debug_fmt
 
 fn app.misc.Shape.describe(self: &app.misc.Shape) -> i64 uses [] panics never pub
     match self {
-        app.misc.Shape.Circle(_r) => 3
-        app.misc.Shape.Rect(_w, _h) => 4
+        app.misc.Shape.Circle(_) => 3
+        app.misc.Shape.Rect {
+            w: _w
+            h: _h
+        } => 4
         app.misc.Shape.Empty => 0
     }
 end app.misc.Shape.describe

@@ -7,7 +7,7 @@ use crate::program::load_file;
 use crate::types::ALLOC_ALIASES;
 use std::collections::HashSet;
 
-const DERIVE_ORDER: &[&str] = &["Debug", "Clone", "Copy", "TryClone", "Drop", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "From", "ToJson", "FromJson"];
+const DERIVE_ORDER: &[&str] = &["Debug", "Clone", "Copy", "TryClone", "Drop", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "From", "Variants", "ToJson", "FromJson"];
 
 pub fn mechanical(text: &str) -> Vec<String> {
     // 単独の CR は触らない (文字列の中の CR を改行に変えて意味を変えない。CR は check が誤りにする)。
@@ -298,13 +298,23 @@ fn fix_lists(line: &str) -> String {
 
 fn fix_lists_core(line: &str) -> String {
     let mut l = line.to_string();
-    // ヘッダの `depth M stack N` は `stack N depth M` の並びにする (正規形は stack が先)。
+    // ヘッダの `stack N`・`depth M`・`heap K` は、この順 (正規形) に並べる。
     if l.trim_start().starts_with("fn ") {
-        if let Some(p) = l.find(" depth ") {
-            let toks: Vec<&str> = l[p + 1..].split(' ').collect();
-            if toks.len() >= 4 && toks[2] == "stack" && toks[1].chars().all(|c| c.is_ascii_digit()) && !toks[3].is_empty() && toks[3].chars().all(|c| c.is_ascii_digit()) {
-                let rest = if toks.len() > 4 { format!(" {}", toks[4..].join(" ")) } else { String::new() };
-                l = format!("{} stack {} depth {}{}", &l[..p], toks[3], toks[1], rest);
+        let rank = |k: &str| ["stack", "depth", "heap"].iter().position(|x| *x == k);
+        let toks: Vec<&str> = l.split(' ').collect();
+        if let Some(s0) = toks.iter().position(|t| rank(t).is_some()) {
+            let mut e = s0;
+            while e + 1 < toks.len() && rank(toks[e]).is_some() && !toks[e + 1].is_empty() && toks[e + 1].chars().all(|c| c.is_ascii_digit() || c == '_') {
+                e += 2;
+            }
+            let mut pairs: Vec<(&str, &str)> = toks[s0..e].chunks(2).map(|c| (c[0], c[1])).collect();
+            pairs.sort_by_key(|(k, _)| rank(k));
+            if pairs.len() > 1 {
+                let mid: Vec<String> = pairs.iter().map(|(k, n)| format!("{} {}", k, n)).collect();
+                let mut out: Vec<String> = toks[..s0].iter().map(|t| t.to_string()).collect();
+                out.push(mid.join(" "));
+                out.extend(toks[e..].iter().map(|t| t.to_string()));
+                l = out.join(" ");
             }
         }
     }

@@ -10,12 +10,18 @@ impl Arena {
     pub fn get<T, A: alloc::alloc::Allocator>(self: &Arena<T, A>, h: Handle<T>) -> Option<&T> {
         match self.slots.get(h.index) {
             Some(slot) => match slot {
-                Slot::Taken(g, value) => if *g == h.generation {
+                Slot::Taken {
+                    generation: g,
+                    value: value,
+                } => if *g == h.generation {
                     Some(value)
                 } else {
                     None
                 },
-                Slot::Free(_, _) => None,
+                Slot::Free {
+                    generation: _,
+                    next: _,
+                } => None,
             },
             None => None,
         }
@@ -26,13 +32,19 @@ impl Arena {
     pub fn get_mut<T, A: alloc::alloc::Allocator>(self: &mut Arena<T, A>, h: Handle<T>) -> Option<&mut T> {
         match self.slots.get_mut(h.index) {
             Some(slot) => match slot {
-                Slot::Taken(g, value) => if *g == h.generation {
+                Slot::Taken {
+                    generation: g,
+                    value: value,
+                } => if *g == h.generation {
                     let vr: &mut T = value;
                     Some(vr)
                 } else {
                     None
                 },
-                Slot::Free(_, _) => None,
+                Slot::Free {
+                    generation: _,
+                    next: _,
+                } => None,
             },
             None => None,
         }
@@ -47,11 +59,17 @@ impl Arena {
             let mut free_head = core::num::usize::MAX;
             match self.slots.get(index) {
                 Some(slot) => match slot {
-                    Slot::Free(g, next) => {
+                    Slot::Free {
+                        generation: g,
+                        next: next,
+                    } => {
                         generation = *g;
                         free_head = *next
                     },
-                    Slot::Taken(_g, _value) => return Err(alloc::alloc::AllocError {
+                    Slot::Taken {
+                        generation: _g,
+                        value: _value,
+                    } => return Err(alloc::alloc::AllocError {
                         code: 1u32,
                     }),
                 },
@@ -63,7 +81,10 @@ impl Arena {
             self.live = (core::num::Wrapping::new(self.live) + core::num::Wrapping::new(1usize)).get();
             match self.slots.get_mut(index) {
                 Some(slot) => {
-                    let fresh = Slot::Taken(generation, value);
+                    let fresh = Slot::Taken {
+                        generation: generation,
+                        value: value,
+                    };
                     *slot = fresh;
                     Ok(Handle {
                         index: index,
@@ -84,7 +105,10 @@ impl Arena {
                     Err(error) => return Err(error),
                 }
             }
-            match self.slots.push_within_cap(Slot::Taken(0u32, value)) {
+            match self.slots.push_within_cap(Slot::Taken {
+                generation: 0u32,
+                value: value,
+            }) {
                 Ok(_done) => {
                     let w79 = core::num::Wrapping::new(self.slots.len());
                     let index = (w79 - core::num::Wrapping::new(1usize)).get();
@@ -131,10 +155,16 @@ impl Arena {
         let mut generation = 0u32;
         match self.slots.get(h.index) {
             Some(slot) => match slot {
-                Slot::Taken(g, _v2) => {
+                Slot::Taken {
+                    generation: g,
+                    value: _v2,
+                } => {
                     generation = *g
                 },
-                Slot::Free(_, _) => return None,
+                Slot::Free {
+                    generation: _,
+                    next: _,
+                } => return None,
             },
             None => return None,
         }
@@ -146,10 +176,19 @@ impl Arena {
         self.live = (core::num::Wrapping::new(self.live) - core::num::Wrapping::new(1usize)).get();
         match self.slots.get_mut(h.index) {
             Some(slot) => {
-                let past = core::mem::replace(slot, Slot::Free(bumped, free_head));
+                let past = core::mem::replace(slot, Slot::Free {
+                    generation: bumped,
+                    next: free_head,
+                });
                 match past {
-                    Slot::Taken(_, value) => Some(value),
-                    Slot::Free(_, _) => None,
+                    Slot::Taken {
+                        generation: _,
+                        value: value,
+                    } => Some(value),
+                    Slot::Free {
+                        generation: _,
+                        next: _,
+                    } => None,
                 }
             },
             None => None,
