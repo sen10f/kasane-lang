@@ -407,7 +407,11 @@ impl<'a> Vm<'a> {
         let (_, vid) = self.fr_pos(f);
         let func = &self.prog_of(f.vi).funcs[f.fi as usize];
         let mut cur: HashMap<u32, Option<&VEv>> = HashMap::new();
+        let blk = (!func.blk_starts.is_empty()).then(|| func.blk_starts.partition_point(|&s| s as usize <= f.pc).saturating_sub(1) as u32);
         for e in &func.evs {
+            if e.blk.is_some() && e.blk != blk {
+                continue;
+            }
             if e.at > vid {
                 break;
             }

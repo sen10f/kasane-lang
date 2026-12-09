@@ -671,3 +671,37 @@ fn threads_lists_cooperative_workers() {
     let tid = stops(&evs)[0]["thread"].as_u64().unwrap();
     assert!(ths[0]["threads"].as_array().unwrap().iter().any(|t| t["id"] == tid), "{:?}", evs);
 }
+
+/// VM のデバッガ: `block_on` / `spawn_local` の閉包 (suspend の状態機械変換を通る) の中にブレークが付き、
+/// 局所変数が読める。中断点 (`join_task`) の後でも読める (5 章)。
+#[test]
+fn breakpoint_inside_task_closures() {
+    let src = "\
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
+    let s = std.task.block_on(fn() -> u64 capture [] {
+        let base = 40u64
+        let a = std.task.spawn_local(fn() -> u64 capture [move base] {
+            let inner = base + 1u64
+            inner + inner
+        })
+        let got = a.join_task()
+        let after = got + 1u64
+        after + got
+    })
+    t.show(s)
+end t.main
+
+fn t.show(x: u64) -> () uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_u64(x))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show
+";
+    let pkg = Pkg::new("taskbrk", src);
+    let l_in = line_of(src, "inner + inner");
+    let l_after = line_of(src, "let after");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l_in), &format!("break src/t.ksn:{}", l_after), "run", "print inner", "continue", "print got", "quit"]);
+    assert_eq!(stops(&evs).len(), 2, "{:?}", evs);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["41", "82"], "{:?}", evs);
+}

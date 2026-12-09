@@ -455,6 +455,8 @@ pub struct VFunc {
     pub evs: Vec<VEv>,
     /// 文が始まる行 → 桁 (1 始まり。デバッガ用。無ければ字下げからの近似)。
     pub cols: Vec<(u32, u32)>,
+    /// 各ブロックの先頭の命令番号 (`evs` に `blk` 付きがあるときだけ。suspend の `poll`)。
+    pub blk_starts: Vec<u32>,
     /// 行表のソースファイル (合成した関数は空)。
     pub file: String,
     /// 引数の型 (コールバックの引数をレジスタから読むのに使う)。
@@ -583,4 +585,6 @@ pub struct VEv {
     pub at: u32,
     /// `Vec<T>` の局所の要素の型 (デバッガが中身を読む)。
     pub elem: Option<Ty>,
+    /// suspend の `poll` のブロック番号 (そのブロックの中でだけ効く)。
+    pub blk: Option<u32>,
 }
