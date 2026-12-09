@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """適合試験 (spec/conformance): 意味の基準の規則ごとの `<名>.ksn` を VM (`ksn run --engine=vm`) とネイティブ (`ksn build --release` の実行ファイル) で走らせ、
 `<名>.expect.toml` (stdout・exit・stderr_line) と照らす。wasm は対象に入れない (承認 Q9)。期待値は仕様書の例とは共有しない。
-使い方: python3 -I tests/conformance.py [--ksn PATH] [--only P4] [--jobs 8] [--json FILE]
+使い方: python3 -I tests/conformance.py [--ksn PATH] [--ref-ksn PATH (test-hooks の ksn。kir_exec の脚を足す)] [--only P4] [--jobs 8] [--json FILE]
   `--json FILE`: 結果 ({ "P4/div_zero": {"vm": "ok", "native": "ok"}, .. }。値は ok / xfail / FAIL / XPASS) を書く。docs/engine-matrix.md の生成 (tests/engine_matrix.py) の入力
 期待値の欄: reject = "E2086" (拒否の項目。`ksn check` が失敗しその符号が出る。実行はしない)、stdout (全体が一致)、exit (終了コード)、stderr_line (stderr の診断の行 (`panic: `・`Error: ` で始まる行) がちょうどこの 1 行。
 省けば見ない)、unsafe = true (t を unsafe のモジュールにする)、
@@ -14,19 +14,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOML = '[package]\nname = "t"\nversion = "0.1.0"\nedition = 1\nentry = "t.main"\n\n{unsafe}[dependencies]\n'
 ap = argparse.ArgumentParser()
 ap.add_argument('--ksn', default=os.path.join(ROOT, 'stage0/target/release/ksn'))
+ap.add_argument('--ref-ksn', default='', help='feature test-hooks の ksn。渡すと、参照実行器 kir_exec (隠しの KSN_REF_ENGINE) の脚も足して期待値と照らす (信頼の変換 5.6)')
 ap.add_argument('--only', default='', help='規則の番号 (ディレクトリ名) をカンマ区切りで')
 ap.add_argument('--jobs', type=int, default=8)
 ap.add_argument('--timeout', type=int, default=120)
 ap.add_argument('--json', default='')
 a = ap.parse_args()
 ksn = os.path.abspath(a.ksn)
+refksn = os.path.abspath(a.ref_ksn) if a.ref_ksn else ''
 ENV = {k: v for k, v in os.environ.items() if k != 'KSN_ENGINE'}
 KEYS = {'stdout', 'exit', 'stderr_line', 'unsafe', 'xfail', 'reject'}
 
 
-def run(cmd, cwd):
+def run(cmd, cwd, env=None):
     try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=a.timeout, stdin=subprocess.DEVNULL, env=ENV)
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=a.timeout, stdin=subprocess.DEVNULL, env=dict(ENV, **env) if env else ENV)
         return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired:
         return 'timeout', '', ''
@@ -65,6 +67,8 @@ def job(src):
             bad = [] if rc not in (0, 'timeout') and exp['reject'] in out + err else [f'check: {exp["reject"]} で拒まれるはず (終了 {rc}): {(out + err)[-300:]!r}']
             return name, bad, {'check': 'FAIL' if bad else 'ok'}
         res = {'vm': compare('vm', run([ksn, 'run', '--engine=vm'], d), exp)}
+        if refksn:
+            res['ref'] = compare('ref', run([refksn, 'run', '--engine=vm'], d, {'KSN_REF_ENGINE': 'kir_exec'}), exp)
         b = run([ksn, 'build', '--release'], d)
         exe = os.path.join(d, 'target', 'release', 't.exe' if os.name == 'nt' else 't')
         if b[0] != 0 or not os.path.exists(exe):
