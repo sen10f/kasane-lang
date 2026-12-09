@@ -1,0 +1,8 @@
+fn t.f(x: u32, n: u32) -> u32 uses [] panics may pub
+  pre result < n
+    x
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

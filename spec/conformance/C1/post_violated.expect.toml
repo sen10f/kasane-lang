@@ -1,0 +1,4 @@
+# 前後条件 (3.1): post 違反は return の直前に `post violated in <関数>: <式>` の panic (101)
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: post violated in t.bad: result < x"

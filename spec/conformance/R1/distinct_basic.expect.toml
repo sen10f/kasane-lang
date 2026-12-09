@@ -1,0 +1,3 @@
+# 区別型 (spec/language.md 3.1「区別型」): new・get・同じ区別型どうしの比較。算術は get で基の型に戻して行う。VM とネイティブで一致する
+stdout = "ok\n"
+exit = 0

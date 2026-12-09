@@ -1,0 +1,11 @@
+type t.NodeId = usize pub
+
+fn t.f() -> t.NodeId uses [] panics never pub
+    t.NodeId {
+        value: 1usize
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

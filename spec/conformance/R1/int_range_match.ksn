@@ -1,0 +1,27 @@
+fn t.bucket(b: u8) -> u8 uses [] panics never pub
+    match b {
+        0..=9 => 0u8
+        10..=99 => 1u8
+        100..=255 => 2u8
+    }
+end t.bucket
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    core.check.eq(t.bucket(0u8), 0u8)
+    core.check.eq(t.bucket(9u8), 0u8)
+    core.check.eq(t.bucket(10u8), 1u8)
+    core.check.eq(t.bucket(99u8), 1u8)
+    core.check.eq(t.bucket(255u8), 2u8)
+    core.check.eq(t.sign(-128i8), -1i8)
+    core.check.eq(t.sign(0i8), 0i8)
+    core.check.eq(t.sign(127i8), 1i8)
+    std.io.print_line("ok")
+end t.main
+
+fn t.sign(x: i8) -> i8 uses [] panics never pub
+    match x {
+        -128..=-1 => -1i8
+        0 => 0i8
+        1..=127 => 1i8
+    }
+end t.sign

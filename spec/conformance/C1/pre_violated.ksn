@@ -1,0 +1,11 @@
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    std.io.print_line("start")?
+    core.check.eq(t.step(4u32, 5u32), 0u32)
+    Ok(())
+end t.main
+
+fn t.step(x: u32, n: u32) -> u32 uses [] panics may pub
+  pre x < n - 1
+  post x < result
+    x + 1u32
+end t.step

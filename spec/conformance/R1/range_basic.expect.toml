@@ -1,0 +1,3 @@
+# 範囲型 (spec/language.md 3.1「範囲型」): 範囲内のリテラルの new・try_from_<基> (範囲外は Err)・.get()・比較・範囲のパターンの match が VM とネイティブで一致する
+stdout = "cmp\ndone\n"
+exit = 0

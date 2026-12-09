@@ -1,0 +1,7 @@
+fn t.div(a: u32, n: u32) -> u32 uses [] panics never pub
+    a / n
+end t.div
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

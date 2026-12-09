@@ -322,6 +322,50 @@ fn contract_changes_are_gated_by_direction() {
     assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
 }
 
+/// 範囲型の定義 (`type gl.Pct = u8 range lo..=hi pub`) は公開 API の署名として lock に載る。範囲型の前の古い lock (版 1) から `--upgrade` で版 4 に移し、
+/// 範囲の変化 (狭まる・広がる) は E9060、範囲を外す (署名の変化) は E9061 で止まる。契約の弱化 (post を外す) は `contract_changes_are_gated_by_direction`。
+#[test]
+fn range_type_is_recorded_migrated_from_an_old_lock_and_gated() {
+    let f = setup("range_gate");
+    let with = |r: &str| format!("type gl.Pct = u8{} pub\n\n{}", r, GL1);
+    let accept = |f: &Fx| {
+        let d = all(&f.w.ksn(&["lock", "--diff"], &f.app));
+        let a = token(&d, "gl").unwrap_or_else(|| "gl".to_string());
+        assert_eq!(f.w.ksn(&["lock", "--accept", &a], &f.app).status.code(), Some(0), "{}", d);
+    };
+    f.bump(&with(" range 0..=100"));
+    accept(&f);
+    assert!(f.lock().contains("type gl.Pct = u8 range 0..=100 pub"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 範囲型の前の古い lock (版 1。api なし) からの移行: --upgrade で版 4 に上がり、記録は承認の門を通して入る。
+    let v1: String = f.lock()
+        .lines()
+        .take_while(|l| !l.starts_with("trusted"))
+        .filter(|l| !l.starts_with("version = \""))
+        .map(|l| format!("{}\n", l))
+        .collect::<String>()
+        .replacen("version = 4", "version = 1", 1);
+    write(&f.app.join("kasane.lock"), &v1);
+    let o = f.w.ksn(&["lock", "--upgrade"], &f.app);
+    assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+    assert!(f.lock().starts_with("version = 4\n") && !f.lock().contains("gl.Pct"), "{}", f.lock());
+    accept(&f);
+    assert!(f.lock().contains("type gl.Pct = u8 range 0..=100 pub"), "{}", f.lock());
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 範囲が狭まる・広がるのは門 (E9060)。
+    for r in [" range 0..=50", " range 0..=200"] {
+        f.bump(&with(r));
+        let out = all(&f.check());
+        assert!(out.contains("E9060") && out.contains("range") && !out.contains("E9061"), "{}: {}", r, out);
+        accept(&f);
+        assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    }
+    // 範囲を外す (区別型になる) のは署名の変化 (E9061)。
+    f.bump(&with(""));
+    let out = all(&f.check());
+    assert!(out.contains("E9061") && out.contains("gl.Pct") && !out.contains("E9060"), "{}", out);
+}
+
 #[test]
 fn narrowed_and_added_definitions_stop_with_e9062() {
     let f = setup("narrow");

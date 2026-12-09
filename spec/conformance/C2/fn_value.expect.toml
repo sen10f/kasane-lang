@@ -1,0 +1,2 @@
+# 前後条件 (3.1): pre を持つ panics never の関数は関数値にできない
+reject = "E4045"

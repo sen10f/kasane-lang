@@ -1,0 +1,14 @@
+type t.NodeId = usize pub
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let a = t.NodeId.new(7usize)
+    let b = t.next(a)
+    core.check.is_true(a < b)
+    core.check.is_true(a == t.NodeId.new(7usize))
+    core.check.eq(b.get(), 8usize)
+    std.io.print_line("ok")
+end t.main
+
+fn t.next(a: t.NodeId) -> t.NodeId uses [] panics never pub
+    t.NodeId.new(a.get().wrapping_add(1usize))
+end t.next

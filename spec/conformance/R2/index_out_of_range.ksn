@@ -1,0 +1,9 @@
+type t.Slot = usize range 0..=8 pub
+
+fn t.at(a: &[u8; 8], i: t.Slot) -> u8 uses [] panics never pub
+    a[i.get()]
+end t.at
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

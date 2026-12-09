@@ -1,0 +1,5 @@
+type t.Bad = u8 range 10..=5 pub
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

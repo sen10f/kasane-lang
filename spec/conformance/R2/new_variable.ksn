@@ -1,0 +1,9 @@
+type t.Percent = u8 range 0..=100 pub
+
+fn t.f(x: u8) -> t.Percent uses [] panics never pub
+    t.Percent.new(x)
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

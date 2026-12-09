@@ -1,0 +1,10 @@
+fn t.bad(x: u32) -> u32 uses [] panics may pub
+  post result < x
+    x
+end t.bad
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    std.io.print_line("start")?
+    core.check.eq(t.bad(3u32), 0u32)
+    Ok(())
+end t.main

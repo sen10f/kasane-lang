@@ -3,7 +3,7 @@
 `<名>.expect.toml` (stdout・exit・stderr_line) と照らす。wasm は対象に入れない (承認 Q9)。期待値は仕様書の例とは共有しない。
 使い方: python3 -I tests/conformance.py [--ksn PATH] [--only P4] [--jobs 8] [--json FILE]
   `--json FILE`: 結果 ({ "P4/div_zero": {"vm": "ok", "native": "ok"}, .. }。値は ok / xfail / FAIL / XPASS) を書く。docs/engine-matrix.md の生成 (tests/engine_matrix.py) の入力
-期待値の欄: stdout (全体が一致)、exit (終了コード)、stderr_line (stderr の診断の行 (`panic: `・`Error: ` で始まる行) がちょうどこの 1 行。
+期待値の欄: reject = "E2086" (拒否の項目。`ksn check` が失敗しその符号が出る。実行はしない)、stdout (全体が一致)、exit (終了コード)、stderr_line (stderr の診断の行 (`panic: `・`Error: ` で始まる行) がちょうどこの 1 行。
 省けば見ない)、unsafe = true (t を unsafe のモジュールにする)、
 xfail = "理由" (意味の基準で決めたが処理系がまだ直していない期待値。両実行系とも合わないことを要求し、合ってしまったら XPASS で失敗にする = 直ったら xfail を外す)。知らない欄は誤り。VM は `--engine=vm` で走らせ、木走査への退避は失敗にする
 (環境の KSN_ENGINE は外す)。1 件でも合わなければ、また照らす入力が 0 件なら終了コード 1。
@@ -21,7 +21,7 @@ ap.add_argument('--json', default='')
 a = ap.parse_args()
 ksn = os.path.abspath(a.ksn)
 ENV = {k: v for k, v in os.environ.items() if k != 'KSN_ENGINE'}
-KEYS = {'stdout', 'exit', 'stderr_line', 'unsafe', 'xfail'}
+KEYS = {'stdout', 'exit', 'stderr_line', 'unsafe', 'xfail', 'reject'}
 
 
 def run(cmd, cwd):
@@ -59,6 +59,11 @@ def job(src):
         open(os.path.join(d, 'kasane.toml'), 'w').write(TOML.format(unsafe='[unsafe]\nmodules = ["t"]\n\n' if exp.get('unsafe') else ''))
         open(os.path.join(d, 'kasane.lock'), 'w').write('version = 1\n')
         shutil.copy(src, os.path.join(d, 'src', 't.ksn'))
+        if 'reject' in exp:
+            # 拒否の項目: `ksn check` が失敗し、診断にこの符号が出ること (実行系は関係しない。状態の欄は check)。
+            rc, out, err = run([ksn, 'check'], d)
+            bad = [] if rc not in (0, 'timeout') and exp['reject'] in out + err else [f'check: {exp["reject"]} で拒まれるはず (終了 {rc}): {(out + err)[-300:]!r}']
+            return name, bad, {'check': 'FAIL' if bad else 'ok'}
         res = {'vm': compare('vm', run([ksn, 'run', '--engine=vm'], d), exp)}
         b = run([ksn, 'build', '--release'], d)
         exe = os.path.join(d, 'target', 'release', 't.exe' if os.name == 'nt' else 't')

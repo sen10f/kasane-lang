@@ -1,0 +1,14 @@
+fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n
+    x
+end t.at
+
+fn t.first(x: u32, n: u32) -> u32 uses [] panics may pub
+    t.at(x, n)
+end t.first
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    std.io.print_line("start")?
+    core.check.eq(t.first(9u32, 5u32), 0u32)
+    Ok(())
+end t.main

@@ -1,0 +1,9 @@
+fn t.f(b: u8) -> u8 uses [] panics never pub
+    match b {
+        0..=254 => 0u8
+    }
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

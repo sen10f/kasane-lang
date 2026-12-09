@@ -1,0 +1,2 @@
+# NonZero (3.1「NonZero と Below」): panics never の関数の素の整数による除算は除数が 0 でないと示せず拒む (NonZero の .get() なら通る。R1/nonzero)
+reject = "E4004"

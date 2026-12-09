@@ -1,0 +1,4 @@
+# 前後条件 (3.1): panics never の関数の pre は panics may の呼ぶ側が呼ぶ直前に確かめる (101)
+stdout = "start\n"
+exit = 101
+stderr_line = "panic: pre violated in t.at: x < n"

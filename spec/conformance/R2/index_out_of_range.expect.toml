@@ -1,0 +1,2 @@
+# Below (3.1「NonZero と Below」): 範囲が配列の長さに収まらない範囲型の添字は panics never の関数で示せず拒む
+reject = "E4003"

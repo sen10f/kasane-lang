@@ -1,0 +1,38 @@
+type t.Percent = u8 range 0..=100 pub
+
+type t.Temp = i16 range -40..=60 pub
+
+fn t.grade(p: t.Percent) -> u8 uses [] panics never pub
+    match p {
+        0..=49 => 0u8
+        50..=89 => 1u8
+        90..=100 => 2u8
+    }
+end t.grade
+
+fn t.half(p: t.Percent) -> u8 uses [] panics never pub
+    p.get() / 2u8
+end t.half
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let a = t.Percent.new(50u8)
+    let b = t.Percent.new(100u8)
+    std.io.print_line("cmp")?
+    core.check.is_true(a < b)
+    core.check.is_true(a != b)
+    core.check.eq(t.half(a), 25u8)
+    core.check.eq(t.parse(100u8), 100u8)
+    core.check.eq(t.parse(101u8), 255u8)
+    core.check.eq(t.grade(a), 1u8)
+    core.check.eq(t.grade(b), 2u8)
+    core.check.eq(t.Temp.new(-40i16).get(), -40i16)
+    std.io.print_line("done")?
+    Ok(())
+end t.main
+
+fn t.parse(x: u8) -> u8 uses [] panics never pub
+    match t.Percent.try_from_u8(x) {
+        Ok(p) => p.get()
+        Err(_) => 255u8
+    }
+end t.parse

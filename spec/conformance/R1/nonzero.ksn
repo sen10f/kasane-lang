@@ -1,0 +1,17 @@
+fn t.div(a: u32, n: core.num.NonZeroU32) -> u32 uses [] panics never pub
+    a / n.get()
+end t.div
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    core.check.eq(t.div(100u32, core.num.NonZeroU32.new(7u32)), 14u32)
+    core.check.eq(t.try_div(100u32, 0u32), 0u32)
+    core.check.eq(t.try_div(100u32, 4u32), 25u32)
+    std.io.print_line("ok")
+end t.main
+
+fn t.try_div(a: u32, d: u32) -> u32 uses [] panics never pub
+    match core.num.NonZeroU32.try_from_u32(d) {
+        Ok(n) => t.div(a, n)
+        Err(_) => 0u32
+    }
+end t.try_div

@@ -1,0 +1,12 @@
+type t.Slot = usize range 0..=7 pub
+
+fn t.at(a: &[u8; 8], i: t.Slot) -> u8 uses [] panics never pub
+    a[i.get()]
+end t.at
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    let a = [10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8]
+    core.check.eq(t.at(&a, t.Slot.new(0usize)), 10u8)
+    core.check.eq(t.at(&a, t.Slot.new(7usize)), 17u8)
+    std.io.print_line("ok")
+end t.main
