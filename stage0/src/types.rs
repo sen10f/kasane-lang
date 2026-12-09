@@ -3313,6 +3313,8 @@ impl<'a> TypeCk<'a> {
                 // 素の整数の `wrapping_*` / `saturating_*` は無い (決定 29)。`Wrapping<T>` / `Saturating<T>` の演算子に書く。
                 let int_recv = matches!(deep.strip(), Ty::Prim(n) if crate::check::INT_PRIMS.contains(&n.as_str()));
                 if let (true, Some(m)) = (int_recv, removed_int_method(name)) {
+                    // 受け手が参照 (`c: &u8` の `c.wrapping_sub(..)`) のときは、直しが `*c` で包む印を付ける。
+                    let m = if matches!(self.deep(recv), Ty::Ref(..)) { format!("{m} [the receiver is a reference: dereference it, `*recv`]") } else { m };
                     self.diag("E2090", m, line);
                 } else {
                     self.diag("E1108", format!("type `{}` has no method `{}`{}", shown, name, hint), line);

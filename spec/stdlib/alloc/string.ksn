@@ -59,16 +59,17 @@ fn alloc.string.String.push[A: alloc.alloc.Allocator](self: &mut alloc.string.St
     if n == 4usize {
         lead = 240u32
     }
-    let mut shift = 0u32
+    let mut shift = core.num.Wrapping.new(0u32)
     for _ in core.iter.range(1usize, n) {
-        shift = shift.wrapping_add(6u32)
+        shift = shift + core.num.Wrapping.new(6u32)
     }
     for i in core.iter.range(0usize, n) {
-        let q = code.wrapping_shr(shift)
+        let q = (core.num.Wrapping.new(code) >> shift.get()).get()
         let value = if i == 0usize {
-            lead.wrapping_add(q)
+            (core.num.Wrapping.new(lead) + core.num.Wrapping.new(q)).get()
         } else {
-            128u32.wrapping_add(q.wrapping_shl(26u32).wrapping_shr(26u32))
+            let w71 = core.num.Wrapping.new(128u32)
+            (w71 + core.num.Wrapping.new((core.num.Wrapping.new(q) << 26u32 >> 26u32).get())).get()
         }
         match u8.try_from_u32(value) {
             Ok(byte) => match self.buf.push_within_cap(byte) {
@@ -82,7 +83,7 @@ fn alloc.string.String.push[A: alloc.alloc.Allocator](self: &mut alloc.string.St
                 code: 2u32
             })
         }
-        shift = shift.wrapping_sub(6u32)
+        shift = shift - core.num.Wrapping.new(6u32)
     }
     Ok(())
 end alloc.string.String.push
@@ -130,12 +131,13 @@ fn alloc.string.String.push_i64[A: alloc.alloc.Allocator](self: &mut alloc.strin
         }
         let zero = 0i64
         let digit = if neg {
-            zero.wrapping_sub(r)
+            (core.num.Wrapping.new(zero) - core.num.Wrapping.new(r)).get()
         } else {
             r
         }
-        match u8.try_from_i64(digit) {
-            Ok(d8) => match self.buf.insert_within_cap(start, d8.wrapping_add(48u8)) {
+        let ascii = (core.num.Wrapping.new(digit) + core.num.Wrapping.new(48i64)).get()
+        match u8.try_from_i64(ascii) {
+            Ok(d8) => match self.buf.insert_within_cap(start, d8) {
                 Ok(_done) => {
                 }
                 Err(_) => return Err(alloc.alloc.AllocError {
@@ -195,7 +197,7 @@ fn alloc.string.String.push_u64[A: alloc.alloc.Allocator](self: &mut alloc.strin
             })
         }
         match u8.try_from_u64(digit) {
-            Ok(d8) => match self.buf.insert_within_cap(start, d8.wrapping_add(48u8)) {
+            Ok(d8) => match self.buf.insert_within_cap(start, d8) {
                 Ok(_done) => {
                 }
                 Err(_) => return Err(alloc.alloc.AllocError {
@@ -231,13 +233,14 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
     let mut i = 0usize
     while i < n {
         let mut same = false
-        if i.wrapping_add(m) <= n {
+        if (core.num.Wrapping.new(i) + core.num.Wrapping.new(m)).get() <= n {
             same = true
             let pat = from.as_bytes()
             let mut k = 0usize
             while k < m {
                 let mut eq = false
-                if let Some(x) = hay.get(i.wrapping_add(k)) {
+                let w240 = (core.num.Wrapping.new(i) + core.num.Wrapping.new(k)).get()
+                if let Some(x) = hay.get(w240) {
                     if let Some(y) = pat.get(k) {
                         eq = *x == *y
                     }
@@ -252,7 +255,8 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
         }
         if same {
             if let Some((_before, rest)) = text.split_at(start) {
-                if let Some((piece, _after)) = rest.split_at(i.wrapping_sub(start)) {
+                let w255 = (core.num.Wrapping.new(i) - core.num.Wrapping.new(start)).get()
+                if let Some((piece, _after)) = rest.split_at(w255) {
                     match out.push_str(piece) {
                         Ok(_done) => {
                         }
@@ -265,7 +269,7 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
                 }
                 Err(error) => return Err(error)
             }
-            i = i.wrapping_add(m)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(m)).get()
             start = i
         } else {
             i = i + 1usize
@@ -282,10 +286,11 @@ fn alloc.string.String.replace[A: alloc.alloc.Allocator](allocator: A, text: &st
 end alloc.string.String.replace
 
 fn alloc.string.String.reserve_bytes[A: alloc.alloc.Allocator](self: &mut alloc.string.String<A>, extra: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
-    let want = self.buf.len().wrapping_add(extra)
+    let want = (core.num.Wrapping.new(self.buf.len()) + core.num.Wrapping.new(extra)).get()
     let cap = self.buf.cap()
     if want > cap {
-        let doubled = cap.wrapping_mul(2usize).wrapping_add(4usize)
+        let w288 = core.num.Wrapping.new(cap)
+        let doubled = (w288 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
         let target = if want > doubled {
             want
         } else {

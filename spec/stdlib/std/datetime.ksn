@@ -24,7 +24,7 @@ fn std.datetime.DateTime.to_rfc3339(self: &std.datetime.DateTime) -> Result<std.
     let mut out = std.string.String.new()
     if self.year < 0i64 {
         out.push('-')?
-        std.datetime.push_digits(&mut out, self.year.wrapping_neg(), 4usize)?
+        std.datetime.push_digits(&mut out, (-core.num.Wrapping.new(self.year)).get(), 4usize)?
     } else {
         std.datetime.push_digits(&mut out, self.year, 4usize)?
     }
@@ -54,32 +54,51 @@ end std.datetime.DateTime.to_rfc3339
 
 fn std.datetime.DateTime.unix_seconds(self: &std.datetime.DateTime) -> i64 uses [] panics never pub
     let days = std.datetime.days_from_civil(self.year, self.month, self.day)
-    let secs = days.wrapping_mul(86_400i64).wrapping_add(self.hour.wrapping_mul(3600i64))
-    secs.wrapping_add(self.minute.wrapping_mul(60i64)).wrapping_add(self.second)
+    let w57 = core.num.Wrapping.new(days)
+    let w57a = w57 * core.num.Wrapping.new(86_400i64)
+    let w59 = (core.num.Wrapping.new(self.hour) * core.num.Wrapping.new(3600i64)).get()
+    let secs = (w57a + core.num.Wrapping.new(w59)).get()
+    let w58 = (core.num.Wrapping.new(self.minute) * core.num.Wrapping.new(60i64)).get()
+    let w61 = core.num.Wrapping.new(secs)
+    (w61 + core.num.Wrapping.new(w58) + core.num.Wrapping.new(self.second)).get()
 end std.datetime.DateTime.unix_seconds
 
 fn std.datetime.date_of_days(days: i64) -> std.datetime.DateTime uses [] panics never pub
-    let z = days.wrapping_add(719_468i64)
+    let z = (core.num.Wrapping.new(days) + core.num.Wrapping.new(719_468i64)).get()
     let era = std.time.div_floor(z, 146_097i64)
-    let doe = z.wrapping_sub(era.wrapping_mul(146_097i64))
+    let w_doe = core.num.Wrapping.new(z)
+    let doe = (w_doe - core.num.Wrapping.new(era) * core.num.Wrapping.new(146_097i64)).get()
     let c1 = std.time.div_floor(doe, 1460i64)
     let c2 = std.time.div_floor(doe, 36_524i64)
     let c3 = std.time.div_floor(doe, 146_096i64)
-    let yoe_num = doe.wrapping_sub(c1).wrapping_add(c2).wrapping_sub(c3)
+    let w74 = core.num.Wrapping.new(doe)
+    let w74a = w74 - core.num.Wrapping.new(c1)
+    let w74b = w74a + core.num.Wrapping.new(c2)
+    let yoe_num = (w74b - core.num.Wrapping.new(c3)).get()
     let yoe = std.time.div_floor(yoe_num, 365i64)
-    let c4 = yoe.wrapping_mul(365i64).wrapping_add(std.time.div_floor(yoe, 4i64))
-    let doy = doe.wrapping_sub(c4.wrapping_sub(std.time.div_floor(yoe, 100i64)))
-    let mp = std.time.div_floor(doy.wrapping_mul(5i64).wrapping_add(2i64), 153i64)
-    let c5 = std.time.div_floor(mp.wrapping_mul(153i64).wrapping_add(2i64), 5i64)
-    let day = doy.wrapping_sub(c5).wrapping_add(1i64)
+    let w70 = core.num.Wrapping.new(yoe)
+    let w70a = w70 * core.num.Wrapping.new(365i64)
+    let c4 = (w70a + core.num.Wrapping.new(std.time.div_floor(yoe, 4i64))).get()
+    let d100 = std.time.div_floor(yoe, 100i64)
+    let w_doy = core.num.Wrapping.new(doe)
+    let doy = (w_doy - core.num.Wrapping.new(c4) + core.num.Wrapping.new(d100)).get()
+    let w_mpn = core.num.Wrapping.new(doy)
+    let mpn = (w_mpn * core.num.Wrapping.new(5i64) + core.num.Wrapping.new(2i64)).get()
+    let mp = std.time.div_floor(mpn, 153i64)
+    let w_c5n = core.num.Wrapping.new(mp)
+    let c5n = (w_c5n * core.num.Wrapping.new(153i64) + core.num.Wrapping.new(2i64)).get()
+    let c5 = std.time.div_floor(c5n, 5i64)
+    let w86 = core.num.Wrapping.new(doy)
+    let day = (w86 - core.num.Wrapping.new(c5) + core.num.Wrapping.new(1i64)).get()
     let month = if mp >= 10i64 {
         mp - 9i64
     } else {
-        mp.wrapping_add(3i64)
+        (core.num.Wrapping.new(mp) + core.num.Wrapping.new(3i64)).get()
     }
-    let y = yoe.wrapping_add(era.wrapping_mul(400i64))
+    let w85 = (core.num.Wrapping.new(era) * core.num.Wrapping.new(400i64)).get()
+    let y = (core.num.Wrapping.new(yoe) + core.num.Wrapping.new(w85)).get()
     let year = if month <= 2i64 {
-        y.wrapping_add(1i64)
+        (core.num.Wrapping.new(y) + core.num.Wrapping.new(1i64)).get()
     } else {
         y
     }
@@ -88,22 +107,33 @@ end std.datetime.date_of_days
 
 fn std.datetime.days_from_civil(year: i64, month: i64, day: i64) -> i64 uses [] panics never pub
     let y = if month <= 2i64 {
-        year.wrapping_sub(1i64)
+        (core.num.Wrapping.new(year) - core.num.Wrapping.new(1i64)).get()
     } else {
         year
     }
     let era = std.time.div_floor(y, 400i64)
-    let yoe = y.wrapping_sub(era.wrapping_mul(400i64))
+    let w_yoe = core.num.Wrapping.new(y)
+    let yoe = (w_yoe - core.num.Wrapping.new(era) * core.num.Wrapping.new(400i64)).get()
     let mp = if month > 2i64 {
         month - 3i64
     } else {
-        month.wrapping_add(9i64)
+        (core.num.Wrapping.new(month) + core.num.Wrapping.new(9i64)).get()
     }
-    let c1 = std.time.div_floor(mp.wrapping_mul(153i64).wrapping_add(2i64), 5i64)
-    let doy = c1.wrapping_add(day).wrapping_sub(1i64)
-    let c2 = yoe.wrapping_mul(365i64).wrapping_add(std.time.div_floor(yoe, 4i64))
-    let doe = c2.wrapping_sub(std.time.div_floor(yoe, 100i64)).wrapping_add(doy)
-    era.wrapping_mul(146_097i64).wrapping_add(doe).wrapping_sub(719_468i64)
+    let w_c1n = core.num.Wrapping.new(mp)
+    let c1n = (w_c1n * core.num.Wrapping.new(153i64) + core.num.Wrapping.new(2i64)).get()
+    let c1 = std.time.div_floor(c1n, 5i64)
+    let w103 = core.num.Wrapping.new(c1)
+    let doy = (w103 + core.num.Wrapping.new(day) - core.num.Wrapping.new(1i64)).get()
+    let w121 = core.num.Wrapping.new(yoe)
+    let w121a = w121 * core.num.Wrapping.new(365i64)
+    let c2 = (w121a + core.num.Wrapping.new(std.time.div_floor(yoe, 4i64))).get()
+    let w128 = core.num.Wrapping.new(c2)
+    let w128a = w128 - core.num.Wrapping.new(std.time.div_floor(yoe, 100i64))
+    let doe = (w128a + core.num.Wrapping.new(doy)).get()
+    let w106 = core.num.Wrapping.new(era)
+    let w106a = w106 * core.num.Wrapping.new(146_097i64)
+    let w106b = w106a + core.num.Wrapping.new(doe)
+    (w106b - core.num.Wrapping.new(719_468i64)).get()
 end std.datetime.days_from_civil
 
 fn std.datetime.days_in_month(year: i64, month: i64) -> i64 uses [] panics never pub
@@ -125,7 +155,7 @@ end std.datetime.days_in_month
 fn std.datetime.digit_at(b: &[u8], at: usize) -> Option<i64> uses [] panics never
     match b.get(at) {
         Some(c) => if *c >= b'0' && *c <= b'9' {
-            Some(i64.from_u8(c.wrapping_sub(b'0')))
+            Some(i64.from_u8((core.num.Wrapping.new(*c) - core.num.Wrapping.new(b'0')).get()))
         } else {
             None
         }
@@ -214,9 +244,9 @@ fn std.datetime.parse_rfc3339(text: &str) -> Result<std.datetime.DateTime, std.d
         return Err(std.datetime.Error.OutOfRange(17usize))
     }
     let mut at = 19usize
-    let mut nanos = 0i64
+    let mut nanos = core.num.Wrapping.new(0i64)
     if b.get(at) == Some(&b'.') {
-        at = at.wrapping_add(1usize)
+        at = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
         let start = at
         let mut kept = 0usize
         let mut scan = true
@@ -224,10 +254,10 @@ fn std.datetime.parse_rfc3339(text: &str) -> Result<std.datetime.DateTime, std.d
             match std.datetime.digit_at(b, at) {
                 Some(d) => {
                     if kept < 9usize {
-                        nanos = nanos.wrapping_mul(10i64).wrapping_add(d)
+                        nanos = nanos * core.num.Wrapping.new(10i64) + core.num.Wrapping.new(d)
                         kept = kept + 1usize
                     }
-                    at = at.wrapping_add(1usize)
+                    at = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
                 }
                 None => {
                     scan = false
@@ -238,26 +268,31 @@ fn std.datetime.parse_rfc3339(text: &str) -> Result<std.datetime.DateTime, std.d
             return Err(std.datetime.Error.Unexpected(at))
         }
         while kept < 9usize {
-            nanos = nanos.wrapping_mul(10i64)
+            nanos = nanos * core.num.Wrapping.new(10i64)
             kept = kept + 1usize
         }
     }
-    let mut offset = 0i64
+    let mut offset = core.num.Wrapping.new(0i64)
     match b.get(at) {
         Some(c) => if *c == b'Z' || *c == b'z' {
-            at = at.wrapping_add(1usize)
+            at = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
         } else if *c == b'+' || *c == b'-' {
-            let oh = std.datetime.read_fixed(b, at.wrapping_add(1usize), 2usize)?
-            std.datetime.expect_byte(b, at.wrapping_add(3usize), b':', b':')?
-            let om = std.datetime.read_fixed(b, at.wrapping_add(4usize), 2usize)?
+            let w250 = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
+            let oh = std.datetime.read_fixed(b, w250, 2usize)?
+            let w251 = (core.num.Wrapping.new(at) + core.num.Wrapping.new(3usize)).get()
+            std.datetime.expect_byte(b, w251, b':', b':')?
+            let w252 = (core.num.Wrapping.new(at) + core.num.Wrapping.new(4usize)).get()
+            let om = std.datetime.read_fixed(b, w252, 2usize)?
             if oh > 23i64 || om > 59i64 {
-                return Err(std.datetime.Error.OutOfRange(at.wrapping_add(1usize)))
+                let w254 = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
+                return Err(std.datetime.Error.OutOfRange(w254))
             }
-            offset = oh.wrapping_mul(60i64).wrapping_add(om)
+            let w256 = core.num.Wrapping.new(oh)
+            offset = w256 * core.num.Wrapping.new(60i64) + core.num.Wrapping.new(om)
             if *c == b'-' {
-                offset = offset.wrapping_neg()
+                offset = -offset
             }
-            at = at.wrapping_add(6usize)
+            at = (core.num.Wrapping.new(at) + core.num.Wrapping.new(6usize)).get()
         } else {
             return Err(std.datetime.Error.Unexpected(at))
         }
@@ -267,31 +302,32 @@ fn std.datetime.parse_rfc3339(text: &str) -> Result<std.datetime.DateTime, std.d
         return Err(std.datetime.Error.Trailing(at))
     }
     let local = std.datetime.make(year, month, day, hour, minute, second, 0i64)
-    let secs = local.unix_seconds().wrapping_sub(offset.wrapping_mul(60i64))
+    let w284 = core.num.Wrapping.new(local.unix_seconds())
+    let secs = (w284 - core.num.Wrapping.new((offset * core.num.Wrapping.new(60i64)).get())).get()
     let utc = std.datetime.from_unix_seconds(secs)
-    Ok(std.datetime.with_time(utc, utc.hour, utc.minute, utc.second, nanos))
+    Ok(std.datetime.with_time(utc, utc.hour, utc.minute, utc.second, nanos.get()))
 end std.datetime.parse_rfc3339
 
 fn std.datetime.push_digits(out: &mut std.string.String, value: i64, width: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
-    let mut p = 1i64
+    let mut p = core.num.Wrapping.new(1i64)
     for _ in core.iter.range(1usize, width) {
-        p = p.wrapping_mul(10i64)
+        p = p * core.num.Wrapping.new(10i64)
     }
     for _ in core.iter.range(0usize, width) {
-        let d = std.time.rem_floor(std.time.div_floor(value, p), 10i64)
+        let d = std.time.rem_floor(std.time.div_floor(value, p.get()), 10i64)
         out.push_i64(d)?
-        p = std.time.div_floor(p, 10i64)
+        p = core.num.Wrapping.new(std.time.div_floor(p.get(), 10i64))
     }
     Ok(())
 end std.datetime.push_digits
 
 fn std.datetime.read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, std.datetime.Error> uses [] panics never
-    let mut v = 0i64
+    let mut v = core.num.Wrapping.new(0i64)
     for k in core.iter.range(0usize, count) {
-        let pos = at.wrapping_add(k)
+        let pos = (core.num.Wrapping.new(at) + core.num.Wrapping.new(k)).get()
         match std.datetime.digit_at(b, pos) {
             Some(d) => {
-                v = v.wrapping_mul(10i64).wrapping_add(d)
+                v = v * core.num.Wrapping.new(10i64) + core.num.Wrapping.new(d)
             }
             None => {
                 if pos >= b.len() {
@@ -301,7 +337,7 @@ fn std.datetime.read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, std
             }
         }
     }
-    Ok(v)
+    Ok(v.get())
 end std.datetime.read_fixed
 
 fn std.datetime.with_time(base: std.datetime.DateTime, hour: i64, minute: i64, second: i64, nanos: i64) -> std.datetime.DateTime uses [] panics never pub

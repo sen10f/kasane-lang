@@ -8,8 +8,6 @@ const DEFAULT_COUNT: usize = 100usize;
 
 const DEFAULT_DB: &str = "todos.json";
 
-#[uses(alloc, env::args, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, state, thread, time::wall)]
-#[panics(may)]
 fn main() -> Result<(), todo::error::Error> {
     if std::env::arg_count() == 0usize {
         std::io::print_line("usage: todo <address> <count> <db-path> <workers>")?;
@@ -26,8 +24,6 @@ pub fn report(n: usize) -> Result<(), todo::error::Error> {
     Ok(())
 }
 
-#[uses(alloc, env::args, io::console::out, io::fs::read, io::fs::write, io::net::listen, rand, state, thread, time::wall)]
-#[panics(may)]
 fn serve_cli() -> Result<(), todo::error::Error> {
     let address = match std::env::arg(0usize) {
         Some(a) => a,
@@ -59,8 +55,6 @@ fn serve_cli() -> Result<(), todo::error::Error> {
     report(n)
 }
 
-#[uses(alloc, io::fs::read, io::fs::write, io::net::listen, rand, time::wall)]
-#[panics(never)]
 fn serve_in_turn(address: &str, count: usize, path: &str) -> Result<usize, todo::error::Error> {
     {
         #[with(close = core::mem::drop(listener.close()))]
@@ -70,8 +64,6 @@ fn serve_in_turn(address: &str, count: usize, path: &str) -> Result<usize, todo:
     }
 }
 
-#[uses(alloc, io::fs::read, io::fs::write, io::net::listen, rand, state, thread, time::wall)]
-#[panics(may)]
 fn serve_pooled(address: &str, count: usize, path: &str, workers: usize) -> Result<usize, todo::error::Error> {
     {
         #[with(close = core::mem::drop(listener.close()))]

@@ -18,8 +18,6 @@ fn args() -> Result<std::vec::Vec<std::string::String>, notes::error::Error> {
     Ok(out)
 }
 
-#[uses(alloc, env::args, io::console::out, io::fs::read, io::fs::write, time::wall)]
-#[panics(never)]
 fn main() -> Result<(), notes::error::Error> {
     if std::env::arg_count() == 0usize {
         std::io::print_line(USAGE)?;

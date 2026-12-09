@@ -16,6 +16,38 @@ pub struct NonZeroU8(u8);
 #[range(1, 18_446_744_073_709_551_615)]
 pub struct NonZeroUsize(usize);
 
+impl Saturating {
+    #[uses()]
+    #[panics(never)]
+    pub fn get<T: Int>(self: Saturating<T>) -> T {
+        self.value
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub const fn new<T: Int>(x: T) -> Saturating<T> {
+        Saturating {
+            value: x,
+        }
+    }
+}
+
+impl Wrapping {
+    #[uses()]
+    #[panics(never)]
+    pub fn get<T: Int>(self: Wrapping<T>) -> T {
+        self.value
+    }
+
+    #[uses()]
+    #[panics(never)]
+    pub const fn new<T: Int>(x: T) -> Wrapping<T> {
+        Wrapping {
+            value: x,
+        }
+    }
+}
+
 impl f32 {
     #[uses()]
     #[panics(never)]

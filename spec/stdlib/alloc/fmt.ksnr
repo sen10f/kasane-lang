@@ -141,7 +141,7 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
     if value < 0i64 {
         let mut mag = 9_223_372_036_854_775_808u64;
         if value != core::num::i64::MIN {
-            mag = match u64.try_from_i64(value.wrapping_neg()) {
+            mag = match u64.try_from_i64((-core::num::Wrapping::new(value)).get()) {
                 Ok(w) => w,
                 Err(_) => 0u64,
             }
@@ -160,27 +160,27 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
 #[panics(never)]
 fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: bool, mag: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     let radix = u64.from_u32(spec.radix);
-    let mut n = 1usize;
+    let mut n = core::num::Wrapping::new(1usize);
     let mut div = 1u64;
     let mut quot = match mag.checked_div(div) {
         Some(w) => w,
         None => 0u64,
     };
     while quot >= radix {
-        div = div.wrapping_mul(radix);
-        n = n.wrapping_add(1usize);
+        div = (core::num::Wrapping::new(div) * core::num::Wrapping::new(radix)).get();
+        n = n + core::num::Wrapping::new(1usize);
         quot = match mag.checked_div(div) {
             Some(w) => w,
             None => 0u64,
         }
     }
-    let mut total = n;
+    let mut total = n.get();
     if neg {
-        total = n.wrapping_add(1usize)
+        total = (n + core::num::Wrapping::new(1usize)).get()
     }
     let mut fill_n = 0usize;
     if spec.width > total {
-        fill_n = spec.width.wrapping_sub(total)
+        fill_n = (core::num::Wrapping::new(spec.width) - core::num::Wrapping::new(total)).get()
     }
     let zeros = spec.fill == '0' && !spec.left;
     if neg && zeros {
@@ -219,7 +219,7 @@ fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: 
 pub fn write_str<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, text: &str, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     let mut fill_n = 0usize;
     if spec.width > text.len() {
-        fill_n = spec.width.wrapping_sub(text.len())
+        fill_n = (core::num::Wrapping::new(spec.width) - core::num::Wrapping::new(text.len())).get()
     }
     if !spec.left {
         pad(b, spec.fill, fill_n)?

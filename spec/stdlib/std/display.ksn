@@ -118,7 +118,8 @@ fn std.display.Gpu.atlas_upload(self: &mut std.display.Gpu, w: i32, h: i32, pixe
     if w <= 0i32 || h <= 0i32 || w > 1024i32 || h > 1024i32 {
         return Err(std.display.Error.BadSize)
     }
-    let need = match usize.try_from_i32(w.wrapping_mul(h)) {
+    let w121 = (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
+    let need = match usize.try_from_i32(w121) {
         Ok(n) => n
         Err(_) => return Err(std.display.Error.BadSize)
     }
@@ -316,7 +317,8 @@ fn std.display.png_write(path: &str, w: i32, h: i32, rgba: &[u8]) -> Result<(), 
         Ok(v) => v
         Err(_) => return Err(std.display.Error.BadSize)
     }
-    let need = wu.wrapping_mul(hu).wrapping_mul(4u64)
+    let w319 = core.num.Wrapping.new(wu)
+    let need = (w319 * core.num.Wrapping.new(hu) * core.num.Wrapping.new(4u64)).get()
     if wu == 0u64 || hu == 0u64 || u64.from_usize(rgba.len()) < need {
         return Err(std.display.Error.BadSize)
     }

@@ -231,10 +231,12 @@ fn std.json.decode_field(doc: &std.json.Doc, v: std.json.Value, name: &str, inde
     match std.json.obj_at(doc, v.at) {
         Some((first, pairs)) => {
             for k in core.iter.range(0usize, pairs) {
-                let slot = first.wrapping_add(k.wrapping_mul(2usize))
+                let w234 = (core.num.Wrapping.new(k) * core.num.Wrapping.new(2usize)).get()
+                let slot = (core.num.Wrapping.new(first) + core.num.Wrapping.new(w234)).get()
                 let key = std.json.str_at(doc, std.json.link_at(doc, slot)?)?
                 if key == name {
-                    let at = std.json.link_at(doc, slot.wrapping_add(1usize))?
+                    let w238 = (core.num.Wrapping.new(slot) + core.num.Wrapping.new(1usize)).get()
+                    let at = std.json.link_at(doc, w238)?
                     return Ok(std.json.Value {
                         at: at
                     })
@@ -292,7 +294,8 @@ fn std.json.decode_item(doc: &std.json.Doc, v: std.json.Value, index: usize) -> 
             if index >= count {
                 return Err(std.json.Error.Eof)
             }
-            let at = std.json.link_at(doc, first.wrapping_add(index))?
+            let w295 = (core.num.Wrapping.new(first) + core.num.Wrapping.new(index)).get()
+            let at = std.json.link_at(doc, w295)?
             Ok(std.json.Value {
                 at: at
             })
@@ -384,7 +387,8 @@ fn std.json.decode_variant(doc: &std.json.Doc, v: std.json.Value) -> Result<(&st
                 return Err(std.json.Error.TypeMismatch(std.json.Kind.Object))
             }
             let name = std.json.str_at(doc, std.json.link_at(doc, first)?)?
-            let at = std.json.link_at(doc, first.wrapping_add(1usize))?
+            let w387 = (core.num.Wrapping.new(first) + core.num.Wrapping.new(1usize)).get()
+            let at = std.json.link_at(doc, w387)?
             Ok((name, Some(std.json.Value {
                 at: at
             })))
@@ -394,18 +398,18 @@ fn std.json.decode_variant(doc: &std.json.Doc, v: std.json.Value) -> Result<(&st
 end std.json.decode_variant
 
 fn std.json.digits(src: &[u8], pos: usize) -> usize uses [] panics never
-    let mut i = pos
+    let mut i = core.num.Wrapping.new(pos)
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c >= b'0' && *c <= b'9' {
-                i = i.wrapping_add(1usize)
+                i = i + core.num.Wrapping.new(1usize)
             } else {
                 break
             }
             None => break
         }
     }
-    i
+    i.get()
 end std.json.digits
 
 fn std.json.flush(doc: &mut std.json.Doc, items: &std.vec.Vec<usize>) -> Result<(), std.json.Error> uses [alloc] panics never
@@ -422,10 +426,10 @@ end std.json.flush
 fn std.json.hex4(src: &[u8], pos: usize) -> Result<u32, std.json.Error> uses [] panics never
     let mut value = 0u32
     for k in core.iter.range(0usize, 4usize) {
-        match src.get(pos.wrapping_add(k)) {
+        match src.get((core.num.Wrapping.new(pos) + core.num.Wrapping.new(k)).get()) {
             Some(c) => match std.json.hex_value(*c) {
                 Some(d) => {
-                    value = value.wrapping_shl(4u32) | d
+                    value = (core.num.Wrapping.new(value) << 4u32).get() | d
                 }
                 None => return Err(std.json.Error.BadEscape(pos))
             }
@@ -436,22 +440,24 @@ fn std.json.hex4(src: &[u8], pos: usize) -> Result<u32, std.json.Error> uses [] 
 end std.json.hex4
 
 fn std.json.hex_char(n: u32) -> char uses [] panics never
-    let mut code = n.wrapping_add(87u32)
+    let mut code = (core.num.Wrapping.new(n) + core.num.Wrapping.new(87u32)).get()
     if n < 10u32 {
-        code = n.wrapping_add(48u32)
+        code = (core.num.Wrapping.new(n) + core.num.Wrapping.new(48u32)).get()
     }
     std.json.char_of(code)
 end std.json.hex_char
 
 fn std.json.hex_value(c: u8) -> Option<u32> uses [] panics never
     if c >= b'0' && c <= b'9' {
-        return Some(u32.from_u8(c.wrapping_sub(b'0')))
+        return Some(u32.from_u8((core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()))
     }
     if c >= b'a' && c <= b'f' {
-        return Some(u32.from_u8(c.wrapping_sub(b'a')).wrapping_add(10u32))
+        let w451 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'a')).get()
+        return Some((core.num.Wrapping.new(u32.from_u8(w451)) + core.num.Wrapping.new(10u32)).get())
     }
     if c >= b'A' && c <= b'F' {
-        return Some(u32.from_u8(c.wrapping_sub(b'A')).wrapping_add(10u32))
+        let w454 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'A')).get()
+        return Some((core.num.Wrapping.new(u32.from_u8(w454)) + core.num.Wrapping.new(10u32)).get())
     }
     None
 end std.json.hex_value
@@ -553,16 +559,19 @@ end std.json.parse
 
 fn std.json.parse_array(doc: &mut std.json.Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), std.json.Error> uses [alloc] panics never stack 4096
     let mut items = std.json.new_links()
-    let mut i = std.json.skip_ws(src, pos.wrapping_add(1usize))
+    let w556 = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
+    let mut i = std.json.skip_ws(src, w556)
     let mut close = i
     if src.get(i) != Some(&b']') {
         loop {
-            let (child, after) = std.json.parse_value(doc, src, i, depth.wrapping_add(1usize))?
+            let w560 = (core.num.Wrapping.new(depth) + core.num.Wrapping.new(1usize)).get()
+            let (child, after) = std.json.parse_value(doc, src, i, w560)?
             items.push(child)?
             let j = std.json.skip_ws(src, after)
             match src.get(j) {
                 Some(b',') => {
-                    i = std.json.skip_ws(src, j.wrapping_add(1usize))
+                    let w565 = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
+                    i = std.json.skip_ws(src, w565)
                 }
                 Some(b']') => {
                     close = j
@@ -577,12 +586,12 @@ fn std.json.parse_array(doc: &mut std.json.Doc, src: &[u8], pos: usize, depth: u
     let count = items.len()
     std.json.flush(doc, &items)?
     let at = std.json.push_node(doc, std.json.Node.Array(first, count))?
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core.num.Wrapping.new(close) + core.num.Wrapping.new(1usize)).get()))
 end std.json.parse_array
 
 fn std.json.parse_escape(src: &[u8], pos: usize, out: &mut std.string.String) -> Result<usize, std.json.Error> uses [alloc] panics never
-    let next = pos.wrapping_add(2usize)
-    match src.get(pos.wrapping_add(1usize)) {
+    let next = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(2usize)).get()
+    match src.get((core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()) {
         None => Err(std.json.Error.Eof)
         Some(b'u') => std.json.parse_unicode(src, pos, out)
         Some(b'"') => {
@@ -623,7 +632,7 @@ end std.json.parse_escape
 
 fn std.json.parse_literal(doc: &mut std.json.Doc, src: &[u8], pos: usize, word: &str, node: std.json.Node) -> Result<(usize, usize), std.json.Error> uses [alloc] panics never
     let want = word.as_bytes()
-    let stop = pos.wrapping_add(want.len())
+    let stop = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(want.len())).get()
     match src.sub(pos, stop) {
         Some(got) => if got == want {
             let at = std.json.push_node(doc, node)?
@@ -638,29 +647,31 @@ end std.json.parse_literal
 fn std.json.parse_number(doc: &mut std.json.Doc, src: &[u8], pos: usize) -> Result<(usize, usize), std.json.Error> uses [alloc] panics never
     let mut i = pos
     if src.get(i) == Some(&b'-') {
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     let int_end = std.json.digits(src, i)
     if int_end == i {
         return Err(std.json.Error.BadNumber(pos))
     }
-    if src.get(i) == Some(&b'0') && int_end != i.wrapping_add(1usize) {
+    let w647 = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+    if src.get(i) == Some(&b'0') && int_end != w647 {
         return Err(std.json.Error.BadNumber(pos))
     }
     i = int_end
     if src.get(i) == Some(&b'.') {
-        let frac_end = std.json.digits(src, i.wrapping_add(1usize))
-        if frac_end == i.wrapping_add(1usize) {
+        let w652 = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        let frac_end = std.json.digits(src, w652)
+        if frac_end == (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() {
             return Err(std.json.Error.BadNumber(pos))
         }
         i = frac_end
     }
     let e = src.get(i)
     if e == Some(&b'e') || e == Some(&b'E') {
-        let mut k = i.wrapping_add(1usize)
+        let mut k = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         let sign = src.get(k)
         if sign == Some(&b'+') || sign == Some(&b'-') {
-            k = k.wrapping_add(1usize)
+            k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get()
         }
         let exp_end = std.json.digits(src, k)
         if exp_end == k {
@@ -676,7 +687,8 @@ end std.json.parse_number
 
 fn std.json.parse_object(doc: &mut std.json.Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), std.json.Error> uses [alloc] panics never stack 4096
     let mut items = std.json.new_links()
-    let mut i = std.json.skip_ws(src, pos.wrapping_add(1usize))
+    let w679 = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
+    let mut i = std.json.skip_ws(src, w679)
     let mut close = i
     if src.get(i) != Some(&b'}') {
         loop {
@@ -689,15 +701,17 @@ fn std.json.parse_object(doc: &mut std.json.Doc, src: &[u8], pos: usize, depth: 
             if src.get(colon) != Some(&b':') {
                 return Err(std.json.Error.Unexpected(colon))
             }
-            let start = std.json.skip_ws(src, colon.wrapping_add(1usize))
-            let deeper = depth.wrapping_add(1usize)
+            let w692 = (core.num.Wrapping.new(colon) + core.num.Wrapping.new(1usize)).get()
+            let start = std.json.skip_ws(src, w692)
+            let deeper = (core.num.Wrapping.new(depth) + core.num.Wrapping.new(1usize)).get()
             let (value, after_value) = std.json.parse_value(doc, src, start, deeper)?
             items.push(key_at)?
             items.push(value)?
             let j = std.json.skip_ws(src, after_value)
             match src.get(j) {
                 Some(b',') => {
-                    i = std.json.skip_ws(src, j.wrapping_add(1usize))
+                    let w700 = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
+                    i = std.json.skip_ws(src, w700)
                 }
                 Some(b'}') => {
                     close = j
@@ -709,15 +723,15 @@ fn std.json.parse_object(doc: &mut std.json.Doc, src: &[u8], pos: usize, depth: 
         }
     }
     let first = doc.links.len()
-    let pairs = items.len().wrapping_shr(1u32)
+    let pairs = (core.num.Wrapping.new(items.len()) >> 1u32).get()
     std.json.flush(doc, &items)?
     let at = std.json.push_node(doc, std.json.Node.Object(first, pairs))?
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core.num.Wrapping.new(close) + core.num.Wrapping.new(1usize)).get()))
 end std.json.parse_object
 
 fn std.json.parse_string(src: &[u8], pos: usize) -> Result<(std.string.String, usize), std.json.Error> uses [alloc] panics never
     let mut out = std.json.new_text()
-    let mut i = pos.wrapping_add(1usize)
+    let mut i = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
     let mut run = i
     loop {
         match src.get(i) {
@@ -732,32 +746,37 @@ fn std.json.parse_string(src: &[u8], pos: usize) -> Result<(std.string.String, u
                 if *c < 32u8 {
                     return Err(std.json.Error.Unexpected(i))
                 }
-                i = i.wrapping_add(1usize)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
             }
         }
     }
     std.json.push_range(&mut out, src, run, i)?
-    Ok((out, i.wrapping_add(1usize)))
+    Ok((out, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()))
 end std.json.parse_string
 
 fn std.json.parse_unicode(src: &[u8], pos: usize, out: &mut std.string.String) -> Result<usize, std.json.Error> uses [alloc] panics never
-    let first = std.json.hex4(src, pos.wrapping_add(2usize))?
+    let w744 = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(2usize)).get()
+    let first = std.json.hex4(src, w744)?
     let mut code = first
-    let mut next = pos.wrapping_add(6usize)
+    let mut next = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(6usize)).get()
     if first >= 56_320u32 && first <= 57_343u32 {
         return Err(std.json.Error.BadEscape(pos))
     }
     if first >= 55_296u32 && first <= 56_319u32 {
-        if src.get(next) != Some(&b'\\') || src.get(next.wrapping_add(1usize)) != Some(&b'u') {
+        let w765 = (core.num.Wrapping.new(next) + core.num.Wrapping.new(1usize)).get()
+        if src.get(next) != Some(&b'\\') || src.get(w765) != Some(&b'u') {
             return Err(std.json.Error.BadEscape(pos))
         }
-        let low = std.json.hex4(src, next.wrapping_add(2usize))?
+        let w768 = (core.num.Wrapping.new(next) + core.num.Wrapping.new(2usize)).get()
+        let low = std.json.hex4(src, w768)?
         if low < 56_320u32 || low > 57_343u32 {
             return Err(std.json.Error.BadEscape(pos))
         }
-        let high_bits = (first - 55_296u32).wrapping_shl(10u32)
-        code = 65_536u32.wrapping_add(high_bits).wrapping_add(low - 56_320u32)
-        next = next.wrapping_add(6usize)
+        let high_bits = (core.num.Wrapping.new(first - 55_296u32) << 10u32).get()
+        let w759 = core.num.Wrapping.new(65_536u32)
+        let w759a = w759 + core.num.Wrapping.new(high_bits)
+        code = (w759a + core.num.Wrapping.new(low - 56_320u32)).get()
+        next = (core.num.Wrapping.new(next) + core.num.Wrapping.new(6usize)).get()
     }
     match char.try_from_u32(code) {
         Some(c) => {
@@ -790,7 +809,7 @@ end std.json.parse_value
 
 fn std.json.push_control(out: &mut std.string.String, unit: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     out.push_str("\\u00")?
-    out.push(std.json.hex_char(unit.wrapping_shr(4u32) & 15u32))?
+    out.push(std.json.hex_char((core.num.Wrapping.new(unit) >> 4u32).get() & 15u32))?
     out.push(std.json.hex_char(unit & 15u32))?
     Ok(())
 end std.json.push_control
@@ -838,18 +857,18 @@ fn std.json.push_range(out: &mut std.string.String, src: &[u8], from: usize, to:
 end std.json.push_range
 
 fn std.json.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never
-    let mut i = pos
+    let mut i = core.num.Wrapping.new(pos)
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c == b' ' || *c == b'\n' || *c == b'\t' || *c == b'\r' {
-                i = i.wrapping_add(1usize)
+                i = i + core.num.Wrapping.new(1usize)
             } else {
                 break
             }
             None => break
         }
     }
-    i
+    i.get()
 end std.json.skip_ws
 
 fn std.json.str_at(doc: &std.json.Doc, at: usize) -> Result<&str, std.json.Error> uses [] panics never
@@ -894,7 +913,8 @@ fn std.json.write(doc: &std.json.Doc, v: std.json.Value, out: &mut std.string.St
                 if k > 0usize {
                     out.push(',')?
                 }
-                std.json.write_link(doc, first.wrapping_add(k), out)?
+                let w897 = (core.num.Wrapping.new(*first) + core.num.Wrapping.new(k)).get()
+                std.json.write_link(doc, w897, out)?
             }
             out.push(']')
         }
@@ -904,10 +924,12 @@ fn std.json.write(doc: &std.json.Doc, v: std.json.Value, out: &mut std.string.St
                 if k > 0usize {
                     out.push(',')?
                 }
-                let slot = first.wrapping_add(k.wrapping_mul(2usize))
+                let w907 = (core.num.Wrapping.new(k) * core.num.Wrapping.new(2usize)).get()
+                let slot = (core.num.Wrapping.new(*first) + core.num.Wrapping.new(w907)).get()
                 std.json.write_link(doc, slot, out)?
                 out.push(':')?
-                std.json.write_link(doc, slot.wrapping_add(1usize), out)?
+                let w930 = (core.num.Wrapping.new(slot) + core.num.Wrapping.new(1usize)).get()
+                std.json.write_link(doc, w930, out)?
             }
             out.push('}')
         }

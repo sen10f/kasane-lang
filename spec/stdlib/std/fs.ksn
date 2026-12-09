@@ -116,7 +116,7 @@ fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.rea
                 std.fs.make_dir_if_absent(prefix, at_end)?
             }
         }
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     Ok(())
 end std.fs.create_dir_all
@@ -133,7 +133,7 @@ fn std.fs.create_temp_raw(template: &mut [u8]) -> Result<std.fs.File, std.io.Err
         }
         Err(_) => return Err(std.fs.invalid())
     }
-    let rl = h.to.wrapping_sub(h.from)
+    let rl = (core.num.Wrapping.new(h.to) - core.num.Wrapping.new(h.from)).get()
     if rl >= h.len {
         return Err(std.fs.invalid())
     }
@@ -145,12 +145,16 @@ fn std.fs.create_temp_raw(template: &mut [u8]) -> Result<std.fs.File, std.io.Err
     core.mem.drop(d.close())
     let tl = template.len()
     let mut k = 0usize
-    while k < tl && template.get(tl.wrapping_sub(k).wrapping_sub(1usize)) != Some(&b'/') {
+    let mut p = (core.num.Wrapping.new(tl) - core.num.Wrapping.new(1usize)).get()
+    while k < tl && template.get(p) != Some(&b'/') {
         k = k + 1usize
+        p = (core.num.Wrapping.new(p) - core.num.Wrapping.new(1usize)).get()
     }
     if k <= h.len {
-        if let Some(src) = buf.sub(h.len.wrapping_sub(k), h.len) {
-            if let Some(dst) = template.sub_mut(tl.wrapping_sub(k), tl) {
+        let w152 = (core.num.Wrapping.new(h.len) - core.num.Wrapping.new(k)).get()
+        if let Some(src) = buf.sub(w152, h.len) {
+            let w153 = (core.num.Wrapping.new(tl) - core.num.Wrapping.new(k)).get()
+            if let Some(dst) = template.sub_mut(w153, tl) {
                 core.mem.drop(dst.copy_from(src))
             }
         }
@@ -326,7 +330,7 @@ fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Er
             }
             Err(_) => return Err(std.fs.oom())
         }
-        i = j.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
     }
     Ok(out)
 end std.fs.read_dir
@@ -361,7 +365,7 @@ fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<
     let mut one = [0u8; 1]
     loop {
         let len = out.len()
-        let gap = max.wrapping_sub(len)
+        let gap = (core.num.Wrapping.new(max) - core.num.Wrapping.new(len)).get()
         if gap >= 4096usize {
             let n = file.read(&mut chunk)?
             if n == 0usize {
@@ -492,9 +496,9 @@ fn std.fs.scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> 
                 Some(k) => k
                 None => return Err(std.fs.invalid())
             }
-            s = i.wrapping_add(1usize)
+            s = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         }
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     Ok(n)
 end std.fs.scope_norm
@@ -548,8 +552,8 @@ fn std.fs.scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> uses [
         }
         None => return None
     }
-    let start = n.wrapping_add(1usize)
-    let stop = start.wrapping_add(cl)
+    let start = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()
+    let stop = (core.num.Wrapping.new(start) + core.num.Wrapping.new(cl)).get()
     if stop < start {
         return None
     }
@@ -563,7 +567,7 @@ fn std.fs.scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> uses [
 end std.fs.scope_push
 
 fn std.fs.scope_rel(buf: &[u8], h: std.fs.ScopeHit) -> Result<&str, std.io.Error> uses [] panics never
-    let rl = h.to.wrapping_sub(h.from)
+    let rl = (core.num.Wrapping.new(h.to) - core.num.Wrapping.new(h.from)).get()
     if rl >= h.len {
         return Ok("")
     }
@@ -590,9 +594,9 @@ fn std.fs.scope_root(norm: &[u8], write: bool) -> Option<std.fs.ScopeHit> uses [
     let mut s = 0usize
     for i in core.iter.range(0usize, total) {
         if t.get(i) == Some(&b'\n') {
-            let from = s.wrapping_add(1usize)
+            let from = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()
             if t.get(s) == Some(&tag) && i >= from {
-                let rl = i.wrapping_sub(from)
+                let rl = (core.num.Wrapping.new(i) - core.num.Wrapping.new(from)).get()
                 if rl <= n && (best is None || rl > best_len) {
                     if let Some(root) = t.sub(from, i) {
                         if let Some(head) = norm.sub(0usize, rl) {
@@ -609,7 +613,7 @@ fn std.fs.scope_root(norm: &[u8], write: bool) -> Option<std.fs.ScopeHit> uses [
                     }
                 }
             }
-            s = i.wrapping_add(1usize)
+            s = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         }
     }
     best

@@ -41,9 +41,6 @@ pub fn summary(acc: &effects::walk::Acc) -> Result<std::string::String, alloc::a
     Ok(out)
 }
 
-// 1 ファイルの関数の本体を走査する (FnDef のうち本体のあるもの)。
-#[uses(alloc)]
-#[panics(never)]
 pub fn walk_file(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, src: &[u8], file: usize, acc: &mut effects::walk::Acc) -> Result<(), resolve::Failure> {
     let mut st = resolve::scope::new(file, p, src)?;
     for d in p.ast.defs.as_slice().iter() {

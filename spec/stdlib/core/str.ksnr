@@ -9,14 +9,14 @@ pub fn rfind(self: &str, pattern: &str) -> Option<usize> {
     if m > n {
         return None
     }
-    let mut i = n.wrapping_sub(m);
+    let mut i = core::num::Wrapping::new((core::num::Wrapping::new(n) - core::num::Wrapping::new(m)).get());
     let mut go = true;
     while go {
         let mut k = 0usize;
         let mut same = true;
         while k < m {
             let mut eq = false;
-            match hay.get(i.wrapping_add(k)) {
+            match hay.get((i + core::num::Wrapping::new(k)).get()) {
                 Some(x) => match pat.get(k) {
                     Some(y) => {
                         eq = *x == *y
@@ -37,12 +37,12 @@ pub fn rfind(self: &str, pattern: &str) -> Option<usize> {
             }
         }
         if same {
-            res = Some(i);
+            res = Some(i.get());
             go = false
-        } else if i == 0usize {
+        } else if i.get() == 0usize {
             go = false
         } else {
-            i = i.wrapping_sub(1usize)
+            i = i - core::num::Wrapping::new(1usize)
         }
     }
     res
