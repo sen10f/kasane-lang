@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::check::{is_nil, items, nf, nlineno as nline, nname, st, strs};
-use crate::kir::{self, Aop, Block, BoolOp, Cc, Func, Inst, Mode, Module, Op, Term, Ty, VId};
+use crate::kir::{self, Aop, Block, BoolOp, Cc, Func, Inst, Mode, Module, Op, Pointee, Term, Ty, VId};
 use crate::kir_suspend;
 use crate::parser::{nid, V};
 use crate::program::{Def, Program, Target as Tgt};
@@ -1471,7 +1471,8 @@ impl<'a> Lw<'a> {
                     return self.err(line, "算術の型が整数ではない");
                 }
                 // `panics never` の関数でも、正のリテラルでの `/` `%` は溢れも 0 除算も起きない (`x / 2usize`)。
-                let safe_div = matches!(op.as_str(), "/" | "%") && pos_int_lit(r);
+                // 範囲型の `x.get()` (下端が 1 以上。`NonZero` など) で割るのも同じ (`get` は欄の読み出しに下ろすので、検算器が区間を事実にできる)。
+                let safe_div = matches!(op.as_str(), "/" | "%") && (pos_int_lit(r) || self.nonzero_get(r));
                 // 両辺が整数リテラルで結果が型に収まるなら溢れない (定数の初期化子 `&(3i32 + 4i32)` を使い側へ下ろす形)。
                 let lits_fit = t.bits() < 128
                     && [l, r].iter().all(|x| nname(x) == "Lit" && st(&nf(x)[0]) == "int")
@@ -2182,6 +2183,25 @@ impl<'a> Lw<'a> {
     }
 
     /// `e.m(args)` (受け手が式の形)。整数の `wrapping_add` / `wrapping_sub` / `wrapping_mul` だけを扱う。
+    /// `recv` (参照でもよい) が範囲型の値なら、その区間 (型表の集成体の定義が持つ。局所の名前の受け手は局所の型、それ以外は式の型)。
+    fn range_of_recv(&self, recv: &V) -> Option<(i128, i128)> {
+        let segs = if nname(recv) == "Path" && nid(recv) & crate::tast::PREFIX_BIT != 0 { Some(strs(&nf(recv)[0])) } else { None };
+        let t = match segs {
+            Some(s) if s.len() == 1 => self.slots[self.lookup(&s[0])?].1,
+            Some(_) => return None,
+            None => self.ty_of(recv).ok()?,
+        };
+        match t {
+            Ty::Agg(i) | Ty::Ref(_, Pointee::Agg(i)) => self.agg_def(i).range,
+            _ => None,
+        }
+    }
+
+    /// `x.get()` で `x` が下端 1 以上の範囲型か。
+    fn nonzero_get(&self, r: &V) -> bool {
+        get_recv(r).is_some_and(|recv| self.range_of_recv(&recv).is_some_and(|(lo, _)| lo >= 1))
+    }
+
     fn mcall(&mut self, e: &V) -> LR<Option<VId>> {
         let f = nf(e);
         let line = nline(e);
@@ -2743,6 +2763,21 @@ impl<'a> Lw<'a> {
 
 /// 整数リテラルの字句 (接尾辞は取り除かれている。`-` と `0x` を扱う)。
 /// 正の整数リテラルか (`x / 2usize` の除数。溢れも 0 除算も起きない)。下ろし・検査 (E4004)・D5 が同じ判定を使う (段 1b の DV)。
+/// 引数のない `.get()` の受け手の式 (`x.get()` は構文木では `x.get` という経路の呼び出し、`f().get()` はメソッド呼び出し)。範囲型の `get` の判定に使う。
+pub(crate) fn get_recv(r: &V) -> Option<V> {
+    let f = nf(r);
+    match nname(r) {
+        "MCall" if st(&f[1]) == "get" && items(&f[2]).is_empty() => Some(f[0].clone()),
+        "Call" if nname(&f[0]) == "Path" && items(&f[1]).is_empty() => {
+            let segs = strs(&nf(&f[0])[0]);
+            let (last, prefix) = segs.split_last()?;
+            let cid = if let V::Node(_, _, _, i) = &f[0] { *i } else { 0 };
+            (last == "get" && !prefix.is_empty()).then(|| V::Node("Path", vec![V::L(prefix.iter().map(|x| V::S(x.clone())).collect()), V::Nil], nline(r), cid | crate::tast::PREFIX_BIT))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn pos_int_lit(r: &V) -> bool {
     nname(r) == "Lit" && st(&nf(r)[0]) == "int" && parse_int(&nf(r)[1]).is_some_and(|v| v > 0)
 }

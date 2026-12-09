@@ -1,0 +1,17 @@
+#[range(0, 7)]
+pub struct Slot(usize);
+
+pub fn at(a: &[u8; 8], i: Slot) -> u8 {
+    a[i.get()]
+}
+
+pub fn last(a: &[u8; 8]) -> u8 {
+    at(a, Slot::new(7usize))
+}
+
+pub fn pick(a: &[u8; 8], x: usize) -> u8 {
+    match Slot::try_from_usize(x) {
+        Ok(i) => at(a, i),
+        Err(_) => 0u8,
+    }
+}

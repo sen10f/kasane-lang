@@ -332,7 +332,17 @@ impl<'a> Lw<'a> {
         all.extend(vs);
         self.contract_pre_check(di, &all);
         self.callees.insert(callee.clone());
-        let r = self.emit(ret, Op::Call { callee, args: all });
+        // 範囲型の `get` は欄 `value` の読み出し (`fieldaddr` と `load`) に下ろす。検算器 (K12) が区間を欄の読み出しから事実にでき、`NonZero` の除数や添字の証拠になる。
+        let range_get = all.len() == 1
+            && cd.name.strip_suffix(".get").is_some_and(|t| p.types.get(t).is_some_and(|&i| p.defs[i].range.is_some()))
+            && matches!(self.vty(rv), Ty::Ref(_, Pointee::Agg(_)))
+            && ret.is_int();
+        let r = if range_get {
+            let fa = self.emit(Ty::Ref(false, Pointee::of(ret).expect("整数は Pointee になる")), Op::FieldAddr { a: rv, off: 0 });
+            self.emit(ret, Op::Load(fa))
+        } else {
+            self.emit(ret, Op::Call { callee, args: all })
+        };
         if let Some((slot, ptr, t)) = copy_back {
             let nv = self.emit(t, Op::Load(ptr));
             self.assign_slot(slot, nv);

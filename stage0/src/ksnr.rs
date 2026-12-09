@@ -1536,7 +1536,8 @@ impl Cx {
                 syn::Member::Named(id) => format!("{}.{}", self.base(&f.base, n), id),
                 syn::Member::Unnamed(_) => self.diag("E0065", f, "タプルの添字 `p.0` は書けない", Some("パターンで取り出す: `let (a, b) = p`")),
             },
-            Expr::Index(i) if self.never => self.diag("E0072", i, "添字 `v[i]` は範囲外で panic するが、この fn は `#[panics(never)]` (E4003)", Some("`v.get(i)` を `match` する。または `#[panics(may)]` にする")),
+            // 添字が範囲型の `i.get()` の形 (固定長配列の Below。上端が長さ未満かは Kasane 側の検査が決める) は通す。
+            Expr::Index(i) if self.never && !matches!(&*i.index, Expr::MethodCall(m) if m.method == "get" && m.args.is_empty()) => self.diag("E0072", i, "添字 `v[i]` は範囲外で panic するが、この fn は `#[panics(never)]` (E4003)", Some("`v.get(i)` を `match` する。または `#[panics(may)]` にする")),
             Expr::Index(i) => format!("{}[{}]", self.base(&i.expr, n), self.expr(&i.index, n)),
             Expr::Try(t) => format!("{}?", self.operand(&t.expr, n)),
             Expr::Tuple(t) => {

@@ -1309,6 +1309,9 @@ pub struct AggDef {
     pub size: u32,
     pub align: u32,
     pub kind: AggKind,
+    /// 範囲型 (`type t.P = u8 range 0..=100`) なら、欄 0 (整数) の閉区間 `(lo, hi)`。検算器 (K12) は「この型の値の欄 0 はこの区間」を事実にし、
+    /// 値を作る `make` / `setfield` ごとに区間に収まることを確かめる (`kverify::arith`)。
+    pub range: Option<(i128, i128)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1864,7 +1867,8 @@ fn fmt_agg(i: usize, d: &AggDef) -> String {
                 .join(" "),
         ),
     };
-    format!("agg#{} {} {} size={} align={} {{{}}}", i, kind, d.name, d.size, d.align, body)
+    let range = d.range.map_or(String::new(), |(lo, hi)| format!(" range={}:{}", lo, hi));
+    format!("agg#{} {} {} size={} align={}{} {{{}}}", i, kind, d.name, d.size, d.align, range, body)
 }
 
 /// 浮動小数の定数を、読み直すと同じ値になる十進の形で出す (`{:?}` は最短の往復表記)。
@@ -3063,12 +3067,23 @@ fn parse_agg_decl(line_no: usize, text: &str, k: usize) -> Result<AggDef, String
     let (head, body) = text.split_once(" {").ok_or_else(|| perr(line_no, "集成体の行に { がない"))?;
     let body = body.strip_suffix('}').ok_or_else(|| perr(line_no, "集成体の行が } で終わらない"))?;
     let toks: Vec<&str> = head.split_whitespace().collect();
-    if toks.len() != 5 || toks[0] != format!("agg#{}", k) {
+    if !(5..=6).contains(&toks.len()) || toks[0] != format!("agg#{}", k) {
         return Err(perr(line_no, format!("集成体の宣言 {} の形が不正 (期待は agg#{})", head, k)));
     }
     let size = toks[3].strip_prefix("size=").and_then(|x| x.parse::<u32>().ok()).ok_or_else(|| perr(line_no, "size が不正"))?;
     let align = toks[4].strip_prefix("align=").and_then(|x| x.parse::<u32>().ok()).ok_or_else(|| perr(line_no, "align が不正"))?;
     let name = toks[2].to_string();
+    let range = match toks.get(5) {
+        None => None,
+        Some(t) => {
+            let (lo, hi) = t.strip_prefix("range=").and_then(|r| r.split_once(':')).ok_or_else(|| perr(line_no, "range が不正"))?;
+            let (lo, hi) = (lo.parse::<i128>().map_err(|_| perr(line_no, "range の下端が不正"))?, hi.parse::<i128>().map_err(|_| perr(line_no, "range の上端が不正"))?);
+            if lo > hi {
+                return Err(perr(line_no, "range の下端が上端より大きい"));
+            }
+            Some((lo, hi))
+        }
+    };
     // 構造体は `name:ty@off`、タプルは `ty@off` を空白で区切る。
     let fields = |body: &str| -> Result<Vec<Field>, String> {
         body.split_whitespace()
@@ -3111,7 +3126,7 @@ fn parse_agg_decl(line_no: usize, text: &str, k: usize) -> Result<AggDef, String
         }
         other => return Err(perr(line_no, format!("集成体の種類 {} が不明", other))),
     };
-    Ok(AggDef { name, size, align, kind })
+    Ok(AggDef { name, size, align, kind, range })
 }
 
 // ---------------------------------------------------------------- 検証
@@ -3714,9 +3729,10 @@ end t.early
         let errs = verify_module(&parse_module(&no_alloc).expect("parse"));
         assert!(errs.iter().any(|(_, e)| e.contains("uses [alloc]")), "{:?}", errs);
         // 境界検査は panics may の関数だけ
-        let never = MEM_TEXT.replace("panics=may", "panics=never");
+        let never = MEM_TEXT.replace("panics=may", "panics=never").replace("index.check %6, %0", "index.check %6, %6");
         let errs = verify_module(&parse_module(&never).expect("parse"));
-        assert!(errs.iter().any(|(_, e)| e.contains("境界検査")), "{:?}", errs);
+        // 構造上は許し、`i < 長さ` の証拠が読み取れなければ検算器 (K12) が拒む。
+        assert!(errs.iter().any(|(_, e)| e.contains("index.check")), "{:?}", errs);
         // 格納の型と値の型が合わない
         let bad = MEM_TEXT.replace("store.u64 %1 +8, %2", "store.u32 %1 +8, %2");
         let errs = verify_module(&parse_module(&bad).expect("parse"));
@@ -3741,6 +3757,7 @@ end t.early
                 Field { name: "x".into(), ty: Ty::I32, off: 0 },
                 Field { name: "y".into(), ty: Ty::I32, off: 4 },
             ]),
+            range: None,
         };
         let s = AggDef {
             name: "t.S".into(),
@@ -3757,6 +3774,7 @@ end t.early
                 },
                 Variant { name: "Empty".into(), fields: vec![] },
             ]),
+            range: None,
         };
         let f = Func {
             fqn: "t.f".into(),

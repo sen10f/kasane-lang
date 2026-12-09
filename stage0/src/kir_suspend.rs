@@ -826,7 +826,7 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
         let size = kir::size_of(&m.aggs, t);
         let align = kir::align_of(&m.aggs, t);
         let name = format!("ksn.box<{}>", kir::fmt_ty(t));
-        m.aggs.push(AggDef { name, size, align, kind: AggKind::Struct(vec![Field { name: "v".into(), ty: t, off: 0 }]) });
+        m.aggs.push(AggDef { name, size, align, kind: AggKind::Struct(vec![Field { name: "v".into(), ty: t, off: 0 }]), range: None });
         boxes.push((t, Ty::Agg((m.aggs.len() - 1) as u32)));
     }
     let aggs = &m.aggs;

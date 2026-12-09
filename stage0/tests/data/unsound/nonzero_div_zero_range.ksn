@@ -1,0 +1,9 @@
+type t.Z = u32 range 0..=9
+
+fn t.f(a: u32, z: t.Z) -> u32 uses [] panics never
+    a / z.get()
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

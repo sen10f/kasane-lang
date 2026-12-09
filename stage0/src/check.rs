@@ -2844,7 +2844,8 @@ impl<'a> Checker<'a> {
             "Index" => {
                 self.visit(&f[0], locals, di, free);
                 self.visit(&f[1], locals, di, free);
-                if !free && never_like(Some(&self.cur_panics)) {
+                // 添字が範囲型の `x.get()` の形 (段 6 の Below) は、型が要るので `tc_expr` が決める (`index_below`)。
+                if !free && never_like(Some(&self.cur_panics)) && crate::kir_lower::get_recv(&f[1]).is_none() {
                     self.diag(
                         "E4003",
                         format!("indexing may panic; use .get() in a {} function", panics_shown(&self.cur_panics)),
@@ -3475,6 +3476,26 @@ impl<'a> Checker<'a> {
         }
         let t = self.strip(&self.ty_of(&nf(e)[1], env)).clone();
         tag(&t) == "prim" && st(tel(&t, 1)).starts_with('u')
+    }
+
+    /// 除数が `x.get()` で、`x` が 0 を含まない範囲型 (`u32 range 1..=..` など。下端が 1 以上) の値か (下ろし・検算器と同じ判定。段 6 の NonZero)。
+    fn nonzero_get(&self, r: &V, env: &Env) -> bool {
+        let Some(recv) = crate::kir_lower::get_recv(r) else { return false };
+        let t = self.ty_of(&recv, env);
+        let t = self.strip(&t);
+        tag(t) == "named" && self.p.types.get(&st(tel(t, 1))).and_then(|&i| self.p.defs[i].range).is_some_and(|(lo, _)| lo >= 1)
+    }
+
+    /// 添字 `idx` が `x.get()` で、`x` が上端が配列 `base` の長さ未満の範囲型 (`usize range 0..=7` と `[T; 8]`。段 6 の Below) か。
+    /// 下ろしは配列の添字の境界検査 (`index.check i, N`) を残し、検算器 (K12) が範囲型の欄の区間から `i < N` を確かめる。
+    fn index_below(&self, base: &V, idx: &V, env: &Env) -> bool {
+        let Some(recv) = crate::kir_lower::get_recv(idx) else { return false };
+        let rt = self.ty_of(&recv, env);
+        let rt = self.strip(&rt);
+        let Some((lo, hi)) = (tag(rt) == "named").then(|| self.p.types.get(&st(tel(rt, 1))).and_then(|&i| self.p.defs[i].range)).flatten() else { return false };
+        let bt = self.ty_of(base, env);
+        let bt = self.strip(&bt);
+        lo >= 0 && tag(bt) == "array" && crate::types::array_len(tel(bt, 2)).is_some_and(|n| hi >= 0 && (hi as u128) < n)
     }
 
     /// 整数の算術演算子はオーバーフローで panic する。`panics never` の関数では使えない (4.1)。
@@ -4935,7 +4956,7 @@ impl<'a> Checker<'a> {
                 if self.is_int_ty(&self.ty_of(&f[1], env)) || self.is_int_ty(&self.ty_of(&f[2], env)) {
                     let what = format!("operator `{}`", st(&f[0]));
                     // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
-                    let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                    let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && (crate::kir_lower::pos_int_lit(&f[2]) || self.nonzero_get(&f[2], env));
                     if !divlit && !self.arith_proven(e, env) {
                         self.int_op_may_panic(&what, nline(e));
                     }
@@ -4973,6 +4994,10 @@ impl<'a> Checker<'a> {
                 }
             }
             "Index" => {
+                if crate::kir_lower::get_recv(&f[1]).is_some() && never_like(self.def(self.d).panics.as_deref()) && !self.index_below(&f[0], &f[1], env) {
+                    let shown = panics_shown(self.def(self.d).panics.as_deref().unwrap_or("never"));
+                    self.tdiag("E4003", format!("indexing may panic; use .get() in a {} function (an index of a fixed-length array `[T; N]` is allowed only as `i.get()` of a range type whose upper bound is below N)", shown), nline(e));
+                }
                 // `a[i]` で Copy でない要素を値として取り出す (move) は 4.1 に反する (E3002)。
                 // `&a[i]`/`&mut a[i]` は消費 (consume=false) にならないので対象外。
                 // 添字演算は基の場所を move しない (参照として扱う)。

@@ -6897,7 +6897,7 @@ fn place_root_is(e: &V, name: &str) -> bool {
 /// 配列の長さ (`[e; N]` の `N`。`const_expr` が `V::N` の綴りで持つ) が `usize` の範囲に収まらないときの説明。
 /// 長さが整数の綴りでないもの (定数名) は None (その定数の初期化式の範囲で検査される)。
 /// 配列の長さが整数リテラルならその値 (定数名・式は `None`)。
-fn array_len(len: &V) -> Option<u128> {
+pub(crate) fn array_len(len: &V) -> Option<u128> {
     let V::N(text) = len else { return None };
     let t = text.replace('_', "");
     let (d, r) = if let Some(x) = t.strip_prefix("0x") { (x, 16) } else if let Some(x) = t.strip_prefix("0b") { (x, 2) } else if let Some(x) = t.strip_prefix("0o") { (x, 8) } else { (t.as_str(), 10) };

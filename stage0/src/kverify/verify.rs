@@ -167,7 +167,8 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let safe_div = matches!(op, Aop::Div | Aop::Rem) && consts.get(b).map_or(false, |&c| c > 0);
                         // `+` / `-` は溢れないことの証拠を後で確かめる (`kverify::arith`。支配する分岐の条件から)。
-                        let checked_later = matches!(op, Aop::Add | Aop::Sub);
+                        // `/` `%` も同じ (除数が 1 以上と言えることを検算器が後で確かめる。定数の除数は上の `safe_div`)。
+                        let checked_later = matches!(op, Aop::Add | Aop::Sub | Aop::Div | Aop::Rem);
                         if *mode == Mode::Trap && !f.may_panic && !safe_div && !checked_later {
                             return Err("panics never の関数に trap 付きの算術".into());
                         }
@@ -458,9 +459,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::IndexCheck { i: ix, len } => {
-                        if !f.may_panic {
-                            return Err("panics never の関数に添字の境界検査".into());
-                        }
+                        // `panics never` の関数では、`i < len` を検算器 (K12 の `unproven`) が範囲型の欄の区間などから確かめる。
                         if i.ty != Ty::Unit || ty_of(*ix)? != Ty::Usize || ty_of(*len)? != Ty::Usize {
                             return Err("添字の境界検査は usize の被演算子のはず".into());
                         }
@@ -997,6 +996,10 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     // `panics never` の関数の trap 付きの `+` / `-` は、支配する分岐の条件から溢れないことが読み取れること (証明の段 A-1)。
     for f in m.funcs.iter().filter(|f| !f.may_panic) {
         out.extend(crate::kverify::arith::unproven(m, f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
+    }
+    // 範囲型の値を作る所 (`make` / `setfield` / `store`) は、区間に収まると言えること (どの関数にも。範囲型の欄の読み出しを区間の事実にする裏づけ)。
+    for f in m.funcs.iter() {
+        out.extend(crate::kverify::arith::range_unproven(m, f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
     }
     out
 }

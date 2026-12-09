@@ -57,7 +57,14 @@ sym = "fn origin_key_mismatch"
 
 [[rule]]
 id = "K12"
-name = "panics never の trap 付きの + / - は、支配する分岐の辺の条件 (x < y・x >= k など) から溢れないことが読み取れる (証明の段 A-1)"
+name = "panics never の trap 付きの + / - は、支配する分岐の辺の条件 (x < y・x >= k など) から溢れないことが読み取れる (証明の段 A-1)。除数 (/ %) は 1 以上、index.check は i < 定数の長さが、範囲型の欄の区間・支配する分岐の比較・定数から読み取れる (段 6 の NonZero・Below)"
 code = "E9067"
 file = "stage0/src/kverify/arith.rs"
 sym = "pub fn unproven"
+
+[[rule]]
+id = "K13"
+name = "範囲型 (AggDef.range) の値を作る make・setfield・欄の番地への store は、値が区間に収まると読み取れる。欄の番地は load と store 以外に使えない (範囲型の欄の読み出しを区間の事実にする裏づけ。段 6)"
+code = "E9067"
+file = "stage0/src/kverify/arith.rs"
+sym = "pub fn range_unproven"

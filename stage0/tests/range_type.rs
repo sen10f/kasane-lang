@@ -166,3 +166,120 @@ fn range_type_header_must_be_a_closed_integer_interval() {
         assert!(got.iter().any(|c| c == "E0063" || c == "E0002" || c == "E0003"), "{name}: {got:?}");
     }
 }
+
+/// NonZero (標準ライブラリの `core.num.NonZeroU32` など。下端 1 の範囲型): `panics never` の関数で `x / n.get()` が書け、VM とネイティブで同じ結果になる。
+#[test]
+fn nonzero_divisor_is_accepted_in_never_functions_and_agrees_on_vm_and_native() {
+    let src = "\
+fn t.div(a: u32, n: core.num.NonZeroU32) -> u32 uses [] panics never pub
+    a / n.get()
+end t.div
+
+fn t.rem(a: usize, n: core.num.NonZeroUsize) -> usize uses [] panics never pub
+    a % n.get()
+end t.rem
+
+fn t.safe(a: u32, x: u32) -> u32 uses [] panics never pub
+    match core.num.NonZeroU32.try_from_u32(x) {
+        Ok(n) => t.div(a, n)
+        Err(_) => 0u32
+    }
+end t.safe
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.div.test_nonzero
+    core.check.eq(t.div(100u32, core.num.NonZeroU32.new(7u32)), 14u32)
+    core.check.eq(t.rem(100usize, core.num.NonZeroUsize.new(7usize)), 2usize)
+    core.check.eq(t.safe(100u32, 0u32), 0u32)
+    core.check.eq(t.safe(100u32, 4u32), 25u32)
+end t.div.test_nonzero
+";
+    let t = Tmp::new_strict("nonzero_ok", src);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+    // 最適化したネイティブの組み立てでも検算器 (K12) が通る (処理系の不具合 E9072 が出ない)。
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+}
+
+/// 0 を含む範囲型・普通の変数・`new(0)` では割れない。
+#[test]
+fn nonzero_divisor_needs_a_range_without_zero() {
+    let cases: [(&str, &str, &str); 5] = [
+        ("zero_in_range", "E4004", "type t.Z = u8 range 0..=9\n\nfn t.f(a: u8, z: t.Z) -> u8 uses [] panics never\n    a / z.get()\nend t.f\n"),
+        ("variable", "E4004", "fn t.f(a: u8, b: u8) -> u8 uses [] panics never\n    a / b\nend t.f\n"),
+        ("get_of_plain", "E4004", "type t.Id = u8\n\nfn t.f(a: u8, z: t.Id) -> u8 uses [] panics never\n    a / z.get()\nend t.f\n"),
+        ("new_zero", "E2086", "fn t.f() -> core.num.NonZeroU8 uses [] panics never\n    core.num.NonZeroU8.new(0u8)\nend t.f\n"),
+        ("wrong_op", "E4004", "type t.P = u8 range 1..=9\n\nfn t.f(a: u8, p: t.P) -> u8 uses [] panics never\n    a + p.get()\nend t.f\n"),
+    ];
+    for (name, code, body) in cases {
+        let got = code_of(&format!("nonzero_{name}"), body);
+        assert!(got.iter().any(|c| c == code), "{name}: {code} not in {got:?}");
+    }
+}
+
+/// Below: 固定長配列 `[T; N]` を、上端が N 未満の範囲型 (`usize range 0..=N-1`) の `i.get()` で引く添字は `panics never` で書け、VM とネイティブで同じ結果になる。
+#[test]
+fn below_index_into_a_fixed_array_is_accepted_and_agrees_on_vm_and_native() {
+    let src = "\
+type t.Slot = usize range 0..=3 pub
+
+fn t.at(a: &[u8; 4], i: t.Slot) -> u8 uses [] panics never pub
+    a[i.get()]
+end t.at
+
+fn t.pick(a: &[u8; 4], x: usize) -> u8 uses [] panics never pub
+    match t.Slot.try_from_usize(x) {
+        Ok(i) => t.at(a, i)
+        Err(_) => 0u8
+    }
+end t.pick
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.at.test_below
+    let a = [10u8, 20u8, 30u8, 40u8]
+    core.check.eq(t.at(&a, t.Slot.new(0usize)), 10u8)
+    core.check.eq(t.at(&a, t.Slot.new(3usize)), 40u8)
+    core.check.eq(t.pick(&a, 2usize), 30u8)
+    core.check.eq(t.pick(&a, 4usize), 0u8)
+end t.at.test_below
+";
+    let t = Tmp::new_strict("below_ok", src);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+}
+
+/// 上端が長さに届く範囲型・普通の添字・`Vec` やスライスの添字・範囲外の `new` は拒む。
+#[test]
+fn below_index_rejects_wide_ranges_plain_indices_and_growable_sequences() {
+    let slot = "type t.Slot = usize range 0..=3 pub\n\ntype t.Wide = usize range 0..=4 pub\n\n";
+    let cases: [(&str, &str, &str); 7] = [
+        ("wide", "E4003", "fn t.f(a: &[u8; 4], i: t.Wide) -> u8 uses [] panics never\n    a[i.get()]\nend t.f\n"),
+        ("plain", "E4003", "fn t.f(a: &[u8; 4], i: usize) -> u8 uses [] panics never\n    a[i]\nend t.f\n"),
+        ("vec", "E4003", "fn t.f(a: &Vec<u8>, i: t.Slot) -> u8 uses [] panics never\n    a[i.get()]\nend t.f\n"),
+        ("slice", "E4003", "fn t.f(a: &[u8], i: t.Slot) -> u8 uses [] panics never\n    a[i.get()]\nend t.f\n"),
+        ("long_array_ok_short_array_bad", "E4003", "fn t.f(a: &[u8; 2], i: t.Slot) -> u8 uses [] panics never\n    a[i.get()]\nend t.f\n"),
+        ("new_out_of_range", "E2086", "fn t.f() -> t.Slot uses [] panics never\n    t.Slot.new(4usize)\nend t.f\n"),
+        ("signed_base_negative", "E4003", "type t.Neg = i32 range -1..=1\n\nfn t.f(a: &[u8; 4], i: t.Neg) -> u8 uses [] panics never\n    a[i.get()]\nend t.f\n"),
+    ];
+    for (name, code, body) in cases {
+        let got = code_of(&format!("below_{name}"), &format!("{slot}{body}"));
+        assert!(got.iter().any(|c| c == code), "{name}: {code} not in {got:?}");
+    }
+}
