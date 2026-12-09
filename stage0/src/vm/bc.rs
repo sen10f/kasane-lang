@@ -579,4 +579,6 @@ pub struct VEv {
     pub mem: bool,
     pub kill: bool,
     pub at: u32,
+    /// `Vec<T>` の局所の要素の型 (デバッガが中身を読む)。
+    pub elem: Option<Ty>,
 }

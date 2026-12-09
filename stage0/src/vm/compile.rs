@@ -354,7 +354,7 @@ fn compile_func(m: &Module, index: &HashMap<&str, usize>, prog: &mut Prog, f: &F
         code: fc.code,
         pool: fc.pool,
         marks: fc.marks,
-        evs: fl.map(|x| x.evs.iter().map(|e| VEv { bid: e.bid, name: e.name.clone(), slot: if e.kill { 0 } else { fc.slot[e.vid as usize] }, ty: if e.kill { e.ty } else { match (e.mem, fc.vty[e.vid as usize]) { (true, Ty::Ref(_, p)) => p.ty(), (_, t) => t } }, mem: e.mem, kill: e.kill, at: e.at }).collect()).unwrap_or_default(),
+        evs: fl.map(|x| x.evs.iter().map(|e| VEv { bid: e.bid, name: e.name.clone(), slot: if e.kill { 0 } else { fc.slot[e.vid as usize] }, ty: if e.kill { e.ty } else { match (e.mem, fc.vty[e.vid as usize]) { (true, Ty::Ref(_, p)) => p.ty(), (_, t) => t } }, mem: e.mem, kill: e.kill, at: e.at, elem: e.elem }).collect()).unwrap_or_default(),
         file: fl.map(|x| x.file.clone()).unwrap_or_default(),
         nslots: fc.nslots + fc.temps,
         nparams: f.params().iter().map(|(_, t)| slots_of(&m.aggs, *t)).sum(),

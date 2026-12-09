@@ -151,6 +151,10 @@ pub struct DbgEv {
     pub mem: bool,
     pub kill: bool,
     pub at: u32,
+    /// 下ろし側のスロット番号 (関数の終わりに `elem` を引く)。
+    pub slot: usize,
+    /// `Vec<T>` の局所なら要素の型 `T` (ヘッダの `ptr` は型を持たないので、デバッガが中身を読むために残す)。
+    pub elem: Option<Ty>,
 }
 
 thread_local! {
@@ -712,7 +716,7 @@ impl<'a> Lw<'a> {
         let (vid, ty) = self.slots[s];
         let mem = self.rf.is_mem(vid);
         let at = self.vty.len() as u32;
-        self.dbg_evs.push(DbgEv { bid, name: name.to_string(), vid, ty, mem, kill: false, at });
+        self.dbg_evs.push(DbgEv { bid, name: name.to_string(), vid, ty, mem, kill: false, at, slot: s, elem: None });
     }
 
     pub(super) fn dbg_slot_changed(&mut self, s: usize) {
@@ -729,7 +733,7 @@ impl<'a> Lw<'a> {
                 let at = self.vty.len() as u32;
                 for (name, s) in sc {
                     if let Some(bid) = self.dbg_bid.remove(&s) {
-                        self.dbg_evs.push(DbgEv { bid, name, vid: 0, ty: Ty::Unit, mem: false, kill: true, at });
+                        self.dbg_evs.push(DbgEv { bid, name, vid: 0, ty: Ty::Unit, mem: false, kill: true, at, slot: s, elem: None });
                     }
                 }
             }
@@ -983,8 +987,14 @@ impl<'a> Lw<'a> {
             origin: origin_of(&d.file),
             blocks,
         };
+        let mut evs = std::mem::take(&mut self.dbg_evs);
+        for e in evs.iter_mut().filter(|e| !e.kill) {
+            if let Some(coll::Kind::Vec(Some(t))) = self.coll.kinds.get(&e.slot) {
+                e.elem = Some(*t);
+            }
+        }
         LINES.with(|l| {
-            l.borrow_mut().insert(f.key.clone(), FnLines { file: d.file.clone(), lines: std::mem::take(&mut self.line_of), evs: std::mem::take(&mut self.dbg_evs) });
+            l.borrow_mut().insert(f.key.clone(), FnLines { file: d.file.clone(), lines: std::mem::take(&mut self.line_of), evs });
         });
         let mut out = std::mem::take(&mut self.coll.extra);
         // 関数ポインタ (`FnPtr`) の指す先も呼び先に数える (遅延の下ろしが引き込むため)。

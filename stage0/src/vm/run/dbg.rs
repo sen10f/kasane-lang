@@ -316,6 +316,20 @@ fn vec_value(aggs: &[crate::kir::AggDef], name: &str, b: &[u8]) -> DV {
     }
 }
 
+/// 要素の型 `et` が分かっている `Vec` のヘッダ {ptr, len, cap} から、最大 64 個の要素を読む。
+fn vec_typed(aggs: &[crate::kir::AggDef], et: Ty, h: &[u8]) -> DV {
+    let (p, n) = (le(h, 8) as u64, le(h.get(8..).unwrap_or(&[]), 8) as usize);
+    let w = size_of(aggs, et).max(1);
+    let k = n.min(64);
+    if k == 0 {
+        return DV::Array(vec![]);
+    }
+    match read_mem(p, k * w) {
+        Some(m) => DV::Array((0..k).map(|i| from_bytes(aggs, et, &m[i * w..], 2)).collect()),
+        None => DV::Opaque(format!("<vec len={}>", n)),
+    }
+}
+
 fn dbg_method(recv: DV, name: &str, args: &[DV]) -> Result<DV, String> {
     let opaque_len = |s: &str| s.strip_prefix("<vec len=").and_then(|x| x.strip_suffix('>')).and_then(|x| x.parse::<i128>().ok());
     match (name, &recv, args) {
@@ -376,7 +390,7 @@ impl<'a> Vm<'a> {
     }
 
     /// フレームから見えるローカル変数 (宣言順)。
-    fn fr_vars(&self, f: &Fr) -> Vec<(String, Ty, u32, bool)> {
+    fn fr_vars(&self, f: &Fr) -> Vec<(String, Ty, u32, bool, Option<Ty>)> {
         let (_, vid) = self.fr_pos(f);
         let func = &self.prog_of(f.vi).funcs[f.fi as usize];
         let mut cur: HashMap<u32, Option<&VEv>> = HashMap::new();
@@ -392,7 +406,7 @@ impl<'a> Vm<'a> {
         for (i, (_, e)) in live.iter().enumerate() {
             by_name.insert(e.name.as_str(), i);
         }
-        live.iter().enumerate().filter(|(i, (_, e))| by_name.get(e.name.as_str()) == Some(i)).map(|(_, (_, e))| (e.name.clone(), e.ty, e.slot, e.mem)).collect()
+        live.iter().enumerate().filter(|(i, (_, e))| by_name.get(e.name.as_str()) == Some(i)).map(|(_, (_, e))| (e.name.clone(), e.ty, e.slot, e.mem, e.elem)).collect()
     }
 
     /// 変数の値のメモリ上のバイト列 (`mem` なら番地から、レジスタ渡しなら語から)。
@@ -405,8 +419,15 @@ impl<'a> Vm<'a> {
         words_to_bytes(&self.regs[f.base + slot as usize..f.base + slot as usize + n])
     }
 
-    fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> DV {
+    fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool, elem: Option<Ty>) -> DV {
         let aggs = &self.prog_of(f.vi).aggs;
+        // 要素の型が分かっている `Vec<T>` は、ヘッダ {ptr, len, cap} から T の列として読む (String の見分けに頼らない)。
+        if let (Ty::Ptr, Some(et)) = (ty, elem) {
+            let a = self.regs[f.base + slot as usize];
+            if let Some(h) = read_mem(a, 24) {
+                return vec_typed(aggs, et, &h);
+            }
+        }
         if mem {
             let a = self.regs[f.base + slot as usize];
             return match read_mem(a, size_of(aggs, ty)) {
@@ -516,7 +537,7 @@ impl<'a> Vm<'a> {
 
 impl Dbg {
     fn lookup(&self, vm: &Vm, f: &Fr, name: &str) -> Option<DV> {
-        vm.fr_vars(f).into_iter().find(|v| v.0 == name).map(|(_, ty, slot, mem)| vm.var_value(f, ty, slot, mem))
+        vm.fr_vars(f).into_iter().find(|v| v.0 == name).map(|(_, ty, slot, mem, el)| vm.var_value(f, ty, slot, mem, el))
     }
 
     pub fn parse_cond(&self, text: &str) -> Result<V, String> {
@@ -669,7 +690,7 @@ impl Dbg {
     /// 利用者の純粋なメソッド (`&self` 受け手) の呼び出し `recv.m(args)`。受け手は局所変数 `var` で、その値の生のバイト列を
     /// 呼び出しの間だけ持つ写しに置いて番地を渡す (純粋なので書き換わらず、写しで足りる)。型は先頭引数の指す集成体の名前で決める。
     fn call_method(&mut self, vm: &mut Vm, f: &Fr, var: &str, m: &str, args: &[DV]) -> Result<DV, String> {
-        let (ty, bytes) = vm.fr_vars(f).into_iter().find(|v| v.0 == var).map(|(_, ty, slot, mem)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", var))?;
+        let (ty, bytes) = vm.fr_vars(f).into_iter().find(|v| v.0 == var).map(|(_, ty, slot, mem, _)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", var))?;
         let prog = vm.prog_of(f.vi);
         let Ty::Agg(ai) = ty else { return Err(format!("method `{}` is not supported on this value in a debugger expression", m)) };
         let suffix = format!(".{}", m);
@@ -1033,8 +1054,8 @@ impl Dbg {
         let Some(f) = frames.get(idx) else { return self.err("no such frame") };
         let mut arr = vec![];
         let mut text = vec![];
-        for (name, ty, slot, mem) in vm.fr_vars(f) {
-            let s = vm.var_value(f, ty, slot, mem).show();
+        for (name, ty, slot, mem, el) in vm.fr_vars(f) {
+            let s = vm.var_value(f, ty, slot, mem, el).show();
             text.push(format!("{} = {}", name, s));
             arr.push(json!({"name": name, "value": s}));
         }
@@ -1481,7 +1502,7 @@ impl Dbg {
                     Some((Some(idx), _)) => {
                         if let Some((vm, frames)) = stop.as_ref() {
                             if let Some(f) = frames.get(idx) {
-                                let vals: Vec<(String, DV)> = vm.fr_vars(f).into_iter().map(|(n, ty, slot, mem)| (n, vm.var_value(f, ty, slot, mem))).collect();
+                                let vals: Vec<(String, DV)> = vm.fr_vars(f).into_iter().map(|(n, ty, slot, mem, el)| (n, vm.var_value(f, ty, slot, mem, el))).collect();
                                 for (k, v) in vals {
                                     out.push(self.var_json(&k, &v));
                                 }

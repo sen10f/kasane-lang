@@ -630,3 +630,24 @@ fn print_pure_user_method_on_struct() {
     assert_eq!(vals, ["7", "70"], "{:?}", evs);
     assert_eq!(of(&evs, "error").len(), 1, "{:?}", evs);
 }
+
+/// VM のデバッガ: 要素がスカラーの `Vec<T>` の中身を出し、添字・len() を式に書ける (5 章)。
+#[test]
+fn print_scalar_vec_contents() {
+    let src = "\
+fn t.main() -> () uses [alloc] panics never
+    let mut v: std.vec.Vec<i32> = std.vec.Vec.new()
+    core.mem.drop(v.push(7i32))
+    core.mem.drop(v.push(8i32))
+    core.mem.drop(t.show(v.len()))
+end t.main
+
+fn t.show(n: usize) -> usize uses [] panics never
+    n
+end t.show
+";
+    let pkg = Pkg::new("printvec", src);
+    let (evs, _) = session(&pkg, &[], &["break t.show", "run", "frame 1", "print v", "print v[1usize]", "print v.len()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["[7, 8]", "8", "2"], "{:?}", evs);
+}
