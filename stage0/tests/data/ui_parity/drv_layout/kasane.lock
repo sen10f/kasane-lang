@@ -130,7 +130,7 @@ kir = "sha256:1e03bd9ec5ff20ef918f0d807674825d8bf0ede0d7b0e1b497907478709097c5"
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
 term = "may_diverge"
-kir = "sha256:93353aeeeea6a8f5594b1d6ae03273d5a552dcbc462b68c5c6b9ccf48aea741d"
+kir = "sha256:7a63ea3134c33685a847e47be61956bf47d641ad19744bd77a610c2dd1f0dc8e"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
