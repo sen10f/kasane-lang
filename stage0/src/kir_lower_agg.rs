@@ -698,7 +698,7 @@ impl AggTab {
         match t {
             Ty::Agg(i) => {
                 let d = &self.defs[i as usize];
-                if is_vec_name(&d.name) || d.name.starts_with("dynbox<") || self.box_elems.contains_key(&i) || self.chan_kind(t).is_some() || (count_drop && self.user_drop.contains_key(&i)) {
+                if is_vec_name(&d.name) || d.name.starts_with("dynbox<") || d.name.starts_with("clo#") || self.box_elems.contains_key(&i) || self.chan_kind(t).is_some() || (count_drop && self.user_drop.contains_key(&i)) {
                     return true;
                 }
                 match &d.kind {

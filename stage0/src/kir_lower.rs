@@ -1967,7 +1967,18 @@ impl<'a> Lw<'a> {
         if pts.len() != args.len() {
             return self.err(line, "関数値の引数の個数が違う");
         }
-        let Some(fv) = self.expr(&f[0])? else { return Ok(None) };
+        // 呼ぶだけでは移さない (環境つきの関数値は所有の値): 局所変数の値は移さずに読む。
+        let callee_slot = if nname(&f[0]) == "Path" { Some(strs(&nf(&f[0])[0])).filter(|s| s.len() == 1).and_then(|s| self.lookup(&s[0]).map(|sl| (s[0].clone(), sl))) } else { None };
+        let fv = match callee_slot {
+            Some((n, sl)) => {
+                self.own_emit(&n, sl, kir::OwnKind::Use);
+                coll::path_peek(self, sl)
+            }
+            None => match self.expr(&f[0])? {
+                Some(v) => v,
+                None => return Ok(None),
+            },
+        };
         // 効果は値の型の署名 (`fn#`) が持つ。呼び出しの位置の型の効果と同じ署名でなければ下ろさない (署名で照らす前提が崩れる)。
         if self.vty(fv) != self.aggs.borrow_mut().fn_val_ty(eff) {
             return self.err(line, "関数値の呼び出し: 値の型が呼び出しの位置の関数値の型 (fn#) と違う");

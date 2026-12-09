@@ -745,6 +745,22 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                 lw.emit(Ty::Unit, Op::Call { callee: "dyn.drop".to_string(), args: vec![p, vt] });
                 return;
             }
+            // 型を消した関数値の組 `clo#<署名>`: 環境があれば、環境の先頭の解放の橋 (`<鍵>$pd`) を呼ぶ (取り込みの所有物と環境を解放する)。
+            if d.name.starts_with("clo#") {
+                let env = lw.emit(Ty::Ptr, Op::Field { a: v, off: 8 });
+                let null = lw.emit(Ty::Ptr, Op::Const(0));
+                let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+                let (yes, _) = lw.new_block(&[]);
+                let (join, _) = lw.new_block(&[]);
+                lw.branch(c, (join, vec![]), (yes, vec![]));
+                lw.cur = Some(yes);
+                let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
+                let f = lw.emit(Ty::FnPtr(dsig), Op::MemLoad { p: env, off: 0 });
+                lw.emit(Ty::Unit, Op::CallIndirect { f, args: vec![env] });
+                lw.goto(join, vec![]);
+                lw.cur = Some(join);
+                return;
+            }
             // `Box<T>`: 中身が所有物なら先に解放してから、確保を返す。
             let belem = lw.aggs.borrow().box_elem(t);
             if let Some(elem) = belem {
@@ -4273,9 +4289,15 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 取り込みの並び: (値, 型, 種類)。種類 0 = スカラー、1 = fat、2 = ヘッダ。
     let fat = lw.fat_ty();
     let mut layout: Vec<(VId, Ty, u8, u32)> = vec![];
-    let mut size = 0u32;
+    // 環境の先頭の語は解放の橋の番地。
+    let mut size = 8u32;
     for (v, t) in caps.iter().zip(&cap_tys) {
         let (kind, sz) = if lw.coll.cap_owned_hdr.contains(v) {
+            let vt = lw.coll.hdr_ty.get(v).copied();
+            let elem_owns = vt.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).map_or(false, |e| lw.aggs.borrow().owns_heap(e));
+            if elem_owns {
+                return lw.err(line, "alloc.closure.pack: 所有物を要素に持つ Vec の取り込みは段階 1 の対象外");
+            }
             (2, 24)
         } else if *t == fat {
             (1, 16)
@@ -4289,6 +4311,10 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     }
     let n = lw.emit(Ty::Usize, Op::Const(size.max(8) as i128));
     let env = lw.emit(Ty::Ptr, Op::HeapAlloc(n));
+    let dkey = format!("{}$pd", key);
+    let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
+    let dfp = lw.emit(Ty::FnPtr(dsig), Op::FnAddr { callee: dkey.clone() });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(dsig), p: env, off: 0, v: dfp });
     for (v, t, kind, off) in &layout {
         match kind {
             0 => {
@@ -4319,6 +4345,29 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
             f.uses = suses.clone();
             f.may_panic = smay;
         }
+    }
+    // 解放の橋 `<鍵>$pd(env)`: 取り込んだ所有物のバッファを解放してから環境を解放する。
+    {
+        let mut d = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+        d.ret = Ty::Unit;
+        let (b0, pv) = d.new_block(&[Ty::Ptr]);
+        debug_assert_eq!(b0, 0);
+        d.cur = Some(0);
+        for (_, _, kind, off) in &layout {
+            if *kind == 2 {
+                let buf = d.emit(Ty::Ptr, Op::MemLoad { p: pv[0], off: *off });
+                d.emit(Ty::Unit, Op::HeapFree(buf));
+            }
+        }
+        d.emit(Ty::Unit, Op::HeapFree(pv[0]));
+        let u = d.unit();
+        d.terminate(Term::Ret(u));
+        d.flush_allocas();
+        let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+        finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
+        KEY_EFF.with(|k| k.borrow_mut().insert(dkey.clone(), (vec![], false)));
+        let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: super::origin_of(&lw.def.file), blocks };
+        lw.coll.extra.push((func, d.callees));
     }
     // 橋
     let bkey = format!("{}$pk", key);
