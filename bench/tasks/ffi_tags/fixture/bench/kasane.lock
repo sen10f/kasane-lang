@@ -1,9 +1,9 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:85a4c14c742e72a6bd5f231d7cecd8cf67aab2111eee0e75d8feae2a665450cf"
+stdlib = "sha256:b7e6f05d9c8fd80c3d1792f524def3a919086ac051441c6f7b7fd4e1fa3f9346"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=3213e88690e198d39b74b9aa0a030cc16065e462fcdd05411b855c4553e4f8d3"
 
 [[package]]
 name = "cmix"
