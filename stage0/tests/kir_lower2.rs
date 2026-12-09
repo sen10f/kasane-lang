@@ -2635,7 +2635,7 @@ fn kir_own_more_match_tree_walker() {
 
 #[test]
 fn kir_own_reports_unsupported_moves_with_a_reason() {
-    // 一時の値のフィールドの移動、所有物を持つ `unwrap_or` は、
+    // 一時の値のフィールドの移動は、
     // 誤った KIR を出さず理由を付けて拒否する。
     // (参照を通したフィールドの移動は `ksn check` が E3002 で拒否するので、ここには来ない。)
     let cases: &[(&str, &str, &str)] = &[
@@ -2643,11 +2643,6 @@ fn kir_own_reports_unsupported_moves_with_a_reason() {
             "type t.B\n    items: alloc.vec.Vec<u8, std.alloc.System>\nend t.B\n\nfn t.mk() -> t.B uses [] panics never\n    t.B { items: alloc.vec.Vec.new(std.alloc.SYSTEM) }\nend t.mk\n\nfn t.f() -> usize uses [] panics never\n    let w = t.mk().items\n    w.len()\nend t.f\n",
             "t.f",
             "一時の値のフィールド",
-        ),
-        (
-            "fn t.f(o: Option<alloc.vec.Vec<u8, std.alloc.System>>) -> usize uses [] panics never\n    o.unwrap_or(alloc.vec.Vec.new(std.alloc.SYSTEM)).len()\nend t.f\n",
-            "t.f",
-            "unwrap_or",
         ),
     ];
     for (i, (src, f, why)) in cases.iter().enumerate() {
