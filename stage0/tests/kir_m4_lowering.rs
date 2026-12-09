@@ -32,6 +32,7 @@ fn check_form_on(name: &str, src: &str, want: &str, vm: bool) {
 }
 
 /// 1. `Option.ok_or`。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn option_ok_or() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -157,6 +158,7 @@ end t.main
 }
 
 /// 7a. `for (i, x) in core.iter.enumerate(v.iter())` (配列・Vec)。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn for_enumerate_destructuring() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

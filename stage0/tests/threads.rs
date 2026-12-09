@@ -747,6 +747,7 @@ fn t.loop_spawn() -> u32 uses [alloc, state, thread] panics may
 end t.loop_spawn
 "#;
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_sync_values_match_tree_walker() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -795,6 +796,7 @@ fn kir_sync_values_match_tree_walker() {
     assert_eq!(run(&["run"], &t3.0).status.code(), Some(0), "Rng (&mut の引数) の値が木走査と違う ({})", want);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_chan_aggregate_elements_match_tree_walker() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -824,6 +826,7 @@ fn kir_chan_aggregate_elements_match_tree_walker() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_sync_empty_recv_with_live_sender_deadlocks_like_the_tree_walker() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

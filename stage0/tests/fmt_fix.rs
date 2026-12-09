@@ -1833,6 +1833,7 @@ end t.main
 
 /// 1 文のブロックの腕を畳んだ形 (`Some(b) => f(` の後の行で `b` を使う) を、check の未使用の束縛の判定 (lint) が
 /// 腕の本体として読む。前は `{` で終わる腕しか後の行を見ず、fmt の出力が E1020 になっていた (apps/wiki の router)。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -2000,6 +2001,7 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
 /// 3f7b1ca0 の直しの回帰: 決まらない呼び出し (E4035) を除いた残りが panic しない `panics may` の関数に、E4025 が `never` へ
 /// 縮める案を出すと、E4002 が除いた呼び出しを panic しうると数えて may に戻し、`ksn fix` が往復して止まらなかった。
 /// 決まらない呼び出しがあれば `may` は広すぎとしない。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn fix_does_not_narrow_may_over_an_undetermined_call() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

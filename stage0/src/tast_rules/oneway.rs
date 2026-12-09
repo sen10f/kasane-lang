@@ -633,9 +633,12 @@ fn underscore_drop_pats(p: &Program, pat: &TPat, fixable: bool, found: &mut Vec<
 /// 文面の「on `Option`」「on `Result`」と `.名前(..)` は `ksn fix` が書き換えの形を決めるのに読む。
 fn combinator(p: &Program, e: &TExpr) -> Option<(&'static str, String)> {
     // 隠しの切り替え (試験用): 標準ライブラリに残したコンビネータ・アダプタ自身の検査・下ろしを試験するための入力は
-    // 利用者のコードとして書けないので、`KSN_ALLOW_B4=1` で E2076・E2077 を出さない (`0` なら出す。同じ試験の実行の中で打ち消すため)。利用者向けの手順ではない。
+    // 利用者のコードとして書けないので、`KSN_ALLOW_B4=1` で E2076・E2077 を出さない (`0` なら出す。同じ試験の実行の中で打ち消すため)。
+    // 読むのは debug ビルドか `test-hooks` の試験用ビルドだけ (`KSN_TEST_APPROVALS` と同じ。配布の実行体では効かない)。利用者向けの手順ではない。
     static ALLOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ALLOW.get_or_init(|| std::env::var("KSN_ALLOW_B4").as_deref() == Ok("1")) {
+    if cfg!(any(debug_assertions, feature = "test-hooks"))
+        && *ALLOW.get_or_init(|| std::env::var("KSN_ALLOW_B4").as_deref() == Ok("1"))
+    {
         return None;
     }
     if !matches!(e.kind, TKind::Call { .. } | TKind::MCall { .. }) {

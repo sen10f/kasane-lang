@@ -73,6 +73,7 @@ end t.main
 }
 
 /// take の個数 (count)
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_take_count() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -94,6 +95,7 @@ end t.main
 }
 
 /// map -> filter -> take -> fold
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_long_chain() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -133,6 +135,7 @@ end t.main
 }
 
 /// filter -> take -> count
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_filter_take_count() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -163,6 +166,7 @@ end t.main
 }
 
 /// filter -> map -> take -> fold
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_big_chain() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -202,6 +206,7 @@ end t.main
 }
 
 /// 利用者の反復子を fold で消費
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_custom_iter_fold() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -243,6 +248,7 @@ end t.main
 }
 
 /// 利用者の反復子の filter -> fold
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_custom_iter_filter_fold() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -289,6 +295,7 @@ end t.main
 }
 
 /// 空の利用者の反復子 (fold と count)
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_empty_custom_iter() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -332,6 +339,7 @@ end t.main
 }
 
 /// 利用者の反復子を for と fold の両方へ
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_two_instances() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -775,6 +783,7 @@ end t.main
 }
 
 /// capture [&x] のスカラーを map のクロージャで読む
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_map_capture() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -807,6 +816,7 @@ end t.main
 }
 
 /// take の境界: 0 個・範囲より多い・filter の後ろ・take の入れ子 (小さい方が効く)。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_take_boundaries() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

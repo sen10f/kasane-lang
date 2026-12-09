@@ -56,6 +56,7 @@ end t.main
 }
 
 /// `Result.map` / `and_then` / `ok` (Ok と Err、局所と式の受け手、所有物のエラー)
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_g5_result_map() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -232,6 +233,7 @@ end t.main
 }
 
 /// `enumerate` と `Vec.iter()` を元にした `fold` / `count`、組の累積
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_g5_iter_forms() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

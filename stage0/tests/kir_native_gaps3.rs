@@ -80,6 +80,7 @@ end t.main
     assert!(out.contains("xあ😀|1.5 0.0 "), "{}", out);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn native_range_local_fold_count_and_option_combinators() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)

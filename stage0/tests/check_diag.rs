@@ -44,6 +44,16 @@ fn diagnostics_each_case_reports_its_code() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// 配布の実行体 (release・test-hooks なし) では隠しの `KSN_ALLOW_B4=1` が効かず、E2076 を出し続ける。
+#[cfg(not(any(debug_assertions, feature = "test-hooks")))]
+#[test]
+fn allow_b4_env_is_ignored_in_a_release_build() {
+    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/diag/E2076.ksn")).unwrap();
+    let t = Tmp::new_raw("allow_b4_ignored", &src);
+    let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_ALLOW_B4", "1")]);
+    assert!(codes(&text(&o.stdout)).iter().any(|c| c == "E2076"), "{}", text(&o.stdout));
+}
+
 /// 通ってはいけないコード (`tests/data/unsound/`)。1 ファイル 1 ケースで、どれも `ksn check` が
 /// 失敗しなければならない。横の `<名前>.expect` に `expect: Exxxx` があるケースは、そのコードの診断で落ちることも確かめる
 /// (別の診断で落ちているだけのケースを許さない)。まだ検査できない穴は `KNOWN_HOLES` に名前を載せる (その間は「通ること」を
@@ -521,7 +531,6 @@ fn unsafe_requires_listing_in_manifest() {
 /// 境界が `[]`・`never` の型パラメータは通る (迂回の形は `unsound/n3a_trampoline_e5005_*`)。
 #[test]
 fn trampoline_pure_closures_are_accepted() {
-    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = r#"extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () uses [] panics never link "c:run"
 
 fn t.go[F: core.ops.FnMut<(i64,), (), [], never>](cb: &mut F) -> () uses [] panics never
@@ -2447,7 +2456,6 @@ fn string_extensions_agree_between_interpreter_and_the_native_build() {
 
 #[test]
 fn a_wrong_string_comparison_in_the_native_build_fails_the_check() {
-    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_str_bad", &clif_string_program("    core.check.eq(\"ab\", \"ac\")"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -2455,6 +2463,7 @@ fn a_wrong_string_comparison_in_the_native_build_fails_the_check() {
     assert!(!text(&o.stdout).contains("string ok"));
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_wrong_slice_result_in_the_native_build_fails_the_check() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -2476,6 +2485,7 @@ fn unequal_structs_in_the_native_build_fail_the_check() {
     assert_eq!(o.status.code(), Some(101), "{}", text(&o.stderr));
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn unwrap_on_none_panics_with_exit_code_101_in_the_native_build() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -2503,6 +2513,7 @@ fn a_question_mark_error_in_main_exits_with_code_1_in_the_native_build() {
     assert!(!text(&o.stdout).contains("try ok"));
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_wrong_closure_result_in_the_native_build_fails_the_check() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -2512,6 +2523,7 @@ fn a_wrong_closure_result_in_the_native_build_fails_the_check() {
     assert_eq!(o.status.code(), Some(101), "{}", text(&o.stderr));
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_wrong_iterator_result_in_the_native_build_fails_the_check() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -3990,6 +4002,7 @@ end t.f
     assert_eq!(code, Some(0), "{}", out);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn closure_effects_flow_through_method_calls() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -4017,6 +4030,7 @@ end t.g
     assert!(out.contains("t.S.via may panic"), "{}", out);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn pure_closures_and_methods_stay_silent() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -5549,7 +5563,6 @@ fn copy_tree(src: &Path, dst: &Path) {
 /// 標準ライブラリの複製に型誤りを 1 つ入れると、`ksn check-stdlib` がそれを報告する (検査が本体に届いていること)。
 #[test]
 fn stdlib_injected_type_error_is_reported() {
-    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let dir = scratch::Scratch::at(format!("ksn_test_{}_stdlib_neg", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     copy_tree(&root().join("spec").join("stdlib"), &dir.join("stdlib"));
@@ -6222,6 +6235,7 @@ fn stdlib_externs_have_effect_fields_except_rt_panic() {
 /// 段 2a の EF17 (改修計画 A2・Q20): D5 は決まらない呼び出し 1 つだけを除いて宣言と比べ、その呼び出しを E4035 にする。
 /// 依存として読まれるパッケージでは E4035 は誤り (と、除いた残りとの E4025)。根のパッケージでは警告 (EF4 で既定にした。
 /// 前は段 2a の影の切り替えでだけ出し、既定では関数ごと黙った)。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -6254,6 +6268,7 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
 
 /// EF17: 前は決まらないとして D5 が黙った形を、検査器が当てはめて決める (型の注釈や完全修飾が要らない形)。
 /// 関数の項目を渡す `map_err`・`dyn Tr<..>` の実引数・型パラメータの受け手のメソッド・組み込みの比較・明示型引数。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn d5_determines_fn_items_dyn_args_bound_receivers_and_explicit_targs() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -6297,6 +6312,7 @@ fn effect_args_of_named_types_and_bound_flows_are_checked() {
 }
 
 /// EF17 の直し (レビュー): 根の決まらない呼び出し (E4035。根では警告) があっても、const / static の初期化式の検査 (E4024) を飛ばさない。
+#[cfg(feature = "test-hooks")]
 #[test]
 fn root_undetermined_call_does_not_skip_const_init_checks() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
@@ -6312,7 +6328,6 @@ fn root_undetermined_call_does_not_skip_const_init_checks() {
 /// 経た値は決まらない呼び出し (E4035) になる (直す前は c6・c9 が E4001 / E4002 になり、ほかは黙って通った)。
 #[test]
 fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
-    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let t = Tmp::new_strict("ef17_rv_trust", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.me[E: uses, P: panics](self: &t.Router<E, P>) -> &t.Router<E, P> uses [] panics never\n    self\nend t.Router.me\n\ntype t.Outer[E: uses, P: panics]\n    r: t.Router<E, P>\nend t.Outer\n\nenum t.W\n    One(t.Router<[], never>)\nend t.W\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.loud(r: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    r.run(1u32)\nend t.loud\n\nfn t.c6(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    let r: &t.Router<[io.console.out], may> = if c {\n        a\n    } else {\n        b\n    }\n    r.run(1u32)\nend t.c6\n\nfn t.c9(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    t.loud(if c {\n        a\n    } else {\n        b\n    })\nend t.c9\n\nfn t.d3(b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    match t.W.One(b) {\n        t.W.One(r) => t.quiet(&r)\n    }\nend t.d3\n\nfn t.d2(a: t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics may\n    let rs = [a, b]\n    t.quiet(&rs[1usize])\nend t.d2\n\nfn t.c5(b: &t.Router<[io.console.out], may>) -> u32 uses [] panics may\n    let (x, n): (&t.Router<[], never>, u32) = (b, 1u32)\n    x.run(n)\nend t.c5\n\nfn t.k[E: uses, P: panics](r: &t.Router<[io.console.out], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(r.me().run(1u32))\nend t.k\n\nfn t.ko[E: uses, P: panics](o: &t.Outer<[io.console.out], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(o.r.run(1u32))\nend t.ko\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
     let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
@@ -6332,7 +6347,6 @@ fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
 /// (E4035) と束ねられない panic 変数の E4002 になる (直す前はどれも黙って通った)。一致する形 (ok) は通る。
 #[test]
 fn effect_args_are_trusted_only_from_bindings_that_cannot_be_rewritten() {
-    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let t = Tmp::new_strict("ef17_rv_mut", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.both[E: uses, P: panics](self: &t.Router<E, P>, o: &t.Router<E, P>) -> u32 uses [E] panics P\n    self.run(o.run(1u32))\nend t.Router.both\n\nfn t.Router.set[E: uses, P: panics](self: &mut t.Router<E, P>, o: t.Router<E, P>) -> () uses [] panics never\n    self.handlers = o.handlers\nend t.Router.set\n\nfn t.put[T](x: &mut T, v: T) -> () uses [] panics never\n    *x = v\nend t.put\n\nfn t.h(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    let p = &mut r\n    *p = b\n    r.run(1u32)\nend t.h\n\nfn t.a1(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let q = &mut *r\n    *q = b\n    r.run(1u32)\nend t.a1\n\nfn t.a2(r: &mut t.Router<[], never>, w: &mut t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    core.mem.swap(r, w)\n    r.run(1u32)\nend t.a2\n\nfn t.a3(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let _old = core.mem.replace(r, b)\n    r.run(1u32)\nend t.a3\n\nfn t.a4(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    t.put(&mut r, b)\n    r.run(1u32)\nend t.a4\n\nfn t.a6(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    r.set(b)\n    r.run(1u32)\nend t.a6\n\nfn t.q(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    b.both(a)\nend t.q\n\nfn t.ok(a: &t.Router<[io.console.out], may>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    a.both(b)\nend t.ok\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
     let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));

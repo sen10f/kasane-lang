@@ -197,6 +197,13 @@ r = subprocess.run(['cargo', 'test', '--release', '--features', 'test-hooks', '-
                    capture_output=True, text=True, encoding='utf-8', errors='replace',
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
 step('stage0: cargo test --features test-hooks (interp_parity)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+# 2b. 標準ライブラリに残したコンビネータ・アダプタ自身の検査・下ろしの試験 (隠しの `KSN_ALLOW_B4=1` は配布の実行体では効かない
+#     ので、`#[cfg(feature = "test-hooks")]` を付けた試験だけをここで回す)。target は 2a と同じ。
+B4_HOOK_TESTS = ['a_wrong_closure_result_in_the_native_build_fails_the_check', 'a_wrong_iterator_result_in_the_native_build_fails_the_check', 'a_wrong_slice_result_in_the_native_build_fails_the_check', 'b2_folded_arm_body_counts_as_a_use_of_the_binding', 'closure_effects_flow_through_method_calls', 'd5_determines_fn_items_dyn_args_bound_receivers_and_explicit_targs', 'fix_does_not_narrow_may_over_an_undetermined_call', 'for_enumerate_destructuring', 'kir_chan_aggregate_elements_match_tree_walker', 'kir_sync_empty_recv_with_live_sender_deadlocks_like_the_tree_walker', 'kir_sync_values_match_tree_walker', 'native_big_chain', 'native_custom_iter_filter_fold', 'native_custom_iter_fold', 'native_empty_custom_iter', 'native_filter_take_count', 'native_g5_iter_forms', 'native_g5_result_map', 'native_long_chain', 'native_map_capture', 'native_range_local_fold_count_and_option_combinators', 'native_take_boundaries', 'native_take_count', 'native_two_instances', 'option_ok_or', 'pure_closures_and_methods_stay_silent', 'root_undetermined_call_does_not_skip_const_init_checks', 'undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root', 'unwrap_on_none_panics_with_exit_code_101_in_the_native_build']
+r = subprocess.run(['cargo', 'test', '--release', '--features', 'test-hooks', '--test', 'check_diag', '--test', 'fmt_fix', '--test', 'kir_m4_lowering', '--test', 'kir_native_gaps3', '--test', 'kir_native_gaps4', '--test', 'kir_native_gaps5', '--test', 'threads', '--', *B4_HOOK_TESTS], cwd=os.path.join(ROOT, 'stage0'),
+                   capture_output=True, text=True, encoding='utf-8', errors='replace',
+                   env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
+step('stage0: cargo test --features test-hooks (B4 のコンビネータ)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
 HR = """fn hr.main() -> Result<(), std.io.Error> uses [io.console.out, time.mono] panics never
     for _ in core.iter.range(0u8, 80u8) {
