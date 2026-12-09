@@ -1,0 +1,2 @@
+type app.x.Id = usize pub
+end app.x.Id
