@@ -80,7 +80,12 @@ end parse.cur.expect_op
 
 fn parse.cur.fail(p: &parse.cur.P, code: u32, want: u32) -> parse.err.Error uses [] panics never pub
     let t = parse.cur.tok(p)
-    parse.err.Error.Syntax(t.line, t.start, code, want)
+    parse.err.Error.Syntax {
+        usize_1: t.line
+        usize_2: t.start
+        u32_1: code
+        u32_2: want
+    }
 end parse.cur.fail
 
 fn parse.cur.fqn(p: &mut parse.cur.P) -> Result<(usize, usize), parse.err.Error> uses [] panics never pub

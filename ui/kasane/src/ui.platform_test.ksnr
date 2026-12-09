@@ -99,7 +99,10 @@ fn translate_key_down_all_mods() {
         ev.mods = ui::platform::KMOD_SHIFT | ui::platform::KMOD_CTRL | ui::platform::KMOD_ALT;
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
-        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown(65u32, _))))
+        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown {
+            u32_1: 65u32,
+            modifiers: _,
+        })))
 }
 
 #[test(crate::ui::platform_test::Target)]
@@ -110,7 +113,10 @@ fn translate_key_down_alt() {
         ev.mods = ui::platform::KMOD_ALT;
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
-        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown(65u32, _))))
+        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown {
+            u32_1: 65u32,
+            modifiers: _,
+        })))
 }
 
 #[test(crate::ui::platform_test::Target)]
@@ -121,7 +127,10 @@ fn translate_key_down_plain() {
         ev.mods = 0i32;
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
-        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown(65u32, _))))
+        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown {
+            u32_1: 65u32,
+            modifiers: _,
+        })))
 }
 
 #[test(crate::ui::platform_test::Target)]
@@ -132,7 +141,10 @@ fn translate_key_down_shift_ctrl() {
         ev.mods = ui::platform::KMOD_SHIFT | ui::platform::KMOD_CTRL;
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
-        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown(65u32, _))))
+        core::check::is_true(matches!(got, Some(ui::event::Event::KeyDown {
+            u32_1: 65u32,
+            modifiers: _,
+        })))
 }
 
 #[test(crate::ui::platform_test::Target)]
@@ -143,7 +155,10 @@ fn translate_key_up() {
         ev.mods = ui::platform::KMOD_SHIFT;
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
-        core::check::is_true(matches!(got, Some(ui::event::Event::KeyUp(90u32, _))))
+        core::check::is_true(matches!(got, Some(ui::event::Event::KeyUp {
+            u32_1: 90u32,
+            modifiers: _,
+        })))
 }
 
 #[test(crate::ui::platform_test::Target)]
@@ -156,7 +171,11 @@ fn translate_pointer_down() {
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
         let mut ok = false;
-        if let Some(ui::event::Event::PointerDown(x, y, z)) = got {
+        if let Some(ui::event::Event::PointerDown {
+            f32_1: x,
+            f32_2: y,
+            u8_1: z,
+        }) = got {
             ok = x == 10.0f32 && y == 20.0f32 && z == 1u8
         }
         core::check::is_true(ok)
@@ -171,7 +190,10 @@ fn translate_pointer_move() {
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
         let mut ok = false;
-        if let Some(ui::event::Event::PointerMove(x, y)) = got {
+        if let Some(ui::event::Event::PointerMove {
+            f32_1: x,
+            f32_2: y,
+        }) = got {
             ok = x == 5.0f32 && y == 7.0f32
         }
         core::check::is_true(ok)
@@ -187,7 +209,11 @@ fn translate_pointer_up() {
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
         let mut ok = false;
-        if let Some(ui::event::Event::PointerUp(x, y, z)) = got {
+        if let Some(ui::event::Event::PointerUp {
+            f32_1: x,
+            f32_2: y,
+            u8_1: z,
+        }) = got {
             ok = x == 10.0f32 && y == 20.0f32 && z == 1u8
         }
         core::check::is_true(ok)
@@ -211,7 +237,10 @@ fn translate_resize() {
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
         let mut ok = false;
-        if let Some(ui::event::Event::Resize(x, y)) = got {
+        if let Some(ui::event::Event::Resize {
+            f32_1: x,
+            f32_2: y,
+        }) = got {
             ok = x == 200.0f32 && y == 100.0f32
         }
         core::check::is_true(ok)
@@ -253,7 +282,12 @@ fn translate_wheel() {
         let pool = [0u8; 4];
         let got = ui::platform::translate_event(&ev, &pool);
         let mut ok = false;
-        if let Some(ui::event::Event::Wheel(x, y, z, w)) = got {
+        if let Some(ui::event::Event::Wheel {
+            f32_1: x,
+            f32_2: y,
+            f32_3: z,
+            f32_4: w,
+        }) = got {
             ok = x == 1.0f32 && y == 2.0f32 && z == 0.5f32 && w == 2.5f32
         }
         core::check::is_true(ok)

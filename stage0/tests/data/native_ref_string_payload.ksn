@@ -1,6 +1,9 @@
 enum t.Cell pub
     Empty
-    Entry(u32, std.string.String)
+    Entry {
+        u32_1: u32
+        string: std.string.String
+    }
 end t.Cell
 
 fn t.len(k: &std.string.String) -> usize uses [] panics never
@@ -8,8 +11,11 @@ fn t.len(k: &std.string.String) -> usize uses [] panics never
 end t.len
 
 fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never
-    let s = alloc.string.String.from_str(std.alloc.SYSTEM, "one")?
-    let c = t.Cell.Entry(1u32, s)
+    let s = std.string.String.from_str("one")?
+    let c = t.Cell.Entry {
+        u32_1: 1u32
+        string: s
+    }
     let mut out = std.string.String.new()
     out.push_u64(u64.from_usize(t.probe(&c)))?
     core.mem.drop(std.io.print_line(out.as_str()))
@@ -18,7 +24,10 @@ end t.main
 
 fn t.probe(c: &t.Cell) -> usize uses [] panics never
     match c {
-        t.Cell.Entry(_, k) => t.len(k)
+        t.Cell.Entry {
+            u32_1: _
+            string: k
+        } => t.len(k)
         t.Cell.Empty => 0usize
     }
 end t.probe

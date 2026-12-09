@@ -3103,7 +3103,10 @@ end t.Item
 enum t.Shape derive [ToJson, FromJson] pub
     Circle(u32)
     Empty
-    Rect(u32, u32)
+    Rect {
+        w: u32
+        h: u32
+    }
 end t.Shape
 
 fn t.decode(text: &str) -> Result<t.Doc, std.json.Error> uses [alloc] panics never
@@ -3142,7 +3145,7 @@ fn t.sample() -> Result<t.Doc, alloc.alloc.AllocError> uses [alloc] panics never
     tags.push(None)?
     let name = alloc.string.String.from_str(std.alloc.SYSTEM, "doc")?
     let note = Some(alloc.string.String.from_str(std.alloc.SYSTEM, "n")?)
-    let shape = t.Shape.Rect(2u32, 3u32)
+    let shape = t.Shape.Rect { w: 2u32, h: 3u32 }
     Ok(t.Doc { items: items, name: name, note: note, shape: shape, tags: tags })
 end t.sample
 

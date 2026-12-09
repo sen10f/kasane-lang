@@ -71,8 +71,15 @@ fn program(n: u64, rounds: u64) -> String {
     format!(
         r#"enum t.T derive [Drop] pub
     Leaf
-    Name(alloc.string.String<std.alloc.System>, alloc.boxed.Box<t.T, std.alloc.System>)
-    Two(alloc.boxed.Box<t.T, std.alloc.System>, i64, alloc.boxed.Box<t.T, std.alloc.System>)
+    Name {{
+        name: alloc.string.String<std.alloc.System>
+        next: alloc.boxed.Box<t.T, std.alloc.System>
+    }}
+    Two {{
+        left: alloc.boxed.Box<t.T, std.alloc.System>
+        key: i64
+        right: alloc.boxed.Box<t.T, std.alloc.System>
+    }}
 end t.T
 
 fn t.chain(n: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics never
@@ -81,7 +88,10 @@ fn t.chain(n: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics ne
     while i < n {{
         let b = alloc.boxed.Box.new(std.alloc.SYSTEM, x)?
         let s = alloc.string.String.new(std.alloc.SYSTEM)
-        x = t.T.Name(s, b)
+        x = t.T.Name {{
+            name: s
+            next: b
+        }}
         i = i.wrapping_add(1i64)
     }}
     Ok(x)
@@ -93,7 +103,11 @@ fn t.comb(n: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics nev
     while i < n {{
         let l = alloc.boxed.Box.new(std.alloc.SYSTEM, x)?
         let r = alloc.boxed.Box.new(std.alloc.SYSTEM, t.T.Leaf)?
-        x = t.T.Two(l, i, r)
+        x = t.T.Two {{
+            left: l
+            key: i
+            right: r
+        }}
         i = i.wrapping_add(1i64)
     }}
     Ok(x)
@@ -105,7 +119,11 @@ fn t.full(depth: i64) -> Result<t.T, alloc.alloc.AllocError> uses [alloc] panics
     }}
     let l = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(depth.wrapping_sub(1i64))?)?
     let r = alloc.boxed.Box.new(std.alloc.SYSTEM, t.full(depth.wrapping_sub(1i64))?)?
-    Ok(t.T.Two(l, depth, r))
+    Ok(t.T.Two {{
+        left: l
+        key: depth
+        right: r
+    }})
 end t.full
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
@@ -172,12 +190,12 @@ fn derive_drop_frees_a_million_deep_chain_and_tree_natively_with_a_small_stack()
 /// 診断: 手書きの `Drop` なしの再帰型は E4013、`derive [Drop]` があれば通る。
 #[test]
 fn derive_drop_satisfies_e4013() {
-    let plain = "enum t.L pub\n    Nil\n    Cons(i64, alloc.boxed.Box<t.L, std.alloc.System>)\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let plain = "enum t.L pub\n    Nil\n    Cons {\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     assert_eq!(codes(&Tmp::new("e4013_plain", plain)), vec!["E4013".to_string()]);
     let derived = plain.replace("enum t.L pub", "enum t.L derive [Drop] pub");
     assert!(codes(&Tmp::new("e4013_derived", &derived)).is_empty());
     // 型パラメータを持つ木も書ける。
-    let generic = "enum t.L[T] derive [Drop] pub\n    Nil\n    Cons(T, alloc.boxed.Box<t.L<T>, std.alloc.System>)\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let generic = "enum t.L[T] derive [Drop] pub\n    Nil\n    Cons {\n        head: T\n        tail: alloc.boxed.Box<t.L<T>, std.alloc.System>\n    }\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     assert!(codes(&Tmp::new("e4013_generic", generic)).is_empty(), "{:?}", codes(&Tmp::new("e4013_generic2", generic)));
     // `Option<Box<Self>>` の欄を持つ構造体。
     let opt = "type t.N derive [Drop] pub\n    v: i64\n    next: Option<alloc.boxed.Box<t.N, std.alloc.System>>\nend t.N\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
@@ -200,7 +218,7 @@ fn derive_drop_rejects_shapes_it_cannot_drop_in_bounded_depth() {
     assert_eq!(codes(&Tmp::new("e2051_mutual", &mutual)), vec!["E2051".to_string()]);
     // 手書きの Drop との併用。
     let both = format!(
-        "enum t.L derive [Drop] pub\n    Nil\n    Cons(i64, alloc.boxed.Box<t.L, std.alloc.System>)\nend t.L\n\nimpl core.ops.Drop for t.L\n\nfn t.L.drop(self: &mut t.L) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.L.drop\n{}",
+        "enum t.L derive [Drop] pub\n    Nil\n    Cons {\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }\nend t.L\n\nimpl core.ops.Drop for t.L\n\nfn t.L.drop(self: &mut t.L) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.L.drop\n{}",
         main
     );
     assert_eq!(codes(&Tmp::new("e2051_both", &both)), vec!["E2051".to_string()]);
@@ -219,7 +237,7 @@ fn derive_drop_is_documented_in_explain_and_listed_by_get_derived() {
     assert!(text(&o.stdout).contains("derive [Drop]"), "{}", text(&o.stdout));
     let o = run(&["explain", "E2051"], &t.0);
     assert!(text(&o.stdout).contains("derive [Drop]"), "{}", text(&o.stdout));
-    let src = "enum t.L derive [Drop] pub\n    Nil\n    Cons(i64, alloc.boxed.Box<t.L, std.alloc.System>)\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let src = "enum t.L derive [Drop] pub\n    Nil\n    Cons {\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }\nend t.L\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
     let t = Tmp::new("derived", src);
     let o = run(&["get", "--derived", "t.L"], &t.0);
     let s = text(&o.stdout);
@@ -229,7 +247,7 @@ fn derive_drop_is_documented_in_explain_and_listed_by_get_derived() {
 /// `derive` の並び (4.3): `Drop` は `TryClone` の後ろ、`PartialEq` の前。`ksn fmt` が並べ替える。
 #[test]
 fn derive_drop_has_a_place_in_the_derive_order() {
-    let src = "enum t.L derive [PartialEq, Drop, Clone] pub\n    Nil\n    Cons(i64, alloc.boxed.Box<t.L, std.alloc.System>)\nend t.L\n";
+    let src = "enum t.L derive [PartialEq, Drop, Clone] pub\n    Nil\n    Cons {\n        head: i64\n        tail: alloc.boxed.Box<t.L, std.alloc.System>\n    }\nend t.L\n";
     let t = Tmp::new("order", src);
     // `Tmp::new` は `ksn fmt` を通すので、並び違いの入力を書き戻す (E0020 の確認)。
     fs::write(t.0.join("src").join("t.ksn"), src).unwrap();

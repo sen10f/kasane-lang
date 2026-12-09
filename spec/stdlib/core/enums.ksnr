@@ -1,0 +1,3 @@
+pub trait Variants {
+    fn ordinal(&self) -> usize;
+}

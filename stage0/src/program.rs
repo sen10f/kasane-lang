@@ -83,6 +83,15 @@ pub struct Def {
 }
 
 impl Def {
+    /// 列挙の `k` 番目の列挙子の宣言の行 (1 始まり)。名前付きの列挙子は 1 + 欄の数 + 1 行を使う。
+    pub fn variant_line(&self, k: usize) -> usize {
+        let mut ln = self.line + 1;
+        for (vn, tys) in self.variants.iter().take(k) {
+            ln += if self.variant_fields.iter().any(|x| &x.0 == vn) { tys.len() + 2 } else { 1 };
+        }
+        ln
+    }
+
     pub fn gnames(&self) -> HashSet<String> {
         self.generics.iter().filter(|g| g.0 != "life").map(|g| g.1.clone()).collect()
     }

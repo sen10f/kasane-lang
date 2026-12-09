@@ -32,7 +32,12 @@ const parse.err.E_UNEXPECTED_END: u32 = 15u32 pub
 
 enum parse.err.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
-    Syntax(usize, usize, u32, u32)
+    Syntax {
+        usize_1: usize
+        usize_2: usize
+        u32_1: u32
+        u32_2: u32
+    }
 end parse.err.Error
 
 fn parse.err.message(code: u32) -> &'static str uses [] panics never pub

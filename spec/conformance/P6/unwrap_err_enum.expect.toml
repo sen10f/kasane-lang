@@ -1,4 +1,4 @@
-# 意味の基準 P6: Err が derive [Debug] の enum (欄つきの列挙子 (タプル形)) のときも Rust と同じ形で panic (101)
+# 意味の基準 P6: Err が derive [Debug] の enum (名前付きの欄の列挙子 `Pair { code, ok }`。Rust の struct-like variant と同じ表示) のときも Rust と同じ形で panic (101)
 stdout = "start\n"
 exit = 101
-stderr_line = "panic: called `Result::unwrap()` on an `Err` value: Pair(7, true)"
+stderr_line = "panic: called `Result::unwrap()` on an `Err` value: Pair { code: 7, ok: true }"

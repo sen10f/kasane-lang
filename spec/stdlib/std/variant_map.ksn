@@ -23,6 +23,10 @@ fn std.variant_map.VariantMap.get[K: core.enums.Variants, V](self: &std.variant_
     self.values.as_slice().get(key.ordinal())
 end std.variant_map.VariantMap.get
 
+fn std.variant_map.VariantMap.len[K: core.enums.Variants, V](self: &std.variant_map.VariantMap<K, V>) -> usize uses [] panics never pub
+    self.values.len()
+end std.variant_map.VariantMap.len
+
 fn std.variant_map.VariantMap.set[K: core.enums.Variants, V](self: &mut std.variant_map.VariantMap<K, V>, key: &K, value: V) -> bool uses [] panics never pub
     match self.values.as_mut_slice().get_mut(key.ordinal()) {
         Some(slot) => {
@@ -32,7 +36,3 @@ fn std.variant_map.VariantMap.set[K: core.enums.Variants, V](self: &mut std.vari
         None => false
     }
 end std.variant_map.VariantMap.set
-
-fn std.variant_map.VariantMap.len[K: core.enums.Variants, V](self: &std.variant_map.VariantMap<K, V>) -> usize uses [] panics never pub
-    self.values.len()
-end std.variant_map.VariantMap.len

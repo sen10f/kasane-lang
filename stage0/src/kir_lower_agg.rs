@@ -1998,9 +1998,16 @@ type t.C
 end t.C
 
 enum t.E
-    One(u8, u32)
+    One {
+        a: u8
+        b: u32
+    }
     Two(i64)
-    Three(bool, i16, u8)
+    Three {
+        a: bool
+        b: i16
+        c: u8
+    }
     Zero
 end t.E
 

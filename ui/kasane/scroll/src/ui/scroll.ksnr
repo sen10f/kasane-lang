@@ -63,7 +63,12 @@ impl Ctx {
 
     // ホイール事象のピクセルデルタを取り込む。Wheel 以外なら false。
     pub fn on_wheel(&mut self, event: &ui::event::Event) -> bool {
-        if let ui::event::Event::Wheel(_x, _y, dx, dy) = event {
+        if let ui::event::Event::Wheel {
+            f32_1: _x,
+            f32_2: _y,
+            f32_3: dx,
+            f32_4: dy,
+        } = event {
             self.scroll_by(*dx, *dy)
         } else {
             false

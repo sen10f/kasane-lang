@@ -1,6 +1,9 @@
 enum t.Error derive [From] pub
     Empty
-    Pair(u8, u8)
+    Pair {
+        u8_1: u8
+        u8_2: u8
+    }
 end t.Error
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

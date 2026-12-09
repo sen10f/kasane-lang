@@ -142,12 +142,18 @@ fn a_result_of_a_borrowed_owning_element_lowers_natively() {
 fn an_option_of_a_borrowed_enum_matches_variant_patterns() {
     let src = "enum t.Node pub\n\
                \x20   Num(alloc.string.String<std.alloc.System>)\n\
-               \x20   Pair(u32, u32)\n\
+               \x20   Pair {\n\
+               \x20       a: u32\n\
+               \x20       b: u32\n\
+               \x20   }\n\
                \x20   Empty\n\
                end t.Node\n\n\
                fn t.sum_at(nodes: &alloc.vec.Vec<t.Node, std.alloc.System>, at: usize) -> u32 uses [] panics never\n\
                \x20   match nodes.as_slice().get(at) {\n\
-               \x20       Some(t.Node.Pair(a, b)) => {\n\
+               \x20       Some(t.Node.Pair {\n\
+               \x20           a: a\n\
+               \x20           b: b\n\
+               \x20       }) => {\n\
                \x20           let x = *a\n\
                \x20           x.wrapping_add(*b)\n\
                \x20       }\n\
@@ -173,7 +179,7 @@ fn an_option_of_a_borrowed_enum_matches_variant_patterns() {
                \x20       Ok(_) => 0u8\n\
                \x20       Err(_) => 1u8\n\
                \x20   })\n\
-               \x20   core.mem.drop(match v.push(t.Node.Pair(3u32, 4u32)) {\n\
+               \x20   core.mem.drop(match v.push(t.Node.Pair { a: 3u32, b: 4u32 }) {\n\
                \x20       Ok(_) => 0u8\n\
                \x20       Err(_) => 1u8\n\
                \x20   })\n\

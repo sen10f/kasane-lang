@@ -3733,7 +3733,7 @@ pub(crate) fn find_def<'a>(srcs: &[&'a Source], fqn: &str) -> Option<Found<'a>> 
                     }
                     "enum" => {
                         if let Some(k) = d.variants.iter().position(|f| f.0 == last) {
-                            return Some(Found::Line(s, d.line + 1 + k));
+                            return Some(Found::Line(s, d.variant_line(k)));
                         }
                     }
                     "trait" => {
