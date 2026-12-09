@@ -57,7 +57,7 @@ ksn new hello && cd hello
 
 ```kasane
 fn hello.double(n: i32) -> i32 uses [] panics never
-    n.wrapping_add(n)
+    (core.num.Wrapping.new(n) + core.num.Wrapping.new(n)).get()
 end hello.double
 
 fn hello.main() -> Result<(), std.io.Error> uses [io.console.out] panics never

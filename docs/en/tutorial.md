@@ -87,7 +87,7 @@ end wordcount.Error
 fn wordcount.add_word(counts: &mut std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc] panics never
     match counts.get_mut_str(word) {
         Some(count) => {
-            *count = count.wrapping_add(1usize)
+            *count = (core.num.Wrapping.new(*count) + core.num.Wrapping.new(1usize)).get()
             Ok(())
         }
         None => {
@@ -685,7 +685,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.mem.drop(b.insert(5u32, 50u32))
     let mut sum = 0u32
     for (_k, v) in b.range(&2u32, &5u32) {
-        sum = sum.wrapping_add(*v)
+        sum = sum + *v
     }
     core.check.eq(sum, 50u32)
     match b.first() {
@@ -717,8 +717,8 @@ extern t.acc_twice(f: fn(*mut (), i32) -> () uses [] panics never, user: *mut ()
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut acc = t.Acc { total: 0i32, count: 0i32 }
     let mut cb = fn(x: i32) -> () capture [&mut acc] {
-        acc.total = acc.total.wrapping_add(x)
-        acc.count = acc.count.wrapping_add(1i32)
+        acc.total = acc.total + x
+        acc.count = acc.count + 1i32
     }
     let (f, user) = unsafe "ffi" "trampoline for the closure" {
         core.ffi.trampoline(&mut cb)
