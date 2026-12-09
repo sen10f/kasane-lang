@@ -157,6 +157,80 @@ pub fn only_with_weaken(code: &str, msg: &str, file: &str, line: usize, col: usi
     fixes_for(code, msg, file, line, col, lines).is_empty() && !fixes_w(true, code, msg, file, line, col, lines).is_empty()
 }
 
+/// E4040 の直し: `fn(..) .. {` で始まる閉包を `alloc.closure.pack(..)` で包む。関数の戻り値の位置 (行頭か `return` の次) なら
+/// 戻り値の型を `Result<.., alloc.alloc.AllocError>` に包み (`pack` の結果がそのまま `Result`)、それ以外の位置は
+/// 関数がすでに `Result<.., alloc.alloc.AllocError>` を返すときだけ `)?` で受ける。どちらも関数の `uses` に `alloc` を足す。
+fn erase_fix(file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
+    let Some(text) = lines.get(line.wrapping_sub(1)) else { return vec![] };
+    let b0 = text.char_indices().nth(col.saturating_sub(1)).map_or(text.len(), |(i, _)| i);
+    if !text[b0..].starts_with("fn(") || !text.trim_end().ends_with('{') {
+        return vec![];
+    }
+    let indent = text.len() - text.trim_start().len();
+    // 閉じの `}`: 同じ字下げで `}` だけの行。
+    let Some(close) = (line + 1..=lines.len()).find(|&n| {
+        let t = &lines[n - 1];
+        t.len() - t.trim_start().len() == indent && t.trim() == "}"
+    }) else {
+        return vec![];
+    };
+    let Some(h) = caller_header(lines, line) else { return vec![] };
+    let header = &lines[h - 1];
+    // 戻り値の型: 引数の閉じ括弧の次の ` -> ` から、関数自身の最後の ` uses [` まで。
+    let (Some(open), Some(own)) = (header.find('('), header.rfind(" uses [")) else { return vec![] };
+    let mut depth = 0i32;
+    let mut pclose = None;
+    for (i, c) in header[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    pclose = Some(open + i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(pclose) = pclose else { return vec![] };
+    if !header[pclose + 1..].starts_with(" -> ") {
+        return vec![];
+    }
+    let ret_from = pclose + 5;
+    if ret_from >= own {
+        return vec![];
+    }
+    let ret = &header[ret_from..own];
+    let before = text[..b0].trim();
+    let tail = before.is_empty() || before == "return";
+    let ct = &lines[close - 1];
+    let e = ct.find('}').unwrap() + 1;
+    let mut out = vec![span(file, line, text, b0, b0, "alloc.closure.pack(".to_string())];
+    if tail {
+        if !ret.starts_with("fn(") {
+            return vec![];
+        }
+        out.push(span(file, h, header, ret_from, own, format!("Result<{}, alloc.alloc.AllocError>", ret)));
+        out.push(span(file, close, ct, e, e, ")".to_string()));
+    } else {
+        if !(ret.starts_with("Result<") && ret.ends_with("alloc.alloc.AllocError>")) {
+            return vec![];
+        }
+        out.push(span(file, close, ct, e, e, ")?".to_string()));
+    }
+    // `uses` に `alloc` を足す (すでにあれば何もしない)。
+    let own_text = &header[own + 1..];
+    let Some(m) = Regex::new(r"uses \[([^\]]*)\]").unwrap().find(own_text) else { return vec![] };
+    let mut effs: Vec<&str> = m.as_str()[6..].trim_end_matches(']').split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    if !effs.contains(&"alloc") {
+        effs.push("alloc");
+        effs.sort();
+        out.push(span(file, h, header, own + 1 + m.start(), own + 1 + m.end(), format!("uses [{}]", effs.join(", "))));
+    }
+    out
+}
+
 fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: usize, lines: &[String]) -> Vec<Fix> {
     let get = |n: usize| lines.get(n.wrapping_sub(1)).map(|s| s.as_str());
     match code {
@@ -765,6 +839,8 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             let arg = &text[a0..a1];
             vec![span(file, line, text, a0, a1, format!("{}{}", kind as char, arg))]
         }
+        // 取り込みを持つ閉包を型を消した関数値にしている (E4040): `alloc.closure.pack(..)` で包む。
+        "E4040" => erase_fix(file, line, col, lines),
         // 呼び出し元の `uses` に足りない効果を追加する (E4001)。APIを変えるので `pub` の関数は `--weaken` の時だけ直す。
         "E4001" => {
             let re = Regex::new(r"uses effect `([^`]+)`").unwrap();

@@ -739,6 +739,20 @@ fn closure_capturing_a_reference_cannot_be_stored_or_returned() {
 }
 
 #[test]
+fn ksn_fix_wraps_an_erased_closure_with_pack() {
+    // E4040 の直し: 戻り値の位置の閉包を `alloc.closure.pack(..)` で包み、戻り値の型を `Result<.., AllocError>` に、`uses` に alloc を足す。
+    let src = "fn t.mk(s: std.string.String) -> fn() -> usize uses [] panics never uses [] panics never\n    fn() -> usize capture [move s] {\n        s.len()\n    }\nend t.mk\n\nfn t.main() -> () uses [] panics never\nend t.main\n";
+    let t = Tmp::new("fix_pack", src);
+    let o = run(&["fix"], &t.0);
+    assert!(o.status.success(), "{}{}", text(&o.stdout), text(&o.stderr));
+    let after = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
+    assert!(after.contains("alloc.closure.pack(fn() -> usize capture [move s] {"), "{}", after);
+    assert!(after.contains("Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc]"), "{}", after);
+    let c = run(&["check", "--json"], &t.0);
+    assert!(!codes(&text(&c.stdout)).iter().any(|c| c == "E4040"), "{}", text(&c.stdout));
+}
+
+#[test]
 fn packed_closure_is_an_owned_value() {
     // pack で包んだ閉包 (型を消した fn 値) は所有の値: 移動し、Copy を求める総称へは渡せず、使用後の使用は誤り。
     let pre = "fn t.take(f: fn() -> u32 uses [] panics never) -> u32 uses [] panics never\n    f()\nend t.take\n\nfn t.pair[T: core.ops.Copy](x: T) -> (T, T) uses [] panics never\n    (x, x)\nend t.pair\n\n";
