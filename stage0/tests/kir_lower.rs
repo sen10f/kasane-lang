@@ -166,8 +166,10 @@ end t.bad
 
 // ---- 型推論の完全化 第 2 段 (設計_KIR.md 第 8 章 8.7): メソッドの Fn 境界、腕どうしの型、列挙子のメソッド ----
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_method_fn_bound_is_unified_with_the_argument() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // `map_err(t.code)` の関数項目の引数 (bool) と戻り値 (u32) が、メソッドの Fn 境界と単一化される。
     // 結果の型は `Ok(k)` の枝と一致して決まる (型変数 0)。
     let fns = "fn t.code(e: bool) -> u32 uses [] panics never
@@ -263,8 +265,10 @@ end t.Phase.next
     assert!(codes(&out).iter().any(|c| c == "E2020"), "{}", out);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn kir_iter_adapters_are_typed_through_the_impl() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // `map` / `filter` の結果の E・P (効果・panic の実引数) は型変数にならない。`enumerate` / `take` / `count` の
     // `T` は、境界 `I: Iterator<T, E, P>` の I の impl (`Range` / `Enumerate` / 利用者の型) から決まる (型変数 0)。
     let fns = "type t.Upto pub
@@ -632,7 +636,7 @@ fn kir_lower_panics_and_depth_match_tree_walker() {
     ];
     for (i, (f, args, msg)) in cases.iter().enumerate() {
         let call = format!("{}({})", f, args.join(", "));
-        let t = kir_pkg(&format!("kir_panic_{}", i), &format!("    let _x = {}\n", call));
+        let t = kir_pkg(&format!("kir_panic_{}", i), &format!("    let _ = {}\n", call));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(101), "tree-walker: {}", call);
         assert!(text(&o.stderr).contains(&format!("panic: {}", msg)), "tree-walker: {}\n{}", call, text(&o.stderr));
@@ -643,7 +647,7 @@ fn kir_lower_panics_and_depth_match_tree_walker() {
         assert_eq!(text(&k.stderr).trim(), format!("panic: {}", msg), "kir: {}", call);
     }
     // 深さの超過: 木走査と同じく 102 と "stack overflow"
-    let t = kir_pkg("kir_depth", "    let _x = t.down(200000u64)\n");
+    let t = kir_pkg("kir_depth", "    let _ = t.down(200000u64)\n");
     assert_eq!(run(&["run"], &t.0).status.code(), Some(102));
     let k = kir_run(&["kir", "t.down", "--run", "200000"], &t.0);
     assert_eq!(k.status.code(), Some(102));
@@ -962,7 +966,7 @@ fn kir_panic_unwrap_and_core_panic_match_tree_walker() {
     for (i, &(f, arg, lit, msg)) in cases.iter().enumerate() {
         // 書き出しは改行などの制御文字を `\xNN` に逃がす (段 1c の PL0)。
         let msg = msg.replace('\n', "\\x0a");
-        let body = format!("    let _x = {}({})\n", f, lit);
+        let body = format!("    let _ = {}({})\n", f, lit);
         let t = Tmp::new(&format!("kir_panic_unwrap_{}", i), &format!("{}{}", PANIC_SRC, main_wrap("", &body)));
         let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(101), "tree-walker: {}\n{}", f, text(&o.stderr));
@@ -2060,7 +2064,10 @@ fn t.flags(n: i64) -> i64 uses [] panics may
 end t.flags
 
 fn t.or_default(n: i64) -> i64 uses [] panics may
-    let r = t.div(10i64, n).unwrap_or(7i64)
+    let r = match t.div(10i64, n) {
+        Ok(v) => v
+        Err(_e) => 7i64
+    }
     r
 end t.or_default
 "#;

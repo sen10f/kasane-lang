@@ -494,6 +494,11 @@ fn extract_variant(lines: &[String], f: &Func) -> Option<String> {
     if f.e == f.s + 1 || h.contains("stack ") || !h.contains(" panics ") || f.name.contains('[') {
         return None;
     }
+    // 契約 (`pre`・`post` の継続行) は呼び出す側で成り立たせるものなので、補助の関数へ本体ごと移すと意味が変わる (E4045 が E4043 に変わる)。
+    let next = lines[f.s + 1].trim_start();
+    if next.starts_with("pre ") || next.starts_with("post ") {
+        return None;
+    }
     let (prefix, last) = f.name.rsplit_once('.')?;
     let hname = format!("{}.rp_{}", prefix, last);
     let mut header = h.replacen(&format!("fn {}", f.name), &format!("fn {}", hname), 1);
