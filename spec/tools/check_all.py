@@ -133,6 +133,10 @@ rc, out = run(['tools/gen_num_sig.py'])
 cur = open('stdlib/core/num.sig', encoding='utf8', newline='').read()
 step('generated: stdlib/core/num.sig matches tools/gen_num_sig.py output', rc == 0 and out.replace('\r\n', '\n') == cur)
 
+# 5b. intrinsic の印 (.sigx の `//@ sys=`) から作る .sig と公理の表 (kverify/kir_intrinsics.rs) のドリフト (段 5 の D4・CONS-1)
+rc, out = run(['tools/gen_intrinsics.py', '--check'])
+step('generated: spec/stdlib/**/*.sig and kverify/kir_intrinsics.rs match tools/gen_intrinsics.py (the .sigx marks)', rc == 0, out.strip())
+
 # 6. 保証の台帳 (guarantees.toml の語彙と、書いた試験の名前が実在すること)
 rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
@@ -208,7 +212,7 @@ def rules_problems():
     if len(ids) != len(set(ids)):
         bad.append('duplicate rule id')
     # kverify の部品 (測定だけの memstats 以外) が、検算器の表に 1 つ以上ある
-    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/lib.rs'))) - {'memstats', 'kir', 'kir_axioms', 'ptrwidth', 'sha256', 'effects'}
+    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/lib.rs'))) - {'memstats', 'kir', 'kir_axioms', 'kir_intrinsics', 'ptrwidth', 'sha256', 'effects'}
     used = {os.path.basename(r['file'])[:-3] for r in load('kverify.toml')['rule']}
     if not mods <= used:
         bad.append(f'kverify modules without a rule: {sorted(mods - used)}')

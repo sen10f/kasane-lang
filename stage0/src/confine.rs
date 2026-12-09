@@ -24,7 +24,7 @@ pub const ALWAYS_DENY: &[&str] = &[
 ];
 
 /// 葉のどれも無いときに拒む (葉の集合, 拒むシステムコール)。io.display は UNIX ソケットで表示サーバへつなぐので socket を残す。
-const DENY_WITHOUT: &[(&[&str], &[&str])] = &[
+pub(crate) const DENY_WITHOUT: &[(&[&str], &[&str])] = &[
     (&["process.spawn"], &["execve", "execveat"]),
     (&["io.net.connect", "io.net.listen", "io.display"], &["socket"]),
 ];
