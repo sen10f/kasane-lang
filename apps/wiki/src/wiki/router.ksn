@@ -174,12 +174,13 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
             let mut rest = std.string.String.new()
             while i < n {
                 match bytes.get(i) {
-                    Some(b) => core.mem.drop(
-                        rest.push(match char.try_from_u32(u32.from_u8(*b)) {
+                    Some(b) => {
+                        let c = match char.try_from_u32(u32.from_u8(*b)) {
                             Some(w) => w
                             None => '?'
-                        })?,
-                    )
+                        }
+                        core.mem.drop(rest.push(c)?)
+                    }
                     None => core.mem.drop(0u8)
                 }
                 i = i.saturating_add(1usize)

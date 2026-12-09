@@ -444,7 +444,7 @@ pub fn set_val(c: &mut Cx, k: usize, v: usize) -> Result<(), resolve::Failure> {
         }
     }
     // tail は逆順 (最後の要素が先頭にある)。先頭 (= 元の k 番目) を捨てて v を置く。
-    let _old = tail.pop();
+    let _ = tail.pop();
     c.v.vals.push(v)?;
     while !tail.is_empty() {
         match tail.pop() {
@@ -501,28 +501,28 @@ pub fn target(b: usize, args: &std::vec::Vec<usize>) -> Result<std::string::Stri
 // 局所を mark の長さに戻す。
 pub fn trunc_to(c: &mut Cx, mark: usize) {
     while c.v.sl.names.len() > mark {
-        let _a = c.v.sl.names.pop();
+        let _ = c.v.sl.names.pop();
     }
     while c.v.sl.tys.len() > mark {
-        let _b = c.v.sl.tys.pop();
+        let _ = c.v.sl.tys.pop();
     }
     while c.v.vals.len() > mark {
-        let _c = c.v.vals.pop();
+        let _ = c.v.vals.pop();
     }
     while c.v.mutf.len() > mark {
-        let _d = c.v.mutf.pop();
+        let _ = c.v.mutf.pop();
     }
     while c.v.sl.slotf.len() > mark {
-        let _e = c.v.sl.slotf.pop();
+        let _ = c.v.sl.slotf.pop();
     }
     while c.v.sl.own.len() > mark {
-        let _f = c.v.sl.own.pop();
+        let _ = c.v.sl.own.pop();
     }
     while c.v.sl.flag.len() > mark {
-        let _g = c.v.sl.flag.pop();
+        let _ = c.v.sl.flag.pop();
     }
     while c.v.sl.cl.len() > mark {
-        let _h = c.v.sl.cl.pop();
+        let _ = c.v.sl.cl.pop();
     }
 }
 

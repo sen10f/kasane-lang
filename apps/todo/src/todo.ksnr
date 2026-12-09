@@ -34,7 +34,10 @@ fn serve_cli() -> Result<(), todo::error::Error> {
         None => DEFAULT_ADDRESS,
     };
     let count = match std::env::arg(1usize) {
-        Some(c) => usize.parse(c).map_err(todo::error::bad_number)?,
+        Some(c) => match usize.parse(c) {
+            Ok(v) => v,
+            Err(e) => return Err(todo::error::bad_number(e)),
+        },
         None => DEFAULT_COUNT,
     };
     let path = match std::env::arg(2usize) {
@@ -42,7 +45,10 @@ fn serve_cli() -> Result<(), todo::error::Error> {
         None => DEFAULT_DB,
     };
     let workers = match std::env::arg(3usize) {
-        Some(w) => usize.parse(w).map_err(todo::error::bad_number)?,
+        Some(w) => match usize.parse(w) {
+            Ok(v) => v,
+            Err(e) => return Err(todo::error::bad_number(e)),
+        },
         None => 0usize,
     };
     if workers == 0usize {

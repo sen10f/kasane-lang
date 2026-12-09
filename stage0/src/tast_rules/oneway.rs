@@ -499,6 +499,35 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
     }
 }
 
+/// E2078 の対象外: 線形かもしれない型 (型引数・`linear` の型・それを欄に持つ型)。線形の値の `let _名前 = x` は E3003 (使い切っていない) で
+/// `let _ = x` は E3006 (捨てられない) と診断が変わるので、書き換えると別の誤りに化ける。型引数は線形かもしれないので外す。
+fn maybe_linear(p: &Program, t: &Ty) -> bool {
+    fn go(p: &Program, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Param(..) => true,
+            Ty::Tuple(a) => a.iter().any(|x| go(p, x, seen)),
+            Ty::Array(x, _) | Ty::Slice(x) => go(p, x, seen),
+            Ty::Named(n, a, _) => {
+                if a.iter().any(|x| go(p, x, seen)) {
+                    return true;
+                }
+                if seen.contains(n) {
+                    return false;
+                }
+                seen.push(n.clone());
+                let Some(&i) = p.types.get(n) else { return false };
+                let d = &p.defs[i];
+                let gn = d.gnames();
+                d.linear
+                    || d.fields.iter().any(|f| go(p, &crate::types::from_v(&f.1, &gn), seen))
+                    || d.variants.iter().any(|v| v.1.iter().any(|x| go(p, &crate::types::from_v(x, &gn), seen)))
+            }
+            _ => false,
+        }
+    }
+    go(p, t, &mut vec![])
+}
+
 /// E2056: 破棄が目に見える所有物 (利用者の型で `Drop` を手書き・`derive [Drop]` したもの、ロックのガード) を
 /// (欄・タプル・型引数の中に) 値で持つ型か。参照は持たない。標準ライブラリの `Vec` などはメモリを返すだけなので対象外。
 /// `params`: 型引数 (`T`) も破棄の見える型になりうるとみなすか (match の腕だけ。腕の `_名前` は `ksn fmt` が 1 行の腕でだけ `_` に
@@ -671,7 +700,7 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                     if let TStmt::Let { pat, .. } = s {
                         underscore_drop_pats(p, pat, false, &mut found);
                         if let Some(PatInfo { bind: Some((n, ty, _)), .. }) = &pat.info {
-                            if pat.kind == "PBind" && underscore_name(n) && !owns_visible_drop(p, ty, false) {
+                            if pat.kind == "PBind" && underscore_name(n) && !owns_visible_drop(p, ty, false) && !maybe_linear(p, ty) {
                                 found.push((pat.line, 0, "E2078", format!("`let {n} = e` is not the canonical form: write `let _ = e` (`{n}` is never used)")));
                             }
                         }

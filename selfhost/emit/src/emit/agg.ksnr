@@ -39,13 +39,25 @@ pub fn field(g: &emit::G, agg: usize, variant: usize, j: usize) -> (usize, usize
             core::panic::panic("internal: variant field index out of range")
         }
         let k = v.start.wrapping_add(j);
-        return (*g.tab.foffs.get(k).unwrap_or(&0usize), *g.tab.ftys.get(k).unwrap_or(&0usize))
+        return (match g.tab.foffs.get(k) {
+            Some(w) => *w,
+            None => 0usize,
+        }, match g.tab.ftys.get(k) {
+            Some(val) => *val,
+            None => 0usize,
+        })
     }
     if j >= a.fcount {
         core::panic::panic("internal: field index out of range")
     }
     let k = a.fstart.wrapping_add(j);
-    (*g.tab.foffs.get(k).unwrap_or(&0usize), *g.tab.ftys.get(k).unwrap_or(&0usize))
+    (match g.tab.foffs.get(k) {
+        Some(w) => *w,
+        None => 0usize,
+    }, match g.tab.ftys.get(k) {
+        Some(val) => *val,
+        None => 0usize,
+    })
 }
 
 // フィールドの幅 (ビット) = `size_of * 8`。単位型のフィールドは置けない。
@@ -77,7 +89,10 @@ pub fn parse_line(g: &mut emit::G, line: &str) {
     let id = match head.split_once(" ") {
         Some(q) => {
             let (n, _r) = q;
-            emit::util::dec(n.strip_prefix("agg#").unwrap_or(n))
+            emit::util::dec(match n.strip_prefix("agg#") {
+                Some(w) => w,
+                None => n,
+            })
         },
         None => core::panic::panic("internal: aggregate header"),
     };

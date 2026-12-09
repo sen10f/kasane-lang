@@ -106,7 +106,7 @@ pub fn lower_item(env: &types::env::Env, c: &mut lower::cx::Cx, item: usize, key
     };
     c.s.ret_t = ret;
     let rt = lower::tyk::text(env, c, ret)?;
-    let _b0 = lower::cx::blk(c, &ps)?;
+    let _ = lower::cx::blk(c, &ps)?;
     lower::cx::goto(c, 0usize);
     let r = lower::expr::expr(env, c, p, src, n.d, ret)?;
     if !c.s.term {

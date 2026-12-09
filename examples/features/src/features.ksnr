@@ -106,23 +106,12 @@ fn main() -> Result<(), std::io::Error> {
         acc = acc.wrapping_add(n)
     }
     core::check::eq(acc, 6u32);
-    let total = core::iter::fold(
-        core::iter::map(
-            core::iter::filter(
-                core::iter::range(0i32, 10i32),
-                |x: &i32| -> bool {
-                    *x > 2i32
-                },
-            ),
-            |x: i32| -> i32 {
-                x.wrapping_mul(2i32)
-            },
-        ),
-        0i32,
-        |a: i32, x: i32| -> i32 {
-            a.wrapping_add(x)
-        },
-    );
+    let mut total = 0i32;
+    for x in core::iter::range(0i32, 10i32) {
+        if x > 2i32 {
+            total = total.wrapping_add(x.wrapping_mul(2i32))
+        }
+    }
     core::check::eq(total, 84i32);
     let mut opt = Some(5u8);
     let taken = opt.take();

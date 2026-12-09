@@ -867,7 +867,8 @@ fn lower.expr.getmut_match(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.c
         Some(v) => v
         None => ""
     }
-    if rn.kind == parse.ast.Kind.MCall && resolve.ast.count(p, rn.d) == 0usize && resolve.ast.tok_text(p, src, rn.b) == sfx_name {
+    let cond_b = rn.kind == parse.ast.Kind.MCall && resolve.ast.count(p, rn.d) == 0usize
+    if cond_b && resolve.ast.tok_text(p, src, rn.b) == sfx_name {
         let (sn2, sok2) = lower.expr.self_chain(p, src, rn.a, rn.b)
         if !sok2 {
             return Ok((no, false))

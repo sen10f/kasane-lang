@@ -29,13 +29,10 @@ fn main() -> Result<(), std::io::Error> {
     };
     c.bump();
     c.bump();
-    let total = core::iter::fold(
-        core::iter::range(0u32, 5u32),
-        0u32,
-        |acc: u32, x: u32| -> u32 {
-            acc.wrapping_add(x)
-        },
-    );
+    let mut total = 0u32;
+    for x in core::iter::range(0u32, 5u32) {
+        total = total.wrapping_add(x)
+    }
     let v = shape::area(shape::Shape::Rect(3i32, 4i32));
     let mut vec = std::vec::Vec::new();
     match vec.push(fib(10u32)) {

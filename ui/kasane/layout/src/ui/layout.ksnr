@@ -253,8 +253,14 @@ impl Tree {
             let gr = cstyle.gr;
             let sr = cstyle.sr;
             let raw = main_size(basis, free, gs, gr, ss, sr);
-            let lo = min_main.unwrap_or(0.0f32);
-            let hi = max_main.unwrap_or(core::num::f32::INFINITY);
+            let lo = match min_main {
+                Some(val) => val,
+                None => 0.0f32,
+            };
+            let hi = match max_main {
+                Some(val) => val,
+                None => core::num::f32::INFINITY,
+            };
             let size = raw.max(lo).min(hi);
             total = total + size;
             i = i + 1usize
@@ -307,8 +313,14 @@ impl Tree {
             let gr = cstyle.gr;
             let sr = cstyle.sr;
             let raw = main_size(basis, free, gs, gr, ss, sr);
-            let lo = min_main.unwrap_or(0.0f32);
-            let hi = max_main.unwrap_or(core::num::f32::INFINITY);
+            let lo = match min_main {
+                Some(val) => val,
+                None => 0.0f32,
+            };
+            let hi = match max_main {
+                Some(val) => val,
+                None => core::num::f32::INFINITY,
+            };
             let size = raw.max(lo).min(hi);
             let fixed_cross = if is_row {
                 cstyle.size.h
@@ -326,8 +338,14 @@ impl Tree {
             } else {
                 cstyle.size.mxw
             };
-            let clo = min_cross.unwrap_or(0.0f32);
-            let chi = max_cross.unwrap_or(core::num::f32::INFINITY);
+            let clo = match min_cross {
+                Some(val) => val,
+                None => 0.0f32,
+            };
+            let chi = match max_cross {
+                Some(val) => val,
+                None => core::num::f32::INFINITY,
+            };
             let cross_size = raw_cross.max(clo).min(chi);
             let mar = cstyle.space.mar;
             let main_pos = cursor + mar;

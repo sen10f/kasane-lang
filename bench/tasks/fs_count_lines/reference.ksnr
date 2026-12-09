@@ -5,7 +5,7 @@ fn count_lines(path: &str) -> Result<u32, std::io::Error> {
     let mut f = std::fs::open(path)?;
         std::fs::read_to_end(&mut f, &mut buf)
     };
-    let _n = got?;
+    let _ = got?;
     let mut lines = 0u32;
     let mut last = 10u8;
     for b in buf.iter() {

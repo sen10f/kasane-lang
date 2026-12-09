@@ -4,13 +4,13 @@ fn append_and_size(path: &str, text: &str) -> Result<usize, std::io::Error> {
     let mut f = std::fs::open_append(path)?;
         f.write(text.as_bytes())
     };
-    let _n = written?;
+    let _ = written?;
     let mut buf = std::vec::Vec::new();
     let got = {
     #[with(close = core::mem::drop(g.close()))]
     let mut g = std::fs::open(path)?;
         std::fs::read_to_end(&mut g, &mut buf)
     };
-    let _m = got?;
+    let _ = got?;
     Ok(buf.len())
 }
