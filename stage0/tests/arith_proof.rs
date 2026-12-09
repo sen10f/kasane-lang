@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use std::fs;
 
-const SRC: &str = "fn t.chain(n: u64) -> u64 uses [] panics never\n    if n >= 10u64 {\n        let v29 = core.num.Wrapping.new(n)\n        (v29 - core.num.Wrapping.new(10u64) + core.num.Wrapping.new(97u64)).get()\n    } else {\n        0u64\n    }\nend t.chain\n\nfn t.last(xs: &[u8]) -> usize uses [] panics never\n    if xs.is_empty() {\n        return 0usize\n    }\n    (core.num.Wrapping.new(xs.len()) - core.num.Wrapping.new(1usize)).get()\nend t.last\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n\nfn t.pred(x: u32, y: u32) -> u32 uses [] panics never\n    if x >= 3u32 {\n        let _a = (core.num.Wrapping.new(y) - core.num.Wrapping.new(3u32)).get()\n        (core.num.Wrapping.new(x) - core.num.Wrapping.new(3u32)).get()\n    } else {\n        0u32\n    }\nend t.pred\n\nfn t.up(xs: &[u8]) -> usize uses [] panics never\n    let mut i = 0usize\n    let mut acc = core.num.Wrapping.new(0usize)\n    while i < xs.len() {\n        acc = acc + core.num.Wrapping.new(1usize)\n        i = i + 1usize\n    }\n    acc.get()\nend t.up\n";
+const SRC: &str = "fn t.chain(n: u64) -> u64 uses [] panics never\n    if n >= 10u64 {\n        n.wrapping_sub(10u64).wrapping_add(97u64)\n    } else {\n        0u64\n    }\nend t.chain\n\nfn t.last(xs: &[u8]) -> usize uses [] panics never\n    if xs.is_empty() {\n        return 0usize\n    }\n    xs.len().wrapping_sub(1usize)\nend t.last\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n\nfn t.pred(x: u32, y: u32) -> u32 uses [] panics never\n    if x >= 3u32 {\n        let _a = y.wrapping_sub(3u32)\n        x.wrapping_sub(3u32)\n    } else {\n        0u32\n    }\nend t.pred\n\nfn t.up(xs: &[u8]) -> usize uses [] panics never\n    let mut i = 0usize\n    let mut acc = 0usize\n    while i < xs.len() {\n        acc = acc.wrapping_add(1usize)\n        i = i + 1usize\n    }\n    acc\nend t.up\n";
 
 #[test]
 fn fix_rewrites_only_proven_wrapping() {
@@ -23,7 +23,7 @@ fn fix_rewrites_only_proven_wrapping() {
     assert!(out.contains("i = i + 1usize"), "{}", out);
     // 証明できないものはそのまま。
     assert!(out.contains("(core.num.Wrapping.new(y) - core.num.Wrapping.new(3u32)).get()"), "{}", out);
-    assert!(out.contains("(core.num.Wrapping.new(acc) + core.num.Wrapping.new(1usize)).get()"), "{}", out);
+    assert!(out.contains("acc = acc + core.num.Wrapping.new(1usize)"), "{}", out);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
 }
