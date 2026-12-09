@@ -944,7 +944,7 @@ pub const STEP_LIMIT_ERR: &str = "kir_exec: 手数の上限を超えた";
 
 /// `run` に手数の上限をつけたもの。`limit` は実行する命令と終端の数で、超えたら `Err(STEP_LIMIT_ERR)`。
 pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> Result<Outcome, String> {
-    run_bounded(m, key, args, limit, None, false)
+    run_bounded(m, key, args, limit, None, false, false)
 }
 
 /// `run_limited` が確保量の上限を超えたときの `Err` の文言。
@@ -953,10 +953,17 @@ pub const ALLOC_LIMIT_ERR: &str = "kir_exec: 確保量の上限を超えた";
 /// const・static の初期化式の評価 (信頼の変換 5.5 の 2): 手数 `limit` と確保量 `alloc` (累計の要求バイト) の上限つきで `key` を呼ぶ。
 /// 戻り値が集成体でもよい (値は捨てる。集成体の `Outcome::Value` は置き場の添字で意味が無い)。
 pub fn run_const(m: &Module, key: &str, limit: u64, alloc: u64) -> Result<Outcome, String> {
-    run_bounded(m, key, &[], Some(limit), Some(alloc), true)
+    run_bounded(m, key, &[], Some(limit), Some(alloc), true, false)
 }
 
-fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: Option<u64>, agg_ret: bool) -> Result<Outcome, String> {
+/// `ksn run` の入口 (`t.main`) と同じ扱いで走らせる: 戻り値が `Result<_, E>` で `Err(e)` なら、
+/// `ksn.entry.debug` (モジュールにあれば) で `e` を表示し、stderr に `Error: <e の Debug 表示>` を出して `Outcome::Exit(1)`。
+/// 参照の基準 (信頼の変換 5.6。VM・LLVM と比べる) の入口。
+pub fn run_main(m: &Module, key: &str) -> Result<Outcome, String> {
+    run_bounded(m, key, &[], None, None, false, true)
+}
+
+fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: Option<u64>, agg_ret: bool, main: bool) -> Result<Outcome, String> {
     let mut steps: u64 = 0;
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let Some(&entry) = index.get(key) else {
@@ -992,7 +999,8 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
         .collect();
     // 集成体の置き場: 集成体の値は、ここにバイト列として置き、値 (i128) はその添字で表す。値は不変。
     let mut heap: Vec<Vec<u8>> = vec![];
-    if (!agg_ret && has_heap(m.funcs[entry].ret)) || m.funcs[entry].params().iter().any(|(_, t)| has_heap(*t)) {
+    let main_res = main && matches!(m.funcs[entry].ret, Ty::Res(..));
+    if (!agg_ret && !main_res && has_heap(m.funcs[entry].ret)) || m.funcs[entry].params().iter().any(|(_, t)| has_heap(*t)) {
         return Err(format!("関数 {} は集成体を引数・戻り値に持つ (この入口では扱えない)", key));
     }
     let enter = |f: usize, args: &[i128], dst: Option<VId>, hbase: usize, mem_base: usize| -> Frame {
@@ -1018,6 +1026,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
     let mut files: HashMap<i128, File> = HashMap::new();
     let mut next_fd: i128 = 3;
     let mut stack = vec![enter(entry, args, None, 0, 0)];
+    let mut in_debug = false;
     loop {
         steps += 1;
         if limit.is_some_and(|l| steps > l) {
@@ -2094,6 +2103,25 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 match stack.last_mut() {
                     None => {
+                        if in_debug {
+                            // 入口の Err の表示が終わった: 表示を `Error: ` の 1 行にして終了コード 1 (VM の `run_entry` と同じ)。
+                            let shown = PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).replace(vec![]).unwrap_or_default();
+                            crate::diag::report("Error", &shown);
+                            return Ok(Outcome::Exit(1));
+                        }
+                        if let (true, Ty::Res(_, e)) = (main, func.ret) {
+                            if val & TAG_BIT != 0 {
+                                let Some(&dk) = index.get(crate::kir_lower::debug::ENTRY_DEBUG) else {
+                                    return Err("入口の Err の表示の関数 (ksn.entry.debug) がない".to_string());
+                                };
+                                let ev = pay_read(e.ty(), val & PAY_MASK, &heap);
+                                // 表示の出力は PANIC_BUF に溜める (診断の上限つきの 1 行にするため)。
+                                *PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = Some(vec![]);
+                                stack.push(enter(dk, &[ev], None, heap.len(), bm.mem.len()));
+                                in_debug = true;
+                                continue;
+                            }
+                        }
                         // 正常終了では、解放されていない領域があってはならない (所有の下ろしの誤り)。
                         let n = bm.leaks();
                         if n > 0 {
