@@ -14,22 +14,22 @@ end json.Error
 
 enum json.Node derive [Debug, Clone, Copy, PartialEq] pub
     Array {
-        usize_1: usize
-        usize_2: usize
+        first: usize
+        count: usize
     }
     Bool(bool)
     Null
     Number {
-        usize_1: usize
-        usize_2: usize
+        start: usize
+        stop: usize
     }
     Object {
-        usize_1: usize
-        usize_2: usize
+        first: usize
+        pairs: usize
     }
     Str {
-        usize_1: usize
-        usize_2: usize
+        start: usize
+        stop: usize
     }
 end json.Node
 
@@ -38,8 +38,8 @@ fn json.array(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usiz
     let mut i = json.skip_ws(src, pos.wrapping_add(1usize))
     if src.get(i) == Some(&b']') {
         let at = json.push_node(doc, json.Node.Array {
-            usize_1: doc.links.len()
-            usize_2: 0usize
+            first: doc.links.len()
+            count: 0usize
         })?
         return Ok((at, i.wrapping_add(1usize)))
     }
@@ -64,8 +64,8 @@ fn json.array(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usiz
     let count = items.len()
     json.flush(doc, &items)?
     let at = json.push_node(doc, json.Node.Array {
-        usize_1: first
-        usize_2: count
+        first: first
+        count: count
     })?
     Ok((at, close.wrapping_add(1usize)))
 end json.array
@@ -189,8 +189,8 @@ fn json.number(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usi
         i = exp_end
     }
     let at = json.push_node(doc, json.Node.Number {
-        usize_1: pos
-        usize_2: i
+        start: pos
+        stop: i
     })?
     Ok((at, i))
 end json.number
@@ -200,8 +200,8 @@ fn json.object(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usi
     let mut i = json.skip_ws(src, pos.wrapping_add(1usize))
     if src.get(i) == Some(&b'}') {
         let at = json.push_node(doc, json.Node.Object {
-            usize_1: doc.links.len()
-            usize_2: 0usize
+            first: doc.links.len()
+            pairs: 0usize
         })?
         return Ok((at, i.wrapping_add(1usize)))
     }
@@ -235,8 +235,8 @@ fn json.object(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usi
     let pairs = items.len().wrapping_shr(1u32)
     json.flush(doc, &items)?
     let at = json.push_node(doc, json.Node.Object {
-        usize_1: first
-        usize_2: pairs
+        first: first
+        pairs: pairs
     })?
     Ok((at, close.wrapping_add(1usize)))
 end json.object
@@ -316,8 +316,8 @@ fn json.string(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usi
         }
     }
     let at = json.push_node(doc, json.Node.Str {
-        usize_1: pos.wrapping_add(1usize)
-        usize_2: i
+        start: pos.wrapping_add(1usize)
+        stop: i
     })?
     Ok((at, i.wrapping_add(1usize)))
 end json.string
@@ -342,12 +342,12 @@ fn json.write(doc: &json.Doc, src: &[u8], node: usize, out: &mut std.string.Stri
         Some(json.Node.Bool(true)) => json.put(out, "true")
         Some(json.Node.Bool(false)) => json.put(out, "false")
         Some(json.Node.Number {
-            usize_1: a
-            usize_2: b
+            start: a
+            stop: b
         }) => json.push_range(out, src, *a, *b)
         Some(json.Node.Str {
-            usize_1: a
-            usize_2: b
+            start: a
+            stop: b
         }) => {
             out.push('"')?
             json.push_range(out, src, *a, *b)?
@@ -355,8 +355,8 @@ fn json.write(doc: &json.Doc, src: &[u8], node: usize, out: &mut std.string.Stri
             Ok(())
         }
         Some(json.Node.Array {
-            usize_1: first
-            usize_2: count
+            first: first
+            count: count
         }) => {
             out.push('[')?
             for k in core.iter.range(0usize, *count) {
@@ -369,8 +369,8 @@ fn json.write(doc: &json.Doc, src: &[u8], node: usize, out: &mut std.string.Stri
             Ok(())
         }
         Some(json.Node.Object {
-            usize_1: first
-            usize_2: pairs
+            first: first
+            pairs: pairs
         }) => {
             out.push('{')?
             for k in core.iter.range(0usize, *pairs) {

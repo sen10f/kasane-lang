@@ -35,8 +35,8 @@ end ui.widgets.Button.new
 fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Event, rect: ui.layout.Rect, _ctx: &mut ui.event.Ctx) -> ui.event.Action uses [] panics never pub
     match event {
         ui.event.Event.PointerMove {
-            f32_1: x
-            f32_2: y
+            x: x
+            y: y
         } => {
             let hovered = ui.event.rect_contains(rect, *x, *y)
             if hovered != self.hovered {
@@ -47,9 +47,9 @@ fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Eve
             }
         }
         ui.event.Event.PointerDown {
-            f32_1: x
-            f32_2: y
-            u8_1: _
+            x: x
+            y: y
+            button: _
         } => if ui.event.rect_contains(rect, *x, *y) {
             self.pressed = true
             ui.event.Action.Redraw
@@ -57,9 +57,9 @@ fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Eve
             ui.event.Action.NoOp
         }
         ui.event.Event.PointerUp {
-            f32_1: x
-            f32_2: y
-            u8_1: _
+            x: x
+            y: y
+            button: _
         } => if self.pressed {
             self.pressed = false
             if ui.event.rect_contains(rect, *x, *y) {
@@ -70,7 +70,7 @@ fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Eve
             ui.event.Action.NoOp
         }
         ui.event.Event.KeyDown {
-            u32_1: key
+            key: key
             modifiers: _
         } => if self.focused && (*key == 13u32 || *key == 32u32) {
             self.clicked = true
@@ -79,13 +79,13 @@ fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Eve
             ui.event.Action.NoOp
         }
         ui.event.Event.Wheel {
-            f32_1: _
-            f32_2: _
-            f32_3: _
-            f32_4: _
+            x: _
+            y: _
+            dx: _
+            dy: _
         } => ui.event.Action.NoOp
         ui.event.Event.KeyUp {
-            u32_1: _
+            key: _
             modifiers: _
         } => ui.event.Action.NoOp
         ui.event.Event.TextInput(_) => ui.event.Action.NoOp
@@ -101,8 +101,8 @@ fn ui.widgets.Button.on_event(self: &mut ui.widgets.Button, event: &ui.event.Eve
             ui.event.Action.Redraw
         }
         ui.event.Event.Resize {
-            f32_1: _
-            f32_2: _
+            w: _
+            h: _
         } => ui.event.Action.NoOp
         ui.event.Event.DPIChange(_) => ui.event.Action.NoOp
         ui.event.Event.Quit => ui.event.Action.NoOp
@@ -136,10 +136,10 @@ end ui.widgets.List.new
 fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, _ctx: &mut ui.event.Ctx) -> ui.event.Action uses [] panics never pub
     match event {
         ui.event.Event.Wheel {
-            f32_1: _
-            f32_2: dy
-            f32_3: _
-            f32_4: _
+            x: _
+            y: dy
+            dx: _
+            dy: _
         } => {
             let mut scroll = self.sy + *dy
             let max_scroll = self.max_scroll()
@@ -157,9 +157,9 @@ fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, 
             }
         }
         ui.event.Event.PointerDown {
-            f32_1: _x
-            f32_2: y
-            u8_1: _
+            x: _x
+            y: y
+            button: _
         } => {
             if self.ih > 0.0f32 {
                 let row = (*y + self.sy) / self.ih
@@ -181,7 +181,7 @@ fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, 
             ui.event.Action.Redraw
         }
         ui.event.Event.KeyDown {
-            u32_1: key
+            key: key
             modifiers: _
         } => {
             let mut changed = false
@@ -224,16 +224,16 @@ fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, 
             }
         }
         ui.event.Event.PointerMove {
-            f32_1: _
-            f32_2: _
+            x: _
+            y: _
         } => ui.event.Action.NoOp
         ui.event.Event.PointerUp {
-            f32_1: _
-            f32_2: _
-            u8_1: _
+            x: _
+            y: _
+            button: _
         } => ui.event.Action.NoOp
         ui.event.Event.KeyUp {
-            u32_1: _
+            key: _
             modifiers: _
         } => ui.event.Action.NoOp
         ui.event.Event.TextInput(_) => ui.event.Action.NoOp
@@ -243,8 +243,8 @@ fn ui.widgets.List.on_event(self: &mut ui.widgets.List, event: &ui.event.Event, 
         ui.event.Event.FocusGained => ui.event.Action.NoOp
         ui.event.Event.FocusLost => ui.event.Action.NoOp
         ui.event.Event.Resize {
-            f32_1: _
-            f32_2: _
+            w: _
+            h: _
         } => ui.event.Action.NoOp
         ui.event.Event.DPIChange(_) => ui.event.Action.NoOp
         ui.event.Event.Quit => ui.event.Action.NoOp
@@ -503,7 +503,7 @@ fn ui.widgets.TextInput.on_event(self: &mut ui.widgets.TextInput, event: &ui.eve
             ui.event.Action.Redraw
         }
         ui.event.Event.KeyDown {
-            u32_1: key
+            key: key
             modifiers: _
         } => {
             let action = if *key == 8u32 {
@@ -535,32 +535,32 @@ fn ui.widgets.TextInput.on_event(self: &mut ui.widgets.TextInput, event: &ui.eve
             action
         }
         ui.event.Event.PointerMove {
-            f32_1: _
-            f32_2: _
+            x: _
+            y: _
         } => ui.event.Action.NoOp
         ui.event.Event.PointerDown {
-            f32_1: _
-            f32_2: _
-            u8_1: _
+            x: _
+            y: _
+            button: _
         } => ui.event.Action.NoOp
         ui.event.Event.PointerUp {
-            f32_1: _
-            f32_2: _
-            u8_1: _
+            x: _
+            y: _
+            button: _
         } => ui.event.Action.NoOp
         ui.event.Event.Wheel {
-            f32_1: _
-            f32_2: _
-            f32_3: _
-            f32_4: _
+            x: _
+            y: _
+            dx: _
+            dy: _
         } => ui.event.Action.NoOp
         ui.event.Event.KeyUp {
-            u32_1: _
+            key: _
             modifiers: _
         } => ui.event.Action.NoOp
         ui.event.Event.Resize {
-            f32_1: _
-            f32_2: _
+            w: _
+            h: _
         } => ui.event.Action.NoOp
         ui.event.Event.DPIChange(_) => ui.event.Action.NoOp
         ui.event.Event.Quit => ui.event.Action.NoOp

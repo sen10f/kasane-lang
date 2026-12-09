@@ -15,9 +15,9 @@ fn drv.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics ma
         None => false
     }
     let ev = ui.event.Event.PointerDown {
-        f32_1: 10.0f32
-        f32_2: 10.0f32
-        u8_1: 1u8
+        x: 10.0f32
+        y: 10.0f32
+        button: 1u8
     }
     let routed = ui.event.route(&mut ctx, &layout, &tree, troot, &ev, 10.0f32, 10.0f32)
     {

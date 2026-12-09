@@ -1,7 +1,7 @@
 enum t.Cell pub
     Empty
     Entry {
-        u32_1: u32
+        id: u32
         string: std.string.String
     }
 end t.Cell
@@ -13,7 +13,7 @@ end t.len
 fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] panics never
     let s = std.string.String.from_str("one")?
     let c = t.Cell.Entry {
-        u32_1: 1u32
+        id: 1u32
         string: s
     }
     let mut out = std.string.String.new()
@@ -25,7 +25,7 @@ end t.main
 fn t.probe(c: &t.Cell) -> usize uses [] panics never
     match c {
         t.Cell.Entry {
-            u32_1: _
+            id: _
             string: k
         } => t.len(k)
         t.Cell.Empty => 0usize

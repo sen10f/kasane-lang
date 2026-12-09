@@ -2,8 +2,8 @@ enum t.Kind
     Ident(u32)
     Num(u32)
     Pair {
-        u32_1: u32
-        u32_2: u32
+        left: u32
+        right: u32
     }
     Eof
 end t.Kind
@@ -21,8 +21,8 @@ fn t.kind_code(k: t.Kind) -> u32 uses [] panics never
     if let t.Kind.Ident(n) = k {
         n
     } else if let t.Kind.Pair {
-        u32_1: a
-        u32_2: b
+        left: a
+        right: b
     } = k {
         a.wrapping_add(b)
     } else if let t.Kind.Eof = k {
@@ -44,8 +44,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(n, 5u32)
     core.check.eq(t.kind_code(t.Kind.Ident(3u32)), 3u32)
     core.check.eq(t.kind_code(t.Kind.Pair {
-        u32_1: 4u32
-        u32_2: 5u32
+        left: 4u32
+        right: 5u32
     }), 9u32)
     core.check.eq(t.kind_code(t.Kind.Eof), 1000u32)
     core.check.eq(t.kind_code(t.Kind.Num(1u32)), 2000u32)

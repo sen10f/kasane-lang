@@ -34,8 +34,8 @@ fn main() -> Result<(), std::io::Error> {
         total = total.wrapping_add(x)
     }
     let v = shape::area(shape::Shape::Rect {
-        i32_1: 3i32,
-        i32_2: 4i32,
+        w: 3i32,
+        h: 4i32,
     });
     let mut vec = std::vec::Vec::new();
     match vec.push(fib(10u32)) {

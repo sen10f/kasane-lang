@@ -6,8 +6,8 @@ end t.D
 enum t.E
     A(t.D)
     B {
-        u64_1: u64
-        u64_2: *mut u64
+        tag: u64
+        log: *mut u64
     }
 end t.E
 
@@ -33,8 +33,8 @@ fn t.E.drop(self: &mut t.E) -> () uses [] panics never impls core.ops.Drop
     match self {
         t.E.A(d) => t.note(d.log, 8u64)
         t.E.B {
-            u64_1: _
-            u64_2: log
+            tag: _
+            log: log
         } => t.note(*log, 8u64)
     }
 end t.E.drop
@@ -144,8 +144,8 @@ fn t.s_enum(lg: *mut u64, c: bool) -> () uses [] panics never
         t.E.A(t.mk(lg, 1u64))
     } else {
         t.E.B {
-            u64_1: 2u64
-            u64_2: lg
+            tag: 2u64
+            log: lg
         }
     }
     core.mem.drop(&e)

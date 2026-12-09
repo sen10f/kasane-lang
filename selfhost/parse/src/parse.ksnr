@@ -8,10 +8,10 @@ pub enum Failure {
 pub enum Outcome {
     Done(std::string::String),
     Syntax {
-        usize_1: usize,
-        usize_2: usize,
-        u32_1: u32,
-        u32_2: u32,
+        line: usize,
+        pos: usize,
+        code: u32,
+        want: u32,
     },
 }
 
@@ -23,45 +23,45 @@ fn analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<Outcome, Fa
     match parse::lex::lex(src, &mut toks) {
         Ok(_) => core::mem::drop(0u8),
         Err(parse::err::Error::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }) => return Ok(Outcome::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }),
         Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
     }
     let mut p = match parse::cur::new(toks) {
         Ok(q) => q,
         Err(parse::err::Error::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }) => return Ok(Outcome::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }),
         Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
     };
     match parse::def::file(&mut p, src, sig) {
         Ok(_) => core::mem::drop(0u8),
         Err(parse::err::Error::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }) => return Ok(Outcome::Syntax {
-            usize_1: a,
-            usize_2: b,
-            u32_1: c,
-            u32_2: d,
+            line: a,
+            pos: b,
+            code: c,
+            want: d,
         }),
         Err(parse::err::Error::Alloc(e)) => return Err(Failure::Alloc(e)),
     }
@@ -166,10 +166,10 @@ fn process(path: &str, kinds: bool) -> Result<(), Failure> {
     match analyze(src, path, path.ends_with(".sig"), kinds)? {
         Outcome::Done(text) => std::io::print_line(text.as_str())?,
         Outcome::Syntax {
-            usize_1: line,
-            usize_2: pos,
-            u32_1: code,
-            u32_2: want,
+            line: line,
+            pos: pos,
+            code: code,
+            want: want,
         } => {
             let text = error_text(src, path, line, pos, code, want)?;
             std::io::print_line(text.as_str())?
@@ -269,10 +269,10 @@ fn defs() {
         match analyze(src.as_bytes(), "t", false, false) {
             Ok(Outcome::Done(text)) => core::check::eq(text.as_str().starts_with("== t\nimport a.b 1\nfn a.f 3\nnodes "), true),
             Ok(Outcome::Syntax {
-                usize_1: _,
-                usize_2: _,
-                u32_1: _,
-                u32_2: _,
+                line: _,
+                pos: _,
+                code: _,
+                want: _,
             }) => core::check::eq(1u8, 2u8),
             Err(_) => core::check::eq(1u8, 2u8),
         }
@@ -284,10 +284,10 @@ fn end_mismatch() {
         match analyze(src.as_bytes(), "t", false, false) {
             Ok(Outcome::Done(_)) => core::check::eq(1u8, 2u8),
             Ok(Outcome::Syntax {
-                usize_1: line,
-                usize_2: _b,
-                u32_1: code,
-                u32_2: _w,
+                line: line,
+                pos: _b,
+                code: code,
+                want: _w,
             }) => {
                 core::check::eq(line, 3usize);
                 core::check::eq(code, parse::err::E_END_NAME)
@@ -302,10 +302,10 @@ fn missing_paren() {
         match analyze(src.as_bytes(), "t", false, false) {
             Ok(Outcome::Done(_)) => core::check::eq(1u8, 2u8),
             Ok(Outcome::Syntax {
-                usize_1: line,
-                usize_2: _b,
-                u32_1: code,
-                u32_2: want,
+                line: line,
+                pos: _b,
+                code: code,
+                want: want,
             }) => {
                 core::check::eq(line, 2usize);
                 core::check::eq(code, parse::err::E_EXPECT);

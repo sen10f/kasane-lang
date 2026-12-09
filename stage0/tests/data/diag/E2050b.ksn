@@ -1,8 +1,8 @@
 enum t.Error derive [From] pub
     Empty
     Pair {
-        u8_1: u8
-        u8_2: u8
+        left: u8
+        right: u8
     }
 end t.Error
 

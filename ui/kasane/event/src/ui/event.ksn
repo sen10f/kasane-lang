@@ -15,31 +15,31 @@ end ui.event.Ctx
 
 enum ui.event.Event derive [Debug] pub
     PointerMove {
-        f32_1: f32
-        f32_2: f32
+        x: f32
+        y: f32
     }
     PointerDown {
-        f32_1: f32
-        f32_2: f32
-        u8_1: u8
+        x: f32
+        y: f32
+        button: u8
     }
     PointerUp {
-        f32_1: f32
-        f32_2: f32
-        u8_1: u8
+        x: f32
+        y: f32
+        button: u8
     }
     Wheel {
-        f32_1: f32
-        f32_2: f32
-        f32_3: f32
-        f32_4: f32
+        x: f32
+        y: f32
+        dx: f32
+        dy: f32
     }
     KeyDown {
-        u32_1: u32
+        key: u32
         modifiers: ui.event.Modifiers
     }
     KeyUp {
-        u32_1: u32
+        key: u32
         modifiers: ui.event.Modifiers
     }
     TextInput(std.vec.Vec<u8>)
@@ -49,8 +49,8 @@ enum ui.event.Event derive [Debug] pub
     FocusGained
     FocusLost
     Resize {
-        f32_1: f32
-        f32_2: f32
+        w: f32
+        h: f32
     }
     DPIChange(f32)
     Quit
@@ -242,9 +242,9 @@ fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>,
         }
         match event {
             ui.event.Event.PointerDown {
-                f32_1: px
-                f32_2: py
-                u8_1: _
+                x: px
+                y: py
+                button: _
             } => {
                 let target = ui.event.hit_test(layout, root, *px, *py)
                 if let Some(t) = target {
@@ -252,18 +252,18 @@ fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>,
                 }
             }
             ui.event.Event.PointerUp {
-                f32_1: _
-                f32_2: _
-                u8_1: _
+                x: _
+                y: _
+                button: _
             } => ctx.release_capture()
             ui.event.Event.KeyDown {
-                u32_1: key
+                key: key
                 modifiers: _
             } => if *key == 9u32 {
                 ctx.focus_next()
             }
             ui.event.Event.KeyUp {
-                u32_1: _
+                key: _
                 modifiers: _
             } => ()
             ui.event.Event.TextInput(_) => ()
@@ -273,18 +273,18 @@ fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>,
             ui.event.Event.FocusGained => ()
             ui.event.Event.FocusLost => ctx.blur()
             ui.event.Event.PointerMove {
-                f32_1: _
-                f32_2: _
+                x: _
+                y: _
             } => ()
             ui.event.Event.Wheel {
-                f32_1: _
-                f32_2: _
-                f32_3: _
-                f32_4: _
+                x: _
+                y: _
+                dx: _
+                dy: _
             } => ()
             ui.event.Event.Resize {
-                f32_1: _
-                f32_2: _
+                w: _
+                h: _
             } => ()
             ui.event.Event.DPIChange(_) => ()
             ui.event.Event.Quit => ()
@@ -295,37 +295,37 @@ end ui.event.replay
 fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, event: &ui.event.Event, x: f32, y: f32) -> Option<usize> uses [] panics never pub
     match event {
         ui.event.Event.PointerMove {
-            f32_1: px
-            f32_2: py
+            x: px
+            y: py
         } => match ctx.capture {
             Some(cap) => Some(cap)
             None => ui.event.hit_test(layout, root, *px, *py)
         }
         ui.event.Event.PointerDown {
-            f32_1: px
-            f32_2: py
-            u8_1: _
+            x: px
+            y: py
+            button: _
         } => ui.event.hit_test(layout, root, *px, *py)
         ui.event.Event.PointerUp {
-            f32_1: px
-            f32_2: py
-            u8_1: _
+            x: px
+            y: py
+            button: _
         } => match ctx.capture {
             Some(cap) => Some(cap)
             None => ui.event.hit_test(layout, root, *px, *py)
         }
         ui.event.Event.Wheel {
-            f32_1: _
-            f32_2: _
-            f32_3: _
-            f32_4: _
+            x: _
+            y: _
+            dx: _
+            dy: _
         } => ui.event.hit_test(layout, root, x, y)
         ui.event.Event.KeyDown {
-            u32_1: _
+            key: _
             modifiers: _
         } => ctx.focus
         ui.event.Event.KeyUp {
-            u32_1: _
+            key: _
             modifiers: _
         } => ctx.focus
         ui.event.Event.TextInput(_) => ctx.focus
@@ -338,8 +338,8 @@ fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.T
         }
         ui.event.Event.FocusLost => None
         ui.event.Event.Resize {
-            f32_1: _
-            f32_2: _
+            w: _
+            h: _
         } => None
         ui.event.Event.DPIChange(_) => None
         ui.event.Event.Quit => None
