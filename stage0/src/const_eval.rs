@@ -138,6 +138,8 @@ pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec
             Ok(Outcome::Abort) => format!("evaluating the initializer of `{}` panics: {} (4.1: a panic during const evaluation is a compile error)", d.name, text()),
             Ok(Outcome::Exit(c)) => format!("evaluating the initializer of `{}` did not finish: the constant evaluation was interrupted (exit {}) (4.1)", d.name, c),
             Ok(Outcome::StackOverflow) => format!("evaluating the initializer of `{}` did not finish: stack overflow (4.1)", d.name),
+            // 参照実行器が Rust で落ちた = 評価の結果を信じられない。黙って数えず E4024 で止める (fail-closed)。
+            Err(e) if e.starts_with(crate::kir_exec::INTERNAL_ERR) => format!("evaluating the initializer of `{}` did not finish: internal error of the constant evaluator ({}) (4.1)", d.name, e),
             Err(e) => {
                 // 参照実行器が扱えない形。評価できなかったものとして数える (値は使い場所で式を下ろす)。
                 st.failed += 1;

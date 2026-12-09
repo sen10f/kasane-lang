@@ -80,6 +80,11 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
     }
     let lo = kir_lower::lower_program_lazy(prog, user, entry);
     tick("lower");
+    // 隠しの切り替え (feature `test-hooks` だけ。配布では効かない): `KSN_REF_ENGINE=kir_exec` で VM ではなく参照実行器 kir_exec で走らせる
+    // (信頼の変換 5.6: 適合試験・差分の網の基準。`ksn run --engine=vm` の出力・終了コードの形は VM と同じ)。
+    if cfg!(feature = "test-hooks") && std::env::var("KSN_REF_ENGINE").is_ok_and(|v| v == "kir_exec") {
+        return run_ref(&lo, entry);
+    }
     let bc = prepare(&lo, entry)?;
     // 戻り値の型は付け替え後の型表 (`bc.aggs`) の添字で読む。`lo.module` の型は型表を縮める前の添字なので使えない。
     let ret = bc.by_key.get(entry).map(|&i| bc.funcs[i as usize].ret);
@@ -141,6 +146,40 @@ pub fn run_entry(prog: &Program, user: &[usize], entry: &str, args: &[String], w
         Err(e) => {
             vm.flush();
             eprintln!("ksn: vm: 内部エラー: {}", e);
+            3
+        }
+    })
+}
+
+/// `run_entry` の kir_exec 版 (`KSN_REF_ENGINE=kir_exec`)。終了コードと stdout・stderr の形は VM と同じにする。
+fn run_ref(lo: &Lowered, entry: &str) -> Result<i32, String> {
+    if lo.module.find(entry).is_none() {
+        return Err(root_reason(lo, entry));
+    }
+    let m = lo.module.reachable_from(&[entry, kir_lower::debug::ENTRY_DEBUG]);
+    if let Some(e) = crate::kir::verify_module(&m).first() {
+        return Err(format!("KIR の検査に失敗: {} {}", e.0, e.1));
+    }
+    *crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = Some(vec![]);
+    let out = crate::kir_exec::run_main(&m, entry);
+    let buffered = crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    Ok(match out {
+        Ok(crate::kir_exec::Outcome::Value(_)) => 0,
+        Ok(crate::kir_exec::Outcome::Panic(m)) => {
+            crate::diag::report("panic", m.as_bytes());
+            101
+        }
+        Ok(crate::kir_exec::Outcome::Abort) => {
+            crate::diag::report_buffered(&buffered);
+            101
+        }
+        Ok(crate::kir_exec::Outcome::Exit(c)) => c,
+        Ok(crate::kir_exec::Outcome::StackOverflow) => {
+            eprintln!("stack overflow");
+            102
+        }
+        Err(e) => {
+            eprintln!("ksn: kir_exec: 内部エラー: {}", e);
             3
         }
     })
