@@ -58,9 +58,17 @@ fn button_click() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let down = ui::event::Event::PointerDown(50.0f32, 20.0f32, 1u8);
+        let down = ui::event::Event::PointerDown {
+            f32_1: 50.0f32,
+            f32_2: 20.0f32,
+            u8_1: 1u8,
+        };
         core::mem::drop(b.on_event(&down, rect, &mut ctx));
-        let up = ui::event::Event::PointerUp(50.0f32, 20.0f32, 1u8);
+        let up = ui::event::Event::PointerUp {
+            f32_1: 50.0f32,
+            f32_2: 20.0f32,
+            u8_1: 1u8,
+        };
         let action = b.on_event(&up, rect, &mut ctx);
         core::check::eq(b.pressed, false);
         core::check::eq(b.clicked, true);
@@ -94,7 +102,10 @@ fn button_hover_inside() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerMove(50.0f32, 20.0f32);
+        let ev = ui::event::Event::PointerMove {
+            f32_1: 50.0f32,
+            f32_2: 20.0f32,
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.hovered, true);
         core::check::eq(action, ui::event::Action::Redraw)
@@ -105,7 +116,10 @@ fn button_hover_outside() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerMove(200.0f32, 20.0f32);
+        let ev = ui::event::Event::PointerMove {
+            f32_1: 200.0f32,
+            f32_2: 20.0f32,
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.hovered, false);
         core::check::eq(action, ui::event::Action::NoOp)
@@ -118,7 +132,10 @@ fn button_key_enter_focused() {
         let mut ctx = ui::event::Ctx::new();
         let focus = ui::event::Event::FocusGained;
         core::mem::drop(b.on_event(&focus, rect, &mut ctx));
-        let ev = ui::event::Event::KeyDown(13u32, mods());
+        let ev = ui::event::Event::KeyDown {
+            u32_1: 13u32,
+            modifiers: mods(),
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.clicked, true);
         core::check::eq(action, ui::event::Action::Redraw)
@@ -129,7 +146,10 @@ fn button_key_enter_unfocused() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::KeyDown(13u32, mods());
+        let ev = ui::event::Event::KeyDown {
+            u32_1: 13u32,
+            modifiers: mods(),
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.clicked, false);
         core::check::eq(action, ui::event::Action::NoOp)
@@ -142,7 +162,10 @@ fn button_key_space_focused() {
         let mut ctx = ui::event::Ctx::new();
         let focus = ui::event::Event::FocusGained;
         core::mem::drop(b.on_event(&focus, rect, &mut ctx));
-        let ev = ui::event::Event::KeyDown(32u32, mods());
+        let ev = ui::event::Event::KeyDown {
+            u32_1: 32u32,
+            modifiers: mods(),
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.clicked, true);
         core::check::eq(action, ui::event::Action::Redraw)
@@ -162,7 +185,11 @@ fn button_no_click_without_press() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerUp(50.0f32, 20.0f32, 1u8);
+        let ev = ui::event::Event::PointerUp {
+            f32_1: 50.0f32,
+            f32_2: 20.0f32,
+            u8_1: 1u8,
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.clicked, false);
         core::check::eq(action, ui::event::Action::NoOp)
@@ -173,7 +200,11 @@ fn button_press_inside() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerDown(50.0f32, 20.0f32, 1u8);
+        let ev = ui::event::Event::PointerDown {
+            f32_1: 50.0f32,
+            f32_2: 20.0f32,
+            u8_1: 1u8,
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.pressed, true);
         core::check::eq(action, ui::event::Action::Redraw)
@@ -184,7 +215,11 @@ fn button_press_outside() {
         let mut b = ui::widgets::Button::new();
         let rect = crate::ui::widgets_test::rect();
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerDown(200.0f32, 20.0f32, 1u8);
+        let ev = ui::event::Event::PointerDown {
+            f32_1: 200.0f32,
+            f32_2: 20.0f32,
+            u8_1: 1u8,
+        };
         let action = b.on_event(&ev, rect, &mut ctx);
         core::check::eq(b.pressed, false);
         core::check::eq(action, ui::event::Action::NoOp)
@@ -215,10 +250,16 @@ fn list_key_home_end() {
         list.vh = 100.0f32;
         list.sy = 100.0f32;
         let mut ctx = ui::event::Ctx::new();
-        let home = ui::event::Event::KeyDown(36u32, mods());
+        let home = ui::event::Event::KeyDown {
+            u32_1: 36u32,
+            modifiers: mods(),
+        };
         core::mem::drop(list.on_event(&home, &mut ctx));
         core::check::eq(list.sy, 0.0f32);
-        let end_ev = ui::event::Event::KeyDown(35u32, mods());
+        let end_ev = ui::event::Event::KeyDown {
+            u32_1: 35u32,
+            modifiers: mods(),
+        };
         core::mem::drop(list.on_event(&end_ev, &mut ctx));
         core::check::eq(list.sy, 140.0f32)
 }
@@ -228,12 +269,18 @@ fn list_key_up_down() {
         let mut list = ui::widgets::List::new();
         list.rc = 5usize;
         let mut ctx = ui::event::Ctx::new();
-        let down = ui::event::Event::KeyDown(40u32, mods());
+        let down = ui::event::Event::KeyDown {
+            u32_1: 40u32,
+            modifiers: mods(),
+        };
         core::mem::drop(list.on_event(&down, &mut ctx));
         core::check::eq(list.sel, Some(0usize));
         core::mem::drop(list.on_event(&down, &mut ctx));
         core::check::eq(list.sel, Some(1usize));
-        let up = ui::event::Event::KeyDown(38u32, mods());
+        let up = ui::event::Event::KeyDown {
+            u32_1: 38u32,
+            modifiers: mods(),
+        };
         core::mem::drop(list.on_event(&up, &mut ctx));
         core::check::eq(list.sel, Some(0usize));
         core::mem::drop(list.on_event(&up, &mut ctx));
@@ -266,7 +313,11 @@ fn list_pointer_down_selects_row() {
         list.ih = 24.0f32;
         list.sy = 0.0f32;
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::PointerDown(10.0f32, 30.0f32, 1u8);
+        let ev = ui::event::Event::PointerDown {
+            f32_1: 10.0f32,
+            f32_2: 30.0f32,
+            u8_1: 1u8,
+        };
         let action = list.on_event(&ev, &mut ctx);
         core::check::eq(list.sel, Some(1usize));
         core::check::eq(action, ui::event::Action::Redraw)
@@ -323,10 +374,20 @@ fn list_wheel_clamps() {
         list.vh = 100.0f32;
         list.sy = 140.0f32;
         let mut ctx = ui::event::Ctx::new();
-        let ev = ui::event::Event::Wheel(0.0f32, -200.0f32, 0.0f32, 0.0f32);
+        let ev = ui::event::Event::Wheel {
+            f32_1: 0.0f32,
+            f32_2: -200.0f32,
+            f32_3: 0.0f32,
+            f32_4: 0.0f32,
+        };
         core::mem::drop(list.on_event(&ev, &mut ctx));
         core::check::eq(list.sy, 0.0f32);
-        let ev2 = ui::event::Event::Wheel(0.0f32, 500.0f32, 0.0f32, 0.0f32);
+        let ev2 = ui::event::Event::Wheel {
+            f32_1: 0.0f32,
+            f32_2: 500.0f32,
+            f32_3: 0.0f32,
+            f32_4: 0.0f32,
+        };
         core::mem::drop(list.on_event(&ev2, &mut ctx));
         core::check::eq(list.sy, 140.0f32)
 }
@@ -340,7 +401,10 @@ fn text_backspace() {
         let ev = ui::event::Event::TextInput(ascii_bytes());
         core::mem::drop(ti.on_event(&ev, &mut ctx));
         core::check::eq(ti.caret, 3usize);
-        let back = ui::event::Event::KeyDown(8u32, mods());
+        let back = ui::event::Event::KeyDown {
+            u32_1: 8u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&back, &mut ctx));
         core::check::eq(ti.text.len(), 2usize);
         core::check::eq(ti.caret, 2usize)
@@ -357,7 +421,10 @@ fn text_delete_forward() {
         ti.caret = 0usize;
         ti.ss = 0usize;
         ti.se = 0usize;
-        let dele = ui::event::Event::KeyDown(46u32, mods());
+        let dele = ui::event::Event::KeyDown {
+            u32_1: 46u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&dele, &mut ctx));
         core::check::eq(ti.text.len(), 2usize);
         core::check::eq(ti.caret, 0usize)
@@ -371,10 +438,16 @@ fn text_home_end() {
         core::mem::drop(ti.on_event(&focus, &mut ctx));
         let ev = ui::event::Event::TextInput(ascii_bytes());
         core::mem::drop(ti.on_event(&ev, &mut ctx));
-        let home = ui::event::Event::KeyDown(36u32, mods());
+        let home = ui::event::Event::KeyDown {
+            u32_1: 36u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&home, &mut ctx));
         core::check::eq(ti.caret, 0usize);
-        let end_ev = ui::event::Event::KeyDown(35u32, mods());
+        let end_ev = ui::event::Event::KeyDown {
+            u32_1: 35u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&end_ev, &mut ctx));
         core::check::eq(ti.caret, 3usize)
 }
@@ -442,10 +515,16 @@ fn text_move_left_right() {
         let ev = ui::event::Event::TextInput(ascii_bytes());
         core::mem::drop(ti.on_event(&ev, &mut ctx));
         core::check::eq(ti.caret, 3usize);
-        let left = ui::event::Event::KeyDown(37u32, mods());
+        let left = ui::event::Event::KeyDown {
+            u32_1: 37u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&left, &mut ctx));
         core::check::eq(ti.caret, 2usize);
-        let right = ui::event::Event::KeyDown(39u32, mods());
+        let right = ui::event::Event::KeyDown {
+            u32_1: 39u32,
+            modifiers: mods(),
+        };
         core::mem::drop(ti.on_event(&right, &mut ctx));
         core::check::eq(ti.caret, 3usize)
 }

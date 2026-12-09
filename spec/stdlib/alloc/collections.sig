@@ -24,8 +24,15 @@ end alloc.collections.BtreeNode
 
 enum alloc.collections.HashCell[K, V] pub
     Empty
-    Index(u64, u64)
-    Entry(usize, K, V)
+    Index {
+        lo: u64
+        hi: u64
+    }
+    Entry {
+        hash: usize
+        key: K
+        value: V
+    }
 end alloc.collections.HashCell
 
 type alloc.collections.HashMap[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator] pub

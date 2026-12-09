@@ -475,7 +475,10 @@ pub fn clif_struct_program(tail: &str) -> String {
         "enum t.Shape",
         "    Empty",
         "    Circle(u32)",
-        "    Square(u32, u32)",
+        "    Square {",
+        "        w: u32",
+        "        h: u32",
+        "    }",
         "end t.Shape",
         "",
         "fn t.Point.sum(self: &t.Point) -> i32 uses [] panics never",
@@ -499,7 +502,10 @@ pub fn clif_struct_program(tail: &str) -> String {
         "    match s {",
         "        t.Shape.Empty => 0u32",
         "        t.Shape.Circle(r) => r.wrapping_mul(3u32)",
-        "        t.Shape.Square(w, h) => w.wrapping_mul(h)",
+        "        t.Shape.Square {",
+        "            w: w",
+        "            h: h",
+        "        } => w.wrapping_mul(h)",
         "    }",
         "end t.area",
         "",
@@ -510,7 +516,10 @@ pub fn clif_struct_program(tail: &str) -> String {
         "    if n < 10u32 {",
         "        return t.Shape.Circle(n)",
         "    }",
-        "    t.Shape.Square(n, 2u32)",
+        "    t.Shape.Square {",
+        "        w: n",
+        "        h: 2u32",
+        "    }",
         "end t.shape_of",
         "",
         "fn t.classify(n: u32) -> u8 uses [] panics never",
@@ -537,7 +546,10 @@ pub fn clif_struct_program(tail: &str) -> String {
         "    core.check.eq(t.area(t.shape_of(0u32)), 0u32)",
         "    core.check.eq(t.area(t.shape_of(4u32)), 12u32)",
         "    core.check.eq(t.area(t.shape_of(12u32)), 24u32)",
-        "    core.check.eq(t.area(t.Shape.Square(5u32, 6u32)), 30u32)",
+        "    core.check.eq(t.area(t.Shape.Square {",
+        "        w: 5u32",
+        "        h: 6u32",
+        "    }), 30u32)",
         "    core.check.eq(t.classify(0u32), 10u8)",
         "    core.check.eq(t.classify(1u32), 20u8)",
         "    core.check.eq(t.classify(9u32), 30u8)",
@@ -907,7 +919,10 @@ pub fn clif_tuple_program(tail: &str) -> String {
         "enum t.Kind derive [Debug, Clone, Copy, PartialEq]",
         "    Dot",
         "    Line(u32)",
-        "    Box(t.P, bool)",
+        "    Box {",
+        "        p: t.P",
+        "        flag: bool",
+        "    }",
         "end t.Kind",
         "",
         "type t.P derive [Debug, Clone, Copy, PartialEq, Eq]",
@@ -952,8 +967,20 @@ pub fn clif_tuple_program(tail: &str) -> String {
         "    core.check.eq(t.Kind.Line(3u32) == t.Kind.Line(4u32), false)",
         "    core.check.eq(t.Kind.Dot == t.Kind.Line(0u32), false)",
         "    core.check.eq(t.Kind.Dot, t.Kind.Dot)",
-        "    core.check.eq(t.Kind.Box(p, true), t.Kind.Box(q, true))",
-        "    core.check.eq(t.Kind.Box(p, true) == t.Kind.Box(q, false), false)",
+        "    core.check.eq(t.Kind.Box {",
+        "        p: p",
+        "        flag: true",
+        "    }, t.Kind.Box {",
+        "        p: q",
+        "        flag: true",
+        "    })",
+        "    core.check.eq(t.Kind.Box {",
+        "        p: p",
+        "        flag: true",
+        "    } == t.Kind.Box {",
+        "        p: q",
+        "        flag: false",
+        "    }, false)",
         "    core.check.eq(t.divmod(17u32, 5u32), (3u32, 2u32))",
         "    core.check.eq(t.swap((9u32, true)), (true, 9u32))",
         "    core.check.eq(Some(p), Some(q))",
@@ -3103,7 +3130,10 @@ end t.Item
 enum t.Shape derive [ToJson, FromJson] pub
     Circle(u32)
     Empty
-    Rect(u32, u32)
+    Rect {
+        w: u32
+        h: u32
+    }
 end t.Shape
 
 fn t.decode(text: &str) -> Result<t.Doc, std.json.Error> uses [alloc] panics never
@@ -3142,7 +3172,7 @@ fn t.sample() -> Result<t.Doc, alloc.alloc.AllocError> uses [alloc] panics never
     tags.push(None)?
     let name = alloc.string.String.from_str(std.alloc.SYSTEM, "doc")?
     let note = Some(alloc.string.String.from_str(std.alloc.SYSTEM, "n")?)
-    let shape = t.Shape.Rect(2u32, 3u32)
+    let shape = t.Shape.Rect { w: 2u32, h: 3u32 }
     Ok(t.Doc { items: items, name: name, note: note, shape: shape, tags: tags })
 end t.sample
 

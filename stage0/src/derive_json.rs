@@ -252,6 +252,16 @@ fn to_json_text(d: &Def) -> String {
                     s += &format!("        {}.{}(p0) => {{\n", n, vn);
                     s += &format!("            {}?\n            p0.to_json(out)?\n            {}\n        }}\n", push(&format!("{{\"{}\":", vn)), push("}"));
                 }
+                k if d.variant_fields.iter().any(|x| &x.0 == vn) => {
+                    // 名前付きの列挙子 (C4): `{"Variant":{"欄":値,..}}` (構造体と同じ形)。
+                    let names = &d.variant_fields.iter().find(|x| &x.0 == vn).unwrap().1;
+                    s += &format!("        {}.{}({}) => {{\n", n, vn, pat(k));
+                    for (i, f) in names.iter().enumerate() {
+                        let key = format!("{}\"{}\":", if i == 0 { format!("{{\"{}\":{{", vn) } else { ",".to_string() }, f);
+                        s += &format!("            {}?\n            p{}.to_json(out)?\n", push(&key), i);
+                    }
+                    s += &format!("            {}\n        }}\n", push("}}"));
+                }
                 k => {
                     s += &format!("        {}.{}({}) => {{\n", n, vn, pat(k));
                     s += &format!("            {}?\n", push(&format!("{{\"{}\":[", vn)));
@@ -295,6 +305,18 @@ fn from_json_text(p: &Program, d: &Def) -> Result<String, String> {
                     let sh = shape(p, &d.file, &tys[0])?;
                     let e = g.expr(&sh, "p");
                     body += &format!("        let p = std.json.decode_payload(payload)?\n        return Ok({}.{}({}))\n", n, vn, e);
+                }
+                _ if d.variant_fields.iter().any(|x| &x.0 == vn) => {
+                    let names = &d.variant_fields.iter().find(|x| &x.0 == vn).unwrap().1;
+                    body += "        let p = std.json.decode_payload(payload)?\n";
+                    let mut args = vec![];
+                    for (i, (t, f)) in tys.iter().zip(names).enumerate() {
+                        let sh = shape(p, &d.file, t)?;
+                        let e = g.expr(&sh, &format!("e{}", i));
+                        body += &format!("        let e{} = std.json.decode_field(doc, p, \"{}\", {}usize)?\n", i, f, i);
+                        args.push(e);
+                    }
+                    body += &format!("        return Ok({}.{}({}))\n", n, vn, args.join(", "));
                 }
                 k => {
                     body += &format!("        let p = std.json.decode_payload(payload)?\n        std.json.decode_tuple(doc, p, {}usize)?\n", k);

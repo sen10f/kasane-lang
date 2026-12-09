@@ -2117,7 +2117,12 @@ impl Interp {
                     e.var.clone()
                 } else {
                     let parts: Result<Vec<String>, Ctl> = e.pl.iter().map(|x| self.debug_str(x)).collect();
-                    format!("{}({})", e.var, parts?.join(", "))
+                    let parts = parts?;
+                    // 名前付きの列挙子 (C4) は `Rect { w: 1, h: 2 }`。
+                    match self.p.types.get(&e.en).and_then(|&i| self.p.defs[i].variant_fields.iter().find(|x| x.0 == e.var)) {
+                        Some((_, ns)) => format!("{} {{ {} }}", e.var, ns.iter().zip(&parts).map(|(n, p)| format!("{}: {}", n, p)).collect::<Vec<_>>().join(", ")),
+                        None => format!("{}({})", e.var, parts.join(", ")),
+                    }
                 }
             }
             _ => "<value>".into(),

@@ -64,3 +64,9 @@ id = "C10"
 name = "前後条件 pre / post (ヘッダの継続行): 書ける形・置き場・1 つの値の定数の範囲は範囲型へ"
 codes = ["E0074", "E0075", "E0076"]
 files = ["stage0/src/contract.rs", "stage0/src/program.rs", "stage0/src/fmt.rs"]
+
+[[rule]]
+id = "C11"
+name = "名前付きの欄の列挙子の宣言の形 (閉じていない・欄が無い・欄の重複)。位置の複数ペイロードは E2088 で拒み ksn fix が名前を付ける"
+codes = ["E0077"]
+files = ["stage0/src/program.rs"]

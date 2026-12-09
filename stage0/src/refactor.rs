@@ -690,7 +690,7 @@ impl<'a> Engine<'a> {
                         _ => None,
                     };
                     if let Some(k) = k {
-                        let ln = d.line + 1 + k;
+                        let ln = if op.kind == Kind::Variant { d.variant_line(k) } else { d.line + 1 + k };
                         let text = &s.lines[ln - 1];
                         let toks = self.line_toks(si, ln).clone();
                         let idx = if op.kind == Kind::TraitMethod { 1 } else { 0 };

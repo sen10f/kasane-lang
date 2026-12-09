@@ -48,7 +48,12 @@ fn ui.scroll.Ctx.offset(self: &ui.scroll.Ctx) -> (f32, f32) uses [] panics never
 end ui.scroll.Ctx.offset
 
 fn ui.scroll.Ctx.on_wheel(self: &mut ui.scroll.Ctx, event: &ui.event.Event) -> bool uses [] panics never pub
-    if let ui.event.Event.Wheel(_x, _y, dx, dy) = event {
+    if let ui.event.Event.Wheel {
+        f32_1: _x
+        f32_2: _y
+        f32_3: dx
+        f32_4: dy
+    } = event {
         self.scroll_by(*dx, *dy)
     } else {
         false

@@ -1524,8 +1524,25 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
                     continue;
                 }
                 s.push_str(&format!("{}{} {}{} {{\n", if t.public { "pub " } else { "" }, t.keyword, short, rv.generics_text(&t.generics)));
+                let mut in_blk = false;
                 for l in &t.lines {
                     let mut ts = lex(l);
+                    // 名前つきの欄の列挙子 (C4): `Rect {` ... `}` を Rust の `Rect { w: u32, .. },` に。
+                    if t.keyword == "enum" {
+                        if in_blk && l == "}" {
+                            in_blk = false;
+                            s.push_str("    },\n");
+                            continue;
+                        } else if in_blk {
+                            let colon = ts.iter().position(|x| x.is(":")).ok_or("欄に `:` が無い")?;
+                            s.push_str(&format!("        {}: {},\n", flat(&ts[..colon]), rv.type_text(&ts[colon + 1..])));
+                            continue;
+                        } else if l.ends_with(" {") {
+                            in_blk = true;
+                            s.push_str(&format!("    {} {{\n", l.trim_end_matches(" {")));
+                            continue;
+                        }
+                    }
                     if t.keyword == "struct" {
                         let public = ts.last().is_some_and(|x| x.is("pub")) && ts.len() > 2;
                         if public {

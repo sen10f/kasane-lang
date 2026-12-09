@@ -418,9 +418,16 @@ fn alloc.collections.HashMap.compact[K: core.cmp.Eq + core.hash.Hash, V, A: allo
     for r in core.iter.range(base, total) {
         let live = match self.cells.get(r) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_, _, _) => true
+                alloc.collections.HashCell.Entry {
+                    hash: _
+                    key: _
+                    value: _
+                } => true
                 alloc.collections.HashCell.Empty => false
-                alloc.collections.HashCell.Index(_, _) => false
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => false
             }
             None => false
         }
@@ -480,7 +487,11 @@ fn alloc.collections.HashMap.find_hashed[K: core.cmp.Eq + core.hash.Hash, V, A: 
         let p = base.wrapping_add(e).wrapping_sub(1usize)
         if let Some(found) = self.cells.get(p) {
             match found {
-                alloc.collections.HashCell.Entry(eh, ek, _ev) => {
+                alloc.collections.HashCell.Entry {
+                    hash: eh
+                    key: ek
+                    value: _ev
+                } => {
                     let same = ek.eq(key)
                     if *eh == h && same {
                         return Some(p)
@@ -488,7 +499,10 @@ fn alloc.collections.HashMap.find_hashed[K: core.cmp.Eq + core.hash.Hash, V, A: 
                 }
                 alloc.collections.HashCell.Empty => {
                 }
-                alloc.collections.HashCell.Index(_q, _qh) => {
+                alloc.collections.HashCell.Index {
+                    lo: _q
+                    hi: _qh
+                } => {
                 }
             }
         }
@@ -520,7 +534,11 @@ fn alloc.collections.HashMap.find_str[V, A: alloc.alloc.Allocator, B: alloc.allo
         let p = base.wrapping_add(e).wrapping_sub(1usize)
         if let Some(found) = self.cells.get(p) {
             match found {
-                alloc.collections.HashCell.Entry(eh, ek, _ev) => {
+                alloc.collections.HashCell.Entry {
+                    hash: eh
+                    key: ek
+                    value: _ev
+                } => {
                     let same = key.eq(ek.as_str())
                     if *eh == h && same {
                         return Some(p)
@@ -528,7 +546,10 @@ fn alloc.collections.HashMap.find_str[V, A: alloc.alloc.Allocator, B: alloc.allo
                 }
                 alloc.collections.HashCell.Empty => {
                 }
-                alloc.collections.HashCell.Index(_q, _qh) => {
+                alloc.collections.HashCell.Index {
+                    lo: _q
+                    hi: _qh
+                } => {
                 }
             }
         }
@@ -541,12 +562,19 @@ fn alloc.collections.HashMap.get[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.al
     match self.find(key) {
         Some(p) => match self.cells.get(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_h, _k, v) => {
+                alloc.collections.HashCell.Entry {
+                    hash: _h
+                    key: _k
+                    value: v
+                } => {
                     let vr = v
                     Some(vr)
                 }
                 alloc.collections.HashCell.Empty => None
-                alloc.collections.HashCell.Index(_, _) => None
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => None
             }
             None => None
         }
@@ -558,12 +586,19 @@ fn alloc.collections.HashMap.get_mut[K: core.cmp.Eq + core.hash.Hash, V, A: allo
     match self.find(key) {
         Some(p) => match self.cells.get_mut(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_h, _k, v) => {
+                alloc.collections.HashCell.Entry {
+                    hash: _h
+                    key: _k
+                    value: v
+                } => {
                     let vr: &mut V = v
                     Some(vr)
                 }
                 alloc.collections.HashCell.Empty => None
-                alloc.collections.HashCell.Index(_, _) => None
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => None
             }
             None => None
         }
@@ -575,12 +610,19 @@ fn alloc.collections.HashMap.get_mut_str[V, A: alloc.alloc.Allocator, B: alloc.a
     match self.find_str(key) {
         Some(p) => match self.cells.get_mut(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_h, _k, v) => {
+                alloc.collections.HashCell.Entry {
+                    hash: _h
+                    key: _k
+                    value: v
+                } => {
                     let vr: &mut V = v
                     Some(vr)
                 }
                 alloc.collections.HashCell.Empty => None
-                alloc.collections.HashCell.Index(_, _) => None
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => None
             }
             None => None
         }
@@ -592,12 +634,19 @@ fn alloc.collections.HashMap.get_str[V, A: alloc.alloc.Allocator, B: alloc.alloc
     match self.find_str(key) {
         Some(p) => match self.cells.get(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_h, _k, v) => {
+                alloc.collections.HashCell.Entry {
+                    hash: _h
+                    key: _k
+                    value: v
+                } => {
                     let vr = v
                     Some(vr)
                 }
                 alloc.collections.HashCell.Empty => None
-                alloc.collections.HashCell.Index(_, _) => None
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => None
             }
             None => None
         }
@@ -608,9 +657,16 @@ end alloc.collections.HashMap.get_str
 fn alloc.collections.HashMap.hash_at[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &alloc.collections.HashMap<K, V, A>, pos: usize) -> usize uses [] panics never
     match self.cells.get(pos) {
         Some(cell) => match cell {
-            alloc.collections.HashCell.Entry(h, _, _) => *h
+            alloc.collections.HashCell.Entry {
+                hash: h
+                key: _
+                value: _
+            } => *h
             alloc.collections.HashCell.Empty => 0usize
-            alloc.collections.HashCell.Index(_, _) => 0usize
+            alloc.collections.HashCell.Index {
+                lo: _
+                hi: _
+            } => 0usize
         }
         None => 0usize
     }
@@ -621,12 +677,23 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
     match self.find_hashed(h, &key) {
         Some(p) => match self.cells.get_mut(p) {
             Some(cell) => {
-                let fresh = alloc.collections.HashCell.Entry(h, key, value)
+                let fresh = alloc.collections.HashCell.Entry {
+                    hash: h
+                    key: key
+                    value: value
+                }
                 let old = core.mem.replace(cell, fresh)
                 match old {
-                    alloc.collections.HashCell.Entry(_, _, ov) => Ok(Some(ov))
+                    alloc.collections.HashCell.Entry {
+                        hash: _
+                        key: _
+                        value: ov
+                    } => Ok(Some(ov))
                     alloc.collections.HashCell.Empty => Ok(None)
-                    alloc.collections.HashCell.Index(_, _) => Ok(None)
+                    alloc.collections.HashCell.Index {
+                        lo: _
+                        hi: _
+                    } => Ok(None)
                 }
             }
             None => Err(alloc.alloc.AllocError {
@@ -660,7 +727,11 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
                     self.reindex()
                 }
             }
-            let fresh = alloc.collections.HashCell.Entry(h, key, value)
+            let fresh = alloc.collections.HashCell.Entry {
+                hash: h
+                key: key
+                value: value
+            }
             match self.cells.push_within_cap(fresh) {
                 Ok(_done) => {
                 }
@@ -700,7 +771,10 @@ end alloc.collections.HashMap.iter
 
 fn alloc.collections.HashMap.lane_get[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &alloc.collections.HashMap<K, V, A>, i: usize) -> usize uses [] panics never
     if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
-        if let alloc.collections.HashCell.Index(a, b) = cell {
+        if let alloc.collections.HashCell.Index {
+            lo: a
+            hi: b
+        } = cell {
             let word = if i & 3usize < 2usize {
                 *a
             } else {
@@ -723,7 +797,10 @@ end alloc.collections.HashMap.lane_get
 fn alloc.collections.HashMap.lane_set[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashMap<K, V, A>, i: usize, v: usize) -> () uses [] panics never
     if let Some(cell) = self.cells.get_mut(i.wrapping_shr(2u32)) {
         match cell {
-            alloc.collections.HashCell.Index(a, b) => {
+            alloc.collections.HashCell.Index {
+                lo: a
+                hi: b
+            } => {
                 let odd = i & 1usize == 1usize
                 let keep = if odd {
                     4_294_967_295u64
@@ -748,7 +825,11 @@ fn alloc.collections.HashMap.lane_set[K: core.cmp.Eq + core.hash.Hash, V, A: all
             }
             alloc.collections.HashCell.Empty => {
             }
-            alloc.collections.HashCell.Entry(_, _, _) => {
+            alloc.collections.HashCell.Entry {
+                hash: _
+                key: _
+                value: _
+            } => {
             }
         }
     }
@@ -819,15 +900,25 @@ fn alloc.collections.HashMap.reindex[K: core.cmp.Eq + core.hash.Hash, V, A: allo
     let total = self.cells.len()
     for i in core.iter.range(0usize, base) {
         if let Some(slot) = self.cells.get_mut(i) {
-            *slot = alloc.collections.HashCell.Index(0u64, 0u64)
+            *slot = alloc.collections.HashCell.Index {
+                lo: 0u64
+                hi: 0u64
+            }
         }
     }
     for p in core.iter.range(base, total) {
         let live = match self.cells.get(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_, _, _) => true
+                alloc.collections.HashCell.Entry {
+                    hash: _
+                    key: _
+                    value: _
+                } => true
                 alloc.collections.HashCell.Empty => false
-                alloc.collections.HashCell.Index(_, _) => false
+                alloc.collections.HashCell.Index {
+                    lo: _
+                    hi: _
+                } => false
             }
             None => false
         }
@@ -844,12 +935,19 @@ fn alloc.collections.HashMap.remove[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
             Some(cell) => {
                 let old = core.mem.replace(cell, alloc.collections.HashCell.Empty)
                 match old {
-                    alloc.collections.HashCell.Entry(_, _, v) => {
+                    alloc.collections.HashCell.Entry {
+                        hash: _
+                        key: _
+                        value: v
+                    } => {
                         self.dead = self.dead.wrapping_add(1usize)
                         Some(v)
                     }
                     alloc.collections.HashCell.Empty => None
-                    alloc.collections.HashCell.Index(_, _) => None
+                    alloc.collections.HashCell.Index {
+                        lo: _
+                        hi: _
+                    } => None
                 }
             }
             None => None
@@ -864,12 +962,19 @@ fn alloc.collections.HashMap.remove_str[V, A: alloc.alloc.Allocator, B: alloc.al
             Some(cell) => {
                 let old = core.mem.replace(cell, alloc.collections.HashCell.Empty)
                 match old {
-                    alloc.collections.HashCell.Entry(_, _, v) => {
+                    alloc.collections.HashCell.Entry {
+                        hash: _
+                        key: _
+                        value: v
+                    } => {
                         self.dead = self.dead.wrapping_add(1usize)
                         Some(v)
                     }
                     alloc.collections.HashCell.Empty => None
-                    alloc.collections.HashCell.Index(_, _) => None
+                    alloc.collections.HashCell.Index {
+                        lo: _
+                        hi: _
+                    } => None
                 }
             }
             None => None
@@ -911,14 +1016,21 @@ fn alloc.collections.HashMapIter.next[K, V](self: &mut alloc.collections.HashMap
         let cells = self.cells
         match cells.get(p) {
             Some(cell) => match cell {
-                alloc.collections.HashCell.Entry(_h, k, v) => {
+                alloc.collections.HashCell.Entry {
+                    hash: _h
+                    key: k
+                    value: v
+                } => {
                     let kr = k
                     let vr = v
                     return Some((kr, vr))
                 }
                 alloc.collections.HashCell.Empty => {
                 }
-                alloc.collections.HashCell.Index(_q, _qh) => {
+                alloc.collections.HashCell.Index {
+                    lo: _q
+                    hi: _qh
+                } => {
                 }
             }
             None => return None

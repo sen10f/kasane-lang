@@ -1,10 +1,16 @@
 enum t.Bad derive [Debug] pub
     Code(u32)
-    Pair(u32, bool)
+    Pair {
+        code: u32
+        ok: bool
+    }
 end t.Bad
 
 fn t.get() -> Result<u32, t.Bad> uses [] panics never
-    Err(t.Bad.Pair(7u32, true))
+    Err(t.Bad.Pair {
+        code: 7u32
+        ok: true
+    })
 end t.get
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may

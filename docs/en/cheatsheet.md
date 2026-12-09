@@ -105,7 +105,10 @@ end app.Acc
 
 enum app.Shape derive [Debug, Clone, PartialEq] pub
     Circle(i32)
-    Rect(i32, i32)
+    Rect {
+        w: i32
+        h: i32
+    }
     Unit
 end app.Shape
 
@@ -172,7 +175,10 @@ for x in core.iter.range(0u32, 5u32) {
 }
 let label = match shape {
     app.Shape.Circle(r) => r
-    app.Shape.Rect(w, h) => w * h
+    app.Shape.Rect {
+        w: w
+        h: h
+    } => w * h
     app.Shape.Unit => 0i32
 }
 if total > 3u32 {
@@ -314,7 +320,7 @@ end app.Bus.register
 - Comments (`//`, `///`) cannot be written in `.ksn` (E0059). Humans write `.ksnr` (the Rust-subset input language, with comments) and `tests/ksnr_roundtrip.py --strict` checks that translating it back gives the `.ksn`. The LLM writes only `.ksn`. What is published is only `.ksn`. The older `.ksnh` (a `.ksn` with comment lines), `ksn strip` and `ksn sync` are deprecated and removed in the next release.
 - Strings, characters and comments have one canonical form: write printable characters as they are (`"\x41"`, `"\u{41}"`, `"\u{3042}"` are E0005. `ksn fix` repairs them). The only escapes are `\\` `\"` (`\'` in a `char`) `\n` `\t` `\r` `\0`, and `\u{202e}` (lowercase, no leading zeros) for characters that cannot be written as they are (direction-changing characters, invisible characters, control characters, BOM, non-ASCII whitespace). A character that cannot be written as it is, even in a string or a comment, is E0004. Strings and comments must be NFC (E0006). Invalid UTF-8 is E0007. `\xHH` is only for non-printable bytes in `b".."`.
 - Struct literals and struct patterns always have one field per line (separated by line breaks, no `,`. The `}` is indented like the line of `{`). `let p = t.P {` / `    x: 1u32` / `    y: 2u32` / `}`. `ksn fmt` fixes the one-line form.
-- A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + `Cons(i64, std.boxed.Box<t.L>)`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
+- A recursive type needs an explicit `Drop` implementation (E4013). Represent a tree with a list of nodes and indices (an arena), or, if the recursion is only `Box<Self>` / `Option<Box<Self>>`, use `derive [Drop]` (`enum t.L derive [Drop] pub` + a named variant `Cons` with fields `head: i64` and `tail: std.boxed.Box<t.L>`. It drops iteratively regardless of depth. `Vec<Self>`, mutual recursion and `linear` are not allowed, E2051). A non-recursive type does not need `derive [Drop]` (E2051).
 - A type that implements `Drop` (by hand or via `derive`) cannot be destructured by a pattern that binds its fields by owned value (E3002. Match through a reference, as in `match &p { t.Q { v: v, kid: _k } => *v }`, or pass it whole to `core.mem.drop(p)`).
 - The entry returns only `()` or `Result<(), E>` (`Err(e)` prints `Error: <e>` to stderr and exits with 1; any other type is E4016). To choose the exit code, use `std.process.exit(n)`.
 - The upper limit of call depth is 100000 by default (beyond it, `stack overflow`, exit code 102). The limit of the main thread is raised only in the entry function's header with `depth M` (after `stack N`. For example `fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may depth 1000000`). Writing it on anything other than the entry is E4014, and an out-of-range value (anything other than 1 to 10000000) is E4015. To raise the limit of a `spawn`ed thread, use `std.thread.spawn_deep(std.alloc.SYSTEM, f, 500000usize)`.

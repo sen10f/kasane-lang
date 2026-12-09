@@ -50,6 +50,8 @@ pub struct Def {
     /// 型の `V` はライフタイムを持たないので、欄がどの領域を運ぶかはここから読む。
     pub field_lifetimes: Vec<(String, Vec<String>)>,
     pub variants: Vec<(String, Vec<V>)>,
+    /// 名前付きの列挙子 (設計_改修計画 C4) の欄の名前 (列挙子名, 欄名の並び。`variants` の同じ列挙子の payload と同じ順)。位置の列挙子は載せない。
+    pub variant_fields: Vec<(String, Vec<String>)>,
     /// `type` / `enum` のフィールド・バリアントのうち、参照のライフタイムを省略したものの名前 (4.1 / E3020)。
     pub elided_refs: Vec<String>,
     pub body: Option<V>,
@@ -83,6 +85,15 @@ pub struct Def {
 }
 
 impl Def {
+    /// 列挙の `k` 番目の列挙子の宣言の行 (1 始まり)。名前付きの列挙子は 1 + 欄の数 + 1 行を使う。
+    pub fn variant_line(&self, k: usize) -> usize {
+        let mut ln = self.line + 1;
+        for (vn, tys) in self.variants.iter().take(k) {
+            ln += if self.variant_fields.iter().any(|x| &x.0 == vn) { tys.len() + 2 } else { 1 };
+        }
+        ln
+    }
+
     pub fn gnames(&self) -> HashSet<String> {
         self.generics.iter().filter(|g| g.0 != "life").map(|g| g.1.clone()).collect()
     }
@@ -192,6 +203,42 @@ fn shift_err_col(e: String, by: usize, cols: usize) -> String {
         (Ok(n), Ok(k)) => format!("{}|{}|{}|{}", c, n + by, k + cols, m),
         _ => e,
     }
+}
+
+/// 列挙の本体の行から、`Name {` ... `}` の欄の並びを `Name { a: T, b: U }` の 1 行に畳む (行番号は先頭の行)。
+pub(crate) fn merge_variant_blocks(lines: &[&str], base: usize) -> R<Vec<(usize, String)>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let t = lines[i].trim();
+        if t.ends_with('{') && !t.is_empty() {
+            let at = i;
+            let mut parts: Vec<String> = Vec::new();
+            i += 1;
+            loop {
+                let Some(l) = lines.get(i) else {
+                    return Err(format!("E0077|{}|1|the field list of a variant opened by `{{` is not closed by a line `}}`", base + at + 1));
+                };
+                let ft = l.trim();
+                i += 1;
+                if ft == "}" {
+                    break;
+                }
+                if !ft.is_empty() {
+                    parts.push(ft.to_string());
+                }
+            }
+            if parts.is_empty() {
+                return Err(format!("E0077|{}|1|a variant with `{{ }}` lists at least one field (write a variant without payload as `Name`)", base + at + 1));
+            }
+            let pad = " ".repeat(indent_of(lines[at]));
+            out.push((at, format!("{}{} {} }}", pad, t, parts.join(", "))));
+        } else {
+            out.push((i, lines[i].to_string()));
+            i += 1;
+        }
+    }
+    Ok(out)
 }
 
 fn indent_of(l: &str) -> usize {
@@ -376,7 +423,9 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                     p.expect_op("]")?;
                 }
                 d.linear = p.accept_kw("linear");
-                for (bi, bl) in body_lines.iter().enumerate() {
+                // 名前付きの列挙子 (設計_改修計画 C4) は `Rect {` の行から `}` の行までを 1 行に畳んで、以降は 1 行 1 列挙子として読む。
+                let merged = if sp.kw == "enum" { merge_variant_blocks(&body_lines, sp.line)? } else { body_lines.iter().enumerate().map(|(i, l)| (i, l.to_string())).collect() };
+                for (bi, bl) in merged.iter().map(|(i, l)| (*i, l.as_str())) {
                     let st = bl.trim();
                     if st.is_empty() {
                         continue;
@@ -402,7 +451,23 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                         let vn = bp.name_tok()?;
                         let mut tys = Vec::new();
                         let start = bp.i;
-                        if bp.accept_op("(") {
+                        if bp.accept_op("{") {
+                            let mut names: Vec<String> = Vec::new();
+                            loop {
+                                let fnm = bp.name_tok()?;
+                                bp.expect_op(":")?;
+                                if names.contains(&fnm) {
+                                    return Err(format!("E0077|{}|1|the field `{}` of the variant `{}` is declared twice", sp.line + bi + 1, fnm, vn));
+                                }
+                                names.push(fnm);
+                                tys.push(bp.ty()?);
+                                if !bp.accept_op(",") {
+                                    break;
+                                }
+                            }
+                            bp.expect_op("}")?;
+                            d.variant_fields.push((vn.clone(), names));
+                        } else if bp.accept_op("(") {
                             tys.push(bp.ty()?);
                             while bp.accept_op(",") {
                                 tys.push(bp.ty()?);

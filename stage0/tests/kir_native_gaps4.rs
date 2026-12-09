@@ -446,7 +446,10 @@ end t.Error
 fn native_box_tree_basic() {
     let out = check("g4_box_tree_basic_01", r#"enum t.Node derive [Drop] pub
     Leaf(i64)
-    Branch(i64, Option<alloc.boxed.Box<t.Node, std.alloc.System>>)
+    Branch {
+        key: i64
+        child: Option<alloc.boxed.Box<t.Node, std.alloc.System>>
+    }
 end t.Node
 
 fn t.opt_sum(o: &Option<alloc.boxed.Box<t.Node, std.alloc.System>>) -> i64 uses [] panics never stack 4096
@@ -459,7 +462,10 @@ end t.opt_sum
 fn t.node_sum(n: &t.Node) -> i64 uses [] panics never stack 4096
     match n {
         t.Node.Leaf(v) => *v
-        t.Node.Branch(v, c) => (*v).wrapping_add(t.opt_sum(c))
+        t.Node.Branch {
+            key: v
+            child: c
+        } => (*v).wrapping_add(t.opt_sum(c))
     }
 end t.node_sum
 
@@ -468,7 +474,7 @@ fn t.build(depth: u32, v: i64) -> Result<alloc.boxed.Box<t.Node, std.alloc.Syste
         return Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Leaf(v))?)
     }
     let c = t.build(depth.wrapping_sub(1u32), v.wrapping_add(1i64))?
-    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Branch(v, Some(c)))?)
+    Ok(alloc.boxed.Box.new(std.alloc.SYSTEM, t.Node.Branch { key: v, child: Some(c) })?)
 end t.build
 
 fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics never

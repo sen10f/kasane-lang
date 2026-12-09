@@ -1,0 +1,3 @@
+trait core.enums.Variants pub
+    fn ordinal(self: &Self) -> usize uses [] panics never
+end core.enums.Variants

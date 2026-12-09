@@ -148,7 +148,8 @@ fn type_enum_header(p: &mut Parser, kw: &'static str, body: &[&str]) -> R<String
     let linear = p.accept_kw("linear");
     let pubf = p.accept_kw("pub");
     let mut items = Vec::new();
-    for bl in body {
+    let merged: Vec<String> = if kw == "enum" { crate::program::merge_variant_blocks(body, 0)?.into_iter().map(|x| x.1).collect() } else { body.iter().map(|x| x.to_string()).collect() };
+    for bl in &merged {
         let st = bl.trim();
         if st.is_empty() {
             continue;
@@ -163,14 +164,29 @@ fn type_enum_header(p: &mut Parser, kw: &'static str, body: &[&str]) -> R<String
         } else {
             let vn = bp.name_tok()?;
             let mut tys = Vec::new();
-            if bp.accept_op("(") {
+            let mut names = Vec::new();
+            if bp.accept_op("{") {
+                loop {
+                    names.push(V::S(bp.name_tok()?));
+                    bp.expect_op(":")?;
+                    tys.push(bp.ty()?);
+                    if !bp.accept_op(",") {
+                        break;
+                    }
+                }
+                bp.expect_op("}")?;
+            } else if bp.accept_op("(") {
                 tys.push(bp.ty()?);
                 while bp.accept_op(",") {
                     tys.push(bp.ty()?);
                 }
                 bp.expect_op(")")?;
             }
-            items.push(V::L(vec![V::S(vn), V::L(tys)]));
+            let mut item = vec![V::S(vn), V::L(tys)];
+            if !names.is_empty() {
+                item.push(V::L(names));
+            }
+            items.push(V::L(item));
         }
     }
     Ok(nd(kw, vec![V::S(name), g, layout, V::L(derive), V::B(linear), V::B(pubf), V::L(items)]).dump())

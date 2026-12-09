@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use crate::parser::V;
 use crate::program::Def;
 
-const MAGIC: &[u8; 8] = b"KSNSTD05";
+const MAGIC: &[u8; 8] = b"KSNSTD06";
 
 fn dir() -> std::path::PathBuf {
     crate::project::cache_dir().join("std")
@@ -132,7 +132,7 @@ impl W {
         // 全フィールドを名指しで分解する (Def にフィールドが増えたらここがコンパイルエラーになる)。
         let Def {
             kw, name, line, end_line, file: _, module: _, header, generics, params, ret, is_const, uses, inferred, panics, stack, depth, heap,
-            derive, linear, layout_c, distinct, range, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
+            derive, linear, layout_c, distinct, range, fields, field_lifetimes, variants, variant_fields, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
             trait_effs, requires, generic_methods, trait_method_generics, trait_sig_text, impl_trait, link, impl_for, impl_targs, header_only,
         pre: _, post: _,
         } = d;
@@ -203,6 +203,11 @@ impl W {
             for t in ts {
                 self.v(t);
             }
+        }
+        self.n(variant_fields.len() as u64);
+        for (a, ns) in variant_fields {
+            self.s(a);
+            self.strs(ns);
         }
         self.strs(elided_refs);
         self.n(field_lifetimes.len() as u64);
@@ -409,6 +414,8 @@ impl<'a> Rd<'a> {
                 Some((a, ts))
             })
             .collect::<O<Vec<_>>>()?;
+        let nvf = self.len()?;
+        let variant_fields = (0..nvf).map(|_| Some((self.s()?, self.strs()?))).collect::<O<Vec<_>>>()?;
         let elided_refs = self.strs()?;
         let nfl = self.len()?;
         let field_lifetimes = (0..nfl).map(|_| Some((self.s()?, self.strs()?))).collect::<O<Vec<_>>>()?;
@@ -466,6 +473,7 @@ impl<'a> Rd<'a> {
             range,
             fields,
             variants,
+            variant_fields,
             elided_refs,
             field_lifetimes,
             body,

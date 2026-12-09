@@ -312,17 +312,28 @@ pub fn script() -> std::vec::Vec<ui::event::Event> {
         Ok(_) => (),
         Err(_) => (),
     }
-    // フレーム 4: 追加ボタンクリック（ボタン矩形の内側）→ counter++、items へ text を追加
-    match evs.push(event::Event::PointerDown(500.0f32, 58.0f32, 1u8)) {
+    match evs.push(event::Event::PointerDown {
+        f32_1: 500.0f32,
+        f32_2: 58.0f32,
+        u8_1: 1u8,
+    }) {
         Ok(_) => (),
         Err(_) => (),
     }
-    match evs.push(event::Event::PointerUp(500.0f32, 58.0f32, 1u8)) {
+    match evs.push(event::Event::PointerUp {
+        f32_1: 500.0f32,
+        f32_2: 58.0f32,
+        u8_1: 1u8,
+    }) {
         Ok(_) => (),
         Err(_) => (),
     }
-    // フレーム 5: ホイール下方スクロール
-    match evs.push(event::Event::Wheel(0.0f32, 0.0f32, 0.0f32, 1.0f32)) {
+    match evs.push(event::Event::Wheel {
+        f32_1: 0.0f32,
+        f32_2: 0.0f32,
+        f32_3: 0.0f32,
+        f32_4: 1.0f32,
+    }) {
         Ok(_) => (),
         Err(_) => (),
     }
@@ -331,11 +342,19 @@ pub fn script() -> std::vec::Vec<ui::event::Event> {
         Ok(_) => (),
         Err(_) => (),
     }
-    match evs.push(event::Event::PointerDown(500.0f32, 58.0f32, 1u8)) {
+    match evs.push(event::Event::PointerDown {
+        f32_1: 500.0f32,
+        f32_2: 58.0f32,
+        u8_1: 1u8,
+    }) {
         Ok(_) => (),
         Err(_) => (),
     }
-    match evs.push(event::Event::PointerUp(500.0f32, 58.0f32, 1u8)) {
+    match evs.push(event::Event::PointerUp {
+        f32_1: 500.0f32,
+        f32_2: 58.0f32,
+        u8_1: 1u8,
+    }) {
         Ok(_) => (),
         Err(_) => (),
     }
@@ -378,7 +397,11 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
             }
             event::Action::Redraw
         },
-        event::Event::PointerDown(px, py, _) => if event::rect_contains(button_rect, *px, *py) {
+        event::Event::PointerDown {
+            f32_1: px,
+            f32_2: py,
+            u8_1: _,
+        } => if event::rect_contains(button_rect, *px, *py) {
             match app.items.push(clone_bytes(&app.text)) {
                 Ok(_) => (),
                 Err(_) => (),
@@ -394,8 +417,17 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
             app.focus_input = false;
             event::Action::NoOp
         },
-        event::Event::PointerUp(_, _, _) => event::Action::NoOp,
-        event::Event::Wheel(_, dy, _, _) => {
+        event::Event::PointerUp {
+            f32_1: _,
+            f32_2: _,
+            u8_1: _,
+        } => event::Action::NoOp,
+        event::Event::Wheel {
+            f32_1: _,
+            f32_2: dy,
+            f32_3: _,
+            f32_4: _,
+        } => {
             let mut scroll = app.scroll + *dy * ROW_H;
             let items_f = core::num::f32::from_usize_nearest(app.items.len());
             let max_scroll = (items_f * ROW_H - LIST_H).max(0.0f32);
@@ -418,10 +450,22 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
         },
         event::Event::IMEStart => event::Action::Redraw,
         event::Event::IMEUpdate(_) => event::Action::Redraw,
-        event::Event::KeyDown(_, _) => event::Action::NoOp,
-        event::Event::KeyUp(_, _) => event::Action::NoOp,
-        event::Event::PointerMove(_, _) => event::Action::NoOp,
-        event::Event::Resize(_, _) => event::Action::NoOp,
+        event::Event::KeyDown {
+            u32_1: _,
+            modifiers: _,
+        } => event::Action::NoOp,
+        event::Event::KeyUp {
+            u32_1: _,
+            modifiers: _,
+        } => event::Action::NoOp,
+        event::Event::PointerMove {
+            f32_1: _,
+            f32_2: _,
+        } => event::Action::NoOp,
+        event::Event::Resize {
+            f32_1: _,
+            f32_2: _,
+        } => event::Action::NoOp,
         event::Event::DPIChange(_) => event::Action::NoOp,
         event::Event::Quit => event::Action::NoOp,
     }
@@ -476,7 +520,11 @@ fn button_click_increments_counter_and_appends() {
         app.focus_input = true;
         let mut ctx = event::Ctx::new();
         core::mem::drop(update(&mut app, &mut ctx, &event::Event::TextInput(bytes("item1"))));
-        let ev = event::Event::PointerDown(500.0f32, 58.0f32, 1u8);
+        let ev = event::Event::PointerDown {
+            f32_1: 500.0f32,
+            f32_2: 58.0f32,
+            u8_1: 1u8,
+        };
         let action = update(&mut app, &mut ctx, &ev);
         core::check::eq(action, event::Action::Redraw);
         core::check::eq(app.counter, 1u32);
@@ -508,7 +556,12 @@ fn text_input_when_focused() {
 fn wheel_scroll_clamps() {
         let mut app = App::new();
         let mut ctx = event::Ctx::new();
-        let ev = event::Event::Wheel(0.0f32, 0.0f32, 0.0f32, 5.0f32);
+        let ev = event::Event::Wheel {
+            f32_1: 0.0f32,
+            f32_2: 0.0f32,
+            f32_3: 0.0f32,
+            f32_4: 5.0f32,
+        };
         core::mem::drop(update(&mut app, &mut ctx, &ev));
         core::check::eq(app.scroll, 0.0f32)
 }

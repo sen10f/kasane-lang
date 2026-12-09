@@ -414,7 +414,9 @@ fn build_program_with(l: &Loaded, taken: Option<&mut Vec<Vec<Def>>>) -> (Program
     }
     // 区別型の `new`・`get` (字面に無い定義) も利用者の定義に数える。
     user.extend(prog.synthetic_since(u0));
+    crate::enum_named::run(&mut prog);
     crate::derive_json::expand(&mut prog, n_std, &mut user);
+    crate::derive_variants::expand(&mut prog, n_std, &mut user);
     crate::infer::run(&mut prog);
     crate::infer::annotate_int_lits(&mut prog, &user);
     crate::infer::annotate_owned_drops(&mut prog, &user);
@@ -3258,7 +3260,9 @@ fn spawn_watcher_with(l: &Loaded, allow_add: bool, send: impl Fn(Program, Vec<us
                 }
             }
             user.extend(prog.synthetic_since(u0));
+            crate::enum_named::run(&mut prog);
             crate::derive_json::expand(&mut prog, n_std, &mut user);
+            crate::derive_variants::expand(&mut prog, n_std, &mut user);
             crate::infer::run(&mut prog);
             crate::infer::annotate_int_lits(&mut prog, &user);
             crate::infer::annotate_owned_drops(&mut prog, &user);
@@ -3729,7 +3733,7 @@ pub(crate) fn find_def<'a>(srcs: &[&'a Source], fqn: &str) -> Option<Found<'a>> 
                     }
                     "enum" => {
                         if let Some(k) = d.variants.iter().position(|f| f.0 == last) {
-                            return Some(Found::Line(s, d.line + 1 + k));
+                            return Some(Found::Line(s, d.variant_line(k)));
                         }
                     }
                     "trait" => {

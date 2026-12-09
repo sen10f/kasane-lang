@@ -2477,7 +2477,7 @@ fn a_wrong_slice_result_in_the_native_build_fails_the_check() {
 fn unequal_structs_in_the_native_build_fail_the_check() {
     let (_t, exe_path, out) = build_native(
         "clif_tuple_bad",
-        &clif_tuple_program("    core.check.eq(t.Kind.Box(p, true), t.Kind.Box(q, false))"),
+        &clif_tuple_program("    core.check.eq(t.Kind.Box {\n        p: p\n        flag: true\n    }, t.Kind.Box {\n        p: q\n        flag: false\n    })"),
         false,
     );
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
@@ -3439,7 +3439,7 @@ fn try_into_an_enum_without_derive_from_reports_both_remedies() {
 /// `derive [From]` があっても、`E1` を唯一のペイロードに持つバリアントがなければ E2020 (別の型のバリアントでは包まない)。
 #[test]
 fn try_without_a_matching_variant_is_a_type_error() {
-    let enum_src = "enum t.Error derive [Debug, From] pub\n    Other(u8)\n    Pair(t.Inner, t.Inner)\nend t.Error\n\n";
+    let enum_src = "enum t.Error derive [Debug, From] pub\n    Other(u8)\n    Pair {\n        left: t.Inner\n        right: t.Inner\n    }\nend t.Error\n\n";
     let t = Tmp::new("try_no_variant", &format!("{}{}{}", TRY_INNER, enum_src, TRY_FG));
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert_eq!(codes(&out), vec!["E2020".to_string()], "{}", out);
@@ -3472,7 +3472,7 @@ fn derive_from_needs_an_enum_with_a_single_payload_variant() {
     let t = Tmp::new("derive_from_type", &on_type);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert_eq!(codes(&out), vec!["E2050".to_string()], "{}", out);
-    let no_payload = format!("enum t.E derive [From] pub\n    A\n    B(u8, u8)\nend t.E\n\n{}", main);
+    let no_payload = format!("enum t.E derive [From] pub\n    A\n    B {{\n        x: u8\n        y: u8\n    }}\nend t.E\n\n{}", main);
     let t = Tmp::new("derive_from_nopayload", &no_payload);
     let out = text(&run(&["check", "--json"], &t.0).stdout);
     assert_eq!(codes(&out), vec!["E2050".to_string()], "{}", out);
@@ -3732,7 +3732,7 @@ fn box_dyn_diagnostics_report_exactly_their_codes() {
 fn e0010_not_fired_for_tuple_variant_pattern_bindings() {
     // `let (t.One.V(m, n), z) = (o, k)`: `re_tup` が最初の `)` で区切ると
     // `t.One.V(m` が束縛名と誤って E0010 になる誤検出 (#B)。
-    let src = "enum t.One derive [Debug, Clone, Copy] pub\n    V(u8, u8)\nend t.One\n\nfn t.f(o: t.One, k: u8) -> u8 uses [] panics never\n    let (t.One.V(m, n), z) = (o, k)\n    m.wrapping_add(n).wrapping_add(z)\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.f(t.One.V(3u8, 4u8), 1u8), 8u8)\n    std.io.print_line(\"ok\")\nend t.main\n";
+    let src = "enum t.One derive [Debug, Clone, Copy] pub\n    V(u8)\nend t.One\n\nfn t.f(o: t.One, k: u8) -> u8 uses [] panics never\n    let (t.One.V(m), z) = (o, k)\n    m.wrapping_add(z)\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.f(t.One.V(3u8), 1u8), 4u8)\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("e0010_tup_pat", src);
     let o = run(&["check"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));

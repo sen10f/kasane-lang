@@ -232,7 +232,10 @@ fn new_offset_is_zero() {
 #[test(crate::ui::scroll_test::Target)]
 fn on_wheel_ignored_non_wheel() {
         let mut ctx = ctx_both();
-        let ev = ui::event::Event::PointerMove(10.0f32, 10.0f32);
+        let ev = ui::event::Event::PointerMove {
+            f32_1: 10.0f32,
+            f32_2: 10.0f32,
+        };
         let changed = ctx.on_wheel(&ev);
         core::check::eq(changed, false)
 }
@@ -241,7 +244,12 @@ fn on_wheel_ignored_non_wheel() {
 fn on_wheel_scrolls() {
         let mut ctx = ctx_both();
         core::mem::drop(ctx.scroll_by(0.0f32, 200.0f32));
-        let ev = ui::event::Event::Wheel(0.0f32, 0.0f32, 0.0f32, -300.0f32);
+        let ev = ui::event::Event::Wheel {
+            f32_1: 0.0f32,
+            f32_2: 0.0f32,
+            f32_3: 0.0f32,
+            f32_4: -300.0f32,
+        };
         let changed = ctx.on_wheel(&ev);
         let (_ox, oy) = ctx.offset();
         core::check::eq(changed, true);
@@ -251,7 +259,12 @@ fn on_wheel_scrolls() {
 #[test(crate::ui::scroll_test::Target)]
 fn on_wheel_vertical_ignores_dx() {
         let mut ctx = ctx_vertical();
-        let ev = ui::event::Event::Wheel(0.0f32, 0.0f32, 500.0f32, 0.0f32);
+        let ev = ui::event::Event::Wheel {
+            f32_1: 0.0f32,
+            f32_2: 0.0f32,
+            f32_3: 500.0f32,
+            f32_4: 0.0f32,
+        };
         let changed = ctx.on_wheel(&ev);
         let (ox, _oy) = ctx.offset();
         core::check::eq(changed, false);

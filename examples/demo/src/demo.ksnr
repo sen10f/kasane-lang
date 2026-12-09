@@ -33,7 +33,10 @@ fn main() -> Result<(), std::io::Error> {
     for x in core::iter::range(0u32, 5u32) {
         total = total.wrapping_add(x)
     }
-    let v = shape::area(shape::Shape::Rect(3i32, 4i32));
+    let v = shape::area(shape::Shape::Rect {
+        i32_1: 3i32,
+        i32_2: 4i32,
+    });
     let mut vec = std::vec::Vec::new();
     match vec.push(fib(10u32)) {
         Ok(_) => (),
