@@ -106,4 +106,9 @@
 
 ## 通した試験
 
-(最後の節に追記)
+- 単体: `kverify::arith` 16+ の追加 5 件を含む `cargo test --bin ksn` 273 通過。`par_test --profile dev-fast`: range_type (9)・check_diag (336)・fmt_fix・distinct_type・contract・kverify_lowered・kverify_depth・arith_proof・ksnr_translate・doc・doc_links 全通過。
+- `--tier fast`: 1496 通過・失敗 4 (doc・doc_links・ksn の 2 件は、字面に無い定義が挟まる `cli.rs::doc_items` の対応づけと、kir の単体試験の期待を直して通過。`ui_parity` は stdlib を変えたことによる `kasane.lock` の E9048 で想定内)。
+- `spec/tools/check_all.py` 全通過、`tests/doc_examples.py` 失敗 0、`tests/oneway_ledger.py` 実行可、`tests/engine_compare.py` 不一致 0、`ksnr_roundtrip.py --strict` は新しい例が一致 (`num.ksnr` は `--write` で作り直した形に合わせた。残る不一致は枝の前から)。
+- `ksn build --release` (最適化後の検算) も NonZero・Below の例で通る。
+- 未実行: `cargo check --no-default-features --bins`・`run_tests.py` 全体 (枝の区切りの 1 回に回す)。
+- 付随の直し: `cli.rs::doc_items` は、区別型・範囲型の `new`・`get` (行 0) が定義の間に登録されるため対応がずれる既存の不具合を、行 0 を読み飛ばして直した。
