@@ -71,7 +71,6 @@ impl[T: core.marker.Sync, A: alloc.alloc.Allocator + core.marker.Sync] core.mark
 
 fn alloc.collections.BtreeMap.new[K: core.cmp.Ord, V, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.BtreeMap<K, V, A> uses [] panics never pub
 fn alloc.collections.HashMap.new[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.HashMap<K, V, A> uses [] panics never pub
-fn alloc.collections.HashMap.with_seed[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](allocator: A, seed: u64) -> alloc.collections.HashMap<K, V, A> uses [] panics never pub
 fn alloc.collections.VecDeque.is_empty[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> bool uses [] panics never pub
 fn alloc.collections.VecDeque.len[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> usize uses [] panics never pub
 fn alloc.collections.VecDeque.new[T, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.VecDeque<T, A> uses [] panics never pub

@@ -35,6 +35,14 @@ impl Fnv64 {
             state: 14_695_981_039_346_656_037u64,
         }
     }
+
+    #[uses()]
+    #[panics(never)]
+    pub const fn with_seed(seed: u64) -> Fnv64 {
+        Fnv64 {
+            state: 14_695_981_039_346_656_037u64 ^ seed,
+        }
+    }
 }
 
 #[uses()]

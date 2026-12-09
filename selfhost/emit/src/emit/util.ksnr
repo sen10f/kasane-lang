@@ -62,6 +62,8 @@ pub fn c_escape(bytes: &[u8], out: &mut std::string::String) {
 }
 
 // 先頭の十進の数字の列を読む (数字でない文字で止まる。数字が無ければ 0)。
+#[uses()]
+#[panics(never)]
 pub fn dec(s: &str) -> usize {
     let b = s.as_bytes();
     let mut v = 0usize;
@@ -101,6 +103,8 @@ pub fn digit(d: usize) -> &'static str {
 }
 
 // 0..=9 の数字を、i128 の一桁 (`r`) から求める。
+#[uses()]
+#[panics(never)]
 pub fn digit_of(r: i128) -> usize {
     let mut k = 0usize;
     while k < 9usize && r != i128.from_usize(k) {
@@ -180,6 +184,8 @@ pub fn inner(s: &str) -> &str {
 }
 
 // 十進の文字列の整数を i128 にする (先頭に `-` があれば負)。
+#[uses()]
+#[panics(never)]
 pub fn lit_i128(s: &str) -> i128 {
     let (neg, body) = match s.strip_prefix("-") {
         Some(r) => (true, r),
