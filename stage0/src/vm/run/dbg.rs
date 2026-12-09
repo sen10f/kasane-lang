@@ -942,7 +942,7 @@ impl Dbg {
         lines.get(line.wrapping_sub(1)).map(|l| l.trim().to_string()).unwrap_or_default()
     }
 
-    /// 文の桁 (1 始まり)。書き方は 1 通りなので、1 行に 1 文で、桁は字下げの幅 + 1。
+    /// 文の桁 (1 始まり)。下ろしが構文木から記した桁 (`VFunc::cols`) が無い行の近似で、書き方は 1 通りなので、1 行に 1 文で、桁は字下げの幅 + 1。
     fn col_of(&mut self, file: &str, line: usize) -> usize {
         let lines = self.src_cache.entry(file.to_string()).or_insert_with(|| std::fs::read_to_string(file).unwrap_or_default().lines().map(String::from).collect());
         lines.get(line.wrapping_sub(1)).map_or(1, |l| l.len() - l.trim_start().len() + 1)
@@ -1499,7 +1499,7 @@ impl Dbg {
                 for (i, f) in frames.iter().enumerate().skip(start).take(levels) {
                     let func = &vm.prog_of(f.vi).funcs[f.fi as usize];
                     let (line, _) = vm.fr_pos(f);
-                    let col = self.col_of(&func.file, line);
+                    let col = func.cols.iter().find(|c| c.0 as usize == line).map_or_else(|| self.col_of(&func.file, line), |c| c.1 as usize);
                     let name = std::path::Path::new(&func.file).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
                     out.push(json!({
                         "id": i + 1, "name": func.key,

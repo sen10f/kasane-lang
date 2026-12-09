@@ -453,6 +453,8 @@ pub struct VFunc {
     pub marks: Vec<(u32, u32)>,
     /// デバッグ用: 局所変数の履歴 (`ksn debug` の VM だけ)。
     pub evs: Vec<VEv>,
+    /// 文が始まる行 → 桁 (1 始まり。デバッガ用。無ければ字下げからの近似)。
+    pub cols: Vec<(u32, u32)>,
     /// 行表のソースファイル (合成した関数は空)。
     pub file: String,
     /// 引数の型 (コールバックの引数をレジスタから読むのに使う)。

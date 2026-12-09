@@ -138,6 +138,8 @@ pub struct FnLines {
     pub lines: Vec<u32>,
     /// デバッガ用: 局所変数の束縛・再束縛・スコープの終わりの記録 (`set_debug_vars(true)` のときだけ)。
     pub evs: Vec<DbgEv>,
+    /// デバッガ用: 文が始まる行 → 桁 (1 始まり。構文木の位置から。`DAP` の `column` を字下げの近似にしないため)。
+    pub cols: Vec<(u32, u32)>,
 }
 
 /// 局所変数の履歴の 1 件。`at` は記録した時点の値の数 (命令の値番号がこれ以上なら、この記録が効いている)。
@@ -158,14 +160,14 @@ pub struct DbgEv {
 }
 
 /// 関数 `key` の行の対応と局所変数の履歴を、終わりに `Lowered::lines` へ移す表へ置く (クロージャの本体の関数も同じ)。
-pub(super) fn record_lines(key: &str, file: &str, lines: Vec<u32>, mut evs: Vec<DbgEv>, kinds: &BTreeMap<usize, coll::Kind>) {
+pub(super) fn record_lines(key: &str, file: &str, lines: Vec<u32>, mut evs: Vec<DbgEv>, cols: Vec<(u32, u32)>, kinds: &BTreeMap<usize, coll::Kind>) {
     for e in evs.iter_mut().filter(|e| !e.kill) {
         if let Some(coll::Kind::Vec(Some(t))) = kinds.get(&e.slot) {
             e.elem = Some(*t);
         }
     }
     LINES.with(|l| {
-        l.borrow_mut().insert(key.to_string(), FnLines { file: file.to_string(), lines, evs });
+        l.borrow_mut().insert(key.to_string(), FnLines { file: file.to_string(), lines, evs, cols });
     });
 }
 
@@ -586,6 +588,7 @@ struct Lw<'a> {
     line_of: Vec<u32>,
     dbg_on: bool,
     dbg_evs: Vec<DbgEv>,
+    dbg_cols: Vec<(u32, u32)>,
     dbg_bid: HashMap<usize, u32>,
     dbg_next: u32,
     /// 参照の下ろしの状態 (kir_lower_refs.rs)。
@@ -626,6 +629,7 @@ impl<'a> Lw<'a> {
             line_of: vec![],
             dbg_on: DBG_VARS.with(|c| c.get()),
             dbg_evs: vec![],
+            dbg_cols: vec![],
             dbg_bid: HashMap::new(),
             dbg_next: 0,
             rf: RefCx::default(),
@@ -999,7 +1003,7 @@ impl<'a> Lw<'a> {
             origin: origin_of(&d.file),
             blocks,
         };
-        record_lines(&f.key, &d.file, std::mem::take(&mut self.line_of), std::mem::take(&mut self.dbg_evs), &self.coll.kinds);
+        record_lines(&f.key, &d.file, std::mem::take(&mut self.line_of), std::mem::take(&mut self.dbg_evs), std::mem::take(&mut self.dbg_cols), &self.coll.kinds);
         let mut out = std::mem::take(&mut self.coll.extra);
         // 関数ポインタ (`FnPtr`) の指す先も呼び先に数える (遅延の下ろしが引き込むため)。
         let mut callees = self.callees;
@@ -2341,6 +2345,10 @@ impl<'a> Lw<'a> {
             // デバッガ: 文ごとに、その行の印になる何もしない命令を置く (命令を作らない文 (`s` だけの式など) にも止まれるように)。
             if self.dbg_on && self.cur.is_some() {
                 let l = nline(s);
+                let (_, col) = crate::parser::unpack_pos(crate::check::nline(s));
+                if l != 0 && col != 0 && !self.dbg_cols.iter().any(|c| c.0 == l as u32) {
+                    self.dbg_cols.push((l as u32, col as u32));
+                }
                 if l != 0 {
                     let saved = std::mem::replace(&mut self.cur_line, l as u32);
                     self.unit();

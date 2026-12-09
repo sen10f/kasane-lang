@@ -67,7 +67,7 @@ pub fn compile(m: &Module, lines: &HashMap<String, crate::kir_lower::FnLines>) -
     for f in &m.funcs {
         let vf = if f.link.is_some() {
             // `extern` 宣言 (本体なし)。呼び出しは `CallExt` になる。
-            VFunc { key: f.key.clone(), code: vec![], pool: vec![], marks: vec![], evs: vec![], file: String::new(), nslots: 0, nparams: f.params().iter().map(|(_, t)| slots_of(&m.aggs, *t)).sum(), ptys: f.params().iter().map(|(_, t)| *t).collect(), ret: f.ret, ret_w: slots_of(&m.aggs, f.ret) }
+            VFunc { key: f.key.clone(), code: vec![], pool: vec![], marks: vec![], evs: vec![], cols: vec![], file: String::new(), nslots: 0, nparams: f.params().iter().map(|(_, t)| slots_of(&m.aggs, *t)).sum(), ptys: f.params().iter().map(|(_, t)| *t).collect(), ret: f.ret, ret_w: slots_of(&m.aggs, f.ret) }
         } else {
             compile_func(m, &index, &mut prog, f, lines.get(&f.key)).map_err(|e| format!("{}: {}", f.key, e))?
         };
@@ -355,6 +355,7 @@ fn compile_func(m: &Module, index: &HashMap<&str, usize>, prog: &mut Prog, f: &F
         pool: fc.pool,
         marks: fc.marks,
         evs: fl.map(|x| x.evs.iter().map(|e| VEv { bid: e.bid, name: e.name.clone(), slot: if e.kill { 0 } else { fc.slot[e.vid as usize] }, ty: if e.kill { e.ty } else { match (e.mem, fc.vty[e.vid as usize]) { (true, Ty::Ref(_, p)) => p.ty(), (_, t) => t } }, mem: e.mem, kill: e.kill, at: e.at, elem: e.elem }).collect()).unwrap_or_default(),
+        cols: fl.map(|x| x.cols.clone()).unwrap_or_default(),
         file: fl.map(|x| x.file.clone()).unwrap_or_default(),
         nslots: fc.nslots + fc.temps,
         nparams: f.params().iter().map(|(_, t)| slots_of(&m.aggs, *t)).sum(),
