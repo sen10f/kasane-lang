@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:a6cc0769a3b0fd6daf8079388939f15fca05a4993693102c2eea52f5c925a395"
+stdlib = "sha256:85a4c14c742e72a6bd5f231d7cecd8cf67aab2111eee0e75d8feae2a665450cf"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
@@ -599,7 +599,7 @@ end ui.event_test.Target"""
 [[package]]
 name = "ui_layout"
 source = "path+../../ui/kasane/layout"
-hash = "sha256:ee2a25a5d145bb4fb8aa670114f63287960430a5fe38edb11e8c46b886d755ad"
+hash = "sha256:40b93babcaef8fa11a944315a4b0792e5010f67ba3c9c0dc5d4c39b70c025434"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -746,7 +746,7 @@ kir = "sha256:9e1256f856b7c1e96bd6fb19f9232c368df6a6112ddfb5235d802806a27afe49"
 [[package]]
 name = "ui_tree"
 source = "path+../../ui/kasane/tree"
-hash = "sha256:f2501789476867a5011c30e418c6871354de69b34e6666ca569075080f72b74f"
+hash = "sha256:0e66a225976fcb07826ba903732460b4d87ba6229b874cc1c021a4670383a9bb"
 deps = ["ui_layout"]
 trusted = {}
 full_power = { fns = [], why = [] }

@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:a6cc0769a3b0fd6daf8079388939f15fca05a4993693102c2eea52f5c925a395"
+stdlib = "sha256:85a4c14c742e72a6bd5f231d7cecd8cf67aab2111eee0e75d8feae2a665450cf"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/"] }
@@ -930,7 +930,7 @@ kir = "sha256:01f94ab2ff7115fd3af5bbc48f97ed4d16c824f43cf19b55d272da4c87d31b49"
 [[package]]
 name = "emit"
 source = "path+../emit"
-hash = "sha256:19c00f406af523779dae8741a17815b8f4f8a0ddda396641d41ce0a09963a4b4"
+hash = "sha256:1578c1269d315d85edf80eab7b67530d6967fbc6039835af8a7d736aa7c54b62"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -2041,7 +2041,8 @@ kir = "sha256:079e6fb6f7547c7241b3d980c219a748ae1a0703020fae7b4d1ba68f6a346e70"
 [[package]]
 name = "lower"
 source = "path+../lower"
-hash = "sha256:9735059a5874889545dd5511d6690de4136bc473eb46477bacad6834913245a3"
+hash = "sha256:bd44e48c55e90a3f7a594a9b9ee5ac6b8761cc5b0301d145f1a4b87d80a0f3ca"
+recorded_from = "sha256:9735059a5874889545dd5511d6690de4136bc473eb46477bacad6834913245a3"
 deps = ["parse", "resolve", "types"]
 trusted = {}
 full_power = { fns = [], why = [] }

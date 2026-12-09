@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:a6cc0769a3b0fd6daf8079388939f15fca05a4993693102c2eea52f5c925a395"
+stdlib = "sha256:85a4c14c742e72a6bd5f231d7cecd8cf67aab2111eee0e75d8feae2a665450cf"
 effect_table = 2
 kir_hash = 2
 ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
@@ -8,7 +8,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065c
 [[package]]
 name = "ui_layout"
 source = "path+../layout"
-hash = "sha256:ee2a25a5d145bb4fb8aa670114f63287960430a5fe38edb11e8c46b886d755ad"
+hash = "sha256:40b93babcaef8fa11a944315a4b0792e5010f67ba3c9c0dc5d4c39b70c025434"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
