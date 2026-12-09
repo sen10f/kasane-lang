@@ -42,7 +42,7 @@ pub fn link_body(link_code: &str, url: &str) -> Result<std::string::String, shor
 
 fn push_control(out: &mut std::string::String, unit: u32) -> Result<(), shortener_https::error::Error> {
     out.push_str("\\u00")?;
-    let high = unit.wrapping_shr(4u32);
+    let high = (core::num::Wrapping::new(unit) >> 4u32).get();
     let low = unit & 15u32;
     match u8.try_from_u32(high) {
         Ok(d) => out.push(code::digit_char(d))?,

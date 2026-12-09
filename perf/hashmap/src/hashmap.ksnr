@@ -18,22 +18,24 @@ fn main() -> Result<(), std::io::Error> {
 pub fn run(n: u32) -> Result<(u32, u32), alloc::alloc::AllocError> {
     let mut m = std::collections::HashMap::new();
     for i in core::iter::range(0u32, n) {
-        core::mem::drop(m.insert(i, i.wrapping_mul(3u32).wrapping_add(1u32))?)
+        let v21 = core::num::Wrapping::new(i);
+        let w21 = (v21 * core::num::Wrapping::new(3u32) + core::num::Wrapping::new(1u32)).get();
+        core::mem::drop(m.insert(i, w21)?)
     }
-    let mut hits = 0u32;
-    let mut misses = 0u32;
+    let mut hits = core::num::Wrapping::new(0u32);
+    let mut misses = core::num::Wrapping::new(0u32);
     let mut k = 0u32;
-    let limit = n.wrapping_mul(2u32);
+    let limit = (core::num::Wrapping::new(n) * core::num::Wrapping::new(2u32)).get();
     while k < limit {
         match m.get(&k) {
             Some(v) => {
-                hits = hits.wrapping_add(*v)
+                hits = hits + core::num::Wrapping::new(*v)
             },
             None => {
-                misses = misses.wrapping_add(1u32)
+                misses = misses + core::num::Wrapping::new(1u32)
             },
         }
-        k = k.wrapping_add(1u32)
+        k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1u32)).get()
     }
-    Ok((hits, misses))
+    Ok((hits.get(), misses.get()))
 }

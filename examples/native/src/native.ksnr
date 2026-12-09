@@ -1,29 +1,29 @@
 #[uses()]
 #[panics(never)]
 fn collatz(n: u64) -> u32 {
-    let mut steps = 0u32;
-    let mut cur = n;
-    while cur != 1u64 {
-        if cur & 1u64 == 0u64 {
-            cur = half(cur)
+    let mut steps = core::num::Wrapping::new(0u32);
+    let mut cur = core::num::Wrapping::new(n);
+    while cur.get() != 1u64 {
+        if cur.get() & 1u64 == 0u64 {
+            cur = core::num::Wrapping::new(half(cur.get()))
         } else {
-            cur = cur.wrapping_mul(3u64).wrapping_add(1u64)
+            cur = cur * core::num::Wrapping::new(3u64) + core::num::Wrapping::new(1u64)
         }
-        steps = steps.wrapping_add(1u32)
+        steps = steps + core::num::Wrapping::new(1u32)
     }
-    steps
+    steps.get()
 }
 
 #[uses()]
 #[panics(never)]
 fn half(n: u64) -> u64 {
-    let mut r = 0u64;
+    let mut r = core::num::Wrapping::new(0u64);
     let mut k = n;
     while k > 1u64 {
         k = k - 2u64;
-        r = r.wrapping_add(1u64)
+        r = r + core::num::Wrapping::new(1u64)
     }
-    r
+    r.get()
 }
 
 fn main() -> Result<(), std::io::Error> {

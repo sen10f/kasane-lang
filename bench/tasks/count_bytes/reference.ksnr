@@ -10,7 +10,7 @@ pub fn count_bytes(text: &str) -> std::collections::HashMap<u8, u32> {
                 match m.get(c) {
                     Some(_cnt) => if let Some(n) = m.get_mut(c) {
                         let old: u32 = *n;
-                        *n = old.wrapping_add(1u32);
+                        *n = (core::num::Wrapping::new(old) + core::num::Wrapping::new(1u32)).get();
                         ()
                     },
                     None => match m.insert(*c, 1u32) {

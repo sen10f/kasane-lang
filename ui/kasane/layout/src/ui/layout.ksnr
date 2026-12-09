@@ -215,7 +215,9 @@ impl Tree {
             shrink_sum = shrink_sum + cstyle.sr;
             i = i + 1usize
         }
-        let gap_count = core::num::f32::from_usize_nearest(count.wrapping_sub(1usize));
+        let v198 = core::num::Wrapping::new(count);
+        let w198 = (v198 - core::num::Wrapping::new(1usize)).get();
+        let gap_count = core::num::f32::from_usize_nearest(w198);
         let gap_total = style.space.gap * gap_count;
         let free = content_main - basis_sum - gap_total;
         let gs = grow_sum;

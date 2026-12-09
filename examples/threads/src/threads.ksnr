@@ -23,7 +23,7 @@ fn main() -> Result<(), std::io::Error> {
     let spawned = std::thread::spawn(
         std::alloc::SYSTEM,
         || -> u32 {
-            40u32.wrapping_add(2u32)
+            (core::num::Wrapping::new(40u32) + core::num::Wrapping::new(2u32)).get()
         },
     );
     let handle = match spawned {

@@ -50,21 +50,21 @@ pub fn sieve(n: usize) -> std::vec::Vec<bool> {
         }
     }
     let mut p = 2usize;
-    while p.wrapping_mul(p) < n {
+    while (core::num::Wrapping::new(p) * core::num::Wrapping::new(p)).get() < n {
         match is_prime.get(p) {
             Some(v) => if *v {
-                let mut mult = p.wrapping_mul(p);
+                let mut mult = (core::num::Wrapping::new(p) * core::num::Wrapping::new(p)).get();
                 while mult < n {
                     if let Some(m) = is_prime.get_mut(mult) {
                         *m = false;
                         ()
                     }
-                    mult = mult.wrapping_add(p)
+                    mult = (core::num::Wrapping::new(mult) + core::num::Wrapping::new(p)).get()
                 }
             },
             None => break,
         }
-        p = p.wrapping_add(1usize)
+        p = (core::num::Wrapping::new(p) + core::num::Wrapping::new(1usize)).get()
     }
     is_prime
 }

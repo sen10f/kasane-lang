@@ -3,6 +3,8 @@ use crate::csvtool::error;
 
 const USAGE: &str = "usage: csvtool <summary|groupby|head|select|count|cols> <path> [column...]";
 
+#[uses(alloc, env::args, io::console::out, io::fs::read)]
+#[panics(never)]
 pub fn main() -> Result<(), csvtool::error::Error> {
     if std::env::arg_count() < 2usize {
         std::io::print_line(USAGE)?;

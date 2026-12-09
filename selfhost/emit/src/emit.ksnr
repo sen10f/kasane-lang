@@ -128,14 +128,14 @@ pub fn line_at<'a>(text: &'a str, starts: &std::vec::Vec<usize>, k: usize) -> &'
         Some(x) => *x,
         None => text.len(),
     };
-    let b = match starts.get(k.wrapping_add(1usize)) {
-        Some(x) => x.wrapping_sub(1usize),
+    let b = match starts.get((core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()) {
+        Some(x) => (core::num::Wrapping::new(*x) - core::num::Wrapping::new(1usize)).get(),
         None => text.len(),
     };
     match text.split_at(a) {
         Some(q) => {
             let (_h, r) = q;
-            match r.split_at(b.wrapping_sub(a)) {
+            match r.split_at((core::num::Wrapping::new(b) - core::num::Wrapping::new(a)).get()) {
                 Some(q2) => {
                     let (line, _t) = q2;
                     line.trim()
@@ -152,16 +152,16 @@ pub fn line_starts(text: &str) -> std::vec::Vec<usize> {
     let mut starts: std::vec::Vec<usize> = std::vec::Vec::new();
     emit::util::vec_push(&mut starts, 0usize);
     let b = text.as_bytes();
-    let mut k = 0usize;
-    while k < b.len() {
-        let c = match b.get(k) {
+    let mut k = core::num::Wrapping::new(0usize);
+    while k.get() < b.len() {
+        let c = match b.get(k.get()) {
             Some(x) => *x,
             None => 0u8,
         };
         if c == 10u8 {
-            emit::util::vec_push(&mut starts, k.wrapping_add(1usize))
+            emit::util::vec_push(&mut starts, (k + core::num::Wrapping::new(1usize)).get())
         }
-        k = k.wrapping_add(1usize)
+        k = k + core::num::Wrapping::new(1usize)
     }
     starts
 }
@@ -201,7 +201,7 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
         if l.starts_with("agg#") {
             emit::agg::parse_line(g, l)
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     let mut entry_found = false;
     let mut entry_params = 0usize;
@@ -211,9 +211,9 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
     while i < n {
         let l = line_at(text, &starts, i);
         if l.starts_with("fn ") {
-            let mut j = i.wrapping_add(1usize);
+            let mut j = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
             while j < n && !line_at(text, &starts, j).starts_with("end ") {
-                j = j.wrapping_add(1usize)
+                j = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
             }
             if j >= n {
                 core::panic::panic("the function has no end line")
@@ -222,15 +222,18 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
                 entry_found = true;
                 entry_ret = emit::ty::parse(g, emit::func::ret_text(l));
                 entry_res = emit::func::ret_text(l).starts_with("Result<");
-                let hd = line_at(text, &starts, i.wrapping_add(1usize));
+                let v209 = core::num::Wrapping::new(i);
+                let w209 = (v209 + core::num::Wrapping::new(1usize)).get();
+                let hd = line_at(text, &starts, w209);
                 if hd.contains("%") {
-                    entry_params = emit::util::piece_count(hd, "%").wrapping_sub(1usize)
+                    let v211 = core::num::Wrapping::new(emit::util::piece_count(hd, "%"));
+                    entry_params = (v211 - core::num::Wrapping::new(1usize)).get()
                 }
             }
             emit::func::emit_fn(g, text, &starts, i, j);
-            i = j.wrapping_add(1usize)
+            i = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
         } else {
-            i = i.wrapping_add(1usize)
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     if !entry_found {
@@ -325,7 +328,7 @@ pub fn new_g() -> G {
 
 // 新しいラベル (`L<番号>`) の番号を作る。
 pub fn newlab(g: &mut G) -> usize {
-    g.misc.n = g.misc.n.wrapping_add(1usize);
+    g.misc.n = (core::num::Wrapping::new(g.misc.n) + core::num::Wrapping::new(1usize)).get();
     g.misc.n
 }
 
@@ -361,8 +364,8 @@ pub fn reset_fn(g: &mut G) {
 
 // 一時の値の番号を新しく作って返す。値の番号は KIR の値 (1000000 より小さい) と重ならない `1000000 + n` にし、`%v<番号>` と書く。
 pub fn tmp(g: &mut G) -> usize {
-    g.misc.n = g.misc.n.wrapping_add(1usize);
-    1_000_000usize.wrapping_add(g.misc.n)
+    g.misc.n = (core::num::Wrapping::new(g.misc.n) + core::num::Wrapping::new(1usize)).get();
+    (core::num::Wrapping::new(1_000_000usize) + core::num::Wrapping::new(g.misc.n)).get()
 }
 
 // 文字列を現在の作業場所 (`g.buf.cur`) へ書く。

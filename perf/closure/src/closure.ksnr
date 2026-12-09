@@ -5,18 +5,19 @@ const N: u64 = 300_000u64;
 #[uses(E)]
 #[panics(P)]
 pub fn apply_n<F: core::ops::Fn<(u64,), u64, E, P>, E: uses, P: panics>(f: F, n: u64) -> u64 {
-    let mut acc = 0u64;
+    let mut acc = core::num::Wrapping::new(0u64);
     for i in core::iter::range(0u64, n) {
-        acc = acc.wrapping_add(f(i))
+        acc = acc + core::num::Wrapping::new(f(i))
     }
-    acc
+    acc.get()
 }
 
 fn main() -> Result<(), std::io::Error> {
     let k = 7u64;
     let total = apply_n(
         |x: u64| -> u64 {
-            x.wrapping_mul(k).wrapping_add(1u64)
+            let v17 = core::num::Wrapping::new(x);
+            (v17 * core::num::Wrapping::new(k) + core::num::Wrapping::new(1u64)).get()
         },
         N,
     );

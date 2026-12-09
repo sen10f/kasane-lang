@@ -8,6 +8,8 @@ pub struct Out {
 }
 
 // 読み込み → 型の検査 (記録つき)。診断は out.cx.rep.out にある。
+#[uses(alloc, io::fs::read)]
+#[panics(never)]
 pub fn run(pkg: &str, std_dir: &str) -> Result<Out, resolve::Failure> {
     let env = types::env::load(pkg, std_dir)?;
     let mut ar = types::ty::new()?;
@@ -21,6 +23,8 @@ pub fn run(pkg: &str, std_dir: &str) -> Result<Out, resolve::Failure> {
 }
 
 // 節 node (単位 file) の型を、束縛をたどって読む (記録なしは UNKNOWN)。
+#[uses()]
+#[panics(never)]
 pub fn ty_of(out: &Out, file: usize, node: usize) -> usize {
     let t = types::rec::ty_of(&out.cx.rec, file, node);
     types::ty::find(&out.ar, t)

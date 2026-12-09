@@ -203,20 +203,20 @@ pub fn slot(g: &emit::G, id: usize) -> usize {
 pub fn split_top(s: &str) -> (&str, &str) {
     let b = s.as_bytes();
     let mut depth = 0u32;
-    let mut i = 0usize;
-    while i < b.len() {
-        let c = match b.get(i) {
+    let mut i = core::num::Wrapping::new(0usize);
+    while i.get() < b.len() {
+        let c = match b.get(i.get()) {
             Some(x) => *x,
             None => 0u8,
         };
         if c == 60u8 {
-            depth = depth.wrapping_add(1u32)
+            depth = (core::num::Wrapping::new(depth) + core::num::Wrapping::new(1u32)).get()
         }
         if c == 62u8 {
-            depth = depth.wrapping_sub(1u32)
+            depth = (core::num::Wrapping::new(depth) - core::num::Wrapping::new(1u32)).get()
         }
         if c == 44u8 && depth == 0u32 {
-            match s.split_at(i) {
+            match s.split_at(i.get()) {
                 Some(q) => {
                     let (x, y) = q;
                     match y.split_at(1usize) {
@@ -230,7 +230,7 @@ pub fn split_top(s: &str) -> (&str, &str) {
                 None => core::panic::panic("internal: bad type pair"),
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     core::panic::panic("internal: missing comma in Result type")
 }
@@ -260,7 +260,7 @@ pub fn vbits(g: &emit::G, id: usize) -> usize {
     } else if t.kind == K_AGG {
         emit::agg::size_bits(g, t.a)
     } else {
-        1usize.wrapping_add(slot(g, id))
+        (core::num::Wrapping::new(1usize) + core::num::Wrapping::new(slot(g, id))).get()
     }
 }
 

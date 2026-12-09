@@ -8,7 +8,7 @@ pub enum Error {
 fn add_word(counts: &mut std::collections::HashMap<std::string::String, usize>, word: &str) -> Result<(), Error> {
     match counts.get_mut_str(word) {
         Some(count) => {
-            *count = count.wrapping_add(1usize);
+            *count = (core::num::Wrapping::new(*count) + core::num::Wrapping::new(1usize)).get();
             Ok(())
         },
         None => {

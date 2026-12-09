@@ -19,6 +19,8 @@ pub struct Table {
 }
 
 // 1 ファイルの定義と列挙子を表に入れる。file はファイル番号。sig は rep.sig (宣言ファイルか)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn add_file(t: &mut Table, p: &parse::cur::P, src: &[u8], file: usize, rep: &mut resolve::report::Report) -> Result<(), resolve::Failure> {
     let sig = rep.sig;
     for d in p.ast.defs.as_slice().iter() {
@@ -44,6 +46,8 @@ pub fn add_file(t: &mut Table, p: &parse::cur::P, src: &[u8], file: usize, rep: 
 }
 
 // 列挙型の列挙子 (List の子は Variant。a = 名前のトークン) を `型.列挙子` で入れる。重複は入れない。
+#[uses(alloc)]
+#[panics(never)]
 pub fn add_variants(t: &mut Table, p: &parse::cur::P, src: &[u8], file: usize, sig: bool, owner: &str, list: usize) -> Result<(), resolve::Failure> {
     for k in core::iter::range(0usize, resolve::ast::count(p, list)) {
         let v = parse::ast::get(&p.ast, resolve::ast::item(p, list, k));

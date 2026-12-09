@@ -127,16 +127,16 @@ pub fn sniff_delim(path: &str, text: &str) -> char {
     match text.split_at(line_end) {
         Some((head, _tail)) => {
             let mut tabs = 0usize;
-            let mut commas = 0usize;
+            let mut commas = core::num::Wrapping::new(0usize);
             for c in head.chars() {
                 if c == '\t' {
-                    tabs = tabs.wrapping_add(1usize)
+                    tabs = (core::num::Wrapping::new(tabs) + core::num::Wrapping::new(1usize)).get()
                 }
                 if c == ',' {
-                    commas = commas.wrapping_add(1usize)
+                    commas = commas + core::num::Wrapping::new(1usize)
                 }
             }
-            if tabs > 0usize && tabs >= commas {
+            if tabs > 0usize && tabs >= commas.get() {
                 return '\t'
             }
             ','

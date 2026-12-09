@@ -1,4 +1,6 @@
 // 基本型の名前 (TPrim の綴り)。
+#[uses()]
+#[panics(never)]
 pub fn prim(name: &str) -> usize {
     if name == "bool" {
         return types::ty::BOOL
@@ -20,6 +22,8 @@ pub fn prim(name: &str) -> usize {
 
 // 型の列 (型引数・タプルの要素)。総称の種類 (ライフタイム・効果・panic) は列に入れない。
 // 定数の引数は位置だけ取る (UNKNOWN)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn targs(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &types::chk::Ctx, p: &parse::cur::P, src: &[u8], file: usize, l: usize) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
     let mut out = std::vec::Vec::new();
@@ -59,6 +63,8 @@ pub fn tparams(p: &parse::cur::P, gl: usize) -> Result<std::vec::Vec<usize>, all
 
 // 型の注釈 (AST の型ノード) を型の arena の id にする。名前は cx の総称の並び、それ以外は env で引く。
 // file は名前を解く単位 (import の範囲)。p と src はその単位の解析結果と本文。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &types::chk::Ctx, p: &parse::cur::P, src: &[u8], file: usize, t: usize) -> Result<usize, alloc::alloc::AllocError> {
     if t == 0usize {
@@ -74,13 +80,15 @@ pub fn ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &types::chk::Ctx
         let name = resolve::ast::text(src, n.a, n.b);
         let g = types::chk::find(cx, name, true);
         if g != 0usize {
-            return Ok(types::chk::ty_at(cx, g.wrapping_sub(1usize)))
+            let v69 = core::num::Wrapping::new(g);
+            let w69 = (v69 - core::num::Wrapping::new(1usize)).get();
+            return Ok(types::chk::ty_at(cx, w69))
         }
         let it = types::env::lookup(env, file, name)?;
         if it == 0usize {
             return Ok(types::ty::UNKNOWN)
         }
-        let item = it.wrapping_sub(1usize);
+        let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
         let ik = env.tab.items.as_slice().get(item);
         let is_ty = match ik {
             Some(x) => x.kind == parse::ast::Kind::TypeDef || x.kind == parse::ast::Kind::EnumDef,

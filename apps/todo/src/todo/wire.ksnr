@@ -78,9 +78,9 @@ pub fn read_to_close(stream: &mut std::net::TcpStream) -> Result<std::vec::Vec<u
 }
 
 pub fn write_all(stream: &mut std::net::TcpStream, data: &[u8]) -> Result<(), todo::error::Error> {
-    let mut sent = 0usize;
-    while sent < data.len() {
-        let rest = match data.sub(sent, data.len()) {
+    let mut sent = core::num::Saturating::new(0usize);
+    while sent.get() < data.len() {
+        let rest = match data.sub(sent.get(), data.len()) {
             Some(r) => r,
             None => return Err(error::io_failed()),
         };
@@ -88,7 +88,7 @@ pub fn write_all(stream: &mut std::net::TcpStream, data: &[u8]) -> Result<(), to
         if n == 0usize {
             return Err(error::io_failed())
         }
-        sent = sent.saturating_add(n)
+        sent = sent + core::num::Saturating::new(n)
     }
     stream.flush()?;
     Ok(())

@@ -9,7 +9,7 @@ pub struct Counter {
 
 impl Counter {
     pub fn bump(&mut self) {
-        self.count = self.count.wrapping_add(1u32)
+        self.count = (core::num::Wrapping::new(self.count) + core::num::Wrapping::new(1u32)).get()
     }
 }
 
@@ -20,7 +20,7 @@ pub fn fib(n: u32) -> u32 {
     if n < 2u32 {
         return n
     }
-    fib(n - 1u32).wrapping_add(fib(n - 2u32))
+    (core::num::Wrapping::new(fib(n - 1u32)) + core::num::Wrapping::new(fib(n - 2u32))).get()
 }
 
 fn main() -> Result<(), std::io::Error> {
@@ -29,9 +29,9 @@ fn main() -> Result<(), std::io::Error> {
     };
     c.bump();
     c.bump();
-    let mut total = 0u32;
+    let mut total = core::num::Wrapping::new(0u32);
     for x in core::iter::range(0u32, 5u32) {
-        total = total.wrapping_add(x)
+        total = total + core::num::Wrapping::new(x)
     }
     let v = shape::area(shape::Shape::Rect {
         i32_1: 3i32,
@@ -44,7 +44,7 @@ fn main() -> Result<(), std::io::Error> {
     }
     std::io::print_line("hello from demo")?;
     core::check::eq(c.count, 2u32);
-    core::check::eq(total, 10u32);
+    core::check::eq(total.get(), 10u32);
     core::check::eq(v, 12i32);
     core::check::eq(vec.len(), 1usize);
     Ok(())

@@ -6,17 +6,17 @@ use crate::todo::store;
 use crate::todo::wire;
 
 fn accept_all(listener: &std::net::TcpListener, jobs: &std::sync::Sender<std::net::TcpStream>, count: usize) -> Result<usize, todo::error::Error> {
-    let mut accepted = 0usize;
-    while count == 0usize || accepted < count {
+    let mut accepted = core::num::Saturating::new(0usize);
+    while count == 0usize || accepted.get() < count {
         let stream = listener.accept()?;
         match jobs.send(stream) {
             Ok(_u) => {
-                accepted = accepted.saturating_add(1usize)
+                accepted = accepted + core::num::Saturating::new(1usize)
             },
             Err(back) => core::mem::drop(back.value.close()),
         }
     }
-    Ok(accepted)
+    Ok(accepted.get())
 }
 
 fn respond(stream: &mut std::net::TcpStream, give: &std::sync::Sender<todo::store::Store>, take: &std::sync::Receiver<todo::store::Store>) -> Result<(), todo::error::Error> {
@@ -55,7 +55,7 @@ fn run(left: usize, listener: &std::net::TcpListener, count: usize, jobs: std::s
             worker(worker_queue, worker_give, worker_take)
         },
     );
-    let rest = left.saturating_sub(1usize);
+    let rest = (core::num::Saturating::new(left) - core::num::Saturating::new(1usize)).get();
     let inner = run(rest, listener, count, jobs, queue, give, take);
     match spawned {
         Ok(handle) => core::mem::drop(handle.join()),
@@ -93,12 +93,12 @@ fn serve_one(stream: std::net::TcpStream, give: &std::sync::Sender<todo::store::
 
 fn worker(first: std::sync::Receiver<std::net::TcpStream>, give: std::sync::Sender<todo::store::Store>, take: std::sync::Receiver<todo::store::Store>) -> u64 {
     let mut queue = first;
-    let mut served = 0u64;
+    let mut served = core::num::Saturating::new(0u64);
     loop {
         match queue.recv() {
             Ok(stream) => match serve_one(stream, &give, &take) {
                 Ok(_u) => {
-                    served = served.saturating_add(1u64)
+                    served = served + core::num::Saturating::new(1u64)
                 },
                 Err(_e) => {
                 },
@@ -111,5 +111,5 @@ fn worker(first: std::sync::Receiver<std::net::TcpStream>, give: std::sync::Send
             },
         }
     }
-    served
+    served.get()
 }

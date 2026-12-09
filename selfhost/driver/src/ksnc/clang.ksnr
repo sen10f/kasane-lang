@@ -29,7 +29,9 @@ pub fn shim() -> Result<(), ksnc::Failure> {
         let a = at(i);
         if a == "-x" {
             let kind = at(i + 1usize);
-            let file = at(i.wrapping_add(2usize));
+            let v27 = core::num::Wrapping::new(i);
+            let w27 = (v27 + core::num::Wrapping::new(2usize)).get();
+            let file = at(w27);
             if kind == "ir" {
                 ir = file
             } else if file.ends_with("sys.c") {
@@ -37,10 +39,10 @@ pub fn shim() -> Result<(), ksnc::Failure> {
             } else {
                 rt_core = true
             }
-            i = i.wrapping_add(3usize)
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(3usize)).get()
         } else if a == "-o" {
             exe = at(i + 1usize);
-            i = i.wrapping_add(2usize)
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(2usize)).get()
         } else if a == "-O1" || a == "-O2" {
             opt = a;
             i = i + 1usize

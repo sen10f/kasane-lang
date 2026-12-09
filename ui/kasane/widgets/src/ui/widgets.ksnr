@@ -180,7 +180,7 @@ impl List {
                     let index = if r < self.rc {
                         r
                     } else {
-                        self.rc.wrapping_sub(1usize)
+                        (core::num::Wrapping::new(self.rc) - core::num::Wrapping::new(1usize)).get()
                     };
                     self.sel = if self.rc == 0usize {
                         None
@@ -209,7 +209,7 @@ impl List {
                 } else if *key == 40u32 {
                     match self.sel {
                         Some(s) => {
-                            let n = s.wrapping_add(1usize);
+                            let n = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
                             if n < self.rc {
                                 self.sel = Some(n);
                                 changed = true
@@ -314,7 +314,7 @@ impl List {
         };
         let last_f = (self.sy + self.vh) / self.ih;
         let last0 = match last_f.trunc_to_usize() {
-            Some(v) => v.wrapping_add(1usize),
+            Some(v) => (core::num::Wrapping::new(v) + core::num::Wrapping::new(1usize)).get(),
             None => self.rc,
         };
         let last1 = if last0 > self.rc {
@@ -333,7 +333,7 @@ impl List {
 
 impl TextInput {
     pub fn caret_offset(&self) -> usize {
-        self.caret.wrapping_add(self.comp.len())
+        (core::num::Wrapping::new(self.caret) + core::num::Wrapping::new(self.comp.len())).get()
     }
 
     #[uses()]
@@ -342,7 +342,7 @@ impl TextInput {
         let (lo, hi) = self.sel_range();
         if lo != hi {
             let mut removed = 0usize;
-            while removed < hi.wrapping_sub(lo) {
+            while removed < (core::num::Wrapping::new(hi) - core::num::Wrapping::new(lo)).get() {
                 match self.text.remove(lo) {
                     Some(_) => (),
                     None => break,
@@ -355,7 +355,7 @@ impl TextInput {
         } else if self.caret > 0usize {
             let text = self.text.as_slice();
             let prev = utf8_prev_boundary(text, self.caret);
-            let count = self.caret.wrapping_sub(prev);
+            let count = (core::num::Wrapping::new(self.caret) - core::num::Wrapping::new(prev)).get();
             for _ in core::iter::range(0usize, count) {
                 match self.text.remove(prev) {
                     Some(_) => (),
@@ -374,7 +374,7 @@ impl TextInput {
         let (lo, hi) = self.sel_range();
         if lo != hi {
             let mut removed = 0usize;
-            while removed < hi.wrapping_sub(lo) {
+            while removed < (core::num::Wrapping::new(hi) - core::num::Wrapping::new(lo)).get() {
                 match self.text.remove(lo) {
                     Some(_) => (),
                     None => break,
@@ -389,7 +389,7 @@ impl TextInput {
             if self.caret < n {
                 let text = self.text.as_slice();
                 let next = utf8_next_boundary(text, self.caret);
-                let count = next.wrapping_sub(self.caret);
+                let count = (core::num::Wrapping::new(next) - core::num::Wrapping::new(self.caret)).get();
                 for _ in core::iter::range(0usize, count) {
                     match self.text.remove(self.caret) {
                         Some(_) => (),
@@ -594,7 +594,7 @@ impl TextInput {
     pub fn replace_sel(&mut self, bytes: &[u8]) {
         let (lo, hi) = self.sel_range();
         let mut removed = 0usize;
-        while removed < hi.wrapping_sub(lo) {
+        while removed < (core::num::Wrapping::new(hi) - core::num::Wrapping::new(lo)).get() {
             match self.text.remove(lo) {
                 Some(_) => (),
                 None => break,
@@ -607,13 +607,13 @@ impl TextInput {
                 Some(v) => *v,
                 None => 0u8,
             };
-            match self.text.insert(lo.wrapping_add(k), b) {
+            match self.text.insert((core::num::Wrapping::new(lo) + core::num::Wrapping::new(k)).get(), b) {
                 Ok(_) => (),
                 Err(_) => (),
             }
             k = k + 1usize
         }
-        self.caret = lo.wrapping_add(bytes.len());
+        self.caret = (core::num::Wrapping::new(lo) + core::num::Wrapping::new(bytes.len())).get();
         self.ss = self.caret;
         self.se = self.caret
     }
@@ -649,7 +649,9 @@ pub fn utf8_lead_len(b: u8) -> usize {
 
 pub fn utf8_next_boundary(bytes: &[u8], idx: usize) -> usize {
     let n = bytes.len();
-    for i in core::iter::range(idx.wrapping_add(1usize), n) {
+    let v552 = core::num::Wrapping::new(idx);
+    let w552 = (v552 + core::num::Wrapping::new(1usize)).get();
+    for i in core::iter::range(w552, n) {
         let b = match bytes.get(i) {
             Some(v) => *v,
             None => 0u8,

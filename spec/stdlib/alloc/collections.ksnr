@@ -857,7 +857,7 @@ impl HashMap {
     #[uses()]
     #[panics(never)]
     fn lane_get<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>, i: usize) -> usize {
-        if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
+        if let Some(cell) = self.cells.get((core::num::Wrapping::new(i) >> 2u32).get()) {
             if let HashCell::Index {
                 lo: a,
                 hi: b,
@@ -1045,7 +1045,8 @@ impl HashMap {
                             key: _,
                             value: v,
                         } => {
-                            self.dead = self.dead.wrapping_add(1usize);
+                            let wd = core::num::Wrapping::new(self.dead);
+                            self.dead = (wd + core::num::Wrapping::new(1usize)).get();
                             Some(v)
                         },
                         HashCell::Empty => None,
@@ -1074,7 +1075,8 @@ impl HashMap {
                             key: _,
                             value: v,
                         } => {
-                            self.dead = self.dead.wrapping_add(1usize);
+                            let wd = core::num::Wrapping::new(self.dead);
+                            self.dead = (wd + core::num::Wrapping::new(1usize)).get();
                             Some(v)
                         },
                         HashCell::Empty => None,

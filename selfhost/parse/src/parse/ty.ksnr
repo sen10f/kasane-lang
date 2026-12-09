@@ -1,6 +1,8 @@
 // fn ヘッダの属性 `[const] [uses [..] panics P] [stack N] [impls T]` (pub は含まない)。
 // Attrs: a = 効果の List, b = panics (0 なし / 1 never / 2 may / 3 変数), c = impls のトレイト参照,
 // d = stack の整数トークン + 1, e = 1 なら const。
+#[uses(alloc)]
+#[panics(never)]
 pub fn attrs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut flags = 0usize;
@@ -21,7 +23,7 @@ pub fn attrs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         if parse::cur::kind(p) != parse::tok::Kind::Int {
             return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
         }
-        stack = p.pos.wrapping_add(1usize);
+        stack = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
         parse::cur::advance(p)
     }
     if parse::cur::accept_kw(p, parse::tok::CX_IMPLS) {
@@ -31,6 +33,8 @@ pub fn attrs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 境界: トレイト参照、`linear`、ライフタイム。
+#[uses(alloc)]
+#[panics(never)]
 pub fn bound(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     if parse::cur::kind(p) == parse::tok::Kind::Life {
@@ -45,6 +49,8 @@ pub fn bound(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // const 引数・配列長: 整数、括弧、FQN。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn const_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -62,6 +68,8 @@ pub fn const_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `[` io, io.fs ... `]`。List ノード (子は Effect) を返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn effect_set(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::expect_ch(p, b'[')?;
@@ -85,6 +93,8 @@ pub fn effect_set(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `[` gparam, ... `]` (無ければ 0)。List を返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn generics(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     if !parse::cur::is_ch(p, b'[') {
         return Ok(0usize)
@@ -101,6 +111,8 @@ pub fn generics(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // ジェネリクス引数 1 つ。GParam の a = 種類 (1 ライフタイム, 2 uses, 3 panics, 4 const, 5 型)。
+#[uses(alloc)]
+#[panics(never)]
 fn gparam(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     if parse::cur::kind(p) == parse::tok::Kind::Life {
@@ -141,6 +153,8 @@ fn gparam(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // never = 1, may = 2, 効果変数 (大文字名) = 3。
+#[uses()]
+#[panics(never)]
 pub fn panic_val(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let t = parse::cur::tok(p);
     if t.kind == parse::tok::Kind::Kw && t.code == parse::tok::KW_NEVER {
@@ -155,10 +169,13 @@ pub fn panic_val(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         parse::cur::advance(p);
         return Ok(3usize)
     }
-    Err(parse::cur::fail(p, parse::err::E_EXPECT, 1000u32.wrapping_add(parse::tok::KW_NEVER)))
+    let code = (core::num::Wrapping::new(1000u32) + core::num::Wrapping::new(parse::tok::KW_NEVER)).get();
+    Err(parse::cur::fail(p, parse::err::E_EXPECT, code))
 }
 
 // `name: 型, ...` (閉じ括弧の手前まで)。List (子は Param) を返す。
+#[uses(alloc)]
+#[panics(never)]
 pub fn params(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut items = std::vec::Vec::new();
@@ -177,12 +194,14 @@ pub fn params(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `&` の後ろ: 任意のライフタイム、`mut`、スライス・配列・`str`・型。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn ref_rest(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut life = 0usize;
     if parse::cur::kind(p) == parse::tok::Kind::Life {
-        life = p.pos.wrapping_add(1usize);
+        life = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
         parse::cur::advance(p)
     }
     let mut m = 0usize;
@@ -193,6 +212,8 @@ fn ref_rest(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add3(&mut p.ast, parse::ast::Kind::TRef, at, inner, m, life)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn targ(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -221,6 +242,8 @@ fn targ(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `<` targ, ... `>`。List を返す。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn targs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -235,6 +258,8 @@ pub fn targs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // トレイト参照: FQN と任意の `<型引数>`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn trait_ref(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -247,6 +272,8 @@ pub fn trait_ref(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `(` で始まる型: ユニット、括弧、タプル。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn tuple(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -277,6 +304,8 @@ fn tuple(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 型。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn ty(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::cur::enter(p)?;
@@ -285,6 +314,8 @@ pub fn ty(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     r
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn ty_inner(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -311,6 +342,8 @@ fn ty_inner(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 予約語で始まる型: `fn(..) -> T uses [..] panics P`、`dyn`、`Self`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn ty_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -323,7 +356,7 @@ fn ty_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
         let tr = trait_ref(p)?;
         let mut life = 0usize;
         if parse::cur::accept_ch(p, b'+') {
-            life = p.pos.wrapping_add(1usize);
+            life = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
             parse::cur::advance(p)
         }
         return parse::ast::add2(&mut p.ast, parse::ast::Kind::TDyn, at, tr, life)
@@ -352,6 +385,8 @@ fn ty_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
 }
 
 // 記号で始まる型: `!` `(` `[` `&` `&&` `*`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn ty_op(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
     let at = p.pos;

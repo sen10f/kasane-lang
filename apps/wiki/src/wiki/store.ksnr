@@ -18,10 +18,10 @@ impl PageStore {
             return Ok(out)
         }
         let entries = std::fs::read_dir(self.pages_dir.as_str())?;
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = entries.len();
-        while i < n {
-            match entries.as_slice().get(i) {
+        while i.get() < n {
+            match entries.as_slice().get(i.get()) {
                 Some(e) => if e.kind == std::fs::FileKind::Dir {
                     let mut cloned = std::string::String::new();
                     core::mem::drop(cloned.push_str(e.name.as_str()));
@@ -29,12 +29,14 @@ impl PageStore {
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
         // core.slice.sort はネイティブバックエンドで segfault するため未使用。
         Ok(out)
     }
 
+    #[uses(alloc, io::fs::read)]
+    #[panics(never)]
     pub fn load_latest(&mut self, name: &str) -> Option<std::string::String> {
         if !PageStore::sanitize_name(name) {
             return None
@@ -46,16 +48,16 @@ impl PageStore {
                 Err(_) => return None,
             };
             let mut max = 0u64;
-            let mut i = 0usize;
+            let mut i = core::num::Saturating::new(0usize);
             let n = versions.len();
-            while i < n {
-                match versions.as_slice().get(i) {
+            while i.get() < n {
+                match versions.as_slice().get(i.get()) {
                     Some(v) => if *v > max {
                         max = *v
                     },
                     None => core::mem::drop(0u8),
                 }
-                i = i.saturating_add(1usize)
+                i = i + core::num::Saturating::new(1usize)
             }
             if max == 0u64 {
                 return None
@@ -73,6 +75,8 @@ impl PageStore {
         self.load_version(name, version)
     }
 
+    #[uses(alloc, io::fs::read)]
+    #[panics(never)]
     pub fn load_version(&mut self, name: &str, version: usize) -> Option<std::string::String> {
         if !PageStore::sanitize_name(name) {
             return None
@@ -98,21 +102,23 @@ impl PageStore {
         })
     }
 
+    #[uses(alloc, io::fs::read)]
+    #[panics(never)]
     pub fn next_version(&mut self, name: &str) -> Result<u64, wiki::error::Error> {
         let versions = self.page_versions(name)?;
         let mut max = 0u64;
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = versions.len();
-        while i < n {
-            match versions.as_slice().get(i) {
+        while i.get() < n {
+            match versions.as_slice().get(i.get()) {
                 Some(v) => if *v > max {
                     max = *v
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
-        Ok(max.saturating_add(1u64))
+        Ok((core::num::Saturating::new(max) + core::num::Saturating::new(1u64)).get())
     }
 
     pub fn page_dir(&self, name: &str) -> std::string::String {
@@ -147,14 +153,15 @@ impl PageStore {
             return Ok(out)
         }
         let entries = std::fs::read_dir(dir.as_str())?;
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = entries.len();
-        while i < n {
-            match entries.as_slice().get(i) {
+        while i.get() < n {
+            match entries.as_slice().get(i.get()) {
                 Some(e) => if e.kind == std::fs::FileKind::File {
                     let fname = e.name.as_str();
                     if fname.len() > 3usize && fname.ends_with(".md") {
-                        let cut = fname.len().wrapping_sub(3usize);
+                        let v155 = core::num::Wrapping::new(fname.len());
+                        let cut = (v155 - core::num::Wrapping::new(3usize)).get();
                         let splitted = fname.split_at(cut);
                         let head = match splitted {
                             Some((h, _)) => h,
@@ -169,7 +176,7 @@ impl PageStore {
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
         // core.slice.sort はネイティブバックエンドで segfault するため未使用。
         Ok(out)

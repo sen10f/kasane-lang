@@ -782,7 +782,7 @@ fn parse_array(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(u
         first: first,
         count: count,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
@@ -934,7 +934,7 @@ fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(
         first: first,
         pairs: pairs,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]

@@ -18,16 +18,16 @@ pub struct Var {
 pub fn enum_variant(g: &mut emit::G, id: usize, k: usize, tok: &str) {
     let vstart = g.tab.foffs.len();
     let inner = emit::util::inner(emit::util::after(tok, emit::util::open_pos(tok)));
-    let mut vcount = 0usize;
+    let mut vcount = core::num::Wrapping::new(0usize);
     let np_item_t = emit::util::piece_count(inner, ",");
     for kk_item_t in core::iter::range(0usize, np_item_t) {
         let item = emit::util::piece_at(inner, ",", kk_item_t);
         if item.contains("@") {
             push_field(g, item, true);
-            vcount = vcount.wrapping_add(1usize)
+            vcount = vcount + core::num::Wrapping::new(1usize)
         }
     }
-    push_var(g, id, k, vstart, vcount)
+    push_var(g, id, k, vstart, vcount.get())
 }
 
 // 集成体 `agg` の変種 `variant` (構造体は 0) の `j` 番目のフィールドのオフセットと型。
@@ -38,7 +38,7 @@ pub fn field(g: &emit::G, agg: usize, variant: usize, j: usize) -> (usize, usize
         if j >= v.count {
             core::panic::panic("internal: variant field index out of range")
         }
-        let k = v.start.wrapping_add(j);
+        let k = (core::num::Wrapping::new(v.start) + core::num::Wrapping::new(j)).get();
         return (match g.tab.foffs.get(k) {
             Some(w) => *w,
             None => 0usize,
@@ -50,7 +50,7 @@ pub fn field(g: &emit::G, agg: usize, variant: usize, j: usize) -> (usize, usize
     if j >= a.fcount {
         core::panic::panic("internal: field index out of range")
     }
-    let k = a.fstart.wrapping_add(j);
+    let k = (core::num::Wrapping::new(a.fstart) + core::num::Wrapping::new(j)).get();
     (match g.tab.foffs.get(k) {
         Some(w) => *w,
         None => 0usize,
@@ -66,7 +66,7 @@ pub fn field_w(g: &emit::G, t: usize) -> usize {
     if k.kind == emit::ty::K_UNIT {
         core::panic::panic("unit-typed field is not supported")
     }
-    size_of(g, t).wrapping_mul(8usize)
+    (core::num::Wrapping::new(size_of(g, t)) * core::num::Wrapping::new(8usize)).get()
 }
 
 pub fn get(g: &emit::G, id: usize) -> Agg {
@@ -107,12 +107,12 @@ pub fn parse_line(g: &mut emit::G, line: &str) {
     let fstart = g.tab.foffs.len();
     let mut fcount = 0usize;
     if is_enum {
-        let mut k = 0usize;
+        let mut k = core::num::Wrapping::new(0usize);
         let np_tok_cn = emit::util::piece_count(body, " ");
         for kk_tok_cn in core::iter::range(0usize, np_tok_cn) {
             let tok = emit::util::piece_at(body, " ", kk_tok_cn);
-            enum_variant(g, id, k, tok);
-            k = k.wrapping_add(1usize)
+            enum_variant(g, id, k.get(), tok);
+            k = k + core::num::Wrapping::new(1usize)
         }
     } else {
         let np_tok_cs = emit::util::piece_count(body, " ");
@@ -120,7 +120,7 @@ pub fn parse_line(g: &mut emit::G, line: &str) {
             let tok = emit::util::piece_at(body, " ", kk_tok_cs);
             if tok.contains("@") {
                 push_field(g, tok, false);
-                fcount = fcount.wrapping_add(1usize)
+                fcount = (core::num::Wrapping::new(fcount) + core::num::Wrapping::new(1usize)).get()
             }
         }
     }
@@ -182,7 +182,7 @@ pub fn size_bits(g: &emit::G, id: usize) -> usize {
     } else {
         a.size
     };
-    s.wrapping_mul(8usize)
+    (core::num::Wrapping::new(s) * core::num::Wrapping::new(8usize)).get()
 }
 
 // 型 `t` の大きさ (バイト) (Rust 版の `kir::size_of` と同じ)。
@@ -199,24 +199,26 @@ pub fn size_of(g: &emit::G, t: usize) -> usize {
     } else if k.kind == emit::ty::K_AGG {
         get(g, k.a).size
     } else {
-        let bits = 1usize.wrapping_add(emit::ty::slot(g, t));
-        let bytes = bits.wrapping_add(7usize) / 8usize;
-        bytes.wrapping_add(7usize) / 8usize.wrapping_mul(8usize)
+        let bits = (core::num::Wrapping::new(1usize) + core::num::Wrapping::new(emit::ty::slot(g, t))).get();
+        let bytes = (core::num::Wrapping::new(bits) + core::num::Wrapping::new(7usize)).get() / 8usize;
+        let v195 = core::num::Wrapping::new(8usize);
+        let w195 = (v195 * core::num::Wrapping::new(8usize)).get();
+        (core::num::Wrapping::new(bytes) + core::num::Wrapping::new(7usize)).get() / w195
     }
 }
 
 // 列挙型の変種の記録 (`variant` 番目)。
 pub fn var(g: &emit::G, agg: usize, variant: usize) -> Var {
-    let mut i = 0usize;
-    while i < g.tab.vars.len() {
-        let v = match g.tab.vars.get(i) {
+    let mut i = core::num::Wrapping::new(0usize);
+    while i.get() < g.tab.vars.len() {
+        let v = match g.tab.vars.get(i.get()) {
             Some(x) => *x,
             None => core::panic::panic("internal: variant table"),
         };
         if v.agg == agg && v.variant == variant {
             return v
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     core::panic::panic("internal: no such variant")
 }

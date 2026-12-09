@@ -1,5 +1,7 @@
 const OP_REF_MUT: usize = 1000usize;
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn and_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let mut l = cmp_expr(p, ns)?;
@@ -13,6 +15,8 @@ fn and_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error>
 }
 
 // `[` で始まる式: 配列・繰り返し配列 `[x; N]`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn array(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -46,25 +50,33 @@ fn bin(p: &mut parse::cur::P, op: parse::tok::Tok, l: usize, r: usize) -> Result
 }
 
 // 二項演算子 5 段 (| ^ & + - * / %)。lv = 5 で単項へ。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn bin_level(p: &mut parse::cur::P, lv: usize, ns: bool) -> Result<usize, parse::err::Error> {
     if lv == 5usize {
         return unary(p, ns)
     }
-    let mut l = bin_level(p, lv.wrapping_add(1usize), ns)?;
+    let v49 = core::num::Wrapping::new(lv);
+    let w49 = (v49 + core::num::Wrapping::new(1usize)).get();
+    let mut l = bin_level(p, w49, ns)?;
     loop {
         let op = parse::cur::tok(p);
         if op.kind != parse::tok::Kind::Op || !is_binop(lv, op.code) {
             break
         }
         parse::cur::advance(p);
-        let r = bin_level(p, lv.wrapping_add(1usize), ns)?;
+        let v56 = core::num::Wrapping::new(lv);
+        let w56 = (v56 + core::num::Wrapping::new(1usize)).get();
+        let r = bin_level(p, w56, ns)?;
         l = bin(p, op, l, r)?
     }
     Ok(l)
 }
 
 // `{` 文 ... `}`。Block の a = 文の List。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn block(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::cur::enter(p)?;
@@ -85,6 +97,8 @@ fn block(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `(` e, ... `)`。List を返す。末尾の `,` は許す。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn call_args(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -106,6 +120,8 @@ fn call_args(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // キャプチャ 1 つ。Capture の a = 0 move / 1 & / 2 &mut、b = 名前のトークン。
+#[uses(alloc)]
+#[panics(never)]
 fn capture(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut mode = 0usize;
@@ -121,6 +137,8 @@ fn capture(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `fn(params) -> T capture [..] { .. }`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn closure(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -149,6 +167,8 @@ fn closure(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 
 // 比較は非結合で 1 回だけ。`式 is パターン` もここで処理する
 // (grammar.ebnf の cmp_expr と Rust 版 parser.rs の cmp_expr に合わせる)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn cmp_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let l = bin_level(p, 0usize, ns)?;
@@ -179,6 +199,8 @@ fn cmp_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error>
 }
 
 // 式。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     parse::cur::enter(p)?;
@@ -187,6 +209,8 @@ pub fn expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error>
     r
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn expr_inner(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -213,6 +237,8 @@ fn expr_inner(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Erro
     or_expr(p, ns)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn if_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::cur::enter(p)?;
@@ -239,6 +265,8 @@ fn if_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 
 // `if let` の残り (`let` の後)。stage0/src/parser.rs と同じく `match 式 { パターン => { .. }, _ => else側 }` に下ろす。
 // else が無いときは空のブロックを入れる。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn if_let_rest(p: &mut parse::cur::P, at: usize) -> Result<usize, parse::err::Error> {
     let pat = parse::pat::pattern(p)?;
@@ -287,16 +315,20 @@ fn is_unary_op(code: u32) -> bool {
 }
 
 // 構造体リテラルの `{` の先読み (`名前 :`)。
+#[uses()]
+#[panics(never)]
 fn looks_struct_lit(p: &parse::cur::P) -> bool {
-    let mut k = 1usize;
-    while parse::cur::peek(p, k).kind == parse::tok::Kind::Nl {
-        k = k.wrapping_add(1usize)
+    let mut k = core::num::Wrapping::new(1usize);
+    while parse::cur::peek(p, k.get()).kind == parse::tok::Kind::Nl {
+        k = k + core::num::Wrapping::new(1usize)
     }
-    let a = parse::cur::peek(p, k);
-    let b = parse::cur::peek(p, k.wrapping_add(1usize));
+    let a = parse::cur::peek(p, k.get());
+    let b = parse::cur::peek(p, (k + core::num::Wrapping::new(1usize)).get());
     a.kind == parse::tok::Kind::Ident && b.kind == parse::tok::Kind::Op && b.code == 58u32
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn match_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -318,6 +350,8 @@ fn match_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add2(&mut p.ast, parse::ast::Kind::Match, at, scrut, l)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn or_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let mut l = and_expr(p, ns)?;
@@ -331,6 +365,8 @@ fn or_expr(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> 
 }
 
 // `(` で始まる式: ユニット・括弧・タプル。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn paren(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -356,6 +392,8 @@ fn paren(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 名前で始まる式: パス、`::<型引数>`、構造体リテラル。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn path(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -377,6 +415,8 @@ fn path(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
 }
 
 // 後置: `.名前` `.名前(..)` `(..)` `[..]` `?`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn postfix(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let mut e = primary(p, ns)?;
@@ -417,6 +457,8 @@ fn postfix(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> 
     Ok(e)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn primary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let t = parse::cur::tok(p);
@@ -444,6 +486,8 @@ fn primary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> 
 }
 
 // 予約語で始まる式: true / false / self / if / match / loop / while / for / unsafe / with / fn。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn primary_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -503,6 +547,8 @@ fn primary_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Err
 }
 
 // 文: let / 代入 / 式文。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn stmt(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -528,6 +574,8 @@ pub fn stmt(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add1(&mut p.ast, parse::ast::Kind::ExprStmt, at, e)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn struct_lit(p: &mut parse::cur::P, at: usize, start: usize, stop: usize) -> Result<usize, parse::err::Error> {
     parse::cur::advance(p);
@@ -551,6 +599,8 @@ fn struct_lit(p: &mut parse::cur::P, at: usize, start: usize, stop: usize) -> Re
     parse::ast::add3(&mut p.ast, parse::ast::Kind::StructLit, at, start, stop, l)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn unary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -576,6 +626,8 @@ fn unary(p: &mut parse::cur::P, ns: bool) -> Result<usize, parse::err::Error> {
 
 // `with [mut] 名前 = 初期化 close 後始末 { .. }`。With: a = 名前トークン, b = mut, c = 初期化,
 // d = 後始末, e = 本体。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn with_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;

@@ -20,6 +20,8 @@ pub fn begin(rec: &mut Rec) {
 }
 
 // 節 node の呼び出しの解決先の項目 (env の添字 + 1、0 = 解決できず)。
+#[uses()]
+#[panics(never)]
 pub fn callee_of(rec: &Rec, file: usize, node: usize) -> usize {
     let k = slot(rec, file, node);
     match rec.callee.as_slice().get(k) {
@@ -29,6 +31,8 @@ pub fn callee_of(rec: &Rec, file: usize, node: usize) -> usize {
 }
 
 // 節 node の呼び出しの種別 (0 = 記録なし)。
+#[uses()]
+#[panics(never)]
 pub fn ck_of(rec: &Rec, file: usize, node: usize) -> usize {
     let k = slot(rec, file, node);
     match rec.ck.as_slice().get(k) {
@@ -60,7 +64,7 @@ pub fn new(env: &types::env::Env) -> Result<Rec, alloc::alloc::AllocError> {
     let mut total = 0usize;
     for p in env.units.as_slice().iter() {
         rec.base.push(total)?;
-        total = total.wrapping_add(p.ast.nodes.len())
+        total = (core::num::Wrapping::new(total) + core::num::Wrapping::new(p.ast.nodes.len())).get()
     }
     for k in core::iter::range(0usize, total) {
         rec.ty.push(0usize)?;
@@ -72,6 +76,8 @@ pub fn new(env: &types::env::Env) -> Result<Rec, alloc::alloc::AllocError> {
 }
 
 // 節 node の型を記録する (cx.file の単位)。
+#[uses()]
+#[panics(never)]
 pub fn note(cx: &mut types::chk::Ctx, node: usize, t: usize) {
     let k = slot(&cx.rec, cx.file, node);
     if k < cx.rec.ty.len() {
@@ -80,6 +86,8 @@ pub fn note(cx: &mut types::chk::Ctx, node: usize, t: usize) {
 }
 
 // 呼び出しの種別と解決先を節 node へ書く (now_ck が 0 なら書かない)。
+#[uses()]
+#[panics(never)]
 pub fn note_call(cx: &mut types::chk::Ctx, node: usize) {
     let k = slot(&cx.rec, cx.file, node);
     if cx.rec.now_ck != 0usize && k < cx.rec.ty.len() {
@@ -110,7 +118,7 @@ pub fn set(v: &mut std::vec::Vec<usize>, k: usize, val: usize) {
 pub fn slot(rec: &Rec, file: usize, node: usize) -> usize {
     match rec.base.as_slice().get(file) {
         Some(b) => {
-            let k = b.wrapping_add(node);
+            let k = (core::num::Wrapping::new(*b) + core::num::Wrapping::new(node)).get();
             if k < rec.ty.len() {
                 k
             } else {
@@ -122,6 +130,8 @@ pub fn slot(rec: &Rec, file: usize, node: usize) -> usize {
 }
 
 // 節 node の記録された型 (記録がなければ 0 = UNKNOWN)。
+#[uses()]
+#[panics(never)]
 pub fn ty_of(rec: &Rec, file: usize, node: usize) -> usize {
     let k = slot(rec, file, node);
     match rec.ty.as_slice().get(k) {

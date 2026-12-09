@@ -27,7 +27,7 @@ pub fn def_new(kw: std::string::String, name: std::string::String, line: usize, 
 #[uses()]
 #[panics(never)]
 pub fn def_range(d: &Def, lines: &std::vec::Vec<std::string::String>) -> (usize, usize) {
-    let mut s = d.line.wrapping_sub(1usize);
+    let mut s = (core::num::Wrapping::new(d.line) - core::num::Wrapping::new(1usize)).get();
     let ls = lines.as_slice();
     while s > 0usize {
         let prev = match ls.get(s - 1usize) {
@@ -178,7 +178,7 @@ pub fn format_source(text: &str) -> Result<std::string::String, Failure> {
             let (s, e) = def_range(d, &lines);
             let chunk = def_text(s, e, &lines)?;
             out.push_str(chunk.as_str())?;
-            if ki.wrapping_add(1usize) < g0len {
+            if (core::num::Wrapping::new(ki) + core::num::Wrapping::new(1usize)).get() < g0len {
                 out.push('\n')?
             }
         }
@@ -373,39 +373,39 @@ pub fn has_impls_attr(header: &str) -> bool {
     let p5 = 115u8;
     let p6 = 32u8;
     let mut i = 0usize;
-    while i.wrapping_add(7usize) <= hb.len() {
+    while (core::num::Wrapping::new(i) + core::num::Wrapping::new(7usize)).get() <= hb.len() {
         let c0 = match hb.get(i) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c1 = match hb.get(i.wrapping_add(1usize)) {
+        let c1 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c2 = match hb.get(i.wrapping_add(2usize)) {
+        let c2 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(2usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c3 = match hb.get(i.wrapping_add(3usize)) {
+        let c3 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(3usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c4 = match hb.get(i.wrapping_add(4usize)) {
+        let c4 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(4usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c5 = match hb.get(i.wrapping_add(5usize)) {
+        let c5 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(5usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
-        let c6 = match hb.get(i.wrapping_add(6usize)) {
+        let c6 = match hb.get((core::num::Wrapping::new(i) + core::num::Wrapping::new(6usize)).get()) {
             Some(x) => *x,
             None => 0u8,
         };
         if c0 == p0 && c1 == p1 && c2 == p2 && c3 == p3 && c4 == p4 && c5 == p5 && c6 == p6 {
             return true
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     false
 }
@@ -454,12 +454,14 @@ pub fn is_end_line(l: &str, name: &str) -> bool {
                 break
             }
         }
-        if end_pos.wrapping_sub(4usize) != nameb.len() {
+        if (core::num::Wrapping::new(end_pos) - core::num::Wrapping::new(4usize)).get() != nameb.len() {
             false
         } else {
             let mut k = 0usize;
             while k < nameb.len() {
-                let lc = match lb.get(4usize.wrapping_add(k)) {
+                let v451 = core::num::Wrapping::new(4usize);
+                let w451 = (v451 + core::num::Wrapping::new(k)).get();
+                let lc = match lb.get(w451) {
                     Some(x) => *x,
                     None => 0u8,
                 };
@@ -576,7 +578,7 @@ pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failu
             if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 12u8 {
                 continue
             }
-            trimmed_len = trimmed_len.wrapping_add(1usize);
+            trimmed_len = (core::num::Wrapping::new(trimmed_len) + core::num::Wrapping::new(1usize)).get();
             break
         }
         let mut tabs = 0usize;
@@ -593,7 +595,7 @@ pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failu
         }
         let mut buf = std::vec::Vec::new();
         let mut t2 = 0usize;
-        while t2 < tabs.wrapping_mul(4usize) {
+        while t2 < (core::num::Wrapping::new(tabs) * core::num::Wrapping::new(4usize)).get() {
             buf.push(32u8)?;
             t2 = t2 + 1usize
         }
@@ -622,13 +624,13 @@ pub fn mechanical(src: &str) -> Result<std::vec::Vec<std::string::String>, Failu
         let len = out.len();
         let is_empty = {
             let os = out.as_slice();
-            match os.get(len.wrapping_sub(1usize)) {
+            match os.get((core::num::Wrapping::new(len) - core::num::Wrapping::new(1usize)).get()) {
                 Some(x) => x.as_str().is_empty(),
                 None => break,
             }
         };
         if is_empty {
-            out.truncate(len.wrapping_sub(1usize))
+            out.truncate((core::num::Wrapping::new(len) - core::num::Wrapping::new(1usize)).get())
         } else {
             break
         }
@@ -758,11 +760,13 @@ pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Fa
             i = i + 1usize;
             continue
         }
-        let ln = i.wrapping_add(1usize);
+        let ln = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
         let name = name_of(kw, s.as_str())?;
         let mut end_line = 0usize;
         if has_body(kw) {
-            for j in core::iter::range(i.wrapping_add(1usize), n) {
+            let v738 = core::num::Wrapping::new(i);
+            let w738 = (v738 + core::num::Wrapping::new(1usize)).get();
+            for j in core::iter::range(w738, n) {
                 let sj = match lines.get(j) {
                     Some(x) => match std::string::String::from_str(x.as_str()) {
                         Ok(owned) => owned,
@@ -771,7 +775,7 @@ pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Fa
                     None => break,
                 };
                 if is_end_line(sj.as_str(), name.as_str()) {
-                    end_line = j.wrapping_add(1usize);
+                    end_line = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
                     break
                 }
             }

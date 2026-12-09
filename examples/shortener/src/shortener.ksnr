@@ -48,6 +48,8 @@ fn expect(ok: bool) -> Result<(), shortener::error::Error> {
     Err(error::Error::Mismatch)
 }
 
+#[uses(alloc, env::args, io::console::out, io::fs::read, io::fs::write, io::net::connect, io::net::listen, state, thread)]
+#[panics(may)]
 fn main() -> Result<(), shortener::error::Error> {
     if std::env::arg_count() == 0usize {
         return demo()
@@ -62,6 +64,8 @@ fn report(n: usize) -> Result<(), shortener::error::Error> {
     announce(line.as_str())
 }
 
+#[uses(alloc, env::args, io::console::out, io::fs::read, io::fs::write, io::net::listen, state, thread)]
+#[panics(may)]
 fn serve_cli() -> Result<(), shortener::error::Error> {
     let address = match std::env::arg(0usize) {
         Some(a) => a,
@@ -103,6 +107,8 @@ fn serve_in_turn(address: &str, count: usize, path: &str) -> Result<usize, short
     }
 }
 
+#[uses(alloc, io::fs::read, io::fs::write, io::net::listen, state, thread)]
+#[panics(may)]
 fn serve_pooled(address: &str, count: usize, path: &str, workers: usize) -> Result<usize, shortener::error::Error> {
     {
         #[with(close = core::mem::drop(listener.close()))]

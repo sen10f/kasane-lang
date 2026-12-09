@@ -6,16 +6,16 @@ fn count_lines(path: &str) -> Result<u32, std::io::Error> {
         std::fs::read_to_end(&mut f, &mut buf)
     };
     let _ = got?;
-    let mut lines = 0u32;
+    let mut lines = core::num::Wrapping::new(0u32);
     let mut last = 10u8;
     for b in buf.iter() {
         if *b == 10u8 {
-            lines = lines.wrapping_add(1u32)
+            lines = lines + core::num::Wrapping::new(1u32)
         }
         last = *b
     }
     if last != 10u8 {
-        lines = lines.wrapping_add(1u32)
+        lines = lines + core::num::Wrapping::new(1u32)
     }
-    Ok(lines)
+    Ok(lines.get())
 }

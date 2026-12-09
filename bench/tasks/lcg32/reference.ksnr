@@ -1,0 +1,16 @@
+fn lcg_next(state: u32) -> u32 {
+    let v2 = core::num::Wrapping::new(state);
+    (v2 * core::num::Wrapping::new(1_664_525u32) + core::num::Wrapping::new(1_013_904_223u32)).get()
+}
+
+#[uses()]
+#[panics(never)]
+fn lcg_nth(seed: u32, n: u32) -> u32 {
+    let mut s = seed;
+    let mut i = 0u32;
+    while i < n {
+        s = lcg_next(s);
+        i = i + 1u32
+    }
+    s
+}

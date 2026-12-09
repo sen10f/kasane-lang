@@ -249,10 +249,12 @@ pub fn from_user_json_value(doc: &std::json::Doc, value: std::json::Value) -> Re
 fn push_digit_char(d: u8) -> char {
     let mut base = b'0';
     if d >= 10u8 {
-        base = b'a'.wrapping_sub(10u8)
+        base = (core::num::Wrapping::new(b'a') - core::num::Wrapping::new(10u8)).get()
     }
     let q = '?';
-    match char.try_from_u32(u32.from_u8(base.wrapping_add(d))) {
+    let v252 = core::num::Wrapping::new(base);
+    let w252 = (v252 + core::num::Wrapping::new(d)).get();
+    match char.try_from_u32(u32.from_u8(w252)) {
         Some(c) => c,
         None => q,
     }
@@ -272,7 +274,7 @@ pub fn push_quoted(out: &mut std::string::String, text: &str) -> Result<(), allo
         } else if c == '\t' {
             out.push_str("\\t")?
         } else if c.to_u32() < 32u32 {
-            let high = c.to_u32().wrapping_shr(4u32);
+            let high = (core::num::Wrapping::new(c.to_u32()) >> 4u32).get();
             let low = c.to_u32() & 15u32;
             out.push_str("\\u00")?;
             match u8.try_from_u32(high) {

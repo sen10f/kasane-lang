@@ -10,7 +10,9 @@ pub fn bytes_to_hex(bytes: &[u8]) -> Result<std::string::String, todo::error::Er
     while i < bytes.len() {
         match bytes.get(i) {
             Some(b) => {
-                let hi = nibble_to_char(u64.from_u8(*b).wrapping_shr(4u32) & 15u64)?;
+                let v10 = core::num::Wrapping::new(u64.from_u8(*b));
+                let w10 = (v10 >> 4u32).get();
+                let hi = nibble_to_char(w10 & 15u64)?;
                 let lo = nibble_to_char(u64.from_u8(*b) & 15u64)?;
                 out.push(hi)?;
                 out.push(lo)?;
@@ -34,18 +36,18 @@ pub fn concat_strings(a: &str, b: &str) -> Result<std::string::String, todo::err
 #[uses()]
 #[panics(never)]
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
-    let mut h = 0u64;
+    let mut h = core::num::Wrapping::new(0u64);
     let mut i = 0usize;
     while i < bytes.len() {
         match bytes.get(i) {
             Some(b) => {
-                h = h.wrapping_mul(31u64).wrapping_add(u64.from_u8(*b));
+                h = h * core::num::Wrapping::new(31u64) + core::num::Wrapping::new(u64.from_u8(*b));
                 i = i + 1usize
             },
             None => break,
         }
     }
-    h
+    h.get()
 }
 
 // パスワードを salt とともにハッシュし、16 文字の 16 進数文字列を返す。
@@ -78,7 +80,7 @@ pub fn make_token() -> Result<std::string::String, todo::error::Error> {
 #[panics(never)]
 pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
     if n < 10u64 {
-        let code = n.wrapping_add(48u64);
+        let code = (core::num::Wrapping::new(n) + core::num::Wrapping::new(48u64)).get();
         let code32 = match u32.try_from_u64(code) {
             Ok(c32) => c32,
             Err(_) => return Err(error::Error::BadRequest),
@@ -88,7 +90,7 @@ pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
             None => Err(error::Error::BadRequest),
         }
     } else {
-        let code = (n - 10u64).wrapping_add(97u64);
+        let code = (core::num::Wrapping::new(n - 10u64) + core::num::Wrapping::new(97u64)).get();
         let code32 = match u32.try_from_u64(code) {
             Ok(c32) => c32,
             Err(_) => return Err(error::Error::BadRequest),
@@ -106,8 +108,9 @@ pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
 pub fn u64_to_hex(n: u64) -> Result<std::string::String, todo::error::Error> {
     let mut out = std::string::String::new();
     for i in core::iter::range(0u32, 16u32) {
-        let shift = 15u32.wrapping_sub(i).wrapping_mul(4u32);
-        let nibble = n.wrapping_shr(shift) & 15u64;
+        let v90 = core::num::Wrapping::new(15u32);
+        let shift = ((v90 - core::num::Wrapping::new(i)) * core::num::Wrapping::new(4u32)).get();
+        let nibble = (core::num::Wrapping::new(n) >> shift).get() & 15u64;
         let c = nibble_to_char(nibble)?;
         out.push(c)?
     }

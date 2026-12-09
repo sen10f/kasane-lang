@@ -4,25 +4,25 @@ struct Pt {
 }
 
 fn bump(v: &mut u32) {
-    *v = v.wrapping_add(1u32)
+    *v = (core::num::Wrapping::new(*v) + core::num::Wrapping::new(1u32)).get()
 }
 
 fn main() -> Result<(), std::io::Error> {
     let mut o = Some(1u32);
     match &o {
-        Some(p) => core::mem::drop(rd(p).wrapping_add(*p)),
+        Some(p) => core::mem::drop((core::num::Wrapping::new(rd(p)) + core::num::Wrapping::new(*p)).get()),
         None => core::mem::drop(0u32),
     }
     match &mut o {
         Some(p) => {
             bump(p);
-            *p = p.wrapping_add(1u32)
+            *p = (core::num::Wrapping::new(*p) + core::num::Wrapping::new(1u32)).get()
         },
         None => core::mem::drop(()),
     }
     let pair = (1u32, 2u32);
     let (a, b) = &pair;
-    core::mem::drop(a.wrapping_add(*b));
+    core::mem::drop((core::num::Wrapping::new(*a) + core::num::Wrapping::new(*b)).get());
     let pt = Pt {
         x: 1u32,
         y: 2u32,
@@ -31,10 +31,10 @@ fn main() -> Result<(), std::io::Error> {
         x: px,
         y: py,
     } = &pt;
-    core::mem::drop(px.wrapping_add(*py));
+    core::mem::drop((core::num::Wrapping::new(*px) + core::num::Wrapping::new(*py)).get());
     let nested = Some((1u32, 2u32));
     if let Some((c, d)) = &nested {
-        core::mem::drop(c.wrapping_add(*d))
+        core::mem::drop((core::num::Wrapping::new(*c) + core::num::Wrapping::new(*d)).get())
     }
     core::check::eq(pt.x, 1u32);
     Ok(())

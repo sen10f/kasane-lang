@@ -14,7 +14,7 @@ fn main() {
 fn next(p: &mut Parser, src: &[u8]) -> Option<u8> {
     match src.get(p.pos) {
         Some(b) => {
-            p.pos = p.pos.wrapping_add(1usize);
+            p.pos = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
             Some(*b)
         },
         None => None,

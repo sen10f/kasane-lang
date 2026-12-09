@@ -1,0 +1,7 @@
+fn volume_down(volume: u8, step: u8) -> u8 {
+    (core::num::Saturating::new(volume) - core::num::Saturating::new(step)).get()
+}
+
+fn volume_up(volume: u8, step: u8) -> u8 {
+    (core::num::Saturating::new(volume) + core::num::Saturating::new(step)).get()
+}

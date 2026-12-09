@@ -26,7 +26,7 @@ fn main() -> Result<(), resolve::Failure> {
             },
             None => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     // 利用者が panics never の unwrap を定義しているか (あれば .unwrap() は判断できない)。
     for j in core::iter::range(0usize, fs.items.len()) {
@@ -48,7 +48,7 @@ fn main() -> Result<(), resolve::Failure> {
             },
             None => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     // (3b) 型の宣言 (E4013): 再帰する型には Drop の明示実装か derive [Drop] が要る (5.3)。
     effects::drop::check(&mut acc, &tout)?;

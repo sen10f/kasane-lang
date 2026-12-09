@@ -3,6 +3,8 @@ use crate::todo::http;
 use crate::todo::router;
 use crate::todo::wire;
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn respond(stream: &mut std::net::TcpStream, db: &mut todo::store::Store) -> Result<(), todo::error::Error> {
     let response = match wire::read_request(stream) {
         Ok(request) => router::route(db, &request)?,
@@ -14,6 +16,8 @@ pub fn respond(stream: &mut std::net::TcpStream, db: &mut todo::store::Store) ->
     wire::write_all(stream, text.as_str().as_bytes())
 }
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn serve(listener: &std::net::TcpListener, db: &mut todo::store::Store, count: usize) -> Result<usize, todo::error::Error> {
     for _i in core::iter::range(0usize, count) {
         serve_one(listener, db)?
@@ -21,6 +25,8 @@ pub fn serve(listener: &std::net::TcpListener, db: &mut todo::store::Store, coun
     Ok(count)
 }
 
+#[uses(alloc, io::fs::write, rand, time::wall)]
+#[panics(never)]
 pub fn serve_one(listener: &std::net::TcpListener, db: &mut todo::store::Store) -> Result<(), todo::error::Error> {
     let handled = {
     #[with(close = core::mem::drop(stream.close()))]

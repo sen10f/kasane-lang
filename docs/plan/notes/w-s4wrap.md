@@ -41,7 +41,7 @@
 2. E2070 (数え上げだけの `while` → `for`) の検出は、増分を `i = i.wrapping_add(1uN)` の形でしか認めない (tast_rules/oneway.rs 約 483 行、fixes.rs 約 1835 行)。今は増分が `i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1uN)).get()` か、変数ごと `Wrapping<T>` の `i = i + Wrapping.new(1uN)` になるので、この規則は事実上働かない。直すなら TAST の形 (Call の callee が `get`・引数が Binary) を見て増分と認める。
 3. `Wrapping<T>` の `!` は E2093 ではなく単項の型の誤り E2020 になる (explain E2092 の「`!` も持たない」と実装がずれている。文面を直すか E2092 に寄せる)。`Wrapping<bool>` のような型の書き方は署名の中では通る (`new` の境界で E2030)。
 4. cli.rs のコメント (上記)。
-5. spec/language.md・文法の注・docs・チートシート・英語版への記述 (下に文面案) は書いていない。docs/en/cheatsheet.md の 880 行付近などの E0044 の説明 (`<<` `>>` の `wrapping_shl`/`wrapping_shr` の案内) も、`<<=` `>>=` に改めること。
+5. spec/language.md・文法の注・docs・チートシート・英語版への記述 (下に文面案) は書いていない。`wrapping_*`・`saturating_*` が残る文書: ALPHA.md・ALPHA.en.md・チートシート.md・spec/language.md・docs/tutorial.md・docs/borrow_rules.md・docs/en/{tutorial,borrow_rules,cheatsheet}.md・selfhost/README.md・bench/結果.md (docs/tutorial.md・docs/borrow_rules.md の ksn の完全な例は `tests/doc_examples.py` が E2093 で落とす: ksn の ``` ブロックを Wrapping<T> の式に直すこと)。docs/en/cheatsheet.md の 880 行付近などの E0044 の説明 (`<<` `>>` の `wrapping_shl`/`wrapping_shr` の案内) も、`<<=` `>>=` に改めること。
 6. `ksn fix` の既知の弱点: 同じ行に絡む複数の局所変数 (例: `total += i` で `total` と `i` が両方変換対象) を同じ回で直すと、片方の宣言だけが書き換わることがある。直すなら局所変数ごとの書き換えを 1 回に 1 変数だけ当てる。match の腕・構造体の欄は直しを出さない (手でブロックに出す)。
 7. release の ksn は作っていない。
 

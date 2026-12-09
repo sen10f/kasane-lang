@@ -1,0 +1,14 @@
+fn main() -> Result<(), std::io::Error> {
+    let spawned = std::thread::spawn(std::alloc::SYSTEM, worker);
+    let handle = match spawned {
+        Ok(h) => h,
+        Err(_) => core::panic::panic("spawn failed"),
+    };
+    let answer = handle.join();
+    core::check::eq(answer, 42u32);
+    Ok(())
+}
+
+fn worker() -> u32 {
+    (core::num::Wrapping::new(40u32) + core::num::Wrapping::new(2u32)).get()
+}

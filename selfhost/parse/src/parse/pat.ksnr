@@ -1,3 +1,5 @@
+#[uses(alloc)]
+#[panics(never)]
 pub fn bool_node(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -28,6 +30,8 @@ pub fn lit_class(kind: parse::tok::Kind) -> usize {
 }
 
 // 現在位置のリテラルトークンを Lit ノードにする。
+#[uses(alloc)]
+#[panics(never)]
 pub fn lit_node(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let class = lit_class(parse::cur::kind(p));
@@ -36,6 +40,8 @@ pub fn lit_node(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 名前で始まるパターン: `_`、束縛、パス、`V(..)`、`S { f: p }`。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn named(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -45,12 +51,12 @@ fn named(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         return parse::ast::add0(&mut p.ast, parse::ast::Kind::PWild, at)
     }
     let start = t.start;
-    let mut segs = 1usize;
+    let mut segs = core::num::Wrapping::new(1usize);
     parse::cur::advance(p);
     while parse::cur::is_ch(p, b'.') && parse::tok::is_plain_name(parse::cur::peek(p, 1usize)) {
         parse::cur::advance(p);
         parse::cur::advance(p);
-        segs = segs.wrapping_add(1usize)
+        segs = segs + core::num::Wrapping::new(1usize)
     }
     let stop = parse::cur::prev_stop(p);
     if parse::cur::accept_ch(p, b'(') {
@@ -83,13 +89,15 @@ fn named(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         let l = parse::ast::list(&mut p.ast, &items, at)?;
         return parse::ast::add3(&mut p.ast, parse::ast::Kind::PStruct, at, start, stop, l)
     }
-    if segs == 1usize && t.kind == parse::tok::Kind::Ident {
+    if segs.get() == 1usize && t.kind == parse::tok::Kind::Ident {
         return parse::ast::add1(&mut p.ast, parse::ast::Kind::PBind, at, at)
     }
     parse::ast::add2(&mut p.ast, parse::ast::Kind::PPath, at, start, stop)
 }
 
 // パターン。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 pub fn pattern(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::cur::enter(p)?;
@@ -98,6 +106,8 @@ pub fn pattern(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     r
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn pattern_inner(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
@@ -125,6 +135,8 @@ fn pattern_inner(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // `(` p, ... `)`: ユニットまたはタプルのパターン。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn tuple(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;

@@ -89,12 +89,12 @@ fn send(stream: &mut std::tls::TlsStream, reply: &shortener_https::router::Reply
 
 // 要求を読んで答える。接続が閉じるか、接続を保たない要求まで続ける。返すのは処理した要求の数。
 fn serve_all(stream: &mut std::tls::TlsStream, db: &mut shortener_https::store::Store, decoder: &mut std::http::Decoder) -> Result<usize, shortener_https::error::Error> {
-    let mut served = 0usize;
+    let mut served = core::num::Saturating::new(0usize);
     let mut more = true;
     while more {
         match std::http::read_request(stream, decoder) {
             Ok(Some(request)) => {
-                served = served.saturating_add(1usize);
+                served = served + core::num::Saturating::new(1usize);
                 more = answer(stream, db, &request)?
             },
             Ok(None) => {
@@ -106,5 +106,5 @@ fn serve_all(stream: &mut std::tls::TlsStream, db: &mut shortener_https::store::
             },
         }
     }
-    Ok(served)
+    Ok(served.get())
 }

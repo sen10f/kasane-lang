@@ -109,13 +109,13 @@ impl Pricer {
 
     fn kinds(&self) -> Result<std::vec::Vec<RuleKind>, alloc::alloc::AllocError> {
         let mut out = std::vec::Vec::new();
-        let mut i = 0usize;
-        while i < self.rules.len() {
-            match self.rules.get(i) {
+        let mut i = core::num::Wrapping::new(0usize);
+        while i.get() < self.rules.len() {
+            match self.rules.get(i.get()) {
                 Some(slot) => out.push(slot.rule.kind())?,
                 None => break,
             }
-            i = i.wrapping_add(1usize)
+            i = i + core::num::Wrapping::new(1usize)
         }
         Ok(out)
     }
@@ -128,16 +128,16 @@ impl Pricer {
 
     fn price(&self, base: u32) -> u32 {
         let mut p = base;
-        let mut i = 0usize;
-        while i < self.rules.len() {
-            match self.rules.get(i) {
+        let mut i = core::num::Wrapping::new(0usize);
+        while i.get() < self.rules.len() {
+            match self.rules.get(i.get()) {
                 Some(slot) => {
                     p = slot.rule.apply(p);
                     ()
                 },
                 None => break,
             }
-            i = i.wrapping_add(1usize)
+            i = i + core::num::Wrapping::new(1usize)
         }
         p
     }

@@ -77,13 +77,13 @@ fn col_of(src: &[u8], pos: usize) -> usize {
     while ls > 0usize && parse::lex::at(src, ls - 1usize) != b'\n' {
         ls = ls - 1usize
     }
-    let mut col = 1usize;
+    let mut col = core::num::Wrapping::new(1usize);
     for i in core::iter::range(ls, pos) {
         if parse::lex::at(src, i) & 192u8 != 128u8 {
-            col = col.wrapping_add(1usize)
+            col = col + core::num::Wrapping::new(1usize)
         }
     }
-    col
+    col.get()
 }
 
 fn def_kind(kind: parse::ast::Kind) -> &'static str {
@@ -191,17 +191,19 @@ fn push_kinds(p: &parse::cur::P, out: &mut std::string::String) -> Result<(), al
     for d in p.ast.defs.as_slice().iter() {
         let kind = parse::ast::get(&p.ast, *d).kind;
         if kind != parse::ast::Kind::ConstDef && kind != parse::ast::Kind::StaticDef {
-            for at in core::iter::range(first, d.wrapping_add(1usize)) {
+            let v136 = core::num::Wrapping::new(*d);
+            let w136 = (v136 + core::num::Wrapping::new(1usize)).get();
+            for at in core::iter::range(first, w136) {
                 let k = parse::ast::get(&p.ast, at).kind;
                 match counts.as_mut_slice().get_mut(parse::ast::kind_index(k)) {
                     Some(c) => {
-                        *c = c.wrapping_add(1usize)
+                        *c = (core::num::Wrapping::new(*c) + core::num::Wrapping::new(1usize)).get()
                     },
                     None => core::mem::drop(0u8),
                 }
             }
         }
-        first = d.wrapping_add(1usize)
+        first = (core::num::Wrapping::new(*d) + core::num::Wrapping::new(1usize)).get()
     }
     out.push_str("\nkinds")?;
     let mut k = 0usize;
@@ -215,7 +217,7 @@ fn push_kinds(p: &parse::cur::P, out: &mut std::string::String) -> Result<(), al
             },
             None => core::mem::drop(0u8),
         }
-        k = k.wrapping_add(1usize)
+        k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
     }
     Ok(())
 }
@@ -241,6 +243,8 @@ fn read_file(path: &str) -> Result<std::vec::Vec<u8>, std::io::Error> {
 }
 
 // 定義ごとに「種別 名前 行番号」を 1 行、最後にノード数。
+#[uses(alloc)]
+#[panics(never)]
 fn summary(p: &parse::cur::P, src: &[u8], path: &str, kinds: bool) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut out = std::string::String::new();
     out.push_str("== ")?;

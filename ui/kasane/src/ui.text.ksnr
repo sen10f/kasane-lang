@@ -67,7 +67,7 @@ pub fn break_lines(advances: &[f32], classes: &[BreakClass], width: f32, out: &m
                 },
                 None => return count,
             }
-            count = count.wrapping_add(1usize);
+            count = (core::num::Wrapping::new(count) + core::num::Wrapping::new(1usize)).get();
             line_start = i;
             cur_w = ai
         } else {
@@ -84,7 +84,7 @@ pub fn break_lines(advances: &[f32], classes: &[BreakClass], width: f32, out: &m
         },
         None => return count,
     }
-    count.wrapping_add(1usize)
+    (core::num::Wrapping::new(count) + core::num::Wrapping::new(1usize)).get()
 }
 
 pub fn line_height(font_path: &str, face: u32, size_px: f32) -> f32 {
@@ -142,12 +142,17 @@ pub fn pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, 
             Some(v) => *v,
             None => 0i32,
         };
-        if x != pad && x.wrapping_add(w).wrapping_add(pad) > atlas_w {
+        let v135 = core::num::Wrapping::new(x);
+        let w135 = (v135 + core::num::Wrapping::new(w) + core::num::Wrapping::new(pad)).get();
+        if x != pad && w135 > atlas_w {
             x = pad;
-            y = y.wrapping_add(row_h).wrapping_add(pad);
+            let v137 = core::num::Wrapping::new(y);
+            y = (v137 + core::num::Wrapping::new(row_h) + core::num::Wrapping::new(pad)).get();
             row_h = 0i32
         }
-        if y.wrapping_add(h).wrapping_add(pad) > atlas_h {
+        let v140 = core::num::Wrapping::new(y);
+        let w140 = (v140 + core::num::Wrapping::new(h) + core::num::Wrapping::new(pad)).get();
+        if w140 > atlas_h {
             ok = false;
             while i < n {
                 if let Some(slot) = out.get_mut(i) {
@@ -184,11 +189,11 @@ pub fn pack_atlas(ws: &[i32], hs: &[i32], atlas_w: i32, atlas_h: i32, pad: i32, 
                 break
             },
         }
-        x = x.wrapping_add(w).wrapping_add(pad);
+        x = (core::num::Wrapping::new(x) + core::num::Wrapping::new(w) + core::num::Wrapping::new(pad)).get();
         if h > row_h {
             row_h = h
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     ok
 }

@@ -93,7 +93,7 @@ impl App {
             rm_i = rm_i + 1usize
         }
         self.dirty = dirty;
-        self.frame = self.frame.wrapping_add(1u64);
+        self.frame = (core::num::Wrapping::new(self.frame) + core::num::Wrapping::new(1u64)).get();
         let d = dirty;
         Ok(Frame {
             patch: patch,
@@ -339,13 +339,13 @@ impl App {
                 *slot = rect
             },
             None => {
-                let mut i = self.rect.len();
-                while i <= node {
+                let mut i = core::num::Wrapping::new(self.rect.len());
+                while i.get() <= node {
                     match self.rect.push(Rect::empty()) {
                         Ok(_) => (),
                         Err(_) => return,
                     }
-                    i = i.wrapping_add(1usize)
+                    i = i + core::num::Wrapping::new(1usize)
                 }
                 if let Some(slot) = self.rect.as_mut_slice().get_mut(node) {
                     *slot = rect
