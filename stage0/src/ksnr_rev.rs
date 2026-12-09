@@ -694,6 +694,9 @@ fn parse_items(src: &str) -> Result<Vec<Item>, String> {
                     generics = split_top(&head[k + 1..c], ",");
                     k = c + 1;
                 }
+                if word == "type" && head.get(k).is_some_and(|t| t.is("=")) {
+                    return Err(format!("{}: 区別型 `type X = T` は .ksnr に写せない (Rust のタプル構造体の `.0` に写す形は未対応)", i + 1));
+                }
                 let (mut repr_c, mut derive, mut linear, mut public) = (false, None, false, false);
                 while k < head.len() {
                     match head[k].s.as_str() {

@@ -44,6 +44,11 @@ fn name_of(kw: &str, line: &str) -> String {
     first_name(rest)
 }
 
+/// 区別型 `type X = T [pub]` (1 行。`end` を持たない)。
+pub fn is_distinct_header(kw: &str, line: &str) -> bool {
+    kw == "type" && line[4..].trim_start().trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '.').trim_start().starts_with('=')
+}
+
 pub fn scan(src: &str) -> Result<Vec<DefSpan>, String> {
     scan_with(src, false)
 }
@@ -69,7 +74,7 @@ pub fn scan_with(src: &str, sig: bool) -> Result<Vec<DefSpan>, String> {
         let name = name_of(kw, l);
         let mut d = DefSpan { kw: kw.to_string(), name: name.clone(), line: ln, end_line: 0 };
         i += 1;
-        let has_body = matches!(kw, "fn" | "type" | "enum" | "trait" | "test") && !(sig && kw == "fn");
+        let has_body = matches!(kw, "fn" | "type" | "enum" | "trait" | "test") && !(sig && kw == "fn") && !is_distinct_header(kw, l);
         if has_body {
             let mut j = i;
             while j < n && !(lines[j].starts_with("end ") && lines[j][4..].find(' ').is_none()) {

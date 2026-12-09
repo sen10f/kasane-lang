@@ -394,6 +394,7 @@ fn build_program_with(l: &Loaded, taken: Option<&mut Vec<Vec<Def>>>) -> (Program
     }
     let n_std = prog.defs.len();
     let mut dep_idx = vec![];
+    let d0 = prog.defs.len();
     for dp in &l.deps {
         for s in &dp.sources {
             for d in &s.defs {
@@ -402,13 +403,17 @@ fn build_program_with(l: &Loaded, taken: Option<&mut Vec<Vec<Def>>>) -> (Program
             }
         }
     }
+    dep_idx.extend(prog.synthetic_since(d0));
     let mut user = vec![];
+    let u0 = prog.defs.len();
     for s in &l.pkg.sources {
         for d in &s.defs {
             user.push(prog.defs.len());
             prog.add_def(d.clone());
         }
     }
+    // 区別型の `new`・`get` (字面に無い定義) も利用者の定義に数える。
+    user.extend(prog.synthetic_since(u0));
     crate::derive_json::expand(&mut prog, n_std, &mut user);
     crate::infer::run(&mut prog);
     crate::infer::annotate_int_lits(&mut prog, &user);
@@ -3245,12 +3250,14 @@ fn spawn_watcher_with(l: &Loaded, allow_add: bool, send: impl Fn(Program, Vec<us
                 prog.add_def(d.clone());
             }
             let mut user = vec![];
+            let u0 = prog.defs.len();
             for w in &ws {
                 for d in &w.defs {
                     user.push(prog.defs.len());
                     prog.add_def(d.clone());
                 }
             }
+            user.extend(prog.synthetic_since(u0));
             crate::derive_json::expand(&mut prog, n_std, &mut user);
             crate::infer::run(&mut prog);
             crate::infer::annotate_int_lits(&mut prog, &user);
@@ -3699,7 +3706,8 @@ pub(crate) enum Found<'a> {
 pub(crate) fn find_def<'a>(srcs: &[&'a Source], fqn: &str) -> Option<Found<'a>> {
     for s in srcs {
         for d in &s.defs {
-            if d.name == fqn && matches!(d.kw.as_str(), "fn" | "type" | "enum" | "trait" | "test" | "const" | "static" | "extern") {
+            // 行 0 の定義は字面に無い (区別型の `new`・`get`)。下の分岐で型の定義に案内する。
+            if d.line > 0 && d.name == fqn && matches!(d.kw.as_str(), "fn" | "type" | "enum" | "trait" | "test" | "const" | "static" | "extern") {
                 return Some(Found::Def(d, s));
             }
         }
@@ -3709,6 +3717,11 @@ pub(crate) fn find_def<'a>(srcs: &[&'a Source], fqn: &str) -> Option<Found<'a>> 
         for d in &s.defs {
             if d.name == head {
                 match d.kw.as_str() {
+                    "type" if d.distinct => {
+                        if matches!(last, "new" | "get") {
+                            return Some(Found::Def(d, s));
+                        }
+                    }
                     "type" => {
                         if let Some(k) = d.fields.iter().position(|f| f.0 == last) {
                             return Some(Found::Line(s, d.line + 1 + k));
@@ -3733,7 +3746,7 @@ pub(crate) fn find_def<'a>(srcs: &[&'a Source], fqn: &str) -> Option<Found<'a>> 
 }
 
 pub(crate) fn def_start(s: &Source, d: &Def) -> usize {
-    let mut i = d.line - 1;
+    let mut i = d.line.saturating_sub(1);
     while i > 0 && s.lines[i - 1].starts_with("//") {
         i -= 1;
     }

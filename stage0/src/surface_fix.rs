@@ -651,7 +651,7 @@ fn ensure_end(lines: Vec<String>) -> Vec<String> {
                 open = None;
             } else {
                 close(&mut open, &mut out);
-                if matches!(kw, "type" | "enum" | "trait") {
+                if matches!(kw, "type" | "enum" | "trait") && !crate::defs::is_distinct_header(kw, l.trim_end()) {
                     let n = def_name(kw, l.trim_end());
                     if !n.is_empty() {
                         open = Some(n);

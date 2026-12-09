@@ -1781,7 +1781,8 @@ impl<'a> Checker<'a> {
             if r.field {
                 let Some(&ti) = p.types.get(n.as_str()) else { continue };
                 let td = &p.defs[ti];
-                if td.kw != "type" || td.module == wmod {
+                // 区別型の欄は、同じモジュールからも直接は触れない (作るのは `new`、読むのは `get` の 1 通り)。字面に無い `new`・`get` (行 0) だけが触れる。
+                if td.kw != "type" || (td.module == wmod && !(td.distinct && w.line != 0)) {
                     continue;
                 }
                 match td.fields.iter().find(|f| f.0 == r.name) {
@@ -1789,7 +1790,7 @@ impl<'a> Checker<'a> {
                     _ => continue,
                 }
                 code = "E1122";
-                msg = format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", r.name, n, td.module, td.module);
+                msg = if td.distinct { distinct_field_msg(n) } else { format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", r.name, n, td.module, td.module) };
             } else {
                 // 標準の型のメソッドは `.sig` にある (V1: `pub` の無い `TcpStream.fd` などを std の外から呼ばせない)。
                 let key = format!("{}.{}", n, r.name);
@@ -1838,12 +1839,12 @@ impl<'a> Checker<'a> {
                 let fq = p.expand(&segs, &d.file).join(".");
                 let Some(&ti) = p.types.get(&fq) else { continue };
                 let td = &p.defs[ti];
-                if td.kw != "type" || td.module == d.module {
+                if td.kw != "type" || (td.module == d.module && !(td.distinct && d.line != 0)) {
                     continue;
                 }
                 if let Some((_, _, false)) = td.fields.iter().find(|f| f.0 == field) {
                     if seen.insert((i, pos, field.clone())) {
-                        let msg = format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", field, fq, td.module, td.module);
+                        let msg = if td.distinct { distinct_field_msg(&fq) } else { format!("field {} of {} is private to module {} (use a function that {} provides to build or read it; adding `pub` to the field would let any module break the invariant it keeps)", field, fq, td.module, td.module) };
                         self.diag("E1122", msg, i, pos);
                     }
                 }
@@ -6197,4 +6198,9 @@ fn collect_ty_params(t: &crate::types::Ty, out: &mut Vec<String>) {
         }
         _ => {}
     }
+}
+
+/// 区別型の欄 `value` を直接書いた誤りの文面 (設計_改修計画 C1)。
+fn distinct_field_msg(ty: &str) -> String {
+    format!("the field of the distinct type {0} is not written directly: make a value with `{0}.new(v)`, read it with `.get()`", ty)
 }

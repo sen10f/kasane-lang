@@ -255,11 +255,15 @@ fn run_check(args: &[String]) -> Result<Vec<String>, String> {
             None => (spec.clone(), String::new()),
         };
         let src = std::fs::read_to_string(&path).map_err(|e| format!("{}: {}", path, e))?;
+        let from = prog.defs.len();
         for d in program::load_file(&path, &module, &src)? {
             if i >= nlib {
                 user.push(prog.defs.len());
             }
             prog.add_def(d);
+        }
+        if i >= nlib {
+            user.extend(prog.synthetic_since(from));
         }
     }
     let mut ck = check::Checker::new(&prog, user);

@@ -417,7 +417,7 @@ fn lex_lines(lx: &Lexer, lines: &[&str], sig: bool, after_dot: bool) -> Result<V
             head_doc = false;
         }
         let head = if !l.starts_with(' ') { l.split(' ').next().unwrap_or("") } else { "" };
-        if DEF_START.contains(&head) && !(sig && head == "fn") {
+        if DEF_START.contains(&head) && !(sig && head == "fn") && !crate::defs::is_distinct_header(head, l) {
             inside = true;
         }
         if s.starts_with("///") {
@@ -662,7 +662,7 @@ impl Core {
         for (n, i) in &ids {
             names[*i] = n.clone();
         }
-        let def_ids = ["import_line", "const_def", "static_def", "type_def", "enum_def", "trait_def", "extern_def", "impl_line", "fn_def", "test_def"]
+        let def_ids = ["import_line", "const_def", "static_def", "type_def", "distinct_def", "enum_def", "trait_def", "extern_def", "impl_line", "fn_def", "test_def"]
             .iter()
             .map(|n| (*n, ids[*n]))
             .collect();
@@ -718,6 +718,7 @@ impl Grammar {
                         "static" => ("static_def", true),
                         "extern" => ("extern_def", true),
                         "impl" => ("impl_line", true),
+                        "type" if crate::defs::is_distinct_header("type", l) => ("distinct_def", true),
                         "type" => ("type_def", false),
                         "enum" => ("enum_def", false),
                         "trait" => ("trait_def", false),
@@ -746,7 +747,7 @@ impl Grammar {
         let rank = |k: &str| match k {
             "import_line" => 0,
             "const_def" | "static_def" => 1,
-            "type_def" | "enum_def" | "trait_def" => 2,
+            "type_def" | "distinct_def" | "enum_def" | "trait_def" => 2,
             "extern_def" => 3,
             "fn_def" => 5,
             _ => 6,

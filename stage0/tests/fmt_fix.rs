@@ -1991,7 +1991,7 @@ fn canon_codes_without_a_round_trip_are_reported() {
     let cases: [(&str, String); 6] = [
         ("E0046", "fn t.main() -> () uses [] panics never\n    if true\n        ()\n    end\nend t.main\n".into()),
         ("E0051", "fn t.main() -> () uses [alloc] panics never\n    let v = std.vec.Vec<u8>.new()\n    ()\nend t.main\n".into()),
-        ("E0063", format!("type t.X = u8\n\n{main}")),
+        ("E0063", format!("type t.X = f64\n\n{main}")),
         ("E0064", "fn t.main() -> () uses [] panics never\n    ()\nend fn t.main\n".into()),
         ("E0065", "fn t.main() -> u8 uses [] panics never\n    let p = (1u8, 2u8)\n    p.0\nend t.main\n".into()),
         ("E0066", "fn t.end() -> () uses [] panics never\n    ()\nend t.end\n".into()),

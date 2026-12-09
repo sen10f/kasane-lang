@@ -17,7 +17,7 @@
 (* ---------- ファイル ---------- *)
 (* MDOC: ファイル先頭の /// の塊 + 空行ちょうど1行 (モジュールの説明。3.2)。字句層がその塊を MDOC 1 トークンに置き換える (/// は文法の入力に出ない) *)
 file          = [ MDOC ] , { import_line } , { const_def | static_def } ,
-                { type_def | enum_def | trait_def } , { extern_def } ,
+                { type_def | distinct_def | enum_def | trait_def } , { extern_def } ,
                 { impl_only } , { fn_group } , { test_def } ;
 (* 定義と定義の間は空行ちょうど1行、import は連続、群内はUTF-8バイト列順 (構文では強制せず ksn fmt/check が検査) *)
 import_line   = "import" , module_path , NL ;
@@ -27,7 +27,7 @@ impl_line     = "impl" , [ generics ] , trait_ref , "for" , type , NL ;
 
 (* シグネチャ専用ファイル (標準ライブラリの API 一覧。拡張子 .sig)。fn は本体と end を持たず1行のヘッダのみ *)
 sig_file      = { sig_item } ;
-sig_item      = type_def | enum_def | trait_def | const_def | static_def | extern_def | impl_line | sig_fn ;
+sig_item      = type_def | distinct_def | enum_def | trait_def | const_def | static_def | extern_def | impl_line | sig_fn ;
 sig_fn        = lead , fn_head , NL ;
 
 (* ---------- 定義 ---------- *)
@@ -37,6 +37,11 @@ fn_def        = lead , fn_head , NL , body , "end" , fqn , NL ;
 type_def      = lead , "type" , fqn , [ generics ] ,
                 [ "layout" , "c" ] , [ derive_attr ] , [ "linear" ] , [ "pub" ] , NL ,
                 INDENT , field , NL , { INDENT , field , NL } , "end" , fqn , NL ;
+(* 区別型 (設計_改修計画 C1・決定 28): 1 行の新しい型。元の型との暗黙の変換は無く、作るのは `T.new(v)`、取り出しは `.get()`。
+   比較 (== != < <= > >=) だけを同じ区別型どうしに許す。基の型は整数 12 型だけ。
+   範囲型 (設計_証明の導入 2.3 の段 C) は distinct_base の直後に ["range" , int_lit , ".." , "=" , int_lit] を足す字面で、ここには入れない *)
+distinct_def  = lead , "type" , fqn , "=" , distinct_base , [ "pub" ] , NL ;
+distinct_base = "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" ;
 enum_def      = lead , "enum" , fqn , [ generics ] ,
                 [ "layout" , "c" ] , [ derive_attr ] , [ "linear" ] , [ "pub" ] , NL ,
                 INDENT , variant , NL , { INDENT , variant , NL } , "end" , fqn , NL ;

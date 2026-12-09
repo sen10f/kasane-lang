@@ -34,6 +34,8 @@ pub struct Def {
     pub linear: bool,
     /// `type` の `layout c` (C 互換の配置。3.8)
     pub layout_c: bool,
+    /// 区別型 `type X = T [pub]` (設計_改修計画 C1)。欄 `value: T` 1 つの構造体として扱い、`new`・`get` は `Program::add_def` が足す。
+    pub distinct: bool,
     pub fields: Vec<(String, V, bool)>,
     /// `type` の欄ごとに、欄の型文面に現れるライフタイム名 (`'` を除く。`'static` も含む)。
     /// 型の `V` はライフタイムを持たないので、欄がどの領域を運ぶかはここから読む。
@@ -304,6 +306,27 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
                     d.field_lifetimes.push(("let".to_string(), lts));
                 }
             }
+            "type" if defs::is_distinct_header("type", l) => {
+                p.i = 1;
+                d.name = p.fqn()?;
+                p.expect_op("=")?;
+                let base = p.ty()?;
+                let b = match &base {
+                    V::L(f) if f.len() == 2 && text(&f[0]) == "prim" => text(&f[1]),
+                    _ => text(&base),
+                };
+                if !DISTINCT_BASES.contains(&b.as_str()) {
+                    return Err(format!("E0063|{}|1|a distinct type needs an integer base type (`type app.NodeId = usize pub`): `{}` is not one", sp.line, b));
+                }
+                p.accept_kw("pub");
+                if !matches!(p.cur().kind, "nl" | "eof") {
+                    return Err(format!("E0063|{}|1|a distinct type has no other attributes: `type {} = {} [pub]`", sp.line, d.name, b));
+                }
+                d.distinct = true;
+                d.derive = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"].map(String::from).to_vec();
+                d.field_lifetimes.push(("value".to_string(), vec![]));
+                d.fields.push(("value".to_string(), base, false));
+            }
             "type" | "enum" => {
                 p.i = 1;
                 d.name = p.fqn()?;
@@ -548,6 +571,28 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
     }
     normalize_short_names(&mut out);
     Ok(out)
+}
+
+const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
+
+/// 区別型の `new` と `get` (本体は構造体の欄 `value` の出し入れだけ)。字面に無い定義なので行は 0 (fmt・診断・refs は読み飛ばす)。
+/// ソースの `defs` には入れず、`Program::add_def` が足す。
+fn distinct_fns(d: &Def) -> Vec<Def> {
+    let t = match &d.fields[0].1 {
+        V::L(f) => text(&f[1]),
+        v => text(v),
+    };
+    let publ = if d.header.split_whitespace().last() == Some("pub") { " pub" } else { "" };
+    let n = &d.name;
+    let src = format!(
+        "fn {n}.new(v: {t}) -> {n} uses [] panics never{publ}\n    {n} {{\n        value: v\n    }}\nend {n}.new\n\nfn {n}.get(self: &{n}) -> {t} uses [] panics never{publ}\n    self.value\nend {n}.get\n"
+    );
+    let mut fs = load_file_all(&d.file, &d.module, &src).expect("区別型の new・get は必ず読める");
+    for f in fs.iter_mut() {
+        f.line = 0;
+        f.end_line = 0;
+    }
+    fs
 }
 
 /// 3.3: import 済みモジュールの短縮形 (`net.Error`) を FQN (`app.net.Error`) に展開する。
@@ -829,6 +874,19 @@ impl Program {
     }
 
     pub fn add_def(&mut self, d: Def) {
+        let extra = if d.distinct { distinct_fns(&d) } else { vec![] };
+        self.add_def_one(d);
+        for f in extra {
+            self.add_def_one(f);
+        }
+    }
+
+    /// `from` 以降に足した、字面に無い定義 (区別型の `new`・`get`) の番号。
+    pub fn synthetic_since(&self, from: usize) -> Vec<usize> {
+        (from..self.defs.len()).filter(|&i| self.defs[i].line == 0).collect()
+    }
+
+    fn add_def_one(&mut self, d: Def) {
         let idx = self.defs.len();
         match d.kw.as_str() {
             "fn" => {

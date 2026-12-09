@@ -738,6 +738,11 @@ impl Cx {
                     out.push_str(&format!("    {}: {}{}\n", f.ident.as_ref().unwrap(), t, if self.vis(&f.vis) { " pub" } else { "" }));
                 }
             }
+            // 整数 1 つの包み `struct X(u32);` は区別型 (`type app.X = u32 pub`。作るのは `X.new(v)`、取り出しは `.get()`)。
+            // 中身の `.0` の使い方まで機械で直すのは未対応なので、案内だけを出す (設計: docs/plan/notes/w-s4c1.md)。
+            syn::Fields::Unnamed(u) if u.unnamed.len() == 1 => {
+                self.diag("E0070", s, "タプル構造体は書けない", Some("整数 1 つの包みなら区別型 `type app.X = u32 pub` (作るのは `X.new(v)`、取り出しは `.get()`)。そうでなければ名前つきの欄にする"));
+            }
             _ => {
                 self.diag("E0070", s, "タプル構造体・単位構造体・欄の無い構造体は書けない", Some("名前つきの欄にする"));
             }
