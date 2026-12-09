@@ -1,0 +1,34 @@
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
+    core.check.eq(t.mix(250u8, 10u8), 12u8)
+    core.check.eq(t.sat_add(250u8, 10u8), 255u8)
+    core.check.eq(t.sat_sub(3u8, 10u8), 0u8)
+    core.check.eq(t.shift(1u32, 33u32), 2u32)
+    core.check.eq(t.rot(129u8), 3u8)
+    core.check.eq(t.neg(1u8), 255u8)
+    std.io.print_line("ok")
+end t.main
+
+fn t.mix(a: u8, b: u8) -> u8 uses [] panics never pub
+    let w = core.num.Wrapping.new(a) + core.num.Wrapping.new(b)
+    (w * core.num.Wrapping.new(3u8)).get()
+end t.mix
+
+fn t.neg(a: u8) -> u8 uses [] panics never pub
+    (-core.num.Wrapping.new(a)).get()
+end t.neg
+
+fn t.rot(a: u8) -> u8 uses [] panics never pub
+    core.num.Wrapping.new(a).rotate_left(1u32).get()
+end t.rot
+
+fn t.sat_add(a: u8, b: u8) -> u8 uses [] panics never pub
+    (core.num.Saturating.new(a) + core.num.Saturating.new(b)).get()
+end t.sat_add
+
+fn t.sat_sub(a: u8, b: u8) -> u8 uses [] panics never pub
+    (core.num.Saturating.new(a) - core.num.Saturating.new(b)).get()
+end t.sat_sub
+
+fn t.shift(a: u32, n: u32) -> u32 uses [] panics never pub
+    (core.num.Wrapping.new(a) << n | core.num.Wrapping.new(a) >> n).get()
+end t.shift

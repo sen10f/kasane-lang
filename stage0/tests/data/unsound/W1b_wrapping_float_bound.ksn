@@ -1,0 +1,4 @@
+fn t.main() -> () uses [] panics never
+    let w = core.num.Wrapping.new(1.5f64)
+    core.mem.drop(w)
+end t.main
