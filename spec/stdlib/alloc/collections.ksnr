@@ -428,15 +428,27 @@ impl BtreeMap {
     }
 }
 
-impl HashMap {
+impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
     #[uses()]
     #[panics(never)]
-    pub fn with_seed<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(allocator: A, seed: u64) -> HashMap<K, V, A> {
-        let mut map = HashMap::new_empty(allocator);
-        map.seed = seed;
-        map
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        if self.position == self.stop {
+            return None
+        }
+        let nodes = self.nodes;
+        match nodes.get(self.position) {
+            Some(node) => {
+                self.position = node.next;
+                let kr = &node.entry.key;
+                let vr = &node.entry.value;
+                Some((kr, vr))
+            },
+            None => None,
+        }
     }
+}
 
+impl HashMap {
     #[uses()]
     #[panics(never)]
     fn base<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(self: &HashMap<K, V, A>) -> usize {
@@ -974,25 +986,13 @@ impl HashMap {
             a = a + 1usize
         }
     }
-}
 
-impl<'a, K, V> core::iter::Iterator<(&'a K, &'a V), uses![], never> for BtreeMapIter<'a, K, V> {
     #[uses()]
     #[panics(never)]
-    fn next(&mut self) -> Option<(&'a K, &'a V)> {
-        if self.position == self.stop {
-            return None
-        }
-        let nodes = self.nodes;
-        match nodes.get(self.position) {
-            Some(node) => {
-                self.position = node.next;
-                let kr = &node.entry.key;
-                let vr = &node.entry.value;
-                Some((kr, vr))
-            },
-            None => None,
-        }
+    pub fn with_seed<K: core::cmp::Eq + core::hash::Hash, V, A: alloc::alloc::Allocator>(allocator: A, seed: u64) -> HashMap<K, V, A> {
+        let mut map = HashMap::new_empty(allocator);
+        map.seed = seed;
+        map
     }
 }
 
