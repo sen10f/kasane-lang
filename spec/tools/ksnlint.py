@@ -20,7 +20,7 @@
 import re
 import sys
 
-GROUP = {'import': 0, 'const': 1, 'static': 1, 'type': 2, 'enum': 2, 'trait': 2,
+GROUP = {'import': 0, 'const': 1, 'static': 1, 'type': 2, 'distinct': 2, 'enum': 2, 'trait': 2,
          'extern': 3, 'impl_only': 4, 'fn': 5, 'test': 6}
 BODY_KINDS = ('fn', 'test')
 FIELD_KINDS = ('type', 'enum', 'trait')
@@ -69,6 +69,9 @@ class Lint:
                 self.err('indent', i + 1, f'top-level line not at column 0 or unknown: {l[:30]!r}')
                 i += 1; lead_start = None; continue
             kw = m.group(1)
+            # 区別型 `type X = T [pub]` は end を持たない 1 行の定義 (stage0/src/defs.rs)。
+            if kw == 'type' and re.match(r'type\s+[\w.]+\s*=', l):
+                kw = 'distinct'
             start = lead_start if lead_start is not None else i
             it = {'kw': kw, 'line': i, 'start': start, 'text': l, 'lead_end': i}
             if kw == 'import':
@@ -127,7 +130,7 @@ class Lint:
             if kw in ('const', 'static'):
                 if not SCREAMING.match(rest[-1]) or len(rest) != 1 and False:
                     self.err('name', n, f'{rest[-1]} not SCREAMING_SNAKE_CASE')
-            elif kw in ('type', 'enum', 'trait'):
+            elif kw in ('type', 'distinct', 'enum', 'trait'):
                 if len(rest) != 1 or not UPPER_CAMEL.match(rest[0]) or re.search(r'[A-Z]{2}', rest[0]):
                     self.err('name', n, f'{rest} not UpperCamelCase (no consecutive capitals)')
             elif kw == 'test':
@@ -638,9 +641,9 @@ class Lint:
 
     def check_pub(self, items):
         private = [it['name'] for it in items
-                   if it['kw'] in FIELD_KINDS and not it['text'].rstrip().endswith(' pub')]
+                   if (it['kw'] in FIELD_KINDS or it['kw'] == 'distinct') and not it['text'].rstrip().endswith(' pub')]
         for it in items:
-            if it['kw'] in ('fn', 'type', 'enum', 'trait') and it['text'].rstrip().endswith(' pub'):
+            if it['kw'] in ('fn', 'type', 'distinct', 'enum', 'trait') and it['text'].rstrip().endswith(' pub'):
                 for p in private:
                     if re.search(r'(?<![A-Za-z0-9_.])' + re.escape(p) + r'(?![A-Za-z0-9_])', it['text']):
                         self.err('pub', it['line'] + 1, f'pub definition mentions private {p}')

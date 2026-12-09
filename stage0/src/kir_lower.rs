@@ -1409,6 +1409,20 @@ impl<'a> Lw<'a> {
                 if self.vty(b) != t {
                     return self.err(line, "比較の両辺の型が違う");
                 }
+                // 区別型 (C1) は中の整数どうしで比べる (欄は 1 つだけ。順序の比較は集成体には無い)。
+                let (a, b, t) = match t {
+                    Ty::Agg(ai) => {
+                        let d = self.aggs.borrow().defs[ai as usize].clone();
+                        match &d.kind {
+                            crate::kir::AggKind::Struct(fs) if fs.len() == 1 && self.p.defs.iter().any(|x| x.distinct && x.name == d.name) => {
+                                let it = fs[0].ty;
+                                (self.emit(it, Op::Field { a, off: 0 }), self.emit(it, Op::Field { a: b, off: 0 }), it)
+                            }
+                            _ => (a, b, t),
+                        }
+                    }
+                    _ => (a, b, t),
+                };
                 if matches!(op.as_str(), "==" | "!=") && (matches!(t, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_))) {
                     let res = self.eq_by_call(l, r, a, b, op == "!=", line)?;
                     // 手書きの `Drop` を持つ一時値 (`f() == g()`) は、比べ終えたら破棄する。

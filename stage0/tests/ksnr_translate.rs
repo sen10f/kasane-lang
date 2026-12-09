@@ -71,3 +71,21 @@ fn check_diagnostic_lines_map_back_to_ksnr() {
     assert!(seen, "E1020 が出ない:\n{}", out);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 整数 1 つのタプル構造体は区別型に写る (改修計画 C1)。`new`・`get` は処理系が足すので書かない。
+#[test]
+fn integer_tuple_struct_translates_to_a_distinct_type() {
+    let dir = std::env::temp_dir().join(format!("ksnr_distinct_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("d.ksnr");
+    fs::write(&f, "pub struct NodeId(usize);\n\npub fn later(a: NodeId, b: NodeId) -> bool {\n    a < b\n}\n").unwrap();
+    let o = run(&["ksnr-translate", f.to_str().unwrap(), "t"], &dir);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let raw = text(&o.stdout);
+    assert!(raw.starts_with("type t.NodeId = usize pub\n"), "{}", raw);
+    let t = Tmp::new_raw("ksnr_distinct", &raw);
+    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    let chk = run(&["check"], &t.0);
+    assert_eq!(chk.status.code(), Some(0), "{}{}", text(&chk.stdout), text(&chk.stderr));
+    let _ = fs::remove_dir_all(&dir);
+}

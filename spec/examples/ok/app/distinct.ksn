@@ -1,0 +1,7 @@
+type app.distinct.Age = u8
+
+type app.distinct.NodeId = usize pub
+
+fn app.distinct.later(a: app.distinct.NodeId, b: app.distinct.NodeId) -> bool uses [] panics never pub
+    a < b
+end app.distinct.later

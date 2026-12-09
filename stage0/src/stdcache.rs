@@ -132,7 +132,7 @@ impl W {
         // 全フィールドを名指しで分解する (Def にフィールドが増えたらここがコンパイルエラーになる)。
         let Def {
             kw, name, line, end_line, file: _, module: _, header, generics, params, ret, is_const, uses, inferred, panics, stack, depth,
-            derive, linear, layout_c, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
+            derive, linear, layout_c, distinct, fields, field_lifetimes, variants, elided_refs, body, init, has_impls, impls_trait, methods, trait_sigs,
             trait_effs, requires, generic_methods, trait_method_generics, trait_sig_text, impl_trait, link, impl_for, impl_targs, header_only,
         } = d;
         self.s(kw);
@@ -177,6 +177,7 @@ impl W {
         self.strs(derive);
         self.b(*linear);
         self.b(*layout_c);
+        self.b(*distinct);
         self.n(fields.len() as u64);
         for (a, t, f) in fields {
             self.s(a);
@@ -380,6 +381,7 @@ impl<'a> Rd<'a> {
         let derive = self.strs()?;
         let linear = self.b()?;
         let layout_c = self.b()?;
+        let distinct = self.b()?;
         let n = self.len()?;
         let fields = (0..n).map(|_| Some((self.s()?, self.v()?, self.b()?))).collect::<O<Vec<_>>>()?;
         let n = self.len()?;
@@ -441,6 +443,7 @@ impl<'a> Rd<'a> {
             derive,
             linear,
             layout_c,
+            distinct,
             fields,
             variants,
             elided_refs,

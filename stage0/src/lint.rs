@@ -36,7 +36,7 @@ fn group(kw: &str) -> usize {
     match kw {
         "import" => 0,
         "const" | "static" => 1,
-        "type" | "enum" | "trait" => 2,
+        "type" | "distinct" | "enum" | "trait" => 2,
         "extern" => 3,
         "impl_only" => 4,
         "fn" => 5,
@@ -570,7 +570,11 @@ impl Lint {
                 lead_start = None;
                 continue;
             }
-            let kw = m.unwrap().get(1).unwrap().as_str().to_string();
+            let mut kw = m.unwrap().get(1).unwrap().as_str().to_string();
+            // 区別型 `type X = T` は `end` を持たない 1 行の定義 (C1)。
+            if crate::defs::is_distinct_header(&kw, line) {
+                kw = "distinct".to_string();
+            }
             let start = lead_start.unwrap_or(i);
             let mut it = Item { kw: kw.clone(), line: i, start, text: line.clone(), ..Default::default() };
             it.name = match kw.as_str() {
@@ -636,7 +640,7 @@ impl Lint {
                         self.err("name", n, format!("{} not SCREAMING_SNAKE_CASE", rest[rest.len() - 1]));
                     }
                 }
-                "type" | "enum" | "trait" => {
+                "type" | "distinct" | "enum" | "trait" => {
                     if rest.len() != 1 || !is_upper_camel(rest[0]) || two_upper(rest[0]) {
                         self.err("name", n, format!("{} not UpperCamelCase (no consecutive capitals)", py_list(&rest)));
                     }
@@ -1177,11 +1181,11 @@ impl Lint {
     fn check_pub(&mut self, items: &[Item]) {
         let private: Vec<String> = items
             .iter()
-            .filter(|it| is_field_kind(&it.kw) && !it.text.trim_end().ends_with(" pub"))
+            .filter(|it| (is_field_kind(&it.kw) || it.kw == "distinct") && !it.text.trim_end().ends_with(" pub"))
             .map(|it| it.name.clone())
             .collect();
         for it in items {
-            if matches!(it.kw.as_str(), "fn" | "type" | "enum" | "trait") && it.text.trim_end().ends_with(" pub") {
+            if matches!(it.kw.as_str(), "fn" | "type" | "distinct" | "enum" | "trait") && it.text.trim_end().ends_with(" pub") {
                 for p in &private {
                     if count_word(&it.text, p) > 0 {
                         self.err("pub", it.line + 1, format!("pub definition mentions private {}", p));

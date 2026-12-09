@@ -456,14 +456,18 @@ pub fn scan(text: &str) -> Vec<Hit> {
                     .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                     .collect();
                 let after_name = &after_kw[lead + name.len()..];
-                if !name.is_empty() && after_name.trim_start().starts_with('=') {
+                // 区別型 `type X = <整数> [pub]` は定義 (C1)。それ以外の `= ..` だけが別名の誤り。
+                let rhs = after_name.trim_start().strip_prefix('=').unwrap_or("").trim();
+                let rhs = rhs.strip_suffix(" pub").unwrap_or(rhs).trim();
+                let distinct_ok = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"].contains(&rhs);
+                if !name.is_empty() && after_name.trim_start().starts_with('=') && !distinct_ok {
                     let eq_lead = after_name.chars().take_while(|c| c.is_whitespace()).count();
                     let col = 4 + lead + name.len() + eq_lead + 1;
                     hits.push(Hit {
                         code: "E0063",
                         line: ln,
                         col,
-                        msg: "Kasane has no type aliases: `type X = T` is not a definition. A `type` declares a struct or enum — write the header alone, then its fields/variants indented by 4 spaces, and close with `end X`.".into(),
+                        msg: "Kasane has no type aliases: `type X = T` is not an alias. `type X = <integer type> [pub]` declares a distinct type (e.g. `type app.NodeId = usize pub`; make it with `app.NodeId.new(v)`, read it with `.get()`). Otherwise a `type` declares a struct or enum — write the header alone, then its fields indented by 4 spaces, and close with `end X`.".into(),
                     });
                 }
             }

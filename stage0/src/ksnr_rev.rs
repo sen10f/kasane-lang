@@ -694,6 +694,14 @@ fn parse_items(src: &str) -> Result<Vec<Item>, String> {
                     generics = split_top(&head[k + 1..c], ",");
                     k = c + 1;
                 }
+                if word == "type" && head.get(k).is_some_and(|t| t.is("=")) {
+                    // 区別型 `type X = T [pub]`: 1 行で `end` が無い。Rust では整数 1 つのタプル構造体 `struct X(T);` に写す。
+                    let public = head.last().is_some_and(|t| t.is("pub"));
+                    let base = flat(&head[k + 1..head.len() - usize::from(public)]);
+                    items.push(Item::Type(TypeDef { name: full, keyword: "distinct", generics: vec![], repr_c: false, derive: None, linear: false, public, lines: vec![base], lead: std::mem::take(&mut lead) }));
+                    i += 1;
+                    continue;
+                }
                 let (mut repr_c, mut derive, mut linear, mut public) = (false, None, false, false);
                 while k < head.len() {
                     match head[k].s.as_str() {
@@ -1490,6 +1498,11 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
                 }
                 if t.linear {
                     s.push_str("#[linear]\n");
+                }
+                if t.keyword == "distinct" {
+                    s.push_str(&format!("{}struct {}({});", if t.public { "pub " } else { "" }, short, t.lines[0]));
+                    out.push(s);
+                    continue;
                 }
                 s.push_str(&format!("{}{} {}{} {{\n", if t.public { "pub " } else { "" }, t.keyword, short, rv.generics_text(&t.generics)));
                 for l in &t.lines {

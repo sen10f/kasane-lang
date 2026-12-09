@@ -26,6 +26,11 @@ HEADER_KW = ('fn', 'type', 'enum', 'trait', 'impl', 'const', 'static', 'extern',
 DEF_START = ('fn', 'type', 'enum', 'trait', 'test')
 
 
+def is_distinct_header(head, l):
+    # 区別型 `type X = T [pub]` は 1 行で end を持たない (stage0/src/defs.rs の is_distinct_header と同じ)。
+    return head == 'type' and re.match(r'type\s+[\w.]+\s*=', l) is not None
+
+
 class PreCheckError(SyntaxError):
     pass
 
@@ -249,7 +254,7 @@ def lex_file(text, sig=False):
         if not s.startswith('///'):
             head_doc = False
         head = l.split(' ', 1)[0] if not l.startswith(' ') else ''
-        if head in DEF_START and not (sig and head == 'fn'):
+        if head in DEF_START and not (sig and head == 'fn') and not is_distinct_header(head, l):
             inside = True
         if s.startswith('///'):
             out += [Tok('kw', '///'), Tok('text', s[3:]), Tok('NL', '')]

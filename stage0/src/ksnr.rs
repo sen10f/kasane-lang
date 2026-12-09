@@ -730,6 +730,17 @@ impl Cx {
         if s.generics.lifetimes().next().is_some() {
             self.diag("E3060", &s.generics, "参照を欄に持つ型・寿命つきの型宣言は書けない", Some("所有する型 (`String`) にする"));
         }
+        // 整数 1 つのタプル構造体 `struct X(u32);` は区別型 `type app.X = u32 pub` (設計_改修計画 C1)。`new`・`get`・比較は処理系が足すので、
+        // derive や `impl` は書かない (`.ksnr` の逆変換はこの形を出す)。`.0` の直接の使い方は写さない。
+        if let syn::Fields::Unnamed(u) = &s.fields {
+            let one_int = u.unnamed.len() == 1 && g.is_empty() && flags.is_empty();
+            if one_int {
+                let t = self.ty(&u.unnamed[0].ty);
+                if ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"].contains(&t.as_str()) {
+                    return format!("{}type {} = {}{}", doc, name, t, if self.vis(&s.vis) { " pub" } else { "" });
+                }
+            }
+        }
         let mut out = format!("{}type {}{}{}{}\n", doc, name, g, flags, if self.vis(&s.vis) { " pub" } else { "" });
         match &s.fields {
             syn::Fields::Named(n) if !n.named.is_empty() => {
@@ -737,6 +748,11 @@ impl Cx {
                     let t = self.ty(&f.ty);
                     out.push_str(&format!("    {}: {}{}\n", f.ident.as_ref().unwrap(), t, if self.vis(&f.vis) { " pub" } else { "" }));
                 }
+            }
+            // 整数 1 つの包み `struct X(u32);` は区別型 (`type app.X = u32 pub`。作るのは `X.new(v)`、取り出しは `.get()`)。
+            // 中身の `.0` の使い方まで機械で直すのは未対応なので、案内だけを出す (設計: docs/plan/notes/w-s4c1.md)。
+            syn::Fields::Unnamed(u) if u.unnamed.len() == 1 => {
+                self.diag("E0070", s, "タプル構造体は書けない", Some("整数 1 つで derive・総称の無い `struct X(u32);` は区別型 `type app.X = u32 pub` に写る。そうでなければ名前つきの欄にする"));
             }
             _ => {
                 self.diag("E0070", s, "タプル構造体・単位構造体・欄の無い構造体は書けない", Some("名前つきの欄にする"));

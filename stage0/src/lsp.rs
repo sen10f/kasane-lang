@@ -1121,7 +1121,7 @@ impl Server {
         let out: Vec<Value> = s
             .defs
             .iter()
-            .filter(|d| kind_ok(&d.kw))
+            .filter(|d| kind_ok(&d.kw) && d.line > 0)
             .map(|d| {
                 let li = d.line.saturating_sub(1);
                 let le = (if d.end_line > 0 { d.end_line } else { d.line }).saturating_sub(1);
@@ -1157,7 +1157,7 @@ impl Server {
             self.ensure_fresh(&r);
             let Some((l, _)) = self.ctx(&r) else { continue };
             for s in &l.pkg.sources {
-                for d in s.defs.iter().filter(|d| kind_ok(&d.kw)) {
+                for d in s.defs.iter().filter(|d| kind_ok(&d.kw) && d.line > 0) {
                     if q.is_empty() || d.name.to_lowercase().contains(&q) {
                         out.push(json!({"name": d.name, "kind": symbol_kind(d), "location": Self::def_location(s, d.line, &d.name, false)}));
                     }
