@@ -252,7 +252,17 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
     asm("exemption", "CONST_FN・STATIC_FN".into(), "名前による効果・panic の免除 (段 5 まで)".into());
     asm("exemption", "user のパッケージの帰属".into(), "KIR の user の関数のパッケージは前段の下ろしが決める (段 5 で照合)".into());
-    asm("stdlib_axiom", "未整備".into(), "標準ライブラリの公理の表・証明書は段 5 (4.3)".into());
+    // 公理の表: `ksn.*` の固定の補助 (本体の hash つき) と標準ライブラリの intrinsic 全体 (申告)。名前でなく表と hash で信頼する (4.3)。
+    asm(
+        "stdlib_axiom",
+        format!("ksn.* {} 行・intrinsic {} 行", crate::kir_axioms::AXIOMS.len(), ksn_verify::kir_intrinsics::INTRINSICS.len()),
+        format!(
+            "公理の表 {} と intrinsic の表 {} (申告。システムコールは Linux のネイティブで記録して照らす試験と G14 の表との照合に掛けるが、Windows・macOS は前提のまま)",
+            crate::kir_axioms::axioms_hash(),
+            crate::kir_axioms::intrinsics_hash()
+        ),
+    );
+    asm("stdlib_certificate", "未整備".into(), "標準ライブラリの関数ごとの KIR の hash を持つ証明書 (origin = stdlib の照合) は段 5 の残り (4.3)".into());
     asm("toolchain", "C ランタイム・LLVM・lld・glibc".into(), "版の記録は build_id に含まれるだけ。個別の版は未記録".into());
 
     for ((k, b), kind) in roots.iter().zip(&dbound).zip(std::iter::once("entry").chain(site.iter().map(|_| "spawn"))) {

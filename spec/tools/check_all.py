@@ -238,6 +238,9 @@ def rules_problems():
         bad.append(f'effects.toml leaves differ from effects.rs: {sorted(set(ef["leaves"]) ^ set(leaves))}')
     if load('axioms.toml')['status'] != '未整備' and not load('axioms.toml').get('axiom'):
         bad.append('axioms.toml: status 整備 without axiom rows')
+    for a in load('axioms.toml').get('axiom', []):
+        if not isf(a['file']) or a['sym'] not in rd(a['file']):
+            bad.append(f'axioms.toml {a["id"]}: {a["sym"]} not in {a["file"]}')
     return bad
 
 
