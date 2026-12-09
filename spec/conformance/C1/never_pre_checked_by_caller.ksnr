@@ -1,0 +1,14 @@
+#[pre(x < n)]
+pub fn at(x: u32, n: u32) -> u32 {
+    x
+}
+
+pub fn first(x: u32, n: u32) -> u32 {
+    at(x, n)
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(first(9u32, 5u32), 0u32);
+    Ok(())
+}

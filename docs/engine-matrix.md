@@ -70,12 +70,16 @@
 | P4 | 実行時の panic は stderr に panic: <文言> の 1 行と 101。整数… | 5 | ok | ok |
 | P5 | core.panic.unreachable() は core.panic.todo() と同… | 0 | 試験なし | 試験なし |
 | P6 | Result.unwrap() が Err のときは called Result::unwra… | 3 | ok | ok |
-| N1 | str の Debug は制御文字をエスケープし、char の Debug と同じ規則にする … | 1 | 未修正 (期待値のみ) | 未修正 (期待値のみ) |
+| N1 | str の Debug は制御文字をエスケープし、char の Debug と同じ規則にする … | 1 | ok | ok |
 | N2 | 浮動小数の min・max は IEEE 754-2019 の minimumNumber・m… | 1 | ok | ok |
-| N3 | 整数から f32 への変換 (from_*_nearest) は 1 回で最も近い値に丸める | 1 | 未修正 (期待値のみ) | 未修正 (期待値のみ) |
+| N3 | 整数から f32 への変換 (from_*_nearest) は 1 回で最も近い値に丸める | 1 | ok | ok |
 | N4 | 浮動小数は Ord を持たない。sort などの T: Ord を浮動小数で使うと検査で拒み、… | 0 | 試験なし | 試験なし |
 | N5 | 浮動小数の演算は IEEE 754 どおりで、a*b+c を fma に縮約しない。% は f… | 0 | 試験なし | 試験なし |
 | N6 | 代入 place = value は右辺を先に評価する | 0 | 試験なし | 試験なし |
+| R1 | 範囲型・区別型 (NonZero・usize range 0..=N-1 の添字を含む) の値… | 5 | ok | ok |
+| R2 | 範囲外のリテラル・範囲型と区別型の演算・網羅の漏れ・示せない添字と除数は、実行の前に検査器が決… | 13 | ok | ok |
+| C1 | panics may の関数の pre / post の違反は、全実行系で決まった文言の pa… | 4 | ok | ok |
+| C2 | 書けない契約の式・置き場と、panics never の呼ぶ側で示せない pre・示せない p… | 8 | ok | ok |
 
 <!-- conformance:end -->
 

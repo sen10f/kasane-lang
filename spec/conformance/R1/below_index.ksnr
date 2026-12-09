@@ -1,0 +1,15 @@
+#[range(0, 7)]
+pub struct Slot(usize);
+
+#[uses()]
+#[panics(never)]
+pub fn at(a: &[u8; 8], i: Slot) -> u8 {
+    a[i.get()]
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let a = [10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8];
+    core::check::eq(at(&a, Slot::new(0usize)), 10u8);
+    core::check::eq(at(&a, Slot::new(7usize)), 17u8);
+    std::io::print_line("ok")
+}

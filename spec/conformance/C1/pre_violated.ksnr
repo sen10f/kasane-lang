@@ -1,0 +1,11 @@
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(step(4u32, 5u32), 0u32);
+    Ok(())
+}
+
+#[pre(x < n - 1)]
+#[post(x < result)]
+pub fn step(x: u32, n: u32) -> u32 {
+    x + 1u32
+}

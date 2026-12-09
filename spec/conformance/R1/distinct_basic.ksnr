@@ -1,0 +1,14 @@
+pub struct NodeId(usize);
+
+fn main() -> Result<(), std::io::Error> {
+    let a = NodeId::new(7usize);
+    let b = next(a);
+    core::check::is_true(a < b);
+    core::check::is_true(a == NodeId::new(7usize));
+    core::check::eq(b.get(), 8usize);
+    std::io::print_line("ok")
+}
+
+pub fn next(a: NodeId) -> NodeId {
+    NodeId::new(a.get().wrapping_add(1usize))
+}

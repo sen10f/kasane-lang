@@ -1,0 +1,40 @@
+#[range(0, 100)]
+pub struct Percent(u8);
+
+#[range(-40, 60)]
+pub struct Temp(i16);
+
+pub fn grade(p: Percent) -> u8 {
+    match p {
+        0..=49 => 0u8,
+        50..=89 => 1u8,
+        90..=100 => 2u8,
+    }
+}
+
+pub fn half(p: Percent) -> u8 {
+    p.get() / 2u8
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let a = Percent::new(50u8);
+    let b = Percent::new(100u8);
+    std::io::print_line("cmp")?;
+    core::check::is_true(a < b);
+    core::check::is_true(a != b);
+    core::check::eq(half(a), 25u8);
+    core::check::eq(parse(100u8), 100u8);
+    core::check::eq(parse(101u8), 255u8);
+    core::check::eq(grade(a), 1u8);
+    core::check::eq(grade(b), 2u8);
+    core::check::eq(Temp::new(-40i16).get(), -40i16);
+    std::io::print_line("done")?;
+    Ok(())
+}
+
+pub fn parse(x: u8) -> u8 {
+    match Percent::try_from_u8(x) {
+        Ok(p) => p.get(),
+        Err(_) => 255u8,
+    }
+}

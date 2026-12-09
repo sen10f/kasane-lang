@@ -1,0 +1,12 @@
+#[uses()]
+#[panics(may)]
+#[post(result < x)]
+pub fn bad(x: u32) -> u32 {
+    x
+}
+
+fn main() -> Result<(), std::io::Error> {
+    std::io::print_line("start")?;
+    core::check::eq(bad(3u32), 0u32);
+    Ok(())
+}

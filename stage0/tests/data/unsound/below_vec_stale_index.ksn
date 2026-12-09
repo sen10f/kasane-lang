@@ -1,6 +1,6 @@
 type t.Slot = usize range 0..=3 pub
 
-fn t.f(v: &Vec<u8>, i: t.Slot) -> u8 uses [] panics never
+fn t.f(v: &std.vec.Vec<u8>, i: t.Slot) -> u8 uses [] panics never
     v[i.get()]
 end t.f
 

@@ -1,0 +1,21 @@
+#[uses()]
+#[panics(never)]
+pub fn div(a: u32, n: core::num::NonZeroU32) -> u32 {
+    a / n.get()
+}
+
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(div(100u32, core::num::NonZeroU32::new(7u32)), 14u32);
+    core::check::eq(try_div(100u32, 0u32), 0u32);
+    core::check::eq(try_div(100u32, 4u32), 25u32);
+    std::io::print_line("ok")
+}
+
+#[uses()]
+#[panics(never)]
+pub fn try_div(a: u32, d: u32) -> u32 {
+    match core::num::NonZeroU32::try_from_u32(d) {
+        Ok(n) => div(a, n),
+        Err(_) => 0u32,
+    }
+}
