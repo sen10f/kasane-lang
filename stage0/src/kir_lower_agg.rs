@@ -2037,6 +2037,8 @@ end t.main
                 "t.B" => (40, 8, vec![0, 8, 32], vec![]),
                 "t.C" => (48, 8, vec![0, 40], vec![]),
                 "t.E" => (16, 8, vec![], vec![vec![8, 12], vec![8], vec![8, 10, 12], vec![]]),
+                // 標準ライブラリの範囲型 (`NonZero*`): 整数 1 欄。
+                n if n.starts_with("core.num.NonZero") => (d.size, d.align, vec![0], vec![]),
                 "(u8,i64)" => (16, 8, vec![0, 8], vec![]),
                 // `std.http.response_framing` の結果 (枠組みの種類 `u8` と長さ `usize`)。
                 "(u8,usize)" => (16, 8, vec![0, 8], vec![]),

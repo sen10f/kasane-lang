@@ -3729,9 +3729,10 @@ end t.early
         let errs = verify_module(&parse_module(&no_alloc).expect("parse"));
         assert!(errs.iter().any(|(_, e)| e.contains("uses [alloc]")), "{:?}", errs);
         // 境界検査は panics may の関数だけ
-        let never = MEM_TEXT.replace("panics=may", "panics=never");
+        let never = MEM_TEXT.replace("panics=may", "panics=never").replace("index.check %6, %0", "index.check %6, %6");
         let errs = verify_module(&parse_module(&never).expect("parse"));
-        assert!(errs.iter().any(|(_, e)| e.contains("境界検査")), "{:?}", errs);
+        // 構造上は許し、`i < 長さ` の証拠が読み取れなければ検算器 (K12) が拒む。
+        assert!(errs.iter().any(|(_, e)| e.contains("index.check")), "{:?}", errs);
         // 格納の型と値の型が合わない
         let bad = MEM_TEXT.replace("store.u64 %1 +8, %2", "store.u32 %1 +8, %2");
         let errs = verify_module(&parse_module(&bad).expect("parse"));

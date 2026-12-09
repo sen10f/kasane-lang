@@ -4061,21 +4061,30 @@ fn doc_items<'a>(l: &'a Loaded, prog: &'a Program) -> (Vec<crate::doc::Item<'a>>
     let mut std_items = vec![];
     let mut pkg_items = vec![];
     let mut k = 0;
+    // 字面に無い定義 (区別型・範囲型の `new` `get` など。行 0) は定義の間に挟まって登録されるので読み飛ばす。
+    let mut next = |k: &mut usize| {
+        while prog.defs.get(*k).is_some_and(|d| d.line == 0) {
+            *k += 1;
+        }
+        let i = *k;
+        *k += 1;
+        i
+    };
     for s in &l.std {
         for _ in &s.defs {
-            std_items.push(crate::doc::Item { d: &prog.defs[k], lines: &s.lines });
-            k += 1;
+            std_items.push(crate::doc::Item { d: &prog.defs[next(&mut k)], lines: &s.lines });
         }
     }
     for dp in &l.deps {
         for s in &dp.sources {
-            k += s.defs.len();
+            for _ in &s.defs {
+                next(&mut k);
+            }
         }
     }
     for s in &l.pkg.sources {
         for _ in &s.defs {
-            pkg_items.push(crate::doc::Item { d: &prog.defs[k], lines: &s.lines });
-            k += 1;
+            pkg_items.push(crate::doc::Item { d: &prog.defs[next(&mut k)], lines: &s.lines });
         }
     }
     (std_items, pkg_items)
