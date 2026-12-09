@@ -250,7 +250,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     asm("generated_helper", format!("{} 本", m.gen.len()), "下ろしが作る生成の補助の効果の注釈 (前段)".into());
     asm("std_instance_origin", format!("{} 本", inst), "総称の std のインスタンスの origin は照らせない".into());
     asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
-    asm("exemption", "CONST_FN・STATIC_FN".into(), "名前による効果・panic の免除 (段 5 まで)".into());
+    asm("exemption", "STATIC_FN".into(), "名前による効果・panic の免除 (static の場所の初期化。CONST_FN は撤廃済み)".into());
     asm("exemption", "user のパッケージの帰属".into(), "KIR の user の関数のパッケージは前段の下ろしが決める (段 5 で照合)".into());
     asm("stdlib_axiom", "未整備".into(), "標準ライブラリの公理の表・証明書は段 5 (4.3)".into());
     asm("toolchain", "C ランタイム・LLVM・lld・glibc".into(), "版の記録は build_id に含まれるだけ。個別の版は未記録".into());

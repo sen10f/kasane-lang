@@ -228,6 +228,10 @@ struct ByteMem {
     /// 入口の `heap M` (0 は上限なし) と、`HeapAllocL` / `HeapReallocL` が数えた生きた要求バイトの合計。
     heap_max: u64,
     heap_used: u64,
+    /// const の評価の確保量の上限 (累計の要求バイト。0 は上限なし)・累計・超えたか。超えたら実行ループが `ALLOC_LIMIT_ERR` で止める。
+    alloc_cap: u64,
+    alloc_total: u64,
+    over: bool,
 }
 
 struct Blk {
@@ -241,11 +245,17 @@ struct Blk {
 
 impl ByteMem {
     fn new() -> ByteMem {
-        ByteMem { mem: vec![], init: vec![], blocks: BTreeMap::new(), aggs: vec![], heap_max: 0, heap_used: 0 }
+        ByteMem { mem: vec![], init: vec![], blocks: BTreeMap::new(), aggs: vec![], heap_max: 0, heap_used: 0, alloc_cap: 0, alloc_total: 0, over: false }
     }
 
     /// 新しい領域 (`malloc` と同じく未初期化。読むまでに書かれていなければ内部エラー)。
     fn alloc(&mut self, size: usize, pinned: bool) -> i128 {
+        self.alloc_total = self.alloc_total.saturating_add(size as u64);
+        if self.alloc_cap > 0 && self.alloc_total > self.alloc_cap {
+            self.over = true;
+        }
+        // 上限を超えたら実メモリを増やさない (次の手で実行ループが止める)。
+        let size = if self.over { 1 } else { size };
         let off = self.mem.len();
         self.mem.resize(off + size.max(1), POISON);
         self.init.resize(off + size.max(1), false);
@@ -934,6 +944,19 @@ pub const STEP_LIMIT_ERR: &str = "kir_exec: 手数の上限を超えた";
 
 /// `run` に手数の上限をつけたもの。`limit` は実行する命令と終端の数で、超えたら `Err(STEP_LIMIT_ERR)`。
 pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> Result<Outcome, String> {
+    run_bounded(m, key, args, limit, None, false)
+}
+
+/// `run_limited` が確保量の上限を超えたときの `Err` の文言。
+pub const ALLOC_LIMIT_ERR: &str = "kir_exec: 確保量の上限を超えた";
+
+/// const・static の初期化式の評価 (信頼の変換 5.5 の 2): 手数 `limit` と確保量 `alloc` (累計の要求バイト) の上限つきで `key` を呼ぶ。
+/// 戻り値が集成体でもよい (値は捨てる。集成体の `Outcome::Value` は置き場の添字で意味が無い)。
+pub fn run_const(m: &Module, key: &str, limit: u64, alloc: u64) -> Result<Outcome, String> {
+    run_bounded(m, key, &[], Some(limit), Some(alloc), true)
+}
+
+fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: Option<u64>, agg_ret: bool) -> Result<Outcome, String> {
     let mut steps: u64 = 0;
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let Some(&entry) = index.get(key) else {
@@ -969,7 +992,7 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
         .collect();
     // 集成体の置き場: 集成体の値は、ここにバイト列として置き、値 (i128) はその添字で表す。値は不変。
     let mut heap: Vec<Vec<u8>> = vec![];
-    if has_heap(m.funcs[entry].ret) || m.funcs[entry].params().iter().any(|(_, t)| has_heap(*t)) {
+    if (!agg_ret && has_heap(m.funcs[entry].ret)) || m.funcs[entry].params().iter().any(|(_, t)| has_heap(*t)) {
         return Err(format!("関数 {} は集成体を引数・戻り値に持つ (この入口では扱えない)", key));
     }
     let enter = |f: usize, args: &[i128], dst: Option<VId>, hbase: usize, mem_base: usize| -> Frame {
@@ -985,6 +1008,7 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
     let mut bm = ByteMem::new();
     bm.aggs = m.aggs.clone();
     bm.heap_max = m.heap;
+    bm.alloc_cap = alloc.unwrap_or(0);
     let mut statics: HashMap<(usize, usize, usize), i128> = HashMap::new();
     let mut globals: HashMap<String, i128> = HashMap::new();
     // ソケット表 (記述子 -> ホストのソケット)。リスナとストリームは同じ番号空間を使う。
@@ -998,6 +1022,9 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
         steps += 1;
         if limit.is_some_and(|l| steps > l) {
             return Err(STEP_LIMIT_ERR.to_string());
+        }
+        if bm.over {
+            return Err(ALLOC_LIMIT_ERR.to_string());
         }
         let top = stack.len() - 1;
         let (fi, bi, ip) = (stack[top].f, stack[top].blk, stack[top].ip);
