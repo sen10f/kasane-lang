@@ -23,7 +23,7 @@ file          = [ MDOC ] , { import_line } , { const_def | static_def } ,
 import_line   = "import" , module_path , NL ;
 impl_only     = impl_line ;                           (* メソッドを持たないトレイトの impl (Eq, Copy 等) *)
 fn_group      = [ impl_line ] , fn_def ;
-impl_line     = "impl" , [ generics ] , trait_ref , "for" , type , NL ;
+impl_line     = "impl" , [ generics ] , trait_ref , "for" , ( type | "str" ) , NL ;  (* "str" は core/prim.sig の基本型の表だけ *)
 
 (* シグネチャ専用ファイル (標準ライブラリの API 一覧。拡張子 .sig)。fn は本体と end を持たず1行のヘッダのみ *)
 sig_file      = { sig_item } ;

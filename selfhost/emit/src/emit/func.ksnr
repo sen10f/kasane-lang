@@ -127,6 +127,8 @@ pub fn flush_block(g: &mut emit::G) {
     }
 }
 
+#[uses()]
+#[panics(never)]
 pub fn header_index(l: &str) -> usize {
     emit::util::dec(emit::util::after(l, 1usize))
 }
@@ -349,6 +351,8 @@ pub fn store_ret(g: &mut emit::G, head: &str) {
 }
 
 // `br` / `br_if` の対象 `bN(...)` の N。
+#[uses()]
+#[panics(never)]
 pub fn target(tok: &str) -> usize {
     emit::util::dec(emit::util::after(tok, 1usize))
 }
