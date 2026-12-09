@@ -1451,22 +1451,6 @@ fn oneway_fix(code: &str, msg: &str, file: &str, line: usize, col: usize, lines:
         "E2068" | "E2069" => match_fix(code, file, line, lines),
         "E2070" => while_fix(file, line, msg, lines),
         "E2071" => some_lit_fix(file, line, msg, text),
-        "E2062" => {
-            let Some(name) = ["wrapping_add", "wrapping_sub", "wrapping_mul"].into_iter().find(|n| msg.contains(&format!("`.{n}(..)`"))) else { return vec![] };
-            let lit = if name == "wrapping_mul" { "1" } else { "0" };
-            let head = format!(".{name}({lit}");
-            if text.matches(&head).count() != 1 {
-                return vec![];
-            }
-            let at = text.find(&head).unwrap();
-            let rest = &text[at + head.len()..];
-            let suffix_len = rest.chars().take_while(|c| c.is_alphanumeric()).map(char::len_utf8).sum::<usize>();
-            let after = &rest[suffix_len..];
-            if !after.starts_with(')') || rest[..suffix_len].starts_with(|c: char| c.is_ascii_digit()) {
-                return vec![];
-            }
-            vec![span(file, line, text, at, at + head.len() + suffix_len + 1, String::new())]
-        }
         "E2064" => {
             let head = ".from_str_radix(";
             if text.matches(head).count() != 1 {
@@ -1585,25 +1569,8 @@ fn identity_fix(file: &str, line: usize, msg: &str, text: &str) -> Vec<Fix> {
     let lit_ok = |s: &str| !s.is_empty() && s.chars().next().unwrap().is_ascii_digit() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
     let once = |pat: &str| (text.matches(pat).count() == 1).then(|| text.find(pat).unwrap());
     match tag {
-        "neg2" => {
-            let pat = ".wrapping_neg().wrapping_neg()";
-            once(pat).map_or(vec![], |at| vec![span(file, line, text, at, at + pat.len(), String::new())])
-        }
-        "addsub" => {
-            for (a, b) in [(".wrapping_add(", ".wrapping_sub("), (".wrapping_sub(", ".wrapping_add(")] {
-                let Some(at) = once(a) else { continue };
-                let rest = &text[at + a.len()..];
-                let Some(c) = rest.find(')') else { continue };
-                let lit = &rest[..c];
-                let tail = format!("){b}{lit})");
-                if lit_ok(lit) && rest[c..].starts_with(&tail) {
-                    return vec![span(file, line, text, at, at + a.len() + c + tail.len(), String::new())];
-                }
-            }
-            vec![]
-        }
         "call0" => {
-            for m in [".wrapping_shl(", ".wrapping_shr(", ".shl(", ".shr("] {
+            for m in [".shl(", ".shr("] {
                 if text.matches(m).count() == 1 {
                     let at = text.find(m).unwrap();
                     let rest = &text[at + m.len()..];
@@ -1660,18 +1627,6 @@ fn identity_fix(file: &str, line: usize, msg: &str, text: &str) -> Vec<Fix> {
             let rl = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').map(char::len_utf8).sum::<usize>();
             if n > 0 && rl == n && text[at - n..at] == rest[..rl] {
                 return vec![span(file, line, text, at - n, at + op.len() + rl, if tag == "same==" { "true" } else { "false" }.into())];
-            }
-            vec![]
-        }
-        t if t.starts_with("subself:") => {
-            let ty = &t["subself:".len()..];
-            let pat = ".wrapping_sub(";
-            let Some(at) = once(pat) else { return vec![] };
-            let n = simple_back(text, at);
-            let rest = &text[at + pat.len()..];
-            let Some(c) = rest.find(')') else { return vec![] };
-            if n > 0 && rest[..c] == text[at - n..at] && matches!(ty, "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize") {
-                return vec![span(file, line, text, at - n, at + pat.len() + c + 1, format!("0{ty}"))];
             }
             vec![]
         }
@@ -1832,9 +1787,9 @@ fn while_fix(file: &str, line: usize, msg: &str, lines: &[String]) -> Vec<Fix> {
         }
         body.push(l.clone());
     }
-    let step_pre = format!("{indent}    {i} = {i}.wrapping_add(1");
+    let step_pre = format!("{indent}    {i} = {i} + 1");
     let Some(last) = body.pop() else { return vec![] };
-    if !last.starts_with(&step_pre) || !last.ends_with(')') || last[step_pre.len()..last.len() - 1].chars().any(|c| !c.is_alphanumeric()) || body.is_empty() {
+    if !last.starts_with(&step_pre) || last[step_pre.len()..].chars().any(|c| !c.is_alphanumeric()) || body.is_empty() {
         return vec![];
     }
     // 本体が `i` を使わないなら `_` (未使用の変数は E1020)。

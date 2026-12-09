@@ -4566,7 +4566,9 @@ impl<'a> TypeCk<'a> {
                         Ty::Named(..) => true,
                         _ => false,
                     };
-                    if bad {
+                    if bad && matches!(&d, Ty::Named(n, ..) if n == "core.num.Wrapping" || n == "core.num.Saturating") {
+                        self.diag("E2092", format!("operator `{}` is not defined for `{}`: `Wrapping<T>` has unary `-` but not `!`; `Saturating<T>` has neither", st(&f[0]), d.show()), nline(e));
+                    } else if bad {
                         self.diag("E2020", format!("type mismatch: unary `{}` cannot be applied to {}", st(&f[0]), d.show()), nline(e));
                     }
                 }

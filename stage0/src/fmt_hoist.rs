@@ -627,7 +627,7 @@ fn hoist_cond(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
 }
 
 fn numeric_method(n: &str) -> bool {
-    n.starts_with("wrapping_") || n.starts_with("saturating_") || n.starts_with("checked_") || matches!(n, "len" | "abs" | "min" | "max" | "pow" | "rem_euclid")
+    n.starts_with("checked_") || matches!(n, "len" | "abs" | "min" | "max" | "pow" | "rem_euclid")
 }
 
 /// 値を作る数のメソッドの連なり `a.wrapping_add(x).wrapping_mul(y)..`: 先頭の部分を `let` に括り出す。
