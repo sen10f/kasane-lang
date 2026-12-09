@@ -1109,7 +1109,7 @@ impl<'a> Lw<'a> {
             }
             Src::Array(el, _) | Src::Slice(el) => self.src_is_copy(el),
             Src::Ptr(..) | Src::Const(_) | Src::Dyn(..) => true,
-            Src::Closure { id, .. } => id.is_some(),
+            Src::Closure { id, .. } => id.is_some() || !self.p.uses_pack(),
         }
     }
 
@@ -2736,7 +2736,7 @@ pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
 /// `lower_user` に加えて、`entry` (入口の関数の FQN) が `Result<T, E>` を返すなら、`E` の Debug 表示の関数 (`<E>.$debug`) も作る。
 /// 作れない (`derive [Debug]` がない、未対応の型を含むなど) ときは、入口を未対応にする (理由付き)。
 /// `alloc.closure.pack` の名前の経路を含むか。
-fn mentions_pack(v: &V) -> bool {
+pub(crate) fn mentions_pack(v: &V) -> bool {
     match v {
         V::Node(n, fs, _, _) => (*n == "Path" && matches!(strs(&fs[0]).as_slice(), [a, b, c] if a == "alloc" && b == "closure" && (c == "pack" || c == "try_clone"))) || fs.iter().any(mentions_pack),
         V::L(xs) => xs.iter().any(mentions_pack),

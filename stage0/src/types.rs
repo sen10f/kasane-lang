@@ -607,15 +607,15 @@ fn cmp_trait(name: &str) -> Option<&'static str> {
 /// `Copy` / `Clone` の境界・`.clone()` の充足 (4.2): `&mut T` と、それを含む型 (`Option<&mut T>`・タプル・配列) は Copy でも Clone でもない。
 /// 閉包は取り込みがすべて Copy / Clone のときだけ (`&x` は常に可、`&mut x` は不可、`move` は中身で決める。`FnOnce` は不可)。
 /// `caps` は閉包の式 ID から取り込みの (種別, 型) の列。`leaf` は構造で決まらない型 (基本型・名前つきの型・型パラメータ) の判定。
-pub(crate) fn marker_unsat(t: &Ty, tryc: bool, caps: &dyn Fn(&str) -> Option<Vec<(String, Ty)>>, leaf: &dyn Fn(&Ty) -> Option<Ty>) -> Option<Ty> {
+pub(crate) fn marker_unsat(t: &Ty, tryc: bool, owned_fn: bool, caps: &dyn Fn(&str) -> Option<Vec<(String, Ty)>>, leaf: &dyn Fn(&Ty) -> Option<Ty>) -> Option<Ty> {
     match t {
         Ty::Ref(m, _, _) => m.then(|| t.clone()),
-        Ty::Tuple(xs) => xs.iter().find_map(|x| marker_unsat(x, tryc, caps, leaf)),
-        Ty::Array(x, _) | Ty::Slice(x) => marker_unsat(x, tryc, caps, leaf),
+        Ty::Tuple(xs) => xs.iter().find_map(|x| marker_unsat(x, tryc, owned_fn, caps, leaf)),
+        Ty::Array(x, _) | Ty::Slice(x) => marker_unsat(x, tryc, owned_fn, caps, leaf),
         Ty::Closure { cap, id, .. } => {
             // 型を消した関数値は `alloc.closure.pack` の環境を持ちうる所有の値 (Copy でも Clone でもない)。
             // (`try_clone` は環境の複製を確保するので `TryClone` だけは満たす。)
-            if *cap == Cap::FnOnce || (id.is_none() && !tryc) {
+            if *cap == Cap::FnOnce || (id.is_none() && owned_fn && !tryc) {
                 return Some(t.clone());
             }
             let cs = id.as_ref().and_then(|n| caps(n))?;
@@ -623,7 +623,7 @@ pub(crate) fn marker_unsat(t: &Ty, tryc: bool, caps: &dyn Fn(&str) -> Option<Vec
                 match k.as_str() {
                     "&mut" => return Some(t.clone()),
                     "move" => {
-                        if marker_unsat(ct, tryc, caps, leaf).is_some() {
+                        if marker_unsat(ct, tryc, owned_fn, caps, leaf).is_some() {
                             return Some(t.clone());
                         }
                     }
@@ -638,7 +638,7 @@ pub(crate) fn marker_unsat(t: &Ty, tryc: bool, caps: &dyn Fn(&str) -> Option<Vec
                     return Some(l);
                 }
             }
-            args.iter().find_map(|a| marker_unsat(a, tryc, caps, leaf))
+            args.iter().find_map(|a| marker_unsat(a, tryc, owned_fn, caps, leaf))
         }
         _ => leaf(t),
     }
@@ -3393,7 +3393,7 @@ impl<'a> TypeCk<'a> {
         }
         let found = if matches!(tr, "core.ops.Clone" | "alloc.alloc.TryClone") {
             let caps = |n: &str| self.closure_caps.get(n).map(|c| c.iter().map(|(k, _, t)| (k.clone(), self.deep(t))).collect());
-            marker_unsat(&whole, tr == "alloc.alloc.TryClone", &caps, &|x: &Ty| self.unsatisfied(x.strip(), tr))
+            marker_unsat(&whole, tr == "alloc.alloc.TryClone", self.p.uses_pack(), &caps, &|x: &Ty| self.unsatisfied(x.strip(), tr))
         } else {
             self.unsatisfied(&whole, tr)
         };

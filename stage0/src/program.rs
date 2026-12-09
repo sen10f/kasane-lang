@@ -731,6 +731,8 @@ fn num_const(ty: &str, name: &str) -> bool {
 
 #[derive(Default)]
 pub struct Program {
+    /// `alloc.closure.pack` / `try_clone` を呼ぶプログラムか (呼ぶプログラムだけ、型を消した関数値を所有の値 (非 Copy) にする)。
+    pub uses_pack_cell: std::sync::OnceLock<bool>,
     pub defs: Vec<Def>,
     pub funcs: HashMap<String, usize>,
     pub sigs: HashMap<String, usize>,
@@ -765,6 +767,10 @@ pub enum FromVariant {
 }
 
 impl Program {
+    pub fn uses_pack(&self) -> bool {
+        *self.uses_pack_cell.get_or_init(|| self.defs.iter().any(|d| d.kw == "fn" && d.body.as_ref().map_or(false, crate::kir_lower::mentions_pack)))
+    }
+
     /// `impl <tr><..> for <ty>` (`ty` は型の FQN) の型引数の並び。
     pub fn impl_targs_of(&self, tr: &str, ty: &str) -> Option<Vec<V>> {
         self.defs.iter().find_map(|x| {

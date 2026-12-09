@@ -3424,7 +3424,7 @@ impl<'a> Checker<'a> {
             }
             crate::types::Ty::Array(el, _) | crate::types::Ty::Slice(el) => self.is_copy_ty(el),
             crate::types::Ty::Ptr(_, _) | crate::types::Ty::Const(_) | crate::types::Ty::Dyn(..) => true,
-            crate::types::Ty::Closure { id, cap, .. } => id.is_some() && *cap != crate::types::Cap::FnOnce,
+            crate::types::Ty::Closure { id, cap, .. } => (id.is_some() || !self.p.uses_pack()) && *cap != crate::types::Cap::FnOnce,
         }
     }
 
