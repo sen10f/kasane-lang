@@ -86,10 +86,17 @@ fn own_port(s: &NetSock, port: i128) -> bool {
     }
 }
 
+/// fat (`{ptr, len}`) の置き場の添字 `h` から ptr と len を取る (項目が無い・短いのは壊れた KIR なので `Err`)。
+fn fat_parts(heap: &[Vec<u8>], h: usize) -> Result<(i128, usize), String> {
+    match heap.get(h) {
+        Some(b) if b.len() >= 16 => Ok((i64::from_le_bytes(b[0..8].try_into().map_err(|_| "fat の ptr")?) as i128, u64::from_le_bytes(b[8..16].try_into().map_err(|_| "fat の len")?) as usize)),
+        _ => Err(format!("fat の項目 {} がない・短い", h)),
+    }
+}
+
 /// fat (`&str`) の置き場の添字 `h` が指す文字列を読む (UTF-8 でなければ空)。
 fn fat_text(bm: &ByteMem, heap: &[Vec<u8>], h: usize) -> Result<String, String> {
-    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+    let (ptr, len) = fat_parts(heap, h)?;
     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
     Ok(String::from_utf8(bytes).unwrap_or_default())
 }
@@ -142,7 +149,10 @@ fn relocate_word(t: Ty, w: i128, blobs: &[Vec<u8>], base: usize, out: &mut Vec<V
             if (w as usize) < base {
                 return w;
             }
-            let inner = i128::from_le_bytes(blobs[w as usize - base][..].try_into().expect("16 バイト"));
+            // 項目が無い・16 バイトでない (壊れた KIR) ときは語をそのまま残す (後の読みが `Err` にする)。
+            let Some(inner) = blobs.get(w as usize - base).and_then(|b| <[u8; 16]>::try_from(&b[..]).ok()).map(i128::from_le_bytes) else {
+                return w;
+            };
             let moved = relocate(t, inner, blobs, base, out);
             out.push(moved.to_le_bytes().to_vec());
             (base + out.len() - 1) as i128
@@ -155,7 +165,10 @@ fn place(idx: usize, blobs: &[Vec<u8>], base: usize, out: &mut Vec<Vec<u8>>) -> 
     if idx < base {
         return idx as i128;
     }
-    out.push(blobs[idx - base].clone());
+    let Some(b) = blobs.get(idx - base) else {
+        return idx as i128;
+    };
+    out.push(b.clone());
     (base + out.len() - 1) as i128
 }
 
@@ -277,16 +290,29 @@ impl ByteMem {
 
     /// `addr` から `n` バイトが生存する領域の内側にあるとき、`mem` 上の位置を返す。
     fn locate(&self, addr: i128, n: usize) -> Result<usize, String> {
-        let bad = || format!("不正なメモリアクセス {:#x} ({} バイト)", addr, n);
+        // 文言は VM (`vm/run.rs` の `addr` / `bad_addr`) と同じ (実行の入口が `MEM_FAULT_PREFIXES` で始まる `Err` を panic (101) にする)。
+        let bad = || {
+            if addr < BASE {
+                format!("不正なメモリアクセス {:#x} ({} バイト): 解放済みの値の可能性 (use after free)", addr, n)
+            } else {
+                format!("不正なメモリアクセス {:#x} ({} バイト)", addr, n)
+            }
+        };
         let (&start, b) = self.blocks.range(..=addr).next_back().ok_or_else(bad)?;
-        if !b.live || addr + n as i128 > start + b.size as i128 {
+        if addr + n as i128 > start + b.size as i128 {
             return Err(bad());
+        }
+        if !b.live {
+            return Err(format!("use after free: 解放済みの領域を読み書きした {:#x} ({} バイト)", addr, n));
         }
         Ok(b.off + (addr - start) as usize)
     }
 
     fn read(&self, addr: i128, ty: Ty) -> Result<i128, String> {
         let n = width(&self.aggs, ty);
+        if n > 16 {
+            return Err(format!("{} バイト幅の値は集成体として読む", n));
+        }
         let at = self.locate(addr, n)?;
         if self.init[at..at + n].iter().any(|b| !b) {
             return Err(format!("未初期化の領域を読んだ {:#x} ({} バイト)", addr, n));
@@ -305,6 +331,9 @@ impl ByteMem {
 
     fn write(&mut self, addr: i128, ty: Ty, v: i128) -> Result<(), String> {
         let n = width(&self.aggs, ty);
+        if n > 16 {
+            return Err(format!("{} バイト幅の値は集成体として書く", n));
+        }
         let at = self.locate(addr, n)?;
         let bytes = (v as u128).to_le_bytes();
         self.mem[at..at + n].copy_from_slice(&bytes[..n]);
@@ -529,67 +558,106 @@ fn arith_u128(op: Aop, mode: Mode, x: u128, y: u128) -> Result<u128, String> {
     }
 }
 
-/// `Option<P>` の値 `v` を、バイト列 `buf` の `off` に書く (設計_KIR.md 26 章)。枠 (`opt_slot_bits / 8` バイト) に
-/// ペイロードのバイト列 (集成体は置き場の項目の中身、スカラーは `payload_bits` の 8 バイト) を置き、その直後の 1 バイトに
-/// タグ (Some = 1) を置く。LLVM の整数の並び (枠の上のビットがタグ) と同じ配置。
-fn write_opt(buf: &mut [u8], off: usize, aggs: &[AggDef], t: Ty, v: i128, heap: &[Vec<u8>]) {
-    let Ty::Opt(p) = t else { return };
-    let slot = (opt_slot_bits(aggs, t) / 8) as usize;
-    buf[off..off + size_of(aggs, t) as usize].fill(0);
-    if v & TAG_BIT == 0 {
-        return;
+/// 値 `v` (型 `t`) を `size_of(t)` バイトのバイト列にする (VM・ネイティブと同じ配置)。
+/// `Option` / `Result` は「枠 (`opt_slot_bits` ビット。ペイロードのビット列) + その上の 1 ビットのタグ (Some / Err = 1)」の整数を
+/// 下位から並べたもの (LLVM の整数の並びと同じ)。集成体は置き場の項目の中身、入れ子の `Option` / `Result` はその整数のまま。
+/// 置き場の添字が範囲外 (壊れた KIR) なら `Err`。
+fn encode_val(aggs: &[AggDef], heap: &[Vec<u8>], t: Ty, v: i128) -> Result<Vec<u8>, String> {
+    let n = size_of(aggs, t) as usize;
+    let (tag, pay) = match t {
+        Ty::Agg(_) => return heap.get(v as usize).cloned().ok_or_else(|| format!("集成体の項目 {} がない", v)),
+        Ty::Opt(p) => (v & TAG_BIT != 0, p),
+        Ty::Res(a, e) => {
+            let err = v & TAG_BIT != 0;
+            (err, if err { e } else { a })
+        }
+        _ => return Ok((v as u128).to_le_bytes()[..n.min(16)].to_vec()),
+    };
+    let mut out = vec![0u8; n];
+    if matches!(t, Ty::Opt(_)) && !tag {
+        return Ok(out);
     }
-    match p.ty() {
+    let pb = encode_val(aggs, heap, pay.ty(), pay_read(pay.ty(), v & PAY_MASK, heap))?;
+    let k = pb.len().min(n);
+    out[..k].copy_from_slice(&pb[..k]);
+    if tag {
+        let bit = opt_slot_bits(aggs, t) as usize;
+        *out.get_mut(bit / 8).ok_or("Option / Result のタグの位置が幅の外")? |= 1 << (bit % 8);
+    }
+    Ok(out)
+}
+
+/// `encode_val` の逆。`Option` の `None` は 0、集成体・入れ子のペイロードは新しい置き場の項目にして、その添字を語にする。
+fn decode_val(aggs: &[AggDef], heap: &mut Vec<Vec<u8>>, t: Ty, b: &[u8]) -> Result<i128, String> {
+    let n = size_of(aggs, t) as usize;
+    if b.len() < n {
+        return Err(format!("読むバイト列が短い ({} < {})", b.len(), n));
+    }
+    let b = &b[..n];
+    let (tagged, ok_pay, err_pay) = match t {
         Ty::Agg(_) => {
-            let src = &heap[(v & PAY_MASK) as usize];
-            let n = src.len().min(slot);
-            buf[off..off + n].copy_from_slice(&src[..n]);
+            heap.push(b.to_vec());
+            return Ok((heap.len() - 1) as i128);
         }
-        Ty::Unit => {}
+        Ty::Bool => return Ok((b[0] != 0) as i128),
+        Ty::Unit => return Ok(0),
+        Ty::Opt(p) => (false, p, p),
+        Ty::Res(a, e) => (true, a, e),
         _ => {
-            let b = (payload_bits(v) as u64).to_le_bytes();
-            let n = b.len().min(slot);
-            buf[off..off + n].copy_from_slice(&b[..n]);
+            let mut raw = [0u8; 16];
+            raw[..n.min(16)].copy_from_slice(&b[..n.min(16)]);
+            return Ok(t.wrap(u128::from_le_bytes(raw) as i128));
+        }
+    };
+    let bit = opt_slot_bits(aggs, t) as usize;
+    let tag = b.get(bit / 8).ok_or("Option / Result のタグの位置が幅の外")? >> (bit % 8) & 1 != 0;
+    if !tagged && !tag {
+        return Ok(0);
+    }
+    let pay = if tagged && tag { err_pay } else { ok_pay };
+    // ペイロードの語はタグより下のビットだけ (タグと同じバイトにある上のビットは落とす)。
+    let mut pb = b[..(bit.div_ceil(8)).min(n)].to_vec();
+    if bit % 8 != 0 {
+        if let Some(l) = pb.last_mut() {
+            *l &= (1u8 << (bit % 8)) - 1;
         }
     }
-    buf[off + slot] = 1;
+    pb.resize(size_of(aggs, pay.ty()) as usize, 0);
+    let pv = decode_val(aggs, heap, pay.ty(), &pb)?;
+    Ok((if tag { TAG_BIT } else { 0 }) | pay_word(pay, pv, heap))
 }
 
-/// `write_opt` の逆。タグが 0 なら `None` (0)。集成体のペイロードは新しい置き場の項目にして、その添字を語にする。
-fn read_opt(buf: &[u8], off: usize, aggs: &[AggDef], t: Ty, heap: &mut Vec<Vec<u8>>) -> i128 {
-    let Ty::Opt(p) = t else { return 0 };
-    let slot = (opt_slot_bits(aggs, t) / 8) as usize;
-    if buf[off + slot] & 1 == 0 {
-        return 0;
-    }
-    match p.ty() {
-        Ty::Agg(ai) => {
-            let n = aggs[ai as usize].size as usize;
-            heap.push(buf[off..off + n].to_vec());
-            TAG_BIT | (heap.len() - 1) as i128
+/// 値 `v` (スカラー、または置き場の添字の集成体・`Option` / `Result`) を、バイト列 `buf` の `off` に書く。
+pub(crate) fn write_val(buf: &mut [u8], off: usize, aggs: &[AggDef], t: Ty, v: i128, heap: &[Vec<u8>]) -> Result<(), String> {
+    let bytes = encode_val(aggs, heap, t, v)?;
+    buf.get_mut(off..off + bytes.len()).ok_or("書き先が幅の外")?.copy_from_slice(&bytes);
+    Ok(())
+}
+
+/// `write_val` の逆: バイト列 `buf` の `off` から型 `t` の値を読む。
+pub(crate) fn read_val(buf: &[u8], off: usize, aggs: &[AggDef], t: Ty, heap: &mut Vec<Vec<u8>>) -> Result<i128, String> {
+    decode_val(aggs, heap, t, buf.get(off..).ok_or("読み元が幅の外")?)
+}
+
+/// 番地 `a` から型 `t` の値を読む (集成体・`Option` / `Result` は置き場に項目を積む)。
+fn mem_load(bm: &ByteMem, heap: &mut Vec<Vec<u8>>, t: Ty, a: i128) -> Result<i128, String> {
+    match t {
+        Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..) => {
+            let bytes = bm.read_bytes(a, size_of(&bm.aggs, t) as usize)?;
+            decode_val(&bm.aggs, heap, t, &bytes)
         }
-        Ty::Unit => TAG_BIT,
-        _ => {
-            let mut raw = [0u8; 8];
-            let n = raw.len().min(slot);
-            raw[..n].copy_from_slice(&buf[off..off + n]);
-            TAG_BIT | u64::from_le_bytes(raw) as i128
-        }
+        t => bm.read(a, t),
     }
 }
 
-/// 値 `v` (スカラー、または置き場の添字の集成体) を、バイト列 `buf` の `off` に書く。
-pub(crate) fn write_val(buf: &mut [u8], off: usize, aggs: &[AggDef], t: Ty, v: i128, heap: &[Vec<u8>]) {
-    if let Ty::Opt(_) = t {
-        return write_opt(buf, off, aggs, t, v, heap);
-    }
-    if let Ty::Agg(_) = t {
-        let src = &heap[v as usize];
-        buf[off..off + src.len()].copy_from_slice(src);
-    } else {
-        let n = size_of(aggs, t) as usize;
-        let bytes = (v as u128).to_le_bytes();
-        buf[off..off + n].copy_from_slice(&bytes[..n]);
+/// 番地 `a` へ型 `t` の値 `v` を書く (`mem_load` の逆)。
+fn mem_store(bm: &mut ByteMem, heap: &[Vec<u8>], t: Ty, a: i128, v: i128) -> Result<(), String> {
+    match t {
+        Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..) => {
+            let bytes = encode_val(&bm.aggs, heap, t, v)?;
+            bm.write_bytes(a, &bytes)
+        }
+        t => bm.write(a, t, v),
     }
 }
 
@@ -895,9 +963,10 @@ pub(crate) fn parse_int(bytes: &[u8], radix: u32, bits: u32, is_signed: bool, st
 /// 引数・戻り値はスカラー・ポインタに限る。
 pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
     use crate::ffi::{self, ArgV, RetTy};
-    let link = func.link.as_ref().expect("extern 関数に link がない");
+    let link = func.link.as_ref().ok_or("extern 関数に link がない")?;
     let (lib, sym) = crate::ffi::split_link(link);
-    let fnptr = ffi::lookup(lib, sym).map_err(|e| format!("extern {}: {}", func.fqn, e))?;
+    // 記号が見つからない文言は VM・ネイティブ (`kir_rt.c` の `panic: symbol ...`) と同じ (`extern <名>:` を付けない)。
+    let fnptr = ffi::lookup(lib, sym)?;
     let mut abi: Vec<ArgV> = vec![];
     for (v, (_, pt)) in argv.iter().zip(func.params().iter()) {
         abi.push(match pt {
@@ -963,7 +1032,27 @@ pub fn run_main(m: &Module, key: &str) -> Result<Outcome, String> {
     run_bounded(m, key, &[], None, None, false, true)
 }
 
+/// 領域の外・解放済みの領域を読み書きした `Err` の文言の頭 (VM の `Outcome::Panic` にする文言と同じ)。
+const MEM_FAULT_PREFIXES: [&str; 2] = ["不正なメモリアクセス", "use after free"];
+
+/// 死んだ値の読み (借用検査を外した入力・検査の抜け) は、内部エラーではなく panic (終了コード 101) で止める (VM と同じ意味。設計_信頼の変換.md 5.6)。
 fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: Option<u64>, agg_ret: bool, main: bool) -> Result<Outcome, String> {
+    // 入力 (KIR) が原因の Rust の panic (添字・unwrap) でプロセスを落とさず、決まった内部エラーの `Err` にする (const の評価が `ksn check` を落とさない)。
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_bounded_inner(m, key, args, limit, alloc, agg_ret, main)));
+    match r {
+        Ok(Err(e)) if MEM_FAULT_PREFIXES.iter().any(|p| e.starts_with(p)) => Ok(Outcome::Panic(e)),
+        Ok(r) => r,
+        Err(p) => {
+            let why = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            Err(format!("{}: {}", INTERNAL_ERR, why))
+        }
+    }
+}
+
+/// 実行中に Rust の panic が起きた (参照実行器の穴か壊れた KIR) ときの `Err` の文言の頭。
+pub const INTERNAL_ERR: &str = "kir_exec: 内部エラー (Rust の panic)";
+
+fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: Option<u64>, agg_ret: bool, main: bool) -> Result<Outcome, String> {
     let mut steps: u64 = 0;
     let index: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let Some(&entry) = index.get(key) else {
@@ -974,8 +1063,10 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
     }
     // エントリ自体が `extern` なら、ホストの C 関数を直接呼ぶ。
     if m.funcs[entry].link.is_some() {
-        let result = extern_call(&m.funcs[entry], args)?;
-        return Ok(Outcome::Value(result));
+        return Ok(match extern_call(&m.funcs[entry], args) {
+            Ok(result) => Outcome::Value(result),
+            Err(msg) => Outcome::Panic(msg),
+        });
     }
     let max_depth = depth_limit(m.depth);
     let counts: Vec<usize> = m.funcs.iter().map(|f| f.value_count()).collect();
@@ -1088,25 +1179,11 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::MemLoad { p, off } => {
                     let a = get(&stack[top], p) + *off as i128;
-                    match inst.ty {
-                        // 集成体は置き場に複製してその添字を返す (`Op::Load` と同じ)。
-                        Ty::Agg(ai) => {
-                            let blob = bm.read_bytes(a, m.aggs[ai as usize].size as usize)?;
-                            heap.push(blob);
-                            (heap.len() - 1) as i128
-                        }
-                        t => bm.read(a, t)?,
-                    }
+                    mem_load(&bm, &mut heap, inst.ty, a)?
                 }
                 Op::MemStore { ty, p, off, v } => {
                     let (a, x) = (get(&stack[top], p) + *off as i128, get(&stack[top], v));
-                    match ty {
-                        Ty::Agg(_) => {
-                            let blob = heap[x as usize].clone();
-                            bm.write_bytes(a, &blob)?;
-                        }
-                        _ => bm.write(a, *ty, x)?,
-                    }
+                    mem_store(&mut bm, &heap, *ty, a, x)?;
                     0
                 }
                 Op::HeapAlloc(n) => bm.alloc(get(&stack[top], n) as usize, false),
@@ -1119,8 +1196,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::Write { fd, data, nl } => {
                     let h = get(&stack[top], data) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let mut bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     if *nl {
                         bytes.push(b'\n');
@@ -1135,8 +1211,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::NetListen { addr } | Op::NetConnect { addr } => {
                     let h = get(&stack[top], addr) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     let s = std::str::from_utf8(&bytes).unwrap_or("");
                     let is_listen = matches!(inst.op, Op::NetListen { .. });
@@ -1296,8 +1371,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                         }
                         NetK::ConnectTimeout => {
                             let h = a(0) as usize;
-                            let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                            let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                            let (ptr, len) = fat_parts(&heap, h)?;
                             let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                             let s = std::str::from_utf8(&bytes).unwrap_or("");
                             match connect_until(s, a(1) as u64) {
@@ -1443,8 +1517,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 Op::Proc { .. } => return Err("std.process は参照実行器 (`ksn kir --run`) 未対応 (木走査 `ksn run` と LLVM ネイティブが対応)".into()),
                 Op::FsCreate { path } | Op::FsOpen { path } => {
                     let h = get(&stack[top], path) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     let s = std::str::from_utf8(&bytes).unwrap_or("");
                     let is_create = matches!(inst.op, Op::FsCreate { .. });
@@ -1465,15 +1538,13 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::FsExists { path } => {
                     let h = get(&stack[top], path) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     if std::path::Path::new(std::str::from_utf8(&bytes).unwrap_or("")).exists() { 1 } else { 0 }
                 }
                 Op::FsRemove { path } => {
                     let h = get(&stack[top], path) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     match std::fs::remove_file(std::path::Path::new(std::str::from_utf8(&bytes).unwrap_or(""))) {
                         Ok(()) => 0,
@@ -1486,8 +1557,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     for &ix in kind.path_slots() {
                         let a = &args[ix];
                         let h = get(&stack[top], a) as usize;
-                        let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                        let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                        let (ptr, len) = fat_parts(&heap, h)?;
                         let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                         paths.push(String::from_utf8(bytes).unwrap_or_default());
                     }
@@ -1642,7 +1712,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     // create_temp: 埋めた名前を template へ書き戻す。
                     if matches!(kind, FsK::CreateTemp | FsK::TempBeneath) && !tmpl_out.is_empty() {
                         let h = get(&stack[top], &args[if matches!(kind, FsK::TempBeneath) { 1 } else { 0 }]) as usize;
-                        let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
+                        let (ptr, _) = fat_parts(&heap, h)?;
                         bm.write_bytes(ptr, &tmpl_out)?;
                     }
                     match r {
@@ -1765,10 +1835,8 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     .unwrap_or(0),
                 Op::EnvVar { name } => {
                     let h = get(&stack[top], name) as usize;
-                    let fat_buf = &heap[h];
-                    let ptr = u64::from_le_bytes(fat_buf[0..8].try_into().expect("fat の ptr")) as usize;
-                    let len = u64::from_le_bytes(fat_buf[8..16].try_into().expect("fat の len")) as usize;
-                    let bytes = bm.read_bytes(ptr as i128, len)?;
+                    let (ptr, len) = fat_parts(&heap, h)?;
+                    let bytes = bm.read_bytes(ptr, len)?;
                     let name = std::str::from_utf8(&bytes).unwrap_or("");
                     match std::env::var(name) {
                         Ok(v) => {
@@ -1793,8 +1861,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::Eprint { data } => {
                     let h = get(&stack[top], data) as usize;
-                    let ptr = i64::from_le_bytes(heap[h][0..8].try_into().expect("fat の ptr")) as i128;
-                    let len = u64::from_le_bytes(heap[h][8..16].try_into().expect("fat の len")) as usize;
+                    let (ptr, len) = fat_parts(&heap, h)?;
                     let bytes = if len == 0 { vec![] } else { bm.read_bytes(ptr, len)? };
                     panic_text(&bytes);
                     0
@@ -1920,7 +1987,11 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     let func = &m.funcs[ci];
                     if func.link.is_some() {
                         let argv: Vec<i128> = args.iter().map(|a| get(&stack[top], a)).collect();
-                        let result = extern_call(func, &argv)?;
+                        // 外部の関数の解決・呼び出しの失敗は panic (終了コード 101。VM と同じ)。
+                        let result = match extern_call(func, &argv) {
+                            Ok(r) => r,
+                            Err(msg) => return Ok(Outcome::Panic(msg)),
+                        };
                         stack[top].vals[inst.dst as usize] = result;
                         stack[top].defd[inst.dst as usize] = true;
                         continue;
@@ -1965,7 +2036,7 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     };
                     for (fd, a) in fdefs.iter().zip(fields) {
                         let v = get(&stack[top], a);
-                        write_val(&mut buf, fd.off as usize, &m.aggs, fd.ty, v, &heap);
+                        write_val(&mut buf, fd.off as usize, &m.aggs, fd.ty, v, &heap)?;
                     }
                     heap.push(buf);
                     (heap.len() - 1) as i128
@@ -1990,10 +2061,10 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                             (heap.len() - 1) as i128
                         }
                         // 項目が無いときは `None` (タグが別の腕の値を読むことがある)。
-                        Ty::Opt(_) if missing => 0,
-                        t @ Ty::Opt(_) => {
+                        Ty::Opt(_) | Ty::Res(..) if missing => 0,
+                        t @ (Ty::Opt(_) | Ty::Res(..)) => {
                             let raw = blob[o..o + size_of(&m.aggs, t) as usize].to_vec();
-                            read_opt(&raw, 0, &m.aggs, t, &mut heap)
+                            read_val(&raw, 0, &m.aggs, t, &mut heap)?
                         }
                         t => read_scalar(blob, o, t),
                     }
@@ -2007,9 +2078,9 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     let Some(fty) = field_ty_at(d, *off) else {
                         return Err("setfield のフィールドがない".to_string());
                     };
-                    let mut buf = heap[h].clone();
+                    let mut buf = heap.get(h).cloned().ok_or_else(|| format!("setfield の項目 {} がない", h))?;
                     let vv = get(&stack[top], v);
-                    write_val(&mut buf, *off as usize, &m.aggs, fty, vv, &heap);
+                    write_val(&mut buf, *off as usize, &m.aggs, fty, vv, &heap)?;
                     heap.push(buf);
                     (heap.len() - 1) as i128
                 }
@@ -2018,7 +2089,10 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                     let v = get(&stack[top], a);
                     if inst.ty == Ty::I32 {
                         let h = v as usize;
-                        i32::from_le_bytes([heap[h][0], heap[h][1], heap[h][2], heap[h][3]]) as i128
+                        match heap.get(h).and_then(|b| b.get(0..4)) {
+                            Some(t) => i32::from_le_bytes([t[0], t[1], t[2], t[3]]) as i128,
+                            None => return Err(format!("列挙型の項目 {} がない・短い", h)),
+                        }
                     } else {
                         (v & TAG_BIT != 0) as i128
                     }
@@ -2034,24 +2108,11 @@ fn run_bounded(m: &Module, key: &str, args: &[i128], limit: Option<u64>, alloc: 
                 }
                 Op::Load(p) => {
                     let a = get(&stack[top], p);
-                    match inst.ty {
-                        Ty::Agg(ai) => {
-                            let blob = bm.read_bytes(a, m.aggs[ai as usize].size as usize)?;
-                            heap.push(blob);
-                            (heap.len() - 1) as i128
-                        }
-                        t => bm.read(a, t)?,
-                    }
+                    mem_load(&bm, &mut heap, inst.ty, a)?
                 }
                 Op::Store { ptr, val } => {
                     let (a, v) = (get(&stack[top], ptr), get(&stack[top], val));
-                    match vtys[fi][*val as usize] {
-                        Ty::Agg(_) => {
-                            let blob = heap[v as usize].clone();
-                            bm.write_bytes(a, &blob)?;
-                        }
-                        t => bm.write(a, t, v)?,
-                    }
+                    mem_store(&mut bm, &heap, vtys[fi][*val as usize], a, v)?;
                     0
                 }
                 Op::FieldAddr { a, off } => get(&stack[top], a) + *off as i128,
@@ -2358,7 +2419,34 @@ end t.dom
     }
 
     #[test]
-    fn out_of_bounds_access_is_an_internal_error() {
+    fn option_and_result_bytes_round_trip() {
+        use crate::kir::Pay;
+        // 入れ子の Option<Option<u64>>・Result<u64, bool>・集成体 (24 バイト) を持つ Option の、バイト列への往復 (幅は size_of、タグは枠の上の 1 ビット)。
+        static INNER: Pay = Pay::Opt(&Pay::U64);
+        let aggs = vec![AggDef { name: "tri".into(), size: 24, align: 8, kind: AggKind::Struct(vec![]), range: None }];
+        let mut heap: Vec<Vec<u8>> = vec![vec![7u8; 24]];
+        let nested = Ty::Opt(INNER);
+        let inner_v = TAG_BIT | 5;
+        let w = pay_word(INNER, inner_v, &mut heap);
+        for (t, v) in [
+            (nested, TAG_BIT | w),
+            (Ty::Opt(Pay::U64), 0),
+            (Ty::Res(Pay::U64, Pay::Bool), TAG_BIT | 1),
+            (Ty::Res(Pay::U64, Pay::Bool), 9),
+            (Ty::Opt(Pay::Agg(0)), TAG_BIT),
+        ] {
+            let bytes = encode_val(&aggs, &heap, t, v).unwrap();
+            assert_eq!(bytes.len(), size_of(&aggs, t) as usize);
+            let mut h2 = heap.clone();
+            let back = decode_val(&aggs, &mut h2, t, &bytes).unwrap();
+            assert_eq!(encode_val(&aggs, &h2, t, back).unwrap(), bytes, "{:?}", t);
+        }
+        assert_eq!(size_of(&aggs, Ty::Opt(Pay::Agg(0))), 32);
+        assert!(encode_val(&aggs, &[], Ty::Agg(0), 3).is_err());
+    }
+
+    #[test]
+    fn out_of_bounds_access_is_a_panic_like_the_vm() {
         let src = "kir 1
 
 fn t.oob key=t.oob uses=[alloc] panics=never stack=- ret=u8
@@ -2372,7 +2460,8 @@ fn t.oob key=t.oob uses=[alloc] panics=never stack=- ret=u8
     ret %4
 end t.oob
 ";
-        assert!(exec(src, "t.oob").unwrap_err().contains("不正なメモリアクセス"));
+        // VM と同じ意味 (panic、終了コード 101)。内部エラー (Err) ではない。
+        assert!(matches!(exec(src, "t.oob"), Ok(Outcome::Panic(m)) if m.starts_with("不正なメモリアクセス")));
     }
 
     #[test]
