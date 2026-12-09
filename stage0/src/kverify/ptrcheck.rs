@@ -5,7 +5,8 @@
 //! - MemLoad {p, off}: 区域 k が `Rec` なら (off, 結果の型) の欄があること (欄の型が `ptr#j` なら結果もその型。`ptr` へ忘れて読むのは可)。`One(t)` なら off = 0 で結果が t。`Elems` は直に読めない。
 //! - MemStore {ty, p, off, v}: 同じ形の欄に、`v` の型が欄の型へ流れること (型なしの `ptr` から `ptr#j` の欄へは書けない)。
 //! - PtrAdd {p, off} の結果が `ptr#k` (k ≥ 1): `p` が `Elems { elem, len_off }` の区域で、k の区域が `One(elem)`。`p` は見出しの記憶か `fat` の値の欄から読んだ値 (`mem.load` / `field`)、
-//!   `off` は `i * size_of(elem)` (size = 1 なら `i` そのもの)、`i` と、`p` と同じ入れ物の `len_off` 後ろの欄から読んだ `len` を取る `index.check i, len` がその PtrAdd を支配すること。
+//!   `off` は `i * size_of(elem)` (size = 1 なら `i` そのもの)、`i` と、`p` と同じ入れ物の `len_off` 後ろの欄から読んだ `len` を取る `index.check i, len` がその PtrAdd を支配すること
+//!   (または `i < len` の分岐の、その辺だけから入るブロックがその PtrAdd を支配すること。`while i < len` の本体)。
 //!   結果が `ptr` なら (範囲は言わず) 忘れるだけ。
 //! - bitcast: 参照 `ref<T>` ⇔ `ptr#k` は区域 k が `One(T)` のとき。`ptr` ⇔ 参照と、`ptr` → `ptr#k` (区域を作る) は型なしの Ptr の命令。
 //!
@@ -245,7 +246,32 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), a: u32, r: u32, p: VId, off: VId) ->
             }
         }
     }
-    Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check がない".into())
+    // もう 1 つの証拠: 添字 < 長さの分岐の、その辺だけから入るブロック (`while i < len` の本体など) が使う所を支配する。
+    let mut edges: HashMap<usize, usize> = HashMap::new();
+    for bi in (0..c.f.blocks.len()).filter(|bi| c.dom.reachable(*bi)) {
+        for t in succs(c.f, bi) {
+            *edges.entry(t).or_default() += 1;
+        }
+    }
+    for (bi, b) in c.f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
+        let Term::BrIf(cv, t, e) = &b.term else { continue };
+        let Some(Op::Cmp { cc, ty: Ty::Usize, a, b: bb }) = c.defs.get(cv).map(|d| &d.2.op) else { continue };
+        // (辺の先, 添字, 長さ): 真の辺で i < len か len > i、偽の辺で i >= len の否定か len <= i の否定。
+        let facts = [(t.0, *cc, *a, *bb, true), (e.0, *cc, *a, *bb, false)];
+        for (to, cc, l, r, on_true) in facts {
+            let lt = match (cc, on_true) {
+                (Cc::Lt, true) | (Cc::Ge, false) => Some((l, r)),
+                (Cc::Gt, true) | (Cc::Le, false) => Some((r, l)),
+                _ => None,
+            };
+            if let Some((i2, len)) = lt {
+                if i2 == iv && is_len(len) && to != 0 && edges.get(&to) == Some(&1) && c.dom.dominates(to, at.0) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐) がない".into())
 }
 
 /// 型なしの Ptr の命令の数 (関数ごと。検算に失敗したら 0)。証明書の前提 (区域 0) の材料。
@@ -300,6 +326,38 @@ mod tests {
     ret %7
 ";
         assert!(run(other).unwrap_err().contains("index.check"));
+    }
+
+    const LOOP: &str = "  b0(%0: ptr#1):
+    %2: usize = mem.load.usize %0 +8
+    %3: ptr#2 = mem.load.ptr#2 %0 +0
+    %4: usize = const.usize 0
+    br b1(%4)
+  b1(%7: usize):
+    %9: bool = icmp.lt.usize %7, %2
+    br_if %9, b2(), b3()
+  b2():
+    %10: usize = const.usize 8
+    %11: usize = mul.usize.wrap %7, %10
+    %12: ptr#3 = ptr.add %3, %11
+    %13: u64 = mem.load.u64 %12 +0
+    %16: usize = const.usize 1
+    %17: usize = add.usize.wrap %7, %16
+    br b1(%17)
+  b3():
+    %18: unit = const.unit ()
+    ret %18
+";
+    const LOOP_AREAS: &str = "area#1 rec 24 0:ptr#2,8:usize,16:usize\narea#2 elems u64 8\narea#3 one u64\n";
+
+    #[test]
+    fn loop_condition_is_evidence_but_only_on_its_edge() {
+        // `ksn kir` が出す for 文の形 (`icmp.lt i, len` の真の辺の本体で i * 8 の番地を読む)。
+        let m = module(LOOP_AREAS, LOOP);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        // 分岐の向きを入れ替える (本体が偽の辺 = i >= len の側) と証拠にならない。
+        let m = module(LOOP_AREAS, &LOOP.replace("br_if %9, b2(), b3()", "br_if %9, b3(), b2()"));
+        assert!(check(&m, &m.funcs[0]).unwrap_err().contains("index.check"));
     }
 
     #[test]
