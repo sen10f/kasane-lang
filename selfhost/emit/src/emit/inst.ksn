@@ -820,7 +820,10 @@ fn emit.inst.inst(g: &mut emit.G, l: &str) -> () uses [alloc] panics may pub
     } else if base == "mem" {
         let t = args.trim()
         let p = emit.util.vid(emit.util.nth(t, " ", 0usize))
-        let tail = emit.util.after(t, t.find(" ").unwrap_or(t.len()))
+        let tail = emit.util.after(t, match t.find(" ") {
+            Some(val) => val
+            None => t.len()
+        })
         if s1 == "load" {
             emit.inst.mem_load(g, dst, ty, p, emit.util.off(emit.util.nth(tail, ",", 0usize)))
         } else {
@@ -1689,7 +1692,10 @@ fn emit.inst.utf8_valid(g: &mut emit.G, dst: usize, p: usize, n: usize) -> () us
 end emit.inst.utf8_valid
 
 fn emit.inst.vt(g: &emit.G, v: usize) -> usize uses [] panics never pub
-    *g.lay.vty.get(v).unwrap_or(&0usize)
+    match g.lay.vty.get(v) {
+        Some(val) => *val
+        None => 0usize
+    }
 end emit.inst.vt
 
 fn emit.inst.wrap_opt(g: &mut emit.G, dst: usize, ty: usize, tag: bool, a: usize) -> () uses [alloc] panics may pub

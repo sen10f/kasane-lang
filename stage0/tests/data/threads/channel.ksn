@@ -1,6 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move tx] {
@@ -9,7 +12,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let producer = match spawned {
         Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut sum = 0u64
     loop {
@@ -22,11 +25,14 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     }
     producer.join()
     core.check.eq(sum, 333_833_500u64)
-    let made_text = std.sync.channel::<alloc.string.String, std.alloc.System>(
+    let made_text = std.sync.channel::<std.string.String, std.alloc.System>(
         std.alloc.SYSTEM,
         3usize,
     )
-    let (text_tx, text_rx) = made_text.map_err(t.oom)?
+    let (text_tx, text_rx) = match made_text {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let counting = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> usize capture [move text_rx] {
@@ -44,13 +50,13 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let consumer = match counting {
         Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut i = 0u32
     while i < 50u32 {
         core.mem.drop(match text_tx.send(t.message(i)) {
             Ok(_) => 0u32
-            Err(_e) => core.panic.panic("send failed")
+            Err(_) => core.panic.panic("send failed")
         })
         i = i + 1u32
     }
@@ -61,15 +67,15 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     Ok(())
 end t.main
 
-fn t.message(i: u32) -> alloc.string.String uses [alloc] panics may
+fn t.message(i: u32) -> std.string.String uses [alloc] panics may
     let mut s = std.string.String.new()
     core.mem.drop(match s.push_str("hello") {
         Ok(_) => 0u32
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     })
     core.mem.drop(match s.push_u64(u64.from_u32(i)) {
         Ok(_) => 0u32
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     })
     s
 end t.message
@@ -86,7 +92,7 @@ fn t.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [state] panics may
     while i <= count {
         core.mem.drop(match tx.send(i.wrapping_mul(i)) {
             Ok(_) => 0u32
-            Err(_e) => core.panic.panic("send failed")
+            Err(_) => core.panic.panic("send failed")
         })
         i = i + 1u32
     }

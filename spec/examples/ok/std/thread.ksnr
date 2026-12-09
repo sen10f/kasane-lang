@@ -11,6 +11,6 @@ fn peek(p: *const u8) -> u8 {
 
 pub fn yield_now() {
     unsafe { safety!("yield", "sched_yield は副作用なしで常に成功する");
-        let _r = sched_yield();
+        let _ = sched_yield();
     }
 }

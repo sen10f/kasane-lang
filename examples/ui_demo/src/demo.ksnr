@@ -162,7 +162,7 @@ fn main() -> Result<(), std::io::Error> {
                     Some(e) => e,
                     None => break,
                 };
-                let _action = update(&mut app, &mut ctx, ev);
+                let _ = update(&mut app, &mut ctx, ev);
             }
             let frame_path = if f.wrapping_add(1usize) == frames {
                 out_path
@@ -282,13 +282,13 @@ pub fn render_frame(app: &App, gpu_ctx: &mut ui::render::GpuCtx, path: &str) {
     let mut rects = [rq; 256];
     let mut glyphs: [std::display::GlyphQuad; 0] = [];
     let (nr, _ng) = render::batch(list.as_slice(), rects.as_mut_slice(), glyphs.as_mut_slice());
-    let _nr = nr;
+    core::mem::drop(nr);
     let rect_slice = rects.as_slice();
     core::mem::drop(gpu_ctx.begin(0.1f32, 0.1f32, 0.1f32, 1.0f32));
     gpu_ctx.draw_rects(rect_slice);
     gpu_ctx.finish();
     let mut rgba = [0u8; 1_920_000];
-    let _got = gpu_ctx.readback(&mut rgba);
+    let _ = gpu_ctx.readback(&mut rgba);
     core::mem::drop(gpu_ctx.png_write(path, W, H, &rgba))
 }
 
@@ -431,14 +431,21 @@ pub fn visible_range(rc: usize, scroll: f32) -> (usize, usize) {
     if rc == 0usize {
         (0usize, 0usize)
     } else {
-        let f = (scroll / ROW_H).trunc_to_usize().unwrap_or(0usize);
+        let f = match (scroll / ROW_H).trunc_to_usize() {
+            Some(val) => val,
+            None => 0usize,
+        };
         let first = if f > rc {
             rc
         } else {
             f
         };
         let lf = (scroll + LIST_H) / ROW_H;
-        let l0 = lf.trunc_to_usize().unwrap_or(0usize).wrapping_add(1usize);
+        let lt = match lf.trunc_to_usize() {
+            Some(v) => v,
+            None => 0usize,
+        };
+        let l0 = lt.wrapping_add(1usize);
         let last = if l0 > rc {
             rc
         } else {
@@ -493,7 +500,7 @@ fn text_input_when_focused() {
         app.focus_input = true;
         let mut ctx = event::Ctx::new();
         let ev = event::Event::TextInput(bytes("abc"));
-        let _action = update(&mut app, &mut ctx, &ev);
+        let _ = update(&mut app, &mut ctx, &ev);
         core::check::eq(app.text.len(), 3usize)
 }
 

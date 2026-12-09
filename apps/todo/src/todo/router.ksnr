@@ -23,9 +23,15 @@ pub fn authenticate_user(db: &mut todo::store::Store, token: &str, now: i64) -> 
 }
 
 fn create(db: &mut todo::store::Store, owner_id: i64, body: &str) -> Result<todo::http::Response, todo::error::Error> {
-    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let doc = match std::json::parse(body) {
+        Ok(w) => w,
+        Err(err) => return Err(error::from_json(err)),
+    };
     let root = doc.root();
-    let (title, created_at) = model::from_create_value(&doc, root).map_err(error::from_json)?;
+    let (title, created_at) = match model::from_create_value(&doc, root) {
+        Ok(w) => w,
+        Err(err) => return Err(error::from_json(err)),
+    };
     let added = db.add(title.as_str(), created_at.as_str(), owner_id)?;
     let s = model::to_json(added)?;
     Ok(http::json_response(201u16, s))
@@ -97,7 +103,10 @@ fn list_all(db: &todo::store::Store, q: &str, page: usize, page_size: usize) -> 
 #[uses(alloc, io::fs::write, rand, time::wall)]
 #[panics(never)]
 pub fn login(db: &mut todo::store::Store, body: &str, ttl_seconds: u64) -> Result<todo::http::Response, todo::error::Error> {
-    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let doc = match std::json::parse(body) {
+        Ok(w) => w,
+        Err(err) => return Err(error::from_json(err)),
+    };
     let root = doc.root();
     let username_v = std::json::decode_field(&doc, root, "username", 0usize)?;
     let username = std::json::decode_string(&doc, username_v)?;
@@ -137,7 +146,10 @@ pub fn logout(db: &mut todo::store::Store, token: &str) -> Result<todo::http::Re
 }
 
 fn patch(db: &mut todo::store::Store, _owner_id: i64, id: i64, body: &str) -> Result<todo::http::Response, todo::error::Error> {
-    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let doc = match std::json::parse(body) {
+        Ok(w) => w,
+        Err(err) => return Err(error::from_json(err)),
+    };
     let root = doc.root();
     let done_v = std::json::decode_field(&doc, root, "done", 0usize)?;
     let done = match std::json::decode_bool(&doc, done_v) {
@@ -240,7 +252,10 @@ fn read_page_size(query: &str) -> usize {
 #[uses(alloc, io::fs::write, rand, time::wall)]
 #[panics(never)]
 pub fn register(db: &mut todo::store::Store, body: &str) -> Result<todo::http::Response, todo::error::Error> {
-    let doc = std::json::parse(body).map_err(error::from_json)?;
+    let doc = match std::json::parse(body) {
+        Ok(w) => w,
+        Err(err) => return Err(error::from_json(err)),
+    };
     let root = doc.root();
     let username_v = std::json::decode_field(&doc, root, "username", 0usize)?;
     let username = std::json::decode_string(&doc, username_v)?;

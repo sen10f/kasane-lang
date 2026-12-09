@@ -47,7 +47,7 @@ end t.pick
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics may
     core.check.eq(t.pick(Some(4u32)), 5u32)
     std.io.print_line("picked")?
-    let _v = t.pick(None)
+    let _ = t.pick(None)
     std.io.print_line("unreached")?
     Ok(())
 end t.main

@@ -276,7 +276,7 @@ end ui.tree_test.Suite.test_find_key
 
 test ui.tree_test.Suite.test_find_key_missing
     let mut t = ui.tree.Tree.new()
-    let _root = ui.tree_test.push_block(&mut t)
+    let _ = ui.tree_test.push_block(&mut t)
     if let Some(_) = t.find_key(1u64) {
         core.check.is_true(false)
     }

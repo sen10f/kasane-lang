@@ -82,6 +82,7 @@ end t.main
 
 #[test]
 fn native_range_local_fold_count_and_option_combinators() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = format!(
         r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let factor = 3i32

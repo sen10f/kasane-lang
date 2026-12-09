@@ -546,7 +546,10 @@ fn app.handle(stream: &mut std.net.TcpStream, root: &'static str) -> Result<(), 
         Some(r) => r
         None => return Ok(())
     }
-    let raw = req.path.as_str().strip_prefix("/").unwrap_or("")
+    let raw = match req.path.as_str().strip_prefix("/") {
+        Some(rest) => rest
+        None => ""
+    }
     let rel = if raw.is_empty() {
         "index.html"
     } else {
@@ -731,7 +734,10 @@ fn t.conv(e: alloc.alloc.AllocError) -> t.Error uses [] panics never
 end t.conv
 
 fn t.main() -> Result<(), t.Error> uses [alloc] panics never
-    let s = std.string.String.from_str("hello").map_err(t.conv)?
+    let s = match std.string.String.from_str("hello") {
+        Ok(made) => made
+        Err(e) => return Err(t.conv(e))
+    }
     let r = s.as_str()
     core.mem.drop(r)
     core.mem.drop(s)

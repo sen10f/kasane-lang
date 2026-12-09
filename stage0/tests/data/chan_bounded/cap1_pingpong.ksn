@@ -1,6 +1,9 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move tx] {
@@ -8,7 +11,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             while i <= 1000u32 {
                 core.mem.drop(match tx.send(i) {
                     Ok(_) => 0u32
-                    Err(_e) => core.panic.panic("send failed")
+                    Err(_) => core.panic.panic("send failed")
                 })
                 i = i + 1u32
             }
@@ -16,7 +19,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let producer = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut sum = 0u32
     loop {
@@ -28,7 +31,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
         }
     }
     producer.join()
-    core.check.eq(sum, 500500u32)
+    core.check.eq(sum, 500_500u32)
     std.io.print_line("cap1 ok")
 end t.main
 

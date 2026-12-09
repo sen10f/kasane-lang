@@ -70,7 +70,10 @@ pub fn debug<A: alloc::alloc::Allocator, T: core::fmt::Debug>(b: &mut alloc::str
 #[uses()]
 #[panics(never)]
 fn digit(d: u64, upper: bool) -> char {
-    let n = u32.try_from_u64(d).unwrap_or(0u32);
+    let n = match u32.try_from_u64(d) {
+        Ok(w) => w,
+        Err(_) => 0u32,
+    };
     let c = match n {
         0u32 => '0',
         1u32 => '1',
@@ -138,11 +141,18 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
     if value < 0i64 {
         let mut mag = 9_223_372_036_854_775_808u64;
         if value != core::num::i64::MIN {
-            mag = u64.try_from_i64(value.wrapping_neg()).unwrap_or(0u64)
+            mag = match u64.try_from_i64(value.wrapping_neg()) {
+                Ok(w) => w,
+                Err(_) => 0u64,
+            }
         }
         write_mag(b, true, mag, spec)
     } else {
-        write_mag(b, false, u64.try_from_i64(value).unwrap_or(0u64), spec)
+        let mag = match u64.try_from_i64(value) {
+            Ok(w) => w,
+            Err(_) => 0u64,
+        };
+        write_mag(b, false, mag, spec)
     }
 }
 
@@ -152,9 +162,17 @@ fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: 
     let radix = u64.from_u32(spec.radix);
     let mut n = 1usize;
     let mut div = 1u64;
-    while mag.checked_div(div).unwrap_or(0u64) >= radix {
+    let mut quot = match mag.checked_div(div) {
+        Some(w) => w,
+        None => 0u64,
+    };
+    while quot >= radix {
         div = div.wrapping_mul(radix);
-        n = n.wrapping_add(1usize)
+        n = n.wrapping_add(1usize);
+        quot = match mag.checked_div(div) {
+            Some(w) => w,
+            None => 0u64,
+        }
     }
     let mut total = n;
     if neg {
@@ -176,9 +194,19 @@ fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: 
     }
     let mut rest = mag;
     while div > 0u64 {
-        b.push(digit(rest.checked_div(div).unwrap_or(0u64), spec.upper))?;
-        rest = rest.checked_rem(div).unwrap_or(0u64);
-        div = div.checked_div(radix).unwrap_or(0u64)
+        let digit = match rest.checked_div(div) {
+            Some(w) => w,
+            None => 0u64,
+        };
+        b.push(crate::alloc::fmt::digit(digit, spec.upper))?;
+        rest = match rest.checked_rem(div) {
+            Some(w) => w,
+            None => 0u64,
+        };
+        div = match div.checked_div(radix) {
+            Some(w) => w,
+            None => 0u64,
+        }
     }
     if spec.left {
         pad(b, spec.fill, fill_n)?

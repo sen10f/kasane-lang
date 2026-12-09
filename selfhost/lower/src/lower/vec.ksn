@@ -153,7 +153,7 @@ fn lower.vec.gen(env: &types.env.Env, c: &mut lower.cx.Cx, key: &str, subs: &std
         ps.push(value)?
         eff = "[alloc]"
     }
-    let _b0 = lower.cx.blk(c, &ps)?
+    let _ = lower.cx.blk(c, &ps)?
     lower.cx.goto(c, 0usize)
     let mut r = lower.cx.R {
         v: 0usize

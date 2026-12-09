@@ -15,7 +15,7 @@ const MIXED: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never
 end t.add
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _x = t.add(1i32, 2i32)
+    let _ = t.add(1i32, 2i32)
     Ok(())
 end t.main
 
@@ -29,7 +29,7 @@ test t.add.test_add
 end t.add.test_add
 
 test t.nap.test_nap
-    let _r = t.nap()
+    let _ = t.nap()
 end t.nap.test_nap
 ";
 

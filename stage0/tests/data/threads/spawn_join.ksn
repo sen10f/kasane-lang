@@ -1,8 +1,17 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let mut v = std.vec.Vec.new()
-    v.push(10u32).map_err(t.oom)?
-    v.push(20u32).map_err(t.oom)?
-    v.push(12u32).map_err(t.oom)?
+    match v.push(10u32) {
+        Ok(w) => w
+        Err(e) => return Err(t.oom(e))
+    }
+    match v.push(20u32) {
+        Ok(w) => w
+        Err(e) => return Err(t.oom(e))
+    }
+    match v.push(12u32) {
+        Ok(w) => w
+        Err(e) => return Err(t.oom(e))
+    }
     let base = 100u32
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
@@ -16,7 +25,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let h = match spawned {
         Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let sum = h.join()
     core.check.eq(sum, 142u32)
@@ -28,7 +37,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let h2 = match other {
         Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     core.check.eq(h2.join(), true)
     core.mem.drop(std.io.print_line("spawn ok"))

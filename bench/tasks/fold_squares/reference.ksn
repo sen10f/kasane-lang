@@ -1,9 +1,7 @@
 fn bench.sum_of_squares(n: u32) -> u32 uses [] panics may
-    core.iter.fold(
-        core.iter.range(0u32, n),
-        0u32,
-        fn(acc: u32, x: u32) -> u32 capture [] {
-            acc + x * x
-        },
-    )
+    let mut acc = 0u32
+    for x in core.iter.range(0u32, n) {
+        acc = acc + x * x
+    }
+    acc
 end bench.sum_of_squares

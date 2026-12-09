@@ -50,13 +50,10 @@ fn app.misc.apply[F: core.ops.Fn<(i32,), i32, E, P>, E: uses, P: panics](f: F) -
 end app.misc.apply
 
 fn app.misc.call_all(items: &[i32], _h: &dyn std.net.Handler<[io.handle], never> + 'static, g: fn(i32) -> i32 uses [] panics never) -> i32 uses [] panics never pub
-    let _doubled = core.iter.map(
-        items.iter(),
-        fn(x: &i32) -> i32 capture [move g] {
-            let y = g(*x)
-            y.wrapping_add(1i32)
-        },
-    )
+    for x in items.iter() {
+        let y = g(*x)
+        core.mem.drop(y.wrapping_add(1i32))
+    }
     app.misc.apply(g)
 end app.misc.call_all
 
@@ -72,7 +69,10 @@ fn app.misc.sum(xs: &[i32]) -> i32 uses [] panics never pub
     let mut acc = 0i32
     let mut i = 0usize
     while i < xs.len() {
-        acc = acc.wrapping_add(xs.get(i).unwrap_or(0i32))
+        acc = acc.wrapping_add(match xs.get(i) {
+            Some(v) => v
+            None => 0i32
+        })
         i = i.wrapping_add(1usize)
     }
     loop {

@@ -27,7 +27,7 @@ const LOWERABLE: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never
 end t.add
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _x = t.add(1i32, 2i32)
+    let _ = t.add(1i32, 2i32)
     Ok(())
 end t.main
 ";
@@ -116,7 +116,7 @@ fn t.f() -> usize uses [] panics never
 end t.f
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _n = t.f()
+    let _ = t.f()
     Ok(())
 end t.main
 
@@ -277,7 +277,7 @@ fn d3_forms_in_a_dependency_are_not_errors() {
     let dep = (head.to_string() + tail.split_once("end t.main\n\n").unwrap().1).replace("t.", "d3dep.").replace("panics never\n", "panics never pub\n").replace("end d3dep.S", "end d3dep.S").replacen("type d3dep.S", "type d3dep.S pub", 1);
     std::fs::write(root.join("dep/src/d3dep.ksn"), dep.trim_end().to_string() + "\n").unwrap();
     std::fs::write(root.join("app/kasane.toml"), "[package]\nname = \"d3app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\nd3dep = { path = \"../dep\" }\n").unwrap();
-    std::fs::write(root.join("app/src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _n = d3dep.f()\n    Ok(())\nend t.main\n").unwrap();
+    std::fs::write(root.join("app/src/t.ksn"), "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _ = d3dep.f()\n    Ok(())\nend t.main\n").unwrap();
     let app = Tmp(root.join("app"));
     let _ = run(&["fmt"], &app.0);
     let _ = first::update(&|a: &[&str]| run(a, &app.0));

@@ -13,8 +13,8 @@ fn undef.k() -> i32 uses [] panics never
     let b = zz
     let c = other.nothere()
     let d = other.g()
-    let _e = other.E.Nope
-    let _f = Nope {
+    let _ = other.E.Nope
+    let _ = Nope {
         a: 1i32
     }
     let g = other.f()
@@ -23,7 +23,7 @@ fn undef.k() -> i32 uses [] panics never
     }
     let i = inner
     let q: Foo = 1i32
-    let _j = fn(x: i32) -> i32 capture [&zz] {
+    let _ = fn(x: i32) -> i32 capture [&zz] {
         x
     }
     let m = match other.E.A {

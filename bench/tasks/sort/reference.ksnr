@@ -1,5 +1,8 @@
 fn at(xs: &std::vec::Vec<u32>, i: usize) -> u32 {
-    *xs.as_slice().get(i).unwrap_or(&0u32)
+    match xs.as_slice().get(i) {
+        Some(w) => *w,
+        None => 0u32,
+    }
 }
 
 #[uses()]
@@ -42,8 +45,14 @@ fn main() -> Result<(), std::io::Error> {
     }
     insertion_sort(&mut v);
     core::check::eq(v.len(), 5usize);
-    core::check::eq(*v.as_slice().get(0usize).unwrap_or(&0u32), 1u32);
-    core::check::eq(*v.as_slice().get(4usize).unwrap_or(&0u32), 9u32);
+    core::check::eq(match v.as_slice().get(0usize) {
+        Some(w) => *w,
+        None => 0u32,
+    }, 1u32);
+    core::check::eq(match v.as_slice().get(4usize) {
+        Some(w) => *w,
+        None => 0u32,
+    }, 9u32);
     core::check::eq(at(&v, 1usize), 2u32);
     core::check::eq(at(&v, 2usize), 3u32);
     core::check::eq(at(&v, 3usize), 5u32);

@@ -1,0 +1,7 @@
+fn t.a(o: Option<u32>) -> u32 uses [] panics never
+    o.unwrap_or(1u32)
+end t.a
+
+fn t.main() -> () uses [] panics never
+    ()
+end t.main

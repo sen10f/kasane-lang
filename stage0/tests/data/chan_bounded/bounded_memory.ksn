@@ -2,15 +2,18 @@ static t.SENT: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u64, std.alloc.System>(std.alloc.SYSTEM, 4usize)
-    let (tx, rx) = made.map_err(t.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move tx] {
             let mut i = 0u64
-            while i < 20000u64 {
+            while i < 20_000u64 {
                 core.mem.drop(match tx.send(i) {
                     Ok(_) => 0u32
-                    Err(_e) => core.panic.panic("send failed")
+                    Err(_) => core.panic.panic("send failed")
                 })
                 let mut g = t.SENT.lock()
                 let r = g.get_mut()
@@ -22,7 +25,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let producer = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut got = 0u64
     let mut worst = 0u64
@@ -41,7 +44,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
         }
     }
     producer.join()
-    core.check.eq(got, 20000u64)
+    core.check.eq(got, 20_000u64)
     core.check.is_true(worst <= 5u64)
     std.io.print_line("bounded ok")
 end t.main

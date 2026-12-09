@@ -53,7 +53,7 @@ fn lower.str.enc(o: &mut std.string.String, k: &mut usize, base: usize, n: usize
         cs.push_str(lower.cx.dec(j)?.as_str())?
         cs.push_str(", %")?
         cs.push_str(lower.cx.dec(b)?.as_str())?
-        let _q1 = lower.str.row(o, k, "unit", cs.as_str())?
+        let _ = lower.str.row(o, k, "unit", cs.as_str())?
     }
     let w = lower.str.row(o, k, "usize", lower.cx.cat2("const.usize ", lower.cx.dec(n)?.as_str())?.as_str())?
     o.push_str("    br b9(%")?
@@ -170,8 +170,8 @@ fn lower.str.push_char_text(o: &mut std.string.String, fq: &str, key: &str, rt: 
     let ncap = lower.str.row(o, &mut k, "usize", lower.str.op2("add.usize.wrap ", s2, four)?.as_str())?
     let p0 = lower.str.row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?
     let np = lower.str.row(o, &mut k, "ptr", lower.str.op2("heap.realloc ", p0, ncap)?.as_str())?
-    let _q2 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.ptr %0 +0, %", lower.cx.dec(np)?.as_str())?.as_str())?
-    let _q3 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +16, %", lower.cx.dec(ncap)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.ptr %0 +0, %", lower.cx.dec(np)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +16, %", lower.cx.dec(ncap)?.as_str())?.as_str())?
     o.push_str("    br b2()\n")?
     lower.str.bh(o, 2usize, "")?
     let p1 = lower.str.row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?
@@ -209,7 +209,7 @@ fn lower.str.push_char_text(o: &mut std.string.String, fq: &str, key: &str, rt: 
     hd.push_str(": usize")?
     lower.str.bh(o, 9usize, hd.as_str())?
     let nl = lower.str.row(o, &mut k, "usize", lower.str.op2("add.usize.wrap ", len0, wp)?.as_str())?
-    let _q4 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +8, %", lower.cx.dec(nl)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +8, %", lower.cx.dec(nl)?.as_str())?.as_str())?
     let u = lower.str.row(o, &mut k, "unit", "const.unit ()")?
     let okv = lower.str.row(o, &mut k, rt, lower.cx.cat2("ok %", lower.cx.dec(u)?.as_str())?.as_str())?
     o.push_str("    ret %")?
@@ -331,8 +331,8 @@ fn lower.str.push_u64_text(o: &mut std.string.String, fq: &str, key: &str, rt: &
     let ncap = lower.str.row(o, &mut k, "usize", lower.str.op2("add.usize.wrap ", s2, four)?.as_str())?
     let p0 = lower.str.row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?
     let np = lower.str.row(o, &mut k, "ptr", lower.str.op2("heap.realloc ", p0, ncap)?.as_str())?
-    let _q2 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.ptr %0 +0, %", lower.cx.dec(np)?.as_str())?.as_str())?
-    let _q3 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +16, %", lower.cx.dec(ncap)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.ptr %0 +0, %", lower.cx.dec(np)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +16, %", lower.cx.dec(ncap)?.as_str())?.as_str())?
     o.push_str("    br b2()\n")?
     lower.str.bh(o, 2usize, "")?
     let p1 = lower.str.row(o, &mut k, "ptr", "mem.load.ptr %0 +0")?
@@ -386,7 +386,7 @@ fn lower.str.push_u64_text(o: &mut std.string.String, fq: &str, key: &str, rt: &
     let mut sw = lower.cx.cat2("mem.store.u8 %", lower.cx.dec(dst)?.as_str())?
     sw.push_str(" +0, %")?
     sw.push_str(lower.cx.dec(ch)?.as_str())?
-    let _sw = lower.str.row(o, &mut k, "unit", sw.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", sw.as_str())?
     let x2 = lower.str.row(o, &mut k, "u64", lower.str.op2("div.u64.trap ", x6, ten)?.as_str())?
     let dn = lower.str.row(o, &mut k, "bool", lower.str.op2("icmp.eq.usize ", i1, zus)?.as_str())?
     o.push_str("    br_if %")?
@@ -398,7 +398,7 @@ fn lower.str.push_u64_text(o: &mut std.string.String, fq: &str, key: &str, rt: &
     o.push_str(")\n")?
     lower.str.bh(o, 7usize, "")?
     let nl = lower.str.row(o, &mut k, "usize", lower.str.op2("add.usize.wrap ", len0, d3)?.as_str())?
-    let _q4 = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +8, %", lower.cx.dec(nl)?.as_str())?.as_str())?
+    let _ = lower.str.row(o, &mut k, "unit", lower.cx.cat2("mem.store.usize %0 +8, %", lower.cx.dec(nl)?.as_str())?.as_str())?
     let u = lower.str.row(o, &mut k, "unit", "const.unit ()")?
     let okv = lower.str.row(o, &mut k, rt, lower.cx.cat2("ok %", lower.cx.dec(u)?.as_str())?.as_str())?
     o.push_str("    ret %")?

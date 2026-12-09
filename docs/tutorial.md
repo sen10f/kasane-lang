@@ -612,8 +612,14 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)
     core.check.is_true(a.is_empty())
     core.check.eq(a.len(), 0usize)
-    let h0 = a.insert(1u32).map_err(t.oom)?
-    let h1 = a.insert(2u32).map_err(t.oom)?
+    let h0 = match a.insert(1u32) {
+        Ok(h) => h
+        Err(e) => return Err(t.oom(e))
+    }
+    let h1 = match a.insert(2u32) {
+        Ok(h) => h
+        Err(e) => return Err(t.oom(e))
+    }
     core.check.eq(a.len(), 2usize)
     core.check.is_true(a.contains(h0))
     core.check.eq(a.get(h0), Some(&1u32))
@@ -629,7 +635,10 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     core.check.is_true(a.get(h1).is_none())
     core.check.is_true(!a.contains(h1))
     core.check.eq(a.len(), 1usize)
-    let h2 = a.insert(3u32).map_err(t.oom)?
+    let h2 = match a.insert(3u32) {
+        Ok(h) => h
+        Err(e) => return Err(t.oom(e))
+    }
     core.check.is_true(h2 != h1)
     core.check.eq(a.get(h2), Some(&3u32))
     core.mem.drop(std.io.print_line("arena ok"))

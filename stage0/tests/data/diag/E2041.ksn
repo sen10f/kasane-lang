@@ -1,4 +1,5 @@
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _ = 1u8
+    let x = 1u8
+    let _ = x
     Ok(())
 end t.main

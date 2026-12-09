@@ -125,7 +125,10 @@ fn shortener.store.read_text(path: &str) -> Result<std.string.String, shortener.
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
     }
     let mut text = std.string.String.new()
-    text.push_bytes(data.as_slice()).map_err(error.push_failed)?
+    match text.push_bytes(data.as_slice()) {
+        Ok(v) => v
+        Err(err) => return Err(error.push_failed(err))
+    }
     Ok(text)
 end shortener.store.read_text
 

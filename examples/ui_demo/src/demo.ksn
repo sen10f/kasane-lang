@@ -148,7 +148,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
                     Some(e) => e
                     None => break
                 }
-                let _action = demo.update(&mut app, &mut ctx, ev)
+                let _ = demo.update(&mut app, &mut ctx, ev)
             }
             let frame_path = if f.wrapping_add(1usize) == frames {
                 out_path
@@ -255,13 +255,13 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     let mut rects = [rq; 256]
     let mut glyphs: [std.display.GlyphQuad; 0] = []
     let (nr, _ng) = render.batch(list.as_slice(), rects.as_mut_slice(), glyphs.as_mut_slice())
-    let _nr = nr
+    core.mem.drop(nr)
     let rect_slice = rects.as_slice()
     core.mem.drop(gpu_ctx.begin(0.1f32, 0.1f32, 0.1f32, 1.0f32))
     gpu_ctx.draw_rects(rect_slice)
     gpu_ctx.finish()
     let mut rgba = [0u8; 1_920_000]
-    let _got = gpu_ctx.readback(&mut rgba)
+    let _ = gpu_ctx.readback(&mut rgba)
     core.mem.drop(gpu_ctx.png_write(path, demo.W, demo.H, &rgba))
 end demo.render_frame
 
@@ -391,14 +391,21 @@ fn demo.visible_range(rc: usize, scroll: f32) -> (usize, usize) uses [] panics n
     if rc == 0usize {
         (0usize, 0usize)
     } else {
-        let f = (scroll / demo.ROW_H).trunc_to_usize().unwrap_or(0usize)
+        let f = match (scroll / demo.ROW_H).trunc_to_usize() {
+            Some(val) => val
+            None => 0usize
+        }
         let first = if f > rc {
             rc
         } else {
             f
         }
         let lf = (scroll + demo.LIST_H) / demo.ROW_H
-        let l0 = lf.trunc_to_usize().unwrap_or(0usize).wrapping_add(1usize)
+        let lt = match lf.trunc_to_usize() {
+            Some(v) => v
+            None => 0usize
+        }
+        let l0 = lt.wrapping_add(1usize)
         let last = if l0 > rc {
             rc
         } else {
@@ -450,7 +457,7 @@ test demo.App.test_text_input_when_focused
     app.focus_input = true
     let mut ctx = event.Ctx.new()
     let ev = event.Event.TextInput(demo.bytes("abc"))
-    let _action = demo.update(&mut app, &mut ctx, &ev)
+    let _ = demo.update(&mut app, &mut ctx, &ev)
     core.check.eq(app.text.len(), 3usize)
 end demo.App.test_text_input_when_focused
 

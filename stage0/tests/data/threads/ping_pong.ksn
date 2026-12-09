@@ -1,8 +1,14 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let jobs = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (job_tx, job_rx) = jobs.map_err(t.oom)?
+    let (job_tx, job_rx) = match jobs {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let replies = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (reply_tx, reply_rx) = replies.map_err(t.oom)?
+    let (reply_tx, reply_rx) = match replies {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move job_rx, move reply_tx] {
@@ -10,7 +16,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
                 core.mem.drop(match job_rx.recv() {
                     Ok(n) => match reply_tx.send(n + 1u32) {
                         Ok(_) => 0u32
-                        Err(_e) => core.panic.panic("send failed")
+                        Err(_) => core.panic.panic("send failed")
                     }
                     Err(_) => break
                 })
@@ -19,17 +25,17 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let worker = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let mut round = 1u32
     while round <= 3u32 {
         core.mem.drop(match job_tx.send(round) {
             Ok(_) => 0u32
-            Err(_e) => core.panic.panic("send failed")
+            Err(_) => core.panic.panic("send failed")
         })
         match reply_rx.recv() {
             Ok(n) => core.check.eq(n, round + 1u32)
-            Err(_e) => core.panic.panic("worker stopped")
+            Err(_) => core.panic.panic("worker stopped")
         }
         round = round + 1u32
     }

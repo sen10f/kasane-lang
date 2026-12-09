@@ -28,11 +28,26 @@ fn t.step(state: &mut u32) -> u32 uses [] panics never
     let d = state.saturating_sub(7u32)
     let e = state.min(9u32)
     let f = state.max(9u32)
-    let g = state.checked_add(3u32).unwrap_or(0u32)
-    let h = state.checked_sub(100u32).unwrap_or(1u32)
-    let i = state.checked_mul(3u32).unwrap_or(0u32)
-    let j = state.checked_div(3u32).unwrap_or(0u32)
-    let k = state.checked_rem(4u32).unwrap_or(0u32)
+    let g = match state.checked_add(3u32) {
+        Some(v) => v
+        None => 0u32
+    }
+    let h = match state.checked_sub(100u32) {
+        Some(v) => v
+        None => 1u32
+    }
+    let i = match state.checked_mul(3u32) {
+        Some(v) => v
+        None => 0u32
+    }
+    let j = match state.checked_div(3u32) {
+        Some(v) => v
+        None => 0u32
+    }
+    let k = match state.checked_rem(4u32) {
+        Some(v) => v
+        None => 0u32
+    }
     let m = a.wrapping_add(b).wrapping_add(c).wrapping_add(d).wrapping_add(e)
     let n = m.wrapping_add(f).wrapping_add(g).wrapping_add(h)
     n.wrapping_add(i).wrapping_add(j).wrapping_add(k)

@@ -1,27 +1,33 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (a_tx, a_rx) = made.map_err(t.oom)?
+    let (a_tx, a_rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let made2 = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (b_tx, b_rx) = made2.map_err(t.oom)?
+    let (b_tx, b_rx) = match made2 {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move a_rx, move b_tx] {
             match a_rx.recv() {
                 Ok(n) => match b_tx.send(n) {
                     Ok(_) => core.check.eq(n, n)
-                    Err(_e) => core.panic.panic("send failed")
+                    Err(_) => core.panic.panic("send failed")
                 }
-                Err(_e) => core.panic.panic("recv failed")
+                Err(_) => core.panic.panic("recv failed")
             }
         },
     )
     let worker = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     match b_rx.recv() {
         Ok(n) => core.check.eq(n, 1u32)
-        Err(_e) => core.panic.panic("recv failed")
+        Err(_) => core.panic.panic("recv failed")
     }
     worker.join()
     core.mem.drop(a_tx)

@@ -6,7 +6,7 @@ pub fn bind(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, src
     if pat.kind == parse::ast::Kind::PBind {
         let tk = parse::cur::peek_at(p, pat.a);
         let name = resolve::ast::text(src, tk.start, tk.stop);
-        let _bv = lower::opt::bind(env, c, name, v, m, t)?;
+        let _ = lower::opt::bind(env, c, name, v, m, t)?;
         return Ok(())
     }
     if pat.kind == parse::ast::Kind::PStruct {
