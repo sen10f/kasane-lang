@@ -76,9 +76,9 @@ pub(super) fn try_str_for(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
 fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, body: &V) -> LR<Option<VId>> {
     let slots = lw.assigned(&[body]);
     let slot_tys: Vec<Ty> = slots.iter().map(|s| lw.slots[*s].1).collect();
-    let s_ptr = lw.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+    let s_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
     let s_len = lw.emit(Ty::Usize, Op::Field { a: s, off: 8 });
-    let sep_ptr = lw.emit(Ty::Ptr, Op::Field { a: sep, off: 0 });
+    let sep_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
     let sep_len = lw.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -145,9 +145,9 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
         lw.rebind_slot(*s, chp[k2 + 3], slot_tys[k2]);
     }
     let ck = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: t1k });
-    let sp = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: ck });
+    let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: ck });
     let sb = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let cp = lw.emit(Ty::Ptr, Op::PtrAdd { p: sep_ptr, off: t1k });
+    let cp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: sep_ptr, off: t1k });
     let cb = lw.emit(Ty::U8, Op::MemLoad { p: cp, off: 0 });
     let diff = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::U8, a: sb, b: cb });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: one });
@@ -162,7 +162,7 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, bp[k + 2], slot_tys[k]);
     }
-    let piece_ptr = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: bfrom });
+    let piece_ptr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: bfrom });
     let piece_len = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: bend, b: bfrom });
     let fat = lw.fat_ty();
     let piece = lw.emit(fat, Op::Make { variant: None, fields: vec![piece_ptr, piece_len] });
@@ -234,7 +234,7 @@ fn slot_vals(lw: &Lw, slots: &[usize]) -> Vec<VId> {
 fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) -> LR<Option<VId>> {
     let slots = lw.assigned(&[body]);
     let slot_tys: Vec<Ty> = slots.iter().map(|s| lw.slots[*s].1).collect();
-    let s_ptr = lw.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+    let s_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
     let s_len = lw.emit(Ty::Usize, Op::Field { a: s, off: 8 });
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -264,7 +264,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     lw.branch(i_eq, (xb, slot_vals(lw, &slots)), (hb2, head_args(lw, &[i], &slots)));
     // hb2 は i < s_len の continuation。i とスロットを再受け取りし、先に読み出しと分岐を行う。
     lw.cur = Some(hb2);
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c80 = lw.emit(Ty::U32, Op::Const(128));
@@ -277,7 +277,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: t1i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: t1i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c_e0 = lw.emit(Ty::U32, Op::Const(224));
@@ -290,7 +290,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: t2i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: t2i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c_f0 = lw.emit(Ty::U32, Op::Const(240));
@@ -347,7 +347,7 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
     for k in 0..n {
         let kc = lw.emit(Ty::Usize, Op::Const(k as i128));
         let ik = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: kc });
-        let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: *s_ptr, off: ik });
+        let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: *s_ptr, off: ik });
         let b = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
         let bu32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b });
         let masked = if k == 0 {

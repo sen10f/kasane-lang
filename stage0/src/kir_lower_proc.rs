@@ -79,7 +79,7 @@ pub(super) fn proc_call(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>>
     let table = super::spawn_table();
     if !table.is_empty() {
         let bytes = table.into_bytes();
-        let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+        let data = lw.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
         let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
         let fat = lw.fat_ty();
         let t = lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] });
@@ -202,7 +202,7 @@ fn output(lw: &mut Lw, h: VId, child: u32, io: Pay, args: &[V], line: usize) -> 
     let status = proc_agg(lw, "std.process.ExitStatus", line)?;
     let Some(out) = lw.expr(&args[0])? else { return Ok(None) };
     let Some(er) = lw.expr(&args[1])? else { return Ok(None) };
-    if lw.vty(out) != Ty::Ptr || lw.vty(er) != Ty::Ptr {
+    if lw.vty(out) != Ty::Ptr(0) || lw.vty(er) != Ty::Ptr(0) {
         return lw.err(line, "std.process.Command.output の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     let res_ty = Ty::Res(Pay::Agg(status), io);

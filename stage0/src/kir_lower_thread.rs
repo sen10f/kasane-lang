@@ -87,18 +87,18 @@ fn align8(n: u32) -> u32 {
 
 /// 項目 `idx` (usize の値。協調実行では表の番号、LLVM では項目の番地) の番地 + `extra` バイト。
 fn entry_at(lw: &mut Lw, idx: VId, extra: u32) -> VId {
-    let ent = rt_call(lw, TENT, vec![idx], Ty::Ptr);
+    let ent = rt_call(lw, TENT, vec![idx], Ty::Ptr(0));
     if extra == 0 {
         return ent;
     }
     let o = lw.emit(Ty::Usize, Op::Const(extra as i128));
-    lw.emit(Ty::Ptr, Op::PtrAdd { p: ent, off: o })
+    lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ent, off: o })
 }
 
 /// 番地 `p` を `&mut t` として見る。
 fn ref_at(lw: &mut Lw, p: VId, t: Ty) -> Option<VId> {
     let pt = Pointee::of(t)?;
-    Some(lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: p }))
+    Some(lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: p }))
 }
 
 /// `std.thread.spawn(allocator, closure)` の呼び出し。対象外なら `None` (親へ戻す)。
@@ -181,7 +181,7 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
     for (v, off) in cap_vals.iter().zip(offs.iter()) {
         let t = lw.vty(*v);
         let off = lw.emit(Ty::Usize, Op::Const((HDR + off) as i128));
-        let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: ent, off });
+        let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ent, off });
         let r = ref_at(lw, addr, t).expect("上で確かめた");
         lw.emit(Ty::Unit, Op::Store { ptr: r, val: *v });
     }
@@ -207,27 +207,27 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
     let result_ty = Ty::Res(Pay::of(hty).expect("JoinHandle がペイロードになれない"), Pay::of(spawnerr_ty).expect("SpawnError がペイロードになれない"));
     let zero = lw.emit(Ty::U8, Op::Const(0));
     let alloc = lw.emit(alloc_ty, Op::Make { variant: None, fields: vec![zero] });
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let h = lw.emit(hty, Op::Make { variant: None, fields: vec![alloc, idx, null] });
     Some(Ok(Some(lw.emit(result_ty, Op::Ok(h)))))
 }
 
 /// クロージャ `key` の入口 `ksn.thr.site.<key>(ent: ptr)`。
 fn site_func(lw: &Lw, key: &str, caps: &[VId], cap_tys: &[Ty], offs: &[u32], ret: Ty) -> (Func, BTreeSet<String>) {
-    let mut b = Fb::new(&[Ty::Ptr]);
+    let mut b = Fb::new(&[Ty::Ptr(0)]);
     let mut args = vec![];
     for ((v, off), _) in caps.iter().zip(offs.iter()).zip(cap_tys.iter()) {
         let t = lw.vty(*v);
         let o = b.c(Ty::Usize, (HDR + off) as i128);
         let addr = b.padd(0, o);
-        let r = b.emit(Ty::Ref(true, Pointee::of(t).expect("spawn_call が確かめた")), Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = b.emit(Ty::Ref(true, Pointee::of(t).expect("spawn_call が確かめた")), Op::Bitcast { src: Ty::Ptr(0), a: addr });
         args.push(b.emit(t, Op::Load(r)));
     }
     let res = b.emit(ret, Op::Call { callee: key.to_string(), args });
     if ret != Ty::Unit {
         let o = b.c(Ty::Usize, (HDR + CAPB) as i128);
         let addr = b.padd(0, o);
-        let r = b.emit(Ty::Ref(true, Pointee::of(ret).expect("spawn_call が確かめた")), Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = b.emit(Ty::Ref(true, Pointee::of(ret).expect("spawn_call が確かめた")), Op::Bitcast { src: Ty::Ptr(0), a: addr });
         b.emit(Ty::Unit, Op::Store { ptr: r, val: res });
     }
     let u = b.emit(Ty::Unit, Op::Const(0));
@@ -303,7 +303,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // exec(i): tag で入口を選ぶ。
     {
         let mut b = Fb::new(&[Ty::Usize]);
-        let ent = b.emit(Ty::Ptr, Op::Call { callee: TENT.to_string(), args: vec![0] });
+        let ent = b.emit(Ty::Ptr(0), Op::Call { callee: TENT.to_string(), args: vec![0] });
         let tag = b.load(Ty::U64, ent, 8);
         for k in &sites {
             let want = b.c(Ty::U64, tag_of(k) as i128);
@@ -326,7 +326,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // run_one(): 保留の最初の 1 本を最後まで走らせて true。無ければ false。
     for (fname, run) in [(RUN_ONE, true), (HAS_PENDING, false)] {
         let mut b = Fb::new(&[]);
-        let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
+        let g = b.emit(Ty::Ptr(0), Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
         let (lp, lv) = b.block(&[Ty::Usize]);
         let z = b.c(Ty::Usize, 0);
         b.goto(lp, vec![z]);
@@ -372,7 +372,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // join(id): 完了まで待つ。
     {
         let mut b = Fb::new(&[Ty::Usize]);
-        let ent = b.emit(Ty::Ptr, Op::Call { callee: TENT.to_string(), args: vec![0] });
+        let ent = b.emit(Ty::Ptr(0), Op::Call { callee: TENT.to_string(), args: vec![0] });
         let (lp, _) = b.block(&[]);
         b.goto(lp, vec![]);
         b.at(lp);
@@ -407,7 +407,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // new(): 表の次の項目の番号。満杯なら panic。使い回す項目もあるので、状態 (保留) と予備の語を 0 に戻す。
     {
         let mut b = Fb::new(&[]);
-        let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
+        let g = b.emit(Ty::Ptr(0), Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
         let idx = b.load(Ty::Usize, g, 0);
         let cap = b.c(Ty::Usize, CAP as i128);
         let full = b.cmp(Cc::Ge, idx, cap);
@@ -435,7 +435,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // release(i): join 済みの項目を解放し、表の末尾から続く解放済みの項目の分だけ `count` を縮める (生成順は変えない)。
     {
         let mut b = Fb::new(&[Ty::Usize]);
-        let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
+        let g = b.emit(Ty::Ptr(0), Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
         let esz = b.c(Ty::Usize, ESZ as i128);
         let base = b.c(Ty::Usize, 8);
         let freed = b.c(Ty::Usize, FREED);
@@ -473,14 +473,14 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // ent(i): 項目の番地。
     {
         let mut b = Fb::new(&[Ty::Usize]);
-        let g = b.emit(Ty::Ptr, Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
+        let g = b.emit(Ty::Ptr(0), Op::GlobalBytes { name: TABLE.to_string(), size: TOTAL });
         let esz = b.c(Ty::Usize, ESZ as i128);
         let o = b.mul(0, esz);
         let base = b.c(Ty::Usize, 8);
         let o = b.add(o, base);
         let ent = b.padd(g, o);
         b.term(Term::Ret(ent));
-        ok.push((ax(b.build(TENT, &[], Ty::Ptr)), none()));
+        ok.push((ax(b.build(TENT, &[], Ty::Ptr(0))), none()));
     }
     // start(i) / release(i) / lock() / unlock(): 協調実行では何もしない。
     {
@@ -489,7 +489,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.term(Term::Ret(z));
         ok.push((ax(b.build(TSTART, &[], Ty::U8)), none()));
     }
-    for (name, params) in [(LOCK, vec![]), (UNLOCK, vec![]), (MINIT, vec![Ty::Ptr])] {
+    for (name, params) in [(LOCK, vec![]), (UNLOCK, vec![]), (MINIT, vec![Ty::Ptr(0)])] {
         let mut b = Fb::new(&params);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
@@ -498,7 +498,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // rwrd / rwwr / rwunlock (RwLock): 語 (u32) は 0 空き / 0x8000_0000 書き手 / それ以外は読み手の数。協調実行では持たれた語を見るのは
     // 同じスレッドの再ロックだけで、衝突は deadlock の panic (Mutex と同じ文言・101)。
     for name in [RWRD, RWWR, RWUNLOCK] {
-        let mut b = Fb::new(&[Ty::Ptr]);
+        let mut b = Fb::new(&[Ty::Ptr(0)]);
         let w = b.load(Ty::U32, 0, 0);
         let wr = b.c(Ty::U32, 0x8000_0000);
         let zero = b.c(Ty::U32, 0);
@@ -539,7 +539,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     // mlock(p) / munlock(p): 協調実行では各スレッドが最後まで走るので、持たれている語 (u32) を見るのは同じスレッドの再ロックだけ
     // (ネイティブと同じく deadlock の panic)。
     {
-        let mut b = Fb::new(&[Ty::Ptr]);
+        let mut b = Fb::new(&[Ty::Ptr(0)]);
         let w = b.load(Ty::U32, 0, 0);
         let z = b.c(Ty::U32, 0);
         let free = b.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U32, a: w, b: z });
@@ -555,7 +555,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         ok.push((ax(b.build(MLOCK, &[], Ty::Unit)), none()));
-        let mut b = Fb::new(&[Ty::Ptr]);
+        let mut b = Fb::new(&[Ty::Ptr(0)]);
         let zero = b.c(Ty::U32, 0);
         b.store(Ty::U32, 0, 0, zero);
         let u = b.emit(Ty::Unit, Op::Const(0));

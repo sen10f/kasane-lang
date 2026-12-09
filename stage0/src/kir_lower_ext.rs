@@ -60,7 +60,7 @@ pub(super) fn elem_src(lw: &Lw, t: Ty) -> Option<Src> {
             (n.contains('.') && !n.contains('<')).then(|| Src::Named(n.clone(), vec![], crate::types::Rgs::default()))
         }
         // 借用のヘッダのアドレス (`&String` / `&Vec<T>`): 8 バイトのポインタ。配置と扱いは同じなので `&String`。
-        Ty::Ptr => Some(Src::Ref(false, Box::new(Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default())), crate::types::Region::Unk)),
+        Ty::Ptr(_) => Some(Src::Ref(false, Box::new(Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default())), crate::types::Region::Unk)),
         // `Option<T>` / `Result<T, E>` の要素 (`Vec<Option<T>>` など): ペイロードの型を戻す。
         Ty::Opt(p) => elem_src(lw, p.ty()).map(|e| Src::Named("Option".into(), vec![e], crate::types::Rgs::default())),
         Ty::Res(a, e) => Some(Src::Named("Result".into(), vec![elem_src(lw, a.ty())?, elem_src(lw, e.ty())?], crate::types::Rgs::default())),
@@ -92,7 +92,7 @@ fn slice_swap(lw: &mut Lw, e: &V, line: usize, elem: Ty, view: VId, args: &[V]) 
     if lw.vty(i) != Ty::Usize || lw.vty(j) != Ty::Usize {
         return lw.err(line, "swap の添字が usize でない");
     }
-    let base = lw.emit(Ty::Ptr, Op::Field { a: view, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::Field { a: view, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: view, off: 8 });
     let ci = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: len });
     let cj = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: j, b: len });
@@ -107,7 +107,7 @@ fn slice_swap(lw: &mut Lw, e: &V, line: usize, elem: Ty, view: VId, args: &[V]) 
             let c = lw.emit(Ty::Usize, Op::Const(sz as i128));
             lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: k, b: c })
         };
-        lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off })
+        lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off })
     };
     let (pi, pj) = (addr(lw, i), addr(lw, j));
     let xi = coll::load_elem(lw, pi, elem);

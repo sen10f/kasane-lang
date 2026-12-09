@@ -85,7 +85,7 @@ fn stride_of(lw: &Lw, elem: Ty) -> i128 {
 fn slot_load(lw: &mut Lw, slot: VId, elem: Ty) -> VId {
     match elem {
         Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: slot });
+            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
             lw.emit(elem, Op::Load(r))
         }
         _ => lw.emit(elem, Op::MemLoad { p: slot, off: 0 }),
@@ -95,7 +95,7 @@ fn slot_load(lw: &mut Lw, slot: VId, elem: Ty) -> VId {
 fn slot_store(lw: &mut Lw, slot: VId, elem: Ty, v: VId) {
     match elem {
         Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: slot });
+            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
             lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
         }
         _ => {
@@ -111,7 +111,7 @@ fn cmp_eq0(lw: &mut Lw, v: VId) -> VId {
 
 /// 端 `v` (`Sender` なら `sender`) を落とす: 本数を 1 減らし、両方 0 なら `buf` と状態を解放する。
 pub(crate) fn drop_end(lw: &mut Lw, v: VId, sender: bool, elem: Ty) {
-    let st = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+    let st = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
     let off = if sender { SENDERS } else { RECEIVERS };
     rt_call(lw, CLOCK, vec![st], Ty::Unit);
     let n = ld(lw, st, off);
@@ -130,7 +130,7 @@ pub(crate) fn drop_end(lw: &mut Lw, v: VId, sender: bool, elem: Ty) {
     lw.cur = Some(free);
     // 残った要素 (`buf[head..len]`) が所有物を持つなら、1 つずつ解放してから。
     if super::coll::owns_heap_pub(lw, elem) {
-        let buf = lw.emit(Ty::Ptr, Op::MemLoad { p: st, off: BUF });
+        let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
         let head = ld(lw, st, HEAD);
         let len = ld(lw, st, LEN);
         let stride = us(lw, stride_of(lw, elem));
@@ -144,7 +144,7 @@ pub(crate) fn drop_end(lw: &mut Lw, v: VId, sender: bool, elem: Ty) {
         lw.branch(c, (body, vec![]), (exit, vec![]));
         lw.cur = Some(body);
         let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: stride });
-        let slot = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: o });
+        let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
         let x = slot_load(lw, slot, elem);
         super::coll::drop_value(lw, x, elem);
         let one = us(lw, 1);
@@ -212,7 +212,7 @@ pub(super) fn chan_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
     } else {
         lw.read_slot(s)
     };
-    let st = lw.emit(Ty::Ptr, Op::Field { a: end, off: 0 });
+    let st = lw.emit(Ty::Ptr(0), Op::Field { a: end, off: 0 });
     Some(match meth {
         "send" => send(lw, e, st, elem, &args[0], line),
         "recv" => recv(lw, e, st, elem, line),
@@ -236,7 +236,7 @@ fn close_end(lw: &mut Lw, e: &V, end: VId, end_t: Ty, line: usize) -> LR<Option<
         return lw.err(line, "Receiver.close の結果の型が Result<(), Receiver<T>> でない");
     }
     let elem = end_info(lw, end_t).map(|x| x.2).unwrap_or(Ty::U8);
-    let st = lw.emit(Ty::Ptr, Op::Field { a: end, off: 0 });
+    let st = lw.emit(Ty::Ptr(0), Op::Field { a: end, off: 0 });
     let (fin, fp) = lw.new_block(&[rty]);
     rt_call(lw, CLOCK, vec![st], Ty::Unit);
     let rc = ld(lw, st, RECEIVERS);
@@ -293,9 +293,9 @@ fn channel(lw: &mut Lw, e: &V, args: &[V], line: usize) -> LR<Option<VId>> {
     lw.cur = Some(lim_blk);
     let limit = lp[0];
     let n = us(lw, STATE);
-    let st = lw.emit(Ty::Ptr, Op::HeapAlloc(n));
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: st, off: BUF, v: null });
+    let st = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: st, off: BUF, v: null });
     let z = us(lw, 0);
     put(lw, st, LIMIT, limit);
     for off in [HEAD, LEN, CAPF, SWAIT, RWAITC, ENQ] {
@@ -375,7 +375,7 @@ fn send(lw: &mut Lw, e: &V, st: VId, elem: Ty, arg: &V, line: usize) -> LR<Optio
     let (real, _) = lw.new_block(&[]);
     lw.branch(want, (pack, vec![]), (real, vec![]));
     lw.cur = Some(pack);
-    let pbuf = lw.emit(Ty::Ptr, Op::MemLoad { p: st, off: BUF });
+    let pbuf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
     let plen = ld(lw, st, LEN);
     let pn = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: plen, b: hd0 });
     let pst = us(lw, stride_of(lw, elem));
@@ -390,10 +390,10 @@ fn send(lw: &mut Lw, e: &V, st: VId, elem: Ty, arg: &V, line: usize) -> LR<Optio
     lw.cur = Some(pb);
     let si = add(lw, pi, hd0);
     let so = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: si, b: pst });
-    let sslot = lw.emit(Ty::Ptr, Op::PtrAdd { p: pbuf, off: so });
+    let sslot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: pbuf, off: so });
     let xv = slot_load(lw, sslot, elem);
     let dof = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: pi, b: pst });
-    let dslot = lw.emit(Ty::Ptr, Op::PtrAdd { p: pbuf, off: dof });
+    let dslot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: pbuf, off: dof });
     slot_store(lw, dslot, elem, xv);
     let one2 = us(lw, 1);
     let pi1 = add(lw, pi, one2);
@@ -409,10 +409,10 @@ fn send(lw: &mut Lw, e: &V, st: VId, elem: Ty, arg: &V, line: usize) -> LR<Optio
     lw.goto(push, vec![]);
     lw.cur = Some(push);
     let len = ld(lw, st, LEN);
-    let buf = lw.emit(Ty::Ptr, Op::MemLoad { p: st, off: BUF });
+    let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
     let eight = us(lw, stride_of(lw, elem));
     let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: eight });
-    let slot = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: o });
+    let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
     slot_store(lw, slot, elem, v);
     let one = us(lw, 1);
     let l1 = add(lw, len, one);
@@ -456,10 +456,10 @@ fn recv(lw: &mut Lw, e: &V, st: VId, elem: Ty, line: usize) -> LR<Option<VId>> {
     let (empty, _) = lw.new_block(&[]);
     lw.branch(has, (take, vec![]), (empty, vec![]));
     lw.cur = Some(take);
-    let buf = lw.emit(Ty::Ptr, Op::MemLoad { p: st, off: BUF });
+    let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
     let eight = us(lw, stride_of(lw, elem));
     let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: head, b: eight });
-    let slot = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: o });
+    let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
     let x = slot_load(lw, slot, elem);
     let one = us(lw, 1);
     let h1 = add(lw, head, one);
@@ -501,14 +501,14 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
     let want_st: Vec<u32> = [HEAD, LEN, SENDERS, RECEIVERS].into_iter().filter(|o| called(&format!("ksn.chan.rt.st{o}"))).collect();
     for off in want_st {
         let name = format!("ksn.chan.rt.st{off}");
-        let mut b = Fb::new(&[Ty::Ptr, Ty::Usize]);
+        let mut b = Fb::new(&[Ty::Ptr(0), Ty::Usize]);
         b.store(Ty::Usize, 0, off as i128, 1);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         ok.push((crate::kir_axioms::stamp(b.build(&name, &[], Ty::Unit)), BTreeSet::new()));
     }
     for name in wanted_rt {
-        let mut b = Fb::new(&[Ty::Ptr]);
+        let mut b = Fb::new(&[Ty::Ptr(0)]);
         let mut callees = BTreeSet::new();
         if name == CWAIT || name == CWAITS {
             // 保留中のスレッドを 1 本走らせる。走らせるものが無ければ: `send` は上の枠が同じチャネルの `recv` で止まっていれば
@@ -574,24 +574,24 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
         ok.push((f, callees));
     }
     if want_grow {
-        let mut b = Fb::new(&[Ty::Ptr, Ty::Usize]);
+        let mut b = Fb::new(&[Ty::Ptr(0), Ty::Usize]);
         let cap = b.load(Ty::Usize, 0, CAPF as i128);
         let two = b.c(Ty::Usize, 2);
         let c2 = b.mul(cap, two);
         let four = b.c(Ty::Usize, 4);
         let ncap = b.add(c2, four);
         let bytes = b.mul(ncap, 1);
-        let buf = b.load(Ty::Ptr, 0, BUF as i128);
-        let nb = b.emit(Ty::Ptr, Op::HeapRealloc { p: buf, size: bytes });
-        b.store(Ty::Ptr, 0, BUF as i128, nb);
+        let buf = b.load(Ty::Ptr(0), 0, BUF as i128);
+        let nb = b.emit(Ty::Ptr(0), Op::HeapRealloc { p: buf, size: bytes });
+        b.store(Ty::Ptr(0), 0, BUF as i128, nb);
         b.store(Ty::Usize, 0, CAPF as i128, ncap);
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         ok.push((crate::kir_axioms::stamp(b.build(GROW, &[], Ty::Unit)), BTreeSet::new()));
     }
     if want_free {
-        let mut b = Fb::new(&[Ty::Ptr]);
-        let buf = b.load(Ty::Ptr, 0, BUF as i128);
+        let mut b = Fb::new(&[Ty::Ptr(0)]);
+        let buf = b.load(Ty::Ptr(0), 0, BUF as i128);
         b.emit(Ty::Unit, Op::HeapFree(buf));
         b.emit(Ty::Unit, Op::HeapFree(0));
         let u = b.emit(Ty::Unit, Op::Const(0));

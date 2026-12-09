@@ -121,7 +121,7 @@ pub(super) fn place(lw: &mut Lw, s: usize, names: &[String], line: usize) -> LR<
             return lw.err(line, "フィールドが Vec / String でない");
         }
         let rt = lw.vty(cur);
-        let hdr = lw.emit(Ty::Ptr, Op::Bitcast { src: rt, a: cur });
+        let hdr = lw.emit(Ty::Ptr(0), Op::Bitcast { src: rt, a: cur });
         return Ok(Place { hdr, wb: None });
     }
     // 値の構造体: フィールドの値を一時のヘッダへ写す (所有は構造体のまま)
@@ -142,7 +142,7 @@ pub(super) fn place(lw: &mut Lw, s: usize, names: &[String], line: usize) -> LR<
 fn commit(lw: &mut Lw, pl: &Place, line: usize) -> LR<()> {
     let Some((s, names)) = &pl.wb else { return Ok(()) };
     let h = pl.hdr;
-    let p = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let l = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let c = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let vt = lw.coll.hdr_ty.get(&h).copied().unwrap_or_else(|| lw.aggs.borrow_mut().vec_hdr());
@@ -225,9 +225,9 @@ pub(super) fn reserve(lw: &mut Lw, h: VId, extra: VId) {
     let four = usize_const(lw, 4);
     let c2 = add(lw, Ty::Usize, dbl, four);
     let nc = lw.emit(Ty::Usize, Op::MinMax { max: true, a: c2, b: need });
-    let old = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let np = lw.emit(Ty::Ptr, Op::HeapRealloc { p: old, size: nc });
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: h, off: 0, v: np });
+    let old = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let np = lw.emit(Ty::Ptr(0), Op::HeapRealloc { p: old, size: nc });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: h, off: 0, v: np });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 16, v: nc });
     lw.goto(cont, vec![]);
     lw.cur = Some(cont);
@@ -245,9 +245,9 @@ pub(super) fn copy_bytes(lw: &mut Lw, dst: VId, src: VId, n: VId) {
     let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: n });
     lw.branch(c, (body, vec![]), (exit, vec![]));
     lw.cur = Some(body);
-    let sp = lw.emit(Ty::Ptr, Op::PtrAdd { p: src, off: i });
+    let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off: i });
     let b = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let dp = lw.emit(Ty::Ptr, Op::PtrAdd { p: dst, off: i });
+    let dp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off: i });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: b });
     let one = usize_const(lw, 1);
     let i1 = add(lw, Ty::Usize, i, one);
@@ -285,14 +285,14 @@ fn vec_pop(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> 
     let one = usize_const(lw, 1);
     let nl = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: one });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 8, v: nl });
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let off = if sz == 1 {
         nl
     } else {
         let k = usize_const(lw, sz as i128);
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: nl, b: k })
     };
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     let x = coll::load_elem(lw, addr, elem);
     let some = lw.emit(opt, Op::Some(x));
     lw.goto(jb, vec![some]);
@@ -330,12 +330,12 @@ fn vec_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) 
     lw.branch(inside, (tb, vec![]), (eb, vec![]));
     // 成功: 要素 i を読み、左に詰めて len を減らす
     lw.cur = Some(tb);
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let szc = usize_const(lw, sz as i128);
     let off = if sz == 1 { i } else {
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: szc })
     };
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     let x = coll::load_elem(lw, addr, elem);
     let some = lw.emit(opt, Op::Some(x));
     // 新しい長さ = len - 1
@@ -356,8 +356,8 @@ fn vec_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) 
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: j, b: szc })
     };
     let off_j1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: off_j, b: szc });
-    let addr_j = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: off_j });
-    let addr_j1 = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: off_j1 });
+    let addr_j = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: off_j });
+    let addr_j1 = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: off_j1 });
     let v = coll::load_elem(lw, addr_j1, elem);
     coll::store_elem(lw, addr_j, elem, v);
     let j1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: j, b: one });
@@ -390,7 +390,7 @@ fn clear(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<Option
             let (Some(vt), Some(elem)) = (vt, elem) else {
                 return lw.err(line, "clear の要素の型は段階 1 の対象外 (スカラーと所有物だけ)");
             };
-            let p = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+            let p = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
             let l = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
             let c = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
             let v = lw.emit(vt, Op::Make { variant: None, fields: vec![p, l, c] });
@@ -565,7 +565,7 @@ pub(super) fn bind_struct_pat(lw: &mut Lw, line: usize, pat: &V, r: VId, src: Op
                     let rt = lw.vty(fa);
                     lw.bind(&name, fa, rt);
                 } else if coll::owns(lw, fd.ty) {
-                    let p = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(fa), a: fa });
+                    let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(fa), a: fa });
                     bind_elem_ref(lw, line, &name, p, fd.ty, fsrc.as_ref(), false)?;
                 } else if matches!(lw.vty(fa), Ty::Ref(true, _)) {
                     // `&mut` 越しのスカラーの欄は番地で持つ (`*px = ..` が元の構造体に書く)。
@@ -628,7 +628,7 @@ fn get_mut_match(lw: &mut Lw, e: &V, recv: (usize, Vec<String>), idx: &V, arms: 
                     cur = lw.field_addr(cur, n, line)?;
                 }
                 let rt = lw.vty(cur);
-                let ptr = lw.emit(Ty::Ptr, Op::Bitcast { src: rt, a: cur });
+                let ptr = lw.emit(Ty::Ptr(0), Op::Bitcast { src: rt, a: cur });
                 (Seq::Ptr(ptr, *n as u32), t)
             }
             _ => return lw.err(line, "get_mut の対象は要素型の分かる Vec・配列のフィールドだけ段階 1 の対象"),
@@ -677,14 +677,14 @@ fn get_mut_match(lw: &mut Lw, e: &V, recv: (usize, Vec<String>), idx: &V, arms: 
                 let k = usize_const(lw, sz as i128);
                 lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
             };
-            let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+            let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
             if let GetBind::Struct(pat) = &bind {
                 let src = match lw.src_ty(&nf(e)[0]) {
                     Ok(Src::Named(n, a, _)) if n == "Option" => a.into_iter().next(),
                     _ => None,
                 };
                 let Ty::Agg(ai) = elem else { return lw.err(line, "構造体のパターンの対象が集成体でない") };
-                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: addr });
+                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
                 bind_struct_pat(lw, line, pat, r, src.as_ref())?;
             }
             if let GetBind::Name(name) = &bind {
@@ -698,18 +698,18 @@ fn get_mut_match(lw: &mut Lw, e: &V, recv: (usize, Vec<String>), idx: &V, arms: 
                     if super::agg::is_vec_name(&lw.agg_def(ai).name) {
                         // `get_mut` で束縛した `&mut Vec<T>` もヘッダのアドレス (`ptr`) で持ち、種類を結び付ける。
                         let kind = coll::elem_kind(lw, src.as_ref(), elem);
-                        lw.bind(name, addr, Ty::Ptr);
+                        lw.bind(name, addr, Ty::Ptr(0));
                         let s = lw.lookup(name).expect("束縛した名前");
                         lw.coll.kinds.insert(s, kind.unwrap_or(Kind::Vec(None)));
                         lw.coll.borrowed.insert(s);
                     } else {
                         let rt = Ty::Ref(true, p);
-                        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+                        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
                         lw.bind(name, r, rt);
                     }
                 } else {
                     let rt = Ty::Ref(true, p);
-                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
                     lw.bind(name, r, rt);
                 }
             }
@@ -766,7 +766,7 @@ pub(super) fn bind_elem_ref(lw: &mut Lw, line: usize, name: &str, addr: VId, ele
     // 種類 `Slice` と長さ N を記録する (`row.get(j)` が `Seq::Ptr` で下ろせるように)。
     // 長さは型表の `Src::Array` には載らないことがあるので、集成体の定義から取る。
     if let AggKind::Array(et, n) = lw.agg_def(ai).kind {
-        lw.bind(name, addr, Ty::Ptr);
+        lw.bind(name, addr, Ty::Ptr(0));
         let s = lw.lookup(name).expect("束縛した名前");
         lw.coll.kinds.insert(s, Kind::Slice(Some(et)));
         lw.coll.arr_len.insert(s, n);
@@ -778,13 +778,13 @@ pub(super) fn bind_elem_ref(lw: &mut Lw, line: usize, name: &str, addr: VId, ele
         let Some(kind) = kind else {
             return lw.err(line, "要素の借用の種類 (Vec / String) が分からない");
         };
-        lw.bind(name, addr, Ty::Ptr);
+        lw.bind(name, addr, Ty::Ptr(0));
         let s = lw.lookup(name).expect("束縛した名前");
         lw.coll.kinds.insert(s, kind);
         lw.coll.borrowed.insert(s);
     } else {
         let rt = Ty::Ref(m, Pointee::Agg(ai));
-        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
         lw.bind(name, r, rt);
     }
     Ok(())

@@ -12,6 +12,7 @@ pub mod kir;
 pub mod kir_axioms;
 pub mod lowered;
 pub mod memstats;
+pub mod ptrcheck;
 pub mod ptrwidth;
 pub mod sha256;
 pub mod term;
@@ -22,7 +23,7 @@ pub mod effects;
 
 /// 旧 `stage0/src/kverify/` の名前空間 (`crate::kverify::verify::…`)。呼び手の書き方を変えないための別名。
 pub mod kverify {
-    pub use crate::{arith, callgraph, depth, dom, lowered, memstats, term, verify};
+    pub use crate::{arith, callgraph, depth, dom, lowered, memstats, ptrcheck, term, verify};
 }
 
 /// 閉包に外部・上位のクレートが入らないこと: `Cargo.toml` に依存が 1 本も無い (段 5。以前は `crate::` の頭の許可表で見ていた)。

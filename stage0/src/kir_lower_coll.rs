@@ -61,7 +61,7 @@ pub(crate) enum Kind {
     Str,
     /// `&[T]` / `&mut [T]` (要素型が分かれば `Some`。値は `fat` の {ptr, len})。
     Slice(Option<Ty>),
-    /// `HashMap<K, V>` (設計_KIR.md 16 章)。キーと値の型が分かれば `Some`。キーの `Ty::Ptr` は `&str` のキーの印。
+    /// `HashMap<K, V>` (設計_KIR.md 16 章)。キーと値の型が分かれば `Some`。キーの `Ty::Ptr(_)` は `&str` のキーの印。
     /// ヘッダは Vec と同じ 24 バイト (所有と移動と解放は Vec と同じ規則)。
 
     /// `BtreeMap<K, V>` (キーの順を保つ。ヘッダは Map と同じ 24 バイト。設計_KIR.md 17.21)。
@@ -220,7 +220,7 @@ pub(crate) fn value_ty(lw: &Lw, t: &Src) -> Option<Ty> {
         }
     }
     match strip_ref(t) {
-        Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr),
+        Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr(0)),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
         Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
@@ -239,7 +239,7 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     // `&mut [T]` / `&[T]` (配列への参照) は、配列の値は `fat` だがパラメータとしては要素の先頭 `ptr` を受け取る。
     if let Src::Ref(_, inner, _) = t {
         if matches!(&**inner, Src::Array(_, _)) {
-            return Some(Ty::Ptr);
+            return Some(Ty::Ptr(0));
         }
     }
     if let Some(x) = lw.conv_t(t) {
@@ -251,12 +251,12 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     // 生ポインタ `*const T` / `*mut T` は `ptr`。
     if let Src::Ptr(_, inner) = t {
         if matches!(&**inner, Src::Prim(_)) {
-            return Some(Ty::Ptr);
+            return Some(Ty::Ptr(0));
         }
     }
     let Src::Ref(mutbl, inner, _) = t else { return None };
     match &**inner {
-        Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr),
+        Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr(0)),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
         Src::Named(n, _, _) if n == "std.net.TcpListener" || n == "std.net.TcpStream" || n == "std.net.UdpSocket" => {
@@ -326,7 +326,7 @@ pub(crate) fn borrow_header(lw: &mut Lw, operand: &V, line: usize) -> LR<VId> {
                     }
                     if let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) {
                         if super::agg::is_vec_name(&lw.aggs.borrow().defs[k as usize].name) {
-                            return Ok(lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(c), a: c }));
+                            return Ok(lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c }));
                         }
                     }
                 }
@@ -476,8 +476,8 @@ fn kind_of_expr(lw: &Lw, e: &V) -> Option<Kind> {
 }
 
 pub(crate) fn emit_alloca(lw: &mut Lw, size: u32) -> VId {
-    let dst = lw.new_val(Ty::Ptr);
-    lw.coll.allocas.push(Inst { dst, ty: Ty::Ptr, op: Op::FrameBytes { size } });
+    let dst = lw.new_val(Ty::Ptr(0));
+    lw.coll.allocas.push(Inst { dst, ty: Ty::Ptr(0), op: Op::FrameBytes { size } });
     dst
 }
 
@@ -502,11 +502,11 @@ pub(super) fn elem_size(lw: &Lw, t: Ty) -> Option<u32> {
 pub(super) fn load_elem(lw: &mut Lw, addr: VId, elem: Ty) -> VId {
     match elem {
         Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: addr });
+            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
             lw.emit(elem, Op::Load(r))
         }
         Ty::Opt(p) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Opt(p)), Op::Bitcast { src: Ty::Ptr, a: addr });
+            let r = lw.emit(Ty::Ref(true, Pointee::Opt(p)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
             lw.emit(elem, Op::Load(r))
         }
         t => lw.emit(t, Op::MemLoad { p: addr, off: 0 }),
@@ -517,11 +517,11 @@ pub(super) fn load_elem(lw: &mut Lw, addr: VId, elem: Ty) -> VId {
 pub(super) fn store_elem(lw: &mut Lw, addr: VId, elem: Ty, v: VId) {
     match elem {
         Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: addr });
+            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
             lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
         }
         Ty::Opt(p) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Opt(p)), Op::Bitcast { src: Ty::Ptr, a: addr });
+            let r = lw.emit(Ty::Ref(true, Pointee::Opt(p)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
             lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
         }
         t => {
@@ -535,7 +535,7 @@ pub(super) fn size_of(t: Ty) -> Option<u32> {
         Ty::I8 | Ty::U8 | Ty::Bool => 1,
         Ty::I16 | Ty::U16 => 2,
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
-        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr | Ty::FnPtr(_) => 8,
+        Ty::I64 | Ty::U64 | Ty::F64 | Ty::Isize | Ty::Usize | Ty::Ptr(_) | Ty::FnPtr(_) => 8,
         Ty::I128 | Ty::U128 => 16,
         _ => return None,
     })
@@ -545,7 +545,7 @@ pub(super) fn size_of(t: Ty) -> Option<u32> {
 fn drop_hdr(lw: &mut Lw, hdr: VId) {
     let vt = lw.coll.hdr_ty.get(&hdr).copied();
     if let Some(vt) = vt.filter(|t| lw.aggs.borrow().vec_elem(*t).is_some()) {
-        let p = lw.emit(Ty::Ptr, Op::MemLoad { p: hdr, off: 0 });
+        let p = lw.emit(Ty::Ptr(0), Op::MemLoad { p: hdr, off: 0 });
         let l = lw.emit(Ty::Usize, Op::MemLoad { p: hdr, off: 8 });
         let c = lw.emit(Ty::Usize, Op::MemLoad { p: hdr, off: 16 });
         let v = lw.emit(vt, Op::Make { variant: None, fields: vec![p, l, c] });
@@ -557,7 +557,7 @@ fn drop_hdr(lw: &mut Lw, hdr: VId) {
 
 /// 所有するバッファを解放する命令列を、現在のブロックに置く (`null` なら何もしない)。
 pub(super) fn emit_free(lw: &mut Lw, hdr: VId) {
-    let buf = lw.emit(Ty::Ptr, Op::MemLoad { p: hdr, off: 0 });
+    let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: hdr, off: 0 });
     lw.emit(Ty::Unit, Op::HeapFree(buf));
 }
 
@@ -577,10 +577,10 @@ pub(crate) fn owns(lw: &Lw, t: Ty) -> bool {
 
 /// ヘッダ `hdr` に、集成体 `vec` の値 (ptr, len, cap) を書く。
 pub(super) fn store_vec(lw: &mut Lw, hdr: VId, v: VId) {
-    let p = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
     let l = lw.emit(Ty::Usize, Op::Field { a: v, off: 8 });
     let c = lw.emit(Ty::Usize, Op::Field { a: v, off: 16 });
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: hdr, off: 0, v: p });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: hdr, off: 0, v: p });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hdr, off: 8, v: l });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hdr, off: 16, v: c });
 }
@@ -597,11 +597,11 @@ pub(crate) fn adopt(lw: &mut Lw, v: VId) -> VId {
 
 /// 所有するヘッダから値を移す: 3 語を読み、元の `ptr` を null にする (元の場所の解放は何もしなくなる)。
 pub(super) fn move_hdr(lw: &mut Lw, hdr: VId) -> VId {
-    let p = lw.emit(Ty::Ptr, Op::MemLoad { p: hdr, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::MemLoad { p: hdr, off: 0 });
     let l = lw.emit(Ty::Usize, Op::MemLoad { p: hdr, off: 8 });
     let c = lw.emit(Ty::Usize, Op::MemLoad { p: hdr, off: 16 });
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: hdr, off: 0, v: null });
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: hdr, off: 0, v: null });
     let vt = lw.coll.hdr_ty.get(&hdr).copied().unwrap_or_else(|| lw.aggs.borrow_mut().vec_hdr());
     // 要素が所有物なら、移した後の解放が (null のバッファの) 要素をたどらないように長さも 0 にする
     if lw.aggs.borrow().vec_elem(vt).is_some() {
@@ -669,9 +669,9 @@ pub(super) fn drop_elems(lw: &mut Lw, v: VId, buf: VId, elem: Ty) {
     lw.cur = Some(body);
     let k = lw.emit(Ty::Usize, Op::Const(size as i128));
     let off = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k });
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off });
     let rt = Ty::Ref(true, Pointee::Agg(ei));
-    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
     let e = lw.emit(elem, Op::Load(r));
     drop_value(lw, e, elem);
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -683,7 +683,7 @@ pub(super) fn drop_elems(lw: &mut Lw, v: VId, buf: VId, elem: Ty) {
 /// ヒープの番地 `p` から型 `t` の値を読む (`ptr` を同じアドレスの参照にして `load`)。
 pub(crate) fn box_load(lw: &mut Lw, p: VId, t: Ty) -> VId {
     let pt = Pointee::of(t).expect("Box の中身は参照できる型");
-    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: p });
+    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: p });
     lw.emit(t, Op::Load(r))
 }
 
@@ -738,7 +738,7 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
             let d = lw.aggs.borrow().defs[i as usize].clone();
             // `Box<dyn Tr>`: 中身の型は実行時の vtable の番号で決まるので、補助関数 `dyn.drop` が中身を解放してから確保を返す。
             if d.name.starts_with("dynbox<") {
-                let p = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+                let p = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
                 let vt = lw.emit(Ty::Usize, Op::Field { a: v, off: 8 });
                 lw.aggs.borrow_mut().dynr.drop_used = true;
                 lw.callees.insert("dyn.drop".to_string());
@@ -747,9 +747,9 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
             }
             // 型を消した関数値の組 `clo#<署名>`: 環境があれば、環境の先頭の解放の橋 (`<鍵>$pd`) を呼ぶ (取り込みの所有物と環境を解放する)。
             if d.name.starts_with("clo#") {
-                let env = lw.emit(Ty::Ptr, Op::Field { a: v, off: 8 });
-                let null = lw.emit(Ty::Ptr, Op::Const(0));
-                let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+                let env = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 8 });
+                let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+                let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr(0), a: env, b: null });
                 let (yes, _) = lw.new_block(&[]);
                 let (join, _) = lw.new_block(&[]);
                 lw.branch(c, (join, vec![]), (yes, vec![]));
@@ -764,10 +764,10 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
             // `Box<T>`: 中身が所有物なら先に解放してから、確保を返す。
             let belem = lw.aggs.borrow().box_elem(t);
             if let Some(elem) = belem {
-                let p = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+                let p = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
                 // `derive [Drop]` の再帰する型の箱: 反復する補助関数が、木全体を解放して箱の確保も返す。
                 if lw.aggs.borrow().is_rec_drop(elem) {
-                    let null = lw.emit(Ty::Ptr, Op::Const(0));
+                    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
                     rec_drop_call(lw, elem, p, null);
                     return;
                 }
@@ -779,7 +779,7 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                 return;
             }
             if super::agg::is_vec_name(&d.name) {
-                let p = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+                let p = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
                 // 要素が所有物なら、各要素を先に解放する (設計_KIR.md 13.8)
                 let elem = lw.aggs.borrow().vec_elem(t);
                 if let Some(elem) = elem {
@@ -800,7 +800,7 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                 let size = lw.aggs.borrow().defs[i as usize].size.max(8);
                 let slot = emit_alloca(lw, size);
                 let pt = Pointee::of(t).expect("集成体は参照できる");
-                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: slot });
+                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
                 lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
                 rec_drop_call(lw, t, slot, slot);
                 return;
@@ -822,7 +822,7 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                 }
                 let slot = emit_alloca(lw, d.size.max(8));
                 let pt = Pointee::of(t).expect("集成体は参照できる");
-                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: slot });
+                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
                 lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
                 let fname = if fname == super::agg::GENERIC_DROP { generic_drop_fn(lw, i) } else { fname };
                 lw.callees.insert(fname.clone());
@@ -1113,8 +1113,8 @@ pub(crate) fn hold_ref_temp(lw: &mut Lw, ptr: VId, t: Ty) {
 
 /// スロット `ptr` の値 (型 `t`) を現在のスコープの所有に登録する。`scoped` なら文の終わりでなく、スコープの終わりで破棄する。
 fn hold_slot(lw: &mut Lw, ptr: VId, t: Ty, scoped: bool) -> VId {
-    let flag = lw.new_val(Ty::Ptr);
-    lw.coll.allocas.push(Inst { dst: flag, ty: Ty::Ptr, op: Op::FrameBytes { size: 1 } });
+    let flag = lw.new_val(Ty::Ptr(0));
+    lw.coll.allocas.push(Inst { dst: flag, ty: Ty::Ptr(0), op: Op::FrameBytes { size: 1 } });
     let zero = lw.new_val(Ty::Bool);
     lw.coll.allocas.push(Inst { dst: zero, ty: Ty::Bool, op: Op::Const(0) });
     let u = lw.new_val(Ty::Unit);
@@ -1189,7 +1189,7 @@ pub(crate) fn bind_owned(lw: &mut Lw, name: &str, v: VId, t: Ty) {
     }
     if lw.aggs.borrow().is_vec(t) {
         let h = adopt(lw, v);
-        lw.bind(name, h, Ty::Ptr);
+        lw.bind(name, h, Ty::Ptr(0));
         let s = lw.lookup(name).expect("直前に束縛した名前");
         // 種類 (Vec の要素型 / String) は、パターンの型の手がかりか、無ければ Vec の要素型不明として持つ。
         let k = match lw.coll.hint.take() {
@@ -1641,7 +1641,7 @@ fn null_value(lw: &mut Lw, old: VId, t: Ty, line: usize) -> LR<VId> {
         return Ok(old);
     }
     if lw.aggs.borrow().is_vec(t) {
-        let null = lw.emit(Ty::Ptr, Op::Const(0));
+        let null = lw.emit(Ty::Ptr(0), Op::Const(0));
         let zero = lw.emit(Ty::Usize, Op::Const(0));
         return Ok(lw.emit(t, Op::Make { variant: None, fields: vec![null, zero, zero] }));
     }
@@ -1740,7 +1740,7 @@ pub(crate) fn after_let(lw: &mut Lw, name: &str, init: &V) -> LR<()> {
         }
         // `let r = t.get()` (`&[T; N]` を返す呼び出し。値は要素の先頭の ptr): 長さ N は型から分かる。
         if let Src::Ref(_, i, _) = &t {
-            if let (Src::Array(_, Some(n)), Ty::Ptr) = (&**i, lw.vty(lw.slots[slot].0)) {
+            if let (Src::Array(_, Some(n)), Ty::Ptr(_)) = (&**i, lw.vty(lw.slots[slot].0)) {
                 if let Ok(n) = u32::try_from(*n) {
                     lw.coll.arr_len.insert(slot, n);
                 }
@@ -1782,7 +1782,7 @@ fn new_header(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     if !system {
         return lw.err(line, "Vec / String の生成は std.alloc.SYSTEM だけ段階 1 の対象");
     }
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     // 型表の型 (`Vec<String>` なら要素が所有物の `vec<#N>`)。決まらなければ `vec`
     let vt = match lw.ty_of(e) {
@@ -1853,7 +1853,7 @@ fn mut_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<MutPlace>> {
     };
     let Some(v) = lw.expr(e)? else { return Ok(None) };
     if is_hdr_named(&inner) {
-        if lw.vty(v) != Ty::Ptr {
+        if lw.vty(v) != Ty::Ptr(0) {
             return lw.err(line, "所有する Vec / String の &mut の形が段階 1 の対象外");
         }
         return Ok(Some(MutPlace::Hdr(v, t)));
@@ -1869,7 +1869,7 @@ fn place_load(lw: &mut Lw, p: &MutPlace) -> VId {
     match p {
         MutPlace::Ref(r, t) => lw.emit(*t, Op::Load(*r)),
         MutPlace::Hdr(h, t) => {
-            let ptr = lw.emit(Ty::Ptr, Op::MemLoad { p: *h, off: 0 });
+            let ptr = lw.emit(Ty::Ptr(0), Op::MemLoad { p: *h, off: 0 });
             let len = lw.emit(Ty::Usize, Op::MemLoad { p: *h, off: 8 });
             let cap = lw.emit(Ty::Usize, Op::MemLoad { p: *h, off: 16 });
             lw.emit(*t, Op::Make { variant: None, fields: vec![ptr, len, cap] })
@@ -2559,7 +2559,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
     if matches!(m, "cmp" | "partial_cmp") && args.len() == 1 && matches!(kind, Kind::Str | Kind::String) {
         let recv = match (kind.clone(), lw.vty(h)) {
             (Kind::Str, _) => load_fat_ref(lw, h),
-            (_, Ty::Ref(_, Pointee::Agg(_))) => lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(h), a: h }),
+            (_, Ty::Ref(_, Pointee::Agg(_))) => lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(h), a: h }),
             _ => h,
         };
         return lw.string_cmp_method(e, &kind, recv, m, args);
@@ -2677,7 +2677,7 @@ fn try_local_method(lw: &mut Lw, e: &V, s: usize, kind: Kind, m: &str) -> LR<Opt
     // アドレスを取られた配列 (`&mut chunk` の `[T; N]`) は、スロットが fat のアドレス (mem) なので、値を読んで fat にする。
     let hdr = if matches!(kind, Kind::Slice(_)) && lw.is_mem_val(lw.slots[s].0) { lw.read_slot(s) } else { lw.slots[s].0 };
     // `&[T; N]` / `&mut [T; N]` のパラメータの `len()`: 長さ N は型から分かる。
-    if m == "len" && matches!(kind, Kind::Slice(_)) && lw.slots[s].1 == Ty::Ptr {
+    if m == "len" && matches!(kind, Kind::Slice(_)) && lw.slots[s].1 == Ty::Ptr(0) {
         let n = arr_len_of(lw, s).expect("&[T; N] のパラメータに arr_len が入っている");
         return Ok(Some(lw.emit(Ty::Usize, Op::Const(n as i128))));
     }
@@ -2693,14 +2693,14 @@ fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<V
     };
     let by_val = matches!(lw.vty(h), Ty::Agg(_));
     let hp = match lw.vty(h) {
-        Ty::Ref(_, Pointee::Agg(_)) => lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(h), a: h }),
+        Ty::Ref(_, Pointee::Agg(_)) => lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(h), a: h }),
         _ => h,
     };
-    let src = if by_val { lw.emit(Ty::Ptr, Op::Field { a: h, off: 0 }) } else { lw.emit(Ty::Ptr, Op::MemLoad { p: hp, off: 0 }) };
+    let src = if by_val { lw.emit(Ty::Ptr(0), Op::Field { a: h, off: 0 }) } else { lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 }) };
     let len = load_len(lw, h);
     let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
     let bytes = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: k });
-    let dst = lw.emit(Ty::Ptr, Op::HeapAlloc(bytes));
+    let dst = lw.emit(Ty::Ptr(0), Op::HeapAlloc(bytes));
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
     let (hd, hpi) = lw.new_block(&[Ty::Usize]);
@@ -2713,10 +2713,10 @@ fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<V
     lw.branch(c, (body, vec![]), (done, vec![]));
     lw.cur = Some(body);
     let off = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k });
-    let sa = lw.emit(Ty::Ptr, Op::PtrAdd { p: src, off });
+    let sa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off });
     let v = if matches!(el, Ty::Agg(_)) { box_load(lw, sa, el) } else { lw.emit(el, Op::MemLoad { p: sa, off: 0 }) };
     let cv = clone_elem_val(lw, v, el, line)?;
-    let da = lw.emit(Ty::Ptr, Op::PtrAdd { p: dst, off });
+    let da = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off });
     lw.emit(Ty::Unit, Op::MemStore { ty: el, p: da, off: 0, v: cv });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
     lw.goto(hd, vec![ni]);
@@ -2738,9 +2738,9 @@ fn clone_elem_val(lw: &mut Lw, v: VId, t: Ty, line: usize) -> LR<VId> {
     }
     drop(ag);
     let fat = hdr_view(lw, v);
-    let ptr = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+    let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: fat, off: 8 });
-    let buf = lw.emit(Ty::Ptr, Op::HeapAlloc(len));
+    let buf = lw.emit(Ty::Ptr(0), Op::HeapAlloc(len));
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
     let (hd, hpi) = lw.new_block(&[Ty::Usize]);
@@ -2752,9 +2752,9 @@ fn clone_elem_val(lw: &mut Lw, v: VId, t: Ty, line: usize) -> LR<VId> {
     let dc = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: len });
     lw.branch(dc, (done, vec![]), (body, vec![]));
     lw.cur = Some(body);
-    let sp = lw.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: i });
+    let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: i });
     let bc = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let dp = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i });
+    let dp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: i });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: bc });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
     lw.goto(hd, vec![ni]);
@@ -2765,9 +2765,9 @@ fn clone_elem_val(lw: &mut Lw, v: VId, t: Ty, line: usize) -> LR<VId> {
 /// `String` のヘッダ `v` (値かアドレス) のバイト列を新しく確保して複製し、型 `t` のヘッダを返す。
 fn clone_bytes_hdr(lw: &mut Lw, v: VId, t: Ty) -> VId {
     let fat = hdr_view(lw, v);
-    let ptr = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+    let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: fat, off: 8 });
-    let buf = lw.emit(Ty::Ptr, Op::HeapAlloc(len));
+    let buf = lw.emit(Ty::Ptr(0), Op::HeapAlloc(len));
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
     let (hd, hpi) = lw.new_block(&[Ty::Usize]);
@@ -2779,9 +2779,9 @@ fn clone_bytes_hdr(lw: &mut Lw, v: VId, t: Ty) -> VId {
     let dc = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: len });
     lw.branch(dc, (done, vec![]), (body, vec![]));
     lw.cur = Some(body);
-    let sp = lw.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: i });
+    let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: i });
     let bc = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let dp = lw.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i });
+    let dp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: i });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: bc });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
     lw.goto(hd, vec![ni]);
@@ -2915,7 +2915,7 @@ pub(super) fn slice_sub(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a, b: k })
     };
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     let n = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: b, b: a });
     let view = lw.emit(fat, Op::Make { variant: None, fields: vec![addr, n] });
     let some = lw.emit(opt, Op::Some(view));
@@ -2983,7 +2983,7 @@ pub(super) fn contains_scalar(lw: &mut Lw, line: usize, slot: Option<usize>, kin
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
     };
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     let e = load_elem(lw, addr, elem);
     let hit = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: elem, a: e, b: x });
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -3008,7 +3008,7 @@ fn slice_seq(lw: &mut Lw, slot: Option<usize>, kind: &Kind, h: VId) -> Option<(S
     match kind {
         Kind::Vec(Some(e)) => Some((Seq::Hdr(h), *e)),
         Kind::Slice(Some(e)) => {
-            if lw.vty(h) == Ty::Ptr {
+            if lw.vty(h) == Ty::Ptr(0) {
                 slot.and_then(|s| arr_len_of(lw, s)).map(|n| (Seq::Ptr(h, n), *e))
             } else {
                 Some((Seq::Fat(h), *e))
@@ -3076,11 +3076,11 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
     };
-    let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+    let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     // 要素がまた配列のとき、スロットは `fat` (`{ptr, len}`) で持つので、借用の番地はその `ptr` 欄にする。
     let addr = if slot.is_some_and(|s| lw.coll.nested_arr.contains(&s)) && matches!(elem, Ty::Agg(ai) if lw.agg_def(ai).name == "fat") {
         let fv = load_elem(lw, addr, elem);
-        lw.emit(Ty::Ptr, Op::Field { a: fv, off: 0 })
+        lw.emit(Ty::Ptr(0), Op::Field { a: fv, off: 0 })
     } else {
         addr
     };
@@ -3089,7 +3089,7 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
     if !borrowed {
         // 借用の出どころは、要素の番地ではなく所有者の場所 (Vec のヘッダ・スライスの元): 後の `push` などの排他と照らすため。
         let src = match seq {
-            Seq::Hdr(hh) if matches!(lw.vty(hh), Ty::Ptr | Ty::Ref(..)) => hh,
+            Seq::Hdr(hh) if matches!(lw.vty(hh), Ty::Ptr(_) | Ty::Ref(..)) => hh,
             _ => addr,
         };
         lw.emit(Ty::Unit, Op::Carry { a: src, b: x });
@@ -3109,10 +3109,10 @@ pub(super) fn hdr_view(lw: &mut Lw, hdr: VId) -> VId {
     let by_val = matches!(lw.vty(hdr), Ty::Agg(_));
     let hp = match lw.vty(hdr) {
         // 借用の番地 (`ref<集成体>`) はヘッダのポインタとして読む。
-        Ty::Ref(_, Pointee::Agg(_)) => lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(hdr), a: hdr }),
+        Ty::Ref(_, Pointee::Agg(_)) => lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(hdr), a: hdr }),
         _ => hdr,
     };
-    let p = if by_val { lw.emit(Ty::Ptr, Op::Field { a: hdr, off: 0 }) } else { lw.emit(Ty::Ptr, Op::MemLoad { p: hp, off: 0 }) };
+    let p = if by_val { lw.emit(Ty::Ptr(0), Op::Field { a: hdr, off: 0 }) } else { lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 }) };
     let l = load_len(lw, if by_val { hdr } else { hp });
     let fat = lw.fat_ty();
     lw.emit(fat, Op::Make { variant: None, fields: vec![p, l] })
@@ -3141,7 +3141,7 @@ impl Seq {
                 if let Some(i) = check {
                     lw.emit(Ty::Unit, Op::IndexCheck { i, len });
                 }
-                let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+                let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
                 (len, base)
             }
             Seq::Fat(v) => {
@@ -3149,7 +3149,7 @@ impl Seq {
                 if let Some(i) = check {
                     lw.emit(Ty::Unit, Op::IndexCheck { i, len });
                 }
-                let base = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+                let base = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
                 (len, base)
             }
             Seq::Ptr(p, n) => {
@@ -3175,7 +3175,7 @@ fn elem_addr(lw: &mut Lw, seq: Seq, i: VId, elem: Ty) -> LR<VId> {
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
     };
-    Ok(lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off }))
+    Ok(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off }))
 }
 
 /// 添字・反復の対象になる Vec・スライスの変数または `b"..."` リテラル: (置き場, 要素の型)。要素型が分からなければ拒否する。
@@ -3187,7 +3187,7 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
         match kind {
             Some(Kind::Vec(Some(elem))) => return Ok((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
+            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(e), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 return Ok((Seq::Ptr(slot_ptr, n), elem));
@@ -3309,13 +3309,13 @@ pub(crate) fn elem_prep_m(lw: &mut Lw, e: &V, m: bool) -> LR<()> {
     let slot = if lw.aggs.borrow().is_vec(elem) {
         let kind = elem_kind(lw, table_ty(lw, cur).as_ref(), elem);
         let Some(kind) = kind else { return lw.err(line, "添字の要素の種類 (Vec / String) が分からない") };
-        let s = lw.new_slot(addr, Ty::Ptr);
+        let s = lw.new_slot(addr, Ty::Ptr(0));
         lw.coll.kinds.insert(s, kind);
         lw.coll.borrowed.insert(s);
         s
     } else {
         let rt = Ty::Ref(m, Pointee::Agg(ai));
-        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
         lw.new_slot(r, rt)
     };
     lw.coll.elem_slots.insert(cur as *const V as usize, slot);
@@ -3339,7 +3339,7 @@ pub(crate) fn index_read(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     // 集成体 (コピーできるもの) の要素は、`ref<集成体>` へ `bitcast` して `load` で値として読む。
     // `MemLoad` は整数・浮動小数・bool・ptr しか読めないので、ここで使うと下ろしの検査 (`load は ptr から ...`) に落ちる。
     if let Ty::Agg(ai) = elem {
-        let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
         return Ok(Some(lw.emit(elem, Op::Load(r))));
     }
     Ok(Some(lw.emit(elem, Op::MemLoad { p: addr, off: 0 })))
@@ -3357,7 +3357,7 @@ pub(crate) fn index_ref(lw: &mut Lw, operand: &V, shared: bool, line: usize) -> 
         return lw.err(line, "添字の型が usize ではない");
     }
     let addr = elem_addr(lw, seq, i, elem)?;
-    let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: addr });
+    let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: addr });
     Ok(Some(lw.ref_value(r, p, shared)))
 }
 
@@ -3379,7 +3379,7 @@ pub(crate) fn assign_index(lw: &mut Lw, s: &V) -> LR<St> {
     if owns_heap(lw, elem) {
         // 所有物の要素: 古い値を解放してから書く (設計_KIR.md 17.15)
         let Ty::Agg(ei) = elem else { return lw.err(line, "所有物の要素への代入は集成体だけ段階 1 の対象") };
-        let r = lw.emit(Ty::Ref(true, Pointee::Agg(ei)), Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = lw.emit(Ty::Ref(true, Pointee::Agg(ei)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
         let old = lw.emit(elem, Op::Load(r));
         drop_value(lw, old, elem);
         lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
@@ -3397,7 +3397,7 @@ pub(crate) fn assign_index(lw: &mut Lw, s: &V) -> LR<St> {
                 }
                 let at = lw.vty(cur);
                 let Ty::Agg(ai) = at else { return lw.err(line, "配列の欄の型が集成体でない") };
-                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: buf });
+                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
                 let nv = lw.emit(at, Op::Load(r));
                 return lw.store_segs(s, &segs, nv, line, false);
             }
@@ -3439,7 +3439,7 @@ pub(crate) fn assign_elem_field(lw: &mut Lw, target: &V, rhs: &V, line: usize) -
 pub(crate) fn str_lit(lw: &mut Lw, e: &V) -> LR<VId> {
     let f = nf(e);
     let bytes = unhex(&st(&f[1]));
-    let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+    let data = lw.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
     let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
     let fat = lw.fat_ty();
     Ok(lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] }))
@@ -3534,7 +3534,7 @@ fn for_expr_in(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
+            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(it), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 Some((Seq::Ptr(slot_ptr, n), elem))
@@ -3697,7 +3697,7 @@ fn field_vec_for(lw: &mut Lw, e: &V, it: &V, by_ref: bool, by_mut: bool, name: O
     }
     // 添字・反復の対象のヘッダは生のアドレス (`ptr`) で持つ (`Seq::Hdr` の約束)。参照は bitcast で同じ番地の ptr に変える。
     let cur_ty = lw.vty(cur);
-    let hdr = lw.emit(Ty::Ptr, Op::Bitcast { src: cur_ty, a: cur });
+    let hdr = lw.emit(Ty::Ptr(0), Op::Bitcast { src: cur_ty, a: cur });
     let (len, base) = Seq::Hdr(hdr).len_and_base(lw, None);
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let esrc = Some(elem_src);
@@ -3787,7 +3787,7 @@ pub(crate) fn iter_source(lw: &mut Lw, it: &V) -> LR<Option<(Seq, Ty)>> {
         let slot_ptr = lw.slots[s].0;
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr => {
+            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return Ok(None) };
                 Some((Seq::Ptr(slot_ptr, n), elem))
@@ -4026,7 +4026,7 @@ fn counted(lw: &mut Lw, _line: usize, c: Counted, name: Option<String>, body: &V
                     // 要素を `x` へ移す: 値を読み、元の場所を空にする。`x` が所有して 1 周の終わりに解放する。
                     let Ty::Agg(ei) = ety else { return lw.err(_line, "値で回す for の要素は集成体だけ段階 1 の対象") };
                     let rt = Ty::Ref(true, Pointee::Agg(ei));
-                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
                     let v = lw.emit(ety, Op::Load(r));
                     let nv = null_value(lw, v, ety, _line)?;
                     lw.emit(Ty::Unit, Op::Store { ptr: r, val: nv });
@@ -4044,7 +4044,7 @@ fn counted(lw: &mut Lw, _line: usize, c: Counted, name: Option<String>, body: &V
                     // `for x in &mut v` (スカラー): 要素のアドレスを `&mut T` に束縛する
                     let Some(p) = Pointee::of(ety) else { return lw.err(_line, "可変の借用で回す要素の型は段階 1 の対象外") };
                     let rt = Ty::Ref(true, p);
-                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+                    let r = lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
                     lw.bind(n, r, rt);
                 } else {
                     let v = load_elem(lw, addr, ety);
@@ -4095,7 +4095,7 @@ fn elem_addr_from_base(lw: &mut Lw, base: VId, i: VId, elem: Ty) -> LR<VId> {
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
     };
-    Ok(lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off }))
+    Ok(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off }))
 }
 
 /// 捕獲のないクロージャ。本体は別の関数 (鍵 `closure_key`) として下ろし、式の値は `unit` の印にする。
@@ -4310,7 +4310,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         size += sz;
     }
     let n = lw.emit(Ty::Usize, Op::Const(size.max(8) as i128));
-    let env = lw.emit(Ty::Ptr, Op::HeapAlloc(n));
+    let env = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
     let dkey = format!("{}$pd", key);
     let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
     let dfp = lw.emit(Ty::FnPtr(dsig), Op::FnAddr { callee: dkey.clone() });
@@ -4325,14 +4325,14 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
                 lw.emit(Ty::Unit, Op::MemStore { ty: *t, p: env, off: *off, v: *v });
             }
             1 => {
-                let p = lw.emit(Ty::Ptr, Op::Field { a: *v, off: 0 });
+                let p = lw.emit(Ty::Ptr(0), Op::Field { a: *v, off: 0 });
                 let l = lw.emit(Ty::Usize, Op::Field { a: *v, off: 8 });
-                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: env, off: *off, v: p });
+                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: env, off: *off, v: p });
                 lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: env, off: off + 8, v: l });
             }
             _ => {
                 let h = move_hdr(lw, *v);
-                for (k, ft) in [Ty::Ptr, Ty::Usize, Ty::Usize].into_iter().enumerate() {
+                for (k, ft) in [Ty::Ptr(0), Ty::Usize, Ty::Usize].into_iter().enumerate() {
                     let w = lw.emit(ft, Op::Field { a: h, off: 8 * k as u32 });
                     lw.emit(Ty::Unit, Op::MemStore { ty: ft, p: env, off: off + 8 * k as u32, v: w });
                 }
@@ -4354,12 +4354,12 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     {
         let mut d = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
         d.ret = Ty::Unit;
-        let (b0, pv) = d.new_block(&[Ty::Ptr]);
+        let (b0, pv) = d.new_block(&[Ty::Ptr(0)]);
         debug_assert_eq!(b0, 0);
         d.cur = Some(0);
         for (_, _, kind, off) in &layout {
             if *kind == 2 {
-                let buf = d.emit(Ty::Ptr, Op::MemLoad { p: pv[0], off: *off });
+                let buf = d.emit(Ty::Ptr(0), Op::MemLoad { p: pv[0], off: *off });
                 d.emit(Ty::Unit, Op::HeapFree(buf));
             }
         }
@@ -4376,12 +4376,12 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 複製の橋 `<鍵>$pc(env) -> ptr`: 環境を新しく確保して、取り込みの値 (所有するバッファは中身ごと) を写す。
     {
         let mut d = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
-        d.ret = Ty::Ptr;
-        let (b0, pv) = d.new_block(&[Ty::Ptr]);
+        d.ret = Ty::Ptr(0);
+        let (b0, pv) = d.new_block(&[Ty::Ptr(0)]);
         debug_assert_eq!(b0, 0);
         d.cur = Some(0);
         let n = d.emit(Ty::Usize, Op::Const(size.max(8) as i128));
-        let ne = d.emit(Ty::Ptr, Op::HeapAlloc(n));
+        let ne = d.emit(Ty::Ptr(0), Op::HeapAlloc(n));
         for (off, st) in [(0u32, dsig), (8, csig)] {
             let w = d.emit(Ty::FnPtr(st), Op::MemLoad { p: pv[0], off });
             d.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(st), p: ne, off, v: w });
@@ -4389,7 +4389,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         for (_, t, kind, off) in &layout {
             let words: Vec<(Ty, u32)> = match kind {
                 0 => vec![(*t, *off)],
-                1 => vec![(Ty::Ptr, *off), (Ty::Usize, off + 8)],
+                1 => vec![(Ty::Ptr(0), *off), (Ty::Usize, off + 8)],
                 _ => vec![],
             };
             for (wt, wo) in words {
@@ -4397,9 +4397,9 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
                 d.emit(Ty::Unit, Op::MemStore { ty: wt, p: ne, off: wo, v: w });
             }
             if *kind == 2 {
-                let src = d.emit(Ty::Ptr, Op::MemLoad { p: pv[0], off: *off });
+                let src = d.emit(Ty::Ptr(0), Op::MemLoad { p: pv[0], off: *off });
                 let len = d.emit(Ty::Usize, Op::MemLoad { p: pv[0], off: off + 8 });
-                let buf = d.emit(Ty::Ptr, Op::HeapAlloc(len));
+                let buf = d.emit(Ty::Ptr(0), Op::HeapAlloc(len));
                 let zero = d.emit(Ty::Usize, Op::Const(0));
                 let one = d.emit(Ty::Usize, Op::Const(1));
                 let (hd, hp) = d.new_block(&[Ty::Usize]);
@@ -4411,14 +4411,14 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
                 let fin = d.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: len });
                 d.branch(fin, (done, vec![]), (body, vec![]));
                 d.cur = Some(body);
-                let sp = d.emit(Ty::Ptr, Op::PtrAdd { p: src, off: i });
+                let sp = d.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off: i });
                 let bc = d.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-                let dp = d.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i });
+                let dp = d.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: i });
                 d.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: bc });
                 let ni = d.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
                 d.goto(hd, vec![ni]);
                 d.cur = Some(done);
-                d.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: ne, off: *off, v: buf });
+                d.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: ne, off: *off, v: buf });
                 d.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ne, off: off + 8, v: len });
                 d.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ne, off: off + 16, v: len });
             }
@@ -4428,7 +4428,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(ckey.clone(), (vec!["alloc".to_string()], false)));
-        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr, link: None, origin: super::origin_of(&lw.def.file), blocks };
+        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr(0), link: None, origin: super::origin_of(&lw.def.file), blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 橋
@@ -4439,7 +4439,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     child.mono_shared = lw.mono_shared.clone();
     child.coll.prefix = lw.coll.prefix.clone();
     child.ret = ret;
-    let mut ptys = vec![Ty::Ptr];
+    let mut ptys = vec![Ty::Ptr(0)];
     ptys.extend(ats.iter().copied());
     let (b0, pv) = child.new_block(&ptys);
     debug_assert_eq!(b0, 0);
@@ -4450,13 +4450,13 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let v = match kind {
             0 => child.emit(*t, Op::MemLoad { p: benv, off: *off }),
             1 => {
-                let p = child.emit(Ty::Ptr, Op::MemLoad { p: benv, off: *off });
+                let p = child.emit(Ty::Ptr(0), Op::MemLoad { p: benv, off: *off });
                 let l = child.emit(Ty::Usize, Op::MemLoad { p: benv, off: off + 8 });
                 child.emit(fat, Op::Make { variant: None, fields: vec![p, l] })
             }
             _ => {
                 let o = child.emit(Ty::Usize, Op::Const(*off as i128));
-                child.emit(Ty::Ptr, Op::PtrAdd { p: benv, off: o })
+                child.emit(Ty::Ptr(0), Op::PtrAdd { p: benv, off: o })
             }
         };
         cargs.push(v);
@@ -4505,19 +4505,19 @@ pub(crate) fn try_clone_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId
         _ => return lw.err(line, "alloc.closure.try_clone の引数が関数値への参照でない"),
     };
     let code = lw.emit(Ty::FnPtr(sig), Op::Field { a: pair, off: 0 });
-    let env = lw.emit(Ty::Ptr, Op::Field { a: pair, off: 8 });
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
-    let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+    let env = lw.emit(Ty::Ptr(0), Op::Field { a: pair, off: 8 });
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+    let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr(0), a: env, b: null });
     let (nb, _) = lw.new_block(&[]);
     let (eb, _) = lw.new_block(&[]);
-    let (jb, jp) = lw.new_block(&[Ty::Ptr]);
+    let (jb, jp) = lw.new_block(&[Ty::Ptr(0)]);
     lw.branch(c, (nb, vec![]), (eb, vec![]));
     lw.cur = Some(nb);
     lw.goto(jb, vec![null]);
     lw.cur = Some(eb);
     let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
     let cf = lw.emit(Ty::FnPtr(csig), Op::MemLoad { p: env, off: 8 });
-    let ne = lw.emit(Ty::Ptr, Op::CallIndirect { f: cf, args: vec![env] });
+    let ne = lw.emit(Ty::Ptr(0), Op::CallIndirect { f: cf, args: vec![env] });
     lw.goto(jb, vec![ne]);
     lw.cur = Some(jb);
     let out = lw.emit(pt, Op::Make { variant: None, fields: vec![code, jp[0]] });
@@ -4531,7 +4531,7 @@ pub(crate) fn wrap_fn(lw: &mut Lw, fp: VId) -> VId {
         return fp;
     }
     let t = lw.aggs.borrow_mut().clo_sig(sig);
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     lw.emit(t, Op::Make { variant: None, fields: vec![fp, null] })
 }
 
@@ -4616,7 +4616,7 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                     } else {
                         let h = adopt(lw, v);
                         lw.coll.cap_owned_hdr.insert(h);
-                        out.push(CapItem { name, vals: vec![h], tys: vec![Ty::Ptr], how: CapHow::Borrow(k.clone()) });
+                        out.push(CapItem { name, vals: vec![h], tys: vec![Ty::Ptr(0)], how: CapHow::Borrow(k.clone()) });
                     }
                 }
             }
@@ -4642,7 +4642,7 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             let Some(pt) = Pointee::of(t) else { return lw.err(line, format!("capture の {} のアドレスを取れない", name)) };
             let size = lw.aggs.borrow().defs[match t { Ty::Agg(i) => i, _ => 0 } as usize].size.max(8);
             let buf = emit_alloca(lw, size);
-            let ptr = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: buf });
+            let ptr = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: buf });
             lw.emit(Ty::Unit, Op::Store { ptr, val: v });
             let flag = hold_slot(lw, ptr, t, true);
             let r = lw.ref_value(ptr, pt, false);
@@ -4656,7 +4656,7 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             let Some(pt) = Pointee::of(t) else { return lw.err(line, format!("capture の {} のアドレスを取れない", name)) };
             let size = lw.aggs.borrow().defs[match t { Ty::Agg(i) => i, _ => 0 } as usize].size.max(8);
             let buf = emit_alloca(lw, size);
-            let ptr = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: buf });
+            let ptr = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: buf });
             lw.emit(Ty::Unit, Op::Store { ptr, val: v });
             let flag = hold_slot(lw, ptr, t, true);
             lw.coll.once_flags.insert(v, flag);
@@ -4804,9 +4804,9 @@ fn user_iter_loop(lw: &mut Lw, e: &V, pat: &V, it_e: &V, body: &V, di: usize, li
     let binds = lw.pat(pat, pv, pay.ty(), None)?;
     for (n, v, t) in binds {
         // `Option<&String>` / `Option<&Vec>` の要素は `bref = { ptr }` 集成体として下ろされる。
-        // 番地 (ptr 欄) を取り出して `Ty::Ptr` として束縛し、メソッドの下ろしが受け手の種類を見られるよう種別を結び付ける。
-        if t == Ty::Ptr {
-            lw.bind(&n, v, Ty::Ptr);
+        // 番地 (ptr 欄) を取り出して `Ty::Ptr(_)` として束縛し、メソッドの下ろしが受け手の種類を見られるよう種別を結び付ける。
+        if t == Ty::Ptr(0) {
+            lw.bind(&n, v, Ty::Ptr(0));
             if let Some(sl) = lw.lookup(&n) {
                 lw.coll.kinds.insert(sl, bound_kind(lw, pat, &n));
                 lw.coll.borrowed.insert(sl);
@@ -4815,8 +4815,8 @@ fn user_iter_loop(lw: &mut Lw, e: &V, pat: &V, it_e: &V, body: &V, di: usize, li
         }
         if let Ty::Agg(ai) = t {
             if lw.aggs.borrow().defs[ai as usize].name == "bref" {
-                let ptr = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
-                lw.bind(&n, ptr, Ty::Ptr);
+                let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
+                lw.bind(&n, ptr, Ty::Ptr(0));
                 if let Some(sl) = lw.lookup(&n) {
                     lw.coll.kinds.insert(sl, bound_kind(lw, pat, &n));
                     lw.coll.borrowed.insert(sl);
@@ -4871,7 +4871,7 @@ pub(crate) fn array_field_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(S
         }
         let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
         let Some((et, n)) = is_arr(lw, Ty::Agg(k)) else { return Ok(None) };
-        let p = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(c), a: c });
+        let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
         return Ok(Some((Seq::Ptr(p, n), et)));
     }
     let Ty::Agg(_) = lw.vty(base) else { return Ok(None) };
@@ -4885,8 +4885,8 @@ pub(crate) fn array_field_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(S
     let Some((et, n)) = is_arr(lw, lw.vty(v)) else { return Ok(None) };
     let Ty::Agg(ai) = lw.vty(v) else { return Ok(None) };
     let size = lw.agg_def(ai).size.max(1);
-    let buf = lw.emit(Ty::Ptr, Op::FrameBytes { size });
-    let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: buf });
+    let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size });
+    let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
     lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
     Ok(Some((Seq::Ptr(buf, n), et)))
 }
@@ -4945,8 +4945,8 @@ pub(super) fn slice_copy_from(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: V
         let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
         lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k })
     };
-    let sa = lw.emit(Ty::Ptr, Op::PtrAdd { p: sbase, off });
-    let da = lw.emit(Ty::Ptr, Op::PtrAdd { p: dbase, off });
+    let sa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: sbase, off });
+    let da = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: dbase, off });
     let x = load_elem(lw, sa, elem);
     store_elem(lw, da, elem, x);
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -4994,11 +4994,11 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         child.mono_done = lw.mono_done.clone();
         child.mono_shared = lw.mono_shared.clone();
         child.ret = ret;
-        let mut ptys = vec![Ty::Ptr];
+        let mut ptys = vec![Ty::Ptr(0)];
         ptys.extend(ats.iter().copied());
         let (_, pv) = child.new_block(&ptys);
         child.cur = Some(0);
-        let r = child.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: pv[0] });
+        let r = child.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: pv[0] });
         let env = child.emit(env_ty, Op::Load(r));
         let mut cargs: Vec<VId> = decl.iter().map(|fd| child.emit(fd.ty, Op::Field { a: env, off: fd.off })).collect();
         cargs.extend(pv[1..].iter().copied());
@@ -5030,7 +5030,7 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let slot = lw.alloca(Pointee::Agg(ai));
     let envv = lw.emit(env_ty, Op::Make { variant: None, fields: caps });
     lw.emit(Ty::Unit, Op::Store { ptr: slot, val: envv });
-    let user = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(slot), a: slot });
+    let user = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(slot), a: slot });
     // 返す組の関数ポインタの型は `fn(*mut (), A) -> R uses [E] panics P` (細分化 7.5: 閉包の効果を型に残す)。E・P は閉包の
     // 実際の効果 (型表の閉包の型の効果。結果の型の側は効果変数のまま残ることがある)。
     let fty = match table_ty(lw, inner) {
@@ -5038,6 +5038,6 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         _ => return lw.err(line, "core.ffi.trampoline の閉包の効果が決まらない"),
     };
     let fp = lw.emit(fty, Op::FnPtr { callee: tkey });
-    let pair = lw.aggs.borrow_mut().intern_tuple(vec![fty, Ty::Ptr]).map_err(|m| format!("{}: {}", line, m))?;
+    let pair = lw.aggs.borrow_mut().intern_tuple(vec![fty, Ty::Ptr(0)]).map_err(|m| format!("{}: {}", line, m))?;
     Ok(Some(lw.emit(pair, Op::Make { variant: None, fields: vec![fp, user] })))
 }

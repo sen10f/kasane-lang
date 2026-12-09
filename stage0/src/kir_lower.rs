@@ -883,7 +883,7 @@ impl<'a> Lw<'a> {
         // `ksn.static.<名前>`: static の場所を (最初の 1 度だけ) 初期化して、値の番地を返す (kir_lower_static.rs)。
         let static_fn = self.inst_key.as_deref().is_some_and(|k| k.starts_with(kir::STATIC_FN));
         let ret = if static_fn {
-            Ty::Ptr
+            Ty::Ptr(0)
         } else if is_nil(&d.ret) || never_ret {
             Ty::Unit
         } else {
@@ -925,9 +925,9 @@ impl<'a> Lw<'a> {
             }
             // `&[T; N]` を返す (`&t.A`。値は `ref<fat>`、戻り値の型は要素の先頭の ptr): 引数の `coerce_args` と同じく先頭の ptr にする。
             let v = match self.vty(v) {
-                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr && Ty::Agg(ai) == self.fat_ty() => {
+                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr(0) && Ty::Agg(ai) == self.fat_ty() => {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
-                    self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
+                    self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
                 }
                 _ => self.coerce_fn(v, ret),
             };
@@ -1582,7 +1582,7 @@ impl<'a> Lw<'a> {
                 if let Some(t @ Src::Array(_, Some(n))) = self.deref_src(e) {
                     let fat = if self.vty(v) == self.fat_ty() {
                         Some(v)
-                    } else if self.vty(v) == Ty::Ptr {
+                    } else if self.vty(v) == Ty::Ptr(0) {
                         // `&[T; N]` の引数は番地だけで持つ: 長さを足して `{ptr, len}` にする。
                         let len = self.emit(Ty::Usize, Op::Const(n as i128));
                         let ft = self.fat_ty();
@@ -1614,7 +1614,7 @@ impl<'a> Lw<'a> {
             return match t {
                 t if coll::is_str_value(self, t) => Some(coll::Kind::Str),
                 Ty::Agg(i) | Ty::Ref(_, kir::Pointee::Agg(i)) if plain_vec(&self.aggs.borrow().defs[i as usize].name) => Some(coll::Kind::String),
-                Ty::Ptr => Some(coll::Kind::String),
+                Ty::Ptr(_) => Some(coll::Kind::String),
                 _ => None,
             };
         }
@@ -1874,7 +1874,7 @@ impl<'a> Lw<'a> {
         }
         if callee_name == "std.net.scope_table_raw" {
             let bytes = net_table().into_bytes();
-            let data = self.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+            let data = self.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
             let n = self.emit(Ty::Usize, Op::Const(bytes.len() as i128));
             let fat = self.fat_ty();
             return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
@@ -2040,9 +2040,9 @@ impl<'a> Lw<'a> {
         };
         // 組の表現: 環境の番地が null なら番地だけの呼び出し、そうでなければ環境を先頭の引数に足す。
         let code = self.emit(Ty::FnPtr(sig), Op::Field { a: fv, off: 0 });
-        let env = self.emit(Ty::Ptr, Op::Field { a: fv, off: 8 });
-        let null = self.emit(Ty::Ptr, Op::Const(0));
-        let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+        let env = self.emit(Ty::Ptr(0), Op::Field { a: fv, off: 8 });
+        let null = self.emit(Ty::Ptr(0), Op::Const(0));
+        let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr(0), a: env, b: null });
         let carry = rt != Ty::Unit;
         let (nb, _) = self.new_block(&[]);
         let (eb, _) = self.new_block(&[]);
@@ -3250,7 +3250,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: vec![], decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
             m.contracts = contracts_of(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
@@ -3322,7 +3322,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
     let heap = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].heap).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
+    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: vec![], decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
     module.decls = decls_of(p, &module);
     module.contracts = contracts_of(p, &module);
     link_effects(p, &module, entry);

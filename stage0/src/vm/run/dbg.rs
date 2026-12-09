@@ -221,7 +221,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
         Ty::Bool => DV::Bool(b.first().copied().unwrap_or(0) & 1 != 0),
         Ty::F64 => DV::F64(f64::from_bits(le(b, 8) as u64)),
         Ty::F32 => DV::F32(f32::from_bits(le(b, 4) as u32)),
-        Ty::Ptr => {
+        Ty::Ptr(_) => {
             // 局所の `Vec` / `String` はフレームのヘッダを指す `ptr` で持つ (型は配置に無い)。
             // 指す先が {ptr, len, cap} の形 (len <= cap、中身が読める) ならヘッダとして中身を出す。
             let a = le(b, 8) as u64;

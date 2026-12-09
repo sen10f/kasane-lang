@@ -228,7 +228,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "code".to_string(), ty: Ty::FnPtr(sig), off: 0 }, Field { name: "env".to_string(), ty: Ty::Ptr, off: 8 }];
+        let fields = vec![Field { name: "code".to_string(), ty: Ty::FnPtr(sig), off: 0 }, Field { name: "env".to_string(), ty: Ty::Ptr(0), off: 8 }];
         self.push(name, 16, 8, AggKind::Struct(fields))
     }
 
@@ -400,12 +400,12 @@ impl AggTab {
                 Ok(self.push(name, size, ea.max(1), AggKind::Array(et, n)))
             }
             // `*mut ()` (C の `void *user`) と、`core.ffi.trampoline` が返す関数ポインタ `fn(..)` は番地。
-            Src::Ptr(_, inner) if matches!(&**inner, Src::Unit) => Ok(Ty::Ptr),
+            Src::Ptr(_, inner) if matches!(&**inner, Src::Unit) => Ok(Ty::Ptr(0)),
             // 生ポインタ `*mut T` / `*const T` (指す先がスカラーのもの) は番地 (`ptr`)。extern の引数と同じ規則 (`kir_lower_ffi`)。
-            Src::Ptr(_, inner) if matches!(&**inner, Src::Prim(s) if Ty::parse(s).and_then(crate::kir::Pointee::of).is_some()) => Ok(Ty::Ptr),
+            Src::Ptr(_, inner) if matches!(&**inner, Src::Prim(s) if Ty::parse(s).and_then(crate::kir::Pointee::of).is_some()) => Ok(Ty::Ptr(0)),
             // 集成体 (`layout c` の構造体など) を指す生ポインタも番地。指す先が型表に入れられるときだけ。
             Src::Ptr(_, inner) if matches!(&**inner, Src::Named(..)) => match self.lower_ty(p, file, inner)? {
-                Ty::Agg(_) => Ok(Ty::Ptr),
+                Ty::Agg(_) => Ok(Ty::Ptr(0)),
                 _ => Err(format!("{} は未対応", show(t))),
             },
             other => Err(format!("{} は未対応", show(other))),
@@ -422,7 +422,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get("bref") {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 }];
+        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 }];
         self.push("bref".to_string(), 8, 8, AggKind::Struct(fields))
     }
 
@@ -446,7 +446,7 @@ impl AggTab {
             return Ty::Agg(i);
         }
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
         ];
         self.push("fat".to_string(), 16, 8, AggKind::Struct(fields))
@@ -459,9 +459,9 @@ impl AggTab {
             return Ty::Agg(i);
         }
         let fields = vec![
-            Field { name: "rest_ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "rest_ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "rest_len".to_string(), ty: Ty::Usize, off: 8 },
-            Field { name: "sep_ptr".to_string(), ty: Ty::Ptr, off: 16 },
+            Field { name: "sep_ptr".to_string(), ty: Ty::Ptr(0), off: 16 },
             Field { name: "sep_len".to_string(), ty: Ty::Usize, off: 24 },
             Field { name: "done".to_string(), ty: Ty::Bool, off: 32 },
         ];
@@ -474,7 +474,7 @@ impl AggTab {
             return Ty::Agg(i);
         }
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];
@@ -497,7 +497,7 @@ impl AggTab {
         let fields = vec![
             Field { name: "allocator".to_string(), ty: alloc_ty, off: 0 },
             Field { name: "native".to_string(), ty: Ty::Usize, off: off_native },
-            Field { name: "result".to_string(), ty: Ty::Ptr, off: off_result },
+            Field { name: "result".to_string(), ty: Ty::Ptr(0), off: off_result },
         ];
         let t = self.push(name, size, align, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
@@ -532,7 +532,7 @@ impl AggTab {
             return Ty::Agg(k);
         }
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];
@@ -548,7 +548,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&key) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 }];
+        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 }];
         let t = self.push(key, 8, 8, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
             self.box_elems.insert(i, elem);
@@ -568,7 +568,7 @@ impl AggTab {
             return Ty::Agg(i);
         }
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "vt".to_string(), ty: Ty::Usize, off: 8 },
         ];
         self.push(name, 16, 8, AggKind::Struct(fields))
@@ -645,7 +645,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "state".to_string(), ty: Ty::Ptr, off: 0 }];
+        let fields = vec![Field { name: "state".to_string(), ty: Ty::Ptr(0), off: 0 }];
         let t = self.push(name, 8, 8, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
             self.chan_elem.insert(i, elem);
@@ -781,7 +781,7 @@ impl AggTab {
         // `&Vec` / `&String` / `&HashMap` のフィールドは、借用のヘッダのアドレス (`ptr`)。
         if let Src::Ref(_, inner, _) = t {
             if matches!(&**inner, Src::Named(n, _, _) if n == "alloc.vec.Vec" || n == "alloc.raw.Buf" || n == "alloc.string.String") {
-                return Ok(Ty::Ptr);
+                return Ok(Ty::Ptr(0));
             }
         }
         // 関数値 `fn(..)` の欄 (`core.ffi.trampoline` が返す組の関数ポインタも) は、効果つきの署名の型 (`fn#`)。
@@ -1001,8 +1001,8 @@ impl<'a> Lw<'a> {
         if self.agg_def(fi).name != "fat" {
             return v;
         }
-        let base = self.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
-        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
+        let base = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
+        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
         self.emit(want, Op::Load(r))
     }
 
@@ -1150,7 +1150,7 @@ impl<'a> Lw<'a> {
             let v = match self.vty(v) {
                 Ty::Ref(_, p) if p.ty() == fd.ty && fd.ty.is_scalar() => self.emit(fd.ty, Op::Load(v)),
                 // 借用のヘッダ (`&String` の欄は `ptr`): 集成体の番地をヘッダのポインタとして渡す。
-                Ty::Ref(_, Pointee::Agg(_)) if fd.ty == Ty::Ptr => self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(v), a: v }),
+                Ty::Ref(_, Pointee::Agg(_)) if fd.ty == Ty::Ptr(0) => self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v }),
                 // 参照の集成体 (`&&str` の番地) を、値の欄 (`fat`) へ読む。
                 Ty::Ref(_, Pointee::Agg(i)) if fd.ty == Ty::Agg(i) => self.emit(fd.ty, Op::Load(v)),
                 _ => v,
@@ -1174,8 +1174,8 @@ impl<'a> Lw<'a> {
         if let Ty::Ref(_, Pointee::Agg(_)) = self.vty(base) {
             // 参照型のフィールド (`r: &'a mut u32`): 番地の中身は ptr (8 バイト)。読んで参照に戻す。
             if let Some((addr, fty)) = self.ref_field_ptr(base, name, line)? {
-                let raw = self.emit(Ty::Ptr, Op::MemLoad { p: addr, off: 0 });
-                return Ok(self.emit(fty, Op::Bitcast { src: Ty::Ptr, a: raw }));
+                let raw = self.emit(Ty::Ptr(0), Op::MemLoad { p: addr, off: 0 });
+                return Ok(self.emit(fty, Op::Bitcast { src: Ty::Ptr(0), a: raw }));
             }
             let addr = self.field_addr(base, name, line)?;
             let Ty::Ref(_, p) = self.vty(addr) else {
@@ -1206,9 +1206,9 @@ impl<'a> Lw<'a> {
         }
         let (off, fty) = (fd.off, fd.ty);
         let _ = line;
-        let bp = self.emit(Ty::Ptr, Op::Bitcast { src: bty, a: base });
+        let bp = self.emit(Ty::Ptr(0), Op::Bitcast { src: bty, a: base });
         let k = self.emit(Ty::Usize, Op::Const(off as i128));
-        Ok(Some((self.emit(Ty::Ptr, Op::PtrAdd { p: bp, off: k }), fty)))
+        Ok(Some((self.emit(Ty::Ptr(0), Op::PtrAdd { p: bp, off: k }), fty)))
     }
 
     /// 集成体への参照 `base` の構造体のフィールド `name` へのアドレス (`fieldaddr`)。可変性は `base` と同じ。
@@ -1420,8 +1420,8 @@ impl<'a> Lw<'a> {
                 if fty != self.vty(v) {
                     return self.err(line, "フィールドへの代入の型が違う");
                 }
-                let bits = self.emit(Ty::Ptr, Op::Bitcast { src: fty, a: v });
-                self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: addr, off: 0, v: bits });
+                let bits = self.emit(Ty::Ptr(0), Op::Bitcast { src: fty, a: v });
+                self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: addr, off: 0, v: bits });
                 return Ok(St::Unit);
             }
             let last = self.field_addr(cur, &segs[segs.len() - 1], line)?;
@@ -1657,13 +1657,13 @@ impl<'a> Lw<'a> {
                     let addr = self.emit(Ty::Ref(m, fp), Op::FieldAddr { a: val, off: fd.off });
                     if let Ty::Agg(fi) = fd.ty {
                         if is_vec_name(&self.agg_def(fi).name) {
-                            let hp = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, fp), a: addr });
+                            let hp = self.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, fp), a: addr });
                             crate::s5_meter::count_active("kind.rev");
                             let kind = match self.aggs.borrow().vec_elem(fd.ty) {
                                 Some(e) => super::coll::Kind::Vec(Some(e)),
                                 None => super::coll::Kind::String,
                             };
-                            self.bind(&name, hp, Ty::Ptr);
+                            self.bind(&name, hp, Ty::Ptr(0));
                             let sl = self.lookup(&name).expect("直前に束縛した名前");
                             self.coll.kinds.insert(sl, kind);
                             self.coll.borrowed.insert(sl);
@@ -1738,13 +1738,13 @@ impl<'a> Lw<'a> {
                         return self.err(line, "参照越しの列挙子のペイロードの型は段階 1 の対象外");
                     };
                     // 列挙型のペイロードは `fieldaddr` ではなく番地の加算で指す (`fieldaddr` は構造体・タプルだけ)。
-                    let base = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: val });
+                    let base = self.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: val });
                     let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
-                    let pa = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off: k });
+                    let pa = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: k });
                     if self.bind_vec_payload(sp, pa, fd.ty) {
                         continue;
                     }
-                    let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr, a: pa });
+                    let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr(0), a: pa });
                     out.push((name, addr, Ty::Ref(m, fp)));
                 }
             }
@@ -1869,7 +1869,7 @@ impl<'a> Lw<'a> {
         }
         let Some(kind @ (super::coll::Kind::Vec(_) | super::coll::Kind::String)) = super::coll::pbind_kind(self, sp) else { return false };
         let name = st(&nf(sp)[0]);
-        self.bind(&name, pa, Ty::Ptr);
+        self.bind(&name, pa, Ty::Ptr(0));
         let sl = self.lookup(&name).expect("直前に束縛した名前");
         self.coll.kinds.insert(sl, kind);
         self.coll.borrowed.insert(sl);

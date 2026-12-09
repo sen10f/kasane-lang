@@ -67,7 +67,7 @@ pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     if !MT_USED.with(|u| *u.borrow()) {
         return;
     }
-    let mut b = Fb::new(&[Ty::Ptr]);
+    let mut b = Fb::new(&[Ty::Ptr(0)]);
     b.emit(Ty::Unit, Op::Call { callee: ks::WORKER.to_string(), args: vec![] });
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
@@ -114,7 +114,7 @@ fn new_frame(lw: &mut Lw, key: &str, caps: &[VId]) -> VId {
     let mut uses = lw.def.uses.clone();
     uses.sort();
     lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
-    lw.emit(Ty::Ptr, Op::Call { callee: format!("{}.new", key), args: caps.to_vec() })
+    lw.emit(Ty::Ptr(0), Op::Call { callee: format!("{}.new", key), args: caps.to_vec() })
 }
 
 /// 枠 `base` の結果 (オフセット 8) を型 `t` で読む。単位型は単位の値。
@@ -124,15 +124,15 @@ fn result_of(lw: &mut Lw, base: VId, t: Ty, line: usize) -> LR<VId> {
         Ty::Agg(_) => {
             let pt = Pointee::of(t).ok_or_else(|| format!("{}行: 結果の型が参照できない", line))?;
             let c = lw.emit(Ty::Usize, Op::Const(8));
-            let pa = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: c });
-            let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: pa });
+            let pa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: c });
+            let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: pa });
             Ok(lw.emit(t, Op::Load(r)))
         }
         _ if crate::kir::memable(t) => Ok(lw.emit(t, Op::MemLoad { p: base, off: 8 })),
         // `Result` は枠の補助関数 (`kir_suspend::res_helpers`、変換が作る) で読む。
         Ty::Res(..) => {
             let c = lw.emit(Ty::Usize, Op::Const(8));
-            let pa = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: c });
+            let pa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: c });
             let (_, get) = crate::kir_suspend::res_fn_names(t);
             Ok(lw.emit(t, Op::Call { callee: get, args: vec![pa] }))
         }
@@ -182,7 +182,7 @@ fn block_on(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     let tagv = lw.emit(Ty::U32, Op::Const(tag as i128));
     rt_call(lw, ks::RUN, vec![tagv, root], Ty::Unit);
     let zero = lw.emit(Ty::Usize, Op::Const(0));
-    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr);
+    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr(0));
     let v = result_of(lw, rfp, ret, line)?;
     rt_call(lw, ks::FINISH, vec![], Ty::Unit);
     Ok(Some(v))
@@ -206,7 +206,7 @@ fn block_on_threads(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     rt_call(lw, ks::MT_BEGIN, vec![n], Ty::Unit);
     rt_call(lw, ks::RUN, vec![tagv, root], Ty::Unit);
     let zero = lw.emit(Ty::Usize, Op::Const(0));
-    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr);
+    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr(0));
     let v = result_of(lw, rfp, ret, line)?;
     rt_call(lw, ks::MT_END, vec![], Ty::Unit);
     rt_call(lw, ks::FINISH, vec![], Ty::Unit);
@@ -221,7 +221,7 @@ fn spawn_local(lw: &mut Lw, args: &[V], line: usize, spawn_fn: &str) -> LR<Optio
     let tag = task_no(&key);
     let root = new_frame(lw, &key, &caps);
     let tagv = lw.emit(Ty::U32, Op::Const(tag as i128));
-    let ptr = rt_call(lw, spawn_fn, vec![tagv, root], Ty::Ptr);
+    let ptr = rt_call(lw, spawn_fn, vec![tagv, root], Ty::Ptr(0));
     let id = lw.emit(Ty::Usize, Op::MemLoad { p: ptr, off: 0 });
     let gen = lw.emit(Ty::Usize, Op::MemLoad { p: ptr, off: 8 });
     lw.emit(Ty::Unit, Op::HeapFree(ptr));
@@ -304,7 +304,7 @@ pub(super) fn join_call(lw: &mut Lw, recv: VId, recv_ty: Ty, line: usize) -> Opt
     let gen = lw.emit(Ty::Usize, Op::Field { a: recv, off: 8 });
     lw.callees.insert(ks::WAIT.to_string());
     lw.emit(Ty::Unit, Op::Call { callee: ks::WAIT.to_string(), args: vec![id, gen] });
-    let fp = rt_call(lw, ks::FP, vec![id], Ty::Ptr);
+    let fp = rt_call(lw, ks::FP, vec![id], Ty::Ptr(0));
     let r = result_of(lw, fp, elem, line);
     // 結果を読み終えた枠は空き枠の連結へ戻す (`Task` は move で 1 回しか join できないので、この後に枠を見る者はいない)。
     rt_call(lw, "ksn.task.release", vec![id], Ty::Unit);

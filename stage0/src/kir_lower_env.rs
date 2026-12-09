@@ -43,7 +43,7 @@ pub(super) fn env_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize)
     // R4: 範囲の表 (下ろしの定数。kir_lower の `env_table`)。
     if name == "std.env.scope_table_raw" {
         let bytes = super::env_table().into_bytes();
-        let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+        let data = lw.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
         let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
         let fat = lw.fat_ty();
         return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));

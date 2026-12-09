@@ -32,9 +32,9 @@ fn agg_ref(lw: &mut Lw, p: VId, off: u32, ai: u32) -> VId {
         p
     } else {
         let o = lw.emit(Ty::Usize, Op::Const(off as i128));
-        lw.emit(Ty::Ptr, Op::PtrAdd { p, off: o })
+        lw.emit(Ty::Ptr(0), Op::PtrAdd { p, off: o })
     };
-    lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: q })
+    lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: q })
 }
 
 fn load_at(lw: &mut Lw, p: VId, off: u32, ty: Ty) -> VId {
@@ -127,7 +127,7 @@ pub(super) fn static_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<VId> {
         lw.coll.extra.extend(fs);
     }
     lw.callees.insert(key.clone());
-    Ok(lw.emit(Ty::Ptr, Op::Call { callee: key, args: vec![] }))
+    Ok(lw.emit(Ty::Ptr(0), Op::Call { callee: key, args: vec![] }))
 }
 
 /// `ksn.static.<名前>` の本体の前半: 旗を見て、初期化する枝 (`cur`) と、済んだ後の合流 `done` を作る。(大域領域, done)。
@@ -156,7 +156,7 @@ pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
         _ => VAL + kir::size_of(&lw.aggs.borrow().defs, ty),
     };
     let name = format!("{}{}", kir::STATIC_FN, d.name);
-    let g = lw.emit(Ty::Ptr, Op::GlobalBytes { name, size: size.div_ceil(16) * 16 });
+    let g = lw.emit(Ty::Ptr(0), Op::GlobalBytes { name, size: size.div_ceil(16) * 16 });
     let f0 = rt_call(lw, "ksn.atm.load.u8", vec![g], Ty::U8);
     let two = lw.emit(Ty::U8, Op::Const(2));
     let ready = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: f0, b: two });
@@ -200,13 +200,13 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
         if is_array(lw, def_index(lw)) {
             let Some((el, n)) = array_shape(lw, def_index(lw)) else { return Err("static の配列の形が決まらない".into()) };
             let esz = kir::size_of(&lw.aggs.borrow().defs, el);
-            let src = lw.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+            let src = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
             for k in 0..n {
                 let x = load_at(lw, src, k * esz, el);
                 store_at(lw, g, ELEMS + k * esz, x);
             }
             let off = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
-            let ep = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
+            let ep = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
             let fat = lw.emit(t, Op::Make { variant: None, fields: vec![ep, len] });
             store_at(lw, g, VAL, fat);
@@ -224,7 +224,7 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
     }
     lw.cur = Some(done);
     let off = lw.emit(Ty::Usize, Op::Const(VAL as i128));
-    let p = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
+    let p = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
     lw.terminate(Term::Ret(p));
     Ok(())
 }
@@ -241,8 +241,8 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
         // 式の型 (型表) は配列の集成体だが、配列の値は `fat` (`array_lit` と同じ) で作る。
         let ty = lw.fat_ty();
         let fat = load_at(lw, p, 0, ty);
-        let src = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
-        let buf = lw.emit(Ty::Ptr, Op::FrameBytes { size: (n * esz).max(1) });
+        let src = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
+        let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: (n * esz).max(1) });
         for k in 0..n {
             let x = load_at(lw, src, k * esz, el);
             store_at(lw, buf, k * esz, x);
@@ -251,7 +251,7 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
         return Ok(lw.emit(ty, Op::Make { variant: None, fields: vec![buf, len] }));
     }
     if ref_scalar(ty).is_some() {
-        return Ok(lw.emit(ty, Op::Bitcast { src: Ty::Ptr, a: p }));
+        return Ok(lw.emit(ty, Op::Bitcast { src: Ty::Ptr(0), a: p }));
     }
     Ok(load_at(lw, p, 0, ty))
 }
@@ -291,24 +291,24 @@ pub(super) fn addr(lw: &mut Lw, operand: &V, want: Option<Ty>, shared: bool, lin
     // 配列そのもの: 求められた形 (`&[T; N]` の ptr、`ref<fat>`、スライスの `fat`) にする。
     if rest.is_empty() && is_array(lw, di) {
         return Ok(Some(match want {
-            Some(Ty::Ptr) => {
+            Some(Ty::Ptr(_)) => {
                 let fat = load_at(lw, base, 0, ty);
-                lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
+                lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
             }
             Some(t) if t == ty => load_at(lw, base, 0, ty),
             Some(Ty::Ref(_, Pointee::Agg(fi))) if Ty::Agg(fi) == ty => {
-                let r = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr, a: base });
+                let r = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: base });
                 lw.ref_value(r, Pointee::Agg(fi), true)
             }
             _ => return lw.err(line, format!("static {} の配列の参照の形は段階 1 の対象外", name)),
         }));
     }
     // Vec / String の参照はヘッダの番地そのもの。
-    if rest.is_empty() && want == Some(Ty::Ptr) {
+    if rest.is_empty() && want == Some(Ty::Ptr(0)) {
         return Ok(Some(base));
     }
     let Some(p) = Pointee::of(ty) else { return lw.err(line, format!("static {} の型への参照は段階 1 の対象外", name)) };
-    let mut cur = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: base });
+    let mut cur = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: base });
     for f in &rest {
         cur = lw.field_addr(cur, f, line)?;
     }

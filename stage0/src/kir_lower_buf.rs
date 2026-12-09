@@ -65,16 +65,16 @@ fn checked_bytes(lw: &mut Lw, n: VId, sz: u32, rt: Ty, join: usize) -> VId {
 
 /// 確保したポインタが null でないことを確かめる (null なら `Err(AllocError)` で `join` へ)。
 fn check_non_null(lw: &mut Lw, p: VId, rt: Ty, join: usize) {
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
-    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::Ptr, a: p, b: null });
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::Ptr(0), a: p, b: null });
     alloc_check(lw, ok, rt, join);
 }
 
 /// バッファの `idx` 番目の要素のアドレス。
 fn elem_addr(lw: &mut Lw, h: VId, idx: VId, sz: u32) -> VId {
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let off = byte_off(lw, idx, sz);
-    lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off })
+    lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off })
 }
 
 /// 要素型 (分かっていて大きさがあるもの) と大きさ。
@@ -119,7 +119,7 @@ pub(super) fn new(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         Ok(t) if lw.aggs.borrow().is_vec(t) => t,
         _ => return lw.err(line, "Buf.new の結果の型が Buf でない"),
     };
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let zero = usize_const(lw, 0);
     Ok(Some(lw.emit(vt, Op::Make { variant: None, fields: vec![null, zero, zero] })))
 }
@@ -159,7 +159,7 @@ pub(super) fn with_capacity(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     };
     let (join, jp) = lw.new_block(&[rt]);
     let bytes = checked_bytes(lw, n, sz, rt, join);
-    let p = lw.emit(Ty::Ptr, Op::HeapAllocL(bytes));
+    let p = lw.emit(Ty::Ptr(0), Op::HeapAllocL(bytes));
     check_non_null(lw, p, rt, join);
     let zero = usize_const(lw, 0);
     let hdr = lw.emit(vt, Op::Make { variant: None, fields: vec![p, zero, n] });
@@ -389,11 +389,11 @@ fn grow(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<
     lw.goto(done, vec![ok_res]);
     lw.cur = Some(yes);
     let bytes = checked_bytes(lw, n, sz, rt, done);
-    let old = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let np = lw.emit(Ty::Ptr, Op::HeapReallocL { p: old, size: bytes });
+    let old = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let np = lw.emit(Ty::Ptr(0), Op::HeapReallocL { p: old, size: bytes });
     // 失敗した realloc は元の領域を残すので、ヘッダはそのままでよい。
     check_non_null(lw, np, rt, done);
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: h, off: 0, v: np });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: h, off: 0, v: np });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 16, v: n });
     let u = lw.unit();
     let ok_res = lw.emit(rt, Op::Ok(u));
@@ -412,7 +412,7 @@ fn append_str(lw: &mut Lw, e: &V, line: usize, h: VId, args: &[V]) -> LR<Option<
     if lw.vty(text) != lw.fat_ty() {
         return lw.err(line, "append_str_within_cap の引数が &str でない");
     }
-    let src = lw.emit(Ty::Ptr, Op::Field { a: text, off: 0 });
+    let src = lw.emit(Ty::Ptr(0), Op::Field { a: text, off: 0 });
     let tlen = lw.emit(Ty::Usize, Op::Field { a: text, off: 8 });
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
@@ -430,8 +430,8 @@ fn append_str(lw: &mut Lw, e: &V, line: usize, h: VId, args: &[V]) -> LR<Option<
     let errv = lw.emit(rt, Op::Err(u));
     lw.goto(join, vec![errv]);
     lw.cur = Some(yes);
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let dst = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let dst = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: len });
     super::own::copy_bytes(lw, dst, src, tlen);
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 8, v: need });
     let u = lw.unit();
@@ -489,14 +489,14 @@ pub(super) fn system_alloc(lw: &mut Lw, e: &V, m: &str, args: &[V], line: usize)
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapAllocL(b)))
+        (b, lw.emit(Ty::Ptr(0), Op::HeapAllocL(b)))
     } else {
         let size = vs[2];
         let max = usize_const(lw, (((1u128 << (crate::ptrwidth::bits() - 1)) - 1) as i128).min(i128::MAX));
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapReallocL { p: vs[0], size: b }))
+        (b, lw.emit(Ty::Ptr(0), Op::HeapReallocL { p: vs[0], size: b }))
     };
     let _ = bytes;
     check_non_null(lw, p, rt, join);

@@ -286,7 +286,7 @@ impl ByteMem {
         let u = u128::from_le_bytes(buf) as i128;
         Ok(match ty {
             Ty::Bool => (u != 0) as i128,
-            Ty::Ptr | Ty::FnPtr(_) => u,
+            Ty::Ptr(_) | Ty::FnPtr(_) => u,
             // `Option` / `Result` はタグのビットが 64 ビット目以降にもありうるので `wrap` しない。
             Ty::Opt(_) | Ty::Res(..) => u,
             _ => ty.wrap(u),
@@ -466,7 +466,7 @@ impl ByteMem {
 fn width(aggs: &[crate::kir::AggDef], ty: Ty) -> usize {
     match ty {
         Ty::Bool => 1,
-        Ty::Ptr | Ty::FnPtr(_) => 8,
+        Ty::Ptr(_) | Ty::FnPtr(_) => 8,
         // `Option` / `Result` は枠の幅 (`size_of`: 8 の倍数に広げたもの)。タグのビットを含む。
         Ty::Opt(_) | Ty::Res(..) => crate::kir::size_of(aggs, ty) as usize,
         t => (t.bits() / 8) as usize,
@@ -2060,7 +2060,7 @@ pub fn run_limited(m: &Module, key: &str, args: &[i128], limit: Option<u64>) -> 
                     heap.truncate(done.hbase);
                 }
                 // 関数の終わりで、この呼び出しが作った領域が漏れていないかを検査する (所有の下ろしの誤りをその関数で捕まえる)。
-                let roots: Vec<i128> = if func.ret == Ty::Ptr { vec![val] } else { vec![] };
+                let roots: Vec<i128> = if func.ret == Ty::Ptr(0) { vec![val] } else { vec![] };
                 let blobs: &[Vec<u8>] = if has_heap(func.ret) { &heap[done.hbase.min(heap.len())..] } else { &[] };
                 if let Err(why) = bm.check_leaks(done.mem_base, &roots, blobs) {
                     return Err(format!("関数 {} の終わりで{}", func.key, why));
@@ -2179,7 +2179,7 @@ mod tests {
     #[test]
     fn nested_field_addresses_read_and_write_in_the_byte_memory() {
         // 集成体を alloca に置き、入れ子のフィールドのアドレス (`fieldaddr`) を通して書き換える。他のフィールドは変わらない。
-        let text = "kir 1
+        let text = "kir 2
 
 agg#0 struct pt size=8 align=4 {x:i32@0 y:i32@4}
 agg#1 struct line size=20 align=4 {a:agg#0@0 b:agg#0@8 n:u32@16}
@@ -2222,7 +2222,7 @@ end t.nested
 
     #[test]
     fn leaks_and_bad_frees_are_reported() {
-        let leak = "kir 1
+        let leak = "kir 2
 
 fn t.leak key=t.leak uses=[alloc] panics=never stack=- ret=unit
   b0():
@@ -2241,7 +2241,7 @@ end t.leak
     #[test]
     fn reading_uninitialized_heap_bytes_is_an_internal_error() {
         // `heap.alloc` の領域は未初期化 (malloc と同じ)。書く前に読むと内部エラー。`frame.bytes` は 0 で埋めてあるので読める。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.raw key=t.raw uses=[alloc] panics=never stack=- ret=u8
   b0():
@@ -2262,7 +2262,7 @@ end t.frame
         assert!(exec(src, "t.raw").unwrap_err().contains("未初期化"));
         assert_eq!(exec(src, "t.frame"), Ok(Outcome::Value(0)));
         // `heap.realloc` で増えた部分は未初期化、引き継いだ部分は書かれたまま。
-        let grow = "kir 1
+        let grow = "kir 2
 
 fn t.grow key=t.grow uses=[alloc] panics=never stack=- ret=u8
   b0():
@@ -2285,7 +2285,7 @@ end t.grow
     #[test]
     fn reading_a_value_before_its_definition_is_an_internal_error() {
         // %2 は b1 でだけ定義されるのに、b2 (b1 を通らない経路もある) で読む。定義が使用を支配しないので、通らなかった経路で内部エラー。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.dom key=t.dom uses=[] panics=never stack=- ret=u8
   b0(%0: bool):
@@ -2304,7 +2304,7 @@ end t.dom
 
     #[test]
     fn out_of_bounds_access_is_an_internal_error() {
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.oob key=t.oob uses=[alloc] panics=never stack=- ret=u8
   b0():
@@ -2323,7 +2323,7 @@ end t.oob
     #[test]
     fn a_leak_is_reported_at_the_end_of_the_function_that_made_it() {
         // 呼び先が確保して解放せずに戻る: 呼び出し元の終わりを待たず、呼び先の終わりで報告する。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.mk key=t.mk uses=[alloc] panics=never stack=- ret=unit
   b0():
@@ -2346,7 +2346,7 @@ end t.outer
     #[test]
     fn a_region_returned_to_the_caller_or_stored_in_its_header_is_not_a_leak() {
         // 確保した領域を戻り値で返し (呼び出し元が解放)、または呼び出し元のヘッダに書いて渡す形は漏れではない。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.give key=t.give uses=[alloc] panics=never stack=- ret=ptr
   b0():
@@ -2380,7 +2380,7 @@ end t.outer
 
     #[test]
     fn frame_allocas_are_released_on_return() {
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.inner key=t.inner uses=[] panics=never stack=- ret=u8
   b0():
@@ -2402,7 +2402,7 @@ end t.outer
 
     #[test]
     fn bounds_check_reports_the_interpreter_message() {
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.bc key=t.bc uses=[] panics=may stack=- ret=unit
   b0():
@@ -2420,7 +2420,7 @@ end t.bc
 
     #[test]
     fn data_is_static_and_not_a_leak() {
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.d key=t.d uses=[] panics=never stack=- ret=u8
   b0():

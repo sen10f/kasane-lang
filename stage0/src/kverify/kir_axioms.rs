@@ -32,7 +32,7 @@ const TABLE_FULL: Panics = Panics::Premise("スレッドの表の満杯 (KIR の
 const LOCK_DEADLOCK: Panics = Panics::Premise("ロックの deadlock (同じスレッドの再ロック。G4 の除外、決定 S2 の join の deadlock と同じ扱い)");
 const NULL_CHECK: Panics = Panics::Premise("生ポインタの null の検査 (unsafe の core.ptr.read・write の意味。全権の印の面で G4 の除外)");
 
-const P: Ty = Ty::Ptr;
+const P: Ty = Ty::Ptr(0);
 const U: Ty = Ty::Usize;
 
 macro_rules! ax {

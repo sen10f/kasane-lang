@@ -193,7 +193,7 @@ impl<'a> Lw<'a> {
 
     /// 文字列リテラルを stderr へ書く (`eprint`)。
     pub(super) fn put_static(&mut self, fat: Ty, s: &str) {
-        let p = self.emit(Ty::Ptr, Op::StaticBytes(s.as_bytes().to_vec()));
+        let p = self.emit(Ty::Ptr(0), Op::StaticBytes(s.as_bytes().to_vec()));
         let n = self.emit(Ty::Usize, Op::Const(s.len() as i128));
         let f = self.emit(fat, Op::Make { variant: None, fields: vec![p, n] });
         self.emit(Ty::Unit, Op::Eprint { data: f });
@@ -279,9 +279,9 @@ impl<'a> Lw<'a> {
         // `self` の値を置く確保を作り `&T` にする。
         let asz = self.aggs.borrow().defs[ai as usize].size;
         let an = self.emit(Ty::Usize, Op::Const(asz as i128));
-        let ap = self.emit(Ty::Ptr, Op::HeapAlloc(an));
+        let ap = self.emit(Ty::Ptr(0), Op::HeapAlloc(an));
         self.emit(Ty::Unit, Op::MemStore { ty: ta, p: ap, off: 0, v: a });
-        let aref = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: ap });
+        let aref = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: ap });
         // `Formatter` を生成して確保する (`&mut` と `&` は同じアドレスから)。
         let fi = self.aggs.borrow().agg_index("core.fmt.Formatter")?;
         let fty = Ty::Agg(fi);
@@ -291,10 +291,10 @@ impl<'a> Lw<'a> {
         self.callees.insert(newc.clone());
         let fv = self.emit(fty, Op::Call { callee: newc, args: vec![cap] });
         let fnn = self.emit(Ty::Usize, Op::Const(fsz as i128));
-        let fp = self.emit(Ty::Ptr, Op::HeapAlloc(fnn));
+        let fp = self.emit(Ty::Ptr(0), Op::HeapAlloc(fnn));
         self.emit(Ty::Unit, Op::MemStore { ty: fty, p: fp, off: 0, v: fv });
-        let fmut = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr, a: fp });
-        let fsh = self.emit(Ty::Ref(false, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr, a: fp });
+        let fmut = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
+        let fsh = self.emit(Ty::Ref(false, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
         self.callees.insert(fname.clone());
         let r = self.emit(ret, Op::Call { callee: fname, args: vec![aref, fmut] });
         super::coll::drop_value(self, r, ret);
@@ -304,16 +304,16 @@ impl<'a> Lw<'a> {
         let fat = self.fat_ty();
         let bytes = self.emit(fat, Op::Call { callee: wc, args: vec![fsh] });
         let hp = match self.vty(h) {
-            Ty::Ref(_, Pointee::Agg(_)) => self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(h), a: h }),
+            Ty::Ref(_, Pointee::Agg(_)) => self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(h), a: h }),
             Ty::Agg(hi) => {
                 let hn = self.emit(Ty::Usize, Op::Const(self.aggs.borrow().defs[hi as usize].size as i128));
-                let hpv = self.emit(Ty::Ptr, Op::HeapAlloc(hn));
+                let hpv = self.emit(Ty::Ptr(0), Op::HeapAlloc(hn));
                 self.emit(Ty::Unit, Op::MemStore { ty: Ty::Agg(hi), p: hpv, off: 0, v: h });
                 hpv
             }
             _ => h,
         };
-        let bp = self.emit(Ty::Ptr, Op::Field { a: bytes, off: 0 });
+        let bp = self.emit(Ty::Ptr(0), Op::Field { a: bytes, off: 0 });
         let bl = self.emit(Ty::Usize, Op::Field { a: bytes, off: 8 });
         let app = super::debug::APPEND.to_string();
         self.callees.insert(app.clone());
@@ -332,7 +332,7 @@ impl<'a> Lw<'a> {
         let fat = self.aggs.borrow_mut().stderr_fat(self.p)?;
         let mut g = Gen::new(self.p, self.aggs);
         let src = Src::Named("alloc.string.String".to_string(), vec![], crate::types::Rgs::default());
-        let k = g.need_eq(&src, Ty::Ptr, &self.def.file.clone())?;
+        let k = g.need_eq(&src, Ty::Ptr(0), &self.def.file.clone())?;
         let _ = fat;
         for (f, c) in std::mem::take(&mut g.out) {
             self.coll.extra.push((f, c));

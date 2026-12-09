@@ -274,10 +274,10 @@ pub(crate) fn pipe_call(lw: &mut Lw, e: &V, fold: bool) -> LR<Option<VId>> {
             let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
             lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hp[0], b: k })
         };
-        let addr = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+        let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
         let Some(pt) = Pointee::of(elem) else { return lw.err(line, "iter() の要素の型は段階 1 の対象外") };
         let rt = Ty::Ref(false, pt);
-        (lw.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr }), rt)
+        (lw.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr }), rt)
     } else {
         user_item.unwrap_or((hp[0], ity))
     };

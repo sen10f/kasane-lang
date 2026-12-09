@@ -223,7 +223,7 @@ impl<'a> Lw<'a> {
                     Ty::Agg(ai) | Ty::Ref(_, Pointee::Agg(ai)) => ai,
                     // `&String` / `&Vec<T>` の局所はヘッダのアドレス (ptr) で持つ。種類の表から元の型を戻す
                     // (`x.to_json(out)` の `x: &String<System>` など、単相化の型引数の推論に使う)。
-                    Ty::Ptr => {
+                    Ty::Ptr(_) => {
                         let sys = || Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default());
                         return match self.coll.kinds.get(&s) {
                             Some(coll::Kind::String) => Some(Src::Ref(false, Box::new(Src::Named("alloc.string.String".into(), vec![sys()], crate::types::Rgs::default())), crate::types::Region::Unk)),
@@ -379,7 +379,7 @@ impl<'a> Lw<'a> {
                 return Ok(Some((self.ref_value(sv, p, !want_mut), None, false)));
             }
             // `String` / `Vec` / `HashMap` の局所 (所有のヘッダ) と、それらへの参照の引数は、ヘッダのアドレスがそのまま `&self`。
-            if self_ty == Ty::Ptr && stt == Ty::Ptr && self.vty(sv) == Ty::Ptr {
+            if self_ty == Ty::Ptr(0) && stt == Ty::Ptr(0) && self.vty(sv) == Ty::Ptr(0) {
                 return Ok(Some((sv, None, false)));
             }
             // 参照の値 (引数の `&mut` や `let r = &mut x`)
@@ -434,11 +434,11 @@ impl<'a> Lw<'a> {
             cur = self.field_addr(cur, n, line)?;
         }
         // `String` / `Vec` のフィールドの `&self`: フィールドの番地がそのままヘッダのアドレス (`ptr`)。
-        if self_ty == Ty::Ptr {
+        if self_ty == Ty::Ptr(0) {
             if let Ty::Ref(_, Pointee::Agg(k)) = self.vty(cur) {
                 if self.aggs.borrow().is_vec(Ty::Agg(k)) {
                     let src = self.vty(cur);
-                    cur = self.emit(Ty::Ptr, Op::Bitcast { src, a: cur });
+                    cur = self.emit(Ty::Ptr(0), Op::Bitcast { src, a: cur });
                 }
             }
         }
@@ -697,11 +697,11 @@ impl<'a> Lw<'a> {
     /// Vec / String の欄を深いコピーする: 新しいバッファを確保し、バイトを複写する。
     /// `fv` は Vec/String の集成体値 (ptr@0, len@8, cap@16)。
     fn clone_owned_field(&mut self, _line: usize, fv: VId, fty: Ty) -> LR<VId> {
-        let ptr = self.emit(Ty::Ptr, Op::Field { a: fv, off: 0 });
+        let ptr = self.emit(Ty::Ptr(0), Op::Field { a: fv, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: fv, off: 8 });
         let cap = self.emit(Ty::Usize, Op::Field { a: fv, off: 16 });
         // 新しいバッファを確保 (HeapAlloc は uses [alloc] を要る)
-        let new_ptr = self.emit(Ty::Ptr, Op::HeapAlloc(len));
+        let new_ptr = self.emit(Ty::Ptr(0), Op::HeapAlloc(len));
         // バイトを複写: for i in 0..len { new_ptr[i] = ptr[i] }
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -714,9 +714,9 @@ impl<'a> Lw<'a> {
         let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: len });
         self.branch(c, (body, vec![]), (exit, vec![]));
         self.cur = Some(body);
-        let old_addr = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: i });
+        let old_addr = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: i });
         let byte = self.emit(Ty::U8, Op::MemLoad { p: old_addr, off: 0 });
-        let new_addr = self.emit(Ty::Ptr, Op::PtrAdd { p: new_ptr, off: i });
+        let new_addr = self.emit(Ty::Ptr(0), Op::PtrAdd { p: new_ptr, off: i });
         self.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: new_addr, off: 0, v: byte });
         let i1 = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
         self.goto(hd, vec![i1]);

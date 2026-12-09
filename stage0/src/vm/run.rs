@@ -396,7 +396,7 @@ impl<'a> Vm<'a> {
                 } else {
                     args.push(match t {
                         Ty::F32 => w & 0xffff_ffff,
-                        Ty::F64 | Ty::Ptr | Ty::FnPtr(_) => w,
+                        Ty::F64 | Ty::Ptr(_) | Ty::FnPtr(_) => w,
                         t => t.wrap(w as i128) as u64,
                     });
                 }
@@ -413,7 +413,7 @@ impl<'a> Vm<'a> {
                     si += 1;
                     sse[si - 1] & if *t == Ty::F32 { 0xffff_ffff } else { u64::MAX }
                 }
-                Ty::Ptr | Ty::FnPtr(_) => {
+                Ty::Ptr(_) | Ty::FnPtr(_) => {
                     gi += 1;
                     gp[gi - 1]
                 }

@@ -72,7 +72,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
             return fail(format!("b{} へ渡す引数が {} 個、期待は {} 個", t.0, t.1.len(), b.params.len()));
         }
         for (a, (_, pt)) in t.1.iter().zip(b.params.iter()) {
-            if ty_of(*a)? != *pt {
+            if !ty_of(*a)?.flows_to(*pt) {
                 return fail(format!("b{} の引数の型が合わない (%{})", t.0, a));
             }
         }
@@ -112,19 +112,19 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     }
                     Op::Some(a) => {
                         let Ty::Opt(p) = i.ty else { return Err("some の結果は Option のはず".into()) };
-                        if ty_of(*a)? != p.ty() {
+                        if !ty_of(*a)?.flows_to(p.ty()) {
                             return Err("some の被演算子の型が Option の要素と合わない".into());
                         }
                     }
                     Op::Ok(a) => {
                         let Ty::Res(t, _) = i.ty else { return Err("ok の結果は Result のはず".into()) };
-                        if ty_of(*a)? != t.ty() {
+                        if !ty_of(*a)?.flows_to(t.ty()) {
                             return Err("ok の被演算子の型が Result の Ok 側と合わない".into());
                         }
                     }
                     Op::Err(a) => {
                         let Ty::Res(_, e) = i.ty else { return Err("err の結果は Result のはず".into()) };
-                        if ty_of(*a)? != e.ty() {
+                        if !ty_of(*a)?.flows_to(e.ty()) {
                             return Err("err の被演算子の型が Result の Err 側と合わない".into());
                         }
                     }
@@ -220,7 +220,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     Op::Bitcast { src, a } => {
                         // 参照 (集成体への) と ptr の相互変換: 構造体のフィールドの Vec / String のヘッダを借用のヘッダとして扱う (設計_KIR.md 13.7)。
                         let ok = matches!((src, i.ty), (Ty::F64, Ty::U64) | (Ty::U64, Ty::F64) | (Ty::F32, Ty::U32) | (Ty::U32, Ty::F32))
-                            || matches!((src, i.ty), (Ty::Ref(..), Ty::Ptr) | (Ty::Ptr, Ty::Ref(..)))
+                            || matches!((src, i.ty), (Ty::Ref(..), Ty::Ptr(_)) | (Ty::Ptr(_), Ty::Ref(..)))
+                            // 型なしの ptr から型つきへ (区域を作る)。置ける関数は `ptrcheck` が型なしの Ptr の命令として数える。
+                            || matches!((src, i.ty), (Ty::Ptr(0), Ty::Ptr(_)))
                             // 参照どうしは同じ指す先なら機械語では同じ (アドレス) なので読み替えを許す (`&T` → `&mut T` の受け手など)。
                             || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q)
                             // 関数値は署名を広げる向きだけ (狭めると、署名で照らす間接呼び出しが効果を洗う)。
@@ -294,7 +296,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                         let vt = ty_of(*val)?;
                         match ty_of(*ptr)? {
-                            Ty::Ref(true, q) if q.ty() == vt => {}
+                            Ty::Ref(true, q) if vt.flows_to(q.ty()) => {}
                             Ty::Ref(false, _) => return Err("共有参照 ref<T> への store は使えない".into()),
                             _ => return Err("store の被演算子の型が合わない".into()),
                         }
@@ -380,7 +382,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err("make の要素数が型と合わない".into());
                         }
                         for (a, t) in fields.iter().zip(want) {
-                            if ty_of(*a)? != t {
+                            if !ty_of(*a)?.flows_to(t) {
                                 return Err("make の要素の型が合わない".into());
                             }
                         }
@@ -403,58 +405,58 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if i.ty != ta || matches!(d.kind, AggKind::Enum(_)) {
                             return Err("setfield は構造体・タプルの同じ型の値を返すはず".into());
                         }
-                        if !has_field(d, *off, ty_of(*v)?) {
+                        if !has_field_for(d, *off, ty_of(*v)?) {
                             return Err(format!("{} に +{} の型の合うフィールドがない", d.name, off));
                         }
                     }
                     Op::FrameBytes { size } => {
-                        if i.ty != Ty::Ptr || *size == 0 {
+                        if i.ty != Ty::Ptr(0) || *size == 0 {
                             return Err("frame.bytes は ptr の型で、大きさは 1 以上のはず".into());
                         }
                     }
                     Op::GlobalBytes { size, .. } => {
-                        if i.ty != Ty::Ptr || *size == 0 {
+                        if i.ty != Ty::Ptr(0) || *size == 0 {
                             return Err("global.bytes は ptr の型で、大きさは 1 以上のはず".into());
                         }
                     }
                     Op::StaticBytes(_) => {
-                        if i.ty != Ty::Ptr {
+                        if i.ty != Ty::Ptr(0) {
                             return Err("static.bytes は ptr の型のはず".into());
                         }
                     }
                     Op::PtrAdd { p, off } => {
-                        if i.ty != Ty::Ptr || ty_of(*p)? != Ty::Ptr || ty_of(*off)? != Ty::Usize {
+                        if !matches!(i.ty, Ty::Ptr(_)) || !matches!(ty_of(*p)?, Ty::Ptr(_)) || ty_of(*off)? != Ty::Usize {
                             return Err("ptr.add は ptr と usize の被演算子のはず".into());
                         }
                     }
                     Op::Utf8Valid { p, len } => {
-                        if i.ty != Ty::Usize || ty_of(*p)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
+                        if i.ty != Ty::Usize || ty_of(*p)? != Ty::Ptr(0) || ty_of(*len)? != Ty::Usize {
                             return Err("utf8.valid は ptr と usize を受けて usize を返すはず".into());
                         }
                     }
                     Op::MemLoad { p, .. } => {
                         // 集成体の読み出し (`Vec<Struct>` の要素など) と `Option` / `Result` の枠 (`Vec<Option<T>>` の要素など) は認める。
-                        if !(memable(i.ty) || matches!(i.ty, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))) || ty_of(*p)? != Ty::Ptr {
+                        if !(memable(i.ty) || matches!(i.ty, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))) || !matches!(ty_of(*p)?, Ty::Ptr(_)) {
                             return Err("load は ptr から整数・浮動小数・bool・ptr・集成体を読むはず".into());
                         }
                     }
                     Op::MemStore { ty, p, v, .. } => {
-                        if i.ty != Ty::Unit || !(memable(*ty) || matches!(*ty, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))) || ty_of(*p)? != Ty::Ptr || ty_of(*v)? != *ty {
+                        if i.ty != Ty::Unit || !(memable(*ty) || matches!(*ty, Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))) || !matches!(ty_of(*p)?, Ty::Ptr(_)) || !ty_of(*v)?.flows_to(*ty) {
                             return Err("store の型が合わない".into());
                         }
                     }
                     Op::HeapAlloc(n) | Op::HeapAllocL(n) => {
-                        if i.ty != Ty::Ptr || ty_of(*n)? != Ty::Usize {
+                        if i.ty != Ty::Ptr(0) || ty_of(*n)? != Ty::Usize {
                             return Err("malloc は usize の大きさで、結果は ptr のはず".into());
                         }
                     }
                     Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => {
-                        if i.ty != Ty::Ptr || ty_of(*p)? != Ty::Ptr || ty_of(*size)? != Ty::Usize {
+                        if i.ty != Ty::Ptr(0) || ty_of(*p)? != Ty::Ptr(0) || ty_of(*size)? != Ty::Usize {
                             return Err("realloc は ptr と usize の被演算子のはず".into());
                         }
                     }
                     Op::HeapFree(p) => {
-                        if i.ty != Ty::Unit || ty_of(*p)? != Ty::Ptr {
+                        if i.ty != Ty::Unit || ty_of(*p)? != Ty::Ptr(0) {
                             return Err("free は ptr を解放するはず".into());
                         }
                     }
@@ -574,11 +576,11 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         let want: Vec<Ty> = match kind {
                             NetK::ReadTimeout | NetK::WriteTimeout => vec![Ty::I32, Ty::U64],
                             NetK::Shutdown => vec![Ty::I32, Ty::I32],
-                            NetK::PeerAddr | NetK::LocalAddr | NetK::ReadTry | NetK::WriteTry => vec![Ty::I32, Ty::Ptr, Ty::Usize],
-                            NetK::Resolve => vec![fat, Ty::U16, Ty::Ptr, Ty::Usize],
+                            NetK::PeerAddr | NetK::LocalAddr | NetK::ReadTry | NetK::WriteTry => vec![Ty::I32, Ty::Ptr(0), Ty::Usize],
+                            NetK::Resolve => vec![fat, Ty::U16, Ty::Ptr(0), Ty::Usize],
                             NetK::UdpBind => vec![fat],
-                            NetK::UdpSendTo => vec![Ty::I32, Ty::Ptr, Ty::Usize, fat],
-                            NetK::UdpRecvFrom => vec![Ty::I32, Ty::Ptr, Ty::Usize, Ty::Ptr, Ty::Usize],
+                            NetK::UdpSendTo => vec![Ty::I32, Ty::Ptr(0), Ty::Usize, fat],
+                            NetK::UdpRecvFrom => vec![Ty::I32, Ty::Ptr(0), Ty::Usize, Ty::Ptr(0), Ty::Usize],
                             NetK::ReadDeadline | NetK::WriteDeadline => vec![Ty::I32, Ty::U64],
                             NetK::ClearDeadlines => vec![Ty::I32],
                             NetK::SetNoDelay => vec![Ty::I32, Ty::Bool],
@@ -654,7 +656,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                     }
                     Op::FsRead { fd, buf, len } | Op::FsWrite { fd, buf, len } => {
                         // `std.io.write_stderr` (fd 2 への書き込み) は `io.console` で使える。
-                        if ty_of(*fd)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
+                        if ty_of(*fd)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr(0) || ty_of(*len)? != Ty::Usize {
                             return Err("std.fs.File.{read,write} は i32 の記述子と ptr のバッファと usize の長さを取る".into());
                         }
                         let ok = matches!(i.ty, Ty::Res(Pay::Usize, e) if is_io_error(m, e.ty()));
@@ -663,7 +665,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::RandFill { buf, len, fatal } => {
-                        if ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
+                        if ty_of(*buf)? != Ty::Ptr(0) || ty_of(*len)? != Ty::Usize {
                             return Err("rand.fill は ptr のバッファと usize の長さを取る".into());
                         }
                         if let Some(why) = fatal_rand_refused(*fatal, f.may_panic) {
@@ -708,7 +710,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::NetRead { sock, buf, len } | Op::NetWrite { sock, buf, len } => {
-                        if ty_of(*sock)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr || ty_of(*len)? != Ty::Usize {
+                        if ty_of(*sock)? != Ty::I32 || ty_of(*buf)? != Ty::Ptr(0) || ty_of(*len)? != Ty::Usize {
                             return Err("net.read / net.write は i32 のソケットと ptr のバッファと usize の長さを取る".into());
                         }
                         let want = match &i.op {
@@ -767,7 +769,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if !(matches!((bits, at), (32, Ty::F32) | (64, Ty::F64))) {
                             return Err(format!("floattext の被演算子は f{} のはず", bits));
                         }
-                        if ty_of(*dst)? != Ty::Ptr {
+                        if ty_of(*dst)? != Ty::Ptr(0) {
                             return Err("floattext の書き先は ptr のはず".into());
                         }
                     }
@@ -795,7 +797,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err(format!("{} の引数の個数が違う", callee));
                         }
                         for (a, (_, pt)) in args.iter().zip(g.params().iter()) {
-                            if ty_of(*a)? != *pt {
+                            if !ty_of(*a)?.flows_to(*pt) {
                                 return Err(format!("{} の引数の型が合わない (%{})", callee, a));
                             }
                         }
@@ -872,7 +874,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                 check_target(t2)?;
             }
             Term::Ret(v) => {
-                if ty_of(*v)? != f.ret {
+                if !ty_of(*v)?.flows_to(f.ret) {
                     return fail("ret の値の型が戻り値の型と合わない".into());
                 }
             }
@@ -887,6 +889,7 @@ fn check_agg_ids(m: &Module, t: Ty) -> Result<(), String> {
     match t {
         Ty::Agg(i) | Ty::Ref(_, Pointee::Agg(i)) if (i as usize) < m.aggs.len() => Ok(()),
         Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_)) => Err("集成体の番号が表にない".into()),
+        Ty::Ptr(k) if (k as usize) > m.areas.len() => Err("区域の番号が表にない".into()),
         Ty::FnPtr(i) | Ty::Ref(_, Pointee::FnPtr(i)) if (i as usize) >= m.sigs.len() => Err("関数値の署名の番号が表にない".into()),
         Ty::Ref(_, Pointee::Opt(p)) => check_agg_ids(m, Ty::Opt(p)),
         Ty::Opt(p) => check_agg_ids(m, p.ty()),
@@ -931,6 +934,16 @@ fn is_io_error(m: &Module, t: Ty) -> bool {
     )
 }
 
+/// 型 `t` の値を、`d` のオフセット `off` の欄へ入れてよいか (欄の型へ流れる)。
+fn has_field_for(d: &AggDef, off: u32, t: Ty) -> bool {
+    let hit = |fs: &[Field]| fs.iter().any(|f| f.off == off && t.flows_to(f.ty));
+    match &d.kind {
+        AggKind::Struct(fs) | AggKind::Tuple(fs) => hit(fs),
+        AggKind::Array(..) => false,
+        AggKind::Enum(vs) => vs.iter().any(|v| hit(&v.fields)),
+    }
+}
+
 /// 集成体の型 `d` に、オフセット `off` で型 `t` のフィールドがあるか (構造体・タプルは本体、列挙型は全バリアント)。
 fn has_field(d: &AggDef, off: u32, t: Ty) -> bool {
     let hit = |fs: &[Field]| fs.iter().any(|f| f.off == off && f.ty == t);
@@ -961,6 +974,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
             out.push((d.name.clone(), format!("{}: フィールドの型 {} が不正", d.name, fmt_ty(t))));
         }
     }
+    out.extend(crate::ptrcheck::check_areas(m).into_iter().map(|e| ("area".to_string(), e)));
     let mut keys = HashSet::new();
     let notes = note_union(m);
     for f in &m.funcs {
@@ -987,6 +1001,15 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
         if let Err(e) = verify_func(m, f, &notes) {
             out.push((f.key.clone(), e));
+        } else {
+            // 番地の命令を区域の表で型と範囲まで見る。型なしの Ptr の命令は利用者の関数に置けない (`DENY_UNTYPED_IN_USER` が true のとき)。
+            match crate::ptrcheck::check(m, f) {
+                Err(e) => out.push((f.key.clone(), e)),
+                Ok(n) if n > 0 && crate::ptrcheck::DENY_UNTYPED_IN_USER && !crate::ptrcheck::raw_allowed(f) => {
+                    out.push((f.key.clone(), format!("{} {} に {} 個", crate::ptrcheck::UNTYPED_MARK, f.key, n)));
+                }
+                Ok(_) => {}
+            }
         }
     }
     out.extend(verify_decls(m));

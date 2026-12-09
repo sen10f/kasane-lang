@@ -1688,7 +1688,7 @@ fn kir_refs_panics_match_tree_walker() {
 
 #[test]
 fn kir_refs_text_shows_slots_and_reference_types() {
-    // 出力は `kir 1` の形で、読み直して検査が通る (cli の内部検査)。スタックスロット・参照の複製・参照の型が見える。
+    // 出力は `kir 2` の形で、読み直して検査が通る (cli の内部検査)。スタックスロット・参照の複製・参照の型が見える。
     let t = refs_pkg("kir_refs_text", "    let _ = t.twice(1i32)\n");
     let o = run(&["kir", "t.assign_branch"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

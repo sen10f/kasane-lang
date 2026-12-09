@@ -167,9 +167,9 @@ fn box_new(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     }
     let sz = size_of(&lw.aggs.borrow().defs, elem).max(1);
     let n = lw.emit(Ty::Usize, Op::Const(sz as i128));
-    let p = lw.emit(Ty::Ptr, Op::HeapAlloc(n));
+    let p = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
     let pt = Pointee::of(elem).expect("Box の中身は参照できる型");
-    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: p });
+    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: p });
     lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
     let b = lw.emit(a.ty(), Op::Make { variant: None, fields: vec![p] });
     Ok(Some(lw.emit(rt, Op::Ok(b))))
@@ -212,7 +212,7 @@ fn into_dyn(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     };
     let Some(b) = lw.expr(&args[0])? else { return Ok(None) };
     let b = unref(lw, b);
-    let p = lw.emit(Ty::Ptr, Op::Field { a: b, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::Field { a: b, off: 0 });
     let k = lw.emit(Ty::Usize, Op::Const(vt as i128));
     Ok(Some(lw.emit(dt, Op::Make { variant: None, fields: vec![p, k] })))
 }
@@ -248,7 +248,7 @@ fn into_dyn_val(lw: &mut Lw, e: &V, b: VId) -> LR<Option<VId>> {
             }
         }
     };
-    let p = lw.emit(Ty::Ptr, Op::Field { a: b, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::Field { a: b, off: 0 });
     let k = lw.emit(Ty::Usize, Op::Const(vt as i128));
     Ok(Some(lw.emit(dt, Op::Make { variant: None, fields: vec![p, k] })))
 }
@@ -279,7 +279,7 @@ pub(super) fn coerce_dynref(lw: &mut Lw, v: VId, target: Ty, line: usize) -> LR<
         }
     };
     let src = lw.vty(v);
-    let p = lw.emit(Ty::Ptr, Op::Bitcast { src, a: v });
+    let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src, a: v });
     let k = lw.emit(Ty::Usize, Op::Const(vt as i128));
     Ok(lw.emit(target, Op::Make { variant: None, fields: vec![p, k] }))
 }
@@ -296,14 +296,14 @@ fn method(lw: &mut Lw, e: &V, recv: VId, m: &str, args: &[V]) -> LR<Option<VId>>
     let bt = lw.vty(recv);
     let elem = lw.aggs.borrow().box_elem(bt);
     if let Some(elem) = elem {
-        let p = lw.emit(Ty::Ptr, Op::Field { a: recv, off: 0 });
+        let p = lw.emit(Ty::Ptr(0), Op::Field { a: recv, off: 0 });
         return match m {
             "as_ref" | "as_mut" => {
                 if lw.aggs.borrow().is_vec(elem) {
                     return Ok(Some(p));
                 }
                 let pt = Pointee::of(elem).expect("Box の中身は参照できる型");
-                Ok(Some(lw.emit(Ty::Ref(m == "as_mut", pt), Op::Bitcast { src: Ty::Ptr, a: p })))
+                Ok(Some(lw.emit(Ty::Ref(m == "as_mut", pt), Op::Bitcast { src: Ty::Ptr(0), a: p })))
             }
             "into_inner" => {
                 let v = coll::box_load(lw, p, elem);
@@ -319,14 +319,14 @@ fn method(lw: &mut Lw, e: &V, recv: VId, m: &str, args: &[V]) -> LR<Option<VId>>
     if matches!(m, "as_ref" | "as_mut") && !is_dynref(lw, bt) {
         // `&dyn Tr` / `&mut dyn Tr`: 同じ組を所有しない型にする。
         let dr = lw.aggs.borrow_mut().dynbox_named("dynref", &tr);
-        let p = lw.emit(Ty::Ptr, Op::Field { a: recv, off: 0 });
+        let p = lw.emit(Ty::Ptr(0), Op::Field { a: recv, off: 0 });
         let vt = lw.emit(Ty::Usize, Op::Field { a: recv, off: 8 });
         return Ok(Some(lw.emit(dr, Op::Make { variant: None, fields: vec![p, vt] })));
     }
     if matches!(m, "as_ref" | "as_mut" | "into_inner") {
         return lw.err(line, format!("Box<dyn> の {} は対象外", m));
     }
-    let p = lw.emit(Ty::Ptr, Op::Field { a: recv, off: 0 });
+    let p = lw.emit(Ty::Ptr(0), Op::Field { a: recv, off: 0 });
     let vt = lw.emit(Ty::Usize, Op::Field { a: recv, off: 8 });
     let mut vs = vec![p, vt];
     let mut held = vec![];
@@ -402,7 +402,7 @@ pub(super) fn synth(p: &Program, tys: &TyIdx, aggs: &std::cell::RefCell<AggTab>,
     // 呼び出しの補助関数 `dyn.call.<Tr>.<m>(data, vt, args..)`
     for ((tr, m), (pts, ret)) in &reg.calls {
         let entries: Vec<(usize, &VtEntry)> = reg.vts.iter().enumerate().filter(|(_, v)| v.tr == *tr).collect();
-        let mut params = vec![Ty::Ptr, Ty::Usize];
+        let mut params = vec![Ty::Ptr(0), Ty::Usize];
         params.extend(pts.iter().copied());
         let name = format!("dyn.call.{}.{}", tr, m);
         let existing: BTreeMap<String, (Vec<String>, bool)> =
@@ -430,7 +430,7 @@ pub(super) fn synth(p: &Program, tys: &TyIdx, aggs: &std::cell::RefCell<AggTab>,
                     lw.branch(c, (yes, vec![]), (no, vec![]));
                     lw.cur = Some(yes);
                     let pt = Pointee::of(ent.concrete).expect("登録のとき確かめた");
-                    let r = lw.emit(Ty::Ref(self_mut, pt), Op::Bitcast { src: Ty::Ptr, a: pv[0] });
+                    let r = lw.emit(Ty::Ref(self_mut, pt), Op::Bitcast { src: Ty::Ptr(0), a: pv[0] });
                     let mut cargs = vec![r];
                     cargs.extend(pv[2..].iter().copied());
                     lw.callees.insert(mname.clone());
@@ -466,7 +466,7 @@ pub(super) fn synth(p: &Program, tys: &TyIdx, aggs: &std::cell::RefCell<AggTab>,
             tys,
             aggs,
             def,
-            &[Ty::Ptr, Ty::Usize],
+            &[Ty::Ptr(0), Ty::Usize],
             |lw, pv| {
                 let (join, _) = lw.new_block(&[]);
                 for (k, ent) in reg.vts.iter().enumerate() {

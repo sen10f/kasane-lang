@@ -106,8 +106,8 @@ impl<'a> Lw<'a> {
         self.cur = Some(yes);
         let Ty::Opt(Pay::Agg(bi)) = self.vty(recv) else { unreachable!("unwrap_bref は bref の Option") };
         let pv = self.emit(Ty::Agg(bi), Op::Payload(recv));
-        let a = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
-        Ok(Some(self.emit(rty, Op::Bitcast { src: Ty::Ptr, a })))
+        let a = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
+        Ok(Some(self.emit(rty, Op::Bitcast { src: Ty::Ptr(0), a })))
     }
 
     /// `recv` (`Option` / `Result`) の unwrap。失敗の枝は panic、値の枝はペイロードを返す。

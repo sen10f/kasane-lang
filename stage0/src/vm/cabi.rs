@@ -20,7 +20,7 @@ pub fn cty_of(aggs: &[AggDef], t: Ty) -> Result<CTy, String> {
         Ty::F32 => "f32",
         Ty::F64 => "f64",
         Ty::Bool => "bool",
-        Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => "ptr",
+        Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => "ptr",
         Ty::Agg(i) => {
             let d = &aggs[i as usize];
             return match &d.kind {

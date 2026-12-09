@@ -57,7 +57,7 @@ fn buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId)> {
     if lw.vty(buf) != lw.fat_ty() {
         return lw.err(line, "net のバッファは &[u8] ではない");
     }
-    let ptr = lw.emit(Ty::Ptr, Op::Field { a: buf, off: 0 });
+    let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: buf, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: buf, off: 8 });
     Ok((ptr, len))
 }
