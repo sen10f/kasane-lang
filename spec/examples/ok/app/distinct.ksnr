@@ -1,0 +1,7 @@
+struct Age(u8);
+
+pub struct NodeId(usize);
+
+pub fn later(a: NodeId, b: NodeId) -> bool {
+    a < b
+}
