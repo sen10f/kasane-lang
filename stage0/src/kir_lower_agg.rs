@@ -808,7 +808,7 @@ impl AggTab {
     fn push(&mut self, name: String, size: u32, align: u32, kind: AggKind) -> Ty {
         let i = self.defs.len() as u32;
         self.by_name.insert(name.clone(), i);
-        self.defs.push(AggDef { name, size, align, kind });
+        self.defs.push(AggDef { name, size, align, kind, range: None });
         Ty::Agg(i)
     }
 
@@ -922,14 +922,20 @@ impl AggTab {
             let (size, align, variants) = layout_enum(&self.defs, &vs);
             (size, align, AggKind::Enum(variants))
         };
+        // 範囲型 (整数 1 欄の構造体) は区間を型表に持たせる (検算器 K12 が事実と作る側の確かめに使う)。
+        let range = match &kind {
+            AggKind::Struct(fs) if d.kw == "type" && fs.len() == 1 && fs[0].ty.is_int() => d.range,
+            _ => None,
+        };
         if let Some(i) = reserved {
-            self.defs[i as usize] = AggDef { name: name.clone(), size, align, kind };
+            self.defs[i as usize] = AggDef { name: name.clone(), size, align, kind, range };
             self.unit_fields.extend(units.into_iter().map(|f| (i, f)));
             return Ok(Ty::Agg(i));
         }
         let has_user_drop = p.impls.contains(&("core.ops.Drop".to_string(), d.name.clone())) && !d.derive.iter().any(|x| x == "Drop");
         let t = self.push(name, size, align, kind);
         if let Ty::Agg(i) = t {
+            self.defs[i as usize].range = range;
             self.unit_fields.extend(units.into_iter().map(|f| (i, f)));
         }
         if has_user_drop {

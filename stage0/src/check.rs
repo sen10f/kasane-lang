@@ -3477,6 +3477,14 @@ impl<'a> Checker<'a> {
         tag(&t) == "prim" && st(tel(&t, 1)).starts_with('u')
     }
 
+    /// 除数が `x.get()` で、`x` が 0 を含まない範囲型 (`u32 range 1..=..` など。下端が 1 以上) の値か (下ろし・検算器と同じ判定。段 6 の NonZero)。
+    fn nonzero_get(&self, r: &V, env: &Env) -> bool {
+        let Some(recv) = crate::kir_lower::get_recv(r) else { return false };
+        let t = self.ty_of(&recv, env);
+        let t = self.strip(&t);
+        tag(t) == "named" && self.p.types.get(&st(tel(t, 1))).and_then(|&i| self.p.defs[i].range).is_some_and(|(lo, _)| lo >= 1)
+    }
+
     /// 整数の算術演算子はオーバーフローで panic する。`panics never` の関数では使えない (4.1)。
     fn int_op_may_panic(&mut self, what: &str, line: usize) {
         if never_like(self.def(self.d).panics.as_deref()) {
@@ -4935,7 +4943,7 @@ impl<'a> Checker<'a> {
                 if self.is_int_ty(&self.ty_of(&f[1], env)) || self.is_int_ty(&self.ty_of(&f[2], env)) {
                     let what = format!("operator `{}`", st(&f[0]));
                     // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
-                    let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && crate::kir_lower::pos_int_lit(&f[2]);
+                    let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && (crate::kir_lower::pos_int_lit(&f[2]) || self.nonzero_get(&f[2], env));
                     if !divlit && !self.arith_proven(e, env) {
                         self.int_op_may_panic(&what, nline(e));
                     }

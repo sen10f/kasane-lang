@@ -106,6 +106,11 @@ pub fn actual(p: &Program, d: &Def, body: &TExpr) -> Actual {
         // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろし・E4004 と同じ判定)。
         TKind::Binary { op, rhs, .. }
             if matches!(op.as_str(), "/" | "%") && matches!(&rhs.kind, TKind::Lit(s) if crate::kir_lower::pos_int_lit_text(s)) => {}
+        // 段 6 の NonZero: 下端が 1 以上の範囲型の `x.get()` で割る `/` `%` は 0 除算も溢れも起きない (下ろし・E4004・検算器と同じ判定)。
+        TKind::Binary { op, rhs, .. }
+            if matches!(op.as_str(), "/" | "%")
+                && matches!(&rhs.kind, TKind::MCall { recv, name, args }
+                    if name == "get" && args.is_empty() && matches!(recv.ty.strip(), Ty::Named(n, _, _) if p.types.get(n).and_then(|&i| p.defs[i].range).is_some_and(|(lo, _)| lo >= 1))) => {}
         TKind::Binary { op, lhs, .. } if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%") => match is_int(&lhs.ty) {
             Some(true) => a.may = true,
             Some(false) => {}

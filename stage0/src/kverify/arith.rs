@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use super::dom::{succs, Dom};
-use crate::kir::{cc_bounds, cc_flip, cc_holds, Aop, BoolOp, CSide, Cc, Contract, FSide, Func, Mode, Module, Op, Term, Ty, VId};
+use crate::kir::{cc_bounds, cc_flip, cc_holds, operands, AggDef, Aop, BoolOp, CSide, Cc, Contract, FSide, Func, Mode, Module, Op, Pointee, Term, Ty, VId};
 
 /// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
 pub const K12_MARK: &str = "panics never の関数の算術・契約の確かめ:";
@@ -62,6 +62,9 @@ fn succs_all(f: &Func, b: usize) -> Vec<usize> {
 
 struct Cx<'a> {
     f: &'a Func,
+    aggs: &'a [AggDef],
+    /// 範囲型の欄を読んだ値の区間の事実 (`v >= lo`・`v <= hi`。値の性質なので、どのブロックでも成り立つ)。定数の右辺は `consts` に足した仮の値番号。
+    rfacts: Vec<Fact>,
     dom: Dom,
     defs: HashMap<VId, &'a Op>,
     consts: HashMap<VId, i128>,
@@ -98,7 +101,7 @@ impl Lin {
 }
 
 impl<'a> Cx<'a> {
-    fn new(f: &'a Func, me: Option<&Contract>) -> Cx<'a> {
+    fn new(aggs: &'a [AggDef], f: &'a Func, me: Option<&Contract>) -> Cx<'a> {
         let n = f.blocks.len();
         let dom = Dom::new(n, &|b| succs(f, b));
         let mut defs = HashMap::new();
@@ -146,9 +149,9 @@ impl<'a> Cx<'a> {
         let mut vty: HashMap<VId, Ty> = f.blocks.iter().flat_map(|b| b.params.iter().copied()).collect();
         vty.extend(f.blocks.iter().flat_map(|b| &b.insts).map(|i| (i.dst, i.ty)));
         let mut entry = vec![];
+        let mut next = u32::MAX;
         if let (Some(c), true) = (me, incoming[0].is_empty()) {
             let ps = f.params();
-            let mut next = u32::MAX;
             for t in &c.pre {
                 for (cc, l, r) in t.entry_facts() {
                     let FSide::P(i) = l else { continue };
@@ -171,7 +174,46 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty }
+        let mut cx = Cx { f, aggs, rfacts: vec![], dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty };
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            let Some((lo, hi)) = cx.range_of_val(i.dst) else { continue };
+            if !i.ty.is_int() || i.ty.bits() > 64 || lo < i.ty.min() || hi > i.ty.max() {
+                continue;
+            }
+            for (cc, k) in [(Cc::Ge, lo), (Cc::Le, hi)] {
+                next -= 1;
+                cx.consts.insert(next, k);
+                cx.rfacts.push(Fact { cc, ty: i.ty, a: i.dst, b: next });
+            }
+        }
+        cx
+    }
+
+    /// 値 `v` が範囲型の欄の読み出し (`field` か、`fieldaddr` した参照の `load`) なら、その型の区間。範囲型の値は `make` / `setfield` / `store` が区間に収まる値でしか作らない
+    /// (`range_unproven` が確かめる) ので、読んだ値は区間に収まる。メモリの読み書きを `unsafe` で直にする所と、他の言語の関数 (FFI) が書く所は、この確かめの外。
+    fn range_of_val(&self, v: VId) -> Option<(i128, i128)> {
+        let agg_range = |t: Option<&Ty>, by_ref: bool| match t {
+            Some(Ty::Agg(i)) if !by_ref => self.aggs.get(*i as usize).and_then(|d| d.range),
+            Some(Ty::Ref(_, Pointee::Agg(i))) if by_ref => self.aggs.get(*i as usize).and_then(|d| d.range),
+            _ => None,
+        };
+        match self.defs.get(&v).copied()? {
+            Op::Field { a, off: 0 } => agg_range(self.vty.get(a), false),
+            Op::Load(p) => match self.defs.get(p).copied()? {
+                Op::FieldAddr { a, off: 0 } => agg_range(self.vty.get(a), true),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// 値 `v` が `[lo, hi]` に収まると、ブロック `bi` で言えるか (定数・範囲型の欄の読み出し・支配する分岐の比較)。
+    fn within(&mut self, v: VId, bi: usize, lo: i128, hi: i128) -> bool {
+        if let Some(&k) = self.consts.get(&v) {
+            return lo <= k && k <= hi;
+        }
+        let facts = self.facts_at(bi);
+        self.term_holds(Cc::Ge, Lin::N(v, 0), Lin::C(lo), &facts) && self.term_holds(Cc::Le, Lin::N(v, 0), Lin::C(hi), &facts)
     }
 
     /// 値 `c` が `truth` のときに成り立つ事実 (`cmp`・`not`・`and`・`or`・bool のブロック引数を辿る。深さの上限つき)。
@@ -237,6 +279,7 @@ impl<'a> Cx<'a> {
     /// ブロック `b` を支配するブロックの辺の事実の和 (`b` の中で成り立つ)。
     fn facts_at(&mut self, b: usize) -> Vec<Fact> {
         let mut out = self.entry.clone();
+        out.extend(self.rfacts.iter().copied());
         for s in 0..self.f.blocks.len() {
             if self.dom.dominates(s, b) {
                 out.extend(self.edge_facts(s));
@@ -255,12 +298,12 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
         Op::Call { callee, .. } => m.contracts.iter().find(|c| c.key == *callee && !c.pre.is_empty()),
         _ => None,
     };
-    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }) || callee_of(&i.op).is_some());
+    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub | Aop::Div | Aop::Rem, .. }) || callee_of(&i.op).is_some());
     let has_post = me.is_some_and(|c| !c.post.is_empty());
     if !(has_site || has_post) || f.blocks.is_empty() {
         return vec![];
     }
-    let mut cx = Cx::new(f, me);
+    let mut cx = Cx::new(&m.aggs, f, me);
     let mut bad = vec![];
     for (bi, b) in f.blocks.iter().enumerate() {
         if !cx.dom.reachable(bi) {
@@ -280,6 +323,14 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
                 });
                 if !ok {
                     bad.push(format!("{}: b{} の %{} ({} の呼び出し) の pre が支配する分岐の事実から読み取れない", f.key, bi, i.dst, callee));
+                }
+                continue;
+            }
+            // `/` `%`: 除数が 1 以上と言えること (0 除算も、符号つきの `MIN / -1` の溢れも起きない)。範囲型の欄 (`NonZero`) の区間・支配する分岐の比較・定数から。
+            if let Op::Arith { op: dop @ (Aop::Div | Aop::Rem), mode: Mode::Trap, b: rhs, .. } = &i.op {
+                let facts = cx.facts_at(bi);
+                if !cx.term_holds(Cc::Gt, cx.lin(*rhs), Lin::C(0), &facts) {
+                    bad.push(format!("{}: b{} の %{} ({} trap) の除数が 1 以上と読み取れない", f.key, bi, i.dst, dop.name()));
                 }
                 continue;
             }
@@ -305,6 +356,84 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
             if !ok {
                 bad.push(format!("{}: b{} の ret で post が支配する分岐の事実と入口の pre から読み取れない", f.key, bi));
             }
+        }
+    }
+    bad
+}
+
+/// 範囲型 (`AggDef.range`) の値を作る所ごとの確かめ (全関数に呼ぶ)。範囲型の欄を読んだ値は区間に収まる (`range_of_val`) と事実にするための裏づけで、
+/// (1) `make` の欄の値、(2) `setfield` の値、(3) `fieldaddr` した範囲型の欄への `store` の値が、区間に収まると言えること。
+/// `fieldaddr` した欄の番地は `load` と `store` にだけ使える (番地を別の所へ渡すと、先で区間の外の値を書かれうるので拒む)。
+pub fn range_unproven(m: &Module, f: &Func) -> Vec<String> {
+    if m.aggs.iter().all(|d| d.range.is_none()) || f.blocks.is_empty() {
+        return vec![];
+    }
+    let mut cx = Cx::new(&m.aggs, f, None);
+    let range_of_ty = |t: Option<&Ty>| match t {
+        Some(Ty::Agg(i)) | Some(Ty::Ref(_, Pointee::Agg(i))) => m.aggs.get(*i as usize).and_then(|d| d.range),
+        _ => None,
+    };
+    let mut bad = vec![];
+    // 範囲型の欄の番地 (`fieldaddr`) の値と、その型の区間。
+    let mut addrs: Vec<(VId, (i128, i128))> = vec![];
+    for (bi, b) in f.blocks.iter().enumerate() {
+        if !cx.dom.reachable(bi) {
+            continue;
+        }
+        for i in &b.insts {
+            match &i.op {
+                Op::Make { variant: None, fields } => {
+                    if let Some((lo, hi)) = range_of_ty(Some(&i.ty)) {
+                        if !(fields.len() == 1 && cx.within(fields[0], bi, lo, hi)) {
+                            bad.push(format!("{}: b{} の %{} (make) の値が範囲型の区間 {}..={} に収まると読み取れない", f.key, bi, i.dst, lo, hi));
+                        }
+                    }
+                }
+                Op::SetField { a, v, .. } => {
+                    if let Some((lo, hi)) = range_of_ty(cx.vty.get(a)) {
+                        if !cx.within(*v, bi, lo, hi) {
+                            bad.push(format!("{}: b{} の %{} (setfield) の値が範囲型の区間 {}..={} に収まると読み取れない", f.key, bi, i.dst, lo, hi));
+                        }
+                    }
+                }
+                Op::FieldAddr { a, .. } => {
+                    if let Some(r) = range_of_ty(cx.vty.get(a)) {
+                        addrs.push((i.dst, r));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if addrs.is_empty() {
+        return bad;
+    }
+    for (bi, b) in f.blocks.iter().enumerate() {
+        if !cx.dom.reachable(bi) {
+            continue;
+        }
+        for i in &b.insts {
+            let ops = operands(&i.op);
+            for &(d, (lo, hi)) in addrs.iter().filter(|(d, _)| ops.contains(d)) {
+                match &i.op {
+                    Op::Load(p) if *p == d => {}
+                    Op::Store { ptr, val } if *ptr == d && *val != d => {
+                        if !cx.within(*val, bi, lo, hi) {
+                            bad.push(format!("{}: b{} の %{} (store) の値が範囲型の区間 {}..={} に収まると読み取れない", f.key, bi, i.dst, lo, hi));
+                        }
+                    }
+                    _ => bad.push(format!("{}: b{} の %{} が範囲型の欄の番地 %{} を load と store 以外に使う", f.key, bi, i.dst, d)),
+                }
+            }
+        }
+        let t_ops: Vec<VId> = match &b.term {
+            Term::Br((_, a)) => a.clone(),
+            Term::BrIf(c, (_, a), (_, e)) => [vec![*c], a.clone(), e.clone()].concat(),
+            Term::Ret(v) => vec![*v],
+            Term::Unreachable => vec![],
+        };
+        for (d, _) in addrs.iter().filter(|(d, _)| t_ops.contains(d)) {
+            bad.push(format!("{}: b{} の終端が範囲型の欄の番地 %{} を渡す", f.key, bi, d));
         }
     }
     bad
@@ -617,6 +746,92 @@ mod tests {
         assert_eq!(back.contracts, m.contracts);
         for bad in ["contract t.at pre lt p0 p1\n", "contract t.at pre xx p0+0 p1+0\n", "contract t.at mid lt p0+0 p1+0\n", "contract t.at post lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n", "contract t.f pre lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n"] {
             let text = format!("kir 1\n\n{bad}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n");
+            assert!(parse_module(&text).is_err(), "{bad}");
+        }
+    }
+
+    /// 範囲型 `t.R` (u8, 範囲 `lo:hi`) を持つ KIR。`body` は `t.f` の本体 (引数 `%0 %1: u8`、戻り値 u8)。
+    fn range_module(range: &str, extra: &str, body: &str) -> Module {
+        let text = format!(
+            "kir 1\n\nagg#0 struct t.R size=1 align=1{range} {{value:u8@0}}\n{extra}\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{body}end t.f\n"
+        );
+        parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    fn rerrs(m: &Module) -> Vec<String> {
+        m.funcs.iter().flat_map(|f| super::range_unproven(m, f).into_iter().chain(super::unproven(m, f))).collect()
+    }
+
+    const RNG: &str = " range=1:100";
+
+    /// 範囲型の値を作る `make` は、定数が区間に収まるか、支配する比較が区間を言うときだけ通る。
+    #[test]
+    fn range_make_needs_the_value_inside_the_interval() {
+        // 区間内の定数。
+        let ok = "    %2: u8 = const.u8 50\n    %3: agg#0 = make(%2)\n    %4: u8 = const.u8 0\n    ret %4\n";
+        assert!(rerrs(&range_module(RNG, "", ok)).is_empty(), "{:?}", rerrs(&range_module(RNG, "", ok)));
+        // 区間外の定数 (0 と 101)。
+        for c in [0, 101] {
+            let bad = format!("    %2: u8 = const.u8 {c}\n    %3: agg#0 = make(%2)\n    %4: u8 = const.u8 0\n    ret %4\n");
+            assert_eq!(rerrs(&range_module(RNG, "", &bad)).len(), 1, "{c}");
+        }
+        // 検査のない引数 (`new(x)` の偽造)。
+        let param = "    %3: agg#0 = make(%0)\n    %4: u8 = const.u8 0\n    ret %4\n";
+        assert_eq!(rerrs(&range_module(RNG, "", param)).len(), 1);
+        // `x >= 1` と `x <= 100` の真の枝では通る。片方だけ・偽の枝・別の値の比較では拒む。
+        let guard = |c1: &str, c2: &str, v: &str| {
+            format!(
+                "    %2: u8 = const.u8 1\n    %3: bool = icmp.{c1}.u8 %0, %2\n    br_if %3, b1(), b3()\n  b1():\n    %4: u8 = const.u8 100\n    %5: bool = icmp.{c2}.u8 %0, %4\n    br_if %5, b2(), b3()\n  b2():\n    %6: agg#0 = make({v})\n    br b3()\n  b3():\n    %7: u8 = const.u8 0\n    ret %7\n"
+            )
+        };
+        assert!(rerrs(&range_module(RNG, "", &guard("ge", "le", "%0"))).is_empty(), "{:?}", rerrs(&range_module(RNG, "", &guard("ge", "le", "%0"))));
+        assert_eq!(rerrs(&range_module(RNG, "", &guard("ge", "ge", "%0"))).len(), 1);
+        assert_eq!(rerrs(&range_module(RNG, "", &guard("gt", "le", "%1"))).len(), 1);
+        // `x > 1 && x < 100` は [2, 99] なので区間に収まる。
+        assert!(rerrs(&range_module(RNG, "", &guard("gt", "lt", "%0"))).is_empty());
+    }
+
+    /// 範囲型の欄を読んだ値は区間の事実になり、`/` の除数にできる。区間に 0 を含む型・範囲のない型・欄でない値は拒む。
+    #[test]
+    fn range_field_is_a_fact_for_division_and_other_values_are_not() {
+        let ok = "    %2: u8 = const.u8 7\n    %3: agg#0 = make(%2)\n    %4: u8 = field %3, +0\n    %5: u8 = div.u8.trap %0, %4\n    ret %5\n";
+        assert!(rerrs(&range_module(RNG, "", ok)).is_empty(), "{:?}", rerrs(&range_module(RNG, "", ok)));
+        // 範囲を落とした (偽造した) KIR や、区間が 0 を含む型では除数の証拠が無い。
+        assert_eq!(rerrs(&range_module("", "", ok)).len(), 1);
+        assert_eq!(rerrs(&range_module(" range=0:100", "", ok)).len(), 1);
+        // 欄でない値 (引数) で割る。
+        let plain = "    %2: u8 = div.u8.trap %0, %1\n    ret %2\n";
+        assert_eq!(rerrs(&range_module(RNG, "", plain)).len(), 1);
+        // 比較で 1 以上と言えた引数なら、範囲型がなくても通る (`d != 0` 相当)。
+        let guard = "    %2: u8 = const.u8 0\n    %3: bool = icmp.gt.u8 %1, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: u8 = div.u8.trap %0, %1\n    ret %4\n  b2():\n    ret %2\n";
+        assert!(rerrs(&range_module("", "", guard)).is_empty(), "{:?}", rerrs(&range_module("", "", guard)));
+    }
+
+    /// 範囲型の欄の番地 (`fieldaddr`) は `load` と区間内の `store` にだけ使える。関数へ渡す・区間外を書く・`setfield` で区間外を書くのは拒む。
+    #[test]
+    fn range_field_address_may_only_be_loaded_or_stored_inside_the_interval() {
+        let base = |use_: &str| {
+            format!("    %2: mutref<agg#0> = alloca\n    %3: u8 = const.u8 5\n    %4: agg#0 = make(%3)\n    %5: unit = store %2, %4\n    %6: mutref<u8> = fieldaddr %2, +0\n{use_}    %9: u8 = const.u8 0\n    ret %9\n")
+        };
+        assert!(rerrs(&range_module(RNG, "", &base("    %7: u8 = load %6\n"))).is_empty(), "{:?}", rerrs(&range_module(RNG, "", &base("    %7: u8 = load %6\n"))));
+        assert!(rerrs(&range_module(RNG, "", &base("    %7: u8 = const.u8 9\n    %8: unit = store %6, %7\n"))).is_empty());
+        assert_eq!(rerrs(&range_module(RNG, "", &base("    %7: u8 = const.u8 200\n    %8: unit = store %6, %7\n"))).len(), 1);
+        assert_eq!(rerrs(&range_module(RNG, "", &base("    %8: unit = store %6, %0\n"))).len(), 1);
+        // 番地を別の値として使う (ここでは `store` の書かれる値にする) のは拒む。
+        assert_eq!(rerrs(&range_module(RNG, "", &base("    %8: unit = store %2, %6\n"))).len(), 1);
+        // `setfield` で区間外を書く。
+        let set = "    %2: u8 = const.u8 5\n    %3: agg#0 = make(%2)\n    %4: u8 = const.u8 0\n    %5: agg#0 = setfield %3, +0, %4\n    ret %4\n";
+        assert_eq!(rerrs(&range_module(RNG, "", set)).len(), 1);
+    }
+
+    /// 範囲の行は KIR の文面として往復し、不正な行は読めない。
+    #[test]
+    fn range_agg_line_round_trips_and_bad_ranges_are_rejected() {
+        let m = range_module(RNG, "", "    ret %0\n");
+        assert_eq!(m.aggs[0].range, Some((1, 100)));
+        assert_eq!(parse_module(&crate::kir::print_module(&m)).unwrap().aggs, m.aggs);
+        for bad in [" range=5:1", " range=1", " range=a:2", " rng=1:2"] {
+            let text = format!("kir 1\n\nagg#0 struct t.R size=1 align=1{bad} {{value:u8@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.f\n");
             assert!(parse_module(&text).is_err(), "{bad}");
         }
     }

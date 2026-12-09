@@ -1,6 +1,16 @@
 trait core.num.Int requires core.cmp.Ord, core.ops.Copy pub
 end core.num.Int
 
+type core.num.NonZeroU16 = u16 range 1..=65_535 pub
+
+type core.num.NonZeroU32 = u32 range 1..=4_294_967_295 pub
+
+type core.num.NonZeroU64 = u64 range 1..=18_446_744_073_709_551_615 pub
+
+type core.num.NonZeroU8 = u8 range 1..=255 pub
+
+type core.num.NonZeroUsize = usize range 1..=18_446_744_073_709_551_615 pub
+
 fn core.num.f32.total_cmp(self: &f32, other: &f32) -> core.cmp.Ordering uses [] panics never pub
     let top = 2_147_483_648u32
     let x = self.to_bits()

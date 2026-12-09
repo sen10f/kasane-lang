@@ -1,0 +1,7 @@
+fn t.f() -> core.num.NonZeroU32 uses [] panics never
+    core.num.NonZeroU32.new(0u32)
+end t.f
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main

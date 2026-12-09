@@ -710,9 +710,16 @@ fn distinct_fns(d: &Def) -> Vec<Def> {
         "fn {n}.new(v: {t}) -> {n} uses [] panics never{publ}\n    {n} {{\n        value: v\n    }}\nend {n}.new\n\nfn {n}.get(self: &{n}) -> {t} uses [] panics never{publ}\n    self.value\nend {n}.get\n"
     );
     // 範囲型: `new` は範囲内の整数リテラルだけを受ける (検査 E2086)。変数は `try_from_<基>` を通す (範囲外は Err)。
+    // 値を作る道は `new` と `try_from_<基>` の 2 つだけで、どちらも検算器 (K12) が「欄に入る値が区間に収まる」ことを支配する分岐の比較から確かめる。
+    // そのため `new` は範囲外 (E2086 でリテラルは入らない) の枝を `lo` に倒した形にする (panic せず `panics never` のまま。比較は 1 つずつの `if`)。
     if let Some((lo, hi)) = d.range {
+        src = src.replacen(
+            &format!("    {n} {{\n        value: v\n    }}\nend {n}.new"),
+            &format!("    if v < {lo}{t} {{\n        return {n} {{\n            value: {lo}{t}\n        }}\n    }}\n    if v > {hi}{t} {{\n        return {n} {{\n            value: {lo}{t}\n        }}\n    }}\n    {n} {{\n        value: v\n    }}\nend {n}.new"),
+            1,
+        );
         src += &format!(
-            "\nfn {n}.try_from_{t}(v: {t}) -> Result<{n}, core.num.TryFromIntError> uses [] panics never{publ}\n    if v < {lo}{t} || v > {hi}{t} {{\n        return Err(core.num.TryFromIntError {{\n            kind: 0u8\n        }})\n    }}\n    Ok({n} {{\n        value: v\n    }})\nend {n}.try_from_{t}\n"
+            "\nfn {n}.try_from_{t}(v: {t}) -> Result<{n}, core.num.TryFromIntError> uses [] panics never{publ}\n    if v < {lo}{t} {{\n        return Err(core.num.TryFromIntError {{\n            kind: 0u8\n        }})\n    }}\n    if v > {hi}{t} {{\n        return Err(core.num.TryFromIntError {{\n            kind: 0u8\n        }})\n    }}\n    Ok({n} {{\n        value: v\n    }})\nend {n}.try_from_{t}\n"
         );
     }
     let mut fs = load_file_all(&d.file, &d.module, &src).expect("区別型の new・get は必ず読める");

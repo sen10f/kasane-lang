@@ -166,3 +166,61 @@ fn range_type_header_must_be_a_closed_integer_interval() {
         assert!(got.iter().any(|c| c == "E0063" || c == "E0002" || c == "E0003"), "{name}: {got:?}");
     }
 }
+
+/// NonZero (標準ライブラリの `core.num.NonZeroU32` など。下端 1 の範囲型): `panics never` の関数で `x / n.get()` が書け、VM とネイティブで同じ結果になる。
+#[test]
+fn nonzero_divisor_is_accepted_in_never_functions_and_agrees_on_vm_and_native() {
+    let src = "\
+fn t.div(a: u32, n: core.num.NonZeroU32) -> u32 uses [] panics never pub
+    a / n.get()
+end t.div
+
+fn t.rem(a: usize, n: core.num.NonZeroUsize) -> usize uses [] panics never pub
+    a % n.get()
+end t.rem
+
+fn t.safe(a: u32, x: u32) -> u32 uses [] panics never pub
+    match core.num.NonZeroU32.try_from_u32(x) {
+        Ok(n) => t.div(a, n)
+        Err(_) => 0u32
+    }
+end t.safe
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.div.test_nonzero
+    core.check.eq(t.div(100u32, core.num.NonZeroU32.new(7u32)), 14u32)
+    core.check.eq(t.rem(100usize, core.num.NonZeroUsize.new(7usize)), 2usize)
+    core.check.eq(t.safe(100u32, 0u32), 0u32)
+    core.check.eq(t.safe(100u32, 4u32), 25u32)
+end t.div.test_nonzero
+";
+    let t = Tmp::new_strict("nonzero_ok", src);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+    // 最適化したネイティブの組み立てでも検算器 (K12) が通る (処理系の不具合 E9072 が出ない)。
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+}
+
+/// 0 を含む範囲型・普通の変数・`new(0)` では割れない。
+#[test]
+fn nonzero_divisor_needs_a_range_without_zero() {
+    let cases: [(&str, &str, &str); 5] = [
+        ("zero_in_range", "E4004", "type t.Z = u8 range 0..=9\n\nfn t.f(a: u8, z: t.Z) -> u8 uses [] panics never\n    a / z.get()\nend t.f\n"),
+        ("variable", "E4004", "fn t.f(a: u8, b: u8) -> u8 uses [] panics never\n    a / b\nend t.f\n"),
+        ("get_of_plain", "E4004", "type t.Id = u8\n\nfn t.f(a: u8, z: t.Id) -> u8 uses [] panics never\n    a / z.get()\nend t.f\n"),
+        ("new_zero", "E2086", "fn t.f() -> core.num.NonZeroU8 uses [] panics never\n    core.num.NonZeroU8.new(0u8)\nend t.f\n"),
+        ("wrong_op", "E4004", "type t.P = u8 range 1..=9\n\nfn t.f(a: u8, p: t.P) -> u8 uses [] panics never\n    a + p.get()\nend t.f\n"),
+    ];
+    for (name, code, body) in cases {
+        let got = code_of(&format!("nonzero_{name}"), body);
+        assert!(got.iter().any(|c| c == code), "{name}: {code} not in {got:?}");
+    }
+}
