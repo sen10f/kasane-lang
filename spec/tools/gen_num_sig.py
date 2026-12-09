@@ -47,14 +47,7 @@ for T in INTS:
     fn(f'{P}.checked_neg', f'self: {n}', f'Option<{n}>')
     fn(f'{P}.checked_shl', f'self: {n}, amount: u32', f'Option<{n}>')
     fn(f'{P}.checked_shr', f'self: {n}, amount: u32', f'Option<{n}>')
-    for op in ('add', 'sub', 'mul'):
-        fn(f'{P}.wrapping_{op}', f'self: {n}, other: {n}', n)
-        fn(f'{P}.saturating_{op}', f'self: {n}, other: {n}', n)
-    fn(f'{P}.wrapping_neg', f'self: {n}', n)
-    if signed:
-        fn(f'{P}.saturating_neg', f'self: {n}', n)
-    fn(f'{P}.wrapping_shl', f'self: {n}, amount: u32', n)
-    fn(f'{P}.wrapping_shr', f'self: {n}, amount: u32', n)
+    # wrapping_* / saturating_* は素の整数に持たせない (決定 29。core.num.Wrapping<T> / Saturating<T> の演算子と rotate_*)
     fn(f'{P}.min', f'self: {n}, other: {n}', n)
     fn(f'{P}.max', f'self: {n}, other: {n}', n)
     fn(f'{P}.count_ones', f'self: {n}', 'u32')
@@ -104,6 +97,11 @@ for F, U, bits in FLOATS:
     else:
         fn(f'{P}.nearest_to_f32', f'self: {F}', 'f32')
 
+# 巻き戻し・打ち止めの整数 (決定 29)。T は閉じた core.num.Int (整数 12 型) だけ。演算子 + - * (& | ^ << >> は Wrapping だけ) と単項 - は処理系が下ろす。
+# 作り方 new・取り出し get は core.num.ksn に本体がある。rotate_* は処理系の組み込み (本体なし)。
+for m in ('rotate_left', 'rotate_right'):
+    items.append((5, f'core.num.Wrapping.{m}', f'fn core.num.Wrapping.{m}[T: core.num.Int](self: core.num.Wrapping<T>, amount: u32) -> core.num.Wrapping<T> {TAIL}'))
+
 print('// 生成: spec/tools/gen_num_sig.py (手で編集しない)')
 ordered = sorted(items, key=lambda x: (x[0], x[1]))
 for g, key, text in ordered:
@@ -114,9 +112,17 @@ print('type core.num.ParseIntError derive [Debug, Clone, Copy, PartialEq, Eq] pu
 print('    kind: u8 pub')
 print('end core.num.ParseIntError')
 print()
+print('type core.num.Saturating[T: core.num.Int] derive [Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash] pub')
+print('    value: T')
+print('end core.num.Saturating')
+print()
 print('type core.num.TryFromIntError derive [Debug, Clone, Copy, PartialEq, Eq] pub')
 print('    kind: u8 pub')
 print('end core.num.TryFromIntError')
+print()
+print('type core.num.Wrapping[T: core.num.Int] derive [Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash] pub')
+print('    value: T')
+print('end core.num.Wrapping')
 print()
 for g, key, text in ordered:
     if g == 5:

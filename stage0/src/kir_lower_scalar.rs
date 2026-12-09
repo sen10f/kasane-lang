@@ -130,6 +130,101 @@ impl<'a> Lw<'a> {
         Ok(self.emit(ty, Op::Const(kir_scalar::from_f64(ty, x))))
     }
 
+    /// 式の型が `core.num.Wrapping<T>` (`Some(false)`) / `core.num.Saturating<T>` (`Some(true)`) か (参照は外して見る)。
+    pub(super) fn wrap_kind(&self, e: &V) -> Option<bool> {
+        let mut t = self.src_ty(e).ok()?;
+        while let Src::Ref(_, i, _) = t {
+            t = *i;
+        }
+        match t {
+            Src::Named(n, ..) if n == "core.num.Wrapping" => Some(false),
+            Src::Named(n, ..) if n == "core.num.Saturating" => Some(true),
+            _ => None,
+        }
+    }
+
+    /// `Wrapping<T>` / `Saturating<T>` の値 `a` (集成体) の中の整数。
+    fn wrap_inner(&mut self, a: VId, it: Ty) -> VId {
+        self.emit(it, Op::Field { a, off: 0 })
+    }
+
+    /// 中の整数 `v` を結果の型 `rt` (`Wrapping<T>` の集成体) に包む。
+    fn wrap_make(&mut self, rt: Ty, v: VId) -> VId {
+        self.emit(rt, Op::Make { variant: None, fields: vec![v] })
+    }
+
+    /// `Wrapping<T>` / `Saturating<T>` の二項演算 (決定 29)。`+ - *` は巻き戻し (`Mode::Wrap`) か打ち止め (`Mode::Sat`)、
+    /// `& | ^` はビット演算、`<< >>` はシフト (量は `u32`、幅で丸める。`wrapping_shl` / `wrapping_shr` と同じ命令)。
+    /// 比較は呼び出し元 (`bin`) が中の整数どうしで比べる。`None` は対象外。
+    pub(super) fn wrap_bin(&mut self, e: &V) -> LR<Option<Option<VId>>> {
+        let f = nf(e);
+        let line = nline(e);
+        let op = st(&f[0]);
+        if !matches!(op.as_str(), "+" | "-" | "*" | "&" | "|" | "^" | "<<" | ">>") {
+            return Ok(None);
+        }
+        let Some(sat) = self.wrap_kind(&f[1]) else { return Ok(None) };
+        let rt = self.ty_of(e)?;
+        let Some(it) = self.wrap_inner_ty(rt) else { return self.err(line, "Wrapping / Saturating の中身の型が決まらない") };
+        let Some(a) = self.expr(&f[1])? else { return Ok(Some(None)) };
+        let Some(b) = self.expr(&f[2])? else { return Ok(Some(None)) };
+        let av = self.wrap_inner(a, it);
+        let shift = matches!(op.as_str(), "<<" | ">>");
+        let bv = if shift {
+            self.expect_ty(b, Ty::U32, line)?;
+            b
+        } else {
+            self.wrap_inner(b, it)
+        };
+        let v = match op.as_str() {
+            "+" | "-" | "*" => {
+                let aop = match op.as_str() { "+" => Aop::Add, "-" => Aop::Sub, _ => Aop::Mul };
+                self.emit(it, Op::Arith { op: aop, mode: if sat { Mode::Sat } else { Mode::Wrap }, a: av, b: bv })
+            }
+            "&" | "|" | "^" => {
+                let bop = match op.as_str() { "&" => BoolOp::And, "|" => BoolOp::Or, _ => BoolOp::Xor };
+                self.emit(it, Op::Bool(bop, av, bv))
+            }
+            _ => self.emit(it, Op::Shift { left: op == "<<", a: av, n: bv }),
+        };
+        Ok(Some(Some(self.wrap_make(rt, v))))
+    }
+
+    /// `Wrapping<T>` / `Saturating<T>` の集成体の型 `rt` から、中の整数の型を取る (欄は 1 つだけ)。
+    fn wrap_inner_ty(&self, rt: Ty) -> Option<Ty> {
+        let Ty::Agg(ai) = rt else { return None };
+        match &self.aggs.borrow().defs[ai as usize].kind {
+            kir::AggKind::Struct(fs) if fs.len() == 1 && fs[0].ty.is_int() => Some(fs[0].ty),
+            _ => None,
+        }
+    }
+
+    /// `Wrapping<T>` のメソッド `rotate_left` / `rotate_right` (本体なしの組み込み)。量 `n` (`u32`) は幅で丸める。
+    /// `(x << m) | (x >> ((BITS - m) mod BITS))` (`m = n mod BITS`。`m = 0` は `x | x`)。`None` は対象外。
+    pub(super) fn wrap_rotate(&mut self, e: &V, recv: &V, name: &str, args: &[V]) -> LR<Option<Option<VId>>> {
+        if !matches!(name, "rotate_left" | "rotate_right") || args.len() != 1 || self.wrap_kind(recv) != Some(false) {
+            return Ok(None);
+        }
+        let line = nline(e);
+        let rt = self.ty_of(e)?;
+        let Some(it) = self.wrap_inner_ty(rt) else { return self.err(line, "Wrapping の中身の型が決まらない") };
+        let Some(a) = self.expr(recv)? else { return Ok(Some(None)) };
+        let Some(n) = self.expr(&args[0])? else { return Ok(Some(None)) };
+        self.expect_ty(n, Ty::U32, line)?;
+        let av = self.wrap_inner(a, it);
+        let bits = it.bits() as i128;
+        let mask = self.emit(Ty::U32, Op::Const(bits - 1));
+        let m = self.emit(Ty::U32, Op::Bool(BoolOp::And, n, mask));
+        let bv = self.emit(Ty::U32, Op::Const(bits));
+        let rest = self.emit(Ty::U32, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: bv, b: m });
+        let rest = self.emit(Ty::U32, Op::Bool(BoolOp::And, rest, mask));
+        let left = name == "rotate_left";
+        let hi = self.emit(it, Op::Shift { left, a: av, n: m });
+        let lo = self.emit(it, Op::Shift { left: !left, a: av, n: rest });
+        let v = self.emit(it, Op::Bool(BoolOp::Or, hi, lo));
+        Ok(Some(Some(self.wrap_make(rt, v))))
+    }
+
     /// 二項演算子のうち、整数のビット演算 (`& | ^`) と浮動小数の `+ - * /`。`None` は対象外。
     pub(super) fn scalar_bin(&mut self, e: &V) -> LR<Option<Option<VId>>> {
         let f = nf(e);
@@ -173,6 +268,14 @@ impl<'a> Lw<'a> {
         let op = st(&f[0]);
         let Ok(t) = self.ty_of(e) else { return Ok(None) };
         match op.as_str() {
+            // `-w` (`Wrapping<T>`): 巻き戻しの符号反転 (決定 29)。
+            "-" if self.wrap_kind(&f[1]) == Some(false) => {
+                let Some(it) = self.wrap_inner_ty(t) else { return self.err(line, "Wrapping の中身の型が決まらない") };
+                let Some(a) = self.expr(&f[1])? else { return Ok(Some(None)) };
+                let av = self.wrap_inner(a, it);
+                let v = self.emit(it, Op::Neg { a: av, mode: Mode::Wrap });
+                Ok(Some(Some(self.wrap_make(t, v))))
+            }
             "-" if t.is_float() => {
                 let Some(a) = self.expr(&f[1])? else { return Ok(Some(None)) };
                 self.expect_ty(a, t, line)?;

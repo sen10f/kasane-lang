@@ -136,7 +136,8 @@ and_expr      = cmp_expr , { "&&" , cmp_expr } ;
 cmp_expr      = bor_expr , [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) , bor_expr | "is" , pattern ] ;   (* 非結合。"is" は文脈キーワード (4.1) *)
 bor_expr      = bxor_expr , { "|" , bxor_expr } ;
 bxor_expr     = band_expr , { "^" , band_expr } ;
-band_expr     = add_expr , { "&" , add_expr } ;
+band_expr     = shift_expr , { "&" , shift_expr } ;
+shift_expr    = add_expr , { ( "<" , "<" | ">" , ">" ) , add_expr } ;   (* 字句は隣り合う 2 つの < か > (総称の閉じ >> を壊さないため)。型の上で意味を持つのは Wrapping<T> だけ *)
 add_expr      = mul_expr , { ( "+" | "-" ) , mul_expr } ;
 mul_expr      = unary_expr , { ( "*" | "/" | "%" ) , unary_expr } ;
 unary_expr    = ( "-" | "!" | "&" | "&" , "mut" | "*" ) , unary_expr | postfix_expr ;
@@ -173,7 +174,8 @@ and_ns        = cmp_ns , { "&&" , cmp_ns } ;
 cmp_ns        = bor_ns , [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) , bor_ns | "is" , pattern ] ;
 bor_ns        = bxor_ns , { "|" , bxor_ns } ;
 bxor_ns       = band_ns , { "^" , band_ns } ;
-band_ns       = add_ns , { "&" , add_ns } ;
+band_ns       = shift_ns , { "&" , shift_ns } ;
+shift_ns      = add_ns , { ( "<" , "<" | ">" , ">" ) , add_ns } ;
 add_ns        = mul_ns , { ( "+" | "-" ) , mul_ns } ;
 mul_ns        = unary_ns , { ( "*" | "/" | "%" ) , unary_ns } ;
 unary_ns      = ( "-" | "!" | "&" | "&" , "mut" | "*" ) , unary_ns | postfix_ns ;

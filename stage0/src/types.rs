@@ -291,6 +291,103 @@ const FLOATS: &[&str] = &["f32", "f64"];
 
 /// 型の構文木 (V) を `Ty` にする。`params` に含まれる名前は型パラメータ。
 /// 型の中にある内部可変の型 (`core.sync.Atomic*`・`std.sync.Mutex`・`RwLock`) の名前。欄・変種・型引数・参照の先も見る。
+/// 素の整数から取り除いた `wrapping_*` / `saturating_*` (決定 29) の E2090 の文面。それ以外の名前は `None`。
+/// 文面の「integers have no `name`」は `ksn fix` (fixes.rs の `wrapping_fix`) が読む。
+pub fn removed_int_method(name: &str) -> Option<String> {
+    let (kind, op) = if let Some(o) = name.strip_prefix("wrapping_") {
+        ("Wrapping", o)
+    } else {
+        ("Saturating", name.strip_prefix("saturating_")?)
+    };
+    let form = match (kind, op) {
+        (_, "add") => format!("(core.num.{kind}.new(a) + core.num.{kind}.new(b)).get()"),
+        (_, "sub") => format!("(core.num.{kind}.new(a) - core.num.{kind}.new(b)).get()"),
+        (_, "mul") => format!("(core.num.{kind}.new(a) * core.num.{kind}.new(b)).get()"),
+        ("Wrapping", "neg") => "(-core.num.Wrapping.new(a)).get()".to_string(),
+        ("Wrapping", "shl") => "(core.num.Wrapping.new(a) << n).get()".to_string(),
+        ("Wrapping", "shr") => "(core.num.Wrapping.new(a) >> n).get()".to_string(),
+        ("Saturating", "neg") => "(core.num.Saturating.new(0) - core.num.Saturating.new(a)).get()".to_string(),
+        _ => return None,
+    };
+    Some(format!(
+        "integers have no `{name}` (a plain integer wraps or saturates only through `core.num.{kind}<T>`, so the intent is in the type): write `{form}`; a local variable used only that way can itself be a `core.num.{kind}<T>` (`ksn fix` rewrites the call)"
+    ))
+}
+
+/// `core.num.Wrapping<T>` / `Saturating<T>` の二項演算の検査結果 (決定 29)。型検査 (`types.rs`) と TAST の規則 (`tast_rules/type_eq.rs`) が共有する。
+pub struct WrapChk {
+    /// 出す診断 (符号と文面)。
+    pub diag: Option<(&'static str, String)>,
+    /// 左右が同じ型かの通常の検査 (E2024) を省く (混ぜ書き・シフト・診断済み)。
+    pub skip_unify: bool,
+    /// 整数・浮動小数だけという通常の被演算子の検査 (E2020) を省く。
+    pub skip_arith: bool,
+}
+
+/// `ta` `op` `tb` が Wrapping / Saturating に関わるときの検査。関わらなければ `None` (通常の規則)。型は参照を外した形で渡す。
+/// 許すのは同じ型どうしの `Wrapping` の `+ - * & | ^` と `<< >>` (量は `u32`)、`Saturating` の `+ - *`、同じ型どうしの比較。
+/// 素の整数との混ぜ書き (`w + 1u64`) は E2088、持たない演算子と素の整数のシフトは E2089。
+pub fn wrap_chk(op: &str, ta: &Ty, tb: &Ty) -> Option<WrapChk> {
+    fn kind(t: &Ty) -> Option<&'static str> {
+        match t {
+            Ty::Named(n, ..) if n == "core.num.Wrapping" => Some("Wrapping"),
+            Ty::Named(n, ..) if n == "core.num.Saturating" => Some("Saturating"),
+            _ => None,
+        }
+    }
+    let (ka, kb) = (kind(ta), kind(tb));
+    let shift = matches!(op, "<<" | ">>");
+    if ka.is_none() && kb.is_none() && !shift {
+        return None;
+    }
+    let cmp = matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=");
+    let known = |t: &Ty| !matches!(t, Ty::Unknown | Ty::Var(_) | Ty::Param(_) | Ty::Never);
+    let done = |diag: Option<(&'static str, String)>| Some(WrapChk { diag, skip_unify: true, skip_arith: true });
+    if shift {
+        return match ka {
+            Some("Wrapping") => {
+                // 量は `u32` (型が決まっていて違うときだけ)。
+                let bad = matches!(tb, Ty::Prim(p) if p != "u32") || matches!(tb, Ty::Named(..));
+                done(bad.then(|| ("E2024", format!("the shift amount of `{}` on `{}` must be `u32`, found `{}`", op, ta.show(), tb.show()))))
+            }
+            Some(_) => done(Some(("E2089", format!("operator `{}` is not defined for `{}`: `Saturating<T>` has only `+ - *`", op, ta.show())))),
+            None => done(known(ta).then(|| {
+                (
+                    "E2089",
+                    format!("operator `{}` is only for `core.num.Wrapping<T>`, not `{}`: use `checked_shl` / `checked_shr` (Option), or `(core.num.Wrapping.new(x) {} n).get()` when the shift should wrap", op, ta.show(), op),
+                )
+            })),
+        };
+    }
+    if ka.is_some() != kb.is_some() {
+        // 片側だけが Wrapping / Saturating: 素の整数との混ぜ書き。
+        let (w, p, wk) = if ka.is_some() { (ta, tb, ka) } else { (tb, ta, kb) };
+        let wk = wk.unwrap_or("Wrapping");
+        return done(known(p).then(|| {
+            (
+                "E2088",
+                format!("operator `{}` mixes `{}` and the plain `{}`: write the plain side as `core.num.{}.new(..)` (a literal `1u64` becomes `core.num.{}.new(1u64)`)", op, w.show(), p.show(), wk, wk),
+            )
+        }));
+    }
+    if cmp {
+        return Some(WrapChk { diag: None, skip_unify: false, skip_arith: true });
+    }
+    let ok = match ka {
+        Some("Wrapping") => matches!(op, "+" | "-" | "*" | "&" | "|" | "^"),
+        _ => matches!(op, "+" | "-" | "*"),
+    };
+    let diag = (!ok).then(|| {
+        let why = if ka == Some("Wrapping") {
+            "`Wrapping<T>` has `+ - * & | ^ << >>`, unary `-`, `rotate_left` and `rotate_right`; for `/` and `%` take the value with `.get()` and use `checked_div` / `checked_rem`"
+        } else {
+            "`Saturating<T>` has only `+ - *`; take the value with `.get()` for the others"
+        };
+        ("E2089", format!("operator `{}` is not defined for `{}`: {}", op, ta.show(), why))
+    });
+    Some(WrapChk { diag, skip_unify: false, skip_arith: true })
+}
+
 pub fn interior_mut(p: &Program, t: &Ty, seen: &mut Vec<String>) -> Option<String> {
     match t {
         Ty::Named(n, args, _) => {
@@ -3213,7 +3310,13 @@ impl<'a> TypeCk<'a> {
                 let hint = best.map(|(_, n)| format!("; did you mean `{}`?", n)).unwrap_or_default();
                 let shown = self.deep(recv).strip().show();
                 self.quiet_here();
-                self.diag("E1108", format!("type `{}` has no method `{}`{}", shown, name, hint), line);
+                // 素の整数の `wrapping_*` / `saturating_*` は無い (決定 29)。`Wrapping<T>` / `Saturating<T>` の演算子に書く。
+                let int_recv = matches!(deep.strip(), Ty::Prim(n) if crate::check::INT_PRIMS.contains(&n.as_str()));
+                if let (true, Some(m)) = (int_recv, removed_int_method(name)) {
+                    self.diag("E2090", m, line);
+                } else {
+                    self.diag("E1108", format!("type `{}` has no method `{}`{}", shown, name, hint), line);
+                }
             }
             // 型が決まらない数値リテラルのメソッド呼び出し (`let a = 9.0; a.sqrt()`)。レシーバの型変数は escape
             // しないので、呼び出しの後で型が決まればそれに従い、決まらなければ finish_literals が E2027 にする。
@@ -4456,6 +4559,8 @@ impl<'a> TypeCk<'a> {
                             }
                         }
                         Ty::Unit | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::Ptr(..) => true,
+                        // `-w` は `Wrapping<T>` の巻き戻しの符号反転 (`Saturating<T>` と `!` は持たない。決定 29)。
+                        Ty::Named(n, ..) if neg && n == "core.num.Wrapping" => false,
                         Ty::Named(..) => true,
                         _ => false,
                     };
@@ -4528,6 +4633,21 @@ impl<'a> TypeCk<'a> {
                 }
                 // 演算子の被演算子は暗黙に参照を外さない (4.2: 自動参照外しはメソッドのレシーバだけ)。unify の前に、解決済みの型で見る。
                 self.operator_ref_operands(&a, &b, &op, nline(e));
+                // `core.num.Wrapping<T>` / `Saturating<T>` の演算 (決定 29)。シフト `<<` `>>` はここ以外では型の誤り。
+                let (ta, tb) = (self.deep(&a).strip().clone(), self.deep(&b).strip().clone());
+                let wchk = wrap_chk(&op, &ta, &tb);
+                if let Some(c) = &wchk {
+                    if let Some((code, msg)) = &c.diag {
+                        self.diag(code, msg.clone(), nline(e));
+                    }
+                    if c.skip_unify {
+                        if matches!(op.as_str(), "<<" | ">>") && matches!(ta, Ty::Named(..)) {
+                            let _ = self.unify2(&Ty::Prim("u32".into()), &b);
+                        }
+                        return if matches!(op.as_str(), "==" | "!=" | "<" | "<=" | ">" | ">=") { Ty::Prim("bool".into()) } else { ta };
+                    }
+                }
+                let wskip = wchk.as_ref().is_some_and(|c| c.skip_arith);
                 if let Err(err) = self.unify2(&a, &b) {
                     {
                         let (l, r) = self.prim_conflict(&err).unwrap_or_else(|| Self::raw_pair(&err));
@@ -4538,7 +4658,7 @@ impl<'a> TypeCk<'a> {
                 // 算術 `+ - * / %` は整数・浮動小数だけ (`true + false`、`'a' * 2` は型の誤り)。
                 // `%` は整数だけ (浮動小数は `rem` メソッド)、`& | ^` は整数と `bool` だけ (4.1)。
                 // `str`・`String`・構造体などそれ以外も型の誤り (実行系は `bad operands` で panic する)。
-                if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^") {
+                if !wskip && matches!(op.as_str(), "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^") {
                     let t = self.deep(&a);
                     let t = t.strip();
                     let int = |n: &String| crate::check::INT_PRIMS.contains(&n.as_str());

@@ -198,15 +198,14 @@ pub fn scan(text: &str) -> Vec<Hit> {
                 });
             }
         }
-        // シフト演算子 (ジェネリクスの閉じ `>>` は空白なしなので、空白に挟まれたものだけを見る)
-        for op in [" >> ", " << "] {
+        // 複合代入のシフト `<<=` `>>=` (シフト演算子 `<<` `>>` は `core.num.Wrapping<T>` にある。型の誤りは E2089)
+        for op in ["<<=", ">>="] {
             if let Some(b) = t.find(op) {
                 hits.push(Hit {
                     code: "E0044",
                     line: ln,
-                    col: s[..b].chars().count() + 2,
-                    msg: "Kasane has no `<<` / `>>` operators: use `x.wrapping_shl(n)` / `x.wrapping_shr(n)` (or `checked_shl` / `checked_shr`)"
-                        .into(),
+                    col: s[..b].chars().count() + 1,
+                    msg: format!("Kasane has no compound assignment `{}`: write `x = x {} n` (the shift operators are only for `core.num.Wrapping<T>`)", op, &op[..2]),
                 });
                 break;
             }

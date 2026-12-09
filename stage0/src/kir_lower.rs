@@ -1391,6 +1391,9 @@ impl<'a> Lw<'a> {
     }
 
     fn bin(&mut self, e: &V) -> LR<Option<VId>> {
+        if let Some(done) = self.wrap_bin(e)? {
+            return Ok(done);
+        }
         if let Some(done) = self.scalar_bin(e)? {
             return Ok(done);
         }
@@ -1431,7 +1434,7 @@ impl<'a> Lw<'a> {
                     Ty::Agg(ai) => {
                         let d = self.aggs.borrow().defs[ai as usize].clone();
                         match &d.kind {
-                            crate::kir::AggKind::Struct(fs) if fs.len() == 1 && self.p.defs.iter().any(|x| x.distinct && x.name == d.name) => {
+                            crate::kir::AggKind::Struct(fs) if fs.len() == 1 && (d.name.starts_with("core.num.Wrapping") || d.name.starts_with("core.num.Saturating") || self.p.defs.iter().any(|x| x.distinct && x.name == d.name)) => {
                                 let it = fs[0].ty;
                                 (self.emit(it, Op::Field { a, off: 0 }), self.emit(it, Op::Field { a: b, off: 0 }), it)
                             }
@@ -2205,6 +2208,9 @@ impl<'a> Lw<'a> {
     fn mcall(&mut self, e: &V) -> LR<Option<VId>> {
         let f = nf(e);
         let line = nline(e);
+        if let Some(done) = self.wrap_rotate(e, &f[0], &st(&f[1]), items(&f[2]))? {
+            return Ok(done);
+        }
         // `handle.join()`: スレッドの結果を取り出す。
         if st(&f[1]) == "join_task" && items(&f[2]).is_empty() {
             let t = self.ty_of(&f[0])?;

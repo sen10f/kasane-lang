@@ -51,6 +51,8 @@ fn unc(a: &mut Actual, line: usize, why: &'static str) {
 fn is_int(t: &Ty) -> Option<bool> {
     match t.strip() {
         Ty::Prim(n) => Some(!matches!(n.as_str(), "f32" | "f64" | "bool" | "char" | "str")),
+        // `Wrapping<T>` / `Saturating<T>` の演算は溢れても panic しない (決定 29)。
+        Ty::Named(n, ..) if n == "core.num.Wrapping" || n == "core.num.Saturating" => Some(false),
         _ => None,
     }
 }

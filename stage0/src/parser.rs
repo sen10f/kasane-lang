@@ -323,7 +323,7 @@ pub(crate) fn split_number(text: &str, is_float: bool) -> R<(String, Option<Stri
 
 impl Parser {
     pub fn new(t: Vec<Tok>) -> Parser {
-        Parser { t, i: 0, pat_ns: false, lvl: 10, pmap: Default::default(), red: vec![], rw: vec![], last_unary: None, last_cmp: None, last_mcall: None, last_block: None, fn_name: String::new(), own_len: false }
+        Parser { t, i: 0, pat_ns: false, lvl: 11, pmap: Default::default(), red: vec![], rw: vec![], last_unary: None, last_cmp: None, last_mcall: None, last_block: None, fn_name: String::new(), own_len: false }
     }
 
     pub(crate) fn cur(&self) -> &Tok {
@@ -931,18 +931,30 @@ impl Parser {
         }
     }
 
+    /// 今の位置の二項演算子と、その演算子が使うトークンの数。`<<` `>>` は字句では `<` `<` / `>` `>` (総称の閉じ `>>` を壊さないため) で、隣り合うときだけ 1 つのシフト演算子にする。
+    fn bin_op_here(&self) -> Option<(String, usize)> {
+        let c = self.cur();
+        if c.kind != "op" {
+            return None;
+        }
+        if matches!(c.text.as_str(), "<" | ">") {
+            let n = self.t.get(self.i + 1)?;
+            return (n.kind == "op" && n.text == c.text && n.line == c.line && n.col == c.col + 1).then(|| (c.text.repeat(2), 2));
+        }
+        Some((c.text.clone(), 1))
+    }
+
     pub(crate) fn bin_level(&mut self, lv: usize, ns: bool) -> R<V> {
-        const LEVELS: [&[&str]; 5] = [&["|"], &["^"], &["&"], &["+", "-"], &["*", "/", "%"]];
+        const LEVELS: [&[&str]; 6] = [&["|"], &["^"], &["&"], &["<<", ">>"], &["+", "-"], &["*", "/", "%"]];
         if lv == LEVELS.len() {
             return self.unary(ns);
         }
         let s0 = self.i;
         let mut l = self.bin_level(lv + 1, ns)?;
-        while self.cur().kind == "op" && LEVELS[lv].contains(&self.cur().text.as_str()) {
-            let op = self.cur().text.clone();
+        while let Some((op, n)) = self.bin_op_here().filter(|(op, _)| LEVELS[lv].contains(&op.as_str())) {
             let ln = self.cur().pos();
             self.opnd(s0, 4 + lv as u8, ns, "");
-            self.i += 1;
+            self.i += n;
             let s1 = self.i;
             let r = self.bin_level(lv + 1, ns)?;
             self.opnd(s1, 5 + lv as u8, ns, "");
@@ -960,12 +972,12 @@ impl Parser {
                 self.i += 1;
                 let s1 = self.i;
                 let e = self.unary(ns)?;
-                self.opnd(s1, 9, ns, &c.text);
+                self.opnd(s1, 10, ns, &c.text);
                 let ol = self.lvl;
                 if c.text == "!" {
                     self.not_rewrites(s_op, s1);
                 }
-                self.lvl = 9;
+                self.lvl = 10;
                 self.last_unary = Some(UnInfo { start: s_op, end: self.i, op: c.text.clone(), operand_start: s1, operand_lvl: ol });
                 return Ok(ndl(c.pos(), "Unary", vec![V::S(c.text), e]));
             }
@@ -974,18 +986,18 @@ impl Parser {
                 if self.accept_kw("mut") {
                     let s1 = self.i;
                     let e = self.unary(ns)?;
-                    self.opnd(s1, 9, ns, "&mut");
+                    self.opnd(s1, 10, ns, "&mut");
                     let ol = self.lvl;
-                    self.lvl = 9;
+                    self.lvl = 10;
                     self.last_unary = Some(UnInfo { start: s1 - 2, end: self.i, op: "&mut".into(), operand_start: s1, operand_lvl: ol });
                     return Ok(ndl(c.pos(), "Unary", vec![s("&mut"), e]));
                 }
                 let s_op = self.i - 1;
                 let s1 = self.i;
                 let e = self.unary(ns)?;
-                self.opnd(s1, 9, ns, "&");
+                self.opnd(s1, 10, ns, "&");
                 let ol = self.lvl;
-                self.lvl = 9;
+                self.lvl = 10;
                 self.last_unary = Some(UnInfo { start: s_op, end: self.i, op: "&".into(), operand_start: s1, operand_lvl: ol });
                 return Ok(ndl(c.pos(), "Unary", vec![s("&"), e]));
             }
@@ -1050,7 +1062,7 @@ impl Parser {
         if let Some(p) = self.pmap.get(&s0).filter(|p| p.close + 1 == dot).cloned() {
             // `(*r)` は常に、`(&p)` `(&mut p)` は借りる相手が単純な場所 (名前と `.` だけ) のときだけ (一時値の借用は意味が変わる)。
             let place = |u: &UnInfo, t: &[Tok], close: usize| t[u.operand_start..close].iter().all(|k| matches!(k.kind, "ident" | "upper") || k.text == "." || k.text == "self");
-            let ok = p.un.clone().filter(|u| u.operand_lvl >= 10 && (u.op == "*" || (matches!(u.op.as_str(), "&" | "&mut") && place(u, &self.t, p.close))));
+            let ok = p.un.clone().filter(|u| u.operand_lvl >= 11 && (u.op == "*" || (matches!(u.op.as_str(), "&" | "&mut") && place(u, &self.t, p.close))));
             if let Some(u) = ok {
                 self.rw.push(Rw { a: s0, b: dot, parts: vec![Part::Span(u.operand_start, p.close)], del_line: false, inside: false });
             }
@@ -1086,11 +1098,11 @@ impl Parser {
                 break;
             }
             if first && matches!(c.text.as_str(), "." | "[" | "?") {
-                self.opnd(s0, 10, ns, "");
+                self.opnd(s0, 11, ns, "");
             }
             if matches!(c.text.as_str(), "." | "(" | "[" | "?") {
                 first = false;
-                self.lvl = 10;
+                self.lvl = 11;
             }
             match c.text.as_str() {
                 "." => {
@@ -1184,7 +1196,7 @@ impl Parser {
         if block {
             self.lvl = 0;
         } else {
-            self.lvl = 10;
+            self.lvl = 11;
         }
         Ok(r)
     }
@@ -1239,7 +1251,7 @@ impl Parser {
                     let open = self.i;
                     self.i += 1;
                     if self.accept_op(")") {
-                        self.lvl = 10;
+                        self.lvl = 11;
                         return Ok(ndl(c.pos(), "Lit", vec![s("unit")]));
                     }
                     let first = self.expr(false)?;
@@ -1261,7 +1273,7 @@ impl Parser {
                         let un = self.last_unary.clone().filter(|u| u.start == open + 1 && u.end == close);
                         let cmp = self.last_cmp.filter(|c| c.0 == open + 1 && c.1 == close).map(|c| c.2);
                         self.pmap.insert(open, PInfo { close, lvl: ilvl, brace, un, cmp });
-                        self.lvl = 10;
+                        self.lvl = 11;
                         return Ok(first);
                     }
                     let mut items = vec![first];
