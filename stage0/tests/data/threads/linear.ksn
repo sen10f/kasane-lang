@@ -11,9 +11,9 @@ fn t.bump(state_tx: std.sync.Sender<u64>, state_rx: std.sync.Receiver<u64>, roun
         core.mem.drop(match state_rx.recv() {
             Ok(n) => match state_tx.send(n + 1u64) {
                 Ok(_) => 0u32
-                Err(_e) => core.panic.panic("send failed")
+                Err(_) => core.panic.panic("send failed")
             }
-            Err(_e) => core.panic.panic("state lost")
+            Err(_) => core.panic.panic("state lost")
         })
         i = i + 1u32
     }
@@ -22,7 +22,7 @@ end t.bump
 fn t.client(addr: &str) -> std.net.TcpStream uses [io.net.connect] panics may
     let mut c = match std.net.connect(addr) {
         Ok(c) => c
-        Err(_e) => core.panic.panic("connect failed")
+        Err(_) => core.panic.panic("connect failed")
     }
     core.mem.drop(c.write(b"x"))
     c
@@ -70,7 +70,7 @@ fn t.ok_unit(r: Result<(), std.io.Error>) -> () uses [] panics may
     match r {
         Ok(_u) => {
         }
-        Err(_e) => core.panic.panic("unexpected I/O error")
+        Err(_) => core.panic.panic("unexpected I/O error")
     }
 end t.ok_unit
 
@@ -88,14 +88,14 @@ fn t.serve() -> Result<(), std.io.Error> uses [alloc, io.net.connect, io.net.lis
             core.mem.drop(l.close())
             done
         }
-        Err(_e) => core.panic.panic("listen failed")
+        Err(_) => core.panic.panic("listen failed")
     }
 end t.serve
 
 fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [alloc, io.net.connect, state, thread] panics may
     let port = match listener.local_port() {
         Ok(p) => p
-        Err(_e) => core.panic.panic("port failed")
+        Err(_) => core.panic.panic("port failed")
     }
     let addr = t.addr(port)
     let one_client = t.client(addr.as_str())
@@ -120,10 +120,13 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
     core.mem.drop(returned.close())
     match listener.accept() {
         Ok(s) => core.check.eq(t.handle(s), 1u32)
-        Err(_e) => core.panic.panic("accept failed")
+        Err(_) => core.panic.panic("accept failed")
     }
     let work = std.sync.channel::<std.net.TcpStream, std.alloc.System>(std.alloc.SYSTEM, 2usize)
-    let (tx, rx) = work.map_err(t.oom)?
+    let (tx, rx) = match work {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let rx2 = rx.clone()
     let first = std.thread.spawn(
         std.alloc.SYSTEM,
@@ -167,7 +170,7 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
                 Ok(_) => 0u32
                 Err(back) => t.handle(back.value)
             }
-            Err(_e) => core.panic.panic("accept failed")
+            Err(_) => core.panic.panic("accept failed")
         })
         i = i + 1u32
     }
@@ -175,19 +178,25 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
     let total = w1.join() + w2.join()
     core.check.eq(total, 12u32)
     let left = std.sync.channel::<std.net.TcpStream, std.alloc.System>(std.alloc.SYSTEM, 2usize)
-    let (left_tx, left_rx) = left.map_err(t.oom)?
+    let (left_tx, left_rx) = match left {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     core.mem.drop(t.client(addr.as_str()).close())
     core.mem.drop(match listener.accept() {
         Ok(s) => match left_tx.send(s) {
             Ok(_) => 0u32
             Err(back) => t.handle(back.value)
         }
-        Err(_e) => core.panic.panic("accept failed")
+        Err(_) => core.panic.panic("accept failed")
     })
     core.mem.drop(left_tx)
     core.check.eq(t.drain(left_rx), 1u32)
     let made_state = std.sync.channel::<u64, std.alloc.System>(std.alloc.SYSTEM, 1usize)
-    let (state_tx, state_rx) = made_state.map_err(t.oom)?
+    let (state_tx, state_rx) = match made_state {
+        Ok(v) => v
+        Err(e) => return Err(t.oom(e))
+    }
     let state_tx_a = state_tx.clone()
     let state_rx_a = state_rx.clone()
     let state_tx_b = state_tx.clone()
@@ -228,13 +237,13 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
     }
     core.mem.drop(match state_tx.send(0u64) {
         Ok(_) => 0u32
-        Err(_e) => core.panic.panic("send failed")
+        Err(_) => core.panic.panic("send failed")
     })
     ha.join()
     hb.join()
     match state_rx.recv() {
         Ok(n) => core.check.eq(n, 200u64)
-        Err(_e) => core.panic.panic("state lost")
+        Err(_) => core.panic.panic("state lost")
     }
     Ok(())
 end t.session

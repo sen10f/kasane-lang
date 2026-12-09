@@ -10,7 +10,10 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, env.args, state, thread] pa
         "q"
     }
     core.mem.drop(t.work(b))
-    let c: &'static str = std.env.arg(1usize).unwrap_or("x")
+    let c: &'static str = match std.env.arg(1usize) {
+        Some(v) => v
+        None => "x"
+    }
     core.mem.drop(t.work(c))
     let d = {
         match std.env.arg(2usize) {

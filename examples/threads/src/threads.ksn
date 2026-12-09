@@ -33,7 +33,10 @@ fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state
     let answer = handle.join()
     core.check.eq(answer, 42u32)
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
-    let (tx, rx) = made.map_err(threads.oom)?
+    let (tx, rx) = match made {
+        Ok(v) => v
+        Err(e) => return Err(threads.oom(e))
+    }
     let first = threads.add_worker(1000u32)
     let second = threads.add_worker(1000u32)
     let producer_spawned = std.thread.spawn(

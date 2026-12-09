@@ -13,30 +13,34 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics neve
         Ok(v) => v
         Err(_) => return Ok(())
     }
-    let n = match t.map(Some(s2)) {
+    let n = match t.mapped(Some(s2)) {
         Some(k) => k
         None => 0usize
     }
     if n == 4usize {
         std.io.print_line("map some 4")?
     }
-    if t.map(None) is None {
+    if t.mapped(None) is None {
         std.io.print_line("map none")?
     }
     Ok(())
 end t.main
 
-fn t.map(o: Option<std.string.String>) -> Option<usize> uses [] panics never
-    o.map(fn(s: std.string.String) -> usize capture [] {
-        s.len()
-    })
-end t.map
+fn t.mapped(o: Option<std.string.String>) -> Option<usize> uses [] panics never
+    match o {
+        Some(s) => Some(s.len())
+        None => None
+    }
+end t.mapped
 
 fn t.uwor(o: Option<std.string.String>) -> usize uses [alloc] panics never
     let d = match std.string.String.from_str("x") {
         Ok(v) => v
         Err(_) => return 0usize
     }
-    let s = o.unwrap_or(d)
+    let s = match o {
+        Some(w) => w
+        None => d
+    }
     s.len()
 end t.uwor

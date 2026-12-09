@@ -12,7 +12,10 @@ fn shortener_https.main() -> Result<(), shortener_https.error.Error> uses [alloc
         None => return Err(error.Error.BadRequest)
     }
     let connections = match std.env.arg(1usize) {
-        Some(c) => usize.parse(c).map_err(error.bad_number)?
+        Some(c) => match usize.parse(c) {
+            Ok(v) => v
+            Err(e) => return Err(error.bad_number(e))
+        }
         None => return Err(error.Error.BadRequest)
     }
     let db_path = match std.env.arg(2usize) {

@@ -2,9 +2,15 @@ static t.M: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 32usize)
-    let (job_tx, job_rx) = made.map_err(t.oom)?
+    let (job_tx, job_rx) = match made {
+        Ok(w) => w
+        Err(e) => return Err(t.oom(e))
+    }
     let made2 = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 32usize)
-    let (reply_tx, reply_rx) = made2.map_err(t.oom)?
+    let (reply_tx, reply_rx) = match made2 {
+        Ok(w) => w
+        Err(e) => return Err(t.oom(e))
+    }
     let h1 = t.spawn_one(job_rx.clone(), reply_tx.clone())
     let h2 = t.spawn_one(job_rx.clone(), reply_tx.clone())
     let h3 = t.spawn_one(job_rx, reply_tx)
@@ -12,7 +18,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     while i < 30u32 {
         match job_tx.send(i) {
             Ok(_) => core.check.eq(i, i)
-            Err(_e) => core.panic.panic("send failed")
+            Err(_) => core.panic.panic("send failed")
         }
         i = i + 1u32
     }
@@ -24,7 +30,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             Ok(v) => {
                 sum = sum + v
             }
-            Err(_e) => core.panic.panic("recv failed")
+            Err(_) => core.panic.panic("recv failed")
         }
         n = n + 1u32
     }
@@ -53,7 +59,7 @@ fn t.spawn_one(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> std.t
         },
     ) {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
 end t.spawn_one
 
@@ -67,7 +73,7 @@ fn t.work(rx: std.sync.Receiver<u32>, reply: std.sync.Sender<u32>) -> () uses [s
                 core.mem.drop(g)
                 match reply.send(n * 2u32) {
                     Ok(_) => core.check.eq(n, n)
-                    Err(_e) => core.panic.panic("send failed")
+                    Err(_) => core.panic.panic("send failed")
                 }
             }
             Err(_) => break

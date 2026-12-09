@@ -26,7 +26,8 @@ NL = '\n'
 
 # 誤りの見本 (受理されない入力) は数えない。適合試験のうち unwrap の panic の文面そのものを確かめる入力 (spec/conformance/P6/unwrap_err*) も、
 # unwrap が題材なので書き方の揺れとして数えない。
-REJECT_DIRS = ('stage0/tests/data/unsound/', 'stage0/tests/data/reject', 'stage0/tests/data/bad', 'docs/borrow_rules/', 'spec/conformance/P6/unwrap_err')
+REJECT_DIRS = ('stage0/tests/data/unsound/', 'stage0/tests/data/reject', 'stage0/tests/data/bad', 'docs/borrow_rules/', 'spec/conformance/P6/unwrap_err',
+               'stage0/tests/data/b4_banned/', 'stage0/tests/data/diag/E3003b.ksn')
 GROUPS = [('stdlib', 'spec/stdlib/'), ('bench', 'bench/'), ('apps', 'apps/'), ('ui', 'ui/'), ('selfhost', 'selfhost/'),
           ('examples', 'examples/'), ('spec', 'spec/'), ('tests-ok', 'stage0/tests/data/linear_ok/'),
           ('tests-other', 'stage0/tests/'), ('other', '')]
@@ -37,7 +38,7 @@ M = r'\.(%s)\('
 PAIRS = {
     'opt_map': ('Option/Result の map・and_then と match・if let', [M % 'map|and_then'], [r'\bif let (Some|Ok|Err)\b', r'\bmatch\b.*\{\s*$']),
     'opt_unwrap_or': ('unwrap_or と match', [M % 'unwrap_or'], [r'\bmatch\b.*\{\s*$']),
-    'opt_ok_or': ('ok_or・map_err (? と組む形。残す案)', [M % 'ok_or|map_err'], [r'\w\)?\?(?!\w)']),
+    'opt_ok_or': ('ok_or・map_err (E2076 で禁止。match と書く)', [M % 'ok_or|map_err'], [r'\w\)?\?(?!\w)']),
     'opt_ok': ('Result.ok()', [M % 'ok'], []),
     'opt_is': ('is_some・is_none・is_ok・is_err (is Some(_) との重なり)', [M % 'is_some|is_none|is_ok|is_err'], [r'\bis (Some|None|Ok|Err)\b']),
     'opt_unwrap': ('unwrap・expect (panics may)', [M % 'unwrap|expect'], []),

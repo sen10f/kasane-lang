@@ -1,7 +1,13 @@
 fn emit.func.assemble(g: &mut emit.G) -> () uses [alloc] panics may pub
     let rt = g.flags.ret
-    let p0 = *g.lay.bpst.get(0usize).unwrap_or(&0usize)
-    let p1 = *g.lay.bpst.get(1usize).unwrap_or(&0usize)
+    let p0 = match g.lay.bpst.get(0usize) {
+        Some(val) => *val
+        None => 0usize
+    }
+    let p1 = match g.lay.bpst.get(1usize) {
+        Some(val) => *val
+        None => 0usize
+    }
     let key = emit.func.copy_str(&g.flags.fkey)
     emit.w(g, "define internal ")
     emit.ty.wlty(g, rt)
@@ -138,8 +144,14 @@ end emit.func.key_of
 
 fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [alloc] panics may pub
     let j = q.wrapping_sub(q0)
-    let vid = *g.lay.bpar.get(q).unwrap_or(&0usize)
-    let tid = *g.lay.bpty.get(q).unwrap_or(&0usize)
+    let vid = match g.lay.bpar.get(q) {
+        Some(val) => *val
+        None => 0usize
+    }
+    let tid = match g.lay.bpty.get(q) {
+        Some(val) => *val
+        None => 0usize
+    }
     emit.w(g, "  %v")
     emit.wn(g, vid)
     emit.w(g, " = phi ")
@@ -172,8 +184,14 @@ fn emit.func.phi_one(g: &mut emit.G, k: usize, q0: usize, q: usize) -> () uses [
 end emit.func.phi_one
 
 fn emit.func.phis(g: &mut emit.G, k: usize) -> () uses [alloc] panics may pub
-    let q0 = *g.lay.bpst.get(k).unwrap_or(&0usize)
-    let q1 = *g.lay.bpst.get(k.wrapping_add(1usize)).unwrap_or(&0usize)
+    let q0 = match g.lay.bpst.get(k) {
+        Some(val) => *val
+        None => 0usize
+    }
+    let q1 = match g.lay.bpst.get(k.wrapping_add(1usize)) {
+        Some(val) => *val
+        None => 0usize
+    }
     for q in core.iter.range(q0, q1) {
         emit.func.phi_one(g, k, q0, q)
     }
@@ -197,8 +215,14 @@ end emit.func.push_param
 fn emit.func.push_succs(g: &mut emit.G, x: usize) -> () uses [alloc] panics may pub
     let mut e = 0usize
     while e < g.flow.succ.len() {
-        let from = *g.flow.succ.get(e).unwrap_or(&0usize)
-        let to = *g.flow.succ.get(e.wrapping_add(1usize)).unwrap_or(&0usize)
+        let from = match g.flow.succ.get(e) {
+            Some(val) => *val
+            None => 0usize
+        }
+        let to = match g.flow.succ.get(e.wrapping_add(1usize)) {
+            Some(val) => *val
+            None => 0usize
+        }
         if from == x {
             emit.func.push_usize(&mut g.flow.stk, to)
         }
@@ -333,7 +357,10 @@ fn emit.func.write_params(g: &mut emit.G, p0: usize, p1: usize) -> () uses [allo
         if p > p0 {
             emit.w(g, ", ")
         }
-        let tid = *g.lay.bpty.get(p).unwrap_or(&0usize)
+        let tid = match g.lay.bpty.get(p) {
+            Some(val) => *val
+            None => 0usize
+        }
         emit.ty.wlty(g, tid)
         emit.w(g, " %arg")
         emit.wn(g, p.wrapping_sub(p0))

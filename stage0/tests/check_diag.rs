@@ -29,7 +29,8 @@ fn diagnostics_each_case_reports_its_code() {
         if let Ok(h) = fs::read_to_string(p.with_extension("ksnh_in")) {
             fs::write(t.0.join("src").join("t.ksnh"), h).unwrap();
         }
-        let o = run(&["check", "--json"], &t.0);
+        // 別の試験が `KSN_ALLOW_B4=1` を立てても (同じ実行の環境変数) E2076・E2077 の見本は出す。
+        let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_ALLOW_B4", "0")]);
         let got = codes(&text(&o.stdout));
         if o.status.code() != Some(1) || !got.iter().any(|c| c == code) {
             Some(format!("{}: rc={:?} codes={:?}", stem, o.status.code(), got))
@@ -344,7 +345,7 @@ fn t.wr(s: &mut std.net.TcpStream, buf: &[u8]) -> Result<usize, std.io.Error> us
 
 #[test]
 fn gap_let_underscore() {
-    must_fail("gap_letus", &main_wrap("", "    let _ = 1u8\n"));
+    must_fail("gap_letus", &main_wrap("", "    let x = 1u8\n    let _ = x\n"));
 }
 
 #[test]
@@ -520,6 +521,7 @@ fn unsafe_requires_listing_in_manifest() {
 /// 境界が `[]`・`never` の型パラメータは通る (迂回の形は `unsound/n3a_trampoline_e5005_*`)。
 #[test]
 fn trampoline_pure_closures_are_accepted() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = r#"extern t.run(f: fn(*mut (), i64) -> () uses [] panics never, user: *mut (), n: i64) -> () uses [] panics never link "c:run"
 
 fn t.go[F: core.ops.FnMut<(i64,), (), [], never>](cb: &mut F) -> () uses [] panics never
@@ -819,7 +821,8 @@ fn unknown_method_diagnostic_carries_a_fix() {
 fn ksn_fix_repairs_simple_diagnostics() {
     let b = body(&[
         "let unused = 1u8",
-        "let _ = 2u8",
+        "let x = 2u8",
+        "let _ = x",
         "let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "core.mem.drop(v.pushh(1u8))",
     ]);
@@ -834,8 +837,9 @@ fn ksn_fix_repairs_simple_diagnostics() {
     let o = run(&["fix"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
-    assert!(fixed.contains("let _unused = 1u8"), "{}", fixed);
-    assert!(fixed.contains("core.mem.drop(2u8)"), "{}", fixed);
+    // 使わない `let unused` は `_unused` に直り、`let _名前` は E2078 で `let _` になる。場所への `let _ = x` は E2041 で `core.mem.drop(x)`。
+    assert!(fixed.contains("let _ = 1u8"), "{}", fixed);
+    assert!(fixed.contains("core.mem.drop(x)"), "{}", fixed);
     assert!(fixed.contains("v.pushh(1u8)"), "{}", fixed);
     // 意味の当て推量は直らないので check はまだ E1108 で止まり、案内は文面に残る。
     let out = text(&run(&["check", "--json"], &t.0).stdout);
@@ -2449,6 +2453,7 @@ fn string_extensions_agree_between_interpreter_and_the_native_build() {
 
 #[test]
 fn a_wrong_string_comparison_in_the_native_build_fails_the_check() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_str_bad", &clif_string_program("    core.check.eq(\"ab\", \"ac\")"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -2458,6 +2463,7 @@ fn a_wrong_string_comparison_in_the_native_build_fails_the_check() {
 
 #[test]
 fn a_wrong_slice_result_in_the_native_build_fails_the_check() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_slice_bad", &clif_slice_program("    core.check.eq(s.last(), Some(&5u32))"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -2478,6 +2484,7 @@ fn unequal_structs_in_the_native_build_fail_the_check() {
 
 #[test]
 fn unwrap_on_none_panics_with_exit_code_101_in_the_native_build() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_unwrap", &clif_methods_program("    core.check.eq(250u8.checked_add(9u8).unwrap(), 0u8)"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -2504,6 +2511,7 @@ fn a_question_mark_error_in_main_exits_with_code_1_in_the_native_build() {
 
 #[test]
 fn a_wrong_closure_result_in_the_native_build_fails_the_check() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_clo_bad", &clif_closure_program("    core.check.eq(twice(2i32), 5i32)"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -2512,6 +2520,7 @@ fn a_wrong_closure_result_in_the_native_build_fails_the_check() {
 
 #[test]
 fn a_wrong_iterator_result_in_the_native_build_fails_the_check() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let (_t, exe_path, out) = build_native("clif_iter_bad", &clif_iterator_program("    core.check.eq(it.cur, 5u32)"), false);
     let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
     let o = Command::new(&p).output().unwrap();
@@ -3989,6 +3998,7 @@ end t.f
 
 #[test]
 fn closure_effects_flow_through_method_calls() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // 標準ライブラリの `Option.map` (`uses [E] panics P`) と、利用者のメソッド (`t.S.with`)。
     let bad = "fn t.f(o: Option<u8>) -> Option<u8> uses [] panics never
     o.map(
@@ -4015,6 +4025,7 @@ end t.g
 
 #[test]
 fn pure_closures_and_methods_stay_silent() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // 効果のないクロージャ・メソッドは `uses [] panics never` から呼べる (誤検出なし)。
     let ok = "fn t.f(o: Option<u8>, s: t.S) -> u8 uses [] panics never
     let a = o.map(
@@ -4770,7 +4781,7 @@ fn type_table_records_each_expression_type() {
 fn expr_ids_are_local_to_their_function() {
     // `t.main` の本体を変えても、`t.add1` の式 ID と型は変わらない (ホットリロードで関数単位に振り直せる)。
     let a = Tmp::new("expr_ids_local_a", &main_wrap(ADD1, ""));
-    let b = Tmp::new("expr_ids_local_b", &main_wrap(ADD1, "    let _c = t.add1(2)\n    let _d = t.add1(3)\n"));
+    let b = Tmp::new("expr_ids_local_b", &main_wrap(ADD1, "    let _ = t.add1(2)\n    let _ = t.add1(3)\n"));
     let pick = |t: &Tmp| -> Vec<(u32, String, String)> {
         type_rows(&dump_types(&t.0)).into_iter().filter(|r| r.0 == "t.add1").map(|r| (r.1, r.2, r.3)).collect()
     };
@@ -5544,6 +5555,7 @@ fn copy_tree(src: &Path, dst: &Path) {
 /// 標準ライブラリの複製に型誤りを 1 つ入れると、`ksn check-stdlib` がそれを報告する (検査が本体に届いていること)。
 #[test]
 fn stdlib_injected_type_error_is_reported() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let dir = scratch::Scratch::at(format!("ksn_test_{}_stdlib_neg", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     copy_tree(&root().join("spec").join("stdlib"), &dir.join("stdlib"));
@@ -5791,16 +5803,16 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
     let cases: [(&str, String, &str, &str, &str); 6] = [
         // (a) Result<_, 列挙型>: 先頭の列挙子を入れて一覧を添える。
         ("c2_enum", format!("{}fn t.add(a: u32, b: u32) -> Result<u32, t.E> uses [] panics never\n    Ok(a + b)\nend t.add\n\n", enum_e),
-            "`a.checked_add(b).ok_or(t.E.Overflow)?` with the variant of `t.E` for this error (t.E.Overflow, t.E.Other(..))", "    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Overflow)?)"),
+            "`match a.checked_add(b) { Some(v) => v, None => return Err(t.E.Overflow) }` with the variant of `t.E` for this error (t.E.Overflow, t.E.Other(..))", "    Ok(a + b)", "    let v = match a.checked_add(b) {\n        Some(v) => v\n        None => return Err(t.E.Overflow)\n    }\n    Ok(v)"),
         // (b) Option: match の return None。
         ("c2_opt", "fn t.add(a: u32, b: u32) -> Option<u32> uses [] panics never\n    Some(a * b)\nend t.add\n\n".to_string(),
             "`match a.checked_mul(b) { Some(v) => v, None => return None }`", "    Some(a * b)", "    let v = match a.checked_mul(b) {\n        Some(v) => v\n        None => return None\n    }\n    Some(v)"),
-        // 列挙型でない誤りの型 (承認 Q3): 同じ ok_or(..)? の形で、値は書き手が入れる。
+        // 列挙型でない誤りの型 (承認 Q3): 同じ `return Err(..)` の形で、値は書き手が入れる。
         ("c2_res_str", "fn t.neg(a: i32, e: std.string.String) -> Result<i32, std.string.String> uses [] panics never\n    Ok(-a)\nend t.neg\n\n".to_string(),
-            "`x.checked_neg().ok_or(<a value of std.string.String>)?`", "    Ok(-a)", "    Ok(a.checked_neg().ok_or(e)?)"),
+            "`match x.checked_neg() { Some(v) => v, None => return Err(<a value of std.string.String>) }`", "    Ok(-a)", "    let v = match a.checked_neg() {\n        Some(v) => v\n        None => return Err(e)\n    }\n    Ok(v)"),
         // 引数の関数型の `-> Result<..>` でなく、戻り値の型の E を出す。
         ("c2_res_fnparam", "fn t.add(g: fn(u32) -> Result<u32, u8> uses [] panics never, a: u32, e: std.string.String) -> Result<u32, std.string.String> uses [] panics never\n    core.mem.drop(g)\n    Ok(a + 1u32)\nend t.add\n\n".to_string(),
-            "`a.checked_add(b).ok_or(<a value of std.string.String>)?`", "    Ok(a + 1u32)", "    Ok(a.checked_add(1u32).ok_or(e)?)"),
+            "`match a.checked_add(b) { Some(v) => v, None => return Err(<a value of std.string.String>) }`", "    Ok(a + 1u32)", "    let v = match a.checked_add(1u32) {\n        Some(v) => v\n        None => return Err(e)\n    }\n    Ok(v)"),
         // (c) それ以外: panics may。
         ("c2_int", "fn t.add(a: u32, b: u32) -> u32 uses [] panics never\n    a - b\nend t.add\n\n".to_string(),
             "declare `panics may` on the function header", "uses [] panics never\n    a - b", "uses [] panics may\n    a - b"),
@@ -5837,9 +5849,9 @@ fn c2diag_owned_error_fix_builds_natively() {
     let t = Tmp::new("c2_owned", &main_wrap(f, ""));
     let env = [("KSN_CHECK_CACHE", "0")];
     let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
-    assert!(out.contains("ok_or(t.E.Missing(..))?"), "{}", out);
+    assert!(out.contains("None => return Err(t.E.Missing(..))"), "{}", out);
     let p = t.0.join("src/t.ksn");
-    let src = fs::read_to_string(&p).unwrap().replacen("    Ok(a + b)", "    Ok(a.checked_add(b).ok_or(t.E.Missing(s))?)", 1);
+    let src = fs::read_to_string(&p).unwrap().replacen("    Ok(a + b)", "    let v = match a.checked_add(b) {\n        Some(v) => v\n        None => return Err(t.E.Missing(s))\n    }\n    Ok(v)", 1);
     fs::write(&p, &src).unwrap();
     let o = run_with_env(&["check", "--json"], &t.0, &env);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
@@ -6220,6 +6232,7 @@ fn stdlib_externs_have_effect_fields_except_rt_panic() {
 /// 前は段 2a の影の切り替えでだけ出し、既定では関数ごと黙った)。
 #[test]
 fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // `for` が効果変数を持つアダプタの `next` を暗に呼ぶ形は決まらない (for-next-effect-var)。宣言の io.net は本体のどこにも無い。
     let lib = |m: &str| format!("fn {m}.sum() -> u32 uses [io.net.connect] panics never pub\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {{\n        i\n    }}) {{\n        s = s.wrapping_add(x)\n    }}\n    s\nend {m}.sum\n");
     let t = Tmp::new_strict("ef17_root", &format!("{}\nfn t.main() -> Result<(), std.io.Error> uses [io.net.connect] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n", lib("t")));
@@ -6251,6 +6264,7 @@ fn undetermined_calls_are_e4035_in_dependencies_and_a_warning_in_the_root() {
 /// 関数の項目を渡す `map_err`・`dyn Tr<..>` の実引数・型パラメータの受け手のメソッド・組み込みの比較・明示型引数。
 #[test]
 fn d5_determines_fn_items_dyn_args_bound_receivers_and_explicit_targs() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = "trait t.Tr[E: uses, P: panics]\n    fn m(self: &Self) -> u32 uses [E] panics P\nend t.Tr\n\n\
 fn t.bad(e: u32) -> u32 uses [] panics never\n    e\nend t.bad\n\n\
 fn t.cmp_it[T: core.cmp.Ord](a: &T, b: &T) -> bool uses [] panics never\n    match a.cmp(b) {\n        core.cmp.Ordering.Less => true\n        core.cmp.Ordering.Equal => false\n        core.cmp.Ordering.Greater => false\n    }\nend t.cmp_it\n\n\
@@ -6293,6 +6307,7 @@ fn effect_args_of_named_types_and_bound_flows_are_checked() {
 /// EF17 の直し (レビュー): 根の決まらない呼び出し (E4035。根では警告) があっても、const / static の初期化式の検査 (E4024) を飛ばさない。
 #[test]
 fn root_undetermined_call_does_not_skip_const_init_checks() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let t = Tmp::new_strict("ef17_rv_const", "const t.X: u32 = 1u32 / 0u32\n\nfn t.sum() -> u32 uses [] panics never\n    let mut s = 0u32\n    for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {\n        i\n    }) {\n        s = s.wrapping_add(x)\n    }\n    s\nend t.sum\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.sum())\n    Ok(())\nend t.main\n");
     for env in [vec![("KSN_CHECK_CACHE", "0")]] {
         let o = run_with_env(&["check"], &t.0, &env);
@@ -6305,6 +6320,7 @@ fn root_undetermined_call_does_not_skip_const_init_checks() {
 /// 経た値は決まらない呼び出し (E4035) になる (直す前は c6・c9 が E4001 / E4002 になり、ほかは黙って通った)。
 #[test]
 fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let t = Tmp::new_strict("ef17_rv_trust", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.me[E: uses, P: panics](self: &t.Router<E, P>) -> &t.Router<E, P> uses [] panics never\n    self\nend t.Router.me\n\ntype t.Outer[E: uses, P: panics]\n    r: t.Router<E, P>\nend t.Outer\n\nenum t.W\n    One(t.Router<[], never>)\nend t.W\n\nfn t.quiet(r: &t.Router<[], never>) -> u32 uses [] panics never\n    r.run(1u32)\nend t.quiet\n\nfn t.loud(r: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    r.run(1u32)\nend t.loud\n\nfn t.c6(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    let r: &t.Router<[io.console.out], may> = if c {\n        a\n    } else {\n        b\n    }\n    r.run(1u32)\nend t.c6\n\nfn t.c9(c: bool, a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    t.loud(if c {\n        a\n    } else {\n        b\n    })\nend t.c9\n\nfn t.d3(b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    match t.W.One(b) {\n        t.W.One(r) => t.quiet(&r)\n    }\nend t.d3\n\nfn t.d2(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics may\n    let rs = [a, b]\n    t.quiet(rs[1usize])\nend t.d2\n\nfn t.c5(b: &t.Router<[io.console.out], may>) -> u32 uses [] panics may\n    let (x, n): (&t.Router<[], never>, u32) = (b, 1u32)\n    x.run(n)\nend t.c5\n\nfn t.k[E: uses, P: panics](r: &t.Router<[io.console.out], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(r.me().run(1u32))\nend t.k\n\nfn t.ko[E: uses, P: panics](o: &t.Outer<[io.console.out], may>, x: &t.Router<E, P>) -> u32 uses [E] panics P\n    x.run(o.r.run(1u32))\nend t.ko\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
     let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));
@@ -6324,6 +6340,7 @@ fn effect_args_are_trusted_only_from_params_and_annotated_lets() {
 /// (E4035) と束ねられない panic 変数の E4002 になる (直す前はどれも黙って通った)。一致する形 (ok) は通る。
 #[test]
 fn effect_args_are_trusted_only_from_bindings_that_cannot_be_rewritten() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let t = Tmp::new_strict("ef17_rv_mut", "trait t.Handler[E: uses, P: panics]\n    fn handle(self: &Self, x: u32) -> u32 uses [E] panics P\nend t.Handler\n\ntype t.Router[E: uses, P: panics]\n    handlers: std.vec.Vec<std.boxed.Box<dyn t.Handler<E, P> + 'static>>\nend t.Router\n\nfn t.Router.run[E: uses, P: panics](self: &t.Router<E, P>, x: u32) -> u32 uses [E] panics P\n    let mut s = 0u32\n    for h in self.handlers.iter() {\n        s = h.handle(x)\n    }\n    s\nend t.Router.run\n\nfn t.Router.both[E: uses, P: panics](self: &t.Router<E, P>, o: &t.Router<E, P>) -> u32 uses [E] panics P\n    self.run(o.run(1u32))\nend t.Router.both\n\nfn t.Router.set[E: uses, P: panics](self: &mut t.Router<E, P>, o: t.Router<E, P>) -> () uses [] panics never\n    self.handlers = o.handlers\nend t.Router.set\n\nfn t.put[T](x: &mut T, v: T) -> () uses [] panics never\n    *x = v\nend t.put\n\nfn t.h(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    let p = &mut r\n    *p = b\n    r.run(1u32)\nend t.h\n\nfn t.a1(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let q = &mut *r\n    *q = b\n    r.run(1u32)\nend t.a1\n\nfn t.a2(r: &mut t.Router<[], never>, w: &mut t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    core.mem.swap(r, w)\n    r.run(1u32)\nend t.a2\n\nfn t.a3(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let _old = core.mem.replace(r, b)\n    r.run(1u32)\nend t.a3\n\nfn t.a4(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    let mut r: &t.Router<[], never> = a\n    t.put(&mut r, b)\n    r.run(1u32)\nend t.a4\n\nfn t.a6(r: &mut t.Router<[], never>, b: t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    r.set(b)\n    r.run(1u32)\nend t.a6\n\nfn t.q(a: &t.Router<[], never>, b: &t.Router<[io.console.out], may>) -> u32 uses [] panics never\n    b.both(a)\nend t.q\n\nfn t.ok(a: &t.Router<[io.console.out], may>, b: &t.Router<[io.console.out], may>) -> u32 uses [io.console.out] panics may\n    a.both(b)\nend t.ok\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n");
     let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
     let has = |code: &str, fqn: &str| out.lines().any(|l| l.contains(&format!("\"{}\"", code)) && l.contains(&format!("\"fqn\": \"{}\"", fqn)));

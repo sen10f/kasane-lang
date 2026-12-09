@@ -753,7 +753,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "    let mut total = 0u32".to_string(),
         "    loop {".to_string(),
         "        i = i.wrapping_add(1u32)".to_string(),
-        "        let _s = t.greeting(\"loop\")".to_string(),
+        "        let _ = t.greeting(\"loop\")".to_string(),
         "        if i > 50u32 {".to_string(),
         "            break".to_string(),
         "        }".to_string(),

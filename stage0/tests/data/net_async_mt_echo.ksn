@@ -2,11 +2,11 @@ fn t.address(port: u16) -> std.string.String uses [alloc] panics may
     let mut target = std.string.String.new()
     match target.push_str("127.0.0.1:") {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     match target.push_u64(u64.from_u16(port)) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     target
 end t.address
@@ -15,7 +15,7 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend]
     let target = t.address(port)
     let mut stream = match std.net.connect(target.as_str()) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("connect failed")
+        Err(_) => core.panic.panic("connect failed")
     }
     let payload = [7u8; 200]
     let mut sent = 0usize
@@ -28,7 +28,7 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend]
             Ok(n) => {
                 sent = sent.wrapping_add(n)
             }
-            Err(_e) => core.panic.panic("write failed")
+            Err(_) => core.panic.panic("write failed")
         }
     }
     let mut back = [0u8; 200]
@@ -45,7 +45,7 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend]
                 }
                 got = got.wrapping_add(n)
             }
-            Err(_e) => core.panic.panic("read failed")
+            Err(_) => core.panic.panic("read failed")
         }
     }
     core.mem.drop(stream.close())
@@ -87,7 +87,7 @@ fn t.idle_client(port: u16) -> usize uses [alloc, io.net.connect, suspend] panic
     let target = t.address(port)
     let mut stream = match std.net.connect(target.as_str()) {
         Ok(s) => s
-        Err(_e) => core.panic.panic("connect failed")
+        Err(_) => core.panic.panic("connect failed")
     }
     core.mem.drop(stream.set_read_timeout(300u64))
     let mut back = [0u8; 16]
@@ -106,25 +106,25 @@ end t.idle_client
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.connect, io.net.listen, suspend, thread] panics may
     let listener = match std.net.listen("127.0.0.1:0") {
         Ok(l) => l
-        Err(_e) => core.panic.panic("listen failed")
+        Err(_) => core.panic.panic("listen failed")
     }
     let port = match listener.local_port() {
         Ok(p) => p
-        Err(_e) => core.panic.panic("port failed")
+        Err(_) => core.panic.panic("port failed")
     }
     let clients = 256usize
     let served = std.task.block_on_threads(
         std.alloc.SYSTEM,
         4usize,
         fn() -> usize capture [move clients, move listener, move port] {
-            let _s = std.task.spawn(fn() -> usize capture [move clients, move listener] {
+            let _ = std.task.spawn(fn() -> usize capture [move clients, move listener] {
                 t.serve(listener, clients)
             })
             let idle = std.task.spawn(fn() -> usize capture [move port] {
                 t.idle_client(port)
             })
             for i in core.iter.range(1usize, clients) {
-                let _c = std.task.spawn(fn() -> usize capture [move i, move port] {
+                let _ = std.task.spawn(fn() -> usize capture [move i, move port] {
                     t.client(port, i)
                 })
             }
@@ -161,12 +161,12 @@ fn t.serve(listener: std.net.TcpListener, clients: usize) -> usize uses [alloc, 
     for _i in core.iter.range(0usize, clients) {
         match listener.accept_async() {
             Ok(conn) => {
-                let _t = std.task.spawn(fn() -> usize capture [move conn] {
+                let _ = std.task.spawn(fn() -> usize capture [move conn] {
                     t.echo(conn)
                 })
                 accepted = accepted.wrapping_add(1usize)
             }
-            Err(_e) => core.panic.panic("accept failed")
+            Err(_) => core.panic.panic("accept failed")
         }
     }
     core.mem.drop(listener.close())

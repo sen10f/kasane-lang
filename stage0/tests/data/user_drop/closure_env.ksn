@@ -64,7 +64,7 @@ end t.s_fn_move
 
 fn t.s_fn_once_unused(lg: *mut u64) -> () uses [] panics never
     let d = t.mk(lg, 3u64)
-    let _f = fn() -> () capture [move d] {
+    let _ = fn() -> () capture [move d] {
         core.mem.drop(d)
     }
 end t.s_fn_once_unused

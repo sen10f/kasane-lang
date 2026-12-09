@@ -35,13 +35,25 @@ fn emit.agg.field(g: &emit.G, agg: usize, variant: usize, j: usize) -> (usize, u
             core.panic.panic("internal: variant field index out of range")
         }
         let k = v.start.wrapping_add(j)
-        return (*g.tab.foffs.get(k).unwrap_or(&0usize), *g.tab.ftys.get(k).unwrap_or(&0usize))
+        return (match g.tab.foffs.get(k) {
+            Some(w) => *w
+            None => 0usize
+        }, match g.tab.ftys.get(k) {
+            Some(val) => *val
+            None => 0usize
+        })
     }
     if j >= a.fcount {
         core.panic.panic("internal: field index out of range")
     }
     let k = a.fstart.wrapping_add(j)
-    (*g.tab.foffs.get(k).unwrap_or(&0usize), *g.tab.ftys.get(k).unwrap_or(&0usize))
+    (match g.tab.foffs.get(k) {
+        Some(w) => *w
+        None => 0usize
+    }, match g.tab.ftys.get(k) {
+        Some(val) => *val
+        None => 0usize
+    })
 end emit.agg.field
 
 fn emit.agg.field_w(g: &emit.G, t: usize) -> usize uses [] panics may pub
@@ -71,7 +83,10 @@ fn emit.agg.parse_line(g: &mut emit.G, line: &str) -> () uses [alloc] panics may
     let id = match head.split_once(" ") {
         Some(q) => {
             let (n, _r) = q
-            emit.util.dec(n.strip_prefix("agg#").unwrap_or(n))
+            emit.util.dec(match n.strip_prefix("agg#") {
+                Some(w) => w
+                None => n
+            })
         }
         None => core.panic.panic("internal: aggregate header")
     }

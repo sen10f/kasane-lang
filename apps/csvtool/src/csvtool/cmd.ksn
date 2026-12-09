@@ -242,7 +242,10 @@ fn csvtool.cmd.read_text(path: &str) -> Result<std.string.String, csvtool.error.
         core.mem.drop(std.fs.read_to_end(&mut file, &mut data)?)
     }
     let mut text = std.string.String.new()
-    text.push_bytes(data.as_slice()).map_err(error.push_failed)?
+    match text.push_bytes(data.as_slice()) {
+        Ok(val) => val
+        Err(e) => return Err(error.push_failed(e))
+    }
     Ok(text)
 end csvtool.cmd.read_text
 

@@ -42,7 +42,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out, alloc] panics may
     let mut b = t.App.new(())
     b.model = ()
     b.frame = 7u64
-    let _u = a.model
+    core.mem.drop(a.model)
     core.check.eq(a.items.len(), 2usize)
     core.check.eq(a.frame, 2u64)
     core.check.eq(b.frame, 7u64)

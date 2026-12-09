@@ -1,14 +1,14 @@
 {
   "deprecated_api": 5,
-  "iter_fold_count": 3,
-  "iter_map_filter": 3,
-  "let_underscore_name": 63,
-  "let_underscore_try": 29,
+  "iter_fold_count": 0,
+  "iter_map_filter": 0,
+  "let_underscore_name": 0,
+  "let_underscore_try": 0,
   "opt_is": 9,
-  "opt_map": 6,
+  "opt_map": 0,
   "opt_ok": 26,
-  "opt_ok_or": 62,
+  "opt_ok_or": 0,
   "opt_unwrap": 91,
-  "opt_unwrap_or": 60,
+  "opt_unwrap_or": 0,
   "while_counter": 343
 }

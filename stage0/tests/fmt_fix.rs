@@ -836,15 +836,17 @@ fn canon_mut_through_shared_ref_is_left_alone() {
 /// 規則 O (書き方は 1 通り、2026-11-21): 診断 → `ksn fix` → `check` が通る → 2 回目の `fix` は何も変えない。
 fn oneway_round_trip(name: &str, src: &str, code: &str, want: &str) {
     let t = Tmp::new_raw(name, src);
-    let before = run(&["check", "--json"], &t.0);
+    // 別の試験が `KSN_ALLOW_B4=1` を立てても (同じ実行の環境変数) この規則は出す。
+    let off = [("KSN_ALLOW_B4", "0")];
+    let before = run_with_env(&["check", "--json"], &t.0, &off);
     assert_eq!(before.status.code(), Some(1), "{}", text(&before.stdout));
     assert!(codes(&text(&before.stdout)).iter().any(|c| c == code), "{}", text(&before.stdout));
-    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    assert_eq!(run_with_env(&["fix"], &t.0, &off).status.code(), Some(0));
     let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
     assert!(fixed.contains(want), "{fixed}");
-    let c = run(&["check", "--json"], &t.0);
+    let c = run_with_env(&["check", "--json"], &t.0, &off);
     assert_eq!(c.status.code(), Some(0), "{}", text(&c.stdout));
-    run(&["fix"], &t.0);
+    run_with_env(&["fix"], &t.0, &off);
     assert_eq!(fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap(), fixed);
 }
 
@@ -916,6 +918,48 @@ fn oneway_noop_wrapping_add_zero_is_removed() {
 fn oneway_then_some_becomes_if() {
     let src = "fn t.a(c: bool) -> Option<u32> uses [] panics never\n    c.then_some(1u32)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_then_some", src, "E2063", "if c");
+}
+
+#[test]
+fn oneway_unwrap_or_becomes_match() {
+    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>, xs: &[u32]) -> u32 uses [] panics never\n    let a = o.unwrap_or(1u32)\n    let b = r.unwrap_or(2u32)\n    let c = *xs.get(0usize).unwrap_or(&3u32)\n    a.wrapping_add(b).wrapping_add(c)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_unwrap_or", src, "E2076", "Err(_) => 2u32");
+    let t = Tmp::new_raw("oneway_unwrap_or_deref", src);
+    run_with_env(&["fix"], &t.0, &[("KSN_ALLOW_B4", "0")]);
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
+    assert!(fixed.contains("Some(v) => *v") && fixed.contains("None => 3u32"), "{fixed}");
+}
+
+#[test]
+fn oneway_ok_or_and_map_err_with_question_become_return_err() {
+    let src = "fn t.a(o: Option<u32>, r: Result<u32, u8>) -> Result<u32, u16> uses [] panics never\n    let a = o.ok_or(7u16)?\n    let b = r.map_err(t.conv)?\n    Ok(a.wrapping_add(b))\nend t.a\n\nfn t.conv(e: u8) -> u16 uses [] panics never\n    u16.from_u8(e)\nend t.conv\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_ok_or_map_err", src, "E2076", "None => return Err(7u16)");
+    let t = Tmp::new_raw("oneway_ok_or_map_err_b", src);
+    run_with_env(&["fix"], &t.0, &[("KSN_ALLOW_B4", "0")]);
+    let fixed = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
+    assert!(fixed.contains("return Err(t.conv("), "{fixed}");
+}
+
+#[test]
+fn oneway_option_map_of_a_function_name_becomes_match() {
+    let src = "fn t.a(o: Option<u32>) -> Option<u32> uses [] panics never\n    o.map(t.inc)\nend t.a\n\nfn t.inc(x: u32) -> u32 uses [] panics never\n    x\nend t.inc\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_option_map", src, "E2076", "Some(v) => Some(t.inc(v))");
+}
+
+#[test]
+fn oneway_unwrap_or_with_observable_drop_default_is_not_fixed() {
+    // 既定値の破棄が目に見える (Drop を手書きした型) ときは評価する時が変わるので、診断だけで直さない。
+    let src = "type t.D\n    id: u32\nend t.D\n\nimpl core.ops.Drop for t.D\nfn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop\n    ()\nend t.D.drop\n\nfn t.a(o: Option<t.D>) -> t.D uses [] panics never\n    o.unwrap_or(t.D {\n        id: 1u32\n    })\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let t = Tmp::new_raw("oneway_unwrap_or_drop", src);
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_ALLOW_B4", "0")]).stdout);
+    assert!(out.contains("E2076") && out.contains("(manual"), "{out}");
+    assert!(out.contains("\"fix\": []"), "{out}");
+}
+
+#[test]
+fn oneway_let_underscore_name_becomes_let_underscore() {
+    let src = "fn t.a(v: &mut std.vec.Vec<u32>) -> () uses [] panics never\n    let _old = v.pop()\n    let mut _m = v.pop()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    oneway_round_trip("oneway_let_underscore", src, "E2078", "let _ = v.pop()");
 }
 
 #[test]
@@ -1791,6 +1835,7 @@ end t.main
 /// 腕の本体として読む。前は `{` で終わる腕しか後の行を見ず、fmt の出力が E1020 になっていた (apps/wiki の router)。
 #[test]
 fn b2_folded_arm_body_counts_as_a_use_of_the_binding() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = "fn t.f(bytes: &[u8]) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n\
                \x20   let mut rest_with_a_long_long_name = std.string.String.new()\n    let mut i = 0usize\n    while i < bytes.len() {\n\
                \x20       match bytes.get(i) {\n            Some(b) => {\n\
@@ -1957,6 +2002,7 @@ fn fix_widened_may_over_panic_var_is_not_narrowed_back() {
 /// 決まらない呼び出しがあれば `may` は広すぎとしない。
 #[test]
 fn fix_does_not_narrow_may_over_an_undetermined_call() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let src = "fn t.sum() -> u32 uses [] panics may
     let mut s = 0u32
     for x in core.iter.map(core.iter.range(0u32, 2u32), fn(i: u32) -> u32 capture [] {

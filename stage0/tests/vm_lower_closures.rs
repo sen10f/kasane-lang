@@ -58,7 +58,7 @@ fn t.main() -> () uses [io.console.out, thread] panics never
     core.mem.drop(std.io.print_line("relocked"))
     core.mem.drop(g2)
     let h = t.S.lock()
-    let _d = fn() -> () capture [move h] {
+    let _ = fn() -> () capture [move h] {
         core.mem.drop(h)
     }
     core.mem.drop(std.io.print_line("d unused"))

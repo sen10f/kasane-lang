@@ -91,7 +91,7 @@ fn lower.expr.assign(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, 
             lower.vec.store_hdr(c, slot, r.v)?
         } else {
             let so = lower.opt.two_op("store ", slot, r.v)?
-            let _sd = lower.cx.def(c, "unit", so.as_str())?
+            let _ = lower.cx.def(c, "unit", so.as_str())?
         }
     } else {
         lower.cx.set_val(c, loc - 1usize, r.v + 1usize)?
@@ -608,7 +608,7 @@ fn lower.expr.end_locals(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur
         if lower.cx.is_slot(c, k) && lower.vec.is_hdr(env, c, lower.cx.tyof_t(c, k)) {
             let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)
             lower.vec.free_slot(env, c, sv, lower.cx.tyof_t(c, k))?
-            let _e = lower.cx.def1(c, "unit", "scope.end ", sv)?
+            let _ = lower.cx.def1(c, "unit", "scope.end ", sv)?
         }
     }
     k = c.v.vals.len()
@@ -617,7 +617,7 @@ fn lower.expr.end_locals(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur
         let hdr = lower.vec.is_hdr(env, c, lower.cx.tyof_t(c, k))
         if lower.cx.is_slot(c, k) && !hdr && lower.fs.close_at(c, k) == 0usize {
             let sv = lower.cx.get_val(c, k).wrapping_sub(1usize)
-            let _f = lower.cx.def1(c, "unit", "scope.end ", sv)?
+            let _ = lower.cx.def1(c, "unit", "scope.end ", sv)?
         }
     }
     Ok(())
@@ -815,7 +815,7 @@ fn lower.expr.field_store(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cu
         let off = lower.tyk.at(lay.offs.as_slice(), j)
         let ft = lower.tyk.text(env, c, lt)?
         let bty = lower.tyk.text(env, c, bt)?
-        let _old = lower.cx.def(c, ft.as_str(), lower.expr.field_src(bv, off)?.as_str())?
+        let _ = lower.cx.def(c, ft.as_str(), lower.expr.field_src(bv, off)?.as_str())?
         let mut so = std.string.String.new()
         so.push_str("setfield ")?
         so.push_str(lower.cx.vs(bv)?.as_str())?
@@ -863,7 +863,11 @@ fn lower.expr.getmut_match(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.c
         ".as_mut_slice"
     }
     let mut cname = ""
-    if rn.kind == parse.ast.Kind.MCall && resolve.ast.count(p, rn.d) == 0usize && resolve.ast.tok_text(p, src, rn.b) == sfx.strip_prefix(".").unwrap_or("") {
+    let sfx_name = match sfx.strip_prefix(".") {
+        Some(v) => v
+        None => ""
+    }
+    if rn.kind == parse.ast.Kind.MCall && resolve.ast.count(p, rn.d) == 0usize && resolve.ast.tok_text(p, src, rn.b) == sfx_name {
         let (sn2, sok2) = lower.expr.self_chain(p, src, rn.a, rn.b)
         if !sok2 {
             return Ok((no, false))
@@ -946,7 +950,7 @@ fn lower.expr.getmut_match(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.c
         let rt2 = types.ty.push(&mut c.ar, rk)?
         let stk_tok = parse.cur.peek_at(p, sp.a)
         let stk = resolve.ast.text(src, stk_tok.start, stk_tok.stop)
-        let _lk = lower.cx.push_local(c, stk, mr + 1usize, false, rt2, false)?
+        let _ = lower.cx.push_local(c, stk, mr + 1usize, false, rt2, false)?
     }
     lower.expr.arm_body(env, c, p, src, a0.b, t, rty.as_str(), &ks, &saved, jb, mark)?
     lower.cx.goto(c, nb)
@@ -1547,7 +1551,7 @@ fn lower.expr.matchx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, 
                     let stk_tok = parse.cur.peek_at(p, sp.a)
                     let stk = resolve.ast.text(src, stk_tok.start, stk_tok.stop)
                     let fv2 = lower.opt.wrap_ref(env, c, fv, pt)?
-                    let _bf = lower.opt.bind(env, c, stk, fv2, false, pt)?
+                    let _ = lower.opt.bind(env, c, stk, fv2, false, pt)?
                     if lower.drop.owns(env, c, pt)? {
                         bound = true
                         if own_scrut {
@@ -1800,7 +1804,7 @@ fn lower.expr.retx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, sr
     let mut v = 0usize
     if rt.as_str() == "unit" {
         if n.a != 0usize {
-            let _rv = lower.expr.expr(env, c, p, src, n.a, c.s.ret_t)?
+            let _ = lower.expr.expr(env, c, p, src, n.a, c.s.ret_t)?
         }
         v = lower.expr.unit(c)?
     } else {
@@ -2032,7 +2036,7 @@ fn lower.expr.set_mut(c: &mut lower.cx.Cx, k: usize, m: bool) -> Result<(), reso
             None => core.mem.drop(0u8)
         }
     }
-    let _old = tail.pop()
+    let _ = tail.pop()
     c.v.mutf.push(m)?
     while !tail.is_empty() {
         match tail.pop() {
@@ -2313,7 +2317,7 @@ fn lower.expr.unary(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, s
                 let mt = lower.opt.refty(true, st.as_str())?
                 slot = lower.cx.def(c, mt.as_str(), "alloca")?
                 let so = lower.opt.two_op("store ", slot, x.v)?
-                let _sd = lower.cx.def(c, "unit", so.as_str())?
+                let _ = lower.cx.def(c, "unit", so.as_str())?
             }
         }
         let tt = lower.tyk.text(env, c, t)?
@@ -2583,7 +2587,7 @@ fn lower.expr.vec_val_call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.c
     }
     let r = lower.vec.call(env, c, fqn, ft, &vs, t)?
     let nh = lower.vec.load_hdr(env, c, slot, ft, false)?
-    let _old = lower.cx.def(c, hty.as_str(), lower.expr.field_src(bv, off)?.as_str())?
+    let _ = lower.cx.def(c, hty.as_str(), lower.expr.field_src(bv, off)?.as_str())?
     let mut so = std.string.String.new()
     so.push_str("setfield ")?
     so.push_str(lower.cx.vs(bv)?.as_str())?

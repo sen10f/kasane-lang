@@ -75,6 +75,7 @@ end t.main
 /// take の個数 (count)
 #[test]
 fn native_take_count() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_take_count_04", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Io(std.io.Error)
@@ -95,6 +96,7 @@ end t.main
 /// map -> filter -> take -> fold
 #[test]
 fn native_long_chain() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_long_chain_09", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Io(std.io.Error)
@@ -133,6 +135,7 @@ end t.main
 /// filter -> take -> count
 #[test]
 fn native_filter_take_count() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_filter_take_count_16", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Io(std.io.Error)
@@ -162,6 +165,7 @@ end t.main
 /// filter -> map -> take -> fold
 #[test]
 fn native_big_chain() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_big_chain_28", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Io(std.io.Error)
@@ -200,6 +204,7 @@ end t.main
 /// 利用者の反復子を fold で消費
 #[test]
 fn native_custom_iter_fold() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_custom_iter_fold_06", r#"type t.Upto2 pub
     cur: u64
     stop: u64
@@ -240,6 +245,7 @@ end t.main
 /// 利用者の反復子の filter -> fold
 #[test]
 fn native_custom_iter_filter_fold() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_custom_iter_filter_fold_27", r#"type t.Upto10 pub
     cur: u64
     stop: u64
@@ -285,6 +291,7 @@ end t.main
 /// 空の利用者の反復子 (fold と count)
 #[test]
 fn native_empty_custom_iter() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_empty_custom_iter_31", r#"type t.Upto11 pub
     cur: u64
     stop: u64
@@ -327,6 +334,7 @@ end t.main
 /// 利用者の反復子を for と fold の両方へ
 #[test]
 fn native_two_instances() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_two_instances_17", r#"type t.Upto4 pub
     cur: u64
     stop: u64
@@ -769,6 +777,7 @@ end t.main
 /// capture [&x] のスカラーを map のクロージャで読む
 #[test]
 fn native_map_capture() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check("g4_map_capture_07", r#"enum t.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Io(std.io.Error)
@@ -800,6 +809,7 @@ end t.main
 /// take の境界: 0 個・範囲より多い・filter の後ろ・take の入れ子 (小さい方が効く)。
 #[test]
 fn native_take_boundaries() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let out = check(
         "g4_take_bounds",
         r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never

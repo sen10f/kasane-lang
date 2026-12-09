@@ -16,7 +16,9 @@ use std::fs;
 use std::process::Command;
 
 fn source(name: &str) -> String {
-    fs::read_to_string(root().join("stage0").join("tests").join("data").join("user_drop").join(format!("{}.ksn", name))).unwrap()
+    // `option_map_unwrap_or` は利用者のコードでは E2076 の形 (標準ライブラリに残した `Option.map`・`unwrap_or` の破棄の試験) なので別の置き場。
+    let dir = if name == "option_map_unwrap_or" { "b4_banned" } else { "user_drop" };
+    fs::read_to_string(root().join("stage0").join("tests").join("data").join(dir).join(format!("{}.ksn", name))).unwrap()
 }
 
 /// 履歴を生ポインタで書くので `[unsafe] modules = ["t"]` の一時パッケージ (`Tmp::new` と同じ後始末)。
@@ -238,6 +240,7 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
 /// 所有物を持つ `Option` の `map` / `unwrap_or` (局所を移す・使わない側を 1 回だけ破棄する)。VM が木走査へ退避せず、ネイティブ (ASan の漏れ検査つき) と同じ。
 #[test]
 fn user_drop_owned_option_map_and_unwrap_or() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     all_engines("option_map_unwrap_or");
     let t = tmp("user_drop_opt_vm", &source("option_map_unwrap_or"));
     let vm = run(&["run", "--engine=vm"], &t.0);

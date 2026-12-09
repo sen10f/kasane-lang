@@ -8,6 +8,6 @@ end std.thread.peek
 
 fn std.thread.yield_now() -> () uses [thread] panics never pub
     unsafe "yield" "sched_yield は副作用なしで常に成功する" {
-        let _r = std.thread.sched_yield()
+        let _ = std.thread.sched_yield()
     }
 end std.thread.yield_now

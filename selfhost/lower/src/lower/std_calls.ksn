@@ -232,7 +232,7 @@ fn lower.std_calls.method(env: &types.env.Env, c: &mut lower.cx.Cx, fqn: &str, r
         })
     }
     if fqn == "core.option.Option.unwrap_or" {
-        return lower.std_calls.unwrap_or(env, c, vs, rty, t)
+        return lower.std_calls.lower_unwrap_or(env, c, vs, rty, t)
     }
     let nop = lower.std_calls.num_op(fqn)
     if nop != "" {
@@ -497,7 +497,7 @@ fn lower.std_calls.slice_get_in(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &s
         if mode == 2usize {
             owner = recv
         }
-        let _cr = lower.cx.def(c, "unit", lower.cx.cat2("carry ", lower.expr.two(owner, ev)?.as_str())?.as_str())?
+        let _ = lower.cx.def(c, "unit", lower.cx.cat2("carry ", lower.expr.two(owner, ev)?.as_str())?.as_str())?
     } else {
         let bt = lower.tyk.bref_text(c)?
         ev = lower.cx.def(c, bt.as_str(), lower.cx.cat2("make(", lower.cx.cat2(lower.cx.vs(addr)?.as_str(), ")")?.as_str())?.as_str())?
@@ -685,7 +685,7 @@ fn lower.std_calls.str_eq_inline(c: &mut lower.cx.Cx, l: lower.cx.R, r: lower.cx
     })
 end lower.std_calls.str_eq_inline
 
-fn lower.std_calls.unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
+fn lower.std_calls.lower_unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.vec.Vec<usize>, rty: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
     if lower.tyk.ref_scalar(c, t) {
         lower.cx.fail(c, "Option<&スカラー>.unwrap_or (未対応)")?
         return lower.expr.dummy(c, t)
@@ -727,7 +727,7 @@ fn lower.std_calls.unwrap_or(env: &types.env.Env, c: &mut lower.cx.Cx, vs: &std.
         v: jp
         t: t
     })
-end lower.std_calls.unwrap_or
+end lower.std_calls.lower_unwrap_or
 
 fn lower.std_calls.val_of(env: &types.env.Env, c: &mut lower.cx.Cx, v: usize, rty: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub
     let vt = lower.cx.tyof(c, v)

@@ -40,7 +40,7 @@ fn with_dep(name: &str, toml: &str, lock: &str) -> (Tmp, std::path::PathBuf) {
         fs::write(libdir.join("src").join("lib.ksn"), "fn lib.hello() -> u32 uses [] panics never pub\n    7u32\nend lib.hello\n").unwrap();
     });
     let rel = format!("../{}", libdir.file_name().unwrap().to_string_lossy());
-    let t = Tmp::new_raw(name, "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _x = lib.hello()\n    Ok(())\nend t.main\n");
+    let t = Tmp::new_raw(name, "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _ = lib.hello()\n    Ok(())\nend t.main\n");
     fs::write(t.0.join("kasane.toml"), toml.replace("../lib", &rel)).unwrap();
     fs::write(t.0.join("kasane.lock"), lock.replace("../lib", &rel)).unwrap();
     (t, libdir)

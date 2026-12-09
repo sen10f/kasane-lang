@@ -749,6 +749,7 @@ end t.loop_spawn
 
 #[test]
 fn kir_sync_values_match_tree_walker() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.mutex_adds(), 20u64)\n    core.check.eq(t.pipe_sum(), 5050u32)\n    core.check.eq(t.same_thread_sum(), 3213u32)\n    core.check.eq(t.send_after_close_value(), 7u32)\n    core.check.eq(t.two_producers_order(), 7u32)\n    core.check.eq(t.empty_recv_value(), 0u32)\n    core.check.eq(t.loop_spawn(), 33u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_sync", &format!("{}{}", SYNC_SRC, main));
     let tw = run(&["run"], &t.0);
@@ -796,6 +797,7 @@ fn kir_sync_values_match_tree_walker() {
 
 #[test]
 fn kir_chan_aggregate_elements_match_tree_walker() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     // チャネルの要素が String / Vec / 構造体 (所有物を持つ)。送ると所有が受け手へ移り、受け取らずに最後の端が落ちたら残りを解放する
     // (設計_KIR.md 22.6)。木走査と `--run` / `--native` (と ASan) の値が一致し、参照実行器が漏れ・二重解放を検出しない。
     let cases: &[(&str, &str)] = &[
@@ -824,6 +826,7 @@ fn kir_chan_aggregate_elements_match_tree_walker() {
 
 #[test]
 fn kir_sync_empty_recv_with_live_sender_deadlocks_like_the_tree_walker() {
+    std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
     let main = "\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    core.check.eq(t.empty_recv_value(), 0u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_sync_dead", &format!("{}{}", SYNC_SRC, main));
     let tw = run(&["run"], &t.0);
