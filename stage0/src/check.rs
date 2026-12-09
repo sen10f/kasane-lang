@@ -3457,7 +3457,7 @@ impl<'a> Checker<'a> {
 
     fn arith_ensure(&mut self, d: usize) {
         if !self.arith.contains_key(&d) {
-            let m = crate::arith_proof::prove(self.def(d));
+            let m = crate::arith_proof::prove(self.p, self.def(d));
             self.arith.insert(d, m);
         }
     }

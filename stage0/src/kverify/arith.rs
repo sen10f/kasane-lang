@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 use super::dom::{succs, Dom};
-use crate::kir::{Aop, BoolOp, Cc, Func, Mode, Op, Term, Ty, VId};
+use crate::kir::{cc_bounds, cc_flip, cc_holds, Aop, BoolOp, CSide, Cc, Contract, FSide, Func, Mode, Module, Op, Term, Ty, VId};
 
 /// 検算器の拒否の文面の目印 (`verify_module` が付ける。前段が示した形の食い違いを内部エラーにする側が読む)。
 pub const K12_MARK: &str = "panics never の関数の trap 付きの算術:";
@@ -71,10 +71,30 @@ struct Cx<'a> {
     npred: Vec<usize>,
     memo: Vec<Option<Vec<Fact>>>,
     busy: Vec<bool>,
+    /// 入口で成り立つ事実 (自分の `pre`。入口へ戻る辺があるときは空)。定数の右辺は `consts` に足した仮の値番号。
+    entry: Vec<Fact>,
+    /// 値 → 型 (引数・命令の結果)。
+    vty: HashMap<VId, Ty>,
+}
+
+/// 契約の項の片辺を値に直したもの: 値 ± 定数、または定数。
+#[derive(Clone, Copy)]
+enum Lin {
+    N(VId, i128),
+    C(i128),
+}
+
+impl Lin {
+    fn shift(self, k: i128) -> Lin {
+        match self {
+            Lin::N(x, a) => Lin::N(x, a + k),
+            Lin::C(a) => Lin::C(a + k),
+        }
+    }
 }
 
 impl<'a> Cx<'a> {
-    fn new(f: &'a Func) -> Cx<'a> {
+    fn new(f: &'a Func, me: Option<&Contract>) -> Cx<'a> {
         let n = f.blocks.len();
         let dom = Dom::new(n, &|b| succs(f, b));
         let mut defs = HashMap::new();
@@ -119,7 +139,35 @@ impl<'a> Cx<'a> {
                 npred[t] += 1;
             }
         }
-        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n] }
+        let mut vty: HashMap<VId, Ty> = f.blocks.iter().flat_map(|b| b.params.iter().copied()).collect();
+        vty.extend(f.blocks.iter().flat_map(|b| &b.insts).map(|i| (i.dst, i.ty)));
+        let mut entry = vec![];
+        if let (Some(c), true) = (me, incoming[0].is_empty()) {
+            let ps = f.params();
+            let mut next = u32::MAX;
+            for t in &c.pre {
+                for (cc, l, r) in t.entry_facts() {
+                    let FSide::P(i) = l else { continue };
+                    let Some(&(a, ty)) = ps.get(i) else { continue };
+                    if !ty.is_int() || ty.bits() > 64 {
+                        continue;
+                    }
+                    let b = match r {
+                        FSide::P(j) => match ps.get(j) {
+                            Some(&(b, tb)) if tb == ty => b,
+                            _ => continue,
+                        },
+                        FSide::K(k) => {
+                            next -= 1;
+                            consts.insert(next, k);
+                            next
+                        }
+                    };
+                    entry.push(Fact { cc, ty, a, b });
+                }
+            }
+        }
+        Cx { f, dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty }
     }
 
     /// 値 `c` が `truth` のときに成り立つ事実 (`cmp`・`not`・`and`・`or`・bool のブロック引数を辿る。深さの上限つき)。
@@ -184,7 +232,7 @@ impl<'a> Cx<'a> {
 
     /// ブロック `b` を支配するブロックの辺の事実の和 (`b` の中で成り立つ)。
     fn facts_at(&mut self, b: usize) -> Vec<Fact> {
-        let mut out = vec![];
+        let mut out = self.entry.clone();
         for s in 0..self.f.blocks.len() {
             if self.dom.dominates(s, b) {
                 out.extend(self.edge_facts(s));
@@ -194,27 +242,149 @@ impl<'a> Cx<'a> {
     }
 }
 
-/// 関数 `f` の `Trap` 付きの `+` / `-` のうち、証拠の無いものの一覧 (メッセージ)。`panics never` の関数にだけ呼ぶ。
-pub fn unproven(f: &Func) -> Vec<String> {
-    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }));
-    if !has_site || f.blocks.is_empty() {
+/// 関数 `f` の、証拠の無い義務の一覧 (メッセージ)。`panics never` の関数にだけ呼ぶ。義務は 3 つ。
+/// (1) `Trap` 付きの `+` / `-` が溢れない。(2) 契約 (`m.contracts`) のある関数を呼ぶ直前に、その `pre` の各項が成り立つ。
+/// (3) 自分に `post` があれば、各 `ret` でその各項が成り立つ。`pre` は入口の事実で、(1)(3) の証拠にも使う。
+pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
+    let me = m.contracts.iter().find(|c| c.key == f.key);
+    let callee_of = |op: &Op| match op {
+        Op::Call { callee, .. } => m.contracts.iter().find(|c| c.key == *callee && !c.pre.is_empty()),
+        _ => None,
+    };
+    let has_site = f.blocks.iter().flat_map(|b| &b.insts).any(|i| matches!(i.op, Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub, .. }) || callee_of(&i.op).is_some());
+    let has_post = me.is_some_and(|c| !c.post.is_empty());
+    if !(has_site || has_post) || f.blocks.is_empty() {
         return vec![];
     }
-    let mut cx = Cx::new(f);
+    let mut cx = Cx::new(f, me);
     let mut bad = vec![];
     for (bi, b) in f.blocks.iter().enumerate() {
         if !cx.dom.reachable(bi) {
             continue;
         }
         for i in &b.insts {
+            if let Some(c) = callee_of(&i.op) {
+                let Op::Call { callee, args } = &i.op else { continue };
+                let facts = cx.facts_at(bi);
+                let ok = c.pre.iter().all(|t| {
+                    let sub = |s: CSide| match s {
+                        CSide::Param(k, a) => args.get(k).map(|&v| cx.lin(v).shift(a)),
+                        CSide::Const(k) => Some(Lin::C(k)),
+                        _ => None,
+                    };
+                    matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
+                });
+                if !ok {
+                    bad.push(format!("{}: b{} の %{} ({} の呼び出し) の pre が支配する分岐の事実から読み取れない", f.key, bi, i.dst, callee));
+                }
+                continue;
+            }
             let Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b: rhs } = &i.op else { continue };
             let facts = cx.facts_at(bi);
             if !proven(i.ty, *op == Aop::Add, *a, *rhs, &cx.consts, &facts) {
                 bad.push(format!("{}: b{} の %{} ({} trap) に溢れないことの証拠がない", f.key, bi, i.dst, op.name()));
             }
         }
+        if let (Some(c), Term::Ret(v)) = (me, &b.term) {
+            let facts = cx.facts_at(bi);
+            let res = cx.result_lin(*v);
+            let ps = f.params();
+            let ok = c.post.iter().all(|t| {
+                let sub = |s: CSide| match s {
+                    CSide::Param(k, a) => ps.get(k).map(|&(v, _)| cx.lin(v).shift(a)),
+                    CSide::Result(a) => Some(res.shift(a)),
+                    CSide::Const(k) => Some(Lin::C(k)),
+                    CSide::Len(..) => None,
+                };
+                matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
+            });
+            if !ok {
+                bad.push(format!("{}: b{} の ret で post が支配する分岐の事実と入口の pre から読み取れない", f.key, bi));
+            }
+        }
     }
     bad
+}
+
+impl Cx<'_> {
+    /// 値を `値 ± 0` か定数にする。
+    fn lin(&self, v: VId) -> Lin {
+        self.consts.get(&v).map_or(Lin::N(v, 0), |&k| Lin::C(k))
+    }
+
+    /// `ret` の値 `v` を数学上の整数の式にする: 溢れの無い (`Trap`) `x ± 定数` は `x ± k`、定数は定数、それ以外は値そのもの。
+    fn result_lin(&self, v: VId) -> Lin {
+        if let Some(Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b }) = self.defs.get(&v).copied() {
+            match (op, self.lin(*a), self.lin(*b)) {
+                (Aop::Add, Lin::N(x, p), Lin::C(q)) | (Aop::Add, Lin::C(q), Lin::N(x, p)) => return Lin::N(x, p + q),
+                (Aop::Sub, Lin::N(x, p), Lin::C(q)) => return Lin::N(x, p - q),
+                (Aop::Add, Lin::C(p), Lin::C(q)) => return Lin::C(p + q),
+                (Aop::Sub, Lin::C(p), Lin::C(q)) => return Lin::C(p - q),
+                _ => {}
+            }
+        }
+        self.lin(v)
+    }
+
+    /// 型が 64 ビット以下の整数の値だけを扱う。
+    fn int_ty(&self, v: VId) -> Option<Ty> {
+        self.vty.get(&v).copied().filter(|t| t.is_int() && t.bits() <= 64)
+    }
+
+    /// `l cc r` が `facts` から言えるか。値どうしは `x - y` の区間 (同じ値なら 0)、片方が定数なら値の区間 (型の範囲と事実) で決める。
+    fn term_holds(&self, cc: Cc, l: Lin, r: Lin, facts: &[Fact]) -> bool {
+        match (l, r) {
+            (Lin::C(a), Lin::C(b)) => cc_holds(cc, Some(a), Some(a), b),
+            (Lin::N(x, a), Lin::N(y, b)) => {
+                let Some(t) = self.int_ty(x).filter(|t| self.int_ty(y) == Some(*t)) else { return false };
+                let (mut lo, mut hi) = if x == y { (Some(0), Some(0)) } else { (None, None) };
+                for f in facts.iter().filter(|f| f.ty == t) {
+                    let c = if (f.a, f.b) == (x, y) {
+                        f.cc
+                    } else if (f.a, f.b) == (y, x) {
+                        cc_flip(f.cc)
+                    } else {
+                        continue;
+                    };
+                    let (l2, h2) = cc_bounds(c, 0);
+                    lo = lo.max(l2);
+                    hi = match (hi, h2) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                }
+                cc_holds(cc, lo, hi, b - a)
+            }
+            (Lin::N(x, a), Lin::C(k)) => self.var_holds(cc, x, k - a, facts),
+            (Lin::C(k), Lin::N(y, b)) => self.var_holds(cc_flip(cc), y, k - b, facts),
+        }
+    }
+
+    /// `x cc d` が言えるか: `x` の型の範囲と、`x` を定数と比べる事実から作る区間 (と `x != d` の事実)。
+    fn var_holds(&self, cc: Cc, x: VId, d: i128, facts: &[Fact]) -> bool {
+        let Some(t) = self.int_ty(x) else { return false };
+        let (mut lo, mut hi) = (Some(t.min()), Some(t.max()));
+        for f in facts.iter().filter(|f| f.ty == t) {
+            let (c, y) = if f.a == x {
+                (f.cc, f.b)
+            } else if f.b == x {
+                (cc_flip(f.cc), f.a)
+            } else {
+                continue;
+            };
+            let Some(k) = self.consts.get(&y).copied().filter(|&k| k >= t.min() && k <= t.max()) else { continue };
+            if c == Cc::Ne && cc == Cc::Ne && k == d {
+                return true;
+            }
+            let (l2, h2) = cc_bounds(c, k);
+            lo = lo.max(l2);
+            hi = match (hi, h2) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        cc_holds(cc, lo, hi, d)
+    }
 }
 
 fn proven(t: Ty, add: bool, a: VId, b: VId, consts: &HashMap<VId, i128>, facts: &[Fact]) -> bool {
@@ -276,7 +446,7 @@ mod tests {
     }
 
     fn errs(m: &Module) -> Vec<String> {
-        m.funcs.iter().flat_map(super::unproven).collect()
+        m.funcs.iter().flat_map(|f| super::unproven(m, f)).collect()
     }
 
     const ARGS: &str = "  b0(%0: u8, %1: u8):";

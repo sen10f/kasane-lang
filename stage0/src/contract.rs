@@ -47,6 +47,29 @@ impl Term {
     }
 }
 
+impl Term {
+    /// KIR の契約の項 (`params` は引数の名前の並び)。`result.len()` は引数の添字の無い `Len` (検算器が示さない)。
+    pub fn to_kir(&self, params: &[String]) -> crate::kir::CTerm {
+        use crate::kir::{CSide, Cc, CTerm};
+        let idx = |n: &str| params.iter().position(|p| p == n).unwrap_or(usize::MAX);
+        let side = |a: &Atom, k: i128| match a {
+            Atom::Param(n) => CSide::Param(idx(n), k),
+            Atom::Len(n) => CSide::Len(idx(n), k),
+            Atom::Result => CSide::Result(k),
+            Atom::ResultLen => CSide::Len(usize::MAX, k),
+        };
+        let cc = match self.op {
+            "<" => Cc::Lt,
+            "<=" => Cc::Le,
+            ">" => Cc::Gt,
+            ">=" => Cc::Ge,
+            "==" => Cc::Eq,
+            _ => Cc::Ne,
+        };
+        CTerm { cc, l: side(&self.lhs, 0), r: self.rhs.as_ref().map_or(CSide::Const(self.k), |a| side(a, self.k)) }
+    }
+}
+
 /// 契約の誤り (符号, 文面)。
 pub type CErr = (&'static str, String);
 

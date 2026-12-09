@@ -144,7 +144,7 @@ fn unwritable_forms_and_places_are_rejected() {
 
 #[test]
 fn obligations_that_cannot_be_proven_are_rejected() {
-    // panics never の呼ぶ側 (と効果を省いた関数) は pre を静的に示す義務。示せる証明が無いので拒む。
+    // panics never の呼ぶ側 (と効果を省いた関数) は pre を静的に示す義務。支配する条件が足りない (`x <= n` では `x < n` を言えない) ので拒む。
     let never_caller = "\
 fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub
   pre x < n
@@ -152,7 +152,7 @@ fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub
 end t.at
 
 fn t.bad(x: u32, n: u32) -> u32 uses [] panics never pub
-    if x < n {
+    if x <= n {
         return t.at(x, n)
     }
     0u32
@@ -160,12 +160,111 @@ end t.bad
 ";
     let out = diag("contract_e4040", &format!("{never_caller}\n{MAIN}"));
     assert!(out.contains("E4043"), "{out}");
+    // 案: 呼ぶ側の引数の名前に置き換えた `pre` を示す (書き換えはしない)。
+    let out = diag("contract_e4043_hint", &format!("fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    x\nend t.at\n\nfn t.g(a: u32, b: u32) -> u32 uses [] panics never pub\n    t.at(a, b)\nend t.g\n\n{MAIN}"));
+    assert!(out.contains("suggestion, not applied: add `pre a < b` to `t.g`"), "{out}");
     // panics never の関数の post も同じ (偽の post を持つ本体も通さない)。
     let out = diag("contract_e4041", &format!("fn t.f(x: u32) -> u32 uses [] panics never pub\n  post result < x\n    x\nend t.f\n\n{MAIN}"));
     assert!(out.contains("E4044"), "{out}");
     // pre を持つ panics never の関数は関数値にできない。
     let out = diag("contract_e4042", &format!("fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    x\nend t.at\n\nfn t.g() -> fn(u32, u32) -> u32 uses [] panics never\n    t.at\nend t.g\n\n{MAIN}"));
     assert!(out.contains("E4045"), "{out}");
+}
+
+/// 示せる義務 (支配する条件・自分の `pre`) は通り、K12 が KIR から確かめ直す。VM とネイティブで同じに動く。
+const PROVEN: &str = "\
+fn t.at(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n
+    x
+end t.at
+
+fn t.nz(d: u32) -> u32 uses [] panics never pub
+  pre d != 0
+    d
+end t.nz
+
+fn t.step(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n - 1
+  post x < result
+  post result <= n
+    if x == 3u32 {
+        return x + 1u32
+    }
+    x + 1u32
+end t.step
+
+fn t.guarded(x: u32, n: u32) -> u32 uses [] panics never pub
+    if n > x {
+        return t.at(x, n)
+    }
+    0u32
+end t.guarded
+
+fn t.carried(x: u32, n: u32) -> u32 uses [] panics never pub
+  pre x < n - 1
+    t.at(x, n)
+end t.carried
+
+fn t.nonzero(d: u32) -> u32 uses [] panics never pub
+    if d == 0u32 {
+        return 1u32
+    }
+    t.nz(d)
+end t.nonzero
+
+fn t.looped(n: u32) -> u32 uses [] panics never pub
+    let mut i = 0u32
+    let mut s = 0u32
+    while i < n {
+        s = t.at(i, n)
+        i = i + 1u32
+    }
+    s
+end t.looped
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.guarded.test_runs
+    core.check.eq(t.guarded(1u32, 5u32), 1u32)
+    core.check.eq(t.guarded(5u32, 5u32), 0u32)
+    core.check.eq(t.carried(1u32, 5u32), 1u32)
+    core.check.eq(t.nonzero(0u32), 1u32)
+    core.check.eq(t.nonzero(7u32), 7u32)
+    core.check.eq(t.looped(4u32), 3u32)
+    core.check.eq(t.step(3u32, 9u32), 4u32)
+end t.guarded.test_runs
+";
+
+#[test]
+fn provable_obligations_pass_and_run_on_vm_and_native() {
+    let t = Tmp::new_strict("contract_proven", PROVEN);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back") && !all.contains("E9072"), "{}", all);
+}
+
+/// 前段が示せない形は今の符号で止まる: 関係の足りない条件・引数の入れ替え・条件の後の代入・別の関数への事実の持ち出し・post の偽。
+#[test]
+fn unprovable_forms_keep_their_codes() {
+    let head = &PROVEN[..PROVEN.find("fn t.step").unwrap()];
+    let cases = [
+        ("swap", "fn t.a(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    t.at(n, x)\nend t.a\n", "E4043"),
+        ("assigned", "fn t.a(x: u32, n: u32) -> u32 uses [] panics never pub\n    let mut m = n\n    if x < m {\n        m = x\n        return t.at(x, m)\n    }\n    0u32\nend t.a\n", "E4043"),
+        ("carry", "fn t.g(x: u32, n: u32) -> u32 uses [] panics never pub\n    t.at(x, n)\nend t.g\n\nfn t.f(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n\n    t.g(x, n)\nend t.f\n", "E4043"),
+        ("wrong_branch", "fn t.a(d: u32) -> u32 uses [] panics never pub\n    if d == 0u32 {\n        return t.nz(d)\n    }\n    1u32\nend t.a\n", "E4043"),
+        ("post_false", "fn t.a(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n - 1\n  post result > x\n    if x == 0u32 {\n        return x\n    }\n    x - 1u32\nend t.a\n", "E4044"),
+        ("post_one_branch", "fn t.a(x: u32, n: u32) -> u32 uses [] panics never pub\n  pre x < n - 1\n  post x < result\n    if x == 3u32 {\n        return x\n    }\n    x + 1u32\nend t.a\n", "E4044"),
+        ("post_without_pre", "fn t.a(x: u32, n: u32) -> u32 uses [] panics never pub\n  post x < result\n    x + 1u32\nend t.a\n", "E4004"),
+    ];
+    for (name, body, code) in cases {
+        let out = diag(&format!("contract_unprov_{name}"), &format!("{head}\n{body}\n{MAIN}"));
+        assert!(out.contains(code) && !out.contains("E9072"), "{name}: {out}");
+    }
 }
 
 #[test]
