@@ -697,8 +697,13 @@ fn parse_items(src: &str) -> Result<Vec<Item>, String> {
                 if word == "type" && head.get(k).is_some_and(|t| t.is("=")) {
                     // 区別型 `type X = T [pub]`: 1 行で `end` が無い。Rust では整数 1 つのタプル構造体 `struct X(T);` に写す。
                     let public = head.last().is_some_and(|t| t.is("pub"));
-                    let base = flat(&head[k + 1..head.len() - usize::from(public)]);
-                    items.push(Item::Type(TypeDef { name: full, keyword: "distinct", generics: vec![], repr_c: false, derive: None, linear: false, public, lines: vec![base], lead: std::mem::take(&mut lead) }));
+                    let mut lines = vec![flat(&head[k + 1..head.len() - usize::from(public)])];
+                    // 範囲型 `type X = u8 range lo..=hi [pub]`: 基の型と、`#[range(lo, hi)]` に出す端 (2 行目)。
+                    if let Some((b, r)) = lines[0].split_once(" range ") {
+                        let (lo, hi) = r.replace(' ', "").split_once("..=").map(|(a, b)| (a.to_string(), b.to_string())).ok_or("範囲型の `..=` が無い")?;
+                        lines = vec![b.to_string(), format!("{}, {}", lo, hi)];
+                    }
+                    items.push(Item::Type(TypeDef { name: full, keyword: "distinct", generics: vec![], repr_c: false, derive: None, linear: false, public, lines, lead: std::mem::take(&mut lead) }));
                     i += 1;
                     continue;
                 }
@@ -1500,6 +1505,9 @@ pub fn reverse_keep(src: &str, module: &str, roots: &HashSet<String>, keep: &Has
                     s.push_str("#[linear]\n");
                 }
                 if t.keyword == "distinct" {
+                    if let Some(r) = t.lines.get(1) {
+                        s.push_str(&format!("#[range({})]\n", r));
+                    }
                     s.push_str(&format!("{}struct {}({});", if t.public { "pub " } else { "" }, short, t.lines[0]));
                     out.push(s);
                     continue;

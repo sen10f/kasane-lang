@@ -1,0 +1,1 @@
+type app.x.Ratio = f64 range 0..=1 pub

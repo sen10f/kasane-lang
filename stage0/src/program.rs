@@ -589,7 +589,7 @@ pub fn load_file_all(path: &str, module: &str, src: &str) -> Result<Vec<Def>, Ve
 }
 
 /// 整数 12 型の最小・最大 (`isize`・`usize` は 64 ビット)。
-fn int_bounds(t: &str) -> (i128, i128) {
+pub(crate) fn int_bounds(t: &str) -> (i128, i128) {
     let bits: u32 = match t {
         "i8" | "u8" => 8,
         "i16" | "u16" => 16,
@@ -604,7 +604,7 @@ fn int_bounds(t: &str) -> (i128, i128) {
     }
 }
 
-const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
+pub(crate) const DISTINCT_BASES: [&str; 12] = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
 
 /// 区別型の `new` と `get` (本体は構造体の欄 `value` の出し入れだけ)。字面に無い定義なので行は 0 (fmt・診断・refs は読み飛ばす)。
 /// ソースの `defs` には入れず、`Program::add_def` が足す。

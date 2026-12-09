@@ -708,6 +708,8 @@ impl Cx {
                 }
             } else if a.path().is_ident("linear") {
                 linear = true;
+            } else if a.path().is_ident("range") {
+                // `#[range(lo, hi)]` は整数 1 つのタプル構造体の範囲 (範囲型。`struct_item` が読む)。Rust に範囲型は無いので属性で運ぶ。
             } else if !(a.path().is_ident("doc") || a.path().is_ident("test")) {
                 let n = a.path().get_ident().map(|i| i.to_string()).unwrap_or_default();
                 self.diag("E0070", a, &format!("一覧に無い属性 `#[{}]` (黙って無視せず拒む)", n), None);
@@ -732,14 +734,36 @@ impl Cx {
         }
         // 整数 1 つのタプル構造体 `struct X(u32);` は区別型 `type app.X = u32 pub` (設計_改修計画 C1)。`new`・`get`・比較は処理系が足すので、
         // derive や `impl` は書かない (`.ksnr` の逆変換はこの形を出す)。`.0` の直接の使い方は写さない。
+        // `#[range(lo, hi)]` を付けると範囲型 `type app.X = u8 range lo..=hi pub` (段 6。Rust に範囲型は無いので属性で書く)。
+        let range = s.attrs.iter().find(|a| a.path().is_ident("range")).map(|a| a.parse_args_with(syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated));
+        let mut range_txt = String::new();
+        if let Some(r) = &range {
+            let bound = |e: &syn::Expr| -> Option<String> {
+                match e {
+                    syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(i), .. }) if i.suffix().is_empty() => Some(i.base10_digits().to_string()),
+                    syn::Expr::Unary(syn::ExprUnary { op: syn::UnOp::Neg(_), expr, .. }) => match &**expr {
+                        syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(i), .. }) if i.suffix().is_empty() => Some(format!("-{}", i.base10_digits())),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            };
+            match r.as_ref().ok().map(|p| p.iter().map(bound).collect::<Vec<_>>()) {
+                Some(b) if b.len() == 2 && b.iter().all(Option::is_some) => range_txt = format!(" range {}..={}", b[0].clone().unwrap(), b[1].clone().unwrap()),
+                _ => drop(self.diag("E0070", s, "`#[range(lo, hi)]` は接尾辞のない整数 2 つ (閉区間の両端)", None)),
+            }
+        }
         if let syn::Fields::Unnamed(u) = &s.fields {
             let one_int = u.unnamed.len() == 1 && g.is_empty() && flags.is_empty();
             if one_int {
                 let t = self.ty(&u.unnamed[0].ty);
                 if ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"].contains(&t.as_str()) {
-                    return format!("{}type {} = {}{}", doc, name, t, if self.vis(&s.vis) { " pub" } else { "" });
+                    return format!("{}type {} = {}{}{}", doc, name, t, range_txt, if self.vis(&s.vis) { " pub" } else { "" });
                 }
             }
+        }
+        if range.is_some() {
+            self.diag("E0070", s, "`#[range(lo, hi)]` は整数 1 つのタプル構造体 `struct X(u8);` だけに付けられる", None);
         }
         let mut out = format!("{}type {}{}{}{}\n", doc, name, g, flags, if self.vis(&s.vis) { " pub" } else { "" });
         match &s.fields {
@@ -2020,7 +2044,24 @@ impl Cx {
                 format!("{} {{ {} }}", name, fs.join(", "))
             }
             Pat::Or(_) => self.outside(p, "入れ子の or パターン (腕の最上位だけ受ける)"),
-            Pat::Range(_) | Pat::Slice(_) | Pat::Rest(_) => self.diag("E0070", p, "範囲・スライス・`..` のパターンは書けない", Some("腕の中の `if`・`is`")),
+            // 閉区間 `lo..=hi` (整数リテラルどうし。段 6 の範囲のパターン)。半開区間・端の無い範囲は書けない。
+            Pat::Range(r) => {
+                let end = |e: &Option<Box<syn::Expr>>| -> Option<String> {
+                    match e.as_deref()? {
+                        syn::Expr::Lit(syn::ExprLit { lit: l @ Lit::Int(_), .. }) => Some(lit_text(l)),
+                        syn::Expr::Unary(syn::ExprUnary { op: syn::UnOp::Neg(_), expr, .. }) => match &**expr {
+                            syn::Expr::Lit(syn::ExprLit { lit: l @ Lit::Int(_), .. }) => Some(format!("-{}", lit_text(l))),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                };
+                match (end(&r.start), end(&r.end), matches!(r.limits, syn::RangeLimits::Closed(_))) {
+                    (Some(a), Some(b), true) => format!("{}..={}", a, b),
+                    _ => self.diag("E0070", p, "範囲のパターンは整数リテラルどうしの閉区間 `lo..=hi` だけ", Some("半開区間 `lo..hi` は `lo..=hi - 1` に、端の無い範囲は端を書く")),
+                }
+            }
+            Pat::Slice(_) | Pat::Rest(_) => self.diag("E0070", p, "範囲・スライス・`..` のパターンは書けない", Some("腕の中の `if`・`is`")),
             other => self.outside(other, "このパターン"),
         }
     }

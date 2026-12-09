@@ -51,6 +51,80 @@ fn range_type_makes_literals_and_try_from() {
     assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
 }
 
+const MATCH_OK: &str = "\
+type t.Percent = u8 range 0..=100 pub
+
+type t.Temp = i16 range -40..=60 pub
+
+fn t.bucket(b: u8) -> u8 uses [] panics never pub
+    match b {
+        0..=9 => 0u8
+        10..=255 => 1u8
+    }
+end t.bucket
+
+fn t.grade(p: t.Percent) -> u8 uses [] panics never pub
+    match p {
+        0..=49 => 0u8
+        50..=89 => 1u8
+        90..=100 => 2u8
+    }
+end t.grade
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+fn t.sign(x: t.Temp) -> i8 uses [] panics never pub
+    match x {
+        -40..=-1 => -1i8
+        0 => 0i8
+        1..=60 => 1i8
+    }
+end t.sign
+
+test t.grade.test_match
+    core.check.eq(t.grade(t.Percent.new(0u8)), 0u8)
+    core.check.eq(t.grade(t.Percent.new(49u8)), 0u8)
+    core.check.eq(t.grade(t.Percent.new(50u8)), 1u8)
+    core.check.eq(t.grade(t.Percent.new(100u8)), 2u8)
+    core.check.eq(t.sign(t.Temp.new(-40i16)), -1i8)
+    core.check.eq(t.sign(t.Temp.new(0i16)), 0i8)
+    core.check.eq(t.sign(t.Temp.new(60i16)), 1i8)
+    core.check.eq(t.bucket(9u8), 0u8)
+    core.check.eq(t.bucket(255u8), 1u8)
+end t.grade.test_match
+";
+
+#[test]
+fn range_pattern_counts_exhaustiveness_by_range_and_runs_on_vm_and_native() {
+    let t = Tmp::new_strict("range_match", MATCH_OK);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+}
+
+#[test]
+fn range_pattern_reports_gaps_dead_arms_and_bad_bounds() {
+    let cases: [(&str, &str, &str); 8] = [
+        ("gap", "E2021", "fn t.f(p: t.Percent) -> u8 uses [] panics never\n    match p {\n        0..=49 => 0u8\n        51..=100 => 1u8\n    }\nend t.f\n"),
+        ("short_top", "E2021", "fn t.f(p: t.Percent) -> u8 uses [] panics never\n    match p {\n        0..=99 => 0u8\n    }\nend t.f\n"),
+        ("dead", "E2052", "fn t.f(p: t.Percent) -> u8 uses [] panics never\n    match p {\n        0..=60 => 0u8\n        10..=50 => 1u8\n        _ => 2u8\n    }\nend t.f\n"),
+        ("above_range", "E2087", "fn t.f(p: t.Percent) -> u8 uses [] panics never\n    match p {\n        0..=101 => 0u8\n        _ => 1u8\n    }\nend t.f\n"),
+        ("lit_above_range", "E2087", "fn t.f(p: t.Percent) -> u8 uses [] panics never\n    match p {\n        200u8 => 0u8\n        _ => 1u8\n    }\nend t.f\n"),
+        ("empty", "E2087", "fn t.f(b: u8) -> u8 uses [] panics never\n    match b {\n        9..=1 => 0u8\n        _ => 1u8\n    }\nend t.f\n"),
+        ("plain_int_gap", "E2021", "fn t.f(b: u8) -> u8 uses [] panics never\n    match b {\n        0..=9 => 0u8\n        11..=255 => 1u8\n    }\nend t.f\n"),
+        ("on_str", "E2023", "fn t.f(s: &str) -> u8 uses [] panics never\n    match s {\n        1..=9 => 0u8\n        _ => 1u8\n    }\nend t.f\n"),
+    ];
+    for (name, code, body) in cases {
+        let got = code_of(&format!("range_pat_{name}"), &prog(body));
+        assert!(got.iter().any(|c| c == code), "{name}: {code} not in {got:?}");
+    }
+}
+
 fn code_of(name: &str, src: &str) -> Vec<String> {
     let t = Tmp::new_raw(name, src);
     codes(&text(&run(&["check", "--json"], &t.0).stdout))

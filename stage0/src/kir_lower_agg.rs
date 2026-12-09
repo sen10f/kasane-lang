@@ -1493,6 +1493,17 @@ impl<'a> Lw<'a> {
     pub(super) fn pat(&mut self, p: &V, val: VId, ty: Ty, fail: Option<usize>) -> LR<Vec<(String, VId, Ty)>> {
         let line = nline(p);
         let mut out = vec![];
+        // 範囲型の値への整数・範囲のパターンは、中の整数 (欄 `value`、位置 0) で比べる。
+        if let (Ty::Agg(ai), "PLit") = (ty, nname(p)) {
+            let d = self.agg_def(ai).clone();
+            if let AggKind::Struct(fs) = &d.kind {
+                if fs.len() == 1 && fs[0].ty.is_int() && self.p.defs.iter().any(|x| x.range.is_some() && x.name == d.name) {
+                    let it = fs[0].ty;
+                    let x = self.emit(it, Op::Field { a: val, off: 0 });
+                    return self.pat(p, x, it, fail);
+                }
+            }
+        }
         match nname(p) {
             "PWild" => {}
             "PBind" => out.push((st(&nf(p)[0]), val, ty)),
@@ -1512,6 +1523,24 @@ impl<'a> Lw<'a> {
                         let k = self.emit(Ty::Bool, Op::Const(b));
                         let c = self.emit(Ty::Bool, Op::Cmp { cc: crate::kir::Cc::Eq, ty: Ty::Bool, a: val, b: k });
                         self.test(c, fl);
+                    }
+                    "range" => {
+                        let Some(fl) = fail else {
+                            return self.err(line, "let の束縛は反駁可能でない");
+                        };
+                        if !ty.is_int() {
+                            return self.err(line, "範囲のパターンの型が整数でない");
+                        }
+                        let lo = parse_int(&lf[1]).ok_or_else(|| format!("行 {}: 範囲パターンが扱えない", line))?;
+                        let hi = parse_int(&lf[2]).ok_or_else(|| format!("行 {}: 範囲パターンが扱えない", line))?;
+                        if lo > hi || lo < ty.min() || hi > ty.max() {
+                            return self.err(line, format!("範囲パターンが {} の範囲にない", ty.name()));
+                        }
+                        let (kl, kh) = (self.emit(ty, Op::Const(lo)), self.emit(ty, Op::Const(hi)));
+                        let ge = self.emit(Ty::Bool, Op::Cmp { cc: crate::kir::Cc::Ge, ty, a: val, b: kl });
+                        self.test(ge, fl);
+                        let le = self.emit(Ty::Bool, Op::Cmp { cc: crate::kir::Cc::Le, ty, a: val, b: kh });
+                        self.test(le, fl);
                     }
                     "int" | "byte" => {
                         let Some(fl) = fail else {

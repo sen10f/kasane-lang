@@ -1574,6 +1574,21 @@ impl Parser {
         let c = self.cur().clone();
         if matches!(c.kind, "int" | "float" | "str" | "char" | "byte" | "bstr") {
             let l = self.lit_tok(&c)?;
+            // 範囲のパターン `lo..=hi` (閉区間だけ。整数どうし)。Lit の形は `range`・下端・上端・接尾辞。
+            if c.kind == "int" && self.accept_range_dots() {
+                let h = self.cur().clone();
+                if h.kind != "int" {
+                    return self.err("a range pattern is `lo..=hi` with integer literals");
+                }
+                let hl = self.lit_tok(&h)?;
+                let (lo, lsfx) = (crate::check::nf(&l)[1].clone(), crate::check::nf(&l)[2].clone());
+                let (hi, hsfx) = (crate::check::nf(&hl)[1].clone(), crate::check::nf(&hl)[2].clone());
+                let sfx = if matches!(lsfx, V::S(_)) { lsfx.clone() } else { hsfx.clone() };
+                if matches!((&lsfx, &hsfx), (V::S(a), V::S(b)) if a != b) {
+                    return self.err("the two ends of a range pattern have different type suffixes");
+                }
+                return Ok(ndl(c.pos(), "PLit", vec![nd("Lit", vec![s("range"), lo, hi, sfx])]));
+            }
             return Ok(ndl(c.pos(), "PLit", vec![l]));
         }
         if c.kind == "kw" && (c.text == "true" || c.text == "false") {

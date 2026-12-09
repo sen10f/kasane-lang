@@ -1,0 +1,27 @@
+type app.range.Percent = u8 range 0..=100 pub
+
+type app.range.Temp = i16 range -40..=60
+
+fn app.range.grade(p: app.range.Percent) -> u8 uses [] panics never pub
+    match p {
+        0..=49 => 0u8
+        50..=89 => 1u8
+        90..=100 => 2u8
+    }
+end app.range.grade
+
+fn app.range.half(p: app.range.Percent) -> u8 uses [] panics never pub
+    p.get() / 2u8
+end app.range.half
+
+fn app.range.make(x: u8) -> Result<app.range.Percent, core.num.TryFromIntError> uses [] panics never pub
+    app.range.Percent.try_from_u8(x)
+end app.range.make
+
+fn app.range.top() -> app.range.Percent uses [] panics never pub
+    app.range.Percent.new(100u8)
+end app.range.top
+
+fn app.range.zero_c() -> bool uses [] panics never pub
+    app.range.Temp.new(0i16) > app.range.Temp.new(-40i16)
+end app.range.zero_c

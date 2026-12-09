@@ -781,6 +781,10 @@ mod tests {
         assert_eq!(codes("fn d.f() -> u32 uses [] panics never pub", "fn d.f() -> u32 uses [] panics may pub", false), vec!["E9060"]);
         // 効果の外の字面が違えば E9061。
         assert_eq!(codes(o, "fn d.f() -> u64 uses [io.fs.read] panics may pub", true), vec!["E9061"]);
+        // 範囲型の範囲の変化は定義の全文の違いなので E9061 (範囲が広がる・狭まる向きの区別は段 D と一緒に決める)。
+        for n in ["type d.P = u8 range 0..=50 pub", "type d.P = u8 range 0..=200 pub", "type d.P = u8 pub"] {
+            assert_eq!(codes("type d.P = u8 range 0..=100 pub", n, true), vec!["E9061"], "{n}");
+        }
     }
 }
 

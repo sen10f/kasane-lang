@@ -1,0 +1,29 @@
+#[range(0, 100)]
+pub struct Percent(u8);
+
+#[range(-40, 60)]
+struct Temp(i16);
+
+pub fn grade(p: Percent) -> u8 {
+    match p {
+        0..=49 => 0u8,
+        50..=89 => 1u8,
+        90..=100 => 2u8,
+    }
+}
+
+pub fn half(p: Percent) -> u8 {
+    p.get() / 2u8
+}
+
+pub fn make(x: u8) -> Result<Percent, core::num::TryFromIntError> {
+    Percent::try_from_u8(x)
+}
+
+pub fn top() -> Percent {
+    Percent::new(100u8)
+}
+
+pub fn zero_c() -> bool {
+    Temp::new(0i16) > Temp::new(-40i16)
+}

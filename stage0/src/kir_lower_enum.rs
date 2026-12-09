@@ -946,6 +946,17 @@ impl<'a> Lw<'a> {
                 return Ok(c);
             }
         }
+        // 範囲型の値への整数・範囲のパターンは、中の整数 (欄 `value`、位置 0) で比べる。
+        if let (Ty::Agg(ai), "PLit") = (t, nname(p)) {
+            let d = self.agg_def(ai).clone();
+            if let AggKind::Struct(fs) = &d.kind {
+                if fs.len() == 1 && fs[0].ty.is_int() && self.p.defs.iter().any(|x| x.range.is_some() && x.name == d.name) {
+                    let it = fs[0].ty;
+                    let x = self.emit(it, Op::Field { a: v, off: 0 });
+                    return self.pat_test(p, x, it);
+                }
+            }
+        }
         // 集成体の型のパターン (列挙子・タプル・構造体) は集成体の判定に任せる。束縛だけは下の `PBind` で作る。
         if matches!(t, Ty::Agg(_)) && !matches!(nname(p), "PWild" | "PBind") {
             return self.agg_pat_test(p, v, t);
@@ -980,6 +991,18 @@ impl<'a> Lw<'a> {
                         }
                         let k = self.emit(t, Op::Const(x));
                         Ok(self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: t, a: v, b: k }))
+                    }
+                    // 範囲のパターン `lo..=hi` (閉区間): `lo <= v && v <= hi`。
+                    "range" if t.is_int() => {
+                        let lo = parse_int(&lf[1]).ok_or_else(|| format!("行 {}: 範囲パターンが扱えない", line))?;
+                        let hi = parse_int(&lf[2]).ok_or_else(|| format!("行 {}: 範囲パターンが扱えない", line))?;
+                        if lo > hi || lo < t.min() || hi > t.max() {
+                            return self.err(line, format!("範囲パターンが {} の範囲にない", t.name()));
+                        }
+                        let (kl, kh) = (self.emit(t, Op::Const(lo)), self.emit(t, Op::Const(hi)));
+                        let ge = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: t, a: v, b: kl });
+                        let le = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: t, a: v, b: kh });
+                        Ok(self.emit(Ty::Bool, Op::Bool(crate::kir::BoolOp::And, ge, le)))
                     }
                     "char" if t == Ty::U32 => {
                         let x = parse_int(&lf[1]).ok_or_else(|| format!("行 {}: 文字パターンが扱えない", line))?;

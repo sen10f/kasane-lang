@@ -89,3 +89,32 @@ fn integer_tuple_struct_translates_to_a_distinct_type() {
     assert_eq!(chk.status.code(), Some(0), "{}{}", text(&chk.stdout), text(&chk.stderr));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `#[range(lo, hi)]` を付けた整数 1 つのタプル構造体は範囲型に写り、範囲のパターン `lo..=hi` はそのまま通る (段 6)。
+/// 名前つきの欄・浮動小数・半開区間は E0070。
+#[test]
+fn range_attribute_translates_to_a_range_type() {
+    let dir = std::env::temp_dir().join(format!("ksnr_range_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("r.ksnr");
+    fs::write(&f, "#[range(0, 100)]\npub struct Pct(u8);\n\npub fn grade(p: Pct) -> u8 {\n    match p {\n        0..=49 => 0u8,\n        50..=100 => 1u8,\n    }\n}\n").unwrap();
+    let o = run(&["ksnr-translate", f.to_str().unwrap(), "t"], &dir);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let raw = text(&o.stdout);
+    assert!(raw.starts_with("type t.Pct = u8 range 0..=100 pub\n"), "{}", raw);
+    let t = Tmp::new_raw("ksnr_range", &raw);
+    assert_eq!(run(&["fix"], &t.0).status.code(), Some(0));
+    let chk = run(&["check"], &t.0);
+    assert_eq!(chk.status.code(), Some(0), "{}{}", text(&chk.stdout), text(&chk.stderr));
+    for (name, src) in [
+        ("on_named", "#[range(0, 1)]\npub struct P {\n    x: u8,\n}\n"),
+        ("float", "#[range(0, 1)]\npub struct P(f64);\n"),
+        ("half_open", "pub fn f(n: u8) -> u8 {\n    match n {\n        0..10 => 0u8,\n        _ => 1u8,\n    }\n}\n"),
+    ] {
+        let g = dir.join(format!("{name}.ksnr"));
+        fs::write(&g, src).unwrap();
+        let o = run(&["ksnr-translate", g.to_str().unwrap(), "t"], &dir);
+        assert!(text(&o.stderr).contains("E0070") || text(&o.stdout).contains("E0070"), "{name}: {}{}", text(&o.stdout), text(&o.stderr));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -920,12 +920,55 @@ impl<'a> W<'a> {
         let concrete = matches!(base, Ty::Prim(_) | Ty::Named(..) | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::Unit);
         let is_int = |t: &Ty| matches!(t, Ty::Prim(p) if INTS.contains(&p.as_str()));
         let is_float = |t: &Ty| matches!(t, Ty::Prim(p) if p == "f32" || p == "f64");
+        // 範囲型の値には整数・範囲のパターンを書ける (中の整数で比べる)。基の型は欄の型。
+        let range_base: Option<String> = match base {
+            Ty::Named(n, _, _) => self.p.types.get(n).and_then(|&i| self.p.defs[i].range.map(|_| i)).map(|i| match &self.p.defs[i].fields[0].1 {
+                crate::parser::V::L(f) if f.len() == 2 => crate::check::st(&f[1]),
+                v => crate::check::st(v),
+            }),
+            _ => None,
+        };
+        if kind == "range" {
+            // `lo..=hi` は整数と範囲型だけ。端は型の範囲に収まり lo <= hi (E2087)。
+            let (lo, hi) = (q.lit.get(1).and_then(|x| x.parse::<i128>().ok()), q.lit.get(2).and_then(|x| x.parse::<i128>().ok()));
+            let sfx = q.lit.get(3).filter(|x| !x.is_empty());
+            let prim = match base {
+                Ty::Prim(w) if INTS.contains(&w.as_str()) => Some(w.clone()),
+                _ => range_base.clone(),
+            };
+            if concrete && prim.is_none() {
+                self.diag("E2023", format!("a range pattern `lo..=hi` matches an integer or a range type, not a value of type `{}`", scrut.show()), line);
+                return;
+            }
+            if let (Some(sf), Some(w)) = (sfx, &prim) {
+                if sf != w {
+                    self.diag("E2023", format!("literal pattern of type `{}` does not match the scrutinee type `{}`", sf, w), line);
+                    return;
+                }
+            }
+            let (Some(lo), Some(hi)) = (lo, hi) else { return };
+            if lo > hi {
+                self.diag("E2087", format!("the range pattern {}..={} is empty (the lower end is above the upper end)", lo, hi), line);
+            }
+            if let Some(w) = &prim {
+                let (mut tmin, mut tmax) = crate::program::int_bounds(w);
+                if let Ty::Named(n, _, _) = base {
+                    if let Some((a, b)) = self.p.types.get(n).and_then(|&i| self.p.defs[i].range) {
+                        (tmin, tmax) = (a, b);
+                    }
+                }
+                if lo < tmin || hi > tmax {
+                    self.diag("E2087", format!("the range pattern {}..={} is outside the values {}..={} of `{}`", lo, hi, tmin, tmax, scrut.show()), line);
+                }
+            }
+            return;
+        }
         let (ok, what) = match kind.as_str() {
             "str" => (matches!(base, Ty::Prim(p) if p == "str"), "&str"),
             "char" => (matches!(base, Ty::Prim(p) if p == "char"), "char"),
             "byte" => (matches!(base, Ty::Prim(p) if p == "u8"), "u8"),
             "bool" => (matches!(base, Ty::Prim(p) if p == "bool"), "bool"),
-            "int" => (is_int(base), "an integer"),
+            "int" => (is_int(base) || range_base.is_some(), "an integer"),
             "float" => (is_float(base), "a float"),
             _ => (true, ""),
         };
@@ -937,6 +980,18 @@ impl<'a> W<'a> {
             self.diag("E2023", "a float literal cannot be a pattern (it matches -0.0 but never NaN); compare with `==` or `a.total_cmp(b)` in an `if`".to_string(), line);
         }
         if let Some(s) = q.lit.get(1) {
+            if let (Some(w), true) = (&range_base, kind == "int") {
+                if w != s {
+                    self.diag("E2023", format!("literal pattern of type `{}` does not match the scrutinee type `{}`", s, w), line);
+                }
+                if let (Some(v), Ty::Named(n, _, _)) = (q.path.get(1).and_then(|x| x.parse::<i128>().ok()), base) {
+                    if let Some((a, b)) = self.p.types.get(n).and_then(|&i| self.p.defs[i].range) {
+                        if v < a || v > b {
+                            self.diag("E2087", format!("the literal pattern {} is outside the values {}..={} of `{}`", v, a, b, scrut.show()), line);
+                        }
+                    }
+                }
+            }
             if let Ty::Prim(w) = base {
                 if w != s && INTS.iter().chain(["f32", "f64"].iter()).any(|x| x == w) {
                     self.diag("E2023", format!("literal pattern of type `{}` does not match the scrutinee type `{}`", s, w), line);
