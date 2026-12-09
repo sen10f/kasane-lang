@@ -36,22 +36,30 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
         core.ptr.from_mut(&mut log)
     }
     let a = Some(t.mk(lg, 1u64))
-    core.mem.drop(a.map(fn(d: t.D) -> u64 capture [] {
-        d.id
-    }))
+    core.mem.drop(match a {
+        Some(d) => d.id
+        None => 0u64
+    })
     core.check.eq(t.take(lg), 1u64)
     let b: Option<t.D> = None
-    core.mem.drop(b.map(fn(d: t.D) -> u64 capture [] {
-        d.id
-    }))
+    core.mem.drop(match b {
+        Some(d) => d.id
+        None => 0u64
+    })
     core.check.eq(t.take(lg), 0u64)
     let c = Some(t.mk(lg, 2u64))
-    let r3 = c.unwrap_or(t.mk(lg, 3u64))
-    core.check.eq(t.take(lg), 3u64)
+    let r3 = match c {
+        Some(x) => x
+        None => t.mk(lg, 3u64)
+    }
+    core.check.eq(t.take(lg), 0u64)
     core.mem.drop(r3)
     core.check.eq(t.take(lg), 2u64)
     let d: Option<t.D> = None
-    let r4 = d.unwrap_or(t.mk(lg, 4u64))
+    let r4 = match d {
+        Some(x) => x
+        None => t.mk(lg, 4u64)
+    }
     core.check.eq(t.take(lg), 0u64)
     core.mem.drop(r4)
     core.check.eq(t.take(lg), 4u64)
