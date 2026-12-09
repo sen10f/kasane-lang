@@ -12,7 +12,7 @@ fn t.Boxed.m(self: &Self) -> () uses [io.console.out] panics never impls t.Tr<[i
 end t.Boxed.m
 
 fn t.add2[P: panics](a: u32, b: u32) -> u32 uses [] panics P
-    a.saturating_add(b)
+    (core.num.Saturating.new(a) + core.num.Saturating.new(b)).get()
 end t.add2
 
 fn t.apply[E: uses](f: fn() -> () uses [E] panics never) -> () uses [E] panics never

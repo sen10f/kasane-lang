@@ -90,7 +90,7 @@ end t.oom
 fn t.produce(tx: std.sync.Sender<u32>, count: u32) -> () uses [state] panics may
     let mut i = 1u32
     while i <= count {
-        core.mem.drop(match tx.send(i.wrapping_mul(i)) {
+        core.mem.drop(match tx.send((core.num.Wrapping.new(i) * core.num.Wrapping.new(i)).get()) {
             Ok(_) => 0u32
             Err(_) => core.panic.panic("send failed")
         })

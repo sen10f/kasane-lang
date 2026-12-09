@@ -23,11 +23,11 @@ fn t.fmt_u(v: u64) -> Result<std.string.String, alloc.alloc.AllocError> uses [al
 end t.fmt_u
 
 fn t.joined(text: &str, sep: &str) -> usize uses [] panics never
-    let mut total = 0usize
+    let mut total = core.num.Wrapping.new(0usize)
     for p in text.split(sep) {
-        total = total.wrapping_mul(10usize).wrapping_add(p.len())
+        total = total * core.num.Wrapping.new(10usize) + core.num.Wrapping.new(p.len())
     }
-    total
+    total.get()
 end t.joined
 
 fn t.last_piece_is(text: &str, sep: &str, want: &str) -> bool uses [] panics never
@@ -45,14 +45,14 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
 end t.main
 
 fn t.pieces(text: &str, sep: &str) -> usize uses [] panics never
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for p in text.split(sep) {
-        n = n.wrapping_add(1usize)
+        n = n + core.num.Wrapping.new(1usize)
         if p.is_empty() {
-            n = n.wrapping_add(100usize)
+            n = n + core.num.Wrapping.new(100usize)
         }
     }
-    n
+    n.get()
 end t.pieces
 
 fn t.run() -> Result<(), alloc.alloc.AllocError> uses [alloc] panics may

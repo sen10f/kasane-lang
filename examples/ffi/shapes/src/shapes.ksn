@@ -83,7 +83,7 @@ fn shapes.vertex(x: f64, y: f64, user: *mut shapes.Acc) -> () uses [] panics nev
         let acc = core.ptr.read(user)
         let sum = acc.sum + x + y
         core.ptr.write(user, shapes.Acc {
-            count: acc.count.wrapping_add(1i32)
+            count: (core.num.Wrapping.new(acc.count) + core.num.Wrapping.new(1i32)).get()
             sum: sum
         })
     }

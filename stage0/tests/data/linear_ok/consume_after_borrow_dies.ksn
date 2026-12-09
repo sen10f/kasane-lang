@@ -11,7 +11,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let r2 = &s2
     let n = t.peek(r2)
     let r3 = &s2
-    core.mem.drop(t.peek(r3).wrapping_add(n))
+    core.mem.drop((core.num.Wrapping.new(t.peek(r3)) + core.num.Wrapping.new(n)).get())
     t.consume(s2)
     Ok(())
 end t.main

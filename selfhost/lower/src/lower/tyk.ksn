@@ -897,7 +897,9 @@ fn lower.tyk.vec_item(env: &types.env.Env, c: &mut lower.cx.Cx, f: usize) -> Res
     }
     let mut v = 0usize
     for b in num.as_bytes().iter() {
-        v = v * 10usize + usize.from_u8(b.wrapping_sub(48u8))
+        let v900 = core.num.Wrapping.new(*b)
+        let w900 = (v900 - core.num.Wrapping.new(48u8)).get()
+        v = v * 10usize + usize.from_u8(w900)
     }
     Ok(lower.tyk.VECO + v)
 end lower.tyk.vec_item

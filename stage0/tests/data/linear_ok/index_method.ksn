@@ -1,5 +1,5 @@
 fn t.main() -> () uses [] panics may
     let a = [1u8, 2u8]
-    let b = a[0usize].wrapping_add(1u8)
+    let b = (core.num.Wrapping.new(a[0usize]) + core.num.Wrapping.new(1u8)).get()
     core.mem.drop(b)
 end t.main

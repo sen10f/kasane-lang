@@ -12,7 +12,7 @@ fn t.both(p: t.Pair) -> u32 uses [] panics never
         a: a
         b: b
     } = p
-    t.close(a).wrapping_add(t.close(b))
+    (core.num.Wrapping.new(t.close(a)) + core.num.Wrapping.new(t.close(b))).get()
 end t.both
 
 fn t.close(r: t.Res) -> u32 uses [] panics never

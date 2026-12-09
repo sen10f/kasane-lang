@@ -21,14 +21,14 @@ end borrow.base.Tab
 
 fn borrow.base.block_end(p: &parse.cur.P, open: usize) -> usize uses [] panics never pub
     let n = p.toks.len()
-    let mut depth = 0usize
+    let mut depth = core.num.Wrapping.new(0usize)
     for k in core.iter.range(open, n) {
         if borrow.base.is_op_tok(p, k, 123u32) {
-            depth = depth.wrapping_add(1usize)
+            depth = depth + core.num.Wrapping.new(1usize)
         }
         if borrow.base.is_op_tok(p, k, 125u32) {
-            depth = depth.wrapping_sub(1usize)
-            if depth == 0usize {
+            depth = depth - core.num.Wrapping.new(1usize)
+            if depth.get() == 0usize {
                 return k
             }
         }

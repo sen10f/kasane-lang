@@ -2,20 +2,20 @@ fn t.big() -> Result<(), std.http.Error> uses [alloc, io.console.out] panics nev
     let mut d = std.http.ResponseDecoder.new(8192usize, 262_144usize)
     d.feed(b"HTTP/1.0 200 OK\r\n\r\n")?
     let chunk = [0u8; 16_384]
-    let mut fed = 0usize
-    let mut got = 0usize
+    let mut fed = core.num.Saturating.new(0usize)
+    let mut got = core.num.Saturating.new(0usize)
     let mut peak = 0usize
     let mut outcome = "none"
-    while fed < 268_000_000usize {
+    while fed.get() < 268_000_000usize {
         match d.feed(&chunk) {
             Ok(_) => {
-                fed = fed.saturating_add(16_384usize)
+                fed = fed + core.num.Saturating.new(16_384usize)
                 let b = d.buffered()
                 if b > peak {
                     peak = b
                 }
                 let part = d.take_body()?
-                got = got.saturating_add(part.len())
+                got = got + core.num.Saturating.new(part.len())
             }
             Err(e) => {
                 outcome = t.name(e)
@@ -27,9 +27,9 @@ fn t.big() -> Result<(), std.http.Error> uses [alloc, io.console.out] panics nev
     line.push_str("big ")?
     line.push_str(outcome)?
     line.push_str(" fed=")?
-    line.push_u64(u64.from_usize(fed))?
+    line.push_u64(u64.from_usize(fed.get()))?
     line.push_str(" got=")?
-    line.push_u64(u64.from_usize(got))?
+    line.push_u64(u64.from_usize(got.get()))?
     line.push_str(" peak=")?
     line.push_u64(u64.from_usize(peak))?
     std.io.print_line(line.as_str())?
@@ -98,8 +98,8 @@ fn t.name(e: std.http.Error) -> &'static str uses [] panics never
         std.http.Error.HeadTooLarge => "HeadTooLarge"
         std.http.Error.Truncated => "Truncated"
         std.http.Error.Unsupported => "Unsupported"
-        std.http.Error.Io(_x) => "Io"
-        std.http.Error.Alloc(_a) => "Alloc"
+        std.http.Error.Io(_) => "Io"
+        std.http.Error.Alloc(_) => "Alloc"
     }
 end t.name
 
@@ -152,13 +152,13 @@ end t.report
 
 fn t.slow(tag: &str, msg: &[u8]) -> Result<(), std.http.Error> uses [alloc, io.console.out] panics never
     let mut d = std.http.ResponseDecoder.new(8192usize, 1024usize)
-    let mut i = 0usize
-    while i < msg.len() {
-        match msg.sub(i, i.saturating_add(1usize)) {
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < msg.len() {
+        match msg.sub(i.get(), (i + core.num.Saturating.new(1usize)).get()) {
             Some(p) => d.feed(p)?
             None => return Err(std.http.Error.BadRequest)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     d.finish()?
     t.report(tag, &mut d)

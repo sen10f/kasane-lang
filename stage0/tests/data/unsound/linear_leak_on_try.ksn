@@ -5,7 +5,7 @@ end t.Res
 fn t.bad() -> Result<u32, std.net.Error> uses [] panics never
     let r = t.open()
     let n = t.check(2u32)?
-    Ok(t.close(r).wrapping_add(n))
+    Ok((core.num.Wrapping.new(t.close(r)) + core.num.Wrapping.new(n)).get())
 end t.bad
 
 fn t.check(n: u32) -> Result<u32, std.net.Error> uses [] panics never

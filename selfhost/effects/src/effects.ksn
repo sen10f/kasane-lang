@@ -21,7 +21,7 @@ fn effects.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
             }
             None => core.mem.drop(0u8)
         }
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     for j in core.iter.range(0usize, fs.items.len()) {
         let nm = effects.fns.name_of(&fs, j)
@@ -40,7 +40,7 @@ fn effects.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
             }
             None => core.mem.drop(0u8)
         }
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     effects.drop.check(&mut acc, &tout)?
     let ncand = acc.cs.len()

@@ -5,7 +5,7 @@ end t.Node
 fn t.bump(arr: &mut [t.Node]) -> () uses [] panics never
     match arr.get_mut(0usize) {
         Some(nd) => {
-            nd.v = nd.v.wrapping_add(1u32)
+            nd.v = (core.num.Wrapping.new(nd.v) + core.num.Wrapping.new(1u32)).get()
         }
         None => core.mem.drop(0u8)
     }

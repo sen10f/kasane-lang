@@ -1,5 +1,10 @@
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let n = 1u32.wrapping_add(0u32).wrapping_add(0u32).wrapping_add(0u32).wrapping_add(0u32).wrapping_add(0u32)
+    let v2 = core.num.Wrapping.new(1u32)
+    let v2a = v2 + core.num.Wrapping.new(0u32)
+    let v2b = v2a + core.num.Wrapping.new(0u32)
+    let v2c = v2b + core.num.Wrapping.new(0u32)
+    let v2d = v2c + core.num.Wrapping.new(0u32)
+    let n = (v2d + core.num.Wrapping.new(0u32)).get()
     core.mem.drop(n)
     Ok(())
 end t.main

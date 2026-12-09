@@ -23,13 +23,13 @@ type plugins.Slot
 end plugins.Slot
 
 fn plugins.Bus.dispatch(self: &mut plugins.Bus, event: &str) -> u32 uses [io.console.out] panics may pub
-    let mut total = 0u32
-    let mut i = 0usize
-    while i < self.handlers.len() {
-        total = total.wrapping_add(self.handlers[i].handler.handle(event))
-        i = i.wrapping_add(1usize)
+    let mut total = core.num.Wrapping.new(0u32)
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.handlers.len() {
+        total = total + core.num.Wrapping.new(self.handlers[i.get()].handler.handle(event))
+        i = i + core.num.Wrapping.new(1usize)
     }
-    total
+    total.get()
 end plugins.Bus.dispatch
 
 fn plugins.Bus.new() -> plugins.Bus uses [] panics never pub
@@ -48,13 +48,13 @@ end plugins.Bus.register
 
 impl plugins.Handler<[], never> for plugins.Counter
 fn plugins.Counter.handle(self: &mut plugins.Counter, _event: &str) -> u32 uses [] panics never impls plugins.Handler<[], never>
-    self.seen = self.seen.wrapping_add(1u32)
+    self.seen = (core.num.Wrapping.new(self.seen) + core.num.Wrapping.new(1u32)).get()
     self.seen
 end plugins.Counter.handle
 
 impl plugins.Handler<[io.console.out], never> for plugins.Logger
 fn plugins.Logger.handle(self: &mut plugins.Logger, event: &str) -> u32 uses [io.console.out] panics never impls plugins.Handler<[io.console.out], never>
-    self.calls = self.calls.wrapping_add(1u32)
+    self.calls = (core.num.Wrapping.new(self.calls) + core.num.Wrapping.new(1u32)).get()
     match std.io.print_line(event) {
         Ok(_) => self.calls
         Err(_) => 0u32
@@ -81,7 +81,7 @@ fn plugins.run() -> Result<u32, alloc.alloc.AllocError> uses [alloc, io.console.
     })?
     let first = bus.dispatch("start")
     let second = bus.dispatch("stop")
-    Ok(first.wrapping_add(second))
+    Ok((core.num.Wrapping.new(first) + core.num.Wrapping.new(second)).get())
 end plugins.run
 
 test plugins.run.test_dispatch_sums_handler_results

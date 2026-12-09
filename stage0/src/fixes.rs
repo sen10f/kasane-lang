@@ -2515,17 +2515,25 @@ fn wrapping_fix(file: &str, line: usize, col: usize, msg: &str, lines: &[String]
         let hoistable = Regex::new(r"^\s*(let |return |if |for |match |[a-z_][\w.]* = |[a-z_][\w.]*\()").unwrap().is_match(text)
             && !text.contains("=>")
             && !text.trim_end().ends_with(',');
-        if hoistable && !(lhs_ok && rest_ok) {
-            let w = fresh_name(lines, &[&format!("w{line}")]);
-            let hl = format!("{ind}let {w} = {new}");
-            let rl = format!("{before}{w}{after}");
-            return if hl.chars().count() <= 100 && rl.chars().count() <= 100 { vec![span(file, line, text, 0, text.len(), format!("{hl}\n{rl}"))] } else { vec![] };
-        }
-        if !(lhs_ok && rest_ok) {
+        let hoist = hoistable && !(lhs_ok && rest_ok);
+        if !hoist && !(lhs_ok && rest_ok) {
             return vec![];
         }
+        // 引き上げるときは、`let 名前 = (連なり).get()` を作って元の行の連なりを名前に置き換える。
+        let hname = fresh_name(lines, &[&format!("w{line}")]);
+        let (before, after, tail) = if hoist {
+            (format!("{ind}let {hname} = "), String::new(), Some(format!("{}{hname}{}", &text[..start], &text[end..])))
+        } else {
+            (before.to_string(), after.to_string(), None)
+        };
+        let (before, after) = (before.as_str(), after.as_str());
+        if let Some(t) = &tail {
+            if t.chars().count() > 100 {
+                return vec![];
+            }
+        }
         let fits = |ls: &[String]| ls.iter().all(|l| l.chars().count() <= 100);
-        let base = fresh_name(lines, &[&format!("w{line}")]);
+        let base = fresh_name(lines, &[&format!("v{line}")]);
         let tmp = |k: usize| if k == 0 { base.clone() } else { format!("{base}{}", (b'a' + (k - 1) as u8 % 26) as char) };
         let rw = format!("core.num.{kind}.new({})", unparen(&recv_s));
         // 段階 1: 受け手の包みだけを `let` に取る。段階 2: 演算の 1 段ごとに `let` を取る。
@@ -2539,7 +2547,10 @@ fn wrapping_fix(file: &str, line: usize, col: usize, msg: &str, lines: &[String]
         ls.push(format!("{before}({}).get(){after}", render_steps(&tmp(last), &steps[last..])));
         tries.push(ls);
         // 受け手が名前だけなら、包みは 1 つ目の演算の中に置いてよい (`let` を 1 つ減らす)。
-        for ls in tries {
+        for mut ls in tries {
+            if let Some(t) = &tail {
+                ls.push(t.clone());
+            }
             if fits(&ls) {
                 return vec![span(file, line, text, 0, text.len(), ls.join("\n"))];
             }

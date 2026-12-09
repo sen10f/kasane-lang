@@ -51,17 +51,17 @@ fn shortener_https.serve_listener(listener: &std.net.TcpListener, acceptor: &std
     let mut text = std.string.String.new()
     text.push_u64(u64.from_u16(port))?
     core.mem.drop(std.log.info("listening", &[("port", text.as_str())]))
-    let mut accepted = 0usize
-    let mut served = 0usize
-    while connections == 0usize || accepted < connections {
+    let mut accepted = core.num.Saturating.new(0usize)
+    let mut served = core.num.Saturating.new(0usize)
+    while connections == 0usize || accepted.get() < connections {
         let tcp = listener.accept()?
-        accepted = accepted.saturating_add(1usize)
+        accepted = accepted + core.num.Saturating.new(1usize)
         match acceptor.accept(tcp) {
             Ok(tls) => {
-                served = served.saturating_add(serve.connection(tls, &mut db)?)
+                served = served + core.num.Saturating.new(serve.connection(tls, &mut db)?)
             }
             Err(_) => core.mem.drop(std.log.warn("handshake failed", &[("peer", "client")]))
         }
     }
-    Ok(served)
+    Ok(served.get())
 end shortener_https.serve_listener

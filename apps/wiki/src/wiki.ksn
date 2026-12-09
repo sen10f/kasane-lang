@@ -30,10 +30,10 @@ fn wiki.remove_dir_all(path: &str) -> Result<(), wiki.error.Error> uses [alloc, 
         return Ok(())
     }
     let entries = std.fs.read_dir(path)?
-    let mut i = 0usize
+    let mut i = core.num.Saturating.new(0usize)
     let n = entries.len()
-    while i < n {
-        match entries.as_slice().get(i) {
+    while i.get() < n {
+        match entries.as_slice().get(i.get()) {
             Some(e) => {
                 let mut p = std.string.String.from_str(path)?
                 core.mem.drop(p.push_str("/"))
@@ -46,7 +46,7 @@ fn wiki.remove_dir_all(path: &str) -> Result<(), wiki.error.Error> uses [alloc, 
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     core.mem.drop(std.fs.remove_dir(path))
     Ok(())

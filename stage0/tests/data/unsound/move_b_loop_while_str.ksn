@@ -1,13 +1,13 @@
-fn t.consume(s: alloc.string.String) -> () uses [] panics never
+fn t.consume(s: std.string.String) -> () uses [] panics never
     core.mem.drop(s)
 end t.consume
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let s = std.string.String.new()
-    let mut i = 0u8
-    while i < 2u8 {
+    let mut i = core.num.Wrapping.new(0u8)
+    while i.get() < 2u8 {
         core.mem.drop(t.consume(s))
-        i = i.wrapping_add(1u8)
+        i = i + core.num.Wrapping.new(1u8)
     }
     Ok(())
 end t.main

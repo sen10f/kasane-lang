@@ -5,7 +5,7 @@ end t.consume
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let s = t.mk()
     let f = fn() -> usize capture [&s] {
-        t.peek(s).wrapping_add(s.len())
+        (core.num.Wrapping.new(t.peek(s)) + core.num.Wrapping.new(s.len())).get()
     }
     core.mem.drop(f())
     core.mem.drop(f())

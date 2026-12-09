@@ -101,7 +101,9 @@ fn csvtool.cmd.cols(start: usize) -> Result<(), csvtool.error.Error> uses [alloc
         match h.get(i) {
             Some(name) => {
                 let mut line = std.string.String.new()
-                line.push_u64(u64.from_usize(i.wrapping_add(1usize)))?
+                let v104 = core.num.Wrapping.new(i)
+                let w104 = (v104 + core.num.Wrapping.new(1usize)).get()
+                line.push_u64(u64.from_usize(w104))?
                 core.mem.drop(line.push('\t')?)
                 line.push_str(name.as_str())?
                 std.io.print_line(line.as_str())?
@@ -123,8 +125,12 @@ end csvtool.cmd.count
 
 fn csvtool.cmd.groupby(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
-    let key_spec = csvtool.cmd.arg_at(start.wrapping_add(1usize))?
-    let val_spec = csvtool.cmd.arg_at(start.wrapping_add(2usize))?
+    let v126 = core.num.Wrapping.new(start)
+    let w126 = (v126 + core.num.Wrapping.new(1usize)).get()
+    let key_spec = csvtool.cmd.arg_at(w126)?
+    let v127 = core.num.Wrapping.new(start)
+    let w127 = (v127 + core.num.Wrapping.new(2usize)).get()
+    let val_spec = csvtool.cmd.arg_at(w127)?
     let tbl = csvtool.cmd.load_table(path)?
     let key_col = match tbl.col_index(key_spec) {
         Some(c) => c
@@ -149,7 +155,9 @@ end csvtool.cmd.grow_one
 
 fn csvtool.cmd.head(start: usize) -> Result<(), csvtool.error.Error> uses [alloc, env.args, io.console.out, io.fs.read] panics never pub
     let path = csvtool.cmd.arg_at(start)?
-    let n_text = csvtool.cmd.arg_at(start.wrapping_add(1usize))?
+    let v152 = core.num.Wrapping.new(start)
+    let w152 = (v152 + core.num.Wrapping.new(1usize)).get()
+    let n_text = csvtool.cmd.arg_at(w152)?
     let n = match usize.parse(n_text) {
         Ok(v) => v
         Err(_) => return Err(error.usage())
@@ -251,7 +259,7 @@ end csvtool.cmd.read_text
 
 fn csvtool.cmd.resolve_cols(tbl: &csvtool.table.Table, start: usize) -> Result<std.vec.Vec<usize>, csvtool.error.Error> uses [alloc, env.args] panics never pub
     let mut cols = std.vec.Vec.new()
-    let mut i = start.wrapping_add(1usize)
+    let mut i = (core.num.Wrapping.new(start) + core.num.Wrapping.new(1usize)).get()
     let n = std.env.arg_count()
     while i < n {
         match csvtool.cmd.arg_at(i) {

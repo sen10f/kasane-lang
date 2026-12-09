@@ -170,10 +170,10 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
         if path_part.starts_with("/history/") {
             let bytes = path_part.as_bytes()
             let n = path_part.len()
-            let mut i = 9usize
+            let mut i = core.num.Saturating.new(9usize)
             let mut rest = std.string.String.new()
-            while i < n {
-                match bytes.get(i) {
+            while i.get() < n {
+                match bytes.get(i.get()) {
                     Some(b) => {
                         let c = match char.try_from_u32(u32.from_u8(*b)) {
                             Some(w) => w
@@ -183,7 +183,7 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                     }
                     None => core.mem.drop(0u8)
                 }
-                i = i.saturating_add(1usize)
+                i = i + core.num.Saturating.new(1usize)
             }
             let rest_bytes = rest.as_bytes()
             let rest_len = rest.as_str().len()
@@ -199,14 +199,15 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                     None => core.mem.drop(0u8)
                 }
                 if !done {
-                    slash_pos = slash_pos.saturating_add(1usize)
+                    let v202 = core.num.Saturating.new(slash_pos)
+                    slash_pos = (v202 + core.num.Saturating.new(1usize)).get()
                 }
             }
             if found_slash {
                 let mut page_name = std.string.String.new()
-                let mut j = 0usize
-                while j < slash_pos {
-                    match rest_bytes.get(j) {
+                let mut j = core.num.Saturating.new(0usize)
+                while j.get() < slash_pos {
+                    match rest_bytes.get(j.get()) {
                         Some(b) => {
                             let c = match char.try_from_u32(u32.from_u8(*b)) {
                                 Some(w) => w
@@ -216,12 +217,13 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                         }
                         None => core.mem.drop(0u8)
                     }
-                    j = j.saturating_add(1usize)
+                    j = j + core.num.Saturating.new(1usize)
                 }
                 let mut version_text = std.string.String.new()
-                let mut k = slash_pos.saturating_add(1usize)
-                while k < rest_len {
-                    match rest_bytes.get(k) {
+                let v222 = core.num.Saturating.new(slash_pos)
+                let mut k = core.num.Saturating.new((v222 + core.num.Saturating.new(1usize)).get())
+                while k.get() < rest_len {
+                    match rest_bytes.get(k.get()) {
                         Some(b) => {
                             let c = match char.try_from_u32(u32.from_u8(*b)) {
                                 Some(w) => w
@@ -231,7 +233,7 @@ fn wiki.router.route(page_store: &mut wiki.store.PageStore, method: &str, path: 
                         }
                         None => core.mem.drop(0u8)
                     }
-                    k = k.saturating_add(1usize)
+                    k = k + core.num.Saturating.new(1usize)
                 }
                 match usize.parse(version_text.as_str()) {
                     Ok(v) => return wiki.router.show_version(page_store, page_name.as_str(), v)
@@ -292,10 +294,10 @@ end wiki.router.save_page
 fn wiki.router.search_pages(page_store: &mut wiki.store.PageStore, query: &str) -> Result<wiki.router.Reply, wiki.error.Error> uses [alloc, io.fs.read] panics never
     let pages = page_store.list_pages()?
     let mut index = search.index_new()
-    let mut i = 0usize
+    let mut i = core.num.Saturating.new(0usize)
     let n = pages.len()
-    while i < n {
-        match pages.as_slice().get(i) {
+    while i.get() < n {
+        match pages.as_slice().get(i.get()) {
             Some(name) => {
                 let content = match page_store.load_latest(name.as_str()) {
                     Some(c) => c
@@ -305,7 +307,7 @@ fn wiki.router.search_pages(page_store: &mut wiki.store.PageStore, query: &str) 
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     let results = search.index_search(&index, query)?
     let body = html.search_view(query, results.as_slice())?

@@ -15,5 +15,5 @@ fn t.same(a: &t.Foo, b: &t.Foo, s: &str, u: &str) -> bool uses [] panics never
 end t.same
 
 fn t.sum(x: &u32, y: &u32) -> u32 uses [] panics never
-    x.wrapping_add(*y).wrapping_add(*x)
+    (core.num.Wrapping.new(*x) + core.num.Wrapping.new(*y) + core.num.Wrapping.new(*x)).get()
 end t.sum

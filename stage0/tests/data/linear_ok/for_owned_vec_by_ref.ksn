@@ -8,9 +8,9 @@ end t.main
 
 fn t.run() -> usize uses [] panics never
     let v: std.vec.Vec<u8> = std.vec.Vec.new()
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for _x in v.iter() {
-        n = n.wrapping_add(1usize)
+        n = n + core.num.Wrapping.new(1usize)
     }
-    n.wrapping_add(t.count(&v))
+    (n + core.num.Wrapping.new(t.count(&v))).get()
 end t.run

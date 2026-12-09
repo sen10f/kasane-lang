@@ -35,7 +35,7 @@ fn t.kind(c: char, b: bool, n: u32) -> u32 uses [] panics never
         7 => 1u32
         _ => 0u32
     }
-    a.wrapping_add(k).wrapping_add(m)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(k) + core.num.Wrapping.new(m)).get()
 end t.kind
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

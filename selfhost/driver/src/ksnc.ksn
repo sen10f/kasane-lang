@@ -24,16 +24,16 @@ fn ksnc.main() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars, io.c
     let mut dir = "."
     let mut check = false
     let mut stages = "rust"
-    let mut i = 0usize
-    while i < n {
-        let a = ksnc.tool.env_or_arg(i)
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < n {
+        let a = ksnc.tool.env_or_arg(i.get())
         if a == "--release" {
             release = true
         } else if a == "--check" {
             check = true
         } else if a == "--target" {
-            i = i.wrapping_add(1usize)
-            target = ksnc.tool.env_or_arg(i)
+            i = i + core.num.Wrapping.new(1usize)
+            target = ksnc.tool.env_or_arg(i.get())
         } else if a.starts_with("--stages=") {
             stages = ksnc.tool.after(a, "--stages=")
         } else if verb == "" {
@@ -41,7 +41,7 @@ fn ksnc.main() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars, io.c
         } else if a != "" {
             dir = a
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     if verb != "check" && verb != "build" && verb != "fmt" {
         ksnc.tool.say_err("usage: ksnc check|build|fmt [--stages=rust|kasane|both] ")?

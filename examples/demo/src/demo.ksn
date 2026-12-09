@@ -7,14 +7,14 @@ type demo.Counter derive [Debug, Clone] pub
 end demo.Counter
 
 fn demo.Counter.bump(self: &mut demo.Counter) -> () uses [] panics never pub
-    self.count = self.count.wrapping_add(1u32)
+    self.count = (core.num.Wrapping.new(self.count) + core.num.Wrapping.new(1u32)).get()
 end demo.Counter.bump
 
 fn demo.fib(n: u32) -> u32 uses [] panics never stack 4096 pub
     if n < 2u32 {
         return n
     }
-    demo.fib(n - 1u32).wrapping_add(demo.fib(n - 2u32))
+    (core.num.Wrapping.new(demo.fib(n - 1u32)) + core.num.Wrapping.new(demo.fib(n - 2u32))).get()
 end demo.fib
 
 fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
@@ -23,9 +23,9 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     }
     c.bump()
     c.bump()
-    let mut total = 0u32
+    let mut total = core.num.Wrapping.new(0u32)
     for x in core.iter.range(0u32, 5u32) {
-        total = total.wrapping_add(x)
+        total = total + core.num.Wrapping.new(x)
     }
     let v = shape.area(shape.Shape.Rect(3i32, 4i32))
     let mut vec = std.vec.Vec.new()
@@ -35,7 +35,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     }
     std.io.print_line("hello from demo")?
     core.check.eq(c.count, 2u32)
-    core.check.eq(total, 10u32)
+    core.check.eq(total.get(), 10u32)
     core.check.eq(v, 12i32)
     core.check.eq(vec.len(), 1usize)
     Ok(())

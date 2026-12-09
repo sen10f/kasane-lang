@@ -68,7 +68,7 @@ fn tutorial_ffi.vertex(x: f64, y: f64, user: *mut tutorial_ffi.Acc) -> () uses [
         let acc = core.ptr.read(user)
         let sum = acc.sum + x + y
         core.ptr.write(user, tutorial_ffi.Acc {
-            count: acc.count.wrapping_add(1i32)
+            count: (core.num.Wrapping.new(acc.count) + core.num.Wrapping.new(1i32)).get()
             sum: sum
         })
     }

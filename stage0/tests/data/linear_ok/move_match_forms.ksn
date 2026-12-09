@@ -34,7 +34,7 @@ fn t.copy_payload(r: &t.S, o: &Option<u32>) -> u32 uses [] panics never
         Some(y) => y
         None => 1u32
     }
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.copy_payload
 
 fn t.field_once(w: t.S) -> usize uses [] panics never
@@ -43,7 +43,7 @@ fn t.field_once(w: t.S) -> usize uses [] panics never
         None => 0usize
     }
     match w.name {
-        Some(s) => t.peek(&s).wrapping_add(n)
+        Some(s) => (core.num.Wrapping.new(t.peek(&s)) + core.num.Wrapping.new(n)).get()
         None => n
     }
 end t.field_once
@@ -69,5 +69,5 @@ fn t.twice_by_ref(o: Option<std.string.String>) -> usize uses [] panics never
         Some(s2) => t.peek(s2)
         None => 0usize
     }
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.twice_by_ref

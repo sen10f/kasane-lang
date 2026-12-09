@@ -1,12 +1,12 @@
 fn t.fan(base: usize, count: usize) -> usize uses [alloc, suspend] panics may
-    let mut sum = 0usize
+    let mut sum = core.num.Wrapping.new(0usize)
     for i in core.iter.range(0usize, count) {
         let h = std.task.spawn(fn() -> usize capture [move base, move i] {
-            t.leaf(base.wrapping_add(i))
+            t.leaf((core.num.Wrapping.new(base) + core.num.Wrapping.new(i)).get())
         })
-        sum = sum.wrapping_add(h.join_task())
+        sum = sum + core.num.Wrapping.new(h.join_task())
     }
-    sum
+    sum.get()
 end t.fan
 
 fn t.leaf(i: usize) -> usize uses [suspend] panics never
@@ -25,10 +25,12 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend, th
             let b = std.task.spawn(fn() -> usize capture [] {
                 t.fan(1000usize, 100usize)
             })
-            a.join_task().wrapping_add(b.join_task())
+            (core.num.Wrapping.new(a.join_task()) + core.num.Wrapping.new(b.join_task())).get()
         },
     )
     std.io.print_line("sum ok")?
-    core.check.eq(total, 4950usize.wrapping_add(100_000usize).wrapping_add(4950usize))
+    let v32 = core.num.Wrapping.new(4950usize)
+    let w32 = (v32 + core.num.Wrapping.new(100_000usize) + core.num.Wrapping.new(4950usize)).get()
+    core.check.eq(total, w32)
     Ok(())
 end t.main

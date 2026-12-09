@@ -16,7 +16,7 @@ end t.b
 
 fn t.bump(r: &mut u32) -> () uses [suspend] panics never
     std.task.yield_now()
-    *r = r.wrapping_add(1u32)
+    *r = (core.num.Wrapping.new(*r) + core.num.Wrapping.new(1u32)).get()
 end t.bump
 
 fn t.main() -> () uses [alloc, io.console, suspend, thread] panics may
@@ -40,7 +40,7 @@ fn t.say(n: u64) -> () uses [alloc, io.console] panics may
     let mut s = std.string.String.new()
     match s.push_u64(n) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.say

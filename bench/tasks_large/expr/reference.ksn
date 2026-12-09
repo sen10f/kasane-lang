@@ -55,7 +55,7 @@ fn bench.mul_op(t: bench.Tok) -> Option<u8> uses [] panics never
 end bench.mul_op
 
 fn bench.parse_expr(toks: &std.vec.Vec<bench.Tok>, cur: &mut bench.Cursor) -> Result<i64, bench.EvError> uses [] panics never stack 8192
-    let mut acc = bench.parse_term(toks, cur)?
+    let mut acc = core.num.Wrapping.new(bench.parse_term(toks, cur)?)
     loop {
         let op = match bench.peek(toks, cur) {
             Some(t) => bench.add_op(t)
@@ -66,15 +66,15 @@ fn bench.parse_expr(toks: &std.vec.Vec<bench.Tok>, cur: &mut bench.Cursor) -> Re
                 core.mem.drop(bench.take(toks, cur))
                 let rhs = bench.parse_term(toks, cur)?
                 if code == 0u8 {
-                    acc = acc.wrapping_add(rhs)
+                    acc = acc + core.num.Wrapping.new(rhs)
                 } else {
-                    acc = acc.wrapping_sub(rhs)
+                    acc = acc - core.num.Wrapping.new(rhs)
                 }
             }
             None => break
         }
     }
-    Ok(acc)
+    Ok(acc.get())
 end bench.parse_expr
 
 fn bench.parse_factor(toks: &std.vec.Vec<bench.Tok>, cur: &mut bench.Cursor) -> Result<i64, bench.EvError> uses [] panics never stack 8192
@@ -113,7 +113,7 @@ fn bench.parse_term(toks: &std.vec.Vec<bench.Tok>, cur: &mut bench.Cursor) -> Re
                 core.mem.drop(bench.take(toks, cur))
                 let rhs = bench.parse_factor(toks, cur)?
                 if code == 0u8 {
-                    acc = acc.wrapping_mul(rhs)
+                    acc = (core.num.Wrapping.new(acc) * core.num.Wrapping.new(rhs)).get()
                 } else {
                     match acc.checked_div(rhs) {
                         Some(v) => {
@@ -142,7 +142,7 @@ fn bench.take(toks: &std.vec.Vec<bench.Tok>, cur: &mut bench.Cursor) -> Option<b
         Some(t) => *t
         None => return None
     }
-    cur.pos = cur.pos.wrapping_add(1usize)
+    cur.pos = (core.num.Wrapping.new(cur.pos) + core.num.Wrapping.new(1usize)).get()
     Some(t)
 end bench.take
 
@@ -156,7 +156,7 @@ fn bench.tokenize(text: &str) -> Result<std.vec.Vec<bench.Tok>, bench.EvError> u
             None => break
         }
         if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 {
-            i = i.wrapping_add(1usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         } else if c >= 48u8 && c <= 57u8 {
             let mut n = 0u32
             let mut bad = false
@@ -170,7 +170,9 @@ fn bench.tokenize(text: &str) -> Result<std.vec.Vec<bench.Tok>, bench.EvError> u
                 }
                 match n.checked_mul(10u32) {
                     Some(t) => {
-                        match t.checked_add(u32.from_u8(d.wrapping_sub(48u8))) {
+                        let v173 = core.num.Wrapping.new(d)
+                        let w173 = (v173 - core.num.Wrapping.new(48u8)).get()
+                        match t.checked_add(u32.from_u8(w173)) {
                             Some(v) => {
                                 n = v
                                 ()
@@ -187,7 +189,7 @@ fn bench.tokenize(text: &str) -> Result<std.vec.Vec<bench.Tok>, bench.EvError> u
                         ()
                     }
                 }
-                i = i.wrapping_add(1usize)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
             }
             if bad {
                 return Err(bench.EvError.Syntax)
@@ -203,7 +205,7 @@ fn bench.tokenize(text: &str) -> Result<std.vec.Vec<bench.Tok>, bench.EvError> u
                 41u8 => toks.push(bench.Tok.RParen)?
                 _ => return Err(bench.EvError.Syntax)
             }
-            i = i.wrapping_add(1usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         }
     }
     Ok(toks)

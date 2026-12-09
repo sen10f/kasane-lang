@@ -11,7 +11,7 @@ fn t.main() -> Result<(), t.E> uses [] panics never
         Ok(s) => s
         Err(_) => "z"
     })
-    core.mem.drop(a.wrapping_add(b))
+    core.mem.drop((core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get())
     Ok(())
 end t.main
 

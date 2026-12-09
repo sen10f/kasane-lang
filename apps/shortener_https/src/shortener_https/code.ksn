@@ -7,9 +7,11 @@ const shortener_https.code.OFFSET: u64 = 46_656u64
 fn shortener_https.code.digit_char(d: u8) -> char uses [] panics never pub
     let mut base = b'0'
     if d >= 10u8 {
-        base = b'a'.wrapping_sub(10u8)
+        base = (core.num.Wrapping.new(b'a') - core.num.Wrapping.new(10u8)).get()
     }
-    match char.try_from_u32(u32.from_u8(base.wrapping_add(d))) {
+    let v12 = core.num.Wrapping.new(base)
+    let w12 = (v12 + core.num.Wrapping.new(d)).get()
+    match char.try_from_u32(u32.from_u8(w12)) {
         Some(c) => c
         None => '?'
     }
@@ -38,7 +40,8 @@ fn shortener_https.code.encode(n: u64) -> Result<std.string.String, shortener_ht
     let mut out = std.string.String.new()
     let len = digits.len()
     for k in core.iter.range(0usize, len) {
-        let at = len.wrapping_sub(k).wrapping_sub(1usize)
+        let v41 = core.num.Wrapping.new(len)
+        let at = (v41 - core.num.Wrapping.new(k) - core.num.Wrapping.new(1usize)).get()
         match digits.as_slice().get(at) {
             Some(d) => out.push(shortener_https.code.digit_char(*d))?
             None => return Err(error.Error.Corrupt)

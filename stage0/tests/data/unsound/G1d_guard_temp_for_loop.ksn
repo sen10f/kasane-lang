@@ -1,9 +1,9 @@
 static t.M: std.sync.Mutex<std.vec.Vec<u64>> = std.sync.Mutex.new(std.vec.Vec.new())
 
 fn t.main() -> () uses [thread] panics never
-    let mut total = 0u64
+    let mut total = core.num.Wrapping.new(0u64)
     for x in t.M.lock().get().iter() {
-        total = total.wrapping_add(*x)
+        total = total + core.num.Wrapping.new(*x)
     }
-    core.mem.drop(total)
+    core.mem.drop(total.get())
 end t.main

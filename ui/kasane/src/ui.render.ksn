@@ -192,7 +192,8 @@ fn ui.render.batch_rects(list: &[ui.render.Item], out: &mut [std.display.Rect]) 
                 }
                 ui.render.Item.ClipPush(c) => if let Some(slot) = slots.get_mut(stack_len) {
                     *slot = *c
-                    stack_len = stack_len.wrapping_add(1usize)
+                    let v195 = core.num.Wrapping.new(stack_len)
+                    stack_len = (v195 + core.num.Wrapping.new(1usize)).get()
                 }
                 ui.render.Item.ClipPop => if stack_len > 0usize {
                     stack_len = stack_len - 1usize
@@ -213,7 +214,7 @@ fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<
     if stack_len == 0usize {
         None
     } else {
-        match stack.get(stack_len.wrapping_sub(1usize)) {
+        match stack.get((core.num.Wrapping.new(stack_len) - core.num.Wrapping.new(1usize)).get()) {
             Some(c) => Some(*c)
             None => None
         }
@@ -408,14 +409,14 @@ fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]
     ctx.finish()
     let mut rgba = [0u8; 65_536]
     let got = ctx.readback(&mut rgba)
-    let mut ck = 0u64
+    let mut ck = core.num.Wrapping.new(0u64)
     let mut i = 0usize
     let limit = usize.from_u64(got)
     while i < limit {
-        ck = ck.wrapping_mul(31u64).wrapping_add(u64.from_u8(rgba[i]))
+        ck = ck * core.num.Wrapping.new(31u64) + core.num.Wrapping.new(u64.from_u8(rgba[i]))
         i = i + 1usize
     }
-    ck
+    ck.get()
 end ui.render.render_checksum
 
 fn ui.render.rgba(cr: f32, cg: f32, cb: f32, ca: f32) -> ui.render.Rgba uses [] panics never pub

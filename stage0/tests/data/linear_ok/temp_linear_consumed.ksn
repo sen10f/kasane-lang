@@ -26,5 +26,5 @@ end t.peek
 fn t.run() -> u32 uses [] panics never
     let r = t.open(2u32)
     let n = t.peek(&r)
-    n.wrapping_add(t.close(r))
+    (core.num.Wrapping.new(n) + core.num.Wrapping.new(t.close(r))).get()
 end t.run

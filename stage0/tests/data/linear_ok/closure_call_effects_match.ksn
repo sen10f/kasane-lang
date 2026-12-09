@@ -20,5 +20,5 @@ fn t.pure_caller() -> u8 uses [] panics never
 end t.pure_caller
 
 fn t.quiet(x: u8) -> u8 uses [] panics never
-    x.wrapping_add(1u8)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u8)).get()
 end t.quiet

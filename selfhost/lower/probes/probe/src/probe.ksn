@@ -9,7 +9,7 @@ type probe.P pub
 end probe.P
 
 fn probe.add(a: i32, b: i32) -> i32 uses [] panics never
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end probe.add
 
 fn probe.cnt(n: u32) -> u32 uses [] panics never

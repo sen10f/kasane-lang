@@ -103,12 +103,12 @@ fn wiki.server.serve(address: &str, data_dir: &str) -> Result<(), wiki.error.Err
 end wiki.server.serve
 
 fn wiki.server.serve_all(stream: &mut std.net.TcpStream, page_store: &mut wiki.store.PageStore, csrf_tokens: &mut wiki.csrf.CsrfManager, decoder: &mut std.http.Decoder) -> Result<usize, wiki.error.Error> uses [alloc, io.console.err, io.fs.read, io.fs.write, rand, time.wall] panics never
-    let mut served = 0usize
+    let mut served = core.num.Saturating.new(0usize)
     let mut more = true
     while more {
         match std.http.read_request(stream, decoder) {
             Ok(Some(request)) => {
-                served = served.saturating_add(1usize)
+                served = served + core.num.Saturating.new(1usize)
                 more = wiki.server.answer(stream, page_store, csrf_tokens, &request)?
             }
             Ok(None) => {
@@ -120,18 +120,19 @@ fn wiki.server.serve_all(stream: &mut std.net.TcpStream, page_store: &mut wiki.s
             }
         }
     }
-    Ok(served)
+    Ok(served.get())
 end wiki.server.serve_all
 
 fn wiki.server.serve_listener(listener: &std.net.TcpListener, page_store: &mut wiki.store.PageStore, csrf_tokens: &mut wiki.csrf.CsrfManager, connections: usize) -> Result<usize, wiki.error.Error> uses [alloc, io.console.err, io.fs.read, io.fs.write, rand, time.wall] panics never pub
-    let mut accepted = 0usize
-    let mut served = 0usize
-    while connections == 0usize || accepted < connections {
+    let mut accepted = core.num.Saturating.new(0usize)
+    let mut served = core.num.Saturating.new(0usize)
+    while connections == 0usize || accepted.get() < connections {
         let tcp = listener.accept()?
-        accepted = accepted.saturating_add(1usize)
-        served = served.saturating_add(wiki.server.connection(tcp, page_store, csrf_tokens)?)
+        accepted = accepted + core.num.Saturating.new(1usize)
+        let done = wiki.server.connection(tcp, page_store, csrf_tokens)?
+        served = served + core.num.Saturating.new(done)
     }
-    Ok(served)
+    Ok(served.get())
 end wiki.server.serve_listener
 
 test wiki.server.MAX_BODY.test_value

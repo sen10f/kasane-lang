@@ -37,24 +37,24 @@ end bench.Coin.value
 fn bench.Machine.add_product(self: &mut bench.Machine, name: &str, price: u32, qty: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let probe = std.string.String.from_str(name)?
     let mut idx: Option<usize> = None
-    let mut i = 0usize
-    while i < self.shelf.len() {
-        match self.shelf.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.shelf.len() {
+        match self.shelf.get(i.get()) {
             Some(p) => {
                 if p.name == probe {
-                    idx = Some(i)
+                    idx = Some(i.get())
                 }
                 ()
             }
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     match idx {
         Some(k) => {
             match self.shelf.get_mut(k) {
                 Some(p) => {
-                    p.qty = p.qty.wrapping_add(qty)
+                    p.qty = (core.num.Wrapping.new(p.qty) + core.num.Wrapping.new(qty)).get()
                     ()
                 }
                 None => ()
@@ -77,18 +77,18 @@ end bench.Machine.add_product
 
 fn bench.Machine.buy(self: &mut bench.Machine, name: &str) -> Result<u32, bench.VmError> uses [] panics never
     let mut found: Option<usize> = None
-    let mut i = 0usize
-    while i < self.shelf.len() {
-        match self.shelf.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.shelf.len() {
+        match self.shelf.get(i.get()) {
             Some(p) => {
                 if p.name.as_str() == name {
-                    found = Some(i)
+                    found = Some(i.get())
                 }
                 ()
             }
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     let idx = match found {
         Some(k) => k
@@ -107,17 +107,19 @@ fn bench.Machine.buy(self: &mut bench.Machine, name: &str) -> Result<u32, bench.
     }
     let credit = bench.Machine.credit(self)
     if credit < price {
-        return Err(bench.VmError.Short(price.wrapping_sub(credit)))
+        let v110 = core.num.Wrapping.new(price)
+        let w110 = (v110 - core.num.Wrapping.new(credit)).get()
+        return Err(bench.VmError.Short(w110))
     }
     match self.shelf.get_mut(idx) {
         Some(p) => {
-            p.qty = p.qty.wrapping_sub(1u32)
+            p.qty = (core.num.Wrapping.new(p.qty) - core.num.Wrapping.new(1u32)).get()
             ()
         }
         None => return Err(bench.VmError.NoProduct)
     }
     self.mode = bench.Mode.Idle
-    Ok(credit.wrapping_sub(price))
+    Ok((core.num.Wrapping.new(credit) - core.num.Wrapping.new(price)).get())
 end bench.Machine.buy
 
 fn bench.Machine.cancel(self: &mut bench.Machine) -> u32 uses [] panics never
@@ -137,7 +139,7 @@ fn bench.Machine.insert_coin(self: &mut bench.Machine, c: bench.Coin) -> u32 use
     let v = c.value()
     let total = match self.mode {
         bench.Mode.Idle => v
-        bench.Mode.Paid(amount) => amount.wrapping_add(v)
+        bench.Mode.Paid(amount) => (core.num.Wrapping.new(amount) + core.num.Wrapping.new(v)).get()
     }
     self.mode = bench.Mode.Paid(total)
     total

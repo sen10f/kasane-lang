@@ -34,12 +34,12 @@ fn app.net.parse_header(buf: &[u8]) -> Result<app.net.Header, app.net.ParseError
         Some(b) => *b
         None => return Err(app.net.ParseError.Empty)
     }
-    let mut total = 0usize
+    let mut total = core.num.Wrapping.new(0usize)
     for b in buf.iter() {
-        total = total.wrapping_add(usize.from_u8(*b))
+        total = total + core.num.Wrapping.new(usize.from_u8(*b))
     }
     Ok(app.net.Header {
-        size: total
+        size: total.get()
         flags: first
     })
 end app.net.parse_header

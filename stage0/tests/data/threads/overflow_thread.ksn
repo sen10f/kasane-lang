@@ -2,7 +2,8 @@ fn t.deep(n: u64) -> u64 uses [] panics never stack 1_000_000
     if n == 0u64 {
         0u64
     } else {
-        t.deep(n.wrapping_sub(1u64)).wrapping_add(1u64)
+        let m = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()
+        (core.num.Wrapping.new(t.deep(m)) + core.num.Wrapping.new(1u64)).get()
     }
 end t.deep
 
@@ -16,7 +17,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     )
     let handle = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let n = handle.join()
     core.mem.drop(std.io.print_line("unreachable"))

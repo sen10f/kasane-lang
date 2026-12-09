@@ -24,7 +24,9 @@ fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars
         let a = ksnc.clang.at(i)
         if a == "-x" {
             let kind = ksnc.clang.at(i + 1usize)
-            let file = ksnc.clang.at(i.wrapping_add(2usize))
+            let v27 = core.num.Wrapping.new(i)
+            let w27 = (v27 + core.num.Wrapping.new(2usize)).get()
+            let file = ksnc.clang.at(w27)
             if kind == "ir" {
                 ir = file
             } else if file.ends_with("sys.c") {
@@ -32,10 +34,10 @@ fn ksnc.clang.shim() -> Result<(), ksnc.Failure> uses [alloc, env.args, env.vars
             } else {
                 rt_core = true
             }
-            i = i.wrapping_add(3usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(3usize)).get()
         } else if a == "-o" {
             exe = ksnc.clang.at(i + 1usize)
-            i = i.wrapping_add(2usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(2usize)).get()
         } else if a == "-O1" || a == "-O2" {
             opt = a
             i = i + 1usize

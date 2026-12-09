@@ -7,7 +7,7 @@ type t.X
 end t.X
 
 fn t.X.handle(self: &t.X, extra: u32) -> u32 uses [] panics never
-    self.v.wrapping_add(extra)
+    (core.num.Wrapping.new(self.v) + core.num.Wrapping.new(extra)).get()
 end t.X.handle
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may

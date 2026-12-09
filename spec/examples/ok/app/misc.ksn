@@ -52,7 +52,7 @@ end app.misc.apply
 fn app.misc.call_all(items: &[i32], _h: &dyn std.net.Handler<[io.handle], never> + 'static, g: fn(i32) -> i32 uses [] panics never) -> i32 uses [] panics never pub
     for x in items.iter() {
         let y = g(*x)
-        core.mem.drop(y.wrapping_add(1i32))
+        core.mem.drop((core.num.Wrapping.new(y) + core.num.Wrapping.new(1i32)).get())
     }
     app.misc.apply(g)
 end app.misc.call_all
@@ -67,13 +67,14 @@ end app.misc.pick
 
 fn app.misc.sum(xs: &[i32]) -> i32 uses [] panics never pub
     let mut acc = 0i32
-    let mut i = 0usize
-    while i < xs.len() {
-        acc = acc.wrapping_add(match xs.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < xs.len() {
+        let item = match xs.get(i.get()) {
             Some(v) => v
             None => 0i32
-        })
-        i = i.wrapping_add(1usize)
+        }
+        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(item)).get()
+        i = i + core.num.Wrapping.new(1usize)
     }
     loop {
         if acc == 0i32 {
@@ -97,14 +98,14 @@ fn app.misc.sum(xs: &[i32]) -> i32 uses [] panics never pub
 end app.misc.sum
 
 fn app.misc.twice(x: u32) -> u32 const uses [] panics never pub
-    x.wrapping_mul(2u32)
+    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()
 end app.misc.twice
 
 fn app.misc.walk(n: u32) -> u32 uses [] panics never stack 4096 pub
     if n == 0u32 {
         return 0u32
     }
-    app.misc.walk(n.wrapping_sub(1u32))
+    app.misc.walk((core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get())
 end app.misc.walk
 
 test app.misc.sum.test_empty

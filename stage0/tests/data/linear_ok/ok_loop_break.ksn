@@ -19,17 +19,17 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
 end t.main
 
 fn t.ok(n: u32) -> u32 uses [] panics never
-    let mut i = 0u32
+    let mut i = core.num.Wrapping.new(0u32)
     loop {
         let r = t.open()
-        if i == n {
+        if i.get() == n {
             core.mem.drop(t.close(r))
             break
         }
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
         core.mem.drop(t.close(r))
     }
-    i
+    i.get()
 end t.ok
 
 fn t.open() -> t.Res uses [] panics never

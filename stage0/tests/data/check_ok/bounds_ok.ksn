@@ -14,7 +14,7 @@ end t.Slot
 
 impl t.Handler<[], never> for t.Counter
 fn t.Counter.handle(self: &mut t.Counter, _event: &str) -> u32 uses [] panics never impls t.Handler<[], never>
-    self.seen = self.seen.wrapping_add(1u32)
+    self.seen = (core.num.Wrapping.new(self.seen) + core.num.Wrapping.new(1u32)).get()
     self.seen
 end t.Counter.handle
 

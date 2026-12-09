@@ -73,7 +73,7 @@ fn parse.def.extern_def(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> u
         if parse.cur.kind(p) != parse.tok.Kind.Str {
             return Err(parse.cur.fail(p, parse.err.E_EXPECT, 0u32))
         }
-        link = p.pos.wrapping_add(1usize)
+        link = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(1usize)).get()
         parse.cur.advance(p)
     }
     parse.cur.expect_nl(p)?
@@ -273,20 +273,20 @@ fn parse.def.trait_fn(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> use
 end parse.def.trait_fn
 
 fn parse.def.type_attrs(p: &mut parse.cur.P) -> Result<(usize, usize), parse.err.Error> uses [alloc] panics never
-    let mut flags = 0usize
+    let mut flags = core.num.Wrapping.new(0usize)
     let mut derive = 0usize
     if parse.cur.accept_kw(p, parse.tok.CX_LAYOUT) {
         core.mem.drop(parse.cur.name_tok(p)?)
-        flags = 4usize
+        flags = core.num.Wrapping.new(4usize)
     }
     if parse.cur.is_kw(p, parse.tok.CX_DERIVE) {
         derive = parse.def.derive(p)?
     }
     if parse.cur.accept_kw(p, parse.tok.CX_LINEAR) {
-        flags = flags.wrapping_add(2usize)
+        flags = flags + core.num.Wrapping.new(2usize)
     }
-    flags = flags.wrapping_add(parse.def.accept_pub(p))
-    Ok((derive, flags))
+    flags = flags + core.num.Wrapping.new(parse.def.accept_pub(p))
+    Ok((derive, flags.get()))
 end parse.def.type_attrs
 
 fn parse.def.variant(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never

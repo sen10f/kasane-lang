@@ -62,7 +62,7 @@ fn types.ty.adt(ar: &mut types.ty.Arena, item: usize, ids: &std.vec.Vec<usize>) 
 end types.ty.adt
 
 fn types.ty.arg(ar: &types.ty.Arena, start: usize, k: usize) -> usize uses [] panics never pub
-    match ar.lst.as_slice().get(start.wrapping_add(k)) {
+    match ar.lst.as_slice().get((core.num.Wrapping.new(start) + core.num.Wrapping.new(k)).get()) {
         Some(v) => *v
         None => types.ty.UNKNOWN
     }
@@ -121,14 +121,14 @@ end types.ty.default_lit
 
 fn types.ty.find(ar: &types.ty.Arena, id: usize) -> usize uses [] panics never pub
     let mut cur = id
-    let mut steps = 0usize
+    let mut steps = core.num.Wrapping.new(0usize)
     loop {
         let n = types.ty.node(ar, cur)
-        if n.k != types.ty.K.Var || !n.m || steps > 10_000usize {
+        if n.k != types.ty.K.Var || !n.m || steps.get() > 10_000usize {
             break
         }
         cur = n.a
-        steps = steps.wrapping_add(1usize)
+        steps = steps + core.num.Wrapping.new(1usize)
     }
     cur
 end types.ty.find
@@ -156,39 +156,43 @@ fn types.ty.has_free(ar: &types.ty.Arena, id: usize, depth: usize) -> bool uses 
     }
     if n.k == types.ty.K.Adt || n.k == types.ty.K.Tuple {
         for k in core.iter.range(0usize, n.c) {
-            if types.ty.has_free(ar, types.ty.arg(ar, n.b, k), depth.wrapping_add(1usize)) {
+            let v159 = core.num.Wrapping.new(depth)
+            let w159 = (v159 + core.num.Wrapping.new(1usize)).get()
+            if types.ty.has_free(ar, types.ty.arg(ar, n.b, k), w159) {
                 return true
             }
         }
         return false
     }
     if n.k == types.ty.K.Ref || n.k == types.ty.K.Array || n.k == types.ty.K.Slice {
-        return types.ty.has_free(ar, n.a, depth.wrapping_add(1usize))
+        let v166 = core.num.Wrapping.new(depth)
+        let w166 = (v166 + core.num.Wrapping.new(1usize)).get()
+        return types.ty.has_free(ar, n.a, w166)
     }
     false
 end types.ty.has_free
 
 fn types.ty.int_id(name: &str) -> usize uses [] panics never pub
-    let mut k = 0usize
+    let mut k = core.num.Wrapping.new(0usize)
     let names_w = types.ty.INT_NAMES
     for w in names_w.split(" ") {
         if w == name {
             let base = types.ty.INT0
-            return base.wrapping_add(k)
+            return (core.num.Wrapping.new(base) + core.num.Wrapping.new(k.get())).get()
         }
-        k = k.wrapping_add(1usize)
+        k = k + core.num.Wrapping.new(1usize)
     }
     types.ty.UNKNOWN
 end types.ty.int_id
 
 fn types.ty.int_name(k: usize) -> &'static str uses [] panics never pub
-    let mut i = 0usize
+    let mut i = core.num.Wrapping.new(0usize)
     let names_w = types.ty.INT_NAMES
     for w in names_w.split(" ") {
-        if i == k {
+        if i.get() == k {
             return w
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     "?"
 end types.ty.int_name
@@ -244,14 +248,14 @@ end types.ty.push
 
 fn types.ty.strip(ar: &types.ty.Arena, id: usize) -> usize uses [] panics never pub
     let mut cur = types.ty.find(ar, id)
-    let mut steps = 0usize
+    let mut steps = core.num.Wrapping.new(0usize)
     loop {
         let n = types.ty.node(ar, cur)
-        if n.k != types.ty.K.Ref || steps > 100usize {
+        if n.k != types.ty.K.Ref || steps.get() > 100usize {
             break
         }
         cur = types.ty.find(ar, n.a)
-        steps = steps.wrapping_add(1usize)
+        steps = steps + core.num.Wrapping.new(1usize)
     }
     cur
 end types.ty.strip

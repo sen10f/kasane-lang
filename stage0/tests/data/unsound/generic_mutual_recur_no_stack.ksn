@@ -7,7 +7,7 @@ fn t.ping[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] pani
         return x
     }
     let y = f(x)
-    t.pong(f, y, n.wrapping_sub(1u32))
+    t.pong(f, y, (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get())
 end t.ping
 
 fn t.pong[F: core.ops.Fn<(u64,), u64>](f: F, x: u64, n: u32) -> u64 uses [] panics never

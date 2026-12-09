@@ -7,7 +7,7 @@ end wordcount.Error
 fn wordcount.add_word(counts: &mut std.collections.HashMap<std.string.String, usize>, word: &str) -> Result<(), wordcount.Error> uses [alloc] panics never
     match counts.get_mut_str(word) {
         Some(count) => {
-            *count = count.wrapping_add(1usize)
+            *count = (core.num.Wrapping.new(*count) + core.num.Wrapping.new(1usize)).get()
             Ok(())
         }
         None => {

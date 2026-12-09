@@ -47,7 +47,9 @@ end t.mk
 fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+        let v50 = core.num.Wrapping.new(old)
+        let w50 = (v50 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(id)).get()
+        core.ptr.write(log, w50)
     }
 end t.note
 
@@ -61,7 +63,7 @@ fn t.s_thread(lg: *mut u64) -> () uses [alloc, state, thread] panics may
     )
     match spawned {
         Ok(handle) => handle.join()
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     core.mem.drop(t.mk(lg, 6u64).id)
 end t.s_thread

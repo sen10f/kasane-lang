@@ -9,5 +9,5 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
 end t.main
 
 fn t.num(n: u64) -> u64 uses [] panics never
-    n.wrapping_add(1u64)
+    (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u64)).get()
 end t.num

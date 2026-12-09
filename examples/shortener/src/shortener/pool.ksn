@@ -6,17 +6,17 @@ import shortener.store
 import shortener.wire
 
 fn shortener.pool.accept_all(listener: &std.net.TcpListener, jobs: &std.sync.Sender<std.net.TcpStream>, count: usize) -> Result<usize, shortener.error.Error> uses [io.handle, state] panics never
-    let mut accepted = 0usize
-    while count == 0usize || accepted < count {
+    let mut accepted = core.num.Saturating.new(0usize)
+    while count == 0usize || accepted.get() < count {
         let stream = listener.accept()?
         match jobs.send(stream) {
             Ok(_u) => {
-                accepted = accepted.saturating_add(1usize)
+                accepted = accepted + core.num.Saturating.new(1usize)
             }
             Err(back) => core.mem.drop(back.value.close())
         }
     }
-    Ok(accepted)
+    Ok(accepted.get())
 end shortener.pool.accept_all
 
 fn shortener.pool.respond(stream: &mut std.net.TcpStream, give: &std.sync.Sender<shortener.store.Store>, take: &std.sync.Receiver<shortener.store.Store>) -> Result<(), shortener.error.Error> uses [alloc, io.fs.write, state] panics may
@@ -53,7 +53,7 @@ fn shortener.pool.run(left: usize, listener: &std.net.TcpListener, count: usize,
             shortener.pool.worker(worker_queue, worker_give, worker_take)
         },
     )
-    let rest = left.saturating_sub(1usize)
+    let rest = (core.num.Saturating.new(left) - core.num.Saturating.new(1usize)).get()
     let inner = shortener.pool.run(rest, listener, count, jobs, queue, give, take)
     match spawned {
         Ok(handle) => core.mem.drop(handle.join())
@@ -87,12 +87,12 @@ end shortener.pool.serve_one
 
 fn shortener.pool.worker(first: std.sync.Receiver<std.net.TcpStream>, give: std.sync.Sender<shortener.store.Store>, take: std.sync.Receiver<shortener.store.Store>) -> u64 uses [alloc, io.fs.write, state] panics may
     let mut queue = first
-    let mut served = 0u64
+    let mut served = core.num.Saturating.new(0u64)
     loop {
         match queue.recv() {
             Ok(stream) => match shortener.pool.serve_one(stream, &give, &take) {
                 Ok(_u) => {
-                    served = served.saturating_add(1u64)
+                    served = served + core.num.Saturating.new(1u64)
                 }
                 Err(_e) => {
                 }
@@ -105,5 +105,5 @@ fn shortener.pool.worker(first: std.sync.Receiver<std.net.TcpStream>, give: std.
             }
         }
     }
-    served
+    served.get()
 end shortener.pool.worker

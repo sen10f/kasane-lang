@@ -20,7 +20,7 @@ fn app.net.Header.describe(self: &app.net.Header) -> u32 uses [] panics never im
 end app.net.Header.describe
 
 fn app.net.Header.double(self: &app.net.Header) -> u32 uses [] panics never pub
-    self.len.wrapping_mul(2u32)
+    (core.num.Wrapping.new(self.len) * core.num.Wrapping.new(2u32)).get()
 end app.net.Header.double
 
 fn app.net.fail(e: u32) -> u32 uses [] panics never pub

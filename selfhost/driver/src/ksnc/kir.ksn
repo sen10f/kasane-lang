@@ -96,7 +96,7 @@ fn ksnc.kir.lower(dir: &str, std_dir: &str, entry: &str) -> Result<ksnc.kir.Kir,
             bad.push_str(": ")?
             bad.push_str(text.as_str())?
             bad.push('\n')?
-            nbad = nbad.wrapping_add(1usize)
+            nbad = (core.num.Wrapping.new(nbad) + core.num.Wrapping.new(1usize)).get()
         }
     }
     Ok(ksnc.kir.Kir {

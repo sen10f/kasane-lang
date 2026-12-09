@@ -121,7 +121,7 @@ end borrow.cx.access_at
 
 fn borrow.cx.add_borrow(cx: &mut borrow.cx.Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let mut l = borrow.cx.loc(cx, k)
-    l.rf = target.wrapping_add(1usize)
+    l.rf = (core.num.Wrapping.new(target) + core.num.Wrapping.new(1usize)).get()
     match cx.dat.locs.as_mut_slice().get_mut(k) {
         Some(x) => {
             *x = l
@@ -154,7 +154,7 @@ fn borrow.cx.alive(cx: &borrow.cx.Cx, h: usize) -> bool uses [] panics never pub
         }
         if borrow.base.is_kw_tok(&cx.p, k, parse.tok.KW_LET) {
             let j = if borrow.base.is_kw_tok(&cx.p, k + 1usize, parse.tok.KW_MUT) {
-                k.wrapping_add(2usize)
+                (core.num.Wrapping.new(k) + core.num.Wrapping.new(2usize)).get()
             } else {
                 k + 1usize
             }
@@ -196,7 +196,7 @@ fn borrow.cx.diag(cx: &mut borrow.cx.Cx, code: &str, tok: usize, msg: &str) -> R
     cx.rep.out.push_str(": ")?
     cx.rep.out.push_str(msg)?
     cx.rep.out.push('\n')?
-    cx.rep.errors = cx.rep.errors.wrapping_add(1usize)
+    cx.rep.errors = (core.num.Wrapping.new(cx.rep.errors) + core.num.Wrapping.new(1usize)).get()
     Ok(())
 end borrow.cx.diag
 
@@ -233,7 +233,7 @@ fn borrow.cx.find_text(cx: &borrow.cx.Cx, s: &str) -> usize uses [] panics never
         k = k - 1usize
         let l = borrow.cx.loc(cx, k)
         if resolve.ast.text(cx.src.as_slice(), l.a, l.b) == s {
-            return k.wrapping_add(1usize)
+            return (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get()
         }
     }
     0usize
@@ -362,12 +362,16 @@ fn borrow.cx.paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usiz
     if pe == ps || qe == qs {
         return true
     }
-    let lp = pe.wrapping_sub(ps)
-    let lq = qe.wrapping_sub(qs)
+    let lp = (core.num.Wrapping.new(pe) - core.num.Wrapping.new(ps)).get()
+    let lq = (core.num.Wrapping.new(qe) - core.num.Wrapping.new(qs)).get()
     let n = borrow.base.pick(lp < lq, lp, lq)
     for k in core.iter.range(0usize, n) {
-        let x = borrow.walk.byte_at(src, ps.wrapping_add(k))
-        let y = borrow.walk.byte_at(src, qs.wrapping_add(k))
+        let v369 = core.num.Wrapping.new(ps)
+        let w369 = (v369 + core.num.Wrapping.new(k)).get()
+        let x = borrow.walk.byte_at(src, w369)
+        let v370 = core.num.Wrapping.new(qs)
+        let w370 = (v370 + core.num.Wrapping.new(k)).get()
+        let y = borrow.walk.byte_at(src, w370)
         if x != y {
             return false
         }
@@ -375,7 +379,11 @@ fn borrow.cx.paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usiz
     if lp == lq {
         return true
     }
-    let at = borrow.base.pick(lp < lq, qs.wrapping_add(n), ps.wrapping_add(n))
+    let v378 = core.num.Wrapping.new(qs)
+    let w378 = (v378 + core.num.Wrapping.new(n)).get()
+    let v384 = core.num.Wrapping.new(ps)
+    let w384 = (v384 + core.num.Wrapping.new(n)).get()
+    let at = borrow.base.pick(lp < lq, w378, w384)
     borrow.walk.byte_at(src, at) == 46u8
 end borrow.cx.paths_overlap
 
@@ -414,11 +422,11 @@ fn borrow.cx.place_root(cx: &borrow.cx.Cx, e: usize) -> usize uses [] panics nev
 end borrow.cx.place_root
 
 fn borrow.cx.recv_path(src: &[u8], ps: usize, pe: usize) -> (usize, usize) uses [] panics never pub
-    let mut k = pe
-    while k > ps {
-        k = k.wrapping_sub(1usize)
-        if borrow.walk.is_dot_at(src, k) {
-            return (ps, k)
+    let mut k = core.num.Wrapping.new(pe)
+    while k.get() > ps {
+        k = k - core.num.Wrapping.new(1usize)
+        if borrow.walk.is_dot_at(src, k.get()) {
+            return (ps, k.get())
         }
     }
     (0usize, 0usize)
@@ -495,5 +503,5 @@ fn borrow.cx.tail_path(src: &[u8], a: usize, b: usize) -> (usize, usize) uses []
 end borrow.cx.tail_path
 
 fn borrow.cx.undec(cx: &mut borrow.cx.Cx) -> () uses [] panics never pub
-    cx.rep.undec = cx.rep.undec.wrapping_add(1usize)
+    cx.rep.undec = (core.num.Wrapping.new(cx.rep.undec) + core.num.Wrapping.new(1usize)).get()
 end borrow.cx.undec

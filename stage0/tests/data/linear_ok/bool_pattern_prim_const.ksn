@@ -11,7 +11,7 @@ fn t.main() -> () uses [] panics never
     let k = core.num.usize.MAX
     let w = usize.BITS
     let r = if m == k && w > 0u32 {
-        t.h(true).wrapping_add(t.pair((1i32, false)))
+        (core.num.Wrapping.new(t.h(true)) + core.num.Wrapping.new(t.pair((1i32, false)))).get()
     } else {
         0i32
     }

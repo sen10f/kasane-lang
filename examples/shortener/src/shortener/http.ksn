@@ -49,7 +49,7 @@ end shortener.http.build_request
 fn shortener.http.find_head_end(buf: &[u8]) -> Option<usize> uses [] panics never pub
     let len = buf.len()
     for i in core.iter.range(0usize, len) {
-        let stop = i.saturating_add(4usize)
+        let stop = (core.num.Saturating.new(i) + core.num.Saturating.new(4usize)).get()
         if stop <= len {
             match buf.sub(i, stop) {
                 Some(window) => if window == b"\r\n\r\n" {

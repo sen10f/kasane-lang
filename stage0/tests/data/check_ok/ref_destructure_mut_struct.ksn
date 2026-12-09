@@ -12,7 +12,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
         x: px
         y: py
     } = &mut pt
-    *px = px.wrapping_add(1u32)
+    *px = (core.num.Wrapping.new(*px) + core.num.Wrapping.new(1u32)).get()
     *py = 5u32
     core.check.eq(pt.x, 2u32)
     core.check.eq(pt.y, 5u32)

@@ -276,7 +276,7 @@ fn resolve.walk.generics(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], s
 end resolve.walk.generics
 
 fn resolve.walk.hit(rep: &mut resolve.report.Report) -> () uses [] panics never pub
-    rep.refs = rep.refs.wrapping_add(1usize)
+    rep.refs = (core.num.Wrapping.new(rep.refs) + core.num.Wrapping.new(1usize)).get()
 end resolve.walk.hit
 
 fn resolve.walk.name(t: &resolve.table.Table, p: &parse.cur.P, src: &[u8], st: &resolve.scope.St, rep: &mut resolve.report.Report, tok: usize, a: usize, b: usize, mode: usize) -> Result<(), resolve.Failure> uses [alloc] panics never pub

@@ -4,15 +4,15 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend, th
         4usize,
         fn() -> u64 capture [] {
             let mut i = 0u64
-            let mut acc = 0u64
+            let mut acc = core.num.Wrapping.new(0u64)
             while i < 500u64 {
                 let a = std.task.spawn(fn() -> u64 capture [move i] {
                     i
                 })
-                acc = acc.wrapping_add(a.join_task())
+                acc = acc + core.num.Wrapping.new(a.join_task())
                 i = i + 1u64
             }
-            acc
+            acc.get()
         },
     )
     t.show(r)

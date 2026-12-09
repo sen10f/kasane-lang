@@ -18,7 +18,7 @@ fn t.kind_code(k: t.Kind) -> u32 uses [] panics never
     if let t.Kind.Ident(n) = k {
         n
     } else if let t.Kind.Pair(a, b) = k {
-        a.wrapping_add(b)
+        (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
     } else if let t.Kind.Eof = k {
         1000u32
     } else {
@@ -54,7 +54,7 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.is_true(k is t.Kind.Num(_))
     core.check.is_true(!(k is t.Kind.Eof))
     let tot = if let t.Kind.Num(v) = k {
-        v.wrapping_add(1u32)
+        (core.num.Wrapping.new(v) + core.num.Wrapping.new(1u32)).get()
     } else {
         0u32
     }

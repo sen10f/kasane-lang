@@ -1,5 +1,6 @@
 fn bench.lcg_next(state: u32) -> u32 uses [] panics never
-    state.wrapping_mul(1664525u32).wrapping_add(1013904223u32)
+    let v2 = core.num.Wrapping.new(state)
+    (v2 * core.num.Wrapping.new(1_664_525u32) + core.num.Wrapping.new(1_013_904_223u32)).get()
 end bench.lcg_next
 
 fn bench.lcg_nth(seed: u32, n: u32) -> u32 uses [] panics never

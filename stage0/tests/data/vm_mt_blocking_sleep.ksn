@@ -23,7 +23,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, susp
                 core.mem.drop(g)
                 1u64
             })
-            a.join_task().wrapping_add(b.join_task())
+            (core.num.Wrapping.new(a.join_task()) + core.num.Wrapping.new(b.join_task())).get()
         },
     )
     t.show(r)

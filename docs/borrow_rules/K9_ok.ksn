@@ -2,10 +2,10 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let k = 7u64
     let mut m = 1u64
     let f = fn(x: u64) -> u64 capture [&k] {
-        x.wrapping_mul(*k)
+        (core.num.Wrapping.new(x) * core.num.Wrapping.new(*k)).get()
     }
     let g = fn() -> () capture [&mut m] {
-        *m = m.wrapping_add(1u64)
+        *m = (core.num.Wrapping.new(*m) + core.num.Wrapping.new(1u64)).get()
     }
     g()
     core.mem.drop(f(2u64))

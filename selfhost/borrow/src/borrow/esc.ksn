@@ -35,7 +35,9 @@ fn borrow.esc.escape(cx: &mut borrow.cx.Cx, e: usize) -> Result<(), alloc.alloc.
         if n.a == 38usize || n.a == borrow.base.OP_REF_MUT {
             let root = borrow.cx.place_root(cx, n.b)
             if root != 0usize {
-                borrow.esc.check_root(cx, root.wrapping_sub(1usize), n.tok)?
+                let v38 = core.num.Wrapping.new(root)
+                let w38 = (v38 - core.num.Wrapping.new(1usize)).get()
+                borrow.esc.check_root(cx, w38, n.tok)?
             }
         }
         return Ok(())
@@ -49,10 +51,12 @@ fn borrow.esc.escape(cx: &mut borrow.cx.Cx, e: usize) -> Result<(), alloc.alloc.
         if idx == 0usize {
             return Ok(())
         }
-        let k = idx.wrapping_sub(1usize)
+        let k = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
         let l = borrow.cx.loc(cx, k)
         if l.rf != 0usize {
-            borrow.esc.check_root(cx, l.rf.wrapping_sub(1usize), n.tok)?
+            let v55 = core.num.Wrapping.new(l.rf)
+            let w55 = (v55 - core.num.Wrapping.new(1usize)).get()
+            borrow.esc.check_root(cx, w55, n.tok)?
         }
         if l.ir == 1usize && l.pa == 1usize {
             borrow.esc.lifetime(cx, k, n.tok)?
@@ -73,7 +77,9 @@ fn borrow.esc.life_is(cx: &borrow.cx.Cx, tk: usize, want: &str) -> bool uses [] 
     if tk == 0usize {
         return false
     }
-    resolve.ast.tok_text(&cx.p, cx.src.as_slice(), tk.wrapping_sub(1usize)) == want
+    let v76 = core.num.Wrapping.new(tk)
+    let w76 = (v76 - core.num.Wrapping.new(1usize)).get()
+    resolve.ast.tok_text(&cx.p, cx.src.as_slice(), w76) == want
 end borrow.esc.life_is
 
 fn borrow.esc.lifetime(cx: &mut borrow.cx.Cx, k: usize, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
@@ -91,7 +97,7 @@ fn borrow.esc.lifetime(cx: &mut borrow.cx.Cx, k: usize, tok: usize) -> Result<()
         borrow.cx.diag(cx, "E3010", tok, "戻り値の寿命と合わない引数を返す")?
         return Ok(())
     }
-    if cx.fnr.elide == k.wrapping_add(1usize) {
+    if cx.fnr.elide == (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get() {
         return Ok(())
     }
     borrow.cx.undec(cx)
@@ -102,7 +108,11 @@ fn borrow.esc.same_life(cx: &borrow.cx.Cx, pl: usize) -> bool uses [] panics nev
     if pl == 0usize || cx.fnr.ret_life == 0usize {
         return false
     }
-    let a = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), pl.wrapping_sub(1usize))
-    let b = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), cx.fnr.ret_life.wrapping_sub(1usize))
+    let v105 = core.num.Wrapping.new(pl)
+    let w105 = (v105 - core.num.Wrapping.new(1usize)).get()
+    let a = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), w105)
+    let v106 = core.num.Wrapping.new(cx.fnr.ret_life)
+    let w106 = (v106 - core.num.Wrapping.new(1usize)).get()
+    let b = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), w106)
     a == b
 end borrow.esc.same_life

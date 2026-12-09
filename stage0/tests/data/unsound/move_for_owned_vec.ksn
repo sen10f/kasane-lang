@@ -1,10 +1,10 @@
 fn t.bad() -> usize uses [] panics never
     let v: std.vec.Vec<u8> = std.vec.Vec.new()
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for _x in v {
-        n = n.wrapping_add(1usize)
+        n = n + core.num.Wrapping.new(1usize)
     }
-    n.wrapping_add(v.len())
+    (n + core.num.Wrapping.new(v.len())).get()
 end t.bad
 
 fn t.main() -> () uses [] panics never

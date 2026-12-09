@@ -10,7 +10,10 @@ end emit.util.after
 
 fn emit.util.after_first['a](s: &'a str, sep: &str) -> &'a str uses [] panics never pub
     match s.find(sep) {
-        Some(p) => emit.util.after(s, p.wrapping_add(sep.len()))
+        Some(p) => {
+            let at = (core.num.Wrapping.new(p) + core.num.Wrapping.new(sep.len())).get()
+            emit.util.after(s, at)
+        }
         None => s
     }
 end emit.util.after_first
@@ -25,7 +28,9 @@ fn emit.util.ascii_at(bytes: &[u8], i: usize) -> &str uses [] panics may pub
         Some(x) => *x
         None => 0u8
     }
-    match tbl.split_at(usize.from_u8(c).wrapping_sub(32usize)) {
+    let v28 = core.num.Wrapping.new(usize.from_u8(c))
+    let w28 = (v28 - core.num.Wrapping.new(32usize)).get()
+    match tbl.split_at(w28) {
         Some(q) => {
             let (_h, r) = q
             match r.split_at(1usize) {
@@ -41,18 +46,18 @@ fn emit.util.ascii_at(bytes: &[u8], i: usize) -> &str uses [] panics may pub
 end emit.util.ascii_at
 
 fn emit.util.c_escape(bytes: &[u8], out: &mut std.string.String) -> () uses [alloc] panics may pub
-    let mut i = 0usize
-    while i < bytes.len() {
-        let c = match bytes.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < bytes.len() {
+        let c = match bytes.get(i.get()) {
             Some(x) => *x
             None => 0u8
         }
         if c >= 32u8 && c < 127u8 && c != 34u8 && c != 92u8 {
-            emit.util.push_str(out, emit.util.ascii_at(bytes, i))
+            emit.util.push_str(out, emit.util.ascii_at(bytes, i.get()))
         } else {
             emit.util.push_hex(out, c)
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
 end emit.util.c_escape
 
@@ -67,7 +72,11 @@ fn emit.util.dec(s: &str) -> usize uses [] panics never pub
             None => 0u8
         }
         if c >= 48u8 && c <= 57u8 {
-            v = v.wrapping_mul(10usize).wrapping_add(usize.from_u8(c).wrapping_sub(48usize))
+            let v70 = core.num.Wrapping.new(v)
+            let v70a = v70 * core.num.Wrapping.new(10usize)
+            let v74 = core.num.Wrapping.new(usize.from_u8(c))
+            let w74 = (v74 - core.num.Wrapping.new(48usize)).get()
+            v = (v70a + core.num.Wrapping.new(w74)).get()
             i = i + 1usize
         } else {
             going = false
@@ -130,11 +139,11 @@ fn emit.util.hex_at(b: &[u8], i: usize) -> u8 uses [] panics may pub
         None => 0u8
     }
     if c >= 48u8 && c <= 57u8 {
-        c.wrapping_sub(48u8)
+        (core.num.Wrapping.new(c) - core.num.Wrapping.new(48u8)).get()
     } else if c >= 97u8 && c <= 102u8 {
-        c.wrapping_sub(87u8)
+        (core.num.Wrapping.new(c) - core.num.Wrapping.new(87u8)).get()
     } else if c >= 65u8 && c <= 70u8 {
-        c.wrapping_sub(55u8)
+        (core.num.Wrapping.new(c) - core.num.Wrapping.new(55u8)).get()
     } else {
         core.panic.panic("internal: bad hex digit in a message")
     }
@@ -174,7 +183,7 @@ fn emit.util.lit_i128(s: &str) -> i128 uses [] panics never pub
         Some(r) => (true, r)
         None => (false, s)
     }
-    let mut v = 0i128
+    let mut v = core.num.Wrapping.new(0i128)
     let b = body.as_bytes()
     let mut i = 0usize
     while i < b.len() {
@@ -183,14 +192,14 @@ fn emit.util.lit_i128(s: &str) -> i128 uses [] panics never pub
             None => 0u8
         }
         if c >= 48u8 && c <= 57u8 {
-            v = v.wrapping_mul(10i128).wrapping_add(i128.from_u8(c - 48u8))
+            v = v * core.num.Wrapping.new(10i128) + core.num.Wrapping.new(i128.from_u8(c - 48u8))
         }
         i = i + 1usize
     }
     if neg {
-        0i128.wrapping_sub(v)
+        (core.num.Wrapping.new(0i128) - core.num.Wrapping.new(v.get())).get()
     } else {
-        v
+        v.get()
     }
 end emit.util.lit_i128
 
@@ -217,14 +226,14 @@ fn emit.util.open_pos(s: &str) -> usize uses [] panics never pub
 end emit.util.open_pos
 
 fn emit.util.part(s: &str, k: usize) -> &str uses [] panics never pub
-    let mut i = 0usize
+    let mut i = core.num.Wrapping.new(0usize)
     let np_p_ie = emit.util.piece_count(s, ".")
     for kk_p_ie in core.iter.range(0usize, np_p_ie) {
         let p = emit.util.piece_at(s, ".", kk_p_ie)
-        if i == k {
+        if i.get() == k {
             return p
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     ""
 end emit.util.part
@@ -234,7 +243,9 @@ fn emit.util.piece_at['a](s: &'a str, sep: &str, k: usize) -> &'a str uses [] pa
     for _ in core.iter.range(0usize, k) {
         match r.find(sep) {
             Some(p) => {
-                r = emit.util.after(r, p.wrapping_add(sep.len()))
+                let v237 = core.num.Wrapping.new(p)
+                let w237 = (v237 + core.num.Wrapping.new(sep.len())).get()
+                r = emit.util.after(r, w237)
             }
             None => return ""
         }
@@ -252,21 +263,23 @@ fn emit.util.piece_at['a](s: &'a str, sep: &str, k: usize) -> &'a str uses [] pa
 end emit.util.piece_at
 
 fn emit.util.piece_count(s: &str, sep: &str) -> usize uses [] panics never pub
-    let mut n = 1usize
+    let mut n = core.num.Wrapping.new(1usize)
     let mut r = s
     let mut going = true
     while going {
         match r.find(sep) {
             Some(p) => {
-                r = emit.util.after(r, p.wrapping_add(sep.len()))
-                n = n.wrapping_add(1usize)
+                let v261 = core.num.Wrapping.new(p)
+                let w261 = (v261 + core.num.Wrapping.new(sep.len())).get()
+                r = emit.util.after(r, w261)
+                n = n + core.num.Wrapping.new(1usize)
             }
             None => {
                 going = false
             }
         }
     }
-    n
+    n.get()
 end emit.util.piece_count
 
 fn emit.util.push_byte(out: &mut std.vec.Vec<u8>, c: u8) -> () uses [alloc] panics may pub
@@ -286,7 +299,7 @@ fn emit.util.push_i128(out: &mut std.string.String, v: i128) -> () uses [alloc] 
     let mut x = v
     if x < 0i128 {
         emit.util.push_str(out, "-")
-        x = 0i128.wrapping_sub(x)
+        x = (core.num.Wrapping.new(0i128) - core.num.Wrapping.new(x)).get()
     }
     let mut digits: std.vec.Vec<usize> = std.vec.Vec.new()
     if x == 0i128 {
@@ -297,10 +310,10 @@ fn emit.util.push_i128(out: &mut std.string.String, v: i128) -> () uses [alloc] 
         emit.util.vec_push(&mut digits, emit.util.digit_of(r))
         x = x / 10i128
     }
-    let mut i = digits.len()
-    while i > 0usize {
-        i = i.wrapping_sub(1usize)
-        let d = match digits.get(i) {
+    let mut i = core.num.Wrapping.new(digits.len())
+    while i.get() > 0usize {
+        i = i - core.num.Wrapping.new(1usize)
+        let d = match digits.get(i.get()) {
             Some(q) => *q
             None => 0usize
         }
@@ -350,25 +363,31 @@ fn emit.util.unquote(text: &str, out: &mut std.vec.Vec<u8>) -> usize uses [alloc
         if c == 34u8 {
             done = true
         } else if c == 92u8 {
-            let d = match b.get(i.wrapping_add(1usize)) {
+            let d = match b.get((core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()) {
                 Some(x) => *x
                 None => 0u8
             }
             if d == 110u8 {
                 emit.util.push_byte(out, 10u8)
-                i = i.wrapping_add(2usize)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(2usize)).get()
             } else if d == 120u8 {
-                let h1 = emit.util.hex_at(b, i.wrapping_add(2usize))
-                let h2 = emit.util.hex_at(b, i.wrapping_add(3usize))
-                emit.util.push_byte(out, h1.wrapping_mul(16u8).wrapping_add(h2))
-                i = i.wrapping_add(4usize)
+                let v361 = core.num.Wrapping.new(i)
+                let w361 = (v361 + core.num.Wrapping.new(2usize)).get()
+                let h1 = emit.util.hex_at(b, w361)
+                let v362 = core.num.Wrapping.new(i)
+                let w362 = (v362 + core.num.Wrapping.new(3usize)).get()
+                let h2 = emit.util.hex_at(b, w362)
+                let v363 = core.num.Wrapping.new(h1)
+                let w363 = (v363 * core.num.Wrapping.new(16u8) + core.num.Wrapping.new(h2)).get()
+                emit.util.push_byte(out, w363)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(4usize)).get()
             } else {
                 emit.util.push_byte(out, d)
-                i = i.wrapping_add(2usize)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(2usize)).get()
             }
         } else {
             emit.util.push_byte(out, c)
-            i = i.wrapping_add(1usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
         }
     }
     i

@@ -13,7 +13,7 @@ fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 end app.main
 
 fn app.twice(n: u32) -> u32 uses [] panics never
-    n.wrapping_mul(2u32)
+    (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get()
 end app.twice
 
 test app.twice.test_four

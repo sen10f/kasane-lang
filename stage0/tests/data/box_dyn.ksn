@@ -2,7 +2,7 @@ import alloc.boxed
 import alloc.vec
 
 type t.Named
-    name: alloc.string.String
+    name: std.string.String
     n: i64
 end t.Named
 
@@ -34,7 +34,7 @@ fn t.Named.area(self: &t.Named) -> i64 uses [] panics never impls t.Shape
 end t.Named.area
 
 fn t.Named.grow(self: &mut t.Named) -> () uses [] panics never impls t.Shape
-    self.n = self.n.wrapping_add(10i64)
+    self.n = (core.num.Wrapping.new(self.n) + core.num.Wrapping.new(10i64)).get()
 end t.Named.grow
 
 impl t.Tagged for t.Named
@@ -44,11 +44,11 @@ end t.Named.tag
 
 impl t.Shape for t.Rect
 fn t.Rect.area(self: &t.Rect) -> i64 uses [] panics never impls t.Shape
-    self.w.wrapping_mul(self.h)
+    (core.num.Wrapping.new(self.w) * core.num.Wrapping.new(self.h)).get()
 end t.Rect.area
 
 fn t.Rect.grow(self: &mut t.Rect) -> () uses [] panics never impls t.Shape
-    self.w = self.w.wrapping_add(1i64)
+    self.w = (core.num.Wrapping.new(self.w) + core.num.Wrapping.new(1i64)).get()
 end t.Rect.grow
 
 impl t.Tagged for t.Rect
@@ -77,28 +77,28 @@ fn t.Reg.new() -> t.Reg uses [] panics never
 end t.Reg.new
 
 fn t.Reg.tags(self: &t.Reg) -> i64 uses [] panics never
-    let mut sum = 0i64
+    let mut sum = core.num.Wrapping.new(0i64)
     for b in self.items.iter() {
-        sum = sum.wrapping_add(b.tag())
+        sum = sum + core.num.Wrapping.new(b.tag())
     }
-    sum
+    sum.get()
 end t.Reg.tags
 
 fn t.Reg.total(self: &t.Reg) -> i64 uses [] panics never
-    let mut sum = 0i64
+    let mut sum = core.num.Wrapping.new(0i64)
     for b in self.items.iter() {
-        sum = sum.wrapping_add(b.area())
+        sum = sum + core.num.Wrapping.new(b.area())
     }
-    sum
+    sum.get()
 end t.Reg.total
 
 impl t.Shape for t.Sq
 fn t.Sq.area(self: &t.Sq) -> i64 uses [] panics never impls t.Shape
-    self.side.wrapping_mul(self.side)
+    (core.num.Wrapping.new(self.side) * core.num.Wrapping.new(self.side)).get()
 end t.Sq.area
 
 fn t.Sq.grow(self: &mut t.Sq) -> () uses [] panics never impls t.Shape
-    self.side = self.side.wrapping_add(1i64)
+    self.side = (core.num.Wrapping.new(self.side) + core.num.Wrapping.new(1i64)).get()
 end t.Sq.grow
 
 impl t.Tagged for t.Sq
@@ -111,23 +111,23 @@ fn t.bump(s: &mut dyn t.Shape + 'static) -> () uses [] panics never
 end t.bump
 
 fn t.churn(count: u32) -> Result<i64, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut acc = 0i64
+    let mut acc = core.num.Wrapping.new(0i64)
     for _ in core.iter.range(0u32, count) {
-        let name = alloc.string.String.from_str(std.alloc.SYSTEM, "hello box")?
+        let name = std.string.String.from_str("hello box")?
         let b = boxed.Box.new(std.alloc.SYSTEM, t.Named {
             name: name
             n: 3i64
         })?
         let d: boxed.Box<dyn t.Shape + 'static, std.alloc.System> = b.into_dyn()
-        acc = acc.wrapping_add(d.area())
+        acc = acc + core.num.Wrapping.new(d.area())
     }
-    Ok(acc)
+    Ok(acc.get())
 end t.churn
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     match t.run() {
         Ok(_) => core.check.is_true(true)
-        Err(_e) => core.panic.panic("out of memory")
+        Err(_) => core.panic.panic("out of memory")
     }
     Ok(())
 end t.main
@@ -141,7 +141,7 @@ fn t.run() -> Result<(), alloc.alloc.AllocError> uses [alloc, io.console.out] pa
         w: 2i64
         h: 5i64
     })?
-    let name = alloc.string.String.from_str(std.alloc.SYSTEM, "named")?
+    let name = std.string.String.from_str("named")?
     reg.add(t.Named {
         name: name
         n: 7i64

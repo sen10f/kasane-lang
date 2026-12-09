@@ -15,7 +15,7 @@ type t.Tok
 end t.Tok
 
 fn t.Buf.push(self: &mut t.Buf, s: &std.string.String) -> () uses [] panics never
-    self.n = self.n.wrapping_add(s.len())
+    self.n = (core.num.Wrapping.new(self.n) + core.num.Wrapping.new(s.len())).get()
 end t.Buf.push
 
 fn t.S.into_name(self: t.S) -> std.string.String uses [] panics never

@@ -1,6 +1,6 @@
 fn t.f(x: &(std.string.String, usize)) -> usize uses [] panics never
     let (n, k) = x
-    t.peek(n).wrapping_add(*k)
+    (core.num.Wrapping.new(t.peek(n)) + core.num.Wrapping.new(*k)).get()
 end t.f
 
 fn t.main() -> () uses [] panics never

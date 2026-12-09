@@ -1,7 +1,7 @@
 fn t.bad() -> u32 uses [] panics never
     let mut x = 1u32
     let c = fn() -> u32 capture [&mut x] {
-        x = x.wrapping_add(1u32)
+        x = (core.num.Wrapping.new(*x) + core.num.Wrapping.new(1u32)).get()
         *x
     }
     let cr = &c

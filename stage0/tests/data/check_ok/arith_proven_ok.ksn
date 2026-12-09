@@ -39,10 +39,10 @@ end t.pred1
 
 fn t.up(xs: &[u8]) -> usize uses [] panics never
     let mut i = 0usize
-    let mut acc = 0usize
+    let mut acc = core.num.Wrapping.new(0usize)
     while i < xs.len() {
-        acc = acc.wrapping_add(1usize)
+        acc = acc + core.num.Wrapping.new(1usize)
         i = i + 1usize
     }
-    acc
+    acc.get()
 end t.up

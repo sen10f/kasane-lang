@@ -3,16 +3,16 @@ type t.Res linear
 end t.Res
 
 fn t.bad(n: u32) -> u32 uses [] panics never
-    let mut i = 0u32
+    let mut i = core.num.Wrapping.new(0u32)
     loop {
         let r = t.open()
-        if i == n {
+        if i.get() == n {
             break
         }
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
         core.mem.drop(t.close(r))
     }
-    i
+    i.get()
 end t.bad
 
 fn t.check(n: u32) -> Result<u32, std.net.Error> uses [] panics never

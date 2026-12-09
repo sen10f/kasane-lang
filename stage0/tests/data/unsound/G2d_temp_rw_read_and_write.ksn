@@ -22,8 +22,8 @@ end t.pr
 
 fn t.rw(a: &u64, b: &mut u64) -> u64 uses [] panics never
     let x = *a
-    *b = x.wrapping_add(5u64)
-    a.wrapping_sub(x)
+    *b = (core.num.Wrapping.new(x) + core.num.Wrapping.new(5u64)).get()
+    (core.num.Wrapping.new(*a) - core.num.Wrapping.new(x)).get()
 end t.rw
 
 fn t.two(a: &mut u64, b: &mut u64) -> u64 uses [] panics never

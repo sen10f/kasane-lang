@@ -34,13 +34,13 @@ fn parse.col_of(src: &[u8], pos: usize) -> usize uses [] panics never
     while ls > 0usize && parse.lex.at(src, ls - 1usize) != b'\n' {
         ls = ls - 1usize
     }
-    let mut col = 1usize
+    let mut col = core.num.Wrapping.new(1usize)
     for i in core.iter.range(ls, pos) {
         if parse.lex.at(src, i) & 192u8 != 128u8 {
-            col = col.wrapping_add(1usize)
+            col = col + core.num.Wrapping.new(1usize)
         }
     }
-    col
+    col.get()
 end parse.col_of
 
 fn parse.def_kind(kind: parse.ast.Kind) -> &'static str uses [] panics never
@@ -133,17 +133,19 @@ fn parse.push_kinds(p: &parse.cur.P, out: &mut std.string.String) -> Result<(), 
     for d in p.ast.defs.as_slice().iter() {
         let kind = parse.ast.get(&p.ast, *d).kind
         if kind != parse.ast.Kind.ConstDef && kind != parse.ast.Kind.StaticDef {
-            for at in core.iter.range(first, d.wrapping_add(1usize)) {
+            let v136 = core.num.Wrapping.new(*d)
+            let w136 = (v136 + core.num.Wrapping.new(1usize)).get()
+            for at in core.iter.range(first, w136) {
                 let k = parse.ast.get(&p.ast, at).kind
                 match counts.as_mut_slice().get_mut(parse.ast.kind_index(k)) {
                     Some(c) => {
-                        *c = c.wrapping_add(1usize)
+                        *c = (core.num.Wrapping.new(*c) + core.num.Wrapping.new(1usize)).get()
                     }
                     None => core.mem.drop(0u8)
                 }
             }
         }
-        first = d.wrapping_add(1usize)
+        first = (core.num.Wrapping.new(*d) + core.num.Wrapping.new(1usize)).get()
     }
     out.push_str("\nkinds")?
     let mut k = 0usize
@@ -157,7 +159,7 @@ fn parse.push_kinds(p: &parse.cur.P, out: &mut std.string.String) -> Result<(), 
             }
             None => core.mem.drop(0u8)
         }
-        k = k.wrapping_add(1usize)
+        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get()
     }
     Ok(())
 end parse.push_kinds

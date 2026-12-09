@@ -391,7 +391,9 @@ fn lower.std_calls.recv_call(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse
     if loc != 0usize {
         rty = lower.cx.tyof_t(c, loc - 1usize)
         if lower.cx.is_slot(c, loc - 1usize) && lower.vec.is_hdr(env, c, rty) {
-            vs.push(lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize))?
+            let v394 = core.num.Wrapping.new(lower.cx.get_val(c, loc - 1usize))
+            let w394 = (v394 - core.num.Wrapping.new(1usize)).get()
+            vs.push(w394)?
         } else {
             let rv = lower.opt.local_val(env, c, loc - 1usize, rty)?
             vs.push(rv)?

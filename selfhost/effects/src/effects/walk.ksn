@@ -71,7 +71,7 @@ fn effects.walk.bump(acc: &mut effects.walk.Acc, k: usize) -> () uses [] panics 
     match acc.cnt.as_mut_slice().get_mut(k) {
         Some(x) => {
             let v = *x
-            *x = v.wrapping_add(1usize)
+            *x = (core.num.Wrapping.new(v) + core.num.Wrapping.new(1usize)).get()
         }
         None => core.mem.drop(0u8)
     }
@@ -88,7 +88,9 @@ fn effects.walk.call_path(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &par
         let tix = effects.walk.tix_at(acc, e)
         if tix != 0usize {
             let line = resolve.ast.line_of(p, call.tok)
-            return effects.walk.callee(fs, cx, acc, line, tix.wrapping_sub(1usize), name)
+            let v91 = core.num.Wrapping.new(tix)
+            let w91 = (v91 - core.num.Wrapping.new(1usize)).get()
+            return effects.walk.callee(fs, cx, acc, line, w91, name)
         }
         let method = name.contains(".")
         if method || r == resolve.scope.Res.Member {
@@ -226,7 +228,9 @@ fn effects.walk.ex(t: &resolve.table.Table, fs: &effects.fns.Fns, p: &parse.cur.
             let tix = effects.walk.tix_at(acc, e)
             if tix != 0usize {
                 let line = resolve.ast.line_of(p, n.tok)
-                effects.walk.callee(fs, cx, acc, line, tix.wrapping_sub(1usize), mname)?
+                let v229 = core.num.Wrapping.new(tix)
+                let w229 = (v229 - core.num.Wrapping.new(1usize)).get()
+                effects.walk.callee(fs, cx, acc, line, w229, mname)?
             } else {
                 effects.walk.und(acc, cx, 1usize)
             }
@@ -483,13 +487,13 @@ fn effects.walk.reaches(edges: &std.vec.Vec<usize>, start: usize) -> Result<bool
             Some(c) => c
             None => return Ok(false)
         }
-        let mut k = 0usize
-        while k < edges.len() {
-            let from = match edges.as_slice().get(k) {
+        let mut k = core.num.Wrapping.new(0usize)
+        while k.get() < edges.len() {
+            let from = match edges.as_slice().get(k.get()) {
                 Some(v) => *v
                 None => start
             }
-            let to = match edges.as_slice().get(k + 1usize) {
+            let to = match edges.as_slice().get((k + core.num.Wrapping.new(1usize)).get()) {
                 Some(v) => *v
                 None => start
             }
@@ -502,7 +506,7 @@ fn effects.walk.reaches(edges: &std.vec.Vec<usize>, start: usize) -> Result<bool
                     work.push(to)?
                 }
             }
-            k = k.wrapping_add(2usize)
+            k = k + core.num.Wrapping.new(2usize)
         }
     }
 end effects.walk.reaches
@@ -532,7 +536,7 @@ fn effects.walk.und(acc: &mut effects.walk.Acc, cx: effects.walk.Cx, which: usiz
         effects.walk.bump(acc, 7usize)
         return
     }
-    acc.fnu = acc.fnu.wrapping_add(1usize)
+    acc.fnu = (core.num.Wrapping.new(acc.fnu) + core.num.Wrapping.new(1usize)).get()
     if cx.inclo {
         effects.walk.bump(acc, 6usize)
     } else if which == 0usize {

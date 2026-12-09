@@ -1,6 +1,6 @@
 fn t.finish(file: std.fs.File, count: &mut u32) -> () uses [] panics never
     core.mem.drop(file.close())
-    *count = count.saturating_add(1u32)
+    *count = (core.num.Saturating.new(*count) + core.num.Saturating.new(1u32)).get()
 end t.finish
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

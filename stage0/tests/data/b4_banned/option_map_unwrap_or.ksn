@@ -8,28 +8,6 @@ fn t.D.drop(self: &mut t.D) -> () uses [] panics never impls core.ops.Drop
     t.note(self.log, self.id)
 end t.D.drop
 
-fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
-    unsafe "drop" "append to the drop log owned by the test" {
-        let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
-    }
-end t.note
-
-fn t.take(lg: *mut u64) -> u64 uses [] panics never
-    unsafe "drop" "read and reset the drop log owned by the test" {
-        let v = core.ptr.read(core.ptr.as_const(lg))
-        core.ptr.write(lg, 0u64)
-        v
-    }
-end t.take
-
-fn t.mk(lg: *mut u64, id: u64) -> t.D uses [] panics never
-    t.D {
-        id: id
-        log: lg
-    }
-end t.mk
-
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let mut log = 0u64
     let lg = unsafe "drop" "the drop log of the test" {
@@ -66,3 +44,27 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     std.io.print_line("ok")?
     Ok(())
 end t.main
+
+fn t.mk(lg: *mut u64, id: u64) -> t.D uses [] panics never
+    t.D {
+        id: id
+        log: lg
+    }
+end t.mk
+
+fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
+    unsafe "drop" "append to the drop log owned by the test" {
+        let old = core.ptr.read(core.ptr.as_const(log))
+        let v14 = core.num.Wrapping.new(old)
+        let w14 = (v14 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(id)).get()
+        core.ptr.write(log, w14)
+    }
+end t.note
+
+fn t.take(lg: *mut u64) -> u64 uses [] panics never
+    unsafe "drop" "read and reset the drop log owned by the test" {
+        let v = core.ptr.read(core.ptr.as_const(lg))
+        core.ptr.write(lg, 0u64)
+        v
+    }
+end t.take

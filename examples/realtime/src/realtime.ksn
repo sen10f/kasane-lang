@@ -44,11 +44,13 @@ fn realtime.Ring.pop(self: &mut realtime.Ring) -> Option<u32> uses [] panics nev
         Some(x) => Some(*x)
         None => None
     }
-    self.head = match self.head.wrapping_add(1usize).checked_rem(self.cap) {
+    let v47 = core.num.Wrapping.new(self.head)
+    let w47 = (v47 + core.num.Wrapping.new(1usize)).get()
+    self.head = match w47.checked_rem(self.cap) {
         Some(w) => w
         None => 0usize
     }
-    self.len = self.len.wrapping_sub(1usize)
+    self.len = (core.num.Wrapping.new(self.len) - core.num.Wrapping.new(1usize)).get()
     v
 end realtime.Ring.pop
 
@@ -56,7 +58,7 @@ fn realtime.Ring.push(self: &mut realtime.Ring, v: u32) -> bool uses [] panics n
     if self.len >= self.cap {
         return false
     }
-    let slot = self.head.wrapping_add(self.len)
+    let slot = (core.num.Wrapping.new(self.head) + core.num.Wrapping.new(self.len)).get()
     let idx = match self.cap {
         0usize => 0usize
         c => match slot.checked_rem(c) {
@@ -70,7 +72,7 @@ fn realtime.Ring.push(self: &mut realtime.Ring, v: u32) -> bool uses [] panics n
         }
         None => return false
     }
-    self.len = self.len.wrapping_add(1usize)
+    self.len = (core.num.Wrapping.new(self.len) + core.num.Wrapping.new(1usize)).get()
     true
 end realtime.Ring.push
 
@@ -92,7 +94,9 @@ fn realtime.triangle(n: u32) -> u32 uses [] panics never stack 4096 pub
     if n == 0u32 {
         return 0u32
     }
-    n.wrapping_add(realtime.triangle(n.wrapping_sub(1u32)))
+    let v95 = core.num.Wrapping.new(n)
+    let w95 = (v95 - core.num.Wrapping.new(1u32)).get()
+    (core.num.Wrapping.new(n) + core.num.Wrapping.new(realtime.triangle(w95))).get()
 end realtime.triangle
 
 test realtime.Phase.test_cycle

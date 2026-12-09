@@ -6,7 +6,7 @@ fn t.main() -> () uses [alloc, io.console.out] panics may
         match m.get(&w) {
             Some(n) => {
                 let cur: u32 = *n
-                let nn = cur.wrapping_add(1u32)
+                let nn = (core.num.Wrapping.new(cur) + core.num.Wrapping.new(1u32)).get()
                 match m.insert(w, nn) {
                     Ok(_r) => {
                     }

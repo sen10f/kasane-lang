@@ -55,7 +55,7 @@ fn todo.router.extract_session_token(cookie_header: &str) -> Option<std.string.S
         Some(p) => p
         None => return None
     }
-    let after_name_start = start.wrapping_add(name.len())
+    let after_name_start = (core.num.Wrapping.new(start) + core.num.Wrapping.new(name.len())).get()
     let (_, after_name) = match cookie_header.split_at(after_name_start) {
         Some(pair) => pair
         None => return None
@@ -121,7 +121,7 @@ fn todo.router.login(db: &mut todo.store.Store, body: &str, ttl_seconds: u64) ->
         Ok(n) => n
         Err(_) => return todo.router.error_response(400u16, "bad ttl")
     }
-    let expires_at = now_secs.wrapping_add(ttl_i64)
+    let expires_at = (core.num.Wrapping.new(now_secs) + core.num.Wrapping.new(ttl_i64)).get()
     let token = auth.make_token()?
     let added = db.add_session(token.as_str(), user.id, expires_at)?
     let mut response = http.json_response(200u16, model.session_to_json(added)?)
@@ -166,7 +166,7 @@ fn todo.router.query_param(query: &str, name: &str) -> Option<std.string.String>
             None => return None
         }
         let eq_pos = match rest.find(name) {
-            Some(p) => start.wrapping_add(p)
+            Some(p) => (core.num.Wrapping.new(start) + core.num.Wrapping.new(p)).get()
             None => return None
         }
         if eq_pos > 0usize {
@@ -180,11 +180,12 @@ fn todo.router.query_param(query: &str, name: &str) -> Option<std.string.String>
                 None => return None
             }
             if prev != "&" {
-                start = eq_pos.wrapping_add(name.len())
+                start = (core.num.Wrapping.new(eq_pos) + core.num.Wrapping.new(name.len())).get()
                 continue
             }
         }
-        let after_name_start = eq_pos.wrapping_add(name.len())
+        let v187 = core.num.Wrapping.new(eq_pos)
+        let after_name_start = (v187 + core.num.Wrapping.new(name.len())).get()
         let (_, after_name) = match query.split_at(after_name_start) {
             Some(pair) => pair
             None => return None
@@ -193,17 +194,18 @@ fn todo.router.query_param(query: &str, name: &str) -> Option<std.string.String>
             start = after_name_start
             continue
         }
-        let after_eq_start = after_name_start.wrapping_add(1usize)
+        let v197 = core.num.Wrapping.new(after_name_start)
+        let after_eq_start = (v197 + core.num.Wrapping.new(1usize)).get()
         let (_, after_eq) = match query.split_at(after_eq_start) {
             Some(pair) => pair
             None => return None
         }
         let amp_pos = match after_eq.find("&") {
-            Some(p) => after_eq_start.wrapping_add(p)
+            Some(p) => (core.num.Wrapping.new(after_eq_start) + core.num.Wrapping.new(p)).get()
             None => query.len()
         }
         let value_start = after_eq_start
-        let value_len = amp_pos.wrapping_sub(value_start)
+        let value_len = (core.num.Wrapping.new(amp_pos) - core.num.Wrapping.new(value_start)).get()
         let (_, value_rest) = match query.split_at(value_start) {
             Some(pair) => pair
             None => return None
@@ -415,7 +417,9 @@ fn todo.router.split_query(path: &str) -> (std.string.String, std.string.String)
                 Some(pair) => pair
                 None => (path, "")
             }
-            let (_, rest) = match path.split_at(p.wrapping_add(1usize)) {
+            let v418 = core.num.Wrapping.new(p)
+            let w418 = (v418 + core.num.Wrapping.new(1usize)).get()
+            let (_, rest) = match path.split_at(w418) {
                 Some(pair) => pair
                 None => (path, "")
             }

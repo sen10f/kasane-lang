@@ -34,22 +34,22 @@ fn t.say(n: u64) -> () uses [alloc, io.console] panics may
     let mut s = std.string.String.new()
     match s.push_u64(n) {
         Ok(_) => ()
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
     core.mem.drop(std.io.print_line(s.as_str()))
 end t.say
 
 fn t.slow_sum(v: &std.vec.Vec<u64>) -> u64 uses [suspend] panics never
-    let mut total = 0u64
-    let mut i = 0usize
-    while i < v.len() {
+    let mut total = core.num.Wrapping.new(0u64)
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < v.len() {
         std.task.yield_now()
-        if let Some(x) = v.get(i) {
-            total = total.wrapping_add(*x)
+        if let Some(x) = v.get(i.get()) {
+            total = total + core.num.Wrapping.new(*x)
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
-    total
+    total.get()
 end t.slow_sum
 
 fn t.writer() -> () uses [alloc, thread] panics never

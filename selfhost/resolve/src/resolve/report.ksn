@@ -43,7 +43,7 @@ fn resolve.report.diag(rep: &mut resolve.report.Report, code: &str, line: usize,
         rep.text.push_str(name)?
     }
     rep.text.push('\n')?
-    rep.errors = rep.errors.wrapping_add(1usize)
+    rep.errors = (core.num.Wrapping.new(rep.errors) + core.num.Wrapping.new(1usize)).get()
     Ok(())
 end resolve.report.diag
 
@@ -90,7 +90,7 @@ fn resolve.report.line_from(src: &[u8], start: usize) -> &str uses [] panics nev
                 Some(c) => if *c == 10u8 {
                     stop = true
                 } else {
-                    last = k.wrapping_add(1usize)
+                    last = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get()
                 }
                 None => {
                     stop = true
@@ -132,6 +132,6 @@ fn resolve.report.syntax(rep: &mut resolve.report.Report, line: usize, code: u32
         parse.tok.push_code_name(&mut rep.text, want)?
     }
     rep.text.push('\n')?
-    rep.errors = rep.errors.wrapping_add(1usize)
+    rep.errors = (core.num.Wrapping.new(rep.errors) + core.num.Wrapping.new(1usize)).get()
     Ok(())
 end resolve.report.syntax

@@ -6,7 +6,7 @@ fn t.main() -> () uses [] panics never
         None => 2u32
     }
     let s = match r {
-        Ok(x) => x.wrapping_add(v)
+        Ok(x) => (core.num.Wrapping.new(x) + core.num.Wrapping.new(v)).get()
         Err(_) => v
     }
     core.mem.drop(s)

@@ -4,7 +4,7 @@ fn t.go(c: bool) -> () uses [] panics may
     let mut n = 0i64
     let mut cb = if c {
         fn(x: i64) -> () capture [&mut n] {
-            n = n.wrapping_add(x)
+            n = (core.num.Wrapping.new(*n) + core.num.Wrapping.new(x)).get()
         }
     } else {
         fn(x: i64) -> () capture [&mut n] {

@@ -2,13 +2,13 @@ fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, state, thread] panics never
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [move n] {
-            let mut total = 0u64
-            let mut i = 1u64
-            while i <= n {
-                total = total.wrapping_add(i)
-                i = i.wrapping_add(1u64)
+            let mut total = core.num.Wrapping.new(0u64)
+            let mut i = core.num.Wrapping.new(1u64)
+            while i.get() <= n {
+                total = total + i
+                i = i + core.num.Wrapping.new(1u64)
             }
-            total
+            total.get()
         },
     )
     match spawned {

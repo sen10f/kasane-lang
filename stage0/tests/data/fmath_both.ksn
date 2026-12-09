@@ -1,9 +1,11 @@
 fn t.fold32(acc: u32, bits: u32) -> u32 uses [] panics never
-    acc.wrapping_mul(1_000_003u32).wrapping_add(bits)
+    let v2 = core.num.Wrapping.new(acc)
+    (v2 * core.num.Wrapping.new(1_000_003u32) + core.num.Wrapping.new(bits)).get()
 end t.fold32
 
 fn t.fold64(acc: u64, bits: u64) -> u64 uses [] panics never
-    acc.wrapping_mul(1_000_003u64).wrapping_add(bits)
+    let v6 = core.num.Wrapping.new(acc)
+    (v6 * core.num.Wrapping.new(1_000_003u64) + core.num.Wrapping.new(bits)).get()
 end t.fold64
 
 fn t.known_f32() -> bool uses [] panics never

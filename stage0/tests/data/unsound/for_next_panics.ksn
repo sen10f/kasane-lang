@@ -7,7 +7,7 @@ fn t.Up.next(self: &mut t.Up) -> Option<u32> uses [] panics may impls core.iter.
     if self.cur >= 2u32 {
         core.panic.panic("boom")
     }
-    self.cur = self.cur.wrapping_add(1u32)
+    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u32)).get()
     Some(self.cur)
 end t.Up.next
 

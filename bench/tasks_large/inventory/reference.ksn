@@ -21,7 +21,7 @@ fn bench.Inventory.add(self: &mut bench.Inventory, name: &str, qty: u32, price: 
             let item = *old
             let key = std.string.String.from_str(name)?
             let added = bench.Item {
-                qty: item.qty.wrapping_add(qty)
+                qty: (core.num.Wrapping.new(item.qty) + core.num.Wrapping.new(qty)).get()
                 price: item.price
             }
             core.mem.drop(self.stock.insert(key, added)?)
@@ -46,9 +46,9 @@ end bench.Inventory.count
 
 fn bench.Inventory.find_below(self: &bench.Inventory, min_qty: u32) -> Result<std.vec.Vec<std.string.String>, bench.InvError> uses [alloc] panics never
     let mut out = std.vec.Vec.new()
-    let mut i = 0usize
-    while i < self.order.len() {
-        match self.order.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.order.len() {
+        match self.order.get(i.get()) {
             Some(n) => {
                 let key = std.string.String.from_str(n.as_str())?
                 match self.stock.get(&key) {
@@ -64,7 +64,7 @@ fn bench.Inventory.find_below(self: &bench.Inventory, min_qty: u32) -> Result<st
             }
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     Ok(out)
 end bench.Inventory.find_below
@@ -75,13 +75,13 @@ end bench.Inventory.is_empty
 
 fn bench.Inventory.names(self: &bench.Inventory) -> Result<std.vec.Vec<std.string.String>, bench.InvError> uses [alloc] panics never
     let mut out = std.vec.Vec.new()
-    let mut i = 0usize
-    while i < self.order.len() {
-        match self.order.get(i) {
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.order.len() {
+        match self.order.get(i.get()) {
             Some(n) => out.push(n.try_clone()?)?
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     Ok(out)
 end bench.Inventory.names
@@ -101,19 +101,19 @@ fn bench.Inventory.remove(self: &mut bench.Inventory, name: &str) -> Result<benc
         Some(v) => v
         None => return Err(bench.InvError.NotFound)
     }
-    let mut j = 0usize
-    while j < self.order.len() {
-        match self.order.get(j) {
+    let mut j = core.num.Wrapping.new(0usize)
+    while j.get() < self.order.len() {
+        match self.order.get(j.get()) {
             Some(n) => {
                 if *n == probe {
-                    core.mem.drop(self.order.remove(j))
+                    core.mem.drop(self.order.remove(j.get()))
                     break
                 }
                 ()
             }
             None => break
         }
-        j = j.wrapping_add(1usize)
+        j = j + core.num.Wrapping.new(1usize)
     }
     Ok(item)
 end bench.Inventory.remove
@@ -126,7 +126,7 @@ fn bench.Inventory.restock(self: &mut bench.Inventory, name: &str, n: u32) -> Re
     }
     let key = std.string.String.from_str(name)?
     let filled = bench.Item {
-        qty: item.qty.wrapping_add(n)
+        qty: (core.num.Wrapping.new(item.qty) + core.num.Wrapping.new(n)).get()
         price: item.price
     }
     core.mem.drop(self.stock.insert(key, filled)?)
@@ -140,10 +140,12 @@ fn bench.Inventory.take(self: &mut bench.Inventory, name: &str, n: u32) -> Resul
         None => return Err(bench.InvError.NotFound)
     }
     if n > item.qty {
-        return Err(bench.InvError.Insufficient(n.wrapping_sub(item.qty)))
+        let v143 = core.num.Wrapping.new(n)
+        let w143 = (v143 - core.num.Wrapping.new(item.qty)).get()
+        return Err(bench.InvError.Insufficient(w143))
     }
     let left = bench.Item {
-        qty: item.qty.wrapping_sub(n)
+        qty: (core.num.Wrapping.new(item.qty) - core.num.Wrapping.new(n)).get()
         price: item.price
     }
     let key = std.string.String.from_str(name)?
@@ -152,16 +154,17 @@ fn bench.Inventory.take(self: &mut bench.Inventory, name: &str, n: u32) -> Resul
 end bench.Inventory.take
 
 fn bench.Inventory.total_value(self: &bench.Inventory) -> Result<u64, bench.InvError> uses [alloc] panics never
-    let mut total = 0u64
-    let mut i = 0usize
-    while i < self.order.len() {
-        match self.order.get(i) {
+    let mut total = core.num.Wrapping.new(0u64)
+    let mut i = core.num.Wrapping.new(0usize)
+    while i.get() < self.order.len() {
+        match self.order.get(i.get()) {
             Some(n) => {
                 let key = std.string.String.from_str(n.as_str())?
                 match self.stock.get(&key) {
                     Some(v) => {
-                        let add = u64.from_u32(v.qty).wrapping_mul(u64.from_u32(v.price))
-                        total = total.wrapping_add(add)
+                        let v163 = core.num.Wrapping.new(u64.from_u32(v.qty))
+                        let add = (v163 * core.num.Wrapping.new(u64.from_u32(v.price))).get()
+                        total = total + core.num.Wrapping.new(add)
                         ()
                     }
                     None => ()
@@ -170,7 +173,7 @@ fn bench.Inventory.total_value(self: &bench.Inventory) -> Result<u64, bench.InvE
             }
             None => break
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
-    Ok(total)
+    Ok(total.get())
 end bench.Inventory.total_value

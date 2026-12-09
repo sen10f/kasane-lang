@@ -2,40 +2,42 @@ fn t.gen1[T](x: T) -> usize uses [] panics never
     let r = &x
     let a = t.sz(r)
     let b = t.sz(r)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.gen1
 
 fn t.gen2[T](x: T) -> usize uses [] panics never
     let r: &T = &x
     let a = t.sz(r)
     let b = t.sz(r)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.gen2
 
 fn t.gen3[T](r: &T) -> usize uses [] panics never
     let a = t.sz(r)
     let b = t.sz(r)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.gen3
 
 fn t.gen4[T](x: &T) -> usize uses [] panics never
     let r = x
     let a = t.sz(r)
     let b = t.sz(r)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.gen4
 
 fn t.gen5[T](x: T) -> usize uses [] panics never
     let r = &x
     let a = t.sz(r)
     let q = r
-    a.wrapping_add(t.sz(q)).wrapping_add(t.sz(r))
+    let v32 = core.num.Wrapping.new(a)
+    (v32 + core.num.Wrapping.new(t.sz(q)) + core.num.Wrapping.new(t.sz(r))).get()
 end t.gen5
 
 fn t.gen6[T](x: T, y: T) -> usize uses [] panics never
     let p = (&x, &y)
     let (a, b) = p
-    t.sz(a).wrapping_add(t.sz(b)).wrapping_add(t.sz(a))
+    let v38 = core.num.Wrapping.new(t.sz(a))
+    (v38 + core.num.Wrapping.new(t.sz(b)) + core.num.Wrapping.new(t.sz(a))).get()
 end t.gen6
 
 fn t.main() -> () uses [] panics may

@@ -32,7 +32,7 @@ fn todo.store.Store.add(self: &mut todo.store.Store, title: &str, created_at: &s
         Ok(n) => n
         Err(_) => return Err(error.Error.BadRequest)
     }
-    let id = id_base.wrapping_add(1i64)
+    let id = (core.num.Wrapping.new(id_base) + core.num.Wrapping.new(1i64)).get()
     let title_copy = std.string.String.from_str(title)?
     let created_copy = std.string.String.from_str(created_at)?
     let created_extra = std.string.String.from_str(created_at)?
@@ -129,7 +129,7 @@ fn todo.store.Store.add_user(self: &mut todo.store.Store, username: &str, passwo
         Ok(n) => n
         Err(_) => return Err(error.Error.BadRequest)
     }
-    let id = id_base.wrapping_add(1i64)
+    let id = (core.num.Wrapping.new(id_base) + core.num.Wrapping.new(1i64)).get()
     let username_copy = std.string.String.from_str(username)?
     let hash_copy = std.string.String.from_str(password_hash)?
     let salt_copy = std.string.String.from_str(salt)?
@@ -188,14 +188,14 @@ fn todo.store.Store.append_history(self: &mut todo.store.Store, action: &str, to
 end todo.store.Store.append_history
 
 fn todo.store.Store.delete_expired_sessions(self: &mut todo.store.Store, now: i64) -> Result<usize, todo.error.Error> uses [alloc, io.fs.write] panics never pub
-    let mut removed = 0usize
+    let mut removed = core.num.Saturating.new(0usize)
     let mut i = 0usize
     while i < self.sessions.len() {
         let all = self.sessions.as_slice()
         match all.get(i) {
             Some(s) => if s.expires_at <= now {
                 core.mem.drop(self.sessions.remove(i))
-                removed = removed.saturating_add(1usize)
+                removed = removed + core.num.Saturating.new(1usize)
             } else {
                 i = i + 1usize
             }
@@ -203,7 +203,7 @@ fn todo.store.Store.delete_expired_sessions(self: &mut todo.store.Store, now: i6
         }
     }
     match self.save_users() {
-        Ok(_) => Ok(removed)
+        Ok(_) => Ok(removed.get())
         Err(e) => Err(e)
     }
 end todo.store.Store.delete_expired_sessions
@@ -482,12 +482,12 @@ fn todo.store.Store.save_users(self: &todo.store.Store) -> Result<(), todo.error
 end todo.store.Store.save_users
 
 fn todo.store.Store.search(self: &todo.store.Store, q: &str, page: usize, page_size: usize) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub
-    let mut total = 0usize
+    let mut total = core.num.Saturating.new(0usize)
     let all = self.todos.as_slice()
     for i in core.iter.range(0usize, all.len()) {
         match all.get(i) {
             Some(t) => if t.title.as_str().contains(q) {
-                total = total.saturating_add(1usize)
+                total = total + core.num.Saturating.new(1usize)
             }
             None => return Err(alloc.alloc.AllocError {
                 code: 0u32
@@ -496,16 +496,18 @@ fn todo.store.Store.search(self: &todo.store.Store, q: &str, page: usize, page_s
     }
     let mut out = std.string.String.new()
     out.push_str("{\"total\":")?
-    out.push_u64(u64.from_usize(total))?
+    out.push_u64(u64.from_usize(total.get()))?
     out.push_str(",\"page\":")?
     out.push_u64(u64.from_usize(page))?
     out.push_str(",\"page_size\":")?
     out.push_u64(u64.from_usize(page_size))?
     out.push_str(",\"todos\":[")?
-    let mut count = 0usize
-    let offset = page.saturating_sub(1usize).wrapping_mul(page_size)
+    let mut count = core.num.Saturating.new(0usize)
+    let v506 = core.num.Saturating.new(page)
+    let w506 = (v506 - core.num.Saturating.new(1usize)).get()
+    let offset = (core.num.Wrapping.new(w506) * core.num.Wrapping.new(page_size)).get()
     for i in core.iter.range(0usize, all.len()) {
-        if count >= page_size {
+        if count.get() >= page_size {
             break
         }
         match all.get(i) {
@@ -513,12 +515,12 @@ fn todo.store.Store.search(self: &todo.store.Store, q: &str, page: usize, page_s
                 if !t.title.as_str().contains(q) {
                     continue
                 }
-                let idx = total
+                let idx = total.get()
                 core.mem.drop(idx)
-                let skipped = count
+                let skipped = count.get()
                 core.mem.drop(skipped)
-                if count.saturating_sub(0usize) < offset {
-                    count = count.saturating_add(1usize)
+                if (count - core.num.Saturating.new(0usize)).get() < offset {
+                    count = count + core.num.Saturating.new(1usize)
                     continue
                 }
                 if i > 0usize {
@@ -526,7 +528,7 @@ fn todo.store.Store.search(self: &todo.store.Store, q: &str, page: usize, page_s
                 }
                 let s = model.to_json(t)?
                 out.push_str(s.as_str())?
-                count = count.saturating_add(1usize)
+                count = count + core.num.Saturating.new(1usize)
             }
             None => return Err(alloc.alloc.AllocError {
                 code: 0u32
@@ -565,15 +567,16 @@ fn todo.store.Store.stats(self: &todo.store.Store) -> Result<todo.store.Stats, t
     for i in core.iter.range(0usize, all.len()) {
         match all.get(i) {
             Some(t) => {
-                total = total.saturating_add(1usize)
+                total = (core.num.Saturating.new(total) + core.num.Saturating.new(1usize)).get()
                 if t.done {
-                    completed = completed.saturating_add(1usize)
+                    let v570 = core.num.Saturating.new(completed)
+                    completed = (v570 + core.num.Saturating.new(1usize)).get()
                 }
             }
             None => return Err(error.Error.Corrupt)
         }
     }
-    let active = total.saturating_sub(completed)
+    let active = (core.num.Saturating.new(total) - core.num.Saturating.new(completed)).get()
     let ulen = self.users.len()
     let slen = self.sessions.len()
     let t = total

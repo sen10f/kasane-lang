@@ -1,13 +1,16 @@
 fn bench.fnv1a(text: &str) -> u32 uses [] panics never
     let bytes = text.as_bytes()
-    let mut h = 2166136261u32
+    let mut h = core.num.Wrapping.new(2166136261u32)
     let mut i = 0usize
     while i < bytes.len() {
         match bytes.get(i) {
-            Some(c) => h = (h ^ u32.from_u8(*c)).wrapping_mul(16777619u32)
+            Some(c) => {
+                let b = core.num.Wrapping.new(u32.from_u8(*c))
+                h = (h ^ b) * core.num.Wrapping.new(16777619u32)
+            }
             None => break
         }
         i = i + 1usize
     }
-    h
+    h.get()
 end bench.fnv1a

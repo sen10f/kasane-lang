@@ -2,7 +2,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(std.alloc.SYSTEM, t.worker)
     let handle = match spawned {
         Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
+        Err(_) => core.panic.panic("spawn failed")
     }
     let answer = handle.join()
     core.check.eq(answer, 42u32)
@@ -10,5 +10,5 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
 end t.main
 
 fn t.worker() -> u32 uses [] panics never
-    40u32.wrapping_add(2u32)
+    (core.num.Wrapping.new(40u32) + core.num.Wrapping.new(2u32)).get()
 end t.worker

@@ -4,7 +4,7 @@ type t.S
 end t.S
 
 fn t.borrow_only(s: &t.S) -> usize uses [] panics never
-    t.peek(&(*s).name).wrapping_add(t.peek(&s.name))
+    (core.num.Wrapping.new(t.peek(&(*s).name)) + core.num.Wrapping.new(t.peek(&s.name))).get()
 end t.borrow_only
 
 fn t.consume(s: std.string.String) -> () uses [] panics never
@@ -14,7 +14,7 @@ end t.consume
 fn t.copy_out(r: &u32, s: &t.S) -> u32 uses [] panics never
     let a = *r
     let b = (*s).n
-    a.wrapping_add(b).wrapping_add(*r)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b) + core.num.Wrapping.new(*r)).get()
 end t.copy_out
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

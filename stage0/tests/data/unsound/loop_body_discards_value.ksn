@@ -1,8 +1,8 @@
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     loop {
-        n = n.wrapping_add(1u32)
-        if n >= 3u32 {
+        n = n + core.num.Wrapping.new(1u32)
+        if n.get() >= 3u32 {
             break
         }
         true

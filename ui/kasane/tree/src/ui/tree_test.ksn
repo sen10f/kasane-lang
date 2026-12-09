@@ -18,7 +18,7 @@ end ui.tree_test.ViewBox
 impl ui.state.ViewState for ui.tree_test.Counter
 fn ui.tree_test.Counter.tick(self: &mut ui.tree_test.Counter) -> () uses [] panics never impls ui.state.ViewState
     let n = self.n
-    self.n = n.wrapping_add(1u32)
+    self.n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()
 end ui.tree_test.Counter.tick
 
 impl ui.tree.View<[alloc], may> for ui.tree_test.LeafView
