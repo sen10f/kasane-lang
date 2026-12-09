@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:230074d2c4add04b86d8ffa0c65c71f159ad6508281df43eb5ee6968b21befd9"
+stdlib = "sha256:0212c63f0e3d64e93b7cfdf57b579edbb1e1def1973feab16f8cd300f62dd462"
 effect_table = 2
 kir_hash = 2
 ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065ca87b20d755b40321ab0a1bb07ced13a248468d8"
@@ -715,7 +715,7 @@ kir = "sha256:5c17055d7242a701ec30d54403a397c2a2c8e95124661055f5fbe810f3a38614"
 fqn = "parse.tok.push_code_name"
 sig = "fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:2acec915773c88cfd90a5cb7ac23d0bdeb52fa0023a8a6ab25975b1e2fcf9484"
+kir = "sha256:9831e794a937003a8c69980f432b0b39b6c4d3be9c3d816643d1f228d92a206c"
 [[package.api]]
 fqn = "parse.tok.push_word"
 sig = "fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
