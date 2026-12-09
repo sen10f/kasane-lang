@@ -139,6 +139,31 @@ fn closure_pack_lowers_with_heap_env() {
     assert_eq!(three_way("vlc_pack", PACK), "ok\n");
 }
 
+/// 包んだ閉包は所有の値: 複製は明示の `alloc.closure.try_clone` で、複製は元とは別の環境を持つ (元を先に解放しても呼べる)。
+#[test]
+fn closure_pack_try_clone_owns_a_separate_env() {
+    assert_eq!(three_way("vlc_pack_clone", PACK_CLONE), "ok\n");
+}
+
+const PACK_CLONE: &str = r#"fn t.dup() -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str("hello"))
+    let f = alloc.closure.pack(fn() -> usize capture [move s] {
+        s.len()
+    })?
+    let g = alloc.closure.try_clone(&f)?
+    Ok(g)
+end t.dup
+
+fn t.main() -> () uses [alloc, io.console.out] panics may
+    match t.dup() {
+        Ok(g) => core.check.eq(g(), 5usize)
+        Err(_) => core.mem.drop(std.io.print_line("alloc"))
+    }
+    core.mem.drop(std.io.print_line("ok"))
+end t.main
+"#;
+
 const PACK: &str = r#"fn t.owned(n: u32, name: &str) -> Result<fn() -> usize uses [] panics never, alloc.alloc.AllocError> uses [alloc] panics never
     let s = std.string.String.new()
     let f = fn() -> usize capture [move s, move n, move name] {

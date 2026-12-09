@@ -2738,7 +2738,7 @@ pub fn lower_user_lazy(p: &Program, user: &[usize]) -> Lowered {
 /// `alloc.closure.pack` の名前の経路を含むか。
 fn mentions_pack(v: &V) -> bool {
     match v {
-        V::Node(n, fs, _, _) => (*n == "Path" && strs(&fs[0]) == ["alloc", "closure", "pack"]) || fs.iter().any(mentions_pack),
+        V::Node(n, fs, _, _) => (*n == "Path" && matches!(strs(&fs[0]).as_slice(), [a, b, c] if a == "alloc" && b == "closure" && (c == "pack" || c == "try_clone"))) || fs.iter().any(mentions_pack),
         V::L(xs) => xs.iter().any(mentions_pack),
         _ => false,
     }

@@ -4289,8 +4289,8 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 取り込みの並び: (値, 型, 種類)。種類 0 = スカラー、1 = fat、2 = ヘッダ。
     let fat = lw.fat_ty();
     let mut layout: Vec<(VId, Ty, u8, u32)> = vec![];
-    // 環境の先頭の語は解放の橋の番地。
-    let mut size = 8u32;
+    // 環境の先頭の 2 語は解放の橋と複製の橋の番地。
+    let mut size = 16u32;
     for (v, t) in caps.iter().zip(&cap_tys) {
         let (kind, sz) = if lw.coll.cap_owned_hdr.contains(v) {
             let vt = lw.coll.hdr_ty.get(v).copied();
@@ -4315,6 +4315,10 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
     let dfp = lw.emit(Ty::FnPtr(dsig), Op::FnAddr { callee: dkey.clone() });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(dsig), p: env, off: 0, v: dfp });
+    let ckey = format!("{}$pc", key);
+    let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
+    let cfp = lw.emit(Ty::FnPtr(csig), Op::FnAddr { callee: ckey.clone() });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(csig), p: env, off: 8, v: cfp });
     for (v, t, kind, off) in &layout {
         match kind {
             0 => {
@@ -4367,6 +4371,64 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(dkey.clone(), (vec![], false)));
         let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: super::origin_of(&lw.def.file), blocks };
+        lw.coll.extra.push((func, d.callees));
+    }
+    // 複製の橋 `<鍵>$pc(env) -> ptr`: 環境を新しく確保して、取り込みの値 (所有するバッファは中身ごと) を写す。
+    {
+        let mut d = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+        d.ret = Ty::Ptr;
+        let (b0, pv) = d.new_block(&[Ty::Ptr]);
+        debug_assert_eq!(b0, 0);
+        d.cur = Some(0);
+        let n = d.emit(Ty::Usize, Op::Const(size.max(8) as i128));
+        let ne = d.emit(Ty::Ptr, Op::HeapAlloc(n));
+        for (off, st) in [(0u32, dsig), (8, csig)] {
+            let w = d.emit(Ty::FnPtr(st), Op::MemLoad { p: pv[0], off });
+            d.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(st), p: ne, off, v: w });
+        }
+        for (_, t, kind, off) in &layout {
+            let words: Vec<(Ty, u32)> = match kind {
+                0 => vec![(*t, *off)],
+                1 => vec![(Ty::Ptr, *off), (Ty::Usize, off + 8)],
+                _ => vec![],
+            };
+            for (wt, wo) in words {
+                let w = d.emit(wt, Op::MemLoad { p: pv[0], off: wo });
+                d.emit(Ty::Unit, Op::MemStore { ty: wt, p: ne, off: wo, v: w });
+            }
+            if *kind == 2 {
+                let src = d.emit(Ty::Ptr, Op::MemLoad { p: pv[0], off: *off });
+                let len = d.emit(Ty::Usize, Op::MemLoad { p: pv[0], off: off + 8 });
+                let buf = d.emit(Ty::Ptr, Op::HeapAlloc(len));
+                let zero = d.emit(Ty::Usize, Op::Const(0));
+                let one = d.emit(Ty::Usize, Op::Const(1));
+                let (hd, hp) = d.new_block(&[Ty::Usize]);
+                let (body, _) = d.new_block(&[]);
+                let (done, _) = d.new_block(&[]);
+                d.goto(hd, vec![zero]);
+                d.cur = Some(hd);
+                let i = hp[0];
+                let fin = d.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: len });
+                d.branch(fin, (done, vec![]), (body, vec![]));
+                d.cur = Some(body);
+                let sp = d.emit(Ty::Ptr, Op::PtrAdd { p: src, off: i });
+                let bc = d.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
+                let dp = d.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i });
+                d.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: bc });
+                let ni = d.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
+                d.goto(hd, vec![ni]);
+                d.cur = Some(done);
+                d.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: ne, off: *off, v: buf });
+                d.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ne, off: off + 8, v: len });
+                d.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ne, off: off + 16, v: len });
+            }
+        }
+        d.terminate(Term::Ret(ne));
+        d.flush_allocas();
+        let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+        finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
+        KEY_EFF.with(|k| k.borrow_mut().insert(ckey.clone(), (vec!["alloc".to_string()], false)));
+        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr, link: None, origin: super::origin_of(&lw.def.file), blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 橋
@@ -4422,6 +4484,44 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     let fp = lw.emit(Ty::FnPtr(sig), Op::FnAddr { callee: bkey });
     let pair = lw.emit(pa.ty(), Op::Make { variant: None, fields: vec![fp, env] });
     Ok(Some(lw.emit(rt, Op::Ok(pair))))
+}
+
+/// `alloc.closure.try_clone(&f)`: 環境があれば複製の橋 (環境の 2 語目) で環境を複製した組を `Ok` で返す (環境なしは同じ組)。
+pub(crate) fn try_clone_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
+    let line = nline(e);
+    if args.len() != 1 {
+        return lw.err(line, "alloc.closure.try_clone の引数は 1 つのはず");
+    }
+    let rt = lw.ty_of(e)?;
+    let Ty::Res(pa, _) = rt else { return lw.err(line, "alloc.closure.try_clone の結果の型が Result でない") };
+    let pt = pa.ty();
+    let Some(sig) = lw.aggs.borrow().clo_of(pt) else { return lw.err(line, "alloc.closure.try_clone: 型を消した関数値の表現が使えない") };
+    // `&f` の参照は値と同じ表現 (関数値は番地の組): 移さずに値を読む。
+    let operand = if nname(&args[0]) == "Unary" && st(&nf(&args[0])[0]) == "&" { &nf(&args[0])[1] } else { &args[0] };
+    let Some(r) = lw.expr_peek(operand)? else { return Ok(None) };
+    let pair = match lw.vty(r) {
+        Ty::Ref(_, _) => lw.emit(pt, Op::Load(r)),
+        t if t == pt => r,
+        _ => return lw.err(line, "alloc.closure.try_clone の引数が関数値への参照でない"),
+    };
+    let code = lw.emit(Ty::FnPtr(sig), Op::Field { a: pair, off: 0 });
+    let env = lw.emit(Ty::Ptr, Op::Field { a: pair, off: 8 });
+    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Ptr, a: env, b: null });
+    let (nb, _) = lw.new_block(&[]);
+    let (eb, _) = lw.new_block(&[]);
+    let (jb, jp) = lw.new_block(&[Ty::Ptr]);
+    lw.branch(c, (nb, vec![]), (eb, vec![]));
+    lw.cur = Some(nb);
+    lw.goto(jb, vec![null]);
+    lw.cur = Some(eb);
+    let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
+    let cf = lw.emit(Ty::FnPtr(csig), Op::MemLoad { p: env, off: 8 });
+    let ne = lw.emit(Ty::Ptr, Op::CallIndirect { f: cf, args: vec![env] });
+    lw.goto(jb, vec![ne]);
+    lw.cur = Some(jb);
+    let out = lw.emit(pt, Op::Make { variant: None, fields: vec![code, jp[0]] });
+    Ok(Some(lw.emit(rt, Op::Ok(out))))
 }
 
 /// 関数の番地 `fp` を、型を消した関数値にする (組の表現のプログラムでは環境なし (null) の組)。
