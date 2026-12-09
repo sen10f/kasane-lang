@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:0212c63f0e3d64e93b7cfdf57b579edbb1e1def1973feab16f8cd300f62dd462"
+stdlib = "sha256:a6cc0769a3b0fd6daf8079388939f15fca05a4993693102c2eea52f5c925a395"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
@@ -9,7 +9,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=c20a67418e03fc2a23b9f065c
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:814712e50cf8b42e2e4188130ed3acd96e65ad903608030c418e8950a9202976"
+hash = "sha256:1051740bf14de3b1871f496e9541e29c20d9da562468c4ecad3d0436803a8db6"
 deps = ["ui_event"]
 trusted = {}
 full_power = { fns = [], why = [] }
