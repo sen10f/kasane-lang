@@ -84,4 +84,7 @@
 
 ## 通した試験
 
-(最終報告に記す。)
+- 新しい `range_type` (5 件: リテラル・try_from・VM とネイティブの一致、範囲外・変数・欄の偽造、半開区間などの見出し、網羅・到達不能・端の誤り) と、`unsound` の反例 4 本 (範囲外の `new`・変数の `new`・網羅の漏れ・欄の偽造)。`ksnr_translate` に 1 件、`lsp` に 1 件、`lockapi` の単体に範囲の変化 (E9061) を足した。
+- `par_test --profile dev-fast --jobs 4`: `check_diag` (343 通過・失敗 2 は枝の前から: `stdlib_bodies_have_no_diagnostics`・`stdlib_injected_type_error_is_reported`)、`check_borrow`・`fmt_fix`・`distinct_type`・`ksnr_translate`・`lsp`・`range_type` は全通過。`--tier fast`: 1488 通過・1 失敗 (`ui_parity` は `ui/kasane/layout` の lock の hash 不一致 E9022 で、枝の前から。この枝は ui/ を触っていない)。
+- `spec/tools/check_all.py`: 例 (ok 1・fail 3) は通る。失敗 (stdlib/core/prim.sig の長い行・alloc/collections.ksn の並び・xref) は枝の前から。`tests/doc_examples.py`: 失敗 0。`tests/ksnr_roundtrip.py --strict`: 新しい `range.ksn` は一致。strict は、この枝が触っていない古い .ksnr 3 本 (selfhost/emit/src/emit/func・util と spec/stdlib/core/hash) で終了コード 1 になる。`cargo check --release --no-default-features --bins` は通る。
+- `ksn test --engine=tree` と `--both` で範囲型の `match` の結果が一致。
