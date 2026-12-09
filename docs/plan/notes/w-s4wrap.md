@@ -30,7 +30,7 @@
 
 - `stage0/tests/*.rs` の ksn 入力: lex で全文字列を拾い直し、`ksn fix` (E2093 のみ) → 直せない所は式の機械的な書き換え (連なりは 1 つの式、100 字を超える行は `let` に出す、腕はブロックに) で全部 Wrapping<T>・Saturating<T> に直した。LEFT・NOROOT・書式つき・連結の分も含む。素の Rust コードの `wrapping_*` (試験の補助の Rust) はそのまま。次は意味を替えた試験: lsp の意味トークン・補完 (`checked_add` に)、tast_side の呼び出し先 (`checked_add`)、check_diag の綴り違いの案内 (`checked_ad` → `checked_add`)、fmt_fix の hoist の試験 (引数を `max`/`min`/`pow` に)、oneway の E2062 の試験 (`x | 0` と `x == x` に)、ksnr_translate (`<<=` の E0072 と Wrapping の `<<` の通し)、suspend 系の `capture [move j.get()] ` (前回の変換の誤り)。
 - `tools/fuzz`: 生成器は `wrapping_*` を出したままにして、正規化 (fmt → fix → fmt) の最後に `tools/fuzz/wrapconv.py` が、`ksn fix` で直らなかった分を `Wrapping<T>` の式に書き換える (受け手が参照の形は型を見ないので間違えうる。そのときは生成器の誤りとして check が報告する)。
-- `.ksnr`: `python3 tests/ksnr_roundtrip.py --ksn <ksn> --jobs 4 --write` で全体を作り直した (結果は下の「ksnr」)。
+- `.ksnr`: `python3 tests/ksnr_roundtrip.py --ksn <ksn> --jobs 4 --write` で全体を作り直した (往復の一致は 660 本中 660 本 = 100%、不一致 0。`--strict` は流していない)。
 - docs/wrapping-audit.md は現況の節を足した (0 件・(c) も 0)。`tests/oneway_ledger.json` に wrapping の組は無い。`while_counter` が 343 → 347 に増えた (局所変数が Wrapping<T> になり `while i.get() < n` の形が増えたため)。減る向きにしか変えない決まりなので、取り込み側で扱いを決めること (ここでは 347 に上げてある)。
 - 追加した試験・見本: `stage0/tests/wrapping_types.rs` (VM とネイティブの一致、E2091/E2092/E2093、ksn fix の出力、`<<=` の E0044)、`stage0/tests/data/diag/E2091〜E2093.ksn`、`stage0/tests/data/unsound/W1a〜W1d`、`spec/conformance/R1/wrapping_basic`、`spec/examples/ok/app/wrapping`・`fail/shift_assign`。`wrapping_types.rs` の中身と W1a/W1d・diag の符号は、ksn (この枝の dev-fast) を手で動かして確かめた (cargo test は共有スロットの差し替えで走らせられなかった)。
 - 実装の穴を 1 つ直した: 契約の述語を作る `contract_fns.rs` が i128 の加減を `x.wrapping_add(k)` で出していた (E2093 になる) ので Wrapping<T> の式にした。
