@@ -61,7 +61,14 @@ doc           = { "///" , text , NL } ;
 lead          = { comment , NL } , doc ;                          (* 定義の直前: 独立行 // コメント → /// ドキュメント (どちらも省略可)。impl_line には付けない *)
 
 field         = ident , ":" , type , [ "pub" ] ;
-variant       = upper_ident , [ "(" , type , { "," , type } , ")" ] ;
+(* 列挙子 (設計_改修計画 C4・TYP-7): ペイロードが 1 つなら位置 (`Circle(f64)`)、2 つ以上は名前付きだけ。
+   位置で 2 つ以上書く形は字面では読めるが、検査が E2088 で拒む (`ksn fix` が名前付きに直す)。
+   名前付きは構造体と同じ 1 行 1 欄 (`,` は書かない)。`{` は列挙子名の行の末尾、`}` は `{` の行の字下げ。欄の名前は列挙子の中で一意。
+   構築は `fqn { 欄: 値 }`・パターンは `fqn { 欄: パターン }` (struct_lit・pattern と同じ。欄は宣言の順に評価され、パターンは欄を省ける。
+   位置の形での構築・分解は E2089) *)
+variant       = upper_ident , [ "(" , type , { "," , type } , ")" ]
+              | upper_ident , "{" , NL , INDENT , variant_field , NL , { INDENT , variant_field , NL } , INDENT_BACK , "}" ;
+variant_field = ident , ":" , type ;
 trait_fn      = "fn" , ident , [ generics ] , "(" , [ params ] , ")" , "->" , type , uses_attr , panics_attr ;
 
 (* ---------- 属性 ---------- *)
@@ -83,7 +90,7 @@ depth_attr    = "depth" , int_dec ;               (* 入口 (kasane.toml の ent
 impls_attr    = "impls" , trait_ref ;
 requires_attr = "requires" , trait_ref , { "," , trait_ref } ;
 derive_attr   = "derive" , "[" , derive_name , { "," , derive_name } , "]" ;
-derive_name   = "Debug" | "Clone" | "Copy" | "TryClone" | "Drop" | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash" | "From" | "ToJson" | "FromJson" ;
+derive_name   = "Debug" | "Clone" | "Copy" | "TryClone" | "Drop" | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash" | "From" | "Variants" | "ToJson" | "FromJson" ;
 
 (* ---------- ジェネリクス ---------- *)
 generics      = "[" , gparam , { "," , gparam } , "]" ;

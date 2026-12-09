@@ -545,6 +545,7 @@ pub(crate) const DERIVE_TRAITS: &[(&str, &str)] = &[
     ("PartialOrd", "core.cmp.PartialOrd"),
     ("Ord", "core.cmp.Ord"),
     ("Hash", "core.hash.Hash"),
+    ("Variants", "core.enums.Variants"),
     ("ToJson", "std.json.ToJson"),
     ("FromJson", "std.json.FromJson"),
 ];
@@ -1462,6 +1463,12 @@ impl<'a> Checker<'a> {
                             0,
                         );
                     }
+                }
+            }
+            // C4: `Variants` はペイロードの無い列挙型だけ (E2090)。
+            if derived.contains("Variants") {
+                for why in crate::derive_variants::problems(&d) {
+                    self.diag("E2090", format!("derive [Variants] on {}: {}", d.name, why), i, 0);
                 }
             }
             // 4.3: `ToJson` / `FromJson` は、フィールドの型が JSON の形を持つときだけ (E2036)。

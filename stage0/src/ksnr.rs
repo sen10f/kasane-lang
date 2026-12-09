@@ -799,11 +799,20 @@ impl Cx {
             match &v.fields {
                 syn::Fields::Unit => out.push_str(&format!("    {}\n", v.ident)),
                 syn::Fields::Unnamed(u) => {
+                    if u.unnamed.len() >= 2 {
+                        self.diag("E0070", v, "ペイロードが 2 つ以上の列挙の要素 `A(u32, u32)` は書けない", Some("名前つきの欄 `A { w: u32, h: u32 }` にする (C4)"));
+                    }
                     let ts: Vec<String> = u.unnamed.iter().map(|f| self.ty(&f.ty)).collect();
                     out.push_str(&format!("    {}({})\n", v.ident, ts.join(", ")));
                 }
-                syn::Fields::Named(_) => {
-                    self.diag("E0070", v, "欄つきの列挙の要素 `A { x: u32 }` は書けない", Some("型を並べた要素か、構造体を中に持つ"));
+                syn::Fields::Named(n) => {
+                    // 名前つきの欄の要素 (C4): 構造体と同じ 1 行 1 欄。`}` は要素の行の字下げ。
+                    out.push_str(&format!("    {} {{\n", v.ident));
+                    for f in &n.named {
+                        let t = self.ty(&f.ty);
+                        out.push_str(&format!("        {}: {}\n", f.ident.as_ref().unwrap(), t));
+                    }
+                    out.push_str("    }\n");
                 }
             }
         }

@@ -21,8 +21,14 @@ type alloc.arena.Handle[T] derive [Debug, PartialEq, Eq, Hash] pub
 end alloc.arena.Handle
 
 enum alloc.arena.Slot[T] pub
-    Free(u32, usize)
-    Taken(u32, T)
+    Free {
+        generation: u32
+        next: usize
+    }
+    Taken {
+        generation: u32
+        value: T
+    }
 end alloc.arena.Slot
 
 impl[T: core.marker.Send, A: alloc.alloc.Allocator + core.marker.Send] core.marker.Send for alloc.arena.Arena<T, A>

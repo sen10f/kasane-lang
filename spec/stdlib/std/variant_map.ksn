@@ -1,0 +1,38 @@
+type std.variant_map.VariantMap[K: core.enums.Variants, V] pub
+    values: std.vec.Vec<V>
+end std.variant_map.VariantMap
+
+fn std.variant_map.VariantMap.from_fn[K: core.enums.Variants, V: 'static](nth: fn(usize) -> Option<K> uses [] panics never, init: fn(&K) -> V uses [] panics never) -> Result<std.variant_map.VariantMap<K, V>, alloc.alloc.AllocError> uses [alloc] panics never pub
+    let mut values = std.vec.Vec.new()
+    let mut index = 0usize
+    loop {
+        match nth(index) {
+            Some(key) => {
+                values.push(init(&key))?
+                index = index.wrapping_add(1usize)
+            }
+            None => break
+        }
+    }
+    Ok(std.variant_map.VariantMap {
+        values: values
+    })
+end std.variant_map.VariantMap.from_fn
+
+fn std.variant_map.VariantMap.get[K: core.enums.Variants, V](self: &std.variant_map.VariantMap<K, V>, key: &K) -> Option<&V> uses [] panics never pub
+    self.values.as_slice().get(key.ordinal())
+end std.variant_map.VariantMap.get
+
+fn std.variant_map.VariantMap.set[K: core.enums.Variants, V](self: &mut std.variant_map.VariantMap<K, V>, key: &K, value: V) -> bool uses [] panics never pub
+    match self.values.as_mut_slice().get_mut(key.ordinal()) {
+        Some(slot) => {
+            *slot = value
+            true
+        }
+        None => false
+    }
+end std.variant_map.VariantMap.set
+
+fn std.variant_map.VariantMap.len[K: core.enums.Variants, V](self: &std.variant_map.VariantMap<K, V>) -> usize uses [] panics never pub
+    self.values.len()
+end std.variant_map.VariantMap.len

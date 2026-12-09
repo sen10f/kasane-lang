@@ -51,6 +51,7 @@ pub fn is_kasane_std_generic(name: &str) -> bool {
             | "alloc.collections.HashSet"
             | "alloc.collections.HashSetIter"
             | "std.secret.Secret"
+            | "std.variant_map.VariantMap"
             | "alloc.arena.Arena"
             | "alloc.arena.Handle"
             | "alloc.arena.Slot"
