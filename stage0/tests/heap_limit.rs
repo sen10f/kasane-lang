@@ -76,7 +76,7 @@ fn growing_a_buffer_past_the_limit_fails_and_keeps_the_old_one() {
 #[test]
 fn the_count_is_process_wide_across_threads() {
     let s = "fn t.make(cap: usize) -> bool uses [alloc] panics never\n    match alloc.raw.Buf.with_capacity::<u8, std.alloc.System>(std.alloc.SYSTEM, cap) {\n        Ok(_) => true\n        Err(_) => false\n    }\nend t.make\n\n\
-             fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may heap 1000000\n    let held = alloc.raw.Buf.with_capacity::<u8, std.alloc.System>(std.alloc.SYSTEM, 600000usize)\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> bool capture [] {\n            t.make(500000usize)\n        },\n    )\n    let h = match spawned {\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\n    let fit = h.join()\n    core.mem.drop(held)\n    match fit {\n        true => std.io.print_line(\"thread fit\")?\n        false => std.io.print_line(\"thread over\")?\n    }\n    Ok(())\nend t.main\n";
+             fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may heap 1000000\n    let held = alloc.raw.Buf.with_capacity::<u8, std.alloc.System>(std.alloc.SYSTEM, 600000usize)\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> bool capture [] {\n            t.make(500000usize)\n        },\n    )\n    let h = spawned\n    let fit = h.join()\n    core.mem.drop(held)\n    match fit {\n        true => std.io.print_line(\"thread fit\")?\n        false => std.io.print_line(\"thread over\")?\n    }\n    Ok(())\nend t.main\n";
     for got in run_engines("heap_threads", s) {
         assert_eq!(got, (Some(0), "thread over\n".to_string(), String::new()));
     }

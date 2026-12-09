@@ -15,7 +15,7 @@ fn t.main() -> () uses [alloc, io.console, thread] panics may
             core.mem.drop(g)
             n
         },
-    ).unwrap()
+    )
     t.pr(h.join())
 end t.main
 

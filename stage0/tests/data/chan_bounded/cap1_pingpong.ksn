@@ -17,10 +17,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             }
         },
     )
-    let producer = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let producer = spawned
     let mut sum = 0u32
     loop {
         match rx.recv() {

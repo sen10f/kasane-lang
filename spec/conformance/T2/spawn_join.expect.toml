@@ -1,0 +1,3 @@
+# T2: spawn は JoinHandle をそのまま返す (Result でも SpawnError でもない)。join で閉包の結果を受け取る。VM とネイティブで同じ
+stdout = "joined\n"
+exit = 0

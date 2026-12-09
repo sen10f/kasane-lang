@@ -12,7 +12,7 @@
 | 総称 (単相化) | ok | ok | ok | ok (`kir_lower_mono.rs`) | ok | ok | ok |
 | トレイトオブジェクト | ok | ok | ok | ok (`kir_lower_dyn.rs`) | ok | ok | ok |
 | `spawn` / `join` | ok (同じプロセスのスレッドを相手に待つ入出力は止まる。`docs/known-limitations.md`) | ok (協調。待つ入出力の中では切り替わらない。同左) | ok | ok | 未対応 (`kir_llvm.rs:566`、E9040) | ok | ok |
-| `spawn` の失敗 | `Err(SpawnError)` でクロージャを返す (`natives.rs:817`) | panic `spawn failed: ..` (101) | 同左 | 同左 | — | 要確認 | 木と同じ |
+| `spawn` の失敗 | 起きない (`SpawnError` と旗を取り除いた) | panic `spawn failed: ..` (101) | 同左 | 同左 | — | 要確認 | 木と同じ |
 | チャネル・`Mutex` | ok | ok | ok | ok (`kir_lower_chan.rs`・`kir_lower_sync.rs`) | 未対応 (スレッドと同じ理由) | ok | ok |
 | `block_on` | ok | ok | ok | ok | ok (単一スレッド) | ok | 要確認 |
 | `block_on_threads` | ok (取り消しは次の中断点) | ok | 要確認 | ok (実スレッドは Linux のターゲットだけ。ほかは呼んだスレッドの上だけで走る、`kir_llvm.rs:304`) | 未対応 | 要確認 | 要確認 |

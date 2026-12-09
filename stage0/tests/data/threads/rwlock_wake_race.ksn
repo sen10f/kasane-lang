@@ -26,8 +26,5 @@ fn t.spawn_writer() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, 
             *g.get_mut() = *g.get() + 1u64
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.spawn_writer

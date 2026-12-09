@@ -19,7 +19,7 @@ fn t.main() -> () uses [alloc, io.console.out, state, suspend, thread] panics ma
                 p
             })
         },
-    ).unwrap()
+    )
     t.pr(th.join())
 end t.main
 

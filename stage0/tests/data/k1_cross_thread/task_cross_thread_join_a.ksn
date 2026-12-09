@@ -17,7 +17,7 @@ fn t.main() -> () uses [alloc, io.console.out, state, suspend, thread] panics ma
                 v[0usize]
             })
         },
-    ).unwrap()
+    )
     t.pr(th.join())
 end t.main
 

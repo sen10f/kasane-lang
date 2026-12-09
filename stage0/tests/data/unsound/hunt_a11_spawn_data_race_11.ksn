@@ -7,12 +7,8 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
             core.ptr.read(ptr)
         },
     )
-    match spawned {
-        Ok(handle) => {
-            let _h = handle.join()
-        }
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
+    let _h = handle.join()
     x = x + 1u32
     Ok(())
 end t.main

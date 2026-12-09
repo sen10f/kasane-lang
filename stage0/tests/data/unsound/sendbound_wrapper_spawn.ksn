@@ -15,6 +15,6 @@ fn t.w[T: core.marker.Send](x: T) -> () uses [thread] panics may
         fn() -> () capture [move x] {
             let _y = x
         },
-    ).unwrap()
+    )
     let _r = h.join()
 end t.w

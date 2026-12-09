@@ -15,7 +15,7 @@ fn t.main() -> i32 uses [thread] panics may
         fn() -> u8 capture [move s] {
             t.read(s.p)
         },
-    ).unwrap()
+    )
     let v = h.join()
     0
 end t.main

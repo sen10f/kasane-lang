@@ -13,10 +13,7 @@ fn threads.add_worker(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    spawned
 end threads.add_worker
 
 fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
@@ -26,10 +23,7 @@ fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state
             40u32.wrapping_add(2u32)
         },
     )
-    let handle = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
     let answer = handle.join()
     core.check.eq(answer, 42u32)
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
@@ -45,10 +39,7 @@ fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state
             threads.produce(tx, 100u32)
         },
     )
-    let producer = match producer_spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let producer = producer_spawned
     let mut sum = 0u32
     loop {
         match rx.recv() {
