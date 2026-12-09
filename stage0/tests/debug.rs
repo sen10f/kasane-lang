@@ -631,6 +631,53 @@ fn print_pure_user_method_on_struct() {
     assert_eq!(of(&evs, "error").len(), 1, "{:?}", evs);
 }
 
+/// VM のデバッガ: 値渡しの `self`・`&mut self` (写しの上で走る)・構造体の引数・プログラムが呼ばないメソッド (5 章)。
+#[test]
+fn print_user_method_by_value_mut_and_struct_args() {
+    let src = "\
+type t.P derive [Debug, Clone] pub
+    x: i32
+    y: i32
+end t.P
+
+fn t.P.bump(self: &mut t.P) -> i32 uses [] panics never pub
+    self.x = self.x.wrapping_add(100i32)
+    self.x
+end t.P.bump
+
+fn t.P.dot(self: &t.P, o: &t.P) -> i32 uses [] panics never pub
+    self.x.wrapping_mul(o.x).wrapping_add(self.y.wrapping_mul(o.y))
+end t.P.dot
+
+fn t.P.never_called(self: &t.P) -> i32 uses [] panics never pub
+    self.y
+end t.P.never_called
+
+fn t.P.total(self: t.P) -> i32 uses [] panics never pub
+    self.x.wrapping_add(self.y)
+end t.P.total
+
+fn t.main() -> () uses [] panics may
+    let p = t.P {
+        x: 3i32
+        y: 4i32
+    }
+    let q = t.P {
+        x: 5i32
+        y: 6i32
+    }
+    let n = p.total()
+    core.check.eq(n, 7i32)
+    core.check.eq(q.x, 5i32)
+end t.main
+";
+    let pkg = Pkg::new("methods2", src);
+    let l = line_of(src, "let n = p.total()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "print p.total()", "print p.bump()", "print p.x", "print p.dot(q)", "print p.dot(&q)", "print p.never_called()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["7", "103", "3", "39", "39", "4"], "{:?}", evs);
+}
+
 /// VM のデバッガ: 要素がスカラーの `Vec<T>` の中身を出し、添字・len() を式に書ける (5 章)。
 #[test]
 fn print_scalar_vec_contents() {

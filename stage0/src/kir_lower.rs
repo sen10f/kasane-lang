@@ -3151,6 +3151,16 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         (true, None, Some(e)) => p.funcs.get(e).copied().into_iter().collect(),
         _ => vec![],
     };
+    // `ksn debug` (VM): 式から呼ばれうる利用者の関数は、プログラムが呼ばなくても下ろす (遅延下ろしで VM に無い、をなくす)。
+    let mut entry_only = entry_only;
+    if lazy && !entry_only.is_empty() && DBG_VARS.with(|c| c.get()) {
+        for &i in user {
+            let d = &p.defs[i];
+            if is_candidate(d) && crate::debug::debug_callable_def(d) && !entry_only.contains(&i) {
+                entry_only.push(i);
+            }
+        }
+    }
     let consts: Vec<usize> = CONST_SET.with(|s| s.borrow().clone());
     let initial: &[usize] = if !consts.is_empty() {
         &consts

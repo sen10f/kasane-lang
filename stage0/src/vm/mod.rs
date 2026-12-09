@@ -49,10 +49,17 @@ fn root_reason(lo: &Lowered, entry: &str) -> String {
 
 /// 入口 `entry` から届く関数を KIR に下ろしてバイトコードにする。
 fn prepare(lo: &Lowered, entry: &str) -> Result<bc::Prog, String> {
+    prepare_roots(lo, entry, &[])
+}
+
+/// `prepare` に、入口から呼ばれない根 (デバッガの式から呼ぶ関数) を足したもの。
+fn prepare_roots(lo: &Lowered, entry: &str, extra: &[&str]) -> Result<bc::Prog, String> {
     if lo.module.find(entry).is_none() {
         return Err(root_reason(&lo, entry));
     }
-    let m = lo.module.reachable_from(&[entry, kir_lower::debug::ENTRY_DEBUG]);
+    let mut roots = vec![entry, kir_lower::debug::ENTRY_DEBUG];
+    roots.extend(extra.iter().copied().filter(|k| lo.module.find(k).is_some()));
+    let m = lo.module.reachable_from(&roots);
     tick("reachable");
     let errs = crate::kir::verify_module(&m);
     tick("verify");
@@ -369,12 +376,13 @@ pub fn debug(prog: &Program, user: &[usize], target: DebugTarget, args: &[String
         DebugTarget::Entry(e) => (kir_lower::lower_program_lazy(prog, user, e), e.clone()),
         DebugTarget::Test(ti) => (kir_lower::lower_test_lazy(prog, user, *ti), prog.defs[*ti].name.clone()),
     };
-    let r = prepare(&lo, &name);
+    let pure: HashSet<String> = prog.defs.iter().filter(|d| d.kw == "fn" && crate::debug::debug_callable_def(d)).map(|d| d.name.clone()).collect();
+    let roots: Vec<&str> = pure.iter().map(|s| s.as_str()).collect();
+    let r = prepare_roots(&lo, &name, &roots);
     kir_lower::set_debug_vars(false);
     compile::set_debug(false);
     let bc = r?;
     let ret = bc.by_key.get(&name).map(|&i| bc.funcs[i as usize].ret);
-    let pure: HashSet<String> = prog.defs.iter().filter(|d| d.kw == "fn" && crate::debug::pure_def(d)).map(|d| d.name.clone()).collect();
     let mut d = run::dbg::Dbg::new(json, user_files, pure);
     let is_dap = dap.is_some();
     let stop_entry = dap.as_ref().is_some_and(|x| x.stop_on_entry);

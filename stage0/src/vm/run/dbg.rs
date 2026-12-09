@@ -673,7 +673,7 @@ impl Dbg {
                 if segs.len() == 2 && !self.pure.contains(&key) {
                     if let Some(recv) = self.lookup(vm, f, &segs[0]) {
                         return match dbg_method(recv, &segs[1], &args) {
-                            Err(_) if self.has_user_method(&segs[1]) => self.call_method(vm, f, &segs[0], &segs[1], &args),
+                            Err(_) if self.has_user_method(&segs[1]) => self.call_method(vm, f, &segs[0], &segs[1], &crate::check::items(&fs[1])),
                             r => r,
                         };
                     }
@@ -686,7 +686,7 @@ impl Dbg {
                 let args: Vec<DV> = crate::check::items(&fs[2]).iter().map(|a| self.eval(vm, f, a)).collect::<Result<_, _>>()?;
                 match dbg_method(recv, &name, &args) {
                     Err(e) => match (nname(&fs[0]), self.has_user_method(&name)) {
-                        ("Path", true) if strs(&nf(&fs[0])[0]).len() == 1 => self.call_method(vm, f, &strs(&nf(&fs[0])[0])[0], &name, &args),
+                        ("Path", true) if strs(&nf(&fs[0])[0]).len() == 1 => self.call_method(vm, f, &strs(&nf(&fs[0])[0])[0], &name, &crate::check::items(&fs[2])),
                         _ => Err(e),
                     },
                     r => r,
@@ -704,44 +704,99 @@ impl Dbg {
         }
     }
 
-    /// 利用者の純粋なメソッド (`&self` 受け手) の呼び出し `recv.m(args)`。受け手は局所変数 `var` で、その値の生のバイト列を
-    /// 呼び出しの間だけ持つ写しに置いて番地を渡す (純粋なので書き換わらず、写しで足りる)。型は先頭引数の指す集成体の名前で決める。
-    fn call_method(&mut self, vm: &mut Vm, f: &Fr, var: &str, m: &str, args: &[DV]) -> Result<DV, String> {
+    /// 局所変数 (または `&x`) を表す式 `node` の、集成体 `want` の生のバイト列 (スロット数に 8 バイト境界で詰める)。
+    fn agg_arg_bytes(&self, vm: &Vm, f: &Fr, node: &V, want: Ty) -> Result<Vec<u8>, String> {
+        use crate::check::strs;
+        let mut n = node;
+        while nname(n) == "Unary" {
+            n = &nf(n)[1];
+        }
+        let segs = if nname(n) == "Path" { strs(&nf(n)[0]) } else { vec![] };
+        let [name] = segs.as_slice() else { return Err("a struct argument must be a local variable (or `&variable`) in a debugger call".into()) };
+        let (ty, mut b) = vm.fr_vars(f).into_iter().find(|v| v.0 == *name).map(|(_, ty, slot, mem, _)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", name))?;
+        if ty != want {
+            return Err(format!("the type of `{}` does not match the parameter", name));
+        }
+        b.resize(slots_of(&vm.prog_of(f.vi).aggs, want) as usize * 8, 0);
+        Ok(b)
+    }
+
+    /// 利用者のメソッド (`uses [] panics never`) の呼び出し `recv.m(args)`。受け手は局所変数 `var`。
+    /// 受け手・構造体の引数は、その値の生のバイト列を呼び出しの間だけ持つ領域の写しに置いて渡す (値渡しの `self` は語で渡す)。
+    /// `&mut self` も写しの上で走るので、変数そのものは書き換わらない。型は先頭引数の集成体 (参照でも値でも) で決める。
+    fn call_method(&mut self, vm: &mut Vm, f: &Fr, var: &str, m: &str, nodes: &[V]) -> Result<DV, String> {
         let (ty, bytes) = vm.fr_vars(f).into_iter().find(|v| v.0 == var).map(|(_, ty, slot, mem, _)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", var))?;
         let prog = vm.prog_of(f.vi);
         let Ty::Agg(ai) = ty else { return Err(format!("method `{}` is not supported on this value in a debugger expression", m)) };
         let suffix = format!(".{}", m);
         let cands: Vec<u32> = prog.funcs.iter().enumerate().filter(|(_, g)| {
-            self.pure.contains(&g.key) && g.key.ends_with(&suffix) && matches!(g.ptys.first(), Some(Ty::Ref(_, p)) if p.ty() == Ty::Agg(ai))
+            self.pure.contains(&g.key) && g.key.ends_with(&suffix) && match g.ptys.first() {
+                Some(Ty::Ref(_, p)) => p.ty() == Ty::Agg(ai),
+                Some(t) => *t == Ty::Agg(ai),
+                None => false,
+            }
         }).map(|(i, _)| i as u32).collect();
         let [idx] = cands.as_slice() else {
-            return Err(format!("no unique pure method `{}` (`uses [] panics never`, `&self`) on this value", m));
+            return Err(if cands.is_empty() {
+                format!("method `{}` of this type is not in the running program (it is generic or could not be lowered for the VM)", m)
+            } else {
+                format!("no unique method `{}` (`uses [] panics never`) on this value", m)
+            });
         };
         let func = &prog.funcs[*idx as usize];
-        if func.ptys.len() != args.len() + 1 {
+        if func.ptys.len() != nodes.len() + 1 {
             return Err(format!("`{}` takes {} arguments", func.key, func.ptys.len() - 1));
         }
-        // VM のメモリ検査は領域 (arena) の番地しか通さないので、写しは領域に置く。
-        let copy = super::super::arena::alloc(bytes.len().max(8));
-        if copy == 0 {
-            return Err("out of memory for the receiver copy".into());
+        let mut copies: Vec<usize> = vec![];
+        let r = self.build_and_run(vm, f, *idx, &bytes, ty, nodes, &mut copies);
+        for c in copies {
+            super::super::arena::free(c);
         }
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), copy as *mut u8, bytes.len()) };
-        let mut words: Vec<u64> = vec![copy as u64];
-        for (a, t) in args.iter().zip(func.ptys[1..].iter()) {
-            match (a, t) {
-                (DV::Int(x, _), t) if t.is_int() => words.push(*x as u64),
-                (DV::Bool(b), Ty::Bool) => words.push(*b as u64),
-                (DV::F64(x), Ty::F64) => words.push(x.to_bits()),
-                _ => {
-                    super::super::arena::free(copy);
-                    return Err("only integer, bool and float arguments are supported in a debugger call".into());
+        r
+    }
+
+    /// `call_method` の本体。領域に置いた写しの番地は `copies` に積む (呼び出しの後に解放する)。
+    #[allow(clippy::too_many_arguments)]
+    fn build_and_run(&mut self, vm: &mut Vm, f: &Fr, idx: u32, recv: &[u8], recv_ty: Ty, nodes: &[V], copies: &mut Vec<usize>) -> Result<DV, String> {
+        let prog = vm.prog_of(f.vi);
+        let func = &prog.funcs[idx as usize];
+        // VM のメモリ検査は領域 (arena) の番地しか通さないので、参照で渡す写しは領域に置く。
+        let mut put = |b: &[u8], copies: &mut Vec<usize>| -> Result<u64, String> {
+            let a = super::super::arena::alloc(b.len().max(8));
+            if a == 0 {
+                return Err("out of memory for the argument copy".into());
+            }
+            copies.push(a as usize);
+            unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), a as *mut u8, b.len()) };
+            Ok(a as u64)
+        };
+        let to_words = |b: &[u8]| -> Vec<u64> { b.chunks(8).map(|c| { let mut w = [0u8; 8]; w[..c.len()].copy_from_slice(c); u64::from_le_bytes(w) }).collect() };
+        let mut words: Vec<u64> = vec![];
+        let mut rb = recv.to_vec();
+        rb.resize(slots_of(&prog.aggs, recv_ty) as usize * 8, 0);
+        match func.ptys[0] {
+            Ty::Ref(..) => words.push(put(&rb, copies)?),
+            _ => words.extend(to_words(&rb)),
+        }
+        for (node, t) in nodes.iter().zip(func.ptys[1..].iter()) {
+            match t {
+                Ty::Ref(_, p) if matches!(p.ty(), Ty::Agg(_)) => {
+                    let b = self.agg_arg_bytes(vm, f, node, p.ty())?;
+                    words.push(put(&b, copies)?);
                 }
+                Ty::Agg(_) => {
+                    let b = self.agg_arg_bytes(vm, f, node, *t)?;
+                    words.extend(to_words(&b));
+                }
+                _ => match (self.eval(vm, f, node)?, t) {
+                    (DV::Int(x, _), t) if t.is_int() => words.push(x as u64),
+                    (DV::Bool(b), Ty::Bool) => words.push(b as u64),
+                    (DV::F64(x), Ty::F64) => words.push(x.to_bits()),
+                    _ => return Err("only integer, bool, float and struct (local variable) arguments are supported in a debugger call".into()),
+                },
             }
         }
-        let r = self.run_idx(vm, f, *idx, &words);
-        super::super::arena::free(copy);
-        r
+        self.run_idx(vm, f, idx, &words)
     }
 
     /// 純粋な関数 `key` を、停止中の VM の上で走らせる (ネストした実行)。
