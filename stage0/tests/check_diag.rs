@@ -3254,9 +3254,9 @@ fn primitive_receivers_reject_methods_missing_from_the_signatures() {
     // 実行系は受け付けるが `core/num.sig` にない。
     assert_eq!(codes_of("prim_to_u32", &b("core.mem.drop(x.to_u32())")), vec!["E1108"]);
     // 綴り違いには近い名前を示す。
-    let t = Tmp::new("prim_typo", &b("core.mem.drop(x.wrapping_ad(1u8))"));
+    let t = Tmp::new("prim_typo", &b("core.mem.drop(x.checked_ad(1u8))"));
     let o = text(&run(&["check", "--json"], &t.0).stdout);
-    assert!(o.contains("E1108") && o.contains("did you mean `wrapping_add`"), "{}", o);
+    assert!(o.contains("E1108") && o.contains("did you mean `checked_add`"), "{}", o);
     // 宣言されているメソッドは通る。
     assert!(codes_of("prim_ok", &b("core.mem.drop((core.num.Wrapping.new(x) + core.num.Wrapping.new(1u8)).get())")).is_empty());
 }

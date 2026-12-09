@@ -901,8 +901,9 @@ fn oneway_push_display_literal_becomes_push_str() {
 }
 
 #[test]
-fn oneway_noop_wrapping_add_zero_is_removed() {
-    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(0u32)).get()\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+fn oneway_noop_or_zero_is_removed() {
+    // 素の整数の wrapping_* は決定 29 で無くなった (E2093) ので、`x | 0` で同じ規則 (bit0) を見る。
+    let src = "fn t.a(x: u32) -> u32 uses [] panics never\n    x | 0u32\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_noop_add", src, "E2062", "    x\nend t.a");
 }
 
@@ -1070,13 +1071,13 @@ fn oneway_counting_while_becomes_for() {
 
 #[test]
 fn oneway_identity_bit_and_neg_forms_are_removed() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let a = (--core.num.Wrapping.new(x)).get()\n    let b = a | 0u32\n    let v4 = core.num.Wrapping.new(b)\n    let c2 = (v4 + core.num.Wrapping.new(3u32) - core.num.Wrapping.new(3u32)).get()\n    core.mem.drop(0u8)\n    c2.max(c2)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    let a = x\n    let b = a | 0u32\n    core.mem.drop(0u8)\n    b.max(b)\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_identity_bit_and_neg_forms_are_removed", src, "E2062", "let b = a\n");
 }
 
 #[test]
 fn oneway_identity_self_comparison_and_sub_are_constants() {
-    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    core.mem.drop(x == x)\n    core.mem.drop((core.num.Wrapping.new(x) - core.num.Wrapping.new(x)).get())\n    x\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
+    let src = "fn t.a(c: bool, o: Option<u32>, x: u32, y: u32) -> u32 uses [] panics never\n    core.mem.drop(x == x)\n    x\nend t.a\n\nfn t.main() -> () uses [] panics never\n    ()\nend t.main\n";
     oneway_round_trip("oneway_identity_self_comparison_and_sub_are_constants", src, "E2062", "core.mem.drop(true)");
 }
 
@@ -1411,12 +1412,12 @@ fn fmt_folds_a_long_match_arm_header() {
 
 #[test]
 fn fmt_hoists_leading_call_arguments_in_order() {
-    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    let v2 = core.num.Wrapping.new(a)\n    (v2 + core.num.Wrapping.new(b) + core.num.Wrapping.new(c) + core.num.Wrapping.new(d)).get()\nend t.add4\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1_000_000_000_000u64\n    let v7 = core.num.Wrapping.new(base)\n    let w7 = (v7 + core.num.Wrapping.new(2_000_000_000_000u64)).get()\n    let v10 = core.num.Wrapping.new(base)\n    let w10 = (v10 * core.num.Wrapping.new(3u64)).get()\n    let v12 = core.num.Wrapping.new(base)\n    let w12 = (v12 - core.num.Wrapping.new(4_000_000_000_000u64)).get()\n    let total = t.add4(w7, w10, w12, 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
+    let src = "fn t.add4(a: u64, b: u64, c: u64, d: u64) -> u64 uses [] panics never\n    let v2 = core.num.Wrapping.new(a)\n    (v2 + core.num.Wrapping.new(b) + core.num.Wrapping.new(c) + core.num.Wrapping.new(d)).get()\nend t.add4\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let base = 1_000_000_000_000u64\n    let total = t.add4(base.max(2_000_000_000_000_000u64), base.min(3_000_000_000_000_000u64), base.pow(1u32), 4u64)\n    let mut line = std.string.String.new()\n    core.mem.drop(line.push_u64(total))\n    std.io.print_line(line.as_str())\nend t.main\n";
     let t = Tmp::new_raw("hoist_call", src);
     run(&["fmt"], &t.0);
     let fixed = fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
-    let (a, b, c) = (fixed.find("let base_wrapping_add = ").unwrap(), fixed.find("let base_wrapping_mul = ").unwrap(), fixed.find("let base_wrapping_sub = ").unwrap());
-    assert!(a < b && b < c && fixed.contains("t.add4(base_wrapping_add, base_wrapping_mul, base_wrapping_sub, 4u64)"), "{}", fixed);
+    let (a, b, c) = (fixed.find("let base_max = ").unwrap(), fixed.find("let base_min = ").unwrap(), fixed.find("let base_pow = ").unwrap());
+    assert!(a < b && b < c && fixed.contains("t.add4(base_max, base_min, base_pow, 4u64)"), "{}", fixed);
     assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
     let o = run(&["run"], &t.0);
     assert_eq!(text(&o.stdout).trim(), "3000000000004", "{}{}", text(&o.stdout), text(&o.stderr));

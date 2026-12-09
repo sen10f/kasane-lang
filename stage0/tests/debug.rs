@@ -481,7 +481,7 @@ fn dap_session() {
 fn dap_zero_based_lines_and_panic_stop() {
     let pkg = Pkg::new("dap0", SRC_PANIC);
     let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
-    let l_m = line_of(SRC_PANIC, "let m = n.wrapping_add");
+    let l_m = line_of(SRC_PANIC, "let m = (core.num.Wrapping.new(n)");
     let mut d = Dap::start(&pkg);
     d.request("initialize", json!({"linesStartAt1": false, "columnsStartAt1": false}));
     d.request("launch", json!({"cwd": pkg.0.to_string_lossy()}));

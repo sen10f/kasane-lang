@@ -907,7 +907,7 @@ fn hover_definition_dyn_method_calls_resolve_to_trait() {
     c.shutdown();
 }
 
-const SRC_SEM: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [io.console.out] panics never pub\n    let x: u32 = t.add(1u32, 2u32)\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(3u32)).get()\nend t.main\n";
+const SRC_SEM: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    a.checked_add(b).unwrap_or(0u32)\nend t.add\n\nfn t.main() -> u32 uses [io.console.out] panics never pub\n    let x: u32 = t.add(1u32, 2u32)\n    x.checked_add(3u32).unwrap_or(0u32)\nend t.main\n";
 
 /// 意味トークンの data を (行, 桁, 長さ, 種類名, 修飾) に戻す。
 fn decode_tokens(res: &Value) -> Vec<(u32, u32, u32, String, u32)> {
@@ -942,10 +942,10 @@ fn semantic_tokens_and_legend() {
     assert!(has_tok(&toks, 0, 0, 2, "keyword"), "{:?}", toks);
     assert!(has_tok(&toks, 0, 3, 1, "namespace"), "{:?}", toks);
     assert!(toks.iter().any(|x| x.0 == 0 && x.1 == 5 && x.3 == "function" && x.4 & 1 == 1), "{:?}", toks);
-    // 引数 a の型 u32 は type、`a.wrapping_add(b)` の a は parameter・wrapping_add は method・b は parameter。
+    // 引数 a の型 u32 は type、`a.checked_add(b)` の a は parameter・checked_add は method・b は parameter。
     assert!(has_tok(&toks, 1, 4, 1, "parameter"), "{:?}", toks);
-    assert!(has_tok(&toks, 1, 6, 12, "method"), "{:?}", toks);
-    assert!(has_tok(&toks, 1, 19, 1, "parameter"), "{:?}", toks);
+    assert!(has_tok(&toks, 1, 6, 11, "method"), "{:?}", toks);
+    assert!(has_tok(&toks, 1, 18, 1, "parameter"), "{:?}", toks);
     // uses [io.console.out]: 効果。
     assert!(has_tok(&toks, 4, 49 - 11, 2, "macro") || toks.iter().any(|x| x.0 == 4 && x.3 == "macro"), "{:?}", toks);
     // 局所 x、整数の接尾辞。
@@ -967,7 +967,7 @@ fn semantic_tokens_on_ksnh() {
     let r = c.call("textDocument/semanticTokens/full", json!({"textDocument": tdoc(&uri)}));
     let toks = decode_tokens(&r);
     // コメント行の分だけ 1 行ずれる。
-    assert!(has_tok(&toks, 2, 6, 12, "method"), "{:?}", toks);
+    assert!(has_tok(&toks, 2, 6, 11, "method"), "{:?}", toks);
     assert!(has_tok(&toks, 7, 4, 1, "variable"), "{:?}", toks);
     c.shutdown();
 }
@@ -987,16 +987,16 @@ fn completion_receiver_effects_and_locals() {
     // `a.` (引数 u32) の後ろ。
     let r = c.call("textDocument/completion", at(&uri, 1, 6));
     let ls = labels(&r);
-    assert!(ls.contains(&"wrapping_add".to_string()), "{:?}", ls);
+    assert!(ls.contains(&"checked_add".to_string()), "{:?}", ls);
     let mut sorted = ls.clone();
     sorted.sort();
     assert_eq!(ls, sorted);
-    let wa = r.as_array().unwrap().iter().find(|i| i["label"] == "wrapping_add").unwrap();
+    let wa = r.as_array().unwrap().iter().find(|i| i["label"] == "checked_add").unwrap();
     assert_eq!(wa["kind"], 2);
-    assert!(wa["detail"].as_str().unwrap().contains("wrapping_add"), "{}", wa);
+    assert!(wa["detail"].as_str().unwrap().contains("checked_add"), "{}", wa);
     // 局所 `x.` (let の型は u32)。
     let r = c.call("textDocument/completion", at(&uri, 6, 6));
-    assert!(labels(&r).contains(&"wrapping_add".to_string()));
+    assert!(labels(&r).contains(&"checked_add".to_string()));
     // `uses [` の中: 効果名。
     let r = c.call("textDocument/completion", at(&uri, 4, 31));
     let ls = labels(&r);
@@ -1020,7 +1020,7 @@ fn completion_on_ksnh_maps_lines() {
     c.initialize(&t.0);
     c.open(&uri, &src);
     let r = c.call("textDocument/completion", at(&uri, 7, 6));
-    assert!(labels(&r).contains(&"wrapping_add".to_string()), "{:?}", r);
+    assert!(labels(&r).contains(&"checked_add".to_string()), "{:?}", r);
     c.shutdown();
 }
 

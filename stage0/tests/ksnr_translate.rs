@@ -35,12 +35,27 @@ fn semantic_choice_stops_at_ksnr_position() {
     let dir = std::env::temp_dir().join(format!("ksnr_sem_{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let f = dir.join("max.ksnr");
-    fs::write(&f, "pub fn f(a: u32) -> u32 {\n    a << 3\n}\n").unwrap();
+    // 複合代入のシフト `<<=` は Kasane に無い (シフト演算子は `core::num::Wrapping<T>` だけ。決定 29)。
+    fs::write(&f, "pub fn f(mut a: u32) -> u32 {\n    a <<= 3;\n    a\n}\n").unwrap();
     let o = run(&["ksnr-translate", f.to_str().unwrap(), "t"], &dir);
     assert_eq!(o.status.code(), Some(1));
     let e = text(&o.stderr);
     assert!(e.contains("max.ksnr:2:5: E0072"), "{}", e);
-    assert!(e.contains("wrapping_shl"), "{}", e);
+    assert!(e.contains("x = x << n"), "{}", e);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `Wrapping<T>` の `<<` `>>` と `+` は .ksnr からそのまま写る (素の整数のシフトの誤りは検査が E2092 で出す)。
+#[test]
+fn wrapping_shift_and_add_translate_as_operators() {
+    let dir = std::env::temp_dir().join(format!("ksnr_wrap_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("w.ksnr");
+    fs::write(&f, "pub fn f(a: u32) -> u32 {\n    ((core::num::Wrapping::new(a) << 3u32) + core::num::Wrapping::new(1u32)).get()\n}\n").unwrap();
+    let o = run(&["ksnr-translate", f.to_str().unwrap(), "t"], &dir);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("core.num.Wrapping.new(a) << 3u32") && out.contains("core.num.Wrapping.new(1u32)"), "{}", out);
     let _ = fs::remove_dir_all(&dir);
 }
 

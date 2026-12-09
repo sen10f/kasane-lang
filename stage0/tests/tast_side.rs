@@ -172,14 +172,14 @@ fn side(table: &str, src: &str, name: &str) -> Vec<String> {
 
 #[test]
 fn s1a_resolved_fn_kinds() {
-    let src = "enum t.Shape pub\n    A(u32)\n    B\nend t.Shape\n\ntrait t.Speak pub\n    fn say(self: &Self) -> i64 uses [] panics never\nend t.Speak\n\nfn t.call_dyn(s: &dyn t.Speak) -> i64 uses [] panics never\n    s.say()\nend t.call_dyn\n\nfn t.helper(x: u32) -> u32 uses [] panics never\n    x\nend t.helper\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let a = t.helper(1u32)\n    let s = t.Shape.A(a)\n    let f = fn(x: u32) -> u32 capture [] {\n        x\n    }\n    let b = f(a)\n    let n = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    Ok(())\nend t.main\n";
+    let src = "enum t.Shape pub\n    A(u32)\n    B\nend t.Shape\n\ntrait t.Speak pub\n    fn say(self: &Self) -> i64 uses [] panics never\nend t.Speak\n\nfn t.call_dyn(s: &dyn t.Speak) -> i64 uses [] panics never\n    s.say()\nend t.call_dyn\n\nfn t.helper(x: u32) -> u32 uses [] panics never\n    x\nend t.helper\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let a = t.helper(1u32)\n    let s = t.Shape.A(a)\n    let f = fn(x: u32) -> u32 capture [] {\n        x\n    }\n    let b = f(a)\n    let n = a.checked_add(b)\n    Ok(())\nend t.main\n";
     let rows = side("resolved_fn", src, "s1a_kinds");
     let has = |pat: &str| rows.iter().any(|r| r.contains(pat));
     assert!(has("t.main\t") && has("Def t.helper"), "{rows:?}");
     assert!(has("Variant t.Shape.A"), "{rows:?}");
     assert!(has("Local f"), "{rows:?}");
     assert!(has("Dyn t.Speak"), "{rows:?}");
-    assert!(has("Def core.num.u32.wrapping_add") || has("wrapping_add"), "{rows:?}");
+    assert!(has("Def core.num.u32.checked_add") || has("checked_add"), "{rows:?}");
 }
 
 
