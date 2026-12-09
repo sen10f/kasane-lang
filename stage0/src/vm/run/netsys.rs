@@ -92,6 +92,7 @@ impl<'a> Vm<'a> {
             NetK::AcceptTimeout => {
                 let r = match self.socks.get(&fd(0)) {
                     Some(NetSock::Listener(l)) => kir_exec::accept_until(l, rd(1)),
+                    Some(NetSock::UListener(l)) => accept_until_unix(l, rd(1)),
                     _ => Err(invalid()),
                 };
                 match r {
@@ -253,4 +254,27 @@ impl<'a> Vm<'a> {
             }
         }
     }
+}
+
+/// `kir_exec::accept_until` の UNIX ソケット版 (受け付けた接続は `Stream` に包み直す)。
+fn accept_until_unix(l: &std::os::unix::net::UnixListener, ms: u64) -> std::io::Result<std::net::TcpStream> {
+    let end = Instant::now() + Duration::from_millis(ms);
+    l.set_nonblocking(true)?;
+    let out = loop {
+        match l.accept() {
+            Ok((u, _)) => {
+                u.set_nonblocking(false)?;
+                break Ok(unix_stream(u));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= end {
+                    break Err(std::io::Error::from_raw_os_error(110));
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    l.set_nonblocking(false)?;
+    out
 }
