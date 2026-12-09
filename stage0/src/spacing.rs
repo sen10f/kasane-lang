@@ -94,8 +94,10 @@ fn roles(toks: &[Tok]) -> Vec<Role> {
             }
             "!" => roles[i] = Role::Prefix,
             "-" | "*" | "&" | "&&" => {
+                // `type t.Temp = i16 range -40..=60` の `range` の後ろの `-` は負の端 (前置)。
+                let range_head = prev.map_or(false, |(p, _)| p.kind == "ident" && p.text == "range") && toks[0].kind == "kw" && toks[0].text == "type";
                 let binary = match prev {
-                    Some((p, r)) => is_value_end(p, r),
+                    Some((p, r)) => is_value_end(p, r) && !range_head,
                     None => t.text == "&&" && binary_only(t),
                 };
                 if !binary {
@@ -115,6 +117,10 @@ fn gap(toks: &[Tok], roles: &[Role], i: usize) -> usize {
         return 0;
     }
     if a.kind == "op" && matches!(a.text.as_str(), "(" | "[" | "." | "::") {
+        return 0;
+    }
+    // 範囲 `lo..=hi` の `=` の後ろ (字句は `.` `.` `=`) は詰める。
+    if is_op(a, "=") && i >= 2 && is_op(&toks[i - 1], ".") && is_op(&toks[i - 2], ".") {
         return 0;
     }
     if ra == Role::Prefix && a.text == "&" && b.kind == "op" && b.text == "&" {

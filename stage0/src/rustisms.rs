@@ -459,7 +459,9 @@ pub fn scan(text: &str) -> Vec<Hit> {
                 // 区別型 `type X = <整数> [pub]` は定義 (C1)。それ以外の `= ..` だけが別名の誤り。
                 let rhs = after_name.trim_start().strip_prefix('=').unwrap_or("").trim();
                 let rhs = rhs.strip_suffix(" pub").unwrap_or(rhs).trim();
-                let distinct_ok = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"].contains(&rhs);
+                // 範囲型 `type X = <整数> range lo..=hi [pub]` (段 6) も定義。
+                let (head, tail) = rhs.split_once(' ').unwrap_or((rhs, ""));
+                let distinct_ok = ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"].contains(&head) && (tail.is_empty() || tail.starts_with("range "));
                 if !name.is_empty() && after_name.trim_start().starts_with('=') && !distinct_ok {
                     let eq_lead = after_name.chars().take_while(|c| c.is_whitespace()).count();
                     let col = 4 + lead + name.len() + eq_lead + 1;

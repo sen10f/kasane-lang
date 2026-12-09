@@ -367,6 +367,31 @@ impl Parser {
         self.i += 1;
         Ok(())
     }
+    /// 範囲の区切り `..=` (字句は `.` `.` `=` の 3 つ)。
+    pub(crate) fn accept_range_dots(&mut self) -> bool {
+        if self.is_op(".") && self.peek(1).kind == "op" && self.peek(1).text == "." && self.peek(2).kind == "op" && self.peek(2).text == "=" {
+            self.i += 3;
+            return true;
+        }
+        false
+    }
+
+    /// 範囲の端の整数 (`-` が前に付いてよい)。接尾辞は許さない (基の型は左に書く)。
+    pub(crate) fn range_bound(&mut self) -> Result<i128, String> {
+        let neg = self.accept_op("-");
+        let c = self.cur().clone();
+        if c.kind != "int" {
+            return Err(format!("a range bound is an integer literal (found {})", crate::grammar::py_repr(&c.text)));
+        }
+        self.i += 1;
+        let (v, sfx) = split_number(&c.text, false)?;
+        if sfx.is_some() {
+            return Err("a range bound has no type suffix (the base type is written on the left)".to_string());
+        }
+        let n: i128 = v.parse().map_err(|_| format!("the range bound {} is out of range", c.text))?;
+        Ok(if neg { -n } else { n })
+    }
+
     pub(crate) fn expect_kw(&mut self, k: &str) -> R<()> {
         if !self.is_kw(k) {
             return self.err(&format!("expected {}", crate::grammar::py_repr(k)));
