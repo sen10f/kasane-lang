@@ -699,6 +699,28 @@ end t.show
     assert_eq!(vals, ["[7, 8]", "8", "2"], "{:?}", evs);
 }
 
+/// VM のデバッガ: `HashMap` の局所を `{k: v}` で出す。`&mut` を取った後の値 (昇格したスタックスロット) を読む (5 章)。
+#[test]
+fn print_hash_map_contents() {
+    let src = "\
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
+    let mut m = std.collections.HashMap.new()
+    core.mem.drop(m.insert(1u32, 10u32)?)
+    core.mem.drop(m.insert(2u32, 20u32)?)
+    core.mem.drop(t.n(m.len()))
+    Ok(())
+end t.main
+
+fn t.n(x: usize) -> usize uses [] panics never
+    x
+end t.n
+";
+    let pkg = Pkg::new("hashmap", src);
+    let (evs, _) = session(&pkg, &[], &["break t.n", "run", "frame 1", "print m", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["{1: 10, 2: 20}"], "{:?}", evs);
+}
+
 /// VM のデバッガ: `block_on_threads` の協調ワーカーのスレッド一覧と、止まったワーカーの番号 (5 章)。
 #[test]
 fn threads_lists_cooperative_workers() {

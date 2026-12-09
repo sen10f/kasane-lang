@@ -130,6 +130,8 @@ pub enum DV {
     Tuple(Vec<DV>),
     Variant(String, Vec<DV>),
     Array(Vec<DV>),
+    /// `HashMap` の (キー, 値) の列 (表示は `{k: v}`)。
+    Map(Vec<(DV, DV)>),
     Opaque(String),
 }
 
@@ -158,13 +160,62 @@ impl DV {
                 }
             }
             DV::Array(xs) => format!("[{}]", xs.iter().map(|x| x.show()).collect::<Vec<_>>().join(", ")),
+            DV::Map(xs) => format!("{{{}}}", xs.iter().map(|(k, v)| format!("{}: {}", k.show(), v.show())).collect::<Vec<_>>().join(", ")),
             DV::Opaque(s) => s.clone(),
         }
     }
 }
 
+/// 型名の最後の名前 (総称の実引数の中の `.` では切らない)。
 fn short(n: &str) -> &str {
-    n.rsplit('.').next().unwrap_or(n)
+    let end = n.find('<').unwrap_or(n.len());
+    let start = n[..end].rfind('.').map_or(0, |i| i + 1);
+    &n[start..end]
+}
+
+/// `HashMap<K, V, A>` の型名から、中身の列の要素 `HashCell<K, V>` の型名を作る。
+fn hash_cell_name(map: &str) -> Option<String> {
+    let inner = map.strip_prefix("alloc.collections.HashMap<")?.strip_suffix('>')?;
+    let (mut depth, mut cuts) = (0usize, vec![]);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => cuts.push(i),
+            _ => {}
+        }
+    }
+    let kv = inner.get(..*cuts.get(1)?)?;
+    Some(format!("alloc.collections.HashCell<{}>", kv))
+}
+
+/// 局所の `HashMap` (stdlib の構造体 `cells` / `slots`) から、生きている項目を `{k: v}` として読む。
+/// `cells` の先頭 `slots / 4` 個は索引の格子で、その後ろが `Entry { hash, key, value }` / `Empty`。最大 64 個。
+fn hash_map_value(aggs: &[crate::kir::AggDef], name: &str, fs: &[crate::kir::Field], b: &[u8]) -> Option<DV> {
+    let cell = hash_cell_name(name)?;
+    let ci = aggs.iter().position(|a| a.name == cell)? as u32;
+    let off = |n: &str| fs.iter().find(|f| f.name == n).map(|f| f.off as usize);
+    let h = b.get(off("cells")?..)?;
+    let slots = le(b.get(off("slots")?..)?, 8) as usize;
+    let (p, len) = (le(h, 8) as u64, le(h.get(8..)?, 8) as usize);
+    let base = slots >> 2;
+    let w = size_of(aggs, Ty::Agg(ci)).max(1);
+    if base > len || len > (1 << 32) {
+        return None;
+    }
+    let n = (len - base).min(64);
+    let m = if n == 0 { vec![] } else { read_mem(p + (base * w) as u64, n * w)? };
+    let mut out = vec![];
+    for i in 0..n {
+        if let DV::Variant(v, mut xs) = from_bytes(aggs, Ty::Agg(ci), &m[i * w..], 2) {
+            if v == "Entry" && xs.len() == 3 {
+                let val = xs.pop()?;
+                let key = xs.pop()?;
+                out.push((key, val));
+            }
+        }
+    }
+    Some(DV::Map(out))
 }
 
 fn size_of(aggs: &[crate::kir::AggDef], t: Ty) -> usize {
@@ -269,6 +320,9 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
                 AggKind::Struct(fs) => {
                     if d.name == "vec" || d.name.starts_with("vec<#") {
                         return vec_value(aggs, &d.name, b);
+                    }
+                    if let Some(v) = hash_map_value(aggs, &d.name, fs, b) {
+                        return v;
                     }
                     DV::Struct(short(&d.name).to_string(), fs.iter().filter(|f| !f.name.starts_with('$')).map(|f| (f.name.clone(), fld(f))).collect())
                 }
@@ -1424,6 +1478,7 @@ fn children_of(v: &DV) -> Vec<(String, DV)> {
         DV::Struct(_, fs) => fs.clone(),
         DV::Tuple(xs) | DV::Array(xs) => xs.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
         DV::Variant(_, xs) => xs.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
+        DV::Map(xs) => xs.iter().map(|(k, v)| (k.show(), v.clone())).collect(),
         _ => vec![],
     }
 }
