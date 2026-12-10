@@ -12,7 +12,7 @@
 //!
 //! 契約 (`Module.contracts`、設計_証明の導入 2.4): 同じ事実で、(1) 契約のある関数を呼ぶ直前に `pre` の各項が成り立つこと、
 //! (2) 自分に `post` があれば各 `ret` で各項が成り立つことも確かめる。自分の `pre` は入口の事実 (`CTerm::entry_facts`、前段と同じ導出)。
-//! 項は数学上の整数の比較: 値どうしは `x - y` の区間、定数との比較は `x` の型の範囲と事実の区間。`len()` の項・`result.len()` は示さない。
+//! 項は数学上の整数の比較: 値どうしは `x - y` の区間、定数との比較は `x` の型の範囲と事実の区間。`len()` の項は `&[T]` の入口の引数の `field v, +8` (仮の値番号にそろえる) だけが値になる。`result.len()` は示さない。
 
 use std::collections::HashMap;
 
@@ -51,6 +51,11 @@ fn flip(cc: Cc) -> Cc {
     }
 }
 
+/// `&[T]` / `&str` のファットポインタの集成体 (欄 `ptr@0`・`len@8`)。
+fn is_fat(d: Option<&AggDef>) -> bool {
+    d.is_some_and(|d| d.name == "fat" && matches!(&d.kind, crate::kir::AggKind::Struct(fs) if fs.iter().any(|f| f.off == 8 && f.ty == Ty::Usize)))
+}
+
 fn succs_all(f: &Func, b: usize) -> Vec<usize> {
     let ts = match &f.blocks[b].term {
         Term::Br((t, _)) => vec![*t],
@@ -82,6 +87,10 @@ struct Cx<'a> {
     entry: Vec<Fact>,
     /// 値 → 型 (引数・命令の結果)。
     vty: HashMap<VId, Ty>,
+    /// `&[T]` (`fat`) の入口の引数の値 → その `len()` を表す仮の値番号。入口の引数は関数の間ずっと同じ値で、`field v, +8` はその純粋な読み出しなので、
+    /// 同じ引数の `field v, +8` はすべて同じ値 (`canon`)。仮の値番号は比較の事実と契約の `len()` の項の値になる (入口へ戻る辺があるときは作らない)。
+    lenv: HashMap<VId, VId>,
+    canon: HashMap<VId, VId>,
 }
 
 /// 契約の項の片辺を値に直したもの: 値 ± 定数、または定数。
@@ -150,18 +159,39 @@ impl<'a> Cx<'a> {
         vty.extend(f.blocks.iter().flat_map(|b| &b.insts).map(|i| (i.dst, i.ty)));
         let mut entry = vec![];
         let mut next = u32::MAX;
+        let mut lenv = HashMap::new();
+        let mut canon = HashMap::new();
+        if incoming[0].is_empty() {
+            for &(v, t) in f.params() {
+                if matches!(t, Ty::Agg(i) if is_fat(aggs.get(i as usize))) {
+                    next -= 1;
+                    lenv.insert(v, next);
+                    vty.insert(next, Ty::Usize);
+                }
+            }
+            for i in f.blocks.iter().flat_map(|b| &b.insts) {
+                if let Op::Field { a, off: 8 } = &i.op {
+                    if let Some(&l) = lenv.get(a) {
+                        canon.insert(i.dst, l);
+                    }
+                }
+            }
+        }
         if let (Some(c), true) = (me, incoming[0].is_empty()) {
-            let ps = f.params();
+            // 引数の並びの後ろに、`&[T]` の引数の `len()` の仮の引数 (`np + i`) を足す。
+            let np = f.params().len();
+            let mut ps: Vec<Option<(VId, Ty)>> = f.params().iter().map(|&p| Some(p)).collect();
+            ps.extend(f.params().iter().map(|(v, _)| lenv.get(v).map(|&l| (l, Ty::Usize))));
             for t in &c.pre {
-                for (cc, l, r) in t.entry_facts() {
+                for (cc, l, r) in t.len_as_param(np).entry_facts() {
                     let FSide::P(i) = l else { continue };
-                    let Some(&(a, ty)) = ps.get(i) else { continue };
+                    let Some((a, ty)) = ps.get(i).copied().flatten() else { continue };
                     if !ty.is_int() || ty.bits() > 64 {
                         continue;
                     }
                     let b = match r {
-                        FSide::P(j) => match ps.get(j) {
-                            Some(&(b, tb)) if tb == ty => b,
+                        FSide::P(j) => match ps.get(j).copied().flatten() {
+                            Some((b, tb)) if tb == ty => b,
                             _ => continue,
                         },
                         FSide::K(k) => {
@@ -174,7 +204,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        let mut cx = Cx { f, aggs, rfacts: vec![], dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty };
+        let mut cx = Cx { f, aggs, rfacts: vec![], dom, defs, consts, defblk, params, incoming, npred, memo: vec![None; n], busy: vec![false; n], entry, vty, lenv, canon };
         for i in f.blocks.iter().flat_map(|b| &b.insts) {
             let Some((lo, hi)) = cx.range_of_val(i.dst) else { continue };
             if !i.ty.is_int() || i.ty.bits() > 64 || lo < i.ty.min() || hi > i.ty.max() {
@@ -224,7 +254,7 @@ impl<'a> Cx<'a> {
         }
         let op = self.defs.get(&c).copied();
         match op {
-            Some(Op::Cmp { cc, ty, a, b }) if !ty.is_float() => vec![Fact { cc: if truth { *cc } else { negate(*cc) }, ty: *ty, a: *a, b: *b }],
+            Some(Op::Cmp { cc, ty, a, b }) if !ty.is_float() => vec![Fact { cc: if truth { *cc } else { negate(*cc) }, ty: *ty, a: self.cn(*a), b: self.cn(*b) }],
             Some(Op::Not(x)) => self.val_facts(*x, !truth, depth + 1),
             Some(Op::Bool(BoolOp::And, x, y)) if truth => [self.val_facts(*x, true, depth + 1), self.val_facts(*y, true, depth + 1)].concat(),
             Some(Op::Bool(BoolOp::Or, x, y)) if !truth => [self.val_facts(*x, false, depth + 1), self.val_facts(*y, false, depth + 1)].concat(),
@@ -244,7 +274,7 @@ impl<'a> Cx<'a> {
                     // `jb` の最後の通過より後に定義 `db` を通るには、`jb` を通らずに `db` へ着く道が要る。`jb` は使いを支配するので、
                     // そのような `db` は `jb` に支配される。支配されない値は、最後の通過の時点のものがそのまま使いに届く
                     // (`a && b` の右辺の中で定義した値 `b.len()` の `i < len` もここで残る)。
-                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.defblk.get(v).is_some_and(|&db| !self.dom.dominates(jb, db))));
+                    fs.retain(|x| [x.a, x.b].iter().all(|v| self.consts.contains_key(v) || self.lenv.values().any(|l| l == v) || self.defblk.get(v).is_some_and(|&db| !self.dom.dominates(jb, db))));
                     acc = Some(match acc {
                         None => fs,
                         Some(prev) => prev.into_iter().filter(|x| fs.contains(x)).collect(),
@@ -317,6 +347,8 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
                     let sub = |s: CSide| match s {
                         CSide::Param(k, a) => args.get(k).map(|&v| cx.lin(v).shift(a)),
                         CSide::Const(k) => Some(Lin::C(k)),
+                        // `&[T]` の入口の引数をそのまま渡すときだけ、その `len()` が値になる。
+                        CSide::Len(k, a) => args.get(k).and_then(|v| cx.lenv.get(v)).map(|&l| Lin::N(l, a)),
                         _ => None,
                     };
                     matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
@@ -358,7 +390,7 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
                     CSide::Param(k, a) => ps.get(k).map(|&(v, _)| cx.lin(v).shift(a)),
                     CSide::Result(a) => Some(res.shift(a)),
                     CSide::Const(k) => Some(Lin::C(k)),
-                    CSide::Len(..) => None,
+                    CSide::Len(k, a) => ps.get(k).and_then(|(v, _)| cx.lenv.get(v)).map(|&l| Lin::N(l, a)),
                 };
                 matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if cx.term_holds(t.cc, l, r, &facts))
             });
@@ -449,6 +481,11 @@ pub fn range_unproven(m: &Module, f: &Func) -> Vec<String> {
 }
 
 impl Cx<'_> {
+    /// `field v, +8` (`&[T]` の入口の引数の長さ) を、その引数の仮の値番号にそろえる。
+    fn cn(&self, v: VId) -> VId {
+        self.canon.get(&v).copied().unwrap_or(v)
+    }
+
     /// 値を `値 ± 0` か定数にする。
     fn lin(&self, v: VId) -> Lin {
         self.consts.get(&v).map_or(Lin::N(v, 0), |&k| Lin::C(k))
@@ -744,6 +781,38 @@ mod tests {
         assert!(cerrs(&contract_module(nz, guard)).is_empty());
         let len = "contract t.at pre ge l0+0 #1\n";
         assert_eq!(cerrs(&contract_module(len, "    %3: u8 = call t.at(%0, %1)\n    ret %3\n")).len(), 1);
+    }
+
+    /// `&[T]` (`fat`) の入口の引数の `len()` (`field v, +8`) は、同じ引数なら読み出しごとに別の値でも同じ値として比べる。
+    /// 呼ぶ前の比較・自分の `pre` が証拠になり、別の値 (作り直した胖い参照)・事実の無い呼び出し・弱い `pre` は拒む。
+    #[test]
+    fn slice_len_of_an_entry_parameter_is_one_value() {
+        let module = |contracts: &str, body: &str| {
+            let text = format!(
+                "kir 1\n\n{contracts}\nagg#0 struct fat size=16 align=8 {{ptr:ptr@0 len:usize@8}}\n\nfn t.at key=t.at uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n    %1: usize = const.usize 0\n    ret %1\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n{body}end t.f\n"
+            );
+            parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+        };
+        let pre = "contract t.at pre ge l0+0 #1\n";
+        let guarded = |read: &str, call: &str| {
+            format!("    %1: usize = field %0, +8\n    %2: usize = const.usize 1\n    %3: bool = icmp.ge.usize %1, %2\n    br_if %3, b1(), b2()\n  b1():\n{read}{call}    ret %4\n  b2():\n    ret %2\n")
+        };
+        let plain = guarded("", "    %4: usize = call t.at(%0)\n");
+        assert!(cerrs(&module(pre, &plain)).is_empty(), "{:?}", cerrs(&module(pre, &plain)));
+        // 比較は別の読み出し (`%5`) の値で行っても同じ値。
+        let other = "    %5: usize = field %0, +8\n    %2: usize = const.usize 1\n    %3: bool = icmp.ge.usize %5, %2\n    br_if %3, b1(), b2()\n  b1():\n    %4: usize = call t.at(%0)\n    ret %4\n  b2():\n    ret %2\n";
+        assert!(cerrs(&module(pre, other)).is_empty(), "{:?}", cerrs(&module(pre, other)));
+        // 条件の無い呼び出し・弱い比較 (`>= 0`)。
+        assert_eq!(cerrs(&module(pre, "    %4: usize = call t.at(%0)\n    ret %4\n")).len(), 1);
+        let weak = plain.replace("const.usize 1", "const.usize 0");
+        assert_eq!(cerrs(&module(pre, &weak)).len(), 1);
+        // 入口の引数でない胖い参照 (作り直した値) の長さは別の値。
+        let remade = guarded("    %5: ptr = field %0, +0\n    %6: usize = const.usize 0\n    %7: agg#0 = make(%5, %6)\n", "    %4: usize = call t.at(%7)\n");
+        assert_eq!(cerrs(&module(pre, &remade)).len(), 1);
+        // 自分の `pre` が入口の事実になる (表から落とす偽造は拒む)。
+        let call = "    %4: usize = call t.at(%0)\n    ret %4\n";
+        assert!(cerrs(&module(&format!("{pre}contract t.f pre ge l0+0 #2\n"), call)).is_empty());
+        assert_eq!(cerrs(&module(&format!("{pre}contract t.f pre ge l0+0 #0\n"), call)).len(), 1);
     }
 
     /// 表の文面は往復し、不正な行は読めない。

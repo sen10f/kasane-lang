@@ -70,6 +70,11 @@ impl FL {
 
 impl Facts {
     fn remove_key(&mut self, k: &str) {
+        self.remove_one(k);
+        // `v` を書き換える・束縛し直すと `v.len()` の事実も消える。
+        self.remove_one(&format!("{k}.len()"));
+    }
+    fn remove_one(&mut self, k: &str) {
         self.lt.remove(k);
         self.ge.remove(k);
         self.ge_u.remove(k);
@@ -124,7 +129,8 @@ fn key(e: &V) -> Option<String> {
 }
 
 fn is_local_key(k: &str, f: &Facts, poison: &HashSet<String>) -> bool {
-    f.locals.contains(k) && !poison.contains(k)
+    // `v.len()` の鍵は、`v` が閉包に触られていないときだけ。
+    f.locals.contains(k) && !poison.contains(k) && k.strip_suffix(".len()").map_or(true, |b| !poison.contains(b))
 }
 
 fn root_name(t: &V) -> Option<String> {
@@ -182,6 +188,8 @@ struct W<'a> {
     file: String,
     never: bool,
     p: &'a Program,
+    /// 共有の `&[T]` の引数の名前 (`len()` が関数の間変わらない値。前段は `v.len()` をこの名前の項として読む)。
+    slices: HashSet<String>,
     /// 自分の `post` (KIR の項) と引数の名前。`post` を示す必要があるとき (`never` で `post` がある) だけ `Some`。
     post: Option<(Vec<crate::kir::CTerm>, Vec<String>)>,
     /// 全部の出口で `post` が示せているか (出口の形が読めない・`?` があるときは偽)。
@@ -218,6 +226,26 @@ impl W<'_> {
             }
             _ => {}
         }
+    }
+
+    /// 引数 `n` が入口のままの共有の `&[T]` なら、その `len()` の項の鍵 `n.len()`。長さはファットポインタ (検算器では `field v, +8`) の値で、書き換わらない。
+    fn len_name(&self, n: &str, f: &Facts) -> Option<String> {
+        let k = format!("{n}.len()");
+        (self.slices.contains(n) && f.ent.contains(n) && is_local_key(&k, f, &self.poison)).then_some(k)
+    }
+
+    /// 式 `v.len()` (`v` は共有の `&[T]` の入口の引数) の項の鍵。
+    fn len_key(&self, e: &V, f: &Facts) -> Option<String> {
+        let a = nf(e);
+        let n = match nname(e) {
+            "MCall" if st(&a[1]) == "len" && items(&a[2]).is_empty() => path1(&a[0])?,
+            "Call" if nname(&a[0]) == "Path" && items(&a[1]).is_empty() => {
+                let s = strs(&nf(&a[0])[0]);
+                (s.len() == 2 && s[1] == "len").then(|| s[0].clone())?
+            }
+            _ => return None,
+        };
+        self.len_name(&n, f)
     }
 
     fn cmp(&self, op: &str, a: &V, b: &V, f: &mut Facts) {
@@ -267,7 +295,7 @@ impl W<'_> {
 
     /// 契約の証明のための事実 (名前どうしの関係・名前と定数の関係)。`a cc b` が成り立つときに足す。
     fn rel(&self, cc: Cc, a: &V, b: &V, f: &mut Facts) {
-        let name = |e: &V, f: &Facts| key(e).filter(|k| is_local_key(k, f, &self.poison));
+        let name = |e: &V, f: &Facts| self.len_key(e, f).or_else(|| key(e).filter(|k| is_local_key(k, f, &self.poison)));
         match (name(a, f), name(b, f), lit_i(a), lit_i(b)) {
             (Some(x), Some(y), _, _) if x != y => match cc {
                 Cc::Lt => {
@@ -396,6 +424,8 @@ impl W<'_> {
             let sub = |s: CSide| match s {
                 CSide::Param(k, o) => args.get(k).and_then(|x| self.arg_lin(x, f)).map(|l| l.shift(o)),
                 CSide::Const(k) => Some(FL::C(k)),
+                // `&[T]` の入口の引数をそのまま渡すときだけ、その `len()` が項になる。
+                CSide::Len(k, o) => args.get(k).and_then(path1).and_then(|n| self.len_name(&n, f)).map(|n| FL::N(n, o)),
                 _ => None,
             };
             matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if Self::holds(t.cc, &l, &r, f))
@@ -425,7 +455,7 @@ impl W<'_> {
                     CSide::Param(k, o) => names.get(k).and_then(|n| param(n)).map(|n| FL::N(n, o)),
                     CSide::Result(o) => Some(res.shift(o)),
                     CSide::Const(k) => Some(FL::C(k)),
-                    CSide::Len(..) => None,
+                    CSide::Len(k, o) => names.get(k).and_then(|n| self.len_name(n, f)).map(|n| FL::N(n, o)),
                 };
                 matches!((sub(t.l), sub(t.r)), (Some(l), Some(r)) if Self::holds(t.cc, &l, &r, f))
             })
@@ -801,19 +831,25 @@ fn run<'a>(p: &'a Program, d: &Def) -> Option<W<'a>> {
     let never = crate::check::never_like(d.panics.as_deref());
     let names: Vec<String> = d.params.iter().map(|(n, _)| n.clone()).collect();
     let post = (never && d.kw == "fn" && !d.post.is_empty()).then(|| (d.post.iter().map(|t| t.to_kir(&names)).collect(), names.clone()));
-    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never, p, post, post_ok: true };
+    let slices = d.params.iter().filter(|(_, t)| matches!(t, V::L(x) if matches!(x.as_slice(), [V::S(r), V::B(false), V::L(i), ..] if r == "ref" && matches!(i.first(), Some(V::S(s)) if s == "slice")))).map(|(n, _)| n.clone()).collect();
+    let mut w = W { poison, out: HashMap::new(), file: d.file.clone(), never, p, slices, post, post_ok: true };
     let mut f = Facts::default();
     for n in &names {
         f.locals.insert(n.clone());
+        if w.slices.contains(n) {
+            f.locals.insert(format!("{n}.len()"));
+        }
         if !w.poison.contains(n) {
             f.ent.insert(n.clone());
         }
     }
     // `pre` は入口で成り立つ (`panics never` の関数だけ。検算器は同じ導出を入口の事実にする)。
     if never && d.kw == "fn" {
+        // `len()` の項は、引数の並びの後ろに足した仮の引数 (`v.len()`) として読む (`CTerm::len_as_param`。検算器と同じ写し)。
+        let all: Vec<String> = names.iter().cloned().chain(names.iter().map(|n| format!("{n}.len()"))).collect();
         for t in &d.pre {
-            let t = t.to_kir(&names);
-            w.seed(&t, &names, &mut f);
+            let t = t.to_kir(&names).len_as_param(names.len());
+            w.seed(&t, &all, &mut f);
         }
     }
     w.expr(body, &f);
