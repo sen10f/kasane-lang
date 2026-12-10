@@ -135,19 +135,22 @@ end t.P
 
 enum t.Shape derive [Clone] pub
     Circle(i32)
-    Rect(i32, i32)
+    Rect {
+        w: i32
+        h: i32
+    }
     Unit
 end t.Shape
 
 fn t.shapes() -> i32 uses [] panics never
     let a = t.Shape.Circle(3i32)
-    let b = t.Shape.Rect(4i32, 6i32)
+    let b = t.Shape.Rect { w: 4i32, h: 6i32 }
     let c = t.Shape.Unit
     let mut sum = 0i32
     for s in [a, b, c] {
         sum = sum.wrapping_add(match s {
             t.Shape.Circle(r) => r.wrapping_mul(2i32)
-            t.Shape.Rect(w, h) => w.wrapping_mul(h)
+            t.Shape.Rect { w: w, h: h } => w.wrapping_mul(h)
             t.Shape.Unit => 0i32
         })
     }
@@ -658,16 +661,22 @@ end t.Pt
 
 enum t.Sh
     Circle(i64)
-    Rect(i64, i64)
-    Tag(bool, i64)
+    Rect {
+        w: i64
+        h: i64
+    }
+    Tag {
+        on: bool
+        n: i64
+    }
     Empty
 end t.Sh
 
 fn t.area(s: t.Sh) -> i64 uses [] panics never
     match s {
         t.Sh.Circle(r) => r.wrapping_mul(3i64)
-        t.Sh.Rect(w, h) => w.wrapping_mul(h)
-        t.Sh.Tag(b, n) => {
+        t.Sh.Rect { w: w, h: h } => w.wrapping_mul(h)
+        t.Sh.Tag { on: b, n: n } => {
             if b {
                 n
             } else {
@@ -679,7 +688,7 @@ fn t.area(s: t.Sh) -> i64 uses [] panics never
 end t.area
 
 fn t.area_of(c: i64) -> i64 uses [] panics never
-    t.area(t.Sh.Rect(c, 2i64)).wrapping_add(t.area(t.Sh.Tag(true, c)))
+    t.area(t.Sh.Rect { w: c, h: 2i64 }).wrapping_add(t.area(t.Sh.Tag { on: true, n: c }))
 end t.area_of
 
 fn t.arm(s: t.Sh) -> i64 uses [] panics never
@@ -690,10 +699,10 @@ fn t.arm(s: t.Sh) -> i64 uses [] panics never
             sh = t.Sh.Empty
             cur = r
         }
-        t.Sh.Rect(_, _) => {
+        t.Sh.Rect { w: _, h: _ } => {
             cur = 2i64
         }
-        t.Sh.Tag(_, _) => {
+        t.Sh.Tag { on: _, n: _ } => {
             cur = 3i64
         }
         t.Sh.Empty => {
@@ -702,8 +711,8 @@ fn t.arm(s: t.Sh) -> i64 uses [] panics never
     }
     match sh {
         t.Sh.Circle(_) => cur
-        t.Sh.Rect(_, _) => cur
-        t.Sh.Tag(_, _) => cur
+        t.Sh.Rect { w: _, h: _ } => cur
+        t.Sh.Tag { on: _, n: _ } => cur
         t.Sh.Empty => cur.wrapping_add(100i64)
     }
 end t.arm
@@ -725,9 +734,9 @@ end t.first
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.area(t.Sh.Circle(4i64)), 12i64)
-    core.check.eq(t.area(t.Sh.Rect(3i64, 5i64)), 15i64)
-    core.check.eq(t.area(t.Sh.Tag(true, 9i64)), 9i64)
-    core.check.eq(t.area(t.Sh.Tag(false, 9i64)), 0i64)
+    core.check.eq(t.area(t.Sh.Rect { w: 3i64, h: 5i64 }), 15i64)
+    core.check.eq(t.area(t.Sh.Tag { on: true, n: 9i64 }), 9i64)
+    core.check.eq(t.area(t.Sh.Tag { on: false, n: 9i64 }), 0i64)
     core.check.eq(t.area(t.Sh.Empty), 0i64)
     core.check.eq(t.box_n(t.mk_box(1i32, 2i32, true)), 15i64)
     core.check.eq(t.px(t.mk_box(1i32, 2i32, true)), 1002i32)
@@ -735,7 +744,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.area(t.pick(t.Sh.Circle(6i64))), 36i64)
     core.check.eq(t.walk(4i32), 604i32)
     core.check.eq(t.arm(t.Sh.Circle(8i64)), 108i64)
-    core.check.eq(t.arm(t.Sh.Rect(8i64, 1i64)), 2i64)
+    core.check.eq(t.arm(t.Sh.Rect { w: 8i64, h: 1i64 }), 2i64)
     core.check.eq(t.tup(9i32), 9i32)
     core.check.eq(t.area_of(4i64), 12i64)
     core.check.eq(t.run_arm(8i64), 108i64)
@@ -760,9 +769,9 @@ end t.pair
 
 fn t.pick(s: t.Sh) -> t.Sh uses [] panics never
     match s {
-        t.Sh.Circle(r) => t.Sh.Rect(r, r)
-        t.Sh.Rect(w, h) => t.Sh.Rect(w, h)
-        t.Sh.Tag(b, n) => t.Sh.Tag(b, n)
+        t.Sh.Circle(r) => t.Sh.Rect { w: r, h: r }
+        t.Sh.Rect { w: w, h: h } => t.Sh.Rect { w: w, h: h }
+        t.Sh.Tag { on: b, n: n } => t.Sh.Tag { on: b, n: n }
         t.Sh.Empty => t.Sh.Empty
     }
 end t.pick
@@ -776,7 +785,7 @@ fn t.run_arm(c: i64) -> i64 uses [] panics never
 end t.run_arm
 
 fn t.run_arm2(c: i64) -> i64 uses [] panics never
-    t.arm(t.Sh.Rect(c, 1i64))
+    t.arm(t.Sh.Rect { w: c, h: 1i64 })
 end t.run_arm2
 
 fn t.run_box(a: i32, b: i32) -> i64 uses [] panics never
@@ -796,7 +805,7 @@ fn t.run_px(a: i32, b: i32) -> i32 uses [] panics never
 end t.run_px
 
 fn t.run_tag(b: bool, c: i64) -> i64 uses [] panics never
-    t.area(t.Sh.Tag(b, c))
+    t.area(t.Sh.Tag { on: b, n: c })
 end t.run_tag
 
 fn t.tup(a: i32) -> i32 uses [] panics never

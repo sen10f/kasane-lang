@@ -16,13 +16,13 @@ use common::*;
 fn kir_eq_operator_on_option_result_aggregates_match_tree_walker() {
     // `==` / `!=` が Option / Result / 派生の構造体・列挙型 / `&[u8]` / `&str` でも下ろせ、木走査と一致する。
     let fns = "type t.P derive [Copy, Clone, PartialEq]\n    a: u8\n    b: i32\nend t.P\n\n\
-enum t.E derive [Copy, Clone, PartialEq]\n    One(u8, bool)\n    Zero\nend t.E\n\n\
+enum t.E derive [Copy, Clone, PartialEq]\n    One {\n        n: u8\n        flag: bool\n    }\n    Zero\nend t.E\n\n\
 fn t.opt(b: &[u8], i: usize) -> bool uses [] panics never\n    b.get(i) == Some(&b']')\nend t.opt\n\n\
 fn t.opt_ne(b: &[u8], i: usize) -> bool uses [] panics never\n    b.get(i) != Some(&b']')\nend t.opt_ne\n\n\
 fn t.res(x: u8, y: u8) -> bool uses [] panics never\n    let mut a: Result<u8, u8> = Err(x)\n    let mut b: Result<u8, u8> = Err(y)\n    if x > 5u8 {\n        a = Ok(x)\n    }\n    if y > 5u8 {\n        b = Ok(y)\n    }\n    a == b\nend t.res\n\n\
 fn t.pair(x: u8, y: u8) -> bool uses [] panics never\n    t.P { a: x, b: -3i32 } == t.P { a: y, b: -3i32 }\nend t.pair\n\n\
-fn t.en(x: u8, y: u8) -> bool uses [] panics never\n    t.E.One(x, true) != t.E.One(y, true)\nend t.en\n\n\
-fn t.en_zero(x: u8) -> bool uses [] panics never\n    if x == 0u8 {\n        return t.E.Zero == t.E.Zero\n    }\n    t.E.Zero == t.E.One(x, false)\nend t.en_zero\n\n\
+fn t.en(x: u8, y: u8) -> bool uses [] panics never\n    t.E.One { n: x, flag: true } != t.E.One { n: y, flag: true }\nend t.en\n\n\
+fn t.en_zero(x: u8) -> bool uses [] panics never\n    if x == 0u8 {\n        return t.E.Zero == t.E.Zero\n    }\n    t.E.Zero == t.E.One { n: x, flag: false }\nend t.en_zero\n\n\
 fn t.bytes(a: &str, b: &str) -> bool uses [] panics never\n    a.as_bytes() == b.as_bytes()\nend t.bytes\n";
     let cases: &[(&str, &str, &str, &str)] = &[
         ("t.opt", "\"x]\".as_bytes(), 1usize", "true", "true"),
