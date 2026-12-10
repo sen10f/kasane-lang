@@ -100,6 +100,11 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'term_stat
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('term stats: G13 の total の割合が tests/term_baseline.json を下回らない', r.returncode == 0, r.stdout + r.stderr)
 
+# 9c. 段 5 の終わりの条件: TAST の判定 (arith_proof) と KIR の区間の検算 (kverify::arith) の食い違いが 0 件 (全パッケージ・bench の参照解)。fuzz は --fuzz N で別に回す。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'ivl_stats.py'), '--check'],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('ivl stats: TAST の判定と KIR の区間の食い違いが 0 件', r.returncode == 0, r.stdout + r.stderr)
+
 # 9c. const の初期化式の評価 (kir_exec): コーパス全体で extern・unsafe・std.process に届く初期化式が 0。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'const_stats.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
