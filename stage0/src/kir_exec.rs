@@ -967,6 +967,7 @@ pub(crate) fn parse_int(bytes: &[u8], radix: u32, bits: u32, is_signed: bool, st
 /// ポインタ引数は参照実行器の仮想アドレス (`BASE` 以上の小さな数) なので、そのままでは C が読めず落ちる。`bm` があれば、
 /// 生きた領域を指す引数はその領域のホスト側の写しの番地に替えて呼び、戻ったら写しを領域へ書き戻す (C が呼びの後まで持つポインタは扱えない)。
 /// 領域の外を指す値 (C が返したホストのポインタなど) はそのまま渡す。関数ポインタの引数 (コールバック) は未対応。
+/// `bm` が `None` (VM の FFI) ではどちらも替えず、引数をそのまま C へ渡す (コールバックも VM の trampoline が受ける)。
 pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
     extern_call_in(func, argv, None)
 }
@@ -978,7 +979,7 @@ fn extern_call_in(func: &Func, argv: &[i128], mut bm: Option<&mut ByteMem>) -> R
     let mut copies: Vec<(i128, Vec<u64>, Vec<u8>)> = vec![];
     for (i, (_, pt)) in func.params().iter().enumerate() {
         match pt {
-            Ty::FnPtr(_) => return Err(format!("extern {}: 関数ポインタの引数 (コールバック) は参照実行器 (`ksn kir --run`) 未対応", func.fqn)),
+            Ty::FnPtr(_) if bm.is_some() => return Err(format!("extern {}: 関数ポインタの引数 (コールバック) は参照実行器 (`ksn kir --run`) 未対応", func.fqn)),
             Ty::Ptr | Ty::Ref(..) => {
                 let Some(bm) = bm.as_deref() else { continue };
                 let v = argv[i];
@@ -2092,6 +2093,8 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                         // 外部の関数の解決・呼び出しの失敗は panic (終了コード 101。VM と同じ)。
                         let result = match extern_call_in(func, &argv, Some(&mut bm)) {
                             Ok(r) => r,
+                            // 「未対応」の止めは panic (101) ではなく `Err` (rc 3。engine_compare が基準なしに数える)。
+                            Err(msg) if msg.contains("未対応") => return Err(msg),
                             Err(msg) => return Ok(Outcome::Panic(msg)),
                         };
                         stack[top].vals[inst.dst as usize] = result;
