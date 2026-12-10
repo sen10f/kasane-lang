@@ -10,7 +10,7 @@ macro_rules! ix {
     };
 }
 
-pub const TABLE_HASH: &str = "d5c6835448841733e5428eb2e87a024c95a5e1c5e4aa7f494d8608287da815da";
+pub const TABLE_HASH: &str = "eb0d5c60decf21b5264898b40f15f13ca8d5d628b93aee677fa261d1c8b97461";
 
 pub const INTRINSICS: &[Intrinsic] = &[
     ix!("alloc.boxed.Box.as_mut", "cfb9fb1e9781efd7", [], IPanic::Never, [0], false, []),
@@ -23,13 +23,6 @@ pub const INTRINSICS: &[Intrinsic] = &[
     ix!("alloc.closure.try_clone", "37ac8fec4d638d4c", ["alloc"], IPanic::Never, [], false, []),
     ix!("alloc.collections.BtreeMap.new", "987669f086618176", [], IPanic::Never, [], false, []),
     ix!("alloc.collections.HashMap.new", "28a2e0e58a1dc025", [], IPanic::Never, [], false, []),
-    ix!("alloc.collections.VecDeque.is_empty", "294750c0802df60a", [], IPanic::Never, [], false, []),
-    ix!("alloc.collections.VecDeque.len", "472123a7bb959576", [], IPanic::Never, [], false, []),
-    ix!("alloc.collections.VecDeque.new", "ce625e07722c0d74", [], IPanic::Never, [], false, []),
-    ix!("alloc.collections.VecDeque.pop_back", "97eafd3c6c349147", [], IPanic::Never, [0], false, []),
-    ix!("alloc.collections.VecDeque.pop_front", "28a5edc96761f90b", [], IPanic::Never, [0], false, []),
-    ix!("alloc.collections.VecDeque.push_back", "8a5cd61a5291650b", ["alloc"], IPanic::Never, [0], false, []),
-    ix!("alloc.collections.VecDeque.push_front", "c34640581dc59ab8", ["alloc"], IPanic::Never, [0], false, []),
     ix!("alloc.raw.Buf.append_str_within_cap", "71c3db628cca8c08", [], IPanic::Never, [0], false, []),
     ix!("alloc.raw.Buf.as_mut_slice", "2445c70ffc7cdeaf", [], IPanic::Never, [0], false, []),
     ix!("alloc.raw.Buf.as_slice", "03f7b57774502f32", [], IPanic::Never, [], false, []),

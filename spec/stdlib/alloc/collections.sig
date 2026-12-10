@@ -62,11 +62,7 @@ type alloc.collections.MapEntry[K, V] pub
 end alloc.collections.MapEntry
 
 type alloc.collections.VecDeque[T, A: alloc.alloc.Allocator] pub
-    allocator: A
-    buffer: *mut T
-    cap: usize
-    head: usize
-    used: usize
+    items: alloc.vec.Vec<T, A>
 end alloc.collections.VecDeque
 
 impl[K: core.cmp.Eq + core.hash.Hash + core.marker.Send, V: core.marker.Send, A: alloc.alloc.Allocator + core.marker.Send] core.marker.Send for alloc.collections.HashMap<K, V, A>
@@ -78,10 +74,3 @@ impl[T: core.marker.Sync, A: alloc.alloc.Allocator + core.marker.Sync] core.mark
 
 fn alloc.collections.BtreeMap.new[K: core.cmp.Ord, V, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.BtreeMap<K, V, A> uses [] panics never pub
 fn alloc.collections.HashMap.new[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.HashMap<K, V, A> uses [] panics never pub
-fn alloc.collections.VecDeque.is_empty[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> bool uses [] panics never pub
-fn alloc.collections.VecDeque.len[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> usize uses [] panics never pub
-fn alloc.collections.VecDeque.new[T, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.VecDeque<T, A> uses [] panics never pub
-fn alloc.collections.VecDeque.pop_back[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>) -> Option<T> uses [] panics never pub
-fn alloc.collections.VecDeque.pop_front[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>) -> Option<T> uses [] panics never pub
-fn alloc.collections.VecDeque.push_back[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>, value: T) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
-fn alloc.collections.VecDeque.push_front[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>, value: T) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub

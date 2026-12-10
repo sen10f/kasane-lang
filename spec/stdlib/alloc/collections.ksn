@@ -1130,6 +1130,44 @@ fn alloc.collections.HashSetIter.next[T](self: &mut alloc.collections.HashSetIte
     }
 end alloc.collections.HashSetIter.next
 
+fn alloc.collections.VecDeque.is_empty[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> bool uses [] panics never pub
+    self.items.is_empty()
+end alloc.collections.VecDeque.is_empty
+
+fn alloc.collections.VecDeque.len[T, A: alloc.alloc.Allocator](self: &alloc.collections.VecDeque<T, A>) -> usize uses [] panics never pub
+    self.items.len()
+end alloc.collections.VecDeque.len
+
+fn alloc.collections.VecDeque.new[T, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.VecDeque<T, A> uses [] panics never pub
+    alloc.collections.VecDeque {
+        items: alloc.vec.Vec.new(allocator)
+    }
+end alloc.collections.VecDeque.new
+
+fn alloc.collections.VecDeque.pop_back[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>) -> Option<T> uses [] panics never pub
+    self.items.pop()
+end alloc.collections.VecDeque.pop_back
+
+fn alloc.collections.VecDeque.pop_front[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>) -> Option<T> uses [] panics never pub
+    self.items.remove(0usize)
+end alloc.collections.VecDeque.pop_front
+
+fn alloc.collections.VecDeque.push_back[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>, value: T) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
+    self.items.push(value)
+end alloc.collections.VecDeque.push_back
+
+fn alloc.collections.VecDeque.push_front[T, A: alloc.alloc.Allocator](self: &mut alloc.collections.VecDeque<T, A>, value: T) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
+    match self.items.insert(0usize, value) {
+        Ok(_) => Ok(())
+        Err(error) => match error {
+            alloc.vec.InsertError.Alloc(e) => Err(e)
+            alloc.vec.InsertError.OutOfBounds => Err(alloc.alloc.AllocError {
+                code: 1u32
+            })
+        }
+    }
+end alloc.collections.VecDeque.push_front
+
 fn alloc.collections.hash_key[K: core.hash.Hash](key: &K, seed: u64) -> usize uses [] panics never
     let mut state = core.hash.Fnv64.with_seed(seed)
     key.hash(&mut state)

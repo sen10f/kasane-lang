@@ -268,12 +268,8 @@ fn the_llvm_backend_runs_vecdeque_like_the_interpreter() {
     assert_eq!(text(&interp.stdout).trim(), "deque ok");
     for release in [false, true] {
         let (_t, exe_path, out) = build_native_strict(&format!("clif_deque_{}", release), &src, release);
-        let Some(p) = exe_path else {
-            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
-            assert!(out.contains("E9040"), "{}", out);
-            assert_native_or_reasoned_skip(&out);
-            continue;
-        };
+        // VecDeque は Kasane の実装 (`Vec` の上) なので、下ろせて、出力が VM と同じになる。
+        let Some(p) = exe_path else { panic!("{}", out) };
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout), text(&interp.stdout), "native and interpreter outputs differ");
