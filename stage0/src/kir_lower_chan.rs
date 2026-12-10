@@ -16,7 +16,10 @@ use crate::check::{items, nf, nlineno as nline, nname, strs};
 use crate::kir::{Aop, Cc, Mode, Op, Pay, Pointee, Term, Ty, VId};
 use crate::parser::V;
 
+use super::fb::Fb;
 use super::thread_lower::{rt_call, HAS_PENDING, RUN_ONE};
+use crate::kir::{BoolOp, Func};
+use std::collections::BTreeSet;
 use super::{Lw, LR};
 
 const STATE: i128 = 184;
@@ -59,17 +62,67 @@ fn add(lw: &mut Lw, a: VId, b: VId) -> VId {
     lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a, b })
 }
 
-fn ld(lw: &mut Lw, st: VId, off: u32) -> VId {
-    lw.emit(Ty::Usize, Op::MemLoad { p: st, off })
+/// 状態の読み書きを担う補助の関数 (origin = rt)。利用者の関数は `call` だけにする (型なしの記憶域の命令を置かない)。
+const DEC_S: &str = "ksn.chan.dec.s";
+const DEC_R: &str = "ksn.chan.dec.r";
+const INC_S: &str = "ksn.chan.inc.s";
+const INC_R: &str = "ksn.chan.inc.r";
+const HEADF: &str = "ksn.chan.head";
+const LENF: &str = "ksn.chan.len";
+const CLOSEQ: &str = "ksn.chan.closeq";
+const NEWF: &str = "ksn.chan.new";
+
+/// 要素の型ごとの補助の種類。名前は `ksn.chan.<種類>.<要素の型>`。
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Send,
+    Recv,
+    Slot,
+    /// `ksn.box.new.<T>(v) -> ptr#One(T)` (`Box.new`)。`rty` は箱の ptr の欄の型、`stride` は中身の大きさ。
+    BoxNew,
 }
 
-fn put(lw: &mut Lw, st: VId, off: u32, v: VId) {
-    if matches!(off, HEAD | LEN | SENDERS | RECEIVERS) {
-        // 待ちの前の回転がロックなしで読む欄: 原子的な release の書き込みにする (`kir_llvm.rs` の `ksn.chan.rt.st*`)。
-        rt_call(lw, &format!("ksn.chan.rt.st{off}"), vec![st, v], Ty::Unit);
-        return;
-    }
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: st, off, v });
+#[derive(Clone)]
+struct Spec {
+    kind: Kind,
+    elem: Ty,
+    rty: Ty,
+    stride: i128,
+}
+
+thread_local! {
+    /// 呼び出しの場所が登録した、要素の型ごとの補助 (名前 → 仕様)。`finish` が呼ばれたものだけ作る (名前は要素の型で決まるので、前の下ろしの残りは上書きされる)。
+    static SPECS: std::cell::RefCell<std::collections::BTreeMap<String, Spec>> = Default::default();
+}
+
+fn call(lw: &mut Lw, name: &str, args: Vec<VId>, ret: Ty) -> VId {
+    rt_call(lw, name, args, ret)
+}
+
+/// 要素の型 `elem` の補助 (`kind`) を登録して名前を返す。`rty` は結果の型 (`send`・`recv`)。
+fn reg(lw: &mut Lw, kind: Kind, elem: Ty, rty: Ty) -> String {
+    let tag: String = format!("{:?}", elem).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let k = match kind {
+        Kind::Send => "send",
+        Kind::Recv => "recv",
+        Kind::Slot => "slot",
+        Kind::BoxNew => "new",
+    };
+    let name = if kind == Kind::BoxNew { format!("ksn.box.{k}.{tag}") } else { format!("ksn.chan.{k}.{tag}") };
+    let stride = stride_of(lw, elem);
+    SPECS.with(|m| m.borrow_mut().insert(name.clone(), Spec { kind, elem, rty, stride }));
+    name
+}
+
+/// `Box.new` の補助 (中身 `elem` の箱。`pty` は箱の ptr の欄の型) を登録して名前を返す。
+pub(super) fn reg_box_new(lw: &mut Lw, elem: Ty, pty: Ty) -> String {
+    let sz = match elem {
+        Ty::Agg(i) => lw.aggs.borrow().defs[i as usize].size as i128,
+        _ => 8,
+    };
+    let name = reg(lw, Kind::BoxNew, elem, pty);
+    SPECS.with(|m| m.borrow_mut().get_mut(&name).map(|s| s.stride = sz.max(1)));
+    name
 }
 
 /// 要素の枠の幅 (8 の倍数に切り上げ)。スカラーは 8 のまま。
@@ -81,59 +134,26 @@ fn stride_of(lw: &Lw, elem: Ty) -> i128 {
     (sz.max(1) + 7) / 8 * 8
 }
 
-/// 枠の番地から要素を読む / 枠へ書く (集成体は `ptr` を参照にして `load` / `store`)。
-fn slot_load(lw: &mut Lw, slot: VId, elem: Ty) -> VId {
-    match elem {
-        Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
-            lw.emit(elem, Op::Load(r))
-        }
-        _ => lw.emit(elem, Op::MemLoad { p: slot, off: 0 }),
-    }
-}
-
-fn slot_store(lw: &mut Lw, slot: VId, elem: Ty, v: VId) {
-    match elem {
-        Ty::Agg(i) => {
-            let r = lw.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
-            lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
-        }
-        _ => {
-            lw.emit(Ty::Unit, Op::MemStore { ty: elem, p: slot, off: 0, v });
-        }
-    }
-}
-
 fn cmp_eq0(lw: &mut Lw, v: VId) -> VId {
     let z = us(lw, 0);
     lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: v, b: z })
 }
 
 /// 端 `v` (`Sender` なら `sender`) を落とす: 本数を 1 減らし、両方 0 なら `buf` と状態を解放する。
+/// 状態の読み書きは補助の関数 (origin = rt。`ksn.chan.dec.*`・`head`・`len`・`slot.<T>`) に出し、利用者の関数には型なしの記憶域の命令を置かない。
 pub(crate) fn drop_end(lw: &mut Lw, v: VId, sender: bool, elem: Ty) {
     let st = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
-    let off = if sender { SENDERS } else { RECEIVERS };
-    rt_call(lw, CLOCK, vec![st], Ty::Unit);
-    let n = ld(lw, st, off);
-    let one = us(lw, 1);
-    let n1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: n, b: one });
-    put(lw, st, off, n1);
-    let s = ld(lw, st, SENDERS);
-    let r = ld(lw, st, RECEIVERS);
-    let sum = add(lw, s, r);
-    let z = cmp_eq0(lw, sum);
-    // 本数を変えたので待っている受け手を起こす。0 になったなら誰も状態に触れないので、ロックを外してから解放する。
-    rt_call(lw, CUNLOCKALL, vec![st], Ty::Unit);
+    // 本数を変えたので待っている受け手を起こす (補助の中で)。0 になったなら誰も状態に触れないので、ロックを外してから解放する。
+    let z = call(lw, if sender { DEC_S } else { DEC_R }, vec![st], Ty::Bool);
     let (free, _) = lw.new_block(&[]);
     let (join, _) = lw.new_block(&[]);
     lw.branch(z, (free, vec![]), (join, vec![]));
     lw.cur = Some(free);
     // 残った要素 (`buf[head..len]`) が所有物を持つなら、1 つずつ解放してから。
     if super::coll::owns_heap_pub(lw, elem) {
-        let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
-        let head = ld(lw, st, HEAD);
-        let len = ld(lw, st, LEN);
-        let stride = us(lw, stride_of(lw, elem));
+        let head = call(lw, HEADF, vec![st], Ty::Usize);
+        let len = call(lw, LENF, vec![st], Ty::Usize);
+        let slot_fn = reg(lw, Kind::Slot, elem, Ty::Unit);
         let (hd, hp) = lw.new_block(&[Ty::Usize]);
         let (body, _) = lw.new_block(&[]);
         let (exit, _) = lw.new_block(&[]);
@@ -143,17 +163,14 @@ pub(crate) fn drop_end(lw: &mut Lw, v: VId, sender: bool, elem: Ty) {
         let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: len });
         lw.branch(c, (body, vec![]), (exit, vec![]));
         lw.cur = Some(body);
-        let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: stride });
-        let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
-        let x = slot_load(lw, slot, elem);
+        let x = call(lw, &slot_fn, vec![st, i], elem);
         super::coll::drop_value(lw, x, elem);
         let one = us(lw, 1);
         let i1 = add(lw, i, one);
         lw.goto(hd, vec![i1]);
         lw.cur = Some(exit);
     }
-    lw.callees.insert(FREE.to_string());
-    lw.emit(Ty::Unit, Op::Call { callee: FREE.to_string(), args: vec![st] });
+    call(lw, FREE, vec![st], Ty::Unit);
     lw.goto(join, vec![]);
     lw.cur = Some(join);
 }
@@ -217,13 +234,7 @@ pub(super) fn chan_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         "send" => send(lw, e, st, elem, &args[0], line),
         "recv" => recv(lw, e, st, elem, line),
         _ => {
-            let off = if sender { SENDERS } else { RECEIVERS };
-            rt_call(lw, CLOCK, vec![st], Ty::Unit);
-            let n = ld(lw, st, off);
-            let one = us(lw, 1);
-            let n1 = add(lw, n, one);
-            put(lw, st, off, n1);
-            rt_call(lw, CUNLOCK, vec![st], Ty::Unit);
+            call(lw, if sender { INC_S } else { INC_R }, vec![st], Ty::Unit);
             Ok(Some(lw.emit(end_t, Op::Make { variant: None, fields: vec![st] })))
         }
     })
@@ -238,19 +249,11 @@ fn close_end(lw: &mut Lw, e: &V, end: VId, end_t: Ty, line: usize) -> LR<Option<
     let elem = end_info(lw, end_t).map(|x| x.2).unwrap_or(Ty::U8);
     let st = lw.emit(Ty::Ptr(0), Op::Field { a: end, off: 0 });
     let (fin, fp) = lw.new_block(&[rty]);
-    rt_call(lw, CLOCK, vec![st], Ty::Unit);
-    let rc = ld(lw, st, RECEIVERS);
-    let one = us(lw, 1);
-    let many = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Gt, ty: Ty::Usize, a: rc, b: one });
-    let head = ld(lw, st, HEAD);
-    let len = ld(lw, st, LEN);
-    let empty = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: head, b: len });
-    let (try_empty, _) = lw.new_block(&[]);
+    // ロックを取り、ほかに受信側があるかキューが空かを見る (ロックは持ったまま返る)。
+    let shut_c = call(lw, CLOSEQ, vec![st], Ty::Bool);
     let (shut, _) = lw.new_block(&[]);
     let (keep, _) = lw.new_block(&[]);
-    lw.branch(many, (shut, vec![]), (try_empty, vec![]));
-    lw.cur = Some(try_empty);
-    lw.branch(empty, (shut, vec![]), (keep, vec![]));
+    lw.branch(shut_c, (shut, vec![]), (keep, vec![]));
     lw.cur = Some(shut);
     rt_call(lw, CUNLOCKALL, vec![st], Ty::Unit);
     drop_end(lw, end, false, elem);
@@ -292,19 +295,7 @@ fn channel(lw: &mut Lw, e: &V, args: &[V], line: usize) -> LR<Option<VId>> {
     lw.goto(lim_blk, vec![cap]);
     lw.cur = Some(lim_blk);
     let limit = lp[0];
-    let n = us(lw, STATE);
-    let st = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
-    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: st, off: BUF, v: null });
-    let z = us(lw, 0);
-    put(lw, st, LIMIT, limit);
-    for off in [HEAD, LEN, CAPF, SWAIT, RWAITC, ENQ] {
-        put(lw, st, off, z);
-    }
-    let one = us(lw, 1);
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: st, off: SENDERS, v: one });
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: st, off: RECEIVERS, v: one });
-    rt_call(lw, CINIT, vec![st], Ty::Unit);
+    let st = call(lw, NEWF, vec![limit], Ty::Ptr(0));
     let tx = lw.emit(fields[0], Op::Make { variant: None, fields: vec![st] });
     let rx = lw.emit(fields[1], Op::Make { variant: None, fields: vec![st] });
     let pair = lw.emit(Ty::Agg(tup), Op::Make { variant: None, fields: vec![tx, rx] });
@@ -313,185 +304,372 @@ fn channel(lw: &mut Lw, e: &V, args: &[V], line: usize) -> LR<Option<VId>> {
 
 fn send(lw: &mut Lw, e: &V, st: VId, elem: Ty, arg: &V, line: usize) -> LR<Option<VId>> {
     let rty = lw.ty_of(e)?;
-    let Ty::Res(_, Pay::Agg(serr)) = rty else { return lw.err(line, "send の結果の型が Result<(), SendError<T>> でない") };
+    let Ty::Res(_, Pay::Agg(_)) = rty else { return lw.err(line, "send の結果の型が Result<(), SendError<T>> でない") };
     let Some(v) = lw.expr(arg)? else { return Ok(None) };
     if lw.vty(v) != elem {
         return lw.err(line, "send の引数の型が要素の型と違う");
     }
-    let (fin, fp) = lw.new_block(&[rty]);
-    rt_call(lw, CLOCK, vec![st], Ty::Unit);
-    let (sl, _) = lw.new_block(&[]);
-    lw.goto(sl, vec![]);
-    lw.cur = Some(sl);
-    let rc = ld(lw, st, RECEIVERS);
-    let closed = cmp_eq0(lw, rc);
-    let (cl, _) = lw.new_block(&[]);
-    let (chk, _) = lw.new_block(&[]);
-    lw.branch(closed, (cl, vec![]), (chk, vec![]));
-    lw.cur = Some(cl);
-    rt_call(lw, CUNLOCK, vec![st], Ty::Unit);
-    let se = lw.emit(Ty::Agg(serr), Op::Make { variant: None, fields: vec![v] });
-    let er = lw.emit(rty, Op::Err(se));
-    lw.goto(fin, vec![er]);
-    lw.cur = Some(chk);
-    // 満杯 (待っている要素が容量以上) なら、空きができるか受信側が全部落ちるまで待つ。
-    let head0 = ld(lw, st, HEAD);
-    let len0 = ld(lw, st, LEN);
-    let queued = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len0, b: head0 });
-    let limit = ld(lw, st, LIMIT);
-    let is_full = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: queued, b: limit });
-    let (wt, _) = lw.new_block(&[]);
-    let (open, _) = lw.new_block(&[]);
-    lw.branch(is_full, (wt, vec![]), (open, vec![]));
-    lw.cur = Some(wt);
-    let sw = ld(lw, st, SWAIT);
-    let one1 = us(lw, 1);
-    let sw1 = add(lw, sw, one1);
-    put(lw, st, SWAIT, sw1);
-    rt_call(lw, CWAITS, vec![st], Ty::Unit);
-    let sw2 = ld(lw, st, SWAIT);
-    let sw3 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sw2, b: one1 });
-    put(lw, st, SWAIT, sw3);
-    lw.goto(sl, vec![]);
-    lw.cur = Some(open);
-    // 満杯なら伸ばす。
-    let len = ld(lw, st, LEN);
-    let cap = ld(lw, st, CAPF);
-    let full = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: len, b: cap });
-    let (grow, _) = lw.new_block(&[]);
-    let (push, _) = lw.new_block(&[]);
-    lw.branch(full, (grow, vec![]), (push, vec![]));
-    lw.cur = Some(grow);
-    // 先頭 (`head`) がバッファの半分以上なら、伸ばさずに残りを先頭へ詰める (有界のキューのメモリを抑える。要素の型のまま読み書きする)。
-    let hd0 = ld(lw, st, HEAD);
-    let cp0 = ld(lw, st, CAPF);
-    let two = us(lw, 2);
-    let h2 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hd0, b: two });
-    let big = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: h2, b: cp0 });
-    let z0 = us(lw, 0);
-    let pos = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Gt, ty: Ty::Usize, a: hd0, b: z0 });
-    let want = lw.emit(Ty::Bool, Op::Bool(crate::kir::BoolOp::And, big, pos));
-    let (pack, _) = lw.new_block(&[]);
-    let (real, _) = lw.new_block(&[]);
-    lw.branch(want, (pack, vec![]), (real, vec![]));
-    lw.cur = Some(pack);
-    let pbuf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
-    let plen = ld(lw, st, LEN);
-    let pn = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: plen, b: hd0 });
-    let pst = us(lw, stride_of(lw, elem));
-    let (ph, pp) = lw.new_block(&[Ty::Usize]);
-    let (pb, _) = lw.new_block(&[]);
-    let (pe, _) = lw.new_block(&[]);
-    lw.goto(ph, vec![z0]);
-    lw.cur = Some(ph);
-    let pi = pp[0];
-    let pc = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: pi, b: pn });
-    lw.branch(pc, (pb, vec![]), (pe, vec![]));
-    lw.cur = Some(pb);
-    let si = add(lw, pi, hd0);
-    let so = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: si, b: pst });
-    let sslot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: pbuf, off: so });
-    let xv = slot_load(lw, sslot, elem);
-    let dof = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: pi, b: pst });
-    let dslot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: pbuf, off: dof });
-    slot_store(lw, dslot, elem, xv);
-    let one2 = us(lw, 1);
-    let pi1 = add(lw, pi, one2);
-    lw.goto(ph, vec![pi1]);
-    lw.cur = Some(pe);
-    put(lw, st, HEAD, z0);
-    put(lw, st, LEN, pn);
-    lw.goto(push, vec![]);
-    lw.cur = Some(real);
-    let stride = us(lw, stride_of(lw, elem));
-    lw.callees.insert(GROW.to_string());
-    lw.emit(Ty::Unit, Op::Call { callee: GROW.to_string(), args: vec![st, stride] });
-    lw.goto(push, vec![]);
-    lw.cur = Some(push);
-    let len = ld(lw, st, LEN);
-    let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
-    let eight = us(lw, stride_of(lw, elem));
-    let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: eight });
-    let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
-    slot_store(lw, slot, elem, v);
-    let one = us(lw, 1);
-    let l1 = add(lw, len, one);
-    put(lw, st, LEN, l1);
-    // 送り手が待っているなら、札の取り違えを避けて全員を起こす。
-    let swn = ld(lw, st, SWAIT);
-    let no_sw = cmp_eq0(lw, swn);
-    let (w1, _) = lw.new_block(&[]);
-    let (wall, _) = lw.new_block(&[]);
-    let (wdone, _) = lw.new_block(&[]);
-    lw.branch(no_sw, (w1, vec![]), (wall, vec![]));
-    lw.cur = Some(w1);
-    rt_call(lw, CUNLOCK1, vec![st], Ty::Unit);
-    lw.goto(wdone, vec![]);
-    lw.cur = Some(wall);
-    rt_call(lw, CUNLOCKALL, vec![st], Ty::Unit);
-    lw.goto(wdone, vec![]);
-    lw.cur = Some(wdone);
-    let u = lw.unit();
-    let ok = lw.emit(rty, Op::Ok(u));
-    lw.goto(fin, vec![ok]);
-    lw.cur = Some(fin);
-    Ok(Some(fp[0]))
+    let name = reg(lw, Kind::Send, elem, rty);
+    Ok(Some(call(lw, &name, vec![st, v], rty)))
 }
 
 fn recv(lw: &mut Lw, e: &V, st: VId, elem: Ty, line: usize) -> LR<Option<VId>> {
     let rty = lw.ty_of(e)?;
-    let Ty::Res(okp, Pay::Agg(rerr)) = rty else { return lw.err(line, "recv の結果の型が Result<T, RecvError> でない") };
+    let Ty::Res(okp, Pay::Agg(_)) = rty else { return lw.err(line, "recv の結果の型が Result<T, RecvError> でない") };
     if okp.ty() != elem {
         return lw.err(line, "recv の結果の型が要素の型と違う");
     }
-    let (fin, fp) = lw.new_block(&[rty]);
-    let (lp, _) = lw.new_block(&[]);
-    rt_call(lw, CLOCK, vec![st], Ty::Unit);
-    lw.goto(lp, vec![]);
-    lw.cur = Some(lp);
-    let head = ld(lw, st, HEAD);
-    let len = ld(lw, st, LEN);
-    let has = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: head, b: len });
-    let (take, _) = lw.new_block(&[]);
-    let (empty, _) = lw.new_block(&[]);
-    lw.branch(has, (take, vec![]), (empty, vec![]));
-    lw.cur = Some(take);
-    let buf = lw.emit(Ty::Ptr(0), Op::MemLoad { p: st, off: BUF });
-    let eight = us(lw, stride_of(lw, elem));
-    let o = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: head, b: eight });
-    let slot = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: o });
-    let x = slot_load(lw, slot, elem);
-    let one = us(lw, 1);
-    let h1 = add(lw, head, one);
-    put(lw, st, HEAD, h1);
-    rt_call(lw, CUNLOCKR, vec![st], Ty::Unit);
-    let ok = lw.emit(rty, Op::Ok(x));
-    lw.goto(fin, vec![ok]);
-    lw.cur = Some(empty);
-    let senders = ld(lw, st, SENDERS);
-    let none = cmp_eq0(lw, senders);
-    let (closed, _) = lw.new_block(&[]);
-    let (wait, _) = lw.new_block(&[]);
-    lw.branch(none, (closed, vec![]), (wait, vec![]));
-    lw.cur = Some(closed);
-    rt_call(lw, CUNLOCK, vec![st], Ty::Unit);
-    let zero = lw.emit(Ty::U8, Op::Const(0));
-    let re = lw.emit(Ty::Agg(rerr), Op::Make { variant: None, fields: vec![zero] });
-    let er = lw.emit(rty, Op::Err(re));
-    lw.goto(fin, vec![er]);
-    lw.cur = Some(wait);
+    let name = reg(lw, Kind::Recv, elem, rty);
+    Ok(Some(call(lw, &name, vec![st], rty)))
+}
+
+/// 補助の関数の組み立て (`Fb` に呼び先の集合を添えたもの)。
+struct H {
+    b: Fb,
+    cs: BTreeSet<String>,
+}
+
+impl H {
+    fn new(params: &[Ty]) -> H {
+        H { b: Fb::new(params), cs: BTreeSet::new() }
+    }
+    fn call(&mut self, name: &str, args: Vec<VId>, ret: Ty) -> VId {
+        self.cs.insert(name.to_string());
+        self.b.emit(ret, Op::Call { callee: name.to_string(), args })
+    }
+    fn rt(&mut self, name: &str, st: VId) {
+        self.call(name, vec![st], Ty::Unit);
+    }
+    fn ld(&mut self, st: VId, off: u32) -> VId {
+        self.b.load(Ty::Usize, st, off as i128)
+    }
+    /// 待ちの前の回転がロックなしで読む欄は、原子的な release の書き込み (`kir_llvm.rs` の `ksn.chan.rt.st*`)。
+    fn put(&mut self, st: VId, off: u32, v: VId) {
+        if matches!(off, HEAD | LEN | SENDERS | RECEIVERS) {
+            self.call(&format!("ksn.chan.rt.st{off}"), vec![st, v], Ty::Unit);
+        } else {
+            self.b.store(Ty::Usize, st, off as i128, v);
+        }
+    }
+    fn us(&mut self, n: i128) -> VId {
+        self.b.c(Ty::Usize, n)
+    }
+    fn eq0(&mut self, v: VId) -> VId {
+        let z = self.us(0);
+        self.b.cmp(Cc::Eq, v, z)
+    }
+    fn br(&mut self, c: VId, t: (usize, Vec<VId>), e: (usize, Vec<VId>)) {
+        self.b.term(Term::BrIf(c, t, e));
+    }
+    fn slot_load(&mut self, slot: VId, elem: Ty) -> VId {
+        match elem {
+            Ty::Agg(i) => {
+                let r = self.b.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
+                self.b.emit(elem, Op::Load(r))
+            }
+            _ => self.b.load(elem, slot, 0),
+        }
+    }
+    fn slot_store(&mut self, slot: VId, elem: Ty, v: VId) {
+        match elem {
+            Ty::Agg(i) => {
+                let r = self.b.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: slot });
+                self.b.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+            }
+            _ => self.b.store(elem, slot, 0, v),
+        }
+    }
+    fn done(self, name: &str, ret: Ty, uses: &[&str]) -> (Func, BTreeSet<String>) {
+        (self.b.build(name, uses, ret), self.cs)
+    }
+}
+
+/// 端の本数を 1 増やす (`dec` でなければ) / 1 減らして「両方 0 か」を返す補助 (ロックの中で。減らす側は待っている受け手を起こしてロックを外す)。
+fn build_count(name: &str, off: u32, dec: bool) -> (Func, BTreeSet<String>) {
+    let mut h = H::new(&[Ty::Ptr(0)]);
+    let st = 0;
+    h.rt(CLOCK, st);
+    let n = h.ld(st, off);
+    let one = h.us(1);
+    let n1 = if dec { h.b.sub(n, one) } else { h.b.add(n, one) };
+    h.put(st, off, n1);
+    if !dec {
+        h.rt(CUNLOCK, st);
+        let u = h.b.c(Ty::Unit, 0);
+        h.b.term(Term::Ret(u));
+        return h.done(name, Ty::Unit, &[]);
+    }
+    let s = h.ld(st, SENDERS);
+    let r = h.ld(st, RECEIVERS);
+    let sum = h.b.add(s, r);
+    let z = h.eq0(sum);
+    h.rt(CUNLOCKALL, st);
+    h.b.term(Term::Ret(z));
+    h.done(name, Ty::Bool, &[])
+}
+
+/// 要素 1 つの読み (`slot.<T>(st, i)`)・送り (`send.<T>(st, v)`)・受け (`recv.<T>(st)`)。
+fn build_elem(name: &str, sp: &Spec) -> (Func, BTreeSet<String>) {
+    match sp.kind {
+        Kind::Slot => {
+            let mut h = H::new(&[Ty::Ptr(0), Ty::Usize]);
+            let buf = h.b.load(Ty::Ptr(0), 0, BUF as i128);
+            let sz = h.us(sp.stride);
+            let o = h.b.mul(1, sz);
+            let slot = h.b.padd(buf, o);
+            let x = h.slot_load(slot, sp.elem);
+            h.b.term(Term::Ret(x));
+            h.done(name, sp.elem, &[])
+        }
+        Kind::Recv => build_recv(name, sp),
+        Kind::Send => build_send(name, sp),
+        Kind::BoxNew => {
+            // 確保して中身を書き、型つきの番地 (`ptr#One(T)`) で返す。確保したばかりの記憶に値 1 つを書く (欄はすべて書かれる)。
+            let Ty::Agg(i) = sp.elem else { unreachable!("typable_box_elem は集成体だけ") };
+            let mut h = H::new(&[sp.elem]);
+            let n = h.us(sp.stride);
+            let p = h.b.emit(Ty::Ptr(0), Op::HeapAlloc(n));
+            let r = h.b.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: p });
+            h.b.emit(Ty::Unit, Op::Store { ptr: r, val: 0 });
+            let q = h.b.emit(sp.rty, Op::Bitcast { src: Ty::Ptr(0), a: p });
+            h.b.term(Term::Ret(q));
+            h.done(name, sp.rty, &[crate::effects::ALLOC])
+        }
+    }
+}
+
+fn build_recv(name: &str, sp: &Spec) -> (Func, BTreeSet<String>) {
+    let (elem, rty, stride) = (sp.elem, sp.rty, sp.stride);
+    let Ty::Res(_, Pay::Agg(rerr)) = rty else { unreachable!("recv の結果の型は登録のときに確かめた") };
+    let mut h = H::new(&[Ty::Ptr(0)]);
+    let st = 0;
+    let (lp, _) = h.b.block(&[]);
+    let (take, _) = h.b.block(&[]);
+    let (empty, _) = h.b.block(&[]);
+    let (closed, _) = h.b.block(&[]);
+    let (wait, _) = h.b.block(&[]);
+    h.rt(CLOCK, st);
+    h.b.goto(lp, vec![]);
+    h.b.at(lp);
+    let head = h.ld(st, HEAD);
+    let len = h.ld(st, LEN);
+    let has = h.b.cmp(Cc::Lt, head, len);
+    h.br(has, (take, vec![]), (empty, vec![]));
+    h.b.at(take);
+    let buf = h.b.load(Ty::Ptr(0), st, BUF as i128);
+    let sz = h.us(stride);
+    let o = h.b.mul(head, sz);
+    let slot = h.b.padd(buf, o);
+    let x = h.slot_load(slot, elem);
+    let one = h.us(1);
+    let h1 = h.b.add(head, one);
+    h.put(st, HEAD, h1);
+    h.rt(CUNLOCKR, st);
+    let ok = h.b.emit(rty, Op::Ok(x));
+    h.b.term(Term::Ret(ok));
+    h.b.at(empty);
+    let senders = h.ld(st, SENDERS);
+    let none = h.eq0(senders);
+    h.br(none, (closed, vec![]), (wait, vec![]));
+    h.b.at(closed);
+    h.rt(CUNLOCK, st);
+    let zero = h.b.c(Ty::U8, 0);
+    let re = h.b.emit(Ty::Agg(rerr), Op::Make { variant: None, fields: vec![zero] });
+    let er = h.b.emit(rty, Op::Err(re));
+    h.b.term(Term::Ret(er));
+    h.b.at(wait);
     // 空で送り手が生きている: 協調実行では保留中のスレッドを 1 本走らせる (走らせるものが無ければ deadlock の panic)。
     // LLVM では条件変数で待つ (ロックを手放して、起こされたら取り直す)。
-    rt_call(lw, CWAIT, vec![st], Ty::Unit);
-    lw.goto(lp, vec![]);
-    lw.cur = Some(fin);
-    Ok(Some(fp[0]))
+    h.rt(CWAIT, st);
+    h.b.goto(lp, vec![]);
+    h.done(name, rty, &[])
+}
+
+fn build_send(name: &str, sp: &Spec) -> (Func, BTreeSet<String>) {
+    let (elem, rty, stride) = (sp.elem, sp.rty, sp.stride);
+    let Ty::Res(_, Pay::Agg(serr)) = rty else { unreachable!("send の結果の型は登録のときに確かめた") };
+    let mut h = H::new(&[Ty::Ptr(0), elem]);
+    let (st, v) = (0, 1);
+    let (sl, _) = h.b.block(&[]);
+    let (cl, _) = h.b.block(&[]);
+    let (chk, _) = h.b.block(&[]);
+    let (wt, _) = h.b.block(&[]);
+    let (open, _) = h.b.block(&[]);
+    let (grow, _) = h.b.block(&[]);
+    let (push, _) = h.b.block(&[]);
+    let (pack, _) = h.b.block(&[]);
+    let (real, _) = h.b.block(&[]);
+    let (ph, pp) = h.b.block(&[Ty::Usize]);
+    let (pb, _) = h.b.block(&[]);
+    let (pe, _) = h.b.block(&[]);
+    let (w1, _) = h.b.block(&[]);
+    let (wall, _) = h.b.block(&[]);
+    h.rt(CLOCK, st);
+    h.b.goto(sl, vec![]);
+    h.b.at(sl);
+    let rc = h.ld(st, RECEIVERS);
+    let closed = h.eq0(rc);
+    h.br(closed, (cl, vec![]), (chk, vec![]));
+    h.b.at(cl);
+    h.rt(CUNLOCK, st);
+    let se = h.b.emit(Ty::Agg(serr), Op::Make { variant: None, fields: vec![v] });
+    let er = h.b.emit(rty, Op::Err(se));
+    h.b.term(Term::Ret(er));
+    h.b.at(chk);
+    // 満杯 (待っている要素が容量以上) なら、空きができるか受信側が全部落ちるまで待つ。
+    let head0 = h.ld(st, HEAD);
+    let len0 = h.ld(st, LEN);
+    let queued = h.b.sub(len0, head0);
+    let limit = h.ld(st, LIMIT);
+    let is_full = h.b.cmp(Cc::Ge, queued, limit);
+    h.br(is_full, (wt, vec![]), (open, vec![]));
+    h.b.at(wt);
+    let sw = h.ld(st, SWAIT);
+    let one1 = h.us(1);
+    let sw1 = h.b.add(sw, one1);
+    h.put(st, SWAIT, sw1);
+    h.rt(CWAITS, st);
+    let sw2 = h.ld(st, SWAIT);
+    let sw3 = h.b.sub(sw2, one1);
+    h.put(st, SWAIT, sw3);
+    h.b.goto(sl, vec![]);
+    h.b.at(open);
+    // 満杯なら伸ばす。
+    let len = h.ld(st, LEN);
+    let cap = h.ld(st, CAPF);
+    let full = h.b.cmp(Cc::Eq, len, cap);
+    h.br(full, (grow, vec![]), (push, vec![]));
+    h.b.at(grow);
+    // 先頭 (`head`) がバッファの半分以上なら、伸ばさずに残りを先頭へ詰める (有界のキューのメモリを抑える。要素の型のまま読み書きする)。
+    let hd0 = h.ld(st, HEAD);
+    let cp0 = h.ld(st, CAPF);
+    let two = h.us(2);
+    let h2 = h.b.mul(hd0, two);
+    let big = h.b.cmp(Cc::Ge, h2, cp0);
+    let z0 = h.us(0);
+    let pos = h.b.cmp(Cc::Gt, hd0, z0);
+    let want = h.b.emit(Ty::Bool, Op::Bool(BoolOp::And, big, pos));
+    h.br(want, (pack, vec![]), (real, vec![]));
+    h.b.at(pack);
+    let pbuf = h.b.load(Ty::Ptr(0), st, BUF as i128);
+    let plen = h.ld(st, LEN);
+    let pn = h.b.sub(plen, hd0);
+    let pst = h.us(stride);
+    h.b.goto(ph, vec![z0]);
+    h.b.at(ph);
+    let pi = pp[0];
+    let pc = h.b.cmp(Cc::Lt, pi, pn);
+    h.br(pc, (pb, vec![]), (pe, vec![]));
+    h.b.at(pb);
+    let si = h.b.add(pi, hd0);
+    let so = h.b.mul(si, pst);
+    let sslot = h.b.padd(pbuf, so);
+    let xv = h.slot_load(sslot, elem);
+    let dof = h.b.mul(pi, pst);
+    let dslot = h.b.padd(pbuf, dof);
+    h.slot_store(dslot, elem, xv);
+    let one2 = h.us(1);
+    let pi1 = h.b.add(pi, one2);
+    h.b.goto(ph, vec![pi1]);
+    h.b.at(pe);
+    h.put(st, HEAD, z0);
+    h.put(st, LEN, pn);
+    h.b.goto(push, vec![]);
+    h.b.at(real);
+    let gs = h.us(stride);
+    h.call(GROW, vec![st, gs], Ty::Unit);
+    h.b.goto(push, vec![]);
+    h.b.at(push);
+    let len = h.ld(st, LEN);
+    let buf = h.b.load(Ty::Ptr(0), st, BUF as i128);
+    let eight = h.us(stride);
+    let o = h.b.mul(len, eight);
+    let slot = h.b.padd(buf, o);
+    h.slot_store(slot, elem, v);
+    let one = h.us(1);
+    let l1 = h.b.add(len, one);
+    h.put(st, LEN, l1);
+    // 送り手が待っているなら、札の取り違えを避けて全員を起こす。
+    let swn = h.ld(st, SWAIT);
+    let no_sw = h.eq0(swn);
+    h.br(no_sw, (w1, vec![]), (wall, vec![]));
+    for (blk, rtn) in [(w1, CUNLOCK1), (wall, CUNLOCKALL)] {
+        h.b.at(blk);
+        h.rt(rtn, st);
+        let u = h.b.c(Ty::Unit, 0);
+        let ok = h.b.emit(rty, Op::Ok(u));
+        h.b.term(Term::Ret(ok));
+    }
+    h.done(name, rty, &[])
+}
+
+/// 固定の補助 (`dec.*`・`inc.*`・`head`・`len`・`closeq`・`new`) と、登録された要素の型ごとの補助のうち呼ばれているものを作る。
+fn build_state_helpers(ok: &mut Vec<(Func, BTreeSet<String>)>) {
+    let called = |ok: &Vec<(Func, BTreeSet<String>)>, n: &str| ok.iter().any(|(_, cs)| cs.contains(n));
+    let mut out: Vec<(Func, BTreeSet<String>)> = vec![];
+    if called(ok, DEC_S) {
+        out.push(build_count(DEC_S, SENDERS, true));
+    }
+    if called(ok, DEC_R) {
+        out.push(build_count(DEC_R, RECEIVERS, true));
+    }
+    if called(ok, INC_S) {
+        out.push(build_count(INC_S, SENDERS, false));
+    }
+    if called(ok, INC_R) {
+        out.push(build_count(INC_R, RECEIVERS, false));
+    }
+    for (name, off) in [(HEADF, HEAD), (LENF, LEN)] {
+        if called(ok, name) {
+            let mut h = H::new(&[Ty::Ptr(0)]);
+            let x = h.ld(0, off);
+            h.b.term(Term::Ret(x));
+            out.push(h.done(name, Ty::Usize, &[]));
+        }
+    }
+    if called(ok, CLOSEQ) {
+        // ロックを取り、ほかに受信側があるか (`receivers > 1`) キューが空かを返す。ロックは持ったまま。
+        let mut h = H::new(&[Ty::Ptr(0)]);
+        h.rt(CLOCK, 0);
+        let rc = h.ld(0, RECEIVERS);
+        let one = h.us(1);
+        let many = h.b.cmp(Cc::Gt, rc, one);
+        let head = h.ld(0, HEAD);
+        let len = h.ld(0, LEN);
+        let empty = h.b.cmp(Cc::Ge, head, len);
+        let r = h.b.emit(Ty::Bool, Op::Bool(BoolOp::Or, many, empty));
+        h.b.term(Term::Ret(r));
+        out.push(h.done(CLOSEQ, Ty::Bool, &[]));
+    }
+    if called(ok, NEWF) {
+        // 状態 (ヒープ `STATE` バイト) を確保して初期化する。`alloc` の効果は `std.sync.channel` の側 (`uses [alloc]`) が持つ。
+        let mut h = H::new(&[Ty::Usize]);
+        let n = h.us(STATE);
+        let st = h.b.emit(Ty::Ptr(0), Op::HeapAlloc(n));
+        let null = h.b.c(Ty::Ptr(0), 0);
+        h.b.store(Ty::Ptr(0), st, BUF as i128, null);
+        let z = h.us(0);
+        h.put(st, LIMIT, 0);
+        for off in [HEAD, LEN, CAPF, SWAIT, RWAITC, ENQ] {
+            h.put(st, off, z);
+        }
+        let one = h.us(1);
+        h.b.store(Ty::Usize, st, SENDERS as i128, one);
+        h.b.store(Ty::Usize, st, RECEIVERS as i128, one);
+        h.rt(CINIT, st);
+        h.b.term(Term::Ret(st));
+        out.push(h.done(NEWF, Ty::Ptr(0), &[crate::effects::ALLOC]));
+    }
+    let specs: Vec<(String, Spec)> = SPECS.with(|m| m.borrow().iter().filter(|(n, _)| called(ok, n)).map(|(n, s)| (n.clone(), s.clone())).collect());
+    for (name, sp) in specs {
+        out.push(build_elem(&name, &sp));
+    }
+    ok.extend(out);
 }
 
 /// 補助の関数 (`ksn.chan.grow` / `ksn.chan.free`) を、呼ばれていれば足す。
 pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<String>)>) {
-    use super::fb::Fb;
-    use std::collections::BTreeSet;
+    build_state_helpers(ok);
     let called = |n: &str| ok.iter().any(|(_, cs)| cs.contains(n));
     let (want_grow, want_free) = (called(GROW), called(FREE));
     // ロックと待ちの補助 (実行器では協調実行なので何もしない。ネイティブは `kir_llvm.rs` が本体に差し替える)。

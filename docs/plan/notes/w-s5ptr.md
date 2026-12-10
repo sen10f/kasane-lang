@@ -180,3 +180,18 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 - 確保したばかりの 1 バイト要素の列: 要素が u8・i8 のときだけ。bool・列挙は不正なビット列があるので対象外。ptr の欄を持つ要素は対象外 (1 バイトなので持てない)。`heap.alloc n` の n は確保の要求バイト数なので、要素数 = n。失敗 (null) は他の ptr と同じく実行時に落ちる (型は範囲の内の読み書きしか言わない)。
 - 先頭の組 (`checked_prefix`): ptr は入れ物自身の ptr (オフセット 0)、長さは `n ≤ 同じ入れ物の長さ` が辺の事実から言えるもの (長さの欄の読みそのものは複写の規則 = 間に書き込みがないことで見る)。cap を持つ組には使わない。
 - 長さ 0 (と cap 0) の組: どの番地とでも組める。
+
+## 続き (2026-12-10 その 5): dev の取り込み・切り出しの外れの意味・チャネルの補助への切り出し
+
+### 取り込み (dev 21d36f5f)
+
+衝突は Module のリテラル (dev の `trust`・`owners` と、この枝の `areas` の両方を残す)・kverify/lib.rs の `pub use` (`ptrcheck` と `trust`)・spec/tools/check_all.py の部品の例外 (`kir_intrinsics`・`trust` と `ptrcheck`)・tests/run_tests.py (dev の並びに合わせた)。dev 側の試験の kir 文面 (`kir 1`) は、この枝の版 2 の読みに合わせて直した (arith.rs・trust.rs・lockapi.rs の試験)。kir_exec の `Ty::Ptr` の合わせは `Ty::Ptr(_)` にした。
+
+### 切り出しの確かめが外れたとき (0 を読む・空の組を返す) の意味
+
+`load_byte_checked` (外れたら 0) と `checked_slice`・`checked_prefix` (外れたら空) を使う所を全部見直した (kir_lower_for.rs・kir_lower_str.rs)。結論: 意味は変わらない。外れる入力が利用者から入る所は無い。
+
+- 添字・範囲はどれも下ろしが走査の中で作る値で、利用者が渡すものではない。`trim` 系の `start`/`end` は `i < len` / `j > start` の走査で決まるので `start ≤ end ≤ len`。`strip_prefix`/`strip_suffix` は `starts_with`/`ends_with` が真 (= `pat.len ≤ len`) のときだけ切る。`split_once`・`split`・`find` は `i + sep.len ≤ len` を確かめた上で `k < sep.len` の間だけ読む。`chars` の 2〜4 バイトの読みは先頭バイトが示す幅に対して、`&str` の不変条件 (正しい UTF-8) の下で `len` 以内。
+- `&str` は安全なコードでは `core.str.from_utf8` の検査を通ったバイト列からしか作れない (spec/stdlib に from_utf8_unchecked 相当は無い)。正しい UTF-8 では先頭バイトの幅だけ後ろに続きがある。
+- 利用者が渡す添字を取るのは `split_at(m)` だけ。これは `m ≤ len` (`&str` は境界も) を先に分岐で確かめて、外れたら `None` を返す (元からの仕様)。その確かめの後で `checked_prefix`・`checked_slice`・`load_byte_checked` を呼ぶので、中の外れの枝は到達しない (`m ≠ len` かつ `m ≤ len` なら `m < len`)。利用者の添字が黙って 0/空になる道は無い。`s[a..b]` の添字つきの切り出しはこの片を使っていない (従来の添字検査 = panic のまま)。
+- 万一外れても (到達しない枝)、メモリは範囲内のままで、0 を読む・空を返すだけ。以前は範囲外を読んでいた所なので、安全側に変わる。

@@ -634,12 +634,26 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&key) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 }];
+        // 中身が構造体・タプル・列挙型 (Vec・配列・fat でない) なら、ptr の欄は中身 1 つの区域つき (`ptr#One(T)`)。参照にする bitcast が型なしの命令にならない。
+        let pty = self.box_ptr_ty(elem);
+        let fields = vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }];
         let t = self.push(key, 8, 8, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
             self.box_elems.insert(i, elem);
         }
         t
+    }
+
+    /// `Box<elem>` の ptr の欄を型つきにできる中身か (大きさのある構造体・タプル・列挙型。Vec・配列・fat・Box<dyn> は型なし)。
+    pub fn typable_box_elem(&self, elem: Ty) -> bool {
+        let Ty::Agg(i) = elem else { return false };
+        let d = &self.defs[i as usize];
+        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<") && size_of(&self.defs, elem) > 0
+    }
+
+    /// `Box<elem>` の ptr の欄の型 (型つきなら `ptr#One(elem)`)。
+    pub fn box_ptr_ty(&mut self, elem: Ty) -> Ty {
+        if self.typable_box_elem(elem) { Ty::Ptr(self.area(crate::kir::Area::One(elem))) } else { Ty::Ptr(0) }
     }
 
     /// `Box<dyn Tr>` の型 `{ptr, vt}` (データの番地と vtable の番号)。トレイトごとに別の型 (名前 `dynbox<トレイトの FQN>`)。

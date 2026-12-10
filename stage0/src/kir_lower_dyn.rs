@@ -165,6 +165,14 @@ fn box_new(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     if lw.vty(v) != elem {
         return lw.err(line, "Box.new の中身の型が Box の型と合わない");
     }
+    // 中身が型つきにできる箱は、確保と書き込みを補助の関数 (origin = rt。`ksn.box.new.<T>`) に出し、型つきの番地を受け取る (利用者の関数に型なしの命令を置かない)。
+    if lw.aggs.borrow().typable_box_elem(elem) {
+        let pty = lw.aggs.borrow_mut().box_ptr_ty(elem);
+        let name = super::chan_lower::reg_box_new(lw, elem, pty);
+        let p = super::thread_lower::rt_call(lw, &name, vec![v], pty);
+        let b = lw.emit(a.ty(), Op::Make { variant: None, fields: vec![p] });
+        return Ok(Some(lw.emit(rt, Op::Ok(b))));
+    }
     let sz = size_of(&lw.aggs.borrow().defs, elem).max(1);
     let n = lw.emit(Ty::Usize, Op::Const(sz as i128));
     let p = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
