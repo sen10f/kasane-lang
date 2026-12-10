@@ -1857,7 +1857,7 @@ fn mut_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<MutPlace>> {
     };
     let Some(v) = lw.expr(e)? else { return Ok(None) };
     if is_hdr_named(&inner) {
-        if lw.vty(v) != Ty::Ptr(0) {
+        if !lw.vty(v).is_ptr() {
             return lw.err(line, "所有する Vec / String の &mut の形が段階 1 の対象外");
         }
         return Ok(Some(MutPlace::Hdr(v, t)));
@@ -2493,7 +2493,7 @@ fn call_closure(lw: &mut Lw, e: &V, s: usize, tupled: bool) -> LR<Option<VId>> {
     // `Some(c)` の値 (`&スカラー` の値表現) を `&T` の引数に渡す形などは、呼び出しと同じに調整する。
     let vs = lw.coerce_args(vs, &args);
     for (v, t) in vs.iter().zip(args.iter()) {
-        if lw.vty(*v) != *t {
+        if !super::ty_ok(lw.vty(*v), *t) {
             return lw.err(line, "クロージャの引数の型が合わない");
         }
     }

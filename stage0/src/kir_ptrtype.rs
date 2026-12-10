@@ -63,9 +63,11 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
         if type_frames(m, tab, &mut f) {
             retype(m, &mut f, &one_of);
         }
+        type_ref_casts(m, tab, &mut f);
         fix_stores(m, tab, &mut f);
         repair(m, &mut f);
         coerce(m, &mut f, &sigs);
+        repair(m, &mut f);
         m.funcs[fi] = f;
     }
     // 目録 (KSN_UNTYPED_STATS=1): 型なしの Ptr の命令が残る関数と数。=2 は利用者の関数の本体、=3 は命令の種類ごとの数。
@@ -125,6 +127,22 @@ fn forget_address_taken_params(m: &mut Module) {
             next += 1;
         }
         f.blocks[0].insts.splice(0..0, pre);
+    }
+}
+
+/// 構造体への参照 (`ref<S>`) から作る番地 (`bitcast ref<S> → ptr`。フィールドの見出しの番地など) は、S と同じ配置の `Rec` の区域の番地にする
+/// (欄がスカラー・番地・usize だけの構造体。ptr の欄は S の欄の型のまま)。
+fn type_ref_casts(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::AggTab>, f: &mut Func) {
+    for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+        let (Op::Bitcast { src: Ty::Ref(_, pt), .. }, Ty::Ptr(0)) = (&i.op, i.ty) else { continue };
+        let Ty::Agg(ai) = pt.ty() else { continue };
+        let Some(AggDef { size, kind: AggKind::Struct(fs), .. }) = m.aggs.get(ai as usize) else { continue };
+        let ok = fs.iter().all(|f| f.ty.is_ptr() || f.ty.is_int() || f.ty.is_float() || f.ty == Ty::Bool) && !fs.is_empty();
+        if ok {
+            let rec = Area::Rec { size: *size, fields: fs.iter().map(|f| (f.off, f.ty)).collect() };
+            i.ty = Ty::Ptr(tab.borrow_mut().area(rec));
+            m.areas = tab.borrow().areas.clone();
+        }
     }
 }
 
@@ -261,6 +279,35 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
     // 値の定義の順は支配の順とは限らないので、変わらなくなるまで回す。
     for _ in 0..8 {
         let mut changed = false;
+        // ブロック引数 (入口以外): どの入り口の値も同じ型つきの番地なら、その型にする (ループで持ち回す見出しの番地など)。
+        let mut incoming: HashMap<(usize, usize), Option<Ty>> = HashMap::new();
+        for b in &f.blocks {
+            let targets: Vec<&Target> = match &b.term {
+                Term::Br(t) => vec![t],
+                Term::BrIf(_, t, e) => vec![t, e],
+                _ => vec![],
+            };
+            for t in targets {
+                for (k, v) in t.1.iter().enumerate() {
+                    let ty = tys.get(v).copied();
+                    let e = incoming.entry((t.0, k)).or_insert(ty);
+                    if *e != ty {
+                        *e = None;
+                    }
+                }
+            }
+        }
+        for (bi, b) in f.blocks.iter_mut().enumerate().skip(1) {
+            for (k, p) in b.params.iter_mut().enumerate() {
+                if let (Ty::Ptr(0), Some(Some(t))) = (p.1, incoming.get(&(bi, k))) {
+                    if typed(*t) {
+                        p.1 = *t;
+                        tys.insert(p.0, *t);
+                        changed = true;
+                    }
+                }
+            }
+        }
         for b in f.blocks.iter_mut() {
             for i in b.insts.iter_mut() {
                 let new = match &i.op {
@@ -360,6 +407,7 @@ fn repair(m: &Module, f: &mut Func) {
             let old = std::mem::take(&mut b.insts);
             for mut i in old {
                 if bad.contains(&i.dst) {
+                    let mut forgot = false;
                     for v in operands_mut(&mut i.op).into_iter().take(1) {
                         if typed(tys.at(*v)) {
                             let src = tys.at(*v);
@@ -367,7 +415,11 @@ fn repair(m: &Module, f: &mut Func) {
                             *v = next;
                             next += 1;
                             any = true;
+                            forgot = true;
                         }
+                    }
+                    if let (true, Op::Bitcast { src, .. }) = (forgot, &mut i.op) {
+                        *src = Ty::Ptr(0);
                     }
                 }
                 b.insts.push(i);
@@ -468,6 +520,8 @@ fn coerce(m: &Module, f: &mut Func, sigs: &HashMap<String, Vec<Ty>>) {
                 Op::Cmp { ty: Ty::Ptr(0), .. } => {}
                 // 型の合っている bitcast (この関数が前に置いた、区域を忘れる・作るものを含む) はそのまま。
                 Op::Bitcast { src, a } if tys.at(*a) == *src => {}
+                // 型つきの番地から参照への bitcast は、被演算子の今の型を src にする (区域の合う参照かは検算器が見て、通らなければ `repair` が忘れる)。
+                Op::Bitcast { src: src @ Ty::Ptr(_), a } if matches!(i.ty, Ty::Ref(..)) && typed(tys.at(*a)) => *src = tys.at(*a),
                 // ptr どうしの bitcast は、被演算子の今の型を src にする (中断の変換で退避した値の型が変わっても合う)。
                 Op::Bitcast { src, a } if matches!(src, Ty::Ptr(_)) && matches!(i.ty, Ty::Ptr(_)) && matches!(tys.at(*a), Ty::Ptr(_)) => *src = tys.at(*a),
                 op => {

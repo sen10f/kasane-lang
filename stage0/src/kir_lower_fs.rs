@@ -71,7 +71,7 @@ fn read_to_end(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     let ft = lw.vty(fv);
     let fd = fs_fd(lw, fv, ft, line)?;
     let Some(h) = lw.expr(&args[1])? else { return Ok(None) };
-    if lw.vty(h) != Ty::Ptr(0) {
+    if !lw.vty(h).is_ptr() {
         return lw.err(line, "std.fs.read_to_end の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     Ok(Some(read_fd_to_end(lw, fd, h)))
@@ -141,7 +141,7 @@ fn read_dir_raw(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
 /// `read_dir_raw` の本体: `kind` (`ReadDir` はパス、`ReadDirAt` は開いている Dir の記述子 `src`) で `v` の末尾へ足す。
 fn read_dir_into(lw: &mut Lw, kind: FsK, path: VId, out: &V, line: usize) -> LR<Option<VId>> {
     let Some(h) = lw.expr(out)? else { return Ok(None) };
-    if lw.vty(h) != Ty::Ptr(0) {
+    if !lw.vty(h).is_ptr() {
         return lw.err(line, "std.fs.read_dir_raw の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     let res_ty = fs_err_ty(lw, Ty::Usize);

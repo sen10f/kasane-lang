@@ -247,8 +247,11 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         _ => 0,
                     },
                     Op::Bitcast { src, a } => match (*src, i.ty) {
-                        (Ty::Ref(_, pt), Ty::Ptr(k)) if k != 0 => one_of(&c, k, pt.ty(), "bitcast")?,
-                        (Ty::Ptr(k), Ty::Ref(_, pt)) if k != 0 => one_of(&c, k, pt.ty(), "bitcast")?,
+                        (Ty::Ref(_, pt), Ty::Ptr(k)) | (Ty::Ptr(k), Ty::Ref(_, pt)) if k != 0 => match (c.area(k)?, pt.ty()) {
+                            // 集成体への参照 ⇔ その集成体と同じ配置の見出しの区域の番地 (欄ごとの型が同じ)。
+                            (Area::Rec { size, fields }, Ty::Agg(ai)) if rec_is_agg(c.m, *size, fields, ai) => 0,
+                            _ => one_of(&c, k, pt.ty(), "bitcast")?,
+                        },
                         // 大きさの分かる領域 (static.bytes など) を、そこに収まる型の参照にするのは範囲の内。
                         (Ty::Ptr(0), Ty::Ref(_, pt)) if region_bytes(&c, *a).is_some_and(|n| n >= size_of(&c.m.aggs, pt.ty()) as u64) => 0,
                         (Ty::Ptr(0), Ty::Ref(..)) => 1,
@@ -434,6 +437,13 @@ fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
         }
     }
     Ok(1)
+}
+
+/// 区域 `Rec { size, fields }` が構造体 `ai` の配置そのもの (大きさ・欄の位置と型が同じ) か。
+fn rec_is_agg(m: &Module, size: u32, fields: &[(u32, Ty)], ai: u32) -> bool {
+    let Some(d) = m.aggs.get(ai as usize) else { return false };
+    let AggKind::Struct(fs) = &d.kind else { return false };
+    d.size == size && fs.len() == fields.len() && fs.iter().zip(fields).all(|(f, (o, t))| f.off == *o && f.ty == *t)
 }
 
 fn one_of(c: &Ctx, k: u32, t: Ty, what: &str) -> Result<usize, String> {
@@ -784,5 +794,16 @@ mod tests {
         assert_eq!(check(&m, &m.funcs[0]), Ok(0));
         let m = module(ar, &b("    %6: unit = mem.store.usize %0 +8, %5\n"));
         assert_eq!(check(&m, &m.funcs[0]), Ok(1));
+    }
+
+    #[test]
+    fn struct_ref_and_its_rec_area_cast_both_ways() {
+        // 構造体 vec {ptr#2, len, cap} への参照 ⇔ 同じ配置の見出しの区域の番地。配置が違う区域とは変換できない。
+        let ar = "agg#0 struct vec size=24 align=8 {ptr:ptr#2@0 len:usize@8 cap:usize@16}\narea#1 rec 24 0:ptr#2,8:usize,16:usize\narea#2 elems u8 8\narea#3 rec 24 0:ptr#2,8:usize,16:u64\n";
+        let b = |k: u32| format!("  b0(%0: ref<agg#0>):\n    %1: ptr#{k} = bitcast.ptr#{k}.ref<agg#0> %0\n    %2: ref<agg#0> = bitcast.ref<agg#0>.ptr#{k} %1\n    %3: unit = const.unit ()\n    ret %3\n");
+        let m = module(ar, &b(1));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        let m = module(ar, &b(3));
+        assert!(check(&m, &m.funcs[0]).is_err());
     }
 }

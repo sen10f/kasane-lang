@@ -267,7 +267,7 @@ fn float_fn(t: Ty, fat: Ty) -> Func {
 
 fn raw_fn(ty: Ty, fat: Ty, name: &str) -> Func {
     let mut b = Fb::new_d(&[ty], fat);
-    let (p, l) = if ty == Ty::Ptr(0) {
+    let (p, l) = if matches!(ty, Ty::Ptr(_)) {
         (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
     } else {
         (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
@@ -735,7 +735,7 @@ impl<'a> Gen<'a> {
             // `f32` / `f64` の Display は Debug と同じ文字列 (`py_float` / `py_float32`)。
             (Src::Prim(_), t) if t.is_float() => Ok(self.scalar(&format!("{}.disp", t.name()), || float_fn(t, fat))),
             (_, t) if is_str(src, t, fat) => Ok(self.scalar("str.raw", || raw_fn(fat, fat, "str.raw"))),
-            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || t == Ty::Ptr(0)) => {
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || matches!(t, Ty::Ptr(_))) => {
                 Ok(self.scalar("string.raw", || raw_fn(t, fat, "string.raw")))
             }
             (Src::Ref(_, inner, _), t) => self.need_display(inner, t, file),
@@ -807,9 +807,9 @@ impl<'a> Gen<'a> {
             // `f32` / `f64` の Debug は Display と同じ文字列。
             (Src::Prim(_), t) if t.is_float() => Ok(self.scalar(&format!("{}.disp", t.name()), || float_fn(t, fat))),
             (_, t) if is_str(src, t, fat) => Ok(self.str_key(fat)),
-            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr(0))) => Ok(self.string_debug(t, fat)),
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || (self.sink && matches!(t, Ty::Ptr(_)))) => Ok(self.string_debug(t, fat)),
             // `Vec<T>` (T は `need` が表示できる型なら何でも): 先頭の {ptr, len} を `&[T]` の表示 (`[a, b]`) へ渡す。
-            (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr(0))) => {
+            (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && matches!(t, Ty::Ptr(_)))) => {
                 self.vec_debug(&args[0], t, fat, file)
             }
             (Src::Named(name, args, _), Ty::Agg(i)) if args.is_empty() => self.agg(name, i, file),
@@ -960,7 +960,7 @@ impl<'a> Gen<'a> {
         let et = self.aggs.borrow_mut().lower_ty(self.p, file, e).map_err(|w| format!("要素の型 {} の Debug 表示は未対応 ({})", show(e), w))?;
         let fat_e = self.aggs.borrow_mut().fat_of(Some(et));
         let mut b = Fb::new_d(&[ty], fat);
-        let (p, l) = if ty == Ty::Ptr(0) {
+        let (p, l) = if matches!(ty, Ty::Ptr(_)) {
             (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
         } else {
             (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
@@ -981,7 +981,7 @@ impl<'a> Gen<'a> {
         }
         let sk = self.str_key(fat);
         let mut b = Fb::new_d(&[ty], fat);
-        let (p, l) = if ty == Ty::Ptr(0) {
+        let (p, l) = if matches!(ty, Ty::Ptr(_)) {
             (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
         } else {
             (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
@@ -1008,7 +1008,7 @@ impl<'a> Gen<'a> {
         let mut b = Fb::new(&[ty, ty], fat);
         let (a, w) = (b.v, b.w);
         let (fail, _) = b.block(&[]);
-        let (pa, pb, la, lb) = if ty == Ty::Ptr(0) {
+        let (pa, pb, la, lb) = if matches!(ty, Ty::Ptr(_)) {
             (
                 b.emit(Ty::Ptr(0), Op::MemLoad { p: a, off: 0 }),
                 b.emit(Ty::Ptr(0), Op::MemLoad { p: w, off: 0 }),

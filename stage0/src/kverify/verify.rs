@@ -225,6 +225,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             || matches!((src, i.ty), (Ty::Ptr(0), Ty::Ptr(_)))
                             // 区域を忘れる向き (型の流れと同じ)。
                             || matches!((src, i.ty), (Ty::Ptr(_), Ty::Ptr(0)))
+                            || matches!((src, i.ty), (Ty::Ptr(j), Ty::Ptr(k)) if *j == k)
                             // 参照どうしは同じ指す先なら機械語では同じ (アドレス) なので読み替えを許す (`&T` → `&mut T` の受け手など)。
                             || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q)
                             // 関数値は署名を広げる向きだけ (狭めると、署名で照らす間接呼び出しが効果を洗う)。
@@ -367,7 +368,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             return Err("asshared の結果は ref のはず".into());
                         };
                         if ty_of(*a)? != Ty::Ref(true, q) {
-                            return Err("asshared の被演算子は mutref で、指す先が同じはず".into());
+                            return Err(format!("asshared の被演算子は mutref で、指す先が同じはず (被演算子 {}, 結果 {})", fmt_ty(ty_of(*a)?), fmt_ty(i.ty)) + &m.aggs.iter().enumerate().map(|(k, d)| format!(" #{}={}", k, d.name)).collect::<String>());
                         }
                     }
                     Op::Make { variant, fields } => {

@@ -289,7 +289,7 @@ impl<'a> Lw<'a> {
         }) else {
             return Ok(None);
         };
-        if self.vty(rv) != self_ty {
+        if !super::ty_ok(self.vty(rv), self_ty) {
             return self.err(line, format!("メソッド {} の受け手の型が合わない", cd.name));
         }
         // SSA の局所を一時に写して `&mut self` で呼ぶ形 (書き戻しあり) は、戻り値の参照が一時の中を指すので、

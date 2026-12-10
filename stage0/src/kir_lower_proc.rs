@@ -202,7 +202,7 @@ fn output(lw: &mut Lw, h: VId, child: u32, io: Pay, args: &[V], line: usize) -> 
     let status = proc_agg(lw, "std.process.ExitStatus", line)?;
     let Some(out) = lw.expr(&args[0])? else { return Ok(None) };
     let Some(er) = lw.expr(&args[1])? else { return Ok(None) };
-    if lw.vty(out) != Ty::Ptr(0) || lw.vty(er) != Ty::Ptr(0) {
+    if !lw.vty(out).is_ptr() || !lw.vty(er).is_ptr() {
         return lw.err(line, "std.process.Command.output の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     let res_ty = Ty::Res(Pay::Agg(status), io);

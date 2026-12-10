@@ -483,7 +483,7 @@ impl AggTab {
     /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool と、大きさのある構造体・タプル・列挙。配列の要素は置き場ごとに幅が違うので型なし)。
     pub fn typable_elem(&self, elem: Ty) -> bool {
         match elem {
-            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && size_of(&self.defs, elem) > 0,
+            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && !is_fat_name(&self.defs[i as usize].name) && size_of(&self.defs, elem) > 0,
             _ => elem.is_int() || elem.is_float() || elem == Ty::Bool,
         }
     }
@@ -615,8 +615,10 @@ impl AggTab {
         if let Some(&k) = self.by_name.get(&name) {
             return Ty::Agg(k);
         }
+        // 所有物を持つ要素の列も、要素の列の区域つき (ptr の欄 `ptr#k`)。
+        let pty = if self.typable_elem(Ty::Agg(i)) { self.elems_ptr(Ty::Agg(i)) } else { Ty::Ptr(0) };
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
+            Field { name: "ptr".to_string(), ty: pty, off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];

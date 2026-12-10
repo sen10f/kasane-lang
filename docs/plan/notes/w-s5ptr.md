@@ -85,3 +85,10 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 8. **全権の印の属性 (item 5)**: `Func::full_power` (文面 `power=full`)。`unsafe` のブロックを持つ利用者の関数に下ろしが付ける (`const_eval::has_unsafe`)。`raw_allowed(f)` は `origin != user || full_power`。`origin != user` の代用をやめた。印は申告 (検算器は信じる)。証明書の前提の欄への載せ方は未着手。
 9. **符号 (item 6)**: explain.rs に E9073 (利用者の関数に型なしの Ptr の命令が残る。処理系の不具合として報告を求める)、cli.rs の `lowering_report` で `UNTYPED_MARK` を含む理由を E9073 にする。`DENY_UNTYPED_IN_USER` が false の間は出ない。
 10. **目録**: `KSN_UNTYPED_STATS=1` 関数ごとの数、`=2` 利用者の関数の本体、`=3` 命令ごとの内訳 (`UOP <起源> <関数> <命令> <-番地の出どころ>`)。`ptrcheck::scan_ex` が内訳の材料。
+
+### 続き (2026-12-10 その 3: 仕上げと残り)
+
+- 追加: 所有する要素の vec<#N> の ptr 欄を型つきに、type_ref_casts と rec_is_agg (ref<構造体> と Rec の区域の相互の bitcast)、ブロック引数の型づけ、型つき ptr から ref への coerce、見出し複写の組 (ptr/len/cap を同じヘッダから間に書き込みなしで読む) の規則。
+- 型つき化で壊れた下ろしを直した: 同じ区域の ptr#k どうしの bitcast を検算器で許す、kir_debug・メソッドの受け手・fs/proc の出力・クロージャの引数・core.mem の &mut を ptr#k に対応 (is_ptr / ty_ok)、fat<fat> と fat<?> の食い違いは typable_elem から fat 系を外して揃えた。asshared の診断に型と集成体名を足した。
+- DENY_UNTYPED_IN_USER は false のまま。K14 は未追加 (追加すると rules_hash が変わり全 lock が E9048)。G1 も未変更。理由: 利用者の関数に型なしの命令が 1252 関数に残る (窓の探索ループ find/split/contains の不変量・桁あふれなし、trim の x-1<x と phi 帰納、heap.alloc の緩衝の型づけ、型の混ざったブロック引数、std 関数の型づけ未着手)。csvtool の最後の測定: mem.load<-ptr.add 270、mem.load<-param:ptr 250、mem.store<-param:ptr 205、make<-Bitcast 170 ほか。全パッケージの再測定は未実施。
+- 試験: ksn-verify 89 通過、kir_ptrtype 3、kverify_depth/lowered/parity 通過、kir_native_gaps6 他の fast の失敗は直して再実行で通過。残る失敗は既知: E2088 の試験入力 (kir_native の llvm_build_debug…、kir_lower の ieq、kir_lower2 の kir_agg* 系)、ui_parity は kasane.lock の stdlib 前提 (E9048。lock は書き換えない指示のため未更新)。
