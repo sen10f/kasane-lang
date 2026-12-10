@@ -515,7 +515,7 @@ impl AggTab {
         match elem {
             Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && !is_fat_name(&self.defs[i as usize].name) && size_of(&self.defs, elem) > 0,
             Ty::Opt(_) => true,
-            _ => elem.is_int() || elem.is_float() || elem == Ty::Bool,
+            _ => elem.is_int() || elem.is_float() || elem == Ty::Bool || matches!(elem, Ty::FnPtr(_)),
         }
     }
 

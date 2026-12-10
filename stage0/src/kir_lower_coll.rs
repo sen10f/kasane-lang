@@ -771,9 +771,12 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                 let (join, _) = lw.new_block(&[]);
                 lw.branch(c, (join, vec![]), (yes, vec![]));
                 lw.cur = Some(yes);
-                let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
-                let f = lw.emit(Ty::FnPtr(dsig), Op::MemLoad { p: env, off: 0 });
-                lw.emit(Ty::Unit, Op::CallIndirect { f, args: vec![env] });
+                env_aux(lw, "ksn.clo.drop", &[], &[env], Ty::Unit, |d, pv| {
+                    let dsig = crate::kir::intern_sig(&mut d.aggs.borrow_mut().sigs, &[], false);
+                    let f = d.emit(Ty::FnPtr(dsig), Op::MemLoad { p: pv[0], off: 0 });
+                    d.emit(Ty::Unit, Op::CallIndirect { f, args: vec![pv[0]] });
+                    None
+                });
                 lw.goto(join, vec![]);
                 lw.cur = Some(join);
                 return;
@@ -4352,6 +4355,33 @@ pub(crate) fn closure_value(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     Ok(Some(wrap_fn(lw, fp)))
 }
 
+/// 環境の読み書きを置く補助関数 `key` (origin = rt。効果は引数で決める) を、まだなければ子の `Lw` で `body` から作り、`args` で呼ぶ。
+/// 環境の記憶域の命令 (確保・`mem.load` / `mem.store`) は利用者の関数に置かず、補助の中にだけ置く (スレッドの `ksn.thr.fill.*` と同じ)。
+fn env_aux(lw: &mut Lw, key: &str, uses: &[&str], args: &[VId], ret: Ty, body: impl FnOnce(&mut Lw, &[VId]) -> Option<VId>) -> VId {
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        let mut d = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+        d.ret = ret;
+        let ptys: Vec<Ty> = args.iter().map(|a| lw.vty(*a)).collect();
+        let (_, pv) = d.new_block(&ptys);
+        d.cur = Some(0);
+        let r = body(&mut d, &pv);
+        let r = match r {
+            Some(r) => r,
+            None => d.unit(),
+        };
+        d.terminate(Term::Ret(r));
+        d.flush_allocas();
+        let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+        finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
+        let uses: Vec<String> = uses.iter().map(|s| s.to_string()).collect();
+        KEY_EFF.with(|k| k.borrow_mut().insert(key.to_string(), (uses.clone(), false)));
+        let func = Func { fqn: key.to_string(), key: key.to_string(), uses, may_panic: false, stack: None, ret, link: None, origin: crate::kir::Origin::Rt, full_power: false, blocks };
+        lw.coll.extra.push((func, d.callees));
+    }
+    lw.callees.insert(key.to_string());
+    lw.emit(ret, Op::Call { callee: key.to_string(), args: args.to_vec() })
+}
+
 /// `alloc.closure.pack(f)`: 環境 (取り込んだ値) をヒープへ移し、`{本体の橋の番地, 環境の番地}` の組を `Ok` で返す。
 /// 橋 (`<鍵>$pk`) は環境の番地を先頭の引数に取り、環境から取り込みを読んで本体 (取り込みを先頭の引数に取る) を呼ぶ。
 /// 環境の取り込みは 1 つ 8 バイトの境で並べる: スカラーは値、`&str` / スライスは {ptr, len}、`move` した Vec / String は
@@ -4404,36 +4434,47 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         layout.push((*v, *t, kind, size));
         size += sz;
     }
-    let n = lw.emit(Ty::Usize, Op::Const(size.max(8) as i128));
-    let env = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n));
     let dkey = format!("{}$pd", key);
-    let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
-    let dfp = lw.emit(Ty::FnPtr(dsig), Op::FnAddr { callee: dkey.clone() });
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(dsig), p: env, off: 0, v: dfp });
     let ckey = format!("{}$pc", key);
-    let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
-    let cfp = lw.emit(Ty::FnPtr(csig), Op::FnAddr { callee: ckey.clone() });
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(csig), p: env, off: 8, v: cfp });
-    for (v, t, kind, off) in &layout {
-        match kind {
-            0 => {
-                lw.emit(Ty::Unit, Op::MemStore { ty: *t, p: env, off: *off, v: *v });
-            }
-            1 => {
-                let p = lw.emit(Ty::Ptr(0), Op::Field { a: *v, off: 0 });
-                let l = lw.emit(Ty::Usize, Op::Field { a: *v, off: 8 });
-                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: env, off: *off, v: p });
-                lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: env, off: off + 8, v: l });
-            }
-            _ => {
-                let h = move_hdr(lw, *v);
-                for (k, ft) in [Ty::Ptr(0), Ty::Usize, Ty::Usize].into_iter().enumerate() {
-                    let w = lw.emit(ft, Op::Field { a: h, off: 8 * k as u32 });
-                    lw.emit(Ty::Unit, Op::MemStore { ty: ft, p: env, off: off + 8 * k as u32, v: w });
+    // 環境の確保と取り込みの書き込みは補助 `<鍵>$pf(取り込み..) -> ptr` (origin = rt) に出す。所有物のヘッダは元を null にしてから (move_hdr) 渡す。
+    let mut pf_args: Vec<VId> = vec![];
+    for (v, _, kind, _) in &layout {
+        pf_args.push(if *kind == 2 { move_hdr(lw, *v) } else { *v });
+    }
+    let layout2 = layout.clone();
+    let (dk2, ck2) = (dkey.clone(), ckey.clone());
+    let env = env_aux(lw, &format!("{}$pf", key), &["alloc"], &pf_args, Ty::Ptr(0), move |d, pv| {
+        let n = d.emit(Ty::Usize, Op::Const(size.max(8) as i128));
+        let env = d.emit(Ty::Ptr(0), Op::HeapAlloc(n));
+        let dsig = crate::kir::intern_sig(&mut d.aggs.borrow_mut().sigs, &[], false);
+        let dfp = d.emit(Ty::FnPtr(dsig), Op::FnAddr { callee: dk2 });
+        d.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(dsig), p: env, off: 0, v: dfp });
+        let csig = crate::kir::intern_sig(&mut d.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
+        let cfp = d.emit(Ty::FnPtr(csig), Op::FnAddr { callee: ck2 });
+        d.emit(Ty::Unit, Op::MemStore { ty: Ty::FnPtr(csig), p: env, off: 8, v: cfp });
+        for ((_, t, kind, off), v) in layout2.iter().zip(pv.iter().copied()) {
+            match kind {
+                0 => {
+                    d.emit(Ty::Unit, Op::MemStore { ty: *t, p: env, off: *off, v });
+                }
+                1 => {
+                    let p = d.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
+                    let l = d.emit(Ty::Usize, Op::Field { a: v, off: 8 });
+                    d.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: env, off: *off, v: p });
+                    d.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: env, off: off + 8, v: l });
+                }
+                _ => {
+                    for (k, ft) in [Ty::Ptr(0), Ty::Usize, Ty::Usize].into_iter().enumerate() {
+                        let w = d.emit(ft, Op::Field { a: v, off: 8 * k as u32 });
+                        d.emit(Ty::Unit, Op::MemStore { ty: ft, p: env, off: off + 8 * k as u32, v: w });
+                    }
                 }
             }
         }
-    }
+        Some(env)
+    });
+    let dsig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &[], false);
+    let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
     // 本体と橋の効果は、型を消した関数値の署名 (検査器が閉包の効果から決めたもの) にそろえる。
     let (suses, smay) = {
         let t = lw.aggs.borrow();
@@ -4465,7 +4506,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(dkey.clone(), (vec![], false)));
-        let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: super::origin_of(&lw.def.file), full_power: false, blocks };
+        let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: crate::kir::Origin::Rt, full_power: false, blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 複製の橋 `<鍵>$pc(env) -> ptr`: 環境を新しく確保して、取り込みの値 (所有するバッファは中身ごと) を写す。
@@ -4523,7 +4564,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(ckey.clone(), (vec!["alloc".to_string()], false)));
-        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr(0), link: None, origin: super::origin_of(&lw.def.file), full_power: false, blocks };
+        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr(0), link: None, origin: crate::kir::Origin::Rt, full_power: false, blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 橋
@@ -4551,7 +4592,9 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
             }
             _ => {
                 let o = child.emit(Ty::Usize, Op::Const(*off as i128));
-                child.emit(Ty::Ptr(0), Op::PtrAdd { p: benv, off: o })
+                let q = child.emit(Ty::Ptr(0), Op::PtrAdd { p: benv, off: o });
+                // 本体の引数が型つきのヘッダの番地なら、橋 (origin = rt) が区域を作る。
+                if *t == Ty::Ptr(0) { q } else { child.emit(*t, Op::Bitcast { src: Ty::Ptr(0), a: q }) }
             }
         };
         cargs.push(v);
@@ -4572,7 +4615,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         stack: None,
         ret,
         link: None,
-        origin: super::origin_of(&lw.def.file), full_power: false,
+        origin: crate::kir::Origin::Rt, full_power: false,
         blocks,
     };
     lw.coll.extra.push((func, child.callees));
@@ -4611,8 +4654,10 @@ pub(crate) fn try_clone_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId
     lw.goto(jb, vec![null]);
     lw.cur = Some(eb);
     let csig = crate::kir::intern_sig(&mut lw.aggs.borrow_mut().sigs, &["alloc".to_string()], false);
-    let cf = lw.emit(Ty::FnPtr(csig), Op::MemLoad { p: env, off: 8 });
-    let ne = lw.emit(Ty::Ptr(0), Op::CallIndirect { f: cf, args: vec![env] });
+    let ne = env_aux(lw, "ksn.clo.clone", &["alloc"], &[env], Ty::Ptr(0), |d, pv| {
+        let cf = d.emit(Ty::FnPtr(csig), Op::MemLoad { p: pv[0], off: 8 });
+        Some(d.emit(Ty::Ptr(0), Op::CallIndirect { f: cf, args: vec![pv[0]] }))
+    });
     lw.goto(jb, vec![ne]);
     lw.cur = Some(jb);
     let out = lw.emit(pt, Op::Make { variant: None, fields: vec![code, jp[0]] });
@@ -4700,7 +4745,14 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                 _ if borrowed || kind != "move" => {
                     // 借用の変数はヘッダのアドレスを値に持つ (`capture [&r]` でスタックに置かれていれば読む)。
                     let h = if borrowed { lw.read_slot(s) } else { lw.slots[s].0 };
-                    out.push(CapItem { name, vals: vec![h], tys: vec![lw.vty(h)], how: CapHow::Borrow(k.clone()) });
+                    // 局所の見出しの番地 (まだ型なしの `frame`) は、借用の引数と同じ見出しの区域の番地を本体の引数の型にする。
+                    let ht = match (&k, lw.vty(h)) {
+                        _ if borrowed => lw.vty(h),
+                        (Kind::String, Ty::Ptr(0)) => lw.aggs.borrow_mut().hdr_ptr(Some(Ty::U8)),
+                        (Kind::Vec(e), Ty::Ptr(0)) => lw.aggs.borrow_mut().hdr_ptr(*e),
+                        (_, t) => t,
+                    };
+                    out.push(CapItem { name, vals: vec![h], tys: vec![ht], how: CapHow::Borrow(k.clone()) });
                 }
                 _ => {
                     let _ = t;
@@ -4711,7 +4763,11 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                     } else {
                         let h = adopt(lw, v);
                         lw.coll.cap_owned_hdr.insert(h);
-                        out.push(CapItem { name, vals: vec![h], tys: vec![Ty::Ptr(0)], how: CapHow::Borrow(k.clone()) });
+                        // 取り込んだ所有物のヘッダの番地の型は借用の引数と同じ (見出しの区域の番地。要素が型つきにできなければ型なしの `ptr`)。
+                        let hty = lw.coll.hdr_ty.get(&h).copied();
+                        let elem = hty.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).or(Some(Ty::U8));
+                        let pt = lw.aggs.borrow_mut().hdr_ptr(elem);
+                        out.push(CapItem { name, vals: vec![h], tys: vec![pt], how: CapHow::Borrow(k.clone()) });
                     }
                 }
             }
@@ -5115,7 +5171,7 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             stack: None,
             ret,
             link: None,
-            origin: super::origin_of(&lw.def.file), full_power: false,
+            origin: crate::kir::Origin::Rt, full_power: false,
             blocks,
         };
         lw.coll.extra.push((func, child.callees));

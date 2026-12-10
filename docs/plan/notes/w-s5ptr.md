@@ -439,3 +439,48 @@ DENY=true の fast 全体: 失敗 54 → 29 試験・26 → 17 バイナリ (配
 ### 残り
 
 closures の環境 (`$pc`・`$pk`・`$pd`)・Buf を使う利用者のジェネリクス (raw_buf・gaps5/6)・HashMap iter の組・`Box<String>`・FFI trampoline・kir_indirect_call (vec に fn 値を入れる形で `t.main` に型なしが 2 個)・静的な `&str` の配列 (`static_str_array_agrees`)・入れ子の配列。
+
+## その 10 (閉包の環境・trampoline・Buf の確保・fmt の一時領域。dev 8576d931 (M6 取り込み済み) から)
+
+### 数え直し (DENY=true の一時の状態で `--tier fast --profile dev-fast --jobs 4`)
+
+dev (M6 込み) の開始: 失敗 37 試験 / 22 バイナリ (ui_parity 1 を含む)。前回の 29 / 17 は、M6 で `ffi_userdata`・`kir_wiki_bugs`・`threads`・`tooling` が加わって増えた。
+
+| 時点 | 失敗した試験 | バイナリ |
+|---|---|---|
+| 開始 (dev 8576d931) | 37 | 22 |
+| 閉包の環境 (pf・クローン・解放・橋を rt)・ヘッダの引数型・trampoline・Buf.with_capacity・fmt の一時領域 (fast 全体) | 28 | 18 |
+| FnPtr の要素・slice_next の分岐の事実・128 ビット 1 つの局所 (失敗していたバイナリだけ再実行) | 24 | 16 |
+
+ui_parity (lock 待ち。直さない) は各行に 1 試験・1 バイナリ含む。heap_limit は途中で壊れた (補助の効果が呼び元の関数ごとに食い違った) が、`aux_call_pure` で直した。
+
+### 直した形 (検算器は変更なし。stage0/src/kverify は 8659 行のまま)
+
+1. **閉包の環境 (`pack_closure`・`try_clone_closure`・`drop_value` の関数値)**: 環境の確保と取り込みの書き込みを補助 `<鍵>$pf` (origin = rt、`ksn.thr.fill.*` と同じやり方)、環境の複製の呼び出しを `ksn.clo.clone`、解放の橋の呼び出しを `ksn.clo.drop` に出した。橋 `<鍵>$pd`・`$pc`・`$pk` は利用者の式を含まない下ろしの生成物なので origin = rt にした (`$pk` は取り込みを環境から読んで本体を呼ぶだけ)。取り込んだ所有物のヘッダ (`cap_owned_hdr`) と局所の Vec・String の借用の取り込みは、本体の引数の型を借用の引数と同じ見出しの区域の番地 (`hdr_ptr`) にし、`$pk` が環境の中の番地を `bitcast ptr -> ptr#H` で渡す (区域を作る型なしの命令は rt の橋に移る)。certificate・vm_clone が 0 に、vm_lower_closures は 5 → 1 (`capture [&ra]` で `ra = &w.a` の `&String` の欄の参照だけ残る)。
+2. **FFI の trampoline (`core.ffi.trampoline`)**: `<鍵>$tramp` は環境の番地を型に直して本体を呼ぶだけの生成物なので origin = rt。ffi_native・ffi_userdata が 0 に。
+3. **`Buf.with_capacity`**: 確保と見出しの組み立てを補助 `ksn.buf.with_cap.<型>` (origin = rt) に出した。
+4. **fmt の一時領域 (`scalar_fmt_call`・`user_fmt_sink`)**: 一時の `String` の見出しの確保・書き込みと `Formatter` の確保を補助 `ksn.fmt.tmp.*`・`ksn.fmt.user.*` (origin = rt。効果に `alloc` を足す `aux_call_uses`) に出した。fmt_fix・tooling の `test_fmt_edges`・`test_scalar_display`・`user_fmt_impl_native` が 0 に。
+5. **`slice_next` (`it.next()`・`it.count()` の局所の反復子)**: 空かの判定を `0 < len` と `1 <= len` の分岐 (and) にし、先頭の読みを `ptr.add 0`、残りを `ptr.add 要素の幅` にして、検算器が分岐の辺の事実で範囲を言えるようにした。
+6. **128 ビットの 1 つの局所 (`type_frames` の One)**: `i128`/`u128` を 1 つ置く枠も `One(t)` にした (検算器の `memable` は 128 ビットを含む)。
+
+### 型づけしなかった形 (健全に型づけられない / 設計が要る。緩めて入れていない)
+
+| 形 | 試験 | 理由・次の手 |
+|---|---|---|
+| 配列の配列・`&str` の配列 (`[&str; N]`・`[[T; N]; M]`) の局所と `static`・`&[[T;N];M]` の引数 | vm_lower_arrays 6・vm_lower_static・kir_m4_lowering・kir_native_gaps5 (string_join)・kir_native_gaps3 (extend_from_slice)・kir_wiki_bugs (`[0u32; 0]`)・vm_lower_mono | 要素が `fat` (16 バイト) でも配列の配列の要素 (置き場ごとに幅が違う `fat`) でも同じ `fat` の型なので、`typable_elem` に fat を許せない (前回の試し)。要素の型 `fat<?>` を区別する印 (配列の配列でない `&str` の要素だけ) を型に足すか、配列の配列の要素を `fat` でなく置き場の幅で持つ形に直す設計が要る |
+| `Buf` を使う利用者のジェネリクス (`Kvec.push/insert`) と集成体の要素の Buf | raw_buf 2・kir_native_gaps6 (`HeapAlloc` 直後の `ptr.add`・`mem.store`。原因の詳細は未調査) | 集成体の要素の列は未初期化の確保で、検算器が正しいと言えない (`PREMISE_BUF`)。`System.alloc` を利用者が直に呼ぶ形 (kir_native_gaps6) は、確保した番地への書き込みが利用者の式そのもので、補助へ出すと利用者の式を公理にする (不可) |
+| HashMap/BtreeMap の `iter()` の `(&K, &V)` 組の `&String` の欄 | kir_string_keys・kir_native_gaps7・kir_map_kasane | 組の欄を `hdr_ptr` にすると種類の結び付けが ptr 型を前提にしていて下ろせなくなる (前回) |
+| `capture [&ra]` (`ra = &w.a` の `&String` の欄の参照) | vm_lower_closures | 欄の番地は構造体の `Rec` の番地で、`String` の見出しの区域にできない (型なしの bitcast) |
+| spawn の閉包の本体で `move` した Vec を反復する | threads・(heap_limit は直った) | 未調査 (`t.main#c63` の `mem.load<-ptr.add`。本体の中の反復で見出しの番地が型なしの推定) |
+| 128 ビットの narrowing (`u128` を枠に store して `u8` で load する型の読み替え) | tooling (clif_128)・kir_native_gaps6 (layout_c_array_sizeof_const_pattern・atomics・vec_try_clone は直の確保) | `mem.store.u128` した枠を `mem.load.u8` で読む型の読み替えが残る (`try_from_u128` の下ろし元は未特定)。`conv` 命令で縮める形へ直す案 |
+| `Option<&&str>`・static の `&str` 配列 (`ksn.static.t.NAMES`) | vm_lower_mono・vm_lower_static | 配列の fat の要素 (上の 1 行目) |
+| ui_parity | - | 直さない |
+
+### K14 / G1 の文面案 (入れていない。rules_hash が変わるため)
+
+- K14: 「環境の確保・読み書き (閉包の環境・trampoline の環境・Buf の確保・fmt の一時領域) は、下ろしが作る補助の関数 (origin = rt) の中にだけ置く。利用者の関数が環境へ渡す番地は、見出しの区域の番地 (ptr#H) か値で、型なしの `ptr` の命令を置かない。」
+- G1: 前回の案のまま (DENY が false の間は据え置き)。
+
+### 判断
+
+DENY_UNTYPED_IN_USER は false のまま (24 試験 / 16 バイナリが残り、0 に届かない。残りの形は上の表。緩めて入れていない)。

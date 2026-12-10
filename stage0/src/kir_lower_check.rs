@@ -353,33 +353,40 @@ impl<'a> Lw<'a> {
         for (f, c) in std::mem::take(&mut g.out) {
             self.coll.extra.push((f, c));
         }
-        // 一時の `String` のヘッダ `{ptr, len, cap}` (空)。
-        let n24 = self.emit(Ty::Usize, Op::Const(24));
-        let hp = self.emit(Ty::Ptr(0), Op::HeapAlloc(n24));
-        let null = self.emit(Ty::Ptr(0), Op::Const(0));
-        let zero = self.emit(Ty::Usize, Op::Const(0));
-        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: hp, off: 0, v: null });
-        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 8, v: zero });
-        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 16, v: zero });
-        if is_char {
-            let Some(r) = super::ext::string_push_char(self, e, line, hp, a, true) else {
-                return self.err(line, "char の Display を下ろせない (String.push が無い)");
-            };
-            let Some(r) = r? else { return Ok(None) };
-            super::coll::drop_value(self, r, self.vty(r));
-        } else {
-            self.callees.insert(k.clone());
-            self.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, hp] });
-        }
-        let fat = self.fat_ty();
-        let bp = self.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 });
-        let bl = self.emit(Ty::Usize, Op::MemLoad { p: hp, off: 8 });
-        let bytes = self.emit(fat, Op::Make { variant: None, fields: vec![bp, bl] });
-        let pc = "core.fmt.Formatter.push_bytes".to_string();
-        self.callees.insert(pc.clone());
-        let r = self.emit(rt, Op::Call { callee: pc, args: vec![fm, bytes] });
-        self.emit(Ty::Unit, Op::HeapFree(bp));
-        self.emit(Ty::Unit, Op::HeapFree(hp));
+        // 一時の `String` の確保・書き込みは補助の関数 (origin = rt) に出し、利用者の関数に型なしの確保の命令を置かない。
+        let key = format!("ksn.fmt.tmp.{}.{}@{}", if is_char { "char" } else { k.as_str() }, super::buf::tag(ta), self.def.name);
+        let r = super::buf::aux_call_uses(self, key, &[a, fm], rt, &["alloc"], move |lw, p| {
+            let (a, fm) = (p[0], p[1]);
+            // 一時の `String` のヘッダ `{ptr, len, cap}` (空)。
+            let n24 = lw.emit(Ty::Usize, Op::Const(24));
+            let hp = lw.emit(Ty::Ptr(0), Op::HeapAlloc(n24));
+            let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+            let zero = lw.emit(Ty::Usize, Op::Const(0));
+            lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: hp, off: 0, v: null });
+            lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 8, v: zero });
+            lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 16, v: zero });
+            if is_char {
+                let Some(r) = super::ext::string_push_char(lw, e, line, hp, a, true) else {
+                    return lw.err(line, "char の Display を下ろせない (String.push が無い)");
+                };
+                let Some(r) = r? else { return Ok(None) };
+                super::coll::drop_value(lw, r, lw.vty(r));
+            } else {
+                lw.callees.insert(k.clone());
+                lw.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, hp] });
+            }
+            let fat = lw.fat_ty();
+            let bp = lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 });
+            let bl = lw.emit(Ty::Usize, Op::MemLoad { p: hp, off: 8 });
+            let bytes = lw.emit(fat, Op::Make { variant: None, fields: vec![bp, bl] });
+            let pc = "core.fmt.Formatter.push_bytes".to_string();
+            lw.callees.insert(pc.clone());
+            let r = lw.emit(rt, Op::Call { callee: pc, args: vec![fm, bytes] });
+            lw.emit(Ty::Unit, Op::HeapFree(bp));
+            lw.emit(Ty::Unit, Op::HeapFree(hp));
+            Ok(Some(r))
+        })?
+        .expect("補助の戻り値");
         Ok(Some(r))
     }
 
@@ -401,49 +408,59 @@ impl<'a> Lw<'a> {
         }
         let Ty::Agg(ai) = ta else { return None };
         let ret = super::coll::sig_ty(self, &crate::types::from_v(&cd.ret, &std::collections::HashSet::new()))?;
-        // `self` の値を置く確保を作り `&T` にする。
-        let asz = self.aggs.borrow().defs[ai as usize].size;
-        let an = self.emit(Ty::Usize, Op::Const(asz as i128));
-        let ap = self.emit(Ty::Ptr(0), Op::HeapAlloc(an));
-        self.emit(Ty::Unit, Op::MemStore { ty: ta, p: ap, off: 0, v: a });
-        let aref = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: ap });
-        // `Formatter` を生成して確保する (`&mut` と `&` は同じアドレスから)。
-        let fi = self.aggs.borrow().agg_index("core.fmt.Formatter")?;
-        let fty = Ty::Agg(fi);
-        let fsz = self.aggs.borrow().defs[fi as usize].size;
-        let cap = self.emit(Ty::Usize, Op::Const(256));
-        let newc = "core.fmt.Formatter.new".to_string();
-        self.callees.insert(newc.clone());
-        let fv = self.emit(fty, Op::Call { callee: newc, args: vec![cap] });
-        let fnn = self.emit(Ty::Usize, Op::Const(fsz as i128));
-        let fp = self.emit(Ty::Ptr(0), Op::HeapAlloc(fnn));
-        self.emit(Ty::Unit, Op::MemStore { ty: fty, p: fp, off: 0, v: fv });
-        let fmut = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
-        let fsh = self.emit(Ty::Ref(false, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
-        self.callees.insert(fname.clone());
-        let r = self.emit(ret, Op::Call { callee: fname, args: vec![aref, fmut] });
-        super::coll::drop_value(self, r, ret);
-        // 書いたバイト列 `written()` を `String` の末尾へ (`ksn.fmt.append`)。
-        let wc = "core.fmt.Formatter.written".to_string();
-        self.callees.insert(wc.clone());
-        let fat = self.fat_ty();
-        let bytes = self.emit(fat, Op::Call { callee: wc, args: vec![fsh] });
-        let hp = match self.vty(h) {
-            Ty::Ref(_, Pointee::Agg(_)) => self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(h), a: h }),
-            Ty::Agg(hi) => {
-                let hn = self.emit(Ty::Usize, Op::Const(self.aggs.borrow().defs[hi as usize].size as i128));
-                let hpv = self.emit(Ty::Ptr(0), Op::HeapAlloc(hn));
-                self.emit(Ty::Unit, Op::MemStore { ty: Ty::Agg(hi), p: hpv, off: 0, v: h });
-                hpv
-            }
-            _ => h,
-        };
-        let bp = self.emit(Ty::Ptr(0), Op::Field { a: bytes, off: 0 });
-        let bl = self.emit(Ty::Usize, Op::Field { a: bytes, off: 8 });
-        let app = super::debug::APPEND.to_string();
-        self.callees.insert(app.clone());
-        self.coll.extra.push((super::debug::append_fn(fat), std::collections::BTreeSet::new()));
-        self.emit(Ty::Unit, Op::Call { callee: app, args: vec![hp, bp, bl] });
+        // 値と `Formatter` の確保・書き込みは補助の関数 (origin = rt) に出し、利用者の関数に型なしの確保の命令を置かない。
+        let key = format!("ksn.fmt.user.{}.{}@{}", fname, super::buf::tag(self.vty(h)), self.def.name);
+        let aux = super::buf::aux_call_uses(self, key, &[h, a], Ty::Unit, &["alloc"], move |lw, p| {
+            let (h, a) = (p[0], p[1]);
+            // `self` の値を置く確保を作り `&T` にする。
+            let asz = lw.aggs.borrow().defs[ai as usize].size;
+            let an = lw.emit(Ty::Usize, Op::Const(asz as i128));
+            let ap = lw.emit(Ty::Ptr(0), Op::HeapAlloc(an));
+            lw.emit(Ty::Unit, Op::MemStore { ty: ta, p: ap, off: 0, v: a });
+            let aref = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: ap });
+            // `Formatter` を生成して確保する (`&mut` と `&` は同じアドレスから)。
+            let fi = lw.aggs.borrow().agg_index("core.fmt.Formatter").ok_or_else(|| "core.fmt.Formatter が型表にない".to_string())?;
+            let fty = Ty::Agg(fi);
+            let fsz = lw.aggs.borrow().defs[fi as usize].size;
+            let cap = lw.emit(Ty::Usize, Op::Const(256));
+            let newc = "core.fmt.Formatter.new".to_string();
+            lw.callees.insert(newc.clone());
+            let fv = lw.emit(fty, Op::Call { callee: newc, args: vec![cap] });
+            let fnn = lw.emit(Ty::Usize, Op::Const(fsz as i128));
+            let fp = lw.emit(Ty::Ptr(0), Op::HeapAlloc(fnn));
+            lw.emit(Ty::Unit, Op::MemStore { ty: fty, p: fp, off: 0, v: fv });
+            let fmut = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
+            let fsh = lw.emit(Ty::Ref(false, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
+            lw.callees.insert(fname.clone());
+            let r = lw.emit(ret, Op::Call { callee: fname, args: vec![aref, fmut] });
+            super::coll::drop_value(lw, r, ret);
+            // 書いたバイト列 `written()` を `String` の末尾へ (`ksn.fmt.append`)。
+            let wc = "core.fmt.Formatter.written".to_string();
+            lw.callees.insert(wc.clone());
+            let fat = lw.fat_ty();
+            let bytes = lw.emit(fat, Op::Call { callee: wc, args: vec![fsh] });
+            let hp = match lw.vty(h) {
+                Ty::Ref(_, Pointee::Agg(_)) => lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(h), a: h }),
+                Ty::Agg(hi) => {
+                    let hn = lw.emit(Ty::Usize, Op::Const(lw.aggs.borrow().defs[hi as usize].size as i128));
+                    let hpv = lw.emit(Ty::Ptr(0), Op::HeapAlloc(hn));
+                    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Agg(hi), p: hpv, off: 0, v: h });
+                    hpv
+                }
+                _ => h,
+            };
+            let bp = lw.emit(Ty::Ptr(0), Op::Field { a: bytes, off: 0 });
+            let bl = lw.emit(Ty::Usize, Op::Field { a: bytes, off: 8 });
+            let app = super::debug::APPEND.to_string();
+            lw.callees.insert(app.clone());
+            lw.coll.extra.push((super::debug::append_fn(fat), std::collections::BTreeSet::new()));
+            lw.emit(Ty::Unit, Op::Call { callee: app, args: vec![hp, bp, bl] });
+            Ok(Some(lw.unit()))
+        });
+        match aux {
+            Ok(_) => {}
+            Err(x) => return Some(Err(x)),
+        }
         let u = self.unit();
         Some(Ok(Some(self.emit(rt, Op::Ok(u)))))
     }

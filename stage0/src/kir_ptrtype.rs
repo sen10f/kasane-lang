@@ -333,7 +333,7 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
     let fixed = f.origin != Origin::Rt && type_fixed_frames(m, tab, f);
     // 1 つのスカラーを置く局所 (フラグなど): 記憶への読み書きがすべて +0 の同じ型 t なら、型 t 1 つの区域 (`One(t)`) の番地にする。
     let mut one = false;
-    let scalar = |t: Ty| (t.is_int() || t.is_float() || t == Ty::Bool) && t != Ty::I128 && t != Ty::U128;
+    let scalar = |t: Ty| t.is_int() || t.is_float() || t == Ty::Bool;
     let sizes: HashMap<VId, u32> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let (Ty::Ptr(0), Op::FrameBytes { size }) = (i.ty, &i.op) { Some((i.dst, *size)) } else if let (Ty::Ptr(0), Op::GlobalBytes { size, .. }, true) = (i.ty, &i.op, f.origin != Origin::Rt) { Some((i.dst, *size)) } else { None }).collect();
     let mut acc: HashMap<VId, Option<Ty>> = HashMap::new();
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {

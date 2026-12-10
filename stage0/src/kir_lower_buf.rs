@@ -27,13 +27,28 @@ fn cmp(lw: &mut Lw, cc: Cc, a: VId, b: VId) -> VId {
 }
 
 /// 型の名前を鍵に使える文字だけにする。
-fn tag(t: Ty) -> String {
+pub(super) fn tag(t: Ty) -> String {
     crate::kir::fmt_ty(t).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
 /// 補助の関数 `key` (origin = rt。`uses`・`may_panic` は呼び元の関数と同じ) を、まだなければ子の `Lw` で `body` から作り、`args` で呼ぶ。
 /// 見出しの記憶 (`mem.load` / `mem.store` / `ptr.add`) の読み書きは利用者の関数に置かず、補助の中にだけ置く (スレッドの `ksn.thr.fill.*` と同じ)。
-fn aux_call(lw: &mut Lw, key: String, args: &[VId], ret: Ty, body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
+pub(super) fn aux_call(lw: &mut Lw, key: String, args: &[VId], ret: Ty, body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
+    aux_call_uses(lw, key, args, ret, &[], body)
+}
+
+/// 効果が呼び元の関数によらず決まる補助 (`uses` だけで panic しない)。同じ鍵を別の関数から呼んでも効果が食い違わない。
+pub(super) fn aux_call_pure(lw: &mut Lw, key: String, args: &[VId], ret: Ty, uses: &[&str], body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
+    let r = aux_call_uses(lw, key.clone(), args, ret, uses, body);
+    for (f, _) in lw.coll.extra.iter_mut().filter(|(f, _)| f.key == key) {
+        f.uses = uses.iter().map(|s| s.to_string()).collect();
+        f.may_panic = false;
+    }
+    r
+}
+
+/// `aux_call` で、補助の効果に `extra` (呼び元の関数の効果にない確保など) を足したもの。
+pub(super) fn aux_call_uses(lw: &mut Lw, key: String, args: &[VId], ret: Ty, extra: &[&str], body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
     if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
         let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
         child.subst = lw.subst.clone();
@@ -52,7 +67,12 @@ fn aux_call(lw: &mut Lw, key: String, args: &[VId], ret: Ty, body: impl FnOnce(&
         let func = Func {
             fqn: key.clone(),
             key: key.clone(),
-            uses: lw.def.uses.clone(),
+            uses: {
+                let mut u = lw.def.uses.clone();
+                u.extend(extra.iter().filter(|x| !u.iter().any(|y| y == *x)).map(|x| x.to_string()).collect::<Vec<_>>());
+                u.sort();
+                u
+            },
             may_panic: lw.def.panics.as_deref() != Some("never"),
             stack: None,
             ret,
@@ -199,16 +219,20 @@ pub(super) fn with_capacity(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let Some(sz) = elem.and_then(|t| coll::elem_size(lw, t)) else {
         return lw.err(line, "Buf の要素の型が段階 1 の対象外");
     };
-    let (join, jp) = lw.new_block(&[rt]);
-    let bytes = checked_bytes(lw, n, sz, rt, join);
-    let p = lw.emit(Ty::Ptr(0), Op::HeapAllocL(bytes));
-    check_non_null(lw, p, rt, join);
-    let zero = usize_const(lw, 0);
-    let hdr = lw.emit(vt, Op::Make { variant: None, fields: vec![p, zero, n] });
-    let r = lw.emit(rt, Op::Ok(hdr));
-    lw.goto(join, vec![r]);
-    lw.cur = Some(join);
-    Ok(Some(jp[0]))
+    // 確保と見出しの組み立ては補助の関数 (origin = rt。スレッドの `ksn.thr.fill.*` と同じ) に出し、利用者の関数に型なしの確保の命令を置かない。
+    aux_call_pure(lw, format!("ksn.buf.with_cap.{}", tag(vt)), &[n], rt, &["alloc"], move |lw, p| {
+        let n = p[0];
+        let (join, jp) = lw.new_block(&[rt]);
+        let bytes = checked_bytes(lw, n, sz, rt, join);
+        let q = lw.emit(Ty::Ptr(0), Op::HeapAllocL(bytes));
+        check_non_null(lw, q, rt, join);
+        let zero = usize_const(lw, 0);
+        let hdr = lw.emit(vt, Op::Make { variant: None, fields: vec![q, zero, n] });
+        let r = lw.emit(rt, Op::Ok(hdr));
+        lw.goto(join, vec![r]);
+        lw.cur = Some(join);
+        Ok(Some(jp[0]))
+    })
 }
 
 /// `Buf` だけのメソッド。扱わない名前は `None` (`Vec` と共通の下ろしへ)。

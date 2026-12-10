@@ -947,24 +947,30 @@ impl<'a> Lw<'a> {
         let ptr = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
-        let (some_b, _) = self.new_block(&[]);
-        let (join, jp) = self.new_block(&[res, Ty::Ptr(0), Ty::Usize]);
-        let empty = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: len, b: zero });
-        let none = self.emit(res, Op::Const(0));
-        self.branch(empty, (join, vec![none, ptr, len]), (some_b, vec![]));
-        self.cur = Some(some_b);
-        // `Option<&T>` のペイロードは参照先の値 (T のスカラー)。
-        let r = self.emit(p.ty(), Op::MemLoad { p: ptr, off: 0 });
-        let some = self.emit(res, Op::Some(r));
-        let sz = crate::kir::size_of(&self.aggs.borrow().defs, elem);
-        let w = self.emit(Ty::Usize, Op::Const(sz as i128));
-        let np = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: w });
         let one = self.emit(Ty::Usize, Op::Const(1));
+        let (some_b, _) = self.new_block(&[]);
+        let (join, jp) = self.new_block(&[res, fat]);
+        // 空でない (`0 < len`、`1 <= len`) 辺の事実が、先頭の要素の読み (位置 0) と残りへの切り出し (位置 1) の範囲を検算器に言わせる。
+        let nonempty = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: zero, b: len });
+        let covers_one = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: one, b: len });
+        let both = self.emit(Ty::Bool, Op::Bool(BoolOp::And, nonempty, covers_one));
+        let none = self.emit(res, Op::Const(0));
+        self.branch(both, (some_b, vec![]), (join, vec![none, cur]));
+        self.cur = Some(some_b);
+        let sz = crate::kir::size_of(&self.aggs.borrow().defs, elem);
+        let w = if sz == 1 { one } else { self.emit(Ty::Usize, Op::Const(sz as i128)) };
+        let off0 = if sz == 1 { zero } else { self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: zero, b: w }) };
+        let first = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: off0 });
+        // `Option<&T>` のペイロードは参照先の値 (T のスカラー)。
+        let r = self.emit(p.ty(), Op::MemLoad { p: first, off: 0 });
+        let some = self.emit(res, Op::Some(r));
+        let off1 = if sz == 1 { one } else { self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: one, b: w }) };
+        let np = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: off1 });
         let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: one });
-        self.goto(join, vec![some, np, nl]);
+        let rest = self.emit(fat, Op::Make { variant: None, fields: vec![np, nl] });
+        self.goto(join, vec![some, rest]);
         self.cur = Some(join);
-        let nf2 = self.emit(fat, Op::Make { variant: None, fields: vec![jp[1], jp[2]] });
-        self.assign_slot(s, nf2);
+        self.assign_slot(s, jp[1]);
         Ok(Some(jp[0]))
     }
 }
