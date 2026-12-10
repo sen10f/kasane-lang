@@ -251,6 +251,9 @@ fn push_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &
     if lw.vty(x) != elem {
         return lw.err(line, "push_within_cap の引数の型が要素の型と違う");
     }
+    if coll::owns(lw, elem) {
+        return push_core(lw, elem, sz, rt, h, x);
+    }
     aux_call(lw, format!("ksn.buf.push.{}", tag(elem)), &[h, x], rt, move |lw, p| push_core(lw, elem, sz, rt, p[0], p[1]))
 }
 
@@ -289,6 +292,9 @@ fn insert_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args:
     let Some(x) = lw.expr(&args[1])? else { return Ok(None) };
     if lw.vty(i) != Ty::Usize || lw.vty(x) != elem {
         return lw.err(line, "insert_within_cap の引数の型が違う");
+    }
+    if coll::owns(lw, elem) {
+        return insert_core(lw, elem, sz, rt, h, i, x);
     }
     aux_call(lw, format!("ksn.buf.insert.{}", tag(elem)), &[h, i, x], rt, move |lw, p| insert_core(lw, elem, sz, rt, p[0], p[1], p[2]))
 }
@@ -351,6 +357,10 @@ fn swap_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V])
     if lw.vty(i) != Ty::Usize {
         return lw.err(line, "swap_remove の添字が usize でない");
     }
+    // 所有物の要素は補助関数にすると KIR の借用検査 (E3010) が通らないので、その場に下ろす。
+    if coll::owns(lw, elem) {
+        return swap_remove_core(lw, elem, sz, opt, h, i);
+    }
     aux_call(lw, format!("ksn.buf.swap_remove.{}", tag(elem)), &[h, i], opt, move |lw, p| swap_remove_core(lw, elem, sz, opt, p[0], p[1]))
 }
 
@@ -388,6 +398,10 @@ fn truncate(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<Opt
     let Some(n) = lw.expr(&args[0])? else { return Ok(None) };
     if lw.vty(n) != Ty::Usize {
         return lw.err(line, "truncate の長さが usize でない");
+    }
+    // 要素を捨てる (drop を呼ぶ) 形は補助関数にすると KIR の借用検査 (E3010) が通らないので、その場に下ろす。
+    if coll::owns(lw, elem) {
+        return truncate_core(lw, elem, sz, h, n);
     }
     aux_call(lw, format!("ksn.buf.truncate.{}", tag(elem)), &[h, n], Ty::Unit, move |lw, p| truncate_core(lw, elem, sz, p[0], p[1]))
 }
