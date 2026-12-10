@@ -537,7 +537,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             continue;
         }
         let sz = size_of(&m.aggs, e);
-        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) {
+        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_) | Ty::Opt(_))) {
             continue;
         }
         let n = size / sz;
@@ -823,6 +823,14 @@ fn flow(m: &Module, out: &mut Vec<Inst>, next: &mut VId, v: VId, have: Ty, want:
     // 集成体 1 つの区域 ⇔ 同じ配置の見出しの区域は、区域を忘れずに直に読み替える (検算器が欄ごとの型の一致を見る)。
     if let (Ty::Ptr(j), Ty::Ptr(k)) = (have, want) {
         if j != 0 && k != 0 && ptrcheck::one_rec_pair(m, j, k) {
+            out.push(Inst { dst: *next, ty: want, op: Op::Bitcast { src: have, a: v } });
+            *next += 1;
+            return *next - 1;
+        }
+    }
+    // 要素の列 → 同じ要素の固定長の列 (`&[T; N]` の引数): 区域を忘れずに直に読み替える (検算器が長さ ≥ N の事実を見る)。
+    if let (Ty::Ptr(j), Ty::Ptr(k)) = (have, want) {
+        if j != 0 && k != 0 && ptrcheck::elems_fixed_pair(m, j, k) {
             out.push(Inst { dst: *next, ty: want, op: Op::Bitcast { src: have, a: v } });
             *next += 1;
             return *next - 1;

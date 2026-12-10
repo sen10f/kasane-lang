@@ -113,9 +113,15 @@ impl<'a> Lw<'a> {
         if matches!(et, Ty::Agg(ei) if matches!(self.agg_def(ei).kind, AggKind::Array(..))) {
             return self.err(line, "配列の配列の写しは段階 1 の対象外 (局所の配列は要素を {ptr, len} で並べ、写すと中の配列を共有する)");
         }
-        let base = self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
+        // `fat` が固定長の列の番地 (`&[T; N]` の引数) なら、そのまま先頭 (N 個の領域は型が保つ)。
+        let from_ptr = matches!(self.vty(fat), Ty::Ptr(_));
+        let base = if from_ptr { fat } else { self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 }) };
         let dst = if fresh { self.emit(Ty::Ptr(0), Op::FrameBytes { size: d.size.max(1) }) } else { super::coll::emit_alloca(self, d.size.max(1)) };
         if d.size <= SMALL_COPY {
+            // 配列の型が長さ N を保つので失敗しない確かめ。検算器は「長さ ≥ N」を支配する事実として読み、要素の列 → `[T; N]` への参照を範囲の内と言う。
+            if !from_ptr {
+                self.len_covers(fat, n);
+            }
             let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
             let v = self.emit(Ty::Agg(ai), Op::Load(r));
             store_elem(self, dst, Ty::Agg(ai), v);
@@ -157,6 +163,19 @@ impl<'a> Lw<'a> {
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
         let fat_t = self.fat_of_elem(et);
         Ok(self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] }))
+    }
+
+    /// 配列の値 `fat` (`{ptr, len}`) の長さが `n` 以上という、配列の型が保つ確かめ (失敗しない)。検算器は「n - 1 < 長さ」を支配する事実として読み、
+    /// 要素の列 → `[T; n]` への参照 (配列の値の写し) を範囲の内と言う。
+    pub(super) fn len_covers(&mut self, fat: VId, n: u32) {
+        // `make(p, 定数)` の組は長さの定数が n 以上なら確かめ不要 (検算器も同じ形を読む。`panics never` の関数に index.check を足さない)。
+        let consts: std::collections::HashMap<VId, i128> = self.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let Op::Const(c) = i.op { Some((i.dst, c)) } else { None }).collect();
+        let made = self.blocks.iter().flat_map(|b| b.insts.iter()).any(|i| i.dst == fat && matches!(&i.op, Op::Make { variant: None, fields } if fields.len() == 2 && consts.get(&fields[1]).is_some_and(|l| *l >= n as i128)));
+        if n > 0 && !made {
+            let len = self.emit(Ty::Usize, Op::Field { a: fat, off: 8 });
+            let last = self.emit(Ty::Usize, Op::Const(n as i128 - 1));
+            self.emit(Ty::Unit, Op::IndexCheck { i: last, len });
+        }
     }
 
     /// 配列の集成体の値 `v` (構造体の欄 `s.arr` の読み) を、局所の配列の形 (`{ptr, len}`) にする。値を関数の入口で取る領域へ置く

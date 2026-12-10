@@ -1013,8 +1013,9 @@ impl<'a> Lw<'a> {
             }
             // `&[T; N]` を返す (`&t.A`。値は `ref<fat>`、戻り値の型は要素の先頭の ptr): 引数の `coerce_args` と同じく先頭の ptr にする。
             let v = match self.vty(v) {
-                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr(0) && self.is_fat(Ty::Agg(ai)) => {
+                Ty::Ref(_, kir::Pointee::Agg(ai)) if matches!(ret, Ty::Ptr(_)) && self.is_fat(Ty::Agg(ai)) => {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
+                    self.fixed_len_check(fat, ret);
                     self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
                 }
                 _ => {
@@ -1666,6 +1667,9 @@ impl<'a> Lw<'a> {
                 // 配列の参照外し (`*r`) を値として読む: 写す (意味の基準 V1。`&*r`・`(*r)[i]` はこの経路を通らない)。
                 if let Some(t @ Src::Array(_, Some(n))) = self.deref_src(e) {
                     let fat = if self.is_fat(self.vty(v)) {
+                        Some(v)
+                    } else if matches!(self.vty(v), Ty::Ptr(k) if k != 0) {
+                        // 固定長の列の番地 (`&[T; N]` の引数) は、そのまま写す (`array_copy` が番地から読む)。
                         Some(v)
                     } else if self.vty(v) == Ty::Ptr(0) {
                         // `&[T; N]` の引数は番地だけで持つ: 長さを足して `{ptr, len}` にする。

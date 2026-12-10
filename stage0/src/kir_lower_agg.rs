@@ -1143,6 +1143,9 @@ impl<'a> Lw<'a> {
         if !is_fat_name(&self.agg_def(fi).name) {
             return v;
         }
+        if let AggKind::Array(_, n) = self.agg_def(ai).kind {
+            self.len_covers(v, n);
+        }
         let base = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
         let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
         self.emit(want, Op::Load(r))
