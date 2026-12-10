@@ -573,7 +573,10 @@ end std.net.timed_out
 
 fn std.net.unix_path_ok(p: &[u8]) -> bool uses [] panics never
     let n = p.len()
-    if n < 2usize || std.net.at(p, 0usize) != 47usize || std.net.at(p, n.wrapping_sub(1usize)) == 47usize {
+    if n < 2usize {
+        return false
+    }
+    if std.net.at(p, 0usize) != 47usize || std.net.at(p, n - 1usize) == 47usize {
         return false
     }
     for i in core.iter.range(0usize, n) {
