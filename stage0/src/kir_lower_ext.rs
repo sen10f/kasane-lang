@@ -36,6 +36,13 @@ pub(super) fn elem_src(lw: &Lw, t: Ty) -> Option<Src> {
                 let inner = elem_src(lw, el)?;
                 return Some(Src::Named("alloc.boxed.Box".into(), vec![inner, Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default()));
             }
+            // `Box<dyn Tr>` (`dynbox<Tr>`): `Box<dyn Tr + 'static, System>` (`Vec<Box<dyn Tr>>` の要素)。借用の `dynref` は戻さない。
+            if aggs.defs[i as usize].name.starts_with("dynbox<") {
+                let tr = aggs.dynbox_trait(t)?;
+                let rg = crate::types::Rgs::default();
+                let dy = Src::Dyn(tr, crate::types::TArgs(vec![]), crate::types::Region::Static);
+                return Some(Src::Named("alloc.boxed.Box".into(), vec![dy, Src::Named("std.alloc.System".into(), vec![], rg.clone())], rg));
+            }
             // タプル `(A, B, ..)`: 各欄の型を戻せれば `Src::Tuple`。
             if let crate::kir::AggKind::Tuple(fs) = &aggs.defs[i as usize].kind {
                 let tys: Vec<Ty> = fs.iter().map(|f| f.ty).collect();

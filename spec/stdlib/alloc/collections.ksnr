@@ -1268,7 +1268,7 @@ impl VecDeque {
     #[panics(never)]
     pub fn new<T, A: alloc::alloc::Allocator>(allocator: A) -> VecDeque<T, A> {
         VecDeque {
-            items: Vec::new(allocator),
+            items: alloc::vec::Vec::new(allocator),
         }
     }
 

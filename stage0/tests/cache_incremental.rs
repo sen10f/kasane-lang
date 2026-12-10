@@ -199,7 +199,7 @@ fn the_llvm_backend_compiles_map_get_mut_and_hashmap_iter() {
 fn clif_sync_program() -> String {
     let nl = char::from(10u8).to_string();
     [
-        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, thread] panics may",
+        "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, state] panics may",
         "    let m = std.sync.Mutex.new(5u32)",
         "    let mut g = m.lock()",
         "    core.check.eq(*g.get(), 5u32)",
@@ -228,10 +228,12 @@ fn the_llvm_backend_compiles_mutex_lock_and_guard() {
         }
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
-        // `Mutex.new` はネイティブに下ろせない (退避せず E9040 で止まる)。下ろせるようになったら、
-        // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
-        assert_eq!(o.status.code(), Some(1), "{}", out);
-        assert!(out.contains("E9040") && out.contains("std.sync.Mutex.new"), "{}", out);
+        // 局所の `Mutex.new` (フレームのブロック) も下りて、実行ファイルの出力が `ksn run` と同じになる。
+        assert_eq!(o.status.code(), Some(0), "{}", out);
+        let kind = if release { "release" } else { "debug" };
+        let r = Command::new(t.0.join("target").join(kind).join("t")).output().unwrap();
+        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+        assert_eq!(text(&r.stdout), text(&interp.stdout), "{}", out);
         let _ = fs::remove_dir_all(&cache);
     }
 }

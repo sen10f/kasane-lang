@@ -69,6 +69,8 @@ pub(crate) enum Kind {
     /// 下ろした関数の鍵と、引数・戻り値の型。`caps` は取り込みの値 (この関数の中の値番号。値の取り込みはその値、
     /// 参照の取り込みは参照の値) で、`cap_tys` がその型。呼び出しでは先頭の追加の引数として渡す (設計_KIR.md 13 章)。
     Closure { key: String, args: Vec<Ty>, ret: Ty, caps: Vec<VId>, cap_tys: Vec<Ty> },
+    /// `let m = std.sync.Mutex.new(v)` の局所 (値は Unit。フレームのブロック `blk` に `+8`/`+VAL_AGG` の値・`+16` の mutex がある)。
+    Mutex { blk: VId, elem: Ty, val_off: u32 },
     /// `let r = core.iter.range(a, b)` の局所: 端の値は束縛の時点で評価済み (`fold` / `count` / `map` / `filter` の元になる。値は作らない)。
     Range { start: VId, end: VId, ty: Ty },
 }

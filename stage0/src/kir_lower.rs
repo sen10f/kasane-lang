@@ -1734,6 +1734,9 @@ impl<'a> Lw<'a> {
         if let Some(r) = dyn_lower::try_call(self, e) {
             return r;
         }
+        if let Some(r) = sync_lower::local_mutex_call(self, e) {
+            return r;
+        }
         if let Some(r) = coll::try_call(self, e) {
             return r;
         }
@@ -2525,6 +2528,11 @@ impl<'a> Lw<'a> {
                         return Ok(St::Unit);
                     }
                     return self.err(line, "core.iter.range の範囲は同じ整数の型だけ段階 1 の対象");
+                }
+                match sync_lower::local_mutex_let(self, &name, &f[3], line)? {
+                    Some(true) => return Ok(St::Unit),
+                    Some(false) => return Ok(St::Div),
+                    None => {}
                 }
                 let Some(v) = self.expr(&f[3])? else { return Ok(St::Div) };
                 // `let a = s.arr`: 局所の配列は `{ptr, len}` で持つ。

@@ -236,7 +236,7 @@ scope = "プログラム全体 (このプログラムが使う全部の関数の
 not_guaranteed = "デバッグのビルドと ksn run の退避。--allow-bundle を付けたリリース"
 strength = { now = "前段 (--release の E9040)", stage3 = "検算", stage5 = "検算", stage6 = "検算" }
 tests = [
-  "cache_incremental.rs::release_build_does_not_fall_back_to_the_bundle_but_debug_does",
+  "cache_incremental.rs::build_stops_with_e9040_instead_of_bundling_in_debug_and_release",
   "vm_fallback.rs::run_engine_vm_does_not_fall_back",
   "build_reasons.rs::build_shows_all_lower_reasons",
   "toolchain_trust.rs::trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools",

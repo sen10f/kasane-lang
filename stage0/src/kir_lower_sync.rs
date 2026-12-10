@@ -627,6 +627,62 @@ pub(super) fn static_atomic_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<Optio
     Ok(Some(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off })))
 }
 
+/// `let m = std.sync.Mutex.new(v)` (局所の Mutex)。フレームの `[旗 8][値 +8 / +VAL_AGG][mutex +16]` のブロック (static と同じ並び) へ
+/// 値を置き mutex を初期化する。`m` は値を持たない局所 (`Kind::Mutex`) で、使えるのは `m.lock()` の受け手だけ
+/// (返す・構造体へ入れる・`&m` を渡す・スレッドへ渡す形は値が無いので下ろせず E9040)。ブロックは関数の寿命なので番地がぶら下がらず、
+/// `Drop` (`pthread_mutex_destroy`) は要らない (フレームの領域は関数を出れば消える)。`None` = この形でない。`Some(false)` = 値の式が発散した。
+pub(super) fn local_mutex_let(lw: &mut Lw, name: &str, init: &V, line: usize) -> LR<Option<bool>> {
+    if nname(init) != "Call" || nname(&nf(init)[0]) != "Path" || strs(&nf(&nf(init)[0])[0]).join(".") != "std.sync.Mutex.new" || items(&nf(init)[1]).len() != 1 {
+        return Ok(None);
+    }
+    let Some(v) = lw.expr(&items(&nf(init)[1])[0])? else { return Ok(Some(false)) };
+    let elem = lw.vty(v);
+    let scalar = elem.is_scalar() && elem != Ty::Unit && !matches!(elem, Ty::I128 | Ty::U128);
+    if !(scalar || matches!(elem, Ty::Agg(_)) && !super::coll::owns(lw, elem)) {
+        return lw.err(line, "局所の Mutex の値の型は 64 ビット以下のスカラーか、所有物を持たない構造体だけ対象");
+    }
+    let (val_off, gsize) = if scalar { (8u32, 80u32) } else { (VAL_AGG, (VAL_AGG + crate::kir::size_of(&lw.aggs.borrow().defs, elem)).div_ceil(16) * 16) };
+    let blk = super::coll::emit_alloca(lw, gsize);
+    lw.emit(Ty::Unit, Op::MemStore { ty: elem, p: blk, off: val_off, v });
+    let mo = lw.emit(Ty::Usize, Op::Const(MUTEX_OFF as i128));
+    let mp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: blk, off: mo });
+    rt_call(lw, MINIT, vec![mp], Ty::Unit);
+    let u = lw.unit();
+    lw.bind(name, u, Ty::Unit);
+    if let Some(sl) = lw.lookup(name) {
+        lw.coll.kinds.insert(sl, super::coll::Kind::Mutex { blk, elem, val_off });
+    }
+    Ok(Some(true))
+}
+
+/// 局所の Mutex (`Kind::Mutex`) の `m.lock()` (`call` の先頭で、コレクションの種類の振り分けより前に見る)。
+pub(super) fn local_mutex_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
+    let f = nf(e);
+    if nname(&f[0]) != "Path" || !items(&f[1]).is_empty() {
+        return None;
+    }
+    let segs = strs(&nf(&f[0])[0]);
+    if segs.len() != 2 || segs[1] != "lock" {
+        return None;
+    }
+    let s = lw.lookup(&segs[0])?;
+    let Some(super::coll::Kind::Mutex { blk, elem, val_off }) = lw.coll.kinds.get(&s).cloned() else { return None };
+    Some(local_lock(lw, blk, elem, val_off, nline(e)))
+}
+
+/// 局所の Mutex の `lock()`: 値の場所を指す `&mut T` (ガード。外すのは `register_unlock`)。
+fn local_lock(lw: &mut Lw, blk: VId, elem: Ty, val_off: u32, line: usize) -> LR<Option<VId>> {
+    let Some(p) = Pointee::of(elem) else { return lw.err(line, "Mutex の値の型が参照の指す先になれない") };
+    let mo = lw.emit(Ty::Usize, Op::Const(MUTEX_OFF as i128));
+    let mp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: blk, off: mo });
+    rt_call(lw, MLOCK, vec![mp], Ty::Unit);
+    let off = lw.emit(Ty::Usize, Op::Const(val_off as i128));
+    let vp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: blk, off });
+    let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: vp });
+    super::coll::register_unlock(lw, mp, r);
+    Ok(Some(r))
+}
+
 /// `static` の `Mutex<T>` の `lock()`。値の場所を指す `&mut T` を返す。
 /// `meth` は `lock` (Mutex)・`read` / `write` (RwLock。glibc の `pthread_rwlock_t` を `+16` に置く: 零で初期化済み = 静的初期化と同じ)。
 fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId>> {

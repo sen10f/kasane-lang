@@ -198,7 +198,7 @@ impl<'a> Lw<'a> {
         let p = self.p;
         let cd = &p.defs[di];
         // 名前に空白を入れない (KIR のテキストの関数のヘッダは空白で区切る)。
-        let shown: Vec<String> = cd.generics.iter().filter(|g| matches!(g.0.as_str(), "type" | "const")).map(|g| tm[&g.1].show().replace(", ", ",")).collect();
+        let shown: Vec<String> = cd.generics.iter().filter(|g| matches!(g.0.as_str(), "type" | "const")).map(|g| tm[&g.1].show().replace(", ", ",").replace(' ', "_")).collect();
         let key = format!("{}<{}>", cd.name, shown.join(","));
         self.callees.insert(key.clone());
         if self.mono_shared.borrow().contains(&key) || !self.mono_done.borrow_mut().insert(key.clone()) {

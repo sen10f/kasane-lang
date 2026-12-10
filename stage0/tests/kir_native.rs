@@ -765,7 +765,8 @@ fn native_box_dyn_frees_every_allocation_exactly_once() {
             let line = err.lines().find(|l| l.starts_with("allocs=")).unwrap_or_else(|| panic!("no counter output: {}", err));
             let nums: Vec<i64> = line.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap()).collect();
             // 1 回ごとに `String` と `Box` の 2 回確保する。
-            assert!(nums[0] >= 2 * i64::from(n), "the loop allocated too little ({})", line);
+            // release は LLVM が確保と解放の対 (すぐ捨てる `Box`・`String`) を消すので、下限は debug だけで見る (数は漏れの検出には引き続き使う)。
+            assert!(release || nums[0] >= 2 * i64::from(n), "the loop allocated too little ({})", line);
             balance.push(nums[0] - nums[1]);
         }
         assert!(balance.is_empty() || balance[0] == balance[1], "allocations minus frees grew with the number of iterations ({:?}): leak or double free", balance);
