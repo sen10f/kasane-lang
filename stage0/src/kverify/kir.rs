@@ -2653,7 +2653,7 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             let n = rest.trim().parse::<u32>().map_err(|_| perr(line, format!("frame.bytes の大きさ {} が不正", rest)))?;
             Ok(Op::FrameBytes { size: n })
         }
-        ("global", ["bytes"]) if ty == Ty::Ptr(0) => {
+        ("global", ["bytes"]) if matches!(ty, Ty::Ptr(_)) => {
             let mut it = rest.split_whitespace();
             let (Some(name), Some(n), None) = (it.next(), it.next(), it.next()) else {
                 return Err(perr(line, "global.bytes は名前と大きさを取る"));

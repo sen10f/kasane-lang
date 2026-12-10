@@ -300,7 +300,7 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                     // 組の欄 (ptr・長さ・cap) の 1 つだけを取り替えると、組が食い違う。証拠の形が無いので数える。
                     Op::SetField { off, .. } if slice_shape(&c, i.ty).is_some_and(|fs| fs.iter().any(|f| f.off == *off)) => 1,
                     // 局所の領域を型つきの番地にする (Vec・String の見出しなど): 区域の配置がフレームの大きさに収まること。
-                    Op::FrameBytes { size } => match i.ty {
+                    Op::FrameBytes { size } | Op::GlobalBytes { size, .. } => match i.ty {
                         Ty::Ptr(k) if k != 0 => {
                             let need = match c.area(k)? {
                                 Area::Rec { size: rs, .. } => *rs,
@@ -578,6 +578,14 @@ fn is_len_of(c: &Ctx, v: VId, h: VId, len_at: u32, is_mem: bool) -> bool {
 /// 要素の番地: `p` (区域 a = `Elems`) に `off` を足した結果が区域 r (= `One(elem)`) になる証拠 (添字 < 同じ入れ物の長さ。`index.check`・分岐の辺の事実から `<` / `≤` の鎖で)。
 /// 区域 r == a (要素の列のまま): オフセット 0 か、`make` の ptr に 1 回だけ使う切り出し (`cut_ptradd`)。
 fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, off: VId) -> Result<(), String> {
+    // 固定の配置 (`Rec`) の欄の番地: 定数の位置にある欄 (位置・型が一致) は、その欄 1 つの区域 (`One`)。
+    if let Area::Rec { fields, .. } = c.area(a)? {
+        let Some(o) = c.const_of(off).and_then(|o| u32::try_from(o).ok()) else { return Err("固定の配置の番地への ptr.add の位置が定数でない".into()) };
+        return match (fields.iter().find(|(fo, _)| *fo == o), c.area(r)?) {
+            (Some((_, ft)), Area::One(t)) if t == ft => Ok(()),
+            _ => Err(format!("固定の配置 (区域 {}) の +{} に区域 {} の欄がない", a, o, r)),
+        };
+    }
     // 固定長の列: 結果は要素 1 つ。位置は定数 (要素の大きさの倍数で n 個の内) か、`添字 < n` が支配する分岐で言えるもの。
     if let Area::Fixed { elem, n } = *c.area(a)? {
         if !matches!(c.area(r)?, Area::One(t) if *t == elem) {

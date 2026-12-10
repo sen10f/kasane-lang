@@ -444,14 +444,15 @@ impl AggTab {
     /// 要素 `elem` を指す `bref`。`Box` の中身にできる集成体なら番地の欄を `ptr#One(elem)` にした `bref#N` (参照への bitcast が型なしの命令にならない)、それ以外は型なしの `bref`。
     pub fn bref_to(&mut self, elem: Ty) -> Ty {
         let Ty::Agg(n) = elem else { return self.bref() };
-        if !self.typable_box_elem(elem) {
+        // `Box` の中身にできる集成体か、`Vec`・`String` のヘッダ (見出しの区域 `Rec` へ見方を移せる)。
+        if !(self.typable_box_elem(elem) || (is_vec_name(&self.defs[n as usize].name) && size_of(&self.defs, elem) > 0)) {
             return self.bref();
         }
         let name = format!("bref#{}", n);
         if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let pty = self.box_ptr_ty(elem);
+        let pty = Ty::Ptr(self.area(crate::kir::Area::One(elem)));
         self.push(name, 8, 8, AggKind::Struct(vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }]))
     }
 

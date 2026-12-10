@@ -270,11 +270,12 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
             m.areas = tab.borrow().areas.clone();
         }
     }
-    let fixed = type_fixed_frames(m, tab, f);
+    // 補助 (origin = rt) の本体は公理の表の hash に入っているので、型づけで書き換えない (利用者・標準ライブラリの関数だけ)。
+    let fixed = f.origin != Origin::Rt && type_fixed_frames(m, tab, f);
     // 1 つのスカラーを置く局所 (フラグなど): 記憶への読み書きがすべて +0 の同じ型 t なら、型 t 1 つの区域 (`One(t)`) の番地にする。
     let mut one = false;
     let scalar = |t: Ty| (t.is_int() || t.is_float() || t == Ty::Bool) && t != Ty::I128 && t != Ty::U128;
-    let sizes: HashMap<VId, u32> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let (Ty::Ptr(0), Op::FrameBytes { size }) = (i.ty, &i.op) { Some((i.dst, *size)) } else { None }).collect();
+    let sizes: HashMap<VId, u32> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let (Ty::Ptr(0), Op::FrameBytes { size }) = (i.ty, &i.op) { Some((i.dst, *size)) } else if let (Ty::Ptr(0), Op::GlobalBytes { size, .. }, true) = (i.ty, &i.op, f.origin != Origin::Rt) { Some((i.dst, *size)) } else { None }).collect();
     let mut acc: HashMap<VId, Option<Ty>> = HashMap::new();
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
         let (p, off, t) = match &i.op {
@@ -333,6 +334,10 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
                 ok
             });
             if fits && !fs.is_empty() {
+                // 欄の番地 (`ptr.add` の定数の位置) の結果の区域 (`One(欄の型)`) も用意する。
+                for (_, t) in fs.iter().filter(|(_, t)| *t != Ty::Ptr(0)) {
+                    tab.borrow_mut().area(Area::One(*t));
+                }
                 i.ty = Ty::Ptr(tab.borrow_mut().area(Area::Rec { size, fields: fs.clone() }));
                 m.areas = tab.borrow().areas.clone();
                 recs = true;
@@ -493,6 +498,7 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
     let mut tys = types_of(f);
     // 要素の列のまま使う `ptr.add` (結果が要素の列の型の枠に入る make の ptr の欄か、オフセット 0 の ptr.add の基点) の、使い先の型。
     let zero: std::collections::HashSet<VId> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| matches!(i.op, Op::Const(0))).map(|i| i.dst).collect();
+    let consts: HashMap<VId, i128> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let Op::Const(c) = i.op { Some((i.dst, c)) } else { None }).collect();
     let mut keeps: HashMap<VId, Ty> = HashMap::new();
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
         if let (Op::Make { fields, .. }, Some(sl)) = (&i.op, slot_tys(m, i)) {
@@ -598,6 +604,8 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                             // オフセット 0 か、`make` の ptr の欄に 1 回だけ入る切り出しは、要素の列のまま。
                             Some(Area::Elems { .. }) if zero.contains(off) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
                             Some(Area::Elems { elem, .. } | Area::Fixed { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
+                            // 固定の配置の欄の番地 (定数の位置)。
+                            Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| one_of(m, *ft)).map(Ty::Ptr),
                             _ => None,
                         },
                         _ => None,

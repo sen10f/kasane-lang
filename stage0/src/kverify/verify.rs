@@ -425,7 +425,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::GlobalBytes { size, .. } => {
-                        if i.ty != Ty::Ptr(0) || *size == 0 {
+                        if !matches!(i.ty, Ty::Ptr(_)) || *size == 0 {
                             return Err("global.bytes は ptr の型で、大きさは 1 以上のはず".into());
                         }
                     }

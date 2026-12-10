@@ -85,22 +85,6 @@ fn align8(n: u32) -> u32 {
     (n + 7) / 8 * 8
 }
 
-/// 項目 `idx` (usize の値。協調実行では表の番号、LLVM では項目の番地) の番地 + `extra` バイト。
-fn entry_at(lw: &mut Lw, idx: VId, extra: u32) -> VId {
-    let ent = rt_call(lw, TENT, vec![idx], Ty::Ptr(0));
-    if extra == 0 {
-        return ent;
-    }
-    let o = lw.emit(Ty::Usize, Op::Const(extra as i128));
-    lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ent, off: o })
-}
-
-/// 番地 `p` を `&mut t` として見る。
-fn ref_at(lw: &mut Lw, p: VId, t: Ty) -> Option<VId> {
-    let pt = Pointee::of(t)?;
-    Some(lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: p }))
-}
-
 /// `std.thread.spawn(allocator, closure)` の呼び出し。対象外なら `None` (親へ戻す)。
 pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line: usize) -> Option<LR<Option<VId>>> {
     let deep = segs == ["std", "thread", "spawn_deep"];
@@ -174,16 +158,9 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
 
     let hty = lw.aggs.borrow_mut().join_handle(ret, alloc_ty);
     let idx = rt_call(lw, TNEW, vec![], Ty::Usize);
-    let tag = lw.emit(Ty::U64, Op::Const(tag_of(&key) as i128));
-    let ent = entry_at(lw, idx, 0);
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U64, p: ent, off: 8, v: tag });
-    for (v, off) in cap_vals.iter().zip(offs.iter()) {
-        let t = lw.vty(*v);
-        let off = lw.emit(Ty::Usize, Op::Const((HDR + off) as i128));
-        let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ent, off });
-        let r = ref_at(lw, addr, t).expect("上で確かめた");
-        lw.emit(Ty::Unit, Op::Store { ptr: r, val: *v });
-    }
+    // 項目の書き込み (tag・取り込み値・深さ) は補助の関数 `ksn.thr.fill.<key>` に出し、利用者の関数には型なしの記憶域の命令を置かない。
+    let mut fill_args = vec![idx];
+    fill_args.extend(cap_vals.iter().copied());
     // `spawn_deep` の深さ (`+DEPTH_OFF` に `depth + 1` を置く。0 は既定。ネイティブの `ksn.rt.tdepth` が読む)。
     if let Some(da) = depth_arg {
         let dv = match lw.expr(da) {
@@ -193,8 +170,13 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
         };
         let one = lw.emit(Ty::Usize, Op::Const(1));
         let d1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: dv, b: one });
-        lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: ent, off: DEPTH_OFF, v: d1 });
+        fill_args.push(d1);
     }
+    let fill = fill_func(lw, &key, &cap_vals, &offs, depth_arg.is_some(), tag_of(&key));
+    let fill_key = fill.0.key.clone();
+    lw.callees.insert(fill_key.clone());
+    lw.coll.extra.push(fill);
+    lw.emit(Ty::Unit, Op::Call { callee: fill_key, args: fill_args });
     // 閉包の効果 (閉包は定義の関数の効果を持つ) を spawn の命令の前に注釈で書く (F3c。生成の補助の効果を照らす相手)。
     let mut uses = lw.def.uses.clone();
     uses.sort();
@@ -208,6 +190,42 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
     let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let h = lw.emit(hty, Op::Make { variant: None, fields: vec![alloc, idx, null] });
     Some(Ok(Some(h)))
+}
+
+/// 項目 `idx` へ tag・取り込み値 (と深さ) を書く補助 `ksn.thr.fill.<key>(idx, 取り込み値.., [depth + 1])` (origin = rt)。
+fn fill_func(lw: &Lw, key: &str, caps: &[VId], offs: &[u32], deep: bool, tag: u64) -> (Func, BTreeSet<String>) {
+    let tys: Vec<Ty> = std::iter::once(Ty::Usize).chain(caps.iter().map(|v| lw.vty(*v))).chain(deep.then_some(Ty::Usize)).collect();
+    let mut b = Fb::new(&tys);
+    let ent = b.emit(Ty::Ptr(0), Op::Call { callee: TENT.to_string(), args: vec![0] });
+    let t = b.c(Ty::U64, tag as i128);
+    b.store(Ty::U64, ent, 8, t);
+    for (k, off) in offs.iter().enumerate() {
+        let ty = tys[1 + k];
+        let o = b.c(Ty::Usize, (HDR + off) as i128);
+        let addr = b.padd(ent, o);
+        let r = b.emit(Ty::Ref(true, Pointee::of(ty).expect("spawn_call が確かめた")), Op::Bitcast { src: Ty::Ptr(0), a: addr });
+        b.emit(Ty::Unit, Op::Store { ptr: r, val: (1 + k) as VId });
+    }
+    if deep {
+        b.store(Ty::Usize, ent, DEPTH_OFF as i128, (tys.len() - 1) as VId);
+    }
+    let u = b.emit(Ty::Unit, Op::Const(0));
+    b.term(Term::Ret(u));
+    let f = b.build(&format!("ksn.thr.fill.{}{}", key, if deep { ".d" } else { "" }), &[], Ty::Unit);
+    (f, BTreeSet::from([TENT.to_string()]))
+}
+
+/// 結果の領域から結果を読む補助 `ksn.thr.res.<型>(id) -> ret` (origin = rt)。
+fn res_func(ret: Ty) -> (Func, BTreeSet<String>) {
+    let mut b = Fb::new(&[Ty::Usize]);
+    let ent = b.emit(Ty::Ptr(0), Op::Call { callee: TENT.to_string(), args: vec![0] });
+    let o = b.c(Ty::Usize, (HDR + CAPB) as i128);
+    let addr = b.padd(ent, o);
+    let r = b.emit(Ty::Ref(true, Pointee::of(ret).expect("join_call が確かめた")), Op::Bitcast { src: Ty::Ptr(0), a: addr });
+    let v = b.emit(ret, Op::Load(r));
+    b.term(Term::Ret(v));
+    let tag: String = format!("{:?}", ret).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    (b.build(&format!("ksn.thr.res.{}", tag), &[], ret), BTreeSet::from([TENT.to_string()]))
 }
 
 /// クロージャ `key` の入口 `ksn.thr.site.<key>(ent: ptr)`。
@@ -266,9 +284,14 @@ pub(super) fn join_call(lw: &mut Lw, _e: &V, recv: VId, recv_ty: Ty, line: usize
         rt_call(lw, TREL, vec![id], Ty::Unit);
         return Some(Ok(Some(lw.unit())));
     }
-    let addr = entry_at(lw, id, HDR + CAPB);
-    let Some(r) = ref_at(lw, addr, ret) else { return Some(lw.err(line, "join の結果の型は領域に置けない")) };
-    let v = lw.emit(ret, Op::Load(r));
+    if Pointee::of(ret).is_none() {
+        return Some(lw.err(line, "join の結果の型は領域に置けない"));
+    }
+    let res = res_func(ret);
+    let res_key = res.0.key.clone();
+    lw.callees.insert(res_key.clone());
+    lw.coll.extra.push(res);
+    let v = lw.emit(ret, Op::Call { callee: res_key, args: vec![id] });
     rt_call(lw, TREL, vec![id], Ty::Unit);
     Some(Ok(Some(v)))
 }
