@@ -117,7 +117,7 @@ pub fn lookup(key: &str) -> Option<&'static Axiom> {
 }
 
 /// 下ろしが作った固定の補助に、表の uses と panics を付ける。表に無い鍵は下ろしの誤り。
-pub(crate) fn stamp(mut f: Func) -> Func {
+pub fn stamp(mut f: Func) -> Func {
     let a = lookup(&f.key).unwrap_or_else(|| panic!("公理の表に {} が無い (kir_axioms.rs)", f.key));
     f.uses = a.uses.iter().map(|s| s.to_string()).collect();
     f.may_panic = a.panics != Panics::Never;
@@ -126,10 +126,9 @@ pub(crate) fn stamp(mut f: Func) -> Func {
 
 /// 本体の hash: `print_func` の見出しの行 (uses・panics・origin を書く) を除いた文面の SHA-256。
 pub fn body_hash(f: &Func) -> String {
-    use sha2::{Digest, Sha256};
     let text = crate::kir::print_func(f);
     let body = text.split_once('\n').map(|(_, b)| b).unwrap_or("");
-    Sha256::digest(body.as_bytes()).iter().map(|b| format!("{:02x}", b)).collect()
+    crate::sha256::hex(body.as_bytes())
 }
 
 /// 関数が表の行と合うか (署名・本体の hash・uses・panic)。合わなければ食い違いを返す。
