@@ -1,14 +1,14 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:d81ead462021b6e42eb3cfeb94447daf7fd69e89eca501a1f659e8cedd5a0275"
+stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=32144e993f327c197e390b55da39d20d98c840f3c7426d7f679a6bd6fbb7c38d"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3ed5b8a38fb4f66eac75ed035cca21893988a783f"
 
 [[package]]
 name = "ui_layout"
 source = "path+../../../../../ui/kasane/layout"
-hash = "sha256:40b93babcaef8fa11a944315a4b0792e5010f67ba3c9c0dc5d4c39b70c025434"
+hash = "sha256:f6a7bf9e4b616e6f6e998ad6b4e299d137939c1ee21129b513a78dead4895f3b"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -155,7 +155,7 @@ kir = "sha256:9e1256f856b7c1e96bd6fb19f9232c368df6a6112ddfb5235d802806a27afe49"
 [[package]]
 name = "ui_tree"
 source = "path+../../../../../ui/kasane/tree"
-hash = "sha256:0e66a225976fcb07826ba903732460b4d87ba6229b874cc1c021a4670383a9bb"
+hash = "sha256:041cb424c1a812318f81a13720e6cfdefc6457565d878e81cc92c7025d4f84c4"
 deps = ["ui_layout"]
 trusted = {}
 full_power = { fns = [], why = [] }

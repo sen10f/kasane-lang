@@ -68,3 +68,17 @@ name = "範囲型 (AggDef.range) の値を作る make・setfield・欄の番地�
 code = "E9067"
 file = "stage0/src/kverify/arith.rs"
 sym = "pub fn range_unproven"
+
+[[rule]]
+id = "K14"
+name = "型つきの Ptr (ptr#k) の mem.load・mem.store・ptr.add・参照との bitcast・要素の列の組を作る make は、区域の表 (Module::areas) の欄の型と範囲に合う。範囲は index.check と分岐の辺の事実の鎖 (添字 < 同じ入れ物の長さ。確保したばかりの 1 バイト要素の列は添字 < 確保のバイト数) で読み取れる。型なしの Ptr の命令は、公理 (下ろしの補助・標準ライブラリのインスタンス) と全権の印 (power=full) の利用者の関数にしか置けない。`Area::Fixed` は frame.bytes・static.bytes の先頭の n 個分に収まる領域にだけ置け、`ptr.add` の位置が定数で n 個の内か添字 < n。固定の配置 (`Rec`) の欄の中の定数の位置の `ptr.add` は、値だけの集成体 (範囲型・番地・列挙型・`Option` を含まない) の中のその位置ちょうどのスカラーの型の 1 つの値の区域のときだけで、集成体 1 つを `Rec` の +0 へ丸ごと読み書きするのは、範囲型でなく欄が一致するときだけ。列挙型のペイロードの欄は、同じ番地から読んだ tag を変種 k と比べた分岐の辺が支配し、tag を読んでから書き込みが無いときだけその欄の型の `One` にできる。見出し {要素の列, 長さ, 容量} の容量の内の要素の番地 (長さの内でない) は、結果が書き込みにだけ使われるときだけ (`PREMISE_BUF`)。128 ビット整数 1 つの区域は +0 を狭い整数で読める (書けない)"
+code = "E9073"
+file = "stage0/src/kverify/ptrcheck.rs"
+sym = "pub fn check"
+
+[[rule]]
+id = "K15"
+name = "信頼の表 (Module::trust・owners) の形と user の関数の帰属。owner の関数が在り、origin が user で、持ち主のパッケージに trust の行がある。関数の hash (lock の api.kir と同じ取り方) が行の一覧と一致するものだけ全権の扱い (Trusted)、総称のインスタンスは hash で照らせず前提 (Instance)、一覧に無いものは trust = none の user に格下げ (Demoted。誤りにはしない)"
+code = "E9067"
+file = "stage0/src/kverify/trust.rs"
+sym = "pub fn check"

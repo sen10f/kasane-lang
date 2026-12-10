@@ -22,7 +22,7 @@ id = "G1"
 name = "型安全・メモリ安全・データ競合なし"
 scope = "全権の印の無いパッケージ ([trusted] の unsafe・link・native のどれかの面を使うパッケージ (std・core・alloc を除く) 以外) の関数"
 not_guaranteed = "全権の印のパッケージの中身。借用の時間の安全とデータ競合は最終まで前段で、検算器は確かめない"
-strength = { now = "前段", stage3 = "前段 (検算は型・SSA・支配まで)", stage5 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ。型つきの Ptr を入れない場合は前段のまま) + 前段 (借用の時間の安全とデータ競合)", stage6 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ) + 前段 (借用の時間の安全とデータ競合)" }
+strength = { now = "前段", stage3 = "前段 (検算は型・SSA・支配まで)", stage5 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ) + 前段 (借用の時間の安全とデータ競合)", stage6 = "検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ) + 前段 (借用の時間の安全とデータ競合)" }
 tests = [
   "check_diag.rs::unsound_programs_are_rejected",
   "check_borrow.rs::linear_corpus_is_rejected_for_linear_reasons",
@@ -36,7 +36,7 @@ tests = [
   "vm_safety.rs::forged_vec_header_is_a_clean_panic_in_the_vm",
 ]
 status = "一部"
-reason = "検算器 (型・SSA・支配・型つきの Ptr) がまだ無いので、KIR の上で G1 を確かめる試験は無い。データ競合は TSan の標本の試験だけで、網羅しない"
+reason = "検算器 (型・SSA・支配・型つきの Ptr。K14) は入ったが、KIR の上で G1 を確かめる専用の試験 (利用者の関数に型なしの命令が残ると E9073) は ksn-verify の単体試験が中心で、tests の側には無い。データ競合は TSan の標本の試験だけで、網羅しない"
 
 [[guarantee]]
 id = "G2"

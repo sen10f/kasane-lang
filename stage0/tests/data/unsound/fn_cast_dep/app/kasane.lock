@@ -1,12 +1,14 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:8116d2223161289d99db4004df693ab65b1406f6d433fff2e188546b2a02cfcb"
+stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
 effect_table = 2
+kir_hash = 2
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3ed5b8a38fb4f66eac75ed035cca21893988a783f"
 
 [[package]]
 name = "dep"
 source = "path+../dep"
-hash = "sha256:951454836f6ef7e849c1eee7f0d7749fd527fd3985f058514e74be49b4134084"
+hash = "sha256:ca61d5547d9b7217b79b476e12f40397d8e1604481c2600ec5dbd25799d37e4f"
 deps = []
 trusted = { unsafe = { modules = ["dep"] } }
 full_power = { fns = [], why = [] }

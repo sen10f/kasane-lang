@@ -1,14 +1,14 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:d81ead462021b6e42eb3cfeb94447daf7fd69e89eca501a1f659e8cedd5a0275"
+stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
 effect_table = 2
 kir_hash = 2
-ruleset = "edition=1;rules=1;effect_table=2;rules_hash=32144e993f327c197e390b55da39d20d98c840f3c7426d7f679a6bd6fbb7c38d"
+ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3ed5b8a38fb4f66eac75ed035cca21893988a783f"
 
 [[package]]
 name = "kvlib"
 source = "path+../kvlib"
-hash = "sha256:d7c6253258b91bc580e3f5cd95a260e96efff55379403aae71c22c502ccea699"
+hash = "sha256:15c1ec97c4f98ca700d5f2c7fa9fa2c5ee59b49339b7e48d0b4283d8d09bf292"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
