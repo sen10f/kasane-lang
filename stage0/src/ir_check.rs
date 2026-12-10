@@ -261,7 +261,8 @@ pub fn per_function(ir: &str, budget: &HashMap<String, usize>) -> Result<(), Str
     let words = |h: &str| h.split_whitespace().filter(|w| !CC.contains(w)).collect::<Vec<_>>().join(" ");
     let mut sigs: HashMap<String, (String, Vec<String>)> = HashMap::new();
     for l in ir.lines().filter(|l| l.starts_with("define ")) {
-        if let Some((n, head, ps)) = sig_of(&code_of(l)) {
+        // 名前は `@"k.a.b"` と引用されるので、文字列の中身を落とす code_of でなく元の行から取る。
+        if let Some((n, head, ps)) = sig_of(l) {
             sigs.insert(n, (words(&head), ps));
         }
     }
@@ -286,8 +287,8 @@ pub fn per_function(ir: &str, budget: &HashMap<String, usize>) -> Result<(), Str
                 divs += 1;
             }
         }
-        let Some(ci) = code.find(" call ") else { continue };
-        let Some((name, head, args)) = sig_of(&code[ci + 1..]) else { continue };
+        let (Some(_), Some(ci)) = (code.find(" call "), l.find(" call ")) else { continue };
+        let Some((name, head, args)) = sig_of(&l[ci + 1..]) else { continue };
         let Some((ret, ps)) = sigs.get(&name) else { continue };
         if code.contains("...") {
             continue;
@@ -356,6 +357,10 @@ mod tests {
         let none = HashMap::new();
         assert!(per_function(&call("%r = call i64 @f(i64 1, ptr null)"), &none).is_ok());
         assert!(per_function(&call("%r = call i64 @f(i64 1)"), &none).is_err());
+        // 引用された名前どうしを取り違えない (code_of は文字列の中身を落とす)。
+        let q = "define internal i8 @\"k.a\"(ptr %arg0) null_pointer_is_valid {\nentry:\n  ret i8 0\n}\ndefine internal i1 @\"k.b\"(i64 %a, i64 %b) null_pointer_is_valid {\nentry:\n  %r = call i8 @\"k.a\"(ptr null)\n  ret i1 0\n}\n";
+        assert!(per_function(q, &none).is_ok());
+        assert!(per_function(&q.replace("call i8 @\"k.a\"(ptr null)", "call i8 @\"k.a\"(i64 1)"), &none).is_err());
         assert!(per_function(&call("%r = call i32 @f(i64 1, ptr null)"), &none).is_err());
         assert!(per_function(&call("%r = call i64 @f(i32 1, ptr null)"), &none).is_err());
         let dv = "define internal i64 @h(i64 %a) null_pointer_is_valid {\nentry:\n  %x = udiv i64 %a, 7\n  ret i64 %x\n}\n";
