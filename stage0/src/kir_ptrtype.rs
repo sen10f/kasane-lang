@@ -344,19 +344,26 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
     let mut one = false;
     let scalar = |t: Ty| t.is_int() || t.is_float() || t == Ty::Bool;
     let sizes: HashMap<VId, u32> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let (Ty::Ptr(0), Op::FrameBytes { size }) = (i.ty, &i.op) { Some((i.dst, *size)) } else if let (Ty::Ptr(0), Op::GlobalBytes { size, .. }, true) = (i.ty, &i.op, f.origin != Origin::Rt) { Some((i.dst, *size)) } else { None }).collect();
-    let mut acc: HashMap<VId, Option<Ty>> = HashMap::new();
+    let mut seen: HashMap<VId, Vec<(u32, Ty, bool)>> = HashMap::new();
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
-        let (p, off, t) = match &i.op {
-            Op::MemLoad { p, off } => (*p, *off, i.ty),
-            Op::MemStore { ty, p, off, .. } => (*p, *off, *ty),
+        let (p, off, t, load) = match &i.op {
+            Op::MemLoad { p, off } => (*p, *off, i.ty, true),
+            Op::MemStore { ty, p, off, .. } => (*p, *off, *ty, false),
             _ => continue,
         };
         if sizes.contains_key(&p) && !hdr.contains_key(&p) {
-            let e = acc.entry(p).or_insert(Some(t));
-            if off != 0 || *e != Some(t) || !scalar(t) {
-                *e = None;
-            }
+            seen.entry(p).or_default().push((off, t, load));
         }
+    }
+    // 1 つの型だけを +0 で読み書きするか、128 ビットの整数 1 つに、より狭い整数の読み (下位の幅。`try_from_u128` の縮め。リトルエンディアン) が加わるだけなら `One`。
+    let wide = |t: Ty| matches!(t, Ty::I128 | Ty::U128);
+    let mut acc: HashMap<VId, Option<Ty>> = HashMap::new();
+    for (p, xs) in &seen {
+        let first = xs[0].1;
+        let w = xs.iter().map(|x| x.1).find(|t| wide(*t));
+        let one_type = xs.iter().all(|x| x.0 == 0 && x.1 == first) && scalar(first);
+        let narrowed = w.is_some_and(|w| xs.iter().all(|x| x.0 == 0 && (x.1 == w || (x.2 && x.1.is_int() && !wide(x.1)))));
+        acc.insert(*p, if one_type { Some(first) } else if narrowed { w } else { None });
     }
     for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
         if let Some(Some(t)) = acc.get(&i.dst) {

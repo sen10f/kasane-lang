@@ -217,6 +217,8 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
             })
             .ok_or_else(|| format!("{}: 区域 {} に +{} の {} の欄がない", what, k, off, t.name())),
         Area::One(ot) if off == 0 && erase(*ot) == erase(t) => Ok(*ot),
+        // 128 ビットの整数 1 つを、下位の幅の整数で読む (リトルエンディアン。整数に不変条件はない)。読みだけ。
+        Area::One(Ty::I128 | Ty::U128) if what == "load" && off == 0 && t.is_int() && !matches!(t, Ty::I128 | Ty::U128) => Ok(t),
         Area::One(_) => Err(format!("{}: 区域 {} (1 つの値) の位置 0 の {} 以外は読み書きできない", what, k, t.name())),
         // 固定長の列: 定数の位置が要素の大きさの倍数で n 個の内なら、その要素 (n ≥ 1 は `check_areas` が見る)。
         Area::Fixed { elem, n } => {
@@ -1036,7 +1038,37 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
     if c.reach(at, iv, true, &|v| is_len_of(c, v, h, len_at, is_mem)) {
         return Ok(());
     }
+    // 書くだけの要素の番地 (`push`・`insert` の書き込み先) は、長さでなく容量の内でもよい (前提 `PREMISE_BUF`: 容量 ≤ 確保した要素の数)。
+    // 容量の内の要素は未初期化なので、読めない (結果は書き込みにだけ使う)。見出しは {要素の列, 長さ, 容量} の 24 バイトの `Rec` に限る。
+    let hdr = matches!(c.tys.get(&h), Some(Ty::Ptr(j)) if matches!(c.area(*j), Ok(Area::Rec { size: 24, fields }) if fields.as_slice() == [(0, Ty::Ptr(a)), (8, Ty::Usize), (16, Ty::Usize)]));
+    if is_mem && len_off == 8 && po == 0 && hdr && write_only(c, dst) && c.reach(at, iv, true, &|v| is_len_of(c, v, h, 16, true)) {
+        return Ok(());
+    }
+    if std::env::var("KSN_DBGX").is_ok() {
+        eprintln!("DBGX elem={:?} dst=%{} iv=%{} h=%{} po={} len_at={} is_mem={} facts_x={:?}", elem, dst, iv, h, po, len_at, is_mem, c.by_x.get(&iv).map(|v| v.iter().map(|k| (c.facts[*k].1.y, c.facts[*k].1.strict)).collect::<Vec<_>>()));
+    }
     Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐) がない".into())
+}
+
+/// `dst` の使い道が、書き込み (`mem.store` の番地・参照にして `store` の番地) だけか。
+fn write_only(c: &Ctx, dst: VId) -> bool {
+    let used_by = |v: VId| -> Vec<&Inst> { c.f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|j| operands(&j.op).contains(&v)).collect() };
+    let in_term = |v: VId| {
+        c.f.blocks.iter().any(|b| match &b.term {
+            Term::Br(t) => t.1.contains(&v),
+            Term::BrIf(cv, t, e) => *cv == v || t.1.contains(&v) || e.1.contains(&v),
+            Term::Ret(r) => *r == v,
+            Term::Unreachable => false,
+        })
+    };
+    if in_term(dst) {
+        return false;
+    }
+    used_by(dst).into_iter().all(|j| match &j.op {
+        Op::MemStore { p, v, .. } => *p == dst && *v != dst,
+        Op::Bitcast { a, .. } if *a == dst && matches!(j.ty, Ty::Ref(..)) => !in_term(j.dst) && used_by(j.dst).into_iter().all(|k| matches!(&k.op, Op::Store { ptr, val } if *ptr == j.dst && *val != j.dst)),
+        _ => false,
+    })
 }
 
 /// 切り出し `ptr.add(p, from * size)` (結果は要素の列のまま): 結果の使い道が `make(ptr, end - from)` の 1 つだけで、`from ≤ end ≤ 入れ物の長さ` が支配する分岐で言えること。

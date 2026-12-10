@@ -346,12 +346,25 @@ fn insert_core(lw: &mut Lw, elem: Ty, sz: u32, rt: Ty, h: VId, i: VId, x: VId) -
     lw.branch(more, (ls, vec![]), (lexit, vec![]));
     lw.cur = Some(ls);
     let j1 = arith(lw, Aop::Sub, j, one);
+    // 読む要素は長さの内、書く要素は容量の内 (どちらも `i <= len < cap` と `i < j <= len` から必ず真。検算器が分岐の事実として読む)。
+    let rd_ok = cmp(lw, Cc::Lt, j1, len);
+    let (lw1, _) = lw.new_block(&[]);
+    lw.branch(rd_ok, (lw1, vec![]), (lexit, vec![]));
+    lw.cur = Some(lw1);
+    let wr_ok = cmp(lw, Cc::Lt, j, cap);
+    let (lw2, _) = lw.new_block(&[]);
+    lw.branch(wr_ok, (lw2, vec![]), (lexit, vec![]));
+    lw.cur = Some(lw2);
     let src = elem_addr(lw, h, j1, sz);
     let dst = elem_addr(lw, h, j, sz);
     let v = coll::load_elem(lw, src, elem);
     coll::store_elem(lw, dst, elem, v);
     lw.goto(lh, vec![j1]);
     lw.cur = Some(lexit);
+    let at_ok = cmp(lw, Cc::Lt, i, cap);
+    let (lat, _) = lw.new_block(&[]);
+    lw.branch(at_ok, (lat, vec![]), (no, vec![]));
+    lw.cur = Some(lat);
     let at = elem_addr(lw, h, i, sz);
     coll::store_elem(lw, at, elem, x);
     let nl = arith(lw, Aop::Add, len, one);

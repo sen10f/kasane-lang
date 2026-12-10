@@ -4781,7 +4781,11 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                         lw.coll.cap_owned_hdr.insert(h);
                         // 取り込んだ所有物のヘッダの番地の型は借用の引数と同じ (見出しの区域の番地。要素が型つきにできなければ型なしの `ptr`)。
                         let hty = lw.coll.hdr_ty.get(&h).copied();
-                        let elem = hty.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).or(Some(Ty::U8));
+                        // 要素の型は種類から (`String` は u8、`Vec<T>` は T。分からなければ型なしの ptr で、u8 とは見なさない)。
+                        let elem = match &k {
+                            Kind::Vec(e) => hty.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).or(*e),
+                            _ => Some(Ty::U8),
+                        };
                         let pt = lw.aggs.borrow_mut().hdr_ptr(elem);
                         out.push(CapItem { name, vals: vec![h], tys: vec![pt], how: CapHow::Borrow(k.clone()) });
                     }
