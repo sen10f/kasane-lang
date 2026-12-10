@@ -739,7 +739,7 @@ fn a.gen[T](value: T) -> i32 uses [alloc, process.spawn] panics never pub\n    c
 
 fn a.loud() -> i32 uses [alloc, process.spawn] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
 
-fn a.main() -> () uses [alloc, process.spawn, state, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
+fn a.main() -> () uses [alloc, process.spawn, state, thread] panics may\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
 
 fn a.quiet() -> i32 uses [] panics never\n    a.apply(fn() -> i32 capture [] {\n        3i32\n    })\nend a.quiet
 
