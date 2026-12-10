@@ -39,8 +39,7 @@ pub fn stable_text(text: &str) -> String {
 
 /// 関数の KIR の hash (sha256 の 16 進。lock の `api.kir` と信頼の表の一覧が同じ取り方)。
 pub fn func_hash(f: &crate::kir::Func) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(stable_text(&crate::kir::print_func(f)).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect()
+    crate::sha256::hex(stable_text(&crate::kir::print_func(f)).as_bytes())
 }
 
 /// 鍵が総称のインスタンスか (単相化の鍵は型引数を `<` で持つ)。

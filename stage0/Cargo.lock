@@ -120,6 +120,7 @@ name = "kasane-lang"
 version = "0.1.0-alpha.1"
 dependencies = [
  "ksn-test-support",
+ "ksn-verify",
  "libc",
  "llvm-sys",
  "proc-macro2",
@@ -139,6 +140,10 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
+
+[[package]]
+name = "ksn-verify"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "lazy_static"

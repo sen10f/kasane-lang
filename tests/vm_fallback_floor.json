@@ -1,7 +1,8 @@
 {
   "skip": 1,
-  "tree_timeout": 2,
   "reasons": [
     "t.fill は const のパラメータ (M) を持つので、単相化は対象外"
-  ]
+  ],
+  "ref_skip": 3,
+  "ref_timeout": 3
 }

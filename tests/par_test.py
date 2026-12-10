@@ -53,6 +53,9 @@ def list_binaries(profile='release', no_llvm=False, only_tests=None):
     if only_tests:
         for t in only_tests:
             cmd.extend(['--test', t])
+    else:
+        # 検算器 (別クレート ksn-verify) の単体の試験も回す。--test で絞るときは ksn の統合試験だけ。
+        cmd.extend(['-p', 'kasane-lang', '-p', 'ksn-verify'])
     cmd.extend(['--no-run', '--message-format=json'])
     env = dict(os.environ)
     if no_llvm and 'CARGO_TARGET_DIR' not in env:

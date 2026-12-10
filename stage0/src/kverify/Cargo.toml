@@ -1,0 +1,10 @@
+[package]
+name = "ksn-verify"
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Kasane の検算器: KIR の文面と証拠だけから確かめる、依存なしの小さな検査器"
+
+# 依存は 1 本も足さない (lib.rs の試験と check_all.py の 7b が見る)。
+[lib]
+path = "lib.rs"
