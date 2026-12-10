@@ -17,7 +17,9 @@
 
 ## 測った結果
 
-下の「結果」の節。
+2026-12-10、コミット 8ccb6f65、`python3 tests/repro_check.py ksn --repo . --rev HEAD --target-dir ~/ksn-target/slot3 --rustflags="-C link-arg=-fuse-ld=/usr/lib/llvm-20/bin/ld.lld"` (CARGO_BUILD_JOBS は A=4・B=3、`cargo clean --release` 後の全部作り直しを 2 回): **一致**。
+A = B = `452ccf4eaf32a21fb7c588f4fb8971c84aec72c958ca69e9a63c2fac586020c1` (stage0/target 相当の release/ksn、組み込み LLVM 20 + lld、既定 feature)。
+補足: (1) 1 回目の実行は RUSTFLAGS 指定が `~/.cargo/config.toml` の `target.*.rustflags` (lld の旗) を置き換えてリンク失敗 → `--rustflags` を足して通した (道具の問題で ksn の非決定ではない)。CI の像では config.toml が無いので不要。(2) build.rs の remap 除外の有無で不一致→一致になることの対照 (除外前に不一致を出す) は測っていない (除外前は識別子が置き場で変わるのがコードから明らか)。(3) A→B で cargo の並列数が違っても一致した。
 
 ## 残り・未検証
 
