@@ -311,7 +311,7 @@ fn extern_call(lw: &mut Lw, e: &V, d: &Def, line: usize) -> LR<Option<VId>> {
     }
     for (v, pt) in vs.iter().zip(pts.iter()) {
         if lw.vty(*v) != *pt {
-            return lw.err(line, format!("extern {} の引数の型が合わない", d.name));
+            return lw.err(line, format!("extern {} の引数の型が合わない ({:?} / {:?})", d.name, lw.vty(*v), pt));
         }
     }
     lw.callees.insert(d.name.clone());
@@ -326,6 +326,13 @@ fn fn_ptr_arg(lw: &mut Lw, a: &V, line: usize, want: Ty) -> LR<Option<VId>> {
     if crate::check::nname(a) == "Path" {
         let segs = strs(&crate::check::nf(a)[0]);
         if segs.len() == 1 && lw.lookup(&segs[0]).is_some() {
+            // 呼び先が静的に決まる局所 (関数項目を渡された包みの引数): 取り込みが無ければその関数の番地を渡す。
+            if let Some(super::coll::Kind::Closure { key, caps, .. }) = lw.lookup(&segs[0]).and_then(|s| lw.coll.kinds.get(&s).cloned()) {
+                if !caps.is_empty() {
+                    return lw.err(line, "extern の関数ポインタ引数のクロージャは取り込みを持てない (C には環境を渡せない)");
+                }
+                return Ok(Some(lw.emit(want, Op::FnPtr { callee: key })));
+            }
             let Some(v) = lw.expr(a)? else { return Ok(None) };
             return Ok(Some(lw.coerce_fn(v, want)));
         }

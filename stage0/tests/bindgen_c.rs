@@ -191,17 +191,13 @@ fn bindgen_c_calls_the_c_library_the_same_in_run_and_native() {
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "run: {}", text(&i.stderr));
     assert_eq!(text(&i.stdout), "bindgen_c ok\n", "{}", text(&i.stdout));
-    // ネイティブ (LLVM) でも同じ出力。下ろせなければ理由つきのバンドル退避でよい
+    // ネイティブ (LLVM) でも同じ出力
     let cache = std::env::temp_dir().join(format!("ksn_cache_{}_bindgen_c_run", std::process::id()));
     let b = Command::new(exe()).args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     let _ = fs::remove_dir_all(&cache);
     let out = text(&b.stdout) + &text(&b.stderr);
     let bin = t.0.join("target/debug/sample");
-    if !bin.exists() {
-        // LLVM に下ろせない形なら、退避せず E9040 で止まる (比べる相手が無い)。
-        assert!(out.contains("E9040"), "{}", out);
-        return;
-    }
+    assert!(bin.exists(), "{}", out);
     let n = Command::new(&bin).current_dir(&t.0).output().unwrap();
     assert_eq!(n.status.code(), Some(0), "native: {}", text(&n.stderr));
     assert_eq!(text(&n.stdout), text(&i.stdout), "native: {}", text(&n.stderr));
