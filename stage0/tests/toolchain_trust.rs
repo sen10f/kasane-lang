@@ -95,8 +95,6 @@ fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() 
         assert!(tr.contains("confine = \"sha256:") && tr.contains("confine_abi = 4\n") && tr.contains("confine_version = 3\n"), "{tr}");
         assert_eq!(tr, trust(&t, "release"));
         assert!(!text(&o.stdout).contains("untrusted output"), "{}", text(&o.stdout));
-        // `.ksn-artifact` は今までどおり。
-        assert_eq!(fs::read_to_string(t.0.join("target/release/.ksn-artifact")).unwrap(), "native\n");
     }
     for _ in 0..2 {
         let o = build(&t, &cache, &[], &[]);
@@ -108,20 +106,18 @@ fn trust_mark_is_true_only_for_a_release_native_build_with_the_embedded_tools() 
     ok(&o);
     assert!(text(&o.stdout).contains("untrusted output: untrusted-toolchain"), "{}", text(&o.stdout));
     assert!(trust(&t, "release").contains("reason = \"untrusted-toolchain\""));
-    // 下ろせない形: debug はバンドル、release の --allow-bundle も信頼しない。
+    // 下ろせない形: debug も release もバンドルへ退避せず E9040 で止まり、信頼の印 (`.ksn-trust`) も成果物も残さない。
     // kir_native.rs の llvm_build_falls_back_with_a_reason_when_a_function_cannot_be_lowered と同じ形。
     let u = Tmp::new("tc_trust_bundle", UNLOWERABLE);
     let ucache = u.0.join("cache");
-    let o = build(&u, &ucache, &[], &[]);
-    ok(&o);
-    if text(&o.stdout).contains("native backend skipped") {
-        assert!(trust(&u, "debug").contains("reason = \"bundle\""), "{}", trust(&u, "debug"));
-        let o = build(&u, &ucache, &["--release", "--allow-bundle"], &[]);
-        ok(&o);
-        assert!(trust(&u, "release").contains("reason = \"allow-bundle\""), "{}", trust(&u, "release"));
-    } else {
-        eprintln!("skip: この形はネイティブに下りるようになった。バンドルの理由は確かめない");
+    for extra in [&[][..], &["--release"][..]] {
+        let o = build(&u, &ucache, extra, &[]);
+        let err = text(&o.stderr);
+        // この形がネイティブに下りるようになったら、別の下ろせない形に差し替える。
+        assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), err);
+        assert!(err.contains("E9040") && !text(&o.stdout).contains("interpreter bundle"), "{}", err);
     }
+    assert!(!u.0.join("target/debug/.ksn-trust").exists() && !u.0.join("target/release/.ksn-trust").exists());
     let _ = fs::remove_dir_all(&cache);
     let _ = fs::remove_dir_all(&ucache);
 }

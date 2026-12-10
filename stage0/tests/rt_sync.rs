@@ -90,7 +90,7 @@ fn rt_sync_same_thread_relock_is_a_deadlock_101_everywhere() {
         let mut c = Command::new(exe());
         c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
         if release {
-            c.args(["--release", "--allow-bundle"]);
+            c.args(["--release"]);
         }
         let o = c.output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -117,7 +117,7 @@ fn rt_sync_contended_relock_is_a_deadlock_101_native() {
         let mut c = Command::new(exe());
         c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
         if release {
-            c.args(["--release", "--allow-bundle"]);
+            c.args(["--release"]);
         }
         let o = c.output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
@@ -156,7 +156,7 @@ fn rt_sync_relock_with_busy_second_thread_is_a_deadlock_101_everywhere() {
         let mut c = Command::new(exe());
         c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
         if release {
-            c.args(["--release", "--allow-bundle"]);
+            c.args(["--release"]);
         }
         let o = c.output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));

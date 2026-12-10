@@ -89,7 +89,7 @@ end t.pred.test_both
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     // AR4: 証明した `-` は KIR に下ろせ (木走査へ退避せず)、LLVM でも走る。
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
-    assert!(all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+    assert!(!all.contains("falling back"), "{}", all);
     // 信頼のビルド (--release) は検算器が溢れないことを確かめ直したうえで証明書を出す。
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));

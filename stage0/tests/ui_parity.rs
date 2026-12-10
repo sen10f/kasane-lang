@@ -60,7 +60,6 @@ fn native_bin(drv_dir: &Path, kind: &str, drv_name: &str) -> PathBuf {
 fn has_bundle_fallback(out: &str) -> bool {
     out.contains("the interpreter bundle is used")
         || out.contains("native backend skipped")
-        || out.contains("bundle fallback")
 }
 
 #[test]

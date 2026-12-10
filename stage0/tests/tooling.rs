@@ -167,11 +167,15 @@ end t.main.test_scalar_display
 ";
     let src = format!("{}\n{}", main_wrap("", ""), test);
     let t = Tmp::new("scalar_display_both", &src);
-    let o = run(&["test", "--both"], &t.0);
+    // 配列の繰り返し式は KIR に下ろせない: `--both` は E9040 で止まるので、VM の結果だけを確かめる。
+    let o = run(&["test"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    // 配列の繰り返し式は KIR に下ろせないので、機械語 (LLVM) で比べる。
-    assert!(out.contains("test t.main.test_scalar_display ... ok (both: bundle (llvm skipped: "), "{}", out);
+    assert!(out.contains("test t.main.test_scalar_display ... ok"), "{}", out);
+    let b = run(&["test", "--both"], &t.0);
+    let bout = text(&b.stdout);
+    assert_eq!(b.status.code(), Some(1), "{}{}", bout, text(&b.stderr));
+    assert!(bout.contains("test t.main.test_scalar_display ... FAILED: E9040: "), "{}", bout);
 }
 
 /// `str` / `String` の `to_string`、スライス `Iter.count`、`&str` / `&[T]` / Option / Result の派生比較
@@ -224,10 +228,10 @@ end t.main.test_d_to_string
     let t = Tmp::new("str_slice_option_result_sig", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    // KIR に下ろせない 2 本はバンドルへ退避せず E9040 で失敗にする。
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
     for name in ["test_a_option_result_cmp", "test_b_slice_count"] {
-        // 機械語とインタプリタの結果が一致する (KIR に下ろせないので LLVM で比べる)。
-        assert!(out.contains(&format!("t.main.{} ... ok (both: bundle (llvm skipped: ", name)), "{}", out);
+        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
     }
     // `&str` / `String` の比較 (`cmp` / `eq`) は KIR に下りる (Kasane 版のマップのキーに要る。段 2): 機械語で比べる。
     assert!(out.contains("t.main.test_c_str_derived_cmp ... ok (both: llvm)"), "{}", out);
@@ -346,9 +350,9 @@ end t.main.test_h_count_boundaries
     let t = Tmp::new("derived_cmp_boundaries", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
     for name in ["test_e_option_boundaries", "test_f_result_boundaries", "test_h_count_boundaries"] {
-        assert!(out.contains(&format!("t.main.{} ... ok (both: bundle (llvm skipped: ", name)), "{}", out);
+        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
     }
     // `&str` の比較の境界は KIR に下りる (段 2 の `&str` のキー): 機械語で比べる。
     assert!(out.contains("t.main.test_g_str_boundaries ... ok (both: llvm)"), "{}", out);
@@ -511,8 +515,8 @@ end t.main.test_add_const_cast_const
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("t.main.test_add_const_cast_const ... ok (both: bundle (llvm skipped: "), "{}", out);
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("t.main.test_add_const_cast_const ... FAILED: E9040: "), "{}", out);
 }
 
 // ---- `test --both`: 機械語 (KIR → LLVM、作れなければバンドル) との比較と、バンドルへの退避 ----
@@ -542,7 +546,7 @@ fn test_both_runs_kir_tests_as_llvm_executables() {
     assert!(out.contains("test t.main.test_ok ... ok (both: llvm)"), "{}", out);
     assert!(out.contains("test t.main.test_fail ... FAILED: assertion failed: left: 1, right: 2 (both: llvm)"), "{}", out);
     assert!(out.contains("1 passed; 1 failed"), "{}", out);
-    assert!(out.contains("compared with: llvm 2, bundle fallback 0"), "{}", out);
+    assert!(out.contains("compared with: llvm 2"), "{}", out);
     assert!(!out.contains("both: bundle") && !out.contains("disagree"), "{}", out);
     assert!(t.0.join("target").join("test-llvm").is_dir(), "no llvm test executable: {}", out);
 }
@@ -570,7 +574,7 @@ fn test_both_compares_llvm_panics_with_the_tree_walker() {
     assert!(out.contains("test t.main.test_overflow ... FAILED: attempt to add with overflow (both: llvm)"), "{}", out);
     assert!(out.contains("test t.main.test_assert ... FAILED: assertion failed: left: 1, right: 2 (both: llvm)"), "{}", out);
     assert!(!out.contains("disagree"), "{}", out);
-    assert!(out.contains("compared with: llvm 5, bundle fallback 0"), "{}", out);
+    assert!(out.contains("compared with: llvm 5"), "{}", out);
 }
 
 #[test]
@@ -594,12 +598,12 @@ fn test_both_runs_a_test_without_uses_that_calls_alloc_and_console_functions_on_
     assert!(out.contains("test t.main.test_alloc_and_console_callees_fail ... FAILED: assertion failed: left: 1, right: 2 (both: llvm)"), "{}", out);
     assert!(!out.contains("(both: native") && !out.contains("both: bundle"), "{}", out);
     assert!(!out.contains("disagree"), "{}", out);
-    assert!(out.contains("compared with: llvm 3, bundle fallback 0"), "{}", out);
+    assert!(out.contains("compared with: llvm 3"), "{}", out);
     assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
 }
 
 #[test]
-fn test_both_falls_back_from_llvm_to_the_bundle_with_the_reason() {
+fn test_both_stops_with_e9040_when_llvm_cannot_lower_a_test() {
     // `i128.successor` は Option<i128> の戻り値のため KIR に下ろせない (段階 1 の対象外) ので、LLVM は理由を出してバンドルへ退避する (以前の例 `char.is_ascii_digit` は kir/native-gaps-3 で下りるようになった)。
     // バンドルの文言は木走査と同じなので一致になる。
     let src = format!(
@@ -610,13 +614,11 @@ fn test_both_falls_back_from_llvm_to_the_bundle_with_the_reason() {
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("test t.main.test_mixed ... FAILED: attempt to add with overflow (both: bundle (llvm skipped: "), "{}", out);
-    // `BOTH_SRC` の test_ok は LLVM で比べる (clang が無ければバンドル)。
-    if clang_available() {
-        assert!(out.contains("compared with: llvm 1, bundle fallback 1"), "{}", out);
-    } else {
-        assert!(out.contains("compared with: llvm 0, bundle fallback 2"), "{}", out);
-    }
+    // 退避せず、その試験だけを E9040 で失敗にする (理由つき)。VM の結果 (オーバーフロー) とは比べない。
+    assert!(out.contains("test t.main.test_mixed ... FAILED: E9040: cannot make a native executable for this test: "), "{}", out);
+    assert!(!out.contains("attempt to add with overflow") && !out.contains("both: bundle"), "{}", out);
+    // `BOTH_SRC` の test_ok は LLVM で比べる。
+    assert!(out.contains("compared with: llvm 1"), "{}", out);
     assert!(!out.contains("disagree"), "{}", out);
 }
 
@@ -651,14 +653,14 @@ fn test_both_compares_failure_classes_when_both_backends_fail() {
     if clang_available() {
         assert!(out.contains("test t.main.test_overflow ... FAILED: attempt to add with overflow (both: llvm)"), "{}", out);
         assert!(out.contains("test t.main.test_assert ... FAILED: assertion failed: left: 1, right: 2 (both: llvm)"), "{}", out);
-        assert!(out.contains("compared with: llvm 3, bundle fallback 0"), "{}", out);
+        assert!(out.contains("compared with: llvm 3"), "{}", out);
     }
     assert!(!out.contains("disagree"), "{}", out);
 }
 
 #[test]
-fn test_both_falls_back_to_the_bundle_when_llvm_cannot_build_128_bit_integers() {
-    // 128 ビットの値・除算・剰余は KIR (LLVM) に下ろせないので、LLVM の理由を出してバンドルで比べる。
+fn test_both_stops_with_e9040_when_llvm_cannot_build_128_bit_integers() {
+    // 128 ビットの値・除算・剰余は KIR (LLVM) に下ろせないので、E9040 で失敗にする (バンドルへは退避しない)。
     let src = format!(
         "{}\ntest t.main.test_wide\n    core.check.eq(5i128.checked_add(0i128), Some(5i128))\nend t.main.test_wide\n\
          test t.main.test_div\n    let m = core.num.i128.MIN\n    core.check.eq(m.checked_rem(-1i128), None)\nend t.main.test_div\n",
@@ -667,16 +669,12 @@ fn test_both_falls_back_to_the_bundle_when_llvm_cannot_build_128_bit_integers() 
     let t = Tmp::new("both_bundle", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("test t.main.test_wide ... ok (both: bundle (llvm skipped: "), "{}", out);
-    assert!(out.contains("test t.main.test_div ... ok (both: bundle (llvm skipped: "), "{}", out);
-    assert!(out.contains("3 passed; 0 failed"), "{}", out);
-    if clang_available() {
-        assert!(out.contains("test t.main.test_ok ... ok (both: llvm)"), "{}", out);
-        assert!(out.contains("compared with: llvm 1, bundle fallback 2"), "{}", out);
-    } else {
-        assert!(out.contains("compared with: llvm 0, bundle fallback 3"), "{}", out);
-    }
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("test t.main.test_wide ... FAILED: E9040: "), "{}", out);
+    assert!(out.contains("test t.main.test_div ... FAILED: E9040: "), "{}", out);
+    assert!(out.contains("1 passed; 2 failed"), "{}", out);
+    assert!(out.contains("test t.main.test_ok ... ok (both: llvm)"), "{}", out);
+    assert!(out.contains("compared with: llvm 1"), "{}", out);
 }
 
 #[test]
@@ -704,15 +702,10 @@ fn float_specials_and_unsigned_from_str_radix_agree_with_native() {
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
     assert!(out.contains(&format!("{} passed; 0 failed", checks.len())), "{}", out);
-    // 整数・浮動小数の比較と `from_str_radix` の一部は LLVM で比べる (下ろせないものは理由を出してバンドルへ退避する)。
-    if clang_available() {
-        // 浮動小数の `core.check.eq` は KIR に下ろせる (kir_rt.c の表示)。`from_str_radix` の 3 本は退避する。
-        // `from_str_radix` と `Result != Result` (集成体のペイロード、kir/option-eq) も KIR に下ろせるので、全件 LLVM で比べる。
-        assert_eq!(out.matches("(both: llvm)").count(), 8, "{}", out);
-        assert_eq!(out.matches("(both: bundle (llvm skipped: ").count(), 0, "{}", out);
-    } else {
-        assert_eq!(out.matches("(both: bundle").count(), checks.len(), "{}", out);
-    }
+    // 整数・浮動小数の比較と `from_str_radix` は LLVM で比べる。
+    // 浮動小数の `core.check.eq`・`from_str_radix`・`Result != Result` (集成体のペイロード、kir/option-eq) は KIR に下りるので、全件 LLVM で比べる。
+    assert_eq!(out.matches("(both: llvm)").count(), 8, "{}", out);
+    assert!(!out.contains("FAILED"), "{}", out);
 }
 
 #[test]
@@ -722,13 +715,16 @@ fn i128_u128_checked_and_wrapping_native() {
         test t.main.test_i128_min\n    let m = core.num.i128.MIN\n    core.check.eq(m.wrapping_sub(1i128), core.num.i128.MAX)\n    core.check.eq(m.checked_add(-1i128), None)\nend t.main.test_i128_min\n\n\
         test t.main.test_u128_max\n    let m = core.num.u128.MAX\n    core.check.eq(m.wrapping_add(1u128), 0u128)\n    core.check.eq(m.checked_add(1u128), None)\nend t.main.test_u128_max\n";
     let t = Tmp::new("i128_u128_checked_wrapping", src);
-    let o = run(&["test", "--both"], &t.0);
+    // 128 ビットの定数は KIR に下ろせないので、VM の結果だけを確かめ、`--both` は E9040 で止まる。
+    let o = run(&["test"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
     assert!(out.contains("2 passed; 0 failed"), "{}", out);
-    // 128 ビットの定数は KIR に下ろせないので、LLVM の理由を出してバンドルで比べる。
+    let b = run(&["test", "--both"], &t.0);
+    let bout = text(&b.stdout);
+    assert_eq!(b.status.code(), Some(1), "{}{}", bout, text(&b.stderr));
     for name in ["t.main.test_i128_min", "t.main.test_u128_max"] {
-        assert!(out.contains(&format!("{name} ... ok (both: bundle (llvm skipped: ")), "{}", out);
+        assert!(bout.contains(&format!("{name} ... FAILED: E9040: ")), "{}", bout);
     }
 }
 
@@ -792,10 +788,10 @@ end t.main.test_nested_user_cmp
     let t = Tmp::new("nested_user_cmp", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("2 passed; 0 failed"), "{}", out);
-    assert!(out.contains("t.main.test_nested_enum_order ... ok (both: bundle (llvm skipped: "), "{}", out);
-    assert!(out.contains("t.main.test_nested_enum_order を KIR に下ろせない"), "{}", out);
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("0 passed; 2 failed"), "{}", out);
+    assert!(out.contains("t.main.test_nested_enum_order ... FAILED: E9040: "), "{}", out);
+    assert!(out.contains("t.main.test_nested_user_cmp ... FAILED: E9040: "), "{}", out);
 }
 
 /// LLVM の 128 ビット整数: 確かめた演算 (比較・wrapping・checked_add / sub・単項 `-`・`from_*` の拡張) だけを機械語にし、
@@ -856,16 +852,16 @@ end t.main.test_g_try_conv
     let t = Tmp::new("clif_i128_scope", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("7 passed; 0 failed"), "{}", out);
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("3 passed; 4 failed"), "{}", out);
     assert!(!out.contains("disagree"), "{}", out);
     // 2026-11-21: 128 ビットの `/` `%`・比較・符号反転・`from_i64`/`from_u64` は KIR に下りるようになった (LLVM で比べる)。
-    // バンドルのまま残るのは `Option<i128>` の戻り値 (`checked_*`) と、`Result` の変換の形だけ。
+    // 下ろせず E9040 で失敗になるのは `Option<i128>` の戻り値 (`checked_*`) と、`Result` の変換の形だけ。
     for name in ["test_c_ops", "test_e_cmp_shift", "test_f_neg_conv"] {
         assert!(out.contains(&format!("t.main.{} ... ok (both: llvm)", name)), "{}", out);
     }
     for name in ["test_a_div", "test_b_rem", "test_d_mul", "test_g_try_conv"] {
-        assert!(out.contains(&format!("t.main.{} ... ok (both: bundle (llvm skipped: ", name)), "{}", out);
+        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
     }
 }
 

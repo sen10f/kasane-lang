@@ -13,15 +13,15 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    co
     let t = Tmp::new("build_reasons", src);
     let b = run(&["build"], &t.0);
     let out = text(&b.stdout) + &text(&b.stderr);
-    assert_eq!(b.status.code(), Some(0), "{}{}", out, text(&b.stderr));
+    // バンドルへ退避せず E9040 で止まる。
+    assert_eq!(b.status.code(), Some(1), "{}{}", out, text(&b.stderr));
     // 2 つの下ろせない関数の理由が両方出ること。
     assert!(out.contains("t.call を KIR に下ろせない"), "{}", out);
     assert!(out.contains("t.helper を KIR に下ろせない"), "{}", out);
     // 関数ごとにファイルと行が出ること。
     assert!(out.contains("src/t.ksn:"), "{}", out);
-    // 既定の経路へ退避すること。
-    assert!(out.contains("native backend skipped"), "{}", out);
-    assert!(out.contains("the interpreter bundle is used"), "{}", out);
+    assert!(out.contains("E9040") && !out.contains("interpreter bundle is used"), "{}", out);
+    assert!(!t.0.join("target/debug").exists(), "作りかけの target/debug を残さない");
 }
 
 #[test]

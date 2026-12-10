@@ -206,10 +206,15 @@ end t.main.test_fmt_edges
 "#;
     let src = format!("{}\n{}", main_wrap("", ""), test);
     let t = Tmp::new("fmt_edges_both", &src);
-    let o = run(&["test", "--both"], &t.0);
+    // KIR に下ろせない形: VM の結果だけを確かめ、`--both` は E9040 で止まる。
+    let o = run(&["test"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("test t.main.test_fmt_edges ... ok (both: bundle (llvm skipped: "), "{}", out);
+    assert!(out.contains("test t.main.test_fmt_edges ... ok"), "{}", out);
+    let b = run(&["test", "--both"], &t.0);
+    let bout = text(&b.stdout);
+    assert_eq!(b.status.code(), Some(1), "{}{}", bout, text(&b.stderr));
+    assert!(bout.contains("test t.main.test_fmt_edges ... FAILED: E9040: "), "{}", bout);
 }
 
 

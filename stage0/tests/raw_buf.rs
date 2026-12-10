@@ -59,9 +59,7 @@ fn run_all(name: &str, src: &str) -> String {
     let b = Command::new(exe()).arg("build").current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     assert!(b.status.success(), "{}{}", text(&b.stdout), text(&b.stderr));
     let _ = fs::remove_dir_all(&cache);
-    let launcher = t.0.join("target/debug").join("t");
-    let native = t.0.join("target/debug").join("t");
-    let p = if native.exists() { native } else { launcher };
+    let p = t.0.join("target/debug").join("t");
     let o = Command::new(&p).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&tree.stdout), text(&o.stdout), "build の出力が run と違う");
