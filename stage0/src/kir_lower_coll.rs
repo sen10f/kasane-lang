@@ -3034,7 +3034,7 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
     let borrowed = owns_heap(lw, elem) || matches!(elem, Ty::Agg(_));
     let pay = if borrowed {
         // 所有物を持つ要素: 要素の番地を `bref` に包んで持つ (写さない。17.18)
-        let b = lw.aggs.borrow_mut().bref();
+        let b = lw.aggs.borrow_mut().bref_to(elem);
         Pay::of(b)
     } else {
         Pay::of(elem)
@@ -4827,7 +4827,7 @@ fn user_iter_loop(lw: &mut Lw, e: &V, pat: &V, it_e: &V, body: &V, di: usize, li
             continue;
         }
         if let Ty::Agg(ai) = t {
-            if lw.aggs.borrow().defs[ai as usize].name == "bref" {
+            if super::agg::is_bref_name(&lw.aggs.borrow().defs[ai as usize].name) {
                 let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
                 lw.bind(&n, ptr, Ty::Ptr(0));
                 if let Some(sl) = lw.lookup(&n) {

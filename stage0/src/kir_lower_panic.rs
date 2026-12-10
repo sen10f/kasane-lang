@@ -57,7 +57,7 @@ impl<'a> Lw<'a> {
             return Some(self.err(line, "unwrap の引数は 0 個のはず"));
         }
         Some(self.expr(&f[0]).and_then(|r| match r {
-            Some(recv) if matches!(self.vty(recv), Ty::Opt(Pay::Agg(bi)) if self.agg_def(bi).name == "bref") => self.unwrap_bref(recv, e),
+            Some(recv) if matches!(self.vty(recv), Ty::Opt(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name)) => self.unwrap_bref(recv, e),
             Some(recv) => self.unwrap_on(recv, line, err_src),
             None => Ok(None),
         }))
@@ -117,7 +117,7 @@ impl<'a> Lw<'a> {
         // (値を持つ枝の型, 失敗の枝の判定 (真なら値の枝), 文言, Err の値の型 (整数・() は文言に値を続ける))
         let mut dbg: Option<(Src, Ty)> = None;
         let (pay, good, msg, arg_ty) = match rt {
-            Ty::Opt(Pay::Agg(bi)) if self.agg_def(bi).name == "bref" => {
+            Ty::Opt(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name) => {
                 return self.err(line, "Option<&T> (T は所有物を持つ型) の unwrap は段階 1 の対象外 (借用として取り出す形は `match` の `Some(x)` で書く)");
             }
             Ty::Opt(p) => {

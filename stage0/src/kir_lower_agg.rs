@@ -68,6 +68,11 @@ pub fn is_fat_name(n: &str) -> bool {
     n == "fat" || n.starts_with("fat<")
 }
 
+/// `Option<&T>` のペイロード `bref` (番地 1 つ。型なし) と、中身の型ごとの `bref#N`。
+pub fn is_bref_name(n: &str) -> bool {
+    n == "bref" || n.starts_with("bref#")
+}
+
 /// `Vec` / `String` のヘッダの型の名前 (`vec`、要素が所有物なら `vec<#N>`)。利用者の型は FQN で `.` を含むので衝突しない。
 pub fn is_vec_name(n: &str) -> bool {
     n == "vec" || n.starts_with("vec<")
@@ -270,7 +275,8 @@ impl AggTab {
         match t {
             // `Option<&T>` (T は所有物を持つ型): ペイロードは要素の番地を 1 つ持つ集成体 `bref` (設計_KIR.md 17.18)。
             Src::Named(name, args, _) if name == "Option" && args.len() == 1 && matches!(&args[0], Src::Ref(m, i, _) if self.bref_ref(p, file, *m, i)) => {
-                let b = self.bref();
+                let Src::Ref(_, inner, _) = &args[0] else { unreachable!("bref_ref が Ref を確かめている") };
+                let b = self.bref_for(p, file, inner);
                 Ok(Ty::Opt(Pay::of(b).expect("集成体はペイロードになる")))
             }
             // 組み込みの Option / Result。ペイロードは集成体・unit・入れ子も持てる (設計_KIR.md 11.5)。
@@ -435,6 +441,20 @@ impl AggTab {
     }
 
     /// `Option<&T>` のペイロード: 要素の番地 (`ptr`) 1 つの構造体。借用なので `owns_heap` は偽 (解放しない)。名前は `bref`。
+    /// 要素 `elem` を指す `bref`。`Box` の中身にできる集成体なら番地の欄を `ptr#One(elem)` にした `bref#N` (参照への bitcast が型なしの命令にならない)、それ以外は型なしの `bref`。
+    pub fn bref_to(&mut self, elem: Ty) -> Ty {
+        let Ty::Agg(n) = elem else { return self.bref() };
+        if !self.typable_box_elem(elem) {
+            return self.bref();
+        }
+        let name = format!("bref#{}", n);
+        if let Some(&i) = self.by_name.get(&name) {
+            return Ty::Agg(i);
+        }
+        let pty = self.box_ptr_ty(elem);
+        self.push(name, 8, 8, AggKind::Struct(vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }]))
+    }
+
     pub fn bref(&mut self) -> Ty {
         if let Some(&i) = self.by_name.get("bref") {
             return Ty::Agg(i);
@@ -834,6 +854,14 @@ impl AggTab {
             || matches!(inner, Src::Ref(_, i, _) if matches!(&**i, Src::Prim(s) if s == "str"))
     }
 
+    /// `Option<&inner>` の `bref` (指す先の集成体が分かるなら `bref#N`)。
+    fn bref_for(&mut self, p: &Program, file: &str, inner: &Src) -> Ty {
+        match matches!(inner, Src::Named(..) | Src::Tuple(_)).then(|| self.lower_ty(p, file, inner).ok()).flatten() {
+            Some(t) => self.bref_to(t),
+            None => self.bref(),
+        }
+    }
+
     /// `Option` / `Result` のペイロードの型。スカラー・unit・集成体・入れ子は `Pay` になる (128 ビット整数・参照は拒否)。
     fn pay_of(&mut self, p: &Program, file: &str, t: &Src) -> Result<Pay, String> {
         // `Option<&[T; N]>` は `Option<&[T]>` と同じ値 (`fat`) で持つ。長さ N は型検査が両辺を揃えるので、値には要らない。
@@ -857,7 +885,7 @@ impl AggTab {
         if let Src::Ref(_, inner, _) = t {
             // 集成体への参照 (所有物を持つか否か) は番地 1 つの `bref`: 値の複製では `&mut` の書き込みが残らない。
             if self.bref_ref(p, file, matches!(t, Src::Ref(true, _, _)), inner) {
-                let b = self.bref();
+                let b = self.bref_for(p, file, inner);
                 return Pay::of(b).ok_or_else(|| "bref は Option / Result のペイロードに使えない".to_string());
             }
         }
@@ -2132,7 +2160,7 @@ end t.main
             assert!(names.contains(&want), "型表に {} がない: {:?}", want, names);
         }
         // `fat` / `vec` は、利用者の型ではなくスライス・`Vec` のヘッダ (他の module の `fn` (`std.json` など) を下ろすときに入る)。`(fat,fat)` は `std.path` の `split_at` の結果。
-        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && d.name != "bref" && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
+        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && !is_bref_name(&d.name) && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
             // 期待値は、削除した clif.rs の `layout` / `enum_layout` が出していた配置 (C と同じ規則) を固定したもの。
             let (size, align, offs, vars): (u32, u32, Vec<u32>, Vec<Vec<u32>>) = match d.name.as_str() {
                 "t.A" => (24, 8, vec![0, 8, 16], vec![]),

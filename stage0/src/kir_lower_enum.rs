@@ -668,8 +668,13 @@ impl<'a> Lw<'a> {
             _ => None,
         };
         let a = match bref_pay {
-            Some(Pay::Agg(bi)) if self.agg_def(bi).name == "bref" && matches!(self.vty(a), Ty::Ptr(_) | Ty::Ref(..)) => {
-                let p = if self.vty(a) == Ty::Ptr(0) { a } else { self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(a), a }) };
+            Some(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name) && matches!(self.vty(a), Ty::Ptr(_) | Ty::Ref(..)) => {
+                // 型つきの bref (`bref#N`) の欄へは、参照から直に欄の型へ (型なしの ptr を経由しない)。
+                let fty = match &self.agg_def(bi).kind {
+                    AggKind::Struct(fs) => fs[0].ty,
+                    _ => Ty::Ptr(0),
+                };
+                let p = if matches!(self.vty(a), Ty::Ptr(_)) { a } else { self.emit(fty, Op::Bitcast { src: self.vty(a), a }) };
                 self.emit(Ty::Agg(bi), Op::Make { variant: None, fields: vec![p] })
             }
             _ => a,
@@ -1096,7 +1101,7 @@ impl<'a> Lw<'a> {
                 let pv = self.emit(pay_ty, Op::Payload(v));
                 // `Option<&T>` (T は所有物を持つ型): ペイロードは要素の番地。腕では借用として束縛する (17.18)。
                 if let (Ty::Agg(bi), "Some" | "Ok") = (pay_ty, segs[0].as_str()) {
-                    if self.agg_def(bi).name == "bref" {
+                    if super::agg::is_bref_name(&self.agg_def(bi).name) {
                         let c = self.bref_pat(sub, pv, t, tag_ok, line)?;
                         return Ok(self.emit(Ty::Bool, Op::Bool(BoolOp::And, tag_ok, c)));
                     }
@@ -1439,7 +1444,7 @@ impl<'a> Lw<'a> {
     /// 借用の `&T` (`ref<T>`) に直す。`operand` はその値の式 (型は `src_ty` で `&T` の T を知る)。`bref` でなければ `pv` のまま。
     fn bref_out(&mut self, pv: VId, operand: &V, line: usize) -> LR<VId> {
         let Ty::Agg(bi) = self.vty(pv) else { return Ok(pv) };
-        if self.agg_def(bi).name != "bref" {
+        if !super::agg::is_bref_name(&self.agg_def(bi).name) {
             return Ok(pv);
         }
         let src = self.src_ty(operand)?;
