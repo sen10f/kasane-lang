@@ -100,6 +100,19 @@ struct Ctx<'a> {
     facts: Vec<(Scope, Fact)>,
     /// `facts` の添字を x ごとに (`reach` の探索用)。
     by_x: HashMap<VId, Vec<usize>>,
+    /// 列挙型の tag の事実 (成り立つ範囲, 事実)。
+    tagfacts: Vec<(Scope, TagFact)>,
+    /// ブロック引数 → 入り口 (到達できるブロックの `br` / `br_if` の辺) ごとの値。
+    incoming: HashMap<VId, Vec<VId>>,
+}
+
+/// 列挙型 e の tag の事実: 位置 `load` の `load r` (`r` は `ref<e>`) で読んだ値の tag が k (変種の添字) と比べて等しかった。
+#[derive(Clone, Copy, PartialEq)]
+struct TagFact {
+    r: VId,
+    e: u32,
+    k: u32,
+    load: (usize, usize),
 }
 
 #[derive(Clone, Copy)]
@@ -201,10 +214,10 @@ pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
     (n, e)
 }
 
-/// `scan` に、型なしの Ptr の命令の結果の値 (n 個ぶんの内訳。目録用) を足したもの。
-pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
+fn build_ctx<'a>(m: &'a Module, f: &'a Func) -> Ctx<'a> {
     let mut tys = HashMap::new();
     let mut defs = HashMap::new();
+    let mut incoming: HashMap<VId, Vec<VId>> = HashMap::new();
     for (bi, b) in f.blocks.iter().enumerate() {
         for (v, t) in &b.params {
             tys.insert(*v, *t);
@@ -214,11 +227,33 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
             defs.insert(i.dst, (bi, k + 1, i));
         }
     }
-    let mut c = Ctx { m, tys, defs, dom: Dom::new(f.blocks.len(), &|b| succs(f, b)), f, facts: vec![], by_x: HashMap::new() };
+    let mut c = Ctx { m, tys, defs, dom: Dom::new(f.blocks.len(), &|b| succs(f, b)), f, facts: vec![], by_x: HashMap::new(), tagfacts: vec![], incoming: HashMap::new() };
+    for b in f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)).map(|x| x.1) {
+        let ts: Vec<&Target> = match &b.term {
+            Term::Br(t) => vec![t],
+            Term::BrIf(_, t, e) => vec![t, e],
+            _ => vec![],
+        };
+        for t in ts {
+            for (k, a) in t.1.iter().enumerate() {
+                if let Some(p) = f.blocks.get(t.0).and_then(|tb| tb.params.get(k)) {
+                    incoming.entry(p.0).or_default().push(*a);
+                }
+            }
+        }
+    }
+    c.incoming = incoming;
     c.facts = collect_facts(&c);
     for (k, (_, fa)) in c.facts.iter().enumerate() {
         c.by_x.entry(fa.x).or_default().push(k);
     }
+    c.tagfacts = collect_tag_facts(&c);
+    c
+}
+
+/// `scan` に、型なしの Ptr の命令の結果の値 (n 個ぶんの内訳。目録用) を足したもの。
+pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
+    let c = build_ctx(m, f);
     let mut raw = 0usize;
     let mut errs: Vec<(VId, String)> = vec![];
     let mut raws: Vec<VId> = vec![];
@@ -255,7 +290,14 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         (Ty::Ptr(0), _) => return Err("型なしの ptr から型つきの番地は作れない".into()),
                         (Ty::Ptr(_), Ty::Ptr(0)) => 0,
                         (Ty::Ptr(a), Ty::Ptr(r)) => {
-                            elem_ptradd(&c, at, i.dst, a, r, *p, *off)?;
+                            if enum_area(&c, a).is_some() {
+                                let ft = enum_payload(&c, at, a, *p, *off)?;
+                                if !matches!(c.area(r)?, Area::One(t) if *t == ft) {
+                                    return Err(format!("区域 {} が 1 つの {} ではない (列挙型のペイロードの欄の型)", r, ft.name()));
+                                }
+                            } else {
+                                elem_ptradd(&c, at, i.dst, a, r, *p, *off)?;
+                            }
                             0
                         }
                         _ => 0,
@@ -357,17 +399,28 @@ fn cond_facts(c: &Ctx, cv: VId, on_true: bool, out: &mut Vec<Fact>) {
     }
 }
 
-/// 関数の大小の事実: `index.check i, len` (以降の命令で `i < len`) と、条件分岐の辺 (その辺だけから入るブロックが支配する範囲で成り立つ)。
-fn collect_facts(c: &Ctx) -> Vec<(Scope, Fact)> {
-    let mut out = vec![];
-    // 辺 (bi → to) の事実は、`to` が支配する範囲で成り立つ: bi は `to` に支配されず、`to` へのほかの辺はすべて `to` に支配される側 (戻る辺) から来る
-    // (そのとき `to` への最初の入りは必ずこの辺で、事実に出る値は `to` に支配されない場所で定義されるので、範囲の中では変わらない)。
+/// 辺 (bi → to) の事実が、`to` が支配する範囲で成り立つか (下の `collect_facts` の説明)。
+fn edge_scoped(c: &Ctx, preds: &HashMap<usize, Vec<usize>>, bi: usize, to: usize) -> bool {
+    let others_inside = preds.get(&to).is_some_and(|ps| ps.iter().filter(|p| **p == bi).count() == 1 && ps.iter().all(|p| *p == bi || c.dom.dominates(to, *p)));
+    to != 0 && !c.dom.dominates(to, bi) && others_inside
+}
+
+fn preds_of(c: &Ctx) -> HashMap<usize, Vec<usize>> {
     let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
     for bi in (0..c.f.blocks.len()).filter(|bi| c.dom.reachable(*bi)) {
         for t in succs(c.f, bi) {
             preds.entry(t).or_default().push(bi);
         }
     }
+    preds
+}
+
+/// 関数の大小の事実: `index.check i, len` (以降の命令で `i < len`) と、条件分岐の辺 (その辺だけから入るブロックが支配する範囲で成り立つ)。
+fn collect_facts(c: &Ctx) -> Vec<(Scope, Fact)> {
+    let mut out = vec![];
+    // 辺 (bi → to) の事実は、`to` が支配する範囲で成り立つ: bi は `to` に支配されず、`to` へのほかの辺はすべて `to` に支配される側 (戻る辺) から来る
+    // (そのとき `to` への最初の入りは必ずこの辺で、事実に出る値は `to` に支配されない場所で定義されるので、範囲の中では変わらない)。
+    let preds = preds_of(c);
     for (bi, b) in c.f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
         for (k, j) in b.insts.iter().enumerate() {
             if let Op::IndexCheck { i, len } = j.op {
@@ -376,11 +429,165 @@ fn collect_facts(c: &Ctx) -> Vec<(Scope, Fact)> {
         }
         if let Term::BrIf(cv, t, e) = &b.term {
             for (to, on_true) in [(t.0, true), (e.0, false)] {
-                let others_inside = preds.get(&to).is_some_and(|ps| ps.iter().filter(|p| **p == bi).count() == 1 && ps.iter().all(|p| *p == bi || c.dom.dominates(to, *p)));
-                if to != 0 && !c.dom.dominates(to, bi) && others_inside {
+                if edge_scoped(c, &preds, bi, to) {
                     let mut fs = vec![];
                     cond_facts(c, *cv, on_true, &mut fs);
                     out.extend(fs.into_iter().map(|f| (Scope::Block(to), f)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 列挙型の tag の事実 (`tag (load r) == k` の辺。`and` の真・`or` の偽・`not`・ブロック引数を通す)。ブロック引数は、成り立たない定数の入り口を除いた全入り口が同じ事実を言うときだけ。
+fn tag_facts(c: &Ctx, cv: VId, want: bool, depth: u32) -> Vec<TagFact> {
+    if depth > 8 {
+        return vec![];
+    }
+    let Some(d) = c.defs.get(&cv) else {
+        let Some(args) = c.incoming.get(&cv) else { return vec![] };
+        let mut acc: Option<Vec<TagFact>> = None;
+        for a in args.iter().filter(|a| c.const_of(**a) != Some(!want as i128)) {
+            let fs = tag_facts(c, *a, want, depth + 1);
+            acc = Some(match acc {
+                None => fs,
+                Some(p) => p.into_iter().filter(|x| fs.contains(x)).collect(),
+            });
+        }
+        return acc.unwrap_or_default();
+    };
+    match &d.2.op {
+        Op::Cmp { cc, ty: Ty::I32, a, b } if (*cc == Cc::Eq && want) || (*cc == Cc::Ne && !want) => tag_cmp(c, *a, *b).or_else(|| tag_cmp(c, *b, *a)).into_iter().collect(),
+        Op::Not(x) => tag_facts(c, *x, !want, depth + 1),
+        Op::Bool(BoolOp::And, x, y) if want => [tag_facts(c, *x, true, depth + 1), tag_facts(c, *y, true, depth + 1)].concat(),
+        Op::Bool(BoolOp::Or, x, y) if !want => [tag_facts(c, *x, false, depth + 1), tag_facts(c, *y, false, depth + 1)].concat(),
+        _ => vec![],
+    }
+}
+
+/// `t == k` の `t` が列挙型の値の tag (`tag x`、`x = load r`、`r: ref<列挙型>`) で、`k` が変種の添字の定数のとき。
+fn tag_cmp(c: &Ctx, t: VId, k: VId) -> Option<TagFact> {
+    let kc = c.const_of(k)?;
+    let Some((_, _, Inst { op: Op::Tag(x), ty: Ty::I32, .. })) = c.defs.get(&t) else { return None };
+    let (lb, lp, Inst { op: Op::Load(r), ty: lt, .. }) = c.defs.get(x)? else { return None };
+    let Ty::Ref(_, pt) = *c.tys.get(r)? else { return None };
+    let Ty::Agg(e) = pt.ty() else { return None };
+    let AggKind::Enum(vs) = &c.m.aggs.get(e as usize)?.kind else { return None };
+    (*lt == Ty::Agg(e) && (0..vs.len() as i128).contains(&kc)).then_some(TagFact { r: *r, e, k: kc as u32, load: (*lb, *lp) })
+}
+
+fn collect_tag_facts(c: &Ctx) -> Vec<(Scope, TagFact)> {
+    let preds = preds_of(c);
+    let mut out = vec![];
+    for (bi, b) in c.f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
+        if let Term::BrIf(cv, t, e) = &b.term {
+            for (to, on_true) in [(t.0, true), (e.0, false)] {
+                if edge_scoped(c, &preds, bi, to) {
+                    out.extend(tag_facts(c, *cv, on_true, 0).into_iter().map(|f| (Scope::Block(to), f)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 命令が主記憶へ書きうるか (書かないと言える命令の一覧にないものは、書くとみなす)。
+fn may_write(op: &Op) -> bool {
+    !matches!(
+        op,
+        Op::Const(_) | Op::Arith { .. } | Op::Cmp { .. } | Op::Neg { .. } | Op::FArith { .. } | Op::Shift { .. } | Op::MinMax { .. } | Op::FUn { .. } | Op::FBin { .. } | Op::Conv { .. } | Op::Bitcast { .. } | Op::Not(_) | Op::Bool(..)
+            | Op::BitCount { .. } | Op::Make { .. } | Op::Field { .. } | Op::SetField { .. } | Op::Tag(_) | Op::Load(_) | Op::FieldAddr { .. } | Op::AsShared(_) | Op::Borrow { .. } | Op::ScopeEnd(_) | Op::Carry { .. } | Op::Own { .. }
+            | Op::Reborrow(_) | Op::Some(_) | Op::Ok(_) | Op::Err(_) | Op::Payload(_) | Op::Checked { .. } | Op::FrameBytes { .. } | Op::StaticBytes(_) | Op::GlobalBytes { .. } | Op::PtrAdd { .. } | Op::MemLoad { .. }
+            | Op::IndexCheck { .. } | Op::EffNote { .. } | Op::Alloca
+    )
+}
+
+/// 位置 `from` の命令 (tag の読み) の後から位置 `to` の命令の前まで、通りうる道のどこにも主記憶への書き込みがない (道は CFG の上で見る。`to` が `from` から届かなければ偽)。
+/// `from` をもう一度通る道は、読み直すので数えない (`to` の前に最後に実行された読みから先だけを見る)。
+fn no_write_between(c: &Ctx, from: (usize, usize), to: (usize, usize)) -> bool {
+    let n = c.f.blocks.len();
+    let len = |b: usize| c.f.blocks[b].insts.len();
+    let clean = |b: usize, lo: usize, hi: usize| c.f.blocks[b].insts.get(lo..hi.max(lo)).is_some_and(|is| is.iter().all(|i| !may_write(&i.op)));
+    if from.0 == to.0 && from.1 < to.1 {
+        return clean(from.0, from.1, to.1 - 1);
+    }
+    // 1 辺以上で届くブロック。`from` のブロックには入れるが、そこから先へは広げない (読みの再実行になる)。
+    let reach = |start: usize, next: &dyn Fn(usize) -> Vec<usize>| {
+        let mut seen = vec![false; n];
+        let mut st = next(start);
+        while let Some(b) = st.pop() {
+            if !seen[b] {
+                seen[b] = true;
+                if b != from.0 {
+                    st.extend(next(b));
+                }
+            }
+        }
+        seen
+    };
+    let preds = preds_of(c);
+    let fwd = reach(from.0, &|b| succs(c.f, b));
+    let bwd = reach(to.0, &|b| preds.get(&b).cloned().unwrap_or_default());
+    fwd[to.0] && clean(from.0, from.1, len(from.0)) && clean(to.0, 0, to.1 - 1) && (0..n).all(|b| b == from.0 || !(fwd[b] && bwd[b]) || clean(b, 0, len(b)))
+}
+
+/// 番地・参照の別名 (bitcast・借用・複製) を通り抜けた先の値。
+fn peel(c: &Ctx, mut v: VId) -> VId {
+    for _ in 0..8 {
+        match c.defs.get(&v).map(|d| &d.2.op) {
+            Some(Op::Bitcast { a, .. } | Op::AsShared(a) | Op::Borrow { a, .. } | Op::Reborrow(a)) => v = *a,
+            _ => break,
+        }
+    }
+    v
+}
+
+/// 2 つの番地が同じ値か (別名を通り抜けて同じ値、または同じ位置の `field` / `fieldaddr` で元が同じ番地)。
+fn same_addr(c: &Ctx, v: VId, w: VId) -> bool {
+    let (v, w) = (peel(c, v), peel(c, w));
+    v == w
+        || match (c.defs.get(&v).map(|d| &d.2.op), c.defs.get(&w).map(|d| &d.2.op)) {
+            (Some(Op::Field { a: a1, off: o1 }), Some(Op::Field { a: a2, off: o2 })) | (Some(Op::FieldAddr { a: a1, off: o1 }), Some(Op::FieldAddr { a: a2, off: o2 })) => o1 == o2 && same_addr(c, *a1, *a2),
+            _ => false,
+        }
+}
+
+/// 区域 `a` が列挙型 1 つ (`One(Agg 列挙型)`) なら、その列挙型の添字。
+fn enum_area(c: &Ctx, a: u32) -> Option<u32> {
+    match c.area(a) {
+        Ok(Area::One(Ty::Agg(e))) if matches!(c.m.aggs.get(*e as usize).map(|d| &d.kind), Some(AggKind::Enum(_))) => Some(*e),
+        _ => None,
+    }
+}
+
+/// 列挙型のペイロードの欄の番地: `p` (区域 a = `One(列挙型 e)`) に定数 `off` を足した番地を、変種 k のペイロードの欄の型で型づけてよいときのその型。
+/// 証拠は 3 つ: (1) 同じ番地 (`same_addr`) の列挙型の値を位置 `load` で読んで tag を比べた辺が、この ptr.add を支配する (`tagfacts`)、(2) 比べた定数が変種 k の添字、
+/// (3) 変種 k に位置 `off` の欄があり、その型が返る型。tag を読んでからここまでに主記憶へ書きうる命令がない道だけを通す (`no_write_between`)。
+fn enum_payload(c: &Ctx, at: (usize, usize), a: u32, p: VId, off: VId) -> Result<Ty, String> {
+    let e = enum_area(c, a).ok_or("列挙型の区域ではない")?;
+    let Some(AggKind::Enum(vs)) = c.m.aggs.get(e as usize).map(|d| &d.kind) else { return Err("列挙型の区域ではない".into()) };
+    let o = c.const_of(off).and_then(|o| u32::try_from(o).ok()).ok_or("列挙型のペイロードの番地への ptr.add の位置が定数でない")?;
+    for (_, tf) in c.tagfacts.iter().filter(|(sc, tf)| tf.e == e && matches!(sc, Scope::Block(b) if c.dom.dominates(*b, at.0)) && same_addr(c, tf.r, p)) {
+        if !no_write_between(c, tf.load, at) {
+            continue;
+        }
+        return vs.get(tf.k as usize).and_then(|v| v.fields.iter().find(|f| f.off == o)).map(|f| f.ty).ok_or_else(|| format!("変種 {} に +{} のペイロードの欄がない", tf.k, o));
+    }
+    Err("列挙型のペイロードの番地に、tag を確かめた辺 (同じ値・間に書き込みなし) が支配していない".into())
+}
+
+/// 下ろしの型づけ用の手がかり: 列挙型の区域の番地への ptr.add のうち、`enum_payload` が型を言えるものの (結果の値, 欄の型)。
+pub fn payload_types(m: &Module, f: &Func) -> Vec<(VId, Ty)> {
+    let c = build_ctx(m, f);
+    let mut out = vec![];
+    for (bi, b) in f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
+        for (k, i) in b.insts.iter().enumerate() {
+            if let Op::PtrAdd { p, off } = &i.op {
+                if let Some(Ty::Ptr(a)) = c.tys.get(p) {
+                    if let Ok(t) = enum_payload(&c, (bi, k + 1), *a, *p, *off) {
+                        out.push((i.dst, t));
+                    }
                 }
             }
         }
@@ -1017,5 +1224,153 @@ mod tests {
         // 添字の辺が偽の側 (i >= 2) では通らない。
         let m = module(ar, &var.replace("br_if %7, b1(), b2()", "br_if %7, b2(), b1()"));
         assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    // 列挙型 {Null | Bool(bool@8) | Num(i64@8)}。area#1 = 列挙型 1 つ、area#2 = bool 1 つ、area#3 = i64 1 つ。
+    const ENUM: &str = "agg#0 enum t.J size=16 align=8 {Null() Bool(bool@8) Num(i64@8)}\narea#1 one agg#0\narea#2 one bool\narea#3 one i64\n";
+
+    /// tag (load %0) == k の辺 (b1) で、位置 8 の欄の番地を `ty` の区域 (area#`area`) にする。`mid` は b1 の先頭に挟む命令。
+    fn tag_body(k: u32, area: u32, ty: &str, mid: &str) -> String {
+        format!(
+            "  b0(%0: ref<agg#0>, %20: ptr#3):
+    %1: agg#0 = load %0
+    %2: i32 = tag %1
+    %3: i32 = const.i32 {k}
+    %4: bool = icmp.eq.i32 %2, %3
+    br_if %4, b1(), b2()
+  b1():
+{mid}    %5: ptr#1 = bitcast.ptr#1.ref<agg#0> %0
+    %6: usize = const.usize 8
+    %7: ptr#{area} = ptr.add %5, %6
+    %8: ref<{ty}> = bitcast.ref<{ty}>.ptr#{area} %7
+    %9: unit = const.unit ()
+    ret %9
+  b2():
+    %10: unit = const.unit ()
+    ret %10
+"
+        )
+    }
+
+    fn enum_run(body: &str) -> Result<usize, String> {
+        let m = module(ENUM, body);
+        check(&m, &m.funcs[0])
+    }
+
+    #[test]
+    fn enum_payload_needs_the_tag_of_that_variant() {
+        // 正しい形: 変種 1 (Bool) の tag を確かめた辺の中で、位置 8 の bool の欄。
+        assert_eq!(enum_run(&tag_body(1, 2, "bool", "")), Ok(0));
+        assert_eq!(enum_run(&tag_body(2, 3, "i64", "")), Ok(0));
+        // 別の変種の tag で確かめた形: 変種 2 の tag では位置 8 は i64 なので bool の区域は通らない (逆も)。
+        assert!(enum_run(&tag_body(2, 2, "bool", "")).is_err());
+        assert!(enum_run(&tag_body(1, 3, "i64", "")).is_err());
+        // 欄のない変種 (Null) の tag では型を付けない。
+        assert!(enum_run(&tag_body(0, 2, "bool", "")).is_err());
+        // 変種の数を超える定数では事実にならない。
+        assert!(enum_run(&tag_body(3, 2, "bool", "")).is_err());
+        // tag を確かめない形 (無条件に b1 へ入る): 型を付けない。
+        let no_tag = tag_body(1, 2, "bool", "").replace("br_if %4, b1(), b2()", "br b1()");
+        assert!(enum_run(&no_tag).is_err());
+        // 辺が偽の側 (tag != k の側) では事実にならない。
+        let neg = tag_body(1, 2, "bool", "").replace("br_if %4, b1(), b2()", "br_if %4, b2(), b1()");
+        assert!(enum_run(&neg).is_err());
+        // tag を読んだ値と別の番地の欄は通らない。
+        let other = tag_body(1, 2, "bool", "").replace("b0(%0: ref<agg#0>,", "b0(%0: ref<agg#0>, %30: ref<agg#0>,").replace("bitcast.ptr#1.ref<agg#0> %0", "bitcast.ptr#1.ref<agg#0> %30");
+        assert!(enum_run(&other).is_err());
+    }
+
+    #[test]
+    fn enum_payload_rejects_a_write_between_tag_and_address() {
+        // tag を読んでから番地を作るまでの間の書き込み (store・呼び出し) は、変種が変わりうるので通さない。
+        let st = "    %11: i64 = const.i64 0\n    %12: unit = mem.store.i64 %20 +0, %11\n";
+        assert!(enum_run(&tag_body(1, 2, "bool", st)).is_err());
+        // 書き込みでない命令は挟んでよい。
+        let pure = "    %11: i64 = const.i64 0\n    %12: i64 = add.i64.wrap %11, %11\n";
+        assert_eq!(enum_run(&tag_body(1, 2, "bool", pure)), Ok(0));
+    }
+
+    #[test]
+    fn enum_payload_tag_through_block_param() {
+        // json.write の形: tag の比べを `and` に入れ、偽の入り口が定数 false のブロック引数で受ける。
+        let body = "  b0(%0: ref<agg#0>, %21: bool):
+    br_if %21, b1(), b2()
+  b1():
+    %1: agg#0 = load %0
+    %2: i32 = tag %1
+    %3: i32 = const.i32 1
+    %4: bool = icmp.eq.i32 %2, %3
+    br b3(%4)
+  b2():
+    %15: bool = const.bool false
+    br b3(%15)
+  b3(%16: bool):
+    br_if %16, b4(), b5()
+  b4():
+    %5: ptr#1 = bitcast.ptr#1.ref<agg#0> %0
+    %6: usize = const.usize 8
+    %7: ptr#2 = ptr.add %5, %6
+    %8: ref<bool> = bitcast.ref<bool>.ptr#2 %7
+    %9: unit = const.unit ()
+    ret %9
+  b5():
+    %10: unit = const.unit ()
+    ret %10
+";
+        assert_eq!(enum_run(body), Ok(0));
+        // 偽の入り口が定数 false でない (別の値) と、その入り口からは tag が言えないので通さない。
+        // 途中のブロック (b3) の書き込みは通さない。
+        let wr = body.replace("  b3(%16: bool):\n", "  b3(%16: bool):\n    %17: i64 = const.i64 0\n    %18: unit = mem.store.i64 %20 +0, %17\n").replace("b0(%0: ref<agg#0>, %21: bool)", "b0(%0: ref<agg#0>, %21: bool, %20: ptr#3)");
+        assert!(enum_run(&wr).is_err());
+        let ok = body.replace("b0(%0: ref<agg#0>, %21: bool)", "b0(%0: ref<agg#0>, %21: bool, %20: ptr#3)");
+        assert_eq!(enum_run(&ok), Ok(0));
+        let unknown = body.replace("br b3(%15)", "br b3(%21)");
+        assert!(enum_run(&unknown).is_err());
+    }
+
+    #[test]
+    fn enum_payload_loop_rereads_the_tag_each_round() {
+        // 輪の中で毎回 tag を読み直すなら、番地を使った後の書き込みは次の周の読みで見えるので、通る。
+        let body = "  b0(%0: ref<agg#0>, %20: ptr#3):
+    br b1()
+  b1():
+    %1: agg#0 = load %0
+    %2: i32 = tag %1
+    %3: i32 = const.i32 1
+    %4: bool = icmp.eq.i32 %2, %3
+    br_if %4, b2(), b3()
+  b2():
+    %5: ptr#1 = bitcast.ptr#1.ref<agg#0> %0
+    %6: usize = const.usize 8
+    %7: ptr#2 = ptr.add %5, %6
+    %8: ref<bool> = bitcast.ref<bool>.ptr#2 %7
+    %11: i64 = const.i64 0
+    %12: unit = mem.store.i64 %20 +0, %11
+    br b1()
+  b3():
+    %10: unit = const.unit ()
+    ret %10
+";
+        assert_eq!(enum_run(body), Ok(0));
+        // tag を輪の外で 1 回だけ読むなら、輪の中の書き込みが次の周の番地の前に入るので通らない。
+        let once = "  b0(%0: ref<agg#0>, %20: ptr#3):
+    %1: agg#0 = load %0
+    %2: i32 = tag %1
+    %3: i32 = const.i32 1
+    %4: bool = icmp.eq.i32 %2, %3
+    br_if %4, b1(), b2()
+  b1():
+    %5: ptr#1 = bitcast.ptr#1.ref<agg#0> %0
+    %6: usize = const.usize 8
+    %7: ptr#2 = ptr.add %5, %6
+    %8: ref<bool> = bitcast.ref<bool>.ptr#2 %7
+    %11: i64 = const.i64 0
+    %12: unit = mem.store.i64 %20 +0, %11
+    br b1()
+  b2():
+    %10: unit = const.unit ()
+    ret %10
+";
+        assert!(enum_run(once).is_err());
     }
 }

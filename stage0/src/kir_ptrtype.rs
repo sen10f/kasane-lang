@@ -64,6 +64,7 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
             retype(m, &mut f, &one_of);
         }
         type_ref_casts(m, tab, &mut f);
+        type_enum_payloads(m, tab, &mut f);
         rec_views(m, tab, &mut f);
         // 参照から作った番地の型 (`type_ref_casts`) と見方の型を、借用の複製・読みの結果へ行き渡らせる。
         retype(m, &mut f, &one_of);
@@ -154,6 +155,61 @@ fn type_ref_casts(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg
             m.areas = tab.borrow().areas.clone();
         }
     }
+}
+
+/// 列挙型への参照 (`ref<E>`) から作る番地で使い道が定数の位置の `ptr.add` だけのものは、`E` 1 つの区域の番地にする。そのうえで検算器 (`ptrcheck::payload_types`) が
+/// 「tag を確かめた辺の中」と言える `ptr.add` の結果を、その変種のペイロードの欄の型の区域にする (言えない所は型なしのまま。通らなければ `repair` が取り下げる)。
+fn type_enum_payloads(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::AggTab>, f: &mut Func) {
+    let mut uses: HashMap<VId, (usize, usize)> = HashMap::new();
+    let consts: std::collections::HashSet<VId> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| matches!(i.op, Op::Const(_))).map(|i| i.dst).collect();
+    for b in &f.blocks {
+        for i in &b.insts {
+            for v in operands(&i.op) {
+                uses.entry(v).or_default().0 += 1;
+            }
+            if let Op::PtrAdd { p, off } = &i.op {
+                if consts.contains(off) {
+                    uses.entry(*p).or_default().1 += 1;
+                }
+            }
+        }
+        let term: Vec<VId> = match &b.term {
+            Term::Br(t) => t.1.clone(),
+            Term::BrIf(c, t, e) => [vec![*c], t.1.clone(), e.1.clone()].concat(),
+            Term::Ret(v) => vec![*v],
+            Term::Unreachable => vec![],
+        };
+        for v in term {
+            uses.entry(v).or_default().0 += 1;
+        }
+    }
+    let mut any = false;
+    for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+        let (Op::Bitcast { src: Ty::Ref(_, pt), .. }, Ty::Ptr(0)) = (&i.op, i.ty) else { continue };
+        let Ty::Agg(ai) = pt.ty() else { continue };
+        if matches!(m.aggs[ai as usize].kind, AggKind::Enum(_)) && uses.get(&i.dst).is_some_and(|(all, adds)| all == adds && *all > 0) {
+            i.ty = Ty::Ptr(tab.borrow_mut().area(Area::One(Ty::Agg(ai))));
+            any = true;
+        }
+    }
+    if any {
+        m.areas = tab.borrow().areas.clone();
+    }
+    // 基点の型が列挙型の区域の ptr.add (参照から作った番地のほか、`field` で読んだ型つきの番地を含む) が 1 つもなければ、検算器へ聞くまでもない。
+    let tys = types_of(f);
+    let enum_area = |t: Option<&Ty>| matches!(t, Some(Ty::Ptr(k)) if matches!(m.areas.get((*k as usize).wrapping_sub(1)), Some(Area::One(Ty::Agg(e))) if matches!(m.aggs[*e as usize].kind, AggKind::Enum(_))));
+    if !f.blocks.iter().flat_map(|b| b.insts.iter()).any(|i| matches!(&i.op, Op::PtrAdd { p, .. } if enum_area(tys.get(p)))) {
+        return;
+    }
+    let hints = ptrcheck::payload_types(m, f);
+    for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+        if let Some((_, t)) = hints.iter().find(|(d, _)| *d == i.dst) {
+            if !matches!(t, Ty::Unit | Ty::Ref(..) | Ty::Res(..)) {
+                i.ty = Ty::Ptr(tab.borrow_mut().area(Area::One(*t)));
+            }
+        }
+    }
+    m.areas = tab.borrow().areas.clone();
 }
 
 /// 確保したばかりのバイト列 (`heap.alloc n`) を後で 1 バイト要素の列の型つきの番地にしている (`bitcast ptr → ptr#k`) とき、
