@@ -260,8 +260,9 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let i_eq = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: i, b: s_len });
-    lw.branch(i_eq, (xb, slot_vals(lw, &slots)), (hb2, head_args(lw, &[i], &slots)));
+    // `i < s_len` で続ける (`i == s_len` で抜ける形では添字 < 長さが辺の事実にならず、検算器が番地を型つきにできない)。
+    let i_lt = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: s_len });
+    lw.branch(i_lt, (hb2, head_args(lw, &[i], &slots)), (xb, slot_vals(lw, &slots)));
     // hb2 は i < s_len の continuation。i とスロットを再受け取りし、先に読み出しと分岐を行う。
     lw.cur = Some(hb2);
     let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: i });
@@ -298,11 +299,11 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     lw.branch(lt_f0, (w3, head_args(lw, &[t2i], &slots)), (w4, head_args(lw, &[t2i], &slots)));
 
     // ---- w2(i, slots): 2 バイト ----
-    width_block(lw, 2, 0x1F, 6, w2, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 2, 0x1F, 6, w2, db, &s_ptr, s_len, &slots, &slot_tys)?;
     // ---- w3(i, slots): 3 バイト ----
-    width_block(lw, 3, 0x0F, 12, w3, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 3, 0x0F, 12, w3, db, &s_ptr, s_len, &slots, &slot_tys)?;
     // ---- w4(i, slots): 4 バイト ----
-    width_block(lw, 4, 0x07, 18, w4, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 4, 0x07, 18, w4, db, &s_ptr, s_len, &slots, &slot_tys)?;
 
     // ---- done(ch:u32, width:usize, i, slots) ----
     lw.cur = Some(db);
@@ -336,7 +337,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
 /// 幅 `n` バイトの UTF-8 復号ブロック。`lead_mask` は先頭バイトのマスク、`lead_shift` は
 /// 先頭バイトのシフト量。復号した `ch` と `width=n` を `done` へ渡す。
 fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
-    blk: usize, db: usize, s_ptr: &VId, slots: &[usize], slot_tys: &[Ty]) -> LR<()> {
+    blk: usize, db: usize, s_ptr: &VId, s_len: VId, slots: &[usize], slot_tys: &[Ty]) -> LR<()> {
     lw.cur = Some(blk);
     let i = lw.blocks[blk].params[0].0;
     for (k, s) in slots.iter().enumerate() {
@@ -347,8 +348,7 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
     for k in 0..n {
         let kc = lw.emit(Ty::Usize, Op::Const(k as i128));
         let ik = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: kc });
-        let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: *s_ptr, off: ik });
-        let b = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
+        let b = load_byte_checked(lw, *s_ptr, ik, s_len);
         let bu32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b });
         let masked = if k == 0 {
             let cm = lw.emit(Ty::U32, Op::Const(lead_mask as i128));
@@ -374,6 +374,24 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
     let w = lw.emit(Ty::Usize, Op::Const(n as i128));
     lw.goto(db, done_args(lw, ch, w, i, slots));
     Ok(())
+}
+
+/// `ptr[idx]` を `idx < len` を確かめて読む (外れたら 0。正しい UTF-8 では起きない)。確かめる辺の事実が、検算器に添字 < 長さを言わせる。呼び出し後の `lw.cur` は合流のブロック。
+fn load_byte_checked(lw: &mut Lw, ptr: VId, idx: VId, len: VId) -> VId {
+    let lt = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: idx, b: len });
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[Ty::U8]);
+    lw.branch(lt, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: idx });
+    let b = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
+    lw.goto(mb, vec![b]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::U8, Op::Const(0));
+    lw.goto(mb, vec![z]);
+    lw.cur = Some(mb);
+    mp[0]
 }
 
 fn done_args(lw: &Lw, ch: VId, width: VId, i: VId, slots: &[usize]) -> Vec<VId> {

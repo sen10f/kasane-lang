@@ -267,6 +267,8 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         }
                         // 区域を忘れる向き (型の流れと同じ。型なしの Ptr の命令にはならない)。
                         (Ty::Ptr(_), Ty::Ptr(0)) => 0,
+                        // 集成体 1 つの区域 (`One(agg)`) ⇔ その集成体と同じ配置の見出しの区域 (`Rec`)。欄ごとの型が同じなので、参照 ⇔ 区域と同じ理由で範囲の内。
+                        (Ty::Ptr(j), Ty::Ptr(k)) if j != k && one_rec_pair(c.m, j, k) => 0,
                         (Ty::Ptr(j), Ty::Ptr(k)) if j != k => return Err("型つきの ptr どうしの bitcast は使えない (忘れる向きは型の流れ、作る向きは型なしの ptr から)".into()),
                         _ => 0,
                     },
@@ -444,6 +446,15 @@ fn rec_is_agg(m: &Module, size: u32, fields: &[(u32, Ty)], ai: u32) -> bool {
     let Some(d) = m.aggs.get(ai as usize) else { return false };
     let AggKind::Struct(fs) = &d.kind else { return false };
     d.size == size && fs.len() == fields.len() && fs.iter().zip(fields).all(|(f, (o, t))| f.off == *o && f.ty == *t)
+}
+
+/// 区域 j, k の一方が `One(Agg ai)`、他方がその構造体と同じ配置の `Rec` か。
+pub fn one_rec_pair(m: &Module, j: u32, k: u32) -> bool {
+    let at = |x: u32| m.areas.get((x as usize).wrapping_sub(1));
+    match (at(j), at(k)) {
+        (Some(Area::One(Ty::Agg(ai))), Some(Area::Rec { size, fields })) | (Some(Area::Rec { size, fields }), Some(Area::One(Ty::Agg(ai)))) => rec_is_agg(m, *size, fields, *ai),
+        _ => false,
+    }
 }
 
 fn one_of(c: &Ctx, k: u32, t: Ty, what: &str) -> Result<usize, String> {

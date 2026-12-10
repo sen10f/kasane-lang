@@ -64,6 +64,9 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
             retype(m, &mut f, &one_of);
         }
         type_ref_casts(m, tab, &mut f);
+        rec_views(m, tab, &mut f);
+        // 参照から作った番地の型 (`type_ref_casts`) と見方の型を、借用の複製・読みの結果へ行き渡らせる。
+        retype(m, &mut f, &one_of);
         fix_stores(m, tab, &mut f);
         repair(m, &mut f);
         coerce(m, &mut f, &sigs);
@@ -136,14 +139,53 @@ fn type_ref_casts(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg
     for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
         let (Op::Bitcast { src: Ty::Ref(_, pt), .. }, Ty::Ptr(0)) = (&i.op, i.ty) else { continue };
         let Ty::Agg(ai) = pt.ty() else { continue };
-        let Some(AggDef { size, kind: AggKind::Struct(fs), .. }) = m.aggs.get(ai as usize) else { continue };
-        let ok = fs.iter().all(|f| f.ty.is_ptr() || f.ty.is_int() || f.ty.is_float() || f.ty == Ty::Bool) && !fs.is_empty();
-        if ok {
-            let rec = Area::Rec { size: *size, fields: fs.iter().map(|f| (f.off, f.ty)).collect() };
+        if let Some(rec) = agg_rec(m, ai) {
             i.ty = Ty::Ptr(tab.borrow_mut().area(rec));
             m.areas = tab.borrow().areas.clone();
         }
     }
+}
+
+/// 構造体 `ai` の配置そのものの `Rec` (欄がスカラー・番地・usize だけのもの)。
+fn agg_rec(m: &Module, ai: u32) -> Option<Area> {
+    let Some(AggDef { size, kind: AggKind::Struct(fs), .. }) = m.aggs.get(ai as usize) else { return None };
+    let ok = fs.iter().all(|f| f.ty.is_ptr() || f.ty.is_int() || f.ty.is_float() || f.ty == Ty::Bool) && !fs.is_empty();
+    ok.then(|| Area::Rec { size: *size, fields: fs.iter().map(|f| (f.off, f.ty)).collect() })
+}
+
+/// 集成体 1 つの区域 (`One(agg)`) の番地の読み書きは、同じ配置の `Rec` の番地へ移して (検算器が通す bitcast) 欄ごとに読み書きする。
+fn rec_views(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::AggTab>, f: &mut Func) -> bool {
+    let tys = types_of(f);
+    let mut next = fresh(f);
+    let mut any = false;
+    for b in f.blocks.iter_mut() {
+        let old = std::mem::take(&mut b.insts);
+        // 同じブロックの同じ番地は同じ見方を使い回す (読んだ ptr と長さの組が同じ入れ物からと分かるように)。
+        let mut views: HashMap<VId, VId> = HashMap::new();
+        for mut i in old {
+            if let Op::MemLoad { p, .. } | Op::MemStore { p, .. } = &mut i.op {
+                if let Some(Ty::Ptr(k)) = tys.get(p).copied() {
+                    if let Some(Area::One(Ty::Agg(ai))) = m.areas.get((k as usize).wrapping_sub(1)) {
+                        if let Some(rec) = agg_rec(m, *ai) {
+                            if let Some(v) = views.get(p) {
+                                *p = *v;
+                            } else {
+                                let ra = tab.borrow_mut().area(rec);
+                                m.areas = tab.borrow().areas.clone();
+                                b.insts.push(Inst { dst: next, ty: Ty::Ptr(ra), op: Op::Bitcast { src: Ty::Ptr(k), a: *p } });
+                                views.insert(*p, next);
+                                *p = next;
+                                next += 1;
+                            }
+                            any = true;
+                        }
+                    }
+                }
+            }
+            b.insts.push(i);
+        }
+    }
+    any
 }
 
 /// 要素の列の型つき ptr を +0 に書く大きさ 24 以上の `frame.bytes` (Vec・String の見出しの局所) の型を、見出しの区域 `Rec {ptr#k, len, cap}` の番地にする。
@@ -280,7 +322,8 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
     for _ in 0..8 {
         let mut changed = false;
         // ブロック引数 (入口以外): どの入り口の値も同じ型つきの番地なら、その型にする (ループで持ち回す見出しの番地など)。
-        let mut incoming: HashMap<(usize, usize), Option<Ty>> = HashMap::new();
+        // 引数どうしが輪で回る (ループで持ち回す) ので、型なしの引数は「未定」から始めて、入り口の型の合流 (一致か食い違い) を変わらなくなるまで回す。
+        let mut incoming: HashMap<(usize, usize), Vec<VId>> = HashMap::new();
         for b in &f.blocks {
             let targets: Vec<&Target> = match &b.term {
                 Term::Br(t) => vec![t],
@@ -289,17 +332,46 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
             };
             for t in targets {
                 for (k, v) in t.1.iter().enumerate() {
-                    let ty = tys.get(v).copied();
-                    let e = incoming.entry((t.0, k)).or_insert(ty);
-                    if *e != ty {
-                        *e = None;
-                    }
+                    incoming.entry((t.0, k)).or_default().push(*v);
                 }
             }
         }
-        for (bi, b) in f.blocks.iter_mut().enumerate().skip(1) {
-            for (k, p) in b.params.iter_mut().enumerate() {
-                if let (Ty::Ptr(0), Some(Some(t))) = (p.1, incoming.get(&(bi, k))) {
+        // None = 未定 (まだ入り口の型が分からない)、Some(None) = 食い違い、Some(Some(t)) = 型 t。
+        let mut lat: HashMap<VId, Option<Option<Ty>>> = HashMap::new();
+        for b in f.blocks.iter().skip(1) {
+            for p in b.params.iter().filter(|p| p.1 == Ty::Ptr(0)) {
+                lat.insert(p.0, None);
+            }
+        }
+        for _ in 0..64 {
+            let mut moved = false;
+            for (bi, b) in f.blocks.iter().enumerate().skip(1) {
+                for (k, p) in b.params.iter().enumerate().filter(|(_, p)| p.1 == Ty::Ptr(0)) {
+                    let mut cur: Option<Option<Ty>> = None;
+                    for v in incoming.get(&(bi, k)).into_iter().flatten() {
+                        let x = match lat.get(v) {
+                            Some(l) => *l,
+                            None => Some(tys.get(v).copied()),
+                        };
+                        cur = match (cur, x) {
+                            (c, None) => c,
+                            (None, x) => x,
+                            (Some(a), Some(b)) => Some(if a == b { a } else { None }),
+                        };
+                    }
+                    if lat[&p.0] != cur {
+                        lat.insert(p.0, cur);
+                        moved = true;
+                    }
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        for b in f.blocks.iter_mut().skip(1) {
+            for p in b.params.iter_mut() {
+                if let (Ty::Ptr(0), Some(Some(Some(t)))) = (p.1, lat.get(&p.0)) {
                     if typed(*t) {
                         p.1 = *t;
                         tys.insert(p.0, *t);
