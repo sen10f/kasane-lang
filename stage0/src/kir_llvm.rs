@@ -1264,8 +1264,15 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     crate::ir_check::check(&out, &externs)?;
     // 関数ごとの照合 (信頼の変換 5.2 の絞った形): KIR の整数の除算・剰余の数を、複製 (`.d`・`.slow`・`.w`) も含め define の上限にする。
     let mut budget: HashMap<String, usize> = HashMap::new();
-    for f in &m.funcs {
-        let n = f.blocks.iter().flat_map(|b| &b.insts).filter(|i| matches!(i.op, Op::Arith { op: Aop::Div | Aop::Rem, .. })).count();
+    // 本体を手書きの IR に差し替える関数 (thread_override: チャネルの待ちなど、処理系の固定の文面) は KIR と対応しないので照らさない。
+    for f in m.funcs.iter().filter(|f| thread_override(&f.key, m).is_none()) {
+        // 除算・剰余を出す命令: 割り算そのもの、Option を返す checked の割り算、シフト (量を `urem` で幅に畳む)。
+        let n = f
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter(|i| matches!(i.op, Op::Arith { op: Aop::Div | Aop::Rem, .. } | Op::Checked { op: Aop::Div | Aop::Rem, .. } | Op::Shift { .. }))
+            .count();
         let base = fname(&f.key);
         let base = &base[2..base.len() - 1];
         for suf in ["", ".d", ".slow", ".w"] {
