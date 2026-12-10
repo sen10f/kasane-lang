@@ -151,3 +151,11 @@
 ### 7.5 Mutex の残り
 
 スレッドへ `&m` を渡す形・`Arc<Mutex<T>>`・返す形は局所の値なしの設計では下りない。必要になったらヒープに置く (`Drop` で `pthread_mutex_destroy` + 解放) 設計へ広げる (見積もり: 中。`Kind::Mutex` を所有の値 (`Owned::Val`) にして `drop_value` に足す)。
+
+### 7.6 dev 取り込みで出た退行 (未解決。fast の結果)
+
+`par_test --tier fast --profile dev-fast` の失敗のうち、試験の見本が下りるようになっただけのもの (`build_reasons`・`kverify_lowered`・`toolchain_trust`) は、連鎖した `std.io.stdout().flush()` の見本へ替えて直した。残る失敗は dev の型つきの Ptr (w/s5ptr) との取り込みで出た退行で、128 ビット・Mutex・Box<dyn> とは無関係:
+
+- `tooling.rs::derived_cmp_and_iter_count_boundaries_run_native` (局所の反復子 `let mut it = v.iter(); it.next()`): `slice_next` (`kir_lower_str.rs`) が ptr を要素幅だけ進めた組を `Make` し直すと、`kir_ptrtype::legalize` が `ptr.add` の結果を `One` の区域 (`ptr#3`) と推測して別の `fat` (agg#7) を作り、スロットの `fat<u32>` (agg#9) への store が「store の被演算子の型が合わない」になる。直し方の候補: 反復子の値を `{ptr (動かさない), len, pos}` にして、`next` は `index.check pos < len` つきの要素の番地 (Vec の添字と同じ型つきの道) で読む。見積もり: 小〜中。`KSN_DUMP_BAD=1 ksn kir <fn>` で検査に落ちた関数の KIR を stderr に出せる (この枝で足した診断用)。
+- `kir_notes_native.rs` の `struct_field_vec_ref_return_works_in_native`・`json_and_vec_ref_together_in_native` (`fn all(self: &Store) -> &Vec<String> { &self.notes }`): `本体の値の型が戻り値の型と合わない (ptr / ptr#3)`。dev では通る形なので、取り込みの解決 (または dev との差分) のどこかで戻り値の型が型つきになる。未調査。
+- `ui_parity` は指示どおり直さない。

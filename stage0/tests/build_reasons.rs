@@ -5,11 +5,11 @@ use common::*;
 
 #[test]
 fn build_shows_all_lower_reasons() {
-    // 128 ビット整数を `Option` に入れる形 (`Option<i128>`) は KIR に下ろせない。
+    // 連鎖した `std.io.stdout().flush()` (意図して残す下ろせない形) は KIR に下ろせない。
     // `t.call` と `t.helper` の 2 つが下ろせず、両方の理由が出ること。
-    let src = "fn t.call(x: Option<i128>) -> u32 uses [] panics never\n    match x {\n        Some(_) => 1u32\n        None => 0u32\n    }\nend t.call\n\n\
-fn t.helper(x: Option<i128>) -> u32 uses [] panics never\n    match x {\n        Some(_) => 1u32\n        None => 0u32\n    }\nend t.helper\n\n\
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(t.call(None), 0u32)\n    core.check.eq(t.helper(None), 0u32)\n    std.io.print_line(\"x\")\nend t.main\n";
+    let src = "fn t.call() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.stdout().flush()?\n    Ok(())\nend t.call\n\n\
+fn t.helper() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.stdout().flush()?\n    Ok(())\nend t.helper\n\n\
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    t.call()?\n    t.helper()?\n    std.io.print_line(\"x\")\nend t.main\n";
     let t = Tmp::new("build_reasons", src);
     let b = run(&["build"], &t.0);
     let out = text(&b.stdout) + &text(&b.stderr);

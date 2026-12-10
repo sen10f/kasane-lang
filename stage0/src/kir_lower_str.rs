@@ -864,8 +864,8 @@ impl<'a> Lw<'a> {
         if res != Ty::Opt(Pay::U32) {
             return self.err(line, "chars の next の結果が Option<char> ではない");
         }
-        let fat = self.fat_ty();
         let cur = self.read_slot(s);
+        let fat = self.vty(cur);
         let ptr = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));

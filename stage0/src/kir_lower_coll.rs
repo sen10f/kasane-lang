@@ -2657,7 +2657,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
     }
     // 局所の `v.iter()` の `next()`: 残りの `fat` を 1 つ進める。
     if let (Some(s), Kind::Slice(Some(elem)), "next", 0) = (slot, &kind, m, args.len()) {
-        if lw.slots[s].1 == lw.fat_ty() {
+        if lw.is_fat(lw.slots[s].1) {
             return lw.slice_next(e, s, *elem);
         }
     }

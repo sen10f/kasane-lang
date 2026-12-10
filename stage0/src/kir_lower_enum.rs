@@ -233,7 +233,7 @@ impl<'a> Lw<'a> {
         if segs.len() == 2 && segs[1] == "next" && items(&f[1]).is_empty() {
             if let Some(s) = self.lookup(&segs[0]) {
                 if let Some(super::coll::Kind::Slice(Some(elem))) = self.coll.kinds.get(&s).cloned() {
-                    if self.slots[s].1 == self.fat_ty() {
+                    if self.is_fat(self.slots[s].1) {
                         return Some(self.slice_next(e, s, elem));
                     }
                 }

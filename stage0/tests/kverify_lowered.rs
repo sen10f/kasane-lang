@@ -5,8 +5,8 @@ mod common;
 use common::*;
 
 const MAIN: &str = "fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
-// `i128.successor` は戻り値が Option<i128> で、今の下ろしの対象外 (理由つきで未下ろしになる)。
-const BAD_TEST: &str = "\nfn t.helper() -> () uses [] panics may\n    core.check.eq(i128.successor(&1i128), Some(2i128))\nend t.helper\n\ntest t.main.test_bad\n    t.helper()\nend t.main.test_bad\n";
+// 連鎖した `std.io.stdout().flush()` は今の下ろしの対象外 (理由つきで未下ろしになる。意図して残す形)。
+const BAD_TEST: &str = "\nfn t.helper() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.stdout().flush()?\n    Ok(())\nend t.helper\n\ntest t.main.test_bad\n    let _ = t.helper()\nend t.main.test_bad\n";
 const OK_TEST: &str = "\ntest t.main.test_fine\n    core.check.eq(1u64, 1u64)\nend t.main.test_fine\n";
 
 fn check_stderr(t: &Tmp, var: &str) -> String {

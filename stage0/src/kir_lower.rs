@@ -3436,6 +3436,11 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             // 枠の形にした関数 (`.new` / `.poll`) の型づけを、もう一度整える (退避した値の型が変わる)。
             crate::kir_ptrtype::legalize(&mut m, &aggs);
             for (key, msg) in kir::verify_module(&m) {
+                if std::env::var_os("KSN_DUMP_BAD").is_some() {
+                    if let Some(f) = m.funcs.iter().find(|f| f.key == key) {
+                        eprintln!("{}", kir::print_func(f));
+                    }
+                }
                 drop.push((key, format!("下ろしの検査に失敗: {}", msg)));
             }
             crate::vm::tick("ll_verify");
