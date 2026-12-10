@@ -1319,12 +1319,28 @@ fn on_big_stack(cx: &mut Ctx, main: String, depth: u64, target: Option<Target>) 
         }
         cx.globals.push_str("@ksn.rt.mctx = internal global [8192 x i8] zeroinitializer, align 16\n@ksn.rt.nctx = internal global [8192 x i8] zeroinitializer, align 16\n@ksn.rt.code = internal global i32 0\n");
         let size = main_stack_bytes(depth);
+        // 隠しの計測 (G12 の (s)): ビルドのときの環境変数 KSN_STACK_PEAK で、入口の終わりに使ったスタックの量 (`STACKPEAK <バイト>`) を stderr に出す。
+        // 入口のスタック [sp - size + 2 頁, sp) を低い方から語ごとに読み、最初の 0 でない語までを使った量とする (触れていない頁は 0)。
+        // 走査は IR の中だけで (レジスタだけ)、測る道具が積む分を実測に混ぜない。
+        let peak = if std::env::var_os("KSN_STACK_PEAK").is_some() {
+            cx.decl("declare i32 @dprintf(i32, ptr, ...)");
+            cx.globals.push_str(
+                "@ksn.rt.peakfmt = private constant [16 x i8] c\"STACKPEAK %llu\\0A\\00\"\n\
+                 define internal void @ksn.rt.stack_peak(i64 %top, i64 %size) nounwind {\nentry:\n  %b = sub i64 %top, %size\n  %lo = add i64 %b, 8192\n  br label %loop\n\
+                 loop:\n  %p = phi i64 [ %lo, %entry ], [ %n, %next ]\n  %q = inttoptr i64 %p to ptr\n  %v = load volatile i64, ptr %q\n  %nz = icmp ne i64 %v, 0\n  %e = icmp uge i64 %p, %top\n  %st = or i1 %nz, %e\n  br i1 %st, label %done, label %next\n\
+                 next:\n  %n = add i64 %p, 8\n  br label %loop\n\
+                 done:\n  %u = sub i64 %top, %p\n  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.peakfmt, i64 %u)\n  ret void\n}\n",
+            );
+            format!("  call void @ksn.rt.stack_peak(i64 %sp, i64 {})\n", size)
+        } else {
+            String::new()
+        };
         return format!(
-            "define internal ptr @ksn.rt.entry(ptr %p) nounwind null_pointer_is_valid {{\nentry:\n  %spp = call ptr @llvm.stacksave.p0()\n  %sp = ptrtoint ptr %spp to i64\n  %fl0 = sub i64 %sp, {fl}\n  store i64 %fl0, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %a = load i32, ptr @ksn.rt.main_argc\n  %v = load ptr, ptr @ksn.rt.main_argv\n  %c = call i32 @ksn.rt.entry0(i32 %a, ptr %v)\n  store i32 %c, ptr @ksn.rt.code\n  ret ptr null\n}}\n\n\
+            "define internal ptr @ksn.rt.entry(ptr %p) nounwind null_pointer_is_valid {{\nentry:\n  %spp = call ptr @llvm.stacksave.p0()\n  %sp = ptrtoint ptr %spp to i64\n  %fl0 = sub i64 %sp, {fl}\n  store i64 %fl0, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %a = load i32, ptr @ksn.rt.main_argc\n  %v = load ptr, ptr @ksn.rt.main_argv\n  %c = call i32 @ksn.rt.entry0(i32 %a, ptr %v)\n{peak}  store i32 %c, ptr @ksn.rt.code\n  ret ptr null\n}}\n\n\
              define internal void @ksn.rt.entryc() nounwind null_pointer_is_valid {{\nentry:\n  %r = call ptr @ksn.rt.entry(ptr null)\n  ret void\n}}\n\n\
              define i32 @main(i32 %argc, ptr %argv) nounwind null_pointer_is_valid {{\nentry:\n  store i32 %argc, ptr @ksn.rt.main_argc\n  store ptr %argv, ptr @ksn.rt.main_argv\n  %stk = call ptr @mmap(ptr null, i64 {sz}, i32 3, i32 148514, i32 -1, i64 0)\n  %si = ptrtoint ptr %stk to i64\n  %bad = icmp eq i64 %si, -1\n  br i1 %bad, label %direct, label %sw\nsw:\n  %g = call i32 @mprotect(ptr %stk, i64 4096, i32 0)\n  %g0 = call i32 @getcontext(ptr @ksn.rt.nctx)\n  %l = getelementptr i8, ptr @ksn.rt.nctx, i64 8\n  store ptr @ksn.rt.mctx, ptr %l\n  %ssp = getelementptr i8, ptr @ksn.rt.nctx, i64 16\n  store ptr %stk, ptr %ssp\n  %ssf = getelementptr i8, ptr @ksn.rt.nctx, i64 24\n  store i32 0, ptr %ssf\n  %sss = getelementptr i8, ptr @ksn.rt.nctx, i64 32\n  store i64 {sz}, ptr %sss\n  call void (ptr, ptr, i32, ...) @makecontext(ptr @ksn.rt.nctx, ptr @ksn.rt.entryc, i32 0)\n  %sc = call i32 @swapcontext(ptr @ksn.rt.mctx, ptr @ksn.rt.nctx)\n  %code = load i32, ptr @ksn.rt.code\n  ret i32 %code\ndirect:\n  %spp2 = call ptr @llvm.stacksave.p0()\n  %sp2 = ptrtoint ptr %spp2 to i64\n  %fl2 = sub i64 %sp2, 6291456\n  store i64 %fl2, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %d = call i32 @ksn.rt.entry0(i32 %argc, ptr %argv)\n  ret i32 %d\n}}\n\n\
              define internal i32 @ksn.rt.entry0(i32 %argc, ptr %argv) nounwind null_pointer_is_valid {{\nentry:\n{rest}",
-            sz = size, fl = size - STACK_MARGIN, dm = crate::kir_exec::depth_limit(depth), rest = rest
+            sz = size, peak = peak, fl = size - STACK_MARGIN, dm = crate::kir_exec::depth_limit(depth), rest = rest
         );
     }
     format!(

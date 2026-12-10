@@ -156,6 +156,25 @@ pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]
             };
             eprintln!("DEPTH	{}	{}	{}	{}", file, root, kind, v);
         }
+        // G12 の (s): KSN_FRAME_SIZES_IN (ビルドのときの KSN_FRAME_SIZES_OUT の出力) があれば、根ごとの S(r) (バイト) も出す。
+        // 枠の表に無い関数は 0 (LLVM が枠を持たない・全部畳んだ)。入口は実行系の `ksn.rt.entryc`・`ksn.rt.entry`・`ksn.rt.entry0` (畳まれて無ければ 0) の枠も足す。
+        if let Some(path) = std::env::var_os("KSN_FRAME_SIZES_IN") {
+            let tab = std::fs::read_to_string(path).unwrap_or_default();
+            let mut fr: HashMap<&str, usize> = HashMap::new();
+            for l in tab.lines() {
+                if let Some((n, b)) = l.split_once('\t') {
+                    let e = fr.entry(n).or_default();
+                    *e = (*e).max(b.parse().unwrap_or(usize::MAX / 4));
+                }
+            }
+            let frame = |k: &str| ["", ".slow", ".d", ".w"].iter().map(|x| fr.get(format!("k.{}{}", k, x).as_str()).copied().unwrap_or(0)).max().unwrap_or(0);
+            let base = ["ksn.rt.entryc", "ksn.rt.entry", "ksn.rt.entry0"].iter().map(|k| fr.get(k).copied().unwrap_or(0) + 8).sum::<usize>();
+            for ((file, root, kind), b) in roots.iter().zip(crate::kverify::depth::stack_bytes(&lo.module, &keys, &builtin, &frame)) {
+                if let Ok(s) = b {
+                    eprintln!("STACK	{}	{}	{}	{}", file, root, kind, s + if *kind == "entry" { base } else { 0 });
+                }
+            }
+        }
     }
 }
 
