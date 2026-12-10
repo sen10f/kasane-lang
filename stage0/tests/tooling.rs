@@ -167,15 +167,10 @@ end t.main.test_scalar_display
 ";
     let src = format!("{}\n{}", main_wrap("", ""), test);
     let t = Tmp::new("scalar_display_both", &src);
-    // 配列の繰り返し式は KIR に下ろせない: `--both` は E9040 で止まるので、VM の結果だけを確かめる。
-    let o = run(&["test"], &t.0);
-    let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("test t.main.test_scalar_display ... ok"), "{}", out);
     let b = run(&["test", "--both"], &t.0);
     let bout = text(&b.stdout);
-    assert_eq!(b.status.code(), Some(1), "{}{}", bout, text(&b.stderr));
-    assert!(bout.contains("test t.main.test_scalar_display ... FAILED: E9040: "), "{}", bout);
+    assert_eq!(b.status.code(), Some(0), "{}{}", bout, text(&b.stderr));
+    assert!(bout.contains("test t.main.test_scalar_display ... ok (both: llvm)"), "{}", bout);
 }
 
 /// `str` / `String` の `to_string`、スライス `Iter.count`、`&str` / `&[T]` / Option / Result の派生比較

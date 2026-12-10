@@ -1867,7 +1867,7 @@ impl<'a> Lw<'a> {
                         return Ok(Some(r));
                     }
                 }
-                if matches!(meth.as_str(), "cmp" | "eq") && args.len() == 1 && rt.is_int() {
+                if matches!(meth.as_str(), "cmp" | "eq" | "partial_cmp") && args.len() == 1 && rt.is_int() {
                     let Some(b) = self.expr(&args[0])? else { return Ok(None) };
                     return self.int_cmp_named(&meth, recv, b, line);
                 }

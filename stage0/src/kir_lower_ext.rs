@@ -169,7 +169,7 @@ pub(super) fn string_call(lw: &mut Lw, e: &V, line: usize, h: VId, m: &str, args
 }
 
 /// `String.push(c)` (`alloc/string.ksn` の Kasane 版) を、評価済みの `char` の値 `c` で呼ぶ (`char` の `Display` の追記)。
-pub(super) fn string_push_char(lw: &mut Lw, e: &V, line: usize, h: VId, c: VId) -> Option<LR<Option<VId>>> {
+pub(super) fn string_push_char(lw: &mut Lw, e: &V, line: usize, h: VId, c: VId, own_rt: bool) -> Option<LR<Option<VId>>> {
     let di = find_def(lw, "alloc.string.String.push")?;
     let recv = Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default());
     let tm = match lw.mono_targs(e, di, &[], 1, super::mono::targs_of(e), Some(recv)) {
@@ -181,9 +181,17 @@ pub(super) fn string_push_char(lw: &mut Lw, e: &V, line: usize, h: VId, c: VId) 
         Err(x) => return Some(Err(x)),
     };
     lw.callees.insert(callee.clone());
-    let rt = match lw.ty_of(e) {
-        Ok(t) => t,
-        Err(x) => return Some(Err(x)),
+    // `own_rt`: `e` が `push` の呼び出しでない (`display_fmt` の下ろし) ので、結果の型は `push` の宣言から。
+    let rt = if own_rt {
+        match coll::sig_ty(lw, &crate::types::from_v(&lw.p.defs[di].ret, &std::collections::HashSet::new())) {
+            Some(t) => t,
+            None => return Some(lw.err(line, "String.push の戻り値の型が下ろせない")),
+        }
+    } else {
+        match lw.ty_of(e) {
+            Ok(t) => t,
+            Err(x) => return Some(Err(x)),
+        }
     };
     Some(Ok(Some(lw.emit(rt, Op::Call { callee, args: vec![h, c] }))))
 }

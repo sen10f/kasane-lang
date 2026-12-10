@@ -6,7 +6,7 @@
 
 use super::{Lw, LR};
 use crate::check::{items, nf, nlineno as nline, nname, st, strs};
-use crate::kir::{self, Aop, BitK, BoolOp, Cc, FBin, FUn, Mode, Op, Pay, Ty, VId};
+use crate::kir::{self, Aop, BitK, BoolOp, Cc, FBin, FUn, Mode, Op, Pay, Pointee, Ty, VId};
 use crate::kir_scalar;
 use crate::parser::V;
 use crate::types::Ty as Src;
@@ -458,6 +458,12 @@ impl<'a> Lw<'a> {
         };
         let (a, b) = (load(self, a), load(self, b));
         let t = self.vty(a);
+        // 整数の全順序: `partial_cmp` は `cmp` の結果の `Some`。
+        if name == "partial_cmp" && t.is_int() {
+            let Some(o) = self.int_cmp_named("cmp", a, b, line)? else { return Ok(None) };
+            let Some(p) = Pay::of(self.vty(o)) else { return self.err(line, "Ordering がペイロードにできない") };
+            return Ok(Some(self.emit(Ty::Opt(p), Op::Some(o))));
+        }
         if name == "try_clone" && t.is_int() {
             let ae = self.aggs.borrow_mut().alloc_err();
             let rt = Ty::Res(Pay::of(t).expect("整数はペイロードになる"), Pay::of(ae).expect("集成体はペイロードになる"));
@@ -535,7 +541,7 @@ impl<'a> Lw<'a> {
             let Some(a) = self.expr(&f[0])? else { return Ok(Some(None)) };
             return Ok(Some(self.int_cmp_named("try_clone", a, a, line)?));
         }
-        if matches!(name.as_str(), "cmp" | "eq") && args.len() == 1 && deref_int(rt).is_some() {
+        if matches!(name.as_str(), "cmp" | "eq" | "partial_cmp") && args.len() == 1 && deref_int(rt).is_some() {
             let Some(a) = self.expr(&f[0])? else { return Ok(Some(None)) };
             let Some(b) = self.expr(&args[0])? else { return Ok(Some(None)) };
             return Ok(Some(self.int_cmp_named(&name, a, b, line)?));
@@ -559,6 +565,12 @@ impl<'a> Lw<'a> {
             recv = self.emit(rt, Op::Load(recv));
         }
         self.num_method(line, recv, rt, res, &name, args)
+    }
+
+    /// 呼び先の欄 `x.m` の型表の型がスカラー (`char` / `u32` など) なら、その型。
+    fn recv_local_src(&self, callee: &V) -> Option<Src> {
+        let t = self.src_ty(callee).ok()?;
+        matches!(&t, Src::Prim(_)).then_some(t)
     }
 
     /// `x.name(args)` (局所変数の受け手) と `T.from_X(v)` (数値の型の関連関数) の数値の演算。
@@ -600,10 +612,28 @@ impl<'a> Lw<'a> {
                 let a = self.read_slot(s);
                 return Ok(Some(self.int_cmp_named("try_clone", a, a, line)?));
             }
-            if matches!(segs[1].as_str(), "cmp" | "eq") && args.len() == 1 && deref_int(rt).is_some() {
+            if matches!(segs[1].as_str(), "cmp" | "eq" | "partial_cmp") && args.len() == 1 && deref_int(rt).is_some() {
                 let a = self.read_slot(s);
                 let Some(b) = self.expr(&args[0])? else { return Ok(Some(None)) };
                 return Ok(Some(self.int_cmp_named(&segs[1], a, b, line)?));
+            }
+            // `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (スカラーの受け手)。受け手の型 (char と u32 の区別) は、
+            // 型表の呼び先の欄の受け手の型か、無ければ段階 1 の型から (u32 の局所は char と区別できないので対象外)。
+            if matches!(segs[1].as_str(), "display_fmt" | "debug_fmt") && args.len() == 1 {
+                let base = match rt {
+                    Ty::Ref(_, p) if !matches!(p, Pointee::Agg(_)) => p.ty(),
+                    t => t,
+                };
+                let sa = match base {
+                    Ty::Bool => Some(Src::Prim("bool".into())),
+                    t if t.is_int() && t != Ty::U32 => Some(Src::Prim(t.name().to_string())),
+                    _ => self.recv_local_src(&f[0]),
+                };
+                if let Some(sa) = sa {
+                    let sa = if matches!(rt, Ty::Ref(..)) { Src::Ref(false, Box::new(sa), crate::types::Region::Unk) } else { sa };
+                    let recv = self.read_slot(s);
+                    return Ok(Some(self.scalar_fmt_call(e, recv, sa, segs[1] == "debug_fmt", &args[0], line)?));
+                }
             }
             let (rt, by_ref) = match rt {
                 Ty::Ref(_, p) if p.ty().is_int() || p.ty().is_float() => (p.ty(), true),

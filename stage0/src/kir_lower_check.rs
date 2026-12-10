@@ -239,7 +239,7 @@ impl<'a> Lw<'a> {
         }
         // `char` の Display は文字そのもの: `String.push(c)` (UTF-8 に符号化。Kasane 版)。
         if !debug && ta == Ty::U32 && matches!(&sa, Src::Prim(p) if p == "char") {
-            if let Some(r) = super::ext::string_push_char(self, e, line, h, a) {
+            if let Some(r) = super::ext::string_push_char(self, e, line, h, a, false) {
                 return r;
             }
         }
@@ -262,6 +262,67 @@ impl<'a> Lw<'a> {
         self.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, h] });
         let u = self.unit();
         Ok(Some(self.emit(rt, Op::Ok(u))))
+    }
+
+    /// `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (x はスカラー): 一時の `String` へ `push_display` / `push_debug` と同じ表示の関数で書き、
+    /// そのバイト列を `core.fmt.Formatter.push_bytes` へ渡す (戻り値は `push_bytes` の `Result<(), core.fmt.Error>`)。一時の領域は解放する。
+    pub(super) fn scalar_fmt_call(&mut self, e: &V, recv: VId, mut sa: Src, debug: bool, farg: &V, line: usize) -> LR<Option<VId>> {
+        let mut ta = self.vty(recv);
+        let mut a = recv;
+        if let (Ty::Ref(_, p), Src::Ref(_, inner, _)) = (ta, sa.clone()) {
+            if !matches!(p, Pointee::Agg(_)) {
+                ta = p.ty();
+                a = self.emit(ta, Op::Load(a));
+                sa = *inner;
+            }
+        }
+        let rt = self.ty_of(e)?;
+        if !matches!(rt, Ty::Res(Pay::Unit, _)) {
+            return self.err(line, "display_fmt / debug_fmt の結果の型が Result<(), core.fmt.Error> でない");
+        }
+        let file = self.def.file.clone();
+        let mut g = Gen::new_sink(self.p, self.aggs);
+        let is_char = !debug && ta == Ty::U32 && matches!(&sa, Src::Prim(p) if p == "char");
+        let made = if is_char { Ok(String::new()) } else if debug { g.need(&sa, ta, &file) } else { g.need_display(&sa, ta, &file) };
+        let k = match made {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("{} を下ろせない: {}", if debug { "debug_fmt" } else { "display_fmt" }, w)),
+        };
+        let Some(fm) = self.expr(farg)? else { return Ok(None) };
+        if !matches!(self.vty(fm), Ty::Ref(true, Pointee::Agg(_))) {
+            return self.err(line, "display_fmt / debug_fmt の Formatter の引数が &mut Formatter でない");
+        }
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        // 一時の `String` のヘッダ `{ptr, len, cap}` (空)。
+        let n24 = self.emit(Ty::Usize, Op::Const(24));
+        let hp = self.emit(Ty::Ptr, Op::HeapAlloc(n24));
+        let null = self.emit(Ty::Ptr, Op::Const(0));
+        let zero = self.emit(Ty::Usize, Op::Const(0));
+        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: hp, off: 0, v: null });
+        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 8, v: zero });
+        self.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: hp, off: 16, v: zero });
+        if is_char {
+            let Some(r) = super::ext::string_push_char(self, e, line, hp, a, true) else {
+                return self.err(line, "char の Display を下ろせない (String.push が無い)");
+            };
+            let Some(r) = r? else { return Ok(None) };
+            super::coll::drop_value(self, r, self.vty(r));
+        } else {
+            self.callees.insert(k.clone());
+            self.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, hp] });
+        }
+        let fat = self.fat_ty();
+        let bp = self.emit(Ty::Ptr, Op::MemLoad { p: hp, off: 0 });
+        let bl = self.emit(Ty::Usize, Op::MemLoad { p: hp, off: 8 });
+        let bytes = self.emit(fat, Op::Make { variant: None, fields: vec![bp, bl] });
+        let pc = "core.fmt.Formatter.push_bytes".to_string();
+        self.callees.insert(pc.clone());
+        let r = self.emit(rt, Op::Call { callee: pc, args: vec![fm, bytes] });
+        self.emit(Ty::Unit, Op::HeapFree(bp));
+        self.emit(Ty::Unit, Op::HeapFree(hp));
+        Ok(Some(r))
     }
 
     /// `push_debug` / `push_display` で、値の型 `sa` が利用者の `debug_fmt` / `display_fmt` を持つ場合の下ろし。
