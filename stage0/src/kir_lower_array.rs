@@ -174,33 +174,30 @@ impl<'a> Lw<'a> {
         self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] })
     }
 
+    /// 配列の長さ N の V (整数リテラル・const パラメータ名・整数リテラルで初期化した定数名 `t.N`) の値。
+    pub(super) fn const_len(&self, len: &V) -> Option<u128> {
+        let name = match len {
+            V::N(s) => return s.replace('_', "").parse().ok(),
+            V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => crate::check::st(&xs[1]),
+            _ => return None,
+        };
+        // const パラメータ (`[x; M]`): いま下ろしている単相インスタンスの束縛 (`ConstScope`)。
+        if let Some(n) = crate::types::array_len(len) {
+            return Some(n);
+        }
+        let init = self.p.defs.iter().find(|d| d.kw == "const" && d.name == name)?.init.as_ref()?;
+        if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" {
+            return super::parse_int(&nf(init)[1]).and_then(|v| u128::try_from(v).ok());
+        }
+        None
+    }
+
     /// `[e; N]` の値 (`{ptr, len}`)。N は整数リテラル、要素 `e` はスカラー (整数・浮動小数・bool・ptr)。
     /// 要素を 1 つ評価し、N 回の書き込みを loop で行う (ブロック `header(i)` → `body` → `header(i+1)`、終わりは `exit`)。
     pub(super) fn array_rep(&mut self, e: &V) -> LR<Option<VId>> {
         let line = nline(e);
         let f = nf(e);
-        let Some(n) = (match &f[1] {
-            crate::parser::V::N(s) => s.replace('_', "").parse::<u64>().ok(),
-            // 整数リテラルで書かれた定数 (`[x; t.N]`)
-            crate::parser::V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => {
-                let name = crate::check::st(&xs[1]);
-                // const パラメータ (`[x; M]`): いま下ろしている単相インスタンスの束縛 (`ConstScope`)。
-                if let Some(n) = crate::types::array_len(&f[1]) {
-                    u64::try_from(n).ok()
-                } else {
-                    match self.p.defs.iter().find(|d| d.kw == "const" && d.name == name) {
-                        Some(d) => match d.init.as_ref() {
-                            Some(init) if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" => {
-                                super::parse_int(&nf(init)[1]).and_then(|v| u64::try_from(v).ok())
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    }
-                }
-            }
-            _ => None,
-        }) else {
+        let Some(n) = self.const_len(&f[1]).and_then(|n| u64::try_from(n).ok()) else {
             return self.err(line, "配列の長さはリテラルか整数リテラルの定数だけ段階 1 の対象");
         };
         let Some(x) = self.expr(&f[0])? else { return Ok(None) };

@@ -408,12 +408,13 @@ pub(crate) fn local_slot(lw: &Lw, e: &V) -> Option<usize> {
 
 /// `&[T; N]` / `&mut [T; N]` の型 V (`["ref", B, ["array", elem, N]]`) から N を取る。
 /// 型表の `Src::Array` には長さが入らないので、元の型 V から読む。
-pub(crate) fn ref_array_len(pt: &V) -> Option<u32> {
+pub(crate) fn ref_array_len(lw: &Lw, pt: &V) -> Option<u32> {
     let V::L(fs) = pt else { return None };
     if fs.len() < 3 || st(&fs[0]) != "ref" { return None; }
     let V::L(inner) = &fs[2] else { return None };
     if inner.is_empty() || st(&inner[0]) != "array" { return None; }
-    crate::types::array_len(&inner[2]).and_then(|n| u32::try_from(n).ok())
+    // N は整数リテラル・const パラメータ名のほか、定数名 (`&[u8; t.K]`) も読む。
+    u32::try_from(lw.const_len(&inner[2])?).ok()
 }
 
 /// `&[T; N]` のパラメータのスロット `s` の長さ N。

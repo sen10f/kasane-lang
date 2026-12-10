@@ -970,7 +970,7 @@ impl<'a> Lw<'a> {
                 self.own_declare(name, s, &pst);
             }
             // `&[T; N]` / `&mut [T; N]` のパラメータ: 長さ N は型から分かる (ptr にするだけ)。
-            if let Some(n) = coll::ref_array_len(pt) {
+            if let Some(n) = coll::ref_array_len(&self, pt) {
                 let s = self.lookup(name).expect("直後に束縛したパラメータ");
                 self.coll.arr_len.insert(s, n);
             }
