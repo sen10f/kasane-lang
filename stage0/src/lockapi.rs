@@ -673,7 +673,6 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
 /// X だけを下ろした KIR (`None` は下ろせなかった。一覧が空になり X の関数はすべて trust = none に格下げされる)。帰属はソースの定義の FQN
 /// (総称のインスタンスは `<` の前) で決め、一覧は X だけを下ろした KIR の総称でない関数の hash から作る。検算器 (`kverify::trust`) が
 /// 全体の KIR の関数をこの一覧と照らすので、全体の下ろしの帰属の誤りは食い違いとして見える。
-#[allow(dead_code)] // ponytail: cli の信頼のビルドの経路 (X を単独で下ろす所) からの呼び出しは cli.rs の担当 (docs/plan/notes/w-s5trust.md)
 pub fn attach_trust(m: &mut crate::kir::Module, rows: &[(&Package, Option<&crate::kir::Module>)]) {
     use crate::kir::Origin;
     use crate::kverify::trust::{func_hash, is_instance};
@@ -944,5 +943,40 @@ mod gate3_tests {
         assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[]), true).is_empty());
         // 記録に段 3 のキーが無ければ比べない。
         assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"]), true).is_empty());
+    }
+    fn kmod(keys: &[(&str, &str)]) -> crate::kir::Module {
+        let text = format!(
+            "kir 1\n{}",
+            keys.iter().map(|(k, v)| format!("\nfn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = const.i64 {v}\n    ret %0\nend {k}\n")).collect::<String>()
+        );
+        crate::kir::parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    /// 段 5: 持ち主は定義の FQN で決まり、一覧は X だけを下ろした KIR から作る。全体の本体が違えば格下げ、X が下ろせなければ全部格下げ。
+    #[test]
+    fn attach_trust_lists_hashes_of_the_dependency_alone() {
+        use crate::kverify::trust::{standing, Standing};
+        let dir = std::env::temp_dir().join(format!("ksn_attach_trust_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+        std::fs::write(dir.join("src/dep.ksn"), "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n").unwrap();
+        let pkg = crate::project::load_package(&dir).expect("load");
+        let _ = std::fs::remove_dir_all(&dir);
+        let alone = kmod(&[("dep.one", "1")]);
+        let mut m = kmod(&[("dep.one", "1"), ("a.main", "9")]);
+        attach_trust(&mut m, &[(&pkg, Some(&alone))]);
+        assert_eq!(m.trust.len(), 1);
+        assert_eq!(m.owners, vec![("dep.one".to_string(), "dep".to_string())], "a.main は dep の定義でない");
+        assert_eq!(standing(&m)["dep.one"], Standing::Trusted);
+        assert!(crate::kverify::trust::check(&m).is_empty());
+        // 全体の下ろしの本体が X 単独と違えば一覧に無く、格下げ (誤りにはしない)。
+        let mut m = kmod(&[("dep.one", "2"), ("a.main", "9")]);
+        attach_trust(&mut m, &[(&pkg, Some(&alone))]);
+        assert_eq!(standing(&m)["dep.one"], Standing::Demoted);
+        // X を下ろせなかった (None) ときは一覧が空で全部格下げ。
+        attach_trust(&mut m, &[(&pkg, None)]);
+        assert_eq!(m.trust, vec![("dep".to_string(), vec![])]);
+        assert_eq!(standing(&m)["dep.one"], Standing::Demoted);
     }
 }
