@@ -2764,32 +2764,37 @@ fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<V
     };
     let src = if by_val { lw.emit(Ty::Ptr(0), Op::Field { a: h, off: 0 }) } else { lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 }) };
     let len = load_len(lw, h);
-    let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
-    let bytes = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: k });
-    let dst = lw.emit(Ty::Ptr(0), Op::HeapAlloc(bytes));
-    let zero = lw.emit(Ty::Usize, Op::Const(0));
-    let one = lw.emit(Ty::Usize, Op::Const(1));
-    let (hd, hpi) = lw.new_block(&[Ty::Usize]);
-    let (body, _) = lw.new_block(&[]);
-    let (done, _) = lw.new_block(&[]);
-    lw.goto(hd, vec![zero]);
-    lw.cur = Some(hd);
-    let i = hpi[0];
-    let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: len });
-    lw.branch(c, (body, vec![]), (done, vec![]));
-    lw.cur = Some(body);
-    let off = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k });
-    let sa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off });
-    let v = if matches!(el, Ty::Agg(_)) { box_load(lw, sa, el) } else { lw.emit(el, Op::MemLoad { p: sa, off: 0 }) };
-    let cv = clone_elem_val(lw, v, el, line)?;
-    let da = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off });
-    lw.emit(Ty::Unit, Op::MemStore { ty: el, p: da, off: 0, v: cv });
-    let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
-    lw.goto(hd, vec![ni]);
-    lw.cur = Some(done);
     let vt = if by_val { lw.vty(h) } else { lw.coll.hdr_ty.get(&h).copied().unwrap_or_else(|| lw.aggs.borrow_mut().vec_hdr()) };
-    let nv = lw.emit(vt, Op::Make { variant: None, fields: vec![dst, len, len] });
-    Ok(Some(lw.emit(rt, Op::Ok(nv))))
+    // 確保と要素の複製は補助の関数 (origin = rt。`ksn.buf.with_cap.*` と同じ) に出し、利用者の関数に型なしの確保・書き込みを置かない。
+    let key = format!("ksn.vec.try_clone.{}.{}", vt.name(), el.name());
+    super::buf::aux_call_pure(lw, key, &[src, len], rt, &["alloc"], move |lw, p| {
+        let (src, len) = (p[0], p[1]);
+        let k = lw.emit(Ty::Usize, Op::Const(sz as i128));
+        let bytes = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: len, b: k });
+        let dst = lw.emit(Ty::Ptr(0), Op::HeapAlloc(bytes));
+        let zero = lw.emit(Ty::Usize, Op::Const(0));
+        let one = lw.emit(Ty::Usize, Op::Const(1));
+        let (hd, hpi) = lw.new_block(&[Ty::Usize]);
+        let (body, _) = lw.new_block(&[]);
+        let (done, _) = lw.new_block(&[]);
+        lw.goto(hd, vec![zero]);
+        lw.cur = Some(hd);
+        let i = hpi[0];
+        let c = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: len });
+        lw.branch(c, (body, vec![]), (done, vec![]));
+        lw.cur = Some(body);
+        let off = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: i, b: k });
+        let sa = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off });
+        let v = if matches!(el, Ty::Agg(_)) { box_load(lw, sa, el) } else { lw.emit(el, Op::MemLoad { p: sa, off: 0 }) };
+        let cv = clone_elem_val(lw, v, el, line)?;
+        let da = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off });
+        lw.emit(Ty::Unit, Op::MemStore { ty: el, p: da, off: 0, v: cv });
+        let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
+        lw.goto(hd, vec![ni]);
+        lw.cur = Some(done);
+        let nv = lw.emit(vt, Op::Make { variant: None, fields: vec![dst, len, len] });
+        Ok(Some(lw.emit(rt, Op::Ok(nv))))
+    })
 }
 
 /// 値 `v` (型 `t`) の複製。スカラーはそのまま、`String` / `Vec<u8>` のヘッダはバイト列を新しく確保して複製。

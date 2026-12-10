@@ -153,6 +153,15 @@ fn type_ref_casts(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg
     for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
         let (Op::Bitcast { src: Ty::Ref(_, pt), .. }, Ty::Ptr(0)) = (&i.op, i.ty) else { continue };
         let Ty::Agg(ai) = pt.ty() else { continue };
+        // スカラーの配列 `[T; n]` への参照は、T が n 個続く固定長の列の番地 (検算器は同じ要素・個数の配列への参照との bitcast を範囲の内と言う)。
+        if let AggKind::Array(et, n) = m.aggs[ai as usize].kind {
+            if n > 0 && ptrcheck::plain(&m.aggs, et) && !matches!(et, Ty::Agg(_)) {
+                tab.borrow_mut().area(Area::One(et));
+                i.ty = Ty::Ptr(tab.borrow_mut().area(Area::Fixed { elem: et, n }));
+                m.areas = tab.borrow().areas.clone();
+            }
+            continue;
+        }
         if let Some(rec) = agg_rec(m, ai) {
             i.ty = Ty::Ptr(tab.borrow_mut().area(rec));
             m.areas = tab.borrow().areas.clone();
@@ -258,7 +267,7 @@ fn type_allocs(m: &Module, f: &mut Func) -> bool {
 /// 構造体 `ai` の配置そのものの `Rec` (欄がスカラー・番地・usize だけのもの)。
 fn agg_rec(m: &Module, ai: u32) -> Option<Area> {
     let Some(AggDef { size, kind: AggKind::Struct(fs), .. }) = m.aggs.get(ai as usize) else { return None };
-    let ok = fs.iter().all(|f| f.ty.is_ptr() || f.ty.is_int() || f.ty.is_float() || f.ty == Ty::Bool) && !fs.is_empty();
+    let ok = fs.iter().all(|f| f.ty.is_ptr() || f.ty.is_int() || f.ty.is_float() || f.ty == Ty::Bool || matches!(f.ty, Ty::Agg(_)) && ptrcheck::plain(&m.aggs, f.ty)) && !fs.is_empty();
     ok.then(|| Area::Rec { size: *size, fields: fs.iter().map(|f| (f.off, f.ty)).collect() })
 }
 
@@ -458,7 +467,17 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             Term::Unreachable => {}
         }
     }
-    let ref_elem = |t: Ty| -> Option<Ty> { if let Ty::Ref(_, pt) = t { Some(pt.ty()) } else { None } };
+    // 配列 `[T; m]` (集成体) への参照は、要素 T の固定長の列として見る (検算器は `Fixed { T, n }` ⇔ `[T; m]` (m <= n) への参照の bitcast を範囲の内と言う)。
+    let arr_elems: HashMap<u32, (Ty, u32)> = m.aggs.iter().enumerate().filter_map(|(i, d)| if let AggKind::Array(et, k) = d.kind { Some((i as u32, (et, k))) } else { None }).collect();
+    let ref_elem = |t: Ty| -> Option<Ty> {
+        match t {
+            Ty::Ref(_, pt) => Some(match pt.ty() {
+                Ty::Agg(ai) if arr_elems.contains_key(&ai) => arr_elems[&ai].0,
+                t => t,
+            }),
+            _ => None,
+        }
+    };
     let mut found: Vec<(VId, Ty, u32)> = vec![];
     'frame: for (&fv, &size) in &frames {
         if term_used.contains(&fv) {
@@ -467,6 +486,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
         let mut elem: Option<Ty> = None;
         let mut offs: Vec<(Option<i128>, VId)> = vec![];
         let mut direct: Vec<i128> = vec![];
+        let mut need = 0u32;
         let mut take = |t: Ty| -> bool {
             if elem.is_some_and(|e| e != t) {
                 return false;
@@ -479,6 +499,9 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
                 (Op::Bitcast { a, .. }, t) if *a == fv && ref_elem(t).is_some() => {
                     if !take(ref_elem(t).unwrap()) {
                         continue 'frame;
+                    }
+                    if let Ty::Ref(_, Pointee::Agg(ai)) = t {
+                        need = need.max(arr_elems.get(&ai).map_or(0, |x| x.1));
                     }
                 }
                 (Op::Bitcast { a, .. }, Ty::Ptr(k)) if *a == fv && k != 0 => match m.areas.get(k as usize - 1) {
@@ -541,7 +564,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             continue;
         }
         let n = size / sz;
-        if n == 0 || direct.iter().any(|o| *o < 0 || *o % sz as i128 != 0 || *o / (sz as i128) >= n as i128) || offs.iter().any(|(o, _)| o.is_some_and(|o| o % sz as i128 != 0 || o / (sz as i128) >= n as i128)) {
+        if n == 0 || n < need || direct.iter().any(|o| *o < 0 || *o % sz as i128 != 0 || *o / (sz as i128) >= n as i128) || offs.iter().any(|(o, _)| o.is_some_and(|o| o % sz as i128 != 0 || o / (sz as i128) >= n as i128)) {
             continue;
         }
         found.push((fv, e, n));

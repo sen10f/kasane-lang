@@ -235,6 +235,12 @@ impl<'a> Lw<'a> {
         };
         // 空の配列 (`[x; 0]`) も領域は 1 バイト確保する (`frame.bytes` は 1 以上のはず。長さ 0 なので読まれない)。
         let base = self.emit(Ty::Ptr(0), Op::FrameBytes { size: total.max(1) });
+        // 長さ 0 は書き込みのループを置かない (一度も回らない書き込みの番地は、領域の外へ出る形になる)。
+        if n == 0 {
+            let len = self.emit(Ty::Usize, Op::Const(0));
+            let fat = self.fat_of_elem(et);
+            return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![base, len] })));
+        }
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let (hb, hp) = self.new_block(&[Ty::Usize]);
         self.goto(hb, vec![zero]);

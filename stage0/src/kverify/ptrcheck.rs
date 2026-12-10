@@ -204,12 +204,17 @@ impl Ctx<'_> {
 /// 欄の読み書き: 区域 k (Rec か One) の (off, 型 `t`) の欄の型。無ければ誤り。
 fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> {
     match c.area(k)? {
-        Area::Rec { fields, .. } => fields
+        Area::Rec { size, fields } => fields
             .iter()
             .find(|(o, ft)| *o == off && erase(*ft) == erase(t))
             .map(|(_, ft)| *ft)
             // 読みだけ: 集成体の欄の中の欄 (構造体・タプルの入れ子) を読むのは、その集成体の値の欄を読むのと同じ (書きは範囲型などの不変条件を壊すので認めない)。
             .or_else(|| if what == "load" { fields.iter().find_map(|(o, ft)| inner_field(&c.m.aggs, *ft, off.checked_sub(*o)?, t)) } else { None })
+            // 集成体 1 つをその配置の `Rec` の +0 へ丸ごと読み書きする (欄ごとの型が同じ。範囲型は欄から不変条件を壊せるので除く)。
+            .or_else(|| match t {
+                Ty::Agg(ai) if off == 0 && c.m.aggs.get(ai as usize).is_some_and(|d| d.range.is_none()) && rec_is_agg(c.m, *size, fields, ai) => Some(t),
+                _ => None,
+            })
             .ok_or_else(|| format!("{}: 区域 {} に +{} の {} の欄がない", what, k, off, t.name())),
         Area::One(ot) if off == 0 && erase(*ot) == erase(t) => Ok(*ot),
         Area::One(_) => Err(format!("{}: 区域 {} (1 つの値) の位置 0 の {} 以外は読み書きできない", what, k, t.name())),
@@ -223,6 +228,41 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
             }
         }
         Area::Elems { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
+    }
+}
+
+/// 値だけの型か (スカラー、または範囲型・番地・列挙型・`Option` を含まない構造体・タプル・配列)。
+pub fn plain(aggs: &[AggDef], t: Ty) -> bool {
+    match t {
+        Ty::Agg(i) => aggs.get(i as usize).is_some_and(|d| {
+            d.range.is_none()
+                && match &d.kind {
+                    AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().all(|f| plain(aggs, f.ty)),
+                    AggKind::Array(et, _) => plain(aggs, *et),
+                    _ => false,
+                }
+        }),
+        t => t.is_int() || t.is_float() || t == Ty::Bool,
+    }
+}
+
+/// 値だけの集成体 `ft` (構造体・タプル・配列。範囲型・番地・列挙型・`Option` を含まない) の中の、位置 `rel` ちょうどにあるスカラー (整数・浮動小数・bool) の型。
+/// 書いても (1 つの値の区域の番地から) 他の欄の不変条件を壊さない欄だけ。
+pub fn plain_at(aggs: &[AggDef], ft: Ty, rel: u32) -> Option<Ty> {
+    let Ty::Agg(ai) = ft else { return None };
+    if !plain(aggs, ft) {
+        return None;
+    }
+    match &aggs.get(ai as usize)?.kind {
+        AggKind::Array(et, n) => {
+            let sz = size_of(aggs, *et);
+            (sz > 0 && rel % sz == 0 && rel / sz < *n).then_some(*et).and_then(|e| if matches!(e, Ty::Agg(_)) { plain_at(aggs, e, rel % sz) } else { Some(e) })
+        }
+        AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().find_map(|f| {
+            let r = rel.checked_sub(f.off)?;
+            if matches!(f.ty, Ty::Agg(_)) { plain_at(aggs, f.ty, r) } else { (r == 0).then_some(f.ty) }
+        }),
+        _ => None,
     }
 }
 
@@ -948,7 +988,11 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
             (Some((_, ft)), Area::One(t)) if t == ft => Ok(()),
             // 欄が配列 `[elem; n]` (集成体) なら、その先頭の番地は同じ要素・同じ個数の固定長の列。
             (Some((_, Ty::Agg(ai))), Area::Fixed { elem, n }) if matches!(c.m.aggs.get(*ai as usize).map(|d| &d.kind), Some(AggKind::Array(et, m)) if et == elem && m == n) => Ok(()),
-            _ => Err(format!("固定の配置 (区域 {}) の +{} に区域 {} の欄がない", a, o, r)),
+            // 欄の中 (入れ子の構造体の欄・配列の要素) の定数の位置: 値だけの欄 (`plain_at`) で、その位置のスカラーの型の 1 つの値の区域のとき。
+            _ => match (fields.iter().find_map(|(fo, ft)| plain_at(&c.m.aggs, *ft, o.checked_sub(*fo)?)), c.area(r)?) {
+                (Some(t), Area::One(rt)) if t == *rt => Ok(()),
+                _ => Err(format!("固定の配置 (区域 {}) の +{} に区域 {} の欄がない", a, o, r)),
+            },
         };
     }
     // 固定長の列: 結果は要素 1 つ。位置は定数 (要素の大きさの倍数で n 個の内) か、`添字 < n` が支配する分岐で言えるもの。
