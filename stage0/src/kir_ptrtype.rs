@@ -88,7 +88,7 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
         for f in &m.funcs {
             let (n, errs, raws) = ptrcheck::scan_ex(m, f);
             if n > 0 && errs.is_empty() {
-                eprintln!("UNTYPED {:?} {} {}", f.origin, f.key, n);
+                eprintln!("UNTYPED {} {} {}", if f.full_power { "UserFull".to_string() } else { format!("{:?}", f.origin) }, f.key, n);
                 if mode == "3" {
                     let ops: HashMap<VId, &Inst> = f.blocks.iter().flat_map(|b| b.insts.iter()).map(|i| (i.dst, i)).collect();
                     let all_tys = types_of(f);
@@ -117,10 +117,10 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
                             Op::SetField { .. } => "setfield".into(),
                             o => format!("{:?}", o).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?").to_string(),
                         };
-                        eprintln!("UOP {:?} {} {}", f.origin, f.key, k);
+                        eprintln!("UOP {} {} {}", if f.full_power { "UserFull".to_string() } else { format!("{:?}", f.origin) }, f.key, k);
                     }
                 }
-                if f.origin == Origin::User && mode == "2" {
+                if f.origin == Origin::User && !f.full_power && mode == "2" {
                     eprintln!("{}", print_func(f));
                 }
             }
@@ -270,6 +270,7 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
             m.areas = tab.borrow().areas.clone();
         }
     }
+    let fixed = type_fixed_frames(m, tab, f);
     // 1 つのスカラーを置く局所 (フラグなど): 記憶への読み書きがすべて +0 の同じ型 t なら、型 t 1 つの区域 (`One(t)`) の番地にする。
     let mut one = false;
     let scalar = |t: Ty| (t.is_int() || t.is_float() || t == Ty::Bool) && t != Ty::I128 && t != Ty::U128;
@@ -338,7 +339,6 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
             }
         }
     }
-    let fixed = type_fixed_frames(m, tab, f);
     !hdr.is_empty() || one || recs || fixed
 }
 
@@ -380,6 +380,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
         }
         let mut elem: Option<Ty> = None;
         let mut offs: Vec<(Option<i128>, VId)> = vec![];
+        let mut direct: Vec<i128> = vec![];
         let mut take = |t: Ty| -> bool {
             if elem.is_some_and(|e| e != t) {
                 return false;
@@ -407,6 +408,19 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
                     _ => continue 'frame,
                 },
                 // 位置が定数でなければ、範囲 (添字 < n) は検算器が支配する分岐の事実で見る (言えなければ型づけを取り下げる)。
+                // 枠そのものへの定数の位置の読み書き (先頭の要素など)。
+                (Op::MemLoad { p, off }, t) if *p == fv => {
+                    if !take(t) {
+                        continue 'frame;
+                    }
+                    direct.push(*off as i128);
+                }
+                (Op::MemStore { ty, p, off, v }, _) if *p == fv && *v != fv => {
+                    if !take(*ty) {
+                        continue 'frame;
+                    }
+                    direct.push(*off as i128);
+                }
                 (Op::PtrAdd { p, off }, Ty::Ptr(0)) if *p == fv => match consts.get(off) {
                     Some(c) if *c < 0 => continue 'frame,
                     Some(c) => offs.push((Some(*c), u.dst)),
@@ -432,12 +446,16 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             }
         }
         let Some(e) = elem else { continue };
+        // 1 つの値だけを置く局所 (`One`・`Rec` の型づけの対象) は配列として扱わない: 位置の違う読み書きか `ptr.add` が 1 つでもあるときだけ。
+        if offs.is_empty() && direct.iter().all(|o| *o == 0) && !users.get(&fv).into_iter().flatten().any(|u| matches!(u.op, Op::Make { .. } | Op::Bitcast { .. })) {
+            continue;
+        }
         let sz = size_of(&m.aggs, e);
         if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) || e == Ty::I128 || e == Ty::U128 {
             continue;
         }
         let n = size / sz;
-        if n == 0 || offs.iter().any(|(o, _)| o.is_some_and(|o| o % sz as i128 != 0 || o / (sz as i128) >= n as i128)) {
+        if n == 0 || direct.iter().any(|o| *o < 0 || *o % sz as i128 != 0 || *o / (sz as i128) >= n as i128) || offs.iter().any(|(o, _)| o.is_some_and(|o| o % sz as i128 != 0 || o / (sz as i128) >= n as i128)) {
             continue;
         }
         found.push((fv, e, n));

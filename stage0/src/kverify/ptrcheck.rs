@@ -174,7 +174,16 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
             .ok_or_else(|| format!("{}: 区域 {} に +{} の {} の欄がない", what, k, off, t.name())),
         Area::One(ot) if off == 0 && erase(*ot) == erase(t) => Ok(*ot),
         Area::One(_) => Err(format!("{}: 区域 {} (1 つの値) の位置 0 の {} 以外は読み書きできない", what, k, t.name())),
-        Area::Elems { .. } | Area::Fixed { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
+        // 固定長の列: 定数の位置が要素の大きさの倍数で n 個の内なら、その要素 (n ≥ 1 は `check_areas` が見る)。
+        Area::Fixed { elem, n } => {
+            let sz = size_of(&c.m.aggs, *elem);
+            if erase(*elem) == erase(t) && sz > 0 && off % sz == 0 && off / sz < *n {
+                Ok(*elem)
+            } else {
+                Err(format!("{}: 区域 {} (固定長の列) の +{} に {} の要素がない", what, k, off, t.name()))
+            }
+        }
+        Area::Elems { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
     }
 }
 
@@ -527,7 +536,7 @@ fn origin(c: &Ctx, mut p: VId) -> Result<(VId, u32, bool), String> {
     Err("要素の列の番地は見出しの記憶 (mem.load) か fat の欄 (field) から読んだ値のはず".into())
 }
 
-/// `p` が `heap.alloc n` (か `heap.alloc.lim n`) の結果を 1 バイトの要素 (u8・i8) の列 (区域 `k`) にしたもの (オフセット 0 の `ptr.add` を通り抜ける) なら、その n (確保のバイト数 = 要素数)。
+/// `p` が `heap.alloc n` (か `heap.alloc.lim n`・`heap.realloc p, n`) の結果を 1 バイトの要素 (u8・i8) の列 (区域 `k`) にしたもの (オフセット 0 の `ptr.add` を通り抜ける) なら、その n (確保のバイト数 = 要素数)。
 /// `a` を直に渡すと、`a` 自体が確保の結果のときも見る (bitcast の被演算子の側)。
 fn fresh_alloc_elems(c: &Ctx, k: u32, mut a: VId) -> Option<VId> {
     if !matches!(c.area(k), Ok(Area::Elems { elem: Ty::U8 | Ty::I8, .. })) {
@@ -536,6 +545,8 @@ fn fresh_alloc_elems(c: &Ctx, k: u32, mut a: VId) -> Option<VId> {
     for _ in 0..8 {
         match &c.defs.get(&a)?.2.op {
             Op::HeapAlloc(n) | Op::HeapAllocL(n) => return Some(*n),
+            // 広げた (縮めた) 領域も、確保の要求バイト数 `size` までのどのビット列も正しい 1 バイト要素の列。
+            Op::HeapRealloc { size, .. } | Op::HeapReallocL { size, .. } => return Some(*size),
             Op::Bitcast { src: Ty::Ptr(0), a: b } => a = *b,
             Op::Bitcast { src: Ty::Ptr(j), a: b } if *j == k => a = *b,
             Op::PtrAdd { p: q, off } if c.const_of(*off) == Some(0) => a = *q,
