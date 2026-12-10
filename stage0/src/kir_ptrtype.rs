@@ -645,7 +645,7 @@ fn fix_stores(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::Ag
                         _ => None,
                     };
                     if let (Some(w), Some(h)) = (want, tys.get(v).copied()) {
-                        *v = flow(&mut b.insts, &mut next, *v, h, w);
+                        *v = flow(m, &mut b.insts, &mut next, *v, h, w);
                     }
                 }
             }
@@ -723,9 +723,17 @@ fn slot_tys(m: &Module, i: &Inst) -> Option<Vec<Ty>> {
 }
 
 /// 値 `v` (型 `have`) を型 `want` の枠へ入れる形にする。型つきの値は区域が違えば忘れ、型なしの値が型つきの枠に入るなら区域を作る。
-fn flow(out: &mut Vec<Inst>, next: &mut VId, v: VId, have: Ty, want: Ty) -> VId {
+fn flow(m: &Module, out: &mut Vec<Inst>, next: &mut VId, v: VId, have: Ty, want: Ty) -> VId {
     if !(have.is_ptr() && want.is_ptr()) || have.flows_to(want) {
         return v;
+    }
+    // 集成体 1 つの区域 ⇔ 同じ配置の見出しの区域は、区域を忘れずに直に読み替える (検算器が欄ごとの型の一致を見る)。
+    if let (Ty::Ptr(j), Ty::Ptr(k)) = (have, want) {
+        if j != 0 && k != 0 && ptrcheck::one_rec_pair(m, j, k) {
+            out.push(Inst { dst: *next, ty: want, op: Op::Bitcast { src: have, a: v } });
+            *next += 1;
+            return *next - 1;
+        }
     }
     let mut v = v;
     if typed(have) {
@@ -775,21 +783,21 @@ fn coerce(m: &Module, f: &mut Func, sigs: &HashMap<String, Vec<Ty>>) {
                                     }
                                 }
                             }
-                            *v = flow(&mut b.insts, &mut next, *v, tys.at(*v), s);
+                            *v = flow(m, &mut b.insts, &mut next, *v, tys.at(*v), s);
                         }
                     }
                 }
                 Op::SetField { a, off, v } => {
                     if let Ty::Agg(ai) = tys.at(*a) {
                         if let Some(s) = ptr_field_ty(&m.aggs[ai as usize], *off) {
-                            *v = flow(&mut b.insts, &mut next, *v, tys.at(*v), s);
+                            *v = flow(m, &mut b.insts, &mut next, *v, tys.at(*v), s);
                         }
                     }
                 }
                 Op::Call { callee, args } => match sigs.get(callee) {
                     Some(ps) if ps.len() == args.len() => {
                         for (v, s) in args.iter_mut().zip(ps) {
-                            *v = flow(&mut b.insts, &mut next, *v, tys.at(*v), *s);
+                            *v = flow(m, &mut b.insts, &mut next, *v, tys.at(*v), *s);
                         }
                     }
                     _ => {
@@ -821,20 +829,20 @@ fn coerce(m: &Module, f: &mut Func, sigs: &HashMap<String, Vec<Ty>>) {
         }
         // 終端: 戻り値と分岐先のブロック引数は型の流れで受ける。
         match &mut b.term {
-            Term::Ret(v) => *v = flow(&mut b.insts, &mut next, *v, tys.at(*v), ret),
-            Term::Br(t) => retarget(&mut b.insts, &mut next, &tys, &param_tys, t),
+            Term::Ret(v) => *v = flow(m, &mut b.insts, &mut next, *v, tys.at(*v), ret),
+            Term::Br(t) => retarget(m, &mut b.insts, &mut next, &tys, &param_tys, t),
             Term::BrIf(_, t, e) => {
-                retarget(&mut b.insts, &mut next, &tys, &param_tys, t);
-                retarget(&mut b.insts, &mut next, &tys, &param_tys, e);
+                retarget(m, &mut b.insts, &mut next, &tys, &param_tys, t);
+                retarget(m, &mut b.insts, &mut next, &tys, &param_tys, e);
             }
             Term::Unreachable => {}
         }
     }
 }
 
-fn retarget(out: &mut Vec<Inst>, next: &mut VId, tys: &Tys, params: &[Vec<Ty>], t: &mut Target) {
+fn retarget(m: &Module, out: &mut Vec<Inst>, next: &mut VId, tys: &Tys, params: &[Vec<Ty>], t: &mut Target) {
     let Some(ps) = params.get(t.0) else { return };
     for (v, s) in t.1.iter_mut().zip(ps) {
-        *v = flow(out, next, *v, tys.at(*v), *s);
+        *v = flow(m, out, next, *v, tys.at(*v), *s);
     }
 }
