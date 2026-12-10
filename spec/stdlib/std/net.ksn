@@ -550,8 +550,10 @@ fn std.net.scope_unix(path: &str, listen: bool) -> i32 uses [] panics never
     let mut s = 0usize
     for i in core.iter.range(0usize, t.len()) {
         if std.net.at(t, i) == 10usize {
-            if std.net.at(t, s) == tag && std.net.at(t, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()) == 117usize {
-                if let Some(x) = t.sub((core.num.Wrapping.new(s) + core.num.Wrapping.new(10usize)).get(), i) {
+            let s1 = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()
+            let s10 = (core.num.Wrapping.new(s) + core.num.Wrapping.new(10usize)).get()
+            if std.net.at(t, s) == tag && std.net.at(t, s1) == 117usize {
+                if let Some(x) = t.sub(s10, i) {
                     if let Ok(n) = core.str.from_utf8(x) {
                         if n == path {
                             return 0i32
@@ -603,17 +605,18 @@ fn std.net.unix_path_ok(p: &[u8]) -> bool uses [] panics never
             return false
         }
         if c == 47usize {
-            let a = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get())
+            let wi = core.num.Wrapping.new(i)
+            let a = std.net.at(p, (wi + core.num.Wrapping.new(1usize)).get())
             if a == 47usize {
                 return false
             }
             if a == 46usize {
-                let b = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(2usize)).get())
+                let b = std.net.at(p, (wi + core.num.Wrapping.new(2usize)).get())
                 if b == 47usize || b == 256usize {
                     return false
                 }
                 if b == 46usize {
-                    let d = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(3usize)).get())
+                    let d = std.net.at(p, (wi + core.num.Wrapping.new(3usize)).get())
                     if d == 47usize || d == 256usize {
                         return false
                     }

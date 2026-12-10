@@ -338,10 +338,8 @@ pub fn nested(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
     let kv = lower::cx::def(c, "i32", lower::cx::cat2("const.i32 ", lower::cx::dec(vidx)?.as_str())?.as_str())?;
     let mut cur = lower::cx::def(c, "bool", lower::cx::cat2("icmp.eq.i32 ", lower::expr::two(tgi, kv)?.as_str())?.as_str())?;
     let mut vbase = 0usize;
-    let mut q = 0usize;
-    while q < vidx {
-        vbase = vbase + lower::tyk::at(lay.vlens.as_slice(), q);
-        q = q + 1usize
+    for q in core::iter::range(0usize, vidx) {
+        vbase = vbase + lower::tyk::at(lay.vlens.as_slice(), q)
     }
     for i in core::iter::range(0usize, resolve::ast::count(p, sp.c)) {
         let sub = resolve::ast::item(p, sp.c, i);

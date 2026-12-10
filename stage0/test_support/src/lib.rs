@@ -221,7 +221,7 @@ end t.tr.Show.alloc.string.String.show
 impl t.tr.Show for u32
 fn t.tr.Show.u32.show(self: &u32) -> u32 uses [] panics never impls t.tr.Show
     let v = *self
-    v.wrapping_add(10u32)
+    (core.num.Wrapping.new(v) + core.num.Wrapping.new(10u32)).get()
 end t.tr.Show.u32.show
 ";
 pub const TRAIT_SIDE_TY: &str = "type t.ty.P pub
@@ -230,7 +230,7 @@ end t.ty.P
 
 impl t.tr.Show for t.ty.P
 fn t.ty.P.show(self: &t.ty.P) -> u32 uses [] panics never impls t.tr.Show
-    self.a.wrapping_add(1u32)
+    (core.num.Wrapping.new(self.a) + core.num.Wrapping.new(1u32)).get()
 end t.ty.P.show
 ";
 /// 型側の impl (`TRAIT_SIDE_TY`) と同じ (トレイト, 型) をトレイト側にも置く (E1114 の試験用。トレイトのモジュールに置く)。
@@ -258,12 +258,12 @@ pub fn clif_program(last_check: &str) -> String {
         "    if n < 2u32 {",
         "        return n",
         "    }",
-        "    t.fib(n - 1u32).wrapping_add(t.fib(n - 2u32))",
+        "    (core.num.Wrapping.new(t.fib(n - 1u32)) + core.num.Wrapping.new(t.fib(n - 2u32))).get()",
         "end t.fib",
         "",
         "fn t.sign(x: i32) -> i32 uses [] panics never",
         "    if x < 0i32 {",
-        "        return 0i32.wrapping_sub(1i32)",
+        "        return (core.num.Wrapping.new(0i32) - core.num.Wrapping.new(1i32)).get()",
         "    }",
         "    if x == 0i32 {",
         "        return 0i32",
@@ -272,21 +272,21 @@ pub fn clif_program(last_check: &str) -> String {
         "end t.sign",
         "",
         "fn t.mix(a: u8, b: u8) -> u8 uses [] panics never",
-        "    a.wrapping_add(b) ^ 3u8",
+        "    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get() ^ 3u8",
         "end t.mix",
         "",
         "fn t.count(limit: u32) -> u32 uses [] panics never",
         "    let mut i = 0u32",
         "    let mut acc = 0u32",
         "    loop {",
-        "        i = i.wrapping_add(1u32)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "        if i > limit {",
         "            break",
         "        }",
         "        if i & 1u32 == 1u32 {",
         "            continue",
         "        }",
-        "        acc = acc.wrapping_add(i)",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(i)).get()",
         "    }",
         "    acc",
         "end t.count",
@@ -297,7 +297,7 @@ pub fn clif_program(last_check: &str) -> String {
         "",
         "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    core.check.eq(t.fib(10u32), 55u32)",
-        "    core.check.eq(t.sign(0i32.wrapping_sub(5i32)), 0i32.wrapping_sub(1i32))",
+        "    core.check.eq(t.sign((core.num.Wrapping.new(0i32) - core.num.Wrapping.new(5i32)).get()), (core.num.Wrapping.new(0i32) - core.num.Wrapping.new(1i32)).get())",
         "    core.check.eq(t.sign(7i32), 1i32)",
         "    core.check.eq(t.mix(250u8, 10u8), 7u8)",
         "    core.check.eq(t.count(10u32), 30u32)",
@@ -482,11 +482,11 @@ pub fn clif_struct_program(tail: &str) -> String {
         "end t.Shape",
         "",
         "fn t.Point.sum(self: &t.Point) -> i32 uses [] panics never",
-        "    self.x.wrapping_add(self.y)",
+        "    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()",
         "end t.Point.sum",
         "",
         "fn t.Point.shift(self: &mut t.Point, dx: i32) -> i32 uses [] panics never",
-        "    self.x = self.x.wrapping_add(dx)",
+        "    self.x = (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(dx)).get()",
         "    self.x",
         "end t.Point.shift",
         "",
@@ -495,17 +495,17 @@ pub fn clif_struct_program(tail: &str) -> String {
         "end t.make",
         "",
         "fn t.width(r: t.Rect) -> i32 uses [] panics never",
-        "    r.max.x.wrapping_sub(r.min.x)",
+        "    (core.num.Wrapping.new(r.max.x) - core.num.Wrapping.new(r.min.x)).get()",
         "end t.width",
         "",
         "fn t.area(s: t.Shape) -> u32 uses [] panics never",
         "    match s {",
         "        t.Shape.Empty => 0u32",
-        "        t.Shape.Circle(r) => r.wrapping_mul(3u32)",
+        "        t.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(3u32)).get()",
         "        t.Shape.Square {",
         "            w: w",
         "            h: h",
-        "        } => w.wrapping_mul(h)",
+        "        } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()",
         "    }",
         "end t.area",
         "",
@@ -572,7 +572,7 @@ pub fn clif_option_program(tail: &str) -> String {
         "",
         "fn t.find(a: u32, b: u32) -> Option<u32> uses [] panics never",
         "    if a > b {",
-        "        return Some(a.wrapping_sub(b))",
+        "        return Some((core.num.Wrapping.new(a) - core.num.Wrapping.new(b)).get())",
         "    }",
         "    None",
         "end t.find",
@@ -581,7 +581,7 @@ pub fn clif_option_program(tail: &str) -> String {
         "    if n == 0u32 {",
         "        return Err(7u8)",
         "    }",
-        "    Ok(n.wrapping_mul(2u32))",
+        "    Ok((core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get())",
         "end t.parse",
         "",
         "fn t.unit_ok(flag: bool) -> Result<(), u8> uses [] panics never",
@@ -595,12 +595,12 @@ pub fn clif_option_program(tail: &str) -> String {
         "    if n == 0u32 {",
         "        return None",
         "    }",
-        "    Some(t.Pair { a: n, b: n.wrapping_add(1u32) })",
+        "    Some(t.Pair { a: n, b: (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get() })",
         "end t.pair_of",
         "",
         "fn t.describe(o: Option<u32>) -> u32 uses [] panics never",
         "    match o {",
-        "        Some(v) => v.wrapping_add(100u32)",
+        "        Some(v) => (core.num.Wrapping.new(v) + core.num.Wrapping.new(100u32)).get()",
         "        None => 0u32",
         "    }",
         "end t.describe",
@@ -621,7 +621,7 @@ pub fn clif_option_program(tail: &str) -> String {
         "",
         "fn t.pair_sum(o: Option<t.Pair>) -> u32 uses [] panics never",
         "    match o {",
-        "        Some(p) => p.a.wrapping_add(p.b)",
+        "        Some(p) => (core.num.Wrapping.new(p.a) + core.num.Wrapping.new(p.b)).get()",
         "        None => 0u32",
         "    }",
         "end t.pair_sum",
@@ -656,11 +656,11 @@ pub fn clif_vec_program(tail: &str) -> String {
         "    let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)",
         "    let mut i = 0u32",
         "    while i < count {",
-        "        core.mem.drop(match v.push(i.wrapping_mul(i)) {",
+        "        core.mem.drop(match v.push((core.num.Wrapping.new(i) * core.num.Wrapping.new(i)).get()) {",
         "            Ok(_) => 0u8",
         "            Err(_) => 1u8",
         "        })",
-        "        i = i.wrapping_add(1u32)",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    v",
         "end t.fill",
@@ -669,8 +669,8 @@ pub fn clif_vec_program(tail: &str) -> String {
         "    let mut i = 0usize",
         "    let mut acc = 0u32",
         "    while i < v.len() {",
-        "        acc = acc.wrapping_add(v[i])",
-        "        i = i.wrapping_add(1usize)",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(v[i])).get()",
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()",
         "    }",
         "    acc",
         "end t.sum",
@@ -729,7 +729,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "            Ok(_) => 0u8".to_string(),
         "            Err(_) => 1u8".to_string(),
         "        })".to_string(),
-        "        i = i.wrapping_add(1u32)".to_string(),
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    v".to_string(),
         "end t.build".to_string(),
@@ -740,7 +740,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "        return s.len()".to_string(),
         "    }".to_string(),
         "    let other = t.greeting(\"late\")".to_string(),
-        "    other.len().wrapping_add(s.len())".to_string(),
+        "    (core.num.Wrapping.new(other.len()) + core.num.Wrapping.new(s.len())).get()".to_string(),
         "end t.early".to_string(),
         String::new(),
         format!("fn t.fresh() -> {}", vs),
@@ -764,7 +764,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "    let mut i = 0u32".to_string(),
         "    let mut total = 0u32".to_string(),
         "    loop {".to_string(),
-        "        i = i.wrapping_add(1u32)".to_string(),
+        "        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "        let _ = t.greeting(\"loop\")".to_string(),
         "        if i > 50u32 {".to_string(),
         "            break".to_string(),
@@ -772,7 +772,7 @@ pub fn clif_string_program(tail: &str) -> String {
         "        if i & 1u32 == 1u32 {".to_string(),
         "            continue".to_string(),
         "        }".to_string(),
-        "        total = total.wrapping_add(1u32)".to_string(),
+        "        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(1u32)).get()".to_string(),
         "    }".to_string(),
         "    total".to_string(),
         "end t.looping".to_string(),
@@ -821,7 +821,7 @@ pub fn clif_slice_program(tail: &str) -> String {
         "fn t.dot(a: &[u32], b: &[u32]) -> u32",
         "    let mut acc = 0u32",
         "    for i in core.iter.range(0usize, a.len()) {",
-        "        acc = acc.wrapping_add(a[i].wrapping_mul(b[i]))",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new((core.num.Wrapping.new(a[i]) * core.num.Wrapping.new(b[i])).get())).get()",
         "    }",
         "    acc",
         "end t.dot",
@@ -840,14 +840,14 @@ pub fn clif_slice_program(tail: &str) -> String {
         "fn t.index_sum(s: &[u32]) -> usize",
         "    let mut acc = 0usize",
         "    for (i, _x) in core.iter.enumerate(s.iter()) {",
-        "        acc = acc.wrapping_add(i)",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(i)).get()",
         "    }",
         "    acc",
         "end t.index_sum",
         "",
         "fn t.make(n: u32) -> alloc.vec.Vec<u32, std.alloc.System>",
         "    let mut v = t.fresh()",
-        "    for k in core.iter.range(1u32, n.wrapping_add(1u32)) {",
+        "    for k in core.iter.range(1u32, (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()) {",
         "        core.mem.drop(match v.push(k) {",
         "            Ok(_) => 0u8",
         "            Err(_) => 1u8",
@@ -869,7 +869,7 @@ pub fn clif_slice_program(tail: &str) -> String {
         "        if *x == 3u32 {",
         "            continue",
         "        }",
-        "        acc = acc.wrapping_add(*x)",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(*x)).get()",
         "    }",
         "    acc",
         "end t.total",
@@ -987,7 +987,7 @@ pub fn clif_tuple_program(tail: &str) -> String {
         "    core.check.eq(\"ab\" == \"ab\", true)",
         "    core.check.eq(\"ab\" == \"ac\", false)",
         "    match t.divmod(20u32, 6u32) {",
-        "        (d, m) => core.check.eq(d.wrapping_add(m), 5u32)",
+        "        (d, m) => core.check.eq((core.num.Wrapping.new(d) + core.num.Wrapping.new(m)).get(), 5u32)",
         "    }",
         "    let (k, name) = t.named(7u32)",
         "    core.check.eq(k, 7u32)",
@@ -1031,8 +1031,8 @@ pub fn clif_methods_program(tail: &str) -> String {
         "    }",
         "    core.check.eq(d0, 77u32)",
         "    core.check.eq(0i32.checked_sub(5i32), Some(0i32 - 5i32))",
-        "    core.check.eq(250u8.saturating_add(10u8), 255u8)",
-        "    core.check.eq(3u8.saturating_sub(9u8), 0u8)",
+        "    core.check.eq((core.num.Saturating.new(250u8) + core.num.Saturating.new(10u8)).get(), 255u8)",
+        "    core.check.eq((core.num.Saturating.new(3u8) - core.num.Saturating.new(9u8)).get(), 0u8)",
         "    core.check.eq(Some(4u32).is_some(), true)",
         "    core.check.eq(Some(4u32).unwrap(), 4u32)",
         "    core.check.eq(t.Phase.Idle.next(), t.Phase.Run)",
@@ -1055,12 +1055,12 @@ pub fn clif_mutref_program(tail: &str) -> String {
         "end t.P",
         "",
         "fn t.bump(r: &mut u32) -> ()",
-        "    *r = r.wrapping_add(1u32)",
+        "    *r = (core.num.Wrapping.new(r) + core.num.Wrapping.new(1u32)).get()",
         "end t.bump",
         "",
         "fn t.double_all(v: &mut [u32]) -> ()",
         "    for i in core.iter.range(0usize, v.len()) {",
-        "        v[i] = v[i].wrapping_mul(2u32)",
+        "        v[i] = (core.num.Wrapping.new(v[i]) * core.num.Wrapping.new(2u32)).get()",
         "    }",
         "end t.double_all",
         "",
@@ -1070,7 +1070,7 @@ pub fn clif_mutref_program(tail: &str) -> String {
         "",
         "fn t.make(n: u32) -> alloc.vec.Vec<u32, std.alloc.System>",
         "    let mut v = t.fresh()",
-        "    for k in core.iter.range(1u32, n.wrapping_add(1u32)) {",
+        "    for k in core.iter.range(1u32, (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()) {",
         "        core.mem.drop(match v.push(k) {",
         "            Ok(_) => 0u8",
         "            Err(_) => 1u8",
@@ -1112,8 +1112,8 @@ pub fn clif_try_program(tail: &str) -> String {
     [
         "fn t.collect(n: u32) -> alloc.vec.Vec<u32, std.alloc.System>",
         "    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)",
-        "    for k in core.iter.range(1u32, n.wrapping_add(1u32)) {",
-        "        match v.push(k.wrapping_mul(k)) {",
+        "    for k in core.iter.range(1u32, (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()) {",
+        "        match v.push((core.num.Wrapping.new(k) * core.num.Wrapping.new(k)).get()) {",
         "            Ok(_u) => {",
         "            }",
         "            Err(_e) => {",
@@ -1128,7 +1128,7 @@ pub fn clif_try_program(tail: &str) -> String {
         "    if n == 0u32 {",
         "        return Err(7u8)",
         "    }",
-        "    Ok(n.wrapping_mul(2u32))",
+        "    Ok((core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get())",
         "end t.parse",
         "",
         "fn t.positive(n: u32) -> Option<u32>",
@@ -1181,12 +1181,12 @@ pub fn clif_closure_program(tail: &str) -> String {
         "                },",
         "            ),",
         "            fn(x: i32) -> i32 capture [] {",
-        "                x.wrapping_mul(10i32)",
+        "                (core.num.Wrapping.new(x) * core.num.Wrapping.new(10i32)).get()",
         "            },",
         "        ),",
         "        0i32,",
         "        fn(a: i32, x: i32) -> i32 capture [] {",
-        "            a.wrapping_add(x)",
+        "            (core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get()",
         "        },",
         "    )",
         "end t.evens_sum",
@@ -1198,12 +1198,12 @@ pub fn clif_closure_program(tail: &str) -> String {
         "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may",
         "    core.check.eq(t.evens_sum(7i32), 120i32)",
         "    let twice = fn(n: i32) -> i32 capture [] {",
-        "        n.wrapping_mul(2i32)",
+        "        (core.num.Wrapping.new(n) * core.num.Wrapping.new(2i32)).get()",
         "    }",
         "    core.check.eq(twice(21i32), 42i32)",
         "    let base = 100i32",
         "    let add_base = fn(n: i32) -> i32 capture [&base] {",
-        "        n.wrapping_add(*base)",
+        "        (core.num.Wrapping.new(n) + core.num.Wrapping.new(*base)).get()",
         "    }",
         "    core.check.eq(add_base(5i32), 105i32)",
         "    let mut v = t.fresh()",
@@ -1219,7 +1219,7 @@ pub fn clif_closure_program(tail: &str) -> String {
         "        core.iter.take(v.iter(), 3usize),",
         "        0i32,",
         "        fn(a: i32, x: &i32) -> i32 capture [] {",
-        "            a.wrapping_add(*x)",
+        "            (core.num.Wrapping.new(a) + core.num.Wrapping.new(*x)).get()",
         "        },",
         "    )",
         "    core.check.eq(total, 6i32)",
@@ -1227,8 +1227,8 @@ pub fn clif_closure_program(tail: &str) -> String {
         "    let mut sum = 0i32",
         "    for (i, x) in core.iter.enumerate(core.iter.take(v.iter(), 2usize)) {",
         "        core.check.eq(i, seen)",
-        "        sum = sum.wrapping_add(*x)",
-        "        seen = seen.wrapping_add(1usize)",
+        "        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(*x)).get()",
+        "        seen = (core.num.Wrapping.new(seen) + core.num.Wrapping.new(1usize)).get()",
         "    }",
         "    core.check.eq(seen, 2usize)",
         "    core.check.eq(sum, 3i32)",
@@ -1255,7 +1255,7 @@ pub fn clif_iterator_program(tail: &str) -> String {
         "        return None",
         "    }",
         "    let v = self.cur",
-        "    self.cur = self.cur.wrapping_add(1u32)",
+        "    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u32)).get()",
         "    Some(v)",
         "end t.Upto.next",
         "",
@@ -1263,7 +1263,7 @@ pub fn clif_iterator_program(tail: &str) -> String {
         "    let mut it = t.Upto { cur: 0u32, stop: 4u32 }",
         "    let mut acc = 0u32",
         "    for n in it {",
-        "        acc = acc.wrapping_add(n)",
+        "        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(n)).get()",
         "    }",
         "    core.check.eq(acc, 6u32)",
         "    core.check.eq(it.cur, 4u32)",
@@ -1276,12 +1276,12 @@ pub fn clif_iterator_program(tail: &str) -> String {
         "                },",
         "            ),",
         "            fn(x: u32) -> u32 capture [] {",
-        "                x.wrapping_mul(2u32)",
+        "                (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()",
         "            },",
         "        ),",
         "        0u32,",
         "        fn(a: u32, x: u32) -> u32 capture [] {",
-        "            a.wrapping_add(x)",
+        "            (core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get()",
         "        },",
         "    )",
         "    core.check.eq(total, 84u32)",
@@ -1319,7 +1319,7 @@ pub fn clif_std_program(tail: &str) -> String {
         "    core.check.eq(opt, None)",
         "    let mut v = t.fresh()",
         "    for k in core.iter.range(1u8, 4u8) {",
-        "        core.mem.drop(match v.push(k.wrapping_mul(10u8)) {",
+        "        core.mem.drop(match v.push((core.num.Wrapping.new(k) * core.num.Wrapping.new(10u8)).get()) {",
         "            Ok(_u) => 0u8",
         "            Err(_e) => 1u8",
         "        })",
@@ -1391,7 +1391,7 @@ pub fn clif_map_program(tail: &str) -> String {
         "    core.check.eq(b.len(), 1usize)",
         "    let mut big = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)",
         "    for k in core.iter.range(0u32, 50u32) {",
-        "        let key = k.wrapping_mul(7u32) % 50u32",
+        "        let key = (core.num.Wrapping.new(k) * core.num.Wrapping.new(7u32)).get() % 50u32",
         "        core.mem.drop(match big.insert(key, k) {",
         "            Ok(_old) => 0u8",
         "            Err(_e) => 1u8",
@@ -1473,15 +1473,15 @@ pub fn clif_fn_bound_program(tail: &str) -> String {
         "",
         "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let triple = fn(n: u32) -> u32 capture [] {",
-        "        n.wrapping_mul(3u32)",
+        "        (core.num.Wrapping.new(n) * core.num.Wrapping.new(3u32)).get()",
         "    }",
         "    core.check.eq(t.apply(triple, 14u32), 42u32)",
         "    let add_one = fn(n: u32) -> u32 capture [] {",
-        "        n.wrapping_add(1u32)",
+        "        (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()",
         "    }",
         "    core.check.eq(t.relay(add_one, 5u32), 6u32)",
         "    let square = fn(n: u32) -> u32 capture [] {",
-        "        n.wrapping_mul(n)",
+        "        (core.num.Wrapping.new(n) * core.num.Wrapping.new(n)).get()",
         "    }",
         "    core.check.eq(t.twice(square, 3u32), 81u32)",
         "    let big = fn(n: u8) -> bool capture [] {",
@@ -1535,29 +1535,29 @@ pub fn clif_capture_program(tail: &str) -> String {
         "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may",
         "    let base = 100u32",
         "    let add_base = fn(n: u32) -> u32 capture [&base] {",
-        "        n.wrapping_add(*base)",
+        "        (core.num.Wrapping.new(n) + core.num.Wrapping.new(*base)).get()",
         "    }",
         "    core.check.eq(t.apply(add_base, 5u32), 105u32)",
         "    let k = 7u32",
         "    let times = fn(n: u32) -> u32 capture [&k] {",
-        "        n.wrapping_mul(*k)",
+        "        (core.num.Wrapping.new(n) * core.num.Wrapping.new(*k)).get()",
         "    }",
         "    core.check.eq(t.relay(times, 3u32), 21u32)",
         "    let mut total = 0u32",
         "    let acc = fn(n: u32) -> () capture [&mut total] {",
-        "        *total = (*total).wrapping_add(n)",
+        "        *total = (core.num.Wrapping.new(*total) + core.num.Wrapping.new(n)).get()",
         "    }",
         "    t.run_all(acc)",
         "    core.check.eq(total, 6u32)",
         "    let p = t.P { a: 9u32 }",
         "    let read_a = fn(n: u32) -> u32 capture [&p] {",
-        "        (*p).a.wrapping_add(n)",
+        "        (core.num.Wrapping.new((*p).a) + core.num.Wrapping.new(n)).get()",
         "    }",
         "    core.check.eq(t.apply(read_a, 1u32), 10u32)",
         "    let two = 2u32",
         "    let three = 3u32",
         "    let both = fn(n: u32) -> u32 capture [&three, &two] {",
-        "        n.wrapping_mul(*two).wrapping_add(*three)",
+        "        (core.num.Wrapping.new(n) * core.num.Wrapping.new(*two) + core.num.Wrapping.new(*three)).get()",
         "    }",
         "    core.check.eq(t.apply(both, 10u32), 23u32)",
         tail,
@@ -1707,7 +1707,7 @@ fn t.early_return(n: u32) -> u32 uses [io.console.out] panics never
         if n == 0u32 {
             return 100u32
         }
-        r.get().wrapping_add(n)
+        (core.num.Wrapping.new(r.get()) + core.num.Wrapping.new(n)).get()
     }
 end t.early_return
 
@@ -1724,7 +1724,7 @@ fn t.in_loops(n: u32) -> u32 uses [io.console.out] panics never
             let mut j = 0u32
             while j < 5u32 {
                 if i == n {
-                    return i.wrapping_mul(10u32).wrapping_add(j)
+                    return (core.num.Wrapping.new(i) * core.num.Wrapping.new(10u32) + core.num.Wrapping.new(j)).get()
                 }
                 j = j + 1u32
             }
@@ -1736,14 +1736,14 @@ end t.in_loops
 fn t.loop_exits() -> u32 uses [io.console.out] panics never
     let mut total = 0u32
     for i in core.iter.range(0u32, 5u32) {
-        with r = t.R.new(i.wrapping_add(1u32)) close r.shut() {
+        with r = t.R.new((core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()) close r.shut() {
             if i == 1u32 {
                 continue
             }
             if i == 3u32 {
                 break
             }
-            total = total.wrapping_add(r.get())
+            total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(r.get())).get()
         }
     }
     total
@@ -1766,9 +1766,9 @@ fn t.nested(n: u32) -> Result<u32, u8> uses [io.console.out] panics never
     let v = with a = t.R.open(1u32)? close a.shut() {
         let w = with b = t.R.open(2u32)? close b.shut() {
             let c = t.fail(n)?
-            c.wrapping_add(b.get())
+            (core.num.Wrapping.new(c) + core.num.Wrapping.new(b.get())).get()
         }
-        w.wrapping_add(a.get())
+        (core.num.Wrapping.new(w) + core.num.Wrapping.new(a.get())).get()
     }
     Ok(v)
 end t.nested
@@ -2092,7 +2092,7 @@ fn t.rems(a: i8, b: i8) -> i8 uses [] panics may
 end t.rems
 
 fn t.wrap(a: u8, b: u8) -> u8 uses [] panics never
-    a.wrapping_mul(b).wrapping_add(a)
+    (core.num.Wrapping.new(a) * core.num.Wrapping.new(b) + core.num.Wrapping.new(a)).get()
 end t.wrap
 
 fn t.sub8(a: u8, b: u8) -> u8 uses [] panics may
@@ -2348,7 +2348,7 @@ end t.grow
 fn t.sum(v: &alloc.vec.Vec<u32, std.alloc.System>) -> u32 uses [] panics never
     let mut total = 0u32
     for x in v {
-        total = total.wrapping_add(*x)
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(*x)).get()
     }
     total
 end t.sum
@@ -2412,7 +2412,7 @@ fn t.opt_peek(n: u32, some: bool) -> usize uses [alloc] panics never
         None => 2usize
     }
     if o.is_some() {
-        k.wrapping_add(10usize)
+        (core.num.Wrapping.new(k) + core.num.Wrapping.new(10usize)).get()
     } else {
         k
     }
@@ -2437,7 +2437,7 @@ fn t.branch(n: u32, take: bool) -> usize uses [alloc] panics never
         let w = v
         total = w.len()
     }
-    total.wrapping_add(1usize)
+    (core.num.Wrapping.new(total) + core.num.Wrapping.new(1usize)).get()
 end t.branch
 
 fn t.branch_call(n: u32, take: bool) -> usize uses [alloc] panics never
@@ -2464,7 +2464,7 @@ fn t.churn(n: u32) -> usize uses [alloc] panics never
     while i < n {
         let v = t.make(3u32)
         core.mem.drop(t.make(2u32))
-        total = total.wrapping_add(v.len())
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(v.len())).get()
         i = i + 1u32
     }
     total
@@ -2483,9 +2483,9 @@ fn t.churn_exit(n: u32) -> usize uses [alloc] panics never
         if i == 6u32 {
             break
         }
-        total = total.wrapping_add(v.len())
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(v.len())).get()
     }
-    total.wrapping_add(outer.len())
+    (core.num.Wrapping.new(total) + core.num.Wrapping.new(outer.len())).get()
 end t.churn_exit
 
 fn t.step(k: usize, bad: bool) -> Result<usize, u8> uses [] panics never
@@ -2500,7 +2500,7 @@ fn t.try_inner(n: u32, bad: bool) -> Result<usize, u8> uses [alloc] panics never
     let v = t.make(n)
     let k = t.step(v.len(), bad)?
     let w = t.make(2u32)
-    Ok(k.wrapping_add(w.len()))
+    Ok((core.num.Wrapping.new(k) + core.num.Wrapping.new(w.len())).get())
 end t.try_inner
 
 fn t.try_run(n: u32, bad: bool) -> usize uses [alloc] panics never
@@ -2576,7 +2576,7 @@ pub const KIR_CLOSURE_FNS: &str = "fn t.apply[F: core.ops.Fn<(u64,), u64, E, P>,
     let mut acc = 0u64
     let mut i = 0u64
     while i < n {
-        acc = acc.wrapping_add(f(i))
+        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(f(i))).get()
         i = i + 1u64
     }
     acc
@@ -2586,7 +2586,7 @@ fn t.cap_ref(n: u64) -> u64 uses [] panics never
     let k = 7u64
     t.apply(
         fn(x: u64) -> u64 capture [&k] {
-            x.wrapping_mul(*k).wrapping_add(1u64)
+            (core.num.Wrapping.new(x) * core.num.Wrapping.new(*k) + core.num.Wrapping.new(1u64)).get()
         },
         n,
     )
@@ -2594,32 +2594,32 @@ end t.cap_ref
 
 fn t.cap_move(n: u64) -> u64 uses [] panics may
     let mut k = 3u64
-    k = k.wrapping_add(n)
+    k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(n)).get()
     let f = fn(x: u64) -> u64 capture [move k] {
-        x.wrapping_add(k)
+        (core.num.Wrapping.new(x) + core.num.Wrapping.new(k)).get()
     }
-    f(1u64).wrapping_add(f(2u64)).wrapping_add(t.apply(f, 4u64))
+    (core.num.Wrapping.new(f(1u64)) + core.num.Wrapping.new(f(2u64)) + core.num.Wrapping.new(t.apply(f, 4u64))).get()
 end t.cap_move
 
 fn t.cap_mut(n: u64) -> u64 uses [] panics never
     let mut total = 0u64
     let f = fn(x: u64) -> u64 capture [&mut total] {
-        *total = (*total).wrapping_add(x)
+        *total = (core.num.Wrapping.new(*total) + core.num.Wrapping.new(x)).get()
         *total
     }
     core.mem.drop(f(n))
     core.mem.drop(f(n))
     let r = f(5u64)
-    r.wrapping_add(total)
+    (core.num.Wrapping.new(r) + core.num.Wrapping.new(total)).get()
 end t.cap_mut
 
 fn t.cap_two(n: u64) -> u64 uses [] panics never
     let a = 10u64
     let mut b = 5u64
-    b = b.wrapping_add(n)
+    b = (core.num.Wrapping.new(b) + core.num.Wrapping.new(n)).get()
     t.apply(
         fn(x: u64) -> u64 capture [&a, move b] {
-            x.wrapping_mul(*a).wrapping_add(b)
+            (core.num.Wrapping.new(x) * core.num.Wrapping.new(*a) + core.num.Wrapping.new(b)).get()
         },
         3u64,
     )
@@ -2627,7 +2627,7 @@ end t.cap_two
 
 fn t.fold_basic(n: u32) -> u32 uses [] panics never
     core.iter.fold(core.iter.range(0u32, n), 100u32, fn(acc: u32, x: u32) -> u32 capture [] {
-        acc.wrapping_add(x)
+        (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
     })
 end t.fold_basic
 
@@ -2636,7 +2636,7 @@ fn t.chain(n: u64) -> u64 uses [] panics may
     core.iter.fold(
         core.iter.filter(
             core.iter.map(core.iter.range(0u64, n), fn(x: u64) -> u64 capture [&m] {
-                x.wrapping_mul(*m)
+                (core.num.Wrapping.new(x) * core.num.Wrapping.new(*m)).get()
             }),
             fn(x: &u64) -> bool capture [] {
                 *x % 2u64 == 0u64
@@ -2644,7 +2644,7 @@ fn t.chain(n: u64) -> u64 uses [] panics may
         ),
         1u64,
         fn(acc: u64, x: u64) -> u64 capture [] {
-            acc.wrapping_add(x)
+            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
         },
     )
 end t.chain
@@ -2658,7 +2658,7 @@ end t.count_even
 fn t.fold_let(n: u32) -> u32 uses [] panics may
     let step = 2u32
     let f = fn(acc: u32, x: u32) -> u32 capture [&step] {
-        acc.wrapping_add(x.wrapping_mul(*step))
+        (core.num.Wrapping.new(acc) + core.num.Wrapping.new((core.num.Wrapping.new(x) * core.num.Wrapping.new(*step)).get())).get()
     }
     core.iter.fold(core.iter.range(5u32, n), 1u32, f)
 end t.fold_let
@@ -2734,7 +2734,7 @@ fn t.vs_run(n: u32) -> usize uses [alloc] panics never
     loop {
         match v.pop() {
             Some(s) => {
-                total = total.wrapping_add(s.len())
+                total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(s.len())).get()
             }
             None => {
                 break
@@ -2802,7 +2802,7 @@ fn t.vv_run(n: u32) -> usize uses [alloc] panics never
     loop {
         match v.pop() {
             Some(x) => {
-                total = total.wrapping_add(x.len())
+                total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(x.len())).get()
             }
             None => {
                 break
@@ -2836,7 +2836,7 @@ fn t.sum_bytes(s: &str) -> u32 uses [] panics never
     let b = s.as_bytes()
     let mut acc = 0u32
     for x in b {
-        acc = acc.wrapping_add(u32.from_u8(*x))
+        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(u32.from_u8(*x))).get()
     }
     acc
 end t.sum_bytes
@@ -2867,7 +2867,7 @@ fn t.pop_sum(n: u32) -> u32 uses [alloc] panics never
     loop {
         match v.pop() {
             Some(x) => {
-                total = total.wrapping_add(x)
+                total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(x)).get()
             }
             None => {
                 break
@@ -2885,7 +2885,7 @@ fn t.clear_run(n: u32) -> usize uses [alloc] panics never
     core.mem.drop(s.push_str(\"hello\"))
     s.clear()
     core.mem.drop(s.push_str(\"hi\"))
-    v.len().wrapping_add(s.len())
+    (core.num.Wrapping.new(v.len()) + core.num.Wrapping.new(s.len())).get()
 end t.clear_run
 
 fn t.ring_new(cap: usize) -> t.Ring uses [alloc] panics never
@@ -2912,11 +2912,11 @@ fn t.ring_pop(self: &mut t.Ring) -> Option<u32> uses [] panics never
         Some(x) => Some(*x)
         None => None
     }
-    self.head = match self.head.wrapping_add(1usize).checked_rem(self.cap) {
+    self.head = match (core.num.Wrapping.new(self.head) + core.num.Wrapping.new(1usize)).get().checked_rem(self.cap) {
         Some(h) => h
         None => 0usize
     }
-    self.len = self.len.wrapping_sub(1usize)
+    self.len = (core.num.Wrapping.new(self.len) - core.num.Wrapping.new(1usize)).get()
     v
 end t.ring_pop
 
@@ -2924,7 +2924,7 @@ fn t.ring_push(self: &mut t.Ring, v: u32) -> bool uses [] panics never
     if self.len >= self.cap {
         return false
     }
-    let slot = self.head.wrapping_add(self.len)
+    let slot = (core.num.Wrapping.new(self.head) + core.num.Wrapping.new(self.len)).get()
     let idx = match self.cap {
         0usize => 0usize
         c => match slot.checked_rem(c) {
@@ -2940,7 +2940,7 @@ fn t.ring_push(self: &mut t.Ring, v: u32) -> bool uses [] panics never
             return false
         }
     }
-    self.len = self.len.wrapping_add(1usize)
+    self.len = (core.num.Wrapping.new(self.len) + core.num.Wrapping.new(1usize)).get()
     true
 end t.ring_push
 
@@ -2949,13 +2949,13 @@ fn t.ring_run(cap: usize) -> u32 uses [alloc] panics never
     let mut total = 0u32
     let mut i = 0u32
     while i < 7u32 {
-        if t.ring_push(&mut r, i.wrapping_add(10u32)) {
-            total = total.wrapping_add(1u32)
+        if t.ring_push(&mut r, (core.num.Wrapping.new(i) + core.num.Wrapping.new(10u32)).get()) {
+            total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(1u32)).get()
         }
         if i == 4u32 {
             match t.ring_pop(&mut r) {
                 Some(x) => {
-                    total = total.wrapping_add(x)
+                    total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(x)).get()
                 }
                 None => {
                 }
@@ -2966,7 +2966,7 @@ fn t.ring_run(cap: usize) -> u32 uses [alloc] panics never
     loop {
         match t.ring_pop(&mut r) {
             Some(x) => {
-                total = total.wrapping_mul(3u32).wrapping_add(x)
+                total = (core.num.Wrapping.new(total) * core.num.Wrapping.new(3u32) + core.num.Wrapping.new(x)).get()
             }
             None => {
                 break
@@ -2981,14 +2981,14 @@ fn t.pair_run(n: u32) -> usize uses [alloc] panics never
     core.mem.drop(p.a.push(9u32))
     core.mem.drop(p.name.push_str(\"héllo\"))
     core.mem.drop(p.name.push('!'))
-    p.a.len().wrapping_add(p.name.len()).wrapping_add(p.n)
+    (core.num.Wrapping.new(p.a.len()) + core.num.Wrapping.new(p.name.len()) + core.num.Wrapping.new(p.n)).get()
 end t.pair_run
 
 fn t.pair_param(p: t.Pair) -> usize uses [alloc] panics never
     let mut q = p
     core.mem.drop(q.name.push_str(\"abc\"))
     core.mem.drop(q.a.push(1u32))
-    q.a.len().wrapping_add(q.name.len())
+    (core.num.Wrapping.new(q.a.len()) + core.num.Wrapping.new(q.name.len())).get()
 end t.pair_param
 
 fn t.pair_param_run(n: u32) -> usize uses [alloc] panics never
@@ -2997,7 +2997,7 @@ end t.pair_param_run
 
 fn t.destruct(n: u32) -> usize uses [alloc] panics never
     let (a, b) = (t.make(n), t.make(2u32))
-    a.len().wrapping_add(b.len())
+    (core.num.Wrapping.new(a.len()) + core.num.Wrapping.new(b.len())).get()
 end t.destruct
 
 fn t.destruct_partial(n: u32) -> usize uses [alloc] panics never
@@ -3013,12 +3013,12 @@ end t.destruct_none
 fn t.destruct_struct(n: u32) -> usize uses [alloc] panics never
     let p = t.pair(n)
     let t.Pair { a: x, n: k, name: _ } = p
-    x.len().wrapping_add(k)
+    (core.num.Wrapping.new(x.len()) + core.num.Wrapping.new(k)).get()
 end t.destruct_struct
 
 fn t.destruct_struct_both(n: u32) -> usize uses [alloc] panics never
     let t.Pair { a: x, n: k, name: s } = t.pair(n)
-    x.len().wrapping_add(k).wrapping_add(s.len())
+    (core.num.Wrapping.new(x.len()) + core.num.Wrapping.new(k) + core.num.Wrapping.new(s.len())).get()
 end t.destruct_struct_both
 
 fn t.match_partial(n: u32, some: bool) -> usize uses [alloc] panics never
@@ -3042,14 +3042,14 @@ end t.match_struct_partial
 fn t.field_move(n: u32) -> usize uses [alloc] panics never
     let p = t.pair(n)
     let w = p.a
-    w.len().wrapping_add(p.n)
+    (core.num.Wrapping.new(w.len()) + core.num.Wrapping.new(p.n)).get()
 end t.field_move
 
 fn t.field_move_reassign(n: u32) -> usize uses [alloc] panics never
     let mut p = t.pair(n)
     let w = p.a
     p.a = t.make(2u32)
-    w.len().wrapping_add(p.a.len())
+    (core.num.Wrapping.new(w.len()) + core.num.Wrapping.new(p.a.len())).get()
 end t.field_move_reassign
 
 fn t.field_ret(p: t.Pair) -> alloc.vec.Vec<u32, std.alloc.System> uses [] panics never
@@ -3065,7 +3065,7 @@ fn t.field_move_str(n: u32) -> usize uses [alloc] panics never
     let mut p = t.pair(n)
     core.mem.drop(p.name.push_str(\"xy\"))
     let s = p.name
-    s.len().wrapping_add(p.a.len())
+    (core.num.Wrapping.new(s.len()) + core.num.Wrapping.new(p.a.len())).get()
 end t.field_move_str
 
 ";

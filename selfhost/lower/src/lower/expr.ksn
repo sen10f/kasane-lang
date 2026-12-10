@@ -1007,8 +1007,7 @@ fn lower.expr.hdr_of(env: &types.env.Env, c: &mut lower.cx.Cx, name: &str) -> Re
     }
     let mutable = !through || m0
     let mut ty_in = inner0
-    let mut j = 1usize
-    while j < nseg {
+    for j in core.iter.range(1usize, nseg) {
         let rs = types.ty.strip(&c.ar, ty_in)
         let rn = types.ty.node(&c.ar, rs)
         if rn.k != types.ty.K.Adt || types.infer.item_kind(env, rn.a) != parse.ast.Kind.TypeDef {
@@ -1029,7 +1028,6 @@ fn lower.expr.hdr_of(env: &types.env.Env, c: &mut lower.cx.Cx, name: &str) -> Re
         cur = lower.opt.field_addr_m(env, c, cur, bt, fname.as_str(), ft, mutable)?
         bt = ft
         ty_in = ft
-        j = j + 1usize
     }
     let fat0 = lower.cx.tyof(c, cur)
     let bc = lower.cx.cat2("bitcast.ptr.", fat0.as_str())?
@@ -1525,14 +1523,12 @@ fn lower.expr.matchx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, 
             lower.expr.br_if(c, cond, armb, nextb)?
             lower.cx.goto(c, armb)
             let mut vbase = 0usize
-            let mut q = 0usize
-            while q < vidx {
+            for q in core.iter.range(0usize, vidx) {
                 let add = match lay.vlens.as_slice().get(q) {
                     Some(x) => *x
                     None => 0usize
                 }
                 vbase = vbase + add
-                q = q + 1usize
             }
             let mut subs = 0usize
             if pat.kind == parse.ast.Kind.PVariant {
@@ -1541,8 +1537,7 @@ fn lower.expr.matchx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, 
             let mut bound = false
             let mut boffs = std.vec.Vec.new()
             let mut btys = std.vec.Vec.new()
-            let mut i = 0usize
-            while i < subs {
+            for i in core.iter.range(0usize, subs) {
                 let sub = resolve.ast.item(p, pat.c, i)
                 let sp = parse.ast.get(&p.ast, sub)
                 if sp.kind == parse.ast.Kind.PBind {
@@ -1566,7 +1561,6 @@ fn lower.expr.matchx(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, 
                         }
                     }
                 }
-                i = i + 1usize
             }
             let mut bi = boffs.len()
             while bi > 0usize {

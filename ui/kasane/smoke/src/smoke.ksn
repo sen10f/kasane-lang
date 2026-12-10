@@ -59,10 +59,8 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
         if atlas_y + gh > 256i32 {
             break
         }
-        let mut row = 0i32
-        while row < gh {
-            let mut col = 0i32
-            while col < gw {
+        for row in core.iter.range(0i32, gh) {
+            for col in core.iter.range(0i32, gw) {
                 let src_off = row * gw + col
                 let dst_off = (atlas_y + row) * 256i32 + atlas_x + col
                 let s = match u32.try_from_i32(src_off) {
@@ -74,9 +72,7 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
                     Err(_) => 0usize
                 }
                 atlas[d] = gbuf[s]
-                col = col + 1i32
             }
-            row = row + 1i32
         }
         if let Some(q) = quads.get_mut(i) {
             q.x = pen_x + g.x_offset
@@ -112,10 +108,8 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
         return
     }
     let mut ck = core.num.Wrapping.new(0u32)
-    let mut k = 0usize
-    while k < 76_800usize {
+    for k in core.iter.range(0usize, 76_800usize) {
         ck = ck * core.num.Wrapping.new(31u32) + core.num.Wrapping.new(u32.from_u8(rgba[k]))
-        k = k + 1usize
     }
     core.mem.drop(std.io.print_line("checksum done"))
     let png_path = "/tmp/opencode/smoke_test_kasane.png"

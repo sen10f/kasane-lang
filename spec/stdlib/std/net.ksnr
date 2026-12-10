@@ -616,8 +616,10 @@ fn scope_unix(path: &str, listen: bool) -> i32 {
     let mut s = 0usize;
     for i in core::iter::range(0usize, t.len()) {
         if at(t, i) == 10usize {
-            if at(t, s) == tag && at(t, (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get()) == 117usize {
-                if let Some(x) = t.sub((core::num::Wrapping::new(s) + core::num::Wrapping::new(10usize)).get(), i) {
+            let s1 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
+            let s10 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(10usize)).get();
+            if at(t, s) == tag && at(t, s1) == 117usize {
+                if let Some(x) = t.sub(s10, i) {
                     if let Ok(n) = core::str::from_utf8(x) {
                         if n == path {
                             return 0i32
@@ -675,17 +677,18 @@ fn unix_path_ok(p: &[u8]) -> bool {
             return false
         }
         if c == 47usize {
-            let a = at(p, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get());
+            let wi = core::num::Wrapping::new(i);
+            let a = at(p, (wi + core::num::Wrapping::new(1usize)).get());
             if a == 47usize {
                 return false
             }
             if a == 46usize {
-                let b = at(p, (core::num::Wrapping::new(i) + core::num::Wrapping::new(2usize)).get());
+                let b = at(p, (wi + core::num::Wrapping::new(2usize)).get());
                 if b == 47usize || b == 256usize {
                     return false
                 }
                 if b == 46usize {
-                    let d = at(p, (core::num::Wrapping::new(i) + core::num::Wrapping::new(3usize)).get());
+                    let d = at(p, (wi + core::num::Wrapping::new(3usize)).get());
                     if d == 47usize || d == 256usize {
                         return false
                     }

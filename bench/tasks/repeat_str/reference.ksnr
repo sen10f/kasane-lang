@@ -1,13 +1,11 @@
 fn repeat_str(s: &str, n: u32) -> std::string::String {
     let mut out = std::string::String::new();
-    let mut i = 0u32;
-    while i < n {
+    for _ in core::iter::range(0u32, n) {
         match out.push_str(s) {
             Ok(_u) => {
             },
             Err(_) => core::panic::panic("oom"),
         }
-        i = i + 1u32
     }
     out
 }

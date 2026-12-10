@@ -8,10 +8,8 @@ end bench.lcg_next
 
 fn bench.lcg_nth(seed: u32, n: u32) -> u32 uses [] panics never
     let mut s = seed
-    let mut i = 0u32
-    while i < n {
+    for _ in core.iter.range(0u32, n) {
         s = bench.lcg_next(s)
-        i = i + 1u32
     }
     s
 end bench.lcg_nth

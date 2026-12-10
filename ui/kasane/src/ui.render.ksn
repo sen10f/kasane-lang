@@ -410,11 +410,9 @@ fn ui.render.render_checksum(ctx: &mut ui.render.GpuCtx, list: &[ui.render.Item]
     let mut rgba = [0u8; 65_536]
     let got = ctx.readback(&mut rgba)
     let mut ck = core.num.Wrapping.new(0u64)
-    let mut i = 0usize
     let limit = usize.from_u64(got)
-    while i < limit {
+    for i in core.iter.range(0usize, limit) {
         ck = ck * core.num.Wrapping.new(31u64) + core.num.Wrapping.new(u64.from_u8(rgba[i]))
-        i = i + 1usize
     }
     ck.get()
 end ui.render.render_checksum

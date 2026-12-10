@@ -302,8 +302,7 @@ pub fn value(env: &types::env::Env, c: &mut lower::cx::Cx, v: usize, t: usize) -
         let okb = lower::cx::blk(c, &empty)?;
         let join = lower::cx::blk(c, &empty)?;
         lower::expr::br_if(c, tg, errb, okb)?;
-        let mut side = 0usize;
-        while side < 2usize {
+        for side in core::iter::range(0usize, 2usize) {
             let mut b = okb;
             let mut ai = 0usize;
             if side == 0usize {
@@ -317,8 +316,7 @@ pub fn value(env: &types::env::Env, c: &mut lower::cx::Cx, v: usize, t: usize) -
                 let pv = lower::cx::def1(c, pt.as_str(), "payload ", v)?;
                 value(env, c, pv, at)?
             }
-            br(c, join)?;
-            side = side + 1usize
+            br(c, join)?
         }
         lower::cx::goto(c, join);
         return Ok(())

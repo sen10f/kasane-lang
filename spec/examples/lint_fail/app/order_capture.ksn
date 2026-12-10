@@ -1,5 +1,5 @@
 fn app.order_capture.f(a: i32, b: i32) -> i32 uses [] panics never pub
-    let g = fn(x: i32) -> i32 capture [move a, move b] {
+    let g = fn(x: i32) -> i32 capture [move b, move a] {
         (core.num.Wrapping.new(x) + core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
     }
     g(1i32)

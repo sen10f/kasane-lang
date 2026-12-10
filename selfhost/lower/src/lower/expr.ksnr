@@ -1052,8 +1052,7 @@ pub fn hdr_of(env: &types::env::Env, c: &mut lower::cx::Cx, name: &str) -> Resul
     }
     let mutable = !through || m0;
     let mut ty_in = inner0;
-    let mut j = 1usize;
-    while j < nseg {
+    for j in core::iter::range(1usize, nseg) {
         let rs = types::ty::strip(&c.ar, ty_in);
         let rn = types::ty::node(&c.ar, rs);
         if rn.k != types::ty::K::Adt || types::infer::item_kind(env, rn.a) != parse::ast::Kind::TypeDef {
@@ -1073,8 +1072,7 @@ pub fn hdr_of(env: &types::env::Env, c: &mut lower::cx::Cx, name: &str) -> Resul
         }
         cur = lower::opt::field_addr_m(env, c, cur, bt, fname.as_str(), ft, mutable)?;
         bt = ft;
-        ty_in = ft;
-        j = j + 1usize
+        ty_in = ft
     }
     let fat0 = lower::cx::tyof(c, cur);
     let bc = lower::cx::cat2("bitcast.ptr.", fat0.as_str())?;
@@ -1598,14 +1596,12 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
             lower::cx::goto(c, armb);
             // 変種の基点 (ペイロードの読み出しの位置) と、束縛。
             let mut vbase = 0usize;
-            let mut q = 0usize;
-            while q < vidx {
+            for q in core::iter::range(0usize, vidx) {
                 let add = match lay.vlens.as_slice().get(q) {
                     Some(x) => *x,
                     None => 0usize,
                 };
-                vbase = vbase + add;
-                q = q + 1usize
+                vbase = vbase + add
             }
             let mut subs = 0usize;
             if pat.kind == parse::ast::Kind::PVariant {
@@ -1614,8 +1610,7 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
             let mut bound = false;
             let mut boffs = std::vec::Vec::new();
             let mut btys = std::vec::Vec::new();
-            let mut i = 0usize;
-            while i < subs {
+            for i in core::iter::range(0usize, subs) {
                 let sub = resolve::ast::item(p, pat.c, i);
                 let sp = parse::ast::get(&p.ast, sub);
                 if sp.kind == parse::ast::Kind::PBind {
@@ -1639,7 +1634,6 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
                         }
                     }
                 }
-                i = i + 1usize
             }
             // 束縛した所有物の欄を、後ろから読み直す (Rust 版 `drop_unbound` が束縛を確かめる読み)。
             let mut bi = boffs.len();

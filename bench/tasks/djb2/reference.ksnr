@@ -1,18 +1,10 @@
-#[uses()]
-#[panics(never)]
+use core::num;
+
 fn djb2(text: &str) -> u32 {
-    let bytes = text.as_bytes();
-    let mut h = core::num::Wrapping::new(5381u32);
-    let mut i = 0usize;
-    while i < bytes.len() {
-        match bytes.get(i) {
-            Some(c) => {
-                let b = core::num::Wrapping::new(u32.from_u8(*c));
-                h = h * core::num::Wrapping::new(33u32) + b
-            },
-            None => break,
-        }
-        i = i + 1usize
+    let mult = num::Wrapping::new(33u32);
+    let mut h = num::Wrapping::new(5381u32);
+    for c in text.as_bytes().iter() {
+        h = h * mult + num::Wrapping::new(u32.from_u8(*c))
     }
     h.get()
 }

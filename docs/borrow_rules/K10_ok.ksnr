@@ -1,9 +1,6 @@
 fn main() -> Result<(), std::io::Error> {
     let spawned = std::thread::spawn(std::alloc::SYSTEM, worker);
-    let handle = match spawned {
-        Ok(h) => h,
-        Err(_) => core::panic::panic("spawn failed"),
-    };
+    let handle = spawned;
     let answer = handle.join();
     core::check::eq(answer, 42u32);
     Ok(())

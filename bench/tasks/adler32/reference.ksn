@@ -6,12 +6,12 @@ fn bench.adler32(text: &str) -> u32 uses [] panics may
     while i < bytes.len() {
         match bytes.get(i) {
             Some(c) => {
-                a = (a + u32.from_u8(*c)) % 65521u32
-                b = (b + a) % 65521u32
+                a = (a + u32.from_u8(*c)) % 65_521u32
+                b = (b + a) % 65_521u32
             }
             None => break
         }
         i = i + 1usize
     }
-    b * 65536u32 + a
+    b * 65_536u32 + a
 end bench.adler32
