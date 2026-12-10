@@ -346,3 +346,29 @@ K14 の name に足す文: 「列挙型のペイロードの欄 (`One(列挙型)
 
 - cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (108) は通った。`spec/tools/check_all.py` も通った。
 - kir_ptrtype・kverify_lowered・kverify_stack・kir_native_gaps5/6・vm_lower_arrays・kir_rand_optvec・threads・chan_bounded・sec_deps は DENY = false で通った (DENY = true の試しは上の表のとおり失敗)。
+
+## 型なしの命令の残り (DENY_UNTYPED_IN_USER を true にした fast の失敗の推移)
+
+DENY=true で fast を回したときの E9073 の失敗試験数: 131 → 134 (dev 取り込み後) → 40 (非同期の枠・Buf を補助関数へ) → 35 (Box.new・i128 配列・構造体の値の枠) → 27 (集成体の欄の中のスカラーの読み・再帰型の Box・split の反復子・Option<&スカラー> の bref)。0 には届かなかったので DENY は false のまま。
+
+### 直した形
+- 非同期のタスクの枠の読み書き、Buf の push/insert/swap_remove/truncate/grow/append_str の見出しの記憶の読み書き: 利用者の関数に置かず origin = rt の補助関数へ出した (ksn.thr.fill・ksn.chan.* と同じやり方)。
+- i128/u128 の固定長配列の局所、集成体の欄を持つ局所・大域の領域 (検算器は集成体の欄の中のスカラーの読みを通す。書きは範囲型の不変条件を壊すので通さない)。
+- match の最後の腕: 判定が定数でなければ偽の辺を到達しない先へ向ける。腕の並びによらず enum_payload の tag の事実が言えるので、examples/json の json.write の腕の順の入れ替えは元に戻した (腕の順への依存は下ろし側で解消)。
+- Box.new の補助は箱を値で返す (kir_exec の漏れの検査は型つきの ptr の戻り値を根に数えない。検査は緩めていない)。
+- split の反復子 split_it は残りと区切りを fat の値の欄にし、片と残りは checked_prefix・checked_slice で切る。
+
+### 残り (DENY=true で失敗する 27 試験の型)
+- ネストした配列の枠 (&[[u8;3];3] など) の ptr.add<-frame: 36 個 (arr_const_len・kir_m4_lowering・kir_map_kasane・kir_native_gaps5)。配列の要素の幅が置き場ごとに違うので型なし。
+- HeapAlloc 直後の bitcast と mem.store (kir_native_gaps6・kir_native_gaps5・raw_buf): 利用者が直に raw 確保を書く形。
+- Box/参照の欄の bitcast (ptr->mutref<u32> <-field。arena・stdlib_gaps・kir_map_kasane)。
+- パラメータの ptr (t.at の ptr.add<-param:ptr。定数長配列への参照の引数。arr_const_len・range_type・certificate)。
+- 静的な値の読み (const_eval の mem.load<-call:ksn.static.*)・FFI の trampoline の引数 (ffi_native)。
+- 正しい型の付かない正しいプログラムとして残す。試験の入力は書き換えていない。
+
+### K14 / G1 の文言案 (spec/rules/kverify.toml・spec/guarantees.toml には入れていない。rules_hash が変わるため)
+- K14 案: 集成体の欄の中のスカラーの読みは、その欄の集成体の定義と相対位置・型が一致するときだけ通す (inner_field)。書きは通さない。大域の bytes 領域は同名で大きさが一致すること、ptr.add の定数オフセットの先の領域の大きさは元の大きさから引いた値であること。
+- G1 案: 利用者の関数に型なしの ptr の命令が残らない (DENY_UNTYPED_IN_USER = true) のは、0 になった時点の段階 5 の保証。それまでは補助関数 (origin = rt) と全権の関数だけが持てる。
+
+### 検証
+- engine_compare (kir_exec) の dyn Box の漏れ 3 件: Box.new の補助を値で返す形にして下ろし側で直した (kir_exec は変更なし)。フルの engine_compare は最終統合で回す。
