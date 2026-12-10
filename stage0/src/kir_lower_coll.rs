@@ -256,7 +256,11 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     }
     let Src::Ref(mutbl, inner, _) = t else { return None };
     match &**inner {
-        Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr(0)),
+        // 借用した Vec / String の見出しの番地。要素が型つきにできるスカラーなら、見出しの区域の番地 (`ptr#H`)。
+        Src::Named(n, args, _) if is_vecn(n) || n == STRING => {
+            let elem = if n == STRING { Some(Ty::U8) } else { args.first().and_then(|a| lw.conv_t(a)) };
+            Some(lw.aggs.borrow_mut().hdr_ptr(elem))
+        }
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => conv(e).or_else(|| lw.conv_t(e)).map(|t| lw.fat_of_elem(t)),
         Src::Named(n, _, _) if n == "std.net.TcpListener" || n == "std.net.TcpStream" || n == "std.net.UdpSocket" => {
@@ -2186,7 +2190,7 @@ pub(crate) fn generic_call_with(lw: &mut Lw, e: &V, di: usize, recv: Option<(VId
     tmp_release(lw, &vals[off..]);
     let vals = lw.coerce_args(vals, &ptys);
     for (v, t) in vals.iter().zip(&ptys) {
-        if lw.vty(*v) != *t {
+        if !super::ty_ok(lw.vty(*v), *t) {
             return lw.err(line, format!("呼び先 {} の引数の型が合わない", cd.name));
         }
     }
@@ -2452,7 +2456,7 @@ fn lower_instance(
         stack: cd.stack,
         ret: child.ret,
         link: None,
-        origin: super::origin_of(&cd.file),
+        origin: super::origin_of(&cd.file), full_power: false,
         blocks,
     };
     Ok((func, std::mem::take(&mut child.callees)))
@@ -4244,7 +4248,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         stack: None,
         ret: rt,
         link: None,
-        origin: super::origin_of(&lw.def.file),
+        origin: super::origin_of(&lw.def.file), full_power: false,
         blocks,
     };
     lw.coll.extra.push((func, child.callees));
@@ -4380,7 +4384,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(dkey.clone(), (vec![], false)));
-        let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: super::origin_of(&lw.def.file), blocks };
+        let func = Func { fqn: dkey.clone(), key: dkey.clone(), uses: vec![], may_panic: false, stack: None, ret: Ty::Unit, link: None, origin: super::origin_of(&lw.def.file), full_power: false, blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 複製の橋 `<鍵>$pc(env) -> ptr`: 環境を新しく確保して、取り込みの値 (所有するバッファは中身ごと) を写す。
@@ -4438,7 +4442,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         let mut blocks: Vec<Block> = d.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
         finish(&mut blocks, std::mem::take(&mut d.coll.allocas));
         KEY_EFF.with(|k| k.borrow_mut().insert(ckey.clone(), (vec!["alloc".to_string()], false)));
-        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr(0), link: None, origin: super::origin_of(&lw.def.file), blocks };
+        let func = Func { fqn: ckey.clone(), key: ckey.clone(), uses: vec!["alloc".to_string()], may_panic: false, stack: None, ret: Ty::Ptr(0), link: None, origin: super::origin_of(&lw.def.file), full_power: false, blocks };
         lw.coll.extra.push((func, d.callees));
     }
     // 橋
@@ -4487,7 +4491,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         stack: None,
         ret,
         link: None,
-        origin: super::origin_of(&lw.def.file),
+        origin: super::origin_of(&lw.def.file), full_power: false,
         blocks,
     };
     lw.coll.extra.push((func, child.callees));
@@ -5030,7 +5034,7 @@ pub(crate) fn trampoline(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
             stack: None,
             ret,
             link: None,
-            origin: super::origin_of(&lw.def.file),
+            origin: super::origin_of(&lw.def.file), full_power: false,
             blocks,
         };
         lw.coll.extra.push((func, child.callees));

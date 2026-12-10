@@ -1295,6 +1295,8 @@ pub struct Func {
     pub link: Option<String>,
     /// 出どころ (`Origin`)。
     pub origin: Origin,
+    /// 全権の印の関数 (`unsafe` のブロックを持つ利用者の関数。信頼の変換 2.2・3.1)。型なしの Ptr の命令を置いてよい。文面は `power=full`。
+    pub full_power: bool,
     /// ブロック 0 が入口。その引数が関数の引数。
     pub blocks: Vec<Block>,
 }
@@ -1696,7 +1698,7 @@ impl Module {
                 let uses: Vec<String> = uses.into_iter().collect();
                 let note = Inst { dst: 0, ty: Ty::Unit, op: Op::EffNote { uses: uses.clone(), may } };
                 let blocks = vec![Block { params: vec![], insts: vec![note], term: Term::Ret(0) }];
-                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, blocks };
+                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, full_power: false, blocks };
                 let at = m.funcs.partition_point(|g| g.key < f.key);
                 m.funcs.insert(at, f);
             }
@@ -2150,6 +2152,9 @@ pub fn print_func(f: &Func) -> String {
         Origin::Rt => Some("rt"),
     } {
         s.insert_str(s.len() - 1, &format!(" origin={}", o));
+    }
+    if f.full_power {
+        s.insert_str(s.len() - 1, " power=full");
     }
     for (bi, b) in f.blocks.iter().enumerate() {
         let ps: Vec<String> = b.params.iter().map(|(v, t)| format!("%{}: {}", v, fmt_ty(*t))).collect();
@@ -3185,6 +3190,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         let mut stack = None;
         let mut ret = None;
         let mut origin = Origin::User;
+        let mut full_power = false;
         let mut link = None;
         for t in toks {
             let (k, v) = t.split_once('=').ok_or_else(|| perr(n, format!("ヘッダの {} が key=value でない", t)))?;
@@ -3217,6 +3223,12 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
                         "rt" => Origin::Rt,
                         _ => return Err(perr(n, format!("origin の値 {} が不正 (stdlib か rt。利用者の関数は書かない)", v))),
                     }
+                }
+                "power" => {
+                    if v != "full" {
+                        return Err(perr(n, format!("power の値 {} が不正 (full だけ)", v)));
+                    }
+                    full_power = true;
                 }
                 _ => return Err(perr(n, format!("ヘッダの項目 {} が不明", k))),
             }
@@ -3285,6 +3297,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             ret: f_ret,
             link,
             origin,
+            full_power,
             blocks,
         });
     }
@@ -3602,7 +3615,7 @@ mod tests {
             stack: None,
             ret: Ty::Unit,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![Block {
                 params: vec![(0, Ty::U32)],
                 insts: vec![
@@ -3708,7 +3721,7 @@ end t.p
             stack: Some(4096),
             ret: Ty::U64,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::U64)],
@@ -4016,7 +4029,7 @@ end t.early
             stack: None,
             ret: Ty::I32,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![Block {
                 params: vec![(0, Ty::I32)],
                 insts: vec![
@@ -4147,7 +4160,7 @@ end t.c
             stack: None,
             ret: Ty::Res(Pay::U16, Pay::U16),
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::Bool)],

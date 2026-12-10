@@ -69,3 +69,33 @@ fn slices_of_other_elements_get_their_own_fat() {
     let b = body(&s, "t.sum");
     assert!(!b.contains(": ptr = ptr.add") && !b.contains("bitcast"), "{}", b);
 }
+
+const CUT_SRC: &str = "fn t.cut(xs: &[u8], a: usize, b: usize) -> usize uses [] panics never
+    match xs.sub(a, b) {
+        Some(part) => part.len()
+        None => 0usize
+    }
+end t.cut
+
+fn t.starts(s: &str) -> bool uses [] panics never
+    s.starts_with(\"ab\")
+end t.starts
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    core.check.eq(t.cut(\"banana\".as_bytes(), 1usize, 3usize), 2usize)
+    core.check.eq(t.starts(\"abc\"), true)
+    Ok(())
+end t.main
+";
+
+#[test]
+fn slice_cut_and_prefix_test_are_typed() {
+    let t = Tmp::new("kir_ptrtype_cut", CUT_SRC);
+    let s = kir(&t, "t.cut");
+    // sub: a ≤ b ≤ len の分岐の中の ptr.add と b - a の組。型なしへ忘れる・作る bitcast は無い。
+    let b = body(&s, "t.cut");
+    assert!(!b.contains("bitcast") && !b.contains(": ptr = ptr.add"), "{}", b);
+    let s = kir(&t, "t.starts");
+    let b = body(&s, "t.starts");
+    assert!(!b.contains(": ptr = ptr.add"), "{}", b);
+}

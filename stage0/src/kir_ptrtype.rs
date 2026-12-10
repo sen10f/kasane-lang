@@ -54,6 +54,7 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
     }
     m.areas = tab.borrow().areas.clone();
     let one_of = |m: &Module, e: Ty| m.areas.iter().position(|a| *a == Area::One(e)).map(|i| i as u32 + 1);
+    forget_address_taken_params(m);
     let sigs: HashMap<String, Vec<Ty>> = m.funcs.iter().map(|f| (f.key.clone(), f.blocks.first().map(|b| b.params.iter().map(|p| p.1).collect()).unwrap_or_default())).collect();
     for fi in 0..m.funcs.len() {
         let mut f = m.funcs[fi].clone();
@@ -67,17 +68,63 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
         coerce(m, &mut f, &sigs);
         m.funcs[fi] = f;
     }
-    // 目録 (KSN_UNTYPED_STATS=1): 型なしの Ptr の命令が残る関数と数。
-    if std::env::var_os("KSN_UNTYPED_STATS").is_some() {
+    // 目録 (KSN_UNTYPED_STATS=1): 型なしの Ptr の命令が残る関数と数。=2 は利用者の関数の本体、=3 は命令の種類ごとの数。
+    if let Ok(mode) = std::env::var("KSN_UNTYPED_STATS") {
         for f in &m.funcs {
-            let n = ptrcheck::untyped_ops(m, f);
-            if n > 0 {
+            let (n, errs, raws) = ptrcheck::scan_ex(m, f);
+            if n > 0 && errs.is_empty() {
                 eprintln!("UNTYPED {:?} {} {}", f.origin, f.key, n);
-                if f.origin == Origin::User && std::env::var("KSN_UNTYPED_STATS").is_ok_and(|v| v == "2") {
+                if mode == "3" {
+                    let ops: HashMap<VId, &Inst> = f.blocks.iter().flat_map(|b| b.insts.iter()).map(|i| (i.dst, i)).collect();
+                    let all_tys = types_of(f);
+                    let origin = |v: &VId| -> String {
+                        match ops.get(v) {
+                            Some(d) => match &d.op {
+                                Op::Field { .. } => "field".into(),
+                                Op::MemLoad { .. } => "mem.load".into(),
+                                Op::PtrAdd { .. } => "ptr.add".into(),
+                                Op::Call { callee, .. } => format!("call:{}", callee),
+                                Op::FrameBytes { .. } => "frame".into(),
+                                Op::Borrow { .. } => "borrow".into(),
+                                o => format!("{:?}", o).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?").to_string(),
+                            },
+                            None => format!("param:{}", all_tys.get(v).map_or("?".to_string(), |t| t.name())),
+                        }
+                    };
+                    for v in raws {
+                        let i = ops[&v];
+                        let k = match &i.op {
+                            Op::MemLoad { p, .. } => format!("mem.load<-{}", origin(p)),
+                            Op::MemStore { p, .. } => format!("mem.store<-{}", origin(p)),
+                            Op::PtrAdd { p, .. } => format!("ptr.add<-{}", origin(p)),
+                            Op::Bitcast { a, .. } => format!("bitcast {}->{} <-{}", all_tys.get(a).map_or("?".to_string(), |t| t.name()), i.ty.name(), origin(a)),
+                            Op::Make { fields, .. } => format!("make<-{}", fields.first().map_or("?".into(), |v| origin(v))),
+                            Op::SetField { .. } => "setfield".into(),
+                            o => format!("{:?}", o).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?").to_string(),
+                        };
+                        eprintln!("UOP {:?} {} {}", f.origin, f.key, k);
+                    }
+                }
+                if f.origin == Origin::User && mode == "2" {
                     eprintln!("{}", print_func(f));
                 }
             }
         }
+    }
+}
+
+/// 番地を取る関数 (`fnaddr` / `fnptr` の呼び先。間接呼び出しは区域を照らせない) の型つきの ptr の引数は、入口で区域を作る (型なしの Ptr の命令。その関数で数える)。
+fn forget_address_taken_params(m: &mut Module) {
+    let taken: std::collections::HashSet<String> = m.funcs.iter().flat_map(|f| f.blocks.iter().flat_map(|b| b.insts.iter())).filter_map(|i| if let Op::FnAddr { callee } | Op::FnPtr { callee } = &i.op { Some(callee.clone()) } else { None }).collect();
+    for f in m.funcs.iter_mut().filter(|f| taken.contains(&f.key)) {
+        let mut next = fresh(f);
+        let mut pre = vec![];
+        for p in f.blocks[0].params.iter_mut().filter(|p| typed(p.1)) {
+            pre.push(Inst { dst: p.0, ty: p.1, op: Op::Bitcast { src: Ty::Ptr(0), a: next } });
+            *p = (next, Ty::Ptr(0));
+            next += 1;
+        }
+        f.blocks[0].insts.splice(0..0, pre);
     }
 }
 
@@ -129,7 +176,48 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
             }
         }
     }
-    !hdr.is_empty() || one
+    // 複数の欄を持つ局所 (タプル・構造体・複数の変数をまとめた枠): 読み書きがすべて定数の位置・スカラーか型なしの ptr で、欄が重ならず枠に収まるなら、見たままの欄の `Rec`。
+    let mut recs = false;
+    let mut shape: HashMap<VId, Option<Vec<(u32, Ty)>>> = HashMap::new();
+    for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
+        let (p, off, t) = match &i.op {
+            Op::MemLoad { p, off } => (*p, *off, if let Ty::Ptr(_) = i.ty { Ty::Ptr(0) } else { i.ty }),
+            Op::MemStore { ty, p, off, .. } => (*p, *off, if let Ty::Ptr(_) = ty { Ty::Ptr(0) } else { *ty }),
+            _ => continue,
+        };
+        if sizes.contains_key(&p) && !hdr.contains_key(&p) && !matches!(acc.get(&p), Some(Some(_))) {
+            let e = shape.entry(p).or_insert_with(|| Some(vec![]));
+            if let Some(fs) = e {
+                if !(scalar(t) || t == Ty::Ptr(0)) {
+                    *e = None;
+                } else if let Some((_, ot)) = fs.iter().find(|(o, _)| *o == off) {
+                    if *ot != t {
+                        *e = None;
+                    }
+                } else {
+                    fs.push((off, t));
+                }
+            }
+        }
+    }
+    for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+        if let Some(Some(fs)) = shape.get_mut(&i.dst) {
+            fs.sort_by_key(|f| f.0);
+            let size = sizes[&i.dst];
+            let mut end = 0u32;
+            let fits = fs.iter().all(|(o, t)| {
+                let ok = *o >= end && o.saturating_add(size_of(&m.aggs, *t)) <= size;
+                end = o.saturating_add(size_of(&m.aggs, *t));
+                ok
+            });
+            if fits && !fs.is_empty() {
+                i.ty = Ty::Ptr(tab.borrow_mut().area(Area::Rec { size, fields: fs.clone() }));
+                m.areas = tab.borrow().areas.clone();
+                recs = true;
+            }
+        }
+    }
+    !hdr.is_empty() || one || recs
 }
 
 fn types_of(f: &Func) -> HashMap<VId, Ty> {
@@ -147,6 +235,29 @@ fn types_of(f: &Func) -> HashMap<VId, Ty> {
 
 fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>) {
     let mut tys = types_of(f);
+    // 要素の列のまま使う `ptr.add` (結果が要素の列の型の枠に入る make の ptr の欄か、オフセット 0 の ptr.add の基点) の、使い先の型。
+    let zero: std::collections::HashSet<VId> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| matches!(i.op, Op::Const(0))).map(|i| i.dst).collect();
+    let mut keeps: HashMap<VId, Ty> = HashMap::new();
+    for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
+        if let (Op::Make { fields, .. }, Some(sl)) = (&i.op, slot_tys(m, i)) {
+            if let (Some(v), Some(s)) = (fields.first(), sl.first()) {
+                if typed(*s) {
+                    keeps.insert(*v, *s);
+                }
+            }
+        }
+    }
+    let users: HashMap<VId, usize> = {
+        let mut u: HashMap<VId, usize> = HashMap::new();
+        for b in &f.blocks {
+            for i in &b.insts {
+                for v in operands(&i.op) {
+                    *u.entry(v).or_default() += 1;
+                }
+            }
+        }
+        u
+    };
     // 値の定義の順は支配の順とは限らないので、変わらなくなるまで回す。
     for _ in 0..8 {
         let mut changed = false;
@@ -167,8 +278,10 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                     },
                     // 借用の複製は元の型を持ち越す (コピーの伝播が借用を元の値に置き換えても型が変わらない)。
                     Op::Borrow { a, .. } if i.ty == Ty::Ptr(0) => tys.get(a).copied().filter(|t| matches!(t, Ty::Ptr(k) if *k != 0)),
-                    Op::PtrAdd { p, .. } if i.ty == Ty::Ptr(0) => match tys.get(p) {
+                    Op::PtrAdd { p, off } if i.ty == Ty::Ptr(0) => match tys.get(p) {
                         Some(Ty::Ptr(k)) if *k != 0 => match m.areas.get(*k as usize - 1) {
+                            // オフセット 0 か、`make` の ptr の欄に 1 回だけ入る切り出しは、要素の列のまま。
+                            Some(Area::Elems { .. }) if zero.contains(off) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
                             Some(Area::Elems { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
                             _ => None,
                         },

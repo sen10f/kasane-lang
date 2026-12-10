@@ -391,7 +391,7 @@ pub(super) fn build<'a>(
         .map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) })
         .collect();
     coll::finish(&mut blocks, std::mem::take(&mut lw.coll.allocas));
-    let f = Func { fqn: name.to_string(), key: name.to_string(), uses, may_panic, stack: None, ret, link: None, origin: crate::kir::Origin::Rt, blocks };
+    let f = Func { fqn: name.to_string(), key: name.to_string(), uses, may_panic, stack: None, ret, link: None, origin: crate::kir::Origin::Rt, full_power: false, blocks };
     (f, lw.callees)
 }
 

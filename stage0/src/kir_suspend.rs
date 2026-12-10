@@ -140,7 +140,7 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         stack: None,
         ret,
         link: None,
-        origin: kir::Origin::Rt,
+        origin: kir::Origin::Rt, full_power: false,
         blocks,
     };
     // 書く: %0 = 枠の番地、%1 = 値。
@@ -696,7 +696,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: None,
             ret: Ty::Ptr(0),
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks: vec![Block { params: f.params().to_vec(), insts: ins, term: Term::Ret(fpn) }],
         }
     };
@@ -714,7 +714,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         stack: None,
         ret: Ty::Bool,
         link: None,
-        origin: kir::Origin::Rt,
+        origin: kir::Origin::Rt, full_power: false,
         blocks: cv.blocks,
     };
     // 元の鍵の関数: 枠を作って、一度だけ進め、結果を取り出して解放する (中断しない実行の形)。
@@ -756,7 +756,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: f.stack,
             ret,
             link: None,
-            origin: f.origin,
+            origin: f.origin, full_power: f.full_power,
             blocks,
         }
     };
@@ -776,7 +776,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: None,
             ret,
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks,
         }
     };
@@ -795,7 +795,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: None,
             ret: Ty::Bool,
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };

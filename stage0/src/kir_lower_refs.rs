@@ -368,8 +368,8 @@ impl<'a> Lw<'a> {
             if super::coll::is_hdr_named(&inner) {
                 let h = super::coll::borrow_header(self, operand, line)?;
                 // 借用の開始の注釈 (設計_KIR.md 24 章): 実行では `h` の複製。借用検査が、この値の生きている間を借用の区間と読む。
-                if self.cur.is_some() && self.vty(h) == Ty::Ptr(0) {
-                    return Ok(Some(self.emit(Ty::Ptr(0), Op::Borrow { a: h, mutable: !shared })));
+                if self.cur.is_some() && self.vty(h).is_ptr() {
+                    return Ok(Some(self.emit(self.vty(h), Op::Borrow { a: h, mutable: !shared })));
                 }
                 return Ok(Some(h));
             }

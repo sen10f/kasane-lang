@@ -68,3 +68,20 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 - 検算器の行数 (tests/kverify_lines.py): 物理行 約 6.9 千 (上限 10000)。
 - 影響: 全関数の KIR の文面に `ptr#k` が入るので、公開関数の KIR の hash が全部変わる (kasane.lock は書いていない。E9071・E9022 になる)。規則表 K14 は載せていない (rules_hash が変わるため)。
 - 残り: 切り出し (`ptr.add(from)` と `len = end - from`) の証明、`&Vec`・`&String` の引数と参照の型つき化、集成体の要素の配列・Vec (`fat<?>`・`vec<?>`)、std の本体の型つき化、static.bytes から参照への bitcast、全権の印の属性、explain.rs の符号と cli の配線。ユーザー関数の型なし命令は 0 にならず、`DENY_UNTYPED_IN_USER` は false のまま (G1 も据え置き)。
+
+## 続き (2026-12-10 その 2): 切り出し・事実の鎖・`&Vec`/`&String`・集成体の要素・全権の印・符号
+
+起点は dev 9c768c60 を統合した 29e21463 (衝突は kir_exec の試験・kir_suspend の別名表・run_tests.py の 3 つ。両方の意味を残した)。
+
+### 入れたもの
+
+1. **大小の事実の鎖 (ptrcheck `Ctx::reach`)**: `index.check i, len` と条件分岐の辺 (usize の `<` `≤` `==`、`and` の真・`or` の偽の分解) から事実 `x ≤ y` / `x < y` を集め、`i < 同じ入れ物の長さ` を鎖 (`i < n ≤ len` など) で言う。辺の事実は、辺の先のブロックがその辺だけから (戻る辺を除いて) 入られるとき、その支配する範囲で成り立つ (従来の「入る辺が 1 本」より広い。事実に出る値は範囲の外で定義されるので範囲の中で変わらない)。`starts_with`・`ends_with` の形 (添字 j < n ≤ len) が通る。
+2. **切り出し (`cut_ptradd`)**: 要素の列のまま `ptr.add(p, from * size)` する (結果の区域 = 元の区域) には、結果の使い道が `make(ptr, end - from)` の 1 つだけで、`from ≤ end ≤ 入れ物の長さ` が支配する分岐で言えること。この組は `slice_pair` が証拠として受ける。オフセット 0 の `ptr.add` は同じ番地 (添字の基点・組の複写を通り抜ける)。`s.sub(a, b)` が通る。
+3. **見出しの複写**: 同じ見出しの記憶から、間に書き込み・呼び出しを挟まずに読んだ ptr と長さ (と cap) の組を `make` の証拠に足した (`as_str` の形)。
+4. **static.bytes → 参照の bitcast**: 領域が参照先の型の大きさ以上なら範囲の内 (数えない)。`&b'-'` などのリテラルの参照。
+5. **局所の枠の型づけ (`kir_ptrtype::type_frames`)**: 読み書きがすべて定数の位置のスカラー・型なしの ptr で、重ならず枠に収まるなら、その配置の `Rec` の番地にする (タプル・複数の変数をまとめた枠)。csvtool の `mem.load/store<-frame` 約 700 が消えた。
+6. **`&Vec<T>`/`&mut Vec<T>`/`&String` の引数 (item 2)**: T が型つきにできる要素 (スカラー・構造体・タプル・列挙。配列の要素は除く) なら、引数の型を見出しの区域の番地 `ptr#H` にした (`kir_lower_coll::sig_ty`・`AggTab::hdr_ptr`)。呼び出しの引数の型の照合は番地どうしを許し (`ty_ok`)、区域の食い違いは後処理 (`coerce`) が揃える。番地を取る関数 (fnaddr・fnptr の呼び先) は型つきの引数を持てないので、入口で `bitcast ptr → ptr#k` に直す (`forget_address_taken_params`。その関数で数える)。
+7. **集成体の要素の fat/vec (item 3)**: `typable_elem` に、大きさのある構造体・タプル・列挙 (配列を除く) を足した。`fat<名前>`・`vec<名前>` の ptr の欄が要素の列の区域になり、`ptr.add` の結果は `One(agg)`、`bitcast ptr#k → ref<agg>` が通る。所有物を持つ要素の `vec<#N>` は従来どおり型なし。
+8. **全権の印の属性 (item 5)**: `Func::full_power` (文面 `power=full`)。`unsafe` のブロックを持つ利用者の関数に下ろしが付ける (`const_eval::has_unsafe`)。`raw_allowed(f)` は `origin != user || full_power`。`origin != user` の代用をやめた。印は申告 (検算器は信じる)。証明書の前提の欄への載せ方は未着手。
+9. **符号 (item 6)**: explain.rs に E9073 (利用者の関数に型なしの Ptr の命令が残る。処理系の不具合として報告を求める)、cli.rs の `lowering_report` で `UNTYPED_MARK` を含む理由を E9073 にする。`DENY_UNTYPED_IN_USER` が false の間は出ない。
+10. **目録**: `KSN_UNTYPED_STATS=1` 関数ごとの数、`=2` 利用者の関数の本体、`=3` 命令ごとの内訳 (`UOP <起源> <関数> <命令> <-番地の出どころ>`)。`ptrcheck::scan_ex` が内訳の材料。

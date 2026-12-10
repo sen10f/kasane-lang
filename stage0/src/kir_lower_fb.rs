@@ -82,7 +82,7 @@ impl Fb {
             stack: None,
             ret,
             link: None,
-            origin: crate::kir::Origin::Rt,
+            origin: crate::kir::Origin::Rt, full_power: false,
             blocks: self.blocks.into_iter().map(|(params, insts, t)| Block { params, insts, term: t.unwrap_or(Term::Unreachable) }).collect(),
         }
     }

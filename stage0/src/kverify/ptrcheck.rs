@@ -8,7 +8,12 @@
 //!   `off` は `i * size_of(elem)` (size = 1 なら `i` そのもの)、`i` と、`p` と同じ入れ物の `len_off` 後ろの欄から読んだ `len` を取る `index.check i, len` がその PtrAdd を支配すること
 //!   (または `i < len` の分岐の、その辺だけから入るブロックがその PtrAdd を支配すること。`while i < len` の本体)。
 //!   結果が `ptr` なら (範囲は言わず) 忘れるだけ。
-//! - bitcast: 参照 `ref<T>` ⇔ `ptr#k` は区域 k が `One(T)` のとき。`ptr` ⇔ 参照と、`ptr` → `ptr#k` (区域を作る) は型なしの Ptr の命令。
+//!   添字 < 長さは、`index.check` と条件分岐の辺の事実 (usize の `<`・`≤`・`==` と、`and`/`or` の分解) の鎖で言う (`Ctx::reach`)。分岐の辺の事実は、辺の先のブロックが
+//!   その辺だけから (戻る辺を除いて) 入られるとき、そのブロックが支配する範囲で成り立つ (事実に出る値は範囲の外で定義されるので範囲の中で変わらない)。
+//! - PtrAdd {p, off} の結果が `p` と同じ要素の列の区域 (切り出し): オフセット 0 (同じ番地)、または結果が `make(ptr, 終わり - 始め)` の 1 つにだけ使われ、始め ≤ 終わり ≤ 入れ物の長さが言えるもの
+//!   (`cut_ptradd`。この組は `slice_pair` が証拠として受ける)。
+//! - bitcast: 参照 `ref<T>` ⇔ `ptr#k` は区域 k が `One(T)` のとき。大きさの分かる領域 (static.bytes・frame.bytes) → 参照は、領域が T の大きさ以上なら範囲の内。
+//!   それ以外の `ptr` ⇔ 参照と、`ptr` → `ptr#k` (区域を作る) は型なしの Ptr の命令。
 //!
 //! 前提 (証明書に名前で載せる。`PREMISE_BUF`): 見出しの長さ ≤ 容量 ≤ 確保した要素の数。見出しを作り保つ総称の std のインスタンス (区域 0) は検算しない。
 //! 型なしの Ptr の命令の数は `untyped_ops` が数え、`DENY_UNTYPED_IN_USER` が true なら利用者の関数に置けない (`UNTYPED_MARK` で始まる誤り)。
@@ -27,9 +32,9 @@ pub const UNTYPED_MARK: &str = "型なしの Ptr の命令 (公理・全権の�
 /// 利用者の関数に型なしの Ptr の命令を許さない。下ろしが利用者の関数の番地を全部型つきで出すようになるまでは false (数だけ報告する)。
 pub const DENY_UNTYPED_IN_USER: bool = false;
 
-/// 型なしの Ptr の命令を置いてよい関数か (公理・下ろしの補助・標準ライブラリの単相インスタンス)。利用者の全権の印の関数は KIR にまだ印が無い。
+/// 型なしの Ptr の命令を置いてよい関数か (K14): 公理 (下ろしの補助・標準ライブラリの単相インスタンス) と、全権の印 (`power=full`) の利用者の関数。
 pub fn raw_allowed(f: &Func) -> bool {
-    f.origin != Origin::User
+    f.origin != Origin::User || f.full_power
 }
 
 /// 区域の行の整合 (番号・欄の重なり・大きさ)。
@@ -86,6 +91,23 @@ struct Ctx<'a> {
     defs: HashMap<VId, (usize, usize, &'a Inst)>,
     dom: Dom,
     f: &'a Func,
+    /// 大小の事実 `x ≤ y` (strict なら `x < y`): (成り立つ位置の条件, 事実)。条件は「このブロックがその位置を支配する」(`Block`) か「この命令がその位置を支配する」(`Inst`)。
+    facts: Vec<(Scope, Fact)>,
+    /// `facts` の添字を x ごとに (`reach` の探索用)。
+    by_x: HashMap<VId, Vec<usize>>,
+}
+
+#[derive(Clone, Copy)]
+enum Scope {
+    Block(usize),
+    Inst(usize, usize),
+}
+
+#[derive(Clone, Copy)]
+struct Fact {
+    x: VId,
+    y: VId,
+    strict: bool,
 }
 
 impl Ctx<'_> {
@@ -100,6 +122,33 @@ impl Ctx<'_> {
         } else {
             self.dom.dominates(a.0, b.0)
         }
+    }
+
+    /// 位置 `at` で成り立つ事実 (分岐の辺の事実・`index.check`) を使い、`x ≤ y1 ≤ ... ` と進んで `goal` を満たす値に着けるか。`strict` なら 1 つは `<` を通ること。
+    fn reach(&self, at: (usize, usize), x: VId, strict: bool, goal: &dyn Fn(VId) -> bool) -> bool {
+        if !strict && (goal(x) || self.const_of(x) == Some(0)) {
+            return true;
+        }
+        let mut seen: Vec<(VId, bool)> = vec![(x, false)];
+        let mut i = 0;
+        while i < seen.len() {
+            let (n, st) = seen[i];
+            i += 1;
+            for (sc, fa) in self.by_x.get(&n).into_iter().flatten().map(|k| &self.facts[*k]) {
+                let ok = match sc {
+                    Scope::Block(b) => self.dom.dominates(*b, at.0),
+                    Scope::Inst(b, k) => self.before((*b, *k), at),
+                };
+                let st2 = st || fa.strict;
+                if ok && !seen.contains(&(fa.y, st2)) {
+                    if goal(fa.y) && (st2 || !strict) {
+                        return true;
+                    }
+                    seen.push((fa.y, st2));
+                }
+            }
+        }
+        false
     }
 
     fn const_of(&self, v: VId) -> Option<i128> {
@@ -134,6 +183,12 @@ pub fn check(m: &Module, f: &Func) -> Result<usize, String> {
 
 /// `check` の、最初の誤りで止まらない版: (型なしの Ptr の命令の数, 各誤りの (命令の結果の値, 文面))。下ろしの型づけ (`kir_ptrtype`) が、通らない命令を直すのに使う。
 pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
+    let (n, e, _) = scan_ex(m, f);
+    (n, e)
+}
+
+/// `scan` に、型なしの Ptr の命令の結果の値 (n 個ぶんの内訳。目録用) を足したもの。
+pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
     let mut tys = HashMap::new();
     let mut defs = HashMap::new();
     for (bi, b) in f.blocks.iter().enumerate() {
@@ -145,9 +200,14 @@ pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
             defs.insert(i.dst, (bi, k + 1, i));
         }
     }
-    let c = Ctx { m, tys, defs, dom: Dom::new(f.blocks.len(), &|b| succs(f, b)), f };
+    let mut c = Ctx { m, tys, defs, dom: Dom::new(f.blocks.len(), &|b| succs(f, b)), f, facts: vec![], by_x: HashMap::new() };
+    c.facts = collect_facts(&c);
+    for (k, (_, fa)) in c.facts.iter().enumerate() {
+        c.by_x.entry(fa.x).or_default().push(k);
+    }
     let mut raw = 0usize;
     let mut errs: Vec<(VId, String)> = vec![];
+    let mut raws: Vec<VId> = vec![];
     for (bi, b) in f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
         for (k, i) in b.insts.iter().enumerate() {
             let at = (bi, k + 1);
@@ -181,7 +241,7 @@ pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
                         (Ty::Ptr(0), _) => return Err("型なしの ptr から型つきの番地は作れない".into()),
                         (Ty::Ptr(_), Ty::Ptr(0)) => 0,
                         (Ty::Ptr(a), Ty::Ptr(r)) => {
-                            elem_ptradd(&c, at, a, r, *p, *off)?;
+                            elem_ptradd(&c, at, i.dst, a, r, *p, *off)?;
                             0
                         }
                         _ => 0,
@@ -189,6 +249,8 @@ pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
                     Op::Bitcast { src, a } => match (*src, i.ty) {
                         (Ty::Ref(_, pt), Ty::Ptr(k)) if k != 0 => one_of(&c, k, pt.ty(), "bitcast")?,
                         (Ty::Ptr(k), Ty::Ref(_, pt)) if k != 0 => one_of(&c, k, pt.ty(), "bitcast")?,
+                        // 大きさの分かる領域 (static.bytes など) を、そこに収まる型の参照にするのは範囲の内。
+                        (Ty::Ptr(0), Ty::Ref(_, pt)) if region_bytes(&c, *a).is_some_and(|n| n >= size_of(&c.m.aggs, pt.ty()) as u64) => 0,
                         (Ty::Ptr(0), Ty::Ref(..)) => 1,
                         (Ty::Ptr(0), Ty::Ptr(k)) if k != 0 => {
                             // 区域を作る向き。型なしの番地を型つきにするのは、型なしの Ptr の命令の置ける関数だけ。
@@ -227,12 +289,73 @@ pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
                 })
             })();
             match r {
-                Ok(n) => raw += n,
+                Ok(n) => {
+                    raw += n;
+                    raws.extend(std::iter::repeat(i.dst).take(n));
+                }
                 Err(e) => errs.push((i.dst, format!("{}: %{}: {}", f.key, i.dst, e))),
             }
         }
     }
-    (raw, errs)
+    (raw, errs, raws)
+}
+
+/// 分岐の条件 `cv` が `on_true` の辺で成り立つ usize の大小の事実 (比較・`and` の真の辺・`or` の偽の辺)。
+fn cond_facts(c: &Ctx, cv: VId, on_true: bool, out: &mut Vec<Fact>) {
+    match c.defs.get(&cv).map(|d| &d.2.op) {
+        Some(Op::Cmp { cc, ty: Ty::Usize, a, b }) => {
+            let (a, b) = (*a, *b);
+            let f = |x, y, strict| Fact { x, y, strict };
+            match (cc, on_true) {
+                (Cc::Lt, true) | (Cc::Ge, false) => out.push(f(a, b, true)),
+                (Cc::Le, true) | (Cc::Gt, false) => out.push(f(a, b, false)),
+                (Cc::Gt, true) | (Cc::Le, false) => out.push(f(b, a, true)),
+                (Cc::Ge, true) | (Cc::Lt, false) => out.push(f(b, a, false)),
+                (Cc::Eq, true) | (Cc::Ne, false) => out.extend([f(a, b, false), f(b, a, false)]),
+                _ => {}
+            }
+        }
+        Some(Op::Bool(BoolOp::And, x, y)) if on_true => {
+            cond_facts(c, *x, true, out);
+            cond_facts(c, *y, true, out);
+        }
+        Some(Op::Bool(BoolOp::Or, x, y)) if !on_true => {
+            cond_facts(c, *x, false, out);
+            cond_facts(c, *y, false, out);
+        }
+        _ => {}
+    }
+}
+
+/// 関数の大小の事実: `index.check i, len` (以降の命令で `i < len`) と、条件分岐の辺 (その辺だけから入るブロックが支配する範囲で成り立つ)。
+fn collect_facts(c: &Ctx) -> Vec<(Scope, Fact)> {
+    let mut out = vec![];
+    // 辺 (bi → to) の事実は、`to` が支配する範囲で成り立つ: bi は `to` に支配されず、`to` へのほかの辺はすべて `to` に支配される側 (戻る辺) から来る
+    // (そのとき `to` への最初の入りは必ずこの辺で、事実に出る値は `to` に支配されない場所で定義されるので、範囲の中では変わらない)。
+    let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+    for bi in (0..c.f.blocks.len()).filter(|bi| c.dom.reachable(*bi)) {
+        for t in succs(c.f, bi) {
+            preds.entry(t).or_default().push(bi);
+        }
+    }
+    for (bi, b) in c.f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
+        for (k, j) in b.insts.iter().enumerate() {
+            if let Op::IndexCheck { i, len } = j.op {
+                out.push((Scope::Inst(bi, k + 1), Fact { x: i, y: len, strict: true }));
+            }
+        }
+        if let Term::BrIf(cv, t, e) = &b.term {
+            for (to, on_true) in [(t.0, true), (e.0, false)] {
+                let others_inside = preds.get(&to).is_some_and(|ps| ps.iter().filter(|p| **p == bi).count() == 1 && ps.iter().all(|p| *p == bi || c.dom.dominates(to, *p)));
+                if to != 0 && !c.dom.dominates(to, bi) && others_inside {
+                    let mut fs = vec![];
+                    cond_facts(c, *cv, on_true, &mut fs);
+                    out.extend(fs.into_iter().map(|f| (Scope::Block(to), f)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// 値 `v` が、大きさの分かる領域 (static.bytes・frame.bytes。直接かその先頭を要素の列へ読み替えたもの) の先頭なら、その領域のバイト数。
@@ -270,7 +393,18 @@ fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
     if fields.len() != fs.len() {
         return Ok(0);
     }
-    let p = fields[0];
+    let mut p = fields[0];
+    // 切り出し (`cut_ptradd` が形と範囲を見た、オフセット 0 でない ptr.add): 組の証拠になる。
+    if matches!(c.defs.get(&p).map(|d| &d.2.op), Some(Op::PtrAdd { off, .. }) if c.const_of(*off) != Some(0)) && c.tys.get(&p) == Some(&fs[0].ty) {
+        return Ok(0);
+    }
+    // オフセット 0 の ptr.add は同じ番地。
+    while let Some(Op::PtrAdd { p: q, off }) = c.defs.get(&p).map(|d| &d.2.op) {
+        if c.const_of(*off) != Some(0) {
+            break;
+        }
+        p = *q;
+    }
     let sz = size_of(&c.m.aggs, elem) as i128;
     // 組の残りの欄 (len と、あれば cap の usize) が、すべて領域に収まる定数か、同じ入れ物の同じ位置の欄の読みか。
     let fits = |n: u64| fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && c.const_of(*v).is_some_and(|l| l >= 0 && l.saturating_mul(sz) <= n as i128));
@@ -279,6 +413,23 @@ fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
     }
     if let Some(Op::Field { a: x, off: 0 }) = c.defs.get(&p).map(|d| &d.2.op) {
         if fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && matches!(c.defs.get(v).map(|d| &d.2.op), Some(Op::Field { a: y, off }) if y == x && *off == f.off)) {
+            return Ok(0);
+        }
+    }
+    // 同じ見出しの記憶から、間に書き込み・呼び出しを挟まずに読んだ ptr と長さ (と cap) の組 (`let s = v.as_str()` の形)。
+    if let Some((bi, k0, Op::MemLoad { p: h, off: 0 })) = c.defs.get(&p).map(|d| (d.0, d.1, &d.2.op)) {
+        let mut lo = k0;
+        let mut hi = k0;
+        let all = fs.iter().zip(fields).skip(1).all(|(f, v)| match c.defs.get(v) {
+            Some((b2, k, i)) if *b2 == bi && f.ty == Ty::Usize && matches!(&i.op, Op::MemLoad { p: h2, off } if h2 == h && *off == f.off) => {
+                lo = lo.min(*k);
+                hi = hi.max(*k);
+                true
+            }
+            _ => false,
+        });
+        let calm = c.f.blocks[bi].insts[lo - 1..hi].iter().all(|i| matches!(i.op, Op::Const(_) | Op::Arith { .. } | Op::Cmp { .. } | Op::Field { .. } | Op::MemLoad { .. } | Op::PtrAdd { .. } | Op::Bitcast { .. }));
+        if all && calm {
             return Ok(0);
         }
     }
@@ -292,70 +443,100 @@ fn one_of(c: &Ctx, k: u32, t: Ty, what: &str) -> Result<usize, String> {
     }
 }
 
-/// 要素の番地: `p` (区域 a = `Elems`) に `off` を足した結果が区域 r (= `One(elem)`) になる証拠 (`index.check` の支配と、長さの出どころ)。
-fn elem_ptradd(c: &Ctx, at: (usize, usize), a: u32, r: u32, p: VId, off: VId) -> Result<(), String> {
-    let Area::Elems { elem, len_off } = *c.area(a)? else {
-        return Err(format!("区域 {} は要素の列ではない (ptr.add の結果を型つきにできるのは要素の列の番地だけ)", a));
-    };
-    if !matches!(c.area(r)?, Area::One(t) if *t == elem) {
-        return Err(format!("区域 {} が 1 つの {} ではない (ptr.add の結果の区域)", r, elem.name()));
+/// 要素の列の番地 `p` の出どころ: 入れ物 h の位置 po の欄 (`mem.load` なら true、`field` なら false)。オフセット 0 の `ptr.add` は同じ番地として通り抜ける。
+fn origin(c: &Ctx, mut p: VId) -> Result<(VId, u32, bool), String> {
+    for _ in 0..8 {
+        match c.defs.get(&p).map(|d| &d.2.op) {
+            Some(Op::MemLoad { p: h, off: po }) => return Ok((*h, *po, true)),
+            Some(Op::Field { a: h, off: po }) => return Ok((*h, *po, false)),
+            Some(Op::PtrAdd { p: q, off }) if c.const_of(*off) == Some(0) => p = *q,
+            _ => break,
+        }
     }
-    // 番地の出どころ: 入れ物 h の位置 po の欄。
-    let (h, po, is_mem) = match c.defs.get(&p).map(|d| &d.2.op) {
-        Some(Op::MemLoad { p: h, off: po }) => (*h, *po, true),
-        Some(Op::Field { a: h, off: po }) => (*h, *po, false),
-        _ => return Err("要素の列の番地は見出しの記憶 (mem.load) か fat の欄 (field) から読んだ値のはず".into()),
-    };
-    // 位置: i * size (size 1 なら i)。
-    let size = size_of(&c.m.aggs, elem) as i128;
-    let iv = match c.defs.get(&off).map(|d| &d.2.op) {
-        Some(Op::Arith { op: Aop::Mul, a, b, .. }) if c.const_of(*b) == Some(size) => *a,
-        Some(Op::Arith { op: Aop::Mul, a, b, .. }) if c.const_of(*a) == Some(size) => *b,
-        _ if size == 1 => off,
-        _ => return Err(format!("位置は i * {} の形のはず", size)),
-    };
-    // 支配する index.check iv, len で、len が同じ入れ物の長さの欄から読んだ値のもの。
-    let len_at = po.checked_add(len_off).ok_or("len_off が大きすぎる")?;
-    let is_len = |v: VId| match c.defs.get(&v).map(|d| (&d.2.op, d.2.ty)) {
+    Err("要素の列の番地は見出しの記憶 (mem.load) か fat の欄 (field) から読んだ値のはず".into())
+}
+
+/// 位置 `off` が `i * size` (size 1 なら `i` そのもの) の形のときの `i`。
+fn index_of(c: &Ctx, off: VId, size: i128) -> Result<VId, String> {
+    match c.defs.get(&off).map(|d| &d.2.op) {
+        Some(Op::Arith { op: Aop::Mul, a, b, .. }) if c.const_of(*b) == Some(size) => Ok(*a),
+        Some(Op::Arith { op: Aop::Mul, a, b, .. }) if c.const_of(*a) == Some(size) => Ok(*b),
+        _ if size == 1 => Ok(off),
+        _ => Err(format!("位置は i * {} の形のはず", size)),
+    }
+}
+
+/// `v` が入れ物 h の長さの欄 (位置 `len_at`) から読んだ値か。
+fn is_len_of(c: &Ctx, v: VId, h: VId, len_at: u32, is_mem: bool) -> bool {
+    match c.defs.get(&v).map(|d| (&d.2.op, d.2.ty)) {
         Some((Op::MemLoad { p: h2, off: o }, Ty::Usize)) => is_mem && *h2 == h && *o == len_at,
         Some((Op::Field { a: h2, off: o }, Ty::Usize)) => !is_mem && *h2 == h && *o == len_at,
         _ => false,
+    }
+}
+
+/// 要素の番地: `p` (区域 a = `Elems`) に `off` を足した結果が区域 r (= `One(elem)`) になる証拠 (添字 < 同じ入れ物の長さ。`index.check`・分岐の辺の事実から `<` / `≤` の鎖で)。
+/// 区域 r == a (要素の列のまま): オフセット 0 か、`make` の ptr に 1 回だけ使う切り出し (`cut_ptradd`)。
+fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, off: VId) -> Result<(), String> {
+    let Area::Elems { elem, len_off } = *c.area(a)? else {
+        return Err(format!("区域 {} は要素の列ではない (ptr.add の結果を型つきにできるのは要素の列の番地だけ)", a));
     };
-    for (bi, b) in c.f.blocks.iter().enumerate() {
-        for (k, j) in b.insts.iter().enumerate() {
-            if let Op::IndexCheck { i: ci, len } = j.op {
-                if ci == iv && is_len(len) && c.before((bi, k + 1), at) {
-                    return Ok(());
-                }
-            }
+    let (h, po, is_mem) = origin(c, p)?;
+    let len_at = po.checked_add(len_off).ok_or("len_off が大きすぎる")?;
+    let size = size_of(&c.m.aggs, elem) as i128;
+    if r == a {
+        if c.const_of(off) == Some(0) {
+            return Ok(());
         }
+        return cut_ptradd(c, at, dst, a, off, (h, len_at, is_mem), size);
     }
-    // もう 1 つの証拠: 添字 < 長さの分岐の、その辺だけから入るブロック (`while i < len` の本体など) が使う所を支配する。
-    let mut edges: HashMap<usize, usize> = HashMap::new();
-    for bi in (0..c.f.blocks.len()).filter(|bi| c.dom.reachable(*bi)) {
-        for t in succs(c.f, bi) {
-            *edges.entry(t).or_default() += 1;
-        }
+    if !matches!(c.area(r)?, Area::One(t) if *t == elem) {
+        return Err(format!("区域 {} が 1 つの {} ではない (ptr.add の結果の区域)", r, elem.name()));
     }
-    for (bi, b) in c.f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
-        let Term::BrIf(cv, t, e) = &b.term else { continue };
-        let Some(Op::Cmp { cc, ty: Ty::Usize, a, b: bb }) = c.defs.get(cv).map(|d| &d.2.op) else { continue };
-        // (辺の先, 添字, 長さ): 真の辺で i < len か len > i、偽の辺で i >= len の否定か len <= i の否定。
-        let facts = [(t.0, *cc, *a, *bb, true), (e.0, *cc, *a, *bb, false)];
-        for (to, cc, l, r, on_true) in facts {
-            let lt = match (cc, on_true) {
-                (Cc::Lt, true) | (Cc::Ge, false) => Some((l, r)),
-                (Cc::Gt, true) | (Cc::Le, false) => Some((r, l)),
-                _ => None,
-            };
-            if let Some((i2, len)) = lt {
-                if i2 == iv && is_len(len) && to != 0 && edges.get(&to) == Some(&1) && c.dom.dominates(to, at.0) {
-                    return Ok(());
-                }
-            }
-        }
+    let iv = index_of(c, off, size)?;
+    if c.reach(at, iv, true, &|v| is_len_of(c, v, h, len_at, is_mem)) {
+        return Ok(());
     }
     Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐) がない".into())
+}
+
+/// 切り出し `ptr.add(p, from * size)` (結果は要素の列のまま): 結果の使い道が `make(ptr, end - from)` の 1 つだけで、`from ≤ end ≤ 入れ物の長さ` が支配する分岐で言えること。
+/// 結果の ptr を長さ `end - from` の組にしか使えないので、組の「ptr から長さ個の要素が確保の中」が保たれる (`slice_pair` はこの形を証拠にする)。
+fn cut_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, off: VId, (h, len_at, is_mem): (VId, u32, bool), size: i128) -> Result<(), String> {
+    let from = index_of(c, off, size)?;
+    let mut users: Vec<&Inst> = vec![];
+    for b in &c.f.blocks {
+        for j in &b.insts {
+            if operands(&j.op).contains(&dst) {
+                users.push(j);
+            }
+        }
+        let term_uses = match &b.term {
+            Term::Br(t) => t.1.contains(&dst) as usize,
+            Term::BrIf(cv, t, e) => (*cv == dst) as usize + t.1.contains(&dst) as usize + e.1.contains(&dst) as usize,
+            Term::Ret(v) => (*v == dst) as usize,
+            Term::Unreachable => 0,
+        };
+        if term_uses > 0 {
+            return Err("切り出しの結果の ptr は make の欄にだけ使える".into());
+        }
+    }
+    let bad = || "切り出しの結果の ptr は make(ptr, 終わり - 始め) の 1 つにだけ使える".to_string();
+    let [mk] = users[..] else { return Err(bad()) };
+    let Op::Make { variant: None, fields } = &mk.op else { return Err(bad()) };
+    let ok_shape = slice_shape(c, mk.ty).is_some_and(|fs| matches!(fs[0].ty, Ty::Ptr(k) if k == a) && fs.len() == 2);
+    if !(ok_shape && fields.len() == 2 && fields[0] == dst && fields.iter().filter(|v| **v == dst).count() == 1) {
+        return Err(bad());
+    }
+    let Some(Op::Arith { op: Aop::Sub, a: end, b: from2, .. }) = c.defs.get(&fields[1]).map(|d| &d.2.op) else { return Err(bad()) };
+    if *from2 != from {
+        return Err(bad());
+    }
+    let (end, from) = (*end, from);
+    if c.reach(at, from, false, &|v| v == end) && c.reach(at, end, false, &|v| is_len_of(c, v, h, len_at, is_mem)) {
+        return Ok(());
+    }
+    Err("切り出しに、始め ≤ 終わり ≤ 同じ入れ物の長さを言う支配する分岐がない".into())
 }
 
 /// 型なしの Ptr の命令の数 (関数ごと。検算に失敗したら 0)。証明書の前提 (区域 0) の材料。
@@ -522,5 +703,86 @@ mod tests {
     ret %2
 ";
         assert_eq!(run(b), Ok(1));
+    }
+
+    // 切り出し `s.sub(a, b)` の形: a ≤ b ≤ len の分岐の中で ptr.add(a) と len = b - a の組を作る。
+    const CUT: &str = "  b0(%0: agg#0, %1: usize, %2: usize):
+    %3: ptr#1 = field %0, +0
+    %4: usize = field %0, +8
+    %5: bool = icmp.le.usize %1, %2
+    %6: bool = icmp.le.usize %2, %4
+    %7: bool = and.bool %5, %6
+    br_if %7, b1(), b2()
+  b1():
+    %8: ptr#1 = ptr.add %3, %1
+    %9: usize = sub.usize.wrap %2, %1
+    %10: agg#0 = make(%8, %9)
+    %11: unit = const.unit ()
+    ret %11
+  b2():
+    %12: unit = const.unit ()
+    ret %12
+";
+
+    #[test]
+    fn cut_needs_ordering_facts_and_the_pair_shape() {
+        let m = module(FAT, CUT);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        // b ≤ len を落とす (a ≤ b だけ) と、組が確保を超えうるので通らない。
+        let m = module(FAT, &CUT.replace("%7: bool = and.bool %5, %6", "%7: bool = and.bool %5, %5"));
+        assert!(check(&m, &m.funcs[0]).unwrap_err().contains("始め"));
+        // 長さが end - from でない組・別の長さ (他の欄) との組は通らない。
+        let m = module(FAT, &CUT.replace("sub.usize.wrap %2, %1", "sub.usize.wrap %1, %2"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        // 切り出しの ptr を make 以外にも使う (別の make に流す) のは通らない。
+        let m = module(FAT, &CUT.replace("%11: unit = const.unit ()", "%13: agg#0 = make(%8, %4)\n    %11: unit = const.unit ()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    #[test]
+    fn facts_chain_through_the_loop_header_and_zero_offset() {
+        // starts_with の形: 添字 j < n (本体の辺) と n ≤ len (ループの前の分岐の辺)。ループの頭は戻る辺を持つが、事実は支配する範囲で成り立つ。
+        let b = "  b0(%0: agg#0, %1: usize):
+    %2: ptr#1 = field %0, +0
+    %3: usize = field %0, +8
+    %4: usize = const.usize 0
+    %5: bool = icmp.lt.usize %3, %1
+    br_if %5, b3(), b1(%4)
+  b1(%6: usize):
+    %7: bool = icmp.ge.usize %6, %1
+    br_if %7, b3(), b2()
+  b2():
+    %8: ptr#1 = ptr.add %2, %4
+    %9: ptr#2 = ptr.add %8, %6
+    %10: u8 = mem.load.u8 %9 +0
+    %11: usize = const.usize 1
+    %12: usize = add.usize.wrap %6, %11
+    br b1(%12)
+  b3():
+    %13: unit = const.unit ()
+    ret %13
+";
+        let m = module(FAT, b);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+    }
+
+    #[test]
+    fn static_bytes_to_ref_needs_the_size() {
+        let b = |n: &str| format!("  b0():\n    %0: ptr = static.bytes {}\n    %1: ref<u32> = bitcast.ref<u32>.ptr %0\n    %2: unit = const.unit ()\n    ret %2\n", n);
+        let m = module("", &b("01020304"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        let m = module("", &b("0102"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
+    }
+
+    #[test]
+    fn header_copy_pair_needs_no_write_between() {
+        // 見出し {ptr#1, len, cap} の +0 と +8 を続けて読んで組にする (as_str の形)。間に書き込みがあると通らない。
+        let ar = "agg#0 struct fat size=16 align=8 {ptr:ptr#2@0 len:usize@8}\narea#1 rec 24 0:ptr#2,8:usize,16:usize\narea#2 elems u8 8\narea#3 one u8\n";
+        let b = |mid: &str| format!("  b0(%0: ptr#1, %5: usize):\n    %1: ptr#2 = mem.load.ptr#2 %0 +0\n{}    %2: usize = mem.load.usize %0 +8\n    %3: agg#0 = make(%1, %2)\n    %4: unit = const.unit ()\n    ret %4\n", mid);
+        let m = module(ar, &b(""));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        let m = module(ar, &b("    %6: unit = mem.store.usize %0 +8, %5\n"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
     }
 }

@@ -375,7 +375,7 @@ impl AggTab {
             // 要素の先頭ポインタは `fat` の 0 番フィールド (呼び出し側の `coerce_args` で ptr に調整する)。
             Src::Ref(m, inner, _) if matches!(&**inner, Src::Array(_, _)) => {
                 let elem = match &**inner {
-                    Src::Array(e, _) => conv(e),
+                    Src::Array(e, _) => conv(e).or_else(|| self.lower_ty(p, file, e).ok()),
                     _ => None,
                 };
                 let Ty::Agg(fat_ai) = self.fat_of(elem) else { unreachable!() };
@@ -390,8 +390,8 @@ impl AggTab {
             // 集成体の要素のスライス `&[S]` (`HashMapIter` の欄など) も `fat` (`{ptr, len}`)。要素の型が下ろせるときだけ。
             Src::Ref(_, inner, _) if matches!(&**inner, Src::Slice(e) if matches!(&**e, Src::Named(..))) => {
                 let Src::Slice(e) = &**inner else { unreachable!() };
-                self.lower_ty(p, file, e)?;
-                Ok(self.fat_of(None))
+                let et = self.lower_ty(p, file, e)?;
+                Ok(self.fat_of(Some(et)))
             }
             // `&str` とスライスの値は `fat` (`{ptr, len}`)。要素はスカラーのものだけ (`sig_ty` と同じ条件)。Option のペイロードにも置ける。
             Src::Ref(_, inner, _) if matches!(&**inner, Src::Prim(s) if s == "str") || matches!(&**inner, Src::Slice(e) if conv(&**e).is_some()) => {
@@ -473,9 +473,19 @@ impl AggTab {
         Ty::Ptr(self.area(crate::kir::Area::Elems { elem, len_off: 8 }))
     }
 
-    /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool)。集成体の要素はまだ型なし。
-    pub fn typable_elem(elem: Ty) -> bool {
-        elem.is_int() || elem.is_float() || elem == Ty::Bool
+    /// `&Vec<elem>` / `&String` (`elem` = u8) の引数の型: 見出し {ptr, len, cap} (ptr の欄は要素の列の型つき) の番地 `ptr#H`。要素が型つきにできないときは型なしの `ptr`。
+    pub fn hdr_ptr(&mut self, elem: Option<Ty>) -> Ty {
+        let Some(e) = elem.filter(|e| self.typable_elem(*e)) else { return Ty::Ptr(0) };
+        let ep = self.elems_ptr(e);
+        Ty::Ptr(self.area(crate::kir::Area::Rec { size: 24, fields: vec![(0, ep), (8, Ty::Usize), (16, Ty::Usize)] }))
+    }
+
+    /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool と、大きさのある構造体・タプル・列挙。配列の要素は置き場ごとに幅が違うので型なし)。
+    pub fn typable_elem(&self, elem: Ty) -> bool {
+        match elem {
+            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && size_of(&self.defs, elem) > 0,
+            _ => elem.is_int() || elem.is_float() || elem == Ty::Bool,
+        }
     }
 
     /// `&str` / スライスの値 (`{ptr, len}` の 16 バイトの構造体。設計_KIR.md 10.10)。`&str` と `&[u8]` は `fat`。
@@ -485,10 +495,10 @@ impl AggTab {
 
     /// 要素 `elem` のスライスの値。スカラーの要素は ptr の欄が型つき (`fat` = u8、他は `fat<要素の型>`)。それ以外 (集成体の要素など。None を含む) は ptr が型なしの `fat<?>`。
     pub fn fat_of(&mut self, elem: Option<Ty>) -> Ty {
-        let elem = elem.filter(|e| Self::typable_elem(*e));
+        let elem = elem.filter(|e| self.typable_elem(*e));
         let name = match elem {
             Some(Ty::U8) => "fat".to_string(),
-            Some(e) => format!("fat<{}>", e.name()),
+            Some(e) => format!("fat<{}>", self.name_of(e)),
             None => "fat<?>".to_string(),
         };
         if let Some(&i) = self.by_name.get(&name) {
@@ -534,10 +544,10 @@ impl AggTab {
 
     /// 要素 `elem` の `Vec` のヘッダ。スカラーの要素は ptr の欄が型つき (`vec` = u8 (`String` も)、他は `vec<要素の型>`)。それ以外 (None を含む) は型なしの `vec<?>`。
     pub fn vec_hdr_of(&mut self, elem: Option<Ty>) -> Ty {
-        let elem = elem.filter(|e| Self::typable_elem(*e));
+        let elem = elem.filter(|e| self.typable_elem(*e));
         let name = match elem {
             Some(Ty::U8) => "vec".to_string(),
-            Some(e) => format!("vec<{}>", e.name()),
+            Some(e) => format!("vec<{}>", self.name_of(e)),
             None => "vec<?>".to_string(),
         };
         if let Some(&i) = self.by_name.get(&name) {
@@ -815,7 +825,8 @@ impl AggTab {
         if let Src::Ref(_, inner, _) = t {
             if let Src::Array(e, _) = &**inner {
                 if conv(e).is_some() {
-                    let fat = self.fat_of(conv(e));
+                    let elem = conv(e).or_else(|| self.lower_ty(p, file, e).ok());
+                    let fat = self.fat_of(elem);
                     return Pay::of(fat).ok_or_else(|| "&[T; N] の fat は Option のペイロードに使えない".to_string());
                 }
             }

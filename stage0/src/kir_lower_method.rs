@@ -324,7 +324,7 @@ impl<'a> Lw<'a> {
         }
         let vs = self.coerce_args(vs, &pts);
         for (v, pt) in vs.iter().zip(pts.iter()) {
-            if self.vty(*v) != *pt {
+            if !super::ty_ok(self.vty(*v), *pt) {
                 return self.err(line, format!("メソッド {} の引数の型が合わない", cd.name));
             }
         }
@@ -379,7 +379,7 @@ impl<'a> Lw<'a> {
                 return Ok(Some((self.ref_value(sv, p, !want_mut), None, false)));
             }
             // `String` / `Vec` / `HashMap` の局所 (所有のヘッダ) と、それらへの参照の引数は、ヘッダのアドレスがそのまま `&self`。
-            if self_ty == Ty::Ptr(0) && stt == Ty::Ptr(0) && self.vty(sv) == Ty::Ptr(0) {
+            if self_ty.is_ptr() && stt.is_ptr() && self.vty(sv).is_ptr() {
                 return Ok(Some((sv, None, false)));
             }
             // 参照の値 (引数の `&mut` や `let r = &mut x`)
@@ -435,7 +435,7 @@ impl<'a> Lw<'a> {
             cur = self.field_addr(cur, n, line)?;
         }
         // `String` / `Vec` のフィールドの `&self`: フィールドの番地がそのままヘッダのアドレス (`ptr`)。
-        if self_ty == Ty::Ptr(0) {
+        if self_ty.is_ptr() {
             if let Ty::Ref(_, Pointee::Agg(k)) = self.vty(cur) {
                 if self.aggs.borrow().is_vec(Ty::Agg(k)) {
                     let src = self.vty(cur);

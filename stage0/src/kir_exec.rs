@@ -2273,7 +2273,7 @@ mod tests {
             stack: None,
             ret: Ty::U64,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],
                 insts: vec![

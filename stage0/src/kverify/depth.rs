@@ -87,7 +87,7 @@ mod tests {
 
     fn func(key: &str, ops: Vec<Op>) -> Func {
         let insts = ops.into_iter().enumerate().map(|(i, op)| Inst { dst: i as u32 + 1, ty: Ty::U64, op }).collect();
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, blocks: vec![Block { params: vec![(0, Ty::U64)], insts, term: Term::Ret(0) }] }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, full_power: false, blocks: vec![Block { params: vec![(0, Ty::U64)], insts, term: Term::Ret(0) }] }
     }
 
     fn call(c: &str) -> Op {

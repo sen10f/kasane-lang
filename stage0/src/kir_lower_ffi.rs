@@ -409,7 +409,7 @@ pub(super) fn extern_func(p: &Program, d: &Def, aggs: &std::cell::RefCell<agg::A
         stack: d.stack,
         ret,
         link: Some(d.link.clone()),
-        origin: super::origin_of(&d.file),
+        origin: super::origin_of(&d.file), full_power: false,
         blocks: vec![Block { params: bparams, insts: vec![], term: Term::Unreachable }],
     })
 }

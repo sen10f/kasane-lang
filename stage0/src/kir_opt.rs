@@ -836,7 +836,7 @@ mod tests {
             may_panic: false,
             stack: Some(4096),
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::U64,
             blocks: vec![
                 Block {
@@ -882,7 +882,7 @@ mod tests {
             may_panic: true,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![],
@@ -909,7 +909,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::U32,
             blocks: vec![Block {
                 params: vec![],
@@ -942,7 +942,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::U32,
             blocks: vec![Block {
                 params: vec![],
@@ -976,7 +976,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![(0, Ty::Ref(true, Pointee::I32))],
@@ -1007,7 +1007,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::I32,
             blocks: vec![Block {
                 params: vec![(0, Ty::Ref(true, Pointee::I32))],
@@ -1037,7 +1037,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::I64,
             blocks: vec![Block {
                 params: vec![(0, Ty::I64)],
@@ -1056,7 +1056,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::I64,
             blocks: vec![Block {
                 params: vec![(0, Ty::I64)],
@@ -1084,7 +1084,7 @@ mod tests {
     #[test]
     fn inline_keeps_may_panic_callee_out_of_never_caller() {
         let blk = |op: Op| vec![Block { params: vec![(0, Ty::I64)], insts: vec![Inst { dst: 1, ty: Ty::I64, op }], term: Term::Ret(1) }];
-        let f = |key: &str, may_panic: bool, op: Op| Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic, stack: None, link: None, origin: crate::kir::Origin::User, ret: Ty::I64, blocks: blk(op) };
+        let f = |key: &str, may_panic: bool, op: Op| Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic, stack: None, link: None, origin: crate::kir::Origin::User, full_power: false, ret: Ty::I64, blocks: blk(op) };
         // dyn の振り分けの補助は展開しない (停止の判定が呼び出しの名前で間接と数える)。
         let m = Module {
             funcs: vec![f("dyn.call.t.R.go", false, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: 0, b: 0 }), f("t.user", false, Op::Call { callee: "dyn.call.t.R.go".into(), args: vec![0] })],
@@ -1105,7 +1105,7 @@ mod tests {
             may_panic: false,
             stack: Some(4096),
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::U64,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],
@@ -1125,7 +1125,7 @@ mod tests {
             may_panic: false,
             stack: None,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             ret: Ty::U64,
             blocks: vec![Block {
                 params: vec![(0, Ty::U64)],

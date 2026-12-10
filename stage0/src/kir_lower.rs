@@ -484,6 +484,11 @@ fn origin_of(file: &str) -> kir::Origin {
     }
 }
 
+/// 呼び出しの引数の型の照合: 番地どうしは区域が違ってもよい (区域は下ろしの後の型づけ `kir_ptrtype` が揃える)。
+fn ty_ok(have: Ty, want: Ty) -> bool {
+    have == want || (have.is_ptr() && want.is_ptr())
+}
+
 fn is_candidate(d: &Def) -> bool {
     // ライフタイムだけの宣言は型引数ではない (型は変えない)。型引数があるものは単相化していないので対象外。
     // メソッド (`self` を持つ関数) も対象にする。呼ぶ側は `method_lower.rs` が型表から呼び先を決める。
@@ -1064,6 +1069,8 @@ impl<'a> Lw<'a> {
             ret,
             link: None,
             origin: origin_of(&d.file),
+            // 全権の印: `unsafe` のブロックを持つ利用者の関数 (型なしの Ptr の命令を置いてよい。信頼の変換 2.2)。
+            full_power: origin_of(&d.file) == kir::Origin::User && crate::const_eval::has_unsafe(body),
             blocks,
         };
         record_lines(&f.key, &d.file, std::mem::take(&mut self.line_of), std::mem::take(&mut self.dbg_evs), std::mem::take(&mut self.dbg_cols), &self.coll.kinds);
@@ -2095,7 +2102,7 @@ impl<'a> Lw<'a> {
         coll::tmp_release(self, &vs);
         let vs = self.coerce_args(vs, &pts);
         for (v, pt) in vs.iter().zip(pts.iter()) {
-            if self.vty(*v) != *pt {
+            if !ty_ok(self.vty(*v), *pt) {
                 return self.err(line, "関数値の引数の型が合わない");
             }
         }
@@ -2170,7 +2177,7 @@ impl<'a> Lw<'a> {
         coll::tmp_release(self, &vs);
         let vs = self.coerce_args(vs, &pts);
         for (v, pt) in vs.iter().zip(pts.iter()) {
-            if self.vty(*v) != *pt {
+            if !ty_ok(self.vty(*v), *pt) {
                 return self.err(line, format!("呼び先 {} の引数の型が合わない", name));
             }
         }
@@ -3017,7 +3024,7 @@ mod settle_tests {
     use super::*;
 
     fn func(key: &str) -> Func {
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, full_power: false, ret: Ty::Unit, blocks: vec![] }
     }
 
     /// 失敗が関数に当たれば、その関数だけ外れて次の回へ進む。
@@ -3053,7 +3060,7 @@ mod axiom_tests {
     fn axioms_match_the_lowered_helpers() {
         let mut cs: BTreeSet<String> = crate::kir_axioms::AXIOMS.iter().map(|a| a.key.to_string()).collect();
         cs.insert(thread_lower::JOIN.to_string());
-        let caller = Func { fqn: "t.x".into(), key: "t.x".into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, ret: Ty::Unit, blocks: vec![] };
+        let caller = Func { fqn: "t.x".into(), key: "t.x".into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, full_power: false, ret: Ty::Unit, blocks: vec![] };
         let mut ok = vec![(caller, cs)];
         thread_lower::finish(&mut ok);
         sync_lower::finish(&mut ok);

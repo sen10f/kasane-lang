@@ -257,7 +257,7 @@ pub(super) fn kasane_call(lw: &mut Lw, e: &V, line: usize, di: usize, self_v: VI
     coll::tmp_release(lw, &vs[1..]);
     let vs = lw.coerce_args(vs, &pts);
     for (v, pt) in vs.iter().zip(pts.iter()) {
-        if lw.vty(*v) != *pt {
+        if !super::ty_ok(lw.vty(*v), *pt) {
             return lw.err(line, format!("メソッド {} の引数の型が合わない", cd.name));
         }
     }
