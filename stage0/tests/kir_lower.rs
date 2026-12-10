@@ -1003,7 +1003,10 @@ end t.Pt
 
 enum t.Sh derive [Debug, PartialEq]
     Circle(i32)
-    Rect(i32, bool)
+    Rect {
+        w: i32
+        ok: bool
+    }
     Dot
 end t.Sh
 
@@ -1056,7 +1059,7 @@ fn t.pq(n: i32) -> () uses [] panics may
 end t.pq
 
 fn t.sq(n: i32) -> () uses [] panics may
-    core.check.eq(t.Sh.Circle(n), t.Sh.Rect(n, true))
+    core.check.eq(t.Sh.Circle(n), t.Sh.Rect { w: n, ok: true })
 end t.sq
 
 fn t.sq_ok(n: i32) -> () uses [] panics may
@@ -1091,7 +1094,7 @@ fn kir_check_eq_and_is_true_match_tree_walker() {
         ("t.sbad", &[], "t.sbad()", Some("assertion failed: left: \"ab\", right: \"ac\"")),
         ("t.sok", &[], "t.sok()", None),
         ("t.pq", &["5"], "t.pq(5i32)", Some("assertion failed: left: Pt { x: 5, y: 1 }, right: Pt { x: 5, y: 2 }")),
-        ("t.sq", &["3"], "t.sq(3i32)", Some("assertion failed: left: Circle(3), right: Rect(3, true)")),
+        ("t.sq", &["3"], "t.sq(3i32)", Some("assertion failed: left: Circle(3), right: Rect { w: 3, ok: true }")),
         ("t.sq_ok", &["3"], "t.sq_ok(3i32)", None),
         ("t.oq", &["5"], "t.oq(5i32)", Some("assertion failed: left: Some(5), right: Some(-4)")),
         ("t.oq", &["-1"], "t.oq(-1i32)", Some("assertion failed: left: None, right: Some(-4)")),
