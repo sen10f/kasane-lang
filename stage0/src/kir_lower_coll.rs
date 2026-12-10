@@ -239,13 +239,23 @@ pub(crate) fn is_hdr_named(t: &Src) -> bool {
     matches!(t, Src::Named(n, _, _) if is_vecn(n) || n == STRING)
 }
 
+/// `&[T; N]` の固定長の列にできるスカラーの要素。
+fn fixed_scalar(t: Ty) -> bool {
+    matches!(t, Ty::Bool | Ty::U8 | Ty::I8 | Ty::U16 | Ty::I16 | Ty::U32 | Ty::I32 | Ty::U64 | Ty::I64 | Ty::Usize | Ty::Isize | Ty::F32 | Ty::F64)
+}
+
 /// 関数の引数・戻り値の型。通常の型に加えて、Vec / String / `str` / スライスへの参照 (借用) を受ける。
 pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     // `&mut [T]` / `&[T]` (配列への参照) は、配列の値は `fat` だがパラメータとしては要素の先頭 `ptr` を受け取る。
     if let Src::Ref(_, inner, _) = t {
         if let Src::Array(e, n) = &**inner {
             // 要素がスカラーで長さが定数 N なら、N 個の固定長の列の番地 (呼ぶ側が「長さ ≥ N」の確かめを置いて渡す)。
-            if let (Some(et @ (Ty::Bool | Ty::U8 | Ty::I8 | Ty::U16 | Ty::I16 | Ty::U32 | Ty::I32 | Ty::U64 | Ty::I64 | Ty::Usize | Ty::Isize | Ty::F32 | Ty::F64)), Some(n)) = (lw.conv_t(e), n.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)) {
+            // 要素が `&str` (`fat`) か内側の列 (局所の配列の配列の要素は内側の列の `fat<T>`) なら、要素は `fat` の値 16 バイト。
+            let et = match &**e {
+                Src::Array(ie, Some(_)) => lw.conv_t(ie).filter(|t| fixed_scalar(*t)).map(|t| lw.fat_of_elem(t)),
+                _ => lw.conv_t(e).filter(|t| fixed_scalar(*t) || lw.is_fat(*t)),
+            };
+            if let (Some(et), Some(n)) = (et, n.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)) {
                 let k = lw.aggs.borrow_mut().area(crate::kir::Area::Fixed { elem: et, n });
                 lw.aggs.borrow_mut().area(crate::kir::Area::One(et));
                 return Some(Ty::Ptr(k));
@@ -395,7 +405,11 @@ pub(super) fn kind_of(lw: &Lw, t: &Src) -> Option<Kind> {
 fn arr_elem_ty(lw: &Lw, e: &Src) -> Option<Ty> {
     let t = conv(e).or_else(|| lw.conv_t(e))?;
     let t = match t {
-        Ty::Agg(ai) if matches!(lw.agg_def(ai).kind, AggKind::Array(..)) => lw.fat_ty(),
+        Ty::Agg(ai) if matches!(lw.agg_def(ai).kind, AggKind::Array(..)) => match e {
+            // 内側の列の `fat` は、内側の要素で型づけた `fat<T>` (`array_lit` が作る要素の値の型と同じ)。
+            Src::Array(ie, _) => lw.fat_of_elem_opt(conv(ie).or_else(|| lw.conv_t(ie))),
+            _ => lw.fat_ty(),
+        },
         t => t,
     };
     Some(t).filter(|t| elem_size(lw, *t).is_some())
@@ -3091,6 +3105,9 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
     // 集成体の要素 (所有物を持つか否か) は、要素の番地を `bref` に包んで持つ (写さない。17.18)。
     // 写すと、`&T` の欄 (`(&K, &V)` など) の束縛が値になり、借用の型と合わなくなる。
     let borrowed = owns_heap(lw, elem) || matches!(elem, Ty::Agg(_));
+    // 要素がまた配列 (要素は内側の列の `fat`): 行は内側の列の `fat` の値で持つ (長さは値が持つので、行への `get`・添字は長さを見る)。
+    let row = slot.is_some_and(|s| lw.coll.nested_arr.contains(&s)) && matches!(elem, Ty::Agg(ai) if super::agg::is_fat_name(&lw.agg_def(ai).name));
+    let borrowed = borrowed && !row;
     let pay = if borrowed {
         // 所有物を持つ要素: 要素の番地を `bref` に包んで持つ (写さない。17.18)
         let b = lw.aggs.borrow_mut().bref_to(elem);
@@ -3143,12 +3160,6 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
     };
     let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     // 要素がまた配列のとき、スロットは `fat` (`{ptr, len}`) で持つので、借用の番地はその `ptr` 欄にする。
-    let addr = if slot.is_some_and(|s| lw.coll.nested_arr.contains(&s)) && matches!(elem, Ty::Agg(ai) if super::agg::is_fat_name(&lw.agg_def(ai).name)) {
-        let fv = load_elem(lw, addr, elem);
-        lw.emit(Ty::Ptr(0), Op::Field { a: fv, off: 0 })
-    } else {
-        addr
-    };
     let x = if borrowed { lw.emit(pay.ty(), Op::Make { variant: None, fields: vec![addr] }) } else { load_elem(lw, addr, elem) };
     // スカラーの要素は値で持つ。`get` / `first` / `last` は木走査で `Option<&T>` なので、読んだ値は要素の借用を運ぶ (注釈。設計_KIR.md 24.11)。
     if !borrowed {

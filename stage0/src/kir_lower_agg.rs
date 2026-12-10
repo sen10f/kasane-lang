@@ -381,6 +381,12 @@ impl AggTab {
             // 要素の先頭ポインタは `fat` の 0 番フィールド (呼び出し側の `coerce_args` で ptr に調整する)。
             Src::Ref(m, inner, _) if matches!(&**inner, Src::Array(_, _)) => {
                 let elem = match &**inner {
+                    // 配列の配列は局所の形 (要素が内側の列の `fat`) で渡す。詰めた `[[T; N]; M]` の集成体ではない。
+                    Src::Array(e, _) if matches!(&**e, Src::Array(_, Some(_))) => {
+                        let Src::Array(ie, _) = &**e else { unreachable!() };
+                        let it = conv(ie).or_else(|| self.lower_ty(p, file, ie).ok());
+                        Some(self.fat_of(it))
+                    }
                     Src::Array(e, _) => conv(e).or_else(|| self.lower_ty(p, file, e).ok()),
                     _ => None,
                 };
@@ -513,7 +519,7 @@ impl AggTab {
     /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool と、大きさのある構造体・タプル・列挙と `Option`。配列の要素は置き場ごとに幅が違うので型なし)。
     pub fn typable_elem(&self, elem: Ty) -> bool {
         match elem {
-            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && !is_fat_name(&self.defs[i as usize].name) && size_of(&self.defs, elem) > 0,
+            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && self.defs[i as usize].name != "fat<?>" && size_of(&self.defs, elem) > 0,
             Ty::Opt(_) => true,
             _ => elem.is_int() || elem.is_float() || elem == Ty::Bool || matches!(elem, Ty::FnPtr(_)),
         }

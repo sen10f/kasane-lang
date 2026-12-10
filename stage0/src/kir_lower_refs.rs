@@ -337,6 +337,11 @@ impl<'a> Lw<'a> {
                         self.fixed_len_check(fat_val, pt);
                         self.emit(Ty::Ptr(0), Op::Field { a: fat_val, off: 0 })
                     },
+                    // 配列の配列の行 (`get` が返す内側の列の `fat` の値): 先頭の ptr (長さ ≥ N の確かめを置く)。
+                    Ty::Agg(ai) if self.is_fat(Ty::Agg(ai)) => {
+                        self.fixed_len_check(v, pt);
+                        self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 })
+                    }
                     _ => v,
                 },
                 // `&[T; N]` のローカル (ref<fat>) を `&[T]` の fat 値に調整する（参照を外す）。

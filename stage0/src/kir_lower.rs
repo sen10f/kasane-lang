@@ -903,6 +903,11 @@ impl<'a> Lw<'a> {
         self.aggs.borrow_mut().fat_of(Some(et))
     }
 
+    /// 要素 `et` (分からなければ None) のスライスの値の型。
+    fn fat_of_elem_opt(&self, et: Option<Ty>) -> Ty {
+        self.aggs.borrow_mut().fat_of(et)
+    }
+
     /// 配列の型 `[T; N]` (`src`) の要素のスライスの値の型。
     fn fat_of_elem_src(&self, src: &Src) -> Ty {
         let elem = match src {

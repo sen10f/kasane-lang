@@ -149,6 +149,14 @@ impl<'a> Lw<'a> {
             let c = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: hp[0], b: count });
             self.branch(c, (bb, vec![]), (xb, vec![]));
             self.cur = Some(bb);
+            // 写し元が要素の列 (`fat`) なら、添字が長さの内という分岐も置く (長さ ≥ N は上の確かめで言えるが、`i < N` から `i < 長さ` は検算器が引けない。通らない辺は無い)。
+            if !from_ptr && w == elem_size(self, et).unwrap_or(0) {
+                let len = self.emit(Ty::Usize, Op::Field { a: fat, off: 8 });
+                let c2 = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: hp[0], b: len });
+                let (b2, _) = self.new_block(&[]);
+                self.branch(c2, (b2, vec![]), (xb, vec![]));
+                self.cur = Some(b2);
+            }
             let k = self.emit(Ty::Usize, Op::Const(w as i128));
             let off = self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hp[0], b: k });
             let sp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });

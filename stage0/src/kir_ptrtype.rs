@@ -761,6 +761,11 @@ fn repair(m: &Module, f: &mut Func) {
             return;
         }
         let bad: Vec<VId> = errs.iter().map(|e| e.0).collect();
+        if std::env::var("KSN_REPAIR_DBG").is_ok() {
+            for e in &errs {
+                eprintln!("REPAIR {} %{} {}", f.key, e.0, e.1);
+            }
+        }
         // 先に `ptr.add` の推測を取り下げる (読み書きの番地の型が変わるので、もう一度見る)。
         let mut reverted = false;
         for b in f.blocks.iter_mut() {
