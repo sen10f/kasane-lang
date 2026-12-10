@@ -957,6 +957,10 @@ impl AggTab {
         // `&Vec` / `&String` / `&HashMap` のフィールドは、借用のヘッダのアドレス (`ptr`)。
         if let Src::Ref(_, inner, _) = t {
             if matches!(&**inner, Src::Named(n, _, _) if n == "alloc.vec.Vec" || n == "alloc.raw.Buf" || n == "alloc.string.String") {
+                // `&String` の欄は見出しの区域の番地 (`ptr#H`)。それ以外 (`&Vec<T>` など) は型なしの ptr。
+                if matches!(&**inner, Src::Named(n, _, _) if n == "alloc.string.String") {
+                    return Ok(self.hdr_ptr(Some(Ty::U8)));
+                }
                 return Ok(Ty::Ptr(0));
             }
         }
@@ -1350,7 +1354,9 @@ impl<'a> Lw<'a> {
             let v = match self.vty(v) {
                 Ty::Ref(_, p) if p.ty() == fd.ty && fd.ty.is_scalar() => self.emit(fd.ty, Op::Load(v)),
                 // 借用のヘッダ (`&String` の欄は `ptr`): 集成体の番地をヘッダのポインタとして渡す。
-                Ty::Ref(_, Pointee::Agg(_)) if fd.ty == Ty::Ptr(0) => self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v }),
+                Ty::Ref(_, Pointee::Agg(_)) if matches!(fd.ty, Ty::Ptr(_)) => self.emit(fd.ty, Op::Bitcast { src: self.vty(v), a: v }),
+                // 型なしの借用のヘッダの番地を、見出しの区域の番地の欄へ (区域を作る。標準ライブラリの単相インスタンスだけがここへ来る)。
+                Ty::Ptr(0) if matches!(fd.ty, Ty::Ptr(k) if k != 0) => self.emit(fd.ty, Op::Bitcast { src: Ty::Ptr(0), a: v }),
                 // 参照の集成体 (`&&str` の番地) を、値の欄 (`fat`) へ読む。
                 Ty::Ref(_, Pointee::Agg(i)) if fd.ty == Ty::Agg(i) => self.emit(fd.ty, Op::Load(v)),
                 _ => v,

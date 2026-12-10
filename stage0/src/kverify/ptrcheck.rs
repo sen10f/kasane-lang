@@ -1044,9 +1044,6 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
     if is_mem && len_off == 8 && po == 0 && hdr && write_only(c, dst) && c.reach(at, iv, true, &|v| is_len_of(c, v, h, 16, true)) {
         return Ok(());
     }
-    if std::env::var("KSN_DBGX").is_ok() {
-        eprintln!("DBGX elem={:?} dst=%{} iv=%{} h=%{} po={} len_at={} is_mem={} facts_x={:?}", elem, dst, iv, h, po, len_at, is_mem, c.by_x.get(&iv).map(|v| v.iter().map(|k| (c.facts[*k].1.y, c.facts[*k].1.strict)).collect::<Vec<_>>()));
-    }
     Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐) がない".into())
 }
 
@@ -1698,6 +1695,67 @@ mod tests {
         assert!(check(&m, &m.funcs[0]).is_err());
         // 間に書き込みがあれば通さない。
         let m = module(ar, &body.replace("  b1():\n", "  b1():\n    %8: u64 = const.u64 0\n    %9: unit = mem.store.u64 %20 +0, %8\n"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    const UNIT_RET: &str = "    %99: unit = const.unit ()\n    ret %99\n";
+
+    #[test]
+    fn fat_elements_in_a_fixed_frame_round_trip_and_are_range_checked() {
+        // `&[[u64; 2]; 2]` の引数: 要素は内側の列の `fat` (16 バイト) の固定長の列。添字 < 2 の分岐の内だけ、要素 1 つの番地を `ref<fat>` に読み替えて読める。
+        let ar = "agg#0 struct fat<u64> size=16 align=8 {ptr:ptr#1@0 len:usize@8}\narea#1 elems u64 8\narea#2 fixed agg#0 2\narea#3 one agg#0\n";
+        let ok = format!(
+            "  b0(%0: ptr#2, %1: usize):\n    %2: usize = const.usize 2\n    %3: bool = icmp.lt.usize %1, %2\n    br_if %3, b1(), b2()\n  b1():\n    %5: usize = const.usize 16\n    %6: usize = mul.usize.wrap %1, %5\n    %7: ptr#3 = ptr.add %0, %6\n    %8: mutref<agg#0> = bitcast.mutref<agg#0>.ptr#3 %7\n    %9: agg#0 = load %8\n{}  b2():\n{}",
+            UNIT_RET, UNIT_RET
+        );
+        let m = module(ar, &ok);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        assert_eq!(parse_module(&print_module(&m)).unwrap(), m);
+        assert!(check_areas(&m).is_empty());
+        // 添字の分岐が無いと範囲の外に出うるので通さない。
+        let m = module(ar, &ok.replace("br_if %3, b1(), b2()", "br b1()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    #[test]
+    fn ptr_add_into_a_plain_field_only() {
+        // 構造体 { arr: [u64; 3], k: u64 } の `Rec`: 配列の中の要素の番地 (+8) は 1 つの u64 の区域にできる。範囲型の欄の中は通さない。
+        let ar = "agg#0 array t.A size=24 align=8 {u64x3}\nagg#1 struct t.R size=8 align=8 range=0:9 {v:u64@0}\narea#1 rec 32 0:agg#0,24:u64\narea#2 one u64\narea#3 rec 8 0:agg#1\n";
+        let w = |p: &str, off: u32| format!("  b0(%0: {}):\n    %1: usize = const.usize {}\n    %2: ptr#2 = ptr.add %0, %1\n    %3: u64 = const.u64 5\n    %4: unit = mem.store.u64 %2 +0, %3\n{}", p, off, UNIT_RET);
+        let m = module(ar, &w("ptr#1", 8));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        // 配列の外 (位置 4 は要素の途中、位置 32 は Rec の外) は通さない。
+        for bad in [4, 32] {
+            let m = module(ar, &w("ptr#1", bad));
+            assert!(check(&m, &m.funcs[0]).is_err(), "{}", bad);
+        }
+        let m = module(ar, &w("ptr#3", 0));
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    #[test]
+    fn capacity_bounded_address_is_write_only() {
+        // 見出し {ptr#2, len, cap} の cap の内の要素の番地は、書き込みにだけ使える (容量の内は未初期化)。
+        let body = |tail: &str| {
+            format!(
+                "  b0(%0: ptr#1, %1: usize, %9: u8):\n    %2: ptr#2 = mem.load.ptr#2 %0 +0\n    %4: usize = mem.load.usize %0 +16\n    %5: bool = icmp.lt.usize %1, %4\n    br_if %5, b1(), b2()\n  b1():\n    %6: ptr#3 = ptr.add %2, %1\n{}{}  b2():\n{}",
+                tail, UNIT_RET, UNIT_RET
+            )
+        };
+        assert_eq!(run(&body("    %7: unit = mem.store.u8 %6 +0, %9\n")), Ok(0));
+        assert!(run(&body("    %7: u8 = mem.load.u8 %6 +0\n")).is_err());
+    }
+
+    #[test]
+    fn wide_integer_is_read_by_its_low_part_only() {
+        let ar = "area#1 one u128\n";
+        let w = |op: &str| format!("  b0(%0: ptr#1, %1: u128, %2: u8):\n    %3: unit = mem.store.u128 %0 +0, %1\n{}{}", op, UNIT_RET);
+        let m = module(ar, &w("    %4: u8 = mem.load.u8 %0 +0\n"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        // 狭い幅の書き込みと、位置のずれた読みは通さない。
+        let m = module(ar, &w("    %4: unit = mem.store.u8 %0 +0, %2\n"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        let m = module(ar, &w("    %4: u8 = mem.load.u8 %0 +8\n"));
         assert!(check(&m, &m.funcs[0]).is_err());
     }
 }

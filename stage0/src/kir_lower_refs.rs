@@ -26,6 +26,8 @@ use crate::types::{from_v, Ty as Src};
 pub(super) struct RefCx {
     /// この関数の中で `&x` / `&mut x` と書かれた名前。
     addr: BTreeSet<String>,
+    /// `capture [&x]` だけで番地を取られる名前。
+    cap_only: BTreeSet<String>,
     /// `&mut self` で参照を返すメソッドの受け手の名前。値で持つ局所 (集成体・スカラー) のときだけスロットに置く。
     recv: BTreeSet<String>,
     /// スタックスロットの値番号 (`alloca` の結果)。ここに入る変数は `load` / `store` で読み書きする。
@@ -38,7 +40,11 @@ impl RefCx {
     /// 関数の本体から、アドレスを取られる名前を集める。
     pub(super) fn begin(&mut self, body: &V, p: &Program) {
         let mut names = BTreeSet::new();
-        addr_names(body, &mut names);
+        let mut caps = BTreeSet::new();
+        addr_names(body, &mut names, &mut caps);
+        // `capture [&x]` だけで番地を取られる名前 (`&x` と書かれていない): 取り込みは値 (借用のヘッダの番地) を読むので、番地の値の局所はスロットに置かなくてよい。
+        self.cap_only = caps.difference(&names).cloned().collect();
+        names.extend(caps);
         let mut recvs = vec![];
         mcall_recvs(body, &mut recvs);
         // `&mut self` で参照を返すメソッド (`c.get_mut()`) の受け手の局所もスロットに置く。SSA の局所を一時に写して呼ぶと、
@@ -65,7 +71,7 @@ impl RefCx {
 }
 
 /// 木の中で `&x` / `&mut x` の `x` (単一の名前) を集める。
-fn addr_names(v: &V, out: &mut BTreeSet<String>) {
+fn addr_names(v: &V, out: &mut BTreeSet<String>, caps_out: &mut BTreeSet<String>) {
     match v {
         V::Node(n, fs, _, _) => {
             if *n == "Unary" && fs.len() == 2 && matches!(st(&fs[0]).as_str(), "&" | "&mut") {
@@ -80,19 +86,19 @@ fn addr_names(v: &V, out: &mut BTreeSet<String>) {
                     for c in caps {
                         if let V::L(kv) = c {
                             if kv.len() == 2 && matches!(st(&kv[0]).as_str(), "&" | "&mut") {
-                                out.insert(st(&kv[1]));
+                                caps_out.insert(st(&kv[1]));
                             }
                         }
                     }
                 }
             }
             for f in fs {
-                addr_names(f, out);
+                addr_names(f, out, caps_out);
             }
         }
         V::L(xs) => {
             for x in xs {
-                addr_names(x, out);
+                addr_names(x, out, caps_out);
             }
         }
         _ => {}
@@ -146,7 +152,7 @@ impl<'a> Lw<'a> {
     /// 局所変数 (let と引数) を束縛する。アドレスを取られる変数はスタックスロットに置く。
     pub(super) fn bind_let(&mut self, name: &str, v: VId, t: Ty) {
         match Pointee::of(t) {
-            Some(p) if self.rf.addr.contains(name) || (self.rf.recv.contains(name) && !matches!(t, Ty::Ptr(_) | Ty::Ref(..)) && !super::coll::owns(self, t)) => {
+            Some(p) if (self.rf.addr.contains(name) && !(matches!(t, Ty::Ptr(_)) && self.rf.cap_only.contains(name))) || (self.rf.recv.contains(name) && !matches!(t, Ty::Ptr(_) | Ty::Ref(..)) && !super::coll::owns(self, t)) => {
                 let ptr = self.alloca(p);
                 self.emit(Ty::Unit, Op::Store { ptr, val: v });
                 self.rf.mem.insert(ptr);

@@ -488,3 +488,142 @@ DENY_UNTYPED_IN_USER は false のまま (24 試験 / 16 バイナリが残り�
 ### 検証 (その 10)
 
 cargo check 3 通り・`-p ksn-verify` 単体 109・`tests/kverify_lines.py` (8659 行)・`spec/tools/check_all.py` は通った。engine_compare (全群。ref は test-hooks ビルド) は不一致 0。最終状態 (DENY=false) の fast は 1610 通り、ui_parity 1 件だけ失敗 (lock 待ち。直さない)。
+
+## その 11 (fat を要素に持つ列・配列の欄・Buf の容量・128 ビットの縮め。a0bee9d0 から)
+
+### fat の要素の設計 (最小に広げた型の表現)
+
+前回 `typable_elem` に fat を許すと `fat<?>` (要素の型の分からない fat) と `fat<fat>` が食い違った。原因は、同じ配列の配列に対して置き場ごとに別の要素の型を作っていたこと (`&[[T;N];M]` の引数は詰めた配列の集成体 `[T;N]` → 型なしの `fat<?>`、局所の配列の配列は内側の列の `fat<T>` を要素にした `fat<fat<T>>`)。型の文面 (kir.rs の `Ty` の印字・読み戻し) は広げず、既存の区域 (`Elems` / `Fixed` / `One` の要素 `Ty::Agg(fat<T>)`) の要素に fat を入れるだけにした。
+
+1. `typable_elem`: 名前が `fat<?>` でない fat (= ptr の欄が型つきの `fat` / `fat<T>`) を許す。`fat<?>` は従来どおり型なし (型のない要素の fat を要素にした区域は作らない)。要素の型の区別は fat の名前 (`fat<要素の型>`) がそのまま担うので、別の印 (`fat#N`) は足さない: 内側の要素の型が違えば名前が違い、型表の添字も違う。
+2. 配列の配列の要素の型を 1 つの規則に集めた: 局所の配列の配列・`&[[T;N];M]` の引数・`kind_of` の要素の型は、どれも内側の要素 T の `fat<T>` (`arr_elem_ty` / `sig_ty` / `lower_ty` の `&[[..]]` の腕)。詰めた配列の集成体 `[[T;N];M]` (layout c・欄) は従来どおり別物で、型づけの対象にしない。
+3. `&[T;N]` の引数は `ptr#Fixed { T, N }`。T がスカラーに加えて `fat` (`&str` の配列) と `fat<スカラー>` (配列の配列) を許す。要素の読みは `Fixed` の `ptr.add` (添字 < N の分岐か定数) → `One(fat<T>)` → `ref<fat<T>>` の bitcast で、検算器の既存の規則だけで通る (検算器の変更なし)。
+4. 配列の配列の行への `get`・`first`・`last` は、行の借用の番地ではなく行の `fat` の値 (長さは値が持つ) を `Option` のペイロードにする。行の `get(i)` の添字検査は fat の長さに照らすので、`Fixed` への読み替えに要る「行の長さ ≥ M」の確かめ (`panics never` の関数では置けない) を要らなくした。行を `&[T;M]` の引数に渡すところは `fixed_len_check` を呼び側が置く。
+5. 往復: 区域の行の文面は既存の `area#k fixed agg#j n` / `elems`・`one agg#j` で、fat の要素はこの `agg#j` が `fat<T>` を指すだけ。単体試験 `fat_elements_in_a_fixed_frame_round_trip_and_are_range_checked` (ksn-verify) で、印字 → 読み戻しの一致と、添字の分岐が無いと通らないことを押さえた。
+
+### E9073 の推移 (DENY_UNTYPED_IN_USER = true の fast 全体。`--tier fast --profile dev-fast --jobs 4`)
+
+| 時点 | 失敗した試験 | バイナリ |
+|---|---|---|
+| 開始 (a0bee9d0。前回の「24 / 16」を DENY=true で数え直し) | 24 | 16 |
+| fat の要素・配列の配列・大きな配列の写しの分岐 | 14 (うち ui_parity 1) | 10 |
+| 構造体の欄の配列・配列への参照・長さ 0 の配列・Rec への集成体の丸ごとの読み書き・try_clone・Buf の容量・spawn の Vec の要素の型・128 ビットの縮め・`&String` の欄 | 下の「最終」を参照 | |
+
+### 直した形
+
+- 構造体の欄の配列 (`s.arr[i]`、`self.inner.arr[i]`): 固定長の枠の型づけ (`type_fixed_frames`) が `ref<[T;n]>` を要素 T の固定長の列として見る (n ≥ 配列の長さ)。参照からの番地 (`ref<[T;n]>` → ptr) は `Fixed { T, n }` の番地にする (`type_ref_casts`)。構造体の局所は `agg_rec` が値だけの集成体の欄 (`plain`) を持てる `Rec` にし、検算器は `Rec` の欄の中の定数の位置の `ptr.add` を、値だけ (範囲型・番地・列挙型・`Option` を含まない) の集成体の中のスカラーの位置に限って `One(スカラー)` にする (`plain_at`)。範囲型の欄・番地の欄の書き込みは通さない。集成体 1 つをその配置の `Rec` の +0 へ丸ごと読み書きするのは、範囲型でないときだけ通す (Atomic の `new`)。
+- 大きな配列の写しのループ: 添字 < 長さの分岐を足す (`i < N` から `i < 長さ` は検算器が引けない)。長さ 0 の配列 `[x; 0]` は書き込みのループを置かない。
+- `Vec.try_clone`: 確保と複製を補助 `ksn.vec.try_clone.*` (origin = rt。`ksn.buf.with_cap.*` と同じ。利用者の式を含まない) へ出した。
+- Buf を使う利用者の総称 (`Kvec.push/insert`): `push` / `insert` の書き込み先 (見出しの +16 の容量の内の要素の番地) は、結果が書き込み (`mem.store`・`store`) にだけ使われるときに限り、長さでなく容量の内でよい。前提 `PREMISE_BUF` (容量 ≤ 確保した要素の数) の範囲で、未初期化の要素は読めない。`insert` の右への詰めのループは、読む側 `j-1 < len`・書く側 `j < cap`・挿入の位置 `i < cap` の分岐を足した (どれも不変条件から必ず真)。
+- spawn の閉包が `move` で取り込む `Vec<T>` の見出しの要素の型を、T でなく u8 と誤って決めていた (`Kind::Vec(e)` を見ず `or(Some(U8))` に落ちていた。型の誤りで、検算器は rt の橋を信頼するので通っていた)。種類から決めるよう直した。
+- 128 ビットの縮め (`try_from_u128`): 128 ビット 1 つの局所を下位の幅の整数で読む形を `One(128 ビット)` にし、検算器は `One(i128|u128)` の +0 の、より狭い整数での読みだけ (リトルエンディアン。書きは通さない) を通す。
+- `&String` の組・構造体の欄は見出しの区域の番地 (`ptr#H`) にした (HashMap・BtreeMap の `iter()` の `(&K, &V)`)。前回戻した原因は 2 つ: for の束縛が `Ty::Ptr(0)` だけを借用のヘッダとして種類を結び付けていた (型つきの ptr を許した)、組の構成が型なしの値を型つきの欄へ流せなかった (標準ライブラリの単相インスタンスの中だけ区域を作る bitcast を置く)。
+
+### 最終 (DENY_UNTYPED_IN_USER = true のまま)
+
+- fast 全体 (193 バイナリ): 1614 passed / 1 failed。失敗は ui_parity だけ (E9073 ではない。DENY=false でも落ちる既存の失敗。直さない指示)。E9073 は 0。
+- `capture [&ra]` (`let ra = &w.a`): `capture [&x]` だけで番地を取られる名前 (`cap_only`) は、`Ty::Ptr` の値ならスロットに置かない (取り込みは借用のヘッダの番地の値を読むだけ)。借用の Vec・String の取り込みの型は、見出しの区域の番地 (`hdr_ptr`) にした。Pointee を広げずに済んだ。
+- 型づけできず DENY を入れられない形: なし (確認した範囲)。
+- engine_compare (全グループ、参照 = test-hooks の ksn): 不一致 0。ref_timeout が上限より 1 少ない (floor を下げてよい。触っていない)。
+- 検算器の行数: 8732 (上限 10000)。ksn-verify の単体試験 113 通る。check_all 通る。cargo check 3 通り 0 エラー。
+
+### K14・G1 の文面案 (spec は未変更)
+
+- K14: 「型なしの Ptr の命令は、利用者の関数 (origin != rt かつ full_power でない) に置けない。要素の列から固定長の列・`[T;N]` への参照への変換は、同じ長さの値に対する `len >= N` の確かめが支配する場合に限る。」
+- G1: 同じ趣旨 (配列の長さは型から来る定数で、確かめは失敗しない)。
+
+### 計測 (その 9)
+
+DENY=true の fast 全体: 失敗 54 → 29 試験・26 → 17 バイナリ (配列・static の形が解消)。DENY_UNTYPED_IN_USER は 0 に届かないので false のまま。
+
+### 残り
+
+closures の環境 (`$pc`・`$pk`・`$pd`)・Buf を使う利用者のジェネリクス (raw_buf・gaps5/6)・HashMap iter の組・`Box<String>`・FFI trampoline・kir_indirect_call (vec に fn 値を入れる形で `t.main` に型なしが 2 個)・静的な `&str` の配列 (`static_str_array_agrees`)・入れ子の配列。
+
+## その 10 (閉包の環境・trampoline・Buf の確保・fmt の一時領域。dev 8576d931 (M6 取り込み済み) から)
+
+### 数え直し (DENY=true の一時の状態で `--tier fast --profile dev-fast --jobs 4`)
+
+dev (M6 込み) の開始: 失敗 37 試験 / 22 バイナリ (ui_parity 1 を含む)。前回の 29 / 17 は、M6 で `ffi_userdata`・`kir_wiki_bugs`・`threads`・`tooling` が加わって増えた。
+
+| 時点 | 失敗した試験 | バイナリ |
+|---|---|---|
+| 開始 (dev 8576d931) | 37 | 22 |
+| 閉包の環境 (pf・クローン・解放・橋を rt)・ヘッダの引数型・trampoline・Buf.with_capacity・fmt の一時領域 (fast 全体) | 28 | 18 |
+| FnPtr の要素・slice_next の分岐の事実・128 ビット 1 つの局所 (失敗していたバイナリだけ再実行) | 24 | 16 |
+
+ui_parity (lock 待ち。直さない) は各行に 1 試験・1 バイナリ含む。heap_limit は途中で壊れた (補助の効果が呼び元の関数ごとに食い違った) が、`aux_call_pure` で直した。
+
+### 直した形 (検算器は変更なし。stage0/src/kverify は 8659 行のまま)
+
+1. **閉包の環境 (`pack_closure`・`try_clone_closure`・`drop_value` の関数値)**: 環境の確保と取り込みの書き込みを補助 `<鍵>$pf` (origin = rt、`ksn.thr.fill.*` と同じやり方)、環境の複製の呼び出しを `ksn.clo.clone`、解放の橋の呼び出しを `ksn.clo.drop` に出した。橋 `<鍵>$pd`・`$pc`・`$pk` は利用者の式を含まない下ろしの生成物なので origin = rt にした (`$pk` は取り込みを環境から読んで本体を呼ぶだけ)。取り込んだ所有物のヘッダ (`cap_owned_hdr`) と局所の Vec・String の借用の取り込みは、本体の引数の型を借用の引数と同じ見出しの区域の番地 (`hdr_ptr`) にし、`$pk` が環境の中の番地を `bitcast ptr -> ptr#H` で渡す (区域を作る型なしの命令は rt の橋に移る)。certificate・vm_clone が 0 に、vm_lower_closures は 5 → 1 (`capture [&ra]` で `ra = &w.a` の `&String` の欄の参照だけ残る)。
+2. **FFI の trampoline (`core.ffi.trampoline`)**: `<鍵>$tramp` は環境の番地を型に直して本体を呼ぶだけの生成物なので origin = rt。ffi_native・ffi_userdata が 0 に。
+3. **`Buf.with_capacity`**: 確保と見出しの組み立てを補助 `ksn.buf.with_cap.<型>` (origin = rt) に出した。
+4. **fmt の一時領域 (`scalar_fmt_call`・`user_fmt_sink`)**: 一時の `String` の見出しの確保・書き込みと `Formatter` の確保を補助 `ksn.fmt.tmp.*`・`ksn.fmt.user.*` (origin = rt。効果に `alloc` を足す `aux_call_uses`) に出した。fmt_fix・tooling の `test_fmt_edges`・`test_scalar_display`・`user_fmt_impl_native` が 0 に。
+5. **`slice_next` (`it.next()`・`it.count()` の局所の反復子)**: 空かの判定を `0 < len` と `1 <= len` の分岐 (and) にし、先頭の読みを `ptr.add 0`、残りを `ptr.add 要素の幅` にして、検算器が分岐の辺の事実で範囲を言えるようにした。
+6. **128 ビットの 1 つの局所 (`type_frames` の One)**: `i128`/`u128` を 1 つ置く枠も `One(t)` にした (検算器の `memable` は 128 ビットを含む)。
+
+### 型づけしなかった形 (健全に型づけられない / 設計が要る。緩めて入れていない)
+
+| 形 | 試験 | 理由・次の手 |
+|---|---|---|
+| 配列の配列・`&str` の配列 (`[&str; N]`・`[[T; N]; M]`) の局所と `static`・`&[[T;N];M]` の引数 | vm_lower_arrays 6・vm_lower_static・kir_m4_lowering・kir_native_gaps5 (string_join)・kir_native_gaps3 (extend_from_slice)・kir_wiki_bugs (`[0u32; 0]`)・vm_lower_mono | 要素が `fat` (16 バイト) でも配列の配列の要素 (置き場ごとに幅が違う `fat`) でも同じ `fat` の型なので、`typable_elem` に fat を許せない (前回の試し)。要素の型 `fat<?>` を区別する印 (配列の配列でない `&str` の要素だけ) を型に足すか、配列の配列の要素を `fat` でなく置き場の幅で持つ形に直す設計が要る |
+| `Buf` を使う利用者のジェネリクス (`Kvec.push/insert`) と集成体の要素の Buf | raw_buf 2・kir_native_gaps6 (`HeapAlloc` 直後の `ptr.add`・`mem.store`。原因の詳細は未調査) | 集成体の要素の列は未初期化の確保で、検算器が正しいと言えない (`PREMISE_BUF`)。`System.alloc` を利用者が直に呼ぶ形 (kir_native_gaps6) は、確保した番地への書き込みが利用者の式そのもので、補助へ出すと利用者の式を公理にする (不可) |
+| HashMap/BtreeMap の `iter()` の `(&K, &V)` 組の `&String` の欄 | kir_string_keys・kir_native_gaps7・kir_map_kasane | 組の欄を `hdr_ptr` にすると種類の結び付けが ptr 型を前提にしていて下ろせなくなる (前回) |
+| `capture [&ra]` (`ra = &w.a` の `&String` の欄の参照) | vm_lower_closures | 欄の番地は構造体の `Rec` の番地で、`String` の見出しの区域にできない (型なしの bitcast) |
+| spawn の閉包の本体で `move` した Vec を反復する | threads・(heap_limit は直った) | 未調査 (`t.main#c63` の `mem.load<-ptr.add`。本体の中の反復で見出しの番地が型なしの推定) |
+| 128 ビットの narrowing (`u128` を枠に store して `u8` で load する型の読み替え) | tooling (clif_128)・kir_native_gaps6 (layout_c_array_sizeof_const_pattern・atomics・vec_try_clone は直の確保) | `mem.store.u128` した枠を `mem.load.u8` で読む型の読み替えが残る (`try_from_u128` の下ろし元は未特定)。`conv` 命令で縮める形へ直す案 |
+| `Option<&&str>`・static の `&str` 配列 (`ksn.static.t.NAMES`) | vm_lower_mono・vm_lower_static | 配列の fat の要素 (上の 1 行目) |
+| ui_parity | - | 直さない |
+
+### K14 / G1 の文面案 (入れていない。rules_hash が変わるため)
+
+- K14: 「環境の確保・読み書き (閉包の環境・trampoline の環境・Buf の確保・fmt の一時領域) は、下ろしが作る補助の関数 (origin = rt) の中にだけ置く。利用者の関数が環境へ渡す番地は、見出しの区域の番地 (ptr#H) か値で、型なしの `ptr` の命令を置かない。」
+- G1: 前回の案のまま (DENY が false の間は据え置き)。
+
+### 判断
+
+DENY_UNTYPED_IN_USER は false のまま (24 試験 / 16 バイナリが残り、0 に届かない。残りの形は上の表。緩めて入れていない)。
+
+### 検証 (その 10)
+
+cargo check 3 通り・`-p ksn-verify` 単体 109・`tests/kverify_lines.py` (8659 行)・`spec/tools/check_all.py` は通った。engine_compare (全群。ref は test-hooks ビルド) は不一致 0。最終状態 (DENY=false) の fast は 1610 通り、ui_parity 1 件だけ失敗 (lock 待ち。直さない)。
+
+## その 11 (fat を要素に持つ列・配列の欄・Buf の容量・128 ビットの縮め。a0bee9d0 から)
+
+### fat の要素の設計 (最小に広げた型の表現)
+
+前回 `typable_elem` に fat を許すと `fat<?>` (要素の型の分からない fat) と `fat<fat>` が食い違った。原因は、同じ配列の配列に対して置き場ごとに別の要素の型を作っていたこと (`&[[T;N];M]` の引数は詰めた配列の集成体 `[T;N]` → 型なしの `fat<?>`、局所の配列の配列は内側の列の `fat<T>` を要素にした `fat<fat<T>>`)。型の文面 (kir.rs の `Ty` の印字・読み戻し) は広げず、既存の区域 (`Elems` / `Fixed` / `One` の要素 `Ty::Agg(fat<T>)`) の要素に fat を入れるだけにした。
+
+1. `typable_elem`: 名前が `fat<?>` でない fat (= ptr の欄が型つきの `fat` / `fat<T>`) を許す。`fat<?>` は従来どおり型なし (型のない要素の fat を要素にした区域は作らない)。要素の型の区別は fat の名前 (`fat<要素の型>`) がそのまま担うので、別の印 (`fat#N`) は足さない: 内側の要素の型が違えば名前が違い、型表の添字も違う。
+2. 配列の配列の要素の型を 1 つの規則に集めた: 局所の配列の配列・`&[[T;N];M]` の引数・`kind_of` の要素の型は、どれも内側の要素 T の `fat<T>` (`arr_elem_ty` / `sig_ty` / `lower_ty` の `&[[..]]` の腕)。詰めた配列の集成体 `[[T;N];M]` (layout c・欄) は従来どおり別物で、型づけの対象にしない。
+3. `&[T;N]` の引数は `ptr#Fixed { T, N }`。T がスカラーに加えて `fat` (`&str` の配列) と `fat<スカラー>` (配列の配列) を許す。要素の読みは `Fixed` の `ptr.add` (添字 < N の分岐か定数) → `One(fat<T>)` → `ref<fat<T>>` の bitcast で、検算器の既存の規則だけで通る (検算器の変更なし)。
+4. 配列の配列の行への `get`・`first`・`last` は、行の借用の番地ではなく行の `fat` の値 (長さは値が持つ) を `Option` のペイロードにする。行の `get(i)` の添字検査は fat の長さに照らすので、`Fixed` への読み替えに要る「行の長さ ≥ M」の確かめ (`panics never` の関数では置けない) を要らなくした。行を `&[T;M]` の引数に渡すところは `fixed_len_check` を呼び側が置く。
+5. 往復: 区域の行の文面は既存の `area#k fixed agg#j n` / `elems`・`one agg#j` で、fat の要素はこの `agg#j` が `fat<T>` を指すだけ。単体試験 `fat_elements_in_a_fixed_frame_round_trip_and_are_range_checked` (ksn-verify) で、印字 → 読み戻しの一致と、添字の分岐が無いと通らないことを押さえた。
+
+### E9073 の推移 (DENY_UNTYPED_IN_USER = true の fast 全体。`--tier fast --profile dev-fast --jobs 4`)
+
+| 時点 | 失敗した試験 | バイナリ |
+|---|---|---|
+| 開始 (a0bee9d0。前回の「24 / 16」を DENY=true で数え直し) | 24 | 16 |
+| fat の要素・配列の配列・大きな配列の写しの分岐 | 14 (うち ui_parity 1) | 10 |
+| 構造体の欄の配列・配列への参照・長さ 0 の配列・Rec への集成体の丸ごとの読み書き・try_clone・Buf の容量・spawn の Vec の要素の型・128 ビットの縮め・`&String` の欄 | 下の「最終」を参照 | |
+
+### 直した形
+
+- 構造体の欄の配列 (`s.arr[i]`、`self.inner.arr[i]`): 固定長の枠の型づけ (`type_fixed_frames`) が `ref<[T;n]>` を要素 T の固定長の列として見る (n ≥ 配列の長さ)。参照からの番地 (`ref<[T;n]>` → ptr) は `Fixed { T, n }` の番地にする (`type_ref_casts`)。構造体の局所は `agg_rec` が値だけの集成体の欄 (`plain`) を持てる `Rec` にし、検算器は `Rec` の欄の中の定数の位置の `ptr.add` を、値だけ (範囲型・番地・列挙型・`Option` を含まない) の集成体の中のスカラーの位置に限って `One(スカラー)` にする (`plain_at`)。範囲型の欄・番地の欄の書き込みは通さない。集成体 1 つをその配置の `Rec` の +0 へ丸ごと読み書きするのは、範囲型でないときだけ通す (Atomic の `new`)。
+- 大きな配列の写しのループ: 添字 < 長さの分岐を足す (`i < N` から `i < 長さ` は検算器が引けない)。長さ 0 の配列 `[x; 0]` は書き込みのループを置かない。
+- `Vec.try_clone`: 確保と複製を補助 `ksn.vec.try_clone.*` (origin = rt。`ksn.buf.with_cap.*` と同じ。利用者の式を含まない) へ出した。
+- Buf を使う利用者の総称 (`Kvec.push/insert`): `push` / `insert` の書き込み先 (見出しの +16 の容量の内の要素の番地) は、結果が書き込み (`mem.store`・`store`) にだけ使われるときに限り、長さでなく容量の内でよい。前提 `PREMISE_BUF` (容量 ≤ 確保した要素の数) の範囲で、未初期化の要素は読めない。`insert` の右への詰めのループは、読む側 `j-1 < len`・書く側 `j < cap`・挿入の位置 `i < cap` の分岐を足した (どれも不変条件から必ず真)。
+- spawn の閉包が `move` で取り込む `Vec<T>` の見出しの要素の型を、T でなく u8 と誤って決めていた (`Kind::Vec(e)` を見ず `or(Some(U8))` に落ちていた。型の誤りで、検算器は rt の橋を信頼するので通っていた)。種類から決めるよう直した。
+- 128 ビットの縮め (`try_from_u128`): 128 ビット 1 つの局所を下位の幅の整数で読む形を `One(128 ビット)` にし、検算器は `One(i128|u128)` の +0 の、より狭い整数での読みだけ (リトルエンディアン。書きは通さない) を通す。
+- `&String` の組・構造体の欄は見出しの区域の番地 (`ptr#H`) にした (HashMap・BtreeMap の `iter()` の `(&K, &V)`)。前回戻した原因は 2 つ: for の束縛が `Ty::Ptr(0)` だけを借用のヘッダとして種類を結び付けていた (型つきの ptr を許した)、組の構成が型なしの値を型つきの欄へ流せなかった (標準ライブラリの単相インスタンスの中だけ区域を作る bitcast を置く)。
+
+### 型づけできなかった形 (緩めて入れていない)
+
+- `capture [&ra]` (`let ra = &w.a`、`w` は構造体の局所で `a: String`): 欄の番地 `ra` はスロット (`alloca`) に置かれ、スロットの `Pointee` は型なしの ptr だけで、見出しの区域の番地を入れるとスロットの読みの型が食い違う (`load の結果の型が指す先の型と合わない`)。閉包の本体の引数を型つきにしても、呼ぶ側のスロットからの読みが型なしの ptr になるので、型なしの命令が呼ぶ側 (利用者の関数) に移るだけ。次の手: スロットの `Pointee` に区域つきの ptr を持たせる (`kir.rs`・`kverify/kir.rs` の `Pointee` を広げる。型の文面の読み書きと `load`/`store` の検算が要る)。
+
+### K14・G1 の文面案 (入れていない。rules_hash が変わるため)
+
+- K14 に足す文: 「固定の配置 (`Rec`) の欄の中の定数の位置の `ptr.add` は、値だけの集成体 (範囲型・番地・列挙型・`Option` を含まない) の中の、その位置ちょうどのスカラーの型の 1 つの値の区域のときだけ。集成体 1 つを `Rec` の +0 へ丸ごと読み書きするのは、範囲型でなく、`Rec` の欄がその集成体の欄と一致するときだけ。見出し {要素の列, 長さ, 容量} の容量の内の要素の番地 (長さの内でない) は、結果が書き込みにだけ使われるときだけ (`PREMISE_BUF`)。128 ビット整数 1 つの区域は +0 を狭い整数で読める (書けない)。」
+- G1: DENY が true のときは「利用者の関数に型なしの ptr の命令が残らない」を段階 5 の保証にする (前回の案のまま)。

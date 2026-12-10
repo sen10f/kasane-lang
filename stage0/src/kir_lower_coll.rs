@@ -4763,6 +4763,8 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
                     let h = if borrowed { lw.read_slot(s) } else { lw.slots[s].0 };
                     // 局所の見出しの番地 (まだ型なしの `frame`) は、借用の引数と同じ見出しの区域の番地を本体の引数の型にする。
                     let ht = match (&k, lw.vty(h)) {
+                        (Kind::String, Ty::Ptr(0)) if borrowed => lw.aggs.borrow_mut().hdr_ptr(Some(Ty::U8)),
+                        (Kind::Vec(e), Ty::Ptr(0)) if borrowed => lw.aggs.borrow_mut().hdr_ptr(*e),
                         _ if borrowed => lw.vty(h),
                         (Kind::String, Ty::Ptr(0)) => lw.aggs.borrow_mut().hdr_ptr(Some(Ty::U8)),
                         (Kind::Vec(e), Ty::Ptr(0)) => lw.aggs.borrow_mut().hdr_ptr(*e),
@@ -4976,8 +4978,8 @@ fn user_iter_loop(lw: &mut Lw, e: &V, pat: &V, it_e: &V, body: &V, di: usize, li
     for (n, v, t) in binds {
         // `Option<&String>` / `Option<&Vec>` の要素は `bref = { ptr }` 集成体として下ろされる。
         // 番地 (ptr 欄) を取り出して `Ty::Ptr(_)` として束縛し、メソッドの下ろしが受け手の種類を見られるよう種別を結び付ける。
-        if t == Ty::Ptr(0) {
-            lw.bind(&n, v, Ty::Ptr(0));
+        if matches!(t, Ty::Ptr(_)) {
+            lw.bind(&n, v, t);
             if let Some(sl) = lw.lookup(&n) {
                 lw.coll.kinds.insert(sl, bound_kind(lw, pat, &n));
                 lw.coll.borrowed.insert(sl);
