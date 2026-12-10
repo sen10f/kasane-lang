@@ -16,22 +16,22 @@ pub enum Error {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Node {
     Array {
-        usize_1: usize,
-        usize_2: usize,
+        first: usize,
+        count: usize,
     },
     Bool(bool),
     Null,
     Number {
-        usize_1: usize,
-        usize_2: usize,
+        start: usize,
+        stop: usize,
     },
     Object {
-        usize_1: usize,
-        usize_2: usize,
+        first: usize,
+        pairs: usize,
     },
     Str {
-        usize_1: usize,
-        usize_2: usize,
+        start: usize,
+        stop: usize,
     },
 }
 
@@ -43,8 +43,8 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
     let mut i = skip_ws(src, pos.wrapping_add(1usize));
     if src.get(i) == Some(&b']') {
         let at = push_node(doc, Node::Array {
-            usize_1: doc.links.len(),
-            usize_2: 0usize,
+            first: doc.links.len(),
+            count: 0usize,
         })?;
         return Ok((at, i.wrapping_add(1usize)))
     }
@@ -69,8 +69,8 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
     let count = items.len();
     flush(doc, &items)?;
     let at = push_node(doc, Node::Array {
-        usize_1: first,
-        usize_2: count,
+        first: first,
+        count: count,
     })?;
     Ok((at, close.wrapping_add(1usize)))
 }
@@ -200,8 +200,8 @@ fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
         i = exp_end
     }
     let at = push_node(doc, Node::Number {
-        usize_1: pos,
-        usize_2: i,
+        start: pos,
+        stop: i,
     })?;
     Ok((at, i))
 }
@@ -214,8 +214,8 @@ fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     let mut i = skip_ws(src, pos.wrapping_add(1usize));
     if src.get(i) == Some(&b'}') {
         let at = push_node(doc, Node::Object {
-            usize_1: doc.links.len(),
-            usize_2: 0usize,
+            first: doc.links.len(),
+            pairs: 0usize,
         })?;
         return Ok((at, i.wrapping_add(1usize)))
     }
@@ -249,8 +249,8 @@ fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     let pairs = items.len().wrapping_shr(1u32);
     flush(doc, &items)?;
     let at = push_node(doc, Node::Object {
-        usize_1: first,
-        usize_2: pairs,
+        first: first,
+        pairs: pairs,
     })?;
     Ok((at, close.wrapping_add(1usize)))
 }
@@ -334,8 +334,8 @@ fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
         }
     }
     let at = push_node(doc, Node::Str {
-        usize_1: pos.wrapping_add(1usize),
-        usize_2: i,
+        start: pos.wrapping_add(1usize),
+        stop: i,
     })?;
     Ok((at, i.wrapping_add(1usize)))
 }
@@ -364,12 +364,12 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
         Some(Node::Bool(true)) => put(out, "true"),
         Some(Node::Bool(false)) => put(out, "false"),
         Some(Node::Number {
-            usize_1: a,
-            usize_2: b,
+            start: a,
+            stop: b,
         }) => push_range(out, src, *a, *b),
         Some(Node::Str {
-            usize_1: a,
-            usize_2: b,
+            start: a,
+            stop: b,
         }) => {
             out.push('"')?;
             push_range(out, src, *a, *b)?;
@@ -377,8 +377,8 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
             Ok(())
         },
         Some(Node::Array {
-            usize_1: first,
-            usize_2: count,
+            first: first,
+            count: count,
         }) => {
             out.push('[')?;
             for k in core::iter::range(0usize, *count) {
@@ -391,8 +391,8 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
             Ok(())
         },
         Some(Node::Object {
-            usize_1: first,
-            usize_2: pairs,
+            first: first,
+            pairs: pairs,
         }) => {
             out.push('{')?;
             for k in core::iter::range(0usize, *pairs) {

@@ -152,7 +152,7 @@ fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui
                 Err(_) => 0u32
             }
             Some(ui.event.Event.KeyDown {
-                u32_1: key
+                key: key
                 modifiers: ui.platform.modifiers_from(ev.mods)
             })
         }
@@ -162,7 +162,7 @@ fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui
                 Err(_) => 0u32
             }
             Some(ui.event.Event.KeyUp {
-                u32_1: key
+                key: key
                 modifiers: ui.platform.modifiers_from(ev.mods)
             })
         }
@@ -172,9 +172,9 @@ fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui
                 Err(_) => 0u8
             }
             Some(ui.event.Event.PointerDown {
-                f32_1: ev.x
-                f32_2: ev.y
-                u8_1: button
+                x: ev.x
+                y: ev.y
+                button: button
             })
         }
         ui.platform.EV_POINTER_UP => {
@@ -183,27 +183,27 @@ fn ui.platform.translate_event(ev: &std.display.Event, pool: &[u8]) -> Option<ui
                 Err(_) => 0u8
             }
             Some(ui.event.Event.PointerUp {
-                f32_1: ev.x
-                f32_2: ev.y
-                u8_1: button
+                x: ev.x
+                y: ev.y
+                button: button
             })
         }
         ui.platform.EV_POINTER_MOVE => Some(ui.event.Event.PointerMove {
-            f32_1: ev.x
-            f32_2: ev.y
+            x: ev.x
+            y: ev.y
         })
         ui.platform.EV_WHEEL => Some(ui.event.Event.Wheel {
-            f32_1: ev.x
-            f32_2: ev.y
-            f32_3: ev.wheel_x
-            f32_4: ev.wheel_y
+            x: ev.x
+            y: ev.y
+            dx: ev.wheel_x
+            dy: ev.wheel_y
         })
         ui.platform.EV_RESIZE => {
             let w = f32.from_i32_nearest(ev.w)
             let h = f32.from_i32_nearest(ev.h)
             Some(ui.event.Event.Resize {
-                f32_1: w
-                f32_2: h
+                w: w
+                h: h
             })
         }
         ui.platform.EV_TEXT_INPUT => {

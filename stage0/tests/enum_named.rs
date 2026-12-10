@@ -236,3 +236,42 @@ end t.main
     let c = run(&["check", "--json"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
 }
+
+#[test]
+fn named_variant_fields_are_evaluated_in_written_order_in_vm_and_native() {
+    let src = "\
+enum t.P derive [Debug, PartialEq] pub
+    V {
+        a: i32
+        b: i32
+    }
+end t.P
+
+fn t.f(n: i32) -> Result<i32, std.io.Error> uses [io.console.out] panics never
+    std.io.print_line(\"f\")?
+    Ok(n)
+end t.f
+
+fn t.g(n: i32) -> Result<i32, std.io.Error> uses [io.console.out] panics never
+    std.io.print_line(\"g\")?
+    Ok(n)
+end t.g
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
+    let p = t.P.V {
+        b: t.f(2i32)?
+        a: t.g(1i32)?
+    }
+    core.mem.drop(p)
+    Ok(())
+end t.main
+";
+    let t = Tmp::new_strict("enum_named_order", src);
+    let o = run(&["run"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(text(&o.stdout), "f\ng\n");
+    let (bt, exe, out) = build_native_strict("enum_named_order_native", src, false);
+    let p = exe.unwrap_or_else(|| panic!("ネイティブの実行ファイルが無い: {}", out));
+    let n = std::process::Command::new(&p).current_dir(&bt.0).output().unwrap();
+    assert_eq!(text(&n.stdout), "f\ng\n");
+}

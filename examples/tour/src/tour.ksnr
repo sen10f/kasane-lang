@@ -8,8 +8,8 @@ pub struct Acc {
 pub enum Shape {
     Circle(i32),
     Rect {
-        i32_1: i32,
-        i32_2: i32,
+        w: i32,
+        h: i32,
     },
     Unit,
 }
@@ -148,8 +148,8 @@ fn main() -> Result<(), std::io::Error> {
 pub fn shapes() -> i32 {
     let a = Shape::Circle(3i32);
     let b = Shape::Rect {
-        i32_1: 4i32,
-        i32_2: 6i32,
+        w: 4i32,
+        h: 6i32,
     };
     let c = Shape::Unit;
     let mut sum = 0i32;
@@ -157,8 +157,8 @@ pub fn shapes() -> i32 {
         sum = sum.wrapping_add(match s {
             Shape::Circle(r) => r.wrapping_mul(2i32),
             Shape::Rect {
-                i32_1: w,
-                i32_2: h,
+                w: w,
+                h: h,
             } => w.wrapping_mul(h),
             Shape::Unit => 0i32,
         })
