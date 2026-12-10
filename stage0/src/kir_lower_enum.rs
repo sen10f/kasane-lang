@@ -795,7 +795,8 @@ impl<'a> Lw<'a> {
             _ => return self.err(line, "&Option の対象の値の型が分からない"),
         };
         let ot = Ty::Opt(pay);
-        let bt = self.aggs.borrow_mut().bref();
+        // ペイロードが集成体で `bref#N` にできるなら、番地の欄を型つきにする (`Some` の辺の中で参照から欄の型へ直に bitcast する。検算器が tag を見る)。
+        let bt = self.aggs.borrow_mut().bref_to(pay.ty());
         let Some(bp) = Pay::of(bt) else { return self.err(line, "bref を Option のペイロードにできない") };
         let opt = Ty::Opt(bp);
         let tag = self.emit(Ty::Bool, Op::Tag(ov));
@@ -804,7 +805,11 @@ impl<'a> Lw<'a> {
         let (jb, jp) = self.new_block(&[opt]);
         self.branch(tag, (yb, vec![]), (nb, vec![]));
         self.cur = Some(yb);
-        let addr = self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(r), a: r });
+        let aty = match &self.agg_def(match bt { Ty::Agg(i) => i, _ => unreachable!("bref は集成体") }).kind {
+            AggKind::Struct(fs) => fs[0].ty,
+            _ => Ty::Ptr(0),
+        };
+        let addr = self.emit(aty, Op::Bitcast { src: self.vty(r), a: r });
         let b = self.emit(bt, Op::Make { variant: None, fields: vec![addr] });
         let some = self.emit(opt, Op::Some(b));
         self.goto(jb, vec![some]);

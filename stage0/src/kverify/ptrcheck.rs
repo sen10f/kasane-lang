@@ -106,11 +106,11 @@ struct Ctx<'a> {
     incoming: HashMap<VId, Vec<VId>>,
 }
 
-/// 列挙型 e の tag の事実: 位置 `load` の `load r` (`r` は `ref<e>`) で読んだ値の tag が k (変種の添字) と比べて等しかった。
+/// tag の事実: 位置 `load` の `load r` (`r` は `ref<t>`。`t` は列挙型か `Option`) で読んだ値の tag が k だった (列挙型は変種の添字、`Option` は 1 = Some・0 = None)。
 #[derive(Clone, Copy, PartialEq)]
 struct TagFact {
     r: VId,
-    e: u32,
+    t: Ty,
     k: u32,
     load: (usize, usize),
 }
@@ -316,6 +316,11 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         _ => 0,
                     },
                     Op::Bitcast { src, a } => match (*src, i.ty) {
+                        // `Option` への参照 → ペイロードの番地 (ペイロードの枠は `Option` の先頭)。
+                        (Ty::Ref(_, Pointee::Opt(pay)), Ty::Ptr(k)) if k != 0 && matches!(c.area(k), Ok(Area::One(t)) if *t == pay.ty()) => {
+                            opt_payload_ptr(&c, at, *a, pay)?;
+                            0
+                        }
                         (Ty::Ref(_, pt), Ty::Ptr(k)) | (Ty::Ptr(k), Ty::Ref(_, pt)) if k != 0 => match (c.area(k)?, pt.ty()) {
                             // 集成体への参照 ⇔ その集成体と同じ配置の見出しの区域の番地 (欄ごとの型が同じ)。
                             (Area::Rec { size, fields }, Ty::Agg(ai)) if rec_is_agg(c.m, *size, fields, ai) => 0,
@@ -472,6 +477,11 @@ fn tag_facts(c: &Ctx, cv: VId, want: bool, depth: u32) -> Vec<TagFact> {
     };
     match &d.2.op {
         Op::Cmp { cc, ty: Ty::I32, a, b } if (*cc == Cc::Eq && want) || (*cc == Cc::Ne && !want) => tag_cmp(c, *a, *b).or_else(|| tag_cmp(c, *b, *a)).into_iter().collect(),
+        // `Option` の値の tag (bool。Some か) そのもの。
+        Op::Tag(x) if d.2.ty == Ty::Bool => match c.defs.get(x) {
+            Some((lb, lp, Inst { op: Op::Load(r), ty: Ty::Opt(pay), .. })) if matches!(c.tys.get(r), Some(Ty::Ref(_, Pointee::Opt(q))) if q == pay) => vec![TagFact { r: *r, t: Ty::Opt(*pay), k: want as u32, load: (*lb, *lp) }],
+            _ => vec![],
+        },
         Op::Not(x) => tag_facts(c, *x, !want, depth + 1),
         Op::Bool(BoolOp::And, x, y) if want => [tag_facts(c, *x, true, depth + 1), tag_facts(c, *y, true, depth + 1)].concat(),
         Op::Bool(BoolOp::Or, x, y) if !want => [tag_facts(c, *x, false, depth + 1), tag_facts(c, *y, false, depth + 1)].concat(),
@@ -487,7 +497,7 @@ fn tag_cmp(c: &Ctx, t: VId, k: VId) -> Option<TagFact> {
     let Ty::Ref(_, pt) = *c.tys.get(r)? else { return None };
     let Ty::Agg(e) = pt.ty() else { return None };
     let AggKind::Enum(vs) = &c.m.aggs.get(e as usize)?.kind else { return None };
-    (*lt == Ty::Agg(e) && (0..vs.len() as i128).contains(&kc)).then_some(TagFact { r: *r, e, k: kc as u32, load: (*lb, *lp) })
+    (*lt == Ty::Agg(e) && (0..vs.len() as i128).contains(&kc)).then_some(TagFact { r: *r, t: Ty::Agg(e), k: kc as u32, load: (*lb, *lp) })
 }
 
 fn collect_tag_facts(c: &Ctx) -> Vec<(Scope, TagFact)> {
@@ -581,13 +591,23 @@ fn enum_payload(c: &Ctx, at: (usize, usize), a: u32, p: VId, off: VId) -> Result
     let e = enum_area(c, a).ok_or("列挙型の区域ではない")?;
     let Some(AggKind::Enum(vs)) = c.m.aggs.get(e as usize).map(|d| &d.kind) else { return Err("列挙型の区域ではない".into()) };
     let o = c.const_of(off).and_then(|o| u32::try_from(o).ok()).ok_or("列挙型のペイロードの番地への ptr.add の位置が定数でない")?;
-    for (_, tf) in c.tagfacts.iter().filter(|(sc, tf)| tf.e == e && matches!(sc, Scope::Block(b) if c.dom.dominates(*b, at.0)) && same_addr(c, tf.r, p)) {
+    for (_, tf) in c.tagfacts.iter().filter(|(sc, tf)| tf.t == Ty::Agg(e) && matches!(sc, Scope::Block(b) if c.dom.dominates(*b, at.0)) && same_addr(c, tf.r, p)) {
         if !no_write_between(c, tf.load, at) {
             continue;
         }
         return vs.get(tf.k as usize).and_then(|v| v.fields.iter().find(|f| f.off == o)).map(|f| f.ty).ok_or_else(|| format!("変種 {} に +{} のペイロードの欄がない", tf.k, o));
     }
     Err("列挙型のペイロードの番地に、tag を確かめた辺 (同じ値・間に書き込みなし) が支配していない".into())
+}
+
+/// `Option` の値への参照 `a` (`ref<Option<pay>>`) の先のペイロード (位置 0) への番地 (区域 k = `One(pay の型)`): `Some` の tag を同じ番地から読んで確かめた辺が支配し、間に書き込みがないとき。
+fn opt_payload_ptr(c: &Ctx, at: (usize, usize), a: VId, pay: Pay) -> Result<(), String> {
+    for (_, tf) in c.tagfacts.iter().filter(|(sc, tf)| tf.t == Ty::Opt(pay) && tf.k == 1 && matches!(sc, Scope::Block(b) if c.dom.dominates(*b, at.0)) && same_addr(c, tf.r, a)) {
+        if no_write_between(c, tf.load, at) {
+            return Ok(());
+        }
+    }
+    Err("Option のペイロードの番地に、Some の tag を確かめた辺 (同じ値・間に書き込みなし) が支配していない".into())
 }
 
 /// 下ろしの型づけ用の手がかり: 列挙型の区域の番地への ptr.add のうち、`enum_payload` が型を言えるものの (結果の値, 欄の型)。
@@ -1457,6 +1477,34 @@ mod tests {
         assert!(check(&m, &m.funcs[0]).is_err());
         // 2 を引くのに 0 < len だけでは足りない (len = 1 で戻る)。
         let m = module(FAT, &body.replace("const.usize 1\n    %6", "const.usize 2\n    %6"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    #[test]
+    fn option_payload_address_needs_the_some_tag() {
+        // `&Option<S>` の先のペイロード (位置 0) の番地: Some の tag を同じ番地から読んで確かめた辺の中だけ、`One(S)` の区域にできる。
+        let ar = "agg#0 struct t.S size=8 align=8 {x:u64@0}\narea#1 one agg#0\narea#2 one u64\n";
+        let body = "  b0(%0: ref<Option<agg#0>>, %20: ptr#2):
+    %1: Option<agg#0> = load %0
+    %2: bool = tag %1
+    br_if %2, b1(), b2()
+  b1():
+    %3: ptr#1 = bitcast.ptr#1.ref<Option<agg#0>> %0
+    %4: unit = const.unit ()
+    ret %4
+  b2():
+    %5: unit = const.unit ()
+    ret %5
+";
+        let m = module(ar, body);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        // None の辺 (tag が偽の側) と、tag を確かめない形は通さない。
+        let m = module(ar, &body.replace("br_if %2, b1(), b2()", "br_if %2, b2(), b1()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        let m = module(ar, &body.replace("br_if %2, b1(), b2()", "br b1()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        // 間に書き込みがあれば通さない。
+        let m = module(ar, &body.replace("  b1():\n", "  b1():\n    %8: u64 = const.u64 0\n    %9: unit = mem.store.u64 %20 +0, %8\n"));
         assert!(check(&m, &m.funcs[0]).is_err());
     }
 }

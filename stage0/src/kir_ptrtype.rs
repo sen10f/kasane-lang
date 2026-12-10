@@ -733,7 +733,8 @@ fn repair(m: &Module, f: &mut Func) {
         let mut reverted = false;
         for b in f.blocks.iter_mut() {
             for i in b.insts.iter_mut() {
-                if bad.contains(&i.dst) && matches!(i.op, Op::PtrAdd { .. }) && typed(i.ty) {
+                // `Option` の参照から型つきのペイロードの番地を作る bitcast も取り下げる (型なしの番地にして、組へは区域を作って入れる)。
+                if bad.contains(&i.dst) && (matches!(i.op, Op::PtrAdd { .. }) || matches!(i.op, Op::Bitcast { src: Ty::Ref(_, Pointee::Opt(_)), .. })) && typed(i.ty) {
                     i.ty = Ty::Ptr(0);
                     reverted = true;
                 }
