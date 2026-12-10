@@ -1262,6 +1262,17 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     }
     let externs: HashSet<String> = extern_links.values().cloned().collect();
     crate::ir_check::check(&out, &externs)?;
+    // 関数ごとの照合 (信頼の変換 5.2 の絞った形): KIR の整数の除算・剰余の数を、複製 (`.d`・`.slow`・`.w`) も含め define の上限にする。
+    let mut budget: HashMap<String, usize> = HashMap::new();
+    for f in &m.funcs {
+        let n = f.blocks.iter().flat_map(|b| &b.insts).filter(|i| matches!(i.op, Op::Arith { op: Aop::Div | Aop::Rem, .. })).count();
+        let base = fname(&f.key);
+        let base = &base[2..base.len() - 1];
+        for suf in ["", ".d", ".slow", ".w"] {
+            budget.insert(format!("{}{}", base, suf), n);
+        }
+    }
+    crate::ir_check::per_function(&out, &budget)?;
     Ok(out)
 }
 
