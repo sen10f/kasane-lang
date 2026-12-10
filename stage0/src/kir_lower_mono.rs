@@ -2,7 +2,7 @@
 //!
 //! 呼び出しごとに型引数を決め (`::<..>` の明示、なければ引数と結果の型からの推論)、`fqn<型引数,..>` を鍵とする
 //! 別の KIR 関数として下ろす。インスタンスの本体は、型パラメータを具体的な型で置き換えて (`Lw::subst`) 下ろす。
-//! 効果 (`uses` / `panics`) のパラメータは消す。定数のパラメータを持つ宣言は対象外 (理由付きで拒否)。
+//! 効果 (`uses` / `panics`) のパラメータは消す。定数のパラメータは値を束縛して鍵に入れる (配列の長さの位置だけ)。
 
 use std::collections::{HashMap, HashSet};
 
@@ -87,6 +87,32 @@ pub(super) fn unify(pat: &Src, act: &Src, bind: &mut HashMap<String, Src>) {
     }
 }
 
+/// 単相インスタンスの束縛 `tm` のうち const パラメータ (`Src::Const`) の値。
+pub(super) fn const_map(tm: &HashMap<String, Src>) -> HashMap<String, u128> {
+    tm.iter().filter_map(|(k, v)| if let Src::Const(c) = v { c.parse().ok().map(|n| (k.clone(), n)) } else { None }).collect()
+}
+
+/// 宣言の型 V (`[T; M]`・`&[T; M]`) の長さの名前 `M` を、実際の型 `act` の長さで束縛する。
+fn unify_const(pt: &V, act: &Src, bind: &mut HashMap<String, Src>) {
+    let mut act = act;
+    while let Src::Ref(_, x, _) = act {
+        act = x;
+    }
+    match (crate::check::tag(pt).as_str(), act) {
+        ("ref", _) => unify_const(crate::check::tel(pt, 2), act, bind),
+        ("array", Src::Array(a, n)) => {
+            let len = crate::check::tel(pt, 2);
+            if let (V::L(xs), Some(n)) = (len, n) {
+                if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" {
+                    bind.entry(crate::check::st(&xs[1])).or_insert_with(|| Src::Const(n.to_string()));
+                }
+            }
+            unify_const(crate::check::tel(pt, 1), a, bind);
+        }
+        _ => {}
+    }
+}
+
 impl<'a> Lw<'a> {
     /// 宣言された型 (型パラメータは、いま下ろしているインスタンスの具体的な型に置き換える)。
     pub(super) fn decl_ty(&self, v: &V) -> Src {
@@ -99,10 +125,6 @@ impl<'a> Lw<'a> {
         let line = nline(e);
         let cd = &self.p.defs[di];
         // 効果 (`uses` / `panics`) は値の形を変えないので、明示されていても消す (インスタンスの鍵にも入れない)。
-        // shortcut: 定数のパラメータは対象外のまま。木走査が `[x; M]` の M を解決できない (unresolved name) ので、VM だけ通すと食い違う。
-        if let Some(g) = cd.generics.iter().find(|g| !matches!(g.0.as_str(), "life" | "type" | "uses" | "panics")) {
-            return self.err(line, format!("{} は {} のパラメータ ({}) を持つので、単相化は対象外", cd.name, g.0, g.1));
-        }
         let names: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect();
         let tn = tnames(cd);
         let mut bind: HashMap<String, Src> = HashMap::new();
@@ -114,8 +136,15 @@ impl<'a> Lw<'a> {
             let Some(pairs) = crate::check::align_targs(&cd.generics, explicit).filter(|_| want == got) else {
                 return self.err(line, format!("{} の型引数の個数が違う (宣言 {} 個、明示 {} 個)", cd.name, want, got));
             };
-            for (n, _, t) in pairs.into_iter().filter(|p| p.1 == "type") {
-                bind.insert(n.to_string(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
+            for (n, k, t) in pairs {
+                if k == "type" {
+                    bind.insert(n.to_string(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
+                } else if k == "const" {
+                    // 定数の実引数は整数リテラルだけ (`t.fill::<2>`)。名前・式は決められない (下の「決まらない」で断る)。
+                    if let Some(n2) = crate::types::array_len(&V::N(crate::check::st(crate::check::tel(t, 1)))) {
+                        bind.insert(n.to_string(), Src::Const(n2.to_string()));
+                    }
+                }
             }
         }
         // メソッドの受け手の型 (`self: &Kvec<T, A>` に対する `Kvec<u32, System>`)。参照の段数は両側から剥がして突き合わせる。
@@ -138,6 +167,22 @@ impl<'a> Lw<'a> {
         if let Ok(rt) = self.src_ty(e) {
             unify(&from_v(&cd.ret, &tn), &rt, &mut bind);
         }
+        // const パラメータ: 配列の長さの位置 (`[T; M]`) から、実際の型の長さで決める。
+        if cd.generics.iter().any(|g| g.0 == "const") {
+            for ((_, pt), a) in cd.params.iter().skip(skip).zip(args) {
+                if let Ok(at) = self.src_ty(a) {
+                    unify_const(pt, &at, &mut bind);
+                }
+            }
+            if let Ok(rt) = self.src_ty(e) {
+                unify_const(&cd.ret, &rt, &mut bind);
+            }
+            for g in cd.generics.iter().filter(|g| g.0 == "const") {
+                if !bind.contains_key(&g.1) {
+                    return self.err(line, format!("{} の const パラメータ {} が決まらない (長さが整数リテラルの型から推論できない。`::<..>` にリテラルで明示する)", cd.name, g.1));
+                }
+            }
+        }
         for n in &names {
             match bind.get(n) {
                 Some(t) if concrete(t) => {}
@@ -153,7 +198,7 @@ impl<'a> Lw<'a> {
         let p = self.p;
         let cd = &p.defs[di];
         // 名前に空白を入れない (KIR のテキストの関数のヘッダは空白で区切る)。
-        let shown: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| tm[&g.1].show().replace(", ", ",")).collect();
+        let shown: Vec<String> = cd.generics.iter().filter(|g| matches!(g.0.as_str(), "type" | "const")).map(|g| tm[&g.1].show().replace(", ", ",")).collect();
         let key = format!("{}<{}>", cd.name, shown.join(","));
         self.callees.insert(key.clone());
         if self.mono_shared.borrow().contains(&key) || !self.mono_done.borrow_mut().insert(key.clone()) {
@@ -165,7 +210,10 @@ impl<'a> Lw<'a> {
         child.coll.prefix = key.clone();
         child.mono_done = self.mono_done.clone();
         child.mono_shared = self.mono_shared.clone();
-        let r = child.lower();
+        let r = {
+            let _cs = crate::types::ConstScope::new(const_map(tm));
+            child.lower()
+        };
         match r {
             Ok(fs) => {
                 self.coll.extra.extend(fs);

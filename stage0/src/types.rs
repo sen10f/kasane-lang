@@ -6893,11 +6893,37 @@ fn place_root_is(e: &V, name: &str) -> bool {
     }
 }
 
+thread_local! {
+    /// 単相インスタンスの const パラメータの束縛 (名前 → 値)。`ConstScope` の生きている間だけ入る。
+    static CONST_ARGS: std::cell::RefCell<HashMap<String, u128>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// `ConstScope::new(m)` の間、`array_len` は const パラメータ名を `m` で引く。落とすと元に戻す (入れ子にできる)。
+pub(crate) struct ConstScope(HashMap<String, u128>);
+
+impl ConstScope {
+    pub(crate) fn new(m: HashMap<String, u128>) -> Self {
+        ConstScope(CONST_ARGS.with(|c| std::mem::replace(&mut *c.borrow_mut(), m)))
+    }
+}
+
+impl Drop for ConstScope {
+    fn drop(&mut self) {
+        CONST_ARGS.with(|c| *c.borrow_mut() = std::mem::take(&mut self.0));
+    }
+}
+
 /// 整数リテラルの綴り `text` が型 `ty` に収まらなければ、その説明を返す。
 /// 配列の長さ (`[e; N]` の `N`。`const_expr` が `V::N` の綴りで持つ) が `usize` の範囲に収まらないときの説明。
 /// 長さが整数の綴りでないもの (定数名) は None (その定数の初期化式の範囲で検査される)。
 /// 配列の長さが整数リテラルならその値 (定数名・式は `None`)。
 pub(crate) fn array_len(len: &V) -> Option<u128> {
+    // const パラメータ名 (`[u8; M]`): 単相インスタンスを下ろしている間だけ、束縛された値を返す (`ConstScope`)。
+    if let V::L(xs) = len {
+        if xs.len() == 2 && st(&xs[0]) == "cname" {
+            return CONST_ARGS.with(|c| c.borrow().get(&st(&xs[1])).copied());
+        }
+    }
     let V::N(text) = len else { return None };
     let t = text.replace('_', "");
     let (d, r) = if let Some(x) = t.strip_prefix("0x") { (x, 16) } else if let Some(x) = t.strip_prefix("0b") { (x, 2) } else if let Some(x) = t.strip_prefix("0o") { (x, 8) } else { (t.as_str(), 10) };
