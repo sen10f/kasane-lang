@@ -338,7 +338,124 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
             }
         }
     }
-    !hdr.is_empty() || one || recs
+    let fixed = type_fixed_frames(m, tab, f);
+    !hdr.is_empty() || one || recs || fixed
+}
+
+/// 局所の固定長配列 (`frame.bytes` の枠に同じ型 T の要素を並べたもの) を `Fixed { T, n }` の番地にする。
+/// 枠を直に読み書きせず、使い道が (1) 定数の位置 (T の大きさの倍数) への `ptr.add` とその結果の T への参照・T の読み書き、
+/// (2) 先頭の T への参照、(3) T の要素の列への読み替え (`fat` の組を作る) だけのものに限る。範囲は検算器が定数の位置 < n で見る。
+fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::AggTab>, f: &mut Func) -> bool {
+    let consts: HashMap<VId, i128> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let Op::Const(c) = i.op { Some((i.dst, c)) } else { None }).collect();
+    let frames: HashMap<VId, u32> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let (Ty::Ptr(0), Op::FrameBytes { size }) = (i.ty, &i.op) { Some((i.dst, *size)) } else { None }).collect();
+    if frames.is_empty() {
+        return false;
+    }
+    // 値 → その値を使う命令。終端 (分岐・戻り) で使われる値は枠・番地として流れる使い方なので認めない。
+    let mut users: HashMap<VId, Vec<&Inst>> = HashMap::new();
+    for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
+        for v in operands(&i.op) {
+            users.entry(v).or_default().push(i);
+        }
+    }
+    let mut term_used: std::collections::HashSet<VId> = std::collections::HashSet::new();
+    for b in &f.blocks {
+        match &b.term {
+            Term::Br(t) => term_used.extend(t.1.iter().copied()),
+            Term::BrIf(c, t, e) => {
+                term_used.insert(*c);
+                term_used.extend(t.1.iter().chain(e.1.iter()).copied());
+            }
+            Term::Ret(v) => {
+                term_used.insert(*v);
+            }
+            Term::Unreachable => {}
+        }
+    }
+    let ref_elem = |t: Ty| -> Option<Ty> { if let Ty::Ref(_, pt) = t { Some(pt.ty()) } else { None } };
+    let mut found: Vec<(VId, Ty, u32)> = vec![];
+    'frame: for (&fv, &size) in &frames {
+        if term_used.contains(&fv) {
+            continue;
+        }
+        let mut elem: Option<Ty> = None;
+        let mut offs: Vec<(Option<i128>, VId)> = vec![];
+        let mut take = |t: Ty| -> bool {
+            if elem.is_some_and(|e| e != t) {
+                return false;
+            }
+            elem = Some(t);
+            true
+        };
+        for u in users.get(&fv).into_iter().flatten() {
+            match (&u.op, u.ty) {
+                (Op::Bitcast { a, .. }, t) if *a == fv && ref_elem(t).is_some() => {
+                    if !take(ref_elem(t).unwrap()) {
+                        continue 'frame;
+                    }
+                }
+                (Op::Bitcast { a, .. }, Ty::Ptr(k)) if *a == fv && k != 0 => match m.areas.get(k as usize - 1) {
+                    Some(Area::Elems { elem: e, .. }) if take(*e) => {}
+                    _ => continue 'frame,
+                },
+                // `fat` の組を作る (`coerce` が型つきの ptr の欄へ `bitcast ptr → ptr#k` を置く): ptr の欄が T の要素の列。
+                (Op::Make { fields, .. }, _) if fields.first() == Some(&fv) && fields.iter().filter(|v| **v == fv).count() == 1 => match slot_tys(m, u).and_then(|sl| sl.first().copied()) {
+                    Some(Ty::Ptr(k)) if k != 0 => match m.areas.get(k as usize - 1) {
+                        Some(Area::Elems { elem: e, .. }) if take(*e) => {}
+                        _ => continue 'frame,
+                    },
+                    _ => continue 'frame,
+                },
+                // 位置が定数でなければ、範囲 (添字 < n) は検算器が支配する分岐の事実で見る (言えなければ型づけを取り下げる)。
+                (Op::PtrAdd { p, off }, Ty::Ptr(0)) if *p == fv => match consts.get(off) {
+                    Some(c) if *c < 0 => continue 'frame,
+                    Some(c) => offs.push((Some(*c), u.dst)),
+                    None => offs.push((None, u.dst)),
+                },
+                _ => continue 'frame,
+            }
+        }
+        for (_, r) in &offs {
+            if term_used.contains(r) {
+                continue 'frame;
+            }
+            for u in users.get(r).into_iter().flatten() {
+                let ok = match (&u.op, u.ty) {
+                    (Op::Bitcast { a, .. }, t) if *a == *r && ref_elem(t).is_some() => take(ref_elem(t).unwrap()),
+                    (Op::MemLoad { p, off: 0 }, t) if *p == *r => take(t),
+                    (Op::MemStore { ty, p, off: 0, v }, _) if *p == *r && *v != *r => take(*ty),
+                    _ => false,
+                };
+                if !ok {
+                    continue 'frame;
+                }
+            }
+        }
+        let Some(e) = elem else { continue };
+        let sz = size_of(&m.aggs, e);
+        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) || e == Ty::I128 || e == Ty::U128 {
+            continue;
+        }
+        let n = size / sz;
+        if n == 0 || offs.iter().any(|(o, _)| o.is_some_and(|o| o % sz as i128 != 0 || o / (sz as i128) >= n as i128)) {
+            continue;
+        }
+        found.push((fv, e, n));
+    }
+    if found.is_empty() {
+        return false;
+    }
+    for (fv, e, n) in found {
+        let k = tab.borrow_mut().area(Area::Fixed { elem: e, n });
+        tab.borrow_mut().area(Area::One(e));
+        m.areas = tab.borrow().areas.clone();
+        for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+            if i.dst == fv {
+                i.ty = Ty::Ptr(k);
+            }
+        }
+    }
+    true
 }
 
 fn types_of(f: &Func) -> HashMap<VId, Ty> {
@@ -462,7 +579,7 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                         Some(Ty::Ptr(k)) if *k != 0 => match m.areas.get(*k as usize - 1) {
                             // オフセット 0 か、`make` の ptr の欄に 1 回だけ入る切り出しは、要素の列のまま。
                             Some(Area::Elems { .. }) if zero.contains(off) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
-                            Some(Area::Elems { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
+                            Some(Area::Elems { elem, .. } | Area::Fixed { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
                             _ => None,
                         },
                         _ => None,
@@ -621,6 +738,17 @@ fn coerce(m: &Module, f: &mut Func, sigs: &HashMap<String, Vec<Ty>>) {
                 Op::Make { fields, .. } => {
                     if let Some(sl) = slots {
                         for (v, s) in fields.iter_mut().zip(sl) {
+                            // 固定長の列の番地 → 同じ要素の列 (`fat` の ptr の欄): 区域を忘れずに直に読み替える (検算器が領域の先頭かを見る)。
+                            if let (Ty::Ptr(j), Ty::Ptr(k)) = (tys.at(*v), s) {
+                                if let (Some(Area::Fixed { elem: e1, .. }), Some(Area::Elems { elem: e2, .. })) = (m.areas.get((j as usize).wrapping_sub(1)), m.areas.get((k as usize).wrapping_sub(1))) {
+                                    if e1 == e2 {
+                                        b.insts.push(Inst { dst: next, ty: s, op: Op::Bitcast { src: Ty::Ptr(j), a: *v } });
+                                        *v = next;
+                                        next += 1;
+                                        continue;
+                                    }
+                                }
+                            }
                             *v = flow(&mut b.insts, &mut next, *v, tys.at(*v), s);
                         }
                     }

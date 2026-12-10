@@ -228,6 +228,8 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             || matches!((src, i.ty), (Ty::Ptr(j), Ty::Ptr(k)) if *j == k)
                             // 集成体 1 つの区域 ⇔ 同じ配置の見出しの区域 (範囲は `ptrcheck` が見る)。
                             || matches!((src, i.ty), (Ty::Ptr(j), Ty::Ptr(k)) if crate::ptrcheck::one_rec_pair(m, *j, k))
+                            // 固定長の列 → 同じ要素の列 (領域の先頭かは `ptrcheck` が見る)。
+                            || matches!((src, i.ty), (Ty::Ptr(j), Ty::Ptr(k)) if crate::ptrcheck::fixed_elems_pair(m, *j, k))
                             // 参照どうしは同じ指す先なら機械語では同じ (アドレス) なので読み替えを許す (`&T` → `&mut T` の受け手など)。
                             || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q)
                             // 関数値は署名を広げる向きだけ (狭めると、署名で照らす間接呼び出しが効果を洗う)。

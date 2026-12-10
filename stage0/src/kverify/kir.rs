@@ -1370,6 +1370,9 @@ pub enum Area {
     Elems { elem: Ty, len_off: u32 },
     /// 型 `ty` の値 1 つ (位置 0 だけ、その型で読み書きできる)。
     One(Ty),
+    /// 要素 `elem` が `n` 個 (n ≥ 1) 続く、大きさの分かる置き場 (局所の固定長配列の枠)。入れ物の長さの欄は無く、中の 1 つの番地は PtrAdd が
+    /// 定数の位置か `添字 < n` の事実で作る (結果は `One(elem)`)。この区域の番地は、要素 n 個分の大きさのある領域 (`frame.bytes` など) の先頭にだけ置ける。
+    Fixed { elem: Ty, n: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -1860,7 +1863,7 @@ pub fn prune_aggs(m: &mut Module) {
     for a in &mut m.areas {
         match a {
             Area::Rec { fields, .. } => fields.iter_mut().for_each(|f| f.1 = remap(f.1)),
-            Area::Elems { elem: t, .. } | Area::One(t) => *t = remap(*t),
+            Area::Elems { elem: t, .. } | Area::One(t) | Area::Fixed { elem: t, .. } => *t = remap(*t),
         }
     }
     for f in &mut m.funcs {
@@ -2195,7 +2198,7 @@ pub fn print_func(f: &Func) -> String {
 pub fn area_tys(a: &Area) -> Vec<Ty> {
     match a {
         Area::Rec { fields, .. } => fields.iter().map(|f| f.1).collect(),
-        Area::Elems { elem: t, .. } | Area::One(t) => vec![*t],
+        Area::Elems { elem: t, .. } | Area::One(t) | Area::Fixed { elem: t, .. } => vec![*t],
     }
 }
 
@@ -2207,11 +2210,12 @@ fn fmt_area(k: usize, a: &Area) -> String {
         }
         Area::Elems { elem, len_off } => format!("area#{} elems {} {}", k, elem.name(), len_off),
         Area::One(t) => format!("area#{} one {}", k, t.name()),
+        Area::Fixed { elem, n } => format!("area#{} fixed {} {}", k, elem.name(), n),
     }
 }
 
 fn parse_area(n: usize, l: &str, k: usize) -> Result<Area, String> {
-    let bad = || perr(n, format!("区域の行が area#{} rec <大きさ> <位置>:<型>,.. / elems <型> / one <型> の形でない", k));
+    let bad = || perr(n, format!("区域の行が area#{} rec <大きさ> <位置>:<型>,.. / elems <型> / one <型> / fixed <型> <個数> の形でない", k));
     let r = l.strip_prefix(&format!("area#{} ", k)).ok_or_else(bad)?;
     let (kind, rest) = r.split_once(' ').ok_or_else(bad)?;
     let ty = |s: &str| Ty::parse(s).ok_or_else(bad);
@@ -2221,6 +2225,10 @@ fn parse_area(n: usize, l: &str, k: usize) -> Result<Area, String> {
             Ok(Area::Elems { elem: ty(t)?, len_off: lo.parse::<u32>().map_err(|_| bad())? })
         }
         "one" => Ok(Area::One(ty(rest)?)),
+        "fixed" => {
+            let (t, n) = rest.split_once(' ').ok_or_else(bad)?;
+            Ok(Area::Fixed { elem: ty(t)?, n: n.parse::<u32>().map_err(|_| bad())? })
+        }
         "rec" => {
             let (size, fs) = rest.split_once(' ').ok_or_else(bad)?;
             let size = size.parse::<u32>().map_err(|_| bad())?;

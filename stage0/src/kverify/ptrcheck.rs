@@ -71,6 +71,11 @@ pub fn check_areas(m: &Module) -> Vec<String> {
                 }
             }
             Area::One(_) => {}
+            Area::Fixed { elem, n } => {
+                if size_of(&m.aggs, *elem) == 0 || *n == 0 {
+                    out.push(format!("area#{}: 固定長の列の要素の型 {} の大きさが 0 か個数 {} が 0", k, elem.name(), n));
+                }
+            }
         }
     }
     out
@@ -169,7 +174,7 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
             .ok_or_else(|| format!("{}: 区域 {} に +{} の {} の欄がない", what, k, off, t.name())),
         Area::One(ot) if off == 0 && erase(*ot) == erase(t) => Ok(*ot),
         Area::One(_) => Err(format!("{}: 区域 {} (1 つの値) の位置 0 の {} 以外は読み書きできない", what, k, t.name())),
-        Area::Elems { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
+        Area::Elems { .. } | Area::Fixed { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
     }
 }
 
@@ -250,6 +255,8 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         (Ty::Ref(_, pt), Ty::Ptr(k)) | (Ty::Ptr(k), Ty::Ref(_, pt)) if k != 0 => match (c.area(k)?, pt.ty()) {
                             // 集成体への参照 ⇔ その集成体と同じ配置の見出しの区域の番地 (欄ごとの型が同じ)。
                             (Area::Rec { size, fields }, Ty::Agg(ai)) if rec_is_agg(c.m, *size, fields, ai) => 0,
+                            // 固定長の列の先頭の要素 (n ≥ 1 は `check_areas` が見る) への参照。
+                            (Area::Fixed { elem, .. }, t) if *elem == t => 0,
                             _ => one_of(&c, k, pt.ty(), "bitcast")?,
                         },
                         // 大きさの分かる領域 (static.bytes など) を、そこに収まる型の参照にするのは範囲の内。
@@ -260,6 +267,9 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                             // ただし大きさの分かる領域 (static.bytes・frame.bytes) の先頭を要素の列にするのは、その領域から外へ出られない使い方 (下の `Make`) しかできないので数えない。
                             tyv(*a)?;
                             if matches!(c.area(k)?, Area::Elems { .. }) && region_bytes(&c, *a).is_some() {
+                                0
+                            } else if matches!(c.area(k)?, Area::Fixed { elem, n } if region_bytes(&c, *a).is_some_and(|b| b >= size_of(&c.m.aggs, *elem) as u64 * *n as u64)) {
+                                // 要素 n 個分の大きさのある領域 (static.bytes・frame.bytes) の先頭を固定長の列にするのは範囲の内。
                                 0
                             } else if fresh_alloc_elems(&c, k, *a).is_some() {
                                 // 確保したばかりの 1 バイト要素の列 (`heap.alloc n` の結果)。どのビット列も正しい要素で、範囲は下の `ptr.add`・`make` が n で見る。
@@ -272,6 +282,8 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         (Ty::Ptr(_), Ty::Ptr(0)) => 0,
                         // 集成体 1 つの区域 (`One(agg)`) ⇔ その集成体と同じ配置の見出しの区域 (`Rec`)。欄ごとの型が同じなので、参照 ⇔ 区域と同じ理由で範囲の内。
                         (Ty::Ptr(j), Ty::Ptr(k)) if j != k && one_rec_pair(c.m, j, k) => 0,
+                        // 固定長の列 → 同じ要素の列 (`fat` の ptr 欄): 領域の先頭のときだけ。長さの組は `slice_pair` が領域の大きさで見る。
+                        (Ty::Ptr(j), Ty::Ptr(k)) if j != k && fixed_to_elems(&c, j, k, *a) => 0,
                         (Ty::Ptr(j), Ty::Ptr(k)) if j != k => return Err("型つきの ptr どうしの bitcast は使えない (忘れる向きは型の流れ、作る向きは型なしの ptr から)".into()),
                         _ => 0,
                     },
@@ -285,6 +297,7 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                                 Area::Rec { size: rs, .. } => *rs,
                                 Area::One(t) => size_of(&c.m.aggs, *t),
                                 Area::Elems { .. } => return Err("frame.bytes は要素の列にできない (長さが分からない)".into()),
+                                Area::Fixed { elem, n } => (size_of(&c.m.aggs, *elem) as u64 * *n as u64).min(u32::MAX as u64) as u32,
                             };
                             if need > *size {
                                 return Err(format!("frame.bytes {} が区域 {} の大きさ {} に足りない", size, k, need));
@@ -465,6 +478,19 @@ fn slice_pair(c: &Ctx, at: (usize, usize), t: Ty, fields: &[VId]) -> Result<usiz
     Ok(1)
 }
 
+/// 固定長の列 (区域 j) の番地 `a` (大きさの分かる領域の先頭) を、同じ要素の列 (区域 k) にする向きか。
+fn fixed_to_elems(c: &Ctx, j: u32, k: u32, a: VId) -> bool {
+    match c.area(j) {
+        Ok(Area::Fixed { elem, n }) => fixed_elems_pair(c.m, j, k) && region_bytes(c, a).is_some_and(|b| b >= size_of(&c.m.aggs, *elem) as u64 * *n as u64),
+        _ => false,
+    }
+}
+
+/// 区域 j が固定長の列で、区域 k が同じ要素の列か (型の形だけ。領域の先頭かは `ptrcheck` が見る)。
+pub fn fixed_elems_pair(m: &Module, j: u32, k: u32) -> bool {
+    matches!((m.areas.get((j as usize).wrapping_sub(1)), m.areas.get((k as usize).wrapping_sub(1))), (Some(Area::Fixed { elem: e1, .. }), Some(Area::Elems { elem: e2, .. })) if e1 == e2)
+}
+
 /// 区域 `Rec { size, fields }` が構造体 `ai` の配置そのもの (大きさ・欄の位置と型が同じ) か。
 fn rec_is_agg(m: &Module, size: u32, fields: &[(u32, Ty)], ai: u32) -> bool {
     let Some(d) = m.aggs.get(ai as usize) else { return false };
@@ -541,6 +567,21 @@ fn is_len_of(c: &Ctx, v: VId, h: VId, len_at: u32, is_mem: bool) -> bool {
 /// 要素の番地: `p` (区域 a = `Elems`) に `off` を足した結果が区域 r (= `One(elem)`) になる証拠 (添字 < 同じ入れ物の長さ。`index.check`・分岐の辺の事実から `<` / `≤` の鎖で)。
 /// 区域 r == a (要素の列のまま): オフセット 0 か、`make` の ptr に 1 回だけ使う切り出し (`cut_ptradd`)。
 fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, off: VId) -> Result<(), String> {
+    // 固定長の列: 結果は要素 1 つ。位置は定数 (要素の大きさの倍数で n 個の内) か、`添字 < n` が支配する分岐で言えるもの。
+    if let Area::Fixed { elem, n } = *c.area(a)? {
+        if !matches!(c.area(r)?, Area::One(t) if *t == elem) {
+            return Err(format!("区域 {} が 1 つの {} ではない (固定長の列の ptr.add の結果の区域)", r, elem.name()));
+        }
+        let size = size_of(&c.m.aggs, elem) as i128;
+        if let Some(o) = c.const_of(off) {
+            return if o >= 0 && o % size == 0 && o / size < n as i128 { Ok(()) } else { Err(format!("固定長の列 (n = {}) の外の位置 {}", n, o)) };
+        }
+        let iv = index_of(c, off, size)?;
+        if c.reach(at, iv, true, &|v| c.const_of(v).is_some_and(|k| k <= n as i128)) {
+            return Ok(());
+        }
+        return Err("固定長の列の番地に、添字 < 個数を言う支配する分岐がない".into());
+    }
     let Area::Elems { elem, len_off } = *c.area(a)? else {
         return Err(format!("区域 {} は要素の列ではない (ptr.add の結果を型つきにできるのは要素の列の番地だけ)", a));
     };
@@ -911,5 +952,51 @@ mod tests {
         // 組の長さが確保の大きさ以下と言えないと数える。
         let m = module(ar, &body.replace("make(%2, %0)", "make(%2, %4)"));
         assert_eq!(check(&m, &m.funcs[0]), Ok(1));
+    }
+
+    #[test]
+    fn fixed_frame_array_needs_const_in_range_or_a_branch_fact() {
+        // 局所の固定長配列: frame.bytes 16 を u64 2 個の列にして、定数の位置 0・8 は通る。16 (範囲外)・4 (ずれ) は通らない。変数の添字は i < 2 の辺が要る。
+        let ar = "area#1 fixed u64 2\narea#2 one u64\n";
+        let body = "  b0():
+    %0: ptr#1 = frame.bytes 16
+    %1: usize = const.usize 8
+    %2: ptr#2 = ptr.add %0, %1
+    %3: u64 = const.u64 7
+    %4: unit = mem.store.u64 %2 +0, %3
+    %5: unit = const.unit ()
+    ret %5
+";
+        let m = module(ar, body);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        assert!(verify_module(&m).is_empty());
+        for bad in ["16", "4"] {
+            let m = module(ar, &body.replace("const.usize 8", &format!("const.usize {}", bad)));
+            assert!(check(&m, &m.funcs[0]).is_err(), "{}", bad);
+        }
+        // 枠が小さすぎる。
+        let m = module(ar, &body.replace("frame.bytes 16", "frame.bytes 15"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        let var = "  b0(%0: usize):
+    %6: ptr#1 = frame.bytes 16
+    %7: bool = icmp.lt.usize %0, %8
+    br_if %7, b1(), b2()
+  b1():
+    %9: usize = const.usize 8
+    %10: usize = mul.usize.wrap %0, %9
+    %11: ptr#2 = ptr.add %6, %10
+    %12: u64 = const.u64 7
+    %13: unit = mem.store.u64 %11 +0, %12
+    br b2()
+  b2():
+    %14: unit = const.unit ()
+    ret %14
+";
+        let var = var.replace("%7: bool", "%8: usize = const.usize 2\n    %7: bool");
+        let m = module(ar, &var);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        // 添字の辺が偽の側 (i >= 2) では通らない。
+        let m = module(ar, &var.replace("br_if %7, b1(), b2()", "br_if %7, b2(), b1()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
     }
 }
