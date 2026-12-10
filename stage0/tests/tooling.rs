@@ -599,10 +599,10 @@ fn test_both_runs_a_test_without_uses_that_calls_alloc_and_console_functions_on_
 
 #[test]
 fn test_both_stops_with_e9040_when_llvm_cannot_lower_a_test() {
-    // `i128.successor` は Option<i128> の戻り値のため KIR に下ろせない (段階 1 の対象外) ので、LLVM は理由を出してバンドルへ退避する (以前の例 `char.is_ascii_digit` は kir/native-gaps-3 で下りるようになった)。
-    // バンドルの文言は木走査と同じなので一致になる。
+    // 連鎖した `std.io.stdout().flush()` は (意図して) KIR に下ろせない形なので、理由つきの E9040 になる (以前の例 `i128.successor` は
+    // 128 ビットの Option が下りるようになった)。
     let src = format!(
-        "{}\ntest t.main.test_mixed\n    let x = 255u8\n    let y = x + 1u8\n    core.check.eq(y, 0u8)\n    core.check.eq(i128.successor(&1i128), Some(2i128))\nend t.main.test_mixed\n",
+        "{}\nfn t.main.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.stdout().flush()?\n    Ok(())\nend t.main.nap\n\ntest t.main.test_mixed\n    let x = 255u8\n    let y = x + 1u8\n    core.check.eq(y, 0u8)\n    let _ = t.main.nap()\nend t.main.test_mixed\n",
         BOTH_SRC
     );
     let t = Tmp::new("both_llvm_to_native", &src);
@@ -652,22 +652,21 @@ fn test_both_compares_failure_classes_when_both_backends_fail() {
 }
 
 #[test]
-fn test_both_stops_with_e9040_when_llvm_cannot_build_128_bit_integers() {
-    // 128 ビットの値・除算・剰余は KIR (LLVM) に下ろせないので、E9040 で失敗にする (バンドルへは退避しない)。
+fn test_both_runs_128_bit_checked_ops_natively() {
+    // 128 ビットの `checked_*` (結果は `Option<i128>`) も KIR に下りて、VM と機械語が一致する。
     let src = format!(
         "{}\ntest t.main.test_wide\n    core.check.eq(5i128.checked_add(0i128), Some(5i128))\nend t.main.test_wide\n\
          test t.main.test_div\n    let m = core.num.i128.MIN\n    core.check.eq(m.checked_rem(-1i128), None)\nend t.main.test_div\n",
         BOTH_SRC
     );
-    let t = Tmp::new("both_bundle", &src);
+    let t = Tmp::new("both_wide", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("test t.main.test_wide ... FAILED: E9040: "), "{}", out);
-    assert!(out.contains("test t.main.test_div ... FAILED: E9040: "), "{}", out);
-    assert!(out.contains("1 passed; 2 failed"), "{}", out);
-    assert!(out.contains("test t.main.test_ok ... ok (both: llvm)"), "{}", out);
-    assert!(out.contains("compared with: llvm 1"), "{}", out);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("test t.main.test_wide ... ok (both: llvm)"), "{}", out);
+    assert!(out.contains("test t.main.test_div ... ok (both: llvm)"), "{}", out);
+    assert!(out.contains("3 passed; 0 failed"), "{}", out);
+    assert!(out.contains("compared with: llvm 3"), "{}", out);
 }
 
 #[test]
@@ -706,16 +705,16 @@ fn i128_u128_checked_and_wrapping_native() {
     // i128 / u128 の極値 (MIN / MAX) での checked_add / wrapping_add なども機械語で比べる。
     let src = "fn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_i128_min\n    let m = core.num.i128.MIN\n    let v6 = core.num.Wrapping.new(m)\n    let w6 = (v6 - core.num.Wrapping.new(1i128)).get()\n    core.check.eq(w6, core.num.i128.MAX)\n    core.check.eq(m.checked_add(-1i128), None)\nend t.main.test_i128_min\n\ntest t.main.test_u128_max\n    let m = core.num.u128.MAX\n    core.check.eq((core.num.Wrapping.new(m) + core.num.Wrapping.new(1u128)).get(), 0u128)\n    core.check.eq(m.checked_add(1u128), None)\nend t.main.test_u128_max\n";
     let t = Tmp::new("i128_u128_checked_wrapping", src);
-    // 128 ビットの定数は KIR に下ろせないので、VM の結果だけを確かめ、`--both` は E9040 で止まる。
+    // 128 ビットの `Option` (`checked_*`) も下りて、VM と機械語が一致する。
     let o = run(&["test"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
     assert!(out.contains("2 passed; 0 failed"), "{}", out);
     let b = run(&["test", "--both"], &t.0);
     let bout = text(&b.stdout);
-    assert_eq!(b.status.code(), Some(1), "{}{}", bout, text(&b.stderr));
+    assert_eq!(b.status.code(), Some(0), "{}{}", bout, text(&b.stderr));
     for name in ["t.main.test_i128_min", "t.main.test_u128_max"] {
-        assert!(bout.contains(&format!("{name} ... FAILED: E9040: ")), "{}", bout);
+        assert!(bout.contains(&format!("{name} ... ok (both: llvm)")), "{}", bout);
     }
 }
 
@@ -784,9 +783,9 @@ end t.main.test_nested_user_cmp
     assert!(out.contains("t.main.test_nested_user_cmp ... ok (both: llvm)"), "{}", out);
 }
 
-/// LLVM の 128 ビット整数: 確かめた演算 (比較・wrapping・checked_add / sub・単項 `-`・`from_*` の拡張) だけを機械語にし、
-/// 除算・剰余・乗算・`try_from_*` など 64 ビットを前提にした経路は理由付きで退避する。以前は `checked_div` が
-/// `Some(被除数)` を返す誤った機械語になっていた。どのテストも、インタプリタと食い違わない。
+/// LLVM の 128 ビット整数: 比較・wrapping・`checked_*` (結果は包みのペイロードの `Option`)・除算・剰余・乗算・単項 `-`・`from_*`・
+/// `try_from_u128` を機械語にする。以前は `checked_div` が `Some(被除数)` を返す誤った機械語になっていた。どのテストも、
+/// インタプリタと食い違わない。
 #[test]
 fn clif_128_bit_integers_are_native_only_where_supported() {
     let src = r#"fn t.main() -> () uses [] panics never
@@ -845,16 +844,12 @@ end t.main.test_g_try_conv
     let t = Tmp::new("clif_i128_scope", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("3 passed; 4 failed"), "{}", out);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("7 passed; 0 failed"), "{}", out);
     assert!(!out.contains("disagree"), "{}", out);
-    // 2026-11-21: 128 ビットの `/` `%`・比較・符号反転・`from_i64`/`from_u64` は KIR に下りるようになった (LLVM で比べる)。
-    // 下ろせず E9040 で失敗になるのは `Option<i128>` の戻り値 (`checked_*`) と、`Result` の変換の形だけ。
-    for name in ["test_c_ops", "test_e_cmp_shift", "test_f_neg_conv"] {
+    // 128 ビットの `/` `%`・乗算・比較・符号反転・`from_*`・`checked_*` (`Option<i128>`)・`try_from_u128` は KIR に下りる (LLVM で比べる)。
+    for name in ["test_a_div", "test_b_rem", "test_c_ops", "test_d_mul", "test_e_cmp_shift", "test_f_neg_conv", "test_g_try_conv"] {
         assert!(out.contains(&format!("t.main.{} ... ok (both: llvm)", name)), "{}", out);
-    }
-    for name in ["test_a_div", "test_b_rem", "test_d_mul", "test_g_try_conv"] {
-        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
     }
 }
 

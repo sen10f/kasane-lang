@@ -715,7 +715,7 @@ impl<'a> Lw<'a> {
         }
         // `<dst>.try_from_<src>(x)`: x が dst の範囲に入るなら Ok(写し)、範囲外なら
         // Err(core.num.TryFromIntError { kind: 0u8 })。`try_from_*` は非可逆の幅変換なので、
-        // `Op::Conv` で写す組だけを扱う (i128/u128 は Result のペイロードに入らない)。
+        // `Op::Conv` で写す組か、128 ビットの元から 64 ビット以下への組を扱う (宛先が 128 ビットの `Result` は未対応)。
         if let Some(rest) = segs[1].strip_prefix("try_from_") {
             if args.len() == 1 && dst.is_int() {
                 let Some(src) = Ty::parse(rest) else { return Ok(None) };
@@ -729,7 +729,9 @@ impl<'a> Lw<'a> {
                 if t0.ty() != dst {
                     return self.err(line, "try_from_* の結果の型が宛先と違う");
                 }
-                if !kir::conv_ok(src, dst) {
+                // 128 ビットの元から 64 ビット以下の宛先へは `Op::Conv` が無いので、範囲内と確かめた値の下位バイトを読み直す (下の `conv`)。
+                let wide_src = src.bits() == 128 && dst.bits() <= 64;
+                if !kir::conv_ok(src, dst) && !wide_src {
                     return Ok(None);
                 }
                 let Some(a) = self.expr(&args[0])? else { return Ok(Some(None)) };
@@ -745,7 +747,8 @@ impl<'a> Lw<'a> {
                 // `try_from_*` は非可逆なので `src` の範囲内にクランプした dst の境界を
                 // `src` 型で比べる (u128/i128 は conv_ok で既に落とす)。
                 let lo_v = dst.min().max(src.min());
-                let hi_v = dst.max().min(src.max());
+                // `u128::MAX` は i128 の定数に入らない (-1 になる) ので、u128 の元では宛先の最大がそのまま上限。
+                let hi_v = if src == Ty::U128 { dst.max() } else { dst.max().min(src.max()) };
                 let lo = self.emit(src, Op::Const(lo_v));
                 let hi = self.emit(src, Op::Const(hi_v));
                 let c_lo = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: src, a, b: lo });
@@ -756,7 +759,13 @@ impl<'a> Lw<'a> {
                 let (join, jp) = self.new_block(&[rt]);
                 self.branch(in_range, (okb, vec![]), (badb, vec![]));
                 self.cur = Some(okb);
-                let conv = self.emit(dst, Op::Conv { src, a });
+                let conv = if wide_src {
+                    let tmp = super::coll::emit_alloca(self, 16);
+                    self.emit(Ty::Unit, Op::MemStore { ty: src, p: tmp, off: 0, v: a });
+                    self.emit(dst, Op::MemLoad { p: tmp, off: 0 })
+                } else {
+                    self.emit(dst, Op::Conv { src, a })
+                };
                 let ok = self.emit(rt, Op::Ok(conv));
                 self.goto(join, vec![ok]);
                 self.cur = Some(badb);

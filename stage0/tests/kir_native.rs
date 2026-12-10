@@ -2247,7 +2247,7 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
             assert_eq!(text(&k.stderr).trim(), "panic: attempt to calculate the remainder with overflow", "kir {}", w);
         }
     }
-    // `checked_rem` と `checked_div` は None (`test --both` で VM と機械語を比べる。i128 は機械語が未対応なので E9040 で失敗になる)。
+    // `checked_rem` と `checked_div` は None (`test --both` で VM と機械語を比べる。i128 は `Option` のペイロードを包みで持って下ろす)。
     let mut src = String::from("fn t.main() -> () uses [] panics never\nend t.main\n\n");
     for w in ["i8", "i16", "i32", "i64", "i128"] {
         src.push_str(&format!(
@@ -2259,10 +2259,9 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
     let t = Tmp::new("min_rem_checked", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("4 passed; 1 failed"), "{}", out);
-    assert!(out.contains("t.main.test_i128 ... FAILED: E9040: "), "{}", out);
-    for w in ["i8", "i16", "i32", "i64"] {
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("5 passed; 0 failed"), "{}", out);
+    for w in ["i8", "i16", "i32", "i64", "i128"] {
         assert!(out.contains(&format!("t.main.test_{} ... ok (both: llvm)", w)), "{}", out);
     }
     // VM では 5 本とも通る。

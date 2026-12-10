@@ -755,6 +755,27 @@ impl AggTab {
         self.push(NAME.to_string(), 4, 4, AggKind::Struct(fields))
     }
 
+    /// 128 ビット整数の `Option` / `Result` のペイロード用の包み `{ v: i128 }` / `{ v: u128 }` (16 バイト)。`Pay` は 64 ビットの枠に
+    /// 128 ビットを持てないが、集成体のペイロードは全実行系 (VM・参照実行器・LLVM の `i129`) が持てるので、128 ビットはこの集成体で運ぶ。
+    pub fn wide128(&mut self, signed: bool) -> Ty {
+        let (name, ty) = if signed { ("i128w", Ty::I128) } else { ("u128w", Ty::U128) };
+        if let Some(&i) = self.by_name.get(name) {
+            return Ty::Agg(i);
+        }
+        let fields = vec![Field { name: "v".to_string(), ty, off: 0 }];
+        self.push(name.to_string(), 16, 16, AggKind::Struct(fields))
+    }
+
+    /// `wide128` の包みなら、中身の 128 ビット整数の型。
+    pub fn wide_inner(&self, t: Ty) -> Option<Ty> {
+        let Ty::Agg(i) = t else { return None };
+        match self.defs[i as usize].name.as_str() {
+            "i128w" => Some(Ty::I128),
+            "u128w" => Some(Ty::U128),
+            _ => None,
+        }
+    }
+
     /// `alloc.vec.InsertError` 列挙型 (OutOfBounds / Alloc)。`insert` の `Err(InsertError::OutOfBounds)` を作るためだけに用いる。
     pub fn insert_err(&mut self) -> Ty {
         const NAME: &str = "alloc.vec.InsertError";
@@ -898,6 +919,13 @@ impl AggTab {
             if self.bref_ref(p, file, matches!(t, Src::Ref(true, _, _)), inner) {
                 let b = self.bref_for(p, file, inner);
                 return Pay::of(b).ok_or_else(|| "bref は Option / Result のペイロードに使えない".to_string());
+            }
+        }
+        // 128 ビット整数は包み (`wide128`) の集成体で持つ。
+        if let Src::Prim(n) = t {
+            if n == "i128" || n == "u128" {
+                let w = self.wide128(n == "i128");
+                return Ok(Pay::of(w).expect("集成体はペイロードになる"));
             }
         }
         let x = self.lower_ty(p, file, t)?;
@@ -1103,6 +1131,26 @@ impl<'a> Lw<'a> {
 
     pub(super) fn agg_def(&self, ai: u32) -> AggDef {
         self.aggs.borrow().defs[ai as usize].clone()
+    }
+
+    /// `want` が 128 ビット整数の包み (`wide128`) で `v` がその中身の 128 ビット整数なら、包みの値にする。それ以外はそのまま。
+    pub(super) fn wide_in(&mut self, v: VId, want: Ty) -> VId {
+        if self.aggs.borrow().wide_inner(want).is_some_and(|i| i == self.vty(v)) {
+            return self.emit(want, Op::Make { variant: None, fields: vec![v] });
+        }
+        v
+    }
+
+    /// `v` が 128 ビット整数の包み (`wide128`) なら、中身の 128 ビット整数を取り出す。それ以外はそのまま。
+    pub(super) fn wide_out(&mut self, v: VId) -> VId {
+        let t = self.vty(v);
+        let inner = self.aggs.borrow().wide_inner(t);
+        match inner {
+            Some(i) => {
+                self.emit(i, Op::Field { a: v, off: 0 })
+            }
+            None => v,
+        }
     }
 
     /// 値 `v` の集成体の型 (番号と定義)。集成体でなければ止める。

@@ -806,6 +806,21 @@ impl<'a> Gen<'a> {
         // (参照先を読んだ値。`Option<&u8>` のペイロードなど)。
         let (src, ty) = Self::scalar_ref_src(src, ty);
         match (src, ty) {
+            // 128 ビット整数の `Option` / `Result` のペイロード (包み `wide128`): 中身を取り出して整数の表示へ渡す。
+            (Src::Prim(_), t) if self.aggs.borrow().wide_inner(t).is_some() => {
+                let inner = self.aggs.borrow().wide_inner(t).expect("直前に確かめた");
+                let ik = self.need(src, inner, file)?;
+                let k = format!("{}.wide", ik);
+                if self.done.insert(k.clone()) {
+                    let mut b = Fb::new_d(&[t], fat);
+                    let x = b.emit(inner, Op::Field { a: b.v, off: 0 });
+                    let a = b.sargs(vec![x]);
+                    b.emit(Ty::Unit, Op::Call { callee: ik.clone(), args: a });
+                    let f = b.finish(&k);
+                    self.add(f, [ik].into_iter().collect());
+                }
+                Ok(k)
+            }
             (Src::Prim(s), Ty::Bool) if s == "bool" => Ok(self.scalar("bool", || bool_fn(fat))),
             (Src::Prim(s), Ty::U32) if s == "char" => Ok(self.scalar("char", || char_fn(fat))),
             (Src::Prim(_), t) if t.is_int() => Ok(self.scalar(&t.name(), || int_fn(t, fat))),
@@ -834,6 +849,21 @@ impl<'a> Gen<'a> {
         // (参照先を読んだ値。`Option<&u8>` のペイロードなど)。
         let (src, ty) = Self::scalar_ref_src(src, ty);
         match (src, ty) {
+            // 128 ビット整数の包み (`wide128`): 中身どうしを比べる。
+            (Src::Prim(_), t) if self.aggs.borrow().wide_inner(t).is_some() => {
+                let inner = self.aggs.borrow().wide_inner(t).expect("直前に確かめた");
+                let k = eq_key(&format!("{}.wide", inner.name()));
+                if self.done.insert(k.clone()) {
+                    let mut b = Fb::new(&[t, t], fat);
+                    let x = b.emit(inner, Op::Field { a: b.v, off: 0 });
+                    let y = b.emit(inner, Op::Field { a: b.w, off: 0 });
+                    let r = b.cmp(Cc::Eq, inner, x, y);
+                    b.term(Term::Ret(r));
+                    let f = b.build(&k, Ty::Bool, false);
+                    self.add(f, BTreeSet::new());
+                }
+                Ok(k)
+            }
             (Src::Prim(s), Ty::Bool) if s == "bool" => Ok(self.scalar_eq("bool", ty, fat)),
             (Src::Prim(s), Ty::U32) if s == "char" => Ok(self.scalar_eq("char", ty, fat)),
             // 128 ビットの整数も同じ `icmp` で比べる (木走査の `v_eq` と同じ)。

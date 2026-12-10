@@ -706,7 +706,39 @@ impl<'a> Lw<'a> {
     }
 
     /// 現在のブロックに命令を置く。`cur` が無いのは下ろしの不変条件の違反なので、ここでは止める。
+    /// 128 ビット整数の `Option` / `Result` のペイロード (包み `wide128`) は、`Some` / `Ok` / `Err` の前で包み、`Payload` の後で中身を取り出す
+    /// (呼び出し側は 128 ビット整数の値として扱える。集成体のペイロードと同じ運び方で全実行系が持つ)。
     fn emit(&mut self, ty: Ty, op: Op) -> VId {
+        match &op {
+            Op::Some(a) | Op::Ok(a) | Op::Err(a) => {
+                let want = match (ty, &op) {
+                    (Ty::Opt(p), Op::Some(_)) => Some(p.ty()),
+                    (Ty::Res(t, _), Op::Ok(_)) => Some(t.ty()),
+                    (Ty::Res(_, e), Op::Err(_)) => Some(e.ty()),
+                    _ => None,
+                };
+                if let Some(w) = want {
+                    let a2 = self.wide_in(*a, w);
+                    if a2 != *a {
+                        let op2 = match op {
+                            Op::Some(_) => Op::Some(a2),
+                            Op::Ok(_) => Op::Ok(a2),
+                            _ => Op::Err(a2),
+                        };
+                        return self.emit_raw(ty, op2);
+                    }
+                }
+            }
+            Op::Payload(_) if self.aggs.borrow().wide_inner(ty).is_some() => {
+                let w = self.emit_raw(ty, op);
+                return self.wide_out(w);
+            }
+            _ => {}
+        }
+        self.emit_raw(ty, op)
+    }
+
+    fn emit_raw(&mut self, ty: Ty, op: Op) -> VId {
         // 手書きの `Drop` を含む値を取り込んだ `FnOnce` のクロージャは、環境を取り込み側のスコープが持つ (呼ばれなければ終わりで破棄)。
         // 取り込んだ値を渡す呼び出しの直前に印を落とし、以後は呼び先が所有する。
         if !self.coll.once_flags.is_empty() {

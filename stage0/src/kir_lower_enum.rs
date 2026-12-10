@@ -323,6 +323,13 @@ impl<'a> Lw<'a> {
                 return Some(self.map_err(e, recv, &args));
             }
         }
+        // `x.successor()` (受け手が局所)。
+        if segs.len() == 2 && segs[1] == "successor" && items(&f[1]).is_empty() {
+            if let Some(s) = self.lookup(&segs[0]) {
+                let recv = self.read_slot(s);
+                return Some(self.successor_of(e, recv));
+            }
+        }
         if segs.len() == 2 && (checked_op(&segs[1]).is_some() || is_checked_extra(&segs[1])) {
             if let Some(s) = self.lookup(&segs[0]) {
                 // 参照を取られた局所は `load` を通して値を読む (`read_slot`)。
@@ -707,6 +714,7 @@ impl<'a> Lw<'a> {
             _ => return self.err(line, format!("{} を型 {} で作る形は段階 1 の対象外", name, t.name())),
         };
         let a = self.coerce_fn(a, want);
+        let a = self.wide_in(a, want);
         let op = match name {
             "Some" => Op::Some(a),
             "Ok" => Op::Ok(a),
@@ -726,16 +734,25 @@ impl<'a> Lw<'a> {
         self.checked_with(e, recv, &method, &args)
     }
 
-    /// 64 ビット以下の整数の `successor()`: `Some(x + 1)`、最大値なら `None`。128 ビットは `Option<u128>` が未対応なのでここでは出さない。
+    /// 整数の `successor()`: `Some(x + 1)`、最大値なら `None`。128 ビットは `checked_wide` (包みのペイロード)。
     fn successor_mcall(&mut self, e: &V) -> LR<Option<VId>> {
         let line = nline(e);
         let f = nf(e);
         let Some(recv) = self.expr(&f[0])? else { return Ok(None) };
+        self.successor_of(e, recv)
+    }
+
+    fn successor_of(&mut self, e: &V, recv: VId) -> LR<Option<VId>> {
+        let line = nline(e);
         let rt = self.vty(recv);
-        if !rt.is_int() || rt.bits() > 64 {
-            return self.err(line, "successor の受け手は 64 ビット以下の整数だけ段階 1 の対象");
+        if !rt.is_int() {
+            return self.err(line, "successor の受け手は整数だけ段階 1 の対象");
         }
         let t = self.ty_of(e)?;
+        if rt.bits() > 64 {
+            let one = self.emit(rt, Op::Const(1));
+            return self.checked_wide(line, Aop::Add, recv, one, rt, t);
+        }
         let want = Ty::Opt(Pay::of(rt).expect("整数はスカラー"));
         if t != want {
             return self.err(line, format!("successor の結果の型 {} が {} と違う", t.name(), want.name()));
@@ -770,11 +787,128 @@ impl<'a> Lw<'a> {
             return self.err(line, format!("{} の引数の型が受け手と違う", method));
         }
         let t = self.ty_of(e)?;
+        if matches!(rt, Ty::I128 | Ty::U128) {
+            return self.checked_wide(line, op, recv, b, rt, t);
+        }
         let want = Ty::Opt(Pay::of(rt).expect("整数はスカラー"));
         if t != want {
             return self.err(line, format!("{} の結果の型 {} が {} と違う", method, t.name(), want.name()));
         }
         Ok(Some(self.emit(t, Op::Checked { op, a: recv, b })))
+    }
+
+    /// 128 ビット整数の `checked_{add,sub,mul,div,rem}`。`Op::Checked` は 64 ビットの枠のペイロードだけなので、折り返した結果と
+    /// 比較で溢れを判定して、`Some` (中身は包み `wide128`) か `None` にする。結果の型 `res` は `Option<包み>`。
+    fn checked_wide(&mut self, line: usize, op: Aop, a: VId, b: VId, rt: Ty, res: Ty) -> LR<Option<VId>> {
+        if !matches!(res, Ty::Opt(p) if self.aggs.borrow().wide_inner(p.ty()) == Some(rt)) {
+            return self.err(line, format!("128 ビットの checked の結果の型 {} が Option<{}> と違う", res.name(), rt.name()));
+        }
+        let signed = rt.signed();
+        let cmp = |s: &mut Self, cc: Cc, x: VId, y: VId| s.emit(Ty::Bool, Op::Cmp { cc, ty: rt, a: x, b: y });
+        let zero = self.emit(rt, Op::Const(0));
+        // 条件 `ok` と、`Some` にする値 `val` を求める (除算・剰余は条件を先に分岐で確かめてから計算する)。
+        let (ok, val) = match op {
+            Aop::Add | Aop::Sub => {
+                let r = self.emit(rt, Op::Arith { op, mode: crate::kir::Mode::Wrap, a, b });
+                let ov = if !signed {
+                    if op == Aop::Add { cmp(self, Cc::Lt, r, a) } else { cmp(self, Cc::Lt, a, b) }
+                } else {
+                    // 符号付き: b の符号で、結果の動く向きが逆なら溢れ (add: b >= 0 なのに r < a / b < 0 なのに r > a。sub は逆)。
+                    let bnn = cmp(self, Cc::Ge, b, zero);
+                    let (up, down) = if op == Aop::Add { (Cc::Lt, Cc::Gt) } else { (Cc::Gt, Cc::Lt) };
+                    let (t1, _) = self.new_block(&[]);
+                    let (t2, _) = self.new_block(&[]);
+                    let (j, jp) = self.new_block(&[Ty::Bool]);
+                    self.branch(bnn, (t1, vec![]), (t2, vec![]));
+                    self.cur = Some(t1);
+                    let x = cmp(self, up, r, a);
+                    self.goto(j, vec![x]);
+                    self.cur = Some(t2);
+                    let y = cmp(self, down, r, a);
+                    self.goto(j, vec![y]);
+                    self.cur = Some(j);
+                    jp[0]
+                };
+                let t = self.emit(Ty::Bool, Op::Const(1));
+                let ok = self.emit(Ty::Bool, Op::Bool(BoolOp::Xor, ov, t));
+                (ok, Some(r))
+            }
+            Aop::Mul => {
+                // a == 0 なら溢れない。符号付きで a == -1 なら b != MIN のときだけ。それ以外は (a*b) / a == b。
+                let (j, jp) = self.new_block(&[Ty::Bool]);
+                let az = cmp(self, Cc::Eq, a, zero);
+                let (zb, _) = self.new_block(&[]);
+                let (nz, _) = self.new_block(&[]);
+                self.branch(az, (zb, vec![]), (nz, vec![]));
+                self.cur = Some(zb);
+                let t = self.emit(Ty::Bool, Op::Const(1));
+                self.goto(j, vec![t]);
+                self.cur = Some(nz);
+                if signed {
+                    let m1 = self.emit(rt, Op::Const(-1));
+                    let am1 = cmp(self, Cc::Eq, a, m1);
+                    let (neg1, _) = self.new_block(&[]);
+                    let (rest, _) = self.new_block(&[]);
+                    self.branch(am1, (neg1, vec![]), (rest, vec![]));
+                    self.cur = Some(neg1);
+                    let min = self.emit(rt, Op::Const(rt.min()));
+                    let x = cmp(self, Cc::Ne, b, min);
+                    self.goto(j, vec![x]);
+                    self.cur = Some(rest);
+                }
+                let p = self.emit(rt, Op::Arith { op: Aop::Mul, mode: crate::kir::Mode::Wrap, a, b });
+                let q = self.emit(rt, Op::Arith { op: Aop::Div, mode: crate::kir::Mode::Trap, a: p, b: a });
+                let x = cmp(self, Cc::Eq, q, b);
+                self.goto(j, vec![x]);
+                self.cur = Some(j);
+                // 結果の値は、条件が真の枝で改めて掛ける (溢れたときは使わない)。
+                (jp[0], None)
+            }
+            Aop::Div | Aop::Rem => {
+                // b == 0 は None。符号付きで a == MIN && b == -1 も None (溢れ)。
+                let (j, jp) = self.new_block(&[Ty::Bool]);
+                let bz = cmp(self, Cc::Eq, b, zero);
+                let (zb, _) = self.new_block(&[]);
+                let (nz, _) = self.new_block(&[]);
+                self.branch(bz, (zb, vec![]), (nz, vec![]));
+                self.cur = Some(zb);
+                let f = self.emit(Ty::Bool, Op::Const(0));
+                self.goto(j, vec![f]);
+                self.cur = Some(nz);
+                if signed {
+                    let m1 = self.emit(rt, Op::Const(-1));
+                    let min = self.emit(rt, Op::Const(rt.min()));
+                    let bm1 = cmp(self, Cc::Eq, b, m1);
+                    let amin = cmp(self, Cc::Eq, a, min);
+                    let both = self.emit(Ty::Bool, Op::Bool(BoolOp::And, bm1, amin));
+                    let t = self.emit(Ty::Bool, Op::Const(1));
+                    let okd = self.emit(Ty::Bool, Op::Bool(BoolOp::Xor, both, t));
+                    self.goto(j, vec![okd]);
+                } else {
+                    let t = self.emit(Ty::Bool, Op::Const(1));
+                    self.goto(j, vec![t]);
+                }
+                self.cur = Some(j);
+                (jp[0], None)
+            }
+        };
+        let (yes, _) = self.new_block(&[]);
+        let (no, _) = self.new_block(&[]);
+        let (join, jp) = self.new_block(&[res]);
+        self.branch(ok, (yes, vec![]), (no, vec![]));
+        self.cur = Some(yes);
+        let v = match val {
+            Some(v) => v,
+            None => self.emit(rt, Op::Arith { op, mode: if matches!(op, Aop::Mul) { crate::kir::Mode::Wrap } else { crate::kir::Mode::Trap }, a, b }),
+        };
+        let w = self.wide_in(v, match res { Ty::Opt(p) => p.ty(), _ => unreachable!("上で確かめた") });
+        let some = self.emit(res, Op::Some(w));
+        self.goto(join, vec![some]);
+        self.cur = Some(no);
+        let none = self.emit(res, Op::Const(0));
+        self.goto(join, vec![none]);
+        self.cur = Some(join);
+        Ok(Some(jp[0]))
     }
 
     /// `match e { arms }`。腕ごとに「パターンの判定 → 腕の本体 → 合流」を作る。

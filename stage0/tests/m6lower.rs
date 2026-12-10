@@ -193,3 +193,58 @@ end t.main.test_spawn
     assert!(out.contains("t.main.test_generic ... ok (both: llvm)"), "{}", out);
     assert!(out.contains("t.main.test_spawn ... ok (both: llvm)"), "{}", out);
 }
+
+/// 128 ビットの `checked_*` / `successor` / `Option<i128>` の値 (`match`・`unwrap`・`is_some`) は、溢れの境界で VM と機械語が一致する。
+/// `Option` のペイロードは `{ v: i128 }` の包み (`wide128`) で運ぶ。期待値は Rust の `checked_*` と同じ。
+#[test]
+fn checked_128_bit_ops_agree_at_the_overflow_edges_in_vm_and_native() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        // (名前、受け手、引数、期待 (`Some(..)` / `None`))。名前の頭 `u` は符号なし、`_` の前が演算。
+        ("add_max", "core.num.i128.MAX", "1i128", "None"),
+        ("add_ok", "core.num.i128.MAX", "-1i128", "Some(170141183460469231731687303715884105726i128)"),
+        ("add_min", "core.num.i128.MIN", "-1i128", "None"),
+        ("sub_min", "core.num.i128.MIN", "1i128", "None"),
+        ("sub_ok", "0i128", "core.num.i128.MAX", "Some(-170141183460469231731687303715884105727i128)"),
+        ("sub_neg", "core.num.i128.MAX", "-1i128", "None"),
+        ("mul_ok", "-3i128", "7i128", "Some(-21i128)"),
+        ("mul_big", "100000000000000000000i128", "100000000000000000000i128", "None"),
+        ("mul_m1_min", "-1i128", "core.num.i128.MIN", "None"),
+        ("mul_min_m1", "core.num.i128.MIN", "-1i128", "None"),
+        ("mul_zero", "0i128", "core.num.i128.MIN", "Some(0i128)"),
+        ("div_zero", "5i128", "0i128", "None"),
+        ("div_min", "core.num.i128.MIN", "-1i128", "None"),
+        ("div_ok", "-7i128", "2i128", "Some(-3i128)"),
+        ("rem_ok", "-7i128", "2i128", "Some(-1i128)"),
+        ("rem_zero", "5i128", "0i128", "None"),
+        ("uadd_max", "core.num.u128.MAX", "1u128", "None"),
+        ("uadd_ok", "5u128", "6u128", "Some(11u128)"),
+        ("usub_under", "5u128", "6u128", "None"),
+        ("usub_ok", "6u128", "5u128", "Some(1u128)"),
+        ("umul_big", "core.num.u128.MAX", "2u128", "None"),
+        ("umul_ok", "100000000000u128", "100000000000u128", "Some(10000000000000000000000u128)"),
+        ("udiv_zero", "5u128", "0u128", "None"),
+        ("udiv_ok", "100u128", "7u128", "Some(14u128)"),
+    ];
+    let mut src = String::from("fn t.main() -> () uses [] panics never\nend t.main\n");
+    for (name, a, b, want) in cases {
+        let method = match name.trim_start_matches('u').split('_').next().unwrap() {
+            "add" => "checked_add",
+            "sub" => "checked_sub",
+            "mul" => "checked_mul",
+            "div" => "checked_div",
+            _ => "checked_rem",
+        };
+        src.push_str(&format!("\ntest t.main.test_{name}\n    let a = {a}\n    core.check.eq(a.{method}({b}), {want})\nend t.main.test_{name}\n"));
+    }
+    // 値の取り出し (`match`・`unwrap`・`is_some`) と、`successor` の溢れ。
+    src.push_str(
+        "\ntest t.main.test_unwrap\n    let a = 40i128\n    let s = a.checked_add(2i128)\n    core.check.is_true(s.is_some())\n    core.check.eq(s.unwrap(), 42i128)\n    match a.checked_sub(50i128) {\n        Some(v) => core.check.eq(v, -10i128)\n        None => core.check.is_true(false)\n    }\nend t.main.test_unwrap\n\n\
+         test t.main.test_successor\n    let m = core.num.u128.MAX\n    core.check.eq(m.successor(), None)\n    let i = 1i128\n    core.check.eq(i.successor(), Some(2i128))\nend t.main.test_successor\n",
+    );
+    let t = Tmp::new("m6_checked_128", &src);
+    let o = run(&["test", "--both"], &t.0);
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.contains(&format!("{} passed; 0 failed", cases.len() + 2)), "{}", out);
+    assert_eq!(out.matches("(both: llvm)").count(), cases.len() + 2, "{}", out);
+}
